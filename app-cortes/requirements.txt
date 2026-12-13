@@ -1,0 +1,10 @@
+streamlit>=1.40
+anthropic>=1.0
+faster-whisper>=1.1
+opencv-python-headless>=4.9,<5
+numpy
+pillow
+pydantic
+yt-dlp[default]
+deno
+gdown

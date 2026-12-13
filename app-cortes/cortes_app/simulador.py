@@ -1,0 +1,48 @@
+"""Respostas simuladas do Claude, só para testar o app sem chave (CORTES_SIMULAR=1)."""
+import re
+
+
+def _segmentos(pedido) -> list:
+    texto = pedido if isinstance(pedido, str) else " ".join(b.get("text", "") for b in pedido if b.get("type") == "text")
+    segs, vid = [], None
+    for linha in texto.splitlines():
+        m = re.match(r"^### (V\d+)", linha)
+        if m:
+            vid = m.group(1)
+        m = re.match(r"^\[([\d.]+)-([\d.]+)\] (?!\(som)(.+)", linha)
+        if m and vid:
+            segs.append((vid, float(m.group(1)), float(m.group(2))))
+    return segs
+
+
+def responder(schema_req: list, pedido) -> dict:
+    req = set(schema_req)
+    segs = _segmentos(pedido)
+    if "cortes" in req:
+        cortes = []
+        for k in range(0, min(len(segs), 12), 4):
+            grupo = segs[k:k + 4]
+            if not grupo:
+                break
+            cortes.append({"titulo_gancho": f"MOMENTO SIMULADO {len(cortes) + 1}",
+                           "ganchos_alternativos": ["OPÇÃO B", "OPÇÃO C"], "descricao": "TESTE DE DESCRIÇÃO KKKKK",
+                           "motivo": "Simulação (sem chave da API).", "nota_gancho": 70, "nota_arco": 60,
+                           "nota_emocao": 65, "nota_autonomia": 80, "longo": False,
+                           "trechos": [{"video": v, "inicio": a, "fim": b} for v, a, b in grupo]})
+        return {"cortes": cortes}
+    if "cenas" in req:
+        return {"titulos": ["TÍTULO SIMULADO 1", "TÍTULO 2", "TÍTULO 3"], "descricao": "Descrição simulada.",
+                "momento_thumbnail": {"video": segs[0][0], "inicio": segs[0][1], "fim": segs[0][2]} if segs else
+                {"video": "V1", "inicio": 0, "fim": 1},
+                "cenas": [{"video": v, "inicio": a, "fim": b, "capitulo": f"Parte {i // 3 + 1}"}
+                          for i, (v, a, b) in enumerate(segs)]}
+    if "avaliacoes" in req:
+        ids = re.findall(r'"id": "(C\d+)"', pedido if isinstance(pedido, str) else "")
+        return {"avaliacoes": [{"id": i, "veredito": "aprovar", "nota": 78, "problemas": ["(simulação)"],
+                                "trechos_corrigidos": []} for i in ids]}
+    if "guia" in req:
+        return {"guia": "## Gancho\n(simulação)\n## O que copiar no canal do Danilo\n- (simulação)",
+                "resumo": "Guia simulado."}
+    if "aprovado" in req:
+        return {"nota": 80, "aprovado": True, "problemas": []}
+    raise ValueError("schema desconhecido na simulação")

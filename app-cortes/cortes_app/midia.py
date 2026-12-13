@@ -1,0 +1,104 @@
+"""Utilitários de mídia: leitura de propriedades, áudio e escolha do encoder."""
+import json
+import shutil
+import subprocess
+from dataclasses import dataclass
+from functools import lru_cache
+
+import numpy as np
+
+FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
+FFPROBE = shutil.which("ffprobe") or "ffprobe"
+# Não abrir janela de console a cada chamada no Windows
+_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def rodar(args, **kw):
+    """Executa um comando e levanta erro com a saída do ffmpeg se falhar."""
+    r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, **kw)
+    if r.returncode != 0:
+        err = r.stderr.decode("utf-8", "replace")[-3000:]
+        raise RuntimeError(f"Falha ao executar {args[0]}:\n{err}")
+    return r
+
+
+@dataclass
+class InfoVideo:
+    caminho: str
+    duracao: float
+    largura: int      # já considerando a rotação (como aparece na tela)
+    altura: int
+    fps: float
+    tem_audio: bool
+
+    @property
+    def vertical(self) -> bool:
+        return self.altura > self.largura
+
+
+def info(caminho: str) -> InfoVideo:
+    r = rodar([FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams", caminho])
+    d = json.loads(r.stdout)
+    v = next(s for s in d["streams"] if s.get("codec_type") == "video")
+    w, h = int(v["width"]), int(v["height"])
+    rot = 0
+    for sd in v.get("side_data_list", []) or []:
+        if "rotation" in sd:
+            rot = int(float(sd["rotation"]))
+    rot = rot or int(float(v.get("tags", {}).get("rotate", 0) or 0))
+    if abs(rot) % 180 == 90:          # vídeo de celular gravado em pé
+        w, h = h, w
+    num, den = (v.get("avg_frame_rate") or v.get("r_frame_rate") or "30/1").split("/")
+    fps = float(num) / float(den) if float(den) else 30.0
+    dur = float(d["format"].get("duration") or v.get("duration") or 0)
+    audio = any(s.get("codec_type") == "audio" for s in d["streams"])
+    return InfoVideo(caminho, dur, w, h, fps if 1 < fps < 241 else 30.0, audio)
+
+
+def audio_16k(caminho: str, inicio: float = 0.0, duracao: float | None = None) -> np.ndarray:
+    """Áudio mono 16 kHz em float32 (formato que o Whisper usa)."""
+    args = [FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}"]
+    if duracao:
+        args += ["-t", f"{duracao:.3f}"]
+    args += ["-i", caminho, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
+    return np.frombuffer(rodar(args).stdout, dtype=np.float32)
+
+
+@lru_cache(maxsize=1)
+def encoders_disponiveis() -> set:
+    try:
+        r = rodar([FFMPEG, "-hide_banner", "-encoders"])
+        return {ln.split()[1] for ln in r.stdout.decode().splitlines() if ln.strip().startswith("V")}
+    except Exception:
+        return set()
+
+
+@lru_cache(maxsize=4)
+def _encoder_funciona(nome: str) -> bool:
+    """Testa de verdade (a placa pode não estar presente mesmo com o encoder compilado)."""
+    try:
+        rodar([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.5",
+               "-c:v", nome, "-f", "null", "-"])
+        return True
+    except Exception:
+        return False
+
+
+def escolher_encoder(preferencia: str = "auto") -> str:
+    if preferencia not in ("auto", ""):
+        return preferencia
+    for enc in ("h264_amf", "h264_nvenc", "h264_qsv"):   # AMD (RX 6600), NVIDIA, Intel
+        if enc in encoders_disponiveis() and _encoder_funciona(enc):
+            return enc
+    return "libx264"
+
+
+def args_encoder(enc: str) -> list:
+    if enc == "h264_amf":
+        return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak",
+                "-b:v", "12M", "-maxrate", "16M"]
+    if enc == "h264_nvenc":
+        return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20", "-b:v", "0"]
+    if enc == "h264_qsv":
+        return ["-c:v", "h264_qsv", "-global_quality", "21"]
+    return ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high"]
