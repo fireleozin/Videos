@@ -1,0 +1,76 @@
+import { Check } from 'lucide-react'
+import type { AcessoClaude, CustoIA, UsoIA } from '../api/types'
+import { cx } from '../lib/formato'
+import { Barra, Esqueleto } from './ui'
+
+/** Câmbio aproximado só para dar noção do valor em reais. */
+export const REAIS_POR_DOLAR = 5.5
+
+const usd = (v: number) => `US$ ${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`.replace('.', ',')
+const brl = (v: number) => `R$ ${(v * REAIS_POR_DOLAR).toFixed(2)}`.replace('.', ',')
+export const textoCusto = (v: number) => `${usd(v)} (≈ ${brl(v)}, aprox.)`
+
+/** Rótulo curto do modelo: "Opus 5.5 (melhor)" → { nome: "Opus 5.5", selo: "melhor" } */
+export function partesModelo(nome: string) {
+  const m = nome.match(/^(.*?)\s*\((.+)\)\s*$/)
+  return m ? { nome: m[1], selo: m[2] } : { nome, selo: '' }
+}
+
+/** Três cartões: Opus (melhor) · Sonnet (equilíbrio) · Haiku (econômico), com o custo estimado por lote. */
+export function SeletorModelo({ custo, valor, mudar, acesso, desativado }: {
+  custo?: CustoIA
+  valor: string
+  mudar: (modelo: string) => void
+  acesso: AcessoClaude
+  desativado?: boolean
+}) {
+  if (!custo) return <div className="grid grid-cols-3 gap-3">{[0, 1, 2].map((i) => <Esqueleto key={i} className="h-[112px]" />)}</div>
+  return (
+    <div>
+      <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Modelo do Claude">
+        {custo.modelos.map((m) => {
+          const ativo = m.modelo === valor
+          const { nome, selo } = partesModelo(m.nome)
+          return (
+            <button key={m.modelo} type="button" role="radio" aria-checked={ativo} disabled={desativado} onClick={() => mudar(m.modelo)}
+              className={cx('relative rounded-xl border p-3.5 text-left transition-colors disabled:opacity-60',
+                ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+              {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
+              <span className="block pr-6 text-[14px] font-medium">{nome}</span>
+              {selo && <span className="mt-0.5 block text-[12px] text-texto3">{selo}</span>}
+              <span className="num mt-2.5 block text-[13px] text-texto">{usd(m.usd)} <span className="text-texto3">≈ {brl(m.usd)}</span></span>
+              <span className="num mt-0.5 block text-[12px] text-texto2">com US$ 10 ≈ {m.lotes_com_10_usd} lotes</span>
+            </button>
+          )
+        })}
+      </div>
+      <p className="mt-2 text-[12px] leading-[18px] text-texto3">
+        Estimativa por lote de {Math.round(custo.minutos)} min de vídeo, em dólar (R$ aprox., com US$ 1 ≈ R$ {REAIS_POR_DOLAR.toFixed(2).replace('.', ',')}).{' '}
+        {acesso === 'assinatura'
+          ? 'Na assinatura não há cobrança extra: o lote gasta o limite do plano, e o modelo mais leve gasta menos.'
+          : 'Na chave da API o valor é cobrado de verdade pela Anthropic.'}
+      </p>
+    </div>
+  )
+}
+
+/** "Gasto com IA este mês": barra até o teto (se houver). */
+export function MedidorUso({ uso, acesso }: { uso?: UsoIA; acesso: AcessoClaude }) {
+  if (!uso) return <Esqueleto className="h-14" />
+  const gasto = acesso === 'api' ? uso.usd_api : uso.usd_assinatura_equivalente
+  const teto = uso.limite_usd
+  const fracao = teto > 0 ? Math.min(1, gasto / teto) : 0
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/40 p-3.5">
+      <div className="flex items-baseline justify-between gap-3 text-[13px]">
+        <span className="font-medium">Gasto com IA este mês</span>
+        <span className="num text-texto2">
+          {usd(gasto)}{teto > 0 ? ` de ${usd(teto)}` : ''}
+          <span className="text-texto3"> · {uso.chamadas} {uso.chamadas === 1 ? 'chamada' : 'chamadas'}</span>
+        </span>
+      </div>
+      {teto > 0 && <Barra valor={fracao} className="mt-2 h-1.5" cor={fracao >= 1 ? 'bg-erro' : fracao >= 0.8 ? 'bg-atencao' : 'bg-primario'} />}
+      {acesso === 'assinatura' && <p className="mt-1.5 text-[12px] text-texto3">Valor equivalente: na assinatura nada é cobrado à parte.</p>}
+    </div>
+  )
+}

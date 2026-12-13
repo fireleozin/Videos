@@ -161,7 +161,7 @@ export default function Publicar() {
                       const feitas = redes.filter((r) => postadoEm(c)[r]).length
                       return (
                         <li key={chave(c)}>
-                          <button onClick={() => escolher(c)} className={cx('flex w-full items-center gap-3 px-3 py-2.5 text-left', ativo ? 'bg-violeta/[0.09]' : 'hover:bg-painel2')}>
+                          <button onClick={() => escolher(c)} className={cx('flex w-full items-center gap-3 px-3 py-2.5 text-left', ativo ? 'bg-primario-fundo' : 'hover:bg-painel2')}>
                             <Miniatura src={c.miniatura_url} className="h-14 w-8 shrink-0 rounded-md" vertical />
                             <span className="min-w-0 flex-1">
                               <span className={cx('line-clamp-2 text-[13px] leading-[18px]', ativo ? 'font-medium text-texto' : 'text-texto2')}>{c.titulo}</span>
@@ -171,7 +171,7 @@ export default function Publicar() {
                                     ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
                                     : <span className="text-atencao">{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`} · </span>)}
                                 <span className="num">{mmss(c.duracao)}</span>
-                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-verde' : 'text-atencao')}>{feitas}/{redes.length}</span>}
+                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-sucesso' : 'text-atencao')}>{feitas}/{redes.length}</span>}
                               </span>
                             </span>
                           </button>
@@ -214,7 +214,7 @@ export default function Publicar() {
                 <h3 className="mb-4 text-[15px] font-semibold">Textos da publicação</h3>
                 {atual.avaliador === 'heuristica' && <div className="-mt-2 mb-3"><Selo cor="amarelo" icone={AlertTriangle}>Gerado sem IA: revise antes de postar</Selo></div>}
                 <div className="flex items-baseline justify-between"><label htmlFor="pub-titulo" className="rotulo">Título</label>
-                  <span className={cx('num text-[12px]', titulo.length > 100 ? 'text-vermelho' : 'text-texto3')}>{titulo.length}/100</span></div>
+                  <span className={cx('num text-[12px]', titulo.length > 100 ? 'text-erro' : 'text-texto3')}>{titulo.length}/100</span></div>
                 <input id="pub-titulo" className="campo" value={titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={salvarTextos} />
                 <div className="mt-4 flex items-baseline justify-between"><label htmlFor="pub-desc" className="rotulo">Descrição</label>
                   {!descricao.trim() && <span className="flex items-center gap-1 text-[12px] text-atencao"><AlertTriangle className="h-3 w-3" />falta descrição</span>}</div>
@@ -256,8 +256,8 @@ export default function Publicar() {
                     const ok = !!emAtual[r]
                     const Icone = info.icone
                     return (
-                      <li key={r} className={cx('flex items-start gap-3 px-5 py-3.5', ok && 'bg-verde/[0.04]')}>
-                        <span className={cx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', ok ? 'bg-verde/15 text-verde' : 'bg-painel2 text-texto2')}>
+                      <li key={r} className={cx('flex items-start gap-3 px-5 py-3.5', ok && 'bg-sucesso/[0.04]')}>
+                        <span className={cx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', ok ? 'bg-sucesso/15 text-sucesso' : 'bg-painel2 text-texto2')}>
                           <Icone className="h-4 w-4" />
                         </span>
                         <div className="min-w-0 flex-1">
@@ -273,8 +273,8 @@ export default function Publicar() {
                           )}
                           <button type="button" aria-pressed={ok} disabled={salvando === r || salvando === '*'} onClick={() => marcar({ [r]: !ok })}
                             className={cx('inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-medium transition-colors disabled:opacity-60',
-                              ok ? 'border-verde/40 bg-verde/[0.12] text-verde' : 'border-linha bg-painel2 text-texto hover:border-linha2')}>
-                            <span className={cx('flex h-4 w-4 items-center justify-center rounded-[5px] border', ok ? 'border-verde bg-verde text-[#0b1a13]' : 'border-linha2')}>
+                              ok ? 'border-sucesso/40 bg-sucesso/[0.12] text-sucesso' : 'border-linha bg-painel2 text-texto hover:border-linha2')}>
+                            <span className={cx('flex h-4 w-4 items-center justify-center rounded-[5px] border', ok ? 'border-sucesso bg-sucesso text-fundo' : 'border-linha2')}>
                               {ok && <Check className="h-3 w-3" strokeWidth={3} />}
                             </span>
                             {ok ? 'Postado' : 'Já postei'}

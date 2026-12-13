@@ -60,7 +60,7 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
           </div>
         ))}
       </div>
-      <button className="mt-2 flex items-center gap-1.5 text-[13px] text-violeta-claro hover:underline"
+      <button className="mt-2 flex items-center gap-1.5 text-[13px] text-primario-claro hover:underline"
         onClick={() => mudar((x) => { const u = x.trechos[x.trechos.length - 1]; x.trechos.push({ video: u.video, inicio: u.fim + 1, fim: u.fim + 11 }) })}>
         <Plus className="h-3.5 w-3.5" />Adicionar trecho
       </button>
@@ -195,7 +195,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
             {c.previa_estado === 'gerando' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-[12px] text-white">
-                <Loader2 className="h-5 w-5 animate-spin text-violeta-claro" />Gerando prévia…
+                <Loader2 className="h-5 w-5 animate-spin text-primario-claro" />Gerando prévia…
               </div>
             )}
             {c.previa_url && <span className="num pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white">{mmss(c.duracao_estimada)}</span>}
@@ -239,9 +239,9 @@ export const CartaoCorte = memo(function CartaoCorte({
                   onClick={(e) => { e.stopPropagation(); mudar((x) => { x.aprovado = !x.aprovado }) }}
                   title={c.aprovado ? 'Este corte vai virar vídeo ao renderizar. Clique para deixar de fora.' : 'Fica de fora. Clique para incluir.'}
                   className={cx('flex h-8 items-center gap-2 rounded-lg border pl-1.5 pr-2.5 font-medium transition-colors',
-                    c.aprovado ? 'border-violeta/50 bg-violeta/[0.14] text-texto' : 'border-linha text-texto3 hover:border-linha2 hover:text-texto2')}>
+                    c.aprovado ? 'border-primario-borda/50 bg-primario-fundo text-texto' : 'border-linha text-texto3 hover:border-linha2 hover:text-texto2')}>
                   <span className={cx('flex h-[20px] w-[20px] items-center justify-center rounded-md border-2',
-                    c.aprovado ? 'border-violeta bg-violeta' : 'border-linha2')}>
+                    c.aprovado ? 'border-primario-borda bg-primario' : 'border-linha2')}>
                     {c.aprovado && <Check className="h-3 w-3 text-white" strokeWidth={3.4} />}
                   </span>
                   {c.aprovado ? 'Vai virar vídeo' : 'Não vai virar vídeo'}
@@ -287,7 +287,7 @@ export const CartaoCorte = memo(function CartaoCorte({
               {ganchos.filter((g) => g !== c.titulo_gancho).slice(0, 3).map((g) => (
                 <button key={g} type="button" title="Usar este gancho no lugar do atual"
                   onClick={() => mudar((x) => { x.ganchos_alternativos = [x.titulo_gancho, ...x.ganchos_alternativos.filter((a) => a !== g && a !== x.titulo_gancho)]; x.titulo_gancho = g })}
-                  className="flex max-w-full items-center gap-1 truncate rounded-lg border border-dashed border-linha2 px-2 py-0.5 text-[12px] text-texto2 hover:border-violeta hover:bg-violeta/10 hover:text-texto">
+                  className="flex max-w-full items-center gap-1 truncate rounded-lg border border-dashed border-linha2 px-2 py-0.5 text-[12px] text-texto2 hover:border-primario-borda hover:bg-primario-fundo hover:text-texto">
                   <RefreshCw className="h-3 w-3 shrink-0" /><span className="truncate">{g}</span>
                 </button>
               ))}

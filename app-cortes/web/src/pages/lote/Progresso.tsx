@@ -77,7 +77,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
     return (
       <Cartao className="mx-auto max-w-2xl animate-entra p-8 text-center">
         <AvisoCartao lote={lote} className="mb-5 text-left" />
-        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violeta/15 text-violeta-claro"><Clapperboard className="h-7 w-7" /></div>
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primario-fundo text-primario-claro"><Clapperboard className="h-7 w-7" /></div>
         <h2 className="text-[18px] font-semibold">Gerando os vídeos</h2>
         <p className="mt-1 text-[14px] text-texto2">{agora || 'Preparando…'}</p>
         <div className="mx-auto mt-6 max-w-md"><BarraPct valor={lote.progresso} grossa /></div>
@@ -104,9 +104,9 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
             const feito = idx > i
             const agora = idx === i
             return (
-              <li key={e.id} className={cx('flex items-start gap-3 rounded-lg px-2 py-2', agora && 'bg-violeta/[0.07]')}>
+              <li key={e.id} className={cx('flex items-start gap-3 rounded-lg px-2 py-2', agora && 'bg-primario-fundo')}>
                 <span className={cx('mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full',
-                  feito ? 'bg-verde/15 text-verde' : agora ? 'bg-violeta text-white' : 'border border-linha2 text-texto3')}>
+                  feito ? 'bg-sucesso/15 text-sucesso' : agora ? 'bg-primario text-primario-texto' : 'border border-linha2 text-texto3')}>
                   {feito ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : agora ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <span className="num text-[12px]">{i + 1}</span>}
                 </span>
                 <span>
@@ -152,9 +152,9 @@ export function PainelErro({ lote, tentar, tentando }: { lote: Lote; tentar: () 
   })()
   const relatorio = `Estúdio de Cortes v${sistema?.versao ?? '?'}\nLote: ${lote.id}\nParou em: ${lote.mensagem}\nErro: ${lote.erro ?? ''}\n\n${lote.log_final ?? ''}`.trim()
   return (
-    <Cartao className="mx-auto max-w-2xl border-vermelho/30 p-7">
+    <Cartao className="mx-auto max-w-2xl border-erro/30 p-7">
       <div className="flex gap-4">
-        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-vermelho/10 text-vermelho"><AlertOctagon className="h-6 w-6" /></div>
+        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-erro/10 text-erro"><AlertOctagon className="h-6 w-6" /></div>
         <div className="min-w-0 flex-1">
           <h2 className="text-[17px] font-semibold">O processamento parou no meio</h2>
           {lote.mensagem && <p className="mt-1 text-[13px] text-texto2">Parou em: {lote.mensagem.split('\n')[0]}</p>}

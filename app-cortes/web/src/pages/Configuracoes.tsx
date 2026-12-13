@@ -10,6 +10,8 @@ import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, use
 import { useApp } from '../lib/contexto'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
+import { MedidorUso, SeletorModelo } from '../components/CustoIA'
+import { TEMAS, aplicarTema } from '../lib/tema'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 
@@ -28,6 +30,7 @@ const SECOES = [
   { id: 'lote', nome: 'Regras do lote' },
   { id: 'edicao', nome: 'Edição e acabamento' },
   { id: 'limpeza', nome: 'Limpeza automática' },
+  { id: 'app', nome: 'Aparência do app' },
   { id: 'avancado', nome: 'Avançado' },
   { id: 'regras', nome: 'Regras do canal' },
 ]
@@ -119,6 +122,8 @@ export default function Configuracoes() {
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(api.limpeza)
+  const { dados: custo } = useDados(() => api.custoIA(36), [])
+  const { dados: uso } = useDados(api.usoIA, [], 60000)
   const { liberar, limpando } = useLiberarEspaco(recarregarLimpeza)
 
   async function salvar() {
@@ -141,6 +146,23 @@ export default function Configuracoes() {
   }
 
   // A escolha do acesso grava na hora (não espera o botão "Salvar configurações").
+  /** Grava um campo na hora (sem esperar "Salvar configurações"), desfazendo se o motor recusar. */
+  async function salvarNaHora<K extends keyof Config>(k: K, v: Config[K], depois?: () => void) {
+    if (!c) return
+    const antes = c[k]
+    setC((x) => (x ? { ...x, [k]: v } : x))
+    setSalva((x) => (x ? { ...x, [k]: v } : x))
+    try {
+      await api.salvarConfig({ [k]: v } as Partial<Config>)
+      atualizarConfig()
+      depois?.()
+    } catch (e) {
+      setC((x) => (x ? { ...x, [k]: antes } : x))
+      setSalva((x) => (x ? { ...x, [k]: antes } : x))
+      toast.erro(e)
+    }
+  }
+
   async function mudarAcesso(modo: AcessoClaude) {
     if (!c || modo === c.acesso_claude) return
     const antes = c.acesso_claude
@@ -196,12 +218,12 @@ export default function Configuracoes() {
                 return (
                   <button key={o.id} type="button" role="radio" aria-checked={ativo} disabled={salvandoAcesso} onClick={() => mudarAcesso(o.id)}
                     className={cx('relative flex flex-col items-start rounded-xl border p-4 text-left transition-colors',
-                      ativo ? 'border-violeta bg-violeta/[0.08] shadow-[0_0_0_1px_#7C5CFF]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                    <o.icone className="h-5 w-5 text-violeta-claro" />
+                      ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    <o.icone className="h-5 w-5 text-primario-claro" />
                     <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
-                    <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo}</span>
+                    <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
                     <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
-                    {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-violeta"><Check className="h-3 w-3 text-white" strokeWidth={3} /></span>}
+                    {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
                   </button>
                 )
               })}
@@ -235,7 +257,7 @@ export default function Configuracoes() {
                   <div className="flex items-center justify-between">
                     <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
                     {c.tem_chave && (
-                      <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-vermelho" onClick={async () => {
+                      <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-erro" onClick={async () => {
                         if (await confirmar({ titulo: 'Remover a chave da API?', texto: 'O app volta a precisar da assinatura ou do modo sem IA.', confirmar: 'Remover', perigo: true })) gravarChave('-')
                       }}><Trash2 className="h-3 w-3" />Remover a chave</button>
                     )}
@@ -248,12 +270,28 @@ export default function Configuracoes() {
                 </div>
                 <Aviso icone={KeyRound} titulo="Como conseguir a chave">
                   <ol className="mt-1 list-decimal space-y-1 pl-4">
-                    <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-violeta-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
+                    <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primario-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
                     <li>Em “Billing”, coloque créditos.</li>
                     <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
                   </ol>
                   <p className="mt-2">Cobrado à parte da assinatura: cerca de US$ 0,50 a 1,00 por lote.</p>
                 </Aviso>
+              </div>
+            )}
+
+            {c.acesso_claude !== 'offline' && (
+              <div className="mt-6 border-t border-linha pt-5">
+                <div className="mb-3 text-[14px] font-medium">Modelo do Claude</div>
+                <SeletorModelo custo={custo} valor={c.modelo_claude} acesso={c.acesso_claude} mudar={(m) => salvarNaHora('modelo_claude', m)} />
+                <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
+                  <MedidorUso uso={uso} acesso={c.acesso_claude} />
+                  <div>
+                    <label className="rotulo" htmlFor="teto">Teto por mês (US$)</label>
+                    <input id="teto" type="number" min={0} step={1} className="campo num" value={c.limite_mensal_usd ?? 0}
+                      onChange={(e) => set('limite_mensal_usd', Math.max(0, Number(e.target.value) || 0))} />
+                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">0 = sem teto. Ao chegar no teto, o app usa o modo Sem IA e avisa.</p>
+                  </div>
+                </div>
               </div>
             )}
           </Secao>
@@ -303,10 +341,12 @@ export default function Configuracoes() {
               <div>
                 <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
                 {c.limpar_audio && sistema && (sistema.limpeza_voz
-                  ? <p className="-mt-1 pb-2 text-[12px] text-verde">Limpeza da voz: DeepFilterNet ativo</p>
+                  ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza da voz: DeepFilterNet ativo</p>
                   : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">DeepFilterNet não instalado: usando o filtro simples. Rode o instalar.bat de novo para ativar.</p>)}
               </div>
               <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
+              <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
+                descricao="Endereço e nome de passageiro viram ••• na legenda e ficam sem som." />
               <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
               <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
             </div>
@@ -329,6 +369,28 @@ export default function Configuracoes() {
                 {limpeza ? (limpeza.liberaria_gb >= 0.01 ? `Liberar espaço agora (${gb(limpeza.liberaria_gb)})` : 'Nada para liberar agora') : 'Liberar espaço agora'}
               </Botao>
               {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
+            </div>
+          </Secao>
+
+          <Secao id="app" titulo="Aparência do app" descricao="Só muda as cores desta tela. Os vídeos seguem a página Aparência.">
+            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Tema da interface">
+              {TEMAS.map((t) => {
+                const ativo = (c.tema_interface ?? 'faixa') === t.id
+                return (
+                  <button key={t.id} type="button" role="radio" aria-checked={ativo}
+                    onClick={() => { aplicarTema(t.id); salvarNaHora('tema_interface', t.id) }}
+                    className={cx('relative rounded-xl border p-3 text-left transition-colors',
+                      ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    <span className="flex h-14 items-end gap-1.5 overflow-hidden rounded-lg p-2" style={{ background: t.amostra[0] }}>
+                      <span className="h-6 flex-1 rounded-md" style={{ background: t.amostra[1] }} />
+                      <span className="h-6 w-12 rounded-md" style={{ background: t.amostra[2] }} />
+                    </span>
+                    <span className="mt-2 block text-[14px] font-medium">{t.nome}{t.id === 'faixa' && <span className="ml-1.5 text-[12px] font-normal text-texto3">padrão</span>}</span>
+                    <span className="block text-[12px] text-texto3">{t.texto}</span>
+                    {ativo && <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
+                  </button>
+                )
+              })}
             </div>
           </Secao>
 
@@ -356,10 +418,6 @@ export default function Configuracoes() {
                 </Selecao>
               </div>
               <Numero rotulo="Núcleos para a transcrição" valor={c.whisper_threads} mudar={(v) => set('whisper_threads', v)} min={0} max={64} ajuda="0 = automático." />
-              <div>
-                <label className="rotulo" htmlFor="modelo">Modelo do Claude</label>
-                <input id="modelo" className="campo" value={c.modelo_claude} onChange={(e) => set('modelo_claude', e.target.value)} spellCheck={false} />
-              </div>
               <div>
                 <label className="rotulo" htmlFor="esforco">Capricho da análise</label>
                 <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>

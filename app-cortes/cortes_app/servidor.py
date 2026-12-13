@@ -562,8 +562,14 @@ def escolher_pasta():
     cfg = config.carregar()
     cfg["ultima_pasta"] = str(Path(pasta).parent)
     config.salvar(cfg)
-    n = sum(1 for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO)
-    return {"caminho": pasta, "videos": n}
+    arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO]
+    segundos = 0.0
+    for x in arquivos[:200]:          # duração total (para estimar o custo da IA)
+        try:
+            segundos += midia.info(str(x)).duracao
+        except Exception:
+            pass
+    return {"caminho": pasta, "videos": len(arquivos), "minutos": round(segundos / 60, 1)}
 
 
 @app.post("/api/lotes/{lote}/renderizar", status_code=202)

@@ -60,7 +60,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
           const Icone = i.tipo === 'ok' ? CheckCircle2 : i.tipo === 'erro' ? AlertCircle : Info
           return (
             <div key={i.id} className="pointer-events-auto flex animate-entra items-start gap-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3 shadow-flutua">
-              <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-verde' : i.tipo === 'erro' ? 'text-vermelho' : 'text-violeta-claro')} />
+              <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-sucesso' : i.tipo === 'erro' ? 'text-erro' : 'text-primario-claro')} />
               <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto">{i.texto}{i.vezes > 1 && <span className="num ml-1.5 text-texto3">×{i.vezes}</span>}</p>
               <button aria-label="Fechar aviso" onClick={() => tirar(i.id)} className="text-texto3 hover:text-texto"><X className="h-4 w-4" /></button>
             </div>

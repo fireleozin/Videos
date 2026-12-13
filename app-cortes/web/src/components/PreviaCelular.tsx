@@ -148,7 +148,7 @@ export function PreviaCelular({
       )}
       {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
-          <div className="shrink-0 overflow-hidden rounded-full border-white bg-violeta" style={{ width: 92 * k, height: 92 * k, borderWidth: 4 * k }}>
+          <div className="shrink-0 overflow-hidden rounded-full border-white bg-primario" style={{ width: 92 * k, height: 92 * k, borderWidth: 4 * k }}>
             {id.avatar_url ? <img src={id.avatar_url} alt="" className="h-full w-full object-cover" /> : (
               <div className="flex h-full w-full items-center justify-center font-bold text-white" style={{ fontSize: 40 * k }}>{(id.nome || 'S').slice(0, 1)}</div>
             )}
@@ -163,7 +163,7 @@ export function PreviaCelular({
   )
   if (!moldura) return <div className={className}>{tela}</div>
   return (
-    <div className={cx('relative inline-block rounded-[34px] border border-linha2 bg-[#05060a] p-[7px] shadow-[0_30px_80px_-30px_rgba(124,92,255,.35)]', horizontal && 'rounded-[22px]', className)}>
+    <div className={cx('relative inline-block rounded-[34px] border border-linha2 bg-[#05060a] p-[7px] shadow-[0_30px_80px_-30px_rgb(var(--primario)/.25)]', horizontal && 'rounded-[22px]', className)}>
       {tela}
       {!horizontal && <div className="absolute left-1/2 top-[13px] h-[5px] w-[54px] -translate-x-1/2 rounded-full bg-black/80" />}
     </div>

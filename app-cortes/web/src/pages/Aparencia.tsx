@@ -85,13 +85,13 @@ export default function AparenciaPagina() {
                 return (
                   <button key={e.id} type="button" aria-pressed={ativo}
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
-                    className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-violeta bg-violeta/[0.08]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
                       <span className="rounded px-1.5 text-[12px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[12px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>
                       </span>
-                      {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violeta"><Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} /></span>}
+                      {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primario"><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
                     </div>
                     <div className="mt-2 truncate text-[13px] font-medium">{e.nome}</div>
                   </button>
@@ -170,7 +170,7 @@ export default function AparenciaPagina() {
               <div className="space-y-4">
                 <Interruptor ligado={a.identidade.mostrar} mudar={(v) => set((x) => { x.identidade.mostrar = v })} rotulo="Mostrar a identidade do canal no vídeo" descricao="Foto, nome e @ no canto de baixo. A identidade definitiva ainda vai ser escolhida pelo Danilo." />
                 <div className="flex items-center gap-5">
-                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-violeta">
+                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />
                       : <span className="flex h-full w-full items-center justify-center text-[28px] font-bold text-white">{(a.identidade.nome || 'S').slice(0, 1)}</span>}
                     {enviandoAvatar && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin" /></span>}
@@ -216,7 +216,7 @@ export default function AparenciaPagina() {
           <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
-          <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
+          <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
             <PreviaCelular aparencia={a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular} />
           </div>
         </Cartao>

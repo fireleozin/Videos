@@ -92,10 +92,10 @@ export function ChecksRedes({ redes, postadoEm, mudar, salvando, tam = 'md', cla
             className={cx(
               'inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border font-medium transition-colors disabled:opacity-60',
               tam === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
-              ok ? 'border-verde/40 bg-verde/[0.12] text-verde' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
+              ok ? 'border-sucesso/40 bg-sucesso/[0.12] text-sucesso' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
             )}>
             <span className={cx('flex h-4 w-4 shrink-0 items-center justify-center rounded-[5px] border',
-              ok ? 'border-verde bg-verde text-[#0b1a13]' : 'border-linha2')}>
+              ok ? 'border-sucesso bg-sucesso text-fundo' : 'border-linha2')}>
               {ok ? <Check className="h-3 w-3" strokeWidth={3} /> : null}
             </span>
             <Icone className="h-3.5 w-3.5 shrink-0" />

@@ -165,7 +165,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 <>
                   <div className="flex items-center justify-between gap-3 border-b border-linha px-4 py-2.5">
                     <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
-                      <Clock className="h-3.5 w-3.5 shrink-0 text-violeta-claro" />
+                      <Clock className="h-3.5 w-3.5 shrink-0 text-primario-claro" />
                       <span className="truncate">Prévia do corte das {rotuloCorte(emPrevia, numero[emPrevia.id])}</span>
                     </span>
                     <Botao tam="sm" variante="fantasma" icone={ArrowLeft} onClick={() => setAssistindo(null)}>Vídeo original</Botao>
@@ -185,7 +185,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                           <button key={v.id} type="button" role="tab" aria-selected={v.id === videoId} onClick={() => setVideoId(v.id)}
                             title={`Arquivo ${v.nome}`}
                             className={cx('flex shrink-0 items-center gap-2 rounded-lg border py-1 pl-2.5 pr-2.5 text-left text-[12px] 2xl:pl-1 transition-colors',
-                              v.id === videoId ? 'border-violeta/60 bg-violeta/[0.12] text-texto' : 'border-transparent text-texto2 hover:bg-painel2 hover:text-texto')}>
+                              v.id === videoId ? 'border-primario-borda/60 bg-primario-fundo text-texto' : 'border-transparent text-texto2 hover:bg-painel2 hover:text-texto')}>
                             <Miniatura src={v.miniatura_url} className="hidden h-7 w-12 rounded-[5px] 2xl:block" />
                             <span className="leading-4">
                               <span className="block font-medium">Vídeo {i + 1}</span>
@@ -281,7 +281,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 items-center gap-4 whitespace-nowrap text-[14px]">
-            <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-verde" />{aprovados.length} de {metaPostar} para postar
+            <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-sucesso" />{aprovados.length} de {metaPostar} para postar
               {reservas.length > 0 && <span className="font-normal text-texto2">· {plural(reservas.length, 'reserva', 'reservas')}</span>}</span>
             {aprovados.length < metaPostar && (
               <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao">
@@ -293,7 +293,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <span className="hidden text-texto3 min-[1600px]:inline">·</span>
             <span className="hidden text-texto2 min-[1600px]:inline">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
             <span className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium',
-              longos >= exigidos ? 'bg-verde/10 text-verde' : 'bg-atencao/10 text-atencao')}
+              longos >= exigidos ? 'bg-sucesso/10 text-sucesso' : 'bg-atencao/10 text-atencao')}
               title={`Regra do canal: pelo menos ${exigidos} cortes com mais de 1 minuto (vídeo final ≥ 65 s)`}>
               {longos < exigidos && <AlertTriangle className="h-3.5 w-3.5" />}
               {longos} de {exigidos} com +1 min

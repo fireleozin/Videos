@@ -9,11 +9,11 @@ import { useToast } from './Toast'
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
 const VAR: Record<Variante, string> = {
-  primario: 'bg-violeta text-white hover:bg-violeta-escuro active:bg-[#5033D6] shadow-[0_1px_0_#ffffff26_inset] disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
+  primario: 'bg-primario text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado shadow-[0_1px_0_#ffffff26_inset] disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
   secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3',
   fantasma: 'text-texto2 hover:text-texto hover:bg-painel2',
-  perigo: 'bg-vermelho/10 text-vermelho border border-vermelho/30 hover:bg-vermelho/20',
-  suave: 'bg-violeta-fundo text-violeta-claro hover:bg-violeta/20',
+  perigo: 'bg-erro/10 text-erro border border-erro/30 hover:bg-erro/20',
+  suave: 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo',
 }
 const TAM = { sm: 'h-8 px-2.5 text-[13px] gap-1.5', md: 'h-9 px-3.5 text-[14px] gap-2', lg: 'h-11 px-5 text-[15px] gap-2' }
 
@@ -46,7 +46,7 @@ export function BotaoIcone({ icone: Icone, rotulo, className, ativo, ...p }:
       {...p}
       className={cx(
         'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-texto2 transition-[background-color,color,transform] duration-150 hover:bg-painel3 hover:text-texto active:scale-[.97] disabled:opacity-40',
-        ativo && 'bg-violeta-fundo text-violeta-claro',
+        ativo && 'bg-primario-fundo text-primario-claro',
         className,
       )}
     >
@@ -64,7 +64,7 @@ export function BotaoCopiar({ texto, rotulo, tam = 'sm', variante = 'secundario'
       tam={tam}
       variante={variante}
       icone={ok ? Check : Copy}
-      className={cx(ok && '!border !border-verde/30 !bg-verde/15 !text-verde', className)}
+      className={cx(ok && '!border !border-sucesso/30 !bg-sucesso/15 !text-sucesso', className)}
       onClick={async () => {
         if (await copiar(texto)) {
           setOk(true)
@@ -92,7 +92,7 @@ export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
     <div className="mb-4 flex items-start justify-between gap-4">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-[16px] font-semibold text-texto">
-          {Icone && <Icone className="h-[18px] w-[18px] text-violeta-claro" />}
+          {Icone && <Icone className="h-[18px] w-[18px] text-primario-claro" />}
           {titulo}
         </h2>
         {descricao && <p className="mt-1 max-w-[68ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
@@ -150,7 +150,7 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
       onClick={() => mudar(!ligado)}
       className={cx(
         'relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
-        ligado ? 'border-violeta bg-violeta' : 'border-linha2 bg-painel3',
+        ligado ? 'border-primario-borda bg-primario' : 'border-linha2 bg-painel3',
       )}
     >
       <span className={cx('h-4 w-4 rounded-full bg-white shadow transition-transform', ligado ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
@@ -182,7 +182,7 @@ export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md',
           className={cx(
             'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[.97]',
             tam === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
-            valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_#343748]' : 'text-texto2 hover:text-texto',
+            valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:text-texto',
           )}
         >
           {o.icone && <o.icone className="h-3.5 w-3.5" />}
@@ -203,7 +203,7 @@ export function Ficha({ ativo, onClick, children, className, titulo }:
       onClick={onClick}
       className={cx(
         'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[.97]',
-        ativo ? 'border-violeta bg-violeta-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
+        ativo ? 'border-primario-borda bg-primario-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
         className,
       )}
     >
@@ -237,8 +237,8 @@ export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', ro
       <input
         type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
         onChange={(e) => mudar(Number(e.target.value))}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-painel3 accent-violeta"
-        style={{ background: `linear-gradient(90deg,#6D4DF2 ${pct}%,#22232E ${pct}%)` }}
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-painel3 accent-primario"
+        style={{ background: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)` }}
       />
     </div>
   )
@@ -264,10 +264,10 @@ export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo 
   { cor?: 'cinza' | 'violeta' | 'verde' | 'amarelo' | 'vermelho'; children: ReactNode; icone?: LucideIcon; className?: string; titulo?: string }) {
   const c = {
     cinza: 'bg-painel3 text-texto2 border-linha2',
-    violeta: 'bg-violeta-fundo text-violeta-claro border-violeta/30',
-    verde: 'bg-verde/10 text-verde border-verde/25',
+    violeta: 'bg-primario-fundo text-primario-claro border-primario-borda/30',
+    verde: 'bg-sucesso/10 text-sucesso border-sucesso/25',
     amarelo: 'bg-atencao/10 text-atencao border-atencao/30',
-    vermelho: 'bg-vermelho/10 text-vermelho border-vermelho/30',
+    vermelho: 'bg-erro/10 text-erro border-erro/30',
   }[cor]
   return (
     <span title={titulo} className={cx('inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[12px] font-medium', c, className)}>
@@ -277,7 +277,7 @@ export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo 
   )
 }
 
-export function Barra({ valor, className, cor = 'bg-violeta', indeterminada }:
+export function Barra({ valor, className, cor = 'bg-primario', indeterminada }:
   { valor: number; className?: string; cor?: string; indeterminada?: boolean }) {
   return (
     <div className={cx('h-1.5 overflow-hidden rounded-full bg-painel3', className)} role="progressbar" aria-valuenow={Math.round(valor * 100)} aria-valuemin={0} aria-valuemax={100}>
@@ -288,7 +288,7 @@ export function Barra({ valor, className, cor = 'bg-violeta', indeterminada }:
 }
 
 export function corNota(n: number) {
-  return n >= 75 ? '#34D399' : n >= 55 ? '#F59E0B' : '#8E90A6'
+  return n >= 75 ? 'rgb(var(--sucesso))' : n >= 55 ? 'rgb(var(--atencao))' : 'rgb(var(--texto3))'
 }
 
 export function AnelNota({ nota, tam = 44, titulo }: { nota: number; tam?: number; titulo?: string }) {
@@ -298,7 +298,7 @@ export function AnelNota({ nota, tam = 44, titulo }: { nota: number; tam?: numbe
   return (
     <div className="relative shrink-0" style={{ width: tam, height: tam }} title={titulo} aria-label={`Nota ${nota} de 100`}>
       <svg width={tam} height={tam} className="-rotate-90">
-        <circle cx={tam / 2} cy={tam / 2} r={r} fill="none" stroke="#22232E" strokeWidth={4} />
+        <circle cx={tam / 2} cy={tam / 2} r={r} fill="none" stroke="rgb(var(--painel3))" strokeWidth={4} />
         <circle cx={tam / 2} cy={tam / 2} r={r} fill="none" stroke={cor} strokeWidth={4} strokeLinecap="round"
           strokeDasharray={`${(nota / 100) * c} ${c}`} />
       </svg>
@@ -326,10 +326,10 @@ export function Vazio({ icone: Icone, titulo, texto, acao, className }:
 export function Aviso({ tipo = 'info', titulo, children, icone: Icone, className, acao }:
   { tipo?: 'info' | 'alerta' | 'erro' | 'ok'; titulo?: ReactNode; children?: ReactNode; icone?: LucideIcon; className?: string; acao?: ReactNode }) {
   const c = {
-    info: 'border-violeta/25 bg-violeta/[0.07] text-violeta-claro',
+    info: 'border-primario-borda/25 bg-primario-fundo text-primario-claro',
     alerta: 'border-atencao/25 bg-atencao/[0.07] text-atencao',
-    erro: 'border-vermelho/30 bg-vermelho/[0.07] text-vermelho',
-    ok: 'border-verde/25 bg-verde/[0.07] text-verde',
+    erro: 'border-erro/30 bg-erro/[0.07] text-erro',
+    ok: 'border-sucesso/25 bg-sucesso/[0.07] text-sucesso',
   }[tipo]
   return (
     <div className={cx('flex gap-3 rounded-xl border px-3.5 py-3', c, className)}>

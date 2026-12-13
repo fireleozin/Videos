@@ -34,7 +34,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
   }
 
   return (
-    <Cartao className={cx(r.status.erro && 'border-vermelho/30')}>
+    <Cartao className={cx(r.status.erro && 'border-erro/30')}>
       <div className="flex items-start gap-4 p-4">
         <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="flex min-w-0 flex-1 items-start gap-3 text-left">
           <ChevronDown className={cx('mt-1 h-4 w-4 shrink-0 text-texto3 transition-transform', aberto && 'rotate-180')} />
@@ -56,12 +56,12 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
       </div>
       {aberto && (
         <div className="border-t border-linha p-4">
-          {r.status.erro && <p className="mb-3 text-[13px] text-vermelho">{r.status.erro}</p>}
+          {r.status.erro && <p className="mb-3 text-[13px] text-erro">{r.status.erro}</p>}
           <div className="mb-4 grid grid-cols-2 gap-4">
             <div>
               <div className="rotulo">Links</div>
               <ul className="space-y-1">
-                {r.links.map((l) => <li key={l} className="truncate text-[13px]"><a href={l} target="_blank" rel="noreferrer" className="text-violeta-claro hover:underline">{l}</a></li>)}
+                {r.links.map((l) => <li key={l} className="truncate text-[13px]"><a href={l} target="_blank" rel="noreferrer" className="text-primario-claro hover:underline">{l}</a></li>)}
               </ul>
             </div>
             {r.videos.length > 0 && (
@@ -86,7 +86,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
             </>
           ) : <Esqueleto className="h-40" />}
           <div className="mt-3 flex items-center justify-between">
-            <Botao variante="fantasma" icone={Trash2} className="hover:text-vermelho" onClick={async () => {
+            <Botao variante="fantasma" icone={Trash2} className="hover:text-erro" onClick={async () => {
               if (await confirmar({ titulo: `Apagar “${r.nome}”?`, texto: 'O guia de estilo sai do app. Os lotes já feitos não mudam.', confirmar: 'Apagar', perigo: true })) aoApagar()
             }}>Apagar</Botao>
             <div className="flex gap-2">
@@ -150,7 +150,7 @@ export default function Referencias() {
           <label className="rotulo mt-4" htmlFor="ref-links">Links (um por linha)</label>
           <textarea id="ref-links" rows={5} className="campo resize-y text-[13px]" value={links} onChange={(e) => setLinks(e.target.value)} spellCheck={false}
             placeholder={'https://www.youtube.com/@canal\nhttps://www.tiktok.com/@perfil'} />
-          <p className={cx('mt-1.5 text-[12px] leading-[18px]', ruins.length ? 'text-vermelho' : 'text-texto3')}>
+          <p className={cx('mt-1.5 text-[12px] leading-[18px]', ruins.length ? 'text-erro' : 'text-texto3')}>
             {ruins.length ? `${ruins.length === 1 ? 'Um link precisa' : 'Alguns links precisam'} começar com https://` : 'Canal, perfil, playlist ou vídeos soltos. O app pega uma amostra dos mais vistos.'}
           </p>
           <Botao variante="primario" icone={Search} className="mt-4 w-full" disabled={!nome.trim() || !lista.length || ruins.length > 0} carregando={criando} onClick={criar}>

@@ -35,8 +35,8 @@ export function StatusClaude({ modo, estado, className }: { modo: AcessoClaude; 
   const Icone = s.ok ? CheckCircle2 : AlertTriangle
   return (
     <div className={cx('flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]',
-      s.ok ? 'border-verde/25 bg-verde/[0.06] text-texto' : 'border-atencao/30 bg-atencao/[0.06] text-texto', className)}>
-      <Icone className={cx('h-4 w-4 shrink-0', s.ok ? 'text-verde' : 'text-atencao')} />
+      s.ok ? 'border-sucesso/25 bg-sucesso/[0.06] text-texto' : 'border-atencao/30 bg-atencao/[0.06] text-texto', className)}>
+      <Icone className={cx('h-4 w-4 shrink-0', s.ok ? 'text-sucesso' : 'text-atencao')} />
       <span>{s.texto}</span>
     </div>
   )

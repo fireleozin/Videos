@@ -1,5 +1,5 @@
 import type {
-  Aparencia, Atividade, Config, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
+  Aparencia, Atividade, Config, CustoIA, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload,
 } from './types'
 
@@ -152,10 +152,12 @@ export const api = {
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
-  escolherPasta: () => pedir<{ caminho: string; videos: number }>('POST', '/api/escolher_pasta'),
+  escolherPasta: () => pedir<{ caminho: string; videos: number; minutos?: number }>('POST', '/api/escolher_pasta'),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
   editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>
     pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),
+  custoIA: (minutos: number) => pedir<CustoIA>('GET', `/api/custo_ia?minutos=${Math.max(1, Math.round(minutos))}`),
+  usoIA: () => pedir<UsoIA>('GET', '/api/uso_ia'),
   limpeza: () => pedir<PreviaLimpeza>('GET', '/api/limpeza'),
   limpar: () => pedir<ResultadoLimpeza>('POST', '/api/limpeza'),
 

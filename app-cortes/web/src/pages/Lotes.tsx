@@ -48,7 +48,7 @@ export default function Lotes() {
     <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
       {lista.map((l) => (
         <div key={l.id} className={cx('group relative flex overflow-hidden rounded-card border bg-painel transition-colors hover:border-linha2',
-          l.etapa === 'revisao' ? 'border-violeta/40' : 'border-linha', l.etapa === 'erro' && 'border-l-2 border-l-vermelho')}>
+          l.etapa === 'revisao' ? 'border-primario-borda/40' : 'border-linha', l.etapa === 'erro' && 'border-l-2 border-l-erro')}>
           <Link to={`/lotes/${encodeURIComponent(l.id)}`} className="flex min-w-0 flex-1">
             <div className="relative w-[112px] shrink-0 overflow-hidden bg-painel2">
               <Miniatura src={l.miniatura_url} className="absolute inset-0 h-full w-full" />
@@ -72,7 +72,7 @@ export default function Lotes() {
           </Link>
           {!andamento(l.etapa) && (
             <BotaoIcone icone={Trash2} rotulo={`Apagar ${nomeLote(l)}`} onClick={() => apagar(l)}
-              className="absolute right-2.5 top-2.5 opacity-0 hover:text-vermelho focus:opacity-100 group-hover:opacity-100" />
+              className="absolute right-2.5 top-2.5 opacity-0 hover:text-erro focus:opacity-100 group-hover:opacity-100" />
           )}
         </div>
       ))}

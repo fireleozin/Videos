@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { api } from '../api/client'
 import type { Atividade, Config, Sistema } from '../api/types'
 import { useDados } from './hooks'
+import { aplicarTema, ehTema } from './tema'
 
 interface Ctx {
   atividade?: Atividade
@@ -28,6 +29,8 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
   const si = useDados(api.sistema, [], 60000)
   const cf = useDados(api.config, [], 120000)
   useAvisosDeFim(at.dados)
+  // o tema salvo na configuração vale mais que o do navegador (outra janela pode ter trocado)
+  useEffect(() => { if (ehTema(cf.dados?.tema_interface)) aplicarTema(cf.dados.tema_interface) }, [cf.dados?.tema_interface])
   return (
     <AppCtx.Provider value={{
       atividade: at.dados, sistema: si.dados, config: cf.dados, semConexao: !!at.erro && !at.dados,

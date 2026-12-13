@@ -83,7 +83,7 @@ export default function Baixar() {
           </div>
           <Botao tam="lg" icone={ClipboardPaste} onClick={colar}>Colar</Botao>
         </div>
-        {url && !plataforma && <p className="mt-2 text-[12px] text-vermelho">Isso não parece um link. Ele precisa começar com https://</p>}
+        {url && !plataforma && <p className="mt-2 text-[12px] text-erro">Isso não parece um link. Ele precisa começar com https://</p>}
         {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
 
         <div className="mt-5 flex flex-wrap items-end gap-6">
@@ -123,14 +123,14 @@ export default function Baixar() {
                       <span className="truncate text-[14px] font-medium">{d.titulo}</span>
                     </div>
                     <div className="mt-2 flex items-center gap-3">
-                      <Barra valor={d.progresso} className="flex-1" indeterminada={d.estado === 'na_fila'} cor={d.estado === 'na_fila' ? 'bg-linha2' : 'bg-violeta'} />
+                      <Barra valor={d.progresso} className="flex-1" indeterminada={d.estado === 'na_fila'} cor={d.estado === 'na_fila' ? 'bg-linha2' : 'bg-primario'} />
                       <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-texto3">
                       {d.estado === 'na_fila' ? 'Na fila' : [d.velocidade, d.eta && `falta ${d.eta}`].filter(Boolean).join(' · ') || 'Começando…'}
                     </div>
                   </div>
-                  {d.estado === 'baixando' && <Loader2 className="h-4 w-4 animate-spin text-violeta-claro" />}
+                  {d.estado === 'baixando' && <Loader2 className="h-4 w-4 animate-spin text-primario-claro" />}
                   <BotaoIcone icone={X} rotulo="Cancelar download" onClick={() => tirar(d)} />
                 </div>
               )
@@ -149,7 +149,7 @@ export default function Baixar() {
               const Pl = PLATAFORMA[d.plataforma]
               const erro = d.estado === 'erro'
               return (
-                <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-vermelho/30')}>
+                <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-erro/30')}>
                   <div className="relative aspect-video bg-painel2">
                     <Miniatura src={d.miniatura_url} className="h-full w-full" />
                     {d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
@@ -159,7 +159,7 @@ export default function Baixar() {
                     <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>
                     <div className="mt-1 truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</div>
                     {erro ? (
-                      <p className="mt-2 flex gap-1.5 text-[12px] leading-[18px] text-vermelho"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
+                      <p className="mt-2 flex gap-1.5 text-[12px] leading-[18px] text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
                     ) : (
                       <div className="mt-3 flex gap-2">
                         <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1"

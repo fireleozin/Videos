@@ -156,7 +156,7 @@ export default function LotePagina() {
   const acoes = (
     <>
       {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && !lote.originais_apagados && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
-      {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-vermelho">Apagar</Botao>}
+      {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-erro">Apagar</Botao>}
     </>
   )
 

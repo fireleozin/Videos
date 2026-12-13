@@ -97,6 +97,33 @@ export interface Config {
   /** Limpeza automática: apaga os originais baixados/juntados/enviados N dias depois do lote ficar pronto. */
   limpeza_ativa: boolean
   limpeza_dias: number
+  /** Tema de cores da interface. */
+  tema_interface?: 'faixa' | 'painel' | 'grafite'
+  /** Teto de gasto com IA por mês, em US$ (0 = sem teto). Ao chegar nele, o app usa o modo Sem IA. */
+  limite_mensal_usd?: number
+  /** Esconde endereço e nome de passageiro ditos na fala (••• na legenda e sem som). */
+  ocultar_dados_pessoais?: boolean
+}
+
+export interface CustoModelo {
+  modelo: string
+  nome: string
+  tokens_entrada: number
+  tokens_saida: number
+  usd: number
+  lotes_com_10_usd: number
+}
+export interface CustoIA {
+  minutos: number
+  modelo_atual: string
+  modelos: CustoModelo[]
+}
+export interface UsoIA {
+  mes: string
+  chamadas: number
+  usd_api: number
+  usd_assinatura_equivalente: number
+  limite_usd: number
 }
 
 export interface PreviaLimpeza {

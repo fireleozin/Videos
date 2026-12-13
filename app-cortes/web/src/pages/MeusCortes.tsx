@@ -17,7 +17,7 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
   const toast = useToast()
   const { config } = useApp()
   const horizontal = c.formato === 'horizontal'
-  const acao = 'flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur transition-[background-color,transform] duration-150 hover:bg-violeta active:scale-[.97]'
+  const acao = 'flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur transition-[background-color,transform] duration-150 hover:bg-primario hover:text-primario-texto active:scale-[.97]'
   const redes = redesDe(c.postado_em, c.modo, config)
   const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
   const feitas = redes.filter((r) => em[r]).length
@@ -29,12 +29,12 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
         {horizontal && <Miniatura src={c.miniatura_url} className="absolute inset-0 h-full w-full scale-125 blur-xl opacity-60" />}
         <Miniatura src={c.miniatura_url} vertical className={cx('absolute inset-0 h-full w-full', horizontal && '!object-contain')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
-          {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo>
-            : feitas > 0 ? <Selo cor="amarelo" className="bg-[#221c0b]" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
-            : c.descartado ? <Selo className="bg-[#16171f]">Não vai ser postado</Selo>
+          {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-fundo/90">Postado</Selo>
+            : feitas > 0 ? <Selo cor="amarelo" className="bg-fundo/90" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
+            : c.descartado ? <Selo className="bg-fundo/90">Não vai ser postado</Selo>
             : c.horario ? (situacaoHorario(diaC, c.horario) === 'futuro'
-              ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
-              : <Selo cor="amarelo" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#221c0b]" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
+              ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
+              : <Selo cor="amarelo" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
             : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
@@ -104,7 +104,7 @@ export default function MeusCortes() {
         ? <Vazio icone={Search} titulo="Nada encontrado" texto="Tente outra palavra ou mude o filtro."
             acao={busca ? <Botao onClick={limparBusca}>Limpar busca</Botao> : undefined} />
         : <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você gerar os vídeos de um lote, eles aparecem aqui para copiar a legenda e marcar como postado."
-            acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-violeta-claro hover:underline">Ver lotes esperando revisão</button>} />)}
+            acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-primario-claro hover:underline">Ver lotes esperando revisão</button>} />)}
       {dados && dados.length > 0 && (
         <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
           {dados.map((c) => <Cartao key={`${c.lote}/${c.item_id}`} c={c} tocar={() => setTocando(c)} />)}
@@ -121,7 +121,7 @@ export default function MeusCortes() {
             <div className="mt-4 flex flex-wrap gap-2">
               <BotaoCopiar texto={tocando.titulo} rotulo="Título" />
               <BotaoCopiar texto={tocando.legenda_completa} rotulo="Legenda completa" variante="suave" />
-              <Link to={`/lotes/${encodeURIComponent(tocando.lote)}`} className="ml-auto self-center text-[13px] text-violeta-claro hover:underline">Abrir o lote</Link>
+              <Link to={`/lotes/${encodeURIComponent(tocando.lote)}`} className="ml-auto self-center text-[13px] text-primario-claro hover:underline">Abrir o lote</Link>
             </div>
           </div>
         )}

@@ -16,7 +16,8 @@ import type { usePlano } from './usePlano'
 type Edit = ReturnType<typeof usePlano>
 
 // Cores alternadas para os capítulos na linha do tempo.
-const CORES = ['#8B7BFF', '#4FB8E8', '#E86FA8', '#E8B04F', '#4FC79A', '#E8875C']
+// cores dos capítulos vêm do tema (capitulo-1..6)
+const CORES = [1, 2, 3, 4, 5, 6].map((n) => `rgb(var(--capitulo-${n}))`)
 
 interface Capitulo { nome: string; itens: { t: Trecho; i: number }[] }
 
@@ -153,8 +154,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
             {[...new Set(e.titulos)].map((t) => (
               <button key={t} type="button" onClick={() => mudar((x) => { x.titulo = t })}
                 className={cx('flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-colors',
-                  e.titulo === t ? 'border-violeta bg-violeta/[0.08] text-texto' : 'border-linha bg-painel2/40 text-texto2 hover:border-linha2')}>
-                <span className={cx('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', e.titulo === t ? 'border-violeta bg-violeta' : 'border-linha2')}>
+                  e.titulo === t ? 'border-primario-borda bg-primario-fundo text-texto' : 'border-linha bg-painel2/40 text-texto2 hover:border-linha2')}>
+                <span className={cx('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', e.titulo === t ? 'border-primario-borda bg-primario' : 'border-linha2')}>
                   {e.titulo === t && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} />}
                 </span>
                 {t}
@@ -163,7 +164,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
           </div>
           <div className="mt-3">
             <div className="flex items-baseline justify-between"><label htmlFor="ed-titulo" className="rotulo">Título final</label>
-              <span className={cx('num text-[12px]', e.titulo.length > 100 ? 'text-vermelho' : 'text-texto3')}>{e.titulo.length}/100</span></div>
+              <span className={cx('num text-[12px]', e.titulo.length > 100 ? 'text-erro' : 'text-texto3')}>{e.titulo.length}/100</span></div>
             <input id="ed-titulo" className="campo font-medium" value={e.titulo} onChange={(ev) => { const v = ev.target.value; mudar((x) => { x.titulo = v }) }} />
           </div>
           <div className="mt-3">
@@ -202,7 +203,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                 <span className="num w-12 text-[12px] text-texto3" title="Começo do capítulo no vídeo final (aproximado)">{mmss(inicios[ci])}</span>
                 <input aria-label="Nome do capítulo" value={cap.nome} placeholder="Sem nome"
                   onChange={(ev) => { const v = ev.target.value; mudar((x) => cap.itens.forEach(({ i }) => { x.trechos[i].capitulo = v })) }}
-                  className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium outline-none hover:border-linha focus:border-violeta focus:bg-painel2" />
+                  className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium outline-none hover:border-linha focus:border-primario-borda focus:bg-painel2" />
                 <span className="num text-[12px] text-texto3">{duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}</span>
               </div>
               <div className="divide-y divide-linha/70">
@@ -228,7 +229,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                   </div>
                 ))}
               </div>
-              <button className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] text-violeta-claro hover:underline"
+              <button className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] text-primario-claro hover:underline"
                 onClick={() => mudar((x) => { const u = cap.itens[cap.itens.length - 1]; const ult = x.trechos[u.i]; x.trechos.splice(u.i + 1, 0, { video: ult.video, inicio: ult.fim + 1, fim: ult.fim + 21, capitulo: cap.nome }) })}>
                 <Plus className="h-3.5 w-3.5" />Adicionar cena neste capítulo
               </button>

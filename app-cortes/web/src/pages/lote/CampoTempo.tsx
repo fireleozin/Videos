@@ -20,7 +20,7 @@ export function CampoTempo({ valor, mudar, rotulo, min = 0, max }: { valor: numb
   return (
     <input aria-label={rotulo} value={txt} onChange={(e) => setTxt(e.target.value)} onBlur={confirmar}
       onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
-      className={cx('num h-8 w-[72px] rounded-lg border bg-painel2 px-2 text-center text-[13px] outline-none focus:border-violeta',
-        ruim ? 'border-vermelho text-vermelho' : 'border-linha')} />
+      className={cx('num h-8 w-[72px] rounded-lg border bg-painel2 px-2 text-center text-[13px] outline-none focus:border-primario-borda',
+        ruim ? 'border-erro text-erro' : 'border-linha')} />
   )
 }

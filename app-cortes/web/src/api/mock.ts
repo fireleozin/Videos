@@ -57,6 +57,10 @@ const sistema: Sistema = {
   limpeza_voz: true,
 }
 
+// ?tema=painel|grafite (exemplo): começa com outro tema da interface.
+let temaInicial: string | null = null
+try { temaInicial = new URLSearchParams(window.location.search).get('tema') } catch { /* sem janela */ }
+
 // ?claude=sem (Claude Code não instalado) ou ?claude=sem_login, para ver os avisos da tela.
 try {
   const c = new URLSearchParams(window.location.search).get('claude')
@@ -97,7 +101,11 @@ let config: Config = {
   fps_saida: 'auto',
   limpeza_ativa: true,
   limpeza_dias: 3,
+  tema_interface: 'faixa',
+  limite_mensal_usd: 10,
+  ocultar_dados_pessoais: true,
 }
+if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa') config.tema_interface = temaInicial
 let lixoGb = 21.4
 
 let regras = `# Regras do canal
@@ -842,8 +850,23 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if (rota === '/api/escolher_pasta') {
     await espera(500)
-    return { caminho: 'D:\\Videos\\Danilo\\gopro_sabado', videos: 6 }
+    return { caminho: 'D:\\Videos\\Danilo\\gopro_sabado', videos: 6, minutos: 36 }
   }
+  if (rota === '/api/custo_ia') {
+    const min = Number(params.get('minutos') || 36)
+    const ent = Math.round(9000 + min * 465), sai = Math.round(4200 + min * 229)
+    const precos: [string, string, number, number][] = [
+      ['claude-opus-5-5', 'Opus 5.5 (melhor)', 5, 25], ['claude-sonnet-5-5', 'Sonnet 5.5 (equilíbrio)', 2.5, 12.5], ['claude-haiku-5-5', 'Haiku 5.5 (econômico)', 0.125, 0.625],
+    ]
+    return {
+      minutos: min, modelo_atual: config.modelo_claude,
+      modelos: precos.map(([modelo, nome, pe, ps]) => {
+        const usd = +((ent * pe + sai * ps) / 1e6).toFixed(4)
+        return { modelo, nome, tokens_entrada: ent, tokens_saida: sai, usd, lotes_com_10_usd: Math.floor(10 / usd) }
+      }),
+    }
+  }
+  if (rota === '/api/uso_ia') return { mes: diaLocal(AGORA).slice(0, 7), chamadas: 14, usd_api: 0, usd_assinatura_equivalente: 4.37, limite_usd: config.limite_mensal_usd ?? 0 }
   if (rota === '/api/limpeza') {
     if (metodo === 'POST') {
       const liberado = lixoGb

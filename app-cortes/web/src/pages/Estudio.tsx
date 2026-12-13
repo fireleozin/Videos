@@ -10,6 +10,7 @@ import { api } from '../api/client'
 import type { AcessoClaude, Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
+import { partesModelo, textoCusto } from '../components/CustoIA'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado } from '../components/ui'
@@ -31,6 +32,24 @@ interface Fonte {
   cancelar?: () => void
   /** Pasta escolhida pela janela do Windows: quantos vídeos tem dentro. */
   nVideos?: number
+  /** Duração em segundos, quando dá para saber (arquivo enviado; pasta se o motor informar). */
+  duracao?: number
+}
+
+/** Lê a duração de um arquivo de vídeo no navegador (sem enviar nada). */
+function duracaoDoArquivo(arq: File): Promise<number | undefined> {
+  return new Promise((res) => {
+    try {
+      const v = document.createElement('video')
+      const url = URL.createObjectURL(arq)
+      const fim = (d?: number) => { URL.revokeObjectURL(url); res(d && isFinite(d) ? d : undefined) }
+      v.preload = 'metadata'
+      v.onloadedmetadata = () => fim(v.duration)
+      v.onerror = () => fim()
+      setTimeout(() => fim(), 8000)
+      v.src = url
+    } catch { res(undefined) }
+  })
 }
 
 const PASSOS = [
@@ -53,12 +72,12 @@ function MiniLayout({ id }: { id: Enquadramento }) {
     <g transform={`translate(18 ${y}) scale(${s})`}><circle cx="0" cy="-7" r="4" fill="currentColor" /><path d="M-8 4 Q0 -4 8 4 Z" fill="currentColor" /></g>
   )
   return (
-    <svg viewBox="0 0 36 64" className="h-16 w-9 shrink-0 text-violeta-claro">
-      <rect x=".75" y=".75" width="34.5" height="62.5" rx="5" fill="#1B1C25" stroke="#343748" strokeWidth="1.5" />
-      {id === 'auto' && <>{p(42, 1.6)}<path d="M6 10h6M6 10v6M30 10h-6M30 10v6" stroke="#7C5CFF" strokeWidth="1.6" fill="none" /></>}
-      {id === 'rosto' && <>{p(46, 2)}<rect x="6" y="18" width="24" height="30" rx="3" fill="none" stroke="#7C5CFF" strokeWidth="1.4" strokeDasharray="3 2" /></>}
-      {id === 'duplo' && <>{p(28, 1.3)}<path d="M1 32h34" stroke="#343748" strokeWidth="1.5" />{p(58, 1.3)}</>}
-      {id === 'cinema' && <><rect x="1" y="1" width="34" height="62" rx="5" fill="#7C5CFF" opacity=".12" /><rect x="1" y="24" width="34" height="18" fill="#22232E" />{p(40, 0.9)}</>}
+    <svg viewBox="0 0 36 64" className="h-16 w-9 shrink-0 text-primario-claro">
+      <rect x=".75" y=".75" width="34.5" height="62.5" rx="5" fill="rgb(var(--painel2))" stroke="rgb(var(--linha2))" strokeWidth="1.5" />
+      {id === 'auto' && <>{p(42, 1.6)}<path d="M6 10h6M6 10v6M30 10h-6M30 10v6" stroke="rgb(var(--primario-borda))" strokeWidth="1.6" fill="none" /></>}
+      {id === 'rosto' && <>{p(46, 2)}<rect x="6" y="18" width="24" height="30" rx="3" fill="none" stroke="rgb(var(--primario-borda))" strokeWidth="1.4" strokeDasharray="3 2" /></>}
+      {id === 'duplo' && <>{p(28, 1.3)}<path d="M1 32h34" stroke="rgb(var(--linha2))" strokeWidth="1.5" />{p(58, 1.3)}</>}
+      {id === 'cinema' && <><rect x="1" y="1" width="34" height="62" rx="5" fill="rgb(var(--primario-borda))" opacity=".12" /><rect x="1" y="24" width="34" height="18" fill="rgb(var(--painel3))" />{p(40, 0.9)}</>}
     </svg>
   )
 }
@@ -67,9 +86,9 @@ function CartaoOpcao({ ativo, onClick, children, className }: { ativo: boolean; 
   return (
     <button type="button" onClick={onClick} aria-pressed={ativo}
       className={cx('relative flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
-        ativo ? 'border-violeta bg-violeta/[0.08] shadow-[0_0_0_1px_#7C5CFF]' : 'border-linha bg-painel2/50 hover:border-linha2 hover:bg-painel2', className)}>
+        ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2 hover:bg-painel2', className)}>
       {children}
-      {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-violeta"><Check className="h-3 w-3 text-white" strokeWidth={3} /></span>}
+      {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
     </button>
   )
 }
@@ -158,7 +177,7 @@ export default function Estudio() {
         toast.info('Essa pasta não tem vídeos (MP4, MOV, MKV).')
         return
       }
-      adicionarCaminho(r.caminho, `Pasta no PC · ${plural(r.videos, 'vídeo', 'vídeos')}`, r.videos)
+      adicionarCaminho(r.caminho, `Pasta no PC · ${plural(r.videos, 'vídeo', 'vídeos')}`, r.videos, r.minutos ? r.minutos * 60 : undefined)
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -166,7 +185,7 @@ export default function Estudio() {
     }
   }
 
-  function adicionarCaminho(c: string, detalhe?: string, nVideos?: number) {
+  function adicionarCaminho(c: string, detalhe?: string, nVideos?: number, duracao?: number) {
     const caminho = c.trim().replace(/^"|"$/g, '')
     if (!caminho) return
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(caminho)) {
@@ -177,7 +196,7 @@ export default function Estudio() {
     const ehArquivo = /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(caminho)
     setFontes((f) => f.some((x) => x.caminho === caminho) ? f : [...f, {
       chave: `p:${caminho}`, tipo: 'pasta', rotulo: nomeFinal, detalhe: detalhe ?? `${ehArquivo ? 'Arquivo' : 'Pasta'} no PC · ${caminho}`,
-      caminho, estado: 'pronto', nVideos,
+      caminho, estado: 'pronto', nVideos, duracao,
     }])
     realcar(`p:${caminho}`)
     setPasta('')
@@ -206,6 +225,7 @@ export default function Estudio() {
         setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, progresso: p } : x))))
       setFontes((f) => [...f, { chave, tipo: 'arquivo', rotulo: arq.name, detalhe: bytes(arq.size), estado: 'enviando', progresso: 0, cancelar }])
       realcar(chave)
+      duracaoDoArquivo(arq).then((d) => { if (d) setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, duracao: d } : x))) })
       promessa
         .then((u) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'pronto', caminho: u.caminho, progresso: 1 } : x))))
         .catch((e) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'erro', erro: e.message } : x))))
@@ -227,6 +247,11 @@ export default function Estudio() {
 
   const prontas = fontes.filter((f) => f.estado === 'pronto')
   const temPasta = fontes.some((f) => f.tipo === 'pasta')
+  // custo estimado da IA: só quando a duração de todos os vídeos escolhidos é conhecida
+  const minutosConhecidos = prontas.length && prontas.every((f) => f.duracao) ? prontas.reduce((t, f) => t + (f.duracao ?? 0), 0) / 60 : 0
+  const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline' ? api.custoIA(minutosConhecidos) : Promise.resolve(undefined)),
+    [Math.round(minutosConhecidos), acesso])
+  const modeloEscolhido = custo?.modelos.find((m) => m.modelo === config?.modelo_claude) ?? custo?.modelos.find((m) => m.modelo === custo.modelo_atual)
   // "Outras origens" fica aberto até a primeira pasta; depois recolhe (a não ser que a pessoa abra)
   const outrasVisiveis = outrasAbertas ?? !temPasta
   const resumoVideos = (() => {
@@ -290,9 +315,9 @@ export default function Estudio() {
             <li key={p.titulo}>
               <button type="button" disabled={i === 3 || (i > 0 && prontas.length === 0)} onClick={() => setPasso(i)}
                 className={cx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-default',
-                  atual ? 'border-violeta/60 bg-violeta/[0.08]' : 'border-linha bg-painel hover:enabled:border-linha2')}>
+                  atual ? 'border-primario-borda/60 bg-primario-fundo' : 'border-linha bg-painel hover:enabled:border-linha2')}>
                 <span className={cx('num flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold',
-                  feito ? 'bg-violeta text-white' : atual ? 'border-2 border-violeta text-violeta-claro' : 'border border-linha2 text-texto3')}>
+                  feito ? 'bg-primario text-primario-texto' : atual ? 'border-2 border-primario-borda text-primario-claro' : 'border border-linha2 text-texto3')}>
                   {feito ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
                 </span>
                 <span className="min-w-0">
@@ -313,12 +338,12 @@ export default function Estudio() {
               <Bloco titulo="O que fazer com os vídeos?">
                 <div className="grid grid-cols-2 gap-3">
                   <CartaoOpcao ativo={modo === 'cortes'} onClick={() => setModo('cortes')}>
-                    <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                     <span className="pr-6"><span className="block font-medium">Cortes</span>
                       <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeos curtos em pé para TikTok, Reels, Shorts e Facebook.</span></span>
                   </CartaoOpcao>
                   <CartaoOpcao ativo={modo === 'edicao'} onClick={() => setModo('edicao')}>
-                    <Clapperboard className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <Clapperboard className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                     <span className="pr-6"><span className="block font-medium">Edição completa</span>
                       <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Um vídeo longo para o YouTube, com capítulos.</span></span>
                   </CartaoOpcao>
@@ -346,9 +371,9 @@ export default function Estudio() {
                   onDragLeave={() => { contaArraste.current = Math.max(0, contaArraste.current - 1); if (!contaArraste.current) setArrastando(false) }}
                   onDrop={(e) => { e.preventDefault(); e.stopPropagation(); contaArraste.current = 0; setArrastando(false); enviar(e.dataTransfer.files) }}
                   className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
-                    arrastando ? 'border-violeta bg-violeta/[0.08]' : 'border-linha2 bg-painel2/40')}
+                    arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel2/40')}
                 >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-violeta-claro"><IconeUpload className="h-5 w-5" /></div>
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-primario-claro"><IconeUpload className="h-5 w-5" /></div>
                   <div className="min-w-0 flex-1">
                     <div className="text-[14px] font-medium">Arraste os vídeos para cá</div>
                     <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da GoPro</div>
@@ -394,23 +419,23 @@ export default function Estudio() {
                     {fontes.map((f) => {
                       const Icone = f.tipo === 'link' ? PLATAFORMA[detectarPlataforma(f.url!) ?? 'outro'].icone : f.tipo === 'pasta' ? FolderOpen : FileVideo
                       return (
-                        <li key={f.chave} id={`fonte-${f.chave}`} className={cx('flex items-center gap-3 bg-painel2/40 px-3.5 py-2.5 transition-shadow', destaque === f.chave && 'ring-1 ring-inset ring-violeta/50')}>
+                        <li key={f.chave} id={`fonte-${f.chave}`} className={cx('flex items-center gap-3 bg-painel2/40 px-3.5 py-2.5 transition-shadow', destaque === f.chave && 'ring-1 ring-inset ring-primario-borda/50')}>
                           <Icone className="h-4 w-4 shrink-0 text-texto2" />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[14px]">{f.rotulo}</div>
                             {f.estado === 'enviando' ? (
                               <div className="mt-1 flex items-center gap-2">
-                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-painel3"><div className="h-full bg-violeta transition-[width]" style={{ width: `${(f.progresso ?? 0) * 100}%` }} /></div>
+                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-painel3"><div className="h-full bg-primario transition-[width]" style={{ width: `${(f.progresso ?? 0) * 100}%` }} /></div>
                                 <span className="num text-[12px] text-texto2">{Math.round((f.progresso ?? 0) * 100)}%</span>
                               </div>
                             ) : f.estado === 'erro' ? (
-                              <div className="truncate text-[12px] text-vermelho">{f.erro}</div>
+                              <div className="truncate text-[12px] text-erro">{f.erro}</div>
                             ) : (
                               <div className="truncate text-[12px] text-texto3">{f.detalhe}</div>
                             )}
                           </div>
-                          {f.estado === 'pronto' && <Check className="h-4 w-4 text-verde" />}
-                          {f.estado === 'enviando' && <Loader2 className="h-4 w-4 animate-spin text-violeta-claro" />}
+                          {f.estado === 'pronto' && <Check className="h-4 w-4 text-sucesso" />}
+                          {f.estado === 'enviando' && <Loader2 className="h-4 w-4 animate-spin text-primario-claro" />}
                           <button onClick={() => tirar(f)} aria-label={`Tirar ${f.rotulo}`} title={f.estado === 'enviando' ? 'Cancelar envio' : 'Tirar da lista'}
                             className="rounded-md p-1 text-texto3 hover:bg-painel3 hover:text-texto">
                             {f.estado === 'enviando' ? <X className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
@@ -431,12 +456,12 @@ export default function Estudio() {
                 <Bloco titulo="Formato do vídeo final">
                   <div className="grid grid-cols-2 gap-3">
                     <CartaoOpcao ativo={formatoEdicao === 'horizontal'} onClick={() => setFormatoEdicao('horizontal')}>
-                      <MonitorPlay className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                      <MonitorPlay className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6"><span className="block font-medium">Deitado 16:9</span>
                         <span className="mt-0.5 block text-[13px] leading-5 text-texto2">YouTube normal. A cena vai inteira, sem recorte.</span></span>
                     </CartaoOpcao>
                     <CartaoOpcao ativo={formatoEdicao === 'vertical'} onClick={() => setFormatoEdicao('vertical')}>
-                      <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                      <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6"><span className="block font-medium">Em pé 9:16</span>
                         <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. Escolha o enquadramento abaixo.</span></span>
                     </CartaoOpcao>
@@ -451,7 +476,7 @@ export default function Estudio() {
                         <MiniLayout id={l.id} />
                         <span className="min-w-0 pr-6">
                           <span className="flex items-center gap-2 font-medium">{l.nome}
-                            {l.recomendado && <span className="rounded bg-violeta/15 px-1.5 text-[12px] font-medium leading-[18px] text-violeta-claro">Recomendado</span>}</span>
+                            {l.recomendado && <span className="rounded bg-primario-fundo px-1.5 text-[12px] font-medium leading-[18px] text-primario-claro">Recomendado</span>}</span>
                           <span className="mt-1 block text-[13px] leading-5 text-texto2">{l.texto}</span>
                         </span>
                       </CartaoOpcao>
@@ -492,30 +517,38 @@ export default function Estudio() {
                 <div className="grid grid-cols-3 gap-3">
                   {OPCOES_ACESSO.map((o) => (
                     <CartaoOpcao key={o.id} ativo={acesso === o.id} onClick={() => setAcesso(o.id)} className="flex-col">
-                      <o.icone className="h-5 w-5 shrink-0 text-violeta-claro" />
+                      <o.icone className="h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6">
                         <span className="block font-medium">{o.nome}</span>
-                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
+                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
                         <span className="mt-1.5 block text-[13px] leading-5 text-texto2">{o.id === 'api' ? 'Usa a chave colocada em Configurações.' : o.texto}</span>
                       </span>
                     </CartaoOpcao>
                   ))}
                 </div>
                 {situacao && !situacao.ok && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}>
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}>
                     {situacao.texto}. {acesso === 'assinatura' ? 'Enquanto isso, o lote pode usar “Sem IA”.' : ''}
                   </Aviso>
+                )}
+                {acesso !== 'offline' && modeloEscolhido && (
+                  <p className="mt-3 flex flex-wrap items-center gap-x-2 text-[13px] text-texto2">
+                    <span>Modelo: <span className="font-medium text-texto">{partesModelo(modeloEscolhido.nome).nome}</span></span>
+                    <span className="text-texto3">·</span>
+                    <span className="num">custo estimado {textoCusto(modeloEscolhido.usd)} para {Math.round(minutosConhecidos)} min de vídeo{acesso === 'assinatura' ? ' (sai do limite da assinatura)' : ''}</span>
+                    <Link to="/configuracoes#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
+                  </p>
                 )}
               </Bloco>
 
               <Bloco titulo="Legendas" descricao="A transcrição roda no seu PC, em português.">
                 <div className="grid grid-cols-2 gap-3">
                   <CartaoOpcao ativo={whisper === 'large-v3-turbo'} onClick={() => setWhisper('large-v3-turbo')}>
-                    <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                     <span className="pr-6"><span className="block font-medium">Precisa</span><span className="mt-0.5 block text-[13px] text-texto2">Erra menos as palavras. Recomendada.</span></span>
                   </CartaoOpcao>
                   <CartaoOpcao ativo={whisper === 'small'} onClick={() => setWhisper('small')}>
-                    <Gauge className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <Gauge className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                     <span className="pr-6"><span className="block font-medium">Rápida</span><span className="mt-0.5 block text-[13px] text-texto2">Quase o dobro da velocidade; confira as legendas.</span></span>
                   </CartaoOpcao>
                 </div>
@@ -523,14 +556,14 @@ export default function Estudio() {
 
               <Bloco titulo="Referências de estilo" descricao="Canais que servem de modelo para ritmo, ganchos e legendas.">
                 {!refs ? <Esqueleto className="h-9 w-2/3" /> : refsComGuia.length === 0 ? (
-                  <p className="text-[13px] text-texto3">Nenhuma referência pronta. <Link to="/referencias" className="text-violeta-claro hover:underline">Cadastre um canal que vocês admiram</Link>.</p>
+                  <p className="text-[13px] text-texto3">Nenhuma referência pronta. <Link to="/referencias" className="text-primario-claro hover:underline">Cadastre um canal que vocês admiram</Link>.</p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {refsComGuia.map((r) => {
                       const ativo = (refsEscolhidas ?? []).includes(r.id)
                       return (
                         <Ficha key={r.id} ativo={ativo} onClick={() => setRefsEscolhidas((l) => ativo ? (l ?? []).filter((x) => x !== r.id) : [...(l ?? []), r.id])}>
-                          {ativo && <Check className="h-3.5 w-3.5 text-violeta-claro" />}{r.nome}
+                          {ativo && <Check className="h-3.5 w-3.5 text-primario-claro" />}{r.nome}
                         </Ficha>
                       )
                     })}
@@ -567,9 +600,9 @@ export default function Estudio() {
           <Cartao className="p-5">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
-              <Link to="/aparencia" className="text-[13px] text-violeta-claro hover:underline">Mudar aparência</Link>
+              <Link to="/aparencia" className="text-[13px] text-primario-claro hover:underline">Mudar aparência</Link>
             </div>
-            <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
+            <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
               {aparencia ? (
                 <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
                   largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} />
@@ -594,7 +627,7 @@ export default function Estudio() {
               <div className="mt-4 rounded-xl border border-atencao/30 bg-atencao/[0.07] p-3 text-[13px] leading-5">
                 <div className="flex gap-2 text-atencao"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}. Sem isso, a análise não começa.</span></div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
-                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}
+                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}
                   <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
                 </div>
               </div>

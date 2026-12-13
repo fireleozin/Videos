@@ -3,6 +3,129 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Temas da interface (Configurações › Aparência do app). Cores em "R G B" para o Tailwind aplicar opacidade.
+   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite. */
+:root, :root[data-tema="faixa"] {
+  --fundo: 19 20 18;
+  --painel: 27 28 26;
+  --painel2: 35 36 33;
+  --painel3: 44 45 42;
+  --linha: 50 51 47;
+  --linha2: 69 70 65;
+  --texto: 243 241 234;
+  --texto2: 184 181 170;
+  --texto3: 156 153 142;
+  --sucesso: 76 214 138;
+  --atencao: 255 148 71;
+  --erro: 255 100 103;
+  --info: 94 173 247;
+  --marca: 255 199 44;
+  --foco: 255 212 87;
+  --primario: 255 199 44;
+  --primario-hover: 255 212 87;
+  --primario-pressionado: 233 177 20;
+  --primario-texto: 26 22 8;
+  --primario-claro: 255 212 87;
+  --primario-borda: 255 199 44;
+  --primario-fundo: 255 199 44;
+  --tl-fundo: 17 18 16;
+  --tl-corte: 255 199 44;
+  --tl-corte-texto: 26 22 8;
+  --tl-fala: 76 77 72;
+  --tl-fala-corte: 201 166 64;
+  --tl-fala-escolhido: 255 212 87;
+  --tl-risada: 64 211 195;
+  --tl-grade: 69 70 65;
+  --capitulo-1: 99 169 232;
+  --capitulo-2: 231 132 166;
+  --capitulo-3: 92 201 180;
+  --capitulo-4: 183 156 240;
+  --capitulo-5: 232 159 92;
+  --capitulo-6: 157 191 94;
+  --primario-fundo-a: 0.08;
+  --selecao: #FFC72C4D;
+}
+:root[data-tema="painel"] {
+  --fundo: 12 19 21;
+  --painel: 18 27 30;
+  --painel2: 25 36 40;
+  --painel3: 33 45 50;
+  --linha: 38 52 58;
+  --linha2: 54 71 79;
+  --texto: 232 241 242;
+  --texto2: 162 181 185;
+  --texto3: 134 155 160;
+  --sucesso: 123 216 110;
+  --atencao: 247 181 56;
+  --erro: 255 107 107;
+  --info: 106 169 255;
+  --marca: 45 212 191;
+  --foco: 124 235 220;
+  --primario: 45 212 191;
+  --primario-hover: 91 225 207;
+  --primario-pressionado: 30 185 165;
+  --primario-texto: 3 32 28;
+  --primario-claro: 95 227 209;
+  --primario-borda: 45 212 191;
+  --primario-fundo: 45 212 191;
+  --tl-fundo: 14 22 24;
+  --tl-corte: 45 212 191;
+  --tl-corte-texto: 3 32 28;
+  --tl-fala: 61 79 86;
+  --tl-fala-corte: 43 165 149;
+  --tl-fala-escolhido: 95 227 209;
+  --tl-risada: 255 201 74;
+  --tl-grade: 54 71 79;
+  --capitulo-1: 242 139 107;
+  --capitulo-2: 106 169 255;
+  --capitulo-3: 229 138 196;
+  --capitulo-4: 232 193 90;
+  --capitulo-5: 143 209 106;
+  --capitulo-6: 181 162 245;
+  --primario-fundo-a: 0.12;
+  --selecao: #2DD4BF4D;
+}
+:root[data-tema="grafite"] {
+  --fundo: 21 21 21;
+  --painel: 29 29 29;
+  --painel2: 37 37 37;
+  --painel3: 46 46 46;
+  --linha: 51 51 51;
+  --linha2: 71 71 71;
+  --texto: 242 242 242;
+  --texto2: 181 181 181;
+  --texto3: 153 153 153;
+  --sucesso: 69 208 138;
+  --atencao: 245 165 36;
+  --erro: 255 94 94;
+  --info: 86 194 230;
+  --marca: 255 212 59;
+  --foco: 106 174 255;
+  --primario: 242 242 242;
+  --primario-hover: 255 255 255;
+  --primario-pressionado: 212 212 212;
+  --primario-texto: 21 21 21;
+  --primario-claro: 125 183 255;
+  --primario-borda: 77 155 255;
+  --primario-fundo: 77 155 255;
+  --tl-fundo: 18 18 18;
+  --tl-corte: 77 155 255;
+  --tl-corte-texto: 21 21 21;
+  --tl-fala: 74 74 74;
+  --tl-fala-corte: 92 143 214;
+  --tl-fala-escolhido: 140 194 255;
+  --tl-risada: 255 212 59;
+  --tl-grade: 71 71 71;
+  --capitulo-1: 77 155 255;
+  --capitulo-2: 255 138 92;
+  --capitulo-3: 69 199 165;
+  --capitulo-4: 231 127 179;
+  --capitulo-5: 230 193 79;
+  --capitulo-6: 165 139 240;
+  --primario-fundo-a: 0.12;
+  --selecao: #4D9BFF4D;
+}
+
 @layer base {
   html, body, #root { height: 100%; }
   body {
@@ -10,10 +133,10 @@
     font-size: 14px;
     font-feature-settings: 'cv11', 'ss01';
   }
-  :focus-visible { outline: 2px solid #A08BFF; outline-offset: 2px; border-radius: 6px; }
-  ::selection { background: #7C5CFF66; }
+  :focus-visible { outline: 2px solid rgb(var(--foco)); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--selecao); }
   input, textarea, select, button { font: inherit; color: inherit; }
-  * { scrollbar-width: thin; scrollbar-color: #343748 transparent; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--linha2)) transparent; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
   }
@@ -22,13 +145,13 @@
 @layer components {
   .campo {
     @apply w-full rounded-[10px] border border-linha bg-painel2 px-3 py-2 text-[14px] text-texto placeholder:text-texto3
-      outline-none transition-colors hover:border-linha2 focus:border-violeta focus:ring-2 focus:ring-violeta/25;
+      outline-none transition-colors hover:border-linha2 focus:border-primario-borda focus:ring-2 focus:ring-primario-borda/25;
   }
   .rotulo { @apply mb-1.5 block text-[13px] font-medium text-texto2; }
   .cartao { @apply rounded-card border border-linha bg-painel; }
   .num { font-variant-numeric: tabular-nums; }
   .esqueleto {
-    background: linear-gradient(90deg, #1B1C25 0, #262836 50%, #1B1C25 100%);
+    background: linear-gradient(90deg, rgb(var(--painel2)) 0, rgb(var(--linha)) 50%, rgb(var(--painel2)) 100%);
     background-size: 800px 100%;
     @apply animate-brilho rounded-md;
   }
