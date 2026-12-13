@@ -318,7 +318,7 @@ def _transicao(i, tipo: str, d: float, cauda: tuple, cabeca: tuple, fps: int, ow
                        f"[ova{i}x][ovb{i}x]xfade=transition={nome}:duration={d:.4f}:offset=0{borrao}[ovv{i}]")
         f_out = f_in = d
     filtros.append(f"{ta}afade=t=out:st=0:d={f_out:.3f}[ova{i}a];{ha}afade=t=in:st=0:d={f_in:.3f}[ovb{i}a];"
-                   f"[ova{i}a][ovb{i}a]amix=inputs=2:normalize=0:duration=longest[ova{i}]")
+                   f"[ova{i}a][ovb{i}a]amix=inputs=2:normalize=0:duration=longest,asetpts=N/SR/TB[ova{i}]")
     return f"[ovv{i}][ova{i}]"
 
 
