@@ -9,7 +9,7 @@ import shutil
 import unicodedata
 from pathlib import Path
 
-from . import config, legendas, midia, pausas, rostos, telafinal
+from . import config, legendas, midia, pausas, privacidade, rostos, telafinal
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -292,6 +292,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     zoom = bool(ap["memes"].get("zoom", True)) and tirar
 
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
+    ocultar = cfg.get("ocultar_dados_pessoais", True)
+    sensiveis = {vid: privacidade.trechos_sensiveis(transcricoes.get(vid, {}).get("palavras", [])) if ocultar else []
+                 for vid in {t["video"] for t in trechos}}
+    mudos = []   # trechos do vídeo final com dado pessoal na fala (ficam sem som)
     offset = 0.0
     for i, t in enumerate(trechos):
         prog(0.03 + 0.35 * i / len(trechos), f"Enquadrando a cena {i + 1} de {len(trechos)}")
@@ -356,7 +360,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     continue
                 fim = pausas.mapear(min(w[1], abs_ints[-1][1]) - 0.001, abs_ints)
                 fim = ini + 0.1 if fim is None or fim <= ini else fim
-                palavras.append((offset + ini, offset + max(fim, ini + 0.1), w[2], i))
+                texto = "•••" if privacidade.dentro(w[0], sensiveis.get(vid, [])) else w[2]
+                palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
+        for sa, sb, _ in sensiveis.get(vid, []):
+            if sb > abs_ints[0][0] and sa < abs_ints[-1][1]:
+                ma = pausas.mapear(max(sa, abs_ints[0][0]), abs_ints)
+                mb = pausas.mapear(min(sb, abs_ints[-1][1]) - 0.001, abs_ints)
+                if ma is not None and mb is not None and mb > ma:
+                    mudos.append((offset + ma, offset + mb))
         offset += d_final
 
     if not info_trechos:
@@ -425,7 +436,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None
     limpeza = ("highpass=f=70," if usar_dfn else "highpass=f=70,afftdn=nr=14:nf=-30,") \
         if cfg.get("limpar_audio", True) else ""
-    filtros.append(f"[ca]{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
+    silencio = ""
+    if mudos:   # endereço/nome de passageiro dito pela voz do app: some do áudio
+        silencio = "volume=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in mudos) + "',"
+    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
 
     # ---------- tela final ----------
     final_total = total

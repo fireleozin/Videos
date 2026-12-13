@@ -47,7 +47,8 @@ PADRAO = {
     "pausa_max_edicao": 0.9,               # silêncio máximo mantido na edição completa (s)
     "duracao_edicao_min": 8,               # edição completa: alvo em minutos
     "duracao_edicao_max": 15,
-    "limpar_audio": True,                  # reduz ronco do motor e chiado do carro
+    "limpar_audio": True,
+    "ocultar_dados_pessoais": True,        # endereço/nome de passageiro ditos na fala: ••• na legenda e sem som                  # reduz ronco do motor e chiado do carro
     "legendas_edicao": True,               # legendas também no vídeo longo
     "critico_editorial": True,             # Claude revisa as sugestões antes da revisão humana
     "critico_visual": True,                # Claude confere os quadros do vídeo final

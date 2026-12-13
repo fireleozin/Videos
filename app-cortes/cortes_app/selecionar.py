@@ -308,6 +308,9 @@ def montar_transcricoes(videos: list) -> str:
         partes.append(f"### {v['id']} — {v['nome']} — {tr['duracao']:.0f} s — {orient}")
         linhas = [(s["ini"], f"[{s['ini']:.1f}-{s['fim']:.1f}] {s['texto']}") for s in tr["segmentos"]]
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (som alto sem fala)") for a, b in v.get("reacoes", [])]
+        from . import privacidade
+        linhas += [(a, f"[{a:.1f}-{b:.1f}] (DADO PESSOAL: {t} — evite este trecho)")
+                   for a, b, t in privacidade.trechos_sensiveis(tr["palavras"])]
         # trechos longos sem ninguém na câmera (estrada, painel, celular) — avisa o Claude
         ini = None
         pres = v.get("rostos") or []
