@@ -46,7 +46,7 @@ if not defined CORTES_LOCALAPPDATA_ORIGINAL set "CORTES_LOCALAPPDATA_ORIGINAL=%L
 set "USERPROFILE=%RAIZ%\perfil"
 set "APPDATA=%RAIZ%\perfil\AppData\Roaming"
 set "LOCALAPPDATA=%RAIZ%\perfil\AppData\Local"
-set "PATH=%RAIZ%\ferramentas\ffmpeg\bin;%RAIZ%\ferramentas\claude;%RAIZ%\ferramentas\uv;%PATH%"
+set "PATH=%RAIZ%\venv\Scripts;%RAIZ%\ferramentas\ffmpeg\bin;%RAIZ%\ferramentas\claude;%RAIZ%\ferramentas\deepfilter;%RAIZ%\ferramentas\uv;%PATH%"
 for %%P in (tmp cache perfil\AppData\Roaming perfil\AppData\Local claude-config ferramentas) do if not exist "%RAIZ%\%%P" mkdir "%RAIZ%\%%P"
 
 if not exist "%RAIZ%\venv\Scripts\python.exe" (echo O app ainda nao foi instalado. Abra o instalar.bat primeiro. & pause & exit /b 1)
