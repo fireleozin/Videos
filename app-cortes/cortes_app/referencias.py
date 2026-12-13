@@ -39,8 +39,8 @@ Baseie-se só no que os dados mostram; quando algo não der para saber, diga. "r
 
 
 def _status(rid: str, etapa: str, msg: str, erro: str = ""):
-    (PASTA / rid / "status.json").write_text(json.dumps(
-        {"etapa": etapa, "mensagem": msg, "erro": erro, "atualizado": time.time()}, ensure_ascii=False), encoding="utf-8")
+    config.gravar_atomico(PASTA / rid / "status.json", json.dumps(
+        {"etapa": etapa, "mensagem": msg, "erro": erro, "atualizado": time.time()}, ensure_ascii=False))
 
 
 def listar() -> list:
@@ -60,7 +60,7 @@ def listar() -> list:
 def salvar(ref: dict) -> None:
     (PASTA / ref["id"]).mkdir(parents=True, exist_ok=True)
     dados = {k: v for k, v in ref.items() if k != "status"}
-    (PASTA / ref["id"] / "ref.json").write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
+    config.gravar_atomico(PASTA / ref["id"] / "ref.json", json.dumps(dados, ensure_ascii=False, indent=2))
 
 
 def criar(nome: str, links: list) -> str:
@@ -73,9 +73,10 @@ def criar(nome: str, links: list) -> str:
 
 def iniciar_em_segundo_plano(rid: str) -> None:
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
-    log = open(PASTA / rid / "log.txt", "a", encoding="utf-8")
-    subprocess.Popen([sys.executable, "-m", "cortes_app.referencias", rid], cwd=str(config.BASE),
-                     stdout=log, stderr=subprocess.STDOUT, creationflags=flags)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    with open(PASTA / rid / "log.txt", "a", encoding="utf-8") as log:
+        subprocess.Popen([sys.executable, "-m", "cortes_app.referencias", rid], cwd=str(config.BASE),
+                         stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env)
 
 
 def guias_ativos(ids: list | None = None) -> str:
@@ -174,10 +175,22 @@ def analisar(rid: str) -> None:
 
     _status(rid, "escrevendo", "O Claude está escrevendo o guia de estilo…")
     blocos.append({"type": "text", "text": "Escreva o guia de estilo a partir desses vídeos."})
-    res = chamar_claude(cfg, ANALISTA, blocos, SCHEMA_GUIA)
+    from .selecionar import SemIA
+    try:
+        res = chamar_claude(cfg, ANALISTA, blocos, SCHEMA_GUIA)
+    except SemIA:   # modo sem IA: guia só com os números medidos
+        cpm = [v["cortes_por_minuto"] for v in resumo_videos if v.get("cortes_por_minuto") is not None]
+        ppm = [v["palavras_por_minuto"] for v in resumo_videos if v.get("palavras_por_minuto")]
+        media_cpm = sum(cpm) / len(cpm) if cpm else 0
+        media_ppm = sum(ppm) / len(ppm) if ppm else 0
+        guia = (f"## Ritmo (medido)\n- Cerca de {media_cpm:.1f} cortes por minuto"
+                f" (um corte a cada {60 / media_cpm:.0f} s).\n" if media_cpm else "## Ritmo (medido)\n")
+        guia += f"- Fala a ~{media_ppm:.0f} palavras por minuto.\n" if media_ppm else ""
+        guia += ("\n(Guia feito no modo sem IA: só números. Com o Claude ligado, o guia fica completo.)")
+        res = {"guia": guia, "resumo": f"{media_cpm:.1f} cortes/min, {media_ppm:.0f} palavras/min"}
     ref.update({"guia": res["guia"], "resumo": res["resumo"], "videos": resumo_videos, "analisado": time.time()})
     salvar(ref)
-    _status(rid, "pronta", f"Guia pronto ({len(resumo_videos)} vídeos analisados)")
+    _status(rid, "pronto", f"Guia pronto ({len(resumo_videos)} vídeos analisados)")
 
 
 if __name__ == "__main__":

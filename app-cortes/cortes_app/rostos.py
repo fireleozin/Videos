@@ -43,7 +43,7 @@ def _detectar(img: np.ndarray) -> list:
 def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int):
     """Gera (t, quadro BGR) do trecho, já girado como aparece na tela."""
     proc = subprocess.Popen(
-        [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}", "-i", caminho,
+        [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
          "-vf", f"fps={fps},scale={largura}:{altura},format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     tam = largura * altura * 3
@@ -193,7 +193,7 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
     dur = fim - inicio
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     leitor = subprocess.Popen(
-        [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}", "-i", caminho,
+        [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
          "-vf", f"fps={fps},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=flags)
     escritor = subprocess.Popen(

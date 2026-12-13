@@ -9,6 +9,9 @@ import numpy as np
 
 FFMPEG = shutil.which("ffmpeg") or "ffmpeg"
 FFPROBE = shutil.which("ffprobe") or "ffprobe"
+# Decodificação pela placa de vídeo quando houver (o 4K da GoPro pesa no processador). Desligue com CORTES_SEM_GPU=1.
+import os as _os
+HWACCEL = [] if _os.environ.get("CORTES_SEM_GPU") else ["-hwaccel", "auto"]
 # Não abrir janela de console a cada chamada no Windows
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 

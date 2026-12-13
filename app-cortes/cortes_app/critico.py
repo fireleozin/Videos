@@ -26,10 +26,13 @@ Avalie com rigor e aponte só problemas reais e visíveis:
 "nota" 0-100; "aprovado" = pode publicar sem retoque; "problemas" = frases curtas e acionáveis (pode ser vazio)."""
 
 
-def checagens_tecnicas(arq: str, duracao_esperada: float | None = None) -> list:
-    """Problemas objetivos: tela preta, silêncio longo, duração fora do esperado."""
+def checagens_tecnicas(arq: str, duracao_esperada: float | None = None, ignorar_final: float = 0.0) -> list:
+    """Problemas objetivos: tela preta, silêncio longo, duração fora do esperado.
+    ignorar_final: segundos do fim que não entram (a tela final é silenciosa de propósito)."""
     problemas = []
-    r = subprocess.run([midia.FFMPEG, "-v", "info", "-i", arq, "-vf", "blackdetect=d=0.7:pix_th=0.08",
+    real = midia.info(arq).duracao
+    limite = ["-t", f"{max(real - ignorar_final, 1):.2f}"] if ignorar_final else []
+    r = subprocess.run([midia.FFMPEG, "-v", "info"] + limite + ["-i", arq, "-vf", "blackdetect=d=0.7:pix_th=0.08",
                         "-af", "silencedetect=n=-45dB:d=2.5", "-f", "null", "-"],
                        capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     log = r.stderr.decode("utf-8", "replace")
@@ -40,13 +43,12 @@ def checagens_tecnicas(arq: str, duracao_esperada: float | None = None) -> list:
     if silencios:
         problemas.append(f"Silêncio longo em {len(silencios)} ponto(s) (ex.: {float(silencios[0]):.1f}s)")
     if duracao_esperada:
-        real = midia.info(arq).duracao
         if abs(real - duracao_esperada) > 1.5:
             problemas.append(f"Duração {real:.0f}s diferente do esperado ({duracao_esperada:.0f}s)")
     return problemas
 
 
-def avaliar_visual(arq: str, cfg: dict, ignorar_final: float = 3.5) -> dict:
+def avaliar_visual(arq: str, cfg: dict, ignorar_final: float = 2.0) -> dict:
     inf = midia.info(arq)
     util = max(inf.duracao - ignorar_final, 1.0)
     vertical = inf.altura > inf.largura
@@ -62,11 +64,11 @@ def avaliar_visual(arq: str, cfg: dict, ignorar_final: float = 3.5) -> dict:
     return chamar_claude(dict(cfg, esforco="medium"), CRITICO_VISUAL, pedido, SCHEMA_VISUAL, max_tokens=4000)
 
 
-def avaliar(arq: str, cfg: dict, duracao_esperada: float | None = None) -> dict:
-    res = {"tecnico": checagens_tecnicas(arq, duracao_esperada)}
-    if cfg.get("critico_visual", True):
+def avaliar(arq: str, cfg: dict, duracao_esperada: float | None = None, ignorar_final: float = 0.0) -> dict:
+    res = {"tecnico": checagens_tecnicas(arq, duracao_esperada, ignorar_final)}
+    if cfg.get("critico_visual", True) and cfg.get("acesso_claude", "assinatura") != "offline":
         try:
-            res["visual"] = avaliar_visual(arq, cfg)
+            res["visual"] = avaliar_visual(arq, cfg, ignorar_final or 0.5)
         except Exception as e:   # a crítica nunca impede a entrega
             res["visual"] = {"nota": None, "aprovado": None, "problemas": [f"Crítico visual indisponível: {e}"]}
     return res

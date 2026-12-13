@@ -151,9 +151,22 @@ def duracao_titulo(palavras: list, minimo=3.5, maximo=6.0) -> float:
     return minimo
 
 
+def _juntar_hifens(palavras: list) -> list:
+    """O Whisper às vezes separa 'bem-vindos' em 'bem' + '-vindos': junta de volta."""
+    out = []
+    for a, b, p, seg in sorted(palavras):
+        p = p.strip()
+        if out and p.startswith("-") and len(p) > 1 and out[-1][3] == seg:
+            a0, _, p0, _ = out[-1]
+            out[-1] = (a0, b, p0 + p, seg)
+        elif p:
+            out.append((a, b, p, seg))
+    return out
+
+
 def _palavras_prontas(palavras: list, censura: dict) -> list:
     pal = []
-    for a, b, p, seg in sorted(palavras):
+    for a, b, p, seg in _juntar_hifens(palavras):
         p = censurar(p, censura)
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):

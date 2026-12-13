@@ -1,7 +1,8 @@
-"""Etapas de um lote, executadas em segundo plano.
+"""Etapas de um lote, executadas em segundo plano (processo separado: continua mesmo se fechar a janela).
 
-  python -m cortes_app.pipeline analisar <lote>    baixa, transcreve, escolhe (Claude) e critica as sugestões
-  python -m cortes_app.pipeline renderizar <lote>  renderiza o que foi aprovado, critica o resultado e gera a agenda
+  python -m cortes_app.pipeline analisar <lote>          baixa, transcreve, escolhe e critica as sugestões
+  python -m cortes_app.pipeline renderizar <lote> [ids]  renderiza o que foi aprovado (ou só os ids), gera a agenda
+  python -m cortes_app.pipeline previa <lote> <id>       refaz a prévia de um corte
 
 Modos de lote: "cortes" (vários vídeos curtos verticais) e "edicao" (um vídeo longo editado).
 """
@@ -19,6 +20,7 @@ from pathlib import Path
 from . import config, gopro, midia, pausas, referencias, selecionar, transcrever
 
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
+ETAPAS_ATIVAS = {"na_fila", "baixando", "transcrevendo", "escolhendo", "criticando", "previas", "renderizando"}
 
 
 # ---------- estado do lote ----------
@@ -28,62 +30,111 @@ def pasta(lote: str) -> Path:
 
 def ler(lote: str, nome: str, padrao=None):
     p = pasta(lote) / nome
-    if p.exists():
+    for _ in range(5):
+        if not p.exists():
+            return padrao
         try:
             return json.loads(p.read_text(encoding="utf-8"))
-        except json.JSONDecodeError:
-            return padrao
+        except (json.JSONDecodeError, PermissionError):
+            time.sleep(0.05)   # outro processo gravando naquele instante
     return padrao
 
 
 def gravar(lote: str, nome: str, dados) -> None:
-    p = pasta(lote) / nome
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(dados, ensure_ascii=False, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
+    config.gravar_atomico(pasta(lote) / nome, json.dumps(dados, ensure_ascii=False, indent=2))
 
 
 def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "") -> None:
-    gravar(lote, "status.json", {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
-                                 "erro": erro, "atualizado": time.time(), "pid": os.getpid()})
+    try:
+        gravar(lote, "status.json", {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
+                                     "erro": erro, "atualizado": time.time(), "pid": os.getpid()})
+    except OSError:
+        pass   # status é só informativo: nunca derruba o trabalho
+
+
+def processo_vivo(pid) -> bool:
+    try:
+        import psutil
+        return bool(pid) and psutil.pid_exists(int(pid)) and psutil.Process(int(pid)).status() != psutil.STATUS_ZOMBIE
+    except Exception:
+        return False
+
+
+def status_real(lote: str) -> dict:
+    """Status do lote, corrigindo o caso em que o processo morreu (PC desligou, erro grave) sem avisar."""
+    st = ler(lote, "status.json", {}) or {}
+    if st.get("etapa") in ETAPAS_ATIVAS and st.get("etapa") != "na_fila":
+        if not processo_vivo(st.get("pid")) and time.time() - float(st.get("atualizado", 0)) > 20:
+            st = dict(st, etapa="erro", erro="O processamento parou no meio (o PC desligou ou o programa foi fechado). "
+                                            "Clique em tentar de novo.")
+    return st
 
 
 def log(lote: str, msg: str) -> None:
-    with open(pasta(lote) / "log.txt", "a", encoding="utf-8") as f:
-        f.write(f"[{datetime.now():%H:%M:%S}] {msg}\n")
+    try:
+        with open(pasta(lote) / "log.txt", "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now():%H:%M:%S}] {msg}\n")
+    except OSError:
+        pass
+
+
+def cfg_do_lote(dados: dict) -> dict:
+    """Configuração geral + opções escolhidas na criação do lote."""
+    cfg = config.carregar()
+    op = dados.get("opcoes") or {}
+    if op.get("whisper"):
+        cfg["whisper_modelo"] = op["whisper"]
+    if dados.get("whisper_modelo"):          # o modelo usado na análise vale também na renderização
+        cfg["whisper_modelo"] = dados["whisper_modelo"]
+    if op.get("acesso_claude"):
+        cfg["acesso_claude"] = op["acesso_claude"]
+    if op.get("avaliador") == "heuristica":
+        cfg["acesso_claude"] = "offline"
+    if op.get("quantidade"):
+        cfg["cortes_por_lote"] = int(op["quantidade"])
+    if "desfocar" in op:
+        cfg["desfocar_padrao"] = bool(op["desfocar"])
+    return cfg
 
 
 def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes",
-               formato: str = "horizontal", refs: list | None = None) -> str:
-    """arquivos: caminhos no PC (usados no lugar, sem copiar). Uploads devem ser gravados em entrada/ depois."""
+               formato: str = "horizontal", refs: list | None = None, opcoes: dict | None = None) -> str:
+    """arquivos: caminhos no PC (usados no lugar, sem copiar)."""
     config.garantir_pastas()
-    lote = datetime.now().strftime("%Y-%m-%d_%H%M%S") + (f"_{nome}" if nome else "")
+    base = datetime.now().strftime("%Y-%m-%d_%H%M%S")
+    sufixo = "".join(ch if ch.isalnum() else "_" for ch in (nome or "").strip().lower())[:40].strip("_")
+    lote = base + (f"_{sufixo}" if sufixo else "")
     (pasta(lote) / "entrada").mkdir(parents=True, exist_ok=True)
     usados = []
     for a in arquivos:
         p = Path(a)
         if p.is_dir():
-            usados += sorted(str(x) for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO)
+            usados += sorted(str(x) for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
         elif p.exists():
             usados.append(str(p))
-    gravar(lote, "lote.json", {"id": lote, "criado": time.time(), "modo": modo, "formato": formato,
-                               "referencias": refs or [], "links": [l for l in links if l.strip()],
+    gravar(lote, "lote.json", {"id": lote, "nome": (nome or "").strip(), "criado": time.time(), "modo": modo,
+                               "formato": formato, "referencias": refs or [], "opcoes": opcoes or {},
+                               "links": [l.strip() for l in links if l.strip()], "links_baixados": {},
                                "arquivos": usados, "videos": []})
     status(lote, "na_fila", 0, "Aguardando início")
     return lote
 
 
-def iniciar_em_segundo_plano(etapa: str, lote: str) -> None:
+def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> None:
     """Dispara a etapa num processo separado (continua mesmo se fechar o navegador)."""
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
-    saida = open(pasta(lote) / "log.txt", "a", encoding="utf-8")
-    subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote], cwd=str(config.BASE),
-                     stdout=saida, stderr=subprocess.STDOUT, creationflags=flags)
+    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    with open(pasta(lote) / "log.txt", "a", encoding="utf-8") as saida:
+        subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote, *extra], cwd=str(config.BASE),
+                         stdout=saida, stderr=subprocess.STDOUT, creationflags=flags, env=env,
+                         start_new_session=(os.name != "nt"))
 
 
 # ---------- download ----------
-def _baixar(link: str, destino: Path, lote: str) -> list:
+def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None) -> list:
+    """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos novos."""
     link = link.strip()
+    destino.mkdir(parents=True, exist_ok=True)
     antes = set(destino.rglob("*"))
     if "drive.google.com" in link or "docs.google.com" in link:
         import gdown
@@ -92,30 +143,52 @@ def _baixar(link: str, destino: Path, lote: str) -> list:
         else:
             gdown.download(link, output=str(destino) + os.sep, quiet=True, fuzzy=True)
     else:
-        args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--restrict-filenames",
-                "-f", "bv*[height<=2160]+ba/b", "--merge-output-format", "mp4",
+        altura = {"720p": 720, "1080p": 1080}.get(qualidade, 2160)
+        # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
+        fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
+        args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--restrict-filenames", "--newline",
+                "--cache-dir", str(config.CACHE / "yt-dlp"), "-f", fmt, "--merge-output-format", "mp4",
                 "-o", str(destino / "%(title).70s_%(id)s.%(ext)s"), link]
-        r = subprocess.run(args, capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        if r.returncode != 0:
-            raise RuntimeError(f"Não consegui baixar {link}:\n{r.stderr.decode('utf-8', 'replace')[-1500:]}")
-    novos = [p for p in set(destino.rglob("*")) - antes if p.suffix.lower() in EXT_VIDEO]
-    log(lote, f"Baixado de {link}: {[p.name for p in novos]}")
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        ultimas = []
+        for linha in proc.stdout:
+            txt = linha.decode("utf-8", "replace").strip()
+            ultimas = (ultimas + [txt])[-30:]
+            if progresso and "[download]" in txt and "%" in txt:
+                try:
+                    progresso(float(txt.split("%")[0].split()[-1]) / 100, txt)
+                except (ValueError, IndexError):
+                    pass
+        if proc.wait() != 0:
+            raise RuntimeError(f"Não consegui baixar {link}:\n" + "\n".join(ultimas[-8:]))
+    novos = [p for p in set(destino.rglob("*")) - antes
+             if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name]
+    if not novos:
+        raise RuntimeError(f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
     return sorted(str(p) for p in novos)
 
 
 def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
     entrada = pasta(lote) / "entrada"
-    caminhos = list(dados.get("arquivos", []))
-    for i, link in enumerate(dados.get("links", [])):
-        status(lote, "baixando", 0.02 + 0.06 * i / max(len(dados["links"]), 1), f"Baixando {link[:60]}")
-        caminhos += _baixar(link, entrada, lote)
-    caminhos = [c for c in dict.fromkeys(caminhos) if Path(c).suffix.lower() in EXT_VIDEO]
+    baixados = dados.setdefault("links_baixados", {})
+    links = dados.get("links", [])
+    for i, link in enumerate(links):
+        if link in baixados and all(Path(p).exists() for p in baixados[link]):
+            continue   # tentar de novo não baixa outra vez
+        status(lote, "baixando", 0.02 + 0.06 * i / max(len(links), 1), f"Baixando {link[:60]}")
+        baixados[link] = baixar_link(link, entrada, (dados.get("opcoes") or {}).get("qualidade", "1080p"))
+        log(lote, f"Baixado de {link}: {[Path(p).name for p in baixados[link]]}")
+        gravar(lote, "lote.json", dados)
+    caminhos = list(dados.get("arquivos", [])) + [p for ps in baixados.values() for p in ps]
+    caminhos = [c for c in dict.fromkeys(caminhos) if Path(c).suffix.lower() in EXT_VIDEO and Path(c).exists()]
     if not caminhos:
         raise RuntimeError("Nenhum vídeo encontrado nos links/arquivos do lote.")
     status(lote, "baixando", 0.08, "Organizando arquivos (GoPro)…")
     caminhos = gopro.juntar_capitulos(caminhos, entrada, log=lambda m: log(lote, m))
 
     videos = []
+    dados["whisper_modelo"] = cfg.get("whisper_modelo", "large-v3-turbo")
     for i, c in enumerate(caminhos):
         inf = midia.info(c)
         base, fatia = 0.1 + 0.55 * i / len(caminhos), 0.55 / len(caminhos)
@@ -136,26 +209,67 @@ def _regras(dados: dict) -> str:
     return base + referencias.guias_ativos(dados.get("referencias") or None)
 
 
+def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict) -> dict:
+    """Campos calculados de um corte: duração bruta, duração depois das pausas e alerta do +1 min."""
+    c["duracao"] = round(sum(float(t["fim"]) - float(t["inicio"]) for t in c["trechos"]), 1)
+    pmax = float(cfg.get("pausa_max_cortes" if c.get("formato", "vertical") == "vertical" else "pausa_max_edicao", 0.7))
+    if c.get("tirar_pausas", True):
+        c["duracao_estimada"] = pausas.duracao_sem_pausas(c["trechos"], videos_cam, trs, pmax)
+    else:
+        c["duracao_estimada"] = c["duracao"]
+    minimo = float(cfg.get("duracao_longa_min", 64))
+    c["alerta_longo"] = bool(c.get("longo")) and c["duracao_estimada"] < minimo
+    return c
+
+
 # ---------- etapa 1: analisar ----------
 def analisar(lote: str) -> None:
-    cfg = config.carregar()
     dados = ler(lote, "lote.json")
+    cfg = cfg_do_lote(dados)
     videos = _preparar_videos(lote, dados, cfg)
     regras = _regras(dados)
     if dados.get("modo") == "edicao":
         _analisar_edicao(lote, dados, videos, cfg, regras)
     else:
-        _analisar_cortes(lote, videos, cfg, regras)
+        _analisar_cortes(lote, dados, videos, cfg, regras)
 
 
-def _analisar_cortes(lote: str, videos: list, cfg: dict, regras: str) -> None:
-    status(lote, "escolhendo", 0.7, "O Claude está escolhendo os melhores momentos…")
-    cortes = selecionar.ajustar_cortes(selecionar.escolher(videos, cfg, regras), videos)
+def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
+    """Tenta com o Claude; sem IA ou se o Claude falhar (limite, sem login), usa o modo offline e avisa."""
+    try:
+        res = func_ia()
+        dados["avaliador"] = "claude"
+        gravar(lote, "lote.json", dados)
+        return res
+    except selecionar.SemIA:
+        dados["avaliador"] = "heuristica"
+    except RuntimeError as e:
+        log(lote, f"Claude indisponível, usando o modo sem IA: {e}")
+        dados["avaliador"] = "heuristica"
+        dados["aviso"] = f"O Claude não respondeu ({e}). As sugestões foram feitas no modo sem IA."
+    gravar(lote, "lote.json", dados)
+    return func_offline()
+
+
+def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
+    from . import heuristica
+    offline = cfg.get("acesso_claude") == "offline"
+    status(lote, "escolhendo", 0.7, "Escolhendo os melhores momentos (modo sem IA)…" if offline
+           else "O Claude está escolhendo os melhores momentos…")
+    cortes = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher(videos, cfg, regras),
+                                   lambda: heuristica.escolher(videos, cfg))
+    cortes = selecionar.ajustar_cortes(cortes, videos)
+    op = dados.get("opcoes") or {}
+    videos_cam = {v["id"]: v["caminho"] for v in videos}
+    trs = {v["id"]: v["transcricao"] for v in videos}
     for n, c in enumerate(cortes, 1):
-        c.update({"id": f"C{n}", "modo": "auto", "desfocar": bool(cfg.get("desfocar_padrao")),
-                  "tirar_pausas": bool(cfg.get("tirar_pausas", True)), "formato": "vertical", "aprovado": True})
+        c.update({"id": f"C{n}", "modo": op.get("modo") or "auto", "desfocar": bool(cfg.get("desfocar_padrao")),
+                  "tirar_pausas": bool(cfg.get("tirar_pausas", True)), "formato": "vertical", "aprovado": True,
+                  "qualidade": op.get("qualidade", "1080p")})
+        c.setdefault("etiquetas", [])
+        c.setdefault("emojis", [])
 
-    if cfg.get("critico_editorial", True) and cortes:
+    if cfg.get("critico_editorial", True) and cortes and dados.get("avaliador") == "claude":
         status(lote, "criticando", 0.8, "O crítico está revisando as sugestões…")
         try:
             criticas = selecionar.criticar(cortes, videos, cfg, regras)
@@ -168,70 +282,124 @@ def _analisar_cortes(lote: str, videos: list, cfg: dict, regras: str) -> None:
                     novos = selecionar.ajustar_as_palavras(a["trechos_corrigidos"], videos)
                     if novos:
                         c["trechos_originais"], c["trechos"] = c["trechos"], novos
-                        c["duracao"] = round(sum(t["fim"] - t["inicio"] for t in novos), 1)
                 elif a["veredito"] == "rejeitar":
                     c["aprovado"] = False
         except Exception as e:
             log(lote, f"Crítico editorial falhou (seguindo sem ele): {e}")
 
+    for c in cortes:
+        _completar(c, videos_cam, trs, cfg)
     cortes = selecionar.agendar(cortes, cfg)
     gravar(lote, "plano.json", {"modo": "cortes", "cortes": cortes})
     for n, c in enumerate(cortes):
         status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
-        previa_real(lote, c, cfg)
-    status(lote, "revisao", 1.0, f"{len(cortes)} cortes sugeridos. Revise e aprove.")
+        _previa_e_marcar(lote, c["id"], cfg)
+    longos = sum(1 for c in cortes if c.get("longo") and not c.get("alerta_longo"))
+    status(lote, "revisao", 1.0, f"{len(cortes)} cortes sugeridos ({longos} com mais de 1 min). Revise e aprove.")
+
+
+def _item(plano: dict, item_id: str) -> dict | None:
+    if not plano:
+        return None
+    if plano.get("modo") == "edicao":
+        return plano["edicao"] if plano["edicao"].get("id") == item_id else None
+    return next((c for c in plano.get("cortes", []) if c["id"] == item_id), None)
+
+
+def _previa_e_marcar(lote: str, item_id: str, cfg: dict | None = None) -> None:
+    """Gera a prévia e grava o estado no plano (sem perder edições feitas na interface nesse meio tempo)."""
+    plano = ler(lote, "plano.json")
+    item = _item(plano, item_id)
+    if not item:
+        return
+    limite = 60 if plano.get("modo") == "edicao" else None
+    ok = previa_real(lote, item, cfg, limite=limite)
+    plano = ler(lote, "plano.json")            # relê: a usuária pode ter editado enquanto gerava
+    alvo = _item(plano, item_id)
+    if alvo is not None:
+        alvo["previa_estado"] = "pronta" if ok else "erro"
+        alvo["previa_versao"] = int(time.time())
+        gravar(lote, "plano.json", plano)
 
 
 def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | None = None) -> Path | None:
     """Prévia no formato final (enquadramento, gancho e legenda), pequena e rápida."""
     from . import renderizar as rend
-    cfg = cfg or config.carregar()
     dados = ler(lote, "lote.json")
+    cfg = cfg or cfg_do_lote(dados)
     videos = {v["id"]: v["caminho"] for v in dados["videos"]}
-    trs = {vid: transcrever.transcrever(videos[vid], cfg) for vid in {t["video"] for t in item["trechos"]}}
+    ids = {t["video"] for t in item["trechos"] if t.get("video") in videos}
+    trs = {vid: transcrever.transcrever(videos[vid], cfg) for vid in ids}
     alvo = dict(item)
     if limite:   # vídeo longo: só o começo
         acc, cortados = 0.0, []
         for t in item["trechos"]:
             if acc >= limite:
                 break
-            cortados.append(dict(t, fim=min(t["fim"], t["inicio"] + limite - acc)))
-            acc += cortados[-1]["fim"] - t["inicio"]
+            cortados.append(dict(t, fim=min(float(t["fim"]), float(t["inicio"]) + limite - acc)))
+            acc += cortados[-1]["fim"] - float(t["inicio"])
         alvo["trechos"] = cortados
     saida = pasta(lote) / "previas" / f"{item['id']}.mp4"
+    trabalho = pasta(lote) / "trabalho" / f"previa_{item['id']}"
     try:
-        rend.renderizar_corte(alvo, videos, trs, cfg, pasta(lote) / "trabalho" / f"previa_{item['id']}", saida,
-                              previa=True)
+        rend.renderizar_corte(alvo, videos, trs, cfg, trabalho, saida, previa=True)
         return saida
     except Exception as e:   # prévia é só conveniência; tenta a versão simples
-        log(lote, f"Prévia real {item['id']} falhou ({e}); usando prévia simples")
+        log(lote, f"Prévia {item['id']} falhou ({e}); usando prévia simples")
         try:
             gerar_previa(alvo["trechos"], videos, saida)
             return saida
         except Exception as e2:
             log(lote, f"Prévia simples {item['id']} falhou: {e2}")
             return None
+    finally:
+        shutil.rmtree(trabalho, ignore_errors=True)
 
 
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
-    status(lote, "escolhendo", 0.7, "O Claude está montando o roteiro de edição…")
-    ed = selecionar.escolher_edicao(videos, cfg, regras)
+    from . import heuristica
+    status(lote, "escolhendo", 0.7, "Montando o roteiro de edição…")
+    ed = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher_edicao(videos, cfg, regras),
+                               lambda: heuristica.escolher_edicao(videos, cfg))
     cenas = []
     for c in ed["cenas"]:
         aj = selecionar.ajustar_as_palavras([c], videos)
         cenas += [dict(t, capitulo=c.get("capitulo", "")) for t in aj]
-    plano = {"modo": "edicao", "edicao": {
-        "id": "E1", "titulos": ed["titulos"], "titulo": (ed["titulos"] or ["Vídeo"])[0],
-        "descricao": ed["descricao"], "momento_thumbnail": ed.get("momento_thumbnail"),
-        "trechos": cenas, "formato": dados.get("formato", "horizontal"), "modo": "auto",
-        "legendas": bool(cfg.get("legendas_edicao", True)), "tirar_pausas": bool(cfg.get("tirar_pausas", True)),
-        "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
-        "duracao": round(sum(t["fim"] - t["inicio"] for t in cenas), 1)}}
-    gravar(lote, "plano.json", plano)
+    op = dados.get("opcoes") or {}
+    item = {"id": "E1", "titulos": ed["titulos"], "titulo": (ed["titulos"] or ["Vídeo"])[0],
+            "descricao": ed["descricao"], "momento_thumbnail": ed.get("momento_thumbnail"),
+            "trechos": cenas, "formato": dados.get("formato", "horizontal"), "modo": op.get("modo") or "auto",
+            "legendas": bool(cfg.get("legendas_edicao", True)), "tirar_pausas": bool(cfg.get("tirar_pausas", True)),
+            "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
+            "qualidade": op.get("qualidade", "1080p")}
+    _completar(item, {v["id"]: v["caminho"] for v in videos}, {v["id"]: v["transcricao"] for v in videos}, cfg)
+    item["alerta_longo"] = False
+    gravar(lote, "plano.json", {"modo": "edicao", "edicao": item})
     status(lote, "previas", 0.95, "Gerando prévia do começo do vídeo…")
-    previa_real(lote, plano["edicao"], cfg, limite=60)
-    status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas "
-                                 f"(~{plano['edicao']['duracao'] / 60:.1f} min antes de tirar as pausas). Revise e aprove.")
+    _previa_e_marcar(lote, "E1", cfg)
+    status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
+                                 f"depois de tirar as pausas). Revise e aprove.")
+
+
+def recalcular(lote: str, plano: dict) -> dict:
+    """Recalcula durações depois de uma edição feita na interface."""
+    dados = ler(lote, "lote.json")
+    cfg = cfg_do_lote(dados)
+    videos_cam = {v["id"]: v["caminho"] for v in dados["videos"]}
+    trs = {}
+    for v in dados["videos"]:
+        try:
+            trs[v["id"]] = transcrever.transcrever(v["caminho"], cfg)   # vem do cache
+        except Exception:
+            pass
+    itens = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
+    for c in itens:
+        c["trechos"] = [t for t in c.get("trechos", []) if t.get("video") in videos_cam
+                        and float(t.get("fim", 0)) > float(t.get("inicio", 0))]
+        _completar(c, videos_cam, trs, cfg)
+        if plano.get("modo") == "edicao":
+            c["alerta_longo"] = False
+    return plano
 
 
 def gerar_previa(trechos: list, videos: dict, saida: Path, limite: float = 120) -> None:
@@ -239,16 +407,18 @@ def gerar_previa(trechos: list, videos: dict, saida: Path, limite: float = 120) 
     saida.parent.mkdir(parents=True, exist_ok=True)
     entradas, filtros, acc = [], [], 0.0
     for t in trechos:
-        if acc >= limite:
+        if acc >= limite or t.get("video") not in videos:
             break
         i = len(entradas) // 6
-        d = min(t["fim"] - t["inicio"], limite - acc)
+        d = min(float(t["fim"]) - float(t["inicio"]), limite - acc)
         acc += d
-        entradas += ["-ss", f"{t['inicio']:.2f}", "-t", f"{d:.2f}", "-i", videos[t["video"]]]
+        entradas += ["-ss", f"{float(t['inicio']):.2f}", "-t", f"{d:.2f}", "-i", videos[t["video"]]]
         filtros.append(f"[{i}:v]fps=24,scale=480:480:force_original_aspect_ratio=decrease,"
                        f"pad=480:480:(ow-iw)/2:(oh-ih)/2,setsar=1,setpts=PTS-STARTPTS[v{i}];"
                        f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]")
     n = len(entradas) // 6
+    if not n:
+        raise RuntimeError("Sem trechos para a prévia.")
     filtros.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[v][a]")
     midia.rodar([midia.FFMPEG, "-v", "error", "-y"] + entradas +
                 ["-filter_complex", ";".join(filtros), "-map", "[v]", "-map", "[a]",
@@ -262,34 +432,45 @@ def _tempo(s: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
-def renderizar(lote: str) -> None:
+def renderizar(lote: str, ids: list | None = None) -> None:
     from . import critico
     from . import renderizar as rend
-    cfg = config.carregar()
     dados = ler(lote, "lote.json")
+    cfg = cfg_do_lote(dados)
     plano = ler(lote, "plano.json")
     videos = {v["id"]: v["caminho"] for v in dados["videos"]}
     trs = {v["id"]: transcrever.transcrever(v["caminho"], cfg) for v in dados["videos"]}
     prontos = pasta(lote) / "prontos"
     prontos.mkdir(exist_ok=True)
     edicao = plano.get("modo") == "edicao"
-    itens = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
-    agenda = []
+    todos = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
+    itens = [c for c in todos if not ids or c["id"] in ids]
+    if not itens:
+        raise RuntimeError("Nenhum corte aprovado para renderizar.")
+    usar_tela = cfg.get("usar_tela_final", True) and not edicao
     for i, c in enumerate(itens):
-        nome = (rend.slug(c.get("titulo", "video")) if edicao else
-                f"{(c.get('horario') or '').replace(':', 'h')}_{rend.slug(c['titulo_gancho'])}".strip("_"))
+        nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
+                f"{(c.get('horario') or '').replace(':', 'h')}_{c['id']}_{rend.slug(c.get('titulo_gancho', ''))}".strip("_"))
         saida = prontos / f"{nome}.mp4"
+        for velho in list(prontos.glob(f"*_{c['id']}_*.mp4")) + list(prontos.glob(f"*_{c['id']}.mp4")):
+            if velho != saida:      # versão anterior deste corte (título ou horário mudou)
+                velho.unlink(missing_ok=True)
+                velho.with_suffix(".jpg").unlink(missing_ok=True)
 
         def prog(p, msg, i=i):
-            status(lote, "renderizando", (i + p * 0.9) / len(itens), f"{'Vídeo' if edicao else 'Corte'} "
-                                                                     f"{i + 1}/{len(itens)}: {msg}")
+            status(lote, "renderizando", (i + p * 0.9) / len(itens),
+                   f"{'Vídeo' if edicao else 'Corte'} {i + 1} de {len(itens)}: {msg}")
         dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
         c["arquivo"], c["duracao_final"] = str(saida), dur
+        _miniatura(saida, prontos / f"{nome}.jpg", 1.0)
 
         status(lote, "renderizando", (i + 0.95) / len(itens), f"Crítico avaliando {saida.name}…")
-        c["qualidade"] = critico.avaliar(str(saida), cfg, dur)
+        c["qualidade_final"] = critico.avaliar(str(saida), cfg, dur,
+                                               ignorar_final=rend.DUR_TELA_FINAL if usar_tela else 0.0)
+        if not edicao and c.get("longo") and dur < 65:
+            c["qualidade_final"]["tecnico"].append(f"Ficou com {dur:.0f} s: abaixo dos 65 s para monetizar no TikTok.")
 
-        descricao = c["descricao"]
+        descricao = c.get("descricao", "")
         if edicao:   # capítulos para a descrição do YouTube
             caps, ult = [], None
             for t, ini in zip(c["trechos"], c.get("inicios_trechos", [])):
@@ -300,19 +481,51 @@ def renderizar(lote: str) -> None:
                 caps[0] = "0:00 " + caps[0].split(" ", 1)[1]
                 descricao += "\n\n" + "\n".join(caps)
             _thumbnail(c, videos, prontos / f"{nome}_miniatura.jpg")
-        agenda.append({"horario": c.get("horario", ""), "arquivo": saida.name, "duracao_s": dur,
-                       "titulo": c.get("titulo", c.get("titulo_gancho", "")), "descricao": descricao,
-                       "hashtags": cfg.get("hashtags", ""),
-                       "legenda_completa": f"{descricao}\n\n{cfg.get('hashtags', '')}".strip()})
-        gravar(lote, "plano.json", plano)
+        c["descricao_final"] = descricao
+        atual = ler(lote, "plano.json")   # grava só os campos do resultado (não desfaz edições paralelas)
+        alvo = _item(atual, c["id"])
+        if alvo is not None:
+            for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados", "inicios_trechos"):
+                if k in c:
+                    alvo[k] = c[k]
+            gravar(lote, "plano.json", atual)
 
+    _agenda(lote, cfg)
+    shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
+    status(lote, "pronto", 1.0, f"{len(itens)} vídeo(s) pronto(s) em {prontos}")
+
+
+def _agenda(lote: str, cfg: dict) -> list:
+    """agenda.csv/json com todos os vídeos prontos do lote (para a automação de postagem)."""
+    plano = ler(lote, "plano.json")
+    prontos = pasta(lote) / "prontos"
+    itens = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
+    agenda = []
+    for c in sorted(itens, key=lambda c: c.get("horario") or "99"):
+        arq = Path(c.get("arquivo") or "")
+        if not c.get("arquivo") or not arq.exists():
+            continue
+        descricao = c.get("descricao_final", c.get("descricao", ""))
+        hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+        agenda.append({"horario": c.get("horario", ""), "arquivo": arq.name, "duracao_s": c.get("duracao_final"),
+                       "titulo": c.get("titulo", c.get("titulo_gancho", "")), "descricao": descricao,
+                       "hashtags": hashtags, "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
+                       "postado": bool(c.get("postado"))})
+    campos = ["horario", "arquivo", "duracao_s", "titulo", "descricao", "hashtags", "legenda_completa", "postado"]
     with open(prontos / "agenda.csv", "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=list(agenda[0].keys()) if agenda else ["horario"], delimiter=";")
+        w = csv.DictWriter(f, fieldnames=campos, delimiter=";")
         w.writeheader()
         w.writerows(agenda)
-    (prontos / "agenda.json").write_text(json.dumps(agenda, ensure_ascii=False, indent=2), encoding="utf-8")
-    shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
-    status(lote, "pronto", 1.0, f"{len(agenda)} vídeo(s) pronto(s) em {prontos}")
+    config.gravar_atomico(prontos / "agenda.json", json.dumps(agenda, ensure_ascii=False, indent=2))
+    return agenda
+
+
+def _miniatura(video: Path, saida: Path, t: float) -> None:
+    try:
+        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video),
+                     "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", str(saida)])
+    except RuntimeError:
+        pass
 
 
 def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
@@ -327,14 +540,26 @@ def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
 
 
 def main():
-    etapa, lote = sys.argv[1], sys.argv[2]
+    etapa, lote, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
     try:
-        log(lote, f"Iniciando etapa {etapa}")
-        (analisar if etapa == "analisar" else renderizar)(lote)
+        log(lote, f"Iniciando etapa {etapa} {' '.join(extra)}")
+        if etapa == "analisar":
+            analisar(lote)
+        elif etapa == "renderizar":
+            renderizar(lote, extra or None)
+        elif etapa == "previa":
+            _previa_e_marcar(lote, extra[0])
         log(lote, f"Etapa {etapa} concluída")
     except Exception as e:
         log(lote, traceback.format_exc())
-        status(lote, "erro", 0, f"Erro na etapa {etapa}", str(e))
+        if etapa == "previa":
+            plano = ler(lote, "plano.json")
+            alvo = _item(plano, extra[0]) if plano and extra else None
+            if alvo is not None:
+                alvo["previa_estado"] = "erro"
+                gravar(lote, "plano.json", plano)
+        else:
+            status(lote, "erro", 0, f"Erro na etapa {etapa}", str(e))
         sys.exit(1)
 
 

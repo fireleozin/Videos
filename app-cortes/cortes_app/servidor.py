@@ -1,0 +1,900 @@
+"""Servidor local do Estúdio de Cortes: API (docs/API.md) + interface web (web/dist).
+
+  python -m cortes_app.servidor            abre em http://127.0.0.1:8765 (só neste PC)
+
+Tudo que é gravado fica dentro de dados/ (no D:, Regra 0), inclusive os temporários de upload.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from . import config
+
+# temporários (uploads grandes, etc.) dentro da pasta do app, nunca no C:
+_TMP = config.DADOS / "tmp"
+_TMP.mkdir(parents=True, exist_ok=True)
+for _v in ("TMP", "TEMP", "TMPDIR"):
+    os.environ[_v] = str(_TMP)
+tempfile.tempdir = str(_TMP)
+
+from fastapi import FastAPI, HTTPException, Request, UploadFile, File  # noqa: E402
+from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+from . import midia, pausas, pipeline, referencias, selecionar, transcrever  # noqa: E402
+
+VERSAO = "1.0.0"
+WEB = config.BASE / "web" / "dist"
+PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
+app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
+
+
+def erro(status: int, msg: str):
+    raise HTTPException(status_code=status, detail=msg)
+
+
+@app.exception_handler(Exception)
+async def _erro_geral(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={"detail": f"Erro interno: {exc}"})
+
+
+# ---------------------------------------------------------------- utilidades
+def _lote_existe(lote: str) -> Path:
+    if not re.fullmatch(r"[\w\-]+", lote or "") or not (config.LOTES / lote / "lote.json").exists():
+        erro(404, "Lote não encontrado.")
+    return config.LOTES / lote
+
+
+def _url_arquivo_lote(lote: str, caminho: Path, versao=None) -> str:
+    rel = caminho.relative_to(config.LOTES / lote).as_posix()
+    v = versao if versao is not None else int(caminho.stat().st_mtime) if caminho.exists() else 0
+    return f"/api/lotes/{lote}/arquivo/{rel}?v={v}"
+
+
+def _itens(plano: dict | None) -> list:
+    if not plano:
+        return []
+    return [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
+
+
+def _tamanho_pasta(p: Path) -> int:
+    total = 0
+    for raiz, _, arqs in os.walk(p):
+        for a in arqs:
+            try:
+                total += os.path.getsize(os.path.join(raiz, a))
+            except OSError:
+                pass
+    return total
+
+
+_cache_ocupado = {"t": 0.0, "gb": 0.0}
+
+
+def _ocupado_gb() -> float:
+    if time.time() - _cache_ocupado["t"] > 60:
+        _cache_ocupado.update(t=time.time(), gb=round(_tamanho_pasta(config.DADOS) / 1e9, 1))
+    return _cache_ocupado["gb"]
+
+
+def _disco_app() -> str:
+    d = os.path.splitdrive(str(config.BASE))[0]
+    return d.upper() if d else "/"
+
+
+# ---------------------------------------------------------------- sistema
+@app.get("/api/sistema")
+def sistema():
+    import psutil
+    cfg = config.carregar()
+    discos = []
+    vistos = set()
+    try:
+        particoes = psutil.disk_partitions(all=False)
+    except Exception:
+        particoes = []
+    for p in particoes:
+        nome = (os.path.splitdrive(p.mountpoint)[0] or p.mountpoint).upper()
+        if nome in vistos or "cdrom" in (p.opts or "") or p.fstype == "":
+            continue
+        try:
+            u = psutil.disk_usage(p.mountpoint)
+        except Exception:
+            continue
+        if os.name != "nt" and p.mountpoint not in ("/",):
+            continue
+        vistos.add(nome)
+        discos.append({"nome": nome, "livre_gb": round(u.free / 1e9, 1), "total_gb": round(u.total / 1e9, 1)})
+    st = selecionar.status_claude_code(cfg)
+    tem_chave = bool((cfg.get("anthropic_api_key") or "").strip() or os.environ.get("ANTHROPIC_API_KEY"))
+    modo = cfg.get("acesso_claude", "assinatura")
+    ok = {"assinatura": st["instalado"] and st["logado"], "api": tem_chave, "offline": True}.get(modo, False)
+    try:
+        enc = midia.escolher_encoder(cfg.get("encoder", "auto"))
+    except Exception:
+        enc = "libx264"
+    return {"versao": VERSAO, "simulacao": bool(os.environ.get("CORTES_SIMULAR")), "credencial_ok": ok,
+            "encoder": enc, "armazenamento": discos, "ocupado_gb_dados": _ocupado_gb(),
+            "claude": {"modo": modo, "claude_code_instalado": st["instalado"],
+                       "claude_code_logado": st["logado"], "tem_chave": tem_chave},
+            "disco_app": _disco_app(), "pasta_dados": str(config.DADOS)}
+
+
+@app.get("/api/atividade")
+def atividade():
+    trabalhos, aguardando, n_cortes = [], 0, 0
+    tipos = {"baixando": "analise", "transcrevendo": "analise", "escolhendo": "analise", "criticando": "analise",
+             "previas": "analise", "na_fila": "analise", "renderizando": "renderizacao"}
+    for p in sorted(config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else []:
+        lote = p.parent.name
+        st = pipeline.status_real(lote)
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        plano = pipeline.ler(lote, "plano.json")
+        itens = _itens(plano)
+        n_cortes += sum(1 for c in itens if c.get("arquivo") and Path(c["arquivo"]).exists())
+        etapa = st.get("etapa")
+        if etapa == "revisao":
+            aguardando += 1
+        if etapa in tipos:
+            msg = st.get("mensagem", "")
+            m = re.search(r"(\d+) de (\d+)", msg)
+            trabalhos.append({"tipo": tipos[etapa], "lote": lote, "titulo": dados.get("nome") or lote,
+                              "progresso": st.get("progresso", 0), "mensagem": msg,
+                              "atual": int(m.group(1)) if m else None, "total": int(m.group(2)) if m else None})
+        for c in itens:
+            if c.get("previa_estado") == "gerando":
+                trabalhos.append({"tipo": "previa", "lote": lote, "titulo": f"Prévia {c['id']}",
+                                  "progresso": 0.5, "mensagem": "Gerando prévia…"})
+    for d in _downloads_lista():
+        if d["estado"] in ("na_fila", "baixando"):
+            trabalhos.append({"tipo": "download", "titulo": d["titulo"] or d["url"], "progresso": d["progresso"],
+                              "mensagem": d.get("velocidade") or "Baixando…"})
+    for r in referencias.listar():
+        if (r.get("status") or {}).get("etapa") not in (None, "pronto", "erro", "na_fila"):
+            trabalhos.append({"tipo": "referencia", "titulo": r["nome"], "progresso": 0.5,
+                              "mensagem": r["status"].get("mensagem", "")})
+    return {"trabalhos": trabalhos, "aguardando_revisao": aguardando, "n_cortes": n_cortes}
+
+
+# ---------------------------------------------------------------- configuração
+@app.get("/api/config")
+def ler_config():
+    cfg = config.carregar()
+    tem = bool((cfg.pop("anthropic_api_key", "") or "").strip())
+    cfg.pop("aparencia", None)
+    return dict(cfg, tem_chave=tem)
+
+
+@app.put("/api/config")
+async def salvar_config(request: Request):
+    novo = await request.json()
+    cfg = config.carregar()
+    chave = novo.pop("anthropic_api_key", None)
+    novo.pop("tem_chave", None)
+    novo.pop("aparencia", None)
+    for k, v in novo.items():
+        if k in config.PADRAO:
+            cfg[k] = v
+    if chave == "-":
+        cfg["anthropic_api_key"] = ""
+    elif chave and chave.strip():
+        cfg["anthropic_api_key"] = chave.strip()
+    if cfg.get("acesso_claude") not in ("assinatura", "api", "offline"):
+        cfg["acesso_claude"] = "assinatura"
+    config.salvar(cfg)
+    return ler_config()
+
+
+@app.get("/api/regras")
+def ler_regras():
+    return {"texto": config.REGRAS.read_text(encoding="utf-8") if config.REGRAS.exists() else ""}
+
+
+@app.put("/api/regras")
+async def salvar_regras(request: Request):
+    texto = (await request.json()).get("texto", "")
+    config.gravar_atomico(config.REGRAS, texto)
+    return {"texto": texto}
+
+
+# ---------------------------------------------------------------- aparência
+def _avatar() -> Path | None:
+    return next((p for p in (config.MARCA / "avatar.png", config.MARCA / "avatar.jpg") if p.exists()), None)
+
+
+def _ap_com_avatar(ap: dict) -> dict:
+    av = _avatar()
+    ap = json.loads(json.dumps(ap))
+    ap["identidade"]["avatar_url"] = f"/api/aparencia/avatar?v={int(av.stat().st_mtime)}" if av else None
+    return ap
+
+
+@app.get("/api/aparencia")
+def ler_aparencia():
+    return _ap_com_avatar(config.aparencia(config.carregar()))
+
+
+@app.put("/api/aparencia")
+async def salvar_aparencia(request: Request):
+    ap = await request.json()
+    ap.get("identidade", {}).pop("avatar_url", None)
+    cfg = config.carregar()
+    cfg["aparencia"] = config.mesclar(config.APARENCIA, ap)
+    # campos antigos acompanham (usados na tela final e na descrição)
+    cfg["cor_destaque"] = cfg["aparencia"]["legenda"]["cor_destaque"]
+    cfg["marca_dagua"] = cfg["aparencia"]["marca_dagua"]["texto"]
+    ident = cfg["aparencia"]["identidade"]
+    if ident.get("nome"):
+        cfg["nome_canal"] = ident["nome"]
+    if ident.get("arroba"):
+        cfg["arroba"] = ident["arroba"]
+    config.salvar(cfg)
+    (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)   # refaz com o nome/@ novos
+    return ler_aparencia()
+
+
+@app.get("/api/aparencia/estilos")
+def estilos():
+    return [dict(e, aparencia=_ap_com_avatar(config.estilo(e["id"]))) for e in config.ESTILOS]
+
+
+@app.get("/api/aparencia/avatar")
+def ver_avatar():
+    av = _avatar()
+    if not av:
+        erro(404, "Sem foto do canal.")
+    return FileResponse(av)
+
+
+@app.post("/api/aparencia/avatar")
+async def enviar_avatar(arquivo: UploadFile = File(...)):
+    from PIL import Image
+    config.MARCA.mkdir(parents=True, exist_ok=True)
+    try:
+        img = Image.open(arquivo.file).convert("RGBA")
+    except Exception:
+        erro(400, "Não consegui abrir a imagem. Use PNG ou JPG.")
+    lado = min(img.size)
+    img = img.crop(((img.width - lado) // 2, (img.height - lado) // 2,
+                    (img.width + lado) // 2, (img.height + lado) // 2)).resize((512, 512))
+    for velho in (config.MARCA / "avatar.jpg",):
+        velho.unlink(missing_ok=True)
+    img.save(config.MARCA / "avatar.png")
+    (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)
+    return {"avatar_url": f"/api/aparencia/avatar?v={int(time.time())}"}
+
+
+@app.get("/api/aparencia/previa.png")
+def previa_aparencia(formato: str = "vertical"):
+    """Quadro de exemplo com o estilo aplicado (gerado pelo próprio motor de legendas)."""
+    from . import legendas
+    W, H = (1080, 1920) if formato == "vertical" else (1920, 1080)
+    trab = config.CACHE / "previa_aparencia"
+    if trab.exists():
+        shutil.rmtree(trab, ignore_errors=True)
+    trab.mkdir(parents=True)
+    shutil.copytree(config.FONTES, trab / "fontes")
+    cfg = config.carregar()
+    ap = config.aparencia(cfg)
+    palavras = [(0.0, 0.4, "ELA", 0), (0.4, 0.8, "JUROU", 0), (0.8, 1.6, "QUE", 0)]
+    legendas.gerar_ass(palavras, 2.0, "Ela jurou que eu era o ex dela", ap, "rosto", {}, str(trab / "l.ass"), W, H)
+    saida = trab / "previa.png"
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x2a2f3a:s={W}x{H}:d=1",
+                 "-vf", "ass=l.ass:fontsdir=fontes", "-ss", "0.5", "-frames:v", "1", str(saida)], cwd=str(trab))
+    return FileResponse(saida, media_type="image/png")
+
+
+# ---------------------------------------------------------------- uploads
+@app.post("/api/upload")
+async def upload(arquivo: UploadFile = File(...)):
+    destino_dir = config.DADOS / "uploads"
+    destino_dir.mkdir(parents=True, exist_ok=True)
+    nome = re.sub(r"[^\w.\- ]+", "_", Path(arquivo.filename or "video.mp4").name)
+    destino = destino_dir / nome
+    if destino.exists():
+        destino = destino_dir / f"{destino.stem}_{uuid.uuid4().hex[:6]}{destino.suffix}"
+    parcial = destino.with_name(destino.name + ".parcial")
+    with open(parcial, "wb") as f:
+        while True:
+            bloco = await arquivo.read(8 * 1024 * 1024)
+            if not bloco:
+                break
+            f.write(bloco)
+    parcial.replace(destino)
+    return {"caminho": str(destino), "nome": destino.name, "tamanho": destino.stat().st_size}
+
+
+# ---------------------------------------------------------------- lotes
+def _resumo_lote(lote: str) -> dict:
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    st = pipeline.status_real(lote)
+    plano = pipeline.ler(lote, "plano.json")
+    itens = _itens(plano)
+    prontos = [c for c in itens if c.get("arquivo") and Path(c["arquivo"]).exists()]
+    mini = None
+    for c in prontos:
+        jpg = Path(c["arquivo"]).with_suffix(".jpg")
+        if jpg.exists():
+            mini = _url_arquivo_lote(lote, jpg)
+            break
+    if not mini and dados.get("videos"):
+        mini = f"/api/miniatura?lote={lote}&video={dados['videos'][0]['id']}&t=5.0"
+    return {"id": lote, "nome": dados.get("nome") or lote, "criado": dados.get("criado", 0),
+            "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
+            "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
+            "mensagem": st.get("mensagem", ""), "n_sugestoes": len(itens),
+            "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
+            "miniatura_url": mini}
+
+
+@app.get("/api/lotes")
+def lotes():
+    if not config.LOTES.exists():
+        return []
+    out = [_resumo_lote(p.parent.name) for p in config.LOTES.glob("*/lote.json")]
+    return sorted(out, key=lambda x: -x["criado"])
+
+
+@app.post("/api/lotes")
+async def criar_lote(request: Request):
+    d = await request.json()
+    links, caminhos = d.get("links") or [], d.get("caminhos") or []
+    faltando = [c for c in caminhos if not Path(c).exists()]
+    if faltando:
+        erro(400, f"Não encontrei no PC: {faltando[0]}")
+    if not links and not caminhos:
+        erro(400, "Escolha pelo menos um vídeo, link ou pasta.")
+    modo = d.get("modo", "cortes")
+    formato = d.get("formato") or ("vertical" if modo == "cortes" else "horizontal")
+    lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, d.get("referencias"),
+                               d.get("opcoes") or {})
+    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    return {"id": lote}
+
+
+def _completar_item_para_ui(lote: str, c: dict) -> dict:
+    c = dict(c)
+    prev = config.LOTES / lote / "previas" / f"{c['id']}.mp4"
+    c["previa_url"] = _url_arquivo_lote(lote, prev, c.get("previa_versao")) if prev.exists() else None
+    if c.get("previa_estado") is None:
+        c["previa_estado"] = "pronta" if prev.exists() else None
+    c.setdefault("critica", None)
+    c.setdefault("etiquetas", [])
+    c.setdefault("ganchos_alternativos", [])
+    c.setdefault("horario", "")
+    return c
+
+
+@app.get("/api/lotes/{lote}")
+def ver_lote(lote: str):
+    p = _lote_existe(lote)
+    r = _resumo_lote(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    st = pipeline.status_real(lote)
+    cfg = pipeline.cfg_do_lote(dados)
+    plano = pipeline.ler(lote, "plano.json")
+    if plano:
+        if plano.get("modo") == "edicao":
+            plano = dict(plano, edicao=_completar_item_para_ui(lote, plano["edicao"]))
+        else:
+            plano = dict(plano, cortes=[_completar_item_para_ui(lote, c) for c in plano.get("cortes", [])])
+    videos = [{"id": v["id"], "nome": v["nome"], "duracao": v.get("duracao", 0), "vertical": v.get("vertical", False),
+               "url": f"/api/video?lote={lote}&video={v['id']}",
+               "miniatura_url": f"/api/miniatura?lote={lote}&video={v['id']}&t=5.0"} for v in dados.get("videos", [])]
+    prontos = []
+    for c in _itens(plano):
+        arq = Path(c.get("arquivo") or "")
+        if not c.get("arquivo") or not arq.exists():
+            continue
+        descricao = c.get("descricao_final", c.get("descricao", ""))
+        hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+        q = c.get("qualidade_final") or {"tecnico": [], "visual": None}
+        jpg = arq.with_suffix(".jpg")
+        prontos.append({"item_id": c["id"], "arquivo": str(arq), "url": _url_arquivo_lote(lote, arq),
+                        "duracao": c.get("duracao_final", 0),
+                        "titulo": c.get("titulo") or c.get("titulo_gancho", ""), "horario": c.get("horario", ""),
+                        "descricao": descricao, "hashtags": hashtags,
+                        "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
+                        "qualidade": {"tecnico": q.get("tecnico", []), "visual": q.get("visual")},
+                        "postado": bool(c.get("postado")),
+                        "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None})
+    log_final = None
+    if r["etapa"] == "erro":
+        try:
+            log_final = "\n".join((p / "log.txt").read_text(encoding="utf-8").splitlines()[-25:])
+        except OSError:
+            pass
+    aviso = dados.get("aviso")
+    return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
+                opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso)
+
+
+_SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "duracao", "duracao_estimada", "alerta_longo",
+             "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados", "inicios_trechos"}
+
+
+@app.put("/api/lotes/{lote}/plano")
+async def salvar_plano(lote: str, request: Request):
+    _lote_existe(lote)
+    st = pipeline.status_real(lote)
+    if st.get("etapa") in pipeline.ETAPAS_ATIVAS:
+        erro(409, "O lote está sendo processado agora. Espere terminar para editar.")
+    novo = await request.json()
+    atual = pipeline.ler(lote, "plano.json")
+    if not atual or novo.get("modo") != atual.get("modo"):
+        erro(400, "Plano inválido.")
+    por_id = {c["id"]: c for c in _itens(atual)}
+    itens_novos = [novo["edicao"]] if novo.get("modo") == "edicao" else novo.get("cortes", [])
+    for c in itens_novos:
+        velho = por_id.get(c.get("id"), {})
+        for k in list(c.keys()):
+            if k in _SERVIDOR:
+                c.pop(k)
+        for k in _SERVIDOR:
+            if k in velho:
+                c[k] = velho[k]
+        if velho and velho.get("trechos") != c.get("trechos"):
+            c["previa_estado"] = "desatualizada" if velho.get("previa_estado") == "pronta" else velho.get("previa_estado")
+    plano = pipeline.recalcular(lote, novo)
+    for c in _itens(plano):
+        if c.get("previa_estado") == "desatualizada":
+            c["previa_estado"] = "pronta"   # a interface mostra "Atualizar prévia"; mantém a antiga até lá
+    pipeline.gravar(lote, "plano.json", plano)
+    return {"ok": True, "plano": ver_lote(lote)["plano"]}
+
+
+@app.post("/api/lotes/{lote}/renderizar", status_code=202)
+async def renderizar(lote: str, request: Request):
+    _lote_existe(lote)
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        erro(409, "O lote já está sendo processado.")
+    try:
+        corpo = await request.json()
+    except Exception:
+        corpo = {}
+    itens = [str(i) for i in (corpo or {}).get("itens") or []]
+    plano = pipeline.ler(lote, "plano.json")
+    if not plano:
+        erro(400, "O lote ainda não tem sugestões.")
+    if plano.get("modo") != "edicao" and not any(c.get("aprovado") for c in plano.get("cortes", [])):
+        erro(400, "Nenhum corte selecionado.")
+    pipeline.status(lote, "renderizando", 0.0, "Começando a renderização…")
+    pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)
+    return {"ok": True}
+
+
+@app.post("/api/lotes/{lote}/reanalisar", status_code=202)
+def reanalisar(lote: str):
+    _lote_existe(lote)
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        erro(409, "O lote já está sendo processado.")
+    pipeline.status(lote, "na_fila", 0.0, "Recomeçando a análise…")
+    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    return {"ok": True}
+
+
+@app.post("/api/lotes/{lote}/previa/{item}", status_code=202)
+def nova_previa(lote: str, item: str):
+    _lote_existe(lote)
+    plano = pipeline.ler(lote, "plano.json")
+    alvo = pipeline._item(plano, item)
+    if alvo is None:
+        erro(404, "Corte não encontrado.")
+    alvo["previa_estado"] = "gerando"
+    pipeline.gravar(lote, "plano.json", plano)
+    pipeline.iniciar_em_segundo_plano("previa", lote, item)
+    return {"ok": True}
+
+
+@app.delete("/api/lotes/{lote}")
+def apagar_lote(lote: str):
+    p = _lote_existe(lote)
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        erro(409, "O lote está sendo processado agora. Espere terminar para apagar.")
+    shutil.rmtree(p, ignore_errors=True)   # vídeos usados por caminho (pasta do PC) não são apagados
+    return {"ok": True}
+
+
+@app.get("/api/lotes/{lote}/arquivo/{caminho:path}")
+def arquivo_lote(lote: str, caminho: str):
+    base = _lote_existe(lote).resolve()
+    alvo = (base / caminho).resolve()
+    if base not in alvo.parents or not alvo.is_file():
+        erro(404, "Arquivo não encontrado.")
+    return FileResponse(alvo)
+
+
+def _caminho_video(lote: str, video: str) -> str:
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    v = next((v for v in dados.get("videos", []) if v["id"] == video), None)
+    if not v or not Path(v["caminho"]).exists():
+        erro(404, "Vídeo não encontrado.")
+    return v["caminho"]
+
+
+@app.get("/api/video")
+def video_original(lote: str, video: str):
+    _lote_existe(lote)
+    return FileResponse(_caminho_video(lote, video), media_type="video/mp4")
+
+
+@app.get("/api/miniatura")
+def miniatura(lote: str, video: str, t: float = 5.0):
+    _lote_existe(lote)
+    src = _caminho_video(lote, video)
+    pasta = config.CACHE / "miniaturas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    import hashlib
+    chave = hashlib.sha1(f"{src}|{os.path.getmtime(src)}|{t:.1f}".encode()).hexdigest()[:16]
+    arq = pasta / f"{chave}.jpg"
+    if not arq.exists():
+        dur = midia.info(src).duracao
+        tt = min(max(t, 0), max(dur - 0.5, 0))
+        try:
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{tt:.2f}", "-i", src, "-frames:v", "1",
+                         "-vf", "scale=480:-2", "-q:v", "5", str(arq)])
+        except RuntimeError:
+            erro(404, "Sem miniatura.")
+    return FileResponse(arq, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+@app.get("/api/lotes/{lote}/linha_do_tempo/{video}")
+def linha_do_tempo(lote: str, video: str, barras: int = 400):
+    _lote_existe(lote)
+    src = _caminho_video(lote, video)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    cfg = pipeline.cfg_do_lote(dados)
+    tr = transcrever.transcrever(src, cfg)
+    import numpy as np
+    db = pausas.energia(src)
+    dur = float(tr.get("duracao") or len(db) * pausas.PASSO)
+    barras = max(20, min(int(barras), 2000))
+    if len(db):
+        partes = np.array_split(db, barras)
+        vals = np.array([float(np.max(p)) if len(p) else -90.0 for p in partes])
+        lo, hi = np.percentile(vals, 5), np.percentile(vals, 99)
+        norm = np.clip((vals - lo) / max(hi - lo, 1e-6), 0, 1)
+    else:
+        norm = np.zeros(barras)
+    fala, atual = [], None
+    for s in tr["segmentos"]:
+        if atual and s["ini"] - atual[1] < 1.0:
+            atual[1] = s["fim"]
+        else:
+            if atual:
+                fala.append(atual)
+            atual = [s["ini"], s["fim"]]
+    if atual:
+        fala.append(atual)
+    reac = pausas.reacoes(tr["palavras"], db)
+    return {"duracao": round(dur, 2), "barras": [round(float(x), 3) for x in norm],
+            "reacoes": [[float(a), float(b)] for a, b in reac], "fala": [[float(a), float(b)] for a, b in fala]}
+
+
+@app.get("/api/lotes/{lote}/transcricao/{video}")
+def transcricao(lote: str, video: str):
+    _lote_existe(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    tr = transcrever.transcrever(_caminho_video(lote, video), pipeline.cfg_do_lote(dados))
+    return {"segmentos": tr["segmentos"]}
+
+
+# ---------------------------------------------------------------- biblioteca
+@app.get("/api/cortes")
+def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
+    out = []
+    cfg = config.carregar()
+    if not config.LOTES.exists():
+        return out
+    for p in config.LOTES.glob("*/lote.json"):
+        lote = p.parent.name
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        modo = dados.get("modo", "cortes")
+        if filtro in ("cortes", "edicao") and modo != filtro:
+            continue
+        for c in _itens(pipeline.ler(lote, "plano.json")):
+            arq = Path(c.get("arquivo") or "")
+            if not c.get("arquivo") or not arq.exists():
+                continue
+            descricao = c.get("descricao_final", c.get("descricao", ""))
+            hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+            titulo = c.get("titulo") or c.get("titulo_gancho", "")
+            texto = f"{titulo} {descricao} {hashtags}".lower()
+            if busca and busca.lower() not in texto:
+                continue
+            jpg = arq.with_suffix(".jpg")
+            visual = (c.get("qualidade_final") or {}).get("visual") or {}
+            out.append({"lote": lote, "item_id": c["id"], "titulo": titulo, "url": _url_arquivo_lote(lote, arq),
+                        "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
+                        "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
+                        "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
+                        "postado": bool(c.get("postado")), "descricao": descricao, "hashtags": hashtags,
+                        "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
+                        "modo": modo, "lote_nome": dados.get("nome") or lote})
+    if ordem == "nota":
+        out.sort(key=lambda x: -(x["nota_visual"] or 0))
+    else:
+        out.sort(key=lambda x: -x["criado"])
+    return out
+
+
+@app.put("/api/cortes/{lote}/{item}")
+async def editar_corte(lote: str, item: str, request: Request):
+    _lote_existe(lote)
+    d = await request.json()
+    plano = pipeline.ler(lote, "plano.json")
+    alvo = pipeline._item(plano, item)
+    if alvo is None:
+        erro(404, "Vídeo não encontrado.")
+    if "postado" in d:
+        alvo["postado"] = bool(d["postado"])
+    if "descricao" in d:
+        alvo["descricao_final"] = str(d["descricao"])
+    if "hashtags" in d:
+        alvo["hashtags"] = str(d["hashtags"])
+    if "titulo" in d:
+        alvo["titulo"] = str(d["titulo"])
+    pipeline.gravar(lote, "plano.json", plano)
+    try:
+        pipeline._agenda(lote, pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json", {}) or {}))
+    except OSError:
+        pass
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- downloads
+_DL_ARQ = config.DADOS / "downloads" / "downloads.json"
+_dl_trava = threading.Lock()
+_dl_estado: dict = {}
+
+
+def _plataforma(url: str) -> str:
+    u = url.lower()
+    for chave, nome in (("youtu", "youtube"), ("tiktok", "tiktok"), ("instagram", "instagram"),
+                        ("twitch", "twitch"), ("kick.com", "kick"), ("drive.google", "drive"), ("docs.google", "drive")):
+        if chave in u:
+            return nome
+    return "outro"
+
+
+def _dl_carregar():
+    if not _dl_estado and _DL_ARQ.exists():
+        try:
+            for d in json.loads(_DL_ARQ.read_text(encoding="utf-8")):
+                if d["estado"] in ("na_fila", "baixando"):
+                    d.update(estado="erro", erro="O app foi fechado durante o download. Tente de novo.")
+                _dl_estado[d["id"]] = d
+        except (json.JSONDecodeError, OSError, KeyError):
+            pass
+
+
+def _dl_salvar():
+    config.gravar_atomico(_DL_ARQ, json.dumps(list(_dl_estado.values()), ensure_ascii=False, indent=1))
+
+
+def _downloads_lista() -> list:
+    with _dl_trava:
+        _dl_carregar()
+        return sorted(_dl_estado.values(), key=lambda d: -d["criado"])
+
+
+def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
+    d = _dl_estado[did]
+    destino = config.DADOS / "downloads" / did
+
+    def prog(p, linha):
+        m_vel = re.search(r"at\s+([\d.]+\s*\w+/s)", linha)
+        m_eta = re.search(r"ETA\s+([\d:]+)", linha)
+        with _dl_trava:
+            d.update(progresso=round(p, 3), velocidade=m_vel.group(1) if m_vel else d.get("velocidade"),
+                     eta=m_eta.group(1) if m_eta else d.get("eta"), estado="baixando")
+
+    try:
+        with _dl_trava:
+            d["estado"] = "baixando"
+            _dl_salvar()
+        arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog)
+        arq = arqs[0]
+        inf = midia.info(arq)
+        mini = Path(arq).with_suffix(".jpg")
+        try:
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{min(5, inf.duracao / 2):.1f}", "-i", arq,
+                         "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(mini)])
+        except RuntimeError:
+            pass
+        with _dl_trava:
+            d.update(estado="pronto", progresso=1.0, arquivo=arq, duracao=round(inf.duracao, 1),
+                     titulo=d["titulo"] if d["titulo"] != d["url"] else Path(arq).stem.rsplit("_", 1)[0].replace("_", " "),
+                     miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
+                     velocidade=None, eta=None)
+        if depois == "criar_lote":
+            formato = "vertical" if (modo or "cortes") == "cortes" else "horizontal"
+            lote = pipeline.criar_lote([], arqs, d["titulo"][:40], modo or "cortes", formato, None, {})
+            pipeline.iniciar_em_segundo_plano("analisar", lote)
+            with _dl_trava:
+                d["lote"] = lote
+    except Exception as e:
+        with _dl_trava:
+            d.update(estado="erro", erro=str(e)[-600:])
+    with _dl_trava:
+        _dl_salvar()
+
+
+@app.get("/api/downloads")
+def downloads():
+    return _downloads_lista()
+
+
+@app.post("/api/downloads")
+async def novo_download(request: Request):
+    d = await request.json()
+    url = (d.get("url") or "").strip()
+    if not re.match(r"https?://", url):
+        erro(400, "Cole um link começando com http:// ou https://")
+    did = uuid.uuid4().hex[:10]
+    with _dl_trava:
+        _dl_carregar()
+        _dl_estado[did] = {"id": did, "url": url, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
+                           "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
+                           "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None}
+        _dl_salvar()
+    threading.Thread(target=_dl_trabalhar, args=(did, d.get("qualidade", "1080p"), d.get("depois", "nada"),
+                                                 d.get("modo", "cortes")), daemon=True).start()
+    return {"id": did}
+
+
+@app.get("/api/downloads/{did}/miniatura")
+def miniatura_download(did: str):
+    d = next((x for x in _downloads_lista() if x["id"] == did), None)
+    if not d or not d.get("arquivo"):
+        erro(404, "Sem miniatura.")
+    jpg = Path(d["arquivo"]).with_suffix(".jpg")
+    if not jpg.exists():
+        erro(404, "Sem miniatura.")
+    return FileResponse(jpg)
+
+
+@app.delete("/api/downloads/{did}")
+def apagar_download(did: str):
+    with _dl_trava:
+        _dl_carregar()
+        d = _dl_estado.get(did)
+        if not d:
+            erro(404, "Download não encontrado.")
+        if d["estado"] in ("na_fila", "baixando"):
+            erro(409, "Espere o download terminar para remover.")
+        _dl_estado.pop(did)
+        _dl_salvar()
+    usado = any(did in json.dumps(pipeline.ler(p.parent.name, "lote.json", {}) or {})
+                for p in config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else False
+    if not usado:   # só apaga o arquivo se nenhum lote estiver usando
+        shutil.rmtree(config.DADOS / "downloads" / did, ignore_errors=True)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- referências
+def _ref_para_ui(r: dict) -> dict:
+    st = r.get("status") or {}
+    etapa = st.get("etapa", "na_fila")
+    return {"id": r["id"], "nome": r.get("nome", ""), "links": r.get("links", []), "ativa": bool(r.get("ativa")),
+            "guia": r.get("guia", ""), "resumo": r.get("resumo", ""),
+            "videos": [{"titulo": v.get("titulo", ""), "url": v.get("url"),
+                        "duracao_total_s": v.get("duracao_total_s"), "cortes_por_minuto": v.get("cortes_por_minuto"),
+                        "palavras_por_minuto": v.get("palavras_por_minuto")} for v in r.get("videos", [])],
+            "status": {"etapa": "pronto" if etapa == "pronta" else etapa, "mensagem": st.get("mensagem", ""),
+                       "erro": st.get("erro") or None}}
+
+
+@app.get("/api/referencias")
+def listar_referencias():
+    return [_ref_para_ui(r) for r in referencias.listar()]
+
+
+@app.post("/api/referencias")
+async def criar_referencia(request: Request):
+    d = await request.json()
+    links = [l.strip() for l in d.get("links") or [] if l.strip()]
+    if not links:
+        erro(400, "Cole pelo menos um link de canal ou vídeo.")
+    rid = referencias.criar((d.get("nome") or "Referência").strip(), links)
+    referencias.iniciar_em_segundo_plano(rid)
+    return {"id": rid}
+
+
+def _ref(rid: str) -> dict:
+    r = next((r for r in referencias.listar() if r["id"] == rid), None)
+    if not r:
+        erro(404, "Referência não encontrada.")
+    return r
+
+
+@app.put("/api/referencias/{rid}")
+async def editar_referencia(rid: str, request: Request):
+    r = _ref(rid)
+    d = await request.json()
+    for k in ("guia", "ativa", "nome"):
+        if k in d:
+            r[k] = d[k]
+    referencias.salvar(r)
+    return _ref_para_ui(_ref(rid))
+
+
+@app.post("/api/referencias/{rid}/analisar", status_code=202)
+def analisar_referencia(rid: str):
+    _ref(rid)
+    referencias._status(rid, "na_fila", "Aguardando análise")
+    referencias.iniciar_em_segundo_plano(rid)
+    return {"ok": True}
+
+
+@app.delete("/api/referencias/{rid}")
+def apagar_referencia(rid: str):
+    _ref(rid)
+    shutil.rmtree(referencias.PASTA / rid, ignore_errors=True)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- interface web
+@app.get("/api/{resto:path}")
+def api_inexistente(resto: str):
+    erro(404, "Rota da API não encontrada.")
+
+
+if WEB.exists():
+    app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
+
+    @app.get("/{resto:path}")
+    def spa(resto: str):
+        alvo = (WEB / resto).resolve()
+        if resto and WEB.resolve() in alvo.parents and alvo.is_file():
+            return FileResponse(alvo)
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+def abrir_janela(url: str) -> None:
+    """Abre o app numa janela própria (Edge/Chrome em modo app), com o perfil do navegador no D:."""
+    import subprocess
+    import webbrowser
+    perfil = config.DADOS / "navegador"
+    perfil.mkdir(parents=True, exist_ok=True)
+    candidatos = []
+    if os.name == "nt":
+        for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""),
+                     os.environ.get("LOCALAPPDATA", "")):
+            candidatos += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
+                           Path(base) / "Google/Chrome/Application/chrome.exe"]
+    # o navegador roda com as pastas normais do Windows, mas com o perfil e o cache dentro de dados/ (D:)
+    env = dict(os.environ)
+    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
+                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
+        if os.environ.get(orig):
+            env[var] = os.environ[orig]
+    if os.name == "nt" and env.get("LOCALAPPDATA"):
+        candidatos.append(Path(env["LOCALAPPDATA"]) / "Google/Chrome/Application/chrome.exe")
+    for exe in candidatos:
+        if exe.is_file():
+            subprocess.Popen([str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
+                              "--no-default-browser-check", "--disk-cache-dir=" + str(perfil / "cache")], env=env)
+            return
+    webbrowser.open(url)
+
+
+def main():
+    import uvicorn
+    config.garantir_pastas()
+    url = f"http://127.0.0.1:{PORTA}"
+    if "--sem-janela" not in sys.argv:
+        threading.Timer(1.5, abrir_janela, args=(url,)).start()
+    print(f"Estúdio de Cortes rodando em {url} (deixe esta janela aberta)", flush=True)
+    uvicorn.run(app, host="127.0.0.1", port=PORTA, log_level="warning")
+
+
+if __name__ == "__main__":
+    main()

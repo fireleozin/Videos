@@ -1,8 +1,17 @@
 """Escolha dos momentos (cortes) e roteiro de edição (vídeo longo) com o Claude, e o crítico editorial."""
 import json
 import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 
 import anthropic
+
+from . import config
+
+EMOJIS = ["risada", "chorando_de_rir", "susto", "fogo", "caveira", "choro", "vergonha", "pensando",
+          "palmas", "carro", "dinheiro", "coracao", "raiva", "olhos", "cem", "pare"]
 
 TRECHO = {"type": "object", "additionalProperties": False, "required": ["video", "inicio", "fim"],
           "properties": {"video": {"type": "string"}, "inicio": {"type": "number"}, "fim": {"type": "number"}}}
@@ -12,7 +21,8 @@ SCHEMA_CORTES = {
     "properties": {"cortes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
         "required": ["titulo_gancho", "ganchos_alternativos", "descricao", "motivo",
-                     "nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia", "longo", "trechos"],
+                     "nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia", "longo", "trechos",
+                     "etiquetas", "emojis"],
         "properties": {
             "titulo_gancho": {"type": "string"},
             "ganchos_alternativos": {"type": "array", "items": {"type": "string"}},
@@ -24,6 +34,11 @@ SCHEMA_CORTES = {
             "nota_autonomia": {"type": "integer"},    # 0-100: entende sem ter visto o resto?
             "longo": {"type": "boolean"},
             "trechos": {"type": "array", "items": TRECHO},
+            "etiquetas": {"type": "array", "items": {"type": "string"}},   # motivo em 1-3 etiquetas curtas
+            "emojis": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False, "required": ["video", "tempo", "emoji"],
+                "properties": {"video": {"type": "string"}, "tempo": {"type": "number"},
+                               "emoji": {"type": "string", "enum": EMOJIS}}}},
         }}}},
 }
 
@@ -74,6 +89,12 @@ Escolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts)
 - Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e
   desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).
 - "longo": true se o corte foi pensado para passar de 1 minuto.
+- "etiquetas": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: "Risadas · pico de áudio",
+  "Virada no final", "Passageiro inusitado", "Dica útil", "Polêmica").
+- "emojis": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,
+  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;
+  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,
+  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.
 - Se o material não render bons cortes na quantidade pedida, entregue menos.
 """
 
@@ -109,11 +130,110 @@ def _cliente(cfg: dict):
     return anthropic.Anthropic(api_key=chave) if chave else anthropic.Anthropic()
 
 
+class SemIA(RuntimeError):
+    """O app está no modo offline (sem Claude): quem chamou usa a heurística."""
+
+
+def caminho_claude_code(cfg: dict | None = None) -> str | None:
+    """Onde está o Claude Code: configuração, pasta do app no D: ou o PATH."""
+    cfg = cfg or {}
+    candidatos = [cfg.get("claude_code_caminho") or "", os.environ.get("CORTES_CLAUDE", ""),
+                  str(config.BASE.parent / "claude" / "claude.exe"), str(config.BASE.parent / "claude" / "claude")]
+    for c in candidatos:
+        if c and Path(c).is_file():
+            return c
+    return shutil.which("claude")
+
+
+def status_claude_code(cfg: dict) -> dict:
+    """{instalado, logado, versao}. 'logado' é uma estimativa (existe credencial na pasta de configuração)."""
+    exe = caminho_claude_code(cfg)
+    if not exe:
+        return {"instalado": False, "logado": False, "versao": ""}
+    versao = ""
+    try:
+        r = subprocess.run([exe, "--version"], capture_output=True, timeout=20,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        versao = r.stdout.decode("utf-8", "replace").strip()
+    except Exception:
+        pass
+    pasta = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    logado = (pasta / ".credentials.json").exists() or bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
+    return {"instalado": True, "logado": logado, "versao": versao}
+
+
+def _via_claude_code(cfg: dict, sistema: str, pedido, schema: dict, timeout: int = 1800) -> dict:
+    """Usa o Claude Code instalado no PC (assinatura do Claude da usuária, sem custo de API)."""
+    exe = caminho_claude_code(cfg)
+    if not exe:
+        raise RuntimeError("Claude Code não encontrado. Rode o instalador de novo ou veja o guia (Acesso ao Claude).")
+    trabalho = config.DADOS / "claude_trabalho"           # pasta vazia: sem CLAUDE.md nem arquivos do projeto
+    trabalho.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=trabalho) as tmp:
+        tmp = Path(tmp)
+        partes, usa_imagem = [], False
+        for i, bloco in enumerate(pedido if isinstance(pedido, list) else [{"type": "text", "text": pedido}]):
+            if bloco.get("type") == "image":
+                import base64
+                arq = tmp / f"imagem_{i}.jpg"
+                arq.write_bytes(base64.standard_b64decode(bloco["source"]["data"]))
+                partes.append(f"[Imagem para analisar: leia o arquivo {arq.name} nesta pasta com a ferramenta Read.]")
+                usa_imagem = True
+            else:
+                partes.append(bloco.get("text", ""))
+        (tmp / "sistema.txt").write_text(sistema, encoding="utf-8")
+        args = [exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
+                "--system-prompt-file", str(tmp / "sistema.txt"), "--no-session-persistence",
+                "--effort", cfg.get("esforco", "high"),
+                "--tools", "Read" if usa_imagem else "", "--permission-mode", "dontAsk"]
+        if usa_imagem:
+            args += ["--allowedTools", "Read"]
+        if cfg.get("modelo_claude_code"):
+            args += ["--model", cfg["modelo_claude_code"]]
+        env = dict(os.environ)
+        env.setdefault("PYTHONUTF8", "1")
+        try:
+            r = subprocess.run(args, input="\n\n".join(partes).encode("utf-8"), capture_output=True, cwd=str(tmp),
+                               timeout=timeout, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("O Claude demorou demais para responder. Tente de novo com menos vídeos no lote.")
+    saida = r.stdout.decode("utf-8", "replace").strip()
+    erro = r.stderr.decode("utf-8", "replace").strip()
+    try:
+        dados = json.loads(saida.splitlines()[-1] if saida else "{}")
+    except json.JSONDecodeError:
+        dados = {}
+    texto = " ".join([saida[-600:], erro[-600:]]).lower()
+    if r.returncode != 0 or dados.get("is_error"):
+        if any(k in texto for k in ("login", "not logged", "authenticat", "unauthorized", "401")):
+            raise RuntimeError("O Claude Code não está conectado à sua conta. Abra 'Entrar no Claude' no menu do app.")
+        if any(k in texto for k in ("usage limit", "rate limit", "limit reached", "5-hour", "weekly")):
+            raise RuntimeError("O limite de uso da sua assinatura do Claude acabou por agora. "
+                               "Tente mais tarde (ou use o modo sem IA).")
+        raise RuntimeError(f"O Claude Code falhou: {(dados.get('result') or erro or saida)[-500:]}")
+    if isinstance(dados.get("structured_output"), dict):
+        return dados["structured_output"]
+    resultado = (dados.get("result") or "").strip()
+    if resultado.startswith("```"):
+        resultado = resultado.strip("`")
+        resultado = resultado[resultado.find("{"):]
+    try:
+        return json.loads(resultado[resultado.find("{"): resultado.rfind("}") + 1])
+    except (json.JSONDecodeError, ValueError):
+        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo.")
+
+
 def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int = 16000) -> dict:
-    """Uma chamada com saída JSON garantida pelo schema. 'pedido' pode ser texto ou lista de blocos."""
+    """Uma chamada com saída JSON garantida pelo schema. 'pedido' pode ser texto ou lista de blocos.
+    Acesso (cfg['acesso_claude']): 'assinatura' (Claude Code no PC, padrão), 'api' (chave) ou 'offline'."""
     if os.environ.get("CORTES_SIMULAR"):          # só para testes, sem chave
         from . import simulador
         return simulador.responder(schema.get("required", []), pedido)
+    acesso = cfg.get("acesso_claude", "assinatura")
+    if acesso == "offline":
+        raise SemIA("Modo sem IA")
+    if acesso == "assinatura":
+        return _via_claude_code(cfg, sistema, pedido, schema)
     try:
         # streaming: obrigatório para respostas grandes e evita tempo limite em análises longas
         with _cliente(cfg).beta.messages.stream(
@@ -178,6 +298,8 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
     cortes = chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES)["cortes"]
     for c in cortes:
         c["forca"] = forca(c)
+        c.setdefault("etiquetas", [])
+        c["emojis"] = [e for e in c.get("emojis") or [] if e.get("emoji") in EMOJIS]
     return cortes
 
 

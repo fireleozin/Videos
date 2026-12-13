@@ -1,0 +1,53 @@
+@echo off
+setlocal EnableExtensions
+chcp 65001 >nul
+title Entrar no Claude (assinatura)
+set "RAIZ=%~dp0"
+if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
+if exist "%RAIZ%\cortes_app" for %%I in ("%RAIZ%\..") do set "RAIZ=%%~fI"
+if /I "%RAIZ:~0,2%"=="C:" (
+  echo.
+  echo  ATENCAO: esta pasta esta no disco C:. Pela Regra 0, o app tem que ficar no D:.
+  echo  Crie a pasta D:\CortesApp, mova este arquivo para la e abra de novo.
+  echo.
+  pause
+  exit /b 1
+)
+rem --- Regra 0: tudo do app no mesmo disco desta pasta (D:), nada no C: ---
+set "TEMP=%RAIZ%\tmp"
+set "TMP=%RAIZ%\tmp"
+set "UV_CACHE_DIR=%RAIZ%\cache\uv"
+set "UV_PYTHON_INSTALL_DIR=%RAIZ%\python"
+set "UV_PYTHON_PREFERENCE=only-managed"
+set "PIP_CACHE_DIR=%RAIZ%\cache\pip"
+set "HF_HOME=%RAIZ%\cache\huggingface"
+set "HF_HUB_DISABLE_XET=1"
+set "XDG_CACHE_HOME=%RAIZ%\cache"
+set "DENO_DIR=%RAIZ%\cache\deno"
+set "CLAUDE_CONFIG_DIR=%RAIZ%\claude-config"
+set "PYTHONUTF8=1"
+set "PYTHONDONTWRITEBYTECODE=1"
+if not defined CORTES_PERFIL_ORIGINAL set "CORTES_PERFIL_ORIGINAL=%USERPROFILE%"
+if not defined CORTES_APPDATA_ORIGINAL set "CORTES_APPDATA_ORIGINAL=%APPDATA%"
+if not defined CORTES_LOCALAPPDATA_ORIGINAL set "CORTES_LOCALAPPDATA_ORIGINAL=%LOCALAPPDATA%"
+set "USERPROFILE=%RAIZ%\perfil"
+set "APPDATA=%RAIZ%\perfil\AppData\Roaming"
+set "LOCALAPPDATA=%RAIZ%\perfil\AppData\Local"
+set "PATH=%RAIZ%\ferramentas\ffmpeg\bin;%RAIZ%\ferramentas\claude;%RAIZ%\ferramentas\uv;%PATH%"
+for %%P in (tmp cache perfil\AppData\Roaming perfil\AppData\Local claude-config ferramentas) do if not exist "%RAIZ%\%%P" mkdir "%RAIZ%\%%P"
+
+if not exist "%RAIZ%\ferramentas\claude\claude.exe" (echo O Claude Code ainda nao foi baixado. Abra o instalar.bat primeiro. & pause & exit /b 1)
+echo.
+echo  Vai abrir o Claude Code. Faca assim:
+echo   1) Se perguntar o tema, aperte Enter.
+echo   2) Escolha "Claude account with subscription" (sua assinatura) e aperte Enter.
+echo   3) O navegador abre: entre na sua conta do Claude e clique em Autorizar.
+echo   4) Quando aparecer a tela de conversa do Claude, digite /exit e aperte Enter.
+echo  Depois disso o app passa a usar sua assinatura sozinho.
+echo.
+pause
+cd /d "%RAIZ%\claude-config"
+"%RAIZ%\ferramentas\claude\claude.exe"
+echo.
+echo  Pronto. Pode fechar esta janela.
+pause

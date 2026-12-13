@@ -16,6 +16,8 @@ CONFIG_FILE = DADOS / "config.json"
 PADRAO = {
     # Claude (escolha dos momentos). Sem chave aqui, o SDK usa ANTHROPIC_API_KEY
     # ou o login feito com `ant auth login`.
+    "acesso_claude": "assinatura",         # assinatura (Claude Code no PC) | api (chave) | offline (sem IA)
+    "claude_code_caminho": "",             # vazio = procura em D:\\CortesApp\\claude e no PATH
     "anthropic_api_key": "",
     "modelo_claude": "claude-opus-5-5",
     "esforco": "high",
