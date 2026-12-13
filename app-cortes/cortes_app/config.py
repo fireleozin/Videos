@@ -10,6 +10,8 @@ MODELOS = DADOS / "modelos"
 FONTES = BASE / "fontes"
 MARCA = BASE / "marca"
 EMOJIS = BASE / "emojis"
+EMOJIS_ANIMADOS = EMOJIS / "animados"   # Fluent Emoji animados (MIT), baixados pelo instalador (fora do git)
+SFX = BASE / "sfx"                       # efeitos sonoros gerados pelo próprio app (sem licença de terceiros)
 REGRAS = BASE / "regras.md"
 CONFIG_FILE = DADOS / "config.json"
 
@@ -64,6 +66,21 @@ PADRAO = {
     "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
     "tema_interface": "faixa",             # faixa | painel | grafite (cores da interface)
+    # efeitos de edição
+    "popup_dinheiro": True,                # pop-up "R$ 300!" quando ele fala um valor em reais (+ "ding" se o SFX estiver ligado)
+    "zoom_enfase": True,                   # zoom suave de ênfase em valores, "cê é louco", "caraca" e risadas (máx. 1 a cada 5 s)
+    "emoji_animado": True,                 # usa o Fluent Emoji animado quando estiver baixado (senão, o emoji parado)
+    "legenda_estilo": "padrao",            # padrao | caixa | karaoke | pulo (legenda palavra a palavra dos cortes)
+    "sfx_cortes": True,                    # efeitos sonoros discretos nos cortes: pop no emoji, ding no valor, whoosh na troca de cena
+    "sfx_edicao": False,                   # ... e na edição completa
+    "chicote_cortes": True,                # cortes: transição "chicote" (0,2 s) só quando muda o vídeo ou a hora; senão corte seco
+    "transicao_capitulos": True,           # edição completa: mergulho no preto (0,4 s) entre capítulos
+    "jcut_edicao": True,                   # edição completa: o som da cena seguinte entra 0,3 s antes da imagem (quando ela começa falando)
+    "musica_cortes": False,                # música de fundo nos cortes (o mais seguro é escolher o som no app da rede)
+    "musica_edicao": False,                # música de fundo na edição completa (YouTube)
+    "musica_arquivo": "",                  # música escolhida (arquivo de áudio)
+    "musica_pasta": "",                    # ou uma pasta: o app sorteia uma faixa por vídeo
+    "musica_lu_abaixo_voz": 18,            # quanto a música fica abaixo da voz enquanto ele fala (LU); sobe 8 dB nas pausas longas
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
     "censura": {
@@ -81,11 +98,12 @@ APARENCIA = {
                "largura_max_pct": 86, "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100},
                "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 19},
     "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
-                "contorno": True, "pos_y_pct": 68, "max_palavras": 3},
+                "contorno": True, "pos_y_pct": 68, "max_palavras": 3, "estilo": "padrao"},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
     "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
-    "memes": {"emojis": False, "zoom": True},
+    "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True},
 }
+ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo"]
 
 ESTILOS = [
     {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},
@@ -122,12 +140,19 @@ def estilo(id_estilo: str) -> dict:
 
 
 def aparencia(cfg: dict) -> dict:
-    ap = mesclar(APARENCIA, cfg.get("aparencia") or {})
+    import copy
+    ap = mesclar(copy.deepcopy(APARENCIA), cfg.get("aparencia") or {})   # cópia: nada aqui altera o APARENCIA
     # campos antigos da configuração continuam valendo enquanto a aparência não for salva
     if not cfg.get("aparencia"):
         ap["legenda"]["cor_destaque"] = cfg.get("cor_destaque", ap["legenda"]["cor_destaque"])
         ap["marca_dagua"]["texto"] = cfg.get("marca_dagua", "")
-        ap["memes"] = {"emojis": bool(cfg.get("emojis")), "zoom": bool(cfg.get("zoom_cortes", True))}
+        ap["memes"].update({"emojis": bool(cfg.get("emojis")), "zoom": bool(cfg.get("zoom_cortes", True)),
+                            "popup_dinheiro": bool(cfg.get("popup_dinheiro", True)),
+                            "zoom_enfase": bool(cfg.get("zoom_enfase", True)),
+                            "emoji_animado": bool(cfg.get("emoji_animado", True))})
+        ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
+    if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
+        ap["legenda"]["estilo"] = "padrao"
     if not ap["identidade"].get("nome"):
         ap["identidade"]["nome"] = cfg.get("nome_canal", "")
     if not ap["identidade"].get("arroba"):
