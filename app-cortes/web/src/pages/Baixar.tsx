@@ -16,7 +16,8 @@ export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
   const nav = useNavigate()
   const toast = useToast()
-  const { atualizarAtividade } = useApp()
+  const { atualizarAtividade, sistema } = useApp()
+  const pasta = `${sistema?.pasta_dados ?? 'D:\\CortesApp\\dados'}\\downloads`
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
   const [enviando, setEnviando] = useState<'nada' | 'criar_lote' | null>(null)
@@ -88,7 +89,7 @@ export default function Baixar() {
         <div className="mt-5 flex flex-wrap items-end gap-6">
           <div>
             <label className="rotulo" htmlFor="qual">Qualidade</label>
-            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[200px]">
+            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
               <option value="1080p">Até 1080p (recomendado)</option>
               <option value="720p">Até 720p (mais leve)</option>
               <option value="melhor">A melhor disponível</option>
@@ -139,7 +140,7 @@ export default function Baixar() {
       </section>
 
       <section className="mt-8">
-        <TituloSecao titulo="Downloads recentes" />
+        <TituloSecao titulo="Downloads recentes" descricao={`Os arquivos ficam em ${pasta}.`} />
         {dados && recentes.length === 0 && <Vazio icone={IconeDownload} titulo="Nenhum download ainda" texto="Cole um link acima. Os vídeos baixados ficam aqui para você usar no Estúdio." />}
         {recentes.length > 0 && (
           <div className="grid grid-cols-3 gap-4">

@@ -17,7 +17,7 @@ export interface Faixa {
 const ALTURA_BARRAS = 64
 
 /** Linha do tempo do vídeo original: intensidade do áudio, reações, fala e as faixas de cada corte. */
-export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carregando, legenda = true }: {
+export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carregando, legenda = true, dica = 'Clique para pular para qualquer ponto · clique num #n para ir ao corte' }: {
   dados?: Dados
   faixas: Faixa[]
   atual: number
@@ -25,6 +25,7 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
   aoEscolher?: (chave: string) => void
   carregando?: boolean
   legenda?: boolean
+  dica?: string
 }) {
   const caixa = useRef<HTMLDivElement>(null)
   const [largura, setLargura] = useState(600)
@@ -36,7 +37,8 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
     ro.observe(el)
     setLargura(el.clientWidth)
     return () => ro.disconnect()
-  }, [])
+    // a caixa só existe depois que os dados chegam (antes aparece o esqueleto)
+  }, [carregando, !dados])
 
   const W = Math.max(200, largura * zoom)
   const dur = dados?.duracao || 1
@@ -73,7 +75,7 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
   return (
     <div>
       <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-4 text-[12px] text-texto3">
+        <div className="flex items-center gap-4 whitespace-nowrap text-[12px] text-texto3">
           {legenda && (
             <>
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-1 rounded-sm bg-texto3" />Volume da fala</span>
@@ -115,11 +117,11 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
           {marcas.map((t) => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={112} y2={116} stroke="#343748" />
-              <text x={x(t) + 3} y={127} fill="#717389" fontSize={10} className="num">{mmss(t)}</text>
+              {x(t) < W - 36 && <text x={x(t) + 3} y={127} fill="#717389" fontSize={10} className="num">{mmss(t)}</text>}
             </g>
           ))}
           {/* rótulos #n (clicáveis) */}
-          {faixas.filter((f) => !f.apagada || f.selecionada).map((f) => (
+          {faixas.filter((f, i) => (!f.apagada || f.selecionada) && faixas.findIndex((g) => g.chave === f.chave) === i).map((f) => (
             <g key={`lb-${f.chave}-${f.inicio}`} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); aoEscolher?.(f.chave); aoBuscar(f.inicio) }}>
               <rect x={x(f.inicio)} y={3} width={Math.max(24, x(f.fim) - x(f.inicio))} height={15} rx={4}
                 fill={f.cor ?? '#7C5CFF'} opacity={f.selecionada ? 1 : 0.75} />
@@ -133,7 +135,7 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
         </svg>
       </div>
       <div className={cx('mt-1.5 flex justify-between text-[12px] text-texto3')}>
-        <span>Clique para pular para qualquer ponto · clique num #n para ir ao corte</span>
+        <span>{dica}</span>
         <span className="num">{mmss(atual)} / {mmss(dur)}</span>
       </div>
     </div>

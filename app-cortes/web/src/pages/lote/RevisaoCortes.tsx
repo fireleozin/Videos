@@ -14,13 +14,14 @@ import type { usePlano } from './usePlano'
 
 type Edit = ReturnType<typeof usePlano>
 
-export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender }: {
+export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender, recarregar }: {
   lote: Lote
   plano: PlanoCortes
   edit: Edit
   config?: Config
   aoRenderizar: (ids: string[]) => void
   rotuloRender?: (n: number) => string
+  recarregar: () => void
 }) {
   const toast = useToast()
   const [ordem, setOrdem] = useState<'nota' | 'video'>('nota')
@@ -74,6 +75,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
     try {
       edit.marcarLocal((p) => { if (p.modo === 'cortes') { const x = p.cortes.find((y) => y.id === c.id); if (x) x.previa_estado = 'gerando' } })
       await api.gerarPrevia(lote.id, c.id)
+      recarregar()
       setMudados((s) => { const n = new Set(s); n.delete(c.id); return n })
     } catch (e) {
       toast.erro(e)
@@ -97,10 +99,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
   return (
     <div>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] gap-6 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* esquerda: vídeo original e linha do tempo */}
         <div className="min-w-0">
-          <div className="sticky top-6 space-y-4">
+          <div className="space-y-4 xl:sticky xl:top-6">
             <Cartao className="overflow-hidden">
               <div className="flex items-center justify-between gap-3 border-b border-linha px-4 py-2.5">
                 <span className="truncate text-[13px] font-medium">Vídeo original</span>
@@ -155,12 +157,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
-          <div className="flex min-w-0 items-center gap-4 text-[14px]">
+          <div className="flex min-w-0 items-center gap-4 whitespace-nowrap text-[14px]">
             <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-verde" />{aprovados.length} de {plano.cortes.length} selecionados</span>
             <span className="text-texto3">·</span>
             <span className="num text-texto2">{duracaoLonga(total)} no total</span>
-            <span className="text-texto3">·</span>
-            <span className="text-texto2">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
+            <span className="hidden text-texto3 xl:inline">·</span>
+            <span className="hidden text-texto2 xl:inline">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
             <span className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium',
               longos >= exigidos ? 'bg-verde/10 text-verde' : 'bg-faixa/10 text-faixa')}
               title={`Regra do canal: pelo menos ${exigidos} cortes com mais de 1 minuto (vídeo final ≥ 65 s)`}>

@@ -115,12 +115,12 @@ export default function AparenciaPagina() {
                     <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-4">
                       <div>
                         <div className="rotulo">Cor da caixa</div>
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           {PALETA_FUNDO.map((c) => (
                             <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set((x) => { x.titulo.fundo.cor = c })}
-                              className={cx('h-7 w-7 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />
+                              className={cx('h-6 w-6 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />
                           ))}
-                          <label className="relative h-7 w-7 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
+                          <label className="relative h-6 w-6 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
                             style={{ background: PALETA_FUNDO.includes(a.titulo.fundo.cor.toUpperCase()) ? undefined : a.titulo.fundo.cor }}>
                             <input type="color" className="absolute inset-0 opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
                             <span className="flex h-full w-full items-center justify-center text-[14px] text-texto3">+</span>

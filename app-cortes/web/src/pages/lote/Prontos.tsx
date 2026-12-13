@@ -45,8 +45,8 @@ function CartaoPronto({ lote, p, horizontal, aoMudar }: { lote: Lote; p: Pronto;
         <div className="flex items-center gap-2 text-[12px] text-texto2">
           {p.horario && <span className="flex items-center gap-1 font-medium text-texto"><Clock className="h-3.5 w-3.5 text-violeta-claro" />{p.horario}</span>}
           <span className="num">{mmss(p.duracao)}</span>
-          {nota != null && <span className="ml-auto flex items-center gap-1" title="Nota do crítico visual (confere os quadros do vídeo final)">
-            <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} /> Qualidade {nota}</span>}
+          {nota != null && <span className="num ml-auto flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o crítico confere os quadros do vídeo final)`}>
+            <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />{nota}</span>}
         </div>
         <h3 className="mt-1.5 text-[14px] font-semibold leading-5">{p.titulo}</h3>
         {avisos.length > 0 && (
@@ -87,7 +87,7 @@ export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto
   const lista = [...lote.prontos].sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
   const edicao = lote.modo === 'edicao'
   return (
-    <div className={cx('grid gap-4', edicao ? 'grid-cols-1' : 'grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5')}>
+    <div className={cx('grid gap-4', edicao ? 'grid-cols-1' : 'grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6')}>
       {lista.map((p) => (
         <CartaoPronto key={p.item_id} lote={lote} p={p} horizontal={edicao && lote.formato === 'horizontal'}
           aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id ? novo : x)))} />

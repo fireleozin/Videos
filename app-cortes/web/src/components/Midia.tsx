@@ -31,7 +31,7 @@ export const Video = forwardRef<HTMLVideoElement, PropsVideo>(function Video({ s
     if (poster) return (
       <div className={cx('relative overflow-hidden bg-black', className)}>
         <img src={poster} alt="" className="h-full w-full object-cover opacity-80" />
-        {textoSem && <span className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2 pt-6 text-center text-[12px] text-white/80">{textoSem}</span>}
+        {textoSem && <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2 pt-6 text-center text-[12px] text-white/80">{textoSem}</span>}
       </div>
     )
     return <SemMidia className={className} texto={textoSem ?? 'Vídeo indisponível'} />

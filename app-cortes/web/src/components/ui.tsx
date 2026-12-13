@@ -30,7 +30,7 @@ export function Botao({
         VAR[variante], TAM[tam], className,
       )}
     >
-      {carregando ? <Loader2 className="h-4 w-4 animate-spin" /> : Icone ? <Icone className="h-4 w-4" strokeWidth={2} /> : null}
+      {carregando ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : Icone ? <Icone className="h-4 w-4 shrink-0" strokeWidth={2} /> : null}
       {children}
     </button>
   )

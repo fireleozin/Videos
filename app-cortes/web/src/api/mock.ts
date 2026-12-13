@@ -649,6 +649,14 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const l = achar(r[1])
     if (ANDAMENTO.includes(l.etapa)) throw new ErroApi(409, 'O lote está sendo processado agora; espere terminar para editar.')
     const p = structuredClone(corpo as Plano)
+    // prévia e durações são do servidor: o que vem no PUT é ignorado
+    if (p.modo === 'cortes' && l.plano?.modo === 'cortes') {
+      const antigos = l.plano.cortes
+      p.cortes = p.cortes.map((c) => {
+        const a = antigos.find((x) => x.id === c.id) as (Corte & { _previaAte?: number }) | undefined
+        return a ? { ...c, previa_url: a.previa_url, previa_estado: a.previa_estado, _previaAte: a._previaAte } as Corte : c
+      })
+    }
     if (p.modo === 'cortes')
       for (const c of p.cortes) {
         c.duracao = durDe(c.trechos)

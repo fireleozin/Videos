@@ -31,12 +31,13 @@ function agrupar(trechos: Trecho[]): Capitulo[] {
   return caps
 }
 
-export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }: {
+export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, recarregar }: {
   lote: Lote
   plano: PlanoEdicao
   edit: Edit
   aoRenderizar: () => void
   rotuloRender?: string
+  recarregar: () => void
 }) {
   const toast = useToast()
   const e = plano.edicao
@@ -72,6 +73,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }:
     try {
       edit.marcarLocal((p) => { if (p.modo === 'edicao') p.edicao.previa_estado = 'gerando' })
       await api.gerarPrevia(lote.id, e.id)
+      recarregar()
     } catch (err) {
       toast.erro(err)
     }
@@ -91,7 +93,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }:
 
   return (
     <div>
-      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
           <Cartao className="overflow-hidden">
             <div className="flex items-center justify-between border-b border-linha px-4 py-2">
@@ -122,7 +124,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }:
                 </Selecao>
               )}
             </div>
-            <LinhaDoTempo dados={tl.dados} carregando={tl.carregando} faixas={faixas} atual={atual} aoBuscar={buscar} legenda={false} />
+            <LinhaDoTempo dados={tl.dados} carregando={tl.carregando} faixas={faixas} atual={atual} aoBuscar={buscar} legenda={false} dica="Clique para ver qualquer ponto do vídeo original · cada cor é um capítulo" />
           </Cartao>
         </div>
 
@@ -213,7 +215,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }:
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
-          <div className="flex items-center gap-4 text-[14px]">
+          <div className="flex items-center gap-4 whitespace-nowrap text-[14px]">
             <span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
             <span className="text-texto3">·</span>
             <span className="num text-texto2">~{duracaoLonga(e.duracao_estimada)}</span>

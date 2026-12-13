@@ -28,7 +28,8 @@ export default function LotePagina() {
   const nav = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
-  const { atualizarAtividade } = useApp()
+  const { atualizarAtividade, sistema } = useApp()
+  const pastaProntos = `${sistema?.pasta_dados ?? 'D:\\CortesApp\\dados'}\\lotes\\${id}\\prontos`
   const { dados: config } = useDados(api.config)
   const { dados: lote, setDados, erro, carregando, recarregar } = useDados(
     () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
@@ -111,9 +112,9 @@ export default function LotePagina() {
   )
 
   const revisao = plano && (plano.modo === 'cortes'
-    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar}
+    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} recarregar={recarregar}
         rotuloRender={lote.etapa === 'pronto' ? (n) => `Renderizar ${n} de novo` : undefined} />
-    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()}
+    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} recarregar={recarregar}
         rotuloRender={lote.etapa === 'pronto' ? 'Renderizar de novo' : undefined} />)
 
   return (
@@ -129,6 +130,7 @@ export default function LotePagina() {
             {lote.modo === 'cortes' && lote.prontos.some((p) => p.horario)
               ? `Poste o das ${[...lote.prontos].map((p) => p.horario).filter(Boolean).sort()[0]} primeiro. Copie a legenda de cada um e marque “Já postei” para não repetir.`
               : 'Copie o título e a descrição e marque “Já postei” quando subir no YouTube.'}
+            <span className="mt-1 block break-all text-[12px] text-texto3">Arquivos em {pastaProntos}</span>
           </Aviso>
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A renderização terminou sem vídeos. Ajuste abaixo e renderize de novo." />}

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { CheckCircle2, ExternalLink, KeyRound, Plus, Save, Trash2, Undo2, X } from 'lucide-react'
+import { Check, ExternalLink, KeyRound, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { Config } from '../api/types'
+import type { AcessoClaude, Config } from '../api/types'
+import { OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
@@ -94,12 +95,13 @@ export default function Configuracoes() {
   useTrilha([{ rotulo: 'Configurações' }])
   const toast = useToast()
   const confirmar = useConfirmar()
-  const { sistema } = useApp()
+  const { sistema, atualizarSistema } = useApp()
   const { dados: salva, setDados: setSalva } = useDados(api.config)
   const [c, setC] = useState<Config | null>(null)
   const [chave, setChave] = useState('')
   const [salvando, setSalvando] = useState(false)
   const [salvandoChave, setSalvandoChave] = useState(false)
+  const [salvandoAcesso, setSalvandoAcesso] = useState(false)
   useEffect(() => { if (salva && !c) setC(structuredClone(salva)) }, [salva, c])
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
@@ -122,6 +124,25 @@ export default function Configuracoes() {
     }
   }
 
+  // A escolha do acesso grava na hora (não espera o botão "Salvar configurações").
+  async function mudarAcesso(modo: AcessoClaude) {
+    if (!c || modo === c.acesso_claude) return
+    const antes = c.acesso_claude
+    setC({ ...c, acesso_claude: modo })
+    setSalva((s) => (s ? { ...s, acesso_claude: modo } : s))
+    setSalvandoAcesso(true)
+    try {
+      await api.salvarConfig({ acesso_claude: modo })
+      atualizarSistema()
+    } catch (e) {
+      setC((x) => (x ? { ...x, acesso_claude: antes } : x))
+      setSalva((s) => (s ? { ...s, acesso_claude: antes } : s))
+      toast.erro(e)
+    } finally {
+      setSalvandoAcesso(false)
+    }
+  }
+
   async function gravarChave(valor: string) {
     setSalvandoChave(true)
     try {
@@ -130,7 +151,8 @@ export default function Configuracoes() {
       setSalva((s) => (s ? { ...s, tem_chave: tem } : s))
       setC((s) => (s ? { ...s, tem_chave: tem } : s))
       setChave('')
-      toast.ok(valor === '-' ? 'Chave removida.' : 'Chave salva. O app já pode usar o Claude.')
+      atualizarSistema()
+      toast.ok(valor === '-' ? 'Chave removida.' : 'Chave salva.')
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -151,35 +173,74 @@ export default function Configuracoes() {
         </nav>
 
         <div className="min-w-0 space-y-5">
-          <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Sem a chave, o app usa a heurística gratuita (sem internet).">
-            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
-              <div>
-                <div className={cx('mb-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[14px]',
-                  c.tem_chave ? 'border-verde/25 bg-verde/[0.06]' : 'border-faixa/30 bg-faixa/[0.06]')}>
-                  {c.tem_chave ? <CheckCircle2 className="h-4 w-4 text-verde" /> : <KeyRound className="h-4 w-4 text-faixa" />}
-                  <span className="flex-1">{c.tem_chave ? 'Chave configurada' : 'Nenhuma chave configurada'}</span>
-                  {c.tem_chave && (
-                    <Botao tam="sm" variante="fantasma" icone={Trash2} className="hover:text-vermelho" onClick={async () => {
-                      if (await confirmar({ titulo: 'Remover a chave do Claude?', texto: 'Os próximos lotes vão usar a heurística até você colocar uma chave nova.', confirmar: 'Remover', perigo: true })) gravarChave('-')
-                    }}>Remover</Botao>
-                  )}
-                </div>
-                <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
-                <div className="flex gap-2">
-                  <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
-                  <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
-                </div>
-                <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
-              </div>
-              <Aviso icone={KeyRound} titulo="Como conseguir a chave">
-                <ol className="mt-1 list-decimal space-y-1 pl-4">
-                  <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-violeta-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
-                  <li>Em “Billing”, coloque créditos (US$ 5 já dão para muitos lotes).</li>
-                  <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
-                </ol>
-                <p className="mt-2">Custo aproximado: US$ 0,50 a 1,00 por lote.</p>
-              </Aviso>
+          <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Escolha como o app fala com ele.">
+            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Acesso ao Claude">
+              {OPCOES_ACESSO.map((o) => {
+                const ativo = c.acesso_claude === o.id
+                return (
+                  <button key={o.id} type="button" role="radio" aria-checked={ativo} disabled={salvandoAcesso} onClick={() => mudarAcesso(o.id)}
+                    className={cx('relative flex flex-col items-start rounded-xl border p-4 text-left transition-colors',
+                      ativo ? 'border-violeta bg-violeta/[0.08] shadow-[0_0_0_1px_#7C5CFF]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    <o.icone className="h-5 w-5 text-violeta-claro" />
+                    <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
+                    <span className={cx('mt-1 rounded px-1.5 text-[11px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo}</span>
+                    <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
+                    {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-violeta"><Check className="h-3 w-3 text-white" strokeWidth={3} /></span>}
+                  </button>
+                )
+              })}
             </div>
+
+            <div className="mt-4 flex items-center gap-3">
+              <StatusClaude modo={c.acesso_claude} estado={sistema?.claude ? { ...sistema.claude, tem_chave: c.tem_chave } : undefined} className="flex-1" />
+              {c.acesso_claude === 'assinatura' && <Botao variante="fantasma" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}
+            </div>
+
+            {c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado) && (
+              <Aviso icone={Terminal} titulo={sistema.claude.claude_code_instalado ? 'Como entrar no Claude Code' : 'Como instalar o Claude Code'} className="mt-3">
+                {sistema.claude.claude_code_instalado ? (
+                  <ol className="mt-1 list-decimal space-y-1 pl-4">
+                    <li>Abra o Prompt de Comando do Windows e digite <code className="rounded bg-painel3 px-1">claude</code>.</li>
+                    <li>Escolha entrar com a conta do Claude (a mesma da assinatura) e confirme no navegador.</li>
+                    <li>Volte aqui e clique em “Verificar de novo”.</li>
+                  </ol>
+                ) : (
+                  <ol className="mt-1 list-decimal space-y-1 pl-4">
+                    <li>Siga o guia de instalação no arquivo LEIAME.md, na pasta D:\CortesApp.</li>
+                    <li>Abra o Claude Code uma vez e entre com a conta da assinatura.</li>
+                    <li>Volte aqui e clique em “Verificar de novo”.</li>
+                  </ol>
+                )}
+              </Aviso>
+            )}
+
+            {c.acesso_claude === 'api' && (
+              <div className="mt-5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 border-t border-linha pt-5">
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
+                    {c.tem_chave && (
+                      <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-vermelho" onClick={async () => {
+                        if (await confirmar({ titulo: 'Remover a chave da API?', texto: 'O app volta a precisar da assinatura ou do modo sem IA.', confirmar: 'Remover', perigo: true })) gravarChave('-')
+                      }}><Trash2 className="h-3 w-3" />Remover a chave</button>
+                    )}
+                  </div>
+                  <div className="flex gap-2">
+                    <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
+                    <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
+                </div>
+                <Aviso icone={KeyRound} titulo="Como conseguir a chave">
+                  <ol className="mt-1 list-decimal space-y-1 pl-4">
+                    <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-violeta-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
+                    <li>Em “Billing”, coloque créditos.</li>
+                    <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
+                  </ol>
+                  <p className="mt-2">Cobrado à parte da assinatura: cerca de US$ 0,50 a 1,00 por lote.</p>
+                </Aviso>
+              </div>
+            )}
           </Secao>
 
           <Secao id="canal" titulo="Canal" descricao="Identidade provisória até o Danilo definir o nome, o @ e a foto.">

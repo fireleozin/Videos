@@ -8,7 +8,8 @@ function Pessoa({ x, escala = 1, cor = '#2d2f3d' }: { x: number; escala?: number
   return (
     <g transform={`translate(${x} 0) scale(${escala})`}>
       <ellipse cx="0" cy="-64" rx="30" ry="36" fill={cor} />
-      <path d="M-62 40 Q-58 -18 0 -22 Q58 -18 62 40 Z" fill={cor} />
+      <rect x="-12" y="-34" width="24" height="18" fill={cor} />
+      <path d="M-70 140 L-66 30 Q-60 -18 0 -20 Q60 -18 66 30 L70 140 Z" fill={cor} />
     </g>
   )
 }
@@ -64,8 +65,9 @@ function Cena({ modo }: { modo: Enquadramento }) {
   return (
     <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       {fundo}
-      <path d="M0 520 Q180 470 360 520 L360 640 L0 640 Z" fill="#06070b" />
-      <g transform="translate(0 640)"><Pessoa x={modo === 'rosto' ? 180 : 170} escala={2.7} /></g>
+      <rect x="96" y="210" width="168" height="240" rx="60" fill="#1a1b24" />
+      <g transform="translate(0 470)"><Pessoa x={180} escala={modo === 'rosto' ? 2.6 : 2.2} /></g>
+      <path d="M0 560 Q180 520 360 560 L360 640 L0 640 Z" fill="#06070b" opacity=".85" />
     </svg>
   )
 }
@@ -124,7 +126,7 @@ export function PreviaCelular({
           </span>
         </div>
       )}
-      <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${18 * k}px` }}>
+      <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${30 * k}px` }}>
         {palavras.map((p, i) => (
           <span key={i} style={{
             color: i === destaque ? l.cor_destaque : l.cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),

@@ -107,7 +107,7 @@ export const CartaoCorte = memo(function CartaoCorte({
         <div className="relative w-[128px] shrink-0">
           <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-linha bg-black">
             <Video src={c.previa_estado === 'gerando' ? null : c.previa_url} poster={poster} controls={!!c.previa_url && c.previa_estado !== 'gerando'}
-              className="h-full w-full object-cover" textoSem={c.previa_estado === 'erro' ? 'A prévia falhou' : c.previa_url ? undefined : 'Sem prévia'} />
+              className="h-full w-full object-cover" textoSem={c.previa_estado === 'erro' ? 'A prévia falhou' : poster ? undefined : 'Sem prévia'} />
             {c.previa_estado === 'gerando' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-[12px] text-white">
                 <Loader2 className="h-5 w-5 animate-spin text-violeta-claro" />Gerando prévia…

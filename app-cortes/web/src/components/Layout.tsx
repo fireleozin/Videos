@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   ChevronRight, Clapperboard, Download, Film, HardDrive, Layers, Loader2, Palette, Plus, Send, Settings, Target,
-  Unplug, Wand2,
+  Unplug,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -61,27 +61,35 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
 
 function Armazenamento() {
   const { sistema } = useApp()
+  const discoApp = (sistema?.disco_app ?? 'D:').toUpperCase()
+  const principal = sistema?.armazenamento.find((d) => d.nome.toUpperCase() === discoApp)
+  const outros = sistema?.armazenamento.filter((d) => d !== principal) ?? []
   return (
     <div className="rounded-xl border border-linha bg-painel2/60 p-3">
       <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-texto">
         <HardDrive className="h-4 w-4 text-texto3" /> Armazenamento
       </div>
       {!sistema && <div className="space-y-2"><div className="esqueleto h-3 w-full" /><div className="esqueleto h-3 w-2/3" /></div>}
-      <div className="space-y-2.5">
-        {sistema?.armazenamento.map((d) => {
-          const usado = 1 - d.livre_gb / d.total_gb
-          return (
-            <div key={d.nome}>
-              <div className="mb-1 flex justify-between text-[12px]">
-                <span className="text-texto2">{d.nome}</span>
-                <span className="num text-texto3">{gb(d.livre_gb)} livres</span>
-              </div>
-              <Barra valor={usado} cor={d.livre_gb < 20 ? 'bg-vermelho' : usado > 0.85 ? 'bg-faixa' : 'bg-violeta/80'} className="h-1" />
-            </div>
-          )
-        })}
-      </div>
-      {sistema && <div className="mt-2.5 text-[11px] text-texto3">O app ocupa {gb(sistema.ocupado_gb_dados)}</div>}
+      {principal && (
+        <div title={`O app guarda tudo em ${sistema?.pasta_dados ?? `${discoApp}\\CortesApp\\dados`}`}>
+          <div className="mb-1 flex justify-between text-[12px]">
+            <span className="font-medium text-texto">{principal.nome} <span className="font-normal text-texto3">· do app</span></span>
+            <span className="num text-texto2">{gb(principal.livre_gb)} livres</span>
+          </div>
+          <Barra valor={1 - principal.livre_gb / principal.total_gb}
+            cor={principal.livre_gb < 20 ? 'bg-vermelho' : principal.livre_gb / principal.total_gb < 0.15 ? 'bg-faixa' : 'bg-violeta/80'} className="h-1" />
+        </div>
+      )}
+      {sistema && (
+        <div className="mt-2 text-[11px] leading-4 text-texto3">
+          {sistema.pasta_dados ?? `${discoApp}\\CortesApp\\dados`} · {gb(sistema.ocupado_gb_dados)}
+        </div>
+      )}
+      {outros.map((d) => (
+        <div key={d.nome} className="num mt-1 flex justify-between text-[11px] text-texto3/70" title="O app não grava nada neste disco">
+          <span>{d.nome} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
+        </div>
+      ))}
     </div>
   )
 }
@@ -133,7 +141,7 @@ function BarraLateral() {
 
       <Armazenamento />
       <div className="mt-2.5 px-1 text-[11px] text-texto3">
-        v{sistema?.versao ?? '—'} · Tudo processado no seu PC
+        {sistema ? `v${sistema.versao} · ` : ''}Tudo processado no seu PC
       </div>
     </aside>
   )
@@ -195,7 +203,7 @@ function ChipAtividade() {
 function Cabecalho({ trilha }: { trilha: Migalha[] }) {
   const { semConexao, sistema } = useApp()
   return (
-    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-8 backdrop-blur">
+    <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-8 backdrop-blur">
       <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
         {trilha.map((m, i) => (
           <span key={i} className="flex min-w-0 items-center gap-1.5">
@@ -215,9 +223,6 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
           </span>
         )}
         <ChipAtividade />
-        <Link to="/aparencia" title="Aparência dos cortes" className="hidden h-9 w-9 items-center justify-center rounded-full text-texto2 hover:bg-painel2 hover:text-texto xl:flex">
-          <Wand2 className="h-4 w-4" />
-        </Link>
       </div>
     </header>
   )

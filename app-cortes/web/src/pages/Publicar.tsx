@@ -169,8 +169,8 @@ export default function Publicar() {
               </Cartao>
 
               <Cartao className="p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h3 className="text-[15px] font-semibold">Onde publicar</h3>
+                <h3 className="mb-3 text-[15px] font-semibold">Onde publicar</h3>
+                <div className="mb-3">
                   <Segmentado tam="sm" valor={rede} mudar={setRede} opcoes={(Object.keys(REDES) as Rede[]).map((r) => ({ valor: r, rotulo: REDES[r].nome, icone: REDES[r].icone }))} />
                 </div>
                 <p className="text-[13px] leading-5 text-texto2">{R.dica}</p>

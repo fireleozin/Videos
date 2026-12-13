@@ -43,7 +43,7 @@ export default function Lotes() {
   const outros = dados?.filter((l) => l.etapa !== 'revisao') ?? []
 
   const grade = (lista: LoteResumo[]) => (
-    <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+    <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
       {lista.map((l) => (
         <div key={l.id} className={cx('group relative flex overflow-hidden rounded-card border bg-painel transition-colors hover:border-linha2',
           l.etapa === 'revisao' ? 'border-violeta/40' : 'border-linha')}>
@@ -80,7 +80,7 @@ export default function Lotes() {
   return (
     <Pagina titulo="Lotes" descricao="Cada lote junta os vídeos de um dia (ou de uma gravação) e guarda as sugestões, as prévias e os vídeos prontos."
       acoes={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>}>
-      {carregando && !dados && <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[136px]" />)}</div>}
+      {carregando && !dados && <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[136px]" />)}</div>}
       {erro && !dados && <Vazio icone={Layers} titulo="Não consegui carregar os lotes" texto={erro} />}
       {dados && dados.length === 0 && (
         <Vazio icone={Layers} titulo="Nenhum lote ainda" texto="Comece pelo Estúdio: escolha os vídeos do dia e o app sugere os melhores momentos."

@@ -2,18 +2,20 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Bot, Check, Clapperboard, Cpu, FileVideo, FolderOpen, Gauge,
+  AlertTriangle, ArrowLeft, ArrowRight, Check, Clapperboard, FileVideo, FolderOpen, Gauge,
   Loader2, MonitorPlay, Plus, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
-import type { Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
+import type { AcessoClaude, Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
 import { useTrilha } from '../components/Layout'
+import { OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado } from '../components/ui'
 import { bytes, cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { useApp } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 
 interface Fonte {
@@ -89,6 +91,7 @@ export default function Estudio() {
   const { dados: config } = useDados(api.config)
   const { dados: aparencia } = useDados(api.aparencia)
   const { dados: refs } = useDados(api.referencias)
+  const { sistema } = useApp()
 
   const [passo, setPasso] = useState(0)
   const [modo, setModo] = useState<Modo>('cortes')
@@ -100,7 +103,7 @@ export default function Estudio() {
   const [duracao, setDuracao] = useState<number | null>(null)
   const [quantidade, setQuantidade] = useState(5)
   const [qualidade, setQualidade] = useState<Qualidade>('1080p')
-  const [avaliador, setAvaliador] = useState<Avaliador>('claude')
+  const [acesso, setAcesso] = useState<AcessoClaude>('assinatura')
   const [whisper, setWhisper] = useState<ModeloWhisper>('large-v3-turbo')
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(null)
   const [desfocar, setDesfocar] = useState(false)
@@ -108,6 +111,8 @@ export default function Estudio() {
   const [enviando, setEnviando] = useState(false)
   const [arrastando, setArrastando] = useState(false)
   const inputArquivo = useRef<HTMLInputElement>(null)
+  const avaliador: Avaliador = acesso === 'offline' ? 'heuristica' : 'claude'
+  const situacao = situacaoClaude(acesso, sistema?.claude ? { ...sistema.claude, tem_chave: config?.tem_chave ?? sistema.claude.tem_chave } : undefined)
 
   // valores padrão vindos das configurações
   useEffect(() => {
@@ -115,7 +120,7 @@ export default function Estudio() {
     setQuantidade(config.cortes_por_lote)
     setWhisper(config.whisper_modelo)
     setDesfocar(config.desfocar_padrao)
-    if (!config.tem_chave) setAvaliador('heuristica')
+    setAcesso(config.acesso_claude ?? 'assinatura')
   }, [config])
   useEffect(() => {
     if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia).map((r) => r.id))
@@ -136,7 +141,7 @@ export default function Estudio() {
     const caminho = c.trim().replace(/^"|"$/g, '')
     if (!caminho) return
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(caminho)) {
-      toast.erro('Cole o caminho completo, começando pela letra do disco. Ex.: C:\\Users\\voce\\Videos')
+      toast.erro('Cole o caminho completo, começando pela letra do disco. Ex.: D:\\Videos\\Danilo\\gopro_hoje')
       return
     }
     const nomeFinal = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho
@@ -198,7 +203,7 @@ export default function Estudio() {
         referencias: refsEscolhidas,
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
-          qualidade, avaliador, whisper, modo: layout, desfocar,
+          qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar,
         },
       })
       nav(`/lotes/${encodeURIComponent(id)}`)
@@ -210,7 +215,7 @@ export default function Estudio() {
 
   const tempoEstimado = useMemo(() => {
     // Estimativa grosseira para a RX 6600: transcrição + escolha + prévias, por hora de vídeo.
-    const porHora = (whisper === 'large-v3-turbo' ? 9 : 5) + (avaliador === 'claude' ? 2 : 0.5) + (modo === 'cortes' ? quantidade * 0.4 : 2)
+    const porHora = (whisper === 'large-v3-turbo' ? 9 : 5) + (acesso === 'offline' ? 0.5 : 2) + (modo === 'cortes' ? quantidade * 0.4 : 2)
     return `~${Math.round(porHora)} min por hora de vídeo`
   }, [whisper, avaliador, modo, quantidade])
 
@@ -244,7 +249,7 @@ export default function Estudio() {
         })}
       </ol>
 
-      <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <Cartao className="p-6">
           {/* ---------------------------------------------------------- PASSO 1: ORIGEM */}
           {passo === 0 && (
@@ -307,8 +312,8 @@ export default function Estudio() {
                   <div>
                     <label className="rotulo" htmlFor="pasta">Pasta ou arquivo no PC</label>
                     <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="C:\Users\voce\Videos\gopro_hoje" spellCheck={false} />
-                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">O melhor para a GoPro: o app lê direto da pasta, sem copiar. No Explorador, clique na barra de endereço e copie.</p>
+                      onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
+                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">O melhor para a GoPro: o app lê direto da pasta, sem copiar, e junta sozinho as partes de uma mesma gravação (GH01…, GH02…). No Explorador, clique na barra de endereço e copie.</p>
                     <div className="mt-2 flex justify-end">
                       <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
                     </div>
@@ -407,21 +412,21 @@ export default function Estudio() {
           {passo === 2 && (
             <div>
               <Bloco titulo="Como escolher os momentos">
-                <div className="grid grid-cols-2 gap-3">
-                  <CartaoOpcao ativo={avaliador === 'claude'} onClick={() => setAvaliador('claude')}>
-                    <Bot className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
-                    <span className="pr-6"><span className="flex items-center gap-2 font-medium">Claude <span className="rounded bg-verde/10 px-1.5 text-[11px] leading-[18px] text-verde">Melhor resultado</span></span>
-                      <span className="mt-1 block text-[13px] leading-5 text-texto2">Entende as histórias e escreve os ganchos. Usa internet e custa uns centavos por lote.</span></span>
-                  </CartaoOpcao>
-                  <CartaoOpcao ativo={avaliador === 'heuristica'} onClick={() => setAvaliador('heuristica')}>
-                    <Cpu className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
-                    <span className="pr-6"><span className="flex items-center gap-2 font-medium">Heurística <span className="rounded bg-painel3 px-1.5 text-[11px] leading-[18px] text-texto2">Grátis · sem internet</span></span>
-                      <span className="mt-1 block text-[13px] leading-5 text-texto2">Procura picos de áudio, risadas e fala rápida. Você escreve os ganchos.</span></span>
-                  </CartaoOpcao>
+                <div className="grid grid-cols-3 gap-3">
+                  {OPCOES_ACESSO.map((o) => (
+                    <CartaoOpcao key={o.id} ativo={acesso === o.id} onClick={() => setAcesso(o.id)} className="flex-col">
+                      <o.icone className="h-5 w-5 shrink-0 text-violeta-claro" />
+                      <span className="pr-6">
+                        <span className="block font-medium">{o.nome}</span>
+                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[11px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
+                        <span className="mt-1.5 block text-[13px] leading-5 text-texto2">{o.id === 'api' ? 'Usa a chave colocada em Configurações.' : o.texto}</span>
+                      </span>
+                    </CartaoOpcao>
+                  ))}
                 </div>
-                {avaliador === 'claude' && config && !config.tem_chave && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={<Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Configurar</Link>}>
-                    O acesso ao Claude ainda não foi configurado. Sem ele, o app usa a heurística.
+                {situacao && !situacao.ok && (
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={<Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}>
+                    {situacao.texto}. {acesso === 'assinatura' ? 'Enquanto isso, o lote pode usar “Sem IA”.' : ''}
                   </Aviso>
                 )}
               </Bloco>
@@ -481,7 +486,7 @@ export default function Estudio() {
         </Cartao>
 
         {/* ---------------------------------------------------------- coluna da prévia */}
-        <aside className="space-y-4">
+        <aside className="h-fit space-y-4 xl:sticky xl:top-6">
           <Cartao className="p-5">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
@@ -490,14 +495,14 @@ export default function Estudio() {
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
               {aparencia ? (
                 <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
-                  largura={formato === 'horizontal' ? 300 : 230} titulo={modo === 'edicao' ? '' : undefined} />
-              ) : <Esqueleto className="h-[409px] w-[230px] rounded-[30px]" />}
+                  largura={formato === 'horizontal' ? 300 : 172} titulo={modo === 'edicao' ? '' : undefined} />
+              ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}
             </div>
-            <dl className="mt-5 space-y-2.5 text-[13px]">
+            <dl className="mt-4 space-y-2 text-[13px]">
               {[
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
-                ['Avaliação', avaliador === 'claude' ? 'Claude + crítico' : 'Heurística (offline)'],
+                ['Avaliação', acesso === 'offline' ? 'Sem IA (offline)' : acesso === 'api' ? 'Claude (chave) + crítico' : 'Claude (assinatura) + crítico'],
                 ['Vídeos', prontas.length ? `${prontas.length} escolhido${prontas.length > 1 ? 's' : ''}` : '—'],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
