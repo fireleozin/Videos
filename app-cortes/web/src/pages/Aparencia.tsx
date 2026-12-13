@@ -1,0 +1,212 @@
+import { useEffect, useRef, useState } from 'react'
+import { Check, ImagePlus, Loader2, RotateCcw, Save, Undo2 } from 'lucide-react'
+import { api } from '../api/client'
+import type { Aparencia, Enquadramento } from '../api/types'
+import { useTrilha } from '../components/Layout'
+import { PreviaCelular } from '../components/PreviaCelular'
+import { useToast } from '../components/Toast'
+import { Botao, Cartao, Cor, Deslizante, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { cx } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+
+type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
+const FONTES = ['Inter Black', 'Inter Bold']
+const PALETA_FUNDO = ['#E5243B', '#FFE14D', '#7C5CFF', '#111111', '#FFFFFF', '#00B37E', '#FF7A00', '#1E88E5']
+
+export default function AparenciaPagina() {
+  useTrilha([{ rotulo: 'Aparência' }])
+  const toast = useToast()
+  const { dados: salva, setDados: setSalva } = useDados(api.aparencia)
+  const { dados: estilos } = useDados(api.estilos)
+  const [a, setA] = useState<Aparencia | null>(null)
+  const [aba, setAba] = useState<Aba>('titulo')
+  const [vista, setVista] = useState<Enquadramento | 'horizontal'>('auto')
+  const [salvando, setSalvando] = useState(false)
+  const [enviandoAvatar, setEnviandoAvatar] = useState(false)
+  const inputAvatar = useRef<HTMLInputElement>(null)
+
+  useEffect(() => { if (salva && !a) setA(structuredClone(salva)) }, [salva, a])
+  const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
+  const set = (fn: (x: Aparencia) => void) => setA((v) => { if (!v) return v; const n = structuredClone(v); fn(n); return n })
+
+  async function salvar() {
+    if (!a) return
+    setSalvando(true)
+    try {
+      await api.salvarAparencia(a)
+      setSalva(structuredClone(a))
+      toast.ok('Aparência salva. Vale para os próximos cortes e prévias.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  function avatar(f: File) {
+    setEnviandoAvatar(true)
+    api.enviarAvatar(f).promessa
+      .then((r) => set((x) => { x.identidade.avatar_url = r.avatar_url }))
+      .catch((e) => toast.erro(e))
+      .finally(() => setEnviandoAvatar(false))
+  }
+
+  if (!a) {
+    return <Pagina larga titulo="Aparência dos cortes"><div className="grid grid-cols-[1fr_400px] gap-6"><Esqueleto className="h-[560px]" /><Esqueleto className="h-[560px]" /></div></Pagina>
+  }
+
+  return (
+    <Pagina larga titulo="Aparência dos cortes" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e a renderização."
+      acoes={<>
+        <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => salva && setA(structuredClone(salva))}>Desfazer</Botao>
+        <Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>
+        <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={salvar}>Salvar ajustes</Botao>
+      </>}>
+      <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-6">
+        <div className="min-w-0 space-y-5">
+          {/* estilos prontos */}
+          <Cartao className="p-5">
+            <h3 className="mb-3 text-[14px] font-semibold">Estilos prontos</h3>
+            <div className="grid grid-cols-5 gap-3">
+              {(estilos ?? []).map((e) => {
+                const ativo = a.estilo === e.id
+                return (
+                  <button key={e.id} type="button" aria-pressed={ativo}
+                    onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
+                    className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-violeta bg-violeta/[0.08]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
+                      <span className="rounded px-1.5 text-[10px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
+                      <span className="text-[11px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
+                        A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>
+                      </span>
+                      {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violeta"><Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} /></span>}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between">
+                      <span className="text-[13px] font-medium">{e.nome}</span>
+                      <span className="flex -space-x-1">{e.cores.map((c) => <span key={c} className="h-3.5 w-3.5 rounded-full border border-painel" style={{ background: c }} />)}</span>
+                    </div>
+                  </button>
+                )
+              })}
+              {!estilos && [0, 1, 2, 3, 4].map((i) => <Esqueleto key={i} className="h-[104px]" />)}
+            </div>
+          </Cartao>
+
+          {/* controles */}
+          <Cartao className="p-5">
+            <Segmentado valor={aba} mudar={setAba} className="mb-5" opcoes={[
+              { valor: 'titulo', rotulo: 'Título' }, { valor: 'legenda', rotulo: 'Legenda' },
+              { valor: 'identidade', rotulo: 'Identidade' }, { valor: 'extras', rotulo: 'Marca d’água e memes' },
+            ]} />
+
+            {aba === 'titulo' && (
+              <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+                <div className="col-span-2"><Interruptor ligado={a.titulo.mostrar} mudar={(v) => set((x) => { x.titulo.mostrar = v })} rotulo="Mostrar o gancho no topo do vídeo" descricao="O título-gancho aparece nos primeiros segundos." /></div>
+                <div>
+                  <label className="rotulo" htmlFor="t-fonte">Fonte</label>
+                  <Selecao id="t-fonte" value={a.titulo.fonte} onChange={(e) => set((x) => { x.titulo.fonte = e.target.value })}>{FONTES.map((f) => <option key={f}>{f}</option>)}</Selecao>
+                </div>
+                <div className="pt-6"><Cor rotulo="Cor do texto" valor={a.titulo.cor} mudar={(v) => set((x) => { x.titulo.cor = v })} /></div>
+                <Deslizante rotulo="Tamanho" valor={a.titulo.tamanho_pct} min={60} max={160} mudar={(v) => set((x) => { x.titulo.tamanho_pct = v })} />
+                <Deslizante rotulo="Largura máxima" valor={a.titulo.largura_max_pct} min={50} max={96} mudar={(v) => set((x) => { x.titulo.largura_max_pct = v })} />
+                <div className="col-span-2 rounded-xl border border-linha p-4">
+                  <Interruptor compacto ligado={a.titulo.fundo.mostrar} mudar={(v) => set((x) => { x.titulo.fundo.mostrar = v })} rotulo="Caixa de fundo atrás do título" />
+                  {a.titulo.fundo.mostrar && (
+                    <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-4">
+                      <div>
+                        <div className="rotulo">Cor da caixa</div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {PALETA_FUNDO.map((c) => (
+                            <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set((x) => { x.titulo.fundo.cor = c })}
+                              className={cx('h-7 w-7 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />
+                          ))}
+                          <label className="relative h-7 w-7 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
+                            style={{ background: PALETA_FUNDO.includes(a.titulo.fundo.cor.toUpperCase()) ? undefined : a.titulo.fundo.cor }}>
+                            <input type="color" className="absolute inset-0 opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
+                            <span className="flex h-full w-full items-center justify-center text-[14px] text-texto3">+</span>
+                          </label>
+                        </div>
+                      </div>
+                      <Deslizante rotulo="Opacidade" valor={a.titulo.fundo.opacidade_pct} min={20} max={100} mudar={(v) => set((x) => { x.titulo.fundo.opacidade_pct = v })} />
+                    </div>
+                  )}
+                </div>
+                <Deslizante rotulo="Espaço entre linhas" valor={a.titulo.espacamento_pct} min={80} max={140} mudar={(v) => set((x) => { x.titulo.espacamento_pct = v })} />
+                <Deslizante rotulo="Posição vertical (do topo)" valor={a.titulo.pos_y_pct} min={3} max={60} mudar={(v) => set((x) => { x.titulo.pos_y_pct = v })} />
+                <Deslizante rotulo="Posição horizontal" valor={a.titulo.pos_x_pct} min={30} max={70} mudar={(v) => set((x) => { x.titulo.pos_x_pct = v })} />
+              </div>
+            )}
+
+            {aba === 'legenda' && (
+              <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+                <div>
+                  <label className="rotulo" htmlFor="l-fonte">Fonte</label>
+                  <Selecao id="l-fonte" value={a.legenda.fonte} onChange={(e) => set((x) => { x.legenda.fonte = e.target.value })}>{FONTES.map((f) => <option key={f}>{f}</option>)}</Selecao>
+                </div>
+                <div className="pt-6"><Interruptor compacto ligado={a.legenda.contorno} mudar={(v) => set((x) => { x.legenda.contorno = v })} rotulo="Contorno preto nas letras" /></div>
+                <Cor rotulo="Cor das palavras" valor={a.legenda.cor} mudar={(v) => set((x) => { x.legenda.cor = v })} />
+                <Cor rotulo="Cor da palavra falada agora" valor={a.legenda.cor_destaque} mudar={(v) => set((x) => { x.legenda.cor_destaque = v })} />
+                <Deslizante rotulo="Tamanho" valor={a.legenda.tamanho_pct} min={60} max={160} mudar={(v) => set((x) => { x.legenda.tamanho_pct = v })} />
+                <Deslizante rotulo="Posição vertical (do topo)" valor={a.legenda.pos_y_pct} min={40} max={90} mudar={(v) => set((x) => { x.legenda.pos_y_pct = v })} />
+                <Deslizante rotulo="Palavras por vez" sufixo="" valor={a.legenda.max_palavras} min={1} max={6} mudar={(v) => set((x) => { x.legenda.max_palavras = v })} />
+              </div>
+            )}
+
+            {aba === 'identidade' && (
+              <div className="space-y-4">
+                <Interruptor ligado={a.identidade.mostrar} mudar={(v) => set((x) => { x.identidade.mostrar = v })} rotulo="Mostrar a identidade do canal no vídeo" descricao="Foto, nome e @ no canto de baixo. A identidade definitiva ainda vai ser escolhida pelo Danilo." />
+                <div className="flex items-center gap-5">
+                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-violeta">
+                    {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />
+                      : <span className="flex h-full w-full items-center justify-center text-[28px] font-bold text-white">{(a.identidade.nome || 'S').slice(0, 1)}</span>}
+                    {enviandoAvatar && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin" /></span>}
+                  </div>
+                  <div>
+                    <Botao icone={ImagePlus} onClick={() => inputAvatar.current?.click()} carregando={enviandoAvatar}>Trocar foto</Botao>
+                    <p className="mt-1.5 text-[12px] text-texto3">PNG ou JPG quadrado, de pelo menos 400 × 400.</p>
+                    <input ref={inputAvatar} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) avatar(f); e.target.value = '' }} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div><label className="rotulo" htmlFor="i-nome">Nome</label><input id="i-nome" className="campo" value={a.identidade.nome} onChange={(e) => set((x) => { x.identidade.nome = e.target.value })} /></div>
+                  <div><label className="rotulo" htmlFor="i-arroba">@ nas redes</label><input id="i-arroba" className="campo" value={a.identidade.arroba} onChange={(e) => set((x) => { x.identidade.arroba = e.target.value })} /></div>
+                </div>
+              </div>
+            )}
+
+            {aba === 'extras' && (
+              <div className="space-y-5">
+                <div className="rounded-xl border border-linha p-4">
+                  <Interruptor compacto ligado={a.marca_dagua.mostrar} mudar={(v) => set((x) => { x.marca_dagua.mostrar = v })} rotulo="Marca d’água" descricao="Texto discreto no canto de cima, para dificultar repost." />
+                  {a.marca_dagua.mostrar && <input className="campo mt-3 max-w-xs" value={a.marca_dagua.texto} aria-label="Texto da marca d’água" onChange={(e) => set((x) => { x.marca_dagua.texto = e.target.value })} />}
+                </div>
+                <div className="rounded-xl border border-linha p-4">
+                  <div className="mb-1 text-[14px] font-medium">Memes</div>
+                  <p className="mb-2 text-[12px] text-texto3">Só entram quando fazem sentido no momento e quando as referências usam esse recurso.</p>
+                  <div className="divide-y divide-linha">
+                    <Interruptor compacto ligado={a.memes.emojis} mudar={(v) => set((x) => { x.memes.emojis = v })} rotulo="Emojis de reação" descricao="Um 😂 ou 😳 rápido nos momentos de impacto." />
+                    <Interruptor compacto ligado={a.memes.zoom} mudar={(v) => set((x) => { x.memes.zoom = v })} rotulo="Zoom nas reações" descricao="Aproxima rápido no rosto nas risadas e sustos." />
+                  </div>
+                </div>
+              </div>
+            )}
+          </Cartao>
+        </div>
+
+        {/* prévia */}
+        <Cartao className="sticky top-6 h-fit p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
+            {mudou && <span className="text-[12px] text-faixa">Não salvo</span>}
+          </div>
+          <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
+            { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
+          ]} />
+          <div className="flex min-h-[540px] items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)]">
+            <PreviaCelular aparencia={a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : 290} />
+          </div>
+        </Cartao>
+      </div>
+    </Pagina>
+  )
+}

@@ -8,6 +8,15 @@ export interface Disco {
   total_gb: number
 }
 
+export type AcessoClaude = 'assinatura' | 'api' | 'offline'
+
+export interface EstadoClaude {
+  modo: AcessoClaude
+  claude_code_instalado: boolean
+  claude_code_logado: boolean
+  tem_chave: boolean
+}
+
 export interface Sistema {
   versao: string
   simulacao: boolean
@@ -15,6 +24,11 @@ export interface Sistema {
   encoder: string
   armazenamento: Disco[]
   ocupado_gb_dados: number
+  claude: EstadoClaude
+  /** EXTRA: disco onde o app guarda tudo (Regra 0: nunca o C:). Padrão "D:". */
+  disco_app?: string
+  /** EXTRA: pasta de dados do app, ex. "D:\\CortesApp\\dados". */
+  pasta_dados?: string
 }
 
 export type TipoTrabalho = 'analise' | 'renderizacao' | 'previa' | 'download' | 'referencia'
@@ -42,6 +56,8 @@ export type ModeloWhisper = 'large-v3-turbo' | 'small'
 
 export interface Config {
   tem_chave: boolean
+  /** Como o app usa o Claude: assinatura (Claude Code no PC), chave da API ou sem IA. */
+  acesso_claude: AcessoClaude
   /** Só no PUT: vazio = mantém, "-" = apaga. Nunca vem no GET. */
   anthropic_api_key?: string
   modelo_claude: string
@@ -140,6 +156,8 @@ export interface OpcoesLote {
   duracao_alvo_s?: number
   qualidade?: Qualidade
   avaliador?: Avaliador
+  /** EXTRA: acesso escolhido no Estúdio para este lote (avaliador = "heuristica" quando "offline"). */
+  acesso_claude?: AcessoClaude
   whisper?: ModeloWhisper
   /** EXTRA: enquadramento padrão escolhido no passo Formato (vale para todos os cortes). */
   modo?: Enquadramento

@@ -47,14 +47,25 @@ const sistema: Sistema = {
   credencial_ok: true,
   encoder: 'h264_amf',
   armazenamento: [
-    { nome: 'C:', livre_gb: 86.4, total_gb: 465.6 },
     { nome: 'D:', livre_gb: 612.0, total_gb: 931.5 },
+    { nome: 'C:', livre_gb: 86.4, total_gb: 465.6 },
   ],
   ocupado_gb_dados: 38.7,
+  claude: { modo: 'assinatura', claude_code_instalado: true, claude_code_logado: true, tem_chave: false },
+  disco_app: 'D:',
+  pasta_dados: 'D:\\CortesApp\\dados',
 }
 
+// ?claude=sem (Claude Code não instalado) ou ?claude=sem_login, para ver os avisos da tela.
+try {
+  const c = new URLSearchParams(window.location.search).get('claude')
+  if (c === 'sem') sistema.claude = { ...sistema.claude, claude_code_instalado: false, claude_code_logado: false }
+  if (c === 'sem_login') sistema.claude = { ...sistema.claude, claude_code_logado: false }
+} catch { /* sem janela */ }
+
 let config: Config = {
-  tem_chave: true,
+  tem_chave: false,
+  acesso_claude: 'assinatura',
   modelo_claude: 'claude-opus-5-5',
   esforco: 'high',
   whisper_modelo: 'large-v3-turbo',
@@ -248,8 +259,8 @@ interface LoteMock extends Lote {
 }
 
 const videosSexta = [
-  { id: 'V1', nome: 'GOPR0142.MP4', duracao: 1843.2, vertical: false, url: '', miniatura_url: miniatura(1, false) },
-  { id: 'V2', nome: 'GOPR0143.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false) },
+  { id: 'V1', nome: 'GH010142.MP4', duracao: 1843.2, vertical: false, url: '', miniatura_url: miniatura(1, false) },
+  { id: 'V2', nome: 'GH010147.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false) },
 ]
 
 function prontoDe(c: Corte, seed: number, extra: Partial<Pronto> = {}): Pronto {
@@ -284,9 +295,9 @@ const lotes: LoteMock[] = [
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
-    formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Transcrevendo GOPR0150.MP4 — 12:40 de 37:12',
+    formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Transcrevendo GH010150.MP4 (3 partes juntadas) — 12:40 de 37:12',
     erro: null, log_final: null,
-    videos: [{ id: 'V1', nome: 'GOPR0150.MP4', duracao: 2232, vertical: false, url: '', miniatura_url: miniatura(3, false) }],
+    videos: [{ id: 'V1', nome: 'GH010150.MP4', duracao: 2232, vertical: false, url: '', miniatura_url: miniatura(3, false) }],
     plano: null, prontos: [], _inicio: 0, opcoes: { quantidade: 5, qualidade: '1080p' },
   },
   {
@@ -306,7 +317,7 @@ const lotes: LoteMock[] = [
   },
   {
     id: '2026-12-10_183000_domingo_chuva', nome: 'Domingo de chuva', criado: AGORA - 3.2 * H, modo: 'cortes',
-    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Renderizando corte 2 de 5 — legendas',
+    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Renderizando corte 3 de 4 — legendas',
     erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p' },
   },
@@ -336,7 +347,7 @@ function atualizarSimulacao() {
   for (const l of lotes) {
     if (l._inicio !== undefined && l.etapa !== 'revisao' && l.etapa !== 'pronto') {
       const seq: [string, string][] = [
-        ['baixando', 'Baixando os vídeos'], ['transcrevendo', 'Transcrevendo GOPR0150.MP4'],
+        ['baixando', 'Baixando os vídeos'], ['transcrevendo', 'Transcrevendo GH010150.MP4'],
         ['escolhendo', 'O Claude está escolhendo os melhores momentos'], ['criticando', 'O crítico está revisando as sugestões'],
         ['previas', 'Gerando prévias dos cortes'],
       ]
@@ -473,18 +484,18 @@ const downloads: (Download & { _inicio?: number })[] = [
     miniatura_url: miniatura(10, false), criado: AGORA - 120, _inicio: 0,
   },
   {
-    id: 'd2', url: 'https://drive.google.com/file/d/1aB9xQ/view', plataforma: 'drive', titulo: 'GOPR0151.MP4',
+    id: 'd2', url: 'https://drive.google.com/file/d/1aB9xQ/view', plataforma: 'drive', titulo: 'GH010151.MP4',
     progresso: 0, velocidade: null, eta: null, estado: 'na_fila', erro: null, arquivo: null, duracao: null,
     miniatura_url: null, criado: AGORA - 60,
   },
   {
     id: 'd3', url: 'https://www.tiktok.com/@seucanal/video/7449', plataforma: 'tiktok', titulo: 'Passageiro do bebê reborn (versão do TikTok)',
-    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'C:\\EstudioDeCortes\\dados\\downloads\\bebe_reborn.mp4',
+    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'D:\\CortesApp\\dados\\downloads\\bebe_reborn.mp4',
     duracao: 64, miniatura_url: miniatura(2), criado: AGORA - 5 * H,
   },
   {
     id: 'd4', url: 'https://www.youtube.com/watch?v=Pq7rA', plataforma: 'youtube', titulo: 'Live de sábado — parte 1',
-    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'C:\\EstudioDeCortes\\dados\\downloads\\live_sabado_1.mp4',
+    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'D:\\CortesApp\\dados\\downloads\\live_sabado_1.mp4',
     duracao: 3610, miniatura_url: miniatura(11, false), criado: AGORA - 26 * H,
   },
   {
@@ -513,7 +524,7 @@ function atualizarDownloads() {
       d.eta = `${resta} s`
       if (d.progresso >= 1) {
         d.estado = 'pronto'
-        d.arquivo = `C:\\EstudioDeCortes\\dados\\downloads\\${d.id}.mp4`
+        d.arquivo = `D:\\CortesApp\\dados\\downloads\\${d.id}.mp4`
         d.velocidade = null
         d.eta = null
         const prox = downloads.find((x) => x.estado === 'na_fila')
@@ -598,7 +609,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       config = { ...config, ...resto }
       if (anthropic_api_key === '-') config.tem_chave = false
       else if (anthropic_api_key) config.tem_chave = true
-      sistema.credencial_ok = config.tem_chave
+      sistema.claude = { ...sistema.claude, modo: config.acesso_claude, tem_chave: config.tem_chave }
+      sistema.credencial_ok = config.acesso_claude === 'api' ? config.tem_chave : config.acesso_claude === 'assinatura' ? sistema.claude.claude_code_logado : true
     }
     return structuredClone(config)
   }
@@ -747,5 +759,5 @@ export function respostaUploadMock(rota: string, arquivo: File): unknown {
     aparencia.identidade.avatar_url = url
     return { avatar_url: url }
   }
-  return { caminho: `C:\\EstudioDeCortes\\dados\\uploads\\${arquivo.name}`, nome: arquivo.name, tamanho: arquivo.size }
+  return { caminho: `D:\\CortesApp\\dados\\uploads\\${arquivo.name}`, nome: arquivo.name, tamanho: arquivo.size }
 }

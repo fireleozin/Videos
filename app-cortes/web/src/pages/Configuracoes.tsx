@@ -1,0 +1,279 @@
+import { useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { CheckCircle2, ExternalLink, KeyRound, Plus, Save, Trash2, Undo2, X } from 'lucide-react'
+import { api } from '../api/client'
+import type { Config } from '../api/types'
+import { useTrilha } from '../components/Layout'
+import { useToast } from '../components/Toast'
+import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
+import { useApp } from '../lib/contexto'
+import { cx } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+
+const SECOES = [
+  { id: 'claude', nome: 'Acesso ao Claude' },
+  { id: 'canal', nome: 'Canal' },
+  { id: 'lote', nome: 'Regras do lote' },
+  { id: 'edicao', nome: 'Edição e acabamento' },
+  { id: 'avancado', nome: 'Avançado' },
+  { id: 'regras', nome: 'Regras do canal' },
+]
+
+function Secao({ id, titulo, descricao, children }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode }) {
+  return (
+    <Cartao id={id} className="scroll-mt-6 p-6">
+      <h2 className="text-[16px] font-semibold">{titulo}</h2>
+      {descricao && <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
+      <div className="mt-5">{children}</div>
+    </Cartao>
+  )
+}
+
+function Numero({ rotulo, valor, mudar, min, max, passo = 1, sufixo, ajuda }:
+  { rotulo: string; valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; ajuda?: string }) {
+  return (
+    <div>
+      <label className="rotulo">{rotulo}</label>
+      <div className="relative">
+        <input type="number" className="campo num pr-12" value={valor} min={min} max={max} step={passo}
+          onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) mudar(v) }}
+          onBlur={(e) => { const v = Number(e.target.value); mudar(Math.min(max, Math.max(min, isNaN(v) ? min : v))) }} />
+        {sufixo && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-texto3">{sufixo}</span>}
+      </div>
+      {ajuda && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{ajuda}</p>}
+    </div>
+  )
+}
+
+function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[]) => void }) {
+  const [novo, setNovo] = useState('')
+  return (
+    <div>
+      <div className="rotulo">Horários de publicação</div>
+      <div className="flex flex-wrap items-center gap-2">
+        {[...valor].sort().map((h) => (
+          <span key={h} className="num flex h-8 items-center gap-1 rounded-full border border-linha bg-painel2 pl-3 pr-1 text-[13px]">
+            {h}<button aria-label={`Tirar ${h}`} onClick={() => mudar(valor.filter((x) => x !== h))} className="rounded-full p-1 text-texto3 hover:bg-painel3 hover:text-texto"><X className="h-3 w-3" /></button>
+          </span>
+        ))}
+        <span className="flex items-center gap-1">
+          <input type="time" value={novo} onChange={(e) => setNovo(e.target.value)} aria-label="Novo horário"
+            className="h-8 rounded-full border border-dashed border-linha2 bg-transparent px-3 text-[13px] [color-scheme:dark]" />
+          <Botao tam="sm" variante="fantasma" icone={Plus} disabled={!novo || valor.includes(novo)} onClick={() => { mudar([...valor, novo]); setNovo('') }}>Adicionar</Botao>
+        </span>
+      </div>
+      <p className="mt-1.5 text-[12px] text-texto3">Os cortes mais fortes e os longos vão para os últimos horários do dia.</p>
+    </div>
+  )
+}
+
+function Regras() {
+  const toast = useToast()
+  const { dados } = useDados(api.regras)
+  const [texto, setTexto] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
+  if (texto === null) return <Esqueleto className="h-72" />
+  const mudou = texto !== dados?.texto
+  return (
+    <div>
+      <textarea rows={16} value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Regras do canal" spellCheck
+        className="campo resize-y font-mono text-[13px] leading-[21px]" />
+      <div className="mt-3 flex justify-end gap-2">
+        <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => setTexto(dados?.texto ?? '')}>Desfazer</Botao>
+        <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={async () => {
+          setSalvando(true)
+          try { await api.salvarRegras(texto); toast.ok('Regras salvas. Valem a partir do próximo lote.') } catch (e) { toast.erro(e) } finally { setSalvando(false) }
+        }}>Salvar regras</Botao>
+      </div>
+    </div>
+  )
+}
+
+export default function Configuracoes() {
+  useTrilha([{ rotulo: 'Configurações' }])
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const { sistema } = useApp()
+  const { dados: salva, setDados: setSalva } = useDados(api.config)
+  const [c, setC] = useState<Config | null>(null)
+  const [chave, setChave] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [salvandoChave, setSalvandoChave] = useState(false)
+  useEffect(() => { if (salva && !c) setC(structuredClone(salva)) }, [salva, c])
+  const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
+  const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
+
+  async function salvar() {
+    if (!c) return
+    setSalvando(true)
+    try {
+      const { tem_chave, ...resto } = c
+      void tem_chave
+      const r = await api.salvarConfig(resto)
+      const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
+      setSalva(structuredClone(nova))
+      setC(structuredClone(nova))
+      toast.ok('Configurações salvas.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setSalvando(false)
+    }
+  }
+
+  async function gravarChave(valor: string) {
+    setSalvandoChave(true)
+    try {
+      const r = await api.salvarConfig({ anthropic_api_key: valor })
+      const tem = r?.tem_chave ?? valor !== '-'
+      setSalva((s) => (s ? { ...s, tem_chave: tem } : s))
+      setC((s) => (s ? { ...s, tem_chave: tem } : s))
+      setChave('')
+      toast.ok(valor === '-' ? 'Chave removida.' : 'Chave salva. O app já pode usar o Claude.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setSalvandoChave(false)
+    }
+  }
+
+  if (!c) return <Pagina titulo="Configurações"><div className="space-y-4"><Esqueleto className="h-48" /><Esqueleto className="h-48" /></div></Pagina>
+
+  return (
+    <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes.">
+      <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-8">
+        <nav className="sticky top-6 h-fit space-y-0.5" aria-label="Seções">
+          {SECOES.map((s) => (
+            <a key={s.id} href={`#${s.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' }) }}
+              className="block rounded-lg px-3 py-1.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">{s.nome}</a>
+          ))}
+        </nav>
+
+        <div className="min-w-0 space-y-5">
+          <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Sem a chave, o app usa a heurística gratuita (sem internet).">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
+              <div>
+                <div className={cx('mb-4 flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[14px]',
+                  c.tem_chave ? 'border-verde/25 bg-verde/[0.06]' : 'border-faixa/30 bg-faixa/[0.06]')}>
+                  {c.tem_chave ? <CheckCircle2 className="h-4 w-4 text-verde" /> : <KeyRound className="h-4 w-4 text-faixa" />}
+                  <span className="flex-1">{c.tem_chave ? 'Chave configurada' : 'Nenhuma chave configurada'}</span>
+                  {c.tem_chave && (
+                    <Botao tam="sm" variante="fantasma" icone={Trash2} className="hover:text-vermelho" onClick={async () => {
+                      if (await confirmar({ titulo: 'Remover a chave do Claude?', texto: 'Os próximos lotes vão usar a heurística até você colocar uma chave nova.', confirmar: 'Remover', perigo: true })) gravarChave('-')
+                    }}>Remover</Botao>
+                  )}
+                </div>
+                <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
+                <div className="flex gap-2">
+                  <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
+                  <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
+                </div>
+                <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
+              </div>
+              <Aviso icone={KeyRound} titulo="Como conseguir a chave">
+                <ol className="mt-1 list-decimal space-y-1 pl-4">
+                  <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-violeta-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
+                  <li>Em “Billing”, coloque créditos (US$ 5 já dão para muitos lotes).</li>
+                  <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
+                </ol>
+                <p className="mt-2">Custo aproximado: US$ 0,50 a 1,00 por lote.</p>
+              </Aviso>
+            </div>
+          </Secao>
+
+          <Secao id="canal" titulo="Canal" descricao="Identidade provisória até o Danilo definir o nome, o @ e a foto.">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
+              <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
+              <div className="col-span-2"><label className="rotulo" htmlFor="hashtags">Hashtags padrão</label><input id="hashtags" className="campo" value={c.hashtags} onChange={(e) => set('hashtags', e.target.value)} /></div>
+              <div><label className="rotulo" htmlFor="marca">Marca d’água (vazio = sem)</label><input id="marca" className="campo" value={c.marca_dagua} onChange={(e) => set('marca_dagua', e.target.value)} /></div>
+              <div className="pt-6"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
+            </div>
+            <div className="mt-4 divide-y divide-linha border-t border-linha">
+              <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)" descricao="Uns 3 segundos no fim de cada corte. Conta para o mínimo de 65 s do TikTok." />
+              <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
+            </div>
+          </Secao>
+
+          <Secao id="lote" titulo="Regras do lote" descricao="O que o app procura em cada lote de cortes.">
+            <div className="grid grid-cols-3 gap-6">
+              <Numero rotulo="Cortes por lote" valor={c.cortes_por_lote} mudar={(v) => set('cortes_por_lote', v)} min={1} max={20} />
+              <Numero rotulo="Quantos com mais de 1 min" valor={c.cortes_longos} mudar={(v) => set('cortes_longos', v)} min={0} max={20} ajuda="Monetização do TikTok." />
+              <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Com a tela final, o vídeo passa de 65 s." />
+            </div>
+            <div className="mt-5"><Horarios valor={c.horarios} mudar={(v) => set('horarios', v)} /></div>
+          </Secao>
+
+          <Secao id="edicao" titulo="Edição e acabamento">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <Numero rotulo="Edição completa: duração mínima" valor={c.duracao_edicao_min} mudar={(v) => set('duracao_edicao_min', v)} min={1} max={120} sufixo="min" />
+              <Numero rotulo="Edição completa: duração máxima" valor={c.duracao_edicao_max} mudar={(v) => set('duracao_edicao_max', v)} min={1} max={180} sufixo="min" />
+              <Numero rotulo="Pausa máxima nos cortes" valor={c.pausa_max_cortes} mudar={(v) => set('pausa_max_cortes', v)} min={0.2} max={3} passo={0.1} sufixo="s" ajuda="Silêncios maiores que isso são cortados." />
+              <Numero rotulo="Pausa máxima na edição completa" valor={c.pausa_max_edicao} mudar={(v) => set('pausa_max_edicao', v)} min={0.2} max={3} passo={0.1} sufixo="s" />
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-x-8 border-t border-linha pt-2">
+              <Interruptor ligado={c.tirar_pausas} mudar={(v) => set('tirar_pausas', v)} rotulo="Tirar pausas" descricao="Cortes secos; risadas e reações ficam." />
+              <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
+              <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
+              <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
+              <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
+            </div>
+          </Secao>
+
+          <Secao id="avancado" titulo="Avançado" descricao="Só mexa se souber o que está mudando.">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <div>
+                <label className="rotulo" htmlFor="encoder">Exportação</label>
+                <Selecao id="encoder" value={c.encoder} onChange={(e) => set('encoder', e.target.value)}>
+                  <option value="auto">Automática (usa a placa de vídeo se der)</option>
+                  <option value="h264_amf">Placa AMD (RX 6600)</option>
+                  <option value="libx264">Processador (mais lento)</option>
+                </Selecao>
+                {sistema && <p className="mt-1.5 text-[12px] text-texto3">Detectado neste PC: {sistema.encoder}</p>}
+              </div>
+              <div>
+                <label className="rotulo" htmlFor="fps">Quadros por segundo</label>
+                <Selecao id="fps" value={c.fps_saida} onChange={(e) => set('fps_saida', e.target.value)}>
+                  <option value="auto">Igual ao vídeo original</option><option value="30">30</option><option value="60">60</option>
+                </Selecao>
+              </div>
+              <div>
+                <label className="rotulo" htmlFor="whisper">Transcrição padrão</label>
+                <Selecao id="whisper" value={c.whisper_modelo} onChange={(e) => set('whisper_modelo', e.target.value as Config['whisper_modelo'])}>
+                  <option value="large-v3-turbo">Precisa (recomendada)</option><option value="small">Rápida</option>
+                </Selecao>
+              </div>
+              <Numero rotulo="Núcleos para a transcrição" valor={c.whisper_threads} mudar={(v) => set('whisper_threads', v)} min={0} max={64} ajuda="0 = automático." />
+              <div>
+                <label className="rotulo" htmlFor="modelo">Modelo do Claude</label>
+                <input id="modelo" className="campo" value={c.modelo_claude} onChange={(e) => set('modelo_claude', e.target.value)} spellCheck={false} />
+              </div>
+              <div>
+                <label className="rotulo" htmlFor="esforco">Capricho da análise</label>
+                <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>
+                  <option value="low">Econômico</option><option value="medium">Equilibrado</option>
+                  <option value="high">Caprichado (recomendado)</option><option value="xhigh">Máximo (mais caro)</option>
+                </Selecao>
+              </div>
+            </div>
+          </Secao>
+
+          <Secao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
+            <Regras />
+          </Secao>
+        </div>
+      </div>
+
+      {mudou && (
+        <div className="sticky bottom-0 z-20 -mx-8 mt-6 flex animate-entra items-center justify-between border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+          <span className="text-[14px] text-texto2">Você tem mudanças não salvas.</span>
+          <div className="flex gap-2">
+            <Botao variante="fantasma" icone={Undo2} onClick={() => salva && setC(structuredClone(salva))}>Desfazer</Botao>
+            <Botao variante="primario" icone={Save} carregando={salvando} onClick={salvar}>Salvar configurações</Botao>
+          </div>
+        </div>
+      )}
+    </Pagina>
+  )
+}

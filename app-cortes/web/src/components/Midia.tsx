@@ -21,7 +21,7 @@ export function SemMidia({ className, texto, vertical }: { className?: string; t
   )
 }
 
-type PropsVideo = VideoHTMLAttributes<HTMLVideoElement> & { src?: string | null; poster?: string | null; textoSem?: string }
+type PropsVideo = Omit<VideoHTMLAttributes<HTMLVideoElement>, 'src' | 'poster'> & { src?: string | null; poster?: string | null; textoSem?: string }
 
 /** <video> que mostra um quadro de espera quando o arquivo ainda não existe ou falha. */
 export const Video = forwardRef<HTMLVideoElement, PropsVideo>(function Video({ src, poster, className, textoSem, ...p }, ref) {
