@@ -9,6 +9,7 @@ CACHE = DADOS / "cache"
 MODELOS = DADOS / "modelos"
 FONTES = BASE / "fontes"
 MARCA = BASE / "marca"
+EMOJIS = BASE / "emojis"
 REGRAS = BASE / "regras.md"
 CONFIG_FILE = DADOS / "config.json"
 
@@ -24,7 +25,7 @@ PADRAO = {
     # Lote
     "cortes_por_lote": 5,
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
-    "duracao_longa_min": 62.0,             # conteúdo mínimo do corte longo (+ tela final ≈ 65 s)
+    "duracao_longa_min": 64.0,             # conteúdo mínimo do corte longo (+ tela final ≥ 65 s)
     "horarios": ["09:00", "12:00", "15:00", "18:00", "21:00"],
     # Identidade do canal (provisória até o Danilo definir)
     "nome_canal": "SEU CANAL",
@@ -44,6 +45,8 @@ PADRAO = {
     "legendas_edicao": True,               # legendas também no vídeo longo
     "critico_editorial": True,             # Claude revisa as sugestões antes da revisão humana
     "critico_visual": True,                # Claude confere os quadros do vídeo final
+    "zoom_cortes": True,                   # zoom alternado nos cortes secos (tira a cara de "pulo")
+    "emojis": False,                       # memes: emojis de reação (só se fizer sentido / referência usar)
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
     "censura": {
@@ -52,6 +55,67 @@ PADRAO = {
         "merda": "m*rda", "cu": "c*", "buceta": "b*ceta", "viado": "v*ado",
     },
 }
+
+
+# Aparência dos vídeos (título-gancho, legenda, identidade, marca d'água). Posições em % da altura do vídeo.
+APARENCIA = {
+    "estilo": "padrao",
+    "titulo": {"mostrar": True, "fonte": "Inter Black", "cor": "#111111", "tamanho_pct": 100,
+               "largura_max_pct": 86, "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100},
+               "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 17},
+    "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
+                "contorno": True, "pos_y_pct": 68, "max_palavras": 3},
+    "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
+    "marca_dagua": {"mostrar": True, "texto": ""},
+    "memes": {"emojis": False, "zoom": True},
+}
+
+ESTILOS = [
+    {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},
+    {"id": "neon", "nome": "Neon", "cores": ["#FF3C78", "#00E5FF"]},
+    {"id": "minimal", "nome": "Minimal", "cores": ["#FFFFFF", "#1A1A1A"]},
+    {"id": "podcast", "nome": "Podcast", "cores": ["#7C5CFF", "#FFFFFF"]},
+    {"id": "gamer", "nome": "Gamer", "cores": ["#39FF14", "#0B0B0B"]},
+]
+_ESTILO_DADOS = {
+    "padrao": {"titulo": {"cor": "#111111", "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100}},
+               "legenda": {"cor": "#FFFFFF", "cor_destaque": "#FFE14D", "contorno": True}},
+    "neon": {"titulo": {"cor": "#FFFFFF", "fundo": {"mostrar": True, "cor": "#FF3C78", "opacidade_pct": 100}},
+             "legenda": {"cor": "#FFFFFF", "cor_destaque": "#00E5FF", "contorno": True}},
+    "minimal": {"titulo": {"cor": "#111111", "fundo": {"mostrar": True, "cor": "#FFFFFF", "opacidade_pct": 92}},
+                "legenda": {"cor": "#FFFFFF", "cor_destaque": "#FFFFFF", "contorno": True, "max_palavras": 4}},
+    "podcast": {"titulo": {"cor": "#FFFFFF", "fundo": {"mostrar": True, "cor": "#7C5CFF", "opacidade_pct": 100}},
+                "legenda": {"cor": "#FFFFFF", "cor_destaque": "#B9A8FF", "contorno": True, "max_palavras": 4}},
+    "gamer": {"titulo": {"cor": "#0B0B0B", "fundo": {"mostrar": True, "cor": "#39FF14", "opacidade_pct": 100}},
+              "legenda": {"cor": "#FFFFFF", "cor_destaque": "#39FF14", "contorno": True}},
+}
+
+
+def mesclar(base: dict, extra: dict) -> dict:
+    """Mescla dicionários aninhados (extra por cima de base) sem alterar os originais."""
+    out = dict(base)
+    for k, v in (extra or {}).items():
+        out[k] = mesclar(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
+    return out
+
+
+def estilo(id_estilo: str) -> dict:
+    """Aparência completa de um estilo pronto."""
+    return mesclar(APARENCIA, dict(_ESTILO_DADOS.get(id_estilo, {}), estilo=id_estilo))
+
+
+def aparencia(cfg: dict) -> dict:
+    ap = mesclar(APARENCIA, cfg.get("aparencia") or {})
+    # campos antigos da configuração continuam valendo enquanto a aparência não for salva
+    if not cfg.get("aparencia"):
+        ap["legenda"]["cor_destaque"] = cfg.get("cor_destaque", ap["legenda"]["cor_destaque"])
+        ap["marca_dagua"]["texto"] = cfg.get("marca_dagua", "")
+        ap["memes"] = {"emojis": bool(cfg.get("emojis")), "zoom": bool(cfg.get("zoom_cortes", True))}
+    if not ap["identidade"].get("nome"):
+        ap["identidade"]["nome"] = cfg.get("nome_canal", "")
+    if not ap["identidade"].get("arroba"):
+        ap["identidade"]["arroba"] = cfg.get("arroba", "")
+    return ap
 
 
 def carregar() -> dict:
@@ -64,11 +128,28 @@ def carregar() -> dict:
     return cfg
 
 
+def gravar_atomico(caminho: Path, texto: str) -> None:
+    """Grava via arquivo temporário + troca. No Windows a troca falha se outro processo estiver lendo
+    o arquivo naquele instante (antivírus, a própria interface): tenta de novo algumas vezes."""
+    import os
+    import time
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    tmp = caminho.with_name(f"{caminho.name}.{os.getpid()}.tmp")
+    tmp.write_text(texto, encoding="utf-8")
+    for tentativa in range(20):
+        try:
+            os.replace(tmp, caminho)
+            return
+        except PermissionError:
+            if tentativa == 19:
+                raise
+            time.sleep(0.05)
+
+
 def salvar(cfg: dict) -> None:
-    DADOS.mkdir(parents=True, exist_ok=True)
-    CONFIG_FILE.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    gravar_atomico(CONFIG_FILE, json.dumps(cfg, ensure_ascii=False, indent=2))
 
 
 def garantir_pastas() -> None:
-    for p in (DADOS, LOTES, CACHE, MODELOS, MARCA):
+    for p in (DADOS, LOTES, CACHE, MODELOS, MARCA, DADOS / "downloads", DADOS / "uploads"):
         p.mkdir(parents=True, exist_ok=True)

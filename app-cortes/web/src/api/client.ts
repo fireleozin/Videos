@@ -1,0 +1,168 @@
+import type {
+  Aparencia, Atividade, Config, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
+  LinhaDoTempo, NovoDownload, NovoLote, Plano, Referencia, Regras, Sistema, Transcricao, Upload,
+} from './types'
+
+// ------------------------------------------------------------------ modo de demonstração
+// Ativado com VITE_MOCK=1 (npm run dev:mock) ou abrindo a página com ?mock=1 (fica lembrado na aba).
+function detectarMock(): boolean {
+  if (import.meta.env.VITE_MOCK === '1') return true
+  try {
+    const q = new URLSearchParams(window.location.search).get('mock')
+    if (q === '1') sessionStorage.setItem('mock', '1')
+    if (q === '0') sessionStorage.removeItem('mock')
+    return sessionStorage.getItem('mock') === '1'
+  } catch {
+    return false
+  }
+}
+export const MOCK = detectarMock()
+
+export class ErroApi extends Error {
+  status: number
+  constructor(status: number, mensagem: string) {
+    super(mensagem)
+    this.status = status
+  }
+}
+
+async function mensagemDeErro(r: Response): Promise<string> {
+  try {
+    const j = await r.json()
+    if (typeof j?.detail === 'string') return j.detail
+    if (Array.isArray(j?.detail)) return j.detail.map((d: { msg?: string }) => d.msg).join('; ')
+  } catch {
+    /* sem corpo JSON */
+  }
+  if (r.status === 404) return 'Não encontrado.'
+  if (r.status >= 500) return 'O motor do app teve um problema. Veja a janela preta do app para detalhes.'
+  return `Erro ${r.status}`
+}
+
+async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
+  if (MOCK) {
+    const { responderMock } = await import('./mock')
+    return responderMock(metodo, caminho, corpo) as Promise<T>
+  }
+  let r: Response
+  try {
+    r = await fetch(caminho, {
+      method: metodo,
+      headers: corpo !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+      body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
+    })
+  } catch {
+    throw new ErroApi(0, 'Sem conexão com o motor do app. Confira se a janela do Estúdio de Cortes está aberta.')
+  }
+  if (!r.ok) throw new ErroApi(r.status, await mensagemDeErro(r))
+  if (r.status === 204 || r.status === 202) {
+    const t = await r.text()
+    return (t ? JSON.parse(t) : null) as T
+  }
+  const tipo = r.headers.get('content-type') || ''
+  return (tipo.includes('json') ? await r.json() : null) as T
+}
+
+const q = (o: Record<string, string | number | undefined>) =>
+  Object.entries(o)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+    .join('&')
+
+// ------------------------------------------------------------------ envio de arquivo (com progresso)
+export function enviarArquivo(
+  rota: string,
+  arquivo: File,
+  aoProgredir?: (fracao: number) => void,
+): { promessa: Promise<unknown>; cancelar: () => void } {
+  if (MOCK) {
+    let cancelado = false
+    const promessa = new Promise((res, rej) => {
+      let p = 0
+      const passo = () => {
+        if (cancelado) return rej(new ErroApi(0, 'Envio cancelado.'))
+        p = Math.min(1, p + 0.08 + Math.random() * 0.1)
+        aoProgredir?.(p)
+        if (p >= 1) {
+          import('./mock').then((m) => res(m.respostaUploadMock(rota, arquivo)))
+        } else setTimeout(passo, 160)
+      }
+      setTimeout(passo, 120)
+    })
+    return { promessa, cancelar: () => (cancelado = true) }
+  }
+  const xhr = new XMLHttpRequest()
+  const promessa = new Promise((res, rej) => {
+    xhr.open('POST', rota)
+    xhr.upload.onprogress = (e) => e.lengthComputable && aoProgredir?.(e.loaded / e.total)
+    xhr.onload = () => {
+      let j: { detail?: string } | null = null
+      try {
+        j = JSON.parse(xhr.responseText)
+      } catch {
+        /* vazio */
+      }
+      if (xhr.status >= 200 && xhr.status < 300) res(j)
+      else rej(new ErroApi(xhr.status, j?.detail || `Erro ${xhr.status} ao enviar o arquivo.`))
+    }
+    xhr.onerror = () => rej(new ErroApi(0, 'Sem conexão com o motor do app durante o envio.'))
+    xhr.onabort = () => rej(new ErroApi(0, 'Envio cancelado.'))
+    const fd = new FormData()
+    fd.append('arquivo', arquivo)
+    xhr.send(fd)
+  })
+  return { promessa, cancelar: () => xhr.abort() }
+}
+
+// ------------------------------------------------------------------ rotas
+export const api = {
+  sistema: () => pedir<Sistema>('GET', '/api/sistema'),
+  atividade: () => pedir<Atividade>('GET', '/api/atividade'),
+  config: () => pedir<Config>('GET', '/api/config'),
+  salvarConfig: (c: Partial<Config>) => pedir<Config>('PUT', '/api/config', c),
+  regras: () => pedir<Regras>('GET', '/api/regras'),
+  salvarRegras: (texto: string) => pedir<Regras>('PUT', '/api/regras', { texto }),
+
+  aparencia: () => pedir<Aparencia>('GET', '/api/aparencia'),
+  salvarAparencia: (a: Aparencia) => pedir<Aparencia>('PUT', '/api/aparencia', a),
+  estilos: () => pedir<EstiloPronto[]>('GET', '/api/aparencia/estilos'),
+  enviarAvatar: (f: File, p?: (x: number) => void) =>
+    enviarArquivo('/api/aparencia/avatar', f, p) as { promessa: Promise<{ avatar_url: string }>; cancelar: () => void },
+
+  lotes: () => pedir<LoteResumo[]>('GET', '/api/lotes'),
+  lote: (id: string) => pedir<Lote>('GET', `/api/lotes/${encodeURIComponent(id)}`),
+  criarLote: (n: NovoLote) => pedir<{ id: string }>('POST', '/api/lotes', n),
+  enviarVideo: (f: File, p?: (x: number) => void) =>
+    enviarArquivo('/api/upload', f, p) as { promessa: Promise<Upload>; cancelar: () => void },
+  salvarPlano: (id: string, plano: Plano) => pedir<unknown>('PUT', `/api/lotes/${encodeURIComponent(id)}/plano`, plano),
+  renderizar: (id: string, itens?: string[]) =>
+    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/renderizar`, itens ? { itens } : {}),
+  reanalisar: (id: string) => pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/reanalisar`),
+  gerarPrevia: (id: string, item: string) =>
+    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/previa/${encodeURIComponent(item)}`),
+  apagarLote: (id: string) => pedir<unknown>('DELETE', `/api/lotes/${encodeURIComponent(id)}`),
+  linhaDoTempo: (id: string, video: string, barras = 400) =>
+    pedir<LinhaDoTempo>('GET', `/api/lotes/${encodeURIComponent(id)}/linha_do_tempo/${encodeURIComponent(video)}?barras=${barras}`),
+  transcricao: (id: string, video: string) =>
+    pedir<Transcricao>('GET', `/api/lotes/${encodeURIComponent(id)}/transcricao/${encodeURIComponent(video)}`),
+
+  cortes: (o: { busca?: string; filtro?: string; ordem?: string } = {}) =>
+    pedir<CorteBiblioteca[]>('GET', `/api/cortes?${q(o)}`),
+  editarCorte: (lote: string, item: string, d: EdicaoBiblioteca) =>
+    pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
+
+  downloads: () => pedir<Download[]>('GET', '/api/downloads'),
+  baixar: (d: NovoDownload) => pedir<{ id: string }>('POST', '/api/downloads', d),
+  apagarDownload: (id: string) => pedir<unknown>('DELETE', `/api/downloads/${encodeURIComponent(id)}`),
+
+  referencias: () => pedir<Referencia[]>('GET', '/api/referencias'),
+  criarReferencia: (nome: string, links: string[]) => pedir<{ id: string }>('POST', '/api/referencias', { nome, links }),
+  editarReferencia: (id: string, d: { guia?: string; ativa?: boolean }) =>
+    pedir<unknown>('PUT', `/api/referencias/${encodeURIComponent(id)}`, d),
+  analisarReferencia: (id: string) => pedir<unknown>('POST', `/api/referencias/${encodeURIComponent(id)}/analisar`),
+  apagarReferencia: (id: string) => pedir<unknown>('DELETE', `/api/referencias/${encodeURIComponent(id)}`),
+}
+
+export const urlVideoOriginal = (lote: string, video: string) => `/api/video?${q({ lote, video })}`
+export const urlMiniatura = (lote: string, video: string, t: number) =>
+  MOCK ? null : `/api/miniatura?${q({ lote, video, t: t.toFixed(1) })}`

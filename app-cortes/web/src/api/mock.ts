@@ -1,0 +1,751 @@
+// Dados de exemplo para desenvolver e fotografar a interface sem o motor Python.
+// Ative com `npm run dev:mock` ou abrindo qualquer página com ?mock=1.
+import type {
+  Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
+  LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho,
+} from './types'
+import { ErroApi } from './client'
+
+const AGORA = Date.now() / 1000
+const H = 3600
+const T0 = Date.now()
+const segundos = () => (Date.now() - T0) / 1000
+
+function rng(seed: number) {
+  let a = seed >>> 0
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0
+    let t = a
+    t = Math.imul(t ^ (t >>> 15), t | 1)
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+// Miniaturas desenhadas (estrada à noite / interior do carro) para as telas terem imagem sem vídeo real.
+const PALETAS = [
+  ['#1b2550', '#e2744b', '#2b1f3a'], ['#0f2d3a', '#f2b544', '#152027'], ['#2a1b46', '#ff6f91', '#1d1530'],
+  ['#13283d', '#7cc6fe', '#0d1a26'], ['#33251a', '#ffb347', '#1f1712'], ['#1a2e22', '#a6e36b', '#121d16'],
+]
+export function miniatura(seed: number, vertical = true): string {
+  const [ceu, sol, chao] = PALETAS[seed % PALETAS.length]
+  const w = vertical ? 360 : 640
+  const h = vertical ? 640 : 360
+  const r = rng(seed * 7 + 3)
+  const hz = h * (vertical ? 0.42 : 0.5)
+  const luzes = Array.from({ length: 6 }, () =>
+    `<circle cx="${(r() * w).toFixed(0)}" cy="${(hz - 4 - r() * 30).toFixed(0)}" r="${(1 + r() * 2.5).toFixed(1)}" fill="${sol}" opacity=".8"/>`,
+  ).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}"><defs><linearGradient id="c" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${ceu}"/><stop offset="1" stop-color="${sol}" stop-opacity=".55"/></linearGradient></defs><rect width="${w}" height="${hz}" fill="url(#c)"/><circle cx="${w * 0.66}" cy="${hz - 10}" r="${w * 0.08}" fill="${sol}" opacity=".7"/>${luzes}<rect y="${hz}" width="${w}" height="${h - hz}" fill="${chao}"/><path d="M${w * 0.46} ${hz} L${w * 0.54} ${hz} L${w * 0.95} ${h} L${w * 0.05} ${h} Z" fill="#00000055"/><path d="M${w / 2} ${hz + 8} L${w / 2} ${h}" stroke="#ffd34d" stroke-width="${w * 0.012}" stroke-dasharray="${h * 0.05} ${h * 0.04}" opacity=".85"/><path d="M0 ${h * 0.78} Q${w / 2} ${h * 0.68} ${w} ${h * 0.78} L${w} ${h} L0 ${h} Z" fill="#07080c" opacity=".92"/><circle cx="${w * 0.3}" cy="${h * 0.9}" r="${w * 0.13}" fill="none" stroke="#2a2c38" stroke-width="${w * 0.03}"/></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
+// ------------------------------------------------------------------ sistema e config
+const sistema: Sistema = {
+  versao: '0.9.0',
+  simulacao: false,
+  credencial_ok: true,
+  encoder: 'h264_amf',
+  armazenamento: [
+    { nome: 'C:', livre_gb: 86.4, total_gb: 465.6 },
+    { nome: 'D:', livre_gb: 612.0, total_gb: 931.5 },
+  ],
+  ocupado_gb_dados: 38.7,
+}
+
+let config: Config = {
+  tem_chave: true,
+  modelo_claude: 'claude-opus-5-5',
+  esforco: 'high',
+  whisper_modelo: 'large-v3-turbo',
+  whisper_threads: 0,
+  cortes_por_lote: 5,
+  cortes_longos: 2,
+  duracao_longa_min: 62,
+  horarios: ['09:00', '12:00', '15:00', '18:00', '21:00'],
+  nome_canal: 'SEU CANAL',
+  arroba: '@seucanal',
+  marca_dagua: 'SEU CANAL',
+  hashtags: '#motoristadeaplicativo #uber #99pop #humor #fyp',
+  cor_destaque: '#FFE14D',
+  usar_tela_final: true,
+  desfocar_padrao: false,
+  tirar_pausas: true,
+  pausa_max_cortes: 0.6,
+  pausa_max_edicao: 0.9,
+  duracao_edicao_min: 8,
+  duracao_edicao_max: 15,
+  limpar_audio: true,
+  legendas_edicao: true,
+  critico_editorial: true,
+  critico_visual: true,
+  encoder: 'auto',
+  fps_saida: 'auto',
+}
+
+let regras = `# Regras do canal
+
+- Cada lote tem 5 cortes; pelo menos 2 passam de 1 minuto (com a tela final, mínimo de 65 s).
+- Nunca encher linguiça para chegar a 1 minuto: se a história não sustenta, não é corte longo.
+- Começar no meio da ação. Os primeiros 2 segundos têm que prender.
+- Evitar música alta tocando no carro e qualquer transmissão com direitos (futebol, novela, rádio).
+- Nas novelinhas encenadas, não desfocar ninguém.
+- Os cortes mais fortes e os longos vão para 18h e 21h.
+`
+
+// ------------------------------------------------------------------ aparência
+const aparenciaPadrao: Aparencia = {
+  estilo: 'padrao',
+  titulo: {
+    mostrar: true, fonte: 'Inter Black', cor: '#FFFFFF', tamanho_pct: 100, largura_max_pct: 86,
+    fundo: { mostrar: true, cor: '#E5243B', opacidade_pct: 100 }, espacamento_pct: 100, pos_x_pct: 50, pos_y_pct: 14,
+  },
+  legenda: {
+    fonte: 'Inter Black', cor: '#FFFFFF', cor_destaque: '#FFE14D', tamanho_pct: 100, contorno: true,
+    pos_y_pct: 70, max_palavras: 3,
+  },
+  identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
+  marca_dagua: { mostrar: true, texto: 'SEU CANAL' },
+  memes: { emojis: true, zoom: true },
+}
+let aparencia: Aparencia = structuredClone(aparenciaPadrao)
+
+function estilo(id: string, nome: string, cores: [string, string], mudar: (a: Aparencia) => void): EstiloPronto {
+  const a = structuredClone(aparenciaPadrao)
+  a.estilo = id
+  mudar(a)
+  return { id, nome, cores, aparencia: a }
+}
+const estilos: EstiloPronto[] = [
+  estilo('padrao', 'Padrão', ['#E5243B', '#FFE14D'], () => {}),
+  estilo('neon', 'Neon', ['#00E5FF', '#FF3DF2'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#0A0A1F', opacidade_pct: 80 }
+    a.titulo.cor = '#00E5FF'
+    a.legenda.cor_destaque = '#FF3DF2'
+  }),
+  estilo('minimal', 'Minimal', ['#FFFFFF', '#111111'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#FFFFFF', opacidade_pct: 100 }
+    a.titulo.cor = '#111111'
+    a.titulo.fonte = 'Inter Bold'
+    a.legenda.cor_destaque = '#FFFFFF'
+    a.legenda.fonte = 'Inter Bold'
+    a.memes = { emojis: false, zoom: false }
+  }),
+  estilo('podcast', 'Podcast', ['#1C1C1C', '#FFB020'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#1C1C1C', opacidade_pct: 90 }
+    a.titulo.cor = '#FFB020'
+    a.legenda.cor_destaque = '#FFB020'
+    a.legenda.pos_y_pct = 80
+    a.legenda.max_palavras = 5
+  }),
+  estilo('gamer', 'Gamer', ['#7CFF4D', '#7C5CFF'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#7C5CFF', opacidade_pct: 100 }
+    a.legenda.cor_destaque = '#7CFF4D'
+    a.legenda.tamanho_pct = 115
+  }),
+]
+
+// ------------------------------------------------------------------ lotes
+const tr = (video: string, inicio: number, fim: number, capitulo?: string) => ({ video, inicio, fim, capitulo })
+const durDe = (ts: { inicio: number; fim: number }[]) => ts.reduce((s, t) => s + t.fim - t.inicio, 0)
+
+function corte(p: Partial<Corte> & Pick<Corte, 'id' | 'titulo_gancho' | 'trechos' | 'forca'>): Corte {
+  const dur = durDe(p.trechos)
+  return {
+    aprovado: true, ganchos_alternativos: [], descricao: '', motivo: '', nota_gancho: 70, nota_arco: 70,
+    nota_emocao: 70, nota_autonomia: 70, longo: false, horario: '09:00', modo: 'auto', desfocar: false,
+    tirar_pausas: true, formato: 'vertical', duracao: dur, duracao_estimada: +(dur * 0.92).toFixed(1),
+    etiquetas: [], critica: null, previa_url: null, previa_estado: 'pronta', ...p,
+  }
+}
+
+function cortesSexta(): Corte[] {
+  return [
+    corte({
+      id: 'C1', forca: 92, longo: true, horario: '21:00', titulo_gancho: 'Ela jurou que eu era o ex dela 😳',
+      ganchos_alternativos: ['A passageira me confundiu com o ex', 'Corrida com plot twist no final', 'Nunca fui tão acusado na vida'],
+      descricao: 'A passageira entrou no carro certa de que eu era o ex-namorado dela. O final ninguém esperava 😂',
+      motivo: 'História completa com começo, confusão e virada; risada forte dos dois no final.',
+      nota_gancho: 94, nota_arco: 90, nota_emocao: 95, nota_autonomia: 88,
+      trechos: [tr('V1', 72.4, 118.9), tr('V1', 124.2, 156.0)],
+      etiquetas: ['Risadas · pico de áudio', 'Virada no final'],
+      critica: { veredito: 'aprovar', nota: 91, problemas: [] }, emojis: [{ t: 31, emoji: '😳' }, { t: 70, emoji: '😂' }],
+    }),
+    corte({
+      id: 'C2', forca: 84, longo: true, horario: '18:00', titulo_gancho: 'Pediu pra parar no drive-thru… às 3 da manhã',
+      ganchos_alternativos: ['O passageiro mais faminto da madrugada', 'Drive-thru de madrugada deu ruim'],
+      descricao: 'Corrida de madrugada, passageiro com fome e um drive-thru fechando. Deu tudo errado do jeito certo 🍔',
+      motivo: 'Diálogo rápido, bom ritmo; a atendente do drive-thru entra na conversa.',
+      nota_gancho: 82, nota_arco: 86, nota_emocao: 80, nota_autonomia: 85,
+      trechos: [tr('V1', 402.0, 471.5)],
+      etiquetas: ['Densidade de fala', 'Risadas · pico de áudio'],
+      critica: { veredito: 'aprovar', nota: 84, problemas: [] },
+    }),
+    corte({
+      id: 'C3', forca: 77, horario: '15:00', titulo_gancho: 'A corrida mais curta da minha vida: 200 metros',
+      ganchos_alternativos: ['Chamou o Uber pra atravessar a rua', 'R$ 7,90 por 200 metros'],
+      descricao: 'Ele chamou corrida pra atravessar a avenida. E ainda pediu pra eu esperar 🤡',
+      motivo: 'Situação absurda que se entende em 3 segundos.',
+      nota_gancho: 88, nota_arco: 66, nota_emocao: 72, nota_autonomia: 90,
+      trechos: [tr('V1', 905.3, 939.8)],
+      etiquetas: ['Palavras-chave · ênfase'],
+      critica: { veredito: 'ajustar', nota: 74, problemas: ['O começo demora 3 s para engrenar; o crítico adiantou o início.'] },
+    }),
+    corte({
+      id: 'C4', forca: 63, horario: '12:00', titulo_gancho: 'Quando o GPS manda você entrar no rio',
+      ganchos_alternativos: ['Confia no GPS, disseram', 'O GPS quer me ver nadando'],
+      descricao: 'O aplicativo jurou que tinha uma ponte ali. Não tinha 🌊',
+      motivo: 'Boa reação, mas depende de ver a tela do celular por alguns segundos.',
+      nota_gancho: 70, nota_arco: 58, nota_emocao: 64, nota_autonomia: 60,
+      trechos: [tr('V2', 210.0, 251.2)], modo: 'cinema',
+      etiquetas: ['Pico de áudio'],
+      critica: { veredito: 'aprovar', nota: 66, problemas: [] },
+    }),
+    corte({
+      id: 'C5', forca: 48, longo: true, horario: '09:00', aprovado: false,
+      titulo_gancho: 'A avaliação 5 estrelas mais suada do mês',
+      ganchos_alternativos: ['Fiz de tudo por essas 5 estrelas'],
+      descricao: 'Ar no máximo, bala, água e playlist personalizada. Valeu a pena? ⭐',
+      motivo: 'Tem bons momentos, mas a história se arrasta no meio.',
+      nota_gancho: 52, nota_arco: 44, nota_emocao: 50, nota_autonomia: 46,
+      trechos: [tr('V2', 540.0, 576.0), tr('V2', 590.0, 618.0)], duracao_estimada: 57.2,
+      etiquetas: ['Densidade de fala'], previa_estado: null,
+      critica: { veredito: 'rejeitar', nota: 41, problemas: ['Depende da corrida anterior para fazer sentido.', 'Fica abaixo de 1 min depois de tirar as pausas.'] },
+    }),
+  ]
+}
+
+function edicaoVlog(): Edicao {
+  const caps: [string, [number, number][]][] = [
+    ['Abertura', [[12, 41]]],
+    ['Primeira corrida: aeroporto', [[95, 182], [190, 260], [301, 355]]],
+    ['Hora do almoço no carro', [[610, 668], [690, 742]]],
+    ['O passageiro filósofo', [[1020, 1111], [1125, 1209], [1230, 1302]]],
+    ['Chuva e trânsito', [[1540, 1601], [1622, 1700]]],
+    ['Fechamento do dia', [[2101, 2160]]],
+  ]
+  const trechos = caps.flatMap(([c, ts]) => ts.map(([a, b]) => tr('V1', a, b, c)))
+  const d = durDe(trechos)
+  return {
+    id: 'E1',
+    titulos: [
+      'UM DIA INTEIRO COMO MOTORISTA DE APLICATIVO (deu tudo errado)',
+      'Quanto ganhei em 12 horas rodando de Uber',
+      'O passageiro que mudou meu dia',
+    ],
+    titulo: 'UM DIA INTEIRO COMO MOTORISTA DE APLICATIVO (deu tudo errado)',
+    descricao: 'Acompanhe um dia completo rodando de aplicativo: aeroporto, almoço no carro, um passageiro filósofo e muita chuva no fim da tarde.\n\nDeixe nos comentários a corrida mais estranha que você já fez!',
+    formato: 'horizontal', legendas: true, tirar_pausas: true, desfocar: false, modo: 'auto', trechos,
+    duracao: d, duracao_estimada: +(d * 0.88).toFixed(1), previa_url: null, previa_estado: 'pronta',
+    momento_thumbnail: { video: 'V1', inicio: 1060, fim: 1064 },
+  }
+}
+
+interface LoteMock extends Lote {
+  _inicio?: number
+  _renderAte?: number
+  _fimAnalise?: number
+}
+
+const videosSexta = [
+  { id: 'V1', nome: 'GOPR0142.MP4', duracao: 1843.2, vertical: false, url: '', miniatura_url: miniatura(1, false) },
+  { id: 'V2', nome: 'GOPR0143.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false) },
+]
+
+function prontoDe(c: Corte, seed: number, extra: Partial<Pronto> = {}): Pronto {
+  const hashtags = config.hashtags
+  return {
+    item_id: c.id, arquivo: `${c.horario.replace(':', 'h')}_${c.id}.mp4`, url: '', duracao: c.duracao_estimada + 3.5,
+    titulo: c.titulo_gancho, horario: c.horario, descricao: c.descricao, hashtags,
+    legenda_completa: `${c.titulo_gancho}\n\n${c.descricao}\n\n${hashtags}`,
+    qualidade: { tecnico: [], visual: { nota: 80 + (seed % 15), aprovado: true, problemas: [] } }, postado: false,
+    miniatura_url: miniatura(seed), ...extra,
+  }
+}
+
+function cortesNovelinha(): Corte[] {
+  const base = cortesSexta()
+  const t = [
+    ['Passageira esqueceu o bebê… reborn 👶', '21:00', 'C1'],
+    ['Ele entrou no carro errado e não quis sair', '18:00', 'C2'],
+    ['Pagou a corrida com um bilhete de rifa', '15:00', 'C3'],
+    ['A mãe dela ligou no meio da corrida', '12:00', 'C4'],
+    ['Quando o passageiro é mais motorista que você', '09:00', 'C5'],
+  ]
+  return base.map((c, i) => ({ ...c, titulo_gancho: t[i][0], horario: t[i][1], aprovado: true, critica: { veredito: 'aprovar', nota: 85 - i * 4, problemas: [] } }))
+}
+
+const lotes: LoteMock[] = [
+  {
+    id: '2026-12-13_101500_corridas_sexta', nome: 'Corridas de sexta à noite', criado: AGORA - 2 * H, modo: 'cortes',
+    formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
+    log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
+    opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
+  },
+  {
+    id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
+    formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Transcrevendo GOPR0150.MP4 — 12:40 de 37:12',
+    erro: null, log_final: null,
+    videos: [{ id: 'V1', nome: 'GOPR0150.MP4', duracao: 2232, vertical: false, url: '', miniatura_url: miniatura(3, false) }],
+    plano: null, prontos: [], _inicio: 0, opcoes: { quantidade: 5, qualidade: '1080p' },
+  },
+  {
+    id: '2026-12-12_091000_novelinha_bebe', nome: 'Novelinha do bebê reborn', criado: AGORA - 27 * H, modo: 'cortes',
+    formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '5 vídeos prontos', erro: null, log_final: null,
+    videos: [{ id: 'V1', nome: 'novelinha_take3.mp4', duracao: 1210, vertical: true, url: '', miniatura_url: miniatura(2) }],
+    plano: { modo: 'cortes', cortes: cortesNovelinha() },
+    prontos: [],
+    opcoes: { quantidade: 5, qualidade: '1080p' },
+  },
+  {
+    id: '2026-12-11_200000_vlog_semana', nome: 'Vlog: um dia inteiro rodando', criado: AGORA - 46 * H, modo: 'edicao',
+    formato: 'horizontal', etapa: 'revisao', progresso: 1, mensagem: 'Roteiro pronto para revisar', erro: null,
+    log_final: null,
+    videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
+    plano: { modo: 'edicao', edicao: edicaoVlog() }, prontos: [], opcoes: { qualidade: '1080p' },
+  },
+  {
+    id: '2026-12-10_183000_domingo_chuva', nome: 'Domingo de chuva', criado: AGORA - 3.2 * H, modo: 'cortes',
+    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Renderizando corte 2 de 5 — legendas',
+    erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
+    opcoes: { quantidade: 5, qualidade: '1080p' },
+  },
+  {
+    id: '2026-12-09_120000_link_drive', nome: 'Pasta do Drive (terça)', criado: AGORA - 4 * 24 * H, modo: 'cortes',
+    formato: 'vertical', etapa: 'erro', progresso: 0.1, mensagem: 'Não consegui baixar os vídeos', erro:
+      'A pasta do Google Drive está privada. Abra o compartilhamento da pasta e escolha "Qualquer pessoa com o link".',
+    log_final: 'gdown: Access denied\nCannot retrieve the public link of the file.', videos: [], plano: null, prontos: [],
+  },
+]
+// Novelinha: prontos a partir dos cortes
+{
+  const nov = lotes[2]
+  const cs = (nov.plano as { cortes: Corte[] }).cortes
+  nov.prontos = cs.map((c, i) =>
+    prontoDe(c, i + 2, i === 1
+      ? { postado: true }
+      : i === 3
+        ? { qualidade: { tecnico: ['Silêncio longo em 00:41 (2,3 s)'], visual: { nota: 68, aprovado: true, problemas: ['Rosto cortado na borda entre 00:12 e 00:15'] } } }
+        : i === 0 ? { postado: true } : {}),
+  )
+}
+
+const ANDAMENTO = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
+
+function atualizarSimulacao() {
+  for (const l of lotes) {
+    if (l._inicio !== undefined && l.etapa !== 'revisao' && l.etapa !== 'pronto') {
+      const seq: [string, string][] = [
+        ['baixando', 'Baixando os vídeos'], ['transcrevendo', 'Transcrevendo GOPR0150.MP4'],
+        ['escolhendo', 'O Claude está escolhendo os melhores momentos'], ['criticando', 'O crítico está revisando as sugestões'],
+        ['previas', 'Gerando prévias dos cortes'],
+      ]
+      const passo = 25
+      const t = segundos() - l._inicio + 30
+      const idx = Math.min(seq.length - 1, Math.floor(t / passo))
+      const fim = l._fimAnalise
+      if (fim !== undefined && segundos() > fim) {
+        l.etapa = 'revisao'
+        l.progresso = 1
+        l.mensagem = '5 sugestões prontas para revisar'
+        l.plano = { modo: 'cortes', cortes: cortesSexta() }
+        l.videos = videosSexta
+        continue
+      }
+      l.etapa = seq[idx][0] as Lote['etapa']
+      l.progresso = Math.min(0.97, (idx + (t % passo) / passo) / seq.length)
+      const sub = Math.round(((t % passo) / passo) * 100)
+      l.mensagem = `${seq[idx][1]} — ${sub}%\n[${new Date().toLocaleTimeString('pt-BR')}] ${seq[idx][1].toLowerCase()} (${sub}%)`
+    }
+    if (l._renderAte !== undefined && l.etapa === 'renderizando') {
+      const falta = l._renderAte - segundos()
+      if (falta <= 0) {
+        l.etapa = 'pronto'
+        l.progresso = 1
+        l.mensagem = 'Vídeos prontos'
+        if (l.plano?.modo === 'cortes') l.prontos = l.plano.cortes.filter((c) => c.aprovado).map((c, i) => prontoDe(c, i))
+        else if (l.plano?.modo === 'edicao') {
+          const e = l.plano.edicao
+          l.prontos = [{
+            item_id: e.id, arquivo: 'edicao_completa.mp4', url: '', duracao: e.duracao_estimada, titulo: e.titulo,
+            horario: '', descricao: e.descricao, hashtags: config.hashtags,
+            legenda_completa: `${e.titulo}\n\n${e.descricao}`, postado: false, miniatura_url: miniatura(5, false),
+            qualidade: { tecnico: [], visual: { nota: 86, aprovado: true, problemas: [] } },
+          }]
+        }
+        delete l._renderAte
+      } else {
+        l.progresso = 1 - falta / 12
+        const n = l.plano?.modo === 'cortes' ? l.plano.cortes.filter((c) => c.aprovado).length : 1
+        l.mensagem = `Renderizando ${Math.min(n, 1 + Math.floor(l.progresso * n))} de ${n}`
+      }
+    }
+    if (l.plano?.modo === 'cortes') {
+      for (const c of l.plano.cortes) {
+        const fim = (c as Corte & { _previaAte?: number })._previaAte
+        if (c.previa_estado === 'gerando' && fim !== undefined && segundos() > fim) c.previa_estado = 'pronta'
+      }
+    }
+  }
+}
+
+function resumo(l: LoteMock): LoteResumo {
+  const cs = l.plano?.modo === 'cortes' ? l.plano.cortes : []
+  return {
+    id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
+    mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
+    n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
+    miniatura_url: l.videos[0]?.miniatura_url ?? null,
+  }
+}
+
+function publico(l: LoteMock): Lote {
+  const { _inicio, _renderAte, _fimAnalise, ...resto } = l
+  void _inicio; void _renderAte; void _fimAnalise
+  return structuredClone(resto)
+}
+
+function linhaDoTempo(loteId: string, video: string, nBarras: number): LinhaDoTempo {
+  const l = lotes.find((x) => x.id === loteId)
+  const v = l?.videos.find((x) => x.id === video)
+  const duracao = v?.duracao ?? 1200
+  const r = rng(duracao * 13 + video.charCodeAt(1))
+  const reacoes: [number, number][] = []
+  const cortes = l?.plano?.modo === 'cortes' ? l.plano.cortes : []
+  for (const c of cortes) for (const t of c.trechos) if (t.video === video) reacoes.push([t.fim - 9, t.fim - 4])
+  for (let i = 0; i < 6; i++) {
+    const a = r() * duracao
+    reacoes.push([a, a + 2 + r() * 4])
+  }
+  const barras: number[] = []
+  let base = 0.3
+  for (let i = 0; i < nBarras; i++) {
+    const t = (i / nBarras) * duracao
+    base = Math.max(0.08, Math.min(0.7, base + (r() - 0.5) * 0.12))
+    const pico = reacoes.some(([a, b]) => t >= a - 2 && t <= b + 2) ? 0.35 + r() * 0.3 : 0
+    barras.push(Math.min(1, base * (0.6 + r() * 0.5) + pico))
+  }
+  const fala: [number, number][] = []
+  for (let t = 0; t < duracao; ) {
+    const d = 5 + r() * 40
+    fala.push([t, Math.min(duracao, t + d)])
+    t += d + 2 + r() * 15
+  }
+  return { duracao, barras, reacoes, fala }
+}
+
+// ------------------------------------------------------------------ biblioteca
+const antigos: CorteBiblioteca[] = [
+  'Passageiro pediu pra eu cantar parabéns pra mãe dele', 'O cachorro que avaliou a corrida', 'Corrida de R$ 4 até o outro lado da cidade',
+  'Ela perguntou se o carro era meu mesmo', 'Fiquei preso no lava-rápido com passageiro', 'O troco mais caro da história',
+].map((titulo, i) => ({
+  lote: '2026-12-05_090000_semana_passada', item_id: `C${i + 1}`, titulo, url: '', miniatura_url: miniatura(i + 7),
+  duracao: [38, 71, 29, 66, 44, 52][i], formato: 'vertical' as const, criado: AGORA - (8 + i) * 24 * H,
+  horario: config.horarios[i % 5], postado: i !== 4, descricao: 'Mais uma do dia a dia de motorista 🚗', hashtags: config.hashtags,
+  legenda_completa: `${titulo}\n\nMais uma do dia a dia de motorista 🚗\n\n${config.hashtags}`, nota_visual: 70 + i * 4,
+  modo: 'cortes' as const, lote_nome: 'Semana passada',
+}))
+
+function biblioteca(): CorteBiblioteca[] {
+  const lista: CorteBiblioteca[] = []
+  for (const l of lotes)
+    for (const p of l.prontos)
+      lista.push({
+        lote: l.id, item_id: p.item_id, titulo: p.titulo, url: p.url, miniatura_url: p.miniatura_url ?? null,
+        duracao: p.duracao, formato: l.formato, criado: l.criado, horario: p.horario, postado: p.postado,
+        descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
+        nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome,
+      })
+  lista.push({
+    lote: '2026-12-01_080000_vlog_novembro', item_id: 'E1', titulo: 'Rodei 300 km num dia só: valeu a pena?',
+    url: '', miniatura_url: miniatura(9, false), duracao: 742, formato: 'horizontal', criado: AGORA - 12 * 24 * H, horario: '',
+    postado: true, descricao: 'Um dia inteiro na estrada.', hashtags: config.hashtags, legenda_completa: 'Rodei 300 km num dia só',
+    nota_visual: 88, modo: 'edicao', lote_nome: 'Vlog de novembro',
+  })
+  return lista.concat(antigos)
+}
+
+// ------------------------------------------------------------------ downloads
+const downloads: (Download & { _inicio?: number })[] = [
+  {
+    id: 'd1', url: 'https://www.youtube.com/watch?v=x8Kq2mZt0aQ', plataforma: 'youtube', titulo: 'Corrida inteira — madrugada em SP',
+    progresso: 0.42, velocidade: '8,4 MB/s', eta: '1 min 12 s', estado: 'baixando', erro: null, arquivo: null, duracao: 1520,
+    miniatura_url: miniatura(10, false), criado: AGORA - 120, _inicio: 0,
+  },
+  {
+    id: 'd2', url: 'https://drive.google.com/file/d/1aB9xQ/view', plataforma: 'drive', titulo: 'GOPR0151.MP4',
+    progresso: 0, velocidade: null, eta: null, estado: 'na_fila', erro: null, arquivo: null, duracao: null,
+    miniatura_url: null, criado: AGORA - 60,
+  },
+  {
+    id: 'd3', url: 'https://www.tiktok.com/@seucanal/video/7449', plataforma: 'tiktok', titulo: 'Passageiro do bebê reborn (versão do TikTok)',
+    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'C:\\EstudioDeCortes\\dados\\downloads\\bebe_reborn.mp4',
+    duracao: 64, miniatura_url: miniatura(2), criado: AGORA - 5 * H,
+  },
+  {
+    id: 'd4', url: 'https://www.youtube.com/watch?v=Pq7rA', plataforma: 'youtube', titulo: 'Live de sábado — parte 1',
+    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'C:\\EstudioDeCortes\\dados\\downloads\\live_sabado_1.mp4',
+    duracao: 3610, miniatura_url: miniatura(11, false), criado: AGORA - 26 * H,
+  },
+  {
+    id: 'd5', url: 'https://www.instagram.com/reel/Cx0', plataforma: 'instagram', titulo: 'Reel privado',
+    progresso: 0, velocidade: null, eta: null, estado: 'erro', erro: 'Esse reel é de uma conta privada. Baixe pelo celular e envie o arquivo.',
+    arquivo: null, duracao: null, miniatura_url: null, criado: AGORA - 30 * H,
+  },
+]
+
+function detectar(url: string): Plataforma {
+  const u = url.toLowerCase()
+  if (/youtu\.?be/.test(u)) return 'youtube'
+  if (u.includes('tiktok')) return 'tiktok'
+  if (u.includes('instagram')) return 'instagram'
+  if (u.includes('twitch')) return 'twitch'
+  if (u.includes('kick.com')) return 'kick'
+  if (u.includes('drive.google')) return 'drive'
+  return 'outro'
+}
+
+function atualizarDownloads() {
+  for (const d of downloads) {
+    if (d.estado === 'baixando' && d._inicio !== undefined) {
+      d.progresso = Math.min(1, 0.42 + (segundos() - d._inicio) / 40)
+      const resta = Math.max(0, Math.round((1 - d.progresso) * 40))
+      d.eta = `${resta} s`
+      if (d.progresso >= 1) {
+        d.estado = 'pronto'
+        d.arquivo = `C:\\EstudioDeCortes\\dados\\downloads\\${d.id}.mp4`
+        d.velocidade = null
+        d.eta = null
+        const prox = downloads.find((x) => x.estado === 'na_fila')
+        if (prox) {
+          prox.estado = 'baixando'
+          prox._inicio = segundos() + 16.8 // começa em 42% na fórmula
+          prox.velocidade = '5,1 MB/s'
+        }
+      }
+    }
+  }
+}
+
+// ------------------------------------------------------------------ referências
+const referencias: Referencia[] = [
+  {
+    id: 'r1', nome: 'Canal de motorista com humor', links: ['https://www.youtube.com/@exemplomotorista'], ativa: true,
+    resumo: 'Cortes de 35 a 75 s, começo direto na fala mais engraçada, legendas grandes com 2–3 palavras, zoom nas reações.',
+    guia: `## Ritmo
+- Corte seco a cada 2–3 s; nenhum silêncio acima de meio segundo.
+- O corte começa na frase mais forte da história e volta para explicar depois.
+
+## Legendas
+- 2 a 3 palavras por vez, palavra ativa em amarelo.
+
+## Ganchos
+- Título curto em caixa vermelha, no máximo 8 palavras, sempre com uma pergunta ou exagero.
+
+## Memes
+- Zoom rápido (punch-in) só nas risadas; emoji de reação em no máximo 2 momentos.`,
+    videos: [
+      { titulo: 'Passageiro tentou pagar com pix agendado', duracao_total_s: 58, cortes_por_minuto: 24, palavras_por_minuto: 182 },
+      { titulo: 'A corrida que virou mudança', duracao_total_s: 71, cortes_por_minuto: 21, palavras_por_minuto: 170 },
+      { titulo: 'Ela pediu pra eu fingir ser o namorado', duracao_total_s: 46, cortes_por_minuto: 27, palavras_por_minuto: 195 },
+    ],
+    status: { etapa: 'pronto', mensagem: 'Guia pronto · 3 vídeos analisados', erro: null },
+  },
+  {
+    id: 'r2', nome: 'Novelinhas de carro', links: ['https://www.tiktok.com/@exemplonovelinha', 'https://www.tiktok.com/@outroperfil'],
+    ativa: false, resumo: '', guia: '', videos: [],
+    status: { etapa: 'analisando', mensagem: 'Baixando amostra (2 de 6 vídeos)', erro: null },
+  },
+]
+
+// ------------------------------------------------------------------ roteador
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+export async function responderMock(metodo: string, caminho: string, corpo?: unknown): Promise<unknown> {
+  await espera(120 + Math.random() * 180)
+  atualizarSimulacao()
+  atualizarDownloads()
+  const [rota, qs] = caminho.split('?')
+  const params = new URLSearchParams(qs || '')
+  const m = (re: RegExp) => rota.match(re)
+  const achar = (id: string) => {
+    const l = lotes.find((x) => x.id === decodeURIComponent(id))
+    if (!l) throw new ErroApi(404, 'Lote não encontrado.')
+    return l
+  }
+  let r: RegExpMatchArray | null
+
+  if (rota === '/api/sistema') return structuredClone(sistema)
+  if (rota === '/api/atividade') {
+    const trabalhos: Trabalho[] = []
+    for (const l of lotes) {
+      if (l.etapa === 'renderizando') {
+        const n = l.plano?.modo === 'cortes' ? l.plano.cortes.filter((c) => c.aprovado).length : 1
+        trabalhos.push({ tipo: 'renderizacao', lote: l.id, titulo: l.nome, progresso: l.progresso, mensagem: l.mensagem,
+          atual: Math.min(n, 1 + Math.floor(l.progresso * n)), total: n })
+      } else if (ANDAMENTO.includes(l.etapa))
+        trabalhos.push({ tipo: 'analise', lote: l.id, titulo: l.nome, progresso: l.progresso, mensagem: l.mensagem.split('\n')[0] })
+    }
+    for (const d of downloads) if (d.estado === 'baixando')
+      trabalhos.push({ tipo: 'download', titulo: d.titulo, progresso: d.progresso, mensagem: d.velocidade ?? '' })
+    const a: Atividade = { trabalhos, aguardando_revisao: lotes.filter((l) => l.etapa === 'revisao').length, n_cortes: biblioteca().length }
+    return a
+  }
+  if (rota === '/api/config') {
+    if (metodo === 'PUT') {
+      const c = corpo as Partial<Config>
+      const { anthropic_api_key, ...resto } = c
+      config = { ...config, ...resto }
+      if (anthropic_api_key === '-') config.tem_chave = false
+      else if (anthropic_api_key) config.tem_chave = true
+      sistema.credencial_ok = config.tem_chave
+    }
+    return structuredClone(config)
+  }
+  if (rota === '/api/regras') {
+    if (metodo === 'PUT') regras = (corpo as { texto: string }).texto
+    return { texto: regras }
+  }
+  if (rota === '/api/aparencia') {
+    if (metodo === 'PUT') aparencia = structuredClone(corpo as Aparencia)
+    return structuredClone(aparencia)
+  }
+  if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
+
+  if (rota === '/api/lotes' && metodo === 'GET') return [...lotes].sort((a, b) => b.criado - a.criado).map(resumo)
+  if (rota === '/api/lotes' && metodo === 'POST') {
+    const n = corpo as NovoLote
+    if (!n.links.length && !n.caminhos.length) throw new ErroApi(422, 'Escolha pelo menos um vídeo, link ou pasta.')
+    const agora = new Date()
+    const id = `${agora.toISOString().slice(0, 10)}_${agora.toTimeString().slice(0, 8).replace(/:/g, '')}_novo`
+    lotes.push({
+      id, nome: n.nome || `Lote de ${agora.toLocaleDateString('pt-BR')}`, criado: Date.now() / 1000, modo: n.modo,
+      formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
+      videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
+    })
+    return { id }
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)$/))) {
+    const l = achar(r[1])
+    if (metodo === 'DELETE') {
+      lotes.splice(lotes.indexOf(l), 1)
+      return null
+    }
+    return publico(l)
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/plano$/))) {
+    const l = achar(r[1])
+    if (ANDAMENTO.includes(l.etapa)) throw new ErroApi(409, 'O lote está sendo processado agora; espere terminar para editar.')
+    const p = structuredClone(corpo as Plano)
+    if (p.modo === 'cortes')
+      for (const c of p.cortes) {
+        c.duracao = durDe(c.trechos)
+        c.duracao_estimada = +(c.duracao * (c.tirar_pausas ? 0.92 : 1)).toFixed(1)
+      }
+    else {
+      p.edicao.duracao = durDe(p.edicao.trechos)
+      p.edicao.duracao_estimada = +(p.edicao.duracao * (p.edicao.tirar_pausas ? 0.88 : 1)).toFixed(1)
+    }
+    l.plano = p
+    return null
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/renderizar$/))) {
+    const l = achar(r[1])
+    l.etapa = 'renderizando'
+    l.progresso = 0
+    l._renderAte = segundos() + 12
+    return null
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/reanalisar$/))) {
+    const l = achar(r[1])
+    l.etapa = 'na_fila'
+    l.erro = null
+    l._inicio = segundos() - 30
+    l._fimAnalise = segundos() + 40
+    return null
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/previa\/([^/]+)$/))) {
+    const l = achar(r[1])
+    if (l.plano?.modo === 'cortes') {
+      const c = l.plano.cortes.find((x) => x.id === r![2]) as (Corte & { _previaAte?: number }) | undefined
+      if (c) {
+        c.previa_estado = 'gerando'
+        c._previaAte = segundos() + 4
+      }
+    } else if (l.plano?.modo === 'edicao') l.plano.edicao.previa_estado = 'pronta'
+    return null
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/linha_do_tempo\/([^/]+)$/)))
+    return linhaDoTempo(decodeURIComponent(r[1]), r[2], Number(params.get('barras') || 400))
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/transcricao\/([^/]+)$/)))
+    return { segmentos: [{ ini: 0, fim: 4, texto: 'Boa noite, tudo bem? Pode entrar.' }] }
+
+  if (rota === '/api/cortes') {
+    let lista = biblioteca()
+    const busca = (params.get('busca') || '').toLowerCase()
+    const filtro = params.get('filtro') || 'todos'
+    if (busca) lista = lista.filter((c) => (c.titulo + c.hashtags + c.descricao).toLowerCase().includes(busca))
+    if (filtro !== 'todos') lista = lista.filter((c) => (filtro === 'edicao' ? c.modo === 'edicao' : c.modo !== 'edicao'))
+    if (params.get('ordem') === 'nota') lista.sort((a, b) => (b.nota_visual ?? 0) - (a.nota_visual ?? 0))
+    else lista.sort((a, b) => b.criado - a.criado)
+    return lista
+  }
+  if ((r = m(/^\/api\/cortes\/([^/]+)\/([^/]+)$/))) {
+    const d = corpo as Partial<Pronto>
+    const l = lotes.find((x) => x.id === decodeURIComponent(r![1]))
+    const p = l?.prontos.find((x) => x.item_id === r![2])
+    if (p) Object.assign(p, d)
+    else {
+      const a = antigos.find((x) => x.lote === decodeURIComponent(r![1]) && x.item_id === r![2])
+      if (a) Object.assign(a, d)
+    }
+    return null
+  }
+
+  if (rota === '/api/downloads' && metodo === 'GET') return downloads.map(({ _inicio, ...d }) => (void _inicio, { ...d }))
+  if (rota === '/api/downloads' && metodo === 'POST') {
+    const b = corpo as { url: string }
+    if (!/^https?:\/\//.test(b.url)) throw new ErroApi(422, 'Esse link não parece válido. Ele precisa começar com https://')
+    const id = `d${downloads.length + 1}${Math.round(Math.random() * 999)}`
+    const ocupado = downloads.some((d) => d.estado === 'baixando')
+    downloads.unshift({
+      id, url: b.url, plataforma: detectar(b.url), titulo: 'Buscando informações do vídeo…', progresso: 0,
+      velocidade: ocupado ? null : '6,2 MB/s', eta: null, estado: ocupado ? 'na_fila' : 'baixando', erro: null,
+      arquivo: null, duracao: null, miniatura_url: miniatura(downloads.length + 12, false), criado: Date.now() / 1000,
+      _inicio: ocupado ? undefined : segundos() + 16.8,
+    })
+    return { id }
+  }
+  if ((r = m(/^\/api\/downloads\/([^/]+)$/))) {
+    const i = downloads.findIndex((d) => d.id === r![1])
+    if (i >= 0) downloads.splice(i, 1)
+    return null
+  }
+
+  if (rota === '/api/referencias' && metodo === 'GET') return structuredClone(referencias)
+  if (rota === '/api/referencias' && metodo === 'POST') {
+    const b = corpo as { nome: string; links: string[] }
+    const id = `r${referencias.length + 1}${Math.round(Math.random() * 99)}`
+    referencias.push({ id, nome: b.nome, links: b.links, ativa: true, guia: '', resumo: '', videos: [],
+      status: { etapa: 'analisando', mensagem: 'Na fila para análise', erro: null } })
+    return { id }
+  }
+  if ((r = m(/^\/api\/referencias\/([^/]+)(\/analisar)?$/))) {
+    const i = referencias.findIndex((x) => x.id === r![1])
+    if (i < 0) throw new ErroApi(404, 'Referência não encontrada.')
+    if (metodo === 'DELETE') referencias.splice(i, 1)
+    else if (r[2]) referencias[i].status = { etapa: 'analisando', mensagem: 'Analisando de novo…', erro: null }
+    else Object.assign(referencias[i], corpo as object)
+    return null
+  }
+  throw new ErroApi(404, `Rota de exemplo não existe: ${metodo} ${rota}`)
+}
+
+export function respostaUploadMock(rota: string, arquivo: File): unknown {
+  if (rota.includes('avatar')) {
+    const url = URL.createObjectURL(arquivo)
+    aparencia.identidade.avatar_url = url
+    return { avatar_url: url }
+  }
+  return { caminho: `C:\\EstudioDeCortes\\dados\\uploads\\${arquivo.name}`, nome: arquivo.name, tamanho: arquivo.size }
+}

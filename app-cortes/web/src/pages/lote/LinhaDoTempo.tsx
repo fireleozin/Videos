@@ -1,0 +1,141 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Minus, Plus } from 'lucide-react'
+import type { LinhaDoTempo as Dados } from '../../api/types'
+import { cx, mmss } from '../../lib/formato'
+import { BotaoIcone, Esqueleto } from '../../components/ui'
+
+export interface Faixa {
+  chave: string
+  rotulo: string
+  inicio: number
+  fim: number
+  selecionada?: boolean
+  apagada?: boolean
+  cor?: string
+}
+
+const ALTURA_BARRAS = 64
+
+/** Linha do tempo do vídeo original: intensidade do áudio, reações, fala e as faixas de cada corte. */
+export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carregando, legenda = true }: {
+  dados?: Dados
+  faixas: Faixa[]
+  atual: number
+  aoBuscar: (t: number) => void
+  aoEscolher?: (chave: string) => void
+  carregando?: boolean
+  legenda?: boolean
+}) {
+  const caixa = useRef<HTMLDivElement>(null)
+  const [largura, setLargura] = useState(600)
+  const [zoom, setZoom] = useState(1)
+  useEffect(() => {
+    const el = caixa.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setLargura(el.clientWidth))
+    ro.observe(el)
+    setLargura(el.clientWidth)
+    return () => ro.disconnect()
+  }, [])
+
+  const W = Math.max(200, largura * zoom)
+  const dur = dados?.duracao || 1
+  const x = (t: number) => (t / dur) * W
+
+  // passo das marcas de tempo conforme o zoom
+  const marcas = useMemo(() => {
+    const alvo = dur / ((W / 90) || 1)
+    const passos = [10, 15, 30, 60, 120, 300, 600, 900, 1800]
+    const p = passos.find((s) => s >= alvo) ?? 1800
+    const l: number[] = []
+    for (let t = 0; t <= dur; t += p) l.push(t)
+    return l
+  }, [dur, W])
+
+  // centraliza a faixa selecionada quando há zoom
+  useEffect(() => {
+    const sel = faixas.find((f) => f.selecionada)
+    if (sel && caixa.current && zoom > 1) caixa.current.scrollTo({ left: x(sel.inicio) - largura / 3, behavior: 'smooth' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faixas.find((f) => f.selecionada)?.chave, zoom])
+
+  if (carregando || !dados) return <Esqueleto className="h-[132px] w-full rounded-xl" />
+
+  const nb = dados.barras.length
+  const bw = W / nb
+  const dentro = (t: number) => faixas.find((f) => !f.apagada && t >= f.inicio && t <= f.fim)
+
+  function clicar(e: React.MouseEvent<SVGSVGElement>) {
+    const r = (e.currentTarget as SVGSVGElement).getBoundingClientRect()
+    aoBuscar(((e.clientX - r.left) / W) * dur)
+  }
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-between">
+        <div className="flex items-center gap-4 text-[12px] text-texto3">
+          {legenda && (
+            <>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-1 rounded-sm bg-texto3" />Volume da fala</span>
+              <span className="flex items-center gap-1.5"><span className="h-1 w-3 rounded-full bg-faixa" />Risadas e reações</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-3 rounded-sm bg-violeta" />Cortes</span>
+            </>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          <BotaoIcone icone={Minus} rotulo="Diminuir zoom" disabled={zoom <= 1} onClick={() => setZoom((z) => Math.max(1, z / 2))} className="h-7 w-7" />
+          <span className="num w-8 text-center text-[12px] text-texto2">{zoom}×</span>
+          <BotaoIcone icone={Plus} rotulo="Aumentar zoom" disabled={zoom >= 16} onClick={() => setZoom((z) => Math.min(16, z * 2))} className="h-7 w-7" />
+        </div>
+      </div>
+      <div ref={caixa} className="overflow-x-auto rounded-xl border border-linha bg-[#101118]">
+        <svg width={W} height={132} className="block cursor-crosshair select-none" onClick={clicar} role="img" aria-label="Linha do tempo do vídeo">
+          {/* faixas dos cortes (fundo) */}
+          {faixas.map((f) => (
+            <rect key={`bg-${f.chave}-${f.inicio}`} x={x(f.inicio)} y={20} width={Math.max(2, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8}
+              fill={f.cor ?? '#7C5CFF'} opacity={f.apagada ? 0.06 : f.selecionada ? 0.3 : 0.14} />
+          ))}
+          {/* barras de intensidade */}
+          {dados.barras.map((v, i) => {
+            const t = (i / nb) * dur
+            const f = dentro(t)
+            const h = Math.max(2, v * ALTURA_BARRAS)
+            return <rect key={i} x={i * bw + bw * 0.15} y={24 + ALTURA_BARRAS - h} width={Math.max(1, bw * 0.7)} height={h} rx={Math.min(1.5, bw / 3)}
+              fill={f ? (f.cor ?? (f.selecionada ? '#B9A8FF' : '#8E74FF')) : '#4A4C60'} />
+          })}
+          {/* reações */}
+          {dados.reacoes.map(([a, b], i) => (
+            <rect key={`r${i}`} x={x(a)} y={98} width={Math.max(3, x(b) - x(a))} height={4} rx={2} fill="#FFC233" />
+          ))}
+          {/* fala */}
+          {dados.fala.map(([a, b], i) => (
+            <rect key={`f${i}`} x={x(a)} y={106} width={Math.max(1, x(b) - x(a))} height={2} fill="#343748" />
+          ))}
+          {/* marcas de tempo */}
+          {marcas.map((t) => (
+            <g key={t}>
+              <line x1={x(t)} x2={x(t)} y1={112} y2={116} stroke="#343748" />
+              <text x={x(t) + 3} y={127} fill="#717389" fontSize={10} className="num">{mmss(t)}</text>
+            </g>
+          ))}
+          {/* rótulos #n (clicáveis) */}
+          {faixas.filter((f) => !f.apagada || f.selecionada).map((f) => (
+            <g key={`lb-${f.chave}-${f.inicio}`} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); aoEscolher?.(f.chave); aoBuscar(f.inicio) }}>
+              <rect x={x(f.inicio)} y={3} width={Math.max(24, x(f.fim) - x(f.inicio))} height={15} rx={4}
+                fill={f.cor ?? '#7C5CFF'} opacity={f.selecionada ? 1 : 0.75} />
+              <text x={x(f.inicio) + 5} y={14} fill="#fff" fontSize={10} fontWeight={700}>{f.rotulo}</text>
+              <rect x={x(f.inicio)} y={20} width={Math.max(4, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8} fill="transparent" />
+            </g>
+          ))}
+          {/* cabeça de leitura */}
+          <line x1={x(atual)} x2={x(atual)} y1={0} y2={116} stroke="#fff" strokeWidth={1.5} />
+          <circle cx={x(atual)} cy={2} r={3} fill="#fff" />
+        </svg>
+      </div>
+      <div className={cx('mt-1.5 flex justify-between text-[12px] text-texto3')}>
+        <span>Clique para pular para qualquer ponto · clique num #n para ir ao corte</span>
+        <span className="num">{mmss(atual)} / {mmss(dur)}</span>
+      </div>
+    </div>
+  )
+}

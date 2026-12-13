@@ -1,0 +1,241 @@
+import { createContext, useContext, useEffect, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import {
+  ChevronRight, Clapperboard, Download, Film, HardDrive, Layers, Loader2, Palette, Plus, Send, Settings, Target,
+  Unplug, Wand2,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { useApp } from '../lib/contexto'
+import { useAtalho, useFora } from '../lib/hooks'
+import { cx, gb } from '../lib/formato'
+import { MOCK } from '../api/client'
+import type { Trabalho } from '../api/types'
+import { Barra } from './ui'
+
+// ------------------------------------------------------------------ trilha (breadcrumb)
+type Migalha = { rotulo: string; para?: string }
+const TrilhaCtx = createContext<(m: Migalha[]) => void>(() => {})
+export function useTrilha(m: Migalha[]) {
+  const set = useContext(TrilhaCtx)
+  const chave = JSON.stringify(m)
+  useEffect(() => {
+    set(m)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chave, set])
+}
+
+// ------------------------------------------------------------------ barra lateral
+function Item({ para, icone: Icone, rotulo, contador, alerta }:
+  { para: string; icone: LucideIcon; rotulo: string; contador?: number; alerta?: boolean }) {
+  return (
+    <NavLink
+      to={para}
+      className={({ isActive }) => cx(
+        'group flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors',
+        isActive ? 'bg-painel3 text-texto shadow-[inset_0_0_0_1px_#343748]' : 'text-texto2 hover:bg-painel2 hover:text-texto',
+      )}
+    >
+      {({ isActive }) => (
+        <>
+          <Icone className={cx('h-[17px] w-[17px] shrink-0', isActive ? 'text-violeta-claro' : 'text-texto3 group-hover:text-texto2')} strokeWidth={1.9} />
+          <span className="flex-1 truncate">{rotulo}</span>
+          {!!contador && (
+            <span className={cx('num min-w-[22px] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5',
+              alerta ? 'bg-violeta text-white' : 'bg-painel3 text-texto2')}>{contador}</span>
+          )}
+        </>
+      )}
+    </NavLink>
+  )
+}
+
+function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
+  return (
+    <div className="mt-5">
+      <div className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-texto3">{titulo}</div>
+      <div className="space-y-0.5">{children}</div>
+    </div>
+  )
+}
+
+function Armazenamento() {
+  const { sistema } = useApp()
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/60 p-3">
+      <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-texto">
+        <HardDrive className="h-4 w-4 text-texto3" /> Armazenamento
+      </div>
+      {!sistema && <div className="space-y-2"><div className="esqueleto h-3 w-full" /><div className="esqueleto h-3 w-2/3" /></div>}
+      <div className="space-y-2.5">
+        {sistema?.armazenamento.map((d) => {
+          const usado = 1 - d.livre_gb / d.total_gb
+          return (
+            <div key={d.nome}>
+              <div className="mb-1 flex justify-between text-[12px]">
+                <span className="text-texto2">{d.nome}</span>
+                <span className="num text-texto3">{gb(d.livre_gb)} livres</span>
+              </div>
+              <Barra valor={usado} cor={d.livre_gb < 20 ? 'bg-vermelho' : usado > 0.85 ? 'bg-faixa' : 'bg-violeta/80'} className="h-1" />
+            </div>
+          )
+        })}
+      </div>
+      {sistema && <div className="mt-2.5 text-[11px] text-texto3">O app ocupa {gb(sistema.ocupado_gb_dados)}</div>}
+    </div>
+  )
+}
+
+function BarraLateral() {
+  const { atividade, sistema } = useApp()
+  const nav = useNavigate()
+  useAtalho('n', () => nav('/estudio'))
+  return (
+    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4">
+      <Link to="/estudio" className="flex items-center gap-2.5 px-1.5">
+        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-violeta shadow-[0_6px_20px_-6px_#7C5CFF]">
+          <svg viewBox="0 0 32 32" className="h-5 w-5"><path d="M10 6v20M22 6v20" stroke="#fff" strokeWidth="3" strokeLinecap="round" /><path d="M16 7v3.5M16 14.5v3.5M16 22v3" stroke="#FFE14D" strokeWidth="3" strokeLinecap="round" /></svg>
+        </span>
+        <span className="leading-tight">
+          <span className="block text-[15px] font-semibold tracking-[-0.01em]">Estúdio de Cortes</span>
+          <span className="block text-[12px] text-texto3">Editor local do canal</span>
+        </span>
+      </Link>
+
+      <button
+        onClick={() => nav('/estudio')}
+        className="mt-5 flex h-11 items-center gap-2 rounded-xl bg-violeta px-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_-10px_#7C5CFF,inset_0_1px_0_#ffffff30] transition-colors hover:bg-violeta-escuro"
+      >
+        <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
+        <span className="flex-1 text-left">Novo</span>
+        <kbd className="rounded-md bg-white/15 px-1.5 text-[11px] font-medium leading-5">N</kbd>
+      </button>
+
+      <nav className="-mx-1 mt-1 flex-1 overflow-y-auto px-1" aria-label="Navegação principal">
+        <Secao titulo="Criar">
+          <Item para="/estudio" icone={Clapperboard} rotulo="Estúdio" />
+          <Item para="/baixar" icone={Download} rotulo="Baixar mídia" />
+        </Secao>
+        <Secao titulo="Acervo">
+          <Item para="/lotes" icone={Layers} rotulo="Lotes / revisão" contador={atividade?.aguardando_revisao} alerta />
+          <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
+        </Secao>
+        <Secao titulo="Compartilhar">
+          <Item para="/publicar" icone={Send} rotulo="Publicar" />
+        </Secao>
+        <div className="mx-2.5 my-4 h-px bg-linha" />
+        <div className="space-y-0.5">
+          <Item para="/referencias" icone={Target} rotulo="Referências" />
+          <Item para="/aparencia" icone={Palette} rotulo="Aparência" />
+          <Item para="/configuracoes" icone={Settings} rotulo="Configurações" />
+        </div>
+      </nav>
+
+      <Armazenamento />
+      <div className="mt-2.5 px-1 text-[11px] text-texto3">
+        v{sistema?.versao ?? '—'} · Tudo processado no seu PC
+      </div>
+    </aside>
+  )
+}
+
+// ------------------------------------------------------------------ cabeçalho
+const NOME_TRABALHO: Record<Trabalho['tipo'], string> = {
+  analise: 'Analisando', renderizacao: 'Renderizando', previa: 'Gerando prévia', download: 'Baixando', referencia: 'Estudando referência',
+}
+
+function rotuloTrabalho(t: Trabalho) {
+  if (t.tipo === 'renderizacao' && t.total) return `Renderizando ${t.atual ?? 1} de ${t.total}`
+  return NOME_TRABALHO[t.tipo]
+}
+
+function ChipAtividade() {
+  const { atividade } = useApp()
+  const [aberto, setAberto] = useState(false)
+  const ref = useFora<HTMLDivElement>(aberto, () => setAberto(false))
+  const lista = atividade?.trabalhos ?? []
+  if (!lista.length) return null
+  const ordem: Trabalho['tipo'][] = ['renderizacao', 'analise', 'previa', 'download', 'referencia']
+  const principal = [...lista].sort((a, b) => ordem.indexOf(a.tipo) - ordem.indexOf(b.tipo))[0]
+  const pct = Math.round(principal.progresso * 100)
+  return (
+    <div ref={ref} className="relative">
+      <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
+        className="flex h-9 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
+        <Loader2 className="h-3.5 w-3.5 animate-spin text-violeta-claro" />
+        <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
+        <Barra valor={principal.progresso} className="w-20" />
+        <span className="num w-8 text-right text-texto2">{pct}%</span>
+        {lista.length > 1 && <span className="num rounded-full bg-painel3 px-1.5 text-[11px] text-texto2">+{lista.length - 1}</span>}
+      </button>
+      {aberto && (
+        <div className="absolute right-0 top-11 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
+          <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-texto3">Trabalhando agora</div>
+          {lista.map((t, i) => {
+            const corpo = (
+              <div className="rounded-lg px-2 py-2 hover:bg-painel2">
+                <div className="flex items-center justify-between gap-3 text-[13px]">
+                  <span className="truncate font-medium text-texto">{rotuloTrabalho(t)} · <span className="font-normal text-texto2">{t.titulo}</span></span>
+                  <span className="num text-texto2">{Math.round(t.progresso * 100)}%</span>
+                </div>
+                <Barra valor={t.progresso} className="mt-1.5 h-1" />
+                {t.mensagem && <div className="mt-1 truncate text-[12px] text-texto3">{t.mensagem}</div>}
+              </div>
+            )
+            return t.lote
+              ? <Link key={i} to={`/lotes/${encodeURIComponent(t.lote)}`} onClick={() => setAberto(false)} className="block">{corpo}</Link>
+              : <div key={i}>{corpo}</div>
+          })}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function Cabecalho({ trilha }: { trilha: Migalha[] }) {
+  const { semConexao, sistema } = useApp()
+  return (
+    <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-8 backdrop-blur">
+      <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
+        {trilha.map((m, i) => (
+          <span key={i} className="flex min-w-0 items-center gap-1.5">
+            {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-texto3" />}
+            {m.para && i < trilha.length - 1
+              ? <Link to={m.para} className="truncate text-texto2 hover:text-texto">{m.rotulo}</Link>
+              : <span className={cx('truncate', i === trilha.length - 1 ? 'font-medium text-texto' : 'text-texto2')}>{m.rotulo}</span>}
+          </span>
+        ))}
+      </nav>
+      <div className="flex shrink-0 items-center gap-2.5">
+        {MOCK && <span className="rounded-full border border-faixa/30 bg-faixa/10 px-2.5 py-1 text-[12px] font-medium text-faixa">Dados de exemplo</span>}
+        {sistema?.simulacao && <span className="rounded-full border border-faixa/30 bg-faixa/10 px-2.5 py-1 text-[12px] font-medium text-faixa" title="O motor está em modo de simulação: nada é renderizado de verdade.">Simulação</span>}
+        {semConexao && (
+          <span className="flex items-center gap-1.5 rounded-full border border-vermelho/30 bg-vermelho/10 px-2.5 py-1 text-[12px] font-medium text-vermelho">
+            <Unplug className="h-3.5 w-3.5" /> Motor desligado
+          </span>
+        )}
+        <ChipAtividade />
+        <Link to="/aparencia" title="Aparência dos cortes" className="hidden h-9 w-9 items-center justify-center rounded-full text-texto2 hover:bg-painel2 hover:text-texto xl:flex">
+          <Wand2 className="h-4 w-4" />
+        </Link>
+      </div>
+    </header>
+  )
+}
+
+export function Layout() {
+  const [trilha, setTrilha] = useState<Migalha[]>([])
+  return (
+    <TrilhaCtx.Provider value={setTrilha}>
+      <div className="flex h-full min-w-[1000px]">
+        <BarraLateral />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Cabecalho trilha={trilha} />
+          <main id="conteudo" className="relative min-h-0 flex-1 overflow-y-auto">
+            <Outlet />
+          </main>
+        </div>
+      </div>
+    </TrilhaCtx.Provider>
+  )
+}

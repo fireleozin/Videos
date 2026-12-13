@@ -54,14 +54,36 @@ def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
         return len(trecho) and float(np.percentile(trecho, 70)) >= nivel_fala - 7
 
     out = []
-    ini = max(a, ws[0][0] - folga - 0.1)
+    # começo: só corta o silêncio antes da primeira palavra se não houver reação nele
+    g0 = ws[0][0] - folga - 0.1
+    ini = a if (g0 - a <= max_pausa or gap_tem_reacao(a, g0)) else max(a, g0)
     for w_prev, w in zip(ws, ws[1:]):
         g0, g1 = w_prev[1], w[0]
         if g1 - g0 > max_pausa and not gap_tem_reacao(g0, g1):
             out.append((ini, min(b, g0 + folga)))
             ini = max(a, g1 - folga)
-    out.append((ini, min(b, ws[-1][1] + folga + 0.15)))
+    # fim: a risada/reação depois da última fala fica
+    g1 = ws[-1][1] + folga + 0.15
+    fim = b if (b - g1 <= max_pausa or gap_tem_reacao(g1, b)) else min(b, g1)
+    out.append((ini, fim))
     return [(x, y) for x, y in out if y - x >= 0.25] or [(a, b)]
+
+
+def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_pausa: float) -> float:
+    """Duração estimada depois de tirar as pausas. videos: id -> caminho."""
+    total = 0.0
+    for t in trechos:
+        vid = t["video"]
+        tr = transcricoes.get(vid)
+        if not tr or vid not in videos:
+            total += t["fim"] - t["inicio"]
+            continue
+        try:
+            db = energia(videos[vid])
+        except Exception:
+            db = None
+        total += sum(y - x for x, y in intervalos(float(t["inicio"]), float(t["fim"]), tr["palavras"], db, max_pausa))
+    return round(total, 1)
 
 
 def reacoes(palavras: list, db: np.ndarray | None, min_dur: float = 0.8) -> list:

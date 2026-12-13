@@ -1,0 +1,228 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check, Clapperboard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { api } from '../../api/client'
+import type { Edicao, Enquadramento, Lote, PlanoEdicao, Trecho } from '../../api/types'
+import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
+import { Video } from '../../components/Midia'
+import { useToast } from '../../components/Toast'
+import { useDados } from '../../lib/hooks'
+import { cx, duracaoLonga, mmss } from '../../lib/formato'
+import { CampoTempo } from './CampoTempo'
+import { IndicadorSalvo } from './IndicadorSalvo'
+import { LinhaDoTempo } from './LinhaDoTempo'
+import { MODOS } from './CartaoCorte'
+import type { usePlano } from './usePlano'
+
+type Edit = ReturnType<typeof usePlano>
+
+// Cores alternadas para os capítulos na linha do tempo.
+const CORES = ['#7C5CFF', '#4CC9F0', '#F72585', '#FFC233', '#34D399', '#FF8A4C', '#A08BFF']
+
+interface Capitulo { nome: string; itens: { t: Trecho; i: number }[] }
+
+function agrupar(trechos: Trecho[]): Capitulo[] {
+  const caps: Capitulo[] = []
+  trechos.forEach((t, i) => {
+    const nome = t.capitulo ?? ''
+    const ult = caps[caps.length - 1]
+    if (ult && ult.nome === nome) ult.itens.push({ t, i })
+    else caps.push({ nome, itens: [{ t, i }] })
+  })
+  return caps
+}
+
+export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender }: {
+  lote: Lote
+  plano: PlanoEdicao
+  edit: Edit
+  aoRenderizar: () => void
+  rotuloRender?: string
+}) {
+  const toast = useToast()
+  const e = plano.edicao
+  const [videoId, setVideoId] = useState(e.trechos[0]?.video ?? lote.videos[0]?.id ?? 'V1')
+  const [atual, setAtual] = useState(0)
+  const [aba, setAba] = useState<'previa' | 'original'>('previa')
+  const player = useRef<HTMLVideoElement>(null)
+  const tl = useDados(() => api.linhaDoTempo(lote.id, videoId), [lote.id, videoId])
+  const caps = useMemo(() => agrupar(e.trechos), [e.trechos])
+  const mudar = (fn: (x: Edicao) => void) => edit.mudarEdicao(fn)
+  const fator = e.duracao > 0 ? e.duracao_estimada / e.duracao : 1
+
+  useEffect(() => {
+    const v = player.current
+    if (!v) return
+    const f = () => setAtual(v.currentTime)
+    v.addEventListener('timeupdate', f)
+    return () => v.removeEventListener('timeupdate', f)
+  }, [videoId, aba])
+
+  // início de cada capítulo no vídeo final (estimado, já sem pausas) — é o que entra na descrição do YouTube
+  const inicios = useMemo(() => {
+    let acc = 0
+    return caps.map((c) => {
+      const ini = acc
+      acc += c.itens.reduce((s, { t }) => s + (t.fim - t.inicio), 0) * fator
+      return ini
+    })
+  }, [caps, fator])
+
+  async function previa() {
+    if (!(await edit.salvar())) return
+    try {
+      edit.marcarLocal((p) => { if (p.modo === 'edicao') p.edicao.previa_estado = 'gerando' })
+      await api.gerarPrevia(lote.id, e.id)
+    } catch (err) {
+      toast.erro(err)
+    }
+  }
+
+  const faixas = e.trechos.filter((t) => t.video === videoId).map((t) => {
+    const ci = caps.findIndex((c) => c.nome === (t.capitulo ?? ''))
+    return { chave: `${ci}`, rotulo: `${ci + 1}`, inicio: t.inicio, fim: t.fim, cor: CORES[ci % CORES.length] }
+  })
+  const buscar = (t: number) => {
+    setAtual(t)
+    setAba('original')
+    setTimeout(() => { if (player.current) player.current.currentTime = t }, 60)
+  }
+  const original = lote.videos.find((v) => v.id === videoId)
+  const horizontal = e.formato === 'horizontal'
+
+  return (
+    <div>
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6">
+        <div className="min-w-0 space-y-4">
+          <Cartao className="overflow-hidden">
+            <div className="flex items-center justify-between border-b border-linha px-4 py-2">
+              <Segmentado tam="sm" valor={aba} mudar={setAba} opcoes={[{ valor: 'previa', rotulo: 'Prévia (1º minuto)' }, { valor: 'original', rotulo: 'Vídeo original' }]} />
+              {aba === 'previa' && (
+                <Botao tam="sm" variante="fantasma" icone={e.previa_estado === 'gerando' ? Loader2 : RefreshCw} disabled={e.previa_estado === 'gerando'} onClick={previa}
+                  className={e.previa_estado === 'gerando' ? '[&_svg]:animate-spin' : ''}>
+                  {e.previa_estado === 'gerando' ? 'Gerando…' : 'Atualizar prévia (60 s)'}
+                </Botao>
+              )}
+            </div>
+            {aba === 'previa' ? (
+              <div className={cx('flex justify-center bg-black', !horizontal && 'py-3')}>
+                <Video src={e.previa_estado === 'gerando' ? null : e.previa_url} poster={lote.videos[0]?.miniatura_url} controls
+                  className={horizontal ? 'aspect-video w-full' : 'aspect-[9/16] h-[420px]'}
+                  textoSem={e.previa_estado === 'gerando' ? 'Gerando a prévia…' : 'Clique em “Atualizar prévia” para ver o começo do vídeo'} />
+              </div>
+            ) : (
+              <Video ref={player} key={videoId} src={original?.url || null} poster={original?.miniatura_url} controls className="aspect-video w-full" textoSem="O vídeo original aparece aqui" />
+            )}
+          </Cartao>
+          <Cartao className="p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[13px] font-medium">Cenas no vídeo original</span>
+              {lote.videos.length > 1 && (
+                <Selecao value={videoId} onChange={(ev) => setVideoId(ev.target.value)} className="w-48">
+                  {lote.videos.map((v) => <option key={v.id} value={v.id}>{v.id} · {v.nome}</option>)}
+                </Selecao>
+              )}
+            </div>
+            <LinhaDoTempo dados={tl.dados} carregando={tl.carregando} faixas={faixas} atual={atual} aoBuscar={buscar} legenda={false} />
+          </Cartao>
+        </div>
+
+        <Cartao className="min-w-0 p-5">
+          <div className="mb-4 flex items-center justify-between">
+            <h3 className="text-[15px] font-semibold">Título e descrição</h3>
+            <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
+          </div>
+          <div className="rotulo">Escolha um título (ou edite)</div>
+          <div className="space-y-1.5">
+            {[...new Set(e.titulos)].map((t) => (
+              <button key={t} type="button" onClick={() => mudar((x) => { x.titulo = t })}
+                className={cx('flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-colors',
+                  e.titulo === t ? 'border-violeta bg-violeta/[0.08] text-texto' : 'border-linha bg-painel2/40 text-texto2 hover:border-linha2')}>
+                <span className={cx('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', e.titulo === t ? 'border-violeta bg-violeta' : 'border-linha2')}>
+                  {e.titulo === t && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} />}
+                </span>
+                {t}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3">
+            <div className="flex items-baseline justify-between"><label htmlFor="ed-titulo" className="rotulo">Título final</label>
+              <span className={cx('num text-[12px]', e.titulo.length > 100 ? 'text-vermelho' : 'text-texto3')}>{e.titulo.length}/100</span></div>
+            <input id="ed-titulo" className="campo font-medium" value={e.titulo} onChange={(ev) => { const v = ev.target.value; mudar((x) => { x.titulo = v }) }} />
+          </div>
+          <div className="mt-3">
+            <label htmlFor="ed-desc" className="rotulo">Descrição</label>
+            <textarea id="ed-desc" rows={6} className="campo resize-y text-[13px] leading-5" value={e.descricao}
+              onChange={(ev) => { const v = ev.target.value; mudar((x) => { x.descricao = v }) }} />
+            <p className="mt-1.5 text-[12px] text-texto3">Os capítulos com os tempos entram sozinhos no fim da descrição.</p>
+          </div>
+          <div className="mt-4 divide-y divide-linha border-t border-linha">
+            <Interruptor ligado={e.legendas} mudar={(v) => mudar((x) => { x.legendas = v })} rotulo="Legendas no vídeo" />
+            <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
+            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Desligue nas cenas encenadas." />
+          </div>
+          {!horizontal && (
+            <div className="mt-3">
+              <label className="rotulo" htmlFor="ed-modo">Enquadramento</label>
+              <Selecao id="ed-modo" value={e.modo} onChange={(ev) => mudar((x) => { x.modo = ev.target.value as Enquadramento })}>
+                {MODOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+              </Selecao>
+            </div>
+          )}
+        </Cartao>
+      </div>
+
+      {/* capítulos e cenas */}
+      <Cartao className="mt-6 p-5">
+        <div className="mb-4 flex items-baseline justify-between">
+          <h3 className="text-[15px] font-semibold">Capítulos e cenas</h3>
+          <span className="text-[13px] text-texto3">{e.trechos.length} cenas · tempos do vídeo original em mm:ss</span>
+        </div>
+        <div className="space-y-4">
+          {caps.map((cap, ci) => (
+            <div key={ci} className="rounded-xl border border-linha bg-painel2/30">
+              <div className="flex items-center gap-3 border-b border-linha px-3.5 py-2.5">
+                <span className="h-6 w-1.5 rounded-full" style={{ background: CORES[ci % CORES.length] }} />
+                <span className="num w-12 text-[12px] text-texto3" title="Começo do capítulo no vídeo final (aproximado)">{mmss(inicios[ci])}</span>
+                <input aria-label="Nome do capítulo" value={cap.nome} placeholder="Sem nome"
+                  onChange={(ev) => { const v = ev.target.value; mudar((x) => cap.itens.forEach(({ i }) => { x.trechos[i].capitulo = v })) }}
+                  className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium outline-none hover:border-linha focus:border-violeta focus:bg-painel2" />
+                <span className="num text-[12px] text-texto3">{duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}</span>
+              </div>
+              <div className="divide-y divide-linha/70">
+                {cap.itens.map(({ t, i }, k) => (
+                  <div key={i} className="flex items-center gap-3 px-3.5 py-2">
+                    <span className="num w-[60px] pl-4 text-[12px] text-texto3">Cena {k + 1}</span>
+                    {lote.videos.length > 1 && <span className="text-[12px] text-texto3">{t.video}</span>}
+                    <button className="text-[12px] text-violeta-claro hover:underline" onClick={() => { setVideoId(t.video); setTimeout(() => buscar(t.inicio), 50) }}>ver</button>
+                    <CampoTempo rotulo="Início" valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
+                    <span className="text-texto3">–</span>
+                    <CampoTempo rotulo="Fim" valor={t.fim} min={t.inicio + 0.5} mudar={(s) => mudar((x) => { x.trechos[i].fim = s })} />
+                    <span className="num flex-1 text-[12px] text-texto2">{mmss(t.fim - t.inicio)}</span>
+                    <BotaoIcone icone={Trash2} rotulo="Apagar cena" disabled={e.trechos.length <= 1} onClick={() => mudar((x) => { x.trechos.splice(i, 1) })} />
+                  </div>
+                ))}
+              </div>
+              <button className="flex items-center gap-1.5 px-3.5 py-2 text-[13px] text-violeta-claro hover:underline"
+                onClick={() => mudar((x) => { const u = cap.itens[cap.itens.length - 1]; const ult = x.trechos[u.i]; x.trechos.splice(u.i + 1, 0, { video: ult.video, inicio: ult.fim + 1, fim: ult.fim + 21, capitulo: cap.nome }) })}>
+                <Plus className="h-3.5 w-3.5" />Adicionar cena neste capítulo
+              </button>
+            </div>
+          ))}
+        </div>
+      </Cartao>
+
+      <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+        <div className="flex items-center justify-between gap-6">
+          <div className="flex items-center gap-4 text-[14px]">
+            <span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
+            <span className="text-texto3">·</span>
+            <span className="num text-texto2">~{duracaoLonga(e.duracao_estimada)}</span>
+            <span className="text-texto3">·</span>
+            <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
+          </div>
+          <Botao variante="primario" tam="lg" icone={Clapperboard} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Renderizar o vídeo'}</Botao>
+        </div>
+      </div>
+    </div>
+  )
+}

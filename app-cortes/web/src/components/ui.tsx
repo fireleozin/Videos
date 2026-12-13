@@ -1,0 +1,406 @@
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, ChevronDown, Copy, Loader2, Minus, Plus, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { copiar, cx } from '../lib/formato'
+import { useToast } from './Toast'
+
+// ------------------------------------------------------------------ botão
+type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
+const VAR: Record<Variante, string> = {
+  primario: 'bg-violeta text-white hover:bg-violeta-escuro shadow-[0_1px_0_#ffffff26_inset] disabled:bg-violeta/40',
+  secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3',
+  fantasma: 'text-texto2 hover:text-texto hover:bg-painel2',
+  perigo: 'bg-vermelho/10 text-vermelho border border-vermelho/30 hover:bg-vermelho/20',
+  suave: 'bg-violeta-fundo text-violeta-claro hover:bg-violeta/20',
+}
+const TAM = { sm: 'h-8 px-2.5 text-[13px] gap-1.5', md: 'h-9 px-3.5 text-[14px] gap-2', lg: 'h-11 px-5 text-[15px] gap-2' }
+
+export function Botao({
+  variante = 'secundario', tam = 'md', icone: Icone, carregando, children, className, ...p
+}: ButtonHTMLAttributes<HTMLButtonElement> & { variante?: Variante; tam?: keyof typeof TAM; icone?: LucideIcon; carregando?: boolean }) {
+  return (
+    <button
+      type="button"
+      {...p}
+      disabled={p.disabled || carregando}
+      className={cx(
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+        VAR[variante], TAM[tam], className,
+      )}
+    >
+      {carregando ? <Loader2 className="h-4 w-4 animate-spin" /> : Icone ? <Icone className="h-4 w-4" strokeWidth={2} /> : null}
+      {children}
+    </button>
+  )
+}
+
+export function BotaoIcone({ icone: Icone, rotulo, className, ativo, ...p }:
+  ButtonHTMLAttributes<HTMLButtonElement> & { icone: LucideIcon; rotulo: string; ativo?: boolean }) {
+  return (
+    <button
+      type="button"
+      aria-label={rotulo}
+      title={rotulo}
+      {...p}
+      className={cx(
+        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-texto2 transition-colors hover:bg-painel3 hover:text-texto disabled:opacity-40',
+        ativo && 'bg-violeta-fundo text-violeta-claro',
+        className,
+      )}
+    >
+      <Icone className="h-4 w-4" />
+    </button>
+  )
+}
+
+export function BotaoCopiar({ texto, rotulo, tam = 'sm', variante = 'secundario', className }:
+  { texto: string; rotulo: string; tam?: 'sm' | 'md'; variante?: Variante; className?: string }) {
+  const [ok, setOk] = useState(false)
+  const toast = useToast()
+  return (
+    <Botao
+      tam={tam}
+      variante={variante}
+      icone={ok ? Check : Copy}
+      className={cx(ok && 'text-verde', className)}
+      onClick={async () => {
+        if (await copiar(texto)) {
+          setOk(true)
+          setTimeout(() => setOk(false), 1600)
+        } else toast.erro('Não consegui copiar. Selecione o texto e use Ctrl+C.')
+      }}
+    >
+      {ok ? 'Copiado' : rotulo}
+    </Botao>
+  )
+}
+
+// ------------------------------------------------------------------ cartões e títulos
+export function Cartao({ children, className, ...p }: React.HTMLAttributes<HTMLDivElement>) {
+  return <div {...p} className={cx('cartao', className)}>{children}</div>
+}
+
+export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
+  { titulo: string; descricao?: ReactNode; acao?: ReactNode; icone?: LucideIcon }) {
+  return (
+    <div className="mb-4 flex items-start justify-between gap-4">
+      <div className="min-w-0">
+        <h2 className="flex items-center gap-2 text-[16px] font-semibold text-texto">
+          {Icone && <Icone className="h-[18px] w-[18px] text-violeta-claro" />}
+          {titulo}
+        </h2>
+        {descricao && <p className="mt-1 max-w-[68ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
+      </div>
+      {acao}
+    </div>
+  )
+}
+
+export function Pagina({ titulo, descricao, acoes, children, larga }:
+  { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children: ReactNode; larga?: boolean }) {
+  return (
+    <div className={cx('mx-auto w-full px-8 pb-16 pt-6', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
+      <div className="mb-6 flex items-end justify-between gap-6">
+        <div className="min-w-0">
+          <h1 className="text-[24px] font-semibold tracking-[-0.015em] text-texto">{titulo}</h1>
+          {descricao && <p className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-texto2">{descricao}</p>}
+        </div>
+        {acoes && <div className="flex shrink-0 items-center gap-2">{acoes}</div>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ formulário
+export function Campo({ rotulo, ajuda, children, className, htmlFor }:
+  { rotulo?: ReactNode; ajuda?: ReactNode; children: ReactNode; className?: string; htmlFor?: string }) {
+  return (
+    <div className={className}>
+      {rotulo && <label htmlFor={htmlFor} className="rotulo">{rotulo}</label>}
+      {children}
+      {ajuda && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{ajuda}</p>}
+    </div>
+  )
+}
+
+export function Selecao({ className, children, ...p }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return (
+    <div className={cx('relative', className)}>
+      <select {...p} className="campo cursor-pointer appearance-none pr-9">{children}</select>
+      <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" />
+    </div>
+  )
+}
+
+export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, compacto }:
+  { ligado: boolean; mudar: (v: boolean) => void; rotulo?: ReactNode; descricao?: ReactNode; desativado?: boolean; compacto?: boolean }) {
+  const botao = (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={ligado}
+      disabled={desativado}
+      onClick={() => mudar(!ligado)}
+      className={cx(
+        'relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
+        ligado ? 'border-violeta bg-violeta' : 'border-linha2 bg-painel3',
+      )}
+    >
+      <span className={cx('h-4 w-4 rounded-full bg-white shadow transition-transform', ligado ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
+    </button>
+  )
+  if (!rotulo) return botao
+  return (
+    <label className={cx('flex cursor-pointer items-start justify-between gap-4', compacto ? 'py-1' : 'py-2')}>
+      <span className="min-w-0">
+        <span className="block text-[14px] text-texto">{rotulo}</span>
+        {descricao && <span className="mt-0.5 block text-[12px] leading-[18px] text-texto3">{descricao}</span>}
+      </span>
+      <span className="pt-0.5">{botao}</span>
+    </label>
+  )
+}
+
+export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md', className }:
+  { opcoes: { valor: T; rotulo: ReactNode; icone?: LucideIcon }[]; valor: T; mudar: (v: T) => void; tam?: 'sm' | 'md'; className?: string }) {
+  return (
+    <div role="radiogroup" className={cx('inline-flex rounded-[10px] border border-linha bg-painel2 p-0.5', className)}>
+      {opcoes.map((o) => (
+        <button
+          key={o.valor}
+          type="button"
+          role="radio"
+          aria-checked={valor === o.valor}
+          onClick={() => mudar(o.valor)}
+          className={cx(
+            'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors',
+            tam === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
+            valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_#343748]' : 'text-texto2 hover:text-texto',
+          )}
+        >
+          {o.icone && <o.icone className="h-3.5 w-3.5" />}
+          {o.rotulo}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Ficha({ ativo, onClick, children, className, titulo }:
+  { ativo?: boolean; onClick?: () => void; children: ReactNode; className?: string; titulo?: string }) {
+  return (
+    <button
+      type="button"
+      title={titulo}
+      aria-pressed={ativo}
+      onClick={onClick}
+      className={cx(
+        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+        ativo ? 'border-violeta bg-violeta-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
+        className,
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+export function Contador({ valor, mudar, min = 1, max = 20, sufixo }:
+  { valor: number; mudar: (v: number) => void; min?: number; max?: number; sufixo?: string }) {
+  return (
+    <div className="inline-flex h-9 items-center rounded-[10px] border border-linha bg-painel2">
+      <button type="button" aria-label="Menos" disabled={valor <= min} onClick={() => mudar(Math.max(min, valor - 1))}
+        className="flex h-full w-9 items-center justify-center text-texto2 hover:text-texto disabled:opacity-30"><Minus className="h-4 w-4" /></button>
+      <span className="num min-w-[76px] text-center text-[14px] font-medium">{valor}{sufixo && <span className="font-normal text-texto2"> {sufixo}</span>}</span>
+      <button type="button" aria-label="Mais" disabled={valor >= max} onClick={() => mudar(Math.min(max, valor + 1))}
+        className="flex h-full w-9 items-center justify-center text-texto2 hover:text-texto disabled:opacity-30"><Plus className="h-4 w-4" /></button>
+    </div>
+  )
+}
+
+export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', rotulo }:
+  { valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; rotulo: string }) {
+  const pct = ((valor - min) / (max - min)) * 100
+  return (
+    <div>
+      <div className="mb-1.5 flex items-center justify-between text-[13px]">
+        <span className="text-texto2">{rotulo}</span>
+        <span className="num text-texto">{valor}{sufixo}</span>
+      </div>
+      <input
+        type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
+        onChange={(e) => mudar(Number(e.target.value))}
+        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-painel3 accent-violeta"
+        style={{ background: `linear-gradient(90deg,#7C5CFF ${pct}%,#22232E ${pct}%)` }}
+      />
+    </div>
+  )
+}
+
+export function Cor({ valor, mudar, rotulo }: { valor: string; mudar: (v: string) => void; rotulo: string }) {
+  return (
+    <label className="flex items-center justify-between gap-3 py-1">
+      <span className="text-[13px] text-texto2">{rotulo}</span>
+      <span className="flex items-center gap-2">
+        <span className="num text-[12px] uppercase text-texto3">{valor}</span>
+        <span className="relative h-7 w-7 overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
+          <input type="color" value={valor} onChange={(e) => mudar(e.target.value.toUpperCase())} aria-label={rotulo}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
+        </span>
+      </span>
+    </label>
+  )
+}
+
+// ------------------------------------------------------------------ indicadores
+export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo }:
+  { cor?: 'cinza' | 'violeta' | 'verde' | 'amarelo' | 'vermelho'; children: ReactNode; icone?: LucideIcon; className?: string; titulo?: string }) {
+  const c = {
+    cinza: 'bg-painel3 text-texto2 border-linha2',
+    violeta: 'bg-violeta-fundo text-violeta-claro border-violeta/30',
+    verde: 'bg-verde/10 text-verde border-verde/25',
+    amarelo: 'bg-faixa/10 text-faixa border-faixa/30',
+    vermelho: 'bg-vermelho/10 text-vermelho border-vermelho/30',
+  }[cor]
+  return (
+    <span title={titulo} className={cx('inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[12px] font-medium', c, className)}>
+      {Icone && <Icone className="h-3 w-3" strokeWidth={2.4} />}
+      {children}
+    </span>
+  )
+}
+
+export function Barra({ valor, className, cor = 'bg-violeta', indeterminada }:
+  { valor: number; className?: string; cor?: string; indeterminada?: boolean }) {
+  return (
+    <div className={cx('h-1.5 overflow-hidden rounded-full bg-painel3', className)} role="progressbar" aria-valuenow={Math.round(valor * 100)} aria-valuemin={0} aria-valuemax={100}>
+      <div className={cx('h-full rounded-full transition-[width] duration-500', cor, indeterminada && 'animate-pulse')}
+        style={{ width: `${Math.max(2, Math.min(100, valor * 100))}%` }} />
+    </div>
+  )
+}
+
+export function corNota(n: number) {
+  return n >= 75 ? '#34D399' : n >= 55 ? '#FFC233' : '#717389'
+}
+
+export function AnelNota({ nota, tam = 44, titulo }: { nota: number; tam?: number; titulo?: string }) {
+  const r = tam / 2 - 3.5
+  const c = 2 * Math.PI * r
+  const cor = corNota(nota)
+  return (
+    <div className="relative shrink-0" style={{ width: tam, height: tam }} title={titulo} aria-label={`Nota ${nota} de 100`}>
+      <svg width={tam} height={tam} className="-rotate-90">
+        <circle cx={tam / 2} cy={tam / 2} r={r} fill="none" stroke="#22232E" strokeWidth={4} />
+        <circle cx={tam / 2} cy={tam / 2} r={r} fill="none" stroke={cor} strokeWidth={4} strokeLinecap="round"
+          strokeDasharray={`${(nota / 100) * c} ${c}`} />
+      </svg>
+      <span className="num absolute inset-0 flex items-center justify-center text-[14px] font-semibold" style={{ color: cor }}>{nota}</span>
+    </div>
+  )
+}
+
+export function Esqueleto({ className }: { className?: string }) {
+  return <div className={cx('esqueleto', className)} />
+}
+
+export function Vazio({ icone: Icone, titulo, texto, acao, className }:
+  { icone: LucideIcon; titulo: string; texto?: ReactNode; acao?: ReactNode; className?: string }) {
+  return (
+    <div className={cx('flex flex-col items-center justify-center rounded-card border border-dashed border-linha2 px-6 py-14 text-center', className)}>
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-painel2 text-texto2"><Icone className="h-6 w-6" /></div>
+      <h3 className="text-[15px] font-semibold text-texto">{titulo}</h3>
+      {texto && <p className="mt-1.5 max-w-[46ch] text-[13px] leading-5 text-texto2">{texto}</p>}
+      {acao && <div className="mt-5">{acao}</div>}
+    </div>
+  )
+}
+
+export function Aviso({ tipo = 'info', titulo, children, icone: Icone, className, acao }:
+  { tipo?: 'info' | 'alerta' | 'erro' | 'ok'; titulo?: ReactNode; children?: ReactNode; icone?: LucideIcon; className?: string; acao?: ReactNode }) {
+  const c = {
+    info: 'border-violeta/25 bg-violeta/[0.07] text-violeta-claro',
+    alerta: 'border-faixa/25 bg-faixa/[0.07] text-faixa',
+    erro: 'border-vermelho/30 bg-vermelho/[0.07] text-vermelho',
+    ok: 'border-verde/25 bg-verde/[0.07] text-verde',
+  }[tipo]
+  return (
+    <div className={cx('flex gap-3 rounded-xl border px-3.5 py-3', c, className)}>
+      {Icone && <Icone className="mt-0.5 h-4 w-4 shrink-0" />}
+      <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
+        {titulo && <div className="mb-0.5 font-medium text-texto">{titulo}</div>}
+        {children}
+      </div>
+      {acao && <div className="shrink-0 self-center">{acao}</div>}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ janela modal e confirmação
+export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding }:
+  { aberto: boolean; fechar: () => void; titulo?: ReactNode; children: ReactNode; largura?: string; semPadding?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!aberto) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && fechar()
+    document.addEventListener('keydown', esc)
+    ref.current?.focus()
+    return () => document.removeEventListener('keydown', esc)
+  }, [aberto, fechar])
+  if (!aberto) return null
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-[2px]" onMouseDown={fechar}>
+      <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}
+        className={cx('w-full animate-entra rounded-2xl border border-linha2 bg-painel shadow-flutua outline-none', largura)}>
+        {titulo && (
+          <div className="flex items-center justify-between gap-4 border-b border-linha px-5 py-3.5">
+            <h3 className="text-[15px] font-semibold">{titulo}</h3>
+            <BotaoIcone icone={X} rotulo="Fechar" onClick={fechar} />
+          </div>
+        )}
+        <div className={semPadding ? '' : 'p-5'}>{children}</div>
+      </div>
+    </div>,
+    document.body,
+  )
+}
+
+interface PedidoConfirmacao {
+  titulo: string
+  texto?: ReactNode
+  confirmar?: string
+  perigo?: boolean
+}
+const ConfirmCtx = createContext<(p: PedidoConfirmacao) => Promise<boolean>>(async () => false)
+export const useConfirmar = () => useContext(ConfirmCtx)
+
+export function ProvedorConfirmacao({ children }: { children: ReactNode }) {
+  const [pedido, setPedido] = useState<(PedidoConfirmacao & { resolver: (v: boolean) => void }) | null>(null)
+  const pedir = useCallback((p: PedidoConfirmacao) => new Promise<boolean>((resolver) => setPedido({ ...p, resolver })), [])
+  const fim = (v: boolean) => {
+    pedido?.resolver(v)
+    setPedido(null)
+  }
+  return (
+    <ConfirmCtx.Provider value={pedir}>
+      {children}
+      <Modal aberto={!!pedido} fechar={() => fim(false)}>
+        {pedido && (
+          <div>
+            <h3 className="text-[16px] font-semibold">{pedido.titulo}</h3>
+            {pedido.texto && <div className="mt-2 text-[14px] leading-6 text-texto2">{pedido.texto}</div>}
+            <div className="mt-6 flex justify-end gap-2">
+              <Botao variante="fantasma" onClick={() => fim(false)}>Cancelar</Botao>
+              <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus>
+                {pedido.confirmar || 'Confirmar'}
+              </Botao>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </ConfirmCtx.Provider>
+  )
+}

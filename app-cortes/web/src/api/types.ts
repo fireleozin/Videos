@@ -1,0 +1,388 @@
+// Tipos do contrato em docs/API.md. Campos marcados com "EXTRA" não estão no contrato original:
+// são pedidos da interface ao backend (listados no relatório da interface).
+
+// ------------------------------------------------------------------ Sistema
+export interface Disco {
+  nome: string
+  livre_gb: number
+  total_gb: number
+}
+
+export interface Sistema {
+  versao: string
+  simulacao: boolean
+  credencial_ok: boolean
+  encoder: string
+  armazenamento: Disco[]
+  ocupado_gb_dados: number
+}
+
+export type TipoTrabalho = 'analise' | 'renderizacao' | 'previa' | 'download' | 'referencia'
+
+export interface Trabalho {
+  tipo: TipoTrabalho
+  lote?: string
+  titulo: string
+  progresso: number
+  mensagem: string
+  atual?: number
+  total?: number
+}
+
+export interface Atividade {
+  trabalhos: Trabalho[]
+  aguardando_revisao: number
+  /** EXTRA: total de vídeos prontos (contador "Meus cortes" na barra lateral). */
+  n_cortes?: number
+}
+
+// ------------------------------------------------------------------ Configuração (cortes_app/config.py)
+export type Esforco = 'low' | 'medium' | 'high' | 'xhigh'
+export type ModeloWhisper = 'large-v3-turbo' | 'small'
+
+export interface Config {
+  tem_chave: boolean
+  /** Só no PUT: vazio = mantém, "-" = apaga. Nunca vem no GET. */
+  anthropic_api_key?: string
+  modelo_claude: string
+  esforco: Esforco
+  whisper_modelo: ModeloWhisper
+  whisper_threads: number
+  cortes_por_lote: number
+  cortes_longos: number
+  duracao_longa_min: number
+  horarios: string[]
+  nome_canal: string
+  arroba: string
+  marca_dagua: string
+  hashtags: string
+  cor_destaque: string
+  usar_tela_final: boolean
+  desfocar_padrao: boolean
+  tirar_pausas: boolean
+  pausa_max_cortes: number
+  pausa_max_edicao: number
+  duracao_edicao_min: number
+  duracao_edicao_max: number
+  limpar_audio: boolean
+  legendas_edicao: boolean
+  critico_editorial: boolean
+  critico_visual: boolean
+  encoder: 'auto' | 'h264_amf' | 'libx264' | string
+  fps_saida: 'auto' | '30' | '60' | string
+  censura?: Record<string, string>
+}
+
+export interface Regras {
+  texto: string
+}
+
+// ------------------------------------------------------------------ Aparência
+export interface AparenciaTitulo {
+  mostrar: boolean
+  fonte: string
+  cor: string
+  tamanho_pct: number
+  largura_max_pct: number
+  fundo: { mostrar: boolean; cor: string; opacidade_pct: number }
+  espacamento_pct: number
+  pos_x_pct: number
+  pos_y_pct: number
+}
+
+export interface AparenciaLegenda {
+  fonte: string
+  cor: string
+  cor_destaque: string
+  tamanho_pct: number
+  contorno: boolean
+  pos_y_pct: number
+  max_palavras: number
+}
+
+export interface Aparencia {
+  estilo: string
+  titulo: AparenciaTitulo
+  legenda: AparenciaLegenda
+  identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
+  marca_dagua: { mostrar: boolean; texto: string }
+  memes: { emojis: boolean; zoom: boolean }
+}
+
+export interface EstiloPronto {
+  id: string
+  nome: string
+  cores: [string, string]
+  aparencia: Aparencia
+}
+
+// ------------------------------------------------------------------ Lotes
+export type Modo = 'cortes' | 'edicao'
+export type Formato = 'vertical' | 'horizontal'
+export type Etapa =
+  | 'na_fila'
+  | 'baixando'
+  | 'transcrevendo'
+  | 'escolhendo'
+  | 'criticando'
+  | 'previas'
+  | 'revisao'
+  | 'renderizando'
+  | 'pronto'
+  | 'erro'
+
+export type Qualidade = '1080p' | '720p'
+export type Avaliador = 'claude' | 'heuristica'
+export type Enquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
+
+export interface OpcoesLote {
+  quantidade?: number
+  duracao_alvo_s?: number
+  qualidade?: Qualidade
+  avaliador?: Avaliador
+  whisper?: ModeloWhisper
+  /** EXTRA: enquadramento padrão escolhido no passo Formato (vale para todos os cortes). */
+  modo?: Enquadramento
+  /** EXTRA: desfocar passageiros por padrão neste lote. */
+  desfocar?: boolean
+}
+
+export interface LoteResumo {
+  id: string
+  nome: string
+  criado: number
+  modo: Modo
+  formato: Formato
+  etapa: Etapa
+  progresso: number
+  mensagem: string
+  n_sugestoes: number
+  n_aprovados: number
+  n_prontos: number
+  miniatura_url: string | null
+}
+
+export interface NovoLote {
+  modo: Modo
+  formato: Formato
+  nome?: string
+  links: string[]
+  caminhos: string[]
+  referencias: string[] | null
+  opcoes: OpcoesLote
+}
+
+export interface Upload {
+  caminho: string
+  nome: string
+  tamanho: number
+}
+
+export interface VideoLote {
+  id: string
+  nome: string
+  duracao: number
+  vertical: boolean
+  url: string
+  miniatura_url: string | null
+}
+
+export interface Trecho {
+  video: string
+  inicio: number
+  fim: number
+  capitulo?: string
+}
+
+export interface Critica {
+  veredito: 'aprovar' | 'ajustar' | 'rejeitar'
+  nota: number
+  problemas: string[]
+}
+
+export type EstadoPrevia = 'pronta' | 'gerando' | 'erro' | null
+
+export interface Corte {
+  id: string
+  aprovado: boolean
+  titulo_gancho: string
+  ganchos_alternativos: string[]
+  descricao: string
+  motivo: string
+  forca: number
+  nota_gancho: number
+  nota_arco: number
+  nota_emocao: number
+  nota_autonomia: number
+  longo: boolean
+  horario: string
+  modo: Enquadramento
+  desfocar: boolean
+  tirar_pausas: boolean
+  formato: Formato
+  trechos: Trecho[]
+  duracao: number
+  duracao_estimada: number
+  etiquetas: string[]
+  critica: Critica | null
+  previa_url: string | null
+  previa_estado: EstadoPrevia
+  emojis?: { t: number; emoji: string }[]
+}
+
+export interface PlanoCortes {
+  modo: 'cortes'
+  cortes: Corte[]
+}
+
+export interface Edicao {
+  id: string
+  titulos: string[]
+  titulo: string
+  descricao: string
+  formato: Formato
+  legendas: boolean
+  tirar_pausas: boolean
+  desfocar: boolean
+  modo: Enquadramento
+  trechos: Trecho[]
+  duracao: number
+  duracao_estimada: number
+  previa_url: string | null
+  previa_estado: EstadoPrevia
+  momento_thumbnail: { video: string; inicio: number; fim: number } | null
+}
+
+export interface PlanoEdicao {
+  modo: 'edicao'
+  edicao: Edicao
+}
+
+export type Plano = PlanoCortes | PlanoEdicao
+
+export interface QualidadePronto {
+  tecnico: string[]
+  visual: { nota: number | null; aprovado: boolean; problemas: string[] } | null
+}
+
+export interface Pronto {
+  item_id: string
+  arquivo: string
+  url: string
+  duracao: number
+  titulo: string
+  horario: string
+  descricao: string
+  hashtags: string
+  legenda_completa: string
+  qualidade: QualidadePronto
+  postado: boolean
+  /** EXTRA: miniatura do vídeo pronto (poster do player). */
+  miniatura_url?: string | null
+}
+
+export interface Lote {
+  id: string
+  nome: string
+  criado: number
+  modo: Modo
+  formato: Formato
+  etapa: Etapa
+  progresso: number
+  mensagem: string
+  erro: string | null
+  log_final: string | null
+  videos: VideoLote[]
+  plano: Plano | null
+  prontos: Pronto[]
+  /** EXTRA: opções usadas na criação (rodapé "Vertical 1080p", duração alvo). */
+  opcoes?: OpcoesLote
+}
+
+export interface LinhaDoTempo {
+  duracao: number
+  barras: number[]
+  reacoes: [number, number][]
+  fala: [number, number][]
+}
+
+export interface Transcricao {
+  segmentos: { ini: number; fim: number; texto: string }[]
+}
+
+// ------------------------------------------------------------------ Biblioteca
+export interface CorteBiblioteca {
+  lote: string
+  item_id: string
+  titulo: string
+  url: string
+  miniatura_url: string | null
+  duracao: number
+  formato: Formato
+  criado: number
+  horario: string
+  postado: boolean
+  descricao: string
+  hashtags: string
+  legenda_completa: string
+  nota_visual: number | null
+  /** EXTRA: modo do lote de origem (para o selo Corte/Edição e o filtro sem nova requisição). */
+  modo?: Modo
+  /** EXTRA: nome do lote de origem (mostrado no cartão). */
+  lote_nome?: string
+}
+
+export interface EdicaoBiblioteca {
+  postado?: boolean
+  descricao?: string
+  hashtags?: string
+  titulo?: string
+}
+
+// ------------------------------------------------------------------ Downloads
+export type Plataforma = 'youtube' | 'tiktok' | 'instagram' | 'twitch' | 'kick' | 'drive' | 'outro'
+
+export interface NovoDownload {
+  url: string
+  qualidade: '1080p' | '720p' | 'melhor'
+  depois: 'nada' | 'criar_lote'
+  modo?: Modo
+}
+
+export interface Download {
+  id: string
+  url: string
+  plataforma: Plataforma
+  titulo: string
+  progresso: number
+  velocidade: string | null
+  eta: string | null
+  estado: 'na_fila' | 'baixando' | 'pronto' | 'erro'
+  erro: string | null
+  arquivo: string | null
+  duracao: number | null
+  miniatura_url: string | null
+  criado: number
+  /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */
+  lote?: string | null
+}
+
+// ------------------------------------------------------------------ Referências
+export interface VideoReferencia {
+  titulo: string
+  url?: string
+  duracao_total_s: number | null
+  cortes_por_minuto: number | null
+  palavras_por_minuto: number | null
+}
+
+export interface Referencia {
+  id: string
+  nome: string
+  links: string[]
+  ativa: boolean
+  guia: string
+  resumo: string
+  videos: VideoReferencia[]
+  status: { etapa: string; mensagem: string; erro: string | null }
+}

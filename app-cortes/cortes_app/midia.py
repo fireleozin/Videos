@@ -102,3 +102,21 @@ def args_encoder(enc: str) -> list:
     if enc == "h264_qsv":
         return ["-c:v", "h264_qsv", "-global_quality", "21"]
     return ["-c:v", "libx264", "-preset", "medium", "-crf", "19", "-profile:v", "high"]
+
+
+@lru_cache(maxsize=1)
+def versao_ffmpeg() -> int:
+    """Versão principal do FFmpeg instalado (0 se não der para saber)."""
+    try:
+        import re
+        linha = rodar([FFMPEG, "-hide_banner", "-version"]).stdout.decode("utf-8", "replace").splitlines()[0]
+        m = re.search(r"version\D*(\d+)", linha)
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+def args_filtro_arquivo(nome: str) -> list:
+    """Lê o filtro de um arquivo (evita o limite de tamanho da linha de comando do Windows).
+    O FFmpeg 7+ trocou -filter_complex_script por -/filter_complex."""
+    return ["-/filter_complex", nome] if versao_ffmpeg() >= 7 else ["-filter_complex_script", nome]

@@ -115,7 +115,8 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
         from . import simulador
         return simulador.responder(schema.get("required", []), pedido)
     try:
-        resp = _cliente(cfg).beta.messages.create(
+        # streaming: obrigatório para respostas grandes e evita tempo limite em análises longas
+        with _cliente(cfg).beta.messages.stream(
             model=cfg.get("modelo_claude", "claude-opus-5-5"),
             max_tokens=max_tokens,
             betas=["server-side-fallback-2026-07-01"],
@@ -124,7 +125,8 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
                            "format": {"type": "json_schema", "schema": schema}},
             system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": pedido}],
-        )
+        ) as fluxo:
+            resp = fluxo.get_final_message()
     except anthropic.AuthenticationError:
         raise RuntimeError("Chave da API da Anthropic inválida ou ausente. Configure em ⚙️ Configurações.")
     except anthropic.PermissionDeniedError:
@@ -139,7 +141,11 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
         raise RuntimeError("O Claude se recusou a analisar este material.")
     if resp.stop_reason == "max_tokens":
         raise RuntimeError("A resposta do Claude foi cortada (limite de tamanho). Tente com menos vídeos por lote.")
-    return json.loads(next((b.text for b in resp.content if b.type == "text"), "{}"))
+    texto = "".join(b.text for b in resp.content if b.type == "text")
+    try:
+        return json.loads(texto or "{}")
+    except json.JSONDecodeError:
+        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo.")
 
 
 def montar_transcricoes(videos: list) -> str:
@@ -192,24 +198,35 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
 
 
 def ajustar_as_palavras(trechos: list, videos: list) -> list:
-    """Ajusta início/fim para não cortar palavras pela metade."""
+    """Ajusta início/fim para não cortar palavras pela metade. Só ESTENDE: nunca encurta o fim
+    (depois da última palavra pode vir a risada ou a reação, que é o melhor do corte)."""
     por_id = {v["id"]: v for v in videos}
     out = []
     for t in trechos:
-        v = por_id.get(t["video"])
+        v = por_id.get(t.get("video"))
         if not v:
             continue
-        dur = v["transcricao"]["duracao"]
+        dur = float(v["transcricao"]["duracao"] or 0) or float(t["fim"])
         a, b = max(0.0, float(t["inicio"])), min(dur, float(t["fim"]))
-        ws = [w for w in v["transcricao"]["palavras"] if a - 0.6 <= w[0] < b + 0.3]
-        if ws:
-            a = max(0.0, max(a - 0.6, ws[0][0] - 0.15))
-            fim_palavras = [w for w in ws if w[1] <= b + 0.6]
-            if fim_palavras:
-                b = min(dur, fim_palavras[-1][1] + 0.3)
+        if b <= a:
+            continue
+        palavras = v["transcricao"]["palavras"]
+        # palavra cortada no início: recua até o começo dela
+        for w in palavras:
+            if w[0] < a < w[1]:
+                a = max(0.0, w[0] - 0.12)
+                break
+        else:
+            antes = [w for w in palavras if a - 0.35 <= w[0] < a]   # começou logo antes
+            if antes:
+                a = max(0.0, antes[0][0] - 0.12)
+        # palavra cortada no fim: avança até o fim dela (+ respiro)
+        for w in palavras:
+            if w[0] < b < w[1]:
+                b = min(dur, w[1] + 0.25)
+                break
         if b - a >= 0.8:
-            novo = dict(t, video=t["video"], inicio=round(a, 2), fim=round(b, 2))
-            out.append(novo)
+            out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
     return out
 
 

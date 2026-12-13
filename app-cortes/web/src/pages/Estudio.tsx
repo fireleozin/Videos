@@ -1,0 +1,517 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import {
+  AlertTriangle, ArrowLeft, ArrowRight, Bot, Check, Clapperboard, Cpu, FileVideo, FolderOpen, Gauge,
+  Loader2, MonitorPlay, Plus, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { api } from '../api/client'
+import type { Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
+import { useTrilha } from '../components/Layout'
+import { PreviaCelular } from '../components/PreviaCelular'
+import { useToast } from '../components/Toast'
+import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado } from '../components/ui'
+import { bytes, cx } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
+
+interface Fonte {
+  chave: string
+  tipo: 'arquivo' | 'link' | 'pasta'
+  rotulo: string
+  detalhe?: string
+  caminho?: string
+  url?: string
+  progresso?: number
+  estado: 'enviando' | 'pronto' | 'erro'
+  erro?: string
+  cancelar?: () => void
+}
+
+const PASSOS = [
+  { titulo: 'Origem', sub: 'Vídeos escolhidos' },
+  { titulo: 'Formato', sub: 'Layout e duração' },
+  { titulo: 'Análise', sub: 'Legendas e IA' },
+  { titulo: 'Momentos', sub: 'Revise e exporte' },
+]
+
+const LAYOUTS: { id: Enquadramento; nome: string; texto: string; icone: LucideIcon; recomendado?: boolean }[] = [
+  { id: 'auto', nome: 'Automático', texto: 'Segue os rostos e escolhe o melhor jeito em cada cena.', icone: Sparkles, recomendado: true },
+  { id: 'rosto', nome: 'Rosto', texto: 'Recorte 9:16 acompanhando o rosto de quem fala.', icone: ScanFace },
+  { id: 'duplo', nome: 'Dois rostos', texto: 'Motorista em cima, passageiro embaixo.', icone: Users },
+  { id: 'cinema', nome: 'Vertical com fundo desfocado', texto: 'Mostra a cena inteira, com o fundo borrado.', icone: MonitorPlay },
+]
+
+function MiniLayout({ id }: { id: Enquadramento }) {
+  // Pequeno desenho 9:16 que explica cada layout.
+  const p = (y: number, s = 1) => (
+    <g transform={`translate(18 ${y}) scale(${s})`}><circle cx="0" cy="-7" r="4" fill="currentColor" /><path d="M-8 4 Q0 -4 8 4 Z" fill="currentColor" /></g>
+  )
+  return (
+    <svg viewBox="0 0 36 64" className="h-16 w-9 shrink-0 text-violeta-claro">
+      <rect x=".75" y=".75" width="34.5" height="62.5" rx="5" fill="#1B1C25" stroke="#343748" strokeWidth="1.5" />
+      {id === 'auto' && <>{p(42, 1.6)}<path d="M6 10h6M6 10v6M30 10h-6M30 10v6" stroke="#7C5CFF" strokeWidth="1.6" fill="none" /></>}
+      {id === 'rosto' && <>{p(46, 2)}<rect x="6" y="18" width="24" height="30" rx="3" fill="none" stroke="#7C5CFF" strokeWidth="1.4" strokeDasharray="3 2" /></>}
+      {id === 'duplo' && <>{p(28, 1.3)}<path d="M1 32h34" stroke="#343748" strokeWidth="1.5" />{p(58, 1.3)}</>}
+      {id === 'cinema' && <><rect x="1" y="1" width="34" height="62" rx="5" fill="#7C5CFF" opacity=".12" /><rect x="1" y="24" width="34" height="18" fill="#22232E" />{p(40, 0.9)}</>}
+    </svg>
+  )
+}
+
+function CartaoOpcao({ ativo, onClick, children, className }: { ativo: boolean; onClick: () => void; children: ReactNode; className?: string }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={ativo}
+      className={cx('relative flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
+        ativo ? 'border-violeta bg-violeta/[0.08] shadow-[0_0_0_1px_#7C5CFF]' : 'border-linha bg-painel2/50 hover:border-linha2 hover:bg-painel2', className)}>
+      {children}
+      {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-violeta"><Check className="h-3 w-3 text-white" strokeWidth={3} /></span>}
+    </button>
+  )
+}
+
+function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: string; children: ReactNode }) {
+  return (
+    <section className="border-t border-linha py-5 first:border-t-0 first:pt-0">
+      <h3 className="text-[14px] font-semibold text-texto">{titulo}</h3>
+      {descricao && <p className="mt-0.5 text-[13px] text-texto3">{descricao}</p>}
+      <div className="mt-3">{children}</div>
+    </section>
+  )
+}
+
+export default function Estudio() {
+  useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Estúdio' }])
+  const nav = useNavigate()
+  const toast = useToast()
+  const [busca] = useSearchParams()
+  const local = useLocation()
+  const { dados: config } = useDados(api.config)
+  const { dados: aparencia } = useDados(api.aparencia)
+  const { dados: refs } = useDados(api.referencias)
+
+  const [passo, setPasso] = useState(0)
+  const [modo, setModo] = useState<Modo>('cortes')
+  const [formatoEdicao, setFormatoEdicao] = useState<Formato>('horizontal')
+  const [fontes, setFontes] = useState<Fonte[]>([])
+  const [textoLinks, setTextoLinks] = useState('')
+  const [pasta, setPasta] = useState('')
+  const [layout, setLayout] = useState<Enquadramento>('auto')
+  const [duracao, setDuracao] = useState<number | null>(null)
+  const [quantidade, setQuantidade] = useState(5)
+  const [qualidade, setQualidade] = useState<Qualidade>('1080p')
+  const [avaliador, setAvaliador] = useState<Avaliador>('claude')
+  const [whisper, setWhisper] = useState<ModeloWhisper>('large-v3-turbo')
+  const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(null)
+  const [desfocar, setDesfocar] = useState(false)
+  const [nome, setNome] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [arrastando, setArrastando] = useState(false)
+  const inputArquivo = useRef<HTMLInputElement>(null)
+
+  // valores padrão vindos das configurações
+  useEffect(() => {
+    if (!config) return
+    setQuantidade(config.cortes_por_lote)
+    setWhisper(config.whisper_modelo)
+    setDesfocar(config.desfocar_padrao)
+    if (!config.tem_chave) setAvaliador('heuristica')
+  }, [config])
+  useEffect(() => {
+    if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia).map((r) => r.id))
+  }, [refs, refsEscolhidas])
+
+  // arquivo vindo de "Baixar mídia" (?arquivo= ou state do roteador)
+  useEffect(() => {
+    const vindo = (local.state as { arquivo?: string; modo?: Modo } | null)?.arquivo || busca.get('arquivo')
+    if (vindo) {
+      adicionarCaminho(vindo)
+      const m = (local.state as { modo?: Modo } | null)?.modo || (busca.get('modo') as Modo | null)
+      if (m === 'edicao' || m === 'cortes') setModo(m)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  function adicionarCaminho(c: string) {
+    const caminho = c.trim().replace(/^"|"$/g, '')
+    if (!caminho) return
+    if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(caminho)) {
+      toast.erro('Cole o caminho completo, começando pela letra do disco. Ex.: C:\\Users\\voce\\Videos')
+      return
+    }
+    const nomeFinal = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho
+    const ehArquivo = /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(caminho)
+    setFontes((f) => f.some((x) => x.caminho === caminho) ? f : [...f, {
+      chave: `p:${caminho}`, tipo: 'pasta', rotulo: nomeFinal, detalhe: `${ehArquivo ? 'Arquivo' : 'Pasta'} no PC · ${caminho}`,
+      caminho, estado: 'pronto',
+    }])
+    setPasta('')
+  }
+
+  function adicionarLinks() {
+    const linhas = textoLinks.split(/\s+/).map((l) => l.trim()).filter(Boolean)
+    const ruins = linhas.filter((l) => !ehLink(l))
+    const bons = linhas.filter(ehLink)
+    setFontes((f) => [...f, ...bons.filter((u) => !f.some((x) => x.url === u)).map<Fonte>((u) => {
+      const p = detectarPlataforma(u) ?? 'outro'
+      return { chave: `l:${u}`, tipo: 'link', rotulo: PLATAFORMA[p].nome, detalhe: u, url: u, estado: 'pronto' }
+    })])
+    setTextoLinks(ruins.join('\n'))
+    if (ruins.length) toast.erro(`${ruins.length === 1 ? 'Um link não parece válido' : `${ruins.length} links não parecem válidos`}. Eles precisam começar com https://`)
+  }
+
+  function enviar(arquivos: FileList | File[]) {
+    for (const arq of Array.from(arquivos)) {
+      if (!/^video\//.test(arq.type) && !/\.(mp4|mov|mkv|webm|m4v)$/i.test(arq.name)) {
+        toast.erro(`"${arq.name}" não é um vídeo.`)
+        continue
+      }
+      const chave = `a:${arq.name}:${arq.size}:${Math.random()}`
+      const { promessa, cancelar } = api.enviarVideo(arq, (p) =>
+        setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, progresso: p } : x))))
+      setFontes((f) => [...f, { chave, tipo: 'arquivo', rotulo: arq.name, detalhe: bytes(arq.size), estado: 'enviando', progresso: 0, cancelar }])
+      promessa
+        .then((u) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'pronto', caminho: u.caminho, progresso: 1 } : x))))
+        .catch((e) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'erro', erro: e.message } : x))))
+    }
+  }
+
+  function tirar(f: Fonte) {
+    f.cancelar?.()
+    setFontes((l) => l.filter((x) => x.chave !== f.chave))
+  }
+
+  const prontas = fontes.filter((f) => f.estado === 'pronto')
+  const subindo = fontes.some((f) => f.estado === 'enviando')
+  const podeAnalisar = prontas.length > 0 && !subindo && !enviando
+  const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
+  const refsComGuia = (refs ?? []).filter((r) => r.guia)
+
+  async function analisar() {
+    if (!podeAnalisar) return
+    setEnviando(true)
+    try {
+      const { id } = await api.criarLote({
+        modo, formato, nome: nome.trim() || undefined,
+        links: prontas.filter((f) => f.tipo === 'link').map((f) => f.url!),
+        caminhos: prontas.filter((f) => f.tipo !== 'link').map((f) => f.caminho!),
+        referencias: refsEscolhidas,
+        opcoes: {
+          ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
+          qualidade, avaliador, whisper, modo: layout, desfocar,
+        },
+      })
+      nav(`/lotes/${encodeURIComponent(id)}`)
+    } catch (e) {
+      toast.erro(e)
+      setEnviando(false)
+    }
+  }
+
+  const tempoEstimado = useMemo(() => {
+    // Estimativa grosseira para a RX 6600: transcrição + escolha + prévias, por hora de vídeo.
+    const porHora = (whisper === 'large-v3-turbo' ? 9 : 5) + (avaliador === 'claude' ? 2 : 0.5) + (modo === 'cortes' ? quantidade * 0.4 : 2)
+    return `~${Math.round(porHora)} min por hora de vídeo`
+  }, [whisper, avaliador, modo, quantidade])
+
+  const resumoSaida = modo === 'cortes'
+    ? `${quantidade} cortes${duracao ? ` × ${duracao} s` : ''} · ${qualidade}`
+    : `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
+
+  return (
+    <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada).">
+      {/* passos */}
+      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="Passos">
+        {PASSOS.map((p, i) => {
+          const feito = i < passo
+          const atual = i === passo
+          return (
+            <li key={p.titulo}>
+              <button type="button" disabled={i === 3 || (i > 0 && prontas.length === 0)} onClick={() => setPasso(i)}
+                className={cx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-default',
+                  atual ? 'border-violeta/60 bg-violeta/[0.08]' : 'border-linha bg-painel hover:enabled:border-linha2')}>
+                <span className={cx('num flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold',
+                  feito ? 'bg-violeta text-white' : atual ? 'border-2 border-violeta text-violeta-claro' : 'border border-linha2 text-texto3')}>
+                  {feito ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
+                </span>
+                <span className="min-w-0">
+                  <span className={cx('block text-[14px] font-medium', atual || feito ? 'text-texto' : 'text-texto2')}>{p.titulo}</span>
+                  <span className="block truncate text-[12px] text-texto3">{p.sub}</span>
+                </span>
+              </button>
+            </li>
+          )
+        })}
+      </ol>
+
+      <div className="grid grid-cols-[minmax(0,1fr)_340px] gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
+        <Cartao className="p-6">
+          {/* ---------------------------------------------------------- PASSO 1: ORIGEM */}
+          {passo === 0 && (
+            <div>
+              <Bloco titulo="O que fazer com os vídeos?">
+                <div className="grid grid-cols-2 gap-3">
+                  <CartaoOpcao ativo={modo === 'cortes'} onClick={() => setModo('cortes')}>
+                    <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="block font-medium">Cortes</span>
+                      <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeos curtos em pé para TikTok, Reels, Shorts e Facebook.</span></span>
+                  </CartaoOpcao>
+                  <CartaoOpcao ativo={modo === 'edicao'} onClick={() => setModo('edicao')}>
+                    <Clapperboard className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="block font-medium">Edição completa</span>
+                      <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Um vídeo longo para o YouTube, com capítulos.</span></span>
+                  </CartaoOpcao>
+                </div>
+                {modo === 'edicao' && (
+                  <div className="mt-3 flex items-center gap-3">
+                    <span className="text-[13px] text-texto2">Formato do vídeo final</span>
+                    <Segmentado tam="sm" valor={formatoEdicao} mudar={setFormatoEdicao}
+                      opcoes={[{ valor: 'horizontal', rotulo: 'Deitado 16:9' }, { valor: 'vertical', rotulo: 'Em pé 9:16' }]} />
+                  </div>
+                )}
+              </Bloco>
+
+              <Bloco titulo="Vídeos" descricao="Pode misturar: arquivos, links e pastas do PC.">
+                <div
+                  onDragOver={(e) => { e.preventDefault(); setArrastando(true) }}
+                  onDragLeave={() => setArrastando(false)}
+                  onDrop={(e) => { e.preventDefault(); setArrastando(false); enviar(e.dataTransfer.files) }}
+                  className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
+                    arrastando ? 'border-violeta bg-violeta/[0.08]' : 'border-linha2 bg-painel2/40')}
+                >
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-violeta-claro"><IconeUpload className="h-5 w-5" /></div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[14px] font-medium">Arraste os vídeos para cá</div>
+                    <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da GoPro</div>
+                  </div>
+                  <Botao icone={FileVideo} onClick={() => inputArquivo.current?.click()}>Escolher arquivos</Botao>
+                  <input ref={inputArquivo} type="file" accept="video/*,.mkv" multiple hidden onChange={(e) => { if (e.target.files) enviar(e.target.files); e.target.value = '' }} />
+                </div>
+
+                <div className="mt-4 grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="rotulo" htmlFor="links">Links</label>
+                    <textarea id="links" className="campo h-[84px] resize-none" value={textoLinks} onChange={(e) => setTextoLinks(e.target.value)}
+                      placeholder={'YouTube, TikTok, Instagram ou Google Drive\nUm por linha'}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) adicionarLinks() }} />
+                    <div className="mt-2 flex items-center justify-between">
+                      <div className="flex gap-1.5">
+                        {[...new Set(textoLinks.split(/\s+/).map(detectarPlataforma).filter(Boolean))].map((p) => {
+                          const P = PLATAFORMA[p!]
+                          return <span key={p} className="flex items-center gap-1 text-[12px] text-texto2"><P.icone className="h-3.5 w-3.5" style={{ color: P.cor }} />{P.nome}</span>
+                        })}
+                      </div>
+                      <Botao tam="sm" icone={Plus} disabled={!textoLinks.trim()} onClick={adicionarLinks}>Adicionar links</Botao>
+                    </div>
+                  </div>
+                  <div>
+                    <label className="rotulo" htmlFor="pasta">Pasta ou arquivo no PC</label>
+                    <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
+                      onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="C:\Users\voce\Videos\gopro_hoje" spellCheck={false} />
+                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">O melhor para a GoPro: o app lê direto da pasta, sem copiar. No Explorador, clique na barra de endereço e copie.</p>
+                    <div className="mt-2 flex justify-end">
+                      <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
+                    </div>
+                  </div>
+                </div>
+              </Bloco>
+
+              <Bloco titulo={fontes.length ? `Escolhidos (${fontes.length})` : 'Escolhidos'}>
+                {fontes.length === 0 ? (
+                  <p className="rounded-xl bg-painel2/50 px-4 py-5 text-center text-[13px] text-texto3">Nenhum vídeo ainda. Envie arquivos, cole links ou indique uma pasta.</p>
+                ) : (
+                  <ul className="divide-y divide-linha overflow-hidden rounded-xl border border-linha">
+                    {fontes.map((f) => {
+                      const Icone = f.tipo === 'link' ? PLATAFORMA[detectarPlataforma(f.url!) ?? 'outro'].icone : f.tipo === 'pasta' ? FolderOpen : FileVideo
+                      return (
+                        <li key={f.chave} className="flex items-center gap-3 bg-painel2/40 px-3.5 py-2.5">
+                          <Icone className="h-4 w-4 shrink-0 text-texto2" />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[14px]">{f.rotulo}</div>
+                            {f.estado === 'enviando' ? (
+                              <div className="mt-1 flex items-center gap-2">
+                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-painel3"><div className="h-full bg-violeta transition-[width]" style={{ width: `${(f.progresso ?? 0) * 100}%` }} /></div>
+                                <span className="num text-[12px] text-texto2">{Math.round((f.progresso ?? 0) * 100)}%</span>
+                              </div>
+                            ) : f.estado === 'erro' ? (
+                              <div className="truncate text-[12px] text-vermelho">{f.erro}</div>
+                            ) : (
+                              <div className="truncate text-[12px] text-texto3">{f.detalhe}</div>
+                            )}
+                          </div>
+                          {f.estado === 'pronto' && <Check className="h-4 w-4 text-verde" />}
+                          {f.estado === 'enviando' && <Loader2 className="h-4 w-4 animate-spin text-violeta-claro" />}
+                          <button onClick={() => tirar(f)} aria-label={`Tirar ${f.rotulo}`} title={f.estado === 'enviando' ? 'Cancelar envio' : 'Tirar da lista'}
+                            className="rounded-md p-1 text-texto3 hover:bg-painel3 hover:text-texto">
+                            {f.estado === 'enviando' ? <X className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </Bloco>
+            </div>
+          )}
+
+          {/* ---------------------------------------------------------- PASSO 2: FORMATO */}
+          {passo === 1 && (
+            <div>
+              {formato === 'vertical' ? (
+                <Bloco titulo="Enquadramento" descricao="Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.">
+                  <div className="grid grid-cols-2 gap-3">
+                    {LAYOUTS.map((l) => (
+                      <CartaoOpcao key={l.id} ativo={layout === l.id} onClick={() => setLayout(l.id)}>
+                        <MiniLayout id={l.id} />
+                        <span className="min-w-0 pr-6">
+                          <span className="flex items-center gap-2 font-medium">{l.nome}
+                            {l.recomendado && <span className="rounded bg-violeta/15 px-1.5 text-[11px] font-medium leading-[18px] text-violeta-claro">Recomendado</span>}</span>
+                          <span className="mt-1 block text-[13px] leading-5 text-texto2">{l.texto}</span>
+                        </span>
+                      </CartaoOpcao>
+                    ))}
+                  </div>
+                </Bloco>
+              ) : (
+                <Bloco titulo="Enquadramento">
+                  <Aviso icone={MonitorPlay}>Vídeo deitado 16:9: a cena vai inteira, sem recorte. As legendas e o título seguem a sua Aparência.</Aviso>
+                </Bloco>
+              )}
+
+              {modo === 'cortes' ? (
+                <>
+                  <Bloco titulo="Duração de cada corte" descricao={`Em "Conforme as regras", ${config?.cortes_longos ?? 2} dos cortes passam de 1 minuto (monetização do TikTok) e os outros ficam no tamanho que a história pedir.`}>
+                    <div className="flex flex-wrap gap-2">
+                      <Ficha ativo={duracao === null} onClick={() => setDuracao(null)}>Conforme as regras</Ficha>
+                      {[20, 30, 45, 60, 75, 90].map((s) => <Ficha key={s} ativo={duracao === s} onClick={() => setDuracao(s)}><span className="num">{s} s</span></Ficha>)}
+                    </div>
+                  </Bloco>
+                  <Bloco titulo="Quantidade e qualidade">
+                    <div className="flex flex-wrap items-center gap-8">
+                      <div><div className="rotulo">Quantos cortes</div><Contador valor={quantidade} mudar={setQuantidade} min={1} max={15} sufixo={quantidade === 1 ? 'corte' : 'cortes'} /></div>
+                      <div><div className="rotulo">Qualidade</div><Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }]} /></div>
+                    </div>
+                    {quantidade !== 5 && <p className="mt-3 text-[12px] text-texto3">O canal publica 5 por dia (09h, 12h, 15h, 18h e 21h).</p>}
+                  </Bloco>
+                </>
+              ) : (
+                <Bloco titulo="Duração e qualidade">
+                  <p className="mb-3 text-[13px] text-texto2">O vídeo final fica entre {config?.duracao_edicao_min ?? 8} e {config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).</p>
+                  <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }]} />
+                </Bloco>
+              )}
+            </div>
+          )}
+
+          {/* ---------------------------------------------------------- PASSO 3: ANÁLISE */}
+          {passo === 2 && (
+            <div>
+              <Bloco titulo="Como escolher os momentos">
+                <div className="grid grid-cols-2 gap-3">
+                  <CartaoOpcao ativo={avaliador === 'claude'} onClick={() => setAvaliador('claude')}>
+                    <Bot className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="flex items-center gap-2 font-medium">Claude <span className="rounded bg-verde/10 px-1.5 text-[11px] leading-[18px] text-verde">Melhor resultado</span></span>
+                      <span className="mt-1 block text-[13px] leading-5 text-texto2">Entende as histórias e escreve os ganchos. Usa internet e custa uns centavos por lote.</span></span>
+                  </CartaoOpcao>
+                  <CartaoOpcao ativo={avaliador === 'heuristica'} onClick={() => setAvaliador('heuristica')}>
+                    <Cpu className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="flex items-center gap-2 font-medium">Heurística <span className="rounded bg-painel3 px-1.5 text-[11px] leading-[18px] text-texto2">Grátis · sem internet</span></span>
+                      <span className="mt-1 block text-[13px] leading-5 text-texto2">Procura picos de áudio, risadas e fala rápida. Você escreve os ganchos.</span></span>
+                  </CartaoOpcao>
+                </div>
+                {avaliador === 'claude' && config && !config.tem_chave && (
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={<Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Configurar</Link>}>
+                    O acesso ao Claude ainda não foi configurado. Sem ele, o app usa a heurística.
+                  </Aviso>
+                )}
+              </Bloco>
+
+              <Bloco titulo="Legendas" descricao="A transcrição roda no seu PC, em português.">
+                <div className="grid grid-cols-2 gap-3">
+                  <CartaoOpcao ativo={whisper === 'large-v3-turbo'} onClick={() => setWhisper('large-v3-turbo')}>
+                    <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="block font-medium">Precisa</span><span className="mt-0.5 block text-[13px] text-texto2">Erra menos as palavras. Recomendada.</span></span>
+                  </CartaoOpcao>
+                  <CartaoOpcao ativo={whisper === 'small'} onClick={() => setWhisper('small')}>
+                    <Gauge className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                    <span className="pr-6"><span className="block font-medium">Rápida</span><span className="mt-0.5 block text-[13px] text-texto2">Quase o dobro da velocidade; confira as legendas.</span></span>
+                  </CartaoOpcao>
+                </div>
+              </Bloco>
+
+              <Bloco titulo="Referências de estilo" descricao="Canais que servem de modelo para ritmo, ganchos e legendas.">
+                {!refs ? <Esqueleto className="h-9 w-2/3" /> : refsComGuia.length === 0 ? (
+                  <p className="text-[13px] text-texto3">Nenhuma referência pronta. <Link to="/referencias" className="text-violeta-claro hover:underline">Cadastre um canal que vocês admiram</Link>.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-2">
+                    {refsComGuia.map((r) => {
+                      const ativo = (refsEscolhidas ?? []).includes(r.id)
+                      return (
+                        <Ficha key={r.id} ativo={ativo} onClick={() => setRefsEscolhidas((l) => ativo ? (l ?? []).filter((x) => x !== r.id) : [...(l ?? []), r.id])}>
+                          {ativo && <Check className="h-3.5 w-3.5 text-violeta-claro" />}{r.nome}
+                        </Ficha>
+                      )
+                    })}
+                  </div>
+                )}
+              </Bloco>
+
+              <Bloco titulo="Privacidade e nome">
+                <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
+                  descricao="Borra todos os rostos menos o do Danilo. Desligue nas novelinhas encenadas. Dá para mudar em cada corte." />
+                <div className="mt-3">
+                  <label className="rotulo" htmlFor="nome">Nome do lote (opcional)</label>
+                  <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
+                </div>
+              </Bloco>
+            </div>
+          )}
+
+          {/* navegação dos passos */}
+          <div className="mt-2 flex items-center justify-between border-t border-linha pt-5">
+            {passo > 0 ? <Botao variante="fantasma" icone={ArrowLeft} onClick={() => setPasso(passo - 1)}>Voltar</Botao> : <span />}
+            {passo < 2 ? (
+              <Botao variante="primario" disabled={prontas.length === 0 || subindo} onClick={() => setPasso(passo + 1)}>
+                {subindo ? 'Esperando o envio…' : 'Continuar'} <ArrowRight className="h-4 w-4" />
+              </Botao>
+            ) : (
+              <Botao variante="primario" disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>Analisar e encontrar momentos</Botao>
+            )}
+          </div>
+        </Cartao>
+
+        {/* ---------------------------------------------------------- coluna da prévia */}
+        <aside className="space-y-4">
+          <Cartao className="p-5">
+            <div className="mb-4 flex items-center justify-between">
+              <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
+              <Link to="/aparencia" className="text-[13px] text-violeta-claro hover:underline">Mudar aparência</Link>
+            </div>
+            <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
+              {aparencia ? (
+                <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
+                  largura={formato === 'horizontal' ? 300 : 230} titulo={modo === 'edicao' ? '' : undefined} />
+              ) : <Esqueleto className="h-[409px] w-[230px] rounded-[30px]" />}
+            </div>
+            <dl className="mt-5 space-y-2.5 text-[13px]">
+              {[
+                ['Saída', resumoSaida],
+                ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
+                ['Avaliação', avaliador === 'claude' ? 'Claude + crítico' : 'Heurística (offline)'],
+                ['Vídeos', prontas.length ? `${prontas.length} escolhido${prontas.length > 1 ? 's' : ''}` : '—'],
+                ['Tempo estimado', tempoEstimado],
+              ].map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt><dd className="text-right text-texto">{v}</dd></div>
+              ))}
+            </dl>
+            <Botao variante="primario" tam="lg" className="mt-5 w-full" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>
+              Analisar e encontrar momentos
+            </Botao>
+            {!prontas.length && <p className="mt-2 text-center text-[12px] text-texto3">Escolha pelo menos um vídeo em Origem.</p>}
+            {subindo && <p className="mt-2 text-center text-[12px] text-texto3">Esperando terminar o envio dos arquivos…</p>}
+          </Cartao>
+        </aside>
+      </div>
+    </Pagina>
+  )
+}

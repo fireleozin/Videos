@@ -1,0 +1,158 @@
+import type { Aparencia, Enquadramento } from '../api/types'
+import { cx } from '../lib/formato'
+
+// Prévia ao vivo: o estilo da Aparência desenhado em CSS sobre uma cena de exemplo (motorista no carro, à noite).
+// Medidas pensadas num quadro de 1080 px de largura e reduzidas para o tamanho do celular na tela.
+
+function Pessoa({ x, escala = 1, cor = '#2d2f3d' }: { x: number; escala?: number; cor?: string }) {
+  return (
+    <g transform={`translate(${x} 0) scale(${escala})`}>
+      <ellipse cx="0" cy="-64" rx="30" ry="36" fill={cor} />
+      <path d="M-62 40 Q-58 -18 0 -22 Q58 -18 62 40 Z" fill={cor} />
+    </g>
+  )
+}
+
+function Cena({ modo }: { modo: Enquadramento }) {
+  // Interior do carro: para-brisa com estrada noturna em cima, painel e pessoa(s).
+  const fundo = (
+    <>
+      <defs>
+        <linearGradient id="pc-ceu" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#1a2246" />
+          <stop offset="1" stopColor="#d9704a" stopOpacity=".7" />
+        </linearGradient>
+        <radialGradient id="pc-luz" cx=".7" cy=".35" r=".6">
+          <stop offset="0" stopColor="#ffb86b" stopOpacity=".35" />
+          <stop offset="1" stopColor="#ffb86b" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="360" height="640" fill="#0d0e14" />
+      <path d="M20 40 L340 40 L360 300 L0 300 Z" fill="url(#pc-ceu)" />
+      <path d="M150 300 L210 300 L330 300 Z" fill="#000" />
+      <path d="M180 170 L180 300" stroke="#ffd34d" strokeWidth="4" strokeDasharray="16 14" opacity=".7" />
+      <circle cx="260" cy="150" r="22" fill="#ffcf8a" opacity=".55" />
+      <rect width="360" height="640" fill="url(#pc-luz)" />
+    </>
+  )
+  if (modo === 'duplo')
+    return (
+      <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+        {fundo}
+        <g transform="translate(0 316)"><Pessoa x={180} escala={1.5} cor="#30323f" /></g>
+        <rect y="319" width="360" height="2" fill="#000" />
+        <rect y="320" width="360" height="320" fill="#11131b" />
+        <path d="M0 320 L360 320 L360 400 L0 470 Z" fill="#3a2f45" opacity=".6" />
+        <g transform="translate(0 640)"><Pessoa x={180} escala={1.55} cor="#3b3446" /></g>
+      </svg>
+    )
+  if (modo === 'cinema')
+    return (
+      <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+        <defs>
+          <filter id="pc-desf"><feGaussianBlur stdDeviation="14" /></filter>
+        </defs>
+        <g filter="url(#pc-desf)" opacity=".8">{fundo}<g transform="translate(0 640)"><Pessoa x={110} escala={2.4} /></g></g>
+        <rect y="218" width="360" height="203" fill="#0d0e14" />
+        <svg x="0" y="218" width="360" height="203" viewBox="0 0 360 203" preserveAspectRatio="xMidYMid slice">
+          <rect width="360" height="203" fill="#141622" />
+          <path d="M10 6 L350 6 L360 110 L0 110 Z" fill="url(#pc-ceu)" />
+          <g transform="translate(0 203)"><Pessoa x={110} escala={1.1} /><Pessoa x={262} escala={0.95} cor="#3b3446" /></g>
+        </svg>
+      </svg>
+    )
+  return (
+    <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
+      {fundo}
+      <path d="M0 520 Q180 470 360 520 L360 640 L0 640 Z" fill="#06070b" />
+      <g transform="translate(0 640)"><Pessoa x={modo === 'rosto' ? 180 : 170} escala={2.7} /></g>
+    </svg>
+  )
+}
+
+function rgba(hex: string, opacidadePct: number) {
+  const h = hex.replace('#', '')
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h.slice(0, 6), 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${opacidadePct / 100})`
+}
+const peso = (fonte: string) => (/black/i.test(fonte) ? 900 : /bold/i.test(fonte) ? 700 : /semi/i.test(fonte) ? 600 : 800)
+
+export function PreviaCelular({
+  aparencia, largura = 260, titulo = 'Ela jurou que eu era o ex dela 😳', legenda = ['EU', 'NUNCA', 'VI'],
+  destaque = 1, modo = 'auto', horizontal, moldura = true, className,
+}: {
+  aparencia: Aparencia
+  largura?: number
+  titulo?: string
+  legenda?: string[]
+  destaque?: number
+  modo?: Enquadramento
+  horizontal?: boolean
+  moldura?: boolean
+  className?: string
+}) {
+  const w = horizontal ? largura : largura
+  const h = horizontal ? (largura * 9) / 16 : (largura * 16) / 9
+  const k = (horizontal ? h : w) / 1080 // escala de "px do vídeo" para px da tela
+  const { titulo: t, legenda: l, identidade: id, marca_dagua: md } = aparencia
+  const palavras = legenda.slice(0, Math.max(1, l.max_palavras))
+  const contorno = l.contorno
+    ? { WebkitTextStroke: `${Math.max(1, 7 * k)}px #000`, paintOrder: 'stroke fill' as const, textShadow: `0 ${4 * k}px ${10 * k}px rgba(0,0,0,.45)` }
+    : { textShadow: `0 ${4 * k}px ${14 * k}px rgba(0,0,0,.7)` }
+
+  const tela = (
+    <div className="relative overflow-hidden bg-black" style={{ width: w, height: h, borderRadius: moldura ? (horizontal ? 14 : 26) : 8 }}>
+      <Cena modo={horizontal ? 'cinema' : modo} />
+      {md.mostrar && md.texto && (
+        <div className="absolute font-bold uppercase text-white/40" style={{ top: 34 * k * 2, right: 36 * k, fontSize: 30 * k, letterSpacing: '0.04em' }}>
+          {md.texto}
+        </div>
+      )}
+      {t.mostrar && titulo && (
+        <div className="absolute flex justify-center" style={{ top: `${t.pos_y_pct}%`, left: `${t.pos_x_pct}%`, transform: 'translateX(-50%)', width: `${t.largura_max_pct}%` }}>
+          <span
+            className="text-center"
+            style={{
+              color: t.cor, fontWeight: peso(t.fonte), fontSize: 62 * k * (t.tamanho_pct / 100),
+              lineHeight: 1.18 * (t.espacamento_pct / 100), padding: `${14 * k}px ${26 * k}px`, borderRadius: 18 * k,
+              background: t.fundo.mostrar ? rgba(t.fundo.cor, t.fundo.opacidade_pct) : 'transparent',
+              boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone',
+              textShadow: t.fundo.mostrar ? undefined : `0 ${3 * k}px ${10 * k}px rgba(0,0,0,.7)`,
+            }}
+          >
+            {titulo}
+          </span>
+        </div>
+      )}
+      <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${18 * k}px` }}>
+        {palavras.map((p, i) => (
+          <span key={i} style={{
+            color: i === destaque ? l.cor_destaque : l.cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),
+            lineHeight: 1.05, textTransform: 'uppercase', ...contorno,
+            transform: i === destaque ? 'scale(1.08)' : undefined, display: 'inline-block',
+          }}>{p}</span>
+        ))}
+      </div>
+      {id.mostrar && (
+        <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
+          <div className="shrink-0 overflow-hidden rounded-full border-white bg-violeta" style={{ width: 92 * k, height: 92 * k, borderWidth: 4 * k }}>
+            {id.avatar_url ? <img src={id.avatar_url} alt="" className="h-full w-full object-cover" /> : (
+              <div className="flex h-full w-full items-center justify-center font-bold text-white" style={{ fontSize: 40 * k }}>{(id.nome || 'S').slice(0, 1)}</div>
+            )}
+          </div>
+          <div className="leading-tight text-white" style={{ textShadow: '0 1px 4px rgba(0,0,0,.8)' }}>
+            <div className="font-bold" style={{ fontSize: 36 * k }}>{id.nome || 'Seu canal'}</div>
+            <div className="text-white/80" style={{ fontSize: 30 * k }}>{id.arroba || '@seucanal'}</div>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+  if (!moldura) return <div className={className}>{tela}</div>
+  return (
+    <div className={cx('relative inline-block rounded-[34px] border border-linha2 bg-[#05060a] p-[7px] shadow-[0_30px_80px_-30px_rgba(124,92,255,.35)]', horizontal && 'rounded-[22px]', className)}>
+      {tela}
+      {!horizontal && <div className="absolute left-1/2 top-[13px] h-[5px] w-[54px] -translate-x-1/2 rounded-full bg-black/80" />}
+    </div>
+  )
+}

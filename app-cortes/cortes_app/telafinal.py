@@ -19,13 +19,104 @@ def _texto_centro(d, y, texto, fonte, cor, contorno=0, cor_contorno=(20, 6, 40))
            stroke_width=contorno, stroke_fill=cor_contorno)
 
 
-def caminho_tela_final(cfg: dict) -> Path:
+def caminho_tela_final(cfg: dict) -> tuple:
+    """(arquivo, sobreposicao). Com marca/tela_final.png, usa a imagem inteira da usuária (sobreposicao=False).
+    Sem ela, gera só os elementos (transparente) para ficarem por cima do último quadro desfocado."""
     custom = config.MARCA / "tela_final.png"
     if custom.exists():
-        return custom
-    gerada = config.DADOS / "tela_final_gerada.png"
-    gerar(cfg, gerada)
-    return gerada
+        return custom, False
+    gerada = config.DADOS / "tela_final_sobreposicao.png"
+    gerar_sobreposicao(cfg, gerada)
+    return gerada, True
+
+
+def _avatar(r: int):
+    av = next((p for p in (config.MARCA / "avatar.png", config.MARCA / "avatar.jpg") if p.exists()), None)
+    if not av:
+        return None
+    a = Image.open(av).convert("RGBA")
+    lado = min(a.size)
+    a = a.crop(((a.width - lado) // 2, (a.height - lado) // 2,
+                (a.width + lado) // 2, (a.height + lado) // 2)).resize((2 * r, 2 * r), Image.LANCZOS)
+    m = Image.new("L", (2 * r, 2 * r), 0)
+    ImageDraw.Draw(m).ellipse([0, 0, 2 * r - 1, 2 * r - 1], fill=255)
+    a.putalpha(m)
+    return a
+
+
+def _botoes(img, d, y_base: int, destaque=(255, 60, 120)):
+    for i, (rotulo, fundo, cor_txt) in enumerate([("CURTE", destaque, (255, 255, 255)),
+                                                   ("SEGUE", (255, 255, 255), (26, 5, 51))]):
+        y0 = y_base + i * 170
+        sombra = Image.new("RGBA", img.size, (0, 0, 0, 0))
+        ImageDraw.Draw(sombra).rounded_rectangle([262, y0 + 14, 818, y0 + 154], radius=70, fill=(0, 0, 0, 120))
+        img.alpha_composite(sombra.filter(ImageFilter.GaussianBlur(14)))
+        d.rounded_rectangle([250, y0, 830, y0 + 140], radius=70, fill=fundo)
+        f = _fonte(62)
+        larg = d.textlength(rotulo, font=f)
+        d.text(((W - larg) / 2 + 30, y0 + 32), rotulo, font=f, fill=cor_txt)
+        ix, iy = int((W - larg) / 2 - 48), y0 + 70
+        if rotulo == "CURTE":
+            d.ellipse([ix - 30, iy - 28, ix, iy + 2], fill=cor_txt)
+            d.ellipse([ix - 2, iy - 28, ix + 28, iy + 2], fill=cor_txt)
+            d.polygon([(ix - 30, iy - 9), (ix + 28, iy - 9), (ix - 1, iy + 28)], fill=cor_txt)
+        else:
+            d.rectangle([ix - 30, iy - 7, ix + 30, iy + 7], fill=destaque)
+            d.rectangle([ix - 7, iy - 30, ix + 7, iy + 30], fill=destaque)
+
+
+def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
+    """Elementos da tela final em PNG transparente: avatar, chamada, botões e @."""
+    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    cx, cy, r = W // 2, 600, 190
+    av = _avatar(r)
+    if av is not None:
+        img.alpha_composite(av, (cx - r, cy - r))
+    else:
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(25, 10, 50, 255))
+        nome = (cfg.get("nome_canal") or "").upper()[:12]
+        f = _fonte(100 if len(nome) <= 6 else 58, True)
+        larg = d.textlength(nome, font=f)
+        d.text((cx - larg / 2, cy - (60 if len(nome) <= 6 else 36)), nome, font=f, fill=(255, 255, 255))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(255, 255, 255), width=9)
+    _texto_centro(d, 840, "GOSTOU DO CORTE?", _fonte(88, True), (255, 255, 255), 8)
+    _botoes(img, d, 990)
+    _texto_centro(d, 1360, cfg.get("arroba") or "", _fonte(68), (255, 255, 255), 6)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    img.save(saida)
+    return saida
+
+
+def gerar_identidade(ap: dict, saida: Path, largura: int = 1080) -> Path | None:
+    """Selo do canal (avatar redondo + nome + @) em PNG transparente, para aparecer no vídeo."""
+    ident = ap.get("identidade", {})
+    nome, arroba = (ident.get("nome") or "").strip(), (ident.get("arroba") or "").strip()
+    if not (nome or arroba):
+        return None
+    r = 38
+    f1, f2 = _fonte(38), ImageFont.truetype(str(config.FONTES / "Inter-Bold.otf"), 30)
+    tmp = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
+    larg_txt = max(tmp.textlength(nome, font=f1), tmp.textlength(arroba, font=f2))
+    w, h = int(2 * r + 28 + larg_txt + 34), 2 * r + 20
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    d.rounded_rectangle([0, 0, w - 1, h - 1], radius=h // 2, fill=(0, 0, 0, 150))
+    av = _avatar(r)
+    if av is not None:
+        img.alpha_composite(av, (10, 10))
+    else:
+        d.ellipse([10, 10, 10 + 2 * r, 10 + 2 * r], fill=(124, 92, 255, 255))
+        ini = (nome or arroba.lstrip("@"))[:1].upper()
+        fi = _fonte(40)
+        d.text((10 + r - d.textlength(ini, font=fi) / 2, 10 + r - 26), ini, font=fi, fill=(255, 255, 255))
+    x = 2 * r + 30
+    d.text((x, 12 if arroba else 26), nome, font=f1, fill=(255, 255, 255))
+    if arroba:
+        d.text((x, 54), arroba, font=f2, fill=(220, 220, 220))
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    img.save(saida)
+    return saida
 
 
 def gerar(cfg: dict, saida: Path) -> Path:

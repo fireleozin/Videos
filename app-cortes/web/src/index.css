@@ -1,0 +1,35 @@
+@import '@fontsource-variable/inter';
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body {
+    @apply bg-fundo text-texto font-sans antialiased;
+    font-size: 14px;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  :focus-visible { outline: 2px solid #A08BFF; outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: #7C5CFF66; }
+  input, textarea, select, button { font: inherit; color: inherit; }
+  * { scrollbar-width: thin; scrollbar-color: #343748 transparent; }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+  }
+}
+
+@layer components {
+  .campo {
+    @apply w-full rounded-[10px] border border-linha bg-painel2 px-3 py-2 text-[14px] text-texto placeholder:text-texto3
+      outline-none transition-colors hover:border-linha2 focus:border-violeta focus:ring-2 focus:ring-violeta/25;
+  }
+  .rotulo { @apply mb-1.5 block text-[13px] font-medium text-texto2; }
+  .cartao { @apply rounded-card border border-linha bg-painel; }
+  .num { font-variant-numeric: tabular-nums; }
+  .esqueleto {
+    background: linear-gradient(90deg, #1B1C25 0, #262836 50%, #1B1C25 100%);
+    background-size: 800px 100%;
+    @apply animate-brilho rounded-md;
+  }
+}

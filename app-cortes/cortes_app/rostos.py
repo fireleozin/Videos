@@ -77,14 +77,16 @@ def decidir_modo(inf: midia.InfoVideo, amostras: list) -> str:
     com_rosto = sum(1 for _, fs in amostras if fs) / n
     dois = sum(1 for _, fs in amostras
                if len(fs) >= 2 and max(f[0] for f in fs) - min(f[0] for f in fs) > 0.28) / n
-    if dois >= 0.35:
+    if dois >= 0.35 and sobreposicao_duplo(amostras) < 0.6:
         return "duplo"
     if com_rosto >= 0.3:
         return "rosto"
     return "cinema"
 
 
-def _suavizar(xs: list, zona_morta: float = 0.035, alfa: float = 0.22) -> list:
+def _suavizar(xs: list, zona_morta: float = 0.08, alfa: float = 0.2, passo_max: float = 0.03) -> list:
+    """Movimento de câmera calmo: mediana (tira tremido), zona morta (não persegue pequenos movimentos)
+    e velocidade máxima por amostra (nada de chicotada)."""
     if not xs:
         return xs
     k = 2
@@ -92,23 +94,65 @@ def _suavizar(xs: list, zona_morta: float = 0.035, alfa: float = 0.22) -> list:
     out, atual = [], med[0]
     for v in med:
         if abs(v - atual) > zona_morta:
-            atual += alfa * (v - atual)
+            atual += float(np.clip(alfa * (v - atual), -passo_max, passo_max))
         out.append(atual)
     return out
 
 
-def trilha(amostras: list, lado: str | None = None) -> list:
-    """Centro horizontal (0-1) a seguir em cada amostra. lado: None (maior rosto), 'esq' ou 'dir'."""
-    alvo, ultimo = [], 0.5 if lado is None else (0.25 if lado == "esq" else 0.75)
+def trilha(amostras: list, lado: str | None = None, persistencia: int = 5, perto: float = 0.15) -> list:
+    """Centro horizontal (0-1) a seguir em cada amostra. lado: None (rosto principal), 'esq' ou 'dir'.
+    Continuidade: segue o rosto mais próximo do anterior; só troca de pessoa se a outra
+    aparecer de forma consistente por `persistencia` amostras (~1 s)."""
+    alvo = []
+    ultimo = None
+    candidato, cont = None, 0
     for _, fs in amostras:
         if lado == "esq":
             fs = [f for f in fs if f[0] < 0.5]
         elif lado == "dir":
             fs = [f for f in fs if f[0] >= 0.5]
         if fs:
-            ultimo = max(fs, key=lambda f: f[2])[0]
+            if ultimo is None:
+                ultimo = max(fs, key=lambda f: f[2])[0]
+            else:
+                proximo = min(fs, key=lambda f: abs(f[0] - ultimo))
+                if abs(proximo[0] - ultimo) <= perto:
+                    ultimo, candidato, cont = proximo[0], None, 0
+                else:   # só outro rosto à vista: espera confirmar antes de mudar
+                    maior = max(fs, key=lambda f: f[2])[0]
+                    if candidato is not None and abs(maior - candidato) <= perto:
+                        cont += 1
+                    else:
+                        candidato, cont = maior, 1
+                    if cont >= persistencia:
+                        ultimo, candidato, cont = maior, None, 0
         alvo.append(ultimo)
+    padrao = 0.5 if lado is None else (0.25 if lado == "esq" else 0.75)
+    primeiro = next((x for x in alvo if x is not None), padrao)
+    alvo = [primeiro if x is None else x for x in alvo]
     return _suavizar(alvo)
+
+
+def altura_olhos(amostras: list, lado: str | None = None) -> float | None:
+    """Altura típica (0-1) do centro do rosto no trecho, para posicionar o recorte vertical."""
+    ys = []
+    for _, fs in amostras:
+        if lado == "esq":
+            fs = [f for f in fs if f[0] < 0.5]
+        elif lado == "dir":
+            fs = [f for f in fs if f[0] >= 0.5]
+        if fs:
+            ys.append(max(fs, key=lambda f: f[2])[1])
+    return float(np.median(ys)) if ys else None
+
+
+def sobreposicao_duplo(amostras: list) -> float:
+    """Quanto as trilhas esquerda e direita ficam próximas (0 = longe, 1 = mesmo lugar)."""
+    a, b = trilha(amostras, "esq"), trilha(amostras, "dir")
+    if not a:
+        return 1.0
+    dist = float(np.median([abs(x - y) for x, y in zip(a, b)]))
+    return max(0.0, 1 - dist / 0.5)
 
 
 def comandos_crop(amostras: list, centros: list, nome: str, larg_fonte: int, larg_crop: int,
@@ -126,44 +170,104 @@ def comandos_crop(amostras: list, centros: list, nome: str, larg_fonte: int, lar
     return "\n".join(linhas) + "\n"
 
 
+def _iou(a, b) -> float:
+    ax1, ay1, ax2, ay2 = a[0], a[1], a[0] + a[2], a[1] + a[3]
+    bx1, by1, bx2, by2 = b[0], b[1], b[0] + b[2], b[1] + b[3]
+    iw, ih = max(0, min(ax2, bx2) - max(ax1, bx1)), max(0, min(ay2, by2) - max(ay1, by1))
+    inter = iw * ih
+    return inter / max(a[2] * a[3] + b[2] * b[3] - inter, 1)
+
+
 def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.InfoVideo,
-                         saida: str, fps: float, manter_maior: bool = True) -> None:
-    """Cria uma cópia do trecho com os rostos desfocados (mantém o maior rosto, o do motorista)."""
-    w, h = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
+                         saida: str, fps: float, manter_maior: bool = True, larg_max: int = 1920) -> None:
+    """Cria uma cópia do trecho com os rostos dos passageiros desfocados.
+    - detecta em todos os quadros e liga as caixas entre quadros (não pisca);
+    - o motorista (rosto principal do trecho) é escolhido uma vez e fica nítido;
+    - cada rosto continua desfocado por ~0,4 s depois de sumir da detecção (segurança);
+    - pixeliza + desfoca com borda suave (máscara elíptica)."""
+    w0, h0 = inf.largura, inf.altura
+    fator = min(1.0, larg_max / max(w0, 1))          # 4K vira ~1080p: mais rápido, mesma aparência final
+    w, h = int(w0 * fator) // 2 * 2, int(h0 * fator) // 2 * 2
     escala = LARG_ANALISE / w
-    alt_an = int(h * escala)
+    alt_an = int(h * escala) // 2 * 2
     dur = fim - inicio
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     leitor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}", "-i", caminho,
          "-vf", f"fps={fps},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
-        stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        stdout=subprocess.PIPE, creationflags=flags)
     escritor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
          "-r", f"{fps}", "-i", "-", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}", "-i", caminho,
-         "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "14",
-         "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "256k", "-shortest", saida],
-        stdin=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+         "-map", "0:v", "-map", "1:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "14",
+         "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-shortest", saida],
+        stdin=subprocess.PIPE, creationflags=flags)
     tam = w * h * 3
-    caixas, i = [], 0
-    while True:
-        buf = leitor.stdout.read(tam)
-        if len(buf) < tam:
-            break
-        q = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
-        if i % 3 == 0:   # detecta a cada 3 quadros e reaproveita as caixas
-            caixas = sorted(_detectar(cv2.resize(q, (LARG_ANALISE, alt_an))), key=lambda c: c[2] * c[3], reverse=True)
-            if manter_maior:
-                caixas = caixas[1:]
-        for (x, y, cw, ch) in caixas:
-            x0, y0 = max(0, int((x - cw * 0.25) / escala)), max(0, int((y - ch * 0.3) / escala))
-            x1, y1 = min(w, int((x + cw * 1.25) / escala)), min(h, int((y + ch * 1.35) / escala))
-            if x1 > x0 and y1 > y0:
-                k = max(31, ((x1 - x0) // 3) | 1)
-                q[y0:y1, x0:x1] = cv2.GaussianBlur(q[y0:y1, x0:x1], (k, k), 0)
-        escritor.stdin.write(q.tobytes())
-        i += 1
-    leitor.wait()
-    escritor.stdin.close()
-    escritor.wait()
+    MANTER = max(6, int(fps * 0.4))
+    trilhas = []        # [{caixa (em px do quadro de análise), idade, area_total, n}]
+    motorista = None    # índice da trilha do motorista
+    i = 0
+    try:
+        while True:
+            buf = leitor.stdout.read(tam)
+            if len(buf) < tam:
+                break
+            q = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
+            dets = _detectar(cv2.resize(q, (LARG_ANALISE, alt_an)))
+            usados = set()
+            for tr in trilhas:
+                melhor, iou = None, 0.15
+                for j, d in enumerate(dets):
+                    if j not in usados and _iou(tr["caixa"], d) > iou:
+                        melhor, iou = j, _iou(tr["caixa"], d)
+                if melhor is not None:
+                    usados.add(melhor)
+                    d = dets[melhor]
+                    tr["caixa"] = tuple(0.6 * a + 0.4 * b for a, b in zip(d, tr["caixa"]))
+                    tr["idade"] = 0
+                    tr["area"] += d[2] * d[3]
+                    tr["n"] += 1
+                else:
+                    tr["idade"] += 1
+            for j, d in enumerate(dets):
+                if j not in usados:
+                    trilhas.append({"caixa": tuple(float(v) for v in d), "idade": 0, "area": d[2] * d[3], "n": 1})
+            vivas = [tr for tr in trilhas if tr["idade"] <= MANTER]
+            if motorista is not None and all(tr is not motorista for tr in vivas) and motorista["idade"] <= fps * 3:
+                vivas.append(motorista)            # o motorista some por instantes (virou o rosto)
+            trilhas = vivas
+            if manter_maior and trilhas:
+                # motorista = rosto com maior presença acumulada (área x tempo), estável ao longo do trecho
+                cand = max(trilhas, key=lambda tr: tr["area"])
+                if motorista is None or (cand is not motorista and cand["area"] > motorista["area"] * 1.8):
+                    motorista = cand
+            for tr in trilhas:
+                if manter_maior and tr is motorista:
+                    continue
+                x, y, cw, ch = tr["caixa"]
+                x0, y0 = max(0, int((x - cw * 0.3) / escala)), max(0, int((y - ch * 0.35) / escala))
+                x1, y1 = min(w, int((x + cw * 1.3) / escala)), min(h, int((y + ch * 1.4) / escala))
+                if x1 - x0 < 4 or y1 - y0 < 4:
+                    continue
+                reg = q[y0:y1, x0:x1]
+                rw, rh = x1 - x0, y1 - y0
+                pix = cv2.resize(cv2.resize(reg, (max(1, rw // 14), max(1, rh // 14)), interpolation=cv2.INTER_LINEAR),
+                                 (rw, rh), interpolation=cv2.INTER_NEAREST)
+                k = max(51, (rw // 2) | 1)
+                borrado = cv2.GaussianBlur(pix, (k, k), 0)
+                mask = np.zeros((rh, rw), np.uint8)
+                cv2.ellipse(mask, (rw // 2, rh // 2), (max(1, rw // 2 - 2), max(1, rh // 2 - 2)), 0, 0, 360, 255, -1)
+                mask = cv2.GaussianBlur(mask, (21, 21), 0).astype(np.float32)[..., None] / 255.0
+                q[y0:y1, x0:x1] = (borrado * mask + reg * (1 - mask)).astype(np.uint8)
+            escritor.stdin.write(q.tobytes())
+            i += 1
+    finally:
+        leitor.stdout.close()
+        leitor.wait()
+        try:
+            escritor.stdin.close()
+        except OSError:
+            pass
+        escritor.wait()
     if escritor.returncode != 0:
         raise RuntimeError("Falha ao gerar o trecho com desfoque.")
