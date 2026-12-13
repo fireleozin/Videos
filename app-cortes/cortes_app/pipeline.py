@@ -176,14 +176,41 @@ def _analisar_cortes(lote: str, videos: list, cfg: dict, regras: str) -> None:
 
     cortes = selecionar.agendar(cortes, cfg)
     gravar(lote, "plano.json", {"modo": "cortes", "cortes": cortes})
-    caminhos_v = {v["id"]: v["caminho"] for v in videos}
     for n, c in enumerate(cortes):
-        status(lote, "previas", 0.9 + 0.1 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
-        try:
-            gerar_previa(c["trechos"], caminhos_v, pasta(lote) / "previas" / f"{c['id']}.mp4")
-        except Exception as e:   # prévia é só conveniência
-            log(lote, f"Prévia {c['id']} falhou: {e}")
+        status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
+        previa_real(lote, c, cfg)
     status(lote, "revisao", 1.0, f"{len(cortes)} cortes sugeridos. Revise e aprove.")
+
+
+def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | None = None) -> Path | None:
+    """Prévia no formato final (enquadramento, gancho e legenda), pequena e rápida."""
+    from . import renderizar as rend
+    cfg = cfg or config.carregar()
+    dados = ler(lote, "lote.json")
+    videos = {v["id"]: v["caminho"] for v in dados["videos"]}
+    trs = {vid: transcrever.transcrever(videos[vid], cfg) for vid in {t["video"] for t in item["trechos"]}}
+    alvo = dict(item)
+    if limite:   # vídeo longo: só o começo
+        acc, cortados = 0.0, []
+        for t in item["trechos"]:
+            if acc >= limite:
+                break
+            cortados.append(dict(t, fim=min(t["fim"], t["inicio"] + limite - acc)))
+            acc += cortados[-1]["fim"] - t["inicio"]
+        alvo["trechos"] = cortados
+    saida = pasta(lote) / "previas" / f"{item['id']}.mp4"
+    try:
+        rend.renderizar_corte(alvo, videos, trs, cfg, pasta(lote) / "trabalho" / f"previa_{item['id']}", saida,
+                              previa=True)
+        return saida
+    except Exception as e:   # prévia é só conveniência; tenta a versão simples
+        log(lote, f"Prévia real {item['id']} falhou ({e}); usando prévia simples")
+        try:
+            gerar_previa(alvo["trechos"], videos, saida)
+            return saida
+        except Exception as e2:
+            log(lote, f"Prévia simples {item['id']} falhou: {e2}")
+            return None
 
 
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
@@ -201,6 +228,8 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
         "duracao": round(sum(t["fim"] - t["inicio"] for t in cenas), 1)}}
     gravar(lote, "plano.json", plano)
+    status(lote, "previas", 0.95, "Gerando prévia do começo do vídeo…")
+    previa_real(lote, plano["edicao"], cfg, limite=60)
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas "
                                  f"(~{plano['edicao']['duracao'] / 60:.1f} min antes de tirar as pausas). Revise e aprove.")
 

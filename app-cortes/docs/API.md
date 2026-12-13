@@ -1,0 +1,84 @@
+# API local do Estúdio de Cortes (contrato entre o motor Python e a interface web)
+
+Servidor: FastAPI em `http://localhost:8765`, servindo também a interface (arquivos de `web/dist`).
+Todas as rotas JSON ficam sob `/api`. Textos em português. Tempos em segundos (float). Datas em epoch (s).
+
+## Sistema e configuração
+- `GET /api/sistema` → `{versao, simulacao: bool, credencial_ok: bool, encoder: "h264_amf"|"libx264"|...,
+  armazenamento: [{nome: "C:", livre_gb, total_gb}], ocupado_gb_dados}`
+- `GET /api/atividade` → `{trabalhos: [{tipo: "analise"|"renderizacao"|"previa"|"download"|"referencia",
+  lote?: id, titulo, progresso: 0-1, mensagem, atual?: n, total?: n}], aguardando_revisao: n}`
+  (o cabeçalho mostra "Renderizando 2 de 5 ▬ 64%"; a barra lateral mostra badges)
+- `GET /api/config` → objeto de configuração (ver `cortes_app/config.py`), **sem** a chave; traz `tem_chave: bool`.
+- `PUT /api/config` → recebe o objeto (campos parciais aceitos). `anthropic_api_key` só é gravada se vier não vazia;
+  `"anthropic_api_key": "-"` apaga.
+- `GET /api/regras` → `{texto}` ; `PUT /api/regras` `{texto}`
+
+## Aparência (estilo visual dos vídeos)
+- `GET /api/aparencia` → `{estilo: "padrao", titulo: {mostrar, fonte, cor, tamanho_pct, largura_max_pct,
+  fundo: {mostrar, cor, opacidade_pct}, espacamento_pct, pos_x_pct, pos_y_pct}, legenda: {fonte, cor, cor_destaque,
+  tamanho_pct, contorno, pos_y_pct, max_palavras}, identidade: {mostrar, nome, arroba, avatar_url|null},
+  marca_dagua: {mostrar, texto}, memes: {emojis: bool, zoom: bool}}`
+- `PUT /api/aparencia` → mesmo formato. `GET /api/aparencia/estilos` → `[{id, nome, cores: [hex, hex], aparencia}]`
+  (Padrão, Neon, Minimal, Podcast, Gamer). `POST /api/aparencia/avatar` (multipart `arquivo`) → `{avatar_url}`.
+- `GET /api/aparencia/previa.png?formato=vertical|horizontal&modo=...` → imagem 1080x1920 (ou 1920x1080) com o
+  estilo aplicado sobre um quadro de exemplo (usada na prévia ao vivo).
+
+## Lotes (um lote = vídeos de entrada → sugestões → vídeos prontos)
+- `GET /api/lotes` → `[{id, nome, criado, modo: "cortes"|"edicao", formato, etapa, progresso, mensagem,
+  n_sugestoes, n_aprovados, n_prontos, miniatura_url|null}]` (mais recentes primeiro)
+  - etapas: `na_fila, baixando, transcrevendo, escolhendo, criticando, previas, revisao, renderizando, pronto, erro`
+- `POST /api/upload` (multipart `arquivo`, envio em streaming) → `{caminho, nome, tamanho}`
+- `POST /api/lotes` `{modo, formato, nome?, links: [], caminhos: [], referencias: [ids]|null,
+  opcoes: {quantidade?, duracao_alvo_s?, qualidade?: "1080p"|"720p", avaliador?: "claude"|"heuristica",
+  whisper?: "large-v3-turbo"|"small"}}` → `{id}` (inicia a análise em segundo plano)
+- `GET /api/lotes/{id}` → `{id, nome, criado, modo, formato, etapa, progresso, mensagem, erro, log_final,
+  videos: [{id: "V1", nome, duracao, vertical, url, miniatura_url}], plano: <ver abaixo>|null,
+  prontos: [{item_id, arquivo, url, duracao, titulo, horario, descricao, hashtags, legenda_completa,
+  qualidade: {tecnico: [str], visual: {nota, aprovado, problemas: [str]}}, postado: bool}]}`
+- `PUT /api/lotes/{id}/plano` → grava o plano editado (só fora de etapas em andamento; senão 409).
+- `POST /api/lotes/{id}/renderizar` `{itens?: [ids]}` → 202. `POST /api/lotes/{id}/reanalisar` → 202.
+- `POST /api/lotes/{id}/previa/{item_id}` → 202 (gera em segundo plano; acompanhar por `previa_estado` no plano)
+- `DELETE /api/lotes/{id}` → apaga o lote (não apaga vídeos do PC usados por caminho).
+- `GET /api/lotes/{id}/linha_do_tempo/{video_id}?barras=400` → `{duracao, barras: [0..1], reacoes: [[ini, fim]],
+  fala: [[ini, fim]]}` (intensidade do áudio para desenhar a linha do tempo)
+- `GET /api/lotes/{id}/transcricao/{video_id}` → `{segmentos: [{ini, fim, texto}]}`
+
+### Plano (modo cortes)
+`{modo: "cortes", cortes: [Corte]}` com
+`Corte = {id: "C1", aprovado, titulo_gancho, ganchos_alternativos: [str], descricao, motivo, forca: 0-100,
+nota_gancho, nota_arco, nota_emocao, nota_autonomia, longo: bool, horario: "18:00", modo: "auto"|"rosto"|"duplo"|
+"cinema", desfocar: bool, tirar_pausas: bool, formato: "vertical", trechos: [{video, inicio, fim}],
+duracao: s_bruto, duracao_estimada: s_depois_das_pausas, etiquetas: ["Risadas · pico de áudio", ...],
+critica: {veredito: "aprovar"|"ajustar"|"rejeitar", nota, problemas: [str]}|null,
+previa_url|null, previa_estado: "pronta"|"gerando"|"erro"|null, emojis: [{t, emoji}]?}`
+
+### Plano (modo edição)
+`{modo: "edicao", edicao: {id: "E1", titulos: [str], titulo, descricao, formato, legendas, tirar_pausas, desfocar,
+modo, trechos: [{video, inicio, fim, capitulo}], duracao, duracao_estimada, previa_url, previa_estado,
+momento_thumbnail: {video, inicio, fim}}}`
+
+## Mídia
+- `GET /midia/{caminho_relativo_a_dados}` e `GET /api/video?lote=..&video=V1` → vídeo com suporte a `Range`
+  (para o player rodar sem carregar o arquivo inteiro). Miniaturas JPG em `/api/miniatura?lote=..&video=V1&t=12.5`.
+
+## Biblioteca (Meus cortes) e Publicar
+- `GET /api/cortes?busca=&filtro=todos|cortes|edicao&ordem=recentes|nota` → todos os vídeos prontos de todos os lotes:
+  `[{lote, item_id, titulo, url, miniatura_url, duracao, formato, criado, horario, postado, descricao, hashtags,
+  legenda_completa, nota_visual}]`
+- `PUT /api/cortes/{lote}/{item_id}` `{postado?, descricao?, hashtags?, titulo?}`
+
+## Baixar mídia
+- `POST /api/downloads` `{url, qualidade: "1080p"|"720p"|"melhor", depois: "nada"|"criar_lote", modo?}` → `{id}`
+- `GET /api/downloads` → `[{id, url, plataforma: "youtube"|"tiktok"|"instagram"|"twitch"|"kick"|"drive"|"outro",
+  titulo, progresso, velocidade, eta, estado: "na_fila"|"baixando"|"pronto"|"erro", erro, arquivo, duracao,
+  miniatura_url, criado}]`
+- `DELETE /api/downloads/{id}`
+
+## Referências de estilo
+- `GET /api/referencias` → `[{id, nome, links, ativa, guia, resumo, videos: [...], status: {etapa, mensagem, erro}}]`
+- `POST /api/referencias` `{nome, links}` → `{id}` (inicia a análise); `PUT /api/referencias/{id}` `{guia?, ativa?}`;
+  `POST /api/referencias/{id}/analisar`; `DELETE /api/referencias/{id}`
+
+## Erros
+Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

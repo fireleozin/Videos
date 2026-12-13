@@ -60,9 +60,10 @@ def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d) ->
 
 
 def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
-                     pasta_trabalho: Path, saida: Path, progresso=None) -> float:
+                     pasta_trabalho: Path, saida: Path, progresso=None, previa: bool = False) -> float:
     """corte: {titulo_gancho, trechos:[{video, inicio, fim}], modo, desfocar, tirar_pausas, formato}.
-    videos: id -> caminho; transcricoes: id -> transcrição. Retorna a duração final (s)."""
+    videos: id -> caminho; transcricoes: id -> transcrição. Retorna a duração final (s).
+    previa=True: versão rápida e pequena para a revisão (sem desfoque, tela final e crítico)."""
     pasta_trabalho.mkdir(parents=True, exist_ok=True)
     fontes_local = pasta_trabalho / "fontes"
     if not fontes_local.exists():
@@ -107,7 +108,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         d_final = sum(y - x for x, y in ints)
 
         # 3) desfoque de passageiros (gera uma cópia do trecho)
-        if corte.get("desfocar"):
+        if corte.get("desfocar") and not previa:
             tmp = pasta_trabalho / f"desfocado_{i}.mp4"
             rostos.desfocar_passageiros(src, a, b, inf, str(tmp), fps)
             src, a = str(tmp), 0.0
@@ -154,7 +155,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     filtros.append(f"[ca]{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
 
     final_total = total
-    if cfg.get("usar_tela_final", True) and formato == "vertical":
+    if cfg.get("usar_tela_final", True) and formato == "vertical" and not previa:
         tela = telafinal.caminho_tela_final(cfg)
         entradas += ["-loop", "1", "-t", f"{DUR_TELA_FINAL}", "-framerate", str(fps), "-i", str(tela)]
         filtros.append(f"[{n}:v]format=yuv420p,scale={int(ow * 1.1)}:{int(oh * 1.1)},"
@@ -171,12 +172,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     else:
         vmap, amap = "[vleg]", "[anorm]"
 
-    enc = midia.escolher_encoder(cfg.get("encoder", "auto"))
+    if previa:   # reduz para 1/3 e exporta rápido
+        filtros.append(f"{vmap}scale={ow // 3 // 2 * 2}:{oh // 3 // 2 * 2}[vprev]")
+        vmap = "[vprev]"
+    enc = "previa" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
     (pasta_trabalho / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
     saida.parent.mkdir(parents=True, exist_ok=True)
     args = ([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + entradas +
             ["-filter_complex_script", "filtro.txt", "-map", vmap, "-map", amap]
-            + midia.args_encoder(enc) +
+            + (["-c:v", "libx264", "-preset", "ultrafast", "-crf", "30"] if previa else midia.args_encoder(enc)) +
             ["-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
              "-movflags", "+faststart", str(saida.resolve())])
     if progresso:
@@ -184,7 +188,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     try:
         midia.rodar(args, cwd=str(pasta_trabalho))
     except RuntimeError:
-        if enc == "libx264":
+        if enc in ("libx264", "previa"):
             raise
         i0, i1 = args.index("-c:v"), args.index("-pix_fmt")   # placa falhou: tenta no processador
         args[i0:i1] = midia.args_encoder("libx264")

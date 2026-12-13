@@ -1,23 +1,23 @@
-# Canal "Cortes do Leo" (@lmdoscortes): padrões dos cortes
+# Projeto atual: canal do Danilo (motorista de aplicativo)
 
-Instruções fixas da dona do canal. Siga em todo lote de cortes.
+Instruções fixas da dona do projeto. O projeto anterior (cortes das lives do Alanzoka, pasta `cortes/`)
+foi encerrado; fica só como histórico.
 
-## Lote diário
-- **5 cortes por vídeo**, escolhidos entre os melhores momentos da live inteira (engraçado, inesperado, polêmico, reação espontânea, curiosidade).
-- **Monetização: pelo menos 2 dos 5 cortes precisam ter mais de 1 minuto.** O vídeo final, com a tela final, deve ter **no mínimo 65 s**, ou seja, uns 62 s de conteúdo antes da tela final. Isso garante folga acima de 60 s, que é o mínimo do programa de monetização do TikTok. Os outros cortes podem ficar entre 30 e 60 s, quando o conteúdo pedir.
-- Nunca encher linguiça para atingir 1 min: o trecho longo deve ser um momento que se sustenta (arco completo, com setup e desfecho).
-- **Horários de publicação: 09h, 12h, 15h, 18h e 21h.** Os cortes mais fortes vão para 18h e 21h, e os longos (>1 min) preferencialmente também.
-- Fonte: a usuária baixa a live e manda um link do Google Drive público. O YouTube bloqueia downloads a partir do ambiente na nuvem.
-- Evitar conteúdo com direitos de transmissão (jogos de futebol, por exemplo CazeTV), porque gera strike e derruba o canal.
+## O app (`app-cortes/`)
+- App local em Python/Streamlit que roda no PC Windows da usuária (AMD Radeon RX 6600). Guia: `app-cortes/LEIAME.md`.
+- Dois modos: **Cortes** (vídeos curtos 9:16 para TikTok, Reels, Facebook e Shorts) e **Edição completa**
+  (vídeo longo do YouTube, 16:9 ou 9:16).
+- Fontes: celular deitado (YouTube), celular em pé (redes de vídeo curto) e GoPro presa no carro
+  (estrada e interior com passageiros). Algumas cenas são "novelinhas" encenadas com conhecidos.
+- Regras de conteúdo que o Claude segue dentro do app: `app-cortes/regras.md` (editáveis pela usuária no app).
+- Só ferramentas gratuitas. A usuária autorizou instalar o que for útil para o app, desde que seja grátis.
+- Toda nova função deve passar pelos agentes críticos (funções/robustez no Windows, interface/design, qualidade
+  visual dos vídeos) antes de ser entregue.
 
-## Edição (render.py + cuts*.json)
-- Vertical 1080x1920, 60 fps. Facecam em cima (1080x720) e gameplay embaixo (1080x1200).
-- Gancho (título) na emenda nos primeiros ~3 s. Legendas em maiúsculas, Inter Black, palavra ativa em amarelo, com tempo tirado do Whisper (large-v3-turbo) e revisadas à mão.
-- Palavrões mascarados nas legendas (P*RRA, C*RALHO, P*TA, F*DEU).
-- Marca d'água "LM DOS CORTES" no topo e tela final `perfil/tela_final.png` (curte + segue).
-- Áudio a -14 LUFS.
-
-## Descrição (formato da usuária)
-Uma frase em MAIÚSCULAS, em tom de conversa, terminando em "KKKKK", e as hashtags:
-`#gta6 #rockstargames #alanzoka #alanzokavideos #alanzokamemes`
-(ajustar as hashtags se o streamer ou o jogo mudar).
+## Regras do canal que valem sempre
+- **5 cortes por lote**, e **pelo menos 2 com mais de 1 minuto**: o vídeo final, com a tela final, deve ter
+  no mínimo 65 s (monetização do TikTok). Nunca encher linguiça para chegar a 1 min.
+- **Horários de publicação: 09h, 12h, 15h, 18h e 21h.** Os cortes mais fortes e os longos vão para 18h e 21h.
+- Evitar conteúdo com direitos de transmissão ou música alta tocando (gera strike).
+- Desfoque de passageiros: opcional por vídeo (desligado nas cenas encenadas).
+- Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
