@@ -181,12 +181,12 @@ def analisar(rid: str) -> None:
         if bloqueado:      # o site recusou downloads: não adianta insistir nos outros vídeos
             break
         _status(rid, "analisando", f"Analisando vídeo {i + 1}/{len(urls)}")
-        meta = _yt(["-J", "--no-playlist", u])
+        meta = _yt(["-J", "--no-playlist", u], timeout=60)
         info = json.loads(meta.stdout) if meta.returncode == 0 else {}
         arq = pasta / f"v{i}.mp4"
         if not arq.exists():
             r = _yt(["--no-playlist", "-f", "b[height<=480]/bv*[height<=480]+ba/b", "--merge-output-format", "mp4",
-                     "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u])
+                     "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u], timeout=300)
             if r.returncode != 0 or not arq.exists():
                 erro_txt = (r.stderr or b"").decode("utf-8", "replace").lower()
                 if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "tempo esgotado")):
@@ -222,6 +222,8 @@ def analisar(rid: str) -> None:
                         resumo_videos.append({"titulo": partes[0].strip(), "duracao_total_s": dur,
                                               "visualizacoes": None if partes[2] in ("NA", "None", "") else int(float(partes[2])),
                                               "cortes_por_minuto": None, "palavras_por_minuto": None})
+        vistos = set()
+        resumo_videos = [v for v in resumo_videos if not (v["titulo"] in vistos or vistos.add(v["titulo"]))]
         if not resumo_videos:
             raise RuntimeError("Não consegui ler nada destes links daqui (perfil privado ou o site pediu login). "
                                "Tente com links de vídeos públicos do YouTube.")
