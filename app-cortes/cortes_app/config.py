@@ -57,6 +57,10 @@ PADRAO = {
     "emojis": False,                       # memes: emojis de reação (só se fizer sentido / referência usar)
     "limpeza_ativa": True,                 # apaga sozinho os originais baixados/juntados de lotes prontos
     "limpeza_dias": 3,                     # ... depois de tantos dias (os vídeos prontos nunca são apagados)
+    # Canais: cada um tem as SUAS regras e referências. Referência de um canal nunca vale para outro
+    # (ex.: as do Danilo não podem influenciar cortes de outro criador).
+    "canais": [{"id": "danilo", "nome": "Danilo (motorista de app)"}],
+    "canal_padrao": "danilo",
     "tema_interface": "faixa",             # faixa | painel | grafite (cores da interface)
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
@@ -127,6 +131,13 @@ def aparencia(cfg: dict) -> dict:
     if not ap["identidade"].get("arroba"):
         ap["identidade"]["arroba"] = cfg.get("arroba", "")
     return ap
+
+
+def regras_do_canal(canal: str | None) -> Path:
+    """Arquivo de regras do canal. O canal do Danilo usa o regras.md principal; outros canais têm o próprio."""
+    if not canal or canal == "danilo":
+        return REGRAS
+    return DADOS / "canais" / canal / "regras.md"
 
 
 def carregar() -> dict:

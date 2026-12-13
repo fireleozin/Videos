@@ -213,15 +213,16 @@ async def salvar_config(request: Request):
 
 
 @app.get("/api/regras")
-def ler_regras():
-    return {"texto": config.REGRAS.read_text(encoding="utf-8") if config.REGRAS.exists() else ""}
+def ler_regras(canal: str = ""):
+    arq = config.regras_do_canal(canal or None)
+    return {"texto": arq.read_text(encoding="utf-8") if arq.exists() else "", "canal": canal or "danilo"}
 
 
 @app.put("/api/regras")
-async def salvar_regras(request: Request):
-    texto = (await request.json()).get("texto", "")
-    config.gravar_atomico(config.REGRAS, texto)
-    return {"texto": texto}
+def salvar_regras(d: dict = Body(...), canal: str = ""):
+    texto = d.get("texto", "")
+    config.gravar_atomico(config.regras_do_canal(canal or None), texto)
+    return {"texto": texto, "canal": canal or "danilo"}
 
 
 # ---------------------------------------------------------------- aparência
@@ -350,7 +351,7 @@ def _resumo_lote(lote: str) -> dict:
             "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
             "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "postar_em": dados.get("postar_em"),
-            "etapa_desde": st.get("inicio"),
+            "etapa_desde": st.get("inicio"), "canal": dados.get("canal") or "danilo",
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),
@@ -376,8 +377,14 @@ async def criar_lote(request: Request):
         erro(400, "Escolha pelo menos um vídeo, link ou pasta.")
     modo = d.get("modo", "cortes")
     formato = d.get("formato") or ("vertical" if modo == "cortes" else "horizontal")
-    lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, d.get("referencias"),
-                               d.get("opcoes") or {})
+    cfg = config.carregar()
+    canal = d.get("canal") or cfg.get("canal_padrao") or "danilo"
+    if canal not in {c["id"] for c in cfg.get("canais", [])}:
+        erro(400, "Canal desconhecido.")
+    refs_canal = {r["id"] for r in referencias.listar() if r.get("canal", "danilo") == canal}
+    refs = [r for r in (d.get("referencias") or []) if r in refs_canal] or None   # nunca referência de outro canal
+    lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs,
+                               d.get("opcoes") or {}, canal)
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
     return {"id": lote}
@@ -1036,6 +1043,7 @@ def _ref_para_ui(r: dict) -> dict:
     st = r.get("status") or {}
     etapa = st.get("etapa", "na_fila")
     return {"id": r["id"], "nome": r.get("nome", ""), "links": r.get("links", []), "ativa": bool(r.get("ativa")),
+            "canal": r.get("canal", "danilo"), "tema": r.get("tema", ""),
             "guia": r.get("guia", ""), "resumo": r.get("resumo", ""),
             "videos": [{"titulo": v.get("titulo", ""), "url": v.get("url"),
                         "duracao_total_s": v.get("duracao_total_s"), "cortes_por_minuto": v.get("cortes_por_minuto"),
@@ -1045,8 +1053,36 @@ def _ref_para_ui(r: dict) -> dict:
 
 
 @app.get("/api/referencias")
-def listar_referencias():
-    return [_ref_para_ui(r) for r in referencias.listar()]
+def listar_referencias(canal: str = ""):
+    return [_ref_para_ui(r) for r in referencias.listar() if not canal or r.get("canal", "danilo") == canal]
+
+
+@app.get("/api/canais")
+def canais():
+    cfg = config.carregar()
+    return {"canais": cfg.get("canais", []), "padrao": cfg.get("canal_padrao", "danilo")}
+
+
+@app.post("/api/canais")
+def criar_canal(d: dict = Body(...)):
+    """Novo canal (ex.: cortes de outro criador): começa com regras próprias e sem referências."""
+    nome = str(d.get("nome") or "").strip()
+    if not nome:
+        erro(400, "Dê um nome ao canal.")
+    cfg = config.carregar()
+    cid = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:30] or "canal"
+    ids = {c["id"] for c in cfg.get("canais", [])}
+    base, n = cid, 2
+    while cid in ids:
+        cid, n = f"{base}_{n}", n + 1
+    cfg.setdefault("canais", []).append({"id": cid, "nome": nome})
+    config.salvar(cfg)
+    arq = config.regras_do_canal(cid)
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    if not arq.exists():
+        config.gravar_atomico(arq, f"# Regras do canal {nome}\n\n(Escreva aqui o que priorizar e o que evitar nos cortes "
+                                   "deste canal. As regras e referências do canal do Danilo NÃO valem aqui.)\n")
+    return {"id": cid, "nome": nome}
 
 
 @app.post("/api/referencias")
@@ -1055,7 +1091,8 @@ async def criar_referencia(request: Request):
     links = [l.strip() for l in d.get("links") or [] if l.strip()]
     if not links:
         erro(400, "Cole pelo menos um link de canal ou vídeo.")
-    rid = referencias.criar((d.get("nome") or "Referência").strip(), links)
+    canal = d.get("canal") or config.carregar().get("canal_padrao") or "danilo"
+    rid = referencias.criar((d.get("nome") or "Referência").strip(), links, canal, str(d.get("tema") or ""))
     referencias.iniciar_em_segundo_plano(rid)
     return {"id": rid}
 

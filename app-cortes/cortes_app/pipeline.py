@@ -133,7 +133,8 @@ def cfg_do_lote(dados: dict) -> dict:
 
 
 def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes",
-               formato: str = "horizontal", refs: list | None = None, opcoes: dict | None = None) -> str:
+               formato: str = "horizontal", refs: list | None = None, opcoes: dict | None = None,
+               canal: str = "danilo") -> str:
     """arquivos: caminhos no PC (usados no lugar, sem copiar)."""
     config.garantir_pastas()
     base = datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -156,7 +157,7 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     agora = datetime.now()
     postar_em = (agora + __import__("datetime").timedelta(days=1 if agora.hour >= 18 else 0)).strftime("%Y-%m-%d")
     gravar(lote, "lote.json", {"id": lote, "nome": (nome or "").strip(), "criado": time.time(), "modo": modo,
-                               "postar_em": postar_em,
+                               "postar_em": postar_em, "canal": canal or "danilo",
                                "formato": formato, "referencias": refs or [], "opcoes": opcoes or {},
                                "links": [l.strip() for l in links if l.strip()], "links_baixados": {},
                                "arquivos": usados, "videos": []})
@@ -310,8 +311,11 @@ def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> 
 
 
 def _regras(dados: dict) -> str:
-    base = config.REGRAS.read_text(encoding="utf-8") if config.REGRAS.exists() else ""
-    return base + referencias.guias_ativos(dados.get("referencias") or None)
+    """Regras + guias de referência DO CANAL do lote (nunca de outro canal)."""
+    canal = dados.get("canal") or "danilo"
+    arq = config.regras_do_canal(canal)
+    base = arq.read_text(encoding="utf-8") if arq.exists() else ""
+    return base + referencias.guias_ativos(dados.get("referencias") or None, canal)
 
 
 def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict, rapido: bool = False) -> dict:

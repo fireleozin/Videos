@@ -41,3 +41,19 @@ pergunta e só instala no C: com confirmação.)
   direitos (futebol etc.) seguem como cuidado nas regras editáveis do canal.
 - Desfoque de passageiros: opcional por vídeo (desligado nas cenas encenadas).
 - Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
+
+## Estratégia de conteúdo do Danilo (passada por ele em 13/12) — vale SÓ para o canal "danilo"
+- Canais dele: YouTube https://youtube.com/@danillo_pereira e Instagram @danill00 (antes era canal de carro; está
+  mudando para algo mais pessoal).
+- Pilares:
+  1. **Meta financeira (principal):** motorista de app + estagiário na Mercedes, meta de **R$ 30 mil no ano**; mostrar
+     disciplina e disposição, quanto faturou, onde aloca o dinheiro (investimentos). Referências: Clandestino (IG
+     @oclandesttino), Guto Machado (YT @gutomachadooficial, IG @gutomachadooficial), Creuzin (IG @creuzin_driver),
+     Uber 99 Life (YT @uber99life, IG @uber99life).
+  2. **Vlogs pessoais** (viagens, conquistas, bons momentos, carro): maior referência Renato Garcia (YT @renatogarciayoutuber).
+  3. **Carros** (esporádico): ACF Performance, Lucas Fontana.
+  4. **Finanças/investimentos** (juntar grana do Uber e investir).
+- Equipamento: Galaxy S26 Ultra, GoPro HERO8, Galaxy S22 (para lives), softbox, microfone fraco (a limpeza de voz
+  do app ajuda; um microfone de lapela barato melhoraria muito).
+- **Referências são POR CANAL:** as do Danilo nunca podem influenciar cortes de outros criadores (ex.: Alanzoka).
+  O app tem "canais", cada um com regras e referências próprias.

@@ -63,10 +63,13 @@ def salvar(ref: dict) -> None:
     config.gravar_atomico(PASTA / ref["id"] / "ref.json", json.dumps(dados, ensure_ascii=False, indent=2))
 
 
-def criar(nome: str, links: list) -> str:
-    rid = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:30] or f"ref{int(time.time())}"
-    salvar({"id": rid, "nome": nome, "links": links, "ativa": True, "guia": "", "resumo": "",
-            "videos": [], "criado": time.time()})
+def criar(nome: str, links: list, canal: str = "danilo", tema: str = "") -> str:
+    base = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:30] or f"ref{int(time.time())}"
+    rid, n = base, 2
+    while (PASTA / rid).exists():
+        rid, n = f"{base}_{n}", n + 1
+    salvar({"id": rid, "nome": nome, "links": links, "ativa": True, "guia": "", "resumo": "", "canal": canal,
+            "tema": tema, "videos": [], "criado": time.time()})
     _status(rid, "na_fila", "Aguardando análise")
     return rid
 
@@ -79,9 +82,11 @@ def iniciar_em_segundo_plano(rid: str) -> None:
                          stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env)
 
 
-def guias_ativos(ids: list | None = None) -> str:
-    """Texto dos guias para incluir nas regras do Claude."""
-    refs = [r for r in listar() if r.get("guia") and (r["id"] in ids if ids is not None else r.get("ativa"))]
+def guias_ativos(ids: list | None = None, canal: str | None = None) -> str:
+    """Texto dos guias para incluir nas regras do Claude — SÓ referências do mesmo canal do lote."""
+    canal = canal or "danilo"
+    refs = [r for r in listar() if r.get("guia") and r.get("canal", "danilo") == canal
+            and (r["id"] in ids if ids else r.get("ativa"))]
     if not refs:
         return ""
     return "\n\n=== REFERÊNCIAS DE ESTILO (replicar no que fizer sentido) ===\n" + "\n\n".join(

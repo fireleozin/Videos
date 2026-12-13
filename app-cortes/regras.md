@@ -7,7 +7,17 @@
   conteúdo de humor normal.
 - Público: brasileiro, jovem/adulto, que curte humor, histórias de corrida e o perrengue de motorista.
 
+## Linha editorial (definida pelo Danilo)
+- **Série principal: a meta de R$ 30 mil no ano.** Motorista de app que também é estagiário na Mercedes, mostrando
+  que com disciplina e disposição dá para chegar lá: quanto faturou no dia/semana, quilômetros rodados, gastos
+  (combustível, manutenção), quanto falta para a meta e onde está aplicando o dinheiro (investimentos).
+  Valores e números (R$, km, horas na rua, média por km) são ótimos ganchos.
+- **Vlogs pessoais:** viagens, conquistas, bons momentos, carro (estilo mais pessoal e emocional).
+- **Carros (de vez em quando)** e **finanças/investimentos** (juntar o dinheiro do Uber e investir).
+
 ## O que vale corte (prioridade)
+0. Números da meta: faturamento do dia, "quanto será que eu faturei? chuta aí", fechamento do dia/semana, quanto
+   falta para os 30 mil, onde o dinheiro foi aplicado.
 1. Situações engraçadas ou absurdas com passageiros (falas inesperadas, mal-entendidos, reações).
 2. Histórias que prendem: começo, tensão e desfecho (passageiro estranho, corrida maluca, trânsito, perrengue).
 3. Reações espontâneas do Danilo (surpresa, indignação, risada).
