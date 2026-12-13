@@ -92,6 +92,21 @@ export interface Config {
   encoder: 'auto' | 'h264_amf' | 'libx264' | string
   fps_saida: 'auto' | '30' | '60' | string
   censura?: Record<string, string>
+  /** Limpeza automática: apaga os originais baixados/juntados/enviados N dias depois do lote ficar pronto. */
+  limpeza_ativa: boolean
+  limpeza_dias: number
+}
+
+export interface PreviaLimpeza {
+  liberaria_gb: number
+  itens: string[]
+  ativa: boolean
+  dias: number
+}
+
+export interface ResultadoLimpeza {
+  liberado_gb: number
+  itens: string[]
 }
 
 export interface Regras {
@@ -332,6 +347,8 @@ export interface Lote {
   avaliador?: Avaliador
   /** Aviso para a usuária (ex.: limite do Claude atingido, usado o modo sem IA). */
   aviso?: string | null
+  /** A limpeza automática já apagou os vídeos originais: não dá mais para renderizar nem gerar prévias. */
+  originais_apagados?: boolean
 }
 
 export interface LinhaDoTempo {

@@ -1,6 +1,6 @@
 import type {
   Aparencia, Atividade, Config, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
-  LinhaDoTempo, NovoDownload, NovoLote, Plano, Referencia, Regras, Sistema, Transcricao, Upload,
+  LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -150,6 +150,9 @@ export const api = {
     pedir<CorteBiblioteca[]>('GET', `/api/cortes?${q(o)}`),
   editarCorte: (lote: string, item: string, d: EdicaoBiblioteca) =>
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
+
+  limpeza: () => pedir<PreviaLimpeza>('GET', '/api/limpeza'),
+  limpar: () => pedir<ResultadoLimpeza>('POST', '/api/limpeza'),
 
   /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
   abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados', lote?: string) =>
