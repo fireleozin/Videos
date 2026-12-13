@@ -1,8 +1,10 @@
 {
-  "versao": "1.2.0",
-  "commit": "a1dc02ea22a96b5e46705f79c8343b06bf8228a6",
+  "versao": "1.2.1",
+  "commit": "89499e0153be67c39d0ab606a2f74430c5596843",
   "data": "2026-12-13",
   "novidades": [
+    "Botão Fechar no app (rodapé do menu lateral)",
+    "Instalador explica quando o app está rodando escondido",
     "Cortes terminam inteiros: sem palavra engolida nem final seco",
     "Legenda estica palavra gritada (Chama! vira CHAAAAMA!) e segue o jeito de falar do canal",
     "Qualidade 1440p (mais nítido no YouTube)",
