@@ -1,6 +1,6 @@
 import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
-  Atualizacao, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
+  Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -156,6 +156,7 @@ export const api = {
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
   estadoEntrarClaude: () => pedir<{ abrindo: boolean; logado: boolean; link: string | null }>('GET', '/api/claude/entrar'),
   sinal: () => pedir<{ ok: boolean }>('POST', '/api/sinal'),
+  eventos: () => pedir<Evento[]>('GET', '/api/eventos'),
   atualizacao: (forcar = false) => pedir<Atualizacao>('GET', `/api/atualizacao${forcar ? '?forcar=true' : ''}`),
   instalarAtualizacao: () => pedir<{ ok: boolean; versao: string }>('POST', '/api/atualizacao/instalar'),
   escolherPasta: (para?: 'downloads') =>

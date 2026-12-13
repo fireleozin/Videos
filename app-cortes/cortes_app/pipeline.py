@@ -74,9 +74,52 @@ def gravar_lote(lote: str, dados: dict) -> None:
         gravar(lote, "lote.json", dados)
 
 
+ROTULO_ETAPA = {"baixando": "Baixando os vídeos", "transcrevendo": "Ouvindo os vídeos",
+                "escolhendo": "Escolhendo os momentos", "criticando": "Crítico revisando",
+                "previas": "Gerando as prévias", "revisao": "Pronto para você revisar",
+                "renderizando": "Gerando os vídeos finais", "pronto": "Vídeos prontos", "erro": "Parou com erro"}
+
+
+def evento(tipo: str, titulo: str, texto: str = "", lote: str = "", nivel: str = "info") -> None:
+    """Uma linha no histórico de novidades (o sininho do app). Nunca derruba o trabalho."""
+    try:
+        arq = config.DADOS / "eventos.jsonl"
+        linha = json.dumps({"quando": time.time(), "tipo": tipo, "titulo": titulo, "texto": texto, "lote": lote,
+                            "nivel": nivel}, ensure_ascii=False)
+        with open(arq, "a", encoding="utf-8") as f:
+            f.write(linha + "\n")
+        if arq.stat().st_size > 400_000:          # guarda só as ~500 últimas
+            linhas = arq.read_text(encoding="utf-8").splitlines()[-500:]
+            config.gravar_atomico(arq, "\n".join(linhas) + "\n")
+    except Exception:
+        pass
+
+
+def eventos(depois: float = 0, limite: int = 60) -> list:
+    try:
+        linhas = (config.DADOS / "eventos.jsonl").read_text(encoding="utf-8").splitlines()[-400:]
+    except OSError:
+        return []
+    out = []
+    for l in reversed(linhas):
+        try:
+            e = json.loads(l)
+        except ValueError:
+            continue
+        if e.get("quando", 0) > depois:
+            out.append(e)
+        if len(out) >= limite:
+            break
+    return out
+
+
 def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "", pid: int | None = None) -> None:
     try:
         antes = ler(lote, "status.json", {}) or {}
+        if antes.get("etapa") != etapa and etapa in ROTULO_ETAPA:
+            nome = (ler(lote, "lote.json", {}) or {}).get("nome") or lote
+            evento("etapa", ROTULO_ETAPA[etapa], (erro or mensagem)[:200] if etapa == "erro" else nome, lote,
+                   "erro" if etapa == "erro" else "ok" if etapa in ("revisao", "pronto") else "info")
         grupo = "renderizando" if etapa == "renderizando" else "analise"
         mesmo = antes.get("grupo") == grupo and antes.get("pid") in (os.getpid(), pid)
         inicio = antes.get("inicio") if mesmo and antes.get("inicio") else time.time()

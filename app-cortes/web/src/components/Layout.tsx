@@ -14,6 +14,7 @@ import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
 import { Barra } from './ui'
+import { Notificacoes } from './Notificacoes'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -260,6 +261,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
           </span>
         )}
         <ChipAtividade />
+        <Notificacoes />
       </div>
     </header>
   )

@@ -914,6 +914,16 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
 
   if (rota === '/api/sinal') return { ok: true }
+  if (rota === '/api/eventos') {
+    const agora = Date.now() / 1000
+    return [
+      { quando: agora - 40, tipo: 'etapa', titulo: 'Crítico revisando', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
+      { quando: agora - 300, tipo: 'etapa', titulo: 'Escolhendo os momentos', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
+      { quando: agora - 900, tipo: 'etapa', titulo: 'Ouvindo os vídeos', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
+      { quando: agora - 1200, tipo: 'download', titulo: 'Download pronto', texto: '25 vídeos · vlog_drive', lote: '', nivel: 'ok' },
+      { quando: agora - 7200, tipo: 'etapa', titulo: 'Vídeos prontos', texto: 'Sex 12/12 · Corte · 6 vídeos', lote: lotes[1]?.id ?? '', nivel: 'ok' },
+    ]
+  }
   if (rota === '/api/atualizacao') {
     return { atual: '1.0.0', disponivel: '1.1.0', ha_nova: true, data: '2026-12-13', erro: null, ultima: null,
       novidades: ['Abre sem a janela preta, com ícone perto do relógio', 'Atualiza por aqui, com um clique', 'Escolher a pasta dos downloads'] }

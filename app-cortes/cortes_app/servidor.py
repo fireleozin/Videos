@@ -1060,6 +1060,9 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
                      titulo=d["titulo"] if d["titulo"] != d["url"] else Path(arq).stem.rsplit("_", 1)[0].replace("_", " "),
                      miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
                      velocidade=None, eta=None)
+        n = len(arqs)
+        pipeline.evento("download", "Download pronto", f"{n} vídeo{'s' if n != 1 else ''} · {d['titulo'][:60]}"
+                        if d["titulo"] != d["url"] else f"{n} vídeo{'s' if n != 1 else ''}", nivel="ok")
         if depois == "criar_lote":
             formato = "vertical" if (modo or "cortes") == "cortes" else "horizontal"
             lote = pipeline.criar_lote([], arqs, d["titulo"][:40], modo or "cortes", formato, None, {})
@@ -1075,6 +1078,7 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
     except Exception as e:
         with _dl_trava:
             d.update(estado="erro", erro=str(e)[-600:])
+        pipeline.evento("download", "Download com erro", str(e)[-200:], nivel="erro")
     with _dl_trava:
         _dl_salvar()
 
@@ -1260,6 +1264,12 @@ def apagar_referencia(rid: str):
 @app.get("/api/saude")
 def saude():
     return {"app": "estudio-de-cortes", "versao": VERSAO}
+
+
+@app.get("/api/eventos")
+def eventos(depois: float = 0):
+    """Novidades para o sininho: mudanças de etapa dos lotes, downloads prontos, erros."""
+    return pipeline.eventos(depois)
 
 
 @app.post("/api/sinal")

@@ -573,3 +573,13 @@ export interface Atualizacao {
   ultima?: { de: string; para: string; ok: boolean; erro: string; quando: number } | null
   erro: string | null
 }
+
+// ------------------------------------------------------------------ Novidades (sininho)
+export interface Evento {
+  quando: number
+  tipo: 'etapa' | 'download' | string
+  titulo: string
+  texto: string
+  lote: string
+  nivel: 'info' | 'ok' | 'erro'
+}
