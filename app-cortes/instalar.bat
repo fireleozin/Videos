@@ -57,9 +57,10 @@ rem versao "pronta" (versao.json do repositorio aponta o commit exato); sem ela,
 rem repositorio privado: a chave de leitura do GitHub fica em github_token.txt (uma por pessoa; nunca mostrar em print)
 set "GHTOKEN="
 if exist "%RAIZ%\github_token.txt" set /p GHTOKEN=<"%RAIZ%\github_token.txt"
-if defined GHTOKEN for /f "tokens=1" %%T in ("%GHTOKEN%") do set "GHTOKEN=%%T"
 set "VJ=%RAIZ%\tmp\versao.json"
+where curl >nul 2>nul || (echo Este Windows nao tem o curl. Atualize o Windows 10/11 e tente de novo. & pause & exit /b 1)
 :versao
+if defined GHTOKEN for /f "tokens=1" %%T in ("%GHTOKEN%") do set "GHTOKEN=%%T"
 set "VERSAO="
 set "COMMIT="
 set "HTTP=000"
@@ -82,6 +83,13 @@ if "%HTTP%"=="000" (
 )
 if defined COMMIT if defined GHTOKEN if not exist "%RAIZ%\github_token.txt" (
   >"%RAIZ%\github_token.txt" call echo %%GHTOKEN%%
+)
+if not defined COMMIT if defined GHTOKEN if not "%HTTP%"=="401" if not "%HTTP%"=="403" if not "%HTTP%"=="404" (
+  echo.
+  echo  O GitHub nao respondeu direito agora ^(codigo %HTTP%^). Sua chave continua guardada. Tente de novo mais tarde.
+  echo.
+  pause
+  exit /b 1
 )
 if not defined COMMIT (
   if defined GHTOKEN (

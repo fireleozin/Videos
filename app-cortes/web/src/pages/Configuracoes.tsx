@@ -127,7 +127,7 @@ function Atualizacoes() {
         </div>
       )}
       {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
-      {a.erro && <p className="text-[12px] text-erro">{a.erro}</p>}
+      {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
       <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
     </div>
@@ -139,15 +139,17 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
   const toast = useToast()
   const [valor, setValor] = useState('')
   const [salvando, setSalvando] = useState(false)
-  const [aberto, setAberto] = useState(!tem)
+  const [aberto, setAberto] = useState(!tem || ok === false)
+  useEffect(() => { if (ok === false) setAberto(true) }, [ok])
   async function salvar(v: string) {
     setSalvando(true)
     try {
       const r = await api.salvarChaveGithub(v)
       aoSalvar(r)
       setValor('')
-      toast.ok(v ? 'Chave guardada e funcionando.' : 'Chave apagada deste PC.')
-      if (v) setAberto(false)
+      if (!v) toast.ok('Chave apagada deste PC.')
+      else if (r.chave_ok) { toast.ok('Chave guardada e funcionando.'); setAberto(false) }
+      else toast.info('Chave guardada, mas não deu para testar agora (sem internet?). O app testa de novo depois.')
     } catch (e) {
       toast.erro(e)
     } finally {

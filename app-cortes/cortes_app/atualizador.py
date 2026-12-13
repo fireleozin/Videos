@@ -175,8 +175,9 @@ def main() -> None:
             uv = raiz / "ferramentas" / "uv" / ("uv.exe" if os.name == "nt" else "uv")
             pyv = raiz / "venv" / "Scripts" / "python.exe"
             log("instalando bibliotecas novas")
+            env_uv = {k: v for k, v in os.environ.items() if k != "CORTES_GH_TOKEN"}
             r = subprocess.run([str(uv), "pip", "install", "--python", str(pyv), "-r", str(req_nova)],
-                               capture_output=True, text=True, creationflags=SEM_JANELA, timeout=1800)
+                               capture_output=True, text=True, creationflags=SEM_JANELA, timeout=1800, env=env_uv)
             log(r.stdout[-2000:] + r.stderr[-2000:])
             if r.returncode != 0:
                 raise RuntimeError("Não consegui instalar as bibliotecas da versão nova (o código não foi trocado).")

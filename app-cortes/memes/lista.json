@@ -1,7 +1,660 @@
 {
- "sobre": "Lista de memes para a Biblioteca de memes do app. Só links e trechos: os arquivos são baixados no PC de cada pessoa (D:) e nunca ficam no repositório. status a_conferir = a dona aprova na tela antes de usar.",
- "versao": 1,
+ "sobre": "Lista da Biblioteca de memes: sons em alta (publicados em 2026) + clássicos que continuam em uso. Só links e trechos; os arquivos são baixados no PC de cada pessoa e nunca ficam no repositório. status a_conferir = a dona aprova na tela antes de usar. Para memes novos do TikTok: Memes › Adicionar pelo link.",
+ "versao": 2,
+ "atualizado": "2026-12-13",
  "memes": [
+  {
+   "id": "yt_VP6eZu3SAak",
+   "nome": "Fahh",
+   "titulo": "“Fahh” - meme sound effect ",
+   "url": "https://www.youtube.com/watch?v=VP6eZu3SAak",
+   "tipo": "som",
+   "tags": [
+    "choque",
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Fahh meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_mtb-SmBGRXI",
+   "nome": "Tadaaa! (parabéns)",
+   "titulo": "Tadaaa! Congrats Sound Effect 🎉 | Free No Copyright Meme SFX for TikTok, Reels & YouTube Shorts",
+   "url": "https://www.youtube.com/watch?v=mtb-SmBGRXI",
+   "tipo": "som",
+   "tags": [
+    "vitoria"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Tadaaa! (parabéns) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_7_584S6QwrM",
+   "nome": "Risada do Grinch",
+   "titulo": "Grinch laughing",
+   "url": "https://www.youtube.com/watch?v=7_584S6QwrM",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Risada do Grinch meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_xNxS6pPmEMA",
+   "nome": "Risada estourada",
+   "titulo": "Risada Estourada",
+   "url": "https://www.youtube.com/watch?v=xNxS6pPmEMA",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Risada estourada meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_MfxgQ4b1-Y0",
+   "nome": "Risada de criança (Peter)",
+   "titulo": "A Child's Laughter (Family Guy Peter Meme) – Sound Effect",
+   "url": "https://www.youtube.com/watch?v=MfxgQ4b1-Y0",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 8.0,
+   "em_alta": true,
+   "busca": "Risada de criança (Peter) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_C8OQGT-YPik",
+   "nome": "Galinha gritando",
+   "titulo": "Galinha Gritando No Telhado - Popular Meme Sound",
+   "url": "https://www.youtube.com/watch?v=C8OQGT-YPik",
+   "tipo": "som",
+   "tags": [
+    "choque",
+    "confusao"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Galinha gritando meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_bFe-yKIzk7M",
+   "nome": "Hee hee (Michael Jackson)",
+   "titulo": "Michael Jackson Hee Hee Sound Effect (Clean Audio)",
+   "url": "https://www.youtube.com/watch?v=bFe-yKIzk7M",
+   "tipo": "som",
+   "tags": [
+    "vitoria"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Hee hee (Michael Jackson) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_vF2q7it18Zw",
+   "nome": "Fail do Bob Esponja",
+   "titulo": "Sound Effect - SpongeBob Fail",
+   "url": "https://www.youtube.com/watch?v=vF2q7it18Zw",
+   "tipo": "som",
+   "tags": [
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Fail do Bob Esponja meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_MMA9jHSBwD0",
+   "nome": "Fail do Mario",
+   "titulo": "Super Mario Fail Sound Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=MMA9jHSBwD0",
+   "tipo": "som",
+   "tags": [
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Fail do Mario meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_4idGzRi8Pe8",
+   "nome": "Get out!",
+   "titulo": "GET OUT Meme Sound Effects (No Copyright)",
+   "url": "https://www.youtube.com/watch?v=4idGzRi8Pe8",
+   "tipo": "som",
+   "tags": [
+    "raiva",
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Get out! meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_HUXLoViT2h8",
+   "nome": "Violino triste",
+   "titulo": "Sad Violin Sound Effect 🔊 | Free Download | Meme , edit use ",
+   "url": "https://www.youtube.com/watch?v=HUXLoViT2h8",
+   "tipo": "som",
+   "tags": [
+    "fail",
+    "vergonha"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Violino triste meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_RwEH-wq8DLQ",
+   "nome": "Dinheiro (cash)",
+   "titulo": "Money / Cash Sound Effect 🔊 | Free Download | Meme, Gaming, Edit Use",
+   "url": "https://www.youtube.com/watch?v=RwEH-wq8DLQ",
+   "tipo": "som",
+   "tags": [
+    "dinheiro"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Dinheiro (cash) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_yjOGvvvCYaY",
+   "nome": "Nesse momento ele soube…",
+   "titulo": "It Was At This Moment He Knew Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=yjOGvvvCYaY",
+   "tipo": "som",
+   "tags": [
+    "suspense",
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Nesse momento ele soube… meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_PkeO_q6I1zE",
+   "nome": "Good night, old friend",
+   "titulo": "Good night old friend Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=PkeO_q6I1zE",
+   "tipo": "som",
+   "tags": [
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 10.0,
+   "em_alta": true,
+   "busca": "Good night, old friend meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_er1r7t8dsrY",
+   "nome": "Tung Tung Tung Sahur",
+   "titulo": "Heavenly Tung Tung Tung Sahur - Meme Sound Effect ",
+   "url": "https://www.youtube.com/watch?v=er1r7t8dsrY",
+   "tipo": "som",
+   "tags": [
+    "confusao",
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 10.0,
+   "em_alta": true,
+   "busca": "Tung Tung Tung Sahur meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_OoUcnZxnJbc",
+   "nome": "Suspense (fundo)",
+   "titulo": "Suspense BGM (Meme Sound Effect)",
+   "url": "https://www.youtube.com/watch?v=OoUcnZxnJbc",
+   "tipo": "som",
+   "tags": [
+    "suspense"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 8.0,
+   "em_alta": true,
+   "busca": "Suspense (fundo) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_9-cu3OwLIpI",
+   "nome": "Suspense repentino",
+   "titulo": "Sudden Suspense Sound Effect HD | Viral Meme Sound | Dramatic Tension Audio (No Copyright)",
+   "url": "https://www.youtube.com/watch?v=9-cu3OwLIpI",
+   "tipo": "som",
+   "tags": [
+    "suspense",
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 2.0,
+   "duracao_original": 2.0,
+   "em_alta": true,
+   "busca": "Suspense repentino meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_glHjY29YOgM",
+   "nome": "Cha-ching",
+   "titulo": "Cha Ching Money Sound Effect | Cash Register Ka-Ching SFX",
+   "url": "https://www.youtube.com/watch?v=glHjY29YOgM",
+   "tipo": "som",
+   "tags": [
+    "dinheiro"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Cha-ching meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_j3NNT4HBECs",
+   "nome": "Máquina de contar dinheiro",
+   "titulo": "Money Counting Machine Sound Effect | Cash Counter SFX",
+   "url": "https://www.youtube.com/watch?v=j3NNT4HBECs",
+   "tipo": "som",
+   "tags": [
+    "dinheiro"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Máquina de contar dinheiro meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_pHoJBbjL3u4",
+   "nome": "Dinero!",
+   "titulo": "Dinero Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=pHoJBbjL3u4",
+   "tipo": "som",
+   "tags": [
+    "dinheiro",
+    "vitoria"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Dinero! meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_2SpInyl6J3Q",
+   "nome": "Oh god no",
+   "titulo": "Taileons 'oh god no' meme sound effect",
+   "url": "https://www.youtube.com/watch?v=2SpInyl6J3Q",
+   "tipo": "som",
+   "tags": [
+    "choque",
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Oh god no meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_aHcFAbDwShQ",
+   "nome": "Huh? (confuso)",
+   "titulo": "Asian \"Huh?\" Meme Sound Effect ~ Funny Confused Reaction SFX",
+   "url": "https://www.youtube.com/watch?v=aHcFAbDwShQ",
+   "tipo": "som",
+   "tags": [
+    "confusao"
+   ],
+   "inicio": 0.0,
+   "fim": 2.0,
+   "duracao_original": 2.0,
+   "em_alta": true,
+   "busca": "Huh? (confuso) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_qf0sd2suRUA",
+   "nome": "Huh do gato",
+   "titulo": "Huh Confused Cat Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=qf0sd2suRUA",
+   "tipo": "som",
+   "tags": [
+    "confusao"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 8.0,
+   "em_alta": true,
+   "busca": "Huh do gato meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_6q3GD9U0EVE",
+   "nome": "Gatinho vesgo confuso",
+   "titulo": "Confused Cross Eyed Kitten Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=6q3GD9U0EVE",
+   "tipo": "som",
+   "tags": [
+    "confusao"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Gatinho vesgo confuso meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_Z32viVjnplM",
+   "nome": "What?!",
+   "titulo": "What?! Meme Sound Effect - Confused Reaction SFX",
+   "url": "https://www.youtube.com/watch?v=Z32viVjnplM",
+   "tipo": "som",
+   "tags": [
+    "choque",
+    "confusao"
+   ],
+   "inicio": 0.0,
+   "fim": 2.0,
+   "duracao_original": 2.0,
+   "em_alta": true,
+   "busca": "What?! meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_u0UE2J_2aP4",
+   "nome": "OH GAAAD!",
+   "titulo": "OH GAAAAAAD! 😱🔥 Extreme Shock Reaction Sound Effect | Viral Meme SFX",
+   "url": "https://www.youtube.com/watch?v=u0UE2J_2aP4",
+   "tipo": "som",
+   "tags": [
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 8.0,
+   "em_alta": true,
+   "busca": "OH GAAAD! meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_WZJKn434Dg4",
+   "nome": "OMG",
+   "titulo": "OMG Meme sound Effect ",
+   "url": "https://www.youtube.com/watch?v=WZJKn434Dg4",
+   "tipo": "som",
+   "tags": [
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "OMG meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_oG5wkma33B8",
+   "nome": "Speed chocado",
+   "titulo": "I show speed shock meme and sound effect 👌",
+   "url": "https://www.youtube.com/watch?v=oG5wkma33B8",
+   "tipo": "som",
+   "tags": [
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 9.0,
+   "em_alta": true,
+   "busca": "Speed chocado meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_1hq3S9L61Ic",
+   "nome": "Risada do Woody",
+   "titulo": "WOODY'S LAUGH TOY STORY - sound for meme or short video",
+   "url": "https://www.youtube.com/watch?v=1hq3S9L61Ic",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Risada do Woody meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_JLyqge0uQSY",
+   "nome": "Bebê rindo",
+   "titulo": "baby laughing meme - sound effect",
+   "url": "https://www.youtube.com/watch?v=JLyqge0uQSY",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 8.0,
+   "em_alta": true,
+   "busca": "Bebê rindo meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_QPzd808bSFI",
+   "nome": "Risada alta (homem)",
+   "titulo": "Man Loud Laugh - Funny Male laugh sound Trending meme sound Effect (HD)",
+   "url": "https://www.youtube.com/watch?v=QPzd808bSFI",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 4.0,
+   "duracao_original": 4.0,
+   "em_alta": true,
+   "busca": "Risada alta (homem) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_OvzNYVDxAxo",
+   "nome": "Rehehehe",
+   "titulo": "REHEHEHE LAUGH | sound effect | myinstants",
+   "url": "https://www.youtube.com/watch?v=OvzNYVDxAxo",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 2.0,
+   "duracao_original": 2.0,
+   "em_alta": true,
+   "busca": "Rehehehe meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_pUAL5lWeQs4",
+   "nome": "Risada do Luffy",
+   "titulo": "Luffy Laugh - Sound Effect (HD)",
+   "url": "https://www.youtube.com/watch?v=pUAL5lWeQs4",
+   "tipo": "som",
+   "tags": [
+    "risada"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 10.0,
+   "em_alta": true,
+   "busca": "Risada do Luffy meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_kXTQJC9URIA",
+   "nome": "Momento constrangedor",
+   "titulo": "Awkward Moment Meme Sound",
+   "url": "https://www.youtube.com/watch?v=kXTQJC9URIA",
+   "tipo": "som",
+   "tags": [
+    "vergonha"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Momento constrangedor meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_5ZJ-A92bLbk",
+   "nome": "Grilo (silêncio)",
+   "titulo": "Awkward Cricket   Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=5ZJ-A92bLbk",
+   "tipo": "som",
+   "tags": [
+    "vergonha"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 5.0,
+   "em_alta": true,
+   "busca": "Grilo (silêncio) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_spMmMOjofgc",
+   "nome": "Pausa constrangedora (anime)",
+   "titulo": "Anime Awkward Moment Meme Sound Effect ",
+   "url": "https://www.youtube.com/watch?v=spMmMOjofgc",
+   "tipo": "som",
+   "tags": [
+    "vergonha"
+   ],
+   "inicio": 0.0,
+   "fim": 2.0,
+   "duracao_original": 2.0,
+   "em_alta": true,
+   "busca": "Pausa constrangedora (anime) meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_LHFyizm6X74",
+   "nome": "Pausa constrangedora",
+   "titulo": "Awkward Pause | Trending Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=LHFyizm6X74",
+   "tipo": "som",
+   "tags": [
+    "vergonha"
+   ],
+   "inicio": 0.0,
+   "fim": 3.0,
+   "duracao_original": 3.0,
+   "em_alta": true,
+   "busca": "Pausa constrangedora meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_16ldIL4rRx0",
+   "nome": "Fail épico",
+   "titulo": "Ultimate Epic Internet Fail Sound Effect (Free Sound Effect) - no copyright SFX",
+   "url": "https://www.youtube.com/watch?v=16ldIL4rRx0",
+   "tipo": "som",
+   "tags": [
+    "fail"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 6.0,
+   "em_alta": true,
+   "busca": "Fail épico meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_eR1kUW0hT0M",
+   "nome": "Surpresa!",
+   "titulo": "Surprise sound effects | No copyright Sound effect",
+   "url": "https://www.youtube.com/watch?v=eR1kUW0hT0M",
+   "tipo": "som",
+   "tags": [
+    "vitoria",
+    "choque"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 7.0,
+   "em_alta": true,
+   "busca": "Surpresa! meme sound effect",
+   "status": "a_conferir"
+  },
+  {
+   "id": "yt_ENNao16rbMQ",
+   "nome": "Redeem code",
+   "titulo": "Redeem Code - Meme Sound Effect",
+   "url": "https://www.youtube.com/watch?v=ENNao16rbMQ",
+   "tipo": "som",
+   "tags": [
+    "dinheiro",
+    "vitoria"
+   ],
+   "inicio": 0.0,
+   "fim": 5.0,
+   "duracao_original": 9.0,
+   "em_alta": true,
+   "busca": "Redeem code meme sound effect",
+   "status": "a_conferir"
+  },
   {
    "id": "yt_g9bdstAU3-Y",
    "nome": "Risada maligna Evil laughter",
@@ -16,23 +669,8 @@
    "duracao_original": 23.0,
    "visualizacoes": 322462,
    "busca": "risada maligna meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_6ctZlxBRayg",
-   "nome": "Mortal Kombat (Risada) Mortal Kombat (Laughter) ",
-   "titulo": "Efeito sonoro Mortal Kombat (Risada) - Mortal Kombat sound effect (Laughter)  2",
-   "url": "https://www.youtube.com/watch?v=6ctZlxBRayg",
-   "tipo": "som",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 11811,
-   "busca": "risada maligna meme efeito sonoro",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_4VTBMznLrWs",
@@ -48,7 +686,8 @@
    "duracao_original": 7.0,
    "visualizacoes": 1713887,
    "busca": "risada sitcom laugh track sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_p6PWPb-DCkI",
@@ -64,151 +703,8 @@
    "duracao_original": 8.0,
    "visualizacoes": 668996,
    "busca": "risada sitcom laugh track sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_SpPIejNH5-U",
-   "nome": "Morri",
-   "titulo": "Efeitos Sonoros - Morri! - MEME #12  (2020)",
-   "url": "https://www.youtube.com/watch?v=SpPIejNH5-U",
-   "tipo": "som",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 420919,
-   "busca": "risada kkkkk meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_eIgTTcbWtlQ",
-   "nome": "risada de fundo de chaves",
-   "titulo": "efeito sonoro risada de fundo de chaves.",
-   "url": "https://www.youtube.com/watch?v=eIgTTcbWtlQ",
-   "tipo": "som",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 13.0,
-   "visualizacoes": 67136,
-   "busca": "risada kkkkk meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_RpGbaM8gp7M",
-   "nome": "PARECE A DONA HAHAHAHHA (CHAVES) 1080p",
-   "titulo": "PARECE A DONA HAHAHAHHA (CHAVES) 1080p",
-   "url": "https://www.youtube.com/watch?v=RpGbaM8gp7M",
-   "tipo": "video",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 17.0,
-   "visualizacoes": 274937,
-   "busca": "risada do chaves meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_daFzNfSK3b4",
-   "nome": "[Chaves Venom ]",
-   "titulo": "[Chaves Venom meme]",
-   "url": "https://www.youtube.com/watch?v=daFzNfSK3b4",
-   "tipo": "video",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 205922,
-   "busca": "risada do chaves meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_LgRMd6jmkR8",
-   "nome": "SEU MADRUGA RINDO",
-   "titulo": "MEME SEU MADRUGA RINDO",
-   "url": "https://www.youtube.com/watch?v=LgRMd6jmkR8",
-   "tipo": "video",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 11.0,
-   "visualizacoes": 237496,
-   "busca": "risada do seu madruga meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_Gh8xi5rHe1U",
-   "nome": "Seu Madruga: A melhor risada",
-   "titulo": "Meme Seu Madruga: A melhor risada!!",
-   "url": "https://www.youtube.com/watch?v=Gh8xi5rHe1U",
-   "tipo": "video",
-   "tags": [
-    "risada"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 13.0,
-   "visualizacoes": 16012,
-   "busca": "risada do seu madruga meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_6YgLFQ2BQn8",
-   "nome": "SUSPENSE ( )",
-   "titulo": "SUSPENSE #4 - EFEITOS SONOROS (HD)",
-   "url": "https://www.youtube.com/watch?v=6YgLFQ2BQn8",
-   "tipo": "som",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 24467,
-   "busca": "que isso meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_hz-bO7-_ZI0",
-   "nome": "de Suspense MAIS USADOS",
-   "titulo": "Efeitos Sonoros de Suspense - MAIS USADOS",
-   "url": "https://www.youtube.com/watch?v=hz-bO7-_ZI0",
-   "tipo": "som",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 268092,
-   "busca": "susto meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_cNicIYykG38",
-   "nome": "(SUSTO)",
-   "titulo": "EFEITO SONORO (SUSTO)",
-   "url": "https://www.youtube.com/watch?v=cNicIYykG38",
-   "tipo": "som",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 6.0,
-   "visualizacoes": 59163,
-   "busca": "susto meme efeito sonoro",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_Oc7Cin_87H4",
@@ -224,7 +720,8 @@
    "duracao_original": 4.0,
    "visualizacoes": 10350659,
    "busca": "vine boom sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_6yrdS4tIP9U",
@@ -240,55 +737,8 @@
    "duracao_original": 2.0,
    "visualizacoes": 3736675,
    "busca": "vine boom sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_mWL6irMdNDg",
-   "nome": "Android Notification",
-   "titulo": "Android Notification Meme Sound Effect",
-   "url": "https://www.youtube.com/watch?v=mWL6irMdNDg",
-   "tipo": "som",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 1397394,
-   "busca": "ui meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_uvsPzuriDdA",
-   "nome": "Oh my god Wow",
-   "titulo": "Oh my god! Wow! - Meme",
-   "url": "https://www.youtube.com/watch?v=uvsPzuriDdA",
-   "tipo": "video",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 4595838,
-   "busca": "oh my god meme sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_L6CMypl1q8I",
-   "nome": "OMG ( )",
-   "titulo": "OMG (meme) - Sound Effect",
-   "url": "https://www.youtube.com/watch?v=L6CMypl1q8I",
-   "tipo": "som",
-   "tags": [
-    "choque"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 2946244,
-   "busca": "oh my god meme sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_CpGtBnVZLSk",
@@ -304,23 +754,8 @@
    "duracao_original": 10.0,
    "visualizacoes": 14247242,
    "busca": "awkward silence meme sound",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_hKRO_BW8QV4",
-   "nome": "Awkward silence no copyright (original)",
-   "titulo": "Awkward silence sound effect no copyright (original)",
-   "url": "https://www.youtube.com/watch?v=hKRO_BW8QV4",
-   "tipo": "som",
-   "tags": [
-    "vergonha"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 6.0,
-   "visualizacoes": 901353,
-   "busca": "awkward silence meme sound",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_K8E_zMLCRNg",
@@ -336,7 +771,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 11053112,
    "busca": "cricket sound effect meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_RktX4lbe_g4",
@@ -352,39 +788,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 6204723,
    "busca": "cricket sound effect meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_ItS92o5opKA",
-   "nome": "Som de plateia som de risadas sound of laughter",
-   "titulo": "Som de plateia som de risadas efeito sonoro - sound of laughter sound effect",
-   "url": "https://www.youtube.com/watch?v=ItS92o5opKA",
-   "tipo": "som",
-   "tags": [
-    "vergonha"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 57022,
-   "busca": "vergonha alheia meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_eh14FycCrWc",
-   "nome": "✅ [ Bob Esponja ] \"Falha\" ( DOWNLOAD ) 👇",
-   "titulo": "✅ [ Bob Esponja ] EFEITO SONORO \"Falha\" ! ( DOWNLOAD ) 👇",
-   "url": "https://www.youtube.com/watch?v=eh14FycCrWc",
-   "tipo": "som",
-   "tags": [
-    "vergonha"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 5494,
-   "busca": "vergonha alheia meme efeito sonoro",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_CQeezCdF4mk",
@@ -400,7 +805,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 12955750,
    "busca": "sad trombone sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_dWAD9QaYg4g",
@@ -416,39 +822,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 20753,
    "busca": "sad trombone sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_3HORYErhclY",
-   "nome": "Faustão was wrong",
-   "titulo": "Faustão was wrong.",
-   "url": "https://www.youtube.com/watch?v=3HORYErhclY",
-   "tipo": "video",
-   "tags": [
-    "fail"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 17.0,
-   "visualizacoes": 298829,
-   "busca": "faustão errou meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_uVu_e7oKmP0",
-   "nome": "do faustão errou",
-   "titulo": "Meme do faustão errou",
-   "url": "https://www.youtube.com/watch?v=uVu_e7oKmP0",
-   "tipo": "video",
-   "tags": [
-    "fail"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 7.0,
-   "visualizacoes": 24415,
-   "busca": "faustão errou meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_kpwNjdEPz7E",
@@ -464,7 +839,8 @@
    "duracao_original": 1.0,
    "visualizacoes": 6920461,
    "busca": "bruh sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_Lo9NDIavsq4",
@@ -480,7 +856,8 @@
    "duracao_original": 8.0,
    "visualizacoes": 766385,
    "busca": "bruh sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_xTEB8jEWpz4",
@@ -496,87 +873,8 @@
    "duracao_original": 24.0,
    "visualizacoes": 3049347,
    "busca": "oh no no no meme sound",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_GMETU0BZc7k",
-   "nome": "oh no monkey",
-   "titulo": "oh no monkey meme",
-   "url": "https://www.youtube.com/watch?v=GMETU0BZc7k",
-   "tipo": "video",
-   "tags": [
-    "fail"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 11.0,
-   "visualizacoes": 2175625,
-   "busca": "oh no no no meme sound",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_b3FJgIZVW4g",
-   "nome": "Fail",
-   "titulo": "Fail Sound Effect",
-   "url": "https://www.youtube.com/watch?v=b3FJgIZVW4g",
-   "tipo": "som",
-   "tags": [
-    "fail"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 6.0,
-   "visualizacoes": 2471083,
-   "busca": "fail meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_2qP_NY5c5II",
-   "nome": "Spongebob Fail",
-   "titulo": "Spongebob Fail - Sound Effect HD",
-   "url": "https://www.youtube.com/watch?v=2qP_NY5c5II",
-   "tipo": "som",
-   "tags": [
-    "fail"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 7.0,
-   "visualizacoes": 1506512,
-   "busca": "fail meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_zJDjGxh4TZ4",
-   "nome": "Tá pegando fogo bicho",
-   "titulo": "Meme Tá pegando fogo bicho !",
-   "url": "https://www.youtube.com/watch?v=zJDjGxh4TZ4",
-   "tipo": "video",
-   "tags": [
-    "vitoria"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 44403,
-   "busca": "tá pegando fogo bicho meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_hIBf9VMnyGE",
-   "nome": "tá pegando fogo bicho chama o bombeiro lá",
-   "titulo": "Meme tá pegando fogo bicho chama o bombeiro lá",
-   "url": "https://www.youtube.com/watch?v=hIBf9VMnyGE",
-   "tipo": "video",
-   "tags": [
-    "vitoria"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 10.0,
-   "visualizacoes": 7020,
-   "busca": "tá pegando fogo bicho meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_UaUa_0qPPgc",
@@ -592,23 +890,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 4045215,
    "busca": "mlg airhorn sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_iZzCSk7QRno",
-   "nome": "MLG Air Horn Sound",
-   "titulo": "MLG Air Horn Sound",
-   "url": "https://www.youtube.com/watch?v=iZzCSk7QRno",
-   "tipo": "som",
-   "tags": [
-    "vitoria"
-   ],
-   "inicio": 0.0,
-   "fim": 3.0,
-   "duracao_original": 3.0,
-   "visualizacoes": 391126,
-   "busca": "mlg airhorn sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_BnTdfA5aTpY",
@@ -624,39 +907,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 2315721,
    "busca": "anime wow sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_PJ_QgB7bAnM",
-   "nome": "Fairy Tail \"Wow\"",
-   "titulo": "Fairy Tail \"Wow\" Sound Effect",
-   "url": "https://www.youtube.com/watch?v=PJ_QgB7bAnM",
-   "tipo": "som",
-   "tags": [
-    "vitoria"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 6.0,
-   "visualizacoes": 2134051,
-   "busca": "anime wow sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_V1xdnvse4Nw",
-   "nome": "Rio Olha que coisa mais linda",
-   "titulo": "Rio   Olha que coisa mais linda",
-   "url": "https://www.youtube.com/watch?v=V1xdnvse4Nw",
-   "tipo": "video",
-   "tags": [
-    "vitoria"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 14.0,
-   "visualizacoes": 116388,
-   "busca": "olha que coisa linda meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_bLGHyr4U11c",
@@ -672,7 +924,8 @@
    "duracao_original": 15.0,
    "visualizacoes": 1822472,
    "busca": "to be continued meme sound",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_HrdYAmkftj8",
@@ -688,7 +941,8 @@
    "duracao_original": 10.0,
    "visualizacoes": 181680,
    "busca": "to be continued meme sound",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_cphNpqKpKc4",
@@ -704,7 +958,8 @@
    "duracao_original": 4.0,
    "visualizacoes": 14202592,
    "busca": "dun dun dunnn sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt__zrMykBnidM",
@@ -720,71 +975,8 @@
    "duracao_original": 5.0,
    "visualizacoes": 3289750,
    "busca": "dun dun dunnn sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_QEjxSLTe5_M",
-   "nome": "Suspense ( )",
-   "titulo": "Suspense - Sound Effect (HD)",
-   "url": "https://www.youtube.com/watch?v=QEjxSLTe5_M",
-   "tipo": "som",
-   "tags": [
-    "suspense"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 23598099,
-   "busca": "suspense meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_c1y6b0JQ0x8",
-   "nome": "suspense #funny no copyright #Gaming sound FX #f",
-   "titulo": "suspense sound effect #funny sound effect no copyright #Gaming sound FX #funny #trand #viral",
-   "url": "https://www.youtube.com/watch?v=c1y6b0JQ0x8",
-   "tipo": "som",
-   "tags": [
-    "suspense"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 845165,
-   "busca": "suspense meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_ZyWfww9lV-Q",
-   "nome": "Minha Versão do Som do Plim Plim da Globo",
-   "titulo": "Minha Versão do Som do Plim Plim da Globo",
-   "url": "https://www.youtube.com/watch?v=ZyWfww9lV-Q",
-   "tipo": "som",
-   "tags": [
-    "suspense"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 16416,
-   "busca": "plim plim meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_6U7I_9f7s4o",
-   "nome": "✅ [ Globo ] \"Plim\" \"Plim\" ( DOWNLOAD ) 👇",
-   "titulo": "✅ [ Globo ] EFEITO SONORO \"Plim\" \"Plim\" ! ( DOWNLOAD ) 👇",
-   "url": "https://www.youtube.com/watch?v=6U7I_9f7s4o",
-   "tipo": "som",
-   "tags": [
-    "suspense"
-   ],
-   "inicio": 0.0,
-   "fim": 3.0,
-   "duracao_original": 3.0,
-   "visualizacoes": 6959,
-   "busca": "plim plim meme efeito sonoro",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_trR5YxZjfes",
@@ -800,7 +992,8 @@
    "duracao_original": 6.0,
    "visualizacoes": 903169,
    "busca": "cha ching sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_tqNP8SiB90s",
@@ -816,39 +1009,8 @@
    "duracao_original": 2.0,
    "visualizacoes": 606850,
    "busca": "cha ching sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_PJHCP_uKNRs",
-   "nome": "Som caixa registradora",
-   "titulo": "Som caixa registradora - Efeito Sonoro",
-   "url": "https://www.youtube.com/watch?v=PJHCP_uKNRs",
-   "tipo": "som",
-   "tags": [
-    "dinheiro"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 11.0,
-   "visualizacoes": 494956,
-   "busca": "som de dinheiro meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_-oiucsrxixU",
-   "nome": "Efeito Sonoro Notificação de Moeda Para Baixar S",
-   "titulo": "Efeito  Sonoro Notificação  de Moeda Para Baixar | Som de Moeda Para Baixar MP3",
-   "url": "https://www.youtube.com/watch?v=-oiucsrxixU",
-   "tipo": "som",
-   "tags": [
-    "dinheiro"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 6.0,
-   "visualizacoes": 156102,
-   "busca": "som de dinheiro meme efeito sonoro",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_ZeET7Z1ZGlw",
@@ -864,7 +1026,8 @@
    "duracao_original": 6.0,
    "visualizacoes": 1648406,
    "busca": "cash register sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_R405XAd7gvw",
@@ -880,7 +1043,8 @@
    "duracao_original": 17.0,
    "visualizacoes": 1010637,
    "busca": "cash register sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_22z31vdqnWI",
@@ -896,7 +1060,8 @@
    "duracao_original": 21.0,
    "visualizacoes": 2967550,
    "busca": "windows error sound effect meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_YnP94m5pwls",
@@ -912,23 +1077,8 @@
    "duracao_original": 6.0,
    "visualizacoes": 2087267,
    "busca": "windows error sound effect meme",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_sy_Aje0hnac",
-   "nome": "record/disc scratch",
-   "titulo": "record/disc scratch sound effects",
-   "url": "https://www.youtube.com/watch?v=sy_Aje0hnac",
-   "tipo": "som",
-   "tags": [
-    "confusao"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 10.0,
-   "visualizacoes": 4337053,
-   "busca": "record scratch sound effect",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_gNHooTszyW4",
@@ -944,87 +1094,8 @@
    "duracao_original": 2.0,
    "visualizacoes": 1717031,
    "busca": "record scratch sound effect",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_pLUXZ6vHK7k",
-   "nome": "Equações de matemática Chromakey",
-   "titulo": "Equações de matemática | Chromakey",
-   "url": "https://www.youtube.com/watch?v=pLUXZ6vHK7k",
-   "tipo": "video",
-   "tags": [
-    "confusao"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 46002,
-   "busca": "nazaré confusa meme som",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_4EU_HmJBpDc",
-   "nome": "Nazaré Tedesco confusa ao som da música tema do ",
-   "titulo": "Nazaré Tedesco confusa ao som da música tema do L em Death Note",
-   "url": "https://www.youtube.com/watch?v=4EU_HmJBpDc",
-   "tipo": "som",
-   "tags": [
-    "confusao"
-   ],
-   "inicio": 0.0,
-   "fim": 6.0,
-   "duracao_original": 7.0,
-   "visualizacoes": 26192,
-   "busca": "nazaré confusa meme som",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_9NO029Hmq6o",
-   "nome": "\"IRAAAAAAA\" (versão ratinho)",
-   "titulo": "SFX \"IRAAAAAAA\" (versão ratinho)",
-   "url": "https://www.youtube.com/watch?v=9NO029Hmq6o",
-   "tipo": "som",
-   "tags": [
-    "raiva"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 76459,
-   "busca": "ratinho meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_Zgo5GcJh5Bo",
-   "nome": "Programa do Ratinho \"Ratinhooo\" original",
-   "titulo": "Programa do Ratinho - SFX \"Ratinhooo\" original",
-   "url": "https://www.youtube.com/watch?v=Zgo5GcJh5Bo",
-   "tipo": "som",
-   "tags": [
-    "raiva"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 47473,
-   "busca": "ratinho meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_T9ggwVWhJOM",
-   "nome": "Shut up, Galvão Bueno",
-   "titulo": "Shut up, Galvão Bueno",
-   "url": "https://www.youtube.com/watch?v=T9ggwVWhJOM",
-   "tipo": "video",
-   "tags": [
-    "raiva"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 22.0,
-   "visualizacoes": 5178364,
-   "busca": "cala boca galvão meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_WlkZ6_Th8yk",
@@ -1040,7 +1111,8 @@
    "duracao_original": 10.0,
    "visualizacoes": 3263140,
    "busca": "emotional damage meme sound",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   },
   {
    "id": "yt_tcPKQ3fuIVU",
@@ -1056,55 +1128,8 @@
    "duracao_original": 4.0,
    "visualizacoes": 268093,
    "busca": "emotional damage meme sound",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_VEzGx24D7mc",
-   "nome": "Sim / Yeay",
-   "titulo": "Sim - Efeito Sonoro / Yeay - Sound Effect",
-   "url": "https://www.youtube.com/watch?v=VEzGx24D7mc",
-   "tipo": "som",
-   "tags": [
-    "tchau"
-   ],
-   "inicio": 0.0,
-   "fim": 1.0,
-   "duracao_original": 1.0,
-   "visualizacoes": 3415,
-   "busca": "senhora senhora meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_LzFEK9jAL88",
-   "nome": "Bye bye bye",
-   "titulo": "Bye-bye-bye - Sound Effect",
-   "url": "https://www.youtube.com/watch?v=LzFEK9jAL88",
-   "tipo": "som",
-   "tags": [
-    "tchau"
-   ],
-   "inicio": 0.0,
-   "fim": 5.0,
-   "duracao_original": 5.0,
-   "visualizacoes": 37807,
-   "busca": "tchau tchau meme efeito sonoro",
-   "status": "a_conferir"
-  },
-  {
-   "id": "yt_NV565iQwlyI",
-   "nome": "Taca le Pau nesse carinho Marcos Versão Kombosa",
-   "titulo": "Taca-le Pau nesse carinho Marcos! Versão Kombosa",
-   "url": "https://www.youtube.com/watch?v=NV565iQwlyI",
-   "tipo": "video",
-   "tags": [
-    "tchau"
-   ],
-   "inicio": 0.0,
-   "fim": 4.0,
-   "duracao_original": 25.0,
-   "visualizacoes": 68551,
-   "busca": "taca-lhe pau marcos meme",
-   "status": "a_conferir"
+   "status": "a_conferir",
+   "classico": true
   }
  ]
 }
