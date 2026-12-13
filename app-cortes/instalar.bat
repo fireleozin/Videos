@@ -53,7 +53,15 @@ set "PATH=%RAIZ%\venv\Scripts;%RAIZ%\ferramentas\ffmpeg\bin;%RAIZ%\ferramentas\c
 for %%P in (tmp cache perfil\AppData\Roaming perfil\AppData\Local claude-config ferramentas) do if not exist "%RAIZ%\%%P" mkdir "%RAIZ%\%%P"
 
 set "RAMO=claude/viral-shorts-cuts-y1hbv5"
+rem versao "pronta" (versao.json do repositorio aponta o commit exato); sem ela, usa a ponta do ramo
+set "VERSAO="
+set "COMMIT="
+for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "try { $v = (Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/fireleozin/Videos/%RAMO%/app-cortes/versao.json').Content | ConvertFrom-Json; $v.versao + ' ' + $v.commit } catch { '' }"`) do (
+  set "VERSAO=%%A"
+  set "COMMIT=%%B"
+)
 set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/refs/heads/%RAMO%"
+if defined COMMIT set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/%COMMIT%"
 
 echo.
 echo ===== Estudio de Cortes: instalando em %RAIZ% =====
@@ -62,14 +70,15 @@ echo.
 
 netstat -ano | findstr /R /C:"127.0.0.1:8765 .*LISTENING" >nul 2>nul && (
   echo.
-  echo  O Estudio de Cortes esta aberto. Feche a janela preta do app antes de atualizar e abra este arquivo de novo.
+  echo  O Estudio de Cortes esta aberto. Feche o app antes de atualizar: clique no icone dele perto do relogio
+  echo  do Windows ^(setinha ^^ ao lado do relogio^) e escolha Sair. Depois abra este arquivo de novo.
   echo.
   pause
   exit /b 1
 )
 where curl >nul 2>nul || (echo Este Windows nao tem o curl. Atualize o Windows 10/11 e tente de novo. & pause & exit /b 1)
 
-echo [1/5] Baixando o programa...
+echo [1/6] Baixando o programa %VERSAO%...
 if exist "%RAIZ%\tmp\codigo" rmdir /s /q "%RAIZ%\tmp\codigo"
 mkdir "%RAIZ%\tmp\codigo"
 curl -L --fail --retry 3 -o "%RAIZ%\tmp\codigo.zip" "%CODIGO%" || (echo Falha ao baixar o programa. Confira a internet. & pause & exit /b 1)
@@ -84,10 +93,11 @@ rem o instalar.bat novo so troca no fim (o Windows le o .bat enquanto ele roda)
 copy /y "%ORIGEM%\instalar.bat" "%RAIZ%\instalar.novo" >nul 2>nul
 copy /y "%ORIGEM%\iniciar.bat" "%RAIZ%\Abrir Estudio de Cortes.bat" >nul
 copy /y "%ORIGEM%\entrar_claude.bat" "%RAIZ%\Entrar no Claude.bat" >nul
+copy /y "%ORIGEM%\desinstalar.bat" "%RAIZ%\desinstalar.bat" >nul
 rmdir /s /q "%RAIZ%\tmp\codigo"
 del /q "%RAIZ%\tmp\codigo.zip"
 
-echo [2/5] Preparando o Python (fica em %RAIZ%\python)...
+echo [2/6] Preparando o Python (fica em %RAIZ%\python)...
 if not exist "%RAIZ%\ferramentas\uv\uv.exe" (
   curl -L --fail --retry 3 -o "%RAIZ%\tmp\uv.zip" "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip" || (echo Falha ao baixar o uv. & pause & exit /b 1)
   mkdir "%RAIZ%\ferramentas\uv" 2>nul
@@ -97,23 +107,49 @@ if not exist "%RAIZ%\ferramentas\uv\uv.exe" (
 uv python install 3.12 || (echo Falha ao instalar o Python. & pause & exit /b 1)
 if not exist "%RAIZ%\venv\Scripts\python.exe" uv venv "%RAIZ%\venv" --python 3.12 || (echo Falha ao criar o ambiente. & pause & exit /b 1)
 
-echo [3/5] Instalando as bibliotecas (pode levar alguns minutos)...
+echo [3/6] Instalando as bibliotecas (pode levar alguns minutos)...
 uv pip install --python "%RAIZ%\venv\Scripts\python.exe" -r "%RAIZ%\app\requirements.txt" || (echo Falha ao instalar as bibliotecas. & pause & exit /b 1)
 
-echo [4/5] Baixando FFmpeg, Claude Code e o modelo de transcricao...
+echo [4/6] Baixando FFmpeg, Claude Code e o modelo de transcricao...
 pushd "%RAIZ%\app"
 "%RAIZ%\venv\Scripts\python.exe" -m cortes_app.instalador "%RAIZ%" || (popd & echo Falha nas ferramentas. & pause & exit /b 1)
 popd
 
-echo [5/5] Pronto!
+echo [5/6] Criando o atalho "Estudio de Cortes" (Area de Trabalho e Menu Iniciar)...
+pushd "%RAIZ%\app"
+"%RAIZ%\venv\Scripts\python.exe" -m cortes_app.instalador "%RAIZ%" --atalhos || echo    Nao consegui criar o atalho agora. O app abre pelo "Abrir Estudio de Cortes.bat".
+popd
+if defined COMMIT (> "%RAIZ%\versao_instalada.json" echo {"versao":"%VERSAO%","commit":"%COMMIT%"})
+
+echo [6/6] Login do Claude
+if exist "%RAIZ%\claude-config\.credentials.json" (
+  echo    Claude ja conectado.
+) else (
+  echo    Para usar a assinatura do Claude, entre com a sua conta. O navegador vai abrir: entre e clique em Autorizar.
+  echo    ^(Quem vai usar a chave da API ou o modo Sem IA pode responder N; da para entrar depois pelo app.^)
+  choice /C SN /M "   Entrar no Claude agora"
+  if not errorlevel 2 (
+    setlocal
+    set "USERPROFILE=%CORTES_PERFIL_ORIGINAL%"
+    set "APPDATA=%CORTES_APPDATA_ORIGINAL%"
+    set "LOCALAPPDATA=%CORTES_LOCALAPPDATA_ORIGINAL%"
+    set "ANTHROPIC_API_KEY="
+    "%RAIZ%\ferramentas\claude\claude.exe" auth login --claudeai
+    endlocal
+  )
+)
+
 echo.
-echo  - Para abrir o app: clique duas vezes em "Abrir Estudio de Cortes.bat" (nesta pasta).
-echo  - Para usar sua assinatura do Claude: abra "Entrar no Claude.bat" uma vez e faca o login.
-echo  - Para atualizar no futuro: abra este instalar.bat de novo (seus lotes e configuracoes ficam).
+echo  Pronto! O Estudio de Cortes vai abrir agora.
+echo  Das proximas vezes, abra pelo atalho "Estudio de Cortes" na Area de Trabalho ou no Menu Iniciar.
+echo  Atualizacoes: o proprio app avisa e atualiza (Configuracoes ^> Atualizacoes).
 echo.
+pushd "%RAIZ%\app"
+start "" "%RAIZ%\venv\Scripts\pythonw.exe" -m cortes_app.inicio
+popd
 if exist "%RAIZ%\instalar.novo" (
   move /y "%RAIZ%\instalar.novo" "%RAIZ%\instalar.bat" >nul
-  pause
+  timeout /t 8 >nul
   exit /b 0
 )
-pause
+timeout /t 8 >nul

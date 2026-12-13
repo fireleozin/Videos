@@ -8,6 +8,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -30,10 +31,17 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 
 from . import midia, pausas, pipeline, referencias, selecionar, transcrever  # noqa: E402
 
-VERSAO = "1.0.0"
+from . import atualizacao  # noqa: E402
+
+VERSAO = atualizacao.instalada().get("versao") or "dev"
+ao_encerrar = None            # definido por inicio.py: fecha o app (usado pela atualização)
+depois_de_fechar = None       # algo a fazer depois que o servidor fechou
+_ultimo_sinal = time.time()
 WEB = config.BASE / "web" / "dist"
 PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
 app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
+from .videos_api import router as _videos_router  # noqa: E402
+app.include_router(_videos_router)   # lista de vídeos de uma pasta + miniaturas (Estúdio)
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
@@ -534,16 +542,48 @@ def reagendar(lote: str):
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
 
 
+_login: dict = {"proc": None, "inicio": 0.0}
+
+
 @app.post("/api/claude/entrar")
 def claude_entrar():
-    """Abre a janela de login do Claude Code (Entrar no Claude.bat) — com as pastas do app, não as do C:."""
-    raiz = config.BASE.parent
-    for bat in (raiz / "Entrar no Claude.bat", config.BASE / "entrar_claude.bat"):
-        if bat.exists():
-            if os.name == "nt":
-                os.startfile(str(bat))   # noqa: S606 (arquivo do próprio app)
-            return {"ok": True}
-    erro(404, "Não achei o 'Entrar no Claude.bat'. Rode o instalar.bat de novo.")
+    """Login na assinatura do Claude sem janela preta: roda `claude auth login`, que abre o navegador normal da
+    usuária (onde ela já está logada no claude.ai). A credencial fica em CLAUDE_CONFIG_DIR (no D:)."""
+    exe = selecionar.caminho_claude_code(config.carregar())
+    if not exe:
+        erro(404, "O Claude Code não está instalado. Rode o instalar.bat de novo.")
+    p = _login.get("proc")
+    if p and p.poll() is None:
+        return {"ok": True, "ja_abrindo": True}
+    env = pipeline.env_navegador()                  # navegador com o perfil normal do Windows
+    env["CLAUDE_CONFIG_DIR"] = os.environ.get("CLAUDE_CONFIG_DIR", "")
+    if not env["CLAUDE_CONFIG_DIR"]:
+        env.pop("CLAUDE_CONFIG_DIR")
+    env.pop("ANTHROPIC_API_KEY", None)              # na assinatura, nunca cobrar na chave da API
+    log = config.DADOS / "login_claude.txt"
+    with open(log, "w", encoding="utf-8") as saida:
+        _login["proc"] = subprocess.Popen([exe, "auth", "login", "--claudeai"], env=env, stdin=subprocess.DEVNULL,
+                                          stdout=saida, stderr=subprocess.STDOUT)
+    _login["inicio"] = time.time()
+    return {"ok": True}
+
+
+@app.get("/api/claude/entrar")
+def claude_entrar_estado():
+    """{abrindo, logado, link}: enquanto o login está aberto, a tela consulta isto. Desiste depois de 5 min."""
+    p = _login.get("proc")
+    abrindo = bool(p and p.poll() is None)
+    if abrindo and time.time() - _login["inicio"] > 300:
+        p.kill()
+        abrindo = False
+    link = None
+    try:      # se o navegador não abriu sozinho, o Claude Code mostra o link: a tela oferece para abrir
+        texto = (config.DADOS / "login_claude.txt").read_text(encoding="utf-8", errors="replace")
+        m = re.search(r"https://\S+", texto)
+        link = m.group(0) if m else None
+    except OSError:
+        pass
+    return {"abrindo": abrindo, "logado": selecionar.status_claude_code(config.carregar())["logado"], "link": link}
 
 
 _trava_pasta = threading.Lock()
@@ -1015,7 +1055,8 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         except RuntimeError:
             pass
         with _dl_trava:
-            d.update(estado="pronto", progresso=1.0, arquivo=arq, duracao=round(inf.duracao, 1),
+            d.update(estado="pronto", progresso=1.0, arquivo=arq, arquivos=list(arqs),
+                     tamanho=sum(os.path.getsize(a) for a in arqs if os.path.exists(a)), duracao=round(inf.duracao, 1),
                      titulo=d["titulo"] if d["titulo"] != d["url"] else Path(arq).stem.rsplit("_", 1)[0].replace("_", " "),
                      miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
                      velocidade=None, eta=None)
@@ -1215,6 +1256,51 @@ def apagar_referencia(rid: str):
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- app: saúde, sinal da janela, atualização
+@app.get("/api/saude")
+def saude():
+    return {"app": "estudio-de-cortes", "versao": VERSAO}
+
+
+@app.post("/api/sinal")
+def sinal():
+    """A página manda isto a cada 20 s; sem sinal (janela fechada) e sem trabalho, o app fecha sozinho."""
+    global _ultimo_sinal
+    _ultimo_sinal = time.time()
+    return {"ok": True}
+
+
+def ultimo_sinal() -> float:
+    return _ultimo_sinal
+
+
+def trabalho_ativo() -> bool:
+    """Tem lote analisando/renderizando, prévia, download ou referência em andamento?"""
+    try:
+        return bool(atividade().get("trabalhos"))
+    except Exception:
+        return False
+
+
+@app.get("/api/atualizacao")
+def ver_atualizacao(forcar: bool = False):
+    return atualizacao.verificar(forcar)
+
+
+@app.post("/api/atualizacao/instalar")
+def instalar_atualizacao():
+    if trabalho_ativo():
+        erro(409, "Espere terminar o que está sendo processado (análise, vídeos, downloads) e tente de novo.")
+    if ao_encerrar is None:
+        erro(409, "Para atualizar por aqui, abra o app pelo atalho Estúdio de Cortes (ou rode o instalar.bat).")
+    try:
+        r = atualizacao.iniciar(PORTA)
+    except RuntimeError as e:
+        erro(400, str(e))
+    threading.Timer(1.5, ao_encerrar).start()        # fecha o app; o atualizador troca os arquivos e reabre
+    return r
+
+
 # ---------------------------------------------------------------- interface web
 @app.get("/api/{resto:path}")
 def api_inexistente(resto: str):
@@ -1260,18 +1346,25 @@ def abrir_janela(url: str) -> None:
     webbrowser.open(url)
 
 
-def main():
-    import uvicorn
-    config.garantir_pastas()
+def preparar_inicio():
+    """O que roda ao abrir o app (por main() ou pelo inicio.py)."""
     try:
         referencias.semear()
     except Exception:
         pass
+    for t, alvo in ((60, _limpeza_periodica), (20, _atualizar_baixador_diario)):
+        tm = threading.Timer(t, lambda a=alvo: threading.Thread(target=a, daemon=True).start())
+        tm.daemon = True
+        tm.start()
+
+
+def main():
+    import uvicorn
+    config.garantir_pastas()
+    preparar_inicio()
     url = f"http://127.0.0.1:{PORTA}"
     if "--sem-janela" not in sys.argv:
         threading.Timer(1.5, abrir_janela, args=(url,)).start()
-    threading.Timer(60, lambda: threading.Thread(target=_limpeza_periodica, daemon=True).start()).start()
-    threading.Timer(20, lambda: threading.Thread(target=_atualizar_baixador_diario, daemon=True).start()).start()
     print(f"Estúdio de Cortes rodando em {url} (deixe esta janela aberta)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=PORTA, log_level="warning")
 

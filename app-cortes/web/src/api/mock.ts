@@ -2,7 +2,7 @@
 // Ative com `npm run dev:mock` ou abrindo qualquer página com ?mock=1.
 import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
-  LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho,
+  LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
 } from './types'
 import { ErroApi } from './client'
 
@@ -576,6 +576,24 @@ function biblioteca(): CorteBiblioteca[] {
 }
 
 // ------------------------------------------------------------------ downloads
+// 25 vídeos curtos da GoPro (números faltando, como vieram do Drive)
+const GOPRO_VLOG = [580, 581, 583, 584, 585, 587, 588, 590, 591, 592, 594, 595, 596, 598, 600, 601, 602, 604, 605, 607, 608, 610, 611, 613, 614]
+  .map((n) => `GH01${String(n).padStart(4, '0')}.MP4`)
+
+/** GET /api/pasta_videos de exemplo: a pasta do Drive tem os 25 da GoPro; outras pastas, 6 vídeos (5 da GoPro + 1 do YouTube). */
+function videosDaPasta(caminho: string): VideoPasta[] {
+  const sep = caminho.includes('/') && !caminho.includes('\\') ? '/' : '\\'
+  const item = (c: string, i: number): VideoPasta => ({
+    caminho: c, nome: c.split(/[\\/]/).pop() || c, tamanho: Math.round((0.15 + ((i * 37) % 23) / 50) * 1024 ** 3),
+    duracao: 45 + ((i * 53) % 280), miniatura_url: null,
+  })
+  if (/\.(mp4|mov|mkv|webm|m4v|avi|3gp)$/i.test(caminho)) return [item(caminho, 3)]
+  const nomes = /vlog_drive/i.test(caminho) ? GOPRO_VLOG
+    : ['GH010612.MP4', 'GH010615.MP4', 'Vlog do Danilo - Fui buscar meu carro novo.mp4', 'GH010616.MP4', 'GH010619.MP4', 'GH010620.MP4']
+  const naturais = [...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }))
+  return naturais.map((n, i) => item(`${caminho.replace(/[\\/]+$/, '')}${sep}${n}`, i))
+}
+
 const downloads: (Download & { _inicio?: number })[] = [
   {
     id: 'd1', url: 'https://www.youtube.com/watch?v=x8Kq2mZt0aQ', plataforma: 'youtube', titulo: 'Corrida inteira — madrugada em SP',
@@ -588,9 +606,15 @@ const downloads: (Download & { _inicio?: number })[] = [
     miniatura_url: null, criado: AGORA - 60,
   },
   {
+    id: 'd6', url: 'https://drive.google.com/drive/folders/1VlogDanilo', plataforma: 'drive', titulo: 'Vlog do Danilo — GoPro',
+    progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'D:\\Videos\\Danilo\\vlog_drive\\GH010580.MP4',
+    arquivos: GOPRO_VLOG.map((n) => `D:\\Videos\\Danilo\\vlog_drive\\${n}`), tamanho: 9_420_000_000,
+    duracao: 94, miniatura_url: miniatura(7, false), criado: AGORA - 2 * H,
+  },
+  {
     id: 'd3', url: 'https://www.tiktok.com/@seucanal/video/7449', plataforma: 'tiktok', titulo: 'Passageiro do bebê reborn (versão do TikTok)',
     progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'D:\\CortesApp\\dados\\downloads\\bebe_reborn.mp4',
-    duracao: 64, miniatura_url: miniatura(2), criado: AGORA - 5 * H,
+    duracao: 64, miniatura_url: miniatura(2), criado: AGORA - 5 * H, lote: '2026-12-12_091000_novelinha_bebe', tamanho: 48_000_000,
   },
   {
     id: 'd4', url: 'https://www.youtube.com/watch?v=Pq7rA', plataforma: 'youtube', titulo: 'Live de sábado — parte 1',
@@ -889,6 +913,12 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return null
   }
 
+  if (rota === '/api/sinal') return { ok: true }
+  if (rota === '/api/atualizacao') {
+    return { atual: '1.0.0', disponivel: '1.1.0', ha_nova: true, data: '2026-12-13', erro: null, ultima: null,
+      novidades: ['Abre sem a janela preta, com ícone perto do relógio', 'Atualiza por aqui, com um clique', 'Escolher a pasta dos downloads'] }
+  }
+  if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: '1.1.0' } }
   if (rota === '/api/claude/entrar') {
     setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
     return { ok: true }
@@ -929,6 +959,12 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const caminho = b.alvo === 'prontos' ? `D:\\CortesApp\\dados\\lotes\\${b.lote}\\prontos` : b.alvo === 'downloads' ? 'D:\\CortesApp\\dados\\downloads' : 'D:\\CortesApp\\dados'
     return { ok: true, caminho }
   }
+  if (rota === '/api/pasta_videos') {
+    const c = params.get('caminho') ?? ''
+    if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(c)) throw new ErroApi(400, 'Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Danilo).')
+    return videosDaPasta(c)
+  }
+  if (rota === '/api/miniatura_video') return null   // sem imagens no modo de demonstração (miniatura_url é null)
   if (rota === '/api/downloads' && metodo === 'GET') return downloads.map(({ _inicio, ...d }) => (void _inicio, { ...d }))
   if (rota === '/api/downloads' && metodo === 'POST') {
     const b = corpo as { url: string }

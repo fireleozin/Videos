@@ -250,6 +250,8 @@ export interface OpcoesLote {
   modo?: Enquadramento
   /** EXTRA: desfocar passageiros por padrão neste lote. */
   desfocar?: boolean
+  /** Os caminhos vêm na ordem escolhida no Estúdio (lista "Vídeos e ordem"). */
+  ordem_manual?: boolean
 }
 
 export interface LoteResumo {
@@ -518,6 +520,20 @@ export interface Download {
   bytes_total?: number
   arquivos_prontos?: number
   arquivos_total?: number
+  /** Pronto: todos os arquivos que vieram do link (uma pasta do Drive traz vários) e o tamanho somado em bytes. */
+  arquivos?: string[]
+  tamanho?: number
+}
+
+/** Um vídeo de uma pasta do PC (GET /api/pasta_videos), para escolher quais entram e em que ordem. */
+export interface VideoPasta {
+  caminho: string
+  nome: string
+  /** bytes */
+  tamanho: number
+  /** segundos; null quando não deu para ler */
+  duracao: number | null
+  miniatura_url: string | null
 }
 
 // ------------------------------------------------------------------ Referências
@@ -544,4 +560,16 @@ export interface Referencia {
   resumo: string
   videos: VideoReferencia[]
   status: { etapa: string; mensagem: string; erro: string | null }
+}
+
+// ------------------------------------------------------------------ Atualização do app
+export interface Atualizacao {
+  atual: string
+  disponivel: string | null
+  ha_nova: boolean
+  novidades?: string[]
+  data?: string | null
+  /** resultado da última atualização feita (mostrado uma vez depois de reabrir) */
+  ultima?: { de: string; para: string; ok: boolean; erro: string; quando: number } | null
+  erro: string | null
 }

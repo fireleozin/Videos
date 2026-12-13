@@ -1,6 +1,6 @@
 import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
-  LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload,
+  Atualizacao, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -154,6 +154,10 @@ export const api = {
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
+  estadoEntrarClaude: () => pedir<{ abrindo: boolean; logado: boolean; link: string | null }>('GET', '/api/claude/entrar'),
+  sinal: () => pedir<{ ok: boolean }>('POST', '/api/sinal'),
+  atualizacao: (forcar = false) => pedir<Atualizacao>('GET', `/api/atualizacao${forcar ? '?forcar=true' : ''}`),
+  instalarAtualizacao: () => pedir<{ ok: boolean; versao: string }>('POST', '/api/atualizacao/instalar'),
   escolherPasta: (para?: 'downloads') =>
     pedir<{ caminho: string; videos: number; minutos?: number }>('POST', `/api/escolher_pasta${para ? `?para=${para}` : ''}`),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
@@ -172,6 +176,8 @@ export const api = {
   downloads: () => pedir<Download[]>('GET', '/api/downloads'),
   baixar: (d: NovoDownload) => pedir<{ id: string }>('POST', '/api/downloads', d),
   apagarDownload: (id: string) => pedir<unknown>('DELETE', `/api/downloads/${encodeURIComponent(id)}`),
+  /** Vídeos de uma pasta (ou o próprio arquivo), em ordem natural pelo nome, com duração e miniatura. */
+  pastaVideos: (caminho: string) => pedir<VideoPasta[]>('GET', `/api/pasta_videos?${q({ caminho })}`),
 
   referencias: (canal?: string) => pedir<Referencia[]>('GET', `/api/referencias${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
   criarReferencia: (nome: string, links: string[], canal?: string, tema?: TemaReferencia) =>

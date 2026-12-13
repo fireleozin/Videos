@@ -160,7 +160,59 @@ def modelo_whisper(raiz: Path) -> None:
     print("   Modelo pronto.")
 
 
+def _env_original() -> dict:
+    """Ambiente com as pastas reais do Windows (o instalar.bat redireciona USERPROFILE/APPDATA para o D:)."""
+    env = dict(os.environ)
+    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
+                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
+        if env.get(orig):
+            env[var] = env[orig]
+    return env
+
+
+def atalhos(raiz: Path) -> None:
+    """Atalho "Estúdio de Cortes" na Área de Trabalho e no Menu Iniciar (pythonw: sem janela preta) e a entrada em
+    Configurações > Aplicativos instalados (só para este usuário, sem pedir administrador). Os atalhos são os
+    únicos arquivos fora da pasta do app (~2 KB cada, onde o Windows guarda a Área de Trabalho)."""
+    import subprocess
+    if os.name != "nt":
+        print("   (só no Windows)")
+        return
+    alvo = raiz / "venv" / "Scripts" / "pythonw.exe"
+    icone = raiz / "app" / "cortes_app" / "recursos" / "icone.ico"
+    q = lambda p: str(p).replace("'", "''")     # noqa: E731 (aspas no PowerShell)
+    ps = rf"""
+$s = New-Object -ComObject WScript.Shell
+foreach ($pasta in @($s.SpecialFolders('Desktop'), $s.SpecialFolders('Programs'))) {{
+  $l = $s.CreateShortcut((Join-Path $pasta 'Estúdio de Cortes.lnk'))
+  $l.TargetPath = '{q(alvo)}'
+  $l.Arguments = '-m cortes_app.inicio'
+  $l.WorkingDirectory = '{q(raiz / "app")}'
+  $l.IconLocation = '{q(icone)},0'
+  $l.Description = 'Estúdio de Cortes'
+  $l.Save()
+}}
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes'
+New-Item -Path $k -Force | Out-Null
+Set-ItemProperty -Path $k -Name DisplayName -Value 'Estúdio de Cortes'
+Set-ItemProperty -Path $k -Name DisplayIcon -Value '{q(icone)}'
+Set-ItemProperty -Path $k -Name InstallLocation -Value '{q(raiz)}'
+Set-ItemProperty -Path $k -Name Publisher -Value 'Estúdio de Cortes'
+Set-ItemProperty -Path $k -Name UninstallString -Value '"{q(raiz / "desinstalar.bat")}"'
+Set-ItemProperty -Path $k -Name NoModify -Value 1 -Type DWord
+Set-ItemProperty -Path $k -Name NoRepair -Value 1 -Type DWord
+"""
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+                       env=_env_original(), capture_output=True, text=True, timeout=120)
+    if r.returncode != 0:
+        raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
+    print("   Atalho criado na Área de Trabalho e no Menu Iniciar.")
+
+
 def main():
+    if len(sys.argv) > 2 and sys.argv[2] == "--atalhos":
+        atalhos(Path(sys.argv[1]).resolve())
+        return
     raiz = Path(sys.argv[1]).resolve()
     if os.name == "nt" and str(raiz)[:2].upper() == "C:" and not (raiz / "aceito_disco_c.txt").exists():
         print("A pasta do app está no C: sem confirmação. Abra o instalar.bat e confirme, ou use outro disco.")

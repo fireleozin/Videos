@@ -265,14 +265,59 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
   )
 }
 
+// ------------------------------------------------------------------ sinal da janela + aviso de atualização
+/** A cada 20 s avisa o app que a janela está aberta. Sem sinal (janela fechada) e sem nada processando, o app fecha. */
+function useSinalDaJanela() {
+  useEffect(() => {
+    if (MOCK) return
+    const mandar = () => { void api.sinal().catch(() => {}) }
+    mandar()
+    const t = setInterval(mandar, 20000)
+    return () => clearInterval(t)
+  }, [])
+}
+
+function AvisoAtualizacao() {
+  const toast = useToast()
+  const [nova, setNova] = useState<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    api.atualizacao().then((a) => {
+      if (!vivo) return
+      if (a.ha_nova && a.disponivel) setNova(a.disponivel)
+      const u = a.ultima
+      if (u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
+        const chave = `aviso-atualizacao-${u.quando}`
+        let visto = false
+        try { visto = !!localStorage.getItem(chave); localStorage.setItem(chave, '1') } catch { /* sem armazenamento */ }
+        if (!visto) {
+          if (u.ok) toast.ok(`Estúdio atualizado para a versão ${u.para}.`)
+          else toast.erro(`A atualização não deu certo: ${u.erro}`)
+        }
+      }
+    }).catch(() => {})
+    return () => { vivo = false }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!nova) return null
+  return (
+    <Link to="/configuracoes#atualizacoes"
+      className="flex items-center justify-center gap-2 border-b border-primario-borda/30 bg-primario-fundo px-4 py-2 text-[13px] text-texto hover:bg-primario-fundo/80">
+      <Download className="h-4 w-4 text-primario-claro" />
+      Versão {nova} disponível. <span className="font-medium text-primario-claro underline underline-offset-2">Ver o que mudou e atualizar</span>
+    </Link>
+  )
+}
+
 export function Layout() {
   const [trilha, setTrilha] = useState<Migalha[]>([])
+  useSinalDaJanela()
   return (
     <TrilhaCtx.Provider value={setTrilha}>
       <div className="flex h-full min-w-[1000px]">
         <BarraLateral />
         <div className="flex min-w-0 flex-1 flex-col">
           <Cabecalho trilha={trilha} />
+          <AvisoAtualizacao />
           <main id="conteudo" className="relative min-h-0 flex-1 overflow-y-auto">
             <Outlet />
           </main>

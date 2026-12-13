@@ -1,0 +1,109 @@
+"""Lista de vídeos de uma pasta (com duração e miniatura) para o Estúdio escolher quais entram e em que ordem."""
+import concurrent.futures as cf
+import hashlib
+import os
+import threading
+from pathlib import Path
+from urllib.parse import quote
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import FileResponse
+
+from . import config, midia, pipeline
+
+router = APIRouter(prefix="/api")
+
+LIMITE = 500
+_duracoes: dict = {}                      # (caminho, tamanho, mtime) -> duração (ou None se o ffprobe falhou)
+_trava_dur = threading.Lock()
+_vagas_miniatura = threading.Semaphore(3)  # no máximo 3 ffmpeg de miniatura ao mesmo tempo
+
+
+def _erro(status: int, msg: str):
+    raise HTTPException(status_code=status, detail=msg)
+
+
+def _eh_video(p: Path) -> bool:
+    # ".parcial" = cópia/junção pela metade; "._" = lixo do macOS em cartões e pendrives
+    return p.suffix.lower() in pipeline.EXT_VIDEO and ".parcial" not in p.name and not p.name.startswith("._")
+
+
+def _caminho_valido(caminho: str) -> Path:
+    caminho = (caminho or "").strip().strip('"')
+    if not caminho:
+        _erro(400, "Informe a pasta ou o arquivo de vídeo.")
+    p = Path(caminho)
+    if not p.is_absolute():
+        _erro(400, "Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Danilo).")
+    if not p.exists():
+        _erro(400, f"Não encontrei no PC: {caminho}")
+    return p
+
+
+def _duracao(p: Path, st: os.stat_result):
+    chave = (str(p), st.st_size, int(st.st_mtime))
+    with _trava_dur:
+        if chave in _duracoes:
+            return _duracoes[chave]
+    try:
+        d = round(midia.info(str(p)).duracao, 1) or None
+    except Exception:
+        d = None
+    with _trava_dur:
+        _duracoes[chave] = d
+    return d
+
+
+@router.get("/pasta_videos")
+def pasta_videos(caminho: str = ""):
+    p = _caminho_valido(caminho)
+    if p.is_dir():
+        try:
+            achados = [x for x in p.rglob("*") if _eh_video(x) and x.is_file()]
+        except OSError as e:
+            _erro(400, f"Não consegui ler essa pasta ({e}).")
+    elif _eh_video(p):
+        achados = [p]
+    else:
+        _erro(400, "Esse arquivo não é um vídeo (MP4, MOV, MKV…).")
+    achados = [Path(c) for c in pipeline.ordem_natural(achados)][:LIMITE]
+
+    def item(x: Path):
+        try:
+            st = x.stat()
+        except OSError:
+            return None
+        return {"caminho": str(x), "nome": x.name, "tamanho": st.st_size, "duracao": _duracao(x, st),
+                "miniatura_url": f"/api/miniatura_video?caminho={quote(str(x), safe='')}&v={int(st.st_mtime)}"}
+
+    with cf.ThreadPoolExecutor(8) as ex:          # ffprobe em paralelo: 25 vídeos em ~1 s
+        itens = [i for i in ex.map(item, achados) if i]
+    return itens
+
+
+@router.get("/miniatura_video")
+def miniatura_video(caminho: str = "", v: str = ""):
+    p = Path((caminho or "").strip())
+    if not p.is_absolute() or not _eh_video(p) or not p.is_file():
+        _erro(404, "Vídeo não encontrado.")
+    st = p.stat()
+    nome = hashlib.sha1(f"{p}|{st.st_mtime}".encode("utf-8")).hexdigest()
+    pasta = config.CACHE / "miniaturas"
+    arq = pasta / f"{nome}.jpg"
+    if not arq.exists():
+        pasta.mkdir(parents=True, exist_ok=True)
+        with _vagas_miniatura:
+            if not arq.exists():
+                dur = _duracao(p, st) or 0
+                t = min(3.0, dur / 2) if dur else 0
+                tmp = pasta / f"{nome}.parcial.jpg"
+                try:
+                    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(p), "-frames:v", "1",
+                                 "-vf", "scale=320:-2", "-q:v", "6", str(tmp)], timeout=60)
+                    if not tmp.exists() or tmp.stat().st_size == 0:
+                        raise RuntimeError("sem quadro")
+                    tmp.replace(arq)
+                except Exception:
+                    tmp.unlink(missing_ok=True)
+                    _erro(404, "Não consegui gerar a miniatura.")
+    return FileResponse(arq, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})

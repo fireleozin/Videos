@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { AlertTriangle, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Layers, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -15,6 +15,16 @@ import { PLATAFORMA, detectarPlataforma } from '../lib/plataforma'
 
 function gb(b: number) {
   return b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).replace('.', ',')} GB` : `${Math.round(b / 1024 ** 2)} MB`
+}
+
+const pastaDe = (c: string) => c.replace(/[\\/][^\\/]*$/, '')
+
+/** O que levar para o Estúdio: os arquivos baixados e, se todos estão na mesma pasta, a pasta (o Estúdio lista a
+ *  pasta inteira e já deixa marcados só os arquivos deste download). */
+function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string } {
+  const arquivos = d.arquivos?.length ? d.arquivos : d.arquivo ? [d.arquivo] : []
+  const pastas = new Set(arquivos.map((a) => pastaDe(a).toLowerCase()))
+  return { arquivos, pasta: pastas.size === 1 && arquivos.length ? pastaDe(arquivos[0]) : undefined }
 }
 
 export default function Baixar() {
@@ -64,8 +74,8 @@ export default function Baixar() {
       const depois = acao === 'nada' ? 'nada' : 'criar_lote'
       await api.baixar({ url: url.trim(), qualidade, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
       setUrl('')
-      toast.ok(acao === 'nada' ? 'Download na fila.'
-        : `Download na fila. Quando terminar, ${acao === 'edicao' ? 'a edição do vlog' : 'o lote de cortes'} começa sozinho.`)
+      toast.ok(acao === 'nada' ? 'Download na fila. Quando terminar, use no Estúdio.'
+        : `Download na fila. Quando terminar, ${acao === 'edicao' ? 'a edição completa' : 'o lote de cortes'} começa sozinho.`)
       recarregar()
       atualizarAtividade()
     } catch (e) {
@@ -121,13 +131,17 @@ export default function Baixar() {
           </div>
           <div className="text-[13px] text-texto3">Formato: MP4 (H.264)</div>
           <div className="ml-auto flex gap-2">
-            <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}>Apenas baixar</Botao>
+            <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}
+              title="Só traz os vídeos para o PC. Depois, use no Estúdio">Só baixar</Botao>
             <Botao tam="lg" icone={Clapperboard} disabled={!plataforma} carregando={enviando === 'edicao'} onClick={() => baixar('edicao')}
-              title="Junta tudo num vídeo longo para o YouTube (16:9), com capítulos">Baixar e montar vlog</Botao>
+              title="Quando terminar, junta tudo num vídeo longo para o YouTube (16:9), com capítulos">Baixar e fazer edição completa</Botao>
             <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'cortes'} onClick={() => baixar('cortes')}
-              title="Escolhe os 5 melhores momentos de todo o material (9:16)">Baixar e criar cortes</Botao>
+              title="Quando terminar, escolhe os 5 melhores momentos de todo o material (9:16)">Baixar e fazer cortes</Botao>
           </div>
         </div>
+        <p className="mt-3 text-right text-[12px] leading-[18px] text-texto3">
+          Material em várias partes (Drive + YouTube + celular)? Use <span className="font-medium text-texto2">Só baixar</span> em cada link e junte tudo no Estúdio, onde dá para escolher a ordem.
+        </p>
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
           <HardDrive className="h-4 w-4 shrink-0 text-texto3" />
           <div className="min-w-0 flex-1">
@@ -193,16 +207,23 @@ export default function Baixar() {
             {recentes.map((d) => {
               const Pl = PLATAFORMA[d.plataforma]
               const erro = d.estado === 'erro'
+              const nArq = d.arquivos?.length ?? (d.arquivo ? 1 : 0)
+              const tam = d.tamanho ?? (nArq > 1 ? d.bytes_total : undefined)
+              const resumo = [nArq > 1 ? `${nArq} vídeos` : null, tam ? gb(tam) : null, nArq <= 1 && d.duracao != null ? mmss(d.duracao) : null]
+                .filter(Boolean).join(' · ')
               return (
                 <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-erro/30')}>
                   <div className="relative aspect-video bg-painel2">
                     <Miniatura src={d.miniatura_url} className="h-full w-full" />
-                    {d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
+                    {!erro && nArq > 1 ? (
+                      <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} vídeos</span>
+                    ) : d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
                     <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 group-hover:opacity-100" />
                   </div>
                   <div className="p-3.5">
                     <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>
                     <div className="mt-1 truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</div>
+                    {!erro && resumo && <div className="num mt-0.5 text-[12px] text-texto2">{resumo}</div>}
                     {erro ? (
                       <div className="mt-2 text-[12px] leading-[18px]">
                         <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
@@ -212,10 +233,12 @@ export default function Baixar() {
                       </div>
                     ) : (
                       <div className="mt-3 flex gap-2">
-                        <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1"
-                          onClick={() => nav(d.lote ? `/lotes/${encodeURIComponent(d.lote)}` : `/estudio?arquivo=${encodeURIComponent(d.arquivo ?? '')}`)}>
-                          {d.lote ? 'Abrir o lote' : 'Usar no estúdio'}
+                        <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1" disabled={!nArq}
+                          title="Abre o Estúdio com estes vídeos: lá você escolhe quais entram e a ordem"
+                          onClick={() => nav('/estudio', { state: paraOEstudio(d) })}>
+                          Usar no Estúdio
                         </Botao>
+                        {d.lote && <Botao tam="sm" onClick={() => nav(`/lotes/${encodeURIComponent(d.lote!)}`)}>Abrir o lote</Botao>}
                       </div>
                     )}
                   </div>

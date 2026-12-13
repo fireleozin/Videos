@@ -11,6 +11,8 @@ import type { AcessoClaude, Avaliador, Enquadramento, Formato, Modo, ModeloWhisp
 import { useTrilha } from '../components/Layout'
 import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
 import { partesModelo, textoCusto } from '../components/CustoIA'
+import { OrdemVideos } from '../components/OrdemVideos'
+import type { VideoOrdem } from '../components/OrdemVideos'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
@@ -51,6 +53,9 @@ function duracaoDoArquivo(arq: File): Promise<number | undefined> {
     } catch { res(undefined) }
   })
 }
+
+/** Para comparar caminhos do Windows (D:\\a\\B.MP4 = d:/a/b.mp4). */
+const normal = (c: string) => c.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
 const PASSOS = [
   { titulo: 'Origem', sub: 'Vídeos escolhidos' },
@@ -140,6 +145,12 @@ export default function Estudio() {
   const [destaque, setDestaque] = useState<string | null>(null)
   const [outrasAbertas, setOutrasAbertas] = useState<boolean | null>(null)
   const inputArquivo = useRef<HTMLInputElement>(null)
+  // lista "Vídeos e ordem": os vídeos de cada pasta/arquivo do PC, marcados e na ordem em que entram no lote
+  const [videos, setVideos] = useState<VideoOrdem[]>([])
+  const [listas, setListas] = useState<Record<string, 'carregando' | 'pronto' | 'erro'>>({})
+  const pedidos = useRef(new Set<string>())
+  /** Vindo de "Baixar mídia" com a pasta: marca só os arquivos daquele download (os outros aparecem desmarcados). */
+  const marcarSo = useRef<Record<string, Set<string>>>({})
   const avaliador: Avaliador = acesso === 'offline' ? 'heuristica' : 'claude'
   const situacao = situacaoClaude(acesso, sistema?.claude ? { ...sistema.claude, tem_chave: config?.tem_chave ?? sistema.claude.tem_chave } : undefined)
 
@@ -156,16 +167,53 @@ export default function Estudio() {
   }, [refs, refsEscolhidas]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setRefsEscolhidas(null) }, [canal])
 
-  // arquivo vindo de "Baixar mídia" (?arquivo= ou state do roteador)
+  // vídeos vindos de "Baixar mídia": a pasta de onde vieram (e quais marcar) ou a lista de arquivos (?arquivo= ou state)
   useEffect(() => {
-    const vindo = (local.state as { arquivo?: string; modo?: Modo } | null)?.arquivo || busca.get('arquivo')
-    if (vindo) {
-      adicionarCaminho(vindo)
-      const m = (local.state as { modo?: Modo } | null)?.modo || (busca.get('modo') as Modo | null)
-      if (m === 'edicao' || m === 'cortes') setModo(m)
-    }
+    const st = local.state as { arquivo?: string; arquivos?: string[]; pasta?: string; modo?: Modo } | null
+    const arquivos = (st?.arquivos ?? []).filter(Boolean)
+    const um = st?.arquivo || busca.get('arquivo')
+    if (st?.pasta) {
+      if (arquivos.length) marcarSo.current[`p:${st.pasta.trim()}`] = new Set(arquivos.map(normal))
+      adicionarCaminho(st.pasta)
+    } else if (arquivos.length) arquivos.forEach((a) => adicionarCaminho(a))
+    else if (um) adicionarCaminho(um)
+    const m = st?.modo || (busca.get('modo') as Modo | null)
+    if (m === 'edicao' || m === 'cortes') setModo(m)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  // cada pasta/arquivo do PC pronto vira itens da lista "Vídeos e ordem" (ordem natural pelo nome; novos vão para o fim)
+  useEffect(() => {
+    for (const f of fontes) {
+      if (f.tipo === 'link' || f.estado !== 'pronto' || !f.caminho || pedidos.current.has(f.chave)) continue
+      const chave = f.chave
+      pedidos.current.add(chave)
+      setListas((l) => ({ ...l, [chave]: 'carregando' }))
+      api.pastaVideos(f.caminho).then((itens) => {
+        if (!pedidos.current.has(chave)) return   // tirada da lista enquanto lia
+        const so = marcarSo.current[chave]
+        const usarSo = !!so && itens.some((i) => so.has(normal(i.caminho)))
+        setVideos((v) => {
+          const ja = new Set(v.map((x) => normal(x.caminho)))
+          return [...v, ...itens.filter((i) => !ja.has(normal(i.caminho)))
+            .map((i) => ({ ...i, origem: chave, marcado: usarSo ? so!.has(normal(i.caminho)) : true }))]
+        })
+        setListas((l) => ({ ...l, [chave]: 'pronto' }))
+        if (f.tipo === 'pasta') {
+          const dur = itens.every((i) => i.duracao != null) ? itens.reduce((t, i) => t + (i.duracao ?? 0), 0) : undefined
+          const ehArquivo = itens.length === 1 && normal(itens[0].caminho) === normal(f.caminho!)
+          setFontes((l) => l.map((x) => (x.chave === chave ? {
+            ...x, nVideos: itens.length, duracao: dur ?? x.duracao,
+            detalhe: ehArquivo ? x.detalhe : `Pasta no PC · ${plural(itens.length, 'vídeo', 'vídeos')}`,
+          } : x)))
+        }
+      }).catch((e) => {
+        if (!pedidos.current.has(chave)) return
+        setListas((l) => ({ ...l, [chave]: 'erro' }))
+        setFontes((l) => l.map((x) => (x.chave === chave ? { ...x, detalhe: `Não consegui listar os vídeos (${e.message}). Ela entra inteira, em ordem pelo nome.` } : x)))
+      })
+    }
+  }, [fontes])
 
   function realcar(chave: string) {
     setDestaque(chave)
@@ -240,6 +288,10 @@ export default function Estudio() {
   function tirar(f: Fonte) {
     f.cancelar?.()
     setFontes((l) => l.filter((x) => x.chave !== f.chave))
+    pedidos.current.delete(f.chave)
+    delete marcarSo.current[f.chave]
+    setVideos((v) => v.filter((x) => x.origem !== f.chave))
+    setListas(({ [f.chave]: _, ...resto }) => (void _, resto))
   }
 
   // Arquivo solto fora da área não deve abrir o vídeo na aba (e perder o formulário).
@@ -252,8 +304,18 @@ export default function Estudio() {
 
   const prontas = fontes.filter((f) => f.estado === 'pronto')
   const temPasta = fontes.some((f) => f.tipo === 'pasta')
+  const linksProntos = prontas.filter((f) => f.tipo === 'link')
+  const locais = prontas.filter((f) => f.tipo !== 'link')
+  const lendoLista = locais.some((f) => !listas[f.chave] || listas[f.chave] === 'carregando')
+  const semLista = locais.filter((f) => listas[f.chave] === 'erro')   // pasta que não deu para listar: vai inteira
+  const usarLista = locais.length > 0 && videos.length > 0
+  const marcados = videos.filter((v) => v.marcado)
+  const nadaMarcado = usarLista && !lendoLista && !marcados.length && !semLista.length && !linksProntos.length
   // custo estimado da IA: só quando a duração de todos os vídeos escolhidos é conhecida
-  const minutosConhecidos = prontas.length && prontas.every((f) => f.duracao) ? prontas.reduce((t, f) => t + (f.duracao ?? 0), 0) / 60 : 0
+  const minutosConhecidos = usarLista
+    ? (!linksProntos.length && !semLista.length && !lendoLista && marcados.length && marcados.every((v) => v.duracao != null)
+      ? marcados.reduce((t, v) => t + (v.duracao ?? 0), 0) / 60 : 0)
+    : prontas.length && prontas.every((f) => f.duracao) ? prontas.reduce((t, f) => t + (f.duracao ?? 0), 0) / 60 : 0
   const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline' ? api.custoIA(minutosConhecidos) : Promise.resolve(undefined)),
     [Math.round(minutosConhecidos), acesso])
   const modeloEscolhido = custo?.modelos.find((m) => m.modelo === config?.modelo_claude) ?? custo?.modelos.find((m) => m.modelo === custo.modelo_atual)
@@ -261,6 +323,12 @@ export default function Estudio() {
   const outrasVisiveis = outrasAbertas ?? !temPasta
   const resumoVideos = (() => {
     if (!prontas.length) return '—'
+    if (usarLista && !lendoLista) {
+      const partes = [`${marcados.length} de ${plural(videos.length, 'vídeo', 'vídeos')}`]
+      if (semLista.length) partes.push(`+ ${plural(semLista.length, 'pasta', 'pastas')}`)
+      if (linksProntos.length) partes.push(plural(linksProntos.length, 'link', 'links'))
+      return partes.join(' · ')
+    }
     const pastas = prontas.filter((f) => f.tipo === 'pasta')
     const semContagem = pastas.filter((f) => f.nVideos == null).length
     const n = prontas.reduce((t, f) => t + (f.tipo === 'pasta' ? f.nVideos ?? 0 : 1), 0)
@@ -272,7 +340,7 @@ export default function Estudio() {
   const subindo = fontes.some((f) => f.estado === 'enviando')
   const podeEntrar = acesso === 'assinatura' && !!sistema?.claude.claude_code_instalado && !sistema.claude.claude_code_logado
   const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
-  const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel
+  const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel && !lendoLista && !nadaMarcado
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
   const refsComGuia = (refs ?? []).filter((r) => r.guia && (!r.canal || r.canal === canal))
 
@@ -285,12 +353,14 @@ export default function Estudio() {
       const { id } = await api.criarLote({
         modo, formato, nome: nome.trim() || undefined,
         links: prontas.filter((f) => f.tipo === 'link').map((f) => f.url!),
-        caminhos: prontas.filter((f) => f.tipo !== 'link').map((f) => f.caminho!),
+        // com a lista carregada: só os vídeos marcados, na ordem da lista (no lugar das pastas)
+        caminhos: usarLista ? [...marcados.map((v) => v.caminho), ...semLista.map((f) => f.caminho!)] : locais.map((f) => f.caminho!),
         referencias: (refsEscolhidas ?? []).filter((id) => refsComGuia.some((r) => r.id === id)),
         canal: canal || undefined,
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar,
+          ...(usarLista ? { ordem_manual: true } : {}),
         },
       })
       nav(`/lotes/${encodeURIComponent(id)}`)
@@ -462,6 +532,11 @@ export default function Estudio() {
                     })}
                   </ul>
                 )}
+                {usarLista && <OrdemVideos videos={videos} mudar={setVideos} carregando={lendoLista} />}
+                {!usarLista && lendoLista && (
+                  <p className="mt-3 flex items-center gap-2 text-[13px] text-texto3"><Loader2 className="h-4 w-4 animate-spin text-primario-claro" />Lendo os vídeos da pasta…</p>
+                )}
+                {nadaMarcado && <p className="mt-2 text-[12px] text-atencao">Marque pelo menos um vídeo para continuar.</p>}
               </Bloco>
             </div>
           )}
@@ -603,7 +678,7 @@ export default function Estudio() {
           <div className="mt-2 flex items-center justify-between border-t border-linha pt-5">
             {passo > 0 ? <Botao variante="fantasma" icone={ArrowLeft} onClick={() => setPasso(passo - 1)}>Voltar</Botao> : <span />}
             {passo < 2 ? (
-              <Botao variante="primario" disabled={prontas.length === 0 || subindo} onClick={() => setPasso(passo + 1)}>
+              <Botao variante="primario" disabled={prontas.length === 0 || subindo || nadaMarcado} onClick={() => setPasso(passo + 1)}>
                 {subindo ? 'Esperando o envio…' : 'Continuar'} <ArrowRight className="h-4 w-4" />
               </Botao>
             ) : (
@@ -655,6 +730,8 @@ export default function Estudio() {
             </Botao>
             {!prontas.length && <p className="mt-2 text-center text-[12px] text-texto3">Escolha pelo menos um vídeo em Origem.</p>}
             {subindo && <p className="mt-2 text-center text-[12px] text-texto3">Esperando terminar o envio dos arquivos…</p>}
+            {!subindo && lendoLista && <p className="mt-2 text-center text-[12px] text-texto3">Lendo os vídeos da pasta…</p>}
+            {nadaMarcado && <p className="mt-2 text-center text-[12px] text-texto3">Marque pelo menos um vídeo em Origem.</p>}
           </Cartao>
         </aside>
       </div>

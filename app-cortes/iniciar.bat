@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Estudio de Cortes (deixe esta janela aberta)
+title Estudio de Cortes
 set "RAIZ=%~dp0"
 if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
 rem quando roda de dentro da pasta app\, a raiz e a pasta de cima
@@ -54,6 +54,10 @@ for %%P in (tmp cache perfil\AppData\Roaming perfil\AppData\Local claude-config 
 
 if not exist "%RAIZ%\venv\Scripts\python.exe" (echo O app ainda nao foi instalado. Abra o instalar.bat primeiro. & pause & exit /b 1)
 cd /d "%RAIZ%\app"
-echo Abrindo o Estudio de Cortes... (para fechar o app, feche esta janela)
-"%RAIZ%\venv\Scripts\python.exe" -m cortes_app.servidor
+rem abre sem janela preta (o app fica com um icone perto do relogio do Windows)
+if exist "%RAIZ%\venv\Scripts\pythonw.exe" (
+  start "" "%RAIZ%\venv\Scripts\pythonw.exe" -m cortes_app.inicio
+  exit /b 0
+)
+"%RAIZ%\venv\Scripts\python.exe" -m cortes_app.inicio
 if errorlevel 1 pause

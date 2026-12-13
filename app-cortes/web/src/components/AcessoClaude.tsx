@@ -47,6 +47,7 @@ export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
   const toast = useToast()
   const { sistema, atualizarSistema } = useApp()
   const [esperando, setEsperando] = useState(false)
+  const [link, setLink] = useState<string | null>(null)
   const inicio = useRef(0)
 
   useEffect(() => {
@@ -62,17 +63,21 @@ export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
         return
       }
       atualizarSistema()
+      // se o navegador não abriu sozinho em ~10 s, mostra o link do login
+      if (Date.now() - inicio.current > 10000) api.estadoEntrarClaude().then((e) => setLink(e.logado ? null : e.link)).catch(() => {})
     }, 3000)
     return () => clearInterval(t)
   }, [esperando, sistema?.claude.claude_code_logado]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
+    <span className="inline-flex flex-col items-start gap-1.5">
     <Botao variante="primario" tam={tam} icone={LogIn} carregando={esperando}
       onClick={async () => {
         try {
           await api.entrarClaude()
-          toast.info('Abrimos a janela do Claude. Entre com a conta da assinatura e confirme no navegador.')
+          toast.info('Abrimos o navegador. Entre com a conta da assinatura e clique em Autorizar.')
           inicio.current = Date.now()
+          setLink(null)
           setEsperando(true)
         } catch (e) {
           toast.erro(e)
@@ -80,5 +85,11 @@ export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
       }}>
       {esperando ? 'Esperando o login…' : 'Entrar no Claude'}
     </Botao>
+    {esperando && link && (
+      <a href={link} target="_blank" rel="noreferrer" className="text-[12px] text-primario-claro underline underline-offset-2">
+        O navegador não abriu? Clique aqui para entrar
+      </a>
+    )}
+    </span>
   )
 }

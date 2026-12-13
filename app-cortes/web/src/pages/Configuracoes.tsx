@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { Check, Download, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
@@ -37,7 +37,73 @@ const SECOES = [
   { id: 'avancado', nome: 'Avançado' },
   { id: 'canais', nome: 'Canais' },
   { id: 'regras', nome: 'Regras do canal' },
+  { id: 'atualizacoes', nome: 'Atualizações' },
 ]
+
+function Atualizacoes() {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [verificando, setVerificando] = useState(false)
+  const [instalando, setInstalando] = useState(false)
+  const { dados: a, setDados } = useDados(() => api.atualizacao(), [])
+
+  async function verificar() {
+    setVerificando(true)
+    try {
+      const r = await api.atualizacao(true)
+      setDados(r)
+      if (r.erro) toast.erro(r.erro)
+      else if (!r.ha_nova) toast.ok('Você já está na versão mais nova.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setVerificando(false)
+    }
+  }
+
+  async function instalar() {
+    if (!a?.disponivel) return
+    const ok = await confirmar({
+      titulo: `Atualizar para a versão ${a.disponivel}?`,
+      texto: 'O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. Se algo der errado, ele volta para a versão atual.',
+      confirmar: 'Atualizar agora',
+    })
+    if (!ok) return
+    setInstalando(true)
+    try {
+      await api.instalarAtualizacao()
+      toast.info('Atualizando… o app vai fechar e abrir de novo sozinho em alguns minutos.')
+    } catch (e) {
+      toast.erro(e)
+      setInstalando(false)
+    }
+  }
+
+  if (!a) return <Esqueleto className="h-24" />
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-4">
+        <div className="min-w-[200px] flex-1">
+          <div className="text-[13px] text-texto3">Versão instalada</div>
+          <div className="num text-[18px] font-semibold">{a.atual === '0.0.0' ? 'anterior ao atualizador' : a.atual}</div>
+        </div>
+        {a.ha_nova
+          ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
+          : <Botao tam="lg" icone={RotateCcw} carregando={verificando} onClick={verificar}>Verificar atualizações</Botao>}
+      </div>
+      {a.ha_nova && !!a.novidades?.length && (
+        <div className="rounded-xl border border-linha bg-painel2/50 px-4 py-3">
+          <div className="text-[13px] font-medium">O que mudou na {a.disponivel}{a.data ? ` · ${a.data.split('-').reverse().join('/')}` : ''}</div>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-[13px] leading-5 text-texto2">
+            {a.novidades.map((n) => <li key={n}>{n}</li>)}
+          </ul>
+        </div>
+      )}
+      {a.erro && <p className="text-[12px] text-erro">{a.erro}</p>}
+      <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
+    </div>
+  )
+}
 
 function Secao({ id, titulo, descricao, children }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode }) {
   return (
@@ -621,6 +687,10 @@ export default function Configuracoes() {
 
           <Secao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
             <Regras />
+          </Secao>
+
+          <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Estúdio de Cortes, instaladas por aqui com um clique.">
+            <Atualizacoes />
           </Secao>
         </div>
       </div>
