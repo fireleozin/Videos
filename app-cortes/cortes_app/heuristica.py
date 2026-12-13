@@ -209,7 +209,7 @@ def escolher(videos: list, cfg: dict) -> list:
                   for x, y in c["risos"] if x - c["a"] > 3][:2]
         cortes.append({
             "titulo_gancho": gancho, "ganchos_alternativos": alternativos,
-            "descricao": " ".join(frases[:2])[:220], "motivo": "Escolhido no modo sem IA: " + ", ".join(c["etiquetas"]).lower(),
+            "descricao": "", "motivo": "Escolhido no modo sem IA: " + ", ".join(c["etiquetas"]).lower(),
             "nota_gancho": c["notas"][0], "nota_arco": c["notas"][1], "nota_emocao": c["notas"][2],
             "nota_autonomia": c["notas"][3], "longo": c["longo"], "etiquetas": c["etiquetas"], "emojis": emojis,
             "trechos": [{"video": c["video"], "inicio": round(max(c["a"] - 0.2, 0), 2), "fim": round(fim, 2)}],

@@ -229,12 +229,12 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
     for i, c in enumerate(caminhos):
         inf = midia.info(c)
         base, fatia = 0.1 + 0.55 * i / len(caminhos), 0.55 / len(caminhos)
-        status(lote, "transcrevendo", base, f"Transcrevendo {Path(c).name} ({i + 1}/{len(caminhos)})")
+        status(lote, "transcrevendo", base, f"Ouvindo o vídeo {i + 1} de {len(caminhos)}")
         tr = transcrever.transcrever(
-            c, cfg, progresso=lambda p, b=base, f=fatia, n=Path(c).name:
-            status(lote, "transcrevendo", b + f * p, f"Transcrevendo {n} ({int(p * 100)}%)"))
+            c, cfg, progresso=lambda p, b=base, f=fatia, k=i + 1, t=len(caminhos):
+            status(lote, "transcrevendo", b + f * p, f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
         reac = pausas.reacoes(tr["palavras"], pausas.energia(c)) if inf.tem_audio else []
-        status(lote, "transcrevendo", base + fatia * 0.98, f"Procurando rostos em {Path(c).name}")
+        status(lote, "transcrevendo", base + fatia * 0.98, f"Procurando rostos no vídeo {i + 1} de {len(caminhos)}")
         try:
             from . import rostos
             pres = rostos.presenca(c, inf)
@@ -569,14 +569,14 @@ def renderizar(lote: str, ids: list | None = None) -> None:
 
         def prog(p, msg, i=i):
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
-                   f"{'Vídeo' if edicao else 'Corte'} {i + 1} de {len(itens)}: {msg}")
+                   f"Vídeo {i + 1} de {len(itens)}: {msg}")
         dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
         saida = Path(c.pop("arquivo_gerado", str(saida)))
         c["arquivo"], c["duracao_final"] = str(saida), dur
         _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
 
         status(lote, "renderizando", (i + 0.95) / len(itens),
-               f"{'Vídeo' if edicao else 'Corte'} {i + 1} de {len(itens)}: conferindo a qualidade")
+               f"Vídeo {i + 1} de {len(itens)}: conferindo a qualidade")
         c["qualidade_final"] = critico.avaliar(str(saida), cfg, dur,
                                                ignorar_final=rend.DUR_TELA_FINAL if usar_tela else 0.0)
         if not edicao and c.get("longo") and dur < 65:
@@ -616,6 +616,8 @@ def _agenda(lote: str, cfg: dict) -> list:
     itens = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
     agenda = []
     for c in sorted(itens, key=lambda c: c.get("horario") or "99"):
+        if c.get("descartado"):
+            continue
         arq = Path(c.get("arquivo") or "")
         if not c.get("arquivo") or not arq.exists():
             continue

@@ -430,6 +430,7 @@ def ver_lote(lote: str):
                         "qualidade": {"tecnico": q.get("tecnico", []), "visual": q.get("visual")},
                         "postado": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[1],
                         "postado_em": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[0],
+                        "descartado": bool(c.get("descartado")),
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None})
     log_final = None
     if r["etapa"] == "erro":
@@ -450,7 +451,7 @@ def ver_lote(lote: str):
 
 _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
              "alerta_longo", "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-             "inicios_trechos", "postado", "postado_em", "hashtags"}
+             "inicios_trechos", "postado", "postado_em", "hashtags", "descartado"}
 
 
 @app.put("/api/lotes/{lote}/plano")
@@ -761,7 +762,8 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "dia": dados.get("postar_em") or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
-                        "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador")})
+                        "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador"),
+                        "descartado": bool(c.get("descartado"))})
     if ordem == "nota":
         out.sort(key=lambda x: -(x["nota_visual"] or 0))
     else:
@@ -797,6 +799,8 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
         alvo["hashtags"] = str(d["hashtags"])
     if "titulo" in d:
         alvo["titulo"] = str(d["titulo"])
+    if "descartado" in d:              # "Não vou postar": sai da fila de postagem (o vídeo continua na pasta)
+        alvo["descartado"] = bool(d["descartado"])
     pipeline.gravar(lote, "plano.json", plano)
     try:
         pipeline._agenda(lote, pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json", {}) or {}))
