@@ -184,11 +184,18 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     destino.mkdir(parents=True, exist_ok=True)
     antes = set(destino.rglob("*"))
     if "drive.google.com" in link or "docs.google.com" in link:
+        import inspect
         import gdown
+
+        def _chamar(func, **kw):
+            # o gdown muda os parâmetros entre versões (o remaining_ok sumiu na 6.x): passa só os que existem
+            aceitos = inspect.signature(func).parameters
+            return func(**{k: v for k, v in kw.items() if k in aceitos})
+        extras = dict(quiet=True, resume=True, retries=3)
         if "/folders/" in link:
-            gdown.download_folder(link, output=str(destino), quiet=True, remaining_ok=True)
+            _chamar(gdown.download_folder, url=link, output=str(destino), remaining_ok=True, **extras)
         else:
-            gdown.download(link, output=str(destino) + os.sep, quiet=True, fuzzy=True)
+            _chamar(gdown.download, url=link, output=str(destino) + os.sep, fuzzy=True, **extras)
     else:
         _baixar_ytdlp(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes
