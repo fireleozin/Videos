@@ -35,6 +35,9 @@ pergunta e só instala no C: com confirmação.)
   aponta o que eles esperariam encontrar e não encontram (ex.: escolher a pasta de download, que faltou), traz ideias
   novas e pontos relevantes para o projeto. Ele roda antes de construir (para o plano) e de novo antes de entregar.
   As sugestões dele são levadas à usuária com opinião crítica (o que vale fazer já, depois ou não fazer).
+- **Nota mínima dos críticos (pedido da usuária em 13/12):** cada crítico dá nota de 0 a 100 em cada área que avalia
+  (funções/robustez no Windows, interface/design, qualidade visual dos vídeos). Uma entrega só é aprovada com **90 ou
+  mais em todas as áreas**; abaixo disso, corrige e passa de novo pelo crítico.
 
 ## Regras do canal que valem sempre
 - **5 cortes por lote**, e **pelo menos 2 com mais de 1 minuto**: o vídeo final deve ter no mínimo 65 s
