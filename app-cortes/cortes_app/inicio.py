@@ -18,7 +18,8 @@ from pathlib import Path
 APP = Path(__file__).resolve().parent.parent          # <RAIZ>\app
 RAIZ = APP.parent
 PORTA = 8765
-SEM_SINAL_S = 75                                       # janela fechada há ~1 min e nada processando: fecha
+SEM_SINAL_S = 600            # sem sinal da página por 10 min (aba dormindo, janela fechada sem aviso): fecha
+SEM_SINAL_FECHOU_S = 20      # a página avisou que fechou (pagehide): fecha em ~20 s se ela não voltar
 
 
 def preparar_ambiente() -> None:
@@ -73,7 +74,7 @@ def preparar_log() -> Path:
 def aviso(texto: str, titulo: str = "Estúdio de Cortes", pergunta: bool = False) -> bool:
     """Caixa de mensagem do Windows (sem depender de nada instalado). Devolve True se clicou Sim/OK."""
     print(f"[aviso] {texto}", flush=True)
-    if os.name != "nt":
+    if os.name != "nt" or os.environ.get("CORTES_ATUALIZANDO"):    # o atualizador está conferindo: sem caixas
         return True
     import ctypes
     flags = (0x04 | 0x20) if pergunta else 0x40                     # Sim/Não + pergunta | só OK + informação
@@ -104,25 +105,48 @@ def _mutex_unico() -> bool:
     if os.name != "nt":
         return True
     import ctypes
-    _mutex_unico.handle = ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\EstudioDeCortes")
-    return ctypes.windll.kernel32.GetLastError() != 183            # 183 = ERROR_ALREADY_EXISTS
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    _mutex_unico.handle = k.CreateMutexW(None, False, "Local\\EstudioDeCortes")
+    return ctypes.get_last_error() != 183                          # 183 = ERROR_ALREADY_EXISTS
+
+
+def _gravar_pid() -> None:
+    """Logo no começo (antes dos imports pesados): o atualizador usa para fechar uma versão que não abriu."""
+    import json
+    try:
+        criado = 0.0
+        try:
+            import psutil
+            criado = psutil.Process().create_time()
+        except Exception:
+            pass
+        arq = APP / "dados" / "app.pid"
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        arq.write_text(json.dumps({"pid": os.getpid(), "criado": criado}))
+    except OSError:
+        pass
 
 
 def main() -> None:
     preparar_ambiente()
     log = preparar_log()
-    if not _mutex_unico() or _porta_ocupada():
+    unico = _mutex_unico()
+    if not unico or _porta_ocupada():
         # já tem um Estúdio aberto (ou abrindo): só traz a janela
-        for _ in range(40):
+        for _ in range(60):
             if _saude():
-                from cortes_app import servidor
-                servidor.abrir_janela(f"http://127.0.0.1:{PORTA}")
+                from cortes_app.janela import abrir_janela
+                abrir_janela(f"http://127.0.0.1:{PORTA}")
                 return
             time.sleep(0.5)
         if _porta_ocupada():
             aviso(f"Outro programa está usando a porta {PORTA}, que o Estúdio de Cortes precisa.\n\n"
                   "Feche esse programa (ou reinicie o PC) e abra o Estúdio de novo.")
+        else:
+            aviso("O Estúdio de Cortes ainda está terminando de fechar (ou ficou travado).\n\nEspere um minuto e "
+                  "abra de novo. Se continuar assim, reinicie o PC.")
         return
+    _gravar_pid()
 
     try:
         import uvicorn
@@ -133,10 +157,6 @@ def main() -> None:
         raise
 
     config.garantir_pastas()
-    try:
-        (config.DADOS / "app.pid").write_text(str(os.getpid()))     # o atualizador usa para fechar o app
-    except OSError:
-        pass
     servidor.preparar_inicio()                                         # referências, limpeza, atualizações
     srv = uvicorn.Server(uvicorn.Config(servidor.app, host="127.0.0.1", port=PORTA, log_level="warning",
                                         log_config=None))
@@ -158,8 +178,9 @@ def main() -> None:
 
     def sair(_icone=None, _item=None, perguntar: bool = True):
         if perguntar and servidor.trabalho_ativo():
-            if not aviso("Ainda tem vídeo sendo processado.\n\nSair mesmo assim? O que estiver em andamento é "
-                         "interrompido e pode ser retomado depois.", pergunta=True):
+            if not aviso("Ainda tem coisa sendo processada (análise, vídeos ou download).\n\nSair mesmo assim? "
+                         "Downloads param; o que já estava sendo analisado ou gerado termina sozinho em segundo "
+                         "plano.", pergunta=True):
                 return
         encerrando.set()
         srv.should_exit = True
@@ -171,10 +192,16 @@ def main() -> None:
     def vigiar():
         """Fecha quando a janela foi fechada (sem sinal da página) e não há nada processando."""
         avisou = False
+        antes = time.monotonic()
         while not encerrando.is_set():
             time.sleep(5)
+            agora = time.monotonic()
+            if agora - antes > 30:              # o PC dormiu/hibernou: dá tempo para a página voltar a dar sinal
+                servidor.marcar_sinal()
+            antes = agora
             parado = time.time() - servidor.ultimo_sinal()
-            if parado < SEM_SINAL_S:
+            limite = SEM_SINAL_FECHOU_S if servidor.pagina_fechou() else SEM_SINAL_S
+            if parado < limite:
                 avisou = False
                 continue
             if servidor.trabalho_ativo():
@@ -213,6 +240,8 @@ def main() -> None:
     print("Estúdio de Cortes fechado.", flush=True)
     if servidor.depois_de_fechar:
         servidor.depois_de_fechar()
+    sys.stdout.flush()
+    os._exit(0)          # não espera downloads em segundo plano (seriam horas com o processo escondido)
 
 
 if __name__ == "__main__":

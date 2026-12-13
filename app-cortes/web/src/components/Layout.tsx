@@ -275,7 +275,10 @@ function useSinalDaJanela() {
     const mandar = () => { void api.sinal().catch(() => {}) }
     mandar()
     const t = setInterval(mandar, 20000)
-    return () => clearInterval(t)
+    // janela fechando: avisa na hora (se for só um recarregar, o próximo sinal chega antes de o app fechar)
+    const fechando = () => { try { navigator.sendBeacon('/api/sinal?fechando=true') } catch { /* sem suporte */ } }
+    window.addEventListener('pagehide', fechando)
+    return () => { clearInterval(t); window.removeEventListener('pagehide', fechando) }
   }, [])
 }
 

@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from . import midia, pausas, pipeline, referencias, selecionar, transcrever  # noqa: E402
 
 from . import atualizacao  # noqa: E402
+from .janela import abrir_janela  # noqa: E402,F401
 
 VERSAO = atualizacao.instalada().get("versao") or "dev"
 ao_encerrar = None            # definido por inicio.py: fecha o app (usado pela atualização)
@@ -561,10 +562,19 @@ def claude_entrar():
         env.pop("CLAUDE_CONFIG_DIR")
     env.pop("ANTHROPIC_API_KEY", None)              # na assinatura, nunca cobrar na chave da API
     log = config.DADOS / "login_claude.txt"
+    pasta_tmp = config.BASE.parent / "tmp"
     with open(log, "w", encoding="utf-8") as saida:
-        _login["proc"] = subprocess.Popen([exe, "auth", "login", "--claudeai"], env=env, stdin=subprocess.DEVNULL,
-                                          stdout=saida, stderr=subprocess.STDOUT)
-    _login["inicio"] = time.time()
+        proc = subprocess.Popen([exe, "auth", "login", "--claudeai"], env=env, stdin=subprocess.DEVNULL,
+                                stdout=saida, stderr=subprocess.STDOUT,
+                                cwd=str(pasta_tmp) if pasta_tmp.is_dir() else None)   # nunca segurar a pasta app
+    _login.update(proc=proc, inicio=time.time())
+
+    def _desistir(p=proc):          # login esquecido aberto: fecha sozinho em 5 min
+        if p.poll() is None:
+            p.kill()
+    tm = threading.Timer(300, _desistir)
+    tm.daemon = True
+    tm.start()
     return {"ok": True}
 
 
@@ -583,7 +593,9 @@ def claude_entrar_estado():
         link = m.group(0) if m else None
     except OSError:
         pass
-    return {"abrindo": abrindo, "logado": selecionar.status_claude_code(config.carregar())["logado"], "link": link}
+    pasta = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    logado = (pasta / ".credentials.json").exists() or bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
+    return {"abrindo": abrindo, "logado": logado, "link": link}
 
 
 _trava_pasta = threading.Lock()
@@ -594,41 +606,32 @@ def escolher_pasta(para: str = ""):
     """Abre a janela do Windows para escolher uma pasta e devolve o caminho (ou vazio se cancelar)."""
     if not _trava_pasta.acquire(blocking=False):
         erro(409, "A janela de escolher pasta já está aberta (veja na barra de tarefas).")
-    # o app troca USERPROFILE/APPDATA para o D: (regra 0); a janela do Windows usa essas variáveis para achar a
-    # Área de Trabalho, Downloads etc. ("D:\\CortesApp\\perfil\\Desktop não está disponível"). Durante a janela,
-    # volta as originais; o próprio app não grava nada por esse caminho.
-    trocadas = {}
-    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
-                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
-        if os.environ.get(orig):
-            trocadas[var] = os.environ.get(var)
-            os.environ[var] = os.environ[orig]
+    # A janela roda num processo à parte, com as pastas normais do Windows (o app troca USERPROFILE/APPDATA para
+    # o D:, e a janela usaria isso para achar a Área de Trabalho: "D:\\CortesApp\\perfil\\Desktop não está
+    # disponível"). Assim nada muda para os outros trabalhos do app enquanto ela está aberta.
     try:
-        import tkinter
-        from tkinter import filedialog
-        raiz = tkinter.Tk()
-        # janela invisível (não "escondida"): assim a caixa de pastas abre na frente do app, e não atrás
-        raiz.geometry("1x1+200+200")
-        raiz.attributes("-alpha", 0.0)
-        raiz.attributes("-topmost", True)
-        raiz.update()
-        raiz.lift()
-        raiz.focus_force()
         cfg_atual = config.carregar()
         ultima = (cfg_atual.get("pasta_downloads") if para == "downloads" else "") or cfg_atual.get("ultima_pasta") or ""
         if not (ultima and Path(ultima).exists()):       # começa no disco do app (D:), nunca no C:
             ultima = os.path.splitdrive(str(config.BASE.resolve()))[0] + os.sep if os.name == "nt" else ""
         titulo = "Escolha onde salvar os vídeos baixados" if para == "downloads" else "Escolha a pasta com os vídeos"
-        pasta = filedialog.askdirectory(parent=raiz, title=titulo, initialdir=ultima or None)
-        raiz.destroy()
+        script = (
+            "import json,sys,tkinter\nfrom tkinter import filedialog\n"
+            "r=tkinter.Tk();r.geometry('1x1+200+200');r.attributes('-alpha',0.0);r.attributes('-topmost',True)\n"
+            "r.update();r.lift();r.focus_force()\n"
+            "p=filedialog.askdirectory(parent=r,title=sys.argv[1],initialdir=sys.argv[2] or None)\n"
+            "r.destroy();sys.stdout.write(json.dumps({'p':p or ''}))\n")
+        py = Path(sys.executable)
+        if py.name.lower() == "pythonw.exe" and py.with_name("python.exe").exists():
+            py = py.with_name("python.exe")            # pythonw não devolve a resposta (sem saída padrão)
+        r = subprocess.run([str(py), "-I", "-c", script, titulo, ultima], capture_output=True, text=True,
+                           env=pipeline.env_navegador(), timeout=3600, encoding="utf-8")
+        pasta = json.loads((r.stdout or "").strip() or "{}").get("p", "")
+        if r.returncode != 0 and not pasta:
+            raise RuntimeError((r.stderr or "").strip()[-200:] or f"código {r.returncode}")
     except Exception as e:
         erro(500, f"Não consegui abrir a janela de pastas ({e}). Cole o caminho da pasta no campo.")
     finally:
-        for var, valor in trocadas.items():
-            if valor is None:
-                os.environ.pop(var, None)
-            else:
-                os.environ[var] = valor
         _trava_pasta.release()
     if not pasta:
         return {"caminho": "", "videos": 0}
@@ -1272,16 +1275,32 @@ def eventos(depois: float = 0):
     return pipeline.eventos(depois)
 
 
+_fechou = {"quando": 0.0}
+
+
 @app.post("/api/sinal")
-def sinal():
-    """A página manda isto a cada 20 s; sem sinal (janela fechada) e sem trabalho, o app fecha sozinho."""
+def sinal(fechando: bool = False):
+    """A página manda isto a cada 20 s, e com ?fechando=true quando a janela fecha. Sem sinal e sem trabalho,
+    o app fecha sozinho (ver inicio.py)."""
+    if fechando:
+        _fechou["quando"] = time.time()
+    else:
+        marcar_sinal()
+    return {"ok": True}
+
+
+def marcar_sinal() -> None:
     global _ultimo_sinal
     _ultimo_sinal = time.time()
-    return {"ok": True}
+    _fechou["quando"] = 0.0
 
 
 def ultimo_sinal() -> float:
     return _ultimo_sinal
+
+
+def pagina_fechou() -> bool:
+    return _fechou["quando"] > _ultimo_sinal - 1
 
 
 def trabalho_ativo() -> bool:
@@ -1326,34 +1345,6 @@ if WEB.exists():
         if resto and WEB.resolve() in alvo.parents and alvo.is_file():
             return FileResponse(alvo)
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
-
-
-def abrir_janela(url: str) -> None:
-    """Abre o app numa janela própria (Edge/Chrome em modo app), com o perfil do navegador no D:."""
-    import subprocess
-    import webbrowser
-    perfil = config.DADOS / "navegador"
-    perfil.mkdir(parents=True, exist_ok=True)
-    candidatos = []
-    if os.name == "nt":
-        for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""),
-                     os.environ.get("LOCALAPPDATA", "")):
-            candidatos += [Path(base) / "Microsoft/Edge/Application/msedge.exe",
-                           Path(base) / "Google/Chrome/Application/chrome.exe"]
-    # o navegador roda com as pastas normais do Windows, mas com o perfil e o cache dentro de dados/ (D:)
-    env = dict(os.environ)
-    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
-                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
-        if os.environ.get(orig):
-            env[var] = os.environ[orig]
-    if os.name == "nt" and env.get("LOCALAPPDATA"):
-        candidatos.append(Path(env["LOCALAPPDATA"]) / "Google/Chrome/Application/chrome.exe")
-    for exe in candidatos:
-        if exe.is_file():
-            subprocess.Popen([str(exe), f"--app={url}", f"--user-data-dir={perfil}", "--no-first-run",
-                              "--no-default-browser-check", "--disk-cache-dir=" + str(perfil / "cache")], env=env)
-            return
-    webbrowser.open(url)
 
 
 def preparar_inicio():

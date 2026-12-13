@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -49,9 +50,14 @@ def verificar(forcar: bool = False) -> dict:
             with urllib.request.urlopen(req, timeout=15) as r:
                 _cache["dados"] = json.loads(r.read().decode("utf-8"))
                 _cache["quando"] = time.time()
-        except Exception as e:
+        except urllib.error.HTTPError as e:
+            if e.code == 404:          # ainda não há versão publicada pelo atualizador
+                return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False, "erro": None}
             return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False,
-                    "erro": f"Não consegui verificar agora (internet?). {str(e)[:120]}"}
+                    "erro": f"Não consegui verificar agora (GitHub respondeu {e.code}). Tente mais tarde."}
+        except Exception:
+            return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False,
+                    "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
     remoto = _cache["dados"] or {}
     ha_nova = bool(remoto.get("commit")) and _num(remoto.get("versao", "0")) > _num(atual.get("versao", "0"))
     resultado = None

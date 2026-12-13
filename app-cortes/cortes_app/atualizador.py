@@ -1,12 +1,13 @@
 """Atualizador do Estúdio de Cortes (roda sozinho, fora do app, só com a biblioteca padrão do Python).
 
 Passos (registro em <RAIZ>/tmp/atualizacao.log):
- 1. espera o app fechar;
+ 1. espera o processo do app terminar de verdade (não só a porta fechar);
  2. baixa o zip do commit marcado como pronto e confere se está inteiro;
  3. se as bibliotecas mudaram, instala ANTES de trocar qualquer coisa (se falhar, nada é trocado);
- 4. troca a pasta app inteira de uma vez (app -> app.antigo, nova -> app) e devolve os dados da usuária
-    (dados/, marca/, regras.md, emojis/animados) para a pasta nova;
- 5. reabre o app e confere se ele respondeu; se não, volta para a versão anterior e reabre a antiga.
+ 4. troca SÓ o código, item por item (cortes_app, web, sfx...). Os dados da usuária (dados/, marca/,
+    regras.md, emojis/animados, modelos/) nunca saem do lugar. O código antigo vai para
+    <RAIZ>/tmp/versoes/<data>/ (guarda as 2 últimas);
+ 5. reabre o app e confere se ele respondeu; se não, devolve o código antigo e reabre.
 """
 import argparse
 import json
@@ -19,8 +20,28 @@ import zipfile
 from pathlib import Path
 
 SEM_JANELA = 0x08000000 if os.name == "nt" else 0
-# o que é da usuária (ou baixado pelo instalador) e nunca vem do GitHub
-DA_USUARIA = ["dados", "marca", "regras.md", "emojis/animados", "modelos"]
+NUNCA_TROCAR = {"dados", "marca", "regras.md", "modelos", ".gitignore"}   # da usuária / baixado no PC
+SUBPASTA_DA_USUARIA = {"emojis": "animados"}                                # emojis/animados vem do instalador
+
+
+def _processo_vivo(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        h = k.OpenProcess(0x00100000 | 0x1000, False, pid)        # SYNCHRONIZE | QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            return k.WaitForSingleObject(h, 0) == 0x102            # WAIT_TIMEOUT = ainda rodando
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
 
 
 def main() -> None:
@@ -29,8 +50,11 @@ def main() -> None:
         ap.add_argument(a, required=True)
     a = ap.parse_args()
     raiz = Path(a.raiz)
-    app, antigo, nova = raiz / "app", raiz / "app.antigo", raiz / "tmp" / "app.novo"
-    logf = raiz / "tmp" / "atualizacao.log"
+    app = raiz / "app"
+    tmp = raiz / "tmp"
+    os.chdir(tmp)                                               # nunca segurar a pasta do app
+    logf = tmp / "atualizacao.log"
+    backup = tmp / "versoes" / time.strftime("%Y%m%d-%H%M%S")
 
     def log(msg: str) -> None:
         with open(logf, "a", encoding="utf-8") as f:
@@ -49,16 +73,18 @@ def main() -> None:
         py = raiz / "venv" / "Scripts" / ("pythonw.exe" if os.name == "nt" else "python")
         if not py.exists():
             py = raiz / "venv" / "bin" / "python"
-        subprocess.Popen([str(py), "-m", "cortes_app.inicio"], cwd=str(app), creationflags=SEM_JANELA,
+        env = dict(os.environ, CORTES_ATUALIZANDO="1")     # sem caixas de mensagem enquanto o atualizador confere
+        subprocess.Popen([str(py), "-m", "cortes_app.inicio"], cwd=str(app), creationflags=SEM_JANELA, env=env,
                          close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
 
-    def respondeu(segundos: int = 90) -> bool:
+    def respondeu(segundos: int = 120) -> bool:
         fim = time.time() + segundos
         while time.time() < fim:
             try:
                 with urllib.request.urlopen(f"http://127.0.0.1:{a.porta}/api/saude", timeout=2) as r:
-                    if json.loads(r.read()).get("app") == "estudio-de-cortes":
+                    d = json.loads(r.read())
+                    if d.get("app") == "estudio-de-cortes" and d.get("versao") == a.versao:
                         return True
             except Exception:
                 pass
@@ -77,20 +103,34 @@ def main() -> None:
                     raise
                 time.sleep(1.5)
 
-    log(f"===== atualizando {a.de} -> {a.versao} ({a.commit[:10]}) =====")
-    # 1) espera o app fechar (até 2 min)
-    fim = time.time() + 120
-    while time.time() < fim:
+    def fechar_app_novo() -> None:
         try:
-            urllib.request.urlopen(f"http://127.0.0.1:{a.porta}/api/saude", timeout=1)
-            time.sleep(1)
+            info = json.loads((app / "dados" / "app.pid").read_text())
+            pid = int(info["pid"] if isinstance(info, dict) else info)
+            if pid != int(a.pid) and _processo_vivo(pid):
+                if os.name == "nt":
+                    subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
+                                   creationflags=SEM_JANELA)
+                else:
+                    os.kill(pid, 9)
         except Exception:
-            break
+            pass
+
+    log(f"===== atualizando {a.de} -> {a.versao} ({a.commit[:10]}) =====")
+    # 1) espera o processo do app sair (até 3 min); se não sair, não mexe em nada
+    fim = time.time() + 180
+    while _processo_vivo(int(a.pid)) and time.time() < fim:
+        time.sleep(1)
+    if _processo_vivo(int(a.pid)):
+        log("o app não fechou; atualização cancelada (nada foi trocado)")
+        resultado(False, "O app não fechou a tempo. Feche pelo ícone perto do relógio (Sair) e tente de novo.")
+        return
     time.sleep(2)
 
+    trocados: list = []
     try:
         # 2) baixa e extrai
-        zipf = raiz / "tmp" / "atualizacao.zip"
+        zipf = tmp / "atualizacao.zip"
         url = f"https://codeload.github.com/{a.repo}/zip/{a.commit}"
         for tentativa in range(4):
             try:
@@ -106,15 +146,13 @@ def main() -> None:
                 if tentativa == 3:
                     raise RuntimeError("Não consegui baixar a atualização. Confira a internet.") from e
                 time.sleep(5 * (tentativa + 1))
-        extr = raiz / "tmp" / "atualizacao"
+        extr = tmp / "atualizacao"
         shutil.rmtree(extr, ignore_errors=True)
-        shutil.rmtree(nova, ignore_errors=True)
         with zipfile.ZipFile(zipf) as z:
             z.extractall(extr)
-        pacote = next((p / "app-cortes" for p in extr.iterdir() if (p / "app-cortes" / "cortes_app").is_dir()), None)
-        if pacote is None:
+        nova = next((p / "app-cortes" for p in extr.iterdir() if (p / "app-cortes" / "cortes_app").is_dir()), None)
+        if nova is None:
             raise RuntimeError("O pacote da atualização veio incompleto.")
-        mover(pacote, nova)
         log("pacote baixado e conferido")
 
         # 3) bibliotecas novas, antes de trocar qualquer coisa
@@ -127,73 +165,82 @@ def main() -> None:
                                capture_output=True, text=True, creationflags=SEM_JANELA, timeout=1800)
             log(r.stdout[-2000:] + r.stderr[-2000:])
             if r.returncode != 0:
-                raise RuntimeError("Não consegui instalar as bibliotecas da versão nova (nada foi trocado).")
+                raise RuntimeError("Não consegui instalar as bibliotecas da versão nova (o código não foi trocado).")
 
-        # 4) troca a pasta inteira e devolve o que é da usuária
-        if antigo.exists():
-            shutil.rmtree(antigo, ignore_errors=True)
-        mover(app, antigo)
-        try:
-            mover(nova, app)
-            for item in DA_USUARIA:
-                de = antigo / item
-                if de.exists():
-                    para = app / item
-                    if para.exists():
-                        shutil.rmtree(para) if para.is_dir() else para.unlink()
-                    mover(de, para)
-            for bat, nome in (("instalar.bat", "instalar.bat"), ("iniciar.bat", "Abrir Estudio de Cortes.bat"),
-                              ("entrar_claude.bat", "Entrar no Claude.bat")):
-                if (app / bat).exists():
+        # 4) troca só o código, item por item
+        for item in sorted(nova.iterdir()):
+            if item.name in NUNCA_TROCAR:
+                continue
+            atual = app / item.name
+            guardado = backup / item.name
+            if atual.exists():
+                mover(atual, guardado)
+            trocados.append(item.name)
+            mover(item, atual)
+            sub = SUBPASTA_DA_USUARIA.get(item.name)
+            if sub and (guardado / sub).exists():                 # devolve emojis/animados
+                if (atual / sub).exists():
+                    shutil.rmtree(atual / sub, ignore_errors=True)
+                mover(guardado / sub, atual / sub)
+        if not (app / "regras.md").exists() and (nova / "regras.md").exists():
+            shutil.copy2(nova / "regras.md", app / "regras.md")
+        for bat, nome in (("instalar.bat", "instalar.bat"), ("iniciar.bat", "Abrir Estudio de Cortes.bat"),
+                          ("entrar_claude.bat", "Entrar no Claude.bat"), ("desinstalar.bat", "desinstalar.bat")):
+            if (app / bat).exists():
+                try:
                     shutil.copy2(app / bat, raiz / nome)
-        except Exception:
-            log("falhou ao trocar a pasta; voltando a anterior")
-            if app.exists() and antigo.exists():
-                for item in DA_USUARIA:               # devolve os dados para a pasta antiga antes de voltar
-                    if (app / item).exists() and not (antigo / item).exists():
-                        mover(app / item, antigo / item)
-                shutil.rmtree(app, ignore_errors=True)
-            if antigo.exists() and not app.exists():
-                mover(antigo, app)
-            raise
+                except OSError:
+                    pass
         (raiz / "versao_instalada.json").write_text(
             json.dumps({"versao": a.versao, "commit": a.commit, "quando": time.time()}), encoding="utf-8")
-        resultado(True)
-        log("arquivos trocados; reabrindo")
+        log(f"código trocado ({', '.join(trocados)}); ferramentas e atalhos")
+
+        # ferramentas novas e atalho (não impedem a atualização se falharem)
+        pyv = raiz / "venv" / "Scripts" / "python.exe"
+        for extra in (([], ["--atalhos"]) if os.name == "nt" else ()):
+            try:
+                r = subprocess.run([str(pyv), "-m", "cortes_app.instalador", str(raiz), *extra], cwd=str(app),
+                                   capture_output=True, text=True, creationflags=SEM_JANELA, timeout=1800)
+                log((r.stdout + r.stderr)[-1500:])
+            except Exception as e:
+                log(f"instalador {extra}: {e}")
 
         # 5) reabre e confere
+        resultado(True)
         abrir_app()
         if respondeu():
             log("app novo respondeu: atualização concluída")
-            for p in (zipf,):
-                p.unlink(missing_ok=True)
+            zipf.unlink(missing_ok=True)
             shutil.rmtree(extr, ignore_errors=True)
+            versoes = sorted((tmp / "versoes").iterdir()) if (tmp / "versoes").exists() else []
+            for velha in versoes[:-2]:                            # guarda só as 2 últimas
+                shutil.rmtree(velha, ignore_errors=True)
             return
         log("o app novo não respondeu: voltando para a versão anterior")
-        try:                                          # fecha o app novo que não respondeu (pid gravado por ele)
-            pid = int((app / "dados" / "app.pid").read_text().strip())
-            if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True,
-                               creationflags=SEM_JANELA)
-            else:
-                os.kill(pid, 9)
-        except Exception:
-            pass
+        fechar_app_novo()
         time.sleep(3)
-        falhou = raiz / "tmp" / "app.falhou"
-        shutil.rmtree(falhou, ignore_errors=True)
-        for item in DA_USUARIA:
-            if (app / item).exists():
-                if (antigo / item).exists():
-                    shutil.rmtree(antigo / item) if (antigo / item).is_dir() else (antigo / item).unlink()
-                mover(app / item, antigo / item)
-        mover(app, falhou)
-        mover(antigo, app)
-        (raiz / "versao_instalada.json").write_text(json.dumps({"versao": a.de, "commit": ""}), encoding="utf-8")
-        resultado(False, "A versão nova não abriu; o app voltou para a versão anterior.")
-        abrir_app()
+        raise RuntimeError("A versão nova não abriu; o app voltou para a versão anterior.")
     except Exception as e:
         log(f"ERRO: {e}")
+        # devolve o código antigo, item por item (os dados nunca saíram do lugar)
+        for nome in reversed(trocados):
+            try:
+                guardado = backup / nome
+                atual = app / nome
+                if not guardado.exists():
+                    continue
+                sub = SUBPASTA_DA_USUARIA.get(nome)
+                if sub and (atual / sub).exists() and not (guardado / sub).exists():
+                    mover(atual / sub, guardado / sub)
+                falhou = tmp / "versao_que_falhou" / nome
+                shutil.rmtree(falhou, ignore_errors=True)
+                if atual.exists():
+                    mover(atual, falhou)
+                mover(guardado, atual)
+            except Exception as e2:
+                log(f"não consegui devolver {nome}: {e2}")
+        if trocados:
+            (raiz / "versao_instalada.json").write_text(json.dumps({"versao": a.de, "commit": ""}), encoding="utf-8")
         resultado(False, str(e)[:300])
         if (app / "cortes_app").is_dir():
             abrir_app()

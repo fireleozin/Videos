@@ -17,7 +17,7 @@ echo  Desinstalar o Estudio de Cortes de %RAIZ%
 echo.
 choice /C SN /M "Tem certeza"
 if errorlevel 2 exit /b 0
-netstat -ano | findstr /R /C:"127.0.0.1:8765 .*LISTENING" >nul 2>nul && (
+curl -s -m 5 http://127.0.0.1:8765/api/sistema 2>nul | findstr /C:"credencial_ok" >nul && (
   echo.
   echo  Feche o app antes: icone perto do relogio do Windows ^> Sair. Depois abra este arquivo de novo.
   pause
@@ -31,10 +31,24 @@ if exist "%RAIZ%\app\dados\lotes" (
   if not errorlevel 2 set "GUARDAR=S"
 )
 if "%GUARDAR%"=="S" (
+  if exist "%RAIZ%_guardado\dados" (
+    echo.
+    echo  Ja existe %RAIZ%_guardado\dados. Renomeie ou mova essa pasta e abra este arquivo de novo.
+    pause
+    exit /b 1
+  )
   mkdir "%RAIZ%_guardado" 2>nul
   move "%RAIZ%\app\dados" "%RAIZ%_guardado\dados" >nul
+  if not exist "%RAIZ%_guardado\dados" (
+    echo.
+    echo  Nao consegui guardar os lotes ^(algum arquivo esta em uso^). Nada foi apagado.
+    echo  Feche o app, reinicie o PC se precisar, e abra este arquivo de novo.
+    pause
+    exit /b 1
+  )
 )
 powershell -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; foreach($p in @($s.SpecialFolders('Desktop'),$s.SpecialFolders('Programs'))){ Get-ChildItem -LiteralPath $p -Filter 'Est*dio de Cortes.lnk' -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue }; Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes' -Recurse -ErrorAction SilentlyContinue"
+cd /d "%TEMP%"
 rmdir /s /q "%RAIZ%"
 echo.
 if exist "%RAIZ%" (echo  Alguns arquivos estavam em uso e ficaram em %RAIZ%. Reinicie o PC e apague a pasta.) else (echo  Estudio de Cortes desinstalado.)

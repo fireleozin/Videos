@@ -295,8 +295,13 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
     with cf.ThreadPoolExecutor(8) as ex:
         list(ex.map(_tamanho, itens))
     total = sum(tamanhos.values())
+    ja_baixado = 0
+    for it in itens:          # o que já está no disco (retomada) não precisa de espaço de novo
+        for cand in (Path(it.local_path), Path(it.local_path + ".parcial")):
+            if cand.exists():
+                ja_baixado += min(cand.stat().st_size, tamanhos.get(it.id) or 0)
     livre = shutil.disk_usage(destino).free
-    if total and livre < total + 2 * 1024 ** 3:
+    if total and livre < (total - ja_baixado) + 2 * 1024 ** 3:
         raise RuntimeError(f"Falta espaço no disco: a pasta tem {_tam_legivel(total)} e o disco tem "
                            f"{_tam_legivel(livre)} livres (é bom sobrar uns 2 GB). Libere espaço ou escolha outra pasta.")
 
@@ -337,6 +342,16 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
             if cancelar and cancelar():
                 raise DownloadCancelado("Download cancelado.")
             ja = parcial.stat().st_size if parcial.exists() else 0
+            if esperado and ja == esperado:              # já veio inteiro: só falta trocar o nome
+                try:
+                    os.replace(parcial, final)
+                    with trava:
+                        baixado[it.id] = esperado
+                        prontos.add(it.id)
+                    return str(final)
+                except OSError:
+                    time.sleep(3)
+                    continue
             try:
                 r = _abrir(it.id, ja)
                 if ja and r.status_code != 206:      # servidor ignorou a retomada: recomeça o arquivo
@@ -488,7 +503,9 @@ def atualizar_baixador() -> str:
     uv = _sh.which("uv")
     if not uv:
         return "uv não encontrado"
-    r = subprocess.run([uv, "pip", "install", "-U", "yt-dlp[default]", "--python", sys.executable],
+    py = Path(sys.executable).with_name("python.exe") if os.name == "nt" else Path(sys.executable)
+    py = py if py.exists() else Path(sys.executable)                 # pythonw.exe atrapalha o uv
+    r = subprocess.run([uv, "pip", "install", "-U", "yt-dlp[default]", "--python", str(py)],
                        capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
     return "ok" if r.returncode == 0 else r.stderr.decode("utf-8", "replace")[-300:]
 
