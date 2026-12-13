@@ -608,8 +608,8 @@ export default function Configuracoes() {
               <div>
                 <label className="rotulo" htmlFor="esforco">Capricho da análise</label>
                 <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>
-                  <option value="low">Econômico</option><option value="medium">Equilibrado (padrão)</option>
-                  <option value="high">Caprichado</option><option value="xhigh">Máximo (mais caro)</option>
+                  <option value="low">Econômico (low)</option><option value="medium">Equilibrado (medium) · padrão</option>
+                  <option value="high">Caprichado (high)</option><option value="xhigh">Máximo (xhigh) · gasta mais</option>
                 </Selecao>
               </div>
             </div>
