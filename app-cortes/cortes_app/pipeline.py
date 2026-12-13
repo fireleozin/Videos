@@ -291,6 +291,7 @@ def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> 
             feito += destino.stat().st_size
         novos[c] = str(destino)
     dados["arquivos"] = [novos.get(c, c) for c in dados.get("arquivos", [])]
+    dados["copiado_do_cartao"] = True
     gravar(lote, "lote.json", dados)
     log(lote, f"{len(no_cartao)} vídeo(s) copiados do cartão. Já pode tirar o cartão.")
     status(lote, "baixando", 0.08, "Cópia do cartão concluída: já pode tirar o cartão.")

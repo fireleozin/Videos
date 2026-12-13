@@ -143,7 +143,8 @@ def sistema():
             "encoder": enc, "armazenamento": discos, "ocupado_gb_dados": _ocupado_gb(),
             "claude": {"modo": modo, "claude_code_instalado": st["instalado"],
                        "claude_code_logado": st["logado"], "tem_chave": tem_chave},
-            "disco_app": _disco_app(), "pasta_dados": str(config.DADOS)}
+            "disco_app": _disco_app(), "pasta_dados": str(config.DADOS),
+            "limpeza_voz": midia.deep_filter() is not None}
 
 
 @app.get("/api/atividade")
@@ -441,7 +442,7 @@ def ver_lote(lote: str):
     aviso = dados.get("aviso")
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
                 opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso,
-                postar_em=dados.get("postar_em"),
+                postar_em=dados.get("postar_em"), copiado_do_cartao=bool(dados.get("copiado_do_cartao")),
                 originais_apagados=bool(dados.get("originais_apagados")) or
                 any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
 
@@ -836,6 +837,15 @@ async def abrir_pasta(request: Request):
     """Abre no Explorador do Windows a pasta dos vídeos prontos (ou de dados/downloads)."""
     d = await request.json()
     alvo = d.get("alvo", "prontos")
+    if alvo == "arquivo":   # mostra o arquivo selecionado no Explorador (vídeo pronto de um lote)
+        base = _lote_existe(d.get("lote", "")).resolve()
+        arq = (base / str(d.get("caminho", ""))).resolve()
+        if base not in arq.parents or not arq.is_file():
+            erro(404, "Arquivo não encontrado.")
+        if os.name == "nt":
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", str(arq)])
+        return {"ok": True, "caminho": str(arq)}
     if alvo == "prontos":
         pasta = _lote_existe(d.get("lote", "")) / "prontos"
     elif alvo == "downloads":

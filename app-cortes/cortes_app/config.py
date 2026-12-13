@@ -17,8 +17,8 @@ PADRAO = {
     # Claude (escolha dos momentos). Sem chave aqui, o SDK usa ANTHROPIC_API_KEY
     # ou o login feito com `ant auth login`.
     "acesso_claude": "assinatura",         # assinatura (Claude Code no PC) | api (chave) | offline (sem IA)
-    "claude_code_caminho": "",
-    "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre             # vazio = procura em D:\\CortesApp\\claude e no PATH
+    "claude_code_caminho": "",             # vazio = procura em <pasta do app>\\ferramentas\\claude e no PATH
+    "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre
     "anthropic_api_key": "",
     "modelo_claude": "claude-opus-5-5",
     "esforco": "high",
@@ -27,8 +27,8 @@ PADRAO = {
     "whisper_threads": 0,                  # 0 = automático
     # Lote
     "cortes_por_lote": 5,
-    "cortes_longos": 2,
-    "cortes_reserva": 2,                   # sugestões extras que ficam de reserva na revisão                    # quantos devem passar de 1 min (monetização)
+    "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
+    "cortes_reserva": 2,                   # sugestões extras que ficam de reserva na revisão
     "duracao_longa_min": 66.0,             # conteúdo mínimo do corte longo (vídeo final ≥ 65 s para monetizar)
     "horarios": ["09:00", "12:00", "15:00", "18:00", "21:00"],
     "redes_cortes": ["tiktok", "reels", "shorts", "facebook"],   # onde cada corte é postado
