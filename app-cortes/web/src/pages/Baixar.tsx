@@ -172,7 +172,7 @@ export default function Baixar() {
       </section>
 
       <section className="mt-8">
-        <TituloSecao titulo="Downloads recentes" descricao="Os vídeos baixados ficam na pasta do app, prontos para usar no Estúdio."
+        <TituloSecao titulo="Downloads recentes" descricao="Os vídeos baixados ficam na pasta de "Salvar em", prontos para usar no Estúdio."
           acao={<BotaoAbrirPasta alvo="downloads" />} />
         {dados && recentes.length === 0 && <Vazio icone={IconeDownload} titulo="Nenhum download ainda" texto="Cole um link acima. Os vídeos baixados ficam aqui para você usar no Estúdio." />}
         {recentes.length > 0 && (
