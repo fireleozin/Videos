@@ -139,3 +139,37 @@ def args_filtro_arquivo(nome: str) -> list:
     """Lê o filtro de um arquivo (evita o limite de tamanho da linha de comando do Windows).
     O FFmpeg 7+ trocou -filter_complex_script por -/filter_complex."""
     return ["-/filter_complex", nome] if versao_ffmpeg() >= 7 else ["-filter_complex_script", nome]
+
+
+def deep_filter() -> str | None:
+    """Limpador de ruído DeepFilterNet (motor, rua). Instalado pelo instalador em ferramentas/deepfilter."""
+    from pathlib import Path
+    raiz = Path(__file__).resolve().parent.parent.parent
+    for c in (raiz / "ferramentas" / "deepfilter" / "deep-filter.exe", raiz / "ferramentas" / "deepfilter" / "deep-filter"):
+        if c.is_file():
+            return str(c)
+    return shutil.which("deep-filter")
+
+
+def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 20) -> bool:
+    """Tira o ruído do carro do áudio do vídeo pronto (o vídeo não é recodificado). False se não deu."""
+    import os
+    from pathlib import Path
+    exe = deep_filter()
+    if not exe:
+        return False
+    pt = Path(pasta_trabalho) / "voz"
+    pt.mkdir(parents=True, exist_ok=True)
+    bruto = pt / "audio.wav"
+    try:
+        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-vn", "-ac", "2", "-ar", "48000", str(bruto)])
+        rodar([exe, "-a", str(atenuacao_db), "-D", str(bruto), "-o", str(pt / "limpo")])
+        limpo = pt / "limpo" / "audio.wav"
+        if not limpo.exists():
+            return False
+        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo), "-map", "0:v", "-map", "1:a",
+               "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+               "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", saida])
+        return os.path.getsize(saida) > 0
+    except Exception:
+        return False

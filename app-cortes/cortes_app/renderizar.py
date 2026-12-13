@@ -421,7 +421,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                        mostrar_legendas=corte.get("legendas", True),
                        fim_legendas=total - 0.3 if usar_tela else total)
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
-    limpeza = "highpass=f=70,afftdn=nr=14:nf=-30," if cfg.get("limpar_audio", True) else ""
+    # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg
+    usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None
+    limpeza = ("highpass=f=70," if usar_dfn else "highpass=f=70,afftdn=nr=14:nf=-30,") \
+        if cfg.get("limpar_audio", True) else ""
     filtros.append(f"[ca]{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
 
     # ---------- tela final ----------
@@ -465,6 +468,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                "-ar", "48000", "-movflags", "+faststart", str(temp_saida.resolve())])
     prog(0.72, "Gerando a prévia" if previa else "Montando o vídeo final")
     _executar(args, pasta_trabalho, enc)
+    if usar_dfn:
+        prog(0.9, "Limpando o barulho do carro no áudio")
+        limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)
+        if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho)):
+            temp_saida.unlink(missing_ok=True)
+            limpo.replace(temp_saida)
     saida = _trocar_arquivo(temp_saida, saida)
 
     if formato == "horizontal" and not previa and corte.get("legendas", True):

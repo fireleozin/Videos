@@ -18,6 +18,8 @@ from pathlib import Path
 
 FFMPEG_ZIP = ("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
               "ffmpeg-master-latest-win64-gpl.zip")
+DEEPFILTER_EXE = ("https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/"
+                  "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe")   # MIT/Apache-2.0
 CLAUDE_PACOTE = "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/latest"
 
 
@@ -81,6 +83,15 @@ def claude_code(raiz: Path) -> None:
     print(f"   Claude Code {versao} pronto.")
 
 
+def deepfilter(raiz: Path) -> None:
+    alvo = raiz / "ferramentas" / "deepfilter" / "deep-filter.exe"
+    if alvo.exists():
+        print("   Limpador de ruído já instalado.")
+        return
+    _baixar(DEEPFILTER_EXE, alvo, "Limpador de ruído (DeepFilterNet)")
+    print("   Limpador de ruído pronto.")
+
+
 def modelo_whisper(raiz: Path) -> None:
     sys.path.insert(0, str(raiz / "app"))
     from cortes_app import config
@@ -101,7 +112,8 @@ def main():
         sys.exit(1)
     (raiz / "tmp").mkdir(parents=True, exist_ok=True)
     falhas = []
-    for nome, func in (("FFmpeg", ffmpeg), ("Claude Code", claude_code), ("Modelo de transcrição", modelo_whisper)):
+    for nome, func in (("FFmpeg", ffmpeg), ("Claude Code", claude_code), ("Limpador de ruído", deepfilter),
+                       ("Modelo de transcrição", modelo_whisper)):
         print(f" - {nome}", flush=True)
         try:
             func(raiz)
