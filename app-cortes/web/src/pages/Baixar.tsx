@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { AlertTriangle, Clapperboard, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -24,7 +24,7 @@ export default function Baixar() {
   const { atualizarAtividade } = useApp()
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
-  const [enviando, setEnviando] = useState<'nada' | 'criar_lote' | null>(null)
+  const [enviando, setEnviando] = useState<'nada' | 'cortes' | 'edicao' | null>(null)
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
     (d) => (d?.some((x) => x.estado === 'baixando' || x.estado === 'na_fila') ? 1500 : 10000))
   const [pasta, setPasta] = useState('')
@@ -57,13 +57,15 @@ export default function Baixar() {
     }
   }
 
-  async function baixar(depois: 'nada' | 'criar_lote') {
+  async function baixar(acao: 'nada' | 'cortes' | 'edicao') {
     if (!plataforma) return
-    setEnviando(depois)
+    setEnviando(acao)
     try {
-      await api.baixar({ url: url.trim(), qualidade, depois, modo: 'cortes', pasta })
+      const depois = acao === 'nada' ? 'nada' : 'criar_lote'
+      await api.baixar({ url: url.trim(), qualidade, depois, modo: acao === 'edicao' ? 'edicao' : 'cortes', pasta })
       setUrl('')
-      toast.ok(depois === 'criar_lote' ? 'Download na fila. Quando terminar, o lote começa sozinho.' : 'Download na fila.')
+      toast.ok(acao === 'nada' ? 'Download na fila.'
+        : `Download na fila. Quando terminar, ${acao === 'edicao' ? 'a edição do vlog' : 'o lote de cortes'} começa sozinho.`)
       recarregar()
       atualizarAtividade()
     } catch (e) {
@@ -120,7 +122,10 @@ export default function Baixar() {
           <div className="text-[13px] text-texto3">Formato: MP4 (H.264)</div>
           <div className="ml-auto flex gap-2">
             <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}>Apenas baixar</Botao>
-            <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'criar_lote'} onClick={() => baixar('criar_lote')}>Baixar e criar cortes</Botao>
+            <Botao tam="lg" icone={Clapperboard} disabled={!plataforma} carregando={enviando === 'edicao'} onClick={() => baixar('edicao')}
+              title="Junta tudo num vídeo longo para o YouTube (16:9), com capítulos">Baixar e montar vlog</Botao>
+            <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'cortes'} onClick={() => baixar('cortes')}
+              title="Escolhe os 5 melhores momentos de todo o material (9:16)">Baixar e criar cortes</Botao>
           </div>
         </div>
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
