@@ -1,15 +1,14 @@
 {
-  "versao": "1.1.0",
-  "commit": "f1aaca7514f251be0eede84bf2745805c5d2a2ae",
+  "versao": "1.2.0",
+  "commit": "a1dc02ea22a96b5e46705f79c8343b06bf8228a6",
   "data": "2026-12-13",
   "novidades": [
-    "Abre como um programa normal: atalho com ícone, sem janela preta, e um ícone perto do relógio do Windows",
-    "Atualiza por aqui (Configurações > Atualizações), com volta automática se algo der errado",
-    "Login do Claude pelo navegador, sem terminal",
-    "Sininho de novidades: cada etapa dos lotes e cada download pronto",
-    "Estúdio: lista dos vídeos para marcar quais entram e arrastar a ordem",
-    "Baixar mídia: escolher a pasta, progresso em GB e 'Depois de baixar'",
-    "Legendas no jeito de falar do Danilo (ex.: memo) e prévia mais nítida",
-    "Referências: analisa os vídeos mais vistos de cada canal"
+    "Cortes terminam inteiros: sem palavra engolida nem final seco",
+    "Legenda estica palavra gritada (Chama! vira CHAAAAMA!) e segue o jeito de falar do canal",
+    "Qualidade 1440p (mais nítido no YouTube)",
+    "Referências: completar todas de uma vez, progresso no cartão e selos claros",
+    "8 estilos de pop-up (padrão: Card do app) e pop-ups de km, horas e corridas",
+    "Chaves liga/desliga mais visíveis",
+    "Baixar mídia: escolha 'Depois de baixar' e a lista de sites aceitos"
   ]
 }
