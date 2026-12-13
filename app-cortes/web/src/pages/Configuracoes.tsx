@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, Check, ExternalLink, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
@@ -186,10 +186,39 @@ export default function Configuracoes() {
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
-  const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(api.limpeza)
+  const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
+  const { dados: limpezaCartao, recarregar: recarregarCartao } = useDados(() => api.limpeza(true))
+  const extraCartao = limpeza && limpezaCartao ? Math.max(0, limpezaCartao.liberaria_gb - limpeza.liberaria_gb) : 0
+  const [limpandoCartao, setLimpandoCartao] = useState(false)
+  async function liberarCartao() {
+    const ok = await confirmar({
+      titulo: `Apagar também as cópias do cartão (${gb(extraCartao)})?`,
+      texto: (
+        <>
+          Estas cópias podem ser o único lugar onde os vídeos da GoPro ainda existem.
+          <span className="mt-2 block font-medium text-erro">Só faça isso se os vídeos originais ainda estiverem no cartão ou em outro lugar. Depois disso, esses lotes não podem ser gerados de novo.</span>
+        </>
+      ),
+      confirmar: 'Apagar as cópias do cartão',
+      perigo: true,
+    })
+    if (!ok) return
+    setLimpandoCartao(true)
+    try {
+      const r = await api.limpar(true)
+      toast.ok(`${gb(r.liberado_gb)} liberados.`)
+      recarregarLimpeza()
+      recarregarCartao()
+      atualizarSistema()
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setLimpandoCartao(false)
+    }
+  }
   const { dados: custo } = useDados(() => api.custoIA(36), [])
   const { dados: uso } = useDados(api.usoIA, [], 60000)
-  const { liberar, limpando } = useLiberarEspaco(recarregarLimpeza)
+  const { liberar, limpando } = useLiberarEspaco(() => { recarregarLimpeza(); recarregarCartao() })
 
   async function salvar() {
     if (!c) return
@@ -435,6 +464,12 @@ export default function Configuracoes() {
               </Botao>
               {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
             </div>
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <Botao variante="fantasma" tam="sm" icone={HardDrive} carregando={limpandoCartao} disabled={extraCartao < 0.01} onClick={liberarCartao} className="hover:text-erro">
+                {extraCartao >= 0.01 ? `Liberar também as cópias do cartão de memória (${gb(extraCartao)})` : 'Nenhuma cópia de cartão para liberar'}
+              </Botao>
+              <span className="text-[12px] text-texto3">Normalmente ficam guardadas: podem ser a única cópia dos vídeos da GoPro.</span>
+            </div>
           </Secao>
 
           <Secao id="efeitos" titulo="Efeitos e música" descricao="Acabamento automático da edição. Tudo discreto; dá para desligar.">
@@ -490,7 +525,8 @@ export default function Configuracoes() {
                   placeholder="D:\CortesApp\dados\cookies.txt" spellCheck={false} />
               </div>
             </div>
-            <p className="mt-2 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
+            <p className="mt-2 text-[12px] leading-[18px] text-texto2">Recomendado: Firefox ou um arquivo cookies.txt. O Chrome e o Edge novos às vezes bloqueiam a leitura do login.</p>
+            <p className="mt-1 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
           </Secao>
 
           <Secao id="app" titulo="Aparência do app" descricao="Só muda as cores desta tela. Os vídeos seguem a página Aparência.">

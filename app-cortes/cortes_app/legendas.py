@@ -207,6 +207,8 @@ def _palavras_prontas(palavras: list, censura: dict) -> list:
         p = censurar(p, censura)
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):
+        # o Whisper às vezes "estica" a palavra por cima do silêncio (até 8 s): limita ao tamanho plausível
+        wd["fim"] = min(wd["fim"], wd["t"] + max(0.6, 0.09 * len(wd["raw"]) + 0.2))
         if i + 1 < len(pal):
             wd["fim"] = max(min(wd["fim"], pal[i + 1]["t"]), wd["t"] + 0.06)
     return pal
@@ -318,7 +320,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         ocupado.append((y_leg - meia, y_leg + meia, 0.0, fim_legendas))
     elif mostrar_legendas:
         for bi, bl in enumerate(_frases(pal)):
-            ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.3
+            ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.6
             frases = _frases(pal)
             if bi + 1 < len(frases):
                 fim = min(fim, frases[bi + 1][0]["t"])

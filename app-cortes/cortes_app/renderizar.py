@@ -274,7 +274,12 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                     extras.append((rot, ["-ss", f"{max(t['orig_a'] + parado, 0):.3f}", "-t", "0.5",
                                          "-i", t.get("src_orig", t["src"])]))
                     filtros.append(f"[{{ENTRADA_{rot}}}:v]fps={fps},setpts=PTS-STARTPTS,trim=end_frame=1[s{rot}]")
-                    filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0))
+                    if t["modo"] == "rosto" and not t.get("desfocado") and t.get("x_inicial") is not None:
+                        cw, ch = _dims("rosto", inf)
+                        filtros.append(f"[s{rot}]crop={cw}:{ch}:{t['x_inicial']}:{t['y_a']},"
+                                       f"{_escala(ow, oh, cw, ch)}[lay{rot}]")
+                    else:
+                        filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0))
                     borrao = ",gblur=sigma=20" if t.get("desfocado") else ""   # sem a cópia desfocada: borra tudo
                     filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}[pv{i}_{j}]")
             if inf.tem_audio:
@@ -392,6 +397,14 @@ def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
         if tm >= 2.0 and (not filtrados or tm - filtrados[-1][0] >= 3.0):
             filtrados.append((tm, nome))
     return filtrados
+
+
+def _x_inicial(arq: Path) -> int | None:
+    """Posição x do recorte do rosto no começo do trecho (1ª linha do sendcmd)."""
+    try:
+        return int(arq.read_text(encoding="utf-8").split(";")[0].split()[-1])
+    except Exception:
+        return None
 
 
 def _sem_sobreposicao(trechos: list) -> list:
@@ -635,8 +648,13 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 lumas = []
         congelar = []
         pretos = rostos.escuros(lumas, d)
+        escuros_ = rostos.escuros(lumas, d, minimo=0.3, criterio=lambda m, *_: m < rostos.ESCURO_MEDIA)
+        vad = (pausas.fala_vad(src) if inf.tem_audio else []) if (pretos or escuros_) else []
+        for s0, s1 in escuros_:   # escuro (mesmo com alguma luz) e sem ninguém falando: sai
+            if not any(w[0] < a + s1 and pausas._fim_real(w) > a + s0 for w in palavras_vid) and not any(
+                    min(v1, a + s1) - max(v0, a + s0) > 0.1 for v0, v1 in vad):
+                rel = _subtrair(rel, q(s0), q(s1))
         if pretos:
-            vad = pausas.fala_vad(src) if inf.tem_audio else []
             for s0, s1 in pretos:
                 s0, s1 = q(s0), q(s1)
                 # fala dentro do preto (palavras e VAD, com 0,15 s de folga), relativa ao trecho
@@ -699,7 +717,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a, "orig_b": b, "idx": i, "trans": trans, "offset": offset,
                              "capitulo": t.get("capitulo") or "", "amostras": amostras,
-                             "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src})
+                             "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src,
+                             "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final

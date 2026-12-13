@@ -119,6 +119,7 @@ let config: Config = {
 }
 if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa') config.tema_interface = temaInicial
 let lixoGb = 21.4
+let cartaoGb = 12.8
 
 let regras = `# Regras do canal
 
@@ -913,13 +914,15 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/uso_ia') return { mes: diaLocal(AGORA).slice(0, 7), chamadas: 14, usd_api: 0, usd_assinatura_equivalente: 4.37, limite_usd: config.limite_mensal_usd ?? 0 }
   if (rota === '/api/limpeza') {
     if (metodo === 'POST') {
-      const liberado = lixoGb
+      const liberado = +(lixoGb + (params.get('incluir_cartao') === 'true' ? cartaoGb : 0)).toFixed(1)
       lixoGb = 0
+      if (params.get('incluir_cartao') === 'true') cartaoGb = 0
       sistema.ocupado_gb_dados = Math.max(0, +(sistema.ocupado_gb_dados - liberado).toFixed(1))
       sistema.armazenamento[0].livre_gb = +(sistema.armazenamento[0].livre_gb + liberado).toFixed(1)
       return { liberado_gb: liberado, itens: ['3 vídeos baixados', 'GoPro juntada de sexta', 'prévias de 2 lotes prontos'] }
     }
-    return { liberaria_gb: lixoGb, itens: lixoGb ? ['3 vídeos baixados', 'GoPro juntada de sexta'] : [], ativa: config.limpeza_ativa, dias: config.limpeza_dias }
+    const comCartao = params.get('incluir_cartao') === 'true'
+    return { liberaria_gb: +(lixoGb + (comCartao ? cartaoGb : 0)).toFixed(1), itens: lixoGb ? ['3 vídeos baixados', 'GoPro juntada de sexta', ...(comCartao && cartaoGb ? ['cópias do cartão de 2 lotes'] : [])] : [], ativa: config.limpeza_ativa, dias: config.limpeza_dias }
   }
   if (rota === '/api/abrir_pasta') {
     const b = corpo as { alvo: string; lote?: string }

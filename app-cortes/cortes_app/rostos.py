@@ -111,14 +111,16 @@ def escuro(media: float, desvio: float, fracao: float = 0.0) -> bool:
     return (media < ESCURO_MEDIA and desvio < ESCURO_DESVIO) or fracao >= 0.97
 
 
-def escuros(lumas: list, dur: float, minimo: float = 0.2) -> list:
-    """Trechos pretos [(ini, fim)] (relativos) com pelo menos `minimo` s."""
+def escuros(lumas: list, dur: float, minimo: float = 0.2, criterio=None) -> list:
+    """Trechos pretos [(ini, fim)] (relativos) com pelo menos `minimo` s. criterio(média, desvio, fração) troca a
+    regra de "preto" (ex.: só escuro, média < 25)."""
+    criterio = criterio or escuro
     if not lumas:
         return []
     passo = lumas[1][0] - lumas[0][0] if len(lumas) > 1 else 0.1
     spans = []
     for t, *v in lumas:
-        if escuro(*v):
+        if criterio(*v):
             # um passo inteiro de cada lado: os quadros entre duas medições também podem estar pretos
             a, b = max(t - passo, 0.0), min(t + passo, dur)
             if spans and a - spans[-1][1] < 0.35:     # colado ou "piscada" curta entre dois pretos: junta

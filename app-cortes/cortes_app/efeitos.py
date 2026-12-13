@@ -168,8 +168,8 @@ def loudness(arquivo: str, limite: float = 120.0) -> float | None:
         return None
 
 
-def envelope_ducking(falas: list, total: float, caminho: str, duck_db: float = -8.0, ataque: float = 0.12,
-                     soltura: float = 0.45, junta: float = 0.6, sr: int = 1000) -> str:
+def envelope_ducking(falas: list, total: float, caminho: str, duck_db: float = -8.0, ataque: float = 0.15,
+                     soltura: float = 0.4, junta: float = 0.35, sr: int = 1000) -> str:
     """WAV de ganho (1 kHz) para a música: desce `duck_db` 0,12 s antes de cada fala e sobe em 0,45 s.
     Pausas menores que 0,6 s não contam (a música não "respira" entre as palavras)."""
     blocos = []

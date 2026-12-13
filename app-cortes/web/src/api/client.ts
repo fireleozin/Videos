@@ -160,8 +160,9 @@ export const api = {
     pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),
   custoIA: (minutos: number) => pedir<CustoIA>('GET', `/api/custo_ia?minutos=${Math.max(1, Math.round(minutos))}`),
   usoIA: () => pedir<UsoIA>('GET', '/api/uso_ia'),
-  limpeza: () => pedir<PreviaLimpeza>('GET', '/api/limpeza'),
-  limpar: () => pedir<ResultadoLimpeza>('POST', '/api/limpeza'),
+  /** incluirCartao: também as cópias do cartão de memória de lotes prontos (normalmente guardadas para sempre). */
+  limpeza: (incluirCartao = false) => pedir<PreviaLimpeza>('GET', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
+  limpar: (incluirCartao = false) => pedir<ResultadoLimpeza>('POST', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),
 
   /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
   abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados' | 'arquivo', lote?: string, caminho?: string) =>
