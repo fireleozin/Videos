@@ -51,8 +51,13 @@ def _gancho(segs: list) -> tuple:
             f = f.strip(" ,.")
             if 12 <= len(f) <= 70:
                 frases.append((_pontos_palavras(f) + (1 if "?" in f or "!" in f else 0), f))
-    frases.sort(key=lambda x: -x[0])
-    curtas = [f if len(f) <= 42 else f[:40].rsplit(" ", 1)[0] + "…" for _, f in frases]
+    frases.sort(key=lambda x: (-x[0], len(x[1]) > 42))
+
+    def encurtar(f):   # corta em palavra inteira, sem reticências nem vírgula pendurada
+        if len(f) <= 42:
+            return f
+        return f[:42].rsplit(" ", 1)[0].rstrip(" ,;:-")
+    curtas = [encurtar(f) for _, f in frases]
     if not curtas:
         curtas = [segs[0]["texto"].strip()[:40]]
     return curtas[0], curtas[1:3]

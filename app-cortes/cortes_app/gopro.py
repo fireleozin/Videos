@@ -37,7 +37,8 @@ def juntar_capitulos(caminhos: list, destino: Path, log=print) -> list:
         saida = destino / f"gopro_{nome}_completo.mp4"
         if not saida.exists():
             lista = destino / f"gopro_{nome}_lista.txt"
-            lista.write_text("".join(f"file '{Path(c).resolve().as_posix()}'\n" for _, c in caps), encoding="utf-8")
+            esc = lambda c: Path(c).resolve().as_posix().replace("'", "'\\''")   # noqa: E731
+            lista.write_text("".join(f"file '{esc(c)}'\n" for _, c in caps), encoding="utf-8")
             # só vídeo e áudio (a GoPro grava também trilhas de telemetria que atrapalham a junção)
             parcial = saida.with_name(saida.stem + ".parcial.mp4")   # só vira o nome final se terminar inteiro
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista),

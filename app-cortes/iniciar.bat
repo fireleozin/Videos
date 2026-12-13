@@ -6,6 +6,13 @@ set "RAIZ=%~dp0"
 if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
 rem quando roda de dentro da pasta app\, a raiz e a pasta de cima
 if exist "%RAIZ%\cortes_app" for %%I in ("%RAIZ%\..") do set "RAIZ=%%~fI"
+if "%RAIZ:~2%"=="" (
+  echo.
+  echo  Nao instale na raiz do disco. Crie uma pasta, por exemplo D:\CortesApp, e coloque este arquivo nela.
+  echo.
+  pause
+  exit /b 1
+)
 if /I "%RAIZ:~0,2%"=="C:" (
   echo.
   echo  ATENCAO: esta pasta esta no disco C:. Pela Regra 0, o app tem que ficar no D:.
@@ -20,6 +27,11 @@ set "TMP=%RAIZ%\tmp"
 set "UV_CACHE_DIR=%RAIZ%\cache\uv"
 set "UV_PYTHON_INSTALL_DIR=%RAIZ%\python"
 set "UV_PYTHON_PREFERENCE=only-managed"
+set "UV_PYTHON_INSTALL_REGISTRY=0"
+set "UV_PYTHON_INSTALL_BIN=0"
+set "UV_PYTHON_BIN_DIR=%RAIZ%\python\bin"
+set "UV_TOOL_DIR=%RAIZ%\cache\uv-tools"
+set "DISABLE_AUTOUPDATER=1"
 set "PIP_CACHE_DIR=%RAIZ%\cache\pip"
 set "HF_HOME=%RAIZ%\cache\huggingface"
 set "HF_HUB_DISABLE_XET=1"

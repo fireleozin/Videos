@@ -41,6 +41,8 @@ export interface Trabalho {
   mensagem: string
   atual?: number
   total?: number
+  /** Segundos que faltam (estimativa do motor) ou null. */
+  eta_s?: number | null
 }
 
 export interface Atividade {
@@ -72,6 +74,9 @@ export interface Config {
   arroba: string
   marca_dagua: string
   hashtags: string
+  /** Redes em que cada corte é postado (um check por rede). */
+  redes_cortes: string[]
+  redes_edicao: string[]
   cor_destaque: string
   usar_tela_final: boolean
   desfocar_padrao: boolean
@@ -178,6 +183,8 @@ export interface LoteResumo {
   n_aprovados: number
   n_prontos: number
   miniatura_url: string | null
+  /** Segundos que faltam (estimativa) ou null. */
+  eta_s?: number | null
 }
 
 export interface NovoLote {
@@ -245,7 +252,10 @@ export interface Corte {
   critica: Critica | null
   previa_url: string | null
   previa_estado: EstadoPrevia
-  emojis?: { t: number; emoji: string }[]
+  /** Marcado como longo, mas abaixo do mínimo de conteúdo (64 s). */
+  alerta_longo?: boolean
+  /** Emojis de reação: momento no vídeo original e nome do emoji (ex.: "risada"). */
+  emojis?: { video: string; tempo: number; emoji: string }[]
 }
 
 export interface PlanoCortes {
@@ -295,6 +305,8 @@ export interface Pronto {
   legenda_completa: string
   qualidade: QualidadePronto
   postado: boolean
+  /** Um check por rede (config.redes_cortes / redes_edicao). postado = todas marcadas. */
+  postado_em?: Record<string, boolean>
   /** EXTRA: miniatura do vídeo pronto (poster do player). */
   miniatura_url?: string | null
 }
@@ -315,6 +327,11 @@ export interface Lote {
   prontos: Pronto[]
   /** EXTRA: opções usadas na criação (rodapé "Vertical 1080p", duração alvo). */
   opcoes?: OpcoesLote
+  eta_s?: number | null
+  /** Quem escolheu os momentos de fato. */
+  avaliador?: Avaliador
+  /** Aviso para a usuária (ex.: limite do Claude atingido, usado o modo sem IA). */
+  aviso?: string | null
 }
 
 export interface LinhaDoTempo {
@@ -340,6 +357,9 @@ export interface CorteBiblioteca {
   criado: number
   horario: string
   postado: boolean
+  postado_em?: Record<string, boolean>
+  /** Dia do lote, "YYYY-MM-DD". */
+  dia?: string
   descricao: string
   hashtags: string
   legenda_completa: string
@@ -352,6 +372,8 @@ export interface CorteBiblioteca {
 
 export interface EdicaoBiblioteca {
   postado?: boolean
+  /** Parcial: só as redes enviadas mudam. */
+  postado_em?: Record<string, boolean>
   descricao?: string
   hashtags?: string
   titulo?: string

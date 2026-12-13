@@ -192,6 +192,26 @@ def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
     return filtrados
 
 
+def _trocar_arquivo(novo: Path, destino: Path) -> Path:
+    """Põe o arquivo novo no lugar do antigo. No Windows, se o antigo estiver aberto (tocando na interface),
+    não dá para substituir: salva com outro nome (…_v2) em vez de falhar."""
+    import time
+    for _ in range(10):
+        try:
+            novo.replace(destino)
+            return destino
+        except PermissionError:
+            time.sleep(0.2)
+    for n in range(2, 50):
+        alt = destino.with_name(f"{destino.stem}_v{n}{destino.suffix}")
+        try:
+            novo.replace(alt)
+            return alt
+        except PermissionError:
+            continue
+    raise RuntimeError(f"Não consegui salvar {destino.name}: feche o vídeo se estiver aberto e tente de novo.")
+
+
 def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                      pasta_trabalho: Path, saida: Path, progresso=None, previa: bool = False) -> float:
     """corte: {titulo_gancho, trechos:[{video, inicio, fim}], modo, desfocar, tirar_pausas, formato, legendas, emojis}.
@@ -229,7 +249,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
     offset = 0.0
     for i, t in enumerate(trechos):
-        prog(0.03 + 0.35 * i / len(trechos), f"Analisando trecho {i + 1}/{len(trechos)}")
+        prog(0.03 + 0.35 * i / len(trechos), f"Enquadrando a cena {i + 1} de {len(trechos)}")
         vid = t["video"]
         inf = infos[vid]
         src = videos[vid]
@@ -264,15 +284,17 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         d_final = sum(y - x for x, y in rel)
 
         # 3) desfoque de passageiros (gera uma cópia do trecho)
-        src_uso, a_uso = src, a
+        src_uso, a_uso, inf_uso = src, a, inf
         if corte.get("desfocar") and not previa:
-            prog(0.03 + 0.35 * (i + 0.5) / len(trechos), f"Desfocando passageiros (trecho {i + 1})")
+            prog(0.03 + 0.35 * (i + 0.5) / len(trechos), f"Desfocando passageiros (cena {i + 1})")
             tmp = pasta_trabalho / f"desfocado_{i}.mkv"
             rostos.desfocar_passageiros(src, a, b, inf, str(tmp), fps)
-            src_uso, a_uso = str(tmp), 0.0
+            # a cópia desfocada pode ter outra resolução (4K vira 1080p): o enquadramento usa as medidas dela
+            src_uso, a_uso, inf_uso = str(tmp), 0.0, midia.info(str(tmp))
+            inf_uso.tem_audio = inf.tem_audio and inf_uso.tem_audio
 
-        cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf, amostras, d)
-        info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "modo": modo, "inf": inf,
+        cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
+        info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "modo": modo, "inf": inf_uso,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a})
         inicios.append(round(offset, 2))
@@ -301,7 +323,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         blocos, n_pedaco = [], 0
         grupos = [info_trechos[k:k + TRECHOS_POR_BLOCO] for k in range(0, len(info_trechos), TRECHOS_POR_BLOCO)]
         for bi, grupo in enumerate(grupos):
-            prog(0.4 + 0.3 * bi / len(grupos), f"Montando bloco {bi + 1}/{len(grupos)}")
+            prog(0.4 + 0.3 * bi / len(grupos), f"Juntando as cenas (parte {bi + 1} de {len(grupos)})")
             ent, filt, n_pedaco = _grafo(grupo, ow, oh, fps, zoom, n_pedaco)
             arq_filtro = f"filtro_bloco{bi}.txt"
             (pasta_trabalho / arq_filtro).write_text(";\n".join(filt), encoding="utf-8")
@@ -387,13 +409,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             + (["-c:v", "libx264", "-preset", "veryfast", "-crf", "30"] if previa else midia.args_encoder(enc))
             + ["-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-b:a", "128k" if previa else "192k",
                "-ar", "48000", "-movflags", "+faststart", str(temp_saida.resolve())])
-    prog(0.72, f"Exportando ({'prévia' if previa else enc})")
+    prog(0.72, "Gerando a prévia" if previa else "Montando o vídeo final")
     _executar(args, pasta_trabalho, enc)
-    temp_saida.replace(saida)
+    saida = _trocar_arquivo(temp_saida, saida)
 
     if formato == "horizontal" and not previa and corte.get("legendas", True):
         legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")))
     prog(1.0, "Pronto")
+    corte["arquivo_gerado"] = str(saida)
     corte["modos_usados"] = modos_usados
     corte["inicios_trechos"] = inicios
     return round(final_total, 1)

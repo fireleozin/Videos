@@ -35,6 +35,25 @@ WEB = config.BASE / "web" / "dist"
 PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
 app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
 
+from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
+
+# só este PC: recusa outros nomes de host (protege contra "DNS rebinding" de sites maliciosos)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+
+@app.middleware("http")
+async def _so_o_proprio_app(request: Request, call_next):
+    """Pedidos que mudam algo só valem vindos da própria interface: nada de outro site mandando comandos."""
+    if request.method in ("POST", "PUT", "DELETE", "PATCH"):
+        origem = request.headers.get("origin")
+        if origem and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origem):
+            return JSONResponse(status_code=403, content={"detail": "Pedido recusado (origem desconhecida)."})
+        tipo = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+        tem_corpo = request.headers.get("content-length", "0") not in ("", "0")
+        if tem_corpo and tipo not in ("application/json", "multipart/form-data"):
+            return JSONResponse(status_code=415, content={"detail": "Formato de pedido não aceito."})
+    return await call_next(request)
+
 
 def erro(status: int, msg: str):
     raise HTTPException(status_code=status, detail=msg)
@@ -146,7 +165,7 @@ def atividade():
             msg = st.get("mensagem", "")
             m = re.search(r"(\d+) de (\d+)", msg)
             trabalhos.append({"tipo": tipos[etapa], "lote": lote, "titulo": dados.get("nome") or lote,
-                              "progresso": st.get("progresso", 0), "mensagem": msg,
+                              "progresso": st.get("progresso", 0), "mensagem": msg, "eta_s": st.get("eta_s"),
                               "atual": int(m.group(1)) if m else None, "total": int(m.group(2)) if m else None})
         for c in itens:
             if c.get("previa_estado") == "gerando":
@@ -329,7 +348,7 @@ def _resumo_lote(lote: str) -> dict:
     return {"id": lote, "nome": dados.get("nome") or lote, "criado": dados.get("criado", 0),
             "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
-            "mensagem": st.get("mensagem", ""), "n_sugestoes": len(itens),
+            "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "miniatura_url": mini}
 
@@ -355,16 +374,19 @@ async def criar_lote(request: Request):
     formato = d.get("formato") or ("vertical" if modo == "cortes" else "horizontal")
     lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, d.get("referencias"),
                                d.get("opcoes") or {})
-    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
+    pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
     return {"id": lote}
 
 
 def _completar_item_para_ui(lote: str, c: dict) -> dict:
     c = dict(c)
-    prev = config.LOTES / lote / "previas" / f"{c['id']}.mp4"
+    prev = config.LOTES / lote / "previas" / (c.get("previa_arquivo") or f"{c['id']}.mp4")
     c["previa_url"] = _url_arquivo_lote(lote, prev, c.get("previa_versao")) if prev.exists() else None
     if c.get("previa_estado") is None:
         c["previa_estado"] = "pronta" if prev.exists() else None
+    if c.get("previa_estado") == "gerando" and time.time() - float(c.get("previa_desde") or 0) > 900:
+        c["previa_estado"] = "erro"   # o processo da prévia morreu sem avisar
     c.setdefault("critica", None)
     c.setdefault("etiquetas", [])
     c.setdefault("ganchos_alternativos", [])
@@ -403,21 +425,26 @@ def ver_lote(lote: str):
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
                         "qualidade": {"tecnico": q.get("tecnico", []), "visual": q.get("visual")},
-                        "postado": bool(c.get("postado")),
+                        "postado": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[1],
+                        "postado_em": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[0],
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None})
     log_final = None
     if r["etapa"] == "erro":
-        try:
-            log_final = "\n".join((p / "log.txt").read_text(encoding="utf-8").splitlines()[-25:])
-        except OSError:
-            pass
+        linhas = []
+        for nome in ("log.txt", "processo.txt"):
+            try:
+                linhas += (p / nome).read_text(encoding="utf-8", errors="replace").splitlines()[-20:]
+            except OSError:
+                pass
+        log_final = "\n".join(linhas) or None
     aviso = dados.get("aviso")
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
                 opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso)
 
 
-_SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "duracao", "duracao_estimada", "alerta_longo",
-             "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados", "inicios_trechos"}
+_SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
+             "alerta_longo", "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
+             "inicios_trechos", "postado", "postado_em", "hashtags"}
 
 
 @app.put("/api/lotes/{lote}/plano")
@@ -427,6 +454,11 @@ async def salvar_plano(lote: str, request: Request):
     if st.get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote está sendo processado agora. Espere terminar para editar.")
     novo = await request.json()
+    with config.trava(config.LOTES / lote / "plano.json"):
+        return _salvar_plano_travado(lote, novo)
+
+
+def _salvar_plano_travado(lote: str, novo: dict):
     atual = pipeline.ler(lote, "plano.json")
     if not atual or novo.get("modo") != atual.get("modo"):
         erro(400, "Plano inválido.")
@@ -440,12 +472,7 @@ async def salvar_plano(lote: str, request: Request):
         for k in _SERVIDOR:
             if k in velho:
                 c[k] = velho[k]
-        if velho and velho.get("trechos") != c.get("trechos"):
-            c["previa_estado"] = "desatualizada" if velho.get("previa_estado") == "pronta" else velho.get("previa_estado")
     plano = pipeline.recalcular(lote, novo)
-    for c in _itens(plano):
-        if c.get("previa_estado") == "desatualizada":
-            c["previa_estado"] = "pronta"   # a interface mostra "Atualizar prévia"; mantém a antiga até lá
     pipeline.gravar(lote, "plano.json", plano)
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
 
@@ -465,8 +492,8 @@ async def renderizar(lote: str, request: Request):
         erro(400, "O lote ainda não tem sugestões.")
     if plano.get("modo") != "edicao" and not any(c.get("aprovado") for c in plano.get("cortes", [])):
         erro(400, "Nenhum corte selecionado.")
-    pipeline.status(lote, "renderizando", 0.0, "Começando a renderização…")
-    pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)
+    pid = pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)
+    pipeline.status(lote, "renderizando", 0.0, "Começando a renderização…", pid=pid)
     return {"ok": True}
 
 
@@ -475,8 +502,8 @@ def reanalisar(lote: str):
     _lote_existe(lote)
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote já está sendo processado.")
-    pipeline.status(lote, "na_fila", 0.0, "Recomeçando a análise…")
-    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
+    pipeline.status(lote, "na_fila", 0.0, "Recomeçando a análise…", pid=pid)
     return {"ok": True}
 
 
@@ -487,8 +514,12 @@ def nova_previa(lote: str, item: str):
     alvo = pipeline._item(plano, item)
     if alvo is None:
         erro(404, "Corte não encontrado.")
-    alvo["previa_estado"] = "gerando"
-    pipeline.gravar(lote, "plano.json", plano)
+    with config.trava(config.LOTES / lote / "plano.json"):
+        plano = pipeline.ler(lote, "plano.json")
+        alvo = pipeline._item(plano, item)
+        alvo["previa_estado"] = "gerando"
+        alvo["previa_desde"] = time.time()
+        pipeline.gravar(lote, "plano.json", plano)
     pipeline.iniciar_em_segundo_plano("previa", lote, item)
     return {"ok": True}
 
@@ -498,6 +529,26 @@ def apagar_lote(lote: str):
     p = _lote_existe(lote)
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote está sendo processado agora. Espere terminar para apagar.")
+    # apaga tudo menos o lote.json; só no fim apaga o lote.json (se algum vídeo estiver aberto no Windows,
+    # o lote continua aparecendo e dá para tentar de novo, em vez de sumir deixando GBs escondidos)
+    presos = []
+    for raiz, pastas, arqs in os.walk(p, topdown=False):
+        for a in arqs:
+            f = Path(raiz) / a
+            if f.name == "lote.json" and f.parent == p:
+                continue
+            try:
+                f.unlink()
+            except OSError:
+                presos.append(f.name)
+        for d in pastas:
+            try:
+                (Path(raiz) / d).rmdir()
+            except OSError:
+                pass
+    if presos:
+        erro(409, f"Não deu para apagar {len(presos)} arquivo(s) que estão abertos (ex.: {presos[0]}). "
+                  "Feche o vídeo e tente de novo.")
     shutil.rmtree(p, ignore_errors=True)   # vídeos usados por caminho (pasta do PC) não são apagados
     return {"ok": True}
 
@@ -586,6 +637,18 @@ def transcricao(lote: str, video: str):
     return {"segmentos": tr["segmentos"]}
 
 
+def _redes(cfg: dict, modo: str) -> list:
+    return list(cfg.get("redes_edicao" if modo == "edicao" else "redes_cortes") or [])
+
+
+def _postagem(c: dict, redes: list) -> tuple:
+    """(postado_em {rede: bool}, postado = todas as redes marcadas)."""
+    em = {r: bool((c.get("postado_em") or {}).get(r)) for r in redes}
+    if c.get("postado") and not any(em.values()):   # marcação antiga ("Já postei" geral)
+        em = {r: True for r in redes}
+    return em, bool(em) and all(em.values())
+
+
 # ---------------------------------------------------------------- biblioteca
 @app.get("/api/cortes")
 def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
@@ -615,7 +678,9 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
                         "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
-                        "postado": bool(c.get("postado")), "descricao": descricao, "hashtags": hashtags,
+                        "postado": _postagem(c, _redes(cfg, modo))[1], "postado_em": _postagem(c, _redes(cfg, modo))[0],
+                        "dia": time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
+                        "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
                         "modo": modo, "lote_nome": dados.get("nome") or lote})
     if ordem == "nota":
@@ -629,12 +694,24 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
 async def editar_corte(lote: str, item: str, request: Request):
     _lote_existe(lote)
     d = await request.json()
+    with config.trava(config.LOTES / lote / "plano.json"):
+        return _editar_corte_travado(lote, item, d)
+
+
+def _editar_corte_travado(lote: str, item: str, d: dict):
     plano = pipeline.ler(lote, "plano.json")
     alvo = pipeline._item(plano, item)
     if alvo is None:
         erro(404, "Vídeo não encontrado.")
-    if "postado" in d:
-        alvo["postado"] = bool(d["postado"])
+    cfg = config.carregar()
+    redes = _redes(cfg, (pipeline.ler(lote, "lote.json", {}) or {}).get("modo", "cortes"))
+    em, _ = _postagem(alvo, redes)
+    if "postado" in d:                 # "Já postei" geral marca/desmarca todas as redes
+        em = {r: bool(d["postado"]) for r in redes}
+    if isinstance(d.get("postado_em"), dict):
+        em.update({r: bool(v) for r, v in d["postado_em"].items() if r in redes})
+    alvo["postado_em"] = em
+    alvo["postado"] = bool(em) and all(em.values())
     if "descricao" in d:
         alvo["descricao_final"] = str(d["descricao"])
     if "hashtags" in d:
@@ -647,6 +724,23 @@ async def editar_corte(lote: str, item: str, request: Request):
     except OSError:
         pass
     return {"ok": True}
+
+
+@app.post("/api/abrir_pasta")
+async def abrir_pasta(request: Request):
+    """Abre no Explorador do Windows a pasta dos vídeos prontos (ou de dados/downloads)."""
+    d = await request.json()
+    alvo = d.get("alvo", "prontos")
+    if alvo == "prontos":
+        pasta = _lote_existe(d.get("lote", "")) / "prontos"
+    elif alvo == "downloads":
+        pasta = config.DADOS / "downloads"
+    else:
+        pasta = config.DADOS
+    pasta.mkdir(parents=True, exist_ok=True)
+    if os.name == "nt":
+        os.startfile(str(pasta))   # noqa: S606 (só pastas do próprio app)
+    return {"ok": True, "caminho": str(pasta)}
 
 
 # ---------------------------------------------------------------- downloads

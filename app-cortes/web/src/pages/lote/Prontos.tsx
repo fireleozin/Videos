@@ -1,12 +1,11 @@
-import { useState } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Download, Send } from 'lucide-react'
+import { AlertTriangle, Clock, Download, Send } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { api } from '../../api/client'
 import type { Lote, Pronto } from '../../api/types'
-import { BotaoCopiar, Cartao, Interruptor, Selo, corNota } from '../../components/ui'
+import { BotaoCopiar, Cartao, Selo, corNota } from '../../components/ui'
 import { Video } from '../../components/Midia'
-import { useToast } from '../../components/Toast'
-import { cx, mmss } from '../../lib/formato'
+import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
+import { useApp } from '../../lib/contexto'
+import { agoraHHMM, cx, diaDeEpoch, diaISO, mmss } from '../../lib/formato'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -16,41 +15,68 @@ const DICA: [string, string][] = [
 ]
 const dicaDe = (p: string) => DICA.find(([k]) => p.startsWith(k))?.[1]
 
-function CartaoPronto({ lote, p, horizontal, aoMudar }: { lote: Lote; p: Pronto; horizontal: boolean; aoMudar: (p: Pronto) => void }) {
-  const toast = useToast()
+/** Ordem de postagem (por horário) e qual é o próximo a postar. */
+export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]) {
+  const lista = [...lote.prontos].sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+  const falta = (p: Pronto) => {
+    const redes = redesPadrao(p)
+    const em = p.postado_em ?? {}
+    return p.postado ? false : redes.some((r) => !em[r])
+  }
+  const pendentes = lista.filter(falta)
+  const hoje = diaDeEpoch(lote.criado) === diaISO()
+  const agora = agoraHHMM()
+  const proximo = (hoje ? pendentes.find((p) => (p.horario || '99') >= agora) : undefined) ?? pendentes[0]
+  return { lista, proximo, pendentes }
+}
+
+function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; proximo: boolean; aoMudar: (p: Pronto) => void }) {
+  const { config } = useApp()
+  const { marcar, salvando } = useMarcarRede()
+  const horizontal = lote.formato === 'horizontal'
   const avisos = [...(p.qualidade.tecnico ?? []), ...(p.qualidade.visual?.problemas ?? [])]
   const nota = p.qualidade.visual?.nota
-  const [salvando, setSalvando] = useState(false)
-
-  async function postado(v: boolean) {
-    setSalvando(true)
-    aoMudar({ ...p, postado: v })
-    try {
-      await api.editarCorte(lote.id, p.item_id, { postado: v })
-    } catch (e) {
-      aoMudar({ ...p, postado: !v })
-      toast.erro(e)
-    } finally {
-      setSalvando(false)
-    }
-  }
+  const redes = redesDe(p.postado_em, lote.modo, config)
+  const em = p.postado_em ?? Object.fromEntries(redes.map((r) => [r, p.postado]))
+  const { feitas, total } = resumoPostagem(redes, em)
+  const legenda = p.legenda_completa || [p.titulo, p.descricao, p.hashtags].filter(Boolean).join('\n\n')
 
   return (
-    <Cartao className={cx('flex flex-col overflow-hidden', horizontal && 'md:flex-row')}>
-      <div className={cx('relative bg-black', horizontal ? 'md:w-[58%]' : '')}>
-        <Video src={p.url} poster={p.miniatura_url} controls className={cx('w-full', horizontal ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
-        {p.postado && <span className="absolute left-2.5 top-2.5"><Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo></span>}
+    <Cartao className={cx('flex gap-5 p-4', proximo && 'border-violeta/60 shadow-[0_0_0_1px_rgba(124,92,255,0.35)]')}>
+      <div className={cx('shrink-0 overflow-hidden rounded-xl bg-black', horizontal ? 'w-[380px] xl:w-[440px]' : 'w-[168px] xl:w-[184px]')}>
+        <Video src={p.url} poster={p.miniatura_url} controls preload="none"
+          className={cx('w-full', horizontal ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
       </div>
-      <div className="flex flex-1 flex-col p-4">
-        <div className="flex items-center gap-2 text-[12px] text-texto2">
-          {p.horario && <span className="flex items-center gap-1 font-medium text-texto"><Clock className="h-3.5 w-3.5 text-violeta-claro" />{p.horario}</span>}
+
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] text-texto2">
+          {p.horario && (
+            <span className={cx('flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold',
+              proximo ? 'bg-violeta text-white' : 'bg-painel2 text-texto')}>
+              <Clock className="h-3.5 w-3.5" />{proximo ? `Próximo: ${p.horario}` : `Postar às ${p.horario}`}
+            </span>
+          )}
           <span className="num">{mmss(p.duracao)}</span>
-          {nota != null && <span className="num ml-auto flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o crítico confere os quadros do vídeo final)`}>
-            <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />{nota}</span>}
+          {nota != null && (
+            <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o crítico confere os quadros do vídeo final)`}>
+              <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />qualidade {nota}
+            </span>
+          )}
+          <span className="ml-auto">
+            {feitas === total ? <Selo cor="verde">Postado em todas</Selo>
+              : feitas > 0 ? <Selo cor="amarelo">Postado em {feitas} de {total}</Selo> : null}
+          </span>
         </div>
-        <h3 className="mt-1.5 text-[14px] font-semibold leading-5">{p.titulo}</h3>
+
+        <h3 className="mt-2 text-[16px] font-semibold leading-6">{p.titulo}</h3>
+
+        <div className="mt-2 max-w-[720px] rounded-lg border border-linha bg-painel2/60 px-3 py-2 text-[13px] leading-5 text-texto2">
+          <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
+          {p.hashtags && <p className="mt-1 truncate text-violeta-claro">{p.hashtags}</p>}
+        </div>
+
         {avisos.length > 0 && (
-          <ul className="mt-2.5 space-y-1.5">
+          <ul className="mt-2 max-w-[720px] space-y-1.5">
             {avisos.map((a) => (
               <li key={a} className="rounded-lg border border-faixa/25 bg-faixa/[0.06] px-2.5 py-1.5 text-[12px] leading-[18px]">
                 <span className="flex gap-1.5 text-faixa"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{a}</span>
@@ -59,23 +85,27 @@ function CartaoPronto({ lote, p, horizontal, aoMudar }: { lote: Lote; p: Pronto;
             ))}
           </ul>
         )}
+
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <BotaoCopiar tam="md" variante="primario" texto={legenda} rotulo="Copiar tudo" />
+          <BotaoCopiar tam="md" texto={p.titulo} rotulo="Título" />
+          <BotaoCopiar tam="md" texto={[p.descricao, p.hashtags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
+          <span className="ml-auto flex items-center gap-1">
+            <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
+              className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
+            {p.url && (
+              <a href={p.url} download={p.arquivo.split(/[\\/]/).pop()} title="Baixar o arquivo de vídeo"
+                className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Download className="h-4 w-4" />Baixar</a>
+            )}
+          </span>
+        </div>
+
         <div className="mt-auto pt-3">
-          <div className="flex flex-wrap gap-1.5">
-            <BotaoCopiar texto={p.titulo} rotulo="Título" />
-            <BotaoCopiar texto={p.descricao} rotulo="Descrição" />
-            <BotaoCopiar texto={p.legenda_completa} rotulo="Legenda completa" variante="suave" />
-          </div>
-          <div className="mt-3 flex items-center justify-between border-t border-linha pt-3">
-            <label className="flex cursor-pointer items-center gap-2 text-[13px]">
-              <Interruptor ligado={p.postado} mudar={postado} desativado={salvando} />Já postei
-            </label>
-            <div className="flex items-center gap-1">
-              <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} title="Publicar"
-                className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
-              {p.url ? (
-                <a href={p.url} download={p.arquivo} title="Baixar o arquivo" className="flex h-8 w-8 items-center justify-center rounded-lg text-texto2 hover:bg-painel2 hover:text-texto"><Download className="h-4 w-4" /></a>
-              ) : <span className="flex h-8 w-8 items-center justify-center text-texto3 opacity-40"><Download className="h-4 w-4" /></span>}
-            </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-linha pt-3">
+            <span className="text-[13px] text-texto2">Já postei no:</span>
+            <ChecksRedes redes={redes} postadoEm={em} salvando={salvando}
+              mudar={(r, v) => marcar(lote.id, p.item_id, em, r, v, (novo) =>
+                aoMudar({ ...p, postado_em: novo, postado: redes.every((x) => novo[x]) }))} />
           </div>
         </div>
       </div>
@@ -84,14 +114,40 @@ function CartaoPronto({ lote, p, horizontal, aoMudar }: { lote: Lote; p: Pronto;
 }
 
 export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto[]) => void }) {
-  const lista = [...lote.prontos].sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
-  const edicao = lote.modo === 'edicao'
+  const { config } = useApp()
+  const { lista, proximo } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
   return (
-    <div className={cx('grid gap-4', edicao ? 'grid-cols-1' : 'grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6')}>
+    <div className="space-y-3">
       {lista.map((p) => (
-        <CartaoPronto key={p.item_id} lote={lote} p={p} horizontal={edicao && lote.formato === 'horizontal'}
+        <LinhaPronto key={p.item_id} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
           aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id ? novo : x)))} />
       ))}
+    </div>
+  )
+}
+
+/** Lista compacta dos vídeos que já ficaram prontos durante a renderização. */
+export function ProntosChegando({ lote }: { lote: Lote }) {
+  if (!lote.prontos.length) return null
+  const lista = [...lote.prontos].sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+  return (
+    <div className="mx-auto mt-5 max-w-3xl">
+      <div className="mb-2 flex items-center gap-2 text-[13px] font-medium text-texto2">
+        Já prontos <span className="num text-texto3">{lista.length}</span>
+        <span className="font-normal text-texto3">· pode assistir enquanto os outros terminam</span>
+      </div>
+      <div className="flex flex-wrap gap-3">
+        {lista.map((p) => (
+          <div key={p.item_id} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', lote.formato === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
+            <Video src={p.url} poster={p.miniatura_url} controls preload="none"
+              className={cx('w-full bg-black', lote.formato === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
+            <div className="px-2.5 py-2">
+              <div className="flex items-center gap-1 text-[12px] text-texto2">{p.horario && <><Clock className="h-3 w-3" />{p.horario} · </>}<span className="num">{mmss(p.duracao)}</span></div>
+              <div className="mt-0.5 line-clamp-2 text-[12px] font-medium leading-4">{p.titulo}</div>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   )
 }

@@ -140,8 +140,13 @@ class SemIA(RuntimeError):
 def caminho_claude_code(cfg: dict | None = None) -> str | None:
     """Onde está o Claude Code: configuração, pasta do app no D: ou o PATH."""
     cfg = cfg or {}
-    candidatos = [cfg.get("claude_code_caminho") or "", os.environ.get("CORTES_CLAUDE", ""),
-                  str(config.BASE.parent / "claude" / "claude.exe"), str(config.BASE.parent / "claude" / "claude")]
+    raiz = config.BASE.parent
+    proprio = cfg.get("claude_code_caminho") or ""
+    # só aceita um caminho configurado se estiver dentro da pasta do app (segurança)
+    if proprio and raiz.resolve() not in Path(proprio).resolve().parents:
+        proprio = ""
+    candidatos = [proprio, os.environ.get("CORTES_CLAUDE", ""),
+                  str(raiz / "ferramentas" / "claude" / "claude.exe"), str(raiz / "ferramentas" / "claude" / "claude")]
     for c in candidatos:
         if c and Path(c).is_file():
             return c
@@ -380,6 +385,10 @@ def agendar(cortes: list, cfg: dict) -> list:
     """Os mais fortes e os longos ficam nos horários de pico (os últimos do dia)."""
     horarios = list(cfg.get("horarios") or [])
     ordem = sorted(cortes, key=lambda c: (c.get("longo", False), c.get("forca", 0)))
+    # preenche a partir do último horário: o mais forte sempre fica com 21h; sobrando cortes, os mais fracos
+    # ficam sem horário; sobrando horários, os primeiros do dia ficam livres
+    desloc = len(horarios) - len(ordem)
     for i, c in enumerate(ordem):
-        c["horario"] = horarios[i] if i < len(horarios) else ""
+        j = i + desloc
+        c["horario"] = horarios[j] if 0 <= j < len(horarios) else ""
     return sorted(ordem, key=lambda c: c["horario"] or "99")

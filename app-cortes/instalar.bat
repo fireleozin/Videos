@@ -4,6 +4,13 @@ chcp 65001 >nul
 title Estudio de Cortes - instalar / atualizar
 set "RAIZ=%~dp0"
 if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
+if "%RAIZ:~2%"=="" (
+  echo.
+  echo  Nao instale na raiz do disco. Crie uma pasta, por exemplo D:\CortesApp, e coloque este arquivo nela.
+  echo.
+  pause
+  exit /b 1
+)
 if /I "%RAIZ:~0,2%"=="C:" (
   echo.
   echo  ATENCAO: esta pasta esta no disco C:. Pela Regra 0, o app tem que ficar no D:.
@@ -18,6 +25,11 @@ set "TMP=%RAIZ%\tmp"
 set "UV_CACHE_DIR=%RAIZ%\cache\uv"
 set "UV_PYTHON_INSTALL_DIR=%RAIZ%\python"
 set "UV_PYTHON_PREFERENCE=only-managed"
+set "UV_PYTHON_INSTALL_REGISTRY=0"
+set "UV_PYTHON_INSTALL_BIN=0"
+set "UV_PYTHON_BIN_DIR=%RAIZ%\python\bin"
+set "UV_TOOL_DIR=%RAIZ%\cache\uv-tools"
+set "DISABLE_AUTOUPDATER=1"
 set "PIP_CACHE_DIR=%RAIZ%\cache\pip"
 set "HF_HOME=%RAIZ%\cache\huggingface"
 set "HF_HUB_DISABLE_XET=1"
@@ -56,7 +68,8 @@ if not exist "%ORIGEM%\cortes_app" (echo Pacote do programa incompleto. & pause 
 rem dados, marca e regras.md da usuaria nunca sao sobrescritos
 robocopy "%ORIGEM%" "%RAIZ%\app" /E /XD dados marca node_modules /XF regras.md /NFL /NDL /NJH /NJS /NP >nul
 if not exist "%RAIZ%\app\regras.md" copy /y "%ORIGEM%\regras.md" "%RAIZ%\app\regras.md" >nul
-copy /y "%ORIGEM%\instalar.bat" "%RAIZ%\instalar.bat" >nul 2>nul
+rem o instalar.bat novo so troca no fim (o Windows le o .bat enquanto ele roda)
+copy /y "%ORIGEM%\instalar.bat" "%RAIZ%\instalar.novo" >nul 2>nul
 copy /y "%ORIGEM%\iniciar.bat" "%RAIZ%\Abrir Estudio de Cortes.bat" >nul
 copy /y "%ORIGEM%\entrar_claude.bat" "%RAIZ%\Entrar no Claude.bat" >nul
 rmdir /s /q "%RAIZ%\tmp\codigo"
@@ -87,3 +100,4 @@ echo  - Para usar sua assinatura do Claude: abra "Entrar no Claude.bat" uma vez 
 echo  - Para atualizar no futuro: abra este instalar.bat de novo (seus lotes e configuracoes ficam).
 echo.
 pause
+if exist "%RAIZ%\instalar.novo" (move /y "%RAIZ%\instalar.novo" "%RAIZ%\instalar.bat" >nul & exit /b 0)

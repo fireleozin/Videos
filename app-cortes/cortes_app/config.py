@@ -29,6 +29,8 @@ PADRAO = {
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
     "duracao_longa_min": 64.0,             # conteúdo mínimo do corte longo (+ tela final ≥ 65 s)
     "horarios": ["09:00", "12:00", "15:00", "18:00", "21:00"],
+    "redes_cortes": ["tiktok", "reels", "shorts", "facebook"],   # onde cada corte é postado
+    "redes_edicao": ["youtube"],
     # Identidade do canal (provisória até o Danilo definir)
     "nome_canal": "SEU CANAL",
     "arroba": "@seucanal",
@@ -136,7 +138,8 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
     import os
     import time
     caminho.parent.mkdir(parents=True, exist_ok=True)
-    tmp = caminho.with_name(f"{caminho.name}.{os.getpid()}.tmp")
+    import uuid
+    tmp = caminho.with_name(f"{caminho.name}.{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(texto, encoding="utf-8")
     for tentativa in range(20):
         try:
@@ -146,6 +149,43 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
             if tentativa == 19:
                 raise
             time.sleep(0.05)
+
+
+class trava:
+    """Trava simples entre processos (arquivo .trava criado de forma exclusiva). Use para ler-alterar-gravar
+    o plano.json sem que o servidor e os processos de fundo apaguem as mudanças um do outro."""
+
+    def __init__(self, caminho: Path, espera: float = 15.0, velha: float = 30.0):
+        self.arq = Path(str(caminho) + ".trava")
+        self.espera, self.velha = espera, velha
+
+    def __enter__(self):
+        import os
+        import time
+        self.arq.parent.mkdir(parents=True, exist_ok=True)
+        limite = time.time() + self.espera
+        while True:
+            try:
+                fd = os.open(str(self.arq), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(fd, str(os.getpid()).encode())
+                os.close(fd)
+                return self
+            except FileExistsError:
+                try:
+                    if time.time() - self.arq.stat().st_mtime > self.velha:   # sobrou de um processo que morreu
+                        self.arq.unlink(missing_ok=True)
+                        continue
+                except OSError:
+                    pass
+                if time.time() > limite:
+                    return self          # não trava o app para sempre: segue sem a trava
+                time.sleep(0.03)
+
+    def __exit__(self, *a):
+        try:
+            self.arq.unlink(missing_ok=True)
+        except OSError:
+            pass
 
 
 def salvar(cfg: dict) -> None:

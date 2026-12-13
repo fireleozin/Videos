@@ -151,6 +151,10 @@ export const api = {
   editarCorte: (lote: string, item: string, d: EdicaoBiblioteca) =>
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
+  /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
+  abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados', lote?: string) =>
+    pedir<{ ok: boolean; caminho: string }>('POST', '/api/abrir_pasta', lote ? { alvo, lote } : { alvo }),
+
   downloads: () => pedir<Download[]>('GET', '/api/downloads'),
   baixar: (d: NovoDownload) => pedir<{ id: string }>('POST', '/api/downloads', d),
   apagarDownload: (id: string) => pedir<unknown>('DELETE', `/api/downloads/${encodeURIComponent(id)}`),

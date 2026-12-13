@@ -44,18 +44,37 @@ def gravar(lote: str, nome: str, dados) -> None:
     config.gravar_atomico(pasta(lote) / nome, json.dumps(dados, ensure_ascii=False, indent=2))
 
 
-def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "") -> None:
+def _criado(pid) -> float | None:
     try:
+        import psutil
+        return psutil.Process(int(pid)).create_time()
+    except Exception:
+        return None
+
+
+def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "", pid: int | None = None) -> None:
+    try:
+        antes = ler(lote, "status.json", {}) or {}
+        grupo = "renderizando" if etapa == "renderizando" else "analise"
+        mesmo = antes.get("grupo") == grupo and antes.get("pid") in (os.getpid(), pid)
+        inicio = antes.get("inicio") if mesmo and antes.get("inicio") else time.time()
         gravar(lote, "status.json", {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
-                                     "erro": erro, "atualizado": time.time(), "pid": os.getpid()})
+                                     "erro": erro, "atualizado": time.time(), "pid": pid or os.getpid(),
+                                     "pid_criado": _criado(pid or os.getpid()), "grupo": grupo, "inicio": inicio})
     except OSError:
         pass   # status é só informativo: nunca derruba o trabalho
 
 
-def processo_vivo(pid) -> bool:
+def processo_vivo(pid, criado=None) -> bool:
+    """O processo ainda existe? Confere também a hora de criação (o Windows reaproveita números de processo)."""
     try:
         import psutil
-        return bool(pid) and psutil.pid_exists(int(pid)) and psutil.Process(int(pid)).status() != psutil.STATUS_ZOMBIE
+        if not pid or not psutil.pid_exists(int(pid)):
+            return False
+        proc = psutil.Process(int(pid))
+        if proc.status() == psutil.STATUS_ZOMBIE:
+            return False
+        return criado is None or abs(proc.create_time() - float(criado)) < 2
     except Exception:
         return False
 
@@ -63,10 +82,16 @@ def processo_vivo(pid) -> bool:
 def status_real(lote: str) -> dict:
     """Status do lote, corrigindo o caso em que o processo morreu (PC desligou, erro grave) sem avisar."""
     st = ler(lote, "status.json", {}) or {}
-    if st.get("etapa") in ETAPAS_ATIVAS and st.get("etapa") != "na_fila":
-        if not processo_vivo(st.get("pid")) and time.time() - float(st.get("atualizado", 0)) > 20:
+    if st.get("etapa") in ETAPAS_ATIVAS:
+        folga = 60 if st.get("etapa") == "na_fila" else 20
+        if not processo_vivo(st.get("pid"), st.get("pid_criado")) and time.time() - float(st.get("atualizado", 0)) > folga:
             st = dict(st, etapa="erro", erro="O processamento parou no meio (o PC desligou ou o programa foi fechado). "
                                             "Clique em tentar de novo.")
+    # tempo que falta (estimado pelo ritmo até agora)
+    st["eta_s"] = None
+    p, ini = float(st.get("progresso") or 0), st.get("inicio")
+    if st.get("etapa") in ETAPAS_ATIVAS and ini and 0.05 < p < 1:
+        st["eta_s"] = int((time.time() - float(ini)) * (1 - p) / p)
     return st
 
 
@@ -112,6 +137,12 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
             usados += sorted(str(x) for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
         elif p.exists():
             usados.append(str(p))
+    if not (nome or "").strip():   # nome amigável: "Sáb 13/12 · 4 vídeos"
+        dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
+        agora = datetime.now()
+        n = len(usados) + len([l for l in links if l.strip()])
+        nome = f"{dias[agora.weekday()]} {agora:%d/%m} · {'Corte' if modo == 'cortes' else 'Edição'}"
+        nome += f" · {n} vídeo{'s' if n != 1 else ''}" if n else ""
     gravar(lote, "lote.json", {"id": lote, "nome": (nome or "").strip(), "criado": time.time(), "modo": modo,
                                "formato": formato, "referencias": refs or [], "opcoes": opcoes or {},
                                "links": [l.strip() for l in links if l.strip()], "links_baixados": {},
@@ -120,14 +151,16 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     return lote
 
 
-def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> None:
-    """Dispara a etapa num processo separado (continua mesmo se fechar o navegador)."""
+def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> int:
+    """Dispara a etapa num processo separado (continua mesmo se fechar o navegador). Devolve o pid."""
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-    with open(pasta(lote) / "log.txt", "a", encoding="utf-8") as saida:
-        subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote, *extra], cwd=str(config.BASE),
-                         stdout=saida, stderr=subprocess.STDOUT, creationflags=flags, env=env,
-                         start_new_session=(os.name != "nt"))
+    # a saída bruta do processo vai para um arquivo próprio (o log.txt é escrito só pelo log())
+    with open(pasta(lote) / "processo.txt", "a", encoding="utf-8") as saida:
+        proc = subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote, *extra],
+                                cwd=str(config.BASE), stdout=saida, stderr=subprocess.STDOUT, creationflags=flags,
+                                env=env, start_new_session=(os.name != "nt"))
+    return proc.pid
 
 
 # ---------- download ----------
@@ -225,6 +258,8 @@ def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict) -> dict:
     else:
         c["duracao_estimada"] = c["duracao"]
     minimo = float(cfg.get("duracao_longa_min", 64))
+    if not cfg.get("usar_tela_final", True):   # sem tela final, o conteúdo sozinho precisa passar dos 65 s
+        minimo = max(minimo, 66.0)
     c["alerta_longo"] = bool(c.get("longo")) and c["duracao_estimada"] < minimo
     return c
 
@@ -321,12 +356,22 @@ def _previa_e_marcar(lote: str, item_id: str, cfg: dict | None = None) -> None:
         return
     limite = 60 if plano.get("modo") == "edicao" else None
     ok = previa_real(lote, item, cfg, limite=limite)
-    plano = ler(lote, "plano.json")            # relê: a usuária pode ter editado enquanto gerava
-    alvo = _item(plano, item_id)
-    if alvo is not None:
-        alvo["previa_estado"] = "pronta" if ok else "erro"
-        alvo["previa_versao"] = int(time.time())
-        gravar(lote, "plano.json", plano)
+    with config.trava(pasta(lote) / "plano.json"):
+        plano = ler(lote, "plano.json")            # relê: a usuária pode ter editado enquanto gerava
+        alvo = _item(plano, item_id)
+        if alvo is not None:
+            alvo["previa_estado"] = "pronta" if ok else "erro"
+            alvo["previa_versao"] = int(time.time())
+            if ok:
+                alvo["previa_arquivo"] = ok.name
+            gravar(lote, "plano.json", plano)
+    if ok:   # apaga prévias antigas deste corte (se alguma estiver aberta na interface, fica para a próxima)
+        for velha in (pasta(lote) / "previas").glob(f"{item_id}_*.mp4"):
+            if velha != ok:
+                try:
+                    velha.unlink()
+                except OSError:
+                    pass
 
 
 def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | None = None) -> Path | None:
@@ -346,7 +391,8 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
             cortados.append(dict(t, fim=min(float(t["fim"]), float(t["inicio"]) + limite - acc)))
             acc += cortados[-1]["fim"] - float(t["inicio"])
         alvo["trechos"] = cortados
-    saida = pasta(lote) / "previas" / f"{item['id']}.mp4"
+    # nome novo a cada versão: no Windows o arquivo antigo pode estar aberto no player da interface
+    saida = pasta(lote) / "previas" / f"{item['id']}_{int(time.time() * 1000)}.mp4"
     trabalho = pasta(lote) / "trabalho" / f"previa_{item['id']}"
     try:
         rend.renderizar_corte(alvo, videos, trs, cfg, trabalho, saida, previa=True)
@@ -461,17 +507,22 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         saida = prontos / f"{nome}.mp4"
         for velho in list(prontos.glob(f"*_{c['id']}_*.mp4")) + list(prontos.glob(f"*_{c['id']}.mp4")):
             if velho != saida:      # versão anterior deste corte (título ou horário mudou)
-                velho.unlink(missing_ok=True)
-                velho.with_suffix(".jpg").unlink(missing_ok=True)
+                for arq in (velho, velho.with_suffix(".jpg"), velho.with_suffix(".srt")):
+                    try:
+                        arq.unlink(missing_ok=True)
+                    except OSError:   # aberto no player: fica, e é apagado numa próxima vez
+                        pass
 
         def prog(p, msg, i=i):
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
                    f"{'Vídeo' if edicao else 'Corte'} {i + 1} de {len(itens)}: {msg}")
         dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
+        saida = Path(c.pop("arquivo_gerado", str(saida)))
         c["arquivo"], c["duracao_final"] = str(saida), dur
-        _miniatura(saida, prontos / f"{nome}.jpg", 1.0)
+        _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
 
-        status(lote, "renderizando", (i + 0.95) / len(itens), f"Crítico avaliando {saida.name}…")
+        status(lote, "renderizando", (i + 0.95) / len(itens),
+               f"{'Vídeo' if edicao else 'Corte'} {i + 1} de {len(itens)}: conferindo a qualidade")
         c["qualidade_final"] = critico.avaliar(str(saida), cfg, dur,
                                                ignorar_final=rend.DUR_TELA_FINAL if usar_tela else 0.0)
         if not edicao and c.get("longo") and dur < 65:
@@ -489,13 +540,15 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 descricao += "\n\n" + "\n".join(caps)
             _thumbnail(c, videos, prontos / f"{nome}_miniatura.jpg")
         c["descricao_final"] = descricao
-        atual = ler(lote, "plano.json")   # grava só os campos do resultado (não desfaz edições paralelas)
-        alvo = _item(atual, c["id"])
-        if alvo is not None:
-            for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados", "inicios_trechos"):
-                if k in c:
-                    alvo[k] = c[k]
-            gravar(lote, "plano.json", atual)
+        with config.trava(pasta(lote) / "plano.json"):   # grava só o resultado (não desfaz edições paralelas)
+            atual = ler(lote, "plano.json")
+            alvo = _item(atual, c["id"])
+            if alvo is not None:
+                for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
+                          "inicios_trechos"):
+                    if k in c:
+                        alvo[k] = c[k]
+                gravar(lote, "plano.json", atual)
 
     _agenda(lote, cfg)
     shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
@@ -517,8 +570,10 @@ def _agenda(lote: str, cfg: dict) -> list:
         agenda.append({"horario": c.get("horario", ""), "arquivo": arq.name, "duracao_s": c.get("duracao_final"),
                        "titulo": c.get("titulo", c.get("titulo_gancho", "")), "descricao": descricao,
                        "hashtags": hashtags, "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
-                       "postado": bool(c.get("postado"))})
-    campos = ["horario", "arquivo", "duracao_s", "titulo", "descricao", "hashtags", "legenda_completa", "postado"]
+                       "postado": bool(c.get("postado")),
+                       "postado_em": ",".join(k for k, v in (c.get("postado_em") or {}).items() if v)})
+    campos = ["horario", "arquivo", "duracao_s", "titulo", "descricao", "hashtags", "legenda_completa", "postado",
+              "postado_em"]
     with open(prontos / "agenda.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, fieldnames=campos, delimiter=";")
         w.writeheader()
@@ -550,6 +605,10 @@ def main():
     etapa, lote, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
     try:
         log(lote, f"Iniciando etapa {etapa} {' '.join(extra)}")
+        if etapa == "renderizar":
+            status(lote, "renderizando", 0.0, "Começando a renderização…")
+        elif etapa == "analisar":
+            status(lote, "na_fila", 0.01, "Começando…")
         if etapa == "analisar":
             analisar(lote)
         elif etapa == "renderizar":
@@ -560,11 +619,12 @@ def main():
     except Exception as e:
         log(lote, traceback.format_exc())
         if etapa == "previa":
-            plano = ler(lote, "plano.json")
-            alvo = _item(plano, extra[0]) if plano and extra else None
-            if alvo is not None:
-                alvo["previa_estado"] = "erro"
-                gravar(lote, "plano.json", plano)
+            with config.trava(pasta(lote) / "plano.json"):
+                plano = ler(lote, "plano.json")
+                alvo = _item(plano, extra[0]) if plano and extra else None
+                if alvo is not None:
+                    alvo["previa_estado"] = "erro"
+                    gravar(lote, "plano.json", plano)
         else:
             status(lote, "erro", 0, f"Erro na etapa {etapa}", str(e))
         sys.exit(1)

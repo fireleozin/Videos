@@ -94,3 +94,56 @@ export function cx(...c: (string | false | null | undefined)[]): string {
 }
 
 export const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`
+
+/** Data local "YYYY-MM-DD". */
+export function diaISO(d: Date = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+export const diaDeEpoch = (epoch: number) => diaISO(new Date(epoch * 1000))
+
+/** "2026-12-13" → "hoje" | "amanhã" | "ontem" | "sáb 13/12" */
+export function rotuloDia(dia: string | undefined | null): string {
+  if (!dia) return ''
+  const [a, m, d] = dia.split('-').map(Number)
+  const data = new Date(a, m - 1, d)
+  const hoje = new Date()
+  hoje.setHours(0, 0, 0, 0)
+  const dif = Math.round((data.getTime() - hoje.getTime()) / 86400000)
+  if (dif === 0) return 'hoje'
+  if (dif === 1) return 'amanhã'
+  if (dif === -1) return 'ontem'
+  const sem = data.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
+  return `${sem} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}`
+}
+
+/** "Hoje" / "Ontem" / "Sáb 13/12" (para cabeçalhos de grupo) */
+export const diaMaiusculo = (dia: string | undefined | null) => {
+  const r = rotuloDia(dia)
+  return r ? r[0].toUpperCase() + r.slice(1) : ''
+}
+
+export function agoraHHMM(): string {
+  const d = new Date()
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+/** 250 → "falta ~4 min" ; 40 → "falta menos de 1 min" */
+export function faltam(eta: number | null | undefined): string | null {
+  if (eta == null || !isFinite(eta) || eta < 0) return null
+  if (eta < 60) return 'falta menos de 1 min'
+  const m = Math.round(eta / 60)
+  if (m < 60) return `falta ~${m} min`
+  return `falta ~${Math.floor(m / 60)} h ${m % 60 ? `${m % 60} min` : ''}`.trim()
+}
+
+/** Nome amigável do lote: se vier um id técnico ("2026-12-13_162453_..."), monta "Sáb 13/12 · Cortes · 4 vídeos". */
+export function nomeLote(l: { nome: string; id: string; criado: number; modo: string; videos?: unknown[] }): string {
+  const n = (l.nome || '').trim()
+  if (n && !/^\d{4}-\d{2}-\d{2}_\d{6}/.test(n)) return n
+  const d = new Date(l.criado * 1000)
+  const sem = d.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '')
+  const dia = `${sem[0].toUpperCase()}${sem.slice(1)} ${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`
+  const partes = [dia, l.modo === 'edicao' ? 'Edição' : 'Cortes']
+  if (l.videos?.length) partes.push(plural(l.videos.length, 'vídeo', 'vídeos'))
+  return partes.join(' · ')
+}

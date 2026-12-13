@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
 import { Aviso, Botao, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, plural, relativo } from '../../lib/formato'
+import { ETAPA_ROTULO, andamento, cx, nomeLote, plural, relativo } from '../../lib/formato'
+import { BotaoAbrirPasta } from '../../components/AbrirPasta'
+import { redesDe } from '../../components/Postagem'
 import { useDados } from '../../lib/hooks'
 import { PainelErro, PainelProgresso } from './Progresso'
-import { Prontos } from './Prontos'
+import { Prontos, ProntosChegando, ordemDePostagem } from './Prontos'
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
@@ -28,16 +30,24 @@ export default function LotePagina() {
   const nav = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
-  const { atualizarAtividade, sistema } = useApp()
-  const pastaProntos = `${sistema?.pasta_dados ?? 'D:\\CortesApp\\dados'}\\lotes\\${id}\\prontos`
-  const { dados: config } = useDados(api.config)
+  const { atualizarAtividade, config } = useApp()
   const { dados: lote, setDados, erro, carregando, recarregar } = useDados(
     () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
   )
   const edit = usePlano(id, lote?.plano, `${lote?.etapa === 'pronto' ? 'p' : ''}${lote?.etapa && andamento(lote.etapa) ? 'a' : 'r'}`)
   const [tentando, setTentando] = useState(false)
   const [ajustar, setAjustar] = useState(false)
-  useTrilha([{ rotulo: 'Lotes', para: '/lotes' }, { rotulo: lote?.nome ?? '…' }])
+  useTrilha([{ rotulo: 'Lotes', para: '/lotes' }, { rotulo: lote ? nomeLote(lote) : '…' }])
+
+  // Aviso quando a renderização termina com a página aberta.
+  const etapaAntes = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!lote) return
+    if (etapaAntes.current === 'renderizando' && lote.etapa === 'pronto') {
+      toast.ok(`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}! Já dá para postar.`)
+    }
+    etapaAntes.current = lote.etapa
+  }, [lote?.etapa]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function renderizar(itens?: string[]) {
     if (lote?.etapa === 'pronto') {
@@ -97,6 +107,12 @@ export default function LotePagina() {
   }
 
   const plano = edit.plano
+  const { proximo, pendentes } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
+  const textoPronto = lote.modo === 'edicao'
+    ? 'Copie o título e a descrição e marque o YouTube quando subir.'
+    : !pendentes.length ? 'Todos já foram postados em todas as redes.'
+    : proximo?.horario ? `Próximo: ${proximo.horario}. Em cada vídeo, use “Copiar tudo” e marque as redes em que já postou.`
+    : 'Em cada vídeo, use “Copiar tudo” e marque as redes em que já postou.'
   const meta = (
     <span className="flex flex-wrap items-center gap-2">
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
@@ -118,19 +134,20 @@ export default function LotePagina() {
         rotuloRender={lote.etapa === 'pronto' ? 'Renderizar de novo' : undefined} />)
 
   return (
-    <Pagina larga titulo={lote.nome} descricao={meta} acoes={acoes}>
+    <Pagina larga titulo={nomeLote(lote)} descricao={meta} acoes={acoes}>
+      {lote.aviso && (
+        <Aviso tipo="alerta" icone={AlertTriangle} className="mb-5" titulo="Atenção">{lote.aviso}</Aviso>
+      )}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
+      {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => reanalisar(false)} tentando={tentando} />}
       {lote.etapa === 'revisao' && (plano ? revisao : <Vazio icone={Layers} titulo="Sem sugestões" texto="A análise terminou sem encontrar momentos. Tente analisar de novo ou use outros vídeos." />)}
       {lote.etapa === 'pronto' && (
         <div>
           <Aviso tipo="ok" icone={PartyPopper} className="mb-5"
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}`}
-            acao={<Botao tam="sm" icone={RotateCcw} onClick={() => renderizar()}>Renderizar de novo</Botao>}>
-            {lote.modo === 'cortes' && lote.prontos.some((p) => p.horario)
-              ? `Poste o das ${[...lote.prontos].map((p) => p.horario).filter(Boolean).sort()[0]} primeiro. Copie a legenda de cada um e marque “Já postei” para não repetir.`
-              : 'Copie o título e a descrição e marque “Já postei” quando subir no YouTube.'}
-            <span className="mt-1 block break-all text-[12px] text-texto3">Arquivos em {pastaProntos}</span>
+            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} /><Botao tam="sm" icone={RotateCcw} onClick={() => renderizar()}>Renderizar de novo</Botao></span>}>
+            {textoPronto}
           </Aviso>
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A renderização terminou sem vídeos. Ajuste abaixo e renderize de novo." />}
