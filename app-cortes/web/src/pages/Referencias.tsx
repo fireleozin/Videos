@@ -1,33 +1,62 @@
-import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, ChevronDown, Loader2, Lock, RotateCcw, Save, Search, Target, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Loader2, Lock, RotateCcw, Save, Search, Settings, ShieldAlert, Target, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Referencia, TemaReferencia } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
-import { ROTULO_TEMA, useCanais } from '../lib/contexto'
+import { Aviso, Barra, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
+import { ROTULO_TEMA, useApp, useCanais } from '../lib/contexto'
 import { cx, mmss } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { ehLink } from '../lib/plataforma'
 
-const analisando = (r: Referencia) => !['pronto', 'erro'].includes(r.status.etapa) && !r.status.erro
+const RODANDO = ['na_fila', 'buscando', 'analisando', 'escrevendo']
+const analisando = (r: Referencia) => RODANDO.includes(r.status.etapa) && !r.status.erro
+const parcial = (r: Referencia) => !r.completo
 
-function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMudar: (r: Referencia) => void; aoApagar: () => void; recarregar: () => void }) {
+function data(seg?: number) {
+  return seg ? new Date(seg * 1000).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : ''
+}
+
+function Progresso({ r }: { r: Referencia }) {
+  const st = r.status
+  const fila = st.etapa === 'na_fila'
+  const total = st.total ?? 0
+  const texto = fila
+    ? (st.posicao_fila ? `Na fila · ${st.posicao_fila === 1 ? 'é a próxima' : `${st.posicao_fila}ª da fila`}` : 'Na fila')
+    : st.mensagem || 'Analisando…'
+  return (
+    <div className="mt-3 rounded-lg border border-linha bg-painel2/50 px-3 py-2.5">
+      <div className="flex items-center gap-2 text-[13px]">
+        <Loader2 className={cx('h-3.5 w-3.5 shrink-0 text-primario-claro', !fila && 'animate-spin')} />
+        <span className="truncate">{texto}</span>
+      </div>
+      <Barra className="mt-2" valor={st.etapa === 'analisando' && total ? (st.atual ?? 0) / total : 0}
+        indeterminada={st.etapa !== 'analisando' || !total} cor={fila ? 'bg-linha2' : 'bg-primario'} />
+    </div>
+  )
+}
+
+function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
+  { r: Referencia; aoMudar: (r: Referencia) => void; aoApagar: () => void; recarregar: () => void; semIA: boolean }) {
   const toast = useToast()
   const confirmar = useConfirmar()
   const [aberto, setAberto] = useState(false)
   const [guia, setGuia] = useState(r.guia)
   const [salvando, setSalvando] = useState(false)
+  const [pedindo, setPedindo] = useState(false)
+  useEffect(() => { setGuia(r.guia) }, [r.guia])
   const rodando = analisando(r)
-  const leve = r.analise_leve ?? /análise leve/i.test(r.status.mensagem)
   const mudou = guia !== r.guia
+  const erro = r.status.etapa === 'erro' ? r.status.erro : null
+  const bloqueados = r.bloqueados ?? []
 
   async function salvar(d: { guia?: string; ativa?: boolean }) {
     setSalvando(true)
     try {
       await api.editarReferencia(r.id, d)
-      aoMudar({ ...r, ...d })
+      aoMudar({ ...r, ...d, ...(d.guia !== undefined ? { guia_editado: true } : {}) })
       if (d.guia !== undefined) toast.ok('Guia salvo.')
     } catch (e) {
       toast.erro(e)
@@ -36,31 +65,79 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
     }
   }
 
+  async function analisar() {
+    if (mudou && !(await confirmar({ titulo: 'Salvar o que você escreveu antes?', texto: 'Você mudou o guia e não salvou. Se continuar sem salvar, essas mudanças se perdem.', confirmar: 'Continuar sem salvar' }))) return
+    if (r.guia_editado && !(await confirmar({
+      titulo: 'Você editou este guia à mão',
+      texto: 'Analisar de novo escreve um guia novo a partir dos vídeos. O seu texto fica guardado e dá para voltar a ele depois em "Voltar ao guia anterior".',
+      confirmar: 'Analisar de novo',
+    }))) return
+    setPedindo(true)
+    try { await api.analisarReferencia(r.id); recarregar() } catch (e) { toast.erro(e) } finally { setPedindo(false) }
+  }
+
+  const acao = rodando ? null : erro || parcial(r)
+    ? <Botao tam="sm" variante={erro ? 'secundario' : 'primario'} icone={erro ? RotateCcw : Eye} carregando={pedindo}
+        disabled={semIA} title={semIA ? 'Precisa do Claude ligado (Configurações › Acesso ao Claude)' : undefined} onClick={analisar}>
+        {erro ? 'Tentar de novo' : 'Assistir aos vídeos e completar'}
+      </Botao>
+    : <Botao tam="sm" variante="fantasma" icone={RotateCcw} carregando={pedindo} disabled={semIA}
+        title={semIA ? 'Precisa do Claude ligado (Configurações › Acesso ao Claude)' : 'Baixa e assiste aos vídeos de novo e reescreve o guia'} onClick={analisar}>
+        Analisar de novo
+      </Botao>
+
+  const rodape = rodando ? null : r.completo
+    ? `${r.assistidos} vídeo${r.assistidos === 1 ? '' : 's'} assistido${r.assistidos === 1 ? '' : 's'}${r.analisado ? ` · atualizado em ${data(r.analisado)}` : ''}`
+    : (r.assistidos ?? 0) > 0
+      ? `Só ${r.assistidos} de ${r.tentados} vídeos deu para assistir${r.analisado ? ` · ${data(r.analisado)}` : ''}`
+      : `Feito só com os títulos${r.titulos_lidos ? ` (${r.titulos_lidos} títulos lidos)` : ''}${r.analisado ? ` · ${data(r.analisado)}` : ''}`
+
   return (
-    <Cartao className={cx(r.status.erro && 'border-erro/30')}>
-      <div className="flex items-start gap-4 p-4">
-        <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="flex min-w-0 flex-1 items-start gap-3 text-left">
-          <ChevronDown className={cx('mt-1 h-4 w-4 shrink-0 text-texto3 transition-transform', aberto && 'rotate-180')} />
-          <span className="min-w-0">
+    <Cartao className={cx('transition-opacity', erro && 'border-erro/30', !r.ativa && !aberto && 'opacity-60 hover:opacity-100')}>
+      <div className="p-4">
+        <div className="flex items-start gap-4">
+          <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="group flex min-w-0 flex-1 flex-col items-start text-left">
             <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] font-semibold">{r.nome}</span>
-              {rodando ? <Selo cor="amarelo"><Loader2 className="h-3 w-3 animate-spin" />Analisando</Selo>
-                : r.status.erro ? <Selo cor="vermelho" icone={AlertTriangle}>Erro</Selo>
-                  : <Selo cor="verde">Guia pronto</Selo>}
-              {leve && !rodando && <Selo titulo={r.observacao || r.status.mensagem}>Análise leve (só títulos e durações) · Analisar de novo no PC para completar</Selo>}
+              <span className="text-[15px] font-semibold group-hover:text-primario-claro">{r.nome}</span>
+              {rodando ? <Selo cor="amarelo"><Loader2 className="h-3 w-3 animate-spin" />{r.status.etapa === 'na_fila' ? 'Na fila' : 'Analisando'}</Selo>
+                : erro ? <Selo cor="vermelho" icone={AlertTriangle}>Parou</Selo>
+                  : r.completo ? <Selo cor="verde" icone={CheckCircle2}>Guia completo</Selo>
+                    : <Selo cor="amarelo" titulo="O app ainda não assistiu aos vídeos desta referência">Guia parcial</Selo>}
             </span>
-            <span className="mt-1 block text-[13px] text-texto3">{r.status.mensagem}{r.links.length ? ` · ${r.links.length} ${r.links.length === 1 ? 'link' : 'links'}` : ''}</span>
             {r.resumo && <span className="mt-1.5 block max-w-[80ch] text-[13px] leading-5 text-texto2">{r.resumo}</span>}
-          </span>
-        </button>
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-[13px] text-texto2">Usar nos lotes</span>
-          <Interruptor ligado={r.ativa} mudar={(v) => salvar({ ativa: v })} desativado={salvando || !r.guia} />
+          </button>
+          <div className="flex shrink-0 items-center gap-3">
+            {acao}
+            <Interruptor ligado={r.ativa} mudar={(v) => salvar({ ativa: v })} desativado={salvando || !r.guia}
+              estados={{ ligado: 'Usando nos lotes', desligado: 'Não usar' }} ariaLabel={`Usar ${r.nome} nos lotes`} />
+          </div>
+        </div>
+
+        {rodando && <Progresso r={r} />}
+        {erro && <p className="mt-3 text-[13px] leading-5 text-erro">{erro}</p>}
+        {!rodando && bloqueados.length > 0 && (
+          <Aviso tipo="alerta" icone={ShieldAlert} className="mt-3" titulo={`${bloqueados.map((b) => b.site).join(' e ')} não deixou baixar os vídeos`}>
+            {r.assistidos ? 'O guia usou os vídeos dos outros sites. ' : ''}
+            Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}: entre na sua conta pelo navegador deste PC (o Firefox costuma funcionar melhor que o Chrome e o Edge), depois ligue <span className="font-medium text-texto">Configurações › Downloads › Usar o login do navegador</span> e tente de novo.
+            <div className="mt-2.5 flex flex-wrap gap-2">
+              <Link to="/configuracoes#downloads" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-linha2 bg-painel2 px-3 text-[13px] font-medium hover:bg-painel3">
+                <Settings className="h-3.5 w-3.5" />Abrir Configurações › Downloads
+              </Link>
+              <Botao tam="sm" icone={RotateCcw} carregando={pedindo} disabled={semIA} onClick={analisar}>Tentar de novo</Botao>
+            </div>
+          </Aviso>
+        )}
+
+        <div className="mt-3 flex items-center justify-between gap-3 border-t border-linha pt-2.5">
+          <span className="truncate text-[12px] text-texto3">{rodape ?? (r.links.length ? `${r.links.length} ${r.links.length === 1 ? 'link' : 'links'}` : '')}</span>
+          <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
+            className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primario-claro hover:underline">
+            {aberto ? 'Fechar guia' : 'Ver guia'}<ChevronDown className={cx('h-4 w-4 transition-transform', aberto && 'rotate-180')} />
+          </button>
         </div>
       </div>
       {aberto && (
         <div className="border-t border-linha p-4">
-          {r.status.erro && <p className="mb-3 text-[13px] text-erro">{r.status.erro}</p>}
           <div className="mb-4 grid grid-cols-2 gap-4">
             <div>
               <div className="rotulo">Links</div>
@@ -70,12 +147,12 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
             </div>
             {r.videos.length > 0 && (
               <div>
-                <div className="rotulo">Vídeos analisados</div>
-                <ul className="space-y-1">
-                  {r.videos.map((v) => (
-                    <li key={v.titulo} className="flex justify-between gap-3 text-[13px]">
+                <div className="rotulo">{r.completo || r.assistidos ? 'Vídeos assistidos' : 'Títulos lidos'}</div>
+                <ul className="max-h-[180px] space-y-1 overflow-y-auto">
+                  {r.videos.map((v, i) => (
+                    <li key={`${v.titulo}-${i}`} className="flex justify-between gap-3 text-[13px]">
                       <span className="truncate text-texto2">{v.titulo}</span>
-                      <span className="num shrink-0 text-texto3">{mmss(v.duracao_total_s)} · {v.cortes_por_minuto ?? '–'} cortes/min · {v.palavras_por_minuto ?? '–'} pal/min</span>
+                      <span className="num shrink-0 text-texto3">{mmss(v.duracao_total_s)}{v.cortes_por_minuto != null ? ` · ${v.cortes_por_minuto} cortes/min` : ''}</span>
                     </li>
                   ))}
                 </ul>
@@ -84,25 +161,62 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar }: { r: Referencia; aoMuda
           </div>
           {r.guia || !rodando ? (
             <>
-              <label className="rotulo" htmlFor={`guia-${r.id}`}>Guia de estilo (o Claude segue isto; pode editar)</label>
+              <div className="flex items-end justify-between gap-3">
+                <label className="rotulo" htmlFor={`guia-${r.id}`}>Guia de estilo (o Claude segue isto; pode editar)</label>
+                {r.guia_editado && <span className="mb-1.5 text-[12px] text-texto3">Editado por você</span>}
+              </div>
               <textarea id={`guia-${r.id}`} rows={12} value={guia} onChange={(e) => setGuia(e.target.value)} disabled={rodando}
                 className="campo resize-y font-mono text-[13px] leading-[21px]" placeholder="O guia aparece aqui quando a análise terminar." />
+              {r.guia_anterior && (
+                <p className="mt-2 text-[12px] text-texto3">
+                  O texto que você tinha escrito antes da última análise está guardado ({data(r.guia_anterior.quando)}).{' '}
+                  <button className="font-medium text-primario-claro hover:underline" onClick={() => setGuia(r.guia_anterior!.texto)}>Voltar ao guia anterior</button>
+                  {' '}(depois clique em Salvar guia).
+                </p>
+              )}
             </>
           ) : <Esqueleto className="h-40" />}
           <div className="mt-3 flex items-center justify-between">
-            <Botao variante="fantasma" icone={Trash2} className="hover:text-erro" onClick={async () => {
+            <Botao variante="fantasma" icone={Trash2} className="hover:text-erro" disabled={rodando} onClick={async () => {
               if (await confirmar({ titulo: `Apagar “${r.nome}”?`, texto: 'O guia de estilo sai do app. Os lotes já feitos não mudam.', confirmar: 'Apagar', perigo: true })) aoApagar()
             }}>Apagar</Botao>
-            <div className="flex gap-2">
-              <Botao icone={RotateCcw} disabled={rodando} onClick={async () => {
-                try { await api.analisarReferencia(r.id); recarregar() } catch (e) { toast.erro(e) }
-              }}>Analisar de novo</Botao>
-              <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={() => salvar({ guia })}>Salvar guia</Botao>
-            </div>
+            <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={() => salvar({ guia })}>Salvar guia</Botao>
           </div>
         </div>
       )}
     </Cartao>
+  )
+}
+
+function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[]; canal: string; recarregar: () => void; semIA: boolean }) {
+  const toast = useToast()
+  const [indo, setIndo] = useState(false)
+  const rodando = refs.filter(analisando)
+  const parciais = refs.filter((r) => parcial(r) && !analisando(r))
+  if (rodando.length) {
+    return (
+      <Aviso icone={Loader2} className="mb-5" titulo={`Assistindo aos vídeos das referências (${rodando.length} na fila)`}>
+        Uma por vez, em segundo plano. Pode continuar usando o app; deixe o PC ligado até terminar.
+      </Aviso>
+    )
+  }
+  if (!parciais.length) return null
+  return (
+    <Aviso tipo="alerta" icone={Eye} className="mb-5"
+      titulo={`${parciais.length === 1 ? '1 referência está' : `${parciais.length} referências estão`} com o guia parcial (só leram os títulos)`}>
+      O app assiste aos vídeos mais vistos de cada canal, uma referência por vez, e reescreve o guia. Leva uns 15 a 40 minutos por referência: deixe o PC ligado. Usa o Claude uma vez por referência.
+      {semIA && <span className="mt-1 block font-medium text-texto">Precisa do Claude ligado (Configurações › Acesso ao Claude). No modo Sem IA, os guias atuais continuam valendo.</span>}
+      <div className="mt-2.5">
+        <Botao tam="sm" variante="primario" icone={Eye} carregando={indo} disabled={semIA} onClick={async () => {
+          setIndo(true)
+          try {
+            const r = await api.completarReferencias(canal)
+            toast.ok(`${r.n === 1 ? '1 referência entrou' : `${r.n} referências entraram`} na fila.`)
+            recarregar()
+          } catch (e) { toast.erro(e) } finally { setIndo(false) }
+        }}>{parciais.length === 1 ? 'Completar' : `Completar todas (${parciais.length})`}</Botao>
+      </div>
+    </Aviso>
   )
 }
 
@@ -111,6 +225,8 @@ export default function Referencias() {
   const toast = useToast()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()
+  const { config } = useApp()
+  const semIA = config?.acesso_claude === 'offline'
   const canal = q.get('canal') || canais.dados?.padrao || ''
   const nomeCanal = canais.nomeDe(canal)
   const { dados, carregando, setDados, recarregar } = useDados(
@@ -160,6 +276,7 @@ export default function Referencias() {
       </Aviso>
       <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-6">
         <div className="min-w-0 space-y-6">
+          {dados && <AvisoParciais refs={doCanal} canal={canal} recarregar={recarregar} semIA={semIA} />}
           {carregando && !dados && [0, 1].map((i) => <Esqueleto key={i} className="h-24" />)}
           {dados && doCanal.length === 0 && <Vazio icone={Target} titulo="Nenhuma referência neste canal" texto="Cadastre ao lado um canal que sirva de modelo para este criador. O app aprende o ritmo, os ganchos e o estilo das legendas." />}
           {grupos.map(([t, refs]) => (
@@ -167,7 +284,7 @@ export default function Referencias() {
               <h2 className="mb-2 text-[13px] font-semibold text-texto2">{ROTULO_TEMA[t] ?? t} <span className="num font-normal text-texto3">{refs.length}</span></h2>
               <div className="space-y-3">
                 {refs.map((r) => (
-                  <CartaoRef key={r.id} r={r} recarregar={recarregar}
+                  <CartaoRef key={r.id} r={r} recarregar={recarregar} semIA={semIA}
                     aoMudar={(n) => setDados((l) => l?.map((x) => (x.id === n.id ? n : x)))}
                     aoApagar={async () => {
                       try { await api.apagarReferencia(r.id); setDados((l) => l?.filter((x) => x.id !== r.id)) } catch (e) { toast.erro(e) }

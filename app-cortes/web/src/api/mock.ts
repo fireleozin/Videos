@@ -687,19 +687,34 @@ const referencias: Referencia[] = [
   },
   {
     id: 'r2', nome: 'Novelinhas de carro', links: ['https://www.tiktok.com/@exemplonovelinha', 'https://www.tiktok.com/@outroperfil'],
-    ativa: false, resumo: '', guia: '', videos: [],
+    ativa: false, canal: 'alanzoka', resumo: '', guia: '', videos: [],
     status: { etapa: 'analisando', mensagem: 'Baixando amostra (2 de 6 vídeos)', erro: null },
   },
-  ...([
-    ['danilo_meta_financeira', 'Meta financeira e vida de motorista', 'meta_financeira', 'Cortes curtos sobre quanto rendeu o dia, metas e gastos; número na tela logo no começo.'],
-    ['danilo_vlog_pessoal', 'Vlog pessoal (Renato Garcia)', 'vlog_pessoal', 'Vlog do dia a dia com fala direta para a câmera e cortes rápidos nas pausas.'],
-    ['danilo_carros', 'Carros (ACF Performance, Lucas Fontana)', 'carros', 'Detalhes do carro em close, comparação de consumo e manutenção.'],
-  ] as const).map(([id, nome, tema, resumo]) => ({
-    id, nome, links: ['https://youtube.com/@exemplo'], ativa: true, canal: 'danilo', tema, analise_leve: true,
-    observacao: 'Feita só com títulos e durações dos vídeos. Analisar de novo no PC completa com ritmo e quadros.',
-    resumo, guia: `## ${nome}\n- ${resumo}`, videos: [],
-    status: { etapa: 'pronto', mensagem: "Guia inicial (análise leve). Use 'Analisar de novo' para completar no PC.", erro: null },
-  })),
+  {
+    id: 'danilo_meta_financeira', nome: 'Meta financeira e vida de motorista', canal: 'danilo', tema: 'meta_financeira', ativa: true,
+    links: ['https://www.instagram.com/oclandesttino', 'https://youtube.com/@gutomachadooficial', 'https://www.instagram.com/creuzin_driver', 'https://youtube.com/@uber99life'],
+    resumo: 'Número primeiro (R$ com centavos, km, horas), série da meta de R$ 30 mil, cada Short completo sozinho.',
+    guia: '## Gancho\n- O primeiro frame tem um número ou a dúvida.\n\n## Regras objetivas para o editor\n- Todo valor dito vira texto na tela.',
+    videos: [
+      { titulo: 'QUANTO GANHEI EM 12 HORAS DE UBER', duracao_total_s: 732, cortes_por_minuto: 14, palavras_por_minuto: 176 },
+      { titulo: 'Fiz R$ 500 num sábado?', duracao_total_s: 48, cortes_por_minuto: 26, palavras_por_minuto: 190 },
+    ],
+    assistidos: 6, tentados: 9, completo: true, analisado: Date.now() / 1000 - 3600, bloqueados: [{ site: 'Instagram', motivo: 'pede login' }],
+    status: { etapa: 'pronto', mensagem: '6 vídeos assistidos', erro: null },
+  },
+  {
+    id: 'danilo_vlog_pessoal', nome: 'Vlog pessoal (Renato Garcia)', canal: 'danilo', tema: 'vlog_pessoal', ativa: true,
+    links: ['https://youtube.com/@renatogarciayoutuber'], resumo: 'Vlog pessoal e emocional: viagens, conquistas, carro; história com começo, meio e fim.',
+    guia: '## Vlog pessoal\n- História com começo, meio e fim.', videos: [], analise_leve: true, titulos_lidos: 54, completo: false,
+    status: { etapa: 'pronto', mensagem: 'Feito só com os títulos dos vídeos', erro: null },
+  },
+  {
+    id: 'danilo_carros', nome: 'Carros (ACF Performance, Lucas Fontana)', canal: 'danilo', tema: 'carros', ativa: false,
+    links: ['https://www.youtube.com/@acfperformance', 'https://www.youtube.com/@LucasFontanaAS'],
+    resumo: 'Conteúdo de carro: cada Short completo (teaser rende pouco); tutoriais do próprio Danilo já foram os mais vistos.',
+    guia: '## Carros\n- Detalhe do carro em close.', videos: [], analise_leve: true, titulos_lidos: 38, completo: false, analisado: Date.now() / 1000 - 9 * 3600,
+    status: { etapa: 'pronto', mensagem: 'Feito só com os títulos dos vídeos', erro: null },
+  },
   {
     id: 'alan_cortes', nome: 'Cortes de live de games', links: ['https://youtube.com/@exemplocortes'], ativa: true, canal: 'alanzoka', tema: '',
     resumo: 'Reação exagerada primeiro, contexto depois; legendas em caixa alta.', guia: '## Cortes de live\n- Reação primeiro.', videos: [],
@@ -1005,6 +1020,15 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     referencias.push({ id, nome: b.nome, links: b.links, canal: b.canal ?? 'danilo', tema: b.tema ?? '', ativa: true, guia: '', resumo: '', videos: [],
       status: { etapa: 'analisando', mensagem: 'Na fila para análise', erro: null } })
     return { id }
+  }
+  if (rota === '/api/referencias/completar') {
+    const alvo = referencias.filter((x) => x.canal === (params.get('canal') || 'danilo') && !x.completo)
+    alvo.forEach((x, k) => {
+      x.status = k === 0
+        ? { etapa: 'analisando', mensagem: `Assistindo vídeo 2 de 6 · ${x.links[0]?.split('/').pop() ?? ''}`, erro: null, atual: 2, total: 6, posicao_fila: 0 }
+        : { etapa: 'na_fila', mensagem: 'Na fila', erro: null, posicao_fila: k }
+    })
+    return { ok: true, n: alvo.length }
   }
   if ((r = m(/^\/api\/referencias\/([^/]+)(\/analisar)?$/))) {
     const i = referencias.findIndex((x) => x.id === r![1])

@@ -1190,9 +1190,20 @@ def _ref_para_ui(r: dict, fila: list | None = None, vivo: bool | None = None) ->
             "status": {"etapa": "pronto" if etapa == "pronta" else etapa, "mensagem": st.get("mensagem", ""),
                        "erro": erro_st, "atual": st.get("atual") or 0, "total": st.get("total") or 0,
                        "posicao_fila": fila.index(r["id"]) if r["id"] in fila else None},
-            "assistidos": int(r.get("assistidos") or 0), "analisado": r.get("analisado") or r.get("criado"),
+            "assistidos": int(r.get("assistidos") or 0), "tentados": int(r.get("tentados") or 0),
+            "completo": bool(r.get("guia")) and not r.get("analise_leve")
+                        and int(r.get("assistidos") or 0) >= min(4, max(int(r.get("tentados") or 0), 1)),
+            "titulos_lidos": len(r.get("videos") or []) if r.get("analise_leve") else 0,
+            "analisado": r.get("analisado") or r.get("criado"),
             "bloqueados": r.get("bloqueados") or [], "guia_editado": bool(r.get("guia_editado")),
             "guia_anterior": anterior}
+
+
+def _precisa_claude():
+    """No modo Sem IA o guia viraria só números (pior que o atual): assistir aos vídeos precisa do Claude."""
+    if config.carregar().get("acesso_claude", "assinatura") == "offline":
+        erro(409, "Para assistir aos vídeos e escrever o guia, o Claude precisa estar ligado "
+                  "(Configurações › Acesso ao Claude). No modo Sem IA o guia atual continua valendo.")
 
 
 @app.get("/api/referencias")
@@ -1204,8 +1215,9 @@ def listar_referencias(canal: str = ""):
 @app.post("/api/referencias/completar", status_code=202)
 def completar_referencias(canal: str = ""):
     """Põe na fila todas as referências do canal com guia incompleto (só títulos), uma por vez."""
+    _precisa_claude()
     ids = [r["id"] for r in referencias.listar() if (not canal or r.get("canal", "danilo") == canal)
-           and (r.get("analise_leve") or not r.get("guia"))]
+           and not _ref_para_ui(r)["completo"]]
     for rid in ids:
         referencias._status(rid, "na_fila", "Na fila para assistir aos vídeos")
         referencias.iniciar_em_segundo_plano(rid)
@@ -1275,6 +1287,7 @@ async def editar_referencia(rid: str, request: Request):
 @app.post("/api/referencias/{rid}/analisar", status_code=202)
 def analisar_referencia(rid: str):
     _ref(rid)
+    _precisa_claude()
     referencias._status(rid, "na_fila", "Na fila para assistir aos vídeos")
     referencias.iniciar_em_segundo_plano(rid)
     return {"ok": True}

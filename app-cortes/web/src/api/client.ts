@@ -185,6 +185,7 @@ export const api = {
     pedir<{ id: string }>('POST', '/api/referencias', { nome, links, canal, tema: tema ?? '' }),
   editarReferencia: (id: string, d: { guia?: string; ativa?: boolean }) =>
     pedir<unknown>('PUT', `/api/referencias/${encodeURIComponent(id)}`, d),
+  completarReferencias: (canal: string) => pedir<{ ok: boolean; n: number }>('POST', `/api/referencias/completar?canal=${encodeURIComponent(canal)}`),
   analisarReferencia: (id: string) => pedir<unknown>('POST', `/api/referencias/${encodeURIComponent(id)}/analisar`),
   apagarReferencia: (id: string) => pedir<unknown>('DELETE', `/api/referencias/${encodeURIComponent(id)}`),
 }

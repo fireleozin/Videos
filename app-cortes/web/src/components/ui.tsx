@@ -139,23 +139,36 @@ export function Selecao({ className, children, ...p }: SelectHTMLAttributes<HTML
   )
 }
 
-export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, compacto }:
-  { ligado: boolean; mudar: (v: boolean) => void; rotulo?: ReactNode; descricao?: ReactNode; desativado?: boolean; compacto?: boolean }) {
+export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, compacto, estados, ariaLabel }:
+  { ligado: boolean; mudar: (v: boolean) => void; rotulo?: ReactNode; descricao?: ReactNode; desativado?: boolean; compacto?: boolean
+    /** texto do estado ao lado da chave, ex.: { ligado: 'Usando nos lotes', desligado: 'Não usar' } */
+    estados?: { ligado: string; desligado: string }; ariaLabel?: string }) {
+  // ligada: preenchida com a cor do tema e a bolinha escura; desligada: cinza com a bolinha apagada
   const botao = (
     <button
       type="button"
       role="switch"
       aria-checked={ligado}
+      aria-label={ariaLabel}
       disabled={desativado}
       onClick={() => mudar(!ligado)}
       className={cx(
-        'relative inline-flex h-[22px] w-[38px] shrink-0 items-center rounded-full border transition-colors disabled:opacity-50',
-        ligado ? 'border-primario-borda bg-primario' : 'border-linha2 bg-painel3',
+        'relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
+        ligado ? 'border-primario bg-primario' : 'border-linha2 bg-painel3',
       )}
     >
-      <span className={cx('h-4 w-4 rounded-full bg-white shadow transition-transform', ligado ? 'translate-x-[18px]' : 'translate-x-[2px]')} />
+      <span className={cx('h-[18px] w-[18px] rounded-full shadow transition-transform',
+        ligado ? 'translate-x-[20px] bg-primario-texto' : 'translate-x-[2px] bg-texto3')} />
     </button>
   )
+  if (estados && !rotulo) {
+    return (
+      <label className="inline-flex cursor-pointer items-center gap-2">
+        <span className={cx('text-[13px] font-medium', ligado ? 'text-primario-claro' : 'text-texto3')}>{ligado ? estados.ligado : estados.desligado}</span>
+        {botao}
+      </label>
+    )
+  }
   if (!rotulo) return botao
   return (
     <label className={cx('flex cursor-pointer items-start justify-between gap-4', compacto ? 'py-1' : 'py-2')}>

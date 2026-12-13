@@ -562,7 +562,19 @@ export interface Referencia {
   guia: string
   resumo: string
   videos: VideoReferencia[]
-  status: { etapa: string; mensagem: string; erro: string | null }
+  status: { etapa: string; mensagem: string; erro: string | null; atual?: number; total?: number; posicao_fila?: number | null }
+  /** vídeos que o app baixou e assistiu na última análise / quantos tentou */
+  assistidos?: number
+  tentados?: number
+  /** guia feito assistindo aos vídeos (4 ou mais, ou todos os que havia) */
+  completo?: boolean
+  /** na análise só com títulos: quantos títulos foram lidos */
+  titulos_lidos?: number
+  analisado?: number
+  /** sites que recusaram o download (ex.: Instagram pedindo login) */
+  bloqueados?: { site: string; motivo: string }[]
+  guia_editado?: boolean
+  guia_anterior?: { texto: string; quando: number } | null
 }
 
 // ------------------------------------------------------------------ Atualização do app

@@ -131,7 +131,28 @@ def retomar_fila() -> None:
         iniciar_em_segundo_plano(fila[0])
 
 
+def _preparar_processo_da_fila() -> None:
+    """Prioridade baixa (não atrapalha um lote rodando) e o Windows não dorme enquanto a fila anda."""
+    try:
+        import psutil
+        p = psutil.Process()
+        p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else 10)
+    except Exception:
+        pass
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)   # CONTINUOUS | SYSTEM_REQUIRED
+        except Exception:
+            pass
+
+
+class ErroClaude(RuntimeError):
+    """O Claude não respondeu (limite da assinatura, sem login, sem crédito): a fila inteira para."""
+
+
 def trabalhar_fila() -> None:
+    _preparar_processo_da_fila()
     while True:
         with config.trava(PASTA / "fila"):
             fila = _ler_fila()
@@ -145,8 +166,25 @@ def trabalhar_fila() -> None:
         except Exception as e:
             print(traceback.format_exc(), flush=True)
             _status(rid, "erro", "Erro na análise da referência", str(e))
+            if isinstance(e, ErroClaude):                          # problema no Claude: para a fila inteira
+                with config.trava(PASTA / "fila"):
+                    resto = [x for x in _ler_fila() if x != rid]
+                    config.gravar_atomico(FILA, json.dumps([]))
+                for outro in resto:
+                    _status(outro, "erro", "Fila parada", "A fila parou porque o Claude não respondeu (veja a "
+                            "primeira referência com erro). Clique em Tentar de novo quando ele voltar.")
+                TRAVA_FILA.unlink(missing_ok=True)
+                return
         finally:
-            shutil.rmtree(PASTA / rid / "videos", ignore_errors=True)     # não faz sentido guardar os vídeos
+            st = {}
+            try:
+                st = json.loads((PASTA / rid / "status.json").read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+            if st.get("etapa") == "pronto":       # deu certo: os vídeos não servem mais (ficam os quadros e as medidas)
+                for f in (PASTA / rid / "videos").glob("*"):
+                    if f.suffix.lower() in (".mp4", ".webm", ".mkv", ".part", ".m4a") or ".part" in f.name:
+                        f.unlink(missing_ok=True)
             with config.trava(PASTA / "fila"):
                 config.gravar_atomico(FILA, json.dumps([x for x in _ler_fila() if x != rid]))
 
@@ -308,9 +346,8 @@ def analisar(rid: str) -> None:
                      "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u], timeout=300)
             if r.returncode != 0 or not arq.exists():
                 erro_txt = (r.stderr or b"").decode("utf-8", "replace").lower()
-                if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "rate-limit",
-                                               "private", "tempo esgotado")):
-                    bloqueados[site] = "pede login" if "tempo esgotado" not in erro_txt else "não respondeu"
+                if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "rate-limit", "private")):
+                    bloqueados[site] = "pede login"      # (tempo esgotado num vídeo não bloqueia o site inteiro)
                 continue
         inf = midia.info(str(arq))
         tr = transcrever.transcrever(str(arq), cfg_rapido)
@@ -355,7 +392,12 @@ def analisar(rid: str) -> None:
     blocos.append({"type": "text", "text": "Escreva o guia de estilo a partir desses vídeos."})
     from .selecionar import SemIA
     try:
-        res = chamar_claude(cfg, ANALISTA, blocos, SCHEMA_GUIA)
+        try:
+            res = chamar_claude(cfg, ANALISTA, blocos, SCHEMA_GUIA)
+        except SemIA:
+            raise
+        except Exception as e:
+            raise ErroClaude(f"O Claude não respondeu: {e}") from e
     except SemIA:   # modo sem IA: guia só com os números medidos
         cpm = [v["cortes_por_minuto"] for v in resumo_videos if v.get("cortes_por_minuto") is not None]
         ppm = [v["palavras_por_minuto"] for v in resumo_videos if v.get("palavras_por_minuto")]
@@ -382,7 +424,7 @@ def analisar(rid: str) -> None:
     if ref.get("guia_editado") and ref.get("guia"):      # nunca perde o texto que a usuária escreveu
         ref["guia_anterior"] = {"texto": ref["guia"], "quando": time.time()}
     ref.update({"guia": res["guia"], "resumo": res["resumo"], "videos": resumo_videos, "analisado": time.time(),
-                "analise_leve": assistidos == 0, "assistidos": assistidos, "guia_editado": False,
+                "analise_leve": assistidos == 0, "assistidos": assistidos, "tentados": len(urls), "guia_editado": False,
                 "bloqueados": [{"site": k, "motivo": v} for k, v in bloqueados.items()]})
     salvar(ref)
     msg = (f"{assistidos} vídeo{'s' if assistidos != 1 else ''} assistido{'s' if assistidos != 1 else ''}"
