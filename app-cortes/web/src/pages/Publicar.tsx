@@ -39,13 +39,22 @@ export default function Publicar() {
   const pendentes = useMemo(() => {
     const sel = (c: CorteBiblioteca) => c.lote === q.get('lote') && c.item_id === q.get('item')
     const l = (dados ?? []).filter((c) => (!completo(c) && (verDescartados || !c.descartado)) || sel(c))
-    return l.sort((a, b) => diaDe(b).localeCompare(diaDe(a)) || (a.horario || '99').localeCompare(b.horario || '99') || b.criado - a.criado)
+    // Hoje → Amanhã → dias seguintes; os dias que já passaram vão por último (Atrasados), do mais recente ao mais antigo
+    const hoje = diaISO()
+    return l.sort((a, b) => {
+      const da = diaDe(a), db = diaDe(b)
+      const pa = da < hoje ? 1 : 0, pb = db < hoje ? 1 : 0
+      if (pa !== pb) return pa - pb
+      const porDia = pa ? db.localeCompare(da) : da.localeCompare(db)
+      return porDia || (a.horario || '99').localeCompare(b.horario || '99') || b.criado - a.criado
+    })
   }, [dados, q, config, verDescartados]) // eslint-disable-line react-hooks/exhaustive-deps
   const nDescartados = (dados ?? []).filter((c) => c.descartado && !completo(c)).length
   const grupos = useMemo(() => {
     const g: { dia: string; itens: CorteBiblioteca[] }[] = []
+    const hoje = diaISO()
     for (const c of pendentes) {
-      const d = diaDe(c)
+      const d = diaDe(c) < hoje ? 'atrasados' : diaDe(c)
       if (g[g.length - 1]?.dia === d) g[g.length - 1].itens.push(c)
       else g.push({ dia: d, itens: [c] })
     }
@@ -56,7 +65,9 @@ export default function Publicar() {
     const hoje = diaISO()
     const agora = agoraHHMM()
     const doDia = pendentes.filter((c) => diaDe(c) === hoje && !c.descartado)
-    return doDia.find((c) => (c.horario || '99') >= agora) ?? doDia[0] ?? pendentes.find((c) => !c.descartado) ?? pendentes[0]
+    return doDia.find((c) => (c.horario || '99') >= agora)
+      ?? pendentes.find((c) => !c.descartado && situacaoHorario(diaDe(c), c.horario) === 'futuro')
+      ?? pendentes.find((c) => !c.descartado) ?? pendentes[0]
   }, [pendentes]) // eslint-disable-line react-hooks/exhaustive-deps
   const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item')) ?? pelaHora
 
@@ -153,7 +164,7 @@ export default function Publicar() {
             <div className="max-h-[680px] overflow-y-auto">
               {grupos.map((g) => (
                 <div key={g.dia}>
-                  <div className="sticky top-0 z-10 border-b border-linha bg-painel2/95 px-4 py-1.5 text-[12px] font-semibold text-texto2 backdrop-blur">{diaMaiusculo(g.dia)}</div>
+                  <div className="sticky top-0 z-10 border-b border-linha bg-painel2/95 px-4 py-1.5 text-[12px] font-semibold text-texto2 backdrop-blur">{g.dia === 'atrasados' ? 'Atrasados' : diaMaiusculo(g.dia)}</div>
                   <ul className="divide-y divide-linha">
                     {g.itens.map((c) => {
                       const ativo = chave(c) === chave(atual)

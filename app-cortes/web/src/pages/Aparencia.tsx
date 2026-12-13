@@ -184,7 +184,7 @@ export default function AparenciaPagina() {
                 <div className="flex items-center gap-5">
                   <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />
-                      : <span className="flex h-full w-full items-center justify-center text-[28px] font-bold text-white">{(a.identidade.nome || 'S').slice(0, 1)}</span>}
+                      : <span className="flex h-full w-full items-center justify-center text-[28px] font-bold text-primario-texto">{(a.identidade.nome || 'S').slice(0, 1)}</span>}
                     {enviandoAvatar && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin" /></span>}
                   </div>
                   <div>

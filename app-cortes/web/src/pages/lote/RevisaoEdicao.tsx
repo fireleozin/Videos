@@ -156,7 +156,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                 className={cx('flex w-full items-start gap-2.5 rounded-lg border px-3 py-2 text-left text-[13px] transition-colors',
                   e.titulo === t ? 'border-primario-borda bg-primario-fundo text-texto' : 'border-linha bg-painel2/40 text-texto2 hover:border-linha2')}>
                 <span className={cx('mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border', e.titulo === t ? 'border-primario-borda bg-primario' : 'border-linha2')}>
-                  {e.titulo === t && <Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} />}
+                  {e.titulo === t && <Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} />}
                 </span>
                 {t}
               </button>

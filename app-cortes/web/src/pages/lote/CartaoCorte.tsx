@@ -242,7 +242,7 @@ export const CartaoCorte = memo(function CartaoCorte({
                     c.aprovado ? 'border-primario-borda/50 bg-primario-fundo text-texto' : 'border-linha text-texto3 hover:border-linha2 hover:text-texto2')}>
                   <span className={cx('flex h-[20px] w-[20px] items-center justify-center rounded-md border-2',
                     c.aprovado ? 'border-primario-borda bg-primario' : 'border-linha2')}>
-                    {c.aprovado && <Check className="h-3 w-3 text-white" strokeWidth={3.4} />}
+                    {c.aprovado && <Check className="h-3 w-3 text-primario-texto" strokeWidth={3.4} />}
                   </span>
                   {c.aprovado ? 'Vai virar vídeo' : 'Não vai virar vídeo'}
                 </button>
@@ -252,7 +252,7 @@ export const CartaoCorte = memo(function CartaoCorte({
                   <Play className="h-3 w-3" />{t0 ? `${videos.length > 1 ? `Vídeo ${videos.findIndex((v) => v.id === t0.video) + 1} · ` : ''}${mmss2(t0.inicio)}–${mmss2(tN.fim)}` : '—'}
                 </button>
                 {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3">{c.trechos.length} trechos</span>}
-                {ehLongo && <Selo cor="violeta" titulo="Passa de 1 minuto com a tela final (monetização do TikTok)">+1 min</Selo>}
+                {ehLongo && <Selo cor="verde" titulo="Passa de 1 minuto (monetização do TikTok)">+1 min</Selo>}
                 {longoCurto && <Selo cor="amarelo" icone={AlertTriangle} titulo={`Era para passar de 1 minuto, mas o conteúdo tem ${mmss(c.duracao_estimada)} depois de tirar as pausas. Precisa de ${mmss(longoMin)}. Aumente o fim do trecho em “Mais ajustes”.`}>{mmss(c.duracao_estimada)} · precisa de {mmss(longoMin)}</Selo>}
                 {cr && cr.cor !== 'verde' && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
               </div>
