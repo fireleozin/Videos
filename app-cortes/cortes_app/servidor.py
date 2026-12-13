@@ -550,7 +550,7 @@ _trava_pasta = threading.Lock()
 
 
 @app.post("/api/escolher_pasta")
-def escolher_pasta():
+def escolher_pasta(para: str = ""):
     """Abre a janela do Windows para escolher uma pasta e devolve o caminho (ou vazio se cancelar)."""
     if not _trava_pasta.acquire(blocking=False):
         erro(409, "A janela de escolher pasta já está aberta (veja na barra de tarefas).")
@@ -566,7 +566,8 @@ def escolher_pasta():
         raiz.lift()
         raiz.focus_force()
         ultima = config.carregar().get("ultima_pasta") or ""
-        pasta = filedialog.askdirectory(parent=raiz, title="Escolha a pasta com os vídeos",
+        titulo = "Escolha onde salvar os vídeos baixados" if para == "downloads" else "Escolha a pasta com os vídeos"
+        pasta = filedialog.askdirectory(parent=raiz, title=titulo,
                                         initialdir=ultima if ultima and Path(ultima).exists() else None)
         raiz.destroy()
     except Exception as e:
@@ -579,6 +580,8 @@ def escolher_pasta():
     cfg = config.carregar()
     cfg["ultima_pasta"] = str(Path(pasta).parent)
     config.salvar(cfg)
+    if para == "downloads":
+        return {"caminho": pasta, "videos": 0}
     arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO]
     segundos = 0.0
     for x in arquivos[:200]:          # duração total (para estimar o custo da IA)
@@ -971,7 +974,8 @@ def _downloads_lista() -> list:
 
 def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
     d = _dl_estado[did]
-    destino = config.DADOS / "downloads" / did
+    destino = Path(d["pasta"]) if d.get("pasta") else config.DADOS / "downloads" / did
+    (config.DADOS / "downloads" / did).mkdir(parents=True, exist_ok=True)   # miniatura fica sempre no app
 
     def prog(p, linha):
         m_vel = re.search(r"at\s+([\d.]+\s*\w+/s)", linha)
@@ -987,7 +991,7 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog)
         arq = arqs[0]
         inf = midia.info(arq)
-        mini = Path(arq).with_suffix(".jpg")
+        mini = config.DADOS / "downloads" / did / "miniatura.jpg"   # nunca suja a pasta da usuária
         try:
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{min(5, inf.duracao / 2):.1f}", "-i", arq,
                          "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(mini)])
@@ -1016,16 +1020,41 @@ def downloads():
     return _downloads_lista()
 
 
+def _pasta_downloads_valida(pasta: str) -> str:
+    """Pasta escolhida pela usuária para os downloads ("" = pasta do app). Regra 0: se o app está fora do C:,
+    nada de downloads no C:. A escolha fica lembrada na configuração."""
+    if pasta:
+        p = Path(pasta)
+        if not p.is_absolute():
+            erro(400, "Escolha a pasta pelo botão (precisa ser um caminho completo, como D:\\Videos).")
+        unidade_app = os.path.splitdrive(str(config.BASE.resolve()))[0].upper()
+        unidade = os.path.splitdrive(str(p))[0].upper()
+        if os.name == "nt" and unidade == "C:" and unidade_app != "C:":
+            erro(400, "Essa pasta fica no disco C:, e o app está configurado para não gravar nada lá. "
+                      "Escolha uma pasta no D: (ou em outro disco).")
+        try:
+            p.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            erro(400, f"Não consegui usar essa pasta ({e}).")
+        pasta = str(p)
+    cfg = config.carregar()
+    if cfg.get("pasta_downloads", "") != pasta:
+        cfg["pasta_downloads"] = pasta
+        config.salvar(cfg)
+    return pasta
+
+
 @app.post("/api/downloads")
 async def novo_download(request: Request):
     d = await request.json()
     url = (d.get("url") or "").strip()
     if not re.match(r"https?://", url):
         erro(400, "Cole um link começando com http:// ou https://")
+    pasta = _pasta_downloads_valida((d.get("pasta") or "").strip())
     did = uuid.uuid4().hex[:10]
     with _dl_trava:
         _dl_carregar()
-        _dl_estado[did] = {"id": did, "url": url, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
+        _dl_estado[did] = {"id": did, "url": url, "pasta": pasta, "plataforma": _plataforma(url), "titulo": url, "progresso": 0.0,
                            "velocidade": None, "eta": None, "estado": "na_fila", "erro": None, "arquivo": None,
                            "duracao": None, "miniatura_url": None, "criado": time.time(), "lote": None}
         _dl_salvar()
@@ -1039,7 +1068,9 @@ def miniatura_download(did: str):
     d = next((x for x in _downloads_lista() if x["id"] == did), None)
     if not d or not d.get("arquivo"):
         erro(404, "Sem miniatura.")
-    jpg = Path(d["arquivo"]).with_suffix(".jpg")
+    jpg = config.DADOS / "downloads" / did / "miniatura.jpg"
+    if not jpg.exists():
+        jpg = Path(d["arquivo"]).with_suffix(".jpg")      # downloads antigos
     if not jpg.exists():
         erro(404, "Sem miniatura.")
     return FileResponse(jpg)
@@ -1058,8 +1089,10 @@ def apagar_download(did: str):
         _dl_salvar()
     usado = any(did in json.dumps(pipeline.ler(p.parent.name, "lote.json", {}) or {})
                 for p in config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else False
-    if not usado:   # só apaga o arquivo se nenhum lote estiver usando
+    if not usado and not d.get("pasta"):   # só apaga se nenhum lote usa; pasta da usuária nunca é apagada
         shutil.rmtree(config.DADOS / "downloads" / did, ignore_errors=True)
+    elif d.get("pasta"):
+        shutil.rmtree(config.DADOS / "downloads" / did, ignore_errors=True)   # só a miniatura
     return {"ok": True}
 
 

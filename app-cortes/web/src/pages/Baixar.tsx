@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ClipboardPaste, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { AlertTriangle, ClipboardPaste, FolderOpen, HardDrive, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -23,7 +23,25 @@ export default function Baixar() {
   const [enviando, setEnviando] = useState<'nada' | 'criar_lote' | null>(null)
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
     (d) => (d?.some((x) => x.estado === 'baixando' || x.estado === 'na_fila') ? 1500 : 10000))
+  const [pasta, setPasta] = useState('')
+  const [diasLimpeza, setDiasLimpeza] = useState(3)
+  const [escolhendo, setEscolhendo] = useState(false)
+  useEffect(() => {
+    api.config().then((c) => { setPasta(c.pasta_downloads ?? ''); setDiasLimpeza(c.limpeza_dias) }).catch(() => {})
+  }, [])
   const plataforma = detectarPlataforma(url)
+
+  async function escolherPasta() {
+    setEscolhendo(true)
+    try {
+      const r = await api.escolherPasta('downloads')
+      if (r.caminho) setPasta(r.caminho)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setEscolhendo(false)
+    }
+  }
   const P = plataforma ? PLATAFORMA[plataforma] : null
 
   async function colar() {
@@ -39,7 +57,7 @@ export default function Baixar() {
     if (!plataforma) return
     setEnviando(depois)
     try {
-      await api.baixar({ url: url.trim(), qualidade, depois, modo: 'cortes' })
+      await api.baixar({ url: url.trim(), qualidade, depois, modo: 'cortes', pasta })
       setUrl('')
       toast.ok(depois === 'criar_lote' ? 'Download na fila. Quando terminar, o lote começa sozinho.' : 'Download na fila.')
       recarregar()
@@ -99,6 +117,20 @@ export default function Baixar() {
           <div className="ml-auto flex gap-2">
             <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}>Apenas baixar</Botao>
             <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'criar_lote'} onClick={() => baixar('criar_lote')}>Baixar e criar cortes</Botao>
+          </div>
+        </div>
+        <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
+          <HardDrive className="h-4 w-4 shrink-0 text-texto3" />
+          <div className="min-w-0 flex-1">
+            <div className="text-[13px] text-texto3">Salvar em</div>
+            {pasta
+              ? <div className="truncate text-[14px] font-medium" title={pasta}>{pasta}</div>
+              : <div className="text-[14px] font-medium">Pasta do app <span className="font-normal text-texto3">· apagada sozinha depois de {diasLimpeza} dias se não virar lote</span></div>}
+            {pasta && <div className="text-[12px] text-texto3">Sua pasta: a limpeza automática nunca apaga nada aqui.</div>}
+          </div>
+          <div className="flex gap-2">
+            {pasta && <Botao onClick={() => setPasta('')}>Usar a pasta do app</Botao>}
+            <Botao icone={FolderOpen} carregando={escolhendo} onClick={escolherPasta}>{pasta ? 'Trocar pasta' : 'Escolher pasta…'}</Botao>
           </div>
         </div>
         <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">

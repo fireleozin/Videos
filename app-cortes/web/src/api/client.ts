@@ -154,7 +154,8 @@ export const api = {
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
-  escolherPasta: () => pedir<{ caminho: string; videos: number; minutos?: number }>('POST', '/api/escolher_pasta'),
+  escolherPasta: (para?: 'downloads') =>
+    pedir<{ caminho: string; videos: number; minutos?: number }>('POST', `/api/escolher_pasta${para ? `?para=${para}` : ''}`),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
   editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>
     pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),

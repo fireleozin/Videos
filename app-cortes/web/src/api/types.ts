@@ -97,6 +97,8 @@ export interface Config {
   /** Limpeza automática: apaga os originais baixados/juntados/enviados N dias depois do lote ficar pronto. */
   limpeza_ativa: boolean
   limpeza_dias: number
+  /** onde a aba Baixar mídia salva ("" = pasta do app, com limpeza automática) */
+  pasta_downloads?: string
   /** Tema de cores da interface. */
   tema_interface?: 'faixa' | 'painel' | 'grafite'
   /** Teto de gasto com IA por mês, em US$ (0 = sem teto). Ao chegar nele, o app usa o modo Sem IA. */
@@ -491,6 +493,8 @@ export interface NovoDownload {
   qualidade: '1080p' | '720p' | 'melhor'
   depois: 'nada' | 'criar_lote'
   modo?: Modo
+  /** pasta onde salvar ("" = pasta do app, que entra na limpeza automática) */
+  pasta?: string
 }
 
 export interface Download {

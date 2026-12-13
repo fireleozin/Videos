@@ -201,7 +201,8 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     novos = [p for p in set(destino.rglob("*")) - antes
              if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name]
     if not novos:
-        raise RuntimeError(f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
+        raise RuntimeError(f"Nenhum vídeo novo veio de {link}. O link é público (qualquer pessoa com o link)? "
+                           "Se os vídeos já estavam nessa pasta, use a pasta direto no Estúdio.")
     return sorted(str(p) for p in novos)
 
 

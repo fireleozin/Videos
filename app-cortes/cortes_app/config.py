@@ -21,6 +21,7 @@ PADRAO = {
     "acesso_claude": "assinatura",         # assinatura (Claude Code no PC) | api (chave) | offline (sem IA)
     "claude_code_caminho": "",             # vazio = procura em <pasta do app>\\ferramentas\\claude e no PATH
     "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre
+    "pasta_downloads": "",                 # onde a aba "Baixar mídia" salva ("" = pasta do app, com limpeza)
     "anthropic_api_key": "",
     "modelo_claude": "claude-opus-5-5",   # melhor qualidade; "claude-sonnet-5-5" equilíbrio; "claude-haiku-5-5" econômico
     "esforco": "medium",
