@@ -48,11 +48,29 @@ usa o app; fechar essa janela fecha o app.
 **Horários:** 09h, 12h, 15h, 18h e 21h. Os cortes mais fortes e os longos vão para 18h e 21h.
 Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
 
+## Canais (cada um com suas regras e referências)
+- O app vem com o canal **"Danilo (motorista de app)"**, já com as regras e 3 guias de referência dele:
+  meta financeira, vlog pessoal e carros.
+- Para cortar vídeos de outro criador, crie um canal novo em Configurações → Canais. As regras e as referências do
+  Danilo **nunca** valem para outro canal.
+- No Estúdio, escolha o canal antes de analisar.
+
+## Baixar vídeo pelo link
+- Cole o link em **Baixar mídia** (ou no Estúdio). Funciona com YouTube, TikTok, Instagram, Twitch, Kick e Google Drive.
+- O baixador se atualiza sozinho uma vez por dia (o YouTube muda sempre).
+- Se o site pedir login ("confirme que não é um robô", Instagram): em Configurações → Downloads, escolha o navegador
+  em que você está logada (Edge, Chrome ou Firefox) e tente de novo.
+- Sempre que der, prefira o **arquivo original** (cartão da GoPro, celular): o vídeo do YouTube é recomprimido e tem
+  menos qualidade.
+
 ## Sobre o Claude no app
 - **Assinatura (padrão):** usa o Claude Code instalado em `D:\CortesApp\ferramentas\claude`, logado na sua conta.
   - Gasta do mesmo limite de uso que você tem no chat.
   - Se o limite acabar no meio de um lote, o app faz as sugestões no modo sem IA e avisa.
 - **Chave da API:** só se quiser. Fica em Configurações → Acesso ao Claude, e é cobrada à parte no console.anthropic.com.
+  - Você escolhe o modelo, e o app mostra o custo estimado por lote. Para um dia de ~36 min de gravação, fica em
+    uns US$ 0,35 no Opus (melhor), US$ 0,18 no Sonnet e US$ 0,01 no Haiku (econômico: com US$ 10, dá centenas de lotes).
+  - O app mostra quanto já gastou no mês e aceita um teto: ao chegar nele, passa sozinho para o modo Sem IA.
 - **Sem IA:** funciona sem internet. As sugestões são mais simples, mas o resto do app é igual.
 
 ## Dicas de gravação (GoPro HERO8 Black)
@@ -60,7 +78,19 @@ Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
 - **4K a 30 fps** está ótimo. O app reduz para 1080p no final.
 - Evite música alta tocando no carro: dá problema de direitos autorais (strike).
 
+## Privacidade
+- Endereços e nomes de passageiros ditos pela voz do app de corrida ("desembarque de Fulano") viram ••• na legenda
+  e ficam sem som. Dá para desligar em Configurações → Edição.
+- O desfoque de rostos de passageiros liga e desliga em cada corte.
+
+## Limpeza automática do disco
+- O app apaga sozinho os vídeos originais que ele mesmo baixou ou juntou, alguns dias depois do lote ficar pronto
+  (padrão: 3 dias; dá para mudar ou desligar).
+- Nunca apaga os vídeos prontos, as pastas do seu PC nem as cópias do cartão SD.
+
 ## Aparência e identidade do canal
+- **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
+  Configurações.
 - Em **Aparência** você escolhe:
   - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
   - o selo do canal (foto, nome e @), a marca-d'água e os memes (emojis de reação e zoom nos cortes).

@@ -398,9 +398,12 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
 
 
 def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> tuple:
-    """Centro do emoji: ao lado do rosto, na altura dos olhos, sem cobrir a cara."""
+    """Centro do emoji: ao lado do rosto (ou acima da cabeça, se o rosto ocupar a largura toda), sem cobrir a
+    cara. Acima da cabeça só depois do gancho (que fica no topo nos primeiros segundos)."""
     if oh > ow:
         cand = [(0.80, 0.36), (0.20, 0.36), (0.80, 0.46), (0.20, 0.46), (0.80, 0.27), (0.20, 0.27)]
+        if tm >= 6.5:
+            cand += [(0.78, 0.20), (0.22, 0.20)]
     else:
         cand = [(0.80, 0.18), (0.20, 0.18), (0.80, 0.50), (0.20, 0.50)]
     k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tm + 1e-6), default=0)
@@ -409,11 +412,14 @@ def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> 
     except Exception:
         zonas = []
     m = lado / 2
-    for cx, cy in cand:
-        x, y = cx * ow, cy * oh
-        if all(not (x - m < zx1 and zx0 < x + m and y - m < zy1 and zy0 < y + m) for zx0, zx1, zy0, zy1 in zonas):
-            return int(x), int(y)
-    return int(cand[0][0] * ow), int(cand[0][1] * oh)
+
+    def sobreposicao(c):
+        x, y = c[0] * ow, c[1] * oh
+        return sum(max(0.0, min(x + m, zx1) - max(x - m, zx0)) * max(0.0, min(y + m, zy1) - max(y - m, zy0))
+                   for zx0, zx1, zy0, zy1 in zonas)
+
+    melhor = min(cand, key=sobreposicao)   # min() fica com o primeiro em caso de empate (a ordem é a preferência)
+    return int(melhor[0] * ow), int(melhor[1] * oh)
 
 
 def _trocar_arquivo(novo: Path, destino: Path) -> Path:
