@@ -119,7 +119,7 @@ const aparenciaPadrao: Aparencia = {
   },
   legenda: {
     fonte: 'Inter Black', cor: '#FFFFFF', cor_destaque: '#FFE14D', tamanho_pct: 100, contorno: true,
-    pos_y_pct: 70, max_palavras: 3,
+    pos_y_pct: 68, max_palavras: 3,
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
@@ -336,7 +336,7 @@ const lotes: LoteMock[] = [
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
-    formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Transcrevendo GH010150.MP4 (3 partes juntadas) — 12:40 de 37:12',
+    formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Ouvindo o vídeo 1 de 1 (34%)',
     erro: null, log_final: null,
     videos: [{ id: 'V1', nome: 'GH010150.MP4', duracao: 2232, vertical: false, url: '', miniatura_url: miniatura(3, false) }],
     plano: null, prontos: [], _inicio: 0, opcoes: { quantidade: 5, qualidade: '1080p' }, etapa_desde: AGORA - 14 * 60,
@@ -358,7 +358,7 @@ const lotes: LoteMock[] = [
   },
   {
     id: '2026-12-10_183000_domingo_chuva', nome: 'Domingo de chuva', criado: AGORA - 3.2 * H, modo: 'cortes',
-    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Corte 3 de 4: Montando o vídeo final',
+    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Vídeo 3 de 4: Montando o vídeo final',
     erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p' }, eta_s: 252, avaliador: 'heuristica', etapa_desde: AGORA - 9 * 60,
     aviso: 'O limite de uso do Claude na sua assinatura acabou por agora. Este lote foi analisado no modo sem IA (sem crítico). Você pode analisar de novo mais tarde.',
@@ -395,6 +395,10 @@ const lotes: LoteMock[] = [
   nov.prontos.forEach((p) => {
     p.postado_em = Object.fromEntries(REDES_C().map((r) => [r, p.postado]))
   })
+  // modo sem IA: descrição vazia para a dona escrever
+  nov.avaliador = 'heuristica'
+  const doze = nov.prontos.find((p) => p.horario === '12:00')
+  if (doze) { doze.descricao = ''; doze.legenda_completa = `${doze.titulo}\n\n${doze.hashtags}` }
   const terceiro = nov.prontos.find((p) => p.horario === '15:00')
   if (terceiro) terceiro.postado_em = { ...semPostar(REDES_C()), tiktok: true, reels: true }
 }
@@ -405,7 +409,7 @@ function atualizarSimulacao() {
   for (const l of lotes) {
     if (l._inicio !== undefined && l.etapa !== 'revisao' && l.etapa !== 'pronto') {
       const seq: [string, string][] = [
-        ['baixando', 'Baixando os vídeos'], ['transcrevendo', 'Transcrevendo GH010150.MP4'],
+        ['baixando', 'Baixando os vídeos'], ['transcrevendo', 'Ouvindo o vídeo 1 de 1'],
         ['escolhendo', 'O Claude está escolhendo os melhores momentos'], ['criticando', 'O crítico está revisando as sugestões'],
         ['previas', 'Gerando prévias dos cortes'],
       ]
@@ -425,7 +429,7 @@ function atualizarSimulacao() {
       l.progresso = Math.min(0.97, (idx + (t % passo) / passo) / seq.length)
       l.eta_s = Math.round((1 - l.progresso) * 540)
       const sub = Math.round(((t % passo) / passo) * 100)
-      l.mensagem = `${seq[idx][1]} — ${sub}%\n[${new Date().toLocaleTimeString('pt-BR')}] ${seq[idx][1].toLowerCase()} (${sub}%)`
+      l.mensagem = `${seq[idx][1]} (${sub}%)\n[${new Date().toLocaleTimeString('pt-BR')}] ${seq[idx][1].toLowerCase()} (${sub}%)`
     }
     if (l._renderAte !== undefined && l.etapa === 'renderizando') {
       const falta = l._renderAte - segundos()
@@ -453,7 +457,7 @@ function atualizarSimulacao() {
         const n = aprov.length || 1
         const atual = Math.min(n, 1 + Math.floor(l.progresso * n))
         const etapas = ['Cortando os trechos', 'Enquadrando os rostos', 'Colocando as legendas', 'Montando o vídeo final']
-        l.mensagem = `${l.plano?.modo === 'cortes' ? `Corte ${atual} de ${n}` : 'Vídeo'}: ${etapas[Math.floor((l.progresso * n * 4) % 4)]}`
+        l.mensagem = `${l.plano?.modo === 'cortes' ? `Vídeo ${atual} de ${n}` : 'Vídeo'}: ${etapas[Math.floor((l.progresso * n * 4) % 4)]}`
         l.prontos = aprov.slice(0, atual - 1).map((c, i) => prontoDe(c, i))
       }
     }
@@ -472,6 +476,7 @@ function resumo(l: LoteMock): LoteResumo {
     id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
     mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
     n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
+    n_reservas: cs.filter((c) => c.reserva && !c.aprovado).length,
     miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null, postar_em: l.postar_em ?? null, etapa_desde: l.etapa_desde ?? null,
   }
 }
@@ -536,7 +541,7 @@ function biblioteca(): CorteBiblioteca[] {
       lista.push({
         lote: l.id, item_id: p.item_id, titulo: p.titulo, url: p.url, miniatura_url: p.miniatura_url ?? null,
         duracao: p.duracao, formato: l.formato, criado: l.criado, horario: p.horario, postado: p.postado,
-        postado_em: p.postado_em, dia: l.postar_em || diaLocal(l.criado),
+        postado_em: p.postado_em, dia: l.postar_em || diaLocal(l.criado), descartado: p.descartado,
         descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
         nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome, avaliador: l.avaliador,
       })

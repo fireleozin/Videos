@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, ListOrdered, Trophy } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
-import { Botao, BotaoIcone, Cartao, Segmentado, useConfirmar } from '../../components/ui'
+import { Botao, Cartao, Segmentado, useConfirmar } from '../../components/ui'
 import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
@@ -93,7 +93,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
   async function gerar() {
     const problemas: string[] = []
-    if (longos < exigidos) problemas.push(`Só ${longos} de ${exigidos} cortes passam de 1 minuto (a regra do canal pede ${exigidos}).`)
+    if (longos < exigidos) problemas.push(`Só ${longos} dos ${exigidos} cortes longos ${longos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
     for (const h of horarios) if (!aprovados.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
     for (const h of repetidos) problemas.push(`Dois cortes estão às ${h}.`)
     if (problemas.length && !(await confirmar({
@@ -227,16 +227,14 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <div className="flex items-center gap-1">
               {/* abaixo de 1360 px os botões viram só ícone (com dica), para a barra caber numa linha */}
               {([
-                { icone: CircleCheck, rotulo: 'Só os do crítico', dica: 'Desmarca os que o crítico sugeriu descartar (as reservas ficam como estão)',
+                { icone: CircleCheck, rotulo: 'Só os do crítico', curto: 'Só do crítico', dica: 'Desmarca os que o crítico sugeriu descartar (as reservas ficam como estão)',
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
-                { icone: Clock, rotulo: 'Redistribuir horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
+                { icone: Clock, rotulo: 'Redistribuir horários', curto: 'Horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
                   fazer: () => redistribuir('Horários redistribuídos.') },
               ]).map((b) => (
-                <span key={b.rotulo} className="contents">
-                  <Botao tam="sm" variante="fantasma" icone={b.icone} title={b.dica} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
-                    className="max-[1359px]:hidden">{b.rotulo}</Botao>
-                  <BotaoIcone icone={b.icone} rotulo={`${b.rotulo}: ${b.dica}`} onClick={b.fazer} className="min-[1360px]:hidden" />
-                </span>
+                <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={b.dica} carregando={b.icone === Clock && reagendando} onClick={b.fazer}>
+                  <span className="max-[1359px]:hidden">{b.rotulo}</span><span className="min-[1360px]:hidden">{b.curto}</span>
+                </Botao>
               ))}
             </div>
           </div>
@@ -287,7 +285,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               {reservas.length > 0 && <span className="font-normal text-texto2">· {plural(reservas.length, 'reserva', 'reservas')}</span>}</span>
             {aprovados.length < metaPostar && (
               <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao">
-                <AlertTriangle className="h-3.5 w-3.5" />Falta {metaPostar - aprovados.length}{reservas.length ? ': use uma reserva' : ''}
+                <AlertTriangle className="h-3.5 w-3.5" />Falta {metaPostar - aprovados.length}: marque um corte{reservas.length ? ' ou use uma reserva' : ''}
               </span>
             )}
             <span className="text-texto3 max-[1439px]:hidden">·</span>

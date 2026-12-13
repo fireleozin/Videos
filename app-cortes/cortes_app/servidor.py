@@ -820,6 +820,15 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
     return {"ok": True}
 
 
+@app.get("/api/custo_ia")
+def custo_ia(minutos: float = 36.0):
+    """Quanto um lote custaria com a chave da API, por modelo (estimativa)."""
+    cfg = config.carregar()
+    return {"minutos": minutos, "modelo_atual": cfg.get("modelo_claude"),
+            "modelos": selecionar.estimar_custo(minutos, bool(cfg.get("critico_editorial", True)),
+                                                int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2)))}
+
+
 @app.get("/api/limpeza")
 def previa_limpeza():
     from . import limpeza

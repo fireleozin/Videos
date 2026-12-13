@@ -20,7 +20,7 @@ PADRAO = {
     "claude_code_caminho": "",             # vazio = procura em <pasta do app>\\ferramentas\\claude e no PATH
     "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre
     "anthropic_api_key": "",
-    "modelo_claude": "claude-opus-5-5",
+    "modelo_claude": "claude-opus-5-5",   # melhor qualidade; "claude-sonnet-5-5" equilíbrio; "claude-haiku-5-5" econômico
     "esforco": "high",
     # Transcrição
     "whisper_modelo": "large-v3-turbo",   # "small" é mais rápido, menos preciso

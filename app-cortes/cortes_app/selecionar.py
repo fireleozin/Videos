@@ -133,6 +133,29 @@ def _cliente(cfg: dict):
     return anthropic.Anthropic(api_key=chave) if chave else anthropic.Anthropic()
 
 
+# Preço por milhão de tokens (entrada, saída) em US$ — tabela pública da Anthropic (dez/2026)
+PRECOS = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
+NOMES_MODELOS = {"claude-opus-5-5": "Opus 5.5 (melhor)", "claude-sonnet-5-5": "Sonnet 5.5 (equilíbrio)",
+                 "claude-haiku-5-5": "Haiku 5.5 (econômico)"}
+
+
+def estimar_custo(minutos_video: float, critico: bool = True, n_cortes: int = 7) -> list:
+    """Estimativa de tokens e custo (US$) de um lote, por modelo. Base: ~260 tokens de transcrição por minuto de
+    vídeo falado, ~2,5 mil de instruções, ~600 tokens de resposta por corte + o raciocínio do modelo."""
+    transcricao = 260 * minutos_video
+    entrada = 2500 + transcricao
+    saida = 600 * n_cortes + 4000                    # resposta + raciocínio (thinking é cobrado como saída)
+    if critico:
+        entrada += 2500 + transcricao + 300 * n_cortes
+        saida += 250 * n_cortes + 2500
+    out = []
+    for modelo, (pe, ps) in PRECOS.items():
+        usd = entrada / 1e6 * pe + saida / 1e6 * ps
+        out.append({"modelo": modelo, "nome": NOMES_MODELOS[modelo], "tokens_entrada": int(entrada),
+                    "tokens_saida": int(saida), "usd": round(usd, 4), "lotes_com_10_usd": int(10 / usd) if usd else None})
+    return out
+
+
 class SemIA(RuntimeError):
     """O app está no modo offline (sem Claude): quem chamou usa a heurística."""
 
@@ -196,8 +219,9 @@ def _via_claude_code(cfg: dict, sistema: str, pedido, schema: dict, timeout: int
                 "--tools", "Read" if usa_imagem else "", "--permission-mode", "dontAsk"]
         if usa_imagem:
             args += ["--allowedTools", "Read"]
-        if cfg.get("modelo_claude_code"):
-            args += ["--model", cfg["modelo_claude_code"]]
+        modelo = cfg.get("modelo_claude_code") or cfg.get("modelo_claude") or ""
+        if modelo:   # mesma escolha de modelo da configuração (opus/sonnet/haiku), usando o limite da assinatura
+            args += ["--model", modelo]
         env = dict(os.environ)
         env.setdefault("PYTHONUTF8", "1")
         try:

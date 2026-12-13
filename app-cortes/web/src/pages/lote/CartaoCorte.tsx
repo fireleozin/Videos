@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle, Check, ChevronDown, CircleCheck, CircleSlash, Clock, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
@@ -142,6 +142,13 @@ export const CartaoCorte = memo(function CartaoCorte({
   const [ajustes, setAjustes] = useState(false)
   const [trocando, setTrocando] = useState(false)
   const [posMenu, setPosMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
+  useEffect(() => {
+    if (!trocando) return
+    const fechar = () => setTrocando(false)
+    window.addEventListener('scroll', fechar, true)
+    window.addEventListener('resize', fechar)
+    return () => { window.removeEventListener('scroll', fechar, true); window.removeEventListener('resize', fechar) }
+  }, [trocando])
   const refTroca = useFora<HTMLDivElement>(trocando, () => setTrocando(false))
   const refAjustes = useFora<HTMLDivElement>(ajustes, () => setAjustes(false))
   const t0 = c.trechos[0]

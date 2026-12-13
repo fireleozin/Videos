@@ -20,8 +20,13 @@ pergunta e só instala no C: com confirmação.)
 - Fontes: celular deitado (YouTube), celular em pé (redes de vídeo curto) e GoPro presa no carro
   (estrada e interior com passageiros). Algumas cenas são "novelinhas" encenadas com conhecidos.
 - Regras de conteúdo que o Claude segue dentro do app: `app-cortes/regras.md` (editáveis pela usuária no app).
-- O Claude do app usa a **assinatura** da usuária via Claude Code instalado no PC (padrão); chave de API é opcional;
-  há também um modo offline (heurística de áudio) sem IA.
+- **IA paga é um "plus", não uma dependência** (decisão de 13/12): o app tem que cortar, editar, legendar, fazer
+  transições, música e memes bem SEM Claude. A dona estoura o limite da assinatura na semana e o Danilo (quem mais vai
+  usar) terá no máximo ~US$ 10/mês. Acesso ao Claude: assinatura via Claude Code, chave da API (com escolha de modelo
+  Opus/Sonnet/Haiku e custo estimado por lote) ou Sem IA. Avaliar IA local grátis (llama.cpp Vulkan na RX 6600).
+- Num produto vendido, nunca usar a assinatura pessoal: cada cliente usa a própria chave de API ou o modo Sem IA.
+- Paleta da interface deve ser própria (não roxo como a referência Cortes Studio PRO).
+- Fase futura: monitor de lives de streamers (cortes de lives).
 - Só ferramentas gratuitas. A usuária autorizou instalar o que for útil para o app, desde que seja grátis.
 - Toda nova função deve passar pelos agentes críticos (funções/robustez no Windows, interface/design, qualidade
   visual dos vídeos) antes de ser entregue.

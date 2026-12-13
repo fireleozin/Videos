@@ -7,7 +7,7 @@ import { cx, faltam } from '../../lib/formato'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Baixando', texto: 'Trazendo os vídeos dos links para o PC' },
-  { id: 'transcrevendo', nome: 'Transcrevendo', texto: 'Ouvindo tudo o que foi falado' },
+  { id: 'transcrevendo', nome: 'Ouvindo os vídeos', texto: 'Anotando tudo o que foi falado' },
   { id: 'escolhendo', nome: 'Escolhendo momentos', texto: 'Procurando as melhores histórias' },
   { id: 'criticando', nome: 'Crítico revisando', texto: 'Segunda opinião sobre cada sugestão' },
   { id: 'previas', nome: 'Gerando prévias', texto: 'Montando uma prévia de cada corte' },
@@ -29,8 +29,9 @@ function DetalhesTecnicos({ texto }: { texto: string }) {
 /** "Transcrevendo GH010150.MP4 — 21%" → { texto: "Transcrevendo GH010150.MP4", pct: 0.21 } */
 function separarPct(msg: string): { texto: string; pct: number | null } {
   const linha = msg.split('\n')[0] ?? ''
-  const m = linha.match(/\s*[—–-]\s*(\d{1,3})\s*%\s*$/)
-  return m ? { texto: linha.slice(0, m.index).trim(), pct: Math.min(100, Number(m[1])) / 100 } : { texto: linha.trim(), pct: null }
+  // "… — 21%" ou "… (40%)" no fim da mensagem
+  const m = linha.match(/\s*(?:[—–-]\s*(\d{1,3})\s*%|\((\d{1,3})\s*%\))\s*$/)
+  return m ? { texto: linha.slice(0, m.index).trim(), pct: Math.min(100, Number(m[1] ?? m[2])) / 100 } : { texto: linha.trim(), pct: null }
 }
 
 /** Avisos do cartão de memória: "Não tire o cartão ainda" (copiando) e "Já pode tirar" (cópia concluída). */
@@ -142,6 +143,13 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
 
 export function PainelErro({ lote, tentar, tentando }: { lote: Lote; tentar: () => void; tentando: boolean }) {
   const { sistema } = useApp()
+  // o título já diz "O processamento parou no meio": tira essa frase do começo do erro para não repetir
+  const corpoErro = (() => {
+    let t = (lote.erro ?? '').trim().replace(/^O processamento parou no meio\.?\s*/i, '')
+    const m = t.match(/^\((.+?)\)\.?\s*(.*)$/)
+    if (m) t = `${m[1][0].toUpperCase()}${m[1].slice(1)}. ${m[2]}`.trim()
+    return t
+  })()
   const relatorio = `Estúdio de Cortes v${sistema?.versao ?? '?'}\nLote: ${lote.id}\nParou em: ${lote.mensagem}\nErro: ${lote.erro ?? ''}\n\n${lote.log_final ?? ''}`.trim()
   return (
     <Cartao className="mx-auto max-w-2xl border-vermelho/30 p-7">
@@ -150,7 +158,7 @@ export function PainelErro({ lote, tentar, tentando }: { lote: Lote; tentar: () 
         <div className="min-w-0 flex-1">
           <h2 className="text-[17px] font-semibold">O processamento parou no meio</h2>
           {lote.mensagem && <p className="mt-1 text-[13px] text-texto2">Parou em: {lote.mensagem.split('\n')[0]}</p>}
-          {lote.erro && <p className="mt-2 text-[14px] leading-6 text-texto">{lote.erro}</p>}
+          {corpoErro && <p className="mt-2 text-[14px] leading-6 text-texto">{corpoErro}</p>}
           <div className="mt-5 flex gap-2">
             <Botao variante="primario" icone={RotateCcw} carregando={tentando} onClick={tentar}>Tentar de novo</Botao>
             <BotaoCopiar tam="md" texto={relatorio} rotulo="Copiar detalhes" />

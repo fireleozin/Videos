@@ -31,7 +31,6 @@ function Cena({ modo }: { modo: Enquadramento }) {
       <rect width="360" height="640" fill="#0d0e14" />
       <path d="M20 40 L340 40 L360 300 L0 300 Z" fill="url(#pc-ceu)" />
       <path d="M150 300 L210 300 L330 300 Z" fill="#000" />
-      <path d="M180 170 L180 300" stroke="#ffd34d" strokeWidth="4" strokeDasharray="16 14" opacity=".7" />
       <circle cx="260" cy="150" r="22" fill="#ffcf8a" opacity=".55" />
       <rect width="360" height="640" fill="url(#pc-luz)" />
     </>
@@ -65,8 +64,9 @@ function Cena({ modo }: { modo: Enquadramento }) {
   return (
     <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       {fundo}
-      <rect x="96" y="210" width="168" height="240" rx="60" fill="#1a1b24" />
-      <g transform="translate(0 470)"><Pessoa x={180} escala={modo === 'rosto' ? 2.6 : 2.2} /></g>
+      {/* rosto no terço de cima/meio, como no vídeo real: a legenda (≈68% da altura) fica no peito, não no rosto */}
+      <rect x="96" y="150" width="168" height="240" rx="60" fill="#1a1b24" />
+      <g transform="translate(0 420)"><Pessoa x={180} escala={modo === 'rosto' ? 2.6 : 2.2} /></g>
       <path d="M0 560 Q180 520 360 560 L360 640 L0 640 Z" fill="#06070b" opacity=".85" />
     </svg>
   )

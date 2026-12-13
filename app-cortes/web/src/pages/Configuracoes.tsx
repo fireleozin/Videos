@@ -207,18 +207,23 @@ export default function Configuracoes() {
               })}
             </div>
 
-            <div className="mt-4 flex items-center gap-3">
-              <StatusClaude modo={c.acesso_claude} estado={sistema?.claude ? { ...sistema.claude, tem_chave: c.tem_chave } : undefined} className="flex-1" />
-              {c.acesso_claude === 'assinatura' && <Botao variante="fantasma" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}
-            </div>
+            {/* quando falta algo na assinatura, o aviso abaixo já diz (com os botões); a linha de status só aparece nos outros casos */}
+            {!(c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado)) && (
+              <div className="mt-4 flex items-center gap-3">
+                <StatusClaude modo={c.acesso_claude} estado={sistema?.claude ? { ...sistema.claude, tem_chave: c.tem_chave } : undefined} className="flex-1" />
+                {c.acesso_claude === 'assinatura' && <Botao variante="fantasma" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}
+              </div>
+            )}
 
             {c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado) && (
               sistema.claude.claude_code_instalado ? (
-                <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-3" acao={<BotaoEntrarClaude />}>
+                <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-4"
+                  acao={<span className="flex items-center gap-1"><Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao><BotaoEntrarClaude /></span>}>
                   Abre uma janela preta. Entre com a conta da assinatura, confirme no navegador e volte aqui: esta tela fica verde sozinha.
                 </Aviso>
               ) : (
-                <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-3">
+                <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-4"
+                  acao={<Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}>
                   Rode o instalar.bat de novo, na pasta D:\CortesApp.
                 </Aviso>
               )
