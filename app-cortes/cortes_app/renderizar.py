@@ -864,7 +864,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     silencio = ""
     if mudos:   # endereço/nome de passageiro dito pela voz do app: some do áudio
         silencio = "volume=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in mudos) + "',"
-    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000[anorm]")
+    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,afade=t=in:st=0:d=0.03[anorm]")
 
     # ---------- tela final ----------
     final_total = total
