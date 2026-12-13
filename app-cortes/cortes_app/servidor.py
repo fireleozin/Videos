@@ -868,6 +868,20 @@ def rodar_limpeza():
     return {"liberado_gb": round(r["bytes"] / 1e9, 2), "itens": r["itens"]}
 
 
+def _atualizar_baixador_diario():
+    """Uma vez por dia, atualiza o baixador de vídeos (yt-dlp) em segundo plano."""
+    marca = config.CACHE / "yt_dlp_atualizado.txt"
+    hoje = time.strftime("%Y-%m-%d")
+    if marca.exists() and marca.read_text().strip() == hoje:
+        return
+    try:
+        if pipeline.atualizar_baixador() == "ok":
+            config.CACHE.mkdir(parents=True, exist_ok=True)
+            marca.write_text(hoje)
+    except Exception:
+        pass
+
+
 def _limpeza_periodica():
     from . import limpeza
     while True:
@@ -1178,10 +1192,15 @@ def abrir_janela(url: str) -> None:
 def main():
     import uvicorn
     config.garantir_pastas()
+    try:
+        referencias.semear()
+    except Exception:
+        pass
     url = f"http://127.0.0.1:{PORTA}"
     if "--sem-janela" not in sys.argv:
         threading.Timer(1.5, abrir_janela, args=(url,)).start()
     threading.Timer(60, lambda: threading.Thread(target=_limpeza_periodica, daemon=True).start()).start()
+    threading.Timer(20, lambda: threading.Thread(target=_atualizar_baixador_diario, daemon=True).start()).start()
     print(f"Estúdio de Cortes rodando em {url} (deixe esta janela aberta)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=PORTA, log_level="warning")
 

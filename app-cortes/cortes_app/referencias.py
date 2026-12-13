@@ -82,6 +82,24 @@ def iniciar_em_segundo_plano(rid: str) -> None:
                          stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env)
 
 
+def semear() -> int:
+    """Copia as referências que vêm com o app (referencias_iniciais/) para dados/, sem sobrescrever as existentes."""
+    origem = config.BASE / "referencias_iniciais"
+    n = 0
+    for arq in sorted(origem.glob("*.json")) if origem.exists() else []:
+        try:
+            ref = json.loads(arq.read_text(encoding="utf-8"))
+        except (json.JSONDecodeError, OSError):
+            continue
+        if (PASTA / ref["id"] / "ref.json").exists():
+            continue
+        ref["criado"] = time.time()
+        salvar(ref)
+        _status(ref["id"], "pronto", "Guia inicial (análise leve). Use 'Analisar de novo' para completar no PC.")
+        n += 1
+    return n
+
+
 def guias_ativos(ids: list | None = None, canal: str | None = None) -> str:
     """Texto dos guias para incluir nas regras do Claude — SÓ referências do mesmo canal do lote."""
     canal = canal or "danilo"
@@ -95,6 +113,7 @@ def guias_ativos(ids: list | None = None, canal: str | None = None) -> str:
 
 # ---------- análise ----------
 def _yt(args: list, **kw):
+    args = ["--extractor-args", "youtube:lang=pt"] + list(args)
     return subprocess.run([sys.executable, "-m", "yt_dlp"] + args, capture_output=True,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
 
@@ -176,7 +195,26 @@ def analisar(rid: str) -> None:
         blocos.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.standard_b64encode(mosaico.read_bytes()).decode()}})
     if not blocos:
-        raise RuntimeError("Não consegui baixar nenhum vídeo da referência (link privado ou bloqueado?).")
+        # sem download (perfil privado, Instagram pedindo login, YouTube pedindo verificação): análise leve só com
+        # títulos e durações dos vídeos do canal — ainda dá um guia útil de ganchos, títulos e formato
+        _status(rid, "analisando", "Não deu para baixar os vídeos; analisando títulos e durações…")
+        for l in ref["links"]:
+            for aba in ("", "/videos", "/shorts") if "youtube.com/@" in l and not l.rstrip("/").endswith(("/videos", "/shorts")) else ("",):
+                url = l.split("?")[0].rstrip("/") + aba
+                r = _yt(["--flat-playlist", "--playlist-end", "30", "--print", "%(title)s|%(duration)s|%(view_count)s", url])
+                for linha in (r.stdout or b"").decode("utf-8", "replace").splitlines():
+                    partes = linha.rsplit("|", 2)
+                    if len(partes) == 3 and partes[0].strip() and partes[0] != "NA":
+                        dur = None if partes[1] in ("NA", "None", "") else float(partes[1])
+                        resumo_videos.append({"titulo": partes[0].strip(), "duracao_total_s": dur,
+                                              "visualizacoes": None if partes[2] in ("NA", "None", "") else int(float(partes[2])),
+                                              "cortes_por_minuto": None, "palavras_por_minuto": None})
+        if not resumo_videos:
+            raise RuntimeError("Não consegui ler nada destes links daqui (perfil privado ou o site pediu login). "
+                               "Tente com links de vídeos públicos do YouTube.")
+        blocos.append({"type": "text", "text": "ANÁLISE LEVE (sem acesso aos vídeos, só títulos e durações):\n"
+                       + json.dumps(resumo_videos[:60], ensure_ascii=False)})
+        ref["analise_leve"] = True
 
     _status(rid, "escrevendo", "O Claude está escrevendo o guia de estilo…")
     blocos.append({"type": "text", "text": "Escreva o guia de estilo a partir desses vídeos."})
@@ -191,7 +229,19 @@ def analisar(rid: str) -> None:
         guia = (f"## Ritmo (medido)\n- Cerca de {media_cpm:.1f} cortes por minuto"
                 f" (um corte a cada {60 / media_cpm:.0f} s).\n" if media_cpm else "## Ritmo (medido)\n")
         guia += f"- Fala a ~{media_ppm:.0f} palavras por minuto.\n" if media_ppm else ""
-        guia += ("\n(Guia feito no modo sem IA: só números. Com o Claude ligado, o guia fica completo.)")
+        durs = sorted(v["duracao_total_s"] for v in resumo_videos if v.get("duracao_total_s"))
+        if durs:
+            curtos = [d for d in durs if d <= 180]
+            longos = [d for d in durs if d > 180]
+            guia += "\n## Formato (medido)\n"
+            if curtos:
+                guia += f"- Vídeos curtos: duração típica {curtos[len(curtos) // 2]:.0f} s.\n"
+            if longos:
+                guia += f"- Vídeos longos: duração típica {longos[len(longos) // 2] / 60:.0f} min.\n"
+        titulos = [v["titulo"] for v in sorted(resumo_videos, key=lambda v: -(v.get("visualizacoes") or 0))][:12]
+        if titulos:
+            guia += "\n## Títulos de exemplo (mais vistos primeiro)\n" + "".join(f"- {t}\n" for t in titulos)
+        guia += ("\n(Guia feito no modo sem IA: só números e títulos. Com o Claude ligado, o guia fica completo.)")
         res = {"guia": guia, "resumo": f"{media_cpm:.1f} cortes/min, {media_ppm:.0f} palavras/min"}
     ref.update({"guia": res["guia"], "resumo": res["resumo"], "videos": resumo_videos, "analisado": time.time()})
     salvar(ref)

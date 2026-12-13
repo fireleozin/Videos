@@ -190,30 +190,79 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
         else:
             gdown.download(link, output=str(destino) + os.sep, quiet=True, fuzzy=True)
     else:
-        altura = {"720p": 720, "1080p": 1080}.get(qualidade, 2160)
-        # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
-        fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
-        args = [sys.executable, "-m", "yt_dlp", "--no-playlist", "--restrict-filenames", "--newline",
-                "--cache-dir", str(config.CACHE / "yt-dlp"), "-f", fmt, "--merge-output-format", "mp4",
-                "-o", str(destino / "%(title).70s_%(id)s.%(ext)s"), link]
-        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        ultimas = []
-        for linha in proc.stdout:
-            txt = linha.decode("utf-8", "replace").strip()
-            ultimas = (ultimas + [txt])[-30:]
-            if progresso and "[download]" in txt and "%" in txt:
-                try:
-                    progresso(float(txt.split("%")[0].split()[-1]) / 100, txt)
-                except (ValueError, IndexError):
-                    pass
-        if proc.wait() != 0:
-            raise RuntimeError(f"Não consegui baixar {link}:\n" + "\n".join(ultimas[-8:]))
+        _baixar_ytdlp(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes
              if p.suffix.lower() in EXT_VIDEO and ".part" not in p.name]
     if not novos:
         raise RuntimeError(f"Nenhum vídeo veio de {link}. O link é público (qualquer pessoa com o link)?")
     return sorted(str(p) for p in novos)
+
+
+_PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "cookies", "private video",
+               "requested content is not available", "rate-limit", "this video is age-restricted")
+
+
+def _rodar_ytdlp(args: list, progresso=None) -> tuple:
+    proc = subprocess.Popen([sys.executable, "-m", "yt_dlp"] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    ultimas = []
+    for linha in proc.stdout:
+        txt = linha.decode("utf-8", "replace").strip()
+        ultimas = (ultimas + [txt])[-30:]
+        if progresso and "[download]" in txt and "%" in txt:
+            try:
+                progresso(float(txt.split("%")[0].split()[-1]) / 100, txt)
+            except (ValueError, IndexError):
+                pass
+    return proc.wait(), ultimas
+
+
+def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
+    """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
+    nas Configurações (cookies), e explica o que fazer quando não der."""
+    cfg = config.carregar()
+    altura = {"720p": 720, "1080p": 1080}.get(qualidade, 2160)
+    # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
+    fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
+    base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
+            "--retries", "5", "--fragment-retries", "10", "-f", fmt, "--merge-output-format", "mp4",
+            "-o", str(destino / "%(title).70s_%(id)s.%(ext)s")]
+    tentativas = [[]]
+    if cfg.get("cookies_arquivo") and Path(cfg["cookies_arquivo"]).exists():
+        tentativas.append(["--cookies", cfg["cookies_arquivo"]])
+    if cfg.get("cookies_navegador"):
+        tentativas.append(["--cookies-from-browser", cfg["cookies_navegador"]])
+    ultimas = []
+    for extra in tentativas:
+        codigo, ultimas = _rodar_ytdlp(base + extra + [link], progresso)
+        if codigo == 0:
+            return
+        texto = " ".join(ultimas).lower()
+        if not any(k in texto for k in _PEDE_LOGIN):
+            break                      # erro que login não resolve (link errado, vídeo removido…)
+    texto = " ".join(ultimas).lower()
+    if any(k in texto for k in _PEDE_LOGIN):
+        dica = ("O site pediu login/verificação. Em Configurações → Downloads, escolha o navegador em que você está "
+                "logada (Edge, Chrome ou Firefox) e tente de novo." if not cfg.get("cookies_navegador") else
+                "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez (logada) e tente "
+                "de novo; se continuar, use outro navegador nas Configurações → Downloads.")
+        raise RuntimeError(f"Não consegui baixar {link}. {dica}")
+    if "unsupported url" in texto:
+        raise RuntimeError(f"Este link não é de um site suportado: {link}")
+    if "video unavailable" in texto or "removed" in texto or "404" in texto:
+        raise RuntimeError(f"O vídeo não está disponível (removido ou privado): {link}")
+    raise RuntimeError(f"Não consegui baixar {link}:\n" + "\n".join(ultimas[-6:]))
+
+
+def atualizar_baixador() -> str:
+    """Atualiza o yt-dlp (o YouTube muda sempre; versões novas corrigem). Usa o uv da pasta do app."""
+    import shutil as _sh
+    uv = _sh.which("uv")
+    if not uv:
+        return "uv não encontrado"
+    r = subprocess.run([uv, "pip", "install", "-U", "yt-dlp[default]", "--python", sys.executable],
+                       capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), timeout=600)
+    return "ok" if r.returncode == 0 else r.stderr.decode("utf-8", "replace")[-300:]
 
 
 def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:

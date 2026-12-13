@@ -61,6 +61,8 @@ PADRAO = {
     # (ex.: as do Danilo não podem influenciar cortes de outro criador).
     "canais": [{"id": "danilo", "nome": "Danilo (motorista de app)"}],
     "canal_padrao": "danilo",
+    "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
+    "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
     "tema_interface": "faixa",             # faixa | painel | grafite (cores da interface)
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
