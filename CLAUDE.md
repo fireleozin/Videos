@@ -45,6 +45,9 @@ pergunta e só instala no C: com confirmação.)
 - Música no carro: sem detector e sem bloqueio automático (a usuária aceita o risco de strike). Transmissões com
   direitos (futebol etc.) seguem como cuidado nas regras editáveis do canal.
 - Desfoque de passageiros: opcional por vídeo (desligado nas cenas encenadas).
+- **Memes de reação de terceiros (decisão de 13/12):** a usuária aceita o risco de strike e quer uma biblioteca de memes
+  (clipes, imagens e sons) pronta para usar. Os arquivos são baixados no PC dela (D:), nunca guardados no GitHub, que é
+  público; o app só traz a lista de links e as etiquetas (risada, choque, vergonha…).
 - Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
 
 ## Estratégia de conteúdo do Danilo (passada por ele em 13/12) — vale SÓ para o canal "danilo"
