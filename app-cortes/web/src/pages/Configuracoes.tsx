@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, Check, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { Check, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
@@ -186,6 +186,28 @@ export default function Configuracoes() {
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
+  // seção destacada no menu: a mais perto do topo da área que rola
+  const [secaoAtiva, setSecaoAtiva] = useState(SECOES[0].id)
+  const travaRolagem = useRef(0)
+  useEffect(() => {
+    const area = document.getElementById('conteudo')
+    if (!area) return
+    const ver = () => {
+      if (Date.now() < travaRolagem.current) return
+      const topo = area.getBoundingClientRect().top + 96
+      let atual = SECOES[0].id
+      for (const sec of SECOES) {
+        const el = document.getElementById(sec.id)
+        if (el && el.getBoundingClientRect().top <= topo) atual = sec.id
+      }
+      // no fim da página, a última seção visível
+      if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) atual = SECOES[SECOES.length - 1].id
+      setSecaoAtiva(atual)
+    }
+    area.addEventListener('scroll', ver, { passive: true })
+    ver()
+    return () => area.removeEventListener('scroll', ver)
+  }, [!!c]) // eslint-disable-line react-hooks/exhaustive-deps
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
   const { dados: limpezaCartao, recarregar: recarregarCartao } = useDados(() => api.limpeza(true))
   const extraCartao = limpeza && limpezaCartao ? Math.max(0, limpezaCartao.liberaria_gb - limpeza.liberaria_gb) : 0
@@ -299,8 +321,16 @@ export default function Configuracoes() {
       <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-8">
         <nav className="sticky top-6 h-fit space-y-0.5" aria-label="Seções">
           {SECOES.map((s) => (
-            <a key={s.id} href={`#${s.id}`} onClick={(e) => { e.preventDefault(); document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' }) }}
-              className="block rounded-lg px-3 py-1.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">{s.nome}</a>
+            <a key={s.id} href={`#${s.id}`} aria-current={secaoAtiva === s.id ? 'location' : undefined}
+              onClick={(e) => {
+                e.preventDefault()
+                // marca na hora e ignora a rolagem suave por um instante (senão o destaque "pula" pelas seções do meio)
+                setSecaoAtiva(s.id)
+                travaRolagem.current = Date.now() + 900
+                document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' })
+              }}
+              className={cx('block rounded-lg px-3 py-1.5 text-[13px]',
+                secaoAtiva === s.id ? 'bg-painel3 font-medium text-texto' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>{s.nome}</a>
           ))}
         </nav>
 
@@ -506,9 +536,9 @@ export default function Configuracoes() {
                 </div>
                 <Numero rotulo="Música abaixo da voz" valor={c.musica_lu_abaixo_voz ?? 18} mudar={(v) => set('musica_lu_abaixo_voz', v)} min={6} max={36} sufixo="dB"
                   ajuda="Quanto maior, mais baixa a música." />
+                <p className="col-span-3 text-[12px] leading-[18px] text-texto3">Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
               </div>
             )}
-            <p className="mt-3 flex gap-1.5 text-[12px] leading-[18px] text-atencao"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
           </Secao>
 
           <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">

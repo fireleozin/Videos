@@ -7,7 +7,7 @@ import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
 import { Aviso, Botao, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp, useCanais } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
+import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, diaMaiusculo, situacaoHorario, textoHorario } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
@@ -32,7 +32,8 @@ export default function LotePagina() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { atualizarAtividade, config } = useApp()
-  const { nomeDe: nomeCanal } = useCanais()
+  const canais = useCanais()
+  const nomeCanal = canais.nomeDe
   const { dados: lote, setDados, erro, carregando, recarregar } = useDados(
     () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
   )
@@ -138,13 +139,13 @@ export default function LotePagina() {
     <span className="flex flex-wrap items-center gap-2">
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
       <SeloEtapa etapa={lote.etapa} />
-      {lote.canal && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
+      {lote.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
       {lote.modo === 'cortes' && (() => {
         const hoje = diaISO()
         const amanha = diaISO(new Date(Date.now() + 86400000))
         const dia = diaDePostar(lote)
         const opcoes = [{ valor: hoje, rotulo: 'Hoje' }, { valor: amanha, rotulo: 'Amanhã' }]
-        if (dia !== hoje && dia !== amanha) opcoes.push({ valor: dia, rotulo: rotuloDia(dia) })
+        if (dia !== hoje && dia !== amanha) opcoes.push({ valor: dia, rotulo: diaMaiusculo(dia) })
         return (
           <span className="ml-1 flex items-center gap-2" title="Dia em que estes vídeos vão ao ar (define a fila de Publicar)">
             <span className="text-[13px] text-texto2">Postar:</span>
