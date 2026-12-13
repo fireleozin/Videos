@@ -554,6 +554,15 @@ def escolher_pasta(para: str = ""):
     """Abre a janela do Windows para escolher uma pasta e devolve o caminho (ou vazio se cancelar)."""
     if not _trava_pasta.acquire(blocking=False):
         erro(409, "A janela de escolher pasta já está aberta (veja na barra de tarefas).")
+    # o app troca USERPROFILE/APPDATA para o D: (regra 0); a janela do Windows usa essas variáveis para achar a
+    # Área de Trabalho, Downloads etc. ("D:\\CortesApp\\perfil\\Desktop não está disponível"). Durante a janela,
+    # volta as originais; o próprio app não grava nada por esse caminho.
+    trocadas = {}
+    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
+                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
+        if os.environ.get(orig):
+            trocadas[var] = os.environ.get(var)
+            os.environ[var] = os.environ[orig]
     try:
         import tkinter
         from tkinter import filedialog
@@ -565,14 +574,21 @@ def escolher_pasta(para: str = ""):
         raiz.update()
         raiz.lift()
         raiz.focus_force()
-        ultima = config.carregar().get("ultima_pasta") or ""
+        cfg_atual = config.carregar()
+        ultima = (cfg_atual.get("pasta_downloads") if para == "downloads" else "") or cfg_atual.get("ultima_pasta") or ""
+        if not (ultima and Path(ultima).exists()):       # começa no disco do app (D:), nunca no C:
+            ultima = os.path.splitdrive(str(config.BASE.resolve()))[0] + os.sep if os.name == "nt" else ""
         titulo = "Escolha onde salvar os vídeos baixados" if para == "downloads" else "Escolha a pasta com os vídeos"
-        pasta = filedialog.askdirectory(parent=raiz, title=titulo,
-                                        initialdir=ultima if ultima and Path(ultima).exists() else None)
+        pasta = filedialog.askdirectory(parent=raiz, title=titulo, initialdir=ultima or None)
         raiz.destroy()
     except Exception as e:
         erro(500, f"Não consegui abrir a janela de pastas ({e}). Cole o caminho da pasta no campo.")
     finally:
+        for var, valor in trocadas.items():
+            if valor is None:
+                os.environ.pop(var, None)
+            else:
+                os.environ[var] = valor
         _trava_pasta.release()
     if not pasta:
         return {"caminho": "", "videos": 0}
