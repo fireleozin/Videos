@@ -1,0 +1,15 @@
+{
+  "versao": "1.1.0",
+  "commit": "f1aaca7514f251be0eede84bf2745805c5d2a2ae",
+  "data": "2026-12-13",
+  "novidades": [
+    "Abre como um programa normal: atalho com ícone, sem janela preta, e um ícone perto do relógio do Windows",
+    "Atualiza por aqui (Configurações > Atualizações), com volta automática se algo der errado",
+    "Login do Claude pelo navegador, sem terminal",
+    "Sininho de novidades: cada etapa dos lotes e cada download pronto",
+    "Estúdio: lista dos vídeos para marcar quais entram e arrastar a ordem",
+    "Baixar mídia: escolher a pasta, progresso em GB e 'Depois de baixar'",
+    "Legendas no jeito de falar do Danilo (ex.: memo) e prévia mais nítida",
+    "Referências: analisa os vídeos mais vistos de cada canal"
+  ]
+}
