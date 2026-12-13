@@ -30,6 +30,11 @@ pergunta e só instala no C: com confirmação.)
 - Só ferramentas gratuitas. A usuária autorizou instalar o que for útil para o app, desde que seja grátis.
 - Toda nova função deve passar pelos agentes críticos (funções/robustez no Windows, interface/design, qualidade
   visual dos vídeos) antes de ser entregue.
+- **Agente de premissas (pedido da usuária em 13/12):** em toda construção nova, rodar também um agente que NÃO revisa
+  o código entregue, e sim questiona as premissas: se coloca no lugar da usuária e do Danilo usando o app de verdade,
+  aponta o que eles esperariam encontrar e não encontram (ex.: escolher a pasta de download, que faltou), traz ideias
+  novas e pontos relevantes para o projeto. Ele roda antes de construir (para o plano) e de novo antes de entregar.
+  As sugestões dele são levadas à usuária com opinião crítica (o que vale fazer já, depois ou não fazer).
 
 ## Regras do canal que valem sempre
 - **5 cortes por lote**, e **pelo menos 2 com mais de 1 minuto**: o vídeo final deve ter no mínimo 65 s
