@@ -84,6 +84,9 @@ PADRAO = {
     "musica_lu_abaixo_voz": 18,            # quanto a música fica abaixo da voz enquanto ele fala (LU); sobe 8 dB nas pausas longas
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
+    # "Jeito de falar" de cada canal: trocas aplicadas nas legendas para ficarem como a pessoa fala
+    # (a transcrição tende a escrever no português padrão). Uma por linha: "mesmo = memo".
+    "jeito_de_falar": {"danilo": "mesmo = memo"},
     "censura": {
         "caralho": "c*ralho", "porra": "p*rra", "puta": "p*ta", "foda": "f*da",
         "fodeu": "f*deu", "fudeu": "f*deu", "fudido": "f*dido", "fode": "f*de",

@@ -94,6 +94,8 @@ export interface Config {
   encoder: 'auto' | 'h264_amf' | 'libx264' | string
   fps_saida: 'auto' | '30' | '60' | string
   censura?: Record<string, string>
+  /** trocas de palavras nas legendas por canal ("mesmo = memo", uma por linha) */
+  jeito_de_falar?: Record<string, string>
   /** Limpeza automática: apaga os originais baixados/juntados/enviados N dias depois do lote ficar pronto. */
   limpeza_ativa: boolean
   limpeza_dias: number

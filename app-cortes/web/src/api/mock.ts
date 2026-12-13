@@ -42,7 +42,7 @@ export function miniatura(seed: number, vertical = true): string {
 
 // ------------------------------------------------------------------ sistema e config
 const sistema: Sistema = {
-  versao: '0.9.0',
+  versao: '1.0.0',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -926,7 +926,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if (rota === '/api/atualizacao') {
     return { atual: '1.0.0', disponivel: '1.1.0', ha_nova: true, data: '2026-12-13', erro: null, ultima: null,
-      novidades: ['Abre sem a janela preta, com ícone perto do relógio', 'Atualiza por aqui, com um clique', 'Escolher a pasta dos downloads'] }
+      novidades: ['Abre como um programa normal, com ícone perto do relógio', 'Atualiza por aqui, com um clique', 'Escolher a pasta dos downloads'] }
   }
   if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: '1.1.0' } }
   if (rota === '/api/claude/entrar') {

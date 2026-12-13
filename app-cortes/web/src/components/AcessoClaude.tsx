@@ -58,8 +58,9 @@ export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
       return
     }
     const t = setInterval(() => {
-      if (Date.now() - inicio.current > 180000) {
+      if (Date.now() - inicio.current > 300000) {
         setEsperando(false)
+        toast.erro('Não conseguimos confirmar o login. Clique em Entrar no Claude para tentar de novo.')
         return
       }
       atualizarSistema()
@@ -85,6 +86,9 @@ export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
       }}>
       {esperando ? 'Esperando o login…' : 'Entrar no Claude'}
     </Botao>
+    {esperando && (
+      <button type="button" onClick={() => setEsperando(false)} className="text-[12px] text-texto3 hover:text-texto">Cancelar</button>
+    )}
     {esperando && link && (
       <a href={link} target="_blank" rel="noreferrer" className="text-[12px] text-primario-claro underline underline-offset-2">
         O navegador não abriu? Clique aqui para entrar

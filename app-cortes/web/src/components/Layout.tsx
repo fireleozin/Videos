@@ -286,7 +286,9 @@ function AvisoAtualizacao() {
     let vivo = true
     api.atualizacao().then((a) => {
       if (!vivo) return
-      if (a.ha_nova && a.disponivel) setNova(a.disponivel)
+      let dispensada = ''
+      try { dispensada = localStorage.getItem('atualizacao-dispensada') ?? '' } catch { /* sem armazenamento */ }
+      if (a.ha_nova && a.disponivel && a.disponivel !== dispensada) setNova(a.disponivel)
       const u = a.ultima
       if (u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
         const chave = `aviso-atualizacao-${u.quando}`
@@ -302,11 +304,15 @@ function AvisoAtualizacao() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   if (!nova) return null
   return (
-    <Link to="/configuracoes#atualizacoes"
-      className="flex items-center justify-center gap-2 border-b border-primario-borda/30 bg-primario-fundo px-4 py-2 text-[13px] text-texto hover:bg-primario-fundo/80">
+    <div className="flex items-center justify-center gap-2 border-b border-primario-borda/30 bg-primario-fundo px-4 py-2 text-[13px] text-texto">
       <Download className="h-4 w-4 text-primario-claro" />
-      Versão {nova} disponível. <span className="font-medium text-primario-claro underline underline-offset-2">Ver o que mudou e atualizar</span>
-    </Link>
+      Versão {nova} disponível.
+      <Link to="/configuracoes#atualizacoes" className="font-medium text-primario-claro underline-offset-2 hover:underline">Ver o que mudou e atualizar</Link>
+      <button type="button" className="ml-2 rounded px-1.5 text-[12px] text-texto3 hover:text-texto"
+        onClick={() => { try { localStorage.setItem('atualizacao-dispensada', nova) } catch { /* sem armazenamento */ } setNova(null) }}>
+        Depois
+      </button>
+    </div>
   )
 }
 

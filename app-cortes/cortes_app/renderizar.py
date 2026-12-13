@@ -574,7 +574,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     ap = config.aparencia(cfg)
     formato = corte.get("formato", "vertical")
     W, H = TAMANHOS[formato]
-    fator = 1 / 3 if previa else (2 / 3 if corte.get("qualidade") == "720p" else 1.0)
+    fator = 1 / 2 if previa else (2 / 3 if corte.get("qualidade") == "720p" else 1.0)
     ow, oh = int(W * fator) // 2 * 2, int(H * fator) // 2 * 2
     infos = {vid: midia.info(videos[vid]) for vid in {t["video"] for t in trechos}}
     fps_cfg = str(cfg.get("fps_saida", "auto"))
@@ -921,7 +921,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     temp_saida = saida.with_name(saida.stem + ".parcial" + saida.suffix)
     args = ([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + entradas
             + midia.args_filtro_arquivo("filtro.txt") + ["-map", vmap, "-map", amap]
-            + (["-c:v", "libx264", "-preset", "veryfast", "-crf", "30"] if previa else midia.args_encoder(enc))
+            + (["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"] if previa else midia.args_encoder(enc))
             + ["-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-b:a", "128k" if previa else "192k",
                "-ar", "48000", "-movflags", "+faststart", str(temp_saida.resolve())])
     prog(0.72, "Gerando a prévia" if previa else "Montando o vídeo final")

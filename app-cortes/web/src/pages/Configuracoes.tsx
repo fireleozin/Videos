@@ -40,12 +40,39 @@ const SECOES = [
   { id: 'atualizacoes', nome: 'Atualizações' },
 ]
 
+/** Trocas de palavras nas legendas por canal, para ficarem como a pessoa fala (a transcrição "corrige" gírias). */
+function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: (v: Record<string, string>) => void }) {
+  const canais = useCanais()
+  const [canal, setCanal] = useState<string | null>(null)
+  const atual = canal ?? canais.dados?.padrao ?? 'danilo'
+  return (
+    <div className="mt-4 border-t border-linha pt-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <label className="rotulo" htmlFor="jeito">Jeito de falar nas legendas</label>
+          <p className="-mt-1 max-w-[60ch] text-[12px] leading-[18px] text-texto3">A transcrição tende a escrever no português padrão ("mesmo" em vez de "memo"). Escreva uma troca por linha, no formato <span className="num text-texto2">mesmo = memo</span>. Vale para todas as legendas do canal.</p>
+        </div>
+        {(canais.dados?.canais.length ?? 0) > 1 && (
+          <Selecao value={atual} onChange={(e) => setCanal(e.target.value)} className="w-[240px]" aria-label="Canal">
+            {canais.dados!.canais.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+          </Selecao>
+        )}
+      </div>
+      <textarea id="jeito" className="campo num mt-2 h-[96px] resize-y" spellCheck={false}
+        value={valor[atual] ?? ''} placeholder={'mesmo = memo\nvocê = cê\npara = pra'}
+        onChange={(e) => mudar({ ...valor, [atual]: e.target.value })} />
+    </div>
+  )
+}
+
 function Atualizacoes() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const [verificando, setVerificando] = useState(false)
   const [instalando, setInstalando] = useState(false)
   const { dados: a, setDados } = useDados(() => api.atualizacao(), [])
+  const { atividade } = useApp()
+  const ocupado = !!atividade?.trabalhos.length
 
   async function verificar() {
     setVerificando(true)
@@ -85,10 +112,10 @@ function Atualizacoes() {
       <div className="flex flex-wrap items-center gap-4">
         <div className="min-w-[200px] flex-1">
           <div className="text-[13px] text-texto3">Versão instalada</div>
-          <div className="num text-[18px] font-semibold">{a.atual === '0.0.0' ? 'anterior ao atualizador' : a.atual}</div>
+          <div className="num text-[18px] font-semibold">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
         </div>
         {a.ha_nova
-          ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
+          ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} disabled={ocupado} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
           : <Botao tam="lg" icone={RotateCcw} carregando={verificando} onClick={verificar}>Verificar atualizações</Botao>}
       </div>
       {a.ha_nova && !!a.novidades?.length && (
@@ -99,6 +126,7 @@ function Atualizacoes() {
           </ul>
         </div>
       )}
+      {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
       {a.erro && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
     </div>
@@ -253,7 +281,7 @@ export default function Configuracoes() {
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
   // seção destacada no menu: a mais perto do topo da área que rola
-  const [secaoAtiva, setSecaoAtiva] = useState(SECOES[0].id)
+  const [secaoAtiva, setSecaoAtiva] = useState(() => SECOES.find((s) => `#${s.id}` === window.location.hash)?.id ?? SECOES[0].id)
   const travaRolagem = useRef(0)
   useEffect(() => {
     const area = document.getElementById('conteudo')
@@ -384,7 +412,7 @@ export default function Configuracoes() {
 
   return (
     <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes.">
-      <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-8">
+      <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-8 pb-[45vh]">
         <nav className="sticky top-6 h-fit space-y-0.5" aria-label="Seções">
           {SECOES.map((s) => (
             <a key={s.id} href={`#${s.id}`} aria-current={secaoAtiva === s.id ? 'location' : undefined}
@@ -431,7 +459,7 @@ export default function Configuracoes() {
               sistema.claude.claude_code_instalado ? (
                 <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-4"
                   acao={<span className="flex items-center gap-1"><Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao><BotaoEntrarClaude /></span>}>
-                  Abre uma janela preta. Entre com a conta da assinatura, confirme no navegador e volte aqui: esta tela fica verde sozinha.
+                  Vamos abrir o navegador. Entre com a conta da assinatura e clique em Autorizar: esta tela fica verde sozinha.
                 </Aviso>
               ) : (
                 <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-4"
@@ -540,6 +568,7 @@ export default function Configuracoes() {
               <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
               <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
             </div>
+            <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
           </Secao>
 
           <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">

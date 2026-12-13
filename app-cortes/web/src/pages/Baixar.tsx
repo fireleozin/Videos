@@ -35,6 +35,7 @@ export default function Baixar() {
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
   const [enviando, setEnviando] = useState<'nada' | 'cortes' | 'edicao' | null>(null)
+  const [acao, setAcao] = useState<'nada' | 'cortes' | 'edicao'>('nada')
   const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
     (d) => (d?.some((x) => x.estado === 'baixando' || x.estado === 'na_fila') ? 1500 : 10000))
   const [pasta, setPasta] = useState('')
@@ -105,7 +106,7 @@ export default function Baixar() {
           <div className="relative flex-1">
             <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" />
             <input className="campo h-11 pl-10 pr-40 text-[15px]" value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false}
-              onKeyDown={(e) => e.key === 'Enter' && baixar('nada')} placeholder="Cole aqui o link do vídeo" aria-label="Link do vídeo" />
+              onKeyDown={(e) => e.key === 'Enter' && baixar(acao)} placeholder="Cole aqui o link do vídeo" aria-label="Link do vídeo" />
             <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
               {P && (
                 <span className="flex items-center gap-1.5 rounded-md bg-painel3 px-2 py-1 text-[12px] font-medium">
@@ -120,28 +121,6 @@ export default function Baixar() {
         {url && !plataforma && <p className="mt-2 text-[12px] text-erro">Isso não parece um link. Ele precisa começar com https://</p>}
         {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
 
-        <div className="mt-5 flex flex-wrap items-end gap-6">
-          <div>
-            <label className="rotulo" htmlFor="qual">Qualidade</label>
-            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
-              <option value="1080p">Até 1080p (recomendado)</option>
-              <option value="720p">Até 720p (mais leve)</option>
-              <option value="melhor">A melhor disponível</option>
-            </Selecao>
-          </div>
-          <div className="text-[13px] text-texto3">Formato: MP4 (H.264)</div>
-          <div className="ml-auto flex gap-2">
-            <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}
-              title="Só traz os vídeos para o PC. Depois, use no Estúdio">Só baixar</Botao>
-            <Botao tam="lg" icone={Clapperboard} disabled={!plataforma} carregando={enviando === 'edicao'} onClick={() => baixar('edicao')}
-              title="Quando terminar, junta tudo num vídeo longo para o YouTube (16:9), com capítulos">Baixar e fazer edição completa</Botao>
-            <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'cortes'} onClick={() => baixar('cortes')}
-              title="Quando terminar, escolhe os 5 melhores momentos de todo o material (9:16)">Baixar e fazer cortes</Botao>
-          </div>
-        </div>
-        <p className="mt-3 text-right text-[12px] leading-[18px] text-texto3">
-          Material em várias partes (Drive + YouTube + celular)? Use <span className="font-medium text-texto2">Só baixar</span> em cada link e junte tudo no Estúdio, onde dá para escolher a ordem.
-        </p>
         <div className="mt-5 flex flex-wrap items-center gap-3 rounded-lg border border-linha bg-painel2/50 px-4 py-3">
           <HardDrive className="h-4 w-4 shrink-0 text-texto3" />
           <div className="min-w-0 flex-1">
@@ -155,6 +134,39 @@ export default function Baixar() {
             {pasta && <Botao onClick={() => setPasta('')}>Usar a pasta do app</Botao>}
             <Botao icone={FolderOpen} carregando={escolhendo} onClick={escolherPasta}>{pasta ? 'Trocar pasta' : 'Escolher pasta…'}</Botao>
           </div>
+        </div>
+
+        <fieldset className="mt-5">
+          <legend className="rotulo">Depois de baixar</legend>
+          <div className="grid grid-cols-3 gap-3" role="radiogroup">
+            {([
+              ['nada', IconeDownload, 'Só guardar', 'Usar depois no Estúdio. Melhor quando o material vem em partes (Drive + YouTube + celular).'],
+              ['cortes', Scissors, 'Fazer cortes', 'Os 5 melhores momentos em vídeos curtos (9:16).'],
+              ['edicao', Clapperboard, 'Fazer edição completa', 'Um vídeo longo para o YouTube (16:9), com capítulos.'],
+            ] as const).map(([id, Icone, nome, texto]) => (
+              <button key={id} type="button" role="radio" aria-checked={acao === id} onClick={() => setAcao(id)}
+                className={cx('flex items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
+                  acao === id ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/40 hover:border-linha2')}>
+                <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', acao === id ? 'text-primario-claro' : 'text-texto3')} />
+                <span><span className="block text-[14px] font-medium">{nome}</span>
+                  <span className="mt-0.5 block text-[12px] leading-[17px] text-texto2">{texto}</span></span>
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="mt-5 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <label className="rotulo" htmlFor="qual">Qualidade</label>
+            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[240px]">
+              <option value="1080p">Até 1080p (recomendado)</option>
+              <option value="720p">Até 720p (mais leve)</option>
+              <option value="melhor">A melhor disponível</option>
+            </Selecao>
+          </div>
+          <Botao tam="lg" variante="primario" icone={IconeDownload} disabled={!plataforma} carregando={!!enviando} onClick={() => baixar(acao)}>
+            {acao === 'nada' ? 'Baixar' : acao === 'cortes' ? 'Baixar e fazer cortes' : 'Baixar e fazer edição completa'}
+          </Botao>
         </div>
         <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">
           Baixe apenas conteúdo que você pode usar: vídeos do próprio canal, gravações do Danilo ou com autorização. Vídeos de outros canais servem como referência, não para repostar.
@@ -218,7 +230,7 @@ export default function Baixar() {
                     {!erro && nArq > 1 ? (
                       <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} vídeos</span>
                     ) : d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
-                    <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 group-hover:opacity-100" />
+                    <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100" />
                   </div>
                   <div className="p-3.5">
                     <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>

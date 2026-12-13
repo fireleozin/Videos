@@ -184,6 +184,14 @@ def cfg_do_lote(dados: dict) -> dict:
         cfg["cortes_por_lote"] = int(op["quantidade"])
     if "desfocar" in op:
         cfg["desfocar_padrao"] = bool(op["desfocar"])
+    # "jeito de falar" do canal (ex.: mesmo = memo) entra nas trocas de palavras das legendas
+    trocas = {}
+    for linha in str((cfg.get("jeito_de_falar") or {}).get(dados.get("canal") or "danilo", "")).splitlines():
+        de, sep, para = linha.partition("=")
+        if sep and de.strip() and para.strip() and " " not in de.strip():
+            trocas[de.strip().lower()] = para.strip()
+    if trocas:
+        cfg["censura"] = {**trocas, **(cfg.get("censura") or {})}
     return cfg
 
 

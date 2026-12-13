@@ -174,6 +174,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                     <Video key={emPrevia.previa_url} src={emPrevia.previa_url} controls autoPlay
                       className="aspect-[9/16] h-[min(58vh,600px)]" textoSem="Prévia indisponível" />
                   </div>
+                  <p className="border-t border-linha px-4 py-2 text-center text-[12px] text-texto3">Prévia em qualidade reduzida, só para revisar. O vídeo final sai em 1080p.</p>
                 </>
               ) : (
                 <>

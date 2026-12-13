@@ -35,7 +35,7 @@ async function mensagemDeErro(r: Response): Promise<string> {
     /* sem corpo JSON */
   }
   if (r.status === 404) return 'Não encontrado.'
-  if (r.status >= 500) return 'O motor do app teve um problema. Veja a janela preta do app para detalhes.'
+  if (r.status >= 500) return 'O motor do app teve um problema. Os detalhes ficam no arquivo dados\\app.log, na pasta do app.'
   return `Erro ${r.status}`
 }
 

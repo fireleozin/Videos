@@ -8,11 +8,14 @@ from . import config, midia
 
 _modelo = None
 _modelo_nome = None
+# a transcrição tende a "corrigir" a fala para o português padrão; isto puxa para o jeito falado
+PROMPT_COLOQUIAL = ("Transcrição fiel da fala coloquial brasileira, do jeito que a pessoa falou, sem corrigir: "
+                    "tô, tá, pra, pro, cê, memo, né, tamo, vamo, num, véi, mano, tipo, aí.")
 
 
 def _chave_cache(caminho: str, modelo: str) -> str:
     st = os.stat(caminho)
-    base = f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{modelo}"
+    base = f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{modelo}|coloquial1"
     return hashlib.sha1(base.encode()).hexdigest()[:16]
 
 
@@ -42,7 +45,7 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
         audio = midia.audio_16k(caminho)
         segs, _ = modelo.transcribe(
             audio, language="pt", word_timestamps=True, vad_filter=True, beam_size=5,
-            condition_on_previous_text=False)
+            condition_on_previous_text=False, initial_prompt=PROMPT_COLOQUIAL)
         segmentos, palavras = [], []
         for s in segs:
             segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})
