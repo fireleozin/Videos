@@ -174,7 +174,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
           <div className="mt-4 divide-y divide-linha border-t border-linha">
             <Interruptor ligado={e.legendas} mudar={(v) => mudar((x) => { x.legendas = v })} rotulo="Legendas no vídeo" />
             <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
-            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Desligue nas cenas encenadas." />
+            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Borra o rosto dos passageiros no vídeo todo." />
           </div>
           {!horizontal && (
             <div className="mt-3">
@@ -245,7 +245,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
             <span className="text-texto3">·</span>
             <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
           </div>
-          <Botao variante="primario" tam="lg" icone={Clapperboard} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Renderizar o vídeo'}</Botao>
+          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Renderizar o vídeo'}</Botao>
         </div>
       </div>
     </div>

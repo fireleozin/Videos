@@ -469,7 +469,7 @@ export default function Estudio() {
 
               <Bloco titulo="Privacidade e nome">
                 <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
-                  descricao="Borra todos os rostos menos o do Danilo. Desligue nas novelinhas encenadas. Dá para mudar em cada corte." />
+                  descricao="Borra todos os rostos menos o do Danilo. Dá para ligar ou desligar em cada corte depois." />
                 <div className="mt-3">
                   <label className="rotulo" htmlFor="nome">Nome do lote (opcional)</label>
                   <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
@@ -524,6 +524,7 @@ export default function Estudio() {
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + crítico'}`],
+                ['Passageiros', desfocar ? 'Desfocados' : 'Sem desfoque'],
                 ['Vídeos', prontas.length ? `${prontas.length} escolhido${prontas.length > 1 ? 's' : ''}` : '—'],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
