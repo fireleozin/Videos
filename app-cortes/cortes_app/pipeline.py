@@ -9,6 +9,7 @@ Modos de lote: "cortes" (vários vídeos curtos verticais) e "edicao" (um vídeo
 import csv
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,17 @@ from . import config, gopro, midia, pausas, referencias, selecionar, transcrever
 
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
 ETAPAS_ATIVAS = {"na_fila", "baixando", "transcrevendo", "escolhendo", "criticando", "previas", "renderizando"}
+
+
+def chave_natural(texto) -> list:
+    """Chave de ordenação "natural": números comparados como números (GH010580 antes de GH010581, "vídeo 2"
+    antes de "vídeo 10") e letras sem diferença de maiúsculas/minúsculas."""
+    partes = re.split(r"(\d+)", str(texto).casefold())
+    return [int(x) if i % 2 else x for i, x in enumerate(partes)]
+
+
+def ordem_natural(caminhos) -> list:
+    return sorted((str(c) for c in caminhos), key=chave_natural)
 
 
 # ---------- estado do lote ----------
@@ -145,8 +157,8 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     for a in arquivos:
         p = Path(a)
         if p.is_dir():
-            usados += sorted(str(x) for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
-        elif p.exists():
+            usados += ordem_natural(x for x in p.rglob("*") if x.suffix.lower() in EXT_VIDEO and ".parcial" not in x.name)
+        elif p.exists():   # arquivos escolhidos um a um entram na ordem dada (a do Estúdio)
             usados.append(str(p))
     if not (nome or "").strip():   # nome amigável: "Sáb 13/12 · 4 vídeos"
         dias = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
@@ -316,7 +328,7 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
             for fu in futuros:
                 fu.cancel()
             raise
-    return sorted(caminhos)
+    return ordem_natural(caminhos)
 
 
 def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None, cancelar=None) -> list:
@@ -343,7 +355,7 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     if not novos:
         raise RuntimeError(f"Nenhum vídeo novo veio de {link}. O link é público (qualquer pessoa com o link)? "
                            "Se os vídeos já estavam nessa pasta, use a pasta direto no Estúdio.")
-    return sorted(str(p) for p in novos)
+    return ordem_natural(novos)
 
 
 _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "cookies", "private video",

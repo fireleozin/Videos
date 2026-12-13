@@ -23,27 +23,33 @@ def _chave(nome: str):
 
 
 def juntar_capitulos(caminhos: list, destino: Path, log=print) -> list:
-    """Retorna a lista com os capítulos de cada gravação substituídos por um arquivo único."""
-    grupos, outros = defaultdict(list), []
-    for c in caminhos:
+    """Retorna a lista com os capítulos de cada gravação substituídos por um arquivo único.
+
+    A ordem de entrada é mantida (é a ordem escolhida no Estúdio): cada gravação juntada entra na posição
+    do seu primeiro capítulo (o de menor número); os outros capítulos dela saem da lista."""
+    grupos = defaultdict(list)
+    for pos, c in enumerate(caminhos):
         k = _chave(Path(c).name)
-        (grupos[k[0]].append((k[1], c)) if k else outros.append(c))
-    resultado = list(outros)
+        if k:
+            grupos[k[0]].append((k[1], pos, c))
+    # posição na lista -> o que entra ali (None = capítulo que já entrou junto com a gravação)
+    no_lugar = {pos: c for pos, c in enumerate(caminhos)}
     for nome, caps in grupos.items():
         caps.sort()
         if len(caps) == 1:
-            resultado.append(caps[0][1])
             continue
+        for _, pos, _c in caps[1:]:
+            no_lugar[pos] = None
         saida = destino / f"gopro_{nome}_completo.mp4"
         if not saida.exists():
             lista = destino / f"gopro_{nome}_lista.txt"
             esc = lambda c: Path(c).resolve().as_posix().replace("'", "'\\''")   # noqa: E731
-            lista.write_text("".join(f"file '{esc(c)}'\n" for _, c in caps), encoding="utf-8")
+            lista.write_text("".join(f"file '{esc(c)}'\n" for _, _, c in caps), encoding="utf-8")
             # só vídeo e áudio (a GoPro grava também trilhas de telemetria que atrapalham a junção)
             parcial = saida.with_name(saida.stem + ".parcial.mp4")   # só vira o nome final se terminar inteiro
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista),
                          "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", "-movflags", "+faststart", str(parcial)])
             parcial.replace(saida)
             log(f"GoPro {nome}: {len(caps)} partes juntadas em {saida.name}")
-        resultado.append(str(saida))
-    return sorted(resultado)
+        no_lugar[caps[0][1]] = str(saida)
+    return [c for _, c in sorted(no_lugar.items()) if c is not None]
