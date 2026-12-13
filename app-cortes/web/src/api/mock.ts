@@ -94,7 +94,10 @@ let config: Config = {
   critico_visual: true,
   encoder: 'auto',
   fps_saida: 'auto',
+  limpeza_ativa: true,
+  limpeza_dias: 3,
 }
+let lixoGb = 21.4
 
 let regras = `# Regras do canal
 
@@ -313,7 +316,7 @@ const lotes: LoteMock[] = [
     videos: [{ id: 'V1', nome: 'novelinha_take3.mp4', duracao: 1210, vertical: true, url: '', miniatura_url: miniatura(2) }],
     plano: { modo: 'cortes', cortes: cortesNovelinha() },
     prontos: [],
-    opcoes: { quantidade: 5, qualidade: '1080p' },
+    opcoes: { quantidade: 5, qualidade: '1080p' }, originais_apagados: true,
   },
   {
     id: '2026-12-11_200000_vlog_semana', nome: 'Vlog: um dia inteiro rodando', criado: AGORA - 46 * H, modo: 'edicao',
@@ -717,6 +720,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/renderizar$/))) {
     const l = achar(r[1])
+    if (l.originais_apagados) throw new ErroApi(409, 'Os vídeos originais deste lote já foram apagados para liberar espaço.')
     l.etapa = 'renderizando'
     l.progresso = 0
     l._renderAte = segundos() + 12
@@ -777,6 +781,16 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return null
   }
 
+  if (rota === '/api/limpeza') {
+    if (metodo === 'POST') {
+      const liberado = lixoGb
+      lixoGb = 0
+      sistema.ocupado_gb_dados = Math.max(0, +(sistema.ocupado_gb_dados - liberado).toFixed(1))
+      sistema.armazenamento[0].livre_gb = +(sistema.armazenamento[0].livre_gb + liberado).toFixed(1)
+      return { liberado_gb: liberado, itens: ['3 vídeos baixados', 'GoPro juntada de sexta', 'prévias de 2 lotes prontos'] }
+    }
+    return { liberaria_gb: lixoGb, itens: lixoGb ? ['3 vídeos baixados', 'GoPro juntada de sexta'] : [], ativa: config.limpeza_ativa, dias: config.limpeza_dias }
+  }
   if (rota === '/api/abrir_pasta') {
     const b = corpo as { alvo: string; lote?: string }
     const caminho = b.alvo === 'prontos' ? `D:\\CortesApp\\dados\\lotes\\${b.lote}\\prontos` : b.alvo === 'downloads' ? 'D:\\CortesApp\\dados\\downloads' : 'D:\\CortesApp\\dados'
