@@ -168,7 +168,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
     pendente = None    # cauda da cena anterior: (vídeo, áudio) esperando a cabeça desta
     for i, t in enumerate(trechos):
         inf = t["inf"]
-        entradas += ["-ss", f"{t['a']:.3f}", "-t", f"{t['d']:.3f}"] + HWACCEL + ["-i", t["src"]]
+        # +0,1 s de folga: os pedaços estão na grade de quadros e o último pode passar meio quadro do fim
+        entradas += ["-ss", f"{t['a']:.3f}", "-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
         # pedaços: (ini, fim, plano_aberto, emenda_seca, papel). plano_aberto = sem rosto na câmera (mostra tudo);
         # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
         trans = t.get("trans") if i > 0 else None
@@ -522,8 +523,11 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 energias[vid] = pausas.energia(src)
             ints = pausas.intervalos(a, b, palavras_vid, energias.get(vid), max_pausa=max_pausa,
                                      vad=pausas.fala_vad(src) if inf.tem_audio else None)
-        rel = [(max(x - a, 0.0), min(y - a, d)) for x, y in ints]
-        rel = [(x, y) for x, y in rel if y - x > 0.04] or [(0.0, d)]
+        # na grade de quadros: cada pedaço vira um número inteiro de quadros, então o tempo planejado (legenda,
+        # emojis, pop-ups) é exatamente o do vídeo montado (sem isso, ~5 ms de desvio a cada emenda se acumulam)
+        q = lambda v: round(v * fps) / fps   # noqa: E731
+        rel = [(q(max(x - a, 0.0)), q(min(y - a, d))) for x, y in ints]
+        rel = [(x, y) for x, y in rel if y - x > 0.04] or [(0.0, q(d))]
         d_final = sum(y - x for x, y in rel)
 
         # 3) desfoque de passageiros (gera uma cópia do trecho)
@@ -537,7 +541,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             inf_uso.tem_audio = inf.tem_audio and inf_uso.tem_audio
 
         cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
-        pedacos = _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])
+        pedacos = [(q(x), q(y), ab, seca) for x, y, ab, seca in _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])]
+        pedacos = [p for p in pedacos if p[1] - p[0] > 0.02] or [(rel[0][0], rel[-1][1], False, True)]
         abs_ints = [(x + a, y + a) for x, y in rel]
 
         # 4) transição com a cena anterior (só dentro do mesmo bloco; entre blocos fica o corte seco)
