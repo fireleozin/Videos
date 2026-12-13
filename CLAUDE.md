@@ -4,6 +4,8 @@ Instruções fixas da dona do projeto. O projeto anterior (cortes das lives do A
 foi encerrado; fica só como histórico.
 
 ## REGRA 0 — nada no disco C: do PC da usuária
+(Vale para o PC da usuária. No PC do Danilo o app pode ficar no disco que houver, inclusive o C:: o instalador
+pergunta e só instala no C: com confirmação.)
 - Tudo do app fica no **D:** (sugestão: `D:\CortesApp`): programa, Python, FFmpeg, modelos do Whisper, caches
   (pip, Hugging Face, yt-dlp, deno), arquivos temporários (TEMP/TMP), downloads, lotes e vídeos prontos.
 - Instalador e `iniciar.bat` devem forçar essas pastas para o D: (variáveis de ambiente) e nunca usar winget,

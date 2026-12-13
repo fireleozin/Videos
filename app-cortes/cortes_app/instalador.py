@@ -96,8 +96,8 @@ def modelo_whisper(raiz: Path) -> None:
 
 def main():
     raiz = Path(sys.argv[1]).resolve()
-    if os.name == "nt" and str(raiz)[:2].upper() == "C:":
-        print("A pasta do app está no C:. Pela Regra 0 ela precisa ficar no D:.")
+    if os.name == "nt" and str(raiz)[:2].upper() == "C:" and not (raiz / "aceito_disco_c.txt").exists():
+        print("A pasta do app está no C: sem confirmação. Abra o instalar.bat e confirme, ou use outro disco.")
         sys.exit(1)
     (raiz / "tmp").mkdir(parents=True, exist_ok=True)
     falhas = []

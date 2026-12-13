@@ -389,6 +389,7 @@ function atualizarSimulacao() {
       }
       l.etapa = seq[idx][0] as Lote['etapa']
       l.progresso = Math.min(0.97, (idx + (t % passo) / passo) / seq.length)
+      l.eta_s = Math.round((1 - l.progresso) * 540)
       const sub = Math.round(((t % passo) / passo) * 100)
       l.mensagem = `${seq[idx][1]} — ${sub}%\n[${new Date().toLocaleTimeString('pt-BR')}] ${seq[idx][1].toLowerCase()} (${sub}%)`
     }

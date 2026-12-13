@@ -13,10 +13,10 @@ if "%RAIZ:~2%"=="" (
   pause
   exit /b 1
 )
-if /I "%RAIZ:~0,2%"=="C:" (
+if /I "%RAIZ:~0,2%"=="C:" if not exist "%RAIZ%\aceito_disco_c.txt" (
   echo.
-  echo  ATENCAO: esta pasta esta no disco C:. Pela Regra 0, o app tem que ficar no D:.
-  echo  Crie a pasta D:\CortesApp, mova este arquivo para la e abra de novo.
+  echo  Esta pasta esta no disco C: e a instalacao nao foi confirmada para ele.
+  echo  Abra o instalar.bat desta pasta primeiro.
   echo.
   pause
   exit /b 1

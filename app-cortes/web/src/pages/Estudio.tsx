@@ -498,12 +498,27 @@ export default function Estudio() {
               <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
               <Link to="/aparencia" className="text-[13px] text-violeta-claro hover:underline">Mudar aparência</Link>
             </div>
+            {claudeIndisponivel && situacao ? (
+              <div>
+            {claudeIndisponivel && situacao && (
+              <div className="rounded-xl border border-faixa/30 bg-faixa/[0.07] p-3 text-[13px] leading-5">
+                <div className="flex gap-2 text-faixa"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}.</span></div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
+                  <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
+                  <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>
+                </div>
+              </div>
+            )}
+                <p className="mt-2 text-[12px] leading-[18px] text-texto3">Sem o Claude conectado, a análise não começa. Escolha “Sem IA” ou conecte o Claude Code.</p>
+              </div>
+            ) : (
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
               {aparencia ? (
                 <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
                   largura={formato === 'horizontal' ? 300 : 172} titulo={modo === 'edicao' ? '' : undefined} />
               ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}
             </div>
+            )}
             <dl className="mt-4 space-y-2 text-[13px]">
               {[
                 ['Saída', resumoSaida],
@@ -515,15 +530,6 @@ export default function Estudio() {
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt><dd className="text-right text-texto">{v}</dd></div>
               ))}
             </dl>
-            {claudeIndisponivel && situacao && (
-              <div className="mt-4 rounded-xl border border-faixa/30 bg-faixa/[0.07] p-3 text-[13px] leading-5">
-                <div className="flex gap-2 text-faixa"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}.</span></div>
-                <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
-                  <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
-                  <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>
-                </div>
-              </div>
-            )}
             <Botao variante="primario" tam="lg" className="mt-5 w-full" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>
               Analisar e encontrar momentos
             </Botao>

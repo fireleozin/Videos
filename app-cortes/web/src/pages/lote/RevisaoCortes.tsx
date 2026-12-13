@@ -120,7 +120,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                   </div>
                   <div className="flex justify-center bg-black">
                     <Video key={emPrevia.previa_url} src={emPrevia.previa_url} controls autoPlay
-                      className="aspect-[9/16] h-[min(68vh,620px)]" textoSem="Prévia indisponível" />
+                      className="aspect-[9/16] h-[min(58vh,600px)]" textoSem="Prévia indisponível" />
                   </div>
                 </>
               ) : (
@@ -132,9 +132,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                         {lote.videos.map((v, i) => (
                           <button key={v.id} type="button" role="tab" aria-selected={v.id === videoId} onClick={() => setVideoId(v.id)}
                             title={`Arquivo ${v.nome}`}
-                            className={cx('flex shrink-0 items-center gap-2 rounded-lg border py-1 pl-1 pr-2.5 text-left text-[12px] transition-colors',
+                            className={cx('flex shrink-0 items-center gap-2 rounded-lg border py-1 pl-2.5 pr-2.5 text-left text-[12px] 2xl:pl-1 transition-colors',
                               v.id === videoId ? 'border-violeta/60 bg-violeta/[0.12] text-texto' : 'border-transparent text-texto2 hover:bg-painel2 hover:text-texto')}>
-                            <Miniatura src={v.miniatura_url} className="h-7 w-12 rounded-[5px]" />
+                            <Miniatura src={v.miniatura_url} className="hidden h-7 w-12 rounded-[5px] 2xl:block" />
                             <span className="leading-4">
                               <span className="block font-medium">Vídeo {i + 1}</span>
                               <span className="num block text-texto3">{v.duracao >= 60 ? `${Math.round(v.duracao / 60)} min` : `${Math.round(v.duracao)} s`}</span>

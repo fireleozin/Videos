@@ -265,8 +265,8 @@ export default function Configuracoes() {
             <div className="mt-4 divide-y divide-linha border-t border-linha">
               <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
             </div>
-            <details className="mt-3 rounded-xl border border-linha px-4 py-2.5" open={c.usar_tela_final || !!c.marca_dagua.trim() || undefined}>
-              <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água</span></summary>
+            <details className="mt-3 rounded-xl border border-linha px-4 py-2.5">
+              <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
               <div className="mt-1 divide-y divide-linha">
                 <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
                   descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />

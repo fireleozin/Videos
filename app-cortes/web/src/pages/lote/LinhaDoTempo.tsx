@@ -17,7 +17,7 @@ export interface Faixa {
 const ALTURA_BARRAS = 64
 
 /** Linha do tempo do vídeo original: intensidade do áudio, reações, fala e as faixas de cada corte. */
-export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carregando, legenda = true, dica = 'Clique para pular para qualquer ponto · clique num #n para ir ao corte' }: {
+export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carregando, legenda = true, dica = 'Clique para pular para qualquer ponto · clique no horário para ir ao corte' }: {
   dados?: Dados
   faixas: Faixa[]
   atual: number

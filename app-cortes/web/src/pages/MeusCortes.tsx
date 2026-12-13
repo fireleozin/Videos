@@ -16,7 +16,7 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
   const toast = useToast()
   const { config } = useApp()
   const horizontal = c.formato === 'horizontal'
-  const acao = 'flex h-8 w-full items-center gap-2 rounded-lg bg-black/65 px-2.5 text-[12px] font-medium text-white backdrop-blur hover:bg-violeta'
+  const acao = 'flex h-8 w-full items-center gap-2 whitespace-nowrap rounded-lg bg-black/65 px-2.5 text-[12px] font-medium text-white backdrop-blur hover:bg-violeta'
   const redes = redesDe(c.postado_em, c.modo, config)
   const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
   const feitas = redes.filter((r) => em[r]).length
@@ -92,7 +92,7 @@ export default function MeusCortes() {
         : <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você renderizar um lote, os vídeos aparecem aqui para copiar a legenda, baixar e marcar como postado."
             acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-violeta-claro hover:underline">Ver lotes esperando revisão</button>} />)}
       {dados && dados.length > 0 && (
-        <div className="grid grid-cols-5 gap-x-4 gap-y-6 xl:grid-cols-6 2xl:grid-cols-7">
+        <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
           {dados.map((c) => <Cartao key={`${c.lote}/${c.item_id}`} c={c} tocar={() => setTocando(c)} />)}
         </div>
       )}

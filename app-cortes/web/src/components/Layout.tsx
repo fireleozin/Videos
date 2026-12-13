@@ -60,7 +60,7 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
-const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n.slice(0, 2).toUpperCase()}` : 'Disco do app')
+const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n[0].toUpperCase()}` : 'Disco do app')
 
 function Armazenamento() {
   const { sistema } = useApp()

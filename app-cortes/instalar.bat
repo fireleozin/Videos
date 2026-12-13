@@ -11,13 +11,15 @@ if "%RAIZ:~2%"=="" (
   pause
   exit /b 1
 )
-if /I "%RAIZ:~0,2%"=="C:" (
+if /I "%RAIZ:~0,2%"=="C:" if not exist "%RAIZ%\aceito_disco_c.txt" (
   echo.
-  echo  ATENCAO: esta pasta esta no disco C:. Pela Regra 0, o app tem que ficar no D:.
-  echo  Crie a pasta D:\CortesApp, mova este arquivo para la e abra de novo.
+  echo  ATENCAO: esta pasta esta no disco C:.
+  echo  O recomendado e usar outro disco, por exemplo D:\CortesApp, porque o app ocupa varios GB.
+  echo  Se este PC nao tiver outro disco, pode instalar no C: mesmo.
   echo.
-  pause
-  exit /b 1
+  choice /C SN /M "Instalar mesmo assim no disco C"
+  if errorlevel 2 exit /b 1
+  echo ok> "%RAIZ%\aceito_disco_c.txt"
 )
 rem --- Regra 0: tudo do app no mesmo disco desta pasta (D:), nada no C: ---
 set "TEMP=%RAIZ%\tmp"
