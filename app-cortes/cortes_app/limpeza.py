@@ -53,7 +53,7 @@ def _dentro(p: Path, base: Path) -> bool:
         return False
 
 
-def executar(simular: bool = False, cfg: dict | None = None) -> dict:
+def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: bool = False) -> dict:
     """Roda a limpeza (ou só calcula, com simular=True). Devolve {bytes, itens: [descrições]}."""
     cfg = cfg or config.carregar()
     if not cfg.get("limpeza_ativa", True) and not simular:
@@ -96,7 +96,7 @@ def executar(simular: bool = False, cfg: dict | None = None) -> dict:
         if entrada.exists():
             for item in entrada.iterdir():
                 # cópias do cartão SD são a ÚNICA cópia do bruto (o cartão pode ter sido formatado): nunca apaga
-                if item.name == "do_cartao" or str(item.resolve()) in usados_ativos:
+                if (item.name == "do_cartao" and not incluir_cartao) or str(item.resolve()) in usados_ativos:
                     continue
                 liberado += _apagar(item, simular)
         for p in origem:

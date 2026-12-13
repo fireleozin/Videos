@@ -212,14 +212,24 @@ async def salvar_config(request: Request):
     return ler_config()
 
 
+def _canal_valido(canal: str) -> str:
+    if not canal:
+        return ""
+    if canal not in {c["id"] for c in config.carregar().get("canais", [])}:
+        erro(400, "Canal desconhecido.")
+    return canal
+
+
 @app.get("/api/regras")
 def ler_regras(canal: str = ""):
+    canal = _canal_valido(canal)
     arq = config.regras_do_canal(canal or None)
     return {"texto": arq.read_text(encoding="utf-8") if arq.exists() else "", "canal": canal or "danilo"}
 
 
 @app.put("/api/regras")
 def salvar_regras(d: dict = Body(...), canal: str = ""):
+    canal = _canal_valido(canal)
     texto = d.get("texto", "")
     config.gravar_atomico(config.regras_do_canal(canal or None), texto)
     return {"texto": texto, "canal": canal or "danilo"}
@@ -851,19 +861,20 @@ def uso_ia():
 
 
 @app.get("/api/limpeza")
-def previa_limpeza():
+def previa_limpeza(incluir_cartao: bool = False):
     from . import limpeza
-    r = limpeza.executar(simular=True)
+    r = limpeza.executar(simular=True, incluir_cartao=incluir_cartao)
     cfg = config.carregar()
     return {"liberaria_gb": round(r["bytes"] / 1e9, 2), "itens": r["itens"],
             "ativa": bool(cfg.get("limpeza_ativa", True)), "dias": cfg.get("limpeza_dias", 3)}
 
 
 @app.post("/api/limpeza")
-def rodar_limpeza():
+def rodar_limpeza(incluir_cartao: bool = False):
+    """incluir_cartao=true: apaga também as cópias do cartão SD de lotes prontos (só com confirmação da usuária)."""
     from . import limpeza
     cfg = dict(config.carregar(), limpeza_ativa=True)
-    r = limpeza.executar(cfg=cfg)
+    r = limpeza.executar(cfg=cfg, incluir_cartao=incluir_cartao)
     _cache_ocupado["t"] = 0
     return {"liberado_gb": round(r["bytes"] / 1e9, 2), "itens": r["itens"]}
 

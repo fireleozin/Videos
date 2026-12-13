@@ -149,16 +149,23 @@ def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via:
     if usd is None:
         pe, ps = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
         usd = entrada / 1e6 * pe + saida / 1e6 * ps
-    try:
-        dados = json.loads(_arquivo_uso().read_text(encoding="utf-8")) if _arquivo_uso().exists() else []
-    except (json.JSONDecodeError, OSError):
+    with config.trava(_arquivo_uso()):
         dados = []
-    dados.append({"quando": _t.time(), "mes": _t.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
-                  "saida": int(saida), "usd": round(float(usd), 5), "via": via})
-    try:
-        config.gravar_atomico(_arquivo_uso(), json.dumps(dados[-5000:], ensure_ascii=False))
-    except OSError:
-        pass
+        if _arquivo_uso().exists():
+            for _ in range(5):
+                try:
+                    dados = json.loads(_arquivo_uso().read_text(encoding="utf-8"))
+                    break
+                except (json.JSONDecodeError, OSError):
+                    _t.sleep(0.1)
+            else:
+                return      # não consegui ler: melhor perder este registro do que apagar o histórico do mês
+        dados.append({"quando": _t.time(), "mes": _t.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
+                      "saida": int(saida), "usd": round(float(usd), 5), "via": via})
+        try:
+            config.gravar_atomico(_arquivo_uso(), json.dumps(dados[-5000:], ensure_ascii=False))
+        except OSError:
+            pass
 
 
 def uso_do_mes(mes: str | None = None) -> dict:

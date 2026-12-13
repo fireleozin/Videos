@@ -170,11 +170,11 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
         if not limpo.exists():
             return False
         if manter_desde:   # tela final: o som ambiente de lá fica como estava (o limpador o apagaria)
-            filtro = (f"[1:a]atrim=end={manter_desde:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a1];"
+            filtro = (f"[1:a]atrim=end={manter_desde:.3f},loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000[a1];"
                       f"[0:a]atrim=start={manter_desde:.3f},asetpts=PTS-STARTPTS,aresample=48000[a2];"
                       f"[a1][a2]concat=n=2:v=0:a=1[a]")
         else:
-            filtro = "[1:a]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a]"
+            filtro = "[1:a]loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000[a]"
         extras, rot = [], "[a]"
         if mistura is not None and not mistura.vazia():
             extras = mistura.entradas()

@@ -330,8 +330,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if popups:
         if vertical:   # selo/identidade do canal (desenhado pelo renderizar) fica em 76,5% da altura
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
+        tit_ate = ocupado[0][3] if titulo and tit.get("mostrar", True) and ocupado else 0.0
         for p in sorted(popups, key=lambda p: p["t"]):
-            if p["t"] + 0.3 > fim_legendas:
+            # nada de pop-up com o gancho na tela, nem passando para a tela final
+            if p["t"] < tit_ate or p["t"] + DUR_POPUP > fim_legendas:
                 continue
             ev += _popup(p, W, H, tam_pop, ocupado)
             usados.append((p["t"], p["texto"]))
@@ -441,8 +443,8 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list) -> list:
         return False
 
     # nada abaixo de ~80% na vertical: ali ficam a descrição e os botões do TikTok/Reels
-    if vertical:
-        cand = [(W / 2, H * y) for y in (0.575, 0.30, 0.45, 0.22)]
+    if vertical:   # sempre acima da cabeça (no peito parece "edição automática")
+        cand = [(W / 2, H * y) for y in (0.30, 0.25, 0.21)]
     else:
         cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
     livre = [c for c in cand if not conflito(*c)]

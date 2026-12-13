@@ -162,8 +162,9 @@ def aparencia(cfg: dict) -> dict:
 
 def regras_do_canal(canal: str | None) -> Path:
     """Arquivo de regras do canal. O canal do Danilo usa o regras.md principal; outros canais têm o próprio."""
-    if not canal or canal == "danilo":
-        return REGRAS
+    import re as _re
+    if not canal or canal == "danilo" or not _re.fullmatch(r"[a-z0-9_]{1,40}", str(canal)):
+        return REGRAS if not canal or canal == "danilo" else DADOS / "canais" / "_invalido" / "regras.md"
     return DADOS / "canais" / canal / "regras.md"
 
 

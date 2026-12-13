@@ -151,7 +151,8 @@ def decidir_modo(inf: midia.InfoVideo, amostras: list) -> str:
     return "cinema"
 
 
-def _suavizar(xs: list, zona_morta: float = 0.025, alfa: float = 0.25, passo_max: float = 0.03) -> list:
+def _suavizar(xs: list, zona_morta: float = 0.025, alfa: float = 0.25, passo_max: float = 0.08,
+              salto: float = 0.15) -> list:
     """Movimento de câmera calmo: mediana (tira tremido), zona morta (não persegue pequenos movimentos)
     e velocidade máxima por amostra (nada de chicotada)."""
     if not xs:
@@ -160,7 +161,9 @@ def _suavizar(xs: list, zona_morta: float = 0.025, alfa: float = 0.25, passo_max
     med = [float(np.median(xs[max(0, i - k): i + k + 1])) for i in range(len(xs))]
     out, atual = [], med[0]
     for v in med:
-        if abs(v - atual) > zona_morta:
+        if abs(v - atual) > salto:          # a câmera mexeu (ou ele mudou de lugar): corta direto para o rosto
+            atual = v
+        elif abs(v - atual) > zona_morta:
             atual += float(np.clip(alfa * (v - atual), -passo_max, passo_max))
         out.append(atual)
     return out

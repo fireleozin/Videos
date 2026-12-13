@@ -311,7 +311,9 @@ def _transicao(i, tipo: str, d: float, cauda: tuple, cabeca: tuple, fps: int, ow
         f_out, f_in = 0.08, 0.05
     else:
         nome = "fadeblack" if tipo == "preto" else "slideleft"
-        borrao = (f",gblur=sigma={45 * ow / 1080:.1f}:sigmaV=0.01:steps=2" if tipo == "chicote" else "")
+        # o slideleft deixa a coluna da borda sem imagem no 1º quadro (vira verde no yuv): espalha a borda antes do desfoque
+        borrao = (f",fillborders=left=8:right=8:mode=smear,gblur=sigma={45 * ow / 1080:.1f}:sigmaV=0.01:steps=2"
+                  if tipo == "chicote" else "")
         filtros.append(f"{tv}settb=1/{fps}[ova{i}x];{hv}settb=1/{fps}[ovb{i}x];"
                        f"[ova{i}x][ovb{i}x]xfade=transition={nome}:duration={d:.4f}:offset=0{borrao}[ovv{i}]")
         f_out = f_in = d
@@ -390,6 +392,28 @@ def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
         if tm >= 2.0 and (not filtrados or tm - filtrados[-1][0] >= 3.0):
             filtrados.append((tm, nome))
     return filtrados
+
+
+def _sem_sobreposicao(trechos: list) -> list:
+    """Trechos seguidos do mesmo vídeo que se sobrepõem (ou quase se tocam) viram um só: senão ele fala a mesma
+    frase duas vezes."""
+    out = []
+    for t in trechos:
+        t = dict(t)
+        if out and out[-1]["video"] == t["video"]:
+            ant = out[-1]
+            a0, b0, a1, b1 = float(ant["inicio"]), float(ant["fim"]), float(t["inicio"]), float(t["fim"])
+            if a0 <= a1 < b0 + 0.05:          # começa dentro do anterior: junta
+                ant["fim"] = max(b0, b1)
+                ant["_n"] = ant.get("_n", 1) + 1
+                continue
+            if a1 < a0 < b1:                  # volta no tempo por cima do anterior: corta a parte repetida
+                t["fim"] = a0
+                if a0 - a1 < 0.3:
+                    ant["_n"] = ant.get("_n", 1) + 1
+                    continue
+        out.append(t)
+    return out
 
 
 def _eh_edicao(corte: dict) -> bool:
@@ -526,6 +550,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 pass
 
     trechos = [t for t in corte.get("trechos", []) if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
+    trechos = _sem_sobreposicao(trechos)
     if not trechos:
         raise RuntimeError("Este corte não tem trechos válidos.")
     pasta_trabalho.mkdir(parents=True, exist_ok=True)
@@ -554,6 +579,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     usar_sfx = bool(cfg.get("sfx_edicao" if edicao else "sfx_cortes", not edicao))
     usar_musica = bool(cfg.get("musica_edicao" if edicao else "musica_cortes", False))
     cand_enfase = []   # (tempo_final, peso, índice em info_trechos, tempo relativo ao trecho)
+    reac_final = []    # risadas/reações detectadas, no tempo do vídeo final (emoji só nelas)
 
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
     ocultar = cfg.get("ocultar_dados_pessoais", True)
@@ -694,15 +720,21 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     mudos.append((offset + ma, offset + mb))
 
         # 6) momentos para o zoom de ênfase: valores, "cê é louco", "caraca" e risadas
+        reac = []
+        if inf.tem_audio:
+            try:
+                if vid not in energias:
+                    energias[vid] = pausas.energia(src)
+                reac = [(r0, r1) for r0, r1 in pausas.reacoes(palavras_vid, energias[vid]) if r1 > a and r0 < b]
+            except Exception:
+                reac = []
+        for r0, r1 in reac:
+            m0, m1 = pausas.mapear(max(r0, abs_ints[0][0]), abs_ints), pausas.mapear(min(r1, abs_ints[-1][1]) - 0.001, abs_ints)
+            if m0 is not None or m1 is not None:
+                reac_final.append((offset + (m0 if m0 is not None else m1), offset + (m1 if m1 is not None else m0)))
         if usar_enfase and modo != "duplo":
             cands = efeitos.gatilhos_texto([w for w in palavras_vid if a <= w[0] < b])
-            if inf.tem_audio:
-                try:
-                    if vid not in energias:
-                        energias[vid] = pausas.energia(src)
-                    cands += [(r0 + 0.1, 2) for r0, _ in pausas.reacoes(palavras_vid, energias[vid]) if a <= r0 < b]
-                except Exception:
-                    pass
+            cands += [(r0 + 0.1, 2) for r0, _ in reac if a <= r0 < b]
             for ts_, peso in cands:
                 rr = pausas.mapear(ts_, abs_ints)
                 if rr is not None:
@@ -726,7 +758,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # pop-up de dinheiro ("R$ 300!") no momento em que ele fala o valor, longe do rosto
     popups = []
     if usar_popup:
-        for tp, texto in efeitos.achar_dinheiro([w for w in palavras if "•" not in w[2]]):
+        for tp, texto in efeitos.achar_dinheiro([w for w in palavras if "•" not in w[2]], espaco=15.0):
             k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tp + 1e-6), default=0)
             popups.append({"t": tp, "texto": texto,
                            "rostos": _rostos_popup(info_trechos[k], tp - info_trechos[k]["offset"], ow, oh)})
@@ -760,8 +792,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     emojis_usados = []
     if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
         # emoji e pop-up de dinheiro ao mesmo tempo poluem a tela: o pop-up (informação) ganha
+        fim_util = total - 0.3 if (cfg.get("usar_tela_final", True) and formato == "vertical" and not previa) else total
         lista = [(tm, nome) for tm, nome in _emojis_no_tempo(corte, info_trechos, inicios)
-                 if all(abs(tm - p["t"]) >= 1.6 for p in popups)]
+                 if all(abs(tm - p["t"]) >= 1.6 for p in popups) and tm + 1.6 <= fim_util
+                 and any(r0 - 1.0 <= tm <= r1 + 1.0 for r0, r1 in reac_final)][:2]
         for k, (tm, nome) in enumerate(lista):
             x, y = _lugar_emoji(info_trechos, tm, ow, oh, int(280 * fator))
             animado = config.EMOJIS_ANIMADOS / f"{nome}.png"
@@ -811,7 +845,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     silencio = ""
     if mudos:   # endereço/nome de passageiro dito pela voz do app: some do áudio
         silencio = "volume=0:enable='" + "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in mudos) + "',"
-    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
+    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000[anorm]")
 
     # ---------- tela final ----------
     final_total = total
@@ -847,7 +881,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------
     mist = efeitos.Mistura(final_total)
     if usar_sfx:
-        eventos = [(tm, "pop") for tm in emojis_usados] + [(tp, "ding") for tp, _ in popups_usados]
+        eventos = [(tp, "ding") for tp, _ in popups_usados]   # emoji sem som: efeito demais vira "CapCut"
         eventos += [(x["offset"] + x["trans"][1] / 2 - 0.22, "whoosh") for x in info_trechos
                     if x.get("trans") and x["trans"][0] == "chicote"]
         mist.sfx = efeitos.agendar_sfx(eventos, 4.0, total)
@@ -891,7 +925,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     prog(1.0, "Pronto")
     corte["arquivo_gerado"] = str(saida)
     corte["modos_usados"] = modos_usados
-    corte["inicios_trechos"] = inicios
+    # um início por trecho do plano (trechos juntados repetem o início): a pipeline casa com os capítulos
+    corte["inicios_trechos"] = [ini for ini, x in zip(inicios, info_trechos)
+                                for _ in range(trechos[x["idx"]].get("_n", 1))]
     corte["efeitos_usados"] = {   # para conferência (interface/crítico): o que entrou de fato
         "popups": [[round(t, 2), txt] for t, txt in popups_usados],
         "enfases": sorted(round(x["offset"] + pausas.mapear(e + x["orig_a"], [(p + x["orig_a"], q + x["orig_a"])

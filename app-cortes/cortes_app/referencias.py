@@ -91,8 +91,12 @@ def semear() -> int:
             ref = json.loads(arq.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             continue
-        if (PASTA / ref["id"] / "ref.json").exists():
-            continue
+        marca = PASTA / ".semeadas"
+        ja = set(marca.read_text(encoding="utf-8").split()) if marca.exists() else set()
+        if (PASTA / ref["id"] / "ref.json").exists() or ref["id"] in ja:
+            continue                       # já existe, ou a usuária apagou: não volta sozinha
+        PASTA.mkdir(parents=True, exist_ok=True)
+        marca.write_text(" ".join(sorted(ja | {ref["id"]})), encoding="utf-8")
         ref["criado"] = time.time()
         salvar(ref)
         _status(ref["id"], "pronto", "Guia inicial (análise leve). Use 'Analisar de novo' para completar no PC.")
@@ -119,8 +123,10 @@ def _yt(args: list, timeout: int = 180, **kw):
     if cfg.get("cookies_navegador"):
         extra += ["--cookies-from-browser", cfg["cookies_navegador"]]
     try:
+        from .pipeline import env_navegador
         return subprocess.run([sys.executable, "-m", "yt_dlp"] + extra + list(args), capture_output=True,
-                              timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
+                              timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                              env=env_navegador() if cfg.get("cookies_navegador") else None, **kw)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 1, b"", b"tempo esgotado")
 

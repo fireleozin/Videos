@@ -202,9 +202,22 @@ _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "c
                "requested content is not available", "rate-limit", "this video is age-restricted")
 
 
+def env_navegador() -> dict:
+    """Ambiente com as pastas originais do Windows (para ler o login do navegador). O app troca APPDATA/
+    LOCALAPPDATA/USERPROFILE para o D:, mas o perfil do navegador continua no lugar de sempre."""
+    env = dict(os.environ)
+    for var, orig in (("USERPROFILE", "CORTES_PERFIL_ORIGINAL"), ("APPDATA", "CORTES_APPDATA_ORIGINAL"),
+                      ("LOCALAPPDATA", "CORTES_LOCALAPPDATA_ORIGINAL")):
+        if os.environ.get(orig):
+            env[var] = os.environ[orig]
+    return env
+
+
 def _rodar_ytdlp(args: list, progresso=None) -> tuple:
+    usa_navegador = "--cookies-from-browser" in args
     proc = subprocess.Popen([sys.executable, "-m", "yt_dlp"] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            env=env_navegador() if usa_navegador else None)
     ultimas = []
     for linha in proc.stdout:
         txt = linha.decode("utf-8", "replace").strip()
@@ -255,8 +268,12 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
 
 
 def atualizar_baixador() -> str:
-    """Atualiza o yt-dlp (o YouTube muda sempre; versões novas corrigem). Usa o uv da pasta do app."""
+    """Atualiza o yt-dlp (o YouTube muda sempre; versões novas corrigem). Usa o uv da pasta do app.
+    Não roda com lote em andamento (no Windows, arquivos em uso não podem ser trocados)."""
     import shutil as _sh
+    if config.LOTES.exists() and any(status_real(p.parent.name).get("etapa") in ETAPAS_ATIVAS
+                                     for p in config.LOTES.glob("*/lote.json")):
+        return "ocupado"
     uv = _sh.which("uv")
     if not uv:
         return "uv não encontrado"
