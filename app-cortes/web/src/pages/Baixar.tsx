@@ -13,6 +13,10 @@ import { cx, mmss, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { PLATAFORMA, detectarPlataforma } from '../lib/plataforma'
 
+function gb(b: number) {
+  return b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).replace('.', ',')} GB` : `${Math.round(b / 1024 ** 2)} MB`
+}
+
 export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
   const nav = useNavigate()
@@ -159,7 +163,11 @@ export default function Baixar() {
                       <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
                     </div>
                     <div className="mt-1 text-[12px] text-texto3">
-                      {d.estado === 'na_fila' ? 'Na fila' : [d.velocidade, d.eta && `falta ${d.eta}`].filter(Boolean).join(' · ') || 'Começando…'}
+                      {d.estado === 'na_fila' ? 'Na fila' : [
+                        d.bytes_total ? `${gb(d.bytes_baixados ?? 0)} de ${gb(d.bytes_total)}` : null,
+                        d.arquivos_total ? `${d.arquivos_prontos ?? 0} de ${d.arquivos_total} arquivos` : null,
+                        d.velocidade, d.eta && `falta ${d.eta}`,
+                      ].filter(Boolean).join(' · ') || (d.plataforma === 'drive' ? 'Lendo a pasta do Drive…' : 'Começando…')}
                     </div>
                   </div>
                   {d.estado === 'baixando' && <Loader2 className="h-4 w-4 animate-spin text-primario-claro" />}

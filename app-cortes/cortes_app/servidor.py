@@ -952,6 +952,7 @@ async def abrir_pasta(request: Request):
 _DL_ARQ = config.DADOS / "downloads" / "downloads.json"
 _dl_trava = threading.Lock()
 _dl_estado: dict = {}
+_dl_cancelar: set = set()          # ids de downloads que a usuária mandou cancelar
 
 
 def _plataforma(url: str) -> str:
@@ -993,18 +994,18 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
     destino = Path(d["pasta"]) if d.get("pasta") else config.DADOS / "downloads" / did
     (config.DADOS / "downloads" / did).mkdir(parents=True, exist_ok=True)   # miniatura fica sempre no app
 
-    def prog(p, linha):
+    def prog(p, linha, extra=None):
         m_vel = re.search(r"at\s+([\d.]+\s*\w+/s)", linha)
         m_eta = re.search(r"ETA\s+([\d:]+)", linha)
         with _dl_trava:
             d.update(progresso=round(p, 3), velocidade=m_vel.group(1) if m_vel else d.get("velocidade"),
-                     eta=m_eta.group(1) if m_eta else d.get("eta"), estado="baixando")
+                     eta=m_eta.group(1) if m_eta else d.get("eta"), estado="baixando", **(extra or {}))
 
     try:
         with _dl_trava:
             d["estado"] = "baixando"
             _dl_salvar()
-        arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog)
+        arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog, cancelar=lambda: did in _dl_cancelar)
         arq = arqs[0]
         inf = midia.info(arq)
         mini = config.DADOS / "downloads" / did / "miniatura.jpg"   # nunca suja a pasta da usuária
@@ -1024,6 +1025,12 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
             pipeline.iniciar_em_segundo_plano("analisar", lote)
             with _dl_trava:
                 d["lote"] = lote
+    except pipeline.DownloadCancelado:
+        with _dl_trava:
+            _dl_estado.pop(did, None)
+            _dl_cancelar.discard(did)
+            _dl_salvar()
+        return
     except Exception as e:
         with _dl_trava:
             d.update(estado="erro", erro=str(e)[-600:])
@@ -1100,6 +1107,9 @@ def apagar_download(did: str):
         if not d:
             erro(404, "Download não encontrado.")
         if d["estado"] in ("na_fila", "baixando"):
+            if "drive.google" in d["url"] and "/folders/" in d["url"]:
+                _dl_cancelar.add(did)        # a pasta do Drive para no próximo bloco; o que já baixou fica
+                return {"ok": True, "cancelando": True}
             erro(409, "Espere o download terminar para remover.")
         _dl_estado.pop(did)
         _dl_salvar()

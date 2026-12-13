@@ -178,10 +178,153 @@ def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> int:
 
 
 # ---------- download ----------
-def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None) -> list:
-    """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos novos."""
+class DownloadCancelado(RuntimeError):
+    pass
+
+
+def _tam_legivel(b: float) -> str:
+    for un in ("B", "KB", "MB", "GB", "TB"):
+        if b < 1024 or un == "TB":
+            return f"{b:.1f} {un}".replace(".", ",") if un in ("GB", "TB") else f"{b:.0f} {un}"
+        b /= 1024
+    return ""
+
+
+def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None, conexoes: int = 3) -> list:
+    """Baixa uma pasta pública do Google Drive com progresso real (bytes baixados / total), várias conexões ao
+    mesmo tempo (o Drive limita cada conexão; 3 em paralelo costuma render bem mais), retomada de onde parou e
+    sem baixar os arquivos auxiliares da GoPro (.LRV/.THM). Devolve os caminhos dos vídeos."""
+    import concurrent.futures as cf
+    import threading
+    import gdown
+    import requests
+
+    try:
+        itens = gdown.download_folder(url=link, output=str(destino), quiet=True, skip_download=True)
+    except Exception as e:
+        raise RuntimeError("Não consegui abrir a pasta do Drive. Confira se ela está como \"Qualquer pessoa com o "
+                           f"link\" (botão Compartilhar). Detalhe: {str(e)[:200]}") from e
+    itens = [i for i in itens if Path(i.path).suffix.lower() in EXT_VIDEO]
+    if not itens:
+        raise RuntimeError("A pasta do Drive não tem vídeos (ou não está pública).")
+    URL = "https://drive.usercontent.google.com/download"
+    sess = requests.Session()
+    sess.headers["User-Agent"] = "Mozilla/5.0"
+
+    def _abrir(fid: str, inicio: int = 0):
+        h = {"Range": f"bytes={inicio}-"} if inicio else {}
+        r = sess.get(URL, params={"id": fid, "export": "download", "confirm": "t"}, headers=h, stream=True,
+                     timeout=(20, 90))
+        if r.status_code in (403, 429) or "text/html" in (r.headers.get("Content-Type") or ""):
+            r.close()
+            raise RuntimeError("O Google bloqueou o download por excesso de acessos a esse arquivo (cota do Drive). "
+                               "Espere algumas horas e tente de novo, ou baixe pelo navegador salvando no D:.")
+        r.raise_for_status()
+        return r
+
+    # 1) tamanho de cada arquivo (para mostrar "X GB de Y GB" desde o começo)
+    tamanhos: dict = {}
+
+    def _tamanho(it):
+        r = _abrir(it.id)
+        tamanhos[it.id] = int(r.headers.get("Content-Length") or 0)
+        r.close()
+    with cf.ThreadPoolExecutor(8) as ex:
+        list(ex.map(_tamanho, itens))
+    total = sum(tamanhos.values())
+    livre = shutil.disk_usage(destino).free
+    if total and livre < total + 2 * 1024 ** 3:
+        raise RuntimeError(f"Falta espaço no disco: a pasta tem {_tam_legivel(total)} e o disco tem "
+                           f"{_tam_legivel(livre)} livres (é bom sobrar uns 2 GB). Libere espaço ou escolha outra pasta.")
+
+    trava = threading.Lock()
+    baixado = {it.id: 0 for it in itens}
+    prontos = set()
+    inicio_t = time.time()
+    amostras = [(inicio_t, 0)]
+
+    def _avisar():
+        if not progresso:
+            return
+        agora = time.time()
+        soma = sum(baixado.values())
+        amostras.append((agora, soma))
+        while len(amostras) > 2 and agora - amostras[0][0] > 15:      # velocidade dos últimos ~15 s
+            amostras.pop(0)
+        dt = agora - amostras[0][0]
+        vel = (soma - amostras[0][1]) / dt if dt > 0.5 else 0
+        eta = (total - soma) / vel if vel > 0 and total else None
+        linha = (f"at {_tam_legivel(vel)}/s" if vel else "") + \
+                (f" ETA {int(eta // 3600):d}:{int(eta % 3600 // 60):02d}:{int(eta % 60):02d}" if eta else "")
+        progresso(soma / total if total else 0, linha,
+                  {"bytes_baixados": soma, "bytes_total": total, "arquivos_prontos": len(prontos),
+                   "arquivos_total": len(itens)})
+
+    def _baixar(it):
+        final = Path(it.local_path)
+        final.parent.mkdir(parents=True, exist_ok=True)
+        esperado = tamanhos.get(it.id) or 0
+        if final.exists() and esperado and final.stat().st_size == esperado:   # já baixado antes
+            with trava:
+                baixado[it.id] = esperado
+                prontos.add(it.id)
+            return str(final)
+        parcial = final.with_name(final.name + ".parcial")
+        for tentativa in range(5):
+            if cancelar and cancelar():
+                raise DownloadCancelado("Download cancelado.")
+            ja = parcial.stat().st_size if parcial.exists() else 0
+            try:
+                r = _abrir(it.id, ja)
+                if ja and r.status_code != 206:      # servidor ignorou a retomada: recomeça o arquivo
+                    ja = 0
+                with r, open(parcial, "ab" if ja else "wb") as f:
+                    with trava:
+                        baixado[it.id] = ja
+                    ultimo = 0.0
+                    for bloco in r.iter_content(1024 * 1024):
+                        if cancelar and cancelar():
+                            raise DownloadCancelado("Download cancelado.")
+                        f.write(bloco)
+                        with trava:
+                            baixado[it.id] += len(bloco)
+                            if time.time() - ultimo > 1:
+                                ultimo = time.time()
+                                _avisar()
+                if esperado and parcial.stat().st_size < esperado:
+                    raise OSError("conexão caiu no meio do arquivo")
+                os.replace(parcial, final)
+                with trava:
+                    prontos.add(it.id)
+                    _avisar()
+                return str(final)
+            except DownloadCancelado:
+                raise
+            except Exception:
+                if tentativa == 4:
+                    raise
+                time.sleep(3 * (tentativa + 1))
+        return str(final)
+
+    with cf.ThreadPoolExecutor(max(1, conexoes)) as ex:
+        futuros = [ex.submit(_baixar, it) for it in itens]
+        caminhos = []
+        try:
+            for fu in futuros:
+                caminhos.append(fu.result())
+        except BaseException:
+            for fu in futuros:
+                fu.cancel()
+            raise
+    return sorted(caminhos)
+
+
+def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=None, cancelar=None) -> list:
+    """Baixa um link (Google Drive ou qualquer site que o yt-dlp aceite). Devolve os caminhos dos vídeos."""
     link = link.strip()
     destino.mkdir(parents=True, exist_ok=True)
+    if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
+        return _baixar_pasta_drive(link, destino, progresso, cancelar)
     antes = set(destino.rglob("*"))
     if "drive.google.com" in link or "docs.google.com" in link:
         import inspect
@@ -191,11 +334,8 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
             # o gdown muda os parâmetros entre versões (o remaining_ok sumiu na 6.x): passa só os que existem
             aceitos = inspect.signature(func).parameters
             return func(**{k: v for k, v in kw.items() if k in aceitos})
-        extras = dict(quiet=True, resume=True, retries=3)
-        if "/folders/" in link:
-            _chamar(gdown.download_folder, url=link, output=str(destino), remaining_ok=True, **extras)
-        else:
-            _chamar(gdown.download, url=link, output=str(destino) + os.sep, fuzzy=True, **extras)
+        _chamar(gdown.download, url=link, output=str(destino) + os.sep, fuzzy=True, quiet=True, resume=True,
+                retries=3)
     else:
         _baixar_ytdlp(link, destino, qualidade, progresso)
     novos = [p for p in set(destino.rglob("*")) - antes

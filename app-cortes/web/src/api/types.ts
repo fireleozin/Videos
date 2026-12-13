@@ -513,6 +513,11 @@ export interface Download {
   criado: number
   /** EXTRA: lote criado automaticamente quando depois = "criar_lote". */
   lote?: string | null
+  /** Pasta do Drive: bytes já baixados / total e arquivos prontos / total. */
+  bytes_baixados?: number
+  bytes_total?: number
+  arquivos_prontos?: number
+  arquivos_total?: number
 }
 
 // ------------------------------------------------------------------ Referências
