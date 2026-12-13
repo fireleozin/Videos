@@ -1171,9 +1171,15 @@ def apagar_download(did: str):
 
 
 # ---------------------------------------------------------------- referências
-def _ref_para_ui(r: dict) -> dict:
+def _ref_para_ui(r: dict, fila: list | None = None, vivo: bool | None = None) -> dict:
     st = r.get("status") or {}
     etapa = st.get("etapa", "na_fila")
+    fila = referencias.na_fila() if fila is None else fila
+    vivo = referencias._trabalhador_vivo() if vivo is None else vivo
+    erro_st = st.get("erro") or None
+    if etapa in ("na_fila", "buscando", "analisando", "escrevendo") and (r["id"] not in fila or not vivo):
+        etapa, erro_st = "erro", "A análise parou no meio (o app ou o PC foi fechado). Clique em Tentar de novo."
+    anterior = r.get("guia_anterior") or None
     return {"id": r["id"], "nome": r.get("nome", ""), "links": r.get("links", []), "ativa": bool(r.get("ativa")),
             "canal": r.get("canal", "danilo"), "tema": r.get("tema", ""),
             "analise_leve": bool(r.get("analise_leve")), "observacao": r.get("observacao", ""),
@@ -1182,12 +1188,28 @@ def _ref_para_ui(r: dict) -> dict:
                         "duracao_total_s": v.get("duracao_total_s"), "cortes_por_minuto": v.get("cortes_por_minuto"),
                         "palavras_por_minuto": v.get("palavras_por_minuto")} for v in r.get("videos", [])],
             "status": {"etapa": "pronto" if etapa == "pronta" else etapa, "mensagem": st.get("mensagem", ""),
-                       "erro": st.get("erro") or None}}
+                       "erro": erro_st, "atual": st.get("atual") or 0, "total": st.get("total") or 0,
+                       "posicao_fila": fila.index(r["id"]) if r["id"] in fila else None},
+            "assistidos": int(r.get("assistidos") or 0), "analisado": r.get("analisado") or r.get("criado"),
+            "bloqueados": r.get("bloqueados") or [], "guia_editado": bool(r.get("guia_editado")),
+            "guia_anterior": anterior}
 
 
 @app.get("/api/referencias")
 def listar_referencias(canal: str = ""):
-    return [_ref_para_ui(r) for r in referencias.listar() if not canal or r.get("canal", "danilo") == canal]
+    fila, vivo = referencias.na_fila(), referencias._trabalhador_vivo()
+    return [_ref_para_ui(r, fila, vivo) for r in referencias.listar() if not canal or r.get("canal", "danilo") == canal]
+
+
+@app.post("/api/referencias/completar", status_code=202)
+def completar_referencias(canal: str = ""):
+    """Põe na fila todas as referências do canal com guia incompleto (só títulos), uma por vez."""
+    ids = [r["id"] for r in referencias.listar() if (not canal or r.get("canal", "danilo") == canal)
+           and (r.get("analise_leve") or not r.get("guia"))]
+    for rid in ids:
+        referencias._status(rid, "na_fila", "Na fila para assistir aos vídeos")
+        referencias.iniciar_em_segundo_plano(rid)
+    return {"ok": True, "n": len(ids)}
 
 
 @app.get("/api/canais")
@@ -1241,6 +1263,8 @@ def _ref(rid: str) -> dict:
 async def editar_referencia(rid: str, request: Request):
     r = _ref(rid)
     d = await request.json()
+    if "guia" in d and d["guia"] != r.get("guia"):
+        r["guia_editado"] = True               # "Analisar de novo" guarda este texto antes de trocar
     for k in ("guia", "ativa", "nome"):
         if k in d:
             r[k] = d[k]
@@ -1251,7 +1275,7 @@ async def editar_referencia(rid: str, request: Request):
 @app.post("/api/referencias/{rid}/analisar", status_code=202)
 def analisar_referencia(rid: str):
     _ref(rid)
-    referencias._status(rid, "na_fila", "Aguardando análise")
+    referencias._status(rid, "na_fila", "Na fila para assistir aos vídeos")
     referencias.iniciar_em_segundo_plano(rid)
     return {"ok": True}
 
@@ -1259,6 +1283,8 @@ def analisar_referencia(rid: str):
 @app.delete("/api/referencias/{rid}")
 def apagar_referencia(rid: str):
     _ref(rid)
+    if rid in referencias.na_fila() and referencias._trabalhador_vivo():
+        erro(409, "Essa referência está sendo analisada. Espere terminar para apagar.")
     shutil.rmtree(referencias.PASTA / rid, ignore_errors=True)
     return {"ok": True}
 
@@ -1351,6 +1377,7 @@ def preparar_inicio():
     """O que roda ao abrir o app (por main() ou pelo inicio.py)."""
     try:
         referencias.semear()
+        referencias.retomar_fila()
     except Exception:
         pass
     for t, alvo in ((60, _limpeza_periodica), (20, _atualizar_baixador_diario)):

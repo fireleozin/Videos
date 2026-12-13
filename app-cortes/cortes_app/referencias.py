@@ -4,6 +4,7 @@
 """
 import base64
 import json
+import shutil
 import os
 import re
 import subprocess
@@ -38,9 +39,10 @@ estilo no canal do Danilo (motorista de aplicativo que grava vlogs no carro). Se
 Baseie-se só no que os dados mostram; quando algo não der para saber, diga. "resumo": 1 frase."""
 
 
-def _status(rid: str, etapa: str, msg: str, erro: str = ""):
+def _status(rid: str, etapa: str, msg: str, erro: str = "", atual: int = 0, total: int = 0):
     config.gravar_atomico(PASTA / rid / "status.json", json.dumps(
-        {"etapa": etapa, "mensagem": msg, "erro": erro, "atualizado": time.time()}, ensure_ascii=False))
+        {"etapa": etapa, "mensagem": msg, "erro": erro, "atualizado": time.time(), "atual": atual, "total": total,
+         "pid": os.getpid()}, ensure_ascii=False))
 
 
 def listar() -> list:
@@ -74,12 +76,79 @@ def criar(nome: str, links: list, canal: str = "danilo", tema: str = "") -> str:
     return rid
 
 
+# ---------- fila: uma análise por vez (cada uma baixa vídeos e usa o processador e o Claude) ----------
+FILA = PASTA / "fila.json"
+TRAVA_FILA = PASTA / "fila.pid"
+
+
+def _ler_fila() -> list:
+    try:
+        return [x for x in json.loads(FILA.read_text(encoding="utf-8")) if isinstance(x, str)]
+    except (OSError, ValueError):
+        return []
+
+
+def _trabalhador_vivo() -> bool:
+    try:
+        d = json.loads(TRAVA_FILA.read_text(encoding="utf-8"))
+        from .pipeline import processo_vivo
+        return processo_vivo(d.get("pid"), d.get("criado"))
+    except (OSError, ValueError):
+        return False
+
+
+def na_fila() -> list:
+    return _ler_fila()
+
+
 def iniciar_em_segundo_plano(rid: str) -> None:
-    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
-    with open(PASTA / rid / "log.txt", "a", encoding="utf-8") as log:
-        subprocess.Popen([sys.executable, "-m", "cortes_app.referencias", rid], cwd=str(config.BASE),
-                         stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env)
+    """Põe a referência na fila e garante que exista um (só um) processo analisando a fila."""
+    PASTA.mkdir(parents=True, exist_ok=True)
+    with config.trava(PASTA / "fila"):
+        fila = _ler_fila()
+        if rid not in fila:
+            fila.append(rid)
+        config.gravar_atomico(FILA, json.dumps(fila))
+        if _trabalhador_vivo():
+            return
+        flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        with open(PASTA / "fila_log.txt", "a", encoding="utf-8") as log:
+            proc = subprocess.Popen([sys.executable, "-m", "cortes_app.referencias", "--fila"], cwd=str(config.BASE),
+                                    stdout=log, stderr=subprocess.STDOUT, creationflags=flags, env=env)
+        try:
+            import psutil
+            criado = psutil.Process(proc.pid).create_time()
+        except Exception:
+            criado = None
+        config.gravar_atomico(TRAVA_FILA, json.dumps({"pid": proc.pid, "criado": criado}))
+
+
+def retomar_fila() -> None:
+    """Ao abrir o app: se o PC desligou no meio, a fila continua de onde parou."""
+    fila = _ler_fila()
+    if fila and not _trabalhador_vivo():
+        iniciar_em_segundo_plano(fila[0])
+
+
+def trabalhar_fila() -> None:
+    while True:
+        with config.trava(PASTA / "fila"):
+            fila = _ler_fila()
+            if not fila:
+                TRAVA_FILA.unlink(missing_ok=True)
+                return
+            rid = fila[0]
+        try:
+            if (PASTA / rid / "ref.json").exists():
+                analisar(rid)
+        except Exception as e:
+            print(traceback.format_exc(), flush=True)
+            _status(rid, "erro", "Erro na análise da referência", str(e))
+        finally:
+            shutil.rmtree(PASTA / rid / "videos", ignore_errors=True)     # não faz sentido guardar os vídeos
+            with config.trava(PASTA / "fila"):
+                config.gravar_atomico(FILA, json.dumps([x for x in _ler_fila() if x != rid]))
 
 
 def semear() -> int:
@@ -99,7 +168,7 @@ def semear() -> int:
         marca.write_text(" ".join(sorted(ja | {ref["id"]})), encoding="utf-8")
         ref["criado"] = time.time()
         salvar(ref)
-        _status(ref["id"], "pronto", "Guia inicial (análise leve). Use 'Analisar de novo' para completar no PC.")
+        _status(ref["id"], "pronto", "Guia feito só com os títulos dos vídeos")
         n += 1
     return n
 
@@ -129,6 +198,20 @@ def _yt(args: list, timeout: int = 180, **kw):
                               env=env_navegador() if cfg.get("cookies_navegador") else None, **kw)
     except subprocess.TimeoutExpired:
         return subprocess.CompletedProcess(args, 1, b"", b"tempo esgotado")
+
+
+def _site(url: str) -> str:
+    u = url.lower()
+    for chave, nome in (("instagram", "Instagram"), ("tiktok", "TikTok"), ("youtu", "YouTube"),
+                        ("facebook", "Facebook"), ("kwai", "Kwai")):
+        if chave in u:
+            return nome
+    return "outro site"
+
+
+def _nome_perfil(link: str) -> str:
+    m = re.search(r"(@[\w.\-]+)|instagram\.com/([\w.\-]+)", link)
+    return (m.group(1) or "@" + m.group(2)) if m else _site(link)
 
 
 def _mais_vistos_youtube(link: str) -> list:
@@ -197,20 +280,26 @@ def analisar(rid: str) -> None:
     cfg = config.carregar()
     cfg_rapido = dict(cfg, whisper_modelo="small")
 
-    _status(rid, "buscando", "Buscando os vídeos da referência…")
-    urls = []
+    _status(rid, "buscando", "Procurando os vídeos mais vistos de cada canal…")
+    urls, origem = [], {}
     for l in ref["links"]:
-        urls += _expandir(l.strip())
-    urls = list(dict.fromkeys(urls))[: MAX_VIDEOS_CANAL * 2]
+        for u in _expandir(l.strip()):
+            if u not in origem:
+                urls.append(u)
+                origem[u] = l.strip()
+    urls = urls[:14]
     if not urls:
         raise RuntimeError("Nenhum vídeo encontrado nos links.")
 
     blocos, resumo_videos = [], []
-    bloqueado = False
+    bloqueados: dict = {}          # site -> motivo (o Instagram pode pedir login e o YouTube continuar funcionando)
+    assistidos = 0
     for i, u in enumerate(urls):
-        if bloqueado:      # o site recusou downloads: não adianta insistir nos outros vídeos
-            break
-        _status(rid, "analisando", f"Analisando vídeo {i + 1}/{len(urls)}")
+        site = _site(u)
+        if site in bloqueados:     # esse site recusou: não insiste nele, mas segue com os outros
+            continue
+        _status(rid, "analisando", f"Assistindo vídeo {i + 1} de {len(urls)} · {_nome_perfil(origem[u])}",
+                atual=i + 1, total=len(urls))
         meta = _yt(["-J", "--no-playlist", u], timeout=60)
         info = json.loads(meta.stdout) if meta.returncode == 0 else {}
         arq = pasta / f"v{i}.mp4"
@@ -219,8 +308,9 @@ def analisar(rid: str) -> None:
                      "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u], timeout=300)
             if r.returncode != 0 or not arq.exists():
                 erro_txt = (r.stderr or b"").decode("utf-8", "replace").lower()
-                if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "tempo esgotado")):
-                    bloqueado = True
+                if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "rate-limit",
+                                               "private", "tempo esgotado")):
+                    bloqueados[site] = "pede login" if "tempo esgotado" not in erro_txt else "não respondeu"
                 continue
         inf = midia.info(str(arq))
         tr = transcrever.transcrever(str(arq), cfg_rapido)
@@ -234,6 +324,7 @@ def analisar(rid: str) -> None:
                  "cortes_por_minuto": cpm, "palavras_por_minuto": fala_min, "primeiros_15s": inicio,
                  "descricao": (info.get("description") or "")[:400]}
         resumo_videos.append(dados)
+        assistidos += 1
         blocos.append({"type": "text", "text": f"VÍDEO {i + 1}: " + json.dumps(dados, ensure_ascii=False)})
         blocos.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.standard_b64encode(mosaico.read_bytes()).decode()}})
@@ -259,7 +350,6 @@ def analisar(rid: str) -> None:
                                "Tente com links de vídeos públicos do YouTube.")
         blocos.append({"type": "text", "text": "ANÁLISE LEVE (sem acesso aos vídeos, só títulos e durações):\n"
                        + json.dumps(resumo_videos[:60], ensure_ascii=False)})
-        ref["analise_leve"] = True
 
     _status(rid, "escrevendo", "O Claude está escrevendo o guia de estilo…")
     blocos.append({"type": "text", "text": "Escreva o guia de estilo a partir desses vídeos."})
@@ -288,16 +378,28 @@ def analisar(rid: str) -> None:
             guia += "\n## Títulos de exemplo (mais vistos primeiro)\n" + "".join(f"- {t}\n" for t in titulos)
         guia += ("\n(Guia feito no modo sem IA: só números e títulos. Com o Claude ligado, o guia fica completo.)")
         res = {"guia": guia, "resumo": f"{media_cpm:.1f} cortes/min, {media_ppm:.0f} palavras/min"}
-    ref.update({"guia": res["guia"], "resumo": res["resumo"], "videos": resumo_videos, "analisado": time.time()})
+    ref = json.loads((PASTA / rid / "ref.json").read_text(encoding="utf-8"))   # pega edições feitas durante a análise
+    if ref.get("guia_editado") and ref.get("guia"):      # nunca perde o texto que a usuária escreveu
+        ref["guia_anterior"] = {"texto": ref["guia"], "quando": time.time()}
+    ref.update({"guia": res["guia"], "resumo": res["resumo"], "videos": resumo_videos, "analisado": time.time(),
+                "analise_leve": assistidos == 0, "assistidos": assistidos, "guia_editado": False,
+                "bloqueados": [{"site": k, "motivo": v} for k, v in bloqueados.items()]})
     salvar(ref)
-    _status(rid, "pronto", f"Guia pronto ({len(resumo_videos)} vídeos analisados)")
+    msg = (f"{assistidos} vídeo{'s' if assistidos != 1 else ''} assistido{'s' if assistidos != 1 else ''}"
+           if assistidos else "Feito só com os títulos dos vídeos")
+    _status(rid, "pronto", msg)
 
 
 if __name__ == "__main__":
-    rid = sys.argv[1]
-    try:
-        analisar(rid)
-    except Exception as e:
-        print(traceback.format_exc(), flush=True)
-        _status(rid, "erro", "Erro na análise da referência", str(e))
-        sys.exit(1)
+    if sys.argv[1] == "--fila":
+        trabalhar_fila()
+    else:                       # compatibilidade: analisa uma só
+        rid = sys.argv[1]
+        try:
+            analisar(rid)
+        except Exception as e:
+            print(traceback.format_exc(), flush=True)
+            _status(rid, "erro", "Erro na análise da referência", str(e))
+            sys.exit(1)
+        finally:
+            shutil.rmtree(PASTA / rid / "videos", ignore_errors=True)

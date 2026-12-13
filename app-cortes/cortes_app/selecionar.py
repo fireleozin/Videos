@@ -445,6 +445,11 @@ def _limpa(p: str) -> str:
     return re.sub(r"[^\wÀ-ú]", "", str(p)).lower()
 
 
+def _fim_plausivel(w) -> float:
+    """O Whisper às vezes 'estica' a palavra por cima do silêncio seguinte (ex.: 3,7 a 11 s)."""
+    return min(float(w[1]), float(w[0]) + max(0.6, 0.09 * len(str(w[2])) + 0.2))
+
+
 def ajustar_as_palavras(trechos: list, videos: list) -> list:
     """Encaixa início e fim de cada trecho na fala, para não engolir sílabas nem terminar no meio da ideia:
     - o Whisper marca o fim da palavra um pouco antes da hora: o fim ganha um respiro de ~0,35 s depois da última
@@ -468,32 +473,33 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
             out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
             continue
         # ---- começo
+        # (o começo só RECUA: imagem sem fala ou risada antes da primeira palavra continua no corte)
         k = next((n for n, w in enumerate(P) if w[1] > a), None)          # primeira palavra que toca o trecho
-        if k is not None and P[k][0] < b:
-            if P[k][0] < a:                                              # cortada no meio: começa nela
-                a = P[k][0]
+        if k is not None and P[k][0] < b and P[k][0] - a < 0.5:          # o trecho começa colado na fala
+            a0 = a
             for _ in range(12):                                          # frase começou antes: recua
-                if k == 0 or a - P[k][0] > 4.0:
+                if k == 0 or a0 - P[k][0] > 4.0:
                     break
                 ant = P[k - 1]
-                if P[k][0] - ant[1] > 0.35 or str(ant[2]).rstrip().endswith(_FIM_FRASE):
+                if P[k][0] - _fim_plausivel(ant) > 0.35 or str(ant[2]).rstrip().endswith(_FIM_FRASE):
                     break
                 k -= 1
-            a = P[k][0]
-            limite_ini = P[k - 1][1] + 0.05 if k > 0 else 0.0
-            a = max(limite_ini, a - 0.15, 0.0)
+            limite_ini = _fim_plausivel(P[k - 1]) + 0.05 if k > 0 else 0.0
+            a = min(a0, max(limite_ini, P[k][0] - 0.15, 0.0))
         # ---- fim
         m = max((n for n, w in enumerate(P) if w[0] < b), default=None)   # última palavra que começa no trecho
         if m is not None and P[m][1] > a:
             fim_orig = b
             for _ in range(15):                                          # frase continua: avança
                 prox = P[m + 1] if m + 1 < len(P) else None
-                if (prox is None or str(P[m][2]).rstrip().endswith(_FIM_FRASE) or prox[0] - P[m][1] > 0.6
-                        or prox[1] - fim_orig > 5.0):
+                if (prox is None or str(P[m][2]).rstrip().endswith(_FIM_FRASE) or prox[0] - _fim_plausivel(P[m]) > 0.6
+                        or _fim_plausivel(prox) - fim_orig > 5.0):
                     break
                 m += 1
             recuou = False
-            while m > 0 and _limpa(P[m][2]) in _PENDURADAS and P[m - 1][1] - a > 3.0:   # não termina em "e…", "mas"
+            while (m > 0 and _limpa(P[m][2]) in _PENDURADAS
+                   and (str(P[m][2]).rstrip().endswith("...") or not str(P[m][2]).rstrip().endswith((".", "!", "?")))
+                   and P[m - 1][1] - a > 3.0):                                  # não termina em "e…", "mas"
                 m -= 1
                 recuou = True
             # o arquivo acaba no meio da frase (a GoPro parou de gravar): volta para a última frase completa,
@@ -505,7 +511,7 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                 if n > 0 and P[n][1] - a >= 0.75 * (P[m][1] - a):
                     m, recuou = n, True
             prox_ini = P[m + 1][0] - 0.08 if m + 1 < len(P) else dur
-            fim_fala = min(dur, P[m][1] + 0.35, max(prox_ini, P[m][1]))
+            fim_fala = min(dur, _fim_plausivel(P[m]) + 0.35, max(prox_ini, _fim_plausivel(P[m])))
             # sem recuo, o que vinha depois da fala dentro do trecho (risada, reação) continua
             b = fim_fala if recuou else min(max(b, fim_fala), max(prox_ini, fim_fala), dur)
         if b - a >= 0.8:

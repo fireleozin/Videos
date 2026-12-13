@@ -577,7 +577,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     infos = {vid: midia.info(videos[vid]) for vid in {t["video"] for t in trechos}}
     qual = corte.get("qualidade")
     # 1440p só quando o original tem resolução para isso (GoPro 2.7K/4K, celular 4K); senão sai em 1080p
-    menor_lado = max((min(i.largura, i.altura) for i in infos.values()), default=0)
+    menor_lado = min((min(i.largura, i.altura) for i in infos.values()), default=0)   # todos precisam aguentar
     fator = 1 / 2 if previa else (2 / 3 if qual == "720p" else 4 / 3 if qual == "1440p" and menor_lado >= 1440 else 1.0)
     ow, oh = int(W * fator) // 2 * 2, int(H * fator) // 2 * 2
     fps_cfg = str(cfg.get("fps_saida", "auto"))
@@ -688,7 +688,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if corte.get("desfocar") and not previa:
             prog(0.03 + 0.35 * (i + 0.5) / len(trechos), f"Desfocando passageiros (cena {i + 1})")
             tmp = pasta_trabalho / f"desfocado_{i}.mkv"
-            rostos.desfocar_passageiros(src, a, b, inf, str(tmp), fps)
+            rostos.desfocar_passageiros(src, a, b, inf, str(tmp), fps, larg_max=2560 if max(ow, oh) > 1920 else 1920)
             # a cópia desfocada pode ter outra resolução (4K vira 1080p): o enquadramento usa as medidas dela
             src_uso, a_uso, inf_uso = str(tmp), 0.0, midia.info(str(tmp))
             inf_uso.tem_audio = inf.tem_audio and inf_uso.tem_audio
@@ -844,7 +844,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         png = telafinal.gerar_identidade(ap, pasta_trabalho / "identidade.png")
         if png:
             entradas += ["-loop", "1", "-framerate", str(fps), "-i", str(png)]
-            esc = f",scale=iw*{fator:.4f}:-2" if previa else ""
+            esc = f",scale=iw*{fator:.4f}:-2" if abs(fator - 1) > 0.01 else ""     # acompanha 720p/1440p/prévia
             pos = (f"(W-w)/2:{int(oh * 0.765)}-h/2" if oh > ow else f"{int(40 * fator)}:{int(40 * fator)}")
             filtros.append(f"[{n_ent}:v]format=rgba{esc}[ident]")
             filtros.append(f"{atual}[ident]overlay={pos}:shortest=1[vid]")
@@ -881,7 +881,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                            f"scale={ow}:{oh},eq=brightness=-0.25:saturation=1.1[vyb]")
             filtros.append(f"[vx][vyb]xfade=transition=fade:duration={F}:offset={T:.3f}[vbg]")
             entradas += ["-loop", "1", "-t", f"{D}", "-framerate", str(fps), "-i", str(tela)]
-            filtros.append(f"[{n_ent}:v]format=rgba,fade=t=in:st=0:d=0.3:alpha=1,"
+            filtros.append(f"[{n_ent}:v]format=rgba,scale={ow}:{oh},fade=t=in:st=0:d=0.3:alpha=1,"
                            f"setpts=PTS-STARTPTS+{T:.3f}/TB[cartao]")
             filtros.append("[vbg][cartao]overlay=0:0:eof_action=pass[vout]")
         else:          # imagem própria da usuária, tela cheia

@@ -213,6 +213,8 @@ def esticar(palavra: str, duracao: float) -> str:
     if not m or "!" not in m.group(3):
         return palavra
     pre, nucleo, pos = m.groups()
+    if re.match(r"^[aeiouAEIOU][aeiouAEIOU]", nucleo):     # "Uau!", "Oi!": ditongo no começo, deixa como está
+        return palavra
     esperado = 0.09 * len(nucleo) + 0.2
     if len(nucleo) < 2 or duracao < max(0.8, 2.0 * esperado):
         return palavra
@@ -230,16 +232,18 @@ def esticar(palavra: str, duracao: float) -> str:
         tonica = grupos[-2]                       # paroxítona: "CHAma", "VIde"
     else:
         tonica = grupos[-1]                       # oxítona: "faLAR", "aQUI"
-    extra = max(2, min(4, round((duracao - esperado) / 0.2)))
-    letra = nucleo[tonica]
+    extra = max(2, min(4, round((duracao - esperado) / 0.2), 13 - len(nucleo)))   # cabe na tela (lateral do TikTok)
+    if extra < 2:
+        return palavra
+    letra = nucleo[tonica].lower() if not nucleo.isupper() else nucleo[tonica]
     return pre + nucleo[:tonica + 1] + letra * extra + nucleo[tonica + 1:] + pos
 
 
-def _palavras_prontas(palavras: list, censura: dict) -> list:
+def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False) -> list:
     pal = []
     for a, b, p, seg in _juntar_hifens(palavras):
         p = censurar(p, censura)
-        if ESTICAR_ENFASE:
+        if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):
@@ -263,7 +267,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     escala_leg = leg.get("tamanho_pct", 100) / 100
     escala_tit = tit.get("tamanho_pct", 100) / 100
     fim_legendas = total if fim_legendas is None else fim_legendas
-    pal = [w for w in _palavras_prontas(palavras, censura) if w["t"] < fim_legendas]
+    pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura)
+           if w["t"] < fim_legendas]
     for w in pal:
         w["fim"] = min(w["fim"], fim_legendas)
 
