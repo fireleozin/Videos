@@ -72,7 +72,7 @@ let config: Config = {
   tem_chave: false,
   acesso_claude: 'assinatura',
   modelo_claude: 'claude-opus-5-5',
-  esforco: 'high',
+  esforco: 'medium',
   whisper_modelo: 'large-v3-turbo',
   whisper_threads: 0,
   cortes_por_lote: 5,

@@ -257,7 +257,7 @@ def _via_claude_code(cfg: dict, sistema: str, pedido, schema: dict, timeout: int
         (tmp / "sistema.txt").write_text(sistema, encoding="utf-8")
         args = [exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
                 "--system-prompt-file", str(tmp / "sistema.txt"), "--no-session-persistence",
-                "--effort", cfg.get("esforco", "high"),
+                "--effort", cfg.get("esforco", "medium"),
                 "--tools", "Read" if usa_imagem else "", "--permission-mode", "dontAsk"]
         if usa_imagem:
             args += ["--allowedTools", "Read"]
@@ -326,7 +326,7 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
             max_tokens=max_tokens,
             betas=["server-side-fallback-2026-07-01"],
             fallbacks="default",          # se o modelo recusar, o próprio servidor tenta outro
-            output_config={"effort": cfg.get("esforco", "high"),
+            output_config={"effort": cfg.get("esforco", "medium"),
                            "format": {"type": "json_schema", "schema": schema}},
             system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
             messages=[{"role": "user", "content": pedido}],
