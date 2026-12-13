@@ -1,0 +1,103 @@
+import { Link, useNavigate } from 'react-router-dom'
+import { Clapperboard, Layers, Plus, Scissors, Trash2 } from 'lucide-react'
+import { api } from '../api/client'
+import type { LoteResumo } from '../api/types'
+import { useTrilha } from '../components/Layout'
+import { Miniatura } from '../components/Midia'
+import { useToast } from '../components/Toast'
+import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Vazio, useConfirmar } from '../components/ui'
+import { useApp } from '../lib/contexto'
+import { andamento, cx, relativo } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+import { SeloEtapa } from './lote/LotePagina'
+
+function contagem(l: LoteResumo) {
+  if (l.modo === 'edicao') return l.n_prontos ? 'Vídeo pronto' : l.n_sugestoes ? 'Roteiro pronto' : ''
+  const partes = []
+  if (l.n_sugestoes) partes.push(`${l.n_aprovados} de ${l.n_sugestoes} selecionados`)
+  if (l.n_prontos) partes.push(`${l.n_prontos} prontos`)
+  return partes.join(' · ')
+}
+
+export default function Lotes() {
+  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Lotes / revisão' }])
+  const nav = useNavigate()
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const { atualizarAtividade } = useApp()
+  const { dados, carregando, erro, setDados } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
+
+  async function apagar(l: LoteResumo) {
+    if (!(await confirmar({ titulo: `Apagar “${l.nome}”?`, texto: 'As sugestões, prévias e vídeos prontos deste lote saem do app. Os vídeos originais no seu PC não são apagados.', confirmar: 'Apagar lote', perigo: true }))) return
+    try {
+      await api.apagarLote(l.id)
+      setDados((d) => d?.filter((x) => x.id !== l.id))
+      atualizarAtividade()
+      toast.ok('Lote apagado.')
+    } catch (e) {
+      toast.erro(e)
+    }
+  }
+
+  const esperando = dados?.filter((l) => l.etapa === 'revisao') ?? []
+  const outros = dados?.filter((l) => l.etapa !== 'revisao') ?? []
+
+  const grade = (lista: LoteResumo[]) => (
+    <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">
+      {lista.map((l) => (
+        <div key={l.id} className={cx('group relative flex overflow-hidden rounded-card border bg-painel transition-colors hover:border-linha2',
+          l.etapa === 'revisao' ? 'border-violeta/40' : 'border-linha')}>
+          <Link to={`/lotes/${encodeURIComponent(l.id)}`} className="flex min-w-0 flex-1">
+            <div className="relative w-[112px] shrink-0 overflow-hidden bg-painel2">
+              <Miniatura src={l.miniatura_url} className="absolute inset-0 h-full w-full" />
+              <span className="absolute left-2 top-2 flex h-6 w-6 items-center justify-center rounded-md bg-black/60 text-white">
+                {l.modo === 'edicao' ? <Clapperboard className="h-3.5 w-3.5" /> : <Scissors className="h-3.5 w-3.5" />}
+              </span>
+            </div>
+            <div className="min-w-0 flex-1 p-4 pr-12">
+              <div className="truncate text-[15px] font-semibold">{l.nome}</div>
+              <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}</div>
+              <div className="mt-3 flex items-center gap-2"><SeloEtapa etapa={l.etapa} /></div>
+              {andamento(l.etapa) ? (
+                <div className="mt-3">
+                  <Barra valor={l.progresso} className="h-1" />
+                  <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem}</div>
+                </div>
+              ) : (
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? l.mensagem : contagem(l) || '—'}</div>
+              )}
+            </div>
+          </Link>
+          {!andamento(l.etapa) && (
+            <BotaoIcone icone={Trash2} rotulo={`Apagar ${l.nome}`} onClick={() => apagar(l)}
+              className="absolute right-2.5 top-2.5 opacity-0 hover:text-vermelho focus:opacity-100 group-hover:opacity-100" />
+          )}
+        </div>
+      ))}
+    </div>
+  )
+
+  return (
+    <Pagina titulo="Lotes" descricao="Cada lote junta os vídeos de um dia (ou de uma gravação) e guarda as sugestões, as prévias e os vídeos prontos."
+      acoes={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>}>
+      {carregando && !dados && <div className="grid grid-cols-2 gap-4 xl:grid-cols-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[136px]" />)}</div>}
+      {erro && !dados && <Vazio icone={Layers} titulo="Não consegui carregar os lotes" texto={erro} />}
+      {dados && dados.length === 0 && (
+        <Vazio icone={Layers} titulo="Nenhum lote ainda" texto="Comece pelo Estúdio: escolha os vídeos do dia e o app sugere os melhores momentos."
+          acao={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Criar o primeiro lote</Botao>} />
+      )}
+      {esperando.length > 0 && (
+        <section className="mb-8">
+          <h2 className="mb-3 text-[15px] font-semibold">Esperando sua revisão <span className="num ml-1 text-texto3">{esperando.length}</span></h2>
+          {grade(esperando)}
+        </section>
+      )}
+      {outros.length > 0 && (
+        <section>
+          {esperando.length > 0 && <h2 className="mb-3 text-[15px] font-semibold">Todos os outros</h2>}
+          {grade(outros)}
+        </section>
+      )}
+    </Pagina>
+  )
+}
