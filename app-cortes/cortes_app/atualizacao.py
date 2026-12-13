@@ -31,9 +31,29 @@ _cache: dict = {"quando": 0.0, "dados": None, "vence_em_dias": None}
 
 def chave() -> str:
     try:
-        return ARQ_CHAVE.read_text(encoding="utf-8").strip()
+        return ARQ_CHAVE.read_text(encoding="utf-8-sig").strip()     # -sig: arquivo salvo pelo Bloco de Notas
     except OSError:
-        return os.environ.get("CORTES_GH_TOKEN", "").strip()
+        return ""
+
+
+def testar_chave(valor: str) -> tuple:
+    """(ok, erro, eh_erro_da_chave) sem gravar nada: só uma chave que funciona substitui a guardada."""
+    req = urllib.request.Request(URL_API_VERSAO, headers={"User-Agent": "EstudioDeCortes",
+                                                          "Accept": "application/vnd.github.raw"})
+    req.add_unredirected_header("Authorization", f"Bearer {valor.strip()}")
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            json.loads(r.read().decode("utf-8"))
+            _cache["vence_em_dias"] = _vence_em_dias(r.headers.get("github-authentication-token-expiration"))
+        return True, None, False
+    except urllib.error.HTTPError as e:
+        if e.code == 401:
+            return False, "Essa chave está errada ou já venceu. Gere outra no GitHub.", True
+        if e.code in (403, 404):
+            return False, "Essa chave não tem acesso ao repositório do app (marque o repositório Videos e Contents: Read-only).", True
+        return False, f"O GitHub respondeu {e.code}. Tente de novo em alguns minutos.", False
+    except Exception:
+        return False, "Sem internet agora: não deu para testar a chave.", False
 
 
 def salvar_chave(valor: str) -> None:
@@ -42,7 +62,7 @@ def salvar_chave(valor: str) -> None:
         config.gravar_atomico(ARQ_CHAVE, valor)
     else:
         ARQ_CHAVE.unlink(missing_ok=True)
-    _cache.update(quando=0.0, dados=None)
+    _cache.update(quando=0.0, dados=None, vence_em_dias=None)
 
 
 def _pedido(url: str, accept: str = "application/vnd.github.raw") -> urllib.request.Request:
@@ -102,10 +122,10 @@ def verificar(forcar: bool = False) -> dict:
             else:
                 msg = f"Não consegui verificar agora (GitHub respondeu {e.code}). Tente mais tarde."
             return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False, "erro": msg,
-                    "tem_chave": tem_chave}
+                    "tem_chave": tem_chave, "chave_ok": False if e.code in (401, 403, 404) and tem_chave else None}
         except Exception:
-            return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False,
-                    "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
+            return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False, "tem_chave": tem_chave,
+                    "chave_ok": None, "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
     remoto = _cache["dados"] or {}
     ha_nova = bool(remoto.get("commit")) and _num(remoto.get("versao", "0")) > _num(atual.get("versao", "0"))
     resultado = None
@@ -115,7 +135,8 @@ def verificar(forcar: bool = False) -> dict:
         pass
     return {"atual": atual.get("versao"), "disponivel": remoto.get("versao"), "ha_nova": ha_nova,
             "novidades": remoto.get("novidades", []) if ha_nova else [], "data": remoto.get("data"),
-            "ultima": resultado, "erro": None, "tem_chave": bool(chave()), "chave_vence_em_dias": _cache.get("vence_em_dias")}
+            "ultima": resultado, "erro": None, "tem_chave": bool(chave()), "chave_ok": True if chave() else None,
+            "chave_vence_em_dias": _cache.get("vence_em_dias")}
 
 
 def python_base() -> str:

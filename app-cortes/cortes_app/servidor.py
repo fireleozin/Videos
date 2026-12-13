@@ -1381,12 +1381,17 @@ def salvar_chave_github(d: dict = Body(...)):
     valor = str(d.get("chave") or "").strip()
     if valor and not re.fullmatch(r"(github_pat_|ghp_)[A-Za-z0-9_]{20,255}", valor):
         erro(400, "Isso não parece uma chave do GitHub (ela começa com github_pat_). Copie de novo, inteira.")
-    atualizacao.salvar_chave(valor)
-    r = atualizacao.verificar(forcar=True)
-    if valor and r.get("erro"):
-        atualizacao.salvar_chave("")             # chave que não funciona não fica guardada
-        erro(400, r["erro"])
-    return r
+    if valor:
+        ok, msg, da_chave = atualizacao.testar_chave(valor)
+        if not ok and da_chave:
+            erro(400, msg)                       # a chave que já estava guardada continua como estava
+        atualizacao.salvar_chave(valor)          # funcionou (ou não deu para testar agora, sem internet)
+        r = atualizacao.verificar(forcar=True)
+        if not ok:
+            r["erro"] = msg + " A chave foi guardada; o app testa de novo depois."
+        return r
+    atualizacao.salvar_chave("")
+    return atualizacao.verificar(forcar=True)
 
 
 @app.post("/api/atualizacao/instalar")

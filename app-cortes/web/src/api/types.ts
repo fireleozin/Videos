@@ -593,6 +593,8 @@ export interface Atualizacao {
   erro: string | null
   /** chave de leitura do GitHub guardada neste PC (o valor nunca vem) */
   tem_chave?: boolean
+  /** true = funcionando; false = o GitHub recusou; null = não deu para testar agora */
+  chave_ok?: boolean | null
   chave_vence_em_dias?: number | null
 }
 

@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -74,6 +75,7 @@ def main() -> None:
         if not py.exists():
             py = raiz / "venv" / "bin" / "python"
         env = dict(os.environ, CORTES_ATUALIZANDO="1")     # sem caixas de mensagem enquanto o atualizador confere
+        env.pop("CORTES_GH_TOKEN", None)                    # a chave não vai para o app nem para outros programas
         subprocess.Popen([str(py), "-m", "cortes_app.inicio"], cwd=str(app), creationflags=SEM_JANELA, env=env,
                          close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)
@@ -145,6 +147,14 @@ def main() -> None:
                     if z.testzip() is not None:
                         raise OSError("zip corrompido")
                 break
+            except urllib.error.HTTPError as e:
+                if e.code in (401, 403, 404):          # chave errada/vencida/sem acesso: não adianta repetir
+                    raise RuntimeError("O GitHub recusou a chave (errada, vencida ou sem acesso). "
+                                       "Cole uma chave nova em Configurações › Atualizações.") from e
+                log(f"download falhou (GitHub {e.code}); tentando de novo")
+                if tentativa == 3:
+                    raise RuntimeError("Não consegui baixar a atualização. Tente mais tarde.") from e
+                time.sleep(5 * (tentativa + 1))
             except Exception as e:
                 log(f"download falhou ({e}); tentando de novo")
                 if tentativa == 3:

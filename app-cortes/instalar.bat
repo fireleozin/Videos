@@ -57,40 +57,51 @@ rem versao "pronta" (versao.json do repositorio aponta o commit exato); sem ela,
 rem repositorio privado: a chave de leitura do GitHub fica em github_token.txt (uma por pessoa; nunca mostrar em print)
 set "GHTOKEN="
 if exist "%RAIZ%\github_token.txt" set /p GHTOKEN=<"%RAIZ%\github_token.txt"
+if defined GHTOKEN for /f "tokens=1" %%T in ("%GHTOKEN%") do set "GHTOKEN=%%T"
+set "VJ=%RAIZ%\tmp\versao.json"
 :versao
 set "VERSAO="
 set "COMMIT="
+set "HTTP=000"
 set "CURLAUTH="
 if defined GHTOKEN set CURLAUTH=-H "Authorization: Bearer %GHTOKEN%" -H "User-Agent: EstudioDeCortes"
 set "URLVERSAO=https://raw.githubusercontent.com/fireleozin/Videos/%RAMO%/app-cortes/versao.json"
 if defined GHTOKEN set "URLVERSAO=https://api.github.com/repos/fireleozin/Videos/contents/app-cortes/versao.json?ref=%RAMO%"
-del /q "%RAIZ%\tmp\versao.json" 2>nul
-curl -s -f -L %CURLAUTH% -H "Accept: application/vnd.github.raw" -o "%RAIZ%\tmp\versao.json" "%URLVERSAO%" 2>nul
-if exist "%RAIZ%\tmp\versao.json" for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "try { $v = Get-Content -Raw '%RAIZ%\tmp\versao.json' | ConvertFrom-Json; $v.versao + ' ' + $v.commit } catch { '' }"`) do (
+del /q "%VJ%" 2>nul
+for /f %%C in ('curl -s -L %CURLAUTH% -H "Accept: application/vnd.github.raw" -o "%VJ%" -w "%%{http_code}" "%URLVERSAO%"') do set "HTTP=%%C"
+if "%HTTP%"=="200" for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "try { $v = Get-Content -Raw -LiteralPath $env:VJ | ConvertFrom-Json; $v.versao + ' ' + $v.commit } catch { '' }"`) do (
   set "VERSAO=%%A"
   set "COMMIT=%%B"
 )
-if not defined COMMIT if not defined GHTOKEN (
+if "%HTTP%"=="000" (
   echo.
-  echo  Nao consegui ver a versao do app. O codigo do app fica num repositorio privado do GitHub:
-  echo  cole aqui a chave de leitura que voce recebeu ^(comeca com github_pat_^) e aperte Enter.
-  echo  Nao tire print desta tela. Se nao tiver chave, so aperte Enter para tentar sem ela.
-  set /p "GHTOKEN=Chave: "
-  if defined GHTOKEN (
-    >"%RAIZ%\github_token.txt" call echo %%GHTOKEN%%
-    goto versao
-  )
-)
-if not defined COMMIT if defined GHTOKEN (
-  echo.
-  echo  A chave do GitHub nao funcionou ^(errada, vencida ou sem acesso ao repositorio^).
-  echo  Apague o arquivo github_token.txt desta pasta, abra este instalador de novo e cole uma chave nova.
+  echo  Sem internet agora ^(nao consegui falar com o GitHub^). Confira a conexao e abra este instalador de novo.
   echo.
   pause
   exit /b 1
 )
-set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/refs/heads/%RAMO%"
-if defined COMMIT set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/%COMMIT%"
+if defined COMMIT if defined GHTOKEN if not exist "%RAIZ%\github_token.txt" (
+  >"%RAIZ%\github_token.txt" call echo %%GHTOKEN%%
+)
+if not defined COMMIT (
+  if defined GHTOKEN (
+    echo.
+    echo  A chave do GitHub nao funcionou ^(errada, vencida ou sem acesso ao repositorio^). Vamos tentar outra.
+    del /q "%RAIZ%\github_token.txt" 2>nul
+    set "GHTOKEN="
+  )
+  echo.
+  echo  O codigo do app fica num repositorio privado do GitHub. Cole aqui a chave de leitura que voce recebeu
+  echo  ^(comeca com github_pat_^) e aperte Enter. Nao tire print desta tela.
+  set /p "GHTOKEN=Chave: "
+  if not defined GHTOKEN (
+    echo  Sem a chave nao da para baixar o app. Feche e abra este instalador quando tiver a chave.
+    pause
+    exit /b 1
+  )
+  goto versao
+)
+set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/%COMMIT%"
 if defined GHTOKEN set "CODIGO=https://api.github.com/repos/fireleozin/Videos/zipball/%COMMIT%"
 
 echo.
@@ -116,6 +127,8 @@ echo [1/6] Baixando o programa %VERSAO%...
 if exist "%RAIZ%\tmp\codigo" rmdir /s /q "%RAIZ%\tmp\codigo"
 mkdir "%RAIZ%\tmp\codigo"
 curl -L --fail --retry 3 %CURLAUTH% -o "%RAIZ%\tmp\codigo.zip" "%CODIGO%" || (echo Falha ao baixar o programa. Confira a internet. & pause & exit /b 1)
+set "GHTOKEN="
+set "CURLAUTH="
 tar -xf "%RAIZ%\tmp\codigo.zip" -C "%RAIZ%\tmp\codigo" || (echo Falha ao abrir o pacote. & pause & exit /b 1)
 set "ORIGEM="
 for /d %%D in ("%RAIZ%\tmp\codigo\*") do set "ORIGEM=%%D\app-cortes"

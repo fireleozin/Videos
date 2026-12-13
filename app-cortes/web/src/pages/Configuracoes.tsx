@@ -129,13 +129,13 @@ function Atualizacoes() {
       {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
       {a.erro && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
-      <ChaveGithub tem={!!a.tem_chave} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
+      <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
     </div>
   )
 }
 
 /** Chave de leitura do GitHub: o código do app fica num repositório privado; sem ela, não chegam atualizações. */
-function ChaveGithub({ tem, venceEm, aoSalvar }: { tem: boolean; venceEm: number | null; aoSalvar: (a: Atualizacao) => void }) {
+function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean | null; venceEm: number | null; aoSalvar: (a: Atualizacao) => void }) {
   const toast = useToast()
   const [valor, setValor] = useState('')
   const [salvando, setSalvando] = useState(false)
@@ -159,10 +159,14 @@ function ChaveGithub({ tem, venceEm, aoSalvar }: { tem: boolean; venceEm: number
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[14px] font-medium">Chave do GitHub</div>
-          <div className={cx('text-[12px]', tem ? (venceEm != null && venceEm <= 15 ? 'text-atencao' : 'text-sucesso') : 'text-texto3')}>
-            {tem
-              ? (venceEm != null && venceEm <= 15 ? `Guardada · vence em ${venceEm} ${venceEm === 1 ? 'dia' : 'dias'}: crie outra antes` : 'Guardada neste PC · funcionando')
-              : 'Ainda não colocada. Sem ela, as atualizações param quando o repositório ficar privado.'}
+          <div className={cx('text-[12px]', !tem ? 'text-texto3' : ok === false ? 'text-erro' : ok === null ? 'text-texto3'
+            : venceEm != null && venceEm <= 15 ? 'text-atencao' : 'text-sucesso')}>
+            {!tem ? 'Ainda não colocada. Sem ela, as atualizações param quando o repositório ficar privado.'
+              : ok === false ? 'Guardada, mas o GitHub recusou (errada ou vencida). Troque a chave.'
+                : ok === null ? 'Guardada neste PC · não deu para testar agora (sem internet?)'
+                  : venceEm != null && venceEm <= 15
+                    ? (venceEm === 0 ? 'Guardada · vence hoje: crie outra' : `Guardada · vence em ${venceEm} ${venceEm === 1 ? 'dia' : 'dias'}: crie outra antes`)
+                    : 'Guardada neste PC · funcionando'}
           </div>
         </div>
         {tem && <Botao tam="sm" variante="fantasma" onClick={() => setAberto(!aberto)}>{aberto ? 'Fechar' : 'Trocar chave'}</Botao>}
