@@ -107,7 +107,7 @@ APARENCIA = {
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
     "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
-              "estilo_popup": "classico", "popup_numeros": True},
+              "estilo_popup": "card", "popup_numeros": True},   # card do app: combina com o pilar da meta
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo"]
 
