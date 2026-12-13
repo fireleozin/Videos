@@ -108,6 +108,16 @@ function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: st
   )
 }
 
+function AvisoQualidade({ cortes }: { cortes?: boolean }) {
+  return (
+    <p className="mt-3 max-w-[70ch] text-[12px] leading-[18px] text-texto3">
+      1440p deixa o vídeo mais nítido no <span className="text-texto2">YouTube</span> (ele usa uma compressão melhor, mesmo para quem assiste em 1080p).
+      {cortes ? ' TikTok, Reels e Facebook reduzem para 1080p, então para eles não muda nada.' : ''} Gerar leva uns 75% a mais de tempo e o arquivo fica maior.
+      Se o vídeo original for menor que 1440p, ele sai em 1080p.
+    </p>
+  )
+}
+
 export default function Estudio() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Estúdio' }])
   const nav = useNavigate()
@@ -133,6 +143,7 @@ export default function Estudio() {
   const [duracao, setDuracao] = useState<number | null>(null)
   const [quantidade, setQuantidade] = useState(5)
   const [qualidade, setQualidade] = useState<Qualidade>('1080p')
+  useEffect(() => { setQualidade(modo === 'edicao' ? '1440p' : '1080p') }, [modo])
   const [acesso, setAcesso] = useState<AcessoClaude>('assinatura')
   const [whisper, setWhisper] = useState<ModeloWhisper>('large-v3-turbo')
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(null)
@@ -588,15 +599,17 @@ export default function Estudio() {
                   <Bloco titulo="Quantidade e qualidade">
                     <div className="flex flex-wrap items-center gap-8">
                       <div><div className="rotulo">Quantos cortes</div><Contador valor={quantidade} mudar={setQuantidade} min={1} max={15} sufixo={quantidade === 1 ? 'corte' : 'cortes'} /></div>
-                      <div><div className="rotulo">Qualidade</div><Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }]} /></div>
+                      <div><div className="rotulo">Qualidade</div><Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} /></div>
                     </div>
                     {quantidade !== 5 && <p className="mt-3 text-[12px] text-texto3">O canal publica 5 por dia (09h, 12h, 15h, 18h e 21h).</p>}
+                    {qualidade === '1440p' && <AvisoQualidade cortes />}
                   </Bloco>
                 </>
               ) : (
                 <Bloco titulo="Duração e qualidade">
                   <p className="mb-3 text-[13px] text-texto2">O vídeo final fica entre {config?.duracao_edicao_min ?? 8} e {config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).</p>
-                  <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }]} />
+                  <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} />
+                  {qualidade === '1440p' && <AvisoQualidade />}
                 </Bloco>
               )}
             </div>

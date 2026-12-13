@@ -201,10 +201,46 @@ def _juntar_hifens(palavras: list) -> list:
     return out
 
 
+ESTICAR_ENFASE = True      # renderizar.py liga/desliga conforme a configuração
+_VOGAIS = "aeiouáéíóúâêôãõà"
+
+
+def esticar(palavra: str, duracao: float) -> str:
+    """Palavra gritada e arrastada ("Chama!" durando 1,5 s) vira "Chaaaama!" na legenda: repete a vogal tônica.
+    Só com exclamação (a transcrição marca assim a fala gritada) e duração bem acima do normal, porque a duração
+    sozinha engana (o Whisper às vezes estica a palavra por cima de um silêncio)."""
+    m = re.match(r"^([^\wÀ-ú]*)([A-Za-zÀ-ú]+)(.*)$", palavra)
+    if not m or "!" not in m.group(3):
+        return palavra
+    pre, nucleo, pos = m.groups()
+    esperado = 0.09 * len(nucleo) + 0.2
+    if len(nucleo) < 2 or duracao < max(0.8, 2.0 * esperado):
+        return palavra
+    low = nucleo.lower()
+    # "qu"/"gu" antes de e/i: o u não é vogal ("aqui", "guerra")
+    vogal = [ch in _VOGAIS and not (ch == "u" and i > 0 and low[i - 1] in "qg" and i + 1 < len(low)
+                                    and low[i + 1] in "eiéí") for i, ch in enumerate(low)]
+    grupos = [i for i in range(len(low)) if vogal[i] and (i == 0 or not vogal[i - 1])]   # início de cada grupo
+    if not grupos:
+        return palavra
+    acento = next((i for i, ch in enumerate(low) if ch in "áéíóúâêôãõ"), None)
+    if acento is not None:
+        tonica = acento
+    elif re.search(r"([aeo]s?|[ae]m|ens)$", low) and len(grupos) > 1:
+        tonica = grupos[-2]                       # paroxítona: "CHAma", "VIde"
+    else:
+        tonica = grupos[-1]                       # oxítona: "faLAR", "aQUI"
+    extra = max(2, min(4, round((duracao - esperado) / 0.2)))
+    letra = nucleo[tonica]
+    return pre + nucleo[:tonica + 1] + letra * extra + nucleo[tonica + 1:] + pos
+
+
 def _palavras_prontas(palavras: list, censura: dict) -> list:
     pal = []
     for a, b, p, seg in _juntar_hifens(palavras):
         p = censurar(p, censura)
+        if ESTICAR_ENFASE:
+            p = esticar(p, b - a)
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):
         # o Whisper às vezes "estica" a palavra por cima do silêncio (até 8 s): limita ao tamanho plausível

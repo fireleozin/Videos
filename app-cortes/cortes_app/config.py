@@ -87,6 +87,7 @@ PADRAO = {
     # "Jeito de falar" de cada canal: trocas aplicadas nas legendas para ficarem como a pessoa fala
     # (a transcrição tende a escrever no português padrão). Uma por linha: "mesmo = memo".
     "jeito_de_falar": {"danilo": "mesmo = memo"},
+    "esticar_enfase": True,                # "Chama!" gritado e arrastado vira "CHAAAMA!" na legenda
     "censura": {
         "caralho": "c*ralho", "porra": "p*rra", "puta": "p*ta", "foda": "f*da",
         "fodeu": "f*deu", "fudeu": "f*deu", "fudido": "f*dido", "fode": "f*de",

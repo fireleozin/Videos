@@ -460,7 +460,7 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
     """Baixa com o yt-dlp. Se o site pedir login/verificação, tenta de novo com o login do navegador escolhido
     nas Configurações (cookies), e explica o que fazer quando não der."""
     cfg = config.carregar()
-    altura = {"720p": 720, "1080p": 1080}.get(qualidade, 2160)
+    altura = {"720p": 720, "1080p": 1080, "1440p": 1440}.get(qualidade, 2160)
     # H.264 primeiro (abre em qualquer PC e a placa decodifica); cai para o que houver
     fmt = (f"bv*[height<={altura}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<={altura}]+ba/b[height<={altura}]/b")
     base = ["--no-playlist", "--restrict-filenames", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),

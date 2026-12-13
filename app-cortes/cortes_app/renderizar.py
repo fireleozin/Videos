@@ -574,9 +574,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     ap = config.aparencia(cfg)
     formato = corte.get("formato", "vertical")
     W, H = TAMANHOS[formato]
-    fator = 1 / 2 if previa else (2 / 3 if corte.get("qualidade") == "720p" else 1.0)
-    ow, oh = int(W * fator) // 2 * 2, int(H * fator) // 2 * 2
     infos = {vid: midia.info(videos[vid]) for vid in {t["video"] for t in trechos}}
+    qual = corte.get("qualidade")
+    # 1440p só quando o original tem resolução para isso (GoPro 2.7K/4K, celular 4K); senão sai em 1080p
+    menor_lado = max((min(i.largura, i.altura) for i in infos.values()), default=0)
+    fator = 1 / 2 if previa else (2 / 3 if qual == "720p" else 4 / 3 if qual == "1440p" and menor_lado >= 1440 else 1.0)
+    ow, oh = int(W * fator) // 2 * 2, int(H * fator) // 2 * 2
     fps_cfg = str(cfg.get("fps_saida", "auto"))
     fps = int(fps_cfg) if fps_cfg.isdigit() else (60 if infos[trechos[0]["video"]].fps >= 50 else 30)
     if previa:
@@ -849,6 +852,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             n_ent += 1
 
     # ---------- legendas ----------
+    legendas.ESTICAR_ENFASE = bool(cfg.get("esticar_enfase", True))
     usar_tela = cfg.get("usar_tela_final", True) and formato == "vertical" and not previa
     ap_leg = config.mesclar(ap, {"marca_dagua": {"mostrar": False}}) if mostrar_ident else ap
     popups_usados = legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg,

@@ -568,6 +568,10 @@ export default function Configuracoes() {
               <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
               <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
             </div>
+            <div className="mt-2 grid grid-cols-2 gap-x-8">
+              <Interruptor ligado={c.esticar_enfase ?? true} mudar={(v) => set('esticar_enfase', v)} rotulo="Esticar palavras gritadas na legenda"
+                descricao={'"Chama!" falado arrastado vira "CHAAAAMA!".'} />
+            </div>
             <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
           </Secao>
 

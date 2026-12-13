@@ -118,6 +118,11 @@ export default function Baixar() {
           </div>
           <Botao tam="lg" icone={ClipboardPaste} onClick={colar}>Colar</Botao>
         </div>
+        {!url && (
+          <p className="mt-2 text-[12px] leading-[18px] text-texto3">
+            Aceita links do <span className="text-texto2">YouTube</span> (vídeos, Shorts e lives), <span className="text-texto2">TikTok</span>, <span className="text-texto2">Instagram</span> (Reels e posts), <span className="text-texto2">Facebook</span>, <span className="text-texto2">Twitch</span>, <span className="text-texto2">Kick</span> e pastas ou arquivos do <span className="text-texto2">Google Drive</span>. Só vídeo: Spotify e outros de áudio não entram.
+          </p>
+        )}
         {url && !plataforma && <p className="mt-2 text-[12px] text-erro">Isso não parece um link. Ele precisa começar com https://</p>}
         {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
 

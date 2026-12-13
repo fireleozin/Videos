@@ -96,6 +96,7 @@ export interface Config {
   censura?: Record<string, string>
   /** trocas de palavras nas legendas por canal ("mesmo = memo", uma por linha) */
   jeito_de_falar?: Record<string, string>
+  esticar_enfase?: boolean
   /** Limpeza automática: apaga os originais baixados/juntados/enviados N dias depois do lote ficar pronto. */
   limpeza_ativa: boolean
   limpeza_dias: number
@@ -236,7 +237,7 @@ export type Etapa =
   | 'pronto'
   | 'erro'
 
-export type Qualidade = '1080p' | '720p'
+export type Qualidade = '1080p' | '720p' | '1440p'
 export type Avaliador = 'claude' | 'heuristica'
 export type Enquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
 
