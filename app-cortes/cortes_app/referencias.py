@@ -131,8 +131,32 @@ def _yt(args: list, timeout: int = 180, **kw):
         return subprocess.CompletedProcess(args, 1, b"", b"tempo esgotado")
 
 
+def _mais_vistos_youtube(link: str) -> list:
+    """Canal do YouTube: os vídeos MAIS VISTOS entre os ~60 mais recentes (3 longos + 3 Shorts), que são os que
+    mostram o que funciona no canal, em vez dos 5 últimos."""
+    base = re.sub(r"/(videos|shorts|streams|featured)/?$", "", link.rstrip("/"))
+    escolhidos = []
+    for aba, n in (("videos", 3), ("shorts", 3)):
+        r = _yt(["--flat-playlist", "--playlist-end", "60", "--print", "%(view_count)s|%(url)s", f"{base}/{aba}"],
+                timeout=120)
+        itens = []
+        for linha in (r.stdout or b"").decode("utf-8", "replace").splitlines():
+            v, _, u = linha.partition("|")
+            if u.startswith("http"):
+                itens.append((int(v) if v.isdigit() else 0, u))
+        escolhidos += [u for _, u in sorted(itens, key=lambda x: -x[0])[:n]]
+    return escolhidos
+
+
 def _expandir(link: str) -> list:
-    """Link de canal/perfil/playlist -> links dos primeiros vídeos; link de vídeo -> ele mesmo."""
+    """Link de canal/perfil/playlist -> links dos vídeos (no YouTube, os mais vistos); link de vídeo -> ele mesmo."""
+    if re.search(r"youtube\.com/(@|c/|channel/|user/)", link) and "/watch" not in link:
+        try:
+            urls = _mais_vistos_youtube(link)
+            if urls:
+                return urls
+        except Exception:
+            pass
     r = _yt(["--flat-playlist", "--playlist-end", str(MAX_VIDEOS_CANAL), "-J", link])
     if r.returncode != 0:
         return [link]
