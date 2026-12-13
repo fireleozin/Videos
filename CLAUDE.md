@@ -3,13 +3,23 @@
 Instruções fixas da dona do projeto. O projeto anterior (cortes das lives do Alanzoka, pasta `cortes/`)
 foi encerrado; fica só como histórico.
 
+## REGRA 0 — nada no disco C: do PC da usuária
+- Tudo do app fica no **D:** (sugestão: `D:\CortesApp`): programa, Python, FFmpeg, modelos do Whisper, caches
+  (pip, Hugging Face, yt-dlp, deno), arquivos temporários (TEMP/TMP), downloads, lotes e vídeos prontos.
+- Instalador e `iniciar.bat` devem forçar essas pastas para o D: (variáveis de ambiente) e nunca usar winget,
+  instaladores ou caches que gravem no C:. O C: está quase cheio.
+- O mesmo vale para o Claude Code usado pelo app (binário e configuração no D:, via CLAUDE_CONFIG_DIR).
+
 ## O app (`app-cortes/`)
 - App local em Python/Streamlit que roda no PC Windows da usuária (AMD Radeon RX 6600). Guia: `app-cortes/LEIAME.md`.
 - Dois modos: **Cortes** (vídeos curtos 9:16 para TikTok, Reels, Facebook e Shorts) e **Edição completa**
   (vídeo longo do YouTube, 16:9 ou 9:16).
+- GoPro do Danilo: **HERO8 Black** (arquivos GH = H.264; divide em capítulos de ~4 GB).
 - Fontes: celular deitado (YouTube), celular em pé (redes de vídeo curto) e GoPro presa no carro
   (estrada e interior com passageiros). Algumas cenas são "novelinhas" encenadas com conhecidos.
 - Regras de conteúdo que o Claude segue dentro do app: `app-cortes/regras.md` (editáveis pela usuária no app).
+- O Claude do app usa a **assinatura** da usuária via Claude Code instalado no PC (padrão); chave de API é opcional;
+  há também um modo offline (heurística de áudio) sem IA.
 - Só ferramentas gratuitas. A usuária autorizou instalar o que for útil para o app, desde que seja grátis.
 - Toda nova função deve passar pelos agentes críticos (funções/robustez no Windows, interface/design, qualidade
   visual dos vídeos) antes de ser entregue.
