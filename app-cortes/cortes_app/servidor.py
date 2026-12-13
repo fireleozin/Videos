@@ -1355,6 +1355,26 @@ def ver_atualizacao(forcar: bool = False):
     return atualizacao.verificar(forcar)
 
 
+@app.post("/api/sair")
+def sair_do_app():
+    """Botão "Fechar o app" (não depende do ícone perto do relógio). Para também a fila das referências."""
+    try:
+        d = json.loads(referencias.TRAVA_FILA.read_text(encoding="utf-8"))
+        if referencias._trabalhador_vivo():
+            import psutil
+            psutil.Process(int(d["pid"])).kill()
+    except Exception:
+        pass
+
+    def _fechar():
+        if ao_encerrar is not None:
+            ao_encerrar()
+        else:                      # aberto pelo .bat antigo (sem inicio.py): encerra o processo
+            os._exit(0)
+    threading.Timer(0.8, _fechar).start()
+    return {"ok": True}
+
+
 @app.post("/api/atualizacao/instalar")
 def instalar_atualizacao():
     if trabalho_ativo():

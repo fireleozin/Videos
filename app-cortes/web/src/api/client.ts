@@ -156,6 +156,7 @@ export const api = {
   entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
   estadoEntrarClaude: () => pedir<{ abrindo: boolean; logado: boolean; link: string | null }>('GET', '/api/claude/entrar'),
   sinal: () => pedir<{ ok: boolean }>('POST', '/api/sinal'),
+  sair: () => pedir<{ ok: boolean }>('POST', '/api/sair'),
   eventos: () => pedir<Evento[]>('GET', '/api/eventos'),
   atualizacao: (forcar = false) => pedir<Atualizacao>('GET', `/api/atualizacao${forcar ? '?forcar=true' : ''}`),
   instalarAtualizacao: () => pedir<{ ok: boolean; versao: string }>('POST', '/api/atualizacao/instalar'),

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
-  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Layers, Loader2, Palette, Plus, Send, Settings, Target,
+  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Layers, Loader2, Palette, Plus, Power, Send, Settings, Target,
   Unplug,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -13,7 +13,7 @@ import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
-import { Barra } from './ui'
+import { Barra, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
@@ -170,8 +170,9 @@ function BarraLateral() {
       </nav>
 
       <Armazenamento />
-      <div className="mt-2.5 px-1 text-[12px] text-texto3">
-        {sistema ? `v${sistema.versao} · ` : ''}Tudo processado no seu PC
+      <div className="mt-2.5 flex items-center justify-between gap-2 px-1 text-[12px] text-texto3">
+        <span>{sistema ? `v${sistema.versao} · ` : ''}Tudo processado no seu PC</span>
+        <BotaoFechar />
       </div>
     </aside>
   )
@@ -264,6 +265,31 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         <Notificacoes />
       </div>
     </header>
+  )
+}
+
+/** "Fechar o app" de verdade (o servidor também), sem depender do ícone perto do relógio. */
+function BotaoFechar() {
+  const { atividade } = useApp()
+  const confirmar = useConfirmar()
+  const [fechado, setFechado] = useState(false)
+  if (MOCK) return null
+  if (fechado) return <span className="text-texto3">Fechado</span>
+  return (
+    <button type="button" className="inline-flex items-center gap-1 rounded px-1 text-texto3 hover:text-erro" title="Fecha o Estúdio de Cortes"
+      onClick={async () => {
+        const ocupado = !!atividade?.trabalhos.length
+        if (!(await confirmar({
+          titulo: 'Fechar o Estúdio de Cortes?',
+          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Estúdio de Cortes.',
+          confirmar: 'Fechar o app', perigo: ocupado,
+        }))) return
+        try { await api.sair() } catch { /* já fechando */ }
+        setFechado(true)
+        setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)
+      }}>
+      <Power className="h-3.5 w-3.5" />Fechar
+    </button>
   )
 }
 
