@@ -176,6 +176,21 @@ def escolher(videos: list, cfg: dict) -> list:
     return cortes
 
 
+def _nome_capitulo(segs: list) -> str:
+    """Nome curto e limpo para o capítulo: a primeira frase forte e curta, cortada em palavra inteira."""
+    melhor = ""
+    for s in segs[:6]:
+        for f in re.split(r"(?<=[.?!,])\s+", s["texto"].strip()):
+            f = re.sub(r"^(e |mas |aí |então |bom,? |opa,? |galera,? |rapaziada,? |mano,? )+", "", f.strip(), flags=re.I)
+            f = f.strip(" ,.;:!?-")
+            if 8 <= len(f) <= 32 and _pontos_palavras(f) >= _pontos_palavras(melhor):
+                melhor = f if _pontos_palavras(f) or not melhor else melhor
+    if not melhor:
+        txt = re.sub(r"\s+", " ", " ".join(s["texto"] for s in segs[:2])).strip()
+        melhor = txt[:32].rsplit(" ", 1)[0].strip(" ,.;:!?-") if len(txt) > 32 else txt
+    return melhor[:1].upper() + melhor[1:]
+
+
 def escolher_edicao(videos: list, cfg: dict) -> dict:
     """Roteiro simples em ordem: todas as falas (sem GPS), com respiros de estrada entre os vídeos."""
     cenas = []
@@ -187,8 +202,7 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
             if dur > 4:
                 cenas.append({"video": v["id"], "inicio": round(dur / 2 - 1.5, 2), "fim": round(dur / 2 + 1.5, 2), "capitulo": cap})
             continue
-        primeiro = _gancho(segs[:3])[0]
-        cap = primeiro[:30] if primeiro else cap
+        cap = _nome_capitulo(segs) or cap
         ini, fim = segs[0]["ini"], segs[0]["fim"]
         for s in segs[1:]:
             if s["ini"] - fim <= 2.5:
@@ -197,6 +211,25 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
                 cenas.append({"video": v["id"], "inicio": round(max(ini - 0.2, 0), 2), "fim": round(fim + 0.4, 2), "capitulo": cap})
                 ini, fim = s["ini"], s["fim"]
         cenas.append({"video": v["id"], "inicio": round(max(ini - 0.2, 0), 2), "fim": round(fim + 0.4, 2), "capitulo": cap})
+    # junta capítulos curtos com o seguinte (o YouTube pede capítulos de 10 s+; muitos capítulos cansam)
+    blocos = []
+    for c in cenas:
+        if blocos and blocos[-1]["cap"] == c["capitulo"]:
+            blocos[-1]["cenas"].append(c)
+        else:
+            blocos.append({"cap": c["capitulo"], "cenas": [c]})
+    juntos = []
+    for b in blocos:
+        dur = sum(x["fim"] - x["inicio"] for x in b["cenas"])
+        if juntos and (juntos[-1]["dur"] < 75 or dur < 20):
+            juntos[-1]["cenas"] += b["cenas"]
+            juntos[-1]["dur"] += dur
+        else:
+            juntos.append({"cap": b["cap"], "cenas": list(b["cenas"]), "dur": dur})
+    for j in juntos:
+        for c in j["cenas"]:
+            c["capitulo"] = j["cap"]
+
     # mantém a duração dentro do alvo: tira as cenas menos interessantes (sem mudar a ordem)
     alvo = float(cfg.get("duracao_edicao_max", 15)) * 60
     texto_cena = {}

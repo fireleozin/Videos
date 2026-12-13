@@ -120,10 +120,10 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
               {x(t) < W - 36 && <text x={x(t) + 3} y={127} fill="#717389" fontSize={10} className="num">{mmss(t)}</text>}
             </g>
           ))}
-          {/* rótulos #n (clicáveis) */}
+          {/* rótulos dos cortes (horário; clicáveis) */}
           {faixas.filter((f, i) => (!f.apagada || f.selecionada) && faixas.findIndex((g) => g.chave === f.chave) === i).map((f) => (
             <g key={`lb-${f.chave}-${f.inicio}`} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); aoEscolher?.(f.chave); aoBuscar(f.inicio) }}>
-              <rect x={x(f.inicio)} y={3} width={Math.max(24, x(f.fim) - x(f.inicio))} height={15} rx={4}
+              <rect x={x(f.inicio)} y={3} width={Math.max(10 + f.rotulo.length * 6.4, x(f.fim) - x(f.inicio))} height={15} rx={4}
                 fill={f.cor ?? '#7C5CFF'} opacity={f.selecionada ? 1 : 0.75} />
               <text x={x(f.inicio) + 5} y={14} fill="#fff" fontSize={10} fontWeight={700}>{f.rotulo}</text>
               <rect x={x(f.inicio)} y={20} width={Math.max(4, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8} fill="transparent" />
