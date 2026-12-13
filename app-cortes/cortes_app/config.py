@@ -22,6 +22,7 @@ PADRAO = {
     "anthropic_api_key": "",
     "modelo_claude": "claude-opus-5-5",   # melhor qualidade; "claude-sonnet-5-5" equilíbrio; "claude-haiku-5-5" econômico
     "esforco": "high",
+    "limite_mensal_usd": 0,                # chave da API: teto de gasto por mês (0 = sem teto); ao bater, usa o modo sem IA
     # Transcrição
     "whisper_modelo": "large-v3-turbo",   # "small" é mais rápido, menos preciso
     "whisper_threads": 0,                  # 0 = automático

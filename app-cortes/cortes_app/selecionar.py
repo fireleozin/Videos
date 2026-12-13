@@ -139,6 +139,41 @@ NOMES_MODELOS = {"claude-opus-5-5": "Opus 5.5 (melhor)", "claude-sonnet-5-5": "S
                  "claude-haiku-5-5": "Haiku 5.5 (econômico)"}
 
 
+def _arquivo_uso() -> Path:
+    return config.DADOS / "uso_ia.json"
+
+
+def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via: str) -> None:
+    """Guarda o gasto de cada chamada (para o medidor de gastos e o limite mensal)."""
+    import time as _t
+    if usd is None:
+        pe, ps = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
+        usd = entrada / 1e6 * pe + saida / 1e6 * ps
+    try:
+        dados = json.loads(_arquivo_uso().read_text(encoding="utf-8")) if _arquivo_uso().exists() else []
+    except (json.JSONDecodeError, OSError):
+        dados = []
+    dados.append({"quando": _t.time(), "mes": _t.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
+                  "saida": int(saida), "usd": round(float(usd), 5), "via": via})
+    try:
+        config.gravar_atomico(_arquivo_uso(), json.dumps(dados[-5000:], ensure_ascii=False))
+    except OSError:
+        pass
+
+
+def uso_do_mes(mes: str | None = None) -> dict:
+    import time as _t
+    mes = mes or _t.strftime("%Y-%m")
+    try:
+        dados = json.loads(_arquivo_uso().read_text(encoding="utf-8")) if _arquivo_uso().exists() else []
+    except (json.JSONDecodeError, OSError):
+        dados = []
+    do_mes = [d for d in dados if d.get("mes") == mes]
+    return {"mes": mes, "chamadas": len(do_mes),
+            "usd_api": round(sum(d["usd"] for d in do_mes if d.get("via") == "api"), 4),
+            "usd_assinatura_equivalente": round(sum(d["usd"] for d in do_mes if d.get("via") == "assinatura"), 4)}
+
+
 def estimar_custo(minutos_video: float, critico: bool = True, n_cortes: int = 7) -> list:
     """Estimativa de tokens e custo (US$) de um lote, por modelo. Base: ~260 tokens de transcrição por minuto de
     vídeo falado, ~2,5 mil de instruções, ~600 tokens de resposta por corte + o raciocínio do modelo."""
@@ -243,6 +278,14 @@ def _via_claude_code(cfg: dict, sistema: str, pedido, schema: dict, timeout: int
             raise RuntimeError("O limite de uso da sua assinatura do Claude acabou por agora. "
                                "Tente mais tarde (ou use o modo sem IA).")
         raise RuntimeError(f"O Claude Code falhou: {(dados.get('result') or erro or saida)[-500:]}")
+    try:
+        u = dados.get("usage") or {}
+        registrar_uso(cfg.get("modelo_claude", "claude-opus-5-5"),
+                      int(u.get("input_tokens", 0)) + int(u.get("cache_read_input_tokens", 0))
+                      + int(u.get("cache_creation_input_tokens", 0)), int(u.get("output_tokens", 0)),
+                      dados.get("total_cost_usd"), "assinatura")
+    except Exception:
+        pass
     if isinstance(dados.get("structured_output"), dict):
         return dados["structured_output"]
     resultado = (dados.get("result") or "").strip()
@@ -266,6 +309,9 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
         raise SemIA("Modo sem IA")
     if acesso == "assinatura":
         return _via_claude_code(cfg, sistema, pedido, schema)
+    limite = float(cfg.get("limite_mensal_usd") or 0)
+    if limite > 0 and uso_do_mes()["usd_api"] >= limite:
+        raise RuntimeError(f"O limite de gasto do mês com a IA (US$ {limite:.2f}) foi atingido")
     try:
         # streaming: obrigatório para respostas grandes e evita tempo limite em análises longas
         with _cliente(cfg).beta.messages.stream(
@@ -289,6 +335,13 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
         raise RuntimeError("Sem conexão com a API da Anthropic. Verifique a internet.")
     except anthropic.APIStatusError as e:
         raise RuntimeError(f"Erro da API da Anthropic ({e.status_code}): {e.message}")
+    try:
+        u = resp.usage
+        registrar_uso(cfg.get("modelo_claude", "claude-opus-5-5"),
+                      (u.input_tokens or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0)
+                      + (getattr(u, "cache_creation_input_tokens", 0) or 0), u.output_tokens or 0, None, "api")
+    except Exception:
+        pass
     if resp.stop_reason == "refusal":
         raise RuntimeError("O Claude se recusou a analisar este material.")
     if resp.stop_reason == "max_tokens":

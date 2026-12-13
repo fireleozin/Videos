@@ -830,6 +830,13 @@ def custo_ia(minutos: float = 36.0):
                                                 int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2)))}
 
 
+@app.get("/api/uso_ia")
+def uso_ia():
+    """Medidor de gastos com IA no mês (chave da API) e o equivalente consumido da assinatura."""
+    cfg = config.carregar()
+    return dict(selecionar.uso_do_mes(), limite_usd=float(cfg.get("limite_mensal_usd") or 0))
+
+
 @app.get("/api/limpeza")
 def previa_limpeza():
     from . import limpeza
