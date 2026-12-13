@@ -58,13 +58,13 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
 
 
 class Amostras(list):
-    """Lista [(t, rostos)] como antes, com .luma = [(t, média, desvio)] do brilho (0-255) a cada 0,1 s."""
+    """Lista [(t, rostos)] como antes, com .luma = [(t, média, desvio, fração escura)] do brilho a cada 0,1 s."""
     luma: list = []
 
 
 def _brilho(img: np.ndarray) -> tuple:
     g = cv2.cvtColor(img[::4, ::4], cv2.COLOR_BGR2GRAY)
-    return float(g.mean()), float(g.std())
+    return float(g.mean()), float(g.std()), float((g < 28).mean())
 
 
 def amostrar(caminho: str, inicio: float, fim: float, inf: midia.InfoVideo, fps: float = 5.0) -> list:
@@ -83,19 +83,19 @@ def amostrar(caminho: str, inicio: float, fim: float, inf: midia.InfoVideo, fps:
 
 
 def luma(caminho: str, inicio: float, fim: float, fps: float = 10.0) -> list:
-    """Só o brilho [(t_relativo, média, desvio)] (para trechos sem análise de rosto). Leitura em baixa resolução."""
+    """Só o brilho [(t_relativo, média, desvio, fração escura)] (trechos sem análise de rosto). Baixa resolução."""
     w, h = 96, 54
     proc = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{max(inicio, 0):.3f}", "-t", f"{max(fim - inicio, 0.05):.3f}"]
         + midia.HWACCEL + ["-i", caminho, "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
-        stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     out, i = [], 0
     while True:
         buf = proc.stdout.read(w * h)
         if len(buf) < w * h:
             break
         g = np.frombuffer(buf, np.uint8).astype(np.float32)
-        out.append((i / fps, float(g.mean()), float(g.std())))
+        out.append((i / fps, float(g.mean()), float(g.std()), float((g < 28).mean())))
         i += 1
     proc.wait()
     return out
@@ -104,22 +104,24 @@ def luma(caminho: str, inicio: float, fim: float, fps: float = 10.0) -> list:
 ESCURO_MEDIA, ESCURO_DESVIO = 25.0, 15.0
 
 
-def escuro(media: float, desvio: float) -> bool:
-    """Quadro praticamente preto (câmera tapada, ligando, no escuro total). Cena noturna com luzes (lanterna,
-    tela do celular) tem média baixa mas desvio alto: não conta."""
-    return media < ESCURO_MEDIA and desvio < ESCURO_DESVIO
+def escuro(media: float, desvio: float, fracao: float = 0.0) -> bool:
+    """Quadro praticamente preto (câmera tapada, ligando, no escuro total): escuro e uniforme, ou 97% dos pixels
+    escuros (como o blackdetect). Cena noturna com luzes (lanterna, tela do celular) tem média baixa mas
+    desvio alto e uma parte clara: não conta."""
+    return (media < ESCURO_MEDIA and desvio < ESCURO_DESVIO) or fracao >= 0.97
 
 
-def escuros(lumas: list, dur: float, minimo: float = 0.3) -> list:
+def escuros(lumas: list, dur: float, minimo: float = 0.2) -> list:
     """Trechos pretos [(ini, fim)] (relativos) com pelo menos `minimo` s."""
     if not lumas:
         return []
     passo = lumas[1][0] - lumas[0][0] if len(lumas) > 1 else 0.1
     spans = []
-    for t, m, d in lumas:
-        if escuro(m, d):
-            a, b = max(t - passo / 2, 0.0), min(t + passo / 2, dur)
-            if spans and a - spans[-1][1] < passo * 1.5:
+    for t, *v in lumas:
+        if escuro(*v):
+            # um passo inteiro de cada lado: os quadros entre duas medições também podem estar pretos
+            a, b = max(t - passo, 0.0), min(t + passo, dur)
+            if spans and a - spans[-1][1] < 0.35:     # colado ou "piscada" curta entre dois pretos: junta
                 spans[-1][1] = b
             else:
                 spans.append([a, b])

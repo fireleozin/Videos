@@ -159,7 +159,7 @@ def _subtrair(rel: list, s0: float, s1: float) -> list:
 def _quadro_bom(s0: float, s1: float, lumas: list, d: float, src: str, a: float):
     """Tempo (relativo ao trecho) do quadro bom mais próximo de um trecho preto: antes dele, depois dele e,
     se o trecho todo estiver preto, até 3 s antes/depois do trecho (fora dele: tempo < 0 ou > d)."""
-    bons = [t for t, m, dv in lumas if not rostos.escuro(m, dv)]
+    bons = [t for t, *v in lumas if not rostos.escuro(*v)]
     antes = [t for t in bons if t <= s0]
     depois = [t for t in bons if t >= s1]
     if antes:
@@ -167,10 +167,10 @@ def _quadro_bom(s0: float, s1: float, lumas: list, d: float, src: str, a: float)
     if depois:
         return min(depois)
     try:
-        fora = [t for t, m, dv in rostos.luma(src, max(a - 3.0, 0.0), a) if not rostos.escuro(m, dv)]
+        fora = [t for t, *v in rostos.luma(src, max(a - 3.0, 0.0), a) if not rostos.escuro(*v)]
         if fora:
             return max(fora) - min(a, 3.0)
-        fora = [t for t, m, dv in rostos.luma(src, a + d, a + d + 3.0) if not rostos.escuro(m, dv)]
+        fora = [t for t, *v in rostos.luma(src, a + d, a + d + 3.0) if not rostos.escuro(*v)]
         if fora:
             return d + min(fora)
     except Exception:
@@ -354,6 +354,8 @@ def _pedacos(rel: list, amostras: list, tam_min: float = 0.06, dur_min: float = 
             meio = (p0 + p1) / 2
             aberto = any(a <= meio < b for a, b in sem_rosto)
             out.append((p0, p1, aberto, k == 0))
+    # trecho "aberto" curtinho (ex.: 0,2 s no começo da cena) vira um piscar de enquadramento: não vale a troca
+    out = [(a, b, aberto and (b - a) >= 0.6, seca) for a, b, aberto, seca in out]
     return out or [(x, y, False, True) for x, y in rel]
 
 
@@ -611,11 +613,21 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             vad = pausas.fala_vad(src) if inf.tem_audio else []
             for s0, s1 in pretos:
                 s0, s1 = q(s0), q(s1)
-                fala = any(w[0] < a + s1 and pausas._fim_real(w) > a + s0 for w in palavras_vid) or any(
-                    min(v1, a + s1) - max(v0, a + s0) > 0.15 for v0, v1 in vad)
-                if not fala:
-                    rel = _subtrair(rel, s0, s1)
-                else:
+                # fala dentro do preto (palavras e VAD, com 0,15 s de folga), relativa ao trecho
+                falas = sorted([(w[0] - a - 0.15, pausas._fim_real(w) - a + 0.15) for w in palavras_vid
+                                if w[0] < a + s1 and pausas._fim_real(w) > a + s0]
+                               + [(v0 - a - 0.15, v1 - a + 0.15) for v0, v1 in vad
+                                  if min(v1, a + s1) - max(v0, a + s0) > 0.15])
+                mudo, cur = [], s0          # partes sem fala: saem (se tiverem 0,3 s ou mais)
+                for f0, f1 in falas:
+                    if f0 - cur >= 0.3:
+                        mudo.append((cur, f0))
+                    cur = max(cur, f1)
+                if s1 - cur >= 0.3:
+                    mudo.append((cur, s1))
+                for m0, m1 in mudo:
+                    rel = _subtrair(rel, q(m0), q(m1))
+                if falas:                   # o que sobrou do preto tem fala: imagem parada no quadro bom
                     g = _quadro_bom(s0, s1, lumas, d, src, a)
                     if g is not None:
                         congelar.append((s0, s1, q(g)))

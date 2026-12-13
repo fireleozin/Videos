@@ -17,8 +17,8 @@ o app. O instalador se recusa a rodar se a pasta estiver no C:.
    ```
    powershell -NoProfile -Command "New-Item -ItemType Directory -Force D:\CortesApp | Out-Null; Invoke-WebRequest https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/instalar.bat -OutFile D:\CortesApp\instalar.bat; Start-Process D:\CortesApp\instalar.bat"
    ```
-3. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code e o modelo de
-   transcrição (uns 2,5 GB no total), tudo dentro de `D:\CortesApp`.
+3. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
+   animados (Fluent Emoji, licença MIT) e o modelo de transcrição (uns 2,5 GB no total), tudo dentro de `D:\CortesApp`.
 4. Abra **`Entrar no Claude.bat`** (na mesma pasta) e faça o login com a sua conta do Claude, a mesma da assinatura.
    É só uma vez. Assim o app usa a sua assinatura, sem custo extra.
 

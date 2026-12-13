@@ -53,8 +53,8 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
         if n <= 0 or n > 100000:
             continue
         txt = _valor_texto(m.group(1), m.group(2), mil)
-        depois = [_norm(x[2]) for x in pal[i + 1:i + 1 + janela + 2]]
-        if any(d in ("quilometro", "km") for d in depois):    # "2 reais o quilômetro" -> R$ 2/km
+        perto = [_norm(x[2]) for x in pal[max(i - 2, 0):i] + pal[i + 1:i + 1 + janela + 2]]
+        if any(d in ("quilometro", "km") for d in perto):     # "2 reais o quilômetro", "faço KM 3 reais" -> R$ 2/km
             txt += "/km"
         achados.append((a, txt))
     out = []
