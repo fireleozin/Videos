@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, ExternalLink, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { AlertTriangle, Check, ExternalLink, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
@@ -31,6 +31,7 @@ const SECOES = [
   { id: 'lote', nome: 'Regras do lote' },
   { id: 'edicao', nome: 'Edição e acabamento' },
   { id: 'limpeza', nome: 'Limpeza automática' },
+  { id: 'efeitos', nome: 'Efeitos e música' },
   { id: 'downloads', nome: 'Downloads' },
   { id: 'app', nome: 'Aparência do app' },
   { id: 'avancado', nome: 'Avançado' },
@@ -434,6 +435,45 @@ export default function Configuracoes() {
               </Botao>
               {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
             </div>
+          </Secao>
+
+          <Secao id="efeitos" titulo="Efeitos e música" descricao="Acabamento automático da edição. Tudo discreto; dá para desligar.">
+            <div className="grid grid-cols-2 gap-x-8">
+              <div>
+                <div className="pt-1 text-[12px] font-semibold text-texto3">Cortes</div>
+                <Interruptor ligado={c.sfx_cortes ?? true} mudar={(v) => set('sfx_cortes', v)} rotulo="Efeitos sonoros discretos"
+                  descricao="Pop no emoji, plim no dinheiro, whoosh na troca de cena." />
+                <Interruptor ligado={c.chicote_cortes ?? true} mudar={(v) => set('chicote_cortes', v)} rotulo="Transição rápida só na troca de vídeo"
+                  descricao="Quando muda o vídeo ou o horário; no resto, corte seco." />
+                <Interruptor ligado={c.musica_cortes ?? false} mudar={(v) => set('musica_cortes', v)} rotulo="Música de fundo nos cortes" />
+              </div>
+              <div>
+                <div className="pt-1 text-[12px] font-semibold text-texto3">Edição longa</div>
+                <Interruptor ligado={c.sfx_edicao ?? false} mudar={(v) => set('sfx_edicao', v)} rotulo="Efeitos sonoros discretos" />
+                <Interruptor ligado={c.transicao_capitulos ?? true} mudar={(v) => set('transicao_capitulos', v)} rotulo="Escurecer entre capítulos" />
+                <Interruptor ligado={c.jcut_edicao ?? true} mudar={(v) => set('jcut_edicao', v)} rotulo="Som da próxima cena entra antes"
+                  descricao="O áudio da cena seguinte começa um pouquinho antes da imagem (J-cut)." />
+                <Interruptor ligado={c.musica_edicao ?? false} mudar={(v) => set('musica_edicao', v)} rotulo="Música de fundo na edição longa" />
+              </div>
+            </div>
+            {(c.musica_cortes || c.musica_edicao) && (
+              <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_200px] gap-4 border-t border-linha pt-4">
+                <div>
+                  <label className="rotulo" htmlFor="mus-arq">Arquivo de música</label>
+                  <input id="mus-arq" className="campo" value={c.musica_arquivo ?? ''} onChange={(e) => set('musica_arquivo', e.target.value)}
+                    placeholder="D:\CortesApp\musicas\trilha.mp3" spellCheck={false} />
+                </div>
+                <div>
+                  <label className="rotulo" htmlFor="mus-pasta">Ou uma pasta de músicas</label>
+                  <input id="mus-pasta" className="campo" value={c.musica_pasta ?? ''} onChange={(e) => set('musica_pasta', e.target.value)}
+                    placeholder="D:\CortesApp\musicas" spellCheck={false} />
+                  <p className="mt-1.5 text-[12px] text-texto3">Uma música por vídeo, escolhida da pasta.</p>
+                </div>
+                <Numero rotulo="Música abaixo da voz" valor={c.musica_lu_abaixo_voz ?? 18} mudar={(v) => set('musica_lu_abaixo_voz', v)} min={6} max={36} sufixo="dB"
+                  ajuda="Quanto maior, mais baixa a música." />
+              </div>
+            )}
+            <p className="mt-3 flex gap-1.5 text-[12px] leading-[18px] text-atencao"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
           </Secao>
 
           <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">

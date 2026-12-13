@@ -107,6 +107,18 @@ export interface Config {
   cookies_navegador?: '' | 'edge' | 'chrome' | 'firefox'
   /** Caminho opcional de um cookies.txt. */
   cookies_arquivo?: string
+  // efeitos e música
+  sfx_cortes?: boolean
+  sfx_edicao?: boolean
+  chicote_cortes?: boolean
+  transicao_capitulos?: boolean
+  jcut_edicao?: boolean
+  musica_cortes?: boolean
+  musica_edicao?: boolean
+  musica_arquivo?: string
+  musica_pasta?: string
+  /** quantos dB (LU) a música fica abaixo da voz */
+  musica_lu_abaixo_voz?: number
 }
 
 /** Canal: cada um tem as próprias regras e referências (as de um nunca valem para outro). */
@@ -178,6 +190,8 @@ export interface AparenciaLegenda {
   contorno: boolean
   pos_y_pct: number
   max_palavras: number
+  /** padrao · caixa (palavras em caixa) · karaoke (enche de cor conforme fala) · pulo (palavra ativa 110%) */
+  estilo?: 'padrao' | 'caixa' | 'karaoke' | 'pulo'
 }
 
 export interface Aparencia {
@@ -186,7 +200,14 @@ export interface Aparencia {
   legenda: AparenciaLegenda
   identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
   marca_dagua: { mostrar: boolean; texto: string }
-  memes: { emojis: boolean; zoom: boolean }
+  memes: {
+    emojis: boolean
+    /** zoom alternado nos cortes secos */
+    zoom: boolean
+    popup_dinheiro?: boolean
+    zoom_enfase?: boolean
+    emoji_animado?: boolean
+  }
 }
 
 export interface EstiloPronto {

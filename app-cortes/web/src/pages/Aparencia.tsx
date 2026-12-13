@@ -153,6 +153,18 @@ export default function AparenciaPagina() {
 
             {aba === 'legenda' && (
               <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+                <div className="col-span-2">
+                  <div className="rotulo">Estilo da legenda</div>
+                  <Segmentado valor={a.legenda.estilo ?? 'padrao'} mudar={(v) => set((x) => { x.legenda.estilo = v })} opcoes={[
+                    { valor: 'padrao', rotulo: 'Padrão' }, { valor: 'caixa', rotulo: 'Caixa' }, { valor: 'karaoke', rotulo: 'Karaokê' }, { valor: 'pulo', rotulo: 'Pulo' },
+                  ]} />
+                  <p className="mt-1.5 text-[12px] text-texto3">{{
+                    padrao: 'Palavra falada agora na cor de destaque.',
+                    caixa: 'Cada palavra numa caixa escura, fácil de ler em qualquer fundo.',
+                    karaoke: 'As palavras se enchem de cor conforme são faladas.',
+                    pulo: 'A palavra falada agora cresce um pouco (110%).',
+                  }[a.legenda.estilo ?? 'padrao']}</p>
+                </div>
                 <div>
                   <label className="rotulo" htmlFor="l-fonte">Fonte</label>
                   <Selecao id="l-fonte" value={a.legenda.fonte} onChange={(e) => set((x) => { x.legenda.fonte = e.target.value })}>{FONTES.map((f) => <option key={f}>{f}</option>)}</Selecao>
@@ -195,7 +207,10 @@ export default function AparenciaPagina() {
                   <p className="mb-2 text-[12px] text-texto3">Só entram quando fazem sentido no momento e quando as referências usam esse recurso.</p>
                   <div className="divide-y divide-linha">
                     <Interruptor compacto ligado={a.memes.emojis} mudar={(v) => set((x) => { x.memes.emojis = v })} rotulo="Emojis de reação" descricao="Um 😂 ou 😳 rápido nos momentos de impacto." />
-                    <Interruptor compacto ligado={a.memes.zoom} mudar={(v) => set((x) => { x.memes.zoom = v })} rotulo="Zoom nas reações" descricao="Aproxima rápido no rosto nas risadas e sustos." />
+                    <Interruptor compacto ligado={a.memes.emoji_animado ?? false} mudar={(v) => set((x) => { x.memes.emoji_animado = v })} rotulo="Emojis animados" descricao="O emoji entra com um pulinho em vez de aparecer parado." />
+                    <Interruptor compacto ligado={a.memes.popup_dinheiro ?? false} mudar={(v) => set((x) => { x.memes.popup_dinheiro = v })} rotulo="Pop-up de dinheiro" descricao="“R$ 300!” na tela quando ele fala um valor." />
+                    <Interruptor compacto ligado={a.memes.zoom} mudar={(v) => set((x) => { x.memes.zoom = v })} rotulo="Zoom alternado nos cortes secos" descricao="A cada corte seco, o quadro alterna entre normal e um pouco mais perto." />
+                    <Interruptor compacto ligado={a.memes.zoom_enfase ?? false} mudar={(v) => set((x) => { x.memes.zoom_enfase = v })} rotulo="Zoom suave nos momentos fortes" descricao="Aproxima devagar nas risadas, sustos e falas de impacto." />
                   </div>
                 </div>
                 <div className="rounded-xl border border-linha p-4">

@@ -137,14 +137,31 @@ export function PreviaCelular({
         </div>
       ) : (
       <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${30 * k}px` }}>
-        {palavras.map((p, i) => (
-          <span key={i} style={{
-            color: i === destaque ? l.cor_destaque : l.cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),
-            lineHeight: 1.05, textTransform: 'uppercase', ...contorno,
-            transform: i === destaque ? 'scale(1.08)' : undefined, display: 'inline-block',
-          }}>{p}</span>
-        ))}
+        {palavras.map((p, i) => {
+          const estilo = l.estilo ?? 'padrao'
+          const ativa = i === destaque
+          // karaokê: as palavras já faladas ficam na cor de destaque; a atual está "enchendo" (metade)
+          const karaoke = estilo === 'karaoke'
+          const cor = karaoke ? (i < destaque ? l.cor_destaque : l.cor) : ativa ? l.cor_destaque : l.cor
+          return (
+            <span key={i} style={{
+              color: cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),
+              lineHeight: 1.05, textTransform: 'uppercase', display: 'inline-block',
+              ...(estilo === 'caixa' ? { background: 'rgba(0,0,0,.62)', padding: `${6 * k}px ${16 * k}px`, borderRadius: 12 * k, textShadow: 'none' } : contorno),
+              ...(karaoke && ativa ? {
+                backgroundImage: `linear-gradient(90deg, ${l.cor_destaque} 55%, ${l.cor} 55%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent',
+              } : {}),
+              transform: estilo === 'pulo' && ativa ? 'scale(1.1)' : undefined,
+            }}>{p}</span>
+          )
+        })}
       </div>
+      )}
+      {aparencia.memes.popup_dinheiro && !horizontal && (
+        <div className="absolute font-black" style={{ right: 60 * k, top: `${Math.max(30, l.pos_y_pct - 16)}%`, transform: 'rotate(-6deg)', fontSize: 64 * k,
+          color: '#0b2a12', background: '#5CF08B', padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)` }}>
+          R$ 300!
+        </div>
       )}
       {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>

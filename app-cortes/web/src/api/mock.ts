@@ -99,6 +99,16 @@ let config: Config = {
   critico_visual: true,
   encoder: 'auto',
   fps_saida: 'auto',
+  sfx_cortes: true,
+  sfx_edicao: false,
+  chicote_cortes: true,
+  transicao_capitulos: true,
+  jcut_edicao: true,
+  musica_cortes: false,
+  musica_edicao: false,
+  musica_arquivo: '',
+  musica_pasta: '',
+  musica_lu_abaixo_voz: 18,
   cookies_navegador: '',
   cookies_arquivo: '',
   limpeza_ativa: true,
@@ -129,11 +139,11 @@ const aparenciaPadrao: Aparencia = {
   },
   legenda: {
     fonte: 'Inter Black', cor: '#FFFFFF', cor_destaque: '#FFE14D', tamanho_pct: 100, contorno: true,
-    pos_y_pct: 68, max_palavras: 3,
+    pos_y_pct: 68, max_palavras: 3, estilo: 'padrao',
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
-  memes: { emojis: true, zoom: true },
+  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true },
 }
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
 

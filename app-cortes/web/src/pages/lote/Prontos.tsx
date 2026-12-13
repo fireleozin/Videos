@@ -58,7 +58,9 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   const redes = redesDe(p.postado_em, lote.modo, config)
   const em = p.postado_em ?? Object.fromEntries(redes.map((r) => [r, p.postado]))
   const { feitas, total } = resumoPostagem(redes, em)
-  const legenda = p.legenda_completa || [p.titulo, p.descricao, p.hashtags].filter(Boolean).join('\n\n')
+  // hashtags do próprio corte (o modo sem IA gera por corte); sem elas, as do canal
+  const tags = p.hashtags?.trim() || config?.hashtags || ''
+  const legenda = p.legenda_completa || [p.titulo, p.descricao, tags].filter(Boolean).join('\n\n')
   const situacao = feitas === total || p.descartado ? 'futuro' : situacaoHorario(diaDePostar(lote), p.horario)
 
   return (
@@ -96,7 +98,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             ? <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
             : <p className="flex flex-wrap items-center gap-x-2 text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta descrição.
                 <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} className="text-primario-claro hover:underline">Escrever em Publicar</Link></p>}
-          {p.hashtags && <p className="mt-1 truncate text-texto2">{p.hashtags}</p>}
+          {tags && <p className="mt-1 truncate text-texto2">{tags}</p>}
         </div>
 
         {avisos.length > 0 && (
@@ -113,7 +115,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <BotaoCopiar tam="md" variante={proximo ? 'primario' : 'secundario'} texto={legenda} rotulo="Copiar tudo" />
           <BotaoCopiar tam="md" texto={p.titulo} rotulo="Título" />
-          <BotaoCopiar tam="md" texto={[p.descricao, p.hashtags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
+          <BotaoCopiar tam="md" texto={[p.descricao, tags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
           <span className="ml-auto flex items-center gap-1">
             <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
               className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>

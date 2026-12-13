@@ -64,13 +64,13 @@ export default function Publicar() {
     if (!atual) return
     setTitulo(atual.titulo)
     setDescricao(atual.descricao)
-    setTags(separar(atual.hashtags))
+    setTags(separar(atual.hashtags?.trim() || config?.hashtags || ''))
   }, [atual?.lote, atual?.item_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const escolher = (c: CorteBiblioteca) => setQ({ lote: c.lote, item: c.item_id }, { replace: true })
   const hashtags = tags.join(' ')
   const tudo = [titulo, descricao, hashtags].filter(Boolean).join('\n\n')
-  const mudou = atual && (titulo !== atual.titulo || descricao !== atual.descricao || hashtags !== separar(atual.hashtags).join(' '))
+  const mudou = atual && (titulo !== atual.titulo || descricao !== atual.descricao || hashtags !== separar(atual.hashtags?.trim() || config?.hashtags || '').join(' '))
 
   async function salvarTextos() {
     if (!atual || !mudou) return
