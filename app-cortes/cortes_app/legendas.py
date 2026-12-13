@@ -405,6 +405,17 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
     return ev
 
 
+def zonas_rosto(rostos: list, W: int, H: int) -> list:
+    """Retângulos (x0, x1, y0, y1 em pixels) que um elemento por cima não deve cobrir: da testa até a boca
+    (os olhos e a expressão). rostos: [(cx, cy, meia_altura)] normalizados (meia altura em fração da altura)."""
+    out = []
+    for rx, ry, rh in rostos:
+        fh = max(rh, 0.05) * H
+        fw = fh / 1.25          # rosto ~1,25x mais alto que largo
+        out.append((rx * W - fw, rx * W + fw, ry * H - 0.65 * fh, ry * H + 0.45 * fh))
+    return out
+
+
 DUR_POPUP = 1.4
 COR_POPUP = "#19C463"
 
@@ -424,22 +435,22 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list) -> list:
         for a, b, ta, tb in ocupado:
             if ta < t1 and t < tb and y0 < b and a < y1:
                 return True
-        for rx, ry, rh in rostos:
-            fx, fy, fh = rx * W, ry * H, max(rh, 0.06) * H
-            fw = fh * (0.8 if vertical else 1.2)
-            if x0 < fx + fw and fx - fw < x1 and y0 < fy + fh and fy - fh < y1:
+        for zx0, zx1, zy0, zy1 in zonas_rosto(rostos, W, H):
+            if x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1:
                 return True
         return False
 
+    # nada abaixo de ~80% na vertical: ali ficam a descrição e os botões do TikTok/Reels
     if vertical:
-        cand = [(W / 2, H * y) for y in (0.575, 0.30, 0.45, 0.24, 0.85)]
+        cand = [(W / 2, H * y) for y in (0.575, 0.30, 0.45, 0.22)]
     else:
         cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
     livre = [c for c in cand if not conflito(*c)]
     if livre:
         cx, cy = livre[0]
-    else:   # nada livre: o mais longe possível dos rostos
-        cx, cy = max(cand, key=lambda c: min([abs(c[1] / H - r[1]) + abs(c[0] / W - r[0]) for r in rostos] or [1]))
+    else:   # nada livre: o mais longe possível dos olhos
+        cx, cy = max(cand, key=lambda c: min([abs(c[1] / H - (r[1] - 0.2 * r[2])) + abs(c[0] / W - r[0])
+                                              for r in rostos] or [1]))
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
     anim = "\\fscx0\\fscy0\\t(0,140,\\fscx120\\fscy120)\\t(140,240,\\fscx100\\fscy100)\\frz-4\\fad(0,200)"
     return [

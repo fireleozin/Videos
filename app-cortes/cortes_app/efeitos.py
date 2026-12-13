@@ -123,7 +123,7 @@ DUR_ENFASE = 0.25 + 1.0 + 0.45   # sobe + segura + desce
 
 
 # ---------- efeitos sonoros ----------
-GANHO_SFX = {"whoosh": -14.0, "ding": -16.0, "pop": -18.0}   # medidos: ficam entre -10 e -13 LUFS, abaixo da fala
+GANHO_SFX = {"whoosh": -14.0, "ding": -16.0, "pop": -14.0}   # medidos: pico ~-26 LUFS momentânea, ~12 LU abaixo da fala
 PRIORIDADE_SFX = {"whoosh": 3, "ding": 2, "pop": 1}
 
 

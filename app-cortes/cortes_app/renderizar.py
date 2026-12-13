@@ -10,6 +10,8 @@ import shutil
 import unicodedata
 from pathlib import Path
 
+import numpy as np
+
 from . import config, efeitos, legendas, midia, pausas, privacidade, rostos, telafinal
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
@@ -366,16 +368,25 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
             amostras = []
     inf, modo = info["inf"], info["modo"]
     cw, ch = _dims(modo, inf)
+    x_crop = (inf.largura - cw) / 2
+    if modo == "rosto" and info.get("amostras"):   # onde o recorte (que segue o rosto) está nesse momento
+        try:
+            todas = info["amostras"]
+            centros = rostos.trilha(todas)
+            c = float(np.interp(tr, [t for t, _ in todas], centros))
+            x_crop = min(max(c * inf.largura - cw / 2, 0), inf.largura - cw)
+        except Exception:
+            pass
     out = []
     for _, fs in amostras:
-        if modo == "rosto" and fs:
-            fs = [max(fs, key=lambda f: f[2])]   # o recorte segue o rosto principal
         for cx, cy, tam in fs:
             if modo == "rosto":
-                out.append((0.5, (cy * inf.altura - info["y_a"]) / ch, 0.625 * tam * inf.largura / ch))
+                fx = (cx * inf.largura - x_crop) / cw
+                if -0.1 <= fx <= 1.1:   # só quem aparece dentro do recorte
+                    out.append((fx, (cy * inf.altura - info["y_a"]) / ch, 0.625 * tam * inf.largura / ch))
             elif modo == "duplo":
-                base = 0.0 if cx < 0.5 else 0.5
-                out.append((0.5, base + 0.5 * cy, 0.3 * tam * inf.largura / ch))
+                base, x0 = (0.0, 0) if cx < 0.5 else (0.5, inf.largura - cw)
+                out.append(((cx * inf.largura - x0) / cw, base + 0.5 * cy, 0.3 * tam * inf.largura / ch))
             elif oh > ow and not inf.vertical:   # horizontal dentro do vertical (faixa no meio)
                 fw = int(ow * 1.2) // 2 * 2
                 fh = fw * inf.altura / inf.largura
@@ -384,6 +395,25 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
             else:
                 out.append((cx, cy, 0.625 * tam * ow / oh))
     return out
+
+
+def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> tuple:
+    """Centro do emoji: ao lado do rosto, na altura dos olhos, sem cobrir a cara."""
+    if oh > ow:
+        cand = [(0.80, 0.36), (0.20, 0.36), (0.80, 0.46), (0.20, 0.46), (0.80, 0.27), (0.20, 0.27)]
+    else:
+        cand = [(0.80, 0.18), (0.20, 0.18), (0.80, 0.50), (0.20, 0.50)]
+    k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tm + 1e-6), default=0)
+    try:
+        zonas = legendas.zonas_rosto(_rostos_popup(info_trechos[k], tm - info_trechos[k]["offset"], ow, oh), ow, oh)
+    except Exception:
+        zonas = []
+    m = lado / 2
+    for cx, cy in cand:
+        x, y = cx * ow, cy * oh
+        if all(not (x - m < zx1 and zx0 < x + m and y - m < zy1 and zy0 < y + m) for zx0, zx1, zy0, zy1 in zonas):
+            return int(x), int(y)
+    return int(cand[0][0] * ow), int(cand[0][1] * oh)
 
 
 def _trocar_arquivo(novo: Path, destino: Path) -> Path:
@@ -615,7 +645,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         lista = [(tm, nome) for tm, nome in _emojis_no_tempo(corte, info_trechos, inicios)
                  if all(abs(tm - p["t"]) >= 1.6 for p in popups)]
         for k, (tm, nome) in enumerate(lista):
-            x, y = (int(ow * 0.70), int(oh * 0.36)) if oh > ow else (int(ow * 0.80), int(oh * 0.18))
+            x, y = _lugar_emoji(info_trechos, tm, ow, oh, int(280 * fator))
             animado = config.EMOJIS_ANIMADOS / f"{nome}.png"
             if memes.get("emoji_animado", True) and animado.is_file():
                 # Fluent Emoji animado (APNG): mais bonito e mais leve que girar o PNG parado
