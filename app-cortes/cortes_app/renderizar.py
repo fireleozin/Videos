@@ -122,14 +122,14 @@ def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d) ->
 # ---------- montagem dos trechos ----------
 def _pontas(pedacos: list, d_in: float, d_out: float) -> list:
     """Separa a "cabeça" (primeiros d_in s) e a "cauda" (últimos d_out s) da cena para a transição.
-    Devolve [(ini, fim, aberto, emenda_seca, papel)] com papel "", "cabeca" ou "cauda"."""
-    peds = [(x, y, ab, seca, "") for x, y, ab, seca in pedacos]
+    Devolve [(ini, fim, aberto, emenda_seca, papel, quadro_parado)] com papel "", "cabeca" ou "cauda"."""
+    peds = [(x, y, ab, seca, "", g) for x, y, ab, seca, g in pedacos]
     if d_in:
-        x, y, ab, _, _ = peds[0]
-        peds[0:1] = [(x, x + d_in, ab, True, "cabeca"), (x + d_in, y, ab, False, "")]
+        x, y, ab, _, _, g = peds[0]
+        peds[0:1] = [(x, x + d_in, ab, True, "cabeca", g), (x + d_in, y, ab, False, "", g)]
     if d_out:
-        x, y, ab, seca, papel = peds[-1]
-        peds[-1:] = [(x, y - d_out, ab, seca, papel), (y - d_out, y, ab, False, "cauda")]
+        x, y, ab, seca, papel, g = peds[-1]
+        peds[-1:] = [(x, y - d_out, ab, seca, papel, g), (y - d_out, y, ab, False, "cauda", g)]
     return peds
 
 
@@ -137,12 +137,60 @@ def _cabe_transicao(pedacos: list, d_in: float, d_out: float) -> bool:
     """A cena tem pedaço comprido o bastante nas pontas para a transição (senão fica o corte seco)."""
     if not pedacos:
         return False
+    if any(p[4] is not None for p in (pedacos[0], pedacos[-1])):   # ponta com imagem parada: corte seco
+        return False
     if len(pedacos) == 1:
         x, y = pedacos[0][:2]
         return y - x >= d_in + d_out + FOLGA_TRANSICAO
     ok_in = not d_in or pedacos[0][1] - pedacos[0][0] >= d_in + FOLGA_TRANSICAO
     ok_out = not d_out or pedacos[-1][1] - pedacos[-1][0] >= d_out + FOLGA_TRANSICAO
     return ok_in and ok_out
+
+
+def _subtrair(rel: list, s0: float, s1: float) -> list:
+    out = []
+    for x, y in rel:
+        for p0, p1 in ((x, min(y, s0)), (max(x, s1), y)):
+            if p1 - p0 > 0.04:
+                out.append((p0, p1))
+    return out
+
+
+def _quadro_bom(s0: float, s1: float, lumas: list, d: float, src: str, a: float):
+    """Tempo (relativo ao trecho) do quadro bom mais próximo de um trecho preto: antes dele, depois dele e,
+    se o trecho todo estiver preto, até 3 s antes/depois do trecho (fora dele: tempo < 0 ou > d)."""
+    bons = [t for t, m, dv in lumas if not rostos.escuro(m, dv)]
+    antes = [t for t in bons if t <= s0]
+    depois = [t for t in bons if t >= s1]
+    if antes:
+        return max(antes)
+    if depois:
+        return min(depois)
+    try:
+        fora = [t for t, m, dv in rostos.luma(src, max(a - 3.0, 0.0), a) if not rostos.escuro(m, dv)]
+        if fora:
+            return max(fora) - min(a, 3.0)
+        fora = [t for t, m, dv in rostos.luma(src, a + d, a + d + 3.0) if not rostos.escuro(m, dv)]
+        if fora:
+            return d + min(fora)
+    except Exception:
+        pass
+    return None
+
+
+def _congelar(pedacos: list, congelar: list) -> list:
+    """Divide os pedaços nas bordas dos trechos pretos com fala: lá o som continua e a imagem fica parada no
+    quadro bom mais próximo. Devolve [(ini, fim, aberto, emenda_seca, quadro_parado ou None)]."""
+    out = []
+    for x, y, ab, seca in pedacos:
+        cortes = sorted({x, y} | {c for s0, s1, _ in congelar for c in (s0, s1) if x < c < y})
+        for k, (p0, p1) in enumerate(zip(cortes, cortes[1:])):
+            if p1 - p0 < 1e-3:
+                continue
+            meio = (p0 + p1) / 2
+            g = next((g for s0, s1, g in congelar if s0 <= meio < s1), None)
+            out.append((p0, p1, ab, seca if k == 0 else False, g))
+    return out
 
 
 def _picos_no_pedaco(enfase: list, x: float, y: float) -> list:
@@ -165,6 +213,7 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
     a cauda da anterior e a cabeça desta viram um pedaço de D s (a sincronia fica exata e a memória, baixa).
     Devolve (entradas, filtros, n_pedaco) e deixa o resultado em [cv][ca]."""
     entradas, filtros, rotulos = [], [], []
+    extras = []        # entradas a mais: quadro bom de fora do trecho (trecho todo preto com fala)
     pendente = None    # cauda da cena anterior: (vídeo, áudio) esperando a cabeça desta
     for i, t in enumerate(trechos):
         inf = t["inf"]
@@ -197,7 +246,7 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         if inf.tem_audio:
             filtros.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
                            + (f",asplit={k}" if k > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k)))
-        for j, (x, y, aberto, seca, papel) in enumerate(pedacos):
+        for j, (x, y, aberto, seca, papel, parado) in enumerate(pedacos):
             dur = y - x
             if seca:
                 n_pedaco += 1
@@ -205,13 +254,29 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             com_zoom = zoom and pode_zoom and n_pedaco % 2 == 0
             z = (f",scale={int(ow * ZOOM) // 2 * 2}:{int(oh * ZOOM) // 2 * 2}:flags=bicubic,"
                  f"crop={ow}:{oh}:(iw-{ow})/2:(ih-{oh})*0.35") if com_zoom else ""
-            if pode_zoom and not com_zoom and not papel and t.get("enfase"):
+            if pode_zoom and not com_zoom and not papel and parado is None and t.get("enfase"):
                 # zoom de ênfase só nos pedaços sem o punch-in fixo (os dois nunca somam)
                 picos = _picos_no_pedaco(t["enfase"], x, y)
                 if picos:
                     z = efeitos.expr_zoom(picos, ow, oh, amp_enfase)
                     t.setdefault("enfase_usada", []).extend(x + p for p, _ in picos)
-            filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}[pv{i}_{j}]")
+            if parado is None:
+                filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}[pv{i}_{j}]")
+            else:   # imagem preta com fala: o som segue e a imagem fica no quadro bom mais próximo
+                n = max(int(round(dur * fps)), 1)
+                laco = f"loop=loop={n - 1}:size=1:start=0,setpts=N/{fps}/TB"
+                if 0 <= parado <= t["d"] - 1 / fps:
+                    filtros.append(f"[lv{i}_{j}]trim=start={parado:.4f}:end={parado + 0.9 / fps:.4f},"
+                                   f"setpts=PTS-STARTPTS,{laco}{z}[pv{i}_{j}]")
+                else:     # quadro de fora do trecho: entrada própria, enquadramento aberto
+                    filtros.append(f"[lv{i}_{j}]nullsink")
+                    rot = f"{i}g{j}"
+                    extras.append((rot, ["-ss", f"{max(t['orig_a'] + parado, 0):.3f}", "-t", "0.5",
+                                         "-i", t.get("src_orig", t["src"])]))
+                    filtros.append(f"[{{ENTRADA_{rot}}}:v]fps={fps},setpts=PTS-STARTPTS,trim=end_frame=1[s{rot}]")
+                    filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0))
+                    borrao = ",gblur=sigma=20" if t.get("desfocado") else ""   # sem a cópia desfocada: borra tudo
+                    filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}[pv{i}_{j}]")
             if inf.tem_audio:
                 fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
                 fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
@@ -229,6 +294,9 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             else:
                 rotulos.append(f"[pv{i}_{j}][pa{i}_{j}]")
     filtros.append("".join(rotulos) + f"concat=n={len(rotulos)}:v=1:a=1[cv][ca]")
+    for k, (rot, args) in enumerate(extras):   # as entradas extras vêm depois das dos trechos
+        entradas += args
+        filtros = [f.replace(f"{{ENTRADA_{rot}}}", str(len(trechos) + k)) for f in filtros]
     return entradas, filtros, n_pedaco
 
 
@@ -528,6 +596,32 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         q = lambda v: round(v * fps) / fps   # noqa: E731
         rel = [(q(max(x - a, 0.0)), q(min(y - a, d))) for x, y in ints]
         rel = [(x, y) for x, y in rel if y - x > 0.04] or [(0.0, q(d))]
+
+        # 2b) imagem preta (câmera ligando, tapada, virada): sem fala, sai como uma pausa; com fala, o som fica
+        # e a imagem para no quadro bom mais próximo (nunca tela preta no meio do vídeo)
+        lumas = getattr(amostras, "luma", None)
+        if lumas is None:
+            try:
+                lumas = rostos.luma(src, a, b)
+            except Exception:
+                lumas = []
+        congelar = []
+        pretos = rostos.escuros(lumas, d)
+        if pretos:
+            vad = pausas.fala_vad(src) if inf.tem_audio else []
+            for s0, s1 in pretos:
+                s0, s1 = q(s0), q(s1)
+                fala = any(w[0] < a + s1 and pausas._fim_real(w) > a + s0 for w in palavras_vid) or any(
+                    min(v1, a + s1) - max(v0, a + s0) > 0.15 for v0, v1 in vad)
+                if not fala:
+                    rel = _subtrair(rel, s0, s1)
+                else:
+                    g = _quadro_bom(s0, s1, lumas, d, src, a)
+                    if g is not None:
+                        congelar.append((s0, s1, q(g)))
+        if not rel:          # o trecho era só imagem preta sem fala
+            modos_usados.pop()
+            continue
         d_final = sum(y - x for x, y in rel)
 
         # 3) desfoque de passageiros (gera uma cópia do trecho)
@@ -543,6 +637,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
         pedacos = [(q(x), q(y), ab, seca) for x, y, ab, seca in _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])]
         pedacos = [p for p in pedacos if p[1] - p[0] > 0.02] or [(rel[0][0], rel[-1][1], False, True)]
+        pedacos = _congelar(pedacos, congelar)
         abs_ints = [(x + a, y + a) for x, y in rel]
 
         # 4) transição com a cena anterior (só dentro do mesmo bloco; entre blocos fica o corte seco)
@@ -566,7 +661,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a, "orig_b": b, "idx": i, "trans": trans, "offset": offset,
                              "capitulo": t.get("capitulo") or "", "amostras": amostras,
-                             "src_orig": src, "inf_orig": inf})
+                             "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
@@ -646,7 +741,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         for blk in blocos:
             entradas += ["-i", str(blk.resolve())]
         filtros = ["".join(f"[{k}:v][{k}:a]" for k in range(len(blocos))) + f"concat=n={len(blocos)}:v=1:a=1[cv][ca]"]
-    n_ent = len(entradas) // 2 if len(info_trechos) > TRECHOS_POR_BLOCO else len(info_trechos)
+    n_ent = entradas.count("-i")
 
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"

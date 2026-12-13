@@ -249,7 +249,7 @@ class Mistura:
             linhas.append("[mus0][musenv]amultiply[mus]")
             rot.append("[mus]")
         linhas.append("".join(rot) + f"amix=inputs={len(rot)}:normalize=0:duration=first,"
-                      f"alimiter=limit=0.891:level=disabled:latency=1,aresample=48000[{saida}]")
+                      f"alimiter=limit=0.85:level=disabled:latency=1,aresample=48000[{saida}]")
         return ";".join(linhas)
 
 

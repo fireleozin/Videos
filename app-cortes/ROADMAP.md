@@ -106,3 +106,8 @@ recalibrar as notas.
 - **Detector de música / risco de strike:** descartado. A usuária aceita o risco.
 - **Modo novelinha:** descartado. Basta o desfoque liga/desliga em todas as telas.
 - **Tela final e marca d'água:** opcionais e desligadas por padrão.
+- **IA local (Qwen3.5-4B via llama.cpp):** testada em 13/12. Inventou valores, errou português e não soube escolher
+  momentos (0/22). Não entra no instalador. No lugar: modo sem IA v2 (21/22 no teste com um dia do Danilo) com
+  gerador de ganchos por modelos de texto.
+- **Detector de risada (YAMNet):** funciona e é barato, mas nos vídeos do Danilo quase não há risada (ele grava
+  sozinho). Fica para quando houver cenas com passageiros/encenadas.
