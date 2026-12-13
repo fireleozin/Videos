@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
@@ -10,6 +10,7 @@ import { useApp } from '../../lib/contexto'
 import { ETAPA_ROTULO, andamento, cx, nomeLote, plural, relativo } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
+import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
 import { useDados } from '../../lib/hooks'
 import { PainelErro, PainelProgresso } from './Progresso'
 import { Prontos, ProntosChegando, ordemDePostagem } from './Prontos'
@@ -122,7 +123,7 @@ export default function LotePagina() {
   )
   const acoes = (
     <>
-      {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
+      {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && !lote.originais_apagados && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
       {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-vermelho">Apagar</Botao>}
     </>
   )
@@ -146,12 +147,16 @@ export default function LotePagina() {
         <div>
           <Aviso tipo="ok" icone={PartyPopper} className="mb-5"
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}`}
-            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} /><Botao tam="sm" icone={RotateCcw} onClick={() => renderizar()}>Renderizar de novo</Botao></span>}>
+            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} onClick={() => renderizar()}>Renderizar de novo</Botao>}</span>}>
             {textoPronto}
           </Aviso>
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A renderização terminou sem vídeos. Ajuste abaixo e renderize de novo." />}
-          {plano && (
+          {lote.originais_apagados ? (
+            <p className="mt-8 flex items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] text-texto2">
+              <Archive className="h-4 w-4 shrink-0 text-texto3" />{AVISO_ORIGINAIS_APAGADOS} Os vídeos prontos acima continuam aqui; para mudar algo, crie um lote novo com os vídeos.
+            </p>
+          ) : plano && (
             <div className="mt-8">
               <button onClick={() => setAjustar(!ajustar)} aria-expanded={ajustar}
                 className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left text-[14px] font-medium hover:border-linha2">

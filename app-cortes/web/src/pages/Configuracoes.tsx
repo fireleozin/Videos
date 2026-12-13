@@ -8,7 +8,8 @@ import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { cx } from '../lib/formato'
+import { cx, gb } from '../lib/formato'
+import { useLiberarEspaco } from '../components/Limpeza'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 
@@ -26,6 +27,7 @@ const SECOES = [
   { id: 'canal', nome: 'Canal' },
   { id: 'lote', nome: 'Regras do lote' },
   { id: 'edicao', nome: 'Edição e acabamento' },
+  { id: 'limpeza', nome: 'Limpeza automática' },
   { id: 'avancado', nome: 'Avançado' },
   { id: 'regras', nome: 'Regras do canal' },
 ]
@@ -116,6 +118,8 @@ export default function Configuracoes() {
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
+  const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(api.limpeza)
+  const { liberar, limpando } = useLiberarEspaco(recarregarLimpeza)
 
   async function salvar() {
     if (!c) return
@@ -301,6 +305,26 @@ export default function Configuracoes() {
               <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
               <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
               <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
+            </div>
+          </Secao>
+
+          <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">
+            <Interruptor ligado={c.limpeza_ativa} mudar={(v) => set('limpeza_ativa', v)} rotulo="Apagar os vídeos originais depois que o lote fica pronto"
+              descricao="Só os que o app baixou de links, juntou (partes da GoPro) ou recebeu pelo navegador, e os arquivos de trabalho que sobram." />
+            <div className={cx('mt-2 flex flex-wrap items-center gap-2 text-[14px]', !c.limpeza_ativa && 'opacity-50')}>
+              <span className="text-texto2">Apagar</span>
+              <input type="number" aria-label="Dias depois do lote ficar pronto" className="campo num h-9 w-[72px] text-center" min={1} max={60}
+                disabled={!c.limpeza_ativa} value={c.limpeza_dias}
+                onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) set('limpeza_dias', v) }}
+                onBlur={(e) => set('limpeza_dias', Math.min(60, Math.max(1, Number(e.target.value) || 3)))} />
+              <span className="text-texto2">{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
+            </div>
+            <p className="mt-2 text-[12px] leading-[18px] text-faixa">Depois da limpeza, o lote não pode mais ser renderizado de novo (os vídeos prontos continuam).</p>
+            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-linha pt-4">
+              <Botao icone={Trash2} carregando={limpando} onClick={liberar} disabled={!limpeza || limpeza.liberaria_gb < 0.01}>
+                {limpeza ? (limpeza.liberaria_gb >= 0.01 ? `Liberar espaço agora (${gb(limpeza.liberaria_gb)})` : 'Nada para liberar agora') : 'Liberar espaço agora'}
+              </Botao>
+              {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
             </div>
           </Secao>
 

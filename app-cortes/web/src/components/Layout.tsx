@@ -11,6 +11,7 @@ import { useAtalho, useFora } from '../lib/hooks'
 import { cx, faltam, gb } from '../lib/formato'
 import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
+import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
 import { Barra } from './ui'
 
@@ -65,6 +66,7 @@ const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n[0].toUpp
 function Armazenamento() {
   const { sistema } = useApp()
   const toast = useToast()
+  const { liberar, limpando } = useLiberarEspaco()
   const discoApp = (sistema?.disco_app ?? 'D:').toUpperCase()
   const principal = sistema?.armazenamento.find((d) => d.nome.toUpperCase() === discoApp) ?? sistema?.armazenamento[0]
   const outros = sistema?.armazenamento.filter((d) => d !== principal) ?? []
@@ -85,8 +87,13 @@ function Armazenamento() {
         </div>
       )}
       {sistema && (
-        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] leading-4 text-texto3">
-          <span className="num">Vídeos do app: {gb(sistema.ocupado_gb_dados)}</span>
+        <div className="mt-2 text-[11px] leading-4 text-texto3">
+          <div className="num">Vídeos do app: {gb(sistema.ocupado_gb_dados)}</div>
+          <div className="-mx-1 mt-1 flex items-center justify-between">
+          <button type="button" className="rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto" disabled={limpando}
+            title="Apaga originais e arquivos de trabalho que não fazem mais falta" onClick={liberar}>
+            {limpando ? 'Limpando…' : 'Liberar espaço'}
+          </button>
           <button type="button" className="flex items-center gap-1 rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto"
             title="Abre a pasta do app no Explorador de Arquivos"
             onClick={async () => {
@@ -99,6 +106,7 @@ function Armazenamento() {
             }}>
             <FolderOpen className="h-3 w-3" />Abrir
           </button>
+          </div>
         </div>
       )}
       {outros.filter((d) => /^[a-z]:/i.test(d.nome)).map((d) => (

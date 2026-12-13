@@ -94,3 +94,15 @@ Social, estilos salvos, efeitos sonoros, B-roll de estrada automático.
 Monitor de lives (gravar blocos e sugerir cortes), envio direto (YouTube Data API com OAuth; TikTok e Instagram
 exigem app aprovado), integração com a automação de postagem que a usuária já tem, métricas do canal para
 recalibrar as notas.
+
+## Ideias avaliadas (decisões da usuária)
+- **Remotion (legendas/textos animados):** avaliado em 13/12. Funciona local, sem nuvem. É bem mais lento que o
+  FFmpeg, precisa de Node.js + Chromium e a licença é grátis só para até 3 pessoas. Se entrar, que seja híbrido: o
+  Remotion desenha só a camada transparente de cima (legenda animada, gancho, emojis) e o FFmpeg junta. Fica como
+  "estilo animado" opcional na Aparência, depois que o app estiver no uso diário. Antes, fazer um teste lado a
+  lado com um corte do Danilo.
+- **Download "só dos trechos" de links do YouTube:** descartado. O ganho é pequeno, perde o critério de rosto e
+  piora a revisão. No lugar: baixar inteiro e a limpeza automática apaga o original depois.
+- **Detector de música / risco de strike:** descartado. A usuária aceita o risco.
+- **Modo novelinha:** descartado. Basta o desfoque liga/desliga em todas as telas.
+- **Tela final e marca d'água:** opcionais e desligadas por padrão.

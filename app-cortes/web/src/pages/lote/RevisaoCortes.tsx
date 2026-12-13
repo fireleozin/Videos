@@ -184,6 +184,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 selecionado={c.id === selecionado} longoMin={longoMin} aoSelecionar={() => selecionar(c)}
                 mudar={(fn) => mudarCorte(c, fn)}
                 aoPrevia={() => previa(c)}
+                semOriginais={!!lote.originais_apagados}
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)} />
             ))}
@@ -213,7 +214,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               </span>
             )}
           </div>
-          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length}
+          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados}
+            title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
             onClick={async () => { if (await edit.salvar()) aoRenderizar(aprovados.map((c) => c.id)) }}>
             {rotuloRender ? rotuloRender(aprovados.length) : `Renderizar ${plural(aprovados.length, 'corte', 'cortes')}`}
           </Botao>

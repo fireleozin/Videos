@@ -37,8 +37,6 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
       <div className="mt-2 divide-y divide-linha">
         <Interruptor compacto ligado={c.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas"
           descricao="Cortes secos nos silêncios; risadas e reações ficam." />
-        <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
-          descricao="Desligue nas cenas encenadas." />
       </div>
       <div className="mt-3 flex items-center justify-between">
         <span className="text-[13px] font-medium text-texto2">Trechos do vídeo original</span>
@@ -118,7 +116,7 @@ function CampoGancho({ id, valor, mudar }: { id: string; valor: string; mudar: (
 export const rotuloCorte = (c: Corte, n: number) => c.horario || `Corte ${n}`
 
 export const CartaoCorte = memo(function CartaoCorte({
-  c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, conflitoHorario, mudouDesdePrevia,
+  c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, conflitoHorario, mudouDesdePrevia,
 }: {
   c: Corte
   numero: number
@@ -131,6 +129,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   aoPrevia: () => void
   /** Toca a prévia grande no player da esquerda. */
   aoAssistir: () => void
+  /** Os originais foram apagados pela limpeza: sem prévias novas. */
+  semOriginais?: boolean
   conflitoHorario: boolean
   mudouDesdePrevia: boolean
 }) {
@@ -186,8 +186,8 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
             {c.previa_url && <span className="num pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 text-[11px] font-medium leading-[18px] text-white">{mmss(c.duracao_estimada)}</span>}
           </button>
-          <Botao tam="sm" variante={mudouDesdePrevia ? 'suave' : 'fantasma'} icone={RefreshCw} className="mt-2 w-full" disabled={c.previa_estado === 'gerando'}
-            onClick={(e) => { e.stopPropagation(); aoPrevia() }} title="Gera de novo com os tempos e o enquadramento atuais (uns 15 s)">
+          <Botao tam="sm" variante={mudouDesdePrevia ? 'suave' : 'fantasma'} icone={RefreshCw} className="mt-2 w-full" disabled={c.previa_estado === 'gerando' || semOriginais}
+            onClick={(e) => { e.stopPropagation(); aoPrevia() }} title={semOriginais ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : 'Gera de novo com os tempos e o enquadramento atuais (uns 15 s)'}>
             Atualizar prévia
           </Botao>
         </div>
@@ -271,7 +271,12 @@ export const CartaoCorte = memo(function CartaoCorte({
         </div>
       </div>
       <div className="relative mt-3 flex items-center justify-between border-t border-linha pt-3" onClick={(e) => e.stopPropagation()}>
-        <span className="text-[12px] text-texto3">{MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}{c.tirar_pausas ? ' · sem pausas' : ''}{c.desfocar ? ' · desfoque' : ''}</span>
+        <div className="flex min-w-0 items-center gap-4">
+          <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-[13px] text-texto2" title="Borra os rostos dos passageiros neste corte">
+            <Interruptor ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} />Desfocar passageiros
+          </label>
+          <span className="truncate text-[12px] text-texto3">{MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}{c.tirar_pausas ? ' · sem pausas' : ''}</span>
+        </div>
         <div ref={refAjustes}>
           <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)} aria-expanded={ajustes}>Mais ajustes</Botao>
           {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
