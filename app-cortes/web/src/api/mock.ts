@@ -339,7 +339,7 @@ const lotes: LoteMock[] = [
     formato: 'vertical', etapa: 'transcrevendo', progresso: 0.34, mensagem: 'Transcrevendo GH010150.MP4 (3 partes juntadas) — 12:40 de 37:12',
     erro: null, log_final: null,
     videos: [{ id: 'V1', nome: 'GH010150.MP4', duracao: 2232, vertical: false, url: '', miniatura_url: miniatura(3, false) }],
-    plano: null, prontos: [], _inicio: 0, opcoes: { quantidade: 5, qualidade: '1080p' },
+    plano: null, prontos: [], _inicio: 0, opcoes: { quantidade: 5, qualidade: '1080p' }, etapa_desde: AGORA - 14 * 60,
   },
   {
     id: '2026-12-12_091000_novelinha_bebe', nome: 'Novelinha do bebê reborn', criado: AGORA - 27 * H, modo: 'cortes',
@@ -360,7 +360,7 @@ const lotes: LoteMock[] = [
     id: '2026-12-10_183000_domingo_chuva', nome: 'Domingo de chuva', criado: AGORA - 3.2 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Corte 3 de 4: Montando o vídeo final',
     erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
-    opcoes: { quantidade: 5, qualidade: '1080p' }, eta_s: 252, avaliador: 'heuristica',
+    opcoes: { quantidade: 5, qualidade: '1080p' }, eta_s: 252, avaliador: 'heuristica', etapa_desde: AGORA - 9 * 60,
     aviso: 'O limite de uso do Claude na sua assinatura acabou por agora. Este lote foi analisado no modo sem IA (sem crítico). Você pode analisar de novo mais tarde.',
   },
   {
@@ -472,7 +472,7 @@ function resumo(l: LoteMock): LoteResumo {
     id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
     mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
     n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
-    miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null, postar_em: l.postar_em ?? null,
+    miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null, postar_em: l.postar_em ?? null, etapa_desde: l.etapa_desde ?? null,
   }
 }
 
@@ -760,6 +760,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const l = achar(r[1])
     if (l.originais_apagados) throw new ErroApi(409, 'Os vídeos originais deste lote já foram apagados para liberar espaço.')
     l.etapa = 'renderizando'
+    l.etapa_desde = Date.now() / 1000
     l.progresso = 0
     l._renderAte = segundos() + 12
     l.prontos = []

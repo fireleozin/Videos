@@ -69,7 +69,9 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
   const falta = faltam(lote.eta_s)
   const placa = sistema?.encoder && sistema.encoder !== 'libx264'
   const { texto: agora, pct: sub } = separarPct(lote.mensagem)
-  const minutos = Math.max(0, Math.floor((Date.now() / 1000 - lote.criado) / 60))
+  // tempo desde o começo da fase atual (análise ou geração); sem essa informação, não mostra
+  const minutos = lote.etapa_desde ? Math.max(0, Math.floor((Date.now() / 1000 - lote.etapa_desde) / 60)) : null
+  const rodando = minutos == null ? '' : `rodando há ${minutos < 1 ? 'menos de 1' : minutos} min`
   if (lote.etapa === 'renderizando') {
     return (
       <Cartao className="mx-auto max-w-2xl animate-entra p-8 text-center">
@@ -78,7 +80,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
         <h2 className="text-[18px] font-semibold">Gerando os vídeos</h2>
         <p className="mt-1 text-[14px] text-texto2">{agora || 'Preparando…'}</p>
         <div className="mx-auto mt-6 max-w-md"><BarraPct valor={lote.progresso} grossa /></div>
-        {falta && <p className="num mt-2 text-[13px] font-medium text-texto2">{falta}</p>}
+        {(falta || rodando) && <p className="num mt-2 text-[13px] text-texto2">{[falta, rodando].filter(Boolean).join(' · ')}</p>}
         <p className="mt-5 text-[13px] text-texto3">
           Pode usar o PC. Quando terminar, o Windows avisa.{placa ? ' A placa de vídeo faz a maior parte.' : ''} Os vídeos aparecem abaixo conforme ficam prontos.
         </p>
@@ -122,7 +124,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
         </div>
         <Barra valor={lote.progresso} className="mt-2 h-2" />
         <div className="num mt-2 flex justify-between text-[13px] text-texto2">
-          <span className="text-texto3">{lote.etapa === 'na_fila' ? '' : `rodando há ${minutos < 1 ? 'menos de 1' : minutos} min`}</span>
+          <span className="text-texto3">{lote.etapa === 'na_fila' ? '' : rodando}</span>
           <span>{falta}</span>
         </div>
         <div className="mt-6 text-[13px] font-medium text-texto2">Agora</div>

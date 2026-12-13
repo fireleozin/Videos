@@ -203,6 +203,7 @@ export interface LoteResumo {
   /** Segundos que faltam (estimativa) ou null. */
   eta_s?: number | null
   postar_em?: string | null
+  etapa_desde?: number | null
 }
 
 export interface NovoLote {
@@ -358,6 +359,8 @@ export interface Lote {
   copiado_do_cartao?: boolean | number
   /** Dia em que os vídeos vão ao ar ("AAAA-MM-DD"). */
   postar_em?: string | null
+  /** Quando começou a fase atual (análise ou geração), em segundos epoch. */
+  etapa_desde?: number | null
 }
 
 export interface LinhaDoTempo {
@@ -394,8 +397,8 @@ export interface CorteBiblioteca {
   modo?: Modo
   /** EXTRA: nome do lote de origem (mostrado no cartão). */
   lote_nome?: string
-  /** EXTRA: quem escolheu o texto ("heuristica" = sem IA). */
-  avaliador?: Avaliador
+  /** Quem escolheu o texto ("heuristica" = sem IA). */
+  avaliador?: Avaliador | null
 }
 
 export interface EdicaoBiblioteca {
