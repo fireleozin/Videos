@@ -5,6 +5,7 @@
 - FFmpeg (com suporte à placa AMD) em <raiz>/ferramentas/ffmpeg
 - Claude Code (para usar a assinatura do Claude) em <raiz>/ferramentas/claude
 - Modelo de transcrição (Whisper) em <raiz>/app/dados/modelos
+- Emojis animados (Fluent Emoji, licença MIT) em <raiz>/app/emojis/animados (opcional: sem eles, usa os parados)
 """
 import io
 import json
@@ -21,9 +22,30 @@ FFMPEG_ZIP = ("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
 DEEPFILTER_EXE = ("https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/"
                   "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe")   # MIT/Apache-2.0
 CLAUDE_PACOTE = "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/latest"
+# Fluent Emoji animado da Microsoft (licença MIT). Os APNGs ficam no Git LFS, por isso o endereço "media".
+FLUENT_BASE = "https://media.githubusercontent.com/media/microsoft/fluentui-emoji-animated/main/assets/"
+FLUENT_LICENCA = "https://raw.githubusercontent.com/microsoft/fluentui-emoji-animated/main/LICENSE"
+FLUENT_EMOJIS = {   # nosso nome -> caminho no repositório (o "pare" não tem placa animada: usa a mão levantada)
+    "risada": "Face with tears of joy/animated/face_with_tears_of_joy_animated.png",
+    "chorando_de_rir": "Rolling on the floor laughing/animated/rolling_on_the_floor_laughing_animated.png",
+    "susto": "Face screaming in fear/animated/face_screaming_in_fear_animated.png",
+    "fogo": "Fire/animated/fire_animated.png",
+    "caveira": "Skull/animated/skull_animated.png",
+    "choro": "Loudly crying face/animated/loudly_crying_face_animated.png",
+    "vergonha": "Flushed face/animated/flushed_face_animated.png",
+    "pensando": "Thinking face/animated/thinking_face_animated.png",
+    "palmas": "Clapping hands/Default/animated/clapping_hands_animated_default.png",
+    "carro": "Automobile/animated/automobile_animated.png",
+    "dinheiro": "Money-mouth face/animated/money-mouth_face_animated.png",
+    "coracao": "Red heart/animated/red_heart_animated.png",
+    "raiva": "Pouting face/animated/pouting_face_animated.png",
+    "olhos": "Eyes/animated/eyes_animated.png",
+    "cem": "Hundred points/animated/hundred_points_animated.png",
+    "pare": "Raised hand/Default/animated/raised_hand_animated_default.png",
+}
 
 
-def _baixar(url: str, destino: Path, nome: str) -> Path:
+def _baixar(url: str, destino: Path, nome: str, mostrar: bool = True) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
     parcial = destino.with_name(destino.name + ".parcial")
     with urllib.request.urlopen(url, timeout=60) as r, open(parcial, "wb") as f:
@@ -35,7 +57,7 @@ def _baixar(url: str, destino: Path, nome: str) -> Path:
                 break
             f.write(bloco)
             feito += len(bloco)
-            if total:
+            if total and mostrar:
                 pct = int(feito * 100 / total)
                 if pct // 10 != ultimo:
                     ultimo = pct // 10
@@ -92,6 +114,39 @@ def deepfilter(raiz: Path) -> None:
     print("   Limpador de ruído pronto.")
 
 
+def emojis_animados(raiz: Path) -> None:
+    """Baixa os 16 emojis animados (~33 MB) e a licença MIT para <raiz>/app/emojis/animados.
+    Cada um é opcional: o que não baixar continua com o emoji parado."""
+    from urllib.parse import quote
+    pasta = raiz / "app" / "emojis" / "animados"
+    pasta.mkdir(parents=True, exist_ok=True)
+    licenca = pasta / "LICENCA-Fluent-Emoji-MIT.txt"
+    if not licenca.exists():
+        with urllib.request.urlopen(FLUENT_LICENCA, timeout=60) as r:
+            texto = r.read().decode("utf-8", "replace")
+        licenca.write_text("Fluent Emoji Animated - https://github.com/microsoft/fluentui-emoji-animated\n\n" + texto,
+                           encoding="utf-8")
+    faltando = [n for n in FLUENT_EMOJIS if not (pasta / f"{n}.png").exists()]
+    if not faltando:
+        print("   Emojis animados já instalados.")
+        return
+    falhas = []
+    for nome in faltando:
+        destino = pasta / f"{nome}.png"
+        try:
+            _baixar(FLUENT_BASE + quote(FLUENT_EMOJIS[nome]), destino, f"Emoji {nome}", mostrar=False)
+            with open(destino, "rb") as f:   # sem o Git LFS o servidor devolve um "ponteiro" de texto
+                if f.read(8) != b"\x89PNG\r\n\x1a\n":
+                    raise RuntimeError("arquivo inválido")
+        except Exception as e:
+            destino.unlink(missing_ok=True)
+            falhas.append(f"{nome} ({e})")
+    if falhas:
+        print(f"   Alguns emojis animados não baixaram (ficam os parados): {', '.join(falhas)}")
+    else:
+        print("   Emojis animados prontos.")
+
+
 def modelo_whisper(raiz: Path) -> None:
     sys.path.insert(0, str(raiz / "app"))
     from cortes_app import config
@@ -113,7 +168,7 @@ def main():
     (raiz / "tmp").mkdir(parents=True, exist_ok=True)
     falhas = []
     for nome, func in (("FFmpeg", ffmpeg), ("Claude Code", claude_code), ("Limpador de ruído", deepfilter),
-                       ("Modelo de transcrição", modelo_whisper)):
+                       ("Emojis animados", emojis_animados), ("Modelo de transcrição", modelo_whisper)):
         print(f" - {nome}", flush=True)
         try:
             func(raiz)

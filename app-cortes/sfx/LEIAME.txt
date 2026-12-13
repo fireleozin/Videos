@@ -1,0 +1,5 @@
+Efeitos sonoros do app (pop, ding, whoosh).
+
+Foram gerados pelo próprio app (cortes_app/sfx.py), por síntese: não vêm de nenhum pacote de terceiros,
+não têm direitos autorais de outra pessoa e podem ser usados em qualquer rede.
+Se algum arquivo for apagado, o app gera de novo, igual, na próxima renderização.

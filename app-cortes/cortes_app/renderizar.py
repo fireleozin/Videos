@@ -1,7 +1,8 @@
 """Renderiza um vídeo final: vertical 1080x1920 (cortes) ou horizontal 1920x1080 (edição completa).
 
 Numa exportação só: enquadramento (segue o rosto), cortes secos nas pausas (cada pedaço com microfade de áudio,
-sem estalo, e zoom alternado para não parecer um "pulo"), emojis de reação, selo do canal, legendas e tela final.
+sem estalo, e zoom alternado para não parecer um "pulo"), zoom de ênfase, transições só nas pontas das cenas,
+emojis de reação, pop-up de dinheiro, selo do canal, legendas, tela final, efeitos sonoros e música.
 Edições longas (muitos trechos) são montadas em blocos para não estourar a linha de comando do Windows.
 """
 import re
@@ -9,7 +10,7 @@ import shutil
 import unicodedata
 from pathlib import Path
 
-from . import config, legendas, midia, pausas, privacidade, rostos, telafinal
+from . import config, efeitos, legendas, midia, pausas, privacidade, rostos, telafinal
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -18,6 +19,9 @@ ZOOM = 1.10               # zoom dos pedaços alternados nos cortes secos
 TAMANHOS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
 TRECHOS_POR_BLOCO = 10
 EMOJIS_MAX = 4
+# transições (só nas pontas: os últimos D s de uma cena e os primeiros D s da seguinte viram um pedaço só)
+TRANSICOES = {"chicote": 0.2, "preto": 0.4, "jcut": 0.3}
+FOLGA_TRANSICAO = 0.25    # o pedaço precisa ter pelo menos D + isto para receber a transição
 # decodificação pela placa de vídeo (4K da GoPro pesa no processador); "-hwaccel auto" cai para o processador
 # sozinho se a placa não suportar. Removido na segunda tentativa se algo falhar.
 HWACCEL = midia.HWACCEL
@@ -114,16 +118,60 @@ def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d) ->
 
 
 # ---------- montagem dos trechos ----------
-def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int) -> tuple:
-    """trechos: [{src, a, d, ints (relativos ao início), modo, inf, cmd_a, cmd_b, y_a, y_b}].
+def _pontas(pedacos: list, d_in: float, d_out: float) -> list:
+    """Separa a "cabeça" (primeiros d_in s) e a "cauda" (últimos d_out s) da cena para a transição.
+    Devolve [(ini, fim, aberto, emenda_seca, papel)] com papel "", "cabeca" ou "cauda"."""
+    peds = [(x, y, ab, seca, "") for x, y, ab, seca in pedacos]
+    if d_in:
+        x, y, ab, _, _ = peds[0]
+        peds[0:1] = [(x, x + d_in, ab, True, "cabeca"), (x + d_in, y, ab, False, "")]
+    if d_out:
+        x, y, ab, seca, papel = peds[-1]
+        peds[-1:] = [(x, y - d_out, ab, seca, papel), (y - d_out, y, ab, False, "cauda")]
+    return peds
+
+
+def _cabe_transicao(pedacos: list, d_in: float, d_out: float) -> bool:
+    """A cena tem pedaço comprido o bastante nas pontas para a transição (senão fica o corte seco)."""
+    if not pedacos:
+        return False
+    if len(pedacos) == 1:
+        x, y = pedacos[0][:2]
+        return y - x >= d_in + d_out + FOLGA_TRANSICAO
+    ok_in = not d_in or pedacos[0][1] - pedacos[0][0] >= d_in + FOLGA_TRANSICAO
+    ok_out = not d_out or pedacos[-1][1] - pedacos[-1][0] >= d_out + FOLGA_TRANSICAO
+    return ok_in and ok_out
+
+
+def _picos_no_pedaco(enfase: list, x: float, y: float) -> list:
+    """Ênfases (tempo relativo ao trecho) que cabem inteiras no pedaço [x, y): o zoom precisa voltar ao normal
+    antes do fim do pedaço (senão a emenda seguinte não muda de escala e parece um "pulo")."""
+    picos = []
+    for e in enfase:
+        r = e - x
+        if r < 0.15 or e >= y:
+            continue
+        segura = min(1.0, (y - x) - 0.05 - (r - 0.1) - 0.25 - 0.45)
+        if segura >= 0.4 and all(abs(r - p) >= efeitos.DUR_ENFASE for p, _ in picos):
+            picos.append((r, segura))
+    return picos
+
+
+def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int, amp_enfase: float = 0.10) -> tuple:
+    """trechos: [{src, a, d, ints (relativos ao início), modo, inf, cmd_a, cmd_b, y_a, y_b, trans, enfase}].
+    trans = (tipo, D): transição da cena anterior para esta (chicote | preto | jcut), feita só nas pontas:
+    a cauda da anterior e a cabeça desta viram um pedaço de D s (a sincronia fica exata e a memória, baixa).
     Devolve (entradas, filtros, n_pedaco) e deixa o resultado em [cv][ca]."""
     entradas, filtros, rotulos = [], [], []
+    pendente = None    # cauda da cena anterior: (vídeo, áudio) esperando a cabeça desta
     for i, t in enumerate(trechos):
         inf = t["inf"]
         entradas += ["-ss", f"{t['a']:.3f}", "-t", f"{t['d']:.3f}"] + HWACCEL + ["-i", t["src"]]
-        # pedaços: (ini, fim, plano_aberto, emenda_seca). plano_aberto = sem rosto na câmera (mostra tudo);
+        # pedaços: (ini, fim, plano_aberto, emenda_seca, papel). plano_aberto = sem rosto na câmera (mostra tudo);
         # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
-        pedacos = t["pedacos"]
+        trans = t.get("trans") if i > 0 else None
+        prox = trechos[i + 1].get("trans") if i + 1 < len(trechos) else None
+        pedacos = _pontas(t["pedacos"], trans[1] if trans else 0.0, prox[1] if prox else 0.0)
         abertos = [p for p in pedacos if p[2]]
         fechados = [p for p in pedacos if not p[2]]
         if abertos and fechados:
@@ -146,25 +194,59 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int)
         if inf.tem_audio:
             filtros.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
                            + (f",asplit={k}" if k > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k)))
-        for j, (x, y, aberto, seca) in enumerate(pedacos):
+        for j, (x, y, aberto, seca, papel) in enumerate(pedacos):
             dur = y - x
             if seca:
                 n_pedaco += 1
-            com_zoom = zoom and t["modo"] != "duplo" and not aberto and n_pedaco % 2 == 0
+            pode_zoom = t["modo"] != "duplo" and not aberto
+            com_zoom = zoom and pode_zoom and n_pedaco % 2 == 0
             z = (f",scale={int(ow * ZOOM) // 2 * 2}:{int(oh * ZOOM) // 2 * 2}:flags=bicubic,"
                  f"crop={ow}:{oh}:(iw-{ow})/2:(ih-{oh})*0.35") if com_zoom else ""
+            if pode_zoom and not com_zoom and not papel and t.get("enfase"):
+                # zoom de ênfase só nos pedaços sem o punch-in fixo (os dois nunca somam)
+                picos = _picos_no_pedaco(t["enfase"], x, y)
+                if picos:
+                    z = efeitos.expr_zoom(picos, ow, oh, amp_enfase)
+                    t.setdefault("enfase_usada", []).extend(x + p for p, _ in picos)
             filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}[pv{i}_{j}]")
             if inf.tem_audio:
-                fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca else ""
-                fim_seco = j + 1 >= k or pedacos[j + 1][3]
+                fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
+                fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
                 fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
                 filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
                                f"{fade_in}{fade_out}[pa{i}_{j}]")
             else:
                 filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[pa{i}_{j}]")
-            rotulos.append(f"[pv{i}_{j}][pa{i}_{j}]")
+            if papel == "cauda":
+                pendente = (f"[pv{i}_{j}]", f"[pa{i}_{j}]")
+            elif papel == "cabeca" and pendente:
+                rotulos.append(_transicao(i, trans[0], trans[1], pendente, (f"[pv{i}_{j}]", f"[pa{i}_{j}]"),
+                                          fps, ow, filtros))
+                pendente = None
+            else:
+                rotulos.append(f"[pv{i}_{j}][pa{i}_{j}]")
     filtros.append("".join(rotulos) + f"concat=n={len(rotulos)}:v=1:a=1[cv][ca]")
     return entradas, filtros, n_pedaco
+
+
+def _transicao(i, tipo: str, d: float, cauda: tuple, cabeca: tuple, fps: int, ow: int, filtros: list) -> str:
+    """Junta a cauda da cena anterior com a cabeça desta num pedaço de d s.
+    chicote: desliza para o lado com desfoque horizontal; preto: mergulho no preto;
+    jcut: a imagem ainda é da cena anterior, mas o som já é o da seguinte."""
+    (tv, ta), (hv, ha) = cauda, cabeca
+    if tipo == "jcut":
+        filtros.append(f"{tv}null[ovv{i}]")
+        filtros.append(f"{hv}nullsink")
+        f_out, f_in = 0.08, 0.05
+    else:
+        nome = "fadeblack" if tipo == "preto" else "slideleft"
+        borrao = (f",gblur=sigma={45 * ow / 1080:.1f}:sigmaV=0.01:steps=2" if tipo == "chicote" else "")
+        filtros.append(f"{tv}settb=1/{fps}[ova{i}x];{hv}settb=1/{fps}[ovb{i}x];"
+                       f"[ova{i}x][ovb{i}x]xfade=transition={nome}:duration={d:.4f}:offset=0{borrao}[ovv{i}]")
+        f_out = f_in = d
+    filtros.append(f"{ta}afade=t=out:st=0:d={f_out:.3f}[ova{i}a];{ha}afade=t=in:st=0:d={f_in:.3f}[ovb{i}a];"
+                   f"[ova{i}a][ovb{i}a]amix=inputs=2:normalize=0:duration=longest[ova{i}]")
+    return f"[ovv{i}][ova{i}]"
 
 
 def _sem_hwaccel(args: list) -> list:
@@ -237,6 +319,73 @@ def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
     return filtrados
 
 
+def _eh_edicao(corte: dict) -> bool:
+    """Edição completa (vídeo longo) ou corte curto. O plano da edição tem "titulos" e id "E…"."""
+    return bool(corte.get("edicao")) or "titulos" in corte or str(corte.get("id", "")).startswith("E")
+
+
+def _tipo_transicao(cfg: dict, edicao: bool, ant: dict, trecho: dict, vid: str, a: float, primeira_fala: float | None,
+                    ultima_fala_ant: float | None, fim_ant: float) -> str | None:
+    """Transição entre a cena anterior e esta (None = corte seco, o padrão).
+    Cortes: chicote só quando muda o vídeo ou a hora (outra corrida). Edição completa: mergulho no preto entre
+    capítulos; J-cut quando a cena nova começa falando e a anterior termina sem fala."""
+    if edicao:
+        cap_a, cap_b = ant.get("capitulo") or "", trecho.get("capitulo") or ""
+        if cfg.get("transicao_capitulos", True) and cap_a and cap_b and cap_a != cap_b:
+            return "preto"
+        d = TRANSICOES["jcut"]
+        if (cfg.get("jcut_edicao", True) and primeira_fala is not None and primeira_fala <= 0.6
+                and (ultima_fala_ant is None or ultima_fala_ant <= fim_ant - d - 0.05)):
+            return "jcut"
+        return None
+    if cfg.get("chicote_cortes", True) and (vid != ant["video"] or abs(a - ant["orig_b"]) > 60):
+        return "chicote"
+    return None
+
+
+def _inverso(r: float, ints: list) -> float:
+    """Tempo depois de tirar as pausas (relativo ao trecho) -> tempo relativo ao início do trecho original."""
+    acc = 0.0
+    for x, y in ints:
+        if r < acc + (y - x):
+            return x + (r - acc)
+        acc += y - x
+    return ints[-1][1] if ints else r
+
+
+def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
+    """Rostos visíveis no vídeo final perto do momento r_final (relativo ao trecho): [(cx, cy, meia_altura)]
+    normalizados, para o pop-up de dinheiro não cobrir os olhos."""
+    tr = _inverso(r_final, info["ints"])
+    amostras = [(t, fs) for t, fs in (info.get("amostras") or []) if abs(t - tr) <= 0.8]
+    if not amostras:   # enquadramento sem análise de rosto (cinema/horizontal): olha só este pedacinho
+        try:
+            a0 = max(info["orig_a"] + tr - 0.6, 0.0)
+            amostras = rostos.amostrar(info["src_orig"], a0, a0 + 1.2, info["inf_orig"])
+        except Exception:
+            amostras = []
+    inf, modo = info["inf"], info["modo"]
+    cw, ch = _dims(modo, inf)
+    out = []
+    for _, fs in amostras:
+        if modo == "rosto" and fs:
+            fs = [max(fs, key=lambda f: f[2])]   # o recorte segue o rosto principal
+        for cx, cy, tam in fs:
+            if modo == "rosto":
+                out.append((0.5, (cy * inf.altura - info["y_a"]) / ch, 0.625 * tam * inf.largura / ch))
+            elif modo == "duplo":
+                base = 0.0 if cx < 0.5 else 0.5
+                out.append((0.5, base + 0.5 * cy, 0.3 * tam * inf.largura / ch))
+            elif oh > ow and not inf.vertical:   # horizontal dentro do vertical (faixa no meio)
+                fw = int(ow * 1.2) // 2 * 2
+                fh = fw * inf.altura / inf.largura
+                yb = oh * 0.45 - fh / 2
+                out.append(((cx * fw - (fw - ow) / 2) / ow, (yb + cy * fh) / oh, 0.625 * tam * fw / oh))
+            else:
+                out.append((cx, cy, 0.625 * tam * ow / oh))
+    return out
+
+
 def _trocar_arquivo(novo: Path, destino: Path) -> Path:
     """Põe o arquivo novo no lugar do antigo. No Windows, se o antigo estiver aberto (tocando na interface),
     não dá para substituir: salva com outro nome (…_v2) em vez de falhar."""
@@ -290,6 +439,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     tirar = corte.get("tirar_pausas", cfg.get("tirar_pausas", True))
     max_pausa = float(cfg.get("pausa_max_cortes" if formato == "vertical" else "pausa_max_edicao", 0.7))
     zoom = bool(ap["memes"].get("zoom", True)) and tirar
+    memes = ap["memes"]
+    edicao = _eh_edicao(corte)
+    usar_enfase = bool(memes.get("zoom_enfase", True))
+    amp_enfase, espaco_enfase = (0.08, 20.0) if edicao else (0.10, 5.0)
+    usar_popup = bool(memes.get("popup_dinheiro", True))
+    usar_sfx = bool(cfg.get("sfx_edicao" if edicao else "sfx_cortes", not edicao))
+    usar_musica = bool(cfg.get("musica_edicao" if edicao else "musica_cortes", False))
+    cand_enfase = []   # (tempo_final, peso, índice em info_trechos, tempo relativo ao trecho)
 
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
     ocultar = cfg.get("ocultar_dados_pessoais", True)
@@ -345,14 +502,33 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
         cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
         pedacos = _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])
+        abs_ints = [(x + a, y + a) for x, y in rel]
+
+        # 4) transição com a cena anterior (só dentro do mesmo bloco; entre blocos fica o corte seco)
+        trans = None
+        if info_trechos and len(info_trechos) % TRECHOS_POR_BLOCO != 0:
+            ant = info_trechos[-1]
+            primeira = next((r for r in (pausas.mapear(w[0], abs_ints) for w in palavras_vid
+                                         if abs_ints[0][0] - 0.05 <= w[0] < abs_ints[-1][1]) if r is not None), None)
+            ultima = max((w[1] for w in palavras if w[3] == ant["idx"]), default=None)
+            tipo = _tipo_transicao(cfg, edicao, ant, t, vid, a, primeira, ultima, offset)
+            if tipo:
+                dur_t = max(round(TRANSICOES[tipo] * fps), 1) / fps
+                d_in_ant = ant["trans"][1] if ant.get("trans") else 0.0
+                if _cabe_transicao(ant["pedacos"], d_in_ant, dur_t) and _cabe_transicao(pedacos, dur_t, 0.0):
+                    trans = (tipo, dur_t)
+                    offset -= dur_t      # a cauda da anterior e a cabeça desta ocupam o mesmo tempo
+                    # o que a cena anterior fala na cauda fica por baixo da transição: sai da legenda
+                    palavras[:] = [w for w in palavras if not (w[3] == ant["idx"] and w[0] >= offset - 0.05)]
         info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "pedacos": pedacos, "modo": modo,
                              "inf": inf_uso,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
-                             "video": vid, "orig_a": a})
+                             "video": vid, "orig_a": a, "orig_b": b, "idx": i, "trans": trans, "offset": offset,
+                             "capitulo": t.get("capitulo") or "", "amostras": amostras,
+                             "src_orig": src, "inf_orig": inf})
         inicios.append(round(offset, 2))
 
-        # 4) palavras da legenda no tempo do vídeo final
-        abs_ints = [(x + a, y + a) for x, y in rel]
+        # 5) palavras da legenda no tempo do vídeo final
         for w in palavras_vid:
             if abs_ints[0][0] - 0.05 <= w[0] < abs_ints[-1][1]:
                 ini = pausas.mapear(max(w[0], abs_ints[0][0]), abs_ints)
@@ -368,22 +544,55 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 mb = pausas.mapear(min(sb, abs_ints[-1][1]) - 0.001, abs_ints)
                 if ma is not None and mb is not None and mb > ma:
                     mudos.append((offset + ma, offset + mb))
+
+        # 6) momentos para o zoom de ênfase: valores, "cê é louco", "caraca" e risadas
+        if usar_enfase and modo != "duplo":
+            cands = efeitos.gatilhos_texto([w for w in palavras_vid if a <= w[0] < b])
+            if inf.tem_audio:
+                try:
+                    if vid not in energias:
+                        energias[vid] = pausas.energia(src)
+                    cands += [(r0 + 0.1, 2) for r0, _ in pausas.reacoes(palavras_vid, energias[vid]) if a <= r0 < b]
+                except Exception:
+                    pass
+            for ts_, peso in cands:
+                rr = pausas.mapear(ts_, abs_ints)
+                if rr is not None:
+                    cand_enfase.append((offset + rr, peso, len(info_trechos) - 1, ts_ - a))
         offset += d_final
 
     if not info_trechos:
         raise RuntimeError("Este corte não tem trechos válidos.")
     total = offset
 
+    # zoom de ênfase: no máximo 1 a cada 5 s (20 s na edição longa), fora do gancho e longe das emendas
+    if cand_enfase:
+        emendas = [x["offset"] for x in info_trechos[1:]] + [x["offset"] + x["trans"][1]
+                                                             for x in info_trechos if x.get("trans")]
+        ok = set(efeitos.escolher_enfases([(c[0], c[1]) for c in cand_enfase], espaco_enfase, 2.0, emendas))
+        for tf, _, k, rel_t in cand_enfase:
+            if tf in ok:
+                info_trechos[k].setdefault("enfase", []).append(rel_t)
+                ok.discard(tf)
+
+    # pop-up de dinheiro ("R$ 300!") no momento em que ele fala o valor, longe do rosto
+    popups = []
+    if usar_popup:
+        for tp, texto in efeitos.achar_dinheiro([w for w in palavras if "•" not in w[2]]):
+            k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tp + 1e-6), default=0)
+            popups.append({"t": tp, "texto": texto,
+                           "rostos": _rostos_popup(info_trechos[k], tp - info_trechos[k]["offset"], ow, oh)})
+
     # ---------- montagem (direto ou em blocos) ----------
     enc = "previa" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
     if len(info_trechos) <= TRECHOS_POR_BLOCO:
-        entradas, filtros, _ = _grafo(info_trechos, ow, oh, fps, zoom, 0)
+        entradas, filtros, _ = _grafo(info_trechos, ow, oh, fps, zoom, 0, amp_enfase)
     else:
         blocos, n_pedaco = [], 0
         grupos = [info_trechos[k:k + TRECHOS_POR_BLOCO] for k in range(0, len(info_trechos), TRECHOS_POR_BLOCO)]
         for bi, grupo in enumerate(grupos):
             prog(0.4 + 0.3 * bi / len(grupos), f"Juntando as cenas (parte {bi + 1} de {len(grupos)})")
-            ent, filt, n_pedaco = _grafo(grupo, ow, oh, fps, zoom, n_pedaco)
+            ent, filt, n_pedaco = _grafo(grupo, ow, oh, fps, zoom, n_pedaco, amp_enfase)
             arq_filtro = f"filtro_bloco{bi}.txt"
             (pasta_trabalho / arq_filtro).write_text(";\n".join(filt), encoding="utf-8")
             destino = pasta_trabalho / f"bloco{bi}.mkv"
@@ -400,17 +609,31 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"
+    emojis_usados = []
     if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
-        for k, (tm, nome) in enumerate(_emojis_no_tempo(corte, info_trechos, inicios)):
-            lado = int(260 * fator) // 2 * 2
-            entradas += ["-loop", "1", "-t", "1.3", "-framerate", str(fps), "-i", str(config.EMOJIS / f"{nome}.png")]
+        # emoji e pop-up de dinheiro ao mesmo tempo poluem a tela: o pop-up (informação) ganha
+        lista = [(tm, nome) for tm, nome in _emojis_no_tempo(corte, info_trechos, inicios)
+                 if all(abs(tm - p["t"]) >= 1.6 for p in popups)]
+        for k, (tm, nome) in enumerate(lista):
             x, y = (int(ow * 0.70), int(oh * 0.36)) if oh > ow else (int(ow * 0.80), int(oh * 0.18))
-            filtros.append(f"[{n_ent}:v]format=rgba,scale={lado}:{lado},rotate=0.12*sin(2*PI*t*1.5):c=none:ow=hypot(iw\\,ih):oh=ow,"
-                           f"fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st=1.05:d=0.25:alpha=1,"
-                           f"setpts=PTS-STARTPTS+{tm:.3f}/TB[emo{k}]")
+            animado = config.EMOJIS_ANIMADOS / f"{nome}.png"
+            if memes.get("emoji_animado", True) and animado.is_file():
+                # Fluent Emoji animado (APNG): mais bonito e mais leve que girar o PNG parado
+                lado = int(280 * fator) // 2 * 2
+                entradas += ["-stream_loop", "-1", "-t", "1.6", "-i", str(animado)]
+                filtros.append(f"[{n_ent}:v]fps={fps},format=rgba,scale={lado}:{lado}:flags=lanczos,"
+                               f"fade=t=in:st=0:d=0.1:alpha=1,fade=t=out:st=1.35:d=0.25:alpha=1,"
+                               f"setpts=PTS-STARTPTS+{tm:.3f}/TB[emo{k}]")
+            else:
+                lado = int(260 * fator) // 2 * 2
+                entradas += ["-loop", "1", "-t", "1.3", "-framerate", str(fps), "-i", str(config.EMOJIS / f"{nome}.png")]
+                filtros.append(f"[{n_ent}:v]format=rgba,scale={lado}:{lado},rotate=0.12*sin(2*PI*t*1.5):c=none:ow=hypot(iw\\,ih):oh=ow,"
+                               f"fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st=1.05:d=0.25:alpha=1,"
+                               f"setpts=PTS-STARTPTS+{tm:.3f}/TB[emo{k}]")
             filtros.append(f"{atual}[emo{k}]overlay={x - lado // 2}:{y - lado // 2}:eof_action=pass[ve{k}]")
             atual = f"[ve{k}]"
             n_ent += 1
+            emojis_usados.append(tm)
     ident = ap.get("identidade", {})
     mostrar_ident = bool(ident.get("mostrar")) and (ident.get("nome") or ident.get("arroba"))
     if mostrar_ident:
@@ -427,10 +650,11 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # ---------- legendas ----------
     usar_tela = cfg.get("usar_tela_final", True) and formato == "vertical" and not previa
     ap_leg = config.mesclar(ap, {"marca_dagua": {"mostrar": False}}) if mostrar_ident else ap
-    legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg, modos_usados[0] if modos_usados else "",
-                       cfg.get("censura", {}), str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
-                       mostrar_legendas=corte.get("legendas", True),
-                       fim_legendas=total - 0.3 if usar_tela else total)
+    popups_usados = legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg,
+                                       modos_usados[0] if modos_usados else "", cfg.get("censura", {}),
+                                       str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
+                                       mostrar_legendas=corte.get("legendas", True),
+                                       fim_legendas=total - 0.3 if usar_tela else total, popups=popups) or []
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
     # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg
     usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None
@@ -472,6 +696,25 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     else:
         vmap, amap = "[vleg]", "[anorm]"
 
+    # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------
+    mist = efeitos.Mistura(final_total)
+    if usar_sfx:
+        eventos = [(tm, "pop") for tm in emojis_usados] + [(tp, "ding") for tp, _ in popups_usados]
+        eventos += [(x["offset"] + x["trans"][1] / 2 - 0.22, "whoosh") for x in info_trechos
+                    if x.get("trans") and x["trans"][0] == "chicote"]
+        mist.sfx = efeitos.agendar_sfx(eventos, 4.0, total)
+    if usar_musica:
+        try:
+            efeitos.preparar_musica(mist, cfg, f"{corte.get('id', '')}|{corte.get('titulo_gancho', '')}"
+                                    f"|{corte.get('titulo', '')}", [(w[0], w[1]) for w in palavras], pasta_trabalho)
+        except Exception:
+            mist.musica = None   # música com problema não impede o vídeo
+    if not mist.vazia() and not usar_dfn:
+        entradas += mist.entradas()
+        filtros.append(mist.filtro(amap, n_ent, "amixf"))
+        n_ent += len(mist.entradas()) // 2 - (1 if mist.musica else 0)
+        amap = "[amixf]"
+
     (pasta_trabalho / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
     saida.parent.mkdir(parents=True, exist_ok=True)
     temp_saida = saida.with_name(saida.stem + ".parcial" + saida.suffix)
@@ -486,9 +729,13 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         prog(0.9, "Limpando o barulho do carro no áudio")
         limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)
         if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho),
-                            manter_desde=total if usar_tela else None):
+                            manter_desde=total if usar_tela else None, mistura=None if mist.vazia() else mist):
             temp_saida.unlink(missing_ok=True)
             limpo.replace(temp_saida)
+        elif not mist.vazia():   # a limpeza falhou: os efeitos entram mesmo assim, numa passada só de áudio
+            if midia.misturar_audio(str(temp_saida), str(limpo), mist):
+                temp_saida.unlink(missing_ok=True)
+                limpo.replace(temp_saida)
     saida = _trocar_arquivo(temp_saida, saida)
 
     if formato == "horizontal" and not previa and corte.get("legendas", True):
@@ -497,4 +744,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     corte["arquivo_gerado"] = str(saida)
     corte["modos_usados"] = modos_usados
     corte["inicios_trechos"] = inicios
+    corte["efeitos_usados"] = {   # para conferência (interface/crítico): o que entrou de fato
+        "popups": [[round(t, 2), txt] for t, txt in popups_usados],
+        "enfases": sorted(round(x["offset"] + pausas.mapear(e + x["orig_a"], [(p + x["orig_a"], q + x["orig_a"])
+                                                                              for p, q in x["ints"]]), 2)
+                          for x in info_trechos for e in x.get("enfase_usada", [])
+                          if pausas.mapear(e + x["orig_a"], [(p + x["orig_a"], q + x["orig_a"]) for p, q in x["ints"]])
+                          is not None),
+        "transicoes": [[round(x["offset"], 2), x["trans"][0]] for x in info_trechos if x.get("trans")],
+        "sfx": [[round(t, 2), n] for t, n in mist.sfx], "musica": Path(mist.musica[0]).name if mist.musica else "",
+        "emojis": [round(t, 2) for t in emojis_usados],
+    }
     return round(final_total, 1)

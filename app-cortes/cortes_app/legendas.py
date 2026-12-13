@@ -103,12 +103,28 @@ def _duas_linhas(texto: str, max_linha=42) -> str:
     return texto[:corte] + "\\N" + texto[corte + 1:]
 
 
-@lru_cache(maxsize=8)
-def _fonte_pil(tam: int):
+@lru_cache(maxsize=16)
+def _fonte_pil(tam: int, arquivo: str = "Inter-Black.otf"):
+    """Fonte do Pillow do MESMO tamanho visual que o libass desenha. O libass trata o Fontsize como
+    ascendente + descendente (no Inter, 1,211 em) e o Pillow como em: sem a correção, tudo medido aqui
+    sai ~21% maior que o texto na tela (caixas largas demais e linhas quebradas antes da hora)."""
     try:
-        return ImageFont.truetype(str(config.FONTES / "Inter-Black.otf"), tam)
+        ref = ImageFont.truetype(str(config.FONTES / arquivo), 1000)
+        a, d = ref.getmetrics()
+        return ImageFont.truetype(str(config.FONTES / arquivo), max(1, round(tam * 1000 / max(a + d, 1))))
     except OSError:
         return ImageFont.load_default()
+
+
+def _largura(f, texto: str, espaco_letra: float = 0.0) -> float:
+    """Largura do texto como o libass desenha (Spacing soma pixels depois de cada letra)."""
+    return f.getlength(texto) + espaco_letra * len(texto)
+
+
+def _claro(hex_rgb: str) -> bool:
+    h = ((hex_rgb or "#FFFFFF").lstrip("#") + "FFFFFF")[:6]
+    r, g, b = (int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55
 
 
 def _quebrar_titulo(texto: str, tam: int, larg_max: float) -> list:
@@ -198,9 +214,11 @@ def _palavras_prontas(palavras: list, censura: dict) -> list:
 
 def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, censura: dict, caminho: str,
               largura: int = 1080, altura: int = 1920, mostrar_legendas: bool = True,
-              fim_legendas: float | None = None) -> None:
+              fim_legendas: float | None = None, popups: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
-    ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final)."""
+    ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
+    popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
+    Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
     tit, leg = ap["titulo"], ap["legenda"]
@@ -220,6 +238,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
         tam_leg, tam_tit = int(46 * escala_leg), int(60 * escala_tit)
 
     contorno = 8 if leg.get("contorno", True) else 0
+    tam_pop = 96 if vertical else 64
     cor_leg = _cor_ass(leg.get("cor", "#FFFFFF"))
     destaque = _cor_tag(leg.get("cor_destaque", "#FFE14D"))
     branco = _cor_tag(leg.get("cor", "#FFFFFF"))
@@ -237,11 +256,14 @@ Style: Frase,{FONTE_FRASE},{tam_leg},&H00FFFFFF,&H00FFFFFF,&H64000000,&H64000000
 Style: Tit,{FONTE},{tam_tit},{_cor_ass(tit.get('cor', '#111111'))},&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,5,0,0,0,1
 Style: Caixa,{FONTE},20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 Style: Marca,{FONTE},38,&HC0FFFFFF,&HC0FFFFFF,&HD0000000,&HFF000000,-1,0,0,0,100,100,3,0,1,2,0,5,0,0,0,1
+Style: Kar,{FONTE},{tam_leg},{_cor_ass(leg.get("cor_destaque", "#FFE14D"))},{cor_leg},&H00000000,&H8C000000,-1,0,0,0,100,100,1,0,1,{contorno},5,5,40,40,0,1
+Style: Pop,{FONTE},{tam_pop},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,0,4,5,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = []
+    ocupado = []          # (y0, y1, t0, t1) em pixels: onde o pop-up de dinheiro não pode entrar
     marca = ap.get("marca_dagua", {})
     if marca.get("mostrar") and marca.get("texto"):
         txt = _esc(marca["texto"].upper())
@@ -270,6 +292,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 y_titulo = max(y_titulo, int(230 + alt_total / 2 + pad_y))
             x0, x1 = cx - larg / 2 - pad_x, cx + larg / 2 + pad_x
             y0, y1 = y_titulo - alt_total / 2 - pad_y, y_titulo + alt_total / 2 + pad_y
+            ocupado.append((y0, y1, 0.0, dur_tit))
             anim = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)"
             fade = "\\fad(0,250)"
             fundo = tit.get("fundo", {})
@@ -285,22 +308,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             for n, l in enumerate(linhas):
                 y = y_titulo - alt_total / 2 + alt_linha * (n + 0.5) + tam_tit * 0.04
                 ev.append(f"Dialogue: 5,{_ts(0)},{_ts(dur_tit)},Tit,,0,0,0,,"
-                          f"{{\\an5\\pos({cx:.0f},{y:.0f}){borda}{anim}{fade}}}{_esc(l)}")
+                          f"{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{tam_tit}{borda}{anim}{fade}}}{_esc(l)}")
 
     if mostrar_legendas and vertical:
         blocos = _blocos(pal, max_pal=int(leg.get("max_palavras", 3)), max_chars=16 if escala_leg >= 0.95 else 20)
-        for bi, bl in enumerate(blocos):
-            prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
-            fim_bloco = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
-            for k, wd in enumerate(bl):
-                fim_w = bl[k + 1]["t"] if k + 1 < len(bl) else fim_bloco
-                if fim_w <= wd["t"]:
-                    continue
-                partes = [f"{{\\c&H{destaque}&}}{x['w']}{{\\c&H{branco}&}}" if j == k else x["w"]
-                          for j, x in enumerate(bl)]
-                pop = "\\fscx90\\fscy90\\t(0,90,\\fscx100\\fscy100)" if k == 0 else ""
-                ev.append(f"Dialogue: 1,{_ts(wd['t'])},{_ts(fim_w)},Leg,,0,0,0,,"
-                          f"{{\\an5\\pos({W // 2},{y_leg}){pop}}}{' '.join(partes)}")
+        ev += _legenda_palavras(blocos, leg.get("estilo", "padrao"), W, y_leg, tam_leg, contorno, destaque, branco,
+                                leg.get("cor_destaque", "#FFE14D"), fim_legendas)
+        meia = tam_leg * 0.75
+        ocupado.append((y_leg - meia, y_leg + meia, 0.0, fim_legendas))
     elif mostrar_legendas:
         for bi, bl in enumerate(_frases(pal)):
             ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.3
@@ -309,9 +324,129 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 fim = min(fim, frases[bi + 1][0]["t"])
             texto = _esc(" ".join(x["raw"] for x in bl))
             ev.append(f"Dialogue: 1,{_ts(ini)},{_ts(fim)},Frase,,0,0,0,,{_duas_linhas(texto)}")
+        ocupado.append((H - 70 - 2.6 * tam_leg, H, 0.0, fim_legendas))
+
+    usados = []
+    if popups:
+        if vertical:   # selo/identidade do canal (desenhado pelo renderizar) fica em 76,5% da altura
+            ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
+        for p in sorted(popups, key=lambda p: p["t"]):
+            if p["t"] + 0.3 > fim_legendas:
+                continue
+            ev += _popup(p, W, H, tam_pop, ocupado)
+            usados.append((p["t"], p["texto"]))
 
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(ev) + "\n")
+    return usados
+
+
+def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, contorno: int, destaque: str,
+                      branco: str, destaque_hex: str, fim_legendas: float) -> list:
+    """Legenda palavra a palavra (vertical). Estilos:
+    padrao  - a palavra falada muda de cor (a linha não "dança")
+    caixa   - caixa arredondada colorida atrás da palavra falada (estilo Submagic)
+    karaoke - a cor "enche" a palavra da esquerda para a direita no tempo da fala
+    pulo    - a palavra falada muda de cor e cresce 110% -> 100% (estilo CapCut)"""
+    ev = []
+    f = _fonte_pil(tam)
+    esp = 1   # Spacing do estilo Leg
+    larg_esp = _largura(f, " ", esp)
+    texto_caixa = "111111" if _claro(destaque_hex) else "FFFFFF"
+    for bi, bl in enumerate(blocos):
+        prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
+        fim_bloco = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
+        if estilo == "karaoke":
+            partes, t0 = [], bl[0]["t"]
+            for k, wd in enumerate(bl):
+                fim_w = bl[k + 1]["t"] if k + 1 < len(bl) else wd["fim"]
+                gap = int(round((wd["t"] - t0) * 100))
+                if gap > 0:
+                    partes.append(f"{{\\k{gap}}}")
+                partes.append(f"{{\\kf{max(int(round((fim_w - wd['t']) * 100)), 1)}}}{wd['w']} ")
+                t0 = max(fim_w, wd["t"])
+            if fim_bloco > bl[0]["t"]:
+                ev.append(f"Dialogue: 1,{_ts(bl[0]['t'])},{_ts(fim_bloco)},Kar,,0,0,0,,{{\\an5\\pos({W // 2},{y})"
+                          f"\\fscx90\\fscy90\\t(0,90,\\fscx100\\fscy100)}}{''.join(partes).strip()}")
+            continue
+        larguras = [_largura(f, x["w"], esp) for x in bl]
+        total = sum(larguras) + larg_esp * (len(bl) - 1)
+        x = W / 2 - total / 2
+        centros = []
+        for lw in larguras:
+            centros.append(x + lw / 2)
+            x += lw + larg_esp
+        for k, wd in enumerate(bl):
+            fim_w = bl[k + 1]["t"] if k + 1 < len(bl) else fim_bloco
+            if fim_w <= wd["t"]:
+                continue
+            ini, fim = _ts(wd["t"]), _ts(fim_w)
+            dur_ms = int((fim_w - wd["t"]) * 1000)
+            pop = "\\fscx90\\fscy90\\t(0,90,\\fscx100\\fscy100)" if k == 0 else ""
+            if estilo == "pulo":
+                # linha com a palavra ativa invisível no lugar dela + a palavra ativa por cima, crescendo
+                partes = [f"{{\\alpha&HFF&}}{x_['w']}{{\\alpha&H00&}}" if j == k else x_["w"] for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 2,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})\\c&H{destaque}&"
+                          f"\\fscx110\\fscy110\\t(0,{max(min(120, dur_ms), 1)},\\fscx100\\fscy100)}}{wd['w']}")
+            elif estilo == "caixa":
+                pad_x, pad_y = tam * 0.2, tam * 0.12
+                bw, bh = larguras[k] + 2 * pad_x, tam * 0.62 + 2 * pad_y
+                ev.append(f"Dialogue: 0,{ini},{fim},Caixa,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})"
+                          f"\\c&H{destaque}&\\bord0\\shad0\\fscx92\\fscy92\\t(0,{max(min(80, dur_ms), 1)},"
+                          f"\\fscx100\\fscy100)\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.2)}")
+                partes = [f"{{\\c&H{texto_caixa}&\\bord0\\shad0}}{x_['w']}{{\\c&H{branco}&\\bord{contorno}\\shad5}}"
+                          if j == k else x_["w"] for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+            else:   # padrao
+                partes = [f"{{\\c&H{destaque}&}}{x_['w']}{{\\c&H{branco}&}}" if j == k else x_["w"]
+                          for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+    return ev
+
+
+DUR_POPUP = 1.4
+COR_POPUP = "#19C463"
+
+
+def _popup(p: dict, W: int, H: int, tam: int, ocupado: list) -> list:
+    """'R$ 300!' numa caixa verde que entra com estouro (0 -> 120% -> 100%, leve giro) e sai em fade.
+    A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal."""
+    t, texto = p["t"], _esc(str(p["texto"]).upper() + "!")
+    f = _fonte_pil(tam)
+    bw, bh = _largura(f, texto) + tam * 0.75, tam * 1.4
+    t1 = t + DUR_POPUP
+    vertical = H > W
+    rostos = p.get("rostos") or []
+
+    def conflito(cx, cy):
+        x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
+        for a, b, ta, tb in ocupado:
+            if ta < t1 and t < tb and y0 < b and a < y1:
+                return True
+        for rx, ry, rh in rostos:
+            fx, fy, fh = rx * W, ry * H, max(rh, 0.06) * H
+            fw = fh * (0.8 if vertical else 1.2)
+            if x0 < fx + fw and fx - fw < x1 and y0 < fy + fh and fy - fh < y1:
+                return True
+        return False
+
+    if vertical:
+        cand = [(W / 2, H * y) for y in (0.575, 0.30, 0.45, 0.24, 0.85)]
+    else:
+        cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
+    livre = [c for c in cand if not conflito(*c)]
+    if livre:
+        cx, cy = livre[0]
+    else:   # nada livre: o mais longe possível dos rostos
+        cx, cy = max(cand, key=lambda c: min([abs(c[1] / H - r[1]) + abs(c[0] / W - r[0]) for r in rostos] or [1]))
+    ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
+    anim = "\\fscx0\\fscy0\\t(0,140,\\fscx120\\fscy120)\\t(140,240,\\fscx100\\fscy100)\\frz-4\\fad(0,200)"
+    return [
+        f"Dialogue: 6,{_ts(t)},{_ts(t1)},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f})\\c&H{_cor_tag(COR_POPUP)}&"
+        f"\\bord0\\shad0{anim}\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.3)}",
+        f"Dialogue: 7,{_ts(t)},{_ts(t1)},Pop,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f}){anim}}}{texto}",
+    ]
 
 
 def gerar_srt(palavras: list, censura: dict, caminho: str) -> None:

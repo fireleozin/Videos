@@ -3,3 +3,4 @@ __pycache__/
 .venv/
 *.pyc
 web/node_modules/
+emojis/animados/
