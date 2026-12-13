@@ -7,7 +7,8 @@ import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/Ac
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
-import { useApp } from '../lib/contexto'
+import { useApp, useCanais } from '../lib/contexto'
+import { Link } from 'react-router-dom'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { MedidorUso, SeletorModelo } from '../components/CustoIA'
@@ -30,8 +31,10 @@ const SECOES = [
   { id: 'lote', nome: 'Regras do lote' },
   { id: 'edicao', nome: 'Edição e acabamento' },
   { id: 'limpeza', nome: 'Limpeza automática' },
+  { id: 'downloads', nome: 'Downloads' },
   { id: 'app', nome: 'Aparência do app' },
   { id: 'avancado', nome: 'Avançado' },
+  { id: 'canais', nome: 'Canais' },
   { id: 'regras', nome: 'Regras do canal' },
 ]
 
@@ -83,23 +86,78 @@ function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[]) => v
   )
 }
 
-function Regras() {
+function Canais() {
   const toast = useToast()
-  const { dados } = useDados(api.regras)
-  const [texto, setTexto] = useState<string | null>(null)
-  const [salvando, setSalvando] = useState(false)
-  useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
-  if (texto === null) return <Esqueleto className="h-72" />
-  const mudou = texto !== dados?.texto
+  const canais = useCanais()
+  const [nome, setNome] = useState('')
+  const [criando, setCriando] = useState(false)
+  async function criar() {
+    if (!nome.trim()) return
+    setCriando(true)
+    try {
+      const c = await api.criarCanal(nome.trim())
+      setNome('')
+      canais.recarregar()
+      toast.ok(`Canal “${c.nome}” criado, com regras próprias e sem referências.`)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setCriando(false)
+    }
+  }
   return (
     <div>
+      {!canais.dados ? <Esqueleto className="h-16" /> : (
+        <ul className="divide-y divide-linha overflow-hidden rounded-xl border border-linha">
+          {canais.dados.canais.map((c) => (
+            <li key={c.id} className="flex items-center justify-between gap-3 bg-painel2/40 px-4 py-2.5 text-[14px]">
+              <span className="font-medium">{c.nome}{c.id === canais.dados?.padrao && <span className="ml-2 text-[12px] font-normal text-texto3">padrão</span>}</span>
+              <Link to={`/referencias?canal=${encodeURIComponent(c.id)}`} className="text-[13px] text-primario-claro hover:underline">Ver referências</Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-3 flex items-center gap-2">
+        <input className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Cortes Alanzoka" aria-label="Nome do novo canal"
+          onKeyDown={(e) => { if (e.key === 'Enter') criar() }} />
+        <Botao icone={Plus} disabled={!nome.trim()} carregando={criando} onClick={criar}>Novo canal</Botao>
+      </div>
+      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cada canal tem as próprias regras e referências. As do Danilo nunca entram nos cortes de outro criador.</p>
+    </div>
+  )
+}
+
+function Regras() {
+  const toast = useToast()
+  const canais = useCanais()
+  const [canalEscolhido, setCanal] = useState<string | null>(null)
+  const canal = canalEscolhido ?? canais.dados?.padrao ?? ''
+  const { dados } = useDados(() => (canal ? api.regras(canal) : Promise.resolve(undefined)), [canal])
+  const [texto, setTexto] = useState<string | null>(null)
+  const [salvando, setSalvando] = useState(false)
+  useEffect(() => { setTexto(null) }, [canal])
+  useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
+  const mudou = texto !== null && texto !== dados?.texto
+  const seletor = canais.dados && canais.dados.canais.length > 0 && (
+    <div className="mb-3 flex items-center gap-3">
+      <label htmlFor="regras-canal" className="text-[13px] text-texto2">Regras do canal</label>
+      <Selecao id="regras-canal" value={canal} className="w-[300px]"
+        onChange={(e) => { if (!mudou || window.confirm('Trocar de canal sem salvar as regras editadas?')) setCanal(e.target.value) }}>
+        {canais.dados.canais.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+      </Selecao>
+    </div>
+  )
+  if (texto === null) return <div>{seletor}<Esqueleto className="h-72" /></div>
+  return (
+    <div>
+      {seletor}
       <textarea rows={16} value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Regras do canal" spellCheck
         className="campo resize-y font-mono text-[13px] leading-[21px]" />
       <div className="mt-3 flex justify-end gap-2">
         <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => setTexto(dados?.texto ?? '')}>Desfazer</Botao>
         <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={async () => {
           setSalvando(true)
-          try { await api.salvarRegras(texto); toast.ok('Regras salvas. Valem a partir do próximo lote.') } catch (e) { toast.erro(e) } finally { setSalvando(false) }
+          try { await api.salvarRegras(texto, canal); toast.ok(`Regras de ${canais.nomeDe(canal)} salvas. Valem a partir do próximo lote.`) } catch (e) { toast.erro(e) } finally { setSalvando(false) }
         }}>Salvar regras</Botao>
       </div>
     </div>
@@ -118,6 +176,12 @@ export default function Configuracoes() {
   const [salvandoChave, setSalvandoChave] = useState(false)
   const [salvandoAcesso, setSalvandoAcesso] = useState(false)
   useEffect(() => { if (salva && !c) setC(structuredClone(salva)) }, [salva, c])
+  // links como /configuracoes#downloads: rola até a seção quando o formulário aparece
+  const temForm = !!c
+  useEffect(() => {
+    const id = window.location.hash.slice(1)
+    if (temForm && id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }, [temForm])
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
@@ -372,6 +436,23 @@ export default function Configuracoes() {
             </div>
           </Secao>
 
+          <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">
+            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <div>
+                <label className="rotulo" htmlFor="cookies-nav">Quando o site pedir login (YouTube “não sou um robô”, Instagram), usar o login do navegador:</label>
+                <Selecao id="cookies-nav" value={c.cookies_navegador ?? ''} onChange={(e) => set('cookies_navegador', e.target.value as Config['cookies_navegador'])}>
+                  <option value="">Nenhum</option><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option><option value="firefox">Firefox</option>
+                </Selecao>
+              </div>
+              <div>
+                <label className="rotulo" htmlFor="cookies-arq">Arquivo cookies.txt (opcional)</label>
+                <input id="cookies-arq" className="campo" value={c.cookies_arquivo ?? ''} onChange={(e) => set('cookies_arquivo', e.target.value)}
+                  placeholder="D:\CortesApp\dados\cookies.txt" spellCheck={false} />
+              </div>
+            </div>
+            <p className="mt-2 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
+          </Secao>
+
           <Secao id="app" titulo="Aparência do app" descricao="Só muda as cores desta tela. Os vídeos seguem a página Aparência.">
             <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Tema da interface">
               {TEMAS.map((t) => {
@@ -426,6 +507,10 @@ export default function Configuracoes() {
                 </Selecao>
               </div>
             </div>
+          </Secao>
+
+          <Secao id="canais" titulo="Canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
+            <Canais />
           </Secao>
 
           <Secao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">

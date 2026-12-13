@@ -13,10 +13,10 @@ import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/
 import { partesModelo, textoCusto } from '../components/CustoIA'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado } from '../components/ui'
+import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { bytes, cx, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
-import { useApp } from '../lib/contexto'
+import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 
 interface Fonte {
@@ -111,8 +111,12 @@ export default function Estudio() {
   const local = useLocation()
   const { dados: config } = useDados(api.config)
   const { dados: aparencia } = useDados(api.aparencia)
-  const { dados: refs } = useDados(api.referencias)
   const { sistema } = useApp()
+  const canais = useCanais()
+  const [canalEscolhido, setCanal] = useState<string | null>(null)
+  const canal = canalEscolhido ?? canais.dados?.padrao ?? ''
+  // só as referências DESTE canal (as do Danilo nunca entram nos cortes de outro criador)
+  const { dados: refs } = useDados(() => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal])
 
   const [passo, setPasso] = useState(0)
   const [modo, setModo] = useState<Modo>('cortes')
@@ -148,8 +152,9 @@ export default function Estudio() {
     setAcesso(config.acesso_claude ?? 'assinatura')
   }, [config])
   useEffect(() => {
-    if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia).map((r) => r.id))
-  }, [refs, refsEscolhidas])
+    if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia && (!r.canal || r.canal === canal)).map((r) => r.id))
+  }, [refs, refsEscolhidas]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRefsEscolhidas(null) }, [canal])
 
   // arquivo vindo de "Baixar mídia" (?arquivo= ou state do roteador)
   useEffect(() => {
@@ -269,7 +274,7 @@ export default function Estudio() {
   const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
   const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
-  const refsComGuia = (refs ?? []).filter((r) => r.guia)
+  const refsComGuia = (refs ?? []).filter((r) => r.guia && (!r.canal || r.canal === canal))
 
   async function analisar() {
     if (!podeAnalisar) return
@@ -281,7 +286,8 @@ export default function Estudio() {
         modo, formato, nome: nome.trim() || undefined,
         links: prontas.filter((f) => f.tipo === 'link').map((f) => f.url!),
         caminhos: prontas.filter((f) => f.tipo !== 'link').map((f) => f.caminho!),
-        referencias: refsEscolhidas,
+        referencias: (refsEscolhidas ?? []).filter((id) => refsComGuia.some((r) => r.id === id)),
+        canal: canal || undefined,
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar,
@@ -335,6 +341,17 @@ export default function Estudio() {
           {/* ---------------------------------------------------------- PASSO 1: ORIGEM */}
           {passo === 0 && (
             <div>
+              <Bloco titulo="Canal">
+                <div className="flex flex-wrap items-center gap-3">
+                  {!canais.dados ? <Esqueleto className="h-9 w-64" /> : (
+                    <Selecao value={canal} onChange={(e) => setCanal(e.target.value)} className="w-[320px]" aria-label="Canal deste lote">
+                      {canais.dados.canais.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
+                    </Selecao>
+                  )}
+                  <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">As regras e as referências deste canal guiam os cortes. As de outros canais não entram.</p>
+                </div>
+              </Bloco>
+
               <Bloco titulo="O que fazer com os vídeos?">
                 <div className="grid grid-cols-2 gap-3">
                   <CartaoOpcao ativo={modo === 'cortes'} onClick={() => setModo('cortes')}>
@@ -554,9 +571,9 @@ export default function Estudio() {
                 </div>
               </Bloco>
 
-              <Bloco titulo="Referências de estilo" descricao="Canais que servem de modelo para ritmo, ganchos e legendas.">
+              <Bloco titulo="Referências de estilo" descricao={`Só as do canal ${canais.nomeDe(canal)}: ritmo, ganchos e legendas.`}>
                 {!refs ? <Esqueleto className="h-9 w-2/3" /> : refsComGuia.length === 0 ? (
-                  <p className="text-[13px] text-texto3">Nenhuma referência pronta. <Link to="/referencias" className="text-primario-claro hover:underline">Cadastre um canal que vocês admiram</Link>.</p>
+                  <p className="text-[13px] text-texto3">Este canal ainda não tem referências. <Link to={`/referencias?canal=${encodeURIComponent(canal)}`} className="text-primario-claro hover:underline">Cadastrar referências para {canais.nomeDe(canal)}</Link>.</p>
                 ) : (
                   <div className="flex flex-wrap gap-2">
                     {refsComGuia.map((r) => {
@@ -610,6 +627,7 @@ export default function Estudio() {
             </div>
             <dl className="mt-4 space-y-2 text-[13px]">
               {[
+                ['Canal', canais.nomeDe(canal) || '—'],
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + crítico'}`],

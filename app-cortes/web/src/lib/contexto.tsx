@@ -87,3 +87,14 @@ function useAvisosDeFim(atividade?: Atividade) {
     } catch { /* sem suporte a notificações */ }
   }
 }
+
+/** Canais (cada um com regras e referências próprias). */
+export function useCanais() {
+  const r = useDados(api.canais, [])
+  const nomeDe = (id?: string) => r.dados?.canais.find((c) => c.id === id)?.nome ?? id ?? ''
+  return { ...r, nomeDe }
+}
+
+export const ROTULO_TEMA: Record<string, string> = {
+  meta_financeira: 'Meta financeira', vlog_pessoal: 'Vlog pessoal', carros: 'Carros', '': 'Outras',
+}

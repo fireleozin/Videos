@@ -112,10 +112,17 @@ def guias_ativos(ids: list | None = None, canal: str | None = None) -> str:
 
 
 # ---------- análise ----------
-def _yt(args: list, **kw):
-    args = ["--extractor-args", "youtube:lang=pt"] + list(args)
-    return subprocess.run([sys.executable, "-m", "yt_dlp"] + args, capture_output=True,
-                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
+def _yt(args: list, timeout: int = 180, **kw):
+    """yt-dlp com tempo máximo (sites que pedem verificação podem ficar tentando por muito tempo)."""
+    cfg = config.carregar()
+    extra = ["--extractor-args", "youtube:lang=pt"]
+    if cfg.get("cookies_navegador"):
+        extra += ["--cookies-from-browser", cfg["cookies_navegador"]]
+    try:
+        return subprocess.run([sys.executable, "-m", "yt_dlp"] + extra + list(args), capture_output=True,
+                              timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw)
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(args, 1, b"", b"tempo esgotado")
 
 
 def _expandir(link: str) -> list:
@@ -169,7 +176,10 @@ def analisar(rid: str) -> None:
         raise RuntimeError("Nenhum vídeo encontrado nos links.")
 
     blocos, resumo_videos = [], []
+    bloqueado = False
     for i, u in enumerate(urls):
+        if bloqueado:      # o site recusou downloads: não adianta insistir nos outros vídeos
+            break
         _status(rid, "analisando", f"Analisando vídeo {i + 1}/{len(urls)}")
         meta = _yt(["-J", "--no-playlist", u])
         info = json.loads(meta.stdout) if meta.returncode == 0 else {}
@@ -178,6 +188,9 @@ def analisar(rid: str) -> None:
             r = _yt(["--no-playlist", "-f", "b[height<=480]/bv*[height<=480]+ba/b", "--merge-output-format", "mp4",
                      "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u])
             if r.returncode != 0 or not arq.exists():
+                erro_txt = (r.stderr or b"").decode("utf-8", "replace").lower()
+                if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "tempo esgotado")):
+                    bloqueado = True
                 continue
         inf = midia.info(str(arq))
         tr = transcrever.transcrever(str(arq), cfg_rapido)

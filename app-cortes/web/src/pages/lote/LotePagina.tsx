@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Archive, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
 import { Aviso, Botao, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
-import { useApp } from '../../lib/contexto'
+import { useApp, useCanais } from '../../lib/contexto'
 import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
@@ -32,6 +32,7 @@ export default function LotePagina() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { atualizarAtividade, config } = useApp()
+  const { nomeDe: nomeCanal } = useCanais()
   const { dados: lote, setDados, erro, carregando, recarregar } = useDados(
     () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
   )
@@ -137,6 +138,7 @@ export default function LotePagina() {
     <span className="flex flex-wrap items-center gap-2">
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
       <SeloEtapa etapa={lote.etapa} />
+      {lote.canal && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
       {lote.modo === 'cortes' && (() => {
         const hoje = diaISO()
         const amanha = diaISO(new Date(Date.now() + 86400000))

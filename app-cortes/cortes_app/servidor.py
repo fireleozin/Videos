@@ -1058,6 +1058,7 @@ def _ref_para_ui(r: dict) -> dict:
     etapa = st.get("etapa", "na_fila")
     return {"id": r["id"], "nome": r.get("nome", ""), "links": r.get("links", []), "ativa": bool(r.get("ativa")),
             "canal": r.get("canal", "danilo"), "tema": r.get("tema", ""),
+            "analise_leve": bool(r.get("analise_leve")), "observacao": r.get("observacao", ""),
             "guia": r.get("guia", ""), "resumo": r.get("resumo", ""),
             "videos": [{"titulo": v.get("titulo", ""), "url": v.get("url"),
                         "duracao_total_s": v.get("duracao_total_s"), "cortes_por_minuto": v.get("cortes_por_minuto"),

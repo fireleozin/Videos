@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ClipboardPaste, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { Download, NovoDownload } from '../api/types'
@@ -159,7 +159,12 @@ export default function Baixar() {
                     <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>
                     <div className="mt-1 truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</div>
                     {erro ? (
-                      <p className="mt-2 flex gap-1.5 text-[12px] leading-[18px] text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
+                      <div className="mt-2 text-[12px] leading-[18px]">
+                        <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
+                        {/login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
+                          <Link to="/configuracoes#downloads" className="mt-1 inline-block pl-[18px] text-primario-claro hover:underline">Abrir Configurações → Downloads</Link>
+                        )}
+                      </div>
                     ) : (
                       <div className="mt-3 flex gap-2">
                         <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1"

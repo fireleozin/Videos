@@ -1,12 +1,12 @@
 import { Link, useNavigate } from 'react-router-dom'
-import { Clapperboard, Layers, Plus, Scissors, Trash2 } from 'lucide-react'
+import { Clapperboard, Layers, Plus, Scissors, Trash2, Tv } from 'lucide-react'
 import { api } from '../api/client'
 import type { LoteResumo } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
-import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Vazio, useConfirmar } from '../components/ui'
-import { useApp } from '../lib/contexto'
+import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
+import { useApp, useCanais } from '../lib/contexto'
 import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
@@ -27,6 +27,7 @@ export default function Lotes() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { atualizarAtividade, config } = useApp()
+  const { nomeDe: nomeCanal } = useCanais()
   const { dados, carregando, erro, setDados } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
 
   async function apagar(l: LoteResumo) {
@@ -59,7 +60,7 @@ export default function Lotes() {
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
-              <div className="mt-3 flex items-center gap-2"><SeloEtapa etapa={l.etapa} /></div>
+              <div className="mt-3 flex flex-wrap items-center gap-2"><SeloEtapa etapa={l.etapa} />{l.canal && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />

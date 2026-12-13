@@ -99,6 +99,8 @@ let config: Config = {
   critico_visual: true,
   encoder: 'auto',
   fps_saida: 'auto',
+  cookies_navegador: '',
+  cookies_arquivo: '',
   limpeza_ativa: true,
   limpeza_dias: 3,
   tema_interface: 'faixa',
@@ -340,7 +342,7 @@ const lotes: LoteMock[] = [
     formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
     log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSextaComReservas() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
-    copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude',
+    copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude', canal: 'danilo',
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
@@ -375,7 +377,7 @@ const lotes: LoteMock[] = [
     id: '2026-12-09_120000_link_drive', nome: 'Pasta do Drive (terça)', criado: AGORA - 4 * 24 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'erro', progresso: 0.1, mensagem: 'Não consegui baixar os vídeos', erro:
       'A pasta do Google Drive está privada. Abra o compartilhamento da pasta e escolha "Qualquer pessoa com o link".',
-    log_final: 'gdown: Access denied\nCannot retrieve the public link of the file.', videos: [], plano: null, prontos: [],
+    log_final: 'gdown: Access denied\nCannot retrieve the public link of the file.', videos: [], plano: null, prontos: [], canal: 'alanzoka',
   },
 ]
 // Novelinha: prontos a partir dos cortes
@@ -484,7 +486,7 @@ function resumo(l: LoteMock): LoteResumo {
     id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
     mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
     n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
-    n_reservas: cs.filter((c) => c.reserva && !c.aprovado).length,
+    n_reservas: cs.filter((c) => c.reserva && !c.aprovado).length, canal: l.canal ?? 'danilo',
     miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null, postar_em: l.postar_em ?? null, etapa_desde: l.etapa_desde ?? null,
   }
 }
@@ -586,7 +588,7 @@ const downloads: (Download & { _inicio?: number })[] = [
   },
   {
     id: 'd5', url: 'https://www.instagram.com/reel/Cx0', plataforma: 'instagram', titulo: 'Reel privado',
-    progresso: 0, velocidade: null, eta: null, estado: 'erro', erro: 'Esse reel é de uma conta privada. Baixe pelo celular e envie o arquivo.',
+    progresso: 0, velocidade: null, eta: null, estado: 'erro', erro: 'O Instagram pediu login para este reel. Escolha o navegador em que você já entrou no Instagram e tente de novo.',
     arquivo: null, duracao: null, miniatura_url: null, criado: AGORA - 30 * H,
   },
 ]
@@ -653,7 +655,25 @@ const referencias: Referencia[] = [
     ativa: false, resumo: '', guia: '', videos: [],
     status: { etapa: 'analisando', mensagem: 'Baixando amostra (2 de 6 vídeos)', erro: null },
   },
+  ...([
+    ['danilo_meta_financeira', 'Meta financeira e vida de motorista', 'meta_financeira', 'Cortes curtos sobre quanto rendeu o dia, metas e gastos; número na tela logo no começo.'],
+    ['danilo_vlog_pessoal', 'Vlog pessoal (Renato Garcia)', 'vlog_pessoal', 'Vlog do dia a dia com fala direta para a câmera e cortes rápidos nas pausas.'],
+    ['danilo_carros', 'Carros (ACF Performance, Lucas Fontana)', 'carros', 'Detalhes do carro em close, comparação de consumo e manutenção.'],
+  ] as const).map(([id, nome, tema, resumo]) => ({
+    id, nome, links: ['https://youtube.com/@exemplo'], ativa: true, canal: 'danilo', tema, analise_leve: true,
+    observacao: 'Feita só com títulos e durações dos vídeos. Analisar de novo no PC completa com ritmo e quadros.',
+    resumo, guia: `## ${nome}\n- ${resumo}`, videos: [],
+    status: { etapa: 'pronto', mensagem: "Guia inicial (análise leve). Use 'Analisar de novo' para completar no PC.", erro: null },
+  })),
+  {
+    id: 'alan_cortes', nome: 'Cortes de live de games', links: ['https://youtube.com/@exemplocortes'], ativa: true, canal: 'alanzoka', tema: '',
+    resumo: 'Reação exagerada primeiro, contexto depois; legendas em caixa alta.', guia: '## Cortes de live\n- Reação primeiro.', videos: [],
+    status: { etapa: 'pronto', mensagem: 'Guia pronto · 4 vídeos analisados', erro: null },
+  },
 ]
+referencias.forEach((r) => { r.canal ??= 'danilo'; r.tema ??= '' })
+const canais = [{ id: 'danilo', nome: 'Danilo (motorista de app)' }, { id: 'alanzoka', nome: 'Cortes Alanzoka' }]
+const regrasPorCanal: Record<string, string> = { alanzoka: '# Regras do canal Cortes Alanzoka\n\n- Cortes de 30 a 60 s das lives.\n' }
 
 const FALAS = [
   'Bom dia, rapaziada! Bora pra mais um dia de corrida.', 'Primeira corrida já é pro aeroporto, olha isso.',
@@ -708,8 +728,22 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return structuredClone(config)
   }
   if (rota === '/api/regras') {
-    if (metodo === 'PUT') regras = (corpo as { texto: string }).texto
-    return { texto: regras }
+    const canal = params.get('canal') || 'danilo'
+    if (canal === 'danilo') {
+      if (metodo === 'PUT') regras = (corpo as { texto: string }).texto
+      return { texto: regras }
+    }
+    if (metodo === 'PUT') regrasPorCanal[canal] = (corpo as { texto: string }).texto
+    return { texto: regrasPorCanal[canal] ?? '' }
+  }
+  if (rota === '/api/canais' && metodo === 'GET') return { canais: structuredClone(canais), padrao: 'danilo' }
+  if (rota === '/api/canais' && metodo === 'POST') {
+    const nome = (corpo as { nome: string }).nome.trim()
+    const id = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `canal${canais.length + 1}`
+    if (canais.some((c) => c.id === id)) throw new ErroApi(409, 'Já existe um canal com esse nome.')
+    canais.push({ id, nome })
+    regrasPorCanal[id] = ''
+    return { id, nome }
   }
   if (rota === '/api/aparencia') {
     if (metodo === 'PUT') aparencia = structuredClone(corpo as Aparencia)
@@ -727,7 +761,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       id, nome: n.nome || `${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][agora.getDay()]} ${agora.toLocaleDateString('pt-BR').slice(0, 5)} · ${n.modo === 'edicao' ? 'Edição' : 'Corte'} · ${n.caminhos.length + n.links.length} vídeos`, criado: Date.now() / 1000, modo: n.modo,
       formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
       videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
-      postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)),
+      postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)), canal: n.canal ?? 'danilo',
     })
     return { id }
   }
@@ -902,11 +936,14 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return null
   }
 
-  if (rota === '/api/referencias' && metodo === 'GET') return structuredClone(referencias)
+  if (rota === '/api/referencias' && metodo === 'GET') {
+    const canal = params.get('canal')
+    return structuredClone(canal ? referencias.filter((r) => r.canal === canal) : referencias)
+  }
   if (rota === '/api/referencias' && metodo === 'POST') {
-    const b = corpo as { nome: string; links: string[] }
+    const b = corpo as { nome: string; links: string[]; canal?: string; tema?: Referencia['tema'] }
     const id = `r${referencias.length + 1}${Math.round(Math.random() * 99)}`
-    referencias.push({ id, nome: b.nome, links: b.links, ativa: true, guia: '', resumo: '', videos: [],
+    referencias.push({ id, nome: b.nome, links: b.links, canal: b.canal ?? 'danilo', tema: b.tema ?? '', ativa: true, guia: '', resumo: '', videos: [],
       status: { etapa: 'analisando', mensagem: 'Na fila para análise', erro: null } })
     return { id }
   }

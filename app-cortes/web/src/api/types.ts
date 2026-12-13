@@ -103,7 +103,22 @@ export interface Config {
   limite_mensal_usd?: number
   /** Esconde endereço e nome de passageiro ditos na fala (••• na legenda e sem som). */
   ocultar_dados_pessoais?: boolean
+  /** Login do navegador para baixar quando o site pede ("" = nenhum). */
+  cookies_navegador?: '' | 'edge' | 'chrome' | 'firefox'
+  /** Caminho opcional de um cookies.txt. */
+  cookies_arquivo?: string
 }
+
+/** Canal: cada um tem as próprias regras e referências (as de um nunca valem para outro). */
+export interface Canal {
+  id: string
+  nome: string
+}
+export interface ListaCanais {
+  canais: Canal[]
+  padrao: string
+}
+export type TemaReferencia = 'meta_financeira' | 'vlog_pessoal' | 'carros' | ''
 
 export interface CustoModelo {
   modelo: string
@@ -233,6 +248,7 @@ export interface LoteResumo {
   etapa_desde?: number | null
   /** Sugestões extras (reservas) ainda não usadas. */
   n_reservas?: number
+  canal?: string
 }
 
 export interface NovoLote {
@@ -243,6 +259,8 @@ export interface NovoLote {
   caminhos: string[]
   referencias: string[] | null
   opcoes: OpcoesLote
+  /** Canal do lote: só as regras e referências dele são usadas. */
+  canal?: string
 }
 
 export interface Upload {
@@ -392,6 +410,7 @@ export interface Lote {
   postar_em?: string | null
   /** Quando começou a fase atual (análise ou geração), em segundos epoch. */
   etapa_desde?: number | null
+  canal?: string
 }
 
 export interface LinhaDoTempo {
@@ -484,6 +503,12 @@ export interface Referencia {
   id: string
   nome: string
   links: string[]
+  /** Canal dono desta referência. */
+  canal?: string
+  tema?: TemaReferencia
+  /** Guia feito só com títulos e durações (instalado pronto); "Analisar de novo" completa no PC. */
+  analise_leve?: boolean
+  observacao?: string
   ativa: boolean
   guia: string
   resumo: string

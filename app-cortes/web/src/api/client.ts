@@ -1,5 +1,5 @@
 import type {
-  Aparencia, Atividade, Config, CustoIA, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
+  Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload,
 } from './types'
 
@@ -120,8 +120,10 @@ export const api = {
   atividade: () => pedir<Atividade>('GET', '/api/atividade'),
   config: () => pedir<Config>('GET', '/api/config'),
   salvarConfig: (c: Partial<Config>) => pedir<Config>('PUT', '/api/config', c),
-  regras: () => pedir<Regras>('GET', '/api/regras'),
-  salvarRegras: (texto: string) => pedir<Regras>('PUT', '/api/regras', { texto }),
+  regras: (canal?: string) => pedir<Regras>('GET', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
+  salvarRegras: (texto: string, canal?: string) => pedir<Regras>('PUT', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`, { texto }),
+  canais: () => pedir<ListaCanais>('GET', '/api/canais'),
+  criarCanal: (nome: string) => pedir<Canal>('POST', '/api/canais', { nome }),
 
   aparencia: () => pedir<Aparencia>('GET', '/api/aparencia'),
   salvarAparencia: (a: Aparencia) => pedir<Aparencia>('PUT', '/api/aparencia', a),
@@ -169,8 +171,9 @@ export const api = {
   baixar: (d: NovoDownload) => pedir<{ id: string }>('POST', '/api/downloads', d),
   apagarDownload: (id: string) => pedir<unknown>('DELETE', `/api/downloads/${encodeURIComponent(id)}`),
 
-  referencias: () => pedir<Referencia[]>('GET', '/api/referencias'),
-  criarReferencia: (nome: string, links: string[]) => pedir<{ id: string }>('POST', '/api/referencias', { nome, links }),
+  referencias: (canal?: string) => pedir<Referencia[]>('GET', `/api/referencias${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
+  criarReferencia: (nome: string, links: string[], canal?: string, tema?: TemaReferencia) =>
+    pedir<{ id: string }>('POST', '/api/referencias', { nome, links, canal, tema: tema ?? '' }),
   editarReferencia: (id: string, d: { guia?: string; ativa?: boolean }) =>
     pedir<unknown>('PUT', `/api/referencias/${encodeURIComponent(id)}`, d),
   analisarReferencia: (id: string) => pedir<unknown>('POST', `/api/referencias/${encodeURIComponent(id)}/analisar`),

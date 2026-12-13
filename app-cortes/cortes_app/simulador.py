@@ -9,7 +9,7 @@ def _segmentos(pedido) -> list:
         m = re.match(r"^### (V\d+)", linha)
         if m:
             vid = m.group(1)
-        m = re.match(r"^\[([\d.]+)-([\d.]+)\] (?!\(som)(.+)", linha)
+        m = re.match(r"^\[([\d.]+)-([\d.]+)\] (?!\()(.+)", linha)   # ignora marcas "(som alto…)", "(ninguém…)"
         if m and vid:
             segs.append((vid, float(m.group(1)), float(m.group(2))))
     return segs
@@ -20,14 +20,22 @@ def responder(schema_req: list, pedido) -> dict:
     segs = _segmentos(pedido)
     if "cortes" in req:
         cortes = []
-        for k in range(0, min(len(segs), 12), 4):
-            grupo = segs[k:k + 4]
+        k = 0
+        while k < len(segs) and len(cortes) < 7:
+            longo = len(cortes) < 2
+            alvo = 80 if longo else 30
+            grupo, dur = [], 0.0
+            while k < len(segs) and dur < alvo:
+                grupo.append(segs[k])
+                dur += segs[k][2] - segs[k][1]
+                k += 1
             if not grupo:
                 break
-            cortes.append({"titulo_gancho": f"MOMENTO SIMULADO {len(cortes) + 1}",
-                           "ganchos_alternativos": ["OPÇÃO B", "OPÇÃO C"], "descricao": "TESTE DE DESCRIÇÃO KKKKK",
-                           "motivo": "Simulação (sem chave da API).", "nota_gancho": 70, "nota_arco": 60,
-                           "nota_emocao": 65, "nota_autonomia": 80, "longo": False,
+            n = len(cortes) + 1
+            cortes.append({"titulo_gancho": f"Momento simulado {n}", "ganchos_alternativos": ["Opção B", "Opção C"],
+                           "descricao": "Teste de descrição.", "motivo": "Simulação (sem Claude).",
+                           "nota_gancho": 60 + n * 4, "nota_arco": 60, "nota_emocao": 65, "nota_autonomia": 80,
+                           "longo": longo, "etiquetas": ["Simulação"], "emojis": [],
                            "trechos": [{"video": v, "inicio": a, "fim": b} for v, a, b in grupo]})
         return {"cortes": cortes}
     if "cenas" in req:
