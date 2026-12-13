@@ -85,8 +85,17 @@ def _avaliar(v: dict, segs: list, db, nivel: float, reac: list) -> dict:
         etiquetas.append("Palavras-chave · ênfase")
     if densidade >= 2.4:
         etiquetas.append("Densidade de fala")
+    pontos = 0.35 * n_gancho + 0.25 * n_arco + 0.25 * n_emocao + 0.15 * n_auto
+    frac = None
+    if v.get("rostos"):
+        from . import rostos
+        frac = rostos.fracao_com_rosto(v["rostos"], a, b)
+    if frac is not None:          # quem fala aparecendo na câmera vale muito mais
+        pontos *= 0.55 + 0.45 * frac
+        if frac < 0.3:
+            etiquetas.append("Pouco rosto na câmera")
     return {"a": a, "b": b, "notas": (n_gancho, n_arco, n_emocao, n_auto), "etiquetas": etiquetas[:3] or ["Conversa"],
-            "pontos": 0.35 * n_gancho + 0.25 * n_arco + 0.25 * n_emocao + 0.15 * n_auto, "texto": texto,
+            "pontos": pontos, "texto": texto,
             "risos": [(x, y) for x, y in reac if y > a and x < b + 2]}
 
 

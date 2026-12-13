@@ -73,7 +73,10 @@ SCHEMA_CRITICA = {
 
 BASE = """Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, com tempo em segundos,
 de um ou mais vídeos brutos ("V1", "V2"...). Linhas "(som alto sem fala)" indicam risada, grito ou reação:
-são ótimos sinais de momento forte. Nunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.
+são ótimos sinais de momento forte. Linhas "(ninguém aparece na câmera)" marcam trechos em que a câmera mostra
+só estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando
+a fala for muito boa. A voz do GPS ("vire à direita…") não é conteúdo. Nunca invente falas nem tempos fora dos
+vídeos. Siga as regras do canal.
 
 === REGRAS DO CANAL ===
 """
@@ -276,6 +279,16 @@ def montar_transcricoes(videos: list) -> str:
         partes.append(f"### {v['id']} — {v['nome']} — {tr['duracao']:.0f} s — {orient}")
         linhas = [(s["ini"], f"[{s['ini']:.1f}-{s['fim']:.1f}] {s['texto']}") for s in tr["segmentos"]]
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (som alto sem fala)") for a, b in v.get("reacoes", [])]
+        # trechos longos sem ninguém na câmera (estrada, painel, celular) — avisa o Claude
+        ini = None
+        pres = v.get("rostos") or []
+        for t, n in pres + [(tr["duracao"] + 1, 1)]:
+            if not n and ini is None:
+                ini = t
+            elif n and ini is not None:
+                if t - ini >= 6:
+                    linhas.append((ini, f"[{ini:.0f}-{t:.0f}] (ninguém aparece na câmera)"))
+                ini = None
         if not linhas:
             partes.append("(sem fala: cenas de estrada/ambiente)")
         partes += [l for _, l in sorted(linhas)]

@@ -197,8 +197,15 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
             c, cfg, progresso=lambda p, b=base, f=fatia, n=Path(c).name:
             status(lote, "transcrevendo", b + f * p, f"Transcrevendo {n} ({int(p * 100)}%)"))
         reac = pausas.reacoes(tr["palavras"], pausas.energia(c)) if inf.tem_audio else []
+        status(lote, "transcrevendo", base + fatia * 0.98, f"Procurando rostos em {Path(c).name}")
+        try:
+            from . import rostos
+            pres = rostos.presenca(c, inf)
+        except Exception as e:
+            log(lote, f"Não deu para medir rostos em {Path(c).name}: {e}")
+            pres = []
         videos.append({"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
-                       "vertical": inf.vertical, "transcricao": tr, "reacoes": reac})
+                       "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres})
     dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical")} for v in videos]
     gravar(lote, "lote.json", dados)
     return videos

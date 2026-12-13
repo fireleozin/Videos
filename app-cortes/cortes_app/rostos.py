@@ -271,3 +271,52 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
         escritor.wait()
     if escritor.returncode != 0:
         raise RuntimeError("Falha ao gerar o trecho com desfoque.")
+
+
+def presenca(caminho: str, inf: midia.InfoVideo | None = None) -> list:
+    """[(t, n_rostos)] a ~1 quadro por segundo, lendo só os quadros-chave (rápido mesmo em 4K). Com cache."""
+    import hashlib
+    import json
+    import os
+    from . import config
+    st = os.stat(caminho)
+    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|presenca".encode()).hexdigest()[:16]
+    arq = config.CACHE / f"{chave}_rostos.json"
+    if arq.exists():
+        return json.loads(arq.read_text(encoding="utf-8"))
+    inf = inf or midia.info(caminho)
+    alt = int(round(LARG_ANALISE * inf.altura / max(inf.largura, 1) / 2) * 2)
+    proc = subprocess.Popen(
+        [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey"] + midia.HWACCEL + ["-i", caminho, "-vsync", "0",
+         "-vf", f"scale={LARG_ANALISE}:{alt},format=bgr24", "-f", "rawvideo", "-"],
+        stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    tam = LARG_ANALISE * alt * 3
+    quadros = []
+    while True:
+        buf = proc.stdout.read(tam)
+        if len(buf) < tam:
+            break
+        quadros.append(len(_detectar(np.frombuffer(buf, np.uint8).reshape(alt, LARG_ANALISE, 3))))
+    proc.wait()
+    if not quadros and midia.HWACCEL:   # a placa recusou: lê de novo pelo processador
+        proc = subprocess.Popen(
+            [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", caminho, "-vsync", "0",
+             "-vf", f"scale={LARG_ANALISE}:{alt},format=bgr24", "-f", "rawvideo", "-"],
+            stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        while True:
+            buf = proc.stdout.read(tam)
+            if len(buf) < tam:
+                break
+            quadros.append(len(_detectar(np.frombuffer(buf, np.uint8).reshape(alt, LARG_ANALISE, 3))))
+        proc.wait()
+    # quadros-chave são espaçados de forma regular: distribui no tempo do vídeo
+    n = len(quadros)
+    res = [(round(inf.duracao * (i + 0.5) / n, 2), c) for i, c in enumerate(quadros)] if n else []
+    config.CACHE.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps(res), encoding="utf-8")
+    return res
+
+
+def fracao_com_rosto(pres: list, a: float, b: float) -> float | None:
+    dentro = [c for t, c in pres if a <= t < b]
+    return (sum(1 for c in dentro if c) / len(dentro)) if dentro else None

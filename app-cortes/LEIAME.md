@@ -1,71 +1,82 @@
 # Estúdio de Cortes — guia rápido
 
-App que roda **no seu PC** (Windows) e transforma as gravações do Danilo (celular e GoPro) em:
+App que roda no seu PC e transforma os vídeos do Danilo (GoPro HERO8 e celular) em:
+- **Cortes**: 5 vídeos curtos verticais por lote (TikTok, Reels, Shorts, Facebook), pelo menos 2 com mais de 1 minuto;
+- **Edição completa**: um vídeo longo para o YouTube (deitado ou em pé), com capítulos e legenda.
 
-- **✂️ Cortes**: 5 vídeos curtos verticais por dia (TikTok, Reels, Facebook, Shorts), com legenda animada, gancho, marca d'água, tela final e agenda de horários; pelo menos 2 com mais de 1 minuto (monetização).
-- **🎬 Edição completa**: o vídeo longo do YouTube editado (sem pausas, sem takes repetidos, com legendas, capítulos na descrição e sugestão de miniatura).
+Tudo é processado no seu computador. A tela abre como um site, numa janela própria.
 
-O Claude escolhe os momentos e monta a edição; um **crítico** revisa as sugestões e outro confere o vídeo final. Você só revisa e aprova.
+## Regra 0: nada no disco C:
+O app inteiro fica numa pasta do **D:** (sugestão: `D:\CortesApp`). Isso inclui o programa, o Python, o FFmpeg,
+o Claude Code, os modelos de transcrição, os caches, os arquivos temporários e até o perfil do navegador que abre
+o app. O instalador se recusa a rodar se a pasta estiver no C:.
 
----
+## Instalar (uma vez, uns 15 minutos)
+1. Crie a pasta **`D:\CortesApp`**.
+2. Aperte **Windows + R**, cole a linha abaixo e dê Enter. Ela baixa o instalador **direto para o D:** e já o abre:
+   ```
+   powershell -NoProfile -Command "New-Item -ItemType Directory -Force D:\CortesApp | Out-Null; Invoke-WebRequest https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/instalar.bat -OutFile D:\CortesApp\instalar.bat; Start-Process D:\CortesApp\instalar.bat"
+   ```
+3. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code e o modelo de
+   transcrição (uns 2,5 GB no total), tudo dentro de `D:\CortesApp`.
+4. Abra **`Entrar no Claude.bat`** (na mesma pasta) e faça o login com a sua conta do Claude, a mesma da assinatura.
+   É só uma vez. Assim o app usa a sua assinatura, sem custo extra.
 
-## 1. Instalação (uma vez só, ~15 min)
+**Para abrir o app:** clique duas vezes em **`Abrir Estudio de Cortes.bat`**. Deixe a janela preta aberta enquanto
+usa o app; fechar essa janela fecha o app.
 
-1. **Python 3.12**: baixe em <https://www.python.org/downloads/> e, na instalação, **marque "Add python.exe to PATH"**.
-2. Copie a pasta `app-cortes` para o PC (por exemplo `C:\EstudioCortes`).
-3. Dê dois cliques em **`instalar.bat`**. Ele instala o FFmpeg (editor de vídeo usado por trás) e as bibliotecas do app.
-   - Se ele instalar o FFmpeg, **feche a janela e rode o `instalar.bat` de novo** (o Windows só enxerga o FFmpeg numa janela nova).
-4. Dê dois cliques em **`iniciar.bat`**. O app abre no navegador. (Deixe a janela preta aberta enquanto usa.)
+**Para atualizar:** abra o `instalar.bat` de novo. Seus lotes, configurações, regras e foto do canal ficam.
 
-### Acesso ao Claude (uma vez só)
-O app usa a API da Anthropic para escolher os momentos. Crie uma conta em <https://console.anthropic.com> (é separada do claude.ai) e adicione créditos. Depois, escolha **uma** das formas:
+## A rotina do dia
+1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.
+   Dá também para arrastar arquivos ou colar links (YouTube, TikTok, Instagram, Google Drive).
+   - A GoPro divide gravações longas em vários arquivos (GH01…, GH02…). O app junta sozinho.
+2. **Formato**: escolha **Cortes** ou **Edição completa** e o enquadramento. O **Automático** segue o rosto de quem fala.
+3. **Análise**: escolha como os momentos são avaliados:
+   - **Assinatura do Claude** (recomendado);
+   - **Chave da API** (opcional, cobrado à parte);
+   - **Sem IA** (offline, pelos picos de áudio, risadas e ritmo da fala).
+   Ligue o **desfoque de passageiros** quando for corrida real. Nas cenas encenadas, deixe desligado.
+4. **Momentos**: o app mostra as sugestões com nota, motivo, prévia e horário de postagem.
+   - Desmarque o que não gostar e ajuste o texto do gancho.
+   - Para mexer nos tempos, use "Mais ajustes".
+   - Clique em **Renderizar**.
+5. Os vídeos prontos aparecem com a legenda do post para copiar, o horário e o botão **"Já postei"**.
+   Eles ficam em `D:\CortesApp\app\dados\lotes\<lote>\prontos`, junto com a `agenda.csv` para a sua automação.
+   - O vídeo longo do YouTube sai também com um `.srt` (legenda para enviar ao YouTube) e a miniatura.
 
-- **Login pelo navegador (recomendado):** instale a ferramenta `ant` e rode `ant auth login` num terminal; o app passa a usar esse login sozinho.
-- **Ou chave de API:** no console, crie uma chave e cole em **⚙️ Configurações → Chave da API** no app.
+**Horários:** 09h, 12h, 15h, 18h e 21h. Os cortes mais fortes e os longos vão para 18h e 21h.
+Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
 
-**Custo estimado:** cerca de US$ 0,50 a 1,00 por lote de vídeos de até ~2 h (transcrição e edição rodam de graça no seu PC; só a escolha dos momentos e os críticos usam a API). Dá para baixar o custo em Configurações → Esforço.
+## Sobre o Claude no app
+- **Assinatura (padrão):** usa o Claude Code instalado em `D:\CortesApp\ferramentas\claude`, logado na sua conta.
+  - Gasta do mesmo limite de uso que você tem no chat.
+  - Se o limite acabar no meio de um lote, o app faz as sugestões no modo sem IA e avisa.
+- **Chave da API:** só se quiser. Fica em Configurações → Acesso ao Claude, e é cobrada à parte no console.anthropic.com.
+- **Sem IA:** funciona sem internet. As sugestões são mais simples, mas o resto do app é igual.
 
-> Na primeira transcrição, o app baixa o modelo de voz (~1,6 GB). Só acontece uma vez.
+## Dicas de gravação (GoPro HERO8 Black)
+- Use a lente **Linear**: o carro distorce menos e o recorte vertical do rosto fica melhor.
+- **4K a 30 fps** está ótimo. O app reduz para 1080p no final.
+- Evite música alta tocando no carro: dá problema de direitos autorais (strike).
 
----
+## Aparência e identidade do canal
+- Em **Aparência** você escolhe:
+  - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
+  - o selo do canal (foto, nome e @), a marca-d'água e os memes (emojis de reação e zoom nos cortes).
+- A **tela final** (curte + segue) usa o nome, o @ e a foto do canal. Para usar uma arte própria, salve-a como
+  `D:\CortesApp\app\marca\tela_final.png` (1080×1920).
+- **Regras do canal** (o que o Claude prioriza e evita) ficam em Configurações e podem ser editadas a qualquer hora.
 
-## 2. Rotina diária
+## Referências
+Em **Referências**, cole o link de um canal ou de vídeos que vocês querem usar como modelo.
+- O app estuda o ritmo, o tipo de gancho, as legendas e o uso de memes desses vídeos, e escreve um guia de estilo.
+- Marque **"Usar nos lotes"** para o guia orientar as próximas escolhas.
 
-1. **➕ Novo lote** → escolha **Cortes** ou **Edição completa**.
-2. Coloque os vídeos: cole links (YouTube, TikTok, Instagram, Google Drive — arquivo ou pasta), arraste arquivos, ou informe a **pasta do PC** (melhor para os arquivos grandes da GoPro, pois não copia nada).
-3. Clique em **🚀 Começar**. Pode fechar o navegador: ele continua trabalhando.
-4. Em **📂 Lotes**, quando aparecer **👀 Aguardando sua revisão**: assista as prévias, veja a nota e a opinião do crítico, troque o gancho se quiser, ajuste os tempos, desligue o que não gostou.
-5. Clique em **🎬 Renderizar**. No fim, os vídeos ficam em **✅ Prontos**, com a descrição pronta para copiar e a planilha `agenda.csv` (horário, arquivo, descrição, hashtags) na pasta do lote.
-
----
-
-## 3. Referências de estilo
-Em **🎯 Referências**, cole o link de canais ou vídeos que vocês querem usar como modelo. O app baixa uma amostra, mede o ritmo de cortes e de fala, olha os quadros, e o Claude escreve um **guia de estilo** (que vocês podem editar). Os guias ligados entram em todo lote: nas escolhas, na edição e no crítico.
-
-## 4. Identidade do canal
-Em **⚙️ Configurações**: nome, @, marca d'água, hashtags, cor da legenda, foto de perfil (aparece na tela final) ou uma tela final pronta (PNG 1080x1920). As **Regras do canal** (o que vale corte, o que evitar, estilo da descrição) também ficam lá e podem ser editadas a qualquer momento.
-
----
-
-## 5. Dicas de gravação (fazem diferença no resultado)
-- **GoPro:** use a lente **"Linear"** (sem efeito olho de peixe) e, se der, **4K**: o recorte vertical fica nítido e sem distorção. O app junta sozinho os arquivos que a GoPro divide (GX01…, GX02…).
-- **Celular:** em pé para os vídeos curtos, deitado para o YouTube.
-- Evite música alta no rádio durante a gravação (direitos autorais derrubam vídeo).
-- O app mantém risadas e reações, mas silêncios longos viram cortes secos (dá para desligar por vídeo).
-
-## 6. O que cada opção de enquadramento faz (vídeos verticais)
-- **Automático**: o app decide por trecho.
-- **Seguir rosto**: recorta o vertical acompanhando quem está falando.
-- **Duas pessoas**: motorista e passageiro empilhados (um em cima, outro embaixo).
-- **Vídeo inteiro + fundo desfocado**: para estrada/paisagem.
-- **Desfocar passageiros**: desfoca todos os rostos menos o maior (o do Danilo). Para as cenas encenadas com conhecidos, deixe desligado.
-
----
-
-## 7. Problemas comuns
-- **"Chave da API inválida"**: confira em Configurações ou refaça `ant auth login`.
-- **Link do Instagram/TikTok não baixa**: alguns exigem login; baixe o vídeo e arraste o arquivo.
-- **Lento para transcrever**: em Configurações → Transcrição, escolha **Rápida** (um pouco menos precisa).
-- **Erro em um lote**: em 📂 Lotes aparece o motivo e o botão **Tentar de novo**; o log completo fica em *Detalhes técnicos*.
-
-Arquivos de cada lote: `dados\lotes\<data_nome>\` (entrada, prévias, prontos).
+## Se algo der errado
+- **"Claude Code não está conectado":** abra `Entrar no Claude.bat` e faça o login de novo.
+- **Ficou travado depois de desligar o PC:** abra o lote e clique em **Tentar de novo**. O que já tinha sido
+  baixado ou transcrito é reaproveitado.
+- **Vídeo saiu com problema:** o crítico de qualidade mostra avisos em cada vídeo pronto. Ajuste e use
+  **Renderizar de novo**.
+- **Erro estranho:** em `D:\CortesApp\app\dados\lotes\<lote>\log.txt` está o registro do que aconteceu.
