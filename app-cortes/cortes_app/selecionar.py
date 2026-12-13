@@ -310,8 +310,10 @@ def forca(c: dict) -> int:
 def escolher(videos: list, cfg: dict, regras: str) -> list:
     n, longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
     minimo = float(cfg.get("duracao_longa_min", 62))
-    pedido = (f"Escolha até {n} cortes. Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando "
-              f"os trechos (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
+    reservas = int(cfg.get("cortes_reserva", 2))
+    pedido = (f"Escolha até {n + reservas} cortes ({n} para postar e {reservas} de reserva, caso a revisão descarte algum). "
+              f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
+              f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
               + montar_transcricoes(videos))
     cortes = chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES)["cortes"]
     for c in cortes:
@@ -381,14 +383,34 @@ def ajustar_cortes(cortes: list, videos: list) -> list:
     return finais
 
 
+def separar_reservas(cortes: list, cfg: dict) -> list:
+    """Os n melhores (garantindo os longos) ficam para postar; o resto vira reserva (fora, sem horário)."""
+    n, n_longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
+    ativos = [c for c in cortes if c.get("aprovado", True)]
+    longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")], key=lambda c: -c.get("forca", 0))
+    escolhidos = longos[:n_longos]
+    resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: -c.get("forca", 0))
+    escolhidos += resto[:max(n - len(escolhidos), 0)]
+    for c in cortes:
+        reserva = c not in escolhidos and c.get("aprovado", True)
+        c["reserva"] = reserva
+        if reserva:
+            c["aprovado"] = False
+    return cortes
+
+
 def agendar(cortes: list, cfg: dict) -> list:
-    """Os mais fortes e os longos ficam nos horários de pico (os últimos do dia)."""
+    """Os mais fortes e os longos ficam nos horários de pico (os últimos do dia). Só os aprovados ganham horário."""
     horarios = list(cfg.get("horarios") or [])
-    ordem = sorted(cortes, key=lambda c: (c.get("longo", False), c.get("forca", 0)))
+    for c in cortes:
+        if not c.get("aprovado", True):
+            c["horario"] = ""
+    ordem = sorted([c for c in cortes if c.get("aprovado", True)],
+                   key=lambda c: (c.get("longo", False), c.get("forca", 0)))
     # preenche a partir do último horário: o mais forte sempre fica com 21h; sobrando cortes, os mais fracos
     # ficam sem horário; sobrando horários, os primeiros do dia ficam livres
     desloc = len(horarios) - len(ordem)
     for i, c in enumerate(ordem):
         j = i + desloc
         c["horario"] = horarios[j] if 0 <= j < len(horarios) else ""
-    return sorted(ordem, key=lambda c: c["horario"] or "99")
+    return sorted(cortes, key=lambda c: (c.get("horario") or "99", -c.get("forca", 0)))

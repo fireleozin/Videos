@@ -130,7 +130,7 @@ def _avaliar(v: dict, segs: list, db, nivel: float, reac: list) -> dict:
 
 def escolher(videos: list, cfg: dict) -> list:
     """Mesmo formato de saída do Claude (selecionar.escolher)."""
-    n = int(cfg.get("cortes_por_lote", 5))
+    n = int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2))
     n_longos = int(cfg.get("cortes_longos", 2))
     minimo_longo = float(cfg.get("duracao_longa_min", 64))
     pmax = float(cfg.get("pausa_max_cortes", 0.6))

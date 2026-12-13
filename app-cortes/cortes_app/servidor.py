@@ -348,7 +348,8 @@ def _resumo_lote(lote: str) -> dict:
     return {"id": lote, "nome": dados.get("nome") or lote, "criado": dados.get("criado", 0),
             "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
-            "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "n_sugestoes": len(itens),
+            "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "postar_em": dados.get("postar_em"),
+            "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "miniatura_url": mini}
 
@@ -440,6 +441,7 @@ def ver_lote(lote: str):
     aviso = dados.get("aviso")
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
                 opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso,
+                postar_em=dados.get("postar_em"),
                 originais_apagados=bool(dados.get("originais_apagados")) or
                 any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
 
@@ -477,6 +479,75 @@ def _salvar_plano_travado(lote: str, novo: dict):
     plano = pipeline.recalcular(lote, novo)
     pipeline.gravar(lote, "plano.json", plano)
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
+
+
+@app.put("/api/lotes/{lote}")
+async def editar_lote(lote: str, request: Request):
+    """Muda o nome do lote ou o dia de postar ({nome?, postar_em?: "AAAA-MM-DD"})."""
+    _lote_existe(lote)
+    d = await request.json()
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    if "nome" in d and str(d["nome"]).strip():
+        dados["nome"] = str(d["nome"]).strip()[:80]
+    if "postar_em" in d:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d["postar_em"])):
+            erro(400, "Data inválida.")
+        dados["postar_em"] = d["postar_em"]
+    pipeline.gravar(lote, "lote.json", dados)
+    return _resumo_lote(lote)
+
+
+@app.post("/api/lotes/{lote}/reagendar")
+def reagendar(lote: str):
+    """Redistribui os horários entre os cortes aprovados (depois de trocar um corte por uma reserva)."""
+    _lote_existe(lote)
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        erro(409, "O lote está sendo processado agora.")
+    with config.trava(config.LOTES / lote / "plano.json"):
+        plano = pipeline.ler(lote, "plano.json")
+        if not plano or plano.get("modo") != "cortes":
+            erro(400, "Só lotes de cortes têm horários.")
+        cfg = pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json", {}) or {})
+        plano["cortes"] = selecionar.agendar(plano["cortes"], cfg)
+        pipeline.gravar(lote, "plano.json", plano)
+    return {"ok": True, "plano": ver_lote(lote)["plano"]}
+
+
+@app.post("/api/claude/entrar")
+def claude_entrar():
+    """Abre a janela de login do Claude Code (Entrar no Claude.bat) — com as pastas do app, não as do C:."""
+    raiz = config.BASE.parent
+    for bat in (raiz / "Entrar no Claude.bat", config.BASE / "entrar_claude.bat"):
+        if bat.exists():
+            if os.name == "nt":
+                os.startfile(str(bat))   # noqa: S606 (arquivo do próprio app)
+            return {"ok": True}
+    erro(404, "Não achei o 'Entrar no Claude.bat'. Rode o instalar.bat de novo.")
+
+
+@app.post("/api/escolher_pasta")
+def escolher_pasta():
+    """Abre a janela do Windows para escolher uma pasta e devolve o caminho (ou vazio se cancelar)."""
+    try:
+        import tkinter
+        from tkinter import filedialog
+        raiz = tkinter.Tk()
+        raiz.withdraw()
+        raiz.attributes("-topmost", True)
+        ultima = config.carregar().get("ultima_pasta") or ""
+        pasta = filedialog.askdirectory(parent=raiz, title="Escolha a pasta com os vídeos",
+                                        initialdir=ultima if ultima and Path(ultima).exists() else None)
+        raiz.destroy()
+    except Exception as e:
+        erro(500, f"Não consegui abrir a janela de pastas ({e}). Cole o caminho da pasta no campo.")
+    if not pasta:
+        return {"caminho": "", "videos": 0}
+    pasta = str(Path(pasta))
+    cfg = config.carregar()
+    cfg["ultima_pasta"] = str(Path(pasta).parent)
+    config.salvar(cfg)
+    n = sum(1 for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO)
+    return {"caminho": pasta, "videos": n}
 
 
 @app.post("/api/lotes/{lote}/renderizar", status_code=202)
@@ -685,7 +756,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
                         "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
                         "postado": _postagem(c, _redes(cfg, modo))[1], "postado_em": _postagem(c, _redes(cfg, modo))[0],
-                        "dia": time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
+                        "dia": dados.get("postar_em") or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
                         "modo": modo, "lote_nome": dados.get("nome") or lote})

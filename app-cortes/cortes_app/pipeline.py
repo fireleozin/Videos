@@ -143,7 +143,10 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
         n = len(usados) + len([l for l in links if l.strip()])
         nome = f"{dias[agora.weekday()]} {agora:%d/%m} · {'Corte' if modo == 'cortes' else 'Edição'}"
         nome += f" · {n} vídeo{'s' if n != 1 else ''}" if n else ""
+    agora = datetime.now()
+    postar_em = (agora + __import__("datetime").timedelta(days=1 if agora.hour >= 18 else 0)).strftime("%Y-%m-%d")
     gravar(lote, "lote.json", {"id": lote, "nome": (nome or "").strip(), "criado": time.time(), "modo": modo,
+                               "postar_em": postar_em,
                                "formato": formato, "referencias": refs or [], "opcoes": opcoes or {},
                                "links": [l.strip() for l in links if l.strip()], "links_baixados": {},
                                "arquivos": usados, "videos": []})
@@ -217,6 +220,7 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
     caminhos = [c for c in dict.fromkeys(caminhos) if Path(c).suffix.lower() in EXT_VIDEO and Path(c).exists()]
     if not caminhos:
         raise RuntimeError("Nenhum vídeo encontrado nos links/arquivos do lote.")
+    caminhos = _copiar_de_cartao(lote, caminhos, entrada, dados)
     status(lote, "baixando", 0.08, "Organizando arquivos (GoPro)…")
     caminhos = gopro.juntar_capitulos(caminhos, entrada, log=lambda m: log(lote, m))
 
@@ -242,6 +246,55 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
     dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical")} for v in videos]
     gravar(lote, "lote.json", dados)
     return videos
+
+
+def _removivel(caminho: str) -> bool:
+    """O arquivo está num cartão de memória/pendrive (ou na pasta DCIM da câmera)?"""
+    if "dcim" in caminho.lower().replace("\\", "/").split("/"):
+        return True
+    try:
+        import psutil
+        unidade = os.path.splitdrive(os.path.abspath(caminho))[0].upper()
+        for p in psutil.disk_partitions(all=False):
+            if os.path.splitdrive(p.mountpoint)[0].upper() == unidade and unidade:
+                return "removable" in (p.opts or "")
+    except Exception:
+        pass
+    return False
+
+
+def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> list:
+    """Vídeos direto do cartão da GoPro/pendrive são copiados para a pasta do app: assim o cartão pode sair
+    (e ser formatado) sem quebrar a prévia e a renderização."""
+    no_cartao = [c for c in caminhos if _removivel(c)]
+    if not no_cartao:
+        return caminhos
+    copia = entrada / "do_cartao"
+    copia.mkdir(parents=True, exist_ok=True)
+    total = sum(os.path.getsize(c) for c in no_cartao) or 1
+    feito, novos = 0, {}
+    for c in no_cartao:
+        destino = copia / Path(c).name
+        if not destino.exists() or destino.stat().st_size != os.path.getsize(c):
+            parcial = destino.with_name(destino.name + ".parcial")
+            with open(c, "rb") as src, open(parcial, "wb") as dst:
+                while True:
+                    bloco = src.read(16 * 1024 * 1024)
+                    if not bloco:
+                        break
+                    dst.write(bloco)
+                    feito += len(bloco)
+                    status(lote, "baixando", 0.02 + 0.06 * feito / total,
+                           f"Copiando do cartão ({feito / 1e9:.1f} de {total / 1e9:.1f} GB)")
+            parcial.replace(destino)
+        else:
+            feito += destino.stat().st_size
+        novos[c] = str(destino)
+    dados["arquivos"] = [novos.get(c, c) for c in dados.get("arquivos", [])]
+    gravar(lote, "lote.json", dados)
+    log(lote, f"{len(no_cartao)} vídeo(s) copiados do cartão. Já pode tirar o cartão.")
+    status(lote, "baixando", 0.08, "Cópia do cartão concluída: já pode tirar o cartão.")
+    return [novos.get(c, c) for c in caminhos]
 
 
 def _regras(dados: dict) -> str:
@@ -331,7 +384,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
 
     for c in cortes:
         _completar(c, videos_cam, trs, cfg)
-    cortes = selecionar.agendar(cortes, cfg)
+    cortes = selecionar.agendar(selecionar.separar_reservas(cortes, cfg), cfg)
     gravar(lote, "plano.json", {"modo": "cortes", "cortes": cortes})
     for n, c in enumerate(cortes):
         status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
