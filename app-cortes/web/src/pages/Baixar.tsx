@@ -1,0 +1,178 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { AlertTriangle, ClipboardPaste, Download as IconeDownload, Link2, Loader2, Scissors, ShieldAlert, Trash2, Wand2, X } from 'lucide-react'
+import { api } from '../api/client'
+import type { Download, NovoDownload } from '../api/types'
+import { useTrilha } from '../components/Layout'
+import { Miniatura } from '../components/Midia'
+import { useToast } from '../components/Toast'
+import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Selecao, TituloSecao, Vazio } from '../components/ui'
+import { useApp } from '../lib/contexto'
+import { cx, mmss, relativo } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+import { PLATAFORMA, detectarPlataforma } from '../lib/plataforma'
+
+export default function Baixar() {
+  useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
+  const nav = useNavigate()
+  const toast = useToast()
+  const { atualizarAtividade } = useApp()
+  const [url, setUrl] = useState('')
+  const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
+  const [enviando, setEnviando] = useState<'nada' | 'criar_lote' | null>(null)
+  const { dados, carregando, setDados, recarregar } = useDados(api.downloads, [],
+    (d) => (d?.some((x) => x.estado === 'baixando' || x.estado === 'na_fila') ? 1500 : 10000))
+  const plataforma = detectarPlataforma(url)
+  const P = plataforma ? PLATAFORMA[plataforma] : null
+
+  async function colar() {
+    try {
+      const t = await navigator.clipboard.readText()
+      if (t) setUrl(t.trim())
+    } catch {
+      toast.info('O navegador não deixou ler a área de transferência. Clique no campo e use Ctrl+V.')
+    }
+  }
+
+  async function baixar(depois: 'nada' | 'criar_lote') {
+    if (!plataforma) return
+    setEnviando(depois)
+    try {
+      await api.baixar({ url: url.trim(), qualidade, depois, modo: 'cortes' })
+      setUrl('')
+      toast.ok(depois === 'criar_lote' ? 'Download na fila. Quando terminar, o lote começa sozinho.' : 'Download na fila.')
+      recarregar()
+      atualizarAtividade()
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setEnviando(null)
+    }
+  }
+
+  async function tirar(d: Download) {
+    try {
+      await api.apagarDownload(d.id)
+      setDados((l) => l?.filter((x) => x.id !== d.id))
+    } catch (e) {
+      toast.erro(e)
+    }
+  }
+
+  const fila = dados?.filter((d) => d.estado === 'baixando' || d.estado === 'na_fila') ?? []
+  const recentes = dados?.filter((d) => d.estado === 'pronto' || d.estado === 'erro') ?? []
+
+  return (
+    <Pagina titulo="Baixar mídia" descricao="Traga vídeos do YouTube, TikTok, Instagram, Twitch, Kick ou Google Drive para o PC e use no Estúdio.">
+      <Cartao className="p-6">
+        <h2 className="text-[16px] font-semibold">Comece por um link</h2>
+        <div className="mt-4 flex gap-2">
+          <div className="relative flex-1">
+            <Link2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" />
+            <input className="campo h-11 pl-10 pr-40 text-[15px]" value={url} onChange={(e) => setUrl(e.target.value)} spellCheck={false}
+              onKeyDown={(e) => e.key === 'Enter' && baixar('nada')} placeholder="Cole aqui o link do vídeo" aria-label="Link do vídeo" />
+            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+              {P && (
+                <span className="flex items-center gap-1.5 rounded-md bg-painel3 px-2 py-1 text-[12px] font-medium">
+                  <P.icone className="h-3.5 w-3.5" style={{ color: P.cor }} />{plataforma === 'outro' ? 'Link' : `${P.nome} detectado`}
+                </span>
+              )}
+              {url && <BotaoIcone icone={X} rotulo="Limpar" onClick={() => setUrl('')} className="h-7 w-7" />}
+            </div>
+          </div>
+          <Botao tam="lg" icone={ClipboardPaste} onClick={colar}>Colar</Botao>
+        </div>
+        {url && !plataforma && <p className="mt-2 text-[12px] text-vermelho">Isso não parece um link. Ele precisa começar com https://</p>}
+        {plataforma === 'outro' && <p className="mt-2 text-[12px] text-texto3">Não reconheci o site, mas dá para tentar: muitos sites funcionam.</p>}
+
+        <div className="mt-5 flex flex-wrap items-end gap-6">
+          <div>
+            <label className="rotulo" htmlFor="qual">Qualidade</label>
+            <Selecao id="qual" value={qualidade} onChange={(e) => setQualidade(e.target.value as NovoDownload['qualidade'])} className="w-[200px]">
+              <option value="1080p">Até 1080p (recomendado)</option>
+              <option value="720p">Até 720p (mais leve)</option>
+              <option value="melhor">A melhor disponível</option>
+            </Selecao>
+          </div>
+          <div className="text-[13px] text-texto3">Formato: MP4 (H.264)</div>
+          <div className="ml-auto flex gap-2">
+            <Botao tam="lg" icone={IconeDownload} disabled={!plataforma} carregando={enviando === 'nada'} onClick={() => baixar('nada')}>Apenas baixar</Botao>
+            <Botao tam="lg" variante="primario" icone={Scissors} disabled={!plataforma} carregando={enviando === 'criar_lote'} onClick={() => baixar('criar_lote')}>Baixar e criar cortes</Botao>
+          </div>
+        </div>
+        <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">
+          Baixe apenas conteúdo que você pode usar: vídeos do próprio canal, gravações do Danilo ou com autorização. Vídeos de outros canais servem como referência, não para repostar.
+        </Aviso>
+      </Cartao>
+
+      <section className="mt-8">
+        <TituloSecao titulo="Fila de downloads" descricao={fila.length ? undefined : 'Nada baixando agora.'} />
+        {carregando && !dados ? <Esqueleto className="h-20" /> : fila.length > 0 && (
+          <Cartao className="divide-y divide-linha">
+            {fila.map((d) => {
+              const Pl = PLATAFORMA[d.plataforma]
+              return (
+                <div key={d.id} className="flex items-center gap-4 px-4 py-3">
+                  <div className="relative h-[54px] w-24 shrink-0 overflow-hidden rounded-lg bg-painel2">
+                    <Miniatura src={d.miniatura_url} className="h-full w-full" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <Pl.icone className="h-3.5 w-3.5 shrink-0" style={{ color: Pl.cor }} />
+                      <span className="truncate text-[14px] font-medium">{d.titulo}</span>
+                    </div>
+                    <div className="mt-2 flex items-center gap-3">
+                      <Barra valor={d.progresso} className="flex-1" indeterminada={d.estado === 'na_fila'} cor={d.estado === 'na_fila' ? 'bg-linha2' : 'bg-violeta'} />
+                      <span className="num w-10 text-right text-[12px] text-texto2">{d.estado === 'na_fila' ? '' : `${Math.round(d.progresso * 100)}%`}</span>
+                    </div>
+                    <div className="mt-1 text-[12px] text-texto3">
+                      {d.estado === 'na_fila' ? 'Na fila' : [d.velocidade, d.eta && `falta ${d.eta}`].filter(Boolean).join(' · ') || 'Começando…'}
+                    </div>
+                  </div>
+                  {d.estado === 'baixando' && <Loader2 className="h-4 w-4 animate-spin text-violeta-claro" />}
+                  <BotaoIcone icone={X} rotulo="Cancelar download" onClick={() => tirar(d)} />
+                </div>
+              )
+            })}
+          </Cartao>
+        )}
+      </section>
+
+      <section className="mt-8">
+        <TituloSecao titulo="Downloads recentes" />
+        {dados && recentes.length === 0 && <Vazio icone={IconeDownload} titulo="Nenhum download ainda" texto="Cole um link acima. Os vídeos baixados ficam aqui para você usar no Estúdio." />}
+        {recentes.length > 0 && (
+          <div className="grid grid-cols-3 gap-4">
+            {recentes.map((d) => {
+              const Pl = PLATAFORMA[d.plataforma]
+              const erro = d.estado === 'erro'
+              return (
+                <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-vermelho/30')}>
+                  <div className="relative aspect-video bg-painel2">
+                    <Miniatura src={d.miniatura_url} className="h-full w-full" />
+                    {d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[11px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
+                    <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 group-hover:opacity-100" />
+                  </div>
+                  <div className="p-3.5">
+                    <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>
+                    <div className="mt-1 truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</div>
+                    {erro ? (
+                      <p className="mt-2 flex gap-1.5 text-[12px] leading-[18px] text-vermelho"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
+                    ) : (
+                      <div className="mt-3 flex gap-2">
+                        <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1"
+                          onClick={() => nav(d.lote ? `/lotes/${encodeURIComponent(d.lote)}` : `/estudio?arquivo=${encodeURIComponent(d.arquivo ?? '')}`)}>
+                          {d.lote ? 'Abrir o lote' : 'Usar no estúdio'}
+                        </Botao>
+                      </div>
+                    )}
+                  </div>
+                </Cartao>
+              )
+            })}
+          </div>
+        )}
+      </section>
+    </Pagina>
+  )
+}
