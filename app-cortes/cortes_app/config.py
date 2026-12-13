@@ -57,6 +57,7 @@ PADRAO = {
     "emojis": False,                       # memes: emojis de reação (só se fizer sentido / referência usar)
     "limpeza_ativa": True,                 # apaga sozinho os originais baixados/juntados de lotes prontos
     "limpeza_dias": 3,                     # ... depois de tantos dias (os vídeos prontos nunca são apagados)
+    "tema_interface": "faixa",             # faixa | painel | grafite (cores da interface)
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
     "censura": {
