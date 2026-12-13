@@ -28,7 +28,7 @@ export function useLiberarEspaco(aoTerminar?: () => void) {
           <>
             Apaga os vídeos originais que o app baixou, juntou ou recebeu, e arquivos de trabalho que sobraram.
             Os vídeos prontos, as suas pastas do PC e as transcrições ficam.
-            <span className="mt-2 block text-faixa">Lotes limpos não podem mais ser renderizados de novo.</span>
+            <span className="mt-2 block text-atencao">Lotes limpos não podem mais ser gerados de novo.</span>
           </>
         ),
         confirmar: 'Liberar espaço',

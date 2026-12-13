@@ -1,4 +1,9 @@
-import { AlertTriangle, CheckCircle2, CloudOff, KeyRound, Sparkles } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, CheckCircle2, CloudOff, KeyRound, LogIn, Sparkles } from 'lucide-react'
+import { api } from '../api/client'
+import { useApp } from '../lib/contexto'
+import { useToast } from './Toast'
+import { Botao } from './ui'
 import type { LucideIcon } from 'lucide-react'
 import type { AcessoClaude, EstadoClaude } from '../api/types'
 import { cx } from '../lib/formato'
@@ -16,8 +21,8 @@ export const OPCOES_ACESSO: { id: AcessoClaude; nome: string; selo: string; text
 export function situacaoClaude(modo: AcessoClaude, e?: EstadoClaude): { ok: boolean; texto: string } | null {
   if (!e) return null
   if (modo === 'assinatura') {
-    if (!e.claude_code_instalado) return { ok: false, texto: 'Claude Code não encontrado — veja o guia de instalação' }
-    if (!e.claude_code_logado) return { ok: false, texto: 'Faça login no Claude Code' }
+    if (!e.claude_code_instalado) return { ok: false, texto: 'Claude Code não instalado. Rode o instalar.bat de novo' }
+    if (!e.claude_code_logado) return { ok: false, texto: 'Falta entrar no Claude' }
     return { ok: true, texto: 'Claude Code conectado à sua assinatura' }
   }
   if (modo === 'api') return e.tem_chave ? { ok: true, texto: 'Chave da API configurada' } : { ok: false, texto: 'Falta colocar a chave da API' }
@@ -30,9 +35,50 @@ export function StatusClaude({ modo, estado, className }: { modo: AcessoClaude; 
   const Icone = s.ok ? CheckCircle2 : AlertTriangle
   return (
     <div className={cx('flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[13px]',
-      s.ok ? 'border-verde/25 bg-verde/[0.06] text-texto' : 'border-faixa/30 bg-faixa/[0.06] text-texto', className)}>
-      <Icone className={cx('h-4 w-4 shrink-0', s.ok ? 'text-verde' : 'text-faixa')} />
+      s.ok ? 'border-verde/25 bg-verde/[0.06] text-texto' : 'border-atencao/30 bg-atencao/[0.06] text-texto', className)}>
+      <Icone className={cx('h-4 w-4 shrink-0', s.ok ? 'text-verde' : 'text-atencao')} />
       <span>{s.texto}</span>
     </div>
+  )
+}
+
+/** "Entrar no Claude": abre a janela de login do Claude Code e espera a tela ficar verde sozinha. */
+export function BotaoEntrarClaude({ tam = 'md' }: { tam?: 'sm' | 'md' }) {
+  const toast = useToast()
+  const { sistema, atualizarSistema } = useApp()
+  const [esperando, setEsperando] = useState(false)
+  const inicio = useRef(0)
+
+  useEffect(() => {
+    if (!esperando) return
+    if (sistema?.claude.claude_code_logado) {
+      setEsperando(false)
+      toast.ok('Claude conectado.')
+      return
+    }
+    const t = setInterval(() => {
+      if (Date.now() - inicio.current > 180000) {
+        setEsperando(false)
+        return
+      }
+      atualizarSistema()
+    }, 3000)
+    return () => clearInterval(t)
+  }, [esperando, sistema?.claude.claude_code_logado]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  return (
+    <Botao variante="primario" tam={tam} icone={LogIn} carregando={esperando}
+      onClick={async () => {
+        try {
+          await api.entrarClaude()
+          toast.info('Abrimos a janela do Claude. Entre com a conta da assinatura e confirme no navegador.')
+          inicio.current = Date.now()
+          setEsperando(true)
+        } catch (e) {
+          toast.erro(e)
+        }
+      }}>
+      {esperando ? 'Esperando o login…' : 'Entrar no Claude'}
+    </Botao>
   )
 }

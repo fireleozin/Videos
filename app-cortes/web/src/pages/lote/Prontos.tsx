@@ -1,15 +1,16 @@
-import { AlertTriangle, Clock, Download, Send } from 'lucide-react'
+import { AlertTriangle, Clock, Send } from 'lucide-react'
+import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
 import { Link } from 'react-router-dom'
 import type { Lote, Pronto } from '../../api/types'
 import { BotaoCopiar, Cartao, Selo, corNota } from '../../components/ui'
 import { Video } from '../../components/Midia'
 import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
 import { useApp } from '../../lib/contexto'
-import { agoraHHMM, cx, diaDeEpoch, diaISO, mmss } from '../../lib/formato'
+import { agoraHHMM, cx, diaDePostar, diaISO, mmss } from '../../lib/formato'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
-  ['Silêncio longo', 'Ligue “Tirar pausas” nos ajustes do corte e renderize de novo.'],
+  ['Silêncio longo', 'Ligue “Tirar pausas” nos ajustes do corte e gere de novo.'],
   ['Duração', 'Confira se o corte não ficou curto demais.'],
   ['Rosto cortado', 'Troque o enquadramento para “Vídeo inteiro com fundo desfocado”.'],
 ]
@@ -24,7 +25,7 @@ export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]
     return p.postado ? false : redes.some((r) => !em[r])
   }
   const pendentes = lista.filter(falta)
-  const hoje = diaDeEpoch(lote.criado) === diaISO()
+  const hoje = diaDePostar(lote) === diaISO()
   const agora = agoraHHMM()
   const proximo = (hoje ? pendentes.find((p) => (p.horario || '99') >= agora) : undefined) ?? pendentes[0]
   return { lista, proximo, pendentes }
@@ -70,16 +71,17 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
 
         <h3 className="mt-2 text-[16px] font-semibold leading-6">{p.titulo}</h3>
 
+        {lote.avaliador === 'heuristica' && <div className="mt-2"><Selo cor="amarelo" icone={AlertTriangle}>Gerado sem IA: revise antes de postar</Selo></div>}
         <div className="mt-2 max-w-[720px] rounded-lg border border-linha bg-painel2/60 px-3 py-2 text-[13px] leading-5 text-texto2">
           <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
-          {p.hashtags && <p className="mt-1 truncate text-violeta-claro">{p.hashtags}</p>}
+          {p.hashtags && <p className="mt-1 truncate text-texto2">{p.hashtags}</p>}
         </div>
 
         {avisos.length > 0 && (
           <ul className="mt-2 max-w-[720px] space-y-1.5">
             {avisos.map((a) => (
-              <li key={a} className="rounded-lg border border-faixa/25 bg-faixa/[0.06] px-2.5 py-1.5 text-[12px] leading-[18px]">
-                <span className="flex gap-1.5 text-faixa"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{a}</span>
+              <li key={a} className="rounded-lg border border-atencao/25 bg-atencao/[0.06] px-2.5 py-1.5 text-[12px] leading-[18px]">
+                <span className="flex gap-1.5 text-atencao"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{a}</span>
                 {dicaDe(a) && <span className="mt-0.5 block pl-[18px] text-texto2">{dicaDe(a)}</span>}
               </li>
             ))}
@@ -87,16 +89,13 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
         )}
 
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <BotaoCopiar tam="md" variante="primario" texto={legenda} rotulo="Copiar tudo" />
+          <BotaoCopiar tam="md" variante={proximo ? 'primario' : 'secundario'} texto={legenda} rotulo="Copiar tudo" />
           <BotaoCopiar tam="md" texto={p.titulo} rotulo="Título" />
           <BotaoCopiar tam="md" texto={[p.descricao, p.hashtags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
           <span className="ml-auto flex items-center gap-1">
             <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
               className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
-            {p.url && (
-              <a href={p.url} download={p.arquivo.split(/[\\/]/).pop()} title="Baixar o arquivo de vídeo"
-                className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Download className="h-4 w-4" />Baixar</a>
-            )}
+            {p.url && <BotaoAbrirPasta alvo="arquivo" lote={lote.id} caminho={caminhoNoLote(p.url, p.arquivo)} variante="fantasma" tam="md" />}
           </span>
         </div>
 

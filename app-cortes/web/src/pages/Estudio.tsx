@@ -9,11 +9,11 @@ import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
 import { useTrilha } from '../components/Layout'
-import { OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
+import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado } from '../components/ui'
-import { bytes, cx } from '../lib/formato'
+import { bytes, cx, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useApp } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
@@ -110,6 +110,9 @@ export default function Estudio() {
   const [nome, setNome] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [arrastando, setArrastando] = useState(false)
+  const contaArraste = useRef(0)
+  const [escolhendoPasta, setEscolhendoPasta] = useState(false)
+  const [destaque, setDestaque] = useState<string | null>(null)
   const inputArquivo = useRef<HTMLInputElement>(null)
   const avaliador: Avaliador = acesso === 'offline' ? 'heuristica' : 'claude'
   const situacao = situacaoClaude(acesso, sistema?.claude ? { ...sistema.claude, tem_chave: config?.tem_chave ?? sistema.claude.tem_chave } : undefined)
@@ -137,7 +140,30 @@ export default function Estudio() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  function adicionarCaminho(c: string) {
+  function realcar(chave: string) {
+    setDestaque(chave)
+    setTimeout(() => document.getElementById(`fonte-${chave}`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 60)
+    setTimeout(() => setDestaque((d) => (d === chave ? null : d)), 1300)
+  }
+
+  async function escolherPasta() {
+    setEscolhendoPasta(true)
+    try {
+      const r = await api.escolherPasta()
+      if (!r.caminho) return
+      if (r.videos === 0) {
+        toast.info('Essa pasta não tem vídeos (MP4, MOV, MKV).')
+        return
+      }
+      adicionarCaminho(r.caminho, `Pasta no PC · ${plural(r.videos, 'vídeo', 'vídeos')}`)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setEscolhendoPasta(false)
+    }
+  }
+
+  function adicionarCaminho(c: string, detalhe?: string) {
     const caminho = c.trim().replace(/^"|"$/g, '')
     if (!caminho) return
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(caminho)) {
@@ -147,9 +173,10 @@ export default function Estudio() {
     const nomeFinal = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho
     const ehArquivo = /\.(mp4|mov|mkv|webm|m4v|avi)$/i.test(caminho)
     setFontes((f) => f.some((x) => x.caminho === caminho) ? f : [...f, {
-      chave: `p:${caminho}`, tipo: 'pasta', rotulo: nomeFinal, detalhe: `${ehArquivo ? 'Arquivo' : 'Pasta'} no PC · ${caminho}`,
+      chave: `p:${caminho}`, tipo: 'pasta', rotulo: nomeFinal, detalhe: detalhe ?? `${ehArquivo ? 'Arquivo' : 'Pasta'} no PC · ${caminho}`,
       caminho, estado: 'pronto',
     }])
+    realcar(`p:${caminho}`)
     setPasta('')
   }
 
@@ -175,6 +202,7 @@ export default function Estudio() {
       const { promessa, cancelar } = api.enviarVideo(arq, (p) =>
         setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, progresso: p } : x))))
       setFontes((f) => [...f, { chave, tipo: 'arquivo', rotulo: arq.name, detalhe: bytes(arq.size), estado: 'enviando', progresso: 0, cancelar }])
+      realcar(chave)
       promessa
         .then((u) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'pronto', caminho: u.caminho, progresso: 1 } : x))))
         .catch((e) => setFontes((f) => f.map((x) => (x.chave === chave ? { ...x, estado: 'erro', erro: e.message } : x))))
@@ -186,8 +214,17 @@ export default function Estudio() {
     setFontes((l) => l.filter((x) => x.chave !== f.chave))
   }
 
+  // Arquivo solto fora da área não deve abrir o vídeo na aba (e perder o formulário).
+  useEffect(() => {
+    const parar = (e: DragEvent) => e.preventDefault()
+    window.addEventListener('dragover', parar)
+    window.addEventListener('drop', parar)
+    return () => { window.removeEventListener('dragover', parar); window.removeEventListener('drop', parar) }
+  }, [])
+
   const prontas = fontes.filter((f) => f.estado === 'pronto')
   const subindo = fontes.some((f) => f.estado === 'enviando')
+  const podeEntrar = acesso === 'assinatura' && !!sistema?.claude.claude_code_instalado && !sistema.claude.claude_code_logado
   const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
   const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
@@ -195,6 +232,8 @@ export default function Estudio() {
 
   async function analisar() {
     if (!podeAnalisar) return
+    // pede uma vez para o Windows avisar quando a análise terminar
+    try { if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission() } catch { /* sem suporte */ }
     setEnviando(true)
     try {
       const { id } = await api.criarLote({
@@ -270,11 +309,19 @@ export default function Estudio() {
                 </div>
               </Bloco>
 
-              <Bloco titulo="Vídeos" descricao="Pode misturar: arquivos, links e pastas do PC.">
+              <Bloco titulo="Vídeos">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <Botao variante="primario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta}>Escolher pasta…</Botao>
+                  <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">Para a GoPro ou o celular ligado no PC. A janela abre na última pasta usada.</p>
+                </div>
+                <p className="mt-2.5 text-[12px] leading-[18px] text-texto3">O app junta sozinho as partes de uma mesma gravação (GH01…, GH02…). Se a pasta for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.</p>
+
+                <div className="mb-2 mt-6 text-[13px] font-medium text-texto2">Outras origens</div>
                 <div
-                  onDragOver={(e) => { e.preventDefault(); setArrastando(true) }}
-                  onDragLeave={() => setArrastando(false)}
-                  onDrop={(e) => { e.preventDefault(); setArrastando(false); enviar(e.dataTransfer.files) }}
+                  onDragEnter={(e) => { e.preventDefault(); contaArraste.current++; setArrastando(true) }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDragLeave={() => { contaArraste.current = Math.max(0, contaArraste.current - 1); if (!contaArraste.current) setArrastando(false) }}
+                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); contaArraste.current = 0; setArrastando(false); enviar(e.dataTransfer.files) }}
                   className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
                     arrastando ? 'border-violeta bg-violeta/[0.08]' : 'border-linha2 bg-painel2/40')}
                 >
@@ -304,10 +351,10 @@ export default function Estudio() {
                     </div>
                   </div>
                   <div>
-                    <label className="rotulo" htmlFor="pasta">Pasta ou arquivo no PC</label>
+                    <label className="rotulo" htmlFor="pasta">Ou cole o caminho da pasta</label>
                     <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
                       onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
-                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">O melhor para a GoPro: o app lê direto da pasta, sem copiar, e junta sozinho as partes de uma mesma gravação (GH01…, GH02…). No Explorador, clique na barra de endereço e copie.</p>
+                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Se a janela de pastas não abrir: no Explorador, clique na barra de endereço, copie e cole aqui.</p>
                     <div className="mt-2 flex justify-end">
                       <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
                     </div>
@@ -323,7 +370,7 @@ export default function Estudio() {
                     {fontes.map((f) => {
                       const Icone = f.tipo === 'link' ? PLATAFORMA[detectarPlataforma(f.url!) ?? 'outro'].icone : f.tipo === 'pasta' ? FolderOpen : FileVideo
                       return (
-                        <li key={f.chave} className="flex items-center gap-3 bg-painel2/40 px-3.5 py-2.5">
+                        <li key={f.chave} id={`fonte-${f.chave}`} className={cx('flex items-center gap-3 bg-painel2/40 px-3.5 py-2.5 transition-shadow', destaque === f.chave && 'ring-1 ring-inset ring-violeta/50')}>
                           <Icone className="h-4 w-4 shrink-0 text-texto2" />
                           <div className="min-w-0 flex-1">
                             <div className="truncate text-[14px]">{f.rotulo}</div>
@@ -380,7 +427,7 @@ export default function Estudio() {
                         <MiniLayout id={l.id} />
                         <span className="min-w-0 pr-6">
                           <span className="flex items-center gap-2 font-medium">{l.nome}
-                            {l.recomendado && <span className="rounded bg-violeta/15 px-1.5 text-[11px] font-medium leading-[18px] text-violeta-claro">Recomendado</span>}</span>
+                            {l.recomendado && <span className="rounded bg-violeta/15 px-1.5 text-[12px] font-medium leading-[18px] text-violeta-claro">Recomendado</span>}</span>
                           <span className="mt-1 block text-[13px] leading-5 text-texto2">{l.texto}</span>
                         </span>
                       </CartaoOpcao>
@@ -424,14 +471,14 @@ export default function Estudio() {
                       <o.icone className="h-5 w-5 shrink-0 text-violeta-claro" />
                       <span className="pr-6">
                         <span className="block font-medium">{o.nome}</span>
-                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[11px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
+                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
                         <span className="mt-1.5 block text-[13px] leading-5 text-texto2">{o.id === 'api' ? 'Usa a chave colocada em Configurações.' : o.texto}</span>
                       </span>
                     </CartaoOpcao>
                   ))}
                 </div>
                 {situacao && !situacao.ok && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={<Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}>
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}>
                     {situacao.texto}. {acesso === 'assinatura' ? 'Enquanto isso, o lote pode usar “Sem IA”.' : ''}
                   </Aviso>
                 )}
@@ -469,7 +516,7 @@ export default function Estudio() {
 
               <Bloco titulo="Privacidade e nome">
                 <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
-                  descricao="Borra todos os rostos menos o do Danilo. Dá para ligar ou desligar em cada corte depois." />
+                  descricao="Borra todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois." />
                 <div className="mt-3">
                   <label className="rotulo" htmlFor="nome">Nome do lote (opcional)</label>
                   <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
@@ -501,21 +548,21 @@ export default function Estudio() {
             {claudeIndisponivel && situacao ? (
               <div>
             {claudeIndisponivel && situacao && (
-              <div className="rounded-xl border border-faixa/30 bg-faixa/[0.07] p-3 text-[13px] leading-5">
-                <div className="flex gap-2 text-faixa"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}.</span></div>
+              <div className="rounded-xl border border-atencao/30 bg-atencao/[0.07] p-3 text-[13px] leading-5">
+                <div className="flex gap-2 text-atencao"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}.</span></div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
                   <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
-                  <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>
+                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>}
                 </div>
               </div>
             )}
-                <p className="mt-2 text-[12px] leading-[18px] text-texto3">Sem o Claude conectado, a análise não começa. Escolha “Sem IA” ou conecte o Claude Code.</p>
+                <p className="mt-2 text-[12px] leading-[18px] text-texto3">Sem o Claude conectado, a análise não começa. Entre no Claude ou use “Sem IA” desta vez.</p>
               </div>
             ) : (
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
               {aparencia ? (
                 <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
-                  largura={formato === 'horizontal' ? 300 : 172} titulo={modo === 'edicao' ? '' : undefined} />
+                  largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} />
               ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}
             </div>
             )}
@@ -524,13 +571,15 @@ export default function Estudio() {
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + crítico'}`],
-                ['Passageiros', desfocar ? 'Desfocados' : 'Sem desfoque'],
                 ['Vídeos', prontas.length ? `${prontas.length} escolhido${prontas.length > 1 ? 's' : ''}` : '—'],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt><dd className="text-right text-texto">{v}</dd></div>
               ))}
             </dl>
+            <div className="mt-2 border-t border-linha">
+              <Interruptor compacto ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros" />
+            </div>
             <Botao variante="primario" tam="lg" className="mt-5 w-full" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>
               Analisar e encontrar momentos
             </Botao>

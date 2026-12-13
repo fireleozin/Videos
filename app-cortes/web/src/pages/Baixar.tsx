@@ -152,7 +152,7 @@ export default function Baixar() {
                 <Cartao key={d.id} className={cx('group overflow-hidden', erro && 'border-vermelho/30')}>
                   <div className="relative aspect-video bg-painel2">
                     <Miniatura src={d.miniatura_url} className="h-full w-full" />
-                    {d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[11px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
+                    {d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
                     <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 group-hover:opacity-100" />
                   </div>
                   <div className="p-3.5">

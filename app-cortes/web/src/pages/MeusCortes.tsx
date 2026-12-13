@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Clock, Copy, Download, ExternalLink, Film, Play, Search, Send } from 'lucide-react'
+import { CheckCircle2, Clock, Copy, ExternalLink, Film, FolderOpen, Play, Search, Send, X } from 'lucide-react'
+import { caminhoNoLote } from '../components/AbrirPasta'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
-import { BotaoCopiar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
+import { Botao, BotaoCopiar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
 import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia } from '../lib/formato'
 import { useApp } from '../lib/contexto'
 import { infoRede, redesDe } from '../components/Postagem'
@@ -16,7 +17,7 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
   const toast = useToast()
   const { config } = useApp()
   const horizontal = c.formato === 'horizontal'
-  const acao = 'flex h-8 w-full items-center gap-2 whitespace-nowrap rounded-lg bg-black/65 px-2.5 text-[12px] font-medium text-white backdrop-blur hover:bg-violeta'
+  const acao = 'flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur transition-[background-color,transform] duration-150 hover:bg-violeta active:scale-[.97]'
   const redes = redesDe(c.postado_em, c.modo, config)
   const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
   const feitas = redes.filter((r) => em[r]).length
@@ -29,19 +30,21 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
           {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo>
             : feitas > 0 ? <Selo cor="amarelo" className="bg-[#221c0b]" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
-            : c.horario ? <Selo cor="violeta" icone={Clock} className="bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo> : <span />}
+            : c.horario ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo> : <span />}
         </div>
-        <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[11px] font-medium leading-[18px] text-white">{mmss(c.duracao)}</span>
-        {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[11px] leading-[18px] text-white">16:9</span>}
+        <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
+        {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">16:9</span>}
         {/* ações ao passar o mouse */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 p-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <button onClick={tocar} aria-label={`Assistir ${c.titulo}`} title="Assistir" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-black hover:bg-violeta-claro"><Play className="ml-0.5 h-5 w-5" fill="currentColor" /></button>
-          <div className="flex w-full max-w-[150px] flex-col gap-1.5">
-            <button className={acao}
-              onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-3.5 w-3.5 shrink-0" />Copiar legenda</button>
-            <Link className={acao} to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}><Send className="h-3.5 w-3.5 shrink-0" />Publicar</Link>
-            {c.url ? <a className={acao} href={c.url} download><Download className="h-3.5 w-3.5 shrink-0" />Baixar</a> : null}
-            <Link className={acao} to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-3.5 w-3.5 shrink-0" />Abrir o lote</Link>
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <button onClick={tocar} aria-label={`Assistir ${c.titulo}`} title="Assistir"
+            className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-black transition-transform hover:scale-105 active:scale-[.97]"><Play className="ml-0.5 h-5 w-5" fill="currentColor" /></button>
+          <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">
+            <button className={acao} title="Copiar legenda" aria-label="Copiar legenda"
+              onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-4 w-4" /></button>
+            <Link className={acao} title="Publicar" aria-label="Publicar" to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}><Send className="h-4 w-4" /></Link>
+            {c.url ? <button className={acao} title="Mostrar no Explorador (o vídeo já vem selecionado)" aria-label="Mostrar no Explorador"
+              onClick={async () => { try { await api.abrirPasta('arquivo', c.lote, caminhoNoLote(c.url)); toast.info('O Explorador abriu com o vídeo selecionado.') } catch (e) { toast.erro(e) } }}><FolderOpen className="h-4 w-4" /></button> : null}
+            <Link className={acao} title="Abrir o lote" aria-label="Abrir o lote" to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-4 w-4" /></Link>
           </div>
         </div>
       </div>
@@ -65,16 +68,21 @@ export default function MeusCortes() {
     const t = setTimeout(() => setBusca(texto.trim()), 300)
     return () => clearTimeout(t)
   }, [texto])
+  const limparBusca = () => { setTexto(''); setBusca('') }
+  const { atividade } = useApp()
   const { dados, carregando, erro } = useDados(() => api.cortes({ busca, filtro, ordem }), [busca, filtro, ordem])
   const postados = dados?.filter((c) => c.postado).length ?? 0
 
   return (
     <Pagina larga titulo="Meus cortes"
-      descricao={dados ? `${dados.length} ${dados.length === 1 ? 'vídeo' : 'vídeos'} · ${postados} já postados` : 'Todos os vídeos prontos, de todos os lotes.'}>
+      descricao={dados ? (busca ? `${dados.length} de ${atividade?.n_cortes ?? dados.length} para “${busca}”` : `${dados.length} ${dados.length === 1 ? 'vídeo' : 'vídeos'} · ${postados} já postados`) : 'Todos os vídeos prontos, de todos os lotes.'}>
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <div className="relative w-[320px]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" />
-          <input className="campo pl-9" placeholder="Buscar por título ou hashtag" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar" />
+          <input className="campo pl-9 pr-9" placeholder="Buscar por título ou hashtag" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Buscar"
+            onKeyDown={(e) => { if (e.key === 'Escape') limparBusca() }} />
+          {texto && <button type="button" aria-label="Limpar busca" title="Limpar busca (Esc)" onClick={limparBusca}
+            className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-md text-texto3 hover:bg-painel3 hover:text-texto"><X className="h-4 w-4" /></button>}
         </div>
         <Segmentado valor={filtro} mudar={setFiltro} opcoes={[{ valor: 'todos', rotulo: 'Todos' }, { valor: 'cortes', rotulo: 'Cortes' }, { valor: 'edicao', rotulo: 'Edição' }]} />
         <Selecao value={ordem} onChange={(e) => setOrdem(e.target.value as 'recentes' | 'nota')} className="ml-auto w-[190px]" aria-label="Ordenar">
@@ -88,8 +96,9 @@ export default function MeusCortes() {
       )}
       {erro && !dados && <Vazio icone={Film} titulo="Não consegui carregar os cortes" texto={erro} />}
       {dados && dados.length === 0 && (busca || filtro !== 'todos'
-        ? <Vazio icone={Search} titulo="Nada encontrado" texto="Tente outra palavra ou mude o filtro." />
-        : <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você renderizar um lote, os vídeos aparecem aqui para copiar a legenda, baixar e marcar como postado."
+        ? <Vazio icone={Search} titulo="Nada encontrado" texto="Tente outra palavra ou mude o filtro."
+            acao={busca ? <Botao onClick={limparBusca}>Limpar busca</Botao> : undefined} />
+        : <Vazio icone={Film} titulo="Nenhum vídeo pronto ainda" texto="Quando você gerar os vídeos de um lote, eles aparecem aqui para copiar a legenda e marcar como postado."
             acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-violeta-claro hover:underline">Ver lotes esperando revisão</button>} />)}
       {dados && dados.length > 0 && (
         <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
@@ -102,7 +111,7 @@ export default function MeusCortes() {
           <div>
             <div className="overflow-hidden rounded-xl bg-black">
               <Video src={tocando.url} poster={tocando.miniatura_url} controls autoPlay
-                className={tocando.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
+                className={tocando.formato === 'horizontal' ? 'aspect-video w-full' : 'mx-auto aspect-[9/16] h-[min(66vh,720px)] w-auto'} textoSem="Vídeo pronto" />
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <BotaoCopiar texto={tocando.titulo} rotulo="Título" />

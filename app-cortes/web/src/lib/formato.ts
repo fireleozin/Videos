@@ -64,7 +64,7 @@ export const gb = (n: number) => `${n.toFixed(n >= 100 ? 0 : 1).replace('.', ','
 
 export const ETAPA_ROTULO: Record<Etapa, string> = {
   na_fila: 'Na fila', baixando: 'Baixando', transcrevendo: 'Transcrevendo', escolhendo: 'Escolhendo momentos',
-  criticando: 'Crítico revisando', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Renderizando',
+  criticando: 'Crítico revisando', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Gerando vídeos',
   pronto: 'Pronto', erro: 'Erro',
 }
 export const EM_ANDAMENTO: Etapa[] = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
@@ -147,3 +147,6 @@ export function nomeLote(l: { nome: string; id: string; criado: number; modo: st
   if (l.videos?.length) partes.push(plural(l.videos.length, 'vídeo', 'vídeos'))
   return partes.join(' · ')
 }
+
+/** Dia em que os vídeos do lote vão ao ar: o escolhido (postar_em) ou o dia em que o lote foi criado. */
+export const diaDePostar = (l: { postar_em?: string | null; criado: number }) => l.postar_em || diaDeEpoch(l.criado)

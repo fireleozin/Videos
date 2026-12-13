@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Check, CheckCircle2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
+import { BotaoAbrirPasta, caminhoNoLote } from '../components/AbrirPasta'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Botao, BotaoCopiar, Cartao, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
@@ -105,7 +106,7 @@ export default function Publicar() {
     <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou.">
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
       {dados && !atual && (
-        <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram postados em todas as redes. Renderize um lote novo para ter mais." />
+        <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram postados em todas as redes. Gere os vídeos de um lote novo para ter mais." />
       )}
       {atual && (
         <div className="grid grid-cols-[250px_minmax(0,1fr)] gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
@@ -129,7 +130,7 @@ export default function Publicar() {
                               <span className={cx('line-clamp-2 text-[13px] leading-[18px]', ativo ? 'font-medium text-texto' : 'text-texto2')}>{c.titulo}</span>
                               <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
                                 {c.horario && <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>}<span className="num">{mmss(c.duracao)}</span>
-                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-verde' : 'text-faixa')}>{feitas}/{redes.length}</span>}
+                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-verde' : 'text-atencao')}>{feitas}/{redes.length}</span>}
                               </span>
                             </span>
                           </button>
@@ -153,13 +154,14 @@ export default function Publicar() {
                 <Selo>{mmss(atual.duracao)}</Selo>
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
               </div>
-              {atual.url && <a href={atual.url} download className="mt-3 block text-[13px] text-violeta-claro hover:underline">Baixar o arquivo de vídeo</a>}
+              {atual.url && <div className="mt-3"><BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} /></div>}
             </div>
 
             {/* textos e redes */}
             <div className="min-w-0 space-y-4">
               <Cartao className="p-5">
                 <h3 className="mb-4 text-[15px] font-semibold">Textos da publicação</h3>
+                {atual.avaliador === 'heuristica' && <div className="-mt-2 mb-3"><Selo cor="amarelo" icone={AlertTriangle}>Gerado sem IA: revise antes de postar</Selo></div>}
                 <div className="flex items-baseline justify-between"><label htmlFor="pub-titulo" className="rotulo">Título</label>
                   <span className={cx('num text-[12px]', titulo.length > 100 ? 'text-vermelho' : 'text-texto3')}>{titulo.length}/100</span></div>
                 <input id="pub-titulo" className="campo" value={titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={salvarTextos} />
@@ -168,8 +170,8 @@ export default function Publicar() {
                 <div className="rotulo mt-4">Hashtags</div>
                 <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 p-2">
                   {tags.map((t) => (
-                    <span key={t} className="flex h-7 items-center gap-1 rounded-full bg-violeta/15 pl-2.5 pr-1 text-[13px] text-violeta-claro">
-                      {t}<button aria-label={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-violeta/30"><X className="h-3 w-3" /></button>
+                    <span key={t} className="flex h-7 items-center gap-1 rounded-full bg-painel3 pl-2.5 pr-1 text-[13px] text-texto2">
+                      {t}<button aria-label={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-linha2 hover:text-texto"><X className="h-3 w-3" /></button>
                     </span>
                   ))}
                   <span className="flex flex-1 items-center gap-1">
@@ -181,10 +183,10 @@ export default function Publicar() {
                     {novaTag && <button aria-label="Adicionar hashtag" onClick={() => { setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') }}><Plus className="h-4 w-4 text-texto2" /></button>}
                   </span>
                 </div>
-                <div className="mt-4 flex flex-wrap gap-2">
+                <div className="mt-4 grid grid-cols-3 gap-2">
                   <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" />
-                  <BotaoCopiar tam="md" texto={titulo} rotulo="Copiar título" />
-                  <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Copiar descrição" />
+                  <BotaoCopiar tam="md" texto={titulo} rotulo="Título" />
+                  <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
                 </div>
               </Cartao>
 

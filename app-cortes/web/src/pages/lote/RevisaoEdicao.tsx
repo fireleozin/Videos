@@ -16,7 +16,7 @@ import type { usePlano } from './usePlano'
 type Edit = ReturnType<typeof usePlano>
 
 // Cores alternadas para os capítulos na linha do tempo.
-const CORES = ['#7C5CFF', '#4CC9F0', '#F72585', '#FFC233', '#34D399', '#FF8A4C', '#A08BFF']
+const CORES = ['#8B7BFF', '#4FB8E8', '#E86FA8', '#E8B04F', '#4FC79A', '#E8875C']
 
 interface Capitulo { nome: string; itens: { t: Trecho; i: number }[] }
 
@@ -31,13 +31,14 @@ function agrupar(trechos: Trecho[]): Capitulo[] {
   return caps
 }
 
-export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, recarregar }: {
+export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoEdicao
   edit: Edit
   aoRenderizar: () => void
   rotuloRender?: string
   recarregar: () => void
+  gerando?: boolean
 }) {
   const toast = useToast()
   const e = plano.edicao
@@ -217,7 +218,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                       <span className="block truncate text-[13px] text-texto" title={primeiraFala(t)}>
                         {primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
                       </span>
-                      {lote.videos.length > 1 && <span className="block text-[11px] text-texto3">Vídeo {numVideo(t.video)}</span>}
+                      {lote.videos.length > 1 && <span className="block text-[12px] text-texto3">Vídeo {numVideo(t.video)}</span>}
                     </span>
                     <CampoTempo rotulo="Início" valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
                     <span className="text-texto3">–</span>
@@ -245,7 +246,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
             <span className="text-texto3">·</span>
             <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
           </div>
-          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Renderizar o vídeo'}</Botao>
+          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>
         </div>
       </div>
     </div>

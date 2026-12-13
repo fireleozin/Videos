@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, CheckCheck, CircleCheck, Clapperboard, Clock, ListOrdered, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, ListOrdered, Trophy } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
-import { Botao, Cartao, Segmentado } from '../../components/ui'
+import { Botao, BotaoIcone, Cartao, Segmentado, useConfirmar } from '../../components/ui'
+import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
@@ -14,7 +15,7 @@ import type { usePlano } from './usePlano'
 
 type Edit = ReturnType<typeof usePlano>
 
-export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender, recarregar }: {
+export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoCortes
   edit: Edit
@@ -22,8 +23,14 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   aoRenderizar: (ids: string[]) => void
   rotuloRender?: (n: number) => string
   recarregar: () => void
+  /** O pedido de gerar já saiu: o botão mostra o carregando na hora. */
+  gerando?: boolean
 }) {
   const toast = useToast()
+  const confirmar = useConfirmar()
+  const horarios = useHorarios()
+  const [reservasAbertas, setReservasAbertas] = useState(false)
+  const [reagendando, setReagendando] = useState(false)
   const [ordem, setOrdem] = useState<'nota' | 'video'>('nota')
   const [selecionado, setSelecionado] = useState<string | null>(plano.cortes[0]?.id ?? null)
   const [videoId, setVideoId] = useState(lote.videos[0]?.id ?? 'V1')
@@ -47,10 +54,55 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   }, [plano.cortes, ordem])
 
   const aprovados = plano.cortes.filter((c) => c.aprovado)
+  const metaPostar = config?.cortes_por_lote ?? 5
+  const paraPostar = lista.filter((c) => !c.reserva || c.aprovado)
+  const reservas = lista.filter((c) => c.reserva && !c.aprovado)
+  const rotuloDe = (c: Corte) => `${rotuloCorte(c, numero[c.id])} · ${c.titulo_gancho.length > 34 ? c.titulo_gancho.slice(0, 33) + '…' : c.titulo_gancho}`
   const total = aprovados.reduce((s, c) => s + c.duracao_estimada, 0)
   const longos = aprovados.filter((c) => c.duracao_estimada >= longoMin).length
   const horarioRepetido = (c: Corte) => c.aprovado && aprovados.some((o) => o.id !== c.id && o.horario === c.horario)
   const repetidos = [...new Set(aprovados.filter(horarioRepetido).map((c) => c.horario))].filter(Boolean).sort()
+
+  // Pede ao motor para redistribuir os horários e aplica POR ID (a ordem que volta pode ser outra).
+  async function redistribuir(msgOk: string) {
+    setReagendando(true)
+    try {
+      if (!(await edit.salvar())) return
+      const r = await api.reagendar(lote.id)
+      const novos = r.plano?.modo === 'cortes' ? r.plano.cortes : []
+      edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { c.horario = novos.find((x) => x.id === c.id)?.horario ?? '' }); return p })
+      toast.ok(msgOk)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setReagendando(false)
+    }
+  }
+
+  async function trocar(reservaId: string, alvoId: string) {
+    edit.mudar((p) => {
+      if (p.modo !== 'cortes') return p
+      const res = p.cortes.find((c) => c.id === reservaId)
+      const alvo = p.cortes.find((c) => c.id === alvoId)
+      if (res) { res.aprovado = true; res.reserva = false }
+      if (alvo) { alvo.aprovado = false; alvo.reserva = true }
+      return p
+    })
+    await redistribuir('Trocado. Os horários foram redistribuídos.')
+  }
+
+  async function gerar() {
+    const problemas: string[] = []
+    if (longos < exigidos) problemas.push(`Só ${longos} de ${exigidos} cortes passam de 1 minuto (a regra do canal pede ${exigidos}).`)
+    for (const h of horarios) if (!aprovados.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
+    for (const h of repetidos) problemas.push(`Dois cortes estão às ${h}.`)
+    if (problemas.length && !(await confirmar({
+      titulo: 'Gerar os vídeos assim mesmo?',
+      texto: <ul className="list-disc space-y-1 pl-5">{problemas.map((p) => <li key={p}>{p}</li>)}</ul>,
+      confirmar: 'Gerar assim mesmo',
+    }))) return
+    if (await edit.salvar()) aoRenderizar(aprovados.map((c) => c.id))
+  }
 
   function buscar(t: number) {
     setAtual(t)
@@ -173,13 +225,23 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
             <div className="flex items-center gap-1">
-              <Botao tam="sm" variante="fantasma" icone={CheckCheck} title="Todos vão virar vídeo" onClick={() => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => (c.aprovado = true)); return p })}>Usar todos</Botao>
-              <Botao tam="sm" variante="fantasma" icone={CircleCheck} title="Desmarca os que o crítico sugeriu descartar"
-                onClick={() => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => (c.aprovado = c.critica?.veredito !== 'rejeitar')); return p })}>Só os do crítico</Botao>
+              {/* abaixo de 1360 px os botões viram só ícone (com dica), para a barra caber numa linha */}
+              {([
+                { icone: CircleCheck, rotulo: 'Só os do crítico', dica: 'Desmarca os que o crítico sugeriu descartar (as reservas ficam como estão)',
+                  fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
+                { icone: Clock, rotulo: 'Redistribuir horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
+                  fazer: () => redistribuir('Horários redistribuídos.') },
+              ]).map((b) => (
+                <span key={b.rotulo} className="contents">
+                  <Botao tam="sm" variante="fantasma" icone={b.icone} title={b.dica} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
+                    className="max-[1359px]:hidden">{b.rotulo}</Botao>
+                  <BotaoIcone icone={b.icone} rotulo={`${b.rotulo}: ${b.dica}`} onClick={b.fazer} className="min-[1360px]:hidden" />
+                </span>
+              ))}
             </div>
           </div>
           <div className="space-y-3">
-            {lista.map((c) => (
+            {paraPostar.map((c) => (
               <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
                 selecionado={c.id === selecionado} longoMin={longoMin} aoSelecionar={() => selecionar(c)}
                 mudar={(fn) => mudarCorte(c, fn)}
@@ -189,6 +251,31 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)} />
             ))}
           </div>
+          {reservas.length > 0 && (
+            <div className="mt-6">
+              <button type="button" onClick={() => setReservasAbertas(!reservasAbertas)} aria-expanded={reservasAbertas}
+                className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left hover:border-linha2">
+                <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', reservasAbertas && 'rotate-180')} />
+                <span className="text-[14px] font-medium">Reservas ({reservas.length})</span>
+                <span className="text-[13px] text-texto3">· Sugestões extras. Use se algum corte de cima não ficou bom.</span>
+              </button>
+              {reservasAbertas && (
+                <div className="mt-3 space-y-3">
+                  {reservas.map((c) => (
+                    <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
+                      selecionado={c.id === selecionado} longoMin={longoMin} aoSelecionar={() => selecionar(c)}
+                      mudar={(fn) => mudarCorte(c, fn)}
+                      aoPrevia={() => previa(c)}
+                      semOriginais={!!lote.originais_apagados}
+                      aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) setAssistindo(c.id) }}
+                      trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))}
+                      aoTrocar={(alvo) => trocar(c.id, alvo)}
+                      conflitoHorario={false} mudouDesdePrevia={mudados.has(c.id)} />
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -196,28 +283,34 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 items-center gap-4 whitespace-nowrap text-[14px]">
-            <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-verde" />{aprovados.length} de {plano.cortes.length} vão virar vídeo</span>
-            <span className="text-texto3">·</span>
-            <span className="num text-texto2">{duracaoLonga(total)} no total</span>
-            <span className="hidden text-texto3 xl:inline">·</span>
-            <span className="hidden text-texto2 xl:inline">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
+            <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-verde" />{aprovados.length} de {metaPostar} para postar
+              {reservas.length > 0 && <span className="font-normal text-texto2">· {plural(reservas.length, 'reserva', 'reservas')}</span>}</span>
+            {aprovados.length < metaPostar && (
+              <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao">
+                <AlertTriangle className="h-3.5 w-3.5" />Falta {metaPostar - aprovados.length}{reservas.length ? ': use uma reserva' : ''}
+              </span>
+            )}
+            <span className="text-texto3 max-[1439px]:hidden">·</span>
+            <span className="num text-texto2 max-[1439px]:hidden">{duracaoLonga(total)} no total</span>
+            <span className="hidden text-texto3 min-[1600px]:inline">·</span>
+            <span className="hidden text-texto2 min-[1600px]:inline">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
             <span className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium',
-              longos >= exigidos ? 'bg-verde/10 text-verde' : 'bg-faixa/10 text-faixa')}
+              longos >= exigidos ? 'bg-verde/10 text-verde' : 'bg-atencao/10 text-atencao')}
               title={`Regra do canal: pelo menos ${exigidos} cortes com mais de 1 minuto (vídeo final ≥ 65 s)`}>
               {longos < exigidos && <AlertTriangle className="h-3.5 w-3.5" />}
               {longos} de {exigidos} com +1 min
             </span>
             {repetidos.length > 0 && (
-              <span className="flex items-center gap-1.5 rounded-full bg-faixa/10 px-2.5 py-0.5 text-[12px] font-medium text-faixa"
+              <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao"
                 title="Dois cortes marcados para o mesmo horário. Troque o horário de um deles no cartão.">
                 <Clock className="h-3.5 w-3.5" />Horário repetido: {repetidos.join(', ')}
               </span>
             )}
           </div>
-          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados}
+          <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
             title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
-            onClick={async () => { if (await edit.salvar()) aoRenderizar(aprovados.map((c) => c.id)) }}>
-            {rotuloRender ? rotuloRender(aprovados.length) : `Renderizar ${plural(aprovados.length, 'corte', 'cortes')}`}
+            onClick={gerar}>
+            {rotuloRender ? rotuloRender(aprovados.length) : `Gerar ${plural(aprovados.length, 'vídeo', 'vídeos')}`}
           </Botao>
         </div>
       </div>

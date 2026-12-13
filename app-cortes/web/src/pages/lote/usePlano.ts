@@ -6,7 +6,8 @@ import { useToast } from '../../components/Toast'
 export type EstadoSalvar = 'salvo' | 'pendente' | 'salvando' | 'erro'
 
 // Campos que o servidor calcula e que sempre vêm dele (prévia e durações).
-function mesclarItem<T extends Corte | Edicao>(local: T, srv: T): T {
+function mesclarItem<T extends Corte | Edicao>(local: T, srv: T | undefined): T {
+  if (!srv) return local
   // A prévia pedida agora fica "gerando" até o servidor responder com um estado novo.
   const estado = local.previa_estado === 'gerando' && !srv.previa_estado ? 'gerando' : srv.previa_estado
   return { ...local, previa_url: srv.previa_url, previa_estado: estado, duracao: srv.duracao, duracao_estimada: srv.duracao_estimada }
@@ -15,9 +16,10 @@ function mesclarItem<T extends Corte | Edicao>(local: T, srv: T): T {
 function mesclar(local: Plano, srv: Plano): Plano {
   if (local.modo !== srv.modo) return srv
   if (local.modo === 'cortes' && srv.modo === 'cortes') {
-    const ids = (p: { cortes: Corte[] }) => p.cortes.map((c) => c.id).join()
+    // junta POR ID: o servidor pode devolver os cortes em outra ordem (ex.: depois de redistribuir os horários)
+    const ids = (p: { cortes: Corte[] }) => p.cortes.map((c) => c.id).sort().join()
     if (ids(local) !== ids(srv)) return srv
-    return { ...local, cortes: local.cortes.map((c, i) => mesclarItem(c, srv.cortes[i])) }
+    return { ...local, cortes: local.cortes.map((c) => mesclarItem(c, srv.cortes.find((x) => x.id === c.id))) }
   }
   if (local.modo === 'edicao' && srv.modo === 'edicao') return { ...local, edicao: mesclarItem(local.edicao, srv.edicao) }
   return srv

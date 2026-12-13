@@ -7,7 +7,7 @@ import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Vazio, useConfirmar } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { andamento, cx, faltam, nomeLote, relativo } from '../lib/formato'
+import { andamento, cx, diaDePostar, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 
@@ -46,7 +46,7 @@ export default function Lotes() {
     <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
       {lista.map((l) => (
         <div key={l.id} className={cx('group relative flex overflow-hidden rounded-card border bg-painel transition-colors hover:border-linha2',
-          l.etapa === 'revisao' ? 'border-violeta/40' : 'border-linha')}>
+          l.etapa === 'revisao' ? 'border-violeta/40' : 'border-linha', l.etapa === 'erro' && 'border-l-2 border-l-vermelho')}>
           <Link to={`/lotes/${encodeURIComponent(l.id)}`} className="flex min-w-0 flex-1">
             <div className="relative w-[112px] shrink-0 overflow-hidden bg-painel2">
               <Miniatura src={l.miniatura_url} className="absolute inset-0 h-full w-full" />
@@ -56,7 +56,7 @@ export default function Lotes() {
             </div>
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
-              <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}</div>
+              <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · postar ${rotuloDia(diaDePostar(l))}` : ''}</div>
               <div className="mt-3 flex items-center gap-2"><SeloEtapa etapa={l.etapa} /></div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
@@ -64,7 +64,7 @@ export default function Lotes() {
                   <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
-                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? l.mensagem : contagem(l) || '—'}</div>
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : contagem(l) || '—'}</div>
               )}
             </div>
           </Link>

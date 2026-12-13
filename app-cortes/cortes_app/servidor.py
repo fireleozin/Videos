@@ -350,6 +350,7 @@ def _resumo_lote(lote: str) -> dict:
             "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
             "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "postar_em": dados.get("postar_em"),
+            "etapa_desde": st.get("inicio"),
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "miniatura_url": mini}
@@ -760,7 +761,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "dia": dados.get("postar_em") or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
-                        "modo": modo, "lote_nome": dados.get("nome") or lote})
+                        "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador")})
     if ordem == "nota":
         out.sort(key=lambda x: -(x["nota_visual"] or 0))
     else:

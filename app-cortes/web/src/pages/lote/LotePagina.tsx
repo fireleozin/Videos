@@ -5,14 +5,14 @@ import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
-import { Aviso, Botao, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../../components/ui'
+import { Aviso, Botao, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, nomeLote, plural, relativo } from '../../lib/formato'
+import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
 import { useDados } from '../../lib/hooks'
-import { PainelErro, PainelProgresso } from './Progresso'
+import { AvisoCartao, PainelErro, PainelProgresso } from './Progresso'
 import { Prontos, ProntosChegando, ordemDePostagem } from './Prontos'
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
@@ -22,7 +22,7 @@ const temPreviaGerando = (l?: Lote) =>
   !!l?.plano && (l.plano.modo === 'cortes' ? l.plano.cortes.some((c) => c.previa_estado === 'gerando') : l.plano.edicao.previa_estado === 'gerando')
 
 export function SeloEtapa({ etapa }: { etapa: Lote['etapa'] }) {
-  const cor = etapa === 'revisao' ? 'violeta' : etapa === 'pronto' ? 'verde' : etapa === 'erro' ? 'vermelho' : andamento(etapa) ? 'amarelo' : 'cinza'
+  const cor = etapa === 'revisao' || andamento(etapa) ? 'violeta' : etapa === 'pronto' ? 'verde' : etapa === 'erro' ? 'vermelho' : 'cinza'
   return <Selo cor={cor}>{andamento(etapa) && <span className="mr-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}{ETAPA_ROTULO[etapa]}</Selo>
 }
 
@@ -37,6 +37,7 @@ export default function LotePagina() {
   )
   const edit = usePlano(id, lote?.plano, `${lote?.etapa === 'pronto' ? 'p' : ''}${lote?.etapa && andamento(lote.etapa) ? 'a' : 'r'}`)
   const [tentando, setTentando] = useState(false)
+  const [gerando, setGerando] = useState(false)
   const [ajustar, setAjustar] = useState(false)
   useTrilha([{ rotulo: 'Lotes', para: '/lotes' }, { rotulo: lote ? nomeLote(lote) : '…' }])
 
@@ -52,16 +53,32 @@ export default function LotePagina() {
 
   async function renderizar(itens?: string[]) {
     if (lote?.etapa === 'pronto') {
-      const ok = await confirmar({ titulo: 'Renderizar de novo?', texto: 'Os vídeos prontos deste lote serão substituídos pelos novos. Os que você já postou continuam nas redes.', confirmar: 'Renderizar de novo' })
+      const ok = await confirmar({ titulo: 'Gerar de novo?', texto: 'Os vídeos prontos deste lote serão substituídos pelos novos. Os que você já postou continuam nas redes.', confirmar: 'Gerar de novo' })
       if (!ok) return
     }
+    setGerando(true)
     try {
       await api.renderizar(id, itens)
-      toast.ok('Renderização começou. Você pode acompanhar no topo da tela.')
+      toast.ok('Os vídeos estão sendo gerados. Dá para acompanhar no topo da tela.')
       setAjustar(false)
       recarregar()
       atualizarAtividade()
     } catch (e) {
+      toast.erro(e)
+    } finally {
+      setGerando(false)
+    }
+  }
+
+  async function mudarDia(dia: string) {
+    if (!lote || dia === diaDePostar(lote)) return
+    const antes = lote.postar_em
+    setDados({ ...lote, postar_em: dia })
+    try {
+      await api.editarLote(id, { postar_em: dia })
+      toast.ok(`Vai para a fila de ${dia === diaISO() ? 'hoje' : 'amanhã'}.`)
+    } catch (e) {
+      setDados({ ...lote, postar_em: antes })
       toast.erro(e)
     }
   }
@@ -118,6 +135,19 @@ export default function LotePagina() {
     <span className="flex flex-wrap items-center gap-2">
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
       <SeloEtapa etapa={lote.etapa} />
+      {lote.modo === 'cortes' && (() => {
+        const hoje = diaISO()
+        const amanha = diaISO(new Date(Date.now() + 86400000))
+        const dia = diaDePostar(lote)
+        const opcoes = [{ valor: hoje, rotulo: 'Hoje' }, { valor: amanha, rotulo: 'Amanhã' }]
+        if (dia !== hoje && dia !== amanha) opcoes.push({ valor: dia, rotulo: rotuloDia(dia) })
+        return (
+          <span className="ml-1 flex items-center gap-2" title="Dia em que estes vídeos vão ao ar (define a fila de Publicar)">
+            <span className="text-[13px] text-texto2">Postar:</span>
+            <Segmentado tam="sm" valor={dia} mudar={(v) => { if (v === hoje || v === amanha) mudarDia(v) }} opcoes={opcoes} />
+          </span>
+        )
+      })()}
       <span className="text-[13px] text-texto3">Criado {relativo(lote.criado)} · {plural(lote.videos.length, 'vídeo', 'vídeos')}</span>
     </span>
   )
@@ -129,16 +159,17 @@ export default function LotePagina() {
   )
 
   const revisao = plano && (plano.modo === 'cortes'
-    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} recarregar={recarregar}
-        rotuloRender={lote.etapa === 'pronto' ? (n) => `Renderizar ${n} de novo` : undefined} />
-    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} recarregar={recarregar}
-        rotuloRender={lote.etapa === 'pronto' ? 'Renderizar de novo' : undefined} />)
+    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} recarregar={recarregar} gerando={gerando}
+        rotuloRender={lote.etapa === 'pronto' ? (n) => `Gerar ${n} de novo` : undefined} />
+    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} recarregar={recarregar} gerando={gerando}
+        rotuloRender={lote.etapa === 'pronto' ? 'Gerar de novo' : undefined} />)
 
   return (
     <Pagina larga titulo={nomeLote(lote)} descricao={meta} acoes={acoes}>
       {lote.aviso && (
         <Aviso tipo="alerta" icone={AlertTriangle} className="mb-5" titulo="Atenção">{lote.aviso}</Aviso>
       )}
+      {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-5" />}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => reanalisar(false)} tentando={tentando} />}
@@ -147,11 +178,11 @@ export default function LotePagina() {
         <div>
           <Aviso tipo="ok" icone={PartyPopper} className="mb-5"
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}`}
-            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} onClick={() => renderizar()}>Renderizar de novo</Botao>}</span>}>
+            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
             {textoPronto}
           </Aviso>
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
-            : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A renderização terminou sem vídeos. Ajuste abaixo e renderize de novo." />}
+            : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}
           {lote.originais_apagados ? (
             <p className="mt-8 flex items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] text-texto2">
               <Archive className="h-4 w-4 shrink-0 text-texto3" />{AVISO_ORIGINAIS_APAGADOS} Os vídeos prontos acima continuam aqui; para mudar algo, crie um lote novo com os vídeos.
@@ -161,7 +192,7 @@ export default function LotePagina() {
               <button onClick={() => setAjustar(!ajustar)} aria-expanded={ajustar}
                 className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left text-[14px] font-medium hover:border-linha2">
                 <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', ajustar && 'rotate-180')} />
-                Ajustar e renderizar de novo
+                Ajustar e gerar de novo
                 <span className="font-normal text-texto3">· mude ganchos, tempos ou enquadramento</span>
               </button>
               {ajustar && <div className="mt-4">{revisao}</div>}

@@ -151,12 +151,17 @@ export const api = {
   editarCorte: (lote: string, item: string, d: EdicaoBiblioteca) =>
     pedir<unknown>('PUT', `/api/cortes/${encodeURIComponent(lote)}/${encodeURIComponent(item)}`, d),
 
+  entrarClaude: () => pedir<{ ok: boolean }>('POST', '/api/claude/entrar'),
+  escolherPasta: () => pedir<{ caminho: string; videos: number }>('POST', '/api/escolher_pasta'),
+  reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
+  editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>
+    pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),
   limpeza: () => pedir<PreviaLimpeza>('GET', '/api/limpeza'),
   limpar: () => pedir<ResultadoLimpeza>('POST', '/api/limpeza'),
 
   /** Abre a pasta no Explorador de Arquivos do Windows (no PC onde o app roda). */
-  abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados', lote?: string) =>
-    pedir<{ ok: boolean; caminho: string }>('POST', '/api/abrir_pasta', lote ? { alvo, lote } : { alvo }),
+  abrirPasta: (alvo: 'prontos' | 'downloads' | 'dados' | 'arquivo', lote?: string, caminho?: string) =>
+    pedir<{ ok: boolean; caminho: string }>('POST', '/api/abrir_pasta', { alvo, ...(lote ? { lote } : {}), ...(caminho ? { caminho } : {}) }),
 
   downloads: () => pedir<Download[]>('GET', '/api/downloads'),
   baixar: (d: NovoDownload) => pedir<{ id: string }>('POST', '/api/downloads', d),

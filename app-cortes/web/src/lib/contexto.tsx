@@ -1,4 +1,5 @@
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
 import type { Atividade, Config, Sistema } from '../api/types'
@@ -26,6 +27,7 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
   const at = useDados(api.atividade, [], (d) => (d && d.trabalhos.length ? 2000 : 10000))
   const si = useDados(api.sistema, [], 60000)
   const cf = useDados(api.config, [], 120000)
+  useAvisosDeFim(at.dados)
   return (
     <AppCtx.Provider value={{
       atividade: at.dados, sistema: si.dados, config: cf.dados, semConexao: !!at.erro && !at.dados,
@@ -40,4 +42,45 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
 export function useHorarios(): string[] {
   const { config } = useApp()
   return config?.horarios?.length ? [...config.horarios].sort() : HORARIOS_PADRAO
+}
+
+const TITULO = 'Estúdio de Cortes'
+
+/** Avisa pelo Windows quando uma análise ou geração termina, e mostra o andamento no título da aba. */
+function useAvisosDeFim(atividade?: Atividade) {
+  const nav = useNavigate()
+  const antes = useRef<{ trabalhos: Atividade['trabalhos']; aguardando: number } | null>(null)
+
+  useEffect(() => {
+    if (!atividade) return
+    const ant = antes.current
+    antes.current = { trabalhos: atividade.trabalhos, aguardando: atividade.aguardando_revisao }
+    if (ant) {
+      const chave = (t: Atividade['trabalhos'][number]) => `${t.tipo}:${t.lote ?? t.titulo}`
+      const agora = new Set(atividade.trabalhos.map(chave))
+      for (const t of ant.trabalhos) {
+        if (agora.has(chave(t))) continue
+        if (t.tipo === 'analise' && atividade.aguardando_revisao > ant.aguardando) notificar('Pronto para revisar', t.titulo, t.lote)
+        if (t.tipo === 'renderizacao') notificar('Vídeos prontos', t.titulo, t.lote)
+      }
+    }
+    // título da aba
+    const rodando = atividade.trabalhos.filter((t) => t.tipo === 'analise' || t.tipo === 'renderizacao')
+    if (rodando.length) document.title = `(${Math.round(rodando[0].progresso * 100)}%) ${TITULO}`
+    else if (atividade.aguardando_revisao > 0) document.title = `● Revisar (${atividade.aguardando_revisao}) · ${TITULO}`
+    else document.title = TITULO
+  }, [atividade]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  function notificar(titulo: string, corpo: string, lote?: string) {
+    try {
+      if (!('Notification' in window) || Notification.permission !== 'granted') return
+      if (!document.hidden && document.hasFocus()) return
+      const n = new Notification(titulo, { body: corpo })
+      n.onclick = () => {
+        window.focus()
+        if (lote) nav(`/lotes/${encodeURIComponent(lote)}`)
+        n.close()
+      }
+    } catch { /* sem suporte a notificações */ }
+  }
 }

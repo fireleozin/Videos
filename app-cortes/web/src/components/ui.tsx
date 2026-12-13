@@ -9,7 +9,7 @@ import { useToast } from './Toast'
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
 const VAR: Record<Variante, string> = {
-  primario: 'bg-violeta text-white hover:bg-violeta-escuro shadow-[0_1px_0_#ffffff26_inset] disabled:bg-violeta/40',
+  primario: 'bg-violeta text-white hover:bg-violeta-escuro active:bg-[#5033D6] shadow-[0_1px_0_#ffffff26_inset] disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
   secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3',
   fantasma: 'text-texto2 hover:text-texto hover:bg-painel2',
   perigo: 'bg-vermelho/10 text-vermelho border border-vermelho/30 hover:bg-vermelho/20',
@@ -26,8 +26,8 @@ export function Botao({
       {...p}
       disabled={p.disabled || carregando}
       className={cx(
-        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-        VAR[variante], TAM[tam], className,
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] font-medium transition-[background-color,border-color,color,transform] duration-150 active:scale-[.97] disabled:cursor-not-allowed disabled:active:scale-100',
+        variante !== 'primario' && 'disabled:opacity-60', VAR[variante], TAM[tam], className,
       )}
     >
       {carregando ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : Icone ? <Icone className="h-4 w-4 shrink-0" strokeWidth={2} /> : null}
@@ -45,7 +45,7 @@ export function BotaoIcone({ icone: Icone, rotulo, className, ativo, ...p }:
       title={rotulo}
       {...p}
       className={cx(
-        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-texto2 transition-colors hover:bg-painel3 hover:text-texto disabled:opacity-40',
+        'inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-texto2 transition-[background-color,color,transform] duration-150 hover:bg-painel3 hover:text-texto active:scale-[.97] disabled:opacity-40',
         ativo && 'bg-violeta-fundo text-violeta-claro',
         className,
       )}
@@ -64,7 +64,7 @@ export function BotaoCopiar({ texto, rotulo, tam = 'sm', variante = 'secundario'
       tam={tam}
       variante={variante}
       icone={ok ? Check : Copy}
-      className={cx(ok && 'text-verde', className)}
+      className={cx(ok && '!border !border-verde/30 !bg-verde/15 !text-verde', className)}
       onClick={async () => {
         if (await copiar(texto)) {
           setOk(true)
@@ -72,7 +72,11 @@ export function BotaoCopiar({ texto, rotulo, tam = 'sm', variante = 'secundario'
         } else toast.erro('Não consegui copiar. Selecione o texto e use Ctrl+C.')
       }}
     >
-      {ok ? 'Copiado' : rotulo}
+      {/* os dois rótulos na mesma célula: a largura do botão não muda ao copiar */}
+      <span className="grid [&>span]:col-start-1 [&>span]:row-start-1">
+        <span className={cx(ok && 'invisible')}>{rotulo}</span>
+        <span className={cx(!ok && 'invisible')} aria-hidden={!ok}>Copiado</span>
+      </span>
     </Botao>
   )
 }
@@ -105,7 +109,7 @@ export function Pagina({ titulo, descricao, acoes, children, larga }:
       <div className="mb-6 flex items-end justify-between gap-6">
         <div className="min-w-0">
           <h1 className="text-[24px] font-semibold tracking-[-0.015em] text-texto">{titulo}</h1>
-          {descricao && <p className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-texto2">{descricao}</p>}
+          {descricao && <div className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-texto2">{descricao}</div>}
         </div>
         {acoes && <div className="flex shrink-0 items-center gap-2">{acoes}</div>}
       </div>
@@ -176,7 +180,7 @@ export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md',
           aria-checked={valor === o.valor}
           onClick={() => mudar(o.valor)}
           className={cx(
-            'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors',
+            'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[.97]',
             tam === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
             valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_#343748]' : 'text-texto2 hover:text-texto',
           )}
@@ -198,7 +202,7 @@ export function Ficha({ ativo, onClick, children, className, titulo }:
       aria-pressed={ativo}
       onClick={onClick}
       className={cx(
-        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+        'inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-[background-color,border-color,color,transform] duration-150 active:scale-[.97]',
         ativo ? 'border-violeta bg-violeta-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto',
         className,
       )}
@@ -234,7 +238,7 @@ export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', ro
         type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
         onChange={(e) => mudar(Number(e.target.value))}
         className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-painel3 accent-violeta"
-        style={{ background: `linear-gradient(90deg,#7C5CFF ${pct}%,#22232E ${pct}%)` }}
+        style={{ background: `linear-gradient(90deg,#6D4DF2 ${pct}%,#22232E ${pct}%)` }}
       />
     </div>
   )
@@ -262,7 +266,7 @@ export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo 
     cinza: 'bg-painel3 text-texto2 border-linha2',
     violeta: 'bg-violeta-fundo text-violeta-claro border-violeta/30',
     verde: 'bg-verde/10 text-verde border-verde/25',
-    amarelo: 'bg-faixa/10 text-faixa border-faixa/30',
+    amarelo: 'bg-atencao/10 text-atencao border-atencao/30',
     vermelho: 'bg-vermelho/10 text-vermelho border-vermelho/30',
   }[cor]
   return (
@@ -284,7 +288,7 @@ export function Barra({ valor, className, cor = 'bg-violeta', indeterminada }:
 }
 
 export function corNota(n: number) {
-  return n >= 75 ? '#34D399' : n >= 55 ? '#FFC233' : '#717389'
+  return n >= 75 ? '#34D399' : n >= 55 ? '#F59E0B' : '#8E90A6'
 }
 
 export function AnelNota({ nota, tam = 44, titulo }: { nota: number; tam?: number; titulo?: string }) {
@@ -323,7 +327,7 @@ export function Aviso({ tipo = 'info', titulo, children, icone: Icone, className
   { tipo?: 'info' | 'alerta' | 'erro' | 'ok'; titulo?: ReactNode; children?: ReactNode; icone?: LucideIcon; className?: string; acao?: ReactNode }) {
   const c = {
     info: 'border-violeta/25 bg-violeta/[0.07] text-violeta-claro',
-    alerta: 'border-faixa/25 bg-faixa/[0.07] text-faixa',
+    alerta: 'border-atencao/25 bg-atencao/[0.07] text-atencao',
     erro: 'border-vermelho/30 bg-vermelho/[0.07] text-vermelho',
     ok: 'border-verde/25 bg-verde/[0.07] text-verde',
   }[tipo]
@@ -347,21 +351,22 @@ export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', 
     if (!aberto) return
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && fechar()
     document.addEventListener('keydown', esc)
-    ref.current?.focus()
+    // foca a janela, a não ser que um botão dela já tenha o foco (autoFocus)
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus()
     return () => document.removeEventListener('keydown', esc)
   }, [aberto, fechar])
   if (!aberto) return null
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-[2px]" onMouseDown={fechar}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}
-        className={cx('w-full animate-entra rounded-2xl border border-linha2 bg-painel shadow-flutua outline-none', largura)}>
+        className={cx('flex max-h-[calc(100dvh-48px)] w-full animate-entra flex-col rounded-2xl border border-linha2 bg-painel shadow-flutua outline-none', largura)}>
         {titulo && (
-          <div className="flex items-center justify-between gap-4 border-b border-linha px-5 py-3.5">
+          <div className="flex shrink-0 items-center justify-between gap-4 border-b border-linha px-5 py-3.5">
             <h3 className="text-[15px] font-semibold">{titulo}</h3>
             <BotaoIcone icone={X} rotulo="Fechar" onClick={fechar} />
           </div>
         )}
-        <div className={semPadding ? '' : 'p-5'}>{children}</div>
+        <div className={cx('min-h-0 overflow-auto', !semPadding && 'p-5')}>{children}</div>
       </div>
     </div>,
     document.body,
@@ -393,8 +398,8 @@ export function ProvedorConfirmacao({ children }: { children: ReactNode }) {
             <h3 className="text-[16px] font-semibold">{pedido.titulo}</h3>
             {pedido.texto && <div className="mt-2 text-[14px] leading-6 text-texto2">{pedido.texto}</div>}
             <div className="mt-6 flex justify-end gap-2">
-              <Botao variante="fantasma" onClick={() => fim(false)}>Cancelar</Botao>
-              <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus>
+              <Botao variante="fantasma" onClick={() => fim(false)} autoFocus={!!pedido.perigo}>Cancelar</Botao>
+              <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus={!pedido.perigo}>
                 {pedido.confirmar || 'Confirmar'}
               </Botao>
             </div>

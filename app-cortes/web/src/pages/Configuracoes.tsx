@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, ExternalLink, KeyRound, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { Check, ExternalLink, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Config } from '../api/types'
-import { OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
+import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
@@ -199,7 +199,7 @@ export default function Configuracoes() {
                       ativo ? 'border-violeta bg-violeta/[0.08] shadow-[0_0_0_1px_#7C5CFF]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     <o.icone className="h-5 w-5 text-violeta-claro" />
                     <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
-                    <span className={cx('mt-1 rounded px-1.5 text-[11px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo}</span>
+                    <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-verde/10 text-verde' : 'bg-painel3 text-texto2')}>{o.selo}</span>
                     <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
                     {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-violeta"><Check className="h-3 w-3 text-white" strokeWidth={3} /></span>}
                   </button>
@@ -213,21 +213,15 @@ export default function Configuracoes() {
             </div>
 
             {c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado) && (
-              <Aviso icone={Terminal} titulo={sistema.claude.claude_code_instalado ? 'Como entrar no Claude Code' : 'Como instalar o Claude Code'} className="mt-3">
-                {sistema.claude.claude_code_instalado ? (
-                  <ol className="mt-1 list-decimal space-y-1 pl-4">
-                    <li>Abra o Prompt de Comando do Windows e digite <code className="rounded bg-painel3 px-1">claude</code>.</li>
-                    <li>Escolha entrar com a conta do Claude (a mesma da assinatura) e confirme no navegador.</li>
-                    <li>Volte aqui e clique em “Verificar de novo”.</li>
-                  </ol>
-                ) : (
-                  <ol className="mt-1 list-decimal space-y-1 pl-4">
-                    <li>Siga o guia de instalação no arquivo LEIAME.md, na pasta D:\CortesApp.</li>
-                    <li>Abra o Claude Code uma vez e entre com a conta da assinatura.</li>
-                    <li>Volte aqui e clique em “Verificar de novo”.</li>
-                  </ol>
-                )}
-              </Aviso>
+              sistema.claude.claude_code_instalado ? (
+                <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-3" acao={<BotaoEntrarClaude />}>
+                  Abre uma janela preta. Entre com a conta da assinatura, confirme no navegador e volte aqui: esta tela fica verde sozinha.
+                </Aviso>
+              ) : (
+                <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-3">
+                  Rode o instalar.bat de novo, na pasta D:\CortesApp.
+                </Aviso>
+              )
             )}
 
             {c.acesso_claude === 'api' && (
@@ -301,7 +295,12 @@ export default function Configuracoes() {
             </div>
             <div className="mt-4 grid grid-cols-2 gap-x-8 border-t border-linha pt-2">
               <Interruptor ligado={c.tirar_pausas} mudar={(v) => set('tirar_pausas', v)} rotulo="Tirar pausas" descricao="Cortes secos; risadas e reações ficam." />
-              <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
+              <div>
+                <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
+                {c.limpar_audio && sistema && (sistema.limpeza_voz
+                  ? <p className="-mt-1 pb-2 text-[12px] text-verde">Limpeza da voz: DeepFilterNet ativo</p>
+                  : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">DeepFilterNet não instalado: usando o filtro simples. Rode o instalar.bat de novo para ativar.</p>)}
+              </div>
               <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
               <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
               <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
@@ -319,7 +318,7 @@ export default function Configuracoes() {
                 onBlur={(e) => set('limpeza_dias', Math.min(60, Math.max(1, Number(e.target.value) || 3)))} />
               <span className="text-texto2">{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
             </div>
-            <p className="mt-2 text-[12px] leading-[18px] text-faixa">Depois da limpeza, o lote não pode mais ser renderizado de novo (os vídeos prontos continuam).</p>
+            <p className="mt-2 text-[12px] leading-[18px] text-atencao">Depois da limpeza, o lote não pode mais ser gerado de novo (os vídeos prontos continuam).</p>
             <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-linha pt-4">
               <Botao icone={Trash2} carregando={limpando} onClick={liberar} disabled={!limpeza || limpeza.liberaria_gb < 0.01}>
                 {limpeza ? (limpeza.liberaria_gb >= 0.01 ? `Liberar espaço agora (${gb(limpeza.liberaria_gb)})` : 'Nada para liberar agora') : 'Liberar espaço agora'}

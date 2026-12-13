@@ -25,6 +25,8 @@ export interface Sistema {
   armazenamento: Disco[]
   ocupado_gb_dados: number
   claude: EstadoClaude
+  /** DeepFilterNet instalado (limpeza da voz de verdade). */
+  limpeza_voz?: boolean
   /** EXTRA: disco onde o app guarda tudo (Regra 0: nunca o C:). Padrão "D:". */
   disco_app?: string
   /** EXTRA: pasta de dados do app, ex. "D:\\CortesApp\\dados". */
@@ -200,6 +202,7 @@ export interface LoteResumo {
   miniatura_url: string | null
   /** Segundos que faltam (estimativa) ou null. */
   eta_s?: number | null
+  postar_em?: string | null
 }
 
 export interface NovoLote {
@@ -267,6 +270,8 @@ export interface Corte {
   critica: Critica | null
   previa_url: string | null
   previa_estado: EstadoPrevia
+  /** Sugestão extra: fica fora dos horários até ser usada no lugar de outro corte. */
+  reserva?: boolean
   /** Marcado como longo, mas abaixo do mínimo de conteúdo (64 s). */
   alerta_longo?: boolean
   /** Emojis de reação: momento no vídeo original e nome do emoji (ex.: "risada"). */
@@ -349,6 +354,10 @@ export interface Lote {
   aviso?: string | null
   /** A limpeza automática já apagou os vídeos originais: não dá mais para renderizar nem gerar prévias. */
   originais_apagados?: boolean
+  /** Os vídeos vieram de um cartão de memória e já foram copiados para o disco do app. */
+  copiado_do_cartao?: boolean | number
+  /** Dia em que os vídeos vão ao ar ("AAAA-MM-DD"). */
+  postar_em?: string | null
 }
 
 export interface LinhaDoTempo {
@@ -385,6 +394,8 @@ export interface CorteBiblioteca {
   modo?: Modo
   /** EXTRA: nome do lote de origem (mostrado no cartão). */
   lote_nome?: string
+  /** EXTRA: quem escolheu o texto ("heuristica" = sem IA). */
+  avaliador?: Avaliador
 }
 
 export interface EdicaoBiblioteca {

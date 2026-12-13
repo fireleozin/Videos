@@ -54,6 +54,7 @@ const sistema: Sistema = {
   claude: { modo: 'assinatura', claude_code_instalado: true, claude_code_logado: true, tem_chave: false },
   disco_app: 'D:',
   pasta_dados: 'D:\\CortesApp\\dados',
+  limpeza_voz: true,
 }
 
 // ?claude=sem (Claude Code não instalado) ou ?claude=sem_login, para ver os avisos da tela.
@@ -231,6 +232,35 @@ function cortesSexta(): Corte[] {
   ]
 }
 
+/** Sexta: os 5 cortes + 2 reservas (sugestões extras, fora dos horários). */
+function cortesSextaComReservas(): Corte[] {
+  const base = cortesSexta()
+  const c5 = base.find((c) => c.id === 'C5')
+  if (c5) c5.horario = ''
+  return [
+    ...base,
+    corte({
+      id: 'C6', forca: 71, longo: true, horario: '', aprovado: false, reserva: true,
+      titulo_gancho: 'O passageiro que pagou em moedas de 1 real',
+      ganchos_alternativos: ['Ele trouxe um saco de moedas'],
+      descricao: 'Corrida de R$ 23 paga inteirinha em moedas. Contei uma por uma 🪙',
+      motivo: 'Situação engraçada com boa reação; passa de 1 minuto sem enrolar.',
+      nota_gancho: 78, nota_arco: 70, nota_emocao: 74, nota_autonomia: 80,
+      trechos: [tr('V3', 10.0, 84.0)], etiquetas: ['Risadas · pico de áudio'],
+      critica: { veredito: 'aprovar', nota: 72, problemas: [] },
+    }),
+    corte({
+      id: 'C7', forca: 58, horario: '', aprovado: false, reserva: true,
+      titulo_gancho: 'Quando o passageiro pede pra trocar a música',
+      descricao: 'Toda corrida tem um DJ 🎧',
+      motivo: 'Curto e direto, mas a piada depende do final.',
+      nota_gancho: 64, nota_arco: 55, nota_emocao: 60, nota_autonomia: 58,
+      trechos: [tr('V4', 120.0, 151.0)], etiquetas: ['Densidade de fala'],
+      critica: { veredito: 'aprovar', nota: 60, problemas: [] },
+    }),
+  ]
+}
+
 function edicaoVlog(): Edicao {
   const caps: [string, [number, number][]][] = [
     ['Abertura', [[12, 41]]],
@@ -300,8 +330,9 @@ const lotes: LoteMock[] = [
   {
     id: '2026-12-13_101500_corridas_sexta', nome: 'Corridas de sexta à noite', criado: AGORA - 2 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
-    log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
+    log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSextaComReservas() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
+    copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude',
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
@@ -441,7 +472,7 @@ function resumo(l: LoteMock): LoteResumo {
     id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
     mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
     n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
-    miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null,
+    miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null, postar_em: l.postar_em ?? null,
   }
 }
 
@@ -505,9 +536,9 @@ function biblioteca(): CorteBiblioteca[] {
       lista.push({
         lote: l.id, item_id: p.item_id, titulo: p.titulo, url: p.url, miniatura_url: p.miniatura_url ?? null,
         duracao: p.duracao, formato: l.formato, criado: l.criado, horario: p.horario, postado: p.postado,
-        postado_em: p.postado_em, dia: diaLocal(l.criado),
+        postado_em: p.postado_em, dia: l.postar_em || diaLocal(l.criado),
         descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
-        nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome,
+        nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome, avaliador: l.avaliador,
       })
   lista.push({
     lote: '2026-12-01_080000_vlog_novembro', item_id: 'E1', titulo: 'Rodei 300 km num dia só: valeu a pena?',
@@ -683,11 +714,18 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       id, nome: n.nome || `${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][agora.getDay()]} ${agora.toLocaleDateString('pt-BR').slice(0, 5)} · ${n.modo === 'edicao' ? 'Edição' : 'Corte'} · ${n.caminhos.length + n.links.length} vídeos`, criado: Date.now() / 1000, modo: n.modo,
       formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
       videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
+      postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)),
     })
     return { id }
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)$/))) {
     const l = achar(r[1])
+    if (metodo === 'PUT') {
+      const d = corpo as { nome?: string; postar_em?: string }
+      if (d.nome) l.nome = d.nome
+      if (d.postar_em) l.postar_em = d.postar_em
+      return resumo(l)
+    }
     if (metodo === 'DELETE') {
       lotes.splice(lotes.indexOf(l), 1)
       return null
@@ -728,6 +766,17 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     l.eta_s = 240
     l.mensagem = 'Preparando a renderização'
     return null
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/reagendar$/))) {
+    const l = achar(r[1])
+    if (l.plano?.modo !== 'cortes') throw new ErroApi(400, 'Só lotes de cortes têm horários.')
+    // os mais fortes (e os longos) vão para os últimos horários do dia
+    const hs = [...config.horarios].sort()
+    const marcados = l.plano.cortes.filter((c) => c.aprovado).sort((a, b) => (Number(a.longo) - Number(b.longo)) || a.forca - b.forca)
+    l.plano.cortes.forEach((c) => { if (!c.aprovado) c.horario = '' })
+    marcados.forEach((c, i) => { c.horario = hs[Math.max(0, hs.length - marcados.length + i)] ?? '' })
+    l.plano.cortes.sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+    return { ok: true, plano: structuredClone(l.plano) }
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/reanalisar$/))) {
     const l = achar(r[1])
@@ -781,6 +830,14 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return null
   }
 
+  if (rota === '/api/claude/entrar') {
+    setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
+    return { ok: true }
+  }
+  if (rota === '/api/escolher_pasta') {
+    await espera(500)
+    return { caminho: 'D:\\Videos\\Danilo\\gopro_sabado', videos: 6 }
+  }
   if (rota === '/api/limpeza') {
     if (metodo === 'POST') {
       const liberado = lixoGb

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, ImagePlus, Loader2, RotateCcw, Save, Undo2 } from 'lucide-react'
+import { AlertTriangle, Check, ImagePlus, Loader2, RotateCcw, Save, Undo2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Aparencia, Enquadramento } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Botao, Cartao, Cor, Deslizante, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { Aviso, Botao, Cartao, Cor, Deslizante, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
@@ -29,6 +29,8 @@ export default function AparenciaPagina() {
   useEffect(() => { if (salva && !a) setA(structuredClone(salva)) }, [salva, a])
   const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
+  const provisoria = !!a && ((a.identidade.mostrar && (/^seu canal$/i.test(a.identidade.nome.trim()) || /^@seucanal$/i.test(a.identidade.arroba.trim())))
+    || (a.marca_dagua.mostrar && /^seu canal$/i.test(a.marca_dagua.texto.trim())))
   // Celular da prévia cabe na altura da janela (em 1280×800 o de 290 px cortava embaixo).
   const [alturaJanela, setAlturaJanela] = useState(() => window.innerHeight)
   useEffect(() => {
@@ -66,7 +68,7 @@ export default function AparenciaPagina() {
   }
 
   return (
-    <Pagina larga titulo="Aparência dos cortes" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e a renderização."
+    <Pagina larga titulo="Aparência dos cortes" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
       acoes={<>
         <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => salva && setA(structuredClone(salva))}>Desfazer</Botao>
         <Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>
@@ -85,8 +87,8 @@ export default function AparenciaPagina() {
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-violeta bg-violeta/[0.08]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
-                      <span className="rounded px-1.5 text-[10px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
-                      <span className="text-[11px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
+                      <span className="rounded px-1.5 text-[12px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
+                      <span className="text-[12px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>
                       </span>
                       {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violeta"><Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} /></span>}
@@ -100,6 +102,11 @@ export default function AparenciaPagina() {
           </Cartao>
 
           {/* controles */}
+          {provisoria && (
+            <Aviso tipo="alerta" icone={AlertTriangle}>
+              O nome do canal ainda é o provisório. Defina o nome e o @ antes de ligar a identidade no vídeo.
+            </Aviso>
+          )}
           <Cartao className="p-5">
             <Segmentado valor={aba} mudar={setAba} className="mb-5" opcoes={[
               { valor: 'titulo', rotulo: 'Título' }, { valor: 'legenda', rotulo: 'Legenda' },
@@ -204,7 +211,7 @@ export default function AparenciaPagina() {
         <Cartao className="sticky top-6 h-fit p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
-            {mudou && <span className="text-[12px] text-faixa">Não salvo</span>}
+            {mudou && <span className="text-[12px] text-atencao">Não salvo</span>}
           </div>
           <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },

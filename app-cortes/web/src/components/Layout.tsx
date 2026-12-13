@@ -43,7 +43,7 @@ function Item({ para, icone: Icone, rotulo, contador, alerta }:
           <Icone className={cx('h-[17px] w-[17px] shrink-0', isActive ? 'text-violeta-claro' : 'text-texto3 group-hover:text-texto2')} strokeWidth={1.9} />
           <span className="flex-1 truncate">{rotulo}</span>
           {!!contador && (
-            <span className={cx('num min-w-[22px] rounded-full px-1.5 text-center text-[11px] font-semibold leading-5',
+            <span className={cx('num min-w-[22px] rounded-full px-1.5 text-center text-[12px] font-semibold leading-5',
               alerta ? 'bg-violeta text-white' : 'bg-painel3 text-texto2')}>{contador}</span>
           )}
         </>
@@ -55,7 +55,7 @@ function Item({ para, icone: Icone, rotulo, contador, alerta }:
 function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
     <div className="mt-5">
-      <div className="mb-1.5 px-2.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-texto3">{titulo}</div>
+      <div className="mb-1.5 px-2.5 text-[12px] font-semibold text-texto3">{titulo}</div>
       <div className="space-y-0.5">{children}</div>
     </div>
   )
@@ -83,11 +83,11 @@ function Armazenamento() {
             <span className="num text-texto2">{gb(principal.livre_gb)} livres</span>
           </div>
           <Barra valor={1 - principal.livre_gb / principal.total_gb}
-            cor={principal.livre_gb < 20 ? 'bg-vermelho' : principal.livre_gb / principal.total_gb < 0.15 ? 'bg-faixa' : 'bg-violeta/80'} className="h-1" />
+            cor={principal.livre_gb < 20 ? 'bg-vermelho' : principal.livre_gb / principal.total_gb < 0.15 ? 'bg-atencao' : 'bg-violeta/80'} className="h-1" />
         </div>
       )}
       {sistema && (
-        <div className="mt-2 text-[11px] leading-4 text-texto3">
+        <div className="mt-2 text-[12px] leading-4 text-texto3">
           <div className="num">Vídeos do app: {gb(sistema.ocupado_gb_dados)}</div>
           <div className="-mx-1 mt-1 flex items-center justify-between">
           <button type="button" className="rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto" disabled={limpando}
@@ -110,7 +110,7 @@ function Armazenamento() {
         </div>
       )}
       {outros.filter((d) => /^[a-z]:/i.test(d.nome)).map((d) => (
-        <div key={d.nome} className="num mt-1 flex justify-between text-[11px] text-texto3/70" title="O app não grava nada neste disco">
+        <div key={d.nome} className="num mt-1 flex justify-between text-[12px] text-texto3" title="O app não grava nada neste disco">
           <span>{rotuloDisco(d.nome)} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
         </div>
       ))}
@@ -125,7 +125,7 @@ function BarraLateral() {
   return (
     <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4">
       <Link to="/estudio" className="flex items-center gap-2.5 px-1.5">
-        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-violeta shadow-[0_6px_20px_-6px_#7C5CFF]">
+        <span className="flex h-9 w-9 items-center justify-center rounded-[10px] bg-violeta shadow-[inset_0_1px_0_#ffffff26]">
           <svg viewBox="0 0 32 32" className="h-5 w-5"><path d="M10 6v20M22 6v20" stroke="#fff" strokeWidth="3" strokeLinecap="round" /><path d="M16 7v3.5M16 14.5v3.5M16 22v3" stroke="#FFE14D" strokeWidth="3" strokeLinecap="round" /></svg>
         </span>
         <span className="leading-tight">
@@ -136,11 +136,11 @@ function BarraLateral() {
 
       <button
         onClick={() => nav('/estudio')}
-        className="mt-5 flex h-11 items-center gap-2 rounded-xl bg-violeta px-3.5 text-[15px] font-semibold text-white shadow-[0_8px_24px_-10px_#7C5CFF,inset_0_1px_0_#ffffff30] transition-colors hover:bg-violeta-escuro"
+        className="mt-5 flex h-11 items-center gap-2 rounded-xl bg-violeta px-3.5 text-[15px] font-semibold text-white shadow-[inset_0_1px_0_#ffffff26] transition-[background-color,transform] duration-150 hover:bg-violeta-escuro active:scale-[.97] active:bg-[#5033D6]"
       >
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
         <span className="flex-1 text-left">Novo</span>
-        <kbd className="rounded-md bg-white/15 px-1.5 text-[11px] font-medium leading-5">N</kbd>
+        <kbd className="rounded-md bg-white/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
       </button>
 
       <nav className="-mx-1 mt-1 flex-1 overflow-y-auto px-1" aria-label="Navegação principal">
@@ -164,7 +164,7 @@ function BarraLateral() {
       </nav>
 
       <Armazenamento />
-      <div className="mt-2.5 px-1 text-[11px] text-texto3">
+      <div className="mt-2.5 px-1 text-[12px] text-texto3">
         {sistema ? `v${sistema.versao} · ` : ''}Tudo processado no seu PC
       </div>
     </aside>
@@ -173,11 +173,11 @@ function BarraLateral() {
 
 // ------------------------------------------------------------------ cabeçalho
 const NOME_TRABALHO: Record<Trabalho['tipo'], string> = {
-  analise: 'Analisando', renderizacao: 'Renderizando', previa: 'Gerando prévia', download: 'Baixando', referencia: 'Estudando referência',
+  analise: 'Analisando', renderizacao: 'Gerando vídeos', previa: 'Gerando prévia', download: 'Baixando', referencia: 'Estudando referência',
 }
 
 function rotuloTrabalho(t: Trabalho) {
-  if (t.tipo === 'renderizacao' && t.total) return `Renderizando ${t.atual ?? 1} de ${t.total}`
+  if (t.tipo === 'renderizacao' && t.total) return `Gerando vídeo ${t.atual ?? 1} de ${t.total}`
   return NOME_TRABALHO[t.tipo]
 }
 
@@ -199,7 +199,7 @@ function ChipAtividade() {
         <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
         <Barra valor={principal.progresso} className="w-20" />
         <span className="num w-8 text-right text-texto2">{pct}%</span>
-        {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[11px] leading-5 text-texto2">+{lista.length - 1} {lista.length - 1 === 1 ? 'outro' : 'outros'}</span>}
+        {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[12px] leading-5 text-texto2">+{lista.length - 1} {lista.length - 1 === 1 ? 'outro' : 'outros'}</span>}
       </button>
       {aberto && (
         <div className="absolute right-0 top-11 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
@@ -247,8 +247,8 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-2.5">
-        {MOCK && <span className="rounded-full border border-faixa/30 bg-faixa/10 px-2.5 py-1 text-[12px] font-medium text-faixa">Dados de exemplo</span>}
-        {sistema?.simulacao && <span className="rounded-full border border-faixa/30 bg-faixa/10 px-2.5 py-1 text-[12px] font-medium text-faixa" title="O motor está em modo de simulação: nada é renderizado de verdade.">Simulação</span>}
+        {MOCK && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
+        {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O motor está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         {semConexao && (
           <span className="flex items-center gap-1.5 rounded-full border border-vermelho/30 bg-vermelho/10 px-2.5 py-1 text-[12px] font-medium text-vermelho">
             <Unplug className="h-3.5 w-3.5" /> Motor desligado

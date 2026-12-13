@@ -95,7 +95,7 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
           {/* faixas dos cortes (fundo) */}
           {faixas.map((f) => (
             <rect key={`bg-${f.chave}-${f.inicio}`} x={x(f.inicio)} y={20} width={Math.max(2, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8}
-              fill={f.cor ?? '#7C5CFF'} opacity={f.apagada ? 0.06 : f.selecionada ? 0.3 : 0.14} />
+              fill={f.cor ?? '#7C5CFF'} opacity={f.apagada ? 0.06 : f.cor ? 0.35 : f.selecionada ? 0.3 : 0.14} />
           ))}
           {/* barras de intensidade */}
           {dados.barras.map((v, i) => {
@@ -117,14 +117,14 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
           {marcas.map((t) => (
             <g key={t}>
               <line x1={x(t)} x2={x(t)} y1={112} y2={116} stroke="#343748" />
-              {x(t) < W - 36 && <text x={x(t) + 3} y={127} fill="#717389" fontSize={10} className="num">{mmss(t)}</text>}
+              {x(t) < W - 36 && <text x={x(t) + 3} y={127} fill="#8E90A6" fontSize={11} className="num">{mmss(t)}</text>}
             </g>
           ))}
           {/* rótulos dos cortes (horário; clicáveis) */}
           {faixas.filter((f, i) => (!f.apagada || f.selecionada) && faixas.findIndex((g) => g.chave === f.chave) === i).map((f) => (
             <g key={`lb-${f.chave}-${f.inicio}`} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); aoEscolher?.(f.chave); aoBuscar(f.inicio) }}>
               <rect x={x(f.inicio)} y={3} width={Math.max(10 + f.rotulo.length * 6.4, x(f.fim) - x(f.inicio))} height={15} rx={4}
-                fill={f.cor ?? '#7C5CFF'} opacity={f.selecionada ? 1 : 0.75} />
+                fill={f.cor ?? '#7C5CFF'} opacity={f.cor || f.selecionada ? 1 : 0.75} />
               <text x={x(f.inicio) + 5} y={14} fill="#fff" fontSize={10} fontWeight={700}>{f.rotulo}</text>
               <rect x={x(f.inicio)} y={20} width={Math.max(4, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8} fill="transparent" />
             </g>
@@ -134,9 +134,9 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
           <circle cx={x(atual)} cy={2} r={3} fill="#fff" />
         </svg>
       </div>
-      <div className={cx('mt-1.5 flex justify-between text-[12px] text-texto3')}>
-        <span>{dica}</span>
-        <span className="num">{mmss(atual)} / {mmss(dur)}</span>
+      <div className={cx('mt-1.5 flex justify-between gap-3 text-[12px] text-texto3')}>
+        <span className="min-w-0">{dica}</span>
+        <span className="num shrink-0 whitespace-nowrap">{mmss(atual)} / {mmss(dur)}</span>
       </div>
     </div>
   )
