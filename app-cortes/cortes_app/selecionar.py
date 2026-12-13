@@ -1,5 +1,6 @@
 """Escolha dos momentos (cortes) e roteiro de edição (vídeo longo) com o Claude, e o crítico editorial."""
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -87,6 +88,11 @@ Escolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts)
 - "trechos": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,
   mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.
 - O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.
+- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,
+  a conclusão, a piada, a reação). Nunca termine em "e…", "mas", "aí", num número pela metade ou no meio do
+  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a
+  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da
+  última palavra, para não engolir a sílaba final.
 - "titulo_gancho": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). "ganchos_alternativos": mais 2 opções.
 - "descricao": legenda do post no estilo do canal (sem hashtags). "motivo": 1 frase para a revisão humana.
 - Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e
@@ -384,6 +390,9 @@ def montar_transcricoes(videos: list) -> str:
         if not linhas:
             partes.append("(sem fala: cenas de estrada/ambiente)")
         partes += [l for _, l in sorted(linhas)]
+        ult = tr["palavras"][-1] if tr.get("palavras") else None
+        if ult and tr["duracao"] - ult[1] < 0.6 and not str(ult[2]).rstrip().endswith((".", "!", "?", "…")):
+            partes.append(f"[{tr['duracao']:.0f}] (FIM DO ARQUIVO no meio da fala: a gravação parou aqui)")
         partes.append("")
     return "\n".join(partes)
 
@@ -426,9 +435,24 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     return {a["id"]: a for a in res["avaliacoes"]}
 
 
+# palavras que não fecham uma ideia: um corte não termina nelas ("…o comfort, aqui e…")
+_PENDURADAS = {"e", "mas", "aí", "ai", "então", "entao", "que", "porque", "pra", "pro", "de", "do", "da", "o", "a",
+               "os", "as", "um", "uma", "no", "na", "com", "se", "tipo", "só", "ou", "quando", "isso", "foi", "é"}
+_FIM_FRASE = (".", "!", "?", "…")
+
+
+def _limpa(p: str) -> str:
+    return re.sub(r"[^\wÀ-ú]", "", str(p)).lower()
+
+
 def ajustar_as_palavras(trechos: list, videos: list) -> list:
-    """Ajusta início/fim para não cortar palavras pela metade. Só ESTENDE: nunca encurta o fim
-    (depois da última palavra pode vir a risada ou a reação, que é o melhor do corte)."""
+    """Encaixa início e fim de cada trecho na fala, para não engolir sílabas nem terminar no meio da ideia:
+    - o Whisper marca o fim da palavra um pouco antes da hora: o fim ganha um respiro de ~0,35 s depois da última
+      palavra (sem invadir a próxima) e o começo ~0,15 s antes da primeira;
+    - começou no meio da frase (a palavra anterior está colada): recua até o começo da frase (até 4 s);
+    - terminou no meio da frase (a próxima palavra vem colada): avança até o fim da frase (até 5 s);
+    - terminou numa palavra solta ("e…", "mas", "foi"): volta para a palavra anterior.
+    Nunca corta a reação/risada que vem depois da fala (só estende o fim, ou recua uma palavra pendurada)."""
     por_id = {v["id"]: v for v in videos}
     out = []
     for t in trechos:
@@ -439,21 +463,51 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
         a, b = max(0.0, float(t["inicio"])), min(dur, float(t["fim"]))
         if b <= a:
             continue
-        palavras = v["transcricao"]["palavras"]
-        # palavra cortada no início: recua até o começo dela
-        for w in palavras:
-            if w[0] < a < w[1]:
-                a = max(0.0, w[0] - 0.12)
-                break
-        else:
-            antes = [w for w in palavras if a - 0.35 <= w[0] < a]   # começou logo antes
-            if antes:
-                a = max(0.0, antes[0][0] - 0.12)
-        # palavra cortada no fim: avança até o fim dela (+ respiro)
-        for w in palavras:
-            if w[0] < b < w[1]:
-                b = min(dur, w[1] + 0.25)
-                break
+        P = v["transcricao"]["palavras"]
+        if not P:
+            out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
+            continue
+        # ---- começo
+        k = next((n for n, w in enumerate(P) if w[1] > a), None)          # primeira palavra que toca o trecho
+        if k is not None and P[k][0] < b:
+            if P[k][0] < a:                                              # cortada no meio: começa nela
+                a = P[k][0]
+            for _ in range(12):                                          # frase começou antes: recua
+                if k == 0 or a - P[k][0] > 4.0:
+                    break
+                ant = P[k - 1]
+                if P[k][0] - ant[1] > 0.35 or str(ant[2]).rstrip().endswith(_FIM_FRASE):
+                    break
+                k -= 1
+            a = P[k][0]
+            limite_ini = P[k - 1][1] + 0.05 if k > 0 else 0.0
+            a = max(limite_ini, a - 0.15, 0.0)
+        # ---- fim
+        m = max((n for n, w in enumerate(P) if w[0] < b), default=None)   # última palavra que começa no trecho
+        if m is not None and P[m][1] > a:
+            fim_orig = b
+            for _ in range(15):                                          # frase continua: avança
+                prox = P[m + 1] if m + 1 < len(P) else None
+                if (prox is None or str(P[m][2]).rstrip().endswith(_FIM_FRASE) or prox[0] - P[m][1] > 0.6
+                        or prox[1] - fim_orig > 5.0):
+                    break
+                m += 1
+            recuou = False
+            while m > 0 and _limpa(P[m][2]) in _PENDURADAS and P[m - 1][1] - a > 3.0:   # não termina em "e…", "mas"
+                m -= 1
+                recuou = True
+            # o arquivo acaba no meio da frase (a GoPro parou de gravar): volta para a última frase completa,
+            # se ela estiver no último quarto do trecho
+            if m + 1 >= len(P) and dur - P[m][1] < 0.6 and not str(P[m][2]).rstrip().endswith(_FIM_FRASE):
+                n = m
+                while n > 0 and not str(P[n][2]).rstrip().endswith(_FIM_FRASE):
+                    n -= 1
+                if n > 0 and P[n][1] - a >= 0.75 * (P[m][1] - a):
+                    m, recuou = n, True
+            prox_ini = P[m + 1][0] - 0.08 if m + 1 < len(P) else dur
+            fim_fala = min(dur, P[m][1] + 0.35, max(prox_ini, P[m][1]))
+            # sem recuo, o que vinha depois da fala dentro do trecho (risada, reação) continua
+            b = fim_fala if recuou else min(max(b, fim_fala), max(prox_ini, fim_fala), dur)
         if b - a >= 0.8:
             out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
     return out

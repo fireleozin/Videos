@@ -311,9 +311,9 @@ function AvisoAtualizacao() {
       <Download className="h-4 w-4 text-primario-claro" />
       Versão {nova} disponível.
       <Link to="/configuracoes#atualizacoes" className="font-medium text-primario-claro underline-offset-2 hover:underline">Ver o que mudou e atualizar</Link>
-      <button type="button" className="ml-2 rounded px-1.5 text-[12px] text-texto3 hover:text-texto"
+      <button type="button" className="ml-3 rounded-md border border-linha2 bg-painel2 px-2.5 py-0.5 text-[12px] font-medium text-texto2 transition-colors hover:border-texto3 hover:bg-painel3 hover:text-texto"
         onClick={() => { try { localStorage.setItem('atualizacao-dispensada', nova) } catch { /* sem armazenamento */ } setNova(null) }}>
-        Depois
+        Lembrar depois
       </button>
     </div>
   )

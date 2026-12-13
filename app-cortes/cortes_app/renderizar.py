@@ -895,7 +895,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         final_total = T + D
         vmap, amap = "[vout]", "[aout]"
     else:
-        vmap, amap = "[vleg]", "[anorm]"
+        # final sem "clique": o áudio some suave nos últimos 0,25 s (o corte já termina depois da última palavra)
+        filtros.append(f"[anorm]afade=t=out:st={max(total - 0.25, 0):.3f}:d=0.25[afimsuave]")
+        vmap, amap = "[vleg]", "[afimsuave]"
 
     # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------
     mist = efeitos.Mistura(final_total)
