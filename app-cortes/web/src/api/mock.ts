@@ -683,7 +683,9 @@ const referencias: Referencia[] = [
       { titulo: 'A corrida que virou mudança', duracao_total_s: 71, cortes_por_minuto: 21, palavras_por_minuto: 170 },
       { titulo: 'Ela pediu pra eu fingir ser o namorado', duracao_total_s: 46, cortes_por_minuto: 27, palavras_por_minuto: 195 },
     ],
-    status: { etapa: 'pronto', mensagem: 'Guia pronto · 3 vídeos analisados', erro: null },
+    status: { etapa: 'pronto', mensagem: '3 vídeos assistidos', erro: null },
+    completo: true, assistidos: 3, tentados: 3, analisado: Date.now() / 1000 - 86400, guia_editado: true,
+    guia_anterior: { texto: '## Ritmo\n- (texto antigo escrito à mão)', quando: Date.now() / 1000 - 2 * 86400 },
   },
   {
     id: 'r2', nome: 'Novelinhas de carro', links: ['https://www.tiktok.com/@exemplonovelinha', 'https://www.tiktok.com/@outroperfil'],

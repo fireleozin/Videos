@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, CheckCircle2, ChevronDown, Eye, Loader2, Lock, RotateCcw, Save, Search, Settings, ShieldAlert, Target, Trash2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, CircleDashed, Clock, Eye, Loader2, Lock, RotateCcw, Save, Search, Settings, ShieldAlert, Target, Trash2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Referencia, TemaReferencia } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -29,11 +29,11 @@ function Progresso({ r }: { r: Referencia }) {
   return (
     <div className="mt-3 rounded-lg border border-linha bg-painel2/50 px-3 py-2.5">
       <div className="flex items-center gap-2 text-[13px]">
-        <Loader2 className={cx('h-3.5 w-3.5 shrink-0 text-primario-claro', !fila && 'animate-spin')} />
+        {fila ? <Clock className="h-3.5 w-3.5 shrink-0 text-texto3" /> : <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-primario-claro" />}
         <span className="truncate">{texto}</span>
       </div>
-      <Barra className="mt-2" valor={st.etapa === 'analisando' && total ? (st.atual ?? 0) / total : 0}
-        indeterminada={st.etapa !== 'analisando' || !total} cor={fila ? 'bg-linha2' : 'bg-primario'} />
+      {!fila && <Barra className="mt-2" valor={st.etapa === 'analisando' && total ? (st.atual ?? 0) / total : 0}
+        indeterminada={st.etapa !== 'analisando' || !total} />}
     </div>
   )
 }
@@ -53,6 +53,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
   const bloqueados = r.bloqueados ?? []
 
   async function salvar(d: { guia?: string; ativa?: boolean }) {
+    if (salvando) return
     setSalvando(true)
     try {
       await api.editarReferencia(r.id, d)
@@ -66,8 +67,11 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
   }
 
   async function analisar() {
-    if (mudou && !(await confirmar({ titulo: 'Salvar o que você escreveu antes?', texto: 'Você mudou o guia e não salvou. Se continuar sem salvar, essas mudanças se perdem.', confirmar: 'Continuar sem salvar' }))) return
-    if (r.guia_editado && !(await confirmar({
+    if (mudou) {
+      if (!(await confirmar({ titulo: 'Salvar o que você escreveu e analisar?', texto: 'Você mudou o guia e não salvou. O texto é salvo agora e fica guardado: depois da análise dá para voltar a ele em "Voltar ao guia anterior".', confirmar: 'Salvar e analisar' }))) return
+      await salvar({ guia })
+    }
+    if ((r.guia_editado || mudou) && !mudou && !(await confirmar({
       titulo: 'Você editou este guia à mão',
       texto: 'Analisar de novo escreve um guia novo a partir dos vídeos. O seu texto fica guardado e dá para voltar a ele depois em "Voltar ao guia anterior".',
       confirmar: 'Analisar de novo',
@@ -93,22 +97,25 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
       : `Feito só com os títulos${r.titulos_lidos ? ` (${r.titulos_lidos} títulos lidos)` : ''}${r.analisado ? ` · ${data(r.analisado)}` : ''}`
 
   return (
-    <Cartao className={cx('transition-opacity', erro && 'border-erro/30', !r.ativa && !aberto && 'opacity-60 hover:opacity-100')}>
+    <Cartao className={cx(erro && 'border-erro/30')}>
       <div className="p-4">
         <div className="flex items-start gap-4">
-          <button onClick={() => setAberto(!aberto)} aria-expanded={aberto} className="group flex min-w-0 flex-1 flex-col items-start text-left">
-            <span className="flex flex-wrap items-center gap-2">
-              <span className="text-[15px] font-semibold group-hover:text-primario-claro">{r.nome}</span>
-              {rodando ? <Selo cor="amarelo"><Loader2 className="h-3 w-3 animate-spin" />{r.status.etapa === 'na_fila' ? 'Na fila' : 'Analisando'}</Selo>
+          <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
+            className={cx('group flex min-w-0 flex-1 flex-col items-start text-left transition-opacity', !r.ativa && !aberto && 'opacity-55 hover:opacity-100 focus-visible:opacity-100')}>
+            <span className="text-[15px] font-semibold group-hover:text-primario-claro">{r.nome}</span>
+            <span className="mt-1.5 flex flex-wrap items-center gap-2">
+              {rodando ? (r.status.etapa === 'na_fila'
+                ? <Selo icone={Clock}>Na fila</Selo>
+                : <Selo cor="amarelo"><Loader2 className="h-3 w-3 animate-spin" />Analisando</Selo>)
                 : erro ? <Selo cor="vermelho" icone={AlertTriangle}>Parou</Selo>
                   : r.completo ? <Selo cor="verde" icone={CheckCircle2}>Guia completo</Selo>
-                    : <Selo cor="amarelo" titulo="O app ainda não assistiu aos vídeos desta referência">Guia parcial</Selo>}
+                    : <Selo cor="amarelo" icone={CircleDashed} titulo="O app ainda não assistiu aos vídeos desta referência">Guia parcial</Selo>}
             </span>
             {r.resumo && <span className="mt-1.5 block max-w-[80ch] text-[13px] leading-5 text-texto2">{r.resumo}</span>}
           </button>
           <div className="flex shrink-0 items-center gap-3">
             {acao}
-            <Interruptor ligado={r.ativa} mudar={(v) => salvar({ ativa: v })} desativado={salvando || !r.guia}
+            <Interruptor ligado={r.ativa} mudar={(v) => salvar({ ativa: v })} desativado={!r.guia}
               estados={{ ligado: 'Usando nos lotes', desligado: 'Não usar' }} ariaLabel={`Usar ${r.nome} nos lotes`} />
           </div>
         </div>
@@ -118,7 +125,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
         {!rodando && bloqueados.length > 0 && (
           <Aviso tipo="alerta" icone={ShieldAlert} className="mt-3" titulo={`${bloqueados.map((b) => b.site).join(' e ')} não deixou baixar os vídeos`}>
             {r.assistidos ? 'O guia usou os vídeos dos outros sites. ' : ''}
-            Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}: entre na sua conta pelo navegador deste PC (o Firefox costuma funcionar melhor que o Chrome e o Edge), depois ligue <span className="font-medium text-texto">Configurações › Downloads › Usar o login do navegador</span> e tente de novo.
+            Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}: entre na sua conta pelo navegador deste PC (o Firefox costuma funcionar melhor que o Chrome e o Edge), depois ligue <span className="whitespace-nowrap font-medium text-texto">Configurações › Downloads › Usar o login do navegador</span> e tente de novo.
             <div className="mt-2.5 flex flex-wrap gap-2">
               <Link to="/configuracoes#downloads" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-linha2 bg-painel2 px-3 text-[13px] font-medium hover:bg-painel3">
                 <Settings className="h-3.5 w-3.5" />Abrir Configurações › Downloads
@@ -194,8 +201,11 @@ function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[];
   const rodando = refs.filter(analisando)
   const parciais = refs.filter((r) => parcial(r) && !analisando(r))
   if (rodando.length) {
+    const agora = rodando.find((r) => r.status.etapa !== 'na_fila')
+    const esperando = rodando.length - (agora ? 1 : 0)
     return (
-      <Aviso icone={Loader2} className="mb-5" titulo={`Assistindo aos vídeos das referências (${rodando.length} na fila)`}>
+      <Aviso icone={Loader2} className="mb-5"
+        titulo={agora ? `Assistindo: ${agora.nome}${agora.status.total ? ` (vídeo ${agora.status.atual} de ${agora.status.total})` : ''}${esperando ? ` · ${esperando} na fila` : ''}` : `${esperando} na fila`}>
         Uma por vez, em segundo plano. Pode continuar usando o app; deixe o PC ligado até terminar.
       </Aviso>
     )

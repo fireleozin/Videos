@@ -163,8 +163,8 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
   )
   if (estados && !rotulo) {
     return (
-      <label className="inline-flex cursor-pointer items-center gap-2">
-        <span className={cx('text-[13px] font-medium', ligado ? 'text-primario-claro' : 'text-texto3')}>{ligado ? estados.ligado : estados.desligado}</span>
+      <label className={cx('inline-flex items-center gap-2', desativado ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
+        <span className={cx('text-[13px] font-medium', ligado ? 'text-texto' : 'text-texto3')}>{ligado ? estados.ligado : estados.desligado}</span>
         {botao}
       </label>
     )

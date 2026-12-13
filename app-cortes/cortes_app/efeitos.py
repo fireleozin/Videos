@@ -66,6 +66,53 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
     return out
 
 
+# ---------- outros números falados (pop-ups além do dinheiro) ----------
+_UNIDADES = [
+    (re.compile(r"^(quil[oô]metros?|km|kms)[,.!?;:]*$", re.I), "km", "DISTÂNCIA"),
+    (re.compile(r"^(horas?|hrs?|h)[,.!?;:]*$", re.I), "h", "TEMPO NA RUA"),
+    (re.compile(r"^(corridas?|viagens?)[,.!?;:]*$", re.I), "corridas", "CORRIDAS"),
+]
+
+
+def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
+    """"143 quilômetros", "14 horas", "12 corridas". Devolve [(tempo, texto, rótulo)] (o dinheiro é à parte)."""
+    from .legendas import _juntar_hifens
+    pal = _juntar_hifens([(w[0], w[1], str(w[2]), w[3] if len(w) > 3 else 0) for w in palavras])
+    achados = []
+    for i, (a, _, p, _) in enumerate(pal):
+        m = re.match(r"^(\d{1,4})(?:,(\d))?[,.!?;:]*$", p.strip())
+        if not m or i + 1 >= len(pal):
+            continue
+        prox = pal[i + 1][2]
+        for rx, un, rot in _UNIDADES:
+            if rx.match(prox):
+                n = int(m.group(1))
+                if (un == "h" and not 1 <= n <= 24) or (un == "corridas" and not 2 <= n <= 80) or (un == "km" and n < 2):
+                    break
+                txt = f"{m.group(1)}{',' + m.group(2) if m.group(2) else ''} {un}"
+                achados.append((a, txt, rot))
+                break
+    out = []
+    for t, txt, rot in sorted(achados):
+        if out and t - out[-1][0] < espaco:
+            out[-1] = (t, txt, rot)
+        else:
+            out.append((t, txt, rot))
+    return out
+
+
+def rotulo_dinheiro(palavras: list, t: float) -> tuple:
+    """Pelo que ele falou perto do valor: ("GANHO DA CORRIDA" | "GASTO" | "RESULTADO DO DIA" | "", ganho?)."""
+    perto = " ".join(_norm(w[2]) for w in palavras if t - 6 <= w[0] <= t + 2)
+    if any(k in perto for k in ("gast", "combust", "gasolin", "etanol", "paguei", "pedagio", "custo", "abastec")):
+        return "GASTO", False
+    if any(k in perto for k in ("fatur", "resultado", "terminei", "fechei", "total", "hoje", "dia")):
+        return "RESULTADO DO DIA", True
+    if any(k in perto for k in ("corrida", "viagem", "tocou", "veio", "aceitei", "dinamico")):
+        return "GANHO DA CORRIDA", True
+    return "", True
+
+
 # ---------- zoom de ênfase ----------
 EXPRESSOES = [
     "ce e louco", "voce e louco", "ce ta louco", "voce ta louco", "ta louco", "e louco", "caraca", "caramba",

@@ -14,6 +14,11 @@ type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
 const FONTES = ['Inter Black', 'Inter Bold']
 const PALETA_FUNDO = ['#E5243B', '#FFE14D', '#7C5CFF', '#111111', '#FFFFFF', '#00B37E', '#FF7A00', '#1E88E5']
 
+const ESTILOS_POPUP: [string, string][] = [
+  ['classico', 'Clássico'], ['etiqueta', 'Etiqueta'], ['card', 'Card do app'], ['neon', 'Neon'],
+  ['adesivo', 'Adesivo'], ['balao', 'Balão'], ['contorno', 'Contorno'], ['vidro', 'Vidro'],
+]
+
 export default function AparenciaPagina() {
   useTrilha([{ rotulo: 'Aparência' }])
   const toast = useToast()
@@ -208,9 +213,28 @@ export default function AparenciaPagina() {
                   <div className="divide-y divide-linha">
                     <Interruptor compacto ligado={a.memes.emojis} mudar={(v) => set((x) => { x.memes.emojis = v })} rotulo="Emojis de reação" descricao="Um 😂 ou 😳 rápido nos momentos de impacto." />
                     <Interruptor compacto ligado={a.memes.emoji_animado ?? false} mudar={(v) => set((x) => { x.memes.emoji_animado = v })} rotulo="Emojis animados" descricao="O emoji entra com um pulinho em vez de aparecer parado." />
-                    <Interruptor compacto ligado={a.memes.popup_dinheiro ?? false} mudar={(v) => set((x) => { x.memes.popup_dinheiro = v })} rotulo="Pop-up de dinheiro" descricao="“R$ 300!” na tela quando ele fala um valor." />
                     <Interruptor compacto ligado={a.memes.zoom} mudar={(v) => set((x) => { x.memes.zoom = v })} rotulo="Zoom alternado nos cortes secos" descricao="A cada corte seco, o quadro alterna entre normal e um pouco mais perto." />
                     <Interruptor compacto ligado={a.memes.zoom_enfase ?? false} mudar={(v) => set((x) => { x.memes.zoom_enfase = v })} rotulo="Zoom suave nos momentos fortes" descricao="Aproxima devagar nas risadas, sustos e falas de impacto." />
+                  </div>
+                </div>
+                <div className="rounded-xl border border-linha p-4">
+                  <div className="mb-1 text-[14px] font-medium">Pop-ups</div>
+                  <p className="mb-2 text-[12px] text-texto3">Aparecem na hora em que ele fala um número, longe do rosto. O estilo vale para todos.</p>
+                  <div className="divide-y divide-linha">
+                    <Interruptor compacto ligado={a.memes.popup_dinheiro ?? false} mudar={(v) => set((x) => { x.memes.popup_dinheiro = v })} rotulo="Dinheiro" descricao="“R$ 340” quando ele fala um valor." />
+                    <Interruptor compacto ligado={a.memes.popup_numeros ?? true} desativado={!(a.memes.popup_dinheiro ?? false)} mudar={(v) => set((x) => { x.memes.popup_numeros = v })} rotulo="Distância, horas e corridas" descricao="“143 km”, “14 h”, “12 corridas”." />
+                  </div>
+                  <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="radiogroup" aria-label="Estilo dos pop-ups">
+                    {ESTILOS_POPUP.map(([id, nome]) => {
+                      const ativo = (a.memes.estilo_popup ?? 'classico') === id
+                      return (
+                        <button key={id} type="button" role="radio" aria-checked={ativo} onClick={() => set((x) => { x.memes.estilo_popup = id })}
+                          className={cx('overflow-hidden rounded-lg border text-left transition-colors', ativo ? 'border-primario ring-2 ring-primario/40' : 'border-linha hover:border-linha2')}>
+                          <img src={`/popups/${id}.jpg`} alt="" className="aspect-[13/6] w-full object-cover" />
+                          <span className={cx('block px-2 py-1.5 text-[12px] font-medium', ativo ? 'text-primario-claro' : 'text-texto2')}>{nome}</span>
+                        </button>
+                      )
+                    })}
                   </div>
                 </div>
                 <div className="rounded-xl border border-linha p-4">

@@ -780,9 +780,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # pop-up de dinheiro ("R$ 300!") no momento em que ele fala o valor, longe do rosto
     popups = []
     if usar_popup:
-        for tp, texto in efeitos.achar_dinheiro([w for w in palavras if "•" not in w[2]], espaco=15.0):
+        visiveis = [w for w in palavras if "•" not in w[2]]
+        achados = [(tp, texto, *efeitos.rotulo_dinheiro(visiveis, tp), "dinheiro")
+                   for tp, texto in efeitos.achar_dinheiro(visiveis, espaco=15.0)]
+        if memes.get("popup_numeros", True):          # km, horas, corridas (longe dos pop-ups de dinheiro)
+            achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in efeitos.achar_numeros(visiveis, 15.0)
+                        if all(abs(tp - x[0]) >= 6 for x in achados)]
+        for tp, texto, rotulo, ganho, tipo in sorted(achados):
             k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tp + 1e-6), default=0)
-            popups.append({"t": tp, "texto": texto,
+            popups.append({"t": tp, "texto": texto, "rotulo": rotulo, "ganho": ganho, "tipo": tipo,
                            "rostos": _rostos_popup(info_trechos[k], tp - info_trechos[k]["offset"], ow, oh)})
 
     # ---------- montagem (direto ou em blocos) ----------

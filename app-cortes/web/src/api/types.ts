@@ -212,6 +212,10 @@ export interface Aparencia {
     popup_dinheiro?: boolean
     zoom_enfase?: boolean
     emoji_animado?: boolean
+    /** estilo de todos os pop-ups (dinheiro, km, horas…) */
+    estilo_popup?: string
+    /** pop-ups também para km, horas e corridas */
+    popup_numeros?: boolean
   }
 }
 

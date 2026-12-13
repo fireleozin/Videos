@@ -11,6 +11,7 @@ from PIL import ImageFont
 from . import config
 
 FONTE = "Inter Black"
+FONTE_BOLD = "Inter"
 FONTE_FRASE = "Inter"   # Inter Bold (família "Inter", negrito)
 
 
@@ -378,7 +379,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # nada de pop-up com o gancho na tela, nem passando para a tela final
             if p["t"] < tit_ate or p["t"] + DUR_POPUP > fim_legendas:
                 continue
-            ev += _popup(p, W, H, tam_pop, ocupado)
+            ev += _popup(p, W, H, tam_pop, ocupado, (ap.get("memes") or {}).get("estilo_popup", "classico"))
             usados.append((p["t"], p["texto"]))
 
     with open(caminho, "w", encoding="utf-8") as f:
@@ -465,16 +466,94 @@ DUR_POPUP = 1.4
 COR_POPUP = "#19C463"
 
 
-def _popup(p: dict, W: int, H: int, tam: int, ocupado: list) -> list:
-    """'R$ 300!' numa caixa verde que entra com estouro (0 -> 120% -> 100%, leve giro) e sai em fade.
-    A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal."""
-    t, texto = p["t"], _esc(str(p["texto"]).upper() + "!")
-    f = _fonte_pil(tam)
-    bw, bh = _largura(f, texto) + tam * 0.75, tam * 1.4
+ESTILOS_POPUP = ["classico", "etiqueta", "card", "neon", "adesivo", "balao", "contorno", "vidro"]
+
+
+def _medidas_popup(estilo: str, texto: str, rotulo: str, tam: int) -> tuple:
+    """(largura, altura) da caixa de cada estilo, para achar um lugar livre na tela."""
+    if estilo == "card":
+        fv, fr = _fonte_pil(int(tam * 1.15)), _fonte_pil(int(tam * 0.38), "Inter-Bold.otf")
+        w = max(_largura(fv, texto), _largura(fr, rotulo, tam * 0.04) if rotulo else 0) + tam * 1.1
+        return w, tam * (2.3 if rotulo else 1.75)
+    if estilo == "neon":
+        return _largura(_fonte_pil(int(tam * 1.55)), texto) + tam * 0.6, tam * 1.9
+    if estilo == "contorno":
+        return _largura(_fonte_pil(int(tam * 1.35)), texto) + tam * 0.6, tam * 1.7
+    if estilo == "etiqueta":
+        return _largura(_fonte_pil(int(tam * 0.95)), texto) + tam * 1.2, tam * 1.45
+    if estilo == "adesivo":
+        return _largura(_fonte_pil(int(tam * 1.0)), texto) + tam * 1.0, tam * 1.65
+    if estilo == "balao":
+        return _largura(_fonte_pil(int(tam * 0.95)), texto) + tam * 1.1, tam * 1.95
+    if estilo == "vidro":
+        return _largura(_fonte_pil(int(tam * 0.85)), texto) + tam * 1.3, tam * 1.35
+    return _largura(_fonte_pil(tam), texto) + tam * 0.75, tam * 1.4                 # clássico
+
+
+def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, bw: float, bh: float,
+                   tam: int, t: float, t1: float, excl: str = "!") -> list:
+    """Eventos ASS do pop-up no estilo escolhido (todos entram com estouro e saem em fade)."""
+    T = f"{_ts(t)},{_ts(t1)}"
+    pos = f"\\an5\\pos({cx:.0f},{cy:.0f})"
+    estouro = "\\fscx0\\fscy0\\t(0,140,\\fscx118\\fscy118)\\t(140,240,\\fscx100\\fscy100)\\fad(0,200)"
+    caixa = lambda camada, extra, w, h, r, dx=0, dy=0: (                                      # noqa: E731
+        f"Dialogue: {camada},{T},Caixa,,0,0,0,,{{\\an5\\pos({cx + dx:.0f},{cy + dy:.0f}){extra}{estouro}\\p1}}"
+        f"{_ret_arredondado(0, 0, w, h, r)}")
+    txt = lambda camada, extra, conteudo, dx=0, dy=0: (                                       # noqa: E731
+        f"Dialogue: {camada},{T},Pop,,0,0,0,,{{\\an5\\pos({cx + dx:.0f},{cy + dy:.0f}){extra}{estouro}}}{conteudo}")
+    cor = lambda h: f"&H{_cor_tag(h)}&"                                                         # noqa: E731
+    if estilo == "etiqueta":
+        return [caixa(5, "\\frz-3\\c&H000000&\\alpha&H70&\\blur6\\bord0\\shad0", bw, bh, bh / 2, tam * 0.08, tam * 0.1),
+                caixa(6, f"\\frz-3\\c{cor('#2BE07A')}\\bord0\\shad0", bw, bh, bh / 2),
+                txt(7, f"\\frz-3\\fs{int(tam * 0.95)}\\c{cor('#05301A')}\\bord0\\shad0", texto)]
+    if estilo == "card":
+        ev = [caixa(5, "\\c&H000000&\\alpha&H60&\\blur10\\bord0\\shad0", bw, bh, tam * 0.36, tam * 0.06, tam * 0.12),
+              caixa(6, f"\\c{cor('#141615')}\\bord3\\3c{cor('#2E3230')}\\shad0", bw, bh, tam * 0.36)]
+        if rotulo:
+            ev.append(txt(7, f"\\fn{FONTE_BOLD}\\b1\\fs{int(tam * 0.38)}\\fsp{tam * 0.04:.1f}\\c{cor('#A3A9A6')}\\bord0\\shad0",
+                          rotulo, dy=-bh * 0.24))
+        ev.append(txt(7, f"\\fs{int(tam * 1.15)}\\c{cor('#3EE58A')}\\bord0\\shad0", texto, dy=bh * 0.14 if rotulo else 0))
+        return ev
+    if estilo == "neon":
+        f = int(tam * 1.55)
+        return [txt(6, f"\\fs{f}\\c{cor('#3BFF8C')}\\bord{tam * 0.14:.0f}\\3c{cor('#3BFF8C')}\\blur{tam * 0.18:.0f}\\alpha&H70&\\shad0", texto),
+                txt(7, f"\\fs{f}\\c{cor('#EFFFF4')}\\bord{tam * 0.07:.0f}\\3c{cor('#13A851')}\\shad0", texto)]
+    if estilo == "adesivo":
+        return [caixa(5, "\\frz-6\\c&H000000&\\bord0\\shad0", bw, bh, tam * 0.3, tam * 0.1, tam * 0.12),
+                caixa(6, f"\\frz-6\\c{cor('#FFC72C')}\\bord{tam * 0.06:.0f}\\3c&H000000&\\shad0", bw, bh, tam * 0.3),
+                txt(7, f"\\frz-6\\fs{int(tam * 1.0)}\\c&H000000&\\bord0\\shad0", texto + excl)]
+    if estilo == "balao":       # balão de fala branco com a "pontinha" embaixo
+        ponta = (f"m {bw * 0.30:.0f} {bh * 0.78:.0f} l {bw * 0.22:.0f} {bh:.0f} l {bw * 0.44:.0f} {bh * 0.78:.0f}")
+        return [caixa(5, "\\c&H000000&\\alpha&H70&\\blur8\\bord0\\shad0", bw, bh * 0.8, tam * 0.4, tam * 0.06, tam * 0.1),
+                f"Dialogue: 6,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f})\\c&HFFFFFF&\\bord0\\shad0{estouro}\\p1}}"
+                f"{_ret_arredondado(0, 0, bw, bh * 0.8, tam * 0.4)} {ponta}",
+                txt(7, f"\\fs{int(tam * 0.95)}\\c&H141414&\\bord0\\shad0", texto, dy=-bh * 0.1)]
+    if estilo == "contorno":    # sem caixa: letras brancas grossas com contorno preto (cara de TikTok)
+        return [txt(7, f"\\fs{int(tam * 1.35)}\\c&HFFFFFF&\\bord{tam * 0.11:.0f}\\3c&H000000&\\shad{tam * 0.05:.0f}\\4c&H000000&\\frz-3", texto)]
+    if estilo == "vidro":       # pílula escura translúcida, discreta
+        return [caixa(6, "\\c&H101010&\\alpha&H40&\\bord2\\3c&HFFFFFF&\\3a&HC0&\\shad0", bw, bh, bh / 2),
+                txt(7, f"\\fs{int(tam * 0.85)}\\c&HFFFFFF&\\bord0\\shad0", texto)]
+    # clássico (o de antes): caixa verde girada
+    return [caixa(6, f"\\frz-4\\c&H{_cor_tag(COR_POPUP)}&\\bord0\\shad0", bw, bh, tam * 0.3),
+            txt(7, "\\frz-4", texto + excl)]
+
+
+def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "classico") -> list:
+    """Pop-up de um número falado ("R$ 300", "143 km") no estilo escolhido em Aparência. Entra com estouro e
+    sai em fade. A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal."""
+    estilo = estilo if estilo in ESTILOS_POPUP else "classico"
+    t = p["t"]
+    base = str(p["texto"]).upper()
+    if estilo == "etiqueta" and p.get("ganho") and p.get("tipo", "dinheiro") == "dinheiro":
+        base = "+" + base
+    if estilo == "card" and p.get("tipo", "dinheiro") == "dinheiro" and "," not in base and "/" not in base:
+        base += ",00"
+    texto, rotulo = _esc(base), _esc(str(p.get("rotulo") or "").upper())
+    excl = "!" if p.get("tipo", "dinheiro") == "dinheiro" and estilo in ("classico", "adesivo") else ""
+    bw, bh = _medidas_popup(estilo, texto + excl, rotulo, tam)
     t1 = t + DUR_POPUP
     vertical = H > W
     rostos = p.get("rostos") or []
-
     def conflito(cx, cy):
         x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
         for a, b, ta, tb in ocupado:
@@ -497,12 +576,7 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list) -> list:
         cx, cy = max(cand, key=lambda c: min([abs(c[1] / H - (r[1] - 0.2 * r[2])) + abs(c[0] / W - r[0])
                                               for r in rostos] or [1]))
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
-    anim = "\\fscx0\\fscy0\\t(0,140,\\fscx120\\fscy120)\\t(140,240,\\fscx100\\fscy100)\\frz-4\\fad(0,200)"
-    return [
-        f"Dialogue: 6,{_ts(t)},{_ts(t1)},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f})\\c&H{_cor_tag(COR_POPUP)}&"
-        f"\\bord0\\shad0{anim}\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.3)}",
-        f"Dialogue: 7,{_ts(t)},{_ts(t1)},Pop,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f}){anim}}}{texto}",
-    ]
+    return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam, t, t1, excl)
 
 
 def gerar_srt(palavras: list, censura: dict, caminho: str) -> None:
