@@ -13,9 +13,9 @@ o app. O instalador se recusa a rodar se a pasta estiver no C:.
 
 ## Instalar (uma vez, uns 15 minutos)
 1. Crie a pasta **`D:\CortesApp`**.
-2. Aperte **Windows + R**, cole a linha abaixo e dê Enter. Ela baixa o instalador **direto para o D:** e já o abre:
+2. Aperte **Windows + R**, cole a linha abaixo e dê Enter (ou simplesmente abra o `instalar.bat` que estiver em `D:\CortesApp`). Ela baixa o instalador **direto para o D:** e já o abre:
    ```
-   powershell -NoProfile -Command "New-Item -ItemType Directory -Force D:\CortesApp | Out-Null; Invoke-WebRequest https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/instalar.bat -OutFile D:\CortesApp\instalar.bat; Start-Process D:\CortesApp\instalar.bat"
+   powershell -c "md D:\CortesApp -ea 0;iwr https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/instalar.bat -o D:\CortesApp\instalar.bat;start D:\CortesApp\instalar.bat"
    ```
 3. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
    animados (Fluent Emoji, licença MIT) e o modelo de transcrição (uns 2,5 GB no total), tudo dentro de `D:\CortesApp`.
