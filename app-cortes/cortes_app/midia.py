@@ -96,10 +96,26 @@ def escolher_encoder(preferencia: str = "auto") -> str:
     return "libx264"
 
 
+# Ajustes recomendados pela AMD para a melhor qualidade no h264_amf (placas RDNA2 como a RX 6600).
+# Os nomes das opções mudam entre versões do FFmpeg: testamos antes e, se falhar, usamos o básico.
+_AMF_BASICO = ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak", "-b:v", "12M", "-maxrate", "16M"]
+_AMF_AVANCADO = _AMF_BASICO + ["-vbaq", "true", "-preanalysis", "true", "-preencode", "true", "-bf", "3",
+                               "-pa_lookahead_buffer_depth", "40", "-pa_taq_mode", "2"]
+
+
+@lru_cache(maxsize=1)
+def _amf_avancado_ok() -> bool:
+    try:
+        rodar([FFMPEG, "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=640x360:d=1", "-pix_fmt", "yuv420p"]
+              + _AMF_AVANCADO + ["-f", "null", "-"])
+        return True
+    except Exception:
+        return False
+
+
 def args_encoder(enc: str) -> list:
     if enc == "h264_amf":
-        return ["-c:v", "h264_amf", "-quality", "quality", "-rc", "vbr_peak",
-                "-b:v", "12M", "-maxrate", "16M"]
+        return list(_AMF_AVANCADO if _amf_avancado_ok() else _AMF_BASICO)
     if enc == "h264_nvenc":
         return ["-c:v", "h264_nvenc", "-preset", "p5", "-cq", "20", "-b:v", "0"]
     if enc == "h264_qsv":

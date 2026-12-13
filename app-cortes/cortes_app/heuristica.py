@@ -147,11 +147,12 @@ def escolher(videos: list, cfg: dict) -> list:
         nivel = float(np.median(db[[i for i in idx if i < len(db)]])) if db is not None and len(db) and idx else -30.0
         reac = v.get("reacoes", [])
         palavras = v["transcricao"]["palavras"]
+        vad = pausas.fala_vad(v["caminho"])
         for longo, (dmin, dmax) in ((False, (22, 70)), (True, (minimo_longo, 130))):
             for i, j in _janelas(segs, dmin, dmax):
                 a, b = segs[i]["ini"], segs[j]["fim"]
                 # duração que sobra depois de tirar as pausas (é o que conta para o +1 min)
-                liquida = sum(y - x for x, y in pausas.intervalos(a, b, palavras, db, pmax))
+                liquida = sum(y - x for x, y in pausas.intervalos(a, b, palavras, db, pmax, vad=vad))
                 if longo and liquida < minimo_longo + 1:
                     continue
                 if not longo and not (20 <= liquida <= 55):

@@ -323,7 +323,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if tirar:
             if vid not in energias and inf.tem_audio:
                 energias[vid] = pausas.energia(src)
-            ints = pausas.intervalos(a, b, palavras_vid, energias.get(vid), max_pausa=max_pausa)
+            ints = pausas.intervalos(a, b, palavras_vid, energias.get(vid), max_pausa=max_pausa,
+                                     vad=pausas.fala_vad(src) if inf.tem_audio else None)
         rel = [(max(x - a, 0.0), min(y - a, d)) for x, y in ints]
         rel = [(x, y) for x, y in rel if y - x > 0.04] or [(0.0, d)]
         d_final = sum(y - x for x, y in rel)

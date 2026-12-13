@@ -34,6 +34,27 @@ def energia(caminho: str) -> np.ndarray:
     return db.astype(np.float32)
 
 
+def fala_vad(caminho: str) -> list:
+    """Trechos com voz humana [(ini, fim)] no arquivo todo, pelo Silero VAD (separa fala de motor/rua). Com cache.
+    Vazio se o VAD não estiver disponível."""
+    st = os.stat(caminho)
+    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad".encode()).hexdigest()[:16]
+    arq = config.CACHE / f"{chave}_vad.json"
+    if arq.exists():
+        return [tuple(x) for x in json.loads(arq.read_text())]
+    try:
+        from faster_whisper.vad import VadOptions, get_speech_timestamps
+        audio = midia.audio_16k(caminho)
+        ts = get_speech_timestamps(audio, VadOptions(threshold=0.5, min_silence_duration_ms=250, speech_pad_ms=80,
+                                                     min_speech_duration_ms=150))
+        res = [(round(t["start"] / 16000, 2), round(t["end"] / 16000, 2)) for t in ts]
+    except Exception:
+        return []
+    config.CACHE.mkdir(parents=True, exist_ok=True)
+    arq.write_text(json.dumps(res))
+    return res
+
+
 def _fim_real(w) -> float:
     """O Whisper às vezes 'estica' uma palavra por cima do silêncio seguinte (ex.: 'hoje' de 46,2 a 50,8 s).
     Limita a duração da palavra a algo plausível para o tamanho dela."""
@@ -41,7 +62,7 @@ def _fim_real(w) -> float:
 
 
 def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
-               max_pausa: float = 0.7, folga: float = 0.15, reacao_max: float = 1.5) -> list:
+               max_pausa: float = 0.7, folga: float = 0.15, reacao_max: float = 1.5, vad: list | None = None) -> list:
     """Intervalos [(ini, fim)] (tempo do vídeo original) dentro de [a, b], sem as pausas mortas.
     Um silêncio só fica se tiver reação de verdade (risada, grito): bem acima do ruído do carro e perto do volume
     da fala. Mesmo assim, no máximo `reacao_max` segundos dele ficam."""
@@ -62,10 +83,16 @@ def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
         t = db[int(g0 / PASSO): max(int(g1 / PASSO), int(g0 / PASSO) + 1)]
         return len(t) > 0 and float(np.percentile(t, 70)) >= max(nivel_fala - 3, piso + 12)
 
-    # blocos de fala: palavras com silêncio curto entre elas
+    # pedaços com voz: pelo VAD (mais preciso com motor ligado) e, por segurança, o começo de cada palavra
+    pedacos_voz = [(max(a, x), min(b, y)) for x, y in (vad or []) if y > a and x < b]
+    if pedacos_voz:
+        cobertos = [w for w in ws if not any(x - 0.05 <= w[0] <= y for x, y in pedacos_voz)]
+        pedacos_voz += [(w[0], min(_fim_real(w), w[0] + 0.4)) for w in cobertos]
+    else:
+        pedacos_voz = [(w[0], _fim_real(w)) for w in ws]
+    # blocos de fala: voz com silêncio curto entre os pedaços
     falas = []
-    for w in ws:
-        ini_w, fim_w = w[0], _fim_real(w)
+    for ini_w, fim_w in sorted(pedacos_voz):
         if falas and ini_w - falas[-1][1] <= max_pausa:
             falas[-1][1] = max(falas[-1][1], fim_w)
         else:
@@ -114,7 +141,8 @@ def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_paus
             db = energia(videos[vid])
         except Exception:
             db = None
-        total += sum(y - x for x, y in intervalos(float(t["inicio"]), float(t["fim"]), tr["palavras"], db, max_pausa))
+        total += sum(y - x for x, y in intervalos(float(t["inicio"]), float(t["fim"]), tr["palavras"], db, max_pausa,
+                                                  vad=fala_vad(videos[vid])))
     return round(total, 1)
 
 
