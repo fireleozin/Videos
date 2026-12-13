@@ -150,3 +150,19 @@ export function nomeLote(l: { nome: string; id: string; criado: number; modo: st
 
 /** Dia em que os vídeos do lote vão ao ar: o escolhido (postar_em) ou o dia em que o lote foi criado. */
 export const diaDePostar = (l: { postar_em?: string | null; criado: number }) => l.postar_em || diaDeEpoch(l.criado)
+
+/** Situação de um horário de postagem em relação a agora: ainda vai chegar, já passou hoje, ou era de um dia anterior. */
+export function situacaoHorario(dia: string, horario: string): 'futuro' | 'passou' | 'atrasado' {
+  const hoje = diaISO()
+  if (dia < hoje) return 'atrasado'
+  if (dia > hoje) return 'futuro'
+  return !horario || horario >= agoraHHMM() ? 'futuro' : 'passou'
+}
+
+/** Texto curto do horário: "Postar às 12:00", "Passou das 09:00 · postar agora ou amanhã", "Era para ontem às 09:00". */
+export function textoHorario(dia: string, horario: string): string {
+  const s = situacaoHorario(dia, horario)
+  if (s === 'passou') return `Passou das ${horario} · postar agora ou amanhã`
+  if (s === 'atrasado') return `Era para ${rotuloDia(dia)}${horario ? ` às ${horario}` : ''}`
+  return horario ? `Postar às ${horario}` : 'Sem horário'
+}

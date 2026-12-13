@@ -52,6 +52,16 @@ def _criado(pid) -> float | None:
         return None
 
 
+def gravar_lote(lote: str, dados: dict) -> None:
+    """Grava o lote.json preservando o que a usuária mudou pela interface enquanto o processo rodava."""
+    with config.trava(pasta(lote) / "lote.json"):
+        no_disco = ler(lote, "lote.json", {}) or {}
+        for k in ("nome", "postar_em"):
+            if k in no_disco:
+                dados[k] = no_disco[k]
+        gravar(lote, "lote.json", dados)
+
+
 def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "", pid: int | None = None) -> None:
     try:
         antes = ler(lote, "status.json", {}) or {}
@@ -215,7 +225,7 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         status(lote, "baixando", 0.02 + 0.06 * i / max(len(links), 1), f"Baixando {link[:60]}")
         baixados[link] = baixar_link(link, entrada, (dados.get("opcoes") or {}).get("qualidade", "1080p"))
         log(lote, f"Baixado de {link}: {[Path(p).name for p in baixados[link]]}")
-        gravar(lote, "lote.json", dados)
+        gravar_lote(lote, dados)
     caminhos = list(dados.get("arquivos", [])) + [p for ps in baixados.values() for p in ps]
     caminhos = [c for c in dict.fromkeys(caminhos) if Path(c).suffix.lower() in EXT_VIDEO and Path(c).exists()]
     if not caminhos:
@@ -244,14 +254,12 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         videos.append({"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
                        "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres})
     dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical")} for v in videos]
-    gravar(lote, "lote.json", dados)
+    gravar_lote(lote, dados)
     return videos
 
 
 def _removivel(caminho: str) -> bool:
     """O arquivo está num cartão de memória/pendrive (ou na pasta DCIM da câmera)?"""
-    if "dcim" in caminho.lower().replace("\\", "/").split("/"):
-        return True
     try:
         import psutil
         unidade = os.path.splitdrive(os.path.abspath(caminho))[0].upper()
@@ -273,8 +281,11 @@ def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> 
     copia.mkdir(parents=True, exist_ok=True)
     total = sum(os.path.getsize(c) for c in no_cartao) or 1
     feito, novos = 0, {}
-    for c in no_cartao:
-        destino = copia / Path(c).name
+    import hashlib
+    for c in no_cartao:   # uma subpasta por pasta de origem: dois cartões com o mesmo GH010580.MP4 não se misturam
+        sub = hashlib.sha1(str(Path(c).resolve().parent).encode()).hexdigest()[:8]
+        destino = copia / sub / Path(c).name
+        destino.parent.mkdir(parents=True, exist_ok=True)
         if not destino.exists() or destino.stat().st_size != os.path.getsize(c):
             parcial = destino.with_name(destino.name + ".parcial")
             with open(c, "rb") as src, open(parcial, "wb") as dst:
@@ -292,7 +303,7 @@ def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> 
         novos[c] = str(destino)
     dados["arquivos"] = [novos.get(c, c) for c in dados.get("arquivos", [])]
     dados["copiado_do_cartao"] = True
-    gravar(lote, "lote.json", dados)
+    gravar_lote(lote, dados)
     log(lote, f"{len(no_cartao)} vídeo(s) copiados do cartão. Já pode tirar o cartão.")
     status(lote, "baixando", 0.08, "Cópia do cartão concluída: já pode tirar o cartão.")
     return [novos.get(c, c) for c in caminhos]
@@ -303,12 +314,12 @@ def _regras(dados: dict) -> str:
     return base + referencias.guias_ativos(dados.get("referencias") or None)
 
 
-def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict) -> dict:
+def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict, rapido: bool = False) -> dict:
     """Campos calculados de um corte: duração bruta, duração depois das pausas e alerta do +1 min."""
     c["duracao"] = round(sum(float(t["fim"]) - float(t["inicio"]) for t in c["trechos"]), 1)
     pmax = float(cfg.get("pausa_max_cortes" if c.get("formato", "vertical") == "vertical" else "pausa_max_edicao", 0.7))
     if c.get("tirar_pausas", True):
-        c["duracao_estimada"] = pausas.duracao_sem_pausas(c["trechos"], videos_cam, trs, pmax)
+        c["duracao_estimada"] = pausas.duracao_sem_pausas(c["trechos"], videos_cam, trs, pmax, rapido=rapido)
     else:
         c["duracao_estimada"] = c["duracao"]
     minimo = float(cfg.get("duracao_longa_min", 64))
@@ -335,7 +346,7 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
     try:
         res = func_ia()
         dados["avaliador"] = "claude"
-        gravar(lote, "lote.json", dados)
+        gravar_lote(lote, dados)
         return res
     except selecionar.SemIA:
         dados["avaliador"] = "heuristica"
@@ -343,7 +354,7 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
         log(lote, f"Claude indisponível, usando o modo sem IA: {e}")
         dados["avaliador"] = "heuristica"
         dados["aviso"] = f"O Claude não respondeu ({e}). As sugestões foram feitas no modo sem IA."
-    gravar(lote, "lote.json", dados)
+    gravar_lote(lote, dados)
     return func_offline()
 
 
@@ -503,7 +514,7 @@ def recalcular(lote: str, plano: dict) -> dict:
     for c in itens:
         c["trechos"] = [t for t in c.get("trechos", []) if t.get("video") in videos_cam
                         and float(t.get("fim", 0)) > float(t.get("inicio", 0))]
-        _completar(c, videos_cam, trs, cfg)
+        _completar(c, videos_cam, trs, cfg, rapido=True)   # na edição pela interface: só o que já está em cache
         if plano.get("modo") == "edicao":
             c["alerta_longo"] = False
     return plano

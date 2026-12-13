@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCircle2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -10,7 +10,7 @@ import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Botao, BotaoCopiar, Cartao, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { cx, diaDeEpoch, diaMaiusculo, mmss } from '../lib/formato'
+import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
@@ -27,6 +27,8 @@ export default function Publicar() {
   const [tags, setTags] = useState<string[]>([])
   const [novaTag, setNovaTag] = useState('')
   const [salvando, setSalvando] = useState<string | null>(null)
+  const [verDescartados, setVerDescartados] = useState(false)
+  const [descartando, setDescartando] = useState(false)
 
   const redesDo = (c: CorteBiblioteca) => redesDe(c.postado_em, c.modo, config)
   const postadoEm = (c: CorteBiblioteca) => c.postado_em ?? Object.fromEntries(redesDo(c).map((r) => [r, c.postado]))
@@ -36,9 +38,10 @@ export default function Publicar() {
   // Fila: o que falta postar, agrupado por dia (mais recente primeiro) e em ordem de horário dentro do dia.
   const pendentes = useMemo(() => {
     const sel = (c: CorteBiblioteca) => c.lote === q.get('lote') && c.item_id === q.get('item')
-    const l = (dados ?? []).filter((c) => !completo(c) || sel(c))
+    const l = (dados ?? []).filter((c) => (!completo(c) && (verDescartados || !c.descartado)) || sel(c))
     return l.sort((a, b) => diaDe(b).localeCompare(diaDe(a)) || (a.horario || '99').localeCompare(b.horario || '99') || b.criado - a.criado)
-  }, [dados, q, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dados, q, config, verDescartados]) // eslint-disable-line react-hooks/exhaustive-deps
+  const nDescartados = (dados ?? []).filter((c) => c.descartado && !completo(c)).length
   const grupos = useMemo(() => {
     const g: { dia: string; itens: CorteBiblioteca[] }[] = []
     for (const c of pendentes) {
@@ -48,7 +51,14 @@ export default function Publicar() {
     }
     return g
   }, [pendentes]) // eslint-disable-line react-hooks/exhaustive-deps
-  const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item')) ?? pendentes[0]
+  // sem escolha na URL: o próximo pelo relógio (hoje, horário que ainda não passou), senão o primeiro da fila
+  const pelaHora = useMemo(() => {
+    const hoje = diaISO()
+    const agora = agoraHHMM()
+    const doDia = pendentes.filter((c) => diaDe(c) === hoje && !c.descartado)
+    return doDia.find((c) => (c.horario || '99') >= agora) ?? doDia[0] ?? pendentes.find((c) => !c.descartado) ?? pendentes[0]
+  }, [pendentes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item')) ?? pelaHora
 
   useEffect(() => {
     if (!atual) return
@@ -98,6 +108,26 @@ export default function Publicar() {
     }
   }
 
+  async function descartar(v: boolean) {
+    if (!atual) return
+    setDescartando(true)
+    const alvo = chave(atual)
+    try {
+      await api.editarCorte(atual.lote, atual.item_id, { descartado: v })
+      setDados((d) => d?.map((c) => (chave(c) === alvo ? { ...c, descartado: v } : c)))
+      if (v) {
+        toast.info('Tirado da fila de postagem.')
+        const prox = pendentes.find((c) => chave(c) !== alvo && !c.descartado && !completo(c))
+        if (prox) escolher(prox)
+        else setQ({}, { replace: true })
+      }
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setDescartando(false)
+    }
+  }
+
   const redesAtual = atual ? redesDo(atual) : []
   const emAtual = atual ? postadoEm(atual) : {}
   const faltaQuantos = pendentes.filter((c) => !completo(c)).length
@@ -112,7 +142,14 @@ export default function Publicar() {
         <div className="grid grid-cols-[250px_minmax(0,1fr)] gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
           {/* fila */}
           <Cartao className="h-fit overflow-hidden">
-            <div className="border-b border-linha px-4 py-3 text-[13px] font-medium">Para postar <span className="num text-texto3">{faltaQuantos}</span></div>
+            <div className="flex items-center justify-between gap-2 border-b border-linha px-4 py-3 text-[13px] font-medium">
+              <span>Para postar <span className="num text-texto3">{faltaQuantos}</span></span>
+              {nDescartados > 0 && (
+                <button type="button" onClick={() => setVerDescartados(!verDescartados)} className="text-[12px] font-normal text-texto3 hover:text-texto">
+                  {verDescartados ? 'Esconder descartados' : `Mostrar descartados (${nDescartados})`}
+                </button>
+              )}
+            </div>
             <div className="max-h-[680px] overflow-y-auto">
               {grupos.map((g) => (
                 <div key={g.dia}>
@@ -129,7 +166,11 @@ export default function Publicar() {
                             <span className="min-w-0 flex-1">
                               <span className={cx('line-clamp-2 text-[13px] leading-[18px]', ativo ? 'font-medium text-texto' : 'text-texto2')}>{c.titulo}</span>
                               <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
-                                {c.horario && <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>}<span className="num">{mmss(c.duracao)}</span>
+                                {c.descartado ? <span>Não vai ser postado · </span>
+                                  : c.horario && (situacaoHorario(diaDe(c), c.horario) === 'futuro'
+                                    ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
+                                    : <span className="text-atencao">{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`} · </span>)}
+                                <span className="num">{mmss(c.duracao)}</span>
                                 {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-verde' : 'text-atencao')}>{feitas}/{redes.length}</span>}
                               </span>
                             </span>
@@ -150,11 +191,21 @@ export default function Publicar() {
                 <Video src={atual.url} poster={atual.miniatura_url} controls className={atual.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                {atual.horario && <Selo cor="violeta" icone={Clock}>Postar às {atual.horario}</Selo>}
+                {atual.horario && (situacaoHorario(diaDe(atual), atual.horario) === 'futuro'
+                  ? <Selo cor="violeta" icone={Clock}>Postar às {atual.horario}</Selo>
+                  : <Selo cor="amarelo" icone={Clock}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
                 <Selo>{mmss(atual.duracao)}</Selo>
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
               </div>
-              {atual.url && <div className="mt-3"><BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} /></div>}
+              <div className="mt-3 flex flex-wrap gap-2">
+                {atual.url && <BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} />}
+                {!completo(atual) && (
+                  <Botao tam="sm" variante="fantasma" icone={atual.descartado ? Undo2 : EyeOff} carregando={descartando} onClick={() => descartar(!atual.descartado)}
+                    title={atual.descartado ? 'Volta para a fila de postagem' : 'Tira este vídeo da fila (o arquivo continua na pasta)'}>
+                    {atual.descartado ? 'Voltar para a fila' : 'Não vou postar'}
+                  </Botao>
+                )}
+              </div>
             </div>
 
             {/* textos e redes */}
@@ -165,8 +216,9 @@ export default function Publicar() {
                 <div className="flex items-baseline justify-between"><label htmlFor="pub-titulo" className="rotulo">Título</label>
                   <span className={cx('num text-[12px]', titulo.length > 100 ? 'text-vermelho' : 'text-texto3')}>{titulo.length}/100</span></div>
                 <input id="pub-titulo" className="campo" value={titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={salvarTextos} />
-                <label htmlFor="pub-desc" className="rotulo mt-4">Descrição</label>
-                <textarea id="pub-desc" rows={4} className="campo resize-y leading-5" value={descricao} onChange={(e) => setDescricao(e.target.value)} onBlur={salvarTextos} />
+                <div className="mt-4 flex items-baseline justify-between"><label htmlFor="pub-desc" className="rotulo">Descrição</label>
+                  {!descricao.trim() && <span className="flex items-center gap-1 text-[12px] text-atencao"><AlertTriangle className="h-3 w-3" />falta descrição</span>}</div>
+                <textarea id="pub-desc" rows={4} className="campo resize-y leading-5" placeholder="Escreva a descrição do post" value={descricao} onChange={(e) => setDescricao(e.target.value)} onBlur={salvarTextos} />
                 <div className="rotulo mt-4">Hashtags</div>
                 <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 p-2">
                   {tags.map((t) => (
@@ -183,10 +235,10 @@ export default function Publicar() {
                     {novaTag && <button aria-label="Adicionar hashtag" onClick={() => { setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') }}><Plus className="h-4 w-4 text-texto2" /></button>}
                   </span>
                 </div>
-                <div className="mt-4 grid grid-cols-3 gap-2">
-                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" />
-                  <BotaoCopiar tam="md" texto={titulo} rotulo="Título" />
-                  <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" className="col-span-2 w-full" />
+                  <BotaoCopiar tam="md" texto={titulo} rotulo="Copiar título" className="w-full" />
+                  <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Copiar descrição" className="w-full" />
                 </div>
               </Cartao>
 

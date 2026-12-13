@@ -8,7 +8,7 @@ import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Botao, BotaoCopiar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
-import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia } from '../lib/formato'
+import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useApp } from '../lib/contexto'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useDados } from '../lib/hooks'
@@ -21,7 +21,8 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
   const redes = redesDe(c.postado_em, c.modo, config)
   const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
   const feitas = redes.filter((r) => em[r]).length
-  const dia = rotuloDia(c.dia ?? diaDeEpoch(c.criado))
+  const diaC = c.dia ?? diaDeEpoch(c.criado)
+  const dia = rotuloDia(diaC)
   return (
     <div className="group">
       <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-linha bg-painel2">
@@ -30,7 +31,11 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
           {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo>
             : feitas > 0 ? <Selo cor="amarelo" className="bg-[#221c0b]" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
-            : c.horario ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo> : <span />}
+            : c.descartado ? <Selo className="bg-[#16171f]">Não vai ser postado</Selo>
+            : c.horario ? (situacaoHorario(diaC, c.horario) === 'futuro'
+              ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
+              : <Selo cor="amarelo" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-[#221c0b]" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
+            : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
         {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">16:9</span>}

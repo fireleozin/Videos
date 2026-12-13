@@ -1,12 +1,15 @@
-import { AlertTriangle, Clock, Send } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertTriangle, Clock, EyeOff, Send, Undo2 } from 'lucide-react'
+import { api } from '../../api/client'
+import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
 import { Link } from 'react-router-dom'
 import type { Lote, Pronto } from '../../api/types'
-import { BotaoCopiar, Cartao, Selo, corNota } from '../../components/ui'
+import { Botao, BotaoCopiar, Cartao, Interruptor, Selo, corNota } from '../../components/ui'
 import { Video } from '../../components/Midia'
 import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
 import { useApp } from '../../lib/contexto'
-import { agoraHHMM, cx, diaDePostar, diaISO, mmss } from '../../lib/formato'
+import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario } from '../../lib/formato'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -22,7 +25,7 @@ export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]
   const falta = (p: Pronto) => {
     const redes = redesPadrao(p)
     const em = p.postado_em ?? {}
-    return p.postado ? false : redes.some((r) => !em[r])
+    return p.postado || p.descartado ? false : redes.some((r) => !em[r])
   }
   const pendentes = lista.filter(falta)
   const hoje = diaDePostar(lote) === diaISO()
@@ -33,6 +36,21 @@ export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]
 
 function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; proximo: boolean; aoMudar: (p: Pronto) => void }) {
   const { config } = useApp()
+  const toast = useToast()
+  const [descartando, setDescartando] = useState(false)
+  async function descartar(v: boolean) {
+    setDescartando(true)
+    aoMudar({ ...p, descartado: v })
+    try {
+      await api.editarCorte(lote.id, p.item_id, { descartado: v })
+      if (v) toast.info('Tirado da fila de postagem.')
+    } catch (e) {
+      aoMudar({ ...p, descartado: !v })
+      toast.erro(e)
+    } finally {
+      setDescartando(false)
+    }
+  }
   const { marcar, salvando } = useMarcarRede()
   const horizontal = lote.formato === 'horizontal'
   const avisos = [...(p.qualidade.tecnico ?? []), ...(p.qualidade.visual?.problemas ?? [])]
@@ -41,9 +59,10 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   const em = p.postado_em ?? Object.fromEntries(redes.map((r) => [r, p.postado]))
   const { feitas, total } = resumoPostagem(redes, em)
   const legenda = p.legenda_completa || [p.titulo, p.descricao, p.hashtags].filter(Boolean).join('\n\n')
+  const situacao = feitas === total || p.descartado ? 'futuro' : situacaoHorario(diaDePostar(lote), p.horario)
 
   return (
-    <Cartao className={cx('flex gap-5 p-4', proximo && 'border-violeta/60 shadow-[0_0_0_1px_rgba(124,92,255,0.35)]')}>
+    <Cartao id={`pronto-${p.item_id}`} className={cx('flex scroll-mt-20 gap-5 p-4', proximo && 'border-violeta/60 shadow-[0_0_0_1px_rgba(124,92,255,0.35)]', p.descartado && 'opacity-60')}>
       <div className={cx('shrink-0 overflow-hidden rounded-xl bg-black', horizontal ? 'w-[380px] xl:w-[440px]' : 'w-[168px] xl:w-[184px]')}>
         <Video src={p.url} poster={p.miniatura_url} controls preload="none"
           className={cx('w-full', horizontal ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
@@ -51,10 +70,11 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
 
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-texto2">
-          {p.horario && (
+          {p.descartado ? <Selo>Não vai ser postado</Selo> : p.horario && (
             <span className={cx('flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold',
-              proximo ? 'bg-violeta text-white' : 'bg-painel2 text-texto')}>
-              <Clock className="h-3.5 w-3.5" />{proximo ? `Próximo: ${p.horario}` : `Postar às ${p.horario}`}
+              proximo && situacao === 'futuro' ? 'bg-violeta text-white' : situacao !== 'futuro' ? 'bg-atencao/10 text-atencao' : 'bg-painel2 text-texto')}>
+              <Clock className="h-3.5 w-3.5" />
+              {proximo && situacao === 'futuro' ? `Próximo: ${p.horario}` : textoHorario(diaDePostar(lote), p.horario)}
             </span>
           )}
           <span className="num">{mmss(p.duracao)}</span>
@@ -71,9 +91,11 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
 
         <h3 className="mt-2 text-[16px] font-semibold leading-6">{p.titulo}</h3>
 
-        {lote.avaliador === 'heuristica' && <div className="mt-2"><Selo cor="amarelo" icone={AlertTriangle}>Gerado sem IA: revise antes de postar</Selo></div>}
         <div className="mt-2 max-w-[720px] rounded-lg border border-linha bg-painel2/60 px-3 py-2 text-[13px] leading-5 text-texto2">
-          <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
+          {p.descricao.trim()
+            ? <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
+            : <p className="flex flex-wrap items-center gap-x-2 text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta descrição.
+                <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} className="text-violeta-claro hover:underline">Escrever em Publicar</Link></p>}
           {p.hashtags && <p className="mt-1 truncate text-texto2">{p.hashtags}</p>}
         </div>
 
@@ -96,6 +118,12 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
               className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
             {p.url && <BotaoAbrirPasta alvo="arquivo" lote={lote.id} caminho={caminhoNoLote(p.url, p.arquivo)} variante="fantasma" tam="md" />}
+            {feitas < total && (
+              <Botao variante="fantasma" tam="md" icone={p.descartado ? Undo2 : EyeOff} carregando={descartando} onClick={() => descartar(!p.descartado)}
+                title={p.descartado ? 'Volta para a fila de postagem' : 'Tira este vídeo da fila de postagem (o arquivo continua na pasta)'}>
+                {p.descartado ? 'Voltar para a fila' : 'Não vou postar'}
+              </Botao>
+            )}
           </span>
         </div>
 
@@ -115,9 +143,26 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
 export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto[]) => void }) {
   const { config } = useApp()
   const { lista, proximo } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
+  const [verDescartados, setVerDescartados] = useState(false)
+  const nDescartados = lista.filter((p) => p.descartado).length
+  const visiveis = lista.filter((p) => verDescartados || !p.descartado)
+  // abre já no próximo a postar (pelo relógio), quando ele não é o primeiro da lista
+  const rolou = useRef(false)
+  useEffect(() => {
+    if (rolou.current || !proximo || lote.modo !== 'cortes' || proximo.item_id === lista[0]?.item_id) return
+    rolou.current = true
+    setTimeout(() => document.getElementById(`pronto-${proximo.item_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
+  }, [proximo?.item_id]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-3">
-      {lista.map((p) => (
+      {nDescartados > 0 && (
+        <div className="flex justify-end">
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-texto2">
+            <Interruptor ligado={verDescartados} mudar={setVerDescartados} />Mostrar descartados ({nDescartados})
+          </label>
+        </div>
+      )}
+      {visiveis.map((p) => (
         <LinhaPronto key={p.item_id} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
           aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id ? novo : x)))} />
       ))}

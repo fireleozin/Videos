@@ -151,7 +151,8 @@ def deep_filter() -> str | None:
     return shutil.which("deep-filter")
 
 
-def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 20) -> bool:
+def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 20,
+               manter_desde: float | None = None) -> bool:
     """Tira o ruído do carro do áudio do vídeo pronto (o vídeo não é recodificado). False se não deu."""
     import os
     from pathlib import Path
@@ -167,9 +168,17 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
         limpo = pt / "limpo" / "audio.wav"
         if not limpo.exists():
             return False
-        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo), "-map", "0:v", "-map", "1:a",
-               "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
-               "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", saida])
+        if manter_desde:   # tela final: o som ambiente de lá fica como estava (o limpador o apagaria)
+            filtro = (f"[1:a]atrim=end={manter_desde:.3f},loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[a1];"
+                      f"[0:a]atrim=start={manter_desde:.3f},asetpts=PTS-STARTPTS,aresample=48000[a2];"
+                      f"[a1][a2]concat=n=2:v=0:a=1[a]")
+            rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo), "-filter_complex", filtro,
+                   "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+                   "-movflags", "+faststart", saida])
+        else:
+            rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo), "-map", "0:v", "-map", "1:a",
+                   "-c:v", "copy", "-af", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000",
+                   "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", saida])
         return os.path.getsize(saida) > 0
     except Exception:
         return False

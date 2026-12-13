@@ -57,6 +57,13 @@ echo ===== Estudio de Cortes: instalando em %RAIZ% =====
 echo (tudo fica nesta pasta; nada vai para o disco C:)
 echo.
 
+netstat -ano | findstr /R /C:"127.0.0.1:8765 .*LISTENING" >nul 2>nul && (
+  echo.
+  echo  O Estudio de Cortes esta aberto. Feche a janela preta do app antes de atualizar e abra este arquivo de novo.
+  echo.
+  pause
+  exit /b 1
+)
 where curl >nul 2>nul || (echo Este Windows nao tem o curl. Atualize o Windows 10/11 e tente de novo. & pause & exit /b 1)
 
 echo [1/5] Baixando o programa...
@@ -101,5 +108,9 @@ echo  - Para abrir o app: clique duas vezes em "Abrir Estudio de Cortes.bat" (ne
 echo  - Para usar sua assinatura do Claude: abra "Entrar no Claude.bat" uma vez e faca o login.
 echo  - Para atualizar no futuro: abra este instalar.bat de novo (seus lotes e configuracoes ficam).
 echo.
+if exist "%RAIZ%\instalar.novo" (
+  move /y "%RAIZ%\instalar.novo" "%RAIZ%\instalar.bat" >nul
+  pause
+  exit /b 0
+)
 pause
-if exist "%RAIZ%\instalar.novo" (move /y "%RAIZ%\instalar.novo" "%RAIZ%\instalar.bat" >nul & exit /b 0)

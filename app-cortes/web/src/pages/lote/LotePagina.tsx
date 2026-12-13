@@ -180,6 +180,9 @@ export default function LotePagina() {
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}`}
             acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
             {textoPronto}
+            {lote.avaliador === 'heuristica' && lote.modo === 'cortes' && (
+              <span className="mt-1.5 flex items-center gap-1.5 text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Gerado sem IA: revise os títulos e as descrições antes de postar.</span>
+            )}
           </Aviso>
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}

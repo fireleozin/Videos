@@ -204,6 +204,8 @@ export interface LoteResumo {
   eta_s?: number | null
   postar_em?: string | null
   etapa_desde?: number | null
+  /** Sugestões extras (reservas) ainda não usadas. */
+  n_reservas?: number
 }
 
 export interface NovoLote {
@@ -328,6 +330,8 @@ export interface Pronto {
   postado: boolean
   /** Um check por rede (config.redes_cortes / redes_edicao). postado = todas marcadas. */
   postado_em?: Record<string, boolean>
+  /** "Não vou postar": sai da fila de postagem. */
+  descartado?: boolean
   /** EXTRA: miniatura do vídeo pronto (poster do player). */
   miniatura_url?: string | null
 }
@@ -387,6 +391,7 @@ export interface CorteBiblioteca {
   horario: string
   postado: boolean
   postado_em?: Record<string, boolean>
+  descartado?: boolean
   /** Dia do lote, "YYYY-MM-DD". */
   dia?: string
   descricao: string
@@ -405,6 +410,7 @@ export interface EdicaoBiblioteca {
   postado?: boolean
   /** Parcial: só as redes enviadas mudam. */
   postado_em?: Record<string, boolean>
+  descartado?: boolean
   descricao?: string
   hashtags?: string
   titulo?: string

@@ -34,7 +34,7 @@ def energia(caminho: str) -> np.ndarray:
     return db.astype(np.float32)
 
 
-def fala_vad(caminho: str) -> list:
+def fala_vad(caminho: str, so_cache: bool = False) -> list:
     """Trechos com voz humana [(ini, fim)] no arquivo todo, pelo Silero VAD (separa fala de motor/rua). Com cache.
     Vazio se o VAD não estiver disponível."""
     st = os.stat(caminho)
@@ -42,6 +42,8 @@ def fala_vad(caminho: str) -> list:
     arq = config.CACHE / f"{chave}_vad.json"
     if arq.exists():
         return [tuple(x) for x in json.loads(arq.read_text())]
+    if so_cache:
+        return []
     try:
         from faster_whisper.vad import VadOptions, get_speech_timestamps
         audio = midia.audio_16k(caminho)
@@ -78,8 +80,9 @@ def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
             piso = float(np.percentile(trecho, 10))     # ruído de fundo (motor, rua)
 
     def tem_reacao(g0, g1):
-        if nivel_fala is None or g1 - g0 > 3.0:
+        if nivel_fala is None:
             return False
+        g1 = min(g1, g0 + 3.0)      # a reação vem logo depois da fala: olha só os primeiros 3 s do silêncio
         t = db[int(g0 / PASSO): max(int(g1 / PASSO), int(g0 / PASSO) + 1)]
         return len(t) > 0 and float(np.percentile(t, 70)) >= max(nivel_fala - 3, piso + 12)
 
@@ -128,7 +131,8 @@ def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
     return [(x, y) for x, y in res if y - x >= 0.25] or [(a, b)]
 
 
-def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_pausa: float) -> float:
+def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_pausa: float,
+                       rapido: bool = False) -> float:
     """Duração estimada depois de tirar as pausas. videos: id -> caminho."""
     total = 0.0
     for t in trechos:
@@ -142,7 +146,7 @@ def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_paus
         except Exception:
             db = None
         total += sum(y - x for x, y in intervalos(float(t["inicio"]), float(t["fim"]), tr["palavras"], db, max_pausa,
-                                                  vad=fala_vad(videos[vid])))
+                                                  vad=fala_vad(videos[vid], so_cache=rapido)))
     return round(total, 1)
 
 

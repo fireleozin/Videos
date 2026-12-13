@@ -7,14 +7,16 @@ import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Vazio, useConfirmar } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { andamento, cx, diaDePostar, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
+import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 
-function contagem(l: LoteResumo) {
+function contagem(l: LoteResumo, meta: number) {
   if (l.modo === 'edicao') return l.n_prontos ? 'Vídeo pronto' : l.n_sugestoes ? 'Roteiro pronto' : ''
   const partes = []
-  if (l.n_sugestoes) partes.push(`${l.n_aprovados} de ${l.n_sugestoes} selecionados`)
+  // mesma conta da revisão: "4 de 5 para postar · 2 reservas"
+  const reservas = l.n_reservas ?? Math.max(0, l.n_sugestoes - Math.max(meta, l.n_aprovados))
+  if (l.n_sugestoes && !l.n_prontos) partes.push(`${l.n_aprovados} de ${meta} para postar${reservas ? ` · ${reservas === 1 ? '1 reserva' : `${reservas} reservas`}` : ''}`)
   if (l.n_prontos) partes.push(`${l.n_prontos} prontos`)
   return partes.join(' · ')
 }
@@ -24,7 +26,7 @@ export default function Lotes() {
   const nav = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
-  const { atualizarAtividade } = useApp()
+  const { atualizarAtividade, config } = useApp()
   const { dados, carregando, erro, setDados } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
 
   async function apagar(l: LoteResumo) {
@@ -56,7 +58,7 @@ export default function Lotes() {
             </div>
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
-              <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · postar ${rotuloDia(diaDePostar(l))}` : ''}</div>
+              <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
               <div className="mt-3 flex items-center gap-2"><SeloEtapa etapa={l.etapa} /></div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
@@ -64,7 +66,7 @@ export default function Lotes() {
                   <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
-                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : contagem(l) || '—'}</div>
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
               )}
             </div>
           </Link>

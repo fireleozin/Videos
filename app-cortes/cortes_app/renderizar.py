@@ -449,7 +449,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         n_ent += 1
         # som ambiente bem baixo por baixo da tela final (silêncio total faz a pessoa passar o vídeo)
         filtros.append(f"[anorm]apad=whole_dur={T + D:.3f},afade=t=out:st={max(T - 0.1, 0):.3f}:d=0.5[afim]")
-        filtros.append(f"anoisesrc=color=brown:amplitude=0.02:r=48000:d={T + D:.3f},lowpass=f=600,"
+        filtros.append(f"anoisesrc=color=brown:amplitude=0.25:r=48000:d={T + D:.3f},lowpass=f=600,"
                        f"aformat=channel_layouts=stereo,volume=0:enable='lt(t,{T - 0.2:.3f})',"
                        f"afade=t=in:st={max(T - 0.2, 0):.3f}:d=0.4[ambiente]")
         filtros.append("[afim][ambiente]amix=inputs=2:normalize=0:duration=first[aout]")
@@ -471,7 +471,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if usar_dfn:
         prog(0.9, "Limpando o barulho do carro no áudio")
         limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)
-        if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho)):
+        if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho),
+                            manter_desde=total if usar_tela else None):
             temp_saida.unlink(missing_ok=True)
             limpo.replace(temp_saida)
     saida = _trocar_arquivo(temp_saida, saida)

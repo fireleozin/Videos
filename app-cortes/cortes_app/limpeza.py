@@ -64,28 +64,41 @@ def executar(simular: bool = False, cfg: dict | None = None) -> dict:
     usados_ativos = set()          # arquivos de uploads/downloads ainda usados por lotes não vencidos
 
     lotes = sorted(config.LOTES.glob("*/lote.json")) if config.LOTES.exists() else []
+    infos = []
+    # 1ª passada: o que ainda está em uso por lotes NÃO vencidos (nunca apagar o que um lote novo usa)
     for lj in lotes:
         lote = lj.parent.name
-        pasta = lj.parent
         dados = pipeline.ler(lote, "lote.json", {}) or {}
         st = pipeline.status_real(lote)
-        ativo = st.get("etapa") in pipeline.ETAPAS_ATIVAS
+        plano = pipeline.ler(lote, "plano.json", {}) or {}
+        itens_plano = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
+        gerando_previa = any(c.get("previa_estado") == "gerando" for c in itens_plano)
+        ativo = st.get("etapa") in pipeline.ETAPAS_ATIVAS or gerando_previa
         pronto_ha = float(st.get("atualizado", 0)) if st.get("etapa") == "pronto" else None
-        vencido = pronto_ha is not None and pronto_ha < limite
+        vencido = pronto_ha is not None and pronto_ha < limite and not ativo
         origem = [Path(c) for c in dados.get("arquivos", [])] + \
-                 [Path(c) for cs in (dados.get("links_baixados") or {}).values() for c in cs]
+                 [Path(c) for cs in (dados.get("links_baixados") or {}).values() for c in cs] + \
+                 [Path(v["caminho"]) for v in dados.get("videos", []) if v.get("caminho")]
         if not vencido:
             usados_ativos.update(str(p.resolve()) for p in origem if p.exists())
+        infos.append((lote, lj.parent, dados, ativo, vencido, origem))
+
+    # 2ª passada: apaga
+    for lote, pasta, dados, ativo, vencido, origem in infos:
         if ativo:
             continue
-        # trabalho que sobrou de algum processo que parou no meio
-        if (pasta / "trabalho").exists():
+        if (pasta / "trabalho").exists():       # trabalho que sobrou de algum processo que parou no meio
             total += _apagar(pasta / "trabalho", simular)
         if not vencido:
             continue
         liberado = 0
-        # originais baixados/juntados pelo app (dentro da pasta do lote) e uploads do app
-        liberado += _apagar(pasta / "entrada", simular)
+        entrada = pasta / "entrada"
+        if entrada.exists():
+            for item in entrada.iterdir():
+                # cópias do cartão SD são a ÚNICA cópia do bruto (o cartão pode ter sido formatado): nunca apaga
+                if item.name == "do_cartao" or str(item.resolve()) in usados_ativos:
+                    continue
+                liberado += _apagar(item, simular)
         for p in origem:
             if _dentro(p, config.DADOS / "uploads") or _dentro(p, config.DADOS / "downloads"):
                 if str(p.resolve()) not in usados_ativos:
@@ -96,7 +109,7 @@ def executar(simular: bool = False, cfg: dict | None = None) -> dict:
             total += liberado
             if not simular:
                 dados["originais_apagados"] = True
-                pipeline.gravar(lote, "lote.json", dados)
+                pipeline.gravar_lote(lote, dados)
 
     # downloads da aba "Baixar mídia" sem uso, velhos
     dl_dir = config.DADOS / "downloads"

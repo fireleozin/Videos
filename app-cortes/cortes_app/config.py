@@ -170,11 +170,14 @@ class trava:
         limite = time.time() + self.espera
         while True:
             try:
+                import uuid
+                self.token = uuid.uuid4().hex
                 fd = os.open(str(self.arq), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, str(os.getpid()).encode())
+                os.write(fd, self.token.encode())
                 os.close(fd)
+                self.minha = True
                 return self
-            except FileExistsError:
+            except (FileExistsError, PermissionError):   # PermissionError: Windows apagando o arquivo agora
                 try:
                     if time.time() - self.arq.stat().st_mtime > self.velha:   # sobrou de um processo que morreu
                         self.arq.unlink(missing_ok=True)
@@ -182,12 +185,16 @@ class trava:
                 except OSError:
                     pass
                 if time.time() > limite:
+                    self.minha = False
                     return self          # não trava o app para sempre: segue sem a trava
                 time.sleep(0.03)
 
     def __exit__(self, *a):
+        if not getattr(self, "minha", False):
+            return                        # não apaga a trava de outro processo
         try:
-            self.arq.unlink(missing_ok=True)
+            if self.arq.read_text() == self.token:
+                self.arq.unlink(missing_ok=True)
         except OSError:
             pass
 

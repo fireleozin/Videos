@@ -24,7 +24,7 @@ for _v in ("TMP", "TEMP", "TMPDIR"):
     os.environ[_v] = str(_TMP)
 tempfile.tempdir = str(_TMP)
 
-from fastapi import FastAPI, HTTPException, Request, UploadFile, File  # noqa: E402
+from fastapi import Body, FastAPI, HTTPException, Request, UploadFile, File  # noqa: E402
 from fastapi.responses import FileResponse, JSONResponse  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 
@@ -386,7 +386,7 @@ def _completar_item_para_ui(lote: str, c: dict) -> dict:
     c = dict(c)
     prev = config.LOTES / lote / "previas" / (c.get("previa_arquivo") or f"{c['id']}.mp4")
     c["previa_url"] = _url_arquivo_lote(lote, prev, c.get("previa_versao")) if prev.exists() else None
-    if c.get("previa_estado") is None:
+    if c.get("previa_estado") is None or (c.get("previa_estado") == "pronta" and not prev.exists()):
         c["previa_estado"] = "pronta" if prev.exists() else None
     if c.get("previa_estado") == "gerando" and time.time() - float(c.get("previa_desde") or 0) > 900:
         c["previa_estado"] = "erro"   # o processo da prévia morreu sem avisar
@@ -451,16 +451,16 @@ def ver_lote(lote: str):
 
 _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
              "alerta_longo", "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-             "inicios_trechos", "postado", "postado_em", "hashtags", "descartado"}
+             "inicios_trechos", "postado", "postado_em", "hashtags", "descartado", "previa_desde"}
 
 
 @app.put("/api/lotes/{lote}/plano")
-async def salvar_plano(lote: str, request: Request):
+def salvar_plano(lote: str, novo: dict = Body(...)):
+    # função comum (não async): roda numa thread, então esperar a trava não congela o servidor
     _lote_existe(lote)
     st = pipeline.status_real(lote)
     if st.get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote está sendo processado agora. Espere terminar para editar.")
-    novo = await request.json()
     with config.trava(config.LOTES / lote / "plano.json"):
         return _salvar_plano_travado(lote, novo)
 
@@ -485,18 +485,18 @@ def _salvar_plano_travado(lote: str, novo: dict):
 
 
 @app.put("/api/lotes/{lote}")
-async def editar_lote(lote: str, request: Request):
+def editar_lote(lote: str, d: dict = Body(...)):
     """Muda o nome do lote ou o dia de postar ({nome?, postar_em?: "AAAA-MM-DD"})."""
     _lote_existe(lote)
-    d = await request.json()
-    dados = pipeline.ler(lote, "lote.json", {}) or {}
-    if "nome" in d and str(d["nome"]).strip():
-        dados["nome"] = str(d["nome"]).strip()[:80]
-    if "postar_em" in d:
-        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d["postar_em"])):
-            erro(400, "Data inválida.")
-        dados["postar_em"] = d["postar_em"]
-    pipeline.gravar(lote, "lote.json", dados)
+    if "postar_em" in d and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d["postar_em"])):
+        erro(400, "Data inválida.")
+    with config.trava(config.LOTES / lote / "lote.json"):
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        if "nome" in d and str(d["nome"]).strip():
+            dados["nome"] = str(d["nome"]).strip()[:80]
+        if "postar_em" in d:
+            dados["postar_em"] = d["postar_em"]
+        pipeline.gravar(lote, "lote.json", dados)
     return _resumo_lote(lote)
 
 
@@ -528,21 +528,33 @@ def claude_entrar():
     erro(404, "Não achei o 'Entrar no Claude.bat'. Rode o instalar.bat de novo.")
 
 
+_trava_pasta = threading.Lock()
+
+
 @app.post("/api/escolher_pasta")
 def escolher_pasta():
     """Abre a janela do Windows para escolher uma pasta e devolve o caminho (ou vazio se cancelar)."""
+    if not _trava_pasta.acquire(blocking=False):
+        erro(409, "A janela de escolher pasta já está aberta (veja na barra de tarefas).")
     try:
         import tkinter
         from tkinter import filedialog
         raiz = tkinter.Tk()
-        raiz.withdraw()
+        # janela invisível (não "escondida"): assim a caixa de pastas abre na frente do app, e não atrás
+        raiz.geometry("1x1+200+200")
+        raiz.attributes("-alpha", 0.0)
         raiz.attributes("-topmost", True)
+        raiz.update()
+        raiz.lift()
+        raiz.focus_force()
         ultima = config.carregar().get("ultima_pasta") or ""
         pasta = filedialog.askdirectory(parent=raiz, title="Escolha a pasta com os vídeos",
                                         initialdir=ultima if ultima and Path(ultima).exists() else None)
         raiz.destroy()
     except Exception as e:
         erro(500, f"Não consegui abrir a janela de pastas ({e}). Cole o caminho da pasta no campo.")
+    finally:
+        _trava_pasta.release()
     if not pasta:
         return {"caminho": "", "videos": 0}
     pasta = str(Path(pasta))
@@ -772,9 +784,8 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
 
 
 @app.put("/api/cortes/{lote}/{item}")
-async def editar_corte(lote: str, item: str, request: Request):
+def editar_corte(lote: str, item: str, d: dict = Body(...)):
     _lote_existe(lote)
-    d = await request.json()
     with config.trava(config.LOTES / lote / "plano.json"):
         return _editar_corte_travado(lote, item, d)
 
@@ -896,6 +907,10 @@ def _dl_salvar():
 def _downloads_lista() -> list:
     with _dl_trava:
         _dl_carregar()
+        for d in _dl_estado.values():   # arquivo apagado pela limpeza (ou pela usuária)
+            if d.get("estado") == "pronto" and d.get("arquivo") and not Path(d["arquivo"]).exists():
+                d.update(estado="erro", erro="O arquivo foi apagado para liberar espaço.", arquivo=None,
+                         miniatura_url=None)
         return sorted(_dl_estado.values(), key=lambda d: -d["criado"])
 
 
