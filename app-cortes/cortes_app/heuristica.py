@@ -43,23 +43,47 @@ def _janelas(segs: list, dur_min: float, dur_max: float) -> list:
     return out
 
 
+_CONECTIVOS = re.compile(r"^(e|ou|mas|aí|então|ou melhor|bom|opa|tipo|né|porque|que|daí|e aí)[, ]+", re.I)
+_FINAIS_FRACOS = {"pelo", "pela", "de", "da", "do", "das", "dos", "que", "a", "o", "e", "com", "pra", "para", "no",
+                  "na", "em", "um", "uma", "os", "as", "se", "eu", "mas", "ou", "por", "aí", "tá", "é"}
+
+
+def _limpar_gancho(f: str, limite: int = 42) -> str:
+    f = f.strip(" ,.;:-")
+    while True:
+        novo = _CONECTIVOS.sub("", f)
+        if novo == f:
+            break
+        f = novo
+    if len(f) > limite:
+        f = f[:limite].rsplit(" ", 1)[0]
+    palavras = f.split()
+    while palavras and palavras[-1].lower().strip(",.") in _FINAIS_FRACOS:   # não termina em "pelo", "de"...
+        palavras.pop()
+    f = " ".join(palavras).strip(" ,;:-")
+    return f[:1].upper() + f[1:] if f else f
+
+
 def _gancho(segs: list) -> tuple:
     """Frase mais forte da janela para o texto na tela (+2 alternativas)."""
     frases = []
     for s in segs:
         for f in re.split(r"(?<=[.?!])\s+", s["texto"].strip()):
-            f = f.strip(" ,.")
-            if 12 <= len(f) <= 70:
-                frases.append((_pontos_palavras(f) + (1 if "?" in f or "!" in f else 0), f))
-    frases.sort(key=lambda x: (-x[0], len(x[1]) > 42))
-
-    def encurtar(f):   # corta em palavra inteira, sem reticências nem vírgula pendurada
-        if len(f) <= 42:
-            return f
-        return f[:42].rsplit(" ", 1)[0].rstrip(" ,;:-")
-    curtas = [encurtar(f) for _, f in frases]
+            g = _limpar_gancho(f)
+            if len(g) < 12:
+                continue
+            pontos = _pontos_palavras(g) + (1 if "?" in f or "!" in f else 0)
+            pontos += 2 if re.search(r"\d|reais|mil\b|km|quilômetro", g, re.I) else 0   # número chama atenção
+            pontos -= 1 if len(f) > 60 else 0
+            frases.append((pontos, g))
+    frases.sort(key=lambda x: -x[0])
+    vistos, curtas = set(), []
+    for _, g in frases:
+        if g.lower() not in vistos:
+            vistos.add(g.lower())
+            curtas.append(g)
     if not curtas:
-        curtas = [segs[0]["texto"].strip()[:40]]
+        curtas = [_limpar_gancho(segs[0]["texto"])]
     return curtas[0], curtas[1:3]
 
 
@@ -108,7 +132,8 @@ def escolher(videos: list, cfg: dict) -> list:
     """Mesmo formato de saída do Claude (selecionar.escolher)."""
     n = int(cfg.get("cortes_por_lote", 5))
     n_longos = int(cfg.get("cortes_longos", 2))
-    minimo_longo = float(cfg.get("duracao_longa_min", 64)) + 4   # folga: as pausas saem
+    minimo_longo = float(cfg.get("duracao_longa_min", 64))
+    pmax = float(cfg.get("pausa_max_cortes", 0.6))
     cands = []
     for v in videos:
         segs = _segmentos_uteis(v["transcricao"])
@@ -121,15 +146,33 @@ def escolher(videos: list, cfg: dict) -> list:
         idx = [int(w[0] / pausas.PASSO) for w in v["transcricao"]["palavras"]]
         nivel = float(np.median(db[[i for i in idx if i < len(db)]])) if db is not None and len(db) and idx else -30.0
         reac = v.get("reacoes", [])
-        for longo, (dmin, dmax) in ((False, (22, 55)), (True, (minimo_longo, 95))):
+        palavras = v["transcricao"]["palavras"]
+        for longo, (dmin, dmax) in ((False, (22, 70)), (True, (minimo_longo, 130))):
             for i, j in _janelas(segs, dmin, dmax):
+                a, b = segs[i]["ini"], segs[j]["fim"]
+                # duração que sobra depois de tirar as pausas (é o que conta para o +1 min)
+                liquida = sum(y - x for x, y in pausas.intervalos(a, b, palavras, db, pmax))
+                if longo and liquida < minimo_longo + 1:
+                    continue
+                if not longo and not (20 <= liquida <= 55):
+                    continue
+                ws = [w for w in palavras if a <= w[0] < b]
+                fala = sum(pausas._fim_real(w) - w[0] for w in ws)
+                if fala / max(b - a, 1) < 0.45:      # mais silêncio/barulho que fala: não é corte
+                    continue
                 av = _avaliar(v, segs[i:j + 1], db, nivel, reac)
-                av.update(video=v["id"], longo=longo, segs=segs[i:j + 1])
+                # fala mal transcrita (conversa longe do microfone, barulho): o gancho e a legenda saem errados
+                probs = [w[3] for w in ws if len(w) > 3]
+                confianca = float(np.mean(probs)) if probs else 1.0
+                if confianca < 0.6:
+                    av["pontos"] *= 0.6
+                    av["etiquetas"].append("Áudio difícil")
+                av.update(video=v["id"], longo=longo, segs=segs[i:j + 1], liquida=round(liquida, 1))
                 cands.append(av)
     escolhidos = []
 
-    def livre(c):
-        return all(c["video"] != e["video"] or c["b"] <= e["a"] or c["a"] >= e["b"] for e in escolhidos)
+    def livre(c):   # sem sobrepor e com 20 s de distância de outro corte do mesmo vídeo (nada de repetir cena)
+        return all(c["video"] != e["video"] or c["b"] + 20 <= e["a"] or c["a"] >= e["b"] + 20 for e in escolhidos)
 
     for c in sorted([c for c in cands if c["longo"]], key=lambda c: -c["pontos"]):
         if sum(e["longo"] for e in escolhidos) >= n_longos:
@@ -154,9 +197,9 @@ def escolher(videos: list, cfg: dict) -> list:
     for c in escolhidos:
         gancho, alternativos = _gancho(c["segs"])
         fim = c["b"]
-        for x, y in c["risos"]:          # deixa a risada do fim terminar
+        for x, y in c["risos"]:          # deixa a risada do fim terminar (no máximo 3 s a mais)
             if x <= fim + 1.5:
-                fim = max(fim, y + 0.3)
+                fim = min(max(fim, y + 0.3), c["b"] + 3)
         proximos = [e["a"] for e in escolhidos if e["video"] == c["video"] and e["a"] >= c["b"]]
         if proximos:                     # sem invadir o próximo corte do mesmo vídeo
             fim = min(fim, min(proximos) - 0.3)

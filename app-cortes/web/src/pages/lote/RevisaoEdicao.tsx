@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Clapperboard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { api } from '../../api/client'
-import type { Edicao, Enquadramento, Lote, PlanoEdicao, Trecho } from '../../api/types'
+import { api, urlMiniatura } from '../../api/client'
+import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
 import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
-import { Video } from '../../components/Midia'
+import { Miniatura, Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, mmss } from '../../lib/formato'
@@ -49,6 +49,20 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
   const caps = useMemo(() => agrupar(e.trechos), [e.trechos])
   const mudar = (fn: (x: Edicao) => void) => edit.mudarEdicao(fn)
   const fator = e.duracao > 0 ? e.duracao_estimada / e.duracao : 1
+
+  // Transcrição de cada vídeo usado (uma vez), para mostrar a primeira fala de cada cena.
+  const [falas, setFalas] = useState<Record<string, Transcricao['segmentos']>>({})
+  const videosUsados = [...new Set(e.trechos.map((t) => t.video))].join(',')
+  useEffect(() => {
+    let ativo = true
+    for (const v of videosUsados.split(',').filter(Boolean)) {
+      if (falas[v]) continue
+      api.transcricao(lote.id, v).then((r) => { if (ativo) setFalas((f) => ({ ...f, [v]: r.segmentos })) }).catch(() => {})
+    }
+    return () => { ativo = false }
+  }, [lote.id, videosUsados]) // eslint-disable-line react-hooks/exhaustive-deps
+  const primeiraFala = (t: Trecho) => falas[t.video]?.find((sg) => sg.fim > t.inicio + 0.2 && sg.ini < t.fim)?.texto?.trim()
+  const numVideo = (id: string) => lote.videos.findIndex((v) => v.id === id) + 1
 
   useEffect(() => {
     const v = player.current
@@ -120,7 +134,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
               <span className="text-[13px] font-medium">Cenas no vídeo original</span>
               {lote.videos.length > 1 && (
                 <Selecao value={videoId} onChange={(ev) => setVideoId(ev.target.value)} className="w-48">
-                  {lote.videos.map((v) => <option key={v.id} value={v.id}>{v.id} · {v.nome}</option>)}
+                  {lote.videos.map((v, j) => <option key={v.id} value={v.id}>Vídeo {j + 1} · {mmss(v.duracao)}</option>)}
                 </Selecao>
               )}
             </div>
@@ -193,13 +207,22 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
               <div className="divide-y divide-linha/70">
                 {cap.itens.map(({ t, i }, k) => (
                   <div key={i} className="flex items-center gap-3 px-3.5 py-2">
-                    <span className="num w-[60px] pl-4 text-[12px] text-texto3">Cena {k + 1}</span>
-                    {lote.videos.length > 1 && <span className="text-[12px] text-texto3">{t.video}</span>}
-                    <button className="text-[12px] text-violeta-claro hover:underline" onClick={() => { setVideoId(t.video); setTimeout(() => buscar(t.inicio), 50) }}>ver</button>
+                    <span className="num w-[52px] shrink-0 pl-2 text-[12px] text-texto3">Cena {k + 1}</span>
+                    <button type="button" title="Ver esta cena no player" onClick={() => { setAba('original'); setVideoId(t.video); setTimeout(() => buscar(t.inicio), 80) }}
+                      className="group/c relative h-[40px] w-[71px] shrink-0 overflow-hidden rounded-md border border-linha bg-black">
+                      <Miniatura src={urlMiniatura(lote.id, t.video, t.inicio + 1) ?? lote.videos.find((v) => v.id === t.video)?.miniatura_url} className="h-full w-full" />
+                      <span className="absolute inset-0 bg-black/0 transition-colors group-hover/c:bg-black/30" />
+                    </button>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] text-texto" title={primeiraFala(t)}>
+                        {primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
+                      </span>
+                      {lote.videos.length > 1 && <span className="block text-[11px] text-texto3">Vídeo {numVideo(t.video)}</span>}
+                    </span>
                     <CampoTempo rotulo="Início" valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
                     <span className="text-texto3">–</span>
                     <CampoTempo rotulo="Fim" valor={t.fim} min={t.inicio + 0.5} mudar={(s) => mudar((x) => { x.trechos[i].fim = s })} />
-                    <span className="num flex-1 text-[12px] text-texto2">{mmss(t.fim - t.inicio)}</span>
+                    <span className="num w-10 shrink-0 text-right text-[12px] text-texto2">{mmss(t.fim - t.inicio)}</span>
                     <BotaoIcone icone={Trash2} rotulo="Apagar cena" disabled={e.trechos.length <= 1} onClick={() => mudar((x) => { x.trechos.splice(i, 1) })} />
                   </div>
                 ))}

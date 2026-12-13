@@ -1,44 +1,52 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { CheckCircle2, Clock, ExternalLink, Hash, Instagram, Lock, Music2, Plus, Send, Undo2, X, Youtube } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { Check, CheckCircle2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
+import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Botao, BotaoCopiar, Cartao, Esqueleto, Pagina, Segmentado, Selo, Vazio } from '../components/ui'
-import { cx, mmss } from '../lib/formato'
+import { Botao, BotaoCopiar, Cartao, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
+import { useApp } from '../lib/contexto'
+import { cx, diaDeEpoch, diaMaiusculo, mmss } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
-type Rede = 'shorts' | 'tiktok' | 'reels'
-const REDES: Record<Rede, { nome: string; icone: LucideIcon; url: string; estudio: string; dica: string }> = {
-  shorts: { nome: 'YouTube Shorts', icone: Youtube, url: 'https://studio.youtube.com', estudio: 'Abrir o YouTube Studio',
-    dica: 'O YouTube separa título e descrição: cole o título no campo “Título” e a descrição com as hashtags em “Descrição”.' },
-  tiktok: { nome: 'TikTok', icone: Music2, url: 'https://www.tiktok.com/upload', estudio: 'Abrir o TikTok Studio',
-    dica: 'No TikTok vai tudo junto na legenda: use “Copiar tudo”. O título fica na primeira linha.' },
-  reels: { nome: 'Instagram e Facebook', icone: Instagram, url: 'https://www.instagram.com', estudio: 'Abrir o Instagram',
-    dica: 'No Reels e no Facebook também vai tudo na legenda: use “Copiar tudo”. Até 30 hashtags.' },
-}
-
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
+const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 
 export default function Publicar() {
   useTrilha([{ rotulo: 'Compartilhar' }, { rotulo: 'Publicar' }])
   const toast = useToast()
+  const { config } = useApp()
   const [q, setQ] = useSearchParams()
   const { dados, carregando, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
-  const [rede, setRede] = useState<Rede>('shorts')
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tags, setTags] = useState<string[]>([])
   const [novaTag, setNovaTag] = useState('')
-  const [salvando, setSalvando] = useState(false)
+  const [salvando, setSalvando] = useState<string | null>(null)
 
+  const redesDo = (c: CorteBiblioteca) => redesDe(c.postado_em, c.modo, config)
+  const postadoEm = (c: CorteBiblioteca) => c.postado_em ?? Object.fromEntries(redesDo(c).map((r) => [r, c.postado]))
+  const completo = (c: CorteBiblioteca) => c.postado || redesDo(c).every((r) => postadoEm(c)[r])
+  const diaDe = (c: CorteBiblioteca) => c.dia ?? diaDeEpoch(c.criado)
+
+  // Fila: o que falta postar, agrupado por dia (mais recente primeiro) e em ordem de horário dentro do dia.
   const pendentes = useMemo(() => {
-    const l = (dados ?? []).filter((c) => !c.postado || (c.lote === q.get('lote') && c.item_id === q.get('item')))
-    return l.sort((a, b) => b.criado - a.criado || (a.horario || '99').localeCompare(b.horario || '99'))
-  }, [dados, q])
+    const sel = (c: CorteBiblioteca) => c.lote === q.get('lote') && c.item_id === q.get('item')
+    const l = (dados ?? []).filter((c) => !completo(c) || sel(c))
+    return l.sort((a, b) => diaDe(b).localeCompare(diaDe(a)) || (a.horario || '99').localeCompare(b.horario || '99') || b.criado - a.criado)
+  }, [dados, q, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  const grupos = useMemo(() => {
+    const g: { dia: string; itens: CorteBiblioteca[] }[] = []
+    for (const c of pendentes) {
+      const d = diaDe(c)
+      if (g[g.length - 1]?.dia === d) g[g.length - 1].itens.push(c)
+      else g.push({ dia: d, itens: [c] })
+    }
+    return g
+  }, [pendentes]) // eslint-disable-line react-hooks/exhaustive-deps
   const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item')) ?? pendentes[0]
 
   useEffect(() => {
@@ -57,86 +65,98 @@ export default function Publicar() {
     if (!atual || !mudou) return
     try {
       await api.editarCorte(atual.lote, atual.item_id, { titulo, descricao, hashtags })
-      setDados((d) => d?.map((c) => (c === atual ? { ...c, titulo, descricao, hashtags, legenda_completa: tudo } : c)))
+      setDados((d) => d?.map((c) => (chave(c) === chave(atual) ? { ...c, titulo, descricao, hashtags, legenda_completa: tudo } : c)))
     } catch (e) {
       toast.erro(e)
     }
   }
 
-  async function marcar(v: boolean) {
+  async function marcar(mudanca: Record<string, boolean>) {
     if (!atual) return
-    setSalvando(true)
+    const antes = postadoEm(atual)
+    const depois = { ...antes, ...mudanca }
+    const redes = redesDo(atual)
+    const tudoFeito = redes.every((r) => depois[r])
+    const aplicar = (em: Record<string, boolean>) =>
+      setDados((d) => d?.map((c) => (chave(c) === chave(atual) ? { ...c, postado_em: em, postado: redes.every((r) => em[r]) } : c)))
+    setSalvando(Object.keys(mudanca).length > 1 ? '*' : Object.keys(mudanca)[0])
+    aplicar(depois)
     try {
       await salvarTextos()
-      await api.editarCorte(atual.lote, atual.item_id, { postado: v })
-      setDados((d) => d?.map((c) => (c.lote === atual.lote && c.item_id === atual.item_id ? { ...c, postado: v } : c)))
-      if (v) {
-        toast.ok('Marcado como postado.')
-        const prox = pendentes.find((c) => c !== atual && !c.postado)
+      await api.editarCorte(atual.lote, atual.item_id, { postado_em: mudanca })
+      if (tudoFeito && !redes.every((r) => antes[r])) {
+        const prox = pendentes.find((c) => chave(c) !== chave(atual) && !completo(c))
+        toast.ok(prox ? 'Postado em todas as redes. Indo para o próximo.' : 'Postado em todas as redes.')
         if (prox) escolher(prox)
       }
     } catch (e) {
+      aplicar(antes)
       toast.erro(e)
     } finally {
-      setSalvando(false)
+      setSalvando(null)
     }
   }
 
-  const R = REDES[rede]
-  return (
-    <Pagina larga titulo="Publicar" descricao="Publicação assistida: copie os textos sugeridos, abra a rede e suba o vídeo. Depois marque como postado.">
-      <div className="mb-5 flex items-center gap-3">
-        <Segmentado valor="assistida" mudar={() => {}} opcoes={[{ valor: 'assistida', rotulo: 'Publicação assistida' }]} />
-        <span className="flex h-9 items-center gap-1.5 rounded-[10px] border border-dashed border-linha2 px-3 text-[13px] text-texto3" title="Chega na Fase 3">
-          <Lock className="h-3.5 w-3.5" />Envio direto · em breve
-        </span>
-      </div>
+  const redesAtual = atual ? redesDo(atual) : []
+  const emAtual = atual ? postadoEm(atual) : {}
+  const faltaQuantos = pendentes.filter((c) => !completo(c)).length
 
+  return (
+    <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou.">
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
       {dados && !atual && (
-        <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram marcados como postados. Renderize um lote novo para ter mais." />
+        <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram postados em todas as redes. Renderize um lote novo para ter mais." />
       )}
       {atual && (
-        <div className="grid grid-cols-[260px_minmax(0,1fr)] gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
+        <div className="grid grid-cols-[250px_minmax(0,1fr)] gap-6 xl:grid-cols-[280px_minmax(0,1fr)]">
           {/* fila */}
           <Cartao className="h-fit overflow-hidden">
-            <div className="border-b border-linha px-4 py-3 text-[13px] font-medium">Para postar <span className="num text-texto3">{pendentes.filter((c) => !c.postado).length}</span></div>
-            <ul className="max-h-[640px] divide-y divide-linha overflow-y-auto">
-              {pendentes.map((c) => {
-                const ativo = c === atual
-                return (
-                  <li key={`${c.lote}/${c.item_id}`}>
-                    <button onClick={() => escolher(c)} className={cx('flex w-full items-center gap-3 px-3 py-2.5 text-left', ativo ? 'bg-violeta/[0.09]' : 'hover:bg-painel2')}>
-                      <Miniatura src={c.miniatura_url} className="h-14 w-8 shrink-0 rounded-md" vertical />
-                      <span className="min-w-0 flex-1">
-                        <span className={cx('line-clamp-2 text-[13px] leading-[18px]', ativo ? 'font-medium text-texto' : 'text-texto2')}>{c.titulo}</span>
-                        <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
-                          {c.horario && <><Clock className="h-3 w-3" />{c.horario} · </>}{mmss(c.duracao)}
-                          {c.postado && <CheckCircle2 className="h-3 w-3 text-verde" />}
-                        </span>
-                      </span>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
+            <div className="border-b border-linha px-4 py-3 text-[13px] font-medium">Para postar <span className="num text-texto3">{faltaQuantos}</span></div>
+            <div className="max-h-[680px] overflow-y-auto">
+              {grupos.map((g) => (
+                <div key={g.dia}>
+                  <div className="sticky top-0 z-10 border-b border-linha bg-painel2/95 px-4 py-1.5 text-[12px] font-semibold text-texto2 backdrop-blur">{diaMaiusculo(g.dia)}</div>
+                  <ul className="divide-y divide-linha">
+                    {g.itens.map((c) => {
+                      const ativo = chave(c) === chave(atual)
+                      const redes = redesDo(c)
+                      const feitas = redes.filter((r) => postadoEm(c)[r]).length
+                      return (
+                        <li key={chave(c)}>
+                          <button onClick={() => escolher(c)} className={cx('flex w-full items-center gap-3 px-3 py-2.5 text-left', ativo ? 'bg-violeta/[0.09]' : 'hover:bg-painel2')}>
+                            <Miniatura src={c.miniatura_url} className="h-14 w-8 shrink-0 rounded-md" vertical />
+                            <span className="min-w-0 flex-1">
+                              <span className={cx('line-clamp-2 text-[13px] leading-[18px]', ativo ? 'font-medium text-texto' : 'text-texto2')}>{c.titulo}</span>
+                              <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
+                                {c.horario && <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>}<span className="num">{mmss(c.duracao)}</span>
+                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-verde' : 'text-faixa')}>{feitas}/{redes.length}</span>}
+                              </span>
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </Cartao>
 
-          <div className="grid min-w-0 grid-cols-[minmax(0,300px)_minmax(0,1fr)] gap-6">
+          <div className="grid min-w-0 grid-cols-[minmax(0,280px)_minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
             {/* vídeo */}
             <div>
               <div className="overflow-hidden rounded-2xl border border-linha bg-black">
                 <Video src={atual.url} poster={atual.miniatura_url} controls className={atual.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
-                <Selo>{atual.formato === 'horizontal' ? '16:9 · YouTube' : '9:16 · Shorts, TikTok, Reels'}</Selo>
-                <Selo>{mmss(atual.duracao)}</Selo>
                 {atual.horario && <Selo cor="violeta" icone={Clock}>Postar às {atual.horario}</Selo>}
+                <Selo>{mmss(atual.duracao)}</Selo>
+                <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
               </div>
               {atual.url && <a href={atual.url} download className="mt-3 block text-[13px] text-violeta-claro hover:underline">Baixar o arquivo de vídeo</a>}
             </div>
 
-            {/* textos */}
+            {/* textos e redes */}
             <div className="min-w-0 space-y-4">
               <Cartao className="p-5">
                 <h3 className="mb-4 text-[15px] font-semibold">Textos da publicação</h3>
@@ -162,26 +182,55 @@ export default function Publicar() {
                   </span>
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
+                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" />
                   <BotaoCopiar tam="md" texto={titulo} rotulo="Copiar título" />
                   <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Copiar descrição" />
-                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" />
                 </div>
               </Cartao>
 
-              <Cartao className="p-5">
-                <h3 className="mb-3 text-[15px] font-semibold">Onde publicar</h3>
-                <div className="mb-3">
-                  <Segmentado tam="sm" valor={rede} mudar={setRede} opcoes={(Object.keys(REDES) as Rede[]).map((r) => ({ valor: r, rotulo: REDES[r].nome, icone: REDES[r].icone }))} />
+              <Cartao className="overflow-hidden">
+                <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
+                  <h3 className="text-[15px] font-semibold">Onde publicar</h3>
+                  {redesAtual.length > 1 && !redesAtual.every((r) => emAtual[r]) && (
+                    <Botao tam="sm" variante="fantasma" icone={CheckCircle2} carregando={salvando === '*'}
+                      onClick={() => marcar(Object.fromEntries(redesAtual.map((r) => [r, true])))}>Postei em todas</Botao>
+                  )}
                 </div>
-                <p className="text-[13px] leading-5 text-texto2">{R.dica}</p>
-                <div className="mt-4 flex items-center justify-between gap-3">
-                  <a href={R.url} target="_blank" rel="noreferrer"
-                    className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-linha bg-painel2 px-3.5 text-[14px] font-medium hover:border-linha2"><ExternalLink className="h-4 w-4" />{R.estudio}</a>
-                  {atual.postado
-                    ? <Botao icone={Undo2} variante="fantasma" carregando={salvando} onClick={() => marcar(false)}>Desfazer “postado”</Botao>
-                    : <Botao icone={CheckCircle2} variante="primario" carregando={salvando} onClick={() => marcar(true)}>Marcar como postado</Botao>}
-                </div>
-                <p className="mt-4 border-t border-linha pt-3 text-[12px] text-texto3">Antes de postar, confirme que o vídeo não tem música alta nem transmissão com direitos (futebol, novela, rádio): isso gera strike.</p>
+                <ul className="divide-y divide-linha border-t border-linha">
+                  {redesAtual.map((r) => {
+                    const info = infoRede(r)
+                    const ok = !!emAtual[r]
+                    const Icone = info.icone
+                    return (
+                      <li key={r} className={cx('flex items-start gap-3 px-5 py-3.5', ok && 'bg-verde/[0.04]')}>
+                        <span className={cx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', ok ? 'bg-verde/15 text-verde' : 'bg-painel2 text-texto2')}>
+                          <Icone className="h-4 w-4" />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[14px] font-medium">{info.nome}</div>
+                          <p className="mt-0.5 text-[12px] leading-[18px] text-texto3">{info.dica}</p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          {info.url && (
+                            <a href={info.url} target="_blank" rel="noreferrer" title={info.estudio}
+                              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
+                              <ExternalLink className="h-3.5 w-3.5" />Abrir
+                            </a>
+                          )}
+                          <button type="button" aria-pressed={ok} disabled={salvando === r || salvando === '*'} onClick={() => marcar({ [r]: !ok })}
+                            className={cx('inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-medium transition-colors disabled:opacity-60',
+                              ok ? 'border-verde/40 bg-verde/[0.12] text-verde' : 'border-linha bg-painel2 text-texto hover:border-linha2')}>
+                            <span className={cx('flex h-4 w-4 items-center justify-center rounded-[5px] border', ok ? 'border-verde bg-verde text-[#0b1a13]' : 'border-linha2')}>
+                              {ok && <Check className="h-3 w-3" strokeWidth={3} />}
+                            </span>
+                            {ok ? 'Postado' : 'Já postei'}
+                          </button>
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+                <p className="border-t border-linha px-5 py-3 text-[12px] text-texto3">Antes de postar, confirme que o vídeo não tem música alta nem transmissão com direitos (futebol, novela, rádio): isso gera strike.</p>
               </Cartao>
 
               <div className="flex items-center gap-3 rounded-card border border-dashed border-linha2 p-4 text-texto3">

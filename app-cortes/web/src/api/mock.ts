@@ -72,14 +72,16 @@ let config: Config = {
   whisper_threads: 0,
   cortes_por_lote: 5,
   cortes_longos: 2,
-  duracao_longa_min: 62,
+  duracao_longa_min: 66,
   horarios: ['09:00', '12:00', '15:00', '18:00', '21:00'],
+  redes_cortes: ['tiktok', 'reels', 'shorts', 'facebook'],
+  redes_edicao: ['youtube'],
   nome_canal: 'SEU CANAL',
   arroba: '@seucanal',
   marca_dagua: 'SEU CANAL',
   hashtags: '#motoristadeaplicativo #uber #99pop #humor #fyp',
   cor_destaque: '#FFE14D',
-  usar_tela_final: true,
+  usar_tela_final: false,
   desfocar_padrao: false,
   tirar_pausas: true,
   pausa_max_cortes: 0.6,
@@ -116,7 +118,7 @@ const aparenciaPadrao: Aparencia = {
     pos_y_pct: 70, max_palavras: 3,
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
-  marca_dagua: { mostrar: true, texto: 'SEU CANAL' },
+  marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
   memes: { emojis: true, zoom: true },
 }
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
@@ -180,7 +182,7 @@ function cortesSexta(): Corte[] {
       nota_gancho: 94, nota_arco: 90, nota_emocao: 95, nota_autonomia: 88,
       trechos: [tr('V1', 72.4, 118.9), tr('V1', 124.2, 156.0)],
       etiquetas: ['Risadas · pico de áudio', 'Virada no final'],
-      critica: { veredito: 'aprovar', nota: 91, problemas: [] }, emojis: [{ t: 31, emoji: '😳' }, { t: 70, emoji: '😂' }],
+      critica: { veredito: 'aprovar', nota: 91, problemas: [] }, emojis: [{ video: 'V1', tempo: 103.4, emoji: 'susto' }, { video: 'V1', tempo: 142.0, emoji: 'risada' }],
     }),
     corte({
       id: 'C2', forca: 84, longo: true, horario: '18:00', titulo_gancho: 'Pediu pra parar no drive-thru… às 3 da manhã',
@@ -219,7 +221,7 @@ function cortesSexta(): Corte[] {
       descricao: 'Ar no máximo, bala, água e playlist personalizada. Valeu a pena? ⭐',
       motivo: 'Tem bons momentos, mas a história se arrasta no meio.',
       nota_gancho: 52, nota_arco: 44, nota_emocao: 50, nota_autonomia: 46,
-      trechos: [tr('V2', 540.0, 576.0), tr('V2', 590.0, 618.0)], duracao_estimada: 57.2,
+      trechos: [tr('V2', 540.0, 576.0), tr('V2', 590.0, 618.0)], duracao_estimada: 57.2, alerta_longo: true,
       etiquetas: ['Densidade de fala'], previa_estado: null,
       critica: { veredito: 'rejeitar', nota: 41, problemas: ['Depende da corrida anterior para fazer sentido.', 'Fica abaixo de 1 min depois de tirar as pausas.'] },
     }),
@@ -253,6 +255,7 @@ function edicaoVlog(): Edicao {
 }
 
 interface LoteMock extends Lote {
+  _renderComeco?: number
   _inicio?: number
   _renderAte?: number
   _fimAnalise?: number
@@ -261,7 +264,11 @@ interface LoteMock extends Lote {
 const videosSexta = [
   { id: 'V1', nome: 'GH010142.MP4', duracao: 1843.2, vertical: false, url: '', miniatura_url: miniatura(1, false) },
   { id: 'V2', nome: 'GH010147.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false) },
+  { id: 'V3', nome: 'GH010148.MP4', duracao: 131.0, vertical: false, url: '', miniatura_url: miniatura(6, false) },
+  { id: 'V4', nome: 'GH010149.MP4', duracao: 412.5, vertical: false, url: '', miniatura_url: miniatura(8, false) },
 ]
+const REDES_C = () => config.redes_cortes
+const semPostar = (redes: string[]) => Object.fromEntries(redes.map((r) => [r, false]))
 
 function prontoDe(c: Corte, seed: number, extra: Partial<Pronto> = {}): Pronto {
   const hashtags = config.hashtags
@@ -270,7 +277,7 @@ function prontoDe(c: Corte, seed: number, extra: Partial<Pronto> = {}): Pronto {
     titulo: c.titulo_gancho, horario: c.horario, descricao: c.descricao, hashtags,
     legenda_completa: `${c.titulo_gancho}\n\n${c.descricao}\n\n${hashtags}`,
     qualidade: { tecnico: [], visual: { nota: 80 + (seed % 15), aprovado: true, problemas: [] } }, postado: false,
-    miniatura_url: miniatura(seed), ...extra,
+    postado_em: semPostar(REDES_C()), miniatura_url: miniatura(seed), ...extra,
   }
 }
 
@@ -317,9 +324,10 @@ const lotes: LoteMock[] = [
   },
   {
     id: '2026-12-10_183000_domingo_chuva', nome: 'Domingo de chuva', criado: AGORA - 3.2 * H, modo: 'cortes',
-    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Renderizando corte 3 de 4 — legendas',
+    formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Corte 3 de 4: Montando o vídeo final',
     erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
-    opcoes: { quantidade: 5, qualidade: '1080p' },
+    opcoes: { quantidade: 5, qualidade: '1080p' }, eta_s: 252, avaliador: 'heuristica',
+    aviso: 'O limite de uso do Claude na sua assinatura acabou por agora. Este lote foi analisado no modo sem IA (sem crítico). Você pode analisar de novo mais tarde.',
   },
   {
     id: '2026-12-09_120000_link_drive', nome: 'Pasta do Drive (terça)', criado: AGORA - 4 * 24 * H, modo: 'cortes',
@@ -339,6 +347,22 @@ const lotes: LoteMock[] = [
         ? { qualidade: { tecnico: ['Silêncio longo em 00:41 (2,3 s)'], visual: { nota: 68, aprovado: true, problemas: ['Rosto cortado na borda entre 00:12 e 00:15'] } } }
         : i === 0 ? { postado: true } : {}),
   )
+}
+
+// Domingo de chuva: 2 dos 4 cortes já prontos durante a renderização.
+{
+  const dom = lotes[4]
+  const cs = (dom.plano as { cortes: Corte[] }).cortes.filter((c) => c.aprovado)
+  dom.prontos = cs.slice(0, 2).map((c, i) => prontoDe(c, i + 6))
+}
+// Novelinha: postagem parcial por rede.
+{
+  const nov = lotes[2]
+  nov.prontos.forEach((p) => {
+    p.postado_em = Object.fromEntries(REDES_C().map((r) => [r, p.postado]))
+  })
+  const terceiro = nov.prontos.find((p) => p.horario === '15:00')
+  if (terceiro) terceiro.postado_em = { ...semPostar(REDES_C()), tiktok: true, reels: true }
 }
 
 const ANDAMENTO = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
@@ -374,6 +398,7 @@ function atualizarSimulacao() {
         l.etapa = 'pronto'
         l.progresso = 1
         l.mensagem = 'Vídeos prontos'
+        l.eta_s = null
         if (l.plano?.modo === 'cortes') l.prontos = l.plano.cortes.filter((c) => c.aprovado).map((c, i) => prontoDe(c, i))
         else if (l.plano?.modo === 'edicao') {
           const e = l.plano.edicao
@@ -381,14 +406,20 @@ function atualizarSimulacao() {
             item_id: e.id, arquivo: 'edicao_completa.mp4', url: '', duracao: e.duracao_estimada, titulo: e.titulo,
             horario: '', descricao: e.descricao, hashtags: config.hashtags,
             legenda_completa: `${e.titulo}\n\n${e.descricao}`, postado: false, miniatura_url: miniatura(5, false),
+            postado_em: semPostar(config.redes_edicao),
             qualidade: { tecnico: [], visual: { nota: 86, aprovado: true, problemas: [] } },
           }]
         }
         delete l._renderAte
       } else {
         l.progresso = 1 - falta / 12
-        const n = l.plano?.modo === 'cortes' ? l.plano.cortes.filter((c) => c.aprovado).length : 1
-        l.mensagem = `Renderizando ${Math.min(n, 1 + Math.floor(l.progresso * n))} de ${n}`
+        l.eta_s = Math.round(falta * 20)
+        const aprov = l.plano?.modo === 'cortes' ? l.plano.cortes.filter((c) => c.aprovado) : []
+        const n = aprov.length || 1
+        const atual = Math.min(n, 1 + Math.floor(l.progresso * n))
+        const etapas = ['Cortando os trechos', 'Enquadrando os rostos', 'Colocando as legendas', 'Montando o vídeo final']
+        l.mensagem = `${l.plano?.modo === 'cortes' ? `Corte ${atual} de ${n}` : 'Vídeo'}: ${etapas[Math.floor((l.progresso * n * 4) % 4)]}`
+        l.prontos = aprov.slice(0, atual - 1).map((c, i) => prontoDe(c, i))
       }
     }
     if (l.plano?.modo === 'cortes') {
@@ -406,13 +437,13 @@ function resumo(l: LoteMock): LoteResumo {
     id: l.id, nome: l.nome, criado: l.criado, modo: l.modo, formato: l.formato, etapa: l.etapa, progresso: l.progresso,
     mensagem: l.mensagem.split('\n')[0], n_sugestoes: l.plano?.modo === 'edicao' ? 1 : cs.length,
     n_aprovados: l.plano?.modo === 'edicao' ? 1 : cs.filter((c) => c.aprovado).length, n_prontos: l.prontos.length,
-    miniatura_url: l.videos[0]?.miniatura_url ?? null,
+    miniatura_url: l.videos[0]?.miniatura_url ?? null, eta_s: l.eta_s ?? null,
   }
 }
 
 function publico(l: LoteMock): Lote {
-  const { _inicio, _renderAte, _fimAnalise, ...resto } = l
-  void _inicio; void _renderAte; void _fimAnalise
+  const { _inicio, _renderAte, _fimAnalise, _renderComeco, ...resto } = l
+  void _inicio; void _renderAte; void _fimAnalise; void _renderComeco
   return structuredClone(resto)
 }
 
@@ -452,10 +483,16 @@ const antigos: CorteBiblioteca[] = [
 ].map((titulo, i) => ({
   lote: '2026-12-05_090000_semana_passada', item_id: `C${i + 1}`, titulo, url: '', miniatura_url: miniatura(i + 7),
   duracao: [38, 71, 29, 66, 44, 52][i], formato: 'vertical' as const, criado: AGORA - (8 + i) * 24 * H,
-  horario: config.horarios[i % 5], postado: i !== 4, descricao: 'Mais uma do dia a dia de motorista 🚗', hashtags: config.hashtags,
+  horario: config.horarios[i % 5], postado: i !== 4, postado_em: Object.fromEntries(config.redes_cortes.map((r) => [r, i !== 4])),
+  dia: new Date((AGORA - (8 + i) * 24 * H) * 1000).toISOString().slice(0, 10), descricao: 'Mais uma do dia a dia de motorista 🚗', hashtags: config.hashtags,
   legenda_completa: `${titulo}\n\nMais uma do dia a dia de motorista 🚗\n\n${config.hashtags}`, nota_visual: 70 + i * 4,
   modo: 'cortes' as const, lote_nome: 'Semana passada',
 }))
+
+function diaLocal(epoch: number) {
+  const d = new Date(epoch * 1000)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
 
 function biblioteca(): CorteBiblioteca[] {
   const lista: CorteBiblioteca[] = []
@@ -464,13 +501,14 @@ function biblioteca(): CorteBiblioteca[] {
       lista.push({
         lote: l.id, item_id: p.item_id, titulo: p.titulo, url: p.url, miniatura_url: p.miniatura_url ?? null,
         duracao: p.duracao, formato: l.formato, criado: l.criado, horario: p.horario, postado: p.postado,
+        postado_em: p.postado_em, dia: diaLocal(l.criado),
         descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
         nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome,
       })
   lista.push({
     lote: '2026-12-01_080000_vlog_novembro', item_id: 'E1', titulo: 'Rodei 300 km num dia só: valeu a pena?',
     url: '', miniatura_url: miniatura(9, false), duracao: 742, formato: 'horizontal', criado: AGORA - 12 * 24 * H, horario: '',
-    postado: true, descricao: 'Um dia inteiro na estrada.', hashtags: config.hashtags, legenda_completa: 'Rodei 300 km num dia só',
+    postado: true, postado_em: { youtube: true }, dia: diaLocal(AGORA - 12 * 24 * H), descricao: 'Um dia inteiro na estrada.', hashtags: config.hashtags, legenda_completa: 'Rodei 300 km num dia só',
     nota_visual: 88, modo: 'edicao', lote_nome: 'Vlog de novembro',
   })
   return lista.concat(antigos)
@@ -569,6 +607,13 @@ const referencias: Referencia[] = [
   },
 ]
 
+const FALAS = [
+  'Bom dia, rapaziada! Bora pra mais um dia de corrida.', 'Primeira corrida já é pro aeroporto, olha isso.',
+  'Ele pediu pra ligar o ar no máximo, eu falei: tá ligado, irmão.', 'Moço, você conhece algum restaurante bom por aqui?',
+  'E aí, quanto você acha que eu fiz até agora?', 'Não acredito que tá chovendo de novo.',
+  'Hora do almoço: marmita no banco do carro mesmo.', 'Esse passageiro aí falou umas coisas que me fizeram pensar.',
+]
+
 // ------------------------------------------------------------------ roteador
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
@@ -593,7 +638,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       if (l.etapa === 'renderizando') {
         const n = l.plano?.modo === 'cortes' ? l.plano.cortes.filter((c) => c.aprovado).length : 1
         trabalhos.push({ tipo: 'renderizacao', lote: l.id, titulo: l.nome, progresso: l.progresso, mensagem: l.mensagem,
-          atual: Math.min(n, 1 + Math.floor(l.progresso * n)), total: n })
+          atual: Math.min(n, 1 + Math.floor(l.progresso * n)), total: n, eta_s: l.eta_s ?? null })
       } else if (ANDAMENTO.includes(l.etapa))
         trabalhos.push({ tipo: 'analise', lote: l.id, titulo: l.nome, progresso: l.progresso, mensagem: l.mensagem.split('\n')[0] })
     }
@@ -631,7 +676,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const agora = new Date()
     const id = `${agora.toISOString().slice(0, 10)}_${agora.toTimeString().slice(0, 8).replace(/:/g, '')}_novo`
     lotes.push({
-      id, nome: n.nome || `Lote de ${agora.toLocaleDateString('pt-BR')}`, criado: Date.now() / 1000, modo: n.modo,
+      id, nome: n.nome || `${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][agora.getDay()]} ${agora.toLocaleDateString('pt-BR').slice(0, 5)} · ${n.modo === 'edicao' ? 'Edição' : 'Corte'} · ${n.caminhos.length + n.links.length} vídeos`, criado: Date.now() / 1000, modo: n.modo,
       formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
       videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
     })
@@ -674,6 +719,9 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     l.etapa = 'renderizando'
     l.progresso = 0
     l._renderAte = segundos() + 12
+    l.prontos = []
+    l.eta_s = 240
+    l.mensagem = 'Preparando a renderização'
     return null
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/reanalisar$/))) {
@@ -698,7 +746,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if ((r = m(/^\/api\/lotes\/([^/]+)\/linha_do_tempo\/([^/]+)$/)))
     return linhaDoTempo(decodeURIComponent(r[1]), r[2], Number(params.get('barras') || 400))
   if ((r = m(/^\/api\/lotes\/([^/]+)\/transcricao\/([^/]+)$/)))
-    return { segmentos: [{ ini: 0, fim: 4, texto: 'Boa noite, tudo bem? Pode entrar.' }] }
+    return { segmentos: FALAS.map((texto, i) => ({ ini: i * 37 + 3, fim: i * 37 + 9, texto })).concat(
+      Array.from({ length: 70 }, (_, i) => ({ ini: 300 + i * 30, fim: 306 + i * 30, texto: FALAS[i % FALAS.length] }))) }
 
   if (rota === '/api/cortes') {
     let lista = biblioteca()
@@ -711,17 +760,27 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return lista
   }
   if ((r = m(/^\/api\/cortes\/([^/]+)\/([^/]+)$/))) {
-    const d = corpo as Partial<Pronto>
+    const d = { ...(corpo as Partial<Pronto>) }
     const l = lotes.find((x) => x.id === decodeURIComponent(r![1]))
-    const p = l?.prontos.find((x) => x.item_id === r![2])
-    if (p) Object.assign(p, d)
-    else {
-      const a = antigos.find((x) => x.lote === decodeURIComponent(r![1]) && x.item_id === r![2])
-      if (a) Object.assign(a, d)
+    const alvo: { postado: boolean; postado_em?: Record<string, boolean> } | undefined =
+      l?.prontos.find((x) => x.item_id === r![2]) ?? antigos.find((x) => x.lote === decodeURIComponent(r![1]) && x.item_id === r![2])
+    if (alvo) {
+      const redes = Object.keys(alvo.postado_em ?? {}).length ? Object.keys(alvo.postado_em!) : REDES_C()
+      const em = { ...(alvo.postado_em ?? semPostar(redes)) }
+      if (d.postado_em) Object.assign(em, d.postado_em)
+      else if (d.postado !== undefined) redes.forEach((x) => (em[x] = !!d.postado))
+      delete d.postado_em
+      delete d.postado
+      Object.assign(alvo, d, { postado_em: em, postado: redes.every((x) => em[x]) })
     }
     return null
   }
 
+  if (rota === '/api/abrir_pasta') {
+    const b = corpo as { alvo: string; lote?: string }
+    const caminho = b.alvo === 'prontos' ? `D:\\CortesApp\\dados\\lotes\\${b.lote}\\prontos` : b.alvo === 'downloads' ? 'D:\\CortesApp\\dados\\downloads' : 'D:\\CortesApp\\dados'
+    return { ok: true, caminho }
+  }
   if (rota === '/api/downloads' && metodo === 'GET') return downloads.map(({ _inicio, ...d }) => (void _inicio, { ...d }))
   if (rota === '/api/downloads' && metodo === 'POST') {
     const b = corpo as { url: string }

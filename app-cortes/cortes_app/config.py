@@ -27,7 +27,7 @@ PADRAO = {
     # Lote
     "cortes_por_lote": 5,
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
-    "duracao_longa_min": 64.0,             # conteúdo mínimo do corte longo (+ tela final ≥ 65 s)
+    "duracao_longa_min": 66.0,             # conteúdo mínimo do corte longo (vídeo final ≥ 65 s para monetizar)
     "horarios": ["09:00", "12:00", "15:00", "18:00", "21:00"],
     "redes_cortes": ["tiktok", "reels", "shorts", "facebook"],   # onde cada corte é postado
     "redes_edicao": ["youtube"],
@@ -37,7 +37,7 @@ PADRAO = {
     "marca_dagua": "SEU CANAL",
     "hashtags": "#motoristadeaplicativo #uber #99pop #humor #fyp",
     "cor_destaque": "#FFE14D",            # cor da palavra ativa na legenda
-    "usar_tela_final": True,
+    "usar_tela_final": False,              # tela "gostou do corte? curte/segue": opcional, desligada por padrão
     # Edição
     "desfocar_padrao": False,              # desfoque de rostos de passageiros
     "tirar_pausas": True,                  # cortes secos nos silêncios (mantém risadas/reações)
@@ -66,11 +66,11 @@ APARENCIA = {
     "estilo": "padrao",
     "titulo": {"mostrar": True, "fonte": "Inter Black", "cor": "#111111", "tamanho_pct": 100,
                "largura_max_pct": 86, "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100},
-               "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 17},
+               "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 19},
     "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
                 "contorno": True, "pos_y_pct": 68, "max_palavras": 3},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
-    "marca_dagua": {"mostrar": True, "texto": ""},
+    "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
     "memes": {"emojis": False, "zoom": True},
 }
 

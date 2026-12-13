@@ -1,7 +1,8 @@
 import { AlertOctagon, Check, Clapperboard, Loader2, RotateCcw } from 'lucide-react'
 import type { Etapa, Lote } from '../../api/types'
 import { Barra, Botao, Cartao } from '../../components/ui'
-import { cx } from '../../lib/formato'
+import { useApp } from '../../lib/contexto'
+import { cx, faltam } from '../../lib/formato'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Baixando', texto: 'Trazendo os vídeos dos links para o PC' },
@@ -11,23 +12,39 @@ const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'previas', nome: 'Gerando prévias', texto: 'Montando uma prévia de cada corte' },
 ]
 
-function cauda(msg: string, n = 6) {
-  return msg.split('\n').filter(Boolean).slice(-n)
+function DetalhesTecnicos({ texto }: { texto: string }) {
+  const linhas = texto.split('\n').filter(Boolean)
+  if (linhas.length < 2) return null
+  return (
+    <details className="mt-4 text-left">
+      <summary className="cursor-pointer text-[12px] text-texto3 hover:text-texto2">Detalhes técnicos</summary>
+      <div className="mt-2 max-h-40 overflow-auto rounded-lg border border-linha bg-fundo/60 p-3 font-mono text-[11px] leading-[18px] text-texto3">
+        {linhas.slice(-12).map((l, i) => <div key={i} className="truncate">{l}</div>)}
+      </div>
+    </details>
+  )
 }
 
 export function PainelProgresso({ lote }: { lote: Lote }) {
+  const { sistema } = useApp()
   const pct = Math.round(lote.progresso * 100)
+  const falta = faltam(lote.eta_s)
+  const placa = sistema?.encoder && sistema.encoder !== 'libx264'
   if (lote.etapa === 'renderizando') {
     return (
       <Cartao className="mx-auto max-w-2xl p-8 text-center">
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-violeta/15 text-violeta-claro"><Clapperboard className="h-7 w-7" /></div>
         <h2 className="text-[18px] font-semibold">Renderizando os vídeos</h2>
-        <p className="mt-1 text-[14px] text-texto2">{cauda(lote.mensagem, 1)[0] || 'Preparando…'}</p>
+        <p className="mt-1 text-[14px] text-texto2">{lote.mensagem.split('\n')[0] || 'Preparando…'}</p>
         <div className="mx-auto mt-6 flex max-w-md items-center gap-3">
           <Barra valor={lote.progresso} className="h-2 flex-1" />
           <span className="num w-10 text-right text-[14px] font-medium">{pct}%</span>
         </div>
-        <p className="mt-6 text-[13px] text-texto3">Pode fechar esta janela ou usar o PC: o trabalho continua. A placa de vídeo faz a maior parte.</p>
+        {falta && <p className="num mt-2 text-[13px] font-medium text-texto2">{falta}</p>}
+        <p className="mt-5 text-[13px] text-texto3">
+          Pode fechar esta janela ou usar o PC: o trabalho continua.{placa ? ' A placa de vídeo faz a maior parte.' : ''} Os vídeos aparecem abaixo conforme ficam prontos.
+        </p>
+        <DetalhesTecnicos texto={lote.mensagem} />
       </Cartao>
     )
   }
@@ -64,11 +81,13 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
           <span className="num text-[28px] font-semibold tracking-tight">{pct}%</span>
         </div>
         <Barra valor={lote.progresso} className="mt-2 h-2" />
-        <div className="mt-6 text-[13px] font-medium text-texto2">O que está acontecendo</div>
-        <div className="mt-2 flex-1 rounded-xl border border-linha bg-fundo/60 p-3.5 font-mono text-[12px] leading-5 text-texto2">
-          {cauda(lote.mensagem).map((l, i, a) => <div key={i} className={cx('truncate', i === a.length - 1 && 'text-texto')}>{l}</div>)}
-          {!lote.mensagem && <div className="text-texto3">Esperando…</div>}
+        {falta && <div className="num mt-2 text-right text-[13px] text-texto2">{falta}</div>}
+        <div className="mt-6 text-[13px] font-medium text-texto2">Agora</div>
+        <div className="mt-2 rounded-xl border border-linha bg-fundo/60 p-3.5 text-[14px] leading-5 text-texto">
+          {lote.mensagem.split('\n')[0] || <span className="text-texto3">Esperando…</span>}
         </div>
+        <div className="flex-1" />
+        <DetalhesTecnicos texto={lote.mensagem} />
       </div>
     </Cartao>
   )

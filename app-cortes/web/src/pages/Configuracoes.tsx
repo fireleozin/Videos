@@ -10,6 +10,16 @@ import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, use
 import { useApp } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
+
+function nomeEncoder(e: string): string {
+  const x = e.toLowerCase()
+  if (x.includes('amf')) return 'Placa de vídeo AMD (rápido)'
+  if (x.includes('nvenc')) return 'Placa de vídeo NVIDIA (rápido)'
+  if (x.includes('qsv')) return 'Placa de vídeo Intel (rápido)'
+  if (x.includes('264') || x.includes('265') || x === 'cpu') return 'Processador (mais lento)'
+  return 'Automático'
+}
 
 const SECOES = [
   { id: 'claude', nome: 'Acesso ao Claude' },
@@ -95,7 +105,7 @@ export default function Configuracoes() {
   useTrilha([{ rotulo: 'Configurações' }])
   const toast = useToast()
   const confirmar = useConfirmar()
-  const { sistema, atualizarSistema } = useApp()
+  const { sistema, atualizarSistema, atualizarConfig } = useApp()
   const { dados: salva, setDados: setSalva } = useDados(api.config)
   const [c, setC] = useState<Config | null>(null)
   const [chave, setChave] = useState('')
@@ -105,6 +115,7 @@ export default function Configuracoes() {
   useEffect(() => { if (salva && !c) setC(structuredClone(salva)) }, [salva, c])
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
+  useAvisoSairSemSalvar(mudou)
 
   async function salvar() {
     if (!c) return
@@ -116,6 +127,7 @@ export default function Configuracoes() {
       const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
       setSalva(structuredClone(nova))
       setC(structuredClone(nova))
+      atualizarConfig()
       toast.ok('Configurações salvas.')
     } catch (e) {
       toast.erro(e)
@@ -248,20 +260,30 @@ export default function Configuracoes() {
               <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
               <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
               <div className="col-span-2"><label className="rotulo" htmlFor="hashtags">Hashtags padrão</label><input id="hashtags" className="campo" value={c.hashtags} onChange={(e) => set('hashtags', e.target.value)} /></div>
-              <div><label className="rotulo" htmlFor="marca">Marca d’água (vazio = sem)</label><input id="marca" className="campo" value={c.marca_dagua} onChange={(e) => set('marca_dagua', e.target.value)} /></div>
-              <div className="pt-6"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
+              <div className="col-span-2"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
             </div>
             <div className="mt-4 divide-y divide-linha border-t border-linha">
-              <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)" descricao="Uns 3 segundos no fim de cada corte. Conta para o mínimo de 65 s do TikTok." />
               <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
             </div>
+            <details className="mt-3 rounded-xl border border-linha px-4 py-2.5" open={c.usar_tela_final || !!c.marca_dagua.trim() || undefined}>
+              <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água</span></summary>
+              <div className="mt-1 divide-y divide-linha">
+                <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
+                  descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />
+                <div className="py-3">
+                  <label className="rotulo" htmlFor="marca">Texto da marca d’água</label>
+                  <input id="marca" className="campo max-w-xs" value={c.marca_dagua} placeholder="Vazio = sem marca d’água" onChange={(e) => set('marca_dagua', e.target.value)} />
+                  <p className="mt-1.5 text-[12px] text-texto3">Opcional. Para aparecer no vídeo, ligue também em Aparência › Memes e extras.</p>
+                </div>
+              </div>
+            </details>
           </Secao>
 
           <Secao id="lote" titulo="Regras do lote" descricao="O que o app procura em cada lote de cortes.">
             <div className="grid grid-cols-3 gap-6">
               <Numero rotulo="Cortes por lote" valor={c.cortes_por_lote} mudar={(v) => set('cortes_por_lote', v)} min={1} max={20} />
               <Numero rotulo="Quantos com mais de 1 min" valor={c.cortes_longos} mudar={(v) => set('cortes_longos', v)} min={0} max={20} ajuda="Monetização do TikTok." />
-              <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Com a tela final, o vídeo passa de 65 s." />
+              <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Só a história, sem tela final. Precisa passar de 65 s." />
             </div>
             <div className="mt-5"><Horarios valor={c.horarios} mudar={(v) => set('horarios', v)} /></div>
           </Secao>
@@ -291,7 +313,7 @@ export default function Configuracoes() {
                   <option value="h264_amf">Placa AMD (RX 6600)</option>
                   <option value="libx264">Processador (mais lento)</option>
                 </Selecao>
-                {sistema && <p className="mt-1.5 text-[12px] text-texto3">Detectado neste PC: {sistema.encoder}</p>}
+                {sistema && <p className="mt-1.5 text-[12px] text-texto3">Neste PC está usando: {nomeEncoder(sistema.encoder)}</p>}
               </div>
               <div>
                 <label className="rotulo" htmlFor="fps">Quadros por segundo</label>

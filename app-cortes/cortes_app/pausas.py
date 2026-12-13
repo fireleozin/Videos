@@ -34,39 +34,71 @@ def energia(caminho: str) -> np.ndarray:
     return db.astype(np.float32)
 
 
+def _fim_real(w) -> float:
+    """O Whisper às vezes 'estica' uma palavra por cima do silêncio seguinte (ex.: 'hoje' de 46,2 a 50,8 s).
+    Limita a duração da palavra a algo plausível para o tamanho dela."""
+    return min(w[1], w[0] + max(0.5, 0.09 * len(str(w[2]))))
+
+
 def intervalos(a: float, b: float, palavras: list, db: np.ndarray | None,
-               max_pausa: float = 0.7, folga: float = 0.15) -> list:
-    """Intervalos [(ini, fim)] (tempo do vídeo original) dentro de [a, b], sem as pausas mortas."""
+               max_pausa: float = 0.7, folga: float = 0.15, reacao_max: float = 1.5) -> list:
+    """Intervalos [(ini, fim)] (tempo do vídeo original) dentro de [a, b], sem as pausas mortas.
+    Um silêncio só fica se tiver reação de verdade (risada, grito): bem acima do ruído do carro e perto do volume
+    da fala. Mesmo assim, no máximo `reacao_max` segundos dele ficam."""
     ws = [w for w in palavras if a <= w[0] < b]
     if len(ws) < 3:                     # cena sem fala (estrada): mantém inteira
         return [(a, b)]
-    nivel_fala = None
+    nivel_fala = piso = None
     if db is not None and len(db):
         idx = [int(w[0] / PASSO) for w in ws if int(w[0] / PASSO) < len(db)]
-        if idx:
+        trecho = db[int(a / PASSO): int(b / PASSO) + 1]
+        if idx and len(trecho):
             nivel_fala = float(np.median(db[idx]))
+            piso = float(np.percentile(trecho, 10))     # ruído de fundo (motor, rua)
 
-    def gap_tem_reacao(g0, g1):
-        if nivel_fala is None:
+    def tem_reacao(g0, g1):
+        if nivel_fala is None or g1 - g0 > 3.0:
             return False
-        trecho = db[int(g0 / PASSO): max(int(g1 / PASSO), int(g0 / PASSO) + 1)]
-        # som alto e sustentado no "silêncio" = risada, grito, reação
-        return len(trecho) and float(np.percentile(trecho, 70)) >= nivel_fala - 7
+        t = db[int(g0 / PASSO): max(int(g1 / PASSO), int(g0 / PASSO) + 1)]
+        return len(t) > 0 and float(np.percentile(t, 70)) >= max(nivel_fala - 3, piso + 12)
 
+    # blocos de fala: palavras com silêncio curto entre elas
+    falas = []
+    for w in ws:
+        ini_w, fim_w = w[0], _fim_real(w)
+        if falas and ini_w - falas[-1][1] <= max_pausa:
+            falas[-1][1] = max(falas[-1][1], fim_w)
+        else:
+            falas.append([ini_w, fim_w])
     out = []
-    # começo: só corta o silêncio antes da primeira palavra se não houver reação nele
-    g0 = ws[0][0] - folga - 0.1
-    ini = a if (g0 - a <= max_pausa or gap_tem_reacao(a, g0)) else max(a, g0)
-    for w_prev, w in zip(ws, ws[1:]):
-        g0, g1 = w_prev[1], w[0]
-        if g1 - g0 > max_pausa and not gap_tem_reacao(g0, g1):
-            out.append((ini, min(b, g0 + folga)))
-            ini = max(a, g1 - folga)
-    # fim: a risada/reação depois da última fala fica
-    g1 = ws[-1][1] + folga + 0.15
-    fim = b if (b - g1 <= max_pausa or gap_tem_reacao(g1, b)) else min(b, g1)
-    out.append((ini, fim))
-    return [(x, y) for x, y in out if y - x >= 0.25] or [(a, b)]
+    # começo (antes da primeira fala)
+    g0, g1 = a, falas[0][0]
+    if g1 - g0 > max_pausa and tem_reacao(g0, g1):
+        out.append((max(a, g1 - reacao_max), g1))
+    elif g1 - g0 > max_pausa:
+        out.append((max(a, g1 - folga - 0.1), g1))
+    else:
+        out.append((a, g1))
+    for k, (f0, f1) in enumerate(falas):
+        fim_fala = min(b, f1 + folga)
+        out.append((max(a, f0 - folga), fim_fala))
+        prox = falas[k + 1][0] if k + 1 < len(falas) else b
+        if tem_reacao(f1, prox):           # risada depois da fala: fica (no máximo reacao_max s)
+            out.append((fim_fala, min(prox, f1 + reacao_max, b)))
+    # junta pedaços colados
+    res = []
+    for x, y in sorted(out):
+        x, y = max(a, x), min(b, y)
+        if y - x < 0.05:
+            continue
+        if res and x <= res[-1][1] + 0.05:
+            res[-1] = (res[-1][0], max(res[-1][1], y))
+        else:
+            res.append((x, y))
+    # o fim do corte: depois da última fala, só fica se for reação (já incluída acima) ou se for curtinho
+    if b - falas[-1][1] <= max_pausa and res:
+        res[-1] = (res[-1][0], b)
+    return [(x, y) for x, y in res if y - x >= 0.25] or [(a, b)]
 
 
 def duracao_sem_pausas(trechos: list, videos: dict, transcricoes: dict, max_pausa: float) -> float:
@@ -95,13 +127,16 @@ def reacoes(palavras: list, db: np.ndarray | None, min_dur: float = 0.8) -> list
     fala = np.zeros(len(db), bool)
     for w in palavras:
         fala[int(w[0] / PASSO): int(w[1] / PASSO) + 1] = True
-    alto = (db >= nivel - 6) & ~fala
+    piso = float(np.percentile(db, 10))
+    # risada/grito: quase tão alto quanto a fala e bem acima do ruído do carro; bomba de combustível e motor
+    # (som constante e longo) não contam
+    alto = (db >= max(nivel - 2, piso + 12)) & ~fala
     out, ini = [], None
     for i, v in enumerate(np.append(alto, False)):
         if v and ini is None:
             ini = i
         elif not v and ini is not None:
-            if (i - ini) * PASSO >= min_dur:
+            if min_dur <= (i - ini) * PASSO <= 4.0:
                 out.append((round(ini * PASSO, 1), round(i * PASSO, 1)))
             ini = None
     return out

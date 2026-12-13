@@ -25,8 +25,10 @@ foi encerrado; fica só como histórico.
   visual dos vídeos) antes de ser entregue.
 
 ## Regras do canal que valem sempre
-- **5 cortes por lote**, e **pelo menos 2 com mais de 1 minuto**: o vídeo final, com a tela final, deve ter
-  no mínimo 65 s (monetização do TikTok). Nunca encher linguiça para chegar a 1 min.
+- **5 cortes por lote**, e **pelo menos 2 com mais de 1 minuto**: o vídeo final deve ter no mínimo 65 s
+  (monetização do TikTok). Nunca encher linguiça (nem silêncio) para chegar a 1 min.
+- **Tela final ("gostou do corte? curte/segue") e marca d'água: opcionais e DESLIGADAS por padrão** (decisão da
+  usuária: o canal é para divulgar o próprio Danilo; ninguém vai recortar). Não usar nos vídeos de exemplo.
 - **Horários de publicação: 09h, 12h, 15h, 18h e 21h.** Os cortes mais fortes e os longos vão para 18h e 21h.
 - Evitar conteúdo com direitos de transmissão ou música alta tocando (gera strike).
 - Desfoque de passageiros: opcional por vídeo (desligado nas cenas encenadas).

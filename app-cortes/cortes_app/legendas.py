@@ -112,7 +112,26 @@ def _fonte_pil(tam: int):
 
 
 def _quebrar_titulo(texto: str, tam: int, larg_max: float) -> list:
+    """Quebra o gancho em linhas de largura parecida (nada de uma palavra sozinha na última linha)."""
     f = _fonte_pil(tam)
+    palavras = texto.split()
+    total = f.getlength(texto)
+    n_linhas = max(1, int(-(-total // larg_max)))      # quantas linhas são necessárias
+    if n_linhas > 1 and len(palavras) > 1:
+        alvo = total / n_linhas
+        linhas, atual = [], ""
+        for p in palavras:
+            teste = f"{atual} {p}".strip()
+            if atual and (f.getlength(teste) > larg_max or
+                          (len(linhas) < n_linhas - 1 and f.getlength(teste) > alvo * 1.08)):
+                linhas.append(atual)
+                atual = p
+            else:
+                atual = teste
+        if atual:
+            linhas.append(atual)
+        if all(f.getlength(l) <= larg_max for l in linhas):
+            return linhas[:4]
     linhas = []
     for par in texto.split("\n"):
         atual = ""
@@ -152,11 +171,13 @@ def duracao_titulo(palavras: list, minimo=3.5, maximo=6.0) -> float:
 
 
 def _juntar_hifens(palavras: list) -> list:
-    """O Whisper às vezes separa 'bem-vindos' em 'bem' + '-vindos': junta de volta."""
+    """O Whisper às vezes separa 'bem-vindos' em 'bem' + '-vindos' e 'R$8,00' em 'R' '$8' ',00': junta de volta."""
     out = []
     for a, b, p, seg in sorted(palavras):
         p = p.strip()
-        if out and p.startswith("-") and len(p) > 1 and out[-1][3] == seg:
+        colar = p[:1] in ("-", "$", ",", ".", "%") and len(p) > 1 or (
+            out and re.fullmatch(r"\d[\d.,]*", p) and re.search(r"(R\$|\d[.,])$", out[-1][2]))
+        if out and colar and out[-1][3] == seg:
             a0, _, p0, _ = out[-1]
             out[-1] = (a0, b, p0 + p, seg)
         elif p:
@@ -225,15 +246,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if marca.get("mostrar") and marca.get("texto"):
         txt = _esc(marca["texto"].upper())
         if vertical:   # meio da tela, abaixo do rosto e acima da legenda: fora das barras do app
-            ev.append(f"Dialogue: 0,{_ts(0)},{_ts(total + 1)},Marca,,0,0,0,,{{\\an5\\pos({W // 2},{int(H * 0.765)})}}{txt}")
+            ev.append(f"Dialogue: 0,{_ts(0)},{_ts(total)},Marca,,0,0,0,,{{\\an5\\pos({W // 2},{int(H * 0.765)})}}{txt}")
         else:          # canto inferior direito, discreta
-            ev.append(f"Dialogue: 0,{_ts(0)},{_ts(total + 1)},Marca,,0,0,0,,"
+            ev.append(f"Dialogue: 0,{_ts(0)},{_ts(total)},Marca,,0,0,0,,"
                       f"{{\\an3\\pos({W - 40},{H - 30})\\fs28\\alpha&HA6&}}{txt}")
 
     if titulo and tit.get("mostrar", True):
         dur_tit = min(duracao_titulo([(w["t"], w["fim"], w["raw"], w["seg"]) for w in pal]), fim_legendas)
         larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
         linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
+        if len(linhas) > 2 and vertical:          # gancho comprido: fonte um pouco menor em vez de 3 linhas
+            tam_tit = int(tam_tit * 0.84)
+            larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
+            linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
         if linhas:
             f = _fonte_pil(tam_tit)
             alt_linha = int(tam_tit * 1.18 * tit.get("espacamento_pct", 100) / 100)
@@ -241,6 +266,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             pad_x, pad_y = 0.45 * tam_tit, 0.32 * tam_tit
             cx = W * tit.get("pos_x_pct", 50) / 100
             alt_total = alt_linha * len(linhas)
+            if vertical and modo != "duplo":       # a caixa nunca entra na faixa das abas do TikTok/Reels (topo)
+                y_titulo = max(y_titulo, int(230 + alt_total / 2 + pad_y))
             x0, x1 = cx - larg / 2 - pad_x, cx + larg / 2 + pad_x
             y0, y1 = y_titulo - alt_total / 2 - pad_y, y_titulo + alt_total / 2 + pad_y
             anim = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)"

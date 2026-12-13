@@ -84,7 +84,7 @@ def decidir_modo(inf: midia.InfoVideo, amostras: list) -> str:
     return "cinema"
 
 
-def _suavizar(xs: list, zona_morta: float = 0.08, alfa: float = 0.2, passo_max: float = 0.03) -> list:
+def _suavizar(xs: list, zona_morta: float = 0.025, alfa: float = 0.25, passo_max: float = 0.03) -> list:
     """Movimento de câmera calmo: mediana (tira tremido), zona morta (não persegue pequenos movimentos)
     e velocidade máxima por amostra (nada de chicotada)."""
     if not xs:

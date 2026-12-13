@@ -2,14 +2,15 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
-  ChevronRight, Clapperboard, Download, Film, HardDrive, Layers, Loader2, Palette, Plus, Send, Settings, Target,
+  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Layers, Loader2, Palette, Plus, Send, Settings, Target,
   Unplug,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
 import { useAtalho, useFora } from '../lib/hooks'
-import { cx, gb } from '../lib/formato'
-import { MOCK } from '../api/client'
+import { cx, faltam, gb } from '../lib/formato'
+import { MOCK, api } from '../api/client'
+import { useToast } from './Toast'
 import type { Trabalho } from '../api/types'
 import { Barra } from './ui'
 
@@ -59,10 +60,13 @@ function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   )
 }
 
+const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n.slice(0, 2).toUpperCase()}` : 'Disco do app')
+
 function Armazenamento() {
   const { sistema } = useApp()
+  const toast = useToast()
   const discoApp = (sistema?.disco_app ?? 'D:').toUpperCase()
-  const principal = sistema?.armazenamento.find((d) => d.nome.toUpperCase() === discoApp)
+  const principal = sistema?.armazenamento.find((d) => d.nome.toUpperCase() === discoApp) ?? sistema?.armazenamento[0]
   const outros = sistema?.armazenamento.filter((d) => d !== principal) ?? []
   return (
     <div className="rounded-xl border border-linha bg-painel2/60 p-3">
@@ -71,9 +75,9 @@ function Armazenamento() {
       </div>
       {!sistema && <div className="space-y-2"><div className="esqueleto h-3 w-full" /><div className="esqueleto h-3 w-2/3" /></div>}
       {principal && (
-        <div title={`O app guarda tudo em ${sistema?.pasta_dados ?? `${discoApp}\\CortesApp\\dados`}`}>
+        <div title="O app guarda tudo neste disco">
           <div className="mb-1 flex justify-between text-[12px]">
-            <span className="font-medium text-texto">{principal.nome} <span className="font-normal text-texto3">· do app</span></span>
+            <span className="font-medium text-texto">{rotuloDisco(principal.nome)}</span>
             <span className="num text-texto2">{gb(principal.livre_gb)} livres</span>
           </div>
           <Barra valor={1 - principal.livre_gb / principal.total_gb}
@@ -81,13 +85,25 @@ function Armazenamento() {
         </div>
       )}
       {sistema && (
-        <div className="mt-2 text-[11px] leading-4 text-texto3">
-          {sistema.pasta_dados ?? `${discoApp}\\CortesApp\\dados`} · {gb(sistema.ocupado_gb_dados)}
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px] leading-4 text-texto3">
+          <span className="num">Vídeos do app: {gb(sistema.ocupado_gb_dados)}</span>
+          <button type="button" className="flex items-center gap-1 rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto"
+            title="Abre a pasta do app no Explorador de Arquivos"
+            onClick={async () => {
+              try {
+                await api.abrirPasta('dados')
+                toast.info('Pasta aberta no Explorador de Arquivos.')
+              } catch (e) {
+                toast.erro(e)
+              }
+            }}>
+            <FolderOpen className="h-3 w-3" />Abrir
+          </button>
         </div>
       )}
-      {outros.map((d) => (
+      {outros.filter((d) => /^[a-z]:/i.test(d.nome)).map((d) => (
         <div key={d.nome} className="num mt-1 flex justify-between text-[11px] text-texto3/70" title="O app não grava nada neste disco">
-          <span>{d.nome} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
+          <span>{rotuloDisco(d.nome)} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
         </div>
       ))}
     </div>
@@ -169,16 +185,19 @@ function ChipAtividade() {
   return (
     <div ref={ref} className="relative">
       <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
+        title={lista.length > 1 ? `${lista.length} trabalhos rodando. Clique para ver todos.` : 'Clique para ver detalhes'}
         className="flex h-9 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
         <Loader2 className="h-3.5 w-3.5 animate-spin text-violeta-claro" />
         <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
         <Barra valor={principal.progresso} className="w-20" />
         <span className="num w-8 text-right text-texto2">{pct}%</span>
-        {lista.length > 1 && <span className="num rounded-full bg-painel3 px-1.5 text-[11px] text-texto2">+{lista.length - 1}</span>}
+        {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[11px] leading-5 text-texto2">+{lista.length - 1} {lista.length - 1 === 1 ? 'outro' : 'outros'}</span>}
       </button>
       {aberto && (
         <div className="absolute right-0 top-11 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
-          <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-texto3">Trabalhando agora</div>
+          <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-texto3">
+            {lista.length === 1 ? '1 trabalho rodando' : `${lista.length} trabalhos rodando`} · clique para abrir
+          </div>
           {lista.map((t, i) => {
             const corpo = (
               <div className="rounded-lg px-2 py-2 hover:bg-painel2">
@@ -187,7 +206,12 @@ function ChipAtividade() {
                   <span className="num text-texto2">{Math.round(t.progresso * 100)}%</span>
                 </div>
                 <Barra valor={t.progresso} className="mt-1.5 h-1" />
-                {t.mensagem && <div className="mt-1 truncate text-[12px] text-texto3">{t.mensagem}</div>}
+                {(t.mensagem || faltam(t.eta_s)) && (
+                  <div className="mt-1 flex justify-between gap-3 text-[12px] text-texto3">
+                    <span className="truncate">{t.mensagem}</span>
+                    {faltam(t.eta_s) && <span className="num shrink-0">{faltam(t.eta_s)}</span>}
+                  </div>
+                )}
               </div>
             )
             return t.lote

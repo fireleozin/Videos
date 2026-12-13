@@ -8,6 +8,7 @@ import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Pagina, Selecao, TituloSecao, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
+import { BotaoAbrirPasta } from '../components/AbrirPasta'
 import { cx, mmss, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { PLATAFORMA, detectarPlataforma } from '../lib/plataforma'
@@ -16,8 +17,7 @@ export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
   const nav = useNavigate()
   const toast = useToast()
-  const { atualizarAtividade, sistema } = useApp()
-  const pasta = `${sistema?.pasta_dados ?? 'D:\\CortesApp\\dados'}\\downloads`
+  const { atualizarAtividade } = useApp()
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
   const [enviando, setEnviando] = useState<'nada' | 'criar_lote' | null>(null)
@@ -140,7 +140,8 @@ export default function Baixar() {
       </section>
 
       <section className="mt-8">
-        <TituloSecao titulo="Downloads recentes" descricao={`Os arquivos ficam em ${pasta}.`} />
+        <TituloSecao titulo="Downloads recentes" descricao="Os vídeos baixados ficam na pasta do app, prontos para usar no Estúdio."
+          acao={<BotaoAbrirPasta alvo="downloads" />} />
         {dados && recentes.length === 0 && <Vazio icone={IconeDownload} titulo="Nenhum download ainda" texto="Cole um link acima. Os vídeos baixados ficam aqui para você usar no Estúdio." />}
         {recentes.length > 0 && (
           <div className="grid grid-cols-3 gap-4">

@@ -8,6 +8,7 @@ import { useToast } from '../components/Toast'
 import { Botao, Cartao, Cor, Deslizante, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 
 type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
 const FONTES = ['Inter Black', 'Inter Bold']
@@ -27,6 +28,15 @@ export default function AparenciaPagina() {
 
   useEffect(() => { if (salva && !a) setA(structuredClone(salva)) }, [salva, a])
   const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
+  useAvisoSairSemSalvar(mudou)
+  // Celular da prévia cabe na altura da janela (em 1280×800 o de 290 px cortava embaixo).
+  const [alturaJanela, setAlturaJanela] = useState(() => window.innerHeight)
+  useEffect(() => {
+    const f = () => setAlturaJanela(window.innerHeight)
+    window.addEventListener('resize', f)
+    return () => window.removeEventListener('resize', f)
+  }, [])
+  const larguraCelular = Math.round(Math.max(210, Math.min(290, (alturaJanela - 300) * 0.48)))
   const set = (fn: (x: Aparencia) => void) => setA((v) => { if (!v) return v; const n = structuredClone(v); fn(n); return n })
 
   async function salvar() {
@@ -75,16 +85,14 @@ export default function AparenciaPagina() {
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-violeta bg-violeta/[0.08]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
+                      <span className="absolute bottom-1 left-1 flex -space-x-1">{e.cores.map((c) => <span key={c} className="h-2.5 w-2.5 rounded-full border border-[#0b0c12]" style={{ background: c }} />)}</span>
                       <span className="rounded px-1.5 text-[10px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[11px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>
                       </span>
                       {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-violeta"><Check className="h-2.5 w-2.5 text-white" strokeWidth={3.5} /></span>}
                     </div>
-                    <div className="mt-2 flex items-center justify-between">
-                      <span className="text-[13px] font-medium">{e.nome}</span>
-                      <span className="flex -space-x-1">{e.cores.map((c) => <span key={c} className="h-3.5 w-3.5 rounded-full border border-painel" style={{ background: c }} />)}</span>
-                    </div>
+                    <div className="mt-2 truncate text-[13px] font-medium">{e.nome}</div>
                   </button>
                 )
               })}
@@ -96,7 +104,7 @@ export default function AparenciaPagina() {
           <Cartao className="p-5">
             <Segmentado valor={aba} mudar={setAba} className="mb-5" opcoes={[
               { valor: 'titulo', rotulo: 'Título' }, { valor: 'legenda', rotulo: 'Legenda' },
-              { valor: 'identidade', rotulo: 'Identidade' }, { valor: 'extras', rotulo: 'Marca d’água e memes' },
+              { valor: 'identidade', rotulo: 'Identidade' }, { valor: 'extras', rotulo: 'Memes e extras' },
             ]} />
 
             {aba === 'titulo' && (
@@ -177,16 +185,16 @@ export default function AparenciaPagina() {
             {aba === 'extras' && (
               <div className="space-y-5">
                 <div className="rounded-xl border border-linha p-4">
-                  <Interruptor compacto ligado={a.marca_dagua.mostrar} mudar={(v) => set((x) => { x.marca_dagua.mostrar = v })} rotulo="Marca d’água" descricao="Texto discreto no canto de cima, para dificultar repost." />
-                  {a.marca_dagua.mostrar && <input className="campo mt-3 max-w-xs" value={a.marca_dagua.texto} aria-label="Texto da marca d’água" onChange={(e) => set((x) => { x.marca_dagua.texto = e.target.value })} />}
-                </div>
-                <div className="rounded-xl border border-linha p-4">
                   <div className="mb-1 text-[14px] font-medium">Memes</div>
                   <p className="mb-2 text-[12px] text-texto3">Só entram quando fazem sentido no momento e quando as referências usam esse recurso.</p>
                   <div className="divide-y divide-linha">
                     <Interruptor compacto ligado={a.memes.emojis} mudar={(v) => set((x) => { x.memes.emojis = v })} rotulo="Emojis de reação" descricao="Um 😂 ou 😳 rápido nos momentos de impacto." />
                     <Interruptor compacto ligado={a.memes.zoom} mudar={(v) => set((x) => { x.memes.zoom = v })} rotulo="Zoom nas reações" descricao="Aproxima rápido no rosto nas risadas e sustos." />
                   </div>
+                </div>
+                <div className="rounded-xl border border-linha p-4">
+                  <Interruptor compacto ligado={a.marca_dagua.mostrar} mudar={(v) => set((x) => { x.marca_dagua.mostrar = v })} rotulo="Marca d’água (opcional)" descricao="Desligada por padrão. Texto discreto no canto de cima; só faz sentido se alguém estiver repostando os vídeos." />
+                  {a.marca_dagua.mostrar && <input className="campo mt-3 max-w-xs" value={a.marca_dagua.texto} aria-label="Texto da marca d’água" onChange={(e) => set((x) => { x.marca_dagua.texto = e.target.value })} />}
                 </div>
               </div>
             )}
@@ -202,8 +210,8 @@ export default function AparenciaPagina() {
           <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
-          <div className="flex min-h-[540px] items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)]">
-            <PreviaCelular aparencia={a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : 290} />
+          <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,#7C5CFF1a,transparent_70%)] py-2">
+            <PreviaCelular aparencia={a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular} />
           </div>
         </Cartao>
       </div>

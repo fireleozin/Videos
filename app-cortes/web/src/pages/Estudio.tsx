@@ -188,7 +188,8 @@ export default function Estudio() {
 
   const prontas = fontes.filter((f) => f.estado === 'pronto')
   const subindo = fontes.some((f) => f.estado === 'enviando')
-  const podeAnalisar = prontas.length > 0 && !subindo && !enviando
+  const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
+  const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
   const refsComGuia = (refs ?? []).filter((r) => r.guia)
 
@@ -267,13 +268,6 @@ export default function Estudio() {
                       <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Um vídeo longo para o YouTube, com capítulos.</span></span>
                   </CartaoOpcao>
                 </div>
-                {modo === 'edicao' && (
-                  <div className="mt-3 flex items-center gap-3">
-                    <span className="text-[13px] text-texto2">Formato do vídeo final</span>
-                    <Segmentado tam="sm" valor={formatoEdicao} mudar={setFormatoEdicao}
-                      opcoes={[{ valor: 'horizontal', rotulo: 'Deitado 16:9' }, { valor: 'vertical', rotulo: 'Em pé 9:16' }]} />
-                  </div>
-                )}
               </Bloco>
 
               <Bloco titulo="Vídeos" descricao="Pode misturar: arquivos, links e pastas do PC.">
@@ -362,6 +356,22 @@ export default function Estudio() {
           {/* ---------------------------------------------------------- PASSO 2: FORMATO */}
           {passo === 1 && (
             <div>
+              {modo === 'edicao' && (
+                <Bloco titulo="Formato do vídeo final">
+                  <div className="grid grid-cols-2 gap-3">
+                    <CartaoOpcao ativo={formatoEdicao === 'horizontal'} onClick={() => setFormatoEdicao('horizontal')}>
+                      <MonitorPlay className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                      <span className="pr-6"><span className="block font-medium">Deitado 16:9</span>
+                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">YouTube normal. A cena vai inteira, sem recorte.</span></span>
+                    </CartaoOpcao>
+                    <CartaoOpcao ativo={formatoEdicao === 'vertical'} onClick={() => setFormatoEdicao('vertical')}>
+                      <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-violeta-claro" />
+                      <span className="pr-6"><span className="block font-medium">Em pé 9:16</span>
+                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. Escolha o enquadramento abaixo.</span></span>
+                    </CartaoOpcao>
+                  </div>
+                </Bloco>
+              )}
               {formato === 'vertical' ? (
                 <Bloco titulo="Enquadramento" descricao="Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.">
                   <div className="grid grid-cols-2 gap-3">
@@ -377,11 +387,7 @@ export default function Estudio() {
                     ))}
                   </div>
                 </Bloco>
-              ) : (
-                <Bloco titulo="Enquadramento">
-                  <Aviso icone={MonitorPlay}>Vídeo deitado 16:9: a cena vai inteira, sem recorte. As legendas e o título seguem a sua Aparência.</Aviso>
-                </Bloco>
-              )}
+              ) : null}
 
               {modo === 'cortes' ? (
                 <>
@@ -502,13 +508,22 @@ export default function Estudio() {
               {[
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
-                ['Avaliação', acesso === 'offline' ? 'Sem IA (offline)' : acesso === 'api' ? 'Claude (chave) + crítico' : 'Claude (assinatura) + crítico'],
+                ['Avaliação', acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + crítico'}`],
                 ['Vídeos', prontas.length ? `${prontas.length} escolhido${prontas.length > 1 ? 's' : ''}` : '—'],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt><dd className="text-right text-texto">{v}</dd></div>
               ))}
             </dl>
+            {claudeIndisponivel && situacao && (
+              <div className="mt-4 rounded-xl border border-faixa/30 bg-faixa/[0.07] p-3 text-[13px] leading-5">
+                <div className="flex gap-2 text-faixa"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}.</span></div>
+                <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
+                  <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
+                  <Link to="/configuracoes" className="text-[13px] font-medium text-violeta-claro hover:underline">Resolver</Link>
+                </div>
+              </div>
+            )}
             <Botao variante="primario" tam="lg" className="mt-5 w-full" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>
               Analisar e encontrar momentos
             </Botao>

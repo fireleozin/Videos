@@ -7,33 +7,41 @@ import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { BotaoCopiar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
-import { copiar, cx, mmss, relativo } from '../lib/formato'
+import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia } from '../lib/formato'
+import { useApp } from '../lib/contexto'
+import { infoRede, redesDe } from '../components/Postagem'
 import { useDados } from '../lib/hooks'
 
 function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
   const toast = useToast()
+  const { config } = useApp()
   const horizontal = c.formato === 'horizontal'
-  const acao = 'flex h-9 w-9 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur hover:bg-violeta'
+  const acao = 'flex h-8 w-full items-center gap-2 rounded-lg bg-black/65 px-2.5 text-[12px] font-medium text-white backdrop-blur hover:bg-violeta'
+  const redes = redesDe(c.postado_em, c.modo, config)
+  const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
+  const feitas = redes.filter((r) => em[r]).length
+  const dia = rotuloDia(c.dia ?? diaDeEpoch(c.criado))
   return (
     <div className="group">
       <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-linha bg-painel2">
         {horizontal && <Miniatura src={c.miniatura_url} className="absolute inset-0 h-full w-full scale-125 blur-xl opacity-60" />}
         <Miniatura src={c.miniatura_url} vertical className={cx('absolute inset-0 h-full w-full', horizontal && '!object-contain')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
-          {c.postado ? <Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo>
-            : c.horario ? <Selo cor="violeta" icone={Clock} className="bg-[#1a1530]">Agendado {c.horario}</Selo> : <span />}
+          {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-[#0d1f18]">Postado</Selo>
+            : feitas > 0 ? <Selo cor="amarelo" className="bg-[#221c0b]" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
+            : c.horario ? <Selo cor="violeta" icone={Clock} className="bg-[#1a1530]" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo> : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[11px] font-medium leading-[18px] text-white">{mmss(c.duracao)}</span>
         {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[11px] leading-[18px] text-white">16:9</span>}
         {/* ações ao passar o mouse */}
-        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/55 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-          <button onClick={tocar} aria-label={`Assistir ${c.titulo}`} className="flex h-12 w-12 items-center justify-center rounded-full bg-white text-black hover:bg-violeta-claro"><Play className="ml-0.5 h-5 w-5" fill="currentColor" /></button>
-          <div className="flex gap-2">
-            <button className={acao} title="Copiar legenda" aria-label="Copiar legenda"
-              onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-4 w-4" /></button>
-            <Link className={acao} title="Publicar" aria-label="Publicar" to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}><Send className="h-4 w-4" /></Link>
-            {c.url ? <a className={acao} title="Baixar" aria-label="Baixar" href={c.url} download><Download className="h-4 w-4" /></a> : null}
-            <Link className={acao} title="Abrir o lote" aria-label="Abrir o lote" to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-4 w-4" /></Link>
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 p-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+          <button onClick={tocar} aria-label={`Assistir ${c.titulo}`} title="Assistir" className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white text-black hover:bg-violeta-claro"><Play className="ml-0.5 h-5 w-5" fill="currentColor" /></button>
+          <div className="flex w-full max-w-[150px] flex-col gap-1.5">
+            <button className={acao}
+              onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-3.5 w-3.5 shrink-0" />Copiar legenda</button>
+            <Link className={acao} to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}><Send className="h-3.5 w-3.5 shrink-0" />Publicar</Link>
+            {c.url ? <a className={acao} href={c.url} download><Download className="h-3.5 w-3.5 shrink-0" />Baixar</a> : null}
+            <Link className={acao} to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-3.5 w-3.5 shrink-0" />Abrir o lote</Link>
           </div>
         </div>
       </div>

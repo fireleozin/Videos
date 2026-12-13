@@ -126,6 +126,16 @@ export function PreviaCelular({
           </span>
         </div>
       )}
+      {horizontal ? (
+        // Vídeo longo 16:9: frase inteira no terço de baixo (70 px da borda), branco em caixa preta 40%, até 2 linhas.
+        <div className="absolute inset-x-0 flex justify-center" style={{ bottom: 70 * k }}>
+          <span className="text-center text-white" style={{
+            maxWidth: '72%', fontSize: 46 * k * (l.tamanho_pct / 100), fontWeight: 600, lineHeight: 1.3,
+            background: 'rgba(0,0,0,.4)', padding: `${6 * k}px ${18 * k}px`, borderRadius: 8 * k,
+            boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone',
+          }}>{legenda.length > 3 ? legenda.join(' ') : 'Eu nunca vi uma corrida dessas, mano. Ela entrou já falando do ex'}</span>
+        </div>
+      ) : (
       <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${30 * k}px` }}>
         {palavras.map((p, i) => (
           <span key={i} style={{
@@ -135,7 +145,8 @@ export function PreviaCelular({
           }}>{p}</span>
         ))}
       </div>
-      {id.mostrar && (
+      )}
+      {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
           <div className="shrink-0 overflow-hidden rounded-full border-white bg-violeta" style={{ width: 92 * k, height: 92 * k, borderWidth: 4 * k }}>
             {id.avatar_url ? <img src={id.avatar_url} alt="" className="h-full w-full object-cover" /> : (

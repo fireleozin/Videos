@@ -55,7 +55,7 @@ def _fundo_desfocado(ow: int, oh: int) -> str:
             f"scale={ow}:{oh},eq=brightness=-0.15:saturation=1.3,vignette=PI/5")
 
 
-def _filtro_layout(i: int, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: str, cmd_b: str,
+def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: str, cmd_b: str,
                    y_a: int, y_b: int) -> str:
     """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]."""
     if modo == "cinema" and oh > ow and not inf.vertical:
@@ -121,29 +121,48 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int)
     for i, t in enumerate(trechos):
         inf = t["inf"]
         entradas += ["-ss", f"{t['a']:.3f}", "-t", f"{t['d']:.3f}"] + HWACCEL + ["-i", t["src"]]
-        filtros.append(f"[{i}:v]fps={fps},setpts=PTS-STARTPTS[s{i}]")
-        filtros.append(_filtro_layout(i, t["modo"], inf, ow, oh, t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"]))
-        ints = t["ints"]
-        k = len(ints)
-        filtros.append(f"[lay{i}]setsar=1,format=yuv420p" + (f",split={k}" if k > 1 else "")
-                       + "".join(f"[lv{i}_{j}]" for j in range(k)))
+        # pedaços: (ini, fim, plano_aberto, emenda_seca). plano_aberto = sem rosto na câmera (mostra tudo);
+        # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
+        pedacos = t["pedacos"]
+        abertos = [p for p in pedacos if p[2]]
+        fechados = [p for p in pedacos if not p[2]]
+        if abertos and fechados:
+            filtros.append(f"[{i}:v]fps={fps},setpts=PTS-STARTPTS,split=2[s{i}][s{i}c]")
+        else:
+            filtros.append(f"[{i}:v]fps={fps},setpts=PTS-STARTPTS[s{i}]")
+        rot_layout = {}
+        if fechados or not abertos:
+            filtros.append(_filtro_layout(i, t["modo"] if fechados else "cinema", inf, ow, oh,
+                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"]))
+            rot_layout[False if fechados else True] = f"lay{i}"
+        if abertos and fechados:
+            filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0))
+            rot_layout[True] = f"lay{i}c"
+        for aberto, rot in rot_layout.items():
+            meus = [j for j, p in enumerate(pedacos) if p[2] == aberto]
+            filtros.append(f"[{rot}]setsar=1,format=yuv420p" + (f",split={len(meus)}" if len(meus) > 1 else "")
+                           + "".join(f"[lv{i}_{j}]" for j in meus))
+        k = len(pedacos)
         if inf.tem_audio:
             filtros.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
                            + (f",asplit={k}" if k > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k)))
-        for j, (x, y) in enumerate(ints):
+        for j, (x, y, aberto, seca) in enumerate(pedacos):
             dur = y - x
-            com_zoom = zoom and t["modo"] != "duplo" and n_pedaco % 2 == 1
+            if seca:
+                n_pedaco += 1
+            com_zoom = zoom and t["modo"] != "duplo" and not aberto and n_pedaco % 2 == 0
             z = (f",scale={int(ow * ZOOM) // 2 * 2}:{int(oh * ZOOM) // 2 * 2}:flags=bicubic,"
                  f"crop={ow}:{oh}:(iw-{ow})/2:(ih-{oh})*0.35") if com_zoom else ""
             filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}[pv{i}_{j}]")
             if inf.tem_audio:
-                filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS,"
-                               f"afade=t=in:st=0:d={FADE_PEDACO},"
-                               f"afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}[pa{i}_{j}]")
+                fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca else ""
+                fim_seco = j + 1 >= k or pedacos[j + 1][3]
+                fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
+                filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                               f"{fade_in}{fade_out}[pa{i}_{j}]")
             else:
                 filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[pa{i}_{j}]")
             rotulos.append(f"[pv{i}_{j}][pa{i}_{j}]")
-            n_pedaco += 1
     filtros.append("".join(rotulos) + f"concat=n={len(rotulos)}:v=1:a=1[cv][ca]")
     return entradas, filtros, n_pedaco
 
@@ -157,6 +176,32 @@ def _sem_hwaccel(args: list) -> list:
         out.append(args[i])
         i += 1
     return out
+
+
+def _pedacos(rel: list, amostras: list, tam_min: float = 0.06, dur_min: float = 1.5) -> list:
+    """Divide os intervalos mantidos onde a câmera fica sem rosto por 1,5 s ou mais (Danilo mostrando o celular,
+    o painel, a estrada): nesses pedaços o enquadramento abre e mostra a imagem toda em vez de recortar no vazio."""
+    sem_rosto = []
+    if amostras:
+        ini = None
+        for t, fs in amostras + [(amostras[-1][0] + 1, [(0.5, 0.5, 1.0)])]:
+            tem = any(f[2] >= tam_min for f in fs)
+            if not tem and ini is None:
+                ini = t
+            elif tem and ini is not None:
+                if t - ini >= dur_min:
+                    sem_rosto.append((ini, t))
+                ini = None
+    out = []
+    for x, y in rel:
+        cortes = sorted({x, y} | {c for a, b in sem_rosto for c in (a, b) if x < c < y})
+        for k, (p0, p1) in enumerate(zip(cortes, cortes[1:])):
+            if p1 - p0 < 0.05:
+                continue
+            meio = (p0 + p1) / 2
+            aberto = any(a <= meio < b for a, b in sem_rosto)
+            out.append((p0, p1, aberto, k == 0))
+    return out or [(x, y, False, True) for x, y in rel]
 
 
 def _executar(args: list, pasta: Path, enc: str) -> None:
@@ -294,7 +339,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             inf_uso.tem_audio = inf.tem_audio and inf_uso.tem_audio
 
         cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
-        info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "modo": modo, "inf": inf_uso,
+        pedacos = _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])
+        info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "pedacos": pedacos, "modo": modo,
+                             "inf": inf_uso,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a})
         inicios.append(round(offset, 2))
@@ -370,9 +417,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     ap_leg = config.mesclar(ap, {"marca_dagua": {"mostrar": False}}) if mostrar_ident else ap
     legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg, modos_usados[0] if modos_usados else "",
                        cfg.get("censura", {}), str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
-                       mostrar_legendas=corte.get("legendas", True), fim_legendas=total)
+                       mostrar_legendas=corte.get("legendas", True),
+                       fim_legendas=total - 0.3 if usar_tela else total)
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
-    limpeza = "highpass=f=70,afftdn=nr=10:nf=-30," if cfg.get("limpar_audio", True) else ""
+    limpeza = "highpass=f=70,afftdn=nr=14:nf=-30," if cfg.get("limpar_audio", True) else ""
     filtros.append(f"[ca]{limpeza}loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[anorm]")
 
     # ---------- tela final ----------
@@ -395,7 +443,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             filtros.append(f"[{n_ent}:v]scale={ow}:{oh},setsar=1,format=yuv420p,fps={fps},settb=1/{fps}[cartao]")
             filtros.append(f"[vx][cartao]xfade=transition=fade:duration={F}:offset={T:.3f}[vout]")
         n_ent += 1
-        filtros.append(f"[anorm]apad=whole_dur={T + D:.3f},afade=t=out:st={max(T - 0.1, 0):.3f}:d=0.5[aout]")
+        # som ambiente bem baixo por baixo da tela final (silêncio total faz a pessoa passar o vídeo)
+        filtros.append(f"[anorm]apad=whole_dur={T + D:.3f},afade=t=out:st={max(T - 0.1, 0):.3f}:d=0.5[afim]")
+        filtros.append(f"anoisesrc=color=brown:amplitude=0.02:r=48000:d={T + D:.3f},lowpass=f=600,"
+                       f"aformat=channel_layouts=stereo,volume=0:enable='lt(t,{T - 0.2:.3f})',"
+                       f"afade=t=in:st={max(T - 0.2, 0):.3f}:d=0.4[ambiente]")
+        filtros.append("[afim][ambiente]amix=inputs=2:normalize=0:duration=first[aout]")
         final_total = T + D
         vmap, amap = "[vout]", "[aout]"
     else:

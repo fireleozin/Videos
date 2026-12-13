@@ -7,7 +7,7 @@ import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Vazio, useConfirmar } from '../components/ui'
 import { useApp } from '../lib/contexto'
-import { andamento, cx, relativo } from '../lib/formato'
+import { andamento, cx, faltam, nomeLote, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 
@@ -28,7 +28,7 @@ export default function Lotes() {
   const { dados, carregando, erro, setDados } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
 
   async function apagar(l: LoteResumo) {
-    if (!(await confirmar({ titulo: `Apagar “${l.nome}”?`, texto: 'As sugestões, prévias e vídeos prontos deste lote saem do app. Os vídeos originais no seu PC não são apagados.', confirmar: 'Apagar lote', perigo: true }))) return
+    if (!(await confirmar({ titulo: `Apagar “${nomeLote(l)}”?`, texto: 'As sugestões, prévias e vídeos prontos deste lote saem do app. Os vídeos originais no seu PC não são apagados.', confirmar: 'Apagar lote', perigo: true }))) return
     try {
       await api.apagarLote(l.id)
       setDados((d) => d?.filter((x) => x.id !== l.id))
@@ -55,13 +55,13 @@ export default function Lotes() {
               </span>
             </div>
             <div className="min-w-0 flex-1 p-4 pr-12">
-              <div className="truncate text-[15px] font-semibold">{l.nome}</div>
+              <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}</div>
               <div className="mt-3 flex items-center gap-2"><SeloEtapa etapa={l.etapa} /></div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />
-                  <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem}</div>
+                  <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
                 <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? l.mensagem : contagem(l) || '—'}</div>
@@ -69,7 +69,7 @@ export default function Lotes() {
             </div>
           </Link>
           {!andamento(l.etapa) && (
-            <BotaoIcone icone={Trash2} rotulo={`Apagar ${l.nome}`} onClick={() => apagar(l)}
+            <BotaoIcone icone={Trash2} rotulo={`Apagar ${nomeLote(l)}`} onClick={() => apagar(l)}
               className="absolute right-2.5 top-2.5 opacity-0 hover:text-vermelho focus:opacity-100 group-hover:opacity-100" />
           )}
         </div>
