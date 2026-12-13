@@ -254,7 +254,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               <button type="button" onClick={() => setReservasAbertas(!reservasAbertas)} aria-expanded={reservasAbertas}
                 className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left hover:border-linha2">
                 <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', reservasAbertas && 'rotate-180')} />
-                <span className="text-[14px] font-medium">Reservas ({reservas.length})</span>
+                <span className="whitespace-nowrap text-[14px] font-medium">Reservas ({reservas.length})</span>
                 <span className="text-[13px] text-texto3">· Sugestões extras. Use se algum corte de cima não ficou bom.</span>
               </button>
               {reservasAbertas && (

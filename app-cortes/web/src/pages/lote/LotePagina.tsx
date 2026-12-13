@@ -7,7 +7,7 @@ import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
 import { Aviso, Botao, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia } from '../../lib/formato'
+import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
@@ -129,6 +129,8 @@ export default function LotePagina() {
   const textoPronto = lote.modo === 'edicao'
     ? 'Copie o título e a descrição e marque o YouTube quando subir.'
     : !pendentes.length ? 'Todos já foram postados em todas as redes.'
+    : proximo?.horario && situacaoHorario(diaDePostar(lote), proximo.horario) !== 'futuro'
+      ? `${textoHorario(diaDePostar(lote), proximo.horario)}. Poste agora, passe para amanhã em “Postar” ou marque “Não vou postar”.`
     : proximo?.horario ? `Próximo: ${proximo.horario}. Em cada vídeo, use “Copiar tudo” e marque as redes em que já postou.`
     : 'Em cada vídeo, use “Copiar tudo” e marque as redes em que já postou.'
   const meta = (

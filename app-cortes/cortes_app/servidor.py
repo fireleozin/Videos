@@ -353,6 +353,7 @@ def _resumo_lote(lote: str) -> dict:
             "etapa_desde": st.get("inicio"),
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
+            "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),
             "miniatura_url": mini}
 
 
