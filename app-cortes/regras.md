@@ -17,7 +17,6 @@
 ## O que evitar
 - Dados pessoais de passageiros reais: endereço, telefone, nome completo, placa de carro em destaque.
 - Trechos só de estrada sem fala nem acontecimento (a não ser como respiro curto dentro de um corte).
-- Música tocando alta no rádio do carro (direitos autorais derrubam o vídeo).
 - Cortar antes do desfecho ou da reação.
 
 ## Estilo

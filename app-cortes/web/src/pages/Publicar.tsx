@@ -230,7 +230,6 @@ export default function Publicar() {
                     )
                   })}
                 </ul>
-                <p className="border-t border-linha px-5 py-3 text-[12px] text-texto3">Antes de postar, confirme que o vídeo não tem música alta nem transmissão com direitos (futebol, novela, rádio): isso gera strike.</p>
               </Cartao>
 
               <div className="flex items-center gap-3 rounded-card border border-dashed border-linha2 p-4 text-texto3">

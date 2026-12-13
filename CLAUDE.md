@@ -32,6 +32,7 @@ pergunta e só instala no C: com confirmação.)
 - **Tela final ("gostou do corte? curte/segue") e marca d'água: opcionais e DESLIGADAS por padrão** (decisão da
   usuária: o canal é para divulgar o próprio Danilo; ninguém vai recortar). Não usar nos vídeos de exemplo.
 - **Horários de publicação: 09h, 12h, 15h, 18h e 21h.** Os cortes mais fortes e os longos vão para 18h e 21h.
-- Evitar conteúdo com direitos de transmissão ou música alta tocando (gera strike).
+- Música no carro: sem detector e sem bloqueio automático (a usuária aceita o risco de strike). Transmissões com
+  direitos (futebol etc.) seguem como cuidado nas regras editáveis do canal.
 - Desfoque de passageiros: opcional por vídeo (desligado nas cenas encenadas).
 - Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
