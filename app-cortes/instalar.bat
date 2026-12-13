@@ -70,9 +70,11 @@ echo.
 
 curl -s -m 5 http://127.0.0.1:8765/api/sistema 2>nul | findstr /C:"credencial_ok" >nul && (
   echo.
-  echo  O Estudio de Cortes esta aberto. Feche o app antes de atualizar:
-  echo   - se ele tem uma janela preta, feche essa janela;
-  echo   - se tem o icone perto do relogio do Windows ^(setinha ao lado do relogio^), clique nele e escolha Sair.
+  echo  O Estudio de Cortes ainda esta rodando ^(as vezes escondido, terminando uma analise, um video ou as referencias^).
+  echo  Se o app ja estiver instalado, atualize por dentro dele: Configuracoes ^> Atualizacoes.
+  echo  Para fechar e usar este instalador:
+  echo   - clique na setinha ao lado do relogio do Windows, no icone do Estudio de Cortes, e escolha Sair;
+  echo   - se ele abriu com uma janela preta, feche essa janela.
   echo  Depois abra este arquivo de novo.
   echo.
   pause
