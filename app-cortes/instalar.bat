@@ -54,14 +54,44 @@ for %%P in (tmp cache perfil\AppData\Roaming perfil\AppData\Local claude-config 
 
 set "RAMO=claude/viral-shorts-cuts-y1hbv5"
 rem versao "pronta" (versao.json do repositorio aponta o commit exato); sem ela, usa a ponta do ramo
+rem repositorio privado: a chave de leitura do GitHub fica em github_token.txt (uma por pessoa; nunca mostrar em print)
+set "GHTOKEN="
+if exist "%RAIZ%\github_token.txt" set /p GHTOKEN=<"%RAIZ%\github_token.txt"
+:versao
 set "VERSAO="
 set "COMMIT="
-for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "try { $v = (Invoke-WebRequest -UseBasicParsing 'https://raw.githubusercontent.com/fireleozin/Videos/%RAMO%/app-cortes/versao.json').Content | ConvertFrom-Json; $v.versao + ' ' + $v.commit } catch { '' }"`) do (
+set "CURLAUTH="
+if defined GHTOKEN set CURLAUTH=-H "Authorization: Bearer %GHTOKEN%" -H "User-Agent: EstudioDeCortes"
+set "URLVERSAO=https://raw.githubusercontent.com/fireleozin/Videos/%RAMO%/app-cortes/versao.json"
+if defined GHTOKEN set "URLVERSAO=https://api.github.com/repos/fireleozin/Videos/contents/app-cortes/versao.json?ref=%RAMO%"
+del /q "%RAIZ%\tmp\versao.json" 2>nul
+curl -s -f -L %CURLAUTH% -H "Accept: application/vnd.github.raw" -o "%RAIZ%\tmp\versao.json" "%URLVERSAO%" 2>nul
+if exist "%RAIZ%\tmp\versao.json" for /f "usebackq tokens=1,2" %%A in (`powershell -NoProfile -Command "try { $v = Get-Content -Raw '%RAIZ%\tmp\versao.json' | ConvertFrom-Json; $v.versao + ' ' + $v.commit } catch { '' }"`) do (
   set "VERSAO=%%A"
   set "COMMIT=%%B"
 )
+if not defined COMMIT if not defined GHTOKEN (
+  echo.
+  echo  Nao consegui ver a versao do app. O codigo do app fica num repositorio privado do GitHub:
+  echo  cole aqui a chave de leitura que voce recebeu ^(comeca com github_pat_^) e aperte Enter.
+  echo  Nao tire print desta tela. Se nao tiver chave, so aperte Enter para tentar sem ela.
+  set /p "GHTOKEN=Chave: "
+  if defined GHTOKEN (
+    >"%RAIZ%\github_token.txt" call echo %%GHTOKEN%%
+    goto versao
+  )
+)
+if not defined COMMIT if defined GHTOKEN (
+  echo.
+  echo  A chave do GitHub nao funcionou ^(errada, vencida ou sem acesso ao repositorio^).
+  echo  Apague o arquivo github_token.txt desta pasta, abra este instalador de novo e cole uma chave nova.
+  echo.
+  pause
+  exit /b 1
+)
 set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/refs/heads/%RAMO%"
 if defined COMMIT set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/%COMMIT%"
+if defined GHTOKEN set "CODIGO=https://api.github.com/repos/fireleozin/Videos/zipball/%COMMIT%"
 
 echo.
 echo ===== Estudio de Cortes: instalando em %RAIZ% =====
@@ -85,7 +115,7 @@ where curl >nul 2>nul || (echo Este Windows nao tem o curl. Atualize o Windows 1
 echo [1/6] Baixando o programa %VERSAO%...
 if exist "%RAIZ%\tmp\codigo" rmdir /s /q "%RAIZ%\tmp\codigo"
 mkdir "%RAIZ%\tmp\codigo"
-curl -L --fail --retry 3 -o "%RAIZ%\tmp\codigo.zip" "%CODIGO%" || (echo Falha ao baixar o programa. Confira a internet. & pause & exit /b 1)
+curl -L --fail --retry 3 %CURLAUTH% -o "%RAIZ%\tmp\codigo.zip" "%CODIGO%" || (echo Falha ao baixar o programa. Confira a internet. & pause & exit /b 1)
 tar -xf "%RAIZ%\tmp\codigo.zip" -C "%RAIZ%\tmp\codigo" || (echo Falha ao abrir o pacote. & pause & exit /b 1)
 set "ORIGEM="
 for /d %%D in ("%RAIZ%\tmp\codigo\*") do set "ORIGEM=%%D\app-cortes"

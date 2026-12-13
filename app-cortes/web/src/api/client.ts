@@ -160,6 +160,7 @@ export const api = {
   eventos: () => pedir<Evento[]>('GET', '/api/eventos'),
   atualizacao: (forcar = false) => pedir<Atualizacao>('GET', `/api/atualizacao${forcar ? '?forcar=true' : ''}`),
   instalarAtualizacao: () => pedir<{ ok: boolean; versao: string }>('POST', '/api/atualizacao/instalar'),
+  salvarChaveGithub: (chave: string) => pedir<Atualizacao>('PUT', '/api/atualizacao/chave', { chave }),
   escolherPasta: (para?: 'downloads') =>
     pedir<{ caminho: string; videos: number; minutos?: number }>('POST', `/api/escolher_pasta${para ? `?para=${para}` : ''}`),
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),

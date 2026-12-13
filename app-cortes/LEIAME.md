@@ -12,20 +12,21 @@ o Claude Code, os modelos de transcrição, os caches, os arquivos temporários 
 o app. O instalador se recusa a rodar se a pasta estiver no C:.
 
 ## Instalar (uma vez, uns 15 minutos)
-1. Crie a pasta **`D:\CortesApp`**.
-2. Aperte **Windows + R**, cole a linha abaixo e dê Enter (ou simplesmente abra o `instalar.bat` que estiver em `D:\CortesApp`). Ela baixa o instalador **direto para o D:** e já o abre:
-   ```
-   powershell -c "md D:\CortesApp -ea 0;iwr https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/instalar.bat -o D:\CortesApp\instalar.bat;start D:\CortesApp\instalar.bat"
-   ```
-3. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
-   animados (Fluent Emoji, licença MIT) e o modelo de transcrição (uns 2,5 GB no total), tudo dentro de `D:\CortesApp`.
-4. Abra **`Entrar no Claude.bat`** (na mesma pasta) e faça o login com a sua conta do Claude, a mesma da assinatura.
-   É só uma vez. Assim o app usa a sua assinatura, sem custo extra.
+1. Crie a pasta **`D:\CortesApp`** (no PC do Danilo pode ser outro disco).
+2. Coloque nela o arquivo **`instalar.bat`** que você recebeu e a **chave do GitHub** (o código do app fica num
+   repositório privado; cada pessoa tem a sua chave, só de leitura). Dê dois cliques no `instalar.bat`.
+3. Quando ele pedir, cole a chave (começa com `github_pat_`) e aperte Enter. Não tire print dessa tela.
+4. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
+   animados e o modelo de transcrição (uns 2,5 GB no total), tudo dentro da pasta.
+5. No fim ele cria o atalho **Estúdio de Cortes** (Área de Trabalho e Menu Iniciar), pergunta se quer entrar no
+   Claude (quem usa chave da API ou o modo Sem IA responde N) e abre o app.
 
-**Para abrir o app:** clique duas vezes em **`Abrir Estudio de Cortes.bat`**. Deixe a janela preta aberta enquanto
-usa o app; fechar essa janela fecha o app.
+**Para abrir o app:** atalho **Estúdio de Cortes**. Não tem janela preta. Para fechar: botão **Fechar** no rodapé do
+menu lateral (ou o ícone perto do relógio › Sair).
 
-**Para atualizar:** abra o `instalar.bat` de novo. Seus lotes, configurações, regras e foto do canal ficam.
+**Para atualizar:** o próprio app avisa no topo quando sai versão nova: **Configurações › Atualizações › Atualizar**.
+Seus lotes, configurações, regras e foto do canal ficam. A chave do GitHub fica em Configurações › Atualizações
+(o app avisa quando ela estiver para vencer).
 
 ## A rotina do dia
 1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.

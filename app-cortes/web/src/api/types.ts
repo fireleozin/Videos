@@ -591,6 +591,9 @@ export interface Atualizacao {
   /** resultado da última atualização feita (mostrado uma vez depois de reabrir) */
   ultima?: { de: string; para: string; ok: boolean; erro: string; quando: number } | null
   erro: string | null
+  /** chave de leitura do GitHub guardada neste PC (o valor nunca vem) */
+  tem_chave?: boolean
+  chave_vence_em_dias?: number | null
 }
 
 // ------------------------------------------------------------------ Novidades (sininho)

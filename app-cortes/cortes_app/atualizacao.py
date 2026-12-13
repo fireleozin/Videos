@@ -24,7 +24,46 @@ URL_VERSAO = f"https://raw.githubusercontent.com/{REPO}/{RAMO}/app-cortes/versao
 RAIZ = config.BASE.parent
 ARQ_INSTALADA = RAIZ / "versao_instalada.json"
 ARQ_RESULTADO = config.DADOS / "ultima_atualizacao.json"
-_cache: dict = {"quando": 0.0, "dados": None}
+ARQ_CHAVE = RAIZ / "github_token.txt"        # chave de leitura do GitHub (repositório privado); nunca vai para log
+URL_API_VERSAO = f"https://api.github.com/repos/{REPO}/contents/app-cortes/versao.json?ref={RAMO}"
+_cache: dict = {"quando": 0.0, "dados": None, "vence_em_dias": None}
+
+
+def chave() -> str:
+    try:
+        return ARQ_CHAVE.read_text(encoding="utf-8").strip()
+    except OSError:
+        return os.environ.get("CORTES_GH_TOKEN", "").strip()
+
+
+def salvar_chave(valor: str) -> None:
+    valor = (valor or "").strip()
+    if valor:
+        config.gravar_atomico(ARQ_CHAVE, valor)
+    else:
+        ARQ_CHAVE.unlink(missing_ok=True)
+    _cache.update(quando=0.0, dados=None)
+
+
+def _pedido(url: str, accept: str = "application/vnd.github.raw") -> urllib.request.Request:
+    req = urllib.request.Request(url, headers={"User-Agent": "EstudioDeCortes", "Accept": accept,
+                                               "X-GitHub-Api-Version": "2022-11-28"})
+    c = chave()
+    if c:
+        req.add_unredirected_header("Authorization", f"Bearer {c}")   # nunca vai junto num redirecionamento
+    return req
+
+
+def _vence_em_dias(cabecalho: str | None) -> int | None:
+    """Cabeçalho github-authentication-token-expiration: '2027-12-13 12:00:00 UTC'."""
+    if not cabecalho:
+        return None
+    try:
+        import datetime as _dt
+        fim = _dt.datetime.strptime(cabecalho.replace(" UTC", "").strip()[:19], "%Y-%m-%d %H:%M:%S")
+        return max(0, (fim - _dt.datetime.utcnow()).days)
+    except ValueError:
+        return None
 
 
 def instalada() -> dict:
@@ -45,16 +84,25 @@ def verificar(forcar: bool = False) -> dict:
     """Compara a versão instalada com a do GitHub (guarda a resposta por 30 min)."""
     atual = instalada()
     if forcar or not _cache["dados"] or time.time() - _cache["quando"] > 1800:
+        tem_chave = bool(chave())
         try:
-            req = urllib.request.Request(URL_VERSAO + f"?t={int(time.time())}", headers={"User-Agent": "EstudioDeCortes"})
+            # com chave: API do GitHub (funciona com o repositório privado); sem chave: endereço público
+            req = _pedido(URL_API_VERSAO) if tem_chave else _pedido(URL_VERSAO + f"?t={int(time.time())}")
             with urllib.request.urlopen(req, timeout=15) as r:
                 _cache["dados"] = json.loads(r.read().decode("utf-8"))
                 _cache["quando"] = time.time()
+                _cache["vence_em_dias"] = _vence_em_dias(r.headers.get("github-authentication-token-expiration"))
         except urllib.error.HTTPError as e:
-            if e.code == 404:          # ainda não há versão publicada pelo atualizador
-                return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False, "erro": None}
-            return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False,
-                    "erro": f"Não consegui verificar agora (GitHub respondeu {e.code}). Tente mais tarde."}
+            if e.code == 401:
+                msg = "A chave do GitHub está errada ou venceu. Crie outra e cole em Configurações › Atualizações."
+            elif e.code in (403, 404) and tem_chave:
+                msg = "Esta chave do GitHub não tem acesso ao repositório do app. Confira se marcou o repositório certo."
+            elif e.code == 404:
+                msg = "Para receber atualizações, cole a chave do GitHub em Configurações › Atualizações."
+            else:
+                msg = f"Não consegui verificar agora (GitHub respondeu {e.code}). Tente mais tarde."
+            return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False, "erro": msg,
+                    "tem_chave": tem_chave}
         except Exception:
             return {"atual": atual.get("versao"), "disponivel": None, "ha_nova": False,
                     "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
@@ -67,7 +115,7 @@ def verificar(forcar: bool = False) -> dict:
         pass
     return {"atual": atual.get("versao"), "disponivel": remoto.get("versao"), "ha_nova": ha_nova,
             "novidades": remoto.get("novidades", []) if ha_nova else [], "data": remoto.get("data"),
-            "ultima": resultado, "erro": None}
+            "ultima": resultado, "erro": None, "tem_chave": bool(chave()), "chave_vence_em_dias": _cache.get("vence_em_dias")}
 
 
 def python_base() -> str:
@@ -91,7 +139,10 @@ def iniciar(porta: int) -> dict:
             "--versao", remoto["versao"], "--de", instalada().get("versao", "?"), "--pid", str(os.getpid()),
             "--porta", str(porta), "--repo", REPO]
     flags = 0x00000008 | 0x00000200 | 0x08000000 if os.name == "nt" else 0   # DETACHED | NEW_GROUP | NO_WINDOW
-    subprocess.Popen(args, cwd=str(tmp), creationflags=flags, close_fds=True,
+    env = dict(os.environ)
+    if chave():
+        env["CORTES_GH_TOKEN"] = chave()          # pelo ambiente, não pela linha de comando (não aparece em listas)
+    subprocess.Popen(args, cwd=str(tmp), creationflags=flags, close_fds=True, env=env,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
                      start_new_session=(os.name != "nt"))
     return {"ok": True, "versao": remoto["versao"]}

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Check, Download, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
 import { api } from '../api/client'
-import type { AcessoClaude, Config } from '../api/types'
+import type { AcessoClaude, Atualizacao, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
@@ -129,6 +129,60 @@ function Atualizacoes() {
       {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
       {a.erro && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
+      <ChaveGithub tem={!!a.tem_chave} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
+    </div>
+  )
+}
+
+/** Chave de leitura do GitHub: o código do app fica num repositório privado; sem ela, não chegam atualizações. */
+function ChaveGithub({ tem, venceEm, aoSalvar }: { tem: boolean; venceEm: number | null; aoSalvar: (a: Atualizacao) => void }) {
+  const toast = useToast()
+  const [valor, setValor] = useState('')
+  const [salvando, setSalvando] = useState(false)
+  const [aberto, setAberto] = useState(!tem)
+  async function salvar(v: string) {
+    setSalvando(true)
+    try {
+      const r = await api.salvarChaveGithub(v)
+      aoSalvar(r)
+      setValor('')
+      toast.ok(v ? 'Chave guardada e funcionando.' : 'Chave apagada deste PC.')
+      if (v) setAberto(false)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setSalvando(false)
+    }
+  }
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/40 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-[14px] font-medium">Chave do GitHub</div>
+          <div className={cx('text-[12px]', tem ? (venceEm != null && venceEm <= 15 ? 'text-atencao' : 'text-sucesso') : 'text-texto3')}>
+            {tem
+              ? (venceEm != null && venceEm <= 15 ? `Guardada · vence em ${venceEm} ${venceEm === 1 ? 'dia' : 'dias'}: crie outra antes` : 'Guardada neste PC · funcionando')
+              : 'Ainda não colocada. Sem ela, as atualizações param quando o repositório ficar privado.'}
+          </div>
+        </div>
+        {tem && <Botao tam="sm" variante="fantasma" onClick={() => setAberto(!aberto)}>{aberto ? 'Fechar' : 'Trocar chave'}</Botao>}
+      </div>
+      {aberto && (
+        <div className="mt-3">
+          <ol className="mb-3 list-decimal space-y-1 pl-5 text-[12px] leading-[18px] text-texto2">
+            <li>No GitHub (logado na conta do projeto), abra <span className="font-medium text-texto">Settings › Developer settings › Personal access tokens › Fine-grained tokens</span> e clique em <span className="font-medium text-texto">Generate new token</span>.</li>
+            <li>Nome: o nome de quem vai usar (ex.: "PC da Leticia", "PC do Danilo"). Validade: 1 ano.</li>
+            <li>Repository access: <span className="font-medium text-texto">Only select repositories</span> › Videos. Permissions: <span className="font-medium text-texto">Contents: Read-only</span>. Nada mais.</li>
+            <li>Gere, copie a chave (começa com <span className="num">github_pat_</span>) e cole aqui. Não mande print dela.</li>
+          </ol>
+          <div className="flex gap-2">
+            <input type="password" className="campo flex-1" placeholder="github_pat_…" value={valor} onChange={(e) => setValor(e.target.value)}
+              autoComplete="off" spellCheck={false} aria-label="Chave do GitHub" />
+            <Botao variante="primario" carregando={salvando} disabled={!valor.trim()} onClick={() => salvar(valor.trim())}>Guardar e testar</Botao>
+            {tem && <Botao variante="fantasma" disabled={salvando} onClick={() => salvar('')}>Apagar</Botao>}
+          </div>
+        </div>
+      )}
     </div>
   )
 }

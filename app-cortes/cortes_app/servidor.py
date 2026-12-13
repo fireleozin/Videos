@@ -1375,6 +1375,20 @@ def sair_do_app():
     return {"ok": True}
 
 
+@app.put("/api/atualizacao/chave")
+def salvar_chave_github(d: dict = Body(...)):
+    """Chave de leitura do GitHub (para o repositório privado). Nunca é devolvida pela API nem vai para log."""
+    valor = str(d.get("chave") or "").strip()
+    if valor and not re.fullmatch(r"(github_pat_|ghp_)[A-Za-z0-9_]{20,255}", valor):
+        erro(400, "Isso não parece uma chave do GitHub (ela começa com github_pat_). Copie de novo, inteira.")
+    atualizacao.salvar_chave(valor)
+    r = atualizacao.verificar(forcar=True)
+    if valor and r.get("erro"):
+        atualizacao.salvar_chave("")             # chave que não funciona não fica guardada
+        erro(400, r["erro"])
+    return r
+
+
 @app.post("/api/atualizacao/instalar")
 def instalar_atualizacao():
     if trabalho_ativo():

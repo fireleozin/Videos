@@ -131,10 +131,14 @@ def main() -> None:
     try:
         # 2) baixa e extrai
         zipf = tmp / "atualizacao.zip"
-        url = f"https://codeload.github.com/{a.repo}/zip/{a.commit}"
+        token = os.environ.get("CORTES_GH_TOKEN", "").strip()
+        url = (f"https://api.github.com/repos/{a.repo}/zipball/{a.commit}" if token
+               else f"https://codeload.github.com/{a.repo}/zip/{a.commit}")
         for tentativa in range(4):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "EstudioDeCortes"})
+                if token:      # só no GitHub: o redirecionamento para o download leva uma chave temporária própria
+                    req.add_unredirected_header("Authorization", f"Bearer {token}")
                 with urllib.request.urlopen(req, timeout=120) as r, open(zipf, "wb") as f:
                     shutil.copyfileobj(r, f, 1024 * 1024)
                 with zipfile.ZipFile(zipf) as z:
