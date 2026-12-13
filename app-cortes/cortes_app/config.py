@@ -51,6 +51,8 @@ PADRAO = {
     "critico_visual": True,                # Claude confere os quadros do vídeo final
     "zoom_cortes": True,                   # zoom alternado nos cortes secos (tira a cara de "pulo")
     "emojis": False,                       # memes: emojis de reação (só se fizer sentido / referência usar)
+    "limpeza_ativa": True,                 # apaga sozinho os originais baixados/juntados de lotes prontos
+    "limpeza_dias": 3,                     # ... depois de tantos dias (os vídeos prontos nunca são apagados)
     "encoder": "auto",                     # auto | h264_amf | libx264
     "fps_saida": "auto",                   # auto | 30 | 60
     "censura": {

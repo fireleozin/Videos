@@ -85,7 +85,6 @@ export default function AparenciaPagina() {
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-violeta bg-violeta/[0.08]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
-                      <span className="absolute left-1.5 top-1.5 flex -space-x-1">{e.cores.map((c) => <span key={c} className="h-2.5 w-2.5 rounded-full border border-[#0b0c12]" style={{ background: c }} />)}</span>
                       <span className="rounded px-1.5 text-[10px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[11px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>

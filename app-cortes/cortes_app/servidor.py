@@ -439,7 +439,9 @@ def ver_lote(lote: str):
         log_final = "\n".join(linhas) or None
     aviso = dados.get("aviso")
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
-                opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso)
+                opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso,
+                originais_apagados=bool(dados.get("originais_apagados")) or
+                any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
 
 
 _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
@@ -480,6 +482,10 @@ def _salvar_plano_travado(lote: str, novo: dict):
 @app.post("/api/lotes/{lote}/renderizar", status_code=202)
 async def renderizar(lote: str, request: Request):
     _lote_existe(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    if any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])):
+        erro(409, "Os vídeos originais deste lote já foram apagados pela limpeza automática "
+                  "(ou mudaram de pasta). Para refazer, crie um lote novo com os vídeos.")
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote já está sendo processado.")
     try:
@@ -724,6 +730,34 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
     except OSError:
         pass
     return {"ok": True}
+
+
+@app.get("/api/limpeza")
+def previa_limpeza():
+    from . import limpeza
+    r = limpeza.executar(simular=True)
+    cfg = config.carregar()
+    return {"liberaria_gb": round(r["bytes"] / 1e9, 2), "itens": r["itens"],
+            "ativa": bool(cfg.get("limpeza_ativa", True)), "dias": cfg.get("limpeza_dias", 3)}
+
+
+@app.post("/api/limpeza")
+def rodar_limpeza():
+    from . import limpeza
+    cfg = dict(config.carregar(), limpeza_ativa=True)
+    r = limpeza.executar(cfg=cfg)
+    _cache_ocupado["t"] = 0
+    return {"liberado_gb": round(r["bytes"] / 1e9, 2), "itens": r["itens"]}
+
+
+def _limpeza_periodica():
+    from . import limpeza
+    while True:
+        try:
+            limpeza.executar()
+        except Exception:
+            pass
+        time.sleep(6 * 3600)
 
 
 @app.post("/api/abrir_pasta")
@@ -986,6 +1020,7 @@ def main():
     url = f"http://127.0.0.1:{PORTA}"
     if "--sem-janela" not in sys.argv:
         threading.Timer(1.5, abrir_janela, args=(url,)).start()
+    threading.Timer(60, lambda: threading.Thread(target=_limpeza_periodica, daemon=True).start()).start()
     print(f"Estúdio de Cortes rodando em {url} (deixe esta janela aberta)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=PORTA, log_level="warning")
 
