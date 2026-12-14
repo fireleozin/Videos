@@ -399,6 +399,28 @@ def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
     return filtrados
 
 
+def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total: float) -> list:
+    """Comentários na tela (tempo do vídeo original) -> tempo do vídeo final. Nunca no gancho (2,5 s), no máximo 2,
+    com 4 s entre eles."""
+    out = []
+    for c in (corte.get("comentarios") or [])[:2]:
+        texto = str(c.get("texto", "")).strip()[:44]
+        if not texto:
+            continue
+        for t, ini in zip(trechos_info, inicios):
+            if t["video"] == c.get("video") and t["orig_a"] <= float(c.get("tempo", -1)) < t["orig_a"] + t["d"]:
+                rel = pausas.mapear(float(c["tempo"]), [(x + t["orig_a"], y + t["orig_a"]) for x, y in t["ints"]])
+                if rel is not None and 2.5 <= ini + rel <= total - 2.4:
+                    out.append((ini + rel, texto))
+                break
+    out.sort()
+    res = []
+    for tm, tx in out:
+        if not res or tm - res[-1][0] >= 4.0:
+            res.append((tm, tx))
+    return res
+
+
 def _x_inicial(arq: Path) -> int | None:
     """Posição x do recorte do rosto no começo do trecho (1ª linha do sendcmd)."""
     try:
@@ -865,7 +887,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        modos_usados[0] if modos_usados else "", cfg.get("censura", {}),
                                        str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
                                        mostrar_legendas=corte.get("legendas", True),
-                                       fim_legendas=total - 0.3 if usar_tela else total, popups=popups) or []
+                                       fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
+                                       comentarios=[(tm, tx) for tm, tx in _comentarios_no_tempo(corte, info_trechos, inicios, total)
+                                                    if all(abs(tm - p["t"]) >= 2.4 for p in popups)]
+                                       if memes.get("comentarios", True) else []) or []
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
     # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg
     usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None

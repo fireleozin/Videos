@@ -275,7 +275,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
 
 def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, censura: dict, caminho: str,
               largura: int = 1080, altura: int = 1920, mostrar_legendas: bool = True,
-              fim_legendas: float | None = None, popups: list | None = None) -> list:
+              fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -400,6 +400,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 continue
             ev += _popup(p, W, H, tam_pop, ocupado, (ap.get("memes") or {}).get("estilo_popup", "classico"))
             usados.append((p["t"], p["texto"]))
+
+    # comentários na tela (narrador reagindo: "Abriu a porta do motorista?"): amarelo com contorno, no meio da tela
+    for tm, texto in comentarios or []:
+        if tm + 2.2 > fim_legendas:
+            continue
+        t1 = tm + 2.2
+        y_c = H * (0.54 if vertical else 0.30)     # entre o rosto e a legenda
+        fs = 82 if vertical else 56
+        larg_max = W * 0.84
+        linhas = _quebrar_titulo(texto, fs, larg_max) if vertical else [texto]
+        conteudo = "\\N".join(_esc(l) for l in linhas)
+        anim = "\\fscx70\\fscy70\\t(0,130,\\fscx106\\fscy106)\\t(130,220,\\fscx100\\fscy100)\\fad(0,180)"
+        ev.append(f"Dialogue: 8,{_ts(tm)},{_ts(t1)},Pop,,0,0,0,,{{\\an5\\pos({W / 2:.0f},{y_c:.0f})\\fs{fs}"
+                  f"\\c&H{_cor_tag('#FFE14D')}&\\bord{max(4, fs // 12)}\\3c&H000000&\\shad3\\4c&H000000&{anim}}}{conteudo}")
 
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(ev) + "\n")

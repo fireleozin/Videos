@@ -35,7 +35,7 @@ def responder(schema_req: list, pedido) -> dict:
             cortes.append({"titulo_gancho": f"Momento simulado {n}", "ganchos_alternativos": ["Opção B", "Opção C"],
                            "descricao": "Teste de descrição.", "motivo": "Simulação (sem Claude).",
                            "nota_gancho": 60 + n * 4, "nota_arco": 60, "nota_emocao": 65, "nota_autonomia": 80,
-                           "longo": longo, "etiquetas": ["Simulação"], "emojis": [],
+                           "longo": longo, "etiquetas": ["Simulação"], "emojis": [], "comentarios": [],
                            "trechos": [{"video": v, "inicio": a, "fim": b} for v, a, b in grupo]})
         return {"cortes": cortes}
     if "cenas" in req:

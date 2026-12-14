@@ -23,7 +23,7 @@ SCHEMA_CORTES = {
         "type": "object", "additionalProperties": False,
         "required": ["titulo_gancho", "ganchos_alternativos", "descricao", "motivo",
                      "nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia", "longo", "trechos",
-                     "etiquetas", "emojis"],
+                     "etiquetas", "emojis", "comentarios"],
         "properties": {
             "titulo_gancho": {"type": "string"},
             "ganchos_alternativos": {"type": "array", "items": {"type": "string"}},
@@ -40,6 +40,10 @@ SCHEMA_CORTES = {
                 "type": "object", "additionalProperties": False, "required": ["video", "tempo", "emoji"],
                 "properties": {"video": {"type": "string"}, "tempo": {"type": "number"},
                                "emoji": {"type": "string", "enum": EMOJIS}}}},
+            "comentarios": {"type": "array", "items": {
+                "type": "object", "additionalProperties": False, "required": ["video", "tempo", "texto"],
+                "properties": {"video": {"type": "string"}, "tempo": {"type": "number"},
+                               "texto": {"type": "string"}}}},
         }}}},
 }
 
@@ -104,6 +108,10 @@ Escolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts)
   depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;
   na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,
   palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.
+- "comentarios": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem
+  emoji, em português falado). Ex.: "Abriu a porta do motorista?", "Ele não esperava essa", "Olha o valor!".
+  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.
+  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.
 - Se o material não render bons cortes na quantidade pedida, entregue menos.
 """
 
@@ -416,6 +424,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
         c["forca"] = forca(c)
         c.setdefault("etiquetas", [])
         c["emojis"] = [e for e in c.get("emojis") or [] if e.get("emoji") in EMOJIS]
+        c["comentarios"] = [x for x in c.get("comentarios") or [] if str(x.get("texto", "")).strip()][:2]
     return cortes
 
 
