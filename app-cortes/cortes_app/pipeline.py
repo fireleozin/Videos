@@ -675,7 +675,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         c.setdefault("emojis", [])
 
     if cfg.get("critico_editorial", True) and cortes and dados.get("avaliador") == "claude":
-        status(lote, "criticando", 0.8, "O crítico está revisando as sugestões…")
+        status(lote, "criticando", 0.8, "O revisor está conferindo as sugestões…")
         try:
             criticas = selecionar.criticar(cortes, videos, cfg, regras)
             for c in cortes:

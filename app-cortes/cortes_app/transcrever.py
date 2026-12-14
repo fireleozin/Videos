@@ -15,7 +15,7 @@ PROMPT_COLOQUIAL = ("Transcrição fiel da fala coloquial brasileira, do jeito q
 
 def _chave_cache(caminho: str, modelo: str) -> str:
     st = os.stat(caminho)
-    base = f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{modelo}|coloquial1"
+    base = f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{modelo}|coloquial2"
     return hashlib.sha1(base.encode()).hexdigest()[:16]
 
 
@@ -45,7 +45,9 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
         audio = midia.audio_16k(caminho)
         segs, _ = modelo.transcribe(
             audio, language="pt", word_timestamps=True, vad_filter=True, beam_size=5,
-            condition_on_previous_text=False, initial_prompt=PROMPT_COLOQUIAL)
+            condition_on_previous_text=False, initial_prompt=PROMPT_COLOQUIAL,
+            # mais sensível que o padrão (0,5): senão a voz baixa de quem está no banco de trás (passageiro) some
+            vad_parameters=dict(threshold=0.3, min_silence_duration_ms=800, speech_pad_ms=400))
         segmentos, palavras = [], []
         for s in segs:
             segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})

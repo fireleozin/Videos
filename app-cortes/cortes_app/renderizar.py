@@ -620,6 +620,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     reac_final = []    # risadas/reações detectadas, no tempo do vídeo final (emoji só nelas)
 
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
+    outras_final, outras_por_video = [], {}      # frases de outra voz (passageira): legenda em outra cor
     ocultar = cfg.get("ocultar_dados_pessoais", True)
     sensiveis = {vid: privacidade.trechos_sensiveis(transcricoes.get(vid, {}).get("palavras", [])) if ocultar else []
                  for vid in {t["video"] for t in trechos}}
@@ -747,6 +748,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
+        if memes.get("cor_por_voz", True) and vid not in outras_por_video:
+            try:
+                from . import vozes
+                outras_por_video[vid] = vozes.outras_vozes(src, transcricoes.get(vid, {}).get("segmentos", []))
+            except Exception:
+                outras_por_video[vid] = []
         for w in palavras_vid:
             if abs_ints[0][0] - 0.05 <= w[0] < abs_ints[-1][1]:
                 ini = pausas.mapear(max(w[0], abs_ints[0][0]), abs_ints)
@@ -756,6 +763,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 fim = ini + 0.1 if fim is None or fim <= ini else fim
                 texto = "•••" if privacidade.dentro(w[0], sensiveis.get(vid, [])) else w[2]
                 palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
+                if any(va <= w[0] < vb for va, vb in outras_por_video.get(vid, [])):
+                    outras_final.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
         for sa, sb, _ in sensiveis.get(vid, []):
             if sb > abs_ints[0][0] and sa < abs_ints[-1][1]:
                 ma = pausas.mapear(max(sa, abs_ints[0][0]), abs_ints)
@@ -888,6 +897,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
                                        mostrar_legendas=corte.get("legendas", True),
                                        fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
+                                       outras_vozes=outras_final,
                                        comentarios=[(tm, tx) for tm, tx in _comentarios_no_tempo(corte, info_trechos, inicios, total)
                                                     if all(abs(tm - p["t"]) >= 2.4 for p in popups)]
                                        if memes.get("comentarios", True) else []) or []

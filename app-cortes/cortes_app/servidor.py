@@ -43,6 +43,7 @@ PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
 app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
 from .videos_api import router as _videos_router  # noqa: E402
 app.include_router(_videos_router)   # lista de vídeos de uma pasta + miniaturas (Estúdio)
+from .memes_api import router as _memes_router; app.include_router(_memes_router)  # noqa: E402,E702  biblioteca de memes
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
@@ -371,6 +372,8 @@ def _resumo_lote(lote: str) -> dict:
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
             "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "postar_em": dados.get("postar_em"),
             "etapa_desde": st.get("inicio"), "canal": dados.get("canal") or "danilo",
+            # vídeos do lote: os já preparados ou, logo após criar, os arquivos e links escolhidos
+            "n_videos": len(dados.get("videos") or []) or len(dados.get("arquivos") or []) + len(dados.get("links") or []),
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),

@@ -275,7 +275,8 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
 
 def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, censura: dict, caminho: str,
               largura: int = 1080, altura: int = 1920, mostrar_legendas: bool = True,
-              fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None) -> list:
+              fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None,
+              outras_vozes: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -289,6 +290,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura)
            if w["t"] < fim_legendas]
     _marcar_enfase(pal)
+    for wd in pal:                       # fala de outra voz (passageira): legenda rosa
+        wd["outra"] = any(a <= wd["t"] < b for a, b in outras_vozes or [])
     for w in pal:
         w["fim"] = min(w["fim"], fim_legendas)
 
@@ -433,6 +436,8 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
     larg_esp = _largura(f, " ", esp)
     texto_caixa = "111111" if _claro(destaque_hex) else "FFFFFF"
     for bi, bl in enumerate(blocos):
+        # bloco dito por outra voz (passageira) fica rosa; a palavra ativa continua na cor de destaque
+        base = COR_OUTRA_VOZ if sum(1 for x_ in bl if x_.get("outra")) * 2 > len(bl) else branco
         prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
         fim_bloco = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
         if estilo == "karaoke":
@@ -465,7 +470,7 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
             if estilo == "pulo":
                 # linha com a palavra ativa invisível no lugar dela + a palavra ativa por cima, crescendo
                 partes = [f"{{\\alpha&HFF&}}{x_['w']}{{\\alpha&H00&}}" if j == k else x_["w"] for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
                 ev.append(f"Dialogue: 2,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})\\c&H{destaque}&"
                           f"\\fscx110\\fscy110\\t(0,{max(min(120, dur_ms), 1)},\\fscx100\\fscy100)}}{wd['w']}")
             elif estilo == "caixa":
@@ -474,23 +479,23 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
                 ev.append(f"Dialogue: 0,{ini},{fim},Caixa,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})"
                           f"\\c&H{destaque}&\\bord0\\shad0\\fscx92\\fscy92\\t(0,{max(min(80, dur_ms), 1)},"
                           f"\\fscx100\\fscy100)\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.2)}")
-                partes = [f"{{\\c&H{texto_caixa}&\\bord0\\shad0}}{x_['w']}{{\\c&H{branco}&\\bord{contorno}\\shad5}}"
+                partes = [f"{{\\c&H{texto_caixa}&\\bord0\\shad0}}{x_['w']}{{\\c&H{base}&\\bord{contorno}\\shad5}}"
                           if j == k else x_["w"] for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
             elif estilo == "enfase":   # tudo branco; só a palavra forte do bloco fica colorida (e cresce ao ser dita)
                 forte = next((j for j, x_ in enumerate(bl) if x_.get("enfase")), None)
                 partes = []
                 for j, x_ in enumerate(bl):
                     if j == forte:
                         cresce = "\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)" if j == k else ""
-                        partes.append(f"{{\\c&H{destaque}&{cresce}}}{x_['w']}{{\\c&H{branco}&\\fscx100\\fscy100}}")
+                        partes.append(f"{{\\c&H{destaque}&{cresce}}}{x_['w']}{{\\c&H{base}&\\fscx100\\fscy100}}")
                     else:
                         partes.append(x_["w"])
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
             else:   # padrao
-                partes = [f"{{\\c&H{destaque}&}}{x_['w']}{{\\c&H{branco}&}}" if j == k else x_["w"]
+                partes = [f"{{\\c&H{destaque}&}}{x_['w']}{{\\c&H{base}&}}" if j == k else x_["w"]
                           for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
     return ev
 
 
@@ -507,6 +512,7 @@ def zonas_rosto(rostos: list, W: int, H: int) -> list:
 
 DUR_POPUP = 1.4
 COR_POPUP = "#19C463"
+COR_OUTRA_VOZ = "B45FFF"           # rosa (formato ASS BGR: FF5FB4 em RGB)
 
 
 ESTILOS_POPUP = ["classico", "etiqueta", "card", "neon", "adesivo", "balao", "contorno", "vidro"]

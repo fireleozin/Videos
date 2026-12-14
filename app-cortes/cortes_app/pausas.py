@@ -38,7 +38,7 @@ def fala_vad(caminho: str, so_cache: bool = False) -> list:
     """Trechos com voz humana [(ini, fim)] no arquivo todo, pelo Silero VAD (separa fala de motor/rua). Com cache.
     Vazio se o VAD não estiver disponível."""
     st = os.stat(caminho)
-    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad".encode()).hexdigest()[:16]
+    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad2".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_vad.json"
     if arq.exists():
         return [tuple(x) for x in json.loads(arq.read_text())]
@@ -47,7 +47,7 @@ def fala_vad(caminho: str, so_cache: bool = False) -> list:
     try:
         from faster_whisper.vad import VadOptions, get_speech_timestamps
         audio = midia.audio_16k(caminho)
-        ts = get_speech_timestamps(audio, VadOptions(threshold=0.5, min_silence_duration_ms=250, speech_pad_ms=80,
+        ts = get_speech_timestamps(audio, VadOptions(threshold=0.35, min_silence_duration_ms=250, speech_pad_ms=80,
                                                      min_speech_duration_ms=150))
         res = [(round(t["start"] / 16000, 2), round(t["end"] / 16000, 2)) for t in ts]
     except Exception:

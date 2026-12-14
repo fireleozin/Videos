@@ -136,6 +136,7 @@ def _base(mid: str, est: dict | None = None) -> dict | None:
         return None
     m = dict(da_lista or {})
     m.update({k: v for k, v in e.items()})
+    m["id"] = mid
     m.setdefault("status", "a_conferir")
     m["proprio"] = bool(e.get("proprio"))
     m["origem"] = e.get("origem") or ("lista" if da_lista else "link")
@@ -162,6 +163,7 @@ def _para_tela(m: dict) -> dict:
         "url": m.get("url") or None, "tipo": m.get("tipo") or "som", "tags": m["tags"],
         "inicio": round(m["inicio"], 2), "fim": round(m["fim"], 2),
         "duracao_original": m.get("duracao_original"), "visualizacoes": m.get("visualizacoes"),
+        "em_alta": bool(m.get("em_alta")), "classico": bool(m.get("classico")),
         "status": m["status"] if m["status"] in STATUS else "a_conferir",
         "proprio": m["proprio"], "origem": m["origem"],
         "baixado": bool(arq), "duracao": m.get("duracao") if arq else None,
@@ -334,9 +336,9 @@ class ErroDownload(Exception):
 
 
 _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "cookies", "rate-limit",
-               "age-restricted", "confirm your age")
-_MORTO = ("video unavailable", "removed", "private video", "does not exist", "not available", "been terminated",
-          "copyright", "http error 404", "no longer available")
+               "age-restricted", "confirm your age", "faça login", "não é um bot", "confirmar sua idade")
+_MORTO = ("unavailable", "removed", "private video", "does not exist", "been terminated",
+          "copyright", "http error 404", "no longer available", "indisponível", "removido", "privado")
 
 
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
@@ -365,7 +367,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
     a, b = max(0.0, inicio - FOLGA), fim + FOLGA
     fmt = "ba[ext=m4a]/ba/b" if tipo == "som" else "b[height<=480][ext=mp4]/bv*[height<=480]+ba/b[height<=480]/b"
     base = ["--no-playlist", "--no-warnings", "--newline", "--cache-dir", str(config.CACHE / "yt-dlp"),
-            "--retries", "3", "--fragment-retries", "5", "--extractor-args", "youtube:lang=pt",
+            "--retries", "3", "--fragment-retries", "5",
             "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "-f", fmt,
             "-o", str(destino / "bruto.%(ext)s")]
     if tipo != "som":
@@ -559,6 +561,7 @@ def processar(mid: str) -> bool:
                        duracao_original=novo["duracao"])
                 m = _base(mid)
                 chave = (m.get("url"), m["inicio"], m["fim"])
+                time.sleep(PAUSA)            # a busca também falou com o YouTube
                 bruto = baixar_trecho(m["url"], m["inicio"], m["fim"], tipo, trab)
             desloc = m["inicio"] - max(0.0, m["inicio"] - FOLGA)
             r = padronizar(bruto, trab / f"pronto.{EXT[tipo]}", tipo, desloc, m["fim"] - m["inicio"])
@@ -625,8 +628,8 @@ def editar(mid: str, d: dict) -> dict:
         campos["nome"] = d["nome"].strip()[:120]
     trecho_mudou = False
     if d.get("inicio") is not None or d.get("fim") is not None:
-        ini = float(d["inicio"]) if d.get("inicio") is not None else m["inicio"]
-        fim = float(d["fim"]) if d.get("fim") is not None else m["fim"]
+        ini = _num(d.get("inicio"), m["inicio"])
+        fim = _num(d.get("fim"), m["fim"])
         validar_trecho(ini, fim)
         if m.get("tipo") != "imagem" and (round(ini, 2) != round(m["inicio"], 2) or round(fim, 2) != round(m["fim"], 2)):
             campos["inicio"], campos["fim"] = round(ini, 2), round(fim, 2)
@@ -644,6 +647,31 @@ def editar(mid: str, d: dict) -> dict:
     return um(mid)
 
 
+def _num(v, padrao=None) -> float | None:
+    if v is None or (isinstance(v, str) and not v.strip()):
+        return padrao
+    try:
+        n = float(str(v).replace(",", ".")) if isinstance(v, str) else float(v)
+    except (TypeError, ValueError):
+        raise ValueError("Confira os números do trecho (em segundos, ex.: 1,5).")
+    if n != n or n in (float("inf"), float("-inf")):
+        raise ValueError("Confira os números do trecho (em segundos, ex.: 1,5).")
+    return n
+
+
+def limpar_erros(ids: list[str]) -> None:
+    with _trava:
+        est = _ler_estado()
+        mudou = False
+        for mid in ids:
+            e = est["memes"].get(mid)
+            if e and e.get("erro"):
+                e.pop("erro", None)
+                mudou = True
+        if mudou:
+            _gravar_estado(est)
+
+
 def validar_trecho(ini: float, fim: float) -> None:
     if ini < 0 or fim <= ini:
         raise ValueError("O fim do trecho precisa vir depois do início.")
@@ -658,8 +686,8 @@ def novo_por_link(d: dict) -> dict:
     tipo = d.get("tipo") or "som"
     if tipo not in ("som", "video"):
         raise ValueError("Escolha se o meme é som ou vídeo.")
-    ini = float(d.get("inicio") or 0)
-    fim = float(d.get("fim") or (ini + MAX_DUR[tipo]))
+    ini = _num(d.get("inicio"), 0.0)
+    fim = _num(d.get("fim"), ini + MAX_DUR[tipo])
     validar_trecho(ini, fim)
     mid = f"p_{uuid.uuid4().hex[:10]}"
     nome = str(d.get("nome") or "").strip()[:120] or "Meme sem nome"
@@ -681,8 +709,8 @@ def novo_por_arquivo(origem: Path, nome_arquivo: str, nome: str, tags, tipo: str
         tipo = "som"
     if tipo != "imagem" and not info["audio"] and not info["video"]:
         raise ValueError("Não reconheci esse arquivo. Envie um áudio (MP3, M4A, WAV…), um vídeo (MP4…) ou uma imagem.")
-    ini = float(inicio) if inicio not in (None, "") else 0.0
-    fim_v = float(fim) if fim not in (None, "") else None
+    ini = _num(inicio, 0.0)
+    fim_v = _num(fim, None)
     if tipo != "imagem":
         if fim_v is None:
             fim_v = ini + min(MAX_TRECHO, max(info["duracao"] - ini, 0.1)) if info["duracao"] else ini + MAX_DUR[tipo]
