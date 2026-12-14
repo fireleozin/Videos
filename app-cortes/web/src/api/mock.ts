@@ -853,7 +853,7 @@ const referencias: Referencia[] = [
   },
 ]
 referencias.forEach((r) => { r.canal ??= 'danilo'; r.tema ??= '' })
-const canais: { id: string; nome: string; selo_serie?: SeloSerie }[] = [
+const canais: { id: string; nome: string; selo_serie?: SeloSerie; hashtags?: string }[] = [
   { id: 'danilo', nome: 'Danilo (motorista de app)', selo_serie: {
     ligado: true, tipo: 'dia', texto: 'DIA {n} · META {total_curto}: R$ {acumulado}', n: 25, acumulado: 8400, valor_total: 30000,
     comeco: diaLocal(AGORA - 24 * 86400), dias: { [diaLocal(AGORA - 86400)]: 312.5 } } },
@@ -970,6 +970,19 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (metodo === 'PUT') Object.assign(sel, corpo as Partial<SeloSerie>)
     nDaSerie(sel)
     return structuredClone(sel)
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/hashtags$/))) {
+    const c = canais.find((x) => x.id === decodeURIComponent(r![1]))
+    if (!c) throw new ErroApi(404, 'Canal não encontrado.')
+    if (metodo === 'PUT') {
+      const vistas = new Set<string>()
+      const tags = String((corpo as { hashtags?: string }).hashtags ?? '').split(/[\s,;]+/)
+        .map((t) => t.replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')).filter((t) => t && !vistas.has(t.toLowerCase()) && vistas.add(t.toLowerCase()))
+      if (!canais.some((x) => x.hashtags !== undefined)) { const p = canais.find((x) => x.id === 'danilo'); if (p && p !== c) p.hashtags = config.hashtags }
+      c.hashtags = tags.slice(0, 30).map((t) => `#${t}`).join(' ')
+    }
+    const migrado = canais.some((x) => x.hashtags !== undefined)
+    return { hashtags: c.hashtags ?? (migrado ? '' : c.id === 'danilo' ? config.hashtags : '') }
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/faturamento$/))) {
     const sel = serieDo(r[1])

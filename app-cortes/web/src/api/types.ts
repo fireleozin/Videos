@@ -142,6 +142,8 @@ export interface Canal {
   nome: string
   /** 1.4.0: selo da série do canal ("DIA 12 · META 30K: R$ 8.400"); desligado por padrão. */
   selo_serie?: SeloSerie
+  /** hashtags fixas do canal ("#a #b"); sem o campo: ver GET /api/canais/{id}/hashtags */
+  hashtags?: string
 }
 
 /** Selo da série (canais[i].selo_serie). Marcadores no texto: {n}, {total_curto}, {acumulado}, {pct}, {total}, {falta}. */

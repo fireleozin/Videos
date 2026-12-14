@@ -20,6 +20,7 @@ import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { SerieCanal } from '../components/SerieCanal'
 import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
+import { HashtagsCanal } from '../components/HashtagsCanal'
 
 function nomeEncoder(e: string): string {
   const x = e.toLowerCase()
@@ -694,7 +695,6 @@ export default function Configuracoes() {
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
                 <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
-                <div className="col-span-2"><label className="rotulo" htmlFor="hashtags">Hashtags padrão</label><input id="hashtags" className="campo" value={c.hashtags} onChange={(e) => set('hashtags', e.target.value)} /></div>
                 <div className="col-span-2"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
               </div>
               <div className="mt-4 divide-y divide-linha border-t border-linha">
@@ -722,12 +722,16 @@ export default function Configuracoes() {
               <SerieCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
             </Secao>
 
-            <Secao id="nomes" titulo="Nomes e palavras do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
+            <Secao id="nomes" titulo="Nomes, hashtags e assunto do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
               descricao={<>Ajudam o app a escrever certo e a escolher bem os momentos de {nomeConteudo}.</>}>
               <div className="space-y-5">
                 <div>
                   <div className="rotulo">Nomes que a legenda costuma errar</div>
                   <NomesDoCanal valor={c.hotwords?.[canalConteudo] ?? ''} mudar={(v) => set('hotwords', { ...(c.hotwords ?? {}), [canalConteudo]: v })} />
+                </div>
+                <div>
+                  <div className="rotulo">Hashtags deste canal</div>
+                  <HashtagsCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
                 </div>
                 <div>
                   <div className="rotulo">Assunto do canal</div>
