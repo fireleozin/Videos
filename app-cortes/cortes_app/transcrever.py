@@ -289,7 +289,9 @@ def _tomar(arq: Path, token_visto: str) -> bool:
         except (OSError, ValueError, IndexError):
             pid = 0
         i = _idade(roubo)
-        if (pid and pid != os.getpid() and _processo_vivo(pid, None) is False) or (i is not None and i > 5):
+        # (o pid é escrito logo depois de criar: vazio há mais de 1 s = quem criou morreu antes de escrever)
+        if ((pid and pid != os.getpid() and _processo_vivo(pid, None) is False) or (i is not None and i > 5)
+                or (not pid and i is not None and i > 1)):
             try:
                 roubo.unlink(missing_ok=True)
             except OSError:

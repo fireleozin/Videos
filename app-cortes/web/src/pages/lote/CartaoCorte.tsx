@@ -324,7 +324,7 @@ export const CartaoCorte = memo(function CartaoCorte({
           </div>
 
           {/* descrição e horário */}
-          <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_128px] gap-2.5" onClick={parar}>
+          <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_144px] gap-2.5" onClick={parar}>
             <div>
               <label className="rotulo mb-1" htmlFor={`desc-${c.id}`}>Descrição do post</label>
               <textarea id={`desc-${c.id}`} rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}

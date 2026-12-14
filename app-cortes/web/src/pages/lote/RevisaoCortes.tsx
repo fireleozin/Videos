@@ -231,7 +231,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
-            <div className="flex shrink-0 items-center gap-1">
+            <div className="flex shrink-0 items-center gap-1 border-l border-linha pl-2">
               {/* abaixo de 1440 px os botões viram só ícone (com dica e nome para leitor de tela), para a barra caber numa linha */}
               {([
                 { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', curto: 'Só do revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar (as reservas ficam como estão)',
