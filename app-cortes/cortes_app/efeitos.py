@@ -165,47 +165,95 @@ def gatilhos_texto(palavras: list) -> list:
 
 
 def escolher_enfases(cands: list, espaco: float, inicio_min: float = 2.0, evitar: list | None = None,
-                     longe: float = 1.0) -> list:
-    """cands: [(tempo_final, peso)]. Mais forte primeiro, no máximo um a cada `espaco` s, nunca nos primeiros
-    2 s (o gancho está na tela) nem a menos de 1 s de uma emenda entre cenas."""
+                     longe: float = 1.0, max_janela: int | None = None, janela: float = 30.0) -> list:
+    """cands: [(tempo_final, peso)]. Mais forte primeiro, no máximo um a cada `espaco` s (e no máximo `max_janela`
+    em qualquer janela de 30 s), nunca nos primeiros 2 s (o gancho está na tela) nem a menos de 1 s de uma emenda
+    entre cenas ou de outro elemento novo (pop-up, meme...) passados em `evitar`."""
     evitar = evitar or []
     escolhidos = []
     for t, _ in sorted(cands, key=lambda c: (-c[1], c[0])):
         if t < inicio_min or any(abs(t - e) < longe for e in evitar):
             continue
-        if all(abs(t - o) >= espaco for o in escolhidos):
-            escolhidos.append(t)
+        if not all(abs(t - o) >= espaco for o in escolhidos):
+            continue
+        if max_janela is not None and not cabe_na_janela(escolhidos, t, max_janela, janela):
+            continue
+        escolhidos.append(t)
     return sorted(escolhidos)
 
 
-def expr_zoom(picos: list, base_w: int, base_h: int, amp: float, sobe=0.25, segura=1.0, desce=0.45) -> str:
-    """Filtros scale+crop com zoom suave (smoothstep) nos tempos `picos` (relativos ao pedaço). picos: [(t, segura)]."""
+def cabe_na_janela(tempos: list, t: float, maximo: int, janela: float = 30.0) -> bool:
+    """Pôr mais um em t ainda deixa no máximo `maximo` em QUALQUER janela de `janela` s?"""
+    todos = sorted(list(tempos) + [t])
+    for i, a in enumerate(todos):
+        if sum(1 for b in todos[i:] if b - a < janela) > maximo:
+            return False
+    return True
+
+
+def expr_zoom(picos: list, base_w: int, base_h: int, amp: float, sobe=0.25, segura=1.0, desce=0.45,
+              ancora: float = 0.35, entrada: str = "suave") -> str:
+    """Filtros scale+crop com zoom nos tempos `picos` (relativos ao pedaço). picos: [(t, segura)].
+    entrada "suave": smoothstep; "rapida" (punch-in pela voz): ease-out (chega rápido e assenta). A saída é sempre
+    suave. ancora: altura (fração) que fica parada no zoom (0,40 = a linha dos olhos: o queixo não sai do quadro)."""
     termos = []
     for p, seg in picos:
         t0 = max(p - 0.1, 0.0)
         s1 = f"clip((t-{t0:.3f})/{sobe},0,1)"
         s2 = f"clip((t-{t0 + sobe + seg:.3f})/{desce},0,1)"
-        termos.append(f"({s1}*{s1}*(3-2*{s1})-{s2}*{s2}*(3-2*{s2}))")
+        sobe_e = f"(1-(1-{s1})*(1-{s1}))" if entrada == "rapida" else f"{s1}*{s1}*(3-2*{s1})"
+        termos.append(f"({sobe_e}-{s2}*{s2}*(3-2*{s2}))")
     e = f"(1+{amp:.3f}*({'+'.join(termos)}))"
     return (f",scale=w='trunc({base_w}*{e}/2)*2':h='trunc({base_h}*{e}/2)*2':eval=frame:flags=bicubic,"
-            f"crop={base_w}:{base_h}:(iw-{base_w})/2:(ih-{base_h})*0.35")
+            f"crop={base_w}:{base_h}:(iw-{base_w})/2:(ih-{base_h})*{ancora:.2f}")
+
+
+def picos_de_voz(palavras: list, db, minimo_db: float = 3.0, janela: float = 5.0) -> list:
+    """Ênfase pela VOZ (sem IA): palavra dita bem mais alto que as vizinhas (±5 s). Relativo de propósito: o
+    controle de ganho da GoPro achata o volume, então conta a diferença para o redor, não o nível absoluto.
+    palavras: [(ini, fim, texto, ...)] no tempo do vídeo; db: pausas.energia (dB a cada 50 ms).
+    Devolve [(tempo_do_inicio_da_palavra, peso)]: peso 2 (6 dB ou mais acima) ou 1,5 (3 dB ou mais)."""
+    if db is None or not len(db) or len(palavras) < 4:
+        return []
+    from . import pausas
+    P = pausas.PASSO
+    niveis = []
+    for w in palavras:
+        i0, i1 = int(float(w[0]) / P), int(min(float(w[1]), float(w[0]) + 0.35) / P) + 1
+        trecho = db[max(i0, 0):max(min(i1, len(db)), i0 + 1)]
+        niveis.append(float(np.max(trecho)) if len(trecho) else None)
+    out = []
+    for k, (w, nv) in enumerate(zip(palavras, niveis)):
+        if nv is None or len(_norm(str(w[2]))) < 3:          # "é", "o", "aí": nunca a palavra da ênfase
+            continue
+        viz = [n for j, n in enumerate(niveis) if n is not None and j != k
+               and abs(float(palavras[j][0]) - float(w[0])) <= janela]
+        if len(viz) < 3:
+            continue
+        acima = nv - float(np.median(viz))
+        if acima >= minimo_db:
+            out.append((float(w[0]), 2.0 if acima >= 6.0 else 1.5))
+    return out
 
 
 DUR_ENFASE = 0.25 + 1.0 + 0.45   # sobe + segura + desce
 
 
 # ---------- efeitos sonoros ----------
-GANHO_SFX = {"whoosh": -14.0, "ding": -16.0, "pop": -14.0}   # medidos: pico ~-26 LUFS momentânea, ~12 LU abaixo da fala
-PRIORIDADE_SFX = {"whoosh": 3, "ding": 2, "pop": 1}
+GANHO_SFX = {"whoosh": -14.0, "ding": -16.0, "pop": -14.0,   # medidos: pico ~-26 LUFS momentânea, ~12 LU abaixo da fala
+             "whoosh_leve": -24.0}                           # punch-in pela voz: discreto, quase só sentido
+PRIORIDADE_SFX = {"whoosh": 3, "ding": 2, "pop": 1, "whoosh_leve": 0}
+ARQUIVO_SFX = {"whoosh_leve": "whoosh"}                      # mesmo arquivo, outro volume
+SFX_POR_30S = 3                                              # densidade máxima de efeitos sonoros
 
 
 def agendar_sfx(eventos: list, espaco: float = 4.0, total: float | None = None) -> list:
-    """eventos: [(tempo, nome)]. No máximo um efeito a cada 4 s (o mais importante ganha)."""
+    """eventos: [(tempo, nome)]. No máximo um efeito a cada 4 s e 3 a cada 30 s (o mais importante ganha)."""
     ok = []
     for t, nome in sorted(eventos, key=lambda e: (-PRIORIDADE_SFX.get(e[1], 0), e[0])):
         if t < 0 or (total is not None and t > total - 0.2):
             continue
-        if all(abs(t - o) >= espaco for o, _ in ok):
+        if all(abs(t - o) >= espaco for o, _ in ok) and cabe_na_janela([o for o, _ in ok], t, SFX_POR_30S):
             ok.append((t, nome))
     return sorted(ok)
 
@@ -279,20 +327,24 @@ class Mistura:
         self.total = total
         self.sfx = []          # [(tempo, nome)]
         self.musica = None     # (arquivo, ganho_db, envelope_wav)
+        self.extras = []       # som de meme: [(arquivo, tempo, duração, ganho_db)]
+        self.bipes = []        # dado pessoal na fala: [(ini, fim)] com bipe de 1 kHz
 
     def vazia(self) -> bool:
-        return not self.sfx and not self.musica
+        return not self.sfx and not self.musica and not self.extras and not self.bipes
 
     def entradas(self) -> list:
         args = []
         for nome in self._nomes_sfx():
-            args += ["-i", str(sfx.caminho(nome))]
+            args += ["-i", str(sfx.caminho(ARQUIVO_SFX.get(nome, nome)))]
+        for arq, _, dur, _ in self.extras:
+            args += ["-t", f"{dur + 0.05:.3f}", "-i", str(arq)]
         if self.musica:
             args += ["-stream_loop", "-1", "-i", self.musica[0], "-i", self.musica[2]]
         return args
 
     def _nomes_sfx(self) -> list:
-        return [n for n in dict.fromkeys(n for _, n in self.sfx) if sfx.caminho(n)]
+        return [n for n in dict.fromkeys(n for _, n in self.sfx) if sfx.caminho(ARQUIVO_SFX.get(n, n))]
 
     def filtro(self, base: str, idx0: int, saida: str = "amix") -> str:
         """Filtro que mistura [base] com os efeitos (entradas a partir de idx0) e deixa o resultado em [saida]."""
@@ -310,6 +362,18 @@ class Mistura:
                 linhas.append(f"[sx_{nome}{j}]adelay={ms}|{ms}[sy_{nome}{j}]")
                 rot.append(f"[sy_{nome}{j}]")
             k += 1
+        for j, (_, t, dur, ganho) in enumerate(self.extras):    # som do meme: entra em 120 ms, sai em 150 ms
+            ms = int(round(max(t, 0) * 1000))
+            linhas.append(f"[{k}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                          f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,volume={ganho:.2f}dB,afade=t=in:st=0:d=0.12,"
+                          f"afade=t=out:st={max(dur - 0.15, 0):.3f}:d=0.15,adelay={ms}|{ms}[sm{j}]")
+            rot.append(f"[sm{j}]")
+            k += 1
+        if self.bipes:          # 1 kHz a -20 dBFS, com rampa de 10 ms nas pontas (sem estalo)
+            env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in self.bipes)
+            linhas.append(f"aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={T:.3f},"
+                          f"aformat=sample_fmts=fltp:channel_layouts=stereo[bipe]")
+            rot.append("[bipe]")
         if self.musica:
             _, ganho, _ = self.musica
             fim = max(T - 1.5, 0.0)
@@ -321,7 +385,7 @@ class Mistura:
             linhas.append("[mus0][musenv]amultiply[mus]")
             rot.append("[mus]")
         linhas.append("".join(rot) + f"amix=inputs={len(rot)}:normalize=0:duration=first,"
-                      f"alimiter=limit=0.85:level=disabled:latency=1,aresample=48000[{saida}]")
+                      f"alimiter=limit=0.75:level=disabled:latency=1,aresample=48000[{saida}]")   # -2,5 dBFS: pico real ≤ -1,5 dBTP
         return ";".join(linhas)
 
 
@@ -341,3 +405,74 @@ def preparar_musica(mist: Mistura, cfg: dict, semente: str, falas: list, pasta: 
     env = envelope_ducking(falas, mist.total, str(pasta / "musica_envelope.wav"), duck_db=-duck)
     mist.musica = (arq, ganho, env)
     return True
+
+
+# ---------- memes e comentários automáticos (sem IA) ----------
+# Gatilhos claros na fala -> etiqueta da biblioteca de memes. Valem para qualquer canal: só expressões comuns do
+# português falado. Dinheiro vem do achar_dinheiro (valor dito), risada das reações detectadas no áudio.
+GATILHOS_MEME = {
+    "fail": ["errei", "vacilei", "deu ruim", "puta que pariu", "putz", "que burro", "fiz besteira", "ferrou",
+             "lascou", "fudeu", "fodeu", "me ferrei", "perdi"],
+    "vergonha": ["que vergonha", "vergonha", "mico", "que mico", "passei vergonha"],
+    "raiva": ["nao toca nada", "que raiva", "odio", "palhacada", "sacanagem", "absurdo", "tomar banho",
+              "nao aguento", "estressado", "irritado"],
+    "choque": ["caraca", "caramba", "meu deus", "ce e louco", "voce e louco", "que isso", "mano do ceu",
+               "nao acredito", "surreal", "inacreditavel"],
+    "vitoria": ["consegui", "bati a meta", "batemos a meta", "bateu a meta", "conseguimos", "deu certo"],
+}
+PRIORIDADE_MEME = {"dinheiro": 3, "fail": 2, "vergonha": 2, "raiva": 2, "choque": 2, "vitoria": 2, "risada": 1}
+# a etiqueta procurada na biblioteca (a primeira que tiver meme aprovado ganha)
+ETIQUETAS_MEME = {"dinheiro": ["dinheiro", "vitoria"], "fail": ["fail", "vergonha"], "vergonha": ["vergonha", "fail"],
+                  "raiva": ["raiva"], "choque": ["choque"], "vitoria": ["vitoria"], "risada": ["risada"]}
+
+
+def gatilhos_meme(palavras: list, reacoes: list | None = None) -> list:
+    """[(tempo_fim_do_gatilho, tipo)] no tempo do vídeo. tipo: dinheiro | fail | vergonha | raiva | choque | vitoria
+    | risada. palavras: [(ini, fim, texto, ...)]."""
+    out = []
+    pal = [(float(w[0]), float(w[1]), str(w[2])) for w in palavras]
+    for t, _ in achar_dinheiro(palavras):
+        fim = next((b for a, b, _ in pal if a >= t - 1e-3), t + 0.4)
+        prox = [b for a, b, p in pal if t <= a <= t + 2.0 and _MOEDA.match(p)]   # "300 reais": termina no "reais"
+        out.append((max([fim] + prox), "dinheiro"))
+    toks = [(_norm(p), a, b) for a, b, p in pal]
+    for tipo, frases in GATILHOS_MEME.items():
+        for fr in frases:
+            e = fr.split()
+            for i in range(len(toks) - len(e) + 1):
+                if all(toks[i + k][0] == e[k] for k in range(len(e))):
+                    out.append((toks[i + len(e) - 1][2], tipo))
+    for r0, r1 in reacoes or []:
+        if r1 - r0 >= 0.8:
+            out.append((float(r1), "risada"))
+    return sorted(out)
+
+
+# Comentário do narrador SEM IA: moldes curtos, um por gatilho claro. Sem emoji (o libass desenha um quadrado).
+# Os de dinheiro e km só aparecem quando a fala tem valor/km de verdade (achar_dinheiro/achar_numeros).
+MOLDES_COMENTARIO = {
+    "dinheiro": ["Vale a pena?", "Compensou?", "E aí, compensa?"],
+    "km": ["Quanto rende isso?", "Rende quanto por km?"],
+    "choque": ["Sério isso?", "Não acredito"],
+    "fail": ["Quem nunca?", "Acontece..."],
+    "vergonha": ["Quem nunca?", "Faz parte"],
+    "raiva": ["Paciência...", "Dia difícil"],
+    "vitoria": ["Mereceu!", "Isso aí!"],
+    "risada": ["Não aguentei", "Rindo até agora"],
+}
+
+
+def gatilhos_comentario(palavras: list, reacoes: list | None = None) -> list:
+    """[(tempo, tipo)] para os moldes: os do meme + "km" (distância dita)."""
+    out = [(t, tipo) for t, tipo in gatilhos_meme(palavras, reacoes)]
+    out += [(t, "km") for t, _, rot in achar_numeros(palavras) if rot == "DISTÂNCIA"]
+    return sorted(out)
+
+
+def escolher_molde(tipo: str, semente: str, usados: set) -> str | None:
+    """Um molde do tipo que ainda não foi usado no lote (sorteio fixo por corte). None se todos já foram."""
+    opcoes = [m for m in MOLDES_COMENTARIO.get(tipo, []) if m not in usados]
+    if not opcoes:
+        return None
+    k = int(hashlib.sha1(f"{semente}|{tipo}".encode("utf-8")).hexdigest()[:8], 16) % len(opcoes)
+    return opcoes[k]

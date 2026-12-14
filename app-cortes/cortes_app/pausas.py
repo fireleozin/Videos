@@ -6,6 +6,7 @@ olhamos o volume do áudio naquele intervalo: se estiver alto como fala, é rea�
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 
 import numpy as np
@@ -197,3 +198,50 @@ def mapear(t: float, ints: list) -> float | None:
 def expr_select(ints: list, a: float) -> str:
     """Expressão para select/aselect com tempos relativos ao início do trecho."""
     return "+".join(f"between(t,{x - a:.3f},{y - a:.3f})" for x, y in ints)
+
+
+def eventos_som(palavras: list, db: np.ndarray | None, reacoes: list | None = None) -> dict:
+    """Risada e grito sem IA (sinal leve, não um classificador): {"t": [s], "risada": [0-1], "grito": [0-1]}.
+    - risada: trecho de som alto sem fala (`reacoes`) cujo volume "pulsa" de 3 a 7 vezes por segundo (o "ha-ha-ha")
+      e fica perto do volume da fala; ou "kkk"/"haha"/"rsrs" escrito na transcrição;
+    - grito: 0,4 s ou mais pelo menos 9 dB acima da fala típica do próprio arquivo (com ou sem palavra).
+    Os valores são relativos ao próprio arquivo (microfone e ruído mudam de vídeo para vídeo)."""
+    out = {"t": [], "risada": [], "grito": []}
+    if db is None or not len(db):
+        return out
+    idx = [int(w[0] / PASSO) for w in palavras or [] if int(w[0] / PASSO) < len(db)]
+    nivel = float(np.median(db[idx])) if idx else float(np.median(db))
+
+    def add(t, ris, gri):
+        out["t"].append(round(float(t), 2))
+        out["risada"].append(round(float(ris), 2))
+        out["grito"].append(round(float(gri), 2))
+
+    for a, b in reacoes or []:
+        env = db[int(a / PASSO): int(b / PASSO) + 1].astype(np.float64)
+        if len(env) < 12:
+            continue
+        x = (env - env.mean()) * np.hanning(len(env))
+        esp = np.abs(np.fft.rfft(x)) ** 2
+        freq = np.fft.rfftfreq(len(x), PASSO)
+        total = float(esp[1:].sum()) or 1e-9
+        ritmo = float(esp[(freq >= 3) & (freq <= 7)].sum()) / total
+        alto = float(np.clip((np.percentile(env, 90) - nivel + 4) / 8, 0, 1))
+        ris = float(np.clip((ritmo - 0.22) / 0.35, 0, 1)) * (0.5 + 0.5 * alto)
+        if ris >= 0.15:
+            add((a + b) / 2, ris, 0.0)
+    for w in palavras or []:
+        if re.search(r"^(k{3,}|(ha){2,}|(he){2,}|rs{2,})", str(w[2]).lower()):
+            add(w[0], 0.6, 0.0)
+    acima = db >= nivel + 9
+    ini = None
+    for i, v in enumerate(np.append(acima, False)):
+        if v and ini is None:
+            ini = i
+        elif not v and ini is not None:
+            if (i - ini) * PASSO >= 0.4:
+                pico = float(db[ini:i].max())
+                add((ini + i) / 2 * PASSO, 0.0, float(np.clip((pico - nivel - 9) / 6 + 0.4, 0, 1)))
+            ini = None
+    ordem = np.argsort(out["t"])
+    return {k: [out[k][i] for i in ordem] for k in out}
