@@ -1917,7 +1917,7 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
         return max(base)[1] + (x - max(base)[0]) if base else None
 
     emendas = [ac for _, _, ac in bordas[1:]]
-    for r in sorted(remover, key=lambda r: ({"retake": 0, "repeticao": 1, "promessa": 2, "gagueira": 3}.get(r[3], 4),
+    for r in sorted(remover, key=lambda r: ({"retake": 0, "promessa": 1, "repeticao": 2, "gagueira": 3}.get(r[3], 4),
                                             r[1])):
         tc = tempo_no_corte(r[0], r[1])
         if tc is None or len(aceitas) >= MAX_PODAS:

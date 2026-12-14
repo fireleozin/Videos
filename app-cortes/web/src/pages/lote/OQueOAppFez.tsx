@@ -1,31 +1,38 @@
 import { Fragment, useState } from 'react'
-import { Clock, Play, Wand2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { ChevronDown, Clock, Play, Wand2 } from 'lucide-react'
 import type { Corte, ItemOcultar } from '../../api/types'
 import { AntesDepois } from '../../components/AntesDepois'
 import { Explicacao } from '../../components/Explicacao'
 import { ItemDesfazer } from '../../components/ItemDesfazer'
-import { Aviso, Botao, Interruptor, useConfirmar } from '../../components/ui'
+import { Aviso, Botao, Interruptor, Modal } from '../../components/ui'
 import { cx, mmss } from '../../lib/formato'
 import {
-  aberturaLigada, comentarioLigado, devolverPoda, devolverTodas, foto, liberar, memeLigado, motivoOculto, ocultosVisiveis, resumoAutomacao, restaurar,
+  aberturaLigada, comentarioLigado, devolverPoda, devolverTodas, esconderDeNovo, foto, liberar, memeLigado, motivoOculto, ocultosVisiveis, resumoAutomacao,
+  restaurar, tirarDeNovo,
 } from './automacao'
 import type { PadroesAuto } from './automacao'
 
-const MAX_NA_LINHA = 3
+/** Aviso dos selos em palavras simples (o motor explica o motivo técnico). */
+export const TEXTO_SELOS_DESLIGADOS = 'O app não teve certeza do horário da gravação, então não pôs o horário no vídeo.'
 
-/** Linha curta no cartão: "Tirou 2 repetições · 1 bipe · Meme “Fahh” +2" com "Ver e desfazer". Some sem nada. */
+/** O único caminho para "O que o app fez": uma linha que abre o painel, com tudo o que foi feito (sem cortar frases). */
 export function ResumoAutomacao({ c, padroes, aberto, abrir }: { c: Corte; padroes: PadroesAuto; aberto: boolean; abrir: () => void }) {
   const itens = resumoAutomacao(c, padroes)
-  if (!itens.length) return null
-  const resto = itens.length - MAX_NA_LINHA
   return (
-    <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-texto2" title={itens.join(' · ')}>
-      <Wand2 className="h-[13px] w-[13px] shrink-0 text-primario-claro" aria-hidden />
-      <span className="min-w-0 truncate"><span className="sr-only">O app fez: </span>{itens.slice(0, MAX_NA_LINHA).join(' · ')}</span>
-      {resto > 0 && <span className="num shrink-0 text-texto3">+{resto}</span>}
-      <Botao tam="sm" variante="fantasma" className="-my-1 shrink-0 text-texto" aria-expanded={aberto} aria-controls={`fez-${c.id}`}
-        onClick={(e) => { e.stopPropagation(); abrir() }}>Ver e desfazer</Botao>
-    </div>
+    <button type="button" aria-expanded={aberto} aria-controls={`fez-${c.id}`} onClick={(e) => { e.stopPropagation(); abrir() }}
+      className={cx('-mx-1.5 mt-1 flex w-[calc(100%+12px)] items-start gap-1.5 rounded-lg px-1.5 py-1 text-left text-[13px] leading-5 hover:bg-painel2',
+        aberto ? 'text-texto' : 'text-texto2')}>
+      <Wand2 className="mt-[3px] h-[13px] w-[13px] shrink-0 text-primario-claro" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="font-medium text-texto">O que o app fez</span>
+        {itens.length
+          ? <>: {itens.map((t, i) => <span key={t} className="whitespace-nowrap">{t}{i < itens.length - 1 ? ' · ' : ''}</span>)}</>
+          : <span className="text-texto3">: nada tirado nem escondido; enfeites desligados</span>}
+      </span>
+      <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-texto2">{aberto ? 'Fechar' : 'Ver e mudar'}
+        <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', aberto && 'rotate-180')} aria-hidden /></span>
+    </button>
   )
 }
 
@@ -71,7 +78,7 @@ function Corrigir({ x, salvar, cancelar }: { x: ItemOcultar; salvar: (certa: str
 }
 
 /** Painel "O que o app fez": enfeites (liga/desliga), partes tiradas e o que foi escondido. Tudo com desfazer. */
-export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir }: {
+export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, semMemesAprovados }: {
   c: Corte
   padroes: PadroesAuto
   mudar: (fn: (c: Corte) => void) => void
@@ -80,9 +87,16 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
   avisarDesfazer: (texto: string, desfazer: () => void) => void
   /** "Corrigir…": troca nas legendas do canal */
   aoCorrigir?: (errada: string, certa: string) => Promise<boolean>
+  /** "Liberar sempre este nome neste canal" (o app para de bipar este nome nos próximos lotes do canal) */
+  aoLiberarNome?: (nome: string) => Promise<boolean>
+  /** meme automático ligado, mas nenhum meme aprovado e baixado neste PC */
+  semMemesAprovados?: boolean
 }) {
-  const confirmar = useConfirmar()
   const [corrigindo, setCorrigindo] = useState<string | null>(null)
+  const [bipe, setBipe] = useState<ItemOcultar | null>(null)
+  const [liberando, setLiberando] = useState(false)
+  const devolvidas = c.podas_devolvidas ?? []
+  const liberados = c.ocultar_liberado ?? []
   const podas = c.podas ?? []
   const oc = ocultosVisiveis(c)
   const bipes = oc.filter((x) => x.acao === 'bipar')
@@ -96,14 +110,18 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
     avisarDesfazer(texto, () => mudar((x) => restaurar(x, antes)))
   }
 
-  async function tirarBipe(x: ItemOcultar) {
-    const m = motivoOculto(x.motivo)
-    const ok = await confirmar({
-      titulo: `Deixar ${m.artigo} aparecer?`,
-      texto: <>Sem o bipe, quem assistir vai <b className="text-texto">ouvir e ler</b> “{x.texto}”. Só faça isso se não for um dado de verdade (numa cena encenada, por exemplo).</>,
-      confirmar: 'Deixar aparecer', perigo: true,
-    })
-    if (ok) fazer(`Bipe tirado: “${x.texto}” vai aparecer no vídeo.`, (y) => liberar(y, x))
+  function tirarBipe(x: ItemOcultar) {
+    fazer(`Bipe tirado: “${x.texto}” vai aparecer no vídeo.`, (y) => liberar(y, x))
+    setBipe(null)
+  }
+  async function liberarSempre(x: ItemOcultar) {
+    if (!aoLiberarNome) return
+    setLiberando(true)
+    try {
+      if (await aoLiberarNome(x.texto)) tirarBipe(x)
+    } finally {
+      setLiberando(false)
+    }
   }
 
   return (
@@ -113,6 +131,11 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
           <Interruptor compacto ligado={memeLigado(c, padroes)} mudar={(v) => fazer(v ? 'Meme automático ligado.' : 'Meme automático desligado.', (x) => { x.memes_auto = v })}
             rotulo="Meme automático"
             descricao={c.efeitos_usados?.meme ? `No último vídeo entrou “${c.efeitos_usados.meme[1]}” aos ${mmss(c.efeitos_usados.meme[0])}.` : 'Um meme da sua biblioteca numa pausa, no máximo um por corte.'} />
+          {memeLigado(c, padroes) && semMemesAprovados && (
+            <p className="-mt-0.5 pb-2 text-[12px] leading-[18px] text-atencao">
+              Nenhum meme aprovado neste PC: sem eles, o meme não entra. <Link to="/memes" className="font-medium underline-offset-2 hover:underline">Abrir Memes</Link>
+            </p>
+          )}
           <Interruptor compacto ligado={comentarioLigado(c, padroes)} mudar={(v) => fazer(v ? 'Comentário automático ligado.' : 'Comentário automático desligado.', (x) => { x.comentarios_auto = v })}
             rotulo="Comentário automático (sem IA)"
             descricao={c.efeitos_usados?.comentario_auto ? `No último vídeo: “${c.efeitos_usados.comentario_auto}”.` : 'Uma frase pronta de narrador. Não entra se o Claude já escreveu comentários para este corte.'} />
@@ -140,13 +163,17 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
                   </span>
                 ))}
               </div>
-              {c.aviso_selos && <Aviso tipo="alerta" className="mt-1.5 py-2">{c.aviso_selos}</Aviso>}
+              {c.aviso_selos && !c.selos_ligado && (
+                <Aviso tipo="alerta" className="mt-1.5 py-2">
+                  {TEXTO_SELOS_DESLIGADOS} Se a hora dos selos estiver certa, pode ligar.
+                </Aviso>
+              )}
             </div>
           )}
         </div>
       </Grupo>
 
-      {podas.length > 0 && (
+      {(podas.length > 0 || devolvidas.length > 0) && (
         <Grupo titulo="Partes tiradas (repetições)"
           acao={podas.length > 1 && <Botao tam="sm" variante="fantasma" onClick={() => fazer(`${podas.length} partes devolvidas ao corte.`, devolverTodas)}>Devolver todas</Botao>}>
           <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando ele repete a frase ou enrola (“é…”), o app tira e emenda. Ouça e devolva se fizer falta.</p>
@@ -156,11 +183,17 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
                 aoOuvir={() => aoOuvir(p.video, p.inicio, p.fim)}
                 acao={{ rotulo: 'Devolver', titulo: 'Põe esta parte de volta no corte', fazer: () => fazer(`Parte devolvida: “${p.texto}”.`, (x) => { devolverPoda(x, i) }) }} />
             ))}
+            {/* o que já foi devolvido continua na lista, para dar para tirar de novo */}
+            {devolvidas.map((p, i) => (
+              <ItemDesfazer key={`dev-${p.video}-${p.inicio}`} tempo={p.inicio} texto={p.texto} detalhe="devolvida" apagado
+                aoOuvir={() => aoOuvir(p.video, p.inicio, p.fim)}
+                acao={{ rotulo: 'Tirar de novo', titulo: 'Tira esta parte do corte outra vez', fazer: () => fazer(`Parte tirada de novo: “${p.texto}”.`, (x) => { tirarDeNovo(x, i) }) }} />
+            ))}
           </ul>
         </Grupo>
       )}
 
-      {oc.length > 0 && (
+      {(oc.length > 0 || liberados.length > 0) && (
         <Grupo titulo="Escondido por privacidade">
           {bipes.length > 0 && (
             <>
@@ -169,7 +202,7 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
                 {bipes.map((x) => (
                   <ItemDesfazer key={chaveDe(x)} tempo={x.inicio} texto={x.texto} detalhe={motivoOculto(x.motivo).nome}
                     aoOuvir={() => aoOuvir(x.video, x.inicio, x.fim)}
-                    acao={{ rotulo: 'Tirar bipe', perigo: true, fazer: () => tirarBipe(x) }} />
+                    acao={{ rotulo: 'Tirar bipe', perigo: true, fazer: () => setBipe(x) }} />
                 ))}
               </ul>
             </>
@@ -199,8 +232,45 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
               </ul>
             </>
           )}
+          {liberados.length > 0 && (
+            <>
+              <p className={cx('mb-1 text-[12px] leading-[18px] text-texto3', oc.length > 0 && 'mt-2')}>Liberado por você (aparece no vídeo).</p>
+              <ul className="divide-y divide-linha">
+                {liberados.map((x, i) => (
+                  <ItemDesfazer key={`lib-${x.video}-${x.inicio}-${x.acao}`} tempo={x.inicio} texto={x.texto ?? ''} apagado
+                    detalhe={x.acao === 'bipar' ? 'sem bipe' : 'na legenda'}
+                    acao={{ rotulo: 'Esconder de novo', fazer: () => fazer(`“${x.texto ?? ''}” fica escondido de novo.`, (y) => esconderDeNovo(y, i)) }} />
+                ))}
+              </ul>
+            </>
+          )}
         </Grupo>
       )}
+
+      {/* "Tirar bipe": confirmação com a opção de liberar o nome para sempre neste canal */}
+      <Modal aberto={!!bipe} fechar={() => setBipe(null)} largura="max-w-lg">
+        {bipe && (
+          <div>
+            <h3 className="text-[16px] font-semibold">Deixar {motivoOculto(bipe.motivo).artigo} aparecer?</h3>
+            <p className="mt-2 text-[14px] leading-6 text-texto2">
+              Sem o bipe, quem assistir vai <b className="text-texto">ouvir e ler</b> “{bipe.texto}”. Só faça isso se não for um dado de verdade
+              (numa cena encenada, por exemplo).
+            </p>
+            {bipe.motivo === 'nome' && aoLiberarNome && (
+              <p className="mt-2 text-[13px] leading-5 text-texto3">
+                É o nome de alguém que sempre aparece (um amigo das novelinhas)? “Liberar sempre” faz o app parar de bipar esse nome nos próximos lotes deste canal.
+              </p>
+            )}
+            <div className="mt-6 flex flex-wrap justify-end gap-2">
+              <Botao variante="fantasma" autoFocus onClick={() => setBipe(null)}>Cancelar</Botao>
+              {bipe.motivo === 'nome' && aoLiberarNome && (
+                <Botao carregando={liberando} onClick={() => liberarSempre(bipe)}>Liberar sempre este nome neste canal</Botao>
+              )}
+              <Botao variante="perigo" onClick={() => tirarBipe(bipe)}>Só neste corte</Botao>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }
