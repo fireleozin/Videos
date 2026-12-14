@@ -735,7 +735,7 @@ export default function Configuracoes() {
                 </div>
                 <div>
                   <div className="rotulo">Assunto do canal</div>
-                  <TemaDoCanal valor={c.temas?.[canalConteudo] ?? 'auto'} mudar={(v) => set('temas', { ...(c.temas ?? {}), [canalConteudo]: v })} />
+                  <TemaDoCanal valor={c.temas?.[canalConteudo] ?? 'generico'} mudar={(v) => set('temas', { ...(c.temas ?? {}), [canalConteudo]: v })} />
                 </div>
               </div>
             </Secao>

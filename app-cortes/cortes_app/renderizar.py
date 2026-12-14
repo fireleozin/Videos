@@ -1817,6 +1817,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     mudos = []   # trechos do vídeo final com dado pessoal na fala (ficam sem som)
     # campo "ocultar" do corte (1.4): baixa_confianca -> a palavra não aparece; endereco/nome -> ••• e bipe/silêncio
     itens_ocultar = _itens_ocultar(corte)
+    plano_v2 = _plano_v2(corte)
+    liberados_corte = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
     duvidosas = []   # faixas (tempo final) de palavras de baixa confiança
     bipes = []       # faixas (tempo final) com bipe por cima (endereço/nome)
     som_ocultar = str(cfg.get("ocultar_som", "bipe")).lower()
@@ -2138,8 +2140,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     # endereço de várias palavras: um "•••" só, do começo ao fim
                     palavras[-1] = (palavras[-1][0], offset + max(fim, ini + 0.1), "•••", i)
                     continue
-                if not oculta and legendas.palavra_duvidosa(w, cfg):
-                    continue    # Whisper sem certeza ("ruchada"): fora da legenda; o áudio fica (guia, regra 10)
+                # palavra duvidosa do Whisper ("ruchada"): no plano 2 quem decide é a seleção (item "sem_legenda" do
+                # "ocultar", que a revisão mostra e pode liberar); só o plano antigo decide aqui, e respeita o liberado
+                if not oculta and not plano_v2 and legendas.palavra_duvidosa(w, cfg) and not _liberado(
+                        {"video": vid, "inicio": float(w[0]), "acao": "sem_legenda"}, liberados_corte):
+                    continue
                 texto = "•••" if oculta else w[2]
                 palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
                 ult_oculta = True if oculta else None

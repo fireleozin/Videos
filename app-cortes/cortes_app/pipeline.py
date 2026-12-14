@@ -754,6 +754,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     for n, c in enumerate(cortes, 1):
         c.update(padrao, id=f"C{n}", aprovado=bool(c.get("aprovado", True)))
         c.setdefault("sugerido_por", dados.get("avaliador") or "heuristica")
+        c.setdefault("hashtags", heuristica.hashtags_do_canal(cfg))      # corte do Claude: as do canal do lote
         c.setdefault("etiquetas", [])
         c.setdefault("emojis", [])
 
@@ -980,6 +981,11 @@ def recalcular(lote: str, plano: dict) -> dict:
         # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar). Se faltar a
         # transcrição de algum vídeo do corte, NÃO mexe: lote antigo segue no caminho antigo (privacidade do render)
         if any(t.get("video") not in por_id for t in c.get("trechos", [])):
+            if int(plano.get("versao") or 1) >= 2:      # plano novo sem o cache: avisa na revisão
+                aviso = ("A lista do que esconder (bipes e palavras) não foi refeita para o trecho editado: falta a "
+                         "transcrição de um dos vídeos. Confira o corte antes de gerar.")
+                if aviso not in (c.get("avisos") or []):
+                    c.setdefault("avisos", []).append(aviso)
             continue
         try:
             from . import heuristica
@@ -1266,7 +1272,8 @@ def _agenda(lote: str, cfg: dict) -> list:
         if not c.get("arquivo") or not arq.exists():
             continue
         descricao = c.get("descricao_final", c.get("descricao", ""))
-        hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+        from . import heuristica
+        hashtags = c.get("hashtags", heuristica.hashtags_do_canal(cfg))     # as do canal do lote
         agenda.append({"horario": c.get("horario", ""), "arquivo": arq.name, "duracao_s": c.get("duracao_final"),
                        "titulo": c.get("titulo", c.get("titulo_gancho", "")), "descricao": descricao,
                        "hashtags": hashtags, "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),

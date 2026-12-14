@@ -1500,9 +1500,14 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         desc = tx["descricao"]
         if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes or norm(desc) in titulos \
                 or textos.GANCHO_RUIM.search(desc):
-            outras = [o.upper() for o in opcoes if norm(o) != norm(tx["gancho"]) and norm(o) not in descricoes
-                      and norm(o) not in titulos and not textos.GANCHO_RUIM.search(o)]
-            desc = (outras[0] if outras else desc)
+            # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
+            inteiras = []
+            for f in sorted([f for f in c.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
+                d = textos.limpar(f["texto"], 999).upper()
+                if 15 <= len(d) <= 110 and norm(d) not in descricoes and norm(d) not in titulos \
+                        and norm(d) != norm(tx["gancho"]) and not textos.GANCHO_RUIM.search(d):
+                    inteiras.append(d)
+            desc = inteiras[0] if inteiras else desc
             if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes:
                 desc = (tx["gancho"] + ": você já passou por isso?").upper() if not c.get("arco") else desc
         descricoes.add(norm(desc))
@@ -1612,6 +1617,11 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
             if (g_m >= atual + 3.0 or (forte(f) and not comeco_forte and g_m >= atual)) and \
                     (melhor_g is None or g_m > melhor_g):
                 melhor_k, melhor_g = m, g_m
+        if melhor_k is not None:
+            f0 = fs[melhor_k]
+            resto = dict(c, trechos=[dict(t, inicio=f0["ini"])] + list(c["trechos"][1:]))
+            if _net(resto, por_id, {}) < CURTO_MIN:
+                melhor_k = None                    # começando no gancho ficaria curto demais: mantém o começo
         if melhor_k is not None:
             f = fs[melhor_k]
             ini_cl = (_inicio_clausula(v, f, re.compile(r"\b\d+ ?(quil[ôo]metros|km|reais|horas)\b", re.I))
@@ -2000,15 +2010,53 @@ def _bloco_legenda(P: list, w: list, cfg: dict) -> int:
     return bloco
 
 
+def _vocabulario(por_id: dict) -> set:
+    """Palavras que a pessoa repete no lote (2+ vezes, com probabilidade média >= 0,5): são o jeito dela falar
+    ("roletar", "moiado"), não erro do Whisper. Nunca são duvidosas."""
+    chave = tuple(sorted(por_id))
+    cache = _vocabulario.__dict__.setdefault("cache", {})
+    if chave in cache:
+        return cache[chave]
+    cont: dict = {}
+    for v in por_id.values():
+        for w in (v.get("transcricao") or {}).get("palavras") or []:
+            n = norm(w[2])
+            if len(n) >= 4:
+                a = cont.setdefault(n, [0, 0.0])
+                a[0] += 1
+                a[1] += float(w[3]) if len(w) > 3 else 1.0
+    vocab = {n for n, (k, soma) in cont.items() if k >= 2 and soma / k >= 0.5}
+    if len(cache) > 8:
+        cache.clear()
+    cache[chave] = vocab
+    return vocab
+
+
+def _duvidosa(w, cfg: dict, vocab: set) -> bool:
+    """Palavra duvidosa do Whisper (legendas.palavra_duvidosa), decidida na SELEÇÃO para aparecer na revisão. Nunca
+    duvidosa: hotword e "jeito de falar" do canal (a própria função já protege), vocabulário que a pessoa repete
+    no lote e palavrão (com ou sem o wordfreq instalado, o palavrão nunca some calado: ele é censurado, não
+    escondido)."""
+    try:
+        n = norm(w[2])
+        if n in vocab or PALAVRAO.search(str(w[2])) or n in {norm(k) for k in (cfg.get("censura") or {})}:
+            return False
+        from . import legendas
+        return bool(legendas.palavra_duvidosa(w, cfg))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
     """Campo `ocultar` do corte: tudo o que o render tem de bipar ou tirar/mascarar na legenda (lista também para a
     revisão mostrar). Item: {video, inicio, fim, motivo, acao, texto[, prob]} no tempo do vídeo original.
     acao "bipar": silencia/bipa o áudio e põe ••• na legenda (endereço, telefone, CPF, placa, CEP, nome de terceiro);
     acao "mascarar": ••• na legenda, áudio normal (palavra duvidosa do Whisper, prob < 0,5);
-    acao "sem_legenda": o áudio fica, mas a palavra nunca aparece na legenda (voz do GPS/app, oração ou cortesia
+    acao "sem_legenda": o áudio fica, mas a palavra nunca aparece na legenda (voz do GPS/app, oração, cortesia ou palavra duvidosa do Whisper
     por baixo da fala)."""
     from . import privacidade
     itens = []
+    vocab = _vocabulario(por_id)
     for t in c.get("trechos", []):
         v = por_id.get(t["video"])
         if not v:
@@ -2043,10 +2091,16 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                               "texto": str(w[2])})
                 continue
             if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(re.sub(r"[^a-z]", "", nw)) >= 4 \
-                    and nw not in COMUNS_CURTAS:
+                    and nw not in COMUNS_CURTAS and nw not in vocab:
                 itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
                               "motivo": "baixa_confianca", "acao": "mascarar", "texto": str(w[2]),
                               "prob": round(float(w[3]), 2), "_bloco": _bloco_legenda(P, w, cfg)})
+                continue
+            if _duvidosa(w, cfg, vocab):
+                # o Whisper não tem certeza ("ruchada"): fora da legenda (o áudio fica), e a revisão mostra e libera
+                itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
+                              "motivo": "palavra_duvidosa", "acao": "sem_legenda", "texto": str(w[2]),
+                              "prob": round(float(w[3]), 2) if len(w) > 3 else None})
     # no máximo 1 ••• por bloco de legenda: com mais de 2, tira a máscara das mais prováveis
     blocos: dict = {}
     for x in itens:
@@ -2142,23 +2196,64 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
        última frase fechada do trecho ("…com o dinâmico a milhão, entendeu?");
     3) rabo fraco: orações finais sem nenhum sinal ("mano, está um frio, e vamos que vamos") e frases de transição
        depois do clímax ("Bom, mas vamos aí. Eu vou dar uma…") saem, fechando na frase forte.
-    Nunca deixa o longo abaixo do mínimo nem o curto abaixo de 10 s."""
+    Nunca deixa o longo abaixo do mínimo nem o curto abaixo de CURTO_MIN s líquidos: se o fim limpo não couber, tenta
+    estender até a próxima frase completa; se nem assim, o corte é rebaixado (vai para a reserva)."""
     trs = c.get("trechos") or []
-    minimo = float(cfg.get("duracao_longa_min", 66)) + 6 if c.get("longo") else 8.0
+    minimo = float(cfg.get("duracao_longa_min", 66)) if c.get("longo") else CURTO_MIN
     total = sum(float(t["fim"]) - float(t["inicio"]) for t in trs)
+    liq0 = _net(c, por_id, cfg)
+    razao = (liq0 / total) if liq0 and total else 1.0          # líquido / bruto (as pausas saem depois)
+
+    def recuar_inicio(precisa_bruto: float) -> bool:
+        """Ganha tempo no COMEÇO (frase/oração completa anterior, até 6 s, nunca GPS, muleta ou encerramento) para o
+        fim limpo caber no mínimo."""
+        nonlocal total
+        t0 = trs[0]
+        v0 = por_id.get(t0["video"])
+        if not v0 or c.get("arco_do_dia"):
+            return False
+        P0 = v0["transcricao"]["palavras"]
+        a0 = float(t0["inicio"])
+        if "_ini_seg" not in v0:
+            v0["_ini_seg"] = _inicios_segmento(v0["transcricao"])
+        idx = [k for k, w in enumerate(P0) if a0 - 6.0 <= w[0] < a0 - 0.3]
+        for k in reversed(idx):
+            w = P0[k]
+            ant = P0[k - 1] if k > 0 else None
+            # começo de frase de verdade: começo de segmento com maiúscula ou depois de pontuação (pausa sozinha
+            # engana: o Whisper às vezes estica as palavras)
+            inicio_frase = ant is None or str(ant[2]).rstrip()[-1:] in ",.!?" or \
+                (k in v0["_ini_seg"] and str(w[2])[:1].isupper())
+            if not inicio_frase:
+                continue
+            fr = next((f for f in _fs_video(v0) if f["ini"] - 0.05 <= w[0] <= f["fim"]), None)
+            if fr is not None and (_fora(fr) or MULETA_FRASE.match(fr["texto"]) or ENCERRAMENTO_VIDEO.search(fr["texto"])):
+                return False
+            if a0 - w[0] >= precisa_bruto:
+                t0["inicio"] = round(w[0] - 0.12, 2)
+                total += a0 - float(t0["inicio"])
+                c.setdefault("ajustes_inicio", []).append("começa uma frase antes para caber o fim limpo")
+                return True
+        return False
 
     def pode_tirar(seg):
-        return total - seg >= minimo
+        if (total - seg) * razao >= minimo:
+            return True
+        if c.get("longo"):
+            return False
+        return recuar_inicio(minimo / max(razao, 0.5) - (total - seg) + 0.5)
     while len(trs) > 1:                                   # (1)
         t = trs[-1]
         v = por_id.get(t["video"])
         txt = " ".join(str(w[2]) for w in _palavras_trecho(v, t)) if v else ""
-        if v and MULETA_FRASE.match(txt.strip()) and pode_tirar(float(t["fim"]) - float(t["inicio"])):
-            total -= float(t["fim"]) - float(t["inicio"])
-            trs.pop()
-            c.setdefault("ajustes_inicio", []).append("sem muleta solta no fim")
-        else:
-            break
+        if v and MULETA_FRASE.match(txt.strip()):
+            if pode_tirar(float(t["fim"]) - float(t["inicio"])):
+                total -= float(t["fim"]) - float(t["inicio"])
+                trs.pop()
+                c.setdefault("ajustes_inicio", []).append("sem muleta solta no fim")
+                continue
+            c["_rebaixar"] = "termina numa muleta solta e sem ela ficaria curto demais"
+        break
     t = trs[-1] if trs else None
     v = por_id.get(t["video"]) if t else None
     if not v:
@@ -2180,6 +2275,23 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
     pendurada = bool(FINAL_FRACO.search(ult["texto"].rstrip(".…"))) or ult["texto"].rstrip().endswith(("...", "…")) \
         or (ult["n"] <= 3 and not fim_de_frase(ult["texto"]) and not G_SURPRESA.search(ult["texto"])
             and not re.search(r"[!?]", ult["texto"]))            # fragmento solto no fim ("Fazer essa")
+    if (colada or pendurada) and not c.get("longo"):
+        # o fim limpo não cabe no mínimo? estende até a próxima frase completa (sem silêncio nem muleta)
+        alvos_cabem = [f for f in fs[:-1] if (fim_de_frase(f["texto"]) or f["n"] >= 4) and pode_tirar(
+            float(t["fim"]) - fim_em(f["w1"]))]
+        if not alvos_cabem and 0 <= k_ult:
+            extra = 0.0
+            for f in todas[k_ult + 1:k_ult + 5]:
+                if _fora(f) or f["ini"] - todas[todas.index(f) - 1]["fim"] > 1.5 or MULETA_FRASE.match(f["texto"]):
+                    break
+                extra = f["fim"] - ult["fim"]
+                if extra > 12:
+                    break
+                if fim_de_frase(f["texto"]) or (f["n"] >= 4 and not FINAL_FRACO.search(f["texto"].rstrip(".…"))):
+                    t["fim"] = fim_em(f["w1"])
+                    c.setdefault("ajustes_inicio", []).append("estende até a frase completa")
+                    return
+            c["_rebaixar"] = "termina no meio da ideia e não dá para fechar a frase sem ficar curto"
     if (colada or pendurada) and len(fs) >= 2:            # (2)
         # frase fechada; sem pontuação (Whisper às vezes não põe), frase longa que não termina pendurada
         alvos = [f for f in fs[:-1] if fim_de_frase(f["texto"]) or
@@ -2204,6 +2316,8 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
             t["fim"] = novo
             fs = fs[:enc[0]]
             c.setdefault("ajustes_inicio", []).append("sem o encerramento do vídeo no fim")
+        elif not (novo > float(t["inicio"]) + 3 and float(t["fim"]) == novo):
+            c.setdefault("_rebaixar", "termina no encerramento do vídeo e sem ele ficaria curto demais")
     # (3a) frases de transição depois do clímax (até 6 s no fim)
     fortes = [f for f in fs if G_SURPRESA.search(f["texto"]) or re.search(r"[!?]", f["texto"]) or f["pos"] >= 2.5]
     if fortes and fortes[-1] is not fs[-1]:
@@ -2230,9 +2344,29 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
             break
     if corte is not None and corte > f["w0"]:
         novo = fim_em(corte)
-        if novo < float(t["fim"]) - 0.3 and pode_tirar(float(t["fim"]) - novo):
-            t["fim"] = novo
-            c.setdefault("ajustes_inicio", []).append("sem o rabo fraco no fim")
+        if novo < float(t["fim"]) - 0.3:
+            if pode_tirar(float(t["fim"]) - novo):
+                t["fim"] = novo
+                c.setdefault("ajustes_inicio", []).append("sem o rabo fraco no fim")
+            elif MULETA_FRASE.search(" ".join(str(P[x][2]) for x in range(corte + 1, ws[-1] + 1)).split(",")[-1].strip()):
+                c.setdefault("_rebaixar", "termina num rabo de muleta e sem ele ficaria curto demais")
+
+
+CURTO_MIN = 14.0          # s líquidos (depois das pausas): curto nunca fica abaixo disso nos acabamentos
+
+
+def _net(c: dict, por_id: dict, cfg: dict) -> float:
+    """Duração líquida estimada do corte (depois de tirar as pausas), como na seleção."""
+    pmax = float(cfg.get("pausa_max_cortes", 0.6))
+    total = 0.0
+    for t in c.get("trechos") or []:
+        v = por_id.get(t["video"])
+        try:
+            total += _liquida(v, [t], pmax) if v and v.get("transcricao", {}).get("palavras") else \
+                float(t["fim"]) - float(t["inicio"])
+        except Exception:  # noqa: BLE001
+            total += float(t["fim"]) - float(t["inicio"])
+    return total
 
 
 PROMESSA_MOSTRAR = re.compile(r"chegando l[áa] eu mostro|eu (te |vos )?mostro|depois eu (mostro|conto|falo)|"
@@ -2297,11 +2431,17 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
                 _puxar_inicio(c, por_id)
             _sem_palavrao_no_fim(c, por_id)
             _fim_completo(c, por_id, cfg)
+            if not c.get("longo") and _net(c, por_id, cfg) < CURTO_MIN - 0.5:
+                c.setdefault("_rebaixar", f"ficou com menos de {CURTO_MIN:.0f} s depois do acabamento")
             if not c.get("trechos_antes_da_poda"):
                 _podar(c, por_id, cfg)
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
             _refazer_selos(c)
+            motivo_rebaixar = c.pop("_rebaixar", None)
+            if motivo_rebaixar:             # vai para o fim da fila (a reserva); o próximo sobe
+                c["forca"] = max(30, int(c.get("forca", 60)) - 20)
+                c.setdefault("avisos", []).append("Rebaixado para a reserva: " + motivo_rebaixar + ".")
         except Exception as e:  # noqa: BLE001
             c.setdefault("avisos", []).append(f"Ajuste automático falhou: {e}")
     return cortes

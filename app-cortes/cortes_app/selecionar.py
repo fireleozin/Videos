@@ -847,10 +847,23 @@ def agendar(cortes: list, cfg: dict) -> list:
             antes["horario"], depois["horario"] = depois["horario"], antes["horario"]
 
     ativos = [c for c in cortes if c.get("aprovado", True)]
-    for c in ativos:                              # Parte 1 antes da Parte 2
+    for c in ativos:          # Parte 1 → Parte 2 em horários seguidos, no fim do dia (ex.: 18h e 21h)
         par = _par(c, ativos)
-        if par is not None and (c.get("parte") or {}).get("n") == 1:
+        if par is None or (c.get("parte") or {}).get("n") != 1 or not c.get("horario") or not par.get("horario"):
+            continue
+        usados = sorted(x["horario"] for x in ativos if x.get("horario"))
+        if len(usados) < 2:
             trocar_se(c, par)
+            continue
+        alvo1, alvo2 = usados[-2], usados[-1]
+        # os outros são redistribuídos nos horários que sobram, como no agendamento normal: o mais forte e os
+        # longos mais tarde (nenhum longo cai para as 9h por causa do par)
+        outros = sorted([x for x in ativos if x.get("horario") and x not in (c, par)],
+                        key=lambda x: (x.get("longo", False), x.get("forca", 0)))
+        sobra = [h for h in usados if h not in (alvo1, alvo2)]
+        for x, h in zip(outros, sobra[-len(outros):] if outros else []):
+            x["horario"] = h
+        c["horario"], par["horario"] = alvo1, alvo2
     revela = [c for c in ativos if c.get("arco_do_dia") or c.get("tipo_historia") == "fechamento"]
     for c in ativos:          # a pergunta do resultado prepara a revelação: vai no horário logo antes dela
         if c.get("pergunta_resultado") and revela and c.get("horario"):

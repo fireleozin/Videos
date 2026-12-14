@@ -529,7 +529,7 @@ def ver_lote(lote: str):
         if not c.get("arquivo") or not arq.exists():
             continue
         descricao = c.get("descricao_final", c.get("descricao", ""))
-        hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+        hashtags = c.get("hashtags", _hashtags_do_lote(dados))     # as do CANAL do lote (nunca as de outro canal)
         q = c.get("qualidade_final") or {"tecnico": [], "visual": None}
         jpg = arq.with_suffix(".jpg")
         prontos.append({"item_id": c["id"], "arquivo": str(arq), "url": _url_arquivo_lote(lote, arq),
@@ -952,7 +952,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
             if not c.get("arquivo") or not arq.exists():
                 continue
             descricao = c.get("descricao_final", c.get("descricao", ""))
-            hashtags = c.get("hashtags", cfg.get("hashtags", ""))
+            hashtags = c.get("hashtags", _hashtags_do_lote(dados))
             titulo = c.get("titulo") or c.get("titulo_gancho", "")
             texto = f"{titulo} {descricao} {hashtags}".lower()
             if busca and busca.lower() not in texto:
@@ -1390,6 +1390,15 @@ def _limpar_hashtags(texto) -> str:
             vistas.add(t.lower())
             out.append("#" + t)
     return " ".join(out[:30])
+
+
+def _hashtags_do_lote(dados: dict) -> str:
+    """Hashtags fixas do canal do lote (modo Claude e Edição não gravam hashtags no corte)."""
+    try:
+        from . import heuristica
+        return heuristica.hashtags_do_canal(pipeline.cfg_do_lote(dados or {}))
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 def _hashtags_efetivas(cfg: dict, canal: str) -> str:

@@ -41,12 +41,13 @@ UNIDADES_NAO_DINHEIRO = {"hora", "horas", "h", "km", "kms", "quilometro", "quilo
 HORA_DEPOIS = re.compile(r"^(e meia|e quinze|e trinta|e pouco|horas?|h|da (manha|tarde|noite|madrugada)|"
                          r"de (manha|tarde|noite)|em ponto)\b")
 HORA_ANTES = {"sao", "as", "meiodia", "meianoite", "ate", "desde"}
-ANO_ANTES = {"em", "no", "ano", "desde", "ate", "de"}
+ANO_ANTES = {"em", "no", "desde"}
 
 
 # verbo de valor logo antes do número ("chegamos mil e oito", "deu 340", "paguei trinta")
 VERBO_VALOR = {"chegamos", "fechamos", "fechei", "deu", "fiz", "faturei", "ganhei", "paguei", "gastei", "custou",
-               "cobrou", "cobra", "custa", "recebi", "lucrei"}
+               "cobrou", "cobra", "custa", "recebi", "lucrei", "faturamos", "ganhamos", "tirei", "tiramos", "faturou",
+               "ganhou", "pagou", "gastou", "rendeu"}
 
 
 def _n(t: str) -> str:
@@ -187,12 +188,18 @@ def _contexto_hora(toks: list, i0: int, i1: int) -> bool:
     return bool(HORA_DEPOIS.match(" ".join(toks[i1 + 1:i1 + 3])))
 
 
-def _eh_ano(toks: list, i0: int, valor: float) -> bool:
-    """"em dois mil e vinte e seis", "no ano de 2026", "dois mil e vinte" sem moeda: ano, não dinheiro."""
+def _eh_ano(toks: list, i0: int, valor: float, i1: int | None = None) -> bool:
+    """Ano, não dinheiro: só com "em/no/desde/ano de" logo antes ("em dois mil e vinte e seis") ou "ano" logo
+    depois. Verbo de valor ou palavra de dinheiro perto vence ("faturei dois mil e cinquenta", "paguei dois mil e
+    cem", "fechei a semana com mil novecentos e oitenta" são valores)."""
     if not (1900 <= valor <= 2100) or valor != int(valor):
         return False
     antes = toks[i0 - 1] if i0 > 0 else ""
-    return antes in ANO_ANTES or toks[i0:i0 + 2] in (["dois", "mil"], ["mil", "novecentos"])
+    depois = toks[i1 + 1] if i1 is not None and i1 + 1 < len(toks) else ""
+    perto = set(toks[max(0, i0 - 6):i0]) | ({depois} if depois else set())
+    if MOEDA.match(depois) or perto & VERBO_VALOR or CONTEXTO_DINHEIRO.search(" ".join(toks[max(0, i0 - 6):i0])):
+        return False
+    return antes in ("em", "no", "desde") or toks[max(0, i0 - 2):i0] == ["ano", "de"] or depois in ("ano", "anos")
 
 
 def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) -> bool:
@@ -212,9 +219,9 @@ def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) ->
     if valor is None:
         ns = numeros_no_texto(toks[i0:i1 + 1], dinheiro=True)
         valor = ns[0].valor if ns else 0.0
-    if valor < 10 or _eh_ano(toks, i0, valor):
+    if valor < 10 or _eh_ano(toks, i0, valor, i1):
         return False
-    if set(toks[max(0, i0 - 3):i0]) & VERBO_VALOR:
+    if set(toks[max(0, i0 - 5):i0]) & VERBO_VALOR:          # "fechei a semana com mil novecentos e oitenta"
         return True
     try:
         t0 = float(palavras[i0][0])
@@ -254,7 +261,7 @@ def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso:
                 continue
             if x.i1 == x.i0 and x.valor < 10:
                 continue                     # "dois", "três": fica por extenso
-            if not eh_d and _eh_ano(toks, x.i0, x.valor):
+            if not eh_d and _eh_ano(toks, x.i0, x.valor, x.i1):
                 out.append((x.i0, x.i1, str(int(x.valor))))          # "dois mil e vinte e seis" → "2026"
                 continue
             ja_tem_rs = x.i0 > 0 and toks[x.i0 - 1] == "r$"            # "R$ 50 e vinte e cinco": o "R$" já está lá

@@ -172,7 +172,11 @@ def em_cache(caminho: str, cfg: dict) -> dict | None:
         d = _ler_cache(config.CACHE / f"{chave}.json")
         if d is not None:
             return _com_chave(d, chave)
-    # último recurso: variante do formato antigo (índice sem o canal, lotes de teste da 1.4.0): não transcreve de novo
+    # último recurso: variante do formato antigo (índice sem o canal, lotes de teste da 1.4.0), só para o mesmo canal
+    # de quando ela foi feita (o canal atual do app) ou quando o pedido não diz o canal: nunca cruza canais
+    canal_atual = cfg.get("canal_atual") or cfg.get("canal_padrao")
+    if "canal" in cfg and canal_atual and cfg.get("canal") != canal_atual:
+        return None
     for dono, chave in variantes:
         if dono is None:
             d = _ler_cache(config.CACHE / f"{chave}.json")

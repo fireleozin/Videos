@@ -43,11 +43,12 @@ export function NomesDoCanal({ valor, mudar }: { valor: string; mudar: (v: strin
 export const TEMAS_CANAL: { valor: string; rotulo: string; texto: string }[] = [
   { valor: 'motorista', rotulo: 'Motorista de app', texto: 'Dá mais peso a falas de corrida, dinâmico, km e faturamento.' },
   { valor: 'generico', rotulo: 'Outro assunto', texto: 'Sem palavras de tema: vale só a história, a risada e a reação.' },
-  { valor: 'auto', rotulo: 'Descobrir sozinho', texto: 'O app percebe o assunto pela fala de cada lote.' },
+  { valor: 'auto', rotulo: 'Descobrir sozinho', texto: 'Liga o assunto de motorista só quando a fala do lote tem palavras que só motorista usa (passageiro, Uber, dinâmico); senão fica como outro assunto.' },
 ]
 
 export function TemaDoCanal({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
-  const atual = TEMAS_CANAL.find((t) => t.valor === valor) ?? TEMAS_CANAL[2]
+  // canal sem assunto salvo = "Outro assunto" (é o que o motor faz: sem tema, nada de motorista)
+  const atual = TEMAS_CANAL.find((t) => t.valor === valor) ?? TEMAS_CANAL[1]
   return (
     <div>
       <Segmentado valor={atual.valor} mudar={mudar} opcoes={TEMAS_CANAL.map((t) => ({ valor: t.valor, rotulo: t.rotulo }))} />
