@@ -106,3 +106,7 @@ Interface (a fazer na 1.4.0):
 - H7 Agendamento assistido: lembrete na hora de cada post com o texto pronto + guia para agendar o dia nas
      ferramentas grátis das redes.
 Gancho padrão do canal do Danilo: "palavra em destaque" (os 6 estilos viram opções).
+Legenda padrão do canal do Danilo: "Revelar" (estilo 4 da pesquisa). Os 9 estilos novos + "+ Emoji" entram como opções
+(protótipo em scratchpad/legendas_pesquisa/scripts/estilos_novos.py; fontes OFL/Apache; corrigir a medição de texto
+para usar OS/2 usWinAscent+usWinDescent como o libass). Fazer logo depois que o render da 1.4.0 terminar (mesmo arquivo
+legendas.py), dentro da 1.4.0 se couber.
