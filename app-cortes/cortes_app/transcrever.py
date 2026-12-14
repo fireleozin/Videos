@@ -417,14 +417,15 @@ def _inventado(texto: str, no_speech: float, logprob: float, prob_palavras: floa
 _QUADRO_E = 800                 # 50 ms a 16 kHz
 
 
-def _energias(audio):
-    """dB de cada quadro de 50 ms do áudio inteiro (float32, em blocos de 10 mil quadros: memória extra pequena
-    mesmo em vídeo de horas). O ruído de fundo é medido depois, em volta de cada segmento."""
+def _energias(audio) -> tuple:
+    """(dB de cada quadro de 50 ms, ruído de fundo do arquivo inteiro em dB). Em float32 e em blocos de 10 mil
+    quadros: memória extra pequena mesmo em vídeo de horas. O filtro usa o fundo LOCAL de cada segmento
+    (_energia_segmento); o do arquivo inteiro fica só como informação."""
     import numpy as np
     q = _QUADRO_E
     n = len(audio) // q
     if n < 4:
-        return None
+        return None, None
     db = np.empty(n, dtype=np.float32)
     passo = 10000
     for i in range(0, n, passo):
@@ -432,7 +433,7 @@ def _energias(audio):
         bloco = np.asarray(audio[i * q:j * q], dtype=np.float32).reshape(j - i, q)
         ms = np.einsum("ij,ij->i", bloco, bloco) / np.float32(q)
         db[i:j] = 10 * np.log10(ms + np.float32(1e-10))
-    return db
+    return db, float(np.percentile(db, 10))
 
 
 def _energia_segmento(db, ini: float, fim: float) -> float | None:
@@ -482,7 +483,7 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> di
         vad_parameters=dict(threshold=0.3, min_silence_duration_ms=800, speech_pad_ms=400),
         **_opcoes_extra(modelo))
     try:
-        db = _energias(audio)
+        db, _fundo = _energias(audio)
     except Exception:  # noqa: BLE001
         db = None
     segmentos, palavras = [], []
