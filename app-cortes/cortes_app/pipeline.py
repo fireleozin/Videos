@@ -745,6 +745,16 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
     videos = {v["id"]: v["caminho"] for v in dados["videos"]}
     ids = {t["video"] for t in item["trechos"] if t.get("video") in videos}
     trs = {vid: transcrever.transcrever(videos[vid], cfg) for vid in ids}
+    # os outros vídeos do lote entram só pelo cache (nada de transcrever agora): o tom de referência da voz
+    # principal (cor por quem fala) é o do lote inteiro, igual ao do render final
+    for vid, cam in videos.items():
+        if vid not in trs:
+            try:
+                d = transcrever.em_cache(cam, cfg)
+                if d:
+                    trs[vid] = d
+            except Exception:   # noqa: BLE001  (vídeo apagado/movido: só fica fora da referência)
+                pass
     alvo = dict(item)
     if limite:   # vídeo longo: só o começo
         acc, cortados = 0.0, []
