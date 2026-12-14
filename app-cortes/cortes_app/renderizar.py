@@ -5,8 +5,12 @@ sem estalo, e zoom alternado para não parecer um "pulo"), zoom de ênfase, tran
 emojis de reação, pop-up de dinheiro, selo do canal, legendas, tela final, efeitos sonoros e música.
 Edições longas (muitos trechos) são montadas em blocos para não estourar a linha de comando do Windows.
 """
+import hashlib
+import json
+import math
 import re
 import shutil
+import time
 import unicodedata
 from pathlib import Path
 
@@ -46,6 +50,21 @@ RESPIRO_MIN, RESPIRO_MAX = 0.35, 1.2
 PAUSA_DB = 3.0            # pausa = até 3 dB acima do fundo (p10 do volume ao redor)
 VOLTA_DB = 6.0            # som que volta acima de fundo + 6 dB logo depois = ainda tem fala/risada
 FADE_FINAL = 0.2          # fade do áudio no fim do vídeo (depois da limpeza de voz e da música)
+# planos (trocas de câmera dentro do trecho): trocas a menos de 0,6 s viram uma só; plano com menos de 1,5 s fica
+# com o vizinho (a tela não "pisca"); layout, recorte e altura da legenda são decididos UMA vez por plano
+PLANO_TROCA_MIN = 0.6
+PLANO_MIN = 1.5
+PLANO_CURTO_FIXO = 4.0    # plano curto (até 4 s): recorte parado no lugar do rosto; mais longo (GoPro fixa): segue
+# punch-in pela voz: zoom de 1,12 (1,10 se a fonte for 1080p), entra em 0,25 s (ease-out), segura até 1 s, sai em
+# 0,45 s. No máximo 1 a cada 6 s e 2 a cada 30 s, nunca em cinema/sem rosto, nem a menos de 1 s de outro elemento
+PUNCH_AMP, PUNCH_AMP_1080 = 0.12, 0.10
+PUNCH_ESPACO, PUNCH_POR_30S = 6.0, 2
+# memes automáticos (no máximo 1 por corte, só numa pausa de verdade, nunca por cima da fala)
+MEME_DUR = {"video": (0.8, 2.0), "som": (0.8, 2.0), "imagem": (1.0, 1.5)}
+MEME_LU_ABAIXO = 5.0      # o som do meme fica 5 LU abaixo da fala (-14 LUFS): -19 LUFS
+MEME_LARG = 0.48          # miniatura: 48% da largura, no terço de cima
+# volume final: -14 LUFS (±0,5) e pico real até -1,5 dBTP; fora disso, uma passada de correção só no áudio
+LUFS_ALVO, LUFS_TOL, PICO_MAX = -14.0, 0.4, -1.5
 
 
 def slug(texto: str) -> str:

@@ -1,0 +1,19 @@
+[tool.pytest.ini_options]
+# Bateria fixa do Estúdio de Cortes (G4). Guia rápido no topo de tests/conftest.py.
+minversion = "8.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+timeout = 300
+markers = [
+    "rapido: testes de unidade sem FFmpeg nem rede (pasta tests/unit)",
+    "api: rotas do servidor com TestClient ou uvicorn de verdade (pasta tests/api)",
+    "midia: precisam do FFmpeg (vídeos sintéticos, render em prévia) (pasta tests/midia)",
+    "lento: Whisper tiny de verdade, render final e pipeline completo (pasta tests/lento)",
+    "windows: só no Windows (arquivo preso de verdade, caminhos com acento) (pasta tests/windows)",
+    "rede: usam a internet de verdade; nunca rodam no CI (só com CORTES_TESTE_REDE=1)",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:starlette.*",
+    "ignore::DeprecationWarning:httpx.*",
+]

@@ -1,0 +1,6 @@
+# Só para a bateria de testes (G4): o app em si usa requirements.txt.
+#   pip install -r requirements.txt -r requirements-dev.txt
+pytest>=8.0
+pytest-timeout>=2.3
+httpx>=0.27          # TestClient do FastAPI
+pyyaml>=6.0          # confere os workflows do GitHub Actions (tests/unit/test_workflows.py)
