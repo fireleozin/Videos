@@ -257,17 +257,17 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
     <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
       <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
         {trilha.map((m, i) => (
-          <span key={i} className="flex min-w-0 items-center gap-1.5">
+          <span key={i} className={cx('flex items-center gap-1.5', i < trilha.length - 1 ? 'shrink-0' : 'min-w-0')}>
             {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-texto3" />}
             {m.para && i < trilha.length - 1
-              ? <Link to={m.para} className="truncate text-texto2 hover:text-texto">{m.rotulo}</Link>
+              ? <Link to={m.para} className="-mx-1 inline-flex h-8 items-center truncate rounded-md px-1 text-texto2 hover:bg-painel2 hover:text-texto">{m.rotulo}</Link>
               : <span className={cx('truncate', i === trilha.length - 1 ? 'font-medium text-texto' : 'text-texto2')}>{m.rotulo}</span>}
           </span>
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-2.5">
         {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
-        {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O motor está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
+        {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O app está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         <ChipAtividade />
         <ChipAtualizacao />
         <Notificacoes />
@@ -339,7 +339,7 @@ export function Layout() {
   return (
     <TrilhaCtx.Provider value={setTrilha}>
       <a href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById('conteudo')?.focus() }}
-        className="sr-only z-[60] rounded-lg bg-primario px-3 py-2 text-[14px] font-semibold text-primario-texto focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+        className="fixed left-3 top-3 z-[60] inline-flex h-10 -translate-y-[calc(100%+24px)] items-center rounded-lg bg-primario px-3 text-[14px] font-semibold text-primario-texto shadow-flutua transition-transform focus:translate-y-0">
         Pular para o conteúdo
       </a>
       <div className="flex h-full min-w-[1000px] overflow-hidden">

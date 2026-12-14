@@ -34,7 +34,7 @@ export const Video = forwardRef<HTMLVideoElement, PropsVideo>(function Video({ s
         {textoSem && <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 to-transparent px-3 pb-2 pt-6 text-center text-[12px] text-white/80">{textoSem}</span>}
       </div>
     )
-    return <SemMidia className={className} texto={textoSem ?? 'Vídeo indisponível'} />
+    return <SemMidia className={className} texto={textoSem === '' ? undefined : textoSem ?? 'Vídeo indisponível'} />
   }
   return (
     <video ref={ref} src={src} poster={poster ?? undefined} preload="metadata" playsInline

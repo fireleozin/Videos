@@ -33,7 +33,7 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
             : feitas > 0 ? <Selo icone={Send} className="bg-fundo/90" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
             : c.descartado ? <Selo className="bg-fundo/90">Não vai ser postado</Selo>
             : c.horario ? (situacaoHorario(diaC, c.horario) === 'futuro'
-              ? <Selo icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
+              ? <Selo icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={`Postar às ${c.horario}${dia ? `, ${dia}` : ''} (horário sugerido; nada é agendado automaticamente)`}>{c.horario}{dia ? ` · ${dia}` : ''}</Selo>
               : <Selo icone={History} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
             : <span />}
         </div>
@@ -46,7 +46,6 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">
             <button className={acao} title="Copiar legenda" aria-label="Copiar legenda"
               onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-4 w-4" /></button>
-            <Link className={acao} title="Publicar" aria-label="Publicar" to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}><Send className="h-4 w-4" /></Link>
             {c.url ? <button className={acao} title="Mostrar no Explorador (o vídeo já vem selecionado)" aria-label="Mostrar no Explorador"
               onClick={async () => { try { await api.abrirPasta('arquivo', c.lote, caminhoNoLote(c.url)); toast.info('O Explorador abriu com o vídeo selecionado.') } catch (e) { toast.erro(e) } }}><FolderOpen className="h-4 w-4" /></button> : null}
             <Link className={acao} title="Abrir o lote" aria-label="Abrir o lote" to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-4 w-4" /></Link>
@@ -56,6 +55,10 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
       <div className="mt-2 px-0.5">
         <div className="line-clamp-2 text-[13px] font-medium leading-[18px]" title={c.titulo}>{c.titulo}</div>
         <div className="mt-1 truncate text-[12px] text-texto3">{relativo(c.criado)}{c.lote_nome ? ` · ${c.lote_nome}` : ''}</div>
+        <Link to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}
+          className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto transition-colors hover:border-linha2 hover:bg-painel3">
+          <Send className="h-3.5 w-3.5" />Publicar
+        </Link>
       </div>
     </div>
   )

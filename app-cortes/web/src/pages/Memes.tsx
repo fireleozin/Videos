@@ -354,7 +354,7 @@ function CartaoMeme({ m, aoMudar, aoApagar, aoAjustar, aoBaixar }:
         {!m.tags.length && !m.trocado && <span className="text-[12px] text-texto3">Sem etiqueta</span>}
       </div>
       {/* fora da biblioteca: só a mídia fica apagada; o texto continua legível */}
-      <div className={cx('mt-3 transition-opacity', fora && 'opacity-50 hover:opacity-100')}><Midia m={m} aoBaixar={aoBaixar} /></div>
+      <div className={cx('mt-3 transition-opacity', fora && m.arquivo_url && 'opacity-50 hover:opacity-100')}><Midia m={m} aoBaixar={aoBaixar} /></div>
       <div className="mt-3 flex items-center gap-1.5">
         {fora ? (
           <Botao tam="sm" icone={RotateCcw} className="flex-1" onClick={() => aoMudar('a_conferir')}>Trazer de volta</Botao>

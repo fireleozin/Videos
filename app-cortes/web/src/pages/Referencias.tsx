@@ -81,7 +81,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
   }
 
   const acao = rodando ? null : erro || parcial(r)
-    ? <Botao tam="sm" variante={erro ? 'secundario' : 'primario'} icone={erro ? RotateCcw : Eye} carregando={pedindo}
+    ? <Botao tam="sm" icone={erro ? RotateCcw : Eye} carregando={pedindo}
         disabled={semIA} title={semIA ? 'Precisa do Claude ligado (Configurações › Inteligência)' : undefined} onClick={analisar}>
         {erro ? 'Tentar de novo' : 'Assistir aos vídeos e completar'}
       </Botao>
@@ -101,8 +101,9 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
       <div className="p-4">
         <div className="flex items-start gap-4">
           <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
-            className={cx('group flex min-w-0 flex-1 flex-col items-start text-left transition-opacity', !r.ativa && !aberto && 'opacity-55 hover:opacity-100 focus-visible:opacity-100')}>
-            <span className="text-[15px] font-semibold group-hover:text-primario-claro">{r.nome}</span>
+            className="group flex min-w-0 flex-1 flex-col items-start text-left">
+            {/* fora dos lotes: o nome fica em cinza (sem apagar o texto todo, que precisa continuar legível) */}
+            <span className={cx('text-[15px] font-semibold group-hover:text-primario-claro', !r.ativa && 'text-texto2')}>{r.nome}</span>
             <span className="mt-1.5 flex flex-wrap items-center gap-2">
               {rodando ? (r.status.etapa === 'na_fila'
                 ? <Selo icone={Clock}>Na fila</Selo>
@@ -116,7 +117,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
           <div className="flex shrink-0 items-center gap-3">
             {acao}
             <Interruptor ligado={r.ativa} mudar={(v) => salvar({ ativa: v })} desativado={!r.guia}
-              estados={{ ligado: 'Usando nos lotes', desligado: 'Não usar' }} ariaLabel={`Usar ${r.nome} nos lotes`} />
+              estados={{ ligado: 'Usar nos lotes', desligado: 'Usar nos lotes' }} ariaLabel={`Usar ${r.nome} nos lotes`} />
           </div>
         </div>
 
@@ -249,6 +250,8 @@ export default function Referencias() {
   const ruins = lista.filter((l) => !ehLink(l))
   // por garantia, só as deste canal
   const doCanal = (dados ?? []).filter((r) => !r.canal || r.canal === canal)
+  // com guias parciais, o botão principal da tela é "Completar todas"; o do formulário fica secundário
+  const temParciais = !doCanal.some(analisando) && doCanal.some((r) => parcial(r) && !analisando(r))
   const grupos = Object.entries(doCanal.reduce<Record<string, Referencia[]>>((g, r) => {
     const k = r.tema ?? ''
     ;(g[k] ??= []).push(r)
@@ -272,7 +275,7 @@ export default function Referencias() {
   }
 
   return (
-    <Pagina titulo="Referências de estilo"
+    <Pagina titulo="Referências"
       descricao="Canais ou vídeos que servem de modelo. O app mede o ritmo, olha os quadros e escreve um guia de estilo que orienta os cortes, a edição e o revisor."
       acoes={canais.dados && (
         <label className="flex items-center gap-2 text-[13px] text-texto2">Canal
@@ -321,7 +324,7 @@ export default function Referencias() {
           <p className={cx('mt-1.5 text-[12px] leading-[18px]', ruins.length ? 'text-erro' : 'text-texto3')}>
             {ruins.length ? `${ruins.length === 1 ? 'Um link precisa' : 'Alguns links precisam'} começar com https://` : 'Canal, perfil, playlist ou vídeos soltos. O app pega uma amostra dos mais vistos.'}
           </p>
-          <Botao variante="primario" icone={Search} className="mt-4 w-full" disabled={!nome.trim() || !lista.length || ruins.length > 0 || !canal} carregando={criando} onClick={criar}>
+          <Botao variante={temParciais ? 'secundario' : 'primario'} icone={Search} className="mt-4 w-full" disabled={!nome.trim() || !lista.length || ruins.length > 0 || !canal} carregando={criando} onClick={criar}>
             Analisar referência
           </Botao>
         </Cartao>

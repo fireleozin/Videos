@@ -340,7 +340,7 @@ export function Cor({ valor, mudar, rotulo }: { valor: string; mudar: (v: string
       <span className="text-[13px] text-texto2">{rotulo}</span>
       <span className="flex items-center gap-2">
         <span className="num text-[12px] uppercase text-texto3">{valor}</span>
-        <span className="relative h-8 w-8 overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
+        <span className="relative h-[34px] w-[34px] overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
           <input type="color" value={valor} onChange={(e) => mudar(e.target.value.toUpperCase())} aria-label={rotulo}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
@@ -483,7 +483,7 @@ export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', 
       <div role="alert" className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5',
         fechado ? 'border-linha2 bg-painel2/60' : 'border-erro/30 bg-erro/[0.06]', className)}>
         <Icone className={cx('h-4 w-4 shrink-0', fechado ? 'text-texto2' : 'text-erro')} />
-        <span className="min-w-0 flex-1 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">{titulo}.</span> {texto}</span>
+        <span className="min-w-[200px] flex-1 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">{titulo}.</span> {texto}</span>
         {botao}
       </div>
     )

@@ -4,7 +4,7 @@ import { AlertTriangle, Check, ImagePlus, Loader2, Pencil, RotateCcw } from 'luc
 import { api } from '../api/client'
 import type { Aparencia, Enquadramento } from '../api/types'
 import { useTrilha } from '../components/Layout'
-import { PreviaCelular } from '../components/PreviaCelular'
+import { PreviaCelular, aparenciaDaPrevia, ehProvisorio } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { useApp } from '../lib/contexto'
@@ -25,9 +25,6 @@ const ABAS_ESTILO: { id: Aba; nome: string }[] = [
   { id: 'titulo', nome: 'Título' }, { id: 'legenda', nome: 'Legenda' },
   { id: 'identidade', nome: 'Identidade' }, { id: 'extras', nome: 'Memes e extras' },
 ]
-
-/** Nome e @ ainda são os provisórios do app ("SEU CANAL", "@seucanal"). */
-const ehProvisorio = (nome?: string, arroba?: string) => !nome?.trim() || /^seu canal$/i.test(nome.trim()) || !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
 
 export default function AparenciaPagina() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Estilo dos vídeos' }])
@@ -51,7 +48,7 @@ export default function AparenciaPagina() {
   const identidadeProvisoria = ehProvisorio(nomeCanal, arrobaCanal)
   const marcaProvisoria = !!a && a.marca_dagua.mostrar && /^seu canal$/i.test(a.marca_dagua.texto.trim())
   /** o que a prévia mostra: o nome definido; com o provisório, a prévia não mostra a identidade como se fosse a final */
-  const previa = a && { ...a, identidade: { ...a.identidade, nome: nomeCanal, arroba: arrobaCanal, mostrar: a.identidade.mostrar && !identidadeProvisoria } }
+  const previa = a && aparenciaDaPrevia(a, config)
   // Celular da prévia cabe na altura da janela (em 1280×800 o de 290 px cortava embaixo).
   const [alturaJanela, setAlturaJanela] = useState(() => window.innerHeight)
   useEffect(() => {
@@ -67,7 +64,8 @@ export default function AparenciaPagina() {
     setSalvando(true)
     try {
       // nome e @ vazios: o app usa os de Configurações › Canal (assim não ficam duas versões)
-      await api.salvarAparencia({ ...a, identidade: { ...a.identidade, nome: '', arroba: '' } })
+      // com o nome ainda provisório, a identidade não vai para o vídeo
+      await api.salvarAparencia({ ...a, identidade: { ...a.identidade, nome: '', arroba: '', mostrar: a.identidade.mostrar && !identidadeProvisoria } })
       setSalva(structuredClone(a))
       toast.ok('Estilo salvo. Vale para os próximos cortes e prévias.')
     } catch (e) {
@@ -157,10 +155,10 @@ export default function AparenciaPagina() {
                               aria-pressed={a.titulo.fundo.cor.toUpperCase() === c}
                               className={cx('h-8 w-8 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-texto shadow-[0_0_0_2px_rgb(var(--painel))_inset]' : 'border-linha2')} style={{ background: c }} />
                           ))}
-                          <label className="relative h-8 w-8 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
+                          <label className="relative h-[34px] w-[34px] cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
                             style={{ background: PALETA_FUNDO.includes(a.titulo.fundo.cor.toUpperCase()) ? undefined : a.titulo.fundo.cor }}>
-                            <input type="color" className="absolute inset-0 opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
-                            <span className="flex h-full w-full items-center justify-center text-[14px] text-texto3">+</span>
+                            <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
+                            <span aria-hidden className="pointer-events-none flex h-full w-full items-center justify-center text-[16px] text-texto2">+</span>
                           </label>
                         </div>
                       </div>
@@ -214,9 +212,11 @@ export default function AparenciaPagina() {
                     Defina o nome e o @ do Danilo para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
                   </Aviso>
                 )}
-                <Interruptor ligado={a.identidade.mostrar} mudar={(v) => set((x) => { x.identidade.mostrar = v })}
-                  desativado={identidadeProvisoria && !a.identidade.mostrar}
-                  rotulo="Mostrar a identidade do canal no vídeo" descricao="Foto, nome e @ no canto de baixo." />
+                {/* com o nome provisório a chave fica desligada (e travada): nada de "SEU CANAL" num vídeo de verdade */}
+                <Interruptor ligado={a.identidade.mostrar && !identidadeProvisoria} mudar={(v) => set((x) => { x.identidade.mostrar = v })}
+                  desativado={identidadeProvisoria}
+                  rotulo="Mostrar a identidade do canal no vídeo"
+                  descricao={identidadeProvisoria ? 'Fica desligada até o nome e o @ serem definidos.' : 'Foto, nome e @ no canto de baixo.'} />
                 <div className="flex items-center gap-5 rounded-xl border border-linha p-4">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />

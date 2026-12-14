@@ -83,6 +83,13 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
       return ini
     })
   }, [caps, fator])
+  // início de cada cena no vídeo final (mesma estimativa), para não confundir com os tempos do original
+  const iniciosCena = useMemo(() => {
+    let acc = 0
+    const m: Record<number, number> = {}
+    caps.forEach((c) => c.itens.forEach(({ t, i }) => { m[i] = acc; acc += (t.fim - t.inicio) * fator }))
+    return m
+  }, [caps, fator])
 
   async function previa() {
     if (!(await edit.salvar())) return
@@ -193,18 +200,19 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
       <Cartao className="mt-6 p-5">
         <div className="mb-4 flex items-baseline justify-between">
           <h3 className="text-[15px] font-semibold">Capítulos e cenas</h3>
-          <span className="text-[13px] text-texto3">{e.trechos.length} cenas · tempos do vídeo original em mm:ss</span>
+          <span className="text-[13px] text-texto2">{e.trechos.length} cenas · os campos são tempos do vídeo original; embaixo, onde a cena cai no vídeo final</span>
         </div>
         <div className="space-y-4">
           {caps.map((cap, ci) => (
             <div key={ci} className="rounded-xl border border-linha bg-painel2/30">
               <div className="flex items-center gap-3 border-b border-linha px-3.5 py-2.5">
                 <span className="h-6 w-1.5 rounded-full" style={{ background: CORES[ci % CORES.length] }} />
-                <span className="num w-12 text-[12px] text-texto3" title="Começo do capítulo no vídeo final (aproximado)">{mmss(inicios[ci])}</span>
-                <input aria-label="Nome do capítulo" value={cap.nome} placeholder="Sem nome"
+                <input aria-label={`Nome do capítulo ${ci + 1}`} value={cap.nome} placeholder="Sem nome"
                   onChange={(ev) => { const v = ev.target.value; mudar((x) => cap.itens.forEach(({ i }) => { x.trechos[i].capitulo = v })) }}
-                  className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 py-1 text-[14px] font-medium outline-none hover:border-linha focus:border-primario-borda focus:bg-painel2" />
-                <span className="num text-[12px] text-texto3">{duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}</span>
+                  className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[14px] font-medium outline-none hover:border-linha focus:border-primario-borda focus:bg-painel2" />
+                <span className="num whitespace-nowrap text-[12px] text-texto2" title="Começo do capítulo no vídeo final, já sem as pausas (aproximado). É o tempo que vai na descrição do YouTube.">
+                  começa em <span className="font-medium text-texto">{mmss(inicios[ci])}</span> no vídeo final · {duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}
+                </span>
               </div>
               <div className="divide-y divide-linha/70">
                 {cap.itens.map(({ t, i }, k) => (
@@ -221,10 +229,17 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                       </span>
                       {lote.videos.length > 1 && <span className="block text-[12px] text-texto3">Vídeo {numVideo(t.video)}</span>}
                     </span>
-                    <CampoTempo rotulo="Início" valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
-                    <span className="text-texto3">–</span>
-                    <CampoTempo rotulo="Fim" valor={t.fim} min={t.inicio + 0.5} mudar={(s) => mudar((x) => { x.trechos[i].fim = s })} />
-                    <span className="num w-10 shrink-0 text-right text-[12px] text-texto2">{mmss(t.fim - t.inicio)}</span>
+                    <span className="flex shrink-0 flex-col items-end">
+                      <span className="flex items-center gap-1.5" role="group" aria-label={`Tempos da cena ${k + 1} no vídeo original`}>
+                        <span className="text-[12px] text-texto3">original</span>
+                        <CampoTempo rotulo={`Início da cena ${k + 1} no vídeo original`} valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
+                        <span className="text-texto3">–</span>
+                        <CampoTempo rotulo={`Fim da cena ${k + 1} no vídeo original`} valor={t.fim} min={t.inicio + 0.5} mudar={(s) => mudar((x) => { x.trechos[i].fim = s })} />
+                      </span>
+                      <span className="num mt-0.5 text-[12px] text-texto2" title="Onde a cena aparece no vídeo final, já sem as pausas (aproximado)">
+                        começa em {mmss(iniciosCena[i] ?? 0)} no vídeo final · trecho de {mmss(t.fim - t.inicio)}
+                      </span>
+                    </span>
                     <BotaoIcone icone={Trash2} rotulo="Apagar cena" disabled={e.trechos.length <= 1} onClick={() => mudar((x) => { x.trechos.splice(i, 1) })} />
                   </div>
                 ))}

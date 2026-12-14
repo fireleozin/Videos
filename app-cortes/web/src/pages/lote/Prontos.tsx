@@ -64,10 +64,11 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   const situacao = feitas === total || p.descartado ? 'futuro' : situacaoHorario(diaDePostar(lote), p.horario)
 
   return (
-    <Cartao id={`pronto-${p.item_id}`} className={cx('flex scroll-mt-20 gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]', p.descartado && 'opacity-60')}>
-      <div className={cx('shrink-0 overflow-hidden rounded-xl bg-black', horizontal ? 'w-[380px] xl:w-[440px]' : 'w-[168px] xl:w-[184px]')}>
+    <Cartao id={`pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
+      {/* "não vou postar": só o vídeo fica apagado; o texto continua legível */}
+      <div className={cx('shrink-0 overflow-hidden rounded-xl bg-black', horizontal ? 'w-[300px] xl:w-[340px]' : 'w-[132px] xl:w-[140px]', p.descartado && 'opacity-50')}>
         <Video src={p.url} poster={p.miniatura_url} controls preload="none"
-          className={cx('w-full', horizontal ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
+          className={cx('w-full', horizontal ? 'aspect-video' : 'aspect-[9/16]')} textoSem="" />
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -97,7 +98,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           {p.descricao.trim()
             ? <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
             : <p className="flex flex-wrap items-center gap-x-2 text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta descrição.
-                <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} className="text-primario-claro hover:underline">Escrever em Publicar</Link></p>}
+                <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} className="-my-1.5 inline-flex h-8 items-center rounded-md px-1 text-primario-claro hover:bg-painel3 hover:underline">Escrever em Publicar</Link></p>}
           {tags && <p className="mt-1 truncate text-texto2">{tags}</p>}
         </div>
 
@@ -129,7 +130,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           </span>
         </div>
 
-        <div className="mt-auto pt-3">
+        <div className="pt-3">
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-linha pt-3">
             <span className="text-[13px] text-texto2">Já postei no:</span>
             <ChecksRedes redes={redes} postadoEm={em} salvando={salvando}
@@ -160,7 +161,7 @@ export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto
       {nDescartados > 0 && (
         <div className="flex justify-end">
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-texto2">
-            <Interruptor ligado={verDescartados} mudar={setVerDescartados} />Mostrar descartados ({nDescartados})
+            <Interruptor ligado={verDescartados} mudar={setVerDescartados} ariaLabel={`Mostrar descartados (${nDescartados})`} />Mostrar descartados ({nDescartados})
           </label>
         </div>
       )}
@@ -186,7 +187,7 @@ export function ProntosChegando({ lote }: { lote: Lote }) {
         {lista.map((p) => (
           <div key={p.item_id} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', lote.formato === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
             <Video src={p.url} poster={p.miniatura_url} controls preload="none"
-              className={cx('w-full bg-black', lote.formato === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="Vídeo pronto" />
+              className={cx('w-full bg-black', lote.formato === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="" />
             <div className="px-2.5 py-2">
               <div className="flex items-center gap-1 text-[12px] text-texto2">{p.horario && <><Clock className="h-3 w-3" />{p.horario} · </>}<span className="num">{mmss(p.duracao)}</span></div>
               <div className="mt-0.5 line-clamp-2 text-[12px] font-medium leading-4">{p.titulo}</div>

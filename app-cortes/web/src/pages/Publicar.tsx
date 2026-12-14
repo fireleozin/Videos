@@ -234,8 +234,9 @@ export default function Publicar() {
                 <div className="rotulo mt-4">Hashtags</div>
                 <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-contorno bg-painel2 p-2 focus-within:border-primario-borda">
                   {tags.map((t) => (
-                    <span key={t} className="flex h-7 items-center gap-1 rounded-full bg-painel3 pl-2.5 pr-1 text-[13px] text-texto2">
-                      {t}<button aria-label={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-linha2 hover:text-texto"><X className="h-3 w-3" /></button>
+                    <span key={t} className="flex h-8 items-center gap-0.5 rounded-full bg-painel3 pl-2.5 text-[13px] text-texto2">
+                      {t}<button type="button" aria-label={`Tirar ${t}`} title={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}
+                        className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-linha2 hover:text-texto"><X className="h-3.5 w-3.5" /></button>
                     </span>
                   ))}
                   <span className="flex flex-1 items-center gap-1">
@@ -243,8 +244,8 @@ export default function Publicar() {
                     <input value={novaTag} onChange={(e) => setNovaTag(e.target.value)} placeholder="Adicionar" aria-label="Nova hashtag"
                       onKeyDown={(e) => { if ((e.key === 'Enter' || e.key === ' ') && novaTag.trim()) { e.preventDefault(); setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') } }}
                       onBlur={salvarTextos}
-                      className="min-w-[80px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-texto3" />
-                    {novaTag && <button aria-label="Adicionar hashtag" onClick={() => { setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') }}><Plus className="h-4 w-4 text-texto2" /></button>}
+                      className="h-8 min-w-[80px] flex-1 bg-transparent text-[13px] outline-none placeholder:text-texto3" />
+                    {novaTag && <button type="button" aria-label="Adicionar hashtag" className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-painel3" onClick={() => { setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') }}><Plus className="h-4 w-4 text-texto2" /></button>}
                   </span>
                 </div>
                 <div className="mt-4 grid grid-cols-2 gap-2">

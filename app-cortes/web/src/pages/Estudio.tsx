@@ -13,7 +13,7 @@ import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/
 import { partesModelo, textoCusto } from '../components/CustoIA'
 import { OrdemVideos } from '../components/OrdemVideos'
 import type { VideoOrdem } from '../components/OrdemVideos'
-import { PreviaCelular } from '../components/PreviaCelular'
+import { PreviaCelular, aparenciaDaPrevia } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { bytes, cx, plural } from '../lib/formato'
@@ -154,6 +154,15 @@ export default function Estudio() {
   const [whisper, setWhisper] = useState<ModeloWhisper>('large-v3-turbo')
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(null)
   const [desfocar, setDesfocar] = useState(false)
+  // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
+  const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
+  const [previaAberta, setPreviaAberta] = useState(false)
+  useEffect(() => {
+    const m = window.matchMedia('(max-width: 1365px)')
+    const f = () => setEstreita(m.matches)
+    m.addEventListener('change', f)
+    return () => m.removeEventListener('change', f)
+  }, [])
   const [nome, setNome] = useState('')
   const [enviando, setEnviando] = useState(false)
   const [arrastando, setArrastando] = useState(false)
@@ -436,7 +445,7 @@ export default function Estudio() {
         </li>
       </ol>
 
-      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
+      <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_300px] min-[1366px]:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
         <Cartao className="p-6">
           {/* ---------------------------------------------------------- PASSO 1: ORIGEM */}
           {passo === 0 && (
@@ -473,13 +482,13 @@ export default function Estudio() {
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                   {temPasta
                     ? <Botao variante="secundario" tam="lg" icone={FolderPlus} carregando={escolhendoPasta} onClick={escolherPasta}>Adicionar outra pasta</Botao>
-                    : <Botao variante="primario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta}>Escolher pasta…</Botao>}
+                    : <Botao variante="secundario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta}>Escolher pasta…</Botao>}
                   <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">Para a GoPro ou o celular ligado no PC. A janela abre na última pasta usada.</p>
                 </div>
                 <p className="mt-2.5 text-[12px] leading-[18px] text-texto3">O app junta sozinho as partes de uma mesma gravação (GH01…, GH02…). Se a pasta for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.</p>
 
                 <button type="button" onClick={() => setOutrasAbertas(!outrasVisiveis)} aria-expanded={outrasVisiveis}
-                  className="mb-2 mt-6 flex items-center gap-1.5 text-[13px] font-medium text-texto2 hover:text-texto">
+                  className="-ml-2 mb-1 mt-5 flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
                   <ChevronDown className={cx('h-4 w-4 transition-transform', outrasVisiveis && 'rotate-180')} />Outras origens
                   {!outrasVisiveis && <span className="font-normal text-texto3">· arrastar arquivos, links ou colar o caminho</span>}
                 </button>
@@ -661,7 +670,7 @@ export default function Estudio() {
                   <p className="mt-3 flex flex-wrap items-center gap-x-2 text-[13px] text-texto2">
                     <span>Modelo: <span className="font-medium text-texto">{partesModelo(modeloEscolhido.nome).nome}</span></span>
                     <span className="text-texto3">·</span>
-                    <span className="num">custo estimado {textoCusto(modeloEscolhido.usd)} para {Math.round(minutosConhecidos)} min de vídeo{acesso === 'assinatura' ? ' (sai do limite da assinatura)' : ''}</span>
+                    <span className="num">{acesso === 'assinatura' ? 'na assinatura, o uso conta no limite do seu plano' : `custo estimado ${textoCusto(modeloEscolhido.usd)} para ${Math.round(minutosConhecidos)} min de vídeo`}</span>
                     <Link to="/configuracoes?aba=ia#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
                   </p>
                 )}
@@ -728,17 +737,27 @@ export default function Estudio() {
         <aside className="h-fit space-y-4 xl:sticky xl:top-6">
           <Cartao className="p-5">
             <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
-              <Link to="/aparencia" className="text-[13px] text-primario-claro hover:underline">Mudar estilo</Link>
+              <h3 className="text-[14px] font-semibold">{estreita ? 'Resumo do lote' : 'Prévia ao vivo'}</h3>
+              <Link to="/aparencia" className="-my-1 -mr-2 inline-flex h-8 items-center whitespace-nowrap rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel2 hover:underline">Mudar estilo</Link>
             </div>
+            {/* abaixo de 1366 px o celular fica recolhido (o formulário precisa do espaço); o resumo continua */}
+            {estreita && (
+              <button type="button" onClick={() => setPreviaAberta((v) => !v)} aria-expanded={previaAberta}
+                className="mb-3 flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] border border-linha bg-painel2/60 text-[13px] text-texto2 hover:border-linha2 hover:text-texto">
+                <Smartphone className="h-4 w-4" />{previaAberta ? 'Recolher a prévia do celular' : 'Ver a prévia do celular'}
+                <ChevronDown className={cx('h-3.5 w-3.5 transition-transform', previaAberta && 'rotate-180')} />
+              </button>
+            )}
+            {(!estreita || previaAberta) && (
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
               {aparencia ? (
-                <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
+                <PreviaCelular aparencia={aparenciaDaPrevia(aparencia, config)} modo={layout} horizontal={formato === 'horizontal'}
                   largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} />
               ) : erroAparencia ? (
                 <ErroCarregar className="w-full border-0 bg-transparent py-8" titulo="Não consegui carregar a prévia" erro={erroAparencia} tentar={recarregarAparencia} />
               ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}
             </div>
+            )}
             <dl className="mt-4 space-y-2 text-[13px]">
               {[
                 ['Canal', canais.nomeDe(canal) || '—'],
@@ -746,6 +765,7 @@ export default function Estudio() {
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
+                ['Desfoque', desfocar ? 'Ligado (passo 3)' : 'Desligado (passo 3)'],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>
@@ -753,9 +773,6 @@ export default function Estudio() {
                     {k === 'Avaliação' && claudeIndisponivel && <AlertTriangle className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />}{v}</dd></div>
               ))}
             </dl>
-            <div className="mt-2 border-t border-linha">
-              <Interruptor compacto ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros" />
-            </div>
             {claudeIndisponivel && situacao && (
               <div className="mt-4 rounded-xl border border-atencao/30 bg-atencao/[0.07] p-3 text-[13px] leading-5">
                 <div className="flex gap-2 text-atencao"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}. Sem isso, a análise não começa.</span></div>

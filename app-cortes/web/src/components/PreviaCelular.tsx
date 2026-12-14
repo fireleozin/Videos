@@ -1,5 +1,17 @@
-import type { Aparencia, Enquadramento } from '../api/types'
+import type { Aparencia, Config, Enquadramento } from '../api/types'
 import { cx } from '../lib/formato'
+
+/** Nome e @ ainda são os provisórios do app ("SEU CANAL", "@seucanal"), ou estão vazios. */
+export const ehProvisorio = (nome?: string, arroba?: string) =>
+  !nome?.trim() || /^seu canal$/i.test(nome.trim()) || !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
+
+/** A aparência como a prévia deve mostrar: nome e @ de Configurações › Canal (o lugar único deles) e,
+ *  com o nome ainda provisório, sem a identidade (para não parecer definitiva). */
+export function aparenciaDaPrevia(a: Aparencia, config?: Config): Aparencia {
+  const nome = config?.nome_canal ?? a.identidade.nome
+  const arroba = config?.arroba ?? a.identidade.arroba
+  return { ...a, identidade: { ...a.identidade, nome, arroba, mostrar: a.identidade.mostrar && !ehProvisorio(nome, arroba) } }
+}
 
 // Prévia ao vivo: o estilo da Aparência desenhado em CSS sobre uma cena de exemplo (motorista no carro, à noite).
 // Medidas pensadas num quadro de 1080 px de largura e reduzidas para o tamanho do celular na tela.
@@ -170,7 +182,7 @@ export function PreviaCelular({
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
           <div className="shrink-0 overflow-hidden rounded-full border-white bg-primario" style={{ width: 92 * k, height: 92 * k, borderWidth: 4 * k }}>
             {id.avatar_url ? <img src={id.avatar_url} alt="" className="h-full w-full object-cover" /> : (
-              <div className="flex h-full w-full items-center justify-center font-bold text-white" style={{ fontSize: 40 * k }}>{(id.nome || 'S').slice(0, 1)}</div>
+              <div className="flex h-full w-full items-center justify-center font-bold text-primario-texto" style={{ fontSize: 40 * k }}>{(id.nome || 'S').slice(0, 1)}</div>
             )}
           </div>
           <div className="leading-tight text-white" style={{ textShadow: '0 1px 4px rgba(0,0,0,.8)' }}>

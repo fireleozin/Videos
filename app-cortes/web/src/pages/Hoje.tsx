@@ -257,7 +257,7 @@ function CartaoDisco() {
   return (
     <Cartao className="p-5">
       <div className="flex items-center gap-2 text-[14px] font-semibold"><HardDrive className="h-4 w-4 text-texto3" />Espaço no disco</div>
-      {!sistema && semConexao && <p className="mt-3 text-[13px] leading-5 text-texto2">Sem dados do disco: o motor do app está desligado.</p>}
+      {!sistema && semConexao && <p className="mt-3 text-[13px] leading-5 text-texto2">Sem dados do disco agora: o app está fechado.</p>}
       {!sistema && !semConexao && <div className="mt-4 space-y-2"><Esqueleto className="h-9 w-32" /><Esqueleto className="h-2 w-full" /></div>}
       {sistema && !principal && <p className="mt-3 text-[13px] text-texto2">Não consegui ler o disco do app.</p>}
       {principal && (

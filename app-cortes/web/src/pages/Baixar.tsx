@@ -245,7 +245,7 @@ export default function Baixar() {
                       <div className="mt-2 text-[12px] leading-[18px]">
                         <p className="flex gap-1.5 text-erro"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{d.erro}</p>
                         {/login|entrar|rob[oô]|cookies|privad/i.test(d.erro ?? '') && (
-                          <Link to="/configuracoes?aba=sistema#downloads" className="mt-1 inline-block pl-[18px] text-primario-claro hover:underline">Abrir Configurações → Downloads</Link>
+                          <Link to="/configuracoes?aba=sistema#downloads" className="ml-[10px] mt-0.5 inline-flex h-8 items-center rounded-lg px-2 text-primario-claro hover:bg-painel2 hover:underline">Abrir Configurações → Downloads</Link>
                         )}
                       </div>
                     ) : (

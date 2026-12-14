@@ -41,7 +41,7 @@ export default function LotePagina() {
   const [tentando, setTentando] = useState(false)
   const [gerando, setGerando] = useState(false)
   const [ajustar, setAjustar] = useState(false)
-  useTrilha([{ rotulo: 'Meus lotes', para: '/lotes' }, { rotulo: lote ? nomeLote(lote) : '…' }])
+  useTrilha([{ rotulo: 'Meus lotes', para: '/lotes' }, { rotulo: lote ? nomeLote(lote) : carregando ? '…' : 'Lote' }])
 
   // Aviso quando a renderização termina com a página aberta.
   const etapaAntes = useRef<string | undefined>(undefined)
