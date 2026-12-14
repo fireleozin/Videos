@@ -107,9 +107,10 @@ export function Pagina({ titulo, descricao, acoes, children, larga }:
   { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children: ReactNode; larga?: boolean }) {
   return (
     <div className={cx('mx-auto w-full px-8 pb-16 pt-6', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
-      <div className="mb-6 flex items-end justify-between gap-6">
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 xl:mb-6">
         <div className="min-w-0">
-          <h1 className="text-[24px] font-semibold tracking-[-0.015em] text-texto">{titulo}</h1>
+          {/* título no estilo "placa de estrada" (Barlow Condensed) */}
+          <h1 className="font-placa text-[30px] font-semibold leading-[34px] tracking-[0.005em] text-texto">{titulo}</h1>
           {descricao && <div className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-texto2">{descricao}</div>}
         </div>
         {acoes && <div className="flex shrink-0 items-center gap-2">{acoes}</div>}

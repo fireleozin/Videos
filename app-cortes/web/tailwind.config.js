@@ -23,6 +23,12 @@ export default {
       },
       fontFamily: {
         sans: ['"Inter Variable"', 'Inter', 'system-ui', 'Segoe UI', 'sans-serif'],
+        /** "placa de estrada": só títulos de página (h1) e números grandes */
+        placa: ['"Barlow Condensed"', '"Arial Narrow"', '"Inter Variable"', 'sans-serif'],
+      },
+      screens: {
+        /** janelas baixas (notebook 1280×720): barra lateral mais compacta */
+        baixa: { raw: '(max-height: 800px)' },
       },
       fontSize: {
         '2xs': ['12px', '16px'],

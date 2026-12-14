@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
-  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Laugh, Layers, Loader2, Palette, Plus, Power, Send, Settings, Target,
-  Unplug,
+  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Laugh, Layers, Loader2, Palette, Plus, Power, Send, Settings,
+  Sun, Target, Unplug,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -15,6 +15,7 @@ import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
 import { Barra, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
+import { ChipAtualizacao } from './Atualizacao'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -29,13 +30,15 @@ export function useTrilha(m: Migalha[]) {
 }
 
 // ------------------------------------------------------------------ barra lateral
-function Item({ para, icone: Icone, rotulo, contador, alerta }:
-  { para: string; icone: LucideIcon; rotulo: string; contador?: number; alerta?: boolean }) {
+function Item({ para, icone: Icone, rotulo, contador, alerta, fim, titulo }:
+  { para: string; icone: LucideIcon; rotulo: string; contador?: number; alerta?: boolean; fim?: boolean; titulo?: string }) {
   return (
     <NavLink
       to={para}
+      end={fim}
+      title={titulo}
       className={({ isActive }) => cx(
-        'group flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors',
+        'group flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors baixa:h-8',
         isActive ? 'bg-painel3 text-texto shadow-[inset_0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:bg-painel2 hover:text-texto',
       )}
     >
@@ -55,67 +58,74 @@ function Item({ para, icone: Icone, rotulo, contador, alerta }:
 
 function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
-    <div className="mt-5">
-      <div className="mb-1.5 px-2.5 text-[12px] font-semibold text-texto3">{titulo}</div>
+    <div className="mt-4 baixa:mt-2.5">
+      <div className="mb-1 px-2.5 text-[12px] font-semibold text-texto3">{titulo}</div>
       <div className="space-y-0.5">{children}</div>
     </div>
   )
 }
 
 const rotuloDisco = (n: string) => (/^[a-z]:\\?$/i.test(n) ? `Disco ${n[0].toUpperCase()}` : 'Disco do app')
+const letraDisco = (n: string) => (/^[a-z]:/i.test(n) ? `${n[0].toUpperCase()}:` : 'Disco')
 
-function Armazenamento() {
+/** Disco onde o app guarda tudo (Regra 0: o D:) e a situação dele: ok, pouco espaço (< 15 %) ou crítico (< 20 GB). */
+export function useDiscoDoApp() {
   const { sistema } = useApp()
-  const toast = useToast()
-  const { liberar, limpando } = useLiberarEspaco()
   const discoApp = (sistema?.disco_app ?? 'D:').toUpperCase()
   const principal = sistema?.armazenamento.find((d) => d.nome.toUpperCase() === discoApp) ?? sistema?.armazenamento[0]
-  const outros = sistema?.armazenamento.filter((d) => d !== principal) ?? []
+  const outros = sistema?.armazenamento.filter((d) => d !== principal && /^[a-z]:/i.test(d.nome)) ?? []
+  const situacao: 'ok' | 'pouco' | 'critico' = !principal ? 'ok'
+    : principal.livre_gb < 20 ? 'critico' : principal.livre_gb / principal.total_gb < 0.15 ? 'pouco' : 'ok'
+  return { sistema, principal, outros, situacao, rotuloDisco, letraDisco }
+}
+
+/** Uma linha só: "D: 120 GB livres" + "Liberar espaço". Os detalhes (vídeos do app, outros discos) ficam na dica e na tela Hoje. */
+function Armazenamento() {
+  const { sistema, principal, outros, situacao } = useDiscoDoApp()
+  const { liberar, limpando } = useLiberarEspaco()
+  const dica = sistema && principal
+    ? [`${rotuloDisco(principal.nome)}: ${gb(principal.livre_gb)} livres de ${gb(principal.total_gb)}. O app guarda tudo neste disco.`,
+      `Vídeos do app: ${gb(sistema.ocupado_gb_dados)}.`,
+      ...outros.map((d) => `${rotuloDisco(d.nome)}: ${gb(d.livre_gb)} livres (o app não grava nada nele).`),
+      'Tudo é processado no seu PC.'].join('\n')
+    : undefined
   return (
-    <div className="rounded-xl border border-linha bg-painel2/60 p-3">
-      <div className="mb-2.5 flex items-center gap-2 text-[13px] font-medium text-texto">
-        <HardDrive className="h-4 w-4 text-texto3" /> Armazenamento
-      </div>
-      {!sistema && <div className="space-y-2"><div className="esqueleto h-3 w-full" /><div className="esqueleto h-3 w-2/3" /></div>}
+    <div className="flex h-10 items-center gap-1.5 rounded-xl border border-linha bg-painel2/60 pl-2.5 pr-1" title={dica}>
+      {!sistema && <div className="esqueleto h-3 flex-1" />}
       {principal && (
-        <div title="O app guarda tudo neste disco">
-          <div className="mb-1 flex justify-between text-[12px]">
-            <span className="font-medium text-texto">{rotuloDisco(principal.nome)}</span>
-            <span className="num text-texto2">{gb(principal.livre_gb)} livres</span>
-          </div>
-          <Barra valor={1 - principal.livre_gb / principal.total_gb}
-            cor={principal.livre_gb < 20 ? 'bg-erro' : principal.livre_gb / principal.total_gb < 0.15 ? 'bg-atencao' : 'bg-texto2/70'} className="h-1" />
-        </div>
-      )}
-      {sistema && (
-        <div className="mt-2 text-[12px] leading-4 text-texto3">
-          <div className="num">Vídeos do app: {gb(sistema.ocupado_gb_dados)}</div>
-          <div className="-mx-1 mt-1 flex items-center justify-between">
-          <button type="button" className="rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto" disabled={limpando}
-            title="Apaga originais e arquivos de trabalho que não fazem mais falta" onClick={liberar}>
+        <>
+          {situacao === 'ok'
+            ? <HardDrive className="h-4 w-4 shrink-0 text-texto3" aria-hidden />
+            : <AlertTriangle className={cx('h-4 w-4 shrink-0', situacao === 'critico' ? 'text-erro' : 'text-atencao')} aria-label="Pouco espaço" />}
+          <span className={cx('num min-w-0 flex-1 truncate text-[12px]', situacao === 'critico' ? 'text-erro' : situacao === 'pouco' ? 'text-atencao' : 'text-texto2')}>
+            <span className="font-semibold text-texto">{letraDisco(principal.nome)}</span> {gb(principal.livre_gb)} livres
+          </span>
+          <button type="button" disabled={limpando} onClick={liberar}
+            title="Apaga originais e arquivos de trabalho que não fazem mais falta"
+            className="h-8 shrink-0 rounded-lg px-2 text-[12px] font-medium text-texto2 transition-colors hover:bg-painel3 hover:text-texto disabled:opacity-60">
             {limpando ? 'Limpando…' : 'Liberar espaço'}
           </button>
-          <button type="button" className="flex items-center gap-1 rounded px-1 text-texto2 hover:bg-painel3 hover:text-texto"
-            title="Abre a pasta do app no Explorador de Arquivos"
-            onClick={async () => {
-              try {
-                await api.abrirPasta('dados')
-                toast.info('Pasta aberta no Explorador de Arquivos.')
-              } catch (e) {
-                toast.erro(e)
-              }
-            }}>
-            <FolderOpen className="h-3 w-3" />Abrir
-          </button>
-          </div>
-        </div>
+        </>
       )}
-      {outros.filter((d) => /^[a-z]:/i.test(d.nome)).map((d) => (
-        <div key={d.nome} className="num mt-1 flex justify-between text-[12px] text-texto3" title="O app não grava nada neste disco">
-          <span>{rotuloDisco(d.nome)} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
-        </div>
-      ))}
     </div>
+  )
+}
+
+function BotaoAbrirDados() {
+  const toast = useToast()
+  return (
+    <button type="button" title="Abre a pasta do app no Explorador de Arquivos"
+      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto"
+      onClick={async () => {
+        try {
+          await api.abrirPasta('dados')
+          toast.info('Pasta aberta no Explorador de Arquivos.')
+        } catch (e) {
+          toast.erro(e)
+        }
+      }}>
+      <FolderOpen className="h-3.5 w-3.5" />Abrir pasta
+    </button>
   )
 }
 
@@ -124,55 +134,57 @@ function BarraLateral() {
   const nav = useNavigate()
   useAtalho('n', () => nav('/estudio'))
   return (
-    <aside className="flex h-full w-[248px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4">
-      <Link to="/estudio" className="flex items-center gap-2.5 px-1.5">
+    <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] baixa:pt-3">
+      <Link to="/" className="flex items-center gap-2.5 px-1.5" aria-label="Estúdio de Cortes: ir para Hoje">
         {/* logo: traço inclinado de faixa sobre o asfalto (nada de quadrado amarelo com número) */}
-        <span className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-[10px] border border-linha2 bg-painel3">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-linha2 bg-painel3">
           <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden>
             <path d="M9 34 L13 -2" stroke="rgb(var(--texto3) / .35)" strokeWidth="1.5" />
             <path d="M23 34 L27 -2" stroke="rgb(var(--texto3) / .35)" strokeWidth="1.5" />
             <path d="M14.5 27 L16.4 18.5 M17.4 14 L19.3 5.5" stroke="rgb(var(--marca))" strokeWidth="3.6" strokeLinecap="round" />
           </svg>
         </span>
-        <span className="leading-tight">
-          <span className="block text-[15px] font-semibold tracking-[-0.01em]">Estúdio de Cortes</span>
-          <span className="block text-[12px] text-texto3">Editor local do canal</span>
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">Estúdio de Cortes</span>
+          <span className="block truncate text-[12px] text-texto3">Editor local do canal</span>
         </span>
       </Link>
 
       <button
         onClick={() => nav('/estudio')}
-        className="mt-5 flex h-11 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado"
+        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado baixa:mt-3 baixa:h-10"
       >
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
-        <span className="flex-1 text-left">Novo</span>
+        <span className="flex-1 text-left">Novo lote</span>
         <kbd className="rounded-md bg-white/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
       </button>
 
-      <nav className="-mx-1 mt-1 flex-1 overflow-y-auto px-1" aria-label="Navegação principal">
+      <nav className="-mx-1 mt-3 flex-1 overflow-y-auto px-1 baixa:mt-2" aria-label="Navegação principal">
+        <Item para="/" icone={Sun} rotulo="Hoje" fim />
         <Secao titulo="Criar">
           <Item para="/estudio" icone={Clapperboard} rotulo="Estúdio" />
           <Item para="/baixar" icone={Download} rotulo="Baixar mídia" />
         </Secao>
         <Secao titulo="Acervo">
-          <Item para="/lotes" icone={Layers} rotulo="Lotes / revisão" contador={atividade?.aguardando_revisao} alerta />
+          <Item para="/lotes" icone={Layers} rotulo="Meus lotes" contador={atividade?.aguardando_revisao} alerta
+            titulo={atividade?.aguardando_revisao ? `${atividade.aguardando_revisao} esperando sua revisão` : undefined} />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
           <Item para="/memes" icone={Laugh} rotulo="Memes" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />
         </Secao>
-        <div className="mx-2.5 my-4 h-px bg-linha" />
-        <div className="space-y-0.5">
+        <Secao titulo="Ajustes">
           <Item para="/referencias" icone={Target} rotulo="Referências" />
-          <Item para="/aparencia" icone={Palette} rotulo="Aparência" />
+          <Item para="/aparencia" icone={Palette} rotulo="Estilo dos vídeos" />
           <Item para="/configuracoes" icone={Settings} rotulo="Configurações" />
-        </div>
+        </Secao>
       </nav>
 
-      <Armazenamento />
-      <div className="mt-2.5 flex items-center justify-between gap-2 px-1 text-[12px] text-texto3">
-        <span>{sistema ? `v${sistema.versao} · ` : ''}Tudo processado no seu PC</span>
+      <div className="mt-2 shrink-0"><Armazenamento /></div>
+      <div className="mt-1 flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
+        <BotaoAbrirDados />
+        {sistema && <span className="num truncate" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}
         <BotaoFechar />
       </div>
     </aside>
@@ -202,7 +214,7 @@ function ChipAtividade() {
     <div ref={ref} className="relative">
       <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
         title={lista.length > 1 ? `${lista.length} trabalhos rodando. Clique para ver todos.` : 'Clique para ver detalhes'}
-        className="flex h-9 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
+        className="flex h-8 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
         <Loader2 className="h-3.5 w-3.5 animate-spin text-primario-claro" />
         <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
         <Barra valor={principal.progresso} className="w-20" />
@@ -210,7 +222,7 @@ function ChipAtividade() {
         {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[12px] leading-5 text-texto2">+{lista.length - 1} {lista.length - 1 === 1 ? 'outro' : 'outros'}</span>}
       </button>
       {aberto && (
-        <div className="absolute right-0 top-11 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
+        <div className="absolute right-0 top-10 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
           <div className="px-2 pb-1.5 pt-1 text-[12px] font-medium text-texto3">
             {lista.length === 1 ? '1 trabalho rodando' : `${lista.length} trabalhos rodando`} · clique para abrir
           </div>
@@ -243,7 +255,7 @@ function ChipAtividade() {
 function Cabecalho({ trilha }: { trilha: Migalha[] }) {
   const { semConexao, sistema } = useApp()
   return (
-    <header className="relative z-30 flex h-14 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-8 backdrop-blur">
+    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
       <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
         {trilha.map((m, i) => (
           <span key={i} className="flex min-w-0 items-center gap-1.5">
@@ -255,7 +267,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-2.5">
-        {MOCK && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
+        {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O motor está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         {semConexao && (
           <span className="flex items-center gap-1.5 rounded-full border border-erro/30 bg-erro/10 px-2.5 py-1 text-[12px] font-medium text-erro">
@@ -263,6 +275,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
           </span>
         )}
         <ChipAtividade />
+        <ChipAtualizacao />
         <Notificacoes />
       </div>
     </header>
@@ -275,9 +288,9 @@ function BotaoFechar() {
   const confirmar = useConfirmar()
   const [fechado, setFechado] = useState(false)
   if (MOCK) return null
-  if (fechado) return <span className="text-texto3">Fechado</span>
+  if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex items-center gap-1 rounded px-1 text-texto3 hover:text-erro" title="Fecha o Estúdio de Cortes"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Estúdio de Cortes"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
@@ -294,7 +307,7 @@ function BotaoFechar() {
   )
 }
 
-// ------------------------------------------------------------------ sinal da janela + aviso de atualização
+// ------------------------------------------------------------------ sinal da janela
 /** A cada 20 s avisa o app que a janela está aberta. Sem sinal (janela fechada) e sem nada processando, o app fecha. */
 function useSinalDaJanela() {
   useEffect(() => {
@@ -309,53 +322,15 @@ function useSinalDaJanela() {
   }, [])
 }
 
-function AvisoAtualizacao() {
-  const toast = useToast()
-  const [nova, setNova] = useState<string | null>(null)
-  useEffect(() => {
-    let vivo = true
-    api.atualizacao().then((a) => {
-      if (!vivo) return
-      let dispensada = ''
-      try { dispensada = localStorage.getItem('atualizacao-dispensada') ?? '' } catch { /* sem armazenamento */ }
-      if (a.ha_nova && a.disponivel && a.disponivel !== dispensada) setNova(a.disponivel)
-      const u = a.ultima
-      if (u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
-        const chave = `aviso-atualizacao-${u.quando}`
-        let visto = false
-        try { visto = !!localStorage.getItem(chave); localStorage.setItem(chave, '1') } catch { /* sem armazenamento */ }
-        if (!visto) {
-          if (u.ok) toast.ok(`Estúdio atualizado para a versão ${u.para}.`)
-          else toast.erro(`A atualização não deu certo: ${u.erro}`)
-        }
-      }
-    }).catch(() => {})
-    return () => { vivo = false }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-  if (!nova) return null
-  return (
-    <div className="flex items-center justify-center gap-2 border-b border-primario-borda/30 bg-primario-fundo px-4 py-2 text-[13px] text-texto">
-      <Download className="h-4 w-4 text-primario-claro" />
-      Versão {nova} disponível.
-      <Link to="/configuracoes#atualizacoes" className="font-medium text-primario-claro underline-offset-2 hover:underline">Ver o que mudou e atualizar</Link>
-      <button type="button" className="ml-3 rounded-md border border-linha2 bg-painel2 px-2.5 py-0.5 text-[12px] font-medium text-texto2 transition-colors hover:border-texto3 hover:bg-painel3 hover:text-texto"
-        onClick={() => { try { localStorage.setItem('atualizacao-dispensada', nova) } catch { /* sem armazenamento */ } setNova(null) }}>
-        Lembrar depois
-      </button>
-    </div>
-  )
-}
-
 export function Layout() {
   const [trilha, setTrilha] = useState<Migalha[]>([])
   useSinalDaJanela()
   return (
     <TrilhaCtx.Provider value={setTrilha}>
-      <div className="flex h-full min-w-[1000px]">
+      <div className="flex h-full min-w-[1000px] overflow-hidden">
         <BarraLateral />
         <div className="flex min-w-0 flex-1 flex-col">
           <Cabecalho trilha={trilha} />
-          <AvisoAtualizacao />
           <main id="conteudo" className="relative min-h-0 flex-1 overflow-y-auto">
             <Outlet />
           </main>

@@ -27,6 +27,17 @@ FOLGA_TRANSICAO = 0.25    # o pedaço precisa ter pelo menos D + isto para receb
 # decodificação pela placa de vídeo (4K da GoPro pesa no processador); "-hwaccel auto" cai para o processador
 # sozinho se a placa não suportar. Removido na segunda tentativa se algo falhar.
 HWACCEL = midia.HWACCEL
+# layout "cinema" (vídeo deitado inteiro dentro do vertical): largura da imagem nítida em relação à tela.
+# 1,2 = escolha manual "Vertical com fundo desfocado" (mostra quase a cena toda); 1,8 = quando o app decide
+# sozinho (cena sem rosto): a imagem ocupa ~57% da altura em vez de ~38% (antes sobrava fundo demais)
+AMP_CINEMA_MANUAL = 1.2
+AMP_CINEMA_AUTO = 1.8
+# recorte vertical que segue o rosto só vale a pena se a fonte tiver resolução (4K: ~1084 px de largura)
+LARG_MIN_RECORTE = 900
+# final do corte: respiro depois da última palavra e fade do áudio
+RESPIRO_MIN, RESPIRO_MAX = 0.5, 0.7
+FADE_FINAL = 0.38
+DB_SILENCIO = -35.0
 
 
 def slug(texto: str) -> str:
@@ -58,17 +69,23 @@ def _fundo_desfocado(ow: int, oh: int) -> str:
     """Fundo ampliado e desfocado (feito em baixa resolução: bem mais rápido)."""
     return (f"scale={ow}:{oh}:force_original_aspect_ratio=increase,crop={ow}:{oh},"
             f"scale={max(ow // 4, 2) // 2 * 2}:{max(oh // 4, 2) // 2 * 2},gblur=sigma=10,"
-            f"scale={ow}:{oh},eq=brightness=-0.15:saturation=1.3,vignette=PI/5")
+            f"scale={ow}:{oh},eq=brightness=-0.05:saturation=1.25")
+
+
+def _geo_cinema(ow: int, oh: int, inf: midia.InfoVideo, amp: float = AMP_CINEMA_MANUAL) -> tuple:
+    """(largura, altura, y do topo) da imagem nítida no layout cinema (horizontal dentro do vertical)."""
+    fw = int(ow * amp) // 2 * 2
+    fh = int(fw * inf.altura / inf.largura) // 2 * 2
+    y = int(max(min(oh * 0.45 - fh / 2, oh - fh), 0)) if fh <= oh else (oh - fh) // 2
+    return fw, fh, y
 
 
 def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: str, cmd_b: str,
-                   y_a: int, y_b: int) -> str:
-    """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]."""
+                   y_a: int, y_b: int, amp: float = AMP_CINEMA_MANUAL) -> str:
+    """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]. amp: largura da imagem no layout cinema."""
     if modo == "cinema" and oh > ow and not inf.vertical:
-        # horizontal num vídeo vertical: imagem 20% maior no centro, fundo desfocado
-        fw = int(ow * 1.2) // 2 * 2
-        fh = int(fw * inf.altura / inf.largura) // 2 * 2
-        y = int(oh * 0.45 - fh / 2)
+        # horizontal num vídeo vertical: imagem ampliada (amp x a largura) no centro, fundo desfocado
+        fw, fh, y = _geo_cinema(ow, oh, inf, amp)
         return (f"[s{i}]split=2[bg{i}][fg{i}];[bg{i}]{_fundo_desfocado(ow, oh)}[bgb{i}];"
                 f"[fg{i}]{_escala(fw, fh, inf.largura, inf.altura)},crop={ow}:{fh}[fgs{i}];"
                 f"[bgb{i}][fgs{i}]overlay=0:{y}[lay{i}]")
@@ -231,12 +248,13 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         else:
             filtros.append(f"[{i}:v]fps={fps},setpts=PTS-STARTPTS[s{i}]")
         rot_layout = {}
+        amp_cin = t.get("amp_cinema", AMP_CINEMA_MANUAL)
         if fechados or not abertos:
             filtros.append(_filtro_layout(i, t["modo"] if fechados else "cinema", inf, ow, oh,
-                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"]))
+                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"], amp_cin))
             rot_layout[False if fechados else True] = f"lay{i}"
         if abertos and fechados:
-            filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0))
+            filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0, amp_cin))
             rot_layout[True] = f"lay{i}c"
         for aberto, rot in rot_layout.items():
             meus = [j for j, p in enumerate(pedacos) if p[2] == aberto]
@@ -279,7 +297,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                         filtros.append(f"[s{rot}]crop={cw}:{ch}:{t['x_inicial']}:{t['y_a']},"
                                        f"{_escala(ow, oh, cw, ch)}[lay{rot}]")
                     else:
-                        filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0))
+                        filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0,
+                                                      amp_cin))
                     borrao = ",gblur=sigma=20" if t.get("desfocado") else ""   # sem a cópia desfocada: borra tudo
                     filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}[pv{i}_{j}]")
             if inf.tem_audio:
@@ -403,16 +422,27 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
     """Comentários na tela (tempo do vídeo original) -> tempo do vídeo final. Nunca no gancho (2,5 s), no máximo 2,
     com 4 s entre eles."""
     out = []
-    for c in (corte.get("comentarios") or [])[:2]:
-        texto = str(c.get("texto", "")).strip()[:44]
-        if not texto:
+    lista = corte.get("comentarios") or []
+    for c in (lista if isinstance(lista, list) else [])[:2]:
+        # item mal formado (não é dict, "tempo": null, texto vazio) é pulado: nunca derruba o vídeo inteiro
+        try:
+            if not isinstance(c, dict):
+                continue
+            texto = str(c.get("texto") or "").strip()[:44]
+            tempo = c.get("tempo")
+            if not texto or isinstance(tempo, bool) or not isinstance(tempo, (int, float, str)):
+                continue
+            tempo = float(tempo)
+            if tempo != tempo or tempo in (float("inf"), float("-inf")):   # NaN/infinito
+                continue
+            for t, ini in zip(trechos_info, inicios):
+                if t["video"] == c.get("video") and t["orig_a"] <= tempo < t["orig_a"] + t["d"]:
+                    rel = pausas.mapear(tempo, [(x + t["orig_a"], y + t["orig_a"]) for x, y in t["ints"]])
+                    if rel is not None and 2.5 <= ini + rel <= total - 2.4:
+                        out.append((ini + rel, texto))
+                    break
+        except (TypeError, ValueError, AttributeError, KeyError):
             continue
-        for t, ini in zip(trechos_info, inicios):
-            if t["video"] == c.get("video") and t["orig_a"] <= float(c.get("tempo", -1)) < t["orig_a"] + t["d"]:
-                rel = pausas.mapear(float(c["tempo"]), [(x + t["orig_a"], y + t["orig_a"]) for x, y in t["ints"]])
-                if rel is not None and 2.5 <= ini + rel <= total - 2.4:
-                    out.append((ini + rel, texto))
-                break
     out.sort()
     res = []
     for tm, tx in out:
@@ -517,10 +547,8 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
             elif modo == "duplo":
                 base, x0 = (0.0, 0) if cx < 0.5 else (0.5, inf.largura - cw)
                 out.append(((cx * inf.largura - x0) / cw, base + 0.5 * cy, 0.3 * tam * inf.largura / ch))
-            elif oh > ow and not inf.vertical:   # horizontal dentro do vertical (faixa no meio)
-                fw = int(ow * 1.2) // 2 * 2
-                fh = fw * inf.altura / inf.largura
-                yb = oh * 0.45 - fh / 2
+            elif oh > ow and not inf.vertical:   # horizontal dentro do vertical (faixa no meio, cortada dos lados)
+                fw, fh, yb = _geo_cinema(ow, oh, inf, info.get("amp_cinema", AMP_CINEMA_MANUAL))
                 out.append(((cx * fw - (fw - ow) / 2) / ow, (yb + cy * fh) / oh, 0.625 * tam * fw / oh))
             else:
                 out.append((cx, cy, 0.625 * tam * ow / oh))
@@ -638,8 +666,24 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             continue
         palavras_vid = transcricoes.get(vid, {}).get("palavras", [])
 
+        # 0) final do corte: respiro de 0,5-0,7 s depois da última palavra, terminando num ponto baixo do som
+        # (sem cortar a risada no meio), sem pegar o começo da próxima fala nem passar do fim do arquivo
+        fim_respiro = None
+        if i == len(trechos) - 1 and palavras_vid:
+            try:
+                if inf.tem_audio and vid not in energias:
+                    energias[vid] = pausas.energia(src)
+                fim_respiro = _fim_com_respiro(palavras_vid, a, b, energias.get(vid),
+                                               inf.duracao or b, pausas.fala_vad(src, so_cache=True))
+            except Exception:
+                fim_respiro = None
+            if fim_respiro is not None and fim_respiro > b:
+                b = fim_respiro
+                d = b - a
+
         # 1) enquadramento
-        modo = corte.get("modo") or "auto"
+        modo_pedido = corte.get("modo") or "auto"
+        modo = modo_pedido
         if formato == "horizontal":
             modo = "cinema"
         elif inf.vertical:
@@ -647,9 +691,18 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         amostras = rostos.amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
         if modo == "auto":
             modo = rostos.decidir_modo(inf, amostras)
+            if modo == "cinema":
+                amostras = _preferir_recorte(inf, amostras)
+                if amostras is not None and not isinstance(amostras, list):
+                    amostras = []
+                if getattr(amostras, "recorte", False):
+                    modo = "rosto"
         if modo in ("rosto", "duplo") and not amostras:
             modo = "cinema"
         modos_usados.append(modo)
+        # layout cinema escolhido pela pessoa: mostra quase a cena toda; escolhido pelo app (cena sem rosto ou
+        # pedaços sem rosto dentro do recorte): imagem maior, para não sobrar fundo desfocado demais
+        amp_cinema = AMP_CINEMA_MANUAL if modo_pedido == "cinema" else AMP_CINEMA_AUTO
 
         # 2) pausas a remover (intervalos mantidos, relativos ao início do trecho)
         ints = [(a, b)]
@@ -658,6 +711,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 energias[vid] = pausas.energia(src)
             ints = pausas.intervalos(a, b, palavras_vid, energias.get(vid), max_pausa=max_pausa,
                                      vad=pausas.fala_vad(src) if inf.tem_audio else None)
+            # o corte de pausas tira o silêncio depois da última fala: o respiro do final volta
+            if fim_respiro is not None and ints and ints[-1][1] < fim_respiro <= ints[-1][1] + 1.5:
+                ints[-1] = (ints[-1][0], min(fim_respiro, b))
         # na grade de quadros: cada pedaço vira um número inteiro de quadros, então o tempo planejado (legenda,
         # emojis, pop-ups) é exatamente o do vídeo montado (sem isso, ~5 ms de desvio a cada emenda se acumulam)
         q = lambda v: round(v * fps) / fps   # noqa: E731
@@ -739,7 +795,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     # o que a cena anterior fala na cauda fica por baixo da transição: sai da legenda
                     palavras[:] = [w for w in palavras if not (w[3] == ant["idx"] and w[0] >= offset - 0.05)]
         info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "pedacos": pedacos, "modo": modo,
-                             "inf": inf_uso,
+                             "inf": inf_uso, "amp_cinema": amp_cinema,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a, "orig_b": b, "idx": i, "trans": trans, "offset": offset,
                              "capitulo": t.get("capitulo") or "", "amostras": amostras,
@@ -940,8 +996,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         final_total = T + D
         vmap, amap = "[vout]", "[aout]"
     else:
-        # final sem "clique": o áudio some suave nos últimos 0,25 s (o corte já termina depois da última palavra)
-        filtros.append(f"[anorm]afade=t=out:st={max(total - 0.25, 0):.3f}:d=0.25[afimsuave]")
+        # final sem "clique": o áudio some suave nos últimos ~0,38 s (o corte termina 0,5-0,7 s depois da última
+        # palavra, num ponto baixo do som: a fade nunca come a palavra nem corta a risada no meio)
+        fade_fim = min(FADE_FINAL, max(total / 4, 0.05))
+        filtros.append(f"[anorm]afade=t=out:st={max(total - fade_fim, 0):.3f}:d={fade_fim:.3f}[afimsuave]")
         vmap, amap = "[vleg]", "[afimsuave]"
 
     # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------

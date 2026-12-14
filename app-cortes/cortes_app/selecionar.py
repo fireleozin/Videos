@@ -424,8 +424,28 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
         c["forca"] = forca(c)
         c.setdefault("etiquetas", [])
         c["emojis"] = [e for e in c.get("emojis") or [] if e.get("emoji") in EMOJIS]
-        c["comentarios"] = [x for x in c.get("comentarios") or [] if str(x.get("texto", "")).strip()][:2]
+        c["comentarios"] = _comentarios_validos(c.get("comentarios"))
     return cortes
+
+
+def _comentarios_validos(lista) -> list:
+    """Comentários na tela que a IA devolveu: só dicts com texto e tempo numérico (no máximo 2). Item mal formado
+    ("tempo": null, texto vazio, string solta) é descartado aqui, em vez de quebrar o vídeo na hora de renderizar."""
+    out = []
+    for x in lista if isinstance(lista, list) else []:
+        try:
+            if not isinstance(x, dict) or not str(x.get("texto") or "").strip():
+                continue
+            tempo = x.get("tempo")
+            if isinstance(tempo, bool) or not isinstance(tempo, (int, float, str)):
+                continue
+            tempo = float(tempo)
+            if tempo != tempo or abs(tempo) == float("inf"):
+                continue
+            out.append(dict(x, tempo=tempo))
+        except (TypeError, ValueError):
+            continue
+    return out[:2]
 
 
 def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:

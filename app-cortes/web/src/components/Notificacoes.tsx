@@ -65,7 +65,7 @@ export function Notificacoes() {
     <div ref={caixa} className="relative">
       <button type="button" onClick={alternar} aria-expanded={aberto} aria-haspopup="dialog"
         aria-label={naoLidas ? `Novidades: ${naoLidas} não lidas` : 'Novidades'}
-        className={cx('relative flex h-9 w-9 items-center justify-center rounded-full border border-linha bg-painel text-texto2 transition-colors hover:border-linha2 hover:text-texto',
+        className={cx('relative flex h-8 w-8 items-center justify-center rounded-full border border-linha bg-painel text-texto2 transition-colors hover:border-linha2 hover:text-texto',
           aberto && 'border-linha2 text-texto')}>
         <Bell className={cx('h-[17px] w-[17px]', pulsar && 'animate-sino motion-reduce:animate-none text-primario-claro')} />
         {naoLidas > 0 && (
@@ -76,7 +76,7 @@ export function Notificacoes() {
       </button>
       {aberto && (
         <div role="dialog" aria-label="Novidades"
-          className="absolute right-0 top-11 z-50 w-[360px] animate-entra overflow-hidden rounded-2xl border border-linha2 bg-painel shadow-flutua">
+          className="absolute right-0 top-10 z-50 w-[360px] animate-entra overflow-hidden rounded-2xl border border-linha2 bg-painel shadow-flutua">
           <div className="flex items-center justify-between border-b border-linha px-4 py-3">
             <span className="text-[14px] font-semibold">Novidades</span>
             <span className="text-[12px] text-texto3">etapas dos lotes e downloads</span>
