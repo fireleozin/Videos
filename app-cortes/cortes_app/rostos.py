@@ -1,4 +1,5 @@
 """Detecção de rostos para enquadramento automático e desfoque de passageiros."""
+import re
 import subprocess
 from pathlib import Path
 
@@ -46,12 +47,45 @@ def _vigia(proc, dur: float, nome: str = "leitura de rostos"):
     return midia.Vigia([proc], parado=120.0, teto=120.0 + 20.0 * max(float(dur or 0.0), 0.0), nome=nome)
 
 
-def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int):
-    """Gera (t, quadro BGR) do trecho, já girado como aparece na tela."""
+# troca de plano (corte de câmera) pelo scdet do FFmpeg: mudança de 0 a 100 entre quadros seguidos, medida numa
+# cópia de 320 px de largura (rápido e sem se enganar com o tremido). 10 = troca de câmera de verdade; a estrada
+# passando na janela fica bem abaixo disso. Ideia do Serial ClipPRO (MIT, ver TERCEIROS.md).
+LIMIAR_TROCA = 10
+LARG_TROCA = 320
+_RE_TROCA = re.compile(r"lavfi\.scd\.time:\s*(-?[\d.]+)")
+
+
+def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int, pre: str = "",
+             trocas: list | None = None):
+    """Gera (t, quadro BGR) do trecho, já girado como aparece na tela. pre: filtros antes de tudo (HDR -> SDR).
+    trocas: lista que recebe, na MESMA leitura (sem decodificar duas vezes), os instantes (relativos) de troca de
+    plano medidos em todos os quadros do trecho (não só nos amostrados)."""
+    if trocas is None:
+        args = ["-vf", f"{pre}fps={fps},scale={largura}:{altura},format=bgr24"]
+        nivel, err = "error", None
+    else:
+        args = ["-filter_complex", f"[0:v]{pre}split=2[sx][sy];[sx]scale={LARG_TROCA}:-2,"
+                f"scdet=threshold={LIMIAR_TROCA},nullsink;[sy]fps={fps},scale={largura}:{altura},format=bgr24[so]",
+                "-map", "[so]"]
+        nivel, err = "info", subprocess.PIPE
     proc = subprocess.Popen(
-        [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
-         "-vf", f"fps={fps},scale={largura}:{altura},format=bgr24", "-f", "rawvideo", "-"],
-        stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        [midia.FFMPEG, "-v", nivel, "-nostats", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL
+        + ["-i", caminho] + args + ["-an", "-f", "rawvideo", "-"],
+        stdout=subprocess.PIPE, stderr=err, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    leitor = None
+    if trocas is not None:           # o stderr precisa ser esvaziado em paralelo (senão o ffmpeg trava no buffer)
+        import threading
+
+        def _ler_err():
+            try:
+                for ln in iter(proc.stderr.readline, b""):
+                    m = _RE_TROCA.search(ln.decode("utf-8", "replace"))
+                    if m:
+                        trocas.append(float(m.group(1)))
+            except Exception:  # noqa: BLE001
+                pass
+        leitor = threading.Thread(target=_ler_err, daemon=True)
+        leitor.start()
     vigia = _vigia(proc, dur)
     tam = largura * altura * 3
     i = 0
@@ -68,11 +102,15 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
         if proc.poll() is None:      # leitura interrompida no meio: não deixa o ffmpeg pendurado
             proc.kill()
         proc.wait()
+        if leitor is not None:
+            leitor.join(timeout=5)
 
 
 class Amostras(list):
-    """Lista [(t, rostos)] como antes, com .luma = [(t, média, desvio, fração escura)] do brilho a cada 0,1 s."""
+    """Lista [(t, rostos)] como antes, com .luma = [(t, média, desvio, fração escura)] do brilho a cada 0,1 s
+    e .trocas = instantes (relativos) de troca de plano (None = não medido)."""
     luma: list = []
+    trocas: list | None = None
 
 
 def _brilho(img: np.ndarray) -> tuple:
@@ -86,7 +124,17 @@ def amostrar(caminho: str, inicio: float, fim: float, inf: midia.InfoVideo, fps:
     alt = int(round(LARG_ANALISE * inf.altura / inf.largura / 2) * 2)
     out = Amostras()
     out.luma = []
-    for k, (t, g) in enumerate(_quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt)):
+    trocas = []
+    try:
+        quadros = list(_quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt, midia.filtro_sdr(inf),
+                                trocas))
+        out.trocas = sorted(t for t in trocas if 0 < t < fim - inicio)
+    except Exception:  # noqa: BLE001  (a medição das trocas é um extra: sem ela, a leitura simples de antes)
+        quadros, out.trocas = None, None
+    if not quadros:
+        quadros = _quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt, midia.filtro_sdr(inf))
+        out.trocas = None
+    for k, (t, g) in enumerate(quadros):
         out.luma.append((t, *_brilho(g)))
         if k % 2:
             continue
