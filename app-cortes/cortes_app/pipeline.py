@@ -940,7 +940,10 @@ def recalcular(lote: str, plano: dict) -> dict:
     trs = {}
     for v in dados["videos"]:
         try:
-            trs[v["id"]] = transcrever.transcrever(v["caminho"], cfg)   # vem do cache
+            # só o cache: salvar a revisão nunca pode rodar o Whisper dentro do pedido (minutos com a tela parada)
+            t = transcrever.em_cache(v["caminho"], cfg)
+            if t:
+                trs[v["id"]] = t
         except Exception:
             pass
     atual = ler(lote, "plano.json") or {}
