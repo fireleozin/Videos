@@ -488,9 +488,16 @@ export default function Estudio() {
                 <p className="mt-2.5 text-[12px] leading-[18px] text-texto3">O app junta sozinho as partes de uma mesma gravação (GH01…, GH02…). Se a pasta for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.</p>
 
                 <button type="button" onClick={() => setOutrasAbertas(!outrasVisiveis)} aria-expanded={outrasVisiveis}
-                  className="-ml-2 mb-1 mt-5 flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
-                  <ChevronDown className={cx('h-4 w-4 transition-transform', outrasVisiveis && 'rotate-180')} />Outras origens
-                  {!outrasVisiveis && <span className="font-normal text-texto3">· arrastar arquivos, links ou colar o caminho</span>}
+                  onDragEnter={() => { if (!outrasVisiveis) setOutrasAbertas(true) }}
+                  className={cx('mb-2 mt-5 flex min-h-11 w-full items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors',
+                    outrasVisiveis ? 'border-linha2 bg-painel2/60' : 'border-contorno bg-painel2 hover:border-primario-borda hover:bg-painel3')}>
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-painel3 text-primario-claro"><IconeUpload className="h-4 w-4" /></span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[14px] font-semibold text-texto">Outras origens</span>
+                    <span className="block text-[13px] leading-5 text-texto2">Arrastar vídeos, colar links ou o caminho de uma pasta (ex.: a pasta dos downloads)</span>
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-texto2">{outrasVisiveis ? 'Recolher' : 'Abrir'}
+                    <ChevronDown className={cx('h-4 w-4 transition-transform', outrasVisiveis && 'rotate-180')} /></span>
                 </button>
                 {outrasVisiveis && <>
                 <div
