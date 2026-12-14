@@ -408,8 +408,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
           </p>
           {poucosFortes ? (
             // o aviso aconselha gerar só os fortes: essa vira a ação principal; gerar todos fica como alternativa
-            <span className="flex shrink-0 items-center gap-2">
-              <Botao tam="lg" disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando} onClick={() => gerar()}
+            <span className="flex shrink-0 items-center gap-4">
+              <Botao tam="lg" variante="fantasma" disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando} onClick={() => gerar()}
                 title="Gera todos os cortes marcados, inclusive os fracos">
                 {rotuloRender ? rotuloRender(aprovados.length) : `Gerar os ${aprovados.length}`}
               </Botao>

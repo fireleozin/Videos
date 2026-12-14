@@ -287,7 +287,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
               {trocarPor && aoTrocar ? (
                 <div ref={refTroca} className="relative" onClick={parar}>
-                  <Botao tam="sm" variante="suave" icone={Replace} aria-expanded={trocando}
+                  <Botao tam="sm" variante="secundario" icone={Replace} aria-expanded={trocando}
                     onClick={(e) => {
                       // o menu vai para o <body> (acima do rodapé fixo) e abre para cima quando falta espaço embaixo
                       const r = e.currentTarget.getBoundingClientRect()
@@ -295,7 +295,7 @@ export const CartaoCorte = memo(function CartaoCorte({
                       const baixo = window.innerHeight - r.bottom
                       setPosMenu(baixo < alturaMenu + 90 ? { left: r.left, bottom: window.innerHeight - r.top + 6 } : { left: r.left, top: r.bottom + 6 })
                       setTrocando((t) => !t)
-                    }}>Usar no lugar de…</Botao>
+                    }}>Usar no lugar de um corte…</Botao>
                   {trocando && posMenu && createPortal(
                     <div className="fixed z-[55] w-[320px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua" role="menu"
                       style={posMenu} onMouseDown={(e) => e.nativeEvent.stopPropagation()}>
