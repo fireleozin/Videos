@@ -356,3 +356,226 @@ function CartaoDisco() {
     </Cartao>
   )
 }
+
+// ------------------------------------------------------------------ previsão do tempo (Open-Meteo, pelo app)
+const ICONES_CLIMA: Record<IconeClima, LucideIcon> = {
+  sol: Sun, lua: Moon, 'sol-nuvem': CloudSun, 'lua-nuvem': CloudMoon, nuvem: Cloud, neblina: CloudFog, garoa: CloudDrizzle,
+  chuva: CloudRain, 'chuva-forte': CloudRainWind, neve: CloudSnow, trovoada: CloudLightning, granizo: CloudHail,
+}
+const iconeClima = (i?: string | null): LucideIcon => ICONES_CLIMA[i as IconeClima] ?? Cloud
+
+/** Horários de pico de corrida (hora de início inclusa, fim não): 6–9 h e 17–20 h. */
+const PICOS = [{ de: 6, ate: 9 }, { de: 17, ate: 20 }]
+const ehPico = (h: number) => PICOS.some((p) => h >= p.de && h < p.ate)
+/** Chuva que muda o dia de quem roda: chance alta com chuva de verdade, ou muita chuva. Garoa (pouco mm) não conta. */
+const chuvaQueConta = (x: HoraClima) => (x.mm ?? 0) >= 2 || ((x.chance ?? 0) >= 60 && (x.mm ?? 0) >= 0.5)
+const graus = (t: number | null | undefined) => (t == null ? '–' : `${Math.round(t) || 0}°`)
+const milimetros = (mm: number) => `${mm.toFixed(mm >= 10 ? 0 : 1).replace('.', ',')} mm`
+
+interface ChuvaJanela { de: number; ate: number; forte: boolean }
+/** Horas de chuva que conta numa janela de pico (a partir de `desde`, para não falar de hora que já passou). */
+function chuvaNaJanela(horas: HoraClima[], dia: 'hoje' | 'amanha', de: number, ate: number, desde = 0): ChuvaJanela | null {
+  const hs = horas.filter((x) => x.dia === dia && x.hora >= Math.max(de, desde) && x.hora < ate && chuvaQueConta(x)).sort((a, b) => a.hora - b.hora)
+  if (!hs.length) return null
+  return { de: hs[0].hora, ate: hs[hs.length - 1].hora + 1, forte: hs.some((x) => (x.mm ?? 0) >= 2) }
+}
+const fraseChuva = (j: ChuvaJanela, amanha = false) =>
+  `${j.forte ? 'Chuva forte' : 'Chuva'} prevista ${amanha ? 'amanhã ' : ''}${j.de}h–${j.ate}h: horário bom para rodar (costuma ter dinâmica)`
+
+const LINK_CIDADE = '/configuracoes?aba=canal#clima'
+
+function CabecalhoClima({ titulo, extra }: { titulo: string; extra?: React.ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"><Umbrella className="h-4 w-4 shrink-0 text-texto3" /><span className="truncate">{titulo}</span></h2>
+      {extra}
+    </div>
+  )
+}
+
+function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
+  { clima?: Clima; erro: string | null; carregando: boolean; tentar: () => void; agora: Hora; fuso: string; offset: number | null }) {
+  const nav = useNavigate()
+  const noite = agora.hora >= 18
+  const [escolhido, setEscolhido] = useState<'hoje' | 'amanha' | null>(null)
+  const dia = escolhido ?? (noite ? 'amanha' : 'hoje')
+
+  if (!clima && carregando) {
+    return (
+      <Cartao className="p-5" aria-busy="true">
+        <CabecalhoClima titulo="Tempo" />
+        <div className="mt-4 flex items-center gap-3"><Esqueleto className="h-10 w-20" /><Esqueleto className="h-9 w-9 rounded-full" /></div>
+        <Esqueleto className="mt-4 h-12 w-full" />
+        <Esqueleto className="mt-4 h-16 w-full" />
+      </Cartao>
+    )
+  }
+  if (!clima) {
+    return (
+      <Cartao className="p-5">
+        <CabecalhoClima titulo="Tempo" />
+        <ErroCarregar compacto className="mt-3" titulo="Sem previsão do tempo" erro={erro} tentar={tentar} />
+      </Cartao>
+    )
+  }
+  if (!clima.cidade) {
+    return (
+      <Cartao className="p-5">
+        <CabecalhoClima titulo="Previsão do tempo" />
+        <p className="mt-2 text-[13px] leading-5 text-texto2">Escolha a cidade onde você roda para ver a chance de chuva hora a hora, com os horários de pico de corrida.</p>
+        <Botao tam="sm" className="mt-3" icone={MapPin} onClick={() => nav(LINK_CIDADE)}>Escolher cidade</Botao>
+      </Cartao>
+    )
+  }
+
+  const horas = Array.isArray(clima.horas) ? clima.horas : []
+  const dias = Array.isArray(clima.dias) ? clima.dias : []
+  const hojeDia = dias[0]
+  const atual = clima.atual
+  const IconeAtual = iconeClima(atual?.icone)
+  const quando = clima.atualizado_em ? horaNoFuso(clima.atualizado_em * 1000, fuso, offset).hhmm : null
+  // frase útil só com chuva que conta num pico que ainda não passou
+  const frases = PICOS.map((p) => chuvaNaJanela(horas, 'hoje', p.de, p.ate, agora.hora)).filter((j): j is ChuvaJanela => !!j).map((j) => fraseChuva(j))
+  // à noite: amanhã cedo é quando ele decide se acorda cedo
+  const cedo = horas.filter((x) => x.dia === 'amanha' && x.hora >= 6 && x.hora < 9)
+  const chuvaCedo = chuvaNaJanela(horas, 'amanha', 6, 9)
+
+  return (
+    <Cartao className="p-5">
+      <CabecalhoClima titulo={`Tempo em ${clima.cidade.nome}`} />
+      <div className="mt-1 flex min-h-[22px] items-center">
+        {clima.desatualizado
+          ? <Selo cor="amarelo" icone={WifiOff} titulo="O app tenta de novo sozinho">sem internet: previsão das {quando ?? '–'}</Selo>
+          : <span className="text-[12px] text-texto3">{quando ? `atualizado às ${quando}` : 'Open-Meteo'}{clima.cidade.admin1 ? ` · ${clima.cidade.admin1}` : ''}</span>}
+      </div>
+
+      {/* agora */}
+      {atual ? (
+        <div className="mt-3 flex items-center gap-3">
+          <span className="num font-placa text-[44px] font-bold leading-none text-texto">{graus(atual.temperatura)}</span>
+          <IconeAtual className="h-9 w-9 shrink-0 text-texto2" strokeWidth={1.75} aria-hidden />
+          <span className="min-w-0">
+            <span className="block text-[14px] font-medium leading-5 text-texto">{atual.descricao}</span>
+            {hojeDia && <span className="num block text-[12px] leading-4 text-texto3">máx {graus(hojeDia.max)} · mín {graus(hojeDia.min)}</span>}
+          </span>
+        </div>
+      ) : (
+        <p className="mt-3 text-[13px] text-texto2">Sem a temperatura de agora.</p>
+      )}
+
+      {frases.length > 0 && (
+        <div className="mt-3 flex gap-2.5 rounded-xl border border-info/25 bg-info/[0.06] px-3 py-2.5">
+          <CloudRain className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+          <div className="space-y-1 text-[13px] leading-5 text-texto">{frases.map((f) => <p key={f}>{f}</p>)}</div>
+        </div>
+      )}
+
+      {noite && cedo.length > 0 && <AmanhaCedo horas={cedo} chuva={chuvaCedo} />}
+
+      {/* chuva hora a hora */}
+      <div className="mt-4 border-t border-linha pt-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[13px] font-semibold text-texto">Chuva hora a hora</h3>
+          <Segmentado tam="sm" valor={dia} mudar={setEscolhido} opcoes={[{ valor: 'hoje', rotulo: 'Hoje' }, { valor: 'amanha', rotulo: 'Amanhã' }]} />
+        </div>
+        <FaixaChuva horas={horas.filter((x) => x.dia === dia)} agora={dia === 'hoje' ? agora.hora : -1} dia={dia} />
+      </div>
+
+      {/* 7 dias */}
+      {dias.length > 0 && (
+        <div className="mt-4 border-t border-linha pt-3.5">
+          <h3 className="sr-only">Próximos 7 dias</h3>
+          <ul className="grid grid-cols-7 gap-0.5 text-center">
+            {dias.slice(0, 7).map((d, i) => {
+              const Icone = iconeClima(d.icone)
+              const muita = (d.chance ?? 0) >= 60
+              return (
+                <li key={d.data} title={`${d.descricao}${d.mm ? ` · ${milimetros(d.mm)}` : ''}`} className="min-w-0">
+                  <span className="block text-[12px] font-medium text-texto2">{i === 0 ? 'Hoje' : d.dia_semana}</span>
+                  <Icone className="mx-auto my-1.5 h-5 w-5 text-texto2" strokeWidth={1.75} aria-label={d.descricao} />
+                  <span className="num block font-placa text-[17px] font-semibold leading-5 text-texto">{graus(d.max)}</span>
+                  <span className="num block font-placa text-[15px] font-semibold leading-5 text-texto3">{graus(d.min)}</span>
+                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px text-[12px] leading-4', muita ? 'font-medium text-info' : 'text-texto3')}
+                    aria-label={`${d.chance ?? 0}% de chance de chuva`}>
+                    <Droplet className="h-2.5 w-2.5 shrink-0" aria-hidden />{d.chance == null ? '–' : `${d.chance}%`}
+                  </span>
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+      )}
+
+      <div className="mt-3 flex items-center justify-between gap-2 text-[12px] text-texto3">
+        <span>Dados: Open-Meteo</span>
+        <Link to={LINK_CIDADE} className="-my-1.5 -mr-2 inline-flex h-8 items-center rounded-lg px-2 font-medium text-texto2 hover:bg-painel2 hover:text-texto">Trocar cidade</Link>
+      </div>
+    </Cartao>
+  )
+}
+
+/** À noite: a previsão de amanhã das 6 às 9 h. */
+function AmanhaCedo({ horas, chuva }: { horas: HoraClima[]; chuva: ChuvaJanela | null }) {
+  const temps = horas.map((x) => x.temperatura).filter((t): t is number => t != null)
+  const chance = Math.max(0, ...horas.map((x) => x.chance ?? 0))
+  const mm = horas.reduce((s, x) => s + (x.mm ?? 0), 0)
+  const pior = [...horas].sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0))[0]
+  const Icone = iconeClima(pior?.icone)
+  return (
+    <div className="mt-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3">
+      <div className="flex items-center gap-2 text-[13px] font-semibold text-texto"><AlarmClock className="h-4 w-4 text-texto2" aria-hidden />Amanhã cedo · 6–9 h</div>
+      <div className="mt-1.5 flex items-center gap-2.5">
+        <Icone className="h-6 w-6 shrink-0 text-texto2" strokeWidth={1.75} aria-hidden />
+        {temps.length > 0 && <span className="num font-placa text-[22px] font-semibold leading-none">{graus(Math.min(...temps))}–{graus(Math.max(...temps))}</span>}
+        <span className={cx('num inline-flex items-center gap-1 text-[13px]', chuva ? 'font-medium text-info' : 'text-texto2')}>
+          <Droplet className="h-3.5 w-3.5" aria-hidden />{chance}%{mm >= 0.1 ? ` · ${milimetros(mm)}` : ''}
+        </span>
+      </div>
+      <p className="mt-1.5 text-[13px] leading-5 text-texto2">{chuva ? fraseChuva(chuva, true) : 'Sem chuva prevista nesse horário.'}</p>
+    </div>
+  )
+}
+
+/** Barras da chance de chuva por hora; os picos de corrida ficam marcados em cima e com fundo mais claro. */
+function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; dia: 'hoje' | 'amanha' }) {
+  const porHora = new Map(horas.map((x) => [x.hora, x]))
+  if (!horas.length) return <p className="mt-3 text-[13px] text-texto2">Sem a previsão por hora {dia === 'hoje' ? 'de hoje' : 'de amanhã'}.</p>
+  const maior = [...horas].sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0) || (b.mm ?? 0) - (a.mm ?? 0))[0]
+  const mmDia = horas.reduce((s, x) => s + (x.mm ?? 0), 0)
+  const resumo = maior && (maior.chance ?? 0) > 0
+    ? `Maior chance: ${maior.chance}% às ${maior.hora}h${mmDia >= 0.1 ? ` · ${milimetros(mmDia)} no dia` : ''}`
+    : 'Sem chuva prevista'
+  const ROTULOS = [0, 6, 9, 12, 17, 20]
+  return (
+    <div className="mt-3">
+      {/* marcação dos picos */}
+      <div className="relative h-4" aria-hidden>
+        {PICOS.map((p) => (
+          <span key={p.de} className="absolute top-0 flex h-4 items-start justify-center border-t-2 border-texto3/70 text-[12px] leading-[14px] text-texto2"
+            style={{ left: `${(p.de / 24) * 100}%`, width: `${((p.ate - p.de) / 24) * 100}%` }}>pico</span>
+        ))}
+      </div>
+      <div role="img" aria-label={`Chance de chuva ${dia === 'hoje' ? 'hoje' : 'amanhã'}, hora a hora. ${resumo}.`} className="flex h-12 items-stretch gap-[2px]">
+        {Array.from({ length: 24 }, (_, h) => {
+          const x = porHora.get(h)
+          const chance = x?.chance ?? 0
+          const passou = agora >= 0 && h < agora
+          const cor = x && chuvaQueConta(x) ? 'bg-info' : chance >= 30 ? 'bg-info/50' : 'bg-texto3/40'
+          return (
+            <div key={h} title={x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}
+              className={cx('relative flex flex-1 items-end overflow-hidden rounded-[3px]', ehPico(h) ? 'bg-painel3' : 'bg-painel2',
+                passou && 'opacity-40', h === agora && 'ring-1 ring-texto2')}>
+              <div className={cx('w-full rounded-[2px]', cor)} style={{ height: `${Math.max(6, chance)}%` }} />
+            </div>
+          )
+        })}
+      </div>
+      <div className="relative mt-1 h-4" aria-hidden>
+        {ROTULOS.map((h) => (
+          <span key={h} className="num absolute top-0 -translate-x-1/2 text-[12px] leading-4 text-texto3" style={{ left: `${((h + 0.5) / 24) * 100}%` }}>{h}h</span>
+        ))}
+      </div>
+      <p className="mt-2 text-[12px] leading-4 text-texto2">{resumo}</p>
+    </div>
+  )
+}
