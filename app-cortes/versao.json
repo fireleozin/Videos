@@ -1,17 +1,14 @@
 {
-  "versao": "1.3.0",
-  "commit": "3e1383d9a35fef482d061cce2ffbf50debb8a6ac",
-  "data": "2026-12-14",
+  "versao": "1.3.1",
+  "commit": "c182344a02cdfe82744052354c3f023194e944a2",
+  "data": "2026-12-13",
   "novidades": [
-    "O app agora abre na tela Hoje: o que postar em cada horário, o que está rodando e o espaço no disco",
-    "Nomes novos: \"Lotes\" virou Meus lotes e \"Aparência\" virou Estilo dos vídeos",
-    "Nome e @ do canal ficam só em Configurações › Canal (que agora tem 4 abas); o nome que estava no Estilo passa para lá sozinho",
-    "Comentários na tela (frases curtas de narrador, com o Claude), legenda Ênfase e pop-up em cartão novo",
-    "GoPro em 4K é recortada em pé seguindo o rosto; o corte termina na pausa (sem cortar risada) e a legenda desvia dos olhos",
-    "Nova tela Memes: biblioteca de sons e vídeos de reação para baixar e aprovar (em breve entram sozinhos nos cortes)",
-    "Revisão dos cortes mais enxuta, um botão principal por tela e aviso claro quando o app está fechado",
-    "Referências: se a lista não carregar, aparece o aviso com \"Tentar de novo\" (antes ficava em branco)",
-    "Mais robusto: transcrição mais limpa, lote não para por um corte com erro, ffmpeg travado é detectado",
-    "\"Cor por quem fala\" está em teste e vem desligada"
+    "Tela Hoje: relógio e previsão do tempo da sua cidade, com chuva hora a hora e os horários de pico de corrida (escolha a cidade em Configurações › Sistema)",
+    "À noite, a Hoje mostra a previsão de amanhã cedo (6–9 h), para decidir se vale rodar cedo",
+    "O Estúdio lembra os vídeos escolhidos quando você troca de tela, e tem o botão \"Adicionar downloads recentes\"",
+    "\"Outras origens\" (arrastar vídeos, links ou caminho) agora fica bem visível",
+    "Poucos cortes fortes? O lote avisa e oferece gerar só os fortes, completar com reservas ou juntar outro vídeo",
+    "O motivo do revisor aparece direto no cartão do corte",
+    "Corte que falhou ao gerar mostra o motivo e o botão \"Tentar de novo só este corte\"; o lote fica \"Pronto com falhas\""
   ]
 }
