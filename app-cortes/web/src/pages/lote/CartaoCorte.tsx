@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, ChevronDown, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  AlertTriangle, ChevronDown, ShieldAlert, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
   Timer, Trash2, Wand2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
@@ -167,6 +167,10 @@ export function motivoCurto(t: string, max = 110) {
 
 /** Como a interface chama um corte: pelo horário de postagem (o id interno não diz nada à usuária). */
 export const rotuloCorte = (c: Corte, n: number) => c.horario || `Corte ${n}`
+
+export const TEXTO_CONSENTIMENTO = 'Envolve a vida de outra pessoa (salário etc.): só use com autorização dela.'
+/** Tira do motivo o começo "Precisa de autorização: …" (a tela já mostra o aviso próprio). */
+export const motivoSemConsentimento = (m: string) => m.replace(/^Precisa de autorização:.*?\)\.\s*/, '')
 
 const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
@@ -364,7 +368,19 @@ export const CartaoCorte = memo(function CartaoCorte({
             {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
             {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
+            {c.parte && <Selo cor="violeta" icone={Split} titulo="A mesma história continua em outro corte, postado em seguida">Parte {c.parte.n}/{c.parte.de}</Selo>}
           </div>
+          {c.exige_consentimento && (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-atencao/25 bg-atencao/[0.06] px-2.5 py-1.5 text-[13px] leading-5 text-texto">
+              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />{TEXTO_CONSENTIMENTO}
+            </p>
+          )}
+          {/* avisos do motor (começa sem ninguém na câmera, citação aproximada…): à vista, mas discretos */}
+          {!!c.avisos?.length && (
+            <ul className="mt-1 space-y-0.5" aria-label="Avisos do corte">
+              {c.avisos.map((p) => <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />{p}</li>)}
+            </ul>
+          )}
           {avisos.length > 0 && (
             <div className="mt-1.5 space-y-1.5">
               {avisos.map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
@@ -437,13 +453,10 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
             {c.fala_chave && (
               <p className="mt-2 text-[13px] leading-5 text-texto2"><span className="text-texto3">Fala principal: </span>“{c.fala_chave}”
-                {c.fala_chave_ok === false && <span className="ml-1 text-atencao">(não achei essa fala no vídeo)</span>}</p>
+                {c.fala_chave_ok === false && <span className="ml-1 text-atencao">(não achei essa fala no vídeo)</span>}
+                {c.fala_chave_ok === 'aproximada' && <span className="ml-1 text-texto3">(no vídeo está um pouco diferente)</span>}</p>
             )}
-            {!!c.avisos?.length && (
-              <ul className="mt-1.5 space-y-0.5">
-                {c.avisos.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
-              </ul>
-            )}
+
             {!!c.critica?.problemas.length && (
               <ul className="mt-1.5 space-y-0.5">
                 {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}

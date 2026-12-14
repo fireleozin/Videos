@@ -441,7 +441,11 @@ export interface Corte {
   sugerido_por?: 'claude' | 'heuristica'
   tipo_historia?: string
   fala_chave?: string
-  fala_chave_ok?: boolean | 'fora_do_trecho' | null
+  fala_chave_ok?: boolean | 'aproximada' | 'fora_do_trecho' | null
+  /** dois cortes que contam a mesma história em vídeos seguidos ("Parte 1/2") */
+  parte?: { n: number; de: number }
+  /** fala da vida privada de outra pessoa (salário, aluguel…): só com autorização dela */
+  exige_consentimento?: boolean
   avisos?: string[]
   ajustes_inicio?: string[]
   /** veio de "Mais sugestões" */
@@ -518,7 +522,8 @@ export interface PlanoCortes {
   versao?: number
   /** "Mais sugestões": outras boas ideias fora do lote (id S1, S2…) */
   sugestoes?: Corte[]
-  horas_camera?: { confiavel: boolean; ajuste_min: number; n_horas_faladas: number }
+  /** conferência do relógio da câmera com as horas ditas na fala; `aviso` quando a correção ficou desligada */
+  horas_camera?: { confiavel: boolean; ajuste_min: number; n_horas_faladas: number; aviso?: string }
 }
 
 export interface Edicao {

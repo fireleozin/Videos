@@ -571,7 +571,8 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
         caminho = _entrada_que_falhou(e)
         if caminho and not any(Path(caminho) == Path(x) or caminho.endswith(str(x)) for x in principais):
             raise _Refazer(f"Um extra do vídeo não abriu ({Path(caminho).name}: {_motivo_curto(e)}); refazendo o "
-                           f"corte sem meme, emoji, música e efeitos.", SEM_EXTRAS_CORTE, SEM_EXTRAS_CFG) from e
+                           f"corte sem meme, emoji, música e efeitos.", SEM_EXTRAS_CORTE, SEM_EXTRAS_CFG,
+                           "sem efeitos", caminho) from e
     try:
         midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
         return {"queda": None, "encoder": enc, "sem_loudnorm": False}
@@ -1209,45 +1210,53 @@ if getattr(legendas, "SELO_TAM", SELO_TAM_HORARIO) < SELO_TAM_HORARIO:
 
 def _selos_do_corte(corte: dict, info_trechos: list, desloc: float) -> list:
     """[(t_final, texto)] do campo "selos". Formatos aceitos, nesta ordem de preferência:
-    {trecho, texto} da seleção (docs/API.md: selo no começo do trecho de índice `trecho` do plano; o `t` dela é na
-    soma BRUTA dos trechos, então o render converte pelo índice), {video, tempo|inicio, texto} (tempo do vídeo de
-    origem, convertido pelo corte das pausas) ou {t, texto} (segundos do corte; somado ao cold open, que vem antes).
-    "selos_ligado": false (hora da câmera não confirmada) = nenhum selo. Item mal formado é pulado."""
+    {video, tempo, texto} da seleção (tempo do vídeo de origem, convertido pelo corte das pausas; "inicio" vale como
+    "tempo"); {trecho, texto} (selo no começo do trecho de índice `trecho` do plano: usado quando o tempo cai numa
+    pausa que saiu, e no formato da rodada 2, cujo `t` era na soma BRUTA dos trechos); {t, texto} (segundos do corte,
+    somado ao cold open, que vem antes). "selos_ligado": false (hora da câmera não confirmada) = nenhum selo."""
     out = []
     if "selos_ligado" in corte and not config._booleano(corte.get("selos_ligado"), False):
         return out
     lista = corte.get("selos")
     historia = [x for x in info_trechos if not x.get("cold")]
+
+    def pelo_tempo(vid, tempo):
+        for info in historia:
+            if info["video"] == vid and info["orig_a"] - 0.3 <= tempo < info["orig_a"] + info["d"]:
+                ints = [(x + info["orig_a"], y + info["orig_a"]) for x, y in info["ints"]]
+                r = pausas.mapear(max(tempo, ints[0][0]), ints)
+                if r is None:                    # caiu numa pausa que saiu: o próximo pedaço que ficou
+                    r = next((pausas.mapear(x, ints) for x, _ in ints if x >= tempo), None)
+                if r is not None:
+                    return info["offset"] + r
+        return None
+
+    def pelo_trecho(k):
+        infos_k = [x for x in historia if x.get("oi") is not None and x["oi"] <= k]
+        if not infos_k:
+            return None
+        alvo = max(x["oi"] for x in infos_k)       # trecho juntado com o anterior: o mais próximo antes
+        info = next(x for x in historia if x.get("oi") == alvo)
+        return info["offset"] + (info["trans"][1] if info.get("trans") else 0.0) + 0.2
+
     for it in lista if isinstance(lista, list) else []:
         try:
             texto = legendas.texto_tela(it.get("texto"))[:32].strip()
             if not texto:
                 continue
-            k = it.get("trecho")
-            if k is not None and not isinstance(k, bool) and historia:
-                k = int(k)
-                # o primeiro plano desse trecho; trecho juntado com o anterior (sobreposição): o mais próximo antes
-                infos_k = [x for x in historia if x.get("oi") is not None and x["oi"] <= k]
-                if infos_k:
-                    alvo = max(x["oi"] for x in infos_k)
-                    info = next(x for x in historia if x.get("oi") == alvo)
-                    t_fim = info["offset"] + (info["trans"][1] if info.get("trans") else 0.0)
-                    out.append((round(t_fim + 0.2, 3), texto))
-                continue
+            tf = None
             tempo = it.get("tempo") if it.get("tempo") is not None else it.get("inicio")
             if it.get("video") is not None and tempo is not None:
-                tempo = float(tempo)
-                for info in historia:
-                    if info["video"] == it["video"] and info["orig_a"] - 1e-3 <= tempo < info["orig_a"] + info["d"]:
-                        r = pausas.mapear(max(tempo, info["orig_a"]),
-                                          [(x + info["orig_a"], y + info["orig_a"]) for x, y in info["ints"]])
-                        if r is not None:
-                            out.append((info["offset"] + r, texto))
-                        break
-            elif it.get("t") is not None:
+                tf = pelo_tempo(it["video"], float(tempo))
+            k = it.get("trecho")
+            if tf is None and k is not None and not isinstance(k, bool):
+                tf = pelo_trecho(int(k))
+            if tf is None and it.get("t") is not None and it.get("video") is None:
                 t = float(it["t"])
                 if math.isfinite(t) and t >= 0:
-                    out.append((t + desloc, texto))
+                    tf = t + desloc
+            if tf is not None and math.isfinite(tf):
+                out.append((round(tf, 3), texto))
         except (TypeError, ValueError, AttributeError, KeyError, StopIteration):
             continue
     return out
@@ -1629,9 +1638,62 @@ class _Refazer(Exception):
     """O corte precisa ser refeito sem algum extra (meme descartado depois de a pausa dele entrar no vídeo; entrada
     opcional estragada: meme, emoji, música, efeito sonoro, imagem da tela final)."""
 
-    def __init__(self, motivo: str, corte: dict, cfg: dict):
+    def __init__(self, motivo: str, corte: dict, cfg: dict, rotulo: str = "sem efeitos", caminho: str | None = None):
         super().__init__(motivo)
         self.motivo, self.corte, self.cfg = motivo, corte, cfg
+        self.rotulo = rotulo          # vai para a linha do relatório: "(refeito sem o meme)"
+        self.caminho = caminho        # a entrada que o FFmpeg não abriu (None = não identificada)
+
+
+def _refinar_refazer(r: "_Refazer", meme: dict | None, musica: str | None) -> "_Refazer":
+    """Tira só o que quebrou: o meme, o emoji, a música, o efeito sonoro ou a imagem da tela final. Sem saber qual
+    entrada foi, todos os extras (SEM_EXTRAS_*)."""
+    if not r.caminho:
+        return r
+    cam = Path(r.caminho)
+
+    def mesmo(x):
+        try:
+            return x is not None and (cam == Path(x) or cam.resolve() == Path(x).resolve())
+        except OSError:
+            return False
+
+    def dentro(pasta):
+        try:
+            return cam.resolve().is_relative_to(Path(pasta).resolve())
+        except (OSError, ValueError):
+            return False
+    nome = cam.name
+    if meme and mesmo(meme.get("caminho")):
+        return _Refazer(f"O meme \"{meme.get('nome') or meme.get('id')}\" não abriu ({nome}); refazendo o corte sem "
+                        f"ele (o resto fica).", {"memes_auto": False}, {}, "sem o meme", r.caminho)
+    if dentro(config.EMOJIS):
+        return _Refazer(f"Um emoji não abriu ({nome}); refazendo o corte sem emojis.", {"sem_emojis": True}, {},
+                        "sem os emojis", r.caminho)
+    if musica and mesmo(musica):
+        return _Refazer(f"A música não abriu ({nome}); refazendo o corte sem música.", {},
+                        {"musica_cortes": False, "musica_edicao": False}, "sem a música", r.caminho)
+    if dentro(config.SFX):
+        return _Refazer(f"Um efeito sonoro não abriu ({nome}); refazendo o corte sem efeitos sonoros.", {},
+                        {"sfx_cortes": False, "sfx_edicao": False}, "sem os efeitos sonoros", r.caminho)
+    if dentro(config.MARCA) or "tela" in nome.lower():
+        return _Refazer(f"A imagem da tela final não abriu ({nome}); refazendo o corte sem ela.", {},
+                        {"usar_tela_final": False}, "sem a tela final", r.caminho)
+    return r
+
+
+# amostras de rosto reaproveitadas entre as passadas de um mesmo corte (refazer sem um extra não lê o vídeo de novo)
+_CACHE_AMOSTRAS: dict | None = None
+
+
+def _amostrar(src: str, a: float, b: float, inf):
+    chave = (str(src), round(float(a), 3), round(float(b), 3))
+    if _CACHE_AMOSTRAS is not None and chave in _CACHE_AMOSTRAS:
+        return _CACHE_AMOSTRAS[chave]
+    am = rostos.amostrar(src, a, b, inf)
+    if _CACHE_AMOSTRAS is not None:
+        _CACHE_AMOSTRAS[chave] = am
+    return am
 
 
 SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True}
@@ -1644,24 +1706,35 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     """Renderiza o corte (ver _renderizar_corte). Se um extra opcional quebrar (meme estragado, emoji/música/efeito
     que o FFmpeg não abre) ou o meme for descartado depois de a pausa dele entrar no vídeo, refaz o corte sem esses
     extras (no máximo 2 vezes), com aviso no log e no relatório, em vez de perder o corte inteiro."""
-    c_uso, cfg_uso, avisos = corte, cfg, []
-    for _ in range(3):
-        try:
-            dur = _renderizar_corte(c_uso, videos, transcricoes, cfg_uso, pasta_trabalho, saida, progresso, previa)
-            break
-        except _Refazer as r:
-            _aviso(r.motivo)
-            avisos.append(r.motivo)
-            c_uso = dict(c_uso, **r.corte)
-            cfg_uso = dict(cfg_uso, **r.cfg)
-    else:
-        raise RuntimeError("Não deu para montar o corte nem sem os extras (meme, emoji, música, efeitos).")
+    global _CACHE_AMOSTRAS
+    c_uso, cfg_uso, avisos, rotulos = corte, cfg, [], []
+    t0 = time.monotonic()
+    _CACHE_AMOSTRAS = {}
+    try:
+        for _ in range(4):
+            try:
+                dur = _renderizar_corte(c_uso, videos, transcricoes, cfg_uso, pasta_trabalho, saida, progresso, previa)
+                break
+            except _Refazer as r:
+                _aviso(r.motivo)
+                avisos.append(r.motivo)
+                rotulos.append(r.rotulo)
+                c_uso = dict(c_uso, **r.corte)
+                cfg_uso = dict(cfg_uso, **r.cfg)
+        else:
+            raise RuntimeError("Não deu para montar o corte nem sem os extras (meme, emoji, música, efeitos).")
+    finally:
+        _CACHE_AMOSTRAS = None
     if c_uso is not corte:      # os resultados voltam para o corte original (a pipeline lê dele)
         for k in ("arquivo_gerado", "modos_usados", "inicios_trechos", "efeitos_usados", "relatorio_render"):
             if k in c_uso:
                 corte[k] = c_uso[k]
-        if isinstance(corte.get("relatorio_render"), dict):
-            corte["relatorio_render"]["avisos"] = avisos
+        rel = corte.get("relatorio_render")
+        if isinstance(rel, dict):
+            rel["avisos"] = avisos
+            rel["refeito"] = list(dict.fromkeys(rotulos))
+            rel["segundos"] = round(time.monotonic() - t0, 1)      # as passadas descartadas contam
+            rel["linha"] = _linha_relatorio(rel) + f" (refeito {', '.join(rel['refeito'])})"
     return dur
 
 
@@ -1868,13 +1941,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             # trecho dividido para o meme congelado: o layout é decidido no trecho INTEIRO (as duas partes são o
             # mesmo plano) e cada parte usa a sua fatia das amostras
             b_todo = min(float(t.get("_fim_todo") or b), inf.duracao or float("inf"))
-            todas = rostos.amostrar(src, a, b_todo, inf)
+            todas = _amostrar(src, a, b_todo, inf)
             modo, todas = _modo_do_plano(inf, todas, modo)
             amostras = _fatiar_amostras(todas, 0.0, d)
             seg = trechos[i + 1]
             seg["_amostras"], seg["_modo"] = _fatiar_amostras(todas, d, b_todo - a), modo
         else:
-            amostras = rostos.amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
+            amostras = _amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
             planos_tr = None
             if modo in ("auto", "rosto", "duplo") and amostras:
                 try:
@@ -2195,7 +2268,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             if plano_meme.get("congela") or plano_meme.get("usado"):
                 # a pausa (ou o congelamento) do meme já está no vídeo: sem ele seria ~1 s vazio. Refaz sem meme.
                 raise _Refazer(f"Meme automático descartado ({motivo_meme}); refazendo o corte sem ele.",
-                               {"memes_auto": False}, {})
+                               {"memes_auto": False}, {}, "sem o meme")
             _aviso(f"Meme automático descartado ({motivo_meme}).")
             meme_t, meme = None, None
         else:
@@ -2460,7 +2533,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     principais = {str(x["src"]) for x in info_trechos} | {str(x["src_orig"]) for x in info_trechos}
     principais |= {str(Path(entradas[k + 1])) for k, x in enumerate(entradas[:-1])
                    if x == "-i" and str(entradas[k + 1]).endswith(".mkv") and Path(entradas[k + 1]).parent == pasta_trabalho.resolve()}
-    res_exec = _executar(args, pasta_trabalho, enc, final_total, principais)
+    try:
+        res_exec = _executar(args, pasta_trabalho, enc, final_total, principais)
+    except _Refazer as r:      # tira só o extra que quebrou (o meme, a música...), não todos
+        raise _refinar_refazer(r, meme if meme_t is not None else None, mist.musica[0] if mist.musica else None)
     if res_exec.get("queda"):
         prog(0.85, f"A placa de vídeo falhou ({res_exec['queda']}): vídeo montado no processador")
     etapas["render"] = round(time.monotonic() - t_etapa, 1)

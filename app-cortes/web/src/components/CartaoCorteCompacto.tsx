@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, Plus, Replace } from 'lucide-react'
+import { Play, Plus, Replace, ShieldAlert, Split } from 'lucide-react'
 import type { Corte } from '../api/types'
 import { cx, duracaoLonga } from '../lib/formato'
 import { useFora } from '../lib/hooks'
@@ -38,7 +38,15 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
       <div className="flex items-start gap-2.5">
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14px] font-medium leading-5 text-texto" title={c.titulo_gancho}>{c.titulo_gancho}</span>
-          <span className="num block truncate text-[12px] leading-[18px] text-texto3" title={motivo}>{duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}</span>
+          <span className="num block truncate text-[12px] leading-[18px] text-texto3" title={motivo}>
+            {c.parte && <span className="mr-1 inline-flex items-center gap-0.5 font-medium text-info"><Split className="h-3 w-3" aria-hidden />Parte {c.parte.n}/{c.parte.de} ·</span>}
+            {duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}
+          </span>
+          {c.exige_consentimento && (
+            <span className="mt-1 flex items-start gap-1.5 text-[12px] font-medium leading-[18px] text-atencao">
+              <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />Envolve a vida de outra pessoa (salário etc.): só use com autorização dela.
+            </span>
+          )}
         </span>
         <NotaPalavra nota={c.forca} className="shrink-0" />
       </div>

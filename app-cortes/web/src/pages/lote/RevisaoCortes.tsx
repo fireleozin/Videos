@@ -15,7 +15,7 @@ import type { PadroesAuto } from './automacao'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
-import { CartaoCorte, ehForte, motivoCurto, rotuloCorte } from './CartaoCorte'
+import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import type { usePlano } from './usePlano'
@@ -183,6 +183,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
   /** Traz uma das "Outras ideias" para o lote (id novo), no lugar de um corte ou a mais, e redistribui os horários. */
   async function usarSugestao(sid: string, alvoId?: string) {
+    const ideia = sugestoes.find((x) => x.id === sid)
+    if (ideia?.exige_consentimento && !(await confirmar({
+      titulo: 'A pessoa autorizou?',
+      texto: 'Este trecho fala da vida de outra pessoa (salário, aposentadoria, aluguel…). Só use se ela deixou; sem a autorização, deixe esta ideia de fora.',
+      confirmar: 'Ela autorizou, usar',
+    }))) return
     edit.mudar((p) => {
       if (p.modo !== 'cortes') return p
       const s = p.sugestoes?.find((x) => x.id === sid)
@@ -419,6 +425,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               )}
             </Aviso>
           )}
+          {plano.horas_camera?.aviso && (
+            <p className="mb-3 flex items-start gap-2 rounded-lg border border-linha bg-painel2/50 px-3 py-2 text-[13px] leading-5 text-texto2" role="note">
+              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />
+              <span><span className="font-medium text-texto">Horário dos selos desligado.</span> {plano.horas_camera.aviso}</span>
+            </p>
+          )}
           {algumaAutomacao && (
             <Dica id="revisao-o-que-o-app-fez" className="mb-3">
               Cada corte mostra numa linha o que o app fez sozinho (repetições tiradas, bipes, enfeites). Clique em “Ver e desfazer” para conferir e mudar.
@@ -450,7 +462,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <ParteExtras titulo="Outras ideias" descricao="ainda sem prévia; ganham uma ao entrar no lote" itens={sugestoes} render={(c) => (
               <CartaoCorteCompacto key={c.id} c={c} selecionado={c.id === selecionado}
                 miniatura={c.trechos[0] ? (urlMiniatura(lote.id, c.trechos[0].video, c.trechos[0].inicio + 1) ?? lote.videos.find((v) => v.id === c.trechos[0].video)?.miniatura_url) : null}
-                motivo={motivoCurto(c.motivo || '', 90)}
+                motivo={motivoCurto(c.exige_consentimento ? motivoSemConsentimento(c.motivo || '') : c.motivo || '', 90)}
                 aoPrevia={() => { setSelecionado(c.id); if (c.trechos[0]) tocar(c.trechos[0].video, c.trechos[0].inicio, c.trechos[0].fim) }}
                 trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))} aoTrocar={(alvo) => usarSugestao(c.id, alvo)}
                 aoAdicionar={() => usarSugestao(c.id)} ocupado={reagendando} />

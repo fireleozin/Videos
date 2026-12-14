@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Images, Layers, PartyPopper, ShieldCheck, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
+import { ArrowRight, Captions, Images, Layers, PartyPopper, ShieldCheck, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -31,6 +31,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Além dos 5 cortes, até 15 ideias com nota e motivo no fim da revisão. Use no lugar de um corte ou adicione.' },
   { icone: Target, titulo: 'Série do canal e meta do ano', onde: '/configuracoes?aba=canal#serie',
     texto: 'Selo “DIA 12 · META 30K” no vídeo (desligado até você ligar) e “Quanto você fez hoje?” na tela Hoje.' },
+  { icone: Captions, titulo: 'Legenda nova no canal do Danilo: Revelar', onde: '/aparencia?aba=legenda',
+    texto: 'O canal do Danilo passa a usar a legenda “Revelar”. Se você já tinha escolhido outro estilo, ele continua; para mudar, escolha em Estilo dos vídeos › Legenda.' },
   { icone: Type, titulo: '6 jeitos de mostrar o gancho', onde: '/aparencia?aba=titulo',
     texto: 'Palavra em destaque, fita, pergunta, notícia e outros, com a prévia ao vivo.' },
   { icone: Smartphone, titulo: 'Onde os botões das redes cobrem', onde: '/aparencia?zonas=tiktok',

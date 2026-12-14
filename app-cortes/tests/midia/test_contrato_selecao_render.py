@@ -130,3 +130,15 @@ def test_contrato_formato_antigo_e_padrao(cena):
     assert "•••" in _textos(ass)
     assert len(c["efeitos_usados"]["ocultos"]) == 1
     assert c["efeitos_usados"]["cold_open"] is None            # padrão da config: desligado
+
+
+def test_selo_formato_rodada3_video_tempo(cena):
+    """Rodada 3 da seleção: selos {video, tempo, texto} (tempo do vídeo de origem, convertido pelo corte das pausas)."""
+    c = _corte(abrir_com_ligado=False, cold_open=False,
+               selos=[{"video": "V1", "tempo": 9.0, "texto": "09:12 · CORRIDA", "papel": "meio"}])
+    _, ass, _ = _render(cena, "rodada3", c)
+    linhas = [ln for ln in ass.splitlines() if ln.startswith("Dialogue:") and "09:12 · CORRIDA" in ln]
+    assert linhas
+    ini = linhas[0].split(",")[1]                    # 9 s no original; as pausas que saíram adiantam um pouco
+    h, m, seg = ini.split(":")
+    assert 7.0 <= float(seg) + 60 * int(m) <= 9.3, ini

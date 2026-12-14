@@ -1170,6 +1170,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             log(lote, f"Corte {c['id']}: {rel.get('linha', '')} | encoder={rel.get('encoder')} "
                       f"queda={rel.get('queda') or '-'} etapas={rel.get('etapas')} "
                       f"volume={rel.get('lufs')} LUFS / {rel.get('pico_dbtp')} dBTP")
+            for aviso in rel.get("avisos") or []:      # o que precisou ser refeito (meme estragado etc.)
+                log(lote, f"Corte {c['id']}: {aviso}")
         _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
 
         status(lote, "renderizando", (i + 0.95) / len(itens),

@@ -42,12 +42,12 @@ export function LegendaNova({ estilo, l, k, emoji }: { estilo: string; l: Aparen
   }
   if (estilo === 'empilhado') {
     // alinhado à esquerda (fora dos botões da direita): linha pequena, a palavra forte gigante e outra pequena
-    const peq: React.CSSProperties = { fontFamily: F.anton, fontWeight: 700, fontSize: fs * 0.62, color: '#fff', lineHeight: 1.05, textShadow: sombra, ...contorno(4) }
+    const peq: React.CSSProperties = { fontFamily: F.anton, fontWeight: 700, fontSize: fs * 0.8, color: '#fff', lineHeight: 1.05, textShadow: sombra, ...contorno(4) }
     return (
       <div className="absolute flex flex-col items-start" style={{ ...pos, left: `${(100 / 1080) * 100}%` }}>
         {emojiEm(0.8)}
         <span style={peq}>EU NUNCA TINHA</span>
-        <span style={{ ...peq, fontSize: fs * 1.55, color: AMARELO, lineHeight: 0.95, ...contorno(7) }}>VISTO</span>
+        <span style={{ ...peq, fontSize: fs * 3, color: AMARELO, lineHeight: 0.95, ...contorno(7) }}>VISTO</span>
         <span style={peq}>UMA CORRIDA DESSAS</span>
       </div>
     )

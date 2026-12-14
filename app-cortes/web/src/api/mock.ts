@@ -152,7 +152,7 @@ const aparenciaPadrao: Aparencia = {
   },
   legenda: {
     fonte: 'Inter Black', cor: '#FFFFFF', cor_destaque: '#FFE14D', tamanho_pct: 100, contorno: true,
-    pos_y_pct: 68, max_palavras: 3, estilo: 'padrao',
+    pos_y_pct: 68, max_palavras: 3, estilo: '', emoji: false,
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
@@ -310,6 +310,12 @@ function comCamposNovos(cs: Corte[]): Corte[] {
     c2.comentarios_auto = true
     c2.ocultar = [{ video: 'V1', inicio: 415.0, fim: 415.9, motivo: 'nome', acao: 'bipar', texto: 'Juliana' }]
   }
+  if (c1) { c1.fala_chave_ok = 'aproximada'; c1.avisos = ['A fala-chave do Claude não é literal (confira o trecho).'] }
+  const c4 = cs.find((c) => c.id === 'C4')
+  if (c4) {
+    c4.parte = { n: 1, de: 2 }
+    c4.avisos = ['Começa sem ninguém na câmera (só o painel/estrada nos primeiros segundos).']
+  }
   const c3 = cs.find((c) => c.id === 'C3')
   if (c3) {
     c3.podas = [{ video: 'V1', inicio: 918.0, fim: 919.6, motivo: 'retake', texto: 'foi duzentos… foi duzentos metros' }]
@@ -330,10 +336,13 @@ function sugestoesSexta(): Corte[] {
     ['O GPS mandou entrar na contramão', 58, 'Boa reação, mas depende da tela do celular.', 'V1', 1500, 1530, false],
     ['Passageira gringa tentando falar português', 57, 'Diálogo divertido; áudio um pouco baixo.', 'V4', 30, 96, true],
     ['Abasteci e o carro ainda deu ruim', 52, 'Perrengue com começo lento.', 'V2', 820, 860, false],
+    ['Quanto meu passageiro ganha por mês', 71, 'Precisa de autorização: fala da vida privada de outra pessoa (salário, aposentadoria, aluguel...). Conversa forte sobre dinheiro e rotina.', 'V3', 20, 70, false],
   ]
   return ideias.map(([g, f, m, v, a, b, longo], i) => corte({
     id: `S${i + 1}`, forca: f, titulo_gancho: g, motivo: m, trechos: [tr(v, a, b)], longo, aprovado: false, reserva: false, sugestao: true,
     horario: '', previa_estado: null, etiquetas: ['Densidade de fala'], sugerido_por: 'heuristica',
+    ...(g.startsWith('Quanto meu passageiro') ? { exige_consentimento: true } : {}),
+    ...(g.startsWith('O passageiro que dormiu') ? { parte: { n: 2, de: 2 } } : {}),
   }))
 }
 
@@ -435,7 +444,8 @@ const lotes: LoteMock[] = [
   {
     id: '2026-12-13_101500_corridas_sexta', nome: 'Corridas de sexta à noite', criado: AGORA - 2 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
-    log_final: null, videos: videosSexta, plano: { modo: 'cortes', versao: 2, cortes: cortesSextaComReservas(), sugestoes: sugestoesSexta() }, prontos: [],
+    log_final: null, videos: videosSexta, plano: { modo: 'cortes', versao: 2, cortes: cortesSextaComReservas(), sugestoes: sugestoesSexta(),
+      horas_camera: { confiavel: false, ajuste_min: 0, n_horas_faladas: 1, aviso: 'A hora da câmera não foi confirmada por 2 horas ditas na fala: os selos de horário ficaram desligados.' } }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
     copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude', canal: 'danilo',
   },
@@ -939,8 +949,13 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return { id, nome }
   }
   if (rota === '/api/aparencia') {
-    if (metodo === 'PUT') aparencia = structuredClone(corpo as Aparencia)
-    return structuredClone(aparencia)
+    if (metodo === 'PUT') { const { segue_canal, ...resto } = corpo as Aparencia; void segue_canal; aparencia = structuredClone(resto) }
+    // como o motor: estilo salvo vazio = o padrão do canal (Danilo: legenda "revelar", gancho "palavra_destaque")
+    const r = structuredClone(aparencia)
+    r.segue_canal = { legenda: !r.legenda.estilo, gancho: !r.titulo.estilo }
+    r.legenda.estilo ||= 'revelar'
+    r.titulo.estilo ||= 'palavra_destaque'
+    return r
   }
   if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
   if (rota === '/api/aparencia/opcoes') return {
@@ -948,6 +963,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     estilos_legenda: ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'revelar', 'explosao', 'uma_palavra', 'minimalista', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa'],
     estilos_gancho: ['atual', 'palavra_destaque', 'fita', 'pergunta', 'contorno_gigante', 'noticia'],
     gancho_padrao_canal: { danilo: 'palavra_destaque' },
+    legenda_padrao_canal: { danilo: 'revelar' },
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/serie$/))) {
     const sel = serieDo(r[1])
