@@ -595,7 +595,7 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
         cand = [(W / 2, H * y) for y in ys if H * y - bh / 2 >= 230]
     else:
         cand = [(W / 2, H * y) for y in (0.30, 0.22, 0.55)]
-    cx, cy = min(cand, key=conflitos)        # min() fica com o primeiro (o preferido) em caso de empate
+    cx, cy = min(cand, key=lambda c: conflitos(*c))   # min() fica com o primeiro (o preferido) no empate
     ocupado.append((cy - bh / 2, cy + bh / 2, tm, t1))
     T = f"{_ts(tm)},{_ts(t1)}"
     entra = "\\fscx80\\fscy80\\t(0,120,\\fscx104\\fscy104)\\t(120,200,\\fscx100\\fscy100)\\fad(0,200)"
