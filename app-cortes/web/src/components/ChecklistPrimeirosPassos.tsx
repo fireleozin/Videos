@@ -1,0 +1,53 @@
+import { Link } from 'react-router-dom'
+import { ArrowRight, Check } from 'lucide-react'
+import { cx } from '../lib/formato'
+import { useGuardado } from '../lib/guardado'
+import { BotaoFecharAjuda } from './Dica'
+import { Barra, Cartao } from './ui'
+
+export interface PassoInicial {
+  id: string
+  titulo: string
+  feito: boolean
+  para: string
+  acao: string
+}
+
+/** Primeiros passos na tela Hoje: some sozinho quando tudo estiver feito (ou com o X). */
+export function ChecklistPrimeirosPassos({ passos }: { passos: PassoInicial[] }) {
+  const [escondido, setEscondido] = useGuardado('primeiros-passos-escondido', false)
+  const feitos = passos.filter((p) => p.feito).length
+  if (escondido || !passos.length || feitos === passos.length) return null
+  const proximo = passos.find((p) => !p.feito)
+  return (
+    <Cartao className="p-5" aria-labelledby="primeiros-passos">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 id="primeiros-passos" className="text-[16px] font-semibold">Primeiros passos</h2>
+          <p className="mt-0.5 text-[13px] text-texto2"><span className="num">{feitos} de {passos.length}</span> feitos · este quadro some quando terminar</p>
+        </div>
+        <BotaoFecharAjuda fechar={() => setEscondido(true)} rotulo="Esconder os primeiros passos" />
+      </div>
+      <Barra valor={feitos / passos.length} className="mt-3" cor="bg-sucesso" />
+      <ol className="mt-3 divide-y divide-linha">
+        {passos.map((p, i) => (
+          <li key={p.id} className="flex min-h-[44px] items-center gap-3 py-1.5">
+            <span aria-hidden className={cx('flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
+              p.feito ? 'bg-sucesso/15 text-sucesso' : p === proximo ? 'bg-primario text-primario-texto' : 'border border-linha2 text-texto3')}>
+              {p.feito ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : i + 1}
+            </span>
+            <span className={cx('min-w-0 flex-1 text-[14px]', p.feito ? 'text-texto3 line-through decoration-texto3/60' : 'text-texto')}>
+              {p.titulo}<span className="sr-only">{p.feito ? ' (feito)' : ''}</span>
+            </span>
+            {!p.feito && (
+              <Link to={p.para} className={cx('inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium',
+                p === proximo ? 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>
+                {p.acao}<ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Cartao>
+  )
+}

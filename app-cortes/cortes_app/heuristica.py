@@ -575,45 +575,73 @@ _HORA_FALADA = re.compile(
 _MIN = {"meia": 30, "quinze": 15, "vinte": 20, "trinta": 30, "quarenta": 40}
 
 
+# hora dita x preço/duração: "a corrida é 12 e 40", "rodei 8h30", "fiquei 10h20 online" não são a hora do relógio
+_NAO_HORA = re.compile(r"r\$|\breais\b|\bconto\b|\bkm\b|quil[ôo]metr|\brodei\b|\brodamos\b|\bfiquei\b|\btrabalhei\b|"
+                       r"\bonline\b|\bde app\b|\bdurou\b|\bdura\b|\bpor hora\b|\bem \d+ ?h", re.I)
+_DINHEIRO_PERTO = re.compile(r"r\$|\breais\b|\bconto\b|\bpre[çc]o\b|\bcust|\bcobr|\bpag|\bvalor\b|\btarifa\b|"
+                             r"\bcorrida\b|\bviagem\b|\bkm\b|\bganhei\b|\bfatur", re.I)
+
+
 def _horas_faladas(tr: dict) -> list:
-    """[(t_no_video, minutos_do_dia_ou_None, periodo)] das horas ditas no presente ("agora são 8h44", "4h57",
-    "são seis e 17 da manhã"). Ignora passado ("eu saí 6h47")."""
+    """[(t_no_video, minutos_do_dia, periodo, id_segmento)] das horas ditas no presente ("agora são 8h44", "4h57",
+    "são seis e 17 da manhã"). Ignora passado ("eu saí 6h47"), preço ("a corrida é 12 e 40") e duração ("rodei
+    8h30", "fiquei 10h20 online"). Cada hora conta uma vez por segmento (as duas formas de achar não duplicam)."""
     out = []
-    for s in tr.get("segmentos", []):
+    for n_seg, s in enumerate(tr.get("segmentos", [])):
         txt = s["texto"]
-        for m in re.finditer(r"\b(\d{1,2})h(\d{2})\b", txt):            # "4h57" solto
-            antes = txt[max(0, m.start() - 25): m.start()].lower()
-            if re.search(r"sa[íi]|cheguei|comecei|come[çc]ou|desde|at[ée]", antes):
-                continue
-            out.append((s["ini"], int(m.group(1)) * 60 + int(m.group(2)), None))
+        achados, usados = [], []
+
+        def livre(a, b):
+            return all(b <= x or a >= y for x, y in usados)
+
         for m in _HORA_FALADA.finditer(txt):
             if not (m.group("m1") or m.group("m2") or m.group("p")):
                 continue
             if not re.search(r"agora|são|é", txt[max(0, m.start() - 12): m.start() + 12], re.I):
                 continue
-            antes = txt[max(0, m.start() - 25): m.start()].lower()
-            if re.search(r"sa[íi]|cheguei|comecei|desde|at[ée]", antes):
-                continue
             h = m.group("h").lower()
             h = int(h) if h.isdigit() else _HORA_UNID.get(h)
             mm = m.group("m1") or m.group("m2") or "0"
             mm = int(mm) if mm.isdigit() else _MIN.get(mm.lower(), 0)
+            sem_horas = bool(m.group("m2")) and not re.search(r"hora|h\b", m.group(0), re.I) and not m.group("p")
+            achados.append((m.start(), m.end(), h, mm, (m.group("p") or "").lower(), sem_horas))
+        for m in re.finditer(r"\b(\d{1,2})h(\d{2})\b", txt):                     # "4h57" solto
+            achados.append((m.start(), m.end(), int(m.group(1)), int(m.group(2)), "", False))
+        for a, b, h, mm, per, sem_horas in sorted(achados, key=lambda x: (x[0], -x[1])):
+            if not livre(a, b):
+                continue                       # a mesma hora achada pelas duas formas: conta uma vez
+            usados.append((a, b))
+            antes = txt[max(0, a - 30): a].lower()
+            perto = txt[max(0, a - 30): b + 25]
+            if re.search(r"sa[íi]|cheguei|comecei|come[çc]ou|desde|at[ée]", antes):
+                continue
+            if _NAO_HORA.search(perto) or (sem_horas and _DINHEIRO_PERTO.search(perto)):
+                continue
             if h is None or h > 23 or mm > 59:
                 continue
-            per = (m.group("p") or "").lower()
             if per.startswith(("tarde", "noite")) and h < 12:
                 h += 12
-            out.append((s["ini"], h * 60 + mm, per or None))
+            out.append((s["ini"], h * 60 + mm, per or None, n_seg))
     return out
 
 
+def _camera(nome: str) -> str:
+    """Grupo de relógio: cada câmera tem o seu (GoPro × celular). GH/GX/GOPR = GoPro; o resto = outra câmera."""
+    n = str(nome or "").upper()
+    return "gopro" if re.match(r"^(G[HXOP]\d|GOPR)", n) else "outra"
+
+
+AJUSTE_MAX_MIN = 180     # relógio da câmera mais de 3 h longe da fala: não corrige, desliga os selos e avisa
+
+
 def horas_do_lote(videos: list) -> dict:
-    """Confere a hora da câmera com as horas ditas na fala e devolve o resumo; preenche em cada vídeo:
-    "hora_ini" (datetime da 1ª imagem, já corrigida) e "hora_confiavel" (bool).
-    A GoPro grava a hora local como se fosse UTC e o relógio dela pode estar errado: a hora só é "confiável" quando
-    pelo menos 2 horas ditas batem entre si (desvio igual, ±5 min), e então a diferença corrige o relógio."""
-    difs = []
-    for v in videos:
+    """Confere a hora de cada câmera com as horas ditas na fala e preenche em cada vídeo "hora_ini" (datetime da 1ª
+    imagem, corrigida quando dá) e "hora_confiavel". A GoPro grava a hora local como se fosse UTC e o relógio dela
+    pode estar errado; cada câmera (GoPro × celular) tem o próprio ajuste.
+    A hora só é confiável quando 2+ horas ditas em segmentos DIFERENTES batem entre si (±5 min). Ajuste acima de
+    3 h (relógio errado, fuso, ±12 h ambíguo) deixa a hora como incerta: os selos ficam desligados e vai aviso."""
+    difs: dict = {}
+    for i, v in enumerate(videos):
         cam = v.get("gravado_em")
         if not cam:
             continue
@@ -622,23 +650,44 @@ def horas_do_lote(videos: list) -> dict:
         except ValueError:
             continue
         v["_t0"] = t0
-        for t, minutos, per in _horas_faladas(v.get("transcricao") or {}):
+        grupo = _camera(v.get("nome", ""))
+        for t, minutos, per, n_seg in _horas_faladas(v.get("transcricao") or {}):
             momento = t0 + timedelta(seconds=float(t))
             cam_min = momento.hour * 60 + momento.minute + momento.second / 60
-            alvo = minutos
-            if per is None and minutos < 13 * 60:          # "8h44" sem dizer se é da noite: a mais perto da câmera
-                alvo = min((minutos, minutos + 720), key=lambda x: abs(((cam_min - x + 720) % 1440) - 720))
-            difs.append(((cam_min - alvo + 720) % 1440) - 720)
-    resumo = {"confiavel": False, "ajuste_min": 0.0, "n_horas_faladas": len(difs)}
-    if len(difs) >= 2:
-        med = float(np.median(difs))
-        perto = [d for d in difs if abs(d - med) <= 5]
-        if len(perto) >= max(2, int(0.6 * len(difs) + 0.5)):
-            resumo.update(confiavel=True, ajuste_min=round(float(np.mean(perto)), 1))
+            opcoes = [minutos] if per or minutos >= 13 * 60 else [minutos, minutos + 720]
+            ds = [((cam_min - x + 720) % 1440) - 720 for x in opcoes]
+            d = min(ds, key=abs)
+            ambigua = len(ds) == 2 and abs(abs(ds[0]) - abs(ds[1])) < 60      # 8h44 da manhã ou da noite? não dá
+            difs.setdefault(grupo, []).append((d, (i, n_seg), ambigua))
+    cameras, avisos = {}, []
+    for grupo, lista in difs.items():
+        r = {"confiavel": False, "ajuste_min": 0.0, "n_horas_faladas": len(lista)}
+        segs = {chave for _, chave, _ in lista}
+        if len(segs) >= 2:
+            med = float(np.median([d for d, _, _ in lista]))
+            perto = [(d, k) for d, k, amb in lista if abs(d - med) <= 5 and not amb]
+            if len({k for _, k in perto}) >= 2 and len(perto) >= max(2, int(0.6 * len(lista) + 0.5)):
+                ajuste = round(float(np.mean([d for d, _ in perto])), 1)
+                if abs(ajuste) > AJUSTE_MAX_MIN:
+                    avisos.append(f"O relógio da {'GoPro' if grupo == 'gopro' else 'câmera'} está várias horas "
+                                  "longe das horas ditas na fala (relógio errado ou fuso): os selos de horário "
+                                  "ficaram desligados. Acerte o relógio da câmera.")
+                else:
+                    r.update(confiavel=True, ajuste_min=ajuste)
+        cameras[grupo] = r
     for v in videos:
         t0 = v.pop("_t0", None)
-        v["hora_ini"] = (t0 - timedelta(minutes=resumo["ajuste_min"])) if t0 else None
-        v["hora_confiavel"] = bool(t0 and resumo["confiavel"])
+        r = cameras.get(_camera(v.get("nome", "")), {})
+        v["hora_ini"] = (t0 - timedelta(minutes=r.get("ajuste_min", 0.0))) if t0 else None
+        v["hora_confiavel"] = bool(t0 and r.get("confiavel"))
+    principal = cameras.get("gopro") or cameras.get("outra") or {"confiavel": False, "ajuste_min": 0.0,
+                                                                     "n_horas_faladas": 0}
+    resumo = dict(principal, cameras=cameras)
+    if avisos:
+        resumo["aviso"] = " ".join(avisos)
+    elif not any(r.get("confiavel") for r in cameras.values()):
+        resumo["aviso"] = ("A hora da câmera não foi confirmada por 2 horas ditas na fala: os selos de horário "
+                           "ficaram desligados.")
     return resumo
 
 
@@ -829,8 +878,9 @@ def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pm
                  notas=(avs[0]["notas"][0], min(100, avs[-1]["notas"][1] + 10), max(x["notas"][2] for x in avs),
                         avs[-1]["notas"][3]))
         if not confiavel:
-            c["aviso_selos"] = ("Hora da câmera não confirmada pela fala: os selos de horário ficaram desligados. "
-                                "Confira antes de ligar.")
+            c["aviso_selos"] = (videos_resumo.get("aviso") if (videos_resumo := pecas[0]["v"].get("_horas_resumo"))
+                                else None) or ("Hora da câmera não confirmada pela fala: os selos de horário ficaram "
+                                               "desligados. Confira antes de ligar.")
         return c
 
 
@@ -909,6 +959,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
                           dur_video=v.get("duracao") or 0)
                 cands.append(av)
     resumo_horas = horas_do_lote(videos)
+    for v in videos:
+        v["_horas_resumo"] = resumo_horas
     try:
         cands += _arcos(videos, cfg, tab, pmax)
     except Exception:  # noqa: BLE001  (o arco é um extra: nunca derruba a escolha)
@@ -1098,25 +1150,94 @@ MULETAS = {"e", "eh", "ah", "ahn", "ha", "hum", "hmm", "um", "entao", "tipo"}
 MAX_PODAS = 6
 
 
+def _eh_numero(w) -> bool:
+    nw = norm(w[2])
+    return bool(re.search(r"\d", str(w[2]))) or nw in textos.UNID or nw in textos.DEZ or nw in textos.CEM \
+        or nw in ("mil", "milhao", "cento")
+
+
+def _numeros_cobertos(A: list, B: list) -> bool:
+    """Todo número que sai (A) aparece no que fica (B): a poda nunca perde um número."""
+    na = [norm(w[2]) for w in A if _eh_numero(w)]
+    nb = [norm(w[2]) for w in B if _eh_numero(w)]
+    for x in na:
+        if x not in nb:
+            return False
+        nb.remove(x)
+    return True
+
+
 def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
-    """[(ini, fim, motivo, texto)] a tirar de dentro de [a, b]:
-    - retake: um pedaço de 2+ palavras que é refeito em até 6 s com pelo menos 60% das mesmas palavras, começando
-      igual, e o primeiro ficou pela metade (sem pontuação) → fica a ÚLTIMA versão, a completa. Repetição de ênfase
-      ("Não é fácil. Não é fácil") fica. Nunca tira pedaço com número.
+    """[(ini, fim, motivo, texto)] a tirar de dentro de [a, b]. Fica sempre a ÚLTIMA versão, a completa:
+    - repetição: a mesma sequência de 3+ palavras (ou 2 palavras de conteúdo) de novo em até 12 s ("cai pra lá /
+      cai pra lá", "olha onde eu vim parar" duas vezes): sai a primeira ocorrência (só as palavras repetidas);
+    - retake: um pedaço que começa igual (2+ palavras) e é refeito em até 6 s com 60%+ das mesmas palavras, o
+      primeiro pela metade ("E eu sei que ele vai / E eu sei que ele vai melhorar");
+    - gagueira de número ("quatrocentos e / quatrocentos e quatro") e palavra dobrada ("mil e e oito");
     - muleta: "é…", "hã", "então…" sozinho com pausa dos dois lados e mais de 0,4 s.
-    Nunca tira "mano" (é o jeito de falar) nem nada dentro de risada/reação."""
-    P = [w for w in v["transcricao"]["palavras"] if a - 0.05 <= w[0] < b]
+    Travas: nunca perde número (o que sai tem de estar no que fica), nunca tira "mano" nem nada dentro de risada."""
+    todas = v["transcricao"]["palavras"]
+    k0 = next((k for k, w in enumerate(todas) if a - 0.05 <= w[0]), len(todas))
+    P = [w for w in todas[k0:] if w[0] < b]
     N = [re.sub(r"[^\wà-ú]+", "", str(w[2]).lower()) for w in P]      # com acento: "é" não é "e"
+    if "_ini_seg" not in v:
+        v["_ini_seg"] = _inicios_segmento(v["transcricao"])
+    seg = {k - k0 for k in v["_ini_seg"] if k >= k0}
     reac = list(v.get("reacoes") or [])
     out, i = [], 0
-    while i < len(P) - 2:
+
+    def conteudo(tokens):
+        return sum(1 for t in tokens if norm(t) not in PALAVRAS_VAZIAS and len(t) >= 3)
+
+    def fronteira_antes(k):
+        return k == 0 or k in seg or P[k][0] - pausas._fim_real(P[k - 1]) >= 0.25 \
+            or str(P[k - 1][2]).rstrip()[-1:] in ",.!?;"
+
+    def fronteira_depois(k):          # depois da palavra k
+        return k + 1 >= len(P) or P[k + 1][0] - pausas._fim_real(P[k]) >= 0.25 or str(P[k][2]).rstrip()[-1:] in ",.!?;"
+
+    protegido = set()                 # a versão que fica (não pode sair depois)
+
+    while i < len(P) - 1:
         achou = False
+        # 1) repetição exata (até 12 s)
+        for j in range(i + 1, len(P)):
+            if P[j][0] - P[i][0] > 12.0:
+                break
+            m = 0
+            while i + m < j and j + m < len(P) and N[i + m] == N[j + m] and N[i + m]:
+                m += 1
+            if not (m >= 3 and conteudo(N[i:i + m]) >= 1) and not (m == 2 and conteudo(N[i:i + 2]) == 2):
+                continue
+            if "mano" in N[i:i + m] and m <= 2:
+                continue
+            if any(k in protegido for k in range(i, i + m)):
+                break
+            # o pedaço repetido é um bloco solto (fronteira antes e depois), nos dois lugares: "gosto de abastecer"
+            # dentro de "Não gosto de abastecer em qualquer lugar" não é repetição
+            if not (fronteira_antes(i) and (j == i + m or fronteira_depois(i + m - 1)) and fronteira_antes(j)):
+                continue
+            A, B = P[i:i + m], P[j:j + m]
+            if any(_eh_numero(w) for w in A) and j != i + m:
+                continue                       # número repetido mais adiante é a conta, não gagueira: fica
+            if not _numeros_cobertos(A, B):
+                break
+            x0 = P[i][0] - 0.03
+            x1 = (P[j][0] - 0.1) if j == i + m else min(pausas._fim_real(P[i + m - 1]) + 0.08, P[i + m][0] - 0.05)
+            if x1 - x0 >= 0.3:
+                out.append((round(x0, 2), round(x1, 2), "repeticao", " ".join(str(w[2]) for w in A)))
+                protegido.update(range(j, j + m))
+                i, achou = i + m, True
+            break
+        if achou:
+            continue
+        # 2) retake: começa igual e é refeito (até 6 s), a 1ª pela metade
         for j in range(i + 2, min(i + 13, len(P))):
             if P[j][0] - P[i][0] > 6.0:
                 break
             A, B = N[i:j], N[j:j + (j - i) + 2]
             if not A or len(B) < 2 or A[:2] != B[:2] or "mano" in A[:1]:
-                continue                           # o refeito começa igual (2+ palavras)
+                continue
             iguais, pos = 0, 0
             for x in A:                             # palavras de A que aparecem em B na mesma ordem
                 if x in B[pos:]:
@@ -1125,22 +1246,25 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
             if iguais / len(A) < 0.6:
                 continue
             if any(str(w[2]).rstrip().endswith((",", ";", ".", "!", "?")) for w in P[i:j]):
-                continue                           # a primeira tem frase completa dentro: é ênfase, não retake
-            # a 2ª versão (até a próxima pausa de 0,6 s ou fim de frase) tem de ir além da 1ª: é a completa
-            m = j
+                continue                           # a primeira tem frase completa dentro: não é retake
+            m = j                                  # a 2ª versão (até pausa de 0,6 s / fim de frase) vai além da 1ª
             while m + 1 < len(P) and P[m + 1][0] - pausas._fim_real(P[m]) < 0.6 and not fim_de_frase(P[m][2]):
                 m += 1
             if m - j + 1 <= len(A):
                 continue
-            if any(re.search(r"\d", str(w[2])) or norm(w[2]) in textos.UNID or norm(w[2]) in textos.DEZ
-                   or norm(w[2]) in textos.CEM or norm(w[2]) == "mil" for w in P[i:j]):
-                continue                           # nunca tira frase com número
+            if not _numeros_cobertos(P[i:j], P[j:m + 1]):
+                continue                           # nunca perde número ("quatrocentos e / quatrocentos e quatro" ok)
             x0, x1 = P[i][0] - 0.03, P[j][0] - 0.1
             if x1 - x0 >= 0.3:
                 out.append((round(x0, 2), round(x1, 2), "retake", " ".join(str(w[2]) for w in P[i:j])))
+                protegido.update(range(j, m + 1))
                 i, achou = j, True
             break
         if not achou:
+            # 3) palavra dobrada ("e e", "a a", "eu eu"): sai a primeira
+            if i + 1 < len(P) and N[i] == N[i + 1] and N[i] in ("e", "a", "o", "de", "pra", "eu", "que", "um") \
+                    and pausas._fim_real(P[i]) - P[i][0] >= 0.15 and P[i + 1][0] - P[i][0] < 1.5:
+                out.append((round(P[i][0] - 0.02, 2), round(P[i + 1][0] - 0.05, 2), "gagueira", str(P[i][2])))
             i += 1
     for k, w in enumerate(P):
         nw = N[k]
@@ -1185,7 +1309,7 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
         return max(base)[1] + (x - max(base)[0]) if base else None
 
     emendas = [ac for _, _, ac in bordas[1:]]
-    for r in sorted(remover, key=lambda r: (0 if r[3] == "retake" else 1, r[1])):
+    for r in sorted(remover, key=lambda r: ({"retake": 0, "repeticao": 1, "gagueira": 2}.get(r[3], 3), r[1])):
         tc = tempo_no_corte(r[0], r[1])
         if tc is None or len(aceitas) >= MAX_PODAS:
             continue
@@ -1234,14 +1358,43 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
 
 
 # nomes de terceiros ditos na fala ("pegar o Mário", "cancela, Renan", "o passageiro se chama Ana")
-NOME_CTX = [re.compile(p) for p in (
-    r"\b(?:[Pp]assageir[oa]|[Cc]liente)\s+(?:se chama\s+|chamad[oa]\s+|é\s+o\s+|é\s+a\s+)?([A-ZÁ-Ú][a-zá-ú]{2,})",
-    r"\b(?:se chama|chamad[oa]|o nome del[ea] é)\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
-    r"\b(?:pegar|buscar|levar|deixar|esperar)\s+(?:o|a|a dona|o seu|o senhor|a senhora)\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
-    r"\b(?:[Cc]ancela|[Cc]ancele|[Ee]spera|[Aa]guarda)[,!]?\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
+# nomes de terceiros ditos na fala: "pegar a ana", "cancela, Renan", "o passageiro se chama joão", "Ô Renan",
+# "o Mário entrou". O contexto não depende de maiúscula; o nome vale se vier com maiúscula OU estiver entre os nomes
+# mais comuns do Brasil (NOMES_COMUNS). Na dúvida, bipa.
+_N = r"([A-Za-zÀ-ú][a-zà-ú]{2,})"
+NOME_CTX = [re.compile(p, re.I) for p in (
+    r"\b(?:passageir[oa]|cliente)\s+(?:se chama\s+|chamad[oa]\s+|é\s+o\s+|é\s+a\s+|d[oa]\s+)?" + _N,
+    r"\b(?:se chama|chamad[oa]|o nome del[ea] é|nome dela é|nome dele é)\s+" + _N,
+    r"\b(?:pegar|buscar|levar|deixar|esperar|pegando|buscando|levando|deixei|peguei|busquei|levei)\s+"
+    r"(?:o|a|a dona|o seu|o senhor|a senhora|seu|dona)\s+" + _N,
+    r"\b(?:cancela|cancele|espera|aguarda|calma|valeu|obrigad[oa])[,!]?\s+" + _N,
+    r"\b(?:o|a|seu|dona)\s+" + _N + r"\s+(?:entrou|desceu|embarcou|desembarcou|chegou|saiu|cancelou|mandou|pediu)\b",
 )]
+VOCATIVO_NOME = re.compile(r"(?:^|[\s,.!?])[ôÔ]h?,?\s+" + _N)        # "Ô Renan" (o "ó" de "olha" não conta)
+NOMES_COMUNS = set(norm(
+    "maria jose ana joao antonio francisco carlos paulo pedro lucas luiz marcos luis gabriel rafael daniel marcelo "
+    "bruno eduardo felipe raimundo rodrigo manoel mateus andre fernando fabio leonardo gustavo guilherme leandro tiago "
+    "anderson ricardo marcio jorge sebastiao alexandre roberto edson diego vitor sergio claudio matheus thiago geraldo "
+    "adriano luciano julio renato alex vinicius rogerio samuel ronaldo mario flavio douglas igor davi manuel jeferson "
+    "cicero victor miguel robson mauricio danilo henrique caio reginaldo joaquim benedito gilberto marco alan nelson "
+    "cristiano elias wellington severino david wagner raul jonas renan murilo arthur artur heitor enzo bernardo lorenzo "
+    "theo nicolas samuel benicio joaquim otavio emanuel yuri kaique kaua ruan wesley washington ailton everton erick "
+    "breno junior cleber valdir valter wilson nilton milton hugo otavio silvio luan italo jonathan jean nathan "
+    "antonia adriana juliana marcia fernanda patricia aline sandra camila amanda bruna jessica leticia julia luciana "
+    "vanessa mariana gabriela vera vitoria larissa claudia beatriz rita luana sonia renata eliane josefa simone natalia "
+    "cristiane carla debora rosangela jaqueline rosana daniela aparecida marlene terezinha raimunda andreia fabiana "
+    "lucia raquel angela rafaela joana luzia elaine daiane regina carolina tatiana sara isabela silvia priscila thais "
+    "alice laura helena valentina sophia sofia manuela isadora lara giovanna giovana lorena livia cecilia heloisa "
+    "yasmin emanuelly melissa nicole lavinia esther ester rebeca agatha catarina eduarda milena kelly karina keila "
+    "michele michelle viviane solange tania vania marta edna neide celia ines irene ivone joice kátia katia lais "
+    "leila lilian lidiane monica nadia paula pamela rose roseli roberta rosa sueli tereza valeria vilma zilda "
+    "denise eliana flavia gisele ingrid jacqueline jussara luciene marisa noemi odete priscilla quiteria samara "
+    "sabrina selma silvana sirlene suelen tamires taina talita tatiane vivian anna bianca caroline elisa"
+).split()) - set(norm("vitoria rosa clara graça gloria luz paz cecilia esther").split())   # também são palavras comuns
 NAO_NOME = set(norm("Deus Uber Black Comfort Waze Google Maps São Paulo Brasil Jesus Pai Senhor Você Vocês Mano "
-                    "Rapaziada Galera").split())
+                    "Rapaziada Galera Corrida Viagem Gente Moça Moço Amigo Amiga Mãe Filho Filha Tio Tia Esse Essa "
+                    "Isso Aqui Lá Ali Hoje Agora Mesmo Outra Outro Primeira Segunda Volta Rua Avenida "
+                    "Janeiro Fevereiro Março Abril Maio Junho Julho Agosto Setembro Outubro Novembro Dezembro").split())
 LIMITE_PROB = 0.25       # palavra abaixo disso (e com 4+ letras) é "duvidosa": vira ••• na legenda; o áudio fica
 COMUNS_CURTAS = set(norm("tá ta é e né ne aí ai eu a o os as de do da dos das que pra pro pro mano cara isso esse essa "
                          "ele ela eles elas não nao sim vai vou foi tem tô to um uma no na nos nas em com se mas ou já "
@@ -1251,16 +1404,44 @@ COMUNS_CURTAS = set(norm("tá ta é e né ne aí ai eu a o os as de do da dos da
 MARGEM_BIP = 0.25        # s em volta das palavras bipadas
 
 
+def _excluidos_nome(cfg: dict) -> set:
+    """O que nunca é tratado como nome de terceiro: lugares, hotwords do canal, o próprio canal/criador."""
+    hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
+    proprios = [cfg.get("canal") or "", cfg.get("nome_canal") or ""] + [str(c.get("nome", "")) for c in
+                                                                       cfg.get("canais") or [] if isinstance(c, dict)
+                                                                       and c.get("id") == cfg.get("canal")]
+    out = NAO_NOME | {norm(x) for x in textos.LUGARES} | {norm(x) for x in re.split(r"[,;\n]+", str(hw))}
+    for p in proprios:
+        out |= {t for t in norm(re.sub(r"\(.*?\)", "", p)).split() if len(t) >= 3}
+    return out - {""}
+
+
 def _nomes_terceiros(v: dict, cfg: dict) -> set:
+    """Nomes de terceiros ditos no vídeo (normalizados). O nome dito com contexto (pegar a X, X entrou, cancela X,
+    Ô X, se chama X) vale se tiver maiúscula ou for um nome comum; um nome comum com maiúscula no meio da frase,
+    mesmo sem contexto, também vale (na dúvida, bipa)."""
     tr = v["transcricao"]
-    texto = " ".join(str(w[2]) for w in tr.get("palavras") or [])
-    excl = NAO_NOME | {norm(x) for x in textos.LUGARES} | {norm(x) for x in re.split(r"[,;\n]+", str(
-        ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")))}
+    pal = tr.get("palavras") or []
+    texto = " ".join(str(w[2]) for w in pal)
+    excl = _excluidos_nome(cfg)
+
+    def vale(nome: str) -> bool:
+        n = norm(nome)
+        return n not in excl and (nome[:1].isupper() or n in NOMES_COMUNS)
+
     nomes = set()
-    for p in NOME_CTX:
+    for k, p in enumerate(NOME_CTX + [VOCATIVO_NOME]):
         for m in p.finditer(texto):
-            if norm(m.group(1)) not in excl:
+            # "valeu, Renan" / "cancela, Renan": aqui o nome tem de ser um nome comum ("Valeu. Troquei ideia" não é)
+            if vale(m.group(1)) and (p is not NOME_CTX[3] or norm(m.group(1)) in NOMES_COMUNS):
                 nomes.add(norm(m.group(1)))
+    inicios = _inicios_segmento(tr)
+    for k, w in enumerate(pal):                     # nome comum com maiúscula no meio da frase
+        bruto = re.sub(r"[^\wÀ-ú]", "", str(w[2]))
+        n = norm(bruto)
+        if n in NOMES_COMUNS and n not in excl and bruto[:1].isupper() and k not in inicios \
+                and k > 0 and not fim_de_frase(pal[k - 1][2]):
+            nomes.add(n)
     return nomes
 
 
@@ -1299,10 +1480,15 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
             continue
         P = v["transcricao"].get("palavras") or []
         a, b = float(t["inicio"]), float(t["fim"])
+        dur_v = float(v["transcricao"].get("duracao") or 0) or max([b] + [float(w[1]) for w in P])
+
+        def margem(x, y):            # ±MARGEM_BIP, sem sair do vídeo
+            return round(max(0.0, x - MARGEM_BIP), 2), round(min(dur_v, y + MARGEM_BIP), 2)
         dentro = [w for w in P if w[1] > a and w[0] < b]
         for x, y, tipo in privacidade.trechos_sensiveis(P):
             if y > a and x < b:
-                itens.append({"video": t["video"], "inicio": round(x - MARGEM_BIP, 2), "fim": round(y + MARGEM_BIP, 2),
+                x0, y0 = margem(x, y)
+                itens.append({"video": t["video"], "inicio": x0, "fim": y0,
                               "motivo": tipo, "acao": "bipar",
                               "texto": " ".join(str(w[2]) for w in P if w[0] >= x - 0.01 and w[1] <= y + 0.01)})
         nomes = _nomes_terceiros(v, cfg)
@@ -1310,7 +1496,8 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
         for w in dentro:
             nw = norm(w[2])
             if nomes and nw in nomes:
-                itens.append({"video": t["video"], "inicio": round(w[0] - MARGEM_BIP, 2), "fim": round(w[1] + MARGEM_BIP, 2),
+                x0, y0 = margem(w[0], w[1])
+                itens.append({"video": t["video"], "inicio": x0, "fim": y0,
                               "motivo": "nome", "acao": "bipar", "texto": str(w[2])})
                 continue
             meio = (w[0] + w[1]) / 2

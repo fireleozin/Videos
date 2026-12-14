@@ -80,7 +80,7 @@ def _num(s: str) -> float:
 
 
 def _brl(v: float) -> str:
-    return f"R$ {int(round(v)):,}".replace(",", ".")
+    return f"R$ {int(v + 1e-9):,}".replace(",", ".")           # R$ 1.008,69 → "R$ 1.008" (nunca arredonda para cima)
 
 
 LUGARES = ["Sorocaba", "Campinas", "São Paulo", "Congonhas", "Guarulhos", "Santos", "Jundiaí", "Itaim", "Ipiranga",
@@ -97,9 +97,10 @@ def slots(texto: str) -> dict:
         valores.append(_num(m.group(1)))
     for m in re.finditer(r"(\d+)\s*mil\b", t, re.I):
         valores.append(_num(m.group(1)) * 1000)
-    if re.search(r"fatur|chegamos|fechamento|ganhei", t, re.I):          # "mil e oito e sessenta e nove"
-        falados = [n for n in numeros_falados(t) if n >= 100]
-        valores += falados[:1]
+    if re.search(r"fatur|chegamos|fechamento|ganhei|reais|conto|deu|fiz|fechei|resultado", t, re.I):
+        from . import numeros                       # "mil e oito e sessenta e nove" → 1008,69
+        falados = [n.valor for n in numeros.numeros_no_texto(t, dinheiro=True) if n.valor >= 100]
+        valores += [v for v in falados if v not in valores][:2]
     s["valores"] = [v for v in valores if 5 <= v <= 50000]
     kms = [_num(m.group(1)) for m in re.finditer(r"(\d[\d.,]*)\s*(?:quil[ôo]metros|km\b)", t, re.I)]
     s["km"] = max(kms) if kms else None

@@ -186,6 +186,9 @@ def cfg_do_lote(dados: dict) -> dict:
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
+    # a transcrição que ESTE lote usou (nunca troca, nem se a lista de hotwords do canal mudar depois)
+    cfg["transcricao_chaves"] = {v["caminho"]: v["transcricao_chave"] for v in dados.get("videos") or []
+                                 if v.get("caminho") and v.get("transcricao_chave")}
     if "desfocar" in op:
         cfg["desfocar_padrao"] = bool(op["desfocar"])
     # "jeito de falar" do canal (ex.: mesmo = memo) entra nas trocas de palavras das legendas
@@ -577,7 +580,7 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
             pres = []
         v = {"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
              "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres,
-             "gravado_em": hora_gravacao(c)}
+             "gravado_em": hora_gravacao(c), "transcricao_chave": tr.get("_chave")}
         # sinais da seleção (risada/grito, tom por frase relativo ao próprio arquivo): extras, nunca travam o lote
         try:
             from . import heuristica
@@ -585,7 +588,8 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         except Exception as e:  # noqa: BLE001
             log(lote, f"Sinais de áudio indisponíveis em {Path(c).name}: {e}")
         videos.append(v)
-    dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical", "gravado_em")}
+    dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical", "gravado_em",
+                                          "transcricao_chave") if v.get(k) is not None or k != "transcricao_chave"}
                        for v in videos]
     gravar_lote(lote, dados)
     return videos
@@ -687,9 +691,11 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
     except selecionar.SemIA:
         dados["avaliador"] = "heuristica"
     except Exception as e:  # noqa: BLE001  (sem chave, sem internet, limite, resposta estranha: segue sem IA)
-        log(lote, f"Claude indisponível, usando o modo sem IA: {e}")
+        log(lote, f"Claude indisponível, usando o modo sem IA: {type(e).__name__}: {e}")
         dados["avaliador"] = "heuristica"
-        dados["aviso"] = f"O Claude não respondeu ({e}). As sugestões foram feitas no modo sem IA."
+        motivo = str(e) if isinstance(e, (RuntimeError, TimeoutError, OSError)) and str(e) else \
+            "resposta fora do formato esperado"
+        dados["aviso"] = f"O Claude não respondeu ({motivo}). As sugestões foram feitas no modo sem IA."
     gravar_lote(lote, dados)
     return func_offline()
 
@@ -775,6 +781,8 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
                     c["aprovado"] = False
         except Exception as e:
             log(lote, f"Crítico editorial falhou (seguindo sem ele): {e}")
+            dados["aviso"] = "O revisor (Claude) não respondeu: as sugestões não passaram pela revisão automática."
+            gravar_lote(lote, dados)
 
     for c in cortes:
         _completar(c, videos_cam, trs, cfg)
@@ -970,6 +978,25 @@ def recalcular(lote: str, plano: dict) -> dict:
     return plano
 
 
+def ler_decisoes(limite: int | None = None) -> list:
+    """Registros de dados/decisoes.jsonl (e do .1 antigo), do mais antigo ao mais novo. Linha inválida (gravação
+    cortada) é pulada."""
+    out = []
+    for nome in ("decisoes.1.jsonl", "decisoes.jsonl"):
+        try:
+            texto = (config.DADOS / nome).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        for linha in texto.splitlines():
+            try:
+                d = json.loads(linha)
+            except ValueError:
+                continue
+            if isinstance(d, dict):
+                out.append(d)
+    return out[-limite:] if limite else out
+
+
 DECISOES_MAX_BYTES = 5 * 1024 * 1024     # passou disso: vira decisoes.1.jsonl (só um arquivo antigo é mantido)
 
 
@@ -1019,8 +1046,16 @@ def registrar_decisoes(lote: str, plano: dict, evento: str, dados: dict | None =
                     os.replace(arq, arq.with_name("decisoes.1.jsonl"))
             except OSError:
                 pass
+            precisa_quebra = False
+            try:                         # última gravação cortada (queda de energia): começa numa linha nova
+                if arq.exists() and arq.stat().st_size:
+                    with open(arq, "rb") as f:
+                        f.seek(-1, os.SEEK_END)
+                        precisa_quebra = f.read(1) != b"\n"
+            except OSError:
+                pass
             with open(arq, "a", encoding="utf-8") as f:
-                f.write("\n".join(linhas) + "\n")
+                f.write(("\n" if precisa_quebra else "") + "\n".join(linhas) + "\n")
                 f.flush()
                 try:
                     os.fsync(f.fileno())

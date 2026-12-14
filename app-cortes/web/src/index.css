@@ -163,3 +163,10 @@
     @apply animate-brilho rounded-md;
   }
 }
+
+/* 1.4.0: barra de tempo do "Desfazer" e áreas cobertas pelos botões das redes (prévia ao vivo) */
+@keyframes encolher { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.hachura {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 92, 92, .42) 0 6px, rgba(255, 92, 92, .12) 6px 12px);
+  box-shadow: inset 0 0 0 1px rgba(255, 120, 120, .75);
+}

@@ -90,17 +90,27 @@ def _indice(caminho: str, modelo: str) -> Path:
     return config.CACHE / f"{_chave_cache(caminho, modelo, 'indice-hw')}.idx.json"
 
 
-def _registrar_variante(caminho: str, modelo: str, chave: str) -> None:
-    arq = _indice(caminho, modelo)
+def _variantes(caminho: str, modelo: str) -> list:
+    """[(canal, chave)] das transcrições com hotwords deste arquivo (formato antigo: só a chave → canal None)."""
     try:
-        atuais = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else []
-        if not isinstance(atuais, list):
-            atuais = []
+        bruto = json.loads(_indice(caminho, modelo).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        atuais = []
-    if chave not in atuais:
+        return []
+    out = []
+    for x in bruto if isinstance(bruto, list) else []:
+        if isinstance(x, str):
+            out.append((None, x))
+        elif isinstance(x, (list, tuple)) and len(x) == 2 and isinstance(x[1], str):
+            out.append((x[0], x[1]))
+    return out
+
+
+def _registrar_variante(caminho: str, modelo: str, chave: str, canal: str | None = None) -> None:
+    arq = _indice(caminho, modelo)
+    atuais = _variantes(caminho, modelo)
+    if (canal, chave) not in atuais:
         try:
-            config.gravar_atomico(arq, json.dumps(atuais + [chave]))
+            config.gravar_atomico(arq, json.dumps([list(x) for x in atuais + [(canal, chave)]]))
         except OSError:
             pass
 
@@ -116,29 +126,51 @@ def _ler_cache(arq: Path) -> dict | None:
     return d
 
 
+def _com_chave(d: dict | None, chave: str) -> dict | None:
+    if d is not None:
+        d["_chave"] = chave          # (só na memória) qual cache foi usado: o lote grava em lote.json
+    return d
+
+
+def chave_do_lote(caminho: str, cfg: dict) -> str | None:
+    """A chave de transcrição que o LOTE gravou para este vídeo (cfg["transcricao_chaves"], por caminho)."""
+    chaves = cfg.get("transcricao_chaves")
+    if isinstance(chaves, dict):
+        return chaves.get(str(caminho)) or chaves.get(Path(caminho).name)
+    return None
+
+
 def em_cache(caminho: str, cfg: dict) -> dict | None:
-    """Transcrição já feita deste vídeo. Ordem: a feita com as hotwords DESTE canal; a versão atual sem hotwords; as
-    versões antigas. Quem pede sem dizer o canal (cfg sem "canal") aceita também uma variante com hotwords de
-    qualquer canal (é a do lote que transcreveu o vídeo)."""
+    """Transcrição já feita deste vídeo, sem nunca trocar a de um lote que já existe. Ordem:
+    1) a chave que o próprio lote gravou (lote.json → cfg["transcricao_chaves"]);
+    2) a versão atual sem hotwords e as versões antigas (o que os lotes anteriores usaram);
+    3) a feita com as hotwords atuais DESTE canal; 4) qualquer outra variante DESTE canal (a lista mudou depois:
+    não transcreve de novo); 5) sem canal no cfg (quem não sabe o canal): qualquer variante.
+    A transcrição de um canal nunca é lida por outro canal (passos 3 e 4)."""
     nome = cfg.get("whisper_modelo", "large-v3-turbo")
+    do_lote = chave_do_lote(caminho, cfg)
+    if do_lote:
+        d = _ler_cache(config.CACHE / f"{do_lote}.json")
+        if d is not None:
+            return _com_chave(d, do_lote)
+    for versao in (VERSAO,) + VERSOES_ANTIGAS:
+        chave = _chave_cache(caminho, nome, versao)
+        d = _ler_cache(config.CACHE / f"{chave}.json")
+        if d is not None:
+            return _com_chave(d, chave)
     hw = _hash_hotwords(hotwords(cfg))
     if hw:
-        d = _ler_cache(config.CACHE / f"{_chave_cache(caminho, nome, VERSAO, hw)}.json")
+        chave = _chave_cache(caminho, nome, VERSAO, hw)
+        d = _ler_cache(config.CACHE / f"{chave}.json")
         if d is not None:
-            return d
-    for versao in (VERSAO,) + VERSOES_ANTIGAS:
-        d = _ler_cache(config.CACHE / f"{_chave_cache(caminho, nome, versao)}.json")
+            return _com_chave(d, chave)
+    canal = cfg.get("canal")
+    for dono, chave in reversed(_variantes(caminho, nome)):
+        if "canal" in cfg and dono != canal:
+            continue
+        d = _ler_cache(config.CACHE / f"{chave}.json")
         if d is not None:
-            return d
-    if "canal" not in cfg:
-        try:
-            variantes = json.loads(_indice(caminho, nome).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            variantes = []
-        for chave in reversed(variantes if isinstance(variantes, list) else []):
-            d = _ler_cache(config.CACHE / f"{chave}.json")
-            if d is not None:
-                return d
+            return _com_chave(d, chave)
     return None
 
 
@@ -611,11 +643,12 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
             try:
                 config.gravar_atomico(arq_cache, json.dumps(res, ensure_ascii=False))
                 if hw:
-                    _registrar_variante(caminho, nome, chave)
+                    _registrar_variante(caminho, nome, chave, cfg.get("canal"))
             except OSError:
                 # arquivo preso / disco cheio: a transcrição feita vale para este pedido (o lote segue);
                 # só não fica guardada, e o próximo pedido transcreve de novo
                 pass
         finally:
             trava.soltar()
+    res["_chave"] = chave
     return res

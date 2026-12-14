@@ -1,0 +1,108 @@
+"""Estilos novos da legenda (14/12): geram o .ass sem erro, respeitam largura, área dos botões e o padrão do canal."""
+import copy
+import re
+
+import pytest
+
+from cortes_app import config
+from cortes_app import legendas as L
+
+pytestmark = pytest.mark.rapido
+
+FALA = [(.2, .45, "Hoje", 0), (.45, .6, "eu", 0), (.6, .9, "fiz", 0), (.9, 1.1, "R$", 0), (1.1, 1.45, "340", 0),
+        (1.45, 1.6, "em", 0), (1.6, 1.85, "11", 0), (1.85, 2.3, "horas.", 0),
+        (3.0, 3.22, "Ela", 1), (3.22, 3.6, "jurou", 1), (3.6, 3.75, "que", 1), (3.75, 3.9, "eu", 1),
+        (3.9, 4.1, "era", 1), (4.1, 4.2, "o", 1), (4.2, 4.65, "ex", 1), (4.65, 5.1, "dela.", 1),
+        (5.6, 5.9, "Quanto", 2), (5.9, 6.1, "você", 2), (6.1, 6.3, "tira", 2), (6.3, 6.5, "num", 2),
+        (6.5, 6.7, "dia", 2), (6.7, 7.0, "bom?", 2), (7.3, 7.6, "Trezentos", 3), (7.6, 7.9, "reais", 3),
+        (7.9, 8.2, "limpo.", 3), (8.4, 8.9, "Inacreditavelmente!", 3), (9.0, 9.4, "•••", 3)]
+
+
+def _ass(tmp_path, estilo, **kw):
+    ap = copy.deepcopy(config.APARENCIA)
+    ap["titulo"]["mostrar"] = False
+    ap["legenda"]["estilo"] = estilo
+    ap["legenda"]["emoji"] = True
+    emo = []
+    cam = tmp_path / f"{estilo}.ass"
+    L.gerar_ass(FALA, 16.0, "", ap, "rosto", {}, str(cam), outras_vozes=[(5.5, 7.1)], emojis_legenda=emo, **kw)
+    return cam.read_text(encoding="utf-8"), emo
+
+
+def test_lista_de_estilos():
+    assert set(L.ESTILOS_NOVOS) <= set(config.ESTILOS_LEGENDA)
+    assert {"padrao", "caixa", "karaoke", "pulo", "enfase"} <= set(config.ESTILOS_LEGENDA)
+
+
+@pytest.mark.parametrize("estilo", L.ESTILOS_NOVOS)
+def test_estilo_novo_gera_legenda(tmp_path, estilo):
+    txt, emo = _ass(tmp_path, estilo)
+    eventos = [l for l in txt.splitlines() if l.startswith("Dialogue:") and ",Nova," in l]
+    assert eventos, "o estilo novo caiu na legenda de sempre"
+    fonte = L._NOVOS[estilo][0]
+    assert any(f"\\fn{fonte}" in l for l in eventos)
+    assert "•••" in txt                                    # dado oculto continua aparecendo como •••
+    for l in eventos:                                      # nada abaixo de y=1440 (botões e descrição)
+        for y in re.findall(r"\\pos\(\d+,(\d+)\)", l):
+            assert int(y) <= L.Y_MAX_LEGENDA
+    for e in emo:
+        assert e["t"] >= 2.5 and 60 <= e["x"] - e["lado"] / 2 and e["x"] + e["lado"] / 2 <= 900
+
+
+@pytest.mark.parametrize("estilo", [e for e in L.ESTILOS_NOVOS if e not in ("empilhado", "conversa")])
+def test_bloco_cabe_na_largura(estilo):
+    est = L._Est(estilo, 1080, 1920, 1.0, "FFFFFF", "#FFE14D")
+    pal = L._palavras_prontas([(i * 0.3, i * 0.3 + 0.28, w, 0) for i, w in
+                               enumerate("Inconstitucionalissimamente o motorista falou quilômetros".split())], {})
+    L._marcar_enfase(pal)
+    for w in pal:
+        w["duvidosa"] = False
+    L._marcar_chave(pal)
+    for bl in L._blocos_novos(pal, est, 3):
+        tam = L._tam_bloco(est, bl)
+        linhas = L._quebra_2(est, bl, tam) if est.linhas == 2 else [bl]
+        assert max(est.largura(l, tam) for l in linhas) <= est.larg_max + 2
+
+
+def test_medida_usa_win_ascent():
+    # Poppins: usWin (1,76 em) bem maior que o hhea (1,40): a medida segue o libass
+    assert abs(L._razao_win("Poppins-ExtraBold.ttf") - 1.762) < 0.01
+    assert abs(L._razao_win_bruta(config.FONTES / "Bangers-Regular.ttf") - L._razao_win("Bangers-Regular.ttf")) < 1e-6
+    # Inter continua com a conta de sempre
+    f = L._fonte_pil(88)
+    assert f.size == round(88 * 1000 / sum(L.ImageFont.truetype(str(config.FONTES / "Inter-Black.otf"), 1000).getmetrics()))
+
+
+def test_palavra_chave_humor_e_numero():
+    pal = L._palavras_prontas([(i * 0.3, i * 0.3 + 0.28, w, 0) for i, w in
+                               enumerate("ela jurou que eu era o ex dela".split())], {})
+    L._marcar_enfase(pal)
+    L._marcar_chave(pal)
+    assert [w["w"] for w in pal if w["chave"]] == ["EX"]
+    pal = L._palavras_prontas([(i * 0.3, i * 0.3 + 0.28, w, 0) for i, w in
+                               enumerate("fiz 143 km hoje".split())], {})
+    L._marcar_enfase(pal)
+    L._marcar_chave(pal)
+    assert [w["w"] for w in pal if w["chave"]] == ["143", "KM"]
+
+
+def test_conversa_no_maximo_dois_baloes(tmp_path):
+    txt, _ = _ass(tmp_path, "conversa")
+    caixas = []
+    for l in txt.splitlines():
+        m = re.match(r"Dialogue: 0,([\d:.]+),([\d:.]+),Nova,.*\\p1", l)
+        if m:
+            t = [sum(float(x) * k for x, k in zip(v.split(":"), (3600, 60, 1))) for v in m.groups()]
+            caixas.append(t)
+    assert caixas
+    for a, _b in caixas:
+        assert sum(1 for x, y in caixas if x <= a + 0.001 < y) <= 2
+
+
+def test_padrao_por_canal():
+    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "revelar"
+    assert config.aparencia({"canal_atual": "outro"})["legenda"]["estilo"] == "padrao"
+    assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "neon"}}})["legenda"][
+        "estilo"] == "neon"
+    assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "xyz"}}})["legenda"][
+        "estilo"] == "revelar"

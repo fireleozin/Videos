@@ -2,7 +2,7 @@ import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima,
+  CidadeClima, Clima, OpcoesAparencia, SeloSerie,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -153,6 +153,13 @@ export const api = {
   aparencia: () => pedir<Aparencia>('GET', '/api/aparencia'),
   salvarAparencia: (a: Aparencia) => pedir<Aparencia>('PUT', '/api/aparencia', a),
   estilos: () => pedir<EstiloPronto[]>('GET', '/api/aparencia/estilos'),
+  /** Estilos de legenda e de gancho que o motor conhece agora (a tela monta a escolha a partir daqui). */
+  opcoesAparencia: () => pedir<OpcoesAparencia>('GET', '/api/aparencia/opcoes'),
+  /** Série do canal (selo "DIA N · META") e faturamento do dia. */
+  serie: (canal: string) => pedir<SeloSerie>('GET', `/api/canais/${encodeURIComponent(canal)}/serie`),
+  salvarSerie: (canal: string, d: Partial<SeloSerie>) => pedir<SeloSerie>('PUT', `/api/canais/${encodeURIComponent(canal)}/serie`, d),
+  salvarFaturamento: (canal: string, valor: number, data?: string) =>
+    pedir<SeloSerie>('POST', `/api/canais/${encodeURIComponent(canal)}/faturamento`, { valor, ...(data ? { data } : {}) }),
   enviarAvatar: (f: File, p?: (x: number) => void) =>
     enviarArquivo('/api/aparencia/avatar', f, p) as { promessa: Promise<{ avatar_url: string }>; cancelar: () => void },
 

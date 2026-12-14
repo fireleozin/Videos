@@ -33,4 +33,20 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-As fontes (Inter, Anton, Bebas Neue) têm a licença OFL na pasta `fontes/`.
+## Fontes (SIL Open Font License 1.1)
+
+Todas gratuitas, com a licença ao lado do arquivo na pasta `fontes/` (`LICENCA-*-OFL.txt`). O FFmpeg (libass) acha
+as fontes por essa pasta (`fontsdir`), sem instalar nada no Windows.
+
+| Fonte | Arquivos | Usada em | Origem |
+|---|---|---|---|
+| Inter | Inter-Black, Inter-BlackItalic, Inter-Bold | legenda de sempre, gancho, cartões, editorial | rsms/inter |
+| Anton | Anton-Regular | gancho "palavra em destaque"/"contorno gigante", legenda "empilhado" | googlefonts/AntonFont |
+| Bebas Neue | BebasNeue-Regular | gancho "fita" | Dharma Type |
+| Bangers | Bangers-Regular | legenda "explosão" | googlefonts/bangers |
+| Montserrat | Montserrat-Black, Montserrat-ExtraBold | legenda "uma palavra" | JulietaUla/Montserrat |
+| Poppins | Poppins-Black, Poppins-ExtraBold, Poppins-SemiBold | legendas "marca-texto", "revelar", "conversa" | itfoundry/Poppins |
+| TikTok Sans | TikTokSans-ExtraBold, TikTokSans-SemiBold (instâncias estáticas "36pt" da fonte variável oficial) | legendas "minimalista" e "neon" | tiktok/TikTokSans |
+| Instrument Serif | InstrumentSerif-Italic | legenda "editorial" (palavra-chave) | Instrument/instrument-serif |
+
+Os emojis das legendas (`emojis/`) são do Noto Emoji (Apache 2.0, licença em `emojis/LICENCA-Noto-Emoji.txt`).

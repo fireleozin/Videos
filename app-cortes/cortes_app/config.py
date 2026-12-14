@@ -75,7 +75,7 @@ PADRAO = {
     "popup_dinheiro": True,                # pop-up "R$ 300!" quando ele fala um valor em reais (+ "ding" se o SFX estiver ligado)
     "zoom_enfase": True,                   # zoom suave de ênfase em valores, "cê é louco", "caraca" e risadas (máx. 1 a cada 5 s)
     "emoji_animado": True,                 # usa o Fluent Emoji animado quando estiver baixado (senão, o emoji parado)
-    "legenda_estilo": "padrao",            # padrao | caixa | karaoke | pulo (legenda palavra a palavra dos cortes)
+    "legenda_estilo": "",                  # estilo da legenda dos cortes (ESTILOS_LEGENDA); "" = o padrão do canal
     "sfx_cortes": True,                    # efeitos sonoros discretos nos cortes: pop no emoji, ding no valor, whoosh na troca de cena
     "sfx_edicao": False,                   # ... e na edição completa
     "chicote_cortes": True,                # cortes: transição "chicote" (0,2 s) só quando muda o vídeo ou a hora; senão corte seco
@@ -122,7 +122,10 @@ APARENCIA = {
                # "" = o padrão do canal (ESTILO_GANCHO_CANAL; sem padrão próprio, "atual")
                "estilo": "", "rotulo_noticia": "URGENTE"},
     "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
-                "contorno": True, "pos_y_pct": 68, "max_palavras": 3, "estilo": "padrao"},
+                "contorno": True, "pos_y_pct": 68, "max_palavras": 3,
+                # estilo da legenda (ESTILOS_LEGENDA). "" = o padrão do canal (ESTILO_LEGENDA_CANAL; sem padrão
+                # próprio, "padrao"). emoji: PNG acima da palavra-chave (no máximo 1 a cada 4 s), em qualquer estilo
+                "estilo": "", "emoji": False},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
     "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
@@ -133,7 +136,13 @@ APARENCIA = {
               "auto": False,                                    # memes automáticos da biblioteca (aprovados), 1 por corte
               "comentarios_auto": False},                       # comentário do narrador sem IA (moldes), 1 por corte
 }
-ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
+ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase",
+                   # estilos novos (pesquisa e prévias aprovadas em 14/12)
+                   "explosao", "uma_palavra", "minimalista", "revelar", "marca_texto", "empilhado", "neon",
+                   "editorial", "conversa"]
+# padrão do estilo da legenda por canal (mesma regra do gancho: enquanto a pessoa não escolher um estilo, vale o do
+# canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "revelar".
+ESTILO_LEGENDA_CANAL = {"danilo": "revelar"}
 ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
 # padrão do estilo do gancho por canal (a aparência ainda é uma só para o app; enquanto a pessoa não escolher um
 # estilo, vale o do canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "palavra em destaque".
@@ -242,11 +251,11 @@ def aparencia(cfg: dict) -> dict:
                             "popup_dinheiro": _booleano(cfg.get("popup_dinheiro", True), True),
                             "zoom_enfase": _booleano(cfg.get("zoom_enfase", True), True),
                             "emoji_animado": _booleano(cfg.get("emoji_animado", True), True)})
-        ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
-    if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
-        ap["legenda"]["estilo"] = "padrao"
+        ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "")
+    canal = cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+    if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:   # "" ou desconhecido: o padrão do canal do lote
+        ap["legenda"]["estilo"] = ESTILO_LEGENDA_CANAL.get(canal, "padrao")
     if ap["titulo"].get("estilo") not in ESTILOS_GANCHO:     # "" ou desconhecido: o padrão do canal do lote
-        canal = cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
         ap["titulo"]["estilo"] = ESTILO_GANCHO_CANAL.get(canal, "atual")
     _identidade_do_canal(ap["identidade"], cfg)
     return ap

@@ -445,7 +445,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
               f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
               + montar_transcricoes(videos))
-    cortes = chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES)["cortes"]
+    cortes = _cortes_validos(chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES), videos)
     for c in cortes:
         c["forca"] = forca(c)
         c["sugerido_por"] = "claude"
@@ -456,9 +456,54 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
     return cortes
 
 
+# formas coloquiais × padrão: o Whisper escreve "pra", o Claude cita "para" (e vice-versa). Os dois lados viram a
+# mesma forma antes de comparar. "né" e "aí" de muleta saem.
+_COLOQUIAL = {"pra": ["para"], "pro": ["para", "o"], "pros": ["para", "os"], "pras": ["para", "as"],
+              "ta": ["esta"], "tava": ["estava"], "tao": ["estao"], "to": ["estou"], "tamo": ["estamos"],
+              "ce": ["voce"], "ces": ["voces"], "vc": ["voce"], "num": ["nao"], "ne": [], "ai": [],
+              "vamo": ["vamos"], "memo": ["mesmo"], "nois": ["nos"], "pa": ["para"]}
+
+
+def _cortes_validos(res, videos: list) -> list:
+    """Só os cortes bem formados da resposta (trechos com vídeo do lote e tempos numéricos); os campos de texto e
+    notas que faltarem ganham padrão. Resposta sem nenhum corte válido = erro (o lote segue no modo sem IA)."""
+    ids = {v["id"] for v in videos}
+    lista = res.get("cortes") if isinstance(res, dict) else None
+    out = []
+    for c in lista if isinstance(lista, list) else []:
+        if not isinstance(c, dict):
+            continue
+        trechos = []
+        for t in c.get("trechos") if isinstance(c.get("trechos"), list) else []:
+            try:
+                if isinstance(t, dict) and t.get("video") in ids and float(t["fim"]) > float(t["inicio"]) >= 0:
+                    trechos.append({"video": t["video"], "inicio": float(t["inicio"]), "fim": float(t["fim"])})
+            except (KeyError, TypeError, ValueError):
+                continue
+        if not trechos:
+            continue
+        c = dict(c, trechos=trechos)
+        for k, padrao in (("titulo_gancho", ""), ("ganchos_alternativos", []), ("descricao", ""), ("motivo", ""),
+                          ("fala_chave", ""), ("etiquetas", []), ("emojis", []), ("comentarios", []), ("longo", False)):
+            if not isinstance(c.get(k), type(padrao)):
+                c[k] = padrao
+        for k in ("nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia"):
+            try:
+                c[k] = int(max(0, min(100, float(c.get(k, 0)))))
+            except (TypeError, ValueError):
+                c[k] = 0
+        out.append(c)
+    if not out:
+        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado (nenhum corte válido).")
+    return out
+
+
 def _tokens_fala(texto: str) -> list:
     from .heuristica import norm
-    return norm(texto).split()
+    out = []
+    for t in norm(texto).split():
+        out += _COLOQUIAL.get(t, [t])
+    return out
 
 
 def _acha_fala(alvo: list, tokens: list) -> float:
@@ -485,9 +530,10 @@ def _acha_fala(alvo: list, tokens: list) -> float:
 
 def conferir_fala_chave(cortes: list, videos: list) -> None:
     """A `fala_chave` do Claude existe mesmo? Compara normalizado (sem acento, sem aspas curvas, sem pontuação).
-    - está nos trechos do corte: ok;
-    - está no vídeo, mas fora dos trechos: força -10 e aviso (o corte pode ter perdido o melhor momento);
-    - não existe em nenhum vídeo do lote: força -25, `aprovado` false e `descartado_por` (fala inventada)."""
+    As formas coloquiais viram a padrão nos dois lados (pra/para, pro/para o, tá/está, tô/estou, cê/você; "né" sai).
+    - semelhança >= 0,8 nos trechos do corte: ok; entre 0,6 e 0,8: "aproximada", só aviso;
+    - abaixo de 0,6 no corte, mas achada (>= 0,6) em algum vídeo do lote: força -10 e aviso;
+    - abaixo de 0,6 em todo o lote: força -25, `aprovado` false e `descartado_por` (fala inventada)."""
     por_id = {v["id"]: v for v in videos}
     for c in cortes:
         alvo = _tokens_fala(c.get("fala_chave") or "")
@@ -500,16 +546,21 @@ def conferir_fala_chave(cortes: list, videos: list) -> None:
             if v:
                 nos_trechos += [x for w in v["transcricao"].get("palavras") or []
                                 if float(t["inicio"]) - 1.5 <= w[0] <= float(t["fim"]) + 1.5 for x in _tokens_fala(w[2])]
-        if _acha_fala(alvo, nos_trechos) >= 0.8:
+        no_corte = _acha_fala(alvo, nos_trechos)
+        if no_corte >= 0.8:
             c["fala_chave_ok"] = True
             continue
-        no_lote = any(_acha_fala(alvo, [x for w in v["transcricao"].get("palavras") or [] for x in _tokens_fala(w[2])])
-                      >= 0.8 for v in videos)
-        if no_lote:
+        if no_corte >= 0.6:               # citação quase literal (paráfrase leve): só avisa
+            c["fala_chave_ok"] = "aproximada"
+            c.setdefault("avisos", []).append("A fala-chave do Claude não é literal (confira o trecho).")
+            continue
+        no_lote = max((_acha_fala(alvo, [x for w in v["transcricao"].get("palavras") or [] for x in _tokens_fala(w[2])])
+                       for v in videos), default=0.0)
+        if no_lote >= 0.6:
             c["fala_chave_ok"] = "fora_do_trecho"
             c["forca"] = max(0, int(c.get("forca", 0)) - 10)
             c.setdefault("avisos", []).append("A fala-chave citada pelo Claude está fora dos trechos do corte.")
-        else:
+        else:                             # não existe em lugar nenhum do lote: fala inventada
             c["fala_chave_ok"] = False
             c["forca"] = max(0, int(c.get("forca", 0)) - 25)
             c["aprovado"] = False

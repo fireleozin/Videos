@@ -857,6 +857,28 @@ def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -
     return sorted(out, key=lambda x: x[0])
 
 
+def _emojis_da_legenda(lista: list, entradas: list, filtros: list, n_ent: int, fps: int, escala: float) -> int:
+    """Emoji PNG (emojis/) acima da palavra-chave da legenda, decidido pelo legendas.gerar_ass ([{t, fim, nome, x,
+    y, lado}] em px do vídeo de 1080): entra subindo 24 px em 150 ms com fade de 0,1 s e sai em fade de 0,2 s.
+    Liga "[vass]" (vídeo com o .ass) a "[vleg]". Devolve o novo número de entradas."""
+    atual = "[vass]"
+    for k, e in enumerate(lista):
+        lado = max(int(e["lado"] * escala) // 2 * 2, 16)
+        dur = max(float(e["fim"]) - float(e["t"]), 0.5)
+        x = int(e["x"] * escala) - lado // 2
+        y = int(e["y"] * escala) - lado // 2
+        t0 = float(e["t"])
+        entradas += ["-loop", "1", "-t", f"{dur:.3f}", "-framerate", str(fps), "-i", str(config.EMOJIS / f"{e['nome']}.png")]
+        filtros.append(f"[{n_ent}:v]format=rgba,scale={lado}:{lado}:flags=lanczos,fade=t=in:st=0:d=0.1:alpha=1,"
+                       f"fade=t=out:st={max(dur - 0.2, 0):.3f}:d=0.2:alpha=1,setpts=PTS-STARTPTS+{t0:.3f}/TB[eleg{k}]")
+        sobe = f"{24 * escala:.1f}*max(0\\,1-(t-{t0:.3f})/0.15)"
+        saida = "[vleg]" if k == len(lista) - 1 else f"[vel{k}]"
+        filtros.append(f"{atual}[eleg{k}]overlay=x={x}:y={y}+{sobe}:eval=frame:eof_action=pass{saida}")
+        atual = saida
+        n_ent += 1
+    return n_ent
+
+
 def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> tuple:
     """Centro do emoji: ao lado do rosto (ou acima da cabeça, se o rosto ocupar a largura toda), sem cobrir a
     cara. Acima da cabeça só depois do gancho (que fica no topo nos primeiros segundos)."""
@@ -1102,6 +1124,11 @@ def texto_serie(cfg: dict, canal: str | None = None) -> str:
     valores = {"n": _fmt_num(sel.get("n")), "dia_n": _fmt_num(sel.get("n")), "acumulado": _fmt_num(sel.get("acumulado")),
                "total": _fmt_num(sel.get("valor_total")), "valor_total": _fmt_num(sel.get("valor_total")),
                "total_curto": _fmt_curto(sel.get("valor_total")), "falta": _fmt_num(falta)}
+    try:                 # {pct}: quanto da meta já foi feito ("28%"), marcador da tela Configurações › Canal
+        tot = float(sel.get("valor_total") or 0)
+        valores["pct"] = f"{min(max(float(sel.get('acumulado') or 0) / tot * 100, 0), 999):.0f}%" if tot > 0 else ""
+    except (TypeError, ValueError):
+        valores["pct"] = ""
     texto = re.sub(r"\{(\w+)\}", lambda m: valores.get(m.group(1), m.group(0)), str(sel.get("texto") or ""))
     return legendas.texto_tela(texto)[:40].strip()
 
@@ -2055,6 +2082,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     legendas.ESTICAR_ENFASE = bool(cfg.get("esticar_enfase", True))
     usar_tela = cfg.get("usar_tela_final", True) and formato == "vertical" and not previa
     ap_leg = config.mesclar(ap, {"marca_dagua": {"mostrar": False}}) if mostrar_ident else ap
+    emojis_leg = []                  # emojis da palavra-chave (legenda com "emoji" ligado), em px de W x H
     popups_usados = legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg,
                                        modos_usados[0] if modos_usados else "", cfg.get("censura", {}),
                                        str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
@@ -2065,9 +2093,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        selos=_selos_do_corte(corte, info_trechos, desloc_cold),
                                        selo_serie=texto_serie(cfg, corte.get("canal")) if formato == "vertical" else "",
                                        duvidosas=duvidosas,
-                                       evitar=[meme_t] if meme_t is not None else []) or []
+                                       evitar=[meme_t] if meme_t is not None else [],
+                                       emojis_legenda=emojis_leg) or []
     etapas["legenda"] = round(time.monotonic() - t_leg, 1)
-    filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
+    # emoji acima da palavra-chave (modificador da legenda): nunca junto de um emoji de reação nem do meme
+    emojis_leg = [e for e in emojis_leg if all(abs(e["t"] - x) >= 1.6 for x in emojis_usados)
+                  and (meme_t is None or not (meme_t - 1.0 <= e["t"] <= meme_t + meme["dur"] + 0.4))]
+    filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
+    if emojis_leg:
+        n_ent = _emojis_da_legenda(emojis_leg, entradas, filtros, n_ent, fps, ow / W)
     # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg
     usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None
     limpeza = ("highpass=f=70," if usar_dfn else "highpass=f=70,afftdn=nr=14:nf=-30,") \

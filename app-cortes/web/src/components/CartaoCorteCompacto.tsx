@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Play, Plus, Replace } from 'lucide-react'
+import type { Corte } from '../api/types'
+import { cx, duracaoLonga } from '../lib/formato'
+import { useFora } from '../lib/hooks'
+import { Miniatura } from './Midia'
+import { Botao, NotaPalavra } from './ui'
+
+/** Uma linha de "Mais sugestões": miniatura, nota, gancho, duração, motivo e as 3 ações. */
+export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor, aoTrocar, aoAdicionar, ocupado, selecionado }: {
+  c: Corte
+  miniatura: string | null | undefined
+  /** uma linha: por que é uma boa ideia */
+  motivo: string
+  /** toca o trecho (a prévia pronta, ou o vídeo original no ponto certo) */
+  aoPrevia: () => void
+  /** cortes marcados que ela pode substituir */
+  trocarPor: { id: string; rotulo: string }[]
+  aoTrocar: (alvo: string) => void
+  aoAdicionar: () => void
+  ocupado?: boolean
+  selecionado?: boolean
+}) {
+  const [menu, setMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
+  const ref = useFora<HTMLDivElement>(!!menu, () => setMenu(null))
+  useEffect(() => {
+    if (!menu) return
+    const fechar = () => setMenu(null)
+    window.addEventListener('scroll', fechar, true)
+    window.addEventListener('resize', fechar)
+    return () => { window.removeEventListener('scroll', fechar, true); window.removeEventListener('resize', fechar) }
+  }, [menu])
+  return (
+    <li className={cx('flex items-center gap-3 px-3 py-2.5', selecionado && 'bg-painel2/60')}>
+      <Miniatura src={miniatura} vertical className="h-[48px] w-[27px] shrink-0 rounded-md" />
+      <NotaPalavra nota={c.forca} className="shrink-0" />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium text-texto" title={c.titulo_gancho}>{c.titulo_gancho}</span>
+        <span className="num block truncate text-[12px] text-texto3" title={motivo}>{duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}</span>
+      </span>
+      <span className="flex shrink-0 items-center gap-1">
+        <Botao tam="sm" variante="fantasma" icone={Play} onClick={aoPrevia} title="Toca este trecho no player da esquerda">Prévia rápida</Botao>
+        <div ref={ref} className="relative">
+          <Botao tam="sm" variante="fantasma" icone={Replace} aria-expanded={!!menu} disabled={ocupado || !trocarPor.length}
+            title={trocarPor.length ? 'Entra no lugar de um dos cortes marcados (que vira reserva)' : 'Nenhum corte marcado para trocar'}
+            onClick={(e) => {
+              const r = e.currentTarget.getBoundingClientRect()
+              const altura = 60 + trocarPor.length * 38
+              setMenu((m) => m ? null : (window.innerHeight - r.bottom < altura + 90
+                ? { left: Math.max(12, r.right - 320), bottom: window.innerHeight - r.top + 6 }
+                : { left: Math.max(12, r.right - 320), top: r.bottom + 6 }))
+            }}>Usar no lugar de…</Botao>
+          {menu && createPortal(
+            <div className="fixed z-[55] w-[320px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua" role="menu"
+              style={menu} onMouseDown={(e) => e.nativeEvent.stopPropagation()}>
+              <div className="px-2.5 pb-1.5 pt-1 text-[12px] text-texto3">Trocar este corte por esta ideia:</div>
+              {trocarPor.map((o) => (
+                <button key={o.id} type="button" role="menuitem" onClick={() => { setMenu(null); aoTrocar(o.id) }}
+                  className="block w-full truncate rounded-lg px-2.5 py-2 text-left text-[13px] text-texto hover:bg-painel2">{o.rotulo}</button>
+              ))}
+            </div>, document.body,
+          )}
+        </div>
+        <Botao tam="sm" icone={Plus} carregando={ocupado} onClick={aoAdicionar} title="Entra no lote sem tirar nenhum (os horários são redistribuídos)">Adicionar</Botao>
+      </span>
+    </li>
+  )
+}

@@ -2,7 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertTriangle, ChevronDown, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
-  Timer, Trash2, Wrench,
+  Timer, Trash2, Wand2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
@@ -12,6 +12,9 @@ import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 import { useFora } from '../../lib/hooks'
 import { CampoTempo } from './CampoTempo'
+import { temPainelAuto } from './automacao'
+import type { PadroesAuto } from './automacao'
+import { PainelOQueFez, ResumoAutomacao } from './OQueOAppFez'
 
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
@@ -165,8 +168,11 @@ export function motivoCurto(t: string, max = 110) {
 /** Como a interface chama um corte: pelo horário de postagem (o id interno não diz nada à usuária). */
 export const rotuloCorte = (c: Corte, n: number) => c.horario || `Corte ${n}`
 
+const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
+
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir,
 }: {
   c: Corte
   numero: number
@@ -186,8 +192,18 @@ export const CartaoCorte = memo(function CartaoCorte({
   aoTrocar?: (id: string) => void
   conflitoHorario: boolean
   mudouDesdePrevia: boolean
+  /** 1.4.0: padrões do lote para meme e comentário automáticos */
+  padroes?: PadroesAuto
+  /** plano da 1.4.0 (tem o painel "O que o app fez") */
+  versao2?: boolean
+  /** toca um momento do vídeo original no player da esquerda */
+  aoOuvir?: (video: string, inicio: number, fim: number) => void
+  avisarDesfazer?: (texto: string, desfazer: () => void) => void
+  aoCorrigir?: (errada: string, certa: string) => Promise<boolean>
 }) {
   const horarios = useHorarios()
+  const [fez, setFez] = useState(false)
+  const mostraFez = !!aoOuvir && !!avisarDesfazer && temPainelAuto(c, !!versao2)
   const [ajustes, setAjustes] = useState(false)
   const [detalhes, setDetalhes] = useState(false)
   const [trocando, setTrocando] = useState(false)
@@ -333,6 +349,8 @@ export const CartaoCorte = memo(function CartaoCorte({
               {avisos.map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
             </div>
           )}
+          {mostraFez && <ResumoAutomacao c={c} padroes={padroes} aberto={fez}
+            abrir={() => { setFez(true); setTimeout(() => refAjustes.current?.querySelector(`#fez-${CSS.escape(c.id)}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80) }} />}
 
           {/* gancho */}
           <div className="mt-2">
@@ -363,6 +381,12 @@ export const CartaoCorte = memo(function CartaoCorte({
               <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
               <span className="truncate text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
             </button>
+            {mostraFez && (
+              <Botao tam="sm" variante={fez ? 'suave' : 'secundario'} icone={Wand2} onClick={() => setFez((a) => !a)}
+                aria-expanded={fez} aria-controls={`fez-${c.id}`} title="O que o app tirou, escondeu e enfeitou neste corte">
+                O que o app fez<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', fez && 'rotate-180')} />
+              </Botao>
+            )}
             <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
               aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
               Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
@@ -403,6 +427,18 @@ export const CartaoCorte = memo(function CartaoCorte({
               </div>
             </div>
             {c.motivo && <p className="mt-2 text-[13px] leading-5 text-texto2">{c.motivo}</p>}
+            {!!c.ajustes_inicio?.length && (
+              <p className="mt-2 text-[13px] leading-5 text-texto2"><span className="text-texto3">Começo ajustado: </span>{c.ajustes_inicio.join(' · ')}</p>
+            )}
+            {c.fala_chave && (
+              <p className="mt-2 text-[13px] leading-5 text-texto2"><span className="text-texto3">Fala principal: </span>“{c.fala_chave}”
+                {c.fala_chave_ok === false && <span className="ml-1 text-atencao">(não achei essa fala no vídeo)</span>}</p>
+            )}
+            {!!c.avisos?.length && (
+              <ul className="mt-1.5 space-y-0.5">
+                {c.avisos.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
+              </ul>
+            )}
             {!!c.critica?.problemas.length && (
               <ul className="mt-1.5 space-y-0.5">
                 {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
@@ -410,6 +446,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
           </div>
         )}
+        {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir} />}
         {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
       </div>
     </article>

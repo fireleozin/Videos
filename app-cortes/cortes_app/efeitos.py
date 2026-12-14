@@ -57,6 +57,19 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
         if any(d in ("quilometro", "km") for d in perto):     # "2 reais o quilômetro", "faço KM 3 reais" -> R$ 2/km
             txt += "/km"
         achados.append((a, txt))
+    # valor dito por extenso ("chegamos mil e oito e sessenta e nove", "trezentos e cacetada reais"), com contexto
+    # de dinheiro (moeda logo depois ou palavra de dinheiro até 25 s antes): o pop-up dispara na revelação
+    try:
+        from . import numeros
+        ja = {round(t, 1) for t, _ in achados}
+        for i0, i1, txt in numeros.converter_palavras(pal, dinheiro=None):
+            if txt.startswith("R$") or (i1 + 1 < len(pal) and _MOEDA.match(pal[i1 + 1][2])):
+                t = pal[i0][0]
+                valor = txt if txt.startswith("R$") else "R$ " + txt
+                if round(t, 1) not in ja and not any(abs(t - x) < 1.0 for x, _ in achados):
+                    achados.append((t, valor.replace("+", "")))
+    except Exception:  # noqa: BLE001  (o pop-up do valor por extenso é um extra)
+        pass
     out = []
     for t, txt in sorted(achados):
         if out and t - out[-1][0] < espaco:

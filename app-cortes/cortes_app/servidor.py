@@ -318,6 +318,15 @@ def estilos():
     return [dict(e, aparencia=_ap_com_avatar(config.estilo(e["id"]))) for e in config.ESTILOS]
 
 
+@app.get("/api/aparencia/opcoes")
+def opcoes_aparencia():
+    """Listas que a tela monta sozinha (estilos de legenda e do gancho que o motor conhece agora), para um estilo
+    novo no motor aparecer na tela sem mudar a interface."""
+    return {"estilos_legenda": list(getattr(config, "ESTILOS_LEGENDA", ["padrao"])),
+            "estilos_gancho": list(getattr(config, "ESTILOS_GANCHO", ["atual"])),
+            "gancho_padrao_canal": dict(getattr(config, "ESTILO_GANCHO_CANAL", {}))}
+
+
 @app.get("/api/aparencia/avatar")
 def ver_avatar():
     av = _avatar()
@@ -515,7 +524,26 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "alerta_longo", "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
              "inicios_trechos", "postado", "postado_em", "hashtags", "descartado", "previa_desde",
              # 1.4.0: escritos só pelo motor (registro de decisões e "desfazer poda")
-             "sugestao_original", "_decisao", "sugerido_por", "trechos_antes_da_poda"}
+             "sugestao_original", "_decisao", "sugerido_por", "trechos_antes_da_poda",
+             # o que o render fez (linha "Feito com a placa de vídeo", efeitos que entraram)
+             "relatorio_render", "efeitos_usados"}
+
+
+def _aplicar_liberados(c: dict) -> None:
+    """"Tirar bipe" / "Mostrar" da revisão: o item de `ocultar` que a pessoa liberou (`ocultar_liberado`:
+    [{video, inicio, acao}]) sai da lista, mesmo que o motor o encontre de novo ao recalcular."""
+    lib = c.get("ocultar_liberado")
+    oc = c.get("ocultar")
+    if not isinstance(lib, list) or not lib or not isinstance(oc, list):
+        return
+
+    def bate(x, l) -> bool:
+        try:
+            return (isinstance(x, dict) and isinstance(l, dict) and x.get("video") == l.get("video")
+                    and x.get("acao") == l.get("acao") and abs(float(x.get("inicio")) - float(l.get("inicio"))) < 0.6)
+        except (TypeError, ValueError):
+            return False
+    c["ocultar"] = [x for x in oc if not any(bate(x, l) for l in lib)]
 
 
 @app.put("/api/lotes/{lote}/plano")
@@ -533,10 +561,11 @@ def _salvar_plano_travado(lote: str, novo: dict):
     atual = pipeline.ler(lote, "plano.json")
     if not atual or novo.get("modo") != atual.get("modo"):
         erro(400, "Plano inválido.")
-    por_id = {c["id"]: c for c in _itens(atual)}
+    por_id = {c["id"]: c for c in _itens(atual) + list(atual.get("sugestoes") or []) if isinstance(c, dict) and "id" in c}
     itens_novos = [novo["edicao"]] if novo.get("modo") == "edicao" else novo.get("cortes", [])
     for c in itens_novos:
-        velho = por_id.get(c.get("id"), {})
+        # sugestão que a tela trouxe para os cortes (id novo, "veio_de": "S3"): leva o registro do motor junto
+        velho = por_id.get(c.get("id")) or por_id.get(c.get("veio_de")) or {}
         for k in list(c.keys()):
             if k in _SERVIDOR:
                 c.pop(k)
@@ -544,6 +573,8 @@ def _salvar_plano_travado(lote: str, novo: dict):
             if k in velho:
                 c[k] = velho[k]
     plano = pipeline.recalcular(lote, novo)
+    for c in _itens(plano):
+        _aplicar_liberados(c)
     pipeline.gravar(lote, "plano.json", plano)
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
 
@@ -1267,6 +1298,106 @@ def completar_referencias(canal: str = ""):
 def canais():
     cfg = config.carregar()
     return {"canais": cfg.get("canais", []), "padrao": cfg.get("canal_padrao", "danilo")}
+
+
+# ---------------------------------------------------------------- série do canal (selo "DIA N · META") e faturamento
+_TIPOS_SERIE = ("dia", "episodio", "livre")
+
+
+def _numero(v, padrao: float = 0.0, minimo: float = 0.0, maximo: float = 1e9) -> float:
+    try:
+        n = float(str(v).replace(",", ".")) if isinstance(v, str) else float(v)
+    except (TypeError, ValueError):
+        return padrao
+    if n != n or n in (float("inf"), float("-inf")):
+        return padrao
+    return min(max(n, minimo), maximo)
+
+
+def _n_da_serie(sel: dict) -> None:
+    """Série "Dia N": o N é contado a partir do dia em que a série começou (comeco = AAAA-MM-DD; dia 1 = começo)."""
+    import datetime as _dt
+    if sel.get("tipo", "dia") != "dia" or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(sel.get("comeco") or "")):
+        return
+    try:
+        comeco = _dt.date.fromisoformat(sel["comeco"])
+    except ValueError:
+        return
+    sel["n"] = max(1, (_dt.date.today() - comeco).days + 1)
+
+
+def _canal_da_serie(cfg: dict, canal: str) -> dict:
+    c = next((c for c in cfg.get("canais", []) if isinstance(c, dict) and c.get("id") == canal), None)
+    if c is None:
+        erro(404, "Canal não encontrado.")
+    return c
+
+
+def _serie_para_ui(cfg: dict, canal: str) -> dict:
+    sel = config.selo_serie(cfg, canal)
+    c = _canal_da_serie(cfg, canal)
+    proprio = c.get("selo_serie") if isinstance(c.get("selo_serie"), dict) else {}
+    dias = proprio.get("dias") if isinstance(proprio.get("dias"), dict) else {}
+    return dict(sel, tipo=proprio.get("tipo") or sel.get("tipo") or "dia", comeco=proprio.get("comeco") or "", dias=dias)
+
+
+@app.get("/api/canais/{canal}/serie")
+def ver_serie(canal: str):
+    return _serie_para_ui(config.carregar(), canal)
+
+
+@app.put("/api/canais/{canal}/serie")
+def salvar_serie(canal: str, d: dict = Body(...)):
+    """Série do canal: {ligado, tipo: dia|episodio|livre, texto, n, comeco, valor_total, acumulado}. Os valores
+    por dia ("Quanto você fez hoje?") ficam como estão."""
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = _canal_da_serie(cfg, canal)
+        sel = dict(c.get("selo_serie") or {})
+        if "ligado" in d:
+            sel["ligado"] = config._booleano(d.get("ligado"), False)
+        if d.get("tipo") in _TIPOS_SERIE:
+            sel["tipo"] = d["tipo"]
+        if "texto" in d:
+            sel["texto"] = str(d.get("texto") or "")[:60]
+        if "n" in d:
+            sel["n"] = int(_numero(d.get("n"), 1, 1, 100000))
+        if "comeco" in d:
+            sel["comeco"] = str(d.get("comeco") or "") if re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(d.get("comeco") or "")) else ""
+        if "valor_total" in d:
+            sel["valor_total"] = round(_numero(d.get("valor_total")), 2)
+        if "acumulado" in d:
+            sel["acumulado"] = round(_numero(d.get("acumulado"), 0, -1e9), 2)
+        _n_da_serie(sel)
+        c["selo_serie"] = sel
+        config.salvar(cfg)
+    return _serie_para_ui(config.carregar(), canal)
+
+
+@app.post("/api/canais/{canal}/faturamento")
+def salvar_faturamento(canal: str, d: dict = Body(...)):
+    """"Quanto você fez hoje?" da tela Hoje: {valor, data?: AAAA-MM-DD}. Gravar de novo no mesmo dia corrige o valor
+    (o acumulado da meta soma só a diferença)."""
+    import datetime as _dt
+    if not isinstance(d.get("valor"), (int, float, str)) or _numero(d.get("valor"), -1, -1) < 0:
+        erro(400, "Valor inválido.")
+    valor = round(_numero(d.get("valor"), 0, 0, 1e7), 2)
+    data = str(d.get("data") or _dt.date.today().isoformat())
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+        erro(400, "Data inválida.")
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = _canal_da_serie(cfg, canal)
+        sel = dict(c.get("selo_serie") or {})
+        dias = dict(sel.get("dias") or {}) if isinstance(sel.get("dias"), dict) else {}
+        antes = _numero(dias.get(data), 0)
+        dias[data] = valor
+        sel["dias"] = dict(sorted(dias.items())[-400:])         # pouco mais de um ano
+        sel["acumulado"] = round(_numero(sel.get("acumulado"), 0, -1e9) - antes + valor, 2)
+        _n_da_serie(sel)
+        c["selo_serie"] = sel
+        config.salvar(cfg)
+    return _serie_para_ui(config.carregar(), canal)
 
 
 @app.post("/api/canais")

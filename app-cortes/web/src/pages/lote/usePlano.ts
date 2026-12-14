@@ -10,14 +10,23 @@ function mesclarItem<T extends Corte | Edicao>(local: T, srv: T | undefined): T 
   if (!srv) return local
   // A prévia pedida agora fica "gerando" até o servidor responder com um estado novo.
   const estado = local.previa_estado === 'gerando' && !srv.previa_estado ? 'gerando' : srv.previa_estado
-  return { ...local, previa_url: srv.previa_url, previa_estado: estado, duracao: srv.duracao, duracao_estimada: srv.duracao_estimada }
+  const novo = { ...local, previa_url: srv.previa_url, previa_estado: estado, duracao: srv.duracao, duracao_estimada: srv.duracao_estimada }
+  // 1.4.0: o que esconder e o relatório do vídeo são calculados pelo motor (a tela só filtra o que foi liberado)
+  if ('ocultar' in srv) (novo as Corte).ocultar = (srv as Corte).ocultar
+  if ('relatorio_render' in srv) (novo as Corte).relatorio_render = (srv as Corte).relatorio_render
+  if ('efeitos_usados' in srv) (novo as Corte).efeitos_usados = (srv as Corte).efeitos_usados
+  return novo
 }
 
-function mesclar(local: Plano, srv: Plano): Plano {
+function mesclar(local: Plano, srv: Plano, temMudancaLocal = false): Plano {
   if (local.modo !== srv.modo) return srv
   if (local.modo === 'cortes' && srv.modo === 'cortes') {
     // junta POR ID: o servidor pode devolver os cortes em outra ordem (ex.: depois de redistribuir os horários)
     const ids = (p: { cortes: Corte[] }) => p.cortes.map((c) => c.id).sort().join()
+    // corte novo na tela (veio de "Mais sugestões") ainda não salvo: a tela manda até salvar
+    if (ids(local) !== ids(srv) && temMudancaLocal) {
+      return { ...local, cortes: local.cortes.map((c) => { const x = srv.cortes.find((y) => y.id === c.id); return x ? mesclarItem(c, x) : c }) }
+    }
     if (ids(local) !== ids(srv)) return srv
     return { ...local, cortes: local.cortes.map((c) => mesclarItem(c, srv.cortes.find((x) => x.id === c.id))) }
   }
@@ -45,7 +54,7 @@ export function usePlano(loteId: string, servidor: Plano | null | undefined, ver
       return
     }
     setPlano((l) => {
-      const novo = l ? mesclar(l, servidor) : servidor
+      const novo = l ? mesclar(l, servidor, pendente.current) : servidor
       ref.current = novo
       return novo
     })

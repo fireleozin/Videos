@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ChevronRight, Clock, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock, Cpu, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -62,6 +62,9 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   const tags = p.hashtags?.trim() || config?.hashtags || ''
   const legenda = p.legenda_completa || [p.titulo, p.descricao, tags].filter(Boolean).join('\n\n')
   const situacao = feitas === total || p.descartado ? 'futuro' : situacaoHorario(diaDePostar(lote), p.horario)
+  // 1.4.0: "Feito com a placa de vídeo (AMD) · 4 min" (o motor guarda no corte do plano)
+  const item = lote.plano?.modo === 'cortes' ? lote.plano.cortes.find((c) => c.id === p.item_id) : lote.plano?.modo === 'edicao' ? lote.plano.edicao : undefined
+  const linhaRender = item?.relatorio_render?.linha
 
   return (
     <Cartao id={`pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
@@ -84,6 +87,11 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           {nota != null && (
             <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o revisor confere os quadros do vídeo final)`}>
               <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />qualidade {nota}
+            </span>
+          )}
+          {linhaRender && (
+            <span className="flex items-center gap-1 whitespace-nowrap text-texto3" title="Como o vídeo foi feito neste PC">
+              <Cpu className="h-3.5 w-3.5" aria-hidden />{linhaRender}
             </span>
           )}
           <span className="ml-auto">

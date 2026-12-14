@@ -80,13 +80,14 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
   BRUTA dos trechos, antes de tirar as pausas: o render deve converter pelo índice). `texto` ex.: "06:17 · META",
   "20:44 · RESULTADO R$ 1.008"; `papel`: `setup`|`meio`|`payoff`. `selos_ligado: false` quando a hora da câmera
   não foi confirmada pela fala (vem `aviso_selos` com o motivo). Padrão: `[]` / `false`.
-- `Corte.podas: [{video, inicio, fim, motivo: "retake"|"muleta", texto}]` e `Corte.trechos_antes_da_poda:
+- `Corte.podas: [{video, inicio, fim, motivo: "retake"|"repeticao"|"gagueira"|"muleta", texto}]` e `Corte.trechos_antes_da_poda:
   [Trecho]` — o que a poda automática tirou de dentro do corte (os `trechos` já vêm divididos). "Desfazer poda" =
   voltar `trechos` para `trechos_antes_da_poda`. Padrão: ausentes.
 - `Corte.sugerido_por: "claude"|"heuristica"`, `Corte.sugestao_original: {titulo_gancho, forca, trechos,
   aprovado, reserva}` (como saiu da análise; escrito só pelo motor), `Corte.tipo_historia: str`.
 - Modo Claude: `Corte.fala_chave: str` (citação literal pedida ao Claude) e `fala_chave_ok: true|false|
-  "fora_do_trecho"|null`; fala que não existe → `aprovado: false` e `descartado_por: "fala_chave_inexistente"`.
+  "aproximada"|"fora_do_trecho"|null` (compara sem acento e com pra/para, tá/está... iguais; 0,6-0,8 = "aproximada",
+  só aviso); fala que não existe em nenhum vídeo → `aprovado: false` e `descartado_por: "fala_chave_inexistente"`.
   `avisos: [str]` traz o motivo para a revisão.
 - `Corte.ajustes_inicio: [str]` — como o começo foi ajustado ("puxado para a frase-gancho", "sem o vocativo
   solto", "começa com rosto na câmera").
@@ -95,7 +96,9 @@ Registro de decisões (gabarito): `dados/decisoes.jsonl`, um JSON por linha, gra
 (`PUT .../plano`), ao gerar e ao marcar postado/descartado: `{lote, corte, evento: "revisao"|"gerar"|"postado",
 sugerido_por, nota, nota_revisor, longo, tipo_historia, estado: "aprovado"|"reserva"|"descartado"|"postado"|
 "sugestao", estado_sugerido, gancho_de, gancho_para, gancho_editado, trechos_editados, trechos_de, trechos_para,
-postado, quando}`. Passou de 5 MB vira `decisoes.1.jsonl`. Falha ao registrar nunca bloqueia a ação.
+postado, quando}`. Passou de 5 MB vira `decisoes.1.jsonl`. Falha ao registrar nunca bloqueia a ação. Para ler, use
+`pipeline.ler_decisoes()` (pula linha cortada por queda de energia). Cada vídeo em `lote.json` guarda
+`transcricao_chave` (a transcrição que o lote usou; nunca muda, nem se as hotwords do canal mudarem).
 
 ### Plano (modo edição)
 `{modo: "edicao", edicao: {id: "E1", titulos: [str], titulo, descricao, formato, legendas, tirar_pausas, desfocar,

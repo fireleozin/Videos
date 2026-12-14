@@ -126,12 +126,39 @@ export interface Config {
   musica_lu_abaixo_voz?: number
   /** Cidade da previsão do tempo e do relógio da tela Hoje (null = nenhuma; não há cidade padrão). */
   cidade_clima?: CidadeClima | null
+  /** 1.4.0: palavras que a transcrição costuma errar, por canal ("Comfort, Black, 99"). Lista curta. */
+  hotwords?: Record<string, string>
+  /** 1.4.0: tema de cada canal para a escolha sem IA ("motorista" | "generico" | "auto"). */
+  temas?: Record<string, string>
+  /** Canais com a série de cada um (vem também em GET /api/canais). */
+  canais?: Canal[]
+  /** 1.4.0: chave geral da "Abertura forte" (cold open); cada corte ainda liga a sua. */
+  cold_open?: boolean
 }
 
 /** Canal: cada um tem as próprias regras e referências (as de um nunca valem para outro). */
 export interface Canal {
   id: string
   nome: string
+  /** 1.4.0: selo da série do canal ("DIA 12 · META 30K: R$ 8.400"); desligado por padrão. */
+  selo_serie?: SeloSerie
+}
+
+/** Selo da série (canais[i].selo_serie). Marcadores no texto: {n}, {total_curto}, {acumulado}, {pct}, {total}, {falta}. */
+export interface SeloSerie {
+  ligado: boolean
+  /** dia = "Dia N da meta" (N conta desde o começo) · episodio = "Episódio N" · livre = texto livre */
+  tipo?: 'dia' | 'episodio' | 'livre'
+  texto: string
+  n: number
+  /** quanto já fez (R$) */
+  acumulado: number
+  /** meta do ano (R$) */
+  valor_total: number
+  /** dia em que a série começou (AAAA-MM-DD), para contar o "Dia N" */
+  comeco?: string
+  /** faturamento por dia ("Quanto você fez hoje?") */
+  dias?: Record<string, number>
 }
 export interface ListaCanais {
   canais: Canal[]
@@ -187,6 +214,17 @@ export interface AparenciaTitulo {
   espacamento_pct: number
   pos_x_pct: number
   pos_y_pct: number
+  /** 1.4.0: estilo do gancho (atual, palavra_destaque, fita, pergunta, contorno_gigante, noticia); "" = o do canal */
+  estilo?: string
+  /** rótulo vermelho do estilo "notícia" */
+  rotulo_noticia?: string
+}
+
+/** GET /api/aparencia/opcoes: as listas que o motor conhece agora. */
+export interface OpcoesAparencia {
+  estilos_legenda: string[]
+  estilos_gancho: string[]
+  gancho_padrao_canal: Record<string, string>
 }
 
 export interface AparenciaLegenda {
@@ -197,8 +235,8 @@ export interface AparenciaLegenda {
   contorno: boolean
   pos_y_pct: number
   max_palavras: number
-  /** padrao · caixa (palavras em caixa) · karaoke (enche de cor conforme fala) · pulo (palavra ativa 110%) */
-  estilo?: 'padrao' | 'caixa' | 'karaoke' | 'pulo' | 'enfase'
+  /** padrao · caixa · karaoke · pulo · enfase e os que o motor trouxer (GET /api/aparencia/opcoes) */
+  estilo?: string
 }
 
 export interface Aparencia {
@@ -208,6 +246,12 @@ export interface Aparencia {
   identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
   marca_dagua: { mostrar: boolean; texto: string }
   memes: {
+    /** 1.4.0: padrão do lote para o meme automático da biblioteca (1 por corte, só em pausa) */
+    auto?: boolean
+    /** 1.4.0: padrão do lote para o comentário na tela sem IA (moldes) */
+    comentarios_auto?: boolean
+    /** 1.4.0: padrão do lote para a abertura forte (cold open) */
+    abertura_forte?: boolean
     emojis: boolean
     /** zoom alternado nos cortes secos */
     zoom: boolean
@@ -366,11 +410,106 @@ export interface Corte {
   emojis?: { video: string; tempo: number; emoji: string }[]
   /** O vídeo deste corte não saiu na última geração: motivo em português simples (o corte fica sem arquivo). */
   erro_render?: string
+
+  // ---------------------------------------------------------------- 1.4.0 (plano.versao 2); ausentes em lotes antigos
+  /** o que o vídeo esconde (bipe, ••• na legenda, palavra fora da legenda) */
+  ocultar?: ItemOcultar[]
+  /** o que a pessoa liberou na revisão ("Tirar bipe", "Mostrar"); o motor não esconde de novo */
+  ocultar_liberado?: { video: string; inicio: number; acao: AcaoOcultar; texto?: string }[]
+  /** sugestão de abertura forte (cold open) */
+  abrir_com?: AbrirCom | null
+  abrir_com_ligado?: boolean
+  /** espelho de abrir_com_ligado (nome que o render lê) */
+  cold_open?: boolean
+  /** selos de horário (arco do dia) */
+  selos?: SeloHorario[]
+  selos_ligado?: boolean
+  aviso_selos?: string
+  arco_do_dia?: boolean
+  /** o que a poda automática tirou de dentro do corte */
+  podas?: Poda[]
+  trechos_antes_da_poda?: Trecho[]
+  sugerido_por?: 'claude' | 'heuristica'
+  tipo_historia?: string
+  fala_chave?: string
+  fala_chave_ok?: boolean | 'fora_do_trecho' | null
+  avisos?: string[]
+  ajustes_inicio?: string[]
+  /** veio de "Mais sugestões" */
+  sugestao?: boolean
+  /** id da sugestão de onde este corte veio ("S3") */
+  veio_de?: string
+  /** meme automático e comentário na tela, por corte (sem o campo: o padrão do Estilo dos vídeos) */
+  memes_auto?: boolean
+  comentarios_auto?: boolean
+  /** como o vídeo foi feito (só depois de gerar) */
+  relatorio_render?: RelatorioRender
+  /** o que entrou de fato no vídeo gerado */
+  efeitos_usados?: EfeitosUsados
+}
+
+export type AcaoOcultar = 'bipar' | 'mascarar' | 'sem_legenda'
+export interface ItemOcultar {
+  video: string
+  inicio: number
+  fim: number
+  /** endereço, telefone, cpf, placa, cep, nome · baixa_confianca · gps, oracao, cortesia */
+  motivo: string
+  acao: AcaoOcultar
+  texto: string
+  prob?: number
+}
+export interface AbrirCom {
+  video: string
+  inicio: number
+  fim: number
+  texto: string
+  /** em que segundo do corte a frase aparece */
+  t_no_corte: number
+  motivo?: string
+}
+export interface SeloHorario {
+  t: number
+  trecho: number
+  video: string
+  inicio: number
+  texto: string
+  papel: 'setup' | 'meio' | 'payoff'
+}
+export interface Poda {
+  video: string
+  inicio: number
+  fim: number
+  motivo: 'retake' | 'muleta'
+  texto: string
+}
+export interface RelatorioRender {
+  /** "Feito com a placa de vídeo (AMD) · 4 min" */
+  linha?: string
+  encoder?: string
+  placa?: boolean
+  queda?: string | null
+  segundos?: number
+  lufs?: number | null
+  previa?: boolean
+}
+export interface EfeitosUsados {
+  /** [t, nome, tipo, duração] */
+  meme?: [number, string, string, number] | null
+  comentario_auto?: string | null
+  cold_open?: [number, number] | null
+  ocultos?: [number, number][]
+  duvidosas?: [number, number][]
 }
 
 export interface PlanoCortes {
   modo: 'cortes'
   cortes: Corte[]
+  /** 2 = 1.4.0 (campos novos nos cortes) */
+  versao?: number
+  /** "Mais sugestões": outras boas ideias fora do lote (id S1, S2…) */
+  sugestoes?: Corte[]
+  horas_camera?: { confiavel: boolean; ajuste_min: number; n_horas_faladas: number }
 }
 
 export interface Edicao {
@@ -391,6 +530,8 @@ export interface Edicao {
   momento_thumbnail: { video: string; inicio: number; fim: number } | null
   /** O vídeo não saiu na última geração: motivo em português simples. */
   erro_render?: string
+  /** como o vídeo foi feito (só depois de gerar) */
+  relatorio_render?: RelatorioRender
 }
 
 export interface PlanoEdicao {

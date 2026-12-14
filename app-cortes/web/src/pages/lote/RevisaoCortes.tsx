@@ -1,11 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
-import { api } from '../../api/client'
+import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
 import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
+import { CartaoCorteCompacto } from '../../components/CartaoCorteCompacto'
+import { Dica } from '../../components/Dica'
+import { GrupoExtras, ParteExtras } from '../../components/GrupoExtras'
+import { useToastDesfazer } from '../../components/ToastDesfazer'
+import { resumoAutomacao } from './automacao'
+import type { PadroesAuto } from './automacao'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
@@ -35,7 +41,15 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const confirmar = useConfirmar()
   const horarios = useHorarios()
   const nav = useNavigate()
-  const [reservasAbertas, setReservasAbertas] = useState(false)
+  const [extrasAbertos, setExtrasAbertos] = useState(false)
+  const desfazer = useToastDesfazer()
+  // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
+  const ap = useDados(api.aparencia, [])
+  const padroes: PadroesAuto = { memes: !!ap.dados?.memes.auto, comentarios: !!ap.dados?.memes.comentarios_auto }
+  const versao2 = (plano.versao ?? 1) >= 2
+  const sugestoes = plano.sugestoes ?? []
+  /** "Ouvir": toca um momento do original e para sozinho no fim. */
+  const pararEm = useRef<number | null>(null)
   const [completando, setCompletando] = useState(false)
   const [reagendando, setReagendando] = useState(false)
   const [ordem, setOrdem] = useState<'nota' | 'video'>('nota')
@@ -83,6 +97,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   /** Escolheu gerar só os fortes: menos que a meta do dia, mas nenhum forte ficou de fora. */
   const soFortes = falta > 0 && aprovados.length > 0 && !fracosMarcados.length && fortes.length === aprovados.length
   const reservasOrdenadas = [...reservas].sort((a, b) => Number(ehForte(b)) - Number(ehForte(a)) || b.forca - a.forca)
+  const algumaAutomacao = plano.cortes.some((c) => resumoAutomacao(c, padroes).length > 0)
   const pendencias = [
     falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia${reservas.length ? ' (tem reservas abaixo)' : ''}`,
     longos < exigidos && `Falta ${plural(exigidos - longos, 'corte', 'cortes')} com mais de 1 min (a regra pede ${exigidos} para monetizar)`,
@@ -148,7 +163,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       })
       return p
     })
-    setReservasAbertas(true)
+    setExtrasAbertos(true)
     await new Promise((r) => setTimeout(r, 0))
     if (entram) await redistribuir('Os fortes das reservas entraram. Os horários foram redistribuídos.')
     await gerar(fortes, true, entram)
@@ -164,6 +179,56 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
     })
     await new Promise((r) => setTimeout(r, 0))
     await redistribuir('Reserva incluída. Os horários foram redistribuídos.')
+  }
+
+  /** Traz uma das "Outras ideias" para o lote (id novo), no lugar de um corte ou a mais, e redistribui os horários. */
+  async function usarSugestao(sid: string, alvoId?: string) {
+    edit.mudar((p) => {
+      if (p.modo !== 'cortes') return p
+      const s = p.sugestoes?.find((x) => x.id === sid)
+      if (!s) return p
+      const maior = Math.max(0, ...p.cortes.map((c) => Number(/^C(\d+)$/.exec(c.id)?.[1] ?? 0)))
+      const alvo = alvoId ? p.cortes.find((c) => c.id === alvoId) : undefined
+      p.cortes.push({ ...structuredClone(s), id: `C${maior + 1}`, aprovado: true, reserva: false, sugestao: true, veio_de: s.id, horario: alvo?.horario ?? '' })
+      p.sugestoes = (p.sugestoes ?? []).filter((x) => x.id !== sid)
+      if (alvo) { alvo.aprovado = false; alvo.reserva = true }
+      return p
+    })
+    setExtrasAbertos(true)
+    await new Promise((r) => setTimeout(r, 0))
+    await redistribuir(alvoId ? 'Trocado. O corte de antes virou reserva e os horários foram redistribuídos.' : 'Ideia incluída no lote. Os horários foram redistribuídos.')
+  }
+
+  function tocar(video: string, inicio: number, fim: number) {
+    const ir = () => {
+      const v = player.current
+      if (!v) return
+      v.currentTime = Math.max(0, inicio - 0.5)
+      setAtual(v.currentTime)
+      pararEm.current = fim + 0.4
+      void v.play().catch(() => {})
+    }
+    const esperar = !!assistindo || video !== videoId
+    setAssistindo(null)
+    if (video !== videoId) setVideoId(video)
+    setTimeout(ir, esperar ? 400 : 0)
+  }
+
+  /** "Corrigir…" uma palavra que o app não entendeu: vira troca no "jeito de falar" do canal do lote. */
+  async function corrigirPalavra(errada: string, certa: string) {
+    const de = errada.trim().toLowerCase()
+    if (!de || /\s/.test(de)) { toast.erro('Dá para corrigir uma palavra por vez.'); return false }
+    try {
+      const cfg = await api.config()
+      const canal = lote.canal || 'danilo'
+      const linhas = (cfg.jeito_de_falar?.[canal] ?? '').split('\n').filter((l) => l.trim() && l.split('=')[0].trim().toLowerCase() !== de)
+      await api.salvarConfig({ jeito_de_falar: { ...(cfg.jeito_de_falar ?? {}), [canal]: [...linhas, `${de} = ${certa}`].join('\n') } })
+      toast.ok(`“${certa}” vai sair certo nas legendas deste canal (Configurações › Lote e regras › Jeito de falar).`)
+      return true
+    } catch (e) {
+      toast.erro(e)
+      return false
+    }
   }
 
   function juntarOutroVideo() {
@@ -209,7 +274,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   useEffect(() => {
     const v = player.current
     if (!v) return
-    const f = () => setAtual(v.currentTime)
+    const f = () => {
+      setAtual(v.currentTime)
+      if (pararEm.current != null && v.currentTime >= pararEm.current) { pararEm.current = null; v.pause() }
+    }
     v.addEventListener('timeupdate', f)
     return () => v.removeEventListener('timeupdate', f)
   }, [videoId, video?.url])
@@ -351,6 +419,11 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               )}
             </Aviso>
           )}
+          {algumaAutomacao && (
+            <Dica id="revisao-o-que-o-app-fez" className="mb-3">
+              Cada corte mostra numa linha o que o app fez sozinho (repetições tiradas, bipes, enfeites). Clique em “Ver e desfazer” para conferir e mudar.
+            </Dica>
+          )}
           <div className="space-y-3">
             {paraPostar.map((c) => (
               <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
@@ -359,37 +432,34 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 aoPrevia={() => previa(c)}
                 semOriginais={!!lote.originais_apagados}
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } }}
-                conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)} />
+                conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
+                padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra} />
             ))}
           </div>
-          {reservas.length > 0 && (
-            <div className="mt-6">
-              <button type="button" onClick={() => setReservasAbertas(!reservasAbertas)} aria-expanded={reservasAbertas}
-                className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left hover:border-linha2">
-                <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', reservasAbertas && 'rotate-180')} />
-                <span className="whitespace-nowrap text-[14px] font-medium">Reservas ({reservas.length})</span>
-                <span className="text-[13px] text-texto3">· Sugestões extras. Use se algum corte de cima não ficou bom.</span>
-              </button>
-              {reservasAbertas && (
-                <div className="mt-3 space-y-3">
-                  {reservas.map((c) => (
-                    <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
-                      selecionado={c.id === selecionado} longoMin={longoMin} aoSelecionar={() => selecionar(c)}
-                      mudar={(fn) => mudarCorte(c, fn)}
-                      aoPrevia={() => previa(c)}
-                      semOriginais={!!lote.originais_apagados}
-                      aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) setAssistindo(c.id) }}
-                      trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))}
-                      aoTrocar={(alvo) => trocar(c.id, alvo)}
-                      conflitoHorario={false} mudouDesdePrevia={mudados.has(c.id)} />
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+          {/* "Mais sugestões": reservas e outras ideias, recolhido no fim (o placar só conta os cortes de cima) */}
+          <GrupoExtras titulo="Mais sugestões" n={reservas.length + sugestoes.length} aberto={extrasAbertos} mudar={setExtrasAbertos}
+            resumo="Outras boas ideias com nota e motivo. Use se algum corte de cima não ficou bom.">
+            <ParteExtras titulo="Reservas" descricao="já com prévia" itens={reservasOrdenadas} render={(c) => (
+              <CartaoCorteCompacto key={c.id} c={c} selecionado={c.id === selecionado}
+                miniatura={c.trechos[0] ? (urlMiniatura(lote.id, c.trechos[0].video, c.trechos[0].inicio + 1) ?? lote.videos.find((v) => v.id === c.trechos[0].video)?.miniatura_url) : null}
+                motivo={c.critica?.veredito === 'rejeitar' && c.critica.problemas[0] ? `Revisor sugere descartar: ${motivoCurto(c.critica.problemas[0], 80)}` : motivoCurto(c.motivo || '', 90)}
+                aoPrevia={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } else if (c.trechos[0]) tocar(c.trechos[0].video, c.trechos[0].inicio, c.trechos[0].fim) }}
+                trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))} aoTrocar={(alvo) => trocar(c.id, alvo)}
+                aoAdicionar={() => usarReserva(c.id)} ocupado={reagendando} />
+            )} />
+            <ParteExtras titulo="Outras ideias" descricao="ainda sem prévia; ganham uma ao entrar no lote" itens={sugestoes} render={(c) => (
+              <CartaoCorteCompacto key={c.id} c={c} selecionado={c.id === selecionado}
+                miniatura={c.trechos[0] ? (urlMiniatura(lote.id, c.trechos[0].video, c.trechos[0].inicio + 1) ?? lote.videos.find((v) => v.id === c.trechos[0].video)?.miniatura_url) : null}
+                motivo={motivoCurto(c.motivo || '', 90)}
+                aoPrevia={() => { setSelecionado(c.id); if (c.trechos[0]) tocar(c.trechos[0].video, c.trechos[0].inicio, c.trechos[0].fim) }}
+                trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))} aoTrocar={(alvo) => usarSugestao(c.id, alvo)}
+                aoAdicionar={() => usarSugestao(c.id)} ocupado={reagendando} />
+            )} />
+          </GrupoExtras>
         </div>
       </div>
 
+      {desfazer.elemento}
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
