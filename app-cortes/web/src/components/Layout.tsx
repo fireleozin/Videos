@@ -16,6 +16,7 @@ import type { Trabalho } from '../api/types'
 import { Barra, Botao, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
+import { ModalNovidades } from './ModalNovidades'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -350,6 +351,7 @@ export function Layout() {
           <main id="conteudo" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto outline-none">
             <Outlet />
           </main>
+          <ModalNovidades />
         </div>
       </div>
     </TrilhaCtx.Provider>

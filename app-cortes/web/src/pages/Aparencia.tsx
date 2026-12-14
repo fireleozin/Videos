@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, ImagePlus, Loader2, Pencil, RotateCcw } from 'lucide-react'
 import { api } from '../api/client'
 import type { Aparencia, Enquadramento } from '../api/types'
 import { useTrilha } from '../components/Layout'
-import { PreviaCelular, aparenciaDaPrevia, ehProvisorio } from '../components/PreviaCelular'
+import { PreviaCelular, TituloGancho, aparenciaDaPrevia, ehProvisorio, elementosDaPrevia } from '../components/PreviaCelular'
+import { conflitosZonas } from '../components/SobreposicaoZonas'
+import type { Plataforma } from '../components/SobreposicaoZonas'
+import { GANCHOS_PADRAO, LEGENDAS_PADRAO, nomeGancho, nomeLegenda } from '../lib/estilos'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
-import { useApp } from '../lib/contexto'
+import { useApp, useCanais } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
@@ -21,6 +24,22 @@ const ESTILOS_POPUP: [string, string][] = [
   ['adesivo', 'Adesivo'], ['balao', 'Balão'], ['contorno', 'Contorno'], ['vidro', 'Vidro'],
 ]
 
+const ehAba = (v: string | null): v is Aba => v === 'titulo' || v === 'legenda' || v === 'identidade' || v === 'extras'
+type Zonas = 'nenhuma' | Plataforma
+const ehZonas = (v: string | null): v is Zonas => v === 'nenhuma' || v === 'tiktok' || v === 'reels' || v === 'shorts'
+
+/** Amostra pequena de um estilo do gancho (o mesmo desenho da prévia, num quadro escuro). */
+function AmostraGancho({ a, estilo }: { a: Aparencia; estilo: string }) {
+  const k = 0.2
+  return (
+    <div aria-hidden className="flex h-[92px] items-center justify-center overflow-hidden rounded-lg bg-[linear-gradient(160deg,#27314f,#0b0c12_70%)] px-2">
+      <div className="flex w-full justify-center" style={{ transform: 'scale(.82)' }}>
+        <TituloGancho t={{ ...a.titulo, tamanho_pct: 100 }} titulo="Faturei R$ 340 hoje" k={k} estilo={estilo} />
+      </div>
+    </div>
+  )
+}
+
 const ABAS_ESTILO: { id: Aba; nome: string }[] = [
   { id: 'titulo', nome: 'Título' }, { id: 'legenda', nome: 'Legenda' },
   { id: 'identidade', nome: 'Identidade' }, { id: 'extras', nome: 'Memes e extras' },
@@ -32,8 +51,15 @@ export default function AparenciaPagina() {
   const { config } = useApp()
   const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(api.aparencia)
   const { dados: estilos } = useDados(api.estilos)
+  // listas de estilos que o motor conhece (estilo novo do motor aparece aqui sem mudar a tela)
+  const { dados: opcoes } = useDados(api.opcoesAparencia)
+  const canais = useCanais()
+  const canalPadrao = canais.dados?.padrao ?? 'danilo'
+  const { dados: serie } = useDados(() => api.serie(canalPadrao), [canalPadrao])
+  const [q] = useSearchParams()
   const [a, setA] = useState<Aparencia | null>(null)
-  const [aba, setAba] = useState<Aba>('titulo')
+  const [aba, setAba] = useState<Aba>(() => (ehAba(q.get('aba')) ? (q.get('aba') as Aba) : 'titulo'))
+  const [zonas, setZonas] = useState<Zonas>(() => (ehZonas(q.get('zonas')) ? (q.get('zonas') as Zonas) : 'nenhuma'))
   const [vista, setVista] = useState<Enquadramento | 'horizontal'>('auto')
   const [salvando, setSalvando] = useState(false)
   const [enviandoAvatar, setEnviandoAvatar] = useState(false)
@@ -56,8 +82,18 @@ export default function AparenciaPagina() {
     window.addEventListener('resize', f)
     return () => window.removeEventListener('resize', f)
   }, [])
-  const larguraCelular = Math.round(Math.max(210, Math.min(290, (alturaJanela - 300) * 0.48)))
+  const larguraCelularBase = (desconto: number) => Math.round(Math.max(190, Math.min(290, (alturaJanela - 300 - desconto) * 0.48)))
   const set = (fn: (x: Aparencia) => void) => setA((v) => { if (!v) return v; const n = structuredClone(v); fn(n); return n })
+  const ganchos = opcoes?.estilos_gancho?.length ? opcoes.estilos_gancho : GANCHOS_PADRAO
+  const legendas = opcoes?.estilos_legenda?.length ? opcoes.estilos_legenda : LEGENDAS_PADRAO
+  const ganchoDoCanal = opcoes?.gancho_padrao_canal?.[canalPadrao] || 'atual'
+  /** estilo do gancho valendo: o escolhido, ou o padrão do canal ("" salvo) */
+  const estiloGancho = (a?.titulo.estilo && ganchos.includes(a.titulo.estilo) ? a.titulo.estilo : ganchoDoCanal) || 'atual'
+  const vertical = vista !== 'horizontal'
+  const avisosZonas = a && previa && zonas !== 'nenhuma' && vertical
+    ? conflitosZonas(zonas, elementosDaPrevia(previa, estiloGancho, !!serie?.ligado)) : []
+  // o celular encolhe para a escolha das redes e os avisos caberem na tela junto com ele
+  const larguraCelular = larguraCelularBase(44 + (zonas === 'nenhuma' ? 0 : avisosZonas.length ? 48 + avisosZonas.length * 20 : 28))
 
   async function salvar() {
     if (!a) return
@@ -136,14 +172,46 @@ export default function AparenciaPagina() {
             {aba === 'titulo' && (
               <div className="grid grid-cols-2 gap-x-8 gap-y-5">
                 <div className="col-span-2"><Interruptor ligado={a.titulo.mostrar} mudar={(v) => set((x) => { x.titulo.mostrar = v })} rotulo="Mostrar o gancho no topo do vídeo" descricao="O título-gancho aparece nos primeiros segundos." /></div>
-                <div>
-                  <label className="rotulo" htmlFor="t-fonte">Fonte</label>
-                  <Selecao id="t-fonte" value={a.titulo.fonte} onChange={(e) => set((x) => { x.titulo.fonte = e.target.value })}>{FONTES.map((f) => <option key={f}>{f}</option>)}</Selecao>
+                <div className="col-span-2">
+                  <div className="rotulo" id="rotulo-estilo-gancho">Estilo do gancho</div>
+                  <div className="grid grid-cols-3 gap-3 2xl:grid-cols-6" role="radiogroup" aria-labelledby="rotulo-estilo-gancho">
+                    {ganchos.map((g) => {
+                      const ativo = estiloGancho === g
+                      const n = nomeGancho(g)
+                      return (
+                        <button key={g} type="button" role="radio" aria-checked={ativo} title={n.texto}
+                          onClick={() => set((x) => { x.titulo.estilo = g })}
+                          className={cx('rounded-xl border p-2 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                          <AmostraGancho a={a} estilo={g} />
+                          <span className="mt-1.5 flex items-center justify-between gap-1 text-[13px] font-medium">
+                            <span className="truncate">{n.nome}</span>
+                            {ativo && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
+                          </span>
+                          {g === ganchoDoCanal && <span className="block text-[12px] text-texto3">padrão do canal</span>}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-texto3">{nomeGancho(estiloGancho).texto}{estiloGancho !== 'atual' ? ' Fonte, cor e caixa abaixo valem só para “Caixa colorida”.' : ''}</p>
+                  {estiloGancho === 'noticia' && (
+                    <div className="mt-3 max-w-xs">
+                      <label className="rotulo" htmlFor="t-rotulo">Texto do rótulo vermelho</label>
+                      <input id="t-rotulo" className="campo" maxLength={18} value={a.titulo.rotulo_noticia ?? 'URGENTE'} onChange={(e) => set((x) => { x.titulo.rotulo_noticia = e.target.value })} />
+                    </div>
+                  )}
                 </div>
-                <div className="pt-6"><Cor rotulo="Cor do texto" valor={a.titulo.cor} mudar={(v) => set((x) => { x.titulo.cor = v })} /></div>
+                {estiloGancho === 'atual' && (
+                  <>
+                    <div>
+                      <label className="rotulo" htmlFor="t-fonte">Fonte</label>
+                      <Selecao id="t-fonte" value={a.titulo.fonte} onChange={(e) => set((x) => { x.titulo.fonte = e.target.value })}>{FONTES.map((f) => <option key={f}>{f}</option>)}</Selecao>
+                    </div>
+                    <div className="pt-6"><Cor rotulo="Cor do texto" valor={a.titulo.cor} mudar={(v) => set((x) => { x.titulo.cor = v })} /></div>
+                  </>
+                )}
                 <Deslizante rotulo="Tamanho" valor={a.titulo.tamanho_pct} min={60} max={160} mudar={(v) => set((x) => { x.titulo.tamanho_pct = v })} />
                 <Deslizante rotulo="Largura máxima" valor={a.titulo.largura_max_pct} min={50} max={96} mudar={(v) => set((x) => { x.titulo.largura_max_pct = v })} />
-                <div className="col-span-2 rounded-xl border border-linha p-4">
+                {estiloGancho === 'atual' && <div className="col-span-2 rounded-xl border border-linha p-4">
                   <Interruptor compacto ligado={a.titulo.fundo.mostrar} mudar={(v) => set((x) => { x.titulo.fundo.mostrar = v })} rotulo="Caixa de fundo atrás do título" />
                   {a.titulo.fundo.mostrar && (
                     <div className="mt-3 grid grid-cols-2 gap-x-8 gap-y-4">
@@ -165,7 +233,7 @@ export default function AparenciaPagina() {
                       <Deslizante rotulo="Opacidade" valor={a.titulo.fundo.opacidade_pct} min={20} max={100} mudar={(v) => set((x) => { x.titulo.fundo.opacidade_pct = v })} />
                     </div>
                   )}
-                </div>
+                </div>}
                 <Deslizante rotulo="Espaço entre linhas" valor={a.titulo.espacamento_pct} min={80} max={140} mudar={(v) => set((x) => { x.titulo.espacamento_pct = v })} />
                 <Deslizante rotulo="Posição vertical (do topo)" valor={a.titulo.pos_y_pct} min={3} max={60} mudar={(v) => set((x) => { x.titulo.pos_y_pct = v })} />
                 <Deslizante rotulo="Posição horizontal" valor={a.titulo.pos_x_pct} min={30} max={70} mudar={(v) => set((x) => { x.titulo.pos_x_pct = v })} />
@@ -175,17 +243,20 @@ export default function AparenciaPagina() {
             {aba === 'legenda' && (
               <div className="grid grid-cols-2 gap-x-8 gap-y-5">
                 <div className="col-span-2">
-                  <div className="rotulo">Estilo da legenda</div>
-                  <Segmentado valor={a.legenda.estilo ?? 'padrao'} mudar={(v) => set((x) => { x.legenda.estilo = v })} opcoes={[
-                    { valor: 'padrao', rotulo: 'Padrão' }, { valor: 'caixa', rotulo: 'Caixa' }, { valor: 'karaoke', rotulo: 'Karaokê' }, { valor: 'pulo', rotulo: 'Pulo' }, { valor: 'enfase', rotulo: 'Ênfase' },
-                  ]} />
-                  <p className="mt-1.5 text-[12px] text-texto3">{{
-                    padrao: 'Palavra falada agora na cor de destaque.',
-                    caixa: 'Cada palavra numa caixa escura, fácil de ler em qualquer fundo.',
-                    karaoke: 'As palavras se enchem de cor conforme são faladas.',
-                    pulo: 'A palavra falada agora cresce um pouco (110%).',
-                    enfase: 'Tudo branco; só as palavras fortes (números, valores, “nunca”, “absurdo”…) ficam na cor de destaque.',
-                  }[a.legenda.estilo ?? 'padrao']}</p>
+                  <div className="rotulo" id="rotulo-estilo-legenda">Estilo da legenda</div>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="rotulo-estilo-legenda">
+                    {legendas.map((id) => {
+                      const ativo = (a.legenda.estilo ?? 'padrao') === id
+                      return (
+                        <button key={id} type="button" role="radio" aria-checked={ativo} title={nomeLegenda(id).texto} onClick={() => set((x) => { x.legenda.estilo = id })}
+                          className={cx('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
+                            ativo ? 'border-primario-borda bg-primario-fundo font-medium text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto')}>
+                          {ativo && <Check className="h-3.5 w-3.5 text-primario-claro" strokeWidth={3} aria-hidden />}{nomeLegenda(id).nome}
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-texto3">{nomeLegenda(a.legenda.estilo ?? 'padrao').texto || 'Estilo novo: confira no vídeo de prévia de um corte.'}</p>
                 </div>
                 <div>
                   <label className="rotulo" htmlFor="l-fonte">Fonte</label>
@@ -291,11 +362,28 @@ export default function AparenciaPagina() {
             <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
             {mudou && <span className="flex items-center gap-1.5 text-[12px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />Não salvo</span>}
           </div>
-          <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
+          <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-2 w-full" opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
+          {vertical && (
+            <div className="mb-3 flex items-center gap-2">
+              <span className="shrink-0 text-[12px] font-medium text-texto2" id="rotulo-zonas" title="Áreas que os botões e textos de cada rede cobrem no celular">Botões da rede</span>
+              <Segmentado tam="sm" className="min-w-0 flex-1" valor={zonas} mudar={setZonas} opcoes={[
+                { valor: 'nenhuma', rotulo: 'Nenhuma' }, { valor: 'tiktok', rotulo: 'TikTok' }, { valor: 'reels', rotulo: 'Reels' }, { valor: 'shorts', rotulo: 'Shorts' },
+              ]} />
+            </div>
+          )}
+          {vertical && zonas !== 'nenhuma' && (avisosZonas.length ? (
+            <Aviso tipo="alerta" className="mb-3 py-2">
+              <ul className="space-y-0.5">{avisosZonas.map((t) => <li key={t}>{t}</li>)}</ul>
+              <span className="mt-0.5 block text-texto3">Mude a posição nas abas Título ou Legenda.</span>
+            </Aviso>
+          ) : (
+            <p className="mb-3 text-[12px] leading-[18px] text-sucesso">Nada importante embaixo dos botões do {zonas === 'tiktok' ? 'TikTok' : zonas === 'reels' ? 'Reels' : 'Shorts'}.</p>
+          ))}
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
-            <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular} />
+            <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
+              estiloGancho={estiloGancho} zonas={vertical && zonas !== 'nenhuma' ? zonas : null} />
           </div>
         </Cartao>
       </div>

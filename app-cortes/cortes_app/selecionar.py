@@ -691,7 +691,8 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
             for _ in range(15):                                          # frase continua: avança
                 prox = P[m + 1] if m + 1 < len(P) else None
                 if (prox is None or _fim(P[m][2]) or prox[0] - _fim_plausivel(P[m]) > 0.6
-                        or _fim_plausivel(prox) - fim_orig > 5.0 or (m + 1) in gps):     # nunca avança para o GPS
+                        or _fim_plausivel(prox) - fim_orig > 5.0 or (m + 1) in gps       # nunca avança para o GPS
+                        or ((m + 1) in ini_seg and str(prox[2])[:1].isupper())):        # nem para a frase seguinte
                     break
                 m += 1
             recuou = False

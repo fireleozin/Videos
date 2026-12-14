@@ -4,7 +4,7 @@ import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima, HoraClima, IconeClima,
+  CidadeClima, Clima, HoraClima, IconeClima, SeloSerie,
 } from './types'
 import { ErroApi } from './client'
 
@@ -44,7 +44,7 @@ export function miniatura(seed: number, vertical = true): string {
 
 // ------------------------------------------------------------------ sistema e config
 const sistema: Sistema = {
-  versao: '1.0.0',
+  versao: '1.4.0',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -118,6 +118,10 @@ let config: Config = {
   tema_interface: 'faixa',
   limite_mensal_usd: 10,
   ocultar_dados_pessoais: true,
+  hotwords: { danilo: 'Comfort, Black, X, dinâmico, 99, Uber, Mercedes, Sorocaba, Taboão' },
+  temas: { danilo: 'motorista' },
+  jeito_de_falar: { danilo: 'mesmo = memo' },
+  cold_open: true,
 }
 if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa') config.tema_interface = temaInicial
 // ?clima=sem (nenhuma cidade escolhida), ?clima=erro (sem internet e sem cache) ou ?clima=velho (sem internet, cache antigo)
@@ -152,8 +156,11 @@ const aparenciaPadrao: Aparencia = {
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
-  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: false },
+  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: false,
+    auto: false, comentarios_auto: false, abertura_forte: false },
 }
+aparenciaPadrao.titulo.estilo = 'palavra_destaque'
+aparenciaPadrao.titulo.rotulo_noticia = 'URGENTE'
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
 
 function estilo(id: string, nome: string, cores: [string, string], mudar: (a: Aparencia) => void): EstiloPronto {
@@ -261,9 +268,78 @@ function cortesSexta(): Corte[] {
   ]
 }
 
+/** 1.4.0: o que o app fez sozinho em cada corte (poda, bipe, palavra escondida, abertura forte, selos). */
+function comCamposNovos(cs: Corte[]): Corte[] {
+  const c1 = cs.find((c) => c.id === 'C1')
+  if (c1) {
+    c1.trechos_antes_da_poda = [tr('V1', 72.4, 118.9), tr('V1', 124.2, 156.0)]
+    c1.trechos = [tr('V1', 72.4, 88.2), tr('V1', 91.6, 118.9), tr('V1', 124.2, 140.1), tr('V1', 142.0, 156.0)]
+    c1.podas = [
+      { video: 'V1', inicio: 88.2, fim: 91.6, motivo: 'retake', texto: 'ela entrou e falou… não, pera, ela entrou no carro e falou' },
+      { video: 'V1', inicio: 140.1, fim: 142.0, motivo: 'muleta', texto: 'é… é… então' },
+    ]
+    c1.ocultar = [
+      { video: 'V1', inicio: 79.1, fim: 80.9, motivo: 'endereço', acao: 'bipar', texto: 'Rua Doutor Arnaldo, 1200' },
+      { video: 'V1', inicio: 101.3, fim: 101.8, motivo: 'baixa_confianca', acao: 'mascarar', texto: 'Comfortt', prob: 0.18 },
+      { video: 'V1', inicio: 131.0, fim: 132.4, motivo: 'gps', acao: 'sem_legenda', texto: 'em duzentos metros vire à direita' },
+    ]
+    c1.abrir_com = { video: 'V1', inicio: 145.2, fim: 147.6, texto: 'Moço, você é o Rodrigo?', t_no_corte: 58.3, motivo: 'Frase mais forte do corte aparece depois dos 5 s' }
+    c1.abrir_com_ligado = false
+    c1.memes_auto = true
+    c1.efeitos_usados = { meme: [44.1, 'Fahh', 'som', 1.2], comentario_auto: null }
+    c1.ajustes_inicio = ['puxado para a frase-gancho', 'começa com rosto na câmera']
+    c1.sugerido_por = 'claude'
+    c1.fala_chave = 'Moço, você é o Rodrigo?'
+    c1.fala_chave_ok = true
+    c1.duracao = durDe(c1.trechos)
+    c1.duracao_estimada = +(c1.duracao * 0.92).toFixed(1)
+  }
+  const c2 = cs.find((c) => c.id === 'C2')
+  if (c2) {
+    c2.arco_do_dia = true
+    c2.trechos = [tr('V1', 402.0, 431.5), tr('V2', 12.0, 30.0), tr('V4', 380.0, 402.0)]
+    c2.duracao = durDe(c2.trechos)
+    c2.duracao_estimada = +(c2.duracao * 0.92).toFixed(1)
+    c2.selos = [
+      { t: 0, trecho: 0, video: 'V1', inicio: 402.0, texto: '06:17 · META', papel: 'setup' },
+      { t: 29.5, trecho: 1, video: 'V2', inicio: 12.0, texto: '13:40 · ALMOÇO', papel: 'meio' },
+      { t: 47.5, trecho: 2, video: 'V4', inicio: 380.0, texto: '20:44 · RESULTADO R$ 1.008', papel: 'payoff' },
+    ]
+    c2.selos_ligado = false
+    c2.aviso_selos = 'A hora da câmera não bateu com a hora que o Danilo fala no vídeo (diferença de 3 h). Confira antes de ligar.'
+    c2.comentarios_auto = true
+    c2.ocultar = [{ video: 'V1', inicio: 415.0, fim: 415.9, motivo: 'nome', acao: 'bipar', texto: 'Juliana' }]
+  }
+  const c3 = cs.find((c) => c.id === 'C3')
+  if (c3) {
+    c3.podas = [{ video: 'V1', inicio: 918.0, fim: 919.6, motivo: 'retake', texto: 'foi duzentos… foi duzentos metros' }]
+    c3.trechos_antes_da_poda = [tr('V1', 905.3, 939.8)]
+    c3.trechos = [tr('V1', 905.3, 918.0), tr('V1', 919.6, 939.8)]
+  }
+  return cs
+}
+
+/** 1.4.0: "Outras ideias" (fora do lote) com nota e motivo. */
+function sugestoesSexta(): Corte[] {
+  const ideias: [string, number, string, string, number, number, boolean][] = [
+    ['Quanto eu fiz de Uber hoje: o fechamento', 74, 'Fechamento do dia com valor; bom para a série da meta.', 'V4', 300, 372, true],
+    ['O passageiro que dormiu no banco de trás', 69, 'Situação engraçada que se entende sem contexto.', 'V2', 640, 676, false],
+    ['Dinâmico de 2,1x na chuva', 66, 'Fala do valor da corrida com reação forte.', 'V2', 720, 752, false],
+    ['A corrida que pagou o almoço', 64, 'Pilar da meta: valor e disciplina.', 'V3', 90, 125, false],
+    ['Ele pediu pra eu esperar 20 minutos', 61, 'Começa forte, mas o fim é fraco.', 'V1', 1200, 1236, false],
+    ['O GPS mandou entrar na contramão', 58, 'Boa reação, mas depende da tela do celular.', 'V1', 1500, 1530, false],
+    ['Passageira gringa tentando falar português', 57, 'Diálogo divertido; áudio um pouco baixo.', 'V4', 30, 96, true],
+    ['Abasteci e o carro ainda deu ruim', 52, 'Perrengue com começo lento.', 'V2', 820, 860, false],
+  ]
+  return ideias.map(([g, f, m, v, a, b, longo], i) => corte({
+    id: `S${i + 1}`, forca: f, titulo_gancho: g, motivo: m, trechos: [tr(v, a, b)], longo, aprovado: false, reserva: false, sugestao: true,
+    horario: '', previa_estado: null, etiquetas: ['Densidade de fala'], sugerido_por: 'heuristica',
+  }))
+}
+
 /** Sexta: os 5 cortes + 2 reservas (sugestões extras, fora dos horários). */
 function cortesSextaComReservas(): Corte[] {
-  const base = cortesSexta()
+  const base = comCamposNovos(cortesSexta())
   const c5 = base.find((c) => c.id === 'C5')
   if (c5) c5.horario = ''
   return [
@@ -359,7 +435,7 @@ const lotes: LoteMock[] = [
   {
     id: '2026-12-13_101500_corridas_sexta', nome: 'Corridas de sexta à noite', criado: AGORA - 2 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
-    log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSextaComReservas() }, prontos: [],
+    log_final: null, videos: videosSexta, plano: { modo: 'cortes', versao: 2, cortes: cortesSextaComReservas(), sugestoes: sugestoesSexta() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
     copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude', canal: 'danilo',
   },
@@ -374,7 +450,8 @@ const lotes: LoteMock[] = [
     id: '2026-12-12_091000_novelinha_bebe', nome: 'Novelinha do bebê reborn', criado: AGORA - 27 * H, modo: 'cortes',
     formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '5 vídeos prontos', erro: null, log_final: null,
     videos: [{ id: 'V1', nome: 'novelinha_take3.mp4', duracao: 1210, vertical: true, url: '', miniatura_url: miniatura(2) }],
-    plano: { modo: 'cortes', cortes: cortesNovelinha() },
+    plano: { modo: 'cortes', versao: 2, cortes: cortesNovelinha().map((c, i) => ({ ...c,
+      relatorio_render: { linha: i === 3 ? 'Feito no processador (a placa falhou: memória cheia) · 7 min' : `Feito com a placa de vídeo (AMD) · ${3 + (i % 3)} min`, encoder: 'h264_amf', placa: i !== 3 } })) },
     prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p' }, originais_apagados: true,
     postar_em: diaLocal(AGORA),   // gerado ontem para postar hoje (tela Hoje)
@@ -766,7 +843,29 @@ const referencias: Referencia[] = [
   },
 ]
 referencias.forEach((r) => { r.canal ??= 'danilo'; r.tema ??= '' })
-const canais = [{ id: 'danilo', nome: 'Danilo (motorista de app)' }, { id: 'alanzoka', nome: 'Cortes Alanzoka' }]
+const canais: { id: string; nome: string; selo_serie?: SeloSerie }[] = [
+  { id: 'danilo', nome: 'Danilo (motorista de app)', selo_serie: {
+    ligado: true, tipo: 'dia', texto: 'DIA {n} · META {total_curto}: R$ {acumulado}', n: 25, acumulado: 8400, valor_total: 30000,
+    comeco: diaLocal(AGORA - 24 * 86400), dias: { [diaLocal(AGORA - 86400)]: 312.5 } } },
+  { id: 'alanzoka', nome: 'Cortes Alanzoka' },
+]
+// ?serie=0: série do Danilo desligada (a tela Hoje fica sem a meta)
+try { if (new URLSearchParams(window.location.search).get('serie') === '0') canais[0].selo_serie!.ligado = false } catch { /* sem janela */ }
+
+const BASE_SERIE: SeloSerie = { ligado: false, tipo: 'dia', texto: 'DIA {n}', n: 1, acumulado: 0, valor_total: 0, comeco: '', dias: {} }
+function nDaSerie(s: SeloSerie) {
+  if ((s.tipo ?? 'dia') !== 'dia' || !s.comeco) return
+  const [a, m, d] = s.comeco.split('-').map(Number)
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0)
+  s.n = Math.max(1, Math.round((hoje.getTime() - new Date(a, m - 1, d).getTime()) / 86400000) + 1)
+}
+function serieDo(id: string): SeloSerie {
+  const c = canais.find((x) => x.id === decodeURIComponent(id))
+  if (!c) throw new ErroApi(404, 'Canal não encontrado.')
+  c.selo_serie = { ...BASE_SERIE, ...(c.selo_serie ?? {}) }
+  nDaSerie(c.selo_serie)
+  return c.selo_serie
+}
 const regrasPorCanal: Record<string, string> = { alanzoka: '# Regras do canal Cortes Alanzoka\n\n- Cortes de 30 a 60 s das lives.\n' }
 
 const FALAS = [
@@ -844,6 +943,28 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return structuredClone(aparencia)
   }
   if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
+  if (rota === '/api/aparencia/opcoes') return {
+    // o motor pode trazer mais estilos: a tela monta a lista a partir daqui
+    estilos_legenda: ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'revelar', 'explosao', 'uma_palavra', 'minimalista', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa'],
+    estilos_gancho: ['atual', 'palavra_destaque', 'fita', 'pergunta', 'contorno_gigante', 'noticia'],
+    gancho_padrao_canal: { danilo: 'palavra_destaque' },
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/serie$/))) {
+    const sel = serieDo(r[1])
+    if (metodo === 'PUT') Object.assign(sel, corpo as Partial<SeloSerie>)
+    nDaSerie(sel)
+    return structuredClone(sel)
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/faturamento$/))) {
+    const sel = serieDo(r[1])
+    const { valor, data } = corpo as { valor: number; data?: string }
+    if (!(valor >= 0)) throw new ErroApi(400, 'Valor inválido.')
+    const dia = data || diaLocal(Date.now() / 1000)
+    const antes = sel.dias?.[dia] ?? 0
+    sel.dias = { ...(sel.dias ?? {}), [dia]: valor }
+    sel.acumulado = Math.round((sel.acumulado - antes + valor) * 100) / 100
+    return structuredClone(sel)
+  }
 
   if (rota === '/api/lotes' && metodo === 'GET') return [...lotes].sort((a, b) => b.criado - a.criado).map(resumo)
   if (rota === '/api/lotes' && metodo === 'POST') {

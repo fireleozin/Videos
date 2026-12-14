@@ -99,7 +99,11 @@ def slots(texto: str) -> dict:
         valores.append(_num(m.group(1)) * 1000)
     if re.search(r"fatur|chegamos|fechamento|ganhei|reais|conto|deu|fiz|fechei|resultado", t, re.I):
         from . import numeros                       # "mil e oito e sessenta e nove" → 1008,69
-        falados = [n.valor for n in numeros.numeros_no_texto(t, dinheiro=True) if n.valor >= 100]
+        toks = re.findall(r"R\$|[\wÀ-ú$]+", t)
+        unidade = re.compile(r"^(quil[ôo]metros?|km|kms|horas?|minutos?|metros?|litros?|anos?|dias?|por|vezes)$", re.I)
+        falados = [n.valor for n in numeros.numeros_no_texto(toks, dinheiro=True) if n.valor >= 100
+                   and not (n.i1 + 1 < len(toks) and unidade.match(toks[n.i1 + 1]))
+                   and not all(x.isdigit() for x in toks[n.i0:n.i1 + 1])]      # algarismo já entra acima
         valores += [v for v in falados if v not in valores][:2]
     s["valores"] = [v for v in valores if 5 <= v <= 50000]
     kms = [_num(m.group(1)) for m in re.finditer(r"(\d[\d.,]*)\s*(?:quil[ôo]metros|km\b)", t, re.I)]
@@ -244,6 +248,11 @@ _FRACO_FIM = {"pelo", "pela", "de", "da", "do", "das", "dos", "que", "a", "o", "
               "em", "um", "uma", "os", "as", "se", "eu", "mas", "ou", "por", "aí", "tá", "é", "nem", "nosso", "meu"}
 
 
+# palavras que só fazem sentido com o que vem depois: título cortado não pode terminar nelas
+_PENDURA_CORTE = {"tão", "tao", "muito", "mais", "menos", "bem", "meio", "bastante", "super", "nem", "não", "nao",
+                  "quase", "tipo", "pelo", "pela", "onde", "quando", "porque", "como", "qual", "quem", "aqui", "ali"}
+
+
 def limpar(f: str, limite: int = LIMITE) -> str:
     f = re.sub(r"(?<=[a-zà-ú,]) ([A-ZÀ-Ú])(?=[a-zà-ú])", lambda m: " " + m.group(1).lower(), f)   # "nosso KM Isso" -> "isso"
     for l in LUGARES:
@@ -252,10 +261,16 @@ def limpar(f: str, limite: int = LIMITE) -> str:
     f = re.sub(r"\s+([,?!.])", r"\1", re.sub(r"\s{2,}", " ", f)).strip(" ,.;:-")
     f = re.sub(r"^(e|ou|mas|então|bom|opa|e aí|porque|que)[, ]+", "", f, flags=re.I).strip(" ,")
     f = re.sub(r",\s*,", ",", f)
-    if len(f) > limite:
+    cortado = len(f) > limite
+    if cortado:
         f = f[:limite + 1].rsplit(" ", 1)[0]
+        # cortou no meio da ideia: volta para a última vírgula/pergunta (se sobrar texto bom), senão tira o que
+        # ficou pendurado ("…uma corrida tão")
+        m = max(f.rfind(","), f.rfind("?"), f.rfind("!"), f.rfind(";"))
+        if m >= 18:
+            f = f[:m + (1 if f[m] in "?!" else 0)]
     ps = f.split()
-    while ps and ps[-1].lower().strip(",.?!") in _FRACO_FIM:
+    while ps and ps[-1].lower().strip(",.?!") in (_FRACO_FIM | (_PENDURA_CORTE if cortado else set())):
         ps.pop()
     f = " ".join(ps).strip(" ,;:-")
     return f[:1].upper() + f[1:] if f else f
@@ -269,7 +284,9 @@ def _frase_forte(c: dict) -> list:
         g = limpar(fr["texto"])
         if len(g) < 12:
             continue
-        out.append((fr["pos"] - fr["neg"] + (1 if re.search(r"\d", g) else 0) + (1 if "?" in fr["texto"] else 0), g))
+        cabe = len(limpar(fr["texto"], 999)) <= LIMITE
+        out.append((fr["pos"] - fr["neg"] + (1 if re.search(r"\d", g) else 0) + (1 if "?" in fr["texto"] else 0)
+                    + (1.5 if cabe else 0), g))
     out.sort(key=lambda x: -x[0])
     return [g for _, g in out]
 

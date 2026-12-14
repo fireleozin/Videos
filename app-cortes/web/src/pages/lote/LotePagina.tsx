@@ -17,6 +17,7 @@ import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem }
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
+import { AjudaRevisao } from '../../components/AjudaTelas'
 
 const temPreviaGerando = (l?: Lote) =>
   !!l?.plano && (l.plano.modo === 'cortes' ? l.plano.cortes.some((c) => c.previa_estado === 'gerando') : l.plano.edicao.previa_estado === 'gerando')
@@ -197,6 +198,7 @@ export default function LotePagina() {
   )
   const acoes = (
     <>
+      {lote.etapa === 'revisao' && lote.modo === 'cortes' && <AjudaRevisao />}
       {/* com falhas, "Gerar tudo de novo" fica aqui, longe de "Tentar de novo só este corte" */}
       {lote.etapa === 'pronto' && falhas.length > 0 && !lote.originais_apagados && (
         <Botao variante="fantasma" icone={RotateCcw} carregando={gerando} onClick={() => renderizar(undefined, { prontos: lote.prontos.length, falhas: falhas.length })}>Gerar tudo de novo</Botao>

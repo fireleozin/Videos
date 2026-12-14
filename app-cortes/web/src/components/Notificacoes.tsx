@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, ArrowRightCircle, Bell, CheckCircle2, Download } from 'lucide-react'
+import { AlertTriangle, ArrowRightCircle, Bell, CheckCircle2, Download, PartyPopper } from 'lucide-react'
+import { VERSAO_NOVIDADES, abrirNovidades } from './ModalNovidades'
 import { api } from '../api/client'
 import type { Evento } from '../api/types'
 import { useFora } from '../lib/hooks'
@@ -81,6 +82,15 @@ export function Notificacoes() {
             <span className="text-[14px] font-semibold">Novidades</span>
             <span className="text-[12px] text-texto3">etapas dos lotes e downloads</span>
           </div>
+          {/* as novidades da versão ficam guardadas aqui (a janela abre sozinha só uma vez) */}
+          <button type="button" onClick={() => { setAberto(false); abrirNovidades() }}
+            className="flex w-full items-center gap-3 border-b border-linha px-4 py-3 text-left hover:bg-painel2">
+            <PartyPopper className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium">Novidades da versão {VERSAO_NOVIDADES}</span>
+              <span className="block text-[12px] text-texto2">O que o app passou a fazer e onde fica cada coisa</span>
+            </span>
+          </button>
           {eventos.length === 0 ? (
             <p className="px-4 py-8 text-center text-[13px] text-texto3">Nada por enquanto. Quando um lote mudar de etapa ou um download terminar, aparece aqui.</p>
           ) : (

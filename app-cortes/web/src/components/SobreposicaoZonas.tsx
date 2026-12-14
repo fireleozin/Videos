@@ -11,25 +11,25 @@ export const ZONAS: Record<Plataforma, { nome: string; zonas: ZonaRede[] }> = {
   tiktok: {
     nome: 'TikTok',
     zonas: [
-      { nome: 'abas do topo', x0: 0, y0: 0, x1: W, y1: 210 },
-      { nome: 'nome e legenda do post', x0: 0, y0: 1440, x1: W, y1: H },
-      { nome: 'botões da direita', x0: 900, y0: 800, x1: W, y1: 1700 },
+      { nome: 'as abas do topo', x0: 0, y0: 0, x1: W, y1: 210 },
+      { nome: 'o nome e a legenda do post', x0: 0, y0: 1440, x1: W, y1: H },
+      { nome: 'os botões da direita', x0: 900, y0: 800, x1: W, y1: 1700 },
     ],
   },
   reels: {
     nome: 'Reels',
     zonas: [
-      { nome: 'topo', x0: 0, y0: 0, x1: W, y1: 200 },
-      { nome: 'nome e legenda do post', x0: 0, y0: 1500, x1: W, y1: H },
-      { nome: 'botões da direita', x0: 920, y0: 780, x1: W, y1: 1700 },
+      { nome: 'a faixa do topo', x0: 0, y0: 0, x1: W, y1: 200 },
+      { nome: 'o nome e a legenda do post', x0: 0, y0: 1500, x1: W, y1: H },
+      { nome: 'os botões da direita', x0: 920, y0: 780, x1: W, y1: 1700 },
     ],
   },
   shorts: {
     nome: 'Shorts',
     zonas: [
-      { nome: 'topo', x0: 0, y0: 0, x1: W, y1: 150 },
-      { nome: 'nome e legenda do post', x0: 0, y0: 1550, x1: W, y1: H },
-      { nome: 'botões da direita', x0: 900, y0: 760, x1: W, y1: 1700 },
+      { nome: 'a faixa do topo', x0: 0, y0: 0, x1: W, y1: 150 },
+      { nome: 'o nome e a legenda do post', x0: 0, y0: 1550, x1: W, y1: H },
+      { nome: 'os botões da direita', x0: 900, y0: 760, x1: W, y1: 1700 },
     ],
   },
 }

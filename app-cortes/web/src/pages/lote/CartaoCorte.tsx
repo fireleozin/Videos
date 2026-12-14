@@ -245,6 +245,27 @@ export const CartaoCorte = memo(function CartaoCorte({
 
   const resumoAjustes = `${MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}${c.tirar_pausas ? ' · sem pausas' : ''}`
   const parar = (e: React.SyntheticEvent) => e.stopPropagation()
+  // detalhes, o que o app fez e mais ajustes: abrem dentro do cartão, embaixo, empurrando o resto.
+  // Com os 3 botões, a linha vai para a largura toda do cartão (na coluna do texto não cabe em 1280 px).
+  const linhaBotoes = (
+      <div className={cx('flex items-center gap-2', mostraFez ? 'mt-2' : 'mt-1.5')} onClick={parar}>
+        <button type="button" onClick={() => setDetalhes((d) => !d)} aria-expanded={detalhes} aria-controls={`detalhes-${c.id}`}
+          className="-ml-1.5 flex h-8 min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-lg px-1.5 text-left text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
+          <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
+          <span className="truncate text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
+        </button>
+        {mostraFez && (
+          <Botao tam="sm" variante={fez ? 'suave' : 'secundario'} icone={Wand2} onClick={() => setFez((a) => !a)}
+            aria-expanded={fez} aria-controls={`fez-${c.id}`} title="O que o app tirou, escondeu e enfeitou neste corte">
+            O que o app fez<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', fez && 'rotate-180')} />
+          </Botao>
+        )}
+        <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
+          aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
+          Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
+        </Botao>
+      </div>
+  )
 
   return (
     <article aria-label={`Corte ${numero}${c.horario ? `, ${c.horario}` : ""}`}
@@ -374,27 +395,11 @@ export const CartaoCorte = memo(function CartaoCorte({
             </div>
           </div>
 
-          {/* detalhes e mais ajustes: abrem dentro do cartão, embaixo, empurrando o resto */}
-          <div className="mt-1.5 flex items-center gap-2" onClick={parar}>
-            <button type="button" onClick={() => setDetalhes((d) => !d)} aria-expanded={detalhes} aria-controls={`detalhes-${c.id}`}
-              className="-ml-1.5 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
-              <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
-              <span className="truncate text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
-            </button>
-            {mostraFez && (
-              <Botao tam="sm" variante={fez ? 'suave' : 'secundario'} icone={Wand2} onClick={() => setFez((a) => !a)}
-                aria-expanded={fez} aria-controls={`fez-${c.id}`} title="O que o app tirou, escondeu e enfeitou neste corte">
-                O que o app fez<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', fez && 'rotate-180')} />
-              </Botao>
-            )}
-            <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
-              aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
-              Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
-            </Botao>
-          </div>
+          {!mostraFez && linhaBotoes}
         </div>
       </div>
 
+      {mostraFez && linhaBotoes}
       <div ref={refAjustes} onClick={parar}>
         {detalhes && (
           <div id={`detalhes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/30 p-3.5">

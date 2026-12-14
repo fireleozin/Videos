@@ -17,6 +17,9 @@ import { MedidorUso, SeletorModelo } from '../components/CustoIA'
 import { TEMAS, aplicarTema } from '../lib/tema'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
+import { SerieCanal } from '../components/SerieCanal'
+import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
+import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 
 function nomeEncoder(e: string): string {
   const x = e.toLowerCase()
@@ -31,7 +34,7 @@ type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
 /** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
 const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
-  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'canais'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'serie', 'nomes', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
   { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
@@ -183,10 +186,13 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
   )
 }
 
-function Secao({ id, titulo, descricao, children }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode }) {
+function Secao({ id, titulo, descricao, children, acao }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode; acao?: ReactNode }) {
   return (
     <Cartao id={id} className="scroll-mt-20 p-6">
-      <h2 className="text-[16px] font-semibold">{titulo}</h2>
+      <div className="flex items-start justify-between gap-4">
+        <h2 className="text-[16px] font-semibold">{titulo}</h2>
+        {acao}
+      </div>
       {descricao && <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
       <div className="mt-5">{children}</div>
     </Cartao>
@@ -429,8 +435,23 @@ function Regras() {
   )
 }
 
+/** Escolha do canal das seções que são de um canal só (série, nomes, tema). Some com um canal. */
+function SeletorCanal({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
+  const canais = useCanais()
+  if ((canais.dados?.canais.length ?? 0) < 2) return null
+  return (
+    <Selecao value={valor} onChange={(e) => mudar(e.target.value)} className="w-[240px]" aria-label="Canal">
+      {canais.dados!.canais.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
+    </Selecao>
+  )
+}
+
 export default function Configuracoes() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
+  const canaisLista = useCanais()
+  const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null)
+  const canalConteudo = canalEscolhido ?? canaisLista.dados?.padrao ?? 'danilo'
+  const nomeConteudo = canaisLista.nomeDe(canalConteudo) || canalConteudo
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -496,8 +517,9 @@ export default function Configuracoes() {
     if (!c) return
     setSalvando(true)
     try {
-      const { tem_chave, ...resto } = c
-      void tem_chave
+      // os canais (e a série de cada um) têm rotas próprias: mandar a cópia antiga desfaria o que foi salvo nelas
+      const { tem_chave, canais, ...resto } = c
+      void tem_chave; void canais
       const r = await api.salvarConfig(resto)
       const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
       setSalva(structuredClone(nova))
@@ -694,6 +716,25 @@ export default function Configuracoes() {
                 <Canais />
               </SubSecao>
             </Secao>
+
+            <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
+              descricao={<>Um selo fixo nos vídeos, como “DIA 12 · META 30K: R$ 8.400” ou “EP 5”. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
+              <SerieCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
+            </Secao>
+
+            <Secao id="nomes" titulo="Nomes e palavras do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
+              descricao={<>Ajudam o app a escrever certo e a escolher bem os momentos de {nomeConteudo}.</>}>
+              <div className="space-y-5">
+                <div>
+                  <div className="rotulo">Nomes que a legenda costuma errar</div>
+                  <NomesDoCanal valor={c.hotwords?.[canalConteudo] ?? ''} mudar={(v) => set('hotwords', { ...(c.hotwords ?? {}), [canalConteudo]: v })} />
+                </div>
+                <div>
+                  <div className="rotulo">Assunto do canal</div>
+                  <TemaDoCanal valor={c.temas?.[canalConteudo] ?? 'auto'} mudar={(v) => set('temas', { ...(c.temas ?? {}), [canalConteudo]: v })} />
+                </div>
+              </div>
+            </Secao>
           </>
         )}
         {aba === 'lote' && (
@@ -735,6 +776,7 @@ export default function Configuracoes() {
                 <Interruptor ligado={c.esticar_enfase ?? true} mudar={(v) => set('esticar_enfase', v)} rotulo="Esticar palavras gritadas na legenda"
                   descricao={'"Chama!" falado arrastado vira "CHAAAAMA!".'} />
               </div>
+              <PadroesAutomaticos />
               <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
             </Secao>
 

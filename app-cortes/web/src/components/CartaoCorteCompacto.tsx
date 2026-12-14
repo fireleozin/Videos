@@ -32,14 +32,17 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
     return () => { window.removeEventListener('scroll', fechar, true); window.removeEventListener('resize', fechar) }
   }, [menu])
   return (
-    <li className={cx('flex items-center gap-3 px-3 py-2.5', selecionado && 'bg-painel2/60')}>
-      <Miniatura src={miniatura} vertical className="h-[48px] w-[27px] shrink-0 rounded-md" />
-      <NotaPalavra nota={c.forca} className="shrink-0" />
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13px] font-medium text-texto" title={c.titulo_gancho}>{c.titulo_gancho}</span>
-        <span className="num block truncate text-[12px] text-texto3" title={motivo}>{duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1">
+    <li className={cx('flex gap-3 px-3 py-2.5', selecionado && 'bg-painel2/60')}>
+      <Miniatura src={miniatura} vertical className="h-12 w-[27px] shrink-0 rounded-md" />
+      <div className="min-w-0 flex-1">
+      <div className="flex items-start gap-2.5">
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-medium leading-5 text-texto" title={c.titulo_gancho}>{c.titulo_gancho}</span>
+          <span className="num block truncate text-[12px] leading-[18px] text-texto3" title={motivo}>{duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}</span>
+        </span>
+        <NotaPalavra nota={c.forca} className="shrink-0" />
+      </div>
+      <span className="-ml-2.5 mt-1 flex flex-wrap items-center gap-1">
         <Botao tam="sm" variante="fantasma" icone={Play} onClick={aoPrevia} title="Toca este trecho no player da esquerda">Prévia rápida</Botao>
         <div ref={ref} className="relative">
           <Botao tam="sm" variante="fantasma" icone={Replace} aria-expanded={!!menu} disabled={ocupado || !trocarPor.length}
@@ -48,8 +51,8 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
               const r = e.currentTarget.getBoundingClientRect()
               const altura = 60 + trocarPor.length * 38
               setMenu((m) => m ? null : (window.innerHeight - r.bottom < altura + 90
-                ? { left: Math.max(12, r.right - 320), bottom: window.innerHeight - r.top + 6 }
-                : { left: Math.max(12, r.right - 320), top: r.bottom + 6 }))
+                ? { left: r.left, bottom: window.innerHeight - r.top + 6 }
+                : { left: r.left, top: r.bottom + 6 }))
             }}>Usar no lugar de…</Botao>
           {menu && createPortal(
             <div className="fixed z-[55] w-[320px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua" role="menu"
@@ -62,8 +65,9 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
             </div>, document.body,
           )}
         </div>
-        <Botao tam="sm" icone={Plus} carregando={ocupado} onClick={aoAdicionar} title="Entra no lote sem tirar nenhum (os horários são redistribuídos)">Adicionar</Botao>
+        <Botao tam="sm" variante="fantasma" icone={Plus} carregando={ocupado} onClick={aoAdicionar} title="Entra no lote sem tirar nenhum (os horários são redistribuídos)">Adicionar</Botao>
       </span>
+      </div>
     </li>
   )
 }

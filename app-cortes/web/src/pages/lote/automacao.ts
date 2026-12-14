@@ -82,10 +82,8 @@ export const motivoOculto = (m: string) => MOTIVO_OCULTO[m] ?? { nome: m, artigo
 export function resumoAutomacao(c: Corte, p: PadroesAuto): string[] {
   const out: string[] = []
   const podas = c.podas ?? []
-  const repet = podas.filter((x) => x.motivo === 'retake').length
-  const muletas = podas.length - repet
-  if (repet) out.push(`Tirou ${plural(repet, 'repetição', 'repetições')}`)
-  if (muletas) out.push(`Tirou ${plural(muletas, 'enrolação', 'enrolações')}`)
+  // repetição de frase e "é…" longo contam juntos: para quem usa, é tudo "repetição"
+  if (podas.length) out.push(`Tirou ${plural(podas.length, 'repetição', 'repetições')}`)
   const oc = ocultosVisiveis(c)
   const bipes = oc.filter((x) => x.acao === 'bipar').length
   const palavras = oc.length - bipes

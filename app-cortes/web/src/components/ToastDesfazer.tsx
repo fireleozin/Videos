@@ -26,7 +26,7 @@ export function ToastDesfazer({ texto, aoDesfazer, aoFechar, duracaoMs = 6000 }:
   { texto: string; aoDesfazer: () => void; aoFechar: () => void; duracaoMs?: number }) {
   return createPortal(
     <div role="status" aria-live="polite"
-      className="fixed bottom-[88px] left-1/2 z-[60] flex w-[min(460px,calc(100vw-48px))] -translate-x-1/2 animate-entra items-center gap-3 overflow-hidden rounded-xl border border-linha2 bg-painel2 py-2 pl-4 pr-2 shadow-flutua">
+      className="fixed bottom-[100px] left-1/2 z-[60] flex w-[min(460px,calc(100vw-48px))] -translate-x-1/2 animate-entra items-center gap-3 overflow-hidden rounded-xl border border-linha2 bg-painel2 py-2 pl-4 pr-2 shadow-flutua">
       <span className="min-w-0 flex-1 text-[13px] leading-5 text-texto">{texto}</span>
       <button type="button" onClick={aoDesfazer}
         className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-primario-claro hover:bg-painel3">

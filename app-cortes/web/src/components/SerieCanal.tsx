@@ -17,6 +17,16 @@ const FICHAS: Record<Tipo, [string, string][]> = {
   livre: [],
 }
 
+/** O campo mostra "[Dia]" em vez de "{n}" (o motor guarda as marcas entre chaves). */
+function paraTela(texto: string, tipo: Tipo): string {
+  const nomes: Record<string, string> = { n: tipo === 'episodio' ? 'Episódio' : 'Dia', total_curto: 'Meta', acumulado: 'Faturado', pct: '%' }
+  return texto.replace(/\{(n|total_curto|acumulado|pct)\}/g, (_, k: string) => `[${nomes[k]}]`)
+}
+function doCampo(texto: string): string {
+  const marcas: Record<string, string> = { dia: '{n}', 'episódio': '{n}', episodio: '{n}', meta: '{total_curto}', faturado: '{acumulado}', '%': '{pct}' }
+  return texto.replace(/\[(dia|episódio|episodio|meta|faturado|%)\]/gi, (m, k: string) => marcas[k.toLowerCase()] ?? m)
+}
+
 const fmtNum = (v: number) => (Number.isFinite(v) ? Math.round(Math.abs(v)).toLocaleString('pt-BR') : '')
 function fmtCurto(v: number) {
   if (v >= 1e6) return `${(v / 1e6).toFixed(1).replace(/\.0$/, '').replace('.', ',')}M`
@@ -77,13 +87,13 @@ export function SerieCanal({ canal, nomeCanal }: { canal: string; nomeCanal: str
     const ehPadrao = Object.values(TEXTO_PADRAO).includes(f!.texto) || !f!.texto
     set({ tipo: t, ...(ehPadrao ? { texto: TEXTO_PADRAO[t] } : {}) })
   }
-  function inserir(marca: string) {
+  function inserir(nome: string) {
     const el = campoTexto.current
-    const t = f!.texto
+    const t = paraTela(f!.texto, tipo)
     const a = el?.selectionStart ?? t.length
     const b = el?.selectionEnd ?? t.length
-    const novo = `${t.slice(0, a)}${marca}${t.slice(b)}`
-    set({ texto: novo })
+    const marca = `[${nome}]`
+    set({ texto: doCampo(`${t.slice(0, a)}${marca}${t.slice(b)}`) })
     setTimeout(() => { el?.focus(); el?.setSelectionRange(a + marca.length, a + marca.length) }, 0)
   }
   async function salvar() {
@@ -141,15 +151,17 @@ export function SerieCanal({ canal, nomeCanal }: { canal: string; nomeCanal: str
         <div>
           <label className="rotulo" htmlFor={`${id}-texto`}>Texto do selo</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input ref={campoTexto} id={`${id}-texto`} className="campo num max-w-md flex-1" value={f.texto} maxLength={60} spellCheck={false}
-              placeholder={tipo === 'livre' ? 'Ex.: RUMO AOS 30 MIL' : TEXTO_PADRAO[tipo]} onChange={(e) => set({ texto: e.target.value })} />
+            <input ref={campoTexto} id={`${id}-texto`} className="campo num max-w-md flex-1" value={paraTela(f.texto, tipo)} maxLength={60} spellCheck={false}
+              placeholder={tipo === 'livre' ? 'Ex.: RUMO AOS 30 MIL' : paraTela(TEXTO_PADRAO[tipo], tipo)} onChange={(e) => set({ texto: doCampo(e.target.value) })}
+              aria-describedby={`${id}-texto-ajuda`} />
             {FICHAS[tipo].map(([nome, marca]) => (
-              <button key={marca} type="button" onClick={() => inserir(marca)} title={`Põe ${marca} no texto: vira o valor de verdade no vídeo`}
+              <button key={marca} type="button" onClick={() => inserir(nome)} title={`Põe [${nome}] no texto: no vídeo vira o número de verdade`}
                 className="inline-flex h-8 items-center rounded-full border border-dashed border-linha2 px-3 text-[13px] text-texto2 hover:border-primario-borda hover:bg-primario-fundo hover:text-texto">
                 + {nome}
               </button>
             ))}
           </div>
+          {FICHAS[tipo].length > 0 && <p id={`${id}-texto-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">O que está entre colchetes vira o número de verdade no vídeo.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-linha bg-[#0b0c12] px-4 py-3">
           <span className="text-[12px] text-[#9aa0ad]">Exemplo de hoje:</span>

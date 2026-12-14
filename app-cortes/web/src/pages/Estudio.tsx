@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { AjudaEstudio } from '../components/AjudaTelas'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
@@ -675,8 +676,9 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
 
   return (
     <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada)."
-      acoes={(continuando || algoEscolhido) && (
+      acoes={(
         <>
+          <AjudaEstudio />
           {continuando && <span className="flex items-center gap-1.5 text-[13px] text-texto3" role="status"><History className="h-3.5 w-3.5" />Continuando de onde você parou</span>}
           {algoEscolhido && <Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={comecarDoZero} title="Tira os vídeos escolhidos e volta as opções ao padrão">Começar do zero</Botao>}
         </>

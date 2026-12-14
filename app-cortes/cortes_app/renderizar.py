@@ -546,12 +546,32 @@ def _motivo_curto(e: Exception) -> str:
     return txt[:80]
 
 
-def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> dict:
+def _entrada_que_falhou(erro: Exception) -> str | None:
+    """Caminho da entrada que o FFmpeg não conseguiu abrir (arquivo estragado, truncado ou sumido), ou None."""
+    for ln in str(erro).splitlines():
+        m = re.search(r"Error opening input file (.+?)\.?\s*$", ln) or re.search(r"^(.+?): No such file or directory", ln)
+        if m:
+            return m.group(1).strip()
+    return None
+
+
+def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, principais: set | None = None) -> dict:
     """Roda o ffmpeg; se falhar ou travar (ex.: driver AMF), tenta de novo tudo no processador (sem decodificar
     na placa e com libx264). Se travar num comando que já era esse, falha com mensagem clara (repetir não ajuda).
     Se ainda falhar e o filtro tiver loudnorm, tenta sem ele (o volume é corrigido depois, na conferência final).
+    principais: caminhos das entradas obrigatórias (os vídeos do corte). Se o erro for ao abrir uma entrada que NÃO
+    está nelas (meme, emoji, música, efeito), não adianta repetir o mesmo comando: _Refazer monta o corte de novo
+    sem esses extras.
     Devolve {"queda": motivo ou None, "encoder": o encoder que gerou o arquivo, "sem_loudnorm": bool}."""
     limite = _tempo_limite(dur) if dur else None
+
+    def opcional_quebrada(e):
+        if principais is None or isinstance(e, midia.Travou):
+            return
+        caminho = _entrada_que_falhou(e)
+        if caminho and not any(Path(caminho) == Path(x) or caminho.endswith(str(x)) for x in principais):
+            raise _Refazer(f"Um extra do vídeo não abriu ({Path(caminho).name}: {_motivo_curto(e)}); refazendo o "
+                           f"corte sem meme, emoji, música e efeitos.", SEM_EXTRAS_CORTE, SEM_EXTRAS_CFG) from e
     try:
         midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
         return {"queda": None, "encoder": enc, "sem_loudnorm": False}
@@ -559,6 +579,7 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> di
         travou, primeiro = e, e
     except RuntimeError as e:
         travou, primeiro = None, e
+    opcional_quebrada(primeiro)
     motivo = _motivo_curto(primeiro)
     novo = _sem_hwaccel(args)
     enc_final = enc
@@ -579,6 +600,7 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> di
                            "interrompida. Tente de novo com menos programas abertos.") from e
     except RuntimeError as e:
         segundo = e
+    opcional_quebrada(segundo)
     # último recurso: o mesmo comando sem o loudnorm (o volume é conferido e corrigido no fim)
     arq = None
     for k, x in enumerate(novo):
@@ -1133,6 +1155,12 @@ def texto_serie(cfg: dict, canal: str | None = None) -> str:
     return legendas.texto_tela(texto)[:40].strip()
 
 
+# selo de horário do arco do dia: 46 px no vertical (crítico editorial: 44 a 48 px; o padrão da legenda era 40)
+SELO_TAM_HORARIO = 46
+if getattr(legendas, "SELO_TAM", SELO_TAM_HORARIO) < SELO_TAM_HORARIO:
+    legendas.SELO_TAM = SELO_TAM_HORARIO
+
+
 def _selos_do_corte(corte: dict, info_trechos: list, desloc: float) -> list:
     """[(t_final, texto)] do campo "selos": {t, texto} (t em segundos do corte; somado ao cold open, que vem antes
     da história) ou {video, tempo, texto} (tempo do vídeo de origem). Item mal formado é pulado."""
@@ -1205,12 +1233,80 @@ def _escolher_meme(tipo: str, semente: str, usados_outros: set):
     return None
 
 
+class _EstimaFinal:
+    """Tempo FINAL estimado (depois do corte de pausas) de um instante do vídeo de origem, ANTES do render: os mesmos
+    intervalos que o render vai manter (pausas.intervalos, com energia e VAD do cache). Serve para decidir os
+    conflitos do meme (gancho, começo/fim) antes de devolver a pausa dele aos intervalos."""
+
+    def __init__(self, trechos, videos, transcricoes, energias, infos, tirar: bool, max_pausa: float):
+        self.ints = []
+        for t in trechos:
+            vid = t["video"]
+            a, b = float(t["inicio"]), float(t["fim"])
+            ints = [(a, b)]
+            if tirar:
+                try:
+                    db = energias.get(vid)
+                    if db is None and infos[vid].tem_audio:
+                        db = energias[vid] = pausas.energia(videos[vid])
+                    vad = pausas.fala_vad(videos[vid], so_cache=True) if infos[vid].tem_audio else None
+                    ints = pausas.intervalos(a, b, transcricoes.get(vid, {}).get("palavras", []), db,
+                                             max_pausa=max_pausa, vad=vad)
+                except Exception:  # noqa: BLE001
+                    ints = [(a, b)]
+            self.ints.append(ints)
+        self.total = sum(y - x for ints in self.ints for x, y in ints)
+
+    def __call__(self, k: int, t: float) -> float:
+        antes = sum(y - x for ints in self.ints[:k] for x, y in ints)
+        return antes + sum(max(0.0, min(y, t) - x) for x, y in self.ints[k])
+
+
+def _meme_valido(caminho: str, tipo: str) -> str | None:
+    """Confere o arquivo do meme ANTES de usar (ffprobe e uma decodificação curta, com tempo-limite): arquivo
+    estragado, truncado ou sem a trilha esperada derrubaria o corte inteiro. None = ok; senão, o motivo."""
+    try:
+        if not Path(caminho).is_file():
+            return "arquivo não encontrado"
+        r = midia.rodar([midia.FFPROBE, "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
+                         str(caminho)], timeout=20)
+        d = json.loads(r.stdout or b"{}")
+        sts = d.get("streams") or []
+        tem_v = any(x.get("codec_type") == "video" for x in sts)
+        tem_a = any(x.get("codec_type") == "audio" for x in sts)
+        if (tipo in ("video", "imagem") and not tem_v) or (tipo == "som" and not tem_a):
+            return "sem a imagem/o som esperado"
+        midia.rodar([midia.FFMPEG, "-v", "error", "-xerror", "-t", "2.2", "-i", str(caminho), "-f", "null", "-"],
+                    timeout=30)
+        return None
+    except Exception as e:  # noqa: BLE001
+        linhas = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
+        return (linhas[-1].split(": ")[-1] if linhas else type(e).__name__)[:80]
+
+
 def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: dict, infos: dict,
-                   com_popup: bool = True) -> dict | None:
+                   com_popup: bool = True, estima=None, tit: float = 0.0, popups_orig: list | None = None,
+                   coment_orig: list | None = None) -> dict | None:
     """Gatilho + pausa de verdade para o meme (tempo do vídeo de origem). Procura, depois da palavra-gatilho (até
-    2,5 s), um silêncio entre duas falas de 0,9 s ou mais (sem voz no VAD). Devolve {video, tipo, g0, gap} do melhor
-    (dinheiro > fail/raiva/choque > risada; o mais cedo), ou None."""
+    2,5 s), um silêncio entre duas falas de 0,9 s ou mais (sem voz no VAD); sem ele, o congelamento logo depois do
+    gatilho. Os conflitos são decididos AQUI, antes de a pausa voltar ao vídeo: tempo final estimado (estima) fora
+    do gancho/3 s iniciais e dos 2 s finais, longe de pop-up (popups_orig: [(video, t)]) e de comentário
+    (coment_orig: [(video, t)]); meme de dinheiro nunca com o pop-up de dinheiro ligado.
+    Devolve {video, tipo, g0, gap, idx, congela?, t_est} do melhor (dinheiro > fail/raiva/choque > risada; pausa de
+    verdade antes do congelamento; o mais cedo), ou None."""
     cands = []
+    popups_orig, coment_orig = popups_orig or [], coment_orig or []
+
+    def livre(k, vid, g0, dur_max):
+        if any(v == vid and g0 - 1.5 <= tp <= g0 + dur_max + 0.6 for v, tp in popups_orig):
+            return False
+        if any(v == vid and g0 - 3.5 <= tc <= g0 + dur_max + 0.6 for v, tc in coment_orig):
+            return False
+        if estima is None:
+            return True
+        tf = estima(k, g0)
+        return tf >= max(3.0, tit + 0.3) and tf + dur_max + 2.0 <= estima.total
+
     for k, t in enumerate(trechos):
         vid = t["video"]
         a, b = float(t["inicio"]), float(t["fim"])
@@ -1236,14 +1332,17 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
         for te, tipo in efeitos.gatilhos_meme(ws, reac):
             if te - a < 3.0:                       # perto do começo: o gancho ainda está na tela
                 continue
+            if tipo == "dinheiro" and com_popup:   # o pop-up de dinheiro já marca o valor: meme junto polui
+                continue
             # sem pausa de verdade logo depois: congela a imagem 0,8-1,2 s logo depois da palavra-gatilho (a voz
             # para; o resto do vídeo anda para a frente). Só se a próxima palavra não começar colada nela.
             prox_w = next((float(w[0]) for w in ws if float(w[0]) >= te - 0.02), None)
             primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
+            g0c = round(te + 0.05, 3)
             if (b - te >= 3.5 and (prox_w is None or prox_w - te >= 0.15) and not (primeiro and te - a < 6.5)
-                    and not (tipo == "dinheiro" and com_popup)):
+                    and livre(k, vid, g0c, 1.2)):
                 cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 1, k, te, {
-                    "video": vid, "tipo": tipo, "g0": round(te + 0.05, 3), "gap": 0.0, "idx": k, "congela": True}))
+                    "video": vid, "tipo": tipo, "g0": g0c, "gap": 0.0, "idx": k, "congela": True}))
             for j, w in enumerate(ws):
                 fim_w = pausas._fim_real(w)
                 if fim_w < te - 0.05:
@@ -1259,8 +1358,9 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
                     continue
                 if any(min(v1, g0 + gap) - max(v0, g0) > 0.05 for v0, v1 in vad):
                     continue                       # alguém fala no silêncio (passageiro sem transcrição)
-                cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 0, k, g0, {"video": vid, "tipo": tipo, "g0": g0,
-                                                                               "gap": gap, "idx": k}))
+                if livre(k, vid, g0, min(gap, 2.0)):
+                    cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 0, k, g0, {
+                        "video": vid, "tipo": tipo, "g0": g0, "gap": gap, "idx": k}))
                 break
     if not cands:
         return None
@@ -1366,11 +1466,13 @@ def _cold_open(corte: dict, trechos: list, transcricoes: dict, videos: dict, cfg
 
 
 # ---------- volume final ----------
-def _medir_loudness(arquivo: str) -> tuple:
-    """(integrado LUFS, pico real dBTP) pelo ebur128, ou (None, None)."""
+def _medir_loudness(arquivo: str, limite: float | None = None) -> tuple:
+    """(integrado LUFS, pico real dBTP) pelo ebur128, ou (None, None). limite: tempo máximo (s)."""
+    if limite is None:
+        limite = 120.0 + 2.0 * midia.info_duracao(arquivo)
     try:
         r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", arquivo, "-vn", "-af",
-                         "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], timeout=600)
+                         "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], timeout=limite)
         txt = r.stderr.decode("utf-8", "replace")
         i = re.findall(r"I:\s+(-?[\d.]+) LUFS", txt)
         tp = re.findall(r"Peak:\s+(-?[\d.]+|-inf) dBFS", txt)
@@ -1381,11 +1483,12 @@ def _medir_loudness(arquivo: str) -> tuple:
         return None, None
 
 
-def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None) -> dict:
+def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: float | None = None) -> dict:
     """Confere o volume do vídeo pronto (-14 LUFS ±0,4 e pico real até -1,5 dBTP). Fora disso, uma passada só no
     áudio (o vídeo é copiado): loudnorm em duas etapas, modo linear (ganho puro: as fades e a mistura ficam como
     estão). Devolve {"lufs", "pico", "corrigido"}."""
-    i, tp = _medir_loudness(str(arquivo))
+    limite = 120.0 + 2.0 * max(float(dur or 0.0), 0.0) if dur else None   # edição de 15 min: ~32 min, não 10
+    i, tp = _medir_loudness(str(arquivo), limite)
     res = {"lufs": i, "pico": tp, "corrigido": False}
     if i is None or i < -50:             # sem áudio de verdade (vídeo mudo): nada a fazer
         return res
@@ -1393,7 +1496,7 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None) -> dic
         return res
     try:
         r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", str(arquivo), "-vn", "-af",
-                         f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:print_format=json", "-f", "null", "-"], timeout=600)
+                         f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:print_format=json", "-f", "null", "-"], timeout=limite or 600)
         txt = r.stderr.decode("utf-8", "replace")
         m = json.loads(txt[txt.rindex("{"):txt.rindex("}") + 1])
         medidos = (f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
@@ -1405,8 +1508,8 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None) -> dic
         novo = arquivo.with_name(arquivo.stem + "_lufs" + arquivo.suffix)
         midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(arquivo), "-map", "0:v", "-map", "0:a",
                      "-c:v", "copy", "-af", filtro, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                     "-movflags", "+faststart", str(novo)], timeout=600)
-        i2, tp2 = _medir_loudness(str(novo))
+                     "-movflags", "+faststart", str(novo)], timeout=limite or 600)
+        i2, tp2 = _medir_loudness(str(novo), limite)
         if i2 is not None and abs(i2 - LUFS_ALVO) < abs(i - LUFS_ALVO) + 0.05:
             arquivo.unlink(missing_ok=True)
             novo.replace(arquivo)
@@ -1446,7 +1549,47 @@ def _linha_relatorio(rel: dict) -> str:
     return f"Feito no processador · {dur}"
 
 
+class _Refazer(Exception):
+    """O corte precisa ser refeito sem algum extra (meme descartado depois de a pausa dele entrar no vídeo; entrada
+    opcional estragada: meme, emoji, música, efeito sonoro, imagem da tela final)."""
+
+    def __init__(self, motivo: str, corte: dict, cfg: dict):
+        super().__init__(motivo)
+        self.motivo, self.corte, self.cfg = motivo, corte, cfg
+
+
+SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True}
+SEM_EXTRAS_CFG = {"sfx_cortes": False, "sfx_edicao": False, "musica_cortes": False, "musica_edicao": False,
+                  "usar_tela_final": False}
+
+
 def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
+                     pasta_trabalho: Path, saida: Path, progresso=None, previa: bool = False) -> float:
+    """Renderiza o corte (ver _renderizar_corte). Se um extra opcional quebrar (meme estragado, emoji/música/efeito
+    que o FFmpeg não abre) ou o meme for descartado depois de a pausa dele entrar no vídeo, refaz o corte sem esses
+    extras (no máximo 2 vezes), com aviso no log e no relatório, em vez de perder o corte inteiro."""
+    c_uso, cfg_uso, avisos = corte, cfg, []
+    for _ in range(3):
+        try:
+            dur = _renderizar_corte(c_uso, videos, transcricoes, cfg_uso, pasta_trabalho, saida, progresso, previa)
+            break
+        except _Refazer as r:
+            _aviso(r.motivo)
+            avisos.append(r.motivo)
+            c_uso = dict(c_uso, **r.corte)
+            cfg_uso = dict(cfg_uso, **r.cfg)
+    else:
+        raise RuntimeError("Não deu para montar o corte nem sem os extras (meme, emoji, música, efeitos).")
+    if c_uso is not corte:      # os resultados voltam para o corte original (a pipeline lê dele)
+        for k in ("arquivo_gerado", "modos_usados", "inicios_trechos", "efeitos_usados", "relatorio_render"):
+            if k in c_uso:
+                corte[k] = c_uso[k]
+        if isinstance(corte.get("relatorio_render"), dict):
+            corte["relatorio_render"]["avisos"] = avisos
+    return dur
+
+
+def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                      pasta_trabalho: Path, saida: Path, progresso=None, previa: bool = False) -> float:
     """corte: {titulo_gancho, trechos:[{video, inicio, fim}], modo, desfocar, tirar_pausas, formato, legendas, emojis}.
     videos: id -> caminho; transcricoes: id -> transcrição. Retorna a duração final (s).
@@ -1531,15 +1674,52 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     memes_auto = config._booleano(corte.get("memes_auto"), bool(memes.get("auto", False))) and vertical_corte
     plano_meme, meme = None, None
     auto_lote = _ler_auto(pasta_trabalho) if vertical_corte else {}
+    # (dois renders do mesmo lote ao mesmo tempo podem escolher o mesmo meme/molde: o registro do lote só é gravado
+    #  no fim de cada render. Aceitável: o pipeline renderiza um corte por vez.)
+    comentarios_auto = (config._booleano(corte.get("comentarios_auto"), bool(memes.get("comentarios_auto", False)))
+                        and vertical_corte and not (corte.get("comentarios") or []))
+    coment_auto = None
+    if comentarios_auto:
+        try:
+            usados_c = {v for k, v in (auto_lote.get("comentarios") or {}).items() if k != str(corte.get("id"))}
+            coment_auto = _comentario_auto(corte, trechos, transcricoes, energias, usados_c)
+        except Exception as e:  # noqa: BLE001
+            _aviso(f"Comentário automático ignorado: {e}")
+            coment_auto = None
     if memes_auto:
         try:
+            # conflitos decididos ANTES de a pausa do meme voltar ao vídeo (senão, meme descartado = ~1 s vazio)
+            estima = _EstimaFinal(trechos, videos, transcricoes, energias, infos, bool(tirar), max_pausa)
+            tit_est = 6.0 if legendas.texto_tela(corte.get("titulo_gancho", "")) else 0.0
+            popups_orig = []
+            if usar_popup:
+                for t_ in trechos:
+                    ws_ = [w for w in transcricoes.get(t_["video"], {}).get("palavras", [])
+                           if float(t_["inicio"]) <= float(w[0]) < float(t_["fim"])]
+                    popups_orig += [(t_["video"], tp) for tp, _ in efeitos.achar_dinheiro(ws_, espaco=15.0)]
+                    if memes.get("popup_numeros", True):
+                        popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(ws_, 15.0)]
+            coment_orig = []
+            if memes.get("comentarios", True):
+                for c_ in (corte.get("comentarios") or []) + ([coment_auto] if coment_auto else []):
+                    try:
+                        coment_orig.append((c_.get("video"), float(c_.get("tempo"))))
+                    except (TypeError, ValueError, AttributeError):
+                        continue
             plano_meme = _planejar_meme(trechos, videos, transcricoes, energias, infos,
-                                        bool(memes.get("popup_dinheiro", True)))
+                                        bool(memes.get("popup_dinheiro", True)), estima, tit_est,
+                                        popups_orig, coment_orig)
             if plano_meme:
                 usados_m = {v for k, v in (auto_lote.get("memes") or {}).items() if k != str(corte.get("id"))}
                 meme = _escolher_meme(plano_meme["tipo"], str(corte.get("id", "")), usados_m)
             if meme:
                 tipo_m = meme.get("tipo") if meme.get("tipo") in MEME_DUR else "som"
+                ruim = _meme_valido(meme["caminho"], tipo_m)      # estragado/truncado: o corte sai sem meme
+                if ruim:
+                    _aviso(f"Meme automático \"{meme.get('nome') or meme.get('id')}\" ignorado: arquivo com "
+                           f"problema ({ruim}). O corte sai sem meme.")
+                    meme = None
+            if meme:
                 dmin, dmax = MEME_DUR[tipo_m]
                 dur_arq = _dur_midia(meme["caminho"]) if tipo_m != "imagem" else 0.0
                 if plano_meme.get("congela"):          # imagem congelada: 0,8 a 1,2 s
@@ -1561,16 +1741,6 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             meme = None
         if not meme:
             plano_meme = None
-    comentarios_auto = (config._booleano(corte.get("comentarios_auto"), bool(memes.get("comentarios_auto", False)))
-                        and vertical_corte and not (corte.get("comentarios") or []))
-    coment_auto = None
-    if comentarios_auto:
-        try:
-            usados_c = {v for k, v in (auto_lote.get("comentarios") or {}).items() if k != str(corte.get("id"))}
-            coment_auto = _comentario_auto(corte, trechos, transcricoes, energias, usados_c)
-        except Exception as e:  # noqa: BLE001
-            _aviso(f"Comentário automático ignorado: {e}")
-            coment_auto = None
     meme_congela_t = None
     etapas["preparar"] = round(time.monotonic() - t_comeco, 1)
     t_etapa = time.monotonic()
@@ -1921,40 +2091,54 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     # meme automático: tempo final, conferido contra gancho, começo/fim e os outros elementos
     meme_t = None
-    if meme and plano_meme and plano_meme.get("congela"):
-        meme_t = meme_congela_t
-    elif meme and plano_meme:
-        for info in info_trechos:
-            if info["video"] == plano_meme["video"] and info["orig_a"] <= plano_meme["g0"] < info["orig_b"]:
-                r = pausas.mapear(plano_meme["g0"] + 0.02, [(x + info["orig_a"], y + info["orig_a"])
-                                                             for x, y in info["ints"]])
-                if r is not None:
-                    meme_t = round(info["offset"] + r, 3)
-                break
-        dm = meme["dur"] if meme_t is not None else 0
-        if meme_t is not None and plano_meme.get("congela"):
-            # a imagem já congela para o meme: ele fica; o que cairia junto (pop-up, comentário) sai
+    if meme and plano_meme:
+        if plano_meme.get("congela"):
+            meme_t = meme_congela_t
+        else:
+            for info in info_trechos:
+                if info["video"] == plano_meme["video"] and info["orig_a"] <= plano_meme["g0"] < info["orig_b"]:
+                    r = pausas.mapear(plano_meme["g0"] + 0.02, [(x + info["orig_a"], y + info["orig_a"])
+                                                                 for x, y in info["ints"]])
+                    if r is not None:
+                        meme_t = round(info["offset"] + r, 3)
+                    break
+        dm = meme["dur"]
+        motivo_meme = ""
+        if meme_t is None:
+            motivo_meme = "a pausa dele saiu do corte"
+        elif meme_t < max(3.0, tit_ate + 0.1) or meme_t + dm > total - 2.0:
+            motivo_meme = "caiu no gancho, nos 3 s iniciais ou nos 2 s finais"
+        elif not Path(meme["caminho"]).is_file():          # apagado entre a escolha e o render
+            motivo_meme = "o arquivo sumiu antes do render"
+        if motivo_meme:
+            if plano_meme.get("congela") or plano_meme.get("usado"):
+                # a pausa (ou o congelamento) do meme já está no vídeo: sem ele seria ~1 s vazio. Refaz sem meme.
+                raise _Refazer(f"Meme automático descartado ({motivo_meme}); refazendo o corte sem ele.",
+                               {"memes_auto": False}, {})
+            _aviso(f"Meme automático descartado ({motivo_meme}).")
+            meme_t, meme = None, None
+        else:
+            # a pausa do meme já está no vídeo: ele fica; o que cairia junto (pop-up, comentário) sai
             popups = [p for p in popups if not (meme_t - 1.0 < p["t"] < meme_t + dm + 0.4)]
             comentarios = [c for c in comentarios if not (c[0] - 1.0 < meme_t + dm
                                                           and meme_t < c[0] + legendas.duracao_comentario(c[1]) + 0.4)]
-            if meme_t < tit_ate + 0.1:
-                meme_t = None
-        elif meme_t is not None and (
-                meme_t < max(3.0, tit_ate + 0.3) or meme_t + dm > total - 2.0
-                or any(abs(p["t"] - meme_t) < 1.0 or (meme_t <= p["t"] <= meme_t + dm) for p in popups)
-                or any(c[0] - 1.0 < meme_t + dm and meme_t < c[0] + legendas.duracao_comentario(c[1]) + 0.4
-                       for c in comentarios)):
-            meme_t = None
-        if meme_t is not None and not Path(meme["caminho"]).is_file():   # apagado entre a escolha e o render
-            _aviso("Meme automático: o arquivo sumiu antes do render; o corte sai sem ele.")
-            meme_t = None
-        if meme_t is None:
-            meme = None
     evitar_novos = [p["t"] for p in popups] + [c[0] for c in comentarios] + ([meme_t] if meme_t is not None else [])
     enfases_escolhidas = []
 
     # zoom de ênfase / punch-in: no máximo 1 a cada 6 s e 2 a cada 30 s (cortes), fora do gancho, longe das emendas
     # e a mais de 1 s de qualquer outro elemento novo (pop-up, comentário, meme)
+    def _cabe_no_pedaco(k, rel_t):
+        """O zoom cabe num pedaço com rosto (não aberto, sem imagem parada)? Senão ele nem entraria no vídeo."""
+        info = info_trechos[k]
+        for pd in info.get("pedacos") or []:
+            x, y, aberto = pd[0], pd[1], pd[2]
+            parado = pd[4] if len(pd) > 4 else None
+            if x <= rel_t < y:
+                return (not aberto and parado is None
+                        and bool(_picos_no_pedaco([rel_t], x, y, corta=bool(info.get("punch")))))
+        return False
+
+    cand_enfase = [c for c in cand_enfase if _cabe_no_pedaco(c[2], c[3])]
     if cand_enfase:
         emendas = [x["offset"] for x in info_trechos[1:]] + [x["offset"] + x["trans"][1]
                                                              for x in info_trechos if x.get("trans")]
@@ -2192,7 +2376,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                "-color_range", "tv", "-r", str(fps), "-c:a", "aac", "-b:a", "128k" if previa else "192k",
                "-ar", "48000", "-movflags", "+faststart", str(temp_saida.resolve())])
     prog(0.72, "Gerando a prévia" if previa else "Montando o vídeo final")
-    res_exec = _executar(args, pasta_trabalho, enc, final_total)
+    principais = {str(x["src"]) for x in info_trechos} | {str(x["src_orig"]) for x in info_trechos}
+    principais |= {str(Path(entradas[k + 1])) for k, x in enumerate(entradas[:-1])
+                   if x == "-i" and str(entradas[k + 1]).endswith(".mkv") and Path(entradas[k + 1]).parent == pasta_trabalho.resolve()}
+    res_exec = _executar(args, pasta_trabalho, enc, final_total, principais)
     if res_exec.get("queda"):
         prog(0.85, f"A placa de vídeo falhou ({res_exec['queda']}): vídeo montado no processador")
     etapas["render"] = round(time.monotonic() - t_etapa, 1)
@@ -2211,7 +2398,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 limpo.replace(temp_saida)
     # volume final conferido (-14 LUFS ±0,4, pico real ≤ -1,5 dBTP): os 5 cortes do lote ficam iguais
     prog(0.95, "Conferindo o volume")
-    volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final)
+    volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final, final_total)
     etapas["audio_loudnorm"] = round(time.monotonic() - t_etapa, 1)
     saida = _trocar_arquivo(temp_saida, saida)
 

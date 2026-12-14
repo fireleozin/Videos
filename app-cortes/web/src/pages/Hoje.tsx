@@ -18,6 +18,10 @@ import { useApp, useHorarios } from '../lib/contexto'
 import { agoraHHMM, andamento, cx, diaDeEpoch, diaISO, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
+import { CartaoMeta } from '../components/CartaoMeta'
+import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
+import { ehProvisorio } from '../components/PreviaCelular'
+import { useCanais } from '../lib/contexto'
 
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
@@ -116,6 +120,23 @@ export default function Hoje() {
   const rodando = (lotes.dados ?? []).filter((l) => andamento(l.etapa))
   const esperando = (lotes.dados ?? []).filter((l) => l.etapa === 'revisao')
 
+  // 1.4.0: meta do ano (só com a série "Dia N" do canal padrão ligada)
+  const canais = useCanais()
+  const canalPadrao = canais.dados?.padrao ?? ''
+  const serie = useDados(() => (canalPadrao ? api.serie(canalPadrao) : Promise.resolve(undefined)), [canalPadrao])
+  const mostraMeta = !!serie.dados?.ligado && (serie.dados.tipo ?? 'dia') === 'dia'
+
+  // primeiros passos: só depois que tudo carregou (não pisca para quem já fez tudo)
+  const passos = config && lotes.dados && cortes.dados ? [
+    { id: 'nome', titulo: 'Dar nome ao canal', feito: !ehProvisorio(config.nome_canal, config.arroba), para: '/configuracoes?aba=canal#canal', acao: 'Definir' },
+    { id: 'cidade', titulo: 'Escolher a cidade da previsão do tempo', feito: !!config.cidade_clima, para: '/configuracoes?aba=sistema#clima', acao: 'Escolher' },
+    { id: 'lote', titulo: 'Fazer o primeiro lote', feito: lotes.dados.length > 0, para: '/estudio', acao: 'Novo lote' },
+    { id: 'gerar', titulo: 'Revisar e gerar os vídeos', feito: lotes.dados.some((l) => l.n_prontos > 0),
+      para: esperando[0] ? `/lotes/${encodeURIComponent(esperando[0].id)}` : '/lotes', acao: 'Revisar' },
+    { id: 'publicar', titulo: 'Publicar e marcar como postado', feito: cortes.dados.some((c) => c.postado || Object.values(c.postado_em ?? {}).some(Boolean)),
+      para: '/publicar', acao: 'Publicar' },
+  ] : []
+
   return (
     <Pagina titulo="Hoje" descricao={
       <>
@@ -126,6 +147,7 @@ export default function Hoje() {
     }>
       <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
+          <ChecklistPrimeirosPassos passos={passos} />
           {/* ------------------------------------------------ o que postar hoje */}
           <Cartao className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha px-5 py-3.5">
@@ -241,6 +263,7 @@ export default function Hoje() {
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
           </button>
+          {mostraMeta && serie.dados && <CartaoMeta canal={canalPadrao} serie={serie.dados} aoMudar={serie.setDados} />}
           <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} />
           <CartaoDisco />
         </div>

@@ -1,11 +1,11 @@
 import { Fragment, useState } from 'react'
-import { Clock, Wand2 } from 'lucide-react'
+import { Clock, Play, Wand2 } from 'lucide-react'
 import type { Corte, ItemOcultar } from '../../api/types'
 import { AntesDepois } from '../../components/AntesDepois'
 import { Explicacao } from '../../components/Explicacao'
 import { ItemDesfazer } from '../../components/ItemDesfazer'
 import { Aviso, Botao, Interruptor, useConfirmar } from '../../components/ui'
-import { cx, mmss, plural } from '../../lib/formato'
+import { cx, mmss } from '../../lib/formato'
 import {
   aberturaLigada, comentarioLigado, devolverPoda, devolverTodas, foto, liberar, memeLigado, motivoOculto, ocultosVisiveis, resumoAutomacao, restaurar,
 } from './automacao'
@@ -44,15 +44,13 @@ function Grupo({ titulo, acao, children }: { titulo: string; acao?: React.ReactN
 /** Desenho da abertura forte: a frase forte (que aparece aos Xs) vai para o começo do vídeo. */
 function EsquemaAbertura({ c }: { c: Corte }) {
   const ab = c.abrir_com!
-  const total = Math.max(c.duracao_estimada || c.duracao, ab.t_no_corte + 3)
-  const antesFrase = Math.max(ab.t_no_corte, 1)
-  const depoisFrase = Math.max(total - ab.t_no_corte - (ab.fim - ab.inicio), 1)
-  const dur = Math.max(ab.fim - ab.inicio, 1)
+  const dur = Math.max(1, Math.round(ab.fim - ab.inicio))
+  // desenho fora de escala de propósito: a frase forte precisa aparecer (ela tem 2-3 s num corte de 1 min)
   return (
     <AntesDepois className="mt-2"
-      antes={[{ rotulo: 'começo da história', peso: antesFrase }, { rotulo: 'frase forte', peso: dur * 1.6, destaque: true }, { rotulo: 'resto', peso: depoisFrase }]}
-      depois={[{ rotulo: 'frase forte', peso: dur * 1.6, destaque: true }, { rotulo: 'começo da história', peso: antesFrase }, { rotulo: 'frase forte', peso: dur * 1.6 }, { rotulo: 'resto', peso: depoisFrase }]}
-      resumo={`Os ${dur.toFixed(0)} s de “${ab.texto}” (que aparecem aos ${mmss(ab.t_no_corte)}) também abrem o vídeo, para prender quem passa o dedo. A história continua igual depois.`} />
+      antes={[{ rotulo: 'começo da história', peso: 3 }, { rotulo: 'frase forte', peso: 2, destaque: true }, { rotulo: 'fim', peso: 1.5 }]}
+      depois={[{ rotulo: 'frase forte', peso: 2, destaque: true }, { rotulo: 'começo da história', peso: 3 }, { rotulo: 'frase forte', peso: 2 }, { rotulo: 'fim', peso: 1.5 }]}
+      resumo={`Os ${dur} s de “${ab.texto}” (que aparecem aos ${mmss(ab.t_no_corte)}) também abrem o vídeo, para prender quem passa o dedo. Depois, a história segue igual.`} />
   )
 }
 
@@ -122,10 +120,10 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
             <div className="py-1">
               <Interruptor compacto ligado={aberturaLigada(c)} rotulo="Abertura forte"
                 mudar={(v) => fazer(v ? 'Abertura forte ligada.' : 'Abertura forte desligada.', (x) => { x.abrir_com_ligado = v; x.cold_open = v })}
-                descricao={<>Começa o vídeo com “{c.abrir_com.texto}” ({mmss(c.abrir_com.fim - c.abrir_com.inicio)}), a frase mais forte do corte.</>} />
-              <div className="flex items-center gap-1">
-                <Botao tam="sm" variante="fantasma" className="-ml-2.5" onClick={() => aoOuvir(c.abrir_com!.video, c.abrir_com!.inicio, c.abrir_com!.fim)}>Ouvir a frase</Botao>
-                <Explicacao pergunta="Como fica?"><EsquemaAbertura c={c} /></Explicacao>
+                descricao={<>Começa o vídeo com “{c.abrir_com.texto}” ({Math.max(1, Math.round(c.abrir_com.fim - c.abrir_com.inicio))} s), a frase mais forte do corte, que aparece aos {mmss(c.abrir_com.t_no_corte)}.</>} />
+              <div className="flex flex-wrap items-center gap-x-1">
+                <Botao tam="sm" variante="fantasma" icone={Play} className="-ml-2.5" onClick={() => aoOuvir(c.abrir_com!.video, c.abrir_com!.inicio, c.abrir_com!.fim)}>Ouvir a frase</Botao>
+                <Explicacao pergunta="Como fica?" className="contents"><EsquemaAbertura c={c} /></Explicacao>
               </div>
             </div>
           )}
@@ -149,7 +147,7 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
       </Grupo>
 
       {podas.length > 0 && (
-        <Grupo titulo={`Partes tiradas (${plural(podas.length, 'repetição', 'repetições')})`}
+        <Grupo titulo="Partes tiradas (repetições)"
           acao={podas.length > 1 && <Botao tam="sm" variante="fantasma" onClick={() => fazer(`${podas.length} partes devolvidas ao corte.`, devolverTodas)}>Devolver todas</Botao>}>
           <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando ele repete a frase ou enrola (“é…”), o app tira e emenda. Ouça e devolva se fizer falta.</p>
           <ul className="divide-y divide-linha">

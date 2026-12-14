@@ -231,6 +231,7 @@ async def salvar_config(request: Request):
     chave = novo.pop("anthropic_api_key", None)
     novo.pop("tem_chave", None)
     novo.pop("aparencia", None)
+    novo.pop("canais", None)       # canais e a série de cada um têm rotas próprias (cópia antiga da tela desfaria)
     for k, v in novo.items():
         if k in config.PADRAO:
             cfg[k] = v

@@ -1835,7 +1835,13 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
             if anc:
                 grupo = bl[faixa[0]:faixa[1] + 1]
                 viz = bl[max(0, faixa[0] - 1):faixa[0]] + bl[faixa[1] + 1:faixa[1] + 2]
-                ancoras.append((bl[faixa[0]]["t"], fim_b, anc[0], anc[1], grupo, viz))
+                if estilo == "empilhado":       # a âncora já fica ao lado da palavra gigante
+                    lados = None
+                else:
+                    linhas = _quebra_2(est, bl, tam) if est.linhas == 2 else [bl]
+                    lb = max(est.largura(l, tam) for l in linhas)
+                    lados = (W / 2 - lb / 2, W / 2 + lb / 2, y)
+                ancoras.append((bl[faixa[0]]["t"], fim_b, anc[0], anc[1], grupo, viz, lados))
     return ev, faixas, ancoras
 
 
@@ -1856,8 +1862,9 @@ def _ancoras_classicas(pal, blocos, ys, W, y_leg, tam, fim_legendas) -> list:
         x1 = x + sum(ls[:faixa[1] + 1]) + e * faixa[1]
         prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
         fim_b = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
+        bx = W / 2 - (sum(ls) + e * (len(ls) - 1)) / 2
         out.append((bl[faixa[0]]["t"], fim_b, (x0 + x1) / 2, y - tam * 0.42, bl[faixa[0]:faixa[1] + 1],
-                    bl[max(0, faixa[0] - 1):faixa[0]] + bl[faixa[1] + 1:faixa[1] + 2]))
+                    bl[max(0, faixa[0] - 1):faixa[0]] + bl[faixa[1] + 1:faixa[1] + 2], (bx, W - bx, y)))
     return out
 
 
@@ -1869,7 +1876,7 @@ def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_out
     lado = EMOJI_LADO * W / 1080
     zonas_t = [(t, zonas_rosto(lst, W, H)) for t, lst in rostos_tempo or []]
     out, ult = [], -1e9
-    for t, fim_b, x, y_topo, grupo, viz in sorted(ancoras, key=lambda a: a[0]):
+    for t, fim_b, x, y_topo, grupo, viz, lados in sorted(ancoras, key=lambda a: a[0]):
         nome = _emoji_da_chave(grupo, viz)
         if not nome or not (config.EMOJIS / f"{nome}.png").is_file():
             continue
@@ -1880,17 +1887,26 @@ def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_out
             continue
         if any(abs(t - o) < 1.0 for o in inicios_outros) or any(a0 < fim and t < a1 for a0, a1 in bloqueios or []):
             continue
-        cx = min(max(x, 60 * W / 1080 + lado / 2), 900 * W / 1080 - lado / 2)
-        cy = y_topo - 12 - lado / 2
-        x0, x1, y0, y1 = cx - lado / 2, cx + lado / 2, cy - lado / 2, cy + lado / 2
-        if y0 < 230 * H / 1920:
+        x_min, x_max = 60 * W / 1080 + lado / 2, 900 * W / 1080 - lado / 2
+        # 1º acima da palavra-chave; se ali bate no rosto (close da GoPro: o queixo desce até a legenda),
+        # ao lado do bloco, na altura da legenda (direita, depois esquerda)
+        cands = [(min(max(x, x_min), x_max), y_topo - 12 - lado / 2)]
+        if lados:
+            bx0, bx1, yc = lados
+            cands += [(bx1 + 34 + lado / 2, yc), (bx0 - 34 - lado / 2, yc)]   # folga do contorno
+
+        def serve(cx, cy):
+            x0, x1, y0, y1 = cx - lado / 2, cx + lado / 2, cy - lado / 2, cy + lado / 2
+            if not (x_min - 1 <= cx <= x_max + 1) or y0 < 230 * H / 1920 or y1 > Y_MAX_LEGENDA * H / 1920:
+                return False
+            if any(t - 0.1 <= tz <= fim + 0.1 and x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1
+                   for tz, zs in zonas_t for zx0, zx1, zy0, zy1 in zs):
+                return False
+            return not any(ta < fim and t < tb and y0 < b and a < y1 for a, b, ta, tb in ocupado_outros)
+        lugar = next((c for c in cands if serve(*c)), None)
+        if lugar is None:
             continue
-        if any(t - 0.1 <= tz <= fim + 0.1 and x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1
-               for tz, zs in zonas_t for zx0, zx1, zy0, zy1 in zs):
-            continue
-        if any(ta < fim and t < tb and y0 < b and a < y1 for a, b, ta, tb in ocupado_outros):
-            continue
-        out.append({"t": round(t, 3), "fim": round(fim, 3), "nome": nome, "x": int(cx), "y": int(cy),
+        out.append({"t": round(t, 3), "fim": round(fim, 3), "nome": nome, "x": int(lugar[0]), "y": int(lugar[1]),
                     "lado": int(lado)})
         ult = t
     return out
