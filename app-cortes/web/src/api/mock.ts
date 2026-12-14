@@ -452,14 +452,14 @@ const lotes: LoteMock[] = [
       id: '2026-12-12_210000_quinta_poucas', nome: 'Quinta: poucas corridas boas', criado: AGORA - 20 * H, modo: 'cortes',
       formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
       log_final: null, videos: videosQuinta, plano: { modo: 'cortes', cortes: fracos }, prontos: [],
-      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo',
+      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
     },
     {
       id: '2026-12-11_190000_quarta_falhou', nome: 'Quarta: 2 cortes não saíram', criado: AGORA - 44 * H, modo: 'cortes',
       formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '2 vídeo(s) pronto(s) e 2 com erro', erro: null,
       log_final: null, videos: videosQuinta, plano: { modo: 'cortes', cortes: falhou },
       prontos: falhou.filter((c) => c.aprovado && !c.erro_render).map((c, i) => prontoDe(c, i + 9)),
-      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo',
+      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
     },
   )
 }

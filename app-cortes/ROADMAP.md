@@ -95,6 +95,10 @@ Monitor de lives (gravar blocos e sugerir cortes), envio direto (YouTube Data AP
 exigem app aprovado), integração com a automação de postagem que a usuária já tem, métricas do canal para
 recalibrar as notas.
 
+## Pendências antes de vender o app
+- **Previsão do tempo (tela Hoje, 1.3.1):** Open-Meteo grátis é só para uso não comercial; antes de vender o app,
+  trocar por plano pago ou MET Norway (grátis com atribuição). O código fica todo em `cortes_app/clima.py`.
+
 ## Ideias avaliadas (decisões da usuária)
 - **Remotion (legendas/textos animados):** avaliado em 13/12. Funciona local, sem nuvem. É bem mais lento que o
   FFmpeg, precisa de Node.js + Chromium e a licença é grátis só para até 3 pessoas. Se entrar, que seja híbrido: o

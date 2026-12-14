@@ -1,9 +1,9 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, LogIn, MonitorCog, Plus, RotateCcw, Save, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, Plus, RotateCcw, Save, Search, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { api } from '../api/client'
-import type { AcessoClaude, Atualizacao, Config } from '../api/types'
+import { api, apiClima } from '../api/client'
+import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
@@ -31,7 +31,7 @@ type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
 /** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
 const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
-  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'canais'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'clima', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
   { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
@@ -241,6 +241,111 @@ function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[]) => v
         </span>
       </div>
       <p className="mt-1.5 text-[12px] text-texto3">Os cortes mais fortes e os longos vão para os últimos horários do dia.</p>
+    </div>
+  )
+}
+
+/** Busca de cidade com sugestões (geocodificação do Open-Meteo, pelo app). Grava na hora ao escolher. */
+function CampoCidade({ valor, mudar }: { valor?: CidadeClima | null; mudar: (c: CidadeClima | null) => void }) {
+  const id = useId()
+  const escolhida = valor && typeof valor.nome === 'string' && valor.nome ? valor : null
+  const [editando, setEditando] = useState(!escolhida)
+  const [texto, setTexto] = useState('')
+  const [sugestoes, setSugestoes] = useState<CidadeClima[] | null>(null)
+  const [buscando, setBuscando] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const [ativo, setAtivo] = useState(0)
+  const [aberto, setAberto] = useState(false)
+  const campo = useRef<HTMLInputElement>(null)
+  const termo = texto.trim()
+
+  // veio do botão "Escolher cidade" da tela Hoje: já abre no campo
+  useEffect(() => {
+    if (editando && window.location.hash === '#clima') setTimeout(() => campo.current?.focus({ preventScroll: true }), 150)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (termo.length < 2) { setSugestoes(null); setErro(null); setBuscando(false); return }
+    let vivo = true
+    setBuscando(true)
+    const t = setTimeout(() => {
+      apiClima.cidades(termo)
+        .then((r) => { if (vivo) { setSugestoes(Array.isArray(r) ? r : []); setErro(null); setAtivo(0) } })
+        .catch((e) => { if (vivo) { setSugestoes(null); setErro(e instanceof Error ? e.message : String(e)) } })
+        .finally(() => { if (vivo) setBuscando(false) })
+    }, 350)
+    return () => { vivo = false; clearTimeout(t) }
+  }, [termo])
+
+  function escolher(x: CidadeClima) {
+    mudar({ nome: x.nome, admin1: x.admin1 ?? '', latitude: x.latitude, longitude: x.longitude, timezone: x.timezone ?? '' })
+    setEditando(false)
+    setTexto('')
+    setSugestoes(null)
+    setAberto(false)
+  }
+  function tecla(e: React.KeyboardEvent) {
+    const n = sugestoes?.length ?? 0
+    if (e.key === 'ArrowDown' && n) { e.preventDefault(); setAberto(true); setAtivo((a) => (a + 1) % n) }
+    else if (e.key === 'ArrowUp' && n) { e.preventDefault(); setAberto(true); setAtivo((a) => (a - 1 + n) % n) }
+    else if (e.key === 'Enter' && aberto && n) { e.preventDefault(); escolher(sugestoes![Math.min(ativo, n - 1)]) }
+    else if (e.key === 'Escape') { if (aberto) { e.preventDefault(); setAberto(false) } else if (escolhida) setEditando(false) }
+  }
+
+  if (escolhida && !editando) {
+    return (
+      <div>
+        <div className="rotulo">Cidade para a previsão do tempo</div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-linha bg-painel2 px-3 text-[14px] text-texto">
+            <MapPin className="h-4 w-4 shrink-0 text-texto2" aria-hidden /><span>{escolhida.nome}{escolhida.admin1 && <span className="text-texto2">, {escolhida.admin1}</span>}</span>
+          </span>
+          <Botao tam="sm" variante="fantasma" icone={Search} onClick={() => { setEditando(true); setTimeout(() => campo.current?.focus(), 30) }}>Trocar</Botao>
+          <Botao tam="sm" variante="fantasma" icone={X} onClick={() => mudar(null)}>Tirar</Botao>
+        </div>
+        <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Fica gravada só neste PC. Para a previsão, o app manda ao serviço apenas a posição da cidade.</p>
+      </div>
+    )
+  }
+
+  const mostrar = aberto && termo.length >= 2 && (!!erro || sugestoes !== null)
+  const lista = `${id}-lista`
+  return (
+    <div>
+      <label className="rotulo" htmlFor={id}>Cidade para a previsão do tempo</label>
+      <div className="flex max-w-lg items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" aria-hidden />
+          <input ref={campo} id={id} className="campo pl-9 pr-9" value={texto} placeholder="Digite o nome da cidade (ex.: Campinas)" autoComplete="off" spellCheck={false}
+            role="combobox" aria-expanded={mostrar} aria-controls={lista} aria-autocomplete="list"
+            aria-activedescendant={mostrar && sugestoes?.length ? `${id}-op-${ativo}` : undefined} aria-describedby={`${id}-ajuda`}
+            onChange={(e) => { setTexto(e.target.value); setAberto(true) }} onFocus={() => setAberto(true)} onBlur={() => setAberto(false)} onKeyDown={tecla} />
+          {buscando && <Loader2 className="absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-texto3" aria-label="Buscando" />}
+          {mostrar && (
+            <ul id={lista} role="listbox" aria-label="Cidades encontradas"
+              className="absolute inset-x-0 top-full z-30 mt-1 max-h-80 overflow-auto rounded-xl border border-linha2 bg-painel p-1 shadow-flutua">
+              {erro ? <li className="px-3 py-2.5 text-[13px] leading-5 text-erro" role="alert">{erro}</li>
+                : !sugestoes?.length ? <li className="px-3 py-2.5 text-[13px] leading-5 text-texto2">Nenhuma cidade com esse nome. Confira a grafia ou escreva só o começo.</li>
+                  : sugestoes.map((x, i) => (
+                    <li key={`${x.nome}-${x.admin1}-${x.latitude}`} id={`${id}-op-${i}`} role="option" aria-selected={i === ativo}
+                      onMouseDown={(e) => { e.preventDefault(); escolher(x) }} onMouseEnter={() => setAtivo(i)}
+                      className={cx('flex min-h-10 cursor-pointer items-center gap-2.5 rounded-lg px-3 py-1.5 text-[14px]', i === ativo ? 'bg-painel3' : 'hover:bg-painel2')}>
+                      <MapPin className="h-4 w-4 shrink-0 text-texto3" aria-hidden />
+                      <span className="min-w-0 truncate">
+                        <span className="text-texto">{x.nome}</span>{x.admin1 && <span className="text-texto2">, {x.admin1}</span>}
+                        {x.pais_codigo && x.pais_codigo !== 'BR' && <span className="text-texto3"> · {x.pais || x.pais_codigo}</span>}
+                      </span>
+                    </li>
+                  ))}
+            </ul>
+          )}
+        </div>
+        {escolhida && <Botao variante="fantasma" onClick={() => { setEditando(false); setTexto('') }}>Cancelar</Botao>}
+      </div>
+      <p id={`${id}-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">
+        {escolhida ? `Agora: ${escolhida.nome}${escolhida.admin1 ? `, ${escolhida.admin1}` : ''}. ` : 'Sem cidade, a tela Hoje não mostra a previsão. '}
+        Fica gravada só neste PC; para a previsão, o app manda ao serviço apenas a posição da cidade.
+      </p>
     </div>
   )
 }
@@ -584,6 +689,10 @@ export default function Configuracoes() {
                   </div>
                 </div>
               </details>
+              <SubSecao id="clima" titulo="Previsão do tempo" descricao="Aparece na tela Hoje: a chuva hora a hora (com os horários de pico de corrida), os próximos 7 dias e o relógio no fuso da cidade.">
+                <CampoCidade valor={c.cidade_clima} mudar={(v) => salvarNaHora('cidade_clima', v, () =>
+                  toast.ok(v ? `Previsão do tempo de ${v.nome}${v.admin1 ? `, ${v.admin1}` : ''}.` : 'Cidade tirada: a tela Hoje fica sem a previsão do tempo.'))} />
+              </SubSecao>
               <SubSecao id="canais" titulo="Seus canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
                 <Canais />
               </SubSecao>

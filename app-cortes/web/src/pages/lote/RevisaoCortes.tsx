@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, FolderPlus, Info, ListOrdered, ListPlus, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
@@ -305,12 +305,13 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                     Gerar só os fortes
                   </Botao>
                 )}
-                <Botao tam="sm" icone={ListPlus} aria-expanded={completando} disabled={!reservas.length}
-                  title={reservas.length ? 'Mostra as reservas, com a nota e o motivo de cada uma' : 'Não há reservas neste lote'}
-                  onClick={() => setCompletando((v) => !v)}>
-                  Completar com reservas{reservas.length ? ` (${reservas.length})` : ''}
-                </Botao>
-                <Botao tam="sm" variante="fantasma" icone={FolderPlus} onClick={juntarOutroVideo}
+                {reservas.length > 0 && (
+                  <Botao tam="sm" aria-expanded={completando} title="Mostra as reservas, com a nota e o motivo de cada uma"
+                    onClick={() => setCompletando((v) => !v)}>
+                    Completar com reservas ({reservas.length})<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', completando && 'rotate-180')} />
+                  </Botao>
+                )}
+                <Botao tam="sm" variante="fantasma" onClick={juntarOutroVideo}
                   title="Abre o Estúdio no mesmo canal, com os vídeos deste lote, para juntar mais material e analisar de novo">
                   Juntar outro vídeo
                 </Botao>

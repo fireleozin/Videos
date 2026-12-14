@@ -229,7 +229,7 @@ function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
                 const ativo = !!marcados?.has(d.id)
                 return (
                   <li key={d.id}>
-                    <label className={cx('flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors', ativo ? 'bg-primario-fundo/60' : 'hover:bg-painel2/60')}>
+                    <label className={cx('flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors', ativo ? 'bg-painel2/70' : 'hover:bg-painel2/50')}>
                       <input type="checkbox" checked={ativo} onChange={() => alternar(d.id)} className="h-4 w-4 shrink-0 accent-[rgb(var(--primario))]"
                         aria-label={`Adicionar ${d.titulo}`} />
                       <span className="relative h-[42px] w-[74px] shrink-0 overflow-hidden rounded-md bg-painel2"><Miniatura src={d.miniatura_url} className="h-full w-full" /></span>
@@ -354,7 +354,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   useEffect(() => {
     if (!config) return
     const base = inicial?.cfgBase
-    const mudou = <K extends keyof BaseConfig>(k: K) => !inicial || !base || base[k] !== config[k]
+    const mudou = <K extends keyof BaseConfig>(k: K) => !inicial || (!!base && base[k] !== config[k])
     if (mudou('cortes_por_lote')) setQuantidade(config.cortes_por_lote)
     if (mudou('whisper_modelo')) setWhisper(config.whisper_modelo)
     if (mudou('desfocar_padrao')) setDesfocar(config.desfocar_padrao)
@@ -460,7 +460,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
         setVideos((v) => {
           const achados = new Set(itens.map((i) => normal(i.caminho)))
           // rascunho: o que não está mais na pasta sai da lista; o resto mantém a marcação e a ordem
-          let base = conferir ? v.filter((x) => x.origem !== chave || achados.has(normal(x.caminho))) : v
+          const frescos = new Map(itens.map((i) => [normal(i.caminho), i]))
+          let base = conferir
+            ? v.filter((x) => x.origem !== chave || achados.has(normal(x.caminho)))
+              .map((x) => (x.origem === chave ? { ...x, ...frescos.get(normal(x.caminho)), origem: x.origem, marcado: x.marcado } : x))
+            : v
           if (usarSo) base = base.map((x) => (so!.has(normal(x.caminho)) && !x.marcado ? { ...x, marcado: true } : x))
           const ja = new Set(base.map((x) => normal(x.caminho)))
           return [...base, ...itens.filter((i) => !ja.has(normal(i.caminho)))
@@ -485,7 +489,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           setVideos((v) => v.filter((x) => x.origem !== chave))
           setFontes((l) => l.map((x) => (x.chave === chave ? {
             ...x, estado: 'erro', naoEncontrado: true,
-            erro: `${x.caminho ?? x.rotulo}: foi apagado ou mudou de lugar. Tire da lista ou adicione de novo.`,
+            erro: 'Foi apagado ou mudou de lugar. Tire da lista ou adicione de novo.',
           } : x)))
           return
         }
@@ -832,7 +836,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                                 <span className="num text-[12px] text-texto2">{Math.round((f.progresso ?? 0) * 100)}%</span>
                               </div>
                             ) : f.estado === 'erro' ? (
-                              <div className="truncate text-[12px] text-erro">{f.erro}</div>
+                              <div className="truncate text-[12px] text-erro" title={[f.caminho, f.erro].filter(Boolean).join('\n')}>{f.erro}</div>
                             ) : (
                               <div className="truncate text-[12px] text-texto3">{f.detalhe}</div>
                             )}

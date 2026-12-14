@@ -384,13 +384,8 @@ const fraseChuva = (j: ChuvaJanela, amanha = false) =>
 
 const LINK_CIDADE = '/configuracoes?aba=canal#clima'
 
-function CabecalhoClima({ titulo, extra }: { titulo: string; extra?: React.ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-3">
-      <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"><Umbrella className="h-4 w-4 shrink-0 text-texto3" /><span className="truncate">{titulo}</span></h2>
-      {extra}
-    </div>
-  )
+function CabecalhoClima({ titulo }: { titulo: string }) {
+  return <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"><Umbrella className="h-4 w-4 shrink-0 text-texto3" /><span className="truncate">{titulo}</span></h2>
 }
 
 function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
@@ -485,7 +480,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
       {dias.length > 0 && (
         <div className="mt-4 border-t border-linha pt-3.5">
           <h3 className="sr-only">Próximos 7 dias</h3>
-          <ul className="grid grid-cols-7 gap-0.5 text-center">
+          <ul className="grid grid-cols-7 text-center">
             {dias.slice(0, 7).map((d, i) => {
               const Icone = iconeClima(d.icone)
               const muita = (d.chance ?? 0) >= 60
@@ -495,8 +490,8 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
                   <Icone className="mx-auto my-1.5 h-5 w-5 text-texto2" strokeWidth={1.75} aria-label={d.descricao} />
                   <span className="num block font-placa text-[17px] font-semibold leading-5 text-texto">{graus(d.max)}</span>
                   <span className="num block font-placa text-[15px] font-semibold leading-5 text-texto3">{graus(d.min)}</span>
-                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px text-[12px] leading-4', muita ? 'font-medium text-info' : 'text-texto3')}
-                    aria-label={`${d.chance ?? 0}% de chance de chuva`}>
+                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px font-placa text-[14px] font-semibold leading-4', muita ? 'text-info' : 'text-texto3')}
+                    aria-label={d.chance == null ? 'chance de chuva desconhecida' : `${d.chance}% de chance de chuva`}>
                     <Droplet className="h-2.5 w-2.5 shrink-0" aria-hidden />{d.chance == null ? '–' : `${d.chance}%`}
                   </span>
                 </li>
@@ -562,9 +557,9 @@ function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; 
           const passou = agora >= 0 && h < agora
           const cor = x && chuvaQueConta(x) ? 'bg-info' : chance >= 30 ? 'bg-info/50' : 'bg-texto3/40'
           return (
-            <div key={h} title={x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}
-              className={cx('relative flex flex-1 items-end overflow-hidden rounded-[3px]', ehPico(h) ? 'bg-painel3' : 'bg-painel2',
-                passou && 'opacity-40', h === agora && 'ring-1 ring-texto2')}>
+            <div key={h} title={`${h === agora ? 'Agora · ' : ''}${x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}`}
+              className={cx('relative flex flex-1 items-end overflow-hidden rounded-[3px]', h === agora ? 'bg-contorno/70' : ehPico(h) ? 'bg-painel3' : 'bg-painel2',
+                passou && 'opacity-40')}>
               <div className={cx('w-full rounded-[2px]', cor)} style={{ height: `${Math.max(6, chance)}%` }} />
             </div>
           )
