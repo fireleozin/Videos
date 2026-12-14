@@ -80,5 +80,14 @@ momento_thumbnail: {video, inicio, fim}}}`
 - `POST /api/referencias` `{nome, links}` → `{id}` (inicia a análise); `PUT /api/referencias/{id}` `{guia?, ativa?}`;
   `POST /api/referencias/{id}/analisar`; `DELETE /api/referencias/{id}`
 
+## Previsão do tempo (tela Hoje; Open-Meteo, só uso não comercial)
+- `GET /api/clima` → `{cidade: {nome, admin1}|null, timezone, utc_offset, atualizado_em|null, desatualizado,
+  atual: {temperatura, codigo, descricao, icone, mm, de_dia}|null, horas: [{data, dia: "hoje"|"amanha", hora,
+  temperatura, chance, mm, codigo, icone}], dias: [{data, dia_semana, max, min, chance, mm, codigo, icone, descricao}]}`.
+  Cidade de `config.cidade_clima` (sem padrão). Cache em `dados/clima.json` (30 min); sem internet devolve o cache com
+  `desatualizado: true`; sem cache, **503** `{detail}` (a interface mostra a mensagem, não "app fechado").
+- `GET /api/clima/cidades?q=` → até 8 `{nome, admin1, latitude, longitude, timezone, pais, pais_codigo}`, Brasil
+  primeiro. Sem internet: 503 `{detail}`.
+
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
