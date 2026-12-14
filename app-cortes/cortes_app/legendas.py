@@ -502,8 +502,11 @@ def _juntar_hifens(palavras: list) -> list:
     out = []
     for a, b, p, seg in sorted(palavras):
         p = p.strip()
+        # algarismo depois de "R$" ou de um número que termina em "," / "." ("R$8," + "00"), só se vier colado
+        # na fala: "6h47," + "12" (pausa de 0,3 s, outra frase) não vira "6h47,12"
         colar = p[:1] in ("-", "$", ",", ".", "%") and len(p) > 1 or (
-            out and re.fullmatch(r"\d[\d.,]*", p) and re.search(r"(R\$|\d[.,])$", out[-1][2]))
+            out and re.fullmatch(r"\d[\d.,]*", p) and (re.search(r"R\$$", out[-1][2]) or (
+                re.fullmatch(r"(R\$\s?)?\d[\d.]*[.,]", out[-1][2]) and a - out[-1][1] <= 0.12)))
         if out and colar and out[-1][3] == seg:
             a0, _, p0, _ = out[-1]
             out[-1] = (a0, b, p0 + p, seg)

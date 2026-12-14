@@ -7,6 +7,7 @@ import { useTrilha } from '../components/Layout'
 import { PreviaCelular, TituloGancho, aparenciaDaPrevia, ehProvisorio, elementosDaPrevia } from '../components/PreviaCelular'
 import { conflitosZonas } from '../components/SobreposicaoZonas'
 import type { Plataforma } from '../components/SobreposicaoZonas'
+import { AmostraLegenda } from '../components/LegendaPrevia'
 import { GANCHOS_PADRAO, LEGENDAS_PADRAO, nomeGancho, nomeLegenda } from '../lib/estilos'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
@@ -259,16 +260,17 @@ export default function AparenciaPagina() {
                   <div className="grid grid-cols-3 gap-2 2xl:grid-cols-4" role="radiogroup" aria-labelledby="rotulo-estilo-legenda">
                     {['', ...legendas].map((id) => {
                       const ativo = (a.legenda.estilo ?? '') === id
-                      const n = id ? nomeLegenda(id) : { nome: `Padrão do canal (${nomeLegenda(legendaDoCanal).nome})`, texto: `Segue o estilo do canal: ${nomeLegenda(legendaDoCanal).texto.charAt(0).toLowerCase()}${nomeLegenda(legendaDoCanal).texto.slice(1)}` }
+                      const n = id ? nomeLegenda(id) : { nome: `Padrão do canal (${nomeLegenda(legendaDoCanal).nome})`, texto: 'Segue o estilo escolhido para o canal. Se o canal mudar de estilo, muda junto.' }
                       return (
                         <button key={id || 'canal'} type="button" role="radio" aria-checked={ativo} onClick={() => set((x) => { x.legenda.estilo = id })}
-                          className={cx('relative min-h-[64px] rounded-xl border px-3 py-2 text-left transition-colors',
-                            ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2', !id && 'col-span-full sm:col-span-1')}>
-                          <span className="flex items-center justify-between gap-1.5 text-[13px] font-medium text-texto">
+                          className={cx('relative rounded-xl border p-2 text-left transition-colors',
+                            ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                          <AmostraLegenda estilo={id || legendaDoCanal} l={a.legenda} />
+                          <span className="mt-1.5 flex items-center justify-between gap-1.5 px-1 text-[13px] font-medium text-texto">
                             <span className="truncate">{n.nome}</span>
                             {ativo && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
                           </span>
-                          <span className="mt-0.5 line-clamp-2 block text-[12px] leading-4 text-texto3">{n.texto || 'Estilo novo: veja na prévia de um corte.'}</span>
+                          <span className="mt-0.5 line-clamp-2 block px-1 text-[12px] leading-4 text-texto3">{n.texto || 'Estilo novo: veja na prévia de um corte.'}</span>
                         </button>
                       )
                     })}

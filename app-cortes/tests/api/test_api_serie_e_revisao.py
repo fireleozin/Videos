@@ -60,3 +60,12 @@ def test_ocultar_liberado_sai_da_lista():
          "ocultar_liberado": [{"video": "V1", "inicio": 10.2, "acao": "bipar"}, "lixo", {"video": "V2", "inicio": 20.0, "acao": "mascarar"}]}
     servidor._aplicar_liberados(c)
     assert [x["texto"] for x in c["ocultar"]] == ["Comfortt"]
+
+
+def test_fontes_so_da_lista(cliente):
+    r = cliente.get("/api/fontes/Anton-Regular.ttf")
+    assert r.status_code == 200 and r.headers["content-type"] == "font/ttf" and "max-age" in r.headers["cache-control"]
+    assert len(r.content) > 1000
+    for ruim in ("LICENCA-Anton-OFL.txt", "..%2Fconfig.py", "%2E%2E%2Fservidor.py", "nao_existe.ttf", "Anton-Regular.TTF.exe"):
+        assert cliente.get(f"/api/fontes/{ruim}").status_code == 404
+    assert cliente.get("/api/fontes/../cortes_app/servidor.py").status_code == 404

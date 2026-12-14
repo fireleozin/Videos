@@ -96,7 +96,9 @@ function rgba(hex: string, opacidadePct: number) {
 const peso = (fonte: string) => (/black/i.test(fonte) ? 900 : /bold/i.test(fonte) ? 700 : /semi/i.test(fonte) ? 600 : 800)
 
 const AMARELO_GANCHO = '#FFC72C'      // o mesmo amarelo dos estilos novos do gancho no motor (legendas.COR_GANCHO)
-const CONDENSADA = '"Barlow Condensed", Impact, "Arial Narrow", sans-serif'
+// fontes do motor para cada estilo do gancho (servidas em /api/fontes); sem elas, a Barlow Condensed
+const ANTON = '"Anton", "Barlow Condensed", Impact, "Arial Narrow", sans-serif'
+const BEBAS = '"Bebas Neue", "Barlow Condensed", Impact, "Arial Narrow", sans-serif'
 
 /** Palavra forte do gancho (número/valor primeiro; senão a mais longa), como o motor escolhe. */
 function palavraForte(palavras: string[]): number {
@@ -120,7 +122,7 @@ export function TituloGancho({ t, titulo, k, estilo }: { t: AparenciaTitulo; tit
     case 'palavra_destaque': {
       const forte = palavraForte(palavras)
       return (
-        <span className="text-center" style={{ fontFamily: CONDENSADA, fontWeight: 700, fontSize: 96 * k * tam, lineHeight: 1.02, color: '#fff', ...contornoPreto(9),
+        <span className="text-center" style={{ fontFamily: ANTON, fontWeight: 400, fontSize: 96 * k * tam, lineHeight: 1.02, color: '#fff', ...contornoPreto(9),
           textShadow: `0 ${4 * k}px 0 #000` }}>
           {palavras.map((p, i) => <span key={i} style={{ color: i === forte ? AMARELO_GANCHO : '#fff' }}>{p}{i < palavras.length - 1 ? ' ' : ''}</span>)}
         </span>
@@ -129,7 +131,7 @@ export function TituloGancho({ t, titulo, k, estilo }: { t: AparenciaTitulo; tit
     case 'contorno_gigante': {
       const [a, b] = metade(palavras)
       return (
-        <span className="flex flex-col items-center text-center" style={{ fontFamily: CONDENSADA, fontWeight: 700, lineHeight: 0.98, color: '#fff', ...contornoPreto(13) }}>
+        <span className="flex flex-col items-center text-center" style={{ fontFamily: ANTON, fontWeight: 400, lineHeight: 0.98, color: '#fff', ...contornoPreto(13) }}>
           <span style={{ fontSize: 128 * k * tam }}>{a}</span>
           {b && <span style={{ fontSize: 88 * k * tam }}>{b}</span>}
         </span>
@@ -139,7 +141,7 @@ export function TituloGancho({ t, titulo, k, estilo }: { t: AparenciaTitulo; tit
       const [a, b] = metade(palavras)
       const faixa = (txt: string, fundo: string, cor: string, giro: number) => (
         <span style={{ display: 'inline-block', background: fundo, color: cor, padding: `${4 * k}px ${26 * k}px`, transform: `rotate(${giro}deg)`,
-          fontFamily: CONDENSADA, fontWeight: 700, fontSize: 78 * k * tam, lineHeight: 1.1, letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>{txt}</span>
+          fontFamily: BEBAS, fontWeight: 400, fontSize: 78 * k * tam, lineHeight: 1.1, letterSpacing: '0.02em', whiteSpace: 'nowrap' }}>{txt}</span>
       )
       return <span className="flex flex-col items-center" style={{ gap: 8 * k }}>{faixa(a, '#111', '#fff', -3)}{b && faixa(b, AMARELO_GANCHO, '#111', -3)}</span>
     }
@@ -152,10 +154,10 @@ export function TituloGancho({ t, titulo, k, estilo }: { t: AparenciaTitulo; tit
       const [a, b] = metade(palavras)
       return (
         <span className="flex w-full flex-col items-start" style={{ gap: 6 * k }}>
-          <span style={{ background: '#E5243B', color: '#fff', fontFamily: CONDENSADA, fontWeight: 700, fontSize: 40 * k * tam, padding: `${2 * k}px ${16 * k}px`, letterSpacing: '0.06em' }}>
+          <span style={{ background: '#E5243B', color: '#fff', fontWeight: 900, fontSize: 40 * k * tam, padding: `${2 * k}px ${16 * k}px`, letterSpacing: '0.06em' }}>
             {(t.rotulo_noticia || 'URGENTE').toUpperCase().slice(0, 18)}
           </span>
-          <span className="w-full text-left" style={{ background: 'rgba(12,12,14,.92)', fontFamily: CONDENSADA, fontWeight: 700, fontSize: 70 * k * tam, lineHeight: 1.08,
+          <span className="w-full text-left" style={{ background: 'rgba(12,12,14,.92)', fontWeight: 900, fontSize: 70 * k * tam, lineHeight: 1.08,
             padding: `${10 * k}px ${20 * k}px`, borderLeft: `${8 * k}px solid #E5243B` }}>
             <span className="block" style={{ color: '#fff' }}>{a}</span>
             {b && <span className="block" style={{ color: AMARELO_GANCHO }}>{b}</span>}

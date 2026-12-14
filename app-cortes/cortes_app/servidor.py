@@ -342,6 +342,30 @@ def opcoes_aparencia():
             "legenda_padrao_canal": dict(getattr(config, "ESTILO_LEGENDA_CANAL", {}))}
 
 
+# ---------------------------------------------------------------- fontes dos estilos (prévia ao vivo)
+FONTES = config.BASE / "fontes"
+_TIPO_FONTE = {".ttf": "font/ttf", ".otf": "font/otf"}
+
+
+def _fontes_permitidas() -> dict:
+    """Só as fontes que existem na pasta fontes/ (todas OFL, licenças junto): nome do arquivo -> caminho."""
+    try:
+        return {f.name: f for f in FONTES.iterdir()
+                if f.is_file() and f.suffix.lower() in _TIPO_FONTE and re.fullmatch(r"[A-Za-z0-9_-]+\.(ttf|otf)", f.name)}
+    except OSError:
+        return {}
+
+
+@app.get("/api/fontes/{arquivo}")
+def fonte(arquivo: str):
+    """Arquivo de fonte para a prévia dos estilos na tela (só leitura, só a lista da pasta fontes/)."""
+    caminho = _fontes_permitidas().get(arquivo)
+    if caminho is None:
+        erro(404, "Fonte não encontrada.")
+    return FileResponse(caminho, media_type=_TIPO_FONTE[caminho.suffix.lower()],
+                        headers={"Cache-Control": "public, max-age=604800"})
+
+
 @app.get("/api/aparencia/avatar")
 def ver_avatar():
     av = _avatar()
