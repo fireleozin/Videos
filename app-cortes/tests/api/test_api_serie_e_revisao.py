@@ -69,3 +69,18 @@ def test_fontes_so_da_lista(cliente):
     for ruim in ("LICENCA-Anton-OFL.txt", "..%2Fconfig.py", "%2E%2E%2Fservidor.py", "nao_existe.ttf", "Anton-Regular.TTF.exe"):
         assert cliente.get(f"/api/fontes/{ruim}").status_code == 404
     assert cliente.get("/api/fontes/../cortes_app/servidor.py").status_code == 404
+
+
+def test_hashtags_por_canal(cliente):
+    cliente.post("/api/canais", json={"nome": "Cortes Alanzoka"})
+    # antes de migrar: a lista antiga vale só para o canal padrão
+    antiga = config.carregar()["hashtags"]
+    assert cliente.get("/api/canais/danilo/hashtags").json()["hashtags"] == antiga
+    assert cliente.get("/api/canais/cortes_alanzoka/hashtags").json()["hashtags"] == ""
+    # salvar o outro canal não tira as do padrão; "#" automático, sem espaço, sem repetir
+    r = cliente.put("/api/canais/cortes_alanzoka/hashtags", json={"hashtags": "games, #Alan zoka games #fyp!"})
+    assert r.status_code == 200 and r.json()["hashtags"] == "#games #Alan #zoka #fyp"
+    assert cliente.get("/api/canais/danilo/hashtags").json()["hashtags"] == antiga.strip()
+    assert cliente.put("/api/canais/danilo/hashtags", json={"hashtags": "#uber #99"}).json()["hashtags"] == "#uber #99"
+    assert cliente.get("/api/canais/cortes_alanzoka/hashtags").json()["hashtags"] == "#games #Alan #zoka #fyp"
+    assert cliente.put("/api/canais/nao_existe/hashtags", json={"hashtags": "#a"}).status_code == 404

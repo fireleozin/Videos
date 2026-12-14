@@ -1380,6 +1380,49 @@ def _serie_para_ui(cfg: dict, canal: str) -> dict:
     return dict(sel, tipo=proprio.get("tipo") or sel.get("tipo") or "dia", comeco=proprio.get("comeco") or "", dias=dias)
 
 
+# ---------------------------------------------------------------- hashtags do canal
+def _limpar_hashtags(texto) -> str:
+    """"motorista, #Uber 99pop" -> "#motorista #Uber #99pop": "#" automático, sem espaços, sem repetir, até 30."""
+    vistas, out = set(), []
+    for parte in re.split(r"[\s,;]+", str(texto or "")):
+        t = re.sub(r"[^\w]", "", parte.lstrip("#"))[:60]
+        if t and t.lower() not in vistas:
+            vistas.add(t.lower())
+            out.append("#" + t)
+    return " ".join(out[:30])
+
+
+def _hashtags_efetivas(cfg: dict, canal: str) -> str:
+    from . import heuristica
+    return heuristica.hashtags_do_canal(dict(cfg, canal=canal))
+
+
+@app.get("/api/canais/{canal}/hashtags")
+def ver_hashtags(canal: str):
+    """Hashtags que valem para o canal agora (com a migração da lista antiga: só o canal padrão herda)."""
+    cfg = config.carregar()
+    _canal_da_serie(cfg, canal)
+    return {"hashtags": _hashtags_efetivas(cfg, canal)}
+
+
+@app.put("/api/canais/{canal}/hashtags")
+def salvar_hashtags(canal: str, d: dict = Body(...)):
+    """{hashtags: "#a #b"} -> canais[i].hashtags. No 1º canal salvo, o canal padrão guarda a lista antiga (global)
+    para não ficar sem hashtags (depois da migração, canal sem o campo = sem hashtags fixas)."""
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = _canal_da_serie(cfg, canal)
+        canais = [x for x in cfg.get("canais", []) if isinstance(x, dict)]
+        if not any("hashtags" in x for x in canais):
+            padrao = cfg.get("canal_padrao") or "danilo"
+            for x in canais:
+                if x.get("id") == padrao and x is not c:
+                    x["hashtags"] = _limpar_hashtags(cfg.get("hashtags", ""))
+        c["hashtags"] = _limpar_hashtags(d.get("hashtags", ""))
+        config.salvar(cfg)
+    return {"hashtags": c["hashtags"]}
+
+
 @app.get("/api/canais/{canal}/serie")
 def ver_serie(canal: str):
     return _serie_para_ui(config.carregar(), canal)
