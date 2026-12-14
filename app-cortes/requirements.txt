@@ -11,3 +11,4 @@ yt-dlp[default]
 deno
 gdown
 pystray>=0.19
+tzdata

@@ -628,7 +628,9 @@ function videosDaPasta(caminho: string): VideoPasta[] {
     duracao: 45 + ((i * 53) % 280), miniatura_url: null,
   })
   if (/\.(mp4|mov|mkv|webm|m4v|avi|3gp)$/i.test(caminho)) return [item(caminho, 3)]
+  // a pasta de downloads do app tem os arquivos dos downloads de exemplo (os nomes batem com Download.arquivo)
   const nomes = /vlog_drive/i.test(caminho) ? GOPRO_VLOG
+    : /dados[\\/]downloads[\\/]?$/i.test(caminho) ? ['bebe_reborn.mp4', 'corrida_madrugada_sp.mp4', 'live_sabado_1.mp4']
     : ['GH010612.MP4', 'GH010615.MP4', 'Vlog do Danilo - Fui buscar meu carro novo.mp4', 'GH010616.MP4', 'GH010619.MP4', 'GH010620.MP4']
   const naturais = [...nomes].sort((a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' }))
   return naturais.map((n, i) => item(`${caminho.replace(/[\\/]+$/, '')}${sep}${n}`, i))

@@ -382,7 +382,7 @@ function chuvaNaJanela(horas: HoraClima[], dia: 'hoje' | 'amanha', de: number, a
 const fraseChuva = (j: ChuvaJanela, amanha = false) =>
   `${j.forte ? 'Chuva forte' : 'Chuva'} prevista ${amanha ? 'amanhã ' : ''}${j.de}h–${j.ate}h: horário bom para rodar (costuma ter dinâmica)`
 
-const LINK_CIDADE = '/configuracoes?aba=canal#clima'
+const LINK_CIDADE = '/configuracoes?aba=sistema#clima'
 
 function CabecalhoClima({ titulo }: { titulo: string }) {
   return <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"><Umbrella className="h-4 w-4 shrink-0 text-texto3" /><span className="truncate">{titulo}</span></h2>
@@ -531,7 +531,8 @@ function AmanhaCedo({ horas, chuva }: { horas: HoraClima[]; chuva: ChuvaJanela |
   )
 }
 
-/** Barras da chance de chuva por hora; os picos de corrida ficam marcados em cima e com fundo mais claro. */
+/** Barras da chance de chuva por hora. Os horários de pico de CORRIDA (não de chuva) são faixas pintadas atrás das
+ *  barras, com legenda; marcas fixas no eixo (0h, 6h, 12h, 18h, 23h). Grade de 24 colunas para tudo ficar alinhado. */
 function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; dia: 'hoje' | 'amanha' }) {
   const porHora = new Map(horas.map((x) => [x.hora, x]))
   if (!horas.length) return <p className="mt-3 text-[13px] text-texto2">Sem a previsão por hora {dia === 'hoje' ? 'de hoje' : 'de amanhã'}.</p>
@@ -540,37 +541,50 @@ function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; 
   const resumo = maior && (maior.chance ?? 0) > 0
     ? `Maior chance: ${maior.chance}% às ${maior.hora}h${mmDia >= 0.1 ? ` · ${milimetros(mmDia)} no dia` : ''}`
     : 'Sem chuva prevista'
-  const ROTULOS = [0, 6, 9, 12, 17, 20]
+  const grade = { gridTemplateColumns: 'repeat(24, minmax(0, 1fr))' }
+  const MARCAS = [0, 6, 12, 18, 23]
   return (
     <div className="mt-3">
-      {/* marcação dos picos */}
-      <div className="relative h-4" aria-hidden>
-        {PICOS.map((p) => (
-          <span key={p.de} className="absolute top-0 flex h-4 items-start justify-center border-t-2 border-texto3/70 text-[12px] leading-[14px] text-texto2"
-            style={{ left: `${(p.de / 24) * 100}%`, width: `${((p.ate - p.de) / 24) * 100}%` }}>pico</span>
+      <div className="relative">
+        {/* faixas de pico de corrida, atrás das barras */}
+        <div className="absolute -inset-y-1 inset-x-0 grid gap-[2px]" style={grade} aria-hidden>
+          {PICOS.map((p) => (
+            <span key={p.de} className="rounded-[4px] bg-texto/[0.09] shadow-[inset_0_0_0_1px_rgb(var(--texto3)/0.35)]"
+              style={{ gridColumn: `${p.de + 1} / ${p.ate + 1}`, gridRow: 1 }} />
+          ))}
+        </div>
+        <div role="img" aria-label={`Chance de chuva ${dia === 'hoje' ? 'hoje' : 'amanhã'}, hora a hora. ${resumo}. Pico de corrida: 6 às 9 h e 17 às 20 h.`}
+          className="relative grid h-12 gap-[2px]" style={grade}>
+          {Array.from({ length: 24 }, (_, h) => {
+            const x = porHora.get(h)
+            const chance = x?.chance ?? 0
+            const passou = agora >= 0 && h < agora
+            const cor = x && chuvaQueConta(x) ? 'bg-info' : chance >= 30 ? 'bg-info/50' : 'bg-texto3/40'
+            return (
+              <div key={h} title={`${h === agora ? 'Agora · ' : ''}${x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}${ehPico(h) ? ' · pico de corrida' : ''}`}
+                className={cx('flex items-end', passou && 'opacity-40')}>
+                <div className={cx('w-full rounded-[2px]', cor)} style={{ height: `${Math.max(6, chance)}%` }} />
+              </div>
+            )
+          })}
+        </div>
+      </div>
+      {/* "agora" (só hoje): pontinho embaixo da hora atual */}
+      <div className="mt-1.5 grid h-1.5 gap-[2px]" style={grade} aria-hidden>
+        {agora >= 0 && <span className="h-1.5 w-1.5 justify-self-center rounded-full bg-texto" style={{ gridColumn: agora + 1 }} title="Agora" />}
+      </div>
+      <div className="mt-0.5 grid gap-[2px]" style={grade} aria-hidden>
+        {MARCAS.map((h) => (
+          <span key={h} className={cx('num whitespace-nowrap text-[12px] leading-4 text-texto3', h === 0 ? 'justify-self-start' : h === 23 ? 'justify-self-end' : 'justify-self-center')}
+            style={{ gridColumn: h + 1, gridRow: 1 }}>{h}h</span>
         ))}
       </div>
-      <div role="img" aria-label={`Chance de chuva ${dia === 'hoje' ? 'hoje' : 'amanhã'}, hora a hora. ${resumo}.`} className="flex h-12 items-stretch gap-[2px]">
-        {Array.from({ length: 24 }, (_, h) => {
-          const x = porHora.get(h)
-          const chance = x?.chance ?? 0
-          const passou = agora >= 0 && h < agora
-          const cor = x && chuvaQueConta(x) ? 'bg-info' : chance >= 30 ? 'bg-info/50' : 'bg-texto3/40'
-          return (
-            <div key={h} title={`${h === agora ? 'Agora · ' : ''}${x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}`}
-              className={cx('relative flex flex-1 items-end overflow-hidden rounded-[3px]', h === agora ? 'bg-contorno/70' : ehPico(h) ? 'bg-painel3' : 'bg-painel2',
-                passou && 'opacity-40')}>
-              <div className={cx('w-full rounded-[2px]', cor)} style={{ height: `${Math.max(6, chance)}%` }} />
-            </div>
-          )
-        })}
+      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] leading-4">
+        <span className="text-texto2">{resumo}</span>
+        <span className="inline-flex items-center gap-1.5 text-texto3">
+          <span className="h-2.5 w-4 rounded-[3px] bg-texto/[0.09] shadow-[inset_0_0_0_1px_rgb(var(--texto3)/0.35)]" aria-hidden />pico de corrida
+        </span>
       </div>
-      <div className="relative mt-1 h-4" aria-hidden>
-        {ROTULOS.map((h) => (
-          <span key={h} className="num absolute top-0 -translate-x-1/2 text-[12px] leading-4 text-texto3" style={{ left: `${((h + 0.5) / 24) * 100}%` }}>{h}h</span>
-        ))}
-      </div>
-      <p className="mt-2 text-[12px] leading-4 text-texto2">{resumo}</p>
     </div>
   )
 }

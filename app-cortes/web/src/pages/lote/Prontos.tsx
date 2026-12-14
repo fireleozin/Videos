@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Clock, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -260,8 +260,10 @@ export function NaoGerados({ lote, falhas, aoTentar, tentando, aoAjustar, classN
               <p className="mt-1 text-[13px] leading-5 text-texto">{frase}</p>
               <p className="text-[13px] leading-5 text-texto2">{lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados: para refazer, crie um lote novo com os vídeos.' : dica}</p>
               {tecnico && (
-                <details className="mt-1.5">
-                  <summary className="w-fit cursor-pointer text-[12px] text-texto3 hover:text-texto2">Detalhes técnicos</summary>
+                <details className="group mt-0.5">
+                  <summary className="-ml-1.5 flex h-8 w-fit cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[12px] text-texto3 hover:bg-painel2 hover:text-texto2 [&::-webkit-details-marker]:hidden">
+                    <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />Detalhes técnicos
+                  </summary>
                   <p className="mt-1 break-words rounded-lg border border-linha bg-fundo/60 px-2.5 py-1.5 font-mono text-[12px] leading-[18px] text-texto3">{tecnico}</p>
                 </details>
               )}

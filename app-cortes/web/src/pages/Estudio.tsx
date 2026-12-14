@@ -109,6 +109,8 @@ function duracaoDoArquivo(arq: File): Promise<number | undefined> {
 /** Para comparar caminhos do Windows (D:\\a\\B.MP4 = d:/a/b.mp4). */
 const normal = (c: string) => c.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
+const DICA_PASTA = 'A janela abre na última pasta usada. Se for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.'
+
 const PASSOS = [
   { titulo: 'Origem', sub: 'Vídeos escolhidos' },
   { titulo: 'Formato', sub: 'Layout e duração' },
@@ -234,13 +236,13 @@ function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
                         aria-label={`Adicionar ${d.titulo}`} />
                       <span className="relative h-[42px] w-[74px] shrink-0 overflow-hidden rounded-md bg-painel2"><Miniatura src={d.miniatura_url} className="h-full w-full" /></span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</span>
-                        <span className="num mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
-                          <Pl.icone className="h-3.5 w-3.5 shrink-0" style={{ color: Pl.cor }} /><span className="truncate">{info}</span>
+                        <span className="line-clamp-2 text-[14px] font-medium leading-5" title={d.titulo}>{d.titulo}</span>
+                        <span className="num mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[12px] text-texto3">
+                          <Pl.icone className="h-3.5 w-3.5 shrink-0" style={{ color: Pl.cor }} /><span>{info}</span>
+                          {jaEsta(d) ? <Selo cor="verde" icone={Check} className="ml-1">Já está no Estúdio</Selo>
+                            : d.lote ? <Selo icone={Layers} titulo={`Este download já foi usado no lote “${nomeDoLote(d.lote)}”`} className="ml-1 h-auto min-h-[22px] whitespace-normal py-0.5">Já usado no lote “{nomeDoLote(d.lote)}”</Selo> : null}
                         </span>
                       </span>
-                      {jaEsta(d) ? <Selo cor="verde" icone={Check}>Já está no Estúdio</Selo>
-                        : d.lote ? <Selo icone={Layers} titulo={`Este download já foi usado no lote “${nomeDoLote(d.lote)}”`} className="max-w-[200px]"><span className="truncate">Já usado: {nomeDoLote(d.lote)}</span></Selo> : null}
                     </label>
                   </li>
                 )
@@ -749,73 +751,78 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               </Bloco>
 
               <Bloco titulo="Vídeos">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   {temPasta
-                    ? <Botao variante="secundario" tam="lg" icone={FolderPlus} carregando={escolhendoPasta} onClick={escolherPasta}>Adicionar outra pasta</Botao>
-                    : <Botao variante="secundario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta}>Escolher pasta…</Botao>}
+                    ? <Botao variante="secundario" tam="lg" icone={FolderPlus} carregando={escolhendoPasta} onClick={escolherPasta} title={DICA_PASTA}>Adicionar outra pasta</Botao>
+                    : <Botao variante="secundario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta} title={DICA_PASTA}>Escolher pasta…</Botao>}
                   <Botao variante="secundario" tam="lg" icone={IconeDownload} onClick={() => setJanelaDownloads(true)}
                     title="Escolha entre os vídeos que você baixou em Baixar mídia">Adicionar downloads recentes</Botao>
-                  <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">Pasta: para a GoPro ou o celular ligado no PC (a janela abre na última usada). Downloads: o que você baixou em Baixar mídia.</p>
                 </div>
-                <p className="mt-2.5 text-[12px] leading-[18px] text-texto3">O app junta sozinho as partes de uma mesma gravação (GH01…, GH02…). Se a pasta for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.</p>
+                <p className="mt-2 text-[12px] leading-[18px] text-texto3">GoPro ou celular ligado no PC. As partes de uma gravação (GH01, GH02…) se juntam sozinhas.</p>
 
-                <button type="button" onClick={() => setOutrasAbertas(!outrasVisiveis)} aria-expanded={outrasVisiveis}
-                  onDragEnter={() => { if (!outrasVisiveis) setOutrasAbertas(true) }}
-                  className={cx('mb-2 mt-5 flex min-h-11 w-full items-center gap-3 rounded-xl border px-3.5 py-2 text-left transition-colors',
-                    outrasVisiveis ? 'border-linha2 bg-painel2/60' : 'border-contorno bg-painel2 hover:border-primario-borda hover:bg-painel3')}>
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-painel3 text-primario-claro"><IconeUpload className="h-4 w-4" /></span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-semibold text-texto">Outras origens</span>
-                    <span className="block text-[13px] leading-5 text-texto2">Arrastar vídeos, colar links ou o caminho de uma pasta (ex.: a pasta dos downloads)</span>
-                  </span>
-                  <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-texto2">{outrasVisiveis ? 'Recolher' : 'Abrir'}
-                    <ChevronDown className={cx('h-4 w-4 transition-transform', outrasVisiveis && 'rotate-180')} /></span>
-                </button>
-                {outrasVisiveis && <>
-                <div
-                  onDragEnter={(e) => { e.preventDefault(); contaArraste.current++; setArrastando(true) }}
-                  onDragOver={(e) => e.preventDefault()}
-                  onDragLeave={() => { contaArraste.current = Math.max(0, contaArraste.current - 1); if (!contaArraste.current) setArrastando(false) }}
-                  onDrop={(e) => { e.preventDefault(); e.stopPropagation(); contaArraste.current = 0; setArrastando(false); enviar(e.dataTransfer.files) }}
-                  className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
-                    arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel2/40')}
-                >
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-primario-claro"><IconeUpload className="h-5 w-5" /></div>
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[14px] font-medium">Arraste os vídeos para cá</div>
-                    <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da GoPro</div>
-                  </div>
-                  <Botao icone={FileVideo} onClick={() => inputArquivo.current?.click()}>Escolher arquivos</Botao>
-                  <input ref={inputArquivo} type="file" accept="video/*,.mkv" multiple hidden onChange={(e) => { if (e.target.files) enviar(e.target.files); e.target.value = '' }} />
-                </div>
-
-                <div className="mt-4 grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="rotulo" htmlFor="links">Links</label>
-                    <textarea id="links" className="campo h-[84px] resize-none" value={textoLinks} onChange={(e) => setTextoLinks(e.target.value)}
-                      placeholder={'YouTube, TikTok, Instagram ou Google Drive\nUm por linha'}
-                      onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) adicionarLinks() }} />
-                    <div className="mt-2 flex items-center justify-between">
-                      <div className="flex gap-1.5">
-                        {[...new Set(textoLinks.split(/\s+/).map(detectarPlataforma).filter(Boolean))].map((p) => {
-                          const P = PLATAFORMA[p!]
-                          return <span key={p} className="flex items-center gap-1 text-[12px] text-texto2"><P.icone className="h-3.5 w-3.5" style={{ color: P.cor }} />{P.nome}</span>
-                        })}
+                {/* "Outras origens": cabeçalho e conteúdo no mesmo cartão */}
+                <div className={cx('mt-5 overflow-hidden rounded-xl border transition-colors',
+                  outrasVisiveis ? 'border-linha2 bg-painel2/30' : 'border-contorno bg-painel2 hover:border-primario-borda')}>
+                  <button type="button" onClick={() => setOutrasAbertas(!outrasVisiveis)} aria-expanded={outrasVisiveis} aria-controls="outras-origens"
+                    onDragEnter={() => { if (!outrasVisiveis) setOutrasAbertas(true) }}
+                    className={cx('flex min-h-11 w-full items-center gap-3 px-3.5 py-2 text-left transition-colors', outrasVisiveis ? 'bg-painel2/60 hover:bg-painel2' : 'hover:bg-painel3')}>
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-painel3 text-primario-claro"><IconeUpload className="h-4 w-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] font-semibold text-texto">Outras origens</span>
+                      <span className="block text-[13px] leading-5 text-texto2">Arrastar vídeos, colar links ou o caminho de uma pasta</span>
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-texto2">{outrasVisiveis ? 'Recolher' : 'Abrir'}
+                      <ChevronDown className={cx('h-4 w-4 transition-transform', outrasVisiveis && 'rotate-180')} /></span>
+                  </button>
+                  {outrasVisiveis && (
+                    <div id="outras-origens" className="border-t border-linha p-4">
+                      <div
+                        onDragEnter={(e) => { e.preventDefault(); contaArraste.current++; setArrastando(true) }}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDragLeave={() => { contaArraste.current = Math.max(0, contaArraste.current - 1); if (!contaArraste.current) setArrastando(false) }}
+                        onDrop={(e) => { e.preventDefault(); e.stopPropagation(); contaArraste.current = 0; setArrastando(false); enviar(e.dataTransfer.files) }}
+                        className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
+                          arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel2/40')}
+                      >
+                        <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-primario-claro"><IconeUpload className="h-5 w-5" /></div>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[14px] font-medium">Arraste os vídeos para cá</div>
+                          <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da GoPro</div>
+                        </div>
+                        <Botao icone={FileVideo} onClick={() => inputArquivo.current?.click()}>Escolher arquivos</Botao>
+                        <input ref={inputArquivo} type="file" accept="video/*,.mkv" multiple hidden onChange={(e) => { if (e.target.files) enviar(e.target.files); e.target.value = '' }} />
                       </div>
-                      <Botao tam="sm" icone={Plus} disabled={!textoLinks.trim()} onClick={adicionarLinks}>Adicionar links</Botao>
+
+                      {/* as duas colunas terminam na mesma linha: os botões "Adicionar" ficam alinhados */}
+                      <div className="mt-4 grid grid-cols-2 gap-4">
+                        <div className="flex flex-col">
+                          <label className="rotulo" htmlFor="links">Links</label>
+                          <textarea id="links" className="campo h-[84px] resize-none" value={textoLinks} onChange={(e) => setTextoLinks(e.target.value)}
+                            placeholder={'YouTube, TikTok, Instagram ou Google Drive\nUm por linha'}
+                            onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) adicionarLinks() }} />
+                          <div className="mt-auto flex items-center justify-between gap-2 pt-2">
+                            <div className="flex min-w-0 gap-1.5">
+                              {[...new Set(textoLinks.split(/\s+/).map(detectarPlataforma).filter(Boolean))].map((p) => {
+                                const P = PLATAFORMA[p!]
+                                return <span key={p} className="flex items-center gap-1 text-[12px] text-texto2"><P.icone className="h-3.5 w-3.5" style={{ color: P.cor }} />{P.nome}</span>
+                              })}
+                            </div>
+                            <Botao tam="sm" icone={Plus} disabled={!textoLinks.trim()} onClick={adicionarLinks}>Adicionar links</Botao>
+                          </div>
+                        </div>
+                        <div className="flex flex-col">
+                          <label className="rotulo" htmlFor="pasta">Ou cole o caminho da pasta</label>
+                          <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
+                            onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
+                          <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Copie da barra de endereço do Explorador.</p>
+                          <div className="mt-auto flex justify-end pt-2">
+                            <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                  <div>
-                    <label className="rotulo" htmlFor="pasta">Ou cole o caminho da pasta</label>
-                    <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
-                      onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
-                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Se a janela de pastas não abrir: no Explorador, clique na barra de endereço, copie e cole aqui.</p>
-                    <div className="mt-2 flex justify-end">
-                      <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
-                    </div>
-                  </div>
+                  )}
                 </div>
-                </>}
               </Bloco>
 
               <Bloco titulo={fontes.length ? `Escolhidos (${fontes.length})` : 'Escolhidos'}>

@@ -29,7 +29,8 @@ URL_CIDADES = "https://geocoding-api.open-meteo.com/v1/search"
 CACHE = config.DADOS / "clima.json"
 VALIDADE_S = 30 * 60              # previsão nova a cada 30 min
 ESPERA_APOS_FALHA_S = 120         # sem internet: não tenta de novo a cada pedido (cada tentativa espera até 8 s)
-TIMEOUT_S = 8
+TIMEOUT_S = 8                     # por operação de rede (conectar, cada leitura)
+PRAZO_TOTAL_S = 10                # o pedido inteiro, do DNS ao último byte
 AGENTE = "EstudioDeCortes/1.3"    # genérico: nada de nome, e-mail ou cidade
 LIMITE_BYTES = 2 * 1024 * 1024
 FUSO_PADRAO = "America/Sao_Paulo"
@@ -147,13 +148,50 @@ def sem_cidade() -> dict:
 
 # ---------------------------------------------------------------- rede
 def _baixar_json(url: str, params: dict) -> dict:
+    """GET com prazo TOTAL (PRAZO_TOTAL_S), não só por leitura: um servidor que pinga 1 byte a cada 5 s não segura o
+    pedido. Tudo (DNS, conexão, leitura em blocos) roda numa thread; passado o prazo, a conexão é fechada e a thread
+    abandonada (não segura trava nenhuma)."""
     req = urllib.request.Request(f"{url}?{urllib.parse.urlencode(params)}",
                                  headers={"User-Agent": AGENTE, "Accept": "application/json"})
-    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-        corpo = r.read(LIMITE_BYTES + 1)
-    if len(corpo) > LIMITE_BYTES:
-        raise ValueError("resposta grande demais")
-    dados = json.loads(corpo.decode("utf-8"))
+    estado: dict = {}
+
+    def trabalho():
+        try:
+            fim = time.monotonic() + PRAZO_TOTAL_S
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+                estado["resposta"] = r
+                partes, total = [], 0
+                while True:
+                    if estado.get("parar") or time.monotonic() > fim:
+                        raise TimeoutError("prazo total esgotado")
+                    bloco = r.read1(64 * 1024)          # volta com o que chegou (read() esperaria encher o bloco)
+                    if not bloco:
+                        break
+                    total += len(bloco)
+                    if total > LIMITE_BYTES:
+                        raise ValueError("resposta grande demais")
+                    partes.append(bloco)
+            estado["corpo"] = b"".join(partes)
+        except BaseException as e:   # noqa: BLE001  (vai para quem chamou)
+            estado["erro"] = e
+
+    t = threading.Thread(target=trabalho, name="clima-download", daemon=True)
+    t.start()
+    t.join(PRAZO_TOTAL_S + 0.5)
+    if t.is_alive():
+        estado["parar"] = True
+        r = estado.get("resposta")
+        if r is not None:             # fecha em outra thread: close() espera a leitura em andamento soltar o buffer
+            def fechar():
+                try:
+                    r.close()
+                except Exception:
+                    pass
+            threading.Thread(target=fechar, name="clima-fechar", daemon=True).start()
+        raise TimeoutError(f"o serviço não respondeu em {PRAZO_TOTAL_S} s")
+    if "erro" in estado:
+        raise estado["erro"]
+    dados = json.loads(estado["corpo"].decode("utf-8"))
     if not isinstance(dados, dict):
         raise ValueError("resposta inesperada")
     if dados.get("error"):
@@ -170,6 +208,7 @@ def _falhas():
 
 # ---------------------------------------------------------------- busca de cidades
 _cidades_memoria: dict = {}
+_cidades_falha = [0.0]            # quando a busca falhou por rede (monotonic); espera ESPERA_APOS_FALHA_S
 
 
 def _sem_acento(t: str) -> str:
@@ -185,10 +224,16 @@ def buscar_cidades(q: str, baixar=_baixar_json) -> list:
     chave = _sem_acento(termo)
     if chave in _cidades_memoria:
         return [dict(c) for c in _cidades_memoria[chave]]
+    msg = "Sem internet agora: não deu para buscar as cidades. Tente de novo daqui a pouco."
+    if _cidades_falha[0] and time.monotonic() - _cidades_falha[0] < ESPERA_APOS_FALHA_S:
+        raise SemPrevisao(msg)                   # falhou há pouco: não prende cada letra digitada por 10 s
     try:
         dados = baixar(URL_CIDADES, {"name": termo, "count": 8, "language": "pt", "format": "json"})
     except _falhas() as e:
-        raise SemPrevisao("Sem internet agora: não deu para buscar as cidades. Tente de novo daqui a pouco.") from e
+        _cidades_falha[0] = time.monotonic()
+        raise SemPrevisao(msg) from e
+    _cidades_falha[0] = 0.0
+    tem_resultados = isinstance(dados.get("results"), list)
     vistos, br, fora = set(), [], []
     for r in dados.get("results") or []:
         if not isinstance(r, dict):
@@ -205,9 +250,10 @@ def buscar_cidades(q: str, baixar=_baixar_json) -> list:
         vistos.add(marca)
         (br if codigo == "BR" else fora).append(c)
     lista = (br + fora)[:8]
-    if len(_cidades_memoria) > 200:
-        _cidades_memoria.clear()
-    _cidades_memoria[chave] = lista
+    if tem_resultados:                           # sem "results" (nada achado ou resposta estranha): não guarda
+        if len(_cidades_memoria) > 200:
+            _cidades_memoria.clear()
+        _cidades_memoria[chave] = lista
     return [dict(c) for c in lista]
 
 
@@ -217,13 +263,26 @@ def _offset(bruto: dict) -> int:
     return n if n is not None and abs(n) <= 14 * 3600 else OFFSET_PADRAO
 
 
+def _offset_agora(fuso: str, agora: float, reserva: int) -> int:
+    """Deslocamento do fuso AGORA (um cache baixado no horário de verão, lido depois, não erra o "hoje").
+    Usa o banco de fusos (pacote tzdata no Windows); sem ele, fica o utc_offset_seconds da resposta."""
+    try:
+        from zoneinfo import ZoneInfo
+        d = datetime.fromtimestamp(agora, ZoneInfo(fuso)).utcoffset()
+        if d is not None and abs(d.total_seconds()) <= 14 * 3600:
+            return int(d.total_seconds())
+    except Exception:             # sem tzdata, fuso desconhecido, ...
+        pass
+    return reserva
+
+
 def resumir(bruto: dict, cidade: dict, baixado_em: float, desatualizado: bool, agora: float | None = None) -> dict:
     """Transforma a resposta do Open-Meteo no que a tela Hoje mostra."""
     agora = time.time() if agora is None else agora
-    off = _offset(bruto)
     fuso = str(bruto.get("timezone") or "").strip()
     if not (len(fuso) <= 64 and _FUSO_OK.match(fuso)):
         fuso = cidade.get("timezone") or FUSO_PADRAO
+    off = _offset_agora(fuso, agora, _offset(bruto))
     local = datetime.fromtimestamp(agora, timezone.utc).replace(tzinfo=None) + timedelta(seconds=off)
     hoje, amanha = local.date(), local.date() + timedelta(days=1)
     rotulo = {hoje.isoformat(): "hoje", amanha.isoformat(): "amanha"}
@@ -303,18 +362,29 @@ def _chave(cidade: dict) -> str:
     return f"{cidade['latitude']:.2f},{cidade['longitude']:.2f}"
 
 
-def _ler_cache(cidade: dict) -> dict | None:
+def _bruto_ok(bruto) -> bool:
+    """Resposta com horas e dias de verdade (listas não vazias de hourly.time e daily.time)."""
+    if not isinstance(bruto, dict):
+        return False
+    h, d = bruto.get("hourly"), bruto.get("daily")
+    return (isinstance(h, dict) and isinstance(h.get("time"), list) and len(h["time"]) > 0
+            and isinstance(d, dict) and isinstance(d.get("time"), list) and len(d["time"]) > 0)
+
+
+def _ler_cache(cidade: dict, agora: float) -> dict | None:
     """Cache só vale para a MESMA cidade (trocar de cidade sem internet não mostra o tempo da antiga)."""
     try:
         c = json.loads(CACHE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    if not isinstance(c, dict) or c.get("versao") != VERSAO_CACHE or not isinstance(c.get("bruto"), dict):
+    if not isinstance(c, dict) or c.get("versao") != VERSAO_CACHE or not _bruto_ok(c.get("bruto")):
         return None
     baixado = _numero(c.get("baixado_em"))
     if baixado is None or c.get("chave") != _chave(cidade):
         return None
-    c["baixado_em"] = baixado
+    # relógio do PC estava adiantado quando gravou: nunca "do futuro" (e não conta como novo)
+    c["futuro"] = baixado > agora + 300
+    c["baixado_em"] = min(baixado, agora)
     return c
 
 
@@ -326,40 +396,80 @@ def _gravar_cache(cidade: dict, bruto: dict, baixado_em: float) -> None:
         pass                      # disco cheio / arquivo preso: a previsão vale do mesmo jeito, só não fica guardada
 
 
+def _util(r: dict | None) -> bool:
+    """Resumo que mostra alguma coisa (horas de hoje/amanhã ou dias a partir de hoje)."""
+    return bool(r and (r.get("horas") or r.get("dias")))
+
+
 def _do_cache(cache: dict, cidade: dict, desatualizado: bool, agora: float) -> dict | None:
     try:
-        return resumir(cache["bruto"], cidade, cache["baixado_em"], desatualizado, agora)
+        r = resumir(cache["bruto"], cidade, cache["baixado_em"], desatualizado, agora)
     except Exception:             # cache estragado: como se não houvesse
         return None
+    return r if _util(r) else None
+
+
+_buscando: set = set()            # cidades com download em andamento (fora da trava)
 
 
 def previsao(cidade: dict, baixar=_baixar_json, agora: float | None = None) -> dict:
+    """A trava só protege o estado (cache, falhas, "buscando"); o download corre fora dela. Enquanto uma busca está
+    em andamento, os outros pedidos recebem na hora o cache (ou o 503), sem esperar a rede."""
+    fixo = agora
     agora = time.time() if agora is None else agora
+    chave = _chave(cidade)
     with _trava:
-        cache = _ler_cache(cidade)
+        cache = _ler_cache(cidade, agora)
         idade = agora - cache["baixado_em"] if cache else None
-        if cache and -300 <= idade < VALIDADE_S:
+        if cache and not cache["futuro"] and idade < VALIDADE_S:
             r = _do_cache(cache, cidade, False, agora)
             if r:
                 return r
-        falhou = _ultima_falha.get(_chave(cidade))
-        if falhou is None or not (0 <= agora - falhou < ESPERA_APOS_FALHA_S):
-            params = {"latitude": cidade["latitude"], "longitude": cidade["longitude"],
-                      "current": CAMPOS_ATUAL, "hourly": CAMPOS_HORA, "daily": CAMPOS_DIA,
-                      "timezone": "auto", "forecast_days": 7}
-            try:
-                bruto = baixar(URL_PREVISAO, params)
-                if not isinstance(bruto.get("hourly"), dict) or not isinstance(bruto.get("daily"), dict):
-                    raise ValueError("previsão sem as horas ou os dias")
-                r = resumir(bruto, cidade, agora, False, agora)
+        falhou = _ultima_falha.get(chave)
+        pode_buscar = (chave not in _buscando
+                       and (falhou is None or not (0 <= agora - falhou < ESPERA_APOS_FALHA_S)))
+        if pode_buscar:
+            _buscando.add(chave)
+        else:
+            if cache:
+                # outra busca em andamento: o cache recente ainda vale; senão é a última previsão guardada
+                velho = chave not in _buscando or idade >= 3 * VALIDADE_S
+                r = _do_cache(cache, cidade, velho, agora)
+                if r:
+                    return r
+            if chave in _buscando:
+                raise SemPrevisao("Buscando a previsão do tempo agora. Ela aparece em alguns segundos.")
+            raise SemPrevisao(f"Sem internet agora e ainda não há previsão guardada para {cidade['nome']}. "
+                              "O app tenta de novo sozinho daqui a pouco.")
+
+    params = {"latitude": cidade["latitude"], "longitude": cidade["longitude"],
+              "current": CAMPOS_ATUAL, "hourly": CAMPOS_HORA, "daily": CAMPOS_DIA,
+              "timezone": "auto", "forecast_days": 7}
+    bruto, r = None, None
+    try:
+        bruto = baixar(URL_PREVISAO, params)
+        if not _bruto_ok(bruto):
+            raise ValueError("previsão sem as horas ou os dias")
+        agora = time.time() if fixo is None else agora      # o download pode ter levado alguns segundos
+        r = resumir(bruto, cidade, agora, False, agora)
+        if not _util(r):
+            raise ValueError("previsão sem nada de hoje em diante")
+    except Exception:             # rede, serviço fora, resposta estranha: nunca 500
+        bruto = None
+    finally:
+        with _trava:
+            _buscando.discard(chave)
+            if bruto is not None and r is not None:
                 _gravar_cache(cidade, bruto, agora)
-                _ultima_falha.pop(_chave(cidade), None)
-                return r
-            except Exception:     # rede, serviço fora, resposta estranha: nunca 500
-                _ultima_falha[_chave(cidade)] = agora
-        if cache:
-            r = _do_cache(cache, cidade, True, agora)
-            if r:
-                return r
+                _ultima_falha.pop(chave, None)
+            else:
+                _ultima_falha[chave] = agora
+                cache = _ler_cache(cidade, agora)
+    if r is not None:
+        return r
+    if cache:
+        r = _do_cache(cache, cidade, True, agora)
+        if r:
+            return r
     raise SemPrevisao(f"Sem internet agora e ainda não há previsão guardada para {cidade['nome']}. "
                       "O app tenta de novo sozinho daqui a pouco.")

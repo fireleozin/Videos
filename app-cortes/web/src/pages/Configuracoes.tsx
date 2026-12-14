@@ -31,9 +31,9 @@ type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
 /** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
 const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
-  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'clima', 'canais'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
-  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'limpeza', 'downloads', 'app', 'avancado'] },
+  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
 const abaDaSecao = (id: string) => ABAS.find((a) => a.secoes.includes(id))?.id
 const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
@@ -444,7 +444,7 @@ export default function Configuracoes() {
   // aba na URL (?aba=canal); links antigos com #secao abrem a aba certa e rolam até a seção
   const [q, setQ] = useSearchParams()
   const hash = window.location.hash.slice(1)
-  const aba: IdAba = ehAba(q.get('aba')) ? (q.get('aba') as IdAba) : abaDaSecao(hash) ?? 'ia'
+  const aba: IdAba = abaDaSecao(hash) ?? (ehAba(q.get('aba')) ? (q.get('aba') as IdAba) : 'ia')
   const temForm = !!c
   useEffect(() => {
     const id = window.location.hash.slice(1)
@@ -690,10 +690,6 @@ export default function Configuracoes() {
                   </div>
                 </div>
               </details>
-              <SubSecao id="clima" titulo="Previsão do tempo" descricao="Aparece na tela Hoje: a chuva hora a hora (com os horários de pico de corrida), os próximos 7 dias e o relógio no fuso da cidade.">
-                <CampoCidade valor={c.cidade_clima} mudar={(v) => salvarNaHora('cidade_clima', v, () =>
-                  toast.ok(v ? `Previsão do tempo de ${v.nome}${v.admin1 ? `, ${v.admin1}` : ''}.` : 'Cidade tirada: a tela Hoje fica sem a previsão do tempo.'))} />
-              </SubSecao>
               <SubSecao id="canais" titulo="Seus canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
                 <Canais />
               </SubSecao>
@@ -786,6 +782,11 @@ export default function Configuracoes() {
           <>
             <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Estúdio de Cortes, instaladas por aqui com um clique.">
               <Atualizacoes />
+            </Secao>
+
+            <Secao id="clima" titulo="Previsão do tempo" descricao="Vale para todos os canais deste PC. Aparece na tela Hoje: a chuva hora a hora (com os horários de pico de corrida), os próximos 7 dias e o relógio no fuso da cidade.">
+              <CampoCidade valor={c.cidade_clima} mudar={(v) => salvarNaHora('cidade_clima', v, () =>
+                toast.ok(v ? `Previsão do tempo de ${v.nome}${v.admin1 ? `, ${v.admin1}` : ''}.` : 'Cidade tirada: a tela Hoje fica sem a previsão do tempo.'))} />
             </Secao>
 
             <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">

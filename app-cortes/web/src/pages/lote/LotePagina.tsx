@@ -55,9 +55,13 @@ export default function LotePagina() {
     etapaAntes.current = lote.etapa
   }, [lote?.etapa]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  async function renderizar(itens?: string[]) {
+  async function renderizar(itens?: string[], tudo?: { prontos: number; falhas: number }) {
     if (lote?.etapa === 'pronto') {
-      const ok = await confirmar({ titulo: 'Gerar de novo?', texto: 'Os vídeos prontos deste lote serão substituídos pelos novos. Os que você já postou continuam nas redes.', confirmar: 'Gerar de novo' })
+      const ok = await confirmar(tudo ? {
+        titulo: 'Gerar tudo de novo?',
+        texto: `Todos os vídeos deste lote são refeitos, inclusive os ${plural(tudo.prontos, 'que já ficou pronto', 'que já ficaram prontos')} (os arquivos são substituídos). Para refazer só o que falhou, use “Tentar de novo só este corte”.`,
+        confirmar: 'Gerar tudo de novo',
+      } : { titulo: 'Gerar de novo?', texto: 'Os vídeos prontos deste lote serão substituídos pelos novos. Os que você já postou continuam nas redes.', confirmar: 'Gerar de novo' })
       if (!ok) return
     }
     setGerando(true)
@@ -168,7 +172,9 @@ export default function LotePagina() {
   const meta = (
     <span className="flex flex-wrap items-center gap-2">
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
-      <SeloEtapa etapa={lote.etapa} />
+      {lote.etapa === 'pronto' && falhas.length
+        ? <Selo cor="amarelo" icone={AlertTriangle} titulo={`${plural(falhas.length, 'corte não foi gerado', 'cortes não foram gerados')}`}>Pronto com falhas</Selo>
+        : <SeloEtapa etapa={lote.etapa} />}
       {lote.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
       {lote.modo === 'cortes' && (() => {
         const hoje = diaISO()
@@ -191,6 +197,10 @@ export default function LotePagina() {
   )
   const acoes = (
     <>
+      {/* com falhas, "Gerar tudo de novo" fica aqui, longe de "Tentar de novo só este corte" */}
+      {lote.etapa === 'pronto' && falhas.length > 0 && !lote.originais_apagados && (
+        <Botao variante="fantasma" icone={RotateCcw} carregando={gerando} onClick={() => renderizar(undefined, { prontos: lote.prontos.length, falhas: falhas.length })}>Gerar tudo de novo</Botao>
+      )}
       {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && !lote.originais_apagados && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
       {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-erro">Apagar</Botao>}
     </>
@@ -233,9 +243,9 @@ export default function LotePagina() {
       {lote.etapa === 'revisao' && (plano ? revisao : <Vazio icone={Layers} titulo="Sem sugestões" texto="A análise terminou sem encontrar momentos. Tente analisar de novo ou use outros vídeos." />)}
       {lote.etapa === 'pronto' && (
         <div>
-          <Aviso tipo="ok" icone={PartyPopper} className="mb-5"
+          <Aviso tipo={falhas.length ? 'alerta' : 'ok'} icone={falhas.length ? AlertTriangle : PartyPopper} className="mb-5"
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}${falhas.length ? ` · ${plural(falhas.length, 'não foi gerado', 'não foram gerados')}` : ''}`}
-            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
+            acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && !falhas.length && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
             {textoPronto}
             {lote.avaliador === 'heuristica' && lote.modo === 'cortes' && (
               <span className="mt-1.5 flex items-center gap-1.5 text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Gerado sem IA: revise os títulos e as descrições antes de postar.</span>
