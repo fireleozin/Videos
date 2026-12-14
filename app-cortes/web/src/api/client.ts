@@ -2,6 +2,7 @@ import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
+  CidadeClima, Clima,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -50,6 +51,10 @@ async function mensagemDeErro(r: Response): Promise<string> {
 
 /** 502/503/504, ou 500 sem corpo (o que o servidor de desenvolvimento devolve quando o motor não responde): é "app fechado". */
 async function semMotor(r: Response): Promise<boolean> {
+  // 503 com {"detail": "..."} é resposta do próprio app (ex.: previsão do tempo sem internet), não "app fechado"
+  if (r.status === 503) {
+    try { return typeof (await r.clone().json())?.detail !== 'string' } catch { return true }
+  }
   if ([502, 503, 504].includes(r.status)) return true
   if (r.status !== 500) return false
   try { return !(await r.clone().text()).trim() } catch { return false }
@@ -224,6 +229,13 @@ export const api = {
       { promessa: Promise<Meme>; cancelar: () => void },
   importarMemes: (f: File, p?: (x: number) => void) =>
     enviarArquivo('/api/memes/importar', f, p) as { promessa: Promise<BibliotecaMemes & { importados: number; arquivos: number }>; cancelar: () => void },
+}
+
+// Previsão do tempo da tela Hoje (Open-Meteo, pelo app: o navegador não fala com o serviço direto)
+export const apiClima = {
+  /** cidade = null quando nenhuma foi escolhida; sem internet vem o último cache com desatualizado = true */
+  clima: () => pedir<Clima>('GET', '/api/clima'),
+  cidades: (busca: string) => pedir<CidadeClima[]>('GET', `/api/clima/cidades?${q({ q: busca })}`),
 }
 
 export const urlExportarMemes = '/api/memes/exportar'

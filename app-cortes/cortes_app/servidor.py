@@ -473,7 +473,7 @@ def ver_lote(lote: str):
         else:
             plano = dict(plano, cortes=[_completar_item_para_ui(lote, c) for c in plano.get("cortes", [])])
     videos = [{"id": v["id"], "nome": v["nome"], "duracao": v.get("duracao", 0), "vertical": v.get("vertical", False),
-               "url": f"/api/video?lote={lote}&video={v['id']}",
+               "url": f"/api/video?lote={lote}&video={v['id']}", "caminho": v.get("caminho", ""),
                "miniatura_url": f"/api/miniatura?lote={lote}&video={v['id']}&t=5.0"} for v in dados.get("videos", [])]
     prontos = []
     for c in _itens(plano):
@@ -1441,6 +1441,31 @@ def instalar_atualizacao():
         erro(400, str(e))
     threading.Timer(1.5, ao_encerrar).start()        # fecha o app; o atualizador troca os arquivos e reabre
     return r
+
+
+# ---------------------------------------------------------------- previsão do tempo (tela Hoje)
+@app.get("/api/clima")
+def clima_hoje():
+    """Previsão resumida da cidade de Configurações › Canal. Sem cidade: cidade=None (a tela convida a escolher).
+    Sem internet: o último cache com desatualizado=True; sem cache: 503 com mensagem amigável (nunca 500)."""
+    from . import clima
+    cidade = clima.cidade_da_config(config.carregar())
+    if not cidade:
+        return clima.sem_cidade()
+    try:
+        return clima.previsao(cidade)
+    except clima.SemPrevisao as e:
+        erro(503, str(e))
+
+
+@app.get("/api/clima/cidades")
+def clima_cidades(q: str = ""):
+    """Sugestões para o campo "Cidade para a previsão do tempo" (cidades do Brasil primeiro)."""
+    from . import clima
+    try:
+        return clima.buscar_cidades(q)
+    except clima.SemPrevisao as e:
+        erro(503, str(e))
 
 
 # ---------------------------------------------------------------- interface web

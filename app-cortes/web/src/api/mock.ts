@@ -4,6 +4,7 @@ import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
+  CidadeClima, Clima, HoraClima, IconeClima,
 } from './types'
 import { ErroApi } from './client'
 
@@ -119,6 +120,12 @@ let config: Config = {
   ocultar_dados_pessoais: true,
 }
 if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa') config.tema_interface = temaInicial
+// ?clima=sem (nenhuma cidade escolhida), ?clima=erro (sem internet e sem cache) ou ?clima=velho (sem internet, cache antigo)
+let modoClima: string | null = null
+try { modoClima = new URLSearchParams(window.location.search).get('clima') } catch { /* sem janela */ }
+// cidade de exemplo, só no modo de demonstração (o app de verdade não tem cidade padrão)
+config.cidade_clima = modoClima === 'sem' ? null
+  : { nome: 'Campinas', admin1: 'São Paulo', latitude: -22.9056, longitude: -47.0608, timezone: 'America/Sao_Paulo' }
 let lixoGb = 21.4
 let cartaoGb = 12.8
 
@@ -426,6 +433,37 @@ const lotes: LoteMock[] = [
   if (terceiro) terceiro.postado_em = { ...semPostar(REDES_C()), tiktok: true, reels: true }
 }
 
+// v1.3.1: lote com poucos cortes fortes (revisão) e lote com cortes que não foram gerados (erro_render)
+{
+  const videosQuinta = videosSexta.map((v) => ({ ...v, caminho: `D:\\Videos\\Danilo\\gopro_quinta\\${v.nome}` }))
+  const fracos = cortesSextaComReservas().map((c) => {
+    if (c.id === 'C3') return { ...c, forca: 55, critica: { veredito: 'aprovar' as const, nota: 56, problemas: [] } }
+    if (c.id === 'C4') return { ...c, forca: 52, critica: { veredito: 'ajustar' as const, nota: 54, problemas: ['A reação demora para chegar; o começo pode ser mais curto.'] } }
+    if (c.id === 'C5') return { ...c, aprovado: true, horario: '09:00' }
+    return c
+  })
+  const falhou = cortesSexta()
+  const c3 = falhou.find((c) => c.id === 'C3')
+  const c4 = falhou.find((c) => c.id === 'C4')
+  if (c3) c3.erro_render = 'erro na montagem do vídeo (ffmpeg: Invalid data found when processing input; frame 412 de GH010142.MP4)'
+  if (c4) c4.erro_render = 'trecho 1 do V2 começa depois do fim do vídeo'
+  lotes.push(
+    {
+      id: '2026-12-12_210000_quinta_poucas', nome: 'Quinta: poucas corridas boas', criado: AGORA - 20 * H, modo: 'cortes',
+      formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
+      log_final: null, videos: videosQuinta, plano: { modo: 'cortes', cortes: fracos }, prontos: [],
+      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo',
+    },
+    {
+      id: '2026-12-11_190000_quarta_falhou', nome: 'Quarta: 2 cortes não saíram', criado: AGORA - 44 * H, modo: 'cortes',
+      formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '2 vídeo(s) pronto(s) e 2 com erro', erro: null,
+      log_final: null, videos: videosQuinta, plano: { modo: 'cortes', cortes: falhou },
+      prontos: falhou.filter((c) => c.aprovado && !c.erro_render).map((c, i) => prontoDe(c, i + 9)),
+      opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo',
+    },
+  )
+}
+
 const ANDAMENTO = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
 
 function atualizarSimulacao() {
@@ -621,7 +659,7 @@ const downloads: (Download & { _inicio?: number })[] = [
   {
     id: 'd4', url: 'https://www.youtube.com/watch?v=Pq7rA', plataforma: 'youtube', titulo: 'Live de sábado — parte 1',
     progresso: 1, velocidade: null, eta: null, estado: 'pronto', erro: null, arquivo: 'D:\\CortesApp\\dados\\downloads\\live_sabado_1.mp4',
-    duracao: 3610, miniatura_url: miniatura(11, false), criado: AGORA - 26 * H,
+    duracao: 3610, miniatura_url: miniatura(11, false), criado: AGORA - 26 * H, tamanho: 2_310_000_000,
   },
   {
     id: 'd5', url: 'https://www.instagram.com/reel/Cx0', plataforma: 'instagram', titulo: 'Reel privado',
@@ -991,6 +1029,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/pasta_videos') {
     const c = params.get('caminho') ?? ''
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(c)) throw new ErroApi(400, 'Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Danilo).')
+    // exemplo de pasta que sumiu do PC (rascunho do Estúdio com caminho apagado)
+    if (/sumiu|apagad/i.test(c)) throw new ErroApi(400, `Não encontrei no PC: ${c}`)
     return videosDaPasta(c)
   }
   if (rota === '/api/miniatura_video') return null   // sem imagens no modo de demonstração (miniatura_url é null)
@@ -1042,6 +1082,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     else Object.assign(referencias[i], corpo as object)
     return null
   }
+  const rc = responderClimaMock(rota, params)
+  if (rc !== undefined) return rc
   const rm = await responderMemesMock(metodo, rota, corpo)
   if (rm !== undefined) return rm
   throw new ErroApi(404, `Rota de exemplo não existe: ${metodo} ${rota}`)
@@ -1171,4 +1213,83 @@ export function respostaUploadMock(rota: string, arquivo: File, campos?: Record<
     return { avatar_url: url }
   }
   return { caminho: `D:\\CortesApp\\dados\\uploads\\${arquivo.name}`, nome: arquivo.name, tamanho: arquivo.size }
+}
+
+// ------------------------------------------------------------------ previsão do tempo (exemplo): chuva forte às 17–19 h de hoje
+const CIDADES_EXEMPLO: CidadeClima[] = [
+  { nome: 'Campinas', admin1: 'São Paulo', latitude: -22.9056, longitude: -47.0608, timezone: 'America/Sao_Paulo', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Campina Grande', admin1: 'Paraíba', latitude: -7.2306, longitude: -35.8811, timezone: 'America/Fortaleza', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Campinas do Sul', admin1: 'Rio Grande do Sul', latitude: -27.7172, longitude: -52.6247, timezone: 'America/Sao_Paulo', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Campinas do Piauí', admin1: 'Piauí', latitude: -7.6589, longitude: -41.8775, timezone: 'America/Fortaleza', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Campina Grande do Sul', admin1: 'Paraná', latitude: -25.3044, longitude: -49.055, timezone: 'America/Sao_Paulo', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Campinas', admin1: 'Galiza', latitude: 42.53, longitude: -8.22, timezone: 'Europe/Madrid', pais: 'Espanha', pais_codigo: 'ES' },
+  { nome: 'São Paulo', admin1: 'São Paulo', latitude: -23.5475, longitude: -46.6361, timezone: 'America/Sao_Paulo', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'São José dos Campos', admin1: 'São Paulo', latitude: -23.1794, longitude: -45.8869, timezone: 'America/Sao_Paulo', pais: 'Brasil', pais_codigo: 'BR' },
+  { nome: 'Manaus', admin1: 'Amazonas', latitude: -3.1019, longitude: -60.025, timezone: 'America/Manaus', pais: 'Brasil', pais_codigo: 'BR' },
+]
+const DESCRICAO_WMO: Record<number, string> = { 1: 'Poucas nuvens', 2: 'Parcialmente nublado', 3: 'Nublado', 51: 'Garoa fraca', 61: 'Chuva fraca', 63: 'Chuva moderada', 65: 'Chuva forte', 95: 'Trovoada' }
+const semAcento = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+
+function dataNoFuso(epochMs: number, tz: string): { data: string; hora: number } {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' })
+    .formatToParts(new Date(epochMs)).map((x) => [x.type, x.value]))
+  return { data: `${p.year}-${p.month}-${p.day}`, hora: Number(p.hour) }
+}
+
+function climaExemplo(): Clima {
+  const cid = config.cidade_clima!
+  const tz = cid.timezone || 'America/Sao_Paulo'
+  const agora = Date.now()
+  const { data: hoje, hora } = dataNoFuso(agora, tz)
+  const amanha = dataNoFuso(agora + 24 * H * 1000, tz).data
+  const aleatorio = rng(7)
+  // [chance %, mm, código WMO] das horas com chuva
+  const chuva: Record<string, [number, number, number]> = {
+    'hoje-16': [35, 0, 3], 'hoje-17': [85, 4.2, 65], 'hoje-18': [90, 6.1, 95], 'hoje-19': [45, 0.3, 61],
+    'amanha-6': [70, 1.6, 63], 'amanha-7': [65, 1.1, 63], 'amanha-8': [40, 0.2, 51],
+  }
+  const icones: Record<number, [IconeClima, IconeClima]> = { 1: ['sol', 'lua'], 2: ['sol-nuvem', 'lua-nuvem'], 3: ['nuvem', 'nuvem'], 51: ['garoa', 'garoa'], 61: ['chuva', 'chuva'], 63: ['chuva', 'chuva'], 65: ['chuva-forte', 'chuva-forte'], 95: ['trovoada', 'trovoada'] }
+  const horas: HoraClima[] = []
+  for (const [dia, data] of [['hoje', hoje], ['amanha', amanha]] as const) {
+    for (let h = 0; h < 24; h++) {
+      const [chance, mm, codigo] = chuva[`${dia}-${h}`] ?? [Math.round(aleatorio() * 15), 0, h >= 10 && h <= 15 ? 1 : 2]
+      const temp = 22 + 7 * Math.sin(((h - 9) / 24) * 2 * Math.PI) - (dia === 'amanha' ? 1.5 : 0) - (chance >= 60 ? 3 : 0)
+      horas.push({ data, dia, hora: h, temperatura: Math.round(temp * 10) / 10, chance, mm, codigo, icone: icones[codigo]?.[h >= 6 && h < 18 ? 0 : 1] ?? 'nuvem' })
+    }
+  }
+  const dSem = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+  const base = new Date(`${hoje}T12:00:00Z`)
+  const prev: [number, number, number, number, number, IconeClima, string][] = [
+    [95, 30, 19, 90, 10.6, 'trovoada', 'Trovoada'], [63, 27, 18, 75, 2.9, 'chuva', 'Chuva moderada'], [2, 30, 19, 10, 0, 'sol-nuvem', 'Parcialmente nublado'],
+    [3, 28, 19, 20, 0.2, 'nuvem', 'Nublado'], [80, 26, 17, 65, 5.5, 'chuva', 'Pancadas de chuva fracas'], [0, 31, 20, 0, 0, 'sol', 'Céu limpo'], [1, 31, 20, 5, 0, 'sol', 'Poucas nuvens'],
+  ]
+  const dias = prev.map(([codigo, max, min, chance, mm, icone, descricao], i) => {
+    const d = new Date(base.getTime() + i * 24 * H * 1000)
+    return { data: d.toISOString().slice(0, 10), dia_semana: dSem[d.getUTCDay()], max, min, chance, mm, codigo, icone, descricao }
+  })
+  const agoraH = horas.find((x) => x.dia === 'hoje' && x.hora === hora)!
+  const deDia = hora >= 6 && hora < 18
+  const velho = modoClima === 'velho'
+  return {
+    cidade: { nome: cid.nome, admin1: cid.admin1 }, timezone: tz, utc_offset: tz === 'America/Manaus' ? -14400 : -10800,
+    atualizado_em: Math.floor(agora / 1000 - (velho ? 5 * H + 1260 : 12 * 60)), desatualizado: velho,
+    atual: { temperatura: agoraH.temperatura ?? 24, codigo: agoraH.codigo, descricao: DESCRICAO_WMO[agoraH.codigo ?? 3] ?? 'Nublado',
+      icone: agoraH.icone, mm: agoraH.mm, de_dia: deDia },
+    horas, dias, fonte: 'Open-Meteo',
+  }
+}
+
+function responderClimaMock(rota: string, params: URLSearchParams): unknown {
+  if (rota === '/api/clima') {
+    if (!config.cidade_clima) return { cidade: null, timezone: 'America/Sao_Paulo', utc_offset: -10800, atualizado_em: null, desatualizado: false, atual: null, horas: [], dias: [] }
+    if (modoClima === 'erro') throw new ErroApi(503, `Sem internet agora e ainda não há previsão guardada para ${config.cidade_clima.nome}. O app tenta de novo sozinho daqui a pouco.`)
+    return climaExemplo()
+  }
+  if (rota === '/api/clima/cidades') {
+    const t = semAcento((params.get('q') || '').trim())
+    if (t.length < 2) return []
+    if (modoClima === 'erro') throw new ErroApi(503, 'Sem internet agora: não deu para buscar as cidades. Tente de novo daqui a pouco.')
+    return structuredClone(CIDADES_EXEMPLO.filter((c) => semAcento(c.nome).includes(t)).slice(0, 8))
+  }
+  return undefined
 }

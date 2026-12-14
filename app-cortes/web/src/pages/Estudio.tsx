@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
-  Layers, Loader2, MonitorPlay, Plus, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+  AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, Download as IconeDownload, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
+  History, Layers, Loader2, MonitorPlay, Plus, RotateCcw, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { api } from '../api/client'
-import type { AcessoClaude, Avaliador, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
+import { ErroApi, api } from '../api/client'
+import type { AcessoClaude, Avaliador, Config, Download, Enquadramento, Formato, Modo, ModeloWhisper, Qualidade } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { BotaoEntrarClaude, OPCOES_ACESSO, situacaoClaude } from '../components/AcessoClaude'
 import { partesModelo, textoCusto } from '../components/CustoIA'
@@ -15,8 +15,10 @@ import { OrdemVideos } from '../components/OrdemVideos'
 import type { VideoOrdem } from '../components/OrdemVideos'
 import { PreviaCelular, aparenciaDaPrevia } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
-import { bytes, cx, plural } from '../lib/formato'
+import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interruptor, Modal, Pagina, Segmentado, Selecao, Selo, useConfirmar } from '../components/ui'
+import { Miniatura } from '../components/Midia'
+import { bytes, cx, mmss, nomeLote, plural, relativo } from '../lib/formato'
+import { paraOEstudio } from './Baixar'
 import { useDados } from '../lib/hooks'
 import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
@@ -36,7 +38,57 @@ interface Fonte {
   nVideos?: number
   /** Duração em segundos, quando dá para saber (arquivo enviado; pasta se o motor informar). */
   duracao?: number
+  /** A pasta ou o arquivo não existe mais no PC (apagado ou mudou de lugar). */
+  naoEncontrado?: boolean
 }
+
+// ------------------------------------------------------------------ rascunho (lembra a escolha ao trocar de tela)
+const CHAVE_RASCUNHO = 'estudio:rascunho:v1'
+/** Valores das Configurações vistos quando o rascunho foi guardado: se a pessoa mudar lá, vale o novo padrão. */
+type BaseConfig = Pick<Config, 'cortes_por_lote' | 'whisper_modelo' | 'desfocar_padrao' | 'acesso_claude'>
+interface Rascunho {
+  v: 1
+  canal: string
+  passo: number
+  modo: Modo
+  formatoEdicao: Formato
+  fontes: Fonte[]
+  textoLinks: string
+  pasta: string
+  layout: Enquadramento
+  duracao: number | null
+  quantidade: number
+  qualidade: Qualidade
+  acesso: AcessoClaude
+  whisper: ModeloWhisper
+  refsEscolhidas: string[] | null
+  desfocar: boolean
+  nome: string
+  videos: VideoOrdem[]
+  outrasAbertas: boolean | null
+  cfgBase?: BaseConfig
+}
+
+function lerRascunho(): Rascunho | null {
+  try {
+    const t = sessionStorage.getItem(CHAVE_RASCUNHO)
+    if (!t) return null
+    const r = JSON.parse(t) as Rascunho
+    if (!r || r.v !== 1 || !Array.isArray(r.fontes) || !Array.isArray(r.videos)) return null
+    return r
+  } catch {
+    return null
+  }
+}
+function gravarRascunho(r: Rascunho | null) {
+  try {
+    if (r) sessionStorage.setItem(CHAVE_RASCUNHO, JSON.stringify(r))
+    else sessionStorage.removeItem(CHAVE_RASCUNHO)
+  } catch { /* sem armazenamento (janela privada, cota): a página funciona sem */ }
+}
+/** Há algo escolhido que valeria a pena lembrar (e "Começar do zero" faz sentido)? */
+const temEscolha = (r: Pick<Rascunho, 'fontes' | 'textoLinks' | 'pasta' | 'nome'>) =>
+  r.fontes.length > 0 || !!r.textoLinks.trim() || !!r.pasta.trim() || !!r.nome.trim()
 
 /** Lê a duração de um arquivo de vídeo no navegador (sem enviar nada). */
 function duracaoDoArquivo(arq: File): Promise<number | undefined> {
@@ -118,42 +170,157 @@ function AvisoQualidade({ cortes }: { cortes?: boolean }) {
   )
 }
 
+/** Janela "Adicionar downloads recentes": os downloads concluídos, com caixas de seleção. */
+function JanelaDownloads({ fechar, adicionar, jaNoEstudio }: {
+  fechar: () => void
+  adicionar: (itens: { arquivos: string[]; pasta?: string }[]) => void
+  /** caminhos (normalizados) que já estão no Estúdio */
+  jaNoEstudio: Set<string>
+}) {
+  const { dados, erro, carregando, recarregar } = useDados(api.downloads)
+  const { dados: lotes } = useDados(() => api.lotes().catch(() => []))
+  const prontos = useMemo(() => (dados ?? [])
+    .filter((d) => d.estado === 'pronto' && (d.arquivos?.length || d.arquivo))
+    .sort((a, b) => b.criado - a.criado), [dados])
+  const [marcados, setMarcados] = useState<Set<string> | null>(null)
+  const arquivosDe = (d: Download) => paraOEstudio(d).arquivos
+  const jaEsta = (d: Download) => arquivosDe(d).every((a) => jaNoEstudio.has(normal(a)))
+  // padrão: marcados os que ainda não viraram lote e não estão no Estúdio
+  useEffect(() => {
+    if (dados && marcados === null) setMarcados(new Set(prontos.filter((d) => !d.lote && !jaEsta(d)).map((d) => d.id)))
+  }, [dados]) // eslint-disable-line react-hooks/exhaustive-deps
+  const escolhidos = prontos.filter((d) => marcados?.has(d.id))
+  const nVideos = escolhidos.reduce((t, d) => t + arquivosDe(d).length, 0)
+  const tamanhos = escolhidos.map((d) => d.tamanho ?? d.bytes_total)
+  const tamTotal = tamanhos.length && tamanhos.every((t) => t != null) ? tamanhos.reduce<number>((t, x) => t + (x ?? 0), 0) : null
+  const nomeDoLote = (id: string) => {
+    const l = lotes?.find((x) => x.id === id)
+    return l ? nomeLote(l) : 'outro lote'
+  }
+  const alternar = (id: string) => setMarcados((s) => {
+    const n = new Set(s ?? [])
+    if (n.has(id)) n.delete(id)
+    else n.add(id)
+    return n
+  })
+
+  return (
+    <Modal aberto fechar={fechar} titulo="Adicionar downloads recentes" largura="max-w-[620px]" semPadding>
+      <div className="p-5">
+        {!dados ? (
+          erro && !carregando
+            ? <ErroCarregar titulo="Não consegui carregar os downloads" erro={erro} tentar={recarregar} />
+            : <div className="space-y-2" aria-label="Carregando os downloads"><Esqueleto className="h-14" /><Esqueleto className="h-14" /><Esqueleto className="h-14" /></div>
+        ) : prontos.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-linha2 px-6 py-10 text-center">
+            <IconeDownload className="mx-auto h-6 w-6 text-texto3" />
+            <p className="mt-3 text-[15px] font-semibold">Nenhum download ainda</p>
+            <p className="mt-1 text-[13px] text-texto2">Os vídeos que você baixar em <Link to="/baixar" className="text-primario-claro hover:underline">Baixar mídia</Link> aparecem aqui.</p>
+          </div>
+        ) : (
+          <>
+            <p className="mb-3 text-[13px] text-texto2">Os mais novos primeiro. Os que já viraram lote ficam desmarcados.</p>
+            <ul className="max-h-[min(52vh,440px)] divide-y divide-linha overflow-auto rounded-xl border border-linha">
+              {prontos.map((d) => {
+                const Pl = PLATAFORMA[d.plataforma] ?? PLATAFORMA.outro
+                const n = arquivosDe(d).length
+                const tam = d.tamanho ?? (n > 1 ? d.bytes_total : undefined)
+                const info = [n > 1 ? `${n} vídeos` : d.duracao != null ? mmss(d.duracao) : null, tam ? bytes(tam) : null, relativo(d.criado)].filter(Boolean).join(' · ')
+                const ativo = !!marcados?.has(d.id)
+                return (
+                  <li key={d.id}>
+                    <label className={cx('flex cursor-pointer items-center gap-3 px-3.5 py-2.5 transition-colors', ativo ? 'bg-primario-fundo/60' : 'hover:bg-painel2/60')}>
+                      <input type="checkbox" checked={ativo} onChange={() => alternar(d.id)} className="h-4 w-4 shrink-0 accent-[rgb(var(--primario))]"
+                        aria-label={`Adicionar ${d.titulo}`} />
+                      <span className="relative h-[42px] w-[74px] shrink-0 overflow-hidden rounded-md bg-painel2"><Miniatura src={d.miniatura_url} className="h-full w-full" /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[14px] font-medium" title={d.titulo}>{d.titulo}</span>
+                        <span className="num mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
+                          <Pl.icone className="h-3.5 w-3.5 shrink-0" style={{ color: Pl.cor }} /><span className="truncate">{info}</span>
+                        </span>
+                      </span>
+                      {jaEsta(d) ? <Selo cor="verde" icone={Check}>Já está no Estúdio</Selo>
+                        : d.lote ? <Selo icone={Layers} titulo={`Este download já foi usado no lote “${nomeDoLote(d.lote)}”`} className="max-w-[200px]"><span className="truncate">Já usado: {nomeDoLote(d.lote)}</span></Selo> : null}
+                    </label>
+                  </li>
+                )
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3 border-t border-linha px-5 py-3.5">
+        <span className="text-[12px] text-texto3">{prontos.length > 0 && 'Você escolhe a ordem na lista do Estúdio.'}</span>
+        <span className="flex gap-2">
+          <Botao variante="fantasma" onClick={fechar}>Cancelar</Botao>
+          <Botao variante="primario" icone={Plus} disabled={!escolhidos.length}
+            onClick={() => { adicionar(escolhidos.map(paraOEstudio)); fechar() }}>
+            {escolhidos.length ? `Adicionar ${plural(nVideos, 'vídeo', 'vídeos')}${tamTotal ? ` · ${bytes(tamTotal)}` : ''}` : 'Adicionar'}
+          </Botao>
+        </span>
+      </div>
+    </Modal>
+  )
+}
+
 export default function Estudio() {
+  // "Começar do zero" remonta a tela inteira (estado limpo, padrões das Configurações de novo)
+  const [vez, setVez] = useState(0)
+  return <EstudioTela key={vez} recomecar={() => setVez((v) => v + 1)} />
+}
+
+function EstudioTela({ recomecar }: { recomecar: () => void }) {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Estúdio' }])
   const nav = useNavigate()
   const toast = useToast()
+  const confirmar = useConfirmar()
+  // rascunho desta aba (sessionStorage): volta a escolha ao sair e voltar para o Estúdio
+  const [inicial] = useState(lerRascunho)
+  const [continuando] = useState(() => !!inicial && temEscolha(inicial))
   const [busca] = useSearchParams()
   const local = useLocation()
   const { dados: config } = useDados(api.config)
   const { dados: aparencia, erro: erroAparencia, recarregar: recarregarAparencia } = useDados(api.aparencia)
   const { sistema } = useApp()
   const canais = useCanais()
-  const [canalEscolhido, setCanal] = useState<string | null>(null)
+  const [canalEscolhido, setCanal] = useState<string | null>(inicial?.canal || null)
   const canal = canalEscolhido ?? canais.dados?.padrao ?? ''
+  // canal lembrado que não existe mais: volta para o padrão
+  useEffect(() => {
+    if (canalEscolhido && canais.dados && !canais.dados.canais.some((c) => c.id === canalEscolhido)) setCanal(null)
+  }, [canais.dados, canalEscolhido])
   // só as referências DESTE canal (as do Danilo nunca entram nos cortes de outro criador)
   const { dados: refs } = useDados(() => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal])
 
-  const [passo, setPasso] = useState(0)
+  const [passo, setPasso] = useState(() => (inicial?.fontes.some((f) => f.estado === 'pronto') ? Math.min(2, Math.max(0, inicial.passo | 0)) : 0))
   // ao trocar de passo, volta ao topo da área de conteúdo (senão o passo novo abre no meio da página)
   const primeiroPasso = useRef(true)
   useEffect(() => {
     if (primeiroPasso.current) { primeiroPasso.current = false; return }
     document.getElementById('conteudo')?.scrollTo({ top: 0, behavior: 'smooth' })
   }, [passo])
-  const [modo, setModo] = useState<Modo>('cortes')
-  const [formatoEdicao, setFormatoEdicao] = useState<Formato>('horizontal')
-  const [fontes, setFontes] = useState<Fonte[]>([])
-  const [textoLinks, setTextoLinks] = useState('')
-  const [pasta, setPasta] = useState('')
-  const [layout, setLayout] = useState<Enquadramento>('auto')
-  const [duracao, setDuracao] = useState<number | null>(null)
-  const [quantidade, setQuantidade] = useState(5)
-  const [qualidade, setQualidade] = useState<Qualidade>('1080p')
-  useEffect(() => { setQualidade(modo === 'edicao' ? '1440p' : '1080p') }, [modo])
-  const [acesso, setAcesso] = useState<AcessoClaude>('assinatura')
-  const [whisper, setWhisper] = useState<ModeloWhisper>('large-v3-turbo')
-  const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(null)
-  const [desfocar, setDesfocar] = useState(false)
+  const [modo, setModo] = useState<Modo>(inicial?.modo ?? 'cortes')
+  const [formatoEdicao, setFormatoEdicao] = useState<Formato>(inicial?.formatoEdicao ?? 'horizontal')
+  const [fontes, setFontes] = useState<Fonte[]>(() => inicial?.fontes ?? [])
+  const fontesRef = useRef(fontes)
+  fontesRef.current = fontes
+  const [textoLinks, setTextoLinks] = useState(inicial?.textoLinks ?? '')
+  const [pasta, setPasta] = useState(inicial?.pasta ?? '')
+  const [layout, setLayout] = useState<Enquadramento>(inicial?.layout ?? 'auto')
+  const [duracao, setDuracao] = useState<number | null>(inicial?.duracao ?? null)
+  const [quantidade, setQuantidade] = useState(inicial?.quantidade ?? 5)
+  const [qualidade, setQualidade] = useState<Qualidade>(inicial?.qualidade ?? '1080p')
+  // trocar o modo muda a qualidade padrão (só quando a pessoa troca; o rascunho volta como estava)
+  const modoAntes = useRef(modo)
+  useEffect(() => {
+    if (modoAntes.current === modo) return
+    modoAntes.current = modo
+    setQualidade(modo === 'edicao' ? '1440p' : '1080p')
+  }, [modo])
+  const [acesso, setAcesso] = useState<AcessoClaude>(inicial?.acesso ?? 'assinatura')
+  const [whisper, setWhisper] = useState<ModeloWhisper>(inicial?.whisper ?? 'large-v3-turbo')
+  const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
+  const [desfocar, setDesfocar] = useState(inicial?.desfocar ?? false)
   // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
   const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
   const [previaAberta, setPreviaAberta] = useState(false)
@@ -163,48 +330,117 @@ export default function Estudio() {
     m.addEventListener('change', f)
     return () => m.removeEventListener('change', f)
   }, [])
-  const [nome, setNome] = useState('')
+  const [nome, setNome] = useState(inicial?.nome ?? '')
   const [enviando, setEnviando] = useState(false)
   const [arrastando, setArrastando] = useState(false)
   const contaArraste = useRef(0)
   const [escolhendoPasta, setEscolhendoPasta] = useState(false)
   const [destaque, setDestaque] = useState<string | null>(null)
-  const [outrasAbertas, setOutrasAbertas] = useState<boolean | null>(null)
+  const [outrasAbertas, setOutrasAbertas] = useState<boolean | null>(inicial?.outrasAbertas ?? null)
+  const [janelaDownloads, setJanelaDownloads] = useState(false)
   const inputArquivo = useRef<HTMLInputElement>(null)
   // lista "Vídeos e ordem": os vídeos de cada pasta/arquivo do PC, marcados e na ordem em que entram no lote
-  const [videos, setVideos] = useState<VideoOrdem[]>([])
+  const [videos, setVideos] = useState<VideoOrdem[]>(() => inicial?.videos ?? [])
   const [listas, setListas] = useState<Record<string, 'carregando' | 'pronto' | 'erro'>>({})
   const pedidos = useRef(new Set<string>())
+  /** Pastas/arquivos que vieram do rascunho: na primeira leitura, confere se ainda existem e tira da lista o que sumiu. */
+  const revalidar = useRef(new Set((inicial?.fontes ?? []).filter((f) => f.tipo !== 'link' && f.estado === 'pronto').map((f) => f.chave)))
   /** Vindo de "Baixar mídia" com a pasta: marca só os arquivos daquele download (os outros aparecem desmarcados). */
   const marcarSo = useRef<Record<string, Set<string>>>({})
   const avaliador: Avaliador = acesso === 'offline' ? 'heuristica' : 'claude'
   const situacao = situacaoClaude(acesso, sistema?.claude ? { ...sistema.claude, tem_chave: config?.tem_chave ?? sistema.claude.tem_chave } : undefined)
 
-  // valores padrão vindos das configurações
+  // valores padrão vindos das configurações (com rascunho: só o que mudou lá desde então)
   useEffect(() => {
     if (!config) return
-    setQuantidade(config.cortes_por_lote)
-    setWhisper(config.whisper_modelo)
-    setDesfocar(config.desfocar_padrao)
-    setAcesso(config.acesso_claude ?? 'assinatura')
-  }, [config])
+    const base = inicial?.cfgBase
+    const mudou = <K extends keyof BaseConfig>(k: K) => !inicial || !base || base[k] !== config[k]
+    if (mudou('cortes_por_lote')) setQuantidade(config.cortes_por_lote)
+    if (mudou('whisper_modelo')) setWhisper(config.whisper_modelo)
+    if (mudou('desfocar_padrao')) setDesfocar(config.desfocar_padrao)
+    if (mudou('acesso_claude')) setAcesso(config.acesso_claude ?? 'assinatura')
+  }, [config]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia && (!r.canal || r.canal === canal)).map((r) => r.id))
   }, [refs, refsEscolhidas]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setRefsEscolhidas(null) }, [canal])
-
-  // vídeos vindos de "Baixar mídia": a pasta de onde vieram (e quais marcar) ou a lista de arquivos (?arquivo= ou state)
+  // trocou de canal: as referências escolhidas voltam às do canal novo
+  const canalAntes = useRef(canal)
   useEffect(() => {
-    const st = local.state as { arquivo?: string; arquivos?: string[]; pasta?: string; modo?: Modo } | null
+    if (canalAntes.current === canal) return
+    canalAntes.current = canal
+    setRefsEscolhidas(null)
+  }, [canal])
+
+  // guarda o rascunho a cada mudança (com uma pequena espera) e ao sair da tela
+  const limpo = useRef(false)
+  const rascunho = useRef<Rascunho | null>(null)
+  const algoEscolhido = temEscolha({ fontes, textoLinks, pasta, nome })
+  useEffect(() => {
+    const guardar = fontes
+      .filter((f) => f.estado === 'pronto' || (f.naoEncontrado && f.caminho))   // envio em andamento ou com erro não volta
+      .map(({ cancelar, progresso, ...f }) => (void cancelar, void progresso, f))
+    const cfgBase: BaseConfig | undefined = config
+      ? { cortes_por_lote: config.cortes_por_lote, whisper_modelo: config.whisper_modelo, desfocar_padrao: config.desfocar_padrao, acesso_claude: config.acesso_claude }
+      : inicial?.cfgBase
+    rascunho.current = {
+      v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper,
+      refsEscolhidas, desfocar, nome, videos, outrasAbertas, cfgBase,
+    }
+    const t = setTimeout(() => { if (!limpo.current) gravarRascunho(rascunho.current) }, 250)
+    return () => clearTimeout(t)
+  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { if (!limpo.current && rascunho.current) gravarRascunho(rascunho.current) }, [])
+
+  async function comecarDoZero() {
+    if (fontes.length && !(await confirmar({
+      titulo: 'Começar do zero?',
+      texto: 'Os vídeos escolhidos saem da lista e as opções voltam ao padrão. Nada é apagado do seu PC.',
+      confirmar: 'Começar do zero',
+    }))) return
+    fontes.forEach((f) => f.cancelar?.())
+    limpo.current = true
+    gravarRascunho(null)
+    recomecar()
+  }
+
+  /** Acrescenta downloads (ou vídeos de um lote) às origens, sem tirar o que já estava escolhido.
+   *  Com a pasta: lista a pasta inteira e deixa marcados só os arquivos que vieram (os outros aparecem desmarcados). */
+  function acrescentarDownloads(itens: { arquivos: string[]; pasta?: string }[]) {
+    const porPasta = new Map<string, string[]>()
+    for (const it of itens) {
+      const arquivos = it.arquivos.filter(Boolean)
+      if (it.pasta?.trim()) porPasta.set(it.pasta.trim(), [...(porPasta.get(it.pasta.trim()) ?? []), ...arquivos])
+      else arquivos.forEach((a) => adicionarCaminho(a))
+    }
+    for (const [p, arquivos] of porPasta) {
+      const chave = `p:${p}`
+      if (arquivos.length) marcarSo.current[chave] = new Set([...(marcarSo.current[chave] ?? []), ...arquivos.map(normal)])
+      if (fontesRef.current.some((f) => f.chave === chave)) {
+        // a pasta já estava na lista: lê de novo para trazer os arquivos novos e marcar os que vieram
+        pedidos.current.delete(chave)
+        setFontes((l) => [...l])
+        realcar(chave)
+      } else adicionarCaminho(p)
+    }
+  }
+
+  // vídeos vindos de "Baixar mídia" (ou de "Juntar outro vídeo" no lote): acrescenta ao que já estava escolhido
+  useEffect(() => {
+    const st = local.state as { arquivo?: string; arquivos?: string[]; pasta?: string; modo?: Modo; canal?: string } | null
     const arquivos = (st?.arquivos ?? []).filter(Boolean)
     const um = st?.arquivo || busca.get('arquivo')
-    if (st?.pasta) {
-      if (arquivos.length) marcarSo.current[`p:${st.pasta.trim()}`] = new Set(arquivos.map(normal))
-      adicionarCaminho(st.pasta)
-    } else if (arquivos.length) arquivos.forEach((a) => adicionarCaminho(a))
+    if (st?.pasta || arquivos.length) acrescentarDownloads([{ arquivos, pasta: st?.pasta }])
     else if (um) adicionarCaminho(um)
     const m = st?.modo || (busca.get('modo') as Modo | null)
     if (m === 'edicao' || m === 'cortes') setModo(m)
+    if (st?.canal) setCanal(st.canal)
+    // já usado: tira da URL/histórico para não acrescentar de novo ao recarregar a página
+    if (st || busca.has('arquivo') || busca.has('modo')) {
+      const resto = new URLSearchParams(busca)
+      resto.delete('arquivo')
+      resto.delete('modo')
+      nav({ pathname: local.pathname, search: resto.toString() ? `?${resto}` : '' }, { replace: true, state: null })
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -218,10 +454,16 @@ export default function Estudio() {
       api.pastaVideos(f.caminho).then((itens) => {
         if (!pedidos.current.has(chave)) return   // tirada da lista enquanto lia
         const so = marcarSo.current[chave]
+        delete marcarSo.current[chave]
         const usarSo = !!so && itens.some((i) => so.has(normal(i.caminho)))
+        const conferir = revalidar.current.delete(chave)
         setVideos((v) => {
-          const ja = new Set(v.map((x) => normal(x.caminho)))
-          return [...v, ...itens.filter((i) => !ja.has(normal(i.caminho)))
+          const achados = new Set(itens.map((i) => normal(i.caminho)))
+          // rascunho: o que não está mais na pasta sai da lista; o resto mantém a marcação e a ordem
+          let base = conferir ? v.filter((x) => x.origem !== chave || achados.has(normal(x.caminho))) : v
+          if (usarSo) base = base.map((x) => (so!.has(normal(x.caminho)) && !x.marcado ? { ...x, marcado: true } : x))
+          const ja = new Set(base.map((x) => normal(x.caminho)))
+          return [...base, ...itens.filter((i) => !ja.has(normal(i.caminho)))
             .map((i) => ({ ...i, origem: chave, marcado: usarSo ? so!.has(normal(i.caminho)) : true }))]
         })
         setListas((l) => ({ ...l, [chave]: 'pronto' }))
@@ -235,7 +477,18 @@ export default function Estudio() {
         }
       }).catch((e) => {
         if (!pedidos.current.has(chave)) return
+        revalidar.current.delete(chave)
+        delete marcarSo.current[chave]
         setListas((l) => ({ ...l, [chave]: 'erro' }))
+        // a mesma conferência de quando se adiciona um caminho: não existe mais no PC
+        if (e instanceof ErroApi && e.status >= 400 && e.status < 500 && /n[ãa]o encontrei/i.test(e.message)) {
+          setVideos((v) => v.filter((x) => x.origem !== chave))
+          setFontes((l) => l.map((x) => (x.chave === chave ? {
+            ...x, estado: 'erro', naoEncontrado: true,
+            erro: `${x.caminho ?? x.rotulo}: foi apagado ou mudou de lugar. Tire da lista ou adicione de novo.`,
+          } : x)))
+          return
+        }
         setFontes((l) => l.map((x) => (x.chave === chave ? { ...x, detalhe: `Não consegui listar os vídeos (${e.message}). Ela entra inteira, em ordem pelo nome.` } : x)))
       })
     }
@@ -394,6 +647,9 @@ export default function Estudio() {
           ...(usarLista ? { ordem_manual: true } : {}),
         },
       })
+      // lote criado: o rascunho já cumpriu o papel
+      limpo.current = true
+      gravarRascunho(null)
       nav(`/lotes/${encodeURIComponent(id)}`)
     } catch (e) {
       toast.erro(e)
@@ -412,7 +668,17 @@ export default function Estudio() {
     : `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
 
   return (
-    <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada).">
+    <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada)."
+      acoes={(continuando || algoEscolhido) && (
+        <>
+          {continuando && <span className="flex items-center gap-1.5 text-[13px] text-texto3" role="status"><History className="h-3.5 w-3.5" />Continuando de onde você parou</span>}
+          {algoEscolhido && <Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={comecarDoZero} title="Tira os vídeos escolhidos e volta as opções ao padrão">Começar do zero</Botao>}
+        </>
+      )}>
+      {janelaDownloads && (
+        <JanelaDownloads fechar={() => setJanelaDownloads(false)} adicionar={acrescentarDownloads}
+          jaNoEstudio={new Set([...videos.map((v) => normal(v.caminho)), ...fontes.filter((f) => f.caminho).map((f) => normal(f.caminho!))])} />
+      )}
       {/* passos */}
       <ol className="mb-6 grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,.8fr)] gap-2" aria-label="Passos">
         {PASSOS.map((p, i) => {
@@ -483,7 +749,9 @@ export default function Estudio() {
                   {temPasta
                     ? <Botao variante="secundario" tam="lg" icone={FolderPlus} carregando={escolhendoPasta} onClick={escolherPasta}>Adicionar outra pasta</Botao>
                     : <Botao variante="secundario" tam="lg" icone={FolderOpen} carregando={escolhendoPasta} onClick={escolherPasta}>Escolher pasta…</Botao>}
-                  <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">Para a GoPro ou o celular ligado no PC. A janela abre na última pasta usada.</p>
+                  <Botao variante="secundario" tam="lg" icone={IconeDownload} onClick={() => setJanelaDownloads(true)}
+                    title="Escolha entre os vídeos que você baixou em Baixar mídia">Adicionar downloads recentes</Botao>
+                  <p className="min-w-[220px] flex-1 text-[13px] leading-5 text-texto2">Pasta: para a GoPro ou o celular ligado no PC (a janela abre na última usada). Downloads: o que você baixou em Baixar mídia.</p>
                 </div>
                 <p className="mt-2.5 text-[12px] leading-[18px] text-texto3">O app junta sozinho as partes de uma mesma gravação (GH01…, GH02…). Se a pasta for o cartão de memória, os vídeos são copiados para o disco do app e você é avisado quando puder tirar o cartão.</p>
 
@@ -570,6 +838,7 @@ export default function Estudio() {
                             )}
                           </div>
                           {f.estado === 'pronto' && <Check className="h-4 w-4 text-sucesso" />}
+                          {f.naoEncontrado && <Selo cor="vermelho">Não encontrado</Selo>}
                           {f.estado === 'enviando' && <Loader2 className="h-4 w-4 animate-spin text-primario-claro" />}
                           <button onClick={() => tirar(f)} aria-label={`Tirar ${f.rotulo}`} title={f.estado === 'enviando' ? 'Cancelar envio' : 'Tirar da lista'}
                             className="rounded-md p-1 text-texto3 hover:bg-painel3 hover:text-texto">

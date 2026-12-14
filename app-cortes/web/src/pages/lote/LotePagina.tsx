@@ -13,7 +13,7 @@ import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
 import { useDados } from '../../lib/hooks'
 import { AvisoCartao, PainelErro, PainelProgresso } from './Progresso'
-import { Prontos, ProntosChegando, ordemDePostagem } from './Prontos'
+import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem } from './Prontos'
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
@@ -41,6 +41,8 @@ export default function LotePagina() {
   const [tentando, setTentando] = useState(false)
   const [gerando, setGerando] = useState(false)
   const [ajustar, setAjustar] = useState(false)
+  /** id do corte que está sendo gerado de novo sozinho ("Tentar de novo só este corte") */
+  const [tentandoUm, setTentandoUm] = useState<string | null>(null)
   useTrilha([{ rotulo: 'Meus lotes', para: '/lotes' }, { rotulo: lote ? nomeLote(lote) : carregando ? '…' : 'Lote' }])
 
   // Aviso quando a renderização termina com a página aberta.
@@ -70,6 +72,25 @@ export default function LotePagina() {
     } finally {
       setGerando(false)
     }
+  }
+
+  /** Gera de novo só um corte que falhou (os prontos continuam como estão: sem a pergunta de substituir). */
+  async function tentarUm(item: string) {
+    setTentandoUm(item)
+    try {
+      await api.renderizar(id, [item])
+      toast.ok('Gerando este corte de novo. Dá para acompanhar no topo da tela.')
+      recarregar()
+      atualizarAtividade()
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setTentandoUm(null)
+    }
+  }
+  function abrirAjustes() {
+    setAjustar(true)
+    setTimeout(() => document.getElementById('ajustar-lote')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
   }
 
   async function mudarDia(dia: string) {
@@ -132,6 +153,8 @@ export default function LotePagina() {
   }
 
   const plano = edit.plano
+  // cortes marcados que não saíram na última geração (só depois de terminar: durante a geração eles podem estar sendo refeitos)
+  const falhas = lote.etapa === 'pronto' || lote.etapa === 'erro' ? falhasDeRender(lote) : []
   // logo depois de criar, "videos" ainda vem vazio (são preparados na análise): usa a contagem do motor
   const nVideos = lote.videos.length || lote.n_videos || 0
   const { proximo, pendentes } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
@@ -179,6 +202,18 @@ export default function LotePagina() {
     : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} recarregar={recarregar} gerando={gerando}
         rotuloRender={lote.etapa === 'pronto' ? 'Gerar de novo' : undefined} />)
 
+  const ajustarEGerar = plano && (
+    <div className="mt-8" id="ajustar-lote">
+      <button onClick={() => setAjustar(!ajustar)} aria-expanded={ajustar}
+        className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left text-[14px] font-medium hover:border-linha2">
+        <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', ajustar && 'rotate-180')} />
+        Ajustar e gerar de novo
+        <span className="font-normal text-texto3">· mude ganchos, tempos ou enquadramento</span>
+      </button>
+      {ajustar && <div className="mt-4">{revisao}</div>}
+    </div>
+  )
+
   return (
     <Pagina larga compacta titulo={nomeLote(lote)} descricao={meta} acoes={acoes}>
       {lote.aviso && (
@@ -187,35 +222,33 @@ export default function LotePagina() {
       {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-4" />}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
-      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => reanalisar(false)} tentando={tentando} />}
+      {/* falha só na geração dos vídeos: "Tentar de novo" gera de novo (não refaz a análise, que trocaria as edições) */}
+      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => (falhas.length ? renderizar() : reanalisar(false))} tentando={tentando || gerando} />}
+      {lote.etapa === 'erro' && falhas.length > 0 && (
+        <div className="mx-auto mt-5 max-w-2xl">
+          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} tentando={tentandoUm} aoAjustar={abrirAjustes} />
+          {!lote.originais_apagados && ajustarEGerar}
+        </div>
+      )}
       {lote.etapa === 'revisao' && (plano ? revisao : <Vazio icone={Layers} titulo="Sem sugestões" texto="A análise terminou sem encontrar momentos. Tente analisar de novo ou use outros vídeos." />)}
       {lote.etapa === 'pronto' && (
         <div>
           <Aviso tipo="ok" icone={PartyPopper} className="mb-5"
-            titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}`}
+            titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}${falhas.length ? ` · ${plural(falhas.length, 'não foi gerado', 'não foram gerados')}` : ''}`}
             acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
             {textoPronto}
             {lote.avaliador === 'heuristica' && lote.modo === 'cortes' && (
               <span className="mt-1.5 flex items-center gap-1.5 text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Gerado sem IA: revise os títulos e as descrições antes de postar.</span>
             )}
           </Aviso>
+          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} tentando={tentandoUm} aoAjustar={abrirAjustes} className="mb-3" />
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}
           {lote.originais_apagados ? (
             <p className="mt-8 flex items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] text-texto2">
               <Archive className="h-4 w-4 shrink-0 text-texto3" />{AVISO_ORIGINAIS_APAGADOS} Os vídeos prontos acima continuam aqui; para mudar algo, crie um lote novo com os vídeos.
             </p>
-          ) : plano && (
-            <div className="mt-8">
-              <button onClick={() => setAjustar(!ajustar)} aria-expanded={ajustar}
-                className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-left text-[14px] font-medium hover:border-linha2">
-                <ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', ajustar && 'rotate-180')} />
-                Ajustar e gerar de novo
-                <span className="font-normal text-texto3">· mude ganchos, tempos ou enquadramento</span>
-              </button>
-              {ajustar && <div className="mt-4">{revisao}</div>}
-            </div>
-          )}
+          ) : ajustarEGerar}
         </div>
       )}
     </Pagina>

@@ -43,6 +43,9 @@ PADRAO = {
     "arroba": "@seucanal",
     "marca_dagua": "SEU CANAL",
     "hashtags": "#motoristadeaplicativo #uber #99pop #humor #fyp",
+    # Cidade da previsão do tempo e do relógio da tela Hoje: {nome, admin1, latitude, longitude, timezone}.
+    # SEM padrão de propósito: o repositório é público e uma cidade aqui diria onde o motorista mora.
+    "cidade_clima": None,
     "cor_destaque": "#FFE14D",            # cor da palavra ativa na legenda
     "usar_tela_final": False,              # tela "gostou do corte? curte/segue": opcional, desligada por padrão
     # Edição

@@ -1,14 +1,19 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowRight, CalendarClock, Check, Clock, Download, FolderOpen, HardDrive, History, Layers, Plus, Send, Trash2 } from 'lucide-react'
-import { api } from '../api/client'
-import type { CorteBiblioteca, LoteResumo } from '../api/types'
+import {
+  AlarmClock, AlertTriangle, ArrowRight, CalendarClock, Check, Clock, Cloud, CloudDrizzle, CloudFog, CloudHail, CloudLightning, CloudMoon,
+  CloudRain, CloudRainWind, CloudSnow, CloudSun, Download, Droplet, FolderOpen, HardDrive, History, Layers, MapPin, Moon, Plus, Send, Sun,
+  Trash2, Umbrella, WifiOff,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { api, apiClima } from '../api/client'
+import type { Clima, CorteBiblioteca, HoraClima, IconeClima, LoteResumo } from '../api/types'
 import { useDiscoDoApp, useTrilha } from '../components/Layout'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Selo } from '../components/ui'
+import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo } from '../components/ui'
 import { useApp, useHorarios } from '../lib/contexto'
 import { agoraHHMM, andamento, cx, diaDeEpoch, diaISO, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -17,9 +22,49 @@ import { SeloEtapa } from './lote/LotePagina'
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
 
-function dataPorExtenso(d = new Date()) {
-  const t = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
-  return t[0].toUpperCase() + t.slice(1)
+// ------------------------------------------------------------------ relógio no fuso da cidade da previsão
+const FUSO_PADRAO = 'America/Sao_Paulo'
+const OFFSET_PADRAO = -3 * 3600
+const doisDigitos = (n: number) => String(n).padStart(2, '0')
+
+interface Hora { data: string; hora: number; hhmm: string; extenso: string }
+
+function partes(ms: number, tz: string): Hora {
+  const d = new Date(ms)
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+    .formatToParts(d).map((x) => [x.type, x.value]))
+  const t = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, weekday: 'long', day: 'numeric', month: 'long' }).format(d)
+  const hora = Number(p.hour) % 24
+  return { data: `${p.year}-${p.month}-${p.day}`, hora, hhmm: `${doisDigitos(hora)}:${p.minute}`, extenso: t[0].toUpperCase() + t.slice(1) }
+}
+
+/** Hora "de parede" no fuso da cidade. Fuso que o navegador não conhece: usa o deslocamento do Open-Meteo (ou UTC−3). */
+function horaNoFuso(ms: number, tz: string, offsetS?: number | null): Hora {
+  try {
+    return partes(ms, tz)
+  } catch {
+    return partes(ms + (offsetS ?? OFFSET_PADRAO) * 1000, 'UTC')
+  }
+}
+
+/** "horário de Brasília", "horário do Amazonas"… (ou "UTC−3" se o navegador não souber o nome). */
+function nomeDoFuso(tz: string, offsetS?: number | null): string {
+  try {
+    const n = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, timeZoneName: 'long' }).formatToParts(new Date()).find((x) => x.type === 'timeZoneName')?.value
+    if (n && !/^GMT|^UTC/.test(n)) return n.replace(/^Horário Padrão d/, 'horário d').replace(/^Horário/, 'horário')
+  } catch { /* fuso desconhecido */ }
+  const h = (offsetS ?? OFFSET_PADRAO) / 3600
+  return `UTC${h < 0 ? '−' : '+'}${Math.abs(h)}`
+}
+
+/** Agora, atualizado a cada 30 s. */
+function useAgora(intervalo = 30000) {
+  const [t, setT] = useState(() => Date.now())
+  useEffect(() => {
+    const i = setInterval(() => setT(Date.now()), intervalo)
+    return () => clearInterval(i)
+  }, [intervalo])
+  return t
 }
 
 export default function Hoje() {
@@ -29,6 +74,14 @@ export default function Hoje() {
   const horarios = useHorarios()
   const cortes = useDados(() => api.cortes({ ordem: 'recentes' }), [], 60000)
   const lotes = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
+  // previsão: busca à parte (não segura o resto da tela); sem internet ou sem dados, tenta de novo em 2 min
+  const clima = useDados(apiClima.clima, [], (d) => (!d || d.desatualizado ? 120000 : 600000))
+  const agoraMs = useAgora()
+  const fuso = clima.dados?.timezone || config?.cidade_clima?.timezone || FUSO_PADRAO
+  const offset = clima.dados?.utc_offset ?? null
+  const relogio = horaNoFuso(agoraMs, fuso, offset)
+  const pc = new Date(agoraMs)
+  const outroFuso = relogio.hhmm !== `${doisDigitos(pc.getHours())}:${doisDigitos(pc.getMinutes())}`
 
   const redesDo = (c: CorteBiblioteca) => redesDe(c.postado_em, c.modo, config)
   const feitas = (c: CorteBiblioteca) => {
@@ -62,7 +115,13 @@ export default function Hoje() {
   const esperando = (lotes.dados ?? []).filter((l) => l.etapa === 'revisao')
 
   return (
-    <Pagina titulo="Hoje" descricao={<><span className="font-medium text-texto">{dataPorExtenso()}</span> · o que postar, o que está rodando e o espaço no disco.</>}>
+    <Pagina titulo="Hoje" descricao={
+      <>
+        <span className="font-medium text-texto">{relogio.extenso} · <time className="num">{relogio.hhmm}</time></span>
+        {outroFuso && <span> ({nomeDoFuso(fuso, offset)})</span>}
+        <span> · o que postar, o que está rodando e o tempo para rodar.</span>
+      </>
+    }>
       <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           {/* ------------------------------------------------ o que postar hoje */}
@@ -180,6 +239,7 @@ export default function Hoje() {
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
           </button>
+          <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} />
           <CartaoDisco />
         </div>
       </div>

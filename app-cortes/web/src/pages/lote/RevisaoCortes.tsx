@@ -1,19 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, ListOrdered, Trophy } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, FolderPlus, Info, ListOrdered, ListPlus, Trophy } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
-import { Botao, Cartao, Segmentado, useConfirmar } from '../../components/ui'
+import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
 import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
-import { CartaoCorte, rotuloCorte } from './CartaoCorte'
+import { CartaoCorte, ehForte, motivoCurto, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import type { usePlano } from './usePlano'
 
 type Edit = ReturnType<typeof usePlano>
+
 
 export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender, recarregar, gerando }: {
   lote: Lote
@@ -29,7 +31,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const toast = useToast()
   const confirmar = useConfirmar()
   const horarios = useHorarios()
+  const nav = useNavigate()
   const [reservasAbertas, setReservasAbertas] = useState(false)
+  const [completando, setCompletando] = useState(false)
   const [reagendando, setReagendando] = useState(false)
   const [ordem, setOrdem] = useState<'nota' | 'video'>('nota')
   const [selecionado, setSelecionado] = useState<string | null>(plano.cortes[0]?.id ?? null)
@@ -63,8 +67,16 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const horarioRepetido = (c: Corte) => c.aprovado && aprovados.some((o) => o.id !== c.id && o.horario === c.horario)
   const repetidos = [...new Set(aprovados.filter(horarioRepetido).map((c) => c.horario))].filter(Boolean).sort()
   const falta = metaPostar - aprovados.length
+  // poucos cortes fortes: a pessoa decide entre gerar só os fortes, completar com reservas ou juntar outro vídeo
+  const fortes = plano.cortes.filter(ehForte)
+  const fracosMarcados = aprovados.filter((c) => !ehForte(c))
+  const longosFortes = fortes.filter((c) => c.duracao_estimada >= longoMin).length
+  const poucosFortes = fortes.length < metaPostar && fracosMarcados.length > 0
+  /** Escolheu gerar só os fortes: menos que a meta do dia, mas nenhum forte ficou de fora. */
+  const soFortes = falta > 0 && aprovados.length > 0 && !fracosMarcados.length && fortes.length === aprovados.length
+  const reservasOrdenadas = [...reservas].sort((a, b) => Number(ehForte(b)) - Number(ehForte(a)) || b.forca - a.forca)
   const pendencias = [
-    falta > 0 && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia${reservas.length ? ' (tem reservas abaixo)' : ''}`,
+    falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia${reservas.length ? ' (tem reservas abaixo)' : ''}`,
     longos < exigidos && `Falta ${plural(exigidos - longos, 'corte', 'cortes')} com mais de 1 min (a regra pede ${exigidos} para monetizar)`,
     ...repetidos.map((h) => `Dois cortes estão às ${h}: troque o horário de um deles`),
   ].filter(Boolean) as string[]
@@ -97,17 +109,51 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
     await redistribuir('Trocado. Os horários foram redistribuídos.')
   }
 
-  async function gerar() {
+  async function gerar(lista: Corte[] = aprovados, soOsFortes = soFortes) {
     const problemas: string[] = []
-    if (longos < exigidos) problemas.push(`Só ${longos} dos ${exigidos} cortes longos ${longos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
-    for (const h of horarios) if (!aprovados.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
-    for (const h of repetidos) problemas.push(`Dois cortes estão às ${h}.`)
+    const nLongos = lista.filter((c) => c.duracao_estimada >= longoMin).length
+    if (nLongos < exigidos) problemas.push(`Só ${nLongos} dos ${exigidos} cortes longos ${nLongos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
+    // só os fortes foi escolha: os horários sem corte ficam vazios de propósito
+    if (!soOsFortes) for (const h of horarios) if (!lista.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
+    for (const h of repetidos) if (lista.filter((c) => c.horario === h).length > 1) problemas.push(`Dois cortes estão às ${h}.`)
     if (problemas.length && !(await confirmar({
       titulo: 'Gerar os vídeos assim mesmo?',
       texto: <ul className="list-disc space-y-1 pl-5">{problemas.map((p) => <li key={p}>{p}</li>)}</ul>,
       confirmar: 'Gerar assim mesmo',
-    }))) return
-    if (await edit.salvar()) aoRenderizar(aprovados.map((c) => c.id))
+    }))) return false
+    if (await edit.salvar()) { aoRenderizar(lista.map((c) => c.id)); return true }
+    return false
+  }
+
+  /** Tira os fracos do lote (viram reservas, continuam visíveis) e gera só os fortes. */
+  async function gerarSoOsFortes() {
+    const ids = new Set(fracosMarcados.map((c) => c.id))
+    const lista = aprovados.filter((c) => !ids.has(c.id))
+    if (!lista.length) return
+    edit.mudar((p) => {
+      if (p.modo === 'cortes') p.cortes.forEach((c) => { if (ids.has(c.id)) { c.aprovado = false; c.reserva = true } })
+      return p
+    })
+    setReservasAbertas(true)
+    await new Promise((r) => setTimeout(r, 0))
+    await gerar(lista, true)
+  }
+
+  /** Põe uma reserva no lote (sem tirar outro) e redistribui os horários. */
+  async function usarReserva(id: string) {
+    edit.mudar((p) => {
+      if (p.modo !== 'cortes') return p
+      const c = p.cortes.find((x) => x.id === id)
+      if (c) { c.aprovado = true; c.reserva = false }
+      return p
+    })
+    await new Promise((r) => setTimeout(r, 0))
+    await redistribuir('Reserva incluída. Os horários foram redistribuídos.')
+  }
+
+  function juntarOutroVideo() {
+    const arquivos = lote.originais_apagados ? [] : lote.videos.map((v) => v.caminho ?? '').filter(Boolean)
+    nav('/estudio', { state: { canal: lote.canal, modo: 'cortes', arquivos } })
   }
 
   function buscar(t: number) {
@@ -246,6 +292,48 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               ))}
             </div>
           </div>
+          {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
+            <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
+              titulo={<span className="num">{plural(fortes.length, 'forte', 'fortes')} · {longosFortes} com mais de 1 min <span className="font-normal text-texto2">— a regra pede {metaPostar} e {plural(exigidos, 'longo', 'longos')}</span></span>}>
+              {poucosFortes
+                ? <>Este material rendeu {plural(fortes.length, 'corte forte', 'cortes fortes')}. Os outros têm nota baixa ou o revisor sugere descartar: prefira gerar só os fortes.</>
+                : <>Vão ser gerados só os {plural(fortes.length, 'corte forte', 'cortes fortes')}. Os outros ficam nas reservas, caso queira usar algum.</>}
+              <div className="mt-2.5 flex flex-wrap gap-2">
+                {poucosFortes && (
+                  <Botao tam="sm" icone={Clapperboard} disabled={!fortes.some((c) => c.aprovado) || !!lote.originais_apagados} carregando={gerando}
+                    title={`Gera ${plural(aprovados.length - fracosMarcados.length, 'vídeo', 'vídeos')}; os fracos saem do lote e viram reservas`} onClick={gerarSoOsFortes}>
+                    Gerar só os fortes
+                  </Botao>
+                )}
+                <Botao tam="sm" icone={ListPlus} aria-expanded={completando} disabled={!reservas.length}
+                  title={reservas.length ? 'Mostra as reservas, com a nota e o motivo de cada uma' : 'Não há reservas neste lote'}
+                  onClick={() => setCompletando((v) => !v)}>
+                  Completar com reservas{reservas.length ? ` (${reservas.length})` : ''}
+                </Botao>
+                <Botao tam="sm" variante="fantasma" icone={FolderPlus} onClick={juntarOutroVideo}
+                  title="Abre o Estúdio no mesmo canal, com os vídeos deste lote, para juntar mais material e analisar de novo">
+                  Juntar outro vídeo
+                </Botao>
+              </div>
+              {completando && reservas.length > 0 && (
+                <ul className="mt-3 divide-y divide-linha overflow-hidden rounded-lg border border-linha bg-painel">
+                  {reservasOrdenadas.map((c) => {
+                    const porque = c.critica?.veredito === 'rejeitar' && c.critica.problemas[0] ? `Revisor sugere descartar: ${motivoCurto(c.critica.problemas[0])}` : c.motivo ? motivoCurto(c.motivo) : ''
+                    return (
+                      <li key={c.id} className="flex items-center gap-3 px-3 py-2">
+                        <NotaPalavra nota={c.forca} className="shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[13px] font-medium text-texto" title={c.titulo_gancho}>{c.titulo_gancho}</span>
+                          <span className="num block truncate text-[12px] text-texto3" title={porque}>{duracaoLonga(c.duracao_estimada)}{porque ? ` · ${porque}` : ''}</span>
+                        </span>
+                        <Botao tam="sm" carregando={reagendando} onClick={() => usarReserva(c.id)}>Usar</Botao>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </Aviso>
+          )}
           <div className="space-y-3">
             {paraPostar.map((c) => (
               <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
@@ -293,13 +381,15 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             {pendencias.length
               ? <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-atencao" />
               : <CircleCheck className="h-[18px] w-[18px] shrink-0 text-sucesso" />}
-            <span className="truncate">{pendencias[0] ?? `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min`}</span>
+            <span className="truncate">{pendencias[0] ?? (soFortes
+              ? `Só os fortes: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min (${plural(falta, 'horário fica', 'horários ficam')} vazio${falta === 1 ? '' : 's'})`
+              : `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min`)}</span>
             {pendencias.length > 1 && <span className="shrink-0 text-[13px] font-normal text-texto3">e mais {plural(pendencias.length - 1, 'ajuste', 'ajustes')}</span>}
             <span className="num shrink-0 text-[13px] font-normal text-texto3 max-[1439px]:hidden">· {duracaoLonga(total)} no total</span>
           </p>
           <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
             title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
-            onClick={gerar}>
+            onClick={() => gerar()}>
             {rotuloRender ? rotuloRender(aprovados.length) : `Gerar ${plural(aprovados.length, 'vídeo', 'vídeos')}`}
           </Botao>
         </div>

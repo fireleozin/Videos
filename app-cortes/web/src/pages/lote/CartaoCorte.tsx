@@ -151,6 +151,17 @@ function CampoGancho({ id, valor, mudar }: { id: string; valor: string; mudar: (
   )
 }
 
+/** Corte forte: nota 60 ou mais e o revisor não sugere descartar. O mesmo critério com ou sem IA (sem IA não há revisor). */
+export const ehForte = (c: Corte) => c.forca >= 60 && c.critica?.veredito !== 'rejeitar'
+
+/** Primeira frase do motivo, curta o bastante para caber no cartão. */
+export function motivoCurto(t: string, max = 110) {
+  const s = t.trim().replace(/\.$/, '')
+  if (s.length <= max) return s
+  const corte = s.slice(0, max)
+  return `${corte.slice(0, Math.max(corte.lastIndexOf(' '), max - 20)).replace(/[,;:]$/, '')}…`
+}
+
 /** Como a interface chama um corte: pelo horário de postagem (o id interno não diz nada à usuária). */
 export const rotuloCorte = (c: Corte, n: number) => c.horario || `Corte ${n}`
 
@@ -205,10 +216,15 @@ export const CartaoCorte = memo(function CartaoCorte({
     titulo: 'Conta depois de tirar as pausas. Aumente o fim do trecho (sem encher linguiça) ou use outro corte longo.',
     acao: { rotulo: 'Aumentar o fim', fazer: () => { setAjustes(true); setTimeout(() => refAjustes.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80) } },
   })
-  if (c.critica?.veredito === 'rejeitar' && c.aprovado && !trocarPor) avisos.push({
-    chave: 'revisor', texto: `O revisor sugere descartar${c.critica.problemas[0] ? `: ${c.critica.problemas[0].replace(/\.$/, '')}` : ''}.`,
-    acao: { rotulo: 'Não usar', fazer: () => mudar((x) => { x.aprovado = false }) },
-  })
+  // o motivo do revisor fica à vista no cartão (antes só em Detalhes), marcado ou não
+  if (c.critica?.veredito === 'rejeitar') {
+    const motivo = c.critica.problemas[0] ? motivoCurto(c.critica.problemas[0]) : ''
+    avisos.push({
+      chave: 'revisor', texto: `O revisor sugere descartar${motivo ? `: ${motivo}` : ''}${motivo.endsWith('…') ? '' : '.'}`,
+      titulo: c.critica.problemas.join('\n') || undefined,
+      acao: c.aprovado && !trocarPor ? { rotulo: 'Não usar', fazer: () => mudar((x) => { x.aprovado = false }) } : undefined,
+    })
+  }
   if (conflitoHorario) avisos.push({ chave: 'horario', texto: `Outro corte também está às ${c.horario}. Escolha outro horário abaixo.` })
 
   const resumoAjustes = `${MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}${c.tirar_pausas ? ' · sem pausas' : ''}`

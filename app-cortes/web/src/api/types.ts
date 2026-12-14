@@ -124,6 +124,8 @@ export interface Config {
   musica_pasta?: string
   /** quantos dB (LU) a música fica abaixo da voz */
   musica_lu_abaixo_voz?: number
+  /** Cidade da previsão do tempo e do relógio da tela Hoje (null = nenhuma; não há cidade padrão). */
+  cidade_clima?: CidadeClima | null
 }
 
 /** Canal: cada um tem as próprias regras e referências (as de um nunca valem para outro). */
@@ -312,6 +314,8 @@ export interface VideoLote {
   vertical: boolean
   url: string
   miniatura_url: string | null
+  /** Caminho do vídeo no PC (para levar ao Estúdio com "Juntar outro vídeo"). */
+  caminho?: string
 }
 
 export interface Trecho {
@@ -360,6 +364,8 @@ export interface Corte {
   alerta_longo?: boolean
   /** Emojis de reação: momento no vídeo original e nome do emoji (ex.: "risada"). */
   emojis?: { video: string; tempo: number; emoji: string }[]
+  /** O vídeo deste corte não saiu na última geração: motivo em português simples (o corte fica sem arquivo). */
+  erro_render?: string
 }
 
 export interface PlanoCortes {
@@ -383,6 +389,8 @@ export interface Edicao {
   previa_url: string | null
   previa_estado: EstadoPrevia
   momento_thumbnail: { video: string; inicio: number; fim: number } | null
+  /** O vídeo não saiu na última geração: motivo em português simples. */
+  erro_render?: string
 }
 
 export interface PlanoEdicao {
@@ -682,4 +690,65 @@ export interface EdicaoMeme {
   fim?: number
   tags?: EtiquetaMeme[]
   nome?: string
+}
+
+// ------------------------------------------------------------------ previsão do tempo (tela Hoje, Open-Meteo)
+/** Cidade escolhida em Configurações › Canal (e cada sugestão da busca). */
+export interface CidadeClima {
+  nome: string
+  /** estado (ou região, fora do Brasil): há cidades com o mesmo nome */
+  admin1: string
+  latitude: number
+  longitude: number
+  /** fuso IANA (ex.: America/Sao_Paulo); vazio se o serviço não mandou */
+  timezone: string
+  /** só nas sugestões da busca */
+  pais?: string
+  pais_codigo?: string
+}
+
+/** Nome de ícone que a tela troca por um ícone lucide. */
+export type IconeClima = 'sol' | 'lua' | 'sol-nuvem' | 'lua-nuvem' | 'nuvem' | 'neblina' | 'garoa' | 'chuva' | 'chuva-forte' | 'neve' | 'trovoada' | 'granizo'
+
+export interface HoraClima {
+  /** YYYY-MM-DD no fuso da cidade */
+  data: string
+  dia: 'hoje' | 'amanha'
+  hora: number
+  temperatura: number | null
+  /** chance de chuva (%) */
+  chance: number | null
+  /** chuva prevista na hora (mm) */
+  mm: number | null
+  codigo: number | null
+  icone: IconeClima
+}
+
+export interface DiaClima {
+  data: string
+  /** "Dom", "Seg"… */
+  dia_semana: string
+  max: number | null
+  min: number | null
+  chance: number | null
+  mm: number | null
+  codigo: number | null
+  icone: IconeClima
+  descricao: string
+}
+
+export interface Clima {
+  /** null = nenhuma cidade escolhida (a tela convida a escolher) */
+  cidade: { nome: string; admin1: string } | null
+  timezone: string
+  /** segundos em relação ao UTC (ex.: -10800) */
+  utc_offset: number
+  /** quando a previsão foi baixada (epoch s) */
+  atualizado_em: number | null
+  /** sem internet: é a última previsão guardada */
+  desatualizado: boolean
+  atual: { temperatura: number; codigo: number | null; descricao: string; icone: IconeClima; mm: number | null; de_dia: boolean } | null
+  horas: HoraClima[]
+  dias: DiaClima[]
+  fonte?: string
 }

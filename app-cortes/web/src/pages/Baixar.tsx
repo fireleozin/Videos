@@ -21,7 +21,7 @@ const pastaDe = (c: string) => c.replace(/[\\/][^\\/]*$/, '')
 
 /** O que levar para o Estúdio: os arquivos baixados e, se todos estão na mesma pasta, a pasta (o Estúdio lista a
  *  pasta inteira e já deixa marcados só os arquivos deste download). */
-function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string } {
+export function paraOEstudio(d: Download): { arquivos: string[]; pasta?: string } {
   const arquivos = d.arquivos?.length ? d.arquivos : d.arquivo ? [d.arquivo] : []
   const pastas = new Set(arquivos.map((a) => pastaDe(a).toLowerCase()))
   return { arquivos, pasta: pastas.size === 1 && arquivos.length ? pastaDe(arquivos[0]) : undefined }

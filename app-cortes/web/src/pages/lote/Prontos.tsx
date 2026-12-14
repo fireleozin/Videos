@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Clock, EyeOff, History, Send, Undo2 } from 'lucide-react'
+import { AlertTriangle, Clock, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -195,6 +195,86 @@ export function ProntosChegando({ lote }: { lote: Lote }) {
           </div>
         ))}
       </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ cortes que falharam ao gerar
+export interface FalhaRender { id: string; titulo: string; horario: string; motivo: string }
+
+/** Itens marcados que a última geração não conseguiu fazer (o motor grava `erro_render` e o corte fica sem arquivo). */
+export function falhasDeRender(lote: Lote): FalhaRender[] {
+  const p = lote.plano
+  if (!p) return []
+  const feitos = new Set(lote.prontos.map((x) => x.item_id))
+  const itens = p.modo === 'cortes'
+    ? p.cortes.filter((c) => c.aprovado).map((c) => ({ id: c.id, titulo: c.titulo_gancho, horario: c.horario, motivo: c.erro_render }))
+    : [{ id: p.edicao.id, titulo: p.edicao.titulo, horario: '', motivo: p.edicao.erro_render }]
+  return itens.filter((i): i is FalhaRender => !!i.motivo && !feitos.has(i.id))
+    .sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+}
+
+/** "trecho 2 do V1 começa depois do fim do vídeo" → frase simples (com "vídeo 1") e, à parte, o texto técnico. */
+function explicar(motivo: string): { frase: string; tecnico?: string; dica: string } {
+  let t = motivo.trim()
+  let tecnico: string | undefined
+  const m = t.match(/^(.+?)\s*\(([\s\S]+)\)\s*$/)
+  if (m && m[1].trim().length > 6) { t = m[1].trim(); tecnico = m[2].trim() }
+  t = t.replace(/v[ií]deo V(\d+)/g, 'vídeo $1').replace(/\bV(\d+)\b/g, 'vídeo $1')
+  const frase = `${t[0]?.toUpperCase() ?? ''}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}`
+  const dica = /trecho/i.test(t) ? 'Ajuste o trecho na revisão e gere de novo.'
+    : /trav|tempo esgotado/i.test(t) ? 'Feche programas pesados e tente de novo.'
+    : 'Tente de novo. Se falhar outra vez, ajuste o trecho na revisão.'
+  return { frase, tecnico, dica }
+}
+
+export function NaoGerados({ lote, falhas, aoTentar, tentando, aoAjustar, className }: {
+  lote: Lote
+  falhas: FalhaRender[]
+  /** Gera de novo só este corte (POST /renderizar com o id). */
+  aoTentar?: (id: string) => void
+  /** id do corte que está sendo pedido agora */
+  tentando?: string | null
+  /** Abre a revisão para ajustar os trechos. */
+  aoAjustar?: () => void
+  className?: string
+}) {
+  if (!falhas.length) return null
+  const podeTentar = !!aoTentar && !lote.originais_apagados
+  return (
+    <div className={cx('space-y-3', className)}>
+      {falhas.map((f) => {
+        const { frase, tecnico, dica } = explicar(f.motivo)
+        return (
+          <Cartao key={f.id} id={`falha-${f.id}`} className="flex items-start gap-4 border-erro/30 p-4">
+            <div className={cx('flex shrink-0 items-center justify-center rounded-xl border border-dashed border-erro/30 bg-erro/[0.05] text-erro',
+              lote.formato === 'horizontal' ? 'aspect-video w-[160px]' : 'aspect-[9/16] w-[72px]')}>
+              <AlertTriangle className="h-5 w-5" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-[13px] text-texto2">
+                <Selo cor="vermelho">Não foi gerado</Selo>
+                {f.horario && <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{f.horario}</span>}
+              </div>
+              <h3 className="mt-1.5 truncate text-[15px] font-semibold leading-6" title={f.titulo}>{f.titulo || 'Sem título'}</h3>
+              <p className="mt-1 text-[13px] leading-5 text-texto">{frase}</p>
+              <p className="text-[13px] leading-5 text-texto2">{lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados: para refazer, crie um lote novo com os vídeos.' : dica}</p>
+              {tecnico && (
+                <details className="mt-1.5">
+                  <summary className="w-fit cursor-pointer text-[12px] text-texto3 hover:text-texto2">Detalhes técnicos</summary>
+                  <p className="mt-1 break-words rounded-lg border border-linha bg-fundo/60 px-2.5 py-1.5 font-mono text-[12px] leading-[18px] text-texto3">{tecnico}</p>
+                </details>
+              )}
+              {(podeTentar || aoAjustar) && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {podeTentar && <Botao icone={RotateCcw} carregando={tentando === f.id} disabled={!!tentando && tentando !== f.id} onClick={() => aoTentar!(f.id)}>Tentar de novo só este corte</Botao>}
+                  {aoAjustar && !lote.originais_apagados && <Botao variante="fantasma" icone={SlidersHorizontal} onClick={aoAjustar}>Ajustar na revisão</Botao>}
+                </div>
+              )}
+            </div>
+          </Cartao>
+        )
+      })}
     </div>
   )
 }
