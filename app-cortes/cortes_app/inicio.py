@@ -121,11 +121,16 @@ def _mutex_unico() -> bool:
         return True
     import ctypes
     k = ctypes.WinDLL("kernel32", use_last_error=True)
-    _mutex_unico.handle = k.CreateMutexW(None, False, "Local\\EstudioDeCortes")
-    return ctypes.get_last_error() != 183                          # 183 = ERROR_ALREADY_EXISTS
+    h = k.CreateMutexW(None, False, "Local\\EstudioDeCortes")
+    erro = ctypes.get_last_error()
+    if not h:                                # ex.: erro 5, mutex de um Estúdio aberto como administrador
+        print(f"não consegui criar o mutex (erro {erro})", flush=True)
+        return False
+    _mutex_unico.handle = h
+    return erro != 183                          # 183 = ERROR_ALREADY_EXISTS
 
 
-def _gravar_pid() -> None:
+def _gravar_pid(fase: str = "abrindo") -> None:
     """Logo no começo (antes dos imports pesados): o atualizador usa para fechar uma versão que não abriu."""
     import json
     try:
@@ -137,12 +142,13 @@ def _gravar_pid() -> None:
             pass
         arq = APP / "dados" / "app.pid"
         arq.parent.mkdir(parents=True, exist_ok=True)
-        arq.write_text(json.dumps({"pid": os.getpid(), "criado": criado}))
+        _gravar_pid.criado = criado
+        arq.write_text(json.dumps({"pid": os.getpid(), "criado": criado, "fase": fase}))
     except OSError:
         pass
 
 
-def _dono_atual() -> tuple[list[int], float] | None:
+def _dono_atual() -> tuple[list[int], float, str] | None:
     """O Estúdio que pegou a vaga por último (dados/app.pid é gravado logo depois de pegar o mutex), se ainda
     está vivo: ([o Python dele, o lançador do venv se houver], idade em s). Instâncias novas que só estão esperando
     a vez nunca gravam esse arquivo, então dois cliques seguidos não se confundem com um app travado."""
@@ -151,6 +157,7 @@ def _dono_atual() -> tuple[list[int], float] | None:
         import psutil
         d = json.loads((APP / "dados" / "app.pid").read_text(encoding="utf-8"))
         pid, criado = int(d.get("pid") or 0), float(d.get("criado") or 0)
+        fase = str(d.get("fase") or "pronto")      # versões antigas não gravavam a fase
         if not pid or pid == os.getpid():
             return None
         p = psutil.Process(pid)
@@ -165,7 +172,7 @@ def _dono_atual() -> tuple[list[int], float] | None:
                 grupo.append(pai.pid)
         except Exception:
             pass
-        return grupo, time.time() - p.create_time()
+        return grupo, time.time() - p.create_time(), fase
     except Exception:
         return None
 
@@ -252,8 +259,9 @@ def _ja_aberto() -> bool:
             _soltar_mutex()
             dono = _dono_atual()
             esperou = time.time() - inicio
-            if dono and dono[1] < 45:                     # o dono ainda está abrindo (outro clique)
-                if esperou > 90:
+            # o dono ainda está abrindo (outro clique, ou o PC lento logo depois de ligar): não é travamento
+            if dono and (dono[1] < 45 or (dono[2] == "abrindo" and dono[1] < 180)):
+                if esperou > 180:
                     aviso("O Estúdio de Cortes está demorando para abrir. Espere mais um pouco; se não abrir, "
                           "reinicie o PC.")
                     return True
@@ -320,6 +328,7 @@ def main() -> None:
         aviso(f"O Estúdio de Cortes não conseguiu abrir (o servidor interno não subiu).\n\nDetalhes em {log}.")
         return
     url = f"http://127.0.0.1:{PORTA}"
+    _gravar_pid("pronto")                                               # quem abrir depois sabe que este subiu
     _SILENCIOSO = False                                                # subiu: daqui em diante as perguntas valem
     servidor.abrir_janela(url)
 
