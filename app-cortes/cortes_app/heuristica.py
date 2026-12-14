@@ -732,13 +732,23 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         if not cand_pay:
             continue
         p_ord, p_v, p_k, p_p = max(cand_pay, key=lambda x: (x[3], x[0]))
+        for sem in [None] + sorted({m[1]["id"] for m in meios if s_ord < m[0] < p_ord})[:6]:
+            c = _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p,
+                             [m for m in meios if m[1]["id"] != sem], tab, pmax, alvo_min)
+            if c and not any(x["trechos"] == c["trechos"] for x in out):
+                out.append(c)
+    return out
+
+
+def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pmax, alvo_min):
+    if True:
         pecas = []
         for ordem, v, k, papel in ((s_ord, s_v, s_k, "setup"), (p_ord, p_v, p_k, "payoff")):
             ij = _peca(v, v["_fs"], k, dmin=12 if papel == "setup" else 14, dmax=30 if papel == "setup" else 34)
             if ij:
                 pecas.append({"ordem": ordem, "v": v, "i": ij[0], "j": ij[1], "papel": papel})
         if len(pecas) < 2:
-            continue
+            return None
 
         def total():
             return sum(_liquida(p["v"], _trechos(p["v"], p["v"]["_fs"][p["i"]:p["j"] + 1], p["v"]["_fs"][p["i"]]["ini"],
@@ -761,7 +771,7 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         if _DEBUG_ARCO:
             print("arco", dia, [(p["v"]["id"], p["i"], p["j"], p["papel"]) for p in pecas], round(liq, 1))
         if liq < alvo_min or liq > 100:
-            continue
+            return None
         pecas.sort(key=lambda p: (p["ordem"], p["i"]))
         trechos, selos, avs, t_acc = [], [], [], 0.0
         confiavel = all(p["v"].get("hora_confiavel") for p in pecas)
@@ -793,8 +803,9 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         if not confiavel:
             c["aviso_selos"] = ("Hora da câmera não confirmada pela fala: os selos de horário ficaram desligados. "
                                 "Confira antes de ligar.")
-        out.append(c)
-    return out
+        if _DEBUG_ARCO:
+            print("  pontos do arco", round(pontos, 1))
+        return c
 
 
 # ---------------------------------------------------------------- diversidade
