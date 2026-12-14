@@ -93,10 +93,10 @@ def test_pipeline_completo_sem_ia(whisper, fala, monkeypatch):
     cfg.update(acesso_claude="offline", whisper_modelo="tiny", whisper_threads=2, critico_visual=False,
                critico_editorial=False, encoder="libx264")
     config.salvar(cfg)
-    pasta = app_pasta = config.DADOS.parent / "vídeos do dia ção"
+    pasta = config.DADOS.parent / "vídeos do dia ção"
     for i, dur in enumerate((80.0, 75.0)):
         fala("fala", nome=f"GH01058{i}.MP4", pasta=pasta, dur=dur)
-    lote = pipeline.criar_lote([], [str(app_pasta)], "teste lento", opcoes={"acesso_claude": "offline"})
+    lote = pipeline.criar_lote([], [str(pasta)], "teste lento", opcoes={"acesso_claude": "offline"})
     pipeline.analisar(lote)
     st = pipeline.status_real(lote)
     assert st.get("etapa") not in ("erro",), st

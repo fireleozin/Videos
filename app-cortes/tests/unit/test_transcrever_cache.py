@@ -325,3 +325,37 @@ def test_travas_estranhas_nao_travam(tr, monkeypatch, conteudo):
     t0 = time.time()
     T.transcrever(str(tr["vid"]), CFG)
     assert time.time() - t0 < 10 and len(tr["chamadas"]) == 1
+
+
+def test_dono_morto_com_cinco_esperando_so_um_transcreve(tr, tmp_path):
+    """O dono da trava morre (kill) com 5 processos esperando: só UM deles transcreve, os outros usam o cache."""
+    script = tmp_path / "trava_proc.py"
+    script.write_text(f"""
+import os, sys, time
+sys.path.insert(0, {APP!r})
+from pathlib import Path
+from cortes_app import config, transcrever as T
+config.CACHE = Path(sys.argv[1])
+T._VELHA, T._TOQUE = 2.0, 0.2
+T.suporta_hotwords = lambda: False
+dorme, nome = float(sys.argv[3]), sys.argv[4]
+def falso(*a, **k):
+    print(nome, "TRANSCREVENDO", flush=True)
+    time.sleep(dorme)
+    return {{"duracao": 1, "segmentos": [{{"ini": 0, "fim": 1, "texto": nome}}], "palavras": []}}
+T._transcrever_agora = falso
+r = T.transcrever(sys.argv[2], {{"whisper_modelo": "small"}})
+print(nome, "RESULTADO", r["segmentos"][0]["texto"], flush=True)
+""", encoding="utf-8")
+    base = [sys.executable, str(script), str(config.CACHE), str(tr["vid"])]
+    dono = subprocess.Popen(base + ["30", "A"], stdout=subprocess.PIPE, text=True)
+    t0 = time.time()
+    while not list(config.CACHE.glob("*.transcrevendo")) and time.time() - t0 < 20:
+        time.sleep(0.1)
+    ws = [subprocess.Popen(base + ["1", f"W{i}"], stdout=subprocess.PIPE, text=True) for i in range(5)]
+    time.sleep(0.5)
+    dono.kill()
+    dono.wait()
+    saidas = [w.communicate(timeout=60)[0] for w in ws]
+    assert sum(s.count("TRANSCREVENDO") for s in saidas) == 1, saidas
+    assert all("RESULTADO" in s for s in saidas), saidas

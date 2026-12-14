@@ -43,6 +43,8 @@ shutil.rmtree(SESSAO, ignore_errors=True)
 (SESSAO / "dados" / "tmp").mkdir(parents=True, exist_ok=True)
 for _v in ("TMP", "TEMP", "TMPDIR"):          # subprocessos (ffmpeg, yt-dlp falso) também gravam aqui
     os.environ[_v] = str(SESSAO / "dados" / "tmp")
+import tempfile  # noqa: E402
+tempfile.tempdir = str(SESSAO / "dados" / "tmp")
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("HF_HUB_DISABLE_TELEMETRY", "1")
 

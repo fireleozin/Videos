@@ -68,7 +68,8 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
   - `acao: "bipar"` — áudio bipado/silenciado em [inicio, fim] (já inclui ±0,25 s de margem) e `•••` na
     legenda. `motivo`: `endereço`, `telefone`, `cpf`, `placa`, `cep`, `nome` (nome de terceiro dito na fala).
   - `acao: "mascarar"` — áudio normal, a palavra vira `•••` na legenda (nunca some calada). `motivo:
-    "baixa_confianca"` (probabilidade do Whisper < 0,5; `prob` vem junto).
+    "baixa_confianca"`: probabilidade do Whisper < 0,25, palavra com 4+ letras e fora da lista de palavras comuns
+    (tá, né, mano, isso, como, para...); no máximo 1 `•••` por bloco de legenda (`prob` vem junto).
   - `acao: "sem_legenda"` — áudio normal, a palavra NUNCA aparece na legenda. `motivo`: `gps` (voz do GPS/app
     por baixo da fala), `oracao`, `cortesia`.
 - `Corte.abrir_com: {video, inicio, fim, texto, t_no_corte, motivo}|null` e `Corte.abrir_com_ligado: bool` —

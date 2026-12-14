@@ -108,6 +108,12 @@ FINAL_FRACO = re.compile(r"\b(o|a|de|do|da|que|e|com|pra|para|no|na|um|uma|se|eu
 G_SURPRESA = re.compile(r"(voc[êe]|c[êe]|tu) (é|e) louco|\bc[êe] louco|\bcaraca\b|\bcaramba\b|\bmeu deus\b|"
                         r"n[ãa]o acredit|olha (isso|isto|s[óo]|o que|onde|l[áa]|aqui|como)|\bsocorro\b|que isso|"
                         r"n[ãa]o é poss[íi]vel|\bchama!", re.I)
+G_EMOCAO = re.compile(r"vai tomar banho|puta que pariu|n[ãa]o aguento|que raiva|\babsurdo\b|\bna moral\b|"
+                      r"n[ãa]o toca nada|\bsocorro\b|\bperrengue\b|\bque [óo]dio\b", re.I)
+# cumprimento/encerramento de abertura que o corte pula ("Fala rapaziada,", "É isso aí galera,", "Bom, rapaziada,")
+ABERTURA = re.compile(r"^(?:(?:fala|oi|ol[áa]|opa|salve|e a[íi]|bom dia|boa tarde|boa noite|é isso a[íi]|bom|então)"
+                      r"[,!.]?\s+)+(?:(?:rapaziada|galera|gente|pessoal|mo[çc]ada|turma|fam[íi]lia|meu povo|mano)[,!.]?\s+)?"
+                      r"(?:é isso a[íi][,!.]?\s+)?", re.I)
 G_SEGUNDA_PESSOA = re.compile(r"^(rapaziada|galera|gente|pessoal|mo[çc]ada|turma|fam[íi]lia|meu povo|olha|[óo]|ei)\b|"
                               r"\b(voc[êe]s?|c[êe]|tu)\b", re.I)
 VOCATIVO = {"rapaziada", "galera", "gente", "pessoal", "mocada", "turma", "familia", "mano", "cara", "meu", "povo"}
@@ -349,6 +355,11 @@ def gancho_3s(v: dict, fs: list, a: float | None = None) -> tuple:
     a = uteis[0]["ini"] if a is None else a
     prim = [f for f in uteis if f["ini"] < a + 3.0] or uteis[:1]
     txt = " ".join(f["texto"] for f in prim)
+    t0 = uteis[0]["texto"]
+    pulado = ABERTURA.match(t0)
+    if pulado and len(t0[pulado.end():].split()) >= 3:      # o corte vai pular o cumprimento: avalia o que vem depois
+        t0 = t0[pulado.end():]
+        txt = t0 + " " + " ".join(f["texto"] for f in prim[1:] if f["ini"] < a + 4.5)
     pts, mot = 0.0, []
     if "?" in txt:
         pts += 2.0
@@ -362,6 +373,9 @@ def gancho_3s(v: dict, fs: list, a: float | None = None) -> tuple:
     if G_SURPRESA.search(txt):
         pts += 3.0
         mot.append("reação")
+    elif G_EMOCAO.search(txt):
+        pts += 2.5
+        mot.append("desabafo forte")
     if G_SEGUNDA_PESSOA.search(txt):
         pts += 1.5
         mot.append("fala com quem assiste")
@@ -373,7 +387,6 @@ def gancho_3s(v: dict, fs: list, a: float | None = None) -> tuple:
         if r:
             mot.append("rosto no 1º quadro")
     pts += 1.0 * float(np.clip(prim[0].get("energia", 0), 0, 2))
-    t0 = uteis[0]["texto"]
     if CONECTIVO_INICIO.match(t0):
         pts -= 2.5
     if G_CUMPRIMENTO.match(t0):
@@ -454,6 +467,12 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float, tab: dict |
     if k1 + 1 < len(todas) and depois < 1.0 and not fim_de_frase(fs[-1]["texto"]) \
             and todas[k1 + 1]["texto"][:1].islower():
         d -= 2.0
+    elif k1 + 1 < len(todas) and depois < 0.3 and not fim_de_frase(fs[-1]["texto"]):
+        d -= 2.5                       # a fala segue colada (muitas vezes por baixo da voz do GPS): ideia sem fim
+    ult_util = uteis[-1]
+    if any(_fora(f) and f.get("gps") and f["ini"] - ult_util["fim"] < 0.3 and f["ini"] > ult_util["ini"]
+           for f in todas[k1 + 1:k1 + 3] + [x for x in fs if x["ini"] > ult_util["ini"]]):
+        d -= 2.0                       # termina encostado no GPS: o fim da frase fica por baixo da voz do app
     if dur >= 60:
         fronteira *= 2            # corte longo precisa se sustentar sozinho: começo e fim de assunto pesam mais
     intensidade = pos / max(dur, 10) ** 0.5               # sinais por raiz da duração: corte longo não ganha só por ser longo
@@ -677,7 +696,12 @@ def _rotulo_selo(texto: str, papel: str) -> str:
         return f"{int(sl['km'])} KM"
     if re.search(r"\bmet", texto, re.I):
         return "META"
-    return "PERGUNTA" if "?" in texto or re.search(r"quanto ser", texto, re.I) else "NO CAMINHO"
+    for chave in ("desabafo", "surpresa", "resultado"):          # palavra forte dita no trecho
+        for m in LEX[chave][1].finditer(texto):
+            r = m.group(0).strip(" !?,.").upper()
+            if 4 <= len(r) <= 16 and not re.search(r"P\*?RRA|C\*?RALHO|PUTA", r):
+                return r
+    return ""                                                    # sem rótulo forte: o selo mostra só a hora
 
 
 def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
@@ -785,7 +809,8 @@ def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pm
             rot = _rotulo_selo(texto, p["papel"])
             hora = (v["hora_ini"] + timedelta(seconds=ts[0]["inicio"])) if v.get("hora_ini") else None
             selos.append({"t": round(t_acc, 2), "trecho": len(trechos), "video": v["id"], "inicio": ts[0]["inicio"],
-                          "texto": f"{hora:%H:%M} · {rot}" if hora else rot, "papel": p["papel"]})
+                          "texto": (f"{hora:%H:%M} · {rot}" if rot else f"{hora:%H:%M}") if hora else rot,
+                          "papel": p["papel"]})
             trechos += ts
             t_acc += sum(t["fim"] - t["inicio"] for t in ts)
         g = avs[0]
@@ -876,6 +901,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
                 if not longo and not (14 <= liquida <= 62):
                     continue
                 av = _avaliar(v, fs[i:j + 1], db, nivel, ritmo_base, tab)
+                if not longo and liquida < 15:     # curto demais: perde para alternativa de nota parecida
+                    av["pontos"] -= 3.0 * (15 - liquida) + 2.0
                 if longo and liquida > 90:      # alvo 65-90 s líquidos; até ~100 s só para fechar a frase
                     av["pontos"] -= 0.6 * (liquida - 90)
                 av.update(video=v["id"], longo=longo, liquida=round(liquida, 1), trechos=trechos,
@@ -1044,6 +1071,14 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
         if G_SURPRESA.search(resto) or "?" in resto:
             a = P[w0 + 1][0] - 0.12
             c.setdefault("ajustes_inicio", []).append("sem o vocativo solto")
+    # (2b) cumprimento de abertura ("Fala rapaziada,", "É isso aí galera,"): começa no que vem depois
+    w0 = next((x for x in range(fs[k]["w0"], fs[k]["w1"] + 1) if P[x][0] >= a - 0.05), fs[k]["w0"])
+    resto = " ".join(str(P[x][2]) for x in range(w0, fs[k]["w1"] + 1))
+    m = ABERTURA.match(resto)
+    if m and m.end() > 0 and len(resto[m.end():].split()) >= 3:
+        n_pal = len(resto[:m.end()].split())
+        a = P[w0 + n_pal][0] - 0.12
+        c.setdefault("ajustes_inicio", []).append("sem o cumprimento de abertura")
     # (3) rosto logo depois
     if v.get("rostos") and _rosto_em(v, a + 0.2) == 0:
         for m in range(k, min(k + 3, len(fs))):
@@ -1207,7 +1242,12 @@ NOME_CTX = [re.compile(p) for p in (
 )]
 NAO_NOME = set(norm("Deus Uber Black Comfort Waze Google Maps São Paulo Brasil Jesus Pai Senhor Você Vocês Mano "
                     "Rapaziada Galera").split())
-LIMITE_PROB = 0.5        # palavra abaixo disso é "duvidosa" (vira ••• na legenda; o áudio fica)
+LIMITE_PROB = 0.25       # palavra abaixo disso (e com 4+ letras) é "duvidosa": vira ••• na legenda; o áudio fica
+COMUNS_CURTAS = set(norm("tá ta é e né ne aí ai eu a o os as de do da dos das que pra pro pro mano cara isso esse essa "
+                         "ele ela eles elas não nao sim vai vou foi tem tô to um uma no na nos nas em com se mas ou já "
+                         "lá aqui ali só meu minha seu sua nós gente você vocês cê ó olha então tipo bom bem mais muito "
+                         "agora hoje assim ainda nada tudo vamos bora como para está estão estou estamos pode deixa "
+                         "fazer faz tinha ter ser onde quando porque depois antes aquele aquela isto").split())
 MARGEM_BIP = 0.25        # s em volta das palavras bipadas
 
 
@@ -1222,6 +1262,26 @@ def _nomes_terceiros(v: dict, cfg: dict) -> set:
             if norm(m.group(1)) not in excl:
                 nomes.add(norm(m.group(1)))
     return nomes
+
+
+def _bloco_legenda(P: list, w: list, cfg: dict) -> int:
+    """Índice aproximado do bloco de legenda da palavra: grupos de `max_palavras` palavras (Estilo › Legenda),
+    recomeçando a cada pausa de 0,6 s (é como a legenda palavra a palavra quebra)."""
+    try:
+        from . import config
+        n = int(config.aparencia(cfg)["legenda"].get("max_palavras", 3)) or 3
+    except Exception:  # noqa: BLE001
+        n = 3
+    bloco, cont = 0, 0
+    for k, x in enumerate(P):
+        if k and x[0] - P[k - 1][1] >= 0.6:
+            bloco, cont = bloco + 1, 0
+        elif cont >= n:
+            bloco, cont = bloco + 1, 0
+        if x is w:
+            return bloco
+        cont += 1
+    return bloco
 
 
 def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
@@ -1260,10 +1320,22 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                               "motivo": (fr["lixo"] if fr is not None and fr.get("lixo") else "gps"), "acao": "sem_legenda",
                               "texto": str(w[2])})
                 continue
-            if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(nw) >= 2:
+            if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(re.sub(r"[^a-z]", "", nw)) >= 4 \
+                    and nw not in COMUNS_CURTAS:
                 itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
                               "motivo": "baixa_confianca", "acao": "mascarar", "texto": str(w[2]),
-                              "prob": round(float(w[3]), 2)})
+                              "prob": round(float(w[3]), 2), "_bloco": _bloco_legenda(P, w, cfg)})
+    # no máximo 1 ••• por bloco de legenda: com mais de 2, tira a máscara das mais prováveis
+    blocos: dict = {}
+    for x in itens:
+        if x.get("acao") == "mascarar":
+            blocos.setdefault((x["video"], x["_bloco"]), []).append(x)
+    for grupo in blocos.values():
+        if len(grupo) > 2:
+            for x in sorted(grupo, key=lambda x: x["prob"])[1:]:
+                itens.remove(x)
+    for x in itens:
+        x.pop("_bloco", None)
     itens.sort(key=lambda x: (x["video"], x["inicio"]))
     vistos, out = set(), []
     for x in itens:
