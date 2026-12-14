@@ -182,6 +182,7 @@ def cfg_do_lote(dados: dict) -> dict:
         cfg["acesso_claude"] = "offline"
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
+    cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
     if "desfocar" in op:
         cfg["desfocar_padrao"] = bool(op["desfocar"])
     # "jeito de falar" do canal (ex.: mesmo = memo) entra nas trocas de palavras das legendas
@@ -192,6 +193,7 @@ def cfg_do_lote(dados: dict) -> dict:
             trocas[de.strip().lower()] = para.strip()
     if trocas:
         cfg["censura"] = {**trocas, **(cfg.get("censura") or {})}
+    cfg["canal_atual"] = dados.get("canal") or cfg.get("canal_padrao") or "danilo"   # selo da série, estilo por canal
     return cfg
 
 
@@ -510,6 +512,28 @@ def atualizar_baixador() -> str:
     return "ok" if r.returncode == 0 else r.stderr.decode("utf-8", "replace")[-300:]
 
 
+def hora_gravacao(caminho: str) -> str | None:
+    """Data e hora local da 1ª imagem (ISO, sem fuso), pelo creation_time do arquivo. A GoPro grava a hora LOCAL
+    marcada como se fosse UTC (o "Z" não vale): para ela a hora é usada como está; para celular (UTC de verdade)
+    converte para o fuso do PC. None se não houver ou for de relógio zerado (antes de 2015). O relógio da câmera
+    ainda pode estar errado: quem usa confere com as horas ditas na fala (heuristica.horas_do_lote)."""
+    try:
+        r = midia.rodar([midia.FFPROBE, "-v", "error", "-show_entries", "format_tags=creation_time",
+                         "-of", "default=nw=1:nk=1", caminho])
+        bruto = r.stdout.decode("utf-8", "replace").strip().splitlines()[0].strip()
+    except Exception:  # noqa: BLE001
+        return None
+    try:
+        dt = datetime.fromisoformat(bruto.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if re.match(r"^G[HXOP]", Path(caminho).name.upper()):
+        dt = dt.replace(tzinfo=None)
+    elif dt.tzinfo is not None:
+        dt = dt.astimezone().replace(tzinfo=None)
+    return dt.isoformat(timespec="seconds") if dt.year >= 2015 else None
+
+
 def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
     entrada = pasta(lote) / "entrada"
     baixados = dados.setdefault("links_baixados", {})
@@ -539,7 +563,8 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
             c, cfg, progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
             status(lote, "transcrevendo", b + f * p,
                    f"Vídeo {k} de {t}: {aviso}" if aviso else f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
-        reac = pausas.reacoes(tr["palavras"], pausas.energia(c)) if inf.tem_audio else []
+        db = pausas.energia(c) if inf.tem_audio else None
+        reac = pausas.reacoes(tr["palavras"], db) if db is not None else []
         status(lote, "transcrevendo", base + fatia * 0.98, f"Procurando rostos no vídeo {i + 1} de {len(caminhos)}")
         try:
             from . import rostos
@@ -547,9 +572,18 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         except Exception as e:
             log(lote, f"Não deu para medir rostos em {Path(c).name}: {e}")
             pres = []
-        videos.append({"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
-                       "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres})
-    dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical")} for v in videos]
+        v = {"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
+             "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres,
+             "gravado_em": hora_gravacao(c)}
+        # sinais da seleção (risada/grito, tom por frase relativo ao próprio arquivo): extras, nunca travam o lote
+        try:
+            from . import heuristica
+            heuristica.preparar_sinais(v, db)
+        except Exception as e:  # noqa: BLE001
+            log(lote, f"Sinais de áudio indisponíveis em {Path(c).name}: {e}")
+        videos.append(v)
+    dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical", "gravado_em")}
+                       for v in videos]
     gravar_lote(lote, dados)
     return videos
 
@@ -922,6 +956,11 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             continue
         saida = Path(c.pop("arquivo_gerado", str(saida)))
         c["arquivo"], c["duracao_final"] = str(saida), dur
+        rel = c.get("relatorio_render") or {}
+        if rel:     # encoder, queda da placa e tempo de cada etapa (a tela mostra rel["linha"])
+            log(lote, f"Corte {c['id']}: {rel.get('linha', '')} | encoder={rel.get('encoder')} "
+                      f"queda={rel.get('queda') or '-'} etapas={rel.get('etapas')} "
+                      f"volume={rel.get('lufs')} LUFS / {rel.get('pico_dbtp')} dBTP")
         _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
 
         status(lote, "renderizando", (i + 0.95) / len(itens),
@@ -948,7 +987,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             alvo = _item(atual, c["id"])
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-                          "inicios_trechos"):
+                          "inicios_trechos", "relatorio_render", "efeitos_usados"):
                     if k in c:
                         alvo[k] = c[k]
                 alvo.pop("erro_render", None)
@@ -1038,8 +1077,10 @@ def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
 
 def main():
     etapa, lote, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
+    from . import midia
+    acordado = midia.manter_acordado()       # o Windows não dorme no meio da análise/render (liberado no fim)
     try:
-        log(lote, f"Iniciando etapa {etapa} {' '.join(extra)}")
+        log(lote, f"Iniciando etapa {etapa} {' '.join(extra)}" + (" (PC não vai dormir até terminar)" if acordado else ""))
         if etapa == "renderizar":
             status(lote, "renderizando", 0.0, "Começando a renderização…")
         elif etapa == "analisar":
@@ -1063,6 +1104,8 @@ def main():
         else:
             status(lote, "erro", 0, f"Erro na etapa {etapa}", str(e))
         sys.exit(1)
+    finally:
+        midia.liberar_sono()
 
 
 if __name__ == "__main__":

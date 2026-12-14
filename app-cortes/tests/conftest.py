@@ -55,6 +55,9 @@ config.CACHE = config.DADOS / "cache"
 config.MODELOS = config.DADOS / "modelos"
 config.MARCA = config.DADOS / "marca"
 config.CONFIG_FILE = config.DADOS / "config.json"
+if config.REGRAS.exists():
+    shutil.copy2(config.REGRAS, SESSAO / "regras.md")
+config.REGRAS = SESSAO / "regras.md"
 
 FFMPEG = shutil.which("ffmpeg")
 FFPROBE = shutil.which("ffprobe")
@@ -64,14 +67,14 @@ PASTAS_MARCADOR = {"unit": "rapido", "api": "api", "midia": "midia", "lento": "l
 
 # ---------------------------------------------------------------- configuração do pytest
 @pytest.hookimpl(tryfirst=True)
-def pytest_configure(config_pytest):
-    if not config_pytest.option.basetemp:
-        config_pytest.option.basetemp = str(RAIZ / f"pytest_{os.getpid()}")
+def pytest_configure(config):
+    if not config.option.basetemp:
+        config.option.basetemp = str(RAIZ / f"pytest_{os.getpid()}")
 
 
-def pytest_unconfigure(config_pytest):
+def pytest_unconfigure(config):
     shutil.rmtree(SESSAO, ignore_errors=True)
-    bt = Path(str(config_pytest.option.basetemp or ""))
+    bt = Path(str(config.option.basetemp or ""))
     if bt.name.startswith("pytest_") and bt.parent == RAIZ:
         shutil.rmtree(bt, ignore_errors=True)
 
@@ -145,6 +148,10 @@ def app_isolado(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "MODELOS", ns.modelos)
     monkeypatch.setattr(config, "MARCA", ns.marca)
     monkeypatch.setattr(config, "CONFIG_FILE", ns.config_file)
+    regras = tmp_path / "regras.md"                 # o PUT /api/regras nunca mexe no regras.md de verdade
+    if config.REGRAS.exists():
+        shutil.copy2(config.REGRAS, regras)
+    monkeypatch.setattr(config, "REGRAS", regras)
     monkeypatch.setattr(clima, "CACHE", d / "clima.json")
     monkeypatch.setattr(referencias, "PASTA", d / "referencias")
     monkeypatch.setattr(atualizacao, "ARQ_RESULTADO", d / "ultima_atualizacao.json")

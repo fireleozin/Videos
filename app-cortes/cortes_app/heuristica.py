@@ -1,45 +1,73 @@
-"""Modo sem IA (v2): escolha dos momentos e textos sem IA paga.
+"""Modo sem IA (v2.1, app 1.4.0): escolha dos momentos e textos sem IA paga. Vale para QUALQUER canal.
 
-Mudanças em relação à v1:
-- Unidade de corte = FRASE montada das palavras do Whisper (não o segmento, que às vezes junta 28 s numa linha só).
-- Voz do GPS/app vira FRONTEIRA e é tirada dos trechos (o corte pode pular a voz do GPS: vários "trechos").
-- Pontuação por sinais: léxico do vlog de motorista (dinheiro, km, dinâmico, Uber/99, surpresa, desabafo,
-  pergunta ao público, resultado), estrutura de história (gancho no começo -> desfecho no fim), ênfase de voz,
-  ritmo de fala, eventos sonoros (risada/grito do CED/YAMNet, se houver), rosto na câmera, confiança do Whisper.
-- Penaliza: abertura/encerramento ("deixa seu like"), cortesias com passageiro ("bom dia, tudo bom", "obrigado"),
-  oração, enrolação repetida ("vamos que vamos"), começar no meio da frase, terminar antes do desfecho.
-Mesma saída do Claude (selecionar.escolher).
+Tudo aqui é genérico (vlog/fala em PT-BR). O que é de um tema (ex.: "motorista": corrida, dinâmico, km) fica em
+TEMAS e só pesa quando o tema do canal está ativo (config "temas": {canal: "motorista" | "generico" | "auto"};
+"auto" detecta pela própria fala do lote). Num canal genérico o peso do tema é zero.
+
+Unidade de corte = FRASE montada das palavras do Whisper. Fronteiras e lixo (nunca entram no corte): voz de GPS/app,
+cortesia isolada com terceiros ("boa noite", "obrigado, tchau"), oração. Sinais (todos relativos ao próprio
+arquivo): léxico, estrutura (gancho → desfecho), energia da fala (volume + tom + ritmo), som alto sem fala
+(reação), risada/grito (pausas.eventos_som), rosto na câmera, confiança do Whisper.
+
+Depois da escolha (`finalizar`, vale também para os cortes do Claude): poda de retakes e muletas, campo `ocultar`
+(o que o render bipa/mascara), sugestão de cold open (`abrir_com`, desligada) e selos de horário no arco do dia.
+Formatos dos campos novos: docs/API.md, seção "Plano (modo cortes)".
 """
 import re
+import unicodedata
+from datetime import datetime, timedelta
 
 import numpy as np
 
 from . import pausas, textos
 
-# ---------------------------------------------------------------- voz do GPS / app (Waze, Google Maps, Uber)
+fim_de_frase = textos.fim_de_frase
+VERSAO_PLANO = 2
+
+
+def norm(t) -> str:
+    """minúsculas, sem acento, sem aspas curvas nem pontuação (para comparar falas)."""
+    t = unicodedata.normalize("NFKD", str(t or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"[“”„\"'’‘`´]", "", t)
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", t).split())
+
+
+# ---------------------------------------------------------------- voz do GPS / app de navegação ou de corrida
 GPS = re.compile(
     r"(\bvirem? (à|a|na)\b|\bvire\b|\bsiga\b|\bem \d+ ?(metros|m)\b|desembarque d|embarque d|corrida para o local|"
-    r"rota recalculada|recalculando|seu destino|dirija(-se)? |pegue a saída|mantenha-se|na rotatória|chegou ao|"
-    r"faça (um )?retorno|cinto de segurança|lembre-se de|continue (na|pela|em)\b|radar (reportado|à frente)|"
-    r"local de partida)", re.I)
+    r"rota recalculada|recalculando|seu destino|\bdirija(-se)?\b|pegue a saída|mantenha-se|na rotatória|chegou ao|"
+    r"voc[êe] chegou|faça (um )?retorno|cinto de segurança|usar o cinto|lembre-se de|continue (na|pela|em)\b|"
+    r"radar (reportado|à frente)|local de partida|entre (à|a) (direita|esquerda)|saída \d)", re.I)
+# palavras que nunca podem aparecer na legenda final (voz de GPS/app por baixo da fala, oração)
+PROIBIDAS_LEGENDA = re.compile(r"^(vire|virem|siga|dirija|dirija-se|cinto|satan[aá]s|satanas)$", re.I)
 
-# ---------------------------------------------------------------- léxico (peso, padrão)
+# ---------------------------------------------------------------- lixo: cortesia isolada e oração
+CORTESIA_NUCLEO = re.compile(r"\b(obrigad[oa]|tchau|valeu|bom dia|boa tarde|boa noite|tudo bom|tudo bem|tenha um|"
+                             r"bom servi[çc]o|voc[êe] tamb[ée]m|at[ée] mais|boa viagem|de nada|por favor|"
+                             r"com licen[çc]a|pode ir)\b", re.I)
+CORTESIA_PAL = set(norm("muito obrigado obrigada tchau valeu bom boa dia tarde noite tudo bem tenha um uma ótimo ótima "
+                        "viu certinho serviço você também até mais de nada por favor opa oi olá pode ir agora e aí né "
+                        "sim beleza show isso tá ok com licença viagem senhor senhora moço moça amigo amiga").split())
+ORACAO_FORTE = re.compile(r"deus aben[çc]o|me proteja|te pe[çc]o|te imploro|me guie|\bam[ée]m\b|pai nosso|"
+                          r"ave maria|em nome de jesus|senhor (jesus|deus)|\bsatan|nossa senhora (me|nos)", re.I)
+ORACAO_VIZINHA = re.compile(r"\bpai\b|\bdeus\b|\bsenhor\b|aben[çc]|prote[jg]|\bguie\b|nada aconte[çc]a|\bmeu guia\b",
+                            re.I)
+
+# ---------------------------------------------------------------- léxico genérico (peso, padrão)
 L = lambda *ps: re.compile("|".join(ps), re.I)
 LEX = {
     "dinheiro": (2.0, L(r"\breais\b", r"r\$ ?\d", r"\bconto\b", r"\bmangos?\b", r"mangotes?", r"\bgrana\b", r"\bfatur",
                        r"\bganh(ei|ou|ar|ava|ando|o)\b", r"\bpag(ando|ou|a|ar) (mal|bem|igual|pouco|muito)", r"\blucro\b",
-                       r"\bgorjeta", r"\bdinheiro\b", r"\bgastei\b", r"\btaxa\b", r"\btarifa")),
+                       r"\bgorjeta", r"\bdinheiro\b", r"\bgastei\b", r"\bpaguei\b", r"\bcustou\b", r"\bsal[áa]rio\b",
+                       r"\btaxa\b")),
     "numero": (0.8, L(r"\b\d+([.,]\d+)?\b", r"\bmil\b", r"\bcem\b|\bcento\b|\bduzent|\btrezent|\bquatrocent|\bquinhent")),
-    "distancia": (1.0, L(r"quil[ôo]metros?", r"\bkm\b", r"\bkm\s*\d", r"\brodamos\b|\brodei\b|\brodando\b")),
-    "app": (0.6, L(r"\buber\b", r"\b99\b", r"\bblack\b", r"\bcomfort\b", r"\bdin[âa]mico", r"\bcorrida", r"\bviagem\b",
-                  r"\bpassageir", r"\bcancel", r"\bavalia", r"\bnota\b", r"\bmeta\b", r"\bmapa\b", r"\btocou\b|\btoca\b",
-                  r"\bcombust[íi]vel\b", r"\bgasolina\b|\betanol\b")),
     "surpresa": (2.2, L(r"(você|cê|tu) é louco", r"\bcê louco", r"\bcaraca\b", r"\bcaramba\b", r"\bnossa\b",
-                       r"n[ãa]o é poss[íi]vel", r"olha (isso|onde|o que|como|lá|o dinâmico|aí)", r"\bacredita\b",
+                       r"n[ãa]o é poss[íi]vel", r"olha (isso|onde|o que|como|lá|aí)", r"\bacredita\b", r"n[ãa]o acredit",
                        r"o que é isso", r"que isso", r"\bsocorro\b", r"mano do céu", r"\bsurreal\b", r"\bdo nada\b",
                        r"\bviolento\b", r"a milh[ãa]o", r"\bchama!", r"\bmeu deus\b(?! (seja|me|aben))")),
     "desabafo": (1.8, L(r"n[ãa]o é f[áa]cil", r"\bcansa[çc]o\b", r"\bquebrado\b", r"coluna chora", r"\bcomplicado\b",
-                       r"\bpauleira\b", r"\bcorreria\b", r"\bperrengue", r"n[ãa]o toca nada", r"\bparado\b",
+                       r"\bpauleira\b", r"\bcorreria\b", r"\bperrengue", r"\bparado\b",
                        r"\bp\*?rra\b|\bporra\b", r"puta que pariu", r"\bc\*?ralho\b|\bcaralho\b", r"vai tomar banho",
                        r"\bloucura\b", r"\bno osso\b")),
     "publico": (2.0, L(r"\bchut(a|e) a[íi]", r"qual (que )?é o chute", r"\bcomenta", r"coment[áa]rio",
@@ -48,11 +76,21 @@ LEX = {
     "resultado": (1.6, L(r"\bfechamento\b", r"\bresultado\b", r"\bdeu\b \d|\bdeu \w+ reais", r"\bchegamos\b", r"\bconseguimos\b",
                         r"\bbat(i|eu|er) a meta", r"\bdobr(o|ar) (da|a) meta", r"\bno final\b", r"\btotal\b",
                         r"\bfaturamento\b", r"olha o que eu falei", r"t[áa] vendo")),
-    "historia": (1.4, L(r"\bveio uma (viagem|corrida)", r"\bpeguei (uma|outra)", r"\berrei\b", r"\besqueci\b", r"\bperdi\b",
-                       r"\bmulta\b", r"\bpol[íi]cia\b", r"\bbriga\b", r"\bgolpe\b", r"\bb[êe]bad", r"\bvomit",
-                       r"\bele falou\b|\bela falou\b", r"\bme pediu\b", r"\bprimeira vez\b", r"\bnunca\b",
-                       r"olha onde eu vim parar", r"\bvim parar\b")),
+    "historia": (1.4, L(r"\berrei\b", r"\besqueci\b", r"\bperdi\b", r"\bmulta\b", r"\bpol[íi]cia\b", r"\bbriga\b",
+                       r"\bgolpe\b", r"\bb[êe]bad", r"\bvomit", r"\bele falou\b|\bela falou\b", r"\bme pediu\b",
+                       r"\bprimeira vez\b", r"\bnunca\b", r"olha onde eu vim parar", r"\bvim parar\b")),
     "humor": (2.5, L(r"\bk{3,}", r"\b(ha){2,}", r"\brs{2,}\b", r"\bkkk")),
+}
+# léxico de tema: só pesa com o tema ativo no canal
+TEMAS = {
+    "motorista": {
+        "app": (0.6, L(r"\buber\b", r"\b99\b", r"\bblack\b", r"\bcomfort\b", r"\bdin[âa]mico", r"\bcorrida", r"\bviagem\b",
+                      r"\bpassageir", r"\bcancel", r"\bavalia", r"\bnota\b", r"\bmeta\b", r"\bmapa\b", r"\btocou\b|\btoca\b",
+                      r"\bcombust[íi]vel\b", r"\bgasolina\b|\betanol\b", r"\btarifa")),
+        "distancia": (1.0, L(r"quil[ôo]metros?", r"\bkm\b", r"\bkm\s*\d", r"\brodamos\b|\brodei\b|\brodando\b")),
+        "corrida": (1.4, L(r"\bveio uma (viagem|corrida)", r"\bpeguei (uma|outra) (viagem|corrida)", r"\btocou uma\b",
+                           r"n[ãa]o toca nada")),
+    },
 }
 RUIM = {   # penalidades (peso negativo)
     "abertura_encerramento": (3.0, L(r"seja(m)? (muito )?bem[- ]vind", r"mais um v[íi]deo do canal", r"deixa (seu|o) like",
@@ -64,7 +102,33 @@ RUIM = {   # penalidades (peso negativo)
     "enrolacao": (0.4, L(r"vamos que vamos", r"bora que bora", r"\bbora,? bora", r"\bt[áa] ligado\b", r"\bentendeu\?")),
 }
 CONECTIVO_INICIO = re.compile(r"^(e|ou|mas|que|porque|pra|para|de|do|da|com|então|tipo|né|daí|se|nem|no|na)\b", re.I)
-FINAL_FRACO = re.compile(r"\b(o|a|de|do|da|que|e|com|pra|para|no|na|um|uma|se|eu|mas|por|tipo|aí|é)[,]?$", re.I)
+FINAL_FRACO = re.compile(r"\b(o|a|de|do|da|que|e|com|pra|para|no|na|um|uma|se|eu|mas|por|tipo|aí|é|ou|nosso|meu)[,]?$",
+                         re.I)
+# gancho dos 3 primeiros segundos
+G_SURPRESA = re.compile(r"(voc[êe]|c[êe]|tu) (é|e) louco|\bc[êe] louco|\bcaraca\b|\bcaramba\b|\bmeu deus\b|"
+                        r"n[ãa]o acredit|olha (isso|isto|s[óo]|o que|onde|l[áa]|aqui|como)|\bsocorro\b|que isso|"
+                        r"n[ãa]o é poss[íi]vel|\bchama!", re.I)
+G_SEGUNDA_PESSOA = re.compile(r"^(rapaziada|galera|gente|pessoal|mo[çc]ada|turma|fam[íi]lia|meu povo|olha|[óo]|ei)\b|"
+                              r"\b(voc[êe]s?|c[êe]|tu)\b", re.I)
+VOCATIVO = {"rapaziada", "galera", "gente", "pessoal", "mocada", "turma", "familia", "mano", "cara", "meu", "povo"}
+G_CUMPRIMENTO = re.compile(r"^(fala|oi|ol[áa]|opa|e a[íi]|salve|bom dia|boa tarde|boa noite)\b", re.I)
+G_CONTEXTO = re.compile(r"deixa eu (te |vos |lhes )?(contar|falar|explicar|mostrar)|como eu (falei|disse)|igual eu falei|"
+                        r"continuando|voltando (aqui|ao)|\bbom,? (então|basicamente)|\bent[ãa]o,? (é|tipo)\b", re.I)
+# arco do dia (genérico): anúncio de meta/plano/pergunta → resultado
+SETUP = re.compile(r"qual (que )?é a met|\bmet(a|inha|azinha)\b|\bobjetivo\b|o plano (é|de hoje)|hoje (eu )?vou\b|"
+                   r"vamos ver se|ser[áa] que (d[áa]|eu consigo|vai)|quanto (ser[áa]|voc[êe]s acham)|chut(a|e) a[íi]|"
+                   r"qual (que )?é o chute|\bdesafio\b|vou trazer o resultado|depois eu (mostro|conto|falo)|"
+                   r"chegando l[áa] eu mostro", re.I)
+PAYOFF = re.compile(r"\bresultado\b|\bconseguimos\b|\bconsegui\b|\bbat(i|emos|eu) a meta|\bchegamos\b|\bdeu \d|"
+                    r"\bfechamento\b|\bno final\b|\btotal\b|dobr\w* (a|da) meta|valeu a pena|miss[ãa]o cumprida|"
+                    r"\bfaturamento\b|\bfaturei\b", re.I)
+FECHAMENTO_DIA = re.compile(r"\bfechamento\b|\bencerramento\b|resumo do dia|balan[çc]o do dia|\bfim do dia\b|"
+                            r"final do dia|terminamos o dia|acabou o dia|\bmais um dia\b", re.I)
+PALAVRAS_VAZIAS = set(norm("a o e é de do da dos das que eu tu ele ela nos nós a gente um uma uns umas no na nos nas em pra "
+                           "pro para por com se mas ou aí ai né tá ta ó então tipo mano rapaziada galera isso esse essa "
+                           "aqui lá la já ja não nao sim vai vou foi tem ter muito mais menos bem só so meu minha nosso "
+                           "nossa seu sua também tambem quando como onde porque pq ser estar tô to vamos bora cara "
+                           "certo hoje agora ainda").split())
 
 
 def _lex(texto: str, tabela: dict) -> dict:
@@ -72,58 +136,195 @@ def _lex(texto: str, tabela: dict) -> dict:
 
 
 def _pontos_lex(c: dict, tabela: dict, teto: int = 4) -> float:
-    return sum(tabela[k][0] * min(n, teto) for k, n in c.items())
+    return sum(tabela[k][0] * min(n, teto) for k, n in c.items() if k in tabela)
+
+
+def tabela_lex(tema: str | None) -> dict:
+    """Léxico genérico + o do tema ativo (se houver)."""
+    return {**LEX, **TEMAS.get(tema or "", {})}
+
+
+def tema_do_lote(videos: list, cfg: dict) -> str | None:
+    """Tema do canal: config "temas" {canal: nome|"generico"|"auto"}. "auto" (ou sem config): o tema cujo léxico
+    aparece em pelo menos ~1,2% das palavras faladas do lote. None = canal genérico."""
+    canal = cfg.get("canal") or ""
+    escolhido = str(((cfg.get("temas") or {}) if isinstance(cfg.get("temas"), dict) else {}).get(canal) or "auto")
+    if escolhido in TEMAS:
+        return escolhido
+    if escolhido in ("generico", "nenhum", ""):
+        return None
+    texto = " ".join(s["texto"] for v in videos for s in (v.get("transcricao") or {}).get("segmentos", []))
+    n = max(len(texto.split()), 1)
+    melhor, dens = None, 0.0
+    for nome, tab in TEMAS.items():
+        d = sum(len(p.findall(texto)) for _, p in tab.values()) / n
+        if d > dens:
+            melhor, dens = nome, d
+    return melhor if dens >= 0.012 and n >= 150 else None
 
 
 # ---------------------------------------------------------------- frases
-def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0) -> list:
-    """Frases a partir das palavras: quebra em pausa >= gap ou pontuação final seguida de pausa.
-    Marca as frases da voz do GPS (pelo segmento do Whisper em que caem)."""
+def _inicios_segmento(tr: dict) -> set:
+    """Índices das palavras que começam um segmento do Whisper (boa pista de começo de frase)."""
+    pal, marcas, k = tr.get("palavras") or [], set(), 0
+    for s in tr.get("segmentos", []):
+        toks = s["texto"].split()
+        if not toks:
+            continue
+        alvo = norm(toks[0])
+        perto = [(abs(pal[m][0] - s["ini"]), m) for m in range(k, min(k + 80, len(pal)))
+                 if abs(pal[m][0] - s["ini"]) <= 2.5 and norm(pal[m][2]) == alvo]
+        if perto:
+            m = min(perto)[1]
+            marcas.add(m)
+            k = m + 1
+    return marcas
+
+
+def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None = "motorista") -> list:
+    """Frases a partir das palavras: quebra em pausa >= gap, em pontuação final seguida de pausa (reticências não
+    contam) ou no começo de um segmento do Whisper. Marca o lixo: voz do GPS/app ("gps"), oração, cortesia isolada.
+    Cada frase: {ini, fim, texto, gps, lixo, n, conf, w0, w1 (índices das palavras)}."""
     pal = tr.get("palavras") or []
     segs_gps = [(s["ini"], s["fim"]) for s in tr.get("segmentos", []) if GPS.search(s["texto"])]
+    inicios = _inicios_segmento(tr)
     out, cur = [], []
 
     def fecha():
         if cur:
-            ini, fim = cur[0][0], pausas._fim_real(cur[-1])
-            txt = " ".join(str(w[2]) for w in cur).strip()
+            ini, fim = pal[cur[0]][0], pausas._fim_real(pal[cur[-1]])
+            txt = " ".join(str(pal[k][2]) for k in cur).strip()
             meio = (ini + fim) / 2
             gps = any(x - 0.3 <= meio <= y + 0.3 for x, y in segs_gps) or bool(GPS.search(txt))
-            probs = [w[3] for w in cur if len(w) > 3]
-            out.append({"ini": ini, "fim": fim, "texto": txt, "gps": gps, "n": len(cur),
+            probs = [pal[k][3] for k in cur if len(pal[k]) > 3]
+            out.append({"ini": ini, "fim": fim, "texto": txt, "gps": gps, "n": len(cur), "w0": cur[0], "w1": cur[-1],
                         "conf": float(np.mean(probs)) if probs else 1.0})
             cur.clear()
 
     for k, w in enumerate(pal):
         if cur:
-            pausa = w[0] - pausas._fim_real(cur[-1])
-            fim_frase = str(cur[-1][2]).endswith((".", "?", "!"))
-            if pausa >= gap or (fim_frase and pausa >= 0.25) or (w[0] - cur[0][0] > max_dur and pausa >= 0.15):
+            ult = pal[cur[-1]]
+            pausa = w[0] - pausas._fim_real(ult)
+            if (pausa >= gap or (fim_de_frase(ult[2]) and pausa >= 0.25) or (k in inicios and (pausa >= 0.12 or str(w[2])[:1].isupper()))
+                    or (w[0] - pal[cur[0]][0] > max_dur and pausa >= 0.15)):
                 fecha()
-        cur.append(w)
+        cur.append(k)
     fecha()
     # frase de 1-2 palavras sem pontuação final ("403", "Rapaziada,") gruda na seguinte: não é começo de corte
     juntas = []
     for f in out:
         if juntas and juntas[-1]["n"] <= 2 and not juntas[-1]["gps"] and not f["gps"] \
-                and f["ini"] - juntas[-1]["fim"] < 1.6 and not juntas[-1]["texto"].endswith((".", "?", "!")):
+                and f["ini"] - juntas[-1]["fim"] < 1.6 and not fim_de_frase(juntas[-1]["texto"]):
             p = juntas[-1]
-            p.update(fim=f["fim"], texto=p["texto"] + " " + f["texto"], conf=(p["conf"] * p["n"] + f["conf"] * f["n"]) / (p["n"] + f["n"]),
-                     n=p["n"] + f["n"])
+            p.update(fim=f["fim"], texto=p["texto"] + " " + f["texto"], w1=f["w1"],
+                     conf=(p["conf"] * p["n"] + f["conf"] * f["n"]) / (p["n"] + f["n"]), n=p["n"] + f["n"])
         else:
             juntas.append(f)
     out = juntas
+    tab = tabela_lex(tema)
     for f in out:
-        f["lex"] = _lex(f["texto"], LEX)
+        f["lex"] = _lex(f["texto"], tab)
         f["ruim"] = _lex(f["texto"], RUIM)
-        f["pos"] = _pontos_lex(f["lex"], LEX, 2)
+        f["pos"] = _pontos_lex(f["lex"], tab, 2)
         f["neg"] = _pontos_lex(f["ruim"], RUIM, 2)
+        f["lixo"] = "gps" if f["gps"] else ""
+        if not f["lixo"] and ORACAO_FORTE.search(f["texto"]):
+            f["lixo"] = "oracao"
+        if not f["lixo"] and CORTESIA_NUCLEO.search(f["texto"]):
+            toks = norm(f["texto"]).split()
+            if toks and len(toks) <= 12 and sum(t in CORTESIA_PAL for t in toks) / len(toks) >= 0.75:
+                f["lixo"] = "cortesia"
+    # oração em bloco: as frases vizinhas ("Te peço, pai", "que nada aconteça") também são reza
+    for _ in range(3):
+        for k, f in enumerate(out):
+            if f["lixo"] or not ORACAO_VIZINHA.search(f["texto"]):
+                continue
+            viz = [out[x] for x in (k - 1, k + 1) if 0 <= x < len(out)]
+            if any(v["lixo"] == "oracao" and abs(v["ini"] - f["ini"]) < 25 and
+                   (v["fim"] < f["ini"] + 0.1 and f["ini"] - v["fim"] < 3 or f["fim"] < v["ini"] + 0.1 and
+                    v["ini"] - f["fim"] < 3) for v in viz):
+                f["lixo"] = "oracao"
     return out
 
 
-# ---------------------------------------------------------------- sinais de áudio opcionais
+def _fora(f: dict) -> bool:
+    """Frase que nunca entra num corte (GPS/app, oração, cortesia isolada)."""
+    return bool(f.get("gps") or f.get("lixo"))
+
+
+# ---------------------------------------------------------------- sinais (preparados no pipeline)
+def preparar_sinais(v: dict, db=None) -> dict:
+    """Preenche no dicionário do vídeo os sinais que a heurística usa (todos relativos ao próprio arquivo):
+    - "reacoes": [(ini, fim)] som alto sem fala;
+    - "eventos_som": {"t", "risada", "grito"} (pausas.eventos_som);
+    - "tons": [(ini, fim, Hz)] por frase do Whisper (vozes.tons, em cache) e "tom_base" (mediana do arquivo);
+    - "tom_fn"(a, b): tom médio da fala entre a e b em semitons acima da mediana do arquivo (None sem dado).
+    Nada aqui é obrigatório: o que falhar fica vazio e a heurística segue sem."""
+    tr = v.get("transcricao") or {}
+    if db is None:
+        try:
+            db = pausas.energia(v["caminho"])
+        except Exception:  # noqa: BLE001
+            db = None
+    if v.get("reacoes") is None:
+        v["reacoes"] = pausas.reacoes(tr.get("palavras") or [], db) if db is not None else []
+    try:
+        v["eventos_som"] = pausas.eventos_som(tr.get("palavras") or [], db, v.get("reacoes"))
+    except Exception:  # noqa: BLE001
+        v["eventos_som"] = {}
+    v.setdefault("tons", [])
+    if not v["tons"] and tr.get("segmentos"):
+        try:
+            from . import vozes
+            ts = vozes.tons(v["caminho"], tr["segmentos"])
+            v["tons"] = [(float(s["ini"]), float(s["fim"]), float(t)) for s, t in zip(tr["segmentos"], ts) if t]
+        except Exception:  # noqa: BLE001
+            v["tons"] = []
+    hz = [t for _, _, t in v["tons"]]
+    v["tom_base"] = float(np.median(hz)) if len(hz) >= 3 else None
+    v["tom_fn"] = _fn_tom(v["tons"], v["tom_base"])
+    return v
+
+
+def _fn_tom(tons: list, base: float | None):
+    if not tons or not base:
+        return None
+    limite = base * 1.45          # acima disso é outra voz (vozes.LIMIAR): não conta como "ele animado"
+
+    def tom(a: float, b: float):
+        pesos, vals = [], []
+        for x, y, hz in tons:
+            sob = min(b, y) - max(a, x)
+            if sob > 0.2 and hz <= limite:
+                pesos.append(sob)
+                vals.append(12 * np.log2(hz / base))
+        return float(np.average(vals, weights=pesos)) if vals else None
+    return tom
+
+
+def _energias(v: dict, fs: list, db, nivel: float, ritmo_base: float) -> None:
+    """f["energia"]: quanto a frase está acima do jeito normal de falar do PRÓPRIO arquivo (volume, tom, ritmo).
+    ~0 = normal; 1 = bem animado; negativo = mais baixo/lento que o normal."""
+    tomf = v.get("tom_fn")
+    for f in fs:
+        z = []
+        if db is not None and len(db):
+            tre = db[int(f["ini"] / pausas.PASSO): int(f["fim"] / pausas.PASSO) + 1]
+            if len(tre):
+                z.append((float(np.percentile(tre, 90)) - nivel) / 4.0)
+        if tomf:
+            t = tomf(f["ini"], f["fim"])
+            if t is not None:
+                z.append(t / 2.5)
+                f["tom"] = round(t, 2)
+        dur = max(f["fim"] - f["ini"], 0.5)
+        if f["n"] >= 3:
+            z.append((f["n"] / dur - ritmo_base) / 1.2)
+        f["energia"] = float(np.clip(np.mean(z), -2, 3)) if z else 0.0
+
+
 def _evento(v: dict, a: float, b: float, grupo: str) -> float:
-    """Maior score do grupo (risada/grito) do CED/YAMNet entre a e b+2 s. 0 sem dado."""
+    """Maior score do grupo (risada/grito) entre a e b+2 s. 0 sem dado."""
     ev = v.get("eventos_som") or {}
     t, s = ev.get("t"), ev.get(grupo)
     if not t or not s:
@@ -133,33 +334,94 @@ def _evento(v: dict, a: float, b: float, grupo: str) -> float:
     return float(s[m].max()) if m.any() else 0.0
 
 
-def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float) -> dict:
-    uteis = [f for f in fs if not f["gps"]]
+def _rosto_em(v: dict, t: float):
+    pres = v.get("rostos") or []
+    perto = [(abs(x - t), n) for x, n in pres if abs(x - t) <= 1.0]
+    return min(perto)[1] if perto else None
+
+
+# ---------------------------------------------------------------- gancho dos 3 primeiros segundos
+def gancho_3s(v: dict, fs: list, a: float | None = None) -> tuple:
+    """(pontos, motivos) do começo do corte: pergunta, exclamação, número/R$, reação de surpresa ("você é louco"),
+    2ª pessoa ("rapaziada", "olha", "você"), fala começando em até 0,3 s, rosto no 1º quadro; perde ponto se começa
+    com conectivo, cumprimento, frase de contexto ("deixa eu te contar") ou lixo."""
+    uteis = [f for f in fs if not _fora(f)] or fs
+    a = uteis[0]["ini"] if a is None else a
+    prim = [f for f in uteis if f["ini"] < a + 3.0] or uteis[:1]
+    txt = " ".join(f["texto"] for f in prim)
+    pts, mot = 0.0, []
+    if "?" in txt:
+        pts += 2.0
+        mot.append("pergunta")
+    if "!" in txt:
+        pts += 1.5
+        mot.append("exclamação")
+    if re.search(r"\d|r\$|\breais\b|\bmil\b", txt, re.I):
+        pts += 1.5
+        mot.append("número")
+    if G_SURPRESA.search(txt):
+        pts += 3.0
+        mot.append("reação")
+    if G_SEGUNDA_PESSOA.search(txt):
+        pts += 1.5
+        mot.append("fala com quem assiste")
+    if prim[0]["ini"] - a <= 0.3:
+        pts += 0.5
+    r = _rosto_em(v, a + 0.2)
+    if r is not None:
+        pts += 1.0 if r else -1.0
+        if r:
+            mot.append("rosto no 1º quadro")
+    pts += 1.0 * float(np.clip(prim[0].get("energia", 0), 0, 2))
+    t0 = uteis[0]["texto"]
+    if CONECTIVO_INICIO.match(t0):
+        pts -= 2.5
+    if G_CUMPRIMENTO.match(t0):
+        pts -= 2.0
+    if G_CONTEXTO.search(t0):
+        pts -= 2.5
+    if uteis[0]["ruim"].get("cortesia") or uteis[0]["ruim"].get("abertura_encerramento"):
+        pts -= 3.0
+    return pts, mot
+
+
+def _eh_gancho(v: dict, f: dict) -> bool:
+    """A frase sozinha é uma frase-gancho forte (pode puxar o início do corte para ela)?"""
+    if _fora(f) or G_CONTEXTO.search(f["texto"]) or CONECTIVO_INICIO.match(f["texto"]):
+        return False
+    t = f["texto"]
+    return bool(G_SURPRESA.search(t)) or ("?" in t and G_SEGUNDA_PESSOA.search(t) is not None) or \
+        (("!" in t or "?" in t) and f.get("energia", 0) >= 0.8)
+
+
+# ---------------------------------------------------------------- avaliação de uma janela
+def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float, tab: dict | None = None) -> dict:
+    tab = tab or LEX
+    uteis = [f for f in fs if not _fora(f)]
     a, b = uteis[0]["ini"], uteis[-1]["fim"]
     dur = max(b - a, 1.0)
     texto = " ".join(f["texto"] for f in uteis)
-    lex = _lex(texto, LEX)
+    lex = _lex(texto, tab)
     ruim = _lex(texto, RUIM)
     teto = max(4, int(dur / 12))                      # o teto por categoria cresce com a duração (longo não é punido 2x)
-    pos = _pontos_lex(lex, LEX, teto)
+    pos = _pontos_lex(lex, tab, teto)
     neg = _pontos_lex(ruim, RUIM, teto)
     n_pal = sum(f["n"] for f in uteis)
     fala = sum(f["fim"] - f["ini"] for f in uteis)
     ritmo = n_pal / max(fala, 1)                           # palavras por segundo falado
     cobertura = sum(1 for f in uteis if f["pos"] >= 1.5) / len(uteis)   # quantas frases "seguram" o interesse
 
-    # gancho: as frases dos ~6 primeiros segundos; desfecho: as dos ~6 últimos
+    # gancho: o dos 3 primeiros segundos + o léxico dos ~6 primeiros; desfecho: as frases dos ~6 últimos
     ini2 = [f for f in uteis if f["ini"] < a + 6] or uteis[:1]
-    g = sum(f["pos"] - f["neg"] for f in ini2) + 1.5 * any("?" in f["texto"] for f in ini2)
-    if CONECTIVO_INICIO.match(uteis[0]["texto"]):
-        g -= 2.0                                            # começa no meio do raciocínio
-    if uteis[0]["ruim"]["cortesia"] or uteis[0]["ruim"]["abertura_encerramento"]:
-        g -= 3.0
+    g3, motivos_gancho = gancho_3s(v, uteis, a)
+    g = 0.5 * min(sum(f["pos"] - f["neg"] for f in ini2), 6) + g3
     fim2 = [f for f in uteis if f["fim"] > b - 6] or uteis[-1:]
-    d = sum(f["lex"]["resultado"] * 1.5 + f["lex"]["surpresa"] + f["lex"]["dinheiro"] * 0.8 + f["lex"]["humor"] * 2
-            + f["lex"]["desabafo"] * 0.8 for f in fim2)
-    d += 1.0 if uteis[-1]["texto"].endswith(("!", "?", ".")) else 0
-    d -= 1.5 if FINAL_FRACO.search(uteis[-1]["texto"]) else 0
+    d = sum(f["lex"].get("resultado", 0) * 1.5 + f["lex"].get("surpresa", 0) + f["lex"].get("dinheiro", 0) * 0.8
+            + f["lex"].get("humor", 0) * 2 + f["lex"].get("desabafo", 0) * 0.8 for f in fim2)
+    ult = uteis[-1]["texto"]
+    d += 1.0 if fim_de_frase(ult.split()[-1] if ult.split() else "") else 0
+    if FINAL_FRACO.search(ult.rstrip(".…")) or ult.rstrip().endswith(("...", "…")):
+        d -= 2.0                                     # termina pendurado ("...cento e...")
     # arco: tem gancho E desfecho E algo no meio (setup -> payoff)
     meio = [f for f in uteis if f not in ini2 and f not in fim2]
     arco = min(g, 6) * 0.5 + min(d, 6) * 0.5 + (2.0 if meio and sum(f["pos"] for f in meio) >= 3 else 0)
@@ -169,11 +431,15 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float) -> dict:
         trecho = db[int(a / pausas.PASSO): int(b / pausas.PASSO) + 1]
         if len(trecho):
             enfase = float(np.percentile(trecho, 95)) - nivel
-    risada = max(_evento(v, a, b, "risada"), 0)
-    grito = max(_evento(v, a, b, "grito"), 0)
-    tom = 0.0
-    if v.get("tom_fn"):
-        tom = v["tom_fn"](a, b)
+    risada = _evento(v, a, b, "risada")
+    grito = _evento(v, a, b, "grito")
+    energia = sorted((f.get("energia", 0.0) for f in uteis), reverse=True)
+    energia_topo = float(np.mean(energia[:3])) if energia else 0.0
+    tons = [f["tom"] for f in uteis if f.get("tom") is not None]
+    tom = float(np.percentile(tons, 75)) / 2.5 if tons else 0.0
+    reac = [(x, y) for x, y in v.get("reacoes") or [] if a <= x <= b + 1.5]
+    if any(b - 0.3 <= x <= b + 1.5 for x, _ in reac):
+        d += 1.5                                     # termina e vem a reação (risada, grito): desfecho forte
 
     # fronteiras naturais: começa depois de silêncio/começo do arquivo e termina antes de silêncio/fim do arquivo
     todas = v.get("_fs", [])
@@ -183,51 +449,66 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float) -> dict:
     depois = todas[k1 + 1]["ini"] - fs[-1]["fim"] if k1 + 1 < len(todas) else 99
     fronteira = (2.0 if antes >= 2.0 or k0 == 0 else 0) + (1.5 if depois >= 2.0 or k1 == len(todas) - 1 else 0)
     # começa/termina no meio da frase (o Whisper quebrou "403 | quilômetros, quanto será...")
-    if k0 > 0 and antes < 1.0 and not todas[k0 - 1]["texto"].endswith((".", "?", "!")):
+    if k0 > 0 and antes < 1.0 and not fim_de_frase(todas[k0 - 1]["texto"]) and not _fora(todas[k0 - 1]):
         g -= 2.5
-    if k1 + 1 < len(todas) and depois < 1.0 and not fs[-1]["texto"].endswith((".", "?", "!")) \
+    if k1 + 1 < len(todas) and depois < 1.0 and not fim_de_frase(fs[-1]["texto"]) \
             and todas[k1 + 1]["texto"][:1].islower():
         d -= 2.0
     if dur >= 60:
         fronteira *= 2            # corte longo precisa se sustentar sozinho: começo e fim de assunto pesam mais
     intensidade = pos / max(dur, 10) ** 0.5               # sinais por raiz da duração: corte longo não ganha só por ser longo
-    pontos = (2.2 * min(g, 8) + 1.6 * min(max(d, -3), 6) + 1.2 * arco + 6.0 * intensidade + 5.0 * cobertura
-              - 0.9 * neg + 0.25 * max(min(enfase, 20), 0) + 1.5 * max(min(tom, 2), 0)
-              + 1.5 * fronteira + 12 * risada + 6 * grito + 1.5 * max(min(ritmo - ritmo_base, 1.0), -1.0))
+    pontos = (2.2 * min(g, 9) + 1.6 * min(max(d, -3), 6) + 1.2 * arco + 6.0 * intensidade + 5.0 * cobertura
+              - 0.9 * neg + 0.2 * max(min(enfase, 15), 0) + 1.5 * max(min(tom, 2), 0) + 2.5 * max(min(energia_topo, 2), 0)
+              + 1.5 * fronteira + 6 * risada + 4 * grito + 2.5 * min(len(reac), 2)
+              + 1.5 * max(min(ritmo - ritmo_base, 1.0), -1.0))
     frac = None
     if v.get("rostos"):
         from . import rostos
         frac = rostos.fracao_com_rosto(v["rostos"], a, b)
     if frac is not None:
-        pontos *= 0.8 + 0.2 * frac     # GoPro no painel: o desabafo vale mesmo sem rosto
+        pontos *= 0.8 + 0.2 * frac     # câmera no painel/estrada: o desabafo vale mesmo sem rosto
     conf = float(np.mean([f["conf"] for f in uteis]))
     if conf < 0.7:                                     # conversa longe do microfone: gancho e legenda saem errados
         pontos *= 0.5
     etiquetas = []
-    if risada >= 0.3:
+    if risada >= 0.4:
         etiquetas.append("Risadas · pico de áudio")
+    elif reac:
+        etiquetas.append("Reação · som alto")
     for k, nome in (("dinheiro", "Dinheiro · valores"), ("surpresa", "Reação de surpresa"), ("desabafo", "Desabafo"),
-                    ("publico", "Pergunta ao público"), ("resultado", "Desfecho com resultado"), ("historia", "História de corrida")):
-        if lex[k] >= (2 if k in ("dinheiro", "resultado") else 1):
+                    ("publico", "Pergunta ao público"), ("resultado", "Desfecho com resultado"), ("historia", "História"),
+                    ("corrida", "História de corrida")):
+        if lex.get(k, 0) >= (2 if k in ("dinheiro", "resultado") else 1):
             etiquetas.append(nome)
     if frac is not None and frac < 0.3:
         etiquetas.append("Pouco rosto na câmera")
     if conf < 0.7:
         etiquetas.append("Áudio difícil")
-    notas = (int(np.clip(45 + 6 * g, 0, 100)), int(np.clip(40 + 7 * arco, 0, 100)),
-             int(np.clip(35 + 5 * pos / max(dur / 30, 1) + 40 * risada + 2 * max(enfase, 0), 0, 100)),
+    notas = (int(np.clip(40 + 7 * g3, 0, 100)), int(np.clip(40 + 7 * arco, 0, 100)),
+             int(np.clip(35 + 5 * pos / max(dur / 30, 1) + 30 * risada + 8 * max(energia_topo, 0) + 2 * max(enfase, 0),
+                         0, 100)),
              int(np.clip(55 + 8 * d - 10 * (CONECTIVO_INICIO.match(uteis[0]["texto"]) is not None), 0, 100)))
     ev = v.get("eventos_som") or {}
-    risadas_t = [(t, sc) for t, sc in zip(ev.get("t", []), ev.get("risada", [])) if a + 1 <= t <= b and sc >= 0.3]
-    return {"a": a, "b": b, "pontos": pontos, "risadas_t": risadas_t, "texto": texto, "frases": fs, "lex": lex, "etiquetas": etiquetas[:3] or ["Conversa"],
-            "notas": notas, "conf": conf, "risada": risada, "frac": frac}
+    risadas_t = [(t, sc) for t, sc in zip(ev.get("t", []), ev.get("risada", [])) if a + 1 <= t <= b and sc >= 0.4]
+    return {"a": a, "b": b, "pontos": pontos, "risadas_t": risadas_t, "texto": texto, "frases": fs, "lex": lex,
+            "etiquetas": etiquetas[:3] or ["Conversa"], "notas": notas, "conf": conf, "risada": risada, "frac": frac,
+            "gancho_motivos": motivos_gancho, "g3": g3}
+
+
+def _colada(fs: list, k: int) -> bool:
+    """A frase k continua a anterior (o Whisper quebrou no meio: "...estamos fazendo | que está subindo")?"""
+    if k <= 0 or _fora(fs[k - 1]):
+        return False
+    return fs[k]["ini"] - fs[k - 1]["fim"] < 3.0 and not fim_de_frase(fs[k - 1]["texto"]) \
+        and fs[k]["texto"][:1].islower()
 
 
 def _janelas(fs: list, dmin: float, dmax: float, gap_max: float = 8.0) -> list:
-    """(i, j) de frases consecutivas, começando e terminando em frase que não é GPS, sem buraco > gap_max."""
+    """(i, j) de frases consecutivas, começando e terminando em frase que entra no corte, sem buraco > gap_max,
+    sem começar nem terminar no meio de uma frase."""
     out = []
     for i in range(len(fs)):
-        if fs[i]["gps"]:
+        if _fora(fs[i]) or _colada(fs, i):
             continue
         for j in range(i, len(fs)):
             if j > i and fs[j]["ini"] - fs[j - 1]["fim"] > gap_max:
@@ -235,99 +516,792 @@ def _janelas(fs: list, dmin: float, dmax: float, gap_max: float = 8.0) -> list:
             d = fs[j]["fim"] - fs[i]["ini"]
             if d > dmax:
                 break
-            if d >= dmin and not fs[j]["gps"]:
+            if d >= dmin and not _fora(fs[j]) and not (j + 1 < len(fs) and _colada(fs, j + 1)):
                 out.append((i, j))
     return out
 
 
-def _trechos(video: str, fs: list, a: float, b: float) -> list:
-    """Intervalos do corte pulando a voz do GPS (o resto das pausas o pausas.intervalos já tira)."""
-    gps = [(f["ini"] - 0.15, f["fim"] + 0.2) for f in fs if f["gps"] and a < f["ini"] < b]
+def _trechos(v: dict, fs: list, a: float, b: float) -> list:
+    """Intervalos do corte pulando GPS/app, oração e cortesia isolada (o resto das pausas o pausas.intervalos tira).
+    Se uma reação (risada, grito) vem colada no fim da fala, o fim estica até ela acabar (no máximo 3 s)."""
+    video = v["id"]
+    for x, y in v.get("reacoes") or []:
+        if b - 0.3 <= x <= b + 1.0:
+            b = min(y + 0.2, b + 3.0)
+    fora = [(f["ini"] - 0.15, f["fim"] + 0.2) for f in fs if _fora(f) and a < f["ini"] < b]
     out, ini = [], a
-    for x, y in gps:
+    for x, y in fora:
         if x - ini > 0.5:
             out.append({"video": video, "inicio": round(max(ini, 0), 2), "fim": round(x, 2)})
-        ini = y
+        ini = max(ini, y)
     if b - ini > 0.5:
         out.append({"video": video, "inicio": round(max(ini, 0), 2), "fim": round(b, 2)})
     return out
 
 
-def escolher(videos: list, cfg: dict) -> list:
-    n = int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2))
+def _liquida(v: dict, trechos: list, pmax: float) -> float:
+    palavras = v["transcricao"]["palavras"]
+    return sum(y - x for t in trechos if t["video"] == v["id"]
+               for x, y in pausas.intervalos(t["inicio"], t["fim"], palavras, v.get("_db"), pmax, vad=v.get("_vad")))
+
+
+# ---------------------------------------------------------------- horário de gravação (arco do dia, selos)
+_HORA_UNID = {"uma": 1, "um": 1, "duas": 2, "dois": 2, "tres": 3, "três": 3, "quatro": 4, "cinco": 5, "seis": 6,
+              "sete": 7, "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "meio-dia": 12}
+_HORA_FALADA = re.compile(
+    r"\b(?:agora (?:são|é|e)|agora|são|é|e)\s+(?:umas?\s+|tipo\s+)?"
+    r"(?P<h>\d{1,2}|uma|duas|tr[êe]s|quatro|cinco|seis|sete|oito|nove|dez|onze|doze)"
+    r"(?:\s*h\s*(?P<m1>\d{2})|\s+e\s+(?P<m2>\d{1,2}|meia|quinze|vinte|trinta|quarenta)|\s+horas?)?"
+    r"(?:\s+(?:da|de)\s+(?P<p>manh[ãa]|tarde|noite))?", re.I)
+_MIN = {"meia": 30, "quinze": 15, "vinte": 20, "trinta": 30, "quarenta": 40}
+
+
+def _horas_faladas(tr: dict) -> list:
+    """[(t_no_video, minutos_do_dia_ou_None, periodo)] das horas ditas no presente ("agora são 8h44", "4h57",
+    "são seis e 17 da manhã"). Ignora passado ("eu saí 6h47")."""
+    out = []
+    for s in tr.get("segmentos", []):
+        txt = s["texto"]
+        for m in re.finditer(r"\b(\d{1,2})h(\d{2})\b", txt):            # "4h57" solto
+            antes = txt[max(0, m.start() - 25): m.start()].lower()
+            if re.search(r"sa[íi]|cheguei|comecei|come[çc]ou|desde|at[ée]", antes):
+                continue
+            out.append((s["ini"], int(m.group(1)) * 60 + int(m.group(2)), None))
+        for m in _HORA_FALADA.finditer(txt):
+            if not (m.group("m1") or m.group("m2") or m.group("p")):
+                continue
+            if not re.search(r"agora|são|é", txt[max(0, m.start() - 12): m.start() + 12], re.I):
+                continue
+            antes = txt[max(0, m.start() - 25): m.start()].lower()
+            if re.search(r"sa[íi]|cheguei|comecei|desde|at[ée]", antes):
+                continue
+            h = m.group("h").lower()
+            h = int(h) if h.isdigit() else _HORA_UNID.get(h)
+            mm = m.group("m1") or m.group("m2") or "0"
+            mm = int(mm) if mm.isdigit() else _MIN.get(mm.lower(), 0)
+            if h is None or h > 23 or mm > 59:
+                continue
+            per = (m.group("p") or "").lower()
+            if per.startswith(("tarde", "noite")) and h < 12:
+                h += 12
+            out.append((s["ini"], h * 60 + mm, per or None))
+    return out
+
+
+def horas_do_lote(videos: list) -> dict:
+    """Confere a hora da câmera com as horas ditas na fala e devolve o resumo; preenche em cada vídeo:
+    "hora_ini" (datetime da 1ª imagem, já corrigida) e "hora_confiavel" (bool).
+    A GoPro grava a hora local como se fosse UTC e o relógio dela pode estar errado: a hora só é "confiável" quando
+    pelo menos 2 horas ditas batem entre si (desvio igual, ±5 min), e então a diferença corrige o relógio."""
+    difs = []
+    for v in videos:
+        cam = v.get("gravado_em")
+        if not cam:
+            continue
+        try:
+            t0 = datetime.fromisoformat(str(cam)[:19])
+        except ValueError:
+            continue
+        v["_t0"] = t0
+        for t, minutos, per in _horas_faladas(v.get("transcricao") or {}):
+            momento = t0 + timedelta(seconds=float(t))
+            cam_min = momento.hour * 60 + momento.minute + momento.second / 60
+            alvo = minutos
+            if per is None and minutos < 13 * 60:          # "8h44" sem dizer se é da noite: a mais perto da câmera
+                alvo = min((minutos, minutos + 720), key=lambda x: abs(((cam_min - x + 720) % 1440) - 720))
+            difs.append(((cam_min - alvo + 720) % 1440) - 720)
+    resumo = {"confiavel": False, "ajuste_min": 0.0, "n_horas_faladas": len(difs)}
+    if len(difs) >= 2:
+        med = float(np.median(difs))
+        perto = [d for d in difs if abs(d - med) <= 5]
+        if len(perto) >= max(2, int(0.6 * len(difs) + 0.5)):
+            resumo.update(confiavel=True, ajuste_min=round(float(np.mean(perto)), 1))
+    for v in videos:
+        t0 = v.pop("_t0", None)
+        v["hora_ini"] = (t0 - timedelta(minutes=resumo["ajuste_min"])) if t0 else None
+        v["hora_confiavel"] = bool(t0 and resumo["confiavel"])
+    return resumo
+
+
+def _chave_gopro(nome: str):
+    """GH010580 / GH020580: ordena pelo número do arquivo e depois pelo capítulo."""
+    m = re.match(r"^G[HXOP]?(\d{2})(\d{4})", str(nome).upper())
+    return (int(m.group(2)), int(m.group(1))) if m else None
+
+
+def ordem_cronologica(videos: list) -> list:
+    """Vídeos na ordem em que foram gravados: hora de gravação; sem ela, a numeração da GoPro (arquivo, capítulo);
+    sem nenhum dos dois, a ordem do lote."""
+    def chave(iv):
+        i, v = iv
+        h = v.get("hora_ini")
+        g = _chave_gopro(v.get("nome", ""))
+        return (0, h.timestamp(), i) if h else ((1, g[0], g[1]) if g else (2, i, 0))
+    return [v for _, v in sorted(enumerate(videos), key=chave)]
+
+
+# ---------------------------------------------------------------- arco do dia (vários vídeos)
+def _peca(v: dict, fs: list, k: int, dmin: float = 6.0, dmax: float = 30.0) -> tuple | None:
+    """Bloco de frases completas em volta da frase k (recua até o começo da frase, avança até fechar a ideia)."""
+    if _fora(fs[k]):
+        return None
+    i = k
+    for _ in range(2):
+        if i == 0 or _fora(fs[i - 1]) or fs[i]["ini"] - fs[i - 1]["fim"] > 1.0 or fim_de_frase(fs[i - 1]["texto"]):
+            break
+        i -= 1
+    j = k
+    while j + 1 < len(fs) and not _fora(fs[j + 1]) and fs[j + 1]["ini"] - fs[j]["fim"] <= 2.5 \
+            and fs[j + 1]["fim"] - fs[i]["ini"] <= dmax:
+        if fs[j]["fim"] - fs[i]["ini"] >= dmin and fim_de_frase(fs[j]["texto"]):
+            break
+        j += 1
+    while j > k and (FINAL_FRACO.search(fs[j]["texto"].rstrip(".…")) or fs[j]["texto"].rstrip().endswith(("...", "…"))):
+        j -= 1
+    if fs[j]["fim"] - fs[i]["ini"] < 3.0:
+        return None
+    return i, j
+
+
+_DEBUG_ARCO = False
+
+
+def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
+    """Cortes longos que juntam setup (meta, plano, pergunta) e payoff (resultado) de vídeos diferentes DO MESMO DIA,
+    em ordem cronológica, com selos de horário. Cada trecho é uma frase completa (sem linguiça)."""
+    alvo_min = float(cfg.get("duracao_longa_min", 66))
+    crono = [v for v in ordem_cronologica(videos) if v.get("_fs")]
+    if len(crono) < 2:
+        return []
+    dias = {}
+    for v in crono:
+        dia = v["hora_ini"].date() if v.get("hora_ini") else "sem_data"
+        dias.setdefault(dia, []).append(v)
+    out = []
+    for dia, vs in dias.items():
+        if len(vs) < 2:
+            continue
+        setups, payoffs, meios = [], [], []
+        ultimo = max(len(vs) - 1, 1)
+        for ordem, v in enumerate(vs):
+            fs = v["_fs"]
+            for k, f in enumerate(fs):
+                if _fora(f):
+                    continue
+                t = f["texto"]
+                nums = f["lex"].get("numero", 0)
+                if SETUP.search(t):
+                    # o anúncio vale mais cedo no dia, com meta/pergunta
+                    setups.append((ordem, v, k, f["pos"] + 2 * ("?" in t) + 3 * bool(re.search(r"\bmet", t, re.I))
+                                   - 4 * ordem / ultimo))
+                if PAYOFF.search(t) and (nums or f["lex"].get("dinheiro")) and "?" not in t[-3:] \
+                        and not re.search(r"quanto (ser[áa]|voc[êe]s acham)|chut(a|e) a[íi]|qual (que )?é o chute", t, re.I):
+                    payoffs.append((ordem, v, k, f["pos"] + 2 * f["lex"].get("dinheiro", 0) + 1.5 * min(nums, 3)
+                                    + 3 * bool(re.search(r"chegamos|bat\w+ a meta|dobr|conseguimos|resultado|fatur",
+                                                         t, re.I)) + 2 * ordem / ultimo))
+                if SETUP.search(t) or re.search(r"\bmet|\bdobr|\bconsegu|\bresultado", t, re.I):
+                    # recheio: só o que fala do mesmo assunto (a meta, o progresso, a expectativa do resultado)
+                    meios.append((ordem, v, k, f["pos"] + 1.5 * max(f.get("energia", 0), 0)
+                                  + 2 * bool(re.search(r"\bmet|quanto ser|chut", t, re.I))))
+        if not setups or not payoffs:
+            continue
+        cedo = [x for x in setups if x[0] <= 0.5 * ultimo] or setups
+        s_ord, s_v, s_k, s_p = max(cedo, key=lambda x: (x[3], -x[0]))
+        cand_pay = [p for p in payoffs if p[0] > s_ord]
+        if not cand_pay:
+            continue
+        p_ord, p_v, p_k, p_p = max(cand_pay, key=lambda x: (x[3], x[0]))
+        pecas = []
+        for ordem, v, k, papel in ((s_ord, s_v, s_k, "setup"), (p_ord, p_v, p_k, "payoff")):
+            ij = _peca(v, v["_fs"], k, dmin=12 if papel == "setup" else 14, dmax=30 if papel == "setup" else 34)
+            if ij:
+                pecas.append({"ordem": ordem, "v": v, "i": ij[0], "j": ij[1], "papel": papel})
+        if len(pecas) < 2:
+            continue
+
+        def total():
+            return sum(_liquida(p["v"], _trechos(p["v"], p["v"]["_fs"][p["i"]:p["j"] + 1], p["v"]["_fs"][p["i"]]["ini"],
+                                                 p["v"]["_fs"][p["j"]]["fim"]), pmax) for p in pecas)
+        # recheio: momentos fortes ENTRE o setup e o payoff (outros vídeos), até chegar a ~65-90 s
+        usados = {(p["v"]["id"], p["i"]) for p in pecas}
+        for ordem, v, k, _ in sorted([m for m in meios if s_ord < m[0] < p_ord], key=lambda m: -m[3]):
+            if total() >= alvo_min + 4:
+                break
+            if any(p["v"] is v for p in pecas):
+                continue
+            ij = _peca(v, v["_fs"], k, dmin=6, dmax=18)
+            if not ij or (v["id"], ij[0]) in usados:
+                continue
+            pecas.append({"ordem": ordem, "v": v, "i": ij[0], "j": ij[1], "papel": "meio"})
+            usados.add((v["id"], ij[0]))
+            if total() > 90:
+                pecas.pop()
+        liq = total()
+        if _DEBUG_ARCO:
+            print("arco", dia, [(p["v"]["id"], p["i"], p["j"], p["papel"]) for p in pecas], round(liq, 1))
+        if liq < alvo_min or liq > 100:
+            continue
+        pecas.sort(key=lambda p: (p["ordem"], p["i"]))
+        trechos, selos, avs, t_acc = [], [], [], 0.0
+        confiavel = all(p["v"].get("hora_confiavel") for p in pecas)
+        for p in pecas:
+            v, fs = p["v"], p["v"]["_fs"]
+            parte = fs[p["i"]:p["j"] + 1]
+            ts = _trechos(v, parte, parte[0]["ini"], parte[-1]["fim"])
+            av = _avaliar(v, parte, v.get("_db"), v["_nivel"], v["_ritmo"], tab)
+            avs.append(av)
+            texto = " ".join(f["texto"] for f in parte)
+            rot = ("META" if re.search(r"\bmeta", texto, re.I) else "PERGUNTA" if "?" in texto else "PLANO") \
+                if p["papel"] == "setup" else "RESULTADO" if p["papel"] == "payoff" else \
+                ("META" if re.search(r"\bmeta", texto, re.I) else "NO CAMINHO")
+            hora = (v["hora_ini"] + timedelta(seconds=ts[0]["inicio"])) if v.get("hora_ini") else None
+            selos.append({"t": round(t_acc, 2), "trecho": len(trechos), "video": v["id"], "inicio": ts[0]["inicio"],
+                          "texto": f"{hora:%H:%M} · {rot}" if hora else rot, "papel": p["papel"]})
+            trechos += ts
+            t_acc += sum(t["fim"] - t["inicio"] for t in ts)
+        g = avs[0]
+        pontos = 0.35 * g["pontos"] + 0.4 * avs[-1]["pontos"] + 0.25 * float(np.mean([x["pontos"] for x in avs])) \
+            + 6.0 + 1.5 * min(s_p, 4) + 1.5 * min(p_p, 4)
+        texto = " ".join(x["texto"] for x in avs)
+        c = dict(avs[0], pontos=pontos, texto=texto, frases=[f for x in avs for f in x["frases"]], longo=True,
+                 video=pecas[0]["v"]["id"], liquida=round(liq, 1), trechos=trechos, dur_video=999, arco=True,
+                 a=avs[0]["a"], b=avs[0]["b"], selos=selos, selos_ligado=confiavel,
+                 lex={k: sum(x["lex"].get(k, 0) for x in avs) for k in tab},
+                 etiquetas=["Arco do dia · meta → resultado"] + [e for e in avs[-1]["etiquetas"] if e != "Conversa"][:2],
+                 notas=(avs[0]["notas"][0], min(100, avs[-1]["notas"][1] + 10), max(x["notas"][2] for x in avs),
+                        avs[-1]["notas"][3]))
+        if not confiavel:
+            c["aviso_selos"] = ("Hora da câmera não confirmada pela fala: os selos de horário ficaram desligados. "
+                                "Confira antes de ligar.")
+        out.append(c)
+    return out
+
+
+# ---------------------------------------------------------------- diversidade
+def _tokens(texto: str) -> set:
+    return {t for t in norm(texto).split() if (len(t) >= 4 or t.isdigit()) and t not in PALAVRAS_VAZIAS}
+
+
+def _perfil(c: dict, tema: str | None, fim_do_dia: float) -> None:
+    s = textos.slots(c["texto"])
+    c["_frame"] = textos.frame(c["texto"], s, tema)
+    c["_tok"] = _tokens(c["texto"])
+    tardio = c.get("_t_dia") is not None and c["_t_dia"] >= fim_do_dia
+    c["_fechamento"] = bool(c.get("arco") or FECHAMENTO_DIA.search(c["texto"]) or c["_frame"] == "fechamento"
+                            or (tardio and c["lex"].get("resultado", 0) >= 1 and c["lex"].get("dinheiro", 0) >= 1))
+    c["_pilar"] = next((e for e in c.get("etiquetas", []) if e not in ("Pouco rosto na câmera", "Áudio difícil")),
+                       "Conversa")
+
+
+def _parecido(c: dict, e: dict) -> float:
+    a, b = c["_tok"], e["_tok"]
+    return len(a & b) / max(min(len(a), len(b)), 1)
+
+
+# ---------------------------------------------------------------- escolha
+def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
+    """Os n + reservas cortes do lote. Se `sugestoes` (lista) for passada, recebe até ~15 - n candidatos a mais, em
+    ordem, para a tela "Outras sugestões"."""
+    n_post = int(cfg.get("cortes_por_lote", 5))
+    n = n_post + int(cfg.get("cortes_reserva", 2))
     n_longos = int(cfg.get("cortes_longos", 2))
     minimo_longo = float(cfg.get("duracao_longa_min", 66))
     pmax = float(cfg.get("pausa_max_cortes", 0.6))
+    tema = tema_do_lote(videos, cfg)
+    tab = tabela_lex(tema)
     cands = []
     for v in videos:
-        fs = frases(v["transcricao"])
+        fs = frases(v["transcricao"], tema=tema)
         v["_fs"] = fs
-        if sum(1 for f in fs if not f["gps"]) < 2:
+        if sum(1 for f in fs if not _fora(f)) < 2:
             continue
-        try:
-            db = pausas.energia(v["caminho"])
-        except Exception:
-            db = None
+        if v.get("_db") is None:
+            try:
+                v["_db"] = pausas.energia(v["caminho"])
+            except Exception:  # noqa: BLE001
+                v["_db"] = None
+        db = v["_db"]
+        if "eventos_som" not in v or "tom_fn" not in v:
+            try:
+                preparar_sinais(v, db)
+            except Exception:  # noqa: BLE001
+                pass
         palavras = v["transcricao"]["palavras"]
         idx = [int(w[0] / pausas.PASSO) for w in palavras]
         nivel = float(np.median(db[[i for i in idx if i < len(db)]])) if db is not None and len(db) and idx else -30.0
-        vad = pausas.fala_vad(v["caminho"])
-        uteis = [f for f in fs if not f["gps"]]
+        v["_vad"] = pausas.fala_vad(v["caminho"])
+        uteis = [f for f in fs if not _fora(f)]
         ritmo_base = sum(f["n"] for f in uteis) / max(sum(f["fim"] - f["ini"] for f in uteis), 1)
-        for longo, (dmin, dmax) in ((False, (14, 75)), (True, (minimo_longo, 150))):
+        v["_nivel"], v["_ritmo"] = nivel, ritmo_base
+        _energias(v, fs, db, nivel, ritmo_base)
+        for longo, (dmin, dmax) in ((False, (14, 75)), (True, (minimo_longo, 125))):
             for i, j in _janelas(fs, dmin, dmax):
                 a, b = fs[i]["ini"], fs[j]["fim"]
-                trechos = _trechos(v["id"], fs[i:j + 1], a, b)
-                liquida = sum(y - x for t in trechos
-                              for x, y in pausas.intervalos(t["inicio"], t["fim"], palavras, db, pmax, vad=vad))
-                if longo and liquida < minimo_longo + 1:
+                trechos = _trechos(v, fs[i:j + 1], a, b)
+                liquida = _liquida(v, trechos, pmax)
+                if longo and not (minimo_longo + 1 <= liquida <= 100):
                     continue
                 if not longo and not (14 <= liquida <= 62):
                     continue
-                av = _avaliar(v, fs[i:j + 1], db, nivel, ritmo_base)
-                if longo:
-                    av["pontos"] *= 1.0       # o longo já paga o preço da diluição na intensidade
-                av.update(video=v["id"], longo=longo, liquida=round(liquida, 1), trechos=trechos, dur_video=v.get("duracao") or 0)
+                av = _avaliar(v, fs[i:j + 1], db, nivel, ritmo_base, tab)
+                if longo and liquida > 90:      # alvo 65-90 s líquidos; até ~100 s só para fechar a frase
+                    av["pontos"] -= 0.6 * (liquida - 90)
+                av.update(video=v["id"], longo=longo, liquida=round(liquida, 1), trechos=trechos,
+                          dur_video=v.get("duracao") or 0)
                 cands.append(av)
-    escolhidos = []
+    resumo_horas = horas_do_lote(videos)
+    try:
+        cands += _arcos(videos, cfg, tab, pmax)
+    except Exception:  # noqa: BLE001  (o arco é um extra: nunca derruba a escolha)
+        pass
+    # momento do dia de cada candidato (para "fechamento do dia")
+    por_id = {v["id"]: v for v in videos}
+    tempos = [v["hora_ini"].timestamp() for v in videos if v.get("hora_ini")]
+    if tempos:
+        t_min, t_max = min(tempos), max(tempos)
+        fim_do_dia = t_min + 0.8 * (t_max - t_min)
+    else:
+        fim_do_dia = float("inf")
+    for c in cands:
+        v = por_id.get(c["video"])
+        c["_t_dia"] = v["hora_ini"].timestamp() + c["a"] if v and v.get("hora_ini") else None
+        _perfil(c, tema, fim_do_dia)
 
-    def livre(c):
-        mesmo = [e for e in escolhidos if e["video"] == c["video"]]
-        teto = 1 if (c["dur_video"] or 0) < 300 else 2        # vídeo curto da GoPro = 1 assunto: 1 corte
-        if len(mesmo) >= teto:
+    def livre(c, escolhidos):
+        for t in c["trechos"]:
+            mesmo = [e for e in escolhidos if any(x["video"] == t["video"] for x in e["trechos"])]
+            v = por_id.get(t["video"]) or {}
+            teto = 1 if (v.get("duracao") or 0) < 300 else 2        # vídeo curto = 1 assunto: 1 corte
+            if len(mesmo) >= teto:
+                return False
+            for e in mesmo:
+                for x in e["trechos"]:
+                    if x["video"] == t["video"] and not (t["fim"] + 20 <= x["inicio"] or t["inicio"] >= x["fim"] + 20):
+                        return False
+        return True
+
+    def ajustado(c, escolhidos, rigor):
+        p = c["pontos"]
+        if rigor >= 1:
+            mesmo_frame = sum(1 for e in escolhidos if c["_frame"] and e["_frame"] == c["_frame"])
+            p *= 0.8 ** mesmo_frame
+            mesmo_pilar = sum(1 for e in escolhidos if e["_pilar"] == c["_pilar"])
+            if mesmo_pilar >= 2:
+                p *= 0.85
+        return p
+
+    def pode(c, escolhidos, rigor):
+        if not livre(c, escolhidos):
             return False
-        return all(c["b"] + 20 <= e["a"] or c["a"] >= e["b"] + 20 for e in mesmo)
+        if c["_fechamento"] and any(e["_fechamento"] for e in escolhidos):   # no máximo 1 "fechamento do dia"
+            if rigor >= 1:
+                return False
+        lim = {2: 0.35, 1: 0.5}.get(rigor)
+        if lim and any(_parecido(c, e) > lim for e in escolhidos):
+            return False
+        return True
 
-    for c in sorted([c for c in cands if c["longo"]], key=lambda c: -c["pontos"]):
-        if sum(e["longo"] for e in escolhidos) >= n_longos:
+    def montar(rigor, total):
+        esc = []
+        for quer_longo, alvo in ((True, n_longos), (False, total)):
+            while (sum(e["longo"] for e in esc) < alvo) if quer_longo else (len(esc) < alvo):
+                opc = [c for c in cands if c["longo"] == quer_longo and c not in esc and pode(c, esc, rigor)]
+                if not opc:
+                    break
+                esc.append(max(opc, key=lambda c: ajustado(c, esc, rigor)))
+        return esc
+
+    escolhidos = []
+    for rigor in (2, 1, 0):     # se a diversidade impedir 5 cortes com 2 longos, afrouxa a diversidade (só ela)
+        escolhidos = montar(rigor, n)
+        if len(escolhidos) >= min(n_post, len(cands)) and sum(e["longo"] for e in escolhidos) >= \
+                min(n_longos, sum(c["longo"] for c in cands)):
             break
-        if livre(c):
-            escolhidos.append(c)
-    for c in sorted([c for c in cands if not c["longo"]], key=lambda c: -c["pontos"]):
-        if len(escolhidos) >= n:
-            break
-        if livre(c):
-            escolhidos.append(c)
+    extras = []
+    if sugestoes is not None:
+        alvo_total = max(15, n)
+        while len(escolhidos) + len(extras) < alvo_total:
+            opc = [c for c in cands if c not in escolhidos and c not in extras and pode(c, escolhidos + extras, 1)]
+            if not opc:
+                break
+            extras.append(max(opc, key=lambda c: ajustado(c, escolhidos + extras, 1)))
 
     todos = sorted(c["pontos"] for c in cands) or [0]
     base, topo = todos[len(todos) // 2], todos[-1]
-    cortes, usados = [], set()
-    for c in escolhidos:
+    usados = set()
+    tags = str(cfg.get("hashtags") or "")
+
+    def para_corte(c):
         forca = int(np.clip(55 + 40 * (c["pontos"] - base) / max(topo - base, 1e-6), 30, 99))
-        tx = textos.gerar(c)
+        tx = textos.gerar(c, tags, tema)
         opcoes = [tx["gancho"]] + tx["alternativos"] + tx.get("extras", [])
         livres = [o for o in opcoes if o.lower() not in usados] or opcoes     # dois cortes nunca com o mesmo gancho
         tx["gancho"], tx["alternativos"] = livres[0], [o for o in livres[1:3]]
         usados.add(tx["gancho"].lower())
-        cortes.append({
+        motivo = "Escolhido no modo sem IA: " + ", ".join(c["etiquetas"]).lower()
+        if c.get("gancho_motivos"):
+            motivo += "; começo com " + ", ".join(c["gancho_motivos"][:3])
+        corte = {
             "titulo_gancho": tx["gancho"], "ganchos_alternativos": tx["alternativos"],
-            "descricao": tx["descricao"], "hashtags": tx["hashtags"],
-            "motivo": "Escolhido no modo sem IA: " + ", ".join(c["etiquetas"]).lower(),
+            "descricao": tx["descricao"], "hashtags": tx["hashtags"], "motivo": motivo,
             "nota_gancho": c["notas"][0], "nota_arco": c["notas"][1], "nota_emocao": c["notas"][2],
             "nota_autonomia": c["notas"][3], "longo": c["longo"], "etiquetas": c["etiquetas"],
-            "emojis": textos.emojis(c), "trechos": c["trechos"], "forca": forca,
+            "emojis": textos.emojis(c) if not c.get("arco") else [], "trechos": c["trechos"], "forca": forca,
+            "sugerido_por": "heuristica", "tipo_historia": c.get("_frame") or "",
             "_pontos": round(c["pontos"], 1), "_liquida": c["liquida"],
-        })
+        }
+        if c.get("arco"):
+            corte.update(selos=c["selos"], selos_ligado=bool(c.get("selos_ligado")), arco_do_dia=True)
+            if c.get("aviso_selos"):
+                corte["aviso_selos"] = c["aviso_selos"]
+        return corte
+
+    cortes = [para_corte(c) for c in escolhidos]
+    if sugestoes is not None:
+        sugestoes.extend(para_corte(c) for c in extras)
+    for v in videos:
+        v["_horas"] = resumo_horas
+    return cortes
+
+
+# ---------------------------------------------------------------- pós-escolha (vale também para os cortes do Claude)
+def _fs_video(v: dict, tema=None) -> list:
+    if v.get("_fs") is None:
+        v["_fs"] = frases(v["transcricao"], tema=tema)
+    return v["_fs"]
+
+
+def _puxar_inicio(c: dict, por_id: dict) -> None:
+    """Ajusta o começo do 1º trecho: (1) se há uma frase-gancho forte até 5 s antes, começa nela; (2) tira o
+    vocativo solto do começo ("Rapaziada, você é louco?" → "Você é louco?") quando o resto da frase é o gancho;
+    (3) não começa sem rosto se o rosto aparece até 2 s depois (pulando só fala fraca)."""
+    if not c.get("trechos"):
+        return
+    t = c["trechos"][0]
+    v = por_id.get(t["video"])
+    if not v or not v["transcricao"].get("palavras"):
+        return
+    fs = _fs_video(v)
+    P = v["transcricao"]["palavras"]
+    a = float(t["inicio"])
+    k = next((n for n, f in enumerate(fs) if f["fim"] > a + 0.05), None)
+    if k is None:
+        return
+    # (1) frase-gancho logo antes
+    for m in range(k - 1, -1, -1):
+        f = fs[m]
+        if a - f["ini"] > 5.0 or _fora(f):
+            break
+        if _eh_gancho(v, f) and not _eh_gancho(v, fs[k]):
+            a, k = f["ini"] - 0.12, m
+            c.setdefault("ajustes_inicio", []).append("puxado para a frase-gancho")
+            break
+    # (2) vocativo solto no começo
+    w0 = fs[k]["w0"]
+    if a <= P[w0][0] + 0.05 and w0 + 1 <= fs[k]["w1"] and norm(P[w0][2]) in VOCATIVO and str(P[w0][2]).endswith(","):
+        resto = " ".join(str(P[x][2]) for x in range(w0 + 1, fs[k]["w1"] + 1))
+        if G_SURPRESA.search(resto) or "?" in resto:
+            a = P[w0 + 1][0] - 0.12
+            c.setdefault("ajustes_inicio", []).append("sem o vocativo solto")
+    # (3) rosto logo depois
+    if v.get("rostos") and _rosto_em(v, a + 0.2) == 0:
+        for m in range(k, min(k + 3, len(fs))):
+            f = fs[m]
+            if f["ini"] - a > 2.0:
+                break
+            if m > k and _rosto_em(v, f["ini"] + 0.2) and not _eh_gancho(v, fs[k]):
+                a = f["ini"] - 0.12
+                c.setdefault("ajustes_inicio", []).append("começa com rosto na câmera")
+                break
+    a = round(max(0.0, a), 2)
+    if abs(a - float(t["inicio"])) > 0.01 and a < float(t["fim"]) - 1.0:
+        t["inicio"] = a
+
+
+MULETAS = {"e", "eh", "ah", "ahn", "ha", "hum", "hmm", "um", "entao", "tipo"}
+MAX_PODAS = 6
+
+
+def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
+    """[(ini, fim, motivo, texto)] a tirar de dentro de [a, b]:
+    - retake: um pedaço de 2+ palavras que é refeito em até 6 s com pelo menos 60% das mesmas palavras, começando
+      igual, e o primeiro ficou pela metade (sem pontuação) → fica a ÚLTIMA versão, a completa. Repetição de ênfase
+      ("Não é fácil. Não é fácil") fica. Nunca tira pedaço com número.
+    - muleta: "é…", "hã", "então…" sozinho com pausa dos dois lados e mais de 0,4 s.
+    Nunca tira "mano" (é o jeito de falar) nem nada dentro de risada/reação."""
+    P = [w for w in v["transcricao"]["palavras"] if a - 0.05 <= w[0] < b]
+    N = [re.sub(r"[^\wà-ú]+", "", str(w[2]).lower()) for w in P]      # com acento: "é" não é "e"
+    reac = list(v.get("reacoes") or [])
+    out, i = [], 0
+    while i < len(P) - 2:
+        achou = False
+        for j in range(i + 2, min(i + 13, len(P))):
+            if P[j][0] - P[i][0] > 6.0:
+                break
+            A, B = N[i:j], N[j:j + (j - i) + 2]
+            if not A or len(B) < 2 or A[:2] != B[:2] or "mano" in A[:1]:
+                continue                           # o refeito começa igual (2+ palavras)
+            iguais, pos = 0, 0
+            for x in A:                             # palavras de A que aparecem em B na mesma ordem
+                if x in B[pos:]:
+                    pos = B.index(x, pos) + 1
+                    iguais += 1
+            if iguais / len(A) < 0.6:
+                continue
+            if any(str(w[2]).rstrip().endswith((",", ";", ".", "!", "?")) for w in P[i:j]):
+                continue                           # a primeira tem frase completa dentro: é ênfase, não retake
+            # a 2ª versão (até a próxima pausa de 0,6 s ou fim de frase) tem de ir além da 1ª: é a completa
+            m = j
+            while m + 1 < len(P) and P[m + 1][0] - pausas._fim_real(P[m]) < 0.6 and not fim_de_frase(P[m][2]):
+                m += 1
+            if m - j + 1 <= len(A):
+                continue
+            if any(re.search(r"\d", str(w[2])) or norm(w[2]) in textos.UNID or norm(w[2]) in textos.DEZ
+                   or norm(w[2]) in textos.CEM or norm(w[2]) == "mil" for w in P[i:j]):
+                continue                           # nunca tira frase com número
+            x0, x1 = P[i][0] - 0.03, P[j][0] - 0.1
+            if x1 - x0 >= 0.3:
+                out.append((round(x0, 2), round(x1, 2), "retake", " ".join(str(w[2]) for w in P[i:j])))
+                i, achou = j, True
+            break
+        if not achou:
+            i += 1
+    for k, w in enumerate(P):
+        nw = N[k]
+        if nw not in MULETAS:
+            continue
+        txt = str(w[2]).rstrip()
+        dur = pausas._fim_real(w) - w[0]
+        antes = w[0] - pausas._fim_real(P[k - 1]) if k > 0 else 9
+        depois = P[k + 1][0] - pausas._fim_real(w) if k + 1 < len(P) else 9
+        reticencias = txt.endswith(("...", "…"))
+        if nw in ("e", "entao", "tipo", "um") and not (reticencias and dur >= 0.4):
+            continue
+        if dur >= 0.4 and antes >= 0.25 and depois >= 0.25 and (reticencias or nw in ("eh", "ah", "ahn", "hum", "hmm", "ha")
+                                                                or txt.lower().startswith("é")):
+            out.append((round(w[0] - 0.05, 2), round(pausas._fim_real(w) + 0.05, 2), "muleta", txt))
+    out = [x for x in out if not any(x[0] < ry and x[1] > rx for rx, ry in reac)]
+    return sorted(out)
+
+
+def _podar(c: dict, por_id: dict, cfg: dict) -> None:
+    """Tira retakes e muletas dividindo os trechos. Limites: no máximo MAX_PODAS por corte, 1 emenda a cada 1,5 s
+    e 6 a cada 10 s; longo nunca fica abaixo do mínimo. Guarda `trechos_antes_da_poda` e `podas` (para desfazer)."""
+    pmax = float(cfg.get("pausa_max_cortes", 0.6))
+    minimo = float(cfg.get("duracao_longa_min", 66)) - 1
+    remover = []
+    for t in c["trechos"]:
+        v = por_id.get(t["video"])
+        if v and v["transcricao"].get("palavras"):
+            remover += [(t["video"],) + r for r in _retakes_e_muletas(v, float(t["inicio"]), float(t["fim"]))]
+    if not remover:
+        return
+    # emendas: as bordas dos trechos que já existem + as podas aceitas (tempo aproximado do corte)
+    aceitas, emendas = [], []
+    acc = 0.0
+    bordas = []
+    for t in c["trechos"]:
+        bordas.append((t["video"], float(t["inicio"]), acc))
+        acc += float(t["fim"]) - float(t["inicio"])
+
+    def tempo_no_corte(vid, x):
+        base = [(ini, ac) for vv, ini, ac in bordas if vv == vid and ini <= x]
+        return max(base)[1] + (x - max(base)[0]) if base else None
+
+    emendas = [ac for _, _, ac in bordas[1:]]
+    for r in sorted(remover, key=lambda r: (0 if r[3] == "retake" else 1, r[1])):
+        tc = tempo_no_corte(r[0], r[1])
+        if tc is None or len(aceitas) >= MAX_PODAS:
+            continue
+        if any(abs(tc - e) < 1.5 for e in emendas):
+            continue
+        if sum(1 for e in emendas if abs(tc - e) < 5) >= 6:
+            continue
+        aceitas.append(r)
+        emendas.append(tc)
+    if not aceitas:
+        return
+
+    def aplicar(lista):
+        novos = []
+        for t in c["trechos"]:
+            pedacos = [(float(t["inicio"]), float(t["fim"]))]
+            for vid, x, y, _, _ in lista:
+                if vid != t["video"]:
+                    continue
+                prox = []
+                for p0, p1 in pedacos:
+                    if y <= p0 or x >= p1:
+                        prox.append((p0, p1))
+                        continue
+                    if x - p0 >= 0.3:
+                        prox.append((p0, x))
+                    if p1 - y >= 0.3:
+                        prox.append((y, p1))
+                pedacos = prox
+            novos += [dict(t, inicio=round(p0, 2), fim=round(p1, 2)) for p0, p1 in pedacos]
+        return novos
+
+    novos = aplicar(aceitas)
+    if c.get("longo"):
+        while aceitas:
+            liq = sum(_liquida(por_id[t["video"]], [t], pmax) for t in novos if t["video"] in por_id)
+            if liq >= minimo:
+                break
+            aceitas.pop()                   # longo abaixo do mínimo: devolve as podas, da última para a primeira
+            novos = aplicar(aceitas)
+        if not aceitas:
+            return
+    c["trechos_antes_da_poda"] = [dict(t) for t in c["trechos"]]
+    c["trechos"] = novos
+    c["podas"] = [{"video": vid, "inicio": x, "fim": y, "motivo": m, "texto": txt} for vid, x, y, m, txt in aceitas]
+
+
+# nomes de terceiros ditos na fala ("pegar o Mário", "cancela, Renan", "o passageiro se chama Ana")
+NOME_CTX = [re.compile(p) for p in (
+    r"\b(?:[Pp]assageir[oa]|[Cc]liente)\s+(?:se chama\s+|chamad[oa]\s+|é\s+o\s+|é\s+a\s+)?([A-ZÁ-Ú][a-zá-ú]{2,})",
+    r"\b(?:se chama|chamad[oa]|o nome del[ea] é)\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
+    r"\b(?:pegar|buscar|levar|deixar|esperar)\s+(?:o|a|a dona|o seu|o senhor|a senhora)\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
+    r"\b(?:[Cc]ancela|[Cc]ancele|[Ee]spera|[Aa]guarda)[,!]?\s+([A-ZÁ-Ú][a-zá-ú]{2,})",
+)]
+NAO_NOME = set(norm("Deus Uber Black Comfort Waze Google Maps São Paulo Brasil Jesus Pai Senhor Você Vocês Mano "
+                    "Rapaziada Galera").split())
+LIMITE_PROB = 0.5        # palavra abaixo disso é "duvidosa" (vira ••• na legenda; o áudio fica)
+MARGEM_BIP = 0.25        # s em volta das palavras bipadas
+
+
+def _nomes_terceiros(v: dict, cfg: dict) -> set:
+    tr = v["transcricao"]
+    texto = " ".join(str(w[2]) for w in tr.get("palavras") or [])
+    excl = NAO_NOME | {norm(x) for x in textos.LUGARES} | {norm(x) for x in re.split(r"[,;\n]+", str(
+        ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")))}
+    nomes = set()
+    for p in NOME_CTX:
+        for m in p.finditer(texto):
+            if norm(m.group(1)) not in excl:
+                nomes.add(norm(m.group(1)))
+    return nomes
+
+
+def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
+    """Campo `ocultar` do corte: tudo o que o render tem de bipar ou tirar/mascarar na legenda (lista também para a
+    revisão mostrar). Item: {video, inicio, fim, motivo, acao, texto[, prob]} no tempo do vídeo original.
+    acao "bipar": silencia/bipa o áudio e põe ••• na legenda (endereço, telefone, CPF, placa, CEP, nome de terceiro);
+    acao "mascarar": ••• na legenda, áudio normal (palavra duvidosa do Whisper, prob < 0,5);
+    acao "sem_legenda": o áudio fica, mas a palavra nunca aparece na legenda (voz do GPS/app, oração ou cortesia
+    por baixo da fala)."""
+    from . import privacidade
+    itens = []
+    for t in c.get("trechos", []):
+        v = por_id.get(t["video"])
+        if not v:
+            continue
+        P = v["transcricao"].get("palavras") or []
+        a, b = float(t["inicio"]), float(t["fim"])
+        dentro = [w for w in P if w[1] > a and w[0] < b]
+        for x, y, tipo in privacidade.trechos_sensiveis(P):
+            if y > a and x < b:
+                itens.append({"video": t["video"], "inicio": round(x - MARGEM_BIP, 2), "fim": round(y + MARGEM_BIP, 2),
+                              "motivo": tipo, "acao": "bipar",
+                              "texto": " ".join(str(w[2]) for w in P if w[0] >= x - 0.01 and w[1] <= y + 0.01)})
+        nomes = _nomes_terceiros(v, cfg)
+        fs = _fs_video(v)
+        for w in dentro:
+            nw = norm(w[2])
+            if nomes and nw in nomes:
+                itens.append({"video": t["video"], "inicio": round(w[0] - MARGEM_BIP, 2), "fim": round(w[1] + MARGEM_BIP, 2),
+                              "motivo": "nome", "acao": "bipar", "texto": str(w[2])})
+                continue
+            meio = (w[0] + w[1]) / 2
+            fr = next((f for f in fs if f["ini"] - 0.05 <= meio <= f["fim"] + 0.05), None)
+            if (fr is not None and _fora(fr)) or PROIBIDAS_LEGENDA.match(nw):
+                itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
+                              "motivo": (fr["lixo"] if fr is not None and fr.get("lixo") else "gps"), "acao": "sem_legenda",
+                              "texto": str(w[2])})
+                continue
+            if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(nw) >= 2 and nw != "mano":
+                itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
+                              "motivo": "baixa_confianca", "acao": "mascarar", "texto": str(w[2]),
+                              "prob": round(float(w[3]), 2)})
+    itens.sort(key=lambda x: (x["video"], x["inicio"]))
+    vistos, out = set(), []
+    for x in itens:
+        chave = (x["video"], x["inicio"], x["acao"])
+        if chave not in vistos:
+            vistos.add(chave)
+            out.append(x)
+    c["ocultar"] = out
+
+
+def _abrir_com(c: dict, por_id: dict) -> None:
+    """Sugestão de cold open (`abrir_com`): se a frase mais forte do corte está depois dos 5 s, um trecho de 1,2 a
+    3,5 s dela (frase completa ou até a vírgula/pergunta) para mostrar no começo. Não usa o desfecho de surpresa
+    (número/resultado no último terço). Fica DESLIGADO por padrão (`abrir_com_ligado: false`)."""
+    c["abrir_com"] = None
+    c.setdefault("abrir_com_ligado", False)
+    acc, melhor = 0.0, None
+    total = sum(float(t["fim"]) - float(t["inicio"]) for t in c.get("trechos", []))
+    for t in c.get("trechos", []):
+        v = por_id.get(t["video"])
+        if not v:
+            acc += float(t["fim"]) - float(t["inicio"])
+            continue
+        P = v["transcricao"].get("palavras") or []
+        for f in _fs_video(v):
+            if _fora(f) or f["ini"] < float(t["inicio"]) or f["fim"] > float(t["fim"]) + 0.3:
+                continue
+            tc = acc + f["ini"] - float(t["inicio"])
+            if tc < 5.0:
+                continue
+            revela = bool(f["lex"].get("numero") or f["lex"].get("resultado")) and tc > total * 0.66
+            if revela or tc > total * 0.8:          # não entrega o desfecho
+                continue
+            forca = f["pos"] - f["neg"] + 1.5 * max(f.get("energia", 0), 0) + (3 if G_SURPRESA.search(f["texto"]) else 0) \
+                + (1 if re.search(r"[!?]", f["texto"]) else 0)
+            # pedaço de 1,2-3,5 s: a frase inteira, ou até a primeira vírgula/pergunta/exclamação
+            ws = P[f["w0"]:f["w1"] + 1]
+            fim_k = None
+            for k, w in enumerate(ws):
+                d = pausas._fim_real(w) - ws[0][0]
+                if d > 3.5:
+                    break
+                if d >= 1.2 and (k == len(ws) - 1 or str(w[2]).rstrip().endswith((",", "?", "!", "."))):
+                    fim_k = k
+                    if k == len(ws) - 1 or fim_de_frase(w[2]):
+                        break
+            if fim_k is None:
+                continue
+            if melhor is None or forca > melhor[0]:
+                melhor = (forca, {"video": t["video"], "inicio": round(ws[0][0] - 0.12, 2),
+                                  "fim": round(pausas._fim_real(ws[fim_k]) + 0.25, 2),
+                                  "texto": " ".join(str(w[2]) for w in ws[:fim_k + 1]), "t_no_corte": round(tc, 1)})
+        acc += float(t["fim"]) - float(t["inicio"])
+    abertura = 0.0
+    t0 = (c.get("trechos") or [{}])[0]
+    v0 = por_id.get(t0.get("video"))
+    if v0:
+        prim = [f for f in _fs_video(v0) if not _fora(f) and float(t0["inicio"]) - 0.2 <= f["ini"] < float(t0["inicio"]) + 3]
+        if prim:
+            f = prim[0]
+            abertura = f["pos"] - f["neg"] + 1.5 * max(f.get("energia", 0), 0) + (3 if G_SURPRESA.search(f["texto"]) else 0)
+    if melhor and melhor[0] >= 4.0 and melhor[0] >= abertura + 2.0:
+        c["abrir_com"] = dict(melhor[1], motivo="Frase mais forte do corte aparece depois dos 5 s")
+
+
+def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) -> list:
+    """Depois de ajustar_as_palavras: começo do corte (gancho/rosto), poda de retakes e muletas, `ocultar` e
+    `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue)."""
+    por_id = {v["id"]: v for v in videos}
+    for c in cortes:
+        try:
+            if puxar_inicio:
+                _puxar_inicio(c, por_id)
+            if not c.get("trechos_antes_da_poda"):
+                _podar(c, por_id, cfg)
+            _ocultar(c, por_id, cfg)
+            _abrir_com(c, por_id)
+        except Exception as e:  # noqa: BLE001
+            c.setdefault("avisos", []).append(f"Ajuste automático falhou: {e}")
     return cortes
 
 
@@ -335,6 +1309,7 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
     """Roteiro da edição completa sem IA: o da v1, com nomes de capítulo do gerador de textos."""
     from .heuristica_v1 import escolher_edicao as _v1
     ed = _v1(videos, cfg)
+    tema = tema_do_lote(videos, cfg)
     por_video = {v["id"]: v for v in videos}
     nomes, ultimo, n = {}, None, 0
     for c in ed["cenas"]:
@@ -344,7 +1319,7 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
             texto = " ".join(s["texto"] for s in (v or {}).get("transcricao", {}).get("segmentos", [])
                              if c["inicio"] - 1 <= s["ini"] < c["fim"] + 30)
             try:
-                novo = textos.capitulo(texto)
+                novo = textos.capitulo(texto, tema=tema)
             except Exception:
                 novo = ""
             nomes[ultimo] = novo or ultimo

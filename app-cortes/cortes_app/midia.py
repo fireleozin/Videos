@@ -200,7 +200,8 @@ def filtro_sdr(inf) -> str:
     if hdr:
         if tem_zscale():
             return (f"zscale=tin={hdr}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,"
-                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
+                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv:d=error_diffusion,"
+                    "format=yuv420p,")
         return ("colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:fast=1:format=yuv420p,"
                 "eq=contrast=1.12:saturation=1.15:gamma=0.92,")
     if bits > 8:
@@ -223,6 +224,17 @@ def manter_acordado() -> bool:
         return bool(ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED))
     except Exception:
         return False
+
+
+def liberar_sono() -> None:
+    """Desfaz o manter_acordado() (fim do render/análise): o Windows volta a poder suspender."""
+    if _os.name != "nt":
+        return
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS)
+    except Exception:
+        pass
 
 
 def audio_16k(caminho: str, inicio: float = 0.0, duracao: float | None = None) -> np.ndarray:

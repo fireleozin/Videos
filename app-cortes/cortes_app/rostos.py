@@ -332,7 +332,7 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     leitor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
-         "-vf", f"fps={fps},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
+         "-vf", f"{midia.filtro_sdr(inf)}fps={fps},scale={w}:{h},format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=flags)
     escritor = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{w}x{h}",
