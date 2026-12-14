@@ -83,3 +83,14 @@ Interface (a fazer na 1.4.0):
 - G10 Escolha do modelo de IA local conforme a placa, com aviso se não cabe (junto do F2).
 - G11 Modos Webcam + Conteúdo e React (fase futura de lives de streamers).
 - G12 Interface em inglês (só se o app for vendido).
+
+## Desenho aprovado pelo crítico de funções para G4 (testes) e G5 (assinatura)
+- G4: app-cortes/tests/{unit,api,midia,lento,windows}, pytest com marcadores (rapido, midia, lento, windows, rede);
+  fixtures app_isolado, video_sintetico (lavfi, inclusive HEVC 10 bits e rotação), transcricao_falsa,
+  lote_sintetico, yt_falso/rede_falsa, servidor_real. Workflows: ci.yml (Ubuntu, rápido+api+mídia+build web),
+  versao.yml (tag: Ubuntu completo + windows-latest), opcional semanal. Lote real NUNCA no repositório (fica na
+  bateria local). AMF real só no PC dela; no CI testa-se a queda para libx264.
+- G5: assinar um MANIFESTO (versão, commit, sha256 de cada arquivo) com minisign/Ed25519, publicado como asset do
+  Release; verificado pelo atualizador ANTIGO antes de instalar dependências; chaves públicas embutidas (lista com 2
+  para troca); chave privada num Environment "release" do GitHub com aprovação da dona, ou no PC dela com senha —
+  nunca no repositório. Fixar uv e minisign com hash no instalar.bat; dependências com --require-hashes.
