@@ -513,7 +513,9 @@ def ver_lote(lote: str):
 
 _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
              "alerta_longo", "arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-             "inicios_trechos", "postado", "postado_em", "hashtags", "descartado", "previa_desde"}
+             "inicios_trechos", "postado", "postado_em", "hashtags", "descartado", "previa_desde",
+             # 1.4.0: escritos só pelo motor (registro de decisões e "desfazer poda")
+             "sugestao_original", "_decisao", "sugerido_por", "trechos_antes_da_poda"}
 
 
 @app.put("/api/lotes/{lote}/plano")
@@ -933,6 +935,8 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
         alvo["titulo"] = str(d["titulo"])
     if "descartado" in d:              # "Não vou postar": sai da fila de postagem (o vídeo continua na pasta)
         alvo["descartado"] = bool(d["descartado"])
+    if "postado" in d or "postado_em" in d or "descartado" in d:
+        pipeline.registrar_decisoes(lote, plano, "postado")      # nunca levanta erro
     pipeline.gravar(lote, "plano.json", plano)
     try:
         pipeline._agenda(lote, pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json", {}) or {}))

@@ -11,7 +11,7 @@ def _segmentos(pedido) -> list:
             vid = m.group(1)
         m = re.match(r"^\[([\d.]+)-([\d.]+)\] (?!\()(.+)", linha)   # ignora marcas "(som alto…)", "(ninguém…)"
         if m and vid:
-            segs.append((vid, float(m.group(1)), float(m.group(2))))
+            segs.append((vid, float(m.group(1)), float(m.group(2)), re.sub(r"^\[[A-ZÇÃ/]+\] ", "", m.group(3))))
     return segs
 
 
@@ -36,14 +36,17 @@ def responder(schema_req: list, pedido) -> dict:
                            "descricao": "Teste de descrição.", "motivo": "Simulação (sem Claude).",
                            "nota_gancho": 60 + n * 4, "nota_arco": 60, "nota_emocao": 65, "nota_autonomia": 80,
                            "longo": longo, "etiquetas": ["Simulação"], "emojis": [], "comentarios": [],
-                           "trechos": [{"video": v, "inicio": a, "fim": b} for v, a, b in grupo]})
+                           # fala-chave: literal do 1º trecho; o 3º corte cita uma fala que não existe (testa o descarte)
+                           "fala_chave": ("frase que ninguém falou nesse vídeo" if n == 3 else
+                                          " ".join(grupo[0][3].split()[:8])),
+                           "trechos": [{"video": v, "inicio": a, "fim": b} for v, a, b, _ in grupo]})
         return {"cortes": cortes}
     if "cenas" in req:
         return {"titulos": ["TÍTULO SIMULADO 1", "TÍTULO 2", "TÍTULO 3"], "descricao": "Descrição simulada.",
                 "momento_thumbnail": {"video": segs[0][0], "inicio": segs[0][1], "fim": segs[0][2]} if segs else
                 {"video": "V1", "inicio": 0, "fim": 1},
                 "cenas": [{"video": v, "inicio": a, "fim": b, "capitulo": f"Parte {i // 3 + 1}"}
-                          for i, (v, a, b) in enumerate(segs)]}
+                          for i, (v, a, b, _) in enumerate(segs)]}
     if "avaliacoes" in req:
         ids = re.findall(r'"id": "(C\d+)"', pedido if isinstance(pedido, str) else "")
         return {"avaliacoes": [{"id": i, "veredito": "aprovar", "nota": 78, "problemas": ["(simulação)"],

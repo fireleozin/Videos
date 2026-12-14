@@ -53,6 +53,49 @@ duracao: s_bruto, duracao_estimada: s_depois_das_pausas, etiquetas: ["Risadas ·
 critica: {veredito: "aprovar"|"ajustar"|"rejeitar", nota, problemas: [str]}|null,
 previa_url|null, previa_estado: "pronta"|"gerando"|"erro"|null, emojis: [{t, emoji}]?}`
 
+#### Campos novos da 1.4.0 (`plano.versao: 2`)
+Plano sem `versao` (= 1, lotes antigos) não tem nenhum destes campos e funciona igual: quem lê usa o padrão
+indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video` = "V3"...), como nos `trechos`.
+
+- `plano.sugestoes: [Corte]` — "Outras sugestões" (até 15 no total com os `cortes`), em ordem, mesmo formato do
+  corte, com `id: "S1"...`, `aprovado: false`, `reserva: false`, `sugestao: true`, `horario: ""` e sem prévia.
+  `forca` é a nota e `motivo` a linha de explicação. Para usar uma, a tela copia para `cortes` com id novo.
+  Padrão: `[]`.
+- `plano.horas_camera: {confiavel, ajuste_min, n_horas_faladas}` — conferência do relógio da câmera com as
+  horas ditas na fala ("agora são 8h44"). Padrão: ausente.
+- `Corte.ocultar: [{video, inicio, fim, motivo, acao, texto, prob?}]` — o que o render tem de esconder. Lista
+  também para a revisão mostrar ("o que foi escondido"). Padrão: `[]`.
+  - `acao: "bipar"` — áudio bipado/silenciado em [inicio, fim] (já inclui ±0,25 s de margem) e `•••` na
+    legenda. `motivo`: `endereço`, `telefone`, `cpf`, `placa`, `cep`, `nome` (nome de terceiro dito na fala).
+  - `acao: "mascarar"` — áudio normal, a palavra vira `•••` na legenda (nunca some calada). `motivo:
+    "baixa_confianca"` (probabilidade do Whisper < 0,5; `prob` vem junto).
+  - `acao: "sem_legenda"` — áudio normal, a palavra NUNCA aparece na legenda. `motivo`: `gps` (voz do GPS/app
+    por baixo da fala), `oracao`, `cortesia`.
+- `Corte.abrir_com: {video, inicio, fim, texto, t_no_corte, motivo}|null` e `Corte.abrir_com_ligado: bool` —
+  sugestão de cold open: 1,2 a 3,5 s da frase mais forte (que aparece depois dos 5 s), frase completa, sem o
+  desfecho. **Desligado por padrão** (`abrir_com_ligado: false`); o render só usa com `true`. Padrão: `null`.
+- `Corte.selos: [{t, trecho, video, inicio, texto, papel}]` e `Corte.selos_ligado: bool` — só no arco do dia
+  (`arco_do_dia: true`): selo de horário no começo do trecho de índice `trecho` (`t` = início desse trecho na soma
+  BRUTA dos trechos, antes de tirar as pausas: o render deve converter pelo índice). `texto` ex.: "06:17 · META",
+  "20:44 · RESULTADO R$ 1.008"; `papel`: `setup`|`meio`|`payoff`. `selos_ligado: false` quando a hora da câmera
+  não foi confirmada pela fala (vem `aviso_selos` com o motivo). Padrão: `[]` / `false`.
+- `Corte.podas: [{video, inicio, fim, motivo: "retake"|"muleta", texto}]` e `Corte.trechos_antes_da_poda:
+  [Trecho]` — o que a poda automática tirou de dentro do corte (os `trechos` já vêm divididos). "Desfazer poda" =
+  voltar `trechos` para `trechos_antes_da_poda`. Padrão: ausentes.
+- `Corte.sugerido_por: "claude"|"heuristica"`, `Corte.sugestao_original: {titulo_gancho, forca, trechos,
+  aprovado, reserva}` (como saiu da análise; escrito só pelo motor), `Corte.tipo_historia: str`.
+- Modo Claude: `Corte.fala_chave: str` (citação literal pedida ao Claude) e `fala_chave_ok: true|false|
+  "fora_do_trecho"|null`; fala que não existe → `aprovado: false` e `descartado_por: "fala_chave_inexistente"`.
+  `avisos: [str]` traz o motivo para a revisão.
+- `Corte.ajustes_inicio: [str]` — como o começo foi ajustado ("puxado para a frase-gancho", "sem o vocativo
+  solto", "começa com rosto na câmera").
+
+Registro de decisões (gabarito): `dados/decisoes.jsonl`, um JSON por linha, gravado ao salvar a revisão
+(`PUT .../plano`), ao gerar e ao marcar postado/descartado: `{lote, corte, evento: "revisao"|"gerar"|"postado",
+sugerido_por, nota, nota_revisor, longo, tipo_historia, estado: "aprovado"|"reserva"|"descartado"|"postado"|
+"sugestao", estado_sugerido, gancho_de, gancho_para, gancho_editado, trechos_editados, trechos_de, trechos_para,
+postado, quando}`. Passou de 5 MB vira `decisoes.1.jsonl`. Falha ao registrar nunca bloqueia a ação.
+
 ### Plano (modo edição)
 `{modo: "edicao", edicao: {id: "E1", titulos: [str], titulo, descricao, formato, legendas, tirar_pausas, desfocar,
 modo, trechos: [{video, inicio, fim, capitulo}], duracao, duracao_estimada, previa_url, previa_estado,

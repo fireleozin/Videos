@@ -164,6 +164,12 @@ def app_isolado(tmp_path, monkeypatch):
     clima._cidades_falha[0] = 0.0
     monkeypatch.setattr(memes, "ESPERA_FILA", 0.2)
     monkeypatch.setattr(memes, "PAUSA", 0.0)
+    from cortes_app import transcrever
+
+    def sem_whisper(nome, threads):
+        raise RuntimeError("teste sem Whisper de verdade: grave a transcrição no cache (lote_sintetico) "
+                           "ou use os testes lentos")
+    monkeypatch.setattr(transcrever, "_carregar_modelo", sem_whisper)
     config.garantir_pastas()
     yield ns
     memes.parar_fila()
@@ -206,9 +212,11 @@ _TIPOS = {
                    "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
                    "-colorspace", "bt2020nc", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"]),
     "fala": (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d={d}", "-f", "lavfi",
-              "-i", "flite=text='hello my friend, today I made three hundred on the road':voice=slt"],
+              "-i", "flite=text='hello my friend. today I made three hundred on the road. what a day. "
+                    "the traffic was crazy but the passengers were nice. tomorrow I will work again. "
+                    "thank you for the ride, see you soon':voice=slt"],
              ["-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac",
-              "-af", "apad", "-t", "{d}"]),
+              "-af", "aloop=loop=-1:size=96000,aresample=44100", "-t", "{d}"]),     # a fala se repete até o fim
 }
 
 
@@ -296,6 +304,15 @@ def transcricao_falsa():
     return fazer
 
 
+def gravar_transcricao(caminho, tr: dict, modelo: str | None = None) -> None:
+    """Põe a transcrição no cache do app (como se o Whisper já tivesse ouvido o vídeo)."""
+    from cortes_app import transcrever
+    modelo = modelo or config.carregar().get("whisper_modelo", "large-v3-turbo")
+    config.CACHE.mkdir(parents=True, exist_ok=True)
+    arq = config.CACHE / f"{transcrever._chave_cache(str(caminho), modelo)}.json"
+    arq.write_text(json.dumps(tr, ensure_ascii=False), encoding="utf-8")
+
+
 # ---------------------------------------------------------------- lote sintético
 @pytest.fixture
 def lote_sintetico(app_isolado, video_sintetico, transcricao_falsa):
@@ -313,6 +330,7 @@ def lote_sintetico(app_isolado, video_sintetico, transcricao_falsa):
             vid = f"V{i}"
             videos[vid] = str(video_sintetico(tipo, nome=f"GH01058{i}.MP4", pasta=pasta / "entrada", dur=dur))
             trs[vid] = transcricao_falsa(0.3, dur - 0.5, 12, duracao=dur)
+            gravar_transcricao(videos[vid], trs[vid])
         dados = {"id": nome, "nome": "Lote de teste", "criado": time.time(), "modo": modo, "canal": "danilo",
                  "formato": "vertical", "opcoes": {"acesso_claude": "offline"}, "links": [], "arquivos": [],
                  "videos": [{"id": v, "nome": Path(c).name, "caminho": c, "duracao": dur} for v, c in videos.items()]}

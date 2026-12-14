@@ -805,14 +805,30 @@ def _enfases_finais(info_trechos: list) -> list:
 
 
 def _inicios_planos(info_trechos: list) -> list:
-    """[(tempo_final, layout)] em que o PLANO muda: começo de cada cena e de cada plano (troca de câmera). Os cortes
-    secos e as aberturas para o cinema dentro do plano NÃO contam: a legenda fica numa altura só por plano."""
-    out = {}
+    """[(tempo_final, layout)] em que o PLANO muda: começo de cada cena, cada troca de câmera e cada vez que o
+    enquadramento troca de verdade (recorte do rosto <-> cena aberta no cinema, quando ele some da câmera). Os
+    cortes secos no meio do mesmo enquadramento NÃO contam: a legenda fica numa altura só por plano."""
+    out, ultimo = [], None
     for info in info_trechos:
-        if info.get("herda"):            # continuação depois do congelamento do meme: o plano é o mesmo
-            continue
-        out.setdefault(round(float(info["offset"]), 3), info.get("modo") or "")
-    return sorted(out.items())
+        modo = info.get("modo") or ""
+        for k, p in enumerate(info.get("pedacos") or [(0.0, 0.0, False)]):
+            lay = "cinema" if (p[2] or modo == "cinema") else modo
+            novo_trecho = k == 0 and not info.get("herda")
+            if lay == ultimo and not novo_trecho:
+                continue
+            try:
+                r = pausas.mapear(p[0], info["ints"]) if k else 0.0
+            except Exception:  # noqa: BLE001
+                r = None
+            if r is None:
+                continue
+            t = round(float(info["offset"]) + r, 3)
+            if out and abs(out[-1][0] - t) < 1e-3:
+                out[-1] = (t, lay)
+            else:
+                out.append((t, lay))
+            ultimo = lay
+    return out
 
 
 def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -> list:
@@ -1244,8 +1260,9 @@ def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: d
                         if a <= r0 < b]
         except Exception:  # noqa: BLE001
             reac = []
+        primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
         for tg, tipo in efeitos.gatilhos_comentario(ws, reac):
-            if tg - a < 2.0:
+            if tg - a < (6.5 if primeiro else 2.0):      # no primeiro trecho, só depois do gancho
                 continue
             molde = efeitos.escolher_molde(tipo, str(corte.get("id", "")), usados)
             if molde:
@@ -1291,8 +1308,9 @@ def _cold_open(corte: dict, trechos: list, transcricoes: dict, videos: dict, cfg
         return None
     ws = sorted(((float(w[0]), float(w[1])) for w in transcricoes.get(vid, {}).get("palavras", [])), key=lambda w: w[0])
     # frase completa: começa no início da palavra em curso e termina no fim da palavra em curso
-    a = min((w0 for w0, w1 in ws if w0 <= a < w1), default=a)
-    b = max((min(w1, w0 + 1.2) for w0, w1 in ws if w0 < b <= w1 + 0.05), default=b)
+    # (palavra que só encosta na ponta — o Whisper sobrepõe palavras vizinhas — não conta)
+    a = min((w0 for w0, w1 in ws if w0 <= a < w1 and (w0 + w1) / 2 >= a - 0.05), default=a)
+    b = max((min(w1, w0 + 1.2) for w0, w1 in ws if w0 < b <= w1 + 0.05 and (w0 + w1) / 2 <= b + 0.05), default=b)
     a, b = max(a - 0.05, 0.0), b + 0.12
     if b - a > 3.0:
         b = a + 3.0
@@ -1509,7 +1527,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     if plano_meme.get("congela"):      # divide o trecho no gatilho: o 1º pedaço termina congelado
                         k = plano_meme["idx"]
                         tk = trechos[k]
-                        trechos[k:k + 1] = [dict(tk, fim=plano_meme["g0"], _congela=meme["dur"]),
+                        trechos[k:k + 1] = [dict(tk, fim=plano_meme["g0"], _congela=meme["dur"], _fim_todo=tk["fim"]),
                                             dict(tk, inicio=plano_meme["g0"], _cont=True, _herda=True, _n=0)]
         except Exception as e:  # noqa: BLE001  (meme é extra: biblioteca ilegível não derruba o vídeo)
             _aviso(f"Meme automático ignorado: {e}")
@@ -1569,14 +1587,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             modo = "vertical"
         if t.get("_amostras") is not None:          # plano já separado (troca de câmera dentro do trecho)
             amostras, modo = t["_amostras"], t["_modo"]
-        elif t.get("_herda") and info_trechos and modo in ("auto", "rosto", "duplo"):
-            # continuação depois do congelamento do meme: mesmo plano, mesmo layout de antes
-            amostras = rostos.amostrar(src, a, b, inf)
-            modo = info_trechos[-1]["modo"] if info_trechos[-1]["modo"] in ("rosto", "duplo", "cinema") else "cinema"
-            if modo in ("rosto", "duplo") and not amostras:
-                modo = "cinema"
-            if modo == "rosto":
-                amostras = _preferir_recorte(inf, amostras) or amostras
+        elif t.get("_congela") and modo in ("auto", "rosto", "duplo") and i + 1 < len(trechos):
+            # trecho dividido para o meme congelado: o layout é decidido no trecho INTEIRO (as duas partes são o
+            # mesmo plano) e cada parte usa a sua fatia das amostras
+            b_todo = min(float(t.get("_fim_todo") or b), inf.duracao or float("inf"))
+            todas = rostos.amostrar(src, a, b_todo, inf)
+            modo, todas = _modo_do_plano(inf, todas, modo)
+            amostras = _fatiar_amostras(todas, 0.0, d)
+            seg = trechos[i + 1]
+            seg["_amostras"], seg["_modo"] = _fatiar_amostras(todas, d, b_todo - a), modo
         else:
             amostras = rostos.amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
             planos_tr = None
@@ -1856,6 +1875,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             comentarios = _comentarios_com_rostos(corte_c, info_trechos, inicios, total, popups, ow, oh, ap)
         except Exception:  # noqa: BLE001
             comentarios = []
+        if coment_auto:                   # o automático nunca junto com o gancho
+            comentarios = [c for c in comentarios if not (c[1] == coment_auto["texto"] and c[0] < tit_ate + 0.3)]
         # no máximo 1 comentário a cada 30 s (densidade)
         dens = []
         for c in comentarios:
@@ -1895,6 +1916,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if meme_t is None:
             meme = None
     evitar_novos = [p["t"] for p in popups] + [c[0] for c in comentarios] + ([meme_t] if meme_t is not None else [])
+    enfases_escolhidas = []
 
     # zoom de ênfase / punch-in: no máximo 1 a cada 6 s e 2 a cada 30 s (cortes), fora do gancho, longe das emendas
     # e a mais de 1 s de qualquer outro elemento novo (pop-up, comentário, meme)
@@ -1904,6 +1926,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         ok = set(efeitos.escolher_enfases([(c[0], c[1]) for c in cand_enfase], espaco_enfase,
                                           max(2.0, tit_ate) if usar_punch else 2.0, emendas + evitar_novos,
                                           max_janela=PUNCH_POR_30S if usar_punch else None))
+        enfases_escolhidas = sorted(round(x, 2) for x in ok)
         for tf, _, k, rel_t in cand_enfase:
             if tf in ok:
                 info_trechos[k].setdefault("enfase", []).append(rel_t)
@@ -1987,7 +2010,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         try:
             dm = meme["dur"]
             lw = int(ow * MEME_LARG) // 2 * 2
-            lh_max = int(oh * 0.26) // 2 * 2
+            lh_max = int(oh * 0.30) // 2 * 2
             k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= meme_t + 1e-6), default=0)
             try:
                 zonas = legendas.zonas_rosto(_rostos_popup(info_trechos[k], meme_t - info_trechos[k]["offset"], ow, oh),
@@ -2184,6 +2207,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         "sfx": [[round(t, 2), n] for t, n in mist.sfx], "musica": Path(mist.musica[0]).name if mist.musica else "",
         "emojis": [round(t, 2) for t in emojis_usados],
         "planos": [[round(t, 2), m] for t, m in _inicios_planos(info_trechos)],
+        "enfases_candidatas": [[round(c[0], 2), c[1]] for c in sorted(cand_enfase)],
+        "enfases_escolhidas": enfases_escolhidas,
         "meme": [round(meme_t, 2), meme.get("nome") or meme.get("id"), meme["tipo"], meme["dur"]]
         if meme and meme_t is not None else None,
         "comentario_auto": coment_auto["texto"] if coment_auto and any(c[1] == coment_auto["texto"]

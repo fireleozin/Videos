@@ -21,6 +21,9 @@ from pathlib import Path
 from . import config, gopro, midia, pausas, referencias, selecionar, transcrever
 
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
+# 2 (1.4.0): cortes com ocultar, abrir_com/abrir_com_ligado, selos/selos_ligado, podas/trechos_antes_da_poda,
+# sugerido_por, sugestao_original e o plano com "sugestoes". Plano sem "versao" (= 1) abre igual, sem esses campos.
+PLANO_VERSAO = 2
 ETAPAS_ATIVAS = {"na_fila", "baixando", "transcrevendo", "escolhendo", "criticando", "previas", "renderizando"}
 
 
@@ -683,7 +686,7 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
         return res
     except selecionar.SemIA:
         dados["avaliador"] = "heuristica"
-    except RuntimeError as e:
+    except Exception as e:  # noqa: BLE001  (sem chave, sem internet, limite, resposta estranha: segue sem IA)
         log(lote, f"Claude indisponível, usando o modo sem IA: {e}")
         dados["avaliador"] = "heuristica"
         dados["aviso"] = f"O Claude não respondeu ({e}). As sugestões foram feitas no modo sem IA."
@@ -691,21 +694,60 @@ def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
     return func_offline()
 
 
+def _sobrepoe(c: dict, outros: list, folga: float = 5.0) -> bool:
+    """O corte c usa o mesmo pedaço de vídeo (±folga s) de algum dos outros?"""
+    for t in c.get("trechos", []):
+        for o in outros:
+            for x in o.get("trechos", []):
+                if x["video"] == t["video"] and not (float(t["fim"]) + folga <= float(x["inicio"])
+                                                     or float(t["inicio"]) >= float(x["fim"]) + folga):
+                    return True
+    return False
+
+
+def _foto_sugestao(c: dict) -> dict:
+    """Como o corte saiu da análise (para registrar depois o que a revisão mudou: gancho, trechos, decisão)."""
+    return {"titulo_gancho": c.get("titulo_gancho", ""), "forca": c.get("forca"),
+            "trechos": [{k: t.get(k) for k in ("video", "inicio", "fim")} for t in c.get("trechos", [])],
+            "aprovado": bool(c.get("aprovado", True)), "reserva": bool(c.get("reserva"))}
+
+
 def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
     from . import heuristica
     offline = cfg.get("acesso_claude") == "offline"
     status(lote, "escolhendo", 0.7, "Escolhendo os melhores momentos (modo sem IA)…" if offline
            else "O Claude está escolhendo os melhores momentos…")
+    sugestoes: list = []          # "Outras sugestões" (até ~15 no total com os cortes), sempre da heurística
     cortes = _escolher_com_reserva(lote, dados, lambda: selecionar.escolher(videos, cfg, regras),
-                                   lambda: heuristica.escolher(videos, cfg))
+                                   lambda: heuristica.escolher(videos, cfg, sugestoes))
+    n_total = int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2))
+    reserva_h: list = []
+    if dados.get("avaliador") == "claude":
+        # a heurística (grátis, segundos) também roda: completa a quantidade se o Claude entregou menos (ou teve
+        # corte descartado pela fala-chave), repõe longo rejeitado e alimenta as "Outras sugestões"
+        try:
+            reserva_h = heuristica.escolher(videos, cfg, sugestoes)
+        except Exception as e:  # noqa: BLE001
+            log(lote, f"Modo sem IA (reserva) falhou: {e}")
+        validos = [c for c in cortes if c.get("aprovado", True)]
+        for c in reserva_h:
+            if len(validos) >= n_total:
+                break
+            if not _sobrepoe(c, validos):
+                c["motivo"] = "Completado no modo sem IA (o Claude sugeriu menos). " + c.get("motivo", "")
+                cortes.append(c)
+                validos.append(c)
     cortes = selecionar.ajustar_cortes(cortes, videos)
+    cortes = heuristica.finalizar(cortes, videos, cfg)
     op = dados.get("opcoes") or {}
     videos_cam = {v["id"]: v["caminho"] for v in videos}
     trs = {v["id"]: v["transcricao"] for v in videos}
+    padrao = {"modo": op.get("modo") or "auto", "desfocar": bool(cfg.get("desfocar_padrao")),
+              "tirar_pausas": bool(cfg.get("tirar_pausas", True)), "formato": "vertical",
+              "qualidade": op.get("qualidade", "1080p")}
     for n, c in enumerate(cortes, 1):
-        c.update({"id": f"C{n}", "modo": op.get("modo") or "auto", "desfocar": bool(cfg.get("desfocar_padrao")),
-                  "tirar_pausas": bool(cfg.get("tirar_pausas", True)), "formato": "vertical", "aprovado": True,
-                  "qualidade": op.get("qualidade", "1080p")})
+        c.update(padrao, id=f"C{n}", aprovado=bool(c.get("aprovado", True)))
+        c.setdefault("sugerido_por", dados.get("avaliador") or "heuristica")
         c.setdefault("etiquetas", [])
         c.setdefault("emojis", [])
 
@@ -718,10 +760,17 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
                 if not a:
                     continue
                 c["critica"] = {"veredito": a["veredito"], "nota": a["nota"], "problemas": a["problemas"]}
+                try:                       # a nota do revisor entra na força (60% sugestão, 40% revisor)
+                    c["forca"] = int(round(0.6 * float(c.get("forca", 0)) + 0.4 * float(a["nota"])))
+                except (TypeError, ValueError):
+                    pass
                 if a["veredito"] == "ajustar" and a["trechos_corrigidos"]:
                     novos = selecionar.ajustar_as_palavras(a["trechos_corrigidos"], videos)
                     if novos:
                         c["trechos_originais"], c["trechos"] = c["trechos"], novos
+                        for k in ("trechos_antes_da_poda", "podas"):
+                            c.pop(k, None)
+                        heuristica.finalizar([c], videos, cfg, puxar_inicio=False)
                 elif a["veredito"] == "rejeitar":
                     c["aprovado"] = False
         except Exception as e:
@@ -729,8 +778,49 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
 
     for c in cortes:
         _completar(c, videos_cam, trs, cfg)
+    # revisor rejeitou um longo e ficaram menos longos do que o canal pede: repõe com o longo da reserva
+    n_longos = int(cfg.get("cortes_longos", 2))
+    bons_longos = [c for c in cortes if c.get("aprovado", True) and c.get("longo") and not c.get("alerta_longo")]
+    if dados.get("avaliador") == "claude" and len(bons_longos) < n_longos:
+        ativos = [c for c in cortes if c.get("aprovado", True)]
+        for c in [x for x in reserva_h if x.get("longo")]:
+            if len(bons_longos) >= n_longos:
+                break
+            if c in cortes or _sobrepoe(c, ativos):
+                continue
+            ajustado = selecionar.ajustar_cortes([c], videos)
+            if not ajustado:
+                continue
+            c = heuristica.finalizar(ajustado, videos, cfg)[0]
+            c.update(padrao, id=f"C{len(cortes) + 1}", aprovado=True)
+            c["motivo"] = "Reposição: o revisor rejeitou um corte longo. " + c.get("motivo", "")
+            _completar(c, videos_cam, trs, cfg)
+            if c.get("alerta_longo"):
+                continue
+            cortes.append(c)
+            ativos.append(c)
+            bons_longos.append(c)
     cortes = selecionar.agendar(selecionar.separar_reservas(cortes, cfg), cfg)
-    gravar(lote, "plano.json", {"modo": "cortes", "cortes": cortes})
+    for c in cortes:
+        c["sugestao_original"] = _foto_sugestao(c)
+    # outras sugestões (tela "Outras sugestões"): mesmo formato do corte, fora da fila (aprovado false)
+    extras = []
+    for c in selecionar.ajustar_cortes([s for s in sugestoes if not _sobrepoe(s, cortes, 0.0)], videos):
+        if len(cortes) + len(extras) >= 15:
+            break
+        if any(e["trechos"] == c["trechos"] for e in extras):
+            continue
+        heuristica.finalizar([c], videos, cfg)
+        c.update(padrao, id=f"S{len(extras) + 1}", aprovado=False, reserva=False, sugestao=True, horario="")
+        c.setdefault("sugerido_por", "heuristica")
+        _completar(c, videos_cam, trs, cfg, rapido=True)
+        c["sugestao_original"] = _foto_sugestao(c)
+        extras.append(c)
+    horas = next((v.get("_horas") for v in videos if v.get("_horas")), None)
+    plano = {"modo": "cortes", "versao": PLANO_VERSAO, "cortes": cortes, "sugestoes": extras}
+    if horas:
+        plano["horas_camera"] = horas
+    gravar(lote, "plano.json", plano)
     for n, c in enumerate(cortes):
         status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
         _previa_e_marcar(lote, c["id"], cfg)
@@ -853,14 +943,93 @@ def recalcular(lote: str, plano: dict) -> dict:
             trs[v["id"]] = transcrever.transcrever(v["caminho"], cfg)   # vem do cache
         except Exception:
             pass
+    atual = ler(lote, "plano.json") or {}
+    for k in ("sugestoes", "versao", "horas_camera"):      # a tela pode mandar o plano sem as chaves novas
+        if k not in plano and k in atual:
+            plano[k] = atual[k]
     itens = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
+    por_id = {v["id"]: {"id": v["id"], "caminho": v["caminho"], "transcricao": trs[v["id"]]}
+              for v in dados["videos"] if v["id"] in trs}
     for c in itens:
         c["trechos"] = [t for t in c.get("trechos", []) if t.get("video") in videos_cam
                         and float(t.get("fim", 0)) > float(t.get("inicio", 0))]
         _completar(c, videos_cam, trs, cfg, rapido=True)   # na edição pela interface: só o que já está em cache
         if plano.get("modo") == "edicao":
             c["alerta_longo"] = False
+        try:          # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar)
+            from . import heuristica
+            heuristica._ocultar(c, por_id, cfg)
+            plano["versao"] = max(int(plano.get("versao") or 1), PLANO_VERSAO)
+        except Exception as e:  # noqa: BLE001
+            log(lote, f"Não deu para atualizar o que ocultar: {e}")
+    if plano.get("modo") != "edicao":
+        registrar_decisoes(lote, plano, "revisao", dados)
     return plano
+
+
+DECISOES_MAX_BYTES = 5 * 1024 * 1024     # passou disso: vira decisoes.1.jsonl (só um arquivo antigo é mantido)
+
+
+def _trechos_simples(ts) -> list:
+    return [[str(t.get("video")), round(float(t.get("inicio", 0)), 1), round(float(t.get("fim", 0)), 1)]
+            for t in ts or []]
+
+
+def registrar_decisoes(lote: str, plano: dict, evento: str, dados: dict | None = None) -> int:
+    """Gabarito das decisões (dados/decisoes.jsonl, um JSON por linha): para cada corte do lote, quem sugeriu, a
+    nota, se foi aprovado/descartado/reserva, o gancho editado (de → para), se os trechos foram editados e se foi
+    postado. Só o que já está no plano (nada de dados pessoais a mais). Só grava o corte que mudou desde o último
+    registro (`_decisao` no corte). Falha ao registrar nunca bloqueia a revisão nem a geração. Devolve quantos."""
+    try:
+        linhas = []
+        for c in plano.get("cortes", []) + plano.get("sugestoes", []):
+            orig = c.get("sugestao_original") or {}
+            estado = ("postado" if c.get("postado") else "descartado" if c.get("descartado")
+                      else "aprovado" if c.get("aprovado") else "reserva" if c.get("reserva")
+                      else "sugestao" if c.get("sugestao") else "descartado")
+            gancho = c.get("titulo_gancho", "")
+            editou_trechos = bool(orig.get("trechos")) and \
+                _trechos_simples(orig.get("trechos")) != _trechos_simples(c.get("trechos"))
+            reg = {"lote": lote, "corte": c.get("id"), "evento": evento,
+                   "sugerido_por": c.get("sugerido_por") or (dados or {}).get("avaliador") or "",
+                   "nota": c.get("forca"), "nota_revisor": (c.get("critica") or {}).get("nota"),
+                   "longo": bool(c.get("longo")), "tipo_historia": c.get("tipo_historia") or "",
+                   "estado": estado, "estado_sugerido": "aprovado" if orig.get("aprovado", True) else "reserva",
+                   "gancho_de": orig.get("titulo_gancho", gancho), "gancho_para": gancho,
+                   "gancho_editado": bool(orig) and orig.get("titulo_gancho", gancho) != gancho,
+                   "trechos_editados": editou_trechos,
+                   "trechos_de": _trechos_simples(orig.get("trechos")) if editou_trechos else None,
+                   "trechos_para": _trechos_simples(c.get("trechos")) if editou_trechos else None,
+                   "postado": bool(c.get("postado"))}
+            assinatura = json.dumps({k: v for k, v in reg.items() if k != "evento"}, sort_keys=True, ensure_ascii=False)
+            if evento != "gerar" and c.get("_decisao") == assinatura:      # só o que mudou
+                continue
+            c["_decisao"] = assinatura
+            reg["quando"] = datetime.now().isoformat(timespec="seconds")
+            linhas.append(json.dumps(reg, ensure_ascii=False))
+        if not linhas:
+            return 0
+        arq = config.DADOS / "decisoes.jsonl"
+        with config.trava(arq):
+            try:
+                if arq.exists() and arq.stat().st_size > DECISOES_MAX_BYTES:
+                    os.replace(arq, arq.with_name("decisoes.1.jsonl"))
+            except OSError:
+                pass
+            with open(arq, "a", encoding="utf-8") as f:
+                f.write("\n".join(linhas) + "\n")
+                f.flush()
+                try:
+                    os.fsync(f.fileno())
+                except OSError:
+                    pass
+        return len(linhas)
+    except Exception as e:  # noqa: BLE001
+        try:
+            log(lote, f"Não deu para registrar as decisões ({e}). Seguindo.")
+        except Exception:  # noqa: BLE001
+            pass
+        return 0
 
 
 def gerar_previa(trechos: list, videos: dict, saida: Path, limite: float = 120) -> None:
@@ -904,6 +1073,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     prontos = pasta(lote) / "prontos"
     prontos.mkdir(exist_ok=True)
     edicao = plano.get("modo") == "edicao"
+    if not edicao:
+        registrar_decisoes(lote, plano, "gerar", dados)
     todos = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
     itens = [c for c in todos if not ids or c["id"] in ids]
     if not itens:

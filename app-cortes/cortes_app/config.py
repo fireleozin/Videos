@@ -91,6 +91,12 @@ PADRAO = {
     # "Jeito de falar" de cada canal: trocas aplicadas nas legendas para ficarem como a pessoa fala
     # (a transcrição tende a escrever no português padrão). Uma por linha: "mesmo = memo".
     "jeito_de_falar": {"danilo": "mesmo = memo"},
+    # Hotwords do Whisper por canal: lista CURTA (até ~20) de palavras que a transcrição costuma errar. Só valem em
+    # vídeos transcritos depois de mudar (os já transcritos não mudam). Uma lista por canal, nunca misturada.
+    "hotwords": {"danilo": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes, Sorocaba, Taboão"},
+    # Tema de cada canal para a seleção sem IA: "auto" (detecta pela fala), "motorista" ou "generico".
+    # O léxico de um tema (corrida, dinâmico, km...) só pesa no canal desse tema.
+    "temas": {"danilo": "motorista"},
     "esticar_enfase": True,                # "Chama!" gritado e arrastado vira "CHAAAMA!" na legenda
     # 1.4.0 (valem para qualquer canal)
     "ocultar_som": "bipe",                 # dado pessoal marcado no corte (campo "ocultar"): "bipe" (1 kHz suave) ou "silencio"
@@ -111,7 +117,10 @@ APARENCIA = {
     "estilo": "padrao",
     "titulo": {"mostrar": True, "fonte": "Inter Black", "cor": "#111111", "tamanho_pct": 100,
                "largura_max_pct": 86, "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100},
-               "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 19},
+               "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 19,
+               # estilo do gancho: atual | palavra_destaque | fita | pergunta | contorno_gigante | noticia.
+               # "" = o padrão do canal (ESTILO_GANCHO_CANAL; sem padrão próprio, "atual")
+               "estilo": "", "rotulo_noticia": "URGENTE"},
     "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
                 "contorno": True, "pos_y_pct": 68, "max_palavras": 3, "estilo": "padrao"},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
@@ -125,6 +134,10 @@ APARENCIA = {
               "comentarios_auto": False},                       # comentário do narrador sem IA (moldes), 1 por corte
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
+ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
+# padrão do estilo do gancho por canal (a aparência ainda é uma só para o app; enquanto a pessoa não escolher um
+# estilo, vale o do canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "palavra em destaque".
+ESTILO_GANCHO_CANAL = {"danilo": "palavra_destaque"}
 
 ESTILOS = [
     {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},
@@ -232,6 +245,9 @@ def aparencia(cfg: dict) -> dict:
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
         ap["legenda"]["estilo"] = "padrao"
+    if ap["titulo"].get("estilo") not in ESTILOS_GANCHO:     # "" ou desconhecido: o padrão do canal do lote
+        canal = cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+        ap["titulo"]["estilo"] = ESTILO_GANCHO_CANAL.get(canal, "atual")
     _identidade_do_canal(ap["identidade"], cfg)
     return ap
 

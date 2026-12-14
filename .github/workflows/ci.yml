@@ -1,0 +1,87 @@
+# Bateria rápida do Estúdio de Cortes (G4) a cada push/PR que mexe no app.
+# Ubuntu: testes rápidos + API + mídia (FFmpeg com vídeos sintéticos) e o build da interface web.
+# Nada aqui usa a internet nos testes (marcador "rede" nunca roda no CI) nem mídia real.
+name: CI
+
+on:
+  push:
+    paths:
+      - "app-cortes/**"
+      - ".github/workflows/ci.yml"
+  pull_request:
+    paths:
+      - "app-cortes/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Testes (rápido + API + mídia)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: app-cortes
+    env:
+      PYTHONUTF8: "1"
+      CORTES_SEM_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"          # a mesma do instalar.bat
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            app-cortes/requirements.txt
+            app-cortes/requirements-dev.txt
+
+      - name: FFmpeg
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -version | head -1
+
+      - name: Dependências
+        run: uv pip install --system -r requirements.txt -r requirements-dev.txt
+
+      - name: pytest
+        run: python -m pytest -m "rapido or api or midia" -q --timeout=300 --junitxml=resultado-testes.xml
+
+      - name: Guardar o resultado (se falhar)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultado-testes-ci
+          path: app-cortes/resultado-testes.xml
+          retention-days: 7
+
+  web:
+    name: Interface web (tsc + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app-cortes/web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app-cortes/web/package-lock.json
+
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm run build

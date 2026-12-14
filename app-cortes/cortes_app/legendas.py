@@ -144,9 +144,9 @@ def _claro(hex_rgb: str) -> bool:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55
 
 
-def _quebrar_titulo(texto: str, tam: int, larg_max: float) -> list:
+def _quebrar_titulo(texto: str, tam: int, larg_max: float, arquivo: str = "Inter-Black.otf") -> list:
     """Quebra o gancho em linhas de largura parecida (nada de uma palavra sozinha na última linha)."""
-    f = _fonte_pil(tam)
+    f = _fonte_pil(tam, arquivo)
     palavras = texto.split()
     total = f.getlength(texto)
     n_linhas = max(1, int(-(-total // larg_max)))      # quantas linhas são necessárias
@@ -190,6 +190,241 @@ def _ret_arredondado(x0, y0, x1, y1, r) -> str:
            f"l {x0 + r:.0f} {y1:.0f} b {x0 + k:.0f} {y1:.0f} {x0:.0f} {y1 - k:.0f} {x0:.0f} {y1 - r:.0f} "
            f"l {x0:.0f} {y0 + r:.0f} b {x0:.0f} {y0 + k:.0f} {x0 + k:.0f} {y0:.0f} {x0 + r:.0f} {y0:.0f}")
     return pts
+
+
+ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
+COR_GANCHO = "#FFC72C"          # amarelo dos estilos novos do gancho (mockups aprovados)
+_ANIM_GANCHO = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)\\fad(0,250)"
+_UNIDADES_GANCHO = {"KM", "REAIS", "REAL", "MIL", "HORAS", "H", "CORRIDAS", "MINUTOS", "DIAS", "CONTO", "PILA"}
+
+
+def _gancho_atual(titulo: str, tit: dict, W: int, H: int, y_titulo: int, tam_tit: int, dur_tit: float, modo: str,
+                  vertical: bool, ocupado: list) -> tuple:
+    """O gancho de sempre: caixa colorida de cantos arredondados com o texto em Inter Black. (eventos, tit_ate)."""
+    ev, tit_ate = [], 0.0
+    larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
+    linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
+    if len(linhas) > 2 and vertical:          # gancho comprido: fonte um pouco menor em vez de 3 linhas
+        tam_tit = int(tam_tit * 0.84)
+        larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
+        linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
+    if not linhas:
+        return ev, tit_ate
+    f = _fonte_pil(tam_tit)
+    alt_linha = int(tam_tit * 1.18 * tit.get("espacamento_pct", 100) / 100)
+    larg = max(f.getlength(l) for l in linhas)
+    pad_x, pad_y = 0.45 * tam_tit, 0.32 * tam_tit
+    cx = W * tit.get("pos_x_pct", 50) / 100
+    alt_total = alt_linha * len(linhas)
+    if vertical and modo != "duplo":       # a caixa nunca entra na faixa das abas do TikTok/Reels (topo)
+        y_titulo = max(y_titulo, int(230 + alt_total / 2 + pad_y))
+    x0, x1 = cx - larg / 2 - pad_x, cx + larg / 2 + pad_x
+    y0, y1 = y_titulo - alt_total / 2 - pad_y, y_titulo + alt_total / 2 + pad_y
+    ocupado.append((y0, y1, 0.0, dur_tit))
+    tit_ate = dur_tit
+    anim = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)"
+    fade = "\\fad(0,250)"
+    fundo = tit.get("fundo", {})
+    if fundo.get("mostrar", True):
+        alpha = int(round(255 * (1 - fundo.get("opacidade_pct", 100) / 100)))
+        ev.append(f"Dialogue: 4,{_ts(0)},{_ts(dur_tit)},Caixa,,0,0,0,,"
+                  f"{{\\an5\\pos({cx:.0f},{y_titulo})\\c&H{_cor_tag(fundo.get('cor', '#FFE14D'))}&"
+                  f"\\1a&H{alpha:02X}&\\bord0\\shad0{anim}{fade}\\p1}}"
+                  f"{_ret_arredondado(0, 0, x1 - x0, y1 - y0, tam_tit * 0.38)}")
+        borda = ""
+    else:
+        borda = "\\bord6\\3c&H000000&"
+    for n, l in enumerate(linhas):
+        y = y_titulo - alt_total / 2 + alt_linha * (n + 0.5) + tam_tit * 0.04
+        ev.append(f"Dialogue: 5,{_ts(0)},{_ts(dur_tit)},Tit,,0,0,0,,"
+                  f"{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{tam_tit}{borda}{anim}{fade}}}{_esc(l)}")
+    return ev, tit_ate
+
+
+def palavra_destaque_gancho(texto: str) -> tuple:
+    """(início, fim) em índices de palavra do trecho mais forte do gancho, com a lógica de ênfase das legendas:
+    número ou R$ primeiro ("R$ 340", "143 KM" ficam juntos), depois as palavras fortes, depois exclamação; sem
+    nenhuma, a palavra mais longa que não seja muleta. (-1, -1) se o texto estiver vazio."""
+    toks = texto.split()
+    if not toks:
+        return -1, -1
+    pal = [{"raw": t, "w": t} for t in toks]
+    _marcar_enfase(pal)
+    niveis = [p["enfase"] for p in pal]
+    if max(niveis) > 0:
+        k = max(range(len(toks)), key=lambda j: (niveis[j], -j))
+    else:
+        k = max(range(len(toks)), key=lambda j: (len(re.sub(r"[^\wÀ-ú]", "", toks[j]))
+                                                  if _sem_acento(toks[j].lower()) not in _MULETAS else 0, -j))
+    a, b = k, k
+    if niveis[k] == 3:
+        if k > 0 and re.fullmatch(r"R\$", toks[k - 1].upper()):
+            a = k - 1
+        if k + 1 < len(toks) and re.sub(r"[^\wÀ-ú]", "", toks[k + 1]).upper() in _UNIDADES_GANCHO:
+            b = k + 1
+        if toks[k].upper() == "R$" and k + 1 < len(toks):
+            b = k + 1
+    return a, b
+
+
+def _linhas_cabendo(texto: str, tam: int, larg_max: float, arquivo: str, max_linhas: int = 2,
+                    minimo: int = 40) -> tuple:
+    """(linhas, tamanho): diminui a letra até o texto caber em `max_linhas` linhas da largura máxima."""
+    while True:
+        linhas = _quebrar_titulo(texto, tam, larg_max, arquivo)
+        f = _fonte_pil(tam, arquivo)
+        if (len(linhas) <= max_linhas and all(f.getlength(l) <= larg_max for l in linhas)) or tam <= minimo:
+            return linhas[:max_linhas] if len(linhas) > max_linhas else linhas, tam
+        tam = int(tam * 0.92)
+
+
+def _texto_com_destaque(linhas: list, faixa: tuple, cor_base: str, cor_dest: str) -> list:
+    """Cada linha com a(s) palavra(s) do destaque em outra cor (tags \\c do ASS)."""
+    out, k = [], 0
+    for l in linhas:
+        partes = []
+        for w in l.split():
+            if faixa[0] <= k <= faixa[1]:
+                partes.append(f"{{\\c&H{_cor_tag(cor_dest)}&}}{_esc(w)}{{\\c&H{_cor_tag(cor_base)}&}}")
+            else:
+                partes.append(_esc(w))
+            k += 1
+        out.append(" ".join(partes))
+    return out
+
+
+def _gancho_estilo(estilo: str, titulo: str, tit: dict, W: int, H: int, y_titulo: int, dur: float, modo: str,
+                   cor_destaque: str) -> tuple:
+    """Os estilos novos do gancho (mockups aprovados em 14/12), na posição do gancho (19% da altura), com a mesma
+    regra de largura (86%) e no máximo 2 linhas. Devolve (eventos, y0, y1) da área ocupada."""
+    T = f"{_ts(0)},{_ts(dur)}"
+    cx = W * tit.get("pos_x_pct", 50) / 100
+    larg_max = W * tit.get("largura_max_pct", 86) / 100
+    esc_t = tit.get("tamanho_pct", 100) / 100
+    ev = []
+    texto_up = titulo.upper()
+
+    def y_seguro(alt_total):              # nunca na faixa das abas do app (230 px no topo)
+        return y_titulo if modo == "duplo" else max(y_titulo, int(230 + alt_total / 2 + 10))
+
+    if estilo == "palavra_destaque":       # Anton gigante, branco com contorno preto, a palavra forte em amarelo
+        linhas, fs = _linhas_cabendo(texto_up, int(150 * esc_t), larg_max, "Anton-Regular.ttf", 2, 70)
+        alt_l = fs * 0.98
+        alt_total = alt_l * len(linhas)
+        yc = y_seguro(alt_total + 20)
+        faixa = palavra_destaque_gancho(" ".join(linhas))
+        txt = _texto_com_destaque(linhas, faixa, "#FFFFFF", COR_GANCHO)
+        for n, l in enumerate(txt):
+            y = yc - alt_total / 2 + alt_l * (n + 0.5)
+            ev.append(f"Dialogue: 5,{T},A,,0,0,0,,{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{fs}\\c&HFFFFFF&\\bord8"
+                      f"\\3c&H000000&\\shad4\\4c&H000000&{_ANIM_GANCHO}}}{l}")
+        return ev, yc - alt_total / 2 - 12, yc + alt_total / 2 + 12
+
+    if estilo == "contorno_gigante":       # Anton enorme, 1ª linha maior, contorno grosso
+        linhas, fs = _linhas_cabendo(texto_up, int(230 * esc_t), larg_max, "Anton-Regular.ttf", 2, 80)
+        if len(linhas) == 2:               # 2ª linha 74% da 1ª (cabe mais texto nela)
+            fs2 = int(fs * 0.74)
+            l1 = linhas[0]
+            resto = texto_up[len(l1):].strip()
+            f2 = _fonte_pil(fs2, "Anton-Regular.ttf")
+            if f2.getlength(resto) > larg_max:
+                linhas, fs = _linhas_cabendo(texto_up, fs, larg_max, "Anton-Regular.ttf", 2, 80)
+                fs2 = fs
+            else:
+                linhas = [l1, resto]
+        else:
+            fs2 = fs
+        tams = [fs, fs2][:len(linhas)]
+        alts = [t * 0.95 for t in tams]
+        alt_total = sum(alts)
+        yc = y_seguro(alt_total + 24)
+        y = yc - alt_total / 2
+        for l, t_, a_ in zip(linhas, tams, alts):
+            ev.append(f"Dialogue: 5,{T},A,,0,0,0,,{{\\an5\\pos({cx:.0f},{y + a_ / 2:.0f})\\fs{t_}\\c&HFFFFFF&"
+                      f"\\bord12\\3c&H000000&\\shad0{_ANIM_GANCHO}}}{_esc(l)}")
+            y += a_
+        return ev, yc - alt_total / 2 - 14, yc + alt_total / 2 + 14
+
+    if estilo == "fita":                   # faixas inclinadas: preta (1ª linha) e amarela (2ª), Bebas Neue
+        linhas, fs = _linhas_cabendo(texto_up, int(124 * esc_t), larg_max - 60, "BebasNeue-Regular.ttf", 2, 60)
+        if len(linhas) == 2:
+            fs2 = int(fs * 0.71)
+            f2 = _fonte_pil(fs2, "BebasNeue-Regular.ttf")
+            if f2.getlength(linhas[1]) > larg_max - 60:
+                fs2 = fs
+        else:
+            fs2 = fs
+        f1 = _fonte_pil(fs, "BebasNeue-Regular.ttf")
+        h1 = fs * 1.21
+        w1 = min(f1.getlength(linhas[0]) + 0.55 * fs, W * 0.94)
+        alt_total = h1 + (fs2 * 1.09 + 0.2 * fs if len(linhas) == 2 else 0)
+        yc = y_seguro(alt_total + 40)
+        y1c = yc - alt_total / 2 + h1 / 2
+        ev.append(f"Dialogue: 4,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{y1c:.0f})\\frz3\\c&H000000&\\bord0"
+                  f"\\shad0{_ANIM_GANCHO}\\p1}}{_ret_arredondado(0, 0, w1, h1, 0)}")
+        ev.append(f"Dialogue: 5,{T},B,,0,0,0,,{{\\an5\\pos({cx:.0f},{y1c:.0f})\\frz3\\fs{fs}\\c&HFFFFFF&\\fsp3"
+                  f"{_ANIM_GANCHO}}}{_esc(linhas[0])}")
+        if len(linhas) == 2:
+            f2 = _fonte_pil(fs2, "BebasNeue-Regular.ttf")
+            h2 = fs2 * 1.09
+            w2 = min(f2.getlength(linhas[1]) + 0.55 * fs2, W * 0.94)
+            y2c = y1c + h1 / 2 + 0.2 * fs + h2 / 2
+            x2 = cx + 20
+            ev.append(f"Dialogue: 4,{T},Caixa,,0,0,0,,{{\\an5\\pos({x2:.0f},{y2c:.0f})\\frz3"
+                      f"\\c&H{_cor_tag(COR_GANCHO)}&\\bord0\\shad0{_ANIM_GANCHO}\\p1}}"
+                      f"{_ret_arredondado(0, 0, w2, h2, 0)}")
+            ev.append(f"Dialogue: 5,{T},B,,0,0,0,,{{\\an5\\pos({x2:.0f},{y2c:.0f})\\frz3\\fs{fs2}\\c&H000000&"
+                      f"\\fsp2{_ANIM_GANCHO}}}{_esc(linhas[1])}")
+        return ev, yc - alt_total / 2 - 30, yc + alt_total / 2 + 30
+
+    if estilo == "pergunta":               # caixa branca arredondada, texto escuro como a pessoa escreveu
+        fs0 = int(60 * esc_t)
+        linhas, fs = _linhas_cabendo(titulo, fs0, larg_max - 1.4 * fs0, "Inter-Black.otf", 2, 40)
+        f = _fonte_pil(fs)
+        alt_l = fs * 1.2
+        alt_total = alt_l * len(linhas)
+        pad_x, pad_y = 0.67 * fs, 0.45 * fs
+        bw = max(f.getlength(l) for l in linhas) + 2 * pad_x
+        bh = alt_total + 2 * pad_y
+        yc = y_seguro(bh)
+        ev.append(f"Dialogue: 4,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{yc:.0f})\\c&HFFFFFF&\\bord0\\shad0"
+                  f"{_ANIM_GANCHO}\\p1}}{_ret_arredondado(0, 0, bw, bh, 0.67 * fs)}")
+        for n, l in enumerate(linhas):
+            y = yc - alt_total / 2 + alt_l * (n + 0.5) + fs * 0.04
+            ev.append(f"Dialogue: 5,{T},Tit,,0,0,0,,{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{fs}\\c&H141414&"
+                      f"{_ANIM_GANCHO}}}{_esc(l)}")
+        return ev, yc - bh / 2, yc + bh / 2
+
+    if estilo == "noticia":                # rótulo vermelho ("URGENTE") + tarja escura, 2ª linha em amarelo
+        rotulo = texto_tela(tit.get("rotulo_noticia") or "URGENTE").upper()[:18] or "URGENTE"
+        fs0 = int(62 * esc_t)
+        linhas, fs = _linhas_cabendo(texto_up, fs0, min(larg_max, 940) - 1.2 * fs0, "Inter-Black.otf", 2, 40)
+        f = _fonte_pil(fs)
+        alt_l = fs * 1.05
+        alt_total = alt_l * len(linhas)
+        bw = max(940.0 * W / 1080, max(f.getlength(l) for l in linhas) + 1.2 * fs)
+        bw = min(bw, W * 0.94)
+        bh = alt_total + 0.75 * fs
+        fr = 44
+        fl = _fonte_pil(fr)
+        rw, rh = fl.getlength(rotulo) + 4 * len(rotulo) + 2 * 0.9 * fr, 74
+        total_h = rh + 10 + bh
+        yc = y_seguro(total_h)
+        yr = yc - total_h / 2 + rh / 2
+        yb = yr + rh / 2 + 10 + bh / 2
+        ev.append(f"Dialogue: 4,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{yr:.0f})\\c&H2D23E5&\\bord0\\shad0"
+                  f"{_ANIM_GANCHO}\\p1}}{_ret_arredondado(0, 0, rw, rh, 10)}")
+        ev.append(f"Dialogue: 5,{T},Tit,,0,0,0,,{{\\an5\\pos({cx:.0f},{yr + 2:.0f})\\fs{fr}\\c&HFFFFFF&\\fsp4"
+                  f"{_ANIM_GANCHO}}}{_esc(rotulo)}")
+        ev.append(f"Dialogue: 4,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{yb:.0f})\\c&H101010&\\alpha&H20&"
+                  f"\\bord0\\shad0{_ANIM_GANCHO}\\p1}}{_ret_arredondado(0, 0, bw, bh, 18)}")
+        cores = ["FFFFFF", _cor_tag(COR_GANCHO)]
+        for n, l in enumerate(linhas):
+            y = yb - alt_total / 2 + alt_l * (n + 0.5) + fs * 0.04
+            ev.append(f"Dialogue: 5,{T},Tit,,0,0,0,,{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{fs}"
+                      f"\\c&H{cores[min(n, 1)]}&{_ANIM_GANCHO}}}{_esc(l)}")
+        return ev, yc - total_h / 2, yc + total_h / 2
+    return None, 0, 0
 
 
 def duracao_titulo(palavras: list, minimo=3.5, maximo=6.0) -> float:
@@ -387,6 +622,8 @@ Style: Caixa,{FONTE},20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,
 Style: Marca,{FONTE},38,&HC0FFFFFF,&HC0FFFFFF,&HD0000000,&HFF000000,-1,0,0,0,100,100,3,0,1,2,0,5,0,0,0,1
 Style: Kar,{FONTE},{tam_leg},{_cor_ass(leg.get("cor_destaque", "#FFE14D"))},{cor_leg},&H00000000,&H8C000000,-1,0,0,0,100,100,1,0,1,{contorno},5,5,40,40,0,1
 Style: Pop,{FONTE},{tam_pop},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,0,4,5,0,0,0,1
+Style: A,Anton,96,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,5,60,60,0,1
+Style: B,Bebas Neue,120,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,2,0,1,0,0,5,60,60,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -406,41 +643,23 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     tit_ate = 0.0                        # até quando o gancho fica na tela (só se for desenhado de verdade)
     if titulo and tit.get("mostrar", True):
         dur_tit = min(duracao_titulo([(w["t"], w["fim"], w["raw"], w["seg"]) for w in pal]), fim_legendas)
-        larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
-        linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
-        if len(linhas) > 2 and vertical:          # gancho comprido: fonte um pouco menor em vez de 3 linhas
-            tam_tit = int(tam_tit * 0.84)
-            larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
-            linhas = _quebrar_titulo(titulo.upper(), tam_tit, larg_max)
-        if linhas:
-            f = _fonte_pil(tam_tit)
-            alt_linha = int(tam_tit * 1.18 * tit.get("espacamento_pct", 100) / 100)
-            larg = max(f.getlength(l) for l in linhas)
-            pad_x, pad_y = 0.45 * tam_tit, 0.32 * tam_tit
-            cx = W * tit.get("pos_x_pct", 50) / 100
-            alt_total = alt_linha * len(linhas)
-            if vertical and modo != "duplo":       # a caixa nunca entra na faixa das abas do TikTok/Reels (topo)
-                y_titulo = max(y_titulo, int(230 + alt_total / 2 + pad_y))
-            x0, x1 = cx - larg / 2 - pad_x, cx + larg / 2 + pad_x
-            y0, y1 = y_titulo - alt_total / 2 - pad_y, y_titulo + alt_total / 2 + pad_y
-            ocupado.append((y0, y1, 0.0, dur_tit))
-            tit_ate = dur_tit
-            anim = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)"
-            fade = "\\fad(0,250)"
-            fundo = tit.get("fundo", {})
-            if fundo.get("mostrar", True):
-                alpha = int(round(255 * (1 - fundo.get("opacidade_pct", 100) / 100)))
-                ev.append(f"Dialogue: 4,{_ts(0)},{_ts(dur_tit)},Caixa,,0,0,0,,"
-                          f"{{\\an5\\pos({cx:.0f},{y_titulo})\\c&H{_cor_tag(fundo.get('cor', '#FFE14D'))}&"
-                          f"\\1a&H{alpha:02X}&\\bord0\\shad0{anim}{fade}\\p1}}"
-                          f"{_ret_arredondado(0, 0, x1 - x0, y1 - y0, tam_tit * 0.38)}")
-                borda = ""
+        estilo_g = tit.get("estilo") if tit.get("estilo") in ESTILOS_GANCHO else "atual"
+        if vertical and estilo_g != "atual":
+            try:
+                ev_g, y0, y1 = _gancho_estilo(estilo_g, titulo, tit, W, H, y_titulo, dur_tit, modo,
+                                              leg.get("cor_destaque", "#FFE14D"))
+            except Exception:          # estilo com problema: o gancho de sempre
+                ev_g = None
+            if ev_g:
+                ev += ev_g
+                ocupado.append((y0, y1, 0.0, dur_tit))
+                tit_ate = dur_tit
+                estilo_g = None
             else:
-                borda = "\\bord6\\3c&H000000&"
-            for n, l in enumerate(linhas):
-                y = y_titulo - alt_total / 2 + alt_linha * (n + 0.5) + tam_tit * 0.04
-                ev.append(f"Dialogue: 5,{_ts(0)},{_ts(dur_tit)},Tit,,0,0,0,,"
-                          f"{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{tam_tit}{borda}{anim}{fade}}}{_esc(l)}")
+                estilo_g = "atual"
+        if estilo_g:                           # "atual" (e o 16:9, que só tem esse)
+            ev_g, tit_ate = _gancho_atual(titulo, tit, W, H, y_titulo, tam_tit, dur_tit, modo, vertical, ocupado)
+            ev += ev_g
 
     # selos (horário e série): decididos antes dos comentários/pop-ups, que desviam da faixa deles
     inicios_outros = [float(p["t"]) for p in popups or [] if isinstance(p, dict) and _num_ok(p.get("t"))]

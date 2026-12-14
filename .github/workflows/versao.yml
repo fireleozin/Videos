@@ -1,0 +1,141 @@
+# Bateria completa de cada versão (G4): ao criar uma tag v* (ex.: v1.4.0) ou à mão (Actions > Versão > Run).
+#   Ubuntu: tudo, inclusive os lentos (Whisper "tiny" de verdade, pipeline Sem IA completo, render final libx264).
+#   Windows: rápido + API + mídia + os testes só do Windows (arquivo preso de verdade, ctypes, caminhos com acento).
+# O AMF (placa AMD) só existe no PC dela: aqui se testa a queda para libx264. Nada usa a internet nos testes.
+name: Versão
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+concurrency:
+  group: versao-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ubuntu:
+    name: Ubuntu (tudo, inclusive lentos)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app-cortes
+    env:
+      PYTHONUTF8: "1"
+      CORTES_SEM_GPU: "1"
+      CORTES_TESTE_MODELOS: ${{ github.workspace }}/.cache/whisper-tiny
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            app-cortes/requirements.txt
+            app-cortes/requirements-dev.txt
+
+      - name: FFmpeg (com flite para a voz sintética)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ffmpeg
+          ffmpeg -hide_banner -filters | grep -E " (flite|zscale) " || true
+
+      - name: Dependências
+        run: uv pip install --system -r requirements.txt -r requirements-dev.txt
+
+      - name: Cache do Whisper tiny (Hugging Face)
+        id: cache-tiny
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.cache/whisper-tiny
+          key: whisper-tiny-v1
+
+      - name: Baixar o Whisper tiny (só sem cache)
+        if: steps.cache-tiny.outputs.cache-hit != 'true'
+        run: >
+          python -c "from faster_whisper import WhisperModel;
+          WhisperModel('tiny', device='cpu', compute_type='int8', download_root=r'${{ env.CORTES_TESTE_MODELOS }}')"
+
+      - name: pytest (tudo menos rede e Windows)
+        run: python -m pytest -m "not rede and not windows" -q --timeout=900 --junitxml=resultado-testes.xml
+
+      - name: Guardar o resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultado-testes-ubuntu
+          path: app-cortes/resultado-testes.xml
+          retention-days: 30
+
+  windows:
+    name: Windows (rápido + API + mídia + Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: app-cortes
+    env:
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+      CORTES_SEM_GPU: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            app-cortes/requirements.txt
+            app-cortes/requirements-dev.txt
+
+      - name: FFmpeg
+        shell: pwsh
+        run: |
+          choco install ffmpeg -y --no-progress
+          ffmpeg -hide_banner -version | Select-Object -First 1
+
+      - name: Dependências
+        run: uv pip install --system -r requirements.txt -r requirements-dev.txt
+
+      - name: pytest
+        run: python -m pytest -m "rapido or api or midia or windows" -q --timeout=600 --junitxml=resultado-testes.xml
+
+      - name: Guardar o resultado
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultado-testes-windows
+          path: app-cortes/resultado-testes.xml
+          retention-days: 30
+
+  web:
+    name: Interface web (tsc + build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: app-cortes/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: app-cortes/web/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit -p .
+      - run: npm run build

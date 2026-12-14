@@ -21,11 +21,12 @@ SCHEMA_CORTES = {
     "type": "object", "additionalProperties": False, "required": ["cortes"],
     "properties": {"cortes": {"type": "array", "items": {
         "type": "object", "additionalProperties": False,
-        "required": ["titulo_gancho", "ganchos_alternativos", "descricao", "motivo",
+        "required": ["titulo_gancho", "ganchos_alternativos", "descricao", "motivo", "fala_chave",
                      "nota_gancho", "nota_arco", "nota_emocao", "nota_autonomia", "longo", "trechos",
                      "etiquetas", "emojis", "comentarios"],
         "properties": {
             "titulo_gancho": {"type": "string"},
+            "fala_chave": {"type": "string"},          # citação LITERAL da transcrição (conferida no código)
             "ganchos_alternativos": {"type": "array", "items": {"type": "string"}},
             "descricao": {"type": "string"},
             "motivo": {"type": "string"},
@@ -76,12 +77,13 @@ SCHEMA_CRITICA = {
         }}}},
 }
 
-BASE = """Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, com tempo em segundos,
-de um ou mais vídeos brutos ("V1", "V2"...). Linhas "(som alto sem fala)" indicam risada, grito ou reação:
-são ótimos sinais de momento forte. Linhas "(ninguém aparece na câmera)" marcam trechos em que a câmera mostra
+BASE = """Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo
+em segundos, de um ou mais vídeos brutos ("V1", "V2"...). Linhas "(som alto sem fala)" indicam risada, grito ou
+reação: são ótimos sinais de momento forte. Linhas "(ninguém aparece na câmera)" marcam trechos em que a câmera mostra
 só estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando
-a fala for muito boa. A voz do GPS ("vire à direita…") não é conteúdo. Nunca invente falas nem tempos fora dos
-vídeos. Siga as regras do canal.
+a fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é
+despedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).
+Nunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.
 
 === REGRAS DO CANAL ===
 """
@@ -99,6 +101,8 @@ Escolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts)
   última palavra, para não engolir a sílaba final.
 - "titulo_gancho": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). "ganchos_alternativos": mais 2 opções.
 - "descricao": legenda do post no estilo do canal (sem hashtags). "motivo": 1 frase para a revisão humana.
+- "fala_chave": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar
+  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.
 - Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e
   desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).
 - "longo": true se o corte foi pensado para passar de 1 minuto.
@@ -144,7 +148,12 @@ Se aprovar ou rejeitar, "trechos_corrigidos" fica vazio.
 
 def _cliente(cfg: dict):
     chave = (cfg.get("anthropic_api_key") or "").strip()
-    return anthropic.Anthropic(api_key=chave) if chave else anthropic.Anthropic()
+    # sem internet: desiste de conectar em 30 s (e o lote segue no modo sem IA); a resposta em si pode demorar
+    try:
+        tempo = anthropic.Timeout(900.0, connect=30.0)       # o mesmo httpx que o SDK usa (httpx ou httpx2)
+    except Exception:  # noqa: BLE001
+        tempo = 900.0
+    return anthropic.Anthropic(api_key=chave, timeout=tempo) if chave else anthropic.Anthropic(timeout=tempo)
 
 
 # Preço por milhão de tokens (entrada, saída) em US$ — tabela pública da Anthropic (dez/2026)
@@ -374,13 +383,30 @@ def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int
         raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo.")
 
 
+_MARCA_LIXO = {"gps": "[GPS/APP] ", "oracao": "[ORAÇÃO] ", "cortesia": "[CORTESIA] "}
+
+
+def _linhas_frases(tr: dict) -> list:
+    """Uma linha por FRASE (o segmento do Whisper às vezes junta 28 s numa linha), com o lixo marcado."""
+    try:
+        from .heuristica import frases
+        fs = frases(tr)
+    except Exception:  # noqa: BLE001
+        fs = []
+    if not fs:
+        return [(s["ini"], f"[{s['ini']:.1f}-{s['fim']:.1f}] {s['texto']}") for s in tr["segmentos"]]
+    return [(f["ini"], f"[{f['ini']:.1f}-{f['fim']:.1f}] {_MARCA_LIXO.get(f.get('lixo') or '', '')}{f['texto']}")
+            for f in fs]
+
+
 def montar_transcricoes(videos: list) -> str:
     partes = []
     for v in videos:
         tr = v["transcricao"]
         orient = "vertical (celular em pé)" if v["vertical"] else "horizontal"
-        partes.append(f"### {v['id']} — {v['nome']} — {tr['duracao']:.0f} s — {orient}")
-        linhas = [(s["ini"], f"[{s['ini']:.1f}-{s['fim']:.1f}] {s['texto']}") for s in tr["segmentos"]]
+        hora = f" — gravado às {str(v['gravado_em'])[11:16]}" if v.get("gravado_em") else ""
+        partes.append(f"### {v['id']} — {v['nome']} — {tr['duracao']:.0f} s — {orient}{hora}")
+        linhas = _linhas_frases(tr)
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (som alto sem fala)") for a, b in v.get("reacoes", [])]
         from . import privacidade
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (DADO PESSOAL: {t} — evite este trecho)")
@@ -422,10 +448,73 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
     cortes = chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES)["cortes"]
     for c in cortes:
         c["forca"] = forca(c)
+        c["sugerido_por"] = "claude"
         c.setdefault("etiquetas", [])
         c["emojis"] = [e for e in c.get("emojis") or [] if e.get("emoji") in EMOJIS]
         c["comentarios"] = _comentarios_validos(c.get("comentarios"))
+    conferir_fala_chave(cortes, videos)
     return cortes
+
+
+def _tokens_fala(texto: str) -> list:
+    from .heuristica import norm
+    return norm(texto).split()
+
+
+def _acha_fala(alvo: list, tokens: list) -> float:
+    """Quanto da fala `alvo` (tokens) aparece em sequência em `tokens` (0-1; 1 = literal)."""
+    import difflib
+    n = len(alvo)
+    if not n or len(tokens) < max(2, n // 2):
+        return 0.0
+    melhor = 0.0
+    alvo_txt = " ".join(alvo)
+    for i in range(0, max(1, len(tokens) - n + 1)):
+        janela = tokens[i:i + n + 2]
+        if alvo[0] not in janela[:3] and alvo[-1] not in janela[-4:]:
+            continue
+        r = difflib.SequenceMatcher(None, alvo, janela[:n]).ratio()
+        if r > melhor:
+            melhor = r
+            if r >= 0.999:
+                break
+    if melhor < 0.5 and alvo_txt in " ".join(tokens):
+        melhor = 1.0
+    return melhor
+
+
+def conferir_fala_chave(cortes: list, videos: list) -> None:
+    """A `fala_chave` do Claude existe mesmo? Compara normalizado (sem acento, sem aspas curvas, sem pontuação).
+    - está nos trechos do corte: ok;
+    - está no vídeo, mas fora dos trechos: força -10 e aviso (o corte pode ter perdido o melhor momento);
+    - não existe em nenhum vídeo do lote: força -25, `aprovado` false e `descartado_por` (fala inventada)."""
+    por_id = {v["id"]: v for v in videos}
+    for c in cortes:
+        alvo = _tokens_fala(c.get("fala_chave") or "")
+        if len(alvo) < 3:
+            c["fala_chave_ok"] = None
+            continue
+        nos_trechos = []
+        for t in c.get("trechos", []):
+            v = por_id.get(t.get("video"))
+            if v:
+                nos_trechos += [x for w in v["transcricao"].get("palavras") or []
+                                if float(t["inicio"]) - 1.5 <= w[0] <= float(t["fim"]) + 1.5 for x in _tokens_fala(w[2])]
+        if _acha_fala(alvo, nos_trechos) >= 0.8:
+            c["fala_chave_ok"] = True
+            continue
+        no_lote = any(_acha_fala(alvo, [x for w in v["transcricao"].get("palavras") or [] for x in _tokens_fala(w[2])])
+                      >= 0.8 for v in videos)
+        if no_lote:
+            c["fala_chave_ok"] = "fora_do_trecho"
+            c["forca"] = max(0, int(c.get("forca", 0)) - 10)
+            c.setdefault("avisos", []).append("A fala-chave citada pelo Claude está fora dos trechos do corte.")
+        else:
+            c["fala_chave_ok"] = False
+            c["forca"] = max(0, int(c.get("forca", 0)) - 25)
+            c["aprovado"] = False
+            c["descartado_por"] = "fala_chave_inexistente"
+            c.setdefault("avisos", []).append("Descartado: a fala-chave citada pelo Claude não existe na transcrição.")
 
 
 def _comentarios_validos(lista) -> list:
@@ -458,7 +547,7 @@ def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
 def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     """Crítico editorial: devolve {id: {veredito, nota, problemas, trechos_corrigidos}}."""
     propostas = [{k: c[k] for k in ("id", "titulo_gancho", "descricao", "trechos")} |
-                 {"duracao_s": c.get("duracao")} for c in cortes]
+                 {"duracao_s": c.get("duracao"), "fala_chave": c.get("fala_chave", "")} for c in cortes]
     pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
               + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos))
     res = chamar_claude(cfg, CRITICO + regras, pedido, SCHEMA_CRITICA)
@@ -522,6 +611,10 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
             continue
         P = v["transcricao"]["palavras"]
         gps = _palavras_gps(v)
+        if "_ini_seg" not in v:
+            from .heuristica import _inicios_segmento
+            v["_ini_seg"] = _inicios_segmento(v["transcricao"])
+        ini_seg = v["_ini_seg"]
         if not P:
             out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
             continue
@@ -534,7 +627,8 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                 if k == 0 or a0 - P[k][0] > 4.0:
                     break
                 ant = P[k - 1]
-                if P[k][0] - _fim_plausivel(ant) > 0.35 or _fim(ant[2]) or (k - 1) in gps:
+                if (P[k][0] - _fim_plausivel(ant) > 0.35 or _fim(ant[2]) or (k - 1) in gps
+                        or (k in ini_seg and str(P[k][2])[:1].isupper())):    # começo de frase do Whisper
                     break
                 k -= 1
             limite_ini = _fim_plausivel(P[k - 1]) + 0.05 if k > 0 else 0.0
@@ -555,6 +649,23 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                    and P[m - 1][1] - a > 3.0):                                  # não termina em "e…", "mas"
                 m -= 1
                 recuou = True
+            # a fala ficou no ar ("Foi cento e..."): a palavra seguinte (ou esta) tem reticências e não há mais
+            # nada colado depois. Volta para a última frase fechada (ou começo de segmento) nos últimos 40%
+            seguinte = P[m + 1] if m + 1 < len(P) else None
+            no_ar = str(P[m][2]).rstrip().endswith(("...", "…")) or (
+                seguinte is not None and str(seguinte[2]).rstrip().endswith(("...", "…"))
+                and seguinte[0] - _fim_plausivel(P[m]) < 0.6)
+            if no_ar:
+                n = m - 1
+                while n > 0 and P[n][1] - a >= 0.6 * (P[m][1] - a):
+                    if _fim(P[n][2]) or ((n + 1) in ini_seg and str(P[n + 1][2])[:1].isupper()):
+                        break
+                    n -= 1
+                if n > 0 and P[n][1] - a >= 0.6 * (P[m][1] - a):
+                    m, recuou = n, True
+                    while (m > 0 and _limpa(P[m][2]) in _PENDURADAS and not _fim(P[m][2])
+                           and P[m - 1][1] - a > 3.0):
+                        m -= 1
             # o arquivo acaba no meio da frase (a GoPro parou de gravar): volta para a última frase completa,
             # se ela estiver no último quarto do trecho
             if m + 1 >= len(P) and dur - P[m][1] < 0.6 and not _fim(P[m][2]):

@@ -492,7 +492,7 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float, tab: dict |
     risadas_t = [(t, sc) for t, sc in zip(ev.get("t", []), ev.get("risada", [])) if a + 1 <= t <= b and sc >= 0.4]
     return {"a": a, "b": b, "pontos": pontos, "risadas_t": risadas_t, "texto": texto, "frases": fs, "lex": lex,
             "etiquetas": etiquetas[:3] or ["Conversa"], "notas": notas, "conf": conf, "risada": risada, "frac": frac,
-            "gancho_motivos": motivos_gancho, "g3": g3}
+            "gancho_motivos": motivos_gancho, "g3": g3, "g": g}
 
 
 def _colada(fs: list, k: int) -> bool:
@@ -646,8 +646,8 @@ def _peca(v: dict, fs: list, k: int, dmin: float = 6.0, dmax: float = 30.0) -> t
     if _fora(fs[k]):
         return None
     i = k
-    for _ in range(2):
-        if i == 0 or _fora(fs[i - 1]) or fs[i]["ini"] - fs[i - 1]["fim"] > 1.0 or fim_de_frase(fs[i - 1]["texto"]):
+    for _ in range(2):                  # recua só se a frase continua a anterior (começou no meio)
+        if not _colada(fs, i):
             break
         i -= 1
     j = k
@@ -661,9 +661,6 @@ def _peca(v: dict, fs: list, k: int, dmin: float = 6.0, dmax: float = 30.0) -> t
     if fs[j]["fim"] - fs[i]["ini"] < 3.0:
         return None
     return i, j
-
-
-_DEBUG_ARCO = False
 
 
 def _rotulo_selo(texto: str, papel: str) -> str:
@@ -726,6 +723,11 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
             continue
         cedo = [x for x in setups if x[0] <= 0.5 * ultimo] or setups
         s_ord, s_v, s_k, s_p = max(cedo, key=lambda x: (x[3], -x[0]))
+        # o anúncio começa na 1ª frase de setup logo antes (até 20 s): "Qual é a meta de hoje?" antes de "500 reais"
+        for o, v2, k2, _ in sorted(setups, key=lambda x: x[2]):
+            if v2 is s_v and k2 < s_k and 0 <= s_v["_fs"][s_k]["ini"] - s_v["_fs"][k2]["ini"] <= 20:
+                s_k = k2
+                break
         cand_pay = [p for p in payoffs if p[0] > s_ord]
         tarde = [p for p in cand_pay if p[0] >= 0.6 * ultimo]      # o resultado do dia vem no fim do dia
         cand_pay = tarde or cand_pay
@@ -768,8 +770,6 @@ def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pm
             if total() > 90:
                 pecas.pop()
         liq = total()
-        if _DEBUG_ARCO:
-            print("arco", dia, [(p["v"]["id"], p["i"], p["j"], p["papel"]) for p in pecas], round(liq, 1))
         if liq < alvo_min or liq > 100:
             return None
         pecas.sort(key=lambda p: (p["ordem"], p["i"]))
@@ -789,8 +789,11 @@ def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pm
             trechos += ts
             t_acc += sum(t["fim"] - t["inicio"] for t in ts)
         g = avs[0]
-        pontos = 0.35 * g["pontos"] + 0.4 * avs[-1]["pontos"] + 0.25 * float(np.mean([x["pontos"] for x in avs])) \
-            + 6.0 + 1.5 * min(s_p, 4) + 1.5 * min(p_p, 4)
+        # o arco tem setup e payoff conferidos (a estrutura mais forte que existe): vale o melhor pedaço + o elo
+        # (os pedaços depois do 1º não precisam ser gancho: não perdem ponto por começar com "e…")
+        pts = [avs[0]["pontos"]] + [x["pontos"] + 2.2 * max(0.0, 4.0 - x["g"]) for x in avs[1:]]
+        pontos = 0.45 * max(pts) + 0.3 * pts[-1] + 0.25 * float(np.mean(pts)) + 8.0 \
+            + 1.0 * min(s_p, 4) + 1.0 * min(p_p, 4)
         texto = " ".join(x["texto"] for x in avs)
         meta = textos.slots(" ".join(f["texto"] for f in pecas[0]["v"]["_fs"][pecas[0]["i"]:pecas[0]["j"] + 1]))
         c = dict(avs[0], pontos=pontos, texto=texto, meta_valor=max(meta["valores"]) if meta["valores"] else None, frases=[f for x in avs for f in x["frases"]], longo=True,
@@ -803,8 +806,6 @@ def _montar_arco(dia, s_ord, s_v, s_k, s_p, p_ord, p_v, p_k, p_p, meios, tab, pm
         if not confiavel:
             c["aviso_selos"] = ("Hora da câmera não confirmada pela fala: os selos de horário ficaram desligados. "
                                 "Confira antes de ligar.")
-        if _DEBUG_ARCO:
-            print("  pontos do arco", round(pontos, 1))
         return c
 
 
@@ -1259,7 +1260,7 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                               "motivo": (fr["lixo"] if fr is not None and fr.get("lixo") else "gps"), "acao": "sem_legenda",
                               "texto": str(w[2])})
                 continue
-            if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(nw) >= 2 and nw != "mano":
+            if len(w) > 3 and float(w[3]) < LIMITE_PROB and len(nw) >= 2:
                 itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
                               "motivo": "baixa_confianca", "acao": "mascarar", "texto": str(w[2]),
                               "prob": round(float(w[3]), 2)})
@@ -1279,6 +1280,8 @@ def _abrir_com(c: dict, por_id: dict) -> None:
     (número/resultado no último terço). Fica DESLIGADO por padrão (`abrir_com_ligado: false`)."""
     c["abrir_com"] = None
     c.setdefault("abrir_com_ligado", False)
+    if c.get("arco_do_dia"):            # o arco conta o dia em ordem: abrir com o fim quebraria a história
+        return
     acc, melhor = 0.0, None
     total = sum(float(t["fim"]) - float(t["inicio"]) for t in c.get("trechos", []))
     for t in c.get("trechos", []):
@@ -1328,6 +1331,25 @@ def _abrir_com(c: dict, por_id: dict) -> None:
         c["abrir_com"] = dict(melhor[1], motivo="Frase mais forte do corte aparece depois dos 5 s")
 
 
+def _refazer_selos(c: dict) -> None:
+    """Depois do ajuste fino e da poda os trechos mudam: cada selo volta a apontar para o 1º trecho do seu vídeo
+    a partir do seu tempo (`trecho` = índice, `t` = início desse trecho na soma bruta dos trechos)."""
+    if not c.get("selos"):
+        return
+    acc, inicios = 0.0, []
+    for t in c["trechos"]:
+        inicios.append(acc)
+        acc += float(t["fim"]) - float(t["inicio"])
+    novos = []
+    for s in c["selos"]:
+        k = next((i for i, t in enumerate(c["trechos"]) if t["video"] == s["video"]
+                  and float(t["fim"]) > float(s["inicio"]) + 0.5), None)
+        if k is None:
+            continue
+        novos.append(dict(s, trecho=k, t=round(inicios[k], 2), inicio=float(c["trechos"][k]["inicio"])))
+    c["selos"] = novos
+
+
 def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) -> list:
     """Depois de ajustar_as_palavras: começo do corte (gancho/rosto), poda de retakes e muletas, `ocultar` e
     `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue)."""
@@ -1340,6 +1362,7 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
                 _podar(c, por_id, cfg)
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
+            _refazer_selos(c)
         except Exception as e:  # noqa: BLE001
             c.setdefault("avisos", []).append(f"Ajuste automático falhou: {e}")
     return cortes
