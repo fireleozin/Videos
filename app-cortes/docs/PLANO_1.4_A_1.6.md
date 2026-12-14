@@ -110,3 +110,7 @@ Legenda padrão do canal do Danilo: "Revelar" (estilo 4 da pesquisa). Os 9 estil
 (protótipo em scratchpad/legendas_pesquisa/scripts/estilos_novos.py; fontes OFL/Apache; corrigir a medição de texto
 para usar OS/2 usWinAscent+usWinDescent como o libass). Fazer logo depois que o render da 1.4.0 terminar (mesmo arquivo
 legendas.py), dentro da 1.4.0 se couber.
+D4 (efeitos prontos): lista curada com 87 itens (52 sons CC0 do Freesound, 19 overlays, 12 transições, 4 elementos da
+Mixkit) em app-cortes/efeitos_prontos/lista.json. No PC dela, além das checagens da lista, passar cada arquivo baixado
+no Windows Defender (MpCmdRun.exe -Scan -ScanType 3 -File <arquivo>) antes de liberar. Pixabay/Pexels precisam de
+chave grátis da API (pedir à usuária na 1.5.0).
