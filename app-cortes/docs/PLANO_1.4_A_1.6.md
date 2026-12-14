@@ -114,3 +114,25 @@ D4 (efeitos prontos): lista curada com 87 itens (52 sons CC0 do Freesound, 19 ov
 Mixkit) em app-cortes/efeitos_prontos/lista.json. No PC dela, além das checagens da lista, passar cada arquivo baixado
 no Windows Defender (MpCmdRun.exe -Scan -ScanType 3 -File <arquivo>) antes de liberar. Pixabay/Pexels precisam de
 chave grátis da API (pedir à usuária na 1.5.0).
+
+## Agente de premissas da 1.4.0 (14/12): o que fica para a 1.4.1 ou depois
+Os itens "fazer já" (finanças do próprio Danilo não contam como vida privada de outra pessoa, selo da série congelado
+pela data da gravação, ponte da Parte 1 preservada, "PARTE 1/2" no vídeo e na descrição, nomes liberados por canal e
+cenas encenadas sem bipe de nome, modo Sem IA como padrão de verdade, avisos de meme e de prévia sem desfoque, textos
+de ajuda) entram na própria 1.4.0. Ficam para depois:
+- **P1 Estoque de cortes entre dias** (junto com o H7): agendar as sobras para o próximo dia livre e avisar quando dois
+  lotes caem nos mesmos horários. Maior ganho de tempo do dia a dia.
+- **P2 Conferir os valores antes de gerar:** lista dos pop-ups de R$ com o tempo, com "Corrigir" e "Tirar".
+- **P3 Faturamento puxado da fala:** "O app ouviu R$ 1.008 no fechamento. Usar?" no cartão da meta.
+- **P4 Vocabulário de finanças e do estágio** na escolha sem IA (investi, CDB, Tesouro, caixinha, Mercedes, estágio),
+  testado no gabarito.
+- **P5 Cartão da meta com bruto, gasto, líquido, km e horas** (depende da resposta do Danilo: a meta é bruta ou líquida?).
+- **P6 Marcar na revisão a "pergunta do resultado"** e ligar com o H1 (comentário fixado "chuta aí").
+- **P7 Revisão com muitos vídeos:** agrupar por GoPro/celular e mostrar a hora da gravação.
+- **P8 Fluxo guiado para trazer os vídeos do celular** sem passar pelo C: (Quick Share para uma pasta do D:).
+- **P9 Prévia do meme escolhido** antes de gerar.
+- **P10 Chave da API com teto:** ao escolher a API, já preencher teto de US$ 10 e modelo mais barato.
+- **P11 Disco:** "dá para mais ~N dias" na Hoje e sugestão de apagar cópias de lotes já postados.
+- **P12 Estilo dos vídeos por canal** (hoje é um só para o app todo).
+- **P13 Dois PCs:** série e meta entram no H6 (pacote do canal) ou um PC fica dono do número.
+Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "continua na Parte 2"; crescer o bloco de clima.

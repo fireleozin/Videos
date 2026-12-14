@@ -244,6 +244,7 @@ def _moldes(f: str, s: dict, texto: str, tema: str | None = "motorista") -> list
 # ------------------------------------------------------------------ fallback: a frase mais forte, limpa
 VICIOS = re.compile(r"\b(rapaziada|galera|mano|moleque|molecote|velho|parça|tá ligado|né|tá\?|aí|ó|cara|tipo|"
                     r"entendeu|certo\?)\b[,!?]?", re.I)
+_FRACO_FIM_EXTRA = {"minha", "minhas", "sua", "suas", "seu", "seus", "nossas", "nossos", "dele", "dela"}
 _FRACO_FIM = {"pelo", "pela", "de", "da", "do", "das", "dos", "que", "a", "o", "e", "com", "pra", "para", "no", "na",
               "em", "um", "uma", "os", "as", "se", "eu", "mas", "ou", "por", "aí", "tá", "é", "nem", "nosso", "meu"}
 
@@ -261,6 +262,8 @@ def limpar(f: str, limite: int = LIMITE) -> str:
     f = re.sub(r"\s+([,?!.])", r"\1", re.sub(r"\s{2,}", " ", f)).strip(" ,.;:-")
     f = re.sub(r"^(e|ou|mas|então|bom|opa|e aí|porque|que)[, ]+", "", f, flags=re.I).strip(" ,")
     f = re.sub(r",\s*,", ",", f)
+    if limite == LIMITE and LIMITE < len(f) <= LIMITE + 4:
+        limite = len(f)                           # até ~46 letras quando isso completa a frase
     cortado = len(f) > limite
     if cortado:
         f = f[:limite + 1].rsplit(" ", 1)[0]
@@ -270,7 +273,7 @@ def limpar(f: str, limite: int = LIMITE) -> str:
         if m >= 18:
             f = f[:m + (1 if f[m] in "?!" else 0)]
     ps = f.split()
-    while ps and ps[-1].lower().strip(",.?!") in (_FRACO_FIM | (_PENDURA_CORTE if cortado else set())):
+    while ps and ps[-1].lower().strip(",.?!") in (_FRACO_FIM | (_PENDURA_CORTE | _FRACO_FIM_EXTRA if cortado else set())):
         ps.pop()
     f = " ".join(ps).strip(" ,;:-")
     return f[:1].upper() + f[1:] if f else f
@@ -284,9 +287,11 @@ def _frase_forte(c: dict) -> list:
         g = limpar(fr["texto"])
         if len(g) < 12:
             continue
-        cabe = len(limpar(fr["texto"], 999)) <= LIMITE
+        cabe = len(limpar(fr["texto"], 999)) <= LIMITE + 4
+        novidade = 1.5 if re.search(r"\b(nova|novo|come[çc]a|primeira vez|amanh[ãa]|novidade|mudan[çc]a|jornada)\b",
+                                    fr["texto"], re.I) else 0
         out.append((fr["pos"] - fr["neg"] + (1 if re.search(r"\d", g) else 0) + (1 if "?" in fr["texto"] else 0)
-                    + (1.5 if cabe else 0), g))
+                    + (1.5 if cabe else 0) + novidade, g))
     out.sort(key=lambda x: -x[0])
     return [g for _, g in out]
 
@@ -326,13 +331,34 @@ DESC_GENERICO = {
 }
 
 
-def descricao(f: str, s: dict, humor: bool, tema: str | None = "motorista") -> str:
+# descrição de reserva (sempre pronta para postar: nunca um pedaço de frase)
+DESC_RESERVA = {
+    "dinamico_sobe": ["CORRIDA CURTA PRA SAIR DO LUGAR E PEGAR O DINÂMICO DEPOIS. ESTRATÉGIA É TUDO",
+                      "O DINÂMICO SUBIU E EU ESTAVA NO LUGAR CERTO"],
+    "dinamico_parado": ["DINÂMICO ALTO E O APP NÃO TOCA. ISSO JÁ ACONTECEU COM VOCÊ?"],
+    "abastecer": ["PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?"],
+    "corrida_valor": ["VOCÊ ACEITARIA ESSA CORRIDA?"],
+    "categoria": ["VOCÊS TAMBÉM PERCEBERAM ISSO NAS CORRIDAS?"],
+}
+PERGUNTAS_GENERICAS = ["E VOCÊ, JÁ PASSOU POR ISSO? CONTA AQUI NOS COMENTÁRIOS", "O QUE VOCÊ FARIA NO MEU LUGAR?",
+                       "COMENTA AÍ O QUE VOCÊ ACHOU", "MANDA PRA QUEM PRECISA VER ISSO"]
+
+
+def descricoes_reserva(f: str, tema: str | None = "motorista") -> list:
+    """Descrições prontas (molde do tipo de história do tema + perguntas genéricas), na ordem de preferência."""
+    return (DESC_RESERVA.get(f, []) if tema == "motorista" else []) + PERGUNTAS_GENERICAS
+
+
+def descricao(f: str, s: dict, humor: bool, tema: str | None = "motorista", texto_ctx: str = "") -> str:
     v = s["valores"]
     rep = {"V": _brl(max(v)) if v else "VALOR ALTO", "PRA": f" PRA {s['lugar'].upper()}" if s["lugar"] else "",
            "H_TXT": f"{s['horas']} HORAS " if s["horas"] else "", "V_TXT": f"E {_brl(max(v))} NO APP" if v else "",
            "KM_TXT": f"{int(s['km'])} KM" if s["km"] else "MUITOS KM",
            "LUG_TXT": f": {s['lugar'].upper()}" if s["lugar"] else ""}
     d = DESC.get(f) if tema == "motorista" else DESC_GENERICO.get(f)
+    if f == "dinamico_sobe" and tema == "motorista" and texto_ctx and re.search(r"corrid\w* (curta|pequen|ruim)", texto_ctx,
+                                                                                  re.I):
+        d = DESC_RESERVA["dinamico_sobe"][0]
     if f == "abastecer" and not v:             # "quanto gasta" só quando ele fala o valor
         d = "PARADA PRA ABASTECER NO MEIO DO DIA"
     if not d:
@@ -361,6 +387,18 @@ GANCHO_RUIM = re.compile(r"^(enquanto|porque|pois|que|quando|se|embora|como|caso
                          r"esse foi o v[íi]deo|deixa (seu|o) like|se inscreve|at[ée] o pr[óo]ximo|tamo junto", re.I)
 
 
+def _descricao_inteira(c: dict, f: str, tema: str | None, humor: bool) -> str:
+    """Descrição sem molde: a frase mais forte do corte se ela for COMPLETA (termina em . ! ?), senão a descrição
+    de reserva do tipo de história ou uma pergunta genérica. Nunca um pedaço de frase."""
+    for fr in sorted([x for x in c.get("frases") or [] if not x.get("gps") and not x.get("lixo")],
+                     key=lambda x: -(x.get("pos", 0) - x.get("neg", 0))):
+        if fim_de_frase(fr["texto"]) and len(fr["texto"].split()) >= 6:
+            d = limpar(fr["texto"], 110).upper()
+            if len(d) >= 15 and not GANCHO_RUIM.search(d):
+                return d + (" KKKKK" if humor else "")
+    return descricoes_reserva(f, tema)[0]
+
+
 def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     texto = c["texto"]
     s = slots(texto)
@@ -374,8 +412,7 @@ def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     opcoes = boas or opcoes
     humor = bool(c.get("risada", 0) >= 0.3 or c["lex"].get("humor"))
     return {"gancho": opcoes[0], "alternativos": opcoes[1:3], "extras": opcoes[3:6], "frame": f, "slots": s,
-            "descricao": descricao(f, s, humor, tema) or (limpar(fortes[0] if fortes else texto, 90).upper()
-                                                          + (" KKKKK" if humor else "")),
+            "descricao": descricao(f, s, humor, tema, texto) or _descricao_inteira(c, f, tema, humor),
             "hashtags": hashtags(f, s, base_tags, tema)}
 
 

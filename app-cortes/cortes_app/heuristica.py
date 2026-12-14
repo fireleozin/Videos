@@ -191,6 +191,10 @@ def tema_do_lote(videos: list, cfg: dict) -> str | None:
     return melhor if hits >= 6 and hits / n >= 0.004 else None
 
 
+PLATAFORMAS = {"#uber": r"\buber\b", "#99pop": r"\b99\b|noventa e nove|\b99 ?pop", "#99": r"\b99\b|noventa e nove",
+               "#indrive": r"in ?drive", "#cabify": r"cabify", "#ifood": r"ifood|i food", "#rappi": r"rappi"}
+
+
 def hashtags_do_canal(cfg: dict) -> str:
     """Hashtags do canal do lote: `canais[i].hashtags` (por canal). Migração: enquanto nenhum canal tem o campo, a
     lista antiga global (config "hashtags") vale só para o canal padrão (o original, `canal_padrao`); os outros
@@ -202,7 +206,14 @@ def hashtags_do_canal(cfg: dict) -> str:
             return c["hashtags"].strip()
     if any("hashtags" in c for c in canais):
         return ""                                  # já migrado: canal sem o campo = sem hashtags fixas
-    return str(cfg.get("hashtags") or "").strip() if canal == (cfg.get("canal_padrao") or "danilo") else ""
+    if canal != (cfg.get("canal_padrao") or "danilo"):
+        return ""
+    tags = str(cfg.get("hashtags") or "").strip()
+    texto = cfg.get("_texto_lote")
+    if texto is not None:                          # lista antiga (padrão): plataforma só se foi dita no lote
+        tags = " ".join(t for t in tags.split() if not (t.lower() in PLATAFORMAS
+                                                        and not re.search(PLATAFORMAS[t.lower()], texto, re.I)))
+    return tags
 
 
 # ---------------------------------------------------------------- frases
@@ -1476,7 +1487,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     todos = sorted(c["pontos"] for c in cands) or [0]
     base, topo = todos[len(todos) // 2], todos[-1]
     usados, descricoes, titulos = set(), set(), set()
-    tags = hashtags_do_canal(cfg)
+    tags = hashtags_do_canal(dict(cfg, _texto_lote=" ".join(s["texto"] for v in videos
+                                                            for s in (v.get("transcricao") or {}).get("segmentos", []))))
 
     def para_corte(c):
         forca = int(np.clip(55 + 40 * (c["pontos"] - base) / max(topo - base, 1e-6), 30, 99))
@@ -1503,10 +1515,14 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
             inteiras = []
             for f in sorted([f for f in c.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
+                if not (fim_de_frase(f["texto"]) and f["n"] >= 6):      # só frase completa (nunca um pedaço)
+                    continue
                 d = textos.limpar(f["texto"], 999).upper()
                 if 15 <= len(d) <= 110 and norm(d) not in descricoes and norm(d) not in titulos \
                         and norm(d) != norm(tx["gancho"]) and not textos.GANCHO_RUIM.search(d):
                     inteiras.append(d)
+            inteiras += [d for d in textos.descricoes_reserva(c.get("_frame") or "", tema)
+                         if norm(d) not in descricoes and norm(d) not in titulos]
             desc = inteiras[0] if inteiras else desc
             if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes:
                 desc = (tx["gancho"] + ": você já passou por isso?").upper() if not c.get("arco") else desc
@@ -1687,6 +1703,11 @@ def _numeros_cobertos(A: list, B: list) -> bool:
     return True
 
 
+MULETA_PALAVRA = {"mano", "tá", "né", "cara", "velho", "rapaziada", "galera", "moleque", "aí", "ó"}
+REPETE_CURTA = {"pra", "para", "mim", "eu", "que", "de", "a", "o", "um", "uma", "é", "tá", "né", "ele", "ela", "lá",
+                "aqui", "isso", "esse", "essa", "tipo"}
+
+
 def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
     """[(ini, fim, motivo, texto)] a tirar de dentro de [a, b]. Fica sempre a ÚLTIMA versão, a completa:
     - repetição: a mesma sequência de 3+ palavras (ou 2 palavras de conteúdo) de novo em até 12 s ("cai pra lá /
@@ -1730,7 +1751,10 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
             m = 0
             while i + m < j and j + m < len(P) and N[i + m] == N[j + m] and N[i + m]:
                 m += 1
-            if not (m >= 3 and conteudo(N[i:i + m]) >= 1) and not (m == 2 and conteudo(N[i:i + 2]) == 2):
+            curta_colada = (m == 2 and j == i + m and str(P[i + 1][2]).rstrip().endswith(",")
+                            and all(x in REPETE_CURTA for x in N[i:i + 2]))        # "pra mim, pra mim ver"
+            if not (m >= 3 and conteudo(N[i:i + m]) >= 1) and not (m == 2 and conteudo(N[i:i + 2]) == 2) \
+                    and not curta_colada:
                 continue
             if "mano" in N[i:i + m] and m <= 2:
                 continue
@@ -1750,13 +1774,23 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
                 continue                       # número repetido mais adiante é a conta, não gagueira: fica
             if not _numeros_cobertos(A, B):
                 break
-            x0 = P[i][0] - 0.03
-            x1 = (P[j][0] - 0.1) if (j == i + m or marcador) else \
-                min(pausas._fim_real(P[i + m - 1]) + 0.08, P[i + m][0] - 0.05)
+            # o bloco todo: muleta colada depois ("…uma viagem, mano,") e o começo falso antes do mesmo jeito
+            # ("veio mano, veio uma viagem, mano" sai inteiro; não sobra "veio mano / mano")
+            i_ini, i_fim = i, i + m
+            while i_fim < j and N[i_fim] in MULETA_PALAVRA:
+                i_fim += 1
+            for back in (2, 3):
+                if i - back >= 0 and N[i - back] == N[i] and all(N[x] in MULETA_PALAVRA for x in range(i - back + 1, i)) \
+                        and not any(x in protegido for x in range(i - back, i)):
+                    i_ini = i - back
+                    break
+            x0 = P[i_ini][0] - 0.03
+            x1 = (P[j][0] - 0.1) if (j <= i_fim or marcador) else \
+                min(pausas._fim_real(P[i_fim - 1]) + 0.08, P[i_fim][0] - 0.05)
             if x1 - x0 >= 0.3:
-                out.append((round(x0, 2), round(x1, 2), "repeticao", " ".join(str(w[2]) for w in A)))
+                out.append((round(x0, 2), round(x1, 2), "repeticao", " ".join(str(w[2]) for w in P[i_ini:i_fim])))
                 protegido.update(range(j, j + m))
-                i, achou = i + m, True
+                i, achou = max(i + m, i_fim), True
             break
         if achou:
             continue
@@ -1791,7 +1825,8 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
             break
         if not achou:
             # 3) palavra dobrada ("e e", "a a", "eu eu"): sai a primeira
-            if i + 1 < len(P) and N[i] == N[i + 1] and N[i] in ("e", "a", "o", "de", "pra", "eu", "que", "um") \
+            if i + 1 < len(P) and N[i] == N[i + 1] and N[i] in ("e", "a", "o", "de", "pra", "eu", "que", "um", "nem",
+                                                                 "não", "mas", "se", "com") \
                     and pausas._fim_real(P[i]) - P[i][0] >= 0.15 and P[i + 1][0] - P[i][0] < 1.5:
                 out.append((round(P[i][0] - 0.02, 2), round(P[i + 1][0] - 0.05, 2), "gagueira", str(P[i][2])))
             i += 1
@@ -1834,7 +1869,7 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
         if n_f == 0 or not PROMESSA_MOSTRAR.search(f["texto"]):
             continue
         depois = " ".join(x["texto"] for _, x in frases_corte[n_f + 1:])
-        if not (PAYOFF.search(depois) and (textos.slots(depois)["valores"] or re.search(r"\d", depois))):
+        if not (PAYOFF.search(depois) and textos.slots(depois)["valores"]):
             remover.append((vid, round(f["ini"] - 0.05, 2), round(f["fim"] + 0.1, 2), "promessa", f["texto"]))
     if not remover:
         return

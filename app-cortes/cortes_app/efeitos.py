@@ -53,6 +53,13 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
         if n <= 0 or n > 100000:
             continue
         txt = _valor_texto(m.group(1), m.group(2), mil)
+        try:                                   # "340 e poucos", "300 e cacetada": valor aproximado, nunca ",00"
+            from .numeros import VAGOS
+            prox2 = [_norm(x) for x in seguintes[:2]]
+            if len(prox2) == 2 and prox2[0] == "e" and prox2[1] in VAGOS:
+                txt = txt.split(",")[0] + "+"
+        except Exception:  # noqa: BLE001
+            pass
         perto = [_norm(x[2]) for x in pal[max(i - 2, 0):i] + pal[i + 1:i + 1 + janela + 2]]
         if any(d in ("quilometro", "km") for d in perto):     # "2 reais o quilômetro", "faço KM 3 reais" -> R$ 2/km
             txt += "/km"
