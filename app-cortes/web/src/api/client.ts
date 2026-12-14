@@ -1,6 +1,7 @@
 import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
+  BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -74,6 +75,8 @@ export function enviarArquivo(
   rota: string,
   arquivo: File,
   aoProgredir?: (fracao: number) => void,
+  /** campos extras do formulário (ex.: nome e etiquetas de um meme) */
+  campos?: Record<string, string>,
 ): { promessa: Promise<unknown>; cancelar: () => void } {
   if (MOCK) {
     let cancelado = false
@@ -84,7 +87,7 @@ export function enviarArquivo(
         p = Math.min(1, p + 0.08 + Math.random() * 0.1)
         aoProgredir?.(p)
         if (p >= 1) {
-          import('./mock').then((m) => res(m.respostaUploadMock(rota, arquivo)))
+          import('./mock').then((m) => res(m.respostaUploadMock(rota, arquivo, campos)))
         } else setTimeout(passo, 160)
       }
       setTimeout(passo, 120)
@@ -109,6 +112,7 @@ export function enviarArquivo(
     xhr.onabort = () => rej(new ErroApi(0, 'Envio cancelado.'))
     const fd = new FormData()
     fd.append('arquivo', arquivo)
+    for (const [k, v] of Object.entries(campos ?? {})) fd.append(k, v)
     xhr.send(fd)
   })
   return { promessa, cancelar: () => xhr.abort() }
@@ -190,7 +194,23 @@ export const api = {
   completarReferencias: (canal: string) => pedir<{ ok: boolean; n: number }>('POST', `/api/referencias/completar?canal=${encodeURIComponent(canal)}`),
   analisarReferencia: (id: string) => pedir<unknown>('POST', `/api/referencias/${encodeURIComponent(id)}/analisar`),
   apagarReferencia: (id: string) => pedir<unknown>('DELETE', `/api/referencias/${encodeURIComponent(id)}`),
+
+  // Biblioteca de memes (arquivos só neste PC)
+  memes: () => pedir<BibliotecaMemes>('GET', '/api/memes'),
+  baixarMemes: (o: { ids?: string[]; todos?: boolean; refazer?: boolean }) =>
+    pedir<{ na_fila: number; fila: FilaMemes }>('POST', '/api/memes/baixar', o),
+  pararMemes: () => pedir<{ tirados: number; fila: FilaMemes }>('POST', '/api/memes/parar'),
+  editarMeme: (id: string, d: EdicaoMeme) => pedir<Meme>('PUT', `/api/memes/${encodeURIComponent(id)}`, d),
+  novoMeme: (d: NovoMemeLink) => pedir<Meme>('POST', '/api/memes', d),
+  apagarMeme: (id: string) => pedir<{ meme: Meme | null }>('DELETE', `/api/memes/${encodeURIComponent(id)}`),
+  enviarMeme: (f: File, campos: { nome: string; tags: string; tipo?: string; inicio?: string; fim?: string }, p?: (x: number) => void) =>
+    enviarArquivo('/api/memes/upload', f, p, Object.fromEntries(Object.entries(campos).filter(([, v]) => v !== undefined)) as Record<string, string>) as
+      { promessa: Promise<Meme>; cancelar: () => void },
+  importarMemes: (f: File, p?: (x: number) => void) =>
+    enviarArquivo('/api/memes/importar', f, p) as { promessa: Promise<BibliotecaMemes & { importados: number; arquivos: number }>; cancelar: () => void },
 }
+
+export const urlExportarMemes = '/api/memes/exportar'
 
 export const urlVideoOriginal = (lote: string, video: string) => `/api/video?${q({ lote, video })}`
 export const urlMiniatura = (lote: string, video: string, t: number) =>

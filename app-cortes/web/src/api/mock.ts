@@ -3,6 +3,7 @@
 import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
+  BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
 } from './types'
 import { ErroApi } from './client'
 
@@ -1040,10 +1041,129 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     else Object.assign(referencias[i], corpo as object)
     return null
   }
+  const rm = await responderMemesMock(metodo, rota, corpo)
+  if (rm !== undefined) return rm
   throw new ErroApi(404, `Rota de exemplo não existe: ${metodo} ${rota}`)
 }
 
-export function respostaUploadMock(rota: string, arquivo: File): unknown {
+// ------------------------------------------------------------------ biblioteca de memes (exemplo)
+const memeBase = (m: Partial<Meme> & Pick<Meme, 'id' | 'nome' | 'tipo' | 'tags'>): Meme => ({
+  titulo: m.nome, url: `https://www.youtube.com/watch?v=${m.id.replace(/^yt_/, '')}`, inicio: 0, fim: m.tipo === 'video' ? 4 : 5,
+  duracao_original: 8, visualizacoes: 120000, em_alta: false, classico: false, status: 'a_conferir', proprio: false, origem: 'lista',
+  baixado: false, duracao: null, arquivo_url: null, original_url: null, baixado_em: null, erro: null, baixando: null, trocado: false,
+  url_original: null, ...m,
+})
+const memes: Meme[] = [
+  memeBase({ id: 'p_buzina01', nome: 'Buzina do Danilo', tipo: 'som', tags: ['risada', 'tchau'], status: 'aprovado', proprio: true,
+    origem: 'arquivo', url: null, baixado: true, duracao: 1.8, fim: 2.1, baixado_em: AGORA - 2 * H, duracao_original: 6 }),
+  memeBase({ id: 'yt_VP6eZu3SAak', nome: 'Fahh', tipo: 'som', tags: ['choque', 'fail'], status: 'aprovado', em_alta: true,
+    baixado: true, duracao: 2.4, baixado_em: AGORA - 26 * H, visualizacoes: 2400000 }),
+  memeBase({ id: 'yt_4VTBMznLrWs', nome: 'Risada de sitcom', tipo: 'video', tags: ['risada'], status: 'aprovado', classico: true,
+    baixado: true, duracao: 3.8, baixado_em: AGORA - 26 * H, visualizacoes: 1713887 }),
+  memeBase({ id: 'yt_Q1vBoomx01', nome: 'Vine boom', tipo: 'som', tags: ['choque', 'suspense'], classico: true, baixado: true,
+    duracao: 1.2, fim: 1.6, baixado_em: AGORA - 25 * H }),
+  memeBase({ id: 'yt_PixCaiu0002', nome: 'O pix caiu', tipo: 'som', tags: ['dinheiro', 'vitoria'], em_alta: true }),
+  memeBase({ id: 'yt_DunDunDun03', nome: 'Dun dun duuun', tipo: 'som', tags: ['suspense'], classico: true }),
+  memeBase({ id: 'yt_Aplausos004', nome: 'Aplausos da plateia', tipo: 'som', tags: ['vitoria'], trocado: true,
+    url_original: 'https://www.youtube.com/watch?v=VideoSaiu00', baixado: true, duracao: 4.6, baixado_em: AGORA - 3 * H }),
+  memeBase({ id: 'yt_Tchau000005', nome: 'Tchau, querida', tipo: 'video', tags: ['tchau', 'vergonha'],
+    erro: 'O YouTube pediu login ou verificação. Em Configurações › Downloads, escolha o navegador em que você está logada no YouTube e tente de novo.' }),
+  memeBase({ id: 'yt_Errou000006', nome: 'Errou!', tipo: 'som', tags: ['fail', 'vergonha'], status: 'fora', classico: true }),
+  memeBase({ id: 'yt_Confuso0007', nome: 'Matemática da confusão', tipo: 'video', tags: ['confusao'], em_alta: true }),
+]
+const filaMemes: { ids: string[]; inicio: number; total: number } = { ids: [], inicio: 0, total: 0 }
+
+function atualizarFilaMemes(): FilaMemes {
+  const passo = 1.4
+  if (filaMemes.ids.length) {
+    const feitos = Math.min(filaMemes.ids.length, Math.floor((segundos() - filaMemes.inicio) / passo))
+    filaMemes.ids.forEach((id, i) => {
+      const m = memes.find((x) => x.id === id)
+      if (!m) return
+      if (i < feitos) Object.assign(m, { baixando: null, baixado: true, duracao: m.tipo === 'video' ? 3.6 : 2.2, baixado_em: AGORA, erro: null })
+      else m.baixando = i === feitos ? 'baixando' : 'fila'
+    })
+    if (feitos >= filaMemes.ids.length) filaMemes.ids = []
+    else return { ativa: true, atual: filaMemes.ids[feitos], pendentes: filaMemes.ids.length - feitos - 1, total: filaMemes.total, feitos: feitos + (filaMemes.total - filaMemes.ids.length), erros: 0 }
+  }
+  const baixandoAgora = memes.find((m) => m.baixando === 'baixando')
+  return baixandoAgora
+    ? { ativa: true, atual: baixandoAgora.id, pendentes: 0, total: 1, feitos: 0, erros: 0 }
+    : { ativa: false, atual: null, pendentes: 0, total: 0, feitos: 0, erros: 0 }
+}
+
+async function responderMemesMock(metodo: string, rota: string, corpo?: unknown): Promise<unknown> {
+  if (!rota.startsWith('/api/memes')) return undefined
+  const fila = atualizarFilaMemes()
+  const biblioteca = (): BibliotecaMemes => ({
+    memes: structuredClone(memes), fila: atualizarFilaMemes(), pasta: 'D:\\CortesApp\\dados\\memes',
+    etiquetas: ['risada', 'choque', 'vergonha', 'fail', 'vitoria', 'suspense', 'dinheiro', 'confusao', 'raiva', 'tchau'],
+  })
+  if (rota === '/api/memes' && metodo === 'GET') return biblioteca()
+  if (rota === '/api/memes/baixar') {
+    const b = (corpo ?? {}) as { ids?: string[]; todos?: boolean }
+    const alvo = memes.filter((m) => m.status !== 'fora' && !m.baixado && !m.baixando && (b.todos || b.ids?.includes(m.id)))
+    alvo.forEach((m) => { m.erro = null; m.baixando = 'fila' })
+    const restantes = filaMemes.ids.length ? filaMemes.ids : []
+    filaMemes.ids = [...restantes, ...alvo.map((m) => m.id)]
+    if (!restantes.length) { filaMemes.inicio = segundos(); filaMemes.total = alvo.length } else filaMemes.total += alvo.length
+    return { na_fila: alvo.length, fila: atualizarFilaMemes() }
+  }
+  if (rota === '/api/memes/parar') {
+    const n = filaMemes.ids.length
+    memes.forEach((m) => { if (m.baixando === 'fila') m.baixando = null })
+    filaMemes.ids = filaMemes.ids.filter((id) => memes.find((m) => m.id === id)?.baixando === 'baixando')
+    return { tirados: n - filaMemes.ids.length, fila }
+  }
+  if (rota === '/api/memes/exportar') return null
+  if (rota === '/api/memes' && metodo === 'POST') {
+    const b = corpo as NovoMemeLink
+    if (!/^https?:\/\/\S+$/.test(b.url ?? '')) throw new ErroApi(400, 'Cole o link completo, começando com https://')
+    const m = memeBase({ id: `p_${Math.random().toString(16).slice(2, 12)}`, nome: b.nome || 'Meme sem nome', tipo: b.tipo, tags: b.tags,
+      url: b.url, inicio: b.inicio ?? 0, fim: b.fim ?? (b.tipo === 'video' ? 4 : 5), status: 'aprovado', proprio: true, origem: 'link', baixando: 'fila' })
+    memes.unshift(m)
+    filaMemes.ids = [...filaMemes.ids, m.id]
+    if (filaMemes.ids.length === 1) { filaMemes.inicio = segundos(); filaMemes.total = 1 } else filaMemes.total += 1
+    return structuredClone(m)
+  }
+  const r = rota.match(/^\/api\/memes\/([^/]+)$/)
+  if (r) {
+    const i = memes.findIndex((m) => m.id === decodeURIComponent(r[1]))
+    if (i < 0) throw new ErroApi(404, 'Meme não encontrado.')
+    const m = memes[i]
+    if (metodo === 'DELETE') {
+      if (m.proprio) { memes.splice(i, 1); return { meme: null } }
+      m.status = 'fora'
+      return { meme: structuredClone(m) }
+    }
+    const d = corpo as EdicaoMeme
+    if (d.inicio !== undefined && d.fim !== undefined && d.fim <= d.inicio) throw new ErroApi(400, 'O fim do trecho precisa vir depois do início.')
+    const mudouTrecho = (d.inicio !== undefined && d.inicio !== m.inicio) || (d.fim !== undefined && d.fim !== m.fim)
+    Object.assign(m, d)
+    if (mudouTrecho && m.status !== 'fora') {
+      Object.assign(m, { baixado: false, duracao: null, baixando: 'fila' })
+      filaMemes.ids = [...filaMemes.ids, m.id]
+      if (filaMemes.ids.length === 1) { filaMemes.inicio = segundos(); filaMemes.total = 1 } else filaMemes.total += 1
+    }
+    return structuredClone(m)
+  }
+  return undefined
+}
+
+export function respostaUploadMock(rota: string, arquivo: File, campos?: Record<string, string>): unknown {
+  if (rota === '/api/memes/upload') {
+    const ehImagem = arquivo.type.startsWith('image/')
+    const tipo: Meme['tipo'] = ehImagem ? 'imagem' : campos?.tipo === 'video' || arquivo.type.startsWith('video/') ? 'video' : 'som'
+    const m = memeBase({ id: `p_${Math.random().toString(16).slice(2, 12)}`, nome: campos?.nome || arquivo.name.replace(/\.[^.]+$/, ''), tipo,
+      tags: (campos?.tags ?? '').split(',').filter(Boolean) as Meme['tags'], url: null, status: 'aprovado', proprio: true, origem: 'arquivo',
+      baixado: true, duracao: tipo === 'imagem' ? null : 2.5, arquivo_url: URL.createObjectURL(arquivo), baixado_em: AGORA })
+    memes.unshift(m)
+    return structuredClone({ ...m, arquivo_url: m.arquivo_url })
+  }
+  if (rota === '/api/memes/importar') {
+    return { memes: structuredClone(memes), fila: atualizarFilaMemes(), pasta: 'D:\\CortesApp\\dados\\memes', importados: 3, arquivos: 3,
+      etiquetas: ['risada', 'choque', 'vergonha', 'fail', 'vitoria', 'suspense', 'dinheiro', 'confusao', 'raiva', 'tchau'] }
+  }
   if (rota.includes('avatar')) {
     const url = URL.createObjectURL(arquivo)
     aparencia.identidade.avatar_url = url

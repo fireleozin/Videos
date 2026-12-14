@@ -320,7 +320,7 @@ function Regras() {
 }
 
 export default function Configuracoes() {
-  useTrilha([{ rotulo: 'Configurações' }])
+  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -625,8 +625,8 @@ export default function Configuracoes() {
               <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
               <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
                 descricao="Endereço e nome de passageiro viram ••• na legenda e ficam sem som." />
-              <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Crítico revisa as sugestões" descricao="Segunda opinião antes de você revisar." />
-              <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Crítico confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
+              <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Revisor confere as sugestões" descricao="Segunda opinião antes de você revisar." />
+              <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Revisor confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
             </div>
             <div className="mt-2 grid grid-cols-2 gap-x-8">
               <Interruptor ligado={c.esticar_enfase ?? true} mudar={(v) => set('esticar_enfase', v)} rotulo="Esticar palavras gritadas na legenda"
@@ -765,7 +765,7 @@ export default function Configuracoes() {
               </div>
               <Numero rotulo="Núcleos para a transcrição" valor={c.whisper_threads} mudar={(v) => set('whisper_threads', v)} min={0} max={64} ajuda="0 = automático." />
               <div>
-                <label className="rotulo" htmlFor="esforco">Capricho da análise</label>
+                <label className="rotulo" htmlFor="esforco">Profundidade da análise</label>
                 <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>
                   <option value="low">Econômico (low)</option><option value="medium">Equilibrado (medium) · padrão</option>
                   <option value="high">Caprichado (high)</option><option value="xhigh">Máximo (xhigh) · gasta mais</option>

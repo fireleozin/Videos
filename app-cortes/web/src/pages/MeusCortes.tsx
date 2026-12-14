@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Clock, Copy, ExternalLink, Film, FolderOpen, Play, Search, Send, X } from 'lucide-react'
+import { CheckCircle2, Clock, Copy, ExternalLink, Film, FolderOpen, History, Play, Search, Send, X } from 'lucide-react'
 import { caminhoNoLote } from '../components/AbrirPasta'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
-import { Botao, BotaoCopiar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
+import { Botao, BotaoCopiar, ErroCarregar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
 import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useApp } from '../lib/contexto'
 import { infoRede, redesDe } from '../components/Postagem'
@@ -30,11 +30,11 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
         <Miniatura src={c.miniatura_url} vertical className={cx('absolute inset-0 h-full w-full', horizontal && '!object-contain')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
           {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-fundo/90">Postado</Selo>
-            : feitas > 0 ? <Selo cor="amarelo" className="bg-fundo/90" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
+            : feitas > 0 ? <Selo icone={Send} className="bg-fundo/90" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
             : c.descartado ? <Selo className="bg-fundo/90">Não vai ser postado</Selo>
             : c.horario ? (situacaoHorario(diaC, c.horario) === 'futuro'
-              ? <Selo cor="violeta" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
-              : <Selo cor="amarelo" icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
+              ? <Selo icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo="Horário sugerido para postar (nada é agendado automaticamente)">Postar às {c.horario}{dia ? ` · ${dia}` : ''}</Selo>
+              : <Selo icone={History} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
             : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
@@ -75,7 +75,7 @@ export default function MeusCortes() {
   }, [texto])
   const limparBusca = () => { setTexto(''); setBusca('') }
   const { atividade } = useApp()
-  const { dados, carregando, erro } = useDados(() => api.cortes({ busca, filtro, ordem }), [busca, filtro, ordem])
+  const { dados, carregando, erro, recarregar } = useDados(() => api.cortes({ busca, filtro, ordem }), [busca, filtro, ordem])
   const postados = dados?.filter((c) => c.postado).length ?? 0
 
   return (
@@ -99,7 +99,7 @@ export default function MeusCortes() {
       {carregando && !dados && (
         <div className="grid grid-cols-5 gap-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Esqueleto key={i} className="aspect-[9/16] rounded-xl" />)}</div>
       )}
-      {erro && !dados && <Vazio icone={Film} titulo="Não consegui carregar os cortes" texto={erro} />}
+      {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar os cortes" erro={erro} tentar={recarregar} />}
       {dados && dados.length === 0 && (busca || filtro !== 'todos'
         ? <Vazio icone={Search} titulo="Nada encontrado" texto="Tente outra palavra ou mude o filtro."
             acao={busca ? <Botao onClick={limparBusca}>Limpar busca</Botao> : undefined} />

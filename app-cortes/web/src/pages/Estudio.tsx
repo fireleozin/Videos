@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, FileVideo, FolderOpen, FolderPlus, Gauge,
-  Loader2, MonitorPlay, Plus, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+  AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
+  Layers, Loader2, MonitorPlay, Plus, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
@@ -15,7 +15,7 @@ import { OrdemVideos } from '../components/OrdemVideos'
 import type { VideoOrdem } from '../components/OrdemVideos'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Contador, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { bytes, cx, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useApp, useCanais } from '../lib/contexto'
@@ -61,7 +61,6 @@ const PASSOS = [
   { titulo: 'Origem', sub: 'Vídeos escolhidos' },
   { titulo: 'Formato', sub: 'Layout e duração' },
   { titulo: 'Análise', sub: 'Legendas e IA' },
-  { titulo: 'Momentos', sub: 'Revise e exporte' },
 ]
 
 const LAYOUTS: { id: Enquadramento; nome: string; texto: string; icone: LucideIcon; recomendado?: boolean }[] = [
@@ -91,7 +90,8 @@ function CartaoOpcao({ ativo, onClick, children, className }: { ativo: boolean; 
   return (
     <button type="button" onClick={onClick} aria-pressed={ativo}
       className={cx('relative flex w-full items-start gap-3 rounded-xl border p-3.5 text-left transition-colors',
-        ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2 hover:bg-painel2', className)}>
+        // ícone na cor do tema só no cartão escolhido
+        ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2 hover:bg-painel2 [&>svg]:!text-texto2', className)}>
       {children}
       {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
     </button>
@@ -125,7 +125,7 @@ export default function Estudio() {
   const [busca] = useSearchParams()
   const local = useLocation()
   const { dados: config } = useDados(api.config)
-  const { dados: aparencia } = useDados(api.aparencia)
+  const { dados: aparencia, erro: erroAparencia, recarregar: recarregarAparencia } = useDados(api.aparencia)
   const { sistema } = useApp()
   const canais = useCanais()
   const [canalEscolhido, setCanal] = useState<string | null>(null)
@@ -134,6 +134,12 @@ export default function Estudio() {
   const { dados: refs } = useDados(() => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal])
 
   const [passo, setPasso] = useState(0)
+  // ao trocar de passo, volta ao topo da área de conteúdo (senão o passo novo abre no meio da página)
+  const primeiroPasso = useRef(true)
+  useEffect(() => {
+    if (primeiroPasso.current) { primeiroPasso.current = false; return }
+    document.getElementById('conteudo')?.scrollTo({ top: 0, behavior: 'smooth' })
+  }, [passo])
   const [modo, setModo] = useState<Modo>('cortes')
   const [formatoEdicao, setFormatoEdicao] = useState<Formato>('horizontal')
   const [fontes, setFontes] = useState<Fonte[]>([])
@@ -353,6 +359,11 @@ export default function Estudio() {
   const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
   const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel && !lendoLista && !nadaMarcado
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
+  const motivoBloqueio = !prontas.length ? 'Escolha pelo menos um vídeo em Origem.'
+    : subindo ? 'Esperando terminar o envio dos arquivos…'
+    : lendoLista ? 'Lendo os vídeos da pasta…'
+    : nadaMarcado ? 'Marque pelo menos um vídeo em Origem.'
+    : null
   const refsComGuia = (refs ?? []).filter((r) => r.guia && (!r.canal || r.canal === canal))
 
   async function analisar() {
@@ -394,13 +405,13 @@ export default function Estudio() {
   return (
     <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada).">
       {/* passos */}
-      <ol className="mb-6 grid grid-cols-4 gap-2" aria-label="Passos">
+      <ol className="mb-6 grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,.8fr)] gap-2" aria-label="Passos">
         {PASSOS.map((p, i) => {
           const feito = i < passo
           const atual = i === passo
           return (
-            <li key={p.titulo}>
-              <button type="button" disabled={i === 3 || (i > 0 && prontas.length === 0)} onClick={() => setPasso(i)}
+            <li key={p.titulo} aria-current={atual ? 'step' : undefined}>
+              <button type="button" disabled={i > 0 && prontas.length === 0} onClick={() => setPasso(i)}
                 className={cx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-default',
                   atual ? 'border-primario-borda/60 bg-primario-fundo' : 'border-linha bg-painel hover:enabled:border-linha2')}>
                 <span className={cx('num flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold',
@@ -415,6 +426,14 @@ export default function Estudio() {
             </li>
           )
         })}
+        {/* depois da análise a revisão acontece no lote: não é um passo desta tela */}
+        <li className="flex items-center gap-3 rounded-xl border border-dashed border-linha2 px-3.5 py-2.5 text-texto3" aria-label="Depois: revisar no lote">
+          <Layers className="h-5 w-5 shrink-0" />
+          <span className="min-w-0">
+            <span className="block text-[13px] font-medium text-texto2">Depois</span>
+            <span className="block truncate text-[12px]">Revisar os cortes no lote</span>
+          </span>
+        </li>
       </ol>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -424,7 +443,9 @@ export default function Estudio() {
             <div>
               <Bloco titulo="Canal">
                 <div className="flex flex-wrap items-center gap-3">
-                  {!canais.dados ? <Esqueleto className="h-9 w-64" /> : (
+                  {!canais.dados ? (canais.erro && !canais.carregando
+                    ? <ErroCarregar compacto className="w-full" titulo="Não consegui carregar os canais" erro={canais.erro} tentar={canais.recarregar} />
+                    : <Esqueleto className="h-9 w-64" />) : (
                     <Selecao value={canal} onChange={(e) => setCanal(e.target.value)} className="w-[320px]" aria-label="Canal deste lote">
                       {canais.dados.canais.map((c) => <option key={c.id} value={c.id}>{c.nome}</option>)}
                     </Selecao>
@@ -547,7 +568,7 @@ export default function Estudio() {
                 {!usarLista && lendoLista && (
                   <p className="mt-3 flex items-center gap-2 text-[13px] text-texto3"><Loader2 className="h-4 w-4 animate-spin text-primario-claro" />Lendo os vídeos da pasta…</p>
                 )}
-                {nadaMarcado && <p className="mt-2 text-[12px] text-atencao">Marque pelo menos um vídeo para continuar.</p>}
+                {nadaMarcado && <p className="mt-2 flex items-center gap-1.5 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Marque pelo menos um vídeo para continuar.</p>}
               </Bloco>
             </div>
           )}
@@ -579,7 +600,7 @@ export default function Estudio() {
                         <MiniLayout id={l.id} />
                         <span className="min-w-0 pr-6">
                           <span className="flex items-center gap-2 font-medium">{l.nome}
-                            {l.recomendado && <span className="rounded bg-primario-fundo px-1.5 text-[12px] font-medium leading-[18px] text-primario-claro">Recomendado</span>}</span>
+                            {l.recomendado && <span className="rounded bg-sucesso/10 px-1.5 text-[12px] font-medium leading-[18px] text-sucesso">Recomendado</span>}</span>
                           <span className="mt-1 block text-[13px] leading-5 text-texto2">{l.texto}</span>
                         </span>
                       </CartaoOpcao>
@@ -695,7 +716,10 @@ export default function Estudio() {
                 {subindo ? 'Esperando o envio…' : 'Continuar'} <ArrowRight className="h-4 w-4" />
               </Botao>
             ) : (
-              <Botao variante="primario" disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>Analisar e encontrar momentos</Botao>
+              <span className="flex items-center gap-3">
+                {motivoBloqueio && <span className="text-[13px] text-texto3">{motivoBloqueio}</span>}
+                <Botao variante="primario" tam="lg" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>Analisar e encontrar momentos</Botao>
+              </span>
             )}
           </div>
         </Cartao>
@@ -711,6 +735,8 @@ export default function Estudio() {
               {aparencia ? (
                 <PreviaCelular aparencia={aparencia} modo={layout} horizontal={formato === 'horizontal'}
                   largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} />
+              ) : erroAparencia ? (
+                <ErroCarregar className="w-full border-0 bg-transparent py-8" titulo="Não consegui carregar a prévia" erro={erroAparencia} tentar={recarregarAparencia} />
               ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}
             </div>
             <dl className="mt-4 space-y-2 text-[13px]">
@@ -718,12 +744,13 @@ export default function Estudio() {
                 ['Canal', canais.nomeDe(canal) || '—'],
                 ['Saída', resumoSaida],
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
-                ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + crítico'}`],
+                ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>
-                  <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel ? 'text-atencao' : 'text-texto')}>{v}</dd></div>
+                  <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel ? 'text-atencao' : 'text-texto')}>
+                    {k === 'Avaliação' && claudeIndisponivel && <AlertTriangle className="mr-1 inline h-3.5 w-3.5 -translate-y-px" />}{v}</dd></div>
               ))}
             </dl>
             <div className="mt-2 border-t border-linha">
@@ -738,13 +765,14 @@ export default function Estudio() {
                 </div>
               </div>
             )}
-            <Botao variante="primario" tam="lg" className={cx(claudeIndisponivel ? 'mt-3' : 'mt-5', 'w-full')} icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>
-              Analisar e encontrar momentos
-            </Botao>
-            {!prontas.length && <p className="mt-2 text-center text-[12px] text-texto3">Escolha pelo menos um vídeo em Origem.</p>}
-            {subindo && <p className="mt-2 text-center text-[12px] text-texto3">Esperando terminar o envio dos arquivos…</p>}
-            {!subindo && lendoLista && <p className="mt-2 text-center text-[12px] text-texto3">Lendo os vídeos da pasta…</p>}
-            {nadaMarcado && <p className="mt-2 text-center text-[12px] text-texto3">Marque pelo menos um vídeo em Origem.</p>}
+            {/* um único botão principal (no fim do passo Análise); aqui só um atalho para quem já está satisfeito com o padrão */}
+            {passo < 2 && (
+              <Botao className={cx(claudeIndisponivel ? 'mt-3' : 'mt-4', 'w-full')} icone={FastForward} disabled={prontas.length === 0 || subindo || nadaMarcado}
+                title="Mantém o formato e as opções padrão e vai direto para o último passo" onClick={() => setPasso(2)}>
+                Pular para a análise
+              </Botao>
+            )}
+            {motivoBloqueio && <p className="mt-2 text-center text-[13px] text-texto3">{motivoBloqueio}</p>}
           </Cartao>
         </aside>
       </div>

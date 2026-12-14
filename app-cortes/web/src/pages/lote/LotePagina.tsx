@@ -127,6 +127,8 @@ export default function LotePagina() {
   }
 
   const plano = edit.plano
+  // logo depois de criar, "videos" ainda vem vazio (são preparados na análise): usa a contagem do motor
+  const nVideos = lote.videos.length || lote.n_videos || 0
   const { proximo, pendentes } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
   const textoPronto = lote.modo === 'edicao'
     ? 'Copie o título e a descrição e marque o YouTube quando subir.'
@@ -146,6 +148,7 @@ export default function LotePagina() {
         const dia = diaDePostar(lote)
         const opcoes = [{ valor: hoje, rotulo: 'Hoje' }, { valor: amanha, rotulo: 'Amanhã' }]
         if (dia !== hoje && dia !== amanha) opcoes.push({ valor: dia, rotulo: diaMaiusculo(dia) })
+        opcoes.sort((x, y) => x.valor.localeCompare(y.valor))   // ordem do calendário: Ontem · Hoje · Amanhã
         return (
           <span className="ml-1 flex items-center gap-2" title="Dia em que estes vídeos vão ao ar (define a fila de Publicar)">
             <span className="text-[13px] text-texto2">Postar:</span>
@@ -153,7 +156,7 @@ export default function LotePagina() {
           </span>
         )
       })()}
-      <span className="text-[13px] text-texto3">Criado {relativo(lote.criado)} · {plural(lote.videos.length, 'vídeo', 'vídeos')}</span>
+      <span className="text-[13px] text-texto3">Criado {relativo(lote.criado)}{nVideos ? ` · ${plural(nVideos, 'vídeo', 'vídeos')}` : ''}</span>
     </span>
   )
   const acoes = (

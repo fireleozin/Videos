@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
-  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Layers, Loader2, Palette, Plus, Power, Send, Settings, Target,
+  ChevronRight, Clapperboard, Download, Film, FolderOpen, HardDrive, Laugh, Layers, Loader2, Palette, Plus, Power, Send, Settings, Target,
   Unplug,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -157,6 +157,7 @@ function BarraLateral() {
         <Secao titulo="Acervo">
           <Item para="/lotes" icone={Layers} rotulo="Lotes / revisão" contador={atividade?.aguardando_revisao} alerta />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
+          <Item para="/memes" icone={Laugh} rotulo="Memes" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />

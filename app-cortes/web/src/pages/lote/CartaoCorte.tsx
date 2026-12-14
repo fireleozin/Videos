@@ -1,12 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, Check, ChevronDown, CircleCheck, CircleSlash, Clock, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
-  Trash2, Wrench,
+  AlertTriangle, ChevronDown, CircleCheck, CircleSlash, Clock, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  Timer, Trash2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
-import { AnelNota, Botao, BotaoIcone, Interruptor, Selecao, Selo, corNota } from '../../components/ui'
+import { Botao, BotaoIcone, Interruptor, NotaPalavra, Selecao, Selo, corNota } from '../../components/ui'
 import { Miniatura } from '../../components/Midia'
 import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
@@ -21,9 +21,28 @@ export const MODOS: { id: Enquadramento; nome: string }[] = [
 ]
 
 const VEREDITO = {
-  aprovar: { cor: 'verde' as const, texto: 'Crítico aprovou', icone: CircleCheck },
-  ajustar: { cor: 'amarelo' as const, texto: 'Crítico ajustou', icone: Wrench },
-  rejeitar: { cor: 'vermelho' as const, texto: 'Crítico sugere descartar', icone: CircleSlash },
+  aprovar: { cor: 'verde' as const, texto: 'Revisor aprovou', icone: CircleCheck },
+  ajustar: { cor: 'amarelo' as const, texto: 'Revisor ajustou', icone: Wrench },
+  rejeitar: { cor: 'vermelho' as const, texto: 'Revisor sugere descartar', icone: CircleSlash },
+}
+
+/** As 4 notas, com nomes que um leigo entende. */
+const NOTAS: [string, keyof Pick<Corte, 'nota_gancho' | 'nota_arco' | 'nota_emocao' | 'nota_autonomia'>, string][] = [
+  ['Gancho', 'nota_gancho', 'Prende nos primeiros segundos'],
+  ['Começo, meio e fim', 'nota_arco', 'A história fecha dentro do corte'],
+  ['Emoção', 'nota_emocao', 'Risada, susto, tensão ou surpresa'],
+  ['Entende sem contexto', 'nota_autonomia', 'Quem nunca viu o canal entende'],
+]
+
+/** Aviso do cartão: uma frase e, quando dá, um botão que resolve. */
+function AvisoCorte({ texto, acao, titulo }: { texto: string; acao?: { rotulo: string; fazer: () => void }; titulo?: string }) {
+  return (
+    <div className="flex items-center gap-2 rounded-lg border border-atencao/25 bg-atencao/[0.06] py-1 pl-2.5 pr-1 text-[13px] leading-5" title={titulo}>
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-atencao" />
+      <span className="min-w-0 flex-1 text-texto">{texto}</span>
+      {acao && <Botao tam="sm" variante="fantasma" className="text-texto underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); acao.fazer() }}>{acao.rotulo}</Botao>}
+    </div>
+  )
 }
 
 function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; mudar: (fn: (c: Corte) => void) => void }) {
@@ -48,7 +67,7 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
           <div key={i} className="flex items-center gap-2">
             {videos.length > 1 ? (
               <select aria-label="Vídeo" value={t.video} onChange={(e) => mudar((x) => { x.trechos[i].video = e.target.value })}
-                className="h-8 w-[92px] rounded-lg border border-linha bg-painel2 px-1.5 text-[13px]">
+                className="h-8 w-[92px] rounded-lg border border-contorno bg-painel2 px-1.5 text-[13px]">
                 {videos.map((v, j) => <option key={v.id} value={v.id}>Vídeo {j + 1}</option>)}
               </select>
             ) : <span className="num w-6 text-[12px] text-texto3">{i + 1}.</span>}
@@ -97,8 +116,9 @@ function CampoGancho({ id, valor, mudar }: { id: string; valor: string; mudar: (
     <div onClick={(e) => e.stopPropagation()}>
       <div className="flex items-baseline justify-between gap-2">
         <label className="rotulo mb-1" htmlFor={id}>Gancho na tela</label>
-        <span className={cx('text-[12px]', linhas > 2 ? 'text-atencao' : 'text-texto3')}
+        <span className={cx('flex items-center gap-1 text-[12px]', linhas > 2 ? 'text-atencao' : 'text-texto3')}
           title="A caixa amarela no topo do vídeo mostra umas 20 letras por linha. Até 2 linhas lê-se num relance.">
+          {linhas > 2 && <AlertTriangle className="h-3 w-3 shrink-0" />}
           {linhas <= 2 ? `cabe em ${linhas || 1} ${linhas === 2 ? 'linhas' : 'linha'}` : `${linhas} linhas na tela · encurte`}
         </span>
       </div>
@@ -158,7 +178,19 @@ export const CartaoCorte = memo(function CartaoCorte({
   const ehLongo = c.longo && !longoCurto
   const cr = c.critica ? VEREDITO[c.critica.veredito] : null
   const ganchos = [...new Set([c.titulo_gancho, ...c.ganchos_alternativos])].filter(Boolean)
-  const notas = `Gancho ${c.nota_gancho} · Arco ${c.nota_arco} · Emoção ${c.nota_emocao} · Entende sozinho ${c.nota_autonomia}`
+  const notas = NOTAS.map(([r, k]) => `${r} ${c[k]}`).join(' · ')
+  // avisos viram frases com ação (o que fazer), não etiquetas soltas
+  const avisos: { chave: string; texto: string; acao?: { rotulo: string; fazer: () => void }; titulo?: string }[] = []
+  if (longoCurto) avisos.push({
+    chave: 'longo', texto: `Tem ${mmss(c.duracao_estimada)}; precisa de ${mmss(longoMin)} para monetizar no TikTok.`,
+    titulo: 'Conta depois de tirar as pausas. Aumente o fim do trecho (sem encher linguiça) ou use outro corte longo.',
+    acao: { rotulo: 'Aumentar o fim', fazer: () => { setAjustes(true); setTimeout(() => refAjustes.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60) } },
+  })
+  if (c.critica?.veredito === 'rejeitar' && c.aprovado && !trocarPor) avisos.push({
+    chave: 'revisor', texto: `O revisor sugere descartar${c.critica.problemas[0] ? `: ${c.critica.problemas[0].replace(/\.$/, '')}` : ''}.`,
+    acao: { rotulo: 'Não usar', fazer: () => mudar((x) => { x.aprovado = false }) },
+  })
+  if (conflitoHorario) avisos.push({ chave: 'horario', texto: `Outro corte também está às ${c.horario}. Escolha outro horário abaixo.` })
 
   return (
     <article aria-label={`Corte ${numero}${c.horario ? `, ${c.horario}` : ""}`}
@@ -235,40 +267,28 @@ export const CartaoCorte = memo(function CartaoCorte({
                     )}
                   </div>
                 ) : (
-                <button type="button" role="checkbox" aria-checked={c.aprovado}
-                  onClick={(e) => { e.stopPropagation(); mudar((x) => { x.aprovado = !x.aprovado }) }}
-                  title={c.aprovado ? 'Este corte vai virar vídeo ao renderizar. Clique para deixar de fora.' : 'Fica de fora. Clique para incluir.'}
-                  className={cx('flex h-8 items-center gap-2 rounded-lg border pl-1.5 pr-2.5 font-medium transition-colors',
-                    c.aprovado ? 'border-primario-borda/50 bg-primario-fundo text-texto' : 'border-linha text-texto3 hover:border-linha2 hover:text-texto2')}>
-                  <span className={cx('flex h-[20px] w-[20px] items-center justify-center rounded-md border-2',
-                    c.aprovado ? 'border-primario-borda bg-primario' : 'border-linha2')}>
-                    {c.aprovado && <Check className="h-3 w-3 text-primario-texto" strokeWidth={3.4} />}
-                  </span>
-                  {c.aprovado ? 'Vai virar vídeo' : 'Não vai virar vídeo'}
-                </button>
+                  <label className={cx('flex h-8 cursor-pointer items-center gap-2.5 whitespace-nowrap pr-1 text-[14px] font-medium', c.aprovado ? 'text-texto' : 'text-texto2')}
+                    onClick={(e) => e.stopPropagation()}
+                    title={c.aprovado ? 'Este corte vira vídeo ao clicar em “Gerar”. Desligue para deixar de fora.' : 'Fica de fora. Ligue para incluir.'}>
+                    <Interruptor ligado={c.aprovado} mudar={(v) => mudar((x) => { x.aprovado = v })} />
+                    Usar este corte
+                  </label>
                 )}
-                <button type="button" className="num flex items-center gap-1 whitespace-nowrap text-texto2 hover:text-texto" title="Ir para este trecho no vídeo original"
+                <button type="button" className="num flex h-8 items-center gap-1 whitespace-nowrap rounded-md px-1 text-texto2 hover:bg-painel2 hover:text-texto" title="Ir para este trecho no vídeo original"
                   onClick={(e) => { e.stopPropagation(); aoSelecionar() }}>
                   <Play className="h-3 w-3" />{t0 ? `${videos.length > 1 ? `Vídeo ${videos.findIndex((v) => v.id === t0.video) + 1} · ` : ''}${mmss2(t0.inicio)}–${mmss2(tN.fim)}` : '—'}
                 </button>
                 {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3">{c.trechos.length} trechos</span>}
-                {ehLongo && <Selo cor="verde" titulo="Passa de 1 minuto (monetização do TikTok)">+1 min</Selo>}
-                {longoCurto && <Selo cor="amarelo" icone={AlertTriangle} titulo={`Era para passar de 1 minuto, mas o conteúdo tem ${mmss(c.duracao_estimada)} depois de tirar as pausas. Precisa de ${mmss(longoMin)}. Aumente o fim do trecho em “Mais ajustes”.`}>{mmss(c.duracao_estimada)} · precisa de {mmss(longoMin)}</Selo>}
-                {cr && cr.cor !== 'verde' && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
+                {ehLongo && <Selo cor="verde" icone={Timer} titulo="Passa de 1 minuto (monetização do TikTok)">mais de 1 min</Selo>}
               </div>
             </div>
-            <div className="flex w-[72px] shrink-0 flex-col items-center" aria-label={`Nota do crítico ${c.forca} de 100. ${notas}`}>
-              <AnelNota nota={c.forca} titulo="Nota do crítico: serve para ordenar, não garante visualizações." />
-              <div className="mt-2 w-full space-y-1.5" aria-hidden>
-                {([['Gancho', c.nota_gancho], ['Arco', c.nota_arco], ['Emoção', c.nota_emocao], ['Sozinho', c.nota_autonomia]] as [string, number][]).map(([r, n]) => (
-                  <div key={r} title={`${r}: ${n} de 100`}>
-                    <div className="flex items-baseline justify-between text-[12px] leading-4"><span className="text-texto3">{r}</span><span className="num text-texto2">{n}</span></div>
-                    <span className="mt-0.5 block h-1 w-full overflow-hidden rounded-full bg-painel3"><span className="block h-full rounded-full" style={{ width: `${n}%`, background: corNota(n) }} /></span>
-                  </div>
-                ))}
-              </div>
-            </div>
+            <NotaPalavra nota={c.forca} className="shrink-0" titulo={`Nota geral do revisor (serve para ordenar, não garante visualizações). ${notas}`} />
           </div>
+          {avisos.length > 0 && (
+            <div className="mt-2.5 space-y-1.5">
+              {avisos.map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
+            </div>
+          )}
 
           {/* gancho */}
           <div className="mt-3">
@@ -277,12 +297,20 @@ export const CartaoCorte = memo(function CartaoCorte({
           <details className="group/det mt-2.5" onClick={(e) => e.stopPropagation()}>
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13px] text-texto2 hover:text-texto [&::-webkit-details-marker]:hidden">
               <ChevronDown className="h-4 w-4 transition-transform group-open/det:rotate-180" />Detalhes
-              <span className="text-[12px] text-texto3">· {[ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'por que foi escolhido', c.critica && 'nota do crítico'].filter(Boolean).join(' · ')}</span>
+              <span className="truncate text-[13px] text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
             </summary>
             <div className="mt-2.5">
+          <div className="mb-3 grid grid-cols-2 gap-x-5 gap-y-2.5" aria-label={`Notas: ${notas}`}>
+            {NOTAS.map(([r, k, dica]) => (
+              <div key={k} title={`${dica}: ${c[k]} de 100`}>
+                <div className="flex items-baseline justify-between gap-2 text-[13px] leading-5"><span className="truncate text-texto2">{r}</span><span className="num font-medium text-texto">{c[k]}</span></div>
+                <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-painel3"><span className="block h-full rounded-full" style={{ width: `${c[k]}%`, background: corNota(c[k]) }} /></span>
+              </div>
+            ))}
+          </div>
           {ganchos.length > 1 && (
             <div onClick={(e) => e.stopPropagation()}>
-              <span className="mb-1.5 block text-[12px] text-texto3">Trocar por:</span>
+              <span className="mb-1.5 block text-[13px] text-texto3">Trocar o gancho por:</span>
               <div className="flex flex-wrap gap-1.5">
               {ganchos.filter((g) => g !== c.titulo_gancho).slice(0, 3).map((g) => (
                 <button key={g} type="button" title="Usar este gancho no lugar do atual"
@@ -297,7 +325,7 @@ export const CartaoCorte = memo(function CartaoCorte({
 
           {/* motivos */}
           <div className={ganchos.length > 1 ? 'mt-3' : ''}>
-            <span className="mb-1.5 block text-[12px] text-texto3">Por que foi escolhido:</span>
+            <span className="mb-1.5 block text-[13px] text-texto3">Por que foi escolhido:</span>
             <div className="flex flex-wrap gap-1.5">
               {c.etiquetas.map((e) => <Selo key={e} icone={Sparkles}>{e}</Selo>)}
               {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
@@ -306,7 +334,7 @@ export const CartaoCorte = memo(function CartaoCorte({
           {c.motivo && <p className="mt-2 text-[13px] leading-5 text-texto2">{c.motivo}</p>}
           {!!c.critica?.problemas.length && (
             <ul className="mt-1.5 space-y-0.5">
-              {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-atencao/90"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />{p}</li>)}
+              {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
             </ul>
           )}
             </div>
@@ -327,7 +355,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             {!c.horario && <option value="">Sem horário</option>}
             {[...new Set([...horarios, c.horario])].filter(Boolean).map((h) => <option key={h} value={h}>{h}</option>)}
           </Selecao>
-          {conflitoHorario && <p className="mt-1 flex items-center gap-1 text-[12px] text-atencao"><Clock className="h-3 w-3" />Horário repetido</p>}
+          {conflitoHorario && <p className="mt-1 flex items-center gap-1 text-[12px] text-atencao"><Clock className="h-3 w-3" />Repetido</p>}
         </div>
       </div>
       <div className="relative mt-3 flex items-center justify-between border-t border-linha pt-3" onClick={(e) => e.stopPropagation()}>

@@ -5,7 +5,7 @@ import type { Aparencia, Enquadramento } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Cor, Deslizante, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { Aviso, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
@@ -20,9 +20,9 @@ const ESTILOS_POPUP: [string, string][] = [
 ]
 
 export default function AparenciaPagina() {
-  useTrilha([{ rotulo: 'Aparência' }])
+  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Aparência' }])
   const toast = useToast()
-  const { dados: salva, setDados: setSalva } = useDados(api.aparencia)
+  const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(api.aparencia)
   const { dados: estilos } = useDados(api.estilos)
   const [a, setA] = useState<Aparencia | null>(null)
   const [aba, setAba] = useState<Aba>('titulo')
@@ -68,6 +68,9 @@ export default function AparenciaPagina() {
       .finally(() => setEnviandoAvatar(false))
   }
 
+  if (!a && erroCarregar && !carregando) {
+    return <Pagina larga titulo="Aparência dos cortes"><ErroCarregar titulo="Não consegui carregar a aparência" erro={erroCarregar} tentar={recarregar} /></Pagina>
+  }
   if (!a) {
     return <Pagina larga titulo="Aparência dos cortes"><div className="grid grid-cols-[1fr_400px] gap-6"><Esqueleto className="h-[560px]" /><Esqueleto className="h-[560px]" /></div></Pagina>
   }
@@ -91,14 +94,17 @@ export default function AparenciaPagina() {
                   <button key={e.id} type="button" aria-pressed={ativo}
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                    <div className="relative flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg bg-[#0b0c12]">
+                    {/* amostra: nunca quebra linha; o ✓ fica fora dela, ao lado do nome */}
+                    <div className="flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-[#0b0c12] px-1">
                       <span className="rounded px-1.5 text-[12px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[12px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
-                        A <span style={{ color: e.aparencia.legenda.cor_destaque }}>PALAVRA</span>
+                        É <span style={{ color: e.aparencia.legenda.cor_destaque }}>ISSO</span>
                       </span>
-                      {ativo && <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-primario"><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
                     </div>
-                    <div className="mt-2 truncate text-[13px] font-medium">{e.nome}</div>
+                    <div className="mt-2 flex items-center justify-between gap-1.5">
+                      <span className="truncate text-[13px] font-medium">{e.nome}</span>
+                      {ativo && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
+                    </div>
                   </button>
                 )
               })}

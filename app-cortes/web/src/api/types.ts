@@ -425,6 +425,8 @@ export interface Lote {
   erro: string | null
   log_final: string | null
   videos: VideoLote[]
+  /** Quantos vídeos entraram no lote (vale também antes de eles serem preparados, quando `videos` ainda vem vazio). */
+  n_videos?: number
   plano: Plano | null
   prontos: Pronto[]
   /** EXTRA: opções usadas na criação (rodapé "Vertical 1080p", duração alvo). */
@@ -606,4 +608,74 @@ export interface Evento {
   texto: string
   lote: string
   nivel: 'info' | 'ok' | 'erro'
+}
+
+// ------------------------------------------------------------------ Biblioteca de memes
+export type EtiquetaMeme = 'risada' | 'choque' | 'vergonha' | 'fail' | 'vitoria' | 'suspense' | 'dinheiro' | 'confusao' | 'raiva' | 'tchau'
+export type StatusMeme = 'a_conferir' | 'aprovado' | 'fora'
+export type TipoMeme = 'som' | 'video' | 'imagem'
+
+export interface Meme {
+  id: string
+  nome: string
+  titulo: string
+  url: string | null
+  tipo: TipoMeme
+  tags: EtiquetaMeme[]
+  /** trecho do original (s) */
+  inicio: number
+  fim: number
+  duracao_original: number | null
+  visualizacoes: number | null
+  em_alta: boolean
+  classico: boolean
+  status: StatusMeme
+  /** adicionado pela pessoa (por link ou enviado do PC) */
+  proprio: boolean
+  origem: 'lista' | 'link' | 'arquivo'
+  baixado: boolean
+  /** duração do arquivo pronto (s) */
+  duracao: number | null
+  arquivo_url: string | null
+  /** arquivo enviado do PC, para a prévia do "Ajustar trecho" */
+  original_url: string | null
+  baixado_em: number | null
+  erro: string | null
+  baixando: 'fila' | 'baixando' | null
+  /** o link da lista saiu do ar e o app achou outro parecido */
+  trocado: boolean
+  url_original: string | null
+}
+
+export interface FilaMemes {
+  ativa: boolean
+  atual: string | null
+  pendentes: number
+  total: number
+  feitos: number
+  erros: number
+}
+
+export interface BibliotecaMemes {
+  memes: Meme[]
+  fila: FilaMemes
+  etiquetas: EtiquetaMeme[]
+  pasta: string
+}
+
+export interface NovoMemeLink {
+  url: string
+  nome: string
+  tipo: 'som' | 'video'
+  tags: EtiquetaMeme[]
+  inicio?: number
+  fim?: number
+}
+
+export interface EdicaoMeme {
+  status?: StatusMeme
+  inicio?: number
+  fim?: number
+  tags?: EtiquetaMeme[]
+  nome?: string
 }

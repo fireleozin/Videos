@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, ChevronDown, Copy, Loader2, Minus, Plus, X } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, Copy, Info, Loader2, Minus, PlugZap, Plus, RotateCcw, X, XCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { copiar, cx } from '../lib/formato'
 import { useToast } from './Toast'
+import { useApp } from '../lib/contexto'
 
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
@@ -92,7 +93,7 @@ export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
     <div className="mb-4 flex items-start justify-between gap-4">
       <div className="min-w-0">
         <h2 className="flex items-center gap-2 text-[16px] font-semibold text-texto">
-          {Icone && <Icone className="h-[18px] w-[18px] text-primario-claro" />}
+          {Icone && <Icone className="h-[18px] w-[18px] text-texto2" />}
           {titulo}
         </h2>
         {descricao && <p className="mt-1 max-w-[68ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
@@ -154,7 +155,7 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
       onClick={() => mudar(!ligado)}
       className={cx(
         'relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        ligado ? 'border-primario bg-primario' : 'border-linha2 bg-painel3',
+        ligado ? 'border-primario bg-primario' : 'border-contorno bg-painel3',
       )}
     >
       <span className={cx('h-[18px] w-[18px] rounded-full shadow transition-transform',
@@ -228,7 +229,7 @@ export function Ficha({ ativo, onClick, children, className, titulo }:
 export function Contador({ valor, mudar, min = 1, max = 20, sufixo }:
   { valor: number; mudar: (v: number) => void; min?: number; max?: number; sufixo?: string }) {
   return (
-    <div className="inline-flex h-9 items-center rounded-[10px] border border-linha bg-painel2">
+    <div className="inline-flex h-9 items-center rounded-[10px] border border-contorno bg-painel2">
       <button type="button" aria-label="Menos" disabled={valor <= min} onClick={() => mudar(Math.max(min, valor - 1))}
         className="flex h-full w-9 items-center justify-center text-texto2 hover:text-texto disabled:opacity-30"><Minus className="h-4 w-4" /></button>
       <span className="num min-w-[76px] text-center text-[14px] font-medium">{valor}{sufixo && <span className="font-normal text-texto2"> {sufixo}</span>}</span>
@@ -277,14 +278,16 @@ export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo 
   { cor?: 'cinza' | 'violeta' | 'verde' | 'amarelo' | 'vermelho'; children: ReactNode; icone?: LucideIcon; className?: string; titulo?: string }) {
   const c = {
     cinza: 'bg-painel3 text-texto2 border-linha2',
-    violeta: 'bg-primario-fundo text-primario-claro border-primario-borda/30',
+    // "violeta" (nome antigo): destaque neutro-azulado; o primário fica só para botão principal e item escolhido
+    violeta: 'bg-info/10 text-info border-info/30',
     verde: 'bg-sucesso/10 text-sucesso border-sucesso/25',
     amarelo: 'bg-atencao/10 text-atencao border-atencao/30',
     vermelho: 'bg-erro/10 text-erro border-erro/30',
   }[cor]
   return (
     <span title={titulo} className={cx('inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[12px] font-medium', c, className)}>
-      {Icone && <Icone className="h-3 w-3" strokeWidth={2.4} />}
+      {/* atenção nunca vem só pela cor: sem ícone próprio, usa o triângulo */}
+      {Icone ? <Icone className="h-3 w-3 shrink-0" strokeWidth={2.4} /> : cor === 'amarelo' || cor === 'vermelho' ? <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={2.4} /> : null}
       {children}
     </span>
   )
@@ -302,6 +305,23 @@ export function Barra({ valor, className, cor = 'bg-primario', indeterminada }:
 
 export function corNota(n: number) {
   return n >= 75 ? 'rgb(var(--sucesso))' : n >= 55 ? 'rgb(var(--atencao))' : 'rgb(var(--texto3))'
+}
+
+/** Nota com palavra, para leigos: "Ótimo · 92", "Bom · 78", "Fraco · 55". */
+export function palavraNota(n: number): { palavra: string; classe: string } {
+  if (n >= 85) return { palavra: 'Ótimo', classe: 'border-sucesso/35 bg-sucesso/10 text-sucesso' }
+  if (n >= 60) return { palavra: 'Bom', classe: 'border-linha2 bg-painel3 text-texto' }
+  return { palavra: 'Fraco', classe: 'border-linha2 bg-painel2 text-texto2' }
+}
+
+export function NotaPalavra({ nota, titulo, className }: { nota: number; titulo?: string; className?: string }) {
+  const { palavra, classe } = palavraNota(nota)
+  return (
+    <span title={titulo} aria-label={`Nota ${palavra}, ${nota} de 100`}
+      className={cx('inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-semibold', classe, className)}>
+      {palavra}<span className="num font-medium opacity-80">· {nota}</span>
+    </span>
+  )
 }
 
 export function AnelNota({ nota, tam = 44, titulo }: { nota: number; tam?: number; titulo?: string }) {
@@ -339,19 +359,57 @@ export function Vazio({ icone: Icone, titulo, texto, acao, className }:
 export function Aviso({ tipo = 'info', titulo, children, icone: Icone, className, acao }:
   { tipo?: 'info' | 'alerta' | 'erro' | 'ok'; titulo?: ReactNode; children?: ReactNode; icone?: LucideIcon; className?: string; acao?: ReactNode }) {
   const c = {
-    info: 'border-primario-borda/25 bg-primario-fundo text-primario-claro',
-    alerta: 'border-atencao/25 bg-atencao/[0.07] text-atencao',
+    info: 'border-info/25 bg-info/[0.06] text-info',
+    alerta: 'border-atencao/30 bg-atencao/[0.07] text-atencao',
     erro: 'border-erro/30 bg-erro/[0.07] text-erro',
     ok: 'border-sucesso/25 bg-sucesso/[0.07] text-sucesso',
   }[tipo]
+  // alerta e erro sempre com ícone (a cor sozinha não basta)
+  const Simbolo = Icone ?? (tipo === 'alerta' ? AlertTriangle : tipo === 'erro' ? XCircle : tipo === 'info' ? Info : undefined)
   return (
     <div className={cx('flex gap-3 rounded-xl border px-3.5 py-3', c, className)}>
-      {Icone && <Icone className="mt-0.5 h-4 w-4 shrink-0" />}
+      {Simbolo && <Simbolo className="mt-0.5 h-4 w-4 shrink-0" />}
       <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
         {titulo && <div className="mb-0.5 font-medium text-texto">{titulo}</div>}
         {children}
       </div>
       {acao && <div className="shrink-0 self-center">{acao}</div>}
+    </div>
+  )
+}
+
+/** Falha ao buscar dados: diz o que houve, oferece "Tentar de novo" e, com o motor desligado, como abrir o app. */
+export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', compacto, className }:
+  { erro?: string | null; tentar?: () => void; titulo?: string; compacto?: boolean; className?: string }) {
+  const { semConexao } = useApp()
+  const [tentando, setTentando] = useState(false)
+  const motorDesligado = semConexao || /sem conex[aã]o com o motor|failed to fetch|networkerror/i.test(erro ?? '')
+  const Icone = motorDesligado ? PlugZap : AlertTriangle
+  const texto = motorDesligado
+    ? 'O app parece fechado: abra pelo atalho Estúdio de Cortes na área de trabalho e clique em “Tentar de novo”.'
+    : erro || 'Algo deu errado ao buscar os dados.'
+  const botao = tentar && (
+    <Botao tam="sm" icone={RotateCcw} carregando={tentando}
+      onClick={async () => { setTentando(true); try { await tentar() } finally { setTimeout(() => setTentando(false), 400) } }}>
+      Tentar de novo
+    </Botao>
+  )
+  if (compacto) {
+    return (
+      <div role="alert" className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-erro/30 bg-erro/[0.06] px-3.5 py-2.5', className)}>
+        <Icone className="h-4 w-4 shrink-0 text-erro" />
+        <span className="min-w-0 flex-1 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">{titulo}.</span> {texto}</span>
+        {botao}
+      </div>
+    )
+  }
+  return (
+    <div role="alert" className={cx('flex flex-col items-center justify-center rounded-card border border-erro/30 bg-erro/[0.04] px-6 py-12 text-center', className)}>
+      <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-erro/10 text-erro"><Icone className="h-6 w-6" /></div>
+      <h3 className="text-[15px] font-semibold text-texto">{titulo}</h3>
+      <p className="mt-1.5 max-w-[52ch] text-[14px] leading-[22px] text-texto2">{texto}</p>
+      {motorDesligado && erro && !/sem conex/i.test(erro) && <p className="mt-1 max-w-[52ch] text-[12px] text-texto3">{erro}</p>}
+      {botao && <div className="mt-5">{botao}</div>}
     </div>
   )
 }

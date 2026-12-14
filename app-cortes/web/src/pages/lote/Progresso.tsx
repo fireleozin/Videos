@@ -9,7 +9,7 @@ const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Baixando', texto: 'Trazendo os vídeos dos links para o PC' },
   { id: 'transcrevendo', nome: 'Ouvindo os vídeos', texto: 'Anotando tudo o que foi falado' },
   { id: 'escolhendo', nome: 'Escolhendo momentos', texto: 'Procurando as melhores histórias' },
-  { id: 'criticando', nome: 'Crítico revisando', texto: 'Segunda opinião sobre cada sugestão' },
+  { id: 'criticando', nome: 'Revisor conferindo', texto: 'Segunda opinião sobre cada sugestão' },
   { id: 'previas', nome: 'Gerando prévias', texto: 'Montando uma prévia de cada corte' },
 ]
 

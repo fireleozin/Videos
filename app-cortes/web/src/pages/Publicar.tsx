@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, Lock, Plus, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Lock, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -8,7 +8,7 @@ import { Miniatura, Video } from '../components/Midia'
 import { BotaoAbrirPasta, caminhoNoLote } from '../components/AbrirPasta'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Botao, BotaoCopiar, Cartao, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
+import { Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
 import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -21,7 +21,7 @@ export default function Publicar() {
   const toast = useToast()
   const { config } = useApp()
   const [q, setQ] = useSearchParams()
-  const { dados, carregando, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
+  const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
   const [tags, setTags] = useState<string[]>([])
@@ -145,6 +145,7 @@ export default function Publicar() {
 
   return (
     <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou.">
+      {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar a fila de postagem" erro={erro} tentar={recarregar} />}
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
       {dados && !atual && (
         <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram postados em todas as redes. Gere os vídeos de um lote novo para ter mais." />
@@ -156,7 +157,7 @@ export default function Publicar() {
             <div className="flex items-center justify-between gap-2 border-b border-linha px-4 py-3 text-[13px] font-medium">
               <span>Para postar <span className="num text-texto3">{faltaQuantos}</span></span>
               {nDescartados > 0 && (
-                <button type="button" onClick={() => setVerDescartados(!verDescartados)} className="text-[12px] font-normal text-texto3 hover:text-texto">
+                <button type="button" onClick={() => setVerDescartados(!verDescartados)} className="-my-1.5 rounded-md px-1.5 py-1.5 text-[12px] font-normal text-texto2 hover:bg-painel2 hover:text-texto">
                   {verDescartados ? 'Esconder descartados' : `Mostrar descartados (${nDescartados})`}
                 </button>
               )}
@@ -180,9 +181,9 @@ export default function Publicar() {
                                 {c.descartado ? <span>Não vai ser postado · </span>
                                   : c.horario && (situacaoHorario(diaDe(c), c.horario) === 'futuro'
                                     ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
-                                    : <span className="text-atencao">{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`} · </span>)}
+                                    : <><History className="h-3 w-3 shrink-0" /><span>{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
                                 <span className="num">{mmss(c.duracao)}</span>
-                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-sucesso' : 'text-atencao')}>{feitas}/{redes.length}</span>}
+                                {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-sucesso' : 'text-texto2')} title="Redes em que já postou">{feitas}/{redes.length}</span>}
                               </span>
                             </span>
                           </button>
@@ -203,8 +204,8 @@ export default function Publicar() {
               </div>
               <div className="mt-3 flex flex-wrap gap-1.5">
                 {atual.horario && (situacaoHorario(diaDe(atual), atual.horario) === 'futuro'
-                  ? <Selo cor="violeta" icone={Clock}>Postar às {atual.horario}</Selo>
-                  : <Selo cor="amarelo" icone={Clock}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
+                  ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
+                  : <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
                 <Selo>{mmss(atual.duracao)}</Selo>
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
               </div>
@@ -228,10 +229,10 @@ export default function Publicar() {
                   <span className={cx('num text-[12px]', titulo.length > 100 ? 'text-erro' : 'text-texto3')}>{titulo.length}/100</span></div>
                 <input id="pub-titulo" className="campo" value={titulo} onChange={(e) => setTitulo(e.target.value)} onBlur={salvarTextos} />
                 <div className="mt-4 flex items-baseline justify-between"><label htmlFor="pub-desc" className="rotulo">Descrição</label>
-                  {!descricao.trim() && <span className="flex items-center gap-1 text-[12px] text-atencao"><AlertTriangle className="h-3 w-3" />falta descrição</span>}</div>
+                  {!descricao.trim() && <span className="flex items-center gap-1 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta a descrição</span>}</div>
                 <textarea id="pub-desc" rows={4} className="campo resize-y leading-5" placeholder="Escreva a descrição do post" value={descricao} onChange={(e) => setDescricao(e.target.value)} onBlur={salvarTextos} />
                 <div className="rotulo mt-4">Hashtags</div>
-                <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 p-2">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-contorno bg-painel2 p-2 focus-within:border-primario-borda">
                   {tags.map((t) => (
                     <span key={t} className="flex h-7 items-center gap-1 rounded-full bg-painel3 pl-2.5 pr-1 text-[13px] text-texto2">
                       {t}<button aria-label={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))} className="rounded-full p-0.5 hover:bg-linha2 hover:text-texto"><X className="h-3 w-3" /></button>
@@ -278,14 +279,14 @@ export default function Publicar() {
                         <div className="flex shrink-0 items-center gap-1.5">
                           {info.url && (
                             <a href={info.url} target="_blank" rel="noreferrer" title={info.estudio}
-                              className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
+                              className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
                               <ExternalLink className="h-3.5 w-3.5" />Abrir
                             </a>
                           )}
                           <button type="button" aria-pressed={ok} disabled={salvando === r || salvando === '*'} onClick={() => marcar({ [r]: !ok })}
-                            className={cx('inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-medium transition-colors disabled:opacity-60',
-                              ok ? 'border-sucesso/40 bg-sucesso/[0.12] text-sucesso' : 'border-linha bg-painel2 text-texto hover:border-linha2')}>
-                            <span className={cx('flex h-4 w-4 items-center justify-center rounded-[5px] border', ok ? 'border-sucesso bg-sucesso text-fundo' : 'border-linha2')}>
+                            className={cx('inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-[13px] font-medium transition-colors disabled:opacity-60',
+                              ok ? 'border-sucesso/40 bg-sucesso/[0.12] text-sucesso' : 'border-linha2 bg-painel2 text-texto hover:border-texto3')}>
+                            <span className={cx('flex h-4 w-4 items-center justify-center rounded-[5px] border', ok ? 'border-sucesso bg-sucesso text-fundo' : 'border-contorno')}>
                               {ok && <Check className="h-3 w-3" strokeWidth={3} />}
                             </span>
                             {ok ? 'Postado' : 'Já postei'}

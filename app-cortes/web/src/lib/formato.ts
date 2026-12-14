@@ -64,7 +64,7 @@ export const gb = (n: number) => `${n.toFixed(n >= 100 ? 0 : 1).replace('.', ','
 
 export const ETAPA_ROTULO: Record<Etapa, string> = {
   na_fila: 'Na fila', baixando: 'Baixando', transcrevendo: 'Ouvindo os vídeos', escolhendo: 'Escolhendo momentos',
-  criticando: 'Crítico revisando', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Gerando vídeos',
+  criticando: 'Revisor conferindo', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Gerando vídeos',
   pronto: 'Pronto', erro: 'Erro',
 }
 export const EM_ANDAMENTO: Etapa[] = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']

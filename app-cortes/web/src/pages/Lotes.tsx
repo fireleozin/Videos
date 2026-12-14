@@ -5,7 +5,7 @@ import type { LoteResumo } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
-import { Barra, Botao, BotaoIcone, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
+import { Barra, Botao, BotaoIcone, ErroCarregar, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
 import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -29,7 +29,7 @@ export default function Lotes() {
   const { atualizarAtividade, config } = useApp()
   const canais = useCanais()
   const nomeCanal = canais.nomeDe
-  const { dados, carregando, erro, setDados } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
+  const { dados, carregando, erro, setDados, recarregar } = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
 
   async function apagar(l: LoteResumo) {
     if (!(await confirmar({ titulo: `Apagar “${nomeLote(l)}”?`, texto: 'As sugestões, prévias e vídeos prontos deste lote saem do app. Os vídeos originais no seu PC não são apagados.', confirmar: 'Apagar lote', perigo: true }))) return
@@ -85,7 +85,7 @@ export default function Lotes() {
     <Pagina titulo="Lotes" descricao="Cada lote junta os vídeos de um dia (ou de uma gravação) e guarda as sugestões, as prévias e os vídeos prontos."
       acoes={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>}>
       {carregando && !dados && <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[136px]" />)}</div>}
-      {erro && !dados && <Vazio icone={Layers} titulo="Não consegui carregar os lotes" texto={erro} />}
+      {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar os lotes" erro={erro} tentar={recarregar} />}
       {dados && dados.length === 0 && (
         <Vazio icone={Layers} titulo="Nenhum lote ainda" texto="Comece pelo Estúdio: escolha os vídeos do dia e o app sugere os melhores momentos."
           acao={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Criar o primeiro lote</Botao>} />

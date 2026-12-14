@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, Clock, EyeOff, Send, Undo2 } from 'lucide-react'
+import { AlertTriangle, Clock, EyeOff, History, Send, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -74,20 +74,20 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
         <div className="flex flex-wrap items-center gap-2 text-[13px] text-texto2">
           {p.descartado ? <Selo>Não vai ser postado</Selo> : p.horario && (
             <span className={cx('flex items-center gap-1.5 rounded-lg px-2 py-1 font-semibold',
-              proximo && situacao === 'futuro' ? 'bg-primario text-primario-texto' : situacao !== 'futuro' ? 'bg-atencao/10 text-atencao' : 'bg-painel2 text-texto')}>
-              <Clock className="h-3.5 w-3.5" />
+              proximo && situacao === 'futuro' ? 'bg-info/10 text-info' : situacao !== 'futuro' ? 'bg-painel2 text-texto2' : 'bg-painel2 text-texto')}>
+              {situacao === 'futuro' ? <Clock className="h-3.5 w-3.5" /> : <History className="h-3.5 w-3.5" />}
               {proximo && situacao === 'futuro' ? `Próximo: ${p.horario}` : textoHorario(diaDePostar(lote), p.horario)}
             </span>
           )}
           <span className="num">{mmss(p.duracao)}</span>
           {nota != null && (
-            <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o crítico confere os quadros do vídeo final)`}>
+            <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o revisor confere os quadros do vídeo final)`}>
               <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />qualidade {nota}
             </span>
           )}
           <span className="ml-auto">
             {feitas === total ? <Selo cor="verde">Postado em todas</Selo>
-              : feitas > 0 ? <Selo cor="amarelo">Postado em {feitas} de {total}</Selo> : null}
+              : feitas > 0 ? <Selo icone={Send}>Postado em {feitas} de {total}</Selo> : null}
           </span>
         </div>
 

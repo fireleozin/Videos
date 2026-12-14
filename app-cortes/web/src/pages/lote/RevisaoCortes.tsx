@@ -62,6 +62,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const longos = aprovados.filter((c) => c.duracao_estimada >= longoMin).length
   const horarioRepetido = (c: Corte) => c.aprovado && aprovados.some((o) => o.id !== c.id && o.horario === c.horario)
   const repetidos = [...new Set(aprovados.filter(horarioRepetido).map((c) => c.horario))].filter(Boolean).sort()
+  const falta = metaPostar - aprovados.length
+  const pendencias = [
+    falta > 0 && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia${reservas.length ? ' (tem reservas abaixo)' : ''}`,
+    longos < exigidos && `Falta ${plural(exigidos - longos, 'corte', 'cortes')} com mais de 1 min (a regra pede ${exigidos} para monetizar)`,
+    ...repetidos.map((h) => `Dois cortes estão às ${h}: troque o horário de um deles`),
+  ].filter(Boolean) as string[]
 
   // Pede ao motor para redistribuir os horários e aplica POR ID (a ordem que volta pode ser outra).
   async function redistribuir(msgOk: string) {
@@ -228,7 +234,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <div className="flex items-center gap-1">
               {/* abaixo de 1360 px os botões viram só ícone (com dica), para a barra caber numa linha */}
               {([
-                { icone: CircleCheck, rotulo: 'Só os do crítico', curto: 'Só do crítico', dica: 'Desmarca os que o crítico sugeriu descartar (as reservas ficam como estão)',
+                { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', curto: 'Só do revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar (as reservas ficam como estão)',
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
                 { icone: Clock, rotulo: 'Redistribuir horários', curto: 'Horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
                   fazer: () => redistribuir('Horários redistribuídos.') },
@@ -281,31 +287,15 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
-          <div className="flex min-w-0 items-center gap-4 whitespace-nowrap text-[14px]">
-            <span className="flex items-center gap-2 font-medium"><CircleCheck className="h-[18px] w-[18px] text-sucesso" />{aprovados.length} de {metaPostar} para postar
-              {reservas.length > 0 && <span className="font-normal text-texto2">· {plural(reservas.length, 'reserva', 'reservas')}</span>}</span>
-            {aprovados.length < metaPostar && (
-              <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao">
-                <AlertTriangle className="h-3.5 w-3.5" />Falta {metaPostar - aprovados.length}: marque um corte{reservas.length ? ' ou use uma reserva' : ''}
-              </span>
-            )}
-            <span className="text-texto3 max-[1439px]:hidden">·</span>
-            <span className="num text-texto2 max-[1439px]:hidden">{duracaoLonga(total)} no total</span>
-            <span className="hidden text-texto3 min-[1600px]:inline">·</span>
-            <span className="hidden text-texto2 min-[1600px]:inline">Vertical {lote.opcoes?.qualidade ?? '1080p'}</span>
-            <span className={cx('flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12px] font-medium',
-              longos >= exigidos ? 'bg-sucesso/10 text-sucesso' : 'bg-atencao/10 text-atencao')}
-              title={`Regra do canal: pelo menos ${exigidos} cortes com mais de 1 minuto (vídeo final ≥ 65 s)`}>
-              {longos < exigidos && <AlertTriangle className="h-3.5 w-3.5" />}
-              {longos} de {exigidos} com +1 min
-            </span>
-            {repetidos.length > 0 && (
-              <span className="flex items-center gap-1.5 rounded-full bg-atencao/10 px-2.5 py-0.5 text-[12px] font-medium text-atencao"
-                title="Dois cortes marcados para o mesmo horário. Troque o horário de um deles no cartão.">
-                <Clock className="h-3.5 w-3.5" />Horário repetido: {repetidos.join(', ')}
-              </span>
-            )}
-          </div>
+          {/* uma frase só: o que falta para fechar o dia (o resto fica na dica) */}
+          <p className="flex min-w-0 items-center gap-2.5 text-[15px] font-medium" title={pendencias.slice(1).join('\n') || undefined} aria-live="polite">
+            {pendencias.length
+              ? <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-atencao" />
+              : <CircleCheck className="h-[18px] w-[18px] shrink-0 text-sucesso" />}
+            <span className="truncate">{pendencias[0] ?? `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min`}</span>
+            {pendencias.length > 1 && <span className="shrink-0 text-[13px] font-normal text-texto3">e mais {plural(pendencias.length - 1, 'ajuste', 'ajustes')}</span>}
+            <span className="num shrink-0 text-[13px] font-normal text-texto3 max-[1439px]:hidden">· {duracaoLonga(total)} no total</span>
+          </p>
           <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
             title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
             onClick={gerar}>

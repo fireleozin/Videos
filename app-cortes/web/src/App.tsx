@@ -10,6 +10,7 @@ import MeusCortes from './pages/MeusCortes'
 import Publicar from './pages/Publicar'
 import Baixar from './pages/Baixar'
 import Referencias from './pages/Referencias'
+import Memes from './pages/Memes'
 import AparenciaPagina from './pages/Aparencia'
 import Configuracoes from './pages/Configuracoes'
 import NaoEncontrada from './pages/NaoEncontrada'
@@ -37,6 +38,7 @@ const roteador = createBrowserRouter(createRoutesFromElements(
       <Route path="lotes/:id" element={<LotePagina />} />
       <Route path="cortes" element={<MeusCortes />} />
       <Route path="publicar" element={<Publicar />} />
+      <Route path="memes" element={<Memes />} />
       <Route path="referencias" element={<Referencias />} />
       <Route path="aparencia" element={<AparenciaPagina />} />
       <Route path="configuracoes" element={<Configuracoes />} />

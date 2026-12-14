@@ -4,7 +4,10 @@
 @tailwind utilities;
 
 /* Temas da interface (Configurações › Aparência do app). Cores em "R G B" para o Tailwind aplicar opacidade.
-   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite. */
+   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite.
+   Disciplina de cor: o primário só aparece no botão principal, no item escolhido, no interruptor ligado,
+   nas caixas de marcar e nas barras de progresso. "atencao" é âmbar-avermelhado (nunca o amarelo da marca)
+   e vem sempre com ícone. "contorno" = borda de campos e controles, com contraste >= 3:1 contra o fundo. */
 :root, :root[data-tema="faixa"] {
   --fundo: 19 20 18;
   --painel: 27 28 26;
@@ -16,7 +19,8 @@
   --texto2: 184 181 170;
   --texto3: 156 153 142;
   --sucesso: 76 214 138;
-  --atencao: 255 150 40;
+  --atencao: 255 133 66;
+  --contorno: 110 111 104;
   --erro: 255 100 103;
   --info: 94 173 247;
   --marca: 255 199 44;
@@ -56,7 +60,8 @@
   --texto2: 162 181 185;
   --texto3: 134 155 160;
   --sucesso: 123 216 110;
-  --atencao: 247 181 56;
+  --atencao: 255 145 77;
+  --contorno: 94 116 125;
   --erro: 255 107 107;
   --info: 106 169 255;
   --marca: 45 212 191;
@@ -96,7 +101,8 @@
   --texto2: 181 181 181;
   --texto3: 153 153 153;
   --sucesso: 69 208 138;
-  --atencao: 245 165 36;
+  --atencao: 255 140 66;
+  --contorno: 110 110 110;
   --erro: 255 94 94;
   --info: 86 194 230;
   --marca: 255 212 59;
@@ -144,8 +150,8 @@
 
 @layer components {
   .campo {
-    @apply w-full rounded-[10px] border border-linha bg-painel2 px-3 py-2 text-[14px] text-texto placeholder:text-texto3
-      outline-none transition-colors hover:border-linha2 focus:border-primario-borda focus:ring-2 focus:ring-primario-borda/25;
+    @apply w-full rounded-[10px] border border-contorno bg-painel2 px-3 py-2 text-[14px] text-texto placeholder:text-texto3
+      outline-none transition-colors hover:border-texto3 focus:border-primario-borda focus:ring-2 focus:ring-primario-borda/25;
   }
   .rotulo { @apply mb-1.5 block text-[13px] font-medium text-texto2; }
   .cartao { @apply rounded-card border border-linha bg-painel; }

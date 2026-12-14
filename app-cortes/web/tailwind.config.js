@@ -6,6 +6,8 @@ export default {
       colors: {
         // todas as cores vêm do tema ativo (variáveis CSS em index.css)
         fundo: 'rgb(var(--fundo) / <alpha-value>)', painel: 'rgb(var(--painel) / <alpha-value>)', painel2: 'rgb(var(--painel2) / <alpha-value>)', painel3: 'rgb(var(--painel3) / <alpha-value>)', linha: 'rgb(var(--linha) / <alpha-value>)', linha2: 'rgb(var(--linha2) / <alpha-value>)',
+        /** borda de campos e controles (contraste >= 3:1) */
+        contorno: 'rgb(var(--contorno) / <alpha-value>)',
         texto: 'rgb(var(--texto) / <alpha-value>)', texto2: 'rgb(var(--texto2) / <alpha-value>)', texto3: 'rgb(var(--texto3) / <alpha-value>)',
         primario: {
           DEFAULT: 'rgb(var(--primario) / <alpha-value>)', hover: 'rgb(var(--primario-hover) / <alpha-value>)', pressionado: 'rgb(var(--primario-pressionado) / <alpha-value>)', texto: 'rgb(var(--primario-texto) / <alpha-value>)', claro: 'rgb(var(--primario-claro) / <alpha-value>)', borda: 'rgb(var(--primario-borda) / <alpha-value>)',

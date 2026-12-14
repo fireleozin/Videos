@@ -106,7 +106,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
             <span className="mt-1.5 flex flex-wrap items-center gap-2">
               {rodando ? (r.status.etapa === 'na_fila'
                 ? <Selo icone={Clock}>Na fila</Selo>
-                : <Selo cor="amarelo"><Loader2 className="h-3 w-3 animate-spin" />Analisando</Selo>)
+                : <Selo cor="violeta"><Loader2 className="h-3 w-3 animate-spin" />Analisando</Selo>)
                 : erro ? <Selo cor="vermelho" icone={AlertTriangle}>Parou</Selo>
                   : r.completo ? <Selo cor="verde" icone={CheckCircle2}>Guia completo</Selo>
                     : <Selo cor="amarelo" icone={CircleDashed} titulo="O app ainda não assistiu aos vídeos desta referência">Guia parcial</Selo>}
@@ -138,7 +138,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
         <div className="mt-3 flex items-center justify-between gap-3 border-t border-linha pt-2.5">
           <span className="truncate text-[12px] text-texto3">{rodape ?? (r.links.length ? `${r.links.length} ${r.links.length === 1 ? 'link' : 'links'}` : '')}</span>
           <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
-            className="inline-flex shrink-0 items-center gap-1 text-[13px] font-medium text-primario-claro hover:underline">
+            className="-my-1 inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium text-texto hover:bg-painel2">
             {aberto ? 'Fechar guia' : 'Ver guia'}<ChevronDown className={cx('h-4 w-4 transition-transform', aberto && 'rotate-180')} />
           </button>
         </div>
@@ -231,7 +231,7 @@ function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[];
 }
 
 export default function Referencias() {
-  useTrilha([{ rotulo: 'Referências' }])
+  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Referências' }])
   const toast = useToast()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()
@@ -273,7 +273,7 @@ export default function Referencias() {
 
   return (
     <Pagina titulo="Referências de estilo"
-      descricao="Canais ou vídeos que servem de modelo. O app mede o ritmo, olha os quadros e escreve um guia de estilo que orienta os cortes, a edição e o crítico."
+      descricao="Canais ou vídeos que servem de modelo. O app mede o ritmo, olha os quadros e escreve um guia de estilo que orienta os cortes, a edição e o revisor."
       acoes={canais.dados && (
         <label className="flex items-center gap-2 text-[13px] text-texto2">Canal
           <Selecao value={canal} onChange={(e) => setQ({ canal: e.target.value }, { replace: true })} className="w-[280px]" aria-label="Canal">
