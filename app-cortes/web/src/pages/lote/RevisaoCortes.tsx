@@ -15,6 +15,7 @@ import type { PadroesAuto } from './automacao'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
+import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
 import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
@@ -45,6 +46,56 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const desfazer = useToastDesfazer()
   // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
   const ap = useDados(api.aparencia, [])
+  // memes aprovados e baixados neste PC (sem nenhum, o meme automático não tem o que pôr)
+  const bib = useDados(api.memes, [])
+  const semMemesAprovados = !!bib.dados && !bib.dados.memes.some((m) => m.status === 'aprovado' && m.baixado)
+  // abaixo de 1280 px o vídeo original fica recolhido (os cortes aparecem sem rolar); abre ao tocar algo
+  const [estreita, setEstreita] = useState(() => window.innerWidth < 1280)
+  useEffect(() => {
+    const f = () => setEstreita(window.innerWidth < 1280)
+    window.addEventListener('resize', f)
+    return () => window.removeEventListener('resize', f)
+  }, [])
+  const [playerAberto, setPlayerAberto] = useState(false)
+  const mostraPlayer = !estreita || playerAberto
+  const refPlayer = useRef<HTMLDivElement>(null)
+  /** O player fica à vista (a página rola em #conteudo, não na janela). */
+  const verPlayer = () => {
+    setPlayerAberto(true)
+    setTimeout(() => refPlayer.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60)
+  }
+  const refExtras = useRef<HTMLDivElement>(null)
+  // faturamento do dia gravado (série do canal): a revisão pergunta antes de gerar
+  const pend = lote.serie_faturamento_pendente
+  const [fatValor, setFatValor] = useState<number | null>(null)
+  const [fatSalvo, setFatSalvo] = useState(false)
+  const [fatSalvando, setFatSalvando] = useState(false)
+  async function salvarFaturamentoDoDia() {
+    if (!pend || fatValor == null) return
+    setFatSalvando(true)
+    try {
+      await api.salvarFaturamento(pend.canal, fatValor, pend.data)
+      setFatSalvo(true)
+      toast.ok(`R$ ${dinheiro(fatValor)} anotados em ${pend.data.slice(8, 10)}/${pend.data.slice(5, 7)}. O selo da série usa esse valor.`)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setFatSalvando(false)
+    }
+  }
+  const [atualizandoSelo, setAtualizandoSelo] = useState(false)
+  async function atualizarSelo() {
+    setAtualizandoSelo(true)
+    try {
+      await api.apagarSeloLote(lote.id)
+      recarregar()
+      toast.ok('O selo da série vai ser calculado de novo ao gerar os vídeos.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setAtualizandoSelo(false)
+    }
+  }
   const padroes: PadroesAuto = { memes: !!ap.dados?.memes.auto, comentarios: !!ap.dados?.memes.comentarios_auto }
   const versao2 = (plano.versao ?? 1) >= 2
   const sugestoes = plano.sugestoes ?? []
@@ -99,7 +150,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const reservasOrdenadas = [...reservas].sort((a, b) => Number(ehForte(b)) - Number(ehForte(a)) || b.forca - a.forca)
   const algumaAutomacao = plano.cortes.some((c) => resumoAutomacao(c, padroes).length > 0)
   const pendencias = [
-    falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia${reservas.length ? ' (tem reservas abaixo)' : ''}`,
+    falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia`,
     longos < exigidos && `Falta ${plural(exigidos - longos, 'corte', 'cortes')} com mais de 1 min (a regra pede ${exigidos} para monetizar)`,
     ...repetidos.map((h) => `Dois cortes estão às ${h}: troque o horário de um deles`),
   ].filter(Boolean) as string[]
@@ -187,7 +238,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
     if (ideia?.exige_consentimento && !(await confirmar({
       titulo: 'A pessoa autorizou?',
       texto: 'Este trecho fala da vida de outra pessoa (salário, aposentadoria, aluguel…). Só use se ela deixou; sem a autorização, deixe esta ideia de fora.',
-      confirmar: 'Ela autorizou, usar',
+      confirmar: 'A pessoa autorizou, usar', focoCancelar: true,
     }))) return
     edit.mudar((p) => {
       if (p.modo !== 'cortes') return p
@@ -195,7 +246,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       if (!s) return p
       const maior = Math.max(0, ...p.cortes.map((c) => Number(/^C(\d+)$/.exec(c.id)?.[1] ?? 0)))
       const alvo = alvoId ? p.cortes.find((c) => c.id === alvoId) : undefined
-      p.cortes.push({ ...structuredClone(s), id: `C${maior + 1}`, aprovado: true, reserva: false, sugestao: true, veio_de: s.id, horario: alvo?.horario ?? '' })
+      p.cortes.push({ ...structuredClone(s), id: `C${maior + 1}`, aprovado: true, reserva: false, sugestao: true, veio_de: s.id, horario: alvo?.horario ?? '',
+        ...(s.exige_consentimento ? { consentimento_confirmado: true } : {}) })
       p.sugestoes = (p.sugestoes ?? []).filter((x) => x.id !== sid)
       if (alvo) { alvo.aprovado = false; alvo.reserva = true }
       return p
@@ -214,8 +266,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       pararEm.current = fim + 0.4
       void v.play().catch(() => {})
     }
-    const esperar = !!assistindo || video !== videoId
+    const esperar = !!assistindo || video !== videoId || !mostraPlayer
     setAssistindo(null)
+    if (estreita) verPlayer()
     if (video !== videoId) setVideoId(video)
     setTimeout(ir, esperar ? 400 : 0)
   }
@@ -235,6 +288,50 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       toast.erro(e)
       return false
     }
+  }
+
+  /** "Liberar sempre este nome neste canal" (o app para de bipar o nome nos próximos lotes do canal). */
+  async function liberarNome(nome: string) {
+    const canal = lote.canal || 'danilo'
+    try {
+      await api.liberarNome(canal, nome)
+      toast.ok(`“${nome}” não leva mais bipe nos próximos lotes deste canal. Endereço, telefone, CPF e placa continuam escondidos.`)
+      return true
+    } catch (e) {
+      toast.erro(e)
+      return false
+    }
+  }
+
+  /** Parte 1/2: a outra parte fora dos cortes do dia, ou a Parte 2 marcada antes da 1 (conferido a cada mudança). */
+  function avisosParte(c: Corte) {
+    if (!c.parte || !c.aprovado) return []
+    const mesmo = (x: Corte) => x.id !== c.id && x.parte && (c.parte!.grupo ? x.parte.grupo === c.parte!.grupo : x.parte.de === c.parte!.de && x.parte.n !== c.parte!.n)
+    const outra = plano.cortes.find(mesmo)
+    const sug = sugestoes.find(mesmo)
+    const n = c.parte.n === 1 ? 2 : 1
+    const out: { texto: string; acao?: { rotulo: string; fazer: () => void } }[] = []
+    if (!outra || !outra.aprovado) {
+      out.push({
+        texto: `A Parte ${n} ficou fora dos cortes do dia: sem ela, a história fica pela metade.`,
+        acao: outra ? { rotulo: `Usar a Parte ${n}`, fazer: () => (outra.reserva ? usarReserva(outra.id) : edit.mudarCorte(outra.id, (x) => { x.aprovado = true })) }
+          : sug ? { rotulo: `Usar a Parte ${n}`, fazer: () => usarSugestao(sug.id) } : undefined,
+      })
+    } else if (c.horario && outra.horario) {
+      const p1 = c.parte.n === 1 ? c : outra
+      const p2 = c.parte.n === 1 ? outra : c
+      if (p2.horario < p1.horario) {
+        out.push({ texto: `A Parte 2 está às ${p2.horario}, antes da Parte 1 (${p1.horario}).`,
+          acao: { rotulo: 'Trocar os horários', fazer: () => edit.mudar((p) => {
+            if (p.modo !== 'cortes') return p
+            const a = p.cortes.find((x) => x.id === p1.id)
+            const b = p.cortes.find((x) => x.id === p2.id)
+            if (a && b) [a.horario, b.horario] = [b.horario, a.horario]
+            return p
+          }) } })
+      }
+    }
+    return out
   }
 
   function juntarOutroVideo() {
@@ -300,8 +397,20 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* esquerda: vídeo original e linha do tempo */}
         <div className="min-w-0">
-          <div className="space-y-4 xl:sticky xl:top-6">
-            <Cartao className="overflow-hidden">
+          <div ref={refPlayer} className="scroll-mt-4 space-y-4 xl:sticky xl:top-6">
+            {!mostraPlayer && (
+              <button type="button" onClick={() => setPlayerAberto(true)} aria-expanded={false}
+                className="flex w-full items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-2.5 text-left text-[13px] hover:border-linha2">
+                <Play className="h-4 w-4 text-primario-claro" aria-hidden />
+                <span className="font-medium text-texto">Vídeo original e linha do tempo</span>
+                <span className="text-texto3">· abre sozinho quando você toca um trecho</span>
+                <ChevronDown className="ml-auto h-4 w-4 text-texto2" aria-hidden />
+              </button>
+            )}
+            {mostraPlayer && estreita && (
+              <Botao tam="sm" variante="fantasma" icone={ChevronDown} className="-mb-2 [&>svg]:rotate-180" onClick={() => setPlayerAberto(false)}>Recolher o vídeo original</Botao>
+            )}
+            {mostraPlayer && <Cartao className="overflow-hidden">
               {emPrevia ? (
                 <>
                   <div className="flex items-center justify-between gap-3 border-b border-linha px-4 py-2.5">
@@ -342,12 +451,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                     controls className="aspect-video w-full" textoSem="O vídeo original aparece aqui" />
                 </>
               )}
-            </Cartao>
-            <Cartao className="p-4">
+            </Cartao>}
+            {mostraPlayer && <Cartao className="p-4">
               <LinhaDoTempo dados={tl.dados} carregando={tl.carregando} faixas={faixas} atual={atual} aoBuscar={buscar}
                 aoEscolher={(id) => setSelecionado(id)} />
-            </Cartao>
-            {sel && (
+            </Cartao>}
+            {sel && mostraPlayer && (
               <div className="rounded-xl border border-linha bg-painel2/40 px-4 py-3 text-[13px] text-texto2">
                 <span className="font-semibold text-texto">{rotuloCorte(sel, numero[sel.id])}</span> · {sel.titulo_gancho}
                 <span className="text-texto3"> · {duracaoLonga(sel.duracao_estimada)} depois de tirar as pausas</span>
@@ -425,10 +534,22 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               )}
             </Aviso>
           )}
-          {plano.horas_camera?.aviso && (
-            <p className="mb-3 flex items-start gap-2 rounded-lg border border-linha bg-painel2/50 px-3 py-2 text-[13px] leading-5 text-texto2" role="note">
-              <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />
-              <span><span className="font-medium text-texto">Horário dos selos desligado.</span> {plano.horas_camera.aviso}</span>
+          {pend && !fatSalvo && (
+            <div className="mb-3 rounded-xl border border-info/25 bg-info/[0.06] px-3.5 py-3" role="group" aria-labelledby="fat-pend">
+              <label id="fat-pend" htmlFor="fat-pend-valor" className="block text-[14px] font-medium text-texto">{pend.pergunta}</label>
+              <p className="mt-0.5 text-[12px] leading-[18px] text-texto2">O selo da série (“DIA N · META…”) usa o valor do dia da gravação. Sem ele, o selo fica para depois.</p>
+              <div className="mt-2 flex max-w-sm gap-2">
+                <CampoDinheiro id="fat-pend-valor" className="min-w-0 flex-1" valor={fatValor} mudar={setFatValor} aoEnter={salvarFaturamentoDoDia} />
+                <Botao disabled={fatValor == null} carregando={fatSalvando} onClick={salvarFaturamentoDoDia}>Anotar</Botao>
+              </div>
+            </div>
+          )}
+          {lote.selo_serie?.texto && (
+            <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
+              <span>Selo da série neste lote:</span>
+              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-placa text-[14px] font-semibold tracking-[0.03em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie.texto}</span>
+              <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}
+                title="O selo ficou guardado como estava no dia da gravação. Atualizar faz o app calcular de novo ao gerar.">Atualizar</Botao>
             </p>
           )}
           {algumaAutomacao && (
@@ -443,19 +564,21 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 mudar={(fn) => mudarCorte(c, fn)}
                 aoPrevia={() => previa(c)}
                 semOriginais={!!lote.originais_apagados}
-                aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } }}
+                aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
-                padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra} />
+                padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
+                aoLiberarNome={liberarNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} />
             ))}
           </div>
           {/* "Mais sugestões": reservas e outras ideias, recolhido no fim (o placar só conta os cortes de cima) */}
+          <div ref={refExtras} className="scroll-mt-4" />
           <GrupoExtras titulo="Mais sugestões" n={reservas.length + sugestoes.length} aberto={extrasAbertos} mudar={setExtrasAbertos}
             resumo="Outras boas ideias com nota e motivo. Use se algum corte de cima não ficou bom.">
             <ParteExtras titulo="Reservas" descricao="já com prévia" itens={reservasOrdenadas} render={(c) => (
               <CartaoCorteCompacto key={c.id} c={c} selecionado={c.id === selecionado}
                 miniatura={c.trechos[0] ? (urlMiniatura(lote.id, c.trechos[0].video, c.trechos[0].inicio + 1) ?? lote.videos.find((v) => v.id === c.trechos[0].video)?.miniatura_url) : null}
                 motivo={c.critica?.veredito === 'rejeitar' && c.critica.problemas[0] ? `Revisor sugere descartar: ${motivoCurto(c.critica.problemas[0], 80)}` : motivoCurto(c.motivo || '', 90)}
-                aoPrevia={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); window.scrollTo({ top: 0, behavior: 'smooth' }) } else if (c.trechos[0]) tocar(c.trechos[0].video, c.trechos[0].inicio, c.trechos[0].fim) }}
+                aoPrevia={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } else if (c.trechos[0]) tocar(c.trechos[0].video, c.trechos[0].inicio, c.trechos[0].fim) }}
                 trocarPor={aprovados.map((a) => ({ id: a.id, rotulo: rotuloDe(a) }))} aoTrocar={(alvo) => trocar(c.id, alvo)}
                 aoAdicionar={() => usarReserva(c.id)} ocupado={reagendando} />
             )} />
@@ -485,6 +608,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               : pendencias[0] ?? (soFortes
               ? `Só os fortes: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min (${plural(falta, 'horário fica', 'horários ficam')} vazio${falta === 1 ? '' : 's'})`
               : `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min`)}</span>
+            {!poucosFortes && falta > 0 && !soFortes && reservas.length + sugestoes.length > 0 && (
+              <button type="button" className="shrink-0 rounded-md px-1 text-[13px] font-medium text-primario-claro hover:underline"
+                onClick={() => { setExtrasAbertos(true); setTimeout(() => refExtras.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60) }}>
+                Ver mais sugestões
+              </button>
+            )}
             {!poucosFortes && pendencias.length > 1 && <span className="shrink-0 text-[13px] font-normal text-texto3">e mais {plural(pendencias.length - 1, 'ajuste', 'ajustes')}</span>}
             <span className="num shrink-0 text-[13px] font-normal text-texto3 max-[1439px]:hidden">· {duracaoLonga(total)} no total</span>
           </p>

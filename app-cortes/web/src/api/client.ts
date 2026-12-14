@@ -162,6 +162,10 @@ export const api = {
   hashtagsCanal: (canal: string) => pedir<{ hashtags: string }>('GET', `/api/canais/${encodeURIComponent(canal)}/hashtags`),
   salvarHashtagsCanal: (canal: string, hashtags: string) =>
     pedir<{ hashtags: string }>('PUT', `/api/canais/${encodeURIComponent(canal)}/hashtags`, { hashtags }),
+  /** "Liberar sempre este nome neste canal": o app para de bipar o nome nos próximos lotes do canal. */
+  liberarNome: (canal: string, nome: string) => pedir<{ nomes: string[] }>('POST', `/api/canais/${encodeURIComponent(canal)}/nomes_liberados`, { nome }),
+  /** Apaga o selo da série guardado no lote (o próximo render calcula de novo). */
+  apagarSeloLote: (id: string) => pedir<{ ok: boolean }>('DELETE', `/api/lotes/${encodeURIComponent(id)}/selo_serie`),
   salvarFaturamento: (canal: string, valor: number, data?: string) =>
     pedir<SeloSerie>('POST', `/api/canais/${encodeURIComponent(canal)}/faturamento`, { valor, ...(data ? { data } : {}) }),
   enviarAvatar: (f: File, p?: (x: number) => void) =>

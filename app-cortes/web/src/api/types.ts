@@ -451,7 +451,7 @@ export interface Corte {
   fala_chave?: string
   fala_chave_ok?: boolean | 'aproximada' | 'fora_do_trecho' | null
   /** dois cortes que contam a mesma história em vídeos seguidos ("Parte 1/2") */
-  parte?: { n: number; de: number }
+  parte?: { n: number; de: number; grupo?: string }
   /** fala da vida privada de outra pessoa (salário, aluguel…): só com autorização dela */
   exige_consentimento?: boolean
   avisos?: string[]
@@ -625,6 +625,8 @@ export interface Lote {
   canal?: string
   /** série ligada e o dia gravado sem faturamento: a revisão pergunta ("Quanto o Danilo fez em 13/12?") */
   serie_faturamento_pendente?: { data: string; canal: string; pergunta: string } | null
+  /** selo da série congelado neste lote (calculado pelo dia da gravação) */
+  selo_serie?: { texto: string; data: string; fixado_em: number } | null
 }
 
 export interface LinhaDoTempo {
