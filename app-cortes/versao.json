@@ -1,17 +1,17 @@
 {
-  "versao": "1.2.2",
-  "commit": "92c41d0564f64101119334d6779166c87f1f263d",
-  "data": "2026-12-13",
+  "versao": "1.3.0",
+  "commit": "3e1383d9a35fef482d061cce2ffbf50debb8a6ac",
+  "data": "2026-12-14",
   "novidades": [
-    "Chave do GitHub (Configurações › Atualizações): prepara o app para o repositório privado",
-    "Instalador pede a chave quando precisa e avisa sem internet",
-    "Botão Fechar no app (rodapé do menu lateral)",
-    "Cortes terminam inteiros: sem palavra engolida nem final seco",
-    "Legenda estica palavra gritada (Chama! vira CHAAAAMA!) e segue o jeito de falar do canal",
-    "Qualidade 1440p (mais nítido no YouTube)",
-    "Referências: completar todas de uma vez, progresso no cartão e selos claros",
-    "8 estilos de pop-up (padrão: Card do app) e pop-ups de km, horas e corridas",
-    "Chaves liga/desliga mais visíveis",
-    "Baixar mídia: escolha 'Depois de baixar' e a lista de sites aceitos"
+    "O app agora abre na tela Hoje: o que postar em cada horário, o que está rodando e o espaço no disco",
+    "Nomes novos: \"Lotes\" virou Meus lotes e \"Aparência\" virou Estilo dos vídeos",
+    "Nome e @ do canal ficam só em Configurações › Canal (que agora tem 4 abas); o nome que estava no Estilo passa para lá sozinho",
+    "Comentários na tela (frases curtas de narrador, com o Claude), legenda Ênfase e pop-up em cartão novo",
+    "GoPro em 4K é recortada em pé seguindo o rosto; o corte termina na pausa (sem cortar risada) e a legenda desvia dos olhos",
+    "Nova tela Memes: biblioteca de sons e vídeos de reação para baixar e aprovar (em breve entram sozinhos nos cortes)",
+    "Revisão dos cortes mais enxuta, um botão principal por tela e aviso claro quando o app está fechado",
+    "Referências: se a lista não carregar, aparece o aviso com \"Tentar de novo\" (antes ficava em branco)",
+    "Mais robusto: transcrição mais limpa, lote não para por um corte com erro, ffmpeg travado é detectado",
+    "\"Cor por quem fala\" está em teste e vem desligada"
   ]
 }
