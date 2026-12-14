@@ -14,14 +14,13 @@ import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo } from '../components/ui'
-import { useApp, useHorarios } from '../lib/contexto'
+import { useApp, useCanais, useHorarios } from '../lib/contexto'
 import { agoraHHMM, andamento, cx, diaDeEpoch, diaISO, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { ehProvisorio } from '../components/PreviaCelular'
-import { useCanais } from '../lib/contexto'
 
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`

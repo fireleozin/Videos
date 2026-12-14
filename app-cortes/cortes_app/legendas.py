@@ -1882,8 +1882,8 @@ def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_out
             continue
         if t < max(2.5, tit_ate) or t - ult < EMOJI_INTERVALO:
             continue
-        fim = min(t + 1.4, max(fim_b, t + 1.0), fim_legendas - 2.0)
-        if fim - t < 0.6:                 # nos 2 s finais nada novo entra
+        fim = min(t + 1.4, fim_b, fim_legendas - 2.0)    # sai junto com o bloco da palavra (nunca fica "órfão")
+        if fim - t < 0.5:                 # bloco curto demais ou já nos 2 s finais: sem emoji
             continue
         if any(abs(t - o) < 1.0 for o in inicios_outros) or any(a0 < fim and t < a1 for a0, a1 in bloqueios or []):
             continue

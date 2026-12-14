@@ -751,6 +751,9 @@ FECHO = re.compile(r"fica a reflex|\breflex[ãa]o\b|a mesma cena|sai de casa .{0
                    r"fim do dia|e é isso\b", re.I)
 
 
+VIRADA_FORTE = re.compile(r"dobr\w* (a |da |o )?(meta|dobro)|dobro da meta|bater a meta|vou bater|agora vai", re.I)
+
+
 def _rotulo_fala(texto: str, padrao) -> str:
     ms = list(padrao.finditer(texto))
     if not ms:
@@ -1466,9 +1469,13 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
     # (1b) frase-gancho no MEIO do trecho (5 a 35 s depois do começo), bem mais forte que o começo: o corte começa
     # nela (o que vem antes só entra se for indispensável; num curto, não é). Só em corte curto: o longo precisa
     # do contexto e do tempo.
+    def forte(f):          # frase-gancho de verdade: reação, pergunta a quem assiste ou virada ("vou dobrar a meta")
+        return _eh_gancho(v, f) or bool(G_SURPRESA.search(f["texto"])) or bool(VIRADA_FORTE.search(f["texto"]))
+
     if not c.get("longo"):
         atual = gancho_3s(v, fs[k:], a)[0]
-        melhor_k, melhor_g = None, atual + 3.0
+        comeco_forte = forte(fs[k])
+        melhor_k, melhor_g = None, None
         for m in range(k + 1, len(fs)):
             f = fs[m]
             if f["ini"] - a > 35 or f["ini"] >= float(t["fim"]) - 14:
@@ -1476,7 +1483,9 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
             if f["ini"] - a < 5 or _fora(f):
                 continue
             g_m = gancho_3s(v, fs[m:], f["ini"])[0]
-            if g_m > melhor_g:
+            # bem mais forte que o começo, ou um gancho de verdade quando o começo não é
+            if (g_m >= atual + 3.0 or (forte(f) and not comeco_forte and g_m >= atual)) and \
+                    (melhor_g is None or g_m > melhor_g):
                 melhor_k, melhor_g = m, g_m
         if melhor_k is not None:
             f = fs[melhor_k]
@@ -2003,7 +2012,8 @@ def _refazer_selos(c: dict) -> None:
                   and float(t["fim"]) > float(s["inicio"]) + 0.5), None)
         if k is None:
             continue
-        novos.append(dict(s, trecho=k, t=round(inicios[k], 2), inicio=float(c["trechos"][k]["inicio"])))
+        ini = float(c["trechos"][k]["inicio"])
+        novos.append(dict(s, trecho=k, t=round(inicios[k], 2), inicio=ini, tempo=ini))
     c["selos"] = novos
 
 

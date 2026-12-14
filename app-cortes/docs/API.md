@@ -89,6 +89,16 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
   "aproximada"|"fora_do_trecho"|null` (compara sem acento e com pra/para, tá/está... iguais; 0,6-0,8 = "aproximada",
   só aviso); fala que não existe em nenhum vídeo → `aprovado: false` e `descartado_por: "fala_chave_inexistente"`.
   `avisos: [str]` traz o motivo para a revisão.
+- `Corte.selos[].tempo` = `inicio` (tempo do vídeo de origem): o render usa `{video, tempo}` e converte pelo corte
+  das pausas. Arco do dia por papéis (`arco_papeis: true`, `papeis: [...]`): setup (meta) → virada → cansaco → meio
+  (desabafo/expectativa) → payoff (revelação curta) → fecho; o selo do fecho mostra só a hora.
+- `Corte.parte: {n, de}` — dois cortes escolhidos que contam a mesma história em vídeos seguidos ("Parte 1/2").
+  Etiqueta "História em 2 partes" = os dois vídeos já foram juntados num longo.
+- `Corte.exige_consentimento: true` — fala da vida privada de outra pessoa (salário, aposentadoria, aluguel...):
+  nunca entra sozinho nos cortes, só em `sugestoes`, com o motivo explicado.
+- `Corte.avisos` também traz "Começa sem ninguém na câmera…" quando os primeiros 3 s não têm rosto.
+- Números por extenso: `cortes_app/numeros.py` (`converter_palavras(palavras)` → `[(i0, i1, "R$ 1.008,69")]` para a
+  legenda trocar as palavras i0..i1; `numeros_no_texto`). O pop-up de dinheiro (`efeitos.achar_dinheiro`) já usa.
 - `Corte.ajustes_inicio: [str]` — como o começo foi ajustado ("puxado para a frase-gancho", "sem o vocativo
   solto", "começa com rosto na câmera").
 
@@ -135,6 +145,23 @@ momento_thumbnail: {video, inicio, fim}}}`
   `desatualizado: true`; sem cache, **503** `{detail}` (a interface mostra a mensagem, não "app fechado").
 - `GET /api/clima/cidades?q=` → até 8 `{nome, admin1, latitude, longitude, timezone, pais, pais_codigo}`, Brasil
   primeiro. Sem internet: 503 `{detail}`.
+
+## Interface da 1.4.0 (rotas novas)
+- `GET /api/aparencia/opcoes` → `{estilos_legenda: [id], estilos_gancho: [id], gancho_padrao_canal: {canal: id}}` (de
+  `config.ESTILOS_LEGENDA`/`ESTILOS_GANCHO`): a tela monta as escolhas a partir daqui e dá nome em português a cada id
+  (id que ela não conhece aparece com o nome arrumado). `aparencia.titulo.estilo` (""= o do canal) e
+  `aparencia.titulo.rotulo_noticia`; `aparencia.memes.auto`, `.comentarios_auto` e `.abertura_forte` são os padrões
+  do lote (desligados).
+- Série do canal (`canais[i].selo_serie` = `{ligado, tipo: "dia"|"episodio"|"livre", texto, n, acumulado, valor_total,
+  comeco: "AAAA-MM-DD", dias: {"AAAA-MM-DD": valor}}`; marcadores do texto: `{n}`, `{total_curto}`, `{acumulado}`,
+  `{pct}`, `{total}`, `{falta}`):
+  `GET /api/canais/{canal}/serie`; `PUT /api/canais/{canal}/serie` (campos parciais; no tipo "dia" o `n` é contado do
+  `comeco`, dia 1 = começo); `POST /api/canais/{canal}/faturamento {valor, data?}` ("Quanto você fez hoje?": gravar de
+  novo no mesmo dia corrige, o acumulado soma só a diferença). `PUT /api/config` ignora `canais` (rotas próprias).
+- Revisão: `Corte.ocultar_liberado: [{video, inicio, acao, texto?}]` ("Tirar bipe", "Mostrar") é gravado pela tela; ao
+  salvar o plano o servidor tira de `ocultar` os itens liberados, mesmo que o motor os encontre de novo. Corte trazido
+  de `sugestoes` vem com id novo e `veio_de: "S3"` (leva o registro do motor junto). A tela liga a abertura forte com
+  `abrir_com_ligado` e `cold_open` iguais. `relatorio_render` e `efeitos_usados` são só do motor.
 
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

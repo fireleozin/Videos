@@ -1,0 +1,62 @@
+"""1.4.0 (interface): listas de estilos para a tela, série do canal ("DIA N · META") com o faturamento do dia, os
+canais nunca desfeitos pelo "Salvar configurações", o "Tirar bipe"/"Mostrar" da revisão e o texto do selo com {pct}."""
+import datetime
+
+from cortes_app import config, renderizar, servidor
+
+
+def test_opcoes_de_aparencia_vem_do_motor(cliente):
+    d = cliente.get("/api/aparencia/opcoes").json()
+    assert d["estilos_legenda"] == list(config.ESTILOS_LEGENDA)
+    assert d["estilos_gancho"] == list(config.ESTILOS_GANCHO)
+    assert isinstance(d["gancho_padrao_canal"], dict)
+
+
+def test_serie_salva_e_conta_o_dia(cliente):
+    comeco = (datetime.date.today() - datetime.timedelta(days=9)).isoformat()
+    r = cliente.put("/api/canais/danilo/serie", json={"ligado": "sim", "tipo": "dia", "comeco": comeco, "valor_total": "30000",
+                                                      "texto": "DIA {n} · {pct}", "tipo_errado": 1})
+    assert r.status_code == 200
+    s = r.json()
+    assert s["ligado"] is True and s["tipo"] == "dia" and s["n"] == 10 and s["valor_total"] == 30000
+    assert cliente.get("/api/canais/danilo/serie").json()["comeco"] == comeco
+    # valores ruins não quebram: tipo desconhecido fica como estava, data inválida vira vazia
+    s = cliente.put("/api/canais/danilo/serie", json={"tipo": "xpto", "comeco": "ontem", "n": "abc"}).json()
+    assert s["tipo"] == "dia" and s["comeco"] == "" and s["n"] >= 1
+    assert cliente.put("/api/canais/nao_existe/serie", json={}).status_code == 404
+
+
+def test_faturamento_soma_e_corrige_o_dia(cliente):
+    cliente.put("/api/canais/danilo/serie", json={"ligado": True, "valor_total": 30000, "acumulado": 1000})
+    s = cliente.post("/api/canais/danilo/faturamento", json={"valor": "380,50", "data": "2026-12-14"}).json()
+    assert s["acumulado"] == 1380.5 and s["dias"]["2026-12-14"] == 380.5
+    # gravar de novo no mesmo dia corrige (soma só a diferença)
+    s = cliente.post("/api/canais/danilo/faturamento", json={"valor": 400, "data": "2026-12-14"}).json()
+    assert s["acumulado"] == 1400
+    assert cliente.post("/api/canais/danilo/faturamento", json={"valor": -5}).status_code == 400
+    assert cliente.post("/api/canais/danilo/faturamento", json={"valor": 10, "data": "14/12"}).status_code == 400
+
+
+def test_salvar_configuracoes_nao_desfaz_a_serie(cliente):
+    cliente.put("/api/canais/danilo/serie", json={"ligado": True, "texto": "EP {n}", "tipo": "episodio"})
+    velha = cliente.get("/api/config").json()
+    velha["canais"] = [{"id": "danilo", "nome": "Danilo"}]           # cópia antiga que a tela tinha
+    velha["hashtags"] = "#novas"
+    assert cliente.put("/api/config", json=velha).status_code == 200
+    cfg = config.carregar()
+    assert cfg["hashtags"] == "#novas"
+    assert cfg["canais"][0]["selo_serie"]["texto"] == "EP {n}"
+
+
+def test_texto_do_selo_com_porcentagem():
+    cfg = dict(config.PADRAO, canais=[{"id": "danilo", "nome": "D", "selo_serie": {
+        "ligado": True, "texto": "META {pct} · R$ {acumulado}", "acumulado": 8400, "valor_total": 30000}}])
+    assert renderizar.texto_serie(cfg, "danilo") == "META 28% · R$ 8.400"
+
+
+def test_ocultar_liberado_sai_da_lista():
+    c = {"ocultar": [{"video": "V1", "inicio": 10.0, "fim": 11.0, "acao": "bipar", "motivo": "endereço", "texto": "Rua X"},
+                     {"video": "V1", "inicio": 20.0, "fim": 20.4, "acao": "mascarar", "motivo": "baixa_confianca", "texto": "Comfortt"}],
+         "ocultar_liberado": [{"video": "V1", "inicio": 10.2, "acao": "bipar"}, "lixo", {"video": "V2", "inicio": 20.0, "acao": "mascarar"}]}
+    servidor._aplicar_liberados(c)
+    assert [x["texto"] for x in c["ocultar"]] == ["Comfortt"]
