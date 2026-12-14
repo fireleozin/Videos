@@ -1267,7 +1267,7 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
                 out.append((round(P[i][0] - 0.02, 2), round(P[i + 1][0] - 0.05, 2), "gagueira", str(P[i][2])))
             i += 1
     for k, w in enumerate(P):
-        nw = N[k]
+        nw = norm(w[2])                 # aqui sem acento: "é…" é muleta
         if nw not in MULETAS:
             continue
         txt = str(w[2]).rstrip()

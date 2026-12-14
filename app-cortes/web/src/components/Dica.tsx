@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { Lightbulb, X } from 'lucide-react'
 import { cx } from '../lib/formato'
-import { useGuardado, useNovo } from '../lib/guardado'
+import { useGuardado } from '../lib/guardado'
 
 /** Dica curta com "Entendi" (no máximo uma por tela). Some para sempre neste navegador depois do "Entendi". */
 export function Dica({ id, titulo, children, className }: { id: string; titulo?: string; children: ReactNode; className?: string }) {
@@ -22,9 +22,8 @@ export function Dica({ id, titulo, children, className }: { id: string; titulo?:
   )
 }
 
-/** Selo "Novo" ao lado de algo da 1.4.0: some no primeiro uso (chame `usar` do useNovo) ou em 7 dias. */
-export function SeloNovo({ id, className }: { id: string; className?: string }) {
-  const { mostrar } = useNovo(id)
+/** Selo "Novo" ao lado de algo da 1.4.0. Quem usa controla com useNovo(id): some no primeiro uso ou em 7 dias. */
+export function SeloNovo({ mostrar, className }: { mostrar: boolean; className?: string }) {
   if (!mostrar) return null
   return (
     <span className={cx('inline-flex h-[18px] items-center rounded-full bg-info/15 px-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-info', className)}>
