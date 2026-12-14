@@ -208,7 +208,7 @@ function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: strin
   const sombra = `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)`
   switch (estilo) {
     case 'etiqueta':
-      return <div style={{ ...base, transform: 'rotate(-3deg)', fontSize: f * 0.95, color: '#05301A', background: '#2BE07A',
+      return <div style={{ ...base, transform: 'rotate(3deg)', fontSize: f * 0.95, color: '#05301A', background: '#2BE07A',
         padding: `${6 * k}px ${26 * k}px`, borderRadius: 999, boxShadow: sombra }}>+ R$ 300</div>
     case 'card':
       return (
@@ -219,27 +219,27 @@ function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: strin
         </div>
       )
     case 'neon':
-      return <div style={{ ...base, fontSize: f * 1.1, color: '#EFFFF4', WebkitTextStroke: `${3 * k}px #13A851`,
-        textShadow: `0 0 ${10 * k}px #3BFF8C, 0 0 ${24 * k}px #3BFF8C, 0 0 ${44 * k}px #3BFF8C` }}>R$ 300</div>
+      return <div style={{ ...base, fontSize: f * 1.5, color: '#EFFFF4', WebkitTextStroke: `${1.5 * k}px #13A851`, paintOrder: 'stroke fill',
+        textShadow: `0 0 ${6 * k}px #3BFF8C, 0 0 ${16 * k}px #3BFF8C, 0 0 ${30 * k}px #3BFF8C, 0 0 ${52 * k}px rgba(59,255,140,.8)` }}>R$ 300</div>
     case 'adesivo':
-      return <div style={{ ...base, transform: 'rotate(-6deg)', fontSize: f, color: '#000', background: '#FFC72C',
+      return <div style={{ ...base, transform: 'rotate(6deg)', fontSize: f, color: '#000', background: '#FFC72C',
         border: `${4 * k}px solid #000`, padding: `${4 * k}px ${20 * k}px`, borderRadius: 18 * k, boxShadow: `${6 * k}px ${8 * k}px 0 #000` }}>R$ 300!</div>
     case 'balao':
       return (
         <div style={{ ...base, fontSize: f * 0.95, color: '#141414', background: '#fff', padding: `${8 * k}px ${26 * k}px`, borderRadius: 26 * k, boxShadow: sombra }}>
           R$ 300
-          <span style={{ position: 'absolute', left: '22%', bottom: -16 * k, width: 0, height: 0, borderLeft: `${14 * k}px solid transparent`,
-            borderRight: `${14 * k}px solid transparent`, borderTop: `${18 * k}px solid #fff` }} />
+          <span style={{ position: 'absolute', left: '18%', bottom: -16 * k, width: 0, height: 0, borderLeft: `${22 * k}px solid transparent`,
+            borderRight: `${2 * k}px solid transparent`, borderTop: `${18 * k}px solid #fff` }} />
         </div>
       )
     case 'contorno':
-      return <div style={{ ...base, transform: 'rotate(-3deg)', fontSize: f * 1.35, color: '#fff', WebkitTextStroke: `${6 * k}px #000`,
+      return <div style={{ ...base, transform: 'rotate(3deg)', fontSize: f * 1.35, color: '#fff', WebkitTextStroke: `${6 * k}px #000`,
         paintOrder: 'stroke fill', textShadow: `${3 * k}px ${3 * k}px 0 #000` }}>R$ 300</div>
     case 'vidro':
       return <div style={{ ...base, fontSize: f * 0.85, color: '#fff', background: 'rgba(16,16,16,.72)', border: `${2 * k}px solid rgba(255,255,255,.25)`,
         padding: `${8 * k}px ${28 * k}px`, borderRadius: 999, backdropFilter: 'blur(6px)' }}>R$ 300</div>
     default:   // clássico
-      return <div style={{ ...base, transform: 'rotate(-6deg)', fontSize: f, color: '#0b2a12', background: '#5CF08B',
+      return <div style={{ ...base, transform: 'rotate(4deg)', fontSize: f, color: '#0b2a12', background: '#5CF08B',
         padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: sombra }}>R$ 300!</div>
   }
 }
