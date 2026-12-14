@@ -69,9 +69,27 @@ def achar_dinheiro(palavras: list, janela: int = 3, espaco: float = 4.0) -> list
 # ---------- outros números falados (pop-ups além do dinheiro) ----------
 _UNIDADES = [
     (re.compile(r"^(quil[oô]metros?|km|kms)[,.!?;:]*$", re.I), "km", "DISTÂNCIA"),
-    (re.compile(r"^(horas?|hrs?|h)[,.!?;:]*$", re.I), "h", "TEMPO NA RUA"),
+    (re.compile(r"^(horas?|hrs?|h)[,.!?;:]*$", re.I), "h", "HORAS"),     # rótulo pelo contexto: _rotulo_horas
     (re.compile(r"^(corridas?|viagens?)[,.!?;:]*$", re.I), "corridas", "CORRIDAS"),
 ]
+
+
+# "11 horas e 27 reais/corridas/km": o número depois do "e" não é minuto
+_NAO_MINUTO = {"reais", "real", "conto", "contos", "corridas", "corrida", "viagens", "viagem", "km", "quilometros",
+               "quilometro", "mil", "pila", "pilas"}
+
+
+def _rotulo_horas(pal: list, i: int) -> str:
+    """Rótulo do card de horas pelo que ele falou perto (6 palavras antes e depois). Sem contexto claro, o
+    genérico "HORAS" (um rótulo fixo "TEMPO NA RUA" contradizia "11h27 de carro ligado")."""
+    perto = " ".join(_norm(x[2]) for x in pal[max(i - 6, 0):i + 8])
+    if "narua" in perto.replace(" ", "") or " rua" in f" {perto}":
+        return "TEMPO NA RUA"
+    if "ligado" in perto:
+        return "CARRO LIGADO"
+    if any(k in perto for k in ("rodando", "rodei", "rodar", "trabalh", "dirigind", "online")):
+        return "TEMPO RODANDO"
+    return "HORAS"
 
 
 def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
@@ -90,6 +108,13 @@ def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
                 if (un == "h" and not 1 <= n <= 24) or (un == "corridas" and not 2 <= n <= 80) or (un == "km" and n < 2):
                     break
                 txt = f"{m.group(1)}{',' + m.group(2) if m.group(2) else ''} {un}"
+                if un == "h":
+                    # "11 horas e 27 (minutos)" -> "11h27": o valor inteiro, como ele falou
+                    seg = [_norm(x[2]) for x in pal[i + 2:i + 5]]
+                    if (not m.group(2) and len(seg) >= 2 and seg[0] == "e" and re.fullmatch(r"\d{1,2}", seg[1])
+                            and int(seg[1]) < 60 and (len(seg) < 3 or seg[2] not in _NAO_MINUTO)):
+                        txt = f"{m.group(1)}h{int(seg[1]):02d}"
+                    rot = _rotulo_horas(pal, i)
                 achados.append((a, txt, rot))
                 break
     out = []

@@ -32,12 +32,20 @@ HWACCEL = midia.HWACCEL
 # sozinho (cena sem rosto): a imagem ocupa ~57% da altura em vez de ~38% (antes sobrava fundo demais)
 AMP_CINEMA_MANUAL = 1.2
 AMP_CINEMA_AUTO = 1.8
+# recorte que segue o rosto: altura em fração da fonte e onde ficam os olhos no quadro final. Com o rosto baixo
+# (câmera alta, olhos abaixo de 45% da altura) o recorte normal não tem folga para subir o rosto e a legenda
+# (68%) cai em cima dos óculos: recorta 85% da altura (zoom ~1,05x; 4K ainda dá ~1033 px de largura)
+ALT_ROSTO, ALT_ROSTO_BAIXO = 1 / 1.12, 0.85
+TAM_ROSTO = 0.06          # rosto "de verdade" (largura em fração do quadro): o mesmo limiar no auto e nos pedaços
+OLHOS_Y, OLHOS_Y_BAIXO = 0.40, 0.39
 # recorte vertical que segue o rosto só vale a pena se a fonte tiver resolução (4K: ~1084 px de largura)
 LARG_MIN_RECORTE = 900
 # final do corte: respiro depois da última palavra e fade do áudio
-RESPIRO_MIN, RESPIRO_MAX = 0.5, 0.7
-FADE_FINAL = 0.38
-DB_SILENCIO = -35.0
+# fim do corte: a pausa depois da última palavra é procurada de +0,35 a +1,2 s, relativa ao ruído de fundo
+RESPIRO_MIN, RESPIRO_MAX = 0.35, 1.2
+PAUSA_DB = 3.0            # pausa = até 3 dB acima do fundo (p10 do volume ao redor)
+VOLTA_DB = 6.0            # som que volta acima de fundo + 6 dB logo depois = ainda tem fala/risada
+FADE_FINAL = 0.2          # fade do áudio no fim do vídeo (depois da limpeza de voz e da música)
 
 
 def slug(texto: str) -> str:
@@ -46,11 +54,12 @@ def slug(texto: str) -> str:
 
 
 # ---------- enquadramento ----------
-def _dims(modo: str, inf: midia.InfoVideo) -> tuple:
-    """(largura, altura) do recorte em pixels da fonte."""
+def _dims(modo: str, inf: midia.InfoVideo, alt: float | None = None) -> tuple:
+    """(largura, altura) do recorte em pixels da fonte. alt: altura do recorte "rosto" em fração da altura da
+    fonte (padrão 1/1,12; rosto baixo no quadro: 0,85, ver _alt_rosto)."""
     ih = inf.altura - inf.altura % 2
     if modo == "rosto":   # recorte 9:16 um pouco menor que a altura total: dá espaço para posicionar os olhos
-        hc = int(ih / 1.12) // 2 * 2
+        hc = int(ih * (alt or ALT_ROSTO)) // 2 * 2
         return min(inf.largura, int(hc * 9 / 16) // 2 * 2), hc
     if modo == "duplo":   # cada metade é 9:8
         return min(inf.largura, int(ih * 9 / 8) // 2 * 2), ih
@@ -81,7 +90,7 @@ def _geo_cinema(ow: int, oh: int, inf: midia.InfoVideo, amp: float = AMP_CINEMA_
 
 
 def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: str, cmd_b: str,
-                   y_a: int, y_b: int, amp: float = AMP_CINEMA_MANUAL) -> str:
+                   y_a: int, y_b: int, amp: float = AMP_CINEMA_MANUAL, alt: float | None = None) -> str:
     """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]. amp: largura da imagem no layout cinema."""
     if modo == "cinema" and oh > ow and not inf.vertical:
         # horizontal num vídeo vertical: imagem ampliada (amp x a largura) no centro, fundo desfocado
@@ -97,7 +106,7 @@ def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: 
         return (f"[s{i}]split=2[bg{i}][fg{i}];[bg{i}]{_fundo_desfocado(ow, oh)}[bgb{i}];"
                 f"[fg{i}]scale={ow}:{oh}:force_original_aspect_ratio=decrease:flags=lanczos[fgs{i}];"
                 f"[bgb{i}][fgs{i}]overlay=(W-w)/2:(H-h)/2[lay{i}]")
-    cw, ch = _dims(modo, inf)
+    cw, ch = _dims(modo, inf, alt)
     if modo == "rosto":
         return (f"[s{i}]sendcmd=f={cmd_a},crop@ca{i}=w={cw}:h={ch}:x={(inf.largura - cw) // 2}:y={y_a},"
                 f"{_escala(ow, oh, cw, ch)}[lay{i}]")
@@ -121,7 +130,7 @@ def _preferir_recorte(inf: midia.InfoVideo, amostras: list, frac_min: float = 0.
     cw, _ = _dims("rosto", inf)
     if cw < LARG_MIN_RECORTE:          # 1080p/2.7K: o recorte sairia ampliado (borrado); fica o cinema
         return None
-    limpas = rostos.Amostras((t, [f for f in fs if f[2] >= 0.04]) for t, fs in amostras)
+    limpas = rostos.Amostras((t, [f for f in fs if f[2] >= TAM_ROSTO]) for t, fs in amostras)
     limpas.luma = getattr(amostras, "luma", [])
     com = [bool(fs) for _, fs in limpas]
     maior, seq = 0, 0
@@ -134,57 +143,69 @@ def _preferir_recorte(inf: midia.InfoVideo, amostras: list, frac_min: float = 0.
 
 
 def _fim_com_respiro(palavras: list, a: float, b: float, db, dur_arq: float, vad: list | None = None):
-    """Fim do corte (tempo do vídeo original): 0,5 a 0,7 s depois do fim da última palavra, no primeiro ponto
-    abaixo de -35 dB dessa janela (ou no mais baixo dela). Se logo depois da fala vier som alto (risada,
-    reação), espera ele baixar (até 2,5 s depois da fala). Nunca passa do arquivo nem entra na próxima fala.
-    None se o trecho não termina em fala (cena de estrada: fica como está)."""
+    """Fim do corte (tempo do vídeo original), nos dois sentidos (pode alongar ou encurtar o trecho):
+    procura de 0,35 a 1,2 s depois do fim da última palavra (sempre antes da próxima fala - 0,08 s e do fim do
+    arquivo) a primeira PAUSA de verdade: mínimo local até 3 dB acima do ruído de fundo, sem som alto (fala,
+    risada) nos 0,2 s seguintes. Tudo relativo ao fundo: no carro o ruído fica em ~-18 dB e nunca chega a -35.
+    Sem pausa na janela: o ponto mais baixo dela (ou o fim planejado, se ele vai além e o som continua alto,
+    ex.: risada comprida). None se o trecho não termina em fala (cena de estrada: fica como está)."""
     ws = [w for w in palavras if a <= float(w[0]) < b]
     if not ws:
         return None
     ult = ws[-1]
     fim_fala = min(float(ult[1]), float(ult[0]) + max(0.6, 0.09 * len(str(ult[2])) + 0.2))
-    # o Whisper marca o fim um pouco cedo: se o VAD ainda ouve voz logo depois, o fim real é o do VAD
-    for v0, v1 in vad or []:
-        if v0 <= fim_fala < v1 and v1 - fim_fala <= 0.5:
-            fim_fala = v1
     if b - fim_fala > 3.0:              # o trecho continua bem depois da fala (de propósito): não mexe
         return None
     prox = min((float(w[0]) for w in palavras if float(w[0]) > float(ult[0]) + 1e-3), default=None)
     limite = min(dur_arq, prox - 0.08 if prox is not None else dur_arq)
+    lo, hi = fim_fala + RESPIRO_MIN, min(fim_fala + RESPIRO_MAX, limite)
+    if hi <= lo:                        # a próxima fala vem colada: termina logo antes dela
+        return round(max(min(limite, dur_arq), fim_fala + 0.05), 3)
     if db is None or not len(db):
-        return max(min(fim_fala + (RESPIRO_MIN + RESPIRO_MAX) / 2, limite), min(b, limite))
+        return round(min(fim_fala + 0.6, hi), 3)
     P = pausas.PASSO
 
     def nivel(t):
         return float(db[min(max(int(t / P), 0), len(db) - 1)])
 
     janela = db[max(int((fim_fala - 8) / P), 0): int((fim_fala + 3) / P) + 1]
-    piso = float(np.percentile(janela, 10)) if len(janela) else DB_SILENCIO
-    alto = max(DB_SILENCIO, piso + 10)          # bem acima do ruído do carro: risada/reação
-    lo, hi = fim_fala + RESPIRO_MIN, fim_fala + RESPIRO_MAX
-    if nivel(fim_fala + 0.25) >= alto or nivel(lo) >= alto:
-        t = lo
-        while t < fim_fala + 2.5 and t < limite and nivel(t) >= alto:
-            t += P
-        lo, hi = max(lo, t + 0.15), max(hi, t + 0.35)     # um respiro depois da risada também
-    cands = [lo + k * P for k in range(int(round((hi - lo) / P)) + 1)]
-    cands = [c for c in cands if c <= limite] or [min(lo, limite)]
-    quietos = [c for c in cands if nivel(c) < DB_SILENCIO]
-    fim = quietos[0] if quietos else min(cands, key=nivel)
-    return round(min(max(min(fim, limite), fim_fala + 0.05), dur_arq), 3)
+    fundo = float(np.percentile(janela, 10)) if len(janela) else float(np.percentile(db, 10))
+    pausa, alto = fundo + PAUSA_DB, fundo + VOLTA_DB
+    t0 = int(np.ceil(lo / P - 1e-6))
+    pontos = [k * P for k in range(t0, int(hi / P) + 1)]
+    for t in pontos:
+        v = nivel(t)
+        if v > pausa or v > nivel(t - P) or v > nivel(t + P):
+            continue
+        seguinte = [nivel(t + k * P) for k in range(1, 5)]          # 0,2 s depois
+        if max(seguinte) < alto:
+            return round(min(t + P / 2, hi), 3)
+    if b > hi and nivel(hi) >= alto:     # som alto até o fim da janela (risada longa): fica o fim planejado
+        return None
+    if not pontos or min(nivel(t) for t in pontos) >= alto:   # risada a janela inteira: vai até o fim dela
+        return round(hi, 3)
+    t = min(pontos, key=nivel)
+    return round(min(t + P / 2, hi), 3)
 
 
-def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d) -> tuple:
+def _alt_rosto(amostras: list) -> float:
+    """Altura do recorte "rosto": 85% da fonte quando os olhos ficam baixos no quadro (mediana > 45%)."""
+    cy = rostos.altura_olhos(amostras) if amostras else None
+    return ALT_ROSTO_BAIXO if cy is not None and cy > 0.45 else ALT_ROSTO
+
+
+def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d, alt: float | None = None) -> tuple:
     """Grava os comandos de movimento do recorte; devolve (arq_a, arq_b, y_a, y_b)."""
     cmd_a, cmd_b = f"cmd_a{i}.txt", f"cmd_b{i}.txt"
-    cw, ch = _dims(modo, inf)
+    cw, ch = _dims(modo, inf, alt)
     folga = inf.altura - inf.altura % 2 - ch
+    olhos = OLHOS_Y_BAIXO if alt and alt < ALT_ROSTO else OLHOS_Y
 
     def y_para(lado):
         cy = rostos.altura_olhos(amostras, lado)
         if cy is None or folga <= 0:
             return folga // 2 // 2 * 2
-        return int(min(max(cy * inf.altura - 0.40 * ch, 0), folga)) // 2 * 2
+        return int(min(max(cy * inf.altura - olhos * ch, 0), folga)) // 2 * 2
 
     y_a = y_b = 0
     if modo == "rosto":
@@ -313,10 +334,14 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             filtros.append(f"[{i}:v]fps={fps},setpts=PTS-STARTPTS[s{i}]")
         rot_layout = {}
         amp_cin = t.get("amp_cinema", AMP_CINEMA_MANUAL)
-        if fechados or not abertos:
-            filtros.append(_filtro_layout(i, t["modo"] if fechados else "cinema", inf, ow, oh,
-                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"], amp_cin))
-            rot_layout[False if fechados else True] = f"lay{i}"
+        # sempre um layout: trecho só com pedaços "abertos" (sem rosto) vai inteiro para o cinema
+        if fechados:
+            filtros.append(_filtro_layout(i, t["modo"], inf, ow, oh,
+                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"], amp_cin, t.get("alt_rosto")))
+            rot_layout[False] = f"lay{i}"
+        else:
+            filtros.append(_filtro_layout(i, "cinema", inf, ow, oh, "", "", 0, 0, amp_cin))
+            rot_layout[True] = f"lay{i}"
         if abertos and fechados:
             filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0, amp_cin))
             rot_layout[True] = f"lay{i}c"
@@ -357,7 +382,7 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                                          "-i", t.get("src_orig", t["src"])]))
                     filtros.append(f"[{{ENTRADA_{rot}}}:v]fps={fps},setpts=PTS-STARTPTS,trim=end_frame=1[s{rot}]")
                     if t["modo"] == "rosto" and not t.get("desfocado") and t.get("x_inicial") is not None:
-                        cw, ch = _dims("rosto", inf)
+                        cw, ch = _dims("rosto", inf, t.get("alt_rosto"))
                         filtros.append(f"[s{rot}]crop={cw}:{ch}:{t['x_inicial']}:{t['y_a']},"
                                        f"{_escala(ow, oh, cw, ch)}[lay{rot}]")
                     else:
@@ -421,9 +446,10 @@ def _sem_hwaccel(args: list) -> list:
     return out
 
 
-def _pedacos(rel: list, amostras: list, tam_min: float = 0.06, dur_min: float = 1.5) -> list:
+def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: float = 1.5) -> list:
     """Divide os intervalos mantidos onde a câmera fica sem rosto por 1,5 s ou mais (Danilo mostrando o celular,
     o painel, a estrada): nesses pedaços o enquadramento abre e mostra a imagem toda em vez de recortar no vazio."""
+    tam_min = TAM_ROSTO if tam_min is None else tam_min
     sem_rosto = []
     if amostras:
         ini = None
@@ -615,8 +641,14 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
             amostras = rostos.amostrar(info["src_orig"], a0, a0 + 1.2, info["inf_orig"])
         except Exception:
             amostras = []
+    return _rostos_finais(info, amostras, tr, ow, oh)
+
+
+def _rostos_finais(info: dict, amostras: list, tr: float, ow: int, oh: int) -> list:
+    """Converte rostos das amostras (normalizados na fonte) para o quadro final do trecho no instante tr
+    (relativo ao trecho original): [(cx, cy, meia_altura)] normalizados."""
     inf, modo = info["inf"], info["modo"]
-    cw, ch = _dims(modo, inf)
+    cw, ch = _dims(modo, inf, info.get("alt_rosto"))
     x_crop = (inf.largura - cw) / 2
     if modo == "rosto" and info.get("amostras"):   # onde o recorte (que segue o rosto) está nesse momento
         try:
@@ -642,6 +674,32 @@ def _rostos_popup(info: dict, r_final: float, ow: int, oh: int) -> list:
             else:
                 out.append((cx, cy, 0.625 * tam * ow / oh))
     return out
+
+
+def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -> list:
+    """Rostos no vídeo final ao longo do tempo, só das amostras que já existem (sem nova análise):
+    [(tempo_final, [(cx, cy, meia_altura)])]. Serve para a legenda desviar dos olhos."""
+    out = []
+    for info in info_trechos:
+        am = info.get("amostras") or []
+        if not am or info.get("modo") not in ("rosto", "duplo"):
+            continue
+        ultimo = -1.0
+        for t, fs in am:
+            if t - ultimo < passo - 1e-6:
+                continue
+            r = pausas.mapear(t, info["ints"])
+            if r is None:
+                continue
+            # pedaço "aberto" (sem rosto, layout cinema): os rostos não estão onde o recorte diria
+            if any(p0 <= t < p1 and aberto for p0, p1, aberto, *_ in info.get("pedacos", [])):
+                continue
+            ultimo = t
+            try:
+                out.append((info["offset"] + r, _rostos_finais(info, [(t, fs)], t, ow, oh)))
+            except Exception:
+                continue
+    return sorted(out, key=lambda x: x[0])
 
 
 def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> tuple:
@@ -779,20 +837,22 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             continue
         palavras_vid = transcricoes.get(vid, {}).get("palavras", [])
 
-        # 0) final do corte: respiro de 0,5-0,7 s depois da última palavra, terminando num ponto baixo do som
-        # (sem cortar a risada no meio), sem pegar o começo da próxima fala nem passar do fim do arquivo
+        # 0) final do corte: termina na primeira pausa de verdade depois da última palavra (de +0,35 a +1,2 s,
+        # relativa ao ruído do carro), sem cortar a risada no meio, sem pegar a próxima fala nem passar do arquivo.
+        # Vale nos dois sentidos: alonga ou encurta o fim planejado
         fim_respiro = None
         if i == len(trechos) - 1 and palavras_vid:
             try:
                 if inf.tem_audio and vid not in energias:
                     energias[vid] = pausas.energia(src)
-                fim_respiro = _fim_com_respiro(palavras_vid, a, b, energias.get(vid), inf.duracao or b,
-                                               pausas.fala_vad(src) if inf.tem_audio else [])
+                fim_respiro = _fim_com_respiro(palavras_vid, a, b, energias.get(vid), inf.duracao or b)
             except Exception:
                 fim_respiro = None
-            if fim_respiro is not None and fim_respiro > b:
+            if fim_respiro is not None and fim_respiro - a >= 0.5:
                 b = fim_respiro
                 d = b - a
+            else:
+                fim_respiro = None
 
         # 1) enquadramento
         modo_pedido = corte.get("modo") or "auto"
@@ -824,7 +884,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                      vad=pausas.fala_vad(src) if inf.tem_audio else None)
             # o corte de pausas tira o silêncio depois da última fala: o respiro do final volta
             if fim_respiro is not None and ints and ints[-1][1] < fim_respiro <= ints[-1][1] + 1.5:
-                ints[-1] = (ints[-1][0], min(fim_respiro, b))
+                ints[-1] = (ints[-1][0], fim_respiro)
         # na grade de quadros: cada pedaço vira um número inteiro de quadros, então o tempo planejado (legenda,
         # emojis, pop-ups) é exatamente o do vídeo montado (sem isso, ~5 ms de desvio a cada emenda se acumulam)
         q = lambda v: round(v * fps) / fps   # noqa: E731
@@ -883,9 +943,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             src_uso, a_uso, inf_uso = str(tmp), 0.0, midia.info(str(tmp))
             inf_uso.tem_audio = inf.tem_audio and inf_uso.tem_audio
 
-        cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d)
+        alt_rosto = _alt_rosto(amostras) if modo == "rosto" else None
+        cmd_a, cmd_b, y_a, y_b = _comandos_enquadramento(pasta_trabalho, i, modo, inf_uso, amostras, d, alt_rosto)
         pedacos = [(q(x), q(y), ab, seca) for x, y, ab, seca in _pedacos(rel, amostras if modo in ("rosto", "duplo") else [])]
         pedacos = [p for p in pedacos if p[1] - p[0] > 0.02] or [(rel[0][0], rel[-1][1], False, True)]
+        if modo in ("rosto", "duplo") and all(p[2] for p in pedacos):   # ninguém no trecho todo: cinema
+            modo = modos_usados[-1] = "cinema"
+            alt_rosto = None
+            pedacos = [(x, y, False, seca) for x, y, _, seca in pedacos]
         pedacos = _congelar(pedacos, congelar)
         abs_ints = [(x + a, y + a) for x, y in rel]
 
@@ -906,7 +971,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     # o que a cena anterior fala na cauda fica por baixo da transição: sai da legenda
                     palavras[:] = [w for w in palavras if not (w[3] == ant["idx"] and w[0] >= offset - 0.05)]
         info_trechos.append({"src": src_uso, "a": a_uso, "d": d, "ints": rel, "pedacos": pedacos, "modo": modo,
-                             "inf": inf_uso, "amp_cinema": amp_cinema,
+                             "inf": inf_uso, "amp_cinema": amp_cinema, "alt_rosto": alt_rosto,
                              "cmd_a": cmd_a, "cmd_b": cmd_b, "y_a": y_a, "y_b": y_b,
                              "video": vid, "orig_a": a, "orig_b": b, "idx": i, "trans": trans, "offset": offset,
                              "capitulo": t.get("capitulo") or "", "amostras": amostras,
@@ -1072,7 +1137,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
                                        mostrar_legendas=corte.get("legendas", True),
                                        fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
-                                       outras_vozes=outras_final,
+                                       outras_vozes=outras_final, rostos_tempo=_rostos_no_tempo(info_trechos, ow, oh),
                                        comentarios=_comentarios_com_rostos(corte, info_trechos, inicios, total, popups,
                                                                            ow, oh, ap)
                                        if memes.get("comentarios", True) else []) or []
@@ -1115,11 +1180,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         final_total = T + D
         vmap, amap = "[vout]", "[aout]"
     else:
-        # final sem "clique": o áudio some suave nos últimos ~0,38 s (o corte termina 0,5-0,7 s depois da última
-        # palavra, num ponto baixo do som: a fade nunca come a palavra nem corta a risada no meio)
+        # final sem "clique": o áudio some suave nos últimos 0,2 s (o corte termina numa pausa depois da última
+        # palavra/risada; a fade é repetida no fim de tudo, depois da música e da limpeza de voz)
         fade_fim = min(FADE_FINAL, max(total / 4, 0.05))
         filtros.append(f"[anorm]afade=t=out:st={max(total - fade_fim, 0):.3f}:d={fade_fim:.3f}[afimsuave]")
         vmap, amap = "[vleg]", "[afimsuave]"
+    fade_final = None if usar_tela else total
 
     # ---------- efeitos sonoros e música (entram por cima da voz já limpa) ----------
     mist = efeitos.Mistura(final_total)
@@ -1139,6 +1205,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         filtros.append(mist.filtro(amap, n_ent, "amixf"))
         n_ent += len(mist.entradas()) // 2 - (1 if mist.musica else 0)
         amap = "[amixf]"
+        if fade_final:      # a música/efeito por cima também some junto no fim
+            fd = min(FADE_FINAL, max(total / 4, 0.05))
+            filtros.append(f"[amixf]afade=t=out:st={max(total - fd, 0):.3f}:d={fd:.3f}[amixff]")
+            amap = "[amixff]"
 
     (pasta_trabalho / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
     saida.parent.mkdir(parents=True, exist_ok=True)
@@ -1154,11 +1224,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         prog(0.9, "Limpando o barulho do carro no áudio")
         limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)
         if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho),
-                            manter_desde=total if usar_tela else None, mistura=None if mist.vazia() else mist):
+                            manter_desde=total if usar_tela else None, mistura=None if mist.vazia() else mist,
+                            fade_fim=fade_final):
             temp_saida.unlink(missing_ok=True)
             limpo.replace(temp_saida)
         elif not mist.vazia():   # a limpeza falhou: os efeitos entram mesmo assim, numa passada só de áudio
-            if midia.misturar_audio(str(temp_saida), str(limpo), mist):
+            if midia.misturar_audio(str(temp_saida), str(limpo), mist, fade_fim=fade_final):
                 temp_saida.unlink(missing_ok=True)
                 limpo.replace(temp_saida)
     saida = _trocar_arquivo(temp_saida, saida)

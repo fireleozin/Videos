@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { AlertTriangle, Check, ImagePlus, Loader2, RotateCcw, Save, Undo2 } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { AlertTriangle, Check, ImagePlus, Loader2, Pencil, RotateCcw } from 'lucide-react'
 import { api } from '../api/client'
 import type { Aparencia, Enquadramento } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { PreviaCelular } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao } from '../components/ui'
+import { useApp } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
@@ -20,24 +21,18 @@ const ESTILOS_POPUP: [string, string][] = [
   ['adesivo', 'Adesivo'], ['balao', 'Balão'], ['contorno', 'Contorno'], ['vidro', 'Vidro'],
 ]
 
-/** Opção com o estado escrito ao lado da chave ("Ligado"/"Desligado"), para quem não reconhece a chave pela cor. */
-function OpcaoComEstado({ rotulo, descricao, ligado, mudar }: { rotulo: string; descricao: ReactNode; ligado: boolean; mudar: (v: boolean) => void }) {
-  return (
-    <div className="flex items-start justify-between gap-4 py-2">
-      <div className="min-w-0">
-        <div className="text-[14px] text-texto">{rotulo}</div>
-        <p className="mt-0.5 max-w-[60ch] text-[12px] leading-[18px] text-texto3">{descricao}</p>
-      </div>
-      <span className="shrink-0 pt-0.5">
-        <Interruptor ligado={ligado} mudar={mudar} ariaLabel={rotulo} estados={{ ligado: 'Ligado', desligado: 'Desligado' }} />
-      </span>
-    </div>
-  )
-}
+const ABAS_ESTILO: { id: Aba; nome: string }[] = [
+  { id: 'titulo', nome: 'Título' }, { id: 'legenda', nome: 'Legenda' },
+  { id: 'identidade', nome: 'Identidade' }, { id: 'extras', nome: 'Memes e extras' },
+]
+
+/** Nome e @ ainda são os provisórios do app ("SEU CANAL", "@seucanal"). */
+const ehProvisorio = (nome?: string, arroba?: string) => !nome?.trim() || /^seu canal$/i.test(nome.trim()) || !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
 
 export default function AparenciaPagina() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Estilo dos vídeos' }])
   const toast = useToast()
+  const { config } = useApp()
   const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(api.aparencia)
   const { dados: estilos } = useDados(api.estilos)
   const [a, setA] = useState<Aparencia | null>(null)
@@ -50,8 +45,13 @@ export default function AparenciaPagina() {
   useEffect(() => { if (salva && !a) setA(structuredClone(salva)) }, [salva, a])
   const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
-  const provisoria = !!a && ((a.identidade.mostrar && (/^seu canal$/i.test(a.identidade.nome.trim()) || /^@seucanal$/i.test(a.identidade.arroba.trim())))
-    || (a.marca_dagua.mostrar && /^seu canal$/i.test(a.marca_dagua.texto.trim())))
+  // nome e @ vêm só de Configurações › Canal (um lugar só); a aparência guarda a foto e a chave de mostrar
+  const nomeCanal = config?.nome_canal ?? a?.identidade.nome ?? ''
+  const arrobaCanal = config?.arroba ?? a?.identidade.arroba ?? ''
+  const identidadeProvisoria = ehProvisorio(nomeCanal, arrobaCanal)
+  const marcaProvisoria = !!a && a.marca_dagua.mostrar && /^seu canal$/i.test(a.marca_dagua.texto.trim())
+  /** o que a prévia mostra: o nome definido; com o provisório, a prévia não mostra a identidade como se fosse a final */
+  const previa = a && { ...a, identidade: { ...a.identidade, nome: nomeCanal, arroba: arrobaCanal, mostrar: a.identidade.mostrar && !identidadeProvisoria } }
   // Celular da prévia cabe na altura da janela (em 1280×800 o de 290 px cortava embaixo).
   const [alturaJanela, setAlturaJanela] = useState(() => window.innerHeight)
   useEffect(() => {
@@ -66,7 +66,8 @@ export default function AparenciaPagina() {
     if (!a) return
     setSalvando(true)
     try {
-      await api.salvarAparencia(a)
+      // nome e @ vazios: o app usa os de Configurações › Canal (assim não ficam duas versões)
+      await api.salvarAparencia({ ...a, identidade: { ...a.identidade, nome: '', arroba: '' } })
       setSalva(structuredClone(a))
       toast.ok('Estilo salvo. Vale para os próximos cortes e prévias.')
     } catch (e) {
@@ -93,11 +94,7 @@ export default function AparenciaPagina() {
 
   return (
     <Pagina larga titulo="Estilo dos vídeos" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
-      acoes={<>
-        <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => salva && setA(structuredClone(salva))}>Desfazer</Botao>
-        <Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>
-        <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={salvar}>Salvar ajustes</Botao>
-      </>}>
+      acoes={<Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>}>
       <div className="grid grid-cols-[minmax(0,1fr)_400px] gap-6">
         <div className="min-w-0 space-y-5">
           {/* estilos prontos */}
@@ -111,7 +108,7 @@ export default function AparenciaPagina() {
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     {/* amostra: nunca quebra linha; o ✓ fica fora dela, ao lado do nome */}
-                    <div className="flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-[#0b0c12] px-1">
+                    <div aria-hidden className="flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-[#0b0c12] px-1">
                       <span className="rounded px-1.5 text-[12px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[12px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         É <span style={{ color: e.aparencia.legenda.cor_destaque }}>ISSO</span>
@@ -129,16 +126,14 @@ export default function AparenciaPagina() {
           </Cartao>
 
           {/* controles */}
-          {provisoria && (
+          {marcaProvisoria && (
             <Aviso tipo="alerta" icone={AlertTriangle}>
-              O nome do canal ainda é o provisório. Defina o nome e o @ antes de ligar a identidade no vídeo.
+              A marca d’água ainda diz “SEU CANAL”. Troque o texto em Memes e extras ou desligue a marca d’água.
             </Aviso>
           )}
-          <Cartao className="p-5">
-            <Segmentado valor={aba} mudar={setAba} className="mb-5" opcoes={[
-              { valor: 'titulo', rotulo: 'Título' }, { valor: 'legenda', rotulo: 'Legenda' },
-              { valor: 'identidade', rotulo: 'Identidade' }, { valor: 'extras', rotulo: 'Memes e extras' },
-            ]} />
+          <Cartao className="overflow-hidden">
+            <Abas rotulo="Partes do estilo" idBase="estilo" className="px-3" abas={ABAS_ESTILO} valor={aba} mudar={setAba} />
+            <div role="tabpanel" id={`estilo-painel-${aba}`} aria-labelledby={`estilo-${aba}`} className="p-5">
 
             {aba === 'titulo' && (
               <div className="grid grid-cols-2 gap-x-8 gap-y-5">
@@ -159,9 +154,10 @@ export default function AparenciaPagina() {
                         <div className="flex flex-wrap items-center gap-1.5">
                           {PALETA_FUNDO.map((c) => (
                             <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set((x) => { x.titulo.fundo.cor = c })}
-                              className={cx('h-6 w-6 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-white' : 'border-transparent')} style={{ background: c }} />
+                              aria-pressed={a.titulo.fundo.cor.toUpperCase() === c}
+                              className={cx('h-8 w-8 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-texto shadow-[0_0_0_2px_rgb(var(--painel))_inset]' : 'border-linha2')} style={{ background: c }} />
                           ))}
-                          <label className="relative h-6 w-6 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
+                          <label className="relative h-8 w-8 cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
                             style={{ background: PALETA_FUNDO.includes(a.titulo.fundo.cor.toUpperCase()) ? undefined : a.titulo.fundo.cor }}>
                             <input type="color" className="absolute inset-0 opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
                             <span className="flex h-full w-full items-center justify-center text-[14px] text-texto3">+</span>
@@ -204,7 +200,7 @@ export default function AparenciaPagina() {
                 <Deslizante rotulo="Posição vertical (do topo)" valor={a.legenda.pos_y_pct} min={40} max={90} mudar={(v) => set((x) => { x.legenda.pos_y_pct = v })} />
                 <Deslizante rotulo="Palavras por vez" sufixo="" valor={a.legenda.max_palavras} min={1} max={6} mudar={(v) => set((x) => { x.legenda.max_palavras = v })} />
                 <div className="col-span-2 border-t border-linha pt-2">
-                  <OpcaoComEstado rotulo="Cor por quem fala (teste)" ligado={a.memes.cor_por_voz ?? false} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
+                  <Interruptor rotulo="Cor por quem fala (teste)" ligado={a.memes.cor_por_voz ?? false} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
                     descricao="Em teste: quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Com barulho do carro ou o Danilo empolgado, pode pintar a fala dele de rosa; confira na prévia antes de usar." />
                 </div>
               </div>
@@ -212,22 +208,33 @@ export default function AparenciaPagina() {
 
             {aba === 'identidade' && (
               <div className="space-y-4">
-                <Interruptor ligado={a.identidade.mostrar} mudar={(v) => set((x) => { x.identidade.mostrar = v })} rotulo="Mostrar a identidade do canal no vídeo" descricao="Foto, nome e @ no canto de baixo. A identidade definitiva ainda vai ser escolhida pelo Danilo." />
-                <div className="flex items-center gap-5">
-                  <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
+                {identidadeProvisoria && (
+                  <Aviso tipo="alerta" icone={AlertTriangle} titulo="O nome do canal ainda é o provisório"
+                    acao={<Link to="/configuracoes?aba=canal#canal" className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3"><Pencil className="h-3.5 w-3.5" />Definir agora</Link>}>
+                    Defina o nome e o @ do Danilo para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
+                  </Aviso>
+                )}
+                <Interruptor ligado={a.identidade.mostrar} mudar={(v) => set((x) => { x.identidade.mostrar = v })}
+                  desativado={identidadeProvisoria && !a.identidade.mostrar}
+                  rotulo="Mostrar a identidade do canal no vídeo" descricao="Foto, nome e @ no canto de baixo." />
+                <div className="flex items-center gap-5 rounded-xl border border-linha p-4">
+                  <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />
-                      : <span className="flex h-full w-full items-center justify-center text-[28px] font-bold text-primario-texto">{(a.identidade.nome || 'S').slice(0, 1)}</span>}
+                      : <span aria-hidden className="flex h-full w-full items-center justify-center text-[24px] font-bold text-primario-texto">{(nomeCanal || 'S').slice(0, 1)}</span>}
                     {enviandoAvatar && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin" /></span>}
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[15px] font-semibold">{nomeCanal || 'Sem nome'}</div>
+                    <div className="truncate text-[13px] text-texto2">{arrobaCanal || 'sem @'}</div>
+                    <Link to="/configuracoes?aba=canal#canal" className="-ml-2 mt-0.5 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel2 hover:underline">
+                      <Pencil className="h-3.5 w-3.5" />Editar nome e @
+                    </Link>
+                  </div>
+                  <div className="shrink-0 text-right">
                     <Botao icone={ImagePlus} onClick={() => inputAvatar.current?.click()} carregando={enviandoAvatar}>Trocar foto</Botao>
-                    <p className="mt-1.5 text-[12px] text-texto3">PNG ou JPG quadrado, de pelo menos 400 × 400.</p>
+                    <p className="mt-1.5 text-[12px] text-texto3">PNG ou JPG quadrado, 400 × 400 ou mais.</p>
                     <input ref={inputAvatar} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) avatar(f); e.target.value = '' }} />
                   </div>
-                </div>
-                <div className="grid grid-cols-2 gap-4">
-                  <div><label className="rotulo" htmlFor="i-nome">Nome</label><input id="i-nome" className="campo" value={a.identidade.nome} onChange={(e) => set((x) => { x.identidade.nome = e.target.value })} /></div>
-                  <div><label className="rotulo" htmlFor="i-arroba">@ nas redes</label><input id="i-arroba" className="campo" value={a.identidade.arroba} onChange={(e) => set((x) => { x.identidade.arroba = e.target.value })} /></div>
                 </div>
               </div>
             )}
@@ -235,7 +242,7 @@ export default function AparenciaPagina() {
             {aba === 'extras' && (
               <div className="space-y-5">
                 <div className="rounded-xl border border-linha px-4 py-2">
-                  <OpcaoComEstado rotulo="Comentários na tela" ligado={a.memes.comentarios ?? true} mudar={(v) => set((x) => { x.memes.comentarios = v })}
+                  <Interruptor rotulo="Comentários na tela" ligado={a.memes.comentarios ?? true} mudar={(v) => set((x) => { x.memes.comentarios = v })}
                     descricao={<>Até 2 frases curtas de “narrador” reagindo ao momento, como “Ele não esperava essa”. Quem escreve é o Claude: no modo Sem IA não aparecem.</>} />
                 </div>
                 <div className="rounded-xl border border-linha p-4">
@@ -274,6 +281,7 @@ export default function AparenciaPagina() {
                 </div>
               </div>
             )}
+            </div>
           </Cartao>
         </div>
 
@@ -281,16 +289,17 @@ export default function AparenciaPagina() {
         <Cartao className="sticky top-6 h-fit p-5">
           <div className="mb-4 flex items-center justify-between">
             <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
-            {mudou && <span className="text-[12px] text-atencao">Não salvo</span>}
+            {mudou && <span className="flex items-center gap-1.5 text-[12px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />Não salvo</span>}
           </div>
           <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-4 w-full" opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
-            <PreviaCelular aparencia={a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular} />
+            <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular} />
           </div>
         </Cartao>
       </div>
+      <BarraSalvar mudou={mudou} salvando={salvando} salvar={salvar} desfazer={() => salva && setA(structuredClone(salva))} rotulo="Salvar estilo" />
     </Pagina>
   )
 }

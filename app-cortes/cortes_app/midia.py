@@ -152,9 +152,10 @@ def deep_filter() -> str | None:
 
 
 def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 20,
-               manter_desde: float | None = None, mistura=None) -> bool:
+               manter_desde: float | None = None, mistura=None, fade_fim: float | None = None) -> bool:
     """Tira o ruído do carro do áudio do vídeo pronto (o vídeo não é recodificado). False se não deu.
-    mistura (efeitos.Mistura): efeitos sonoros e música entram DEPOIS da limpeza (o limpador os apagaria)."""
+    mistura (efeitos.Mistura): efeitos sonoros e música entram DEPOIS da limpeza (o limpador os apagaria).
+    fade_fim (s): duração do vídeo; o áudio some em 0,2 s no fim (o loudnorm daqui desfaz a fade de antes)."""
     import os
     from pathlib import Path
     exe = deep_filter()
@@ -180,6 +181,7 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
             extras = mistura.entradas()
             filtro += ";" + mistura.filtro("[a]", 2, "am")
             rot = "[am]"
+        filtro, rot = _com_fade_fim(filtro, rot, fade_fim)
         rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo)] + extras + ["-filter_complex", filtro,
                "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", saida])
@@ -188,14 +190,22 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
         return False
 
 
-def misturar_audio(video: str, saida: str, mistura) -> bool:
+def _com_fade_fim(filtro: str, rot: str, fade_fim: float | None, dur: float = 0.2) -> tuple:
+    """Acrescenta a fade de saída do áudio (últimos 0,2 s do vídeo) no fim do filtro."""
+    if not fade_fim or fade_fim <= 0:
+        return filtro, rot
+    d = min(dur, max(fade_fim / 4, 0.05))
+    return filtro + f";{rot}afade=t=out:st={max(fade_fim - d, 0):.3f}:d={d:.3f}[afimx]", "[afimx]"
+
+
+def misturar_audio(video: str, saida: str, mistura, fade_fim: float | None = None) -> bool:
     """Põe efeitos sonoros/música no áudio de um vídeo pronto (o vídeo não é recodificado). Usado quando a
     limpeza da voz falha depois de o vídeo já ter sido montado sem eles."""
     import os
     try:
-        filtro = mistura.filtro("[0:a]", 1, "am")
+        filtro, rot = _com_fade_fim(mistura.filtro("[0:a]", 1, "am"), "[am]", fade_fim)
         rodar([FFMPEG, "-v", "error", "-y", "-i", video] + mistura.entradas() + ["-filter_complex", filtro,
-               "-map", "0:v", "-map", "[am]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
+               "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
                "-movflags", "+faststart", saida])
         return os.path.getsize(saida) > 0
     except Exception:

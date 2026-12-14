@@ -62,6 +62,16 @@ async def _so_o_proprio_app(request: Request, call_next):
         tem_corpo = request.headers.get("content-length", "0") not in ("", "0")
         if tem_corpo and tipo not in ("application/json", "multipart/form-data"):
             return JSONResponse(status_code=415, content={"detail": "Formato de pedido não aceito."})
+        if request.method == "POST":
+            # envio de arquivo grande demais: recusa ANTES de ler o corpo (senão o Starlette grava tudo no TEMP).
+            # Sem content-length (envio "chunked"), a rota confere bloco a bloco enquanto recebe.
+            from .memes_api import limite_do_caminho
+            limite = limite_do_caminho(request.url.path)
+            cl = request.headers.get("content-length", "")
+            if limite is not None and cl.isdigit() and int(cl) > limite:
+                mb = (limite // (1024 * 1024))
+                return JSONResponse(status_code=413, content={"detail": f"Arquivo grande demais (máximo {mb} MB)."},
+                                    headers={"Connection": "close"})
     return await call_next(request)
 
 
@@ -69,8 +79,20 @@ def erro(status: int, msg: str):
     raise HTTPException(status_code=status, detail=msg)
 
 
+def _arquivo_preso(request: Request, exc: Exception):
+    """Arquivo preso no Windows (tocando na tela, antivírus): 409 com a mensagem em português, nunca 500."""
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
+from .memes import ArquivoPreso as _ArquivoPreso  # noqa: E402
+app.add_exception_handler(_ArquivoPreso, _arquivo_preso)   # qualquer rota: arquivo preso no Windows -> 409
+
+
 @app.exception_handler(Exception)
 async def _erro_geral(request: Request, exc: Exception):
+    from .memes import ArquivoPreso
+    if isinstance(exc, ArquivoPreso):
+        return _arquivo_preso(request, exc)
     return JSONResponse(status_code=500, content={"detail": f"Erro interno: {exc}"})
 
 

@@ -115,6 +115,27 @@ def _apagar_se_der(p: Path) -> bool:
         return False
 
 
+def _usados_no_estado() -> set | None:
+    """Nomes de arquivo (arquivos/ e originais/) que algum meme do estado usa; None se o estado não deu para ler."""
+    arq = _arq_estado()
+    if not arq.exists():
+        return None
+    try:
+        d = json.loads(arq.read_text(encoding="utf-8"))
+        memes_est = d["memes"]
+        if not isinstance(memes_est, dict):
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    usados = set()
+    for e in memes_est.values():
+        if isinstance(e, dict):
+            for k in ("arquivo", "original"):
+                if isinstance(e.get(k), str):
+                    usados.add(e[k])
+    return usados
+
+
 def limpar_sobras(idade: float = 3600.0) -> int:
     """Na abertura do app: apaga o que sobrou de envios, exportações, downloads e gravações interrompidas
     (dados/memes/tmp, estado.*.parcial, *.parcial.* em arquivos) com mais de `idade` segundos. Devolve quantos."""
@@ -127,6 +148,14 @@ def limpar_sobras(idade: float = 3600.0) -> int:
             return False
 
     alvos: list[Path] = []
+    # arquivos e originais que nenhum meme usa mais (sobra de apagar/trocar com o arquivo preso no Windows).
+    # Só se o estado.json foi lido de verdade: estado ilegível NUNCA vira "nenhum meme usa nada".
+    usados = _usados_no_estado()
+    if usados is not None:
+        for base in (pasta_arquivos(), pasta_originais()):
+            if base.is_dir():
+                alvos += [p for p in base.iterdir() if p.is_file() and p.name not in usados
+                          and ".parcial" not in p.name]
     tmp = _pasta_tmp()
     if tmp.is_dir():
         alvos += [p for p in tmp.iterdir()]
@@ -410,7 +439,7 @@ _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "c
 # "temporarily unavailable" são falhas passageiras do site, NÃO link morto.
 _MORTO = ("video unavailable", "this video is unavailable", "this video is no longer available", "private video",
           "video is private", "has been removed", "was removed", "been removed by the uploader", "video was deleted",
-          "copyright claim", "copyright grounds", "http error 404", "http error 410",
+          "copyright claim", "copyright grounds",
           "vídeo indisponível", "video indisponivel", "vídeo privado", "foi removido")
 _MORTO_RE = re.compile(r"account associated with this video has been terminated|"
                        r"(?:account|channel|conta|canal)\b[^\n]{0,80}\b(?:terminated|encerrad[ao])")
@@ -432,18 +461,45 @@ def _link_morto(texto: str) -> bool:
             continue
         if any(k in ln for k in _MORTO) or _MORTO_RE.search(ln):
             return True
+        # 404/410 só na PÁGINA do vídeo; em "unable to download video data" / fragmento é falha do servidor de vídeo
+        if "unable to download webpage" in ln and ("http error 404" in ln or "http error 410" in ln):
+            return True
     return False
 
 
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
     from .pipeline import env_navegador
     usa_navegador = "--cookies-from-browser" in args
+    p = subprocess.Popen([sys.executable, "-m", "yt_dlp"] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         stdin=subprocess.DEVNULL, creationflags=_FLAGS, env=env_navegador() if usa_navegador else None,
+                         start_new_session=(os.name != "nt"))
     try:
-        r = subprocess.run([sys.executable, "-m", "yt_dlp"] + args, capture_output=True, timeout=timeout,
-                           creationflags=_FLAGS, env=env_navegador() if usa_navegador else None)
+        out, err = p.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
+        _matar_arvore(p)
         return 1, "tempo esgotado"
-    return r.returncode, (r.stdout or b"").decode("utf-8", "replace") + "\n" + (r.stderr or b"").decode("utf-8", "replace")
+    return p.returncode, (out or b"").decode("utf-8", "replace") + "\n" + (err or b"").decode("utf-8", "replace")
+
+
+def _matar_arvore(p: subprocess.Popen) -> None:
+    """Timeout: mata o yt-dlp E os filhos dele (ffmpeg), senão o ffmpeg fica rodando e segurando o arquivo."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(p.pid)], capture_output=True, timeout=30,
+                           creationflags=_FLAGS)
+        else:
+            import signal
+            os.killpg(p.pid, signal.SIGKILL)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        p.kill()
+    except OSError:
+        pass
+    try:
+        p.communicate(timeout=10)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 def _tentativas_login() -> list[list]:
@@ -474,18 +530,19 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
         achados = [p for p in destino.glob("bruto.*") if not p.name.endswith((".part", ".ytdl"))]
         if codigo == 0 and achados:
             return achados[0]
-        if not any(k in texto.lower() for k in _PEDE_LOGIN):
-            break                       # erro que login não resolve
+        if _link_morto(texto) or not any(k in texto.lower() for k in _PEDE_LOGIN):
+            break                       # erro que login não resolve (vídeo privado/removido também não)
     baixo = texto.lower()
     ultima = next((ln.strip() for ln in reversed(texto.splitlines()) if "ERROR" in ln), texto.strip()[-300:])
+    # morto antes de login: a mensagem de vídeo privado do yt-dlp vem com "Use --cookies-from-browser..."
+    if _link_morto(texto):
+        raise ErroDownload("morto", "Esse vídeo saiu do YouTube (removido ou privado).", ultima)
     if any(k in baixo for k in _PEDE_LOGIN):
         cfg = config.carregar()
         dica = ("Em Configurações › Downloads, escolha o navegador em que você está logada no YouTube e tente de novo."
                 if not cfg.get("cookies_navegador") else
                 "Abra o YouTube no navegador uma vez (logada), espere uns minutos e tente de novo.")
         raise ErroDownload("login", f"O YouTube pediu login ou verificação. {dica}", ultima)
-    if _link_morto(texto):
-        raise ErroDownload("morto", "Esse vídeo saiu do YouTube (removido ou privado).", ultima)
     if "tempo esgotado" in baixo:
         raise ErroDownload("outro", "O download demorou demais. Confira a internet e tente de novo.", ultima)
     raise ErroDownload("outro", "Não consegui baixar agora. Confira a internet e tente de novo.", ultima)
@@ -520,6 +577,7 @@ _trava_fila = threading.Lock()
 _acordar = threading.Event()
 _fila_estado = {"atual": None, "total": 0, "feitos": 0, "erros": 0}
 _thread: threading.Thread | None = None
+_refazer: set = set()                       # pedidos para o meme que está baixando agora (trecho mudou): refaz depois
 ESPERA_FILA = 60.0                          # s parada antes de a thread da fila terminar
 
 
@@ -539,10 +597,15 @@ def enfileirar(ids: list[str]) -> int:
         if not _fila and not _fila_estado["atual"]:
             _fila_estado.update(total=0, feitos=0, erros=0)
         for mid in ids:
-            if id_valido(mid) and mid not in _fila and mid != _fila_estado["atual"]:
-                _fila.append(mid)
-                _fila_estado["total"] += 1
+            if not id_valido(mid) or mid in _fila:
+                continue
+            if mid == _fila_estado["atual"]:
+                _refazer.add(mid)            # está baixando com o trecho velho: volta para a fila quando terminar
                 n += 1
+                continue
+            _fila.append(mid)
+            _fila_estado["total"] += 1
+            n += 1
         if _fila and (_thread is None or not _thread.is_alive()):
             _thread = threading.Thread(target=_trabalhar, name="memes-downloads", daemon=True)
             _thread.start()
@@ -554,12 +617,14 @@ def parar_fila() -> int:
     with _trava_fila:
         n = len(_fila)
         _fila.clear()
+        _refazer.clear()
         _fila_estado["total"] -= n
         return n
 
 
 def tirar_da_fila(mid: str) -> None:
     with _trava_fila:
+        _refazer.discard(mid)
         if mid in _fila:
             _fila.remove(mid)
             _fila_estado["total"] -= 1
@@ -606,9 +671,15 @@ def _trabalhar() -> None:
             if usou_yt:
                 ultimo_yt = time.time()
             with _trava_fila:
-                _fila_estado["feitos"] += 1
-                if not ok:
-                    _fila_estado["erros"] += 1
+                if mid in _refazer:
+                    # o trecho mudou enquanto baixava: não conta (nem como feito nem como erro) e refaz já
+                    _refazer.discard(mid)
+                    if mid not in _fila:
+                        _fila.appendleft(mid)
+                else:
+                    _fila_estado["feitos"] += 1
+                    if not ok:
+                        _fila_estado["erros"] += 1
                 _fila_estado["atual"] = None
 
 

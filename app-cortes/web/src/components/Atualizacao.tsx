@@ -83,11 +83,11 @@ export function ChipAtualizacao() {
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setAberto(!aberto)} aria-expanded={aberto} aria-haspopup="dialog"
-        title="Tem versão nova do Estúdio. Clique para ver o que mudou."
+        title="Saiu uma versão nova do Estúdio (ainda não instalada). Clique para ver o que mudou."
         className={cx('flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
           aberto ? 'border-info/50 bg-info/15 text-texto' : 'border-info/30 bg-info/10 text-texto2 hover:border-info/50 hover:text-texto')}>
         <ArrowUpCircle className="h-4 w-4 text-info" />
-        <span>Versão <span className="num">{versao}</span></span>
+        <span>Nova versão <span className="num">{versao}</span></span>
       </button>
       {aberto && (
         <div role="dialog" aria-label={`Versão ${versao} disponível`}

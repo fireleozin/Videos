@@ -17,14 +17,14 @@
   --linha2: 69 70 65;
   --texto: 243 241 234;
   --texto2: 184 181 170;
-  --texto3: 156 153 142;
+  --texto3: 171 168 157;
   --sucesso: 76 214 138;
   --atencao: 255 133 66;
   --contorno: 110 111 104;
   --erro: 255 100 103;
   --info: 94 173 247;
   --marca: 255 199 44;
-  --foco: 255 212 87;
+  --foco: 243 241 234;
   --primario: 255 199 44;
   --primario-hover: 255 212 87;
   --primario-pressionado: 233 177 20;
@@ -58,14 +58,14 @@
   --linha2: 54 71 79;
   --texto: 232 241 242;
   --texto2: 162 181 185;
-  --texto3: 134 155 160;
+  --texto3: 150 171 176;
   --sucesso: 123 216 110;
   --atencao: 255 145 77;
   --contorno: 94 116 125;
   --erro: 255 107 107;
   --info: 106 169 255;
   --marca: 45 212 191;
-  --foco: 124 235 220;
+  --foco: 232 241 242;
   --primario: 45 212 191;
   --primario-hover: 91 225 207;
   --primario-pressionado: 30 185 165;
@@ -99,14 +99,14 @@
   --linha2: 71 71 71;
   --texto: 242 242 242;
   --texto2: 181 181 181;
-  --texto3: 153 153 153;
+  --texto3: 168 168 168;
   --sucesso: 69 208 138;
   --atencao: 255 140 66;
   --contorno: 110 110 110;
   --erro: 255 94 94;
   --info: 86 194 230;
   --marca: 255 212 59;
-  --foco: 106 174 255;
+  --foco: 242 242 242;
   --primario: 242 242 242;
   --primario-hover: 255 255 255;
   --primario-pressionado: 212 212 212;
@@ -139,6 +139,7 @@
     font-size: 14px;
     font-feature-settings: 'cv11', 'ss01';
   }
+  /* foco: anel claro de 2 px afastado 2 px do elemento (o item escolhido usa borda na cor do tema, colada) */
   :focus-visible { outline: 2px solid rgb(var(--foco)); outline-offset: 2px; border-radius: 6px; }
   ::selection { background: var(--selecao); }
   input, textarea, select, button { font: inherit; color: inherit; }

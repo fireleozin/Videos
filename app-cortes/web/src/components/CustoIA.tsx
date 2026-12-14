@@ -38,20 +38,34 @@ export function SeletorModelo({ custo, valor, mudar, acesso, desativado }: {
               {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
               <span className="block pr-6 text-[14px] font-medium">{nome}</span>
               {selo && <span className="mt-0.5 block text-[12px] text-texto3">{selo}</span>}
-              <span className="num mt-2.5 block text-[13px] text-texto">{usd(m.usd)} <span className="text-texto3">≈ {brl(m.usd)}</span></span>
-              <span className="num mt-0.5 block text-[12px] text-texto2">com US$ 10 ≈ {m.lotes_com_10_usd} lotes</span>
+              {acesso === 'api' ? (
+                <>
+                  <span className="num mt-2.5 block text-[13px] text-texto">{usd(m.usd)} <span className="text-texto3">≈ {brl(m.usd)}</span></span>
+                  <span className="num mt-0.5 block text-[12px] text-texto2">com US$ 10 ≈ {m.lotes_com_10_usd} lotes</span>
+                </>
+              ) : (
+                <span className="mt-2.5 block text-[13px] text-texto2">{pesoNoLimite(m.usd, custo.modelos.map((x) => x.usd))}</span>
+              )}
             </button>
           )
         })}
       </div>
       <p className="mt-2 text-[12px] leading-[18px] text-texto3">
-        Estimativa por lote de {Math.round(custo.minutos)} min de vídeo, em dólar (R$ aprox., com US$ 1 ≈ R$ {REAIS_POR_DOLAR.toFixed(2).replace('.', ',')}).{' '}
-        {acesso === 'assinatura'
-          ? 'Na assinatura não há cobrança extra: o lote gasta o limite do plano, e o modelo mais leve gasta menos.'
-          : 'Na chave da API o valor é cobrado de verdade pela Anthropic.'}
+        {acesso === 'api'
+          ? <>Estimativa por lote de {Math.round(custo.minutos)} min de vídeo, em dólar (R$ aprox., com US$ 1 ≈ R$ {REAIS_POR_DOLAR.toFixed(2).replace('.', ',')}). Na chave da API o valor é cobrado de verdade pela Anthropic.</>
+          : 'Na assinatura não há cobrança extra: cada lote gasta um pouco do limite do plano, e o modelo mais leve gasta menos.'}
       </p>
     </div>
   )
+}
+
+/** Na assinatura não há preço: diz quanto o modelo pesa no limite do plano, comparado aos outros. */
+function pesoNoLimite(v: number, todos: number[]) {
+  const max = Math.max(...todos)
+  const min = Math.min(...todos)
+  if (v >= max) return 'Gasta mais do limite do plano'
+  if (v <= min) return 'Gasta menos do limite'
+  return 'Gasto médio do limite'
 }
 
 /** "Gasto com IA este mês": barra até o teto (se houver). */

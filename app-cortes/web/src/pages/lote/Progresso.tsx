@@ -1,6 +1,6 @@
 import { AlertOctagon, AlertTriangle, Check, CheckCircle2, Clapperboard, Loader2, RotateCcw, X } from 'lucide-react'
 import type { Etapa, Lote } from '../../api/types'
-import { Aviso, Barra, Botao, BotaoCopiar, Cartao } from '../../components/ui'
+import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao } from '../../components/ui'
 import { useState } from 'react'
 import { useApp } from '../../lib/contexto'
 import { cx, faltam } from '../../lib/formato'
@@ -46,10 +46,18 @@ export function AvisoCartao({ lote, fechavel, className }: { lote: Lote; fechave
     )
   }
   if (!lote.copiado_do_cartao || lote.etapa === 'erro' || (fechavel && fechado)) return null
+  if (fechavel) {
+    // faixa fina (na revisão o espaço vale ouro): uma linha e o X para fechar
+    return (
+      <div role="status" className={cx('flex h-9 items-center gap-2 rounded-lg border border-sucesso/25 bg-sucesso/[0.06] pl-3 pr-0.5 text-[13px] text-texto2', className)}>
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-sucesso" />
+        <span className="min-w-0 flex-1 truncate">Cópia do cartão concluída: já pode tirar o cartão.</span>
+        <BotaoIcone icone={X} rotulo="Fechar aviso" onClick={() => { setFechado(true); try { sessionStorage.setItem(chave, '1') } catch { /* sem armazenamento */ } }} />
+      </div>
+    )
+  }
   return (
-    <Aviso tipo="ok" icone={CheckCircle2} className={className}
-      acao={fechavel ? <button type="button" aria-label="Fechar aviso" className="rounded p-1 text-texto3 hover:bg-painel3 hover:text-texto"
-        onClick={() => { setFechado(true); try { sessionStorage.setItem(chave, '1') } catch { /* sem armazenamento */ } }}><X className="h-4 w-4" /></button> : undefined}>
+    <Aviso tipo="ok" icone={CheckCircle2} className={className}>
       Cópia do cartão concluída: já pode tirar o cartão.
     </Aviso>
   )

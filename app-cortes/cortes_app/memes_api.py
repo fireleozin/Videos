@@ -4,7 +4,7 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import APIRouter, Body, File, Form, UploadFile
+from fastapi import APIRouter, Body, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
@@ -15,6 +15,16 @@ router = APIRouter(prefix="/api/memes")
 
 LIMITE_UPLOAD = 500 * 1024 * 1024        # 500 MB (um meme enviado do PC)
 LIMITE_IMPORTAR = 1024 ** 3              # 1 GB (zip com a biblioteca)
+FOLGA_MULTIPART = 256 * 1024             # cabeçalhos do formulário + campos de texto
+
+
+def limite_do_caminho(caminho: str) -> int | None:
+    """Limite (bytes do corpo) dos POST com arquivo; o middleware do servidor recusa antes de ler o corpo."""
+    if caminho.rstrip("/") == f"{router.prefix}/upload":
+        return LIMITE_UPLOAD + FOLGA_MULTIPART
+    if caminho.rstrip("/") == f"{router.prefix}/importar":
+        return LIMITE_IMPORTAR + FOLGA_MULTIPART
+    return None
 
 
 def _erro(status: int, msg: str):
@@ -32,10 +42,55 @@ class _GrandeDemais(Exception):
     pass
 
 
+def _msg_grande(limite: int) -> str:
+    return f"Arquivo grande demais (máximo {limite // (1024 * 1024)} MB)."
+
+
+async def _formulario(request: Request, limite: int):
+    """Lê o formulário (multipart) contando os bytes que CHEGAM: passou do limite, para de receber na hora (nada de
+    gravar 5 GB no TEMP para depois recusar). Vale também sem content-length (envio "chunked")."""
+    from starlette.formparsers import MultiPartException, MultiPartParser
+    teto = limite + FOLGA_MULTIPART
+    cl = request.headers.get("content-length", "")
+    if cl.isdigit() and int(cl) > teto:
+        _erro(413, _msg_grande(limite))
+    tipo = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    if tipo != "multipart/form-data":
+        _erro(400, "Envie o arquivo pelo formulário do app.")
+    recebido = 0
+
+    async def corpo():
+        nonlocal recebido
+        async for bloco in request.stream():
+            recebido += len(bloco)
+            if recebido > teto:
+                raise _GrandeDemais
+            yield bloco
+
+    try:
+        return await MultiPartParser(request.headers, corpo(), max_files=1, max_fields=20).parse()
+    except _GrandeDemais:
+        _erro(413, _msg_grande(limite))
+    except MultiPartException as e:
+        _erro(400, f"O envio veio estragado ({e.message}). Tente de novo.")
+
+
+def _arquivo_do_form(form) -> UploadFile:
+    arq = form.get("arquivo")
+    if arq is None or isinstance(arq, str):
+        _erro(400, "Escolha um arquivo para enviar.")
+    return arq
+
+
+def _texto(form, campo: str) -> str:
+    v = form.get(campo, "")
+    return v if isinstance(v, str) else ""
+
+
 async def _salvar_upload(arquivo: UploadFile, limite: int, sufixo: str) -> Path:
     """Copia o envio em blocos para dados/memes/tmp, conferindo o limite A CADA BLOCO: passou, para na hora e apaga o
     pedaço já gravado. Qualquer outra falha (disco cheio, envio interrompido) também apaga o pedaço."""
-    msg_grande = f"Arquivo grande demais (máximo {limite // (1024 * 1024)} MB)."
+    msg_grande = _msg_grande(limite)
     tam = getattr(arquivo, "size", None)
     if isinstance(tam, int) and tam > limite:                 # já se sabe o tamanho: nem começa a copiar
         await arquivo.close()
@@ -132,17 +187,24 @@ def novo(d: dict = Body(...)):
 
 
 @router.post("/upload")
-async def upload(arquivo: UploadFile = File(...), nome: str = Form(""), tags: str = Form(""), tipo: str = Form(""),
-                 inicio: str = Form(""), fim: str = Form("")):
-    sufixo = Path(arquivo.filename or "").suffix.lower()
-    if not re.fullmatch(r"\.[a-z0-9]{1,5}", sufixo or ""):
-        sufixo = ""
-    tmp = await _salvar_upload(arquivo, LIMITE_UPLOAD, sufixo)
+async def upload(request: Request):
+    """Formulário: arquivo, nome, tags, tipo, inicio, fim."""
+    form = await _formulario(request, LIMITE_UPLOAD)
+    try:
+        arquivo = _arquivo_do_form(form)
+        nome, tags, tipo = _texto(form, "nome"), _texto(form, "tags"), _texto(form, "tipo")
+        inicio, fim = _texto(form, "inicio"), _texto(form, "fim")
+        sufixo = Path(arquivo.filename or "").suffix.lower()
+        if not re.fullmatch(r"\.[a-z0-9]{1,5}", sufixo or ""):
+            sufixo = ""
+        tmp = await _salvar_upload(arquivo, LIMITE_UPLOAD, sufixo)
+    finally:
+        await form.close()
     try:
         ini = float(inicio.replace(",", ".")) if inicio.strip() else None
         fim_v = float(fim.replace(",", ".")) if fim.strip() else None
     except ValueError:
-        tmp.unlink(missing_ok=True)
+        memes._apagar_se_der(tmp)
         _erro(400, "Confira os números do trecho (em segundos, ex.: 1,5).")
     try:
         return await run_in_threadpool(memes.novo_por_arquivo, tmp, arquivo.filename or "", nome, tags, tipo, ini, fim_v)
@@ -179,8 +241,13 @@ def exportar():
 
 
 @router.post("/importar")
-async def importar(arquivo: UploadFile = File(...)):
-    tmp = await _salvar_upload(arquivo, LIMITE_IMPORTAR, ".zip")
+async def importar(request: Request):
+    """Formulário: arquivo (o .zip gerado em "Mandar memes")."""
+    form = await _formulario(request, LIMITE_IMPORTAR)
+    try:
+        tmp = await _salvar_upload(_arquivo_do_form(form), LIMITE_IMPORTAR, ".zip")
+    finally:
+        await form.close()
     try:
         r = await run_in_threadpool(memes.importar, tmp)
     except ValueError as e:

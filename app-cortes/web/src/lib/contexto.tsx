@@ -11,12 +11,15 @@ interface Ctx {
   sistema?: Sistema
   /** Configuração do app (horários, redes…). Recarregada ao salvar em Configurações. */
   config?: Config
+  /** O app (motor) não responde: a página está aberta, mas o app foi fechado. */
   semConexao: boolean
+  /** Busca de novo atividade, sistema e configuração (botão "Tentar de novo" da faixa de app fechado). */
+  tentarConectar: () => void
   atualizarAtividade: () => void
   atualizarSistema: () => void
   atualizarConfig: () => void
 }
-const AppCtx = createContext<Ctx>({ semConexao: false, atualizarAtividade: () => {}, atualizarSistema: () => {}, atualizarConfig: () => {} })
+const AppCtx = createContext<Ctx>({ semConexao: false, tentarConectar: () => {}, atualizarAtividade: () => {}, atualizarSistema: () => {}, atualizarConfig: () => {} })
 export const useApp = () => useContext(AppCtx)
 
 export const HORARIOS_PADRAO = ['09:00', '12:00', '15:00', '18:00', '21:00']
@@ -29,11 +32,21 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
   const si = useDados(api.sistema, [], 60000)
   const cf = useDados(api.config, [], 120000)
   useAvisosDeFim(at.dados)
+  // o app voltou depois de fechado: atualiza também o sistema e a configuração
+  const semConexao = at.erroCodigo === 0
+  const antes = useRef(semConexao)
+  useEffect(() => {
+    if (antes.current && !semConexao) { si.recarregar(); cf.recarregar() }
+    antes.current = semConexao
+  }, [semConexao]) // eslint-disable-line react-hooks/exhaustive-deps
   // o tema salvo na configuração vale mais que o do navegador (outra janela pode ter trocado)
   useEffect(() => { if (ehTema(cf.dados?.tema_interface)) aplicarTema(cf.dados.tema_interface) }, [cf.dados?.tema_interface])
   return (
     <AppCtx.Provider value={{
-      atividade: at.dados, sistema: si.dados, config: cf.dados, semConexao: !!at.erro && !at.dados,
+      atividade: at.dados, sistema: si.dados, config: cf.dados,
+      // só "sem conexão" de verdade (o pedido nem chegou); um erro interno do app não é "app fechado"
+      semConexao,
+      tentarConectar: () => { at.recarregar(); si.recarregar(); cf.recarregar() },
       atualizarAtividade: at.recarregar, atualizarSistema: si.recarregar, atualizarConfig: cf.recarregar,
     }}>
       {children}

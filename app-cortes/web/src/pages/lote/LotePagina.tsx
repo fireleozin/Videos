@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Clock, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
-import { Aviso, Botao, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
+import { Aviso, Botao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp, useCanais } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, diaMaiusculo, situacaoHorario, textoHorario } from '../../lib/formato'
+import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
@@ -34,7 +34,7 @@ export default function LotePagina() {
   const { atualizarAtividade, config } = useApp()
   const canais = useCanais()
   const nomeCanal = canais.nomeDe
-  const { dados: lote, setDados, erro, carregando, recarregar } = useDados(
+  const { dados: lote, setDados, erro, erroCodigo, carregando, recarregar } = useDados(
     () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
   )
   const edit = usePlano(id, lote?.plano, `${lote?.etapa === 'pronto' ? 'p' : ''}${lote?.etapa && andamento(lote.etapa) ? 'a' : 'r'}`)
@@ -118,10 +118,15 @@ export default function LotePagina() {
     )
   }
   if (!lote) {
+    // 404: o lote foi apagado; qualquer outro erro (app fechado, falha do app) pode ser tentado de novo
     return (
       <Pagina titulo="Lote">
-        <Vazio icone={Layers} titulo="Não consegui abrir este lote" texto={erro ?? 'Ele pode ter sido apagado.'}
-          acao={<Botao onClick={() => nav('/lotes')}>Ver todos os lotes</Botao>} />
+        {erroCodigo === 404 || !erro ? (
+          <Vazio icone={Layers} titulo="Este lote não existe mais" texto="Ele foi apagado ou o link está errado. Os vídeos originais no seu PC não foram mexidos."
+            acao={<Botao onClick={() => nav('/lotes')}>Ver todos os lotes</Botao>} />
+        ) : (
+          <ErroCarregar titulo="Não consegui abrir este lote" erro={erro} tentar={recarregar} />
+        )}
       </Pagina>
     )
   }
@@ -146,17 +151,19 @@ export default function LotePagina() {
         const hoje = diaISO()
         const amanha = diaISO(new Date(Date.now() + 86400000))
         const dia = diaDePostar(lote)
+        // nunca oferece dia passado: se o dia já passou, avisa e deixa escolher Hoje ou Amanhã
+        const atrasado = dia < hoje
         const opcoes = [{ valor: hoje, rotulo: 'Hoje' }, { valor: amanha, rotulo: 'Amanhã' }]
-        if (dia !== hoje && dia !== amanha) opcoes.push({ valor: dia, rotulo: diaMaiusculo(dia) })
-        opcoes.sort((x, y) => x.valor.localeCompare(y.valor))   // ordem do calendário: Ontem · Hoje · Amanhã
+        if (dia > amanha) opcoes.push({ valor: dia, rotulo: rotuloDia(dia) })
         return (
           <span className="ml-1 flex items-center gap-2" title="Dia em que estes vídeos vão ao ar (define a fila de Publicar)">
             <span className="text-[13px] text-texto2">Postar:</span>
-            <Segmentado tam="sm" valor={dia} mudar={(v) => { if (v === hoje || v === amanha) mudarDia(v) }} opcoes={opcoes} />
+            {atrasado && <Selo cor="amarelo" icone={Clock}>Atrasado (era para {rotuloDia(dia)})</Selo>}
+            <Segmentado tam="sm" valor={atrasado ? '' : dia} mudar={(v) => { if (v === hoje || v === amanha) mudarDia(v) }} opcoes={opcoes} />
           </span>
         )
       })()}
-      <span className="text-[13px] text-texto3">Criado {relativo(lote.criado)}{nVideos ? ` · ${plural(nVideos, 'vídeo', 'vídeos')}` : ''}</span>
+      <span className="text-[13px] text-texto2">· Criado {relativo(lote.criado)}{nVideos ? ` · ${plural(nVideos, 'vídeo', 'vídeos')}` : ''}</span>
     </span>
   )
   const acoes = (
@@ -173,11 +180,11 @@ export default function LotePagina() {
         rotuloRender={lote.etapa === 'pronto' ? 'Gerar de novo' : undefined} />)
 
   return (
-    <Pagina larga titulo={nomeLote(lote)} descricao={meta} acoes={acoes}>
+    <Pagina larga compacta titulo={nomeLote(lote)} descricao={meta} acoes={acoes}>
       {lote.aviso && (
         <Aviso tipo="alerta" icone={AlertTriangle} className="mb-5" titulo="Atenção">{lote.aviso}</Aviso>
       )}
-      {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-5" />}
+      {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-4" />}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => reanalisar(false)} tentando={tentando} />}

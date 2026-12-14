@@ -148,37 +148,64 @@ def estilo(id_estilo: str) -> dict:
 
 
 def _booleano(v, padrao: bool) -> bool:
+    """Liga/desliga vindo da tela ou de um config.json antigo: "false", "não", 0... viram False de verdade."""
     if isinstance(v, bool):
         return v
     if isinstance(v, (int, float)):
-        return bool(v)
+        return padrao if v != v else bool(v)              # NaN: usa o padrão
     if isinstance(v, str):
         t = v.strip().lower()
-        if t in ("true", "1", "sim", "on", "ligado"):
+        if t in ("true", "1", "sim", "s", "yes", "y", "on", "ligado", "ligada", "verdadeiro"):
             return True
-        if t in ("false", "0", "nao", "não", "off", "desligado", ""):
+        if t in ("false", "0", "nao", "não", "n", "no", "off", "desligado", "desligada", "falso", ""):
             return False
     return padrao
 
 
-def aparencia(cfg: dict) -> dict:
+def _conforme_padrao(valor, padrao):
+    """Ajusta `valor` ao TIPO do padrão, recursivamente: booleano vira booleano, bloco que devia ser dicionário e não
+    é volta ao padrão, número inválido volta ao padrão. Chaves que o padrão não conhece ficam como vieram."""
     import copy
-    ap = mesclar(copy.deepcopy(APARENCIA), cfg.get("aparencia") or {})   # cópia: nada aqui altera o APARENCIA
+    if isinstance(padrao, dict):
+        if not isinstance(valor, dict):
+            return copy.deepcopy(padrao)
+        out = dict(valor)
+        for k, p in padrao.items():
+            out[k] = _conforme_padrao(valor[k], p) if k in valor else copy.deepcopy(p)
+        return out
+    if isinstance(padrao, bool):
+        return _booleano(valor, padrao)
+    if isinstance(padrao, (int, float)):
+        if isinstance(valor, bool):
+            return padrao
+        if isinstance(valor, (int, float)):
+            return padrao if valor != valor or valor in (float("inf"), float("-inf")) else valor
+        if isinstance(valor, str):
+            try:
+                n = float(valor.replace(",", "."))
+                if n == n and n not in (float("inf"), float("-inf")):
+                    return int(n) if isinstance(padrao, int) and n.is_integer() else n
+            except ValueError:
+                pass
+        return padrao
+    if isinstance(padrao, str):
+        return valor if isinstance(valor, str) else padrao
+    return valor                                         # padrão None (ex.: avatar_url): fica como veio
+
+
+def aparencia(cfg: dict) -> dict:
+    salva = cfg.get("aparencia")
+    ap = _conforme_padrao(salva if isinstance(salva, dict) else {}, APARENCIA)   # cópia ajustada aos tipos do padrão
     # campos antigos da configuração continuam valendo enquanto a aparência não for salva
     if not cfg.get("aparencia"):
         ap["legenda"]["cor_destaque"] = cfg.get("cor_destaque", ap["legenda"]["cor_destaque"])
         ap["marca_dagua"]["texto"] = cfg.get("marca_dagua", "")
-        ap["memes"].update({"emojis": bool(cfg.get("emojis")), "zoom": bool(cfg.get("zoom_cortes", True)),
-                            "popup_dinheiro": bool(cfg.get("popup_dinheiro", True)),
-                            "zoom_enfase": bool(cfg.get("zoom_enfase", True)),
-                            "emoji_animado": bool(cfg.get("emoji_animado", True))})
+        ap["memes"].update({"emojis": _booleano(cfg.get("emojis"), False),
+                            "zoom": _booleano(cfg.get("zoom_cortes", True), True),
+                            "popup_dinheiro": _booleano(cfg.get("popup_dinheiro", True), True),
+                            "zoom_enfase": _booleano(cfg.get("zoom_enfase", True), True),
+                            "emoji_animado": _booleano(cfg.get("emoji_animado", True), True)})
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
-    if not isinstance(ap.get("memes"), dict):
-        ap["memes"] = copy.deepcopy(APARENCIA["memes"])
-    # liga/desliga dos efeitos sempre como booleano (a tela pode mandar "false"/0; "false" é verdadeiro em Python)
-    for k, padrao in APARENCIA["memes"].items():
-        if isinstance(padrao, bool):
-            ap["memes"][k] = _booleano(ap["memes"].get(k), padrao)
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
         ap["legenda"]["estilo"] = "padrao"
     if not ap["identidade"].get("nome"):

@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Bot, Check, Download, ExternalLink, HardDrive, KeyRound, ListChecks, LogIn, MonitorCog, Plus, RotateCcw, Save, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, LogIn, MonitorCog, Plus, RotateCcw, Save, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Atualizacao, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
+import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, ErroCarregar, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useInstalarAtualizacao } from '../components/Atualizacao'
@@ -138,8 +138,15 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
       setSalvando(false)
     }
   }
+  const problema = tem && ok === false
   return (
-    <div className="rounded-xl border border-linha bg-painel2/40 p-4">
+    <details className="group/gh rounded-xl border border-linha bg-painel2/40" open={problema || undefined}>
+      <summary className="flex min-h-[44px] cursor-pointer list-none items-center gap-2 px-4 py-2 text-[13px] text-texto2 hover:text-texto [&::-webkit-details-marker]:hidden">
+        <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open/gh:rotate-180" />
+        <span className="font-medium text-texto">Avançado (para quem instalou)</span>
+        <span className="truncate text-texto3">· chave do GitHub{problema ? ' · precisa trocar' : tem ? ' · guardada' : ''}</span>
+      </summary>
+    <div className="border-t border-linha p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <div className="text-[14px] font-medium">Chave do GitHub</div>
@@ -166,12 +173,13 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
           <div className="flex gap-2">
             <input type="password" className="campo flex-1" placeholder="github_pat_…" value={valor} onChange={(e) => setValor(e.target.value)}
               autoComplete="off" spellCheck={false} aria-label="Chave do GitHub" />
-            <Botao variante="primario" carregando={salvando} disabled={!valor.trim()} onClick={() => salvar(valor.trim())}>Guardar e testar</Botao>
+            <Botao carregando={salvando} disabled={!valor.trim()} onClick={() => salvar(valor.trim())}>Guardar e testar</Botao>
             {tem && <Botao variante="fantasma" disabled={salvando} onClick={() => salvar('')}>Apagar</Botao>}
           </div>
         </div>
       )}
     </div>
+    </details>
   )
 }
 
@@ -198,16 +206,18 @@ function SubSecao({ id, titulo, descricao, children }: { id: string; titulo: str
 
 function Numero({ rotulo, valor, mudar, min, max, passo = 1, sufixo, ajuda }:
   { rotulo: string; valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; ajuda?: string }) {
+  const id = useId()
   return (
     <div>
-      <label className="rotulo">{rotulo}</label>
+      <label className="rotulo" htmlFor={id}>{rotulo}</label>
       <div className="relative">
-        <input type="number" className="campo num pr-12" value={valor} min={min} max={max} step={passo}
+        <input id={id} type="number" className="campo num pr-12" value={valor} min={min} max={max} step={passo}
+          aria-describedby={ajuda ? `${id}-ajuda` : undefined}
           onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) mudar(v) }}
           onBlur={(e) => { const v = Number(e.target.value); mudar(Math.min(max, Math.max(min, isNaN(v) ? min : v))) }} />
         {sufixo && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-texto3">{sufixo}</span>}
       </div>
-      {ajuda && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{ajuda}</p>}
+      {ajuda && <p id={`${id}-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">{ajuda}</p>}
     </div>
   )
 }
@@ -216,11 +226,12 @@ function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[]) => v
   const [novo, setNovo] = useState('')
   return (
     <div>
-      <div className="rotulo">Horários de publicação</div>
+      <div className="rotulo" id="rotulo-horarios">Horários de publicação</div>
       <div className="flex flex-wrap items-center gap-2">
         {[...valor].sort().map((h) => (
-          <span key={h} className="num flex h-8 items-center gap-1 rounded-full border border-linha bg-painel2 pl-3 pr-1 text-[13px]">
-            {h}<button aria-label={`Tirar ${h}`} onClick={() => mudar(valor.filter((x) => x !== h))} className="rounded-full p-1 text-texto3 hover:bg-painel3 hover:text-texto"><X className="h-3 w-3" /></button>
+          <span key={h} className="num flex h-8 items-center gap-0.5 rounded-full border border-linha bg-painel2 pl-3 text-[13px]">
+            {h}<button type="button" aria-label={`Tirar ${h}`} title={`Tirar ${h}`} onClick={() => mudar(valor.filter((x) => x !== h))}
+              className="flex h-8 w-8 items-center justify-center rounded-full text-texto3 hover:bg-painel3 hover:text-texto"><X className="h-3.5 w-3.5" /></button>
           </span>
         ))}
         <span className="flex items-center gap-1">
@@ -260,7 +271,7 @@ function Canais() {
           {canais.dados.canais.map((c) => (
             <li key={c.id} className="flex items-center justify-between gap-3 bg-painel2/40 px-4 py-2.5 text-[14px]">
               <span className="font-medium">{c.nome}{c.id === canais.dados?.padrao && <span className="ml-2 text-[12px] font-normal text-texto3">padrão</span>}</span>
-              <Link to={`/referencias?canal=${encodeURIComponent(c.id)}`} className="text-[13px] text-primario-claro hover:underline">Ver referências</Link>
+              <Link to={`/referencias?canal=${encodeURIComponent(c.id)}`} className="-my-1 inline-flex h-8 items-center rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel3 hover:underline">Ver referências</Link>
             </li>
           ))}
         </ul>
@@ -303,7 +314,7 @@ function Regras() {
         className="campo resize-y font-mono text-[13px] leading-[21px]" />
       <div className="mt-3 flex justify-end gap-2">
         <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => setTexto(dados?.texto ?? '')}>Desfazer</Botao>
-        <Botao variante="primario" icone={Save} disabled={!mudou} carregando={salvando} onClick={async () => {
+        <Botao icone={Save} disabled={!mudou} carregando={salvando} onClick={async () => {
           setSalvando(true)
           try { await api.salvarRegras(texto, canal); toast.ok(`Regras de ${canais.nomeDe(canal)} salvas. Valem a partir do próximo lote.`) } catch (e) { toast.erro(e) } finally { setSalvando(false) }
         }}>Salvar regras</Botao>
@@ -317,7 +328,7 @@ export default function Configuracoes() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
-  const { dados: salva, setDados: setSalva } = useDados(api.config)
+  const { dados: salva, setDados: setSalva, erro: erroConfig, carregando: carregandoConfig, recarregar: recarregarConfig } = useDados(api.config)
   const [c, setC] = useState<Config | null>(null)
   const [chave, setChave] = useState('')
   const [salvando, setSalvando] = useState(false)
@@ -447,28 +458,16 @@ export default function Configuracoes() {
     }
   }
 
+  if (!c && erroConfig && !carregandoConfig) {
+    return <Pagina titulo="Configurações"><ErroCarregar titulo="Não consegui abrir as configurações" erro={erroConfig} tentar={recarregarConfig} /></Pagina>
+  }
   if (!c) return <Pagina titulo="Configurações"><div className="space-y-4"><Esqueleto className="h-48" /><Esqueleto className="h-48" /></div></Pagina>
 
   return (
     <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes.">
-      <div role="tablist" aria-label="Grupos de configuração"
-        className="sticky top-0 z-20 -mx-8 mb-5 flex gap-1 overflow-x-auto border-b border-linha bg-fundo/90 px-8 backdrop-blur">
-        {ABAS.map((x) => {
-          const ativa = x.id === aba
-          return (
-            <button key={x.id} type="button" role="tab" id={`aba-${x.id}`} aria-selected={ativa} aria-controls={`painel-${x.id}`}
-              onClick={() => trocarAba(x.id)}
-              className={cx('relative inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-lg px-3.5 text-[14px] transition-colors',
-                ativa ? 'font-semibold text-texto' : 'text-texto2 hover:bg-painel2/60 hover:text-texto')}>
-              <x.icone className={cx('h-4 w-4', ativa ? 'text-primario-claro' : 'text-texto3')} />
-              {x.nome}
-              {ativa && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primario" aria-hidden />}
-            </button>
-          )
-        })}
-      </div>
+      <Abas rotulo="Grupos de configuração" fixa className="mb-5" abas={ABAS} valor={aba} mudar={trocarAba} />
 
-      <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="min-w-0 space-y-5">
+      <div role="tabpanel" id={`aba-painel-${aba}`} aria-labelledby={`aba-${aba}`} className="min-w-0 space-y-5">
         {aba === 'ia' && (
           <>
             <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Escolha como o app fala com ele.">
@@ -517,7 +516,7 @@ export default function Configuracoes() {
                     <div className="flex items-center justify-between">
                       <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
                       {c.tem_chave && (
-                        <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-erro" onClick={async () => {
+                        <button type="button" className="-mt-2 mb-0.5 flex h-8 items-center gap-1 rounded-lg px-2 text-[12px] text-texto3 hover:bg-painel3 hover:text-erro" onClick={async () => {
                           if (await confirmar({ titulo: 'Remover a chave da API?', texto: 'O app volta a precisar da assinatura ou do modo sem IA.', confirmar: 'Remover', perigo: true })) gravarChave('-')
                         }}><Trash2 className="h-3 w-3" />Remover a chave</button>
                       )}
@@ -543,15 +542,19 @@ export default function Configuracoes() {
                 <div className="mt-6 border-t border-linha pt-5">
                   <div className="mb-3 text-[14px] font-medium">Modelo do Claude</div>
                   <SeletorModelo custo={custo} valor={c.modelo_claude} acesso={c.acesso_claude} mudar={(m) => salvarNaHora('modelo_claude', m)} />
-                  <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
-                    <MedidorUso uso={uso} acesso={c.acesso_claude} />
-                    <div>
-                      <label className="rotulo" htmlFor="teto">Teto por mês (US$)</label>
-                      <input id="teto" type="number" min={0} step={1} className="campo num" value={c.limite_mensal_usd ?? 0}
-                        onChange={(e) => set('limite_mensal_usd', Math.max(0, Number(e.target.value) || 0))} />
-                      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">0 = sem teto. Ao chegar no teto, o app usa o modo Sem IA e avisa.</p>
+                  {c.acesso_claude === 'api' ? (
+                    <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
+                      <MedidorUso uso={uso} acesso={c.acesso_claude} />
+                      <div>
+                        <label className="rotulo" htmlFor="teto">Teto por mês (US$)</label>
+                        <input id="teto" type="number" min={0} step={1} className="campo num" value={c.limite_mensal_usd ?? 0} aria-describedby="teto-ajuda"
+                          onChange={(e) => set('limite_mensal_usd', Math.max(0, Number(e.target.value) || 0))} />
+                        <p id="teto-ajuda" className="mt-1.5 text-[12px] leading-[18px] text-texto3">0 = sem teto. Ao chegar no teto, o app usa o modo Sem IA e avisa.</p>
+                      </div>
                     </div>
-                  </div>
+                  ) : (
+                    <p className="mt-4 text-[13px] leading-5 text-texto2">Na assinatura, o uso conta no limite do seu plano.{uso ? ` Este mês: ${uso.chamadas} ${uso.chamadas === 1 ? 'chamada' : 'chamadas'}.` : ''}</p>
+                  )}
                 </div>
               )}
             </Secao>
@@ -559,7 +562,7 @@ export default function Configuracoes() {
         )}
         {aba === 'canal' && (
           <>
-            <Secao id="canal" titulo="Canal" descricao="Identidade provisória até o Danilo definir o nome, o @ e a foto. Cada canal tem regras e referências próprias.">
+            <Secao id="canal" titulo="Canal" descricao="O nome e o @ ficam só aqui: são os que aparecem no vídeo quando a identidade está ligada em Estilo dos vídeos › Identidade. Enquanto o Danilo não definir, fica o provisório.">
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
                 <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
@@ -569,8 +572,8 @@ export default function Configuracoes() {
               <div className="mt-4 divide-y divide-linha border-t border-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
               </div>
-              <details className="mt-3 rounded-xl border border-linha px-4 py-2.5">
-                <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
+              <details className="mt-3 rounded-xl border border-linha px-4 py-1.5">
+                <summary className="flex min-h-8 cursor-pointer items-center gap-1 text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
                 <div className="mt-1 divide-y divide-linha">
                   <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
                     descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />
@@ -678,13 +681,13 @@ export default function Configuracoes() {
             <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">
               <Interruptor ligado={c.limpeza_ativa} mudar={(v) => set('limpeza_ativa', v)} rotulo="Apagar os vídeos originais depois que o lote fica pronto"
                 descricao="Só os que o app baixou de links, juntou (partes da GoPro) ou recebeu pelo navegador, e os arquivos de trabalho que sobram." />
-              <div className={cx('mt-2 flex flex-wrap items-center gap-2 text-[14px]', !c.limpeza_ativa && 'opacity-50')}>
-                <span className="text-texto2">Apagar</span>
+              <div className={cx('mt-2 flex flex-wrap items-center gap-2 text-[14px]', c.limpeza_ativa ? 'text-texto2' : 'text-texto3')}>
+                <span>Apagar</span>
                 <input type="number" aria-label="Dias depois do lote ficar pronto" className="campo num h-9 w-[72px] text-center" min={1} max={60}
                   disabled={!c.limpeza_ativa} value={c.limpeza_dias}
                   onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) set('limpeza_dias', v) }}
                   onBlur={(e) => set('limpeza_dias', Math.min(60, Math.max(1, Number(e.target.value) || 3)))} />
-                <span className="text-texto2">{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
+                <span>{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
               </div>
               <p className="mt-2 text-[12px] leading-[18px] text-atencao">Depois da limpeza, o lote não pode mais ser gerado de novo (os vídeos prontos continuam).</p>
               <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-linha pt-4">
@@ -778,15 +781,7 @@ export default function Configuracoes() {
         )}
       </div>
 
-      {mudou && (
-        <div className="sticky bottom-0 z-20 -mx-8 mt-6 flex animate-entra items-center justify-between border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
-          <span className="text-[14px] text-texto2">Você tem mudanças não salvas.</span>
-          <div className="flex gap-2">
-            <Botao variante="fantasma" icone={Undo2} onClick={() => salva && setC(structuredClone(salva))}>Desfazer</Botao>
-            <Botao variante="primario" icone={Save} carregando={salvando} onClick={salvar}>Salvar configurações</Botao>
-          </div>
-        </div>
-      )}
+      <BarraSalvar mudou={mudou} salvando={salvando} salvar={salvar} desfazer={() => salva && setC(structuredClone(salva))} rotulo="Salvar configurações" />
     </Pagina>
   )
 }

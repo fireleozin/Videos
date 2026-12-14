@@ -227,7 +227,14 @@ def esticar(palavra: str, duracao: float) -> str:
     grupos = [i for i in range(len(low)) if vogal[i] and (i == 0 or not vogal[i - 1])]   # início de cada grupo
     if not grupos:
         return palavra
+    # 3 sílabas ou mais ("Dinâmico!", "Socorro!"): a vogal esticada no lugar errado fica pior que nada
+    if len(grupos) >= 3:
+        return palavra
     acento = next((i for i, ch in enumerate(low) if ch in "áéíóúâêôãõ"), None)
+    # sem acento e terminada em consoante (fora s/m): a regra diria oxítona, mas é quase sempre palavra
+    # estrangeira ("Uber!" viraria "Ubeeeer!"); na dúvida, não estica
+    if acento is None and len(grupos) > 1 and not low[-1] in _VOGAIS and not re.search(r"([aeo]s|[ae]m|ens)$", low):
+        return palavra
     if acento is not None:
         tonica = acento
     elif re.search(r"([aeo]s?|[ae]m|ens)$", low) and len(grupos) > 1:
@@ -304,7 +311,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
 def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, censura: dict, caminho: str,
               largura: int = 1080, altura: int = 1920, mostrar_legendas: bool = True,
               fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None,
-              outras_vozes: list | None = None) -> list:
+              outras_vozes: list | None = None, rostos_tempo: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -406,10 +413,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     if mostrar_legendas and vertical:
         blocos = _blocos(pal, max_pal=int(leg.get("max_palavras", 3)), max_chars=16 if escala_leg >= 0.95 else 20)
+        ys = _y_blocos(blocos, rostos_tempo or [], W, H, y_leg, tam_leg, ocupado) if modo != "duplo" else None
         ev += _legenda_palavras(blocos, leg.get("estilo", "padrao"), W, y_leg, tam_leg, contorno, destaque, branco,
-                                leg.get("cor_destaque", "#FFE14D"), fim_legendas)
+                                leg.get("cor_destaque", "#FFE14D"), fim_legendas, ys)
         meia = tam_leg * 0.75
         ocupado.append((y_leg - meia, y_leg + meia, 0.0, fim_legendas))
+        for bl, yb in zip(blocos, ys or []):          # bloco que desceu/subiu para não cobrir os olhos
+            if yb != y_leg:
+                ocupado.append((yb - meia, yb + meia, bl[0]["t"], bl[-1]["fim"] + 0.4))
     elif mostrar_legendas:
         for bi, bl in enumerate(_frases(pal)):
             ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.6
@@ -448,8 +459,44 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return usados
 
 
-def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, contorno: int, destaque: str,
-                      branco: str, destaque_hex: str, fim_legendas: float) -> list:
+def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam: int, ocupado: list | None = None) -> list:
+    """Altura de cada bloco da legenda. Se a zona dos olhos (testa até a boca) de algum rosto visível durante o
+    bloco cruzar a faixa da legenda, ela desce (no máximo até 76% da altura, acima da descrição do TikTok) ou
+    sobe para acima da cabeça. Fica na posição da pessoa sempre que der; um bloco movido "puxa" o seguinte
+    para a mesma altura enquanto ela continuar livre (sem a legenda pular a cada bloco)."""
+    f = _fonte_pil(tam)
+    meia = tam * 0.62                  # altura da letra + contorno, para cada lado do centro
+    ys, y_ant = [], y_leg
+    for bl in blocos:
+        t0, t1 = bl[0]["t"], bl[-1]["fim"]
+        fs = [r for t, lista in rostos_tempo if t0 - 0.25 <= t <= t1 + 0.25 for r in lista]
+        if not fs:
+            ys.append(y_leg)
+            y_ant = y_leg
+            continue
+        larg = _largura(f, " ".join(x["w"] for x in bl), 1)
+        x0, x1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
+        zonas = [z for z in zonas_rosto(fs, W, H) if z[0] < x1 and x0 < z[1]]
+
+        def bate(y):
+            if any(y - meia < zy1 and zy0 < y + meia for _, _, zy0, zy1 in zonas):
+                return True
+            return y != y_leg and any(ta < t1 and t0 < tb and y - meia < b and a < y + meia   # gancho na tela
+                                      for a, b, ta, tb in ocupado or [])
+
+        cand = [y_leg, y_ant]
+        if zonas:
+            cand.append(max(z[3] for z in zonas) + meia + 12)          # logo abaixo da boca
+            cand.append(min(z[2] for z in zonas) - meia - 12)          # acima da testa
+        livres = [y for y in cand if 0.16 * H <= y <= 0.76 * H and not bate(y)]
+        y = int(round(livres[0])) if livres else y_leg
+        ys.append(y)
+        y_ant = y
+    return ys
+
+
+def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, contorno: int, destaque: str,
+                      branco: str, destaque_hex: str, fim_legendas: float, ys: list | None = None) -> list:
     """Legenda palavra a palavra (vertical). Estilos:
     padrao  - a palavra falada muda de cor (a linha não "dança")
     caixa   - caixa arredondada colorida atrás da palavra falada (estilo Submagic)
@@ -473,6 +520,7 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
                 else f"\\c&H{destaque}&\\bord{contorno}")
 
     for bi, bl in enumerate(blocos):
+        y = ys[bi] if ys and bi < len(ys) else y_leg
         prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
         fim_bloco = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
         if estilo == "karaoke":
@@ -590,7 +638,11 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
                 n += 1
         return n
 
-    if vertical:   # entre o rosto e a legenda primeiro; depois acima da cabeça (nunca na faixa das abas, ~230 px)
+    if vertical and not rostos:   # cena sem rosto (layout cinema: painel, tela do celular, estrada): no alto,
+        # longe do meio da imagem, onde está o que ele mostra (o gancho já saiu; se não, o ocupado empurra)
+        ys = [0.30, 0.26, 0.34, 0.22, 0.38, 0.56]
+        cand = [(W / 2, H * y) for y in ys if H * y - bh / 2 >= 230]
+    elif vertical:   # entre o rosto e a legenda primeiro; depois acima da cabeça (nunca na faixa das abas, ~230 px)
         ys = [0.56, 0.52, 0.60, 0.48, 0.44, 0.40, 0.36, 0.32, 0.28, 0.24]
         cand = [(W / 2, H * y) for y in ys if H * y - bh / 2 >= 230]
     else:

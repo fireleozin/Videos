@@ -1,11 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react'
 import type { ButtonHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, Check, ChevronDown, Copy, Info, Loader2, Minus, PlugZap, Plus, RotateCcw, X, XCircle } from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, Copy, Info, Loader2, Minus, PlugZap, Plus, RotateCcw, Save, Undo2, X, XCircle } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { copiar, cx } from '../lib/formato'
 import { useToast } from './Toast'
 import { useApp } from '../lib/contexto'
+import { ehErroDeRede } from '../api/client'
 
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
@@ -103,8 +104,24 @@ export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
   )
 }
 
-export function Pagina({ titulo, descricao, acoes, children, larga }:
-  { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children: ReactNode; larga?: boolean }) {
+export function Pagina({ titulo, descricao, acoes, children, larga, compacta }:
+  { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children: ReactNode; larga?: boolean
+    /** cabeçalho baixo: ações na linha do título e a descrição (chips) logo abaixo, na largura toda */
+    compacta?: boolean }) {
+  if (compacta) {
+    return (
+      <div className={cx('mx-auto w-full px-8 pb-16 pt-5', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
+        <div className="mb-4">
+          <div className="flex items-center justify-between gap-6">
+            <h1 className="min-w-0 truncate font-placa text-[30px] font-semibold leading-[34px] tracking-[0.005em] text-texto">{titulo}</h1>
+            {acoes && <div className="flex shrink-0 items-center gap-1">{acoes}</div>}
+          </div>
+          {descricao && <div className="mt-1.5 text-[14px] leading-6 text-texto2">{descricao}</div>}
+        </div>
+        {children}
+      </div>
+    )
+  }
   return (
     <div className={cx('mx-auto w-full px-8 pb-16 pt-6', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 xl:mb-6">
@@ -143,30 +160,38 @@ export function Selecao({ className, children, ...p }: SelectHTMLAttributes<HTML
 
 export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, compacto, estados, ariaLabel }:
   { ligado: boolean; mudar: (v: boolean) => void; rotulo?: ReactNode; descricao?: ReactNode; desativado?: boolean; compacto?: boolean
-    /** texto do estado ao lado da chave, ex.: { ligado: 'Usando nos lotes', desligado: 'Não usar' } */
+    /** rótulo fixo ao lado da chave (ex.: { ligado: 'Usar nos lotes', desligado: 'Usar nos lotes' }); o estado vem do desenho da chave */
     estados?: { ligado: string; desligado: string }; ariaLabel?: string }) {
-  // ligada: preenchida com a cor do tema e a bolinha escura; desligada: cinza com a bolinha apagada
+  const id = useId()
+  const idRotulo = `${id}-r`
+  const idDesc = `${id}-d`
+  // ligada: preenchida com a cor do tema e a bolinha escura com ✓; desligada: cinza com a bolinha apagada.
+  // A área de clique tem 32 px de altura (a chave desenhada tem 24).
   const botao = (
     <button
       type="button"
       role="switch"
       aria-checked={ligado}
       aria-label={ariaLabel}
+      aria-labelledby={!ariaLabel && (rotulo || estados) ? idRotulo : undefined}
+      aria-describedby={descricao ? idDesc : undefined}
       disabled={desativado}
       onClick={() => mudar(!ligado)}
-      className={cx(
-        'relative inline-flex h-[24px] w-[42px] shrink-0 items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
-        ligado ? 'border-primario bg-primario' : 'border-contorno bg-painel3',
-      )}
+      className="group/int -my-1 inline-flex h-8 w-[46px] shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
     >
-      <span className={cx('h-[18px] w-[18px] rounded-full shadow transition-transform',
-        ligado ? 'translate-x-[20px] bg-primario-texto' : 'translate-x-[2px] bg-texto3')} />
+      <span className={cx('relative inline-flex h-[24px] w-[42px] items-center rounded-full border transition-colors',
+        ligado ? 'border-primario bg-primario' : 'border-contorno bg-painel3 group-hover/int:border-texto3')}>
+        <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full shadow transition-transform',
+          ligado ? 'translate-x-[20px] bg-primario-texto' : 'translate-x-[2px] bg-texto3')}>
+          {ligado && <Check className="h-3 w-3 text-primario" strokeWidth={3.5} aria-hidden />}
+        </span>
+      </span>
     </button>
   )
   if (estados && !rotulo) {
     return (
       <label className={cx('inline-flex items-center gap-2', desativado ? 'cursor-not-allowed opacity-60' : 'cursor-pointer')}>
-        <span className={cx('text-[13px] font-medium', ligado ? 'text-texto' : 'text-texto3')}>{ligado ? estados.ligado : estados.desligado}</span>
+        <span id={idRotulo} className="text-[13px] font-medium text-texto">{ligado ? estados.ligado : estados.desligado}</span>
         {botao}
       </label>
     )
@@ -175,11 +200,61 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
   return (
     <label className={cx('flex cursor-pointer items-start justify-between gap-4', compacto ? 'py-1' : 'py-2')}>
       <span className="min-w-0">
-        <span className="block text-[14px] text-texto">{rotulo}</span>
-        {descricao && <span className="mt-0.5 block text-[12px] leading-[18px] text-texto3">{descricao}</span>}
+        <span id={idRotulo} className="block text-[14px] text-texto">{rotulo}</span>
+        {descricao && <span id={idDesc} className="mt-0.5 block text-[12px] leading-[18px] text-texto3">{descricao}</span>}
       </span>
       <span className="pt-0.5">{botao}</span>
     </label>
+  )
+}
+
+/** Abas de uma tela (Configurações, Estilo dos vídeos): sublinhado na cor do tema, setas do teclado trocam de aba. */
+export function Abas<T extends string>({ abas, valor, mudar, rotulo, fixa, className, idBase = 'aba' }:
+  { abas: { id: T; nome: string; icone?: LucideIcon }[]; valor: T; mudar: (v: T) => void; rotulo: string
+    /** gruda no topo ao rolar (telas longas) */
+    fixa?: boolean; className?: string; idBase?: string }) {
+  const refs = useRef<(HTMLButtonElement | null)[]>([])
+  const tecla = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    if (!d) return
+    e.preventDefault()
+    const n = (i + d + abas.length) % abas.length
+    mudar(abas[n].id)
+    refs.current[n]?.focus()
+  }
+  return (
+    <div role="tablist" aria-label={rotulo}
+      className={cx('flex gap-1 overflow-x-auto border-b border-linha', fixa && 'sticky top-0 z-20 -mx-8 bg-fundo/90 px-8 backdrop-blur', className)}>
+      {abas.map((x, i) => {
+        const ativa = x.id === valor
+        return (
+          <button key={x.id} ref={(el) => { refs.current[i] = el }} type="button" role="tab" id={`${idBase}-${x.id}`} aria-selected={ativa}
+            aria-controls={`${idBase}-painel-${x.id}`} tabIndex={ativa ? 0 : -1}
+            onClick={() => mudar(x.id)} onKeyDown={(e) => tecla(e, i)}
+            className={cx('relative inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-lg px-3.5 text-[14px] transition-colors',
+              ativa ? 'font-semibold text-texto' : 'text-texto2 hover:bg-painel2/60 hover:text-texto')}>
+            {x.icone && <x.icone className={cx('h-4 w-4', ativa ? 'text-primario-claro' : 'text-texto3')} />}
+            {x.nome}
+            {ativa && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primario" aria-hidden />}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Barra fixa no rodapé quando há mudanças não salvas (Configurações e Estilo dos vídeos usam a mesma). */
+export function BarraSalvar({ mudou, salvando, salvar, desfazer, rotulo = 'Salvar', texto = 'Você tem mudanças não salvas.' }:
+  { mudou: boolean; salvando?: boolean; salvar: () => void; desfazer: () => void; rotulo?: string; texto?: string }) {
+  if (!mudou) return null
+  return (
+    <div className="sticky bottom-0 z-20 -mx-8 mt-6 flex animate-entra items-center justify-between border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+      <span className="flex items-center gap-2 text-[14px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />{texto}</span>
+      <div className="flex gap-2">
+        <Botao variante="fantasma" icone={Undo2} onClick={desfazer}>Desfazer</Botao>
+        <Botao variante="primario" icone={Save} carregando={salvando} onClick={salvar}>{rotulo}</Botao>
+      </div>
+    </div>
   )
 }
 
@@ -196,7 +271,7 @@ export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md',
           onClick={() => mudar(o.valor)}
           className={cx(
             'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[.97]',
-            tam === 'sm' ? 'h-7 px-2.5 text-[12px]' : 'h-8 px-3 text-[13px]',
+            tam === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3 text-[13px]',
             valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:text-texto',
           )}
         >
@@ -245,15 +320,15 @@ export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', ro
   const pct = ((valor - min) / (max - min)) * 100
   return (
     <div>
-      <div className="mb-1.5 flex items-center justify-between text-[13px]">
+      <div className="-mb-1 flex items-center justify-between text-[13px]">
         <span className="text-texto2">{rotulo}</span>
         <span className="num text-texto">{valor}{sufixo}</span>
       </div>
       <input
         type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
         onChange={(e) => mudar(Number(e.target.value))}
-        className="h-1.5 w-full cursor-pointer appearance-none rounded-full bg-painel3 accent-primario"
-        style={{ background: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)` }}
+        className="h-8 w-full cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario"
+        style={{ backgroundImage: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' }}
       />
     </div>
   )
@@ -265,7 +340,7 @@ export function Cor({ valor, mudar, rotulo }: { valor: string; mudar: (v: string
       <span className="text-[13px] text-texto2">{rotulo}</span>
       <span className="flex items-center gap-2">
         <span className="num text-[12px] uppercase text-texto3">{valor}</span>
-        <span className="relative h-7 w-7 overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
+        <span className="relative h-8 w-8 overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
           <input type="color" value={valor} onChange={(e) => mudar(e.target.value.toUpperCase())} aria-label={rotulo}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
@@ -379,26 +454,35 @@ export function Aviso({ tipo = 'info', titulo, children, icone: Icone, className
   )
 }
 
-/** Falha ao buscar dados: diz o que houve, oferece "Tentar de novo" e, com o motor desligado, como abrir o app. */
+/** Falha ao buscar dados. Uma mensagem só, conforme o tipo de erro:
+ *  - app fechado (sem conexão): linha curta, porque a faixa no alto da tela já explica como abrir; volta sozinha quando o app abre;
+ *  - outro erro: a mensagem do app, com "Tentar de novo". */
 export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', compacto, className }:
   { erro?: string | null; tentar?: () => void; titulo?: string; compacto?: boolean; className?: string }) {
   const { semConexao } = useApp()
   const [tentando, setTentando] = useState(false)
-  const motorDesligado = semConexao || /sem conex[aã]o com o motor|failed to fetch|networkerror/i.test(erro ?? '')
-  const Icone = motorDesligado ? PlugZap : AlertTriangle
-  const texto = motorDesligado
-    ? 'O app parece fechado: abra pelo atalho Estúdio de Cortes na área de trabalho e clique em “Tentar de novo”.'
-    : erro || 'Algo deu errado ao buscar os dados.'
+  const fechado = erro ? ehErroDeRede(erro) : semConexao
+  // o app voltou: busca de novo sozinho
+  const antes = useRef(semConexao)
+  const tentarRef = useRef(tentar)
+  tentarRef.current = tentar
+  useEffect(() => {
+    if (antes.current && !semConexao) tentarRef.current?.()
+    antes.current = semConexao
+  }, [semConexao])
+  const Icone = fechado ? PlugZap : AlertTriangle
+  const texto = fechado ? 'O app está fechado.' : erro || 'Algo deu errado ao buscar os dados.'
   const botao = tentar && (
     <Botao tam="sm" icone={RotateCcw} carregando={tentando}
       onClick={async () => { setTentando(true); try { await tentar() } finally { setTimeout(() => setTentando(false), 400) } }}>
       Tentar de novo
     </Botao>
   )
-  if (compacto) {
+  if (compacto || fechado) {
     return (
-      <div role="alert" className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-erro/30 bg-erro/[0.06] px-3.5 py-2.5', className)}>
-        <Icone className="h-4 w-4 shrink-0 text-erro" />
+      <div role="alert" className={cx('flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border px-3.5 py-2.5',
+        fechado ? 'border-linha2 bg-painel2/60' : 'border-erro/30 bg-erro/[0.06]', className)}>
+        <Icone className={cx('h-4 w-4 shrink-0', fechado ? 'text-texto2' : 'text-erro')} />
         <span className="min-w-0 flex-1 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">{titulo}.</span> {texto}</span>
         {botao}
       </div>
@@ -409,7 +493,6 @@ export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', 
       <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-erro/10 text-erro"><Icone className="h-6 w-6" /></div>
       <h3 className="text-[15px] font-semibold text-texto">{titulo}</h3>
       <p className="mt-1.5 max-w-[52ch] text-[14px] leading-[22px] text-texto2">{texto}</p>
-      {motorDesligado && erro && !/sem conex/i.test(erro) && <p className="mt-1 max-w-[52ch] text-[12px] text-texto3">{erro}</p>}
       {botao && <div className="mt-5">{botao}</div>}
     </div>
   )

@@ -2,8 +2,8 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
-  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, Plus, Power, Send, Settings,
-  Sun, Target, Unplug,
+  AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
+  Sun, Target,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -13,7 +13,7 @@ import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
 import type { Trabalho } from '../api/types'
-import { Barra, useConfirmar } from './ui'
+import { Barra, Botao, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 
@@ -252,7 +252,7 @@ function ChipAtividade() {
 }
 
 function Cabecalho({ trilha }: { trilha: Migalha[] }) {
-  const { semConexao, sistema } = useApp()
+  const { sistema } = useApp()
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
       <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
@@ -268,16 +268,28 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
       <div className="flex shrink-0 items-center gap-2.5">
         {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O motor está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
-        {semConexao && (
-          <span className="flex items-center gap-1.5 rounded-full border border-erro/30 bg-erro/10 px-2.5 py-1 text-[12px] font-medium text-erro">
-            <Unplug className="h-3.5 w-3.5" /> Motor desligado
-          </span>
-        )}
         <ChipAtividade />
         <ChipAtualizacao />
         <Notificacoes />
       </div>
     </header>
+  )
+}
+
+/** Faixa única de "app fechado": as telas mostram só uma linha curta e voltam sozinhas quando o app abre. */
+function FaixaAppFechado() {
+  const { semConexao, tentarConectar } = useApp()
+  const [tentando, setTentando] = useState(false)
+  if (!semConexao) return null
+  return (
+    <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-erro/30 bg-erro/[0.08] px-6 py-2 xl:px-8">
+      <PlugZap className="h-4 w-4 shrink-0 text-erro" />
+      <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
+        <span className="font-semibold text-texto">O app está fechado.</span> Abra pelo atalho <span className="font-medium text-texto">Estúdio de Cortes</span> na área de trabalho; as telas voltam sozinhas.
+      </p>
+      <Botao tam="sm" icone={RotateCcw} carregando={tentando}
+        onClick={() => { setTentando(true); tentarConectar(); setTimeout(() => setTentando(false), 800) }}>Tentar de novo</Botao>
+    </div>
   )
 }
 
@@ -326,11 +338,16 @@ export function Layout() {
   useSinalDaJanela()
   return (
     <TrilhaCtx.Provider value={setTrilha}>
+      <a href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById('conteudo')?.focus() }}
+        className="sr-only z-[60] rounded-lg bg-primario px-3 py-2 text-[14px] font-semibold text-primario-texto focus:not-sr-only focus:fixed focus:left-3 focus:top-3">
+        Pular para o conteúdo
+      </a>
       <div className="flex h-full min-w-[1000px] overflow-hidden">
         <BarraLateral />
         <div className="flex min-w-0 flex-1 flex-col">
           <Cabecalho trilha={trilha} />
-          <main id="conteudo" className="relative min-h-0 flex-1 overflow-y-auto">
+          <FaixaAppFechado />
+          <main id="conteudo" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto outline-none">
             <Outlet />
           </main>
         </div>
