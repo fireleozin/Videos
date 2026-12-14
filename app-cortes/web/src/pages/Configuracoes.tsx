@@ -300,7 +300,7 @@ function CampoCidade({ valor, mudar }: { valor?: CidadeClima | null; mudar: (c: 
           <span className="inline-flex h-9 items-center gap-2 rounded-[10px] border border-linha bg-painel2 px-3 text-[14px] text-texto">
             <MapPin className="h-4 w-4 shrink-0 text-texto2" aria-hidden /><span>{escolhida.nome}{escolhida.admin1 && <span className="text-texto2">, {escolhida.admin1}</span>}</span>
           </span>
-          <Botao tam="sm" variante="fantasma" icone={Search} onClick={() => { setEditando(true); setTimeout(() => campo.current?.focus(), 30) }}>Trocar</Botao>
+          <Botao tam="sm" variante="fantasma" icone={Search} onClick={() => setEditando(true)}>Trocar</Botao>
           <Botao tam="sm" variante="fantasma" icone={X} onClick={() => mudar(null)}>Tirar</Botao>
         </div>
         <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Fica gravada só neste PC. Para a previsão, o app manda ao serviço apenas a posição da cidade.</p>
@@ -316,7 +316,8 @@ function CampoCidade({ valor, mudar }: { valor?: CidadeClima | null; mudar: (c: 
       <div className="flex max-w-lg items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" aria-hidden />
-          <input ref={campo} id={id} className="campo pl-9 pr-9" value={texto} placeholder="Digite o nome da cidade (ex.: Campinas)" autoComplete="off" spellCheck={false}
+          {/* com cidade já escolhida, só chega aqui pelo "Trocar": já entra digitando */}
+          <input ref={campo} id={id} autoFocus={!!escolhida} className="campo pl-9 pr-9" value={texto} placeholder="Digite o nome da cidade (ex.: Campinas)" autoComplete="off" spellCheck={false}
             role="combobox" aria-expanded={mostrar} aria-controls={lista} aria-autocomplete="list"
             aria-activedescendant={mostrar && sugestoes?.length ? `${id}-op-${ativo}` : undefined} aria-describedby={`${id}-ajuda`}
             onChange={(e) => { setTexto(e.target.value); setAberto(true) }} onFocus={() => setAberto(true)} onBlur={() => setAberto(false)} onKeyDown={tecla} />
