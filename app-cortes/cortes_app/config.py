@@ -214,15 +214,23 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
     caminho.parent.mkdir(parents=True, exist_ok=True)
     import uuid
     tmp = caminho.with_name(f"{caminho.name}.{uuid.uuid4().hex[:8]}.tmp")
-    tmp.write_text(texto, encoding="utf-8")
-    for tentativa in range(20):
-        try:
-            os.replace(tmp, caminho)
-            return
-        except PermissionError:
-            if tentativa == 19:
-                raise
-            time.sleep(0.05)
+    try:
+        tmp.write_text(texto, encoding="utf-8")
+        # ~3 s no total (espera crescente): antivírus e indexador do Windows às vezes seguram o arquivo um pouco
+        for tentativa in range(25):
+            try:
+                os.replace(tmp, caminho)
+                return
+            except PermissionError:
+                if tentativa == 24:
+                    raise
+                time.sleep(min(0.02 * (tentativa + 1), 0.25))
+    except BaseException:
+        try:                                  # nunca deixa o .tmp para trás (disco cheio, arquivo preso, ...)
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 class trava:

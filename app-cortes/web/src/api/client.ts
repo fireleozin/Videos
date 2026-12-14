@@ -27,6 +27,14 @@ export class ErroApi extends Error {
   }
 }
 
+/** Mensagem de "app fechado": a mesma em todo lugar, para a interface reconhecer (ehErroDeRede). */
+export const MSG_SEM_CONEXAO = 'Sem conexão com o app. Confira se a janela do Estúdio de Cortes está aberta.'
+/** O pedido nem chegou ao app (app fechado, rede, proxy de desenvolvimento sem o motor). */
+export const ehErroDeRede = (e?: unknown) => {
+  if (e instanceof ErroApi) return e.status === 0
+  return /sem conex[aã]o com o (motor|app)|failed to fetch|networkerror/i.test(typeof e === 'string' ? e : String((e as Error)?.message ?? ''))
+}
+
 async function mensagemDeErro(r: Response): Promise<string> {
   try {
     const j = await r.json()
@@ -36,8 +44,15 @@ async function mensagemDeErro(r: Response): Promise<string> {
     /* sem corpo JSON */
   }
   if (r.status === 404) return 'Não encontrado.'
-  if (r.status >= 500) return 'O motor do app teve um problema. Os detalhes ficam no arquivo dados\\app.log, na pasta do app.'
+  if (r.status >= 500) return 'O app teve um problema interno. Os detalhes ficam no arquivo dados\\app.log, na pasta do app.'
   return `Erro ${r.status}`
+}
+
+/** 502/503/504, ou 500 sem corpo (o que o servidor de desenvolvimento devolve quando o motor não responde): é "app fechado". */
+async function semMotor(r: Response): Promise<boolean> {
+  if ([502, 503, 504].includes(r.status)) return true
+  if (r.status !== 500) return false
+  try { return !(await r.clone().text()).trim() } catch { return false }
 }
 
 async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
@@ -53,8 +68,9 @@ async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promi
       body: corpo !== undefined ? JSON.stringify(corpo) : undefined,
     })
   } catch {
-    throw new ErroApi(0, 'Sem conexão com o motor do app. Confira se a janela do Estúdio de Cortes está aberta.')
+    throw new ErroApi(0, MSG_SEM_CONEXAO)
   }
+  if (!r.ok && (await semMotor(r))) throw new ErroApi(0, MSG_SEM_CONEXAO)
   if (!r.ok) throw new ErroApi(r.status, await mensagemDeErro(r))
   if (r.status === 204 || r.status === 202) {
     const t = await r.text()
@@ -108,7 +124,7 @@ export function enviarArquivo(
       if (xhr.status >= 200 && xhr.status < 300) res(j)
       else rej(new ErroApi(xhr.status, j?.detail || `Erro ${xhr.status} ao enviar o arquivo.`))
     }
-    xhr.onerror = () => rej(new ErroApi(0, 'Sem conexão com o motor do app durante o envio.'))
+    xhr.onerror = () => rej(new ErroApi(0, 'Sem conexão com o app durante o envio. Confira se a janela do Estúdio de Cortes está aberta.'))
     xhr.onabort = () => rej(new ErroApi(0, 'Envio cancelado.'))
     const fd = new FormData()
     fd.append('arquivo', arquivo)

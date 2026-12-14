@@ -75,7 +75,7 @@ def gravar_lote(lote: str, dados: dict) -> None:
 
 
 ROTULO_ETAPA = {"baixando": "Baixando os vídeos", "transcrevendo": "Ouvindo os vídeos",
-                "escolhendo": "Escolhendo os momentos", "criticando": "Crítico revisando",
+                "escolhendo": "Escolhendo os momentos", "criticando": "Revisor conferindo",
                 "previas": "Gerando as prévias", "revisao": "Pronto para você revisar",
                 "renderizando": "Gerando os vídeos finais", "pronto": "Vídeos prontos", "erro": "Parou com erro"}
 

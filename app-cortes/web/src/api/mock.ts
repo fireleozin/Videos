@@ -936,7 +936,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/eventos') {
     const agora = Date.now() / 1000
     return [
-      { quando: agora - 40, tipo: 'etapa', titulo: 'Crítico revisando', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
+      { quando: agora - 40, tipo: 'etapa', titulo: 'Revisor conferindo', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
       { quando: agora - 300, tipo: 'etapa', titulo: 'Escolhendo os momentos', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
       { quando: agora - 900, tipo: 'etapa', titulo: 'Ouvindo os vídeos', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
       { quando: agora - 1200, tipo: 'download', titulo: 'Download pronto', texto: '25 vídeos · vlog_drive', lote: '', nivel: 'ok' },

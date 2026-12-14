@@ -9,6 +9,8 @@ export function useDados<T>(
 ) {
   const [dados, setDados] = useState<T | undefined>(undefined)
   const [erro, setErro] = useState<string | null>(null)
+  /** código HTTP do último erro (0 = sem conexão com o app; 404 = não existe mais) */
+  const [erroCodigo, setErroCodigo] = useState<number | null>(null)
   const [carregando, setCarregando] = useState(true)
   const ref = useRef(buscar)
   ref.current = buscar
@@ -26,9 +28,11 @@ export function useDados<T>(
       dadosRef.current = d
       setDados(d)
       setErro(null)
+      setErroCodigo(null)
     } catch (e) {
       if (g !== geracao.current) return
       setErro(e instanceof ErroApi ? e.message : String(e))
+      setErroCodigo(e instanceof ErroApi ? e.status : 0)
     }
     if (g !== geracao.current) return
     setCarregando(false)
@@ -51,7 +55,7 @@ export function useDados<T>(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps)
 
-  return { dados, setDados, erro, carregando, recarregar }
+  return { dados, setDados, erro, erroCodigo, carregando, recarregar }
 }
 
 export function useAtalho(tecla: string, acao: () => void) {
