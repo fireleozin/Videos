@@ -109,7 +109,7 @@ APARENCIA = {
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
               "estilo_popup": "card", "popup_numeros": True},   # card do app: combina com o pilar da meta
 }
-ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo"]
+ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
 
 ESTILOS = [
     {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},

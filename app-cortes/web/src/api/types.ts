@@ -196,7 +196,7 @@ export interface AparenciaLegenda {
   pos_y_pct: number
   max_palavras: number
   /** padrao · caixa (palavras em caixa) · karaoke (enche de cor conforme fala) · pulo (palavra ativa 110%) */
-  estilo?: 'padrao' | 'caixa' | 'karaoke' | 'pulo'
+  estilo?: 'padrao' | 'caixa' | 'karaoke' | 'pulo' | 'enfase'
 }
 
 export interface Aparencia {

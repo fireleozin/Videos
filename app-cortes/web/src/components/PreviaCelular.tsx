@@ -142,7 +142,10 @@ export function PreviaCelular({
           const ativa = i === destaque
           // karaokê: as palavras já faladas ficam na cor de destaque; a atual está "enchendo" (metade)
           const karaoke = estilo === 'karaoke'
-          const cor = karaoke ? (i < destaque ? l.cor_destaque : l.cor) : ativa ? l.cor_destaque : l.cor
+          // ênfase: tudo na cor normal; só a palavra forte (número, "nunca", "nada"…) fica na cor de destaque
+          const forte = /\d|^(nunca|nada|tudo|muito|absurdo|louco|caraca|meta|dinheiro|mil|reais)$/i.test(p)
+          const cor = estilo === 'enfase' ? (forte ? l.cor_destaque : l.cor)
+            : karaoke ? (i < destaque ? l.cor_destaque : l.cor) : ativa ? l.cor_destaque : l.cor
           return (
             <span key={i} style={{
               color: cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),

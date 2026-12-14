@@ -240,6 +240,24 @@ def esticar(palavra: str, duracao: float) -> str:
     return pre + nucleo[:tonica + 1] + letra * extra + nucleo[tonica + 1:] + pos
 
 
+# palavras que merecem cor na legenda "Ênfase" (além de números, valores e exclamações)
+_FORTES = {"nunca", "nada", "tudo", "muito", "absurdo", "absurda", "louco", "louca", "caraca", "caramba", "meta",
+           "dinheiro", "faturei", "faturamento", "lucro", "prejuizo", "prejuízo", "sorte", "socorro", "dinamico",
+           "dinâmico", "corridona", "mil", "reais", "horas", "km", "quilometros", "quilômetros", "investir", "investi",
+           "maior", "melhor", "pior", "recorde", "inacreditavel", "inacreditável", "surreal", "vomitaram",
+           "brabo", "bizarro", "zero", "dobro", "metade", "sozinho", "primeira", "ultima", "última"}
+
+
+def _marcar_enfase(pal: list) -> None:
+    """Marca em cada palavra se ela é "forte": número/valor, exclamação, palavra esticada ou da lista acima.
+    No máximo uma por bloco de 3 palavras, para o destaque continuar especial."""
+    for wd in pal:
+        raw = str(wd["raw"])
+        nucleo = re.sub(r"[^\wÀ-ú$]", "", raw).lower()
+        wd["enfase"] = bool(re.search(r"\d|R\$", raw) or raw.rstrip().endswith("!") or nucleo in _FORTES
+                            or re.search(r"([aeiouáéíóú])\1\1", nucleo))
+
+
 def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False) -> list:
     pal = []
     for a, b, p, seg in _juntar_hifens(palavras):
@@ -270,6 +288,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     fim_legendas = total if fim_legendas is None else fim_legendas
     pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura)
            if w["t"] < fim_legendas]
+    _marcar_enfase(pal)
     for w in pal:
         w["fim"] = min(w["fim"], fim_legendas)
 
@@ -443,6 +462,16 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
                           f"\\fscx100\\fscy100)\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.2)}")
                 partes = [f"{{\\c&H{texto_caixa}&\\bord0\\shad0}}{x_['w']}{{\\c&H{branco}&\\bord{contorno}\\shad5}}"
                           if j == k else x_["w"] for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
+            elif estilo == "enfase":   # tudo branco; só a palavra forte do bloco fica colorida (e cresce ao ser dita)
+                forte = next((j for j, x_ in enumerate(bl) if x_.get("enfase")), None)
+                partes = []
+                for j, x_ in enumerate(bl):
+                    if j == forte:
+                        cresce = "\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)" if j == k else ""
+                        partes.append(f"{{\\c&H{destaque}&{cresce}}}{x_['w']}{{\\c&H{branco}&\\fscx100\\fscy100}}")
+                    else:
+                        partes.append(x_["w"])
                 ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}}}{' '.join(partes)}")
             else:   # padrao
                 partes = [f"{{\\c&H{destaque}&}}{x_['w']}{{\\c&H{branco}&}}" if j == k else x_["w"]

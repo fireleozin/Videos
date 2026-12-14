@@ -161,13 +161,14 @@ export default function AparenciaPagina() {
                 <div className="col-span-2">
                   <div className="rotulo">Estilo da legenda</div>
                   <Segmentado valor={a.legenda.estilo ?? 'padrao'} mudar={(v) => set((x) => { x.legenda.estilo = v })} opcoes={[
-                    { valor: 'padrao', rotulo: 'Padrão' }, { valor: 'caixa', rotulo: 'Caixa' }, { valor: 'karaoke', rotulo: 'Karaokê' }, { valor: 'pulo', rotulo: 'Pulo' },
+                    { valor: 'padrao', rotulo: 'Padrão' }, { valor: 'caixa', rotulo: 'Caixa' }, { valor: 'karaoke', rotulo: 'Karaokê' }, { valor: 'pulo', rotulo: 'Pulo' }, { valor: 'enfase', rotulo: 'Ênfase' },
                   ]} />
                   <p className="mt-1.5 text-[12px] text-texto3">{{
                     padrao: 'Palavra falada agora na cor de destaque.',
                     caixa: 'Cada palavra numa caixa escura, fácil de ler em qualquer fundo.',
                     karaoke: 'As palavras se enchem de cor conforme são faladas.',
                     pulo: 'A palavra falada agora cresce um pouco (110%).',
+                    enfase: 'Tudo branco; só as palavras fortes (números, valores, “nunca”, “absurdo”…) ficam na cor de destaque.',
                   }[a.legenda.estilo ?? 'padrao']}</p>
                 </div>
                 <div>
