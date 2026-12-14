@@ -236,7 +236,7 @@ def _moldes(f: str, s: dict, texto: str, tema: str | None = "motorista") -> list
         "passageiro_dinheiro": [(lambda m: f"Ele ganhava {m.group(1)} mil e foi pra {m.group(2)} mil" if m else None)(
                                     re.search(r"ganhava (\d+) mil.{0,40}?(\d+) mil", texto, re.I)),
                                 "O passageiro me contou a história dele"],
-        "abastecer": ["Quanto eu gasto de combustível por dia", "Parada pra abastecer no meio do dia"],
+        "abastecer": (["Quanto eu gasto de combustível por dia"] if v else []) + ["Parada pra abastecer no meio do dia"],
     }.get(f, [])
     return [x for x in m if x and len(x) <= LIMITE]
 
@@ -333,6 +333,8 @@ def descricao(f: str, s: dict, humor: bool, tema: str | None = "motorista") -> s
            "KM_TXT": f"{int(s['km'])} KM" if s["km"] else "MUITOS KM",
            "LUG_TXT": f": {s['lugar'].upper()}" if s["lugar"] else ""}
     d = DESC.get(f) if tema == "motorista" else DESC_GENERICO.get(f)
+    if f == "abastecer" and not v:             # "quanto gasta" só quando ele fala o valor
+        d = "PARADA PRA ABASTECER NO MEIO DO DIA"
     if not d:
         return ""
     d = re.sub(r"\{(\w+)\}", lambda m: rep[m.group(1)], d).replace("  ", " ").strip()
@@ -355,6 +357,10 @@ def hashtags(f: str, s: dict, base: str = "", tema: str | None = "motorista") ->
     return " ".join(out[:6])          # TikTok/Reels: 3-6 tags rendem mais que 15
 
 
+GANCHO_RUIM = re.compile(r"^(enquanto|porque|pois|que|quando|se|embora|como|caso|apesar|já que|mesmo que)\b|"
+                         r"esse foi o v[íi]deo|deixa (seu|o) like|se inscreve|at[ée] o pr[óo]ximo|tamo junto", re.I)
+
+
 def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     texto = c["texto"]
     s = slots(texto)
@@ -363,6 +369,9 @@ def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     fortes = _frase_forte(c)
     opcoes += [g for g in fortes if g not in opcoes]
     opcoes = opcoes or [limpar(texto)]
+    # gancho nunca começa com oração subordinada ("Enquanto…", "Porque…") nem é fórmula de encerramento
+    boas = [o for o in opcoes if not GANCHO_RUIM.search(o)]
+    opcoes = boas or opcoes
     humor = bool(c.get("risada", 0) >= 0.3 or c["lex"].get("humor"))
     return {"gancho": opcoes[0], "alternativos": opcoes[1:3], "extras": opcoes[3:6], "frame": f, "slots": s,
             "descricao": descricao(f, s, humor, tema) or (limpar(fortes[0] if fortes else texto, 90).upper()

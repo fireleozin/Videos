@@ -30,6 +30,20 @@ CONTEXTO_DINHEIRO = re.compile(r"r\$|\breais\b|\bfatur|\bganhei\b|\bganhou\b|\bd
                                re.I)
 
 
+# FONTE ÚNICA (legendas.py importa): palavra logo depois do número que diz que ele NÃO é dinheiro
+UNIDADES_NAO_DINHEIRO = {"hora", "horas", "h", "km", "kms", "quilometro", "quilometros", "minuto", "minutos", "min",
+                         "dia", "dias", "corrida", "corridas", "viagem", "viagens", "vez", "vezes", "ano", "anos",
+                         "mes", "meses", "semana", "semanas", "segundo", "segundos", "metro", "metros", "litro",
+                         "litros", "pessoa", "pessoas", "passageiro", "passageiros", "por", "porcento", "graus",
+                         "quilos", "kg", "km/h", "voltas", "pontos", "gols", "anos", "vidas", "fases", "inscritos",
+                         "seguidores", "views", "likes", "mil/h"}
+# hora logo depois ("onze E MEIA", "dez e quinze DA MANHÃ", "duas HORAS", "EM PONTO") ou antes ("SÃO onze", "ÀS dez")
+HORA_DEPOIS = re.compile(r"^(e meia|e quinze|e trinta|e pouco|horas?|h|da (manha|tarde|noite|madrugada)|"
+                         r"de (manha|tarde|noite)|em ponto)\b")
+HORA_ANTES = {"sao", "as", "meiodia", "meianoite", "ate", "desde"}
+ANO_ANTES = {"em", "no", "ano", "desde", "ate", "de"}
+
+
 # verbo de valor logo antes do número ("chegamos mil e oito", "deu 340", "paguei trinta")
 VERBO_VALOR = {"chegamos", "fechamos", "fechei", "deu", "fiz", "faturei", "ganhei", "paguei", "gastei", "custou",
                "cobrou", "cobra", "custa", "recebi", "lucrei"}
@@ -51,7 +65,9 @@ class Numero:
 
 
 def _valor_token(t: str):
-    """(valor, ordem) de um token numérico (palavra ou algarismo), ou None."""
+    """(valor, ordem) de um token numérico (palavra ou algarismo), ou None. "R$50" vale 50."""
+    if t.startswith("r$") and len(t) > 2:
+        t = t[2:]
     if t in UNID:
         return UNID[t], 1
     if t in DEZ:
@@ -85,6 +101,10 @@ def _ler(toks: list, i: int):
                 continue
             break
         if t in MULT:
+            if t != "mil" and usado is None:
+                break                            # "a milhão", "no milhão": gíria (só vira número com número antes)
+            if usado is not None and toks[j - 1] in MULT and MULT[toks[j - 1]] >= MULT[t]:
+                break                            # "mil mil": repetição, não 1 milhão
             atual = max(atual, 1) if (atual or usado is None) else atual
             total += max(atual, 1) * MULT[t]
             atual, ultima, usado = 0, MULT[t], j
@@ -156,30 +176,87 @@ def formatar(valor: float, dinheiro: bool = False, aprox: bool = False) -> str:
     return txt + ("+" if aprox else "")
 
 
+def _toks(palavras: list) -> list:
+    return [_n(w[2] if isinstance(w, (list, tuple)) else w) for w in palavras]
+
+
+def _contexto_hora(toks: list, i0: int, i1: int) -> bool:
+    antes = toks[i0 - 1] if i0 > 0 else ""
+    if antes in ("sao", "as", "meiodia", "meianoite") or (antes == "e" and i0 > 1 and toks[i0 - 2] in ("meiodia",)):
+        return True
+    return bool(HORA_DEPOIS.match(" ".join(toks[i1 + 1:i1 + 3])))
+
+
+def _eh_ano(toks: list, i0: int, valor: float) -> bool:
+    """"em dois mil e vinte e seis", "no ano de 2026", "dois mil e vinte" sem moeda: ano, não dinheiro."""
+    if not (1900 <= valor <= 2100) or valor != int(valor):
+        return False
+    antes = toks[i0 - 1] if i0 > 0 else ""
+    return antes in ANO_ANTES or toks[i0:i0 + 2] in (["dois", "mil"], ["mil", "novecentos"])
+
+
+def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) -> bool:
+    """As palavras i0..i1 (um número) são um valor em dinheiro? Moeda logo depois ("trinta reais") ou "R$" antes:
+    sim. Unidade depois ("duzentos quilômetros", "vinte e cinco corridas", "quarenta minutos", "cem por cento"),
+    hora ("onze e meia", "são dez", "da manhã") ou ano ("em dois mil e vinte e seis"): não. Sem nenhum dos dois,
+    vale o contexto: verbo de valor até 3 palavras antes ("deu", "paguei", "chegamos") ou palavra de dinheiro até
+    25 s antes, e só a partir de 10. Fonte única para a legenda e o pop-up."""
+    toks = _toks(palavras)
+    if not (0 <= i0 <= i1 < len(toks)):
+        return False
+    prox = toks[i1 + 1] if i1 + 1 < len(toks) else ""
+    if MOEDA.match(prox) or toks[i0].startswith("r$") or (i0 > 0 and toks[i0 - 1] == "r$"):
+        return True
+    if prox in UNIDADES_NAO_DINHEIRO or _contexto_hora(toks, i0, i1):
+        return False
+    if valor is None:
+        ns = numeros_no_texto(toks[i0:i1 + 1], dinheiro=True)
+        valor = ns[0].valor if ns else 0.0
+    if valor < 10 or _eh_ano(toks, i0, valor):
+        return False
+    if set(toks[max(0, i0 - 3):i0]) & VERBO_VALOR:
+        return True
+    try:
+        t0 = float(palavras[i0][0])
+        ctx = " ".join(str(w[2]) for w in palavras if t0 - 25 <= float(w[0]) <= t0 + 2)
+    except (TypeError, ValueError, IndexError):
+        ctx = " ".join(str(w) for w in palavras[max(0, i0 - 20):i1 + 3])
+    return bool(CONTEXTO_DINHEIRO.search(ctx))
+
+
 def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso: bool = True) -> list:
     """Para a legenda: [(i0, i1, texto)] — trocar as palavras i0..i1 (índices em `palavras` [[ini, fim, palavra...]])
     pelo número em algarismos. Só onde havia número por extenso (so_extenso) e com 2+ palavras, ou valor >= 10.
-    dinheiro None = decide pelo contexto (moeda logo depois ou palavra de dinheiro até 25 s antes)."""
-    toks = [_n(w[2]) for w in palavras]
+    dinheiro None = decide por `eh_dinheiro`. "cem por cento" → "100%"; ano → "2026" (sem ponto); hora ("onze e
+    meia", "às dez") fica por extenso."""
+    toks = _toks(palavras)
     sem_centavos = numeros_no_texto(toks, dinheiro=False)
-    out = []
+    out, usados = [], set()
     for n in numeros_no_texto(toks, dinheiro=True if dinheiro is None else dinheiro):
+        if n.i0 in usados:
+            continue
         prox = toks[n.i1 + 1] if n.i1 + 1 < len(toks) else ""
-        if dinheiro is None:
-            t0 = float(palavras[n.i0][0])
-            ctx = " ".join(str(w[2]) for w in palavras if t0 - 25 <= float(w[0]) <= t0 + 2)
-            antes = set(toks[max(0, n.i0 - 3):n.i0])
-            eh_dinheiro = bool(MOEDA.match(prox)) or (n.valor >= 10 and (bool(CONTEXTO_DINHEIRO.search(ctx))
-                                                                       or bool(antes & VERBO_VALOR)))
-        else:
-            eh_dinheiro = dinheiro
-        partes = [n] if (eh_dinheiro or not n.centavos) else \
+        # "cem por cento" / "50 porcento" → "100%"
+        if toks[n.i1 + 1:n.i1 + 3] == ["por", "cento"] or prox == "porcento":
+            fim = n.i1 + (2 if prox == "por" else 1)
+            base = next((x for x in sem_centavos if x.i0 == n.i0), n)
+            out.append((n.i0, fim, formatar(base.valor) + "%"))
+            usados.update(range(n.i0, fim + 1))
+            continue
+        if _contexto_hora(toks, n.i0, n.i1):
+            continue                             # hora: fica por extenso ("onze e meia")
+        eh_d = eh_dinheiro(palavras, n.i0, n.i1, n.valor) if dinheiro is None else dinheiro
+        partes = [n] if (eh_d or not n.centavos) else \
             [x for x in sem_centavos if x.i0 >= n.i0 and x.i1 <= n.i1]      # sem dinheiro: "1.008" e "69"
         for x in partes:
             ws = palavras[x.i0:x.i1 + 1]
-            if so_extenso and all(re.fullmatch(r"\d+", _n(w[2]) or "") for w in ws):
+            if so_extenso and all(re.fullmatch(r"(r\$)?\d+", _n(w[2]) or "") for w in ws):
                 continue
             if x.i1 == x.i0 and x.valor < 10:
                 continue                     # "dois", "três": fica por extenso
-            out.append((x.i0, x.i1, formatar(x.valor, eh_dinheiro and not MOEDA.match(prox), x.aprox)))
+            if not eh_d and _eh_ano(toks, x.i0, x.valor):
+                out.append((x.i0, x.i1, str(int(x.valor))))          # "dois mil e vinte e seis" → "2026"
+                continue
+            ja_tem_rs = x.i0 > 0 and toks[x.i0 - 1] == "r$"            # "R$ 50 e vinte e cinco": o "R$" já está lá
+            out.append((x.i0, x.i1, formatar(x.valor, eh_d and not MOEDA.match(prox) and not ja_tem_rs, x.aprox)))
     return out

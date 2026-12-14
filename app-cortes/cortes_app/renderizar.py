@@ -2138,6 +2138,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     # endereço de várias palavras: um "•••" só, do começo ao fim
                     palavras[-1] = (palavras[-1][0], offset + max(fim, ini + 0.1), "•••", i)
                     continue
+                if not oculta and legendas.palavra_duvidosa(w, cfg):
+                    continue    # Whisper sem certeza ("ruchada"): fora da legenda; o áudio fica (guia, regra 10)
                 texto = "•••" if oculta else w[2]
                 palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
                 ult_oculta = True if oculta else None

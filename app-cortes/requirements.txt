@@ -8,6 +8,7 @@ opencv-python-headless>=4.9,<5
 numpy
 pillow
 fonttools>=4.40
+wordfreq>=3.0
 yt-dlp[default]
 deno
 gdown

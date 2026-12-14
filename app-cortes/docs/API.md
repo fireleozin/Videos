@@ -78,9 +78,10 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
 - `Corte.selos: [{t, trecho, video, inicio, texto, papel}]` e `Corte.selos_ligado: bool` — só no arco do dia
   (`arco_do_dia: true`): selo de horário no começo do trecho de índice `trecho` (`t` = início desse trecho na soma
   BRUTA dos trechos, antes de tirar as pausas: o render deve converter pelo índice). `texto` ex.: "06:17 · META",
-  "20:44 · RESULTADO R$ 1.008"; `papel`: `setup`|`meio`|`payoff`. `selos_ligado: false` quando a hora da câmera
+  "20:44 · RESULTADO R$ 1.008"; `papel`: `setup` (meta/plano)|`virada`|`cansaco`|`meio` (desabafo/expectativa)|`payoff` (revelação; o selo
+  diz só "RESULTADO", sem o valor, para não entregar antes da fala)|`fecho` (só a hora)|`parte1`/`parte2`. `selos_ligado: false` quando a hora da câmera
   não foi confirmada pela fala (vem `aviso_selos` com o motivo). Padrão: `[]` / `false`.
-- `Corte.podas: [{video, inicio, fim, motivo: "retake"|"repeticao"|"gagueira"|"muleta", texto}]` e `Corte.trechos_antes_da_poda:
+- `Corte.podas: [{video, inicio, fim, motivo: "retake"|"repeticao"|"gagueira"|"muleta"|"promessa", texto}]` e `Corte.trechos_antes_da_poda:
   [Trecho]` — o que a poda automática tirou de dentro do corte (os `trechos` já vêm divididos). "Desfazer poda" =
   voltar `trechos` para `trechos_antes_da_poda`. Padrão: ausentes.
 - `Corte.sugerido_por: "claude"|"heuristica"`, `Corte.sugestao_original: {titulo_gancho, forca, trechos,
@@ -92,7 +93,15 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
 - `Corte.selos[].tempo` = `inicio` (tempo do vídeo de origem): o render usa `{video, tempo}` e converte pelo corte
   das pausas. Arco do dia por papéis (`arco_papeis: true`, `papeis: [...]`): setup (meta) → virada → cansaco → meio
   (desabafo/expectativa) → payoff (revelação curta) → fecho; o selo do fecho mostra só a hora.
-- `Corte.parte: {n, de}` — dois cortes escolhidos que contam a mesma história em vídeos seguidos ("Parte 1/2").
+- `Corte.parte: {n, de, grupo}` (as duas partes têm o mesmo `grupo`; a reserva nunca separa o par e o agendamento
+  põe a Parte 1 antes da 2). `Corte.pergunta_resultado: true` = a pergunta do resultado ("chuta quanto eu
+  faturei"), agendada antes da revelação do dia.
+- Hashtags por canal: `config.canais[i].hashtags` (texto). Enquanto nenhum canal tem o campo, a lista antiga global
+  `config.hashtags` vale só para o `canal_padrao`; os outros canais ficam sem hashtags fixas. Tema por canal:
+  `config.temas[canal]` = "motorista" | "generico" | "auto" (canal sem tema = genérico; "auto" só liga com palavras
+  exclusivas do tema). `numeros.UNIDADES_NAO_DINHEIRO` e `numeros.eh_dinheiro(palavras, i0, i1)` são a fonte
+  única do "é dinheiro?" (legenda e pop-up).
+- Dois cortes escolhidos que contam a mesma história (vídeos seguidos, ou previsão → "olha o que eu falei"): "Parte 1/2".
   Etiqueta "História em 2 partes" = os dois vídeos já foram juntados num longo.
 - `Corte.exige_consentimento: true` — fala da vida privada de outra pessoa (salário, aposentadoria, aluguel...):
   nunca entra sozinho nos cortes, só em `sugestoes`, com o motivo explicado.

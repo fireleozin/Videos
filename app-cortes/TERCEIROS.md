@@ -50,3 +50,11 @@ as fontes por essa pasta (`fontsdir`), sem instalar nada no Windows.
 | Instrument Serif | InstrumentSerif-Italic | legenda "editorial" (palavra-chave) | Instrument/instrument-serif |
 
 Os emojis das legendas (`emojis/`) são do Noto Emoji (Apache 2.0, licença em `emojis/LICENCA-Noto-Emoji.txt`).
+
+## wordfreq (código Apache 2.0; dados CC BY-SA 4.0)
+
+A legenda esconde a palavra que o Whisper transcreveu sem certeza e que não existe no português ("ruchada")
+(`cortes_app/legendas.py`, `palavra_duvidosa`). Para saber se a palavra existe e se é comum, o app consulta a
+frequência dela no português com a biblioteca [wordfreq](https://github.com/rspeer/wordfreq) (Robyn Speer), instalada
+pelo `requirements.txt`. Os dados de frequência do wordfreq são CC BY-SA 4.0 (fontes: Wikipedia, legendas,
+notícias, livros, web e redes sociais, conforme a documentação dele); o app só consulta, não redistribui os dados.

@@ -761,17 +761,25 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         status(lote, "criticando", 0.8, "O revisor está conferindo as sugestões…")
         try:
             criticas = selecionar.criticar(cortes, videos, cfg, regras)
+            # tudo é calculado em cópias e só aplicado no fim: um erro no meio não deixa o lote meio revisado
+            import copy as _copy
+            novos_cortes = []
             for c in cortes:
-                a = criticas.get(c["id"])
-                if not a:
+                c = _copy.deepcopy(c)
+                a = criticas.get(c["id"]) if isinstance(criticas, dict) else None
+                if not isinstance(a, dict) or a.get("veredito") not in ("aprovar", "ajustar", "rejeitar"):
+                    novos_cortes.append(c)
                     continue
-                c["critica"] = {"veredito": a["veredito"], "nota": a["nota"], "problemas": a["problemas"]}
+                problemas = [str(x) for x in a.get("problemas") or [] if isinstance(x, (str, int, float))][:8]
+                c["critica"] = {"veredito": a["veredito"], "nota": a.get("nota"), "problemas": problemas}
                 try:                       # a nota do revisor entra na força (60% sugestão, 40% revisor)
-                    c["forca"] = int(round(0.6 * float(c.get("forca", 0)) + 0.4 * float(a["nota"])))
+                    nota = max(0.0, min(100.0, float(a.get("nota"))))
+                    c["forca"] = int(round(0.6 * float(c.get("forca", 0)) + 0.4 * nota))
                 except (TypeError, ValueError):
                     pass
-                if a["veredito"] == "ajustar" and a["trechos_corrigidos"]:
-                    novos = selecionar.ajustar_as_palavras(a["trechos_corrigidos"], videos)
+                corrigidos = selecionar.trechos_validos(a.get("trechos_corrigidos"), videos)
+                if a["veredito"] == "ajustar" and corrigidos:
+                    novos = selecionar.ajustar_as_palavras(corrigidos, videos)
                     if novos:
                         c["trechos_originais"], c["trechos"] = c["trechos"], novos
                         for k in ("trechos_antes_da_poda", "podas"):
@@ -779,6 +787,8 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
                         heuristica.finalizar([c], videos, cfg, puxar_inicio=False)
                 elif a["veredito"] == "rejeitar":
                     c["aprovado"] = False
+                novos_cortes.append(c)
+            cortes = novos_cortes
         except Exception as e:
             log(lote, f"Crítico editorial falhou (seguindo sem ele): {e}")
             dados["aviso"] = "O revisor (Claude) não respondeu: as sugestões não passaram pela revisão automática."
@@ -967,10 +977,15 @@ def recalcular(lote: str, plano: dict) -> dict:
         _completar(c, videos_cam, trs, cfg, rapido=True)   # na edição pela interface: só o que já está em cache
         if plano.get("modo") == "edicao":
             c["alerta_longo"] = False
-        try:          # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar)
+        # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar). Se faltar a
+        # transcrição de algum vídeo do corte, NÃO mexe: lote antigo segue no caminho antigo (privacidade do render)
+        if any(t.get("video") not in por_id for t in c.get("trechos", [])):
+            continue
+        try:
             from . import heuristica
             heuristica._ocultar(c, por_id, cfg)
-            plano["versao"] = max(int(plano.get("versao") or 1), PLANO_VERSAO)
+            if plano.get("versao") or all(all(t.get("video") in por_id for t in x.get("trechos", [])) for x in itens):
+                plano["versao"] = max(int(plano.get("versao") or 1), PLANO_VERSAO)
         except Exception as e:  # noqa: BLE001
             log(lote, f"Não deu para atualizar o que ocultar: {e}")
     if plano.get("modo") != "edicao":

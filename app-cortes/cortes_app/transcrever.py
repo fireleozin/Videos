@@ -165,12 +165,19 @@ def em_cache(caminho: str, cfg: dict) -> dict | None:
         if d is not None:
             return _com_chave(d, chave)
     canal = cfg.get("canal")
-    for dono, chave in reversed(_variantes(caminho, nome)):
+    variantes = list(reversed(_variantes(caminho, nome)))
+    for dono, chave in variantes:
         if "canal" in cfg and dono != canal:
             continue
         d = _ler_cache(config.CACHE / f"{chave}.json")
         if d is not None:
             return _com_chave(d, chave)
+    # último recurso: variante do formato antigo (índice sem o canal, lotes de teste da 1.4.0): não transcreve de novo
+    for dono, chave in variantes:
+        if dono is None:
+            d = _ler_cache(config.CACHE / f"{chave}.json")
+            if d is not None:
+                return _com_chave(d, chave)
     return None
 
 

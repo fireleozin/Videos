@@ -111,6 +111,13 @@ def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
     pal = _juntar_hifens([(w[0], w[1], str(w[2]), w[3] if len(w) > 3 else 0) for w in palavras])
     achados = []
     for i, (a, _, p, _) in enumerate(pal):
+        mh = re.match(r"^(\d{1,2})h(\d{2})?[,.!?;:]*$", p.strip(), re.I)      # "14h", "11h27" numa palavra só
+        if mh and 1 <= int(mh.group(1)) <= 24 and (not mh.group(2) or int(mh.group(2)) < 60):
+            antes = " ".join(_norm(x[2]) for x in pal[max(0, i - 2):i])
+            if not re.search(r"(agora|sao|as)$", antes):        # "agora são 14h" é a hora do relógio, não duração
+                txt = f"{int(mh.group(1))}h{mh.group(2) or ''}"
+                achados.append((a, txt, _rotulo_horas(pal, i)))
+            continue
         m = re.match(r"^(\d{1,4})(?:,(\d))?[,.!?;:]*$", p.strip())
         if not m or i + 1 >= len(pal):
             continue

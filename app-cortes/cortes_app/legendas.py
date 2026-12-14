@@ -203,10 +203,31 @@ def _claro(hex_rgb: str) -> bool:
     return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.55
 
 
+_UNIDADES_JUNTAS = {"KM", "REAIS", "REAL", "MIL", "HORAS", "HORA", "H", "CORRIDAS", "MINUTOS", "MIN", "DIAS", "CONTO",
+                    "CONTOS", "PILA", "%", "POR CENTO", "CENTAVOS", "VIAGENS", "QUILÔMETROS", "QUILOMETROS"}
+
+
+def _tokens_inseparaveis(texto: str) -> list:
+    """Palavras do texto, com moeda + valor ("R$ 500.") e número + unidade ("143 KM", "30 MIL") num token só:
+    a quebra de linha nunca separa os dois."""
+    out = []
+    for p in texto.split():
+        if out:
+            ant = out[-1]
+            nucleo = re.sub(r"[^\wÀ-ú%]", "", p).upper()
+            if (re.fullmatch(r"R\$", ant) and re.match(r"\d", p)) or \
+                    (re.search(r"\d[\d.,]*$", ant) and nucleo in _UNIDADES_JUNTAS):
+                out[-1] = f"{ant} {p}"
+                continue
+        out.append(p)
+    return out
+
+
 def _quebrar_titulo(texto: str, tam: int, larg_max: float, arquivo: str = "Inter-Black.otf") -> list:
-    """Quebra o gancho em linhas de largura parecida (nada de uma palavra sozinha na última linha)."""
+    """Quebra o gancho em linhas de largura parecida (nada de uma palavra sozinha na última linha). "R$ 500" e
+    "143 KM" nunca ficam em linhas diferentes."""
     f = _fonte_pil(tam, arquivo)
-    palavras = texto.split()
+    palavras = _tokens_inseparaveis(texto)
     total = f.getlength(texto)
     n_linhas = max(1, int(-(-total // larg_max)))      # quantas linhas são necessárias
     if n_linhas > 1 and len(palavras) > 1:
@@ -227,7 +248,7 @@ def _quebrar_titulo(texto: str, tam: int, larg_max: float, arquivo: str = "Inter
     linhas = []
     for par in texto.split("\n"):
         atual = ""
-        for p in par.split():
+        for p in _tokens_inseparaveis(par):
             teste = f"{atual} {p}".strip()
             if atual and f.getlength(teste) > larg_max:
                 linhas.append(atual)
@@ -486,6 +507,38 @@ def _gancho_estilo(estilo: str, titulo: str, tit: dict, W: int, H: int, y_titulo
     return None, 0, 0
 
 
+def _gancho_fora_do_rosto(fazer, ev_g, y0, y1, rostos_tempo, dur, W, H, y_lim):
+    """Se o gancho cobre a zona testa-boca de um rosto por 0,4 s ou mais enquanto está na tela (close da GoPro:
+    os olhos ficam na altura do gancho), muda de lugar: abaixo da boca (acima da legenda, até y_lim) ou acima da
+    testa (fora das abas do app); se não couber, com a letra menor (80%, 65%). Sem lugar livre, fica onde estava."""
+    amostras = [zonas_rosto(lst, W, H) for t, lst in rostos_tempo if t <= dur + 0.05]
+    x0g, x1g = W * 0.07, W * 0.93
+
+    def batidas(a0, a1):
+        return sum(1 for zs in amostras if any(zx0 < x1g and x0g < zx1 and zy0 < a1 and a0 < zy1
+                                              for zx0, zx1, zy0, zy1 in zs))
+    if batidas(y0, y1) < 2:
+        return ev_g, y0, y1
+    zonas = [z for zs in amostras for z in zs if z[0] < x1g and x0g < z[1]]
+    base, topo = max(z[3] for z in zonas), min(z[2] for z in zonas)
+    # folga de 1/4 da altura do rosto abaixo da boca (a mesma da legenda): o gancho não "encosta" no queixo
+    alt_rosto = max((2 * max(r[2], 0.05) * H for t, lst in rostos_tempo if t <= dur + 0.05 for r in lst),
+                    default=0.1 * H)
+    folga = 0.25 * alt_rosto
+    # 1º com folga embaixo da boca (letra de 100%, 80%, 65%); depois logo abaixo da boca; acima da testa só se couber
+    tentativas = [(f, base + folga) for f in (1.0, 0.8, 0.65)] + [(f, base + 24) for f in (1.0, 0.8, 0.65)]
+    for fator, b_ in tentativas:
+        _, a0, a1 = fazer(int(H * 0.19), fator) if fator != 1.0 else (None, y0, y1)
+        alt = a1 - a0
+        for yc in (b_ + alt / 2, topo - 24 - alt / 2):
+            if yc - alt / 2 < 230 * H / 1920 or yc + alt / 2 > y_lim:
+                continue
+            ev_n, n0, n1 = fazer(int(round(yc)), fator)
+            if ev_n and batidas(n0, n1) < 2 and n1 <= y_lim + 2:
+                return ev_n, n0, n1
+    return ev_g, y0, y1
+
+
 def duracao_titulo(palavras: list, minimo=3.5, maximo=6.0) -> float:
     """O gancho fica na tela até o fim da primeira frase (entre 3,5 e 6 s)."""
     for i, (a, b, p, _) in enumerate(palavras):
@@ -516,14 +569,76 @@ def _juntar_hifens(palavras: list) -> list:
     return [(a, b, re.sub(r"R\$(?=\d)", "R$ ", p), seg) for a, b, p, seg in out]
 
 
-# depois do número, essas palavras dizem que NÃO é dinheiro ("onze horas" com "reais" na frase anterior).
-# Reserva: a lista oficial passa a morar em numeros.py (UNIDADES_NAO_DINHEIRO); esta só vale sem ela.
-_UNIDADES_NAO_DINHEIRO_RESERVA = {"hora", "horas", "h", "km", "quilometro", "quilometros", "minuto", "minutos", "dia", "dias",
-                          "corrida", "corridas", "viagem", "viagens", "vez", "vezes", "ano", "anos", "mes", "meses",
-                          "semana", "semanas", "segundo", "segundos", "metro", "metros", "litro", "litros", "pessoa",
-                          "pessoas", "passageiro", "passageiros", "por", "porcento"}
+# palavra de baixa confiança do Whisper (guia, regra 10: palavra duvidosa não aparece na legenda; o áudio fica)
+LIMIAR_DUVIDOSA = 0.45          # abaixo disso some, se não for palavra comum do português
+LIMIAR_INEXISTENTE = 0.80       # palavra que não existe no português ("ruchada" 0,79, "moiado" 0,56) some abaixo disso
+# calibrado no lote do Danilo: gíria com probabilidade alta fica (milão 0,71 é comum; parça 0,93; voltita 0,91)
+
+
+@lru_cache(maxsize=4096)
+def _frequencia_pt(palavra: str):
+    """Frequência da palavra no português (escala Zipf do wordfreq: 0 = não existe, 3 = comum, 6 = muito comum).
+    None se o wordfreq não estiver instalado."""
+    try:
+        from wordfreq import zipf_frequency
+    except Exception:
+        return None
+    try:
+        return zipf_frequency(palavra, "pt")
+    except Exception:
+        return None
+
+
+@lru_cache(maxsize=32)
+def _protegidas(hot: str, jeito: str) -> frozenset:
+    out = set()
+    for item in re.split(r"[,;\n=]+", f"{hot},{jeito}"):
+        for w in item.split():
+            n = _sem_acento(re.sub(r"[^\wÀ-ú]", "", w).lower())
+            if n:
+                out.add(n)
+    return frozenset(out)
+
+
+def palavra_duvidosa(w, cfg: dict | None = None) -> bool:
+    """A palavra da transcrição ([ini, fim, palavra, probabilidade]) fica fora da legenda? Some quando o Whisper
+    não tem certeza: probabilidade abaixo de LIMIAR_DUVIDOSA numa palavra pouco comum, ou abaixo de
+    LIMIAR_INEXISTENTE numa palavra que não existe no português. Nunca some: número (algarismo ou por extenso),
+    moeda ("mangotes"), palavra curta (até 2 letras), hotword e "jeito de falar" do canal."""
+    try:
+        prob = float(w[3])
+        texto = str(w[2])
+    except (TypeError, ValueError, IndexError):
+        return False
+    if not prob == prob or prob >= LIMIAR_INEXISTENTE:
+        return False
+    baixa = re.sub(r"[^\wÀ-ú]", "", texto).lower()
+    nuc = _sem_acento(baixa)
+    if len(nuc) < 3 or re.search(r"\d", texto) or texto.strip() == "•••":
+        return False
+    try:
+        from . import numeros
+        if numeros._valor_token(nuc) is not None or nuc in numeros.MULT or numeros.MOEDA.match(nuc) \
+                or nuc in numeros.VAGOS:
+            return False
+    except Exception:
+        pass
+    cfg = cfg or {}
+    canal = cfg.get("canal") or cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+    hot = (cfg.get("hotwords") or {}).get(canal, "") if isinstance(cfg.get("hotwords"), dict) else ""
+    jeito = (cfg.get("jeito_de_falar") or {}).get(canal, "") if isinstance(cfg.get("jeito_de_falar"), dict) else ""
+    if nuc in _protegidas(str(hot if not isinstance(hot, list) else ",".join(hot)), str(jeito)):
+        return False
+    freq = _frequencia_pt(baixa)
+    if freq is None:                 # sem o wordfreq: só a probabilidade, e só em palavra comprida
+        return prob < LIMIAR_DUVIDOSA - 0.05 and len(nuc) >= 5
+    if prob < LIMIAR_DUVIDOSA and freq < 3.0:
+        return True
+    return freq == 0 and len(nuc) >= 4
+
+
 _MOEDA_LEG = {"reais", "real", "conto", "contos", "mango", "mangos", "mangote", "mangotes", "pila", "pilas", "pau",
-              "paus", "r$"}
+              "paus", "r$", "centavo", "centavos"}
 
 
 _HORA_DEPOIS = re.compile(r"^(e meia|e quinze|e trinta|e pouco|horas?|h|da (manha|tarde|noite|madrugada)|"
@@ -548,8 +663,8 @@ def _numeros_por_extenso(palavras: list) -> list:
         trocas = numeros.converter_palavras(palavras)
     except Exception:          # o módulo de números é um extra: sem ele, a legenda fica por extenso
         return palavras
-    # numeros.py é a fonte única (lista de unidades e o "é dinheiro?"); getattr: funciona antes e depois de existirem
-    unidades = set(getattr(numeros, "UNIDADES_NAO_DINHEIRO", None) or _UNIDADES_NAO_DINHEIRO_RESERVA)
+    # numeros.py é a fonte única ("é dinheiro?" e a lista de unidades); getattr: versão antiga sem o helper
+    unidades = set(getattr(numeros, "UNIDADES_NAO_DINHEIRO", None) or ())
     eh_dinheiro = getattr(numeros, "eh_dinheiro", None)
     out, i = [], 0
     trocas = {i0: (i1, txt) for i0, i1, txt in trocas if 0 <= i0 <= i1 < len(palavras)}
@@ -557,7 +672,8 @@ def _numeros_por_extenso(palavras: list) -> list:
         if i in trocas and all(w[3] == palavras[i][3] for w in palavras[i:trocas[i][0] + 1]):
             i1, txt = trocas[i]
             if txt.startswith("R$ "):
-                tirar = _nao_dinheiro_depois(palavras, i1, unidades)   # "R$ 11 horas", "R$ 11 e meia": é hora
+                # hora ("onze e meia", "da manhã"), unidade ("11 horas") ou ano nunca levam "R$"
+                tirar = _nao_dinheiro_depois(palavras, i1, unidades)
                 if not tirar and callable(eh_dinheiro):
                     try:
                         tirar = not eh_dinheiro(palavras, i, i1)
@@ -783,22 +899,34 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     if titulo and tit.get("mostrar", True):
         dur_tit = min(duracao_titulo([(w["t"], w["fim"], w["raw"], w["seg"]) for w in pal]), fim_legendas)
         estilo_g = tit.get("estilo") if tit.get("estilo") in ESTILOS_GANCHO else "atual"
-        if vertical and estilo_g != "atual":
-            try:
-                ev_g, y0, y1 = _gancho_estilo(estilo_g, titulo, tit, W, H, y_titulo, dur_tit, modo,
-                                              leg.get("cor_destaque", "#FFE14D"))
-            except Exception:          # estilo com problema: o gancho de sempre
-                ev_g = None
-            if ev_g:
-                ev += ev_g
-                ocupado.append((y0, y1, 0.0, dur_tit))
-                tit_ate = dur_tit
-                estilo_g = None
-            else:
-                estilo_g = "atual"
-        if estilo_g:                           # "atual" (e o 16:9, que só tem esse)
-            ev_g, tit_ate = _gancho_atual(titulo, tit, W, H, y_titulo, tam_tit, dur_tit, modo, vertical, ocupado)
+
+        def fazer_gancho(y_t, fator=1.0):
+            """(eventos, y0, y1) do gancho centrado em y_t, com a letra multiplicada por `fator`."""
+            tit_x = dict(tit, tamanho_pct=tit.get("tamanho_pct", 100) * fator)
+            if vertical and estilo_g != "atual":
+                try:
+                    ev_x, a0, a1 = _gancho_estilo(estilo_g, titulo, tit_x, W, H, y_t, dur_tit, modo,
+                                                  leg.get("cor_destaque", "#FFE14D"))
+                    if ev_x:
+                        return ev_x, a0, a1
+                except Exception:      # estilo com problema: o gancho de sempre
+                    pass
+            oc_x = []
+            ev_x, _ = _gancho_atual(titulo, tit, W, H, y_t, max(20, int(tam_tit * fator)), dur_tit, modo, vertical,
+                                    oc_x)
+            return (ev_x, oc_x[0][0], oc_x[0][1]) if oc_x else (ev_x, 0.0, 0.0)
+
+        ev_g, y0, y1 = fazer_gancho(y_titulo)
+        if vertical and modo != "duplo" and rostos_tempo and ev_g:
+            try:          # o rosto é o efeito: o gancho sai de cima dos olhos (desce abaixo da boca ou encolhe)
+                ev_g, y0, y1 = _gancho_fora_do_rosto(fazer_gancho, ev_g, y0, y1, rostos_tempo, dur_tit, W, H,
+                                                     y_leg - 140 * H / 1920)
+            except Exception:
+                pass
+        if ev_g:
             ev += ev_g
+            ocupado.append((y0, y1, 0.0, dur_tit))
+            tit_ate = dur_tit
 
     # selos (horário e série): decididos antes dos comentários/pop-ups, que desviam da faixa deles
     inicios_outros = [float(p["t"]) for p in popups or [] if isinstance(p, dict) and _num_ok(p.get("t"))]

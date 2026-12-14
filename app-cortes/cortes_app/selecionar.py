@@ -450,7 +450,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
         c["forca"] = forca(c)
         c["sugerido_por"] = "claude"
         c.setdefault("etiquetas", [])
-        c["emojis"] = [e for e in c.get("emojis") or [] if e.get("emoji") in EMOJIS]
+        c["emojis"] = _emojis_validos(c.get("emojis"))
         c["comentarios"] = _comentarios_validos(c.get("comentarios"))
     conferir_fala_chave(cortes, videos)
     return cortes
@@ -473,13 +473,8 @@ def _cortes_validos(res, videos: list) -> list:
     for c in lista if isinstance(lista, list) else []:
         if not isinstance(c, dict):
             continue
-        trechos = []
-        for t in c.get("trechos") if isinstance(c.get("trechos"), list) else []:
-            try:
-                if isinstance(t, dict) and t.get("video") in ids and float(t["fim"]) > float(t["inicio"]) >= 0:
-                    trechos.append({"video": t["video"], "inicio": float(t["inicio"]), "fim": float(t["fim"])})
-            except (KeyError, TypeError, ValueError):
-                continue
+        trechos = [{"video": t["video"], "inicio": t["inicio"], "fim": t["fim"]}
+                   for t in trechos_validos(c.get("trechos"), videos)]
         if not trechos:
             continue
         c = dict(c, trechos=trechos)
@@ -566,6 +561,44 @@ def conferir_fala_chave(cortes: list, videos: list) -> None:
             c["aprovado"] = False
             c["descartado_por"] = "fala_chave_inexistente"
             c.setdefault("avisos", []).append("Descartado: a fala-chave citada pelo Claude não existe na transcrição.")
+
+
+def _num_finito(x):
+    if isinstance(x, bool) or not isinstance(x, (int, float, str)):
+        return None
+    try:
+        x = float(x)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and abs(x) != float("inf") else None
+
+
+def _emojis_validos(lista) -> list:
+    """Emojis que a IA devolveu: só {video, tempo numérico, emoji da lista}; item ruim ("fogo" solto, tempo null)
+    sai sozinho, sem derrubar a resposta inteira."""
+    out = []
+    for e in lista if isinstance(lista, list) else []:
+        if not isinstance(e, dict) or e.get("emoji") not in EMOJIS:
+            continue
+        tempo = _num_finito(e.get("tempo"))
+        if tempo is None:
+            continue
+        out.append(dict(e, tempo=tempo))
+    return out[:3]
+
+
+def trechos_validos(lista, videos: list) -> list:
+    """Trechos bem formados: vídeo do lote, tempos numéricos finitos, fim > início >= 0. O resto sai."""
+    ids = {v["id"] for v in videos}
+    out = []
+    for t in lista if isinstance(lista, list) else []:
+        if not isinstance(t, dict) or t.get("video") not in ids:
+            continue
+        a, b = _num_finito(t.get("inicio")), _num_finito(t.get("fim"))
+        if a is None or b is None or a < 0 or b <= a:
+            continue
+        out.append({**{k: x for k, x in t.items() if k not in ("inicio", "fim")}, "video": t["video"], "inicio": a, "fim": b})
+    return out
 
 
 def _comentarios_validos(lista) -> list:
@@ -656,8 +689,17 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
         v = por_id.get(t.get("video"))
         if not v:
             continue
-        dur = float(v["transcricao"]["duracao"] or 0) or float(t["fim"])
-        a, b = max(0.0, float(t["inicio"])), min(dur, float(t["fim"]))
+        try:
+            a0, b0 = float(t["inicio"]), float(t["fim"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if a0 != a0 or b0 != b0 or abs(a0) == float("inf"):
+            continue
+        dur = float(v["transcricao"].get("duracao") or 0)
+        if not (0 < dur < float("inf")):            # duração desconhecida: a última palavra (nunca "inf")
+            pal_v = v["transcricao"].get("palavras") or []
+            dur = max([float(w[1]) for w in pal_v] + [a0 + 1.0]) + 1.0
+        a, b = max(0.0, a0), min(dur, b0)
         if b <= a:
             continue
         P = v["transcricao"]["palavras"]
@@ -746,14 +788,36 @@ def ajustar_cortes(cortes: list, videos: list) -> list:
     return finais
 
 
+def _par(c: dict, cortes: list):
+    g = (c.get("parte") or {}).get("grupo")
+    return next((x for x in cortes if x is not c and (x.get("parte") or {}).get("grupo") == g), None) if g else None
+
+
 def separar_reservas(cortes: list, cfg: dict) -> list:
-    """Os n melhores (garantindo os longos) ficam para postar; o resto vira reserva (fora, sem horário)."""
+    """Os n melhores (garantindo os longos) ficam para postar; o resto vira reserva (fora, sem horário). Um par
+    "Parte 1/2" nunca é separado: as duas partes vão juntas para postar ou juntas para a reserva."""
     n, n_longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
     ativos = [c for c in cortes if c.get("aprovado", True)]
     longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")], key=lambda c: -c.get("forca", 0))
     escolhidos = longos[:n_longos]
     resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: -c.get("forca", 0))
-    escolhidos += resto[:max(n - len(escolhidos), 0)]
+    for c in resto:
+        if len(escolhidos) >= n:
+            break
+        if c in escolhidos:
+            continue
+        par = _par(c, ativos)
+        if par is None:
+            escolhidos.append(c)
+        elif par in escolhidos or len(escolhidos) + 2 <= n:
+            escolhidos += [x for x in (c, par) if x not in escolhidos]
+    for c in list(escolhidos):                  # longo escolhido com a outra parte de fora: entra junto (ou sai)
+        par = _par(c, ativos)
+        if par is not None and par not in escolhidos:
+            fracos = [x for x in escolhidos if not x.get("longo") and _par(x, ativos) is None and x is not c]
+            if fracos and len(escolhidos) >= n:
+                escolhidos.remove(min(fracos, key=lambda x: x.get("forca", 0)))
+            escolhidos.append(par)
     for c in cortes:
         reserva = c not in escolhidos and c.get("aprovado", True)
         c["reserva"] = reserva
@@ -776,4 +840,31 @@ def agendar(cortes: list, cfg: dict) -> list:
     for i, c in enumerate(ordem):
         j = i + desloc
         c["horario"] = horarios[j] if 0 <= j < len(horarios) else ""
+
+    def trocar_se(antes, depois):
+        """`antes` tem de sair antes de `depois` no mesmo dia: troca os horários se estiver invertido."""
+        if antes.get("horario") and depois.get("horario") and antes["horario"] > depois["horario"]:
+            antes["horario"], depois["horario"] = depois["horario"], antes["horario"]
+
+    ativos = [c for c in cortes if c.get("aprovado", True)]
+    for c in ativos:                              # Parte 1 antes da Parte 2
+        par = _par(c, ativos)
+        if par is not None and (c.get("parte") or {}).get("n") == 1:
+            trocar_se(c, par)
+    revela = [c for c in ativos if c.get("arco_do_dia") or c.get("tipo_historia") == "fechamento"]
+    for c in ativos:          # a pergunta do resultado prepara a revelação: vai no horário logo antes dela
+        if c.get("pergunta_resultado") and revela and c.get("horario"):
+            r = min((x for x in revela if x.get("horario")), key=lambda x: x["horario"], default=None)
+            if r is None:
+                continue
+            for h in reversed([h for h in horarios if h < r["horario"]]):     # o último horário livre antes
+                if h == c["horario"]:
+                    break
+                dono = next((x for x in ativos if x.get("horario") == h), None)
+                if dono is None:
+                    c["horario"] = h
+                    break
+                if not dono.get("longo") and not dono.get("parte"):
+                    dono["horario"], c["horario"] = c["horario"], h
+                    break
     return sorted(cortes, key=lambda c: (c.get("horario") or "99", -c.get("forca", 0)))

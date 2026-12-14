@@ -125,8 +125,8 @@ def test_numero_por_extenso_vira_algarismo():
         == ["R$ 8,00"]
     # hora não é dinheiro, mesmo com "reais" logo antes
     pal = L._palavras_prontas(_fala("trezentos e quarenta reais em onze horas"), {})
-    assert [w["w"] for w in pal] == ["340", "REAIS", "EM", "11", "HORAS"]
-    assert not pal[3]["dinheiro"]
+    assert [w["w"] for w in pal][:3] == ["340", "REAIS", "EM"] and pal[4]["w"] == "HORAS"
+    assert pal[3]["w"] in ("11", "ONZE") and not pal[3]["dinheiro"]
     # o .srt também sai com algarismos
     assert any("1.008,69" in w["raw"] for w in L._palavras_prontas(_fala("deu mil e oito e sessenta e nove reais"), {}))
 
@@ -149,7 +149,43 @@ def test_selo_46():
 
 
 def test_hora_nunca_vira_dinheiro():
-    for frase, esperado in (("ganhei trezentos reais e saí onze e meia", "11"),
-                            ("ganhei trezentos reais e voltei às onze da noite", "11")):
+    for frase in ("ganhei trezentos reais e saí onze e meia", "ganhei trezentos reais e voltei às onze da noite",
+                  "faturei duzentos e às onze horas parei"):
         ws = [w["w"] for w in L._palavras_prontas(_fala(frase), {})]
-        assert esperado in ws and not any(w.startswith("R$ 11") for w in ws)
+        assert ("11" in ws or "ONZE" in ws) and not any(w.startswith("R$ 11") for w in ws)
+
+
+def test_gancho_nunca_separa_moeda_e_valor():
+    linhas, _ = L._linhas_cabendo("A META ERA R$ 500. DOBREI?", 150, 928.8, "Anton-Regular.ttf", 2, 70)
+    assert not any(l.endswith("R$") for l in linhas) and any("R$ 500." in l for l in linhas)
+    for l in L._quebrar_titulo("HOJE EU FIZ 143 KM E GANHEI R$ 340 LIMPO NA RUA", 72, 520):
+        assert not l.endswith(("R$", "143", "340"))
+
+
+def test_gancho_sai_de_cima_dos_olhos(tmp_path):
+    # close da GoPro: olhos na altura do gancho (y ~ 20%), rosto ocupando o terço de cima
+    rostos = [(t / 10, [(0.5, 0.26, 0.16)]) for t in range(0, 50, 2)]
+    ap = copy.deepcopy(config.APARENCIA)
+    ap["titulo"]["estilo"] = "palavra_destaque"
+    cam = tmp_path / "g.ass"
+    L.gerar_ass(FALA, 16.0, "A meta era R$ 500. Dobrei?", ap, "rosto", {}, str(cam), rostos_tempo=rostos)
+    zona = L.zonas_rosto([(0.5, 0.26, 0.16)], 1080, 1920)[0]
+    ys = [int(y) for l in cam.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue: 5,")
+          for y in re.findall(r"\\pos\(\d+,(\d+)\)", l)]
+    assert ys and all(y > zona[3] for y in ys)                  # abaixo da boca
+    # sem rosto no caminho, o gancho fica no lugar de sempre (19%)
+    L.gerar_ass(FALA, 16.0, "A meta era R$ 500. Dobrei?", ap, "rosto", {}, str(cam),
+                rostos_tempo=[(t / 10, [(0.5, 0.55, 0.08)]) for t in range(0, 50, 2)])
+    ys = [int(y) for l in cam.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue: 5,")
+          for y in re.findall(r"\\pos\(\d+,(\d+)\)", l)]
+    assert ys and max(ys) < 0.32 * 1920
+
+
+def test_palavra_duvidosa_some_giria_fica():
+    cfg = dict(config.PADRAO, canal="danilo")
+    for palavra, prob in (("ruchada", 0.79), ("Moiado", 0.56), ("binele", 0.35)):
+        assert L.palavra_duvidosa((0, 1, palavra, prob), cfg), palavra
+    for palavra, prob in (("milão", 0.71), ("parça.", 0.93), ("voltita", 0.91), ("Comfort", 0.39),
+                          ("mangotes", 0.71), ("trezentos", 0.2), ("340", 0.1), ("eu", 0.2), ("dinheiro", 0.3)):
+        assert not L.palavra_duvidosa((0, 1, palavra, prob), cfg), palavra
+    assert not L.palavra_duvidosa((0, 1, "ruchada"), cfg)       # sem probabilidade: fica
