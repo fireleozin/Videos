@@ -329,10 +329,17 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
 def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, censura: dict, caminho: str,
               largura: int = 1080, altura: int = 1920, mostrar_legendas: bool = True,
               fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None,
-              outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None) -> list:
+              outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None,
+              selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
+              evitar: list | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
+    planos: inícios dos planos no vídeo final, [t] ou [(t, layout)] (layout rosto | cinema | duplo | vertical):
+    a legenda tem UMA altura por plano. selos: [(t, texto)] selos de horário (canto de cima, 2 s).
+    selo_serie: texto do selo da série ("DIA 12 · META 30K: R$ 8.400"), 3 s logo depois do gancho.
+    duvidosas: [(ini, fim)] palavras de baixa confiança: não aparecem (se era a principal do bloco, o bloco some).
+    evitar: [t] inícios de outros elementos (meme): selo e comentário não entram no mesmo segundo.
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -349,10 +356,11 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
         wd["outra"] = any(a <= wd["t"] < b for a, b in outras_vozes or [])
     for w in pal:
         w["fim"] = min(w["fim"], fim_legendas)
+        w["duvidosa"] = any(a <= w["t"] < b for a, b in duvidosas or [])
 
     if vertical:
         y_titulo = 960 if modo == "duplo" else int(H * tit.get("pos_y_pct", 17) / 100)
-        y_leg = 1190 if modo == "duplo" else int(H * leg.get("pos_y_pct", 68) / 100)
+        y_leg = int(H * leg.get("pos_y_pct", 68) / 100)     # tela dividida: a altura é decidida por plano
         tam_leg, tam_tit = int(88 * escala_leg), int(72 * escala_tit)
     else:
         y_titulo = 150
@@ -434,23 +442,33 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ev.append(f"Dialogue: 5,{_ts(0)},{_ts(dur_tit)},Tit,,0,0,0,,"
                           f"{{\\an5\\pos({cx:.0f},{y:.0f})\\fs{tam_tit}{borda}{anim}{fade}}}{_esc(l)}")
 
+    # selos (horário e série): decididos antes dos comentários/pop-ups, que desviam da faixa deles
+    inicios_outros = [float(p["t"]) for p in popups or [] if isinstance(p, dict) and _num_ok(p.get("t"))]
+    inicios_outros += [float(c[0]) for c in comentarios or [] if c and _num_ok(c[0])]
+    inicios_outros += [float(x) for x in evitar or [] if _num_ok(x)]
+    try:
+        ev += _selos(selos or [], selo_serie, tit_ate, W, H, fim_legendas, ocupado, inicios_outros)
+    except Exception:          # enfeite nunca derruba o vídeo
+        pass
+
     if mostrar_legendas and vertical:
         blocos = _blocos(pal, max_pal=int(leg.get("max_palavras", 3)), max_chars=16 if escala_leg >= 0.95 else 20)
+        blocos = _sem_duvidosas(blocos)
+        blocos = _caber_largura(blocos, tam_leg, LARG_MAX_BLOCO * W / 1080)
         try:
-            ys = _y_blocos(blocos, rostos_tempo or [], W, H, y_leg, tam_leg, ocupado, planos) if modo != "duplo" else None
+            ys = _y_blocos(blocos, rostos_tempo or [], W, H, y_leg, tam_leg, ocupado, planos, modo)
         except Exception:      # desviar do rosto é um extra: nunca derruba a legenda
             ys = None
         ev += _legenda_palavras(blocos, leg.get("estilo", "padrao"), W, y_leg, tam_leg, contorno, destaque, branco,
                                 leg.get("cor_destaque", "#FFE14D"), fim_legendas, ys)
         meia = tam_leg * 0.75
-        ocupado.append((y_leg - meia, y_leg + meia, 0.0, fim_legendas))
-        for bl, yb in zip(blocos, ys or []):          # bloco que desceu/subiu para não cobrir os olhos
-            if yb != y_leg:
-                ocupado.append((yb - meia, yb + meia, bl[0]["t"], bl[-1]["fim"] + 0.4))
+        for bi, bl in enumerate(blocos):              # a faixa de cada bloco (na altura do plano dele)
+            yb = ys[bi] if ys and bi < len(ys) else y_leg
+            ocupado.append((yb - meia, yb + meia, bl[0]["t"], bl[-1]["fim"] + 0.4))
     elif mostrar_legendas:
-        for bi, bl in enumerate(_frases(pal)):
+        for bi, bl in enumerate(_frases([w for w in pal if not w["duvidosa"]])):
             ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.6
-            frases = _frases(pal)
+            frases = _frases([w for w in pal if not w["duvidosa"]])
             if bi + 1 < len(frases):
                 fim = min(fim, frases[bi + 1][0]["t"])
             texto = _esc(" ".join(x["raw"] for x in bl))
@@ -480,6 +498,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # um de cada vez: comentário que dividiria a tela com um pop-up (que entra de verdade) fica de fora
             if any(float(p["t"]) < tm + dur_c + 0.4 and tm < float(p["t"]) + d_pop + 0.4 for p in pops):
                 continue
+            if any(abs(tm - float(x)) < 1.0 for x in evitar or [] if _num_ok(x)):   # nunca 2 novidades no mesmo segundo
+                continue
             ev += _comentario(tm, texto, rostos_c, W, H, tam_leg, ocupado, fim_legendas)
         except Exception:             # enfeite nunca derruba o vídeo
             continue
@@ -500,16 +520,69 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return usados
 
 
+def _num_ok(v) -> bool:
+    try:
+        return not isinstance(v, bool) and math.isfinite(float(v))
+    except (TypeError, ValueError):
+        return False
+
+
+LARG_MAX_BLOCO = 800        # largura máxima de um bloco da legenda (px num vídeo de 1080 de largura)
+MUDA_LEGENDA_MIN = 2.5      # a legenda muda de altura no máximo 1 vez por plano e com 2,5 s ou mais entre mudanças
+
+
+def _sem_duvidosas(blocos: list) -> list:
+    """Palavra de baixa confiança não aparece; se ela era a principal do bloco (a de maior ênfase), o bloco some."""
+    out = []
+    for bl in blocos:
+        if not any(x.get("duvidosa") for x in bl):
+            out.append(bl)
+            continue
+        niveis = [int(x.get("enfase") or 0) for x in bl]
+        principal = max(range(len(bl)), key=lambda j: (niveis[j], -j))
+        if bl[principal].get("duvidosa") and (niveis[principal] > 0 or len(bl) == 1):
+            continue
+        resto = [x for x in bl if not x.get("duvidosa")]
+        if resto:
+            out.append(resto)
+    return out
+
+
+def _caber_largura(blocos: list, tam: int, larg_max: float) -> list:
+    """Divide o bloco que passaria de `larg_max` px (ex.: 16 letras largas a 88 px dão ~840 px)."""
+    f = _fonte_pil(tam)
+    out = []
+    for bl in blocos:
+        cur = []
+        for wd in bl:
+            if cur and _largura(f, " ".join(x["w"] for x in cur + [wd]), 1) > larg_max:
+                out.append(cur)
+                cur = []
+            cur.append(wd)
+        if cur:
+            out.append(cur)
+    return out
+
+
 def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam: int, ocupado: list | None = None,
-              planos: list | None = None) -> list:
-    """Altura de cada bloco da legenda: UMA por plano contínuo (entre duas emendas), para a legenda não pular.
-    Junta as zonas dos olhos (testa até a boca) de todos os rostos do plano; se elas cruzarem a faixa da legenda
-    por 0,6 s ou mais, a legenda do plano inteiro desce para abaixo da boca (folga de 1/4 da altura do rosto,
-    no máximo até 76% da altura, acima da descrição do TikTok) ou, se não couber, sobe para acima da cabeça
-    (fora do gancho). Sem rosto ou sobreposição curta: fica na posição escolhida pela pessoa."""
+              planos: list | None = None, modo: str = "") -> list:
+    """Altura de cada bloco da legenda: UMA por plano (entre duas trocas de plano), para a legenda não pular.
+    planos: [t] ou [(t, layout)]. Recorte do rosto: junta as zonas dos olhos (testa até a boca) de todos os rostos do
+    plano; se elas cruzarem a faixa da legenda por 0,6 s ou mais, a legenda do plano inteiro desce para abaixo da
+    boca (folga de 1/4 da altura do rosto, no máximo até 76% da altura) ou, se não couber, sobe para acima da
+    cabeça (fora do gancho). Tela dividida: a legenda fica na emenda (y = metade) se não tocar a boca do rosto de
+    cima nem a testa do de baixo; senão, na posição normal. Entre duas mudanças de altura, pelo menos 2,5 s."""
     f = _fonte_pil(tam)
     meia = tam * 0.62                  # altura da letra + contorno, para cada lado do centro
-    cortes = sorted({float(x) for x in planos or [] if x == x}) or [0.0]
+    lista = []
+    for x in planos or []:
+        t, lay = (x[0], x[1]) if isinstance(x, (tuple, list)) else (x, None)
+        if _num_ok(t):
+            lista.append((float(t), lay or modo))
+    lista.sort(key=lambda c: c[0])
+    if not lista or lista[0][0] > 1e-6:
+        lista.insert(0, (0.0, lista[0][1] if lista else modo))
+    cortes, layouts = [c[0] for c in lista], [c[1] for c in lista]
     passo = 0.2                        # espaçamento das amostras de rosto (renderizar._rostos_no_tempo)
 
     def plano_de(t):
@@ -519,47 +592,131 @@ def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam:
                 k = j
         return k
 
+    def livre_ocupado(y, t0, t1):
+        return not any(ta < t1 and t0 < tb and y - meia < b and a < y + meia for a, b, ta, tb in ocupado or [])
+
     grupos: dict = {}
     for bi, bl in enumerate(blocos):
         grupos.setdefault(plano_de(bl[0]["t"]), []).append(bi)
     ys = [y_leg] * len(blocos)
-    for k, idx in grupos.items():
+    y_ant, t_mudou = y_leg, -1e9
+    for k in sorted(grupos):
+        idx = grupos[k]
         t0 = cortes[k] if k < len(cortes) else 0.0
         t1 = cortes[k + 1] if k + 1 < len(cortes) else float("inf")
         t0 = min(t0, blocos[idx[0]][0]["t"])
         t1 = max(min(t1, blocos[idx[-1]][-1]["fim"] + 0.3), blocos[idx[-1]][-1]["fim"])
-        larg = max(_largura(f, " ".join(x["w"] for x in blocos[b]), 1) for b in idx)
-        x0, x1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
-        amostras = [(t, lista) for t, lista in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
-        zonas, alturas, tempo_bate = [], [], 0.0
-        for t, lista in amostras:
-            bateu = False
-            for r, z in zip(lista, zonas_rosto(lista, W, H)):
-                if not (z[0] < x1 and x0 < z[1]):
-                    continue
-                zonas.append(z)
-                alturas.append(2 * max(r[2], 0.05) * H)
-                if y_leg - meia < z[3] and z[2] < y_leg + meia:
-                    bateu = True
-            tempo_bate += passo if bateu else 0.0
-        if tempo_bate < 0.6 - 1e-6:    # cruzou só de passagem: a legenda fica onde a pessoa escolheu
-            continue
-        topo, base = min(z[2] for z in zonas), max(z[3] for z in zonas)
-        alt_rosto = max(alturas) if alturas else 0.1 * H
+        amostras = [(t, lst) for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
+        y_plano = y_leg
+        if layouts[k] == "duplo":
+            seam = H / 2
+            # boca do rosto de cima (zona até a boca) e testa do de baixo
+            bate = any(seam - meia < z[3] and z[2] < seam + meia
+                       for _, lst in amostras for z in zonas_rosto(lst, W, H))
+            if not bate and livre_ocupado(seam, t0, t1):
+                y_plano = int(seam)
+        else:
+            larg = max(_largura(f, " ".join(x["w"] for x in blocos[b]), 1) for b in idx)
+            x0, x1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
+            zonas, alturas, tempo_bate = [], [], 0.0
+            for t, lst in amostras:
+                bateu = False
+                for r, z in zip(lst, zonas_rosto(lst, W, H)):
+                    if not (z[0] < x1 and x0 < z[1]):
+                        continue
+                    zonas.append(z)
+                    alturas.append(2 * max(r[2], 0.05) * H)
+                    if y_leg - meia < z[3] and z[2] < y_leg + meia:
+                        bateu = True
+                tempo_bate += passo if bateu else 0.0
+            if tempo_bate >= 0.6 - 1e-6:   # cruzou só de passagem: fica onde a pessoa escolheu
+                topo, base = min(z[2] for z in zonas), max(z[3] for z in zonas)
+                alt_rosto = max(alturas) if alturas else 0.1 * H
 
-        def livre(y):
-            if any(y - meia < zy1 and zy0 < y + meia for _, _, zy0, zy1 in zonas):
-                return False
-            return not any(ta < t1 and t0 < tb and y - meia < b and a < y + meia for a, b, ta, tb in ocupado or [])
+                def livre(y):
+                    if any(y - meia < zy1 and zy0 < y + meia for _, _, zy0, zy1 in zonas):
+                        return False
+                    return livre_ocupado(y, t0, t1)
 
-        baixo = base + 0.25 * alt_rosto + meia          # prefere descer (abaixo da boca)
-        cima = topo - meia - 12
-        for y in (baixo, cima):
-            if 0.16 * H <= y <= 0.76 * H and livre(y):
-                for b in idx:
-                    ys[b] = int(round(y))
-                break
+                baixo = base + 0.25 * alt_rosto + meia          # prefere descer (abaixo da boca)
+                cima = topo - meia - 12
+                for y in (baixo, cima):
+                    if 0.16 * H <= y <= 0.76 * H and livre(y):
+                        y_plano = int(round(y))
+                        break
+        if y_plano != y_ant:
+            if blocos[idx[0]][0]["t"] - t_mudou < MUDA_LEGENDA_MIN:   # mudou há pouco: fica onde estava
+                y_plano = y_ant
+            else:
+                t_mudou = blocos[idx[0]][0]["t"]
+        for b in idx:
+            ys[b] = y_plano
+        y_ant = y_plano
     return ys
+
+
+SELO_X, SELO_Y, SELO_TAM, SELO_RAIO = 60, 270, 40, 18
+SELO_DUR, SELO_SERIE_DUR = 2.0, 3.0
+
+
+def _pilula(t0: float, t1: float, texto: str, W: int, H: int, x: float, y: float, tam: int, centro: bool) -> list:
+    """Pílula preta a 60% com texto branco Inter Bold: entra em 150 ms, sai em 200 ms."""
+    f = _fonte_pil(tam, "Inter-Bold.otf")
+    larg = _largura(f, texto)
+    pad_x, alt = 0.6 * tam, 1.5 * tam
+    bw = larg + 2 * pad_x
+    x0 = x - bw / 2 if centro else x
+    T = f"{_ts(t0)},{_ts(t1)}"
+    fad = "\\fad(150,200)"
+    return [f"Dialogue: 10,{T},Caixa,,0,0,0,,{{\\an7\\pos({x0:.0f},{y - alt / 2:.0f})\\c&H000000&\\alpha&H66&"
+            f"\\bord0\\shad0{fad}\\p1}}{_ret_arredondado(0, 0, bw, alt, SELO_RAIO)}",
+            f"Dialogue: 11,{T},Pop,,0,0,0,,{{\\an4\\pos({x0 + pad_x:.0f},{y:.0f})\\fn{FONTE_BOLD}\\b1\\fs{tam}"
+            f"\\c&HFFFFFF&\\bord0\\shad0{fad}}}{_esc(texto)}"]
+
+
+def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, ocupado: list,
+           inicios_outros: list) -> list:
+    """Selo da série (centro do topo, 3 s logo depois que o gancho sai) e selos de horário (canto de cima à esquerda,
+    x=60, y=270, 2 s). Nunca junto com o gancho, um selo por vez, nunca acima de y=230 (abas do app) e nunca
+    começando no mesmo segundo que outro elemento novo (pop-up, comentário, meme)."""
+    vertical = H > W
+    y = SELO_Y if vertical else 70
+    tam = SELO_TAM if vertical else 34
+    alt = 1.5 * tam
+    ev, usados = [], []        # usados: (t0, t1) dos selos já postos
+
+    def livre(t0, dur):
+        return (t0 >= tit_ate - 1e-6 and t0 + dur <= fim
+                and all(t0 + dur + 0.3 <= a or t0 >= b + 0.3 for a, b in usados)
+                and all(abs(t0 - o) >= 1.0 for o in inicios_outros))
+
+    def achar(t0, dur):
+        t = max(t0, tit_ate)
+        for _ in range(40):                       # empurra para a frente (até ~8 s) até achar lugar
+            if livre(t, dur):
+                return t
+            t += 0.2
+        return None
+
+    serie = texto_tela(serie)[:40].strip()
+    if serie:
+        t = achar(tit_ate + 0.05 if tit_ate > 0 else 0.6, SELO_SERIE_DUR)
+        if t is not None:
+            tam_s = 42 if vertical else 34
+            ev += _pilula(t, t + SELO_SERIE_DUR, serie, W, H, W / 2, y, tam_s, True)
+            usados.append((t, t + SELO_SERIE_DUR))
+            ocupado.append((y - 1.5 * tam_s / 2, y + 1.5 * tam_s / 2, t, t + SELO_SERIE_DUR))
+    for tm, texto in sorted(selos, key=lambda x: x[0]):
+        texto = texto_tela(texto)[:32].strip()
+        if not texto or not _num_ok(tm):
+            continue
+        t = achar(float(tm), SELO_DUR)
+        if t is None:
+            continue
+        ev += _pilula(t, t + SELO_DUR, texto, W, H, SELO_X if vertical else 40, y, tam, False)
+        usados.append((t, t + SELO_DUR))
+        ocupado.append((y - alt / 2, y + alt / 2, t, t + SELO_DUR))
+    return ev
 
 
 def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, contorno: int, destaque: str,
@@ -664,8 +821,8 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, c
 
 
 def duracao_comentario(texto: str) -> float:
-    """Tempo de leitura do comentário na tela: 0,35 s + 65 ms por letra, nunca menos de 1,8 s."""
-    return max(1.8, 0.35 + 0.065 * len(texto))
+    """Tempo de leitura do comentário na tela: 0,35 s + 65 ms por letra, entre 1,8 e 3 s."""
+    return min(max(1.8, 0.35 + 0.065 * len(texto)), 3.0)
 
 
 def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: int, ocupado: list,
@@ -685,7 +842,7 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
     fs = 64 if vertical else 46
     larg_max = W * (0.74 if vertical else 0.5)
     while True:      # palavra única comprida: diminui a letra até caber (mínimo 40), depois quebra no meio
-        linhas = _quebrar_titulo(texto, fs, larg_max)[:3]     # quebra por palavra primeiro (também no 16:9)
+        linhas = _quebrar_titulo(texto, fs, larg_max)[:2]     # quebra por palavra primeiro (até 2 linhas)
         f = _fonte_pil(fs, "Inter-Bold.otf")
         if not linhas or max(_largura(f, l) for l in linhas) <= larg_max or fs <= 40:
             break
@@ -700,7 +857,7 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
                 cortadas.append(l[:n] + "-")
                 l = l[n:]
             cortadas.append(l)
-        linhas = cortadas[:3]
+        linhas = cortadas[:2]
     if not linhas:
         return []
     pad_x, pad_y = fs * 0.55, fs * 0.38

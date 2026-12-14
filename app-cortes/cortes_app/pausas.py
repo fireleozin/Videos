@@ -204,7 +204,8 @@ def eventos_som(palavras: list, db: np.ndarray | None, reacoes: list | None = No
     """Risada e grito sem IA (sinal leve, não um classificador): {"t": [s], "risada": [0-1], "grito": [0-1]}.
     - risada: trecho de som alto sem fala (`reacoes`) cujo volume "pulsa" de 3 a 7 vezes por segundo (o "ha-ha-ha")
       e fica perto do volume da fala; ou "kkk"/"haha"/"rsrs" escrito na transcrição;
-    - grito: 0,4 s ou mais pelo menos 9 dB acima da fala típica do próprio arquivo (com ou sem palavra).
+    - grito: 0,25 s ou mais pelo menos 5,5 dB acima da fala típica do próprio arquivo (com ou sem palavra; o áudio
+      da GoPro é muito comprimido e um grito fica só uns 5 a 7 dB acima da fala).
     Os valores são relativos ao próprio arquivo (microfone e ruído mudam de vídeo para vídeo)."""
     out = {"t": [], "risada": [], "grito": []}
     if db is None or not len(db):
@@ -233,15 +234,15 @@ def eventos_som(palavras: list, db: np.ndarray | None, reacoes: list | None = No
     for w in palavras or []:
         if re.search(r"^(k{3,}|(ha){2,}|(he){2,}|rs{2,})", str(w[2]).lower()):
             add(w[0], 0.6, 0.0)
-    acima = db >= nivel + 9
+    acima = db >= nivel + 5.5
     ini = None
     for i, v in enumerate(np.append(acima, False)):
         if v and ini is None:
             ini = i
         elif not v and ini is not None:
-            if (i - ini) * PASSO >= 0.4:
+            if (i - ini) * PASSO >= 0.25:
                 pico = float(db[ini:i].max())
-                add((ini + i) / 2 * PASSO, 0.0, float(np.clip((pico - nivel - 9) / 6 + 0.4, 0, 1)))
+                add((ini + i) / 2 * PASSO, 0.0, float(np.clip((pico - nivel - 5.5) / 5 + 0.4, 0, 1)))
             ini = None
     ordem = np.argsort(out["t"])
     return {k: [out[k][i] for i in ordem] for k in out}
