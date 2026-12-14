@@ -1675,7 +1675,7 @@ def _ancora_chave(est: _Est, bl: list, y: float, tam: int):
         ini = faixa[0] - (n1 if li else 0)
         fim = min(faixa[1] - (n1 if li else 0), len(palavras) - 1)
         pos = _centros(est, palavras, tam, W / 2)
-        topo = y - tam * len(linhas) / 2 + tam * li
+        topo = y - tam * len(linhas) / 2          # acima do bloco todo (na 2ª linha, ficaria em cima da 1ª)
         return ((pos[ini][0] + pos[fim][1]) / 2, topo + tam * 0.12)
     if est.estilo == "editorial":
         return (W / 2, y - tam * 1.73 * 0.42)
