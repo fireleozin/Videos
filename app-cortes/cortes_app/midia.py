@@ -16,9 +16,13 @@ HWACCEL = [] if _os.environ.get("CORTES_SEM_GPU") else ["-hwaccel", "auto"]
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def rodar(args, **kw):
-    """Executa um comando e levanta erro com a saída do ffmpeg se falhar."""
-    r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, **kw)
+def rodar(args, timeout: float | None = None, **kw):
+    """Executa um comando e levanta erro com a saída do ffmpeg se falhar. timeout (s): passou disso, o processo
+    é encerrado e vira RuntimeError (ffmpeg travado num driver de vídeo não segura o app para sempre)."""
+    try:
+        r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, timeout=timeout, **kw)
+    except subprocess.TimeoutExpired as e:      # o subprocess.run já matou o processo
+        raise RuntimeError(f"Tempo esgotado ({timeout:.0f} s) ao executar {args[0]}") from e
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace")[-3000:]
         raise RuntimeError(f"Falha ao executar {args[0]}:\n{err}")

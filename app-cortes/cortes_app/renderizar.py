@@ -475,16 +475,23 @@ def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: f
     return out or [(x, y, False, True) for x, y in rel]
 
 
-def _executar(args: list, pasta: Path, enc: str) -> None:
-    """Roda o ffmpeg; se falhar, tenta de novo tudo no processador (sem placa de vídeo)."""
+def _tempo_limite(dur: float) -> float:
+    """Tempo máximo de um ffmpeg de montagem: 90 s + 5x a duração do vídeo (4K no processador, PC lento)."""
+    return 90.0 + 5.0 * max(float(dur or 0.0), 0.0)
+
+
+def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> None:
+    """Roda o ffmpeg; se falhar ou travar (tempo esgotado, ex.: driver AMF), tenta de novo tudo no processador
+    (sem placa de vídeo e com libx264)."""
+    limite = _tempo_limite(dur) if dur else None
     try:
-        midia.rodar(args, cwd=str(pasta))
+        midia.rodar(args, cwd=str(pasta), timeout=limite)
     except RuntimeError:
         args = _sem_hwaccel(args)
         if enc not in ("libx264", "previa", "intermediario"):
             i0, i1 = args.index("-c:v"), args.index("-pix_fmt")
             args[i0:i1] = midia.args_encoder("libx264")
-        midia.rodar(args, cwd=str(pasta))
+        midia.rodar(args, cwd=str(pasta), timeout=limite * 2 if limite else None)
 
 
 def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
@@ -521,7 +528,7 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
         try:
             if not isinstance(c, dict):
                 continue
-            texto = str(c.get("texto") or "").strip()[:44]
+            texto = legendas.texto_tela(c.get("texto"))[:44].strip()   # sem quebra de linha, tag ASS nem emoji
             tempo = c.get("tempo")
             if not texto or isinstance(tempo, bool) or not isinstance(tempo, (int, float, str)):
                 continue
@@ -547,19 +554,24 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
 
 def _comentarios_com_rostos(corte: dict, info_trechos: list, inicios: list, total: float, popups: list,
                             ow: int, oh: int, ap: dict) -> list:
-    """[(tempo, texto, rostos)]: comentário que não divide a tela com um pop-up, com os rostos visíveis no
-    começo e no fim dele (para a caixa ficar com folga do rosto)."""
+    """[(tempo, texto, rostos)]: cada comentário com os rostos visíveis durante ele (para a caixa ficar com folga
+    do rosto). Quem decide se ele divide a tela com um pop-up é o gerar_ass (só ele sabe quais pop-ups entram)."""
     out = []
-    dur_pop = legendas.dur_popup((ap.get("memes") or {}).get("estilo_popup", "classico"))
     for tm, tx in _comentarios_no_tempo(corte, info_trechos, inicios, total):
         dur = legendas.duracao_comentario(tx)
-        if any(p["t"] < tm + dur + 0.4 and tm < p["t"] + dur_pop + 0.4 for p in popups):
-            continue
         rostos_c = []
         try:
-            for tq in (tm + 0.3, tm + dur / 2, tm + dur - 0.3):
-                k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tq + 1e-6), default=0)
-                rostos_c += _rostos_popup(info_trechos[k], tq - info_trechos[k]["offset"], ow, oh)
+            k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tm + 1e-6), default=0)
+            info = info_trechos[k]
+            r0, r1 = tm - info["offset"], tm + dur - info["offset"]
+            t0, t1 = _inverso(r0, info["ints"]), _inverso(r1, info["ints"])
+            am = [(t, fs) for t, fs in (info.get("amostras") or []) if t0 - 0.3 <= t <= t1 + 0.3]
+            if not am and not info.get("amostras"):   # cinema sem análise: UMA leitura do trecho do comentário
+                a0 = max(info["orig_a"] + t0 - 0.2, 0.0)
+                am = [(a0 - info["orig_a"] + t, fs) for t, fs in
+                      rostos.amostrar(info["src_orig"], a0, a0 + max(t1 - t0, 0.5) + 0.4, info["inf_orig"], fps=2.5)]
+            for t, fs in am:
+                rostos_c += _rostos_finais(info, [(t, fs)], t, ow, oh)
         except Exception:
             pass
         out.append((tm, tx, rostos_c))
@@ -1078,7 +1090,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             _executar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent
                       + midia.args_filtro_arquivo(arq_filtro) + ["-map", "[cv]", "-map", "[ca]",
                       "-c:v", "libx264", "-preset", "ultrafast" if previa else "veryfast", "-crf", "14",
-                      "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(destino.resolve())], pasta_trabalho, "intermediario")
+                      "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(destino.resolve())], pasta_trabalho, "intermediario",
+                      sum(x["d"] for x in grupo))
             blocos.append(destino)
         entradas = []
         for blk in blocos:
@@ -1219,7 +1232,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             + ["-pix_fmt", "yuv420p", "-r", str(fps), "-c:a", "aac", "-b:a", "128k" if previa else "192k",
                "-ar", "48000", "-movflags", "+faststart", str(temp_saida.resolve())])
     prog(0.72, "Gerando a prévia" if previa else "Montando o vídeo final")
-    _executar(args, pasta_trabalho, enc)
+    _executar(args, pasta_trabalho, enc, final_total)
     if usar_dfn:
         prog(0.9, "Limpando o barulho do carro no áudio")
         limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)

@@ -3,6 +3,7 @@
 Vertical (cortes): legenda grande palavra a palavra, a palavra falada muda de cor (sem mudar de tamanho,
 para a linha não "dançar"). Horizontal (edição completa): legenda comum de frase, discreta, em 2 linhas.
 """
+import math
 import re
 import unicodedata
 from functools import lru_cache
@@ -43,6 +44,20 @@ def _cor_tag(hex_rgb: str) -> str:
 def _esc(texto: str) -> str:
     """Neutraliza caracteres especiais do formato ASS (chaves e barra invertida)."""
     return texto.replace("\\", "/").replace("{", "(").replace("}", ")")
+
+
+_TAGS_ASS = re.compile(r"\{[^}]*\}|\\[A-Za-z]+[\d.]*")
+# emoji e pictogramas: a fonte (Inter) não tem e o libass desenha "tofu" (quadradinho)
+_EMOJI = re.compile("[\U0001F000-\U0001FAFF\U00002600-\U000027BF\U00002B00-\U00002BFF\U0000FE00-\U0000FE0F"
+                    "\U0000200D\U000020E3\U0001F1E6-\U0001F1FF]")
+
+
+def texto_tela(texto) -> str:
+    """Texto livre (gancho, comentário) pronto para a tela: sem tags ASS ("{\\b1}", "\\N"), sem emoji e com
+    quebras de linha/tabs viradas espaço simples (quebra crua quebra a medição e vira linha solta no libass)."""
+    t = _TAGS_ASS.sub(" ", str(texto or ""))
+    t = _EMOJI.sub("", t)
+    return " ".join(t.split())
 
 
 def censurar(palavra: str, mapa: dict) -> str:
@@ -241,7 +256,7 @@ def esticar(palavra: str, duracao: float) -> str:
         tonica = grupos[-2]                       # paroxítona: "CHAma", "VIde"
     else:
         tonica = grupos[-1]                       # oxítona: "faLAR", "aQUI"
-    extra = max(2, min(4, round((duracao - esperado) / 0.2), 13 - len(nucleo)))   # cabe na tela (lateral do TikTok)
+    extra = min(4, round((duracao - esperado) / 0.2), 13 - len(nucleo))   # cabe na tela (lateral do TikTok)
     if extra < 2:
         return palavra
     # ditongo nasal ("ão", "ãe", "õe"): quem estica é a 2ª vogal ("NÃOOOO!", nunca "NÃÃÃÃO!")
@@ -374,6 +389,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ev.append(f"Dialogue: 0,{_ts(0)},{_ts(total)},Marca,,0,0,0,,"
                       f"{{\\an3\\pos({W - 40},{H - 30})\\fs28\\alpha&HA6&}}{txt}")
 
+    titulo = texto_tela(titulo)
+    tit_ate = 0.0                        # até quando o gancho fica na tela (só se for desenhado de verdade)
     if titulo and tit.get("mostrar", True):
         dur_tit = min(duracao_titulo([(w["t"], w["fim"], w["raw"], w["seg"]) for w in pal]), fim_legendas)
         larg_max = W * tit.get("largura_max_pct", 86) / 100 - 2 * 0.45 * tam_tit
@@ -394,6 +411,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             x0, x1 = cx - larg / 2 - pad_x, cx + larg / 2 + pad_x
             y0, y1 = y_titulo - alt_total / 2 - pad_y, y_titulo + alt_total / 2 + pad_y
             ocupado.append((y0, y1, 0.0, dur_tit))
+            tit_ate = dur_tit
             anim = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)"
             fade = "\\fad(0,250)"
             fundo = tit.get("fundo", {})
@@ -433,26 +451,41 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     # comentários na tela (narrador reagindo: "Abriu a porta do motorista?"): entram ANTES dos pop-ups e ficam
     # no "ocupado", para o pop-up nunca cair em cima deles
-    tit_ate = ocupado[0][3] if titulo and tit.get("mostrar", True) and ocupado else 0.0
+    # pop-ups que vão entrar de fato: nada com o gancho na tela, nem passando para a tela final
+    estilo_pop = (ap.get("memes") or {}).get("estilo_popup", "classico")
+    d_pop = dur_popup(estilo_pop)
+    pops = []
+    for p in popups or []:
+        try:
+            if math.isfinite(float(p["t"])) and float(p["t"]) >= tit_ate and float(p["t"]) + d_pop <= fim_legendas:
+                pops.append(p)
+        except (TypeError, ValueError, KeyError):
+            continue
+    pops.sort(key=lambda p: float(p["t"]))
     for c in comentarios or []:
         try:
-            tm, texto = float(c[0]), str(c[1])
+            tm, texto = float(c[0]), texto_tela(c[1])
             rostos_c = list(c[2]) if len(c) > 2 and c[2] else []
-        except (TypeError, ValueError, IndexError):
+            if not math.isfinite(tm) or tm < 0 or not texto:
+                continue
+            dur_c = duracao_comentario(texto)
+            # um de cada vez: comentário que dividiria a tela com um pop-up (que entra de verdade) fica de fora
+            if any(float(p["t"]) < tm + dur_c + 0.4 and tm < float(p["t"]) + d_pop + 0.4 for p in pops):
+                continue
+            ev += _comentario(tm, texto, rostos_c, W, H, tam_leg, ocupado, fim_legendas)
+        except Exception:             # enfeite nunca derruba o vídeo
             continue
-        ev += _comentario(tm, texto, rostos_c, W, H, tam_leg, ocupado, fim_legendas)
 
     usados = []
-    if popups:
+    if pops:
         if vertical:   # selo/identidade do canal (desenhado pelo renderizar) fica em 76,5% da altura
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
-        estilo_pop = (ap.get("memes") or {}).get("estilo_popup", "classico")
-        for p in sorted(popups, key=lambda p: p["t"]):
-            # nada de pop-up com o gancho na tela, nem passando para a tela final
-            if p["t"] < tit_ate or p["t"] + dur_popup(estilo_pop) > fim_legendas:
+        for p in pops:
+            try:
+                ev += _popup(p, W, H, tam_pop, ocupado, estilo_pop)
+                usados.append((p["t"], p["texto"]))
+            except Exception:         # enfeite nunca derruba o vídeo
                 continue
-            ev += _popup(p, W, H, tam_pop, ocupado, estilo_pop)
-            usados.append((p["t"], p["texto"]))
 
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(ev) + "\n")
@@ -606,8 +639,9 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
     """Comentário do narrador: texto branco numa caixa escura translúcida de cantos arredondados (a mesma
     linguagem do pop-up "card"; sem emoji, que o libass não desenha). Fica entre o rosto e a legenda; se não
     couber ali com folga do rosto, vai para cima da cabeça ou outro lugar livre. Registra a caixa no ocupado."""
+    texto = texto_tela(texto)
     texto = re.sub(r"[^\w\sÀ-ú.,!?…:;'\"()$%/+-]", "", texto).strip()     # tira emoji/símbolo (vira "tofu")
-    if not texto:
+    if not texto or not math.isfinite(tm):
         return []
     dur = duracao_comentario(texto)
     t1 = tm + dur
@@ -616,10 +650,25 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
     vertical = H > W
     fs = 64 if vertical else 46
     larg_max = W * (0.74 if vertical else 0.5)
-    linhas = _quebrar_titulo(texto, fs, larg_max)[:3] if vertical else [texto]
+    while True:      # palavra única comprida: diminui a letra até caber (mínimo 40), depois quebra no meio
+        linhas = (_quebrar_titulo(texto, fs, larg_max)[:3] if vertical else [texto])
+        f = _fonte_pil(fs, "Inter-Bold.otf")
+        if not linhas or max(_largura(f, l) for l in linhas) <= larg_max or fs <= 40:
+            break
+        fs -= 4
+    if linhas and max(_largura(f, l) for l in linhas) > larg_max:
+        cortadas = []
+        for l in linhas:
+            while _largura(f, l) > larg_max and len(l) > 4:
+                n = len(l)
+                while n > 4 and _largura(f, l[:n] + "-") > larg_max:
+                    n -= 1
+                cortadas.append(l[:n] + "-")
+                l = l[n:]
+            cortadas.append(l)
+        linhas = cortadas[:3]
     if not linhas:
         return []
-    f = _fonte_pil(fs, "Inter-Bold.otf")
     pad_x, pad_y = fs * 0.55, fs * 0.38
     alt_linha = fs * 1.16
     bw = max(_largura(f, l) for l in linhas) + 2 * pad_x

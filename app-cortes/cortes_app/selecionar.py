@@ -431,10 +431,11 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
 def _comentarios_validos(lista) -> list:
     """Comentários na tela que a IA devolveu: só dicts com texto e tempo numérico (no máximo 2). Item mal formado
     ("tempo": null, texto vazio, string solta) é descartado aqui, em vez de quebrar o vídeo na hora de renderizar."""
+    from .legendas import texto_tela
     out = []
     for x in lista if isinstance(lista, list) else []:
         try:
-            if not isinstance(x, dict) or not str(x.get("texto") or "").strip():
+            if not isinstance(x, dict) or not texto_tela(x.get("texto")):
                 continue
             tempo = x.get("tempo")
             if isinstance(tempo, bool) or not isinstance(tempo, (int, float, str)):
@@ -442,7 +443,7 @@ def _comentarios_validos(lista) -> list:
             tempo = float(tempo)
             if tempo != tempo or abs(tempo) == float("inf"):
                 continue
-            out.append(dict(x, tempo=tempo))
+            out.append(dict(x, tempo=tempo, texto=texto_tela(x.get("texto"))))
         except (TypeError, ValueError):
             continue
     return out[:2]
