@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, ChevronDown, CircleCheck, CircleSlash, Clock, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  AlertTriangle, ChevronDown, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
   Timer, Trash2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
@@ -58,8 +58,12 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
           <Selecao id={`modo-${c.id}`} value={c.modo} onChange={(e) => mudar((x) => { x.modo = e.target.value as Enquadramento })}>
             {MODOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
           </Selecao>
-          <Interruptor compacto ligado={c.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas"
-            descricao="Cortes secos nos silêncios; risadas e reações ficam." />
+          <div className="mt-1 divide-y divide-linha">
+            <Interruptor compacto ligado={c.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas"
+              descricao="Cortes secos nos silêncios; risadas e reações ficam." />
+            <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
+              descricao="Borra os rostos de quem não é o Danilo. Desligue nas cenas encenadas." />
+          </div>
         </div>
         <div className="min-w-0">
           <div className="flex items-center justify-between">
@@ -174,6 +178,7 @@ export const CartaoCorte = memo(function CartaoCorte({
 }) {
   const horarios = useHorarios()
   const [ajustes, setAjustes] = useState(false)
+  const [detalhes, setDetalhes] = useState(false)
   const [trocando, setTrocando] = useState(false)
   const [posMenu, setPosMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
   useEffect(() => {
@@ -233,7 +238,7 @@ export const CartaoCorte = memo(function CartaoCorte({
               </span>
             )}
             {c.previa_url && c.previa_estado !== 'gerando' && (
-              <span className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-black/70 px-1.5 text-[12px] leading-[18px] text-white opacity-0 transition-opacity group-hover/prev:opacity-100">
+              <span className={cx('pointer-events-none absolute left-1.5 flex items-center gap-1 rounded bg-black/70 px-1.5 text-[12px] leading-[18px] text-white opacity-0 transition-opacity group-hover/prev:opacity-100', ehLongo ? 'top-8' : 'top-1.5')}>
                 <Maximize2 className="h-3 w-3" />Ver grande
               </span>
             )}
@@ -247,8 +252,17 @@ export const CartaoCorte = memo(function CartaoCorte({
                 <Loader2 className="h-5 w-5 animate-spin text-primario-claro" />Gerando prévia…
               </div>
             )}
+            {ehLongo && (
+              <span className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-black/80 px-1.5 text-[12px] font-medium leading-[18px] text-[#7CE3A8]" title="Passa de 1 minuto (monetização do TikTok)">
+                <Timer className="h-3 w-3" />mais de 1 min
+              </span>
+            )}
             {c.previa_url && <span className="num pointer-events-none absolute bottom-1.5 right-1.5 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white">{mmss(c.duracao_estimada)}</span>}
           </button>
+          <Botao tam="sm" variante={mudouDesdePrevia ? 'suave' : 'fantasma'} icone={RefreshCw} className="mt-1.5 w-full px-1.5" disabled={c.previa_estado === 'gerando' || semOriginais}
+            onClick={(e) => { e.stopPropagation(); aoPrevia() }} title={semOriginais ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : 'Gera de novo com os tempos e o enquadramento atuais (uns 15 s)'}>
+            Atualizar prévia
+          </Botao>
         </div>
 
         {/* conteúdo */}
@@ -286,7 +300,6 @@ export const CartaoCorte = memo(function CartaoCorte({
                   {c.aprovado ? 'Usar este corte' : 'Fora do lote'}
                 </label>
               )}
-              {ehLongo && <Selo cor="verde" icone={Timer} titulo="Passa de 1 minuto (monetização do TikTok)">mais de 1 min</Selo>}
             </div>
             <NotaPalavra nota={c.forca} className="shrink-0" titulo={`Nota geral do revisor (serve para ordenar, não garante visualizações). ${notas}`} />
           </div>
@@ -295,7 +308,9 @@ export const CartaoCorte = memo(function CartaoCorte({
               onClick={(e) => { e.stopPropagation(); aoSelecionar() }}>
               <Play className="h-3 w-3" />{t0 ? `${videos.length > 1 ? `Vídeo ${videos.findIndex((v) => v.id === t0.video) + 1} · ` : ''}${mmss2(t0.inicio)}–${mmss2(tN.fim)}` : '—'}
             </button>
-            {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3">· {c.trechos.length} trechos</span>}
+            {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
+            {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
+            {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
           </div>
           {avisos.length > 0 && (
             <div className="mt-1.5 space-y-1.5">
@@ -324,74 +339,61 @@ export const CartaoCorte = memo(function CartaoCorte({
               {conflitoHorario && <p className="mt-1 flex items-center gap-1 text-[13px] font-medium text-atencao"><Clock className="h-3.5 w-3.5" />Repetido</p>}
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* detalhes (notas, outros ganchos, motivo) */}
-      <details className="group/det mt-1.5" onClick={parar}>
-        <summary className="-mx-1.5 flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-lg px-1.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto [&::-webkit-details-marker]:hidden">
-          <ChevronDown className="h-4 w-4 shrink-0 transition-transform group-open/det:rotate-180" />Detalhes
-          <span className="truncate text-[13px] text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
-          {cr && <Selo cor={cr.cor} icone={cr.icone} className="ml-auto shrink-0" titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
-        </summary>
-        <div className="mt-2 rounded-xl border border-linha bg-painel2/30 p-3.5">
-          <div className="mb-3 grid grid-cols-2 gap-x-5 gap-y-2.5" aria-label={`Notas: ${notas}`}>
-            {NOTAS.map(([r, k, dica]) => (
-              <div key={k} title={`${dica}: ${c[k]} de 100`}>
-                <div className="flex items-baseline justify-between gap-2 text-[13px] leading-5"><span className="truncate text-texto2">{r}</span><span className="num font-medium text-texto">{c[k]}</span></div>
-                <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-painel3"><span className="block h-full rounded-full" style={{ width: `${c[k]}%`, background: corNota(c[k]) }} /></span>
-              </div>
-            ))}
-          </div>
-          {ganchos.length > 1 && (
-            <div>
-              <span className="mb-1 block text-[13px] text-texto2">Trocar o gancho por:</span>
-              <div className="flex flex-wrap gap-1.5">
-              {ganchos.filter((g) => g !== c.titulo_gancho).slice(0, 3).map((g) => (
-                <button key={g} type="button" title="Usar este gancho no lugar do atual"
-                  onClick={() => mudar((x) => { x.ganchos_alternativos = [x.titulo_gancho, ...x.ganchos_alternativos.filter((a) => a !== g && a !== x.titulo_gancho)]; x.titulo_gancho = g })}
-                  className="flex h-8 max-w-full items-center gap-1.5 truncate rounded-lg border border-dashed border-linha2 px-2.5 text-[13px] text-texto2 hover:border-primario-borda hover:bg-primario-fundo hover:text-texto">
-                  <RefreshCw className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{g}</span>
-                </button>
-              ))}
-              </div>
-            </div>
-          )}
-
-          {/* motivos */}
-          <div className={ganchos.length > 1 ? 'mt-3' : ''}>
-            <span className="mb-1 block text-[13px] text-texto2">Por que foi escolhido:</span>
-            <div className="flex flex-wrap gap-1.5">
-              {c.etiquetas.map((e) => <Selo key={e} icone={Sparkles}>{e}</Selo>)}
-            </div>
-          </div>
-          {c.motivo && <p className="mt-2 text-[13px] leading-5 text-texto2">{c.motivo}</p>}
-          {!!c.critica?.problemas.length && (
-            <ul className="mt-1.5 space-y-0.5">
-              {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
-            </ul>
-          )}
-        </div>
-      </details>
-
-      {/* rodapé do cartão: desfocar, prévia e mais ajustes */}
-      <div ref={refAjustes} className="mt-1.5 border-t border-linha pt-2.5" onClick={parar}>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <label className="flex cursor-pointer items-center gap-2 whitespace-nowrap text-[13px] text-texto2" title="Borra os rostos dos passageiros neste corte">
-            <Interruptor ligado={c.desfocar} ariaLabel="Desfocar passageiros neste corte" mudar={(v) => mudar((x) => { x.desfocar = v })} />Desfocar passageiros
-          </label>
-          <span className="min-w-0 flex-1 truncate text-[12px] text-texto3 max-[1439px]:hidden">{resumoAjustes}</span>
-          <div className="ml-auto flex items-center gap-1.5">
-            <Botao tam="sm" variante={mudouDesdePrevia ? 'suave' : 'fantasma'} icone={RefreshCw} disabled={c.previa_estado === 'gerando' || semOriginais}
-              onClick={aoPrevia} title={semOriginais ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : 'Gera de novo com os tempos e o enquadramento atuais (uns 15 s)'}>
-              Atualizar prévia
-            </Botao>
+          {/* detalhes e mais ajustes: abrem dentro do cartão, embaixo, empurrando o resto */}
+          <div className="mt-1.5 flex items-center gap-2" onClick={parar}>
+            <button type="button" onClick={() => setDetalhes((d) => !d)} aria-expanded={detalhes} aria-controls={`detalhes-${c.id}`}
+              className="-ml-1.5 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
+              <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
+              <span className="truncate text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
+            </button>
             <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
               aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
               Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
             </Botao>
           </div>
         </div>
+      </div>
+
+      <div ref={refAjustes} onClick={parar}>
+        {detalhes && (
+          <div id={`detalhes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/30 p-3.5">
+            <div className="mb-3 grid grid-cols-2 gap-x-5 gap-y-2.5" aria-label={`Notas: ${notas}`}>
+              {NOTAS.map(([r, k, dica]) => (
+                <div key={k} title={`${dica}: ${c[k]} de 100`}>
+                  <div className="flex items-baseline justify-between gap-2 text-[13px] leading-5"><span className="truncate text-texto2">{r}</span><span className="num font-medium text-texto">{c[k]}</span></div>
+                  <span className="mt-1 block h-1.5 w-full overflow-hidden rounded-full bg-painel3"><span className="block h-full rounded-full" style={{ width: `${c[k]}%`, background: corNota(c[k]) }} /></span>
+                </div>
+              ))}
+            </div>
+            {ganchos.length > 1 && (
+              <div>
+                <span className="mb-1 block text-[13px] text-texto2">Trocar o gancho por:</span>
+                <div className="flex flex-wrap gap-1.5">
+                {ganchos.filter((g) => g !== c.titulo_gancho).slice(0, 3).map((g) => (
+                  <button key={g} type="button" title="Usar este gancho no lugar do atual"
+                    onClick={() => mudar((x) => { x.ganchos_alternativos = [x.titulo_gancho, ...x.ganchos_alternativos.filter((a) => a !== g && a !== x.titulo_gancho)]; x.titulo_gancho = g })}
+                    className="flex h-8 max-w-full items-center gap-1.5 truncate rounded-lg border border-dashed border-linha2 px-2.5 text-[13px] text-texto2 hover:border-primario-borda hover:bg-primario-fundo hover:text-texto">
+                    <RefreshCw className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{g}</span>
+                  </button>
+                ))}
+                </div>
+              </div>
+            )}
+            <div className={ganchos.length > 1 ? 'mt-3' : ''}>
+              <span className="mb-1 block text-[13px] text-texto2">Por que foi escolhido:</span>
+              <div className="flex flex-wrap gap-1.5">
+                {c.etiquetas.map((e) => <Selo key={e} icone={Sparkles}>{e}</Selo>)}
+              </div>
+            </div>
+            {c.motivo && <p className="mt-2 text-[13px] leading-5 text-texto2">{c.motivo}</p>}
+            {!!c.critica?.problemas.length && (
+              <ul className="mt-1.5 space-y-0.5">
+                {c.critica.problemas.map((p) => <li key={p} className="flex gap-1.5 text-[13px] leading-5 text-texto2"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" />{p}</li>)}
+              </ul>
+            )}
+          </div>
+        )}
         {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
       </div>
     </article>

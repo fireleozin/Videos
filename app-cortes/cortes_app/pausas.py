@@ -21,7 +21,10 @@ def energia(caminho: str) -> np.ndarray:
     chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|en".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_energia.json"
     if arq.exists():
-        return np.array(json.loads(arq.read_text()), dtype=np.float32)
+        try:      # cache quebrado (PC desligou no meio da gravação): recalcula
+            return np.array(json.loads(arq.read_text(encoding="utf-8")), dtype=np.float32)
+        except (OSError, ValueError, TypeError):
+            pass
     audio = midia.audio_16k(caminho)
     n = int(16000 * PASSO)
     k = len(audio) // n
@@ -29,8 +32,10 @@ def energia(caminho: str) -> np.ndarray:
         return np.zeros(0, np.float32)
     rms = np.sqrt(np.mean(audio[: k * n].reshape(k, n) ** 2, axis=1) + 1e-10)
     db = np.round(20 * np.log10(rms), 1)
-    config.CACHE.mkdir(parents=True, exist_ok=True)
-    arq.write_text(json.dumps(db.tolist()))
+    try:
+        config.gravar_atomico(arq, json.dumps(db.tolist()))
+    except OSError:
+        pass                           # sem cache desta vez; o resultado vale igual
     return db.astype(np.float32)
 
 
@@ -41,7 +46,10 @@ def fala_vad(caminho: str, so_cache: bool = False) -> list:
     chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad2".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_vad.json"
     if arq.exists():
-        return [tuple(x) for x in json.loads(arq.read_text())]
+        try:
+            return [tuple(x) for x in json.loads(arq.read_text(encoding="utf-8"))]
+        except (OSError, ValueError, TypeError):
+            pass                       # cache quebrado: recalcula
     if so_cache:
         return []
     try:
@@ -52,8 +60,10 @@ def fala_vad(caminho: str, so_cache: bool = False) -> list:
         res = [(round(t["start"] / 16000, 2), round(t["end"] / 16000, 2)) for t in ts]
     except Exception:
         return []
-    config.CACHE.mkdir(parents=True, exist_ok=True)
-    arq.write_text(json.dumps(res))
+    try:
+        config.gravar_atomico(arq, json.dumps(res))
+    except OSError:
+        pass
     return res
 
 

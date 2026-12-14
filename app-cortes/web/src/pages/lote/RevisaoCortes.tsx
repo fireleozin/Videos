@@ -223,24 +223,25 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
         {/* direita: lista de cortes */}
         <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Segmentado tam="sm" valor={ordem} mudar={setOrdem} opcoes={[
                 { valor: 'nota', rotulo: 'Melhor nota', icone: Trophy },
                 { valor: 'video', rotulo: 'Ordem no vídeo', icone: ListOrdered },
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
-            <div className="flex items-center gap-1">
-              {/* abaixo de 1360 px os botões viram só ícone (com dica), para a barra caber numa linha */}
+            <div className="flex shrink-0 items-center gap-1">
+              {/* abaixo de 1440 px os botões viram só ícone (com dica e nome para leitor de tela), para a barra caber numa linha */}
               {([
                 { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', curto: 'Só do revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar (as reservas ficam como estão)',
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
                 { icone: Clock, rotulo: 'Redistribuir horários', curto: 'Horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
                   fazer: () => redistribuir('Horários redistribuídos.') },
               ]).map((b) => (
-                <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={b.dica} carregando={b.icone === Clock && reagendando} onClick={b.fazer}>
-                  <span className="max-[1359px]:hidden">{b.rotulo}</span><span className="min-[1360px]:hidden">{b.curto}</span>
+                <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={`${b.rotulo}: ${b.dica}`} aria-label={b.rotulo} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
+                  className="max-[1439px]:w-8 max-[1439px]:px-0">
+                  <span className="max-[1439px]:hidden">{b.curto}</span>
                 </Botao>
               ))}
             </div>

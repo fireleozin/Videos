@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  AlertTriangle, AudioLines, Ban, Check, CircleDashed, Clock, Download, ExternalLink, Film, Flame, Image as ImageIcon, Laugh, Link2, Loader2, Lock,
+  AudioLines, Ban, Check, CircleDashed, Clock, Download, ExternalLink, Film, Flame, Image as ImageIcon, Laugh, Link2, Loader2, Lock,
   Plus, RefreshCw, RotateCcw, Scissors, Search, Send, Square, Trash2, Upload,
 } from 'lucide-react'
 import { MOCK, api, urlExportarMemes } from '../api/client'
 import type { BibliotecaMemes, EtiquetaMeme, Meme, StatusMeme } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Barra, Botao, BotaoIcone, Cartao, Esqueleto, Ficha, Modal, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../components/ui'
+import { Barra, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Ficha, Modal, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../components/ui'
 import { cx, lerTempo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
@@ -331,7 +331,7 @@ function CartaoMeme({ m, aoMudar, aoApagar, aoAjustar, aoBaixar }:
   const info = m.tipo === 'imagem' ? 'Imagem'
     : `${ROTULO_TIPO[m.tipo]} · ${m.baixado && m.duracao ? seg(m.duracao) : `trecho de ${seg(trecho(m))}`}`
   return (
-    <Cartao className={cx('flex flex-col p-3.5 transition-opacity', fora && 'opacity-60 hover:opacity-100')}>
+    <Cartao className="flex flex-col p-3.5">
       <div className="flex items-start gap-2.5">
         <span className={cx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg',
           m.status === 'aprovado' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>
@@ -353,13 +353,14 @@ function CartaoMeme({ m, aoMudar, aoApagar, aoAjustar, aoBaixar }:
         {m.trocado && <Selo cor="amarelo" icone={RefreshCw} titulo={`O link da lista saiu do ar; o app achou outro parecido. Confira se é o mesmo meme. Antigo: ${m.url_original ?? ''}`}>Link trocado</Selo>}
         {!m.tags.length && !m.trocado && <span className="text-[12px] text-texto3">Sem etiqueta</span>}
       </div>
-      <div className="mt-3"><Midia m={m} aoBaixar={aoBaixar} /></div>
+      {/* fora da biblioteca: só a mídia fica apagada; o texto continua legível */}
+      <div className={cx('mt-3 transition-opacity', fora && 'opacity-50 hover:opacity-100')}><Midia m={m} aoBaixar={aoBaixar} /></div>
       <div className="mt-3 flex items-center gap-1.5">
         {fora ? (
           <Botao tam="sm" icone={RotateCcw} className="flex-1" onClick={() => aoMudar('a_conferir')}>Trazer de volta</Botao>
         ) : (
           <>
-            <Botao tam="sm" variante={m.status === 'aprovado' ? 'suave' : 'primario'} icone={Check} className="flex-1"
+            <Botao tam="sm" icone={Check} className={cx('flex-1', m.status === 'aprovado' && '!border-sucesso/35 !bg-sucesso/10 !text-sucesso')}
               aria-pressed={m.status === 'aprovado'} title={m.status === 'aprovado' ? 'Clique para voltar a "a conferir"' : 'Pode entrar nos vídeos'}
               onClick={() => aoMudar(m.status === 'aprovado' ? 'a_conferir' : 'aprovado')}>
               {m.status === 'aprovado' ? 'Aprovado' : 'Aprovar'}
@@ -421,14 +422,14 @@ function PainelDownload({ bib, baixarTodos, parar, pedindo }: { bib: BibliotecaM
         <div className="font-medium">{faltam === 1 ? '1 meme ainda não foi baixado' : `${faltam} memes ainda não foram baixados`}</div>
         <div className="text-[12px] text-texto3">O app baixa só o trecho de cada um (poucos segundos). Os marcados como “Fora” ficam de fora.</div>
       </div>
-      <Botao variante="primario" icone={Download} carregando={pedindo} onClick={baixarTodos}>Baixar todos</Botao>
+      <Botao icone={Download} carregando={pedindo} onClick={baixarTodos}>Baixar todos</Botao>
     </Cartao>
   )
 }
 
 // ------------------------------------------------------------------ página
 export default function Memes() {
-  useTrilha([{ rotulo: 'Memes' }])
+  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Memes' }])
   const toast = useToast()
   const confirmar = useConfirmar()
   const { dados, carregando, erro, setDados, recarregar } = useDados(api.memes, [],
@@ -504,17 +505,17 @@ export default function Memes() {
   }
 
   return (
-    <Pagina larga titulo="Biblioteca de memes"
+    <Pagina larga titulo="Memes"
       descricao={<>Sons e vídeos curtos de reação para os cortes. <span className="font-medium text-texto">Os memes ficam só neste PC. Só os aprovados entram nos vídeos.</span></>}
       acoes={(
         <>
           <input ref={inputZip} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = '' }} />
-          <Botao variante="fantasma" icone={Upload} carregando={importando} title="Abrir o .zip de memes que alguém mandou" onClick={() => inputZip.current?.click()}>Receber memes</Botao>
+          <Botao variante="fantasma" icone={Upload} carregando={importando} disabled={!dados} title="Abrir o .zip de memes que alguém mandou" onClick={() => inputZip.current?.click()}>Receber memes</Botao>
           <Botao icone={Send} disabled={!n.aprovado} title="Gera um .zip com os aprovados para mandar a outro PC (ex.: o do Danilo)" onClick={exportar}>Mandar aprovados</Botao>
-          <Botao variante="primario" icone={Plus} onClick={() => setAdicionando(true)}>Adicionar meme</Botao>
+          <Botao variante="primario" icone={Plus} disabled={!dados} onClick={() => setAdicionando(true)}>Adicionar meme</Botao>
         </>
       )}>
-      {erro && !dados && <Aviso tipo="erro" icone={AlertTriangle} className="mb-5" titulo="Não consegui abrir a biblioteca">{erro}</Aviso>}
+      {erro && !dados && !carregando && <ErroCarregar compacto className="mb-5" titulo="Não consegui abrir a biblioteca" erro={erro} tentar={recarregar} />}
       {carregando && !dados && (
         <div className="grid grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[74px]" />)}</div>
       )}
@@ -555,7 +556,7 @@ export default function Memes() {
           {visiveis.length === 0 ? (
             lista.length === 0
               ? <Vazio icone={Laugh} titulo="Nenhum meme ainda" texto="Adicione um pelo link (YouTube, TikTok…) ou envie um arquivo do PC."
-                  acao={<Botao variante="primario" icone={Plus} onClick={() => setAdicionando(true)}>Adicionar meme</Botao>} />
+                  acao={<Botao icone={Plus} onClick={() => setAdicionando(true)}>Adicionar meme</Botao>} />
               : <Vazio icone={Search} titulo="Nenhum meme com esses filtros" texto="Troque a etiqueta, o status ou a busca."
                   acao={<Botao onClick={() => { setBusca(''); setStatus('todos'); setEtiqueta('todas') }}>Limpar filtros</Botao>} />
           ) : (

@@ -1,5 +1,6 @@
 """Detecção de rostos para enquadramento automático e desfoque de passageiros."""
 import subprocess
+import threading
 from pathlib import Path
 
 import cv2
@@ -40,21 +41,35 @@ def _detectar(img: np.ndarray) -> list:
     return [tuple(int(v) for v in c) for c in caixas]
 
 
+def _vigia(proc, dur: float) -> threading.Timer:
+    """Encerra o ffmpeg de leitura se ele travar (driver de vídeo, arquivo corrompido): 60 s + 4x a duração."""
+    tm = threading.Timer(60.0 + 4.0 * max(float(dur or 0.0), 0.0), lambda: proc.poll() is None and proc.kill())
+    tm.daemon = True
+    tm.start()
+    return tm
+
+
 def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int):
     """Gera (t, quadro BGR) do trecho, já girado como aparece na tela."""
     proc = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL + ["-i", caminho,
          "-vf", f"fps={fps},scale={largura}:{altura},format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    vigia = _vigia(proc, dur)
     tam = largura * altura * 3
     i = 0
-    while True:
-        buf = proc.stdout.read(tam)
-        if len(buf) < tam:
-            break
-        yield i / fps, np.frombuffer(buf, np.uint8).reshape(altura, largura, 3)
-        i += 1
-    proc.wait()
+    try:
+        while True:
+            buf = proc.stdout.read(tam)
+            if len(buf) < tam:
+                break
+            yield i / fps, np.frombuffer(buf, np.uint8).reshape(altura, largura, 3)
+            i += 1
+    finally:
+        vigia.cancel()
+        if proc.poll() is None:      # leitura interrompida no meio: não deixa o ffmpeg pendurado
+            proc.kill()
+        proc.wait()
 
 
 class Amostras(list):
@@ -89,15 +104,21 @@ def luma(caminho: str, inicio: float, fim: float, fps: float = 10.0) -> list:
         [midia.FFMPEG, "-v", "error", "-ss", f"{max(inicio, 0):.3f}", "-t", f"{max(fim - inicio, 0.05):.3f}"]
         + midia.HWACCEL + ["-i", caminho, "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    vigia = _vigia(proc, fim - inicio)
     out, i = [], 0
-    while True:
-        buf = proc.stdout.read(w * h)
-        if len(buf) < w * h:
-            break
-        g = np.frombuffer(buf, np.uint8).astype(np.float32)
-        out.append((i / fps, float(g.mean()), float(g.std()), float((g < 28).mean())))
-        i += 1
-    proc.wait()
+    try:
+        while True:
+            buf = proc.stdout.read(w * h)
+            if len(buf) < w * h:
+                break
+            g = np.frombuffer(buf, np.uint8).astype(np.float32)
+            out.append((i / fps, float(g.mean()), float(g.std()), float((g < 28).mean())))
+            i += 1
+    finally:
+        vigia.cancel()
+        if proc.poll() is None:
+            proc.kill()
+        proc.wait()
     return out
 
 
