@@ -137,6 +137,8 @@ class InfoVideo:
     altura: int
     fps: float
     tem_audio: bool
+    hdr: str = ""     # "smpte2084" (HDR10/HDR10+) ou "arib-std-b67" (HLG): precisa virar SDR antes de tudo
+    bits: int = 8     # profundidade de cor (10 bits: celular em HDR/"10-bit"; a GoPro HERO8 grava 8 bits)
 
     @property
     def vertical(self) -> bool:
@@ -159,7 +161,68 @@ def info(caminho: str) -> InfoVideo:
     fps = float(num) / float(den) if float(den) else 30.0
     dur = float(d["format"].get("duration") or v.get("duration") or 0)
     audio = any(s.get("codec_type") == "audio" for s in d["streams"])
-    return InfoVideo(caminho, dur, w, h, fps if 1 < fps < 241 else 30.0, audio)
+    trc = str(v.get("color_transfer") or "").lower()
+    hdr = trc if trc in TRANSFER_HDR else ""
+    pix = str(v.get("pix_fmt") or "").lower()
+    bits = 12 if "12" in pix else 10 if ("10" in pix or pix.startswith("p010")) else 8
+    try:
+        bits = max(bits, int(v.get("bits_per_raw_sample") or 0)) if bits == 8 and pix.startswith("yuv") else bits
+    except (TypeError, ValueError):
+        pass
+    return InfoVideo(caminho, dur, w, h, fps if 1 < fps < 241 else 30.0, audio, hdr, bits if bits in (8, 10, 12) else 8)
+
+
+# ---------- HDR / 10 bits -> SDR 8 bits ----------
+# Celular gravando em HDR (HDR10/HDR10+ = PQ "smpte2084"; HLG = "arib-std-b67") sai lavado/cinza se for tratado como
+# SDR, e o encoder da AMD (AMF) recusa 10 bits. Tudo que lê a imagem (enquadramento, rostos, montagem) passa antes
+# por este filtro. A GoPro HERO8 grava 8 bits SDR: o filtro fica vazio e nada muda.
+TRANSFER_HDR = ("smpte2084", "arib-std-b67")
+
+
+@lru_cache(maxsize=1)
+def tem_zscale() -> bool:
+    """O FFmpeg tem o zscale (biblioteca zimg)? As builds do Windows (gyan/BtbN) têm; algumas do Linux não."""
+    try:
+        r = rodar([FFMPEG, "-hide_banner", "-filters"], timeout=30)
+        return any(ln.split()[1:2] == ["zscale"] for ln in r.stdout.decode("utf-8", "replace").splitlines()
+                   if len(ln.split()) > 1)
+    except Exception:
+        return False
+
+
+def filtro_sdr(inf) -> str:
+    """Filtros (com vírgula no fim, ou "") que deixam o quadro em SDR BT.709 8 bits.
+    HDR: zscale para luz linear + tonemap hable (o mesmo das TVs, preserva as altas luzes do céu) e volta para BT.709;
+    sem zscale, o colorspace (aproximado, mas sem o cinza lavado). Só 10 bits SDR: só a conversão para 8 bits."""
+    if inf is None:
+        return ""
+    hdr, bits = getattr(inf, "hdr", ""), getattr(inf, "bits", 8)
+    if hdr:
+        if tem_zscale():
+            return (f"zscale=tin={hdr}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100,format=gbrpf32le,"
+                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p,")
+        return ("colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:fast=1:format=yuv420p,"
+                "eq=contrast=1.12:saturation=1.15:gamma=0.92,")
+    if bits > 8:
+        return "format=yuv420p,"
+    return ""
+
+
+# ---------- o Windows não dorme no meio do trabalho ----------
+_ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
+
+
+def manter_acordado() -> bool:
+    """Pede ao Windows para não suspender enquanto ESTE processo estiver vivo (análise, render, fila de
+    referências). A tela pode apagar normalmente; ao terminar o processo o pedido acaba sozinho.
+    Em outros sistemas não faz nada. Devolve True se o pedido foi aceito."""
+    if _os.name != "nt":
+        return False
+    try:
+        import ctypes
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(_ES_CONTINUOUS | _ES_SYSTEM_REQUIRED))
+    except Exception:
+        return False
 
 
 def audio_16k(caminho: str, inicio: float = 0.0, duracao: float | None = None) -> np.ndarray:
