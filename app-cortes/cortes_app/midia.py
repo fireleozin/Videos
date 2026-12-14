@@ -16,17 +16,108 @@ HWACCEL = [] if _os.environ.get("CORTES_SEM_GPU") else ["-hwaccel", "auto"]
 _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-def rodar(args, timeout: float | None = None, **kw):
-    """Executa um comando e levanta erro com a saída do ffmpeg se falhar. timeout (s): passou disso, o processo
-    é encerrado e vira RuntimeError (ffmpeg travado num driver de vídeo não segura o app para sempre)."""
-    try:
-        r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, timeout=timeout, **kw)
-    except subprocess.TimeoutExpired as e:      # o subprocess.run já matou o processo
-        raise RuntimeError(f"Tempo esgotado ({timeout:.0f} s) ao executar {args[0]}") from e
+class Travou(RuntimeError):
+    """O processo ficou parado (sem avançar) tempo demais, ou passou do teto absoluto, e foi encerrado."""
+
+
+class Vigia:
+    """Vigia de travamento: encerra os processos se ninguém chamar batida() por `parado` segundos, ou se passar do
+    teto absoluto. Para leituras/gravações em laço (desfoque, análise) e para o ffmpeg com -progress."""
+
+    def __init__(self, procs: list, parado: float = 120.0, teto: float | None = None, nome: str = "ffmpeg"):
+        import threading
+        import time
+        self.procs, self.parado, self.teto, self.nome = list(procs), parado, teto, nome
+        self._t0 = self._ultima = time.monotonic()
+        self.motivo = ""
+        self._fim = threading.Event()
+        self._th = threading.Thread(target=self._rodar, daemon=True)
+        self._th.start()
+
+    def batida(self) -> None:
+        import time
+        self._ultima = time.monotonic()
+
+    def _rodar(self) -> None:
+        import time
+        while not self._fim.wait(2.0):
+            agora = time.monotonic()
+            if agora - self._ultima > self.parado:
+                self.motivo = f"{self.nome} ficou {self.parado:.0f} s sem avançar"
+            elif self.teto and agora - self._t0 > self.teto:
+                self.motivo = f"{self.nome} passou do tempo máximo ({self.teto:.0f} s)"
+            else:
+                continue
+            for pr in self.procs:
+                try:
+                    if pr.poll() is None:
+                        pr.kill()
+                except Exception:   # noqa: BLE001
+                    pass
+            try:
+                import logging
+                logging.getLogger("cortes").warning("Vigia encerrou %s: %s", self.nome, self.motivo)
+            except Exception:   # noqa: BLE001
+                pass
+            return
+
+    def parar(self) -> None:
+        self._fim.set()
+
+
+def rodar(args, timeout: float | None = None, parado: float | None = None, **kw):
+    """Executa um comando e levanta erro com a saída do ffmpeg se falhar.
+    timeout (s): teto absoluto. parado (s): só para o ffmpeg; encerra se o tempo processado (-progress) não
+    avançar por esse tanto (um 4K lento num PC fraco continua; um ffmpeg travado num driver não segura o app).
+    Estouro de qualquer um dos dois vira Travou (RuntimeError)."""
+    import threading
+    eh_ffmpeg = parado is not None and os_path_base(args[0]).startswith("ffmpeg")
+    if eh_ffmpeg:
+        args = [args[0], "-progress", "pipe:1", "-nostats"] + list(args[1:])
+    if not eh_ffmpeg and timeout is None:
+        r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, **kw)
+    else:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_FLAGS, **kw)
+        vigia = Vigia([proc], parado=parado or float("inf"), teto=timeout, nome=os_path_base(args[0]))
+        saida, erro = [], []
+
+        def ler_out():
+            if not eh_ffmpeg:            # saída do programa (ex.: áudio cru): lê em blocos
+                while True:
+                    bloco = proc.stdout.read(1 << 20)
+                    if not bloco:
+                        return
+                    saida.append(bloco)
+            ultimo = None
+            for linha in proc.stdout:    # -progress: "out_time_us=..." a cada ~0,5 s
+                if linha.startswith(b"out_time_us=") or linha.startswith(b"out_time_ms="):
+                    if linha != ultimo:      # o tempo processado andou
+                        vigia.batida()
+                        ultimo = linha
+
+        def ler_err():
+            for linha in proc.stderr:
+                erro.append(linha)
+                del erro[:-200]
+
+        th = [threading.Thread(target=ler_out, daemon=True), threading.Thread(target=ler_err, daemon=True)]
+        for t in th:
+            t.start()
+        proc.wait()
+        for t in th:
+            t.join(5)
+        vigia.parar()
+        if vigia.motivo:
+            raise Travou(f"Tempo esgotado: {vigia.motivo} ({' '.join(map(str, args[:1]))})")
+        r = subprocess.CompletedProcess(args, proc.returncode, b"".join(saida), b"".join(erro))
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace")[-3000:]
         raise RuntimeError(f"Falha ao executar {args[0]}:\n{err}")
     return r
+
+
+def os_path_base(caminho) -> str:
+    return _os.path.basename(str(caminho)).lower()
 
 
 @dataclass
@@ -68,7 +159,16 @@ def audio_16k(caminho: str, inicio: float = 0.0, duracao: float | None = None) -
     if duracao:
         args += ["-t", f"{duracao:.3f}"]
     args += ["-i", caminho, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
-    return np.frombuffer(rodar(args).stdout, dtype=np.float32)
+    # vigia de travamento: o áudio sai pelo stdout, então o tempo é vigiado só pelo teto (arquivo de rede/USB lento)
+    teto = 120.0 + 2.0 * (duracao if duracao else info_duracao(caminho))
+    return np.frombuffer(rodar(args, timeout=teto).stdout, dtype=np.float32)
+
+
+def info_duracao(caminho: str) -> float:
+    try:
+        return float(info(caminho).duracao or 0.0) or 3600.0
+    except Exception:   # noqa: BLE001
+        return 3600.0
 
 
 @lru_cache(maxsize=1)
@@ -169,8 +269,10 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
     pt.mkdir(parents=True, exist_ok=True)
     bruto = pt / "audio.wav"
     try:
-        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-vn", "-ac", "2", "-ar", "48000", str(bruto)])
-        rodar([exe, "-a", str(atenuacao_db), "-D", str(bruto), "-o", str(pt / "limpo")])
+        teto = 120.0 + 20.0 * info_duracao(video)          # vigia: nada de limpeza travada para sempre
+        rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-vn", "-ac", "2", "-ar", "48000", str(bruto)],
+              timeout=teto, parado=120.0)
+        rodar([exe, "-a", str(atenuacao_db), "-D", str(bruto), "-o", str(pt / "limpo")], timeout=teto)
         limpo = pt / "limpo" / "audio.wav"
         if not limpo.exists():
             return False
@@ -188,7 +290,7 @@ def limpar_voz(video: str, saida: str, pasta_trabalho: str, atenuacao_db: int = 
         filtro, rot = _com_fade_fim(filtro, rot, fade_fim)
         rodar([FFMPEG, "-v", "error", "-y", "-i", video, "-i", str(limpo)] + extras + ["-filter_complex", filtro,
                "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-               "-movflags", "+faststart", saida])
+               "-movflags", "+faststart", saida], timeout=120.0 + 20.0 * info_duracao(video), parado=120.0)
         return os.path.getsize(saida) > 0
     except Exception:
         return False
@@ -210,7 +312,7 @@ def misturar_audio(video: str, saida: str, mistura, fade_fim: float | None = Non
         filtro, rot = _com_fade_fim(mistura.filtro("[0:a]", 1, "am"), "[am]", fade_fim)
         rodar([FFMPEG, "-v", "error", "-y", "-i", video] + mistura.entradas() + ["-filter_complex", filtro,
                "-map", "0:v", "-map", rot, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k",
-               "-movflags", "+faststart", saida])
+               "-movflags", "+faststart", saida], timeout=120.0 + 20.0 * info_duracao(video), parado=120.0)
         return os.path.getsize(saida) > 0
     except Exception:
         return False

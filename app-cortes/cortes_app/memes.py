@@ -163,12 +163,31 @@ def _orfaos_para_lixeira(agora: float, idade: float) -> int:
     lix.mkdir(parents=True, exist_ok=True)
     n = 0
     for p in orfaos:
+        destino = lix / f"{time.strftime('%Y%m%d-%H%M%S')}_{p.name}"
         try:
-            _trocar(p, lix / f"{time.strftime('%Y%m%d-%H%M%S')}_{p.name}")
+            _trocar(p, destino)
             n += 1
         except (ArquivoPreso, OSError):
+            continue
+        try:
+            os.utime(destino, None)          # o replace mantém a data antiga: o prazo conta a partir de agora
+        except OSError:
             pass
     return n
+
+
+def _entrou_na_lixeira(p: Path) -> float | None:
+    """Quando o arquivo foi para a lixeira: a data do prefixo do nome (AAAAMMDD-HHMMSS_), senão a do arquivo."""
+    m = re.match(r"^(\d{8}-\d{6})_", p.name)
+    if m:
+        try:
+            return time.mktime(time.strptime(m.group(1), "%Y%m%d-%H%M%S"))
+        except (ValueError, OverflowError):
+            pass
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return None
 
 
 def _esvaziar_lixeira(agora: float) -> int:
@@ -176,7 +195,8 @@ def _esvaziar_lixeira(agora: float) -> int:
     if pasta_lixeira().is_dir():
         for p in pasta_lixeira().iterdir():
             try:
-                if p.is_file() and agora - p.stat().st_mtime > LIXEIRA_DIAS * 86400 and _apagar_se_der(p):
+                entrou = _entrou_na_lixeira(p) if p.is_file() else None
+                if entrou is not None and agora - entrou > LIXEIRA_DIAS * 86400 and _apagar_se_der(p):
                     n += 1
             except OSError:
                 pass
@@ -232,6 +252,9 @@ def _lista() -> list[dict]:
         return []
 
 
+MAX_CORROMPIDOS = 5
+
+
 class EstadoEstragado(ArquivoPreso):
     """estado.json ilegível e sem cópia boa: nada pode ser gravado por cima (perderia a biblioteca)."""
 
@@ -272,6 +295,9 @@ def _ler_estado() -> dict:
     try:
         if not any(p.read_bytes() == texto.encode("utf-8") for p in pasta().glob("estado.corrompido.*.json")):
             copia.write_text(texto, encoding="utf-8")
+        # guarda só as MAX_CORROMPIDOS mais novas (o nome tem a data: ordem alfabética = ordem de data)
+        for velha in sorted(pasta().glob("estado.corrompido.*.json"), key=lambda p: p.name)[:-MAX_CORROMPIDOS]:
+            _apagar_se_der(velha)
     except OSError:
         pass
     try:

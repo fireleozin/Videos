@@ -1,6 +1,5 @@
 """Detecção de rostos para enquadramento automático e desfoque de passageiros."""
 import subprocess
-import threading
 from pathlib import Path
 
 import cv2
@@ -41,12 +40,10 @@ def _detectar(img: np.ndarray) -> list:
     return [tuple(int(v) for v in c) for c in caixas]
 
 
-def _vigia(proc, dur: float) -> threading.Timer:
-    """Encerra o ffmpeg de leitura se ele travar (driver de vídeo, arquivo corrompido): 60 s + 4x a duração."""
-    tm = threading.Timer(60.0 + 4.0 * max(float(dur or 0.0), 0.0), lambda: proc.poll() is None and proc.kill())
-    tm.daemon = True
-    tm.start()
-    return tm
+def _vigia(proc, dur: float, nome: str = "leitura de rostos"):
+    """Encerra o ffmpeg de leitura se ele travar (driver de vídeo, arquivo corrompido): 120 s sem quadro novo
+    ou 20x a duração no total. Fica registrado no log (dados/app.log) quando encerra."""
+    return midia.Vigia([proc], parado=120.0, teto=120.0 + 20.0 * max(float(dur or 0.0), 0.0), nome=nome)
 
 
 def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int):
@@ -63,10 +60,11 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
             buf = proc.stdout.read(tam)
             if len(buf) < tam:
                 break
+            vigia.batida()
             yield i / fps, np.frombuffer(buf, np.uint8).reshape(altura, largura, 3)
             i += 1
     finally:
-        vigia.cancel()
+        vigia.parar()
         if proc.poll() is None:      # leitura interrompida no meio: não deixa o ffmpeg pendurado
             proc.kill()
         proc.wait()
@@ -104,18 +102,19 @@ def luma(caminho: str, inicio: float, fim: float, fps: float = 10.0) -> list:
         [midia.FFMPEG, "-v", "error", "-ss", f"{max(inicio, 0):.3f}", "-t", f"{max(fim - inicio, 0.05):.3f}"]
         + midia.HWACCEL + ["-i", caminho, "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    vigia = _vigia(proc, fim - inicio)
+    vigia = _vigia(proc, fim - inicio, "leitura de brilho")
     out, i = [], 0
     try:
         while True:
             buf = proc.stdout.read(w * h)
             if len(buf) < w * h:
                 break
+            vigia.batida()
             g = np.frombuffer(buf, np.uint8).astype(np.float32)
             out.append((i / fps, float(g.mean()), float(g.std()), float((g < 28).mean())))
             i += 1
     finally:
-        vigia.cancel()
+        vigia.parar()
         if proc.poll() is None:
             proc.kill()
         proc.wait()
@@ -300,11 +299,14 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
     trilhas = []        # [{caixa (em px do quadro de análise), idade, area_total, n}]
     motorista = None    # índice da trilha do motorista
     i = 0
+    # vigia de travamento: 120 s sem um quadro novo (ou 20x a duração no total) encerra leitor e escritor
+    vigia = midia.Vigia([leitor, escritor], parado=120.0, teto=120.0 + 20.0 * max(dur, 0.0), nome="desfoque")
     try:
         while True:
             buf = leitor.stdout.read(tam)
             if len(buf) < tam:
                 break
+            vigia.batida()
             q = np.frombuffer(buf, np.uint8).reshape(h, w, 3).copy()
             dets = _detectar(cv2.resize(q, (LARG_ANALISE, alt_an)))
             usados = set()
@@ -354,14 +356,22 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
                 q[y0:y1, x0:x1] = (borrado * mask + reg * (1 - mask)).astype(np.uint8)
             escritor.stdin.write(q.tobytes())
             i += 1
+    except OSError:      # o vigia encerrou o escritor no meio da escrita
+        if not vigia.motivo:
+            raise
     finally:
+        vigia.parar()
         leitor.stdout.close()
+        if leitor.poll() is None:
+            leitor.kill()
         leitor.wait()
         try:
             escritor.stdin.close()
         except OSError:
             pass
         escritor.wait()
+    if vigia.motivo:
+        raise RuntimeError(f"O desfoque dos passageiros travou ({vigia.motivo}) e foi interrompido.")
     if escritor.returncode != 0:
         raise RuntimeError("Falha ao gerar o trecho com desfoque.")
 

@@ -286,18 +286,28 @@ def ler_aparencia():
 
 @app.put("/api/aparencia")
 async def salvar_aparencia(request: Request):
-    ap = await request.json()
-    ap.get("identidade", {}).pop("avatar_url", None)
-    cfg = config.carregar()
+    try:
+        ap = await request.json()
+    except ValueError:
+        erro(400, "Os dados do estilo vieram estragados.")
+    if not isinstance(ap, dict):
+        erro(400, "Os dados do estilo vieram estragados.")
+    # bloco nulo ou de tipo errado ({"identidade": null}) volta ao padrão em vez de derrubar o servidor
+    ap = config._conforme_padrao(ap, config.APARENCIA)
+    ap["identidade"].pop("avatar_url", None)
+    cfg = config.carregar()                       # (já migra nome/@ antigos da aparência para Configurações)
     cfg["aparencia"] = config.mesclar(config.APARENCIA, ap)
     # campos antigos acompanham (usados na tela final e na descrição)
     cfg["cor_destaque"] = cfg["aparencia"]["legenda"]["cor_destaque"]
     cfg["marca_dagua"] = cfg["aparencia"]["marca_dagua"]["texto"]
+    # nome e @ moram em Configurações › Canal. Um cliente antigo que ainda mande o nome aqui só preenche
+    # Configurações se lá estiver vazio/provisório (nunca troca um nome real definido em Configurações)
     ident = cfg["aparencia"]["identidade"]
-    if ident.get("nome"):
-        cfg["nome_canal"] = ident["nome"]
-    if ident.get("arroba"):
-        cfg["arroba"] = ident["arroba"]
+    if not config.nome_provisorio(ident.get("nome")) and config.nome_provisorio(cfg.get("nome_canal")):
+        cfg["nome_canal"] = str(ident["nome"]).strip()
+    if not config.arroba_provisoria(ident.get("arroba")) and config.arroba_provisoria(cfg.get("arroba")):
+        cfg["arroba"] = str(ident["arroba"]).strip()
+    ident["nome"], ident["arroba"] = "", ""
     config.salvar(cfg)
     (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)   # refaz com o nome/@ novos
     return ler_aparencia()

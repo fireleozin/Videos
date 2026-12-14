@@ -875,6 +875,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     if not itens:
         raise RuntimeError("Nenhum corte aprovado para renderizar.")
     usar_tela = cfg.get("usar_tela_final", True) and not edicao
+    falhas = []          # (id, motivo) dos cortes que não saíram
     for i, c in enumerate(itens):
         nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
                 f"{(c.get('horario') or '').replace(':', 'h')}_{c['id']}_{rend.slug(c.get('titulo_gancho', ''))}".strip("_"))
@@ -890,7 +891,26 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         def prog(p, msg, i=i):
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
                    f"Vídeo {i + 1} de {len(itens)}: {msg}")
-        dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
+        try:
+            dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
+        except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
+            motivo = _motivo_falha(c, videos, e)
+            falhas.append((c["id"], motivo))
+            for arq in (saida, saida.with_suffix(".jpg"), saida.with_suffix(".srt")):   # versão velha: sai da pasta
+                try:
+                    arq.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            log(lote, f"Corte {c['id']} não foi gerado: {motivo} ({type(e).__name__}: {str(e)[-300:]})")
+            with config.trava(pasta(lote) / "plano.json"):   # falho nunca aparece como pronto
+                atual = ler(lote, "plano.json")
+                alvo = _item(atual, c["id"])
+                if alvo is not None:
+                    for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final"):
+                        alvo.pop(k, None)
+                    alvo["erro_render"] = motivo
+                    gravar(lote, "plano.json", atual)
+            continue
         saida = Path(c.pop("arquivo_gerado", str(saida)))
         c["arquivo"], c["duracao_final"] = str(saida), dur
         _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
@@ -922,11 +942,40 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                           "inicios_trechos"):
                     if k in c:
                         alvo[k] = c[k]
+                alvo.pop("erro_render", None)
                 gravar(lote, "plano.json", atual)
 
     _agenda(lote, cfg)
     shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
-    status(lote, "pronto", 1.0, f"{len(itens)} vídeo(s) pronto(s) em {prontos}")
+    ok = len(itens) - len(falhas)
+    if not falhas:
+        status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) em {prontos}")
+        return
+    detalhe = "; ".join(f"{cid}: {m}" for cid, m in falhas)
+    if ok == 0:          # o main() marca o lote com erro e mostra esta mensagem
+        raise RuntimeError(f"Nenhum vídeo foi gerado. {detalhe}"[:900])
+    status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) e {len(falhas)} com erro ({detalhe})"[:900])
+
+
+def _motivo_falha(c: dict, videos: dict, e: Exception) -> str:
+    """Mensagem curta, em português simples, de por que o corte não saiu (qual trecho e por quê)."""
+    for n, t in enumerate(c.get("trechos") or [], 1):
+        vid = t.get("video")
+        if vid not in videos or not Path(videos[vid]).exists():
+            return f"trecho {n} usa o vídeo {vid}, que não foi encontrado"
+        try:
+            ini, fim = float(t["inicio"]), float(t["fim"])
+            dur = midia.info(videos[vid]).duracao
+        except Exception:   # noqa: BLE001
+            return f"trecho {n} do {vid} não pôde ser lido (arquivo danificado ou tempos inválidos)"
+        if dur and ini >= dur - 0.05:
+            return f"trecho {n} do {vid} começa depois do fim do vídeo"
+        if min(fim, dur or fim) - ini < 0.3:
+            return f"trecho {n} do {vid} fica fora do vídeo ou tem só {max(min(fim, dur or fim) - ini, 0):.2f} s"
+    texto = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+    if "trava" in texto.lower() or "tempo esgotado" in texto.lower():
+        return texto
+    return f"erro na montagem do vídeo ({texto[:160]})"
 
 
 def _agenda(lote: str, cfg: dict) -> list:

@@ -223,21 +223,29 @@ def aparencia(cfg: dict) -> dict:
     return ap
 
 
+# Mesma regra da tela (web/src/components/PreviaCelular.tsx, ehProvisorio):
+#   nome vazio ou /^seu canal$/i (sem espaços nas pontas); @ vazio ou /^@?seucanal$/i
 def nome_provisorio(nome) -> bool:
     """Nome do canal ainda é o provisório do app ("SEU CANAL") ou está vazio."""
-    t = " ".join(str(nome or "").split()).casefold()
-    return not t or t == " ".join(str(PADRAO["nome_canal"]).split()).casefold()
+    t = str(nome or "").strip()
+    return not t or t.casefold() == "seu canal"
 
 
 def arroba_provisoria(arroba) -> bool:
-    t = str(arroba or "").strip().lstrip("@").casefold()
-    return not t or t == str(PADRAO["arroba"]).strip().lstrip("@").casefold()
+    """@ ainda é o provisório ("@seucanal", com ou sem o @) ou está vazio."""
+    t = str(arroba or "").strip()
+    return not t or t.casefold() in ("seucanal", "@seucanal")
+
+
+def identidade_provisoria(nome, arroba) -> bool:
+    """Igual ao ehProvisorio da tela: basta o nome OU o @ ser provisório/vazio."""
+    return nome_provisorio(nome) or arroba_provisoria(arroba)
 
 
 def _identidade_do_canal(ident: dict, cfg: dict) -> None:
     """Nome e @ vêm SEMPRE de Configurações › Canal (nome_canal/arroba). Os gravados dentro da aparência (Estilo
-    salvo na 1.2.2) só valem como reserva quando Configurações está vazio. Com o nome provisório ou vazio, a
-    identidade NÃO vai para o vídeo (mostrar = False), mesmo que tenha ficado ligada; @ provisório não é desenhado."""
+    salvo na 1.2.2) só valem como reserva quando Configurações está vazio/provisório (normalmente o carregar() já
+    migrou). Com nome OU @ provisório/vazio (a mesma regra da tela), a identidade NÃO vai para o vídeo."""
     def escolher(do_canal, da_aparencia, provisorio):
         do_canal, da_aparencia = str(do_canal or "").strip(), str(da_aparencia or "").strip()
         if not provisorio(do_canal) or provisorio(da_aparencia):
@@ -247,10 +255,8 @@ def _identidade_do_canal(ident: dict, cfg: dict) -> None:
     nome = escolher(cfg.get("nome_canal"), ident.get("nome"), nome_provisorio)
     arroba = escolher(cfg.get("arroba"), ident.get("arroba"), arroba_provisoria)
     ident["nome"], ident["arroba"] = nome, arroba
-    if nome_provisorio(nome):
+    if identidade_provisoria(nome, arroba):
         ident["mostrar"] = False
-    elif arroba_provisoria(arroba):
-        ident["arroba"] = ""
 
 
 def regras_do_canal(canal: str | None) -> Path:
@@ -268,7 +274,33 @@ def carregar() -> dict:
             cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
         except (json.JSONDecodeError, OSError):
             pass
+        if _migrar_identidade(cfg):
+            try:
+                salvar(cfg)
+            except OSError:
+                pass                      # tenta de novo na próxima leitura; a aparência já usa como reserva
     return cfg
+
+
+def _migrar_identidade(cfg: dict) -> bool:
+    """1.2.2 -> 1.3: quem salvou o Estilo com o nome/@ dentro da aparência e ficou com Configurações vazio ou com o
+    provisório passa a ter esse nome/@ em Configurações › Canal (o lugar único deles). Feito uma vez: depois de
+    copiar, o nome/@ saem da aparência (a tela nova já grava vazio ali). Devolve True se mudou algo."""
+    ap = cfg.get("aparencia")
+    ident = ap.get("identidade") if isinstance(ap, dict) else None
+    if not isinstance(ident, dict):
+        return False
+    mudou = False
+    for campo_cfg, campo_ap, provisorio in (("nome_canal", "nome", nome_provisorio),
+                                            ("arroba", "arroba", arroba_provisoria)):
+        antigo = str(ident.get(campo_ap) or "").strip()
+        if not antigo:
+            continue
+        if provisorio(cfg.get(campo_cfg)) and not provisorio(antigo):
+            cfg[campo_cfg] = antigo
+        ident[campo_ap] = ""                 # Configurações é a fonte daqui em diante
+        mudou = True
+    return mudou
 
 
 def gravar_atomico(caminho: Path, texto: str) -> None:

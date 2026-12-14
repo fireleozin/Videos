@@ -153,14 +153,17 @@ def _fim_com_respiro(palavras: list, a: float, b: float, db, dur_arq: float, vad
     if not ws:
         return None
     ult = ws[-1]
-    fim_fala = min(float(ult[1]), float(ult[0]) + max(0.6, 0.09 * len(str(ult[2])) + 0.2))
+    dur_arq = float(dur_arq) if dur_arq and dur_arq > 0 else float("inf")
+    # (o Whisper às vezes marca a última palavra passando do fim do arquivo)
+    fim_fala = min(float(ult[1]), float(ult[0]) + max(0.6, 0.09 * len(str(ult[2])) + 0.2), dur_arq)
     if b - fim_fala > 3.0:              # o trecho continua bem depois da fala (de propósito): não mexe
         return None
     prox = min((float(w[0]) for w in palavras if float(w[0]) > float(ult[0]) + 1e-3), default=None)
+    # teto de TODO retorno: nunca passa do arquivo (imagem e som com a mesma duração) nem entra na próxima fala
     limite = min(dur_arq, prox - 0.08 if prox is not None else dur_arq)
     lo, hi = fim_fala + RESPIRO_MIN, min(fim_fala + RESPIRO_MAX, limite)
-    if hi <= lo:                        # a próxima fala vem colada: termina logo antes dela
-        return round(max(min(limite, dur_arq), fim_fala + 0.05), 3)
+    if hi <= lo:                        # a próxima fala vem colada (ou o arquivo acaba): termina no limite
+        return round(limite, 3)
     if db is None or not len(db):
         return round(min(fim_fala + 0.6, hi), 3)
     P = pausas.PASSO
@@ -475,23 +478,38 @@ def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: f
     return out or [(x, y, False, True) for x, y in rel]
 
 
+PARADO_MAX = 120.0        # ffmpeg sem avançar (-progress) por esse tanto: travou
+
+
 def _tempo_limite(dur: float) -> float:
-    """Tempo máximo de um ffmpeg de montagem: 90 s + 5x a duração do vídeo (4K no processador, PC lento)."""
-    return 90.0 + 5.0 * max(float(dur or 0.0), 0.0)
+    """Teto absoluto (bem folgado) de um ffmpeg de montagem: 120 s + 20x a duração do vídeo. Quem pega o
+    travamento de verdade é o vigia de progresso (PARADO_MAX sem o tempo processado andar)."""
+    return 120.0 + 20.0 * max(float(dur or 0.0), 0.0)
 
 
 def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> None:
-    """Roda o ffmpeg; se falhar ou travar (tempo esgotado, ex.: driver AMF), tenta de novo tudo no processador
-    (sem placa de vídeo e com libx264)."""
+    """Roda o ffmpeg; se falhar ou travar (ex.: driver AMF), tenta de novo tudo no processador (sem decodificar
+    na placa e com libx264). Se travar num comando que já era esse, falha com mensagem clara (repetir não ajuda)."""
     limite = _tempo_limite(dur) if dur else None
     try:
-        midia.rodar(args, cwd=str(pasta), timeout=limite)
+        midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX)
+        return
+    except midia.Travou as e:
+        travou = e
     except RuntimeError:
-        args = _sem_hwaccel(args)
-        if enc not in ("libx264", "previa", "intermediario"):
-            i0, i1 = args.index("-c:v"), args.index("-pix_fmt")
-            args[i0:i1] = midia.args_encoder("libx264")
-        midia.rodar(args, cwd=str(pasta), timeout=limite * 2 if limite else None)
+        travou = None
+    novo = _sem_hwaccel(args)
+    if enc not in ("libx264", "previa", "intermediario"):
+        i0, i1 = novo.index("-c:v"), novo.index("-pix_fmt")
+        novo[i0:i1] = midia.args_encoder("libx264")
+    if travou is not None and novo == list(args):
+        raise RuntimeError("A montagem do vídeo travou (o FFmpeg parou de avançar) e foi interrompida. "
+                           "Feche outros programas pesados e tente de novo; se repetir, reinicie o PC.") from travou
+    try:
+        midia.rodar(novo, cwd=str(pasta), timeout=limite, parado=PARADO_MAX)
+    except midia.Travou as e:
+        raise RuntimeError("A montagem do vídeo travou duas vezes (com a placa de vídeo e só no processador) e foi "
+                           "interrompida. Tente de novo com menos programas abertos.") from e
 
 
 def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
@@ -686,6 +704,22 @@ def _rostos_finais(info: dict, amostras: list, tr: float, ow: int, oh: int) -> l
             else:
                 out.append((cx, cy, 0.625 * tam * ow / oh))
     return out
+
+
+def _inicios_planos(info_trechos: list) -> list:
+    """Tempos (no vídeo final) em que o plano muda: começo de cada cena e de cada pedaço entre cortes secos
+    (o zoom alterna) ou troca de enquadramento (rosto <-> cinema). A legenda fica numa altura só por plano."""
+    out = []
+    for info in info_trechos:
+        out.append(float(info["offset"]))
+        for p in info.get("pedacos", []):
+            try:
+                r = pausas.mapear(p[0], info["ints"])
+                if r is not None:
+                    out.append(float(info["offset"]) + r)
+            except Exception:   # noqa: BLE001
+                continue
+    return sorted(set(round(t, 3) for t in out))
 
 
 def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -> list:
@@ -1151,6 +1185,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        mostrar_legendas=corte.get("legendas", True),
                                        fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
                                        outras_vozes=outras_final, rostos_tempo=_rostos_no_tempo(info_trechos, ow, oh),
+                                       planos=_inicios_planos(info_trechos),
                                        comentarios=_comentarios_com_rostos(corte, info_trechos, inicios, total, popups,
                                                                            ow, oh, ap)
                                        if memes.get("comentarios", True) else []) or []
@@ -1169,7 +1204,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if usar_tela:
         tela, sobrepor = telafinal.caminho_tela_final(cfg)
         D, F, T = DUR_TELA_FINAL, FADE_TELA_FINAL, total
-        filtros.append(f"[vleg]fps={fps},tpad=stop_mode=clone:stop_duration={D},settb=1/{fps},split[vx][vy]")
+        # +2 quadros de sobra e corte exato no fim: imagem e som com a mesma duração (T + D)
+        filtros.append(f"[vleg]fps={fps},tpad=stop_mode=clone:stop_duration={D + 2 / fps:.4f},settb=1/{fps},split[vx][vy]")
         if sobrepor:   # último quadro desfocado + elementos por cima
             filtros.append(f"[vy]trim=start={T:.3f},setpts=PTS-STARTPTS,scale={ow // 4}:{oh // 4},gblur=sigma=8,"
                            f"scale={ow}:{oh},eq=brightness=-0.25:saturation=1.1[vyb]")
@@ -1191,7 +1227,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                        f"afade=t=in:st={max(T - 0.2, 0):.3f}:d=0.4[ambiente]")
         filtros.append("[afim][ambiente]amix=inputs=2:normalize=0:duration=first[aout]")
         final_total = T + D
-        vmap, amap = "[vout]", "[aout]"
+        filtros.append(f"[vout]trim=duration={T + D:.4f},setpts=PTS-STARTPTS[vfim]")
+        vmap, amap = "[vfim]", "[aout]"
     else:
         # final sem "clique": o áudio some suave nos últimos 0,2 s (o corte termina numa pausa depois da última
         # palavra/risada; a fade é repetida no fim de tudo, depois da música e da limpeza de voz)
