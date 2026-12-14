@@ -880,12 +880,21 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
                 f"{(c.get('horario') or '').replace(':', 'h')}_{c['id']}_{rend.slug(c.get('titulo_gancho', ''))}".strip("_"))
         saida = prontos / f"{nome}.mp4"
-        for velho in list(prontos.glob(f"*_{c['id']}_*.mp4")) + list(prontos.glob(f"*_{c['id']}.mp4")):
-            if velho != saida:      # versão anterior deste corte (título ou horário mudou)
-                for arq in (velho, velho.with_suffix(".jpg"), velho.with_suffix(".srt")):
+        # versão anterior DESTE corte (título ou horário mudou): exatamente o arquivo gravado no plano, nunca por
+        # glob (o nome sem horário não tem "_" antes do id e, no Windows, o glob ignora maiúsculas e pegaria outro corte)
+        anterior = str(c.get("arquivo") or "").strip()
+        if anterior:
+            velho = Path(anterior)
+            try:
+                dentro = velho.resolve().parent == prontos.resolve()
+            except OSError:
+                dentro = False
+            if dentro and velho.suffix.lower() == ".mp4" and velho.resolve() != saida.resolve():
+                for arq in (velho, velho.with_suffix(".jpg"), velho.with_suffix(".srt"),
+                            velho.with_name(f"{velho.stem}_miniatura.jpg")):
                     try:
                         arq.unlink(missing_ok=True)
-                    except OSError:   # aberto no player: fica, e é apagado numa próxima vez
+                    except OSError:   # aberto no player: fica (o plano passa a apontar para o novo)
                         pass
 
         def prog(p, msg, i=i):
