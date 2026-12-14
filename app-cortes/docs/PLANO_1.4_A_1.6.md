@@ -1,0 +1,85 @@
+# Plano completo pós-brainstorm (versões 1.4.0 → 1.6.0)
+
+Regras: funções valem para TODOS os canais (só conteúdo é por canal); só ferramentas grátis; arquivos de terceiros
+baixados no PC (D:), nunca no GitHub; checagem de segurança em todo download; IA paga é opcional; cada entrega passa
+por críticos (funções/robustez Windows, interface, qualidade de vídeo) com 90+ e pelo agente de premissas.
+
+## 1.4.0 — Inteligência dos cortes e da edição (em construção)
+Seleção (sem IA e com Claude):
+- A1 Início forte: nota de gancho 0–3 s; puxar o início para a frase-gancho até 5 s antes; não abrir em quadro sem rosto.
+- A2 Tirar repetições (retakes) e "é…" longos de dentro do corte; manter o "mano"/voz; cold open sugerido (desligado).
+- A3 Filtro de lixo e privacidade: voz de GPS/app, despedidas, oração fora; palavras duvidosas do Whisper escondidas
+     da legenda; endereço/nome de passageiro com bipe.
+- A4 Variedade entre os 5 (no máximo 1 "fechamento do dia" por lote; mistura de pilares).
+- A5 Usar sinais já calculados (risada, tom de voz, reação, energia); corrigir fim pendurado em "…".
+- A6 Longos com 65–90 s (não "o máximo possível").
+- A7 Arco do dia entre arquivos (meta → meio → fechamento) com selos de horário.
+- A8 Claude: citação literal obrigatória e conferida (antialucinação); nota do revisor entra na força; repor longo
+     rejeitado com reserva.
+- A9 Nomes escritos certo (hotwords por canal: Comfort, Black, 99, Mercedes…).
+- A10 Registrar as decisões dela (aprovou/descartou/editou/postou) para calibrar depois.
+Edição/render:
+- B1 Enquadramento decidido por cena (legenda para de pular; 2 rostos = tela dividida com legenda na emenda).
+- B2 Zoom no pico da voz; zoom dos cortes de pausa só em começo de frase.
+- B3 Vídeo HDR/10 bits do celular convertido (cores certas; AMF aceita).
+- B4 Bipe/ocultação na legenda e no áudio (consome A3).
+- B5 Selos de horário (A7) e selo da série por canal ("DIA N · META 30K" ou "EP N"), desligado por padrão.
+- B6 Memes automáticos da biblioteca (no máximo 1 por corte, só em pausa), liga/desliga por corte.
+- B7 Comentários automáticos sem IA (moldes por gatilho), liga/desliga por corte.
+- B8 Cold open (se ligado no corte).
+- B9 Volume padronizado −14 LUFS; PC não dorme durante o lote.
+Interface (a fazer na 1.4.0):
+- C1 Revisão: ver e ligar/desligar por corte memes automáticos, comentário automático, cold open; ver o que foi
+     podado (retakes) e desfazer; ver o que foi escondido/bipado.
+- C2 Configurar a série do canal (texto, valores, ligado) e o faturamento do dia (para o selo da meta).
+- C3 Explicações didáticas (o que cada coisa faz, com exemplo visual) e "o que mudou" depois de atualizar.
+
+## 1.5.0 — Música, ritmo e efeitos prontos
+- D1 Música do YouTube dentro do app: buscar pelo nome, ouvir trecho, baixar só o áudio para o D:, usar no corte com
+     a voz por cima (ducking); aviso de risco de strike na tela (todos os canais).
+- D2 Pasta de músicas livres (Biblioteca de Áudio do YouTube, Pixabay) como alternativa sem risco.
+- D3 Música no ritmo da batida: detectar batidas e encaixar cortes de cena, pop-ups e zoom.
+- D4 "Efeitos prontos": lista curada (Mixkit, Pixabay, Pexels, Freesound CC0/CC-BY com crédito, Coverr) baixada no PC
+     com checagem de segurança (só mídia, domínio oficial, tipo real, ffprobe, hash); importar pack próprio da usuária
+     (mesma checagem); escolher onde entra e prévia.
+- D5 Animações próprias do app (sem licença de terceiros): contador de R$ subindo, seta, círculo, "curte e segue",
+     sininho, moldura REC.
+- D6 Extração de áudio (MP3 do vídeo) e/ou separar a voz do rádio do carro (Demucs, opcional, pesado) — depende da
+     resposta dela.
+- D7 Legendas modernas: 1–2 estilos novos a partir de vídeos de referência dela.
+
+## 1.6.0 — Editor e revisão fina
+- E1 Arrastar início e fim do corte com margem de ±15 s, legenda acompanha, "voltar ao original".
+- E2 Editor de efeitos com linha do tempo (velocidade, replay, congelar, zoom de impacto, tremor, transições, efeitos
+     prontos), não destrutivo.
+- E3 Zonas cobertas por plataforma (TikTok/Reels/Shorts) na prévia, com aviso se a legenda/selo cai sob os botões.
+- E4 Vista da GoPro por quadros de referência (estrada/interior) para enquadrar sem rosto.
+
+## Depois (com dados)
+- F1 Aprender com o resultado dos posts (views/retenção) — quando houver ~50 posts.
+- F2 IA local grátis na RX 6600 (llama.cpp Vulkan, 8–9B) como juiz dos melhores candidatos — só se ganhar no gabarito A10.
+- F3 Embeddings locais (fronteiras/diversidade).
+- F4 Amostragem para vídeos muito longos (horas de GoPro).
+- F5 B-roll automático da própria GoPro cobrindo monólogos.
+- F6 Edição completa com estrutura de história (meta → corridas → perrengue → fechamento → reflexão).
+- F7 Capa/thumbnail automática (quadro de expressão forte).
+- F8 Balanço de cor/exposição entre GoPro e celular, dia e noite.
+- F9 Pendentes anteriores: barra da meta na Hoje, marcar momento na hora (HiLight/voz), modo noite, proteção da conta
+     do motorista, afiliados/indicação, pacote do canal entre PCs, botão "pedir ajuda", calendário, etc.
+
+## G — Faltas achadas na 2ª mensagem do concorrente (conferidas no nosso código)
+- G1 "Meus trechos": marcar trechos à mão (sem IA) num vídeo e criar um corte, inclusive juntando até 5 vídeos
+     (hoje só dá para ajustar cortes sugeridos; não há criar corte manual). Ótimo para novelinhas.
+- G2 Logo própria em PNG com tamanho e posição (hoje a marca d'água é só texto; continua desligada por padrão).
+- G3 Galeria (Meus cortes): seleção múltipla e "exportar" os prontos para uma pasta/pen drive (hoje é um por um).
+- G4 Testes automatizados DENTRO do repositório (hoje os testes ficam só no rascunho) + rodar no GitHub Actions a
+     cada versão (bateria fixa).
+- G5 Atualização com assinatura criptográfica (Ed25519) do pacote da versão, verificada pelo atualizador.
+- G6 "Copiar diagnóstico" e "Relatar problema" na barra lateral (era F9 "pedir ajuda"; subir para 1.4.x).
+- G7 Previsão de tempo aprendida com as últimas execuções no PC.
+- G8 "Mostrar mais sugestões": até ~15 candidatos com nota e justificativa (hoje 5 + 2 reservas).
+- G9 Análise sob demanda para links longos (ler só o áudio, baixar só os cortes escolhidos) — útil para vídeos
+     longos do YouTube e a fase de lives.
+- G10 Escolha do modelo de IA local conforme a placa, com aviso se não cabe (junto do F2).
+- G11 Modos Webcam + Conteúdo e React (fase futura de lives de streamers).
+- G12 Interface em inglês (só se o app for vendido).
