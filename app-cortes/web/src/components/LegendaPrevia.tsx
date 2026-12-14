@@ -54,7 +54,7 @@ function Conteudo({ estilo, l, k, t, amostra }: { estilo: string; l: AparenciaLe
       return (
         <span className="flex flex-col items-start">
           {!amostra && <span style={peq}>EU NUNCA TINHA</span>}
-          {amostra && <span style={peq}>{t.antes}</span>}
+          {amostra && <span style={{ ...peq, fontSize: fs * 1.1 }}>{t.antes}</span>}
           <span style={{ ...peq, fontSize: fs * (amostra ? 1.9 : 3), color: AMARELO, lineHeight: 0.95, ...contorno(7) }}>{amostra ? t.ativa : 'VISTO'}</span>
           {!amostra && <span style={peq}>{t.resto}</span>}
         </span>
@@ -113,13 +113,15 @@ function Conteudo({ estilo, l, k, t, amostra }: { estilo: string; l: AparenciaLe
   }
   const ativa: React.CSSProperties =
     estilo === 'caixa' ? { background: 'rgba(0,0,0,.62)', color: l.cor_destaque, padding: `${4 * k}px ${14 * k}px`, borderRadius: 12 * k, WebkitTextStroke: 0 }
-      : estilo === 'karaoke' ? { backgroundImage: `linear-gradient(90deg, ${l.cor_destaque} 55%, ${l.cor} 55%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text', color: 'transparent' }
-        : estilo === 'pulo' ? { color: l.cor_destaque, display: 'inline-block', transform: 'scale(1.12)' }
+      // karaokê: a palavra "enchendo" de cor (o contorno some nela, senão a cor vazada fica borrada)
+      : estilo === 'karaoke' ? { backgroundImage: `linear-gradient(90deg, ${l.cor_destaque} 55%, ${l.cor} 55%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text',
+          color: 'transparent', WebkitTextStroke: 0, filter: `drop-shadow(0 ${2 * k}px ${2 * k}px rgba(0,0,0,.9))` }
+        : estilo === 'pulo' ? { color: l.cor_destaque, display: 'inline-block', transform: 'scale(1.12)', marginLeft: '0.12em' }
           : { color: l.cor_destaque }
   const antes: React.CSSProperties = estilo === 'karaoke' ? { color: l.cor_destaque } : estilo === 'caixa' ? { background: 'rgba(0,0,0,.62)', padding: `${4 * k}px ${14 * k}px`, borderRadius: 12 * k, WebkitTextStroke: 0 } : {}
   return (
     <span style={base}>
-      <span style={antes}>{t.antes}</span>{estilo === 'caixa' ? ' ' : ' '}<span style={ativa}>{t.ativa}</span>{esp(t.depois)}
+      <span style={antes}>{t.antes}</span> <span style={ativa}>{t.ativa}</span>{esp(t.depois)}
     </span>
   )
 }
