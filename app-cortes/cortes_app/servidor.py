@@ -1435,6 +1435,12 @@ def preparar_inicio():
         referencias.retomar_fila()
     except Exception:
         pass
+    try:                                    # sobras de envios/exportações/gravações interrompidas (> 1 h)
+        from . import memes
+        memes.limpar_sobras()
+        transcrever.limpar_travas()
+    except Exception:
+        pass
     for t, alvo in ((60, _limpeza_periodica), (20, _atualizar_baixador_diario)):
         tm = threading.Timer(t, lambda a=alvo: threading.Thread(target=a, daemon=True).start())
         tm.daemon = True

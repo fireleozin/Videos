@@ -4,6 +4,7 @@ Vertical (cortes): legenda grande palavra a palavra, a palavra falada muda de co
 para a linha não "dançar"). Horizontal (edição completa): legenda comum de frase, discreta, em 2 linhas.
 """
 import re
+import unicodedata
 from functools import lru_cache
 
 from PIL import ImageFont
@@ -236,8 +237,19 @@ def esticar(palavra: str, duracao: float) -> str:
     extra = max(2, min(4, round((duracao - esperado) / 0.2), 13 - len(nucleo)))   # cabe na tela (lateral do TikTok)
     if extra < 2:
         return palavra
-    letra = nucleo[tonica].lower() if not nucleo.isupper() else nucleo[tonica]
+    # ditongo nasal ("ão", "ãe", "õe"): quem estica é a 2ª vogal ("NÃOOOO!", nunca "NÃÃÃÃO!")
+    if low[tonica] in "ãõ" and tonica + 1 < len(low) and low[tonica + 1] in "oe":
+        tonica += 1
+        extra = max(2, extra - 1)
+    elif low[tonica] in "áéíóúâêôàãõ":   # repete sem acento: "PÔOOO!", "JÁAAA!" (acento repetido fica estranho)
+        extra = max(2, extra - 1)
+    letra = _sem_acento(nucleo[tonica])
+    letra = letra.upper() if nucleo.isupper() else letra.lower()
     return pre + nucleo[:tonica + 1] + letra * extra + nucleo[tonica + 1:] + pos
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(c for c in unicodedata.normalize("NFD", texto) if not unicodedata.combining(c))
 
 
 # palavras que merecem cor na legenda "Ênfase" (além de números, valores e exclamações)
@@ -248,14 +260,30 @@ _FORTES = {"nunca", "nada", "tudo", "muito", "absurdo", "absurda", "louco", "lou
            "brabo", "bizarro", "zero", "dobro", "metade", "sozinho", "primeira", "ultima", "última"}
 
 
+# muletas: com "!" no fim continuam sem destaque ("MANO!", "NÉ!", "PÔ!"): o grito é da frase, não da palavra
+_MULETAS = {"mano", "vei", "veio", "ne", "cara", "tipo", "ai", "e", "po", "mds", "nossa", "pow", "uai", "oxe"}
+
+
 def _marcar_enfase(pal: list) -> None:
-    """Marca em cada palavra se ela é "forte": número/valor, exclamação, palavra esticada ou da lista acima.
-    No máximo uma por bloco de 3 palavras, para o destaque continuar especial."""
+    """Marca em cada palavra o quanto ela é "forte" (wd["enfase"]: 0 a 3), para o estilo Ênfase colorir só a
+    mais forte do bloco: 3 = número/valor ("R$ 300", "143"), 2 = palavra da lista acima, 1 = exclamação ou
+    palavra esticada ("Chaaaama!"), 0 = comum. Muleta ("mano", "né", "pô"...) com "!" não conta."""
     for wd in pal:
         raw = str(wd["raw"])
         nucleo = re.sub(r"[^\wÀ-ú$]", "", raw).lower()
-        wd["enfase"] = bool(re.search(r"\d|R\$", raw) or raw.rstrip().endswith("!") or nucleo in _FORTES
-                            or re.search(r"([aeiouáéíóú])\1\1", nucleo))
+        # "MAAANO!" e "PÔOOO!" (esticadas) também são muleta: tira acento e letra repetida antes de comparar
+        base = re.sub(r"(.)\1+", r"\1", _sem_acento(nucleo))
+        if re.search(r"\d|R\$", raw):
+            nivel = 3
+        elif nucleo in _FORTES:
+            nivel = 2
+        elif base in _MULETAS:
+            nivel = 0
+        elif raw.rstrip().endswith("!") or re.search(r"([aeiouáéíóú])\1\1", nucleo):
+            nivel = 1
+        else:
+            nivel = 0
+        wd["enfase"] = nivel
 
 
 def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False) -> list:
@@ -392,31 +420,28 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ev.append(f"Dialogue: 1,{_ts(ini)},{_ts(fim)},Frase,,0,0,0,,{_duas_linhas(texto)}")
         ocupado.append((H - 70 - 2.6 * tam_leg, H, 0.0, fim_legendas))
 
+    # comentários na tela (narrador reagindo: "Abriu a porta do motorista?"): entram ANTES dos pop-ups e ficam
+    # no "ocupado", para o pop-up nunca cair em cima deles
+    tit_ate = ocupado[0][3] if titulo and tit.get("mostrar", True) and ocupado else 0.0
+    for c in comentarios or []:
+        try:
+            tm, texto = float(c[0]), str(c[1])
+            rostos_c = list(c[2]) if len(c) > 2 and c[2] else []
+        except (TypeError, ValueError, IndexError):
+            continue
+        ev += _comentario(tm, texto, rostos_c, W, H, tam_leg, ocupado, fim_legendas)
+
     usados = []
     if popups:
         if vertical:   # selo/identidade do canal (desenhado pelo renderizar) fica em 76,5% da altura
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
-        tit_ate = ocupado[0][3] if titulo and tit.get("mostrar", True) and ocupado else 0.0
+        estilo_pop = (ap.get("memes") or {}).get("estilo_popup", "classico")
         for p in sorted(popups, key=lambda p: p["t"]):
             # nada de pop-up com o gancho na tela, nem passando para a tela final
-            if p["t"] < tit_ate or p["t"] + DUR_POPUP > fim_legendas:
+            if p["t"] < tit_ate or p["t"] + dur_popup(estilo_pop) > fim_legendas:
                 continue
-            ev += _popup(p, W, H, tam_pop, ocupado, (ap.get("memes") or {}).get("estilo_popup", "classico"))
+            ev += _popup(p, W, H, tam_pop, ocupado, estilo_pop)
             usados.append((p["t"], p["texto"]))
-
-    # comentários na tela (narrador reagindo: "Abriu a porta do motorista?"): amarelo com contorno, no meio da tela
-    for tm, texto in comentarios or []:
-        if tm + 2.2 > fim_legendas:
-            continue
-        t1 = tm + 2.2
-        y_c = H * (0.54 if vertical else 0.30)     # entre o rosto e a legenda
-        fs = 82 if vertical else 56
-        larg_max = W * 0.84
-        linhas = _quebrar_titulo(texto, fs, larg_max) if vertical else [texto]
-        conteudo = "\\N".join(_esc(l) for l in linhas)
-        anim = "\\fscx70\\fscy70\\t(0,130,\\fscx106\\fscy106)\\t(130,220,\\fscx100\\fscy100)\\fad(0,180)"
-        ev.append(f"Dialogue: 8,{_ts(tm)},{_ts(t1)},Pop,,0,0,0,,{{\\an5\\pos({W / 2:.0f},{y_c:.0f})\\fs{fs}"
-                  f"\\c&H{_cor_tag('#FFE14D')}&\\bord{max(4, fs // 12)}\\3c&H000000&\\shad3\\4c&H000000&{anim}}}{conteudo}")
 
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(ev) + "\n")
@@ -429,15 +454,25 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
     padrao  - a palavra falada muda de cor (a linha não "dança")
     caixa   - caixa arredondada colorida atrás da palavra falada (estilo Submagic)
     karaoke - a cor "enche" a palavra da esquerda para a direita no tempo da fala
-    pulo    - a palavra falada muda de cor e cresce 110% -> 100% (estilo CapCut)"""
+    pulo    - a palavra falada muda de cor e cresce 110% -> 100% (estilo CapCut)
+    enfase  - tudo branco; só a palavra mais forte do bloco fica colorida
+    Cor por quem fala: CADA palavra dita por outra voz (passageira) fica rosa, com contorno escuro garantido;
+    o destaque dela (palavra falada / palavra forte) é um rosa claro e saturado, nunca o amarelo do motorista."""
     ev = []
     f = _fonte_pil(tam)
     esp = 1   # Spacing do estilo Leg
     larg_esp = _largura(f, " ", esp)
     texto_caixa = "111111" if _claro(destaque_hex) else "FFFFFF"
+    bord_rosa = f"\\3c&H000000&\\bord{max(contorno, 6)}"     # rosa sem contorno some no escuro do carro
+
+    def cor(x_):           # cor normal da palavra (sem destaque)
+        return f"\\c&H{COR_OUTRA_VOZ}&{bord_rosa}" if x_.get("outra") else f"\\c&H{branco}&\\bord{contorno}"
+
+    def cor_dest(x_):      # cor da palavra em destaque
+        return (f"\\c&H{COR_OUTRA_DESTAQUE}&{bord_rosa}" if x_.get("outra")
+                else f"\\c&H{destaque}&\\bord{contorno}")
+
     for bi, bl in enumerate(blocos):
-        # bloco dito por outra voz (passageira) fica rosa; a palavra ativa continua na cor de destaque
-        base = COR_OUTRA_VOZ if sum(1 for x_ in bl if x_.get("outra")) * 2 > len(bl) else branco
         prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
         fim_bloco = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
         if estilo == "karaoke":
@@ -447,7 +482,12 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
                 gap = int(round((wd["t"] - t0) * 100))
                 if gap > 0:
                     partes.append(f"{{\\k{gap}}}")
-                partes.append(f"{{\\kf{max(int(round((fim_w - wd['t']) * 100)), 1)}}}{wd['w']} ")
+                # \2c = antes de encher (cor normal), \1c = depois (destaque), por palavra
+                if wd.get("outra"):
+                    tags = f"\\2c&H{COR_OUTRA_VOZ}&\\1c&H{COR_OUTRA_DESTAQUE}&{bord_rosa}"
+                else:
+                    tags = f"\\2c&H{branco}&\\1c&H{destaque}&\\bord{contorno}"
+                partes.append(f"{{{tags}\\kf{max(int(round((fim_w - wd['t']) * 100)), 1)}}}{wd['w']} ")
                 t0 = max(fim_w, wd["t"])
             if fim_bloco > bl[0]["t"]:
                 ev.append(f"Dialogue: 1,{_ts(bl[0]['t'])},{_ts(fim_bloco)},Kar,,0,0,0,,{{\\an5\\pos({W // 2},{y})"
@@ -460,6 +500,9 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
         for lw in larguras:
             centros.append(x + lw / 2)
             x += lw + larg_esp
+        # Ênfase: a palavra mais forte do bloco (número > palavra forte > exclamação); empate: a primeira
+        niveis = [int(x_.get("enfase") or 0) for x_ in bl]
+        forte = max(range(len(bl)), key=lambda j: (niveis[j], -j)) if any(niveis) else None
         for k, wd in enumerate(bl):
             fim_w = bl[k + 1]["t"] if k + 1 < len(bl) else fim_bloco
             if fim_w <= wd["t"]:
@@ -467,35 +510,103 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y: int, tam: int, conto
             ini, fim = _ts(wd["t"]), _ts(fim_w)
             dur_ms = int((fim_w - wd["t"]) * 1000)
             pop = "\\fscx90\\fscy90\\t(0,90,\\fscx100\\fscy100)" if k == 0 else ""
+            cab = f"{{\\an5\\pos({W // 2},{y}){pop}}}"
             if estilo == "pulo":
                 # linha com a palavra ativa invisível no lugar dela + a palavra ativa por cima, crescendo
-                partes = [f"{{\\alpha&HFF&}}{x_['w']}{{\\alpha&H00&}}" if j == k else x_["w"] for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
-                ev.append(f"Dialogue: 2,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})\\c&H{destaque}&"
+                partes = [f"{{{cor(x_)}\\alpha&HFF&}}{x_['w']}{{\\alpha&H00&}}" if j == k else f"{{{cor(x_)}}}{x_['w']}"
+                          for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{cab}{' '.join(partes)}")
+                ev.append(f"Dialogue: 2,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y}){cor_dest(wd)}"
                           f"\\fscx110\\fscy110\\t(0,{max(min(120, dur_ms), 1)},\\fscx100\\fscy100)}}{wd['w']}")
             elif estilo == "caixa":
                 pad_x, pad_y = tam * 0.2, tam * 0.12
                 bw, bh = larguras[k] + 2 * pad_x, tam * 0.62 + 2 * pad_y
+                cor_caixa = COR_OUTRA_VOZ if wd.get("outra") else destaque
                 ev.append(f"Dialogue: 0,{ini},{fim},Caixa,,0,0,0,,{{\\an5\\pos({centros[k]:.0f},{y})"
-                          f"\\c&H{destaque}&\\bord0\\shad0\\fscx92\\fscy92\\t(0,{max(min(80, dur_ms), 1)},"
+                          f"\\c&H{cor_caixa}&\\bord0\\shad0\\fscx92\\fscy92\\t(0,{max(min(80, dur_ms), 1)},"
                           f"\\fscx100\\fscy100)\\p1}}{_ret_arredondado(0, 0, bw, bh, tam * 0.2)}")
-                partes = [f"{{\\c&H{texto_caixa}&\\bord0\\shad0}}{x_['w']}{{\\c&H{base}&\\bord{contorno}\\shad5}}"
-                          if j == k else x_["w"] for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
+                partes = [f"{{\\c&H{'FFFFFF' if wd.get('outra') else texto_caixa}&\\bord0\\shad0}}{x_['w']}"
+                          f"{{\\shad5}}" if j == k else f"{{{cor(x_)}}}{x_['w']}" for j, x_ in enumerate(bl)]
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{cab}{' '.join(partes)}")
             elif estilo == "enfase":   # tudo branco; só a palavra forte do bloco fica colorida (e cresce ao ser dita)
-                forte = next((j for j, x_ in enumerate(bl) if x_.get("enfase")), None)
                 partes = []
                 for j, x_ in enumerate(bl):
                     if j == forte:
-                        cresce = "\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)" if j == k else ""
-                        partes.append(f"{{\\c&H{destaque}&{cresce}}}{x_['w']}{{\\c&H{base}&\\fscx100\\fscy100}}")
+                        if j == k:     # cresce ao ser dita e volta à escala da linha (sem matar o "pulinho")
+                            volta = pop or "\\fscx100\\fscy100"
+                            partes.append(f"{{{cor_dest(x_)}\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)}}"
+                                          f"{x_['w']}{{{volta}}}")
+                        else:
+                            partes.append(f"{{{cor_dest(x_)}}}{x_['w']}")
                     else:
-                        partes.append(x_["w"])
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
+                        partes.append(f"{{{cor(x_)}}}{x_['w']}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{cab}{' '.join(partes)}")
             else:   # padrao
-                partes = [f"{{\\c&H{destaque}&}}{x_['w']}{{\\c&H{base}&}}" if j == k else x_["w"]
+                partes = [f"{{{cor_dest(x_)}}}{x_['w']}" if j == k else f"{{{cor(x_)}}}{x_['w']}"
                           for j, x_ in enumerate(bl)]
-                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{{\\an5\\pos({W // 2},{y}){pop}\\c&H{base}&}}{' '.join(partes)}")
+                ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{cab}{' '.join(partes)}")
+    return ev
+
+
+def duracao_comentario(texto: str) -> float:
+    """Tempo de leitura do comentário na tela: 0,35 s + 65 ms por letra, nunca menos de 1,8 s."""
+    return max(1.8, 0.35 + 0.065 * len(texto))
+
+
+def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: int, ocupado: list,
+                fim_legendas: float) -> list:
+    """Comentário do narrador: texto branco numa caixa escura translúcida de cantos arredondados (a mesma
+    linguagem do pop-up "card"; sem emoji, que o libass não desenha). Fica entre o rosto e a legenda; se não
+    couber ali com folga do rosto, vai para cima da cabeça ou outro lugar livre. Registra a caixa no ocupado."""
+    texto = re.sub(r"[^\w\sÀ-ú.,!?…:;'\"()$%/+-]", "", texto).strip()     # tira emoji/símbolo (vira "tofu")
+    if not texto:
+        return []
+    dur = duracao_comentario(texto)
+    t1 = tm + dur
+    if t1 > fim_legendas:
+        return []
+    vertical = H > W
+    fs = 60 if vertical else 44
+    larg_max = W * (0.74 if vertical else 0.5)
+    linhas = _quebrar_titulo(texto, fs, larg_max)[:3] if vertical else [texto]
+    if not linhas:
+        return []
+    f = _fonte_pil(fs, "Inter-Bold.otf")
+    pad_x, pad_y = fs * 0.55, fs * 0.38
+    alt_linha = fs * 1.16
+    bw = max(_largura(f, l) for l in linhas) + 2 * pad_x
+    bh = alt_linha * len(linhas) + 2 * pad_y
+    folga = 1.2 * tam_leg                     # distância mínima do rosto (testa até a boca)
+    zonas = [(x0 - folga * 0.5, x1 + folga * 0.5, y0 - folga, y1 + folga) for x0, x1, y0, y1 in zonas_rosto(rostos, W, H)]
+
+    def conflitos(cx, cy):
+        x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
+        n = 0
+        for a, b, ta, tb in ocupado:
+            if ta < t1 and tm < tb and y0 < b + 16 and a - 16 < y1:
+                n += 10                           # gancho, legenda, pop-up: nunca por cima
+        for zx0, zx1, zy0, zy1 in zonas:
+            if x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1:
+                n += 1
+        return n
+
+    if vertical:   # entre o rosto e a legenda primeiro; depois acima da cabeça (nunca na faixa das abas, ~230 px)
+        ys = [0.56, 0.52, 0.60, 0.48, 0.44, 0.40, 0.36, 0.32, 0.28, 0.24]
+        cand = [(W / 2, H * y) for y in ys if H * y - bh / 2 >= 230]
+    else:
+        cand = [(W / 2, H * y) for y in (0.30, 0.22, 0.55)]
+    cx, cy = min(cand, key=conflitos)        # min() fica com o primeiro (o preferido) em caso de empate
+    ocupado.append((cy - bh / 2, cy + bh / 2, tm, t1))
+    T = f"{_ts(tm)},{_ts(t1)}"
+    entra = "\\fscx80\\fscy80\\t(0,120,\\fscx104\\fscy104)\\t(120,200,\\fscx100\\fscy100)\\fad(0,200)"
+    ev = [f"Dialogue: 7,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy + fs * 0.08:.0f})\\c&H000000&\\alpha&H90&"
+          f"\\blur{fs * 0.2:.0f}\\bord0\\shad0{entra}\\p1}}{_ret_arredondado(0, 0, bw, bh, fs * 0.42)}",
+          f"Dialogue: 8,{T},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f})\\c&H141615&\\alpha&H38&"
+          f"\\bord2\\3c&HFFFFFF&\\3a&HD0&\\shad0{entra}\\p1}}{_ret_arredondado(0, 0, bw, bh, fs * 0.42)}"]
+    for n, l in enumerate(linhas):
+        y = cy - alt_linha * len(linhas) / 2 + alt_linha * (n + 0.5) + fs * 0.04
+        ev.append(f"Dialogue: 9,{T},Pop,,0,0,0,,{{\\an5\\pos({cx:.0f},{y:.0f})\\fn{FONTE_BOLD}\\b1\\fs{fs}"
+                  f"\\c&HFFFFFF&\\bord0\\shad0{entra}}}{_esc(l)}")
     return ev
 
 
@@ -511,8 +622,19 @@ def zonas_rosto(rostos: list, W: int, H: int) -> list:
 
 
 DUR_POPUP = 1.4
+DUR_POPUP_CARD = 1.8               # o card tem rótulo + valor: precisa de mais tempo de leitura
+
+
+def dur_popup(estilo: str) -> float:
+    return DUR_POPUP_CARD if estilo == "card" else DUR_POPUP
 COR_POPUP = "#19C463"
 COR_OUTRA_VOZ = "B45FFF"           # rosa (formato ASS BGR: FF5FB4 em RGB)
+COR_OUTRA_DESTAQUE = "D2A0FF"      # destaque da outra voz: rosa claro e vivo (FFA0D2 em RGB), no lugar do amarelo
+
+
+def _TAM_ROTULO_CARD(tam: int) -> int:    # noqa: N802
+    """Rótulo do card ("FATUREI HOJE"): 40% do valor (antes 33%, ilegível no celular)."""
+    return int(tam * 1.15 * 0.40)
 
 
 ESTILOS_POPUP = ["classico", "etiqueta", "card", "neon", "adesivo", "balao", "contorno", "vidro"]
@@ -521,9 +643,9 @@ ESTILOS_POPUP = ["classico", "etiqueta", "card", "neon", "adesivo", "balao", "co
 def _medidas_popup(estilo: str, texto: str, rotulo: str, tam: int) -> tuple:
     """(largura, altura) da caixa de cada estilo, para achar um lugar livre na tela."""
     if estilo == "card":
-        fv, fr = _fonte_pil(int(tam * 1.15)), _fonte_pil(int(tam * 0.38), "Inter-Bold.otf")
+        fv, fr = _fonte_pil(int(tam * 1.15)), _fonte_pil(_TAM_ROTULO_CARD(tam), "Inter-Bold.otf")
         w = max(_largura(fv, texto), _largura(fr, rotulo, tam * 0.04) if rotulo else 0) + tam * 1.1
-        return w, tam * (2.3 if rotulo else 1.75)
+        return w, tam * (2.45 if rotulo else 1.75)
     if estilo == "neon":
         return _largura(_fonte_pil(int(tam * 1.55)), texto) + tam * 0.6, tam * 1.9
     if estilo == "contorno":
@@ -556,12 +678,13 @@ def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, b
                 caixa(6, f"\\frz-3\\c{cor('#2BE07A')}\\bord0\\shad0", bw, bh, bh / 2),
                 txt(7, f"\\frz-3\\fs{int(tam * 0.95)}\\c{cor('#05301A')}\\bord0\\shad0", texto)]
     if estilo == "card":
-        ev = [caixa(5, "\\c&H000000&\\alpha&H60&\\blur10\\bord0\\shad0", bw, bh, tam * 0.36, tam * 0.06, tam * 0.12),
-              caixa(6, f"\\c{cor('#141615')}\\bord3\\3c{cor('#2E3230')}\\shad0", bw, bh, tam * 0.36)]
+        # sombra forte + borda verde (60%): o card escuro não some no fundo escuro do carro à noite
+        ev = [caixa(4, "\\c&H000000&\\alpha&H30&\\blur16\\bord0\\shad0", bw, bh, tam * 0.36, tam * 0.05, tam * 0.14),
+              caixa(6, f"\\c{cor('#141615')}\\bord2\\3c{cor('#3EE58A')}\\3a&H66&\\shad0", bw, bh, tam * 0.36)]
         if rotulo:
-            ev.append(txt(7, f"\\fn{FONTE_BOLD}\\b1\\fs{int(tam * 0.38)}\\fsp{tam * 0.04:.1f}\\c{cor('#A3A9A6')}\\bord0\\shad0",
-                          rotulo, dy=-bh * 0.24))
-        ev.append(txt(7, f"\\fs{int(tam * 1.15)}\\c{cor('#3EE58A')}\\bord0\\shad0", texto, dy=bh * 0.14 if rotulo else 0))
+            ev.append(txt(7, f"\\fn{FONTE_BOLD}\\b1\\fs{_TAM_ROTULO_CARD(tam)}\\fsp{tam * 0.04:.1f}\\c{cor('#C4CAC7')}"
+                             f"\\bord0\\shad0", rotulo, dy=-bh * 0.235))
+        ev.append(txt(7, f"\\fs{int(tam * 1.15)}\\c{cor('#3EE58A')}\\bord0\\shad0", texto, dy=bh * 0.15 if rotulo else 0))
         return ev
     if estilo == "neon":
         f = int(tam * 1.55)
@@ -600,15 +723,21 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
     texto, rotulo = _esc(base), _esc(str(p.get("rotulo") or "").upper())
     excl = "!" if p.get("tipo", "dinheiro") == "dinheiro" and estilo in ("classico", "adesivo") else ""
     bw, bh = _medidas_popup(estilo, texto + excl, rotulo, tam)
-    t1 = t + DUR_POPUP
+    t1 = t + dur_popup(estilo)
     vertical = H > W
     rostos = p.get("rostos") or []
+    folga = tam * 0.35                 # respiro acima da testa (o card "colado" no rosto parece erro)
+    zonas = [(x0, x1, y0 - folga, y1) for x0, x1, y0, y1 in zonas_rosto(rostos, W, H)]
+
+    def bate_ocupado(cx, cy):
+        y0, y1 = cy - bh / 2, cy + bh / 2
+        return any(ta < t1 and t < tb and y0 < b and a < y1 for a, b, ta, tb in ocupado)
+
     def conflito(cx, cy):
         x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
-        for a, b, ta, tb in ocupado:
-            if ta < t1 and t < tb and y0 < b and a < y1:
-                return True
-        for zx0, zx1, zy0, zy1 in zonas_rosto(rostos, W, H):
+        if bate_ocupado(cx, cy):
+            return True
+        for zx0, zx1, zy0, zy1 in zonas:
             if x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1:
                 return True
         return False
@@ -621,8 +750,8 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
     livre = [c for c in cand if not conflito(*c)]
     if livre:
         cx, cy = livre[0]
-    else:   # nada livre: o mais longe possível dos olhos
-        cx, cy = max(cand, key=lambda c: min([abs(c[1] / H - (r[1] - 0.2 * r[2])) + abs(c[0] / W - r[0])
+    else:   # nada livre: o mais longe possível dos olhos (sem cobrir gancho, legenda nem comentário, se der)
+        cx, cy = max([c for c in cand if not bate_ocupado(*c)] or cand, key=lambda c: min([abs(c[1] / H - (r[1] - 0.2 * r[2])) + abs(c[0] / W - r[0])
                                               for r in rostos] or [1]))
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
     return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam, t, t1, excl)

@@ -110,6 +110,70 @@ def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: 
             f"[ta{i}][tb{i}]vstack=inputs=2,drawbox=x=0:y={meia - 4}:w={ow}:h=8:color=black@0.9:t=fill[lay{i}]")
 
 
+def _preferir_recorte(inf: midia.InfoVideo, amostras: list, frac_min: float = 0.12, seguidas_min: int = 8):
+    """No modo automático, o detector só escolhe o recorte que segue o rosto com rosto em 30% da cena; abaixo
+    disso ia tudo para o layout cinema (vídeo pequeno no meio, muito fundo desfocado). Com fonte de alta
+    resolução (4K: o recorte 9:16 ainda tem ~1084 px de largura, sem ampliar) vale recortar mesmo com rosto em
+    só parte da cena: os pedaços sem rosto abrem sozinhos no cinema (_pedacos). Devolve as amostras sem os
+    "rostos" minúsculos (falso positivo no painel, que puxariam o recorte para o lado errado) ou None."""
+    if inf.vertical or not amostras:
+        return None
+    cw, _ = _dims("rosto", inf)
+    if cw < LARG_MIN_RECORTE:          # 1080p/2.7K: o recorte sairia ampliado (borrado); fica o cinema
+        return None
+    limpas = rostos.Amostras((t, [f for f in fs if f[2] >= 0.04]) for t, fs in amostras)
+    limpas.luma = getattr(amostras, "luma", [])
+    com = [bool(fs) for _, fs in limpas]
+    maior, seq = 0, 0
+    for c in com:
+        seq = seq + 1 if c else 0
+        maior = max(maior, seq)
+    if sum(com) / len(com) < frac_min or maior < seguidas_min:   # rosto de verdade, por ~1,5 s seguidos
+        return None
+    return limpas
+
+
+def _fim_com_respiro(palavras: list, a: float, b: float, db, dur_arq: float, vad: list | None = None):
+    """Fim do corte (tempo do vídeo original): 0,5 a 0,7 s depois do fim da última palavra, no primeiro ponto
+    abaixo de -35 dB dessa janela (ou no mais baixo dela). Se logo depois da fala vier som alto (risada,
+    reação), espera ele baixar (até 2,5 s depois da fala). Nunca passa do arquivo nem entra na próxima fala.
+    None se o trecho não termina em fala (cena de estrada: fica como está)."""
+    ws = [w for w in palavras if a <= float(w[0]) < b]
+    if not ws:
+        return None
+    ult = ws[-1]
+    fim_fala = min(float(ult[1]), float(ult[0]) + max(0.6, 0.09 * len(str(ult[2])) + 0.2))
+    # o Whisper marca o fim um pouco cedo: se o VAD ainda ouve voz logo depois, o fim real é o do VAD
+    for v0, v1 in vad or []:
+        if v0 <= fim_fala < v1 and v1 - fim_fala <= 0.5:
+            fim_fala = v1
+    if b - fim_fala > 3.0:              # o trecho continua bem depois da fala (de propósito): não mexe
+        return None
+    prox = min((float(w[0]) for w in palavras if float(w[0]) > float(ult[0]) + 1e-3), default=None)
+    limite = min(dur_arq, prox - 0.08 if prox is not None else dur_arq)
+    if db is None or not len(db):
+        return max(min(fim_fala + (RESPIRO_MIN + RESPIRO_MAX) / 2, limite), min(b, limite))
+    P = pausas.PASSO
+
+    def nivel(t):
+        return float(db[min(max(int(t / P), 0), len(db) - 1)])
+
+    janela = db[max(int((fim_fala - 8) / P), 0): int((fim_fala + 3) / P) + 1]
+    piso = float(np.percentile(janela, 10)) if len(janela) else DB_SILENCIO
+    alto = max(DB_SILENCIO, piso + 10)          # bem acima do ruído do carro: risada/reação
+    lo, hi = fim_fala + RESPIRO_MIN, fim_fala + RESPIRO_MAX
+    if nivel(fim_fala + 0.25) >= alto or nivel(lo) >= alto:
+        t = lo
+        while t < fim_fala + 2.5 and t < limite and nivel(t) >= alto:
+            t += P
+        lo, hi = max(lo, t), max(hi, t + 0.2)
+    cands = [lo + k * P for k in range(int(round((hi - lo) / P)) + 1)]
+    cands = [c for c in cands if c <= limite] or [min(lo, limite)]
+    quietos = [c for c in cands if nivel(c) < DB_SILENCIO]
+    fim = quietos[0] if quietos else min(cands, key=nivel)
+    return round(min(max(min(fim, limite), fim_fala + 0.05), dur_arq), 3)
+
+
 def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d) -> tuple:
     """Grava os comandos de movimento do recorte; devolve (arq_a, arq_b, y_a, y_b)."""
     cmd_a, cmd_b = f"cmd_a{i}.txt", f"cmd_b{i}.txt"
@@ -451,6 +515,27 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
     return res
 
 
+def _comentarios_com_rostos(corte: dict, info_trechos: list, inicios: list, total: float, popups: list,
+                            ow: int, oh: int, ap: dict) -> list:
+    """[(tempo, texto, rostos)]: comentário que não divide a tela com um pop-up, com os rostos visíveis no
+    começo e no fim dele (para a caixa ficar com folga do rosto)."""
+    out = []
+    dur_pop = legendas.dur_popup((ap.get("memes") or {}).get("estilo_popup", "classico"))
+    for tm, tx in _comentarios_no_tempo(corte, info_trechos, inicios, total):
+        dur = legendas.duracao_comentario(tx)
+        if any(p["t"] < tm + dur + 0.4 and tm < p["t"] + dur_pop + 0.4 for p in popups):
+            continue
+        rostos_c = []
+        try:
+            for tq in (tm + 0.3, tm + dur / 2, tm + dur - 0.3):
+                k = max((j for j, x in enumerate(info_trechos) if x["offset"] <= tq + 1e-6), default=0)
+                rostos_c += _rostos_popup(info_trechos[k], tq - info_trechos[k]["offset"], ow, oh)
+        except Exception:
+            pass
+        out.append((tm, tx, rostos_c))
+    return out
+
+
 def _x_inicial(arq: Path) -> int | None:
     """Posição x do recorte do rosto no começo do trecho (1ª linha do sendcmd)."""
     try:
@@ -580,6 +665,30 @@ def _lugar_emoji(info_trechos: list, tm: float, ow: int, oh: int, lado: int) -> 
     return int(melhor[0] * ow), int(melhor[1] * oh)
 
 
+_F0_LOTE: dict = {}
+
+
+def _f0_do_lote(videos: dict, transcricoes: dict):
+    """Tom de referência (mediana de f0) da voz principal, calculado uma vez para o lote todo (todos os vídeos
+    com transcrição) e igual para cada vídeo: num vídeo em que a passageira fala mais que o motorista, a
+    referência do próprio vídeo seria a voz dela. None se vozes.referencia_do_lote ainda não existir."""
+    try:
+        from . import vozes
+        if not hasattr(vozes, "referencia_do_lote"):
+            return None
+        itens = sorted((str(videos[v]), transcricoes[v].get("segmentos", []) or [])
+                       for v in videos if v in transcricoes and isinstance(transcricoes.get(v), dict))
+        if not itens:
+            return None
+        chave = tuple((c, len(s), s[0].get("ini") if s else None, s[-1].get("fim") if s else None) for c, s in itens)
+        if chave not in _F0_LOTE:
+            _F0_LOTE.clear()            # um lote por vez: não acumula memória
+            _F0_LOTE[chave] = vozes.referencia_do_lote(itens)
+        return _F0_LOTE[chave]
+    except Exception:
+        return None
+
+
 def _trocar_arquivo(novo: Path, destino: Path) -> Path:
     """Põe o arquivo novo no lugar do antigo. No Windows, se o antigo estiver aberto (tocando na interface),
     não dá para substituir: salva com outro nome (…_v2) em vez de falhar."""
@@ -673,8 +782,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             try:
                 if inf.tem_audio and vid not in energias:
                     energias[vid] = pausas.energia(src)
-                fim_respiro = _fim_com_respiro(palavras_vid, a, b, energias.get(vid),
-                                               inf.duracao or b, pausas.fala_vad(src, so_cache=True))
+                fim_respiro = _fim_com_respiro(palavras_vid, a, b, energias.get(vid), inf.duracao or b,
+                                               pausas.fala_vad(src) if inf.tem_audio else [])
             except Exception:
                 fim_respiro = None
             if fim_respiro is not None and fim_respiro > b:
@@ -691,12 +800,10 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         amostras = rostos.amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
         if modo == "auto":
             modo = rostos.decidir_modo(inf, amostras)
-            if modo == "cinema":
-                amostras = _preferir_recorte(inf, amostras)
-                if amostras is not None and not isinstance(amostras, list):
-                    amostras = []
-                if getattr(amostras, "recorte", False):
-                    modo = "rosto"
+            if modo == "cinema":       # fonte 4K com rosto em parte da cena: recorte vertical seguindo o rosto
+                filtradas = _preferir_recorte(inf, amostras)
+                if filtradas is not None:
+                    modo, amostras = "rosto", filtradas
         if modo in ("rosto", "duplo") and not amostras:
             modo = "cinema"
         modos_usados.append(modo)
@@ -807,7 +914,15 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if memes.get("cor_por_voz", True) and vid not in outras_por_video:
             try:
                 from . import vozes
-                outras_por_video[vid] = vozes.outras_vozes(src, transcricoes.get(vid, {}).get("segmentos", []))
+                segs = transcricoes.get(vid, {}).get("segmentos", [])
+                f0_ref = _f0_do_lote(videos, transcricoes)
+                if f0_ref is not None:
+                    try:
+                        outras_por_video[vid] = vozes.outras_vozes(src, segs, f0_ref=f0_ref)
+                    except TypeError:          # vozes.py ainda sem o parâmetro
+                        outras_por_video[vid] = vozes.outras_vozes(src, segs)
+                else:
+                    outras_por_video[vid] = vozes.outras_vozes(src, segs)
             except Exception:
                 outras_por_video[vid] = []
         for w in palavras_vid:
@@ -954,8 +1069,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        mostrar_legendas=corte.get("legendas", True),
                                        fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
                                        outras_vozes=outras_final,
-                                       comentarios=[(tm, tx) for tm, tx in _comentarios_no_tempo(corte, info_trechos, inicios, total)
-                                                    if all(abs(tm - p["t"]) >= 2.4 for p in popups)]
+                                       comentarios=_comentarios_com_rostos(corte, info_trechos, inicios, total, popups,
+                                                                           ow, oh, ap)
                                        if memes.get("comentarios", True) else []) or []
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes[vleg]")
     # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg

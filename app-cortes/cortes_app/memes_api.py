@@ -28,7 +28,18 @@ def _id(mid: str) -> str:
     return mid
 
 
+class _GrandeDemais(Exception):
+    pass
+
+
 async def _salvar_upload(arquivo: UploadFile, limite: int, sufixo: str) -> Path:
+    """Copia o envio em blocos para dados/memes/tmp, conferindo o limite A CADA BLOCO: passou, para na hora e apaga o
+    pedaço já gravado. Qualquer outra falha (disco cheio, envio interrompido) também apaga o pedaço."""
+    msg_grande = f"Arquivo grande demais (máximo {limite // (1024 * 1024)} MB)."
+    tam = getattr(arquivo, "size", None)
+    if isinstance(tam, int) and tam > limite:                 # já se sabe o tamanho: nem começa a copiar
+        await arquivo.close()
+        _erro(413, msg_grande)
     tmp_dir = memes.pasta() / "tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     destino = tmp_dir / f"envio_{uuid.uuid4().hex[:10]}{sufixo}"
@@ -41,15 +52,39 @@ async def _salvar_upload(arquivo: UploadFile, limite: int, sufixo: str) -> Path:
                     break
                 total += len(bloco)
                 if total > limite:
-                    raise ValueError
+                    raise _GrandeDemais
                 f.write(bloco)
-    except ValueError:
+    except _GrandeDemais:
         destino.unlink(missing_ok=True)
-        _erro(413, f"Arquivo grande demais (máximo {limite // (1024 * 1024)} MB).")
+        _erro(413, msg_grande)
+    except OSError as e:
+        destino.unlink(missing_ok=True)
+        _erro(507 if getattr(e, "errno", None) == 28 else 500,
+              "Não consegui guardar o arquivo enviado: o disco D: está cheio." if getattr(e, "errno", None) == 28
+              else f"Não consegui guardar o arquivo enviado ({e}).")
+    except BaseException:
+        destino.unlink(missing_ok=True)
+        raise
+    finally:
+        try:
+            await arquivo.close()                              # libera o temporário do próprio servidor
+        except Exception:  # noqa: BLE001
+            pass
     if total == 0:
         destino.unlink(missing_ok=True)
         _erro(400, "O arquivo veio vazio.")
     return destino
+
+
+def _apagar_depois(p: Path):
+    """Para o BackgroundTask: apagar sem estourar erro (no Windows o arquivo pode estar preso por um instante;
+    o que sobrar é limpo na próxima abertura do app)."""
+    def apagar():
+        try:
+            memes._apagar_se_der(p)
+        except Exception:  # noqa: BLE001
+            pass
+    return apagar
 
 
 @router.get("")
@@ -113,13 +148,15 @@ async def upload(arquivo: UploadFile = File(...), nome: str = Form(""), tags: st
         return await run_in_threadpool(memes.novo_por_arquivo, tmp, arquivo.filename or "", nome, tags, tipo, ini, fim_v)
     except ValueError as e:
         _erro(400, str(e))
+    except memes.ArquivoPreso as e:
+        _erro(409, str(e))
     except RuntimeError as e:
         txt = str(e)
         if "Falha ao executar" in txt or "Invalid data" in txt:
             txt = "Não consegui abrir esse arquivo. Envie um áudio (MP3, M4A, WAV…), um vídeo (MP4…) ou uma imagem."
         _erro(400, txt)
     finally:
-        tmp.unlink(missing_ok=True)
+        memes._apagar_se_der(tmp)
 
 
 @router.get("/exportar")
@@ -128,13 +165,17 @@ def exportar():
     tmp_dir.mkdir(parents=True, exist_ok=True)
     destino = tmp_dir / f"exportar_{uuid.uuid4().hex[:8]}.zip"
     try:
-        memes.exportar(destino)
+        memes.exportar(destino)                 # em qualquer erro, o exportar já apaga o zip pela metade
+    except memes.ArquivoPreso as e:
+        _erro(409, str(e))
     except OSError as e:
-        destino.unlink(missing_ok=True)
+        _erro(507 if e.errno == 28 else 500, "Não consegui montar o arquivo: o disco D: está cheio." if e.errno == 28
+              else f"Não consegui montar o arquivo ({e}).")
+    except Exception as e:  # noqa: BLE001
         _erro(500, f"Não consegui montar o arquivo ({e}).")
     nome = f"memes_estudio_{time.strftime('%Y-%m-%d')}.zip"
     return FileResponse(destino, media_type="application/zip", filename=nome,
-                        background=BackgroundTask(lambda: destino.unlink(missing_ok=True)))
+                        background=BackgroundTask(_apagar_depois(destino)))
 
 
 @router.post("/importar")
@@ -144,8 +185,10 @@ async def importar(arquivo: UploadFile = File(...)):
         r = await run_in_threadpool(memes.importar, tmp)
     except ValueError as e:
         _erro(400, str(e))
+    except memes.ArquivoPreso as e:
+        _erro(409, str(e))
     finally:
-        tmp.unlink(missing_ok=True)
+        memes._apagar_se_der(tmp)
     return {**memes.biblioteca(), "importados": r["memes"], "arquivos": r["arquivos"]}
 
 

@@ -2,7 +2,10 @@
 
 A voz principal do vídeo (o criador) é a mais comum; frases com a voz bem mais aguda que ela (quase sempre uma
 mulher) viram "outra voz" e a legenda fica rosa. Homem com homem não dá para separar só pelo tom: fica para a
-correção manual. Resultado guardado em cache (por arquivo).
+correção manual. O tom de cada frase fica guardado em cache (por arquivo); a decisão (comparar com a voz principal)
+é refeita na hora, porque a referência pode ser a do lote inteiro (`referencia_do_lote`).
+
+Memória: o áudio é lido em janelas de até JANELA segundos (só os trechos com fala), nunca o vídeo inteiro.
 """
 import hashlib
 import json
@@ -14,51 +17,117 @@ import numpy as np
 from . import config, midia
 
 SR = 16000
+LIMIAR = 1.45          # "outra voz" = tom pelo menos 45% acima da voz principal...
+TOM_MIN = 165.0        # ... e acima de 165 Hz (Hz de verdade: é o que _f0 devolve). Homem gritando fica abaixo disso
+JANELA = 120.0         # s de áudio lidos de cada vez (120 s = ~7,7 MB em float32)
+VAO_MAX = 20.0         # s de silêncio entre frases que ainda cabe na mesma janela (mais que isso: janela nova)
+_QUADRO, _PASSO = int(0.04 * SR), int(0.01 * SR)
+_JAN_HANN = np.hanning(_QUADRO)
 
 
 def _f0(x: np.ndarray) -> float | None:
-    """Mediana do tom (Hz) de um pedaço de áudio, por autocorrelação (quadros de 40 ms)."""
-    f, h = int(0.04 * SR), int(0.01 * SR)
-    jan = np.hanning(f)
+    """Mediana do tom (Hz) de um pedaço de áudio, por autocorrelação (quadros de 40 ms, passo de 10 ms).
+    Mesma conta do np.correlate quadro a quadro, só que feita por FFT em todos os quadros de uma vez."""
+    f, h = _QUADRO, _PASSO
+    if len(x) <= f:
+        return None
+    n = (len(x) - f - 1) // h + 1                    # mesmos quadros de range(0, len(x) - f, h)
+    lo, hi = SR // 420, SR // 70
     out = []
-    for i in range(0, len(x) - f, h):
-        q = x[i:i + f] * jan
-        q = q - q.mean()
-        if np.sqrt(np.mean(q ** 2)) < 0.01:
+    for c in range(0, n, 500):                       # 500 quadros (5 s) por vez: memória limitada
+        idx = np.arange(f)[None, :] + h * np.arange(c, min(n, c + 500))[:, None]
+        q = x[idx].astype(np.float64) * _JAN_HANN
+        q -= q.mean(axis=1, keepdims=True)
+        q = q[np.sqrt(np.mean(q ** 2, axis=1)) >= 0.01]  # quadros quase mudos ficam de fora
+        if not len(q):
             continue
-        ac = np.correlate(q, q, "full")[f - 1:]
-        lo, hi = SR // 420, SR // 70
-        k = lo + int(np.argmax(ac[lo:hi]))
-        if ac[0] > 0 and ac[k] / ac[0] > 0.5:
-            out.append(SR / k)
+        esp = np.fft.rfft(q, n=2 * f, axis=1)
+        ac = np.fft.irfft(esp * np.conj(esp), n=2 * f, axis=1)[:, :hi]
+        k = lo + np.argmax(ac[:, lo:hi], axis=1)
+        a0 = ac[:, 0]
+        ak = ac[np.arange(len(ac)), k]
+        bom = (a0 > 0) & (ak > 0.5 * a0)
+        out.append(SR / k[bom])
+    out = np.concatenate(out) if out else np.array([])
     return float(np.median(out)) if len(out) > 5 else None
 
 
-def outras_vozes(caminho: str, segmentos: list) -> list:
-    """[(ini, fim)] (tempo do vídeo original) das frases ditas por uma voz bem mais aguda que a principal."""
+def _janelas(segmentos: list) -> list:
+    """Agrupa as frases (com mais de 0,3 s) em janelas de leitura: [(ini, fim, [índices])]."""
+    ordem = sorted((i for i, s in enumerate(segmentos) if float(s["fim"]) - float(s["ini"]) > 0.3),
+                   key=lambda i: float(segmentos[i]["ini"]))
+    blocos = []
+    for i in ordem:
+        a, b = max(0.0, float(segmentos[i]["ini"])), float(segmentos[i]["fim"])
+        if blocos:
+            ini, fim, ids = blocos[-1]
+            if b - ini <= JANELA and a - fim <= VAO_MAX:
+                blocos[-1] = (ini, max(fim, b), ids + [i])
+                continue
+        blocos.append((a, min(b, a + JANELA), [i]))      # frase maior que a janela: lê só o começo dela
+    return blocos
+
+
+def _chave(caminho: str, segmentos: list) -> str:
+    st = os.stat(caminho)
+    tempos = ";".join(f"{float(s['ini']):.2f}-{float(s['fim']):.2f}" for s in segmentos)   # muda se a transcrição mudar
+    marca = hashlib.sha1(tempos.encode()).hexdigest()[:12]
+    return hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{len(segmentos)}|{marca}|vozes2"
+                        .encode()).hexdigest()[:16]
+
+
+def tons(caminho: str, segmentos: list) -> list:
+    """Tom (Hz) de cada frase, na ordem de `segmentos` (None quando não deu para medir). Com cache."""
     if not segmentos:
         return []
-    st = os.stat(caminho)
-    marca = f"{len(segmentos)}|{segmentos[0]['ini']}|{segmentos[-1]['fim']}"     # muda se a transcrição mudar
-    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{marca}|vozes1".encode()).hexdigest()[:16]
-    arq = config.CACHE / f"vozes_{chave}.json"
-    if arq.exists():
-        try:
-            return [tuple(x) for x in json.loads(arq.read_text(encoding="utf-8"))]
-        except (OSError, ValueError):
-            pass
-    audio = midia.audio_16k(caminho)
-    tons = []
-    for s in segmentos:
-        a, b = int(s["ini"] * SR), int(s["fim"] * SR)
-        tons.append(_f0(audio[a:b]) if b - a > SR * 0.3 else None)
-    validos = [t for t in tons if t]
-    res = []
-    if len(validos) >= 3:
-        base = float(np.median(validos))
-        for s, t in zip(segmentos, tons):
-            if t and t > base * 1.45:
-                res.append((float(s["ini"]), float(s["fim"])))
-    config.CACHE.mkdir(parents=True, exist_ok=True)
-    arq.write_text(json.dumps(res), encoding="utf-8")
+    arq = config.CACHE / f"vozes_{_chave(caminho, segmentos)}.json"
+    try:
+        d = json.loads(arq.read_text(encoding="utf-8"))
+        if isinstance(d, dict) and isinstance(d.get("tons"), list) and len(d["tons"]) == len(segmentos):
+            return [float(t) if t else None for t in d["tons"]]
+    except (OSError, ValueError, TypeError):
+        pass
+    res: list = [None] * len(segmentos)
+    for ini, fim, ids in _janelas(segmentos):
+        audio = midia.audio_16k(caminho, inicio=ini, duracao=max(fim - ini, 0.05))
+        for i in ids:
+            a = int((float(segmentos[i]["ini"]) - ini) * SR)
+            b = int((float(segmentos[i]["fim"]) - ini) * SR)
+            a, b = max(0, a), min(len(audio), b)
+            res[i] = _f0(audio[a:b]) if b - a > SR * 0.3 else None
+        del audio
+    try:
+        config.gravar_atomico(arq, json.dumps({"tons": [round(t, 1) if t else None for t in res]}))
+    except OSError:
+        pass                                          # sem cache desta vez; o resultado vale igual
     return res
+
+
+def referencia_do_lote(itens) -> float | None:
+    """Tom da voz principal do LOTE: mediana dos tons de todas as frases de todos os vídeos.
+    `itens` = [(caminho, segmentos), ...]. Num vídeo curto em que o passageiro fala mais que o Danilo, a mediana do
+    próprio arquivo seria a voz do passageiro; a do lote inteiro não. None se não houver frases suficientes."""
+    todos = []
+    for caminho, segmentos in itens or []:
+        try:
+            todos += [t for t in tons(caminho, segmentos or []) if t]
+        except Exception:  # noqa: BLE001  (um vídeo com problema não derruba a referência dos outros)
+            continue
+    return float(np.median(todos)) if len(todos) >= 3 else None
+
+
+def outras_vozes(caminho: str, segmentos: list, f0_ref: float | None = None) -> list:
+    """[(ini, fim)] (tempo do vídeo original) das frases ditas por uma voz bem mais aguda que a principal.
+    `f0_ref` (Hz): tom da voz principal a usar (ex.: `referencia_do_lote`); sem ele, usa a mediana deste arquivo."""
+    if not segmentos:
+        return []
+    ts = tons(caminho, segmentos)
+    if f0_ref:
+        base = float(f0_ref)
+    else:
+        validos = [t for t in ts if t]
+        if len(validos) < 3:
+            return []
+        base = float(np.median(validos))
+    limite = max(base * LIMIAR, TOM_MIN)
+    return [(float(s["ini"]), float(s["fim"])) for s, t in zip(segmentos, ts) if t and t > limite]

@@ -474,6 +474,9 @@ def _limpa(p: str) -> str:
     return re.sub(r"[^\wÀ-ú]", "", str(p)).lower()
 
 
+RESPIRO_FIM = 0.6   # s depois da última palavra (o renderizar ajusta entre 0,5 e 0,7 s pelo volume)
+
+
 def _fim_plausivel(w) -> float:
     """O Whisper às vezes 'estica' a palavra por cima do silêncio seguinte (ex.: 3,7 a 11 s)."""
     return min(float(w[1]), float(w[0]) + max(0.6, 0.09 * len(str(w[2])) + 0.2))
@@ -481,8 +484,9 @@ def _fim_plausivel(w) -> float:
 
 def ajustar_as_palavras(trechos: list, videos: list) -> list:
     """Encaixa início e fim de cada trecho na fala, para não engolir sílabas nem terminar no meio da ideia:
-    - o Whisper marca o fim da palavra um pouco antes da hora: o fim ganha um respiro de ~0,35 s depois da última
-      palavra (sem invadir a próxima) e o começo ~0,15 s antes da primeira;
+    - o Whisper marca o fim da palavra um pouco antes da hora: o fim ganha um respiro de ~0,6 s depois da última
+      palavra (sem invadir a próxima nem passar do arquivo; o renderizar acerta o ponto exato entre 0,5 e 0,7 s
+      pelo volume) e o começo ~0,15 s antes da primeira;
     - começou no meio da frase (a palavra anterior está colada): recua até o começo da frase (até 4 s);
     - terminou no meio da frase (a próxima palavra vem colada): avança até o fim da frase (até 5 s);
     - terminou numa palavra solta ("e…", "mas", "foi"): volta para a palavra anterior.
@@ -540,7 +544,7 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                 if n > 0 and P[n][1] - a >= 0.75 * (P[m][1] - a):
                     m, recuou = n, True
             prox_ini = P[m + 1][0] - 0.08 if m + 1 < len(P) else dur
-            fim_fala = min(dur, _fim_plausivel(P[m]) + 0.35, max(prox_ini, _fim_plausivel(P[m])))
+            fim_fala = min(dur, _fim_plausivel(P[m]) + RESPIRO_FIM, max(prox_ini, _fim_plausivel(P[m])))
             # sem recuo, o que vinha depois da fala dentro do trecho (risada, reação) continua
             b = fim_fala if recuou else min(max(b, fim_fala), max(prox_ini, fim_fala), dur)
         if b - a >= 0.8:

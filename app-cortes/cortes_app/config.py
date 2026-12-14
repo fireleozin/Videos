@@ -108,7 +108,8 @@ APARENCIA = {
     "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
               "estilo_popup": "card", "popup_numeros": True,   # card do app: combina com o pilar da meta
-              "comentarios": True},                            # comentários do "narrador" na tela (com o Claude)
+              "comentarios": True,                             # comentários do "narrador" na tela (com o Claude)
+              "cor_por_voz": True},                            # legenda de outra cor quando outra voz fala (passageiro)
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
 
@@ -146,6 +147,20 @@ def estilo(id_estilo: str) -> dict:
     return mesclar(APARENCIA, dict(_ESTILO_DADOS.get(id_estilo, {}), estilo=id_estilo))
 
 
+def _booleano(v, padrao: bool) -> bool:
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return bool(v)
+    if isinstance(v, str):
+        t = v.strip().lower()
+        if t in ("true", "1", "sim", "on", "ligado"):
+            return True
+        if t in ("false", "0", "nao", "não", "off", "desligado", ""):
+            return False
+    return padrao
+
+
 def aparencia(cfg: dict) -> dict:
     import copy
     ap = mesclar(copy.deepcopy(APARENCIA), cfg.get("aparencia") or {})   # cópia: nada aqui altera o APARENCIA
@@ -158,6 +173,12 @@ def aparencia(cfg: dict) -> dict:
                             "zoom_enfase": bool(cfg.get("zoom_enfase", True)),
                             "emoji_animado": bool(cfg.get("emoji_animado", True))})
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
+    if not isinstance(ap.get("memes"), dict):
+        ap["memes"] = copy.deepcopy(APARENCIA["memes"])
+    # liga/desliga dos efeitos sempre como booleano (a tela pode mandar "false"/0; "false" é verdadeiro em Python)
+    for k, padrao in APARENCIA["memes"].items():
+        if isinstance(padrao, bool):
+            ap["memes"][k] = _booleano(ap["memes"].get(k), padrao)
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
         ap["legenda"]["estilo"] = "padrao"
     if not ap["identidade"].get("nome"):

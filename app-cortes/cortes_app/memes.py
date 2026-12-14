@@ -81,6 +81,73 @@ def _dentro(base: Path, nome: str) -> Path | None:
     return p
 
 
+# ---------------------------------------------------------------- arquivos presos (Windows)
+class ArquivoPreso(RuntimeError):
+    """O Windows não deixou trocar/apagar o arquivo (tocando na tela, antivírus, indexador)."""
+
+
+MSG_PRESO = ("O Windows não deixou mexer no arquivo do meme agora (ele pode estar tocando na tela ou sendo "
+             "verificado pelo antivírus). Espere uns segundos e tente de novo.")
+
+
+def _com_tentativas(acao, tentativas: int = 8):
+    """Repete `acao` enquanto o Windows disser que o arquivo está em uso (espera curta e crescente, ~3,5 s no total)."""
+    for n in range(tentativas):
+        try:
+            return acao()
+        except PermissionError:
+            if n == tentativas - 1:
+                raise ArquivoPreso(MSG_PRESO) from None
+            time.sleep(0.1 * (n + 1))
+
+
+def _trocar(origem: Path, destino: Path) -> None:
+    """os.replace com novas tentativas (arquivo preso no Windows). Mesma unidade: é só renomear."""
+    _com_tentativas(lambda: os.replace(origem, destino))
+
+
+def _apagar_se_der(p: Path) -> bool:
+    """Apaga com novas tentativas; se continuar preso, deixa para a limpeza da próxima abertura do app."""
+    try:
+        _com_tentativas(lambda: p.unlink(missing_ok=True), tentativas=5)
+        return True
+    except (ArquivoPreso, OSError):
+        return False
+
+
+def limpar_sobras(idade: float = 3600.0) -> int:
+    """Na abertura do app: apaga o que sobrou de envios, exportações, downloads e gravações interrompidas
+    (dados/memes/tmp, estado.*.parcial, *.parcial.* em arquivos) com mais de `idade` segundos. Devolve quantos."""
+    agora, n = time.time(), 0
+
+    def velho(p: Path) -> bool:
+        try:
+            return agora - p.stat().st_mtime > idade
+        except OSError:
+            return False
+
+    alvos: list[Path] = []
+    tmp = _pasta_tmp()
+    if tmp.is_dir():
+        alvos += [p for p in tmp.iterdir()]
+    if pasta().is_dir():
+        alvos += list(pasta().glob("estado.*.parcial"))
+    if pasta_arquivos().is_dir():
+        alvos += list(pasta_arquivos().glob("*.parcial.*"))
+    for p in alvos:
+        if not velho(p):
+            continue
+        try:
+            if p.is_dir() and not p.is_symlink():
+                shutil.rmtree(p, ignore_errors=True)
+                n += 0 if p.exists() else 1
+            elif _apagar_se_der(p):
+                n += 1
+        except OSError:
+            pass
+    return n
+
+
 # ---------------------------------------------------------------- estado
 _trava = threading.RLock()
 
@@ -104,14 +171,13 @@ def _ler_estado() -> dict:
 def _gravar_estado(est: dict) -> None:
     pasta().mkdir(parents=True, exist_ok=True)
     tmp = _arq_estado().with_name(f"estado.{uuid.uuid4().hex[:6]}.parcial")
-    tmp.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
-    for tentativa in range(5):              # Windows: antivírus/indexador às vezes segura o arquivo por um instante
-        try:
-            tmp.replace(_arq_estado())
-            return
-        except PermissionError:
-            time.sleep(0.2 * (tentativa + 1))
-    tmp.replace(_arq_estado())
+    try:
+        tmp.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
+        # Windows: antivírus/indexador às vezes segura o arquivo por um instante
+        _com_tentativas(lambda: os.replace(tmp, _arq_estado()), tentativas=10)
+    except BaseException:
+        _apagar_se_der(tmp)
+        raise
 
 
 def _mudar(mid: str, **campos) -> dict:
@@ -280,9 +346,12 @@ def padronizar(entrada: str | Path, saida: str | Path, tipo: str, inicio: float 
         if not info["video"]:
             raise RuntimeError("Não achei imagem nesse arquivo.")
         tmp = saida.with_name(saida.stem + ".parcial.png")
-        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(entrada), "-frames:v", "1", "-vf",
-                     "scale='if(gte(iw,ih),min(854,iw),-2)':'if(gte(iw,ih),-2,min(854,ih))'", str(tmp)], timeout=60)
-        tmp.replace(saida)
+        try:
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(entrada), "-frames:v", "1", "-vf",
+                         "scale='if(gte(iw,ih),min(854,iw),-2)':'if(gte(iw,ih),-2,min(854,ih))'", str(tmp)], timeout=60)
+            _trocar(tmp, saida)
+        finally:
+            _apagar_se_der(tmp)
         return {"duracao": None, "tipo": "imagem"}
     if tipo == "video" and not info["video"]:
         tipo = "som"                                   # o link só tinha áudio
@@ -321,9 +390,9 @@ def padronizar(entrada: str | Path, saida: str | Path, tipo: str, inicio: float 
         final = sondar(tmp)["duracao"]
         if final <= 0.05:
             raise RuntimeError("O arquivo final ficou vazio.")
-        tmp.replace(saida)
+        _trocar(tmp, saida)
     finally:
-        tmp.unlink(missing_ok=True)
+        _apagar_se_der(tmp)
     return {"duracao": round(min(final, MAX_DUR[tipo]), 2), "tipo": tipo}
 
 
@@ -337,8 +406,33 @@ class ErroDownload(Exception):
 
 _PEDE_LOGIN = ("sign in to confirm", "not a bot", "login required", "log in", "cookies", "rate-limit",
                "age-restricted", "confirm your age", "faça login", "não é um bot", "confirmar sua idade")
-_MORTO = ("unavailable", "removed", "private video", "does not exist", "been terminated",
-          "copyright", "http error 404", "no longer available", "indisponível", "removido", "privado")
+# Link morto de verdade (vale trocar o link escolhido a dedo). Cuidado: "HTTP Error 503: Service Unavailable" e
+# "temporarily unavailable" são falhas passageiras do site, NÃO link morto.
+_MORTO = ("video unavailable", "this video is unavailable", "this video is no longer available", "private video",
+          "video is private", "has been removed", "was removed", "been removed by the uploader", "video was deleted",
+          "copyright claim", "copyright grounds", "http error 404", "http error 410",
+          "vídeo indisponível", "video indisponivel", "vídeo privado", "foi removido")
+_MORTO_RE = re.compile(r"account associated with this video has been terminated|"
+                       r"(?:account|channel|conta|canal)\b[^\n]{0,80}\b(?:terminated|encerrad[ao])")
+_PASSAGEIRO = ("try again later", "service unavailable", "temporarily unavailable", "timed out", "time out",
+               "timeout", "tempo esgotado", "connection reset", "connection aborted", "connection refused",
+               "network is unreachable", "temporary failure", "name resolution", "getaddrinfo failed",
+               "too many requests", "http error 429", "http error 500", "http error 502", "http error 503",
+               "http error 504", "internal server error", "bad gateway", "gateway time", "remote end closed",
+               "ssl", "tente novamente mais tarde")
+
+
+def _link_morto(texto: str) -> bool:
+    """O yt-dlp disse que o vídeo não existe mais (e não que o site falhou por um instante)?
+    Olha as linhas de ERROR (a parte do texto que diz o motivo); falha passageira nunca conta como morto."""
+    baixo = texto.lower()
+    erros = [ln for ln in baixo.splitlines() if "error" in ln] or [baixo]
+    for ln in erros:
+        if any(k in ln for k in _PASSAGEIRO):
+            continue
+        if any(k in ln for k in _MORTO) or _MORTO_RE.search(ln):
+            return True
+    return False
 
 
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
@@ -390,7 +484,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
                 if not cfg.get("cookies_navegador") else
                 "Abra o YouTube no navegador uma vez (logada), espere uns minutos e tente de novo.")
         raise ErroDownload("login", f"O YouTube pediu login ou verificação. {dica}", ultima)
-    if any(k in baixo for k in _MORTO):
+    if _link_morto(texto):
         raise ErroDownload("morto", "Esse vídeo saiu do YouTube (removido ou privado).", ultima)
     if "tempo esgotado" in baixo:
         raise ErroDownload("outro", "O download demorou demais. Confira a internet e tente de novo.", ultima)
@@ -426,6 +520,7 @@ _trava_fila = threading.Lock()
 _acordar = threading.Event()
 _fila_estado = {"atual": None, "total": 0, "feitos": 0, "erros": 0}
 _thread: threading.Thread | None = None
+ESPERA_FILA = 60.0                          # s parada antes de a thread da fila terminar
 
 
 def estado_fila() -> dict:
@@ -448,7 +543,7 @@ def enfileirar(ids: list[str]) -> int:
                 _fila.append(mid)
                 _fila_estado["total"] += 1
                 n += 1
-        if n and (_thread is None or not _thread.is_alive()):
+        if _fila and (_thread is None or not _thread.is_alive()):
             _thread = threading.Thread(target=_trabalhar, name="memes-downloads", daemon=True)
             _thread.start()
     _acordar.set()
@@ -471,6 +566,7 @@ def tirar_da_fila(mid: str) -> None:
 
 
 def _trabalhar() -> None:
+    global _thread
     ultimo_yt = 0.0
     while True:
         with _trava_fila:
@@ -482,10 +578,14 @@ def _trabalhar() -> None:
                 mid = _fila.popleft()
                 _fila_estado["atual"] = mid
         if mid is None:
-            if not _acordar.wait(timeout=60):
+            if not _acordar.wait(timeout=ESPERA_FILA):
                 with _trava_fila:
                     if not _fila:
-                        return          # nada a fazer: a thread termina (volta quando enfileirar de novo)
+                        # nada a fazer: a thread termina. Zera _thread AINDA com a trava, para o enfileirar (que
+                        # também usa a trava) nunca ver esta thread "viva" depois que ela já decidiu sair
+                        if _thread is threading.current_thread():
+                            _thread = None
+                        return
             continue
         usou_yt = False
         ok = False
@@ -572,13 +672,16 @@ def processar(mid: str) -> bool:
         destino_final = pasta_arquivos() / f"{mid}.{EXT[tipo_final]}"
         for velho in pasta_arquivos().glob(f"{mid}.*"):
             if velho != destino_final:
-                velho.unlink(missing_ok=True)
-        (trab / f"pronto.{EXT[tipo]}").replace(destino_final)
+                _apagar_se_der(velho)
+        _trocar(trab / f"pronto.{EXT[tipo]}", destino_final)
         _mudar(mid, arquivo=destino_final.name, duracao=r["duracao"], baixado_em=int(time.time()), erro=None,
                erro_detalhe="", tipo=tipo_final)
         return True
     except ErroDownload as e:
         _mudar(mid, erro=str(e), erro_detalhe=e.detalhe[-300:])
+        return False
+    except ArquivoPreso as e:
+        _mudar(mid, erro=str(e))
         return False
     except Exception as e:  # noqa: BLE001
         _mudar(mid, erro=f"Baixei, mas não consegui preparar o arquivo ({str(e).splitlines()[-1][:160] if str(e) else 'erro'}).")
@@ -595,7 +698,7 @@ def apagar_arquivo(mid: str) -> None:
         if e and e.get("arquivo"):
             p = _dentro(pasta_arquivos(), e["arquivo"])
             if p:
-                p.unlink(missing_ok=True)
+                _apagar_se_der(p)        # preso (tocando na tela)? o próximo download troca o arquivo por cima
             e.pop("arquivo", None)
             e.pop("duracao", None)
             e.pop("baixado_em", None)
@@ -722,18 +825,22 @@ def novo_por_arquivo(origem: Path, nome_arquivo: str, nome: str, tags, tipo: str
     pasta_arquivos().mkdir(parents=True, exist_ok=True)
     ext_ok = ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ""
     original = pasta_originais() / f"{mid}{ext_ok}"
-    shutil.move(str(origem), original)
+    try:
+        _trocar(Path(origem), original)          # mesma pasta dados/memes: só renomeia
+    except OSError:
+        shutil.move(str(origem), original)       # outra unidade (não deveria acontecer)
     saida = pasta_arquivos() / f"{mid}.{EXT[tipo]}"
     try:
         r = padronizar(original, saida, tipo, ini, (fim_v - ini) if tipo != "imagem" else None)
-    except Exception:
-        original.unlink(missing_ok=True)
+        if r["tipo"] != tipo:
+            tipo = r["tipo"]
+            nova = pasta_arquivos() / f"{mid}.{EXT[tipo]}"
+            _trocar(saida, nova)
+            saida = nova
+    except BaseException:
+        _apagar_se_der(original)
+        _apagar_se_der(saida)
         raise
-    if r["tipo"] != tipo:
-        tipo = r["tipo"]
-        nova = pasta_arquivos() / f"{mid}.{EXT[tipo]}"
-        saida.replace(nova)
-        saida = nova
     _mudar(mid, proprio=True, origem="arquivo", nome=(nome or Path(nome_arquivo or "meme").stem or "Meme").strip()[:120],
            url=None, tipo=tipo, tags=limpar_tags(tags), inicio=round(ini, 2), fim=round(fim_v, 2), status="aprovado",
            arquivo=saida.name, duracao=r["duracao"], baixado_em=int(time.time()), original=original.name,
@@ -756,7 +863,7 @@ def apagar(mid: str) -> dict | None:
         for base, nome in ((pasta_arquivos(), e.get("arquivo")), (pasta_originais(), e.get("original"))):
             p = _dentro(base, nome) if nome else None
             if p:
-                p.unlink(missing_ok=True)
+                _apagar_se_der(p)
         _gravar_estado(est)
     return None
 
@@ -776,6 +883,14 @@ LIMITE_ZIP = 1024 ** 3          # 1 GB descompactado
 def exportar(destino: Path) -> dict:
     """Zip com o estado.json e os arquivos dos memes aprovados."""
     import zipfile
+    try:
+        return _exportar(destino, zipfile)
+    except BaseException:
+        _apagar_se_der(Path(destino))          # nunca deixa zip pela metade (disco cheio, arquivo preso, ...)
+        raise
+
+
+def _exportar(destino: Path, zipfile) -> dict:
     est = _ler_estado()
     memes_est = {}
     n = 0
@@ -874,12 +989,20 @@ def importar(zip_caminho: Path) -> dict:
                     destino = _dentro(pasta_arquivos(), nome_arq)
                     if destino:
                         tmp = destino.with_name(destino.stem + ".parcial" + destino.suffix)
-                        with z.open(nome_zip) as src, open(tmp, "wb") as dst:
-                            shutil.copyfileobj(src, dst)
-                        for velho in pasta_arquivos().glob(f"{mid}.*"):
-                            if velho != destino and velho != tmp:
-                                velho.unlink(missing_ok=True)
-                        tmp.replace(destino)
+                        try:
+                            with z.open(nome_zip) as src, open(tmp, "wb") as dst:
+                                shutil.copyfileobj(src, dst)
+                            for velho in pasta_arquivos().glob(f"{mid}.*"):
+                                if velho != destino and velho != tmp:
+                                    _apagar_se_der(velho)
+                            _trocar(tmp, destino)
+                        except BaseException:
+                            _apagar_se_der(tmp)
+                            try:
+                                _gravar_estado(est)     # o que já foi importado fica valendo
+                            except Exception:  # noqa: BLE001
+                                pass
+                            raise
                         novo["arquivo"] = destino.name
                         novo.setdefault("baixado_em", int(time.time()))
                         n_arq += 1
@@ -893,7 +1016,7 @@ def importar(zip_caminho: Path) -> dict:
                     elif atual.get("arquivo"):
                         p = _dentro(pasta_arquivos(), atual["arquivo"])
                         if p:
-                            p.unlink(missing_ok=True)
+                            _apagar_se_der(p)
                         novo.pop("duracao", None)
                 est["memes"][mid] = novo
                 n += 1
