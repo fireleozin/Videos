@@ -1,3 +1,4 @@
+import type React from 'react'
 import type { Aparencia, Config, Enquadramento } from '../api/types'
 import { cx } from '../lib/formato'
 
@@ -173,10 +174,7 @@ export function PreviaCelular({
       </div>
       )}
       {aparencia.memes.popup_dinheiro && !horizontal && (
-        <div className="absolute font-black" style={{ right: 60 * k, top: `${Math.max(30, l.pos_y_pct - 16)}%`, transform: 'rotate(-6deg)', fontSize: 64 * k,
-          color: '#0b2a12', background: '#5CF08B', padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)` }}>
-          R$ 300!
-        </div>
+        <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top={`${Math.max(30, l.pos_y_pct - 16)}%`} />
       )}
       {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
@@ -200,4 +198,48 @@ export function PreviaCelular({
       {!horizontal && <div className="absolute left-1/2 top-[13px] h-[5px] w-[54px] -translate-x-1/2 rounded-full bg-black/80" />}
     </div>
   )
+}
+
+
+/** Pop-up de dinheiro na prévia, no estilo escolhido (imita o que legendas._desenho_popup desenha no vídeo). */
+function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: string }) {
+  const base: React.CSSProperties = { position: 'absolute', right: 60 * k, top, fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
+  const f = 64 * k
+  const sombra = `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)`
+  switch (estilo) {
+    case 'etiqueta':
+      return <div style={{ ...base, transform: 'rotate(-3deg)', fontSize: f * 0.95, color: '#05301A', background: '#2BE07A',
+        padding: `${6 * k}px ${26 * k}px`, borderRadius: 999, boxShadow: sombra }}>+ R$ 300</div>
+    case 'card':
+      return (
+        <div style={{ ...base, right: 50 * k, background: '#141615', border: `${2 * k}px solid rgba(62,229,138,.6)`, borderRadius: 22 * k,
+          padding: `${14 * k}px ${30 * k}px`, boxShadow: `0 ${8 * k}px ${26 * k}px rgba(0,0,0,.6)`, textAlign: 'center' }}>
+          <div style={{ fontSize: f * 0.4, color: '#C4CAC7', fontWeight: 700, letterSpacing: f * 0.04 }}>GANHO DA CORRIDA</div>
+          <div style={{ fontSize: f * 1.15, color: '#3EE58A' }}>R$ 300,00</div>
+        </div>
+      )
+    case 'neon':
+      return <div style={{ ...base, fontSize: f * 1.1, color: '#EFFFF4', WebkitTextStroke: `${3 * k}px #13A851`,
+        textShadow: `0 0 ${10 * k}px #3BFF8C, 0 0 ${24 * k}px #3BFF8C, 0 0 ${44 * k}px #3BFF8C` }}>R$ 300</div>
+    case 'adesivo':
+      return <div style={{ ...base, transform: 'rotate(-6deg)', fontSize: f, color: '#000', background: '#FFC72C',
+        border: `${4 * k}px solid #000`, padding: `${4 * k}px ${20 * k}px`, borderRadius: 18 * k, boxShadow: `${6 * k}px ${8 * k}px 0 #000` }}>R$ 300!</div>
+    case 'balao':
+      return (
+        <div style={{ ...base, fontSize: f * 0.95, color: '#141414', background: '#fff', padding: `${8 * k}px ${26 * k}px`, borderRadius: 26 * k, boxShadow: sombra }}>
+          R$ 300
+          <span style={{ position: 'absolute', left: '22%', bottom: -16 * k, width: 0, height: 0, borderLeft: `${14 * k}px solid transparent`,
+            borderRight: `${14 * k}px solid transparent`, borderTop: `${18 * k}px solid #fff` }} />
+        </div>
+      )
+    case 'contorno':
+      return <div style={{ ...base, transform: 'rotate(-3deg)', fontSize: f * 1.35, color: '#fff', WebkitTextStroke: `${6 * k}px #000`,
+        paintOrder: 'stroke fill', textShadow: `${3 * k}px ${3 * k}px 0 #000` }}>R$ 300</div>
+    case 'vidro':
+      return <div style={{ ...base, fontSize: f * 0.85, color: '#fff', background: 'rgba(16,16,16,.72)', border: `${2 * k}px solid rgba(255,255,255,.25)`,
+        padding: `${8 * k}px ${28 * k}px`, borderRadius: 999, backdropFilter: 'blur(6px)' }}>R$ 300</div>
+    default:   // clássico
+      return <div style={{ ...base, transform: 'rotate(-6deg)', fontSize: f, color: '#0b2a12', background: '#5CF08B',
+        padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: sombra }}>R$ 300!</div>
+  }
 }
