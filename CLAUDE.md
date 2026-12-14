@@ -54,7 +54,8 @@ pergunta e só instala no C: com confirmação.)
 - Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
 - **Música do YouTube e efeitos prontos (decisão de 14/12):** a usuária aceita o risco de strike e quer buscar/baixar
   música do YouTube dentro do app, música no ritmo da batida, importar packs de motion/transições, editor de efeitos
-  com linha do tempo e memes/comentários automáticos. Fazer, avisando o risco na tela (o canal é do Danilo). Packs:
+  com linha do tempo e memes/comentários automáticos. São funções do APP, para todos os canais (não só o do Danilo);
+  só o conteúdo (regras, referências, dicionário, série/meta) é por canal. Avisar o risco na tela. Packs:
   o app importa arquivos que ela tiver; nunca baixar nem indicar material pirata; arquivos nunca vão para o GitHub.
 
 ## Estratégia de conteúdo do Danilo (passada por ele em 13/12) — vale SÓ para o canal "danilo"
