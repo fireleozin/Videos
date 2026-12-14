@@ -2,21 +2,20 @@
 // que ainda não está aqui aparece com o próprio nome arrumado ("marca_texto" → "Marca texto"), sem quebrar a tela.
 
 export const NOMES_LEGENDA: Record<string, { nome: string; texto: string }> = {
-  padrao: { nome: 'Padrão', texto: 'Palavra falada agora na cor de destaque.' },
-  caixa: { nome: 'Caixa', texto: 'Cada palavra numa caixa escura, fácil de ler em qualquer fundo.' },
-  karaoke: { nome: 'Karaokê', texto: 'As palavras se enchem de cor conforme são faladas.' },
-  pulo: { nome: 'Pulo', texto: 'A palavra falada agora cresce um pouco.' },
-  enfase: { nome: 'Ênfase', texto: 'Tudo branco; só as palavras fortes (números, valores, “nunca”…) na cor de destaque.' },
-  explosao: { nome: 'Explosão', texto: 'A palavra forte entra grande, com um tranco.' },
-  uma_palavra: { nome: 'Uma palavra', texto: 'Uma palavra por vez, bem grande no meio da tela.' },
-  minimalista: { nome: 'Minimalista', texto: 'Letra mais fina, sem contorno pesado. Discreta.' },
-  revelar: { nome: 'Revelar', texto: 'A frase aparece apagada e cada palavra acende quando é falada.' },
-  marca_texto: { nome: 'Marca-texto', texto: 'Uma faixa colorida passa por trás da palavra falada.' },
-  empilhado: { nome: 'Empilhado', texto: 'Duas linhas curtas, uma em cima da outra, a de baixo maior.' },
-  neon: { nome: 'Neon', texto: 'Letras com brilho colorido em volta.' },
-  editorial: { nome: 'Editorial', texto: 'Letra de revista, caixa alta e baixa, sem exagero.' },
-  conversa: { nome: 'Conversa', texto: 'Cada pessoa num balão, como numa conversa de celular.' },
-  emoji: { nome: '+ Emoji', texto: 'A legenda ganha um emoji no fim das frases fortes.' },
+  padrao: { nome: 'Clássico', texto: 'A palavra falada agora fica colorida.' },
+  caixa: { nome: 'Caixa', texto: 'Cada palavra numa caixinha escura.' },
+  karaoke: { nome: 'Karaokê', texto: 'As palavras vão se enchendo de cor.' },
+  pulo: { nome: 'Pulo', texto: 'A palavra falada agora dá um pulinho.' },
+  enfase: { nome: 'Ênfase', texto: 'Tudo branco; só as palavras fortes coloridas.' },
+  explosao: { nome: 'Explosão', texto: 'Letra de gibi, grande e torta, com sombra.' },
+  uma_palavra: { nome: 'Uma palavra', texto: 'Uma palavra por vez, grande.' },
+  minimalista: { nome: 'Minimalista', texto: 'Letra pequena e limpa, sem contorno.' },
+  revelar: { nome: 'Revelar', texto: 'A frase aparece apagada e acende palavra por palavra.' },
+  marca_texto: { nome: 'Marca-texto', texto: 'Faixa amarela atrás da palavra falada.' },
+  empilhado: { nome: 'Empilhado', texto: 'Palavra forte gigante, empilhada à esquerda.' },
+  neon: { nome: 'Neon', texto: 'Letras brancas com brilho rosa e azul.' },
+  editorial: { nome: 'Editorial', texto: 'Letra de revista; a palavra forte em itálico.' },
+  conversa: { nome: 'Conversa', texto: 'Balão de mensagem, como no celular.' },
 }
 
 export const NOMES_GANCHO: Record<string, { nome: string; texto: string }> = {

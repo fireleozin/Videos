@@ -106,3 +106,43 @@ def test_padrao_por_canal():
         "estilo"] == "neon"
     assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "xyz"}}})["legenda"][
         "estilo"] == "revelar"
+
+
+def _fala(frase, passo=0.3):
+    return [(i * passo, i * passo + passo - 0.05, w, 0) for i, w in enumerate(frase.split())]
+
+
+def test_numero_por_extenso_vira_algarismo():
+    pal = L._palavras_prontas(_fala("chegamos mil e oito e sessenta e nove reais hoje"), {})
+    ws = [w["w"] for w in pal]
+    assert ws == ["CHEGAMOS", "1.008,69", "REAIS", "HOJE"]
+    n = pal[1]
+    assert n["t"] == 0.3 and abs(n["fim"] - 2.35) < 1e-6        # do início de "mil" ao fim de "nove"
+    assert n["dinheiro"] and pal[2]["dinheiro"] and not pal[0]["dinheiro"]
+    # com o valor por extenso e "R$" grudado pelo Whisper
+    assert [w["w"] for w in L._palavras_prontas(_fala("fiz R$340 hoje"), {})][1] == "R$ 340"
+    assert [w["w"] for w in L._palavras_prontas([(0, .2, "R", 0), (.2, .5, "$8", 0), (.5, .6, ",00", 0)], {})] \
+        == ["R$ 8,00"]
+    # hora não é dinheiro, mesmo com "reais" logo antes
+    pal = L._palavras_prontas(_fala("trezentos e quarenta reais em onze horas"), {})
+    assert [w["w"] for w in pal] == ["340", "REAIS", "EM", "11", "HORAS"]
+    assert not pal[3]["dinheiro"]
+    # o .srt também sai com algarismos
+    assert any("1.008,69" in w["raw"] for w in L._palavras_prontas(_fala("deu mil e oito e sessenta e nove reais"), {}))
+
+
+@pytest.mark.parametrize("estilo", ["enfase", "explosao", "revelar", "marca_texto", "empilhado", "uma_palavra",
+                                    "editorial"])
+def test_valor_em_reais_fica_verde(tmp_path, estilo):
+    ap = copy.deepcopy(config.APARENCIA)
+    ap["titulo"]["mostrar"] = False
+    ap["legenda"]["estilo"] = estilo
+    cam = tmp_path / "v.ass"
+    L.gerar_ass(_fala("hoje eu fiz trezentos e quarenta reais"), 6.0, "", ap, "rosto", {}, str(cam))
+    txt = cam.read_text(encoding="utf-8")
+    assert "340" in txt and "trezentos" not in txt.lower()
+    assert L._cor_tag(L.COR_VERDE) in txt
+
+
+def test_selo_46():
+    assert L.SELO_TAM == 46

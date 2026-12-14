@@ -2,6 +2,7 @@ import type React from 'react'
 import type { Aparencia, AparenciaTitulo, Config, Enquadramento } from '../api/types'
 import { cx } from '../lib/formato'
 import { SobreposicaoZonas } from './SobreposicaoZonas'
+import { ESTILOS_LEGENDA_NOVOS, LegendaNova } from './LegendaPrevia'
 import type { ElementoTela, Plataforma } from './SobreposicaoZonas'
 
 /** Nome e @ ainda são os provisórios do app ("SEU CANAL", "@seucanal"), ou estão vazios. */
@@ -207,7 +208,7 @@ export function elementosDaPrevia(a: Aparencia, estiloGancho: string, comSerie =
 
 export function PreviaCelular({
   aparencia, largura = 260, titulo = 'Ela jurou que eu era o ex dela 😳', legenda = ['EU', 'NUNCA', 'VI'],
-  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho,
+  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho, estiloLegenda,
 }: {
   aparencia: Aparencia
   largura?: number
@@ -222,12 +223,15 @@ export function PreviaCelular({
   zonas?: Plataforma | null
   /** estilo do gancho já resolvido ("" no salvo = o do canal) */
   estiloGancho?: string
+  /** estilo da legenda já resolvido ("" no salvo = o do canal) */
+  estiloLegenda?: string
 }) {
   const w = horizontal ? largura : largura
   const h = horizontal ? (largura * 9) / 16 : (largura * 16) / 9
   const k = (horizontal ? h : w) / 1080 // escala de "px do vídeo" para px da tela
   const { titulo: t, legenda: l, identidade: id, marca_dagua: md } = aparencia
   const palavras = legenda.slice(0, Math.max(1, l.max_palavras))
+  const estiloLeg = estiloLegenda || l.estilo || 'padrao'
   const contorno = l.contorno
     ? { WebkitTextStroke: `${Math.max(1, 7 * k)}px #000`, paintOrder: 'stroke fill' as const, textShadow: `0 ${4 * k}px ${10 * k}px rgba(0,0,0,.45)` }
     : { textShadow: `0 ${4 * k}px ${14 * k}px rgba(0,0,0,.7)` }
@@ -254,10 +258,13 @@ export function PreviaCelular({
             boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone',
           }}>{legenda.length > 3 ? legenda.join(' ') : 'Eu nunca vi uma corrida dessas, mano. Ela entrou já falando do ex'}</span>
         </div>
+      ) : ESTILOS_LEGENDA_NOVOS.has(estiloLeg) ? (
+        <LegendaNova estilo={estiloLeg} l={l} k={k} emoji={!!l.emoji} />
       ) : (
       <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${30 * k}px` }}>
+        {l.emoji && <span aria-hidden className="basis-full" style={{ fontSize: 70 * k, lineHeight: 1.1 }}>😳</span>}
         {palavras.map((p, i) => {
-          const estilo = l.estilo ?? 'padrao'
+          const estilo = estiloLeg
           const ativa = i === destaque
           // karaokê: as palavras já faladas ficam na cor de destaque; a atual está "enchendo" (metade)
           const karaoke = estilo === 'karaoke'

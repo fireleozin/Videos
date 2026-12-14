@@ -509,6 +509,42 @@ def _juntar_hifens(palavras: list) -> list:
             out[-1] = (a0, b, p0 + p, seg)
         elif p:
             out.append((a, b, p, seg))
+    # "R$340" (junto pelo Whisper ou pela colagem acima) vira "R$ 340", como se escreve
+    return [(a, b, re.sub(r"R\$(?=\d)", "R$ ", p), seg) for a, b, p, seg in out]
+
+
+# depois do número, essas palavras dizem que NÃO é dinheiro ("onze horas" com "reais" na frase anterior)
+_UNIDADES_NAO_DINHEIRO = {"hora", "horas", "h", "km", "quilometro", "quilometros", "minuto", "minutos", "dia", "dias",
+                          "corrida", "corridas", "viagem", "viagens", "vez", "vezes", "ano", "anos", "mes", "meses",
+                          "semana", "semanas", "segundo", "segundos", "metro", "metros", "litro", "litros", "pessoa",
+                          "pessoas", "passageiro", "passageiros", "por", "porcento"}
+_MOEDA_LEG = {"reais", "real", "conto", "contos", "mango", "mangos", "mangote", "mangotes", "pila", "pilas", "pau",
+              "paus", "r$"}
+
+
+def _numeros_por_extenso(palavras: list) -> list:
+    """"mil e oito e sessenta e nove reais" vira uma palavra só, "1.008,69", com o início da 1ª palavra e o fim da
+    última (numeros.converter_palavras decide o que é número e o que é dinheiro). Só junta palavras do mesmo trecho.
+    Entrada e saída: [(ini, fim, palavra, trecho)]."""
+    try:
+        from . import numeros
+        trocas = numeros.converter_palavras(palavras)
+    except Exception:          # o módulo de números é um extra: sem ele, a legenda fica por extenso
+        return palavras
+    out, i = [], 0
+    trocas = {i0: (i1, txt) for i0, i1, txt in trocas if 0 <= i0 <= i1 < len(palavras)}
+    while i < len(palavras):
+        if i in trocas and all(w[3] == palavras[i][3] for w in palavras[i:trocas[i][0] + 1]):
+            i1, txt = trocas[i]
+            prox = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", palavras[i1 + 1][2]).lower()) if i1 + 1 < len(palavras) else ""
+            if txt.startswith("R$ ") and prox in _UNIDADES_NAO_DINHEIRO:
+                txt = txt[3:]                     # "R$ 11 horas": a hora não é dinheiro
+            pont = re.search(r"[.,;:!?…]+$", str(palavras[i1][2]).strip())
+            out.append((palavras[i][0], palavras[i1][1], txt + (pont.group(0) if pont else ""), palavras[i][3]))
+            i = i1 + 1
+        else:
+            out.append(palavras[i])
+            i += 1
     return out
 
 
@@ -604,17 +640,32 @@ def _marcar_enfase(pal: list) -> None:
 
 def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False) -> list:
     pal = []
-    for a, b, p, seg in _juntar_hifens(palavras):
+    juntas = _juntar_hifens(palavras)
+    n_antes = len(juntas)
+    juntas = _numeros_por_extenso(juntas)
+    unidas = set()                    # índices (em pal) dos números que juntaram várias palavras faladas
+    for a, b, p, seg in juntas:
         p = texto_tela(p)             # "\n", tag ASS ou emoji vindo do Whisper
         if not p:
             continue
         p = censurar(p, censura)
         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
+        if len(juntas) != n_antes and re.search(r"\d", p) and b - a > 0.6:
+            unidas.add(len(pal))
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):
+        # valor em reais: "R$ 340", "340 reais" (o número e a moeda) — fica verde nos estilos com destaque
+        nuc = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", wd["raw"]).lower())
+        prox = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", pal[i + 1]["raw"]).lower()) if i + 1 < len(pal) else ""
+        ant = pal[i - 1] if i else None
+        wd["dinheiro"] = bool(re.match(r"R\$", wd["raw"]) or (re.search(r"\d", wd["raw"]) and prox in _MOEDA_LEG)
+                              or (nuc in _MOEDA_LEG and ant is not None and re.search(r"\d", ant["raw"])))
+    for i, wd in enumerate(pal):
         # o Whisper às vezes "estica" a palavra por cima do silêncio (até 8 s): limita ao tamanho plausível
-        wd["fim"] = min(wd["fim"], wd["t"] + max(0.6, 0.09 * len(wd["raw"]) + 0.2))
+        # (o número por extenso que virou algarismo dura o tempo de ser dito: "mil e oito e sessenta e nove")
+        if i not in unidas:
+            wd["fim"] = min(wd["fim"], wd["t"] + max(0.6, 0.09 * len(wd["raw"]) + 0.2))
         if i + 1 < len(pal):
             wd["fim"] = max(min(wd["fim"], pal[i + 1]["t"]), wd["t"] + 0.06)
     return pal
@@ -974,7 +1025,7 @@ def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam:
     return ys
 
 
-SELO_X, SELO_Y, SELO_TAM, SELO_RAIO = 60, 270, 40, 18
+SELO_X, SELO_Y, SELO_TAM, SELO_RAIO = 60, 270, 46, 18   # 46 px: legível no celular (crítico: 44-48)
 SELO_DUR, SELO_SERIE_DUR = 2.0, 3.0
 
 
@@ -1123,12 +1174,15 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, c
                 partes = []
                 for j, x_ in enumerate(bl):
                     if j == forte:
+                        # valor em reais: verde (guia de estilo: verde = dinheiro/resultado)
+                        cd = (f"\\c&H{_cor_tag(COR_VERDE)}&\\bord{contorno}"
+                              if x_.get("dinheiro") and not x_.get("outra") else cor_dest(x_))
                         if j == k:     # cresce ao ser dita e volta à escala da linha (sem matar o "pulinho")
                             volta = pop or "\\fscx100\\fscy100"
-                            partes.append(f"{{{cor_dest(x_)}\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)}}"
+                            partes.append(f"{{{cd}\\fscx112\\fscy112\\t(0,140,\\fscx100\\fscy100)}}"
                                           f"{x_['w']}{{{volta}}}")
                         else:
-                            partes.append(f"{{{cor_dest(x_)}}}{x_['w']}")
+                            partes.append(f"{{{cd}}}{x_['w']}")
                     else:
                         partes.append(f"{{{cor(x_)}}}{x_['w']}")
                 ev.append(f"Dialogue: 1,{ini},{fim},Leg,,0,0,0,,{cab}{' '.join(partes)}")
@@ -1248,6 +1302,8 @@ def _marcar_chave(pal: list) -> None:
 def _emoji_da_chave(grupo: list, vizinhas: list) -> str | None:
     """Nome do emoji (arquivo em emojis/) para a palavra-chave, ou None se nenhuma regra casar (melhor sem emoji
     do que um emoji sem motivo). Número sem unidade conhecida: só com R$/reais/mil por perto vira dinheiro."""
+    if any(x.get("dinheiro") for x in grupo):
+        return "dinheiro"
     palavras = [_nucleo(x["raw"]) for x in grupo]
     perto = [_nucleo(x["raw"]) for x in vizinhas]
     for rx, nome in _EMOJI_REGRAS:
@@ -1291,6 +1347,10 @@ class _Est:
 
     def destaque(self, wd):
         return COR_OUTRA_DESTAQUE if wd.get("outra") else self.dest
+
+    def valor(self, wd):
+        """Cor da palavra em destaque: verde se for valor em reais (guia: verde = dinheiro), senão a de destaque."""
+        return COR_OUTRA_DESTAQUE if wd.get("outra") else self.verde if wd.get("dinheiro") else self.dest
 
     def texto(self, wd):
         return _txt_palavra(wd, self.maiusc)
@@ -1420,7 +1480,7 @@ def _r_explosao(est, bl, y, tam, fim_b, bi):
                "\\t(170,230,\\fscx100\\fscy100)") if k == 0 else ""
         partes = []
         for j, x in enumerate(bl):
-            c = est.destaque(x) if (j == k or x.get("chave") or int(x.get("enfase") or 0) >= 3) else est.base(x)
+            c = est.valor(x) if (j == k or x.get("chave") or int(x.get("enfase") or 0) >= 3) else est.base(x)
             partes.append(f"{{\\c&H{c}&}}{est.texto(x)}")
         ev.append(_ev(1, a, b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\fsp{est.esp}\\bord10\\3c&H000000&"
                                f"\\shad7\\4c&H000000&\\4a&H00&\\frz{giros[bi % len(giros)]}{pop}}}" + " ".join(partes)))
@@ -1435,7 +1495,7 @@ def _r_uma_palavra(est, bl, y, tam, fim_b, bi):
     if outra:
         c = COR_OUTRA_DESTAQUE if (forte >= 2 or chave) else COR_OUTRA_VOZ
     else:
-        c = est.verde if forte >= 3 else est.dest if (forte >= 2 or chave) else est.branco
+        c = est.verde if any(x.get("dinheiro") for x in bl) else est.dest if (forte >= 2 or chave) else est.branco
     fs = int(tam * (1.12 if forte >= 3 and est.largura(bl, int(tam * 1.12)) <= est.larg_max else 1.0))
     txt = " ".join(est.texto(x) for x in bl)
     if fim_b <= bl[0]["t"]:
@@ -1477,9 +1537,10 @@ def _r_revelar(est, bl, y, tam, fim_b, bi):
         txt = ""
         for j, x in enumerate(bl):
             if j < k:
-                s = f"{{\\alpha&H00&\\blur0\\c&H{est.base(x)}&}}{est.texto(x)}"
+                c = est.verde if x.get("dinheiro") and not x.get("outra") else est.base(x)   # o valor fica verde
+                s = f"{{\\alpha&H00&\\blur0\\c&H{c}&}}{est.texto(x)}"
             elif j == k:     # entra: transparente -> opaca, desfocada -> nítida, na cor de destaque
-                s = f"{{\\alpha&HFF&\\blur6\\c&H{est.destaque(x)}&\\t(0,130,\\alpha&H00&\\blur0)}}{est.texto(x)}"
+                s = f"{{\\alpha&HFF&\\blur6\\c&H{est.valor(x)}&\\t(0,130,\\alpha&H00&\\blur0)}}{est.texto(x)}"
             else:            # ainda não dita: ocupa o lugar (a linha não "anda"), mas invisível
                 s = f"{{\\alpha&HFF&\\blur0}}{est.texto(x)}"
             if j == 0:
@@ -1497,7 +1558,8 @@ def _r_marca_texto(est, bl, y, tam, fim_b, bi):
     cx = est.W // 2
     faixa = _faixa_chave(bl)
     pos = _centros(est, bl, tam, cx)
-    texto_faixa = "111111" if _claro(est.dest_hex) else "FFFFFF"
+    dinheiro = bool(faixa) and any(x.get("dinheiro") for x in bl[faixa[0]:faixa[1] + 1])
+    texto_faixa = "111111" if (dinheiro or _claro(est.dest_hex)) else "FFFFFF"
     ev = []
     for k, a, b in _intervalos(bl, fim_b):
         partes = []
@@ -1515,7 +1577,7 @@ def _r_marca_texto(est, bl, y, tam, fim_b, bi):
         pad = tam * 0.14
         bx0, bx1 = x0 - pad, x1 + pad
         by0, by1 = y - tam * 0.40, y + tam * 0.42
-        cor_f = COR_OUTRA_VOZ if bl[faixa[0]].get("outra") else est.dest
+        cor_f = COR_OUTRA_VOZ if bl[faixa[0]].get("outra") else est.verde if dinheiro else est.dest
         desenho = _ret_arredondado(0, 0, bx1 - bx0, by1 - by0, tam * 0.08)
         # a faixa "pinta" da esquerda para a direita em 200 ms quando a palavra-chave é dita
         ev.append(_ev(1, bl[faixa[0]]["t"], fim_b,
@@ -1572,7 +1634,7 @@ def _r_empilhado(est, bl, y, tam, fim_b, bi):
         for k, p in enumerate(g):    # as palavras da linha surgem quando ditas
             if grande:
                 c = (COR_OUTRA_DESTAQUE if p.get("outra") else
-                     est.verde if any(int(q.get("enfase") or 0) >= 3 for q in g) else est.dest)
+                     est.verde if any(q.get("dinheiro") for q in g) else est.dest)
             else:
                 c = est.base(p)
             if k == 0:
@@ -1620,7 +1682,8 @@ def _r_editorial(est, bl, y, tam, fim_b, bi):
         ps = []
         for x in bl:
             if x.get("chave"):
-                c = "000000" if sombra else (COR_OUTRA_DESTAQUE if x.get("outra") else creme)
+                c = "000000" if sombra else (COR_OUTRA_DESTAQUE if x.get("outra") else
+                                             _cor_tag(COR_VERDE) if x.get("dinheiro") else creme)
                 dt = int((x["t"] - a) * 1000)
                 ps.append(f"{{\\fn{fn_s}\\i1\\fs{fs_s}\\c&H{c}&\\alpha&HFF&\\t({dt},{dt + 160},"
                           f"\\alpha&H{'40' if sombra else '00'}&)}}{est.texto(x)}{{\\fn{est.fonte}\\i0\\fs{tam}}}")

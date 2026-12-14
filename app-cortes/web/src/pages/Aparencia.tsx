@@ -40,6 +40,15 @@ function AmostraGancho({ a, estilo }: { a: Aparencia; estilo: string }) {
   )
 }
 
+/** O GET devolve o estilo já resolvido (ex.: "revelar"); salvo vazio = segue o padrão do canal: a tela guarda "". */
+function normalizar(a: Aparencia): Aparencia {
+  const { segue_canal, ...resto } = a
+  const n = structuredClone(resto) as Aparencia
+  if (segue_canal?.legenda) n.legenda.estilo = ''
+  if (segue_canal?.gancho) n.titulo.estilo = ''
+  return n
+}
+
 const ABAS_ESTILO: { id: Aba; nome: string }[] = [
   { id: 'titulo', nome: 'Título' }, { id: 'legenda', nome: 'Legenda' },
   { id: 'identidade', nome: 'Identidade' }, { id: 'extras', nome: 'Memes e extras' },
@@ -49,7 +58,7 @@ export default function AparenciaPagina() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Estilo dos vídeos' }])
   const toast = useToast()
   const { config } = useApp()
-  const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(api.aparencia)
+  const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(() => api.aparencia().then(normalizar))
   const { dados: estilos } = useDados(api.estilos)
   // listas de estilos que o motor conhece (estilo novo do motor aparece aqui sem mudar a tela)
   const { dados: opcoes } = useDados(api.opcoesAparencia)
@@ -89,6 +98,9 @@ export default function AparenciaPagina() {
   const ganchoDoCanal = opcoes?.gancho_padrao_canal?.[canalPadrao] || 'atual'
   /** estilo do gancho valendo: o escolhido, ou o padrão do canal ("" salvo) */
   const estiloGancho = (a?.titulo.estilo && ganchos.includes(a.titulo.estilo) ? a.titulo.estilo : ganchoDoCanal) || 'atual'
+  const legendaDoCanal = opcoes?.legenda_padrao_canal?.[canalPadrao] || 'padrao'
+  /** estilo da legenda valendo: o escolhido, ou o padrão do canal ("" salvo) */
+  const estiloLegenda = (a?.legenda.estilo && legendas.includes(a.legenda.estilo) ? a.legenda.estilo : legendaDoCanal) || 'padrao'
   const vertical = vista !== 'horizontal'
   const avisosZonas = a && previa && zonas !== 'nenhuma' && vertical
     ? conflitosZonas(zonas, elementosDaPrevia(previa, estiloGancho, !!serie?.ligado)) : []
@@ -244,19 +256,27 @@ export default function AparenciaPagina() {
               <div className="grid grid-cols-2 gap-x-8 gap-y-5">
                 <div className="col-span-2">
                   <div className="rotulo" id="rotulo-estilo-legenda">Estilo da legenda</div>
-                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-labelledby="rotulo-estilo-legenda">
-                    {legendas.map((id) => {
-                      const ativo = (a.legenda.estilo ?? 'padrao') === id
+                  <div className="grid grid-cols-3 gap-2 2xl:grid-cols-4" role="radiogroup" aria-labelledby="rotulo-estilo-legenda">
+                    {['', ...legendas].map((id) => {
+                      const ativo = (a.legenda.estilo ?? '') === id
+                      const n = id ? nomeLegenda(id) : { nome: `Padrão do canal (${nomeLegenda(legendaDoCanal).nome})`, texto: `Segue o estilo do canal: ${nomeLegenda(legendaDoCanal).texto.charAt(0).toLowerCase()}${nomeLegenda(legendaDoCanal).texto.slice(1)}` }
                       return (
-                        <button key={id} type="button" role="radio" aria-checked={ativo} title={nomeLegenda(id).texto} onClick={() => set((x) => { x.legenda.estilo = id })}
-                          className={cx('inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] transition-colors',
-                            ativo ? 'border-primario-borda bg-primario-fundo font-medium text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto')}>
-                          {ativo && <Check className="h-3.5 w-3.5 text-primario-claro" strokeWidth={3} aria-hidden />}{nomeLegenda(id).nome}
+                        <button key={id || 'canal'} type="button" role="radio" aria-checked={ativo} onClick={() => set((x) => { x.legenda.estilo = id })}
+                          className={cx('relative min-h-[64px] rounded-xl border px-3 py-2 text-left transition-colors',
+                            ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2', !id && 'col-span-full sm:col-span-1')}>
+                          <span className="flex items-center justify-between gap-1.5 text-[13px] font-medium text-texto">
+                            <span className="truncate">{n.nome}</span>
+                            {ativo && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
+                          </span>
+                          <span className="mt-0.5 line-clamp-2 block text-[12px] leading-4 text-texto3">{n.texto || 'Estilo novo: veja na prévia de um corte.'}</span>
                         </button>
                       )
                     })}
                   </div>
-                  <p className="mt-1.5 text-[12px] text-texto3">{nomeLegenda(a.legenda.estilo ?? 'padrao').texto || 'Estilo novo: confira no vídeo de prévia de um corte.'}</p>
+                  <div className="mt-3 rounded-xl border border-linha px-4 py-1">
+                    <Interruptor ligado={!!a.legenda.emoji} mudar={(v) => set((x) => { x.legenda.emoji = v })} rotulo="Emoji na palavra forte"
+                      descricao="Um emoji pequeno aparece em cima da palavra mais forte da frase (dinheiro, susto, risada). No máximo um de vez em quando, para não poluir." />
+                  </div>
                 </div>
                 <div>
                   <label className="rotulo" htmlFor="l-fonte">Fonte</label>
@@ -383,7 +403,7 @@ export default function AparenciaPagina() {
           ))}
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
             <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
-              estiloGancho={estiloGancho} zonas={vertical && zonas !== 'nenhuma' ? zonas : null} />
+              estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null} />
           </div>
         </Cartao>
       </div>

@@ -225,6 +225,8 @@ export interface OpcoesAparencia {
   estilos_legenda: string[]
   estilos_gancho: string[]
   gancho_padrao_canal: Record<string, string>
+  /** estilo da legenda que vale quando a pessoa não escolheu (ex.: {danilo: "revelar"}) */
+  legenda_padrao_canal?: Record<string, string>
 }
 
 export interface AparenciaLegenda {
@@ -235,8 +237,10 @@ export interface AparenciaLegenda {
   contorno: boolean
   pos_y_pct: number
   max_palavras: number
-  /** padrao · caixa · karaoke · pulo · enfase e os que o motor trouxer (GET /api/aparencia/opcoes) */
+  /** padrao · caixa · karaoke · pulo · enfase e os que o motor trouxer (GET /api/aparencia/opcoes); "" = o do canal */
   estilo?: string
+  /** emoji pequeno em cima da palavra forte */
+  emoji?: boolean
 }
 
 export interface Aparencia {
@@ -245,6 +249,8 @@ export interface Aparencia {
   legenda: AparenciaLegenda
   identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
   marca_dagua: { mostrar: boolean; texto: string }
+  /** só no GET: legenda/gancho salvos vazios (seguem o padrão do canal) */
+  segue_canal?: SegueCanal
   memes: {
     /** 1.4.0: padrão do lote para o meme automático da biblioteca (1 por corte, só em pausa) */
     auto?: boolean
@@ -268,6 +274,9 @@ export interface Aparencia {
     cor_por_voz?: boolean
   }
 }
+
+/** GET /api/aparencia: o estilo salvo está vazio ("" = segue o padrão do canal). Só informativo. */
+export type SegueCanal = { legenda: boolean; gancho: boolean }
 
 export interface EstiloPronto {
   id: string

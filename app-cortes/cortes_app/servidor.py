@@ -280,9 +280,21 @@ def _ap_com_avatar(ap: dict) -> dict:
     return ap
 
 
+def _segue_canal(cfg: dict) -> dict:
+    """Se a legenda e o gancho SALVOS estão vazios ("" = o padrão do canal). O GET da aparência já devolve o estilo
+    resolvido (ex.: "revelar"), então a tela precisa disto para marcar "Padrão do canal"."""
+    salva = cfg.get("aparencia") if isinstance(cfg.get("aparencia"), dict) else {}
+    leg = (salva.get("legenda") or {}) if isinstance(salva.get("legenda"), dict) else {}
+    tit = (salva.get("titulo") or {}) if isinstance(salva.get("titulo"), dict) else {}
+    leg_salva = leg.get("estilo") if salva else cfg.get("legenda_estilo", "")
+    return {"legenda": leg_salva not in getattr(config, "ESTILOS_LEGENDA", []),
+            "gancho": tit.get("estilo") not in getattr(config, "ESTILOS_GANCHO", [])}
+
+
 @app.get("/api/aparencia")
 def ler_aparencia():
-    return _ap_com_avatar(config.aparencia(config.carregar()))
+    cfg = config.carregar()
+    return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg))
 
 
 @app.put("/api/aparencia")
@@ -293,6 +305,7 @@ async def salvar_aparencia(request: Request):
         erro(400, "Os dados do estilo vieram estragados.")
     if not isinstance(ap, dict):
         erro(400, "Os dados do estilo vieram estragados.")
+    ap.pop("segue_canal", None)                  # só informativo (GET)
     # bloco nulo ou de tipo errado ({"identidade": null}) volta ao padrão em vez de derrubar o servidor
     ap = config._conforme_padrao(ap, config.APARENCIA)
     ap["identidade"].pop("avatar_url", None)
@@ -325,7 +338,8 @@ def opcoes_aparencia():
     novo no motor aparecer na tela sem mudar a interface."""
     return {"estilos_legenda": list(getattr(config, "ESTILOS_LEGENDA", ["padrao"])),
             "estilos_gancho": list(getattr(config, "ESTILOS_GANCHO", ["atual"])),
-            "gancho_padrao_canal": dict(getattr(config, "ESTILO_GANCHO_CANAL", {}))}
+            "gancho_padrao_canal": dict(getattr(config, "ESTILO_GANCHO_CANAL", {})),
+            "legenda_padrao_canal": dict(getattr(config, "ESTILO_LEGENDA_CANAL", {}))}
 
 
 @app.get("/api/aparencia/avatar")
