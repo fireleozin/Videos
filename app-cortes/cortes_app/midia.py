@@ -65,11 +65,13 @@ class Vigia:
         self._fim.set()
 
 
-def rodar(args, timeout: float | None = None, parado: float | None = None, **kw):
+def rodar(args, timeout: float | None = None, parado: float | None = None, duracao: float | None = None, **kw):
     """Executa um comando e levanta erro com a saída do ffmpeg se falhar.
     timeout (s): teto absoluto. parado (s): só para o ffmpeg; encerra se o tempo processado (-progress) não
     avançar por esse tanto (um 4K lento num PC fraco continua; um ffmpeg travado num driver não segura o app).
-    Estouro de qualquer um dos dois vira Travou (RuntimeError)."""
+    Estouro de qualquer um dos dois vira Travou (RuntimeError).
+    duracao (s): duração esperada da saída. Perto do fim o ffmpeg para de informar progresso enquanto grava o
+    final do arquivo (+faststart reescreve tudo; num HD comum leva minutos): aí só vale o teto absoluto."""
     import threading
     eh_ffmpeg = parado is not None and os_path_base(args[0]).startswith("ffmpeg")
     if eh_ffmpeg:
@@ -94,6 +96,13 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, **kw)
                     if linha != ultimo:      # o tempo processado andou
                         vigia.batida()
                         ultimo = linha
+                        if duracao:
+                            try:
+                                t = int(linha.split(b"=", 1)[1]) / 1e6       # os dois campos vêm em microssegundos
+                            except ValueError:
+                                t = 0.0
+                            if t >= float(duracao) - 1.5:
+                                vigia.parado = float("inf")                 # gravando o final: não é travamento
 
         def ler_err():
             for linha in proc.stderr:

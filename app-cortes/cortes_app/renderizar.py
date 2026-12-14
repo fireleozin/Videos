@@ -492,7 +492,7 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> No
     na placa e com libx264). Se travar num comando que já era esse, falha com mensagem clara (repetir não ajuda)."""
     limite = _tempo_limite(dur) if dur else None
     try:
-        midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX)
+        midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
         return
     except midia.Travou as e:
         travou = e
@@ -506,7 +506,7 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None) -> No
         raise RuntimeError("A montagem do vídeo travou (o FFmpeg parou de avançar) e foi interrompida. "
                            "Feche outros programas pesados e tente de novo; se repetir, reinicie o PC.") from travou
     try:
-        midia.rodar(novo, cwd=str(pasta), timeout=limite, parado=PARADO_MAX)
+        midia.rodar(novo, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
     except midia.Travou as e:
         raise RuntimeError("A montagem do vídeo travou duas vezes (com a placa de vídeo e só no processador) e foi "
                            "interrompida. Tente de novo com menos programas abertos.") from e
