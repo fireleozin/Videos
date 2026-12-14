@@ -94,3 +94,15 @@ Interface (a fazer na 1.4.0):
   Release; verificado pelo atualizador ANTIGO antes de instalar dependências; chaves públicas embutidas (lista com 2
   para troca); chave privada num Environment "release" do GitHub com aprovação da dona, ou no PC dela com senha —
   nunca no repositório. Fixar uv e minisign com hash no instalar.bat; dependências com --require-hashes.
+
+## Aprovado pela usuária em 14/12 (ideias do agente de premissas) — entram na 1.4.1
+- H1 Comentário para fixar: sugerido junto com título/hashtags, para postar e fixar.
+- H2 Resultado de cada post: campo para views/curtidas ~2 dias depois (base de reprise, horário aprendido, F1).
+- H3 Vídeo para o celular pelo Wi-Fi (QR): link temporário, só na rede de casa, só enquanto o QR está aberto.
+- H4 Marcar o momento na gravação: ler as marcas HiLight da GoPro (e "marca essa" falado) e priorizar o trecho.
+- H5 Proteção da conta de motorista (parte simples): aviso + desfocar área à mão (tela do app de corrida, placa,
+     rosto não autorizado) + lembrete "passageiro autorizou?".
+- H6 Pacote do canal entre PCs: exportar/importar regras, referências, nomes, estilo, logo (nunca senhas/chaves).
+- H7 Agendamento assistido: lembrete na hora de cada post com o texto pronto + guia para agendar o dia nas
+     ferramentas grátis das redes.
+Gancho padrão do canal do Danilo: "palavra em destaque" (os 6 estilos viram opções).
