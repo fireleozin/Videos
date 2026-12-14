@@ -220,7 +220,9 @@ def limpar_travas(idade: float = 3600.0) -> int:
     """Na abertura do app: apaga travas de transcrição que sobraram de um processo que morreu (o dono toca a trava
     a cada poucos segundos, então uma trava parada há mais de `idade` s é sobra)."""
     n = 0
-    for p in config.CACHE.glob("*.transcrevendo") if config.CACHE.is_dir() else []:
+    pegos = (list(config.CACHE.glob("*.transcrevendo")) + list(config.CACHE.glob("*.transcrevendo.roubo"))
+             if config.CACHE.is_dir() else [])
+    for p in pegos:
         i = _idade(p)
         if i is not None and i > idade:
             try:
@@ -252,42 +254,56 @@ def _abandonada(arq: Path, suspeita: dict) -> bool:
         return True
     limite = _VELHA_VIVO if vivo else _VELHA
     if idade <= limite:
-        suspeita.pop("mt", None)
+        suspeita.clear()
         return False
-    # parada além do limite: confirma que ninguém toca durante mais um ciclo
+    # parada além do limite: confirma que ninguém toca por mais um tempo. Dono VIVO (PC voltando de suspensão longa,
+    # os toques demoram a recomeçar): 3 ciclos ou 30 s. Sem como saber do processo: 3 ciclos.
     try:
         mt = arq.stat().st_mtime
     except OSError:
         return False
-    if suspeita.get("mt") == (token, mt):
-        return True
-    suspeita["mt"] = (token, mt)
-    return False
+    confirmar = max(3 * _TOQUE, 30.0) if vivo else 3 * _TOQUE
+    agora = time.monotonic()
+    if suspeita.get("mt") != (token, mt):
+        suspeita.clear()
+        suspeita.update(mt=(token, mt), desde=agora)
+        return False
+    return agora - suspeita["desde"] >= confirmar
 
 
-def _tomar(arq: Path, token_visto: str) -> None:
+def _tomar(arq: Path, token_visto: str) -> bool:
     """Apaga a trava abandonada SÓ se ela ainda for a mesma que foi julgada (com o token visto). Uma trava de
-    roubo garante que dois que esperam não apaguem a trava nova que um terceiro acabou de criar."""
+    roubo (com o pid de quem rouba) garante que dois que esperam não apaguem a trava nova que um terceiro acabou de
+    criar. Devolve True se a trava abandonada saiu (ou já tinha saído)."""
     roubo = arq.with_name(arq.name + ".roubo")
     try:
         fd = os.open(str(roubo), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        os.close(fd)
+        try:
+            os.write(fd, f"{os.getpid()}".encode())
+        finally:
+            os.close(fd)
     except (FileExistsError, PermissionError):
+        # sobra de quem morreu no meio do roubo (o roubo leva milissegundos): pid morto, ou mais de 5 s
+        try:
+            pid = int((roubo.read_text() or "0").split()[0])
+        except (OSError, ValueError, IndexError):
+            pid = 0
         i = _idade(roubo)
-        if i is not None and i > 10:                           # sobra de quem morreu no meio do roubo
+        if (pid and pid != os.getpid() and _processo_vivo(pid, None) is False) or (i is not None and i > 5):
             try:
                 roubo.unlink(missing_ok=True)
             except OSError:
                 pass
-        return
+        return False
     try:
         lida = _ler_trava(arq)
         if lida is not None and lida[1] == token_visto:
             arq.unlink(missing_ok=True)
         elif lida is None and token_visto == "" and (_idade(arq) or 0) > _VELHA:
             arq.unlink(missing_ok=True)                        # ilegível e velha
+        return not arq.exists() or (_ler_trava(arq) or (0, ""))[1] != token_visto
     except OSError:
-        pass
+        return False
     finally:
         try:
             roubo.unlink(missing_ok=True)
@@ -327,7 +343,8 @@ def _pegar_trava(arq_trava: Path, caminho: str, cfg: dict, progresso=None):
             return "trava", t
         lida = _ler_trava(arq_trava)
         if _abandonada(arq_trava, suspeita):
-            _tomar(arq_trava, lida[1] if lida else "")
+            if not _tomar(arq_trava, lida[1] if lida else ""):
+                time.sleep(0.2)                  # outro está roubando agora (ou o Windows segurou): sem laço ocupado
             suspeita.clear()
             continue
         if not avisou:
@@ -364,7 +381,8 @@ def _repete_prompt(n: str) -> bool:
 
 
 LIMITE_PROB_PALAVRAS = 0.45     # média das probabilidades das palavras do PRÓPRIO segmento
-LIMITE_ENERGIA_DB = 6.0         # pico do trecho menos de 6 dB acima do ruído de fundo = quase só ruído
+LIMITE_ENERGIA_DB = 3.0         # pico do trecho menos de 3 dB acima do ruído de fundo LOCAL (±5 s) = quase só ruído
+JANELA_FUNDO = 5.0              # s para cada lado para medir o ruído de fundo em volta do segmento
 
 
 def _inventado(texto: str, no_speech: float, logprob: float, prob_palavras: float | None, compressao: float,
@@ -379,8 +397,11 @@ def _inventado(texto: str, no_speech: float, logprob: float, prob_palavras: floa
     if not n:
         return True
     incerto = prob_palavras is None or prob_palavras < LIMITE_PROB_PALAVRAS
-    sem_voz = energia_db is not None and energia_db < LIMITE_ENERGIA_DB
-    if no_speech > 0.6 and (incerto or sem_voz):                # "não tem fala aqui" e o próprio trecho confirma
+    # sem medida de energia, a incerteza das palavras decide sozinha; com medida, precisa das DUAS (fala de carro
+    # real fica só 3 a 5 dB acima do motor, e o Whisper erra palavras de voz baixa)
+    sem_voz = energia_db < LIMITE_ENERGIA_DB if energia_db is not None else True
+    duvidoso = incerto and sem_voz
+    if no_speech > 0.6 and duvidoso:                            # "não tem fala aqui" e o próprio trecho confirma
         return True
     if "amara org" in n or _CREDITOS.fullmatch(n):
         return True
@@ -388,32 +409,44 @@ def _inventado(texto: str, no_speech: float, logprob: float, prob_palavras: floa
         return True
     if n in _TALVEZ_INVENTADAS:
         # "tchau tchau", "obrigado", "obrigado por assistir"... também são ditos de verdade (passageiro descendo,
-        # fim do vlog): só descarta quando o próprio trecho mostra que não é fala clara
-        return incerto or sem_voz or no_speech > 0.6
+        # fim do vlog): só descarta quando as palavras são incertas E o trecho é quase só ruído
+        return duvidoso
     return False
 
 
-def _energias(audio) -> tuple:
-    """(dB de cada quadro de 50 ms, ruído de fundo em dB) do áudio inteiro, para medir cada segmento."""
+_QUADRO_E = 800                 # 50 ms a 16 kHz
+
+
+def _energias(audio):
+    """dB de cada quadro de 50 ms do áudio inteiro (float32, em blocos de 10 mil quadros: memória extra pequena
+    mesmo em vídeo de horas). O ruído de fundo é medido depois, em volta de cada segmento."""
     import numpy as np
-    q = 800
+    q = _QUADRO_E
     n = len(audio) // q
     if n < 4:
-        return None, None
-    blocos = np.asarray(audio[:n * q], dtype=np.float32).reshape(n, q)
-    db = 10 * np.log10(np.mean(blocos.astype(np.float64) ** 2, axis=1) + 1e-10)
-    return db, float(np.percentile(db, 10))
+        return None
+    db = np.empty(n, dtype=np.float32)
+    passo = 10000
+    for i in range(0, n, passo):
+        j = min(n, i + passo)
+        bloco = np.asarray(audio[i * q:j * q], dtype=np.float32).reshape(j - i, q)
+        ms = np.einsum("ij,ij->i", bloco, bloco) / np.float32(q)
+        db[i:j] = 10 * np.log10(ms + np.float32(1e-10))
+    return db
 
 
-def _energia_segmento(db, fundo, ini: float, fim: float) -> float | None:
+def _energia_segmento(db, ini: float, fim: float) -> float | None:
+    """Pico do segmento (percentil 90) menos o ruído de fundo LOCAL (percentil 10 de ±JANELA_FUNDO s), em dB."""
     if db is None:
         return None
     import numpy as np
-    a, b = int(ini / 0.05), max(int(ini / 0.05) + 1, int(np.ceil(fim / 0.05)))
+    t = _QUADRO_E / 16000
+    a, b = int(ini / t), max(int(ini / t) + 1, int(np.ceil(fim / t)))
     trecho = db[a:b]
     if not len(trecho):
         return None
-    return float(np.percentile(trecho, 90) - fundo)
+    viz = db[max(0, a - int(JANELA_FUNDO / t)):b + int(JANELA_FUNDO / t)]
+    return float(np.percentile(trecho, 90) - np.percentile(viz, 10))
 
 
 # hallucination_silence_threshold do faster-whisper (>= 1.0, precisa de word_timestamps): DESLIGADO de propósito.
@@ -449,9 +482,9 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> di
         vad_parameters=dict(threshold=0.3, min_silence_duration_ms=800, speech_pad_ms=400),
         **_opcoes_extra(modelo))
     try:
-        db, fundo = _energias(audio)
+        db = _energias(audio)
     except Exception:  # noqa: BLE001
-        db, fundo = None, None
+        db = None
     segmentos, palavras = [], []
     for s in segs:
         ws = [w for w in (s.words or []) if w.word.strip()]
@@ -461,7 +494,7 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> di
         if _inventado(s.text, float(getattr(s, "no_speech_prob", 0.0) or 0.0),
                       float(getattr(s, "avg_logprob", 0.0) or 0.0), prob,
                       float(getattr(s, "compression_ratio", 0.0) or 0.0),
-                      _energia_segmento(db, fundo, float(s.start), float(s.end))):
+                      _energia_segmento(db, float(s.start), float(s.end))):
             continue
         segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})
         for w in ws:

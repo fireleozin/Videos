@@ -506,7 +506,7 @@ export default function Memes() {
 
   return (
     <Pagina larga titulo="Memes"
-      descricao={<>Sons e vídeos curtos de reação para os cortes. <span className="font-medium text-texto">Os memes ficam só neste PC. Só os aprovados entram nos vídeos.</span></>}
+      descricao={<>Sons e vídeos curtos de reação para os cortes. <span className="font-medium text-texto">Os memes ficam só neste PC. Aprove os que quiser usar: em breve o app vai colocá-los sozinho nos cortes.</span></>}
       acoes={(
         <>
           <input ref={inputZip} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = '' }} />
@@ -523,11 +523,11 @@ export default function Memes() {
         <>
           <div className="mb-5 grid grid-cols-4 gap-3">
             <Contador rotulo="Aprovados" valor={n.aprovado} cor="bg-sucesso" ativo={status === 'aprovado'}
-              titulo="Só estes entram nos vídeos" onClick={() => setStatus(status === 'aprovado' ? 'todos' : 'aprovado')} />
+              titulo="Aprovados para usar nos vídeos" onClick={() => setStatus(status === 'aprovado' ? 'todos' : 'aprovado')} />
             <Contador rotulo="A conferir" valor={n.a_conferir} cor="bg-atencao" ativo={status === 'a_conferir'}
               titulo="Ouça e decida: Aprovar ou Fora" onClick={() => setStatus(status === 'a_conferir' ? 'todos' : 'a_conferir')} />
             <Contador rotulo="Fora" valor={n.fora} cor="bg-texto3" ativo={status === 'fora'}
-              titulo="Não entram nos vídeos" onClick={() => setStatus(status === 'fora' ? 'todos' : 'fora')} />
+              titulo="Fora dos vídeos" onClick={() => setStatus(status === 'fora' ? 'todos' : 'fora')} />
             <Contador rotulo="Baixados" valor={n.baixados} total={n.usaveis} cor="bg-primario" titulo="Com o arquivo pronto neste PC" />
           </div>
 

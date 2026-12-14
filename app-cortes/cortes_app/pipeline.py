@@ -536,8 +536,9 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         base, fatia = 0.1 + 0.55 * i / len(caminhos), 0.55 / len(caminhos)
         status(lote, "transcrevendo", base, f"Ouvindo o vídeo {i + 1} de {len(caminhos)}")
         tr = transcrever.transcrever(
-            c, cfg, progresso=lambda p, b=base, f=fatia, k=i + 1, t=len(caminhos):
-            status(lote, "transcrevendo", b + f * p, f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
+            c, cfg, progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
+            status(lote, "transcrevendo", b + f * p,
+                   f"Vídeo {k} de {t}: {aviso}" if aviso else f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
         reac = pausas.reacoes(tr["palavras"], pausas.energia(c)) if inf.tem_audio else []
         status(lote, "transcrevendo", base + fatia * 0.98, f"Procurando rostos no vídeo {i + 1} de {len(caminhos)}")
         try:

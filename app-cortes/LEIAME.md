@@ -98,9 +98,11 @@ Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
   Configurações › Sistema e atualizações › Cores do app.
 - Em **Estilo dos vídeos** você escolhe:
   - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
-  - o selo do canal (foto, nome e @), a marca-d'água e os memes (emojis de reação e zoom nos cortes);
-  - os comentários na tela (frases curtas de "narrador", escritas pelo Claude) e a cor por quem fala (a fala de
-    outra pessoa, como uma passageira, fica rosa na legenda). Os dois vêm ligados.
+  - o selo do canal (foto e a chave de mostrar; o **nome e o @ ficam em Configurações › Canal**), a marca-d'água e
+    os efeitos (emojis de reação e zoom nos cortes);
+  - os comentários na tela (frases curtas de "narrador", escritas pelo Claude; vêm ligados, mas só aparecem
+    quando o lote é analisado com o Claude) e a cor por quem fala (em teste e desligada: a fala de outra pessoa,
+    como uma passageira, fica rosa; com barulho do carro pode errar, então confira na prévia).
 - A **tela final** (curte + segue) usa o nome, o @ e a foto do canal. Para usar uma arte própria, salve-a como
   `D:\CortesApp\app\marca\tela_final.png` (1080×1920).
 - **Regras do canal** (o que o Claude prioriza e evita) ficam em Configurações e podem ser editadas a qualquer hora.

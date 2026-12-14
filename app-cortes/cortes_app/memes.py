@@ -115,13 +115,19 @@ def _apagar_se_der(p: Path) -> bool:
         return False
 
 
+LIXEIRA_DIAS = 30               # órfãos de arquivos/ ficam na lixeira esse tempo antes de sumir
+LIMITE_ORFAOS = 0.20            # mais que isso dos arquivos "sem dono" = algo errado no estado: não mexe em nada
+
+
+def pasta_lixeira() -> Path:
+    return pasta() / "lixeira"
+
+
 def _usados_no_estado() -> set | None:
-    """Nomes de arquivo (arquivos/ e originais/) que algum meme do estado usa; None se o estado não deu para ler."""
-    arq = _arq_estado()
-    if not arq.exists():
-        return None
+    """Nomes de arquivo (arquivos/ e originais/) que algum meme do estado usa; None se o estado não deu para ler
+    (ou não existe): nesse caso a limpeza de órfãos NÃO roda."""
     try:
-        d = json.loads(arq.read_text(encoding="utf-8"))
+        d = json.loads(_arq_estado().read_text(encoding="utf-8"))
         memes_est = d["memes"]
         if not isinstance(memes_est, dict):
             return None
@@ -136,9 +142,51 @@ def _usados_no_estado() -> set | None:
     return usados
 
 
+def _orfaos_para_lixeira(agora: float, idade: float) -> int:
+    """Arquivos de arquivos/ que nenhum meme usa (sobra de trocar/apagar com o arquivo preso no Windows) vão para a
+    lixeira, nunca direto para o nada. originais/ (o que a usuária enviou do PC) NUNCA é mexido automaticamente.
+    Se fossem mais de LIMITE_ORFAOS dos arquivos, o estado provavelmente está errado: não faz nada."""
+    usados = _usados_no_estado()
+    if usados is None or not pasta_arquivos().is_dir():
+        return 0
+    todos = [p for p in pasta_arquivos().iterdir() if p.is_file() and ".parcial" not in p.name]
+    orfaos = []
+    for p in todos:
+        try:
+            if p.name not in usados and agora - p.stat().st_mtime > idade:
+                orfaos.append(p)
+        except OSError:
+            pass
+    if not orfaos or (len(orfaos) > 1 and len(orfaos) > LIMITE_ORFAOS * len(todos)):
+        return 0
+    lix = pasta_lixeira()
+    lix.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for p in orfaos:
+        try:
+            _trocar(p, lix / f"{time.strftime('%Y%m%d-%H%M%S')}_{p.name}")
+            n += 1
+        except (ArquivoPreso, OSError):
+            pass
+    return n
+
+
+def _esvaziar_lixeira(agora: float) -> int:
+    n = 0
+    if pasta_lixeira().is_dir():
+        for p in pasta_lixeira().iterdir():
+            try:
+                if p.is_file() and agora - p.stat().st_mtime > LIXEIRA_DIAS * 86400 and _apagar_se_der(p):
+                    n += 1
+            except OSError:
+                pass
+    return n
+
+
 def limpar_sobras(idade: float = 3600.0) -> int:
     """Na abertura do app: apaga o que sobrou de envios, exportações, downloads e gravações interrompidas
-    (dados/memes/tmp, estado.*.parcial, *.parcial.* em arquivos) com mais de `idade` segundos. Devolve quantos."""
+    (dados/memes/tmp, estado.*.parcial, *.parcial.* em arquivos) com mais de `idade` segundos, manda para a lixeira
+    os arquivos de meme sem dono e esvazia a lixeira de mais de LIXEIRA_DIAS dias. Devolve quantos mexeu."""
     agora, n = time.time(), 0
 
     def velho(p: Path) -> bool:
@@ -148,14 +196,6 @@ def limpar_sobras(idade: float = 3600.0) -> int:
             return False
 
     alvos: list[Path] = []
-    # arquivos e originais que nenhum meme usa mais (sobra de apagar/trocar com o arquivo preso no Windows).
-    # Só se o estado.json foi lido de verdade: estado ilegível NUNCA vira "nenhum meme usa nada".
-    usados = _usados_no_estado()
-    if usados is not None:
-        for base in (pasta_arquivos(), pasta_originais()):
-            if base.is_dir():
-                alvos += [p for p in base.iterdir() if p.is_file() and p.name not in usados
-                          and ".parcial" not in p.name]
     tmp = _pasta_tmp()
     if tmp.is_dir():
         alvos += [p for p in tmp.iterdir()]
@@ -174,6 +214,9 @@ def limpar_sobras(idade: float = 3600.0) -> int:
                 n += 1
         except OSError:
             pass
+    with _trava:
+        n += _orfaos_para_lixeira(agora, idade)
+    n += _esvaziar_lixeira(agora)
     return n
 
 
@@ -189,24 +232,90 @@ def _lista() -> list[dict]:
         return []
 
 
+class EstadoEstragado(ArquivoPreso):
+    """estado.json ilegível e sem cópia boa: nada pode ser gravado por cima (perderia a biblioteca)."""
+
+
+def _arq_bak() -> Path:
+    return pasta() / "estado.bak.json"
+
+
+def _validar_estado(texto: str) -> dict:
+    d = json.loads(texto)
+    if not isinstance(d, dict) or not isinstance(d.get("memes"), dict):
+        raise ValueError("estado sem a lista de memes")
+    return d
+
+
 def _ler_estado() -> dict:
+    """Estado local. Vazio SÓ quando o arquivo não existe (primeira vez).
+    - arquivo preso (antivírus/indexador): tenta de novo; continuando preso, ArquivoPreso (nada é gravado por cima);
+    - arquivo estragado (queda de energia): guarda uma cópia em estado.corrompido.<data>.json e usa o estado.bak.json
+      se ele for bom; se não houver cópia boa, EstadoEstragado (nunca grava um estado vazio por cima)."""
+    arq = _arq_estado()
+    texto = None
+    for n in range(6):
+        try:
+            texto = arq.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return {"versao": 1, "memes": {}}
+        except OSError:
+            if n == 5:
+                raise ArquivoPreso(MSG_PRESO) from None
+            time.sleep(0.1 * (n + 1))
     try:
-        d = json.loads(_arq_estado().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) and isinstance(d.get("memes"), dict) else {"versao": 1, "memes": {}}
+        return _validar_estado(texto)
+    except ValueError:
+        pass
+    copia = pasta() / f"estado.corrompido.{time.strftime('%Y%m%d-%H%M%S')}.json"
+    try:
+        if not any(p.read_bytes() == texto.encode("utf-8") for p in pasta().glob("estado.corrompido.*.json")):
+            copia.write_text(texto, encoding="utf-8")
+    except OSError:
+        pass
+    try:
+        return _validar_estado(_arq_bak().read_text(encoding="utf-8"))   # a versão anterior (boa)
     except (OSError, ValueError):
-        return {"versao": 1, "memes": {}}
+        pass
+    raise EstadoEstragado(
+        "A lista de memes deste PC (estado.json) estragou, provavelmente numa queda de energia, e não há cópia boa. "
+        f"Os arquivos dos memes continuam no PC. Guardei o arquivo estragado em {copia.name}, na pasta {pasta()}. "
+        "Para recomeçar a lista, apague o estado.json dessa pasta.")
 
 
 def _gravar_estado(est: dict) -> None:
     pasta().mkdir(parents=True, exist_ok=True)
     tmp = _arq_estado().with_name(f"estado.{uuid.uuid4().hex[:6]}.parcial")
     try:
-        tmp.write_text(json.dumps(est, ensure_ascii=False, indent=1), encoding="utf-8")
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(json.dumps(est, ensure_ascii=False, indent=1))
+            f.flush()
+            os.fsync(f.fileno())                # queda de energia logo depois não deixa o arquivo vazio/pela metade
+        _guardar_bak()
         # Windows: antivírus/indexador às vezes segura o arquivo por um instante
         _com_tentativas(lambda: os.replace(tmp, _arq_estado()), tentativas=10)
     except BaseException:
         _apagar_se_der(tmp)
         raise
+
+
+def _guardar_bak() -> None:
+    """estado.bak.json = versão atual (se for boa), antes de trocar pela nova. Sem copiar estado estragado."""
+    try:
+        texto = _arq_estado().read_text(encoding="utf-8")
+        _validar_estado(texto)
+    except (OSError, ValueError):
+        return
+    tmp_bak = _arq_bak().with_name(f"estado.bak.{uuid.uuid4().hex[:6]}.parcial")
+    try:
+        with open(tmp_bak, "w", encoding="utf-8") as f:
+            f.write(texto)
+            f.flush()
+            os.fsync(f.fileno())
+        _com_tentativas(lambda: os.replace(tmp_bak, _arq_bak()), tentativas=5)
+    except (ArquivoPreso, OSError):
+        _apagar_se_der(tmp_bak)                  # sem cópia desta vez; o estado novo é gravado igual
 
 
 def _mudar(mid: str, **campos) -> dict:
@@ -292,7 +401,15 @@ def um(mid: str) -> dict | None:
 
 
 def aprovados() -> list[dict]:
-    """Memes que podem entrar nos vídeos (aprovados e com arquivo no PC), com o caminho do arquivo."""
+    """Memes que podem entrar nos vídeos (aprovados e com arquivo no PC), com o caminho do arquivo.
+    Estado ilegível agora: sem memes neste vídeo (o render não cai por isso)."""
+    try:
+        return _aprovados()
+    except ArquivoPreso:
+        return []
+
+
+def _aprovados() -> list[dict]:
     est = _ler_estado()
     saida = []
     for item in biblioteca()["memes"]:
