@@ -157,7 +157,7 @@ export default function LotePagina() {
         if (dia > amanha) opcoes.push({ valor: dia, rotulo: rotuloDia(dia) })
         return (
           <span className="ml-1 flex items-center gap-2" title="Dia em que estes vídeos vão ao ar (define a fila de Publicar)">
-            <span className="text-[13px] text-texto2">Postar:</span>
+            <span className="text-[13px] text-texto2">{atrasado ? 'Remarcar para:' : 'Postar:'}</span>
             {atrasado && <Selo cor="amarelo" icone={Clock}>Atrasado (era para {rotuloDia(dia)})</Selo>}
             <Segmentado tam="sm" valor={atrasado ? '' : dia} mudar={(v) => { if (v === hoje || v === amanha) mudarDia(v) }} opcoes={opcoes} />
           </span>

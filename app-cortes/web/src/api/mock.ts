@@ -384,7 +384,7 @@ const lotes: LoteMock[] = [
     formato: 'vertical', etapa: 'renderizando', progresso: 0.64, mensagem: 'Vídeo 3 de 4: Montando o vídeo final',
     erro: null, log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: cortesSexta() }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p' }, eta_s: 252, avaliador: 'heuristica', etapa_desde: AGORA - 9 * 60,
-    aviso: 'O limite de uso do Claude na sua assinatura acabou por agora. Este lote foi analisado no modo sem IA (sem crítico). Você pode analisar de novo mais tarde.',
+    aviso: 'O limite de uso do Claude na sua assinatura acabou por agora. Este lote foi analisado no modo sem IA (sem revisor). Você pode analisar de novo mais tarde.',
   },
   {
     id: '2026-12-09_120000_link_drive', nome: 'Pasta do Drive (terça)', criado: AGORA - 4 * 24 * H, modo: 'cortes',

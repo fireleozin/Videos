@@ -240,8 +240,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                   fazer: () => redistribuir('Horários redistribuídos.') },
               ]).map((b) => (
                 <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={`${b.rotulo}: ${b.dica}`} aria-label={b.rotulo} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
-                  className="max-[1439px]:w-8 max-[1439px]:px-0">
-                  <span className="max-[1439px]:hidden">{b.curto}</span>
+                  className="max-[1279px]:w-8 max-[1279px]:px-0">
+                  <span className="max-[1279px]:hidden">{b.curto}</span>
                 </Botao>
               ))}
             </div>

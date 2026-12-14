@@ -5,6 +5,6 @@ export function IndicadorSalvo({ estado, tentar }: { estado: EstadoSalvar; tenta
   if (estado === 'erro')
     return <button onClick={tentar} className="flex items-center gap-1.5 text-[12px] text-erro hover:underline"><AlertCircle className="h-3.5 w-3.5" />Não salvou · tentar de novo</button>
   if (estado === 'salvando' || estado === 'pendente')
-    return <span className="flex items-center gap-1.5 text-[12px] text-texto3"><Loader2 className="h-3.5 w-3.5 animate-spin" />Salvando…</span>
-  return <span className="flex items-center gap-1.5 text-[12px] text-texto3"><Check className="h-3.5 w-3.5 text-sucesso" />Salvo</span>
+    return <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-texto3" title="Salvando…"><Loader2 className="h-3.5 w-3.5 animate-spin" /><span className="max-[1439px]:sr-only">Salvando…</span></span>
+  return <span className="flex shrink-0 items-center gap-1.5 text-[12px] text-texto3" title="Mudanças salvas"><Check className="h-3.5 w-3.5 text-sucesso" /><span className="max-[1439px]:sr-only">Salvo</span></span>
 }

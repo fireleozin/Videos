@@ -553,7 +553,7 @@ export default function Configuracoes() {
                       </div>
                     </div>
                   ) : (
-                    <p className="mt-4 text-[13px] leading-5 text-texto2">Na assinatura, o uso conta no limite do seu plano.{uso ? ` Este mês: ${uso.chamadas} ${uso.chamadas === 1 ? 'chamada' : 'chamadas'}.` : ''}</p>
+                    uso ? <p className="mt-4 text-[13px] leading-5 text-texto2">Uso neste mês: {uso.chamadas} {uso.chamadas === 1 ? 'chamada' : 'chamadas'} ao Claude.</p> : null
                   )}
                 </div>
               )}

@@ -295,10 +295,10 @@ function FaixaAppFechado() {
 
 /** "Fechar o app" de verdade (o servidor também), sem depender do ícone perto do relógio. */
 function BotaoFechar() {
-  const { atividade } = useApp()
+  const { atividade, semConexao } = useApp()
   const confirmar = useConfirmar()
   const [fechado, setFechado] = useState(false)
-  if (MOCK) return null
+  if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
     <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Estúdio de Cortes"

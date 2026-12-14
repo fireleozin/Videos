@@ -324,11 +324,11 @@ export const CartaoCorte = memo(function CartaoCorte({
           </div>
 
           {/* descrição e horário */}
-          <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_104px] gap-2.5" onClick={parar}>
+          <div className="mt-2.5 grid grid-cols-[minmax(0,1fr)_128px] gap-2.5" onClick={parar}>
             <div>
               <label className="rotulo mb-1" htmlFor={`desc-${c.id}`}>Descrição do post</label>
-              <textarea id={`desc-${c.id}`} rows={2} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
-                className="campo resize-y py-1.5 text-[13px] leading-5" />
+              <textarea id={`desc-${c.id}`} rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
+                className="campo min-h-[76px] max-h-[136px] resize-y py-1.5 text-[13px] leading-5 [field-sizing:content]" />
             </div>
             <div>
               <label className="rotulo mb-1" htmlFor={`hor-${c.id}`}>Horário</label>
