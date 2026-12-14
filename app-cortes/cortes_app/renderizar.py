@@ -329,15 +329,20 @@ def _congelar(pedacos: list, congelar: list) -> list:
     return out
 
 
-def _picos_no_pedaco(enfase: list, x: float, y: float) -> list:
+def _picos_no_pedaco(enfase: list, x: float, y: float, corta: bool = False) -> list:
     """Ênfases (tempo relativo ao trecho) que cabem inteiras no pedaço [x, y): o zoom precisa voltar ao normal
-    antes do fim do pedaço (senão a emenda seguinte não muda de escala e parece um "pulo")."""
+    antes do fim do pedaço (senão a emenda seguinte não muda de escala e parece um "pulo").
+    corta=True (punch-in): o zoom pode terminar no próprio corte seco (a emenda esconde a volta, como no zoom
+    alternado); basta subir e segurar pelo menos 0,3 s antes do fim do pedaço."""
     picos = []
     for e in enfase:
         r = e - x
         if r < 0.15 or e >= y:
             continue
-        segura = min(1.0, (y - x) - 0.05 - (r - 0.1) - 0.25 - 0.45)
+        resto = (y - x) - 0.05 - (r - 0.1) - 0.25
+        segura = min(1.0, resto - 0.45)
+        if corta and segura < 0.4 and resto >= 0.55:
+            segura = min(1.0, resto + 0.05)          # segura até o corte (a descida fica depois do fim)
         if segura >= 0.4 and all(abs(r - p) >= efeitos.DUR_ENFASE for p, _ in picos):
             picos.append((r, segura))
     return picos
@@ -400,21 +405,23 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                  f"crop={ow}:{oh}:(iw-{ow})/2:(ih-{oh})*0.35") if com_zoom else ""
             if pode_zoom and not com_zoom and not papel and parado is None and t.get("enfase"):
                 # zoom de ênfase só nos pedaços sem o punch-in fixo (os dois nunca somam)
-                picos = _picos_no_pedaco(t["enfase"], x, y)
+                picos = _picos_no_pedaco(t["enfase"], x, y, corta=bool(t.get("punch")))
                 if picos:
                     if t.get("punch"):        # punch-in pela voz: entra rápido, ancorado nos olhos (queixo no quadro)
                         z = efeitos.expr_zoom(picos, ow, oh, t["punch"], entrada="rapida", ancora=0.40)
                     else:
                         z = efeitos.expr_zoom(picos, ow, oh, amp_enfase)
                     t.setdefault("enfase_usada", []).extend(x + p for p, _ in picos)
+            congela = t.get("congela_fim") if j == k - 1 and not papel else None
+            pad_v = f",tpad=stop_mode=clone:stop_duration={congela:.3f}" if congela else ""
             if parado is None:
-                filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}[pv{i}_{j}]")
+                filtros.append(f"[lv{i}_{j}]trim=start={x:.3f}:end={y:.3f},setpts=PTS-STARTPTS{z}{pad_v}[pv{i}_{j}]")
             else:   # imagem preta com fala: o som segue e a imagem fica no quadro bom mais próximo
                 n = max(int(round(dur * fps)), 1)
                 laco = f"loop=loop={n - 1}:size=1:start=0,setpts=N/{fps}/TB"
                 if 0 <= parado <= t["d"] - 1 / fps:
                     filtros.append(f"[lv{i}_{j}]trim=start={parado:.4f}:end={parado + 0.9 / fps:.4f},"
-                                   f"setpts=PTS-STARTPTS,{laco}{z}[pv{i}_{j}]")
+                                   f"setpts=PTS-STARTPTS,{laco}{z}{pad_v}[pv{i}_{j}]")
                 else:     # quadro de fora do trecho: entrada própria, enquadramento aberto
                     filtros.append(f"[lv{i}_{j}]nullsink")
                     rot = f"{i}g{j}"
@@ -430,15 +437,16 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                         filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0,
                                                       amp_cin))
                     borrao = ",gblur=sigma=20" if t.get("desfocado") else ""   # sem a cópia desfocada: borra tudo
-                    filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}[pv{i}_{j}]")
+                    filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}{pad_v}[pv{i}_{j}]")
             if inf.tem_audio:
                 fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
                 fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
                 fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
+                pad_a = f",apad=pad_dur={congela:.3f}" if congela else ""
                 filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
-                               f"{fade_in}{fade_out}[pa{i}_{j}]")
+                               f"{fade_in}{fade_out}{pad_a}[pa{i}_{j}]")
             else:
-                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur:.3f}[pa{i}_{j}]")
+                filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.3f}[pa{i}_{j}]")
             if papel == "cauda":
                 pendente = (f"[pv{i}_{j}]", f"[pa{i}_{j}]")
             elif papel == "cabeca" and pendente:
@@ -801,6 +809,8 @@ def _inicios_planos(info_trechos: list) -> list:
     secos e as aberturas para o cinema dentro do plano NÃO contam: a legenda fica numa altura só por plano."""
     out = {}
     for info in info_trechos:
+        if info.get("herda"):            # continuação depois do congelamento do meme: o plano é o mesmo
+            continue
         out.setdefault(round(float(info["offset"]), 3), info.get("modo") or "")
     return sorted(out.items())
 
@@ -1152,7 +1162,8 @@ def _escolher_meme(tipo: str, semente: str, usados_outros: set):
     return None
 
 
-def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: dict, infos: dict) -> dict | None:
+def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: dict, infos: dict,
+                   com_popup: bool = True) -> dict | None:
     """Gatilho + pausa de verdade para o meme (tempo do vídeo de origem). Procura, depois da palavra-gatilho (até
     2,5 s), um silêncio entre duas falas de 0,9 s ou mais (sem voz no VAD). Devolve {video, tipo, g0, gap} do melhor
     (dinheiro > fail/raiva/choque > risada; o mais cedo), ou None."""
@@ -1182,6 +1193,14 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
         for te, tipo in efeitos.gatilhos_meme(ws, reac):
             if te - a < 3.0:                       # perto do começo: o gancho ainda está na tela
                 continue
+            # sem pausa de verdade logo depois: congela a imagem 0,8-1,2 s logo depois da palavra-gatilho (a voz
+            # para; o resto do vídeo anda para a frente). Só se a próxima palavra não começar colada nela.
+            prox_w = next((float(w[0]) for w in ws if float(w[0]) >= te - 0.02), None)
+            primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
+            if (b - te >= 2.5 and (prox_w is None or prox_w - te >= 0.15) and not (primeiro and te - a < 6.5)
+                    and not (tipo == "dinheiro" and com_popup)):
+                cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 1, k, te, {
+                    "video": vid, "tipo": tipo, "g0": round(te + 0.05, 3), "gap": 0.0, "idx": k, "congela": True}))
             for j, w in enumerate(ws):
                 fim_w = pausas._fim_real(w)
                 if fim_w < te - 0.05:
@@ -1197,12 +1216,12 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
                     continue
                 if any(min(v1, g0 + gap) - max(v0, g0) > 0.05 for v0, v1 in vad):
                     continue                       # alguém fala no silêncio (passageiro sem transcrição)
-                cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), k, g0, {"video": vid, "tipo": tipo, "g0": g0,
-                                                                            "gap": gap, "idx": k}))
+                cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 0, k, g0, {"video": vid, "tipo": tipo, "g0": g0,
+                                                                               "gap": gap, "idx": k}))
                 break
     if not cands:
         return None
-    return min(cands, key=lambda c: c[:3])[3]
+    return min(cands, key=lambda c: c[:4])[4]      # mais forte; pausa de verdade antes do congelamento; mais cedo
 
 
 def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: dict, usados: set) -> dict | None:
@@ -1469,7 +1488,8 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     auto_lote = _ler_auto(pasta_trabalho) if vertical_corte else {}
     if memes_auto:
         try:
-            plano_meme = _planejar_meme(trechos, videos, transcricoes, energias, infos)
+            plano_meme = _planejar_meme(trechos, videos, transcricoes, energias, infos,
+                                        bool(memes.get("popup_dinheiro", True)))
             if plano_meme:
                 usados_m = {v for k, v in (auto_lote.get("memes") or {}).items() if k != str(corte.get("id"))}
                 meme = _escolher_meme(plano_meme["tipo"], str(corte.get("id", "")), usados_m)
@@ -1477,11 +1497,20 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 tipo_m = meme.get("tipo") if meme.get("tipo") in MEME_DUR else "som"
                 dmin, dmax = MEME_DUR[tipo_m]
                 dur_arq = _dur_midia(meme["caminho"]) if tipo_m != "imagem" else 0.0
-                dur_m = min(dmax, plano_meme["gap"] - 0.1, dur_arq if dur_arq > 0 else dmax)
+                if plano_meme.get("congela"):          # imagem congelada: 0,8 a 1,2 s
+                    dmin, dmax = max(dmin, 0.8), 1.2
+                    dur_m = min(dmax, dur_arq if dur_arq > 0 else dmax)
+                else:
+                    dur_m = min(dmax, plano_meme["gap"] - 0.1, dur_arq if dur_arq > 0 else dmax)
                 if dur_m < dmin:
                     meme = None
                 else:
                     meme.update(tipo=tipo_m, dur=round(dur_m, 3))
+                    if plano_meme.get("congela"):      # divide o trecho no gatilho: o 1º pedaço termina congelado
+                        k = plano_meme["idx"]
+                        tk = trechos[k]
+                        trechos[k:k + 1] = [dict(tk, fim=plano_meme["g0"], _congela=meme["dur"]),
+                                            dict(tk, inicio=plano_meme["g0"], _cont=True, _herda=True, _n=0)]
         except Exception as e:  # noqa: BLE001  (meme é extra: biblioteca ilegível não derruba o vídeo)
             _aviso(f"Meme automático ignorado: {e}")
             meme = None
@@ -1497,6 +1526,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         except Exception as e:  # noqa: BLE001
             _aviso(f"Comentário automático ignorado: {e}")
             coment_auto = None
+    meme_congela_t = None
     etapas["preparar"] = round(time.monotonic() - t_comeco, 1)
     t_etapa = time.monotonic()
 
@@ -1539,6 +1569,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             modo = "vertical"
         if t.get("_amostras") is not None:          # plano já separado (troca de câmera dentro do trecho)
             amostras, modo = t["_amostras"], t["_modo"]
+        elif t.get("_herda") and info_trechos and modo in ("auto", "rosto", "duplo"):
+            # continuação depois do congelamento do meme: mesmo plano, mesmo layout de antes
+            amostras = rostos.amostrar(src, a, b, inf)
+            modo = info_trechos[-1]["modo"] if info_trechos[-1]["modo"] in ("rosto", "duplo", "cinema") else "cinema"
+            if modo in ("rosto", "duplo") and not amostras:
+                modo = "cinema"
+            if modo == "rosto":
+                amostras = _preferir_recorte(inf, amostras) or amostras
         else:
             amostras = rostos.amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
             planos_tr = None
@@ -1686,6 +1724,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
+                             "congela_fim": t.get("_congela"), "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None})
         inicios.append(round(offset, 2))
 
@@ -1770,6 +1809,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 rr = pausas.mapear(ts_, abs_ints)
                 if rr is not None:
                     cand_enfase.append((offset + rr, peso, len(info_trechos) - 1, ts_ - a))
+        if t.get("_congela"):            # imagem congelada no fim (meme): o tempo dela entra no vídeo
+            meme_congela_t = round(offset + d_final, 3)
+            d_final += float(t["_congela"])
         offset += d_final
 
     if not info_trechos:
@@ -1823,7 +1865,9 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     # meme automático: tempo final, conferido contra gancho, começo/fim e os outros elementos
     meme_t = None
-    if meme and plano_meme:
+    if meme and plano_meme and plano_meme.get("congela"):
+        meme_t = meme_congela_t
+    elif meme and plano_meme:
         for info in info_trechos:
             if info["video"] == plano_meme["video"] and info["orig_a"] <= plano_meme["g0"] < info["orig_b"]:
                 r = pausas.mapear(plano_meme["g0"] + 0.02, [(x + info["orig_a"], y + info["orig_a"])
@@ -1832,7 +1876,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     meme_t = round(info["offset"] + r, 3)
                 break
         dm = meme["dur"] if meme_t is not None else 0
-        if meme_t is not None and (
+        if meme_t is not None and plano_meme.get("congela"):
+            # a imagem já congela para o meme: ele fica; o que cairia junto (pop-up, comentário) sai
+            popups = [p for p in popups if not (meme_t - 1.0 < p["t"] < meme_t + dm + 0.4)]
+            comentarios = [c for c in comentarios if not (c[0] - 1.0 < meme_t + dm
+                                                          and meme_t < c[0] + legendas.duracao_comentario(c[1]) + 0.4)]
+            if meme_t < tit_ate + 0.1:
+                meme_t = None
+        elif meme_t is not None and (
                 meme_t < max(3.0, tit_ate + 0.3) or meme_t + dm > total - 2.0
                 or any(abs(p["t"] - meme_t) < 1.0 or (meme_t <= p["t"] <= meme_t + dm) for p in popups)
                 or any(c[0] - 1.0 < meme_t + dm and meme_t < c[0] + legendas.duracao_comentario(c[1]) + 0.4

@@ -195,7 +195,7 @@ def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None =
             ini, fim = pal[cur[0]][0], pausas._fim_real(pal[cur[-1]])
             txt = " ".join(str(pal[k][2]) for k in cur).strip()
             meio = (ini + fim) / 2
-            gps = any(x - 0.3 <= meio <= y + 0.3 for x, y in segs_gps) or bool(GPS.search(txt))
+            gps = any(x < meio < y for x, y in segs_gps) or bool(GPS.search(txt))
             probs = [pal[k][3] for k in cur if len(pal[k]) > 3]
             out.append({"ini": ini, "fim": fim, "texto": txt, "gps": gps, "n": len(cur), "w0": cur[0], "w1": cur[-1],
                         "conf": float(np.mean(probs)) if probs else 1.0})
@@ -666,6 +666,23 @@ def _peca(v: dict, fs: list, k: int, dmin: float = 6.0, dmax: float = 30.0) -> t
 _DEBUG_ARCO = False
 
 
+def _rotulo_selo(texto: str, papel: str) -> str:
+    """Rótulo curto do selo (≤ 16 caracteres), para entender a ordem do dia sem som: META, R$ 340, 391 KM..."""
+    sl = textos.slots(texto)
+    if papel == "setup":
+        return "META" if re.search(r"\bmet", texto, re.I) else "PERGUNTA" if "?" in texto else "PLANO"
+    if papel == "payoff":
+        v = sl["valores"] or [x for x in textos.numeros_falados(texto) if x >= 100]
+        return f"RESULTADO {textos._brl(max(v))}" if v and len(textos._brl(max(v))) <= 10 else "RESULTADO"
+    if sl["valores"]:
+        return textos._brl(max(sl["valores"]))
+    if sl["km"]:
+        return f"{int(sl['km'])} KM"
+    if re.search(r"\bmet", texto, re.I):
+        return "META"
+    return "PERGUNTA" if "?" in texto or re.search(r"quanto ser", texto, re.I) else "NO CAMINHO"
+
+
 def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
     """Cortes longos que juntam setup (meta, plano, pergunta) e payoff (resultado) de vídeos diferentes DO MESMO DIA,
     em ordem cronológica, com selos de horário. Cada trecho é uma frase completa (sem linguiça)."""
@@ -694,11 +711,13 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
                     # o anúncio vale mais cedo no dia, com meta/pergunta
                     setups.append((ordem, v, k, f["pos"] + 2 * ("?" in t) + 3 * bool(re.search(r"\bmet", t, re.I))
                                    - 4 * ordem / ultimo))
-                if PAYOFF.search(t) and (nums or f["lex"].get("dinheiro")) and "?" not in t[-3:] \
+                if PAYOFF.search(t) and (nums or f["lex"].get("dinheiro")) \
                         and not re.search(r"quanto (ser[áa]|voc[êe]s acham)|chut(a|e) a[íi]|qual (que )?é o chute", t, re.I):
                     payoffs.append((ordem, v, k, f["pos"] + 2 * f["lex"].get("dinheiro", 0) + 1.5 * min(nums, 3)
                                     + 3 * bool(re.search(r"chegamos|bat\w+ a meta|dobr|conseguimos|resultado|fatur",
-                                                         t, re.I)) + 2 * ordem / ultimo))
+                                                         t, re.I)) + 6 * ordem / ultimo
+                                    + 4 * bool(textos.slots(t)["valores"] or [x for x in textos.numeros_falados(t)
+                                                                               if x >= 100])))
                 if SETUP.search(t) or re.search(r"\bmet|\bdobr|\bconsegu|\bresultado", t, re.I):
                     # recheio: só o que fala do mesmo assunto (a meta, o progresso, a expectativa do resultado)
                     meios.append((ordem, v, k, f["pos"] + 1.5 * max(f.get("energia", 0), 0)
@@ -708,6 +727,8 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         cedo = [x for x in setups if x[0] <= 0.5 * ultimo] or setups
         s_ord, s_v, s_k, s_p = max(cedo, key=lambda x: (x[3], -x[0]))
         cand_pay = [p for p in payoffs if p[0] > s_ord]
+        tarde = [p for p in cand_pay if p[0] >= 0.6 * ultimo]      # o resultado do dia vem no fim do dia
+        cand_pay = tarde or cand_pay
         if not cand_pay:
             continue
         p_ord, p_v, p_k, p_p = max(cand_pay, key=lambda x: (x[3], x[0]))
@@ -725,7 +746,7 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         # recheio: momentos fortes ENTRE o setup e o payoff (outros vídeos), até chegar a ~65-90 s
         usados = {(p["v"]["id"], p["i"]) for p in pecas}
         for ordem, v, k, _ in sorted([m for m in meios if s_ord < m[0] < p_ord], key=lambda m: -m[3]):
-            if total() >= alvo_min + 4:
+            if total() >= alvo_min + 4 or sum(p["papel"] == "meio" for p in pecas) >= 3:
                 break
             if any(p["v"] is v for p in pecas):
                 continue
@@ -751,9 +772,7 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
             av = _avaliar(v, parte, v.get("_db"), v["_nivel"], v["_ritmo"], tab)
             avs.append(av)
             texto = " ".join(f["texto"] for f in parte)
-            rot = ("META" if re.search(r"\bmeta", texto, re.I) else "PERGUNTA" if "?" in texto else "PLANO") \
-                if p["papel"] == "setup" else "RESULTADO" if p["papel"] == "payoff" else \
-                ("META" if re.search(r"\bmeta", texto, re.I) else "NO CAMINHO")
+            rot = _rotulo_selo(texto, p["papel"])
             hora = (v["hora_ini"] + timedelta(seconds=ts[0]["inicio"])) if v.get("hora_ini") else None
             selos.append({"t": round(t_acc, 2), "trecho": len(trechos), "video": v["id"], "inicio": ts[0]["inicio"],
                           "texto": f"{hora:%H:%M} · {rot}" if hora else rot, "papel": p["papel"]})
@@ -763,7 +782,8 @@ def _arcos(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
         pontos = 0.35 * g["pontos"] + 0.4 * avs[-1]["pontos"] + 0.25 * float(np.mean([x["pontos"] for x in avs])) \
             + 6.0 + 1.5 * min(s_p, 4) + 1.5 * min(p_p, 4)
         texto = " ".join(x["texto"] for x in avs)
-        c = dict(avs[0], pontos=pontos, texto=texto, frases=[f for x in avs for f in x["frases"]], longo=True,
+        meta = textos.slots(" ".join(f["texto"] for f in pecas[0]["v"]["_fs"][pecas[0]["i"]:pecas[0]["j"] + 1]))
+        c = dict(avs[0], pontos=pontos, texto=texto, meta_valor=max(meta["valores"]) if meta["valores"] else None, frases=[f for x in avs for f in x["frases"]], longo=True,
                  video=pecas[0]["v"]["id"], liquida=round(liq, 1), trechos=trechos, dur_video=999, arco=True,
                  a=avs[0]["a"], b=avs[0]["b"], selos=selos, selos_ligado=confiavel,
                  lex={k: sum(x["lex"].get(k, 0) for x in avs) for k in tab},
@@ -884,7 +904,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         p = c["pontos"]
         if rigor >= 1:
             mesmo_frame = sum(1 for e in escolhidos if c["_frame"] and e["_frame"] == c["_frame"])
-            p *= 0.8 ** mesmo_frame
+            p *= (0.6 if rigor >= 2 else 0.8) ** mesmo_frame
             mesmo_pilar = sum(1 for e in escolhidos if e["_pilar"] == c["_pilar"])
             if mesmo_pilar >= 2:
                 p *= 0.85
@@ -896,6 +916,9 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         if c["_fechamento"] and any(e["_fechamento"] for e in escolhidos):   # no máximo 1 "fechamento do dia"
             if rigor >= 1:
                 return False
+        if rigor >= 2 and c["_frame"] and any(e["_frame"] == c["_frame"] and e["video"] == c["video"]
+                                              for e in escolhidos):
+            return False                       # mesmo vídeo, mesmo tipo de história: é o mesmo assunto
         lim = {2: 0.35, 1: 0.5}.get(rigor)
         if lim and any(_parecido(c, e) > lim for e in escolhidos):
             return False
@@ -935,6 +958,12 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         forca = int(np.clip(55 + 40 * (c["pontos"] - base) / max(topo - base, 1e-6), 30, 99))
         tx = textos.gerar(c, tags, tema)
         opcoes = [tx["gancho"]] + tx["alternativos"] + tx.get("extras", [])
+        if c.get("arco"):          # arco do dia: o gancho é a meta, sem entregar o resultado
+            mv = c.get("meta_valor")
+            proprios = ([f"A meta era {textos._brl(mv)}. Olha o resultado", f"Meta do dia: {textos._brl(mv)}. Deu?"]
+                        if mv else []) + ["Do começo ao fim do dia: bati a meta?", "Meu dia inteiro em 1 minuto"]
+            opcoes = [o for o in proprios if len(o) <= textos.LIMITE] + opcoes
+            tx["descricao"] = "DO COMEÇO AO FIM DO DIA: A META, O CAMINHO E O RESULTADO. VALEU A PENA?"
         livres = [o for o in opcoes if o.lower() not in usados] or opcoes     # dois cortes nunca com o mesmo gancho
         tx["gancho"], tx["alternativos"] = livres[0], [o for o in livres[1:3]]
         usados.add(tx["gancho"].lower())

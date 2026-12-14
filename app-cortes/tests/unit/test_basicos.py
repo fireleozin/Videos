@@ -116,7 +116,8 @@ def _versionados():
 
 def test_sem_midia_pesada_versionada():
     """Lote real e memes baixados nunca vão para o GitHub (é público)."""
-    pesados = [p for p in _versionados() if p.suffix.lower() in {".mp4", ".mov", ".m4a", ".mp3", ".wav", ".mkv"}]
+    pesados = [p for p in _versionados() if p.suffix.lower() in {".mp4", ".mov", ".m4a", ".mp3", ".wav", ".mkv"}
+               and p.parent.name != "sfx"]                    # sfx/: efeitos gerados pelo próprio app (pequenos)
     assert not pesados, pesados
 
 
@@ -132,4 +133,6 @@ def test_regra0_bats_forcam_o_d():
     for nome in ("iniciar.bat", "instalar.bat"):
         txt = (APP / nome).read_text(encoding="utf-8", errors="replace").upper()
         assert "TEMP" in txt and "TMP" in txt, f"{nome} não força o TEMP"
-        assert "WINGET" not in txt or "NUNCA" in txt or "REM" in txt.split("WINGET")[0][-200:], nome
+        comandos = [ln.strip() for ln in txt.splitlines() if ln.strip() and not ln.strip().startswith(("REM", "::"))]
+        assert not [ln for ln in comandos if re.match(r"^(CALL\s+)?WINGET\b", ln)], f"{nome} usa winget (grava no C:)"
+        assert re.search(r'SET\s+"?TEMP=%RAIZ%', txt), f"{nome}: TEMP fora da pasta do app"

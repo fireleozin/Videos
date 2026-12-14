@@ -399,7 +399,7 @@ def montar_transcricoes(videos: list) -> str:
             partes.append("(sem fala: cenas de estrada/ambiente)")
         partes += [l for _, l in sorted(linhas)]
         ult = tr["palavras"][-1] if tr.get("palavras") else None
-        if ult and tr["duracao"] - ult[1] < 0.6 and not str(ult[2]).rstrip().endswith((".", "!", "?", "…")):
+        if ult and tr["duracao"] - ult[1] < 0.6 and not _fim(ult[2]):
             partes.append(f"[{tr['duracao']:.0f}] (FIM DO ARQUIVO no meio da fala: a gravação parou aqui)")
         partes.append("")
     return "\n".join(partes)
@@ -468,7 +468,25 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
 # palavras que não fecham uma ideia: um corte não termina nelas ("…o comfort, aqui e…")
 _PENDURADAS = {"e", "mas", "aí", "ai", "então", "entao", "que", "porque", "pra", "pro", "de", "do", "da", "o", "a",
                "os", "as", "um", "uma", "no", "na", "com", "se", "tipo", "só", "ou", "quando", "isso", "foi", "é"}
-_FIM_FRASE = (".", "!", "?", "…")
+_FIM_FRASE = (".", "!", "?")          # (compatibilidade) — use _fim(): reticências NÃO fecham frase
+
+
+def _fim(palavra) -> bool:
+    """A palavra fecha a frase? "..." e "…" não fecham ("Cento e..." é fala que ficou no ar)."""
+    from .textos import fim_de_frase
+    return fim_de_frase(palavra)
+
+
+def _palavras_gps(v: dict) -> set:
+    """Índices das palavras ditas pela voz do GPS/app (o segmento inteiro é voz de navegação)."""
+    if "_gps_idx" in v:
+        return v["_gps_idx"]
+    from .heuristica import GPS
+    segs = [(float(s["ini"]), float(s["fim"])) for s in v["transcricao"].get("segmentos", []) if GPS.search(s["texto"])]
+    idx = {k for k, w in enumerate(v["transcricao"].get("palavras") or [])
+           if any(x - 0.05 <= float(w[0]) < y for x, y in segs)}
+    v["_gps_idx"] = idx
+    return idx
 
 
 def _limpa(p: str) -> str:
@@ -503,6 +521,7 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
         if b <= a:
             continue
         P = v["transcricao"]["palavras"]
+        gps = _palavras_gps(v)
         if not P:
             out.append(dict(t, inicio=round(a, 2), fim=round(b, 2)))
             continue
@@ -515,7 +534,7 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                 if k == 0 or a0 - P[k][0] > 4.0:
                     break
                 ant = P[k - 1]
-                if P[k][0] - _fim_plausivel(ant) > 0.35 or str(ant[2]).rstrip().endswith(_FIM_FRASE):
+                if P[k][0] - _fim_plausivel(ant) > 0.35 or _fim(ant[2]) or (k - 1) in gps:
                     break
                 k -= 1
             limite_ini = _fim_plausivel(P[k - 1]) + 0.05 if k > 0 else 0.0
@@ -526,8 +545,8 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
             fim_orig = b
             for _ in range(15):                                          # frase continua: avança
                 prox = P[m + 1] if m + 1 < len(P) else None
-                if (prox is None or str(P[m][2]).rstrip().endswith(_FIM_FRASE) or prox[0] - _fim_plausivel(P[m]) > 0.6
-                        or _fim_plausivel(prox) - fim_orig > 5.0):
+                if (prox is None or _fim(P[m][2]) or prox[0] - _fim_plausivel(P[m]) > 0.6
+                        or _fim_plausivel(prox) - fim_orig > 5.0 or (m + 1) in gps):     # nunca avança para o GPS
                     break
                 m += 1
             recuou = False
@@ -538,9 +557,9 @@ def ajustar_as_palavras(trechos: list, videos: list) -> list:
                 recuou = True
             # o arquivo acaba no meio da frase (a GoPro parou de gravar): volta para a última frase completa,
             # se ela estiver no último quarto do trecho
-            if m + 1 >= len(P) and dur - P[m][1] < 0.6 and not str(P[m][2]).rstrip().endswith(_FIM_FRASE):
+            if m + 1 >= len(P) and dur - P[m][1] < 0.6 and not _fim(P[m][2]):
                 n = m
-                while n > 0 and not str(P[n][2]).rstrip().endswith(_FIM_FRASE):
+                while n > 0 and not _fim(P[n][2]):
                     n -= 1
                 if n > 0 and P[n][1] - a >= 0.75 * (P[m][1] - a):
                     m, recuou = n, True
