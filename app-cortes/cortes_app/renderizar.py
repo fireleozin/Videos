@@ -166,7 +166,7 @@ def _fim_com_respiro(palavras: list, a: float, b: float, db, dur_arq: float, vad
         t = lo
         while t < fim_fala + 2.5 and t < limite and nivel(t) >= alto:
             t += P
-        lo, hi = max(lo, t), max(hi, t + 0.2)
+        lo, hi = max(lo, t + 0.15), max(hi, t + 0.35)     # um respiro depois da risada também
     cands = [lo + k * P for k in range(int(round((hi - lo) / P)) + 1)]
     cands = [c for c in cands if c <= limite] or [min(lo, limite)]
     quietos = [c for c in cands if nivel(c) < DB_SILENCIO]
@@ -487,7 +487,10 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
     com 4 s entre eles."""
     out = []
     lista = corte.get("comentarios") or []
-    for c in (lista if isinstance(lista, list) else [])[:2]:
+    validos = 0
+    for c in lista if isinstance(lista, list) else []:
+        if validos >= 2:               # no máximo 2 (contando só os bem formados)
+            break
         # item mal formado (não é dict, "tempo": null, texto vazio) é pulado: nunca derruba o vídeo inteiro
         try:
             if not isinstance(c, dict):
@@ -499,6 +502,7 @@ def _comentarios_no_tempo(corte: dict, trechos_info: list, inicios: list, total:
             tempo = float(tempo)
             if tempo != tempo or tempo in (float("inf"), float("-inf")):   # NaN/infinito
                 continue
+            validos += 1
             for t, ini in zip(trechos_info, inicios):
                 if t["video"] == c.get("video") and t["orig_a"] <= tempo < t["orig_a"] + t["d"]:
                     rel = pausas.mapear(tempo, [(x + t["orig_a"], y + t["orig_a"]) for x, y in t["ints"]])
@@ -911,7 +915,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
-        if memes.get("cor_por_voz", True) and vid not in outras_por_video:
+        if memes.get("cor_por_voz", False) and vid not in outras_por_video:
             try:
                 from . import vozes
                 segs = transcricoes.get(vid, {}).get("segmentos", [])

@@ -204,8 +204,8 @@ export default function AparenciaPagina() {
                 <Deslizante rotulo="Posição vertical (do topo)" valor={a.legenda.pos_y_pct} min={40} max={90} mudar={(v) => set((x) => { x.legenda.pos_y_pct = v })} />
                 <Deslizante rotulo="Palavras por vez" sufixo="" valor={a.legenda.max_palavras} min={1} max={6} mudar={(v) => set((x) => { x.legenda.max_palavras = v })} />
                 <div className="col-span-2 border-t border-linha pt-2">
-                  <OpcaoComEstado rotulo="Cor por quem fala" ligado={a.memes.cor_por_voz ?? true} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
-                    descricao="Quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Separa bem vozes diferentes, como homem e mulher; duas vozes parecidas ficam na mesma cor." />
+                  <OpcaoComEstado rotulo="Cor por quem fala (teste)" ligado={a.memes.cor_por_voz ?? false} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
+                    descricao="Em teste: quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Com barulho do carro ou o Danilo empolgado, pode pintar a fala dele de rosa; confira na prévia antes de usar." />
                 </div>
               </div>
             )}

@@ -566,7 +566,7 @@ def _comentario(tm: float, texto: str, rostos: list, W: int, H: int, tam_leg: in
     if t1 > fim_legendas:
         return []
     vertical = H > W
-    fs = 60 if vertical else 44
+    fs = 64 if vertical else 46
     larg_max = W * (0.74 if vertical else 0.5)
     linhas = _quebrar_titulo(texto, fs, larg_max)[:3] if vertical else [texto]
     if not linhas:

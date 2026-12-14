@@ -109,7 +109,7 @@ APARENCIA = {
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
               "estilo_popup": "card", "popup_numeros": True,   # card do app: combina com o pilar da meta
               "comentarios": True,                             # comentários do "narrador" na tela (com o Claude)
-              "cor_por_voz": True},                            # legenda de outra cor quando outra voz fala (passageiro)
+              "cor_por_voz": False},                            # legenda de outra cor quando outra voz fala (passageiro)
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
 

@@ -145,7 +145,7 @@ const aparenciaPadrao: Aparencia = {
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
-  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: true },
+  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: false },
 }
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
 

@@ -25,6 +25,17 @@ _QUADRO, _PASSO = int(0.04 * SR), int(0.01 * SR)
 _JAN_HANN = np.hanning(_QUADRO)
 
 
+def _ac_janela() -> np.ndarray:
+    """Autocorrelação da própria janela de Hann (método de Boersma): dividir por ela tira o viés que
+    favorece atrasos curtos e fazia a voz do Danilo (~160 Hz) ser lida na oitava de cima (~330 Hz)."""
+    esp = np.fft.rfft(_JAN_HANN, n=2 * _QUADRO)
+    ac = np.fft.irfft(esp * np.conj(esp), n=2 * _QUADRO)
+    return np.maximum(ac / ac[0], 1e-3)
+
+
+_AC_JANELA = _ac_janela()
+
+
 def _f0(x: np.ndarray) -> float | None:
     """Mediana do tom (Hz) de um pedaço de áudio, por autocorrelação (quadros de 40 ms, passo de 10 ms).
     Mesma conta do np.correlate quadro a quadro, só que feita por FFT em todos os quadros de uma vez."""
@@ -42,11 +53,15 @@ def _f0(x: np.ndarray) -> float | None:
         if not len(q):
             continue
         esp = np.fft.rfft(q, n=2 * f, axis=1)
-        ac = np.fft.irfft(esp * np.conj(esp), n=2 * f, axis=1)[:, :hi]
-        k = lo + np.argmax(ac[:, lo:hi], axis=1)
+        ac = np.fft.irfft(esp * np.conj(esp), n=2 * f, axis=1)[:, :hi + 1] / _AC_JANELA[:hi + 1]
+        # só vale pico de verdade (maior que os vizinhos): ruído/vento faz a autocorrelação só cair
+        # e o máximo ficaria colado na borda (SR/lo = 421 Hz), pintando o motorista de rosa
+        meio = ac[:, lo:hi]
+        pico = (meio > ac[:, lo - 1:hi - 1]) & (meio >= ac[:, lo + 1:hi + 1])
+        k = lo + np.argmax(np.where(pico, meio, -np.inf), axis=1)
         a0 = ac[:, 0]
         ak = ac[np.arange(len(ac)), k]
-        bom = (a0 > 0) & (ak > 0.5 * a0)
+        bom = (a0 > 0) & pico.any(axis=1) & (ak > 0.5 * a0)
         out.append(SR / k[bom])
     out = np.concatenate(out) if out else np.array([])
     return float(np.median(out)) if len(out) > 5 else None
@@ -72,7 +87,7 @@ def _chave(caminho: str, segmentos: list) -> str:
     st = os.stat(caminho)
     tempos = ";".join(f"{float(s['ini']):.2f}-{float(s['fim']):.2f}" for s in segmentos)   # muda se a transcrição mudar
     marca = hashlib.sha1(tempos.encode()).hexdigest()[:12]
-    return hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{len(segmentos)}|{marca}|vozes2"
+    return hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{len(segmentos)}|{marca}|vozes4"
                         .encode()).hexdigest()[:16]
 
 
