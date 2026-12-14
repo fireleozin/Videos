@@ -92,6 +92,12 @@ PADRAO = {
     # (a transcrição tende a escrever no português padrão). Uma por linha: "mesmo = memo".
     "jeito_de_falar": {"danilo": "mesmo = memo"},
     "esticar_enfase": True,                # "Chama!" gritado e arrastado vira "CHAAAMA!" na legenda
+    # 1.4.0 (valem para qualquer canal)
+    "ocultar_som": "bipe",                 # dado pessoal marcado no corte (campo "ocultar"): "bipe" (1 kHz suave) ou "silencio"
+    "cold_open": True,                     # corte com "abrir_com" e "cold_open": o trecho forte abre o vídeo (2-3 s)
+    # Selo da série (ex.: "DIA 12 · META 30K: R$ 8.400" ou "EP 5"): cada canal liga e define o seu em
+    # canais[i]["selo_serie"]; este é só o padrão (desligado). Marcadores no texto: {n}, {acumulado}, {total}, {falta}.
+    "selo_serie": {"ligado": False, "texto": "DIA {n}", "n": 1, "acumulado": 0, "valor_total": 0},
     "censura": {
         "caralho": "c*ralho", "porra": "p*rra", "puta": "p*ta", "foda": "f*da",
         "fodeu": "f*deu", "fudeu": "f*deu", "fudido": "f*dido", "fode": "f*de",
@@ -113,7 +119,10 @@ APARENCIA = {
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
               "estilo_popup": "card", "popup_numeros": True,   # card do app: combina com o pilar da meta
               "comentarios": True,                             # comentários do "narrador" na tela (com o Claude)
-              "cor_por_voz": False},                            # legenda de outra cor quando outra voz fala (passageiro)
+              "cor_por_voz": False,                             # legenda de outra cor quando outra voz fala (passageiro)
+              "punch_in": True,                                 # zoom de ênfase no pico da voz (entrada rápida)
+              "auto": False,                                    # memes automáticos da biblioteca (aprovados), 1 por corte
+              "comentarios_auto": False},                       # comentário do narrador sem IA (moldes), 1 por corte
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase"]
 
@@ -261,6 +270,30 @@ def _identidade_do_canal(ident: dict, cfg: dict) -> None:
     ident["nome"], ident["arroba"] = nome, arroba
     if identidade_provisoria(nome, arroba):
         ident["mostrar"] = False
+
+
+def selo_serie(cfg: dict, canal: str | None = None) -> dict:
+    """Selo da série do canal: o do canal (canais[i]["selo_serie"], ou o formato antigo "meta" =
+    {valor_total, acumulado, dia_n, ligado}) por cima do padrão. Sempre com "ligado" booleano."""
+    base = dict(PADRAO["selo_serie"])
+    geral = cfg.get("selo_serie")
+    if isinstance(geral, dict):
+        base.update(geral)
+    canal = canal or cfg.get("canal_atual") or cfg.get("canal_padrao")
+    for c in cfg.get("canais") or []:
+        if isinstance(c, dict) and c.get("id") == canal:
+            meta = c.get("meta")
+            if isinstance(meta, dict):        # formato do pedido de 13/12 (série da meta)
+                base.update({"ligado": meta.get("ligado", False), "n": meta.get("dia_n", base["n"]),
+                             "acumulado": meta.get("acumulado", 0), "valor_total": meta.get("valor_total", 0)})
+                if "texto" in meta:
+                    base["texto"] = meta["texto"]
+                elif "texto" not in (c.get("selo_serie") or {}):
+                    base["texto"] = "DIA {n} · META {total_curto}: R$ {acumulado}"
+            if isinstance(c.get("selo_serie"), dict):
+                base.update(c["selo_serie"])
+    base["ligado"] = _booleano(base.get("ligado"), False)
+    return base
 
 
 def regras_do_canal(canal: str | None) -> Path:
