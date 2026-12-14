@@ -22,7 +22,7 @@ function contagem(l: LoteResumo, meta: number) {
 }
 
 export default function Lotes() {
-  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Lotes / revisão' }])
+  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Meus lotes' }])
   const nav = useNavigate()
   const toast = useToast()
   const confirmar = useConfirmar()
@@ -82,7 +82,7 @@ export default function Lotes() {
   )
 
   return (
-    <Pagina titulo="Lotes" descricao="Cada lote junta os vídeos de um dia (ou de uma gravação) e guarda as sugestões, as prévias e os vídeos prontos."
+    <Pagina titulo="Meus lotes" descricao="Cada lote junta os vídeos de um dia (ou de uma gravação) e guarda as sugestões, as prévias e os vídeos prontos."
       acoes={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>}>
       {carregando && !dados && <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">{[0, 1, 2, 3].map((i) => <Esqueleto key={i} className="h-[136px]" />)}</div>}
       {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar os lotes" erro={erro} tentar={recarregar} />}

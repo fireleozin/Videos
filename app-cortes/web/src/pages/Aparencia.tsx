@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { AlertTriangle, Check, ImagePlus, Loader2, RotateCcw, Save, Undo2 } from 'lucide-react'
 import { api } from '../api/client'
 import type { Aparencia, Enquadramento } from '../api/types'
@@ -19,8 +20,23 @@ const ESTILOS_POPUP: [string, string][] = [
   ['adesivo', 'Adesivo'], ['balao', 'Balão'], ['contorno', 'Contorno'], ['vidro', 'Vidro'],
 ]
 
+/** Opção com o estado escrito ao lado da chave ("Ligado"/"Desligado"), para quem não reconhece a chave pela cor. */
+function OpcaoComEstado({ rotulo, descricao, ligado, mudar }: { rotulo: string; descricao: ReactNode; ligado: boolean; mudar: (v: boolean) => void }) {
+  return (
+    <div className="flex items-start justify-between gap-4 py-2">
+      <div className="min-w-0">
+        <div className="text-[14px] text-texto">{rotulo}</div>
+        <p className="mt-0.5 max-w-[60ch] text-[12px] leading-[18px] text-texto3">{descricao}</p>
+      </div>
+      <span className="shrink-0 pt-0.5">
+        <Interruptor ligado={ligado} mudar={mudar} ariaLabel={rotulo} estados={{ ligado: 'Ligado', desligado: 'Desligado' }} />
+      </span>
+    </div>
+  )
+}
+
 export default function AparenciaPagina() {
-  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Aparência' }])
+  useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Estilo dos vídeos' }])
   const toast = useToast()
   const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(api.aparencia)
   const { dados: estilos } = useDados(api.estilos)
@@ -52,7 +68,7 @@ export default function AparenciaPagina() {
     try {
       await api.salvarAparencia(a)
       setSalva(structuredClone(a))
-      toast.ok('Aparência salva. Vale para os próximos cortes e prévias.')
+      toast.ok('Estilo salvo. Vale para os próximos cortes e prévias.')
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -69,14 +85,14 @@ export default function AparenciaPagina() {
   }
 
   if (!a && erroCarregar && !carregando) {
-    return <Pagina larga titulo="Aparência dos cortes"><ErroCarregar titulo="Não consegui carregar a aparência" erro={erroCarregar} tentar={recarregar} /></Pagina>
+    return <Pagina larga titulo="Estilo dos vídeos"><ErroCarregar titulo="Não consegui carregar o estilo dos vídeos" erro={erroCarregar} tentar={recarregar} /></Pagina>
   }
   if (!a) {
-    return <Pagina larga titulo="Aparência dos cortes"><div className="grid grid-cols-[1fr_400px] gap-6"><Esqueleto className="h-[560px]" /><Esqueleto className="h-[560px]" /></div></Pagina>
+    return <Pagina larga titulo="Estilo dos vídeos"><div className="grid grid-cols-[1fr_400px] gap-6"><Esqueleto className="h-[560px]" /><Esqueleto className="h-[560px]" /></div></Pagina>
   }
 
   return (
-    <Pagina larga titulo="Aparência dos cortes" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
+    <Pagina larga titulo="Estilo dos vídeos" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
       acoes={<>
         <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => salva && setA(structuredClone(salva))}>Desfazer</Botao>
         <Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>
@@ -187,6 +203,10 @@ export default function AparenciaPagina() {
                 <Deslizante rotulo="Tamanho" valor={a.legenda.tamanho_pct} min={60} max={160} mudar={(v) => set((x) => { x.legenda.tamanho_pct = v })} />
                 <Deslizante rotulo="Posição vertical (do topo)" valor={a.legenda.pos_y_pct} min={40} max={90} mudar={(v) => set((x) => { x.legenda.pos_y_pct = v })} />
                 <Deslizante rotulo="Palavras por vez" sufixo="" valor={a.legenda.max_palavras} min={1} max={6} mudar={(v) => set((x) => { x.legenda.max_palavras = v })} />
+                <div className="col-span-2 border-t border-linha pt-2">
+                  <OpcaoComEstado rotulo="Cor por quem fala" ligado={a.memes.cor_por_voz ?? true} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
+                    descricao="Quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Separa bem vozes diferentes, como homem e mulher; duas vozes parecidas ficam na mesma cor." />
+                </div>
               </div>
             )}
 
@@ -214,6 +234,10 @@ export default function AparenciaPagina() {
 
             {aba === 'extras' && (
               <div className="space-y-5">
+                <div className="rounded-xl border border-linha px-4 py-2">
+                  <OpcaoComEstado rotulo="Comentários na tela" ligado={a.memes.comentarios ?? true} mudar={(v) => set((x) => { x.memes.comentarios = v })}
+                    descricao={<>Até 2 frases curtas de “narrador” reagindo ao momento, como “Ele não esperava essa”. Quem escreve é o Claude: no modo Sem IA não aparecem.</>} />
+                </div>
                 <div className="rounded-xl border border-linha p-4">
                   <div className="mb-1 text-[14px] font-medium">Memes</div>
                   <p className="mb-2 text-[12px] text-texto3">Só entram quando fazem sentido no momento e quando as referências usam esse recurso.</p>

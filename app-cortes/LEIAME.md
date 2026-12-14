@@ -24,11 +24,15 @@ o app. O instalador se recusa a rodar se a pasta estiver no C:.
 **Para abrir o app:** atalho **Estúdio de Cortes**. Não tem janela preta. Para fechar: botão **Fechar** no rodapé do
 menu lateral (ou o ícone perto do relógio › Sair).
 
-**Para atualizar:** o próprio app avisa no topo quando sai versão nova: **Configurações › Atualizações › Atualizar**.
-Seus lotes, configurações, regras e foto do canal ficam. A chave do GitHub fica em Configurações › Atualizações
+**Para atualizar:** quando sai versão nova aparece o aviso "Versão x.y" no topo, ao lado do sino: clique nele e em
+**Atualizar agora** (ou em Configurações › Sistema e atualizações).
+Seus lotes, configurações, regras e foto do canal ficam. A chave do GitHub fica em Configurações › Sistema e atualizações
 (o app avisa quando ela estiver para vencer).
 
 ## A rotina do dia
+O app abre na tela **Hoje**: o que postar em cada horário do dia, os lotes que estão rodando (com o andamento),
+os atalhos **Novo lote** e **Baixar vídeos** e o espaço livre no disco D:.
+
 1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.
    Dá também para arrastar arquivos ou colar links (YouTube, TikTok, Instagram, Google Drive).
    - A GoPro divide gravações longas em vários arquivos (GH01…, GH02…). O app junta sozinho.
@@ -91,10 +95,12 @@ Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
 
 ## Aparência e identidade do canal
 - **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
-  Configurações.
-- Em **Aparência** você escolhe:
+  Configurações › Sistema e atualizações › Cores do app.
+- Em **Estilo dos vídeos** você escolhe:
   - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
-  - o selo do canal (foto, nome e @), a marca-d'água e os memes (emojis de reação e zoom nos cortes).
+  - o selo do canal (foto, nome e @), a marca-d'água e os memes (emojis de reação e zoom nos cortes);
+  - os comentários na tela (frases curtas de "narrador", escritas pelo Claude) e a cor por quem fala (a fala de
+    outra pessoa, como uma passageira, fica rosa na legenda). Os dois vêm ligados.
 - A **tela final** (curte + segue) usa o nome, o @ e a foto do canal. Para usar uma arte própria, salve-a como
   `D:\CortesApp\app\marca\tela_final.png` (1080×1920).
 - **Regras do canal** (o que o Claude prioriza e evita) ficam em Configurações e podem ser editadas a qualquer hora.

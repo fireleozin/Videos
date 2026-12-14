@@ -1,0 +1,298 @@
+import { useMemo } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { AlertTriangle, ArrowRight, CalendarClock, Check, Clock, Download, FolderOpen, HardDrive, History, Layers, Plus, Send, Trash2 } from 'lucide-react'
+import { api } from '../api/client'
+import type { CorteBiblioteca, LoteResumo } from '../api/types'
+import { useDiscoDoApp, useTrilha } from '../components/Layout'
+import { useLiberarEspaco } from '../components/Limpeza'
+import { Miniatura } from '../components/Midia'
+import { infoRede, redesDe } from '../components/Postagem'
+import { useToast } from '../components/Toast'
+import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Selo } from '../components/ui'
+import { useApp, useHorarios } from '../lib/contexto'
+import { agoraHHMM, andamento, cx, diaDeEpoch, diaISO, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+import { SeloEtapa } from './lote/LotePagina'
+
+const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
+const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
+
+function dataPorExtenso(d = new Date()) {
+  const t = d.toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })
+  return t[0].toUpperCase() + t.slice(1)
+}
+
+export default function Hoje() {
+  useTrilha([{ rotulo: 'Hoje' }])
+  const nav = useNavigate()
+  const { config } = useApp()
+  const horarios = useHorarios()
+  const cortes = useDados(() => api.cortes({ ordem: 'recentes' }), [], 60000)
+  const lotes = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
+
+  const redesDo = (c: CorteBiblioteca) => redesDe(c.postado_em, c.modo, config)
+  const feitas = (c: CorteBiblioteca) => {
+    const redes = redesDo(c)
+    const em = c.postado_em ?? Object.fromEntries(redes.map((r) => [r, c.postado]))
+    return { redes, n: redes.filter((r) => em[r]).length, em }
+  }
+  const completo = (c: CorteBiblioteca) => c.postado || feitas(c).n === feitas(c).redes.length
+
+  const { porHorario, outrosHoje, atrasados, totalHoje, postadosHoje } = useMemo(() => {
+    const hoje = diaISO()
+    const lista = (cortes.dados ?? []).filter((c) => !c.descartado)
+    const doDia = lista.filter((c) => (c.dia ?? diaDeEpoch(c.criado)) === hoje)
+    const porHorario = new Map<string, CorteBiblioteca[]>()
+    for (const h of horarios) porHorario.set(h, [])
+    const outrosHoje: CorteBiblioteca[] = []
+    for (const c of doDia) {
+      const vaga = c.horario && porHorario.get(c.horario)
+      if (vaga) vaga.push(c)
+      else outrosHoje.push(c)
+    }
+    const atrasados = lista.filter((c) => (c.dia ?? diaDeEpoch(c.criado)) < hoje && !completo(c))
+    return { porHorario, outrosHoje, atrasados, totalHoje: doDia.length, postadosHoje: doDia.filter(completo).length }
+  }, [cortes.dados, horarios, config]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // próximo horário a postar: o primeiro de hoje que ainda não passou e não foi postado
+  const agora = agoraHHMM()
+  const proximo = horarios.find((h) => h >= agora && (porHorario.get(h) ?? []).some((c) => !completo(c)))
+
+  const rodando = (lotes.dados ?? []).filter((l) => andamento(l.etapa))
+  const esperando = (lotes.dados ?? []).filter((l) => l.etapa === 'revisao')
+
+  return (
+    <Pagina titulo="Hoje" descricao={<><span className="font-medium text-texto">{dataPorExtenso()}</span> · o que postar, o que está rodando e o espaço no disco.</>}>
+      <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
+        <div className="min-w-0 space-y-5">
+          {/* ------------------------------------------------ o que postar hoje */}
+          <Cartao className="overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha px-5 py-3.5">
+              <div className="flex items-baseline gap-3">
+                <h2 className="text-[16px] font-semibold">O que postar hoje</h2>
+                {cortes.dados && totalHoje > 0 && (
+                  <span className="num text-[13px] text-texto2">{postadosHoje} de {totalHoje} {totalHoje === 1 ? 'postado' : 'postados'}</span>
+                )}
+              </div>
+              <Link to="/publicar" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
+                Abrir Publicar <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+
+            {cortes.erro && !cortes.dados && !cortes.carregando && (
+              <div className="p-5"><ErroCarregar compacto titulo="Não consegui carregar a fila de postagem" erro={cortes.erro} tentar={cortes.recarregar} /></div>
+            )}
+            {!cortes.dados && cortes.carregando && (
+              <div className="divide-y divide-linha">{horarios.map((h) => <div key={h} className="flex items-center gap-4 px-5 py-3"><Esqueleto className="h-8 w-16" /><Esqueleto className="h-12 flex-1" /></div>)}</div>
+            )}
+            {cortes.dados && totalHoje === 0 && (
+              <div className="flex flex-col items-center px-6 py-10 text-center">
+                <div className="mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-painel2 text-texto2"><CalendarClock className="h-5 w-5" /></div>
+                <h3 className="text-[15px] font-semibold">Nada marcado para hoje</h3>
+                <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-texto2">
+                  Quando os vídeos de um lote ficam prontos, eles aparecem aqui nos horários do dia ({horarios.join(', ')}).
+                </p>
+                <Botao className="mt-4" variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>
+              </div>
+            )}
+            {cortes.dados && totalHoje > 0 && (
+              <ul className="divide-y divide-linha">
+                {horarios.map((h) => {
+                  const itens = porHorario.get(h) ?? []
+                  const passou = h < agora
+                  return (
+                    <li key={h} className={cx('flex items-stretch', h === proximo && 'bg-info/[0.04]')}>
+                      {/* horário em "placa": número grande */}
+                      <div className={cx('flex w-[88px] shrink-0 flex-col items-center justify-center border-r border-linha py-3',
+                        h === proximo && 'shadow-[inset_3px_0_0_rgb(var(--info))]')}>
+                        <span className={cx('num font-placa text-[26px] font-semibold leading-none', passou && !itens.length ? 'text-texto3' : 'text-texto')}>{h}</span>
+                        {h === proximo && <span className="mt-1 text-[12px] font-medium text-info">Próximo</span>}
+                      </div>
+                      <div className="min-w-0 flex-1 py-1">
+                        {itens.length === 0
+                          ? <div className="flex h-full min-h-[56px] items-center px-4 text-[13px] text-texto3">Nada marcado para este horário</div>
+                          : itens.map((c) => <LinhaCorte key={chave(c)} c={c} f={feitas(c)} passou={passou} />)}
+                      </div>
+                    </li>
+                  )
+                })}
+                {outrosHoje.length > 0 && (
+                  <li className="flex items-stretch">
+                    <div className="flex w-[88px] shrink-0 items-center justify-center border-r border-linha px-2 py-3 text-center text-[12px] font-medium leading-4 text-texto3">Sem horário</div>
+                    <div className="min-w-0 flex-1 py-1">{outrosHoje.map((c) => <LinhaCorte key={chave(c)} c={c} f={feitas(c)} passou={false} />)}</div>
+                  </li>
+                )}
+              </ul>
+            )}
+            {cortes.dados && atrasados.length > 0 && (
+              <Link to="/publicar" className="flex items-center gap-2.5 border-t border-linha bg-atencao/[0.05] px-5 py-3 text-[13px] text-texto2 hover:bg-atencao/[0.09]">
+                <History className="h-4 w-4 shrink-0 text-atencao" />
+                <span className="flex-1"><span className="font-medium text-texto">{plural(atrasados.length, 'vídeo de dias anteriores', 'vídeos de dias anteriores')}</span> ainda {atrasados.length === 1 ? 'falta' : 'faltam'} postar.</span>
+                <span className="inline-flex items-center gap-1 font-medium text-texto">Ver <ArrowRight className="h-3.5 w-3.5" /></span>
+              </Link>
+            )}
+          </Cartao>
+
+          {/* ------------------------------------------------ lotes */}
+          <Cartao className="overflow-hidden">
+            <div className="flex items-center justify-between gap-4 border-b border-linha px-5 py-3.5">
+              <h2 className="text-[16px] font-semibold">Lotes em andamento</h2>
+              <Link to="/lotes" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
+                Meus lotes <ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+            {lotes.erro && !lotes.dados && !lotes.carregando && (
+              <div className="p-5"><ErroCarregar compacto titulo="Não consegui carregar os lotes" erro={lotes.erro} tentar={lotes.recarregar} /></div>
+            )}
+            {!lotes.dados && lotes.carregando && <div className="space-y-3 p-5"><Esqueleto className="h-12" /><Esqueleto className="h-12" /></div>}
+            {lotes.dados && rodando.length === 0 && esperando.length === 0 && (
+              <div className="flex items-center gap-3 px-5 py-5 text-[13px] text-texto2">
+                <Layers className="h-4 w-4 shrink-0 text-texto3" />
+                Nada rodando agora. Comece um lote novo com os vídeos do dia.
+              </div>
+            )}
+            {lotes.dados && (rodando.length > 0 || esperando.length > 0) && (
+              <ul className="divide-y divide-linha">
+                {rodando.map((l) => <LinhaLote key={l.id} l={l} />)}
+                {esperando.map((l) => <LinhaLote key={l.id} l={l} />)}
+              </ul>
+            )}
+          </Cartao>
+        </div>
+
+        {/* ------------------------------------------------ atalhos e disco */}
+        <div className="min-w-0 space-y-4">
+          <button type="button" onClick={() => nav('/estudio')}
+            className="group flex w-full items-center gap-4 rounded-card bg-primario px-5 py-4 text-left text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.98] active:bg-primario-pressionado">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[17px] font-semibold leading-6">Novo lote</span>
+              <span className="block text-[13px] leading-5 opacity-80">Escolher os vídeos do dia e cortar</span>
+            </span>
+            <ArrowRight className="h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+          </button>
+          <button type="button" onClick={() => nav('/baixar')}
+            className="group flex w-full items-center gap-4 rounded-card border border-linha bg-painel px-5 py-4 text-left transition-[background-color,border-color,transform] duration-150 hover:border-linha2 hover:bg-painel2 active:scale-[.98]">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-texto2"><Download className="h-5 w-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[16px] font-semibold leading-6">Baixar vídeos</span>
+              <span className="block text-[13px] leading-5 text-texto2">De um link do Drive, YouTube ou Instagram</span>
+            </span>
+            <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
+          </button>
+          <CartaoDisco />
+        </div>
+      </div>
+    </Pagina>
+  )
+}
+
+function LinhaCorte({ c, f, passou }: { c: CorteBiblioteca; f: { redes: string[]; n: number; em: Record<string, boolean> }; passou: boolean }) {
+  const tudo = f.n === f.redes.length
+  return (
+    <Link to={linkPublicar(c)} className="group flex items-center gap-3 px-4 py-2 hover:bg-painel2/70">
+      <Miniatura src={c.miniatura_url} className={cx('shrink-0 rounded-md', c.formato === 'horizontal' ? 'h-10 w-[72px]' : 'h-14 w-8')} vertical={c.formato !== 'horizontal'} />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[14px] font-medium text-texto">{c.titulo}</span>
+        <span className="mt-0.5 flex items-center gap-2 text-[12px] text-texto3">
+          <span className="num">{mmss(c.duracao)}</span>
+          <span aria-hidden>·</span>
+          <span className="flex items-center gap-1" aria-label={`Postado em ${f.n} de ${f.redes.length} redes`}>
+            {f.redes.map((r) => {
+              const Icone = infoRede(r).icone
+              return <Icone key={r} className={cx('h-3.5 w-3.5', f.em[r] ? 'text-sucesso' : 'text-texto3/60')} aria-hidden />
+            })}
+            <span className="num ml-0.5">{f.n}/{f.redes.length}</span>
+          </span>
+        </span>
+      </span>
+      {tudo
+        ? <Selo cor="verde" icone={Check}>Postado</Selo>
+        : passou
+          ? <Selo cor="amarelo" icone={Clock}>Passou da hora</Selo>
+          : f.n > 0 ? <Selo>Faltam {f.redes.length - f.n}</Selo> : null}
+      {!tudo && (
+        <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto transition-colors group-hover:border-linha2 group-hover:bg-painel3">
+          <Send className="h-3.5 w-3.5" />Postar
+        </span>
+      )}
+    </Link>
+  )
+}
+
+function LinhaLote({ l }: { l: LoteResumo }) {
+  const rodando = andamento(l.etapa)
+  return (
+    <li>
+      <Link to={`/lotes/${encodeURIComponent(l.id)}`} className="flex items-center gap-4 px-5 py-3 hover:bg-painel2/70">
+        <Miniatura src={l.miniatura_url} className="h-11 w-[72px] shrink-0 rounded-md" />
+        <span className="min-w-0 flex-1">
+          <span className="flex min-w-0 items-center gap-2">
+            <span className="truncate text-[14px] font-medium">{nomeLote(l)}</span>
+            <span className="shrink-0"><SeloEtapa etapa={l.etapa} /></span>
+          </span>
+          {rodando ? (
+            <span className="mt-1.5 flex items-center gap-3">
+              <Barra valor={l.progresso} className="h-1.5 flex-1" />
+              <span className="num w-9 shrink-0 text-right text-[12px] text-texto2">{Math.round(l.progresso * 100)}%</span>
+            </span>
+          ) : null}
+          <span className="mt-1 block truncate text-[12px] text-texto3">
+            {l.mensagem.split('\n')[0]}{rodando && faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ''}
+          </span>
+        </span>
+        {l.etapa === 'revisao' && (
+          <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-linha bg-painel2 px-2.5 text-[13px] font-medium">Revisar <ArrowRight className="h-3.5 w-3.5" /></span>
+        )}
+      </Link>
+    </li>
+  )
+}
+
+function CartaoDisco() {
+  const toast = useToast()
+  const { sistema, principal, outros, situacao, rotuloDisco, letraDisco } = useDiscoDoApp()
+  const { liberar, limpando } = useLiberarEspaco()
+  const { semConexao } = useApp()
+  return (
+    <Cartao className="p-5">
+      <div className="flex items-center gap-2 text-[14px] font-semibold"><HardDrive className="h-4 w-4 text-texto3" />Espaço no disco</div>
+      {!sistema && semConexao && <p className="mt-3 text-[13px] leading-5 text-texto2">Sem dados do disco: o motor do app está desligado.</p>}
+      {!sistema && !semConexao && <div className="mt-4 space-y-2"><Esqueleto className="h-9 w-32" /><Esqueleto className="h-2 w-full" /></div>}
+      {sistema && !principal && <p className="mt-3 text-[13px] text-texto2">Não consegui ler o disco do app.</p>}
+      {principal && (
+        <>
+          <div className="mt-3 flex items-baseline gap-2">
+            <span className={cx('num font-placa text-[40px] font-bold leading-none', situacao === 'critico' ? 'text-erro' : situacao === 'pouco' ? 'text-atencao' : 'text-texto')}>
+              {gb(principal.livre_gb).replace(' GB', '')}
+            </span>
+            <span className="text-[14px] text-texto2">GB livres {letraDisco(principal.nome) === 'Disco' ? 'no disco do app' : `no disco ${letraDisco(principal.nome)}`}</span>
+          </div>
+          <Barra valor={1 - principal.livre_gb / principal.total_gb} className="mt-3 h-1.5"
+            cor={situacao === 'critico' ? 'bg-erro' : situacao === 'pouco' ? 'bg-atencao' : 'bg-texto2/70'} />
+          <div className="num mt-2 flex justify-between text-[12px] text-texto3">
+            <span>Vídeos do app: {gb(sistema!.ocupado_gb_dados)}</span>
+            <span>de {gb(principal.total_gb)}</span>
+          </div>
+          {situacao !== 'ok' && (
+            <p className={cx('mt-3 flex gap-2 text-[12px] leading-[18px]', situacao === 'critico' ? 'text-erro' : 'text-atencao')}>
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              {situacao === 'critico' ? 'Quase sem espaço: libere espaço antes do próximo lote.' : 'Pouco espaço livre. Vale liberar os originais que já viraram vídeo.'}
+            </p>
+          )}
+          {outros.map((d) => (
+            <div key={d.nome} className="num mt-1.5 flex justify-between text-[12px] text-texto3" title="O app não grava nada neste disco">
+              <span>{rotuloDisco(d.nome)} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
+            </div>
+          ))}
+          <div className="mt-4 flex gap-2">
+            <Botao tam="sm" icone={Trash2} carregando={limpando} onClick={liberar} className="flex-1">Liberar espaço</Botao>
+            <Botao tam="sm" variante="fantasma" icone={FolderOpen} onClick={async () => {
+              try { await api.abrirPasta('dados'); toast.info('Pasta aberta no Explorador de Arquivos.') } catch (e) { toast.erro(e) }
+            }}>Abrir pasta</Botao>
+          </div>
+        </>
+      )}
+    </Cartao>
+  )
+}

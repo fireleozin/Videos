@@ -653,7 +653,7 @@ export default function Estudio() {
                   ))}
                 </div>
                 {situacao && !situacao.ok && (
-                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}>
+                  <Aviso tipo="alerta" icone={AlertTriangle} className="mt-3" acao={podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}>
                     {situacao.texto}. {acesso === 'assinatura' ? 'Enquanto isso, o lote pode usar “Sem IA”.' : ''}
                   </Aviso>
                 )}
@@ -662,7 +662,7 @@ export default function Estudio() {
                     <span>Modelo: <span className="font-medium text-texto">{partesModelo(modeloEscolhido.nome).nome}</span></span>
                     <span className="text-texto3">·</span>
                     <span className="num">custo estimado {textoCusto(modeloEscolhido.usd)} para {Math.round(minutosConhecidos)} min de vídeo{acesso === 'assinatura' ? ' (sai do limite da assinatura)' : ''}</span>
-                    <Link to="/configuracoes#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
+                    <Link to="/configuracoes?aba=ia#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
                   </p>
                 )}
               </Bloco>
@@ -729,7 +729,7 @@ export default function Estudio() {
           <Cartao className="p-5">
             <div className="mb-4 flex items-center justify-between">
               <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
-              <Link to="/aparencia" className="text-[13px] text-primario-claro hover:underline">Mudar aparência</Link>
+              <Link to="/aparencia" className="text-[13px] text-primario-claro hover:underline">Mudar estilo</Link>
             </div>
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
               {aparencia ? (
@@ -760,7 +760,7 @@ export default function Estudio() {
               <div className="mt-4 rounded-xl border border-atencao/30 bg-atencao/[0.07] p-3 text-[13px] leading-5">
                 <div className="flex gap-2 text-atencao"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><span>{situacao.texto}. Sem isso, a análise não começa.</span></div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-2 pl-6">
-                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}
+                  {podeEntrar ? <BotaoEntrarClaude tam="sm" /> : <Link to="/configuracoes?aba=ia" className="text-[13px] font-medium text-primario-claro hover:underline">Resolver</Link>}
                   <Botao tam="sm" onClick={() => setAcesso('offline')}>Usar “Sem IA” desta vez</Botao>
                 </div>
               </div>

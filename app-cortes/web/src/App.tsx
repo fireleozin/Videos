@@ -3,6 +3,7 @@ import { Layout } from './components/Layout'
 import { ProvedorToast } from './components/Toast'
 import { ProvedorConfirmacao } from './components/ui'
 import { ProvedorApp } from './lib/contexto'
+import Hoje from './pages/Hoje'
 import Estudio from './pages/Estudio'
 import Lotes from './pages/Lotes'
 import LotePagina from './pages/lote/LotePagina'
@@ -31,7 +32,8 @@ function Provedores() {
 const roteador = createBrowserRouter(createRoutesFromElements(
   <Route element={<Provedores />}>
     <Route element={<Layout />}>
-      <Route index element={<Navigate to="/estudio" replace />} />
+      <Route index element={<Hoje />} />
+      <Route path="hoje" element={<Navigate to="/" replace />} />
       <Route path="estudio" element={<Estudio />} />
       <Route path="baixar" element={<Baixar />} />
       <Route path="lotes" element={<Lotes />} />
@@ -45,8 +47,10 @@ const roteador = createBrowserRouter(createRoutesFromElements(
       <Route path="*" element={<NaoEncontrada />} />
     </Route>
   </Route>,
-))
+), {
+  future: { v7_relativeSplatPath: true, v7_fetcherPersist: true, v7_normalizeFormMethod: true, v7_partialHydration: true, v7_skipActionErrorRevalidation: true },
+})
 
 export default function App() {
-  return <RouterProvider router={roteador} />
+  return <RouterProvider router={roteador} future={{ v7_startTransition: true }} />
 }

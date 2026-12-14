@@ -145,7 +145,7 @@ const aparenciaPadrao: Aparencia = {
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
-  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true },
+  memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: true },
 }
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
 
@@ -370,6 +370,7 @@ const lotes: LoteMock[] = [
     plano: { modo: 'cortes', cortes: cortesNovelinha() },
     prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p' }, originais_apagados: true,
+    postar_em: diaLocal(AGORA),   // gerado ontem para postar hoje (tela Hoje)
   },
   {
     id: '2026-12-11_200000_vlog_semana', nome: 'Vlog: um dia inteiro rodando', criado: AGORA - 46 * H, modo: 'edicao',

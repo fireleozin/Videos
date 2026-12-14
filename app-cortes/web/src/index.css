@@ -3,7 +3,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Temas da interface (Configurações › Aparência do app). Cores em "R G B" para o Tailwind aplicar opacidade.
+/* Temas da interface (Configurações › Sistema e atualizações › Cores do app). Cores em "R G B" para o Tailwind aplicar opacidade.
    A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite.
    Disciplina de cor: o primário só aparece no botão principal, no item escolhido, no interruptor ligado,
    nas caixas de marcar e nas barras de progresso. "atencao" é âmbar-avermelhado (nunca o amarelo da marca)

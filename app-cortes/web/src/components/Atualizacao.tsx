@@ -91,7 +91,7 @@ export function ChipAtualizacao() {
       </button>
       {aberto && (
         <div role="dialog" aria-label={`Versão ${versao} disponível`}
-          className="absolute right-0 top-10 z-50 w-[340px] animate-entra overflow-hidden rounded-2xl border border-linha2 bg-painel shadow-flutua">
+          className="absolute right-0 top-10 z-50 w-[380px] animate-entra overflow-hidden rounded-2xl border border-linha2 bg-painel shadow-flutua">
           <div className="border-b border-linha px-4 py-3">
             <div className="text-[14px] font-semibold">Versão <span className="num">{versao}</span> disponível</div>
             <div className="mt-0.5 text-[12px] text-texto3">
@@ -111,7 +111,7 @@ export function ChipAtualizacao() {
           )}
           <div className="flex items-center justify-between gap-2 border-t border-linha px-4 py-3">
             <Link to="/configuracoes?aba=sistema#atualizacoes" onClick={() => setAberto(false)}
-              className="inline-flex h-8 items-center rounded-md text-[13px] text-texto2 hover:text-texto hover:underline">Mais detalhes</Link>
+              className="inline-flex h-8 items-center whitespace-nowrap rounded-md text-[13px] text-texto2 hover:text-texto hover:underline">Mais detalhes</Link>
             <div className="flex gap-2">
               <Botao tam="sm" variante="fantasma" onClick={lembrarDepois}>Lembrar depois</Botao>
               <Botao tam="sm" variante="primario" icone={Download} carregando={instalando} disabled={ocupado}

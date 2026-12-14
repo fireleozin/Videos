@@ -216,6 +216,10 @@ export interface Aparencia {
     estilo_popup?: string
     /** pop-ups também para km, horas e corridas */
     popup_numeros?: boolean
+    /** comentários curtos do "narrador" na tela (escritos pelo Claude); padrão ligado */
+    comentarios?: boolean
+    /** legenda de outra cor quando outra pessoa fala (passageiro); padrão ligado */
+    cor_por_voz?: boolean
   }
 }
 

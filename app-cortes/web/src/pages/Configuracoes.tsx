@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Check, Download, ExternalLink, HardDrive, KeyRound, LogIn, Plus, RotateCcw, Save, Terminal, Trash2, Undo2, X } from 'lucide-react'
+import { Bot, Check, Download, ExternalLink, HardDrive, KeyRound, ListChecks, LogIn, MonitorCog, Plus, RotateCcw, Save, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import type { AcessoClaude, Atualizacao, Config } from '../api/types'
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
@@ -8,7 +9,8 @@ import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Cor, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
+import { useInstalarAtualizacao } from '../components/Atualizacao'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { MedidorUso, SeletorModelo } from '../components/CustoIA'
@@ -25,20 +27,16 @@ function nomeEncoder(e: string): string {
   return 'Automático'
 }
 
-const SECOES = [
-  { id: 'claude', nome: 'Acesso ao Claude' },
-  { id: 'canal', nome: 'Canal' },
-  { id: 'lote', nome: 'Regras do lote' },
-  { id: 'edicao', nome: 'Edição e acabamento' },
-  { id: 'limpeza', nome: 'Limpeza automática' },
-  { id: 'efeitos', nome: 'Efeitos e música' },
-  { id: 'downloads', nome: 'Downloads' },
-  { id: 'app', nome: 'Aparência do app' },
-  { id: 'avancado', nome: 'Avançado' },
-  { id: 'canais', nome: 'Canais' },
-  { id: 'regras', nome: 'Regras do canal' },
-  { id: 'atualizacoes', nome: 'Atualizações' },
+type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
+/** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
+const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
+  { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'canais'] },
+  { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
+  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
+const abaDaSecao = (id: string) => ABAS.find((a) => a.secoes.includes(id))?.id
+const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
 
 /** Trocas de palavras nas legendas por canal, para ficarem como a pessoa fala (a transcrição "corrige" gírias). */
 function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: (v: Record<string, string>) => void }) {
@@ -67,12 +65,9 @@ function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: 
 
 function Atualizacoes() {
   const toast = useToast()
-  const confirmar = useConfirmar()
   const [verificando, setVerificando] = useState(false)
-  const [instalando, setInstalando] = useState(false)
   const { dados: a, setDados } = useDados(() => api.atualizacao(), [])
-  const { atividade } = useApp()
-  const ocupado = !!atividade?.trabalhos.length
+  const { instalar: instalarVersao, instalando, ocupado } = useInstalarAtualizacao()
 
   async function verificar() {
     setVerificando(true)
@@ -90,20 +85,7 @@ function Atualizacoes() {
 
   async function instalar() {
     if (!a?.disponivel) return
-    const ok = await confirmar({
-      titulo: `Atualizar para a versão ${a.disponivel}?`,
-      texto: 'O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. Se algo der errado, ele volta para a versão atual.',
-      confirmar: 'Atualizar agora',
-    })
-    if (!ok) return
-    setInstalando(true)
-    try {
-      await api.instalarAtualizacao()
-      toast.info('Atualizando… o app vai fechar e abrir de novo sozinho em alguns minutos.')
-    } catch (e) {
-      toast.erro(e)
-      setInstalando(false)
-    }
+    await instalarVersao(a.disponivel)
   }
 
   if (!a) return <Esqueleto className="h-24" />
@@ -112,7 +94,7 @@ function Atualizacoes() {
       <div className="flex flex-wrap items-center gap-4">
         <div className="min-w-[200px] flex-1">
           <div className="text-[13px] text-texto3">Versão instalada</div>
-          <div className="num text-[18px] font-semibold">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
+          <div className="num font-placa text-[30px] font-semibold leading-9">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
         </div>
         {a.ha_nova
           ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} disabled={ocupado} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
@@ -128,7 +110,7 @@ function Atualizacoes() {
       )}
       {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
       {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
-      <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
+      <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela (ao lado do sino) quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
       <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
     </div>
   )
@@ -195,11 +177,22 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
 
 function Secao({ id, titulo, descricao, children }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode }) {
   return (
-    <Cartao id={id} className="scroll-mt-6 p-6">
+    <Cartao id={id} className="scroll-mt-20 p-6">
       <h2 className="text-[16px] font-semibold">{titulo}</h2>
       {descricao && <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
       <div className="mt-5">{children}</div>
     </Cartao>
+  )
+}
+
+/** Parte dentro de uma seção (ex.: "Seus canais" dentro de Canal), com âncora própria para links antigos (#canais). */
+function SubSecao({ id, titulo, descricao, children }: { id: string; titulo: string; descricao?: ReactNode; children: ReactNode }) {
+  return (
+    <div id={id} className="mt-6 scroll-mt-20 border-t border-linha pt-5">
+      <h3 className="text-[15px] font-semibold">{titulo}</h3>
+      {descricao && <p className="mt-1 max-w-[70ch] text-[13px] leading-5 text-texto2">{descricao}</p>}
+      <div className="mt-4">{children}</div>
+    </div>
   )
 }
 
@@ -331,37 +324,23 @@ export default function Configuracoes() {
   const [salvandoChave, setSalvandoChave] = useState(false)
   const [salvandoAcesso, setSalvandoAcesso] = useState(false)
   useEffect(() => { if (salva && !c) setC(structuredClone(salva)) }, [salva, c])
-  // links como /configuracoes#downloads: rola até a seção quando o formulário aparece
+  // aba na URL (?aba=canal); links antigos com #secao abrem a aba certa e rolam até a seção
+  const [q, setQ] = useSearchParams()
+  const hash = window.location.hash.slice(1)
+  const aba: IdAba = ehAba(q.get('aba')) ? (q.get('aba') as IdAba) : abaDaSecao(hash) ?? 'ia'
   const temForm = !!c
   useEffect(() => {
     const id = window.location.hash.slice(1)
-    if (temForm && id) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
-  }, [temForm])
+    if (temForm && id && abaDaSecao(id) === aba) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+  }, [temForm, aba])
+  function trocarAba(nova: IdAba) {
+    setQ((x) => { const n = new URLSearchParams(x); n.set('aba', nova); return n }, { replace: true })
+    if (window.location.hash) history.replaceState(null, '', `${window.location.pathname}?aba=${nova}`)
+    document.getElementById('conteudo')?.scrollTo({ top: 0 })
+  }
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
   const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
-  // seção destacada no menu: a mais perto do topo da área que rola
-  const [secaoAtiva, setSecaoAtiva] = useState(() => SECOES.find((s) => `#${s.id}` === window.location.hash)?.id ?? SECOES[0].id)
-  const travaRolagem = useRef(0)
-  useEffect(() => {
-    const area = document.getElementById('conteudo')
-    if (!area) return
-    const ver = () => {
-      if (Date.now() < travaRolagem.current) return
-      const topo = area.getBoundingClientRect().top + 96
-      let atual = SECOES[0].id
-      for (const sec of SECOES) {
-        const el = document.getElementById(sec.id)
-        if (el && el.getBoundingClientRect().top <= topo) atual = sec.id
-      }
-      // no fim da página, a última seção visível
-      if (area.scrollTop + area.clientHeight >= area.scrollHeight - 4) atual = SECOES[SECOES.length - 1].id
-      setSecaoAtiva(atual)
-    }
-    area.addEventListener('scroll', ver, { passive: true })
-    ver()
-    return () => area.removeEventListener('scroll', ver)
-  }, [!!c]) // eslint-disable-line react-hooks/exhaustive-deps
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
   const { dados: limpezaCartao, recarregar: recarregarCartao } = useDados(() => api.limpeza(true))
   const extraCartao = limpeza && limpezaCartao ? Math.max(0, limpezaCartao.liberaria_gb - limpeza.liberaria_gb) : 0
@@ -472,320 +451,331 @@ export default function Configuracoes() {
 
   return (
     <Pagina titulo="Configurações" descricao="Ajustes do canal e do app. Valem para os próximos lotes.">
-      <div className="grid grid-cols-[180px_minmax(0,1fr)] gap-8 pb-[45vh]">
-        <nav className="sticky top-6 h-fit space-y-0.5" aria-label="Seções">
-          {SECOES.map((s) => (
-            <a key={s.id} href={`#${s.id}`} aria-current={secaoAtiva === s.id ? 'location' : undefined}
-              onClick={(e) => {
-                e.preventDefault()
-                // marca na hora e ignora a rolagem suave por um instante (senão o destaque "pula" pelas seções do meio)
-                setSecaoAtiva(s.id)
-                travaRolagem.current = Date.now() + 900
-                document.getElementById(s.id)?.scrollIntoView({ behavior: 'smooth' })
-              }}
-              className={cx('block rounded-lg px-3 py-1.5 text-[13px]',
-                secaoAtiva === s.id ? 'bg-painel3 font-medium text-texto' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>{s.nome}</a>
-          ))}
-        </nav>
+      <div role="tablist" aria-label="Grupos de configuração"
+        className="sticky top-0 z-20 -mx-8 mb-5 flex gap-1 overflow-x-auto border-b border-linha bg-fundo/90 px-8 backdrop-blur">
+        {ABAS.map((x) => {
+          const ativa = x.id === aba
+          return (
+            <button key={x.id} type="button" role="tab" id={`aba-${x.id}`} aria-selected={ativa} aria-controls={`painel-${x.id}`}
+              onClick={() => trocarAba(x.id)}
+              className={cx('relative inline-flex h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-t-lg px-3.5 text-[14px] transition-colors',
+                ativa ? 'font-semibold text-texto' : 'text-texto2 hover:bg-painel2/60 hover:text-texto')}>
+              <x.icone className={cx('h-4 w-4', ativa ? 'text-primario-claro' : 'text-texto3')} />
+              {x.nome}
+              {ativa && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primario" aria-hidden />}
+            </button>
+          )
+        })}
+      </div>
 
-        <div className="min-w-0 space-y-5">
-          <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Escolha como o app fala com ele.">
-            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Acesso ao Claude">
-              {OPCOES_ACESSO.map((o) => {
-                const ativo = c.acesso_claude === o.id
-                return (
-                  <button key={o.id} type="button" role="radio" aria-checked={ativo} disabled={salvandoAcesso} onClick={() => mudarAcesso(o.id)}
-                    className={cx('relative flex flex-col items-start rounded-xl border p-4 text-left transition-colors',
-                      ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                    <o.icone className="h-5 w-5 text-primario-claro" />
-                    <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
-                    <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
-                    <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
-                    {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
-                  </button>
-                )
-              })}
-            </div>
-
-            {/* quando falta algo na assinatura, o aviso abaixo já diz (com os botões); a linha de status só aparece nos outros casos */}
-            {!(c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado)) && (
-              <div className="mt-4 flex items-center gap-3">
-                <StatusClaude modo={c.acesso_claude} estado={sistema?.claude ? { ...sistema.claude, tem_chave: c.tem_chave } : undefined} className="flex-1" />
-                {c.acesso_claude === 'assinatura' && <Botao variante="fantasma" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}
+      <div role="tabpanel" id={`painel-${aba}`} aria-labelledby={`aba-${aba}`} className="min-w-0 space-y-5">
+        {aba === 'ia' && (
+          <>
+            <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Escolha como o app fala com ele.">
+              <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Acesso ao Claude">
+                {OPCOES_ACESSO.map((o) => {
+                  const ativo = c.acesso_claude === o.id
+                  return (
+                    <button key={o.id} type="button" role="radio" aria-checked={ativo} disabled={salvandoAcesso} onClick={() => mudarAcesso(o.id)}
+                      className={cx('relative flex flex-col items-start rounded-xl border p-4 text-left transition-colors',
+                        ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                      <o.icone className="h-5 w-5 text-primario-claro" />
+                      <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
+                      <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
+                      <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
+                      {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
+                    </button>
+                  )
+                })}
               </div>
-            )}
 
-            {c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado) && (
-              sistema.claude.claude_code_instalado ? (
-                <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-4"
-                  acao={<span className="flex items-center gap-1"><Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao><BotaoEntrarClaude /></span>}>
-                  Vamos abrir o navegador. Entre com a conta da assinatura e clique em Autorizar: esta tela fica verde sozinha.
-                </Aviso>
-              ) : (
-                <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-4"
-                  acao={<Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}>
-                  Rode o instalar.bat de novo, na pasta D:\CortesApp.
-                </Aviso>
-              )
-            )}
-
-            {c.acesso_claude === 'api' && (
-              <div className="mt-5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 border-t border-linha pt-5">
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
-                    {c.tem_chave && (
-                      <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-erro" onClick={async () => {
-                        if (await confirmar({ titulo: 'Remover a chave da API?', texto: 'O app volta a precisar da assinatura ou do modo sem IA.', confirmar: 'Remover', perigo: true })) gravarChave('-')
-                      }}><Trash2 className="h-3 w-3" />Remover a chave</button>
-                    )}
-                  </div>
-                  <div className="flex gap-2">
-                    <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
-                    <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
-                  </div>
-                  <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
+              {/* quando falta algo na assinatura, o aviso abaixo já diz (com os botões); a linha de status só aparece nos outros casos */}
+              {!(c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado)) && (
+                <div className="mt-4 flex items-center gap-3">
+                  <StatusClaude modo={c.acesso_claude} estado={sistema?.claude ? { ...sistema.claude, tem_chave: c.tem_chave } : undefined} className="flex-1" />
+                  {c.acesso_claude === 'assinatura' && <Botao variante="fantasma" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}
                 </div>
-                <Aviso icone={KeyRound} titulo="Como conseguir a chave">
-                  <ol className="mt-1 list-decimal space-y-1 pl-4">
-                    <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primario-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
-                    <li>Em “Billing”, coloque créditos.</li>
-                    <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
-                  </ol>
-                  <p className="mt-2">Cobrado à parte da assinatura: cerca de US$ 0,50 a 1,00 por lote.</p>
-                </Aviso>
-              </div>
-            )}
+              )}
 
-            {c.acesso_claude !== 'offline' && (
-              <div className="mt-6 border-t border-linha pt-5">
-                <div className="mb-3 text-[14px] font-medium">Modelo do Claude</div>
-                <SeletorModelo custo={custo} valor={c.modelo_claude} acesso={c.acesso_claude} mudar={(m) => salvarNaHora('modelo_claude', m)} />
-                <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
-                  <MedidorUso uso={uso} acesso={c.acesso_claude} />
+              {c.acesso_claude === 'assinatura' && sistema?.claude && !(sistema.claude.claude_code_instalado && sistema.claude.claude_code_logado) && (
+                sistema.claude.claude_code_instalado ? (
+                  <Aviso tipo="alerta" icone={LogIn} titulo="Falta entrar no Claude" className="mt-4"
+                    acao={<span className="flex items-center gap-1"><Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao><BotaoEntrarClaude /></span>}>
+                    Vamos abrir o navegador. Entre com a conta da assinatura e clique em Autorizar: esta tela fica verde sozinha.
+                  </Aviso>
+                ) : (
+                  <Aviso tipo="alerta" icone={Terminal} titulo="O Claude Code não foi instalado" className="mt-4"
+                    acao={<Botao variante="fantasma" tam="sm" icone={RotateCcw} onClick={atualizarSistema}>Verificar de novo</Botao>}>
+                    Rode o instalar.bat de novo, na pasta D:\CortesApp.
+                  </Aviso>
+                )
+              )}
+
+              {c.acesso_claude === 'api' && (
+                <div className="mt-5 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-6 border-t border-linha pt-5">
                   <div>
-                    <label className="rotulo" htmlFor="teto">Teto por mês (US$)</label>
-                    <input id="teto" type="number" min={0} step={1} className="campo num" value={c.limite_mensal_usd ?? 0}
-                      onChange={(e) => set('limite_mensal_usd', Math.max(0, Number(e.target.value) || 0))} />
-                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">0 = sem teto. Ao chegar no teto, o app usa o modo Sem IA e avisa.</p>
+                    <div className="flex items-center justify-between">
+                      <label className="rotulo" htmlFor="chave">{c.tem_chave ? 'Trocar a chave' : 'Chave da API'}</label>
+                      {c.tem_chave && (
+                        <button className="mb-1.5 flex items-center gap-1 text-[12px] text-texto3 hover:text-erro" onClick={async () => {
+                          if (await confirmar({ titulo: 'Remover a chave da API?', texto: 'O app volta a precisar da assinatura ou do modo sem IA.', confirmar: 'Remover', perigo: true })) gravarChave('-')
+                        }}><Trash2 className="h-3 w-3" />Remover a chave</button>
+                      )}
+                    </div>
+                    <div className="flex gap-2">
+                      <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
+                      <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
+                    </div>
+                    <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
+                  </div>
+                  <Aviso icone={KeyRound} titulo="Como conseguir a chave">
+                    <ol className="mt-1 list-decimal space-y-1 pl-4">
+                      <li>Crie uma conta em <a href="https://console.anthropic.com" target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 text-primario-claro hover:underline">console.anthropic.com<ExternalLink className="h-3 w-3" /></a>.</li>
+                      <li>Em “Billing”, coloque créditos.</li>
+                      <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
+                    </ol>
+                    <p className="mt-2">Cobrado à parte da assinatura: cerca de US$ 0,50 a 1,00 por lote.</p>
+                  </Aviso>
+                </div>
+              )}
+
+              {c.acesso_claude !== 'offline' && (
+                <div className="mt-6 border-t border-linha pt-5">
+                  <div className="mb-3 text-[14px] font-medium">Modelo do Claude</div>
+                  <SeletorModelo custo={custo} valor={c.modelo_claude} acesso={c.acesso_claude} mudar={(m) => salvarNaHora('modelo_claude', m)} />
+                  <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
+                    <MedidorUso uso={uso} acesso={c.acesso_claude} />
+                    <div>
+                      <label className="rotulo" htmlFor="teto">Teto por mês (US$)</label>
+                      <input id="teto" type="number" min={0} step={1} className="campo num" value={c.limite_mensal_usd ?? 0}
+                        onChange={(e) => set('limite_mensal_usd', Math.max(0, Number(e.target.value) || 0))} />
+                      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">0 = sem teto. Ao chegar no teto, o app usa o modo Sem IA e avisa.</p>
+                    </div>
                   </div>
                 </div>
+              )}
+            </Secao>
+          </>
+        )}
+        {aba === 'canal' && (
+          <>
+            <Secao id="canal" titulo="Canal" descricao="Identidade provisória até o Danilo definir o nome, o @ e a foto. Cada canal tem regras e referências próprias.">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+                <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
+                <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
+                <div className="col-span-2"><label className="rotulo" htmlFor="hashtags">Hashtags padrão</label><input id="hashtags" className="campo" value={c.hashtags} onChange={(e) => set('hashtags', e.target.value)} /></div>
+                <div className="col-span-2"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
               </div>
-            )}
-          </Secao>
-
-          <Secao id="canal" titulo="Canal" descricao="Identidade provisória até o Danilo definir o nome, o @ e a foto.">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
-              <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
-              <div className="col-span-2"><label className="rotulo" htmlFor="hashtags">Hashtags padrão</label><input id="hashtags" className="campo" value={c.hashtags} onChange={(e) => set('hashtags', e.target.value)} /></div>
-              <div className="col-span-2"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
-            </div>
-            <div className="mt-4 divide-y divide-linha border-t border-linha">
-              <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
-            </div>
-            <details className="mt-3 rounded-xl border border-linha px-4 py-2.5">
-              <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
-              <div className="mt-1 divide-y divide-linha">
-                <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
-                  descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />
-                <div className="py-3">
-                  <label className="rotulo" htmlFor="marca">Texto da marca d’água</label>
-                  <input id="marca" className="campo max-w-xs" value={c.marca_dagua} placeholder="Vazio = sem marca d’água" onChange={(e) => set('marca_dagua', e.target.value)} />
-                  <p className="mt-1.5 text-[12px] text-texto3">Opcional. Para aparecer no vídeo, ligue também em Aparência › Memes e extras.</p>
+              <div className="mt-4 divide-y divide-linha border-t border-linha">
+                <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
+              </div>
+              <details className="mt-3 rounded-xl border border-linha px-4 py-2.5">
+                <summary className="cursor-pointer text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
+                <div className="mt-1 divide-y divide-linha">
+                  <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
+                    descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />
+                  <div className="py-3">
+                    <label className="rotulo" htmlFor="marca">Texto da marca d’água</label>
+                    <input id="marca" className="campo max-w-xs" value={c.marca_dagua} placeholder="Vazio = sem marca d’água" onChange={(e) => set('marca_dagua', e.target.value)} />
+                    <p className="mt-1.5 text-[12px] text-texto3">Opcional. Para aparecer no vídeo, ligue também em Estilo dos vídeos › Memes e extras.</p>
+                  </div>
                 </div>
+              </details>
+              <SubSecao id="canais" titulo="Seus canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
+                <Canais />
+              </SubSecao>
+            </Secao>
+          </>
+        )}
+        {aba === 'lote' && (
+          <>
+            <Secao id="lote" titulo="Regras do lote e do canal" descricao="O que o app procura em cada lote de cortes e as regras que o Claude segue.">
+              <div className="grid grid-cols-3 gap-6">
+                <Numero rotulo="Cortes por lote" valor={c.cortes_por_lote} mudar={(v) => set('cortes_por_lote', v)} min={1} max={20} />
+                <Numero rotulo="Quantos com mais de 1 min" valor={c.cortes_longos} mudar={(v) => set('cortes_longos', v)} min={0} max={20} ajuda="Monetização do TikTok." />
+                <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Só a história, sem tela final. Precisa passar de 65 s." />
               </div>
-            </details>
-          </Secao>
+              <div className="mt-5"><Horarios valor={c.horarios} mudar={(v) => set('horarios', v)} /></div>
+              <SubSecao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
+                <Regras />
+              </SubSecao>
+            </Secao>
 
-          <Secao id="lote" titulo="Regras do lote" descricao="O que o app procura em cada lote de cortes.">
-            <div className="grid grid-cols-3 gap-6">
-              <Numero rotulo="Cortes por lote" valor={c.cortes_por_lote} mudar={(v) => set('cortes_por_lote', v)} min={1} max={20} />
-              <Numero rotulo="Quantos com mais de 1 min" valor={c.cortes_longos} mudar={(v) => set('cortes_longos', v)} min={0} max={20} ajuda="Monetização do TikTok." />
-              <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Só a história, sem tela final. Precisa passar de 65 s." />
-            </div>
-            <div className="mt-5"><Horarios valor={c.horarios} mudar={(v) => set('horarios', v)} /></div>
-          </Secao>
-
-          <Secao id="edicao" titulo="Edição e acabamento">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <Numero rotulo="Edição completa: duração mínima" valor={c.duracao_edicao_min} mudar={(v) => set('duracao_edicao_min', v)} min={1} max={120} sufixo="min" />
-              <Numero rotulo="Edição completa: duração máxima" valor={c.duracao_edicao_max} mudar={(v) => set('duracao_edicao_max', v)} min={1} max={180} sufixo="min" />
-              <Numero rotulo="Pausa máxima nos cortes" valor={c.pausa_max_cortes} mudar={(v) => set('pausa_max_cortes', v)} min={0.2} max={3} passo={0.1} sufixo="s" ajuda="Silêncios maiores que isso são cortados." />
-              <Numero rotulo="Pausa máxima na edição completa" valor={c.pausa_max_edicao} mudar={(v) => set('pausa_max_edicao', v)} min={0.2} max={3} passo={0.1} sufixo="s" />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-x-8 border-t border-linha pt-2">
-              <Interruptor ligado={c.tirar_pausas} mudar={(v) => set('tirar_pausas', v)} rotulo="Tirar pausas" descricao="Cortes secos; risadas e reações ficam." />
-              <div>
-                <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
-                {c.limpar_audio && sistema && (sistema.limpeza_voz
-                  ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza da voz: DeepFilterNet ativo</p>
-                  : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">DeepFilterNet não instalado: usando o filtro simples. Rode o instalar.bat de novo para ativar.</p>)}
+            <Secao id="edicao" titulo="Edição e acabamento">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+                <Numero rotulo="Edição completa: duração mínima" valor={c.duracao_edicao_min} mudar={(v) => set('duracao_edicao_min', v)} min={1} max={120} sufixo="min" />
+                <Numero rotulo="Edição completa: duração máxima" valor={c.duracao_edicao_max} mudar={(v) => set('duracao_edicao_max', v)} min={1} max={180} sufixo="min" />
+                <Numero rotulo="Pausa máxima nos cortes" valor={c.pausa_max_cortes} mudar={(v) => set('pausa_max_cortes', v)} min={0.2} max={3} passo={0.1} sufixo="s" ajuda="Silêncios maiores que isso são cortados." />
+                <Numero rotulo="Pausa máxima na edição completa" valor={c.pausa_max_edicao} mudar={(v) => set('pausa_max_edicao', v)} min={0.2} max={3} passo={0.1} sufixo="s" />
               </div>
-              <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
-              <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
-                descricao="Endereço e nome de passageiro viram ••• na legenda e ficam sem som." />
-              <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Revisor confere as sugestões" descricao="Segunda opinião antes de você revisar." />
-              <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Revisor confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
-            </div>
-            <div className="mt-2 grid grid-cols-2 gap-x-8">
-              <Interruptor ligado={c.esticar_enfase ?? true} mudar={(v) => set('esticar_enfase', v)} rotulo="Esticar palavras gritadas na legenda"
-                descricao={'"Chama!" falado arrastado vira "CHAAAAMA!".'} />
-            </div>
-            <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
-          </Secao>
-
-          <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">
-            <Interruptor ligado={c.limpeza_ativa} mudar={(v) => set('limpeza_ativa', v)} rotulo="Apagar os vídeos originais depois que o lote fica pronto"
-              descricao="Só os que o app baixou de links, juntou (partes da GoPro) ou recebeu pelo navegador, e os arquivos de trabalho que sobram." />
-            <div className={cx('mt-2 flex flex-wrap items-center gap-2 text-[14px]', !c.limpeza_ativa && 'opacity-50')}>
-              <span className="text-texto2">Apagar</span>
-              <input type="number" aria-label="Dias depois do lote ficar pronto" className="campo num h-9 w-[72px] text-center" min={1} max={60}
-                disabled={!c.limpeza_ativa} value={c.limpeza_dias}
-                onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) set('limpeza_dias', v) }}
-                onBlur={(e) => set('limpeza_dias', Math.min(60, Math.max(1, Number(e.target.value) || 3)))} />
-              <span className="text-texto2">{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
-            </div>
-            <p className="mt-2 text-[12px] leading-[18px] text-atencao">Depois da limpeza, o lote não pode mais ser gerado de novo (os vídeos prontos continuam).</p>
-            <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-linha pt-4">
-              <Botao icone={Trash2} carregando={limpando} onClick={liberar} disabled={!limpeza || limpeza.liberaria_gb < 0.01}>
-                {limpeza ? (limpeza.liberaria_gb >= 0.01 ? `Liberar espaço agora (${gb(limpeza.liberaria_gb)})` : 'Nada para liberar agora') : 'Liberar espaço agora'}
-              </Botao>
-              {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
-            </div>
-            <div className="mt-3 flex flex-wrap items-center gap-3">
-              <Botao variante="fantasma" tam="sm" icone={HardDrive} carregando={limpandoCartao} disabled={extraCartao < 0.01} onClick={liberarCartao} className="hover:text-erro">
-                {extraCartao >= 0.01 ? `Liberar também as cópias do cartão de memória (${gb(extraCartao)})` : 'Nenhuma cópia de cartão para liberar'}
-              </Botao>
-              <span className="text-[12px] text-texto3">Normalmente ficam guardadas: podem ser a única cópia dos vídeos da GoPro.</span>
-            </div>
-          </Secao>
-
-          <Secao id="efeitos" titulo="Efeitos e música" descricao="Acabamento automático da edição. Tudo discreto; dá para desligar.">
-            <div className="grid grid-cols-2 gap-x-8">
-              <div>
-                <div className="pt-1 text-[12px] font-semibold text-texto3">Cortes</div>
-                <Interruptor ligado={c.sfx_cortes ?? true} mudar={(v) => set('sfx_cortes', v)} rotulo="Efeitos sonoros discretos"
-                  descricao="Pop no emoji, plim no dinheiro, whoosh na troca de cena." />
-                <Interruptor ligado={c.chicote_cortes ?? true} mudar={(v) => set('chicote_cortes', v)} rotulo="Transição rápida só na troca de vídeo"
-                  descricao="Quando muda o vídeo ou o horário; no resto, corte seco." />
-                <Interruptor ligado={c.musica_cortes ?? false} mudar={(v) => set('musica_cortes', v)} rotulo="Música de fundo nos cortes" />
-              </div>
-              <div>
-                <div className="pt-1 text-[12px] font-semibold text-texto3">Edição longa</div>
-                <Interruptor ligado={c.sfx_edicao ?? false} mudar={(v) => set('sfx_edicao', v)} rotulo="Efeitos sonoros discretos" />
-                <Interruptor ligado={c.transicao_capitulos ?? true} mudar={(v) => set('transicao_capitulos', v)} rotulo="Escurecer entre capítulos" />
-                <Interruptor ligado={c.jcut_edicao ?? true} mudar={(v) => set('jcut_edicao', v)} rotulo="Som da próxima cena entra antes"
-                  descricao="O áudio da cena seguinte começa um pouquinho antes da imagem (J-cut)." />
-                <Interruptor ligado={c.musica_edicao ?? false} mudar={(v) => set('musica_edicao', v)} rotulo="Música de fundo na edição longa" />
-              </div>
-            </div>
-            {(c.musica_cortes || c.musica_edicao) && (
-              <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_200px] gap-4 border-t border-linha pt-4">
+              <div className="mt-4 grid grid-cols-2 gap-x-8 border-t border-linha pt-2">
+                <Interruptor ligado={c.tirar_pausas} mudar={(v) => set('tirar_pausas', v)} rotulo="Tirar pausas" descricao="Cortes secos; risadas e reações ficam." />
                 <div>
-                  <label className="rotulo" htmlFor="mus-arq">Arquivo de música</label>
-                  <input id="mus-arq" className="campo" value={c.musica_arquivo ?? ''} onChange={(e) => set('musica_arquivo', e.target.value)}
-                    placeholder="D:\CortesApp\musicas\trilha.mp3" spellCheck={false} />
+                  <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
+                  {c.limpar_audio && sistema && (sistema.limpeza_voz
+                    ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza da voz: DeepFilterNet ativo</p>
+                    : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">DeepFilterNet não instalado: usando o filtro simples. Rode o instalar.bat de novo para ativar.</p>)}
+                </div>
+                <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
+                <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
+                  descricao="Endereço e nome de passageiro viram ••• na legenda e ficam sem som." />
+                <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Revisor confere as sugestões" descricao="Segunda opinião antes de você revisar." />
+                <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Revisor confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-x-8">
+                <Interruptor ligado={c.esticar_enfase ?? true} mudar={(v) => set('esticar_enfase', v)} rotulo="Esticar palavras gritadas na legenda"
+                  descricao={'"Chama!" falado arrastado vira "CHAAAAMA!".'} />
+              </div>
+              <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
+            </Secao>
+
+            <Secao id="efeitos" titulo="Efeitos e música" descricao="Acabamento automático da edição. Tudo discreto; dá para desligar.">
+              <div className="grid grid-cols-2 gap-x-8">
+                <div>
+                  <div className="pt-1 text-[12px] font-semibold text-texto3">Cortes</div>
+                  <Interruptor ligado={c.sfx_cortes ?? true} mudar={(v) => set('sfx_cortes', v)} rotulo="Efeitos sonoros discretos"
+                    descricao="Pop no emoji, plim no dinheiro, whoosh na troca de cena." />
+                  <Interruptor ligado={c.chicote_cortes ?? true} mudar={(v) => set('chicote_cortes', v)} rotulo="Transição rápida só na troca de vídeo"
+                    descricao="Quando muda o vídeo ou o horário; no resto, corte seco." />
+                  <Interruptor ligado={c.musica_cortes ?? false} mudar={(v) => set('musica_cortes', v)} rotulo="Música de fundo nos cortes" />
                 </div>
                 <div>
-                  <label className="rotulo" htmlFor="mus-pasta">Ou uma pasta de músicas</label>
-                  <input id="mus-pasta" className="campo" value={c.musica_pasta ?? ''} onChange={(e) => set('musica_pasta', e.target.value)}
-                    placeholder="D:\CortesApp\musicas" spellCheck={false} />
-                  <p className="mt-1.5 text-[12px] text-texto3">Uma música por vídeo, escolhida da pasta.</p>
+                  <div className="pt-1 text-[12px] font-semibold text-texto3">Edição longa</div>
+                  <Interruptor ligado={c.sfx_edicao ?? false} mudar={(v) => set('sfx_edicao', v)} rotulo="Efeitos sonoros discretos" />
+                  <Interruptor ligado={c.transicao_capitulos ?? true} mudar={(v) => set('transicao_capitulos', v)} rotulo="Escurecer entre capítulos" />
+                  <Interruptor ligado={c.jcut_edicao ?? true} mudar={(v) => set('jcut_edicao', v)} rotulo="Som da próxima cena entra antes"
+                    descricao="O áudio da cena seguinte começa um pouquinho antes da imagem (J-cut)." />
+                  <Interruptor ligado={c.musica_edicao ?? false} mudar={(v) => set('musica_edicao', v)} rotulo="Música de fundo na edição longa" />
                 </div>
-                <Numero rotulo="Música abaixo da voz" valor={c.musica_lu_abaixo_voz ?? 18} mudar={(v) => set('musica_lu_abaixo_voz', v)} min={6} max={36} sufixo="dB"
-                  ajuda="Quanto maior, mais baixa a música." />
-                <p className="col-span-3 text-[12px] leading-[18px] text-texto3">Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
               </div>
-            )}
-          </Secao>
+              {(c.musica_cortes || c.musica_edicao) && (
+                <div className="mt-4 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_200px] gap-4 border-t border-linha pt-4">
+                  <div>
+                    <label className="rotulo" htmlFor="mus-arq">Arquivo de música</label>
+                    <input id="mus-arq" className="campo" value={c.musica_arquivo ?? ''} onChange={(e) => set('musica_arquivo', e.target.value)}
+                      placeholder="D:\CortesApp\musicas\trilha.mp3" spellCheck={false} />
+                  </div>
+                  <div>
+                    <label className="rotulo" htmlFor="mus-pasta">Ou uma pasta de músicas</label>
+                    <input id="mus-pasta" className="campo" value={c.musica_pasta ?? ''} onChange={(e) => set('musica_pasta', e.target.value)}
+                      placeholder="D:\CortesApp\musicas" spellCheck={false} />
+                    <p className="mt-1.5 text-[12px] text-texto3">Uma música por vídeo, escolhida da pasta.</p>
+                  </div>
+                  <Numero rotulo="Música abaixo da voz" valor={c.musica_lu_abaixo_voz ?? 18} mudar={(v) => set('musica_lu_abaixo_voz', v)} min={6} max={36} sufixo="dB"
+                    ajuda="Quanto maior, mais baixa a música." />
+                  <p className="col-span-3 text-[12px] leading-[18px] text-texto3">Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
+                </div>
+              )}
+            </Secao>
+          </>
+        )}
+        {aba === 'sistema' && (
+          <>
+            <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Estúdio de Cortes, instaladas por aqui com um clique.">
+              <Atualizacoes />
+            </Secao>
 
-          <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <div>
-                <label className="rotulo" htmlFor="cookies-nav">Quando o site pedir login (YouTube “não sou um robô”, Instagram), usar o login do navegador:</label>
-                <Selecao id="cookies-nav" value={c.cookies_navegador ?? ''} onChange={(e) => set('cookies_navegador', e.target.value as Config['cookies_navegador'])}>
-                  <option value="">Nenhum</option><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option><option value="firefox">Firefox</option>
-                </Selecao>
+            <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">
+              <Interruptor ligado={c.limpeza_ativa} mudar={(v) => set('limpeza_ativa', v)} rotulo="Apagar os vídeos originais depois que o lote fica pronto"
+                descricao="Só os que o app baixou de links, juntou (partes da GoPro) ou recebeu pelo navegador, e os arquivos de trabalho que sobram." />
+              <div className={cx('mt-2 flex flex-wrap items-center gap-2 text-[14px]', !c.limpeza_ativa && 'opacity-50')}>
+                <span className="text-texto2">Apagar</span>
+                <input type="number" aria-label="Dias depois do lote ficar pronto" className="campo num h-9 w-[72px] text-center" min={1} max={60}
+                  disabled={!c.limpeza_ativa} value={c.limpeza_dias}
+                  onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) set('limpeza_dias', v) }}
+                  onBlur={(e) => set('limpeza_dias', Math.min(60, Math.max(1, Number(e.target.value) || 3)))} />
+                <span className="text-texto2">{c.limpeza_dias === 1 ? 'dia' : 'dias'} depois do lote ficar pronto.</span>
               </div>
-              <div>
-                <label className="rotulo" htmlFor="cookies-arq">Arquivo cookies.txt (opcional)</label>
-                <input id="cookies-arq" className="campo" value={c.cookies_arquivo ?? ''} onChange={(e) => set('cookies_arquivo', e.target.value)}
-                  placeholder="D:\CortesApp\dados\cookies.txt" spellCheck={false} />
+              <p className="mt-2 text-[12px] leading-[18px] text-atencao">Depois da limpeza, o lote não pode mais ser gerado de novo (os vídeos prontos continuam).</p>
+              <div className="mt-4 flex flex-wrap items-center gap-3 border-t border-linha pt-4">
+                <Botao icone={Trash2} carregando={limpando} onClick={liberar} disabled={!limpeza || limpeza.liberaria_gb < 0.01}>
+                  {limpeza ? (limpeza.liberaria_gb >= 0.01 ? `Liberar espaço agora (${gb(limpeza.liberaria_gb)})` : 'Nada para liberar agora') : 'Liberar espaço agora'}
+                </Botao>
+                {limpeza && limpeza.itens.length > 0 && <span className="text-[12px] text-texto3">{limpeza.itens.slice(0, 3).join(' · ')}{limpeza.itens.length > 3 ? ` · +${limpeza.itens.length - 3}` : ''}</span>}
               </div>
-            </div>
-            <p className="mt-2 text-[12px] leading-[18px] text-texto2">Recomendado: Firefox ou um arquivo cookies.txt. O Chrome e o Edge novos às vezes bloqueiam a leitura do login.</p>
-            <p className="mt-1 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
-          </Secao>
+              <div className="mt-3 flex flex-wrap items-center gap-3">
+                <Botao variante="fantasma" tam="sm" icone={HardDrive} carregando={limpandoCartao} disabled={extraCartao < 0.01} onClick={liberarCartao} className="hover:text-erro">
+                  {extraCartao >= 0.01 ? `Liberar também as cópias do cartão de memória (${gb(extraCartao)})` : 'Nenhuma cópia de cartão para liberar'}
+                </Botao>
+                <span className="text-[12px] text-texto3">Normalmente ficam guardadas: podem ser a única cópia dos vídeos da GoPro.</span>
+              </div>
+            </Secao>
 
-          <Secao id="app" titulo="Aparência do app" descricao="Só muda as cores desta tela. Os vídeos seguem a página Aparência.">
-            <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Tema da interface">
-              {TEMAS.map((t) => {
-                const ativo = (c.tema_interface ?? 'faixa') === t.id
-                return (
-                  <button key={t.id} type="button" role="radio" aria-checked={ativo}
-                    onClick={() => { aplicarTema(t.id); salvarNaHora('tema_interface', t.id) }}
-                    className={cx('relative rounded-xl border p-3 text-left transition-colors',
-                      ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                    <span className="flex h-14 items-end gap-1.5 overflow-hidden rounded-lg p-2" style={{ background: t.amostra[0] }}>
-                      <span className="h-6 flex-1 rounded-md" style={{ background: t.amostra[1] }} />
-                      <span className="h-6 w-12 rounded-md" style={{ background: t.amostra[2] }} />
-                    </span>
-                    <span className="mt-2 block text-[14px] font-medium">{t.nome}{t.id === 'faixa' && <span className="ml-1.5 text-[12px] font-normal text-texto3">padrão</span>}</span>
-                    <span className="block text-[12px] text-texto3">{t.texto}</span>
-                    {ativo && <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
-                  </button>
-                )
-              })}
-            </div>
-          </Secao>
-
-          <Secao id="avancado" titulo="Avançado" descricao="Só mexa se souber o que está mudando.">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-              <div>
-                <label className="rotulo" htmlFor="encoder">Exportação</label>
-                <Selecao id="encoder" value={c.encoder} onChange={(e) => set('encoder', e.target.value)}>
-                  <option value="auto">Automática (usa a placa de vídeo se der)</option>
-                  <option value="h264_amf">Placa AMD (RX 6600)</option>
-                  <option value="libx264">Processador (mais lento)</option>
-                </Selecao>
-                {sistema && <p className="mt-1.5 text-[12px] text-texto3">Neste PC está usando: {nomeEncoder(sistema.encoder)}</p>}
+            <Secao id="downloads" titulo="Downloads" descricao="Para baixar vídeos em Baixar mídia.">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+                <div>
+                  <label className="rotulo" htmlFor="cookies-nav">Quando o site pedir login (YouTube “não sou um robô”, Instagram), usar o login do navegador:</label>
+                  <Selecao id="cookies-nav" value={c.cookies_navegador ?? ''} onChange={(e) => set('cookies_navegador', e.target.value as Config['cookies_navegador'])}>
+                    <option value="">Nenhum</option><option value="edge">Microsoft Edge</option><option value="chrome">Google Chrome</option><option value="firefox">Firefox</option>
+                  </Selecao>
+                </div>
+                <div>
+                  <label className="rotulo" htmlFor="cookies-arq">Arquivo cookies.txt (opcional)</label>
+                  <input id="cookies-arq" className="campo" value={c.cookies_arquivo ?? ''} onChange={(e) => set('cookies_arquivo', e.target.value)}
+                    placeholder="D:\CortesApp\dados\cookies.txt" spellCheck={false} />
+                </div>
               </div>
-              <div>
-                <label className="rotulo" htmlFor="fps">Quadros por segundo</label>
-                <Selecao id="fps" value={c.fps_saida} onChange={(e) => set('fps_saida', e.target.value)}>
-                  <option value="auto">Igual ao vídeo original</option><option value="30">30</option><option value="60">60</option>
-                </Selecao>
-              </div>
-              <div>
-                <label className="rotulo" htmlFor="whisper">Transcrição padrão</label>
-                <Selecao id="whisper" value={c.whisper_modelo} onChange={(e) => set('whisper_modelo', e.target.value as Config['whisper_modelo'])}>
-                  <option value="large-v3-turbo">Precisa (recomendada)</option><option value="small">Rápida</option>
-                </Selecao>
-              </div>
-              <Numero rotulo="Núcleos para a transcrição" valor={c.whisper_threads} mudar={(v) => set('whisper_threads', v)} min={0} max={64} ajuda="0 = automático." />
-              <div>
-                <label className="rotulo" htmlFor="esforco">Profundidade da análise</label>
-                <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>
-                  <option value="low">Econômico (low)</option><option value="medium">Equilibrado (medium) · padrão</option>
-                  <option value="high">Caprichado (high)</option><option value="xhigh">Máximo (xhigh) · gasta mais</option>
-                </Selecao>
-              </div>
-            </div>
-          </Secao>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto2">Recomendado: Firefox ou um arquivo cookies.txt. O Chrome e o Edge novos às vezes bloqueiam a leitura do login.</p>
+              <p className="mt-1 text-[12px] leading-[18px] text-texto3">Entre no site pelo navegador escolhido uma vez e feche o navegador antes de baixar. O app só usa o login para baixar; nada é enviado para fora do PC.</p>
+            </Secao>
 
-          <Secao id="canais" titulo="Canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
-            <Canais />
-          </Secao>
+            <Secao id="app" titulo="Cores do app" descricao="Só muda as cores destas telas. O visual dos vídeos fica em Estilo dos vídeos.">
+              <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Tema da interface">
+                {TEMAS.map((t) => {
+                  const ativo = (c.tema_interface ?? 'faixa') === t.id
+                  return (
+                    <button key={t.id} type="button" role="radio" aria-checked={ativo}
+                      onClick={() => { aplicarTema(t.id); salvarNaHora('tema_interface', t.id) }}
+                      className={cx('relative rounded-xl border p-3 text-left transition-colors',
+                        ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                      <span className="flex h-14 items-end gap-1.5 overflow-hidden rounded-lg p-2" style={{ background: t.amostra[0] }}>
+                        <span className="h-6 flex-1 rounded-md" style={{ background: t.amostra[1] }} />
+                        <span className="h-6 w-12 rounded-md" style={{ background: t.amostra[2] }} />
+                      </span>
+                      <span className="mt-2 block text-[14px] font-medium">{t.nome}{t.id === 'faixa' && <span className="ml-1.5 text-[12px] font-normal text-texto3">padrão</span>}</span>
+                      <span className="block text-[12px] text-texto3">{t.texto}</span>
+                      {ativo && <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
+                    </button>
+                  )
+                })}
+              </div>
+            </Secao>
 
-          <Secao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
-            <Regras />
-          </Secao>
-
-          <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Estúdio de Cortes, instaladas por aqui com um clique.">
-            <Atualizacoes />
-          </Secao>
-        </div>
+            <Secao id="avancado" titulo="Avançado" descricao="Só mexa se souber o que está mudando.">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+                <div>
+                  <label className="rotulo" htmlFor="encoder">Exportação</label>
+                  <Selecao id="encoder" value={c.encoder} onChange={(e) => set('encoder', e.target.value)}>
+                    <option value="auto">Automática (usa a placa de vídeo se der)</option>
+                    <option value="h264_amf">Placa AMD (RX 6600)</option>
+                    <option value="libx264">Processador (mais lento)</option>
+                  </Selecao>
+                  {sistema && <p className="mt-1.5 text-[12px] text-texto3">Neste PC está usando: {nomeEncoder(sistema.encoder)}</p>}
+                </div>
+                <div>
+                  <label className="rotulo" htmlFor="fps">Quadros por segundo</label>
+                  <Selecao id="fps" value={c.fps_saida} onChange={(e) => set('fps_saida', e.target.value)}>
+                    <option value="auto">Igual ao vídeo original</option><option value="30">30</option><option value="60">60</option>
+                  </Selecao>
+                </div>
+                <div>
+                  <label className="rotulo" htmlFor="whisper">Transcrição padrão</label>
+                  <Selecao id="whisper" value={c.whisper_modelo} onChange={(e) => set('whisper_modelo', e.target.value as Config['whisper_modelo'])}>
+                    <option value="large-v3-turbo">Precisa (recomendada)</option><option value="small">Rápida</option>
+                  </Selecao>
+                </div>
+                <Numero rotulo="Núcleos para a transcrição" valor={c.whisper_threads} mudar={(v) => set('whisper_threads', v)} min={0} max={64} ajuda="0 = automático." />
+                <div>
+                  <label className="rotulo" htmlFor="esforco">Profundidade da análise</label>
+                  <Selecao id="esforco" value={c.esforco} onChange={(e) => set('esforco', e.target.value as Config['esforco'])}>
+                    <option value="low">Econômico (low)</option><option value="medium">Equilibrado (medium) · padrão</option>
+                    <option value="high">Caprichado (high)</option><option value="xhigh">Máximo (xhigh) · gasta mais</option>
+                  </Selecao>
+                </div>
+              </div>
+            </Secao>
+          </>
+        )}
       </div>
 
       {mudou && (

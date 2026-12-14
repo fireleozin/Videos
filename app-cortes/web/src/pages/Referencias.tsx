@@ -82,11 +82,11 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
 
   const acao = rodando ? null : erro || parcial(r)
     ? <Botao tam="sm" variante={erro ? 'secundario' : 'primario'} icone={erro ? RotateCcw : Eye} carregando={pedindo}
-        disabled={semIA} title={semIA ? 'Precisa do Claude ligado (Configurações › Acesso ao Claude)' : undefined} onClick={analisar}>
+        disabled={semIA} title={semIA ? 'Precisa do Claude ligado (Configurações › Inteligência)' : undefined} onClick={analisar}>
         {erro ? 'Tentar de novo' : 'Assistir aos vídeos e completar'}
       </Botao>
     : <Botao tam="sm" variante="fantasma" icone={RotateCcw} carregando={pedindo} disabled={semIA}
-        title={semIA ? 'Precisa do Claude ligado (Configurações › Acesso ao Claude)' : 'Baixa e assiste aos vídeos de novo e reescreve o guia'} onClick={analisar}>
+        title={semIA ? 'Precisa do Claude ligado (Configurações › Inteligência)' : 'Baixa e assiste aos vídeos de novo e reescreve o guia'} onClick={analisar}>
         Analisar de novo
       </Botao>
 
@@ -127,7 +127,7 @@ function CartaoRef({ r, aoMudar, aoApagar, recarregar, semIA }:
             {r.assistidos ? 'O guia usou os vídeos dos outros sites. ' : ''}
             Para incluir {bloqueados.length > 1 ? 'esses sites' : 'esse site'}: entre na sua conta pelo navegador deste PC (o Firefox costuma funcionar melhor que o Chrome e o Edge), depois ligue <span className="whitespace-nowrap font-medium text-texto">Configurações › Downloads › Usar o login do navegador</span> e tente de novo.
             <div className="mt-2.5 flex flex-wrap gap-2">
-              <Link to="/configuracoes#downloads" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-linha2 bg-painel2 px-3 text-[13px] font-medium hover:bg-painel3">
+              <Link to="/configuracoes?aba=sistema#downloads" className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-linha2 bg-painel2 px-3 text-[13px] font-medium hover:bg-painel3">
                 <Settings className="h-3.5 w-3.5" />Abrir Configurações › Downloads
               </Link>
               <Botao tam="sm" icone={RotateCcw} carregando={pedindo} disabled={semIA} onClick={analisar}>Tentar de novo</Botao>
@@ -215,7 +215,7 @@ function AvisoParciais({ refs, canal, recarregar, semIA }: { refs: Referencia[];
     <Aviso tipo="alerta" icone={Eye} className="mb-5"
       titulo={`${parciais.length === 1 ? '1 referência está' : `${parciais.length} referências estão`} com o guia parcial (só leram os títulos)`}>
       O app assiste aos vídeos mais vistos de cada canal, uma referência por vez, e reescreve o guia. Leva uns 15 a 40 minutos por referência: deixe o PC ligado. Usa o Claude uma vez por referência.
-      {semIA && <span className="mt-1 block font-medium text-texto">Precisa do Claude ligado (Configurações › Acesso ao Claude). No modo Sem IA, os guias atuais continuam valendo.</span>}
+      {semIA && <span className="mt-1 block font-medium text-texto">Precisa do Claude ligado (Configurações › Inteligência). No modo Sem IA, os guias atuais continuam valendo.</span>}
       <div className="mt-2.5">
         <Botao tam="sm" variante="primario" icone={Eye} carregando={indo} disabled={semIA} onClick={async () => {
           setIndo(true)
@@ -282,7 +282,7 @@ export default function Referencias() {
         </label>
       )}>
       <Aviso icone={Lock} className="mb-5" titulo={`Estas referências valem só para o canal ${nomeCanal || '…'}`}>
-        Os cortes de outros canais nunca usam estas referências. Para outro criador, escolha ou crie o canal dele (Configurações › Canais).
+        Os cortes de outros canais nunca usam estas referências. Para outro criador, escolha ou crie o canal dele (Configurações › Canal).
       </Aviso>
       <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-6">
         <div className="min-w-0 space-y-6">
