@@ -162,32 +162,43 @@ def _booleano(v, padrao: bool) -> bool:
     return padrao
 
 
-def _conforme_padrao(valor, padrao):
+# Faixas aceitas (as mesmas dos controles da tela, com um pouco de folga). Fora disso, fica no limite.
+_FAIXAS = {
+    "tamanho_pct": (40, 200), "espacamento_pct": (50, 200), "largura_max_pct": (20, 100),
+    "opacidade_pct": (0, 100), "pos_x_pct": (0, 100), "pos_y_pct": (0, 100), "max_palavras": (1, 6),
+}
+_FAIXA_PCT = (0, 100)           # qualquer outro *_pct
+
+
+def _conforme_padrao(valor, padrao, chave: str = ""):
     """Ajusta `valor` ao TIPO do padrão, recursivamente: booleano vira booleano, bloco que devia ser dicionário e não
-    é volta ao padrão, número inválido volta ao padrão. Chaves que o padrão não conhece ficam como vieram."""
+    é volta ao padrão, número inválido volta ao padrão, número inteiro é arredondado e cada número fica na sua faixa
+    (_FAIXAS). Chaves que o padrão não conhece ficam como vieram."""
     import copy
     if isinstance(padrao, dict):
         if not isinstance(valor, dict):
             return copy.deepcopy(padrao)
         out = dict(valor)
         for k, p in padrao.items():
-            out[k] = _conforme_padrao(valor[k], p) if k in valor else copy.deepcopy(p)
+            out[k] = _conforme_padrao(valor[k], p, k) if k in valor else copy.deepcopy(p)
         return out
     if isinstance(padrao, bool):
         return _booleano(valor, padrao)
     if isinstance(padrao, (int, float)):
-        if isinstance(valor, bool):
-            return padrao
-        if isinstance(valor, (int, float)):
-            return padrao if valor != valor or valor in (float("inf"), float("-inf")) else valor
-        if isinstance(valor, str):
+        n = None
+        if isinstance(valor, (int, float)) and not isinstance(valor, bool):
+            n = float(valor)
+        elif isinstance(valor, str):
             try:
-                n = float(valor.replace(",", "."))
-                if n == n and n not in (float("inf"), float("-inf")):
-                    return int(n) if isinstance(padrao, int) and n.is_integer() else n
+                n = float(valor.strip().replace(",", "."))
             except ValueError:
-                pass
-        return padrao
+                n = None
+        if n is None or n != n or n in (float("inf"), float("-inf")):
+            return padrao
+        faixa = _FAIXAS.get(chave) or (_FAIXA_PCT if chave.endswith("_pct") else None)
+        if faixa:
+            n = min(max(n, faixa[0]), faixa[1])
+        return int(round(n)) if isinstance(padrao, int) else n
     if isinstance(padrao, str):
         return valor if isinstance(valor, str) else padrao
     return valor                                         # padrão None (ex.: avatar_url): fica como veio
@@ -208,11 +219,38 @@ def aparencia(cfg: dict) -> dict:
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "padrao")
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:
         ap["legenda"]["estilo"] = "padrao"
-    if not ap["identidade"].get("nome"):
-        ap["identidade"]["nome"] = cfg.get("nome_canal", "")
-    if not ap["identidade"].get("arroba"):
-        ap["identidade"]["arroba"] = cfg.get("arroba", "")
+    _identidade_do_canal(ap["identidade"], cfg)
     return ap
+
+
+def nome_provisorio(nome) -> bool:
+    """Nome do canal ainda é o provisório do app ("SEU CANAL") ou está vazio."""
+    t = " ".join(str(nome or "").split()).casefold()
+    return not t or t == " ".join(str(PADRAO["nome_canal"]).split()).casefold()
+
+
+def arroba_provisoria(arroba) -> bool:
+    t = str(arroba or "").strip().lstrip("@").casefold()
+    return not t or t == str(PADRAO["arroba"]).strip().lstrip("@").casefold()
+
+
+def _identidade_do_canal(ident: dict, cfg: dict) -> None:
+    """Nome e @ vêm SEMPRE de Configurações › Canal (nome_canal/arroba). Os gravados dentro da aparência (Estilo
+    salvo na 1.2.2) só valem como reserva quando Configurações está vazio. Com o nome provisório ou vazio, a
+    identidade NÃO vai para o vídeo (mostrar = False), mesmo que tenha ficado ligada; @ provisório não é desenhado."""
+    def escolher(do_canal, da_aparencia, provisorio):
+        do_canal, da_aparencia = str(do_canal or "").strip(), str(da_aparencia or "").strip()
+        if not provisorio(do_canal) or provisorio(da_aparencia):
+            return do_canal                     # Configurações manda (inclusive o provisório, se não há outro)
+        return da_aparencia                     # migração: Configurações vazio/provisório e a aparência tem o real
+
+    nome = escolher(cfg.get("nome_canal"), ident.get("nome"), nome_provisorio)
+    arroba = escolher(cfg.get("arroba"), ident.get("arroba"), arroba_provisoria)
+    ident["nome"], ident["arroba"] = nome, arroba
+    if nome_provisorio(nome):
+        ident["mostrar"] = False
+    elif arroba_provisoria(arroba):
+        ident["arroba"] = ""
 
 
 def regras_do_canal(canal: str | None) -> Path:
