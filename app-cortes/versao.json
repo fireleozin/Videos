@@ -1,11 +1,10 @@
 {
-  "versao": "1.3.2",
-  "commit": "264b442feff955f2eb66af6bbbbdb4f79bfa60d1",
+  "versao": "1.3.3",
+  "commit": "cfb7a6ddae07eabf04e96cc7b74440819cfdb313",
   "data": "2026-12-14",
   "novidades": [
-    "Fechar e abrir de novo sem travar: o app sai de verdade ao fechar, mesmo se o ícone perto do relógio travar",
-    "Se um Estúdio antigo travar, ao abrir aparece a pergunta \"Fechar ele e abrir de novo?\" e o app resolve sozinho (sem PowerShell)",
-    "Clicar duas vezes no atalho não dá mais aviso falso de travado",
-    "Atualização: se o app antigo não fechar sozinho, o atualizador fecha ele em vez de cancelar"
+    "A prévia ao vivo (Estilo dos vídeos › Memes e extras) agora mostra o pop-up no estilo escolhido",
+    "Fechar e abrir de novo sem travar: o app sai de verdade ao fechar e, se um antigo travar, pergunta \"Fechar ele e abrir de novo?\" (sem PowerShell)",
+    "Clicar duas vezes no atalho não dá mais aviso falso de travado; a atualização fecha o app antigo preso em vez de cancelar"
   ]
 }
