@@ -74,8 +74,10 @@ export default function Hoje() {
   const horarios = useHorarios()
   const cortes = useDados(() => api.cortes({ ordem: 'recentes' }), [], 60000)
   const lotes = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
-  // previsão: busca à parte (não segura o resto da tela); sem internet ou sem dados, tenta de novo em 2 min
-  const clima = useDados(apiClima.clima, [], (d) => (!d || d.desatualizado ? 120000 : 600000))
+  // previsão: busca à parte (não segura o resto da tela). Sem dados (ex.: "Buscando a previsão…" enquanto outra busca
+  // termina) pergunta de novo em 10 s, o que é barato: o servidor responde na hora do cache ou da espera de 2 min.
+  // Desatualizada (sem internet): 2 min. Em dia: 10 min.
+  const clima = useDados(apiClima.clima, [], (d) => (!d ? 10000 : d.desatualizado ? 120000 : 600000))
   const agoraMs = useAgora()
   const fuso = clima.dados?.timezone || config?.cidade_clima?.timezone || FUSO_PADRAO
   const offset = clima.dados?.utc_offset ?? null
