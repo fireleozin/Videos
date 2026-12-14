@@ -1,14 +1,11 @@
 {
-  "versao": "1.3.1",
-  "commit": "c182344a02cdfe82744052354c3f023194e944a2",
-  "data": "2026-12-13",
+  "versao": "1.3.2",
+  "commit": "264b442feff955f2eb66af6bbbbdb4f79bfa60d1",
+  "data": "2026-12-14",
   "novidades": [
-    "Tela Hoje: relógio e previsão do tempo da sua cidade, com chuva hora a hora e os horários de pico de corrida (escolha a cidade em Configurações › Sistema)",
-    "À noite, a Hoje mostra a previsão de amanhã cedo (6–9 h), para decidir se vale rodar cedo",
-    "O Estúdio lembra os vídeos escolhidos quando você troca de tela, e tem o botão \"Adicionar downloads recentes\"",
-    "\"Outras origens\" (arrastar vídeos, links ou caminho) agora fica bem visível",
-    "Poucos cortes fortes? O lote avisa e oferece gerar só os fortes, completar com reservas ou juntar outro vídeo",
-    "O motivo do revisor aparece direto no cartão do corte",
-    "Corte que falhou ao gerar mostra o motivo e o botão \"Tentar de novo só este corte\"; o lote fica \"Pronto com falhas\""
+    "Fechar e abrir de novo sem travar: o app sai de verdade ao fechar, mesmo se o ícone perto do relógio travar",
+    "Se um Estúdio antigo travar, ao abrir aparece a pergunta \"Fechar ele e abrir de novo?\" e o app resolve sozinho (sem PowerShell)",
+    "Clicar duas vezes no atalho não dá mais aviso falso de travado",
+    "Atualização: se o app antigo não fechar sozinho, o atualizador fecha ele em vez de cancelar"
   ]
 }
