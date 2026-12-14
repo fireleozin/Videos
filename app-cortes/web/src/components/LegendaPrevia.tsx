@@ -116,7 +116,7 @@ function Conteudo({ estilo, l, k, t, amostra }: { estilo: string; l: AparenciaLe
       // karaokê: a palavra "enchendo" de cor (o contorno some nela, senão a cor vazada fica borrada)
       : estilo === 'karaoke' ? { backgroundImage: `linear-gradient(90deg, ${l.cor_destaque} 55%, ${l.cor} 55%)`, WebkitBackgroundClip: 'text', backgroundClip: 'text',
           color: 'transparent', WebkitTextStroke: 0, filter: `drop-shadow(0 ${2 * k}px ${2 * k}px rgba(0,0,0,.9))` }
-        : estilo === 'pulo' ? { color: l.cor_destaque, display: 'inline-block', transform: 'scale(1.12)', marginLeft: '0.12em' }
+        : estilo === 'pulo' ? { color: l.cor_destaque, display: 'inline-block', transform: 'scale(1.12)', transformOrigin: 'left center' }
           : { color: l.cor_destaque }
   const antes: React.CSSProperties = estilo === 'karaoke' ? { color: l.cor_destaque } : estilo === 'caixa' ? { background: 'rgba(0,0,0,.62)', padding: `${4 * k}px ${14 * k}px`, borderRadius: 12 * k, WebkitTextStroke: 0 } : {}
   return (
