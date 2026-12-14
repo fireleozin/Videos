@@ -146,3 +146,10 @@ def test_valor_em_reais_fica_verde(tmp_path, estilo):
 
 def test_selo_46():
     assert L.SELO_TAM == 46
+
+
+def test_hora_nunca_vira_dinheiro():
+    for frase, esperado in (("ganhei trezentos reais e saí onze e meia", "11"),
+                            ("ganhei trezentos reais e voltei às onze da noite", "11")):
+        ws = [w["w"] for w in L._palavras_prontas(_fala(frase), {})]
+        assert esperado in ws and not any(w.startswith("R$ 11") for w in ws)

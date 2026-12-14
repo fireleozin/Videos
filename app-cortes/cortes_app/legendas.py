@@ -516,13 +516,27 @@ def _juntar_hifens(palavras: list) -> list:
     return [(a, b, re.sub(r"R\$(?=\d)", "R$ ", p), seg) for a, b, p, seg in out]
 
 
-# depois do número, essas palavras dizem que NÃO é dinheiro ("onze horas" com "reais" na frase anterior)
-_UNIDADES_NAO_DINHEIRO = {"hora", "horas", "h", "km", "quilometro", "quilometros", "minuto", "minutos", "dia", "dias",
+# depois do número, essas palavras dizem que NÃO é dinheiro ("onze horas" com "reais" na frase anterior).
+# Reserva: a lista oficial passa a morar em numeros.py (UNIDADES_NAO_DINHEIRO); esta só vale sem ela.
+_UNIDADES_NAO_DINHEIRO_RESERVA = {"hora", "horas", "h", "km", "quilometro", "quilometros", "minuto", "minutos", "dia", "dias",
                           "corrida", "corridas", "viagem", "viagens", "vez", "vezes", "ano", "anos", "mes", "meses",
                           "semana", "semanas", "segundo", "segundos", "metro", "metros", "litro", "litros", "pessoa",
                           "pessoas", "passageiro", "passageiros", "por", "porcento"}
 _MOEDA_LEG = {"reais", "real", "conto", "contos", "mango", "mangos", "mangote", "mangotes", "pila", "pilas", "pau",
               "paus", "r$"}
+
+
+_HORA_DEPOIS = re.compile(r"^(e meia|e quinze|e trinta|e pouco|horas?|h|da (manha|tarde|noite|madrugada)|"
+                         r"de (manha|tarde|noite)|em ponto)\b")
+
+
+def _nao_dinheiro_depois(palavras: list, i1: int, unidades: set) -> bool:
+    """O que vem depois do número diz que ele não é dinheiro: unidade ("horas", "km") ou hora ("e meia",
+    "da manhã", "em ponto")."""
+    seguinte = " ".join(_sem_acento(re.sub(r"[^\wÀ-ú$ ]", "", str(w[2])).lower()).strip()
+                        for w in palavras[i1 + 1:i1 + 3])
+    prox = seguinte.split(" ")[0] if seguinte else ""
+    return prox in unidades or bool(_HORA_DEPOIS.match(seguinte))
 
 
 def _numeros_por_extenso(palavras: list) -> list:
@@ -534,14 +548,23 @@ def _numeros_por_extenso(palavras: list) -> list:
         trocas = numeros.converter_palavras(palavras)
     except Exception:          # o módulo de números é um extra: sem ele, a legenda fica por extenso
         return palavras
+    # numeros.py é a fonte única (lista de unidades e o "é dinheiro?"); getattr: funciona antes e depois de existirem
+    unidades = set(getattr(numeros, "UNIDADES_NAO_DINHEIRO", None) or _UNIDADES_NAO_DINHEIRO_RESERVA)
+    eh_dinheiro = getattr(numeros, "eh_dinheiro", None)
     out, i = [], 0
     trocas = {i0: (i1, txt) for i0, i1, txt in trocas if 0 <= i0 <= i1 < len(palavras)}
     while i < len(palavras):
         if i in trocas and all(w[3] == palavras[i][3] for w in palavras[i:trocas[i][0] + 1]):
             i1, txt = trocas[i]
-            prox = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", palavras[i1 + 1][2]).lower()) if i1 + 1 < len(palavras) else ""
-            if txt.startswith("R$ ") and prox in _UNIDADES_NAO_DINHEIRO:
-                txt = txt[3:]                     # "R$ 11 horas": a hora não é dinheiro
+            if txt.startswith("R$ "):
+                tirar = _nao_dinheiro_depois(palavras, i1, unidades)   # "R$ 11 horas", "R$ 11 e meia": é hora
+                if not tirar and callable(eh_dinheiro):
+                    try:
+                        tirar = not eh_dinheiro(palavras, i, i1)
+                    except Exception:
+                        pass
+                if tirar:
+                    txt = txt[3:]
             pont = re.search(r"[.,;:!?…]+$", str(palavras[i1][2]).strip())
             out.append((palavras[i][0], palavras[i1][1], txt + (pont.group(0) if pont else ""), palavras[i][3]))
             i = i1 + 1
