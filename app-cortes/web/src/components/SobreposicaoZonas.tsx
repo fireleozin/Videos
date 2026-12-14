@@ -42,12 +42,12 @@ export interface ElementoTela extends Retangulo {
 const cruza = (a: Retangulo, b: Retangulo) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1
 
 /** Frases de aviso: "A legenda cai sob os botões da direita do TikTok." (uma por elemento). */
-export function conflitosZonas(p: Plataforma, elementos: ElementoTela[]): string[] {
+export function conflitosZonas(p: Plataforma, elementos: (ElementoTela & { como?: string })[]): string[] {
   const { nome, zonas } = ZONAS[p]
   const out: string[] = []
   for (const e of elementos) {
     const z = zonas.filter((x) => cruza(e, x))
-    if (z.length) out.push(`${e.nome[0].toUpperCase()}${e.nome.slice(1)} cai sob ${z.map((x) => x.nome).join(' e ')} do ${nome}.`)
+    if (z.length) out.push(`${e.nome[0].toUpperCase()}${e.nome.slice(1)} cai sob ${z.map((x) => x.nome).join(' e ')} do ${nome}${e.como ? `: ${e.como}` : ''}.`)
   }
   return out
 }

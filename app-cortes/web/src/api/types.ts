@@ -320,6 +320,8 @@ export interface OpcoesLote {
   desfocar?: boolean
   /** Os caminhos vêm na ordem escolhida no Estúdio (lista "Vídeos e ordem"). */
   ordem_manual?: boolean
+  /** cena encenada / gente conhecida: nomes ditos não levam bipe (endereço, telefone, CPF e placa continuam) */
+  cenas_encenadas?: boolean
 }
 
 export interface LoteResumo {
@@ -439,7 +441,11 @@ export interface Corte {
   arco_do_dia?: boolean
   /** o que a poda automática tirou de dentro do corte */
   podas?: Poda[]
+  /** partes que a pessoa devolveu (a tela mostra com "Tirar de novo") */
+  podas_devolvidas?: Poda[]
   trechos_antes_da_poda?: Trecho[]
+  /** a pessoa confirmou que quem aparece autorizou (sugestão com exige_consentimento) */
+  consentimento_confirmado?: boolean
   sugerido_por?: 'claude' | 'heuristica'
   tipo_historia?: string
   fala_chave?: string
@@ -501,6 +507,9 @@ export interface Poda {
 export interface RelatorioRender {
   /** "Feito com a placa de vídeo (AMD) · 4 min" */
   linha?: string
+  /** ex.: "A prévia sai sem o desfoque; o vídeo final sai com desfoque" */
+  aviso_previa?: string
+  avisos?: string[]
   encoder?: string
   placa?: boolean
   queda?: string | null
@@ -614,6 +623,8 @@ export interface Lote {
   /** Quando começou a fase atual (análise ou geração), em segundos epoch. */
   etapa_desde?: number | null
   canal?: string
+  /** série ligada e o dia gravado sem faturamento: a revisão pergunta ("Quanto o Danilo fez em 13/12?") */
+  serie_faturamento_pendente?: { data: string; canal: string; pergunta: string } | null
 }
 
 export interface LinhaDoTempo {

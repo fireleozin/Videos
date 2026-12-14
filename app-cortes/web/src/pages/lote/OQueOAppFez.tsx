@@ -113,9 +113,9 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
           <Interruptor compacto ligado={memeLigado(c, padroes)} mudar={(v) => fazer(v ? 'Meme automático ligado.' : 'Meme automático desligado.', (x) => { x.memes_auto = v })}
             rotulo="Meme automático"
             descricao={c.efeitos_usados?.meme ? `No último vídeo entrou “${c.efeitos_usados.meme[1]}” aos ${mmss(c.efeitos_usados.meme[0])}.` : 'Um meme da sua biblioteca numa pausa, no máximo um por corte.'} />
-          <Interruptor compacto ligado={comentarioLigado(c, padroes)} mudar={(v) => fazer(v ? 'Comentário na tela ligado.' : 'Comentário na tela desligado.', (x) => { x.comentarios_auto = v })}
-            rotulo="Comentário na tela"
-            descricao={c.efeitos_usados?.comentario_auto ? `No último vídeo: “${c.efeitos_usados.comentario_auto}”.` : 'Uma frase curta de narrador reagindo ao momento (sem IA).'} />
+          <Interruptor compacto ligado={comentarioLigado(c, padroes)} mudar={(v) => fazer(v ? 'Comentário automático ligado.' : 'Comentário automático desligado.', (x) => { x.comentarios_auto = v })}
+            rotulo="Comentário automático (sem IA)"
+            descricao={c.efeitos_usados?.comentario_auto ? `No último vídeo: “${c.efeitos_usados.comentario_auto}”.` : 'Uma frase pronta de narrador. Não entra se o Claude já escreveu comentários para este corte.'} />
           {c.abrir_com && (
             <div className="py-1">
               <Interruptor compacto ligado={aberturaLigada(c)} rotulo="Abertura forte"

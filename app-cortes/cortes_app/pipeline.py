@@ -749,7 +749,7 @@ def serie_do_lote(lote: str, congelar: bool = True, cfg: dict | None = None) -> 
                 atual["selo_serie"] = {"texto": texto, "data": data, "fixado_em": int(time.time())}
                 gravar_lote(lote, atual)
     atual = ler(lote, "lote.json")
-    if atual.get("serie_faturamento_pendente") != pendente:
+    if "serie_faturamento_pendente" not in atual or atual.get("serie_faturamento_pendente") != pendente:
         atual["serie_faturamento_pendente"] = pendente
         gravar_lote(lote, atual)
     return texto

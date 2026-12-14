@@ -1952,6 +1952,12 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
         return novos
 
     novos = aplicar(aceitas)
+    if not c.get("longo"):           # curto: a poda nunca o deixa abaixo do mínimo (devolve as podas, da última)
+        while aceitas and _net(dict(c, trechos=novos), por_id, cfg) < CURTO_MIN - 0.5 <= _net(c, por_id, cfg):
+            aceitas.pop()
+            novos = aplicar(aceitas)
+        if not aceitas:
+            return
     if c.get("longo"):
         while aceitas:
             liq = sum(_liquida(por_id[t["video"]], [t], pmax) for t in novos if t["video"] in por_id)
@@ -2502,10 +2508,10 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
                 _puxar_inicio(c, por_id)
             _sem_palavrao_no_fim(c, por_id)
             _fim_completo(c, por_id, cfg)
-            if not c.get("longo") and _net(c, por_id, cfg) < CURTO_MIN - 0.5:
-                c.setdefault("_rebaixar", f"ficou com menos de {CURTO_MIN:.0f} s depois do acabamento")
             if not c.get("trechos_antes_da_poda"):
                 _podar(c, por_id, cfg)
+            if not c.get("longo") and _net(c, por_id, cfg) < CURTO_MIN - 0.5:
+                c.setdefault("_rebaixar", f"ficou com menos de {CURTO_MIN:.0f} s depois do acabamento")
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
             _refazer_selos(c)

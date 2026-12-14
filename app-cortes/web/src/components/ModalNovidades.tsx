@@ -38,7 +38,7 @@ export const NOVIDADES: Novidade[] = [
   { icone: Smartphone, titulo: 'Onde os botões das redes cobrem', onde: '/aparencia?zonas=tiktok',
     texto: 'Na prévia, veja as áreas que o TikTok, o Reels e o Shorts cobrem. O app avisa se a legenda cair embaixo delas.' },
   { icone: Images, titulo: 'Meme e comentário automáticos', onde: '/configuracoes?aba=lote#edicao',
-    texto: 'Sem IA: um meme da sua biblioteca e um comentário na tela por corte. Desligados até você ligar.' },
+    texto: 'Funcionam sem IA: um meme da sua biblioteca e uma frase pronta de narrador por corte (quando o Claude não escreveu comentários). Desligados até você ligar.' },
   { icone: SpellCheck2, titulo: 'Nomes escritos certo', onde: '/configuracoes?aba=canal#nomes',
     texto: 'Uma lista curta de nomes do canal (Comfort, Black, 99…) para a legenda acertar.' },
   { icone: ShieldCheck, titulo: 'Volume igual e cor do celular corrigida',
@@ -101,7 +101,7 @@ export function ModalNovidades() {
         ))}
       </ul>
       <div className="mt-5 flex justify-end">
-        <Botao variante="primario" onClick={fechar} autoFocus>Entendi</Botao>
+        <Botao variante="primario" onClick={fechar}>Entendi</Botao>
       </div>
     </Modal>
   )

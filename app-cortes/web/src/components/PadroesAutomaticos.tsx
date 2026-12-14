@@ -10,7 +10,7 @@ import { Esqueleto, Interruptor } from './ui'
 type Chave = 'auto' | 'comentarios_auto' | 'abertura_forte'
 const ITENS: { chave: Chave; rotulo: string; texto: string }[] = [
   { chave: 'auto', rotulo: 'Memes automáticos', texto: 'Um meme aprovado da sua biblioteca numa pausa do corte, no máximo um por vídeo.' },
-  { chave: 'comentarios_auto', rotulo: 'Comentários automáticos', texto: 'Uma frase curta de “narrador” reagindo ao momento, sem IA.' },
+  { chave: 'comentarios_auto', rotulo: 'Comentário automático (sem IA)', texto: 'Uma frase pronta de “narrador” por corte. Só entra quando o Claude não escreveu comentários e com “Comentários na tela” ligado em Estilo dos vídeos.' },
   { chave: 'abertura_forte', rotulo: 'Abertura forte', texto: 'Quando o app acha uma frase forte no meio do corte, ela também abre o vídeo (2 a 3 s).' },
 ]
 

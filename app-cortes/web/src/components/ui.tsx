@@ -7,6 +7,7 @@ import { copiar, cx } from '../lib/formato'
 import { useToast } from './Toast'
 import { useApp } from '../lib/contexto'
 import { ehErroDeRede } from '../api/client'
+import { setasRadio } from '../lib/teclado'
 
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
@@ -261,13 +262,15 @@ export function BarraSalvar({ mudou, salvando, salvar, desfazer, rotulo = 'Salva
 export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md', className }:
   { opcoes: { valor: T; rotulo: ReactNode; icone?: LucideIcon }[]; valor: T; mudar: (v: T) => void; tam?: 'sm' | 'md'; className?: string }) {
   return (
-    <div role="radiogroup" className={cx('inline-flex rounded-[10px] border border-linha bg-painel2 p-0.5', className)}>
+    <div role="radiogroup" className={cx('inline-flex flex-wrap rounded-[10px] border border-linha bg-painel2 p-0.5', className)}>
       {opcoes.map((o) => (
         <button
           key={o.valor}
           type="button"
           role="radio"
           aria-checked={valor === o.valor}
+          tabIndex={valor === o.valor || !opcoes.some((x) => x.valor === valor) ? 0 : -1}
+          onKeyDown={(e) => setasRadio(e, opcoes.map((x) => x.valor), valor, mudar)}
           onClick={() => mudar(o.valor)}
           className={cx(
             'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[.97]',
@@ -502,12 +505,19 @@ export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', 
 export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding }:
   { aberto: boolean; fechar: () => void; titulo?: ReactNode; children: ReactNode; largura?: string; semPadding?: boolean }) {
   const ref = useRef<HTMLDivElement>(null)
+  // quem abriu a janela recebe o foco de volta ao fechar (teclado e leitor de tela não se perdem)
+  const origem = useRef<HTMLElement | null>(null)
+  useEffect(() => {
+    if (!aberto) return
+    origem.current = document.activeElement as HTMLElement | null
+    return () => { const o = origem.current; if (o && document.contains(o)) setTimeout(() => o.focus({ preventScroll: true }), 0) }
+  }, [aberto])
   useEffect(() => {
     if (!aberto) return
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && fechar()
     document.addEventListener('keydown', esc)
     // foca a janela, a não ser que um botão dela já tenha o foco (autoFocus)
-    if (!ref.current?.contains(document.activeElement)) ref.current?.focus()
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus({ preventScroll: true })
     return () => document.removeEventListener('keydown', esc)
   }, [aberto, fechar])
   if (!aberto) return null
@@ -533,6 +543,8 @@ interface PedidoConfirmacao {
   texto?: ReactNode
   confirmar?: string
   perigo?: boolean
+  /** o foco começa em "Cancelar" (decisão que não dá para desfazer sozinha, ex.: autorização de outra pessoa) */
+  focoCancelar?: boolean
 }
 const ConfirmCtx = createContext<(p: PedidoConfirmacao) => Promise<boolean>>(async () => false)
 export const useConfirmar = () => useContext(ConfirmCtx)
@@ -553,8 +565,8 @@ export function ProvedorConfirmacao({ children }: { children: ReactNode }) {
             <h3 className="text-[16px] font-semibold">{pedido.titulo}</h3>
             {pedido.texto && <div className="mt-2 text-[14px] leading-6 text-texto2">{pedido.texto}</div>}
             <div className="mt-6 flex justify-end gap-2">
-              <Botao variante="fantasma" onClick={() => fim(false)} autoFocus={!!pedido.perigo}>Cancelar</Botao>
-              <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus={!pedido.perigo}>
+              <Botao variante="fantasma" onClick={() => fim(false)} autoFocus={!!pedido.perigo || !!pedido.focoCancelar}>Cancelar</Botao>
+              <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus={!pedido.perigo && !pedido.focoCancelar}>
                 {pedido.confirmar || 'Confirmar'}
               </Botao>
             </div>

@@ -77,14 +77,14 @@ def _render(lt, tmp_path, corte, previa=True, cfg_extra=None):
 
 def test_selo_congelado_entra_no_video(lote_sintetico, tmp_path):
     _ligar_serie(SERIE)
-    lt = lote_sintetico("serie3", dur=8.0)
+    lt = lote_sintetico("serie3", dur=12.0)   # gancho (~5 s) + 3 s de selo cabem
     dados = pipeline.ler(lt.id, "lote.json")
     dados["dia"] = "2026-12-13"
     dados["selo_serie"] = {"texto": "DIA 13 · META 30K: R$ 800", "data": "2026-12-13", "fixado_em": 1}
     pipeline.gravar(lt.id, "lote.json", dados)
     _ligar_serie(dict(SERIE, acumulado=9999))           # o acumulado de hoje é outro: o vídeo usa o congelado
     ass = _render(lt, tmp_path, {"id": "C1", "titulo_gancho": "Série", "modo": "auto",
-                                 "trechos": [{"video": "V1", "inicio": 0.0, "fim": 8.0}]})
+                                 "trechos": [{"video": "V1", "inicio": 0.0, "fim": 12.0}]})
     assert "DIA 13 · META 30K: R$ 800" in ass
 
 

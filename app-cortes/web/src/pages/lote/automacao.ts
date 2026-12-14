@@ -23,7 +23,7 @@ export function liberar(c: Corte, x: ItemOcultar) {
 }
 
 /** Campos que um "Desfazer" restaura. */
-export const CAMPOS_AUTO = ['trechos', 'podas', 'ocultar_liberado', 'memes_auto', 'comentarios_auto', 'abrir_com_ligado', 'cold_open', 'selos_ligado'] as const
+export const CAMPOS_AUTO = ['trechos', 'podas', 'podas_devolvidas', 'ocultar_liberado', 'memes_auto', 'comentarios_auto', 'abrir_com_ligado', 'cold_open', 'selos_ligado'] as const
 export function foto(c: Corte): Partial<Corte> {
   const f: Partial<Corte> = {}
   for (const k of CAMPOS_AUTO) (f as Record<string, unknown>)[k] = structuredClone(c[k])
@@ -56,15 +56,39 @@ export function devolverPoda(c: Corte, i: number): boolean {
     else return false
   }
   c.podas = c.podas!.filter((_, j) => j !== i)
+  c.podas_devolvidas = [...(c.podas_devolvidas ?? []), p]     // fica na lista, com "Tirar de novo"
   return true
 }
 
+/** "Tirar de novo": corta outra vez a parte devolvida nº i (divide o trecho em volta). */
+export function tirarDeNovo(c: Corte, i: number): boolean {
+  const p = c.podas_devolvidas?.[i]
+  if (!p) return false
+  const k = c.trechos.findIndex((t) => t.video === p.video && t.inicio <= p.inicio + TOL && t.fim >= p.fim - TOL)
+  if (k < 0) return false
+  const t = c.trechos[k]
+  const pedacos = [{ ...t, fim: p.inicio }, { ...t, inicio: p.fim }].filter((x) => x.fim - x.inicio >= 0.3)
+  if (!pedacos.length) return false
+  c.trechos.splice(k, 1, ...pedacos)
+  c.podas = [...(c.podas ?? []), p].sort((a, b) => a.inicio - b.inicio)
+  c.podas_devolvidas = c.podas_devolvidas!.filter((_, j) => j !== i)
+  return true
+}
+
+/** "Esconder de novo" um item que a pessoa tinha liberado. */
+export function esconderDeNovo(c: Corte, i: number) {
+  c.ocultar_liberado = (c.ocultar_liberado ?? []).filter((_, j) => j !== i)
+}
+
 export function devolverTodas(c: Corte) {
-  const n = c.podas?.length ?? 0
+  const todas = [...(c.podas ?? [])]
+  const antes = [...(c.podas_devolvidas ?? [])]
+  const n = todas.length
   let ok = true
   for (let i = n - 1; i >= 0; i--) ok = devolverPoda(c, i) && ok
   if (!ok && c.trechos_antes_da_poda?.length) c.trechos = structuredClone(c.trechos_antes_da_poda)
   c.podas = []
+  c.podas_devolvidas = [...antes, ...todas]
 }
 
 export const MOTIVO_OCULTO: Record<string, { nome: string; artigo: string }> = {
@@ -91,7 +115,7 @@ export function resumoAutomacao(c: Corte, p: PadroesAuto): string[] {
   if (palavras) out.push(plural(palavras, 'palavra escondida', 'palavras escondidas'))
   if (aberturaLigada(c)) out.push('Abertura forte')
   if (memeLigado(c, p)) out.push(c.efeitos_usados?.meme?.[1] ? `Meme “${c.efeitos_usados.meme[1]}”` : 'Meme automático')
-  if (comentarioLigado(c, p)) out.push('Comentário na tela')
+  if (comentarioLigado(c, p)) out.push('Comentário automático')
   if (c.selos?.length && c.selos_ligado) out.push('Selos de horário')
   return out
 }

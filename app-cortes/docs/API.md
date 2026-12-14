@@ -121,6 +121,22 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
 - `Corte.avisos` também traz "Começa sem ninguém na câmera…" quando os primeiros 3 s não têm rosto.
 - Números por extenso: `cortes_app/numeros.py` (`converter_palavras(palavras)` → `[(i0, i1, "R$ 1.008,69")]` para a
   legenda trocar as palavras i0..i1; `numeros_no_texto`). O pop-up de dinheiro (`efeitos.achar_dinheiro`) já usa.
+- `ocultar` com `motivo: "palavra_duvidosa"` / `acao: "sem_legenda"`: palavra que o Whisper ouviu sem certeza
+  (`legendas.palavra_duvidosa`), decidida na seleção para aparecer na revisão e poder ser liberada. Nunca é duvidosa:
+  hotword e "jeito de falar" do canal, palavra que a pessoa repete no lote e palavrão. No plano 2 o render só obedece
+  a lista; no plano antigo ele ainda decide sozinho, mas respeita `ocultar_liberado`.
+- Nomes: `config.canais[i].nomes_liberados: [str]` nunca são bipados. `GET/POST /api/canais/{canal}/nomes_liberados`
+  (`{nome}`) e `DELETE ...?nome=`; 400 se o nome não for de pessoa, 404 canal inexistente. Opção do lote
+  `opcoes.cenas_encenadas: true` (novelinhas com conhecidos): nome dito não é bipado; endereço, telefone, CPF, placa e
+  CEP continuam sempre bipados.
+- Partes: o agendamento põe "PARTE 1 · A PARTE 2 SAI ÀS 21H · " / "PARTE 2 · A PARTE 1 ESTÁ NO PERFIL · " no começo da
+  `descricao` (sem duplicar) e, se uma parte ficar fora dos vídeos para postar ou a 2 for antes da 1, um aviso em
+  `Corte.avisos` (refeito na edição da tela).
+- Hashtags padrão do canal original: `#motoristadeaplicativo #uber #metafinanceira #rotinademotorista` (a lista
+  padrão antiga, se nunca foi editada, vira a nova; lista editada nunca é trocada). Com a lista padrão, hashtag de
+  plataforma (#99pop, #uber…) só fica se a plataforma foi dita no lote.
+- `Corte.avisos` também traz "Rebaixado para a reserva: …" (o acabamento deixaria o curto abaixo de 14 s líquidos) e o
+  aviso de lista de privacidade não refeita (edição sem a transcrição de um vídeo, plano 2).
 - `Corte.ajustes_inicio: [str]` — como o começo foi ajustado ("puxado para a frase-gancho", "sem o vocativo
   solto", "começa com rosto na câmera").
 

@@ -9,9 +9,14 @@ export function PainelAjuda({ aberto, fechar, titulo, children }: { aberto: bool
   const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     if (!aberto) return
+    const origem = document.activeElement as HTMLElement | null      // o botão "Como funciona" recebe o foco de volta
+    ref.current?.focus()
+    return () => { if (origem && document.contains(origem)) setTimeout(() => origem.focus({ preventScroll: true }), 0) }
+  }, [aberto])
+  useEffect(() => {
+    if (!aberto) return
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && fechar()
     document.addEventListener('keydown', esc)
-    ref.current?.focus()
     return () => document.removeEventListener('keydown', esc)
   }, [aberto, fechar])
   if (!aberto) return null

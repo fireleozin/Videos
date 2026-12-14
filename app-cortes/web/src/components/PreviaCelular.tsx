@@ -178,11 +178,13 @@ export function TituloGancho({ t, titulo, k, estilo }: { t: AparenciaTitulo; tit
   }
 }
 
-/** Onde cada coisa da prévia fica no vídeo de 1080×1920 (aproximado), para o aviso das áreas cobertas pelas redes. */
-export function elementosDaPrevia(a: Aparencia, estiloGancho: string, comSerie = false): ElementoTela[] {
+/** Onde cada coisa da prévia fica no vídeo de 1080×1920 (aproximado), para o aviso das áreas cobertas pelas redes.
+ *  Só entra o que a pessoa consegue mudar (gancho, legenda, identidade), com o jeito de resolver. O pop-up e os
+ *  selos o motor já põe fora das áreas das redes. */
+export function elementosDaPrevia(a: Aparencia, estiloGancho: string): (ElementoTela & { como: string })[] {
   const W = 1080
   const H = 1920
-  const out: ElementoTela[] = []
+  const out: (ElementoTela & { como: string })[] = []
   const t = a.titulo
   if (t.mostrar) {
     const tam = t.tamanho_pct / 100
@@ -190,21 +192,16 @@ export function elementosDaPrevia(a: Aparencia, estiloGancho: string, comSerie =
       : estiloGancho === 'palavra_destaque' ? 210 * tam : 2 * 62 * 1.18 * tam + 28
     const larg = (W * t.largura_max_pct) / 100
     const cx = (W * t.pos_x_pct) / 100
-    const y0 = (H * t.pos_y_pct) / 100
-    out.push({ nome: 'o gancho', x0: cx - larg / 2, x1: cx + larg / 2, y0, y1: y0 + alt })
+    const y0 = Math.max((H * t.pos_y_pct) / 100, 230)          // o motor nunca põe o gancho nas abas do topo
+    out.push({ nome: 'o gancho', x0: cx - larg / 2, x1: cx + larg / 2, y0, y1: y0 + alt, como: 'mude a posição na aba Título' })
   }
   const l = a.legenda
   const tamL = l.tamanho_pct / 100
   const altL = 100 * tamL
   const largL = Math.min(950, Math.max(1, l.max_palavras) * 240 * tamL)
-  const yL = (H * l.pos_y_pct) / 100
-  out.push({ nome: 'a legenda', x0: (W - largL) / 2, x1: (W + largL) / 2, y0: yL - altL / 2, y1: yL + altL / 2 })
-  if (a.memes.popup_dinheiro) {
-    const y0 = (H * Math.max(30, l.pos_y_pct - 16)) / 100
-    out.push({ nome: 'o pop-up de dinheiro', x0: W - 60 - 340, x1: W - 60, y0, y1: y0 + 130 })
-  }
-  if (comSerie) out.push({ nome: 'o selo da série', x0: 290, x1: 790, y0: 238, y1: 302 })
-  if (a.identidade.mostrar) out.push({ nome: 'a identidade do canal', x0: 40, x1: 520, y0: H - 150 - 92, y1: H - 150 })
+  const yL = Math.min((H * l.pos_y_pct) / 100, 1440 - altL / 2)  // o motor segura a legenda acima da descrição do post
+  out.push({ nome: 'a legenda', x0: (W - largL) / 2, x1: (W + largL) / 2, y0: yL - altL / 2, y1: yL + altL / 2, como: 'suba a posição na aba Legenda' })
+  if (a.identidade.mostrar) out.push({ nome: 'a identidade do canal', x0: 40, x1: 520, y0: H - 150 - 92, y1: H - 150, como: 'desligue na aba Identidade' })
   return out
 }
 
@@ -264,7 +261,6 @@ export function PreviaCelular({
         <LegendaNova estilo={estiloLeg} l={l} k={k} emoji={!!l.emoji} />
       ) : (
       <div className="absolute inset-x-0 flex flex-wrap justify-center px-[6%] text-center" style={{ top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)', gap: `0 ${30 * k}px` }}>
-        {l.emoji && <span aria-hidden className="basis-full" style={{ fontSize: 70 * k, lineHeight: 1.1 }}>😳</span>}
         {palavras.map((p, i) => {
           const estilo = estiloLeg
           const ativa = i === destaque
@@ -275,8 +271,11 @@ export function PreviaCelular({
           const cor = estilo === 'enfase' ? (forte ? l.cor_destaque : l.cor)
             : karaoke ? (i < destaque ? l.cor_destaque : l.cor) : ativa ? l.cor_destaque : l.cor
           return (
-            <span key={i} style={{
-              color: cor, fontWeight: peso(l.fonte), fontSize: 96 * k * (l.tamanho_pct / 100),
+            <span key={i} className="inline-flex items-center">
+            {/* emoji do lado da palavra forte, como o motor desenha */}
+            {l.emoji && ativa && <span aria-hidden style={{ fontSize: 80 * k * (l.tamanho_pct / 100), marginRight: 14 * k, lineHeight: 1 }}>😳</span>}
+            <span style={{
+              color: cor, fontWeight: 900, fontSize: 96 * k * (l.tamanho_pct / 100),
               lineHeight: 1.05, textTransform: 'uppercase', display: 'inline-block',
               ...(estilo === 'caixa' ? { background: 'rgba(0,0,0,.62)', padding: `${6 * k}px ${16 * k}px`, borderRadius: 12 * k, textShadow: 'none' } : contorno),
               ...(karaoke && ativa ? {
@@ -284,12 +283,13 @@ export function PreviaCelular({
               } : {}),
               transform: estilo === 'pulo' && ativa ? 'scale(1.1)' : undefined,
             }}>{p}</span>
+            </span>
           )
         })}
       </div>
       )}
       {aparencia.memes.popup_dinheiro && !horizontal && (
-        <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top={`${Math.max(30, l.pos_y_pct - 16)}%`} />
+        <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top="30%" />
       )}
       {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>
@@ -319,7 +319,8 @@ export function PreviaCelular({
 
 /** Pop-up de dinheiro na prévia, no estilo escolhido (imita o que legendas._desenho_popup desenha no vídeo). */
 function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: string }) {
-  const base: React.CSSProperties = { position: 'absolute', right: 60 * k, top, fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
+  // como o motor (legendas._popup): no meio, a 30% da altura (acima da cabeça, longe da legenda e dos botões)
+  const base: React.CSSProperties = { position: 'absolute', left: '50%', top, translate: '-50% -50%', fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
   const f = 64 * k
   const sombra = `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)`
   switch (estilo) {
