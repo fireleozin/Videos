@@ -119,10 +119,24 @@ def main() -> None:
             pass
 
     log(f"===== atualizando {a.de} -> {a.versao} ({a.commit[:10]}) =====")
-    # 1) espera o processo do app sair (até 3 min); se não sair, não mexe em nada
-    fim = time.time() + 180
+    # 1) espera o processo do app sair. Ele já entregou a vez (pediu esta atualização) e o servidor dele já parou:
+    #    se em 60 s ainda estiver vivo, travou ao fechar (ex.: ícone da bandeja) e é encerrado. Só ele, sem /T:
+    #    vídeo ou análise rodando em segundo plano não são tocados. Se nem assim sair, não mexe em nada.
+    fim = time.time() + 60
     while _processo_vivo(int(a.pid)) and time.time() < fim:
         time.sleep(1)
+    if _processo_vivo(int(a.pid)):
+        log("o app não fechou em 60 s; encerrando o processo antigo")
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(a.pid)], capture_output=True, creationflags=SEM_JANELA)
+            else:
+                os.kill(int(a.pid), 9)
+        except Exception as e:
+            log(f"não consegui encerrar o processo antigo: {e}")
+        fim = time.time() + 20
+        while _processo_vivo(int(a.pid)) and time.time() < fim:
+            time.sleep(1)
     if _processo_vivo(int(a.pid)):
         log("o app não fechou; atualização cancelada (nada foi trocado)")
         resultado(False, "O app não fechou a tempo. Feche pelo ícone perto do relógio (Sair) e tente de novo.")

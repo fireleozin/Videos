@@ -127,25 +127,146 @@ def _gravar_pid() -> None:
         pass
 
 
+def _pid_anterior() -> int | None:
+    """PID do Estúdio que abriu por último (dados/app.pid), só se ainda for ele mesmo rodando."""
+    import json
+    try:
+        d = json.loads((APP / "dados" / "app.pid").read_text(encoding="utf-8"))
+        pid, criado = int(d.get("pid") or 0), float(d.get("criado") or 0)
+    except (OSError, ValueError, TypeError):
+        return None
+    if not pid or pid == os.getpid():
+        return None
+    try:
+        import psutil
+        p = psutil.Process(pid)
+        if criado and abs(p.create_time() - criado) > 2:          # o Windows reaproveitou o número
+            return None
+        if "cortes_app" not in " ".join(p.cmdline()):
+            return None
+        return pid
+    except Exception:
+        return None
+
+
+def _instancias_presas() -> tuple[list[int], bool]:
+    """O Estúdio anterior (o 'cortes_app.inicio', nunca análises ou vídeos rodando em segundo plano).
+    Devolve (pids com mais de 45 s de vida, se há algum mais novo ainda abrindo)."""
+    achados = set()
+    pid = _pid_anterior()
+    if pid:
+        achados.add(pid)
+    try:
+        import psutil
+        for p in psutil.process_iter(["pid", "name", "cmdline"]):
+            cmd = " ".join(p.info.get("cmdline") or [])
+            nome = (p.info.get("name") or "").lower()
+            if p.info["pid"] != os.getpid() and "python" in nome and "cortes_app.inicio" in cmd:
+                achados.add(p.info["pid"])
+    except Exception:
+        pass
+    velhos, abrindo = [], False
+    for pid in sorted(achados):
+        try:
+            import psutil
+            idade = time.time() - psutil.Process(pid).create_time()
+        except Exception:
+            continue
+        if idade > 45:
+            velhos.append(pid)
+        else:
+            abrindo = True                     # dois cliques seguidos: o outro ainda está abrindo, não mexe nele
+    return velhos, abrindo
+
+
+def _vivo(pid: int) -> bool:
+    try:
+        import psutil
+        return psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except Exception:
+        return False
+
+
+def _fechar_presas(pids: list[int]) -> bool:
+    """Encerra só o processo do Estúdio travado (sem /T: vídeo ou análise em segundo plano continuam)."""
+    import subprocess
+    for pid in pids:
+        print(f"encerrando o Estúdio travado (pid {pid})", flush=True)
+        try:
+            if os.name == "nt":
+                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=15,
+                               creationflags=0x08000000)
+            else:
+                os.kill(pid, 9)
+        except Exception as e:
+            print(f"  não consegui encerrar {pid}: {e}", flush=True)
+    fim = time.time() + 10
+    while time.time() < fim and any(_vivo(p) for p in pids):
+        time.sleep(0.3)
+    return not any(_vivo(p) for p in pids)
+
+
+def _soltar_mutex() -> None:
+    h = getattr(_mutex_unico, "handle", None)
+    if h and os.name == "nt":
+        import ctypes
+        ctypes.WinDLL("kernel32").CloseHandle(h)
+        _mutex_unico.handle = None
+
+
+def _ja_aberto() -> bool:
+    """Já existe um Estúdio. Traz a janela dele; se ele travou, oferece fechar e devolve False (abrir de novo)."""
+    from cortes_app.janela import abrir_janela
+    inicio = time.time()
+    perguntou = False
+    while True:
+        if _saude():
+            abrir_janela(f"http://127.0.0.1:{PORTA}")
+            return True
+        presas, abrindo = _instancias_presas()
+        if not presas and not abrindo and not _porta_ocupada():
+            return False                      # o anterior acabou de fechar: abre este normalmente
+        if abrindo and not presas:
+            if time.time() - inicio > 90:
+                aviso("O Estúdio de Cortes está demorando para abrir. Espere mais um pouco; se não abrir, "
+                      "reinicie o PC.")
+                return True
+            time.sleep(0.5)
+            continue
+        if time.time() - inicio >= 12 and not perguntou:
+            perguntou = True
+            if not presas:
+                aviso(f"Outro programa está usando a porta {PORTA}, que o Estúdio de Cortes precisa.\n\n"
+                      "Feche esse programa (ou reinicie o PC) e abra o Estúdio de novo.")
+                return True
+            if not aviso("O Estúdio de Cortes que estava aberto travou e não responde.\n\nFechar ele e abrir de "
+                         "novo? (Vídeos ou análises rodando em segundo plano continuam.)", pergunta=True):
+                return True
+            if _fechar_presas(presas):
+                return False
+            aviso("Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
+            return True
+        time.sleep(0.5)
+
+
 def main() -> None:
     preparar_ambiente()
     log = preparar_log()
     unico = _mutex_unico()
     if not unico or _porta_ocupada():
-        # já tem um Estúdio aberto (ou abrindo): só traz a janela
-        for _ in range(60):
-            if _saude():
-                from cortes_app.janela import abrir_janela
-                abrir_janela(f"http://127.0.0.1:{PORTA}")
-                return
+        if _ja_aberto():
+            return
+        # o anterior fechou (sozinho ou porque a pessoa mandou): pega a vaga e abre normalmente
+        _soltar_mutex()
+        for _ in range(20):
+            if _mutex_unico() and not _porta_ocupada():
+                break
+            _soltar_mutex()
             time.sleep(0.5)
-        if _porta_ocupada():
-            aviso(f"Outro programa está usando a porta {PORTA}, que o Estúdio de Cortes precisa.\n\n"
-                  "Feche esse programa (ou reinicie o PC) e abra o Estúdio de novo.")
         else:
-            aviso("O Estúdio de Cortes ainda está terminando de fechar (ou ficou travado).\n\nEspere um minuto e "
-                  "abra de novo. Se continuar assim, reinicie o PC.")
-        return
+            aviso("O Estúdio de Cortes não conseguiu abrir porque o anterior ainda não terminou de fechar.\n\n"
+                  "Espere um minuto e abra de novo. Se continuar assim, reinicie o PC.")
+            return
     _gravar_pid()
 
     try:
@@ -175,6 +296,27 @@ def main() -> None:
 
     icone = None
     encerrando = threading.Event()
+    trava_fim = threading.Lock()
+
+    def finalizar():
+        """Fecha de verdade, uma vez só, mesmo se o ícone da bandeja não devolver o controle. Sem isso o
+        processo ficava vivo (sem servidor) e o próximo clique no atalho dava 'ainda está terminando de fechar'."""
+        if not trava_fim.acquire(blocking=False):
+            return
+        srv.should_exit = True
+        fio.join(timeout=15)
+        print("Estúdio de Cortes fechado.", flush=True)
+        try:
+            if servidor.depois_de_fechar:
+                servidor.depois_de_fechar()                            # ex.: abrir o atualizador
+        except Exception as e:
+            print(f"erro ao terminar de fechar: {e}", flush=True)
+        _soltar_mutex()
+        try:
+            sys.stdout.flush()
+        except Exception:
+            pass
+        os._exit(0)      # não espera downloads em segundo plano (seriam horas com o processo escondido)
 
     def sair(_icone=None, _item=None, perguntar: bool = True):
         if perguntar and servidor.trabalho_ativo():
@@ -184,8 +326,12 @@ def main() -> None:
                 return
         encerrando.set()
         srv.should_exit = True
+        threading.Thread(target=finalizar, name="finalizar", daemon=True).start()   # sai mesmo se a bandeja travar
         if icone is not None:
-            icone.stop()
+            try:
+                icone.stop()
+            except Exception as e:
+                print(f"bandeja não fechou ({e})", flush=True)
 
     servidor.ao_encerrar = lambda: sair(perguntar=False)               # usado pela atualização automática
 
@@ -235,13 +381,7 @@ def main() -> None:
         print(f"sem ícone na bandeja ({e})", flush=True)
         while fio.is_alive() and not encerrando.is_set():
             time.sleep(1)
-    srv.should_exit = True
-    fio.join(timeout=15)
-    print("Estúdio de Cortes fechado.", flush=True)
-    if servidor.depois_de_fechar:
-        servidor.depois_de_fechar()
-    sys.stdout.flush()
-    os._exit(0)          # não espera downloads em segundo plano (seriam horas com o processo escondido)
+    finalizar()
 
 
 if __name__ == "__main__":

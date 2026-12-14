@@ -1339,7 +1339,7 @@ def apagar_referencia(rid: str):
 
 # ---------------------------------------------------------------- app: saúde, sinal da janela, atualização
 @app.get("/api/saude")
-def saude():
+async def saude():          # no loop principal: responde mesmo com as outras rotas ocupadas
     return {"app": "estudio-de-cortes", "versao": VERSAO}
 
 
