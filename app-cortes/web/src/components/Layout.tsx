@@ -342,7 +342,7 @@ export function Layout() {
         className="fixed left-3 top-3 z-[60] inline-flex h-10 -translate-y-[calc(100%+24px)] items-center rounded-lg bg-primario px-3 text-[14px] font-semibold text-primario-texto shadow-flutua transition-transform focus:translate-y-0">
         Pular para o conteúdo
       </a>
-      <div className="flex h-full min-w-[1000px] overflow-hidden">
+      <div className="flex h-full min-w-[1000px] overflow-clip">
         <BarraLateral />
         <div className="flex min-w-0 flex-1 flex-col">
           <Cabecalho trilha={trilha} />

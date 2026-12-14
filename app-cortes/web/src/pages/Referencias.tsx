@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import type { Referencia, TemaReferencia } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Barra, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
+import { ErroCarregar, Aviso, Barra, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
 import { ROTULO_TEMA, useApp, useCanais } from '../lib/contexto'
 import { cx, mmss } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -240,7 +240,7 @@ export default function Referencias() {
   const semIA = config?.acesso_claude === 'offline'
   const canal = q.get('canal') || canais.dados?.padrao || ''
   const nomeCanal = canais.nomeDe(canal)
-  const { dados, carregando, setDados, recarregar } = useDados(
+  const { dados, carregando, erro: erroRefs, setDados, recarregar } = useDados(
     () => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal], (d) => (d?.some(analisando) ? 4000 : 0))
   const [nome, setNome] = useState('')
   const [links, setLinks] = useState('')
@@ -290,7 +290,10 @@ export default function Referencias() {
       <div className="grid grid-cols-[minmax(0,1fr)_360px] gap-6">
         <div className="min-w-0 space-y-6">
           {dados && <AvisoParciais refs={doCanal} canal={canal} recarregar={recarregar} semIA={semIA} />}
-          {carregando && !dados && [0, 1].map((i) => <Esqueleto key={i} className="h-24" />)}
+          {canais.erro && !canais.dados && <ErroCarregar erro={canais.erro} tentar={canais.recarregar} titulo="Não consegui carregar os canais" />}
+          {!canais.erro && !canais.dados && <Esqueleto className="h-24" />}
+          {erroRefs && !dados && <ErroCarregar erro={erroRefs} tentar={recarregar} titulo="Não consegui carregar as referências" />}
+          {carregando && !dados && !erroRefs && [0, 1].map((i) => <Esqueleto key={i} className="h-24" />)}
           {dados && doCanal.length === 0 && <Vazio icone={Target} titulo="Nenhuma referência neste canal" texto="Cadastre ao lado um canal que sirva de modelo para este criador. O app aprende o ritmo, os ganchos e o estilo das legendas." />}
           {grupos.map(([t, refs]) => (
             <section key={t}>

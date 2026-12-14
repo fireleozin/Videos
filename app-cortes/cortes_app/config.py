@@ -1,5 +1,6 @@
 """Configurações do app de cortes (salvas em dados/config.json)."""
 import json
+import time
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parent.parent
@@ -270,11 +271,15 @@ def regras_do_canal(canal: str | None) -> Path:
 def carregar() -> dict:
     cfg = dict(PADRAO)
     if CONFIG_FILE.exists():
-        try:
-            cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
-        except (json.JSONDecodeError, OSError):
-            pass
-        if _migrar_identidade(cfg):
+        lido = False
+        for tentativa in range(5):                # no Windows a troca atômica pode prender o arquivo por um instante
+            try:
+                cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+                lido = True
+                break
+            except (json.JSONDecodeError, OSError):
+                time.sleep(0.05 * (tentativa + 1))
+        if lido and _migrar_identidade(cfg):     # nunca grava por cima se a leitura falhou
             try:
                 salvar(cfg)
             except OSError:
