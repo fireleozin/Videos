@@ -555,6 +555,8 @@ def ver_lote(lote: str):
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
                 opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso,
                 postar_em=dados.get("postar_em"), copiado_do_cartao=bool(dados.get("copiado_do_cartao")),
+                serie_faturamento_pendente=dados.get("serie_faturamento_pendente"),
+                selo_serie=dados.get("selo_serie") if isinstance(dados.get("selo_serie"), dict) else None,
                 originais_apagados=bool(dados.get("originais_apagados")) or
                 any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
 
@@ -616,6 +618,17 @@ def _salvar_plano_travado(lote: str, novo: dict):
         _aplicar_liberados(c)
     pipeline.gravar(lote, "plano.json", plano)
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
+
+
+@app.delete("/api/lotes/{lote}/selo_serie")
+def atualizar_selo_serie(lote: str):
+    """Selo da série congelado no lote: apaga para o próximo render calcular de novo (botão "Atualizar")."""
+    _lote_existe(lote)
+    with config.trava(config.LOTES / lote / "lote.json"):
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        dados.pop("selo_serie", None)
+        pipeline.gravar_lote(lote, dados)
+    return {"ok": True}
 
 
 @app.put("/api/lotes/{lote}")

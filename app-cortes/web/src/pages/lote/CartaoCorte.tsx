@@ -1,8 +1,8 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, ChevronDown, ShieldAlert, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
-  Timer, Trash2, Wand2, Wrench,
+  AlertTriangle, ChevronDown, ShieldAlert, ShieldCheck, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  Timer, Trash2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
@@ -14,7 +14,7 @@ import { useFora } from '../../lib/hooks'
 import { CampoTempo } from './CampoTempo'
 import { temPainelAuto } from './automacao'
 import type { PadroesAuto } from './automacao'
-import { PainelOQueFez, ResumoAutomacao } from './OQueOAppFez'
+import { PainelOQueFez, ResumoAutomacao, TEXTO_SELOS_DESLIGADOS } from './OQueOAppFez'
 
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
@@ -169,6 +169,18 @@ export function motivoCurto(t: string, max = 110) {
 export const rotuloCorte = (c: Corte, n: number) => c.horario || `Corte ${n}`
 
 export const TEXTO_CONSENTIMENTO = 'Envolve a vida de outra pessoa (salário etc.): só use com autorização dela.'
+
+/** Avisos do motor em palavras simples (os que a tela conhece; o resto aparece como veio). */
+export function avisoSimples(t: string): string {
+  if (/fala-chave/i.test(t) && /não é literal/i.test(t)) return 'O Claude citou uma frase um pouco diferente do que foi dito; confira o trecho.'
+  if (/fala-chave/i.test(t) && /fora dos trechos/i.test(t)) return 'A frase que o Claude citou fica fora do corte; confira o começo e o fim.'
+  if (/fala-chave/i.test(t) && /não existe/i.test(t)) return 'O Claude citou uma frase que não está no vídeo, por isso este corte ficou de fora.'
+  if (/sem ninguém na câmera/i.test(t)) return 'Começa sem ninguém na câmera (só o painel ou a estrada nos primeiros segundos).'
+  return t
+}
+
+/** Aviso ligado à "Parte 1/2" (a outra parte fora do lote, ou fora de ordem), com o jeito de resolver. */
+export interface AvisoParte { texto: string; acao?: { rotulo: string; fazer: () => void } }
 /** Tira do motivo o começo "Precisa de autorização: …" (a tela já mostra o aviso próprio). */
 export const motivoSemConsentimento = (m: string) => m.replace(/^Precisa de autorização:.*?\)\.\s*/, '')
 
@@ -176,7 +188,7 @@ const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
-  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, semMemesAprovados, avisosParte,
 }: {
   c: Corte
   numero: number
@@ -204,6 +216,10 @@ export const CartaoCorte = memo(function CartaoCorte({
   aoOuvir?: (video: string, inicio: number, fim: number) => void
   avisarDesfazer?: (texto: string, desfazer: () => void) => void
   aoCorrigir?: (errada: string, certa: string) => Promise<boolean>
+  aoLiberarNome?: (nome: string) => Promise<boolean>
+  semMemesAprovados?: boolean
+  /** a outra parte da história fora do lote ou marcada antes desta */
+  avisosParte?: AvisoParte[]
 }) {
   const horarios = useHorarios()
   const [fez, setFez] = useState(false)
@@ -249,21 +265,15 @@ export const CartaoCorte = memo(function CartaoCorte({
 
   const resumoAjustes = `${MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}${c.tirar_pausas ? ' · sem pausas' : ''}`
   const parar = (e: React.SyntheticEvent) => e.stopPropagation()
-  // detalhes, o que o app fez e mais ajustes: abrem dentro do cartão, embaixo, empurrando o resto.
-  // Com os 3 botões, a linha vai para a largura toda do cartão (na coluna do texto não cabe em 1280 px).
+  // detalhes e mais ajustes: abrem dentro do cartão, embaixo, empurrando o resto ("O que o app fez" é a linha da varinha)
   const linhaBotoes = (
-      <div className={cx('flex items-center gap-2', mostraFez ? 'mt-2' : 'mt-1.5')} onClick={parar}>
+      <div className="mt-1.5 flex items-center gap-2" onClick={parar}>
         <button type="button" onClick={() => setDetalhes((d) => !d)} aria-expanded={detalhes} aria-controls={`detalhes-${c.id}`}
-          className="-ml-1.5 flex h-8 min-w-0 flex-1 items-center gap-1.5 overflow-hidden rounded-lg px-1.5 text-left text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
+          title={`Notas${ganchos.length > 1 ? `, ${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}` : ''} e motivo`}
+          className="-ml-1.5 flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1.5 text-left text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">
           <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
-          <span className="truncate text-texto3">· {['notas', ganchos.length > 1 && `${ganchos.length - 1} ${ganchos.length - 1 === 1 ? 'outro gancho' : 'outros ganchos'}`, 'motivo'].filter(Boolean).join(' · ')}</span>
+          <span className="whitespace-nowrap text-texto3 max-[1535px]:hidden">· notas{ganchos.length > 1 ? ', ganchos' : ''} e motivo</span>
         </button>
-        {mostraFez && (
-          <Botao tam="sm" variante={fez ? 'suave' : 'secundario'} icone={Wand2} onClick={() => setFez((a) => !a)}
-            aria-expanded={fez} aria-controls={`fez-${c.id}`} title="O que o app tirou, escondeu e enfeitou neste corte">
-            O que o app fez<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', fez && 'rotate-180')} />
-          </Botao>
-        )}
         <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
           aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
           Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
@@ -320,6 +330,9 @@ export const CartaoCorte = memo(function CartaoCorte({
             onClick={(e) => { e.stopPropagation(); aoPrevia() }} title={semOriginais ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : 'Gera de novo com os tempos e o enquadramento atuais (uns 15 s)'}>
             Atualizar prévia
           </Botao>
+          {c.relatorio_render?.aviso_previa && (
+            <p className="mt-1 text-[12px] leading-4 text-texto3">{c.relatorio_render.aviso_previa}.</p>
+          )}
         </div>
 
         {/* conteúdo */}
@@ -368,17 +381,33 @@ export const CartaoCorte = memo(function CartaoCorte({
             {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
             {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
-            {c.parte && <Selo cor="violeta" icone={Split} titulo="A mesma história continua em outro corte, postado em seguida">Parte {c.parte.n}/{c.parte.de}</Selo>}
+            {c.parte && <Selo cor="violeta" icone={Split} titulo={`A mesma história continua em outro corte, postado em seguida. O vídeo mostra “PARTE ${c.parte.n}” no começo.`}>Parte {c.parte.n}/{c.parte.de}</Selo>}
           </div>
-          {c.exige_consentimento && (
+          {c.exige_consentimento && (c.consentimento_confirmado ? (
+            <p className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-[18px] text-texto2">
+              <ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Autorizado: você confirmou que a pessoa deixou usar.
+            </p>
+          ) : (
             <p className="mt-1.5 flex items-start gap-1.5 rounded-lg border border-atencao/25 bg-atencao/[0.06] px-2.5 py-1.5 text-[13px] leading-5 text-texto">
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />{TEXTO_CONSENTIMENTO}
             </p>
-          )}
-          {/* avisos do motor (começa sem ninguém na câmera, citação aproximada…): à vista, mas discretos */}
-          {!!c.avisos?.length && (
+          ))}
+          {/* avisos (começa sem ninguém na câmera, citação aproximada, horário, partes…): à vista, mas discretos */}
+          {(!!c.avisos?.length || !!avisosParte?.length || (!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos)) && (
             <ul className="mt-1 space-y-0.5" aria-label="Avisos do corte">
-              {c.avisos.map((p) => <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />{p}</li>)}
+              {(c.avisos ?? []).map((p) => (
+                <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />{avisoSimples(p)}</li>
+              ))}
+              {!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos && (
+                <li className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><Clock className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />
+                  <span>{TEXTO_SELOS_DESLIGADOS}{mostraFez && <button type="button" className="ml-1 font-medium text-texto underline-offset-2 hover:underline"
+                    onClick={(e) => { e.stopPropagation(); setFez(true) }}>Ver os selos</button>}</span></li>
+              )}
+              {(avisosParte ?? []).map((a) => (
+                <li key={a.texto} className="flex items-center gap-1.5 text-[12px] leading-[18px] text-texto2"><Split className="h-3 w-3 shrink-0 text-atencao" aria-hidden />
+                  <span>{a.texto}{a.acao && <button type="button" className="ml-1 font-medium text-texto underline-offset-2 hover:underline"
+                    onClick={(e) => { e.stopPropagation(); a.acao!.fazer() }}>{a.acao.rotulo}</button>}</span></li>
+              ))}
             </ul>
           )}
           {avisos.length > 0 && (
@@ -387,7 +416,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             </div>
           )}
           {mostraFez && <ResumoAutomacao c={c} padroes={padroes} aberto={fez}
-            abrir={() => { setFez(true); setTimeout(() => refAjustes.current?.querySelector(`#fez-${CSS.escape(c.id)}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80) }} />}
+            abrir={() => { const abrir = !fez; setFez(abrir); if (abrir) setTimeout(() => refAjustes.current?.querySelector(`#fez-${CSS.escape(c.id)}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80) }} />}
 
           {/* gancho */}
           <div className="mt-2">
@@ -411,11 +440,10 @@ export const CartaoCorte = memo(function CartaoCorte({
             </div>
           </div>
 
-          {!mostraFez && linhaBotoes}
+          {linhaBotoes}
         </div>
       </div>
 
-      {mostraFez && linhaBotoes}
       <div ref={refAjustes} onClick={parar}>
         {detalhes && (
           <div id={`detalhes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/30 p-3.5">
@@ -464,7 +492,8 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
           </div>
         )}
-        {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir} />}
+        {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
+          aoLiberarNome={aoLiberarNome} semMemesAprovados={semMemesAprovados} />}
         {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
       </div>
     </article>

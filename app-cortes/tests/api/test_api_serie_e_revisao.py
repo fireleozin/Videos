@@ -84,3 +84,16 @@ def test_hashtags_por_canal(cliente):
     assert cliente.put("/api/canais/danilo/hashtags", json={"hashtags": "#uber #99"}).json()["hashtags"] == "#uber #99"
     assert cliente.get("/api/canais/cortes_alanzoka/hashtags").json()["hashtags"] == "#games #Alan #zoka #fyp"
     assert cliente.put("/api/canais/nao_existe/hashtags", json={"hashtags": "#a"}).status_code == 404
+
+
+def test_lote_mostra_serie_pendente_e_atualiza_selo(cliente, lote_sintetico):
+    from cortes_app import pipeline
+    lote = lote_sintetico()
+    dados = pipeline.ler(lote.id, "lote.json")
+    dados["serie_faturamento_pendente"] = {"data": "2026-12-13", "canal": "danilo", "pergunta": "Quanto o Danilo fez em 13/12?"}
+    dados["selo_serie"] = {"texto": "DIA 12", "data": "2026-12-13", "fixado_em": 1}
+    pipeline.gravar(lote.id, "lote.json", dados)
+    d = cliente.get(f"/api/lotes/{lote.id}").json()
+    assert d["serie_faturamento_pendente"]["pergunta"].startswith("Quanto") and d["selo_serie"]["texto"] == "DIA 12"
+    assert cliente.delete(f"/api/lotes/{lote.id}/selo_serie").status_code == 200
+    assert cliente.get(f"/api/lotes/{lote.id}").json()["selo_serie"] is None
