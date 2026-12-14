@@ -58,11 +58,19 @@ def _f0(x: np.ndarray) -> float | None:
         # e o máximo ficaria colado na borda (SR/lo = 421 Hz), pintando o motorista de rosa
         meio = ac[:, lo:hi]
         pico = (meio > ac[:, lo - 1:hi - 1]) & (meio >= ac[:, lo + 1:hi + 1])
-        k = lo + np.argmax(np.where(pico, meio, -np.inf), axis=1)
+        val = np.where(pico, meio, -np.inf)
+        maior = val.max(axis=1, keepdims=True)
+        # custo de oitava (Boersma): entre os picos quase tão altos quanto o maior (>= 90%), fica o de
+        # MENOR atraso; o argmax puro escolhia múltiplos do período e lia 350 Hz como 175 Hz
+        k = lo + np.argmax(val >= 0.9 * maior, axis=1)
         a0 = ac[:, 0]
-        ak = ac[np.arange(len(ac)), k]
+        linhas = np.arange(len(ac))
+        ak = ac[linhas, k]
         bom = (a0 > 0) & pico.any(axis=1) & (ak > 0.5 * a0)
-        out.append(SR / k[bom])
+        y0, ym, yp = ak, ac[linhas, k - 1], ac[linhas, k + 1]
+        den = ym - 2 * y0 + yp
+        frac = np.where(den < 0, 0.5 * (ym - yp) / np.where(den < 0, den, -1.0), 0.0)   # pico por parábola
+        out.append(SR / (k + np.clip(frac, -0.5, 0.5))[bom])
     out = np.concatenate(out) if out else np.array([])
     return float(np.median(out)) if len(out) > 5 else None
 
@@ -87,7 +95,7 @@ def _chave(caminho: str, segmentos: list) -> str:
     st = os.stat(caminho)
     tempos = ";".join(f"{float(s['ini']):.2f}-{float(s['fim']):.2f}" for s in segmentos)   # muda se a transcrição mudar
     marca = hashlib.sha1(tempos.encode()).hexdigest()[:12]
-    return hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{len(segmentos)}|{marca}|vozes4"
+    return hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{len(segmentos)}|{marca}|vozes5"
                         .encode()).hexdigest()[:16]
 
 
