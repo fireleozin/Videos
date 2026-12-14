@@ -971,9 +971,10 @@ def _motivo_falha(c: dict, videos: dict, e: Exception) -> str:
         if dur and ini >= dur - 0.05:
             return f"trecho {n} do {vid} começa depois do fim do vídeo"
         if min(fim, dur or fim) - ini < 0.3:
-            return f"trecho {n} do {vid} fica fora do vídeo ou tem só {max(min(fim, dur or fim) - ini, 0):.2f} s"
+            curto = f"{max(min(fim, dur or fim) - ini, 0):.2f}".replace(".", ",")
+            return f"trecho {n} do {vid} fica fora do vídeo ou tem só {curto} s"
     texto = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-    if "trava" in texto.lower() or "tempo esgotado" in texto.lower():
+    if "trav" in texto.lower() or "tempo esgotado" in texto.lower():
         return texto
     return f"erro na montagem do vídeo ({texto[:160]})"
 
