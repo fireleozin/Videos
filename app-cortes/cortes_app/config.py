@@ -134,7 +134,8 @@ APARENCIA = {
               "cor_por_voz": False,                             # legenda de outra cor quando outra voz fala (passageiro)
               "punch_in": True,                                 # zoom de ênfase no pico da voz (entrada rápida)
               "auto": False,                                    # memes automáticos da biblioteca (aprovados), 1 por corte
-              "comentarios_auto": False},                       # comentário do narrador sem IA (moldes), 1 por corte
+              "comentarios_auto": False,                        # comentário do narrador sem IA (moldes), 1 por corte
+              "abertura_forte": False},                         # abertura forte (cold open) quando o corte não diz
 }
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase",
                    # estilos novos (pesquisa e prévias aprovadas em 14/12)

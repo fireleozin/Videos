@@ -1068,26 +1068,72 @@ def _inicios_de_frase(pedacos: list, palavras: list, a: float) -> set:
 
 
 # ---------- privacidade: campo "ocultar" do corte ----------
+MOTIVOS_BIPAR = ("endereco", "nome", "telefone", "cpf", "placa", "cep")
+MOTIVOS_SEM_LEGENDA = ("gps", "oracao", "cortesia")
+ACOES_OCULTAR = ("bipar", "mascarar", "sem_legenda")
+
+
+def _liberado(item: dict, liberados: list) -> bool:
+    """O item de "ocultar" foi liberado pela pessoa na revisão ("Tirar bipe", "Mostrar")? Mesma regra do servidor:
+    mesmo vídeo, mesma ação e início a menos de 0,6 s."""
+    for lib in liberados:
+        try:
+            if (isinstance(lib, dict) and lib.get("video") == item.get("video")
+                    and (lib.get("acao") is None or lib.get("acao") == item.get("acao"))
+                    and abs(float(lib.get("inicio")) - float(item.get("inicio"))) < 0.6):
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 def _itens_ocultar(corte: dict) -> list:
-    """[(ini, fim, motivo, video ou None)] válidos do campo "ocultar" (tempo do vídeo de origem). Plano antigo
-    sem o campo, ou item mal formado: ignorado (nada muda)."""
+    """[(ini, fim, motivo, video ou None, acao)] válidos do campo "ocultar" (tempo do vídeo de origem).
+    Formato da seleção (docs/API.md, 1.4.0): {video, inicio, fim, motivo, acao, texto}; também aceita o antigo
+    {ini, fim, motivo}. acao: "bipar" (bipe/silêncio + "•••"), "mascarar" ("•••" com o áudio normal) ou
+    "sem_legenda" (áudio normal, a palavra fora da legenda). Sem acao, vem do motivo (endereço/nome/telefone/cpf/
+    placa/cep -> bipar; gps/oração/cortesia/baixa_confianca -> sem_legenda). Itens em "ocultar_liberado" (a pessoa
+    liberou na tela) NUNCA são escondidos. Plano antigo sem o campo, ou item mal formado: ignorado."""
     out = []
     lista = corte.get("ocultar")
+    liberados = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
     for it in lista if isinstance(lista, list) else []:
         try:
             if not isinstance(it, dict):
                 continue
-            a, b = float(it.get("ini")), float(it.get("fim"))
-            motivo = str(it.get("motivo") or "").strip().lower()
+            ini = it.get("inicio") if it.get("inicio") is not None else it.get("ini")
+            a, b = float(ini), float(it.get("fim"))
             if not (math.isfinite(a) and math.isfinite(b)) or b <= a or b - a > 30:
                 continue
-            motivo = {"endereço": "endereco"}.get(motivo, motivo)
-            if motivo not in ("baixa_confianca", "endereco", "nome"):
+            motivo = unicodedata.normalize("NFKD", str(it.get("motivo") or "")).encode("ascii", "ignore").decode()
+            motivo = motivo.strip().lower()
+            acao = str(it.get("acao") or "").strip().lower()
+            if acao not in ACOES_OCULTAR:
+                if motivo in MOTIVOS_BIPAR:
+                    acao = "bipar"
+                elif motivo in MOTIVOS_SEM_LEGENDA or motivo == "baixa_confianca":
+                    acao = "sem_legenda"
+                else:
+                    continue
+            if _liberado(dict(it, inicio=a, acao=it.get("acao") or acao), liberados):
                 continue
-            out.append((a, b, motivo, it.get("video") or None))
+            out.append((a, b, motivo, it.get("video") or None, acao))
         except (TypeError, ValueError):
             continue
     return out
+
+
+def _plano_v2(corte: dict) -> bool:
+    """Corte de plano versão 2 (1.4.0): a seleção já decidiu o que esconder (campo "ocultar"); a detecção antiga de
+    dado pessoal (privacidade.trechos_sensiveis) fica só para os lotes antigos. Sem isso, o "Tirar bipe" da tela não
+    tiraria o bipe do vídeo."""
+    try:
+        if int(corte.get("_plano_versao") or corte.get("plano_versao") or 0) >= 2:
+            return True
+    except (TypeError, ValueError):
+        pass
+    return any(k in corte for k in ("ocultar", "ocultar_liberado", "sugerido_por", "sugestao_original",
+                                    "abrir_com_ligado", "selos_ligado"))
 
 
 def _mapear_faixa(a: float, b: float, abs_ints: list):
@@ -1162,20 +1208,39 @@ if getattr(legendas, "SELO_TAM", SELO_TAM_HORARIO) < SELO_TAM_HORARIO:
 
 
 def _selos_do_corte(corte: dict, info_trechos: list, desloc: float) -> list:
-    """[(t_final, texto)] do campo "selos": {t, texto} (t em segundos do corte; somado ao cold open, que vem antes
-    da história) ou {video, tempo, texto} (tempo do vídeo de origem). Item mal formado é pulado."""
+    """[(t_final, texto)] do campo "selos". Formatos aceitos, nesta ordem de preferência:
+    {trecho, texto} da seleção (docs/API.md: selo no começo do trecho de índice `trecho` do plano; o `t` dela é na
+    soma BRUTA dos trechos, então o render converte pelo índice), {video, tempo|inicio, texto} (tempo do vídeo de
+    origem, convertido pelo corte das pausas) ou {t, texto} (segundos do corte; somado ao cold open, que vem antes).
+    "selos_ligado": false (hora da câmera não confirmada) = nenhum selo. Item mal formado é pulado."""
     out = []
+    if "selos_ligado" in corte and not config._booleano(corte.get("selos_ligado"), False):
+        return out
     lista = corte.get("selos")
+    historia = [x for x in info_trechos if not x.get("cold")]
     for it in lista if isinstance(lista, list) else []:
         try:
             texto = legendas.texto_tela(it.get("texto"))[:32].strip()
             if not texto:
                 continue
-            if it.get("video") is not None and it.get("tempo") is not None:
-                tempo = float(it["tempo"])
-                for info in info_trechos:
-                    if info["video"] == it["video"] and info["orig_a"] <= tempo < info["orig_a"] + info["d"]:
-                        r = pausas.mapear(tempo, [(x + info["orig_a"], y + info["orig_a"]) for x, y in info["ints"]])
+            k = it.get("trecho")
+            if k is not None and not isinstance(k, bool) and historia:
+                k = int(k)
+                # o primeiro plano desse trecho; trecho juntado com o anterior (sobreposição): o mais próximo antes
+                infos_k = [x for x in historia if x.get("oi") is not None and x["oi"] <= k]
+                if infos_k:
+                    alvo = max(x["oi"] for x in infos_k)
+                    info = next(x for x in historia if x.get("oi") == alvo)
+                    t_fim = info["offset"] + (info["trans"][1] if info.get("trans") else 0.0)
+                    out.append((round(t_fim + 0.2, 3), texto))
+                continue
+            tempo = it.get("tempo") if it.get("tempo") is not None else it.get("inicio")
+            if it.get("video") is not None and tempo is not None:
+                tempo = float(tempo)
+                for info in historia:
+                    if info["video"] == it["video"] and info["orig_a"] - 1e-3 <= tempo < info["orig_a"] + info["d"]:
+                        r = pausas.mapear(max(tempo, info["orig_a"]),
+                                          [(x + info["orig_a"], y + info["orig_a"]) for x, y in info["ints"]])
                         if r is not None:
                             out.append((info["offset"] + r, texto))
                         break
@@ -1183,7 +1248,7 @@ def _selos_do_corte(corte: dict, info_trechos: list, desloc: float) -> list:
                 t = float(it["t"])
                 if math.isfinite(t) and t >= 0:
                     out.append((t + desloc, texto))
-        except (TypeError, ValueError, AttributeError, KeyError):
+        except (TypeError, ValueError, AttributeError, KeyError, StopIteration):
             continue
     return out
 
@@ -1420,15 +1485,26 @@ def _tem_audio(caminho: str) -> bool:
 
 # ---------- cold open ----------
 def _cold_open(corte: dict, trechos: list, transcricoes: dict, videos: dict, cfg: dict, max_pausa: float):
-    """Trecho de 1,5 a 3 s (frase completa) do campo "abrir_com" que abre o vídeo antes da história, ou None.
-    Só com "cold_open": true. Não vale se for a última frase do corte, se já estiver no começo da história (a
-    legenda repetiria logo em seguida) ou se o corte longo passaria de 90 s."""
+    """Trecho de 1,2 a 3 s (frase completa) do campo "abrir_com" ({video, inicio, fim, ...} da seleção, ou o antigo
+    {video, ini, fim}) que abre o vídeo antes da história, ou None. Liga com "abrir_com_ligado" OU "cold_open"
+    (a tela grava os dois iguais); sem nenhum dos dois no corte, vale aparencia.memes.abertura_forte (padrão
+    desligado). Não vale se for a última frase do corte, se já estiver no começo da história (a legenda repetiria
+    logo em seguida) ou se o corte longo passaria de 90 s."""
     ab = corte.get("abrir_com")
-    if not corte.get("cold_open") or not isinstance(ab, dict) or not cfg.get("cold_open", True):
+    if "abrir_com_ligado" in corte or "cold_open" in corte:
+        ligado = (config._booleano(corte.get("abrir_com_ligado"), False)
+                  or config._booleano(corte.get("cold_open"), False))
+    else:
+        try:
+            ligado = config._booleano(config.aparencia(cfg)["memes"].get("abertura_forte"), False)
+        except Exception:  # noqa: BLE001
+            ligado = False
+    if not ligado or not isinstance(ab, dict) or not cfg.get("cold_open", True):
         return None
     try:
         vid = ab.get("video") or (trechos[0]["video"] if trechos else None)
-        a, b = float(ab.get("ini")), float(ab.get("fim"))
+        a = float(ab.get("inicio") if ab.get("inicio") is not None else ab.get("ini"))
+        b = float(ab.get("fim"))
     except (TypeError, ValueError):
         return None
     if vid not in videos or not (math.isfinite(a) and math.isfinite(b)) or b <= a:
@@ -1444,7 +1520,7 @@ def _cold_open(corte: dict, trechos: list, transcricoes: dict, videos: dict, cfg
         dentro = [w1 for w0, w1 in ws if a <= w0 and w1 <= b]           # termina na última palavra inteira
         if dentro:
             b = max(dentro) + 0.08
-    if b - a < 1.5:
+    if b - a < 1.2:
         return None
     for t in trechos:                    # já está no começo da história (ou se sobrepõe a ele): repetiria a legenda
         if t["video"] == vid and float(t["inicio"]) - 1.0 <= a <= float(t["inicio"]) + 3.0:
@@ -1603,7 +1679,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     t_comeco = time.monotonic()
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
-    trechos = [t for t in corte.get("trechos", []) if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
+    # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
+    trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos", []))
+               if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
     trechos = _sem_sobreposicao(trechos)
     if not trechos:
         raise RuntimeError("Este corte não tem trechos válidos.")
@@ -1659,6 +1737,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     info_trechos, palavras, inicios, modos_usados, energias = [], [], [], [], {}
     outras_final, outras_por_video = [], {}      # frases de outra voz (passageira): legenda em outra cor
     ocultar = cfg.get("ocultar_dados_pessoais", True)
+    if _plano_v2(corte):           # plano novo: só o campo "ocultar" (o que a pessoa liberou fica liberado)
+        ocultar = False
     sensiveis = {vid: privacidade.trechos_sensiveis(transcricoes.get(vid, {}).get("palavras", [])) if ocultar else []
                  for vid in {t["video"] for t in trechos}}
     mudos = []   # trechos do vídeo final com dado pessoal na fala (ficam sem som)
@@ -1947,6 +2027,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "src_orig": src, "inf_orig": inf, "desfocado": src_uso != src,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
+                             "oi": t.get("_oi"),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela"), "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None})
@@ -1967,7 +2048,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     outras_por_video[vid] = vozes.outras_vozes(src, segs)
             except Exception:
                 outras_por_video[vid] = []
-        oc_vid = [(oa, ob, mot) for oa, ob, mot, ov in itens_ocultar if ov in (None, vid)]
+        oc_vid = [(oa, ob, acao) for oa, ob, _mot, ov, acao in itens_ocultar if ov in (None, vid)]
         folga_ini = 0.0 if t.get("_cont") else 0.05      # plano seguinte do mesmo trecho: a palavra é do anterior
         ult_oculta = None
         for w in palavras_vid:
@@ -1977,8 +2058,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     continue
                 fim = pausas.mapear(min(w[1], abs_ints[-1][1]) - 0.001, abs_ints)
                 fim = ini + 0.1 if fim is None or fim <= ini else fim
-                motivos = {mot for oa, ob, mot in oc_vid if w[0] < ob and pausas._fim_real(w) > oa}
-                oculta = privacidade.dentro(w[0], sensiveis.get(vid, [])) or bool(motivos & {"endereco", "nome"})
+                acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa}
+                oculta = privacidade.dentro(w[0], sensiveis.get(vid, [])) or bool(acoes & {"bipar", "mascarar"})
                 if oculta and ult_oculta is not None and palavras and palavras[-1][2] == "•••" \
                         and palavras[-1][3] == i and offset + ini - palavras[-1][1] < 0.6:
                     # endereço de várias palavras: um "•••" só, do começo ao fim
@@ -1987,13 +2068,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 texto = "•••" if oculta else w[2]
                 palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
                 ult_oculta = True if oculta else None
-                if "baixa_confianca" in motivos and not oculta:
+                if "sem_legenda" in acoes and not oculta:    # áudio normal; a palavra fica fora da legenda
                     duvidosas.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
                 if any(va <= w[0] < vb for va, vb in outras_por_video.get(vid, [])):
                     outras_final.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
         faixas_som = [(sa, sb) for sa, sb, _ in sensiveis.get(vid, [])]
-        for oa, ob, mot in oc_vid:
-            if mot in ("endereco", "nome"):
+        for oa, ob, ac in oc_vid:
+            if ac == "bipar":
                 # o bipe cobre o campo (que já vem com ±250 ms) e 40 ms além de cada palavra dita dentro dele
                 ws_in = [w for w in palavras_vid if w[0] < ob and pausas._fim_real(w) > oa]
                 fa = min([oa] + [float(w[0]) - 0.04 for w in ws_in])
