@@ -1425,11 +1425,53 @@ def salvar_hashtags(canal: str, d: dict = Body(...)):
         if not any("hashtags" in x for x in canais):
             padrao = cfg.get("canal_padrao") or "danilo"
             for x in canais:
-                if x.get("id") == padrao and x is not c:
-                    x["hashtags"] = _limpar_hashtags(cfg.get("hashtags", ""))
+                if x.get("id") == padrao and x is not c:      # (a lista antiga padrão vira a nova padrão)
+                    x["hashtags"] = _limpar_hashtags(_hashtags_efetivas(cfg, padrao))
         c["hashtags"] = _limpar_hashtags(d.get("hashtags", ""))
         config.salvar(cfg)
     return {"hashtags": c["hashtags"]}
+
+
+def _nome_ok(nome) -> str:
+    nome = " ".join(str(nome or "").split())[:40]
+    if not re.fullmatch(r"[A-Za-zÀ-ÿ][A-Za-zÀ-ÿ' -]{1,39}", nome):
+        erro(400, "Nome inválido.")
+    return nome
+
+
+@app.get("/api/canais/{canal}/nomes_liberados")
+def ver_nomes_liberados(canal: str):
+    """Nomes que este canal nunca bipa (ex.: o próprio criador, amigos das cenas encenadas)."""
+    c = _canal_da_serie(config.carregar(), canal)
+    return {"nomes": [n for n in c.get("nomes_liberados") or [] if isinstance(n, str)]}
+
+
+@app.post("/api/canais/{canal}/nomes_liberados")
+def liberar_nome(canal: str, d: dict = Body(...)):
+    """{nome} -> canais[i].nomes_liberados ("Liberar sempre este nome neste canal"). Endereço, telefone, CPF e
+    placa continuam sempre bipados: só nome de pessoa pode ser liberado."""
+    nome = _nome_ok(d.get("nome") if isinstance(d, dict) else None)
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = _canal_da_serie(cfg, canal)
+        lista = [n for n in c.get("nomes_liberados") or [] if isinstance(n, str)]
+        from .heuristica import norm
+        if norm(nome) not in {norm(n) for n in lista}:
+            lista.append(nome)
+        c["nomes_liberados"] = lista[-300:]
+        config.salvar(cfg)
+    return {"nomes": c["nomes_liberados"]}
+
+
+@app.delete("/api/canais/{canal}/nomes_liberados")
+def tirar_nome_liberado(canal: str, nome: str):
+    from .heuristica import norm
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = _canal_da_serie(cfg, canal)
+        c["nomes_liberados"] = [n for n in c.get("nomes_liberados") or [] if isinstance(n, str) and norm(n) != norm(nome)]
+        config.salvar(cfg)
+    return {"nomes": c["nomes_liberados"]}
 
 
 @app.get("/api/canais/{canal}/serie")

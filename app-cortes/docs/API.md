@@ -95,7 +95,20 @@ indicado. Todos os tempos (`inicio`, `fim`) são do **vídeo original** (`video`
   (desabafo/expectativa) → payoff (revelação curta) → fecho; o selo do fecho mostra só a hora.
 - `Corte.parte: {n, de, grupo}` (as duas partes têm o mesmo `grupo`; a reserva nunca separa o par e o agendamento
   põe a Parte 1 antes da 2). `Corte.pergunta_resultado: true` = a pergunta do resultado ("chuta quanto eu
-  faturei"), agendada antes da revelação do dia.
+  faturei"), agendada antes da revelação do dia. O render põe o selo "PARTE 1" / "PARTE 2" (mesma pílula de 46 px do
+  selo de horário) de 0,2 a 2,7 s, logo abaixo do gancho e fora dos olhos. Sem tela final (continua desligada).
+- Série do canal congelada por lote (`lote.json`): `data_gravacao: "AAAA-MM-DD"` (o `dia` do lote, ou a data da 1ª
+  imagem dos vídeos, ou o dia em que o lote foi criado) e `selo_serie: {texto, data, fixado_em}` — o texto do selo
+  ("DIA 12 · META 30K: R$ 8.400") calculado pelo DIA DA GRAVAÇÃO (N contado do `comeco`; acumulado = o de antes dos
+  dias anotados + os `dias{}` até essa data) e gravado no 1º render final; renders seguintes (depois da meia-noite,
+  com o acumulado maior, "gerar de novo") usam o mesmo texto. Para trocar: a tela edita `selo_serie.texto` ou apaga
+  `selo_serie` (recalcula no próximo render). Série desligada no canal = sem selo, mesmo congelado. Só congela
+  quando o faturamento do dia gravado já está anotado (ou a série não conta dias).
+- `lote.serie_faturamento_pendente: {data, canal, pergunta}|null` — série ligada e o dia gravado sem valor em `dias`:
+  a revisão pergunta `pergunta` ("Quanto o Danilo fez em 13/12?") e grava com `POST /api/canais/{canal}/faturamento
+  {valor, data}`. Atualizado no fim da análise e no começo do render (null quando não falta nada).
+- `Corte.relatorio_render.avisos: [str]` (e `aviso_previa`): ex. "A prévia sai sem o desfoque; o vídeo final sai com
+  desfoque" (prévia de corte com `desfocar`), e o motivo de cada refazer ("refeito sem o meme"); `refeito: [str]`.
 - Hashtags por canal: `config.canais[i].hashtags` (texto). Enquanto nenhum canal tem o campo, a lista antiga global
   `config.hashtags` vale só para o `canal_padrao`; os outros canais ficam sem hashtags fixas. Tema por canal:
   `config.temas[canal]` = "motorista" | "generico" | "auto" (canal sem tema = genérico; "auto" só liga com palavras

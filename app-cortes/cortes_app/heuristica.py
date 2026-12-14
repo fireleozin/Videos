@@ -195,6 +195,10 @@ PLATAFORMAS = {"#uber": r"\buber\b", "#99pop": r"\b99\b|noventa e nove|\b99 ?pop
                "#indrive": r"in ?drive", "#cabify": r"cabify", "#ifood": r"ifood|i food", "#rappi": r"rappi"}
 
 
+# listas padrão das versões anteriores (se a config ainda tem uma delas, ninguém editou: vale o padrão novo)
+HASHTAGS_PADRAO_ANTIGOS = {"#motoristadeaplicativo #uber #99pop #humor #fyp"}
+
+
 def hashtags_do_canal(cfg: dict) -> str:
     """Hashtags do canal do lote: `canais[i].hashtags` (por canal). Migração: enquanto nenhum canal tem o campo, a
     lista antiga global (config "hashtags") vale só para o canal padrão (o original, `canal_padrao`); os outros
@@ -209,6 +213,9 @@ def hashtags_do_canal(cfg: dict) -> str:
     if canal != (cfg.get("canal_padrao") or "danilo"):
         return ""
     tags = str(cfg.get("hashtags") or "").strip()
+    if " ".join(tags.lower().split()) in HASHTAGS_PADRAO_ANTIGOS:   # a lista padrão antiga (nunca editada): a nova
+        from . import config as _config
+        tags = _config.PADRAO.get("hashtags", tags)
     texto = cfg.get("_texto_lote")
     if texto is not None:                          # lista antiga (padrão): plataforma só se foi dita no lote
         tags = " ".join(t for t in tags.split() if not (t.lower() in PLATAFORMAS
@@ -1220,7 +1227,7 @@ def _assunto_comum(t1: str, t2: str) -> set:
 
 def _historias_2_partes(videos: list, cfg: dict, tab: dict, pmax: float) -> list:
     """Longo com uma história contada em 2 vídeos seguidos do mesmo dia: a parte 1 promete/começa ("veio uma viagem
-    de R$ 340… chegando lá eu mostro", "bora pra Sorocaba") e a parte 2, logo no começo do vídeo seguinte, chega/
+    de R$ 340… chegando lá eu mostro", "bora pra praia") e a parte 2, logo no começo do vídeo seguinte, chega/
     revela ("chegamos… olha onde eu vim parar"), com um assunto em comum (lugar, valor). Cada parte é frase completa."""
     minimo = float(cfg.get("duracao_longa_min", 66))
     crono = [v for v in ordem_cronologica(videos) if v.get("_fs")]
@@ -1282,6 +1289,26 @@ PERGUNTA_RESULTADO = re.compile(r"quanto (ser[áa] que )?(eu )?(fatur|ganh|fiz|d
                                 re.I)
 
 
+PRIMEIRA_PESSOA = re.compile(r"\b(meu|minha|meus|minhas|eu (pago|devo|ganho|ganhava|recebo|tenho|tive|fiz|faço|"
+                             r"juntei|guardo|invisto|quero|vou)|a gente (paga|deve|ganha))\b", re.I)
+TERCEIRO = re.compile(r"\b(ele|ela|o cara|a mulher|o marido|a esposa|o filho|a filha|seu filho|sua filha|dele|dela|"
+                      r"o menino|a menina|o moleque|o passageiro|a passageira|o senhor|a senhora|o tio|a tia)\b", re.I)
+
+
+def vida_de_terceiro(frases_txt: list) -> bool:
+    """O corte fala da vida privada de OUTRA pessoa (salário, aposentadoria, aluguel, dívida, doença…)? O assunto tem
+    de estar ligado a uma terceira pessoa NA MESMA FRASE ("o cara ganhava 2 mil", "ela tá devendo o aluguel"). As
+    finanças da própria pessoa ("meu salário de estagiário", "eu pago o aluguel com o Uber") nunca contam."""
+    for t in frases_txt:
+        if not PRIVADO.search(t):
+            continue
+        if PRIMEIRA_PESSOA.search(t):
+            continue
+        if TERCEIRO.search(t):
+            return True
+    return False
+
+
 def _perfil(c: dict, tema: str | None, fim_do_dia: float) -> None:
     s = textos.slots(c["texto"])
     c["_frame"] = textos.frame(c["texto"], s, tema)
@@ -1297,11 +1324,8 @@ def _perfil(c: dict, tema: str | None, fim_do_dia: float) -> None:
         c["_pergunta_resultado"] = True
     c["_pilar"] = next((e for e in c.get("etiquetas", []) if e not in ("Pouco rosto na câmera", "Áudio difícil")),
                        "Conversa")
-    topicos = {m.group(0).lower()[:5] for m in PRIVADO.finditer(c["texto"])}
-    terceiro = re.search(r"\b(ele|ela|o cara|a mulher|o marido|a esposa|meu filho|minha filha|o filho|seu filho|"
-                         r"o menino|a menina|o moleque)\b", c["texto"], re.I)
-    # vida privada de outra pessoa (2+ assuntos, ou 1 falando dela): pede consentimento
-    c["_privado"] = (len(topicos) >= 2 or (topicos and terceiro is not None)) and not c.get("arco")
+    c["_privado"] = vida_de_terceiro([f["texto"] for f in c.get("frases") or []] or [c["texto"]]) \
+        and not c.get("arco")
 
 
 def _parecido(c: dict, e: dict) -> float:
@@ -1320,6 +1344,11 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     pmax = float(cfg.get("pausa_max_cortes", 0.6))
     tema = tema_do_lote(videos, cfg)
     tab = tabela_lex(tema)
+    # lugares do canal (para títulos e hashtags): as hotwords do canal que começam com maiúscula e não são marca/app
+    hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
+    textos.LUGARES_CANAL[:] = [x.strip() for x in re.split(r"[,;\n]+", str(hw)) if len(x.strip()) >= 4
+                               and x.strip()[:1].isupper() and norm(x) not in NAO_NOME and not re.search(r"\d", x)
+                               and norm(x) not in {"comfort", "black", "uber", "mercedes"}]
     cands = []
     for v in videos:
         fs = frases(v["transcricao"], tema=tema)
@@ -1513,9 +1542,10 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
         if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes or norm(desc) in titulos \
                 or textos.GANCHO_RUIM.search(desc):
             # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
-            inteiras = []
+            inteiras = [d for d in textos.DESC_RESERVA.get(c.get("_frame") or "", []) if tema == "motorista"
+                        and norm(d) not in descricoes and norm(d) not in titulos]
             for f in sorted([f for f in c.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
-                if not (fim_de_frase(f["texto"]) and f["n"] >= 6):      # só frase completa (nunca um pedaço)
+                if not (fim_de_frase(f["texto"]) and f["n"] >= 6 and f["pos"] >= 2):   # frase completa e forte
                     continue
                 d = textos.limpar(f["texto"], 999).upper()
                 if 15 <= len(d) <= 110 and norm(d) not in descricoes and norm(d) not in titulos \
@@ -1827,7 +1857,7 @@ def _retakes_e_muletas(v: dict, a: float, b: float) -> list:
             # 3) palavra dobrada ("e e", "a a", "eu eu"): sai a primeira
             if i + 1 < len(P) and N[i] == N[i + 1] and N[i] in ("e", "a", "o", "de", "pra", "eu", "que", "um", "nem",
                                                                  "não", "mas", "se", "com") \
-                    and pausas._fim_real(P[i]) - P[i][0] >= 0.15 and P[i + 1][0] - P[i][0] < 1.5:
+                    and pausas._fim_real(P[i]) - P[i][0] >= 0.15 and P[i + 1][0] - P[i][0] < 3.0:
                 out.append((round(P[i][0] - 0.02, 2), round(P[i + 1][0] - 0.05, 2), "gagueira", str(P[i][2])))
             i += 1
     for k, w in enumerate(P):
@@ -1865,8 +1895,9 @@ def _podar(c: dict, por_id: dict, cfg: dict) -> None:
         if v:
             frases_corte += [(t["video"], f) for f in _fs_video(v)
                              if f["ini"] >= float(t["inicio"]) - 0.1 and f["fim"] <= float(t["fim"]) + 0.3]
+    ponte = (c.get("parte") or {}).get("n") == 1           # Parte 1 de um par: a promessa leva à Parte 2
     for n_f, (vid, f) in enumerate(frases_corte):
-        if n_f == 0 or not PROMESSA_MOSTRAR.search(f["texto"]):
+        if ponte or n_f == 0 or not PROMESSA_MOSTRAR.search(f["texto"]):
             continue
         depois = " ".join(x["texto"] for _, x in frases_corte[n_f + 1:])
         if not (PAYOFF.search(depois) and textos.slots(depois)["valores"]):
@@ -1989,6 +2020,9 @@ def _excluidos_nome(cfg: dict) -> set:
                                                                        cfg.get("canais") or [] if isinstance(c, dict)
                                                                        and c.get("id") == cfg.get("canal")]
     out = NAO_NOME | {norm(x) for x in textos.LUGARES} | {norm(x) for x in re.split(r"[,;\n]+", str(hw))}
+    for c in cfg.get("canais") or []:            # "Liberar sempre este nome neste canal"
+        if isinstance(c, dict) and c.get("id") == cfg.get("canal"):
+            out |= {norm(n) for n in c.get("nomes_liberados") or [] if isinstance(n, str)}
     for p in proprios:
         out |= {t for t in norm(re.sub(r"\(.*?\)", "", p)).split() if len(t) >= 3}
     return out - {""}
@@ -2109,7 +2143,9 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                 itens.append({"video": t["video"], "inicio": x0, "fim": y0,
                               "motivo": tipo, "acao": "bipar",
                               "texto": " ".join(str(w[2]) for w in P if w[0] >= x - 0.01 and w[1] <= y + 0.01)})
-        nomes = _nomes_terceiros(v, cfg)
+        # cena encenada (opção do lote): os "personagens" são conhecidos e o nome não é bipado. Endereço, telefone,
+        # CPF e placa continuam sempre bipados (vêm de privacidade.trechos_sensiveis, acima)
+        nomes = set() if cfg.get("cenas_encenadas") else _nomes_terceiros(v, cfg)
         fs = _fs_video(v)
         for w in dentro:
             nw = norm(w[2])

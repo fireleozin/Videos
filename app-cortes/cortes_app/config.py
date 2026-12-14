@@ -42,7 +42,7 @@ PADRAO = {
     "nome_canal": "SEU CANAL",
     "arroba": "@seucanal",
     "marca_dagua": "SEU CANAL",
-    "hashtags": "#motoristadeaplicativo #uber #99pop #humor #fyp",
+    "hashtags": "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
     # Cidade da previsão do tempo e do relógio da tela Hoje: {nome, admin1, latitude, longitude, timezone}.
     # SEM padrão de propósito: o repositório é público e uma cidade aqui diria onde o motorista mora.
     "cidade_clima": None,
@@ -93,7 +93,7 @@ PADRAO = {
     "jeito_de_falar": {"danilo": "mesmo = memo"},
     # Hotwords do Whisper por canal: lista CURTA (até ~20) de palavras que a transcrição costuma errar. Só valem em
     # vídeos transcritos depois de mudar (os já transcritos não mudam). Uma lista por canal, nunca misturada.
-    "hotwords": {"danilo": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes, Sorocaba, Taboão"},
+    "hotwords": {"danilo": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes"},   # sem cidades: o repositório é público
     # Tema de cada canal para a seleção sem IA: "auto" (detecta pela fala), "motorista" ou "generico".
     # O léxico de um tema (corrida, dinâmico, km...) só pesa no canal desse tema.
     "temas": {"danilo": "motorista"},

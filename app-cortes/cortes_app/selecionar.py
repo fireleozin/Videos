@@ -880,4 +880,40 @@ def agendar(cortes: list, cfg: dict) -> list:
                 if not dono.get("longo") and not dono.get("parte"):
                     dono["horario"], c["horario"] = c["horario"], h
                     break
+    anunciar_partes(cortes)
     return sorted(cortes, key=lambda c: (c.get("horario") or "99", -c.get("forca", 0)))
+
+
+_PREFIXO_PARTE = re.compile(r"^PARTE [12](/2)? · [^·]*· ")
+AVISO_PARTE_FORA = "A outra parte desta história não está entre os vídeos para postar: poste as duas ou nenhuma."
+AVISO_PARTE_ORDEM = "A Parte 2 está marcada para antes da Parte 1: troque os horários."
+
+
+def anunciar_partes(cortes: list) -> list:
+    """Cortes em par ("Parte 1/2"): o público precisa saber. Põe na descrição "PARTE 1 · A PARTE 2 SAI ÀS 21H ·" e
+    "PARTE 2 · A PARTE 1 ESTÁ NO PERFIL ·" (sem duplicar se já tiver), e avisa no corte quando uma parte ficou fora
+    dos vídeos para postar ou a Parte 2 vem antes da Parte 1. Refeito a cada agendamento (e na edição da tela)."""
+    ativos = [c for c in cortes if c.get("aprovado", True)]
+    for c in cortes:
+        avisos = [a for a in c.get("avisos") or [] if a not in (AVISO_PARTE_FORA, AVISO_PARTE_ORDEM)]
+        desc = _PREFIXO_PARTE.sub("", str(c.get("descricao") or ""))
+        parte = c.get("parte") if isinstance(c.get("parte"), dict) else None
+        if parte:
+            par = _par(c, cortes)
+            n = parte.get("n")
+            if par is None or (c in ativos) != (par in ativos):
+                avisos.append(AVISO_PARTE_FORA)
+            elif n == 2 and c.get("horario") and par.get("horario") and c["horario"] < par["horario"]:
+                avisos.append(AVISO_PARTE_ORDEM)
+            if c in ativos and par is not None and par in ativos:
+                if n == 1:
+                    h = (par.get("horario") or "").replace(":00", "H").replace(":", "H")
+                    desc = (f"PARTE 1 · A PARTE 2 SAI ÀS {h} · " if h else "PARTE 1 · A PARTE 2 SAI HOJE · ") + desc
+                elif n == 2:
+                    desc = "PARTE 2 · A PARTE 1 ESTÁ NO PERFIL · " + desc
+        c["descricao"] = desc
+        if avisos:
+            c["avisos"] = avisos
+        else:
+            c.pop("avisos", None)
+    return cortes

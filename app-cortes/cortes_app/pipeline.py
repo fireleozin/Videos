@@ -186,6 +186,8 @@ def cfg_do_lote(dados: dict) -> dict:
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
+    # cenas encenadas (novelinhas com conhecidos): nome dito não é bipado; dado pessoal (endereço etc.) continua
+    cfg["cenas_encenadas"] = bool(op.get("cenas_encenadas"))
     # a transcrição que ESTE lote usou (nunca troca, nem se a lista de hotwords do canal mudar depois)
     cfg["transcricao_chaves"] = {v["caminho"]: v["transcricao_chave"] for v in dados.get("videos") or []
                                  if v.get("caminho") and v.get("transcricao_chave")}
@@ -200,6 +202,13 @@ def cfg_do_lote(dados: dict) -> dict:
     if trocas:
         cfg["censura"] = {**trocas, **(cfg.get("censura") or {})}
     cfg["canal_atual"] = dados.get("canal") or cfg.get("canal_padrao") or "danilo"   # selo da série, estilo por canal
+    # selo da série: dia da GRAVAÇÃO do lote e o texto congelado no 1º render (ver serie_do_lote)
+    data = dados.get("dia") or dados.get("data_gravacao")
+    if isinstance(data, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+        cfg["data_gravacao"] = data
+    sel_lote = dados.get("selo_serie")
+    if isinstance(sel_lote, dict) and isinstance(sel_lote.get("texto"), str):
+        cfg["selo_serie_lote"] = sel_lote["texto"]
     return cfg
 
 
@@ -679,6 +688,71 @@ def analisar(lote: str) -> None:
         _analisar_edicao(lote, dados, videos, cfg, regras)
     else:
         _analisar_cortes(lote, dados, videos, cfg, regras)
+    try:     # a revisão já pergunta o faturamento do dia gravado, se a série estiver ligada e ele faltar
+        serie_do_lote(lote, congelar=False)
+    except Exception as e:  # noqa: BLE001
+        log(lote, f"Série do canal: não deu para conferir o faturamento do dia ({e})")
+
+
+def data_gravacao(lote: str, dados: dict) -> str:
+    """Dia em que o lote foi GRAVADO (AAAA-MM-DD): o "dia" do lote, se houver; senão a data da 1ª imagem dos vídeos
+    (creation_time, a mais antiga); senão o dia em que o lote foi criado. Gravado no lote.json (data_gravacao)."""
+    for k in ("dia", "data_gravacao"):
+        v = dados.get(k)
+        if isinstance(v, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            return v
+    datas = []
+    for v in (dados.get("videos") or [])[:6]:
+        h = hora_gravacao(str(v.get("caminho") or "")) if v.get("caminho") else None
+        if h:
+            datas.append(h[:10])
+    data = min(datas) if datas else time.strftime("%Y-%m-%d", time.localtime(dados.get("criado") or time.time()))
+    atual = ler(lote, "lote.json") or dados        # (gravar_lote já usa a trava do lote.json)
+    atual["data_gravacao"] = data
+    gravar_lote(lote, atual)
+    dados["data_gravacao"] = data
+    return data
+
+
+def serie_do_lote(lote: str, congelar: bool = True, cfg: dict | None = None) -> str | None:
+    """Selo da série deste lote ("DIA 12 · META 30K: R$ 8.400"), CONGELADO por lote: calculado pelo dia da gravação
+    (N e acumulado daquele dia, com os dias{} anotados) e gravado no lote.json (selo_serie = {texto, data,
+    fixado_em}) no 1º render. Gerar de novo depois da meia-noite, mais tarde ou com o acumulado já maior não muda o
+    vídeo já postado; a pessoa troca pela tela (apagar/editar selo_serie). Só congela quando o faturamento do dia
+    gravado já está anotado (ou a série não anota dia a dia). Também mantém serie_faturamento_pendente =
+    {data, canal, pergunta} quando a série está ligada e falta o valor do dia gravado (a revisão pergunta "Quanto o
+    Danilo fez em 13/12?"); None quando não falta. Devolve o texto em uso (None = série desligada)."""
+    from . import renderizar as rend
+    dados = ler(lote, "lote.json")
+    cfg = cfg or cfg_do_lote(dados)
+    canal = dados.get("canal") or cfg.get("canal_padrao") or "danilo"
+    sel = config.selo_serie(cfg, canal)
+    pendente = None
+    texto = None
+    if sel.get("ligado"):
+        data = data_gravacao(lote, dados)
+        no_dia = rend.serie_no_dia(sel, data)
+        controla_dias = str(sel.get("tipo") or "dia") == "dia" or isinstance(sel.get("dias"), dict)
+        if controla_dias and not no_dia.get("faturamento_do_dia"):
+            nome = next((str(c.get("nome") or "") for c in cfg.get("canais") or []
+                         if isinstance(c, dict) and c.get("id") == canal), "") or canal
+            nome = nome.split(" (")[0].strip() or canal
+            pendente = {"data": data, "canal": canal,
+                        "pergunta": f"Quanto o {nome} fez em {data[8:10]}/{data[5:7]}?"}
+        fixo = dados.get("selo_serie")
+        if isinstance(fixo, dict) and isinstance(fixo.get("texto"), str):
+            texto = fixo["texto"]
+        else:
+            texto = rend.texto_serie(dict(cfg, data_gravacao=data), canal, data)
+            if congelar and texto and not pendente:
+                atual = ler(lote, "lote.json")
+                atual["selo_serie"] = {"texto": texto, "data": data, "fixado_em": int(time.time())}
+                gravar_lote(lote, atual)
+    atual = ler(lote, "lote.json")
+    if atual.get("serie_faturamento_pendente") != pendente:
+        atual["serie_faturamento_pendente"] = pendente
+        gravar_lote(lote, atual)
+    return texto
 
 
 def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):
@@ -995,6 +1069,10 @@ def recalcular(lote: str, plano: dict) -> dict:
         except Exception as e:  # noqa: BLE001
             log(lote, f"Não deu para atualizar o que ocultar: {e}")
     if plano.get("modo") != "edicao":
+        try:                        # par "Parte 1/2" revalidado na edição (fora da fila, ordem trocada)
+            selecionar.anunciar_partes(plano.get("cortes", []))
+        except Exception:  # noqa: BLE001
+            pass
         registrar_decisoes(lote, plano, "revisao", dados)
     return plano
 
@@ -1127,6 +1205,14 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     dados = ler(lote, "lote.json")
     cfg = cfg_do_lote(dados)
     plano = ler(lote, "plano.json")
+    try:     # selo da série congelado por lote (dia da gravação; o mesmo em todo render deste lote)
+        texto_serie = serie_do_lote(lote, congelar=True, cfg=cfg)
+        dados = ler(lote, "lote.json")
+        cfg["data_gravacao"] = dados.get("dia") or dados.get("data_gravacao") or cfg.get("data_gravacao")
+        if texto_serie is not None:
+            cfg["selo_serie_lote"] = texto_serie
+    except Exception as e:  # noqa: BLE001  (o selo é extra: o render segue com o cálculo do dia da gravação)
+        log(lote, f"Série do canal: selo não congelado ({e})")
     videos = {v["id"]: v["caminho"] for v in dados["videos"]}
     trs = {v["id"]: transcrever.transcrever(v["caminho"], cfg) for v in dados["videos"]}
     prontos = pasta(lote) / "prontos"

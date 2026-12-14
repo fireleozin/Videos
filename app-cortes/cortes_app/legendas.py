@@ -818,7 +818,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
               fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None,
               outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None,
               selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
-              evitar: list | None = None, emojis_legenda: list | None = None) -> list:
+              evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "") -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -927,6 +927,13 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ev += ev_g
             ocupado.append((y0, y1, 0.0, dur_tit))
             tit_ate = dur_tit
+
+    # "PARTE 1" / "PARTE 2" (história em 2 partes): nos primeiros ~2,5 s, logo abaixo do gancho, fora dos olhos
+    if selo_parte:
+        try:
+            ev += _selo_parte(selo_parte, tit_ate, W, H, fim_legendas, ocupado, rostos_tempo or [])
+        except Exception:      # enfeite nunca derruba o vídeo
+            pass
 
     # selos (horário e série): decididos antes dos comentários/pop-ups, que desviam da faixa deles
     inicios_outros = [float(p["t"]) for p in popups or [] if isinstance(p, dict) and _num_ok(p.get("t"))]
@@ -1196,6 +1203,37 @@ def _pilula(t0: float, t1: float, texto: str, W: int, H: int, x: float, y: float
             f"\\bord0\\shad0{fad}\\p1}}{_ret_arredondado(0, 0, bw, alt, SELO_RAIO)}",
             f"Dialogue: 11,{T},Pop,,0,0,0,,{{\\an4\\pos({x0 + pad_x:.0f},{y:.0f})\\fn{FONTE_BOLD}\\b1\\fs{tam}"
             f"\\c&HFFFFFF&\\bord0\\shad0{fad}}}{_esc(texto)}"]
+
+
+SELO_PARTE_INI, SELO_PARTE_FIM = 0.2, 2.7
+
+
+def _selo_parte(texto: str, tit_ate: float, W: int, H: int, fim: float, ocupado: list, rostos_tempo: list) -> list:
+    """Selo "PARTE 1" da história em 2 partes: a mesma pílula do selo de horário (46 px), de 0,2 a 2,7 s. O gancho está
+    na tela nesse tempo: o selo fica logo ABAIXO da caixa dele (nunca por cima), à esquerda; se ali cobrir os olhos de
+    alguém, vai para a direita. Sem gancho: na altura do selo de horário (y=270). Registra a faixa no ocupado."""
+    texto = texto_tela(texto)[:20].strip()
+    t0, t1 = SELO_PARTE_INI, min(SELO_PARTE_FIM, fim)
+    if not texto or t1 - t0 < 0.8:
+        return []
+    vertical = H > W
+    tam = SELO_TAM if vertical else 34
+    alt = 1.5 * tam
+    f = _fonte_pil(tam, "Inter-Bold.otf")
+    bw = _largura(f, texto) + 1.2 * tam
+    y = SELO_Y if vertical else 70
+    caixas_tit = [b for a, b, ta, tb in ocupado if ta <= 0.0 and tit_ate > 0 and abs(tb - tit_ate) < 1e-6]
+    if caixas_tit:
+        y = max(y, max(caixas_tit) + 24 + alt / 2)
+    zonas = [z for t, lst in rostos_tempo if t0 - 0.2 <= t <= t1 + 0.2 for z in zonas_rosto(lst, W, H)]
+    margem = SELO_X if vertical else 40
+
+    def cobre(x0):
+        return sum(max(0.0, min(x0 + bw, zx1) - max(x0, zx0)) * max(0.0, min(y + alt / 2, zy1) - max(y - alt / 2, zy0))
+                   for zx0, zx1, zy0, zy1 in zonas)
+    x0 = min((margem, W - margem - bw), key=cobre)       # min() fica com a esquerda no empate
+    ocupado.append((y - alt / 2, y + alt / 2, t0, t1))
+    return _pilula(t0, t1, texto, W, H, x0, y, tam, False)
 
 
 def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, ocupado: list,

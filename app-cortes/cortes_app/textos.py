@@ -83,8 +83,12 @@ def _brl(v: float) -> str:
     return f"R$ {int(v + 1e-9):,}".replace(",", ".")           # R$ 1.008,69 → "R$ 1.008" (nunca arredonda para cima)
 
 
-LUGARES = ["Sorocaba", "Campinas", "São Paulo", "Congonhas", "Guarulhos", "Santos", "Jundiaí", "Itaim", "Ipiranga",
-           "Taboão", "Paulicéia", "Osasco", "Barueri", "Moema", "Pinheiros", "Liberdade", "Paraíso", "aeroporto"]
+# Lista GENÉRICA (o repositório é público: nada de bairro ou cidade de quem usa o app). Os lugares do canal entram por
+# `LUGARES_CANAL`, que a seleção preenche a cada lote com as palavras do canal (hotwords) que forem nome de lugar.
+LUGARES = ["São Paulo", "Rio de Janeiro", "Belo Horizonte", "Brasília", "Curitiba", "Porto Alegre", "Salvador",
+           "Recife", "Fortaleza", "Goiânia", "Manaus", "Belém", "Florianópolis", "Campinas", "Santos", "Guarulhos",
+           "aeroporto", "rodoviária", "shopping", "praia", "interior"]
+LUGARES_CANAL: list = []
 
 
 def slots(texto: str) -> dict:
@@ -114,7 +118,7 @@ def slots(texto: str) -> dict:
     s["horas"] = int(h[-1]) if h else None
     mi = re.search(r"(\d+) minutos", t, re.I)
     s["minutos"] = int(mi.group(1)) if mi else None
-    s["lugar"] = next((l for l in LUGARES if re.search(rf"\b{l}\b", t)), None)
+    s["lugar"] = next((l for l in list(LUGARES_CANAL) + LUGARES if re.search(rf"\b{re.escape(l)}\b", t)), None)
     s["categoria"] = next((c for c in ("Black", "Comfort", "X") if re.search(rf"\b{c}\b", t)), None)
     return s
 

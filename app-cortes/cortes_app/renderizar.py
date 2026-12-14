@@ -1177,15 +1177,50 @@ def _fmt_curto(v) -> str:
     return _fmt_num(n)
 
 
-def texto_serie(cfg: dict, canal: str | None = None) -> str:
+def serie_no_dia(sel: dict, data: str | None) -> dict:
+    """A série como estava NO DIA DA GRAVAÇÃO (data = AAAA-MM-DD), não no dia do render: N contado do "comeco" até a
+    data (tipo "dia"; dia 1 = começo) e acumulado = o que já havia antes dos dias anotados + os dias anotados até a
+    data (dias = {AAAA-MM-DD: valor}). Devolve uma cópia de sel com n/acumulado ajustados e
+    "faturamento_do_dia": True/False (a data tem valor anotado?). Sem data válida: sel como está."""
+    import datetime as _dt
+    out = dict(sel)
+    if not data or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(data)):
+        return out
+    try:
+        dia = _dt.date.fromisoformat(str(data))
+    except ValueError:
+        return out
+    if str(sel.get("tipo") or "dia") == "dia" and re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(sel.get("comeco") or "")):
+        try:
+            out["n"] = max(1, (dia - _dt.date.fromisoformat(str(sel["comeco"]))).days + 1)
+        except ValueError:
+            pass
+    dias = sel.get("dias") if isinstance(sel.get("dias"), dict) else {}
+    if dias:
+        def num(v):
+            try:
+                x = float(v)
+                return x if math.isfinite(x) else 0.0
+            except (TypeError, ValueError):
+                return 0.0
+        total_dias = sum(num(v) for v in dias.values())
+        base = num(sel.get("acumulado")) - total_dias            # o que já havia antes de anotar dia a dia
+        out["acumulado"] = round(base + sum(num(v) for d, v in dias.items() if str(d) <= str(data)), 2)
+    out["faturamento_do_dia"] = str(data) in dias
+    return out
+
+
+def texto_serie(cfg: dict, canal: str | None = None, data: str | None = None) -> str:
     """Texto do selo da série do canal (vazio se desligado). Marcadores: {n}, {acumulado}, {total}, {total_curto},
-    {falta}. Marcador desconhecido fica como está (nunca quebra o render)."""
+    {falta}, {pct}. Marcador desconhecido fica como está (nunca quebra o render). data: dia da GRAVAÇÃO do lote
+    (AAAA-MM-DD): N e acumulado daquele dia (serie_no_dia), não de hoje."""
     try:
         sel = config.selo_serie(cfg, canal)
     except Exception:  # noqa: BLE001
         return ""
     if not sel.get("ligado"):
         return ""
+    sel = serie_no_dia(sel, data or cfg.get("data_gravacao"))
     try:
         falta = max(float(sel.get("valor_total") or 0) - float(sel.get("acumulado") or 0), 0)
     except (TypeError, ValueError):
@@ -1200,6 +1235,30 @@ def texto_serie(cfg: dict, canal: str | None = None) -> str:
         valores["pct"] = ""
     texto = re.sub(r"\{(\w+)\}", lambda m: valores.get(m.group(1), m.group(0)), str(sel.get("texto") or ""))
     return legendas.texto_tela(texto)[:40].strip()
+
+
+def _serie_do_lote(cfg: dict, corte: dict) -> str:
+    """Selo da série deste corte. Congelado por lote: a pipeline grava o texto no lote no 1º render e passa em
+    cfg["selo_serie_lote"] (gerar de novo, depois da meia-noite ou com o acumulado já maior, não muda um vídeo já
+    postado). Sem ele, calcula pelo dia da gravação (cfg["data_gravacao"])."""
+    try:
+        if not config.selo_serie(cfg, corte.get("canal"))["ligado"]:      # a pessoa desligou a série: sem selo
+            return ""
+    except Exception:  # noqa: BLE001
+        return ""
+    if isinstance(cfg.get("selo_serie_lote"), str):
+        return legendas.texto_tela(cfg["selo_serie_lote"])[:40].strip()
+    return texto_serie(cfg, corte.get("canal"), cfg.get("data_gravacao"))
+
+
+def _texto_parte(corte: dict) -> str:
+    """ "PARTE 1" / "PARTE 2" para corte com parte = {n, de} (história em 2 partes), ou ""."""
+    pt = corte.get("parte")
+    try:
+        n, de = int(pt.get("n")), int(pt.get("de"))
+    except (AttributeError, TypeError, ValueError):
+        return ""
+    return f"PARTE {n}" if 1 <= n <= de and de >= 2 else ""
 
 
 # selo de horário do arco do dia: 46 px no vertical (crítico editorial: 44 a 48 px; o padrão da legenda era 40)
@@ -1731,7 +1790,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 corte[k] = c_uso[k]
         rel = corte.get("relatorio_render")
         if isinstance(rel, dict):
-            rel["avisos"] = avisos
+            rel["avisos"] = list(rel.get("avisos") or []) + avisos
             rel["refeito"] = list(dict.fromkeys(rotulos))
             rel["segundos"] = round(time.monotonic() - t0, 1)      # as passadas descartadas contam
             rel["linha"] = _linha_relatorio(rel) + f" (refeito {', '.join(rel['refeito'])})"
@@ -2436,7 +2495,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        outras_vozes=outras_final, rostos_tempo=_rostos_no_tempo(info_trechos, ow, oh),
                                        planos=_inicios_planos(info_trechos), comentarios=comentarios,
                                        selos=_selos_do_corte(corte, info_trechos, desloc_cold),
-                                       selo_serie=texto_serie(cfg, corte.get("canal")) if formato == "vertical" else "",
+                                       selo_serie=_serie_do_lote(cfg, corte) if formato == "vertical" else "",
+                                       selo_parte=_texto_parte(corte) if formato == "vertical" else "",
                                        duvidosas=duvidosas,
                                        evitar=[meme_t] if meme_t is not None else [],
                                        emojis_legenda=emojis_leg) or []
@@ -2582,6 +2642,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                  "segundos": round(time.monotonic() - t_comeco, 1), "etapas": etapas,
                  "lufs": volume.get("lufs"), "pico_dbtp": volume.get("pico"), "volume_corrigido": volume.get("corrigido")}
     relatorio["linha"] = _linha_relatorio(relatorio)
+    relatorio["avisos"] = []
+    if previa and corte.get("desfocar"):
+        relatorio["aviso_previa"] = "A prévia sai sem o desfoque; o vídeo final sai com desfoque"
+        relatorio["avisos"].append(relatorio["aviso_previa"])
     corte["relatorio_render"] = relatorio
     _aviso(f"Corte {corte.get('id', '')}: {relatorio['linha']} | encoder={relatorio['encoder']} "
            f"queda={queda or '-'} etapas={etapas} lufs={volume.get('lufs')} pico={volume.get('pico')}")
