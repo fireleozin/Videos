@@ -52,6 +52,10 @@ pergunta e só instala no C: com confirmação.)
   (clipes, imagens e sons) pronta para usar. Os arquivos são baixados no PC dela (D:), nunca guardados no GitHub, que é
   público; o app só traz a lista de links e as etiquetas (risada, choque, vergonha…).
 - Identidade do canal (nome, @, foto) ainda vai ser definida pelo Danilo; até lá o app usa a marca provisória.
+- **Música do YouTube e efeitos prontos (decisão de 14/12):** a usuária aceita o risco de strike e quer buscar/baixar
+  música do YouTube dentro do app, música no ritmo da batida, importar packs de motion/transições, editor de efeitos
+  com linha do tempo e memes/comentários automáticos. Fazer, avisando o risco na tela (o canal é do Danilo). Packs:
+  o app importa arquivos que ela tiver; nunca baixar nem indicar material pirata; arquivos nunca vão para o GitHub.
 
 ## Estratégia de conteúdo do Danilo (passada por ele em 13/12) — vale SÓ para o canal "danilo"
 - Canais dele: YouTube https://youtube.com/@danillo_pereira e Instagram @danill00 (antes era canal de carro; está
