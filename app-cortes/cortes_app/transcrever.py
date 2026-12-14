@@ -3,6 +3,11 @@
 Cache: dados/cache/<chave>.json, chave = sha1(nome|tamanho|mtime|modelo|versão)[:16]. Quando a versão da
 transcrição muda (ex.: VAD mais sensível), os vídeos JÁ transcritos continuam usando a transcrição antiga: é ela
 que o Claude analisou e que o lote usa para os tempos dos cortes. A versão nova vale só para vídeos novos.
+
+Hotwords (1.4.0): cada canal pode ter uma lista CURTA de palavras que o Whisper costuma errar (config "hotwords",
+{canal: "Comfort, Black, ..."}). Elas só valem em transcrições NOVAS, e a transcrição feita com elas fica numa chave
+própria (versão + "|hw:" + hash da lista): um vídeo já transcrito nunca muda, e a lista de um canal nunca vaza para
+outro (o canal B não lê a transcrição feita com as hotwords do canal A, nem o contrário).
 """
 import hashlib
 import inspect
@@ -41,12 +46,63 @@ _TALVEZ_INVENTADAS = {
 }
 
 
-def _chave_cache(caminho: str, modelo: str, versao: str = VERSAO) -> str:
+def _chave_cache(caminho: str, modelo: str, versao: str = VERSAO, hw: str = "") -> str:
     st = os.stat(caminho)
     base = f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|{modelo}"
     if versao:
         base += f"|{versao}"
+    if hw:                                  # transcrição feita com as hotwords de um canal: chave própria
+        base += f"|hw:{hw}"
     return hashlib.sha1(base.encode()).hexdigest()[:16]
+
+
+HOTWORDS_MAX = 20            # palavras; lista longa piora a transcrição (o Whisper passa a "ouvir" as palavras)
+HOTWORDS_MAX_CHARS = 160
+
+
+def hotwords(cfg: dict) -> str:
+    """Lista curta de hotwords DO CANAL do lote (cfg["canal"]), já limpa: "Comfort, Black, X". Vazio sem canal
+    ou sem lista. Aceita texto separado por vírgula/linha ou lista."""
+    canal = cfg.get("canal")
+    if not canal:
+        return ""
+    bruto = (cfg.get("hotwords") or {}).get(canal, "") if isinstance(cfg.get("hotwords"), dict) else ""
+    itens = bruto if isinstance(bruto, list) else re.split(r"[,;\n]+", str(bruto or ""))
+    out, vistos, total = [], set(), 0
+    for it in itens:
+        w = " ".join(str(it).split())[:30]
+        if not w or w.lower() in vistos:
+            continue
+        if len(out) >= HOTWORDS_MAX or total + len(w) + 2 > HOTWORDS_MAX_CHARS:
+            break
+        vistos.add(w.lower())
+        out.append(w)
+        total += len(w) + 2
+    return ", ".join(out)
+
+
+def _hash_hotwords(hw: str) -> str:
+    return hashlib.sha1(hw.lower().encode("utf-8")).hexdigest()[:10] if hw else ""
+
+
+def _indice(caminho: str, modelo: str) -> Path:
+    """Índice das variantes com hotwords deste arquivo (para quem pede a transcrição sem saber o canal)."""
+    return config.CACHE / f"{_chave_cache(caminho, modelo, 'indice-hw')}.idx.json"
+
+
+def _registrar_variante(caminho: str, modelo: str, chave: str) -> None:
+    arq = _indice(caminho, modelo)
+    try:
+        atuais = json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else []
+        if not isinstance(atuais, list):
+            atuais = []
+    except (OSError, ValueError):
+        atuais = []
+    if chave not in atuais:
+        try:
+            config.gravar_atomico(arq, json.dumps(atuais + [chave]))
+        except OSError:
+            pass
 
 
 def _ler_cache(arq: Path) -> dict | None:
@@ -61,12 +117,28 @@ def _ler_cache(arq: Path) -> dict | None:
 
 
 def em_cache(caminho: str, cfg: dict) -> dict | None:
-    """Transcrição já feita deste vídeo (versão atual ou, se não houver, a mais nova das antigas)."""
+    """Transcrição já feita deste vídeo. Ordem: a feita com as hotwords DESTE canal; a versão atual sem hotwords; as
+    versões antigas. Quem pede sem dizer o canal (cfg sem "canal") aceita também uma variante com hotwords de
+    qualquer canal (é a do lote que transcreveu o vídeo)."""
     nome = cfg.get("whisper_modelo", "large-v3-turbo")
+    hw = _hash_hotwords(hotwords(cfg))
+    if hw:
+        d = _ler_cache(config.CACHE / f"{_chave_cache(caminho, nome, VERSAO, hw)}.json")
+        if d is not None:
+            return d
     for versao in (VERSAO,) + VERSOES_ANTIGAS:
         d = _ler_cache(config.CACHE / f"{_chave_cache(caminho, nome, versao)}.json")
         if d is not None:
             return d
+    if "canal" not in cfg:
+        try:
+            variantes = json.loads(_indice(caminho, nome).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            variantes = []
+        for chave in reversed(variantes if isinstance(variantes, list) else []):
+            d = _ler_cache(config.CACHE / f"{chave}.json")
+            if d is not None:
+                return d
     return None
 
 
@@ -460,19 +532,30 @@ def _energia_segmento(db, ini: float, fim: float) -> float | None:
 SILENCIO_ALUCINACAO: float | None = None
 
 
-def _opcoes_extra(modelo) -> dict:
+def _opcoes_extra(modelo, hw: str = "") -> dict:
     """Opções que dependem da versão instalada do faster-whisper (se não tiver, segue sem)."""
-    if not SILENCIO_ALUCINACAO:
-        return {}
     try:
         params = inspect.signature(modelo.transcribe).parameters
     except (TypeError, ValueError):
         return {}
-    return ({"hallucination_silence_threshold": float(SILENCIO_ALUCINACAO)}
-            if "hallucination_silence_threshold" in params else {})
+    out = {}
+    if SILENCIO_ALUCINACAO and "hallucination_silence_threshold" in params:
+        out["hallucination_silence_threshold"] = float(SILENCIO_ALUCINACAO)
+    if hw and "hotwords" in params:          # faster-whisper >= 1.0
+        out["hotwords"] = hw
+    return out
 
 
-def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> dict:
+def suporta_hotwords() -> bool:
+    """A versão instalada do faster-whisper aceita hotwords? (sem carregar o modelo)"""
+    try:
+        from faster_whisper import WhisperModel
+        return "hotwords" in inspect.signature(WhisperModel.transcribe).parameters
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: str = "") -> dict:
     inf = midia.info(caminho)
     if not inf.tem_audio:
         return {"duracao": inf.duracao, "segmentos": [], "palavras": []}
@@ -483,7 +566,7 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> di
         condition_on_previous_text=False, initial_prompt=PROMPT_COLOQUIAL,
         # mais sensível que o padrão (0,5): senão a voz baixa de quem está no banco de trás (passageiro) some
         vad_parameters=dict(threshold=0.3, min_silence_duration_ms=800, speech_pad_ms=400),
-        **_opcoes_extra(modelo))
+        **_opcoes_extra(modelo, hw))
     try:
         db, _fundo = _energias(audio)
     except Exception:  # noqa: BLE001
@@ -502,7 +585,10 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None) -> di
         segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})
         for w in ws:
             palavras.append([round(float(w.start), 2), round(float(w.end), 2), w.word.strip(), round(float(w.probability), 2)])
-    return {"duracao": inf.duracao, "segmentos": segmentos, "palavras": palavras}
+    res = {"duracao": inf.duracao, "segmentos": segmentos, "palavras": palavras}
+    if hw:
+        res["hotwords"] = hw
+    return res
 
 
 def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
@@ -511,7 +597,8 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
     d = em_cache(caminho, cfg)
     if d is not None:
         return d
-    chave = _chave_cache(caminho, nome)
+    hw = hotwords(cfg) if suporta_hotwords() else ""
+    chave = _chave_cache(caminho, nome, VERSAO, _hash_hotwords(hw))
     arq_cache = config.CACHE / f"{chave}.json"
     config.CACHE.mkdir(parents=True, exist_ok=True)
     with _trava_local(chave):                          # threads do mesmo processo: esperam sem ficar consultando
@@ -520,9 +607,11 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
             return valor
         trava = valor
         try:
-            res = _transcrever_agora(caminho, cfg, nome, progresso)
+            res = _transcrever_agora(caminho, cfg, nome, progresso, hw)
             try:
                 config.gravar_atomico(arq_cache, json.dumps(res, ensure_ascii=False))
+                if hw:
+                    _registrar_variante(caminho, nome, chave)
             except OSError:
                 # arquivo preso / disco cheio: a transcrição feita vale para este pedido (o lote segue);
                 # só não fica guardada, e o próximo pedido transcreve de novo

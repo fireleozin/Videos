@@ -1,14 +1,32 @@
 """Textos sem IA: gancho (≤ 42 caracteres, sem reticências), ganchos alternativos, descrição do post, hashtags,
-nomes de capítulo e emojis de reação — tudo por moldes ("frames") típicos do vlog de motorista de aplicativo.
+nomes de capítulo e emojis de reação — por moldes ("frames").
+
+Os moldes valem para QUALQUER canal (vlog em PT-BR: meta, resultado do dia, desabafo, pergunta ao público, lugar,
+erro). Os que só fazem sentido para um tema (ex.: "motorista": corrida, dinâmico, categoria do app, abastecer) só
+entram quando o tema do canal/lote está ativo (`tema`), nunca num canal genérico.
 
 Como funciona: (1) extrai "slots" do trecho (valor em R$, km, horas, minutos, lugar, KM médio, categoria);
-(2) detecta o tipo de história (corrida boa, fechamento, dinâmico parado/subindo, desabafo, lugar, meta,
-pergunta ao público...); (3) preenche moldes escritos à mão em PT-BR natural; (4) se nenhum molde casar, usa a
-frase mais forte do próprio trecho, limpa de vícios ("mano", "rapaziada", "tá ligado").
+(2) detecta o tipo de história; (3) preenche moldes escritos à mão em PT-BR natural; (4) se nenhum molde casar,
+usa a frase mais forte do próprio trecho, limpa de vícios ("mano", "rapaziada", "tá ligado").
 """
 import re
 
 LIMITE = 42
+
+
+def fim_de_frase(palavra) -> bool:
+    """A palavra fecha a frase? "." "!" "?" fecham; reticências ("..." ou "…") NÃO: são fala que ficou no ar
+    ("Cento e...")."""
+    t = str(palavra or "").rstrip().rstrip("\"'»”)")
+    if t.endswith(("...", "…")):
+        return False
+    return t.endswith((".", "!", "?"))
+
+
+# frames que só existem com o tema "motorista" (no canal genérico não entram)
+FRAMES_TEMA = {"motorista": {"corrida_valor", "dinamico_parado", "dinamico_sobe", "categoria", "km_dia", "abastecer",
+                             "passageiro_dinheiro"}}
+FRAMES_DE_TEMA = set().union(*FRAMES_TEMA.values())
 
 # ------------------------------------------------------------------ números falados ("mil e oito", "trezentos")
 UNID = {"zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "três": 3, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6,
@@ -109,9 +127,31 @@ def _perto(t, p1, p2, dist=70):
     return False
 
 
-def frame(texto: str, s: dict) -> str:
+def frame(texto: str, s: dict, tema: str | None = "motorista") -> str:
+    """Tipo de história do trecho. Frames de tema (FRAMES_TEMA) só valem com aquele tema ativo."""
+    f = _frame(texto, s, tema)
+    if f in FRAMES_DE_TEMA and f not in FRAMES_TEMA.get(tema or "", set()):
+        return ""
+    return f
+
+
+def _frame(texto: str, s: dict, tema: str | None) -> str:
     t = texto
     v = s["valores"]
+    if tema != "motorista":          # canal genérico: frames genéricos (sem corrida/dinâmico/categoria do app)
+        if _tem(t, r"chut(a|e) a[íi]", r"qual (que )?é o chute", r"quanto (será que|vocês acham que) eu (ganhei|fatur)"):
+            return "publico_faturamento"
+        if _tem(t, r"fechamento", r"faturamento", r"\bfaturei\b", r"resultado do dia") and v:
+            return "fechamento"
+        if _tem(t, r"n[ãa]o é f[áa]cil", r"\bquebrado\b", r"cansa[çc]o") and (s["horas"] or v):
+            return "desabafo"
+        if _tem(t, r"vim parar", r"olha onde eu") and (s["lugar"] or s["km"]):
+            return "lugar"
+        if _tem(t, r"\bmeta\b"):
+            return "meta"
+        if _tem(t, r"\berrei\b"):
+            return "erro"
+        return ""
     if _tem(t, r"chut(a|e) a[íi]", r"qual (que )?é o chute", r"quanto será que eu fatur"):
         return "publico_faturamento"
     if _perto(t, r"veio uma (viagem|corrida)|tocou uma|peguei uma viagem", r"\d+ ?(e \w+ )?(reais|conto)", 120) and v:
@@ -145,7 +185,7 @@ def frame(texto: str, s: dict) -> str:
     return ""
 
 
-def _moldes(f: str, s: dict, texto: str) -> list:
+def _moldes(f: str, s: dict, texto: str, tema: str | None = "motorista") -> list:
     v = s["valores"]
     V = _brl(max(v)) if v else None
     KM = f"{int(s['km'])} km" if s["km"] else None
@@ -155,11 +195,12 @@ def _moldes(f: str, s: dict, texto: str) -> list:
                           f"{V} numa corrida só: aceitei na hora",
                           f"{KM} por {V}: valeu a pena?" if KM else None,
                           f"Corrida de {V} pra {LUG}" if LUG else None],
-        "fechamento": [f"Quanto eu faturei em {H} horas de Uber" if H else None,
+        "fechamento": [(f"Quanto eu faturei em {H} horas de Uber" if tema == "motorista" else
+                        f"Quanto eu ganhei em {H} horas" if tema else None) if H else None,
                        f"Fechamento do dia: {V} no app" if V else None,
                        f"Meu KM fechou em R$ {s['km_medio']}: é bom?" if s["km_medio"] else None,
                        f"{H} horas na rua: quanto eu ganhei?" if H else None,
-                       "Quanto ganha um motorista de app por dia"],
+                       "Quanto ganha um motorista de app por dia" if tema == "motorista" else "O resultado do dia"],
         "publico_faturamento": [f"Rodei {KM}: chuta quanto eu faturei" if KM else None,
                                 "Quanto você acha que eu faturei hoje?",
                                 f"{KM} rodados num dia. Quanto deu?" if KM else None],
@@ -172,10 +213,10 @@ def _moldes(f: str, s: dict, texto: str) -> list:
                           "Corrida curta pra pegar o dinâmico" if _tem(texto, r"corrid\w+ (ruim|pequena)") else None,
                           "Esperei e o dinâmico explodiu"],
         "desabafo": [f"{H} horas na rua não é fácil" if H else None,
-                     "O lado do Uber que ninguém mostra",
+                     "O lado do Uber que ninguém mostra" if tema == "motorista" else "O lado que ninguém mostra",
                      "No vídeo parece fácil. Na vida real não" if _tem(texto, r"parece") else None,
                      f"Rodei {KM} e o corpo sentiu" if KM else None],
-        "lugar": ["Olha onde a corrida me trouxe",
+        "lugar": ["Olha onde a corrida me trouxe" if tema == "motorista" else "Olha onde eu vim parar",
                   f"Vim parar em {LUG}, a {KM} de casa" if LUG and KM else None,
                   f"Fui parar em {LUG} com uma corrida" if LUG else None,
                   f"Uma corrida e eu tô a {KM} de casa" if KM else None],
@@ -185,7 +226,8 @@ def _moldes(f: str, s: dict, texto: str) -> list:
                  "Hoje eu vou dobrar a meta" if _tem(texto, r"dobr") else None,
                  "Será que eu bato a meta hoje?"],
         "km_dia": [f"Rodei {KM} em um dia só", f"{KM} num dia de Uber", "Rodamos com força hoje"],
-        "erro": ["Errei o caminho no meio da corrida", "Errei o caminho com passageiro"],
+        "erro": ["Errei o caminho no meio da corrida", "Errei o caminho com passageiro"] if tema == "motorista"
+        else ["Errei feio aqui", "Deu ruim: eu errei"],
         "passageiro_dinheiro": [(lambda m: f"Ele ganhava {m.group(1)} mil e foi pra {m.group(2)} mil" if m else None)(
                                     re.search(r"ganhava (\d+) mil.{0,40}?(\d+) mil", texto, re.I)),
                                 "O passageiro me contou a história dele"],
@@ -256,13 +298,23 @@ TAGS = {
 }
 
 
-def descricao(f: str, s: dict, humor: bool) -> str:
+DESC_GENERICO = {
+    "fechamento": "RESULTADO DO DIA: {H_TXT}{V_TXT}. VALEU A PENA OU NÃO?",
+    "publico_faturamento": "CHUTA AÍ NOS COMENTÁRIOS QUANTO DEU HOJE",
+    "desabafo": "{H_TXT}NA LUTA. NO VÍDEO PARECE FÁCIL, MAS NÃO É",
+    "lugar": "OLHA ONDE EU VIM PARAR{LUG_TXT}",
+    "meta": "A META DE HOJE TÁ DADA. SERÁ QUE EU CONSIGO?",
+    "erro": "ERREI FEIO KKKKK",
+}
+
+
+def descricao(f: str, s: dict, humor: bool, tema: str | None = "motorista") -> str:
     v = s["valores"]
     rep = {"V": _brl(max(v)) if v else "VALOR ALTO", "PRA": f" PRA {s['lugar'].upper()}" if s["lugar"] else "",
            "H_TXT": f"{s['horas']} HORAS " if s["horas"] else "", "V_TXT": f"E {_brl(max(v))} NO APP" if v else "",
            "KM_TXT": f"{int(s['km'])} KM" if s["km"] else "MUITOS KM",
            "LUG_TXT": f": {s['lugar'].upper()}" if s["lugar"] else ""}
-    d = DESC.get(f)
+    d = DESC.get(f) if tema == "motorista" else DESC_GENERICO.get(f)
     if not d:
         return ""
     d = re.sub(r"\{(\w+)\}", lambda m: rep[m.group(1)], d).replace("  ", " ").strip()
@@ -271,8 +323,10 @@ def descricao(f: str, s: dict, humor: bool) -> str:
     return d
 
 
-def hashtags(f: str, s: dict, base: str = "#motoristadeaplicativo #uber #99pop") -> str:
-    tags = base.split() + TAGS.get(f, "").split()
+def hashtags(f: str, s: dict, base: str = "", tema: str | None = "motorista") -> str:
+    """Hashtags: as do canal (config "hashtags") + as do tipo de história (só as do tema ativo)."""
+    extra = TAGS.get(f, "").split() if tema == "motorista" else []
+    tags = (base or "").split() + extra
     if s.get("lugar") and s["lugar"] != "aeroporto":
         tags.append("#" + re.sub(r"\W", "", s["lugar"].lower().replace("ã", "a").replace("é", "e")))
     vistos, out = set(), []
@@ -283,19 +337,19 @@ def hashtags(f: str, s: dict, base: str = "#motoristadeaplicativo #uber #99pop")
     return " ".join(out[:6])          # TikTok/Reels: 3-6 tags rendem mais que 15
 
 
-def gerar(c: dict, base_tags: str = "#motoristadeaplicativo #uber #99pop") -> dict:
+def gerar(c: dict, base_tags: str = "", tema: str | None = "motorista") -> dict:
     texto = c["texto"]
     s = slots(texto)
-    f = frame(texto, s)
-    opcoes = _moldes(f, s, texto) if f else []
+    f = frame(texto, s, tema)
+    opcoes = _moldes(f, s, texto, tema) if f else []
     fortes = _frase_forte(c)
     opcoes += [g for g in fortes if g not in opcoes]
     opcoes = opcoes or [limpar(texto)]
     humor = bool(c.get("risada", 0) >= 0.3 or c["lex"].get("humor"))
     return {"gancho": opcoes[0], "alternativos": opcoes[1:3], "extras": opcoes[3:6], "frame": f, "slots": s,
-            "descricao": descricao(f, s, humor) or (limpar(fortes[0] if fortes else texto, 90).upper()
-                                                    + (" KKKKK" if humor else "")),
-            "hashtags": hashtags(f, s, base_tags)}
+            "descricao": descricao(f, s, humor, tema) or (limpar(fortes[0] if fortes else texto, 90).upper()
+                                                          + (" KKKKK" if humor else "")),
+            "hashtags": hashtags(f, s, base_tags, tema)}
 
 
 # ------------------------------------------------------------------ capítulos do vídeo longo (YouTube)
@@ -306,14 +360,14 @@ CAP = {"corrida_valor": "Corrida de {V}{PRA}", "fechamento": "Fechamento do dia"
        "passageiro_dinheiro": "Papo com o passageiro"}
 
 
-def capitulo(texto: str, posicao: str = "") -> str:
+def capitulo(texto: str, posicao: str = "", tema: str | None = "motorista") -> str:
     """Nome de capítulo ≤ 32 caracteres. posicao: 'primeiro' | 'ultimo' | ''."""
     if re.search(r"bem[- ]vind|iniciando|come[çc]ando", texto, re.I) and posicao == "primeiro":
         return "Começando o dia"
     if re.search(r"deixa (seu|o) like|se inscreve|pr[óo]ximo v[íi]deo", texto, re.I):
         return "Encerramento"
     s = slots(texto)
-    f = frame(texto, s)
+    f = frame(texto, s, tema)
     if f in CAP:
         rep = {"V": _brl(max(s["valores"])) if s["valores"] else "", "PRA": f" pra {s['lugar']}" if s["lugar"] else "",
                "H": str(s["horas"] or ""), "LUG": s["lugar"] or "", "KM": f"{int(s['km'])} km" if s["km"] else ""}

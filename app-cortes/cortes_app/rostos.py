@@ -124,22 +124,20 @@ def amostrar(caminho: str, inicio: float, fim: float, inf: midia.InfoVideo, fps:
     alt = int(round(LARG_ANALISE * inf.altura / inf.largura / 2) * 2)
     out = Amostras()
     out.luma = []
-    trocas = []
-    try:
-        quadros = list(_quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt, midia.filtro_sdr(inf),
-                                trocas))
-        out.trocas = sorted(t for t in trocas if 0 < t < fim - inicio)
-    except Exception:  # noqa: BLE001  (a medição das trocas é um extra: sem ela, a leitura simples de antes)
-        quadros, out.trocas = None, None
-    if not quadros:
-        quadros = _quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt, midia.filtro_sdr(inf))
-        out.trocas = None
-    for k, (t, g) in enumerate(quadros):
-        out.luma.append((t, *_brilho(g)))
-        if k % 2:
-            continue
-        caixas = _detectar(g)
-        out.append((t, [((x + w / 2) / LARG_ANALISE, (y + h / 2) / alt, w / LARG_ANALISE) for (x, y, w, h) in caixas]))
+    pre = midia.filtro_sdr(inf)
+    for tentativa in (0, 1):
+        # 1ª leitura já mede as trocas de plano; se ela não entregar nada (FFmpeg sem scdet), a leitura simples
+        trocas = [] if tentativa == 0 else None
+        for k, (t, g) in enumerate(_quadros(caminho, inicio, fim - inicio, fps * 2, LARG_ANALISE, alt, pre, trocas)):
+            out.luma.append((t, *_brilho(g)))
+            if k % 2:
+                continue
+            caixas = _detectar(g)
+            out.append((t, [((x + w / 2) / LARG_ANALISE, (y + h / 2) / alt, w / LARG_ANALISE)
+                            for (x, y, w, h) in caixas]))
+        if out.luma or tentativa == 1:
+            out.trocas = sorted(x for x in trocas if 0 < x < fim - inicio) if trocas is not None else None
+            break
     return out
 
 
