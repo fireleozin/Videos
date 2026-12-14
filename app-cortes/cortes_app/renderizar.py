@@ -1213,7 +1213,7 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
             # para; o resto do vídeo anda para a frente). Só se a próxima palavra não começar colada nela.
             prox_w = next((float(w[0]) for w in ws if float(w[0]) >= te - 0.02), None)
             primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
-            if (b - te >= 2.5 and (prox_w is None or prox_w - te >= 0.15) and not (primeiro and te - a < 6.5)
+            if (b - te >= 3.5 and (prox_w is None or prox_w - te >= 0.15) and not (primeiro and te - a < 6.5)
                     and not (tipo == "dinheiro" and com_popup)):
                 cands.append((-efeitos.PRIORIDADE_MEME.get(tipo, 1), 1, k, te, {
                     "video": vid, "tipo": tipo, "g0": round(te + 0.05, 3), "gap": 0.0, "idx": k, "congela": True}))
@@ -1632,6 +1632,14 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             # o corte de pausas tira o silêncio depois da última fala: o respiro do final volta
             if fim_respiro is not None and ints and ints[-1][1] < fim_respiro <= ints[-1][1] + 1.5:
                 ints[-1] = (ints[-1][0], fim_respiro)
+            elif fim_respiro is None and i == len(trechos) - 1 and ints:
+                # sem respiro calculado (o trecho seguia 3 s ou mais depois da fala): o corte de pausas terminava
+                # 0,15 s depois da última palavra e o vídeo "acabava do nada". Fica um respiro de 0,6 s.
+                ws_fim = [w for w in palavras_vid if a <= float(w[0]) < b]
+                if ws_fim:
+                    fim_fala = pausas._fim_real(ws_fim[-1])
+                    if fim_fala - 0.5 <= ints[-1][1] < fim_fala + 0.45:
+                        ints[-1] = (ints[-1][0], min(b, max(ints[-1][1], fim_fala + 0.6)))
         # pausa de verdade para o meme automático: o silêncio que o corte de pausas tirou volta (nunca sobre fala)
         if plano_meme and plano_meme["video"] == vid and a <= plano_meme["g0"] < b and not plano_meme.get("usado"):
             g0 = plano_meme["g0"]
