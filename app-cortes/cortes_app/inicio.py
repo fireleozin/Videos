@@ -107,7 +107,17 @@ def _porta_ocupada() -> bool:
 
 def _mutex_unico() -> bool:
     """True se esta é a única instância abrindo agora (evita dois cliques seguidos abrirem dois apps)."""
-    if os.name != "nt":
+    if os.name != "nt":                   # fora do Windows (testes): uma trava de arquivo faz o papel do mutex
+        import fcntl
+        arq = APP / "dados" / "app.lock"
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(arq, os.O_RDWR | os.O_CREAT)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            os.close(fd)
+            return False
+        _mutex_unico.handle = fd
         return True
     import ctypes
     k = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -132,62 +142,32 @@ def _gravar_pid() -> None:
         pass
 
 
-def _familia_propria() -> set[int]:
-    """Este processo, os pais (no Windows o venv\\Scripts\\pythonw.exe é um lançador que abre o Python de
-    verdade como filho, com a mesma linha de comando) e os filhos. Nada disso é 'outro Estúdio'."""
-    eu = {os.getpid()}
+def _dono_atual() -> tuple[list[int], float] | None:
+    """O Estúdio que pegou a vaga por último (dados/app.pid é gravado logo depois de pegar o mutex), se ainda
+    está vivo: ([o Python dele, o lançador do venv se houver], idade em s). Instâncias novas que só estão esperando
+    a vez nunca gravam esse arquivo, então dois cliques seguidos não se confundem com um app travado."""
+    import json
     try:
         import psutil
-        p = psutil.Process()
-        eu.update(x.pid for x in p.parents())
-        eu.update(x.pid for x in p.children(recursive=True))
-    except Exception:
-        pass
-    return eu
-
-
-def _instancias_presas() -> tuple[list[list[int]], bool]:
-    """Os outros Estúdios abertos ('cortes_app.inicio' em python; nunca análises ou vídeos em segundo plano).
-    Lançador e filho do mesmo Estúdio contam como UMA instância. Devolve (instâncias com mais de 45 s de vida,
-    cada uma como [filho, ..., lançador]; se há alguma mais nova ainda abrindo)."""
-    try:
-        import psutil
-    except Exception:
-        return [], False
-    eu = _familia_propria()
-    cand: dict[int, "psutil.Process"] = {}
-    try:
-        for p in psutil.process_iter(["pid", "name", "cmdline"]):
-            if p.info["pid"] in eu:
-                continue
-            nome = (p.info.get("name") or "").lower()
-            if "python" in nome and "cortes_app.inicio" in " ".join(p.info.get("cmdline") or []):
-                cand[p.info["pid"]] = p
-    except Exception:
-        return [], False
-    grupos: dict[int, list[int]] = {}               # raiz (o de cima do par) -> [pids], filho primeiro
-    for pid, p in cand.items():
-        raiz = pid
-        try:
-            pai = p.ppid()
-            while pai in cand:                        # sobe até o lançador do mesmo Estúdio
-                raiz = pai
-                pai = cand[pai].ppid()
+        d = json.loads((APP / "dados" / "app.pid").read_text(encoding="utf-8"))
+        pid, criado = int(d.get("pid") or 0), float(d.get("criado") or 0)
+        if not pid or pid == os.getpid():
+            return None
+        p = psutil.Process(pid)
+        if criado and abs(p.create_time() - criado) > 2:           # o Windows reaproveitou o número
+            return None
+        if "cortes_app" not in " ".join(p.cmdline()) or p.status() == psutil.STATUS_ZOMBIE:
+            return None
+        grupo = [pid]
+        try:                                   # no Windows o venv\\Scripts\\pythonw.exe é um lançador (pai)
+            pai = p.parent()
+            if pai and "python" in pai.name().lower() and "cortes_app.inicio" in " ".join(pai.cmdline()):
+                grupo.append(pai.pid)
         except Exception:
             pass
-        grupos.setdefault(raiz, []).append(pid)
-    velhos, abrindo = [], False
-    for raiz, pids in grupos.items():
-        pids.sort(key=lambda x: x == raiz)            # o filho (Python de verdade) antes do lançador
-        try:
-            idade = time.time() - min(cand[x].create_time() for x in pids)
-        except Exception:
-            continue
-        if idade > 45:
-            velhos.append(pids)
-        else:
-            abrindo = True                            # dois cliques seguidos: o outro ainda está abrindo
-    return velhos, abrindo
+        return grupo, time.time() - p.create_time()
+    except Exception:
+        return None
 
 
 def _vivo(pid: int) -> bool:
@@ -221,9 +201,15 @@ def _fechar_presas(instancias: list[list[int]]) -> bool:
 
 def _soltar_mutex(nome: str = "handle") -> None:
     h = getattr(_mutex_unico, nome, None)
-    if h and os.name == "nt":
-        import ctypes
-        ctypes.WinDLL("kernel32").CloseHandle(h)
+    if h:
+        try:
+            if os.name == "nt":
+                import ctypes
+                ctypes.WinDLL("kernel32").CloseHandle(h)
+            else:
+                os.close(h)
+        except OSError:
+            pass
     setattr(_mutex_unico, nome, None)
 
 
@@ -238,48 +224,65 @@ def _so_eu_recupero() -> bool:
 
 
 def _ja_aberto() -> bool:
-    """Já existe um Estúdio. Traz a janela dele; se ele travou, oferece fechar e devolve False (abrir este)."""
+    """Já existe um Estúdio (ou um abrindo). Traz a janela dele e devolve True; ou consegue a vaga (o mutex) e
+    devolve False para este abrir. Se o dono da vaga travou, oferece fechar ele.
+    Quem espera NÃO segura o mutex: só tenta pegá-lo a cada volta. Assim dois cliques seguidos não ficam um
+    esperando o outro, e quem encerra o travado consegue abrir logo depois."""
+    import random
     from cortes_app.janela import abrir_janela
+    _soltar_mutex()
     inicio = time.time()
     falhas = 0
     recupero = None
-    while True:
-        if _saude(timeout=5 if falhas else 1.5):
-            abrir_janela(f"http://127.0.0.1:{PORTA}")
-            return True
-        falhas += 1
-        presas, abrindo = _instancias_presas()
-        if not presas and not abrindo and not _porta_ocupada():
-            return False                              # o anterior acabou de fechar: abre este normalmente
-        if abrindo and not presas:
-            if time.time() - inicio > 90:
-                aviso("O Estúdio de Cortes está demorando para abrir. Espere mais um pouco; se não abrir, "
-                      "reinicie o PC.")
+    try:
+        while True:
+            if _saude(timeout=5 if falhas else 1.5):
+                abrir_janela(f"http://127.0.0.1:{PORTA}")
                 return True
-        elif time.time() - inicio >= 12 and falhas >= 3:
-            if _SILENCIOSO:                           # reaberto pelo atualizador: quem decide é o atualizador
-                return True
-            if not presas:
+            falhas += 1
+            if _mutex_unico():                            # a vaga ficou livre: este abre
+                for _ in range(30):                        # o servidor antigo pode levar uns segundos a soltar a porta
+                    if not _porta_ocupada():
+                        return False
+                    time.sleep(0.5)
+                _soltar_mutex()
                 aviso(f"Outro programa está usando a porta {PORTA}, que o Estúdio de Cortes precisa.\n\n"
                       "Feche esse programa (ou reinicie o PC) e abra o Estúdio de novo.")
                 return True
-            if recupero is None:
-                recupero = _so_eu_recupero()
-            if recupero:
-                ok = aviso("O Estúdio de Cortes que estava aberto travou e não responde.\n\nFechar ele e abrir "
-                           "de novo? (Vídeos ou análises rodando em segundo plano continuam.)", pergunta=True)
-                if not ok:
-                    _soltar_mutex("recuperando")
+            _soltar_mutex()
+            dono = _dono_atual()
+            esperou = time.time() - inicio
+            if dono and dono[1] < 45:                     # o dono ainda está abrindo (outro clique)
+                if esperou > 90:
+                    aviso("O Estúdio de Cortes está demorando para abrir. Espere mais um pouco; se não abrir, "
+                          "reinicie o PC.")
                     return True
-                fechou = _fechar_presas(presas)
-                _soltar_mutex("recuperando")
-                if fechou:
-                    return False
-                aviso("Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
-                return True
-            if time.time() - inicio > 120:            # o outro clique está cuidando; se demorar demais, desiste
-                return True
-        time.sleep(2)
+            elif esperou >= 12 and falhas >= 3:
+                if _SILENCIOSO:                           # reaberto pelo atualizador: quem decide é o atualizador
+                    return True
+                if not dono:
+                    if esperou > 60:
+                        print("vaga ocupada sem dono conhecido (app aberto como administrador?)", flush=True)
+                        aviso("O Estúdio de Cortes não responde e não consegui achar o processo dele (se ele foi "
+                              "aberto como administrador, eu não tenho permissão).\n\nReinicie o PC e abra de novo.")
+                        return True
+                else:
+                    if recupero is None:
+                        recupero = _so_eu_recupero()
+                    if recupero:
+                        if not aviso("O Estúdio de Cortes que estava aberto travou e não responde.\n\nFechar ele e "
+                                     "abrir de novo? (Vídeos ou análises rodando em segundo plano continuam.)",
+                                     pergunta=True):
+                            return True
+                        if not _fechar_presas([dono[0]]):
+                            aviso("Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
+                            return True
+                        continue                          # na próxima volta pega a vaga
+                    if esperou > 120:                     # outro clique está cuidando disso e demorou demais
+                        return True
+            time.sleep(1.5 + random.random())             # desencontra dois cliques tentando a vaga juntos
+    finally:
+        _soltar_mutex("recuperando")
 
 
 def main() -> None:
@@ -291,17 +294,7 @@ def main() -> None:
     if not unico or _porta_ocupada():
         if _ja_aberto():
             return
-        # o anterior fechou (sozinho ou porque a pessoa mandou): pega a vaga e abre normalmente
-        _soltar_mutex()
-        for _ in range(20):
-            if _mutex_unico() and not _porta_ocupada():
-                break
-            _soltar_mutex()
-            time.sleep(0.5)
-        else:
-            aviso("O Estúdio de Cortes não conseguiu abrir porque o anterior ainda não terminou de fechar.\n\n"
-                  "Espere um minuto e abra de novo. Se continuar assim, reinicie o PC.")
-            return
+        # _ja_aberto devolveu False: este processo está com a vaga (mutex) e a porta livre; abre normalmente
     _gravar_pid()
 
     try:
@@ -340,20 +333,21 @@ def main() -> None:
         processo ficava vivo (sem servidor) e o próximo clique no atalho dava 'ainda está terminando de fechar'."""
         if not trava_fim.acquire(blocking=False):
             return
-        srv.should_exit = True
-        fio.join(timeout=15)
-        print("Estúdio de Cortes fechado.", flush=True)
         try:
+            srv.should_exit = True
+            fio.join(timeout=15)
+            print("Estúdio de Cortes fechado.", flush=True)
             if servidor.depois_de_fechar:
                 servidor.depois_de_fechar()                            # ex.: abrir o atualizador
-        except Exception as e:
-            print(f"erro ao terminar de fechar: {e}", flush=True)
-        _soltar_mutex()
-        try:
+            _soltar_mutex()
             sys.stdout.flush()
-        except Exception:
-            pass
-        os._exit(0)      # não espera downloads em segundo plano (seriam horas com o processo escondido)
+        except BaseException as e:                                     # ex.: log no disco cheio
+            try:
+                print(f"erro ao terminar de fechar: {e}", flush=True)
+            except BaseException:
+                pass
+        finally:
+            os._exit(0)  # sempre: não espera downloads em segundo plano (seriam horas com o processo escondido)
 
     def sair(_icone=None, _item=None, perguntar: bool = True):
         if perguntar and servidor.trabalho_ativo():
