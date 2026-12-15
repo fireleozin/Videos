@@ -469,5 +469,52 @@ Rotas:
   vazio = 1ª frase forte da fala (sem IA). `avisos`: abaixo de 14 s líquidos; sem horário livre (a revisão também
   avisa o "curto demais" na hora).
 
+## Clonar voz (1.6.0) — `cortes_app/voz_api.py`
+Lógica em `voz_clone.py` (perfis, fila, registro, aviso de IA), `voz_motor.py` (roda DENTRO do ambiente separado do
+modelo, nunca no app) e `voz_elevenlabs.py` (opção paga). Tudo em `dados/voz/` (no D:, fora do git):
+`perfis/<id>/{perfil.json, referencia.wav}`, `registro.jsonl`, `estado.json`, `segredos.json` (chave/tokens da
+ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda).
+
+- `GET /api/voz` → `{consentimento, aviso_descricao, preferencias{provedor, motor, formato, velocidade},
+  motor{motores[{id, nome, licenca, tamanho_gb, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
+  livre_gb}, perfis[], tarefas[], elevenlabs{...}, limites}`.
+- `PUT /api/voz/preferencias` `{provedor: local|elevenlabs, motor: chatterbox|qwen3, formato: wav|m4a, velocidade}`.
+- `POST /api/voz/motor/{id}/instalar` (recusa sem espaço: precisa de `tamanho_gb + 1` GB) · `DELETE /api/voz/motor/{id}`.
+  A instalação roda em segundo plano (uv venv + uv pip install + download do modelo); acompanhe por `GET /api/voz/motor`.
+- Perfis: `GET /api/voz/perfis`; `POST /api/voz/perfis` (multipart: `arquivo`, `nome`, `consentimento="true"`,
+  `inicio?`; **403 sem consentimento**, antes de guardar o áudio; aceita 6–60 MB de áudio ou vídeo; guarda WAV mono
+  24 kHz de até 30 s sem silêncio nas pontas); `PUT /api/voz/perfis/{id}` `{nome?, ref_texto?}`;
+  `DELETE /api/voz/perfis/{id}` (o registro continua); `GET /api/voz/perfis/{id}/referencia` (WAV);
+  `POST /api/voz/perfis/{id}/elevenlabs` (manda a gravação para a ElevenLabs e guarda o voice_id; usa a chave; só com o
+  login → erro "precisa_chave", porque o MCP da ElevenLabs não tem ferramenta de clonar).
+- `POST /api/voz/estimar` `{provedor, motor, texto}` → `{caracteres, fala_s, tempo_s?}` (local) ou
+  `{..., creditos, confirmar}` (ElevenLabs: 1 crédito/letra no `eleven_multilingual_v2`).
+- `POST /api/voz/gerar` `{perfil, texto (≤ 5000), provedor, motor?, formato, velocidade 0,8–1,25, destino:
+  "downloads" | "lote:<id>", confirmado?}` → tarefa `{id, estado: na_fila|gerando|pronto|erro|cancelado, progresso,
+  mensagem, arquivo, url, duracao, erro, via: chave|login|null}`. ElevenLabs acima de 1000 letras sem `confirmado` → 402.
+  Saída: `<pasta de downloads>/Voz clonada/` ou `dados/lotes/<id>/voz_ia/`, volume −16 LUFS. O texto é dividido em
+  frases; a velocidade local é `atempo` (não muda o tom).
+- `GET /api/voz/tarefas` · `POST /api/voz/tarefas/{id}/cancelar` · `GET /api/voz/arquivo?caminho=` (só arquivos do
+  registro) · `POST /api/voz/mostrar {arquivo}` (Explorador) · `GET /api/voz/registro?limite=`.
+- `POST /api/voz/narracao {arquivo, lote?}`: confere o arquivo com `narracao.validar_arquivo` (import tolerante) e
+  marca o lote (`voz_ia.json`). O lote também conta como "voz clonada" se a narração dele (`narracao.json`) for um
+  arquivo do registro.
+- **Aviso de IA:** `voz_clone.descricao_com_aviso(descricao, lote)` (chamado no `pipeline.renderizar` e na agenda de
+  postagem) põe "Aviso: conteúdo gerado/alterado por IA (...)" no fim da descrição, uma vez só.
+
+ElevenLabs (nunca devolve a chave nem tokens; só `tem_chave` e `chave_mascarada` "sk_…abcd"):
+- `GET /api/voz/elevenlabs`; `PUT /api/voz/elevenlabs/chave {chave}`; `DELETE /api/voz/elevenlabs/chave`;
+  `POST /api/voz/elevenlabs/testar` (GET /v1/user/subscription, não gasta crédito) → `{ok, conta{plano, usados, limite,
+  restantes, renova_em, pode_clonar}}`; `GET /api/voz/elevenlabs/saldo`; `GET /api/voz/elevenlabs/vozes`.
+- Login (OAuth 2 + PKCE S256, cliente público por CIMD): `POST /api/voz/elevenlabs/entrar` → `{url}` (abrir no
+  navegador); a ElevenLabs volta em `GET /api/voz/elevenlabs/retorno?code&state` (página "pode fechar"). Tokens
+  renovados sozinhos; `POST /api/voz/elevenlabs/sair` revoga e apaga. `POST /api/voz/elevenlabs/conferir_login` lista
+  as ferramentas do MCP (`https://api.elevenlabs.io/v1/mcp`, JSON-RPC por HTTP) e diz se dá para clonar pelo login.
+  O `client_id` é o endereço do `docs/elevenlabs-client.json` publicado (constante `voz_elevenlabs.CLIENT_ID_URL`,
+  ou a variável `CORTES_ELEVENLABS_CLIENT_ID`); **o login só funciona depois que esse JSON estiver no ar nesse
+  endereço** (de preferência servido como `application/json`, ex.: GitHub Pages).
+- Erros da ElevenLabs em português: chave recusada (401), sem créditos (402), plano sem clonagem/limite de vozes
+  (403), sem permissão na chave (403), ocupado (429).
+
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
