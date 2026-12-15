@@ -876,8 +876,9 @@ async def renderizar(lote: str, request: Request):
         erro(400, "O lote ainda não tem sugestões.")
     if plano.get("modo") != "edicao" and not any(c.get("aprovado") for c in plano.get("cortes", [])):
         erro(400, "Nenhum corte selecionado.")
-    if (corpo or {}).get("quando") == "noite":     # 1.6.1 (L4): "Gerar à noite"
-        fila.agendar(lote, "renderizar", itens)
+    if (corpo or {}).get("quando") == "noite":     # 1.6.1 (L4): "Gerar à noite" (com as conferências do "Gerar")
+        from .fila_api import agendar_render
+        agendar_render(lote, itens, corpo or {})
         return {"ok": True, "noite": fila.resumo_lote(lote)}
     fila.remover(lote)                             # gerar agora: sai da fila da noite (não gera duas vezes)
     pid = pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)

@@ -37,9 +37,28 @@ def validar_render(lote: str) -> None:
         _erro(400, "Nenhum corte selecionado.")
 
 
+def agendar_render(lote: str, itens: list, d: dict) -> dict:
+    """"Gerar à noite": as mesmas conferências do "Gerar" na hora de pôr na fila. Bloqueio -> 400; aviso que a pessoa
+    não confirmou (avisos_aceitos) -> 409 com a lista (a tela pergunta e manda de novo). O que foi confirmado fica
+    guardado no item da fila; à noite, se os cortes mudaram, confere de novo (fila.processar)."""
+    validar_render(lote)
+    so_fortes = bool(d.get("so_fortes"))
+    r = fila.conferir_render(lote, itens, so_fortes)
+    if r["bloqueios"]:
+        _erro(400, " ".join(r["bloqueios"]))
+    aceitos = [str(a) for a in (d.get("avisos_aceitos") or [])]
+    faltam = [a for a in r["avisos"] if a not in aceitos]
+    if faltam:
+        raise HTTPException(status_code=409, detail={"mensagem": "Confirme os avisos antes de pôr na fila da noite.",
+                                                     "avisos": faltam})
+    conf = {"assinatura": r["assinatura"], "avisos_aceitos": r["avisos"], "so_fortes": so_fortes}
+    fila.agendar(lote, "renderizar", [str(i) for i in itens], conf)
+    return conf
+
+
 @router.post("/fila/{lote}")
 def por_na_fila(lote: str, d: dict = Body(default={})):
-    """{etapa: "analisar"|"renderizar", itens?: [ids]} -> o lote entra na fila da noite."""
+    """{etapa: "analisar"|"renderizar", itens?: [ids], avisos_aceitos?: [...], so_fortes?} -> entra na fila da noite."""
     _lote(lote)
     d = d if isinstance(d, dict) else {}
     etapa = d.get("etapa") or "renderizar"
@@ -48,9 +67,26 @@ def por_na_fila(lote: str, d: dict = Body(default={})):
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         _erro(409, "O lote já está sendo processado agora.")
     if etapa == "renderizar":
-        validar_render(lote)
-    fila.agendar(lote, etapa, [str(i) for i in (d.get("itens") or [])])
+        agendar_render(lote, [str(i) for i in (d.get("itens") or [])], d)
+    else:
+        fila.agendar(lote, etapa)
     return dict(fila.para_tela(), lote=fila.resumo_lote(lote))
+
+
+@router.post("/fila/{lote}/conferir")
+def conferir(lote: str, d: dict = Body(default={})):
+    """{itens?, so_fortes?} -> {bloqueios, avisos}: o que a tela mostra antes de pôr o render na fila da noite."""
+    _lote(lote)
+    d = d if isinstance(d, dict) else {}
+    r = fila.conferir_render(lote, [str(i) for i in (d.get("itens") or [])], bool(d.get("so_fortes")))
+    return {"bloqueios": r["bloqueios"], "avisos": r["avisos"]}
+
+
+@router.delete("/fila/avisos/{lote}")
+def fechar_aviso(lote: str):
+    """"Entendi" no aviso da tela Hoje (lote que não gerou à noite)."""
+    fila.fechar_aviso(lote)
+    return {"ok": True}
 
 
 @router.post("/fila/{lote}/agora", status_code=202)

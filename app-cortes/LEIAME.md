@@ -259,7 +259,9 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   e lê ela em vez do vídeo 4K. **O vídeo final sempre sai do original**, com a qualidade toda. Vídeo de até 720p não
   precisa de cópia. As cópias ficam na pasta do app (`dados\tmp\copia_leve`, no D:) e são apagadas quando o lote fica
   pronto (ou depois de 2 dias sem uso).
-- **Processar à noite**: no Estúdio, ligue "Processar à noite" antes de analisar; na revisão, use **Gerar à noite**.
+- **Processar à noite**: no Estúdio, ligue "Processar à noite" antes de analisar; na revisão, use **Gerar à noite**
+  (ao lado de "Gerar"). Ele confere o mesmo que o "Gerar" e pede a mesma confirmação. Se você mexer nos cortes depois
+  e algo impedir (ex.: nenhum corte marcado), à noite ele não gera e avisa no sino e na tela Hoje.
   O lote entra na **fila da noite**, que começa sozinha na hora escolhida (padrão **01:00**), um lote por vez.
   - O app precisa estar aberto: pode fechar a janela, ele fica perto do relógio. Com lote na fila, o app não deixa o
     Windows dormir (a tela pode apagar). Se o PC estiver desligado nessa hora, o lote fica para a noite seguinte (não

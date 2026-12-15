@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Scissors, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
@@ -32,12 +32,14 @@ type Edit = ReturnType<typeof usePlano>
 const ESCOLHA = '!h-auto min-h-9 w-full !whitespace-normal py-1.5 text-center leading-[18px]'
 
 
-export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloRender, recarregar, gerando }: {
+export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerarANoite, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoCortes
   edit: Edit
   config?: Config
   aoRenderizar: (ids: string[]) => void
+  /** 1.6.1 (L4): "Gerar à noite" (só na revisão; a página confere no app e pede a mesma confirmação do Gerar) */
+  aoGerarANoite?: (ids: string[], soFortes: boolean) => void
   rotuloRender?: (n: number) => string
   recarregar: () => void
   /** O pedido de gerar já saiu: o botão mostra o carregando na hora. */
@@ -666,6 +668,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
           {poucosFortes ? (
             // o aviso aconselha gerar só os fortes: essa vira a ação principal; gerar todos fica como alternativa
             <span className="flex shrink-0 items-center gap-4">
+              {aoGerarANoite && <Botao tam="lg" variante="fantasma" icone={Moon} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
+              title="Gera sozinho de madrugada, com o app aberto (as mesmas conferências do Gerar)" onClick={() => aoGerarANoite(aprovados.map((c) => c.id), soFortes)}>Gerar à noite</Botao>}
               <Botao tam="lg" variante="fantasma" disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando} onClick={() => gerar()}
                 title="Gera todos os cortes marcados, inclusive os fracos">
                 {rotuloRender ? rotuloRender(aprovados.length) : `Gerar os ${aprovados.length}`}
@@ -677,11 +681,15 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               </Botao>
             </span>
           ) : (
-            <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
-              title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
-              onClick={() => gerar()}>
-              {rotuloRender ? rotuloRender(aprovados.length) : `Gerar ${plural(aprovados.length, 'vídeo', 'vídeos')}`}
-            </Botao>
+            <span className="flex shrink-0 items-center gap-4">
+              {aoGerarANoite && <Botao tam="lg" variante="fantasma" icone={Moon} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
+              title="Gera sozinho de madrugada, com o app aberto (as mesmas conferências do Gerar)" onClick={() => aoGerarANoite(aprovados.map((c) => c.id), soFortes)}>Gerar à noite</Botao>}
+              <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!aprovados.length || !!lote.originais_apagados} carregando={gerando}
+                title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined}
+                onClick={() => gerar()}>
+                {rotuloRender ? rotuloRender(aprovados.length) : `Gerar ${plural(aprovados.length, 'vídeo', 'vídeos')}`}
+              </Botao>
+            </span>
           )}
         </div>
       </div>

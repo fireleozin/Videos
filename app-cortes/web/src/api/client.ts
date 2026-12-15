@@ -40,6 +40,7 @@ async function mensagemDeErro(r: Response): Promise<string> {
   try {
     const j = await r.json()
     if (typeof j?.detail === 'string') return j.detail
+    if (typeof j?.detail?.mensagem === 'string') return [j.detail.mensagem, ...(j.detail.avisos ?? [])].join(' ')
     if (Array.isArray(j?.detail)) return j.detail.map((d: { msg?: string }) => d.msg).join('; ')
   } catch {
     /* sem corpo JSON */
@@ -193,8 +194,8 @@ export const api = {
   enviarVideo: (f: File, p?: (x: number) => void) =>
     enviarArquivo('/api/upload', f, p) as { promessa: Promise<Upload>; cancelar: () => void },
   salvarPlano: (id: string, plano: Plano) => pedir<unknown>('PUT', `/api/lotes/${encodeURIComponent(id)}/plano`, plano),
-  renderizar: (id: string, itens?: string[], quando?: 'noite') =>
-    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/renderizar`, { ...(itens ? { itens } : {}), ...(quando ? { quando } : {}) }),
+  renderizar: (id: string, itens?: string[], quando?: 'noite', extra?: { avisos_aceitos?: string[]; so_fortes?: boolean }) =>
+    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/renderizar`, { ...(itens ? { itens } : {}), ...(quando ? { quando, ...extra } : {}) }),
   reanalisar: (id: string) => pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/reanalisar`),
   gerarPrevia: (id: string, item: string) =>
     pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/previa/${encodeURIComponent(item)}`),

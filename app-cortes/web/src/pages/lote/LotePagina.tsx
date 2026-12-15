@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Clock, Layers, Moon, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Clock, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
@@ -18,6 +18,7 @@ import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
 import { AvisoNoite } from '../../components/FilaNoite'
+import { apiFila } from '../../api/fila'
 import { AjudaRevisao } from '../../components/AjudaTelas'
 
 const temPreviaGerando = (l?: Lote) =>
@@ -80,12 +81,20 @@ export default function LotePagina() {
     }
   }
 
-  /** 1.6.1 (L4): "Gerar à noite" (os cortes marcados; gera com o que estiver salvo na hora) */
-  async function gerarANoite() {
+  /** 1.6.1 (L4): "Gerar à noite". As mesmas conferências do "Gerar", feitas pelo app agora: bloqueio não entra na
+   *  fila; aviso pede a mesma confirmação. O que foi confirmado vai junto e, à noite, o app confere de novo. */
+  async function gerarANoite(itens?: string[], soFortes = false) {
     setGerando(true)
     try {
       if (!(await edit.salvar())) return
-      await api.renderizar(id, undefined, 'noite')
+      const r = await apiFila.conferir(id, itens, soFortes)
+      if (r.bloqueios.length) { toast.erro(r.bloqueios.join(' ')); return }
+      if (r.avisos.length && !(await confirmar({
+        titulo: 'Pôr na fila da noite assim mesmo?',
+        texto: <ul className="list-disc space-y-1 pl-5">{r.avisos.map((p) => <li key={p}>{p}</li>)}</ul>,
+        confirmar: 'Pôr na fila assim mesmo',
+      }))) return
+      await api.renderizar(id, itens, 'noite', { avisos_aceitos: r.avisos, so_fortes: soFortes })
       toast.ok('Na fila da noite. Deixe o app aberto.')
       recarregar()
     } catch (e) {
@@ -219,16 +228,16 @@ export default function LotePagina() {
       {lote.etapa === 'pronto' && falhas.length > 0 && !lote.originais_apagados && (
         <Botao variante="fantasma" icone={RotateCcw} carregando={gerando} onClick={() => renderizar(undefined, { prontos: lote.prontos.length, falhas: falhas.length })}>Gerar tudo de novo</Botao>
       )}
-      {lote.etapa === 'revisao' && !lote.noite && !lote.originais_apagados && plano && <Botao variante="fantasma" icone={Moon} carregando={gerando} onClick={gerarANoite} title="Gera os vídeos sozinho de madrugada, com o app aberto">Gerar à noite</Botao>}
       {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && !lote.originais_apagados && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
       {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-erro">Apagar</Botao>}
     </>
   )
 
+  const noite = lote.etapa === 'revisao' && !lote.noite   // 1.6.1: "Gerar à noite" só na revisão
   const revisao = plano && (plano.modo === 'cortes'
-    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} recarregar={recarregar} gerando={gerando}
+    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} aoGerarANoite={noite ? gerarANoite : undefined} recarregar={recarregar} gerando={gerando}
         rotuloRender={lote.etapa === 'pronto' ? (n) => `Gerar ${n} de novo` : undefined} />
-    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} recarregar={recarregar} gerando={gerando}
+    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} aoGerarANoite={noite ? () => gerarANoite() : undefined} recarregar={recarregar} gerando={gerando}
         rotuloRender={lote.etapa === 'pronto' ? 'Gerar de novo' : undefined} />)
 
   const ajustarEGerar = plano && (

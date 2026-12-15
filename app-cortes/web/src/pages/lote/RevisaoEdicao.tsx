@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clapperboard, Loader2, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
 import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
@@ -39,11 +39,13 @@ function agrupar(trechos: Trecho[]): Capitulo[] {
   return caps
 }
 
-export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, recarregar, gerando }: {
+export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoEdicao
   edit: Edit
   aoRenderizar: () => void
+  /** 1.6.1 (L4): "Gerar à noite" (só na revisão) */
+  aoGerarANoite?: () => void
   rotuloRender?: string
   recarregar: () => void
   gerando?: boolean
@@ -300,6 +302,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
             <span className="text-texto3">·</span>
             <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
           </div>
+          {aoGerarANoite && <Botao variante="fantasma" tam="lg" icone={Moon} disabled={!!lote.originais_apagados} carregando={gerando} title="Gera sozinho de madrugada, com o app aberto" onClick={aoGerarANoite}>Gerar à noite</Botao>}
           <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>
         </div>
       </div>

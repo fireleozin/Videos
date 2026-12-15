@@ -659,6 +659,12 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
   - `POST /api/lotes` com `quando: "noite"` → `{id, noite}`: o lote fica com a etapa `agendado`.
   - `POST /api/lotes/{lote}/renderizar` com `quando: "noite"` → `{ok, noite}` (o lote fica como está); sem ele, gera
     agora e tira o lote da fila. `reanalisar` também tira.
+  - Conferências do "Gerar" (as da revisão: originais apagados, nenhum corte, cortes longos abaixo da regra, horário
+    vazio, horário repetido): `POST /api/fila/{lote}/conferir {itens?, so_fortes?}` → `{bloqueios, avisos}`. Pôr o render
+    na fila exige `avisos_aceitos` com todos os avisos (senão 409 `{detail: {mensagem, avisos}}`); bloqueio → 400. O
+    item guarda `conferencia {assinatura, avisos_aceitos, so_fortes}`. À noite confere de novo: bloqueio não gera, tira
+    da fila, manda evento `nivel: "erro"` ao sino e deixa `avisos: [{lote, nome, texto, quando}]` no `GET /api/fila`
+    (tela Hoje) até `DELETE /api/fila/avisos/{lote}`; aviso novo com os cortes mudados gera e manda evento informativo.
   - `GET /api/fila` → `{hora, comeca, na_janela, itens: [{lote, nome, etapa, posicao, n_itens}], rodando, pc_leve,
     pc_leve_ocupado}`. `POST /api/fila/{lote} {etapa: "analisar"|"renderizar", itens?}` (409 se processando; render
     com as conferências do "Gerar"). `POST /api/fila/{lote}/agora` (202; 404 fora da fila). `DELETE /api/fila/{lote}`

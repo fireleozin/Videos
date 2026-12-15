@@ -107,7 +107,71 @@ def item(lote: str) -> dict | None:
     return None
 
 
-def agendar(lote: str, etapa: str, extra: list | None = None) -> dict:
+# ---------------------------------------------------------------- conferências do "Gerar" (as mesmas da revisão)
+def conferir_render(lote: str, itens: list | None = None, so_fortes: bool = False) -> dict:
+    """As conferências que o botão "Gerar" faz na revisão (RevisaoCortes.gerar e servidor.renderizar), aqui no
+    servidor para a fila da noite: na hora de pôr na fila e de novo à noite, se os cortes mudaram.
+    {bloqueios: [...], avisos: [...], assinatura}. Bloqueio = não dá para gerar; aviso = a pessoa confirma."""
+    import hashlib
+    from pathlib import Path
+    from . import pipeline
+    bloqueios, avisos = [], []
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    if any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])):
+        bloqueios.append("Os vídeos originais deste lote já foram apagados (ou mudaram de pasta).")
+    plano = pipeline.ler(lote, "plano.json") or {}
+    if not plano:
+        bloqueios.append("O lote ainda não tem sugestões.")
+        return {"bloqueios": bloqueios, "avisos": avisos, "assinatura": ""}
+    if plano.get("modo") == "edicao":
+        e = plano.get("edicao") or {}
+        chave = [e.get("trechos"), e.get("destino")]
+        if not e.get("trechos"):
+            bloqueios.append("A edição não tem trechos.")
+    else:
+        cortes = plano.get("cortes") or []
+        ids = [str(i) for i in (itens or [])]
+        lista = [c for c in cortes if c.get("id") in ids and c.get("aprovado")] if ids else \
+                [c for c in cortes if c.get("aprovado")]
+        if not lista:
+            bloqueios.append("Nenhum corte selecionado.")
+        cfg = config.carregar()
+        longo_min = float(cfg.get("duracao_longa_min") or 62)
+        exigidos = int(cfg.get("cortes_longos") or 0)
+        n_longos = sum(1 for c in lista if float(c.get("duracao_estimada") or c.get("duracao") or 0) >= longo_min)
+        if lista and n_longos < exigidos:
+            avisos.append(f"Só {n_longos} dos {exigidos} cortes longos {'passa' if n_longos == 1 else 'passam'} de "
+                          f"1 minuto (a regra do canal pede {exigidos}).")
+        horarios = sorted(cfg.get("horarios") or ["09:00", "12:00", "15:00", "18:00", "21:00"])
+        if lista and not so_fortes:
+            for h in horarios:
+                if not any(c.get("horario") == h for c in lista):
+                    avisos.append(f"O horário das {h} ficou vazio. Use uma reserva.")
+        for h in sorted({c.get("horario") for c in lista if c.get("horario")}):
+            if sum(1 for c in lista if c.get("horario") == h) > 1:
+                avisos.append(f"Dois cortes estão às {h}.")
+        chave = sorted(([c.get("id"), c.get("horario"), c.get("trechos"), c.get("duracao_estimada")] for c in lista),
+                       key=lambda x: str(x[0]))
+    assinatura = hashlib.sha1(json.dumps(chave, sort_keys=True, default=str).encode()).hexdigest()[:16]
+    return {"bloqueios": bloqueios, "avisos": avisos, "assinatura": assinatura}
+
+
+def _anotar_aviso(d: dict, lote: str, texto: str) -> None:
+    """Aviso que fica na tela Hoje até a pessoa fechar (o sino recebe o evento também)."""
+    d["avisos"] = [a for a in (d.get("avisos") or []) if a.get("lote") != lote][-9:]
+    d["avisos"].append({"lote": lote, "nome": _nome(lote), "texto": texto, "quando": time.time()})
+
+
+def fechar_aviso(lote: str) -> bool:
+    with _Trava():
+        d = _ler()
+        antes = len(d.get("avisos") or [])
+        d["avisos"] = [a for a in (d.get("avisos") or []) if a.get("lote") != lote]
+        _gravar(d)
+    return len(d["avisos"]) != antes
+
+
+def agendar(lote: str, etapa: str, extra: list | None = None, conferencia: dict | None = None) -> dict:
     """Põe (ou atualiza) o lote na fila da noite. Análise: o lote passa a "agendado"."""
     from . import pipeline
     if etapa not in ETAPAS:
@@ -121,6 +185,7 @@ def agendar(lote: str, etapa: str, extra: list | None = None) -> dict:
         d["itens"] = [it for it in d["itens"] if it.get("lote") != lote]
         st = _status_lote(lote)
         novo = {"lote": lote, "etapa": etapa, "extra": [str(x) for x in (extra or [])], "criado": time.time(),
+                "conferencia": conferencia or None,
                 "status_antes": (antes or {}).get("status_antes") or
                                 {k: st.get(k) for k in ("etapa", "progresso", "mensagem", "erro")}}
         d["itens"].append(novo)
@@ -224,6 +289,22 @@ def processar(agora: datetime | None = None) -> str | None:
                 _gravar(d)
             return None
         it = d["itens"].pop(0)
+        if it["etapa"] == "renderizar":          # os cortes podem ter mudado depois de entrar na fila: confere de novo
+            conf = it.get("conferencia") or {}
+            try:
+                r = conferir_render(it["lote"], it.get("extra"), bool(conf.get("so_fortes")))
+            except Exception as e:  # noqa: BLE001
+                r = {"bloqueios": [f"Não deu para conferir os cortes ({e})."], "avisos": [], "assinatura": ""}
+            if r["bloqueios"]:
+                texto = "Não gerou à noite: " + " ".join(r["bloqueios"]) + " Ajuste o lote e gere de novo."
+                _anotar_aviso(d, it["lote"], texto)
+                _gravar(d)
+                pipeline.evento("fila", "Fila da noite: não gerou", f"{_nome(it['lote'])}: {texto}", it["lote"], "erro")
+                return None
+            novos = [a for a in r["avisos"] if a not in (conf.get("avisos_aceitos") or [])]
+            if novos and r["assinatura"] != conf.get("assinatura"):
+                pipeline.evento("fila", "Fila da noite: os cortes mudaram",
+                                f"{_nome(it['lote'])}: gerou mesmo assim. " + " ".join(novos), it["lote"], "info")
         try:
             pid = _disparar(it)
         except Exception as e:  # noqa: BLE001  (não trava a fila: o lote fica com erro e o próximo segue)
@@ -248,8 +329,9 @@ def para_tela(agora: datetime | None = None) -> dict:
     for n, it in enumerate(it for it in d["itens"] if _lote_existe(it.get("lote", ""))):
         itens.append({"lote": it["lote"], "nome": _nome(it["lote"]), "etapa": it["etapa"], "posicao": n + 1,
                       "n_itens": len(it.get("extra") or [])})
+    avisos = [a for a in (d.get("avisos") or []) if _lote_existe(a.get("lote", ""))]
     return {"hora": h, "comeca": texto_inicio(agora, h), "na_janela": na_janela(agora, h), "itens": itens,
-            "rodando": (d.get("rodando") or {}).get("lote")}
+            "rodando": (d.get("rodando") or {}).get("lote"), "avisos": avisos}
 
 
 def resumo_lote(lote: str, agora: datetime | None = None) -> dict | None:

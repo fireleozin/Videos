@@ -35,8 +35,15 @@ def test_gerar_a_noite_e_tirar(cliente, lote_sintetico, monkeypatch):
         pipeline.gravar(lt.id, "plano.json", {"modo": "cortes", "cortes": [
             {"id": "C1", "aprovado": True, "trechos": [{"video": "V1", "inicio": 0.0, "fim": 2.0}]}]})
     pipeline.status(lt.id, "revisao", 0.0, "Esperando você")
+    # as mesmas conferências do "Gerar": avisos (cortes longos, horários vazios) precisam ser confirmados
+    conf = cliente.post(f"/api/fila/{lt.id}/conferir", json={"itens": ["C1"]}).json()
+    assert not conf["bloqueios"] and any("1 minuto" in a for a in conf["avisos"])
     r = cliente.post(f"/api/lotes/{lt.id}/renderizar", json={"itens": ["C1"], "quando": "noite"})
+    assert r.status_code == 409 and r.json()["detail"]["avisos"] == conf["avisos"] and not fila.tem_pendentes()
+    r = cliente.post(f"/api/lotes/{lt.id}/renderizar", json={"itens": ["C1"], "quando": "noite",
+                                                            "avisos_aceitos": conf["avisos"]})
     assert r.status_code == 202 and r.json()["noite"]["etapa"] == "renderizar"
+    assert fila.item(lt.id)["conferencia"]["avisos_aceitos"] == conf["avisos"]
     assert not chamadas and pipeline.ler(lt.id, "status.json")["etapa"] == "revisao"
     assert fila.item(lt.id)["extra"] == ["C1"]
     d = cliente.get(f"/api/lotes/{lt.id}").json()
@@ -45,7 +52,8 @@ def test_gerar_a_noite_e_tirar(cliente, lote_sintetico, monkeypatch):
     assert cliente.get(f"/api/lotes/{lt.id}").json()["noite"] is None
     assert cliente.delete(f"/api/fila/{lt.id}").status_code == 404
     # pela rota da fila, e "gerar agora" tira da fila (não gera duas vezes)
-    assert cliente.post(f"/api/fila/{lt.id}", json={"etapa": "renderizar"}).status_code == 200
+    assert cliente.post(f"/api/fila/{lt.id}", json={"etapa": "renderizar"}).status_code == 409   # sem confirmar
+    assert cliente.post(f"/api/fila/{lt.id}", json={"etapa": "renderizar", "avisos_aceitos": conf["avisos"]}).status_code == 200
     assert cliente.post(f"/api/lotes/{lt.id}/renderizar", json={}).status_code == 202
     assert chamadas and not fila.tem_pendentes()
 
@@ -68,3 +76,43 @@ def test_config_pc_leve(cliente):
     assert cfg2["pc_leve"] is True
     f = cliente.get("/api/fila").json()
     assert f["pc_leve"] is True and f["hora"] == "02:30"
+
+
+def test_bloqueio_nao_entra_na_fila(cliente, lote_sintetico, monkeypatch):
+    _sem_processo(monkeypatch)
+    lt = lote_sintetico(nome="noite_bloq")
+    pipeline.gravar(lt.id, "plano.json", {"modo": "cortes", "cortes": [{"id": "C1", "aprovado": False, "trechos": []}]})
+    assert cliente.post(f"/api/fila/{lt.id}/conferir", json={}).json()["bloqueios"]
+    r = cliente.post(f"/api/lotes/{lt.id}/renderizar", json={"quando": "noite", "avisos_aceitos": []})
+    assert r.status_code == 400 and not fila.tem_pendentes()
+
+
+def test_a_noite_confere_de_novo(cliente, lote_sintetico, monkeypatch):
+    """Os cortes mudaram depois de entrar na fila: bloqueio não gera e deixa aviso (sino e Hoje); aviso novo gera."""
+    from datetime import datetime
+    chamadas = _sem_processo(monkeypatch)
+    lt = lote_sintetico(nome="noite_muda")
+    conf = cliente.post(f"/api/fila/{lt.id}/conferir", json={}).json()
+    assert cliente.post(f"/api/lotes/{lt.id}/renderizar", json={"quando": "noite", "avisos_aceitos": conf["avisos"]}).status_code == 202
+    plano = pipeline.ler(lt.id, "plano.json")
+    for c in plano["cortes"]:
+        c["aprovado"] = False                   # tirou todos os cortes depois de pôr na fila
+    pipeline.gravar(lt.id, "plano.json", plano)
+    pipeline.status(lt.id, "revisao", 1.0, "x")
+    assert fila.processar(datetime(2026, 12, 16, 1, 0)) is None and not chamadas
+    f = cliente.get("/api/fila").json()
+    assert f["itens"] == [] and f["avisos"][0]["lote"] == lt.id and "Nenhum corte" in f["avisos"][0]["texto"]
+    ev = [e for e in pipeline.eventos() if e.get("lote") == lt.id and e.get("nivel") == "erro"]
+    assert ev and "não gerou" in ev[0]["titulo"]
+    assert cliente.delete(f"/api/fila/avisos/{lt.id}").status_code == 200
+    assert cliente.get("/api/fila").json()["avisos"] == []
+    # agora com um aviso novo (dois cortes no mesmo horário), sem bloqueio: gera e avisa no sino
+    for c in plano["cortes"]:
+        c["aprovado"] = True
+    pipeline.gravar(lt.id, "plano.json", plano)
+    assert cliente.post(f"/api/lotes/{lt.id}/renderizar",
+                        json={"quando": "noite", "avisos_aceitos": cliente.post(f"/api/fila/{lt.id}/conferir", json={}).json()["avisos"]}).status_code == 202
+    plano["cortes"][0]["horario"] = plano["cortes"][1]["horario"] = "18:00"
+    pipeline.gravar(lt.id, "plano.json", plano)
+    assert fila.processar(datetime(2026, 12, 16, 1, 0)) == lt.id and chamadas == [("renderizar", lt.id)]
+    assert any("mudaram" in e["titulo"] for e in pipeline.eventos() if e.get("lote") == lt.id)

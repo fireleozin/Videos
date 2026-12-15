@@ -1,7 +1,7 @@
 // 1.6.1 (L4): fila da noite. Selo na lista de lotes, aviso na página do lote e cartão na tela Hoje.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Moon, Play, X } from 'lucide-react'
+import { AlertTriangle, Check, Moon, Play, X } from 'lucide-react'
 import { apiFila, rotuloEtapaFila, type NaFila } from '../api/fila'
 import { useToast } from './Toast'
 import { Aviso, Botao, Cartao, Selo } from './ui'
@@ -65,14 +65,33 @@ export function CartaoFilaNoite() {
   const fila = useDados(apiFila.ver, [], 30000)
   const { agora, tirar, ocupado } = useAcoesFila(fila.recarregar)
   const d = fila.dados
-  if (!d || d.itens.length === 0) return null
+  const toast = useToast()
+  const avisos = d?.avisos ?? []
+  if (!d || (d.itens.length === 0 && avisos.length === 0)) return null
+  async function entendi(lote: string) {
+    try {
+      await apiFila.fecharAviso(lote)
+      fila.recarregar()
+    } catch (e) {
+      toast.erro(e)
+    }
+  }
   return (
     <Cartao className="overflow-hidden">
       <div className="flex items-center gap-2 border-b border-linha px-5 py-3.5">
         <Moon className="h-4 w-4 text-texto2" />
         <h2 className="text-[16px] font-semibold">Fila da noite</h2>
-        <span className="ml-auto text-[13px] text-texto2">Começa {d.comeca}</span>
+        {d.itens.length > 0 && <span className="ml-auto text-[13px] text-texto2">Começa {d.comeca}</span>}
       </div>
+      {avisos.map((a) => (
+        <Aviso key={a.lote} tipo="alerta" icone={AlertTriangle} className="m-4 mb-0" titulo={a.nome}
+          acao={<span className="flex flex-wrap gap-2">
+            <Link to={`/lotes/${encodeURIComponent(a.lote)}`} className="inline-flex h-8 items-center rounded-lg px-2 text-[13px] font-medium hover:underline">Abrir o lote</Link>
+            <Botao tam="sm" icone={Check} onClick={() => entendi(a.lote)}>Entendi</Botao>
+          </span>}>
+          {a.texto}
+        </Aviso>
+      ))}
       <ul className="divide-y divide-linha">
         {d.itens.map((it) => (
           <li key={it.lote} className="flex flex-wrap items-center gap-3 px-5 py-3">
@@ -86,7 +105,7 @@ export function CartaoFilaNoite() {
           </li>
         ))}
       </ul>
-      <p className="border-t border-linha px-5 py-2.5 text-[12px] text-texto3">Deixe o app aberto. Um lote por vez, das {d.hora} até 6 h depois.</p>
+      {d.itens.length > 0 && <p className="border-t border-linha px-5 py-2.5 text-[12px] text-texto3">Deixe o app aberto. Um lote por vez, das {d.hora} até 6 h depois.</p>}
     </Cartao>
   )
 }

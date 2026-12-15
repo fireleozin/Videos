@@ -26,6 +26,8 @@ export interface EstadoFila {
   na_janela: boolean
   itens: ItemFila[]
   rodando: string | null
+  /** lotes que não geraram à noite (bloqueio que apareceu depois de entrar na fila); somem com "Entendi" */
+  avisos?: { lote: string; nome: string; texto: string; quando: number }[]
   pc_leve: boolean
   pc_leve_ocupado: boolean
 }
@@ -39,6 +41,9 @@ export const apiFila = {
   agendar: (lote: string, etapa: EtapaFila, itens?: string[]) =>
     (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', `/api/fila/${id(lote)}`, { etapa, itens: itens ?? [] })),
   agora: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('POST', `/api/fila/${id(lote)}/agora`)),
+  conferir: (lote: string, itens?: string[], so_fortes?: boolean) =>
+    (MOCK ? Promise.resolve({ bloqueios: [], avisos: [] }) : pedirAoApp<{ bloqueios: string[]; avisos: string[] }>('POST', `/api/fila/${id(lote)}/conferir`, { itens: itens ?? [], so_fortes: !!so_fortes })),
+  fecharAviso: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', `/api/fila/avisos/${id(lote)}`)),
   tirar: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', `/api/fila/${id(lote)}`)),
 }
 

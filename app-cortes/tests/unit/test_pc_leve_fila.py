@@ -102,6 +102,9 @@ def test_placas_recomenda_rapido(leve_on):
 # ---------------------------------------------------------------- L4
 def _lote(nome="noite", etapa="revisao"):
     lote = pipeline.criar_lote([], [], nome, "cortes", "vertical", None, {})
+    pipeline.gravar(lote, "plano.json", {"modo": "cortes", "cortes": [
+        {"id": "C1", "aprovado": True, "horario": "18:00", "trechos": [{"video": "V1", "inicio": 0, "fim": 70}],
+         "duracao_estimada": 70.0}]})
     pipeline.status(lote, etapa, 0.0, "x")
     return lote
 
