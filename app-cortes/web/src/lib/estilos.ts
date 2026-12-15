@@ -16,7 +16,7 @@ export const NOMES_LEGENDA: Record<string, { nome: string; texto: string }> = {
   neon: { nome: 'Neon', texto: 'Letras brancas que brilham: a palavra falada em rosa, as outras em azul.' },
   editorial: { nome: 'Editorial', texto: 'Letra de revista; a palavra forte em itálico.' },
   conversa: { nome: 'Conversa', texto: 'Balão de mensagem, como no celular.' },
-  branca: { nome: 'Só letra branca', texto: 'Letra branca com contorno fino e sombra, sem tarja. Padrão da narração.' },
+  branca: { nome: 'Só letra branca', texto: 'Letra branca grande, em caixa alta, sem tarja; cada palavra aparece só quando é dita. Padrão da narração.' },
 }
 
 export const NOMES_GANCHO: Record<string, { nome: string; texto: string }> = {

@@ -2,9 +2,11 @@
 // ("Fala X encaixada na cena Y", com empurrão de ±0,5 s), o volume do som original e a legenda "só letra branca".
 // Cada ajuste refaz o plano no app só com o que já foi ouvido (nada é transcrito de novo).
 import { useEffect, useRef, useState } from 'react'
-import { AudioLines, ChevronLeft, ChevronRight, Loader2, Mic, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { AudioLines, ChevronLeft, ChevronRight, Eye, Loader2, Mic, Plus, Sparkles, Trash2, X } from 'lucide-react'
 import { apiNarracao, NOMES_TIPO, TEXTO_TIPO, TIPOS_NARRACAO } from '../../api/narracao'
-import type { AncoraNarracao, EstadoNarracao, MudancaNarracao, TipoVideo } from '../../api/narracao'
+import type { AncoraNarracao, CandidatoVisual, EstadoNarracao, MudancaNarracao, TipoVideo } from '../../api/narracao'
+import { urlMiniatura } from '../../api/client'
+import { Miniatura } from '../../components/Midia'
 import { Aviso, BotaoIcone, Cartao, Deslizante, Interruptor, Selecao } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { cx, mmss } from '../../lib/formato'
@@ -37,6 +39,36 @@ function LinhaAncora({ a, mexer, ocupado, idx }: { a: AncoraNarracao; idx: numbe
       </span>
       <Interruptor compacto ligado={a.ativa} mudar={(v) => mexer({ ancoras: [{ id: a.id, ativa: v }] })} ariaLabel={`Usar a âncora ${idx}`} />
       {!a.auto && <BotaoIcone icone={Trash2} rotulo="Apagar âncora" disabled={ocupado} onClick={() => mexer({ apagar_ancora: a.id })} />}
+    </div>
+  )
+}
+
+/** "Fala X: escolher a cena": tira de quadros em volta de onde a fala cai hoje; um clique vira âncora. */
+function LinhaVisual({ c, loteId, ocupado, mexer }: { c: CandidatoVisual; loteId: string; ocupado: boolean; mexer: (m: MudancaNarracao) => void }) {
+  return (
+    <div className="px-3.5 py-3">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <span className="text-[13px] leading-5 text-texto">
+          Fala <span className="font-medium">“{c.fala}”</span>: escolher a cena de <span className="font-medium">{c.palavra}</span>
+          <span className="block text-[12px] text-texto3">narração em <span className="num">{mmss(c.n)}</span> · clique no quadro em que {c.palavra} aparece</span>
+        </span>
+        <button type="button" disabled={ocupado} onClick={() => mexer({ dispensar_visual: c.n })}
+          className="inline-flex shrink-0 items-center gap-1 text-[12px] text-texto3 hover:text-texto disabled:opacity-50"><X className="h-3.5 w-3.5" />Está certo assim</button>
+      </div>
+      <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label={`Quadros para a fala ${c.fala}`}>
+        {c.opcoes.map((o) => (
+          <button key={o.v} type="button" disabled={ocupado} onClick={() => mexer({ nova_ancora: { n: c.n, v: o.v } })}
+            title={`Usar o quadro de ${mmss(o.v_local)} do vídeo`}
+            className={cx('group/q relative h-[96px] w-[54px] shrink-0 overflow-hidden rounded-md border bg-black transition-colors disabled:opacity-50',
+              o.rel === 0 ? 'border-primario-borda' : 'border-linha hover:border-linha2')}>
+            <Miniatura src={urlMiniatura(loteId, o.video, o.v_local) ?? undefined} className="h-full w-full" />
+            <span className="num absolute inset-x-0 bottom-0 bg-black/60 text-center text-[11px] leading-4 text-white">
+              {o.rel === 0 ? 'hoje' : `${o.rel > 0 ? '+' : '−'}${Math.abs(o.rel)} s`}
+            </span>
+            <span className="absolute inset-0 bg-primario/0 transition-colors group-hover/q:bg-primario/15" />
+          </button>
+        ))}
+      </div>
     </div>
   )
 }
@@ -126,7 +158,17 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
               <Interruptor compacto ligado={!!est.abafar} mudar={(v) => void mexer({ abafar: v })} rotulo="Abaixar mais o som do vídeo quando a narração fala"
                 descricao={tipo === 'hibrido' ? 'Quando você fala na câmera, o som volta ao volume cheio.' : undefined} />
               <Interruptor compacto ligado={!!est.legenda_narracao} mudar={(v) => void mexer({ legenda_narracao: v })} rotulo="Legenda da narração (só letra branca, sem tarja)"
-                descricao="Palavrão aparece com * só na legenda; o áudio fica como foi falado." />
+                descricao="Letra grande, em caixa alta, do jeito que foi falado; cada palavra aparece quando é dita." />
+              <Interruptor compacto ligado={est.bipe_palavrao !== false} mudar={(v) => void mexer({ bipe_palavrao: v })} rotulo="Bipe no palavrão"
+                descricao="A voz some na palavra e entra o bipe; a legenda mostra C*RALHO." />
+              <Interruptor compacto ligado={est.encurtar_silencios !== false} mudar={(v) => void mexer({ encurtar_silencios: v })} rotulo="Encurtar silêncios longos"
+                descricao="Pausa de mais de 3 s na narração vira ~1 s (parecia que o vídeo tinha cortado)." />
+              {tipo !== 'hibrido' && (
+                <Interruptor compacto ligado={est.abaixar_fala_antiga !== false} mudar={(v) => void mexer({ abaixar_fala_antiga: v })} rotulo="Calar a fala que já estava no vídeo"
+                  descricao="Quando o vídeo já tem alguém falando (ex.: uma narração antiga), essa fala fica quase muda; o resto do som continua." />
+              )}
+              <Interruptor compacto ligado={est.placas !== false} mudar={(v) => void mexer({ placas: v })} rotulo="Borrar placas de carro"
+                descricao="Sugerido em vlog e narração. O app procura as placas e borra sempre que aparecem; confira na prévia." />
               {tipo === 'hibrido' && (
                 <>
                   <Interruptor compacto ligado={!!est.esticar} mudar={(v) => void mexer({ esticar: v })} rotulo="Esticar o B-roll (até 25% mais lento)" descricao="Para a narração caber nos vãos sem fala." />
@@ -143,6 +185,18 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
               <span className="num w-[56px] text-center font-medium">{comSinal(est.desloc ?? 0)}</span>
               <BotaoIcone icone={ChevronRight} rotulo="Narração 0,5 s mais tarde" disabled={ocupado} onClick={() => void mexer({ desloc: Math.round(((est.desloc ?? 0) + 0.5) * 10) / 10 })} />
               <span className="text-[12px] text-texto3">Use quando a voz começa antes ou depois da hora certa no vídeo todo.</span>
+            </div>
+          )}
+
+          {!!est.candidatos_visuais?.length && (
+            <div className="mt-5">
+              <div className="mb-2 flex items-baseline justify-between gap-3">
+                <span className="flex items-center gap-1.5 text-[14px] font-medium"><Eye className="h-4 w-4 text-primario-claro" />Falas que citam algo na tela</span>
+                <span className="text-[12px] text-texto3">Ex.: “e agora na 99” deve cair quando a tela da 99 aparece. Um clique no quadro certo e pronto.</span>
+              </div>
+              <div className="divide-y divide-linha/70 rounded-xl border border-linha bg-painel2/30">
+                {est.candidatos_visuais.map((c) => <LinhaVisual key={c.id} c={c} loteId={loteId} ocupado={ocupado} mexer={(m) => void mexer(m)} />)}
+              </div>
             </div>
           )}
 

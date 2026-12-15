@@ -89,8 +89,15 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
   empurrar a cena 0,5 s mais cedo ou mais tarde, o **volume do som original** (padrão −8 dB; nunca some, o mínimo é
   −24 dB), "abaixar mais quando a narração fala", "adiantar/atrasar a narração inteira" e âncoras à mão.
   Mudou algo? Clique em "Atualizar prévia".
-- A legenda da narração sai no estilo **"Só letra branca"** (sem tarja, contorno fino e sombra); palavrão aparece
-  com * só na legenda. A sua fala na câmera (no Misto) mantém a legenda do canal.
+- A legenda da narração sai no estilo **"Só letra branca"**: grande, em CAIXA ALTA, sem tarja, do jeito que foi falado
+  (gíria fica gíria: "NÓIS", "VAMO QUE VAMO"), e cada palavra só aparece quando é dita. A sua fala na câmera (no
+  Misto) mantém a legenda do canal.
+- Palavrão da narração ganha **bipe** (a legenda mostra C*RALHO); silêncio de mais de 3 s vira ~1 s; se o vídeo já
+  tinha alguém falando (uma narração antiga), essa fala fica quase muda. Tudo ligado por padrão, com chave na revisão.
+- **Falas que citam algo na tela** ("e agora na 99", calculadora, Mercedes, carregador): a revisão mostra uma tira de
+  quadros; clique no quadro certo e a fala passa a cair ali.
+- **Placas de carro**: em vlog e narração o app sugere borrar as placas (ligado). Confira na prévia: o detector é
+  simples (sem IA) e pode deixar passar alguma.
 
 ## Editor do corte (1.6)
 No cartão de cada corte, **Editar** abre o editor. O vídeo original nunca é mexido: tudo fica guardado no corte e

@@ -38,13 +38,13 @@ def _rms(arq, ini, dur, freq):
 def lote_narracao(app_isolado, video_sintetico, tmp_path):
     """Fábrica: lote_narracao(tipo, pal_video, pal_narr, dur_video, dur_narr) -> (lote, item). Vídeo com tom de
     220 Hz (o "som original") e narração com tom de 1 kHz; transcrições falsas no cache."""
-    def fazer(tipo, pal_video, pal_narr, dur_video=20.0, dur_narr=18.0, formato="vertical", nome=None):
+    def fazer(tipo, pal_video, pal_narr, dur_video=20.0, dur_narr=18.0, formato="vertical", nome=None, freq_narr=1000):
         v = tmp_path / f"video_{nome or tipo}.mp4"     # imagem andando + tom de 220 Hz (o "som original")
         tam = "360x640" if formato == "vertical" else "640x360"
         _ff(["-f", "lavfi", "-i", f"testsrc2=s={tam}:r=30:d={dur_video}", "-f", "lavfi", "-i", f"sine=f=220:d={dur_video}",
              "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(v)])
         n = tmp_path / f"narr_{tipo}.m4a"
-        _ff(["-f", "lavfi", "-i", f"sine=f=1000:d={dur_narr}", "-c:a", "aac", str(n)])
+        _ff(["-f", "lavfi", "-i", f"sine=f={freq_narr}:d={dur_narr}", "-c:a", "aac", str(n)])
         cfg = config.carregar()
         gravar_transcricao(v, {"duracao": dur_video, "segmentos": [], "palavras": pal_video})
         narracao._arq_cache_narracao(str(n), cfg).write_text(json.dumps(
@@ -93,7 +93,7 @@ def test_montado_som_original_nunca_zerado(lote_narracao, tmp_path):
     assert narr_db > orig_db + 6                              # narração na frente
     assert orig_db > -70                                      # o som do vídeo continua lá (zerado seria < -90)
     txt = (tmp_path / f"trab_{lote}" / "narr.ass").read_text(encoding="utf-8")
-    assert "Style: Narr,Montserrat ExtraBold" in txt and ",1,1.6,2.5,2," in txt   # só letra branca, sem tarja
+    assert "Style: Narr,Montserrat ExtraBold" in txt and ",1,2.4,3,2," in txt     # só letra branca, sem tarja
     rel = item["relatorio_render"]
     assert rel["lufs"] is None or -16.5 <= rel["lufs"] <= -11.5
 
@@ -175,6 +175,61 @@ def test_video_preto_nao_vira_broll(app_isolado, video_sintetico):
     v = video_sintetico("preto", dur=30.0)
     fala = [{"video": "V1", "inicio": 2.0, "fim": 8.0}, {"video": "V1", "inicio": 20.0, "fim": 26.0}]
     assert narracao.com_broll(fala, [{"id": "V1", "caminho": str(v), "duracao": 30.0}]) == fala
+
+
+# ---------------------------------------------------------------- pedidos de 15/12 (depois do vlog do dia 14)
+def test_palavrao_ganha_bipe_e_a_voz_some(lote_narracao, tmp_path):
+    narr = pal(0.5, 3.0, "bom dia rapaziada") + [[5.0, 5.6, "caralho", 0.9]] + pal(7.0, 9.0, "vamo que vamo")
+    lote, item = lote_narracao("montado", [], narr, dur_video=12.0, dur_narr=11.0, nome="n_bipe", freq_narr=600)
+    saida, _ = _render(lote, item, tmp_path)
+    p = narracao.bipes_na_saida(narr, [{"n_ini": 0.0, "n_fim": 11.0, "o_ini": 0.0}], {})
+    x0, x1 = p[0]
+    assert _rms(saida, x0 + 0.1, x1 - x0 - 0.2, 1000) > _rms(saida, 2.0, 0.6, 1000) + 20     # o bipe está lá
+    assert _rms(saida, x0 + 0.1, x1 - x0 - 0.2, 600) < _rms(saida, 2.0, 0.6, 600) - 20       # e a voz sumiu
+    txt = (tmp_path / f"trab_{lote}" / "narr.ass").read_text(encoding="utf-8")
+    assert "C*RALHO" in txt
+    cfg = pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json"))
+    narracao.ajustar(lote, {"bipe_palavrao": False}, cfg)
+    sem = tmp_path / "sem_bipe.mp4"
+    narracao.renderizar(lote, item, cfg, tmp_path / "trab_sem_bipe", sem)
+    assert _rms(sem, x0 + 0.1, x1 - x0 - 0.2, 1000) < -60
+
+
+def test_fala_antiga_do_video_fica_quase_muda(lote_narracao, tmp_path):
+    video = pal(10.0, 14.0, "aqui eu já tava me preparando pra sair")        # a narração antiga, dentro do vídeo
+    lote, item = lote_narracao("montado", video, pal(0.5, 18.0, "uma narração nova bem comprida " * 3),
+                               dur_video=20.0, dur_narr=19.0, nome="n_antiga", freq_narr=1000)
+    cfg = pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json"))
+    narracao.ajustar(lote, {"abafar": False}, cfg)            # só o efeito da fala antiga (sem o sidechain)
+    saida, _ = _render(lote, item, tmp_path)
+    p = narracao.planejar(narracao.ler_estado(lote), narracao._contexto(lote, cfg), narracao.narracao_em_cache(
+        narracao.ler_estado(lote)["arquivo"], cfg))
+    f = narracao._mapa_saida(p)
+    dentro, fora = f(11.5), f(4.0)
+    assert _rms(saida, dentro, 1.5, 220) < _rms(saida, fora, 1.5, 220) - 12        # -30 dB contra -8 dB
+    assert _rms(saida, dentro, 1.5, 220) > -95                                     # quase mudo, não zerado
+
+
+def test_placa_borrada_no_video_com_narracao(lote_narracao, tmp_path, monkeypatch):
+    from cortes_app import placas
+    caixa = {"inicio": 0.0, "fim": 20.0, "x": 0.25, "y": 0.45, "w": 0.4, "h": 0.06, "nota": 0.9, "n": 5, "t": 3.0}
+    monkeypatch.setattr(placas, "placas_do_trecho", lambda *a, **k: [dict(caixa)])
+    lote, item = lote_narracao("montado", VIDEO_FALA, NARR, nome="n_placa")
+    saida, _ = _render(lote, item, tmp_path)
+    cfg = pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json"))
+    narracao.ajustar(lote, {"placas": False}, cfg)
+    sem = tmp_path / "sem_placa.mp4"
+    narracao.renderizar(lote, item, cfg, tmp_path / "trab_sem_placa", sem)
+
+    def quadro(arq):
+        import numpy as np
+        r = subprocess.run([FFMPEG, "-v", "error", "-ss", "6", "-i", str(arq), "-frames:v", "1", "-vf",
+                            "scale=270:480,format=gray", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+        return np.frombuffer(r.stdout, np.uint8).astype(float).reshape(480, 270)
+    dif = abs(quadro(saida) - quadro(sem))
+    dentro = dif[int(480 * 0.46):int(480 * 0.50), int(270 * 0.3):int(270 * 0.6)].mean()
+    fora = dif[int(480 * 0.10):int(480 * 0.30), :].mean()
+    assert dentro > 8 and fora < 3          # só a caixa da placa mudou (borrada); o resto da imagem é o mesmo
 
 
 # ---------------------------------------------------------------- conversa: igual à 1.4.0

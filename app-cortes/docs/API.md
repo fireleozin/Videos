@@ -270,14 +270,17 @@ curtas sem fala) ou **narração por cima** (`montado`, `bruto`, `hibrido`). A n
 - `GET /api/narracao/arquivo?caminho=` → `{caminho, nome, duracao}` ou 400 (caminho colado).
 - `GET /api/narracao/audios_baixados` → `[{caminho, nome, duracao, criado}]` (áudios do Baixar mídia).
 - `GET /api/lotes/{id}/narracao` → `{ativo, edicao, tipo, nome_tipo, nomes, sugestao, tem_narracao, arquivo_nome,
-  desloc, volume_original_db, abafar, legenda_narracao, esticar, estender, limites: {volume_min: -24, volume_max: 0,
+  desloc, volume_original_db, abafar, legenda_narracao, esticar, estender, bipe_palavrao, encurtar_silencios,
+  abaixar_fala_antiga, placas, candidatos_visuais: [{id, n, palavra, fala, v_estimado,
+  opcoes: [{v, video, v_local, rel}]}], limites: {volume_min: -24, volume_max: 0,
   desloc_max: 30, ajuste_max: 15, vel_min: 0.85, vel_max: 1.25}, duracao_narracao, duracao_video,
   ancoras: [{id, n, v, ajuste, ativa, auto, nota, fala, cena, video, v_local, erro}],
   resumo: {duracao, vel_min, vel_max, segmentos, avisos: [str], sem_fala_s, fala_camera_s, narracao_s}}`.
   `n` = tempo na narração, `v` = tempo na linha do tempo dos vídeos (um depois do outro), `ajuste` = empurrão da
   cena (s), `erro` = quanto a cena ficou fora do lugar depois do limite de velocidade.
 - `PUT /api/lotes/{id}/narracao` `{tipo?, desloc?, volume_original_db?, abafar?, legenda_narracao?, esticar?,
-  estender?, ancoras?: [{id, ajuste?, ativa?}], nova_ancora?: {n, v}, apagar_ancora?: id}` → o mesmo do GET.
+  estender?, bipe_palavrao?, encurtar_silencios?, abaixar_fala_antiga?, placas?, ancoras?: [{id, ajuste?, ativa?}],
+  nova_ancora?: {n, v}, apagar_ancora?: id, dispensar_visual?: n}` → o mesmo do GET.
   Refaz o plano só com o cache (nunca transcreve de novo) e atualiza `plano.json` (trechos, duração). Valores fora
   do limite são presos no limite (volume nunca abaixo de -24 dB: o som original nunca zera). 409 com o lote em
   andamento; 400 para tipo com narração num lote criado sem narração.
@@ -288,6 +291,25 @@ curtas sem fala) ou **narração por cima** (`montado`, `bruto`, `hibrido`). A n
   ExtraBold ~74 px, branca, contorno 1,6, sombra suave, a ~70% da altura, sem tarja; palavrão com * só na legenda);
   no `hibrido` a fala da câmera mantém o estilo do canal e o volume cheio. Estado em `<lote>/narracao.json`.
 - Estilo de legenda novo `branca` ("Só letra branca") também na Aparência (`/api/aparencia/opcoes`).
+- Ajustes de 15/12 (depois do vlog do dia 14), todos ligados por padrão e com chave na revisão:
+  - legenda `branca` maior e em CAIXA ALTA (Montserrat ExtraBold 92, contorno 2,4, sombra 3, MarginV 540), até 3
+    palavras / ~17 letras por bloco; cada palavra só aparece quando é dita (as próximas ficam invisíveis com
+    `{\alpha&HFF&}` e guardam o lugar);
+  - a narração é transcrita com um `initial_prompt` de gíria (tá, tô, pra, cê, nóis, tamo, vamo que vamo…) + o "jeito
+    de falar" e os nomes do canal; a legenda nunca "corrige" a gíria. Cache próprio (`narr_<chave>_g<prompt>.json`);
+  - `bipe_palavrao`: a voz some no palavrão e entra o bipe de 1 kHz do app; a legenda mostra C*RALHO (lista da
+    seleção `heuristica.PALAVRAO`, a censura padrão e gírias como "carai"; a troca do "jeito de falar" não conta);
+  - `encurtar_silencios`: silêncio de mais de 3 s na narração vira ~1 s (âncoras e legendas remapeadas);
+  - `abaixar_fala_antiga` (montado/bruto): onde o vídeo já tem fala (transcrição do vídeo), o som original vai a
+    -30 dB; o resto do ambiente fica no volume escolhido;
+  - velocidade por trecho: 0,85-1,25x onde há fala na câmera ou rosto (cache da análise); 0,65-1,6x no resto (tela do
+    celular, estrada);
+  - `candidatos_visuais`: falas que citam algo visível (99, calculadora, Mercedes, carregador…) sem âncora perto; a
+    revisão mostra 7 quadros em volta de onde a fala cai hoje e um clique vira `nova_ancora`;
+  - `placas` (Estúdio: `opcoes.desfocar_placas`, sugerido ligado em vlog e narração): detector do app
+    (`placas.py`, OpenCV, sem modelo), sem falsos de tela de celular (proporção 1,7-6,5; até 45% da largura e 12% da
+    altura). No vlog liga `placas_auto` do corte (render normal). **A avaliar:** um YOLO de placas em ONNX
+    (morsetechlab yolov11 license-plate) acertou bem mais no teste manual, mas é AGPL: não vem com o app.
 
 ## Efeitos prontos, animações do app e logo (1.5.0)
 Lógica em `cortes_app/efeitos_prontos.py` (biblioteca e packs), `seguranca_midia.py` (conferência), `animacoes.py`

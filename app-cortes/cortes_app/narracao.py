@@ -51,7 +51,18 @@ TIPOS = TIPOS_PROPRIO + TIPOS_NARRACAO
 NOMES = {"conversa": "Conversa", "vlog": "Vlog (fala + cenas curtas)",
          "montado": "Vídeo já montado (só narração e legenda)", "bruto": "Gravação bruta + narração",
          "hibrido": "Misto (fala na câmera + narração nos vãos)"}
-VEL_MIN, VEL_MAX = 0.85, 1.25          # duração na saída / duração no original (1,25 = 20% mais lento)
+VEL_MIN, VEL_MAX = 0.85, 1.25          # duração na saída / duração no original (1,25 = 20% mais lento): com gente
+VEL_LIVRE = (0.65, 1.6)                # trecho sem fala na câmera e sem rosto (tela do celular, estrada) aguenta mais
+SILENCIO_LONGO = 3.0                   # silêncio da narração maior que isto encurta para ~1 s (parecia corte)
+SILENCIO_FICA = 1.0
+FALA_ANTIGA_DB = -30.0                 # fala que já estava no som do vídeo (narração antiga): quase muda
+PROMPT_GIRIA = ("Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, "
+                "vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, "
+                "conto, pila, corridinha.")
+# coisas que aparecem na tela quando são ditas (âncora visual: a pessoa escolhe a cena com um clique)
+VISIVEIS = set("""99 uber indrive indriver calculadora mercedes carregador posto gasolina etanol combustivel waze
+dinamico painel shopping aeroporto pix extrato nubank faturamento quilometragem km comfort black chuteira perfume
+odometro""".split())
 VOLUME_PADRAO = -8.0
 VOLUME_MIN, VOLUME_MAX = -24.0, 0.0    # nunca zera o som original
 DESLOC_MAX = 30.0
@@ -64,7 +75,8 @@ ARQ = "narracao.json"
 VERSAO = 1
 # palavrões que a censura padrão do app não tem (só na legenda; o áudio fica como foi falado)
 PALAVROES_EXTRA = {"fuder": "f*der", "foder": "f*der", "fudendo": "f*dendo", "fodendo": "f*dendo",
-                   "porra": "p*rra", "caralho": "c*ralho", "merda": "m*rda", "puta": "p*ta"}
+                   "porra": "p*rra", "caralho": "c*ralho", "merda": "m*rda", "puta": "p*ta", "carai": "c*rai",
+                   "caraio": "c*raio", "krl": "k*l", "fudido": "f*dido", "fodido": "f*dido", "porr": "p*rr"}
 
 
 # ---------------------------------------------------------------- utilidades
@@ -142,16 +154,49 @@ def _modelo(cfg: dict) -> str:
     return cfg.get("whisper_modelo", "large-v3-turbo")
 
 
+def prompt_giria(cfg: dict) -> str:
+    """Prompt do Whisper para a narração: gíria escrita como se fala + o "jeito de falar" e os nomes do canal."""
+    extra = []
+    canal = cfg.get("canal") or cfg.get("canal_atual") or ""
+    jeito = (cfg.get("jeito_de_falar") or {}).get(canal, "") if isinstance(cfg.get("jeito_de_falar"), dict) else ""
+    for linha in str(jeito or "").splitlines():
+        de, sep, para = linha.partition("=")
+        if sep and para.strip():
+            extra.append(para.strip())
+    try:
+        hw = transcrever.hotwords(cfg)
+    except Exception:  # noqa: BLE001
+        hw = ""
+    if hw:
+        extra.append(hw)
+    txt = PROMPT_GIRIA + (" " + ", ".join(extra) + "." if extra else "")
+    return txt[:600]
+
+
 def _arq_cache_narracao(caminho: str, cfg: dict) -> Path:
-    return config.CACHE / f"narr_{transcrever._chave_cache(str(caminho), _modelo(cfg))}.json"
+    import hashlib
+    hp = hashlib.sha1(prompt_giria(cfg).encode("utf-8")).hexdigest()[:8]
+    return config.CACHE / f"narr_{transcrever._chave_cache(str(caminho), _modelo(cfg))}_g{hp}.json"
 
 
 def narracao_em_cache(caminho: str, cfg: dict) -> dict | None:
+    """A transcrição da narração já feita: a do prompt atual ou, se a lista de nomes do canal mudou depois, a mais
+    recente deste arquivo (trocar o tipo/ajustar na revisão nunca transcreve de novo)."""
+    arq = _arq_cache_narracao(caminho, cfg)
+    candidatos = [arq]
     try:
-        d = json.loads(_arq_cache_narracao(caminho, cfg).read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) and isinstance(d.get("palavras"), list) else None
-    except (OSError, ValueError):
-        return None
+        candidatos += sorted(arq.parent.glob(arq.name.rsplit("_g", 1)[0] + "_g*.json"),
+                             key=lambda x: -x.stat().st_mtime)
+    except OSError:
+        pass
+    for c in candidatos:
+        try:
+            d = json.loads(c.read_text(encoding="utf-8"))
+            if isinstance(d, dict) and isinstance(d.get("palavras"), list):
+                return d
+        except (OSError, ValueError):
+            continue
+    return None
 
 
 def transcrever_narracao(caminho: str, cfg: dict, progresso=None) -> dict:
@@ -159,32 +204,30 @@ def transcrever_narracao(caminho: str, cfg: dict, progresso=None) -> dict:
     d = narracao_em_cache(caminho, cfg)
     if d is not None:
         return d
-    if _tem_imagem(caminho):
-        res = transcrever.transcrever(caminho, cfg, progresso)
-    else:
-        dur = duracao(caminho)
-        modelo = transcrever._carregar_modelo(_modelo(cfg), int(cfg.get("whisper_threads") or 0))
-        hw = transcrever.hotwords(cfg) if transcrever.suporta_hotwords() else ""
-        audio = midia.audio_16k(caminho)
-        segs, _ = modelo.transcribe(
-            audio, language="pt", word_timestamps=True, vad_filter=True, beam_size=5,
-            condition_on_previous_text=False, initial_prompt=transcrever.PROMPT_COLOQUIAL,
-            vad_parameters=dict(threshold=0.35, min_silence_duration_ms=600, speech_pad_ms=300),
-            **transcrever._opcoes_extra(modelo, hw))
-        segmentos, palavras = [], []
-        for s in segs:
-            ws = [w for w in (s.words or []) if w.word.strip()]
-            if progresso and dur:
-                progresso(min(float(s.end) / dur, 1.0))
-            prob = (sum(float(w.probability) for w in ws) / len(ws)) if ws else None
-            if transcrever._inventado(s.text, float(getattr(s, "no_speech_prob", 0.0) or 0.0),
-                                      float(getattr(s, "avg_logprob", 0.0) or 0.0), prob,
-                                      float(getattr(s, "compression_ratio", 0.0) or 0.0), None):
-                continue
-            segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})
-            palavras += [[round(float(w.start), 2), round(float(w.end), 2), w.word.strip(), round(float(w.probability), 2)]
-                         for w in ws]
-        res = {"duracao": dur, "segmentos": segmentos, "palavras": palavras}
+    # sempre com o prompt de gíria (mesmo quando a narração vem num arquivo com imagem)
+    dur = duracao(caminho)
+    modelo = transcrever._carregar_modelo(_modelo(cfg), int(cfg.get("whisper_threads") or 0))
+    hw = transcrever.hotwords(cfg) if transcrever.suporta_hotwords() else ""
+    audio = midia.audio_16k(caminho)
+    segs, _ = modelo.transcribe(
+        audio, language="pt", word_timestamps=True, vad_filter=True, beam_size=5,
+        condition_on_previous_text=False, initial_prompt=prompt_giria(cfg),
+        vad_parameters=dict(threshold=0.35, min_silence_duration_ms=600, speech_pad_ms=300),
+        **transcrever._opcoes_extra(modelo, hw))
+    segmentos, palavras = [], []
+    for s in segs:
+        ws = [w for w in (s.words or []) if w.word.strip()]
+        if progresso and dur:
+            progresso(min(float(s.end) / dur, 1.0))
+        prob = (sum(float(w.probability) for w in ws) / len(ws)) if ws else None
+        if transcrever._inventado(s.text, float(getattr(s, "no_speech_prob", 0.0) or 0.0),
+                                  float(getattr(s, "avg_logprob", 0.0) or 0.0), prob,
+                                  float(getattr(s, "compression_ratio", 0.0) or 0.0), None):
+            continue
+        segmentos.append({"ini": round(float(s.start), 2), "fim": round(float(s.end), 2), "texto": s.text.strip()})
+        palavras += [[round(float(w.start), 2), round(float(w.end), 2), w.word.strip(), round(float(w.probability), 2)]
+                     for w in ws]
+    res = {"duracao": dur, "segmentos": segmentos, "palavras": palavras}
     res = {k: v for k, v in res.items() if not str(k).startswith("_")}
     try:
         config.CACHE.mkdir(parents=True, exist_ok=True)
@@ -583,8 +626,10 @@ def _seg(v0, v1, f, o0, fala=False) -> dict:
             "o_fim": round(o0 + (v1 - v0) * f, 3), "fala": bool(fala)}
 
 
-def plano_montado(V: float, n_fim: float, ancoras: list, desloc: float = 0.0, n_ini: float = 0.0) -> dict:
-    """Vídeo já montado: nada sai; velocidade por trecho entre as âncoras [(n, v)] (já com os ajustes)."""
+def plano_montado(V: float, n_fim: float, ancoras: list, desloc: float = 0.0, n_ini: float = 0.0,
+                  limites=None) -> dict:
+    """Vídeo já montado: nada sai; velocidade por trecho entre as âncoras [(n, v)] (já com os ajustes).
+    limites(v0, v1) -> (mín, máx) da velocidade do trecho (padrão 0,85-1,25; sem gente na tela, 0,65-1,6)."""
     avisos = []
     o_narr0 = max(0.0, desloc + n_ini)
     pecas = [{"n_ini": round(max(0.0, -desloc, n_ini), 3), "n_fim": round(n_fim, 3), "o_ini": round(o_narr0, 3)}]
@@ -604,7 +649,8 @@ def plano_montado(V: float, n_fim: float, ancoras: list, desloc: float = 0.0, n_
         dv = v1 - v0
         if dv < 0.05:
             continue
-        f = _limitar((o1 - cur) / dv, VEL_MIN, VEL_MAX)
+        lo, hi = limites(v0, v1) if limites else (VEL_MIN, VEL_MAX)
+        f = _limitar((o1 - cur) / dv, lo, hi)
         segs.append(_seg(v0, v1, f, cur))
         cur += dv * f
         erros.append(round(cur - o1, 2))
@@ -892,6 +938,8 @@ def opcoes_validas(opcoes: dict) -> dict:
         op["narracao"] = validar_arquivo(op.get("narracao"))
     else:
         op.pop("narracao", None)
+    if "desfocar_placas" in op:
+        op["desfocar_placas"] = bool(op["desfocar_placas"])
     sug = op.get("sugestao_tipo")
     if isinstance(sug, dict) and sug.get("tipo") in TIPOS:
         op["sugestao_tipo"] = {"tipo": sug["tipo"], "motivo": str(sug.get("motivo") or "")[:300]}
@@ -911,7 +959,13 @@ def tipo_do_lote(dados: dict) -> str:
 def _novo_estado(tipo: str, arquivo: str | None, sugestao: dict | None) -> dict:
     return {"versao": VERSAO, "tipo": tipo, "arquivo": arquivo, "sugestao": sugestao, "desloc": 0.0,
             "volume_original_db": VOLUME_PADRAO, "abafar": True, "legenda_narracao": True, "esticar": False,
-            "estender": False, "ancoras": [], "ancoras_tipo": None}
+            "estender": False, "ancoras": [], "ancoras_tipo": None,
+            # 1.4.1 (pedido da dona e da esposa do Danilo depois do vlog do dia 14)
+            "bipe_palavrao": True,          # bipe de 1 kHz no palavrão da narração (a legenda mostra C*RALHO)
+            "encurtar_silencios": True,     # silêncio de mais de 3 s na narração vira ~1 s
+            "abaixar_fala_antiga": True,    # fala que já estava no som do vídeo fica quase muda (-30 dB)
+            "placas": True,                 # borrar placas de carro (sugerido em vlog e narração)
+            "visuais_dispensados": []}
 
 
 def _contexto(lote: str, cfg: dict) -> dict:
@@ -931,8 +985,85 @@ def _contexto(lote: str, cfg: dict) -> dict:
             bons += [(ini + a, ini + b) for a, b in cenas.bons_intervalos(am, 0.0, dur)]
         except Exception:  # noqa: BLE001  (sem leitura das cenas: toda a imagem conta como boa)
             bons.append((ini, ini + dur))
-    return {"dados": dados, "videos": videos, "linha": linha, "trs": trs, "bons": bons,
+    gente = []        # onde tem rosto na tela (só o cache da análise; sem cache, conta a fala na câmera)
+    for vid, cam, ini, dur in linha:
+        for t, n in _rostos_em_cache(cam):
+            if n:
+                gente.append(ini + float(t))
+    return {"dados": dados, "videos": videos, "linha": linha, "trs": trs, "bons": bons, "gente": gente,
             "V": linha[-1][2] + linha[-1][3] if linha else 0.0, "pal_video": _palavras_linha(linha, trs)}
+
+
+def _rostos_em_cache(caminho: str) -> list:
+    """[(t, n_rostos)] que a análise já guardou (rostos.presenca); vazio se não houver (nunca lê o vídeo aqui)."""
+    import hashlib
+    try:
+        st = os.stat(caminho)
+        chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|presenca".encode()).hexdigest()[:16]
+        d = json.loads((config.CACHE / f"{chave}_rostos.json").read_text(encoding="utf-8"))
+        return [(float(x[0]), int(x[1])) for x in d if isinstance(x, (list, tuple)) and len(x) >= 2]
+    except (OSError, ValueError, TypeError):
+        return []
+
+
+def limites_de_velocidade(ctx: dict):
+    """(v0, v1) -> (mín, máx): com fala na câmera ou rosto na tela, 0,85-1,25x; sem gente (tela do celular,
+    estrada), 0,65-1,6x."""
+    falas = blocos_de_fala(ctx.get("pal_video") or [], ctx.get("V") or 0.0)
+    gente = sorted(ctx.get("gente") or [])
+
+    def f(v0, v1):
+        if any(a < v1 and b > v0 for a, b in falas):
+            return VEL_MIN, VEL_MAX
+        k = bisect.bisect_left(gente, v0 - 0.5)
+        if k < len(gente) and gente[k] <= v1 + 0.5:
+            return VEL_MIN, VEL_MAX
+        return VEL_LIVRE
+    return f
+
+
+# ---------------------------------------------------------------- silêncios longos da narração
+def silencios_longos(palavras: list, limite: float = SILENCIO_LONGO, fica: float = SILENCIO_FICA) -> list:
+    """Cortes [(a, b)] (tempo da narração) que deixam cada silêncio de mais de `limite` s com ~`fica` s."""
+    ws = sorted((_num(w[0]), _num(w[1])) for w in palavras)
+    out = []
+    for (a0, a1), (b0, _b1) in zip(ws, ws[1:]):
+        if b0 - a1 > limite:
+            out.append((round(a1 + fica / 2, 3), round(b0 - fica / 2, 3)))
+    return out
+
+
+def _n2(t: float, cortes: list) -> float:
+    """Tempo da narração original -> narração sem os silêncios cortados."""
+    menos = 0.0
+    for a, b in cortes:
+        if t >= b:
+            menos += b - a
+        elif t > a:
+            return a - menos
+    return t - menos
+
+
+def _pecas_no_original(pecas: list, cortes: list) -> list:
+    """Pedaços no tempo editado -> pedaços do áudio original (pulando os silêncios cortados)."""
+    if not cortes:
+        return pecas
+    mantidos, ant = [], 0.0
+    for a, b in cortes:
+        mantidos.append((ant, a))
+        ant = b
+    mantidos.append((ant, float("inf")))
+    out = []
+    for pc in pecas:
+        e0, e1 = pc["n_ini"], pc["n_fim"]
+        for ka, kb in mantidos:
+            ea = _n2(ka, cortes)
+            eb = ea + (kb - ka)
+            x0, x1 = max(e0, ea), min(e1, eb)
+            if x1 - x0 > 0.01:
+                out.append({"n_ini": round(ka + (x0 - ea), 3), "n_fim": round(ka + (x1 - ea), 3),
+                            "o_ini": round(pc["o_ini"] + (x0 - e0), 3)})
+    return out
 
 
 def atualizar_ancoras_auto(est: dict, ctx: dict, narr: dict) -> None:
@@ -963,17 +1094,25 @@ def planejar(est: dict, ctx: dict, narr: dict | None) -> dict:
     V = ctx["V"]
     if est["tipo"] not in TIPOS_NARRACAO or not narr:
         return {"segmentos": [], "pecas": [], "fala_camera": [], "duracao": 0.0, "avisos": [], "erros_ancoras": []}
-    pal_n = narr.get("palavras") or []
+    pal_orig = narr.get("palavras") or []
+    cortes = silencios_longos(pal_orig) if est.get("encurtar_silencios", True) else []
+    pal_n = [[_n2(_num(w[0]), cortes), _n2(_num(w[1]), cortes)] + list(w[2:]) for w in pal_orig]
     n_fim = max([_num(w[1]) for w in pal_n] or [_num(narr.get("duracao"))])
     n_ini = min([_num(w[0]) for w in pal_n] or [0.0])
-    anc = _ancoras_efetivas(est)
+    anc = [(_n2(n, cortes), v) for n, v in _ancoras_efetivas(est)]
     if est["tipo"] == "montado":
-        p = plano_montado(V, n_fim, anc, _num(est.get("desloc")), n_ini=max(0.0, n_ini - 0.3))
+        p = plano_montado(V, n_fim, anc, _num(est.get("desloc")), n_ini=max(0.0, n_ini - 0.3),
+                          limites=limites_de_velocidade(ctx))
     elif est["tipo"] == "bruto":
         p = plano_bruto(V, ctx["bons"], frases(pal_n), anc, n_fim)
     else:
         p = plano_hibrido(V, ctx["bons"], ctx["pal_video"], frases(pal_n), anc, n_fim,
                           bool(est.get("esticar")), bool(est.get("estender")))
+    p["pecas"] = _pecas_no_original(p["pecas"], cortes)
+    p["cortes_silencio"] = cortes
+    if cortes:
+        p["avisos"].append(f"{len(cortes)} silêncio(s) longo(s) da narração ficaram com ~1 s "
+                           f"({sum(b - a for a, b in cortes):.0f} s a menos).")
     vels = [s["fator"] for s in p["segmentos"]] or [1.0]
     p["vel_min"], p["vel_max"] = min(vels), max(vels)
     if not est.get("ancoras") and est["tipo"] == "montado":
@@ -1007,7 +1146,10 @@ def preparar_edicao(lote: str, dados: dict, videos: list, cfg: dict, item: dict,
     item["tipo_video"] = tipo
     item["trechos_fala"] = [dict(t) for t in item.get("trechos") or []]
     est = _novo_estado(tipo, op.get("narracao") if tipo in TIPOS_NARRACAO else None, op.get("sugestao_tipo"))
-    if tipo == "vlog":
+    # placas: sugerido ligado em vlog e narração (a dona quer sempre borradas); o Estúdio pode desligar
+    est["placas"] = bool(op.get("desfocar_placas", True))
+    if tipo == "vlog" and est["placas"]:
+        item["placas_auto"] = True        # o render normal (editor_render) borra as placas achadas
         if status:
             status("escolhendo", 0.8, "Procurando cenas sem fala com imagem boa…")
         item["trechos"] = com_broll(item["trechos"], videos, bool(cfg.get("musica_edicao")), log=log)
@@ -1050,15 +1192,15 @@ def _resumo(p: dict) -> dict:
 
 # ---------------------------------------------------------------- legendas
 def _blocos_legenda(palavras: list) -> list:
-    """Blocos curtos (até 4 palavras / ~22 letras / 2,2 s), como na edição feita à mão."""
+    """Blocos curtos para a letra grande: até 3 palavras / ~17 letras / 1,9 s; quebra na pausa e na pontuação."""
     blocos, cur = [], []
     for p in palavras:
-        if cur and (len(cur) >= 4 or p[0] - cur[-1][1] > 0.6 or p[1] - cur[0][0] > 2.2
-                    or sum(len(x[2]) for x in cur) > 22):
+        txt = re.sub(r"[,.]", "", " ".join(x[2] for x in cur + [p]))
+        if cur and (len(cur) >= 3 or p[0] - cur[-1][1] > 0.45 or p[1] - cur[0][0] > 1.9 or len(txt) > 17):
             blocos.append(cur)
             cur = []
         cur.append(p)
-        if re.search(r"[.,?!]$", p[2]) and len(cur) >= 2:
+        if re.search(r"[.,?!]$", p[2]):
             blocos.append(cur)
             cur = []
     if cur:
@@ -1073,24 +1215,35 @@ def _ts(t: float) -> str:
 
 
 def estilo_branca(W: int, H: int) -> str:
-    """Linha de estilo ASS do "Só letra branca" (mesma fonte/tamanho do estilo "branca" das legendas)."""
+    """Linha de estilo ASS do "Só letra branca" (mesma fonte, tamanho, contorno e sombra do estilo "branca")."""
     from . import legendas
-    fonte, tam = legendas._NOVOS.get("branca", ("Montserrat ExtraBold", 74))[:2]
+    fonte, tam = legendas._NOVOS.get("branca", ("Montserrat ExtraBold", 92))[:2]
     if H >= W:
-        tam_px, margem_v, margem_l = int(tam * W / 1080), int(H * (1 - legendas.BRANCA_Y_PCT / 100)), int(90 * W / 1080)
+        tam_px, margem_v, margem_l = int(tam * W / 1080), int(round(H * 540 / 1920)), int(80 * W / 1080)
     else:
-        tam_px, margem_v, margem_l = int(58 * H / 1080), int(H * 0.09), int(200 * W / 1920)
-    return (f"Style: Narr,{fonte},{tam_px},&H00FFFFFF,&H00FFFFFF,&H64000000,&H82000000,0,0,0,0,100,100,0,0,1,"
+        tam_px, margem_v, margem_l = int(70 * H / 1080), int(H * 0.09), int(200 * W / 1920)
+    return (f"Style: Narr,{fonte},{tam_px},&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,1,0,1,"
             f"{legendas.BRANCA_CONTORNO},{legendas.BRANCA_SOMBRA},2,{margem_l},{margem_l},{margem_v},1")
 
 
-def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: Path, fim: float) -> int:
-    """Legenda da narração (só letra branca). palavras_saida: [(ini, fim, palavra)] no tempo final."""
+def _mapa_censura(censura: dict) -> dict:
+    return {**PALAVROES_EXTRA, **(censura or {})}
+
+
+def texto_legenda(palavra: str, censura: dict) -> str:
+    """Como a palavra aparece na legenda da narração: do jeito que foi falada (gíria fica gíria), em CAIXA ALTA,
+    com o palavrão mascarado (C*RALHO)."""
     from . import legendas
-    mapa = {**PALAVROES_EXTRA, **(censura or {})}
+    return legendas.censurar(str(palavra).strip(), _mapa_censura(censura)).upper()
+
+
+def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: Path, fim: float) -> int:
+    """Legenda da narração (só letra branca, grande e em caixa alta). Cada palavra só aparece quando é dita: as
+    próximas já ocupam o lugar, invisíveis, para a linha não andar. palavras_saida: [(ini, fim, palavra)]."""
+    from . import legendas
     pal = []
     for a, b, w in sorted(palavras_saida):
-        t = legendas.censurar(str(w).strip(), mapa)
+        t = texto_legenda(w, censura)
         if t and a < fim - 0.1:
             pal.append((a, min(b, fim - 0.1), legendas._esc(t)))
     linhas = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0",
@@ -1099,19 +1252,45 @@ def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: P
               "Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
               "MarginL, MarginR, MarginV, Encoding", estilo_branca(W, H), "", "[Events]",
               "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
+
+    def limpa(t):
+        return re.sub(r"[,.;:]+$", "", t)
     blocos = _blocos_legenda(pal)
     for i, bl in enumerate(blocos):
-        ini = bl[0][0]
-        fim_b = max(bl[-1][1] + 0.15, ini + 0.5)
+        fim_b = bl[-1][1] + 0.30
         if i + 1 < len(blocos):
             fim_b = min(fim_b, blocos[i + 1][0][0] - 0.02)
         fim_b = min(fim_b, fim - 0.05)
-        if fim_b - ini < 0.1:
-            continue
-        txt = re.sub(r"[,.;:]+$", "", " ".join(x[2] for x in bl).strip())
-        linhas.append(f"Dialogue: 0,{_ts(ini)},{_ts(fim_b)},Narr,,0,0,0,,{txt}")
+        for k, w in enumerate(bl):
+            ini = w[0]
+            ate = bl[k + 1][0] if k + 1 < len(bl) else fim_b
+            if ate - ini < 0.04:
+                continue
+            vistas = " ".join(limpa(x[2]) for x in bl[:k + 1])
+            futuras = " ".join(limpa(x[2]) for x in bl[k + 1:])
+            txt = vistas + (" {\\alpha&HFF&}" + futuras if futuras else "")
+            linhas.append(f"Dialogue: 0,{_ts(ini)},{_ts(ate)},Narr,,0,0,0,,{txt}")
     caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8")
     return len(blocos)
+
+
+def palavroes(palavras: list, cfg: dict) -> list:
+    """Faixas [(ini, fim)] (tempo da narração) dos palavrões ditos: lista da seleção (heuristica.PALAVRAO), a
+    censura padrão do app e as gírias ("carai"). A troca do "jeito de falar" (mesmo = memo) não conta."""
+    try:
+        from .heuristica import PALAVRAO
+    except Exception:  # noqa: BLE001
+        PALAVRAO = None
+    chaves = {_norm(k) for k in (config.PADRAO.get("censura") or {})} | {_norm(k) for k in PALAVROES_EXTRA}
+    for k, v in (cfg.get("censura") or {}).items() if isinstance(cfg.get("censura"), dict) else []:
+        if "*" in str(v):
+            chaves.add(_norm(k))
+    out = []
+    for w in palavras:
+        raw = str(w[2])
+        if _norm(raw) in chaves or (PALAVRAO is not None and PALAVRAO.search(raw)):
+            out.append((max(0.0, _num(w[0]) - 0.04), _num(w[1]) + 0.04))
+    return out
 
 
 def palavras_narracao_na_saida(pal_n: list, pecas: list) -> list:
@@ -1137,6 +1316,37 @@ def palavras_fala_na_saida(pal_video: list, segs: list) -> list:
     return out
 
 
+# ---------------------------------------------------------------- placas e bipes
+def placa_plausivel(q: dict, inf) -> bool:
+    """Tira os falsos da tela do celular (texto de app): proporção de placa (1,7 a 6,5) e tamanho (até 45% da
+    largura e 12% da altura do quadro)."""
+    try:
+        larg_px, alt_px = q["w"] * inf.largura, q["h"] * inf.altura
+        return 1.7 <= larg_px / max(alt_px, 1e-6) <= 6.5 and q["w"] <= 0.45 and q["h"] <= 0.12
+    except (KeyError, TypeError, AttributeError):
+        return False
+
+
+def placas_plausiveis(caminho: str, dur: float, inf) -> list:
+    """Trilhas de placa do vídeo inteiro (cache do detector do app, placas.py) já filtradas."""
+    try:
+        from . import placas
+        return [q for q in placas.placas_do_trecho(caminho, 0.0, dur, inf=inf) if placa_plausivel(q, inf)]
+    except Exception:  # noqa: BLE001  (detector é extra: sem ele, o vídeo sai sem o borrão automático)
+        return []
+
+
+def bipes_na_saida(pal_n: list, pecas: list, cfg: dict) -> list:
+    """Palavrões da narração no tempo do vídeo final: [(ini, fim)]."""
+    out = []
+    for a, b in palavroes(pal_n, cfg):
+        for pc in pecas:
+            if pc["n_ini"] - 0.05 <= a < pc["n_fim"]:
+                d = pc["o_ini"] - pc["n_ini"]
+                out.append((round(a + d, 3), round(min(b, pc["n_fim"]) + d, 3)))
+    return sorted(out)
+
+
 # ---------------------------------------------------------------- render
 def _geometria(item: dict, inf, previa: bool) -> tuple:
     vertical = (item.get("formato") or "horizontal") == "vertical"
@@ -1147,13 +1357,13 @@ def _geometria(item: dict, inf, previa: bool) -> tuple:
     return int(W * f) // 2 * 2, int(H * f) // 2 * 2
 
 
-def _filtro_imagem(inf, W: int, H: int, fator: float, fps: int, depois: str = "") -> str:
+def _filtro_imagem(inf, W: int, H: int, fator: float, fps: int, depois: str = "", antes: str = "") -> str:
     """Imagem de um pedaço: velocidade, quadros por segundo, tamanho final (fundo desfocado se o formato do
     original for outro) e `depois` (as legendas, já no tempo do vídeo final)."""
     sdr = midia.filtro_sdr(inf)
     ar_src = inf.largura / max(inf.altura, 1)
     ar_dst = W / H
-    base = f"[0:v]{sdr}setpts=(PTS-STARTPTS)*{fator:.5f},fps={fps}"
+    base = f"[0:v]{sdr}null{antes},setpts=(PTS-STARTPTS)*{fator:.5f},fps={fps}"
     fim = f",tpad=stop_mode=clone:stop_duration=0.5{depois},format=yuv420p[v]"
     if abs(ar_src - ar_dst) / ar_dst < 0.08:
         return f"{base},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1{fim}"
@@ -1212,7 +1422,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             o_ini = s["o_ini"] + (g - s["v_ini"]) * s["fator"]
             dur_o = min((b - a) * s["fator"], total - o_ini)
             if dur_o > 0.04:
-                pedacos.append((vid, cam, a, b, s["fator"], round(dur_o, 3), s["fala"], o_ini))
+                pedacos.append((vid, cam, a, b, s["fator"], round(dur_o, 3), s["fala"], o_ini, g))
     pecas = [pc for pc in p["pecas"] if pc["o_ini"] < total - 0.05 and pc["n_fim"] - pc["n_ini"] > 0.05]
 
     # 2) legendas (antes das imagens: entram em cada pedaço já no tempo final; o vídeo é gravado uma vez só)
@@ -1245,9 +1455,18 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     def venc():
         return (["-c:v", "libx264", "-preset", "veryfast", "-crf", "27"] if previa else midia.args_encoder(enc))
 
+    # placas de carro (1.4.1: sugerido ligado em vlog e narração): detector do app, sem os falsos da tela do celular
+    placas_v: dict = {}
+    if est.get("placas", True):
+        for vid, cam, _i, dur_v in ctx["linha"]:
+            placas_v[vid] = placas_plausiveis(cam, dur_v, infos[vid])
+    # fala que já estava no som do vídeo (ex.: narração antiga): quase muda, para não ouvir duas vozes
+    falas_antigas = (blocos_de_fala(ctx["pal_video"], ctx["V"])
+                     if est.get("abaixar_fala_antiga", True) and est["tipo"] in ("montado", "bruto") else [])
+
     def gravar_pedacos():
         lista_, soma_ = [], 0.0
-        for k, (vid, cam, a, b, f, dur_o, fala, o_ini) in enumerate(pedacos):
+        for k, (vid, cam, a, b, f, dur_o, fala, o_ini, g) in enumerate(pedacos):
             prog(0.05 + 0.75 * k / max(len(pedacos), 1), f"Montando as cenas ({k + 1} de {len(pedacos)})")
             inf = infos[vid]
             arq = trabalho / f"seg_{k:04d}.mkv"
@@ -1255,12 +1474,24 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             if legs:   # a legenda usa o tempo do vídeo final: desloca, desenha e volta a zero
                 depois = (f",setpts=PTS+{o_ini:.4f}/TB," + ",".join(f"ass={x}:fontsdir=fontes" for x in legs)
                           + ",setpts=PTS-STARTPTS")
-            filtro = _filtro_imagem(inf, W, H, f, fps, depois)
+            areas = [{"x": q["x"], "y": q["y"], "w": q["w"], "h": q["h"], "t0": max(q["inicio"] - a, 0.0),
+                      "t1": min(q["fim"] - a, b - a)} for q in placas_v.get(vid) or []
+                     if q["inicio"] < b and q["fim"] > a]
+            antes = ""
+            if areas:
+                from .editor_render import filtro_borrar
+                antes = filtro_borrar({"borrar": areas, "inf": inf}, k)
+            filtro = _filtro_imagem(inf, W, H, f, fps, depois, antes)
             ganho = 0.0 if fala else vol
+            mudo = [] if fala else [(max(x - g, 0.0) - 0.2, min(y - g, b - a) + 0.25) for x, y in falas_antigas
+                                    if x < g + (b - a) and y > g]
             entradas = [midia.FFMPEG, "-v", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{(b - a) + 0.1:.3f}", "-i", cam]
             if inf.tem_audio:
-                filtro += (f";[0:a]asetpts=PTS-STARTPTS,atempo={1 / f:.5f},aresample=48000,"
-                           f"aformat=sample_rates=48000:channel_layouts=stereo,volume={ganho:.1f}dB,apad[a]")
+                vol_f = (f"volume={ganho:.1f}dB" if not mudo else
+                         "volume='if(" + "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in mudo)
+                         + f",{10 ** (FALA_ANTIGA_DB / 20):.5f},{10 ** (ganho / 20):.5f})':eval=frame")
+                filtro += (f";[0:a]asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,{vol_f},"
+                           f"atempo={1 / f:.5f},aresample=48000,apad[a]")
             else:
                 entradas += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                 filtro += ";[1:a]anull[a]"
@@ -1311,8 +1542,18 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
                           f"afade=t=in:d=0.03,afade=t=out:st={max(d - 0.05, 0):.4f}:d=0.05[q{i}]")
             rot.append(f"[q{i}]")
             cursor = ini_o + d
-        partes.append(f"{''.join(rot)}concat=n={len(rot)}:v=0:a=1,apad=whole_dur={total:.3f},atrim=0:{total:.3f},"
-                      "aformat=sample_rates=48000:channel_layouts=stereo[n]")
+        bipes = bipes_na_saida(narr.get("palavras") or [], pecas, cfg) if est.get("bipe_palavrao", True) else []
+        bipes = [(x, min(y, total)) for x, y in bipes if x < total]
+        cola = f"{''.join(rot)}concat=n={len(rot)}:v=0:a=1,apad=whole_dur={total:.3f},atrim=0:{total:.3f}"
+        if bipes:   # palavrão: a voz some na palavra e entra o bipe de 1 kHz (o mesmo do app), com rampa de 10 ms
+            dentro = "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in bipes)
+            env = "+".join(f"clip((t-{x:.3f})/0.01,0,1)*clip(({y:.3f}-t)/0.01,0,1)" for x, y in bipes)
+            partes.append(f"{cola},volume='if({dentro},0,1)':eval=frame[nv]")
+            partes.append(f"aevalsrc=exprs='0.12*sin(2*PI*1000*t)*({env})':s=48000:d={total:.3f}[bp]")
+            partes.append("[nv][bp]amix=inputs=2:duration=first:normalize=0,"
+                          "aformat=sample_rates=48000:channel_layouts=stereo[n]")
+        else:
+            partes.append(f"{cola},aformat=sample_rates=48000:channel_layouts=stereo[n]")
         (trabalho / "narr.txt").write_text(";\n".join(partes), encoding="utf-8")
         _executar([midia.FFMPEG, "-v", "error", "-y", "-i", arquivo] + midia.args_filtro_arquivo("narr.txt") +
                   ["-map", "[n]", "-c:a", "pcm_s16le", "narr.wav"], total, trabalho)
@@ -1388,6 +1629,9 @@ def para_tela(lote: str, cfg: dict) -> dict:
            "desloc": est.get("desloc", 0.0), "volume_original_db": est.get("volume_original_db", VOLUME_PADRAO),
            "abafar": est.get("abafar", True), "legenda_narracao": est.get("legenda_narracao", True),
            "esticar": est.get("esticar", False), "estender": est.get("estender", False),
+           "bipe_palavrao": est.get("bipe_palavrao", True), "encurtar_silencios": est.get("encurtar_silencios", True),
+           "abaixar_fala_antiga": est.get("abaixar_fala_antiga", True), "placas": est.get("placas", True),
+           "candidatos_visuais": [],
            "limites": {"volume_min": VOLUME_MIN, "volume_max": VOLUME_MAX, "desloc_max": DESLOC_MAX,
                        "ajuste_max": AJUSTE_MAX, "vel_min": VEL_MIN, "vel_max": VEL_MAX},
            "ancoras": [], "resumo": est.get("resumo")}
@@ -1406,12 +1650,61 @@ def para_tela(lote: str, cfg: dict) -> dict:
         for a in est.get("ancoras") or []:
             v_ef = a["v"] + _num(a.get("ajuste"))
             vid, t_local = _para_video(ctx["linha"], v_ef)
-            o_alvo = a["n"] + (_num(est.get("desloc")) if est["tipo"] == "montado" else 0.0)
+            o_alvo = _n_para_saida(a["n"], p["pecas"])
             o_real = f_v(v_ef)
             out["ancoras"].append({**{k: a.get(k) for k in ("id", "n", "v", "ajuste", "ativa", "auto", "nota",
                                                             "fala", "cena")},
                                    "video": vid, "v_local": round(t_local, 2),
-                                   "erro": round(o_real - o_alvo, 2) if o_real is not None else None})
+                                   "erro": round(o_real - o_alvo, 2) if None not in (o_real, o_alvo) else None})
+        out["candidatos_visuais"] = candidatos_visuais(est, p, ctx, narr)
+    return out
+
+
+def _n_para_saida(n: float, pecas: list):
+    """Tempo da narração (original) -> tempo no vídeo final (None se aquele pedaço da narração ficou de fora)."""
+    for pc in pecas:
+        if pc["n_ini"] - 0.05 <= n <= pc["n_fim"] + 0.05:
+            return pc["o_ini"] + (n - pc["n_ini"])
+    return None
+
+
+def _saida_para_video(o: float, p: dict):
+    for s in p["segmentos"]:
+        if s["o_ini"] - 1e-6 <= o <= s["o_fim"] + 1e-6:
+            return s["v_ini"] + (o - s["o_ini"]) / max(s["fator"], 1e-6)
+    return None
+
+
+def candidatos_visuais(est: dict, p: dict, ctx: dict, narr: dict, maximo: int = 12) -> list:
+    """Falas da narração que citam algo que aparece na tela (99, calculadora, Mercedes, carregador…) e ainda não
+    têm âncora: a revisão mostra uma tira de quadros em volta de onde a fala cai hoje, para escolher a cena com um
+    clique (vira uma âncora à mão)."""
+    ancoradas = [a["n"] for a in est.get("ancoras") or [] if a.get("ativa", True)]
+    dispensados = {round(_num(x), 1) for x in est.get("visuais_dispensados") or []}
+    pal_n = narr.get("palavras") or []
+    V = ctx["V"]
+    out, ult = [], -99.0
+    for w in sorted(pal_n, key=lambda x: _num(x[0])):
+        t = _num(w[0])
+        if _norm(w[2]) not in VISIVEIS or t - ult < 6 or round(t, 1) in dispensados:
+            continue
+        if any(abs(t - n) < 4 for n in ancoradas):
+            continue
+        o = _n_para_saida(t, p["pecas"])
+        v_est = _saida_para_video(o, p) if o is not None else None
+        if v_est is None:
+            continue
+        opcoes = []
+        for d in (-6, -4, -2, 0, 2, 4, 6):
+            v = round(_limitar(v_est + d, 0.0, max(V - 0.1, 0.0)), 2)
+            vid, loc = _para_video(ctx["linha"], v)
+            if not opcoes or abs(opcoes[-1]["v"] - v) > 0.5:
+                opcoes.append({"v": v, "video": vid, "v_local": round(loc, 2), "rel": d})
+        out.append({"id": f"C{len(out) + 1}", "n": round(t, 2), "palavra": str(w[2]).strip(" ,.?!"),
+                    "fala": _trecho_texto(pal_n, t, 2, 4), "v_estimado": round(v_est, 2), "opcoes": opcoes})
+        ult = t
+        if len(out) >= maximo:
+            break
     return out
 
 
@@ -1450,7 +1743,8 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
     if "volume_original_db" in mudancas:
         est["volume_original_db"] = round(_limitar(_num(mudancas["volume_original_db"], VOLUME_PADRAO),
                                                    VOLUME_MIN, VOLUME_MAX), 1)
-    for k in ("abafar", "legenda_narracao", "esticar", "estender"):
+    for k in ("abafar", "legenda_narracao", "esticar", "estender", "bipe_palavrao", "encurtar_silencios",
+              "abaixar_fala_antiga", "placas"):
         if k in mudancas:
             est[k] = bool(mudancas[k])
     por_id = {a["id"]: a for a in est.get("ancoras") or []}
@@ -1475,6 +1769,9 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
         est.setdefault("ancoras", []).append({"id": f"M{k}", "n": round(n, 2), "v": round(v, 2), "ajuste": 0.0,
                                               "ativa": True, "auto": False, "nota": None, "fala": "", "cena": ""})
         est["ancoras"].sort(key=lambda a: a["n"])
+    disp = mudancas.get("dispensar_visual")
+    if disp is not None and not isinstance(disp, bool) and _num(disp, -1) >= 0:
+        est.setdefault("visuais_dispensados", []).append(round(_num(disp), 2))
     apagar = mudancas.get("apagar_ancora")
     if isinstance(apagar, str) and apagar:
         est["ancoras"] = [a for a in est.get("ancoras") or [] if a["id"] != apagar or a.get("auto")]
@@ -1491,6 +1788,8 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                 dados = pipeline.ler(lote, "lote.json") or {}
                 item["trechos"] = com_broll(fala, dados.get("videos") or [], bool(cfg.get("musica_edicao"))) \
                     if est["tipo"] == "vlog" else fala
+                if est["tipo"] == "vlog":
+                    item["placas_auto"] = bool(est.get("placas", True))
                 item["tirar_pausas"] = bool(cfg.get("tirar_pausas", True))
                 item.pop("narracao", None)
                 item.pop("duracao_narracao", None)

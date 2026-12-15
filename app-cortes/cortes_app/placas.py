@@ -80,7 +80,7 @@ def detectar_quadro(img: np.ndarray) -> list:
     achados = []
     for c in contornos:
         x, y, w, h = cv2.boundingRect(c)
-        if h < 10 or not (LARG_FRAC[0] * W <= w <= LARG_FRAC[1] * W):
+        if h < 10 or not (LARG_FRAC[0] * W <= w <= LARG_FRAC[1] * W) or h > 0.12 * H:   # alta demais: texto de tela
             continue
         if not (PROPORCAO[0] <= w / h <= PROPORCAO[1]):
             continue

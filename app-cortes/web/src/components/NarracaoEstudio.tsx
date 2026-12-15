@@ -6,7 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiNarracao, NOMES_TIPO, TEXTO_TIPO, TIPOS_NARRACAO } from '../api/narracao'
 import type { ArquivoNarracao, SugestaoTipo, TipoVideo } from '../api/narracao'
-import { Botao, Ficha, Segmentado } from './ui'
+import { Botao, Ficha, Interruptor, Segmentado } from './ui'
 import { useToast } from './Toast'
 import { cx, mmss } from '../lib/formato'
 
@@ -17,15 +17,17 @@ export interface EscolhaAudio {
   sugestao: SugestaoTipo | null
   /** a pessoa clicou num tipo: a sugestão não troca mais sozinha */
   escolhidoAMao: boolean
+  /** borrar placas de carro (sugerido ligado em vlog e narração) */
+  placas: boolean
 }
 
-export const ESCOLHA_PADRAO: EscolhaAudio = { fonte: 'video', tipo: 'conversa', narracao: null, sugestao: null, escolhidoAMao: false }
+export const ESCOLHA_PADRAO: EscolhaAudio = { fonte: 'video', tipo: 'conversa', narracao: null, sugestao: null, escolhidoAMao: false, placas: true }
 
 /** Opções que vão para o lote. "Conversa" com o áudio do vídeo não manda nada (igual à 1.4.0). */
 export function opcoesDaEscolha(e: EscolhaAudio): Record<string, unknown> {
   const sug = e.sugestao ? { sugestao_tipo: { tipo: e.sugestao.tipo, motivo: e.sugestao.motivo } } : {}
-  if (e.fonte === 'video') return e.tipo === 'vlog' ? { tipo_video: 'vlog', ...sug } : {}
-  return { tipo_video: e.tipo, narracao: e.narracao?.caminho, ...sug }
+  if (e.fonte === 'video') return e.tipo === 'vlog' ? { tipo_video: 'vlog', desfocar_placas: e.placas, ...sug } : {}
+  return { tipo_video: e.tipo, narracao: e.narracao?.caminho, desfocar_placas: e.placas, ...sug }
 }
 
 /** Por que ainda não dá para analisar (ou null). */
@@ -184,6 +186,12 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
         </p>
         <p className="mt-1 text-[12px] text-texto3">Dá para trocar o tipo depois, na revisão, sem o app ouvir tudo de novo.</p>
       </div>
+      {valor.tipo !== 'conversa' && (
+        <div className="mt-3 border-t border-linha pt-2">
+          <Interruptor ligado={valor.placas} mudar={(v) => mudar({ ...valor, placas: v })} rotulo="Borrar placas de carro (sugerido)"
+            descricao="Em vlog e narração a rua aparece muito: o app procura as placas e borra sempre que aparecem. Confira na prévia." />
+        </div>
+      )}
     </div>
   )
 }

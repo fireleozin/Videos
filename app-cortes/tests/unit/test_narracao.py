@@ -206,7 +206,9 @@ def test_frases_e_blocos_de_legenda():
     frs = narracao.frases(pal(0, 3, "bom dia rapaziada.") + pal(3.2, 5, "hoje tem corrida") + pal(6, 8, "vamos nessa"))
     assert [f["texto"] for f in frs] == ["bom dia rapaziada.", "hoje tem corrida", "vamos nessa"]
     bl = narracao._blocos_legenda([(0, 0.3, "um"), (0.3, 0.6, "dois"), (0.6, 0.9, "três"), (0.9, 1.2, "quatro"), (1.2, 1.5, "cinco")])
-    assert [len(b) for b in bl] == [4, 1]
+    assert [len(b) for b in bl] == [3, 2]                  # até 3 palavras
+    bl = narracao._blocos_legenda([(0, 0.3, "chuteirinha"), (0.3, 0.6, "no"), (0.6, 0.9, "pezinho")])
+    assert [len(b) for b in bl] == [2, 1]                  # até ~17 letras
 
 
 def test_legenda_da_narracao_so_letra_branca_e_palavrao_escondido(tmp_path):
@@ -217,8 +219,88 @@ def test_legenda_da_narracao_so_letra_branca_e_palavrao_escondido(tmp_path):
     campos = estilo.split(",")
     assert campos[3] == "&H00FFFFFF"            # letra branca
     assert campos[15] == "1"                    # BorderStyle 1 = contorno (3 seria caixa/tarja)
-    assert float(campos[16]) <= 2.0             # contorno fino
-    assert "c*ralho" in txt and "caralho" not in txt.split("[Events]")[1]
+    assert int(campos[2]) == 92 and float(campos[16]) == 2.4 and float(campos[17]) == 3 and campos[21] == "540"
+    eventos = txt.split("[Events]")[1]
+    assert "C*RALHO" in eventos and "CARALHO" not in eventos and "caralho" not in eventos
+
+
+def test_legenda_cada_palavra_so_quando_e_dita(tmp_path):
+    """Gíria fica gíria (em caixa alta) e a palavra só aparece quando é falada; as próximas guardam o lugar."""
+    arq = tmp_path / "n.ass"
+    narracao.ass_narracao([(1.0, 1.3, "vamo"), (1.3, 1.6, "que"), (1.6, 2.0, "vamo,"), (3.0, 3.4, "nóis"), (3.4, 3.8, "tá")],
+                          1080, 1920, {}, arq, 10.0)
+    ev = [l for l in arq.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
+    assert ev[0].startswith("Dialogue: 0,0:00:01.00,0:00:01.30") and ev[0].endswith("VAMO {\\alpha&HFF&}QUE VAMO")
+    assert ev[1].endswith("VAMO QUE {\\alpha&HFF&}VAMO") and ev[2].endswith("VAMO QUE VAMO")
+    assert any(l.endswith("NÓIS TÁ") for l in ev)              # nada de "nós está"
+    assert all("0:00:00" not in l.split(",")[1] for l in ev)    # nada antes de ser falado
+
+
+def test_palavrao_vira_bipe_na_saida():
+    cfg = {"censura": {"mesmo": "memo", "caralho": "c*ralho"}}        # "jeito de falar" (mesmo = memo) não é palavrão
+    pal = [[1.0, 1.4, "tarde", 0.9], [1.4, 1.9, "pra", 0.9], [1.9, 2.4, "caralho,", 0.9], [3.0, 3.3, "carai", 0.9],
+           [4.0, 4.3, "mesmo", 0.9], [5.0, 5.4, "porra!", 0.9]]
+    assert [round(a, 2) for a, _ in narracao.palavroes(pal, cfg)] == [1.86, 2.96, 4.96]
+    pecas = [{"n_ini": 0.0, "n_fim": 2.6, "o_ini": 10.0}, {"n_ini": 4.8, "n_fim": 6.0, "o_ini": 20.0}]
+    assert [(round(a, 2), round(b, 2)) for a, b in narracao.bipes_na_saida(pal, pecas, cfg)] == [(11.86, 12.44), (20.16, 20.64)]
+
+
+def test_silencio_longo_vira_um_segundo():
+    pal_ = pal(0, 4, "olha nós aí acordando") + pal(11, 14, "tarde pra caramba") + pal(14.5, 16, "bora")
+    cortes = narracao.silencios_longos(pal_)
+    assert len(cortes) == 1 and abs((cortes[0][1] - cortes[0][0]) - (11 - pal_[3][1] - 1.0)) < 0.01
+    assert narracao._n2(12.0, cortes) == pytest.approx(12.0 - (cortes[0][1] - cortes[0][0]))
+    pecas = narracao._pecas_no_original([{"n_ini": 0.0, "n_fim": 10.0, "o_ini": 0.0}], cortes)
+    assert len(pecas) == 2 and pecas[1]["n_ini"] == pytest.approx(cortes[0][1])           # pula o silêncio
+    assert pecas[1]["o_ini"] == pytest.approx(pecas[0]["o_ini"] + pecas[0]["n_fim"] - pecas[0]["n_ini"])
+
+
+def test_velocidade_mais_livre_sem_gente_na_tela():
+    ctx = {"pal_video": pal(92, 94, "olha que dia bom"), "V": 100.0, "gente": [50.0]}
+    lim = narracao.limites_de_velocidade(ctx)
+    assert lim(91, 95) == (narracao.VEL_MIN, narracao.VEL_MAX)       # fala na câmera
+    assert lim(48, 52) == (narracao.VEL_MIN, narracao.VEL_MAX)       # rosto na tela
+    assert lim(0, 30) == narracao.VEL_LIVRE                          # tela do celular / estrada
+    # a âncora pede 1,5x num trecho sem gente: agora dá (antes parava em 1,25x)
+    p = narracao.plano_montado(100.0, 105.0, [(45.0, 30.0), (95.0, 90.0)], 0.0, limites=lim)
+    assert max(s["fator"] for s in p["segmentos"]) > narracao.VEL_MAX
+    assert all(s["fator"] <= narracao.VEL_MAX + 1e-6 for s in p["segmentos"] if s["v_ini"] < 94 and s["v_fim"] > 92)
+
+
+def test_ancora_visual_oferece_tira_de_quadros():
+    est = {"ancoras": [], "visuais_dispensados": []}
+    p = {"pecas": [{"n_ini": 0.0, "n_fim": 60.0, "o_ini": 0.0}],
+         "segmentos": [{"v_ini": 0.0, "v_fim": 60.0, "fator": 1.0, "o_ini": 0.0, "o_fim": 60.0, "fala": False}]}
+    ctx = {"V": 60.0, "linha": [("V1", "x.mp4", 0.0, 60.0)]}
+    narr = {"palavras": pal(20, 22, "e agora na 99") + pal(23, 24, "bora")}
+    c = narracao.candidatos_visuais(est, p, ctx, narr)
+    assert len(c) == 1 and c[0]["palavra"] == "99" and len(c[0]["opcoes"]) == 7
+    assert c[0]["opcoes"][3]["v_local"] == pytest.approx(c[0]["n"], abs=0.05)
+    est["visuais_dispensados"] = [c[0]["n"]]
+    assert narracao.candidatos_visuais(est, p, ctx, narr) == []
+
+
+def test_placa_plausivel_tira_tela_de_celular():
+    from types import SimpleNamespace
+    inf = SimpleNamespace(largura=1080, altura=1920)
+    placa = {"x": 0.4, "y": 0.6, "w": 0.2, "h": 0.03}                 # 216x58 px: 3,7
+    assert narracao.placa_plausivel(placa, inf)
+    assert not narracao.placa_plausivel({"x": 0, "y": 0, "w": 0.9, "h": 0.1}, inf)    # larga demais (tela)
+    assert not narracao.placa_plausivel({"x": 0, "y": 0, "w": 0.3, "h": 0.2}, inf)    # alta demais
+    assert not narracao.placa_plausivel({"x": 0, "y": 0, "w": 0.1, "h": 0.1}, inf)    # quadrada
+
+
+def test_prompt_de_giria_leva_o_jeito_de_falar():
+    cfg = {"canal": "danilo", "jeito_de_falar": {"danilo": "mesmo=memo\nnós=nóis"}}
+    pr = narracao.prompt_giria(cfg)
+    assert "nóis" in pr and "vamo que vamo" in pr and "memo" in pr
+
+
+def test_placas_sugeridas_no_vlog_e_narracao():
+    op = narracao.opcoes_validas({"tipo_video": "vlog", "desfocar_placas": 1})
+    assert op["desfocar_placas"] is True
+    est = narracao._novo_estado("montado", "x.m4a", None)
+    assert est["placas"] and est["bipe_palavrao"] and est["encurtar_silencios"] and est["abaixar_fala_antiga"]
 
 
 # ---------------------------------------------------------------- Google Drive
@@ -263,5 +345,6 @@ def test_estilo_branca_nas_legendas_do_app(tmp_path):
     pal = [(0.5 + i * 0.4, 0.85 + i * 0.4, w, 0) for i, w in enumerate("hoje rodamos oitenta e seis km".split())]
     legendas.gerar_ass(pal, 5.0, "", ap, "auto", {}, str(arq), largura=1080, altura=1920)
     ev = [l for l in arq.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
-    assert ev and all("\\bord1.6" in l and "\\c&HFFFFFF&" in l for l in ev)
-    assert "rodamos" in " ".join(ev) and "RODAMOS" not in " ".join(ev)          # como foi falado, sem caixa alta
+    assert ev and all("\\bord2.4" in l and "\\c&HFFFFFF&" in l and "\\fs92" in l for l in ev)
+    assert "RODAMOS" in " ".join(ev)                                             # caixa alta
+    assert any("\\alpha&HFF&" in l for l in ev)                                # a próxima palavra guarda o lugar

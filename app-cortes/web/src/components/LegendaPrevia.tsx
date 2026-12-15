@@ -18,7 +18,7 @@ const F = {
 }
 /** Tamanho do motor (unidades da legenda); na tela ≈ × 0,62 no vídeo de 1080. Os de antes usam a Aparência (96). */
 const TAM: Record<string, number> = {
-  explosao: 238, uma_palavra: 210, minimalista: 86, revelar: 118, marca_texto: 130, empilhado: 100, neon: 106, editorial: 74, conversa: 92, branca: 74,
+  explosao: 238, uma_palavra: 210, minimalista: 86, revelar: 118, marca_texto: 130, empilhado: 100, neon: 106, editorial: 74, conversa: 92, branca: 92,
 }
 const TAM_ANTIGOS = 155
 
@@ -84,10 +84,10 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
         </span>
       )
     case 'branca':
-      // só letra branca: contorno fino e sombra suave, sem caixa nem tarja (legenda da narração)
+      // só letra branca, grande e em caixa alta: contorno fino e sombra, sem tarja; a próxima palavra ainda invisível
       return (
-        <span style={{ fontFamily: F.montserrat, fontWeight: 800, fontSize: fs, color: '#fff', lineHeight: 1.2, whiteSpace: 'nowrap', textShadow: `0 ${2 * k}px ${4 * k}px rgba(0,0,0,.55)`, WebkitTextStroke: `${Math.max(0.6, 1.6 * k)}px rgba(0,0,0,.6)`, paintOrder: 'stroke fill' }}>
-          {E}{amostra ? `${t.frase[0]} ${t.frase[1]} ${t.frase[2]}` : 'eu nunca vi isso'}
+        <span style={{ fontFamily: F.montserrat, fontWeight: 800, fontSize: fs, color: '#fff', lineHeight: 1.2, whiteSpace: 'nowrap', letterSpacing: '0.01em', textShadow: `0 ${3 * k}px ${5 * k}px rgba(0,0,0,.6)`, WebkitTextStroke: `${Math.max(0.8, 2.4 * k)}px rgba(0,0,0,.7)`, paintOrder: 'stroke fill' }}>
+          {E}{amostra ? 'BOA CORRIDA' : 'EU NUNCA VI'} <span style={{ opacity: 0 }}>{amostra ? 'MANO' : 'ISSO'}</span>
         </span>
       )
     case 'revelar':

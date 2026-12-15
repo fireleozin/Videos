@@ -37,6 +37,17 @@ export interface AncoraNarracao {
   erro: number | null
 }
 
+/** Fala que cita algo que aparece na tela (99, calculadora, Mercedes…): escolher a cena com um clique. */
+export interface CandidatoVisual {
+  id: string
+  n: number
+  palavra: string
+  fala: string
+  v_estimado: number
+  /** quadros em volta de onde a fala cai hoje (rel = segundos antes/depois) */
+  opcoes: { v: number; video: string; v_local: number; rel: number }[]
+}
+
 export interface ResumoNarracao {
   duracao?: number
   vel_min?: number
@@ -63,6 +74,11 @@ export interface EstadoNarracao {
   legenda_narracao?: boolean
   esticar?: boolean
   estender?: boolean
+  bipe_palavrao?: boolean
+  encurtar_silencios?: boolean
+  abaixar_fala_antiga?: boolean
+  placas?: boolean
+  candidatos_visuais?: CandidatoVisual[]
   limites?: { volume_min: number; volume_max: number; desloc_max: number; ajuste_max: number; vel_min: number; vel_max: number }
   ancoras: AncoraNarracao[]
   resumo?: ResumoNarracao | null
@@ -81,6 +97,11 @@ export interface MudancaNarracao {
   ancoras?: { id: string; ajuste?: number; ativa?: boolean }[]
   nova_ancora?: { n: number; v: number }
   apagar_ancora?: string
+  bipe_palavrao?: boolean
+  encurtar_silencios?: boolean
+  abaixar_fala_antiga?: boolean
+  placas?: boolean
+  dispensar_visual?: number
 }
 
 export const NOMES_TIPO: Record<TipoVideo, string> = {
@@ -104,6 +125,11 @@ let mockEstado: EstadoNarracao = {
   ativo: true, edicao: true, tipo: 'montado', nomes: NOMES_TIPO, tem_narracao: true, arquivo_nome: 'narracao.m4a',
   sugestao: { tipo: 'montado', motivo: 'Parece um vídeo já montado: tem narração separada e pouca fala no vídeo.' },
   desloc: 0, volume_original_db: -8, abafar: true, legenda_narracao: true, esticar: false, estender: false,
+  bipe_palavrao: true, encurtar_silencios: true, abaixar_fala_antiga: true, placas: true,
+  candidatos_visuais: [
+    { id: 'C1', n: 103.2, palavra: '99', fala: 'e agora na 99 tá', v_estimado: 101.4,
+      opcoes: [-6, -4, -2, 0, 2, 4, 6].map((d) => ({ v: 101.4 + d, video: 'V1', v_local: 101.4 + d, rel: d })) },
+  ],
   limites: { volume_min: -24, volume_max: 0, desloc_max: 30, ajuste_max: 15, vel_min: 0.85, vel_max: 1.25 },
   duracao_narracao: 252.5, duracao_video: 239.5,
   ancoras: [

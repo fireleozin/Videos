@@ -69,7 +69,7 @@ export const NOVIDADES: Novidade[] = [
   { icone: Clapperboard, titulo: 'Tipo do vídeo: conversa, vlog ou já montado', onde: '/estudio',
     texto: 'O app sugere o tipo (com o motivo) e você confirma: Conversa (só as falas, como sempre), Vlog (falas + cenas curtas sem fala) ou, com narração, Já montado, Gravação bruta e Misto. Dá para trocar na revisão sem esperar ouvir de novo.' },
   { icone: Captions, titulo: 'Legenda “Só letra branca”', onde: '/aparencia?aba=legenda',
-    texto: 'Letra branca com contorno fino e sombra, sem tarja. É a legenda da narração e também pode ser escolhida para os cortes.' },
+    texto: 'Letra branca grande, em caixa alta e sem tarja, do jeito que foi falado; cada palavra aparece quando é dita. Na narração, palavrão ganha bipe e as placas de carro são borradas.' },
   { icone: Link2, titulo: 'Link do Google Drive', onde: '/baixar',
     texto: 'Em Baixar mídia, cole o link de um arquivo do Drive (vídeo ou áudio) compartilhado como “Qualquer pessoa com o link”. O app baixa com o nome original e confere se é mídia de verdade.' },
   // 1.6.0 — editor do corte
