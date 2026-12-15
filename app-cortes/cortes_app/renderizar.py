@@ -53,6 +53,7 @@ FADE_FINAL = 0.2          # fade do áudio no fim do vídeo (depois da limpeza d
 # planos (trocas de câmera dentro do trecho): trocas a menos de 0,6 s viram uma só; plano com menos de 1,5 s fica
 # com o vizinho (a tela não "pisca"); layout, recorte e altura da legenda são decididos UMA vez por plano
 PLANO_TROCA_MIN = 0.6
+PLANO_VISUAL_MIN = 0.9    # nenhuma troca de enquadramento/zoom dura menos que isso na tela
 PLANO_MIN = 1.5
 PLANO_CURTO_FIXO = 4.0    # plano curto (até 4 s): recorte parado no lugar do rosto; mais longo (GoPro fixa): segue
 # punch-in pela voz: zoom de 1,12 (1,10 se a fonte for 1080p), entra em 0,25 s (ease-out), segura até 1 s, sai em
@@ -216,14 +217,41 @@ def _alt_rosto(amostras: list) -> float:
     return ALT_ROSTO_BAIXO if cy is not None and cy > 0.45 else ALT_ROSTO
 
 
-def _trilha(amostras, lado: str | None, fixo: bool) -> list:
+SALTO_MIN_INTERVALO = 0.9     # o recorte só "corta" de lugar uma vez a cada 0,9 s (senão pisca: 3 trocas em 0,4 s)
+
+
+def _segurar_saltos(amostras, tr: list, meia: float | None, intervalo: float = SALTO_MIN_INTERVALO,
+                    salto: float = 0.1) -> list:
+    """Tira os saltos do recorte que vêm a menos de `intervalo` s do anterior (detecção que oscila entre duas
+    posições). Exceção: se ficar parado cortaria o rosto na borda (o rosto passou de 85% da meia largura do
+    recorte), o salto acontece: nunca enquadrar com o rosto cortado."""
+    if len(tr) < 2:
+        return tr
+    ts = [t for t, _ in amostras]
+    out, t_salto = [tr[0]], -1e9
+    for k in range(1, len(tr)):
+        v, ant = tr[k], out[-1]
+        if abs(v - ant) > salto:
+            fs = amostras[k][1] if k < len(amostras) else []
+            fx = min((f[0] for f in fs), key=lambda x: abs(x - v)) if fs else None
+            cortaria = fx is not None and meia and abs(fx - ant) > 0.85 * meia
+            if ts[k] - t_salto < intervalo and not cortaria:
+                v = ant
+            else:
+                t_salto = ts[k]
+        out.append(v)
+    return out
+
+
+def _trilha(amostras, lado: str | None, fixo: bool, meia: float | None = None) -> list:
     """Centro do recorte em cada amostra: a trilha suavizada (segue o rosto) ou, num plano curto, um lugar só
-    (a mediana do rosto no plano): o recorte é decidido uma vez por plano."""
+    (a mediana do rosto no plano): o recorte é decidido uma vez por plano. meia: meia largura do recorte (fração da
+    fonte), para os saltos não deixarem o rosto cortado na borda."""
     tr = rostos.trilha(amostras, lado)
     if fixo and tr:
         c = float(np.median(tr))
         return [c] * len(tr)
-    return tr
+    return _segurar_saltos(amostras, tr, meia)
 
 
 def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d, alt: float | None = None,
@@ -245,12 +273,14 @@ def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d, al
     if modo == "rosto":
         y_a = y_para(None)
         (pasta / cmd_a).write_text(
-            rostos.comandos_crop(amostras, _trilha(amostras, None, fixo), f"crop@ca{i}", inf.largura, cw, d)
+            rostos.comandos_crop(amostras, _trilha(amostras, None, fixo, cw / inf.largura / 2), f"crop@ca{i}",
+                                 inf.largura, cw, d)
             or f"0.0 crop@ca{i} x {(inf.largura - cw) // 2};\n", encoding="utf-8")
     elif modo == "duplo":
         for lado, nome, arq in (("esq", f"crop@ca{i}", cmd_a), ("dir", f"crop@cb{i}", cmd_b)):
             (pasta / arq).write_text(
-                rostos.comandos_crop(amostras, _trilha(amostras, lado, fixo), nome, inf.largura, cw, d)
+                rostos.comandos_crop(amostras, _trilha(amostras, lado, fixo, cw / inf.largura / 2), nome,
+                                     inf.largura, cw, d)
                 or f"0.0 {nome} x 0;\n", encoding="utf-8")
     return cmd_a, cmd_b, y_a, y_b
 
@@ -397,7 +427,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         for j, (x, y, aberto, seca, papel, parado) in enumerate(pedacos):
             dur = y - x
             # o zoom do corte seco só muda no começo de uma frase (no meio dela, o enquadramento continua)
-            if seca and (frases is None or any(abs(x - f) < 2e-3 for f in frases)):
+            # (pedaço curto não troca: 0,2 s de zoom diferente entre dois iguais é um "flash")
+            if seca and (frases is None or any(abs(x - f) < 2e-3 for f in frases)) and dur >= PLANO_VISUAL_MIN:
                 n_pedaco += 1
             pode_zoom = t["modo"] != "duplo" and not aberto
             com_zoom = zoom and pode_zoom and n_pedaco % 2 == 0
@@ -519,8 +550,15 @@ def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: f
             meio = (p0 + p1) / 2
             aberto = any(a <= meio < b for a, b in sem_rosto)
             out.append((p0, p1, aberto, k == 0))
-    # trecho "aberto" curtinho (ex.: 0,2 s no começo da cena) vira um piscar de enquadramento: não vale a troca
-    out = [(a, b, aberto and (b - a) >= 0.6, seca) for a, b, aberto, seca in out]
+    # troca de enquadramento curtinha (ex.: 0,2 s aberto no começo da cena, ou 0,2 s de recorte entre dois trechos
+    # abertos) vira um piscar ("zoom flash"): menos de 0,9 s fica com o enquadramento do vizinho
+    out = [(a, b, aberto and (b - a) >= PLANO_VISUAL_MIN, seca) for a, b, aberto, seca in out]
+    for k, (a, b, aberto, seca) in enumerate(out):
+        if b - a >= PLANO_VISUAL_MIN or aberto:
+            continue
+        viz = [out[j][2] for j in (k - 1, k + 1) if 0 <= j < len(out)]
+        if viz and all(viz):                 # recorte curtinho entre aberturas: abre também
+            out[k] = (a, b, True, seca)
     return out or [(x, y, False, True) for x, y in rel]
 
 
@@ -792,7 +830,7 @@ def _rostos_finais(info: dict, amostras: list, tr: float, ow: int, oh: int) -> l
     if modo == "rosto" and info.get("amostras"):   # onde o recorte (que segue o rosto) está nesse momento
         try:
             todas = info["amostras"]
-            centros = _trilha(todas, None, bool(info.get("fixo")))
+            centros = _trilha(todas, None, bool(info.get("fixo")), cw / inf.largura / 2)
             c = float(np.interp(tr, [t for t, _ in todas], centros))
             x_crop = min(max(c * inf.largura - cw / 2, 0), inf.largura - cw)
         except Exception:
