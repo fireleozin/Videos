@@ -236,3 +236,51 @@ def test_contador_no_maximo_1_5_s_depois_do_valor():
     assert lug.colocar(5.0, 2.4, caixa, espera_max=extras_corte.ESPERA_VALOR) is None   # 6,8 s > 5 + 1,5: fica de fora
     r = lug.colocar(10.0, 2.4, caixa, espera_max=extras_corte.ESPERA_VALOR)
     assert r and r[0] <= 11.5
+
+
+def _ass_legenda_alta(pasta):
+    """Close: a legenda subiu para y≈510 (desviando do rosto) entre 9 e 11,5 s."""
+    from cortes_app import legendas
+    txt = ("[Script Info]\nPlayResX: 1080\nPlayResY: 1920\n\n[V4+ Styles]\nStyle: Leg,Inter Black,88,&H00FFFFFF,"
+           "&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,8,0,5,0,0,0,1\n\n[Events]\n")
+    for a, b, w in ((9.0, 9.8, "TCHAU"), (9.8, 10.6, "CHEGANDO"), (10.6, 11.5, "MOSTRO")):
+        txt += f"Dialogue: 1,{legendas._ts(a)},{legendas._ts(b)},Leg,,0,0,0,,{{\\an5\\pos(540,510)}}{w}\n"
+    (pasta / "legendas.ass").write_text(txt, encoding="utf-8")
+    return pasta / "legendas.ass"
+
+
+def test_animacao_nunca_em_cima_da_legenda_que_subiu(tmp_path):
+    from cortes_app.renderizar import _caixas_ass
+    ass = _ass_legenda_alta(tmp_path)
+    # rosto do close no meio: os lugares de baixo estão no rosto; o de cima (0,27) é onde a legenda subiu
+    rostos = [(t / 5, [(0.5, 0.55, 0.16)]) for t in range(0, 80)]
+    lug = extras_corte.Lugares(AP, 1080, 1920, rostos, gancho_ate=2.0, total=16.0)
+    res = extras_corte.Resultado(atual="[v]", n_ent=1, popups=[])
+    res.anims = [{"id": "curte_segue", "t": 9.0, "dur": 2.5, "params": {"y": 510}}]
+    res.usados = [{"id": "curte_segue", "t": 9.0}]
+    res.lugares, res.pasta = lug, tmp_path
+    extras_corte.conferir_legenda(res, ass, 16.0)
+    w, acima, abaixo = animacoes.caixa("curte_segue", 1080, 1920)
+    for a in res.anims:
+        y = a["params"]["y"]
+        for b in _caixas_ass(ass, a["t"], a["t"] + a["dur"], 1080, 1920):
+            assert not (min((1080 + w) / 2, b[1]) > max((1080 - w) / 2, b[0]) and min(y + abaixo, b[3]) > max(y - acima, b[2]))
+    assert res.anims or any("legenda" in x for x in res.avisos)
+    assert (tmp_path / "animacoes.ass").is_file()
+
+
+def test_animacao_do_editor_desvia_da_legenda(tmp_path):
+    from cortes_app.renderizar import _caixas_ass
+    ass = _ass_legenda_alta(tmp_path)
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=2.0, total=16.0)
+    extras_corte._CTX.lugares, extras_corte._CTX.avisos, extras_corte._CTX.pasta = lug, [], tmp_path
+    try:
+        r = extras_corte.ajustar_animacao_editor({"efeito": "curte_segue", "id": "c"}, 9.0, 11.5)
+        assert r is not None
+        t0, t1, e = r
+        y = e["_params_anim"]["y"]
+        w, acima, abaixo = animacoes.caixa("curte_segue", 1080, 1920)
+        for b in _caixas_ass(ass, t0, t1, 1080, 1920):
+            assert not (min(y + abaixo, b[3]) > max(y - acima, b[2]))
+    finally:
+        extras_corte._CTX.lugares = extras_corte._CTX.pasta = None

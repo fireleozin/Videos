@@ -184,6 +184,7 @@ class Lugares:
         self.legenda = ((leg - 8) / 100 * H, (leg + 5) / 100 * H)
         tit = float((ap.get("titulo") or {}).get("pos_y_pct") or 19)
         self.gancho = ((tit - 8.5) / 100 * H, (tit + 8.5) / 100 * H)
+        self.obstaculos_fn = None              # (t, dur) -> caixas já desenhadas (legenda etc.), quando existem
         self.itens = [(0.0, gancho_ate)] if gancho_ate > 0 else []
         self.itens += [(float(p["t"]), float(p["t"]) + DUR_POPUP_ITEM) for p in popups or [] if "t" in p]
 
@@ -214,7 +215,8 @@ class Lugares:
                 continue
             if t < self.gancho_ate and a < self.gancho[1] and b > self.gancho[0]:
                 continue
-            if any(min(x1, ox1) > max(x0, ox0) and min(b, oy1) > max(a, oy0) for ox0, ox1, oy0, oy1 in obstaculos or []):
+            obst = obstaculos if obstaculos is not None else (self.obstaculos_fn(t, dur) if self.obstaculos_fn else [])
+            if any(min(x1, ox1) > max(x0, ox0) and min(b, oy1) > max(a, oy0) for ox0, ox1, oy0, oy1 in obst):
                 continue
             if self._rosto(t, t + dur, x0, x1, a, b) <= 0:
                 return y
@@ -309,6 +311,11 @@ def ajustar_animacao_editor(e: dict, t0: float, t1: float):
             extra["texto_desde"] = round(lug.gancho_ate - t0, 3)        # o .mov da animação começa em 0
         return t0, t1, dict(e, _params_anim=extra)
     params = {"valor": e.get("valor")} if e.get("valor") is not None else {}
+    pasta = getattr(_CTX, "pasta", None)
+    if pasta is not None and (Path(pasta) / "legendas.ass").is_file():   # o editor monta depois da legenda
+        from .renderizar import _caixas_ass
+        arq = Path(pasta) / "legendas.ass"
+        lug.obstaculos_fn = lambda t, d: _caixas_ass(arq, t, t + d, lug.W, lug.H)
     cx = animacoes.caixa(eid, lug.W, lug.H, params)
     r = lug.colocar(t0, dur, cx, "baixo" if eid == "curte_segue" else "alto", esperar_gancho=not cx,
                     espera_max=ESPERA_VALOR if eid == "contador_rs" else None)
@@ -328,7 +335,7 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
             pasta: Path, info_trechos: list, popups: list, reacoes: list, tit_ate: float,
             entradas: list, filtros: list, atual: str, n_ent: int, previa: bool = False) -> Resultado:
     """Põe os extras do corte e a logo no grafo (entradas/filtros são alterados aqui). Ver o topo do arquivo."""
-    _CTX.lugares, _CTX.avisos = None, None
+    _CTX.lugares, _CTX.avisos, _CTX.pasta = None, None, pasta
     from . import efeitos_prontos
     res = Resultado(atual=atual, n_ent=n_ent, popups=list(popups))
     pedidos = [] if corte.get("_sem_prontos") else \
