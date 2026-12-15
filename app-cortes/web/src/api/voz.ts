@@ -2,7 +2,7 @@
 // Contrato em docs/API.md (seção Voz). No modo de demonstração (?mock=1) responde com dados de exemplo (vozMock.ts).
 import { ErroApi, MOCK, enviarArquivo, pedirAoApp } from './client'
 
-export type Provedor = 'local' | 'elevenlabs'
+export type Provedor = 'local' | 'elevenlabs' | 'voicestudio'
 export type Formato = 'wav' | 'm4a'
 
 export interface MotorVoz {
@@ -51,6 +51,8 @@ export interface PerfilVoz {
   consentimento: { texto: string; marcado: boolean; em: string } | null
   /** a voz já foi criada na conta ElevenLabs */
   elevenlabs: boolean
+  /** a voz já foi criada no VoiceStudio (o app cria sozinho na 1ª fala) */
+  voicestudio: boolean
   aviso: string | null
   audio_url: string
 }
@@ -78,6 +80,8 @@ export interface TarefaVoz {
   /** ElevenLabs: gerou pela "chave" ou pelo "login" */
   via: 'chave' | 'login' | null
   semente: number
+  /** VoiceStudio: licença do modelo usado (aviso quando não é comercial ou é desconhecida) */
+  licenca: { texto: string; comercial: boolean | null; aviso: string | null } | null
   /** o Whisper ouviu a fala gerada e comparou com o texto (null = não deu para conferir) */
   conferencia: ConferenciaFala | null
 }
@@ -108,6 +112,28 @@ export interface EstadoEleven {
   limite_texto: number
 }
 
+export interface EstadoVoiceStudio {
+  url: string
+  configurado: boolean
+  tem_chave: boolean
+  chave_mascarada: string
+  ok: boolean | null
+  local: boolean
+  /** id do modelo escolhido */
+  motor: string
+  pagina_download: string
+  aviso_padrao: string
+}
+
+export interface MotorVoiceStudio {
+  id: string
+  nome: string
+  licenca: string
+  /** true = pode em canal monetizado; false = não comercial; null = desconhecida */
+  comercial: boolean | null
+  clona: boolean
+}
+
 export interface ContaEleven {
   plano: string
   usados: number
@@ -132,11 +158,15 @@ export interface TelaVoz {
   perfis: PerfilVoz[]
   tarefas: TarefaVoz[]
   elevenlabs: EstadoEleven
+  voicestudio: EstadoVoiceStudio
   limites: { texto: number; ref_min: number; ref_max: number; vel_min: number; vel_max: number; upload_mb: number }
 }
 
 export interface Estimativa {
   caracteres: number
+  /** VoiceStudio: licença do modelo escolhido */
+  licenca?: string
+  comercial?: boolean | null
   fala_s: number
   tempo_s?: number
   creditos?: number
@@ -156,6 +186,10 @@ export interface NovaGeracao {
   confirmado?: boolean
   /** "Gerar de novo": outra semente dá outra leitura do mesmo texto */
   semente?: number
+  /** VoiceStudio: id do modelo (de /voicestudio/testar) */
+  motor_vs?: string
+  /** confirmou que NÃO vai usar em vídeo monetizado (modelo não comercial ou de licença desconhecida) */
+  ciente_licenca?: boolean
 }
 
 export interface ItemRegistro {
@@ -209,6 +243,11 @@ export const apiVoz = {
   mostrar: (arquivo: string) => chamar<{ ok: boolean; caminho: string }>('POST', '/api/voz/mostrar', { arquivo }),
   registro: () => chamar<ItemRegistro[]>('GET', '/api/voz/registro'),
 
+  voicestudio: () => chamar<EstadoVoiceStudio>('GET', '/api/voz/voicestudio'),
+  configurarVoiceStudio: (d: { url?: string; chave?: string; motor?: string }) => chamar<EstadoVoiceStudio>('PUT', '/api/voz/voicestudio', d),
+  esquecerVoiceStudio: () => chamar<EstadoVoiceStudio>('DELETE', '/api/voz/voicestudio'),
+  testarVoiceStudio: () =>
+    chamar<EstadoVoiceStudio & { motores: MotorVoiceStudio[]; vozes: { voice_id: string; nome: string; tipo: string | null }[] }>('POST', '/api/voz/voicestudio/testar'),
   eleven: () => chamar<EstadoEleven>('GET', '/api/voz/elevenlabs'),
   salvarChave: (chave: string) => chamar<EstadoEleven>('PUT', '/api/voz/elevenlabs/chave', { chave }),
   removerChave: () => chamar<EstadoEleven>('DELETE', '/api/voz/elevenlabs/chave'),

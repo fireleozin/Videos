@@ -123,7 +123,7 @@ def _gravar_estado(d: dict) -> None:
 def preferencias() -> dict:
     e = _ler_estado()
     motor = e.get("motor") if e.get("motor") in MOTORES else MOTOR_PADRAO
-    return {"provedor": e.get("provedor") if e.get("provedor") in ("local", "elevenlabs") else "local",
+    return {"provedor": e.get("provedor") if e.get("provedor") in ("local", "elevenlabs", "voicestudio") else "local",
             "motor": motor, "formato": e.get("formato") if e.get("formato") in ("wav", "m4a") else "m4a",
             "velocidade": float(e.get("velocidade") or 1.0), "rtf": e.get("rtf") or {}}
 
@@ -131,7 +131,7 @@ def preferencias() -> dict:
 def salvar_preferencias(d: dict) -> dict:
     with _trava:
         e = _ler_estado()
-        if d.get("provedor") in ("local", "elevenlabs"):
+        if d.get("provedor") in ("local", "elevenlabs", "voicestudio"):
             e["provedor"] = d["provedor"]
         if d.get("motor") in MOTORES:
             e["motor"] = d["motor"]
@@ -355,7 +355,8 @@ def _publico(p: dict) -> dict:
         aviso = (f"A gravação tem {dur:.0f} s. Com 10 a 30 s de fala limpa a voz fica bem mais parecida.")
     return {"id": p["id"], "nome": p["nome"], "criado": p["criado"], "duracao": dur, "ref_texto": p.get("ref_texto") or "",
             "transcrevendo": bool(p.get("transcrevendo")), "consentimento": p.get("consentimento"),
-            "elevenlabs": bool(p.get("elevenlabs_voice_id")), "aviso": aviso,
+            "elevenlabs": bool(p.get("elevenlabs_voice_id")), "voicestudio": bool(p.get("voicestudio_voice_id")),
+            "aviso": aviso,
             "audio_url": f"/api/voz/perfis/{p['id']}/referencia"}
 
 
@@ -489,6 +490,12 @@ def apagar_perfil(pid: str) -> dict:
                 aviso = "A cópia da voz na ElevenLabs continua lá: apague no site (Vozes › Minhas vozes)."
         except Exception:  # noqa: BLE001
             aviso = "Não consegui apagar a cópia da voz na ElevenLabs: apague no site (Vozes › Minhas vozes)."
+    if p.get("voicestudio_voice_id"):
+        try:
+            from . import voz_voicestudio as vs
+            vs.apagar_voz(p["voicestudio_voice_id"])
+        except Exception:  # noqa: BLE001
+            aviso = (aviso + " " if aviso else "") + "Se o VoiceStudio estava fechado, apague a voz lá também."
     shutil.rmtree(_perfis() / pid, ignore_errors=True)
     _anotar({"acao": "perfil_apagado", "perfil": pid, "nome": p.get("nome")})
     return {"ok": True, "aviso": aviso}
@@ -678,6 +685,11 @@ def estimativa(provedor: str, motor: str, texto: str) -> dict:
     est = {"caracteres": n, "fala_s": round(fala_s, 1)}
     if provedor == "local":
         est["tempo_s"] = round(fala_s * rtf + MOTORES.get(motor, {}).get("carregar_s", 40) + 20)
+    elif provedor == "voicestudio":
+        from . import voz_voicestudio as vs
+        lic = vs.licenca(motor or vs.estado()["motor"])
+        est["licenca"] = lic["texto"]
+        est["comercial"] = lic["comercial"]
     else:
         from . import voz_elevenlabs as el
         est.update(el.estimar(texto))
@@ -698,7 +710,7 @@ def gerar(d: dict) -> dict:
     p = _ler_perfil(str(d.get("perfil") or ""))
     if not (p.get("consentimento") or {}).get("marcado"):
         raise ErroVoz("Esse perfil não tem o consentimento marcado.", 403)
-    provedor = d.get("provedor") if d.get("provedor") in ("local", "elevenlabs") else preferencias()["provedor"]
+    provedor = d.get("provedor") if d.get("provedor") in ("local", "elevenlabs", "voicestudio") else preferencias()["provedor"]
     motor = d.get("motor") if d.get("motor") in MOTORES else preferencias()["motor"]
     formato = d.get("formato") if d.get("formato") in ("wav", "m4a") else preferencias()["formato"]
     vel = _vel(d.get("velocidade", 1.0))
@@ -714,6 +726,17 @@ def gerar(d: dict) -> dict:
                           f"{livre_txt} GB. Feche o render e outros programas pesados, ou use o Chatterbox.", 507)
         if MOTORES[motor]["precisa_texto_ref"] and not p.get("ref_texto") and p.get("transcrevendo"):
             raise ErroVoz("Ainda estou transcrevendo a gravação dessa voz. Espere uns segundos.", 409)
+    elif provedor == "voicestudio":
+        from . import voz_voicestudio as vs
+        est_vs = vs.estado()
+        if not est_vs["configurado"]:
+            raise ErroVoz("Conecte o VoiceStudio primeiro (seção \"Onde gerar\").")
+        motor_vs = str(d.get("motor_vs") or est_vs["motor"] or "eleven_multilingual_v2")[:80]
+        lic = vs.licenca(motor_vs)
+        if lic["comercial"] is not True and not d.get("ciente_licenca"):
+            raise ErroVoz(("Esse modelo do VoiceStudio é só para uso NÃO comercial" if lic["comercial"] is False else
+                           "Não sei a licença desse modelo do VoiceStudio") +
+                          f" ({lic['texto']}): não use em vídeo monetizado. Confirme para continuar.", 428)
     else:
         from . import voz_elevenlabs as el
         est = el.estado()
@@ -728,7 +751,12 @@ def gerar(d: dict) -> dict:
                           402)
     tid = uuid.uuid4().hex[:10]
     t = {"id": tid, "estado": "na_fila", "criado": time.time(), "perfil": p["id"], "perfil_nome": p["nome"],
-         "provedor": provedor, "motor": motor if provedor == "local" else "elevenlabs", "texto": texto,
+         "provedor": provedor, "texto": texto,
+         "motor": motor if provedor == "local" else motor_vs if provedor == "voicestudio" else "elevenlabs",
+         "licenca": (None if provedor != "voicestudio" else
+                     {"texto": lic["texto"], "comercial": lic["comercial"],
+                      "aviso": None if lic["comercial"] is True else
+                      "Modelo sem licença comercial: não use esta fala em vídeo monetizado."}),
          "velocidade": vel, "formato": formato, "lote": lote, "progresso": 0.0, "mensagem": "Na fila",
          "arquivo": None, "url": None, "duracao": None, "erro": None, "via": None, "conferencia": None,
          "semente": max(1, min(int(d.get("semente") or 7), 10 ** 6)) if str(d.get("semente") or "7").isdigit() else 7,
@@ -741,6 +769,8 @@ def gerar(d: dict) -> dict:
             _trabalhador = threading.Thread(target=_trabalhar, daemon=True, name="voz-gerar")
             _trabalhador.start()
     salvar_preferencias({"provedor": provedor, "motor": motor, "formato": formato, "velocidade": vel})
+    if provedor == "voicestudio":
+        vs.escolher_motor(motor_vs)
     return _publico_tarefa(t)
 
 
@@ -792,6 +822,30 @@ def _gerar_uma(t: dict) -> None:
         if t["provedor"] == "local":
             pedacos = _gerar_local(t, p, trab)
             bruto = _juntar(pedacos, trab / "junto.wav")
+        elif t["provedor"] == "voicestudio":
+            from . import voz_voicestudio as vs
+            vid = p.get("voicestudio_voice_id")
+            if not vid:                            # 1ª vez: cria a voz no VoiceStudio (fica no mesmo PC)
+                t.update(mensagem="Criando a voz no VoiceStudio", progresso=0.1)
+                vid = vs.clonar(f"{p['nome']} (Estúdio de Cortes)", referencia(p["id"]))
+                with _trava:
+                    pp = _ler_perfil(p["id"])
+                    pp["voicestudio_voice_id"] = vid
+                    _gravar_perfil(pp)
+            t.update(mensagem="Gerando no VoiceStudio", progresso=0.3)
+            try:
+                mp3 = vs.falar(vid, t["texto"], t["motor"], t["velocidade"], t.get("semente") or 7)
+            except vs.ErroVS as e:
+                if e.status != 404:
+                    raise
+                vid = vs.clonar(f"{p['nome']} (Estúdio de Cortes)", referencia(p["id"]))   # voz apagada lá: refaz
+                with _trava:
+                    pp = _ler_perfil(p["id"])
+                    pp["voicestudio_voice_id"] = vid
+                    _gravar_perfil(pp)
+                mp3 = vs.falar(vid, t["texto"], t["motor"], t["velocidade"], t.get("semente") or 7)
+            bruto = trab / "voicestudio.mp3"
+            bruto.write_bytes(mp3)
         else:
             est = el.estado()
             t["mensagem"] = "Gerando na ElevenLabs"
@@ -808,7 +862,7 @@ def _gerar_uma(t: dict) -> None:
         t.update(mensagem="Ajustando o volume", progresso=0.95)
         nome = f"voz_{_slug(p['nome'])}_{time.strftime('%Y%m%d-%H%M%S')}.{t['formato']}"
         final = saida / nome
-        # velocidade: na ElevenLabs já vem aplicada; nos locais, atempo (muda o ritmo sem mudar o tom)
+        # velocidade: na ElevenLabs e no VoiceStudio já vem aplicada; nos locais, atempo (muda o ritmo sem mudar o tom)
         filtros = []
         if t["provedor"] == "local" and abs(t["velocidade"] - 1.0) > 0.01:
             filtros.append(f"atempo={t['velocidade']:.3f}")
@@ -822,7 +876,9 @@ def _gerar_uma(t: dict) -> None:
         _anotar({"acao": "gerado", "perfil": p["id"], "nome": p["nome"], "provedor": t["provedor"],
                  "motor": t["motor"], "via": t.get("via"), "texto": t["texto"], "caracteres": len(t["texto"]),
                  "arquivo": str(final), "lote": t["lote"], "duracao": round(dur, 1),
-                 "erro_texto": conf["wer"] if conf else None})
+                 "erro_texto": conf["wer"] if conf else None,
+                 "licenca": (t.get("licenca") or {}).get("texto"),
+                 "aviso_licenca": (t.get("licenca") or {}).get("aviso")})
         if t["lote"]:
             marcar_lote(t["lote"], str(final))
         with _trava:

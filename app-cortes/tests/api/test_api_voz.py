@@ -113,3 +113,18 @@ def test_login_oauth_volta_para_o_app(cliente, http_falso):
 def test_login_cancelado(cliente):
     r = cliente.get("/api/voz/elevenlabs/retorno", params={"error": "access_denied"})
     assert r.status_code == 400 and "cancelou" in r.text
+
+
+def test_voicestudio_chave_nunca_volta(cliente, monkeypatch):
+    from cortes_app import voz_voicestudio as vs
+    chave = "chave-do-voicestudio-123456"
+    monkeypatch.setattr(vs, "_http", lambda *a, **k: (200, {}, b'{"voices": [], "models": []}'))
+    r = cliente.put("/api/voz/voicestudio", json={"url": "http://127.0.0.1:3900", "chave": chave, "motor": "voxcpm2"})
+    assert r.status_code == 200 and r.json()["tem_chave"] and r.json()["motor"] == "voxcpm2"
+    for rota in ("/api/voz", "/api/voz/voicestudio", "/api/config"):
+        assert chave not in cliente.get(rota).text, rota
+    t = cliente.post("/api/voz/voicestudio/testar")
+    assert t.status_code == 200 and t.json()["ok"] is True and chave not in t.text
+    assert cliente.get("/api/voz").json()["voicestudio"]["configurado"] is True
+    assert cliente.put("/api/voz/voicestudio", json={"url": "nada"}).status_code == 400
+    assert cliente.delete("/api/voz/voicestudio").json()["configurado"] is False

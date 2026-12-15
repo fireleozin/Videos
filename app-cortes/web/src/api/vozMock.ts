@@ -1,6 +1,6 @@
 // Dados de exemplo da tela Voz (?mock=1): sem motor Python, sem ElevenLabs de verdade.
 import { ErroApi } from './client'
-import type { EstadoEleven, EstadoMotores, ItemRegistro, NovaGeracao, PerfilVoz, PreferenciasVoz, TarefaVoz, TelaVoz } from './voz'
+import type { EstadoEleven, EstadoMotores, EstadoVoiceStudio, MotorVoiceStudio, ItemRegistro, NovaGeracao, PerfilVoz, PreferenciasVoz, TarefaVoz, TelaVoz } from './voz'
 
 const AGORA = Date.now() / 1000
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -39,10 +39,19 @@ const motores: EstadoMotores = {
   pasta: 'D:\\CortesApp\\app\\dados\\voz\\motor',
 }
 const perfis: PerfilVoz[] = [
-  { id: 'a1b2c3d4e5f6', nome: 'Danilo', criado: AGORA - 86400 * 2, duracao: 18.4, transcrevendo: false, elevenlabs: false, aviso: null,
+  { id: 'a1b2c3d4e5f6', nome: 'Danilo', criado: AGORA - 86400 * 2, duracao: 18.4, transcrevendo: false, elevenlabs: false, voicestudio: false, aviso: null,
     ref_texto: 'Precisava vir pra casa, e aí, será que ia chover ou não chover? Eu pensei que ia chover, mas não foi não.',
     consentimento: { texto: CONSENT, marcado: true, em: '2026-12-13 21:04:11' }, audio_url: '' },
 ]
+const MOTORES_VS: MotorVoiceStudio[] = [
+  { id: 'eleven_multilingual_v2', nome: 'O modelo ativo no VoiceStudio', licenca: 'o motor que estiver ativo no VoiceStudio (licença desconhecida)', comercial: null, clona: true },
+  { id: 'omnivoice', nome: 'VoiceStudio (OmniVoice)', licenca: 'CC-BY-NC 4.0 (só uso não comercial)', comercial: false, clona: true },
+  { id: 'voxcpm2', nome: 'VoxCPM2', licenca: 'Apache-2.0', comercial: true, clona: true },
+]
+const licencaVS = (id: string) => { const m = MOTORES_VS.find((x) => x.id === id); return { texto: m?.licenca ?? 'desconhecida', comercial: m ? m.comercial : null } }
+let vs: EstadoVoiceStudio = { url: 'http://127.0.0.1:3900', configurado: false, tem_chave: false, chave_mascarada: '', ok: null, local: true, motor: '',
+  pagina_download: 'https://github.com/debpalash/VoiceStudio/releases/latest',
+  aviso_padrao: 'O modelo padrão do VoiceStudio (OmniVoice) é só para uso NÃO comercial: não use em vídeo monetizado. Escolha no VoiceStudio um modelo com licença comercial.' }
 let eleven: EstadoEleven = {
   tem_chave: false, chave_mascarada: '', chave_ok: null, logado: false, login_desde: null, mcp_clona: null, login_disponivel: true,
   pagina_chaves: 'https://elevenlabs.io/app/settings/api-keys', pagina_vozes: 'https://elevenlabs.io/app/voice-lab',
@@ -52,7 +61,7 @@ const tarefas: TarefaVoz[] = [
   { id: 't0', estado: 'pronto', criado: AGORA - 3600, perfil: 'a1b2c3d4e5f6', perfil_nome: 'Danilo', provedor: 'local', motor: 'chatterbox',
     texto: 'Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais.', velocidade: 1,
     formato: 'm4a', lote: null, progresso: 1, mensagem: 'Pronto', arquivo: 'D:\\CortesApp\\downloads\\Voz clonada\\voz_danilo_20261215-101500.m4a',
-    url: null, duracao: 9.8, erro: null, via: null, semente: 7, conferencia: { wer: 0, faltou: [], sobrou: [], ouvido: '', aviso: false } },
+    url: null, duracao: 9.8, erro: null, via: null, licenca: null, semente: 7, conferencia: { wer: 0, faltou: [], sobrou: [], ouvido: '', aviso: false } },
 ]
 const registro: ItemRegistro[] = [
   { em: '2026-12-15 10:15:00', acao: 'gerado', nome: 'Danilo', provedor: 'local', motor: 'chatterbox', caracteres: 104,
@@ -92,7 +101,7 @@ const tela = (): TelaVoz => ({
   consentimento: CONSENT,
   aviso_descricao: 'Aviso: conteúdo gerado/alterado por IA (narração com a voz do criador clonada por IA).',
   preferencias: { ...prefs }, motor: { ...structuredClone(motores), motores: motores.motores.map((m, i) => ({ ...m, exemplo_url: m.id === 'chatterbox' ? tom(200 + 60 * i, 2) : null })) }, perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
-  tarefas: structuredClone(tarefas), elevenlabs: { ...eleven },
+  tarefas: structuredClone(tarefas), elevenlabs: { ...eleven }, voicestudio: { ...vs },
   limites: { texto: 5000, ref_min: 6, ref_max: 30, vel_min: 0.8, vel_max: 1.25, upload_mb: 60 },
 })
 
@@ -100,7 +109,7 @@ export async function criarPerfilMock(arquivo: File, nome: string, consentimento
   await espera(700)
   if (!consentimento) throw new ErroApi(403, `Para criar uma voz, marque: "${CONSENT}".`)
   const p: PerfilVoz = { id: Math.random().toString(16).slice(2, 14), nome: nome || 'Minha voz', criado: Date.now() / 1000, duracao: 14.2,
-    ref_texto: '', transcrevendo: true, elevenlabs: false, aviso: null, consentimento: { texto: CONSENT, marcado: true, em: 'agora' },
+    ref_texto: '', transcrevendo: true, elevenlabs: false, voicestudio: false, aviso: null, consentimento: { texto: CONSENT, marcado: true, em: 'agora' },
     audio_url: URL.createObjectURL(arquivo) }
   perfis.unshift(p)
   setTimeout(() => { p.transcrevendo = false; p.ref_texto = 'Texto de exemplo do que foi falado na gravação.' }, 2500)
@@ -151,6 +160,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
   if (rota === '/api/voz/estimar') {
     const n = String(c.texto ?? '').trim().length
     const fala = n / 14
+    if (c.provedor === 'voicestudio') { const l = licencaVS(String(c.motor || vs.motor)); return { caracteres: n, fala_s: +fala.toFixed(1), licenca: l.texto, comercial: l.comercial } }
     return c.provedor === 'elevenlabs' ? { caracteres: n, fala_s: +fala.toFixed(1), creditos: n, confirmar: n > 1000 }
       : { caracteres: n, fala_s: +fala.toFixed(1), tempo_s: Math.round(fala * (prefs.motor === 'voxcpm2' ? 6 : 3.1) + (prefs.motor === 'voxcpm2' ? 260 : 50)) }
   }
@@ -163,13 +173,20 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
       if (!eleven.tem_chave && !eleven.logado) throw new ErroApi(400, 'Entre com a ElevenLabs ou adicione sua chave de API primeiro.')
       if (!p.elevenlabs) throw new ErroApi(409, 'Essa voz ainda não foi criada na ElevenLabs. Clique em "Criar na ElevenLabs" no perfil.')
       if (d.texto.length > 1000 && !d.confirmado) throw new ErroApi(402, `Esse texto gasta ~${d.texto.length} créditos da ElevenLabs. Confirme para continuar.`)
+    } else if (d.provedor === 'voicestudio') {
+      if (!vs.configurado) throw new ErroApi(400, 'Conecte o VoiceStudio primeiro (seção "Onde gerar").')
+      const l = licencaVS(d.motor_vs ?? vs.motor)
+      if (l.comercial !== true && !d.ciente_licenca)
+        throw new ErroApi(428, `${l.comercial === false ? 'Esse modelo do VoiceStudio é só para uso NÃO comercial' : 'Não sei a licença desse modelo do VoiceStudio'} (${l.texto}): não use em vídeo monetizado. Confirme para continuar.`)
     } else if (!motores.motores.find((m) => m.id === (d.motor ?? prefs.motor))?.instalado) {
       throw new ErroApi(409, 'O modelo ainda não está instalado. Instale na seção "Modelo de voz".')
     }
     const t: TarefaVoz = { id: Math.random().toString(16).slice(2, 12), estado: 'na_fila', criado: Date.now() / 1000, perfil: p.id, perfil_nome: p.nome,
-      provedor: d.provedor, motor: d.provedor === 'local' ? (d.motor ?? prefs.motor) : 'elevenlabs', texto: d.texto, velocidade: d.velocidade,
+      provedor: d.provedor, motor: d.provedor === 'local' ? (d.motor ?? prefs.motor) : d.provedor === 'voicestudio' ? (d.motor_vs ?? vs.motor) : 'elevenlabs', texto: d.texto, velocidade: d.velocidade,
       formato: d.formato, lote: d.destino.startsWith('lote:') ? d.destino.slice(5) : null, progresso: 0, mensagem: 'Na fila', arquivo: null,
-      url: null, duracao: null, erro: null, via: null, semente: d.semente ?? 7, conferencia: null }
+      url: null, duracao: null, erro: null, via: null, semente: d.semente ?? 7, conferencia: null,
+      licenca: d.provedor === 'voicestudio' ? { texto: licencaVS(d.motor_vs ?? vs.motor).texto, comercial: licencaVS(d.motor_vs ?? vs.motor).comercial,
+        aviso: licencaVS(d.motor_vs ?? vs.motor).comercial === true ? null : 'Modelo sem licença comercial: não use esta fala em vídeo monetizado.' } : null }
     tarefas.unshift(t)
     return { ...t }
   }
@@ -183,6 +200,19 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     como: 'No Estúdio, escolha "Edição completa", depois "Narração por cima", e use este arquivo como narração. O aviso de IA entra sozinho na descrição.' }
   if (rota === '/api/voz/mostrar') return { ok: true, caminho: c.arquivo }
   if (rota === '/api/voz/registro') return structuredClone(registro)
+  if (rota === '/api/voz/voicestudio') {
+    if (metodo === 'DELETE') { vs = { ...vs, configurado: false, tem_chave: false, chave_mascarada: '', ok: null, motor: '' }; return { ...vs } }
+    if (metodo === 'PUT') {
+      if (c.url !== undefined) vs = { ...vs, url: String(c.url || 'http://127.0.0.1:3900'), configurado: true, ok: null }
+      if (c.chave !== undefined) vs = { ...vs, tem_chave: !!c.chave, chave_mascarada: c.chave ? `${String(c.chave).slice(0, 3)}…${String(c.chave).slice(-4)}` : '' }
+      if (c.motor !== undefined) vs = { ...vs, motor: String(c.motor) }
+    }
+    return { ...vs }
+  }
+  if (rota === '/api/voz/voicestudio/testar') {
+    vs = { ...vs, ok: true, configurado: true, motor: vs.motor || 'omnivoice' }
+    return { ...vs, motores: structuredClone(MOTORES_VS), vozes: [{ voice_id: 'default', nome: 'Padrão', tipo: 'premade' }] }
+  }
   if (rota === '/api/voz/elevenlabs') return { ...eleven }
   if (rota === '/api/voz/elevenlabs/chave') {
     if (metodo === 'DELETE') { eleven = { ...eleven, tem_chave: false, chave_mascarada: '', chave_ok: null }; return { ...eleven } }

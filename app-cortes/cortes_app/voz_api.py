@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 
 from . import voz_clone as vc
 from . import voz_elevenlabs as el
+from . import voz_voicestudio as vs
 
 router = APIRouter(prefix="/api/voz")
 
@@ -27,6 +28,8 @@ def _rodar(fn, *a, **kw):
     except vc.ErroVoz as e:
         _erro(e.status, str(e))
     except el.ErroEleven as e:
+        _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
+    except vs.ErroVS as e:
         _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
     except (TypeError, ValueError) as e:
         _erro(400, el._sem_segredos(str(e)) or "Confira os dados.")
@@ -45,7 +48,7 @@ def _redirect() -> str:
 def tudo():
     return {"consentimento": vc.CONSENTIMENTO, "aviso_descricao": vc.AVISO_DESCRICAO,
             "preferencias": vc.preferencias(), "motor": vc.estado_motores(), "perfis": vc.perfis(),
-            "tarefas": vc.tarefas(), "elevenlabs": el.estado(),
+            "tarefas": vc.tarefas(), "elevenlabs": el.estado(), "voicestudio": vs.estado(),
             "limites": {"texto": vc.LIMITE_TEXTO, "ref_min": vc.REF_MIN, "ref_max": vc.REF_MAX,
                         "vel_min": vc.VEL_MIN, "vel_max": vc.VEL_MAX, "upload_mb": vc.LIMITE_UPLOAD // (1024 * 1024)}}
 
@@ -203,6 +206,32 @@ def narracao(d: dict = Body(...)):
 @router.get("/registro")
 def registro(limite: int = 200):
     return vc.registro(max(1, min(int(limite), 2000)))
+
+
+# ---------------------------------------------------------------- VoiceStudio (app grátis à parte, API local)
+@router.get("/voicestudio")
+def voicestudio():
+    return vs.estado()
+
+
+@router.put("/voicestudio")
+def configurar_voicestudio(d: dict = Body(...)):
+    """{url?, chave?, motor?}: chave "" apaga; nada aqui devolve a chave (só mascarada)."""
+    r = _rodar(vs.configurar, d.get("url"), d.get("chave"))
+    if "motor" in d:
+        r = _rodar(vs.escolher_motor, str(d.get("motor") or ""))
+    return r
+
+
+@router.delete("/voicestudio")
+def esquecer_voicestudio():
+    return vs.esquecer()
+
+
+@router.post("/voicestudio/testar")
+async def testar_voicestudio():
+    """Confere a conexão e lista os modelos (com a licença de cada um) e as vozes do VoiceStudio."""
+    return await _rodar_fundo(vs.testar)
 
 
 # ---------------------------------------------------------------- ElevenLabs

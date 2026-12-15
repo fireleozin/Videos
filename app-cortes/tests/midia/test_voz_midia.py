@@ -206,3 +206,48 @@ def test_modelo_morto_pelo_sistema_explica_memoria(motor_falso, tmp_path, monkey
     t = _esperar(vc.gerar({"perfil": p["id"], "texto": "Oi, tudo bem?", "provedor": "local", "motor": "chatterbox",
                            "formato": "wav", "velocidade": 1.0, "destino": "downloads"})["id"])
     assert t["estado"] == "erro" and "falta de memória" in t["erro"]
+
+
+def test_voicestudio_pede_confirmacao_de_licenca_e_registra(motor_falso, tmp_path, monkeypatch):
+    """VoiceStudio (API local falsa): modelo não comercial só gera com confirmação; a fala passa pela mesma conferência
+    do Whisper e o registro guarda o aviso de licença."""
+    from cortes_app import voz_voicestudio as vs
+    pedidos = []
+
+    def falso(metodo, url, headers=None, corpo=None, timeout=60):
+        pedidos.append(url)
+        if url.endswith("/v1/voices/add"):
+            return 200, {}, b'{"voice_id": "vs123"}'
+        if "/v1/text-to-speech/vs123" in url:
+            mp3 = tmp_path / "fala.mp3"
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=300:d=1.2", str(mp3)], check=True)
+            return 200, {}, mp3.read_bytes()
+        return 404, {}, b"{}"
+    monkeypatch.setattr(vs, "_http", falso)
+    monkeypatch.setattr(vc, "_transcrever_saida", lambda arq: "Oi, tudo bem?")
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    base = {"perfil": p["id"], "texto": "Oi, tudo bem?", "provedor": "voicestudio", "formato": "wav",
+            "velocidade": 1.0, "destino": "downloads"}
+    with pytest.raises(vc.ErroVoz) as ei:
+        vc.gerar(dict(base, motor_vs="omnivoice"))
+    assert "Conecte o VoiceStudio" in str(ei.value)
+    vs.configurar("http://127.0.0.1:3900")
+    with pytest.raises(vc.ErroVoz) as ei:
+        vc.gerar(dict(base, motor_vs="omnivoice"))
+    assert ei.value.status == 428 and "NÃO comercial" in str(ei.value)
+    with pytest.raises(vc.ErroVoz) as ei:                      # licença desconhecida também pede confirmação
+        vc.gerar(dict(base, motor_vs="misterioso"))
+    assert ei.value.status == 428 and "Não sei a licença" in str(ei.value)
+    t = _esperar(vc.gerar(dict(base, motor_vs="omnivoice", ciente_licenca=True))["id"])
+    assert t["estado"] == "pronto", t["erro"]
+    assert t["motor"] == "omnivoice" and t["licenca"]["comercial"] is False and "monetizado" in t["licenca"]["aviso"]
+    assert t["conferencia"]["wer"] == 0
+    reg = vc.registro()[0]
+    assert reg["provedor"] == "voicestudio" and "monetizado" in reg["aviso_licenca"]
+    assert vc._ler_perfil(p["id"])["voicestudio_voice_id"] == "vs123"
+    assert any(u.endswith("/v1/voices/add") for u in pedidos)
+    # modelo com licença comercial: sem confirmação e sem aviso; a voz já criada é reaproveitada
+    pedidos.clear()
+    t2 = _esperar(vc.gerar(dict(base, motor_vs="voxcpm2"))["id"])
+    assert t2["estado"] == "pronto" and t2["licenca"]["aviso"] is None
+    assert not any(u.endswith("/v1/voices/add") for u in pedidos)

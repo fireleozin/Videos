@@ -109,7 +109,8 @@ def _sem_segredos(texto: str) -> str:
     """Tira a chave e os tokens de qualquer texto (erro, log) antes de mostrar ou gravar."""
     t = str(texto or "")
     d = _ler()
-    for s in (d.get("chave"), (d.get("oauth") or {}).get("access_token"), (d.get("oauth") or {}).get("refresh_token")):
+    for s in (d.get("chave"), (d.get("oauth") or {}).get("access_token"), (d.get("oauth") or {}).get("refresh_token"),
+              (d.get("voicestudio") or {}).get("chave")):
         if s and len(str(s)) >= 6:
             t = t.replace(str(s), "[oculto]")
     t = re.sub(r"sk_[A-Za-z0-9]{16,}", "[chave-elevenlabs]", t)
