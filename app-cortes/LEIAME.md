@@ -19,7 +19,8 @@ o app. O instalador se recusa a rodar se a pasta estiver no C:.
 4. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
    animados e o modelo de transcrição (uns 2,5 GB no total), tudo dentro da pasta.
 5. No fim ele cria o atalho **Estúdio de Cortes** (Área de Trabalho e Menu Iniciar), pergunta se quer entrar no
-   Claude (quem usa chave da API ou o modo Sem IA responde N) e abre o app.
+   Claude e abre o app. Quem responde **N** começa no modo **Sem IA** (grátis, tudo no PC); dá para ligar o Claude
+   depois em Configurações › Inteligência.
 
 **Para abrir o app:** atalho **Estúdio de Cortes**. Não tem janela preta. Para fechar: botão **Fechar** no rodapé do
 menu lateral (ou o ícone perto do relógio › Sair).
@@ -35,23 +36,35 @@ os atalhos **Novo lote** e **Baixar vídeos** e o espaço livre no disco D:.
 
 1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.
    Dá também para arrastar arquivos ou colar links (YouTube, TikTok, Instagram, Google Drive).
+   - Celular no cabo USB não aparece como pasta: copie os vídeos do celular para uma pasta do D: antes.
    - A GoPro divide gravações longas em vários arquivos (GH01…, GH02…). O app junta sozinho.
 2. **Formato**: escolha **Cortes** ou **Edição completa** e o enquadramento. O **Automático** segue o rosto de quem fala.
 3. **Análise**: escolha como os momentos são avaliados:
-   - **Assinatura do Claude** (recomendado);
-   - **Chave da API** (opcional, cobrado à parte);
-   - **Sem IA** (offline, pelos picos de áudio, risadas e ritmo da fala).
-   Ligue o **desfoque de passageiros** quando for corrida real. Nas cenas encenadas, deixe desligado.
-4. **Momentos**: o app mostra as sugestões com nota, motivo, prévia e horário de postagem.
+   - **Sem IA** (grátis, no seu PC): o app escolhe pela risada, pelo tom de voz e pelas palavras fortes, monta o arco
+     do dia, junta histórias em Parte 1/2, tira repetições e escreve os ganchos e as descrições;
+   - **Assinatura do Claude** (extra): entende melhor as histórias e capricha nos ganchos; gasta o limite da assinatura;
+   - **Chave da API** (extra, cobrado à parte).
+   Ligue o **desfoque de passageiros** quando for corrida real. Nas cenas encenadas, deixe desligado e ligue
+   **"Cena encenada / gente conhecida"** (os nomes ditos ficam sem bipe).
+4. **Revisão**: o app mostra os cortes com nota, motivo, prévia e horário de postagem.
    - Desmarque o que não gostar e ajuste o texto do gancho.
-   - Para mexer nos tempos, use "Mais ajustes".
-   - Clique em **Renderizar**.
+   - **O que o app fez** (a linha com a varinha): repetições tiradas, bipes, enfeites. Dá para ouvir e desfazer.
+   - **Mais sugestões** (no fim): reservas e outras ideias. O que fala da vida de outra pessoa (salário,
+     aposentadoria, aluguel) só aparece ali e pede a confirmação de que a pessoa autorizou.
+   - **Parte 1/2**: história que não cabe num corte vira duas partes. O vídeo mostra "PARTE 1" e o app avisa se uma
+     parte ficar de fora ou se a Parte 2 estiver marcada antes da 1.
+   - **Arco do dia**: um corte pode contar o dia todo (meta → corridas → resultado), com selos de horário quando o
+     app tem certeza da hora (diga a hora em voz alta pelo menos 2 vezes no dia).
+   - Para mexer nos tempos, use "Mais ajustes". Depois clique em **Gerar**.
 5. Os vídeos prontos aparecem com a legenda do post para copiar, o horário e o botão **"Já postei"**.
    Eles ficam em `D:\CortesApp\app\dados\lotes\<lote>\prontos`, junto com a `agenda.csv` para a sua automação.
    - O vídeo longo do YouTube sai também com um `.srt` (legenda para enviar ao YouTube) e a miniatura.
 
 **Horários:** 09h, 12h, 15h, 18h e 21h. Os cortes mais fortes e os longos vão para 18h e 21h.
-Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
+Os cortes longos (+1 min) saem com no mínimo 65 s de história (a tela final é opcional e fica desligada).
+
+**Série do canal** (Configurações › Canal): selo fixo "DIA 12 · META 30K: R$ 8.400" ou "EP 5", desligado até você
+ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisão pergunta, se faltar).
 
 ## Canais (cada um com suas regras e referências)
 - O app vem com o canal **"Danilo (motorista de app)"**, já com as regras e 3 guias de referência dele:
@@ -76,16 +89,25 @@ Os cortes longos (+1 min) saem com no mínimo 65 s contando a tela final.
   - Você escolhe o modelo, e o app mostra o custo estimado por lote. Para um dia de ~36 min de gravação, fica em
     uns US$ 0,35 no Opus (melhor), US$ 0,18 no Sonnet e US$ 0,01 no Haiku (econômico: com US$ 10, dá centenas de lotes).
   - O app mostra quanto já gastou no mês e aceita um teto: ao chegar nele, passa sozinho para o modo Sem IA.
-- **Sem IA:** funciona sem internet. As sugestões são mais simples, mas o resto do app é igual.
+- **Sem IA:** funciona sem internet e não gasta nada. Corta, legenda, monta o arco do dia, as partes 1/2, os
+  ganchos e as descrições. O Claude é um extra: entende melhor as histórias, mas o app não depende dele.
 
 ## Dicas de gravação (GoPro HERO8 Black)
 - Use a lente **Linear**: o carro distorce menos e o recorte vertical do rosto fica melhor.
 - **4K a 30 fps** está ótimo. O app reduz para 1080p no final.
 - Evite música alta tocando no carro: dá problema de direitos autorais (strike).
 
+**Como gravar para o app (funciona até sem IA):** ao sair, fale a meta do dia; diga a hora pelo menos 2 vezes
+("agora são 8h40"); antes de mostrar quanto fez, pergunte "chuta aí quanto eu fiz?"; no fim do dia, diga o valor
+("fechei com 412 reais"); nos momentos bons, aperte o botão **HiLight** da GoPro.
+
 ## Privacidade
-- Endereços e nomes de passageiros ditos pela voz do app de corrida ("desembarque de Fulano") viram ••• na legenda
-  e ficam sem som. Dá para desligar em Configurações → Edição.
+- Endereço, telefone, CPF, placa e nomes de outras pessoas ditos na fala (o app detecta pela fala, inclusive a voz
+  do app de corrida) viram ••• na legenda e levam bipe. Na revisão, em "O que o app fez", dá para ouvir e tirar o
+  bipe de um item, ou liberar para sempre o nome de alguém do canal.
+- Nas novelinhas com amigos, ligue **"Cena encenada / gente conhecida"** no Estúdio: os nomes ficam sem bipe;
+  endereço, telefone, CPF e placa continuam escondidos.
+- Dá para desligar tudo em Configurações → Edição.
 - O desfoque de rostos de passageiros liga e desliga em cada corte.
 
 ## Limpeza automática do disco
