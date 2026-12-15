@@ -294,13 +294,16 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   async function liberarNome(nome: string) {
     const canal = lote.canal || 'danilo'
     try {
-      await api.liberarNome(canal, nome)
-      toast.ok(`“${nome}” não leva mais bipe nos próximos lotes deste canal. Endereço, telefone, CPF e placa continuam escondidos.`)
+      await api.liberarNome(canal, nome)          // o aviso com "Desfazer" vem do painel
       return true
     } catch (e) {
       toast.erro(e)
       return false
     }
+  }
+
+  async function desfazerNome(nome: string) {
+    try { await api.tirarNomeLiberado(lote.canal || 'danilo', nome) } catch (e) { toast.erro(e) }
   }
 
   /** Parte 1/2: a outra parte fora dos cortes do dia, ou a Parte 2 marcada antes da 1 (conferido a cada mudança). */
@@ -471,7 +474,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <div className="flex min-w-0 items-center gap-2">
               <Segmentado tam="sm" className="flex-nowrap" valor={ordem} mudar={setOrdem} opcoes={[
                 { valor: 'nota', rotulo: <>Melhor nota</>, icone: Trophy },
-                { valor: 'video', rotulo: <><span className="max-[1439px]:hidden">Ordem no vídeo</span><span className="min-[1440px]:hidden">No vídeo</span></>, icone: ListOrdered },
+                { valor: 'video', rotulo: <><span className="max-[1439px]:hidden">Ordem no vídeo</span><span className="min-[1440px]:hidden">Ordem do vídeo</span></>, icone: ListOrdered },
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
@@ -549,8 +552,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
               <span>Selo da série neste lote:</span>
               <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-placa text-[14px] font-semibold tracking-[0.03em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie.texto}</span>
-              <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}
-                title="O selo ficou guardado como estava no dia da gravação. Atualizar faz o app calcular de novo ao gerar.">Atualizar</Botao>
+              <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>
+              <span className="w-full text-[12px] leading-4 text-texto3">“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.</span>
             </p>
           )}
           <div className="space-y-3">
@@ -564,7 +567,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
                 padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
-                aoLiberarNome={liberarNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} />
+                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} />
               {/* a dica explica a linha da varinha do cartão logo acima */}
               {i === 0 && algumaAutomacao && (
                 <Dica id="revisao-o-que-o-app-fez">

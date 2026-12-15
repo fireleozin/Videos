@@ -411,13 +411,13 @@ export default function AparenciaPagina() {
             <h3 className="text-[14px] font-semibold">Prévia ao vivo</h3>
             {mudou && <span className="flex items-center gap-1.5 text-[12px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />Não salvo</span>}
           </div>
-          <Segmentado tam="sm" valor={vista} mudar={setVista} className="mb-2 w-full" opcoes={[
+          <Segmentado tam="sm" valor={vista} mudar={setVista} className={cx('mb-2 w-full', !larga && '!grid grid-cols-2')} opcoes={[
             { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
           {vertical && (
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="shrink-0 text-[12px] font-medium text-texto2" id="rotulo-zonas" title="Áreas que os botões e textos de cada rede cobrem no celular">Botões da rede</span>
-              <Segmentado tam="sm" className="min-w-[200px] flex-1" valor={zonas} mudar={setZonas} opcoes={[
+              <Segmentado tam="sm" className={larga ? 'min-w-[200px] flex-1' : '!grid w-full grid-cols-2'} valor={zonas} mudar={setZonas} opcoes={[
                 { valor: 'nenhuma', rotulo: 'Nenhuma' }, { valor: 'tiktok', rotulo: 'TikTok' }, { valor: 'reels', rotulo: 'Reels' }, { valor: 'shorts', rotulo: 'Shorts' },
               ]} />
             </div>

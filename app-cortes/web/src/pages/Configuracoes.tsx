@@ -19,6 +19,7 @@ import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { SerieCanal } from '../components/SerieCanal'
 import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
+import { NomesLiberados } from '../components/NomesLiberados'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
@@ -752,6 +753,10 @@ export default function Configuracoes() {
                 <div>
                   <div className="rotulo">Nomes que a legenda costuma errar</div>
                   <NomesDoCanal valor={c.hotwords?.[canalConteudo] ?? ''} mudar={(v) => set('hotwords', { ...(c.hotwords ?? {}), [canalConteudo]: v })} />
+                </div>
+                <div>
+                  <div className="rotulo">Nomes liberados (sem bipe)</div>
+                  <NomesLiberados key={canalConteudo} canal={canalConteudo} />
                 </div>
                 <div>
                   <div className="rotulo">Hashtags deste canal</div>

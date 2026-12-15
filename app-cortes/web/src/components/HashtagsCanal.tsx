@@ -52,7 +52,9 @@ export const HashtagsCanal = forwardRef<ControleSalvar, { canal: string; nomeCan
     return <Esqueleto className="h-20" />
   }
   function adicionar() {
-    const novas = separarHashtags(`${lista!.join(' ')} ${novo}`)
+    // cada entrada é uma hashtag (espaços somem: "motorista de app" -> #motoristadeapp); a lista não se mistura
+    const vistas = new Set(lista!.map((t) => t.toLowerCase()))
+    const novas = [...lista!, ...separarHashtags(novo).filter((t) => !vistas.has(t.toLowerCase()))].slice(0, MAX)
     setLista(novas)
     setNovo('')
   }

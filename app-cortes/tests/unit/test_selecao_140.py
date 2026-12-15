@@ -48,9 +48,39 @@ def _pal(t):
     ("o carro é dois mil e quinze", "2015"),
     ("paguei o IPVA de dois mil e vinte e quatro", "2024"),
     ("fiz dois mil e cem essa semana", "R$ 2.100"),
+    ("a meta de dois mil e quinhentos", "R$ 2.500"),                     # meta é sempre dinheiro
+    ("fechei o mês de novembro com dois mil e cinquenta", "R$ 2.050"),   # verbo de valor 6 palavras antes
+    ("comprei um celular de dois mil", "R$ 2.000"),                      # "comprei" é valor, não contexto de ano
+    ("comprei o carro dois mil e dezoito", "2018"),                      # ...mas "carro" colado ainda é ano
+    ("nasci em mil novecentos e noventa", "1990"),
+    ("o modelo dois mil e vinte e dois", "2022"),
+    ("no ano de dois mil e dez", "2010"),
+    ("desde dois mil e dezenove eu rodo", "2019"),
 ])
 def test_ano_x_dinheiro(frase, esperado):
     assert [x[2] for x in N.converter_palavras(_pal(frase))] == [esperado]
+
+
+def test_ganhei_valor_e_ano_na_mesma_frase():
+    assert [x[2] for x in N.converter_palavras(_pal("ganhei dois mil e quarenta em dois mil e vinte e cinco"))] \
+        == ["R$ 2.040", "2025"]
+
+
+def test_longo_rebaixado_so_entra_por_falta_e_com_aviso_certo():
+    from cortes_app import selecionar as S
+    def c(id_, forca, longo=False, reb=False):
+        return {"id": id_, "forca": forca, "longo": longo, "aprovado": True,
+                "avisos": ["Rebaixado para a reserva: o final não fechou."] if reb else []}
+    cortes = [c("L1", 90, True, True), c("L2", 85, True), c("L3", 60, True), c("A", 70), c("B", 50)]
+    S.separar_reservas(cortes, {"cortes_por_lote": 5, "cortes_longos": 2})
+    por = {x["id"]: x for x in cortes}
+    assert not por["L2"]["reserva"] and not por["L3"]["reserva"]          # longos limpos ganham a vaga
+    assert not por["L1"]["reserva"]                                       # entra só porque faltou corte
+    assert por["L1"]["avisos"] == ["Ficou na fila por falta de outro corte; confira o final: o final não fechou."]
+    cortes = [c("L1", 90, True, True), c("L2", 85, True), c("L3", 60, True), c("A", 70), c("B", 50), c("X", 40)]
+    S.separar_reservas(cortes, {"cortes_por_lote": 5, "cortes_longos": 2})
+    por = {x["id"]: x for x in cortes}
+    assert por["L1"]["reserva"] and por["L1"]["avisos"][0].startswith("Rebaixado para a reserva")
 
 
 def test_hashtags_por_canal_e_padrao_antigo():

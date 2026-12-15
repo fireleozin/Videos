@@ -1,4 +1,36 @@
-import { BotaoAjuda, TopicoAjuda } from './PainelAjuda'
+import { useState } from 'react'
+import { Mic } from 'lucide-react'
+import { BotaoAjuda, PainelAjuda, TopicoAjuda } from './PainelAjuda'
+
+/** "Como gravar para o app": o que dizer e fazer na gravação para o app montar o dia sozinho (até sem IA). */
+export function ComoGravar() {
+  return (
+    <TopicoAjuda titulo="Como gravar para o app (funciona até sem IA)">
+      <ul className="list-disc space-y-1 pl-4">
+        <li>Ao sair, fale a meta do dia (“hoje quero fazer 300”).</li>
+        <li>Diga a hora pelo menos 2 vezes no dia (“agora são 8h40”): o app confere o relógio da câmera.</li>
+        <li>Antes de mostrar quanto fez, pergunte “chuta aí quanto eu fiz?”.</li>
+        <li>No fim do dia, diga o valor (“fechei com 412 reais”).</li>
+        <li>Nos momentos bons, aperte o botão HiLight da GoPro (o do lado).</li>
+      </ul>
+      <p>Com isso o app monta sozinho o arco do dia (meta → corridas → resultado) e a pergunta do resultado.</p>
+    </TopicoAjuda>
+  )
+}
+
+/** Link "Como gravar para o app" que abre a gaveta de ajuda só com esse assunto. */
+export function LinkComoGravar({ className }: { className?: string }) {
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setAberto(true)} aria-haspopup="dialog"
+        className={className ?? 'inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-primario-claro hover:bg-painel2'}>
+        <Mic className="h-3.5 w-3.5" aria-hidden />Como gravar para o app
+      </button>
+      <PainelAjuda aberto={aberto} fechar={() => setAberto(false)} titulo="Como gravar para o app"><ComoGravar /></PainelAjuda>
+    </>
+  )
+}
 
 /** "Como funciona" da revisão do lote (cortes). */
 export function AjudaRevisao() {
@@ -39,16 +71,7 @@ export function AjudaEstudio() {
       <TopicoAjuda titulo="3. Quem escolhe os momentos">
         <p>Com o Claude, ele escolhe e escreve os ganchos. Sem IA, o app escolhe sozinho pela risada, pelo tom de voz e pelas palavras fortes, sem gastar nada.</p>
       </TopicoAjuda>
-      <TopicoAjuda titulo="Como gravar para o app (funciona até sem IA)">
-        <ul className="list-disc space-y-1 pl-4">
-          <li>Ao sair, fale a meta do dia (“hoje quero fazer 300”).</li>
-          <li>Diga a hora pelo menos 2 vezes no dia (“agora são 8h40”): o app confere o relógio da câmera.</li>
-          <li>Antes de mostrar quanto fez, pergunte “chuta aí quanto eu fiz?”.</li>
-          <li>No fim do dia, diga o valor (“fechei com 412 reais”).</li>
-          <li>Nos momentos bons, aperte o botão HiLight da GoPro (o do lado).</li>
-        </ul>
-        <p>Com isso o app monta sozinho o arco do dia (meta → corridas → resultado) e a pergunta do resultado.</p>
-      </TopicoAjuda>
+      <ComoGravar />
       <TopicoAjuda titulo="4. Analisar">
         <p>O app ouve os vídeos, escolhe os melhores momentos e avisa no sino quando estiver pronto para revisar. Dá para fechar esta tela enquanto isso.</p>
         <p>Nada sai do seu PC, só o texto da fala vai para o Claude (se ligado).</p>

@@ -78,7 +78,7 @@ function Corrigir({ x, salvar, cancelar }: { x: ItemOcultar; salvar: (certa: str
 }
 
 /** Painel "O que o app fez": enfeites (liga/desliga), partes tiradas e o que foi escondido. Tudo com desfazer. */
-export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, semMemesAprovados }: {
+export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados }: {
   c: Corte
   padroes: PadroesAuto
   mudar: (fn: (c: Corte) => void) => void
@@ -89,6 +89,8 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
   aoCorrigir?: (errada: string, certa: string) => Promise<boolean>
   /** "Liberar sempre este nome neste canal" (o app para de bipar este nome nos próximos lotes do canal) */
   aoLiberarNome?: (nome: string) => Promise<boolean>
+  /** "Desfazer" do liberar sempre: volta a bipar o nome no canal */
+  aoDesfazerNome?: (nome: string) => void
   /** meme automático ligado, mas nenhum meme aprovado e baixado neste PC */
   semMemesAprovados?: boolean
 }) {
@@ -118,7 +120,12 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
     if (!aoLiberarNome) return
     setLiberando(true)
     try {
-      if (await aoLiberarNome(x.texto)) tirarBipe(x)
+      if (await aoLiberarNome(x.texto)) {
+        const antes = foto(c)
+        mudar((y) => liberar(y, x))
+        setBipe(null)
+        avisarDesfazer(`“${x.texto}” não leva mais bipe neste canal.`, () => { mudar((y) => restaurar(y, antes)); aoDesfazerNome?.(x.texto) })
+      }
     } finally {
       setLiberando(false)
     }
@@ -258,15 +265,15 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
             </p>
             {bipe.motivo === 'nome' && aoLiberarNome && (
               <p className="mt-2 text-[13px] leading-5 text-texto3">
-                É o nome de alguém que sempre aparece (um amigo das novelinhas)? “Liberar sempre” faz o app parar de bipar esse nome nos próximos lotes deste canal.
+                É o nome de alguém que sempre aparece (um amigo das novelinhas)? “Liberar sempre no canal” faz o app parar de bipar esse nome nos próximos lotes. Dá para voltar atrás em Configurações › Canal.
               </p>
             )}
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <Botao variante="fantasma" autoFocus onClick={() => setBipe(null)}>Cancelar</Botao>
               {bipe.motivo === 'nome' && aoLiberarNome && (
-                <Botao carregando={liberando} onClick={() => liberarSempre(bipe)}>Liberar sempre este nome neste canal</Botao>
+                <Botao variante="fantasma" carregando={liberando} onClick={() => liberarSempre(bipe)}>Liberar sempre no canal</Botao>
               )}
-              <Botao variante="perigo" onClick={() => tirarBipe(bipe)}>Só neste corte</Botao>
+              <Botao variante="primario" onClick={() => tirarBipe(bipe)}>Só neste corte</Botao>
             </div>
           </div>
         )}

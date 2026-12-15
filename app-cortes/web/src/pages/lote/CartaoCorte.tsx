@@ -190,7 +190,7 @@ const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
-  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, semMemesAprovados, avisosParte,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte,
 }: {
   c: Corte
   numero: number
@@ -219,6 +219,7 @@ export const CartaoCorte = memo(function CartaoCorte({
   avisarDesfazer?: (texto: string, desfazer: () => void) => void
   aoCorrigir?: (errada: string, certa: string) => Promise<boolean>
   aoLiberarNome?: (nome: string) => Promise<boolean>
+  aoDesfazerNome?: (nome: string) => void
   semMemesAprovados?: boolean
   /** a outra parte da história fora do lote ou marcada antes desta */
   avisosParte?: AvisoParte[]
@@ -496,7 +497,7 @@ export const CartaoCorte = memo(function CartaoCorte({
           </div>
         )}
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
-          aoLiberarNome={aoLiberarNome} semMemesAprovados={semMemesAprovados} />}
+          aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} />}
         {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
       </div>
     </article>

@@ -229,6 +229,9 @@ def _eh_ano(toks: list, i0: int, valor: float, i1: int | None = None) -> bool:
     return False
 
 
+_VALOR_JANELA = {"meta", "comprei", "comprou", "comprar"}   # "a meta de dois mil e quinhentos", "comprei um celular de…"
+
+
 def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) -> bool:
     """As palavras i0..i1 (um número) são um valor em dinheiro? Moeda logo depois ("trinta reais") ou "R$" antes:
     sim. Unidade depois ("duzentos quilômetros", "vinte e cinco corridas", "quarenta minutos", "cem por cento"),
@@ -248,7 +251,7 @@ def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) ->
         valor = ns[0].valor if ns else 0.0
     if valor < 10 or _eh_ano(toks, i0, valor, i1):
         return False
-    if set(toks[max(0, i0 - 5):i0]) & VERBO_VALOR:          # "fechei a semana com mil novecentos e oitenta"
+    if set(toks[max(0, i0 - 6):i0]) & (VERBO_VALOR | _VALOR_JANELA):  # "fechei o mês de novembro com dois mil…"
         return True
     try:
         t0 = float(palavras[i0][0])

@@ -3,6 +3,7 @@ import { ArrowRight, Check } from 'lucide-react'
 import { cx } from '../lib/formato'
 import { useGuardado } from '../lib/guardado'
 import { BotaoFecharAjuda } from './Dica'
+import { LinkComoGravar } from './AjudaTelas'
 import { Barra, Cartao } from './ui'
 
 export interface PassoInicial {
@@ -43,6 +44,7 @@ export function ChecklistPrimeirosPassos({ passos }: { passos: PassoInicial[] })
           </li>
         ))}
       </ol>
+      <div className="-ml-2 mt-1"><LinkComoGravar /></div>
       {feitos > 0 && (
         <p className="mt-1 flex items-start gap-1.5 border-t border-linha pt-2.5 text-[12px] leading-[18px] text-texto3">
           <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sucesso" strokeWidth={3} aria-hidden />

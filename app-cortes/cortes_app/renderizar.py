@@ -27,6 +27,7 @@ TRECHOS_POR_BLOCO = 10
 EMOJIS_MAX = 4
 # transições (só nas pontas: os últimos D s de uma cena e os primeiros D s da seguinte viram um pedaço só)
 TRANSICOES = {"chicote": 0.2, "preto": 0.4, "jcut": 0.3}
+TRANSICAO_ESPACO = 30.0   # cortes: no máximo 1 transição (chicote/J-cut) a cada 30 s; o resto é corte seco
 FOLGA_TRANSICAO = 0.25    # o pedaço precisa ter pelo menos D + isto para receber a transição
 # decodificação pela placa de vídeo (4K da GoPro pesa no processador); "-hwaccel auto" cai para o processador
 # sozinho se a placa não suportar. Removido na segunda tentativa se algo falhar.
@@ -1526,7 +1527,7 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
                     break                          # depois da última fala: fim do trecho (respiro), não serve
                 g0 = fim_w + 0.05
                 gap = prox - 0.08 - g0
-                if gap < 0.9:
+                if gap < 0.6:                      # pausa de 0,6 s ou mais (o som do meme cabe nela)
                     continue
                 if any(min(v1, g0 + gap) - max(v0, g0) > 0.05 for v0, v1 in vad):
                     continue                       # alguém fala no silêncio (passageiro sem transcrição)
@@ -1539,9 +1540,88 @@ def _planejar_meme(trechos: list, videos: dict, transcricoes: dict, energias: di
     return min(cands, key=lambda c: c[:4])[4]      # mais forte; pausa de verdade antes do congelamento; mais cedo
 
 
-def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: dict, usados: set) -> dict | None:
+def _caixas_ass(caminho: Path, t0: float, t1: float, W: int, H: int) -> list:
+    """Retângulos (x0, x1, y0, y1, nas coordenadas do ASS) do que o legendas.ass desenha entre t0 e t1: legenda,
+    selos, pop-ups, comentários, gancho. Aproximado (texto: ~0,62 x tamanho por letra), sempre para o lado seguro."""
+    def seg(ts):
+        h, m, x = ts.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(x)
+    tam_estilo, caixas = {}, []
+    try:
+        linhas = Path(caminho).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return caixas
+    for ln in linhas:
+        if ln.startswith("Style:"):
+            c = ln[6:].split(",")
+            try:
+                tam_estilo[c[0].strip()] = float(c[2])
+            except (IndexError, ValueError):
+                pass
+        if not ln.startswith("Dialogue:"):
+            continue
+        c = ln.split(",", 9)
+        if len(c) < 10:
+            continue
+        try:
+            a, b = seg(c[1]), seg(c[2])
+        except ValueError:
+            continue
+        if b <= t0 or a >= t1:
+            continue
+        txt = c[9]
+        m = re.search(r"\\pos\(([-\d.]+),([-\d.]+)\)", txt)
+        if not m:
+            continue
+        x, y = float(m.group(1)), float(m.group(2))
+        an = re.search(r"\\an(\d)", txt)
+        an = int(an.group(1)) if an else 5
+        if "\\p1" in txt:
+            nums = [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", re.sub(r"\{[^}]*\}", "", txt))]
+            bw, bh = (max(nums[0::2]), max(nums[1::2])) if len(nums) >= 2 else (0, 0)
+        else:
+            fs = re.search(r"\\fs(\d+(?:\.\d+)?)", txt)
+            fs = float(fs.group(1)) if fs else tam_estilo.get(c[3].strip(), 60.0)
+            limpo = re.sub(r"\{[^}]*\}", "", txt).replace("\\N", "\n")
+            linhas_t = limpo.split("\n") or [limpo]
+            bw = 0.62 * fs * max(len(l) for l in linhas_t) + 20
+            bh = 1.3 * fs * len(linhas_t)
+        col = (an - 1) % 3          # 0 esquerda, 1 centro, 2 direita
+        lin = (an - 1) // 3         # 0 embaixo, 1 meio, 2 em cima
+        x0 = x - (0 if col == 0 else bw / 2 if col == 1 else bw)
+        y0 = y - (bh if lin == 0 else bh / 2 if lin == 1 else 0)
+        caixas.append((x0, x0 + bw, y0, y0 + bh))
+    return caixas
+
+
+def _lugar_meme(ass: Path, t: float, dur: float, zonas_rosto: list, ow: int, oh: int, W: int, H: int):
+    """(centro_x, centro_y, largura, altura) em pixels do vídeo para a miniatura do meme: 48% (ou 40%) da largura,
+    no terço de cima ou no meio, sem cobrir rosto (testa-boca), legenda, selo, pop-up nem comentário que estejam na
+    tela no tempo dele. None = nenhum lugar livre."""
+    sx, sy = ow / W, oh / H
+    caixas = [(x0 * sx, x1 * sx, y0 * sy, y1 * sy) for x0, x1, y0, y1 in _caixas_ass(ass, t - 0.1, t + dur + 0.1, W, H)]
+    obst = caixas + [tuple(z) for z in zonas_rosto]
+    topo = oh * 240 / 1920
+    for larg in (MEME_LARG, 0.40):
+        lw = int(ow * larg) // 2 * 2
+        lh = int(lw * 0.62) // 2 * 2           # clipe 16:9 com borda; imagem quadrada cabe dentro (decrease)
+        for fy in (0.22, 0.30, 0.38, 0.50):
+            cy = max(oh * fy, topo + lh / 2 + 8)
+            for fx in (0.5, 0.30, 0.70):
+                cx = min(max(ow * fx, lw / 2 + 12), ow - lw / 2 - 12)
+                x0, x1, y0, y1 = cx - lw / 2, cx + lw / 2, cy - lh / 2, cy + lh / 2
+                if not any(x0 < bx1 + 8 and bx0 - 8 < x1 and y0 < by1 + 8 and by0 - 8 < y1
+                           for bx0, bx1, by0, by1 in obst):
+                    return int(cx), int(cy), lw, lh
+    return None
+
+
+def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: dict, usados: set,
+                     evitar: list | None = None) -> dict | None:
     """Comentário do narrador sem IA: o gatilho mais claro (dinheiro, km, choque...) vira um molde curto ainda não
-    usado no lote. {video, tempo, texto, molde} (tempo de origem) ou None."""
+    usado no lote. evitar: [(video, tempo)] (o meme): nada a menos de 4 s. {video, tempo, texto, molde} (tempo de
+    origem) ou None."""
+    evitar = evitar or []
     melhor = None
     ordem = {"dinheiro": 0, "km": 1, "choque": 2, "fail": 2, "vergonha": 2, "raiva": 2, "vitoria": 2, "risada": 3}
     for k, t in enumerate(trechos):
@@ -1562,6 +1642,8 @@ def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: d
         primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
         for tg, tipo in efeitos.gatilhos_comentario(ws, reac):
             if tg - a < (6.5 if primeiro else 2.0):      # no primeiro trecho, só depois do gancho
+                continue
+            if any(v == vid and abs(tg - te_) < 4.0 for v, te_ in evitar):
                 continue
             molde = efeitos.escolher_molde(tipo, str(corte.get("id", "")), usados)
             if molde:
@@ -1953,13 +2035,6 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     comentarios_auto = (config._booleano(corte.get("comentarios_auto"), bool(memes.get("comentarios_auto", False)))
                         and vertical_corte and not (corte.get("comentarios") or []))
     coment_auto = None
-    if comentarios_auto:
-        try:
-            usados_c = {v for k, v in (auto_lote.get("comentarios") or {}).items() if k != str(corte.get("id"))}
-            coment_auto = _comentario_auto(corte, trechos, transcricoes, energias, usados_c)
-        except Exception as e:  # noqa: BLE001
-            _aviso(f"Comentário automático ignorado: {e}")
-            coment_auto = None
     if memes_auto:
         try:
             # conflitos decididos ANTES de a pausa do meme voltar ao vídeo (senão, meme descartado = ~1 s vazio)
@@ -1975,7 +2050,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                         popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(ws_, 15.0)]
             coment_orig = []
             if memes.get("comentarios", True):
-                for c_ in (corte.get("comentarios") or []) + ([coment_auto] if coment_auto else []):
+                for c_ in corte.get("comentarios") or []:      # o automático vem depois e desvia do meme
                     try:
                         coment_orig.append((c_.get("video"), float(c_.get("tempo"))))
                     except (TypeError, ValueError, AttributeError):
@@ -1999,12 +2074,17 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 if plano_meme.get("congela"):          # imagem congelada: 0,8 a 1,2 s
                     dmin, dmax = max(dmin, 0.8), 1.2
                     dur_m = min(dmax, dur_arq if dur_arq > 0 else dmax)
+                    dur_som = dur_m
                 else:
-                    dur_m = min(dmax, plano_meme["gap"] - 0.1, dur_arq if dur_arq > 0 else dmax)
-                if dur_m < dmin:
+                    # o SOM do meme cabe na pausa (nunca por cima da fala); a imagem pode durar o mínimo dela
+                    # (0,8 s clipe / 1 s imagem), até 0,4 s além da pausa, sem cobrir rosto nem legenda
+                    dur_som = min(dmax, plano_meme["gap"] - 0.1, dur_arq if dur_arq > 0 else dmax)
+                    dur_m = dur_som if tipo_m == "som" else min(max(dur_som, dmin), plano_meme["gap"] + 0.4, dmax,
+                                                                 dur_arq if dur_arq > 0 else dmax)
+                if dur_m < dmin or dur_som < 0.5:
                     meme = None
                 else:
-                    meme.update(tipo=tipo_m, dur=round(dur_m, 3))
+                    meme.update(tipo=tipo_m, dur=round(dur_m, 3), dur_som=round(dur_som, 3))
                     if plano_meme.get("congela"):      # divide o trecho no gatilho: o 1º pedaço termina congelado
                         k = plano_meme["idx"]
                         tk = trechos[k]
@@ -2015,6 +2095,14 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             meme = None
         if not meme:
             plano_meme = None
+    if comentarios_auto:            # depois do meme: o comentário automático nunca cai junto dele
+        try:
+            usados_c = {v for k, v in (auto_lote.get("comentarios") or {}).items() if k != str(corte.get("id"))}
+            coment_auto = _comentario_auto(corte, trechos, transcricoes, energias, usados_c,
+                                           [(plano_meme["video"], plano_meme["g0"])] if plano_meme else [])
+        except Exception as e:  # noqa: BLE001
+            _aviso(f"Comentário automático ignorado: {e}")
+            coment_auto = None
     meme_congela_t = None
     etapas["preparar"] = round(time.monotonic() - t_comeco, 1)
     t_etapa = time.monotonic()
@@ -2216,6 +2304,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 tipo = None                  # outro plano do mesmo trecho: a troca de câmera já é o corte
             elif ant.get("cold"):
                 tipo = "chicote"             # do cold open para o começo da história: chicote com whoosh
+            elif tipo and tipo != "preto" and not edicao:
+                # orçamento: no máximo 1 transição a cada 30 s nos cortes (4 chicotes em 71 s cansam); o resto, seco
+                if any(offset - x["offset"] < TRANSICAO_ESPACO for x in info_trechos if x.get("trans")):
+                    tipo = None
             if tipo:
                 dur_t = max(round(TRANSICOES[tipo] * fps), 1) / fps
                 d_in_ant = ant["trans"][1] if ant.get("trans") else 0.0
@@ -2538,13 +2630,14 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 x0, x1, y0, y1 = c[0] - lw / 2, c[0] + lw / 2, c[1] - lh_max / 2, c[1] + lh_max / 2
                 return sum(max(0.0, min(x1, zx1) - max(x0, zx0)) * max(0.0, min(y1, zy1) - max(y0, zy0))
                            for zx0, zx1, zy0, zy1 in zonas)
-            mx, my = min(cands, key=cobre)
+            mx, my = "{MEME_X}", "{MEME_Y}"      # decidido depois das legendas (_lugar_meme)
+            meme_rostos = zonas
             if meme["tipo"] == "imagem":
                 entradas += ["-loop", "1", "-framerate", str(fps), "-t", f"{dm:.3f}", "-i", meme["caminho"]]
             else:
                 entradas += ["-stream_loop", "-1", "-t", f"{dm:.3f}", "-i", meme["caminho"]]
             borda = max(int(6 * fator * 2), 4) // 2 * 2
-            filtros.append(f"[{n_ent}:v]fps={fps},scale={lw - 2 * borda}:{lh_max - 2 * borda}:"
+            filtros.append(f"[{n_ent}:v]fps={fps},scale={{MEME_W}}:{{MEME_H}}:"
                            f"force_original_aspect_ratio=decrease:flags=lanczos,setsar=1,"
                            f"pad=iw+{2 * borda}:ih+{2 * borda}:{borda}:{borda}:color=white,format=rgba,"
                            f"fade=t=in:st=0:d=0.12:alpha=1,fade=t=out:st={max(dm - 0.15, 0):.3f}:d=0.15:alpha=1,"
@@ -2556,6 +2649,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             _aviso(f"Meme (imagem) não entrou: {e}")
 
     # ---------- legendas ----------
+    meme_rostos = locals().get("meme_rostos") or []
     t_leg = time.monotonic()
     legendas.ESTICAR_ENFASE = bool(cfg.get("esticar_enfase", True))
     usar_tela = cfg.get("usar_tela_final", True) and formato == "vertical" and not previa
@@ -2633,8 +2727,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     mist = efeitos.Mistura(final_total)
     if usar_sfx:
         eventos = [(tp, "ding") for tp, _ in popups_usados]   # emoji sem som: efeito demais vira "CapCut"
-        eventos += [(x["offset"] + x["trans"][1] / 2 - 0.22, "whoosh") for x in info_trechos
-                    if x.get("trans") and x["trans"][0] == "chicote"]
+        chicotes = [x for x in info_trechos if x.get("trans") and x["trans"][0] == "chicote"]
+        # o 1º chicote com whoosh; os seguintes com o whoosh discreto (o mesmo som repetido vira "efeito de app")
+        eventos += [(x["offset"] + x["trans"][1] / 2 - 0.22, "whoosh" if k == 0 else "whoosh_leve")
+                    for k, x in enumerate(chicotes)]
         # punch-in pela voz: whoosh bem discreto terminando no pico do zoom
         eventos += [(tf - 0.32, "whoosh_leve") for tf in _enfases_finais(info_trechos)] if usar_punch else []
         mist.sfx = efeitos.agendar_sfx(eventos, 4.0, total)
@@ -2644,7 +2740,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         lufs_m = efeitos.loudness(meme["caminho"])
         alvo = LUFS_ALVO - MEME_LU_ABAIXO
         ganho_m = float(min(max(alvo - lufs_m, -24.0), 6.0)) if lufs_m is not None else -3.0
-        mist.extras = [(meme["caminho"], meme_t, meme["dur"], ganho_m)]
+        mist.extras = [(meme["caminho"], meme_t, meme.get("dur_som", meme["dur"]), ganho_m)]
     if usar_musica:
         try:
             efeitos.preparar_musica(mist, cfg, f"{corte.get('id', '')}|{corte.get('titulo_gancho', '')}"
@@ -2661,6 +2757,21 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             filtros.append(f"[amixf]afade=t=out:st={max(total - fd, 0):.3f}:d={fd:.3f}[amixff]")
             amap = "[amixff]"
 
+    if any("{MEME_X}" in f for f in filtros):
+        # a miniatura do meme vai para um lugar que não cobre rosto, legenda, selo, pop-up nem comentário (as
+        # posições deles saem do legendas.ass já gerado); sem lugar, só o som do meme fica
+        lugar = _lugar_meme(pasta_trabalho / "legendas.ass", meme_t, meme["dur"], meme_rostos, ow, oh, W, H)
+        borda = max(int(6 * fator * 2), 4) // 2 * 2
+        if lugar is None:
+            _aviso("Meme: sem lugar livre na tela (rosto/legenda); entra só o som.")
+            lugar = (-10 * ow, -10 * oh, 2 * borda + 2, 2 * borda + 2)
+        mx, my, lw_, lh_ = lugar
+        trocas = {"{MEME_X}": str(int(mx)), "{MEME_Y}": str(int(my)), "{MEME_W}": str(max(int(lw_) - 2 * borda, 2)),
+                  "{MEME_H}": str(max(int(lh_) - 2 * borda, 2))}
+        for k_, f_ in enumerate(filtros):
+            for a_, b_ in trocas.items():
+                f_ = f_.replace(a_, b_)
+            filtros[k_] = f_
     (pasta_trabalho / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
     saida.parent.mkdir(parents=True, exist_ok=True)
     temp_saida = saida.with_name(saida.stem + ".parcial" + saida.suffix)

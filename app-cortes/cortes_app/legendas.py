@@ -273,7 +273,7 @@ def _ret_arredondado(x0, y0, x1, y1, r) -> str:
 
 
 ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
-COR_GANCHO = "#FFC72C"          # amarelo dos estilos novos do gancho (mockups aprovados)
+COR_GANCHO = "#FFE14D"          # o amarelo do guia de estilo (o mesmo da legenda)
 _ANIM_GANCHO = "\\fscx85\\fscy85\\t(0,140,\\fscx103\\fscy103)\\t(140,240,\\fscx100\\fscy100)\\fad(0,250)"
 _UNIDADES_GANCHO = {"KM", "REAIS", "REAL", "MIL", "HORAS", "H", "CORRIDAS", "MINUTOS", "DIAS", "CONTO", "PILA"}
 
@@ -507,36 +507,53 @@ def _gancho_estilo(estilo: str, titulo: str, tit: dict, W: int, H: int, y_titulo
     return None, 0, 0
 
 
-def _gancho_fora_do_rosto(fazer, ev_g, y0, y1, rostos_tempo, dur, W, H, y_lim):
-    """Se o gancho cobre a zona testa-boca de um rosto por 0,4 s ou mais enquanto está na tela (close da GoPro:
-    os olhos ficam na altura do gancho), muda de lugar: abaixo da boca (acima da legenda, até y_lim) ou acima da
-    testa (fora das abas do app); se não couber, com a letra menor (80%, 65%). Sem lugar livre, fica onde estava."""
-    amostras = [zonas_rosto(lst, W, H) for t, lst in rostos_tempo if t <= dur + 0.05]
-    x0g, x1g = W * 0.07, W * 0.93
+# faixas do rosto medidas no vídeo final (YuNet, lote do Danilo): com (cx, cy, meia_altura) das amostras, os olhos
+# ficam entre cy - 0,42 e cy - 0,16 meia-altura e a boca entre cy + 0,35 e cy + 0,84 (a amostra atrasa um pouco)
+OLHOS_ACIMA = 0.50              # topo da faixa olhos-boca (sobrancelha, com folga), em meia-altura acima do centro
+BOCA_ABAIXO = 0.85              # fim da faixa (boca, com folga)
+TESTA_ACIMA = 0.85              # a legenda evita também a testa (zona testa-boca do guia)
 
-    def batidas(a0, a1):
-        return sum(1 for zs in amostras if any(zx0 < x1g and x0g < zx1 and zy0 < a1 and a0 < zy1
-                                              for zx0, zx1, zy0, zy1 in zs))
-    if batidas(y0, y1) < 2:
-        return ev_g, y0, y1
-    zonas = [z for zs in amostras for z in zs if z[0] < x1g and x0g < z[1]]
-    base, topo = max(z[3] for z in zonas), min(z[2] for z in zonas)
-    # folga de 1/4 da altura do rosto abaixo da boca (a mesma da legenda): o gancho não "encosta" no queixo
-    alt_rosto = max((2 * max(r[2], 0.05) * H for t, lst in rostos_tempo if t <= dur + 0.05 for r in lst),
-                    default=0.1 * H)
-    folga = 0.25 * alt_rosto
-    # 1º com folga embaixo da boca (letra de 100%, 80%, 65%); depois logo abaixo da boca; acima da testa só se couber
-    tentativas = [(f, base + folga) for f in (1.0, 0.8, 0.65)] + [(f, base + 24) for f in (1.0, 0.8, 0.65)]
-    for fator, b_ in tentativas:
-        _, a0, a1 = fazer(int(H * 0.19), fator) if fator != 1.0 else (None, y0, y1)
-        alt = a1 - a0
-        for yc in (b_ + alt / 2, topo - 24 - alt / 2):
-            if yc - alt / 2 < 230 * H / 1920 or yc + alt / 2 > y_lim:
-                continue
-            ev_n, n0, n1 = fazer(int(round(yc)), fator)
-            if ev_n and batidas(n0, n1) < 2 and n1 <= y_lim + 2:
-                return ev_n, n0, n1
-    return ev_g, y0, y1
+
+def _faixa_rosto(r, H: float, acima: float, abaixo: float) -> tuple:
+    """(y0, y1) em px de uma faixa do rosto r = (cx, cy, meia_altura) normalizado."""
+    fh = max(float(r[2]), 0.05) * H
+    return float(r[1]) * H - acima * fh, float(r[1]) * H + abaixo * fh
+
+
+def _x_rosto(r, W: float, H: float) -> tuple:
+    fh = max(float(r[2]), 0.05) * H
+    return float(r[0]) * W - fh / 1.25, float(r[0]) * W + fh / 1.25
+
+
+def _gancho_fora_do_rosto(fazer, ev_g, y0, y1, rostos_tempo, dur, W, H, y_lim):
+    """Regra do gancho com rosto em close (todos os estilos): só a faixa OLHOS-BOCA é protegida; o gancho fica EM
+    CIMA (pode cobrir boné, cabelo e testa), sempre com a letra de 100%. Só se não couber em cima, desce para
+    abaixo da boca (até y_lim) e a legenda some enquanto ele está na tela (nunca dois blocos de texto empilhados).
+    Devolve (eventos, y0, y1, esconder_legenda)."""
+    faixas = []
+    for t, lst in rostos_tempo:
+        if t > dur + 0.05:
+            continue
+        for r in lst:
+            x0, x1 = _x_rosto(r, W, H)
+            if x0 < W * 0.93 and W * 0.07 < x1:
+                faixas.append(_faixa_rosto(r, H, OLHOS_ACIMA, BOCA_ABAIXO))
+    if len(faixas) < 2 or not any(f0 < y1 and y0 < f1 for f0, f1 in faixas):
+        return ev_g, y0, y1, False
+    olhos = min(f0 for f0, _ in faixas)
+    boca = max(f1 for _, f1 in faixas)
+    # em cima: a posição mais alta que o estilo aceita (abaixo das abas do app); cabe se terminar antes dos olhos
+    ev_c, c0, c1 = fazer(int(230 * H / 1920), 1.0)
+    if ev_c and c1 <= olhos:
+        return ev_c, c0, c1, False
+    # embaixo da boca, com a letra de 100%; a legenda some enquanto o gancho está na tela
+    alt = y1 - y0
+    yc = boca + 16 + alt / 2
+    if yc + alt / 2 <= y_lim:
+        ev_b, b0, b1 = fazer(int(round(yc)), 1.0)
+        if ev_b and b0 >= boca - 2:
+            return ev_b, b0, b1, True
+    return ev_g, y0, y1, False
 
 
 def duracao_titulo(palavras: list, minimo=3.5, maximo=6.0) -> float:
@@ -939,9 +956,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
         ev_g, y0, y1 = fazer_gancho(y_titulo)
         if vertical and modo != "duplo" and rostos_tempo and ev_g:
-            try:          # o rosto é o efeito: o gancho sai de cima dos olhos (desce abaixo da boca ou encolhe)
-                ev_g, y0, y1 = _gancho_fora_do_rosto(fazer_gancho, ev_g, y0, y1, rostos_tempo, dur_tit, W, H,
-                                                     y_leg - 140 * H / 1920)
+            try:          # o rosto é o efeito: o gancho nunca fica nos olhos (sobe; se não couber, desce)
+                ev_g, y0, y1, esconder = _gancho_fora_do_rosto(fazer_gancho, ev_g, y0, y1, rostos_tempo, dur_tit, W,
+                                                               H, Y_MAX_LEGENDA * H / 1920)
+                if esconder:
+                    legenda_depois_de = dur_tit
             except Exception:
                 pass
         if ev_g:

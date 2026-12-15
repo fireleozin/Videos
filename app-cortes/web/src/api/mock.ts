@@ -891,6 +891,7 @@ const FALAS = [
 
 // ------------------------------------------------------------------ roteador
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const nomesLiberados: Record<string, string[]> = {}
 
 export async function responderMock(metodo: string, caminho: string, corpo?: unknown): Promise<unknown> {
   await espera(120 + Math.random() * 180)
@@ -975,7 +976,12 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     nDaSerie(sel)
     return structuredClone(sel)
   }
-  if ((r = m(/^\/api\/canais\/([^/]+)\/nomes_liberados$/))) return { nomes: [(corpo as { nome?: string })?.nome ?? ''].filter(Boolean) }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/nomes_liberados$/))) {
+    const lista = (nomesLiberados[r[1]] ??= r[1] === 'danilo' ? ['Rodrigo'] : [])
+    if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim(); if (n && !lista.includes(n)) lista.push(n) }
+    if (metodo === 'DELETE') { const n = params.get('nome') ?? ''; nomesLiberados[r[1]] = lista.filter((x) => x.toLowerCase() !== n.toLowerCase()) }
+    return { nomes: [...nomesLiberados[r[1]]] }
+  }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/selo_serie$/))) { delete (achar(r[1]) as Lote & { selo_serie?: unknown }).selo_serie; return { ok: true } }
   if ((r = m(/^\/api\/canais\/([^/]+)\/hashtags$/))) {
     const c = canais.find((x) => x.id === decodeURIComponent(r![1]))
