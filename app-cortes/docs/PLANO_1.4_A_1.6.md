@@ -186,3 +186,7 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - I5 Memória do canal: exemplos de cortes aprovados/tirados e resultado dos posts entram como contexto.
 - I6 Antes de liberar: teste cego no lote real do Danilo (Sem IA × Gemma E4B × Gemma 12B × Qwen3 × Claude) com nota
   dos críticos; a IA local só entra se ganhar do Sem IA com folga. Agente de premissas antes e depois.
+- I7 Chat com a IA (local ou Claude), com microfone, dentro do lote: conversar sobre os cortes e pedir mudanças
+  ("troca o gancho do corte 3", "deixa o corte das 18h mais curto", "por que escolheu esse trecho?", "refaz com mais
+  humor"); a IA responde e propõe as mudanças, que a pessoa aplica com um clique (sempre com Desfazer). Microfone
+  transcrito no PC (Whisper), sem mandar áudio para fora.
