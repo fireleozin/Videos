@@ -190,3 +190,7 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
   ("troca o gancho do corte 3", "deixa o corte das 18h mais curto", "por que escolheu esse trecho?", "refaz com mais
   humor"); a IA responde e propõe as mudanças, que a pessoa aplica com um clique (sempre com Desfazer). Microfone
   transcrito no PC (Whisper), sem mandar áudio para fora.
+- D1 Destino e limite de duração (pedido de 15/12, começa já): no Estúdio, "YouTube (longo)" ou "Reels/TikTok/Shorts
+  (até 2min59)"; encaixe automático tirando primeiro o mais fraco (repetições, enrolação, cenas paradas, falas que não
+  ajudam) e mantendo abertura, valores e fechamento; mostrar o que saiu com Desfazer; gerar as duas versões de uma vez
+  ou Parte 1/2; aviso em Publicar quando passar de 3 min. Referência: o encurtamento manual do vlog do dia 14 (4:02→2:52).
