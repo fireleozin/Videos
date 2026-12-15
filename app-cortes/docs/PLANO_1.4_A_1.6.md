@@ -150,7 +150,32 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - **N2 Edição completa aproveita cenas sem fala** (B-roll: dirigir, carregar o carro, telas) quando houver narração
   ou música por cima; hoje o roteiro sem IA guarda quase só os trechos falados.
 
-## 1.6.1 — App mais leve no PC (pedido de 15/12; começar em 16/12)
+## 1.6.1 — PUBLICADA em 15/12 (críticos: interface 92, funções 93, vídeos 92)
+Entrou: D1 destino e versão curta até 2:59 (9:16 a partir de 16:9), M1 música na narração (loop com crossfade,
+renormalizada), L2 cópia leve 720p, L3 PC leve, L4 fila da noite (com as mesmas conferências do Gerar), V1 VoiceStudio,
+V2 componente da Microsoft (aviso na tela Hoje), H1d HDR em todos os caminhos, placa desfocada 2,5 s antes da 1ª detecção.
+Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo" e relatório para copiar).
+
+## 1.6.2 — fila (itens com * aguardam o OK da dona)
+- G1 Placa de vídeo AMD (L1 da 1.6.1): botão "Testar minha placa de vídeo" (processador × placa num trecho de exemplo,
+  resultado simples e "Copiar relatório"), ligado só depois de medido no PC dela e no do Danilo; volta sozinho ao processador.
+- E1* Aba "Legenda" no editor do corte: trocar o texto de uma frase/palavra só daquele vídeo e gerar de novo
+  (com "Salvar também no jeito de falar do canal").
+- R1* Exportar o corte para DaVinci Resolve/Kdenlive/Premiere (FCPXML/EDL + .srt), referência: auto-editor (Unlicense).
+- R2* Capítulos automáticos no vídeo longo do YouTube (arco do dia e selos de horário).
+- R3* Buscar uma palavra na fala e abrir o "Meus trechos" já marcado.
+- R4* Barra de progresso opcional nos cortes de 65 s ou mais.
+- Premissas da 1.6.1: "Analisar e gerar à noite"; sugerir PC leve quando o PC for modesto; "Primeiros passos" para quem
+  acabou de instalar; aviso de música de risco em Short > 60 s; música livre como padrão no destino YouTube; estimativa
+  de tempo do "Os dois"; abaixar mais o som original quando houver música na narração; conferir o componente da
+  Microsoft já no instalador; aviso de espaço livre no instalador; reabrir a fila da noite depois de reinício do Windows.
+- Críticos da 1.6.1 (menores): legenda sem juntar palavras de frases diferentes (quebra em pontuação/pausa > 0,3 s);
+  capa da versão curta com quadro forte e sem legenda; crossfade do loop mais curto ou na batida; cartão "O que saiu"
+  fechado por padrão; barra de baixo da revisão mais curta em 1093 px.
+- Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
+  ElevenLabs num repositório separado.
+
+## 1.6.1 — plano original (App mais leve no PC, pedido de 15/12)
 - L1 Placa de vídeo nas partes pesadas: onnxruntime-directml para o detector de placas (AMD no Windows); whisper.cpp
   com Vulkan para a transcrição; testar DirectML na clonagem de voz. Sempre com queda segura para o processador.
 - L2 Cópia leve (720p) só para analisar (rostos, placas, cenas); o original só no vídeo final.
