@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from . import voz_clone as vc
 from . import voz_elevenlabs as el
 from . import voz_voicestudio as vs
+from . import voz_voicestudio_local as vsl
 
 router = APIRouter(prefix="/api/voz")
 
@@ -30,6 +31,8 @@ def _rodar(fn, *a, **kw):
     except el.ErroEleven as e:
         _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
     except vs.ErroVS as e:
+        _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
+    except vsl.ErroGerenciado as e:
         _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
     except (TypeError, ValueError) as e:
         _erro(400, el._sem_segredos(str(e)) or "Confira os dados.")
@@ -49,6 +52,7 @@ def tudo():
     return {"consentimento": vc.CONSENTIMENTO, "aviso_descricao": vc.AVISO_DESCRICAO,
             "preferencias": vc.preferencias(), "motor": vc.estado_motores(), "perfis": vc.perfis(),
             "tarefas": vc.tarefas(), "elevenlabs": el.estado(), "voicestudio": vs.estado(),
+            "voicestudio_app": vsl.estado(),
             "limites": {"texto": vc.LIMITE_TEXTO, "ref_min": vc.REF_MIN, "ref_max": vc.REF_MAX,
                         "vel_min": vc.VEL_MIN, "vel_max": vc.VEL_MAX, "upload_mb": vc.LIMITE_UPLOAD // (1024 * 1024)}}
 
@@ -232,6 +236,45 @@ def esquecer_voicestudio():
 async def testar_voicestudio():
     """Confere a conexão e lista os modelos (com a licença de cada um) e as vozes do VoiceStudio."""
     return await _rodar_fundo(vs.testar)
+
+
+# VoiceStudio DENTRO do app: instalar, ligar/desligar escondido, modelos pela API dele
+@router.get("/voicestudio/app")
+def vs_app():
+    return vsl.estado()
+
+
+@router.post("/voicestudio/app/instalar")
+def vs_app_instalar(d: dict = Body(default={})):
+    return _rodar(vsl.instalar, bool(d.get("gpu")))
+
+
+@router.post("/voicestudio/app/ligar")
+async def vs_app_ligar():
+    await _rodar_fundo(vsl.garantir)
+    vs.escolher_motor(vs.estado()["motor"])
+    return vsl.estado()
+
+
+@router.post("/voicestudio/app/desligar")
+async def vs_app_desligar():
+    await _rodar_fundo(vsl.parar)
+    return vsl.estado()
+
+
+@router.delete("/voicestudio/app")
+async def vs_app_remover():
+    return await _rodar_fundo(vsl.remover)
+
+
+@router.get("/voicestudio/modelos")
+async def vs_modelos():
+    return {"modelos": await _rodar_fundo(vs.catalogo), "progresso": await _rodar_fundo(vs.progresso_modelos)}
+
+
+@router.post("/voicestudio/modelos/instalar")
+async def vs_modelo_instalar(d: dict = Body(...)):
+    return await _rodar_fundo(vs.instalar_modelo, str(d.get("repo_id") or ""), bool(d.get("aceito")))
 
 
 # ---------------------------------------------------------------- ElevenLabs

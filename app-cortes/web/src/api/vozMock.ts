@@ -1,6 +1,6 @@
 // Dados de exemplo da tela Voz (?mock=1): sem motor Python, sem ElevenLabs de verdade.
 import { ErroApi } from './client'
-import type { EstadoEleven, EstadoMotores, EstadoVoiceStudio, MotorVoiceStudio, ItemRegistro, NovaGeracao, PerfilVoz, PreferenciasVoz, TarefaVoz, TelaVoz } from './voz'
+import type { EstadoEleven, EstadoMotores, EstadoVoiceStudio, EstadoVoiceStudioApp, ModeloVoiceStudio, MotorVoiceStudio, ItemRegistro, NovaGeracao, PerfilVoz, PreferenciasVoz, TarefaVoz, TelaVoz } from './voz'
 
 const AGORA = Date.now() / 1000
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -49,9 +49,15 @@ const MOTORES_VS: MotorVoiceStudio[] = [
   { id: 'voxcpm2', nome: 'VoxCPM2', licenca: 'Apache-2.0', comercial: true, clona: true },
 ]
 const licencaVS = (id: string) => { const m = MOTORES_VS.find((x) => x.id === id); return { texto: m?.licenca ?? 'desconhecida', comercial: m ? m.comercial : null } }
-let vs: EstadoVoiceStudio = { url: 'http://127.0.0.1:3900', configurado: false, tem_chave: false, chave_mascarada: '', ok: null, local: true, motor: '',
+let vs: EstadoVoiceStudio = { url: 'http://127.0.0.1:3900', configurado: false, tem_chave: false, chave_mascarada: '', ok: null, local: true, motor: '', gerenciado: false,
   pagina_download: 'https://github.com/debpalash/VoiceStudio/releases/latest',
   aviso_padrao: 'O modelo padrão do VoiceStudio (OmniVoice) é só para uso NÃO comercial: não use em vídeo monetizado. Escolha no VoiceStudio um modelo com licença comercial.' }
+let vsApp: EstadoVoiceStudioApp = { instalado: false, instalacao: { rodando: false, etapa: '', progresso: 0, erro: null }, ligado: false, iniciando: false,
+  erro: null, porta: null, tag: 'v0.6.1', tamanho_gb: 5, gpu: false, dispositivo: null, pasta: 'D:\\CortesApp\\app\\dados\\voz\\voicestudio' }
+const MODELOS_VS: ModeloVoiceStudio[] = [
+  { repo_id: 'k2-fsa/OmniVoice', nome: 'VoiceStudio (OmniVoice)', instalado: true, suportado: true, tamanho_gb: 3.3, licenca: 'CC-BY-NC 4.0 (só uso não comercial)', comercial: false },
+  { repo_id: 'openbmb/VoxCPM2', nome: 'VoxCPM2', instalado: false, suportado: true, tamanho_gb: 5, licenca: 'Apache-2.0', comercial: true },
+]
 let eleven: EstadoEleven = {
   tem_chave: false, chave_mascarada: '', chave_ok: null, logado: false, login_desde: null, mcp_clona: null, login_disponivel: true,
   pagina_chaves: 'https://elevenlabs.io/app/settings/api-keys', pagina_vozes: 'https://elevenlabs.io/app/voice-lab',
@@ -86,6 +92,11 @@ function avancar() {
       }
     }
   }
+  if (vsApp.instalacao.rodando) {
+    const pr = Math.min(1, vsApp.instalacao.progresso + 0.2)
+    vsApp.instalacao = { ...vsApp.instalacao, progresso: pr, etapa: pr < 0.15 ? 'Baixando o VoiceStudio' : 'Instalando o motor do VoiceStudio (PyTorch e bibliotecas, ~4 GB)' }
+    if (pr >= 1) { vsApp = { ...vsApp, instalado: true, instalacao: { rodando: false, etapa: 'Pronto', progresso: 1, erro: null } }; vs = { ...vs, configurado: true, gerenciado: true } }
+  }
   if (motores.instalacao.rodando) {
     motores.instalacao.progresso = Math.min(1, motores.instalacao.progresso + 0.12)
     motores.instalacao.etapa = motores.instalacao.progresso < 0.45 ? 'Baixando as bibliotecas (PyTorch e o modelo, ~1,5 GB)' : 'Baixando o modelo de voz (~2,9 GB)'
@@ -101,7 +112,7 @@ const tela = (): TelaVoz => ({
   consentimento: CONSENT,
   aviso_descricao: 'Aviso: conteúdo gerado/alterado por IA (narração com a voz do criador clonada por IA).',
   preferencias: { ...prefs }, motor: { ...structuredClone(motores), motores: motores.motores.map((m, i) => ({ ...m, exemplo_url: m.id === 'chatterbox' ? tom(200 + 60 * i, 2) : null })) }, perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
-  tarefas: structuredClone(tarefas), elevenlabs: { ...eleven }, voicestudio: { ...vs },
+  tarefas: structuredClone(tarefas), elevenlabs: { ...eleven }, voicestudio: { ...vs }, voicestudio_app: structuredClone(vsApp),
   limites: { texto: 5000, ref_min: 6, ref_max: 30, vel_min: 0.8, vel_max: 1.25, upload_mb: 60 },
 })
 
@@ -200,6 +211,20 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     como: 'No Estúdio, escolha "Edição completa", depois "Narração por cima", e use este arquivo como narração. O aviso de IA entra sozinho na descrição.' }
   if (rota === '/api/voz/mostrar') return { ok: true, caminho: c.arquivo }
   if (rota === '/api/voz/registro') return structuredClone(registro)
+  if (rota === '/api/voz/voicestudio/app') {
+    if (metodo === 'DELETE') { vsApp = { ...vsApp, instalado: false, ligado: false }; vs = { ...vs, configurado: false, gerenciado: false } }
+    return structuredClone(vsApp)
+  }
+  if (rota === '/api/voz/voicestudio/app/instalar') { vsApp.instalacao = { rodando: true, etapa: 'Baixando o VoiceStudio', progresso: 0.03, erro: null }; return structuredClone(vsApp) }
+  if (rota === '/api/voz/voicestudio/app/ligar') { vsApp = { ...vsApp, ligado: true, dispositivo: 'cpu', porta: 51234 }; return structuredClone(vsApp) }
+  if (rota === '/api/voz/voicestudio/app/desligar') { vsApp = { ...vsApp, ligado: false, porta: null }; return structuredClone(vsApp) }
+  if (rota === '/api/voz/voicestudio/modelos') return { modelos: structuredClone(MODELOS_VS), progresso: {} }
+  if (rota === '/api/voz/voicestudio/modelos/instalar') {
+    const b = c as { repo_id: string; aceito: boolean }
+    if (b.repo_id === 'openbmb/VoxCPM2' && !b.aceito) throw new ErroApi(428, 'Esse modelo pede para aceitar a licença dele (Apache-2.0). Confirme para continuar.')
+    const m = MODELOS_VS.find((x) => x.repo_id === b.repo_id); if (m) m.instalado = true
+    return { ok: true }
+  }
   if (rota === '/api/voz/voicestudio') {
     if (metodo === 'DELETE') { vs = { ...vs, configurado: false, tem_chave: false, chave_mascarada: '', ok: null, motor: '' }; return { ...vs } }
     if (metodo === 'PUT') {

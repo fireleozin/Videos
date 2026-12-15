@@ -183,6 +183,13 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
      processador, sem internet depois de instalados, e os dois podem ser usados em vídeo monetizado (MIT e Apache).
      Depois de gerar, o app **ouve a fala com o Whisper** e avisa se a voz pulou ou acrescentou palavras ("ouça antes
      de usar", com o botão **Gerar de novo**).
+   - **VoiceStudio (grátis, dentro do app):** clique em **Instalar VoiceStudio** (uns 5 GB + cada modelo de voz, de 3
+     a 5 GB; tudo no D:). O app baixa o VoiceStudio do GitHub oficial, liga sozinho (escondido) quando você gera e
+     desliga depois de 10 min parado: não precisa abrir outro programa. Em **Modelos de voz** você instala os modelos
+     dele e em **Escolher o modelo para gerar** escolhe qual usar. **Atenção:** o modelo padrão dele (OmniVoice) é só
+     para uso NÃO comercial: para vídeo monetizado escolha um modelo marcado "Pode em canal monetizado" (ex.: VoxCPM2).
+     Com modelo não comercial ou de licença desconhecida o app pede confirmação e anota o aviso no histórico.
+     A opção "Usar a placa de vídeo (experimental)" tenta a AMD (ROCm); se não der, instala para o processador.
    - **ElevenLabs (pago):** entre com a sua conta (**Entrar com ElevenLabs**) e/ou cole a sua **chave de API** (no site:
      Perfil › API Keys). Para clonar a voz **dentro do app** a ElevenLabs exige a chave e um plano pago (a partir do
      Starter); com só o login dá para gerar fala com as vozes que já estão na conta. O app mostra os créditos antes de

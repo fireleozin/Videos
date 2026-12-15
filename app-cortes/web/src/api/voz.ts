@@ -123,6 +123,33 @@ export interface EstadoVoiceStudio {
   motor: string
   pagina_download: string
   aviso_padrao: string
+  /** VoiceStudio instalado e ligado pelo próprio app */
+  gerenciado: boolean
+}
+
+export interface EstadoVoiceStudioApp {
+  instalado: boolean
+  instalacao: { rodando: boolean; etapa: string; progresso: number; erro: string | null }
+  ligado: boolean
+  iniciando: boolean
+  erro: string | null
+  porta: number | null
+  tag: string
+  tamanho_gb: number
+  /** instalou com a placa de vídeo (ROCm, experimental) */
+  gpu: boolean
+  dispositivo: string | null
+  pasta: string
+}
+
+export interface ModeloVoiceStudio {
+  repo_id: string
+  nome: string
+  instalado: boolean
+  suportado: boolean
+  tamanho_gb: number | null
+  licenca: string
+  comercial: boolean | null
 }
 
 export interface MotorVoiceStudio {
@@ -159,6 +186,7 @@ export interface TelaVoz {
   tarefas: TarefaVoz[]
   elevenlabs: EstadoEleven
   voicestudio: EstadoVoiceStudio
+  voicestudio_app: EstadoVoiceStudioApp
   limites: { texto: number; ref_min: number; ref_max: number; vel_min: number; vel_max: number; upload_mb: number }
 }
 
@@ -248,6 +276,13 @@ export const apiVoz = {
   esquecerVoiceStudio: () => chamar<EstadoVoiceStudio>('DELETE', '/api/voz/voicestudio'),
   testarVoiceStudio: () =>
     chamar<EstadoVoiceStudio & { motores: MotorVoiceStudio[]; vozes: { voice_id: string; nome: string; tipo: string | null }[] }>('POST', '/api/voz/voicestudio/testar'),
+  voicestudioApp: () => chamar<EstadoVoiceStudioApp>('GET', '/api/voz/voicestudio/app'),
+  instalarVoiceStudio: (gpu: boolean) => chamar<EstadoVoiceStudioApp>('POST', '/api/voz/voicestudio/app/instalar', { gpu }),
+  ligarVoiceStudio: () => chamar<EstadoVoiceStudioApp>('POST', '/api/voz/voicestudio/app/ligar'),
+  desligarVoiceStudio: () => chamar<EstadoVoiceStudioApp>('POST', '/api/voz/voicestudio/app/desligar'),
+  removerVoiceStudio: () => chamar<EstadoVoiceStudioApp>('DELETE', '/api/voz/voicestudio/app'),
+  modelosVoiceStudio: () => chamar<{ modelos: ModeloVoiceStudio[]; progresso: unknown }>('GET', '/api/voz/voicestudio/modelos'),
+  instalarModeloVS: (repo_id: string, aceito: boolean) => chamar<unknown>('POST', '/api/voz/voicestudio/modelos/instalar', { repo_id, aceito }),
   eleven: () => chamar<EstadoEleven>('GET', '/api/voz/elevenlabs'),
   salvarChave: (chave: string) => chamar<EstadoEleven>('PUT', '/api/voz/elevenlabs/chave', { chave }),
   removerChave: () => chamar<EstadoEleven>('DELETE', '/api/voz/elevenlabs/chave'),

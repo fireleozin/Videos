@@ -6,7 +6,7 @@ import {
 import { api } from '../api/client'
 import type { LoteResumo } from '../api/types'
 import { apiVoz } from '../api/voz'
-import type { ContaEleven, EstadoEleven, EstadoVoiceStudio, Estimativa, Formato, MotorVoiceStudio, MotorVoz, PerfilVoz, Provedor, TarefaVoz, TelaVoz } from '../api/voz'
+import type { ContaEleven, EstadoEleven, EstadoVoiceStudio, EstadoVoiceStudioApp, Estimativa, Formato, ModeloVoiceStudio, MotorVoiceStudio, MotorVoz, PerfilVoz, Provedor, TarefaVoz, TelaVoz } from '../api/voz'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
@@ -212,8 +212,110 @@ const SELO_LICENCA = (c: boolean | null) =>
   c === true ? <Selo cor="verde" icone={Check}>Pode em canal monetizado</Selo>
     : c === false ? <Selo cor="vermelho">Só uso NÃO comercial</Selo> : <Selo cor="amarelo">Licença desconhecida</Selo>
 
-function ContaVoiceStudio({ est, mudou, motores, setMotores }:
-  { est: EstadoVoiceStudio; mudou: (e: EstadoVoiceStudio) => void; motores: MotorVoiceStudio[] | null; setMotores: (m: MotorVoiceStudio[] | null) => void }) {
+function ContaVoiceStudio({ est, app, mudou, motores, setMotores, recarregar }:
+  { est: EstadoVoiceStudio; app: EstadoVoiceStudioApp; mudou: (e: EstadoVoiceStudio) => void; motores: MotorVoiceStudio[] | null
+    setMotores: (m: MotorVoiceStudio[] | null) => void; recarregar: () => void }) {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [gpu, setGpu] = useState(false)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const [modelos, setModelos] = useState<ModeloVoiceStudio[] | null>(null)
+  const [aParte, setAParte] = useState(!app.instalado && est.configurado && !est.gerenciado)
+  const acao = async (nome: string, f: () => Promise<unknown>) => {
+    setOcupado(nome)
+    try { await f(); recarregar() } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const instalar = () => acao('instalar', async () => {
+    if (!(await confirmar({ titulo: 'Instalar o VoiceStudio dentro do app?', confirmar: `Baixar (~${num(app.tamanho_gb)} GB)`,
+      texto: <div className="space-y-2">
+        <p>O app baixa o VoiceStudio {app.tag} direto do GitHub oficial e instala o motor dele na pasta do app (nada no C:). São uns <b className="text-texto">{num(app.tamanho_gb)} GB</b>, mais cada modelo de voz que você escolher (3 a 5 GB cada). Com internet boa, de 20 a 40 minutos.</p>
+        <p>Depois ele liga e desliga sozinho, escondido: você não precisa abrir outro programa.</p>
+        {gpu && <p className="text-atencao">Placa de vídeo (experimental): se a AMD não funcionar, o app instala para o processador sozinho.</p>}
+      </div> }))) return
+    await apiVoz.instalarVoiceStudio(gpu)
+  })
+  const verModelos = () => acao('modelos', async () => setModelos((await apiVoz.modelosVoiceStudio()).modelos))
+  const instalarModelo = (m: ModeloVoiceStudio) => acao(`m-${m.repo_id}`, async () => {
+    if (m.comercial !== true && !(await confirmar({ titulo: 'Modelo sem licença comercial', focoCancelar: true, confirmar: 'Instalar mesmo assim',
+      texto: `${m.nome}: ${m.licenca}. Não use as falas dele em vídeo monetizado.` }))) return
+    try { await apiVoz.instalarModeloVS(m.repo_id, false) } catch (e) {
+      if ((e as { status?: number }).status !== 428) throw e
+      if (!(await confirmar({ titulo: 'Aceitar a licença do modelo?', confirmar: 'Li e aceito', texto: (e as Error).message.replace(' Confirme para continuar.', '') }))) return
+      await apiVoz.instalarModeloVS(m.repo_id, true)
+    }
+    toast.ok('Baixando o modelo no VoiceStudio. Pode levar alguns minutos.')
+    setModelos((await apiVoz.modelosVoiceStudio()).modelos)
+  })
+  const inst = app.instalacao
+  return (
+    <div className="space-y-3">
+      <Aviso tipo="erro" icone={AlertTriangle} titulo="Atenção à licença">{est.aviso_padrao}</Aviso>
+      <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Cpu className="h-4 w-4 text-texto2" /><span className="text-[14px] font-medium">VoiceStudio dentro do app</span>
+          {app.instalado ? (app.ligado ? <Selo cor="verde" icone={Check}>Ligado{app.dispositivo ? ` · ${app.dispositivo}` : ''}</Selo>
+            : app.iniciando ? <Selo cor="amarelo" icone={Loader2}>Ligando…</Selo> : <Selo>Desligado (liga sozinho ao gerar)</Selo>) : <Selo>Não instalado</Selo>}
+        </div>
+        <p className="mt-1 text-[13px] leading-5 text-texto2">
+          Vários modelos de voz grátis num lugar só (VoiceStudio, código aberto). O app instala, liga quando você gera e desliga depois de 10 min parado.
+        </p>
+        {inst.rodando && (
+          <div className="mt-3">
+            <div className="mb-1 flex justify-between text-[12px] text-texto2"><span>{inst.etapa}</span><span className="num">{Math.round(inst.progresso * 100)}%</span></div>
+            <Barra valor={inst.progresso} />
+          </div>
+        )}
+        {inst.erro && !inst.rodando && <Aviso tipo={app.instalado ? 'alerta' : 'erro'} className="mt-3">{inst.erro}</Aviso>}
+        {app.erro && <Aviso tipo="erro" className="mt-3">{app.erro}</Aviso>}
+        {!app.instalado && !inst.rodando && (
+          <div className="mt-3 space-y-2">
+            <label className="flex cursor-pointer items-start gap-2 text-[13px] text-texto2">
+              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primario" checked={gpu} onChange={(e) => setGpu(e.target.checked)} />
+              <span><b className="text-texto">Usar a placa de vídeo (experimental)</b>: AMD RX 6600 pelo ROCm do VoiceStudio. Se não funcionar, fica no processador.</span>
+            </label>
+            <Botao tam="sm" variante="primario" icone={Download} carregando={ocupado === 'instalar'} onClick={instalar}>Instalar VoiceStudio (~{num(app.tamanho_gb)} GB)</Botao>
+          </div>
+        )}
+        {app.instalado && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {app.ligado
+              ? <Botao tam="sm" variante="fantasma" icone={Square} carregando={ocupado === 'desligar'} onClick={() => acao('desligar', apiVoz.desligarVoiceStudio)}>Desligar agora</Botao>
+              : <Botao tam="sm" icone={PlugZap} carregando={ocupado === 'ligar' || app.iniciando} onClick={() => acao('ligar', apiVoz.ligarVoiceStudio)}>Ligar agora</Botao>}
+            <Botao tam="sm" icone={Download} carregando={ocupado === 'modelos'} onClick={verModelos}>Modelos de voz</Botao>
+            <Botao tam="sm" variante="fantasma" icone={Trash2} carregando={ocupado === 'remover'}
+              onClick={() => acao('remover', async () => { if (await confirmar({ titulo: 'Remover o VoiceStudio do app?', texto: 'Apaga o motor e os modelos dele da pasta do app. As falas geradas continuam.', confirmar: 'Remover', perigo: true })) await apiVoz.removerVoiceStudio() })}>Remover</Botao>
+          </div>
+        )}
+        {modelos && (
+          <div className="mt-3 space-y-1.5">
+            {modelos.length === 0 && <p className="text-[12px] text-texto3">O VoiceStudio não listou nenhum modelo.</p>}
+            {modelos.map((m) => (
+              <div key={m.repo_id} className="flex flex-wrap items-center gap-2 rounded-lg border border-linha p-2.5 text-[13px]">
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-texto">{m.nome}</span>{SELO_LICENCA(m.comercial)}</span>
+                  <span className="mt-0.5 block text-[12px] text-texto3">Licença: {m.licenca}{m.tamanho_gb ? ` · ~${num(m.tamanho_gb)} GB` : ''}</span>
+                </span>
+                {m.instalado ? <Selo cor="verde" icone={Check}>Instalado</Selo> : m.suportado
+                  ? <Botao tam="sm" icone={Download} carregando={ocupado === `m-${m.repo_id}`} onClick={() => instalarModelo(m)}>Instalar</Botao>
+                  : <Selo>Não roda neste PC</Selo>}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {(app.instalado || est.gerenciado) && (
+        <ConexaoVoiceStudio est={est} mudou={mudou} motores={motores} setMotores={setMotores} soModelo />
+      )}
+      <button type="button" className="text-[12px] text-texto3 underline underline-offset-2 hover:text-texto2" onClick={() => setAParte((v) => !v)}>
+        {aParte ? 'Esconder' : 'Já uso o VoiceStudio aberto à parte (avançado)'}
+      </button>
+      {aParte && <ConexaoVoiceStudio est={est} mudou={mudou} motores={motores} setMotores={setMotores} />}
+    </div>
+  )
+}
+
+function ConexaoVoiceStudio({ est, mudou, motores, setMotores, soModelo }:
+  { est: EstadoVoiceStudio; mudou: (e: EstadoVoiceStudio) => void; motores: MotorVoiceStudio[] | null; setMotores: (m: MotorVoiceStudio[] | null) => void; soModelo?: boolean }) {
   const toast = useToast()
   const [url, setUrl] = useState(est.url)
   const [chave, setChave] = useState('')
@@ -233,9 +335,37 @@ function ContaVoiceStudio({ est, mudou, motores, setMotores }:
   const escolher = async (id: string) => {
     try { mudou(await apiVoz.configurarVoiceStudio({ motor: id })) } catch (e) { toast.erro(e) }
   }
+  const listar = async () => {
+    setOcupado('testar')
+    try { const t = await apiVoz.testarVoiceStudio(); mudou(t); setMotores(t.motores) } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const lista = motores && (
+    <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+      <div className="mb-2 text-[14px] font-medium">Modelo para gerar</div>
+      {motores.length === 0 && <p className="text-[13px] text-texto3">Nenhum modelo instalado no VoiceStudio. Instale um em “Modelos de voz”.</p>}
+      <div className="space-y-1.5" role="radiogroup" aria-label="Modelo do VoiceStudio">
+        {motores.map((m) => (
+          <label key={m.id} className={cx('flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-[13px]', est.motor === m.id ? 'border-primario-borda bg-primario-fundo' : 'border-linha')}>
+            <input type="radio" name="vs-motor" className="mt-0.5 accent-primario" checked={est.motor === m.id} onChange={() => escolher(m.id)} />
+            <span className="min-w-0 flex-1">
+              <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-texto">{m.nome}</span>{SELO_LICENCA(m.comercial)}</span>
+              <span className="mt-0.5 block text-[12px] text-texto3">Licença: {m.licenca}</span>
+            </span>
+          </label>
+        ))}
+      </div>
+    </div>
+  )
+  if (soModelo) {
+    return (
+      <div className="space-y-2">
+        {!motores && <Botao tam="sm" icone={Wand2} carregando={ocupado === 'testar'} onClick={listar}>Escolher o modelo para gerar</Botao>}
+        {lista}
+      </div>
+    )
+  }
   return (
     <div className="space-y-3">
-      <Aviso tipo="erro" icone={AlertTriangle} titulo="Atenção à licença">{est.aviso_padrao}</Aviso>
       <p className="text-[13px] leading-5 text-texto2">
         O VoiceStudio é um app grátis à parte (código aberto, AGPL-3.0) que roda vários modelos de voz no seu PC, inclusive
         na placa AMD. Instale e deixe aberto: o Estúdio conversa com ele pelo endereço abaixo. A sua voz fica no seu PC.
@@ -261,23 +391,7 @@ function ContaVoiceStudio({ est, mudou, motores, setMotores }:
           {est.tem_chave && <Botao tam="sm" variante="fantasma" icone={Trash2} onClick={() => apiVoz.configurarVoiceStudio({ chave: '' }).then(mudou).catch(toast.erro)}>Remover chave</Botao>}
         </div>
       </div>
-      {motores && (
-        <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
-          <div className="mb-2 text-[14px] font-medium">Modelos do VoiceStudio</div>
-          {motores.length === 0 && <p className="text-[13px] text-texto3">Nenhum modelo instalado no VoiceStudio. Instale um no Gerenciador de modelos dele.</p>}
-          <div className="space-y-1.5" role="radiogroup" aria-label="Modelo do VoiceStudio">
-            {motores.map((m) => (
-              <label key={m.id} className={cx('flex cursor-pointer items-start gap-2.5 rounded-lg border p-2.5 text-[13px]', est.motor === m.id ? 'border-primario-borda bg-primario-fundo' : 'border-linha')}>
-                <input type="radio" name="vs-motor" className="mt-0.5 accent-primario" checked={est.motor === m.id} onChange={() => escolher(m.id)} />
-                <span className="min-w-0 flex-1">
-                  <span className="flex flex-wrap items-center gap-2"><span className="font-medium text-texto">{m.nome}</span>{SELO_LICENCA(m.comercial)}</span>
-                  <span className="mt-0.5 block text-[12px] text-texto3">Licença: {m.licenca}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-        </div>
-      )}
+      {lista}
     </div>
   )
 }
@@ -539,7 +653,7 @@ export default function Voz() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { dados, setDados, erro, carregando, recarregar } = useDados(apiVoz.tela, [],
-    (d) => (d?.motor.instalacao.rodando || d?.motor.motores.some((m) => m.exemplo_estado === 'gerando') || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
+    (d) => (d?.motor.instalacao.rodando || d?.voicestudio_app?.instalacao.rodando || d?.voicestudio_app?.iniciando || d?.motor.motores.some((m) => m.exemplo_estado === 'gerando') || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
   const { dados: lotes } = useDados(() => api.lotes().catch(() => [] as LoteResumo[]), [])
   const [provedor, setProvedor] = useState<Provedor>('local')
   const [perfil, setPerfil] = useState('')
@@ -586,7 +700,7 @@ export default function Voz() {
     : (el.tem_chave || el.logado) && !!perfilSel?.elevenlabs
   const motivo = !perfilSel ? 'Crie ou escolha uma voz.' : !texto.trim() ? 'Escreva o texto.'
     : provedor === 'local' && !motorUsado ? 'Instale um modelo de voz (ao lado).'
-    : provedor === 'voicestudio' && !vsEst.configurado ? 'Conecte o VoiceStudio (ao lado) e clique em “Testar conexão”.'
+    : provedor === 'voicestudio' && !vsEst.configurado ? 'Instale o VoiceStudio (ao lado) ou conecte um que já esteja aberto.'
     : provedor === 'elevenlabs' && !(el.tem_chave || el.logado) ? 'Entre com a ElevenLabs ou cole sua chave (ao lado).'
     : provedor === 'elevenlabs' && !perfilSel.elevenlabs ? 'Crie esta voz na ElevenLabs (botão no cartão da voz).' : null
 
@@ -746,7 +860,7 @@ export default function Voz() {
                 <p className="text-[12px] leading-[18px] text-texto3">Pode instalar um ou os dois. Com os dois, você escolhe qual usar em cada fala (em “2. O que a voz vai falar”).</p>
               </div>
             ) : provedor === 'voicestudio' ? (
-              <ContaVoiceStudio est={vsEst} motores={motoresVS} setMotores={setMotoresVS}
+              <ContaVoiceStudio est={vsEst} app={dados.voicestudio_app} motores={motoresVS} setMotores={setMotoresVS} recarregar={recarregar}
                 mudou={(e) => setDados((d) => d && { ...d, voicestudio: { ...d.voicestudio, ...e } })} />
             ) : (
               <ContaElevenLabs est={el} mudou={(e) => setDados((d) => d && { ...d, elevenlabs: { ...d.elevenlabs, ...e } })} />

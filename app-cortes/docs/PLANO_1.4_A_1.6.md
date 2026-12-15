@@ -156,3 +156,10 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - L2 Cópia leve (720p) só para analisar (rostos, placas, cenas); o original só no vídeo final.
 - L3 Modo "PC leve" em Configurações: prioridade baixa, modelos leves (placa "Rápido", Chatterbox), uma tarefa por vez.
 - L4 Fila para a noite: lotes processados com o PC parado.
+- Referência para o L1 (vista no VoiceStudio, 15/12): a receita dele de ROCm no Windows cobre RDNA 2 `gfx1032`
+  (RX 6600) com Python 3.12, PyTorch 2.9.1+rocm7.2.1 e um CTranslate2 HIP com alvos extras (docs/install/windows-rocm.md
+  e scripts/windows-rocm-recipe.json no repositório dele); os motores GGUF (OmniVoice, CosyVoice) usam Vulkan na AMD. Na
+  1.6.1 o "Usar a placa de vídeo (experimental)" da instalação do VoiceStudio dentro do app usa essa receita, com queda
+  para o processador; vale medir no PC dela antes de reaproveitar a ideia no resto do app.
+- V1 VoiceStudio dentro do app (pedido de 15/12, entra na 1.6.1): terceira opção da tela "Clonar voz", instalado e
+  ligado/desligado pelo próprio app (sem abrir outro programa). Aviso e confirmação nos modelos não comerciais.

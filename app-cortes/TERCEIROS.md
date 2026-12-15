@@ -85,6 +85,16 @@ comercial, e a Coqui fechou, então não há como comprar a licença), F5-TTS e 
 GPT-SoVITS (MIT) não fala português. Qwen3-TTS 0.6B (Alibaba, Apache-2.0) também pode ser usado comercialmente, mas
 ficou fora: mais lento no processador e trocou palavras no teste.
 
+**VoiceStudio** (terceira opção da tela Voz; https://github.com/debpalash/VoiceStudio, AGPL-3.0): o Estúdio NÃO traz
+nem copia nenhuma linha do VoiceStudio. Quando a pessoa clica em "Instalar VoiceStudio", o app baixa a versão fixa
+(`voz_voicestudio_local.TAG`) direto do GitHub oficial para `dados/voz/voicestudio` e roda o servidor dele como um
+PROCESSO SEPARADO, só conversando por HTTP no 127.0.0.1 (agregação: o código do Estúdio mantém a própria licença).
+Também dá para usar um VoiceStudio já aberto à parte. O VoiceStudio põe uma marca d'água de IA no áudio. **Os modelos
+dele têm licenças próprias**: o padrão (OmniVoice, k2-fsa) tem pesos CC-BY-NC = só uso não comercial; o app mostra a
+licença de cada modelo e pede confirmação antes de gerar com modelo não comercial ou de licença desconhecida.
+**Se o Estúdio de Cortes um dia for vendido ou distribuído para clientes, revisar com cuidado**: a AGPL tem regras para
+quem distribui ou oferece o programa pela rede, e o próprio VoiceStudio vende uma licença comercial.
+
 **ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
 usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).
 O app não guarda nada da ElevenLabs além da chave/tokens em `dados/voz/segredos.json`.

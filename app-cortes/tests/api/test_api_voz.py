@@ -128,3 +128,11 @@ def test_voicestudio_chave_nunca_volta(cliente, monkeypatch):
     assert cliente.get("/api/voz").json()["voicestudio"]["configurado"] is True
     assert cliente.put("/api/voz/voicestudio", json={"url": "nada"}).status_code == 400
     assert cliente.delete("/api/voz/voicestudio").json()["configurado"] is False
+
+
+def test_voicestudio_dentro_do_app_rotas(cliente):
+    d = cliente.get("/api/voz").json()["voicestudio_app"]
+    assert d["instalado"] is False and d["ligado"] is False and d["tag"].startswith("v")
+    r = cliente.post("/api/voz/voicestudio/app/ligar")
+    assert r.status_code == 409 and "Instalar VoiceStudio" in r.json()["detail"]
+    assert cliente.post("/api/voz/voicestudio/app/desligar").json()["ligado"] is False

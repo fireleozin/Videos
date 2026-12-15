@@ -73,7 +73,8 @@ def estado() -> dict:
     url = c.get("url") or URL_PADRAO
     return {"url": url, "configurado": bool(c.get("url")), "tem_chave": bool(c.get("chave")),
             "chave_mascarada": el.mascarar(c.get("chave") or ""), "ok": c.get("ok"), "local": _local(url),
-            "motor": c.get("motor") or "", "pagina_download": PAGINA_DOWNLOAD, "aviso_padrao": AVISO_PADRAO}
+            "motor": c.get("motor") or "", "pagina_download": PAGINA_DOWNLOAD, "aviso_padrao": AVISO_PADRAO,
+            "gerenciado": bool(c.get("gerenciado"))}
 
 
 def configurar(url: str | None = None, chave: str | None = None) -> dict:
@@ -84,6 +85,7 @@ def configurar(url: str | None = None, chave: str | None = None) -> dict:
             raise ErroVS("Endereço inválido. Use algo como http://127.0.0.1:3900 (o padrão do VoiceStudio).")
         c["url"] = u
         c.pop("ok", None)
+        c.pop("gerenciado", None)              # endereço digitado = VoiceStudio aberto à parte
     if chave is not None:
         k = (chave or "").strip()
         if k and (len(k) < 8 or not re.fullmatch(r"[A-Za-z0-9_\-.]+", k)):
@@ -143,16 +145,26 @@ def _http(metodo, url, headers=None, corpo=None, timeout=60.0):
 
 
 def _pedir(metodo: str, caminho: str, corpo: bytes | None = None, tipo: str | None = "application/json",
-           timeout: float = 120.0, acao: str = "") -> tuple[dict, bytes]:
+           timeout: float = 120.0, acao: str = "", nativa: bool = False) -> tuple[dict, bytes]:
+    """nativa=True: rotas próprias do VoiceStudio (/models...); senão, a API compatível com ElevenLabs."""
     c = _cfg()
+    if c.get("gerenciado"):                     # VoiceStudio instalado DENTRO do app: liga sozinho, escondido
+        from . import voz_voicestudio_local as local
+        try:
+            local.garantir()
+        except local.ErroGerenciado as e:
+            raise ErroVS(str(e), e.status) from None
+        local.usou()
+        c = _cfg()
     base = (c.get("url") or URL_PADRAO).rstrip("/")
     h = {"Accept": "application/json, audio/mpeg"}
     if tipo:
         h["Content-Type"] = tipo
     if c.get("chave"):
-        h["xi-api-key"] = c["chave"]
+        h["xi-api-key"] = c["chave"]                       # rotas /elevenlabs
+        h["Authorization"] = f"Bearer {c['chave']}"       # rotas próprias dele
     try:
-        st, hd, dados = _http(metodo, f"{base}/elevenlabs{caminho}", h, corpo, timeout)
+        st, hd, dados = _http(metodo, f"{base}{'' if nativa else '/elevenlabs'}{caminho}", h, corpo, timeout)
     except el.ErroEleven:
         raise ErroVS("Não consegui falar com o VoiceStudio. Abra o app VoiceStudio neste PC (ele precisa estar "
                      f"aberto) e confira o endereço ({base}).", 503) from None
@@ -254,3 +266,50 @@ def falar(voice_id: str, texto: str, motor: str, velocidade: float = 1.0, sement
 def apagar_voz(voice_id: str) -> None:
     if re.fullmatch(r"[A-Za-z0-9_\-.:]{1,80}", voice_id or ""):
         _pedir("DELETE", f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}", tipo=None, acao="apagar a voz", timeout=20)
+
+
+
+# ---------------------------------------------------------------- catálogo de modelos (instalar pela API dele)
+def catalogo() -> list[dict]:
+    """Modelos do Gerenciador de modelos do VoiceStudio, com a licença de cada um."""
+    _, dados = _pedir("GET", "/models", tipo=None, acao="listar o catálogo", timeout=30, nativa=True)
+    j = _json(dados)
+    saida = []
+    for m in (j.get("models") if isinstance(j, dict) else j) or []:
+        if not isinstance(m, dict) or not m.get("repo_id"):
+            continue
+        lic = licenca(str(m.get("engine") or m.get("backend_id") or m["repo_id"]), m)
+        saida.append({"repo_id": m["repo_id"], "nome": m.get("name") or m.get("label") or m["repo_id"],
+                      "instalado": bool(m.get("installed")), "suportado": m.get("supported", True) is not False,
+                      "tamanho_gb": round(float(m.get("size_gb") or (m.get("size_bytes") or 0) / 1e9), 1) or None,
+                      "licenca": lic["texto"], "comercial": lic["comercial"]})
+    return saida
+
+
+def instalar_modelo(repo_id: str, aceito: bool) -> dict:
+    """Baixa um modelo pelo VoiceStudio. As licenças que ele pede só são aceitas com `aceito` (a pessoa leu na tela)."""
+    if not re.fullmatch(r"[A-Za-z0-9_.\-/]{3,120}", repo_id or ""):
+        raise ErroVS("Modelo inválido.")
+    q = urllib.parse.quote(repo_id, safe="")
+    _, dados = _pedir("GET", f"/models/licenses/acceptance/{q}", tipo=None, acao="ler a licença", timeout=30, nativa=True)
+    termos = _json(dados)
+    own = termos.get("acceptance", termos) if isinstance(termos, dict) else {}
+    if own.get("required") and not own.get("accepted"):
+        if not aceito:
+            _, det = _pedir("GET", f"/models/licenses/details/{q}", tipo=None, acao="ler a licença", timeout=30, nativa=True)
+            info = (_json(det).get("info") or {}) if isinstance(_json(det), dict) else {}
+            raise ErroVS(f"Esse modelo pede para aceitar a licença dele ({info.get('license') or 'veja os termos'}). "
+                         "Confirme para continuar.", 428)
+        if not own.get("fingerprint"):
+            raise ErroVS("O VoiceStudio não mandou os termos da licença. Aceite no próprio VoiceStudio.", 502)
+        _pedir("POST", "/models/licenses/accept", json.dumps({"repo_id": repo_id, "fingerprint": own["fingerprint"],
+                                                                 "accepted": True}).encode(), acao="aceitar a licença",
+               nativa=True)
+    _, dados = _pedir("POST", "/models/install", json.dumps({"repo_id": repo_id, "target": "local"}).encode(),
+                      acao="instalar o modelo", timeout=60, nativa=True)
+    return _json(dados) if dados else {}
+
+
+def progresso_modelos() -> dict:
+    _, dados = _pedir("GET", "/models/install/status", tipo=None, acao="ver os downloads", timeout=20, nativa=True)
+    return _json(dados) if dados else {}

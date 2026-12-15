@@ -539,6 +539,23 @@ ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda
 - **Aviso de IA:** `voz_clone.descricao_com_aviso(descricao, lote)` (chamado no `pipeline.renderizar` e na agenda de
   postagem) põe "Aviso: conteúdo gerado/alterado por IA (...)" no fim da descrição, uma vez só.
 
+VoiceStudio (`voz_voicestudio.py` = cliente da API dele; `voz_voicestudio_local.py` = instalado e ligado pelo app):
+- `provedor: "voicestudio"` em `/api/voz/gerar`, com `motor_vs` (id do modelo dele) e `ciente_licenca`. Modelo não
+  comercial ou de licença desconhecida sem `ciente_licenca` → **428** com a explicação; a tarefa traz
+  `licenca{texto, comercial, aviso}` e o registro grava `licenca`/`aviso_licenca`. A voz é criada no VoiceStudio sozinha
+  na 1ª fala (`POST /elevenlabs/v1/voices/add` dele) e guardada no perfil; a fala vem de
+  `POST /elevenlabs/v1/text-to-speech/{voz}` (model_id, language_code "pt", seed, voice_settings.speed).
+- `GET/PUT/DELETE /api/voz/voicestudio` (`{url?, chave?, motor?}`; chave nunca volta, só mascarada) e
+  `POST /api/voz/voicestudio/testar` → `{motores[{id, nome, licenca, comercial}], vozes[]}`.
+- Dentro do app: `GET /api/voz/voicestudio/app` → `{instalado, instalacao{rodando, etapa, progresso, erro}, ligado,
+  iniciando, dispositivo, gpu, tag, tamanho_gb}`; `POST .../app/instalar {gpu}` (baixa a TAG do codeload.github.com,
+  confere o zip, `uv sync --locked --no-group cuda --group cpu`; com `gpu` no Windows tenta a receita ROCm dele e cai
+  para CPU); `POST .../app/ligar` / `.../app/desligar`; `DELETE .../app`. O motor liga sozinho no 1º pedido
+  (uvicorn escondido no 127.0.0.1, porta livre, chave aleatória), desliga após 10 min parado, e um processo que sobrou
+  de outra sessão é fechado (`processo.json`).
+- `GET /api/voz/voicestudio/modelos` (catálogo dele com licença) e `POST /api/voz/voicestudio/modelos/instalar
+  {repo_id, aceito}` (428 enquanto a licença do modelo não for aceita).
+
 ElevenLabs (nunca devolve a chave nem tokens; só `tem_chave` e `chave_mascarada` "sk_…abcd"):
 - `GET /api/voz/elevenlabs`; `PUT /api/voz/elevenlabs/chave {chave}`; `DELETE /api/voz/elevenlabs/chave`;
   `POST /api/voz/elevenlabs/testar` (GET /v1/user/subscription, não gasta crédito) → `{ok, conta{plano, usados, limite,
