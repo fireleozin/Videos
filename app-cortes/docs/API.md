@@ -247,6 +247,10 @@ app, índice em `biblioteca.json`), `livres/` (o que a usuária puser: Bibliotec
 Escolha da música no plano (gravada pela revisão com o `PUT .../plano` de sempre; ausente = como antes):
 - `plano.musica = {modo: "config"|"nenhuma"|"faixa", faixa?: id, ritmo?: bool, volume?: "baixo"|"medio"|"alto"}`
   ("config" = Configurações › Edição: `musica_cortes`/`musica_edicao` + arquivo ou pasta). Vale para cortes e edição.
+  1.6.1 (M1): `ajuste?: número` = ajuste fino em % por cima do nível (-50 a +100; 0 = sem ajuste; "+30%" ≈ +2,3 dB),
+  vira `musica_ajuste_pct` na configuração resolvida. A mesma escolha vale para a **narração por cima**: o render da
+  narração mistura a música uma vez só sobre o áudio final (loop até o fim, abaixando sob a narração e a fala da câmera,
+  fade de 1,5 s no fim; nunca por pedaço) e anota `relatorio_render.musica` (nome do arquivo).
 - `Corte.musica` / `plano.edicao.musica = {modo: "lote"|"nenhuma"|"faixa", faixa?: id}` ("lote" = a do lote).
 - O render recebe a configuração já resolvida por `musica_yt.cfg_do_corte(cfg, corte, plano)` (pipeline, render e
   prévia): `musica_cortes/musica_edicao`, `musica_arquivo`, `musica_pasta`, `musica_ritmo` e `musica_lu_abaixo_voz`

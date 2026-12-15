@@ -572,6 +572,10 @@ def cfg_do_corte(cfg: dict, corte: dict, plano: dict | None) -> dict:
     vol = str(lote_m.get("volume") or "")
     if vol in VOLUMES:
         novo["musica_lu_abaixo_voz"] = VOLUMES[vol]
+    try:                                            # 1.6.1 (M1): ajuste fino em % por cima do nível
+        novo["musica_ajuste_pct"] = min(max(float(lote_m.get("ajuste") or 0), -50.0), 100.0)
+    except (TypeError, ValueError):
+        novo["musica_ajuste_pct"] = 0.0
     return novo
 
 

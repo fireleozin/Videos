@@ -241,8 +241,10 @@ def sdr_do_arquivo(caminho) -> str:
 
 
 def vf_com_sdr(caminho, vf: str = "") -> list:
-    """["-vf", <SDR do arquivo> + vf] (ou [] se não sobrar filtro nenhum)."""
-    f = (sdr_do_arquivo(caminho) + (vf or "")).rstrip(",")
+    """["-vf", <SDR do arquivo> + vf] (ou [] se não sobrar filtro nenhum). Sem vf, termina num scale neutro: o
+    JPEG (mjpeg) pede yuvj420p e o format=yuv420p do fim da conversão não pode ser a última palavra."""
+    sdr = sdr_do_arquivo(caminho)
+    f = (sdr + ((vf or "") or ("scale=iw:ih" if sdr else ""))).rstrip(",")
     return ["-vf", f] if f else []
 
 

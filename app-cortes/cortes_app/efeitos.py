@@ -4,6 +4,7 @@ Tudo é decidido a partir do texto (tempos das palavras) e das risadas já detec
 a GoPro tem um controle automático de ganho forte e o motor nunca deixa o áudio em silêncio.
 """
 import hashlib
+import math
 import re
 import unicodedata
 import wave
@@ -416,6 +417,16 @@ class Mistura:
         return ";".join(linhas)
 
 
+def ajuste_musica_db(cfg: dict) -> float:
+    """"Ajuste fino" do volume da música em % (-50 a +100; 0 = como o nível escolhido) em dB de amplitude."""
+    try:
+        pct = float(cfg.get("musica_ajuste_pct") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    pct = min(max(pct, -50.0), 100.0)
+    return 20 * math.log10(1 + pct / 100)
+
+
 def preparar_musica(mist: Mistura, cfg: dict, semente: str, falas: list, pasta: Path,
                     voz_lufs: float = -14.0) -> bool:
     """Liga a música na mistura: nível ~18 LU abaixo da voz enquanto ele fala e 8 dB acima disso nas pausas longas."""
@@ -428,6 +439,7 @@ def preparar_musica(mist: Mistura, cfg: dict, semente: str, falas: list, pasta: 
     abaixo = float(cfg.get("musica_lu_abaixo_voz", 18) or 18)
     duck = 8.0
     ganho = (voz_lufs - abaixo + duck) - lufs           # nível da música nas pausas
+    ganho += ajuste_musica_db(cfg)                     # 1.6.1 (M1): ajuste fino do lote em % (+30% = +2,3 dB)
     ganho = float(min(max(ganho, -40.0), 12.0))
     env = envelope_ducking(falas, mist.total, str(pasta / "musica_envelope.wav"), duck_db=-duck)
     mist.musica = (arq, ganho, env)

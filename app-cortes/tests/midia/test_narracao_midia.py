@@ -317,3 +317,29 @@ def test_drive_pelo_baixar_link_do_app(drive_falso, tmp_path):
     drive_falso.corpo, drive_falso.nome, drive_falso.tipo = mp4.read_bytes(), "vlog dia 14.mp4", "video/mp4"
     arqs = pipeline.baixar_link("https://drive.google.com/file/d/1yBl6R0jvXNsTpA2PA9oOo_LMJF28GMOG/view", tmp_path / "d")
     assert [Path(a).name for a in arqs] == ["vlog dia 14.mp4"]
+
+
+def test_musica_de_fundo_na_narracao_em_loop_e_abaixando(lote_narracao, tmp_path):
+    """1.6.1 (M1): a música do lote entra na narração por cima: uma vez só sobre o áudio final (nunca por pedaço), em
+    loop até o fim (faixa de 5 s num vídeo de ~18 s), abaixando sob a voz e com fade no fim."""
+    lote, item = lote_narracao("montado", VIDEO_FALA, NARR, nome="musica_narr")
+    mus = tmp_path / "faixa.m4a"
+    _ff(["-f", "lavfi", "-i", "sine=f=3000:d=5", "-c:a", "aac", str(mus)])
+    cfg = dict(pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json")), musica_edicao=True, musica_arquivo=str(mus),
+               musica_pasta="", musica_lu_abaixo_voz=14)
+    saida, trab = tmp_path / "com_musica.mp4", tmp_path / "trab_musica"
+    dur = narracao.renderizar(lote, item, cfg, trab, saida)
+    assert abs(_dur(saida) - dur) < 0.25
+    assert item["relatorio_render"].get("musica") == "faixa.m4a" and "música faixa.m4a" in item["relatorio_render"]["linha"]
+    final = (trab / "final.txt").read_text(encoding="utf-8")
+    assert final.count("amultiply") == 1                          # mistura uma vez só, no áudio final
+    for f in trab.glob("seg_*.txt"):
+        assert "amultiply" not in f.read_text(encoding="utf-8")   # nada de música por pedaço
+    # loop: depois que a faixa de 5 s acaba, a música continua (6-7 s e 12-13 s)
+    assert _rms(saida, 6.0, 1.0, 3000) > -60 and _rms(saida, 11.3, 1.5, 3000) > -60
+    # abaixa sob a voz: na narração ("depois fomos embora", 8-11 s) mais baixo que no vão sem fala (11,3-12,8 s)
+    assert _rms(saida, 11.3, 1.5, 3000) > _rms(saida, 8.6, 1.5, 3000) + 4
+    # fade no fim
+    assert _rms(saida, dur - 0.35, 0.3, 3000) < _rms(saida, 11.3, 1.5, 3000) - 6
+    # a voz continua na frente
+    assert _rms(saida, 8.6, 1.5, 1000) > _rms(saida, 8.6, 1.5, 3000) + 6

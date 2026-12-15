@@ -1399,8 +1399,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 from . import versao_curta
                 if edicao and narracao.ativa(lote):
                     alvo_ = dict(c) if curta and destino == "os_dois" else c
-                    return narracao.renderizar(lote, alvo_, cfg, pasta(lote) / "trabalho" / c["id"], saida_, prog_,
-                                               curta=curta)
+                    return narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg, alvo_, plano),
+                                               pasta(lote) / "trabalho" / c["id"], saida_, prog_, curta=curta)
                 alvo_ = versao_curta.item_curto(c, c.get("versao_curta") or {}) if curta else c
                 d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg, alvo_, plano),
                                            pasta(lote) / "trabalho" / c["id"], saida_, prog_)

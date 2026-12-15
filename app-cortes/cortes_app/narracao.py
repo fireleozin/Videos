@@ -1615,9 +1615,18 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     else:
         graf.append("[nar][amb]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
                     f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
+    # 1.6.1 (M1): música de fundo (a mesma escolha do lote), uma vez só sobre o áudio final inteiro: em loop até o fim,
+    # abaixando sob a voz (narração e fala da câmera), com fade no fim. Nunca por pedaço (o loop recomeçaria a cada corte).
+    mist, musica_nome = None, ""
+    if cfg.get("musica_edicao"):
+        mist, musica_nome = _musica_narracao(cfg, item, lote, narr, pecas, p, ctx, total, trabalho, avisos_render)
+    if mist is not None:
+        graf[-1] = graf[-1].replace("[aout]", "[voz]")
+        graf.append(mist.filtro("[voz]", 2, "aout"))
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
     temp = trabalho / ("final" + saida.suffix)
     _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
+              + (mist.entradas() if mist is not None else [])
               + midia.args_filtro_arquivo("final.txt")
               + ["-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
                  "-t", f"{total:.3f}", "-movflags", "+faststart", temp.name], total, trabalho)
@@ -1647,10 +1656,12 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     n_anc = len([a for a in est.get("ancoras") or [] if a.get("ativa", True)])
     linha = (f"{NOMES[est['tipo']]}: {n_anc} âncora(s), velocidade {p['vel_min']:.2f}x a {p['vel_max']:.2f}x, "
              f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else ""))
+    if musica_nome:
+        linha += f" · música {musica_nome}"
     item["placas_borradas"] = len(placas_usadas)
     item["relatorio_render"] = {"placas_borradas": len(placas_usadas), "linha": linha, "encoder": enc, "queda": queda, "etapas": {
         "total_s": round(time.time() - t0, 1)}, "avisos": list(p.get("avisos") or []) + avisos_render,
-        "lufs": lufs, "pico_dbtp": pico}
+        "lufs": lufs, "pico_dbtp": pico, **({"musica": musica_nome} if musica_nome else {})}
     if not previa:
         est["resumo"] = _resumo(p)
         try:
@@ -1660,6 +1671,24 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     for nome in ("base.mkv", "narr.wav"):
         (trabalho / nome).unlink(missing_ok=True)
     return round(total, 2)
+
+
+def _musica_narracao(cfg: dict, item: dict, lote: str, narr: dict, pecas: list, p: dict, ctx: dict, total: float,
+                     trabalho: Path, avisos: list):
+    """(Mistura com a música, nome do arquivo) ou (None, ""). As falas (narração + câmera) no tempo final abaixam a
+    música; o nível segue Volume da música (baixo/médio/alto) + o ajuste fino em %. Erro não impede o vídeo."""
+    try:
+        from . import efeitos
+        falas = [(a, b) for a, b, _w in palavras_narracao_na_saida(narr.get("palavras") or [], pecas) if a < total]
+        falas += [(a, b) for a, b, _w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"]) if a < total]
+        mist = efeitos.Mistura(total)
+        semente = f"{lote}|{item.get('id', '')}|{item.get('titulo', '')}"
+        if not efeitos.preparar_musica(mist, cfg, semente, falas, Path(trabalho).resolve()):
+            return None, ""
+        return mist, Path(mist.musica[0]).name
+    except Exception as e:  # noqa: BLE001
+        avisos.append(f"A música de fundo não entrou ({str(e)[:120]}).")
+        return None, ""
 
 
 # ---------------------------------------------------------------- tela da revisão

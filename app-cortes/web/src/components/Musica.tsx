@@ -6,7 +6,7 @@ import { AlertTriangle, FileAudio, Music2, Pause, Play } from 'lucide-react'
 import type { EscolhaMusicaCorte, EscolhaMusicaLote } from '../api/types'
 import { apiMusica, bibliotecaCompartilhada, rotuloBpm } from '../api/musica'
 import type { BibliotecaMusica, Faixa } from '../api/musica'
-import { Botao, Interruptor, Segmentado, Selecao, Selo } from './ui'
+import { Botao, Deslizante, Interruptor, Segmentado, Selecao, Selo } from './ui'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 
@@ -170,10 +170,21 @@ export function MusicaDoLote({ valor, mudar, canal, edicao }:
                 opcoes={[{ valor: 'baixo', rotulo: 'Baixo' }, { valor: 'medio', rotulo: 'Médio' }, { valor: 'alto', rotulo: 'Alto' }]} />
             </div>
           </div>
+          {/* 1.6.1 (M1): ajuste fino por cima do nível (ex.: "+30%") */}
+          <div className="mt-1 flex items-end gap-2">
+            <div className="min-w-0 flex-1">
+              <Deslizante rotulo="Ajuste fino do volume" valor={v.ajuste ?? 0} min={-50} max={100} passo={5}
+                sufixo={(v.ajuste ?? 0) > 0 ? '% a mais' : (v.ajuste ?? 0) < 0 ? '% (mais baixo)' : '% (sem ajuste)'}
+                mudar={(x) => mudar({ ...v, ajuste: x })} />
+            </div>
+            {!!v.ajuste && <Botao tam="sm" variante="fantasma" onClick={() => mudar({ ...v, ajuste: 0 })}>Zerar</Botao>}
+          </div>
         </div>
       )}
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
-        {temMusica ? 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala. Cada corte pode trocar em “Mais ajustes”. ' : ''}
+        {temMusica ? (edicao
+          ? 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala (também na narração por cima), repete até o fim e some devagar no final. '
+          : 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala. Cada corte pode trocar em “Mais ajustes”. ') : ''}
         <Link to="/musica" className="text-primario-claro underline-offset-2 hover:underline">Buscar ou baixar músicas</Link>
       </p>
     </section>

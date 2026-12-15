@@ -213,6 +213,22 @@ _TIPOS = {
                   ["-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error",
                    "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
                    "-colorspace", "bt2020nc", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"]),
+    # 1.6.1 (H1d): celular em HDR de verdade (cena SDR convertida para HLG/PQ BT.2020 10 bits pelo zscale): fundo azul
+    # (cor saturada: o "lavado" aparece na saturação) com um quadrado de testsrc2 andando no topo (movimento)
+    "hlg": (["-f", "lavfi", "-i", "color=c=0x2060C0:s=640x360:r=30:d={d}", "-f", "lavfi",
+             "-i", "testsrc2=s=120x90:r=30:d={d}", "-f", "lavfi", "-i", "sine=f=330:d={d}"],
+            ["-filter_complex", "[0:v][1:v]overlay=x='mod(t*150,520)':y=0:shortest=1,zscale=tin=bt709:min=bt709:"
+             "pin=bt709:rin=tv:t=arib-std-b67:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le[v]",
+             "-map", "[v]", "-map", "2:a", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error",
+             "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "arib-std-b67",
+             "-colorspace", "bt2020nc", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"]),
+    "pq": (["-f", "lavfi", "-i", "color=c=0x2060C0:s=640x360:r=30:d={d}", "-f", "lavfi",
+            "-i", "testsrc2=s=120x90:r=30:d={d}", "-f", "lavfi", "-i", "sine=f=330:d={d}"],
+           ["-filter_complex", "[0:v][1:v]overlay=x='mod(t*150,520)':y=0:shortest=1,zscale=tin=bt709:min=bt709:"
+            "pin=bt709:rin=tv:t=smpte2084:p=bt2020:m=bt2020nc:r=tv:npl=203,format=yuv420p10le[v]",
+            "-map", "[v]", "-map", "2:a", "-c:v", "libx265", "-preset", "ultrafast", "-x265-params", "log-level=error",
+            "-pix_fmt", "yuv420p10le", "-color_primaries", "bt2020", "-color_trc", "smpte2084",
+            "-colorspace", "bt2020nc", "-tag:v", "hvc1", "-c:a", "aac", "-shortest"]),
     "fala": (["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d={d}", "-f", "lavfi",
               "-i", "flite=text='hello my friend. today I made three hundred on the road. what a day. "
                     "the traffic was crazy but the passengers were nice. tomorrow I will work again. "
