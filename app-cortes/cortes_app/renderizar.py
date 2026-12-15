@@ -235,8 +235,9 @@ def _segurar_saltos(amostras, tr: list, meia: float | None, intervalo: float = S
         v, ant = tr[k], out[-1]
         if abs(v - ant) > salto:
             fs = amostras[k][1] if k < len(amostras) else []
-            fx = min((f[0] for f in fs), key=lambda x: abs(x - v)) if fs else None
-            cortaria = fx is not None and meia and abs(fx - ant) > 0.85 * meia
+            f_alvo = min(fs, key=lambda f: abs(f[0] - v)) if fs else None
+            # o rosto INTEIRO (centro + meia largura dele) precisa caber no recorte parado
+            cortaria = f_alvo is not None and meia and abs(f_alvo[0] - ant) + f_alvo[2] / 2 > 0.92 * meia
             if ts[k] - t_salto < intervalo and not cortaria:
                 v = ant
             else:
@@ -1784,7 +1785,8 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: f
             novo, i2, tp2 = _passada_audio(arquivo, f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:{medidos}:linear=true,"
                                                     f"aresample=48000{fade}", limite, "_lufs")
             volume_ok = i2 is not None and abs(i2 - LUFS_ALVO) <= max(abs(i - LUFS_ALVO), LUFS_TOL) + 0.05
-            pico_ok = tp2 is not None and (tp is None or tp2 <= tp + 0.05 or tp2 <= PICO_MAX)
+            # pico alto depois de subir o volume: aceita, o limitador logo abaixo resolve
+            pico_ok = tp2 is not None and (tp is None or tp2 <= tp + 0.05 or tp2 <= PICO_MAX or tp2 <= -0.3)
             if volume_ok and pico_ok:
                 arquivo.unlink(missing_ok=True)
                 novo.replace(arquivo)
@@ -2851,6 +2853,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         "sfx": [[round(t, 2), n] for t, n in mist.sfx], "musica": Path(mist.musica[0]).name if mist.musica else "",
         "emojis": [round(t, 2) for t in emojis_usados],
         "planos": [[round(t, 2), m] for t, m in _inicios_planos(info_trechos)],
+        # respiro depois da última palavra (guia: 0,35 a 1,2 s); o fim da palavra é limitado ao tamanho plausível dela
+        "respiro_final": round(total - max((min(w[1], w[0] + max(0.5, 0.09 * len(str(w[2])) + 0.2))
+                                            for w in palavras), default=total), 2) if palavras else None,
         "enfases_candidatas": [[round(c[0], 2), c[1]] for c in sorted(cand_enfase)],
         "enfases_escolhidas": enfases_escolhidas,
         "meme": [round(meme_t, 2), meme.get("nome") or meme.get("id"), meme["tipo"], meme["dur"]]

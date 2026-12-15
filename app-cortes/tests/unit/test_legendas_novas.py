@@ -258,7 +258,7 @@ def test_legenda_sai_do_rosto_que_passa_no_meio_do_plano():
     rostos = [(t / 10, [(0.5, 0.30, 0.12)]) for t in range(0, 40)]
     rostos = [(t, [(0.5, 0.66, 0.10)]) if t_meio + 0.1 <= t <= t_meio + 0.3 else (t, l) for t, l in rostos]
     t3 = blocos[2][0]["t"]
-    rostos = [(t, [(0.5, 0.50, 0.60)]) if t3 + 0.1 <= t <= blocos[2][-1]["fim"] - 0.05 else (t, l) for t, l in rostos]
+    rostos = [(t, [(0.5, 0.50, 0.60)]) if t3 + 0.2 <= t <= blocos[2][-1]["fim"] - 0.05 else (t, l) for t, l in rostos]
     f = L._fonte_pil(88)
     out = L._y_por_tempo(blocos, ys, rostos, 1080, 1920, 1305, 55, lambda bl: L._largura(f, "X" * 8), 1385, [])
     assert out[0] == 1305

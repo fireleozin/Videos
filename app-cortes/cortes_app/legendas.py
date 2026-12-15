@@ -1020,10 +1020,9 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ys = None
         try:                   # o rosto que passa pela legenda no meio do plano (chicote, câmera mexendo)
             f_leg = _fonte_pil(tam_leg)
-            ys = _y_por_tempo(blocos, ys or [y_leg] * len(blocos), rostos_tempo or [], W, H, y_leg, tam_leg * 0.62,
-                              lambda bl: _largura(f_leg, " ".join(x["w"] for x in bl), 1),
-                              Y_MAX_LEGENDA * H / 1920 - tam_leg * 0.62, ocupado)
-            blocos, ys = _sem_escondidos(blocos, ys)
+            blocos, ys = _blocos_por_tempo(blocos, ys or [y_leg] * len(blocos), rostos_tempo or [], W, H, y_leg,
+                                           tam_leg * 0.62, lambda bl: _largura(f_leg, " ".join(x["w"] for x in bl), 1),
+                                           Y_MAX_LEGENDA * H / 1920 - tam_leg * 0.62, ocupado)
         except Exception:
             pass
         ev += _legenda_palavras(blocos, estilo_leg, W, y_leg, tam_leg, contorno, destaque, branco,
@@ -1253,16 +1252,27 @@ SEGURA_MIN = 0.5            # a legenda que mudou de altura por causa do rosto f
 
 
 def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_padrao: float, meia: float, larg_fn,
-                 y_max: float, ocupado: list | None = None) -> list:
+                 y_max: float, ocupado: list | None = None, ext_fn=None) -> list:
     """Altura de cada bloco olhando o rosto AMOSTRA POR AMOSTRA durante o bloco (a do plano, de _y_blocos, é o ponto de
-    partida). O rosto que cruza a faixa da legenda (testa até a boca, com folga) no meio do plano faz o bloco subir
-    ou descer para fora dele; sem lugar, o bloco some (o áudio continua). Bloco sem nenhum rosto nas amostras (estrada,
-    painel) volta à altura padrão. Para não "piscar", a altura nova dura pelo menos SEGURA_MIN. None = escondido."""
-    y_min = Y_MIN_LEGENDA * H / 1920 + meia
+    partida). O rosto que cruza a faixa da legenda (testa até a boca, com folga) no meio do plano faz o bloco ir para
+    a altura livre mais perto (acima ou abaixo dele); sem lugar livre, o bloco some (o áudio continua). Bloco sem
+    nenhum rosto nas amostras (estrada, painel) volta à altura padrão. Para não "piscar", a altura nova dura pelo
+    menos SEGURA_MIN. ext_fn(bloco) = (px acima do y, px abaixo do y) do texto; sem ela, `meia` para os dois lados.
+    y_max = o centro mais baixo permitido para um bloco de `meia` (o texto nunca passa de Y_MAX_LEGENDA). None =
+    escondido."""
     margem = 12 * H / 1920
+    topo_min, base_max = Y_MIN_LEGENDA * H / 1920, y_max + meia
+    passo = 12 * H / 1920
 
-    def faixas_do(bl):
-        t0, t1 = bl[0]["t"], bl[-1]["fim"]
+    def fim_tela(bi):              # até quando o bloco fica na tela (o mesmo fim_bloco dos desenhos)
+        bl = blocos[bi]
+        if bi + 1 < len(blocos):
+            prox = blocos[bi + 1][0]["t"]
+            return prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
+        return bl[-1]["fim"] + 0.35
+
+    def faixas_do(bl, t1):
+        t0 = bl[0]["t"]
         larg = larg_fn(bl)
         bx0, bx1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
         amostras = [lst for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
@@ -1270,33 +1280,47 @@ def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_p
               if _x_rosto(r, W, H)[0] < bx1 and bx0 < _x_rosto(r, W, H)[1]]
         return amostras, fx
 
-    def livre(y, fx, t0, t1):
-        if any(f0 < y + meia and y - meia < f1 for f0, f1 in fx):
+    def livre(y, fx, t0, t1, a, b):
+        if y - a < topo_min - 0.5 or y + b > base_max + 0.5:
             return False
-        return not any(ta < t1 and t0 < tb and y - meia < b and a < y + meia for a, b, ta, tb in ocupado or [])
+        if any(f0 < y + b and y - a < f1 for f0, f1 in fx):
+            return False
+        # longe do gancho/selo (12% da altura): legenda logo embaixo do gancho parece um 2º gancho empilhado
+        return not any(ta < t1 and t0 < tb and y - a < z1 + folga_oc and z0 - folga_oc < y + b
+                       for z0, z1, ta, tb in ocupado or [])
 
+    folga_oc = 0.12 * H
     out, info = [], []
     for bi, bl in enumerate(blocos):
         y = ys[bi] if bi < len(ys) and ys[bi] is not None else y_padrao
-        amostras, fx = faixas_do(bl)
-        t0, t1 = bl[0]["t"], bl[-1]["fim"]
-        info.append((fx, t0, t1))
+        a, b = ext_fn(bl) if ext_fn else (meia, meia)
+        t0, t1 = bl[0]["t"], fim_tela(bi)
+        amostras, fx = faixas_do(bl, t1)
+        info.append((fx, t0, t1, a, b))
         if amostras and not any(amostras):          # sem rosto nenhum: altura padrão (nada para desviar)
-            out.append(y_padrao if livre(y_padrao, [], t0, t1) else y)
+            out.append(y_padrao if livre(y_padrao, [], t0, t1, a, b) else y)
             continue
-        if livre(y, fx, t0, t1):
+        if livre(y, fx, t0, t1, a, b):
             out.append(y)
             continue
-        cands = [y_padrao]
+        ant = out[-1] if out else None             # a altura do bloco anterior, se servir (a legenda não "treme")
+        if ant is not None and ant != y and livre(ant, fx, t0, t1, a, b):
+            out.append(ant)
+            continue
+        cands = {y_padrao}
         if fx:
-            cands += [max(f1 for _, f1 in fx) + margem + meia, min(f0 for f0, _ in fx) - margem - meia]
-        cands = sorted((c for c in cands if y_min <= c <= y_max), key=lambda c: abs(c - y))
-        out.append(next((int(round(c)) for c in cands if livre(c, fx, t0, t1)), None))
+            cands |= {max(f1 for _, f1 in fx) + margem + a, min(f0 for f0, _ in fx) - margem - b}
+        k = topo_min + a
+        while k <= base_max - b:                     # e qualquer altura livre (de 12 em 12 px)
+            cands.add(k)
+            k += passo
+        cands = sorted(cands, key=lambda c: abs(c - y))
+        out.append(next((int(round(c)) for c in cands if livre(c, fx, t0, t1, a, b)), None))
     # sem "pisca": bloco curto numa altura diferente dos dois vizinhos (iguais) fica com a deles, se ali estiver livre
     for bi in range(1, len(out) - 1):
-        fx, t0, t1 = info[bi]
+        fx, t0, t1, a, b = info[bi]
         if out[bi] != out[bi - 1] and out[bi - 1] == out[bi + 1] and out[bi - 1] is not None \
-                and t1 - t0 < SEGURA_MIN and livre(out[bi - 1], fx, t0, t1):
+                and t1 - t0 < SEGURA_MIN and livre(out[bi - 1], fx, t0, t1, a, b):
             out[bi] = out[bi - 1]
     return out
 
@@ -1305,6 +1329,38 @@ def _sem_escondidos(blocos: list, ys: list) -> tuple:
     """Tira os blocos escondidos (y None) de _y_por_tempo."""
     pares = [(bl, y) for bl, y in zip(blocos, ys) if y is not None]
     return [b for b, _ in pares], [y for _, y in pares]
+
+
+def _blocos_por_tempo(blocos: list, ys: list, *args, **kw) -> tuple:
+    """_y_por_tempo + o bloco que ficaria escondido inteiro (ou que iria para longe, a mais de 20% da altura) é
+    dividido em 2 (e de novo, se preciso): o rosto que passa só por uma parte dele mexe só naquela parte, e o
+    pedaço menor cabe perto do lugar de sempre. Devolve (blocos, ys) sem os escondidos."""
+    H = args[3] if len(args) > 3 else 1920
+
+    def ruim(bl, y0, y1):          # escondido, ou mandado para longe (o bloco menor cabe perto do lugar dele)
+        return len(bl) > 1 and (y1 is None or abs(y1 - y0) > 0.2 * H)
+    ys2 = _y_por_tempo(blocos, ys, *args, **kw)
+    for _ in range(2):
+        if not any(ruim(bl, y0, y1) for bl, y0, y1 in zip(blocos, ys, ys2)):
+            break
+        nb, ny = [], []
+        for bl, y0, y1 in zip(blocos, ys, ys2):
+            if ruim(bl, y0, y1):
+                # corta no meio, mas nunca entre "R$" e o valor nem entre o número e a unidade
+                cortes = [m for m in range(1, len(bl)) if not _par_inseparavel(bl[m - 1], bl[m])]
+                if not cortes:
+                    nb.append(bl)
+                    ny.append(y0)
+                    continue
+                m = min(cortes, key=lambda c: abs(c - len(bl) / 2))
+                nb += [bl[:m], bl[m:]]
+                ny += [y0, y0]
+            else:
+                nb.append(bl)
+                ny.append(y0)
+        blocos, ys = nb, ny
+        ys2 = _y_por_tempo(blocos, ys, *args, **kw)
+    return _sem_escondidos(blocos, ys2)
 
 
 SELO_X, SELO_Y, SELO_TAM, SELO_RAIO = 60, 270, 46, 18   # 46 px: legível no celular (crítico: 44-48)
@@ -2220,9 +2276,13 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
     blocos = _blocos_novos(pal, est, int(leg.get("max_palavras", 3)))
     ys = ys_de(blocos)
     try:                   # o rosto que passa pela legenda no meio do plano: sobe, desce ou esconde o bloco
-        ys = _y_por_tempo(blocos, ys, rostos_tempo or [], W, H, y_base, meia,
-                          lambda bl: min(est.largura(bl), est.larg_max), y_max, ocupado)
-        blocos, ys = _sem_escondidos(blocos, ys)
+        ext = None
+        if estilo == "revelar":            # ancorado pela linha de cima: o texto ocupa só as linhas que tem
+            def ext(bl):
+                n = len(_quebra_2(est, bl, _tam_bloco(est, bl)))
+                return est.tam + 8, (n - 1) * est.tam + 8
+        blocos, ys = _blocos_por_tempo(blocos, ys, rostos_tempo or [], W, H, y_base, meia,
+                                       lambda bl: min(est.largura(bl), est.larg_max), y_max, ocupado, ext)
     except Exception:
         pass
     ev, faixas, ancoras = [], [], []
@@ -2542,6 +2602,8 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
         ys = [y for y in (0.30, 0.25, 0.21, 0.17) if H * y >= topo] or [topo / H]
         xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]
         cand = [(W * x, H * y) for y in ys for x in xs]
+        # rosto grande ocupando o alto (GoPro perto do rosto): abaixo do queixo, acima da legenda e dos botões
+        cand += [(W * x, H * y) for y in (0.56, 0.50, 0.62) for x in xs]
     else:
         cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
     livre = [c for c in cand if not conflito(*c)]
