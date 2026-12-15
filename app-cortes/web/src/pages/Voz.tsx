@@ -318,6 +318,15 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
     setOcupado('apagar')
     try { const r = await apiVoz.apagarPerfil(p.id); if (r.aviso) toast.info(r.aviso); apagado() } catch (e) { toast.erro(e) } finally { setOcupado(null) }
   }
+  const [vozes, setVozes] = useState<{ voice_id: string; nome: string }[] | null>(null)
+  const carregarVozes = async () => {
+    setOcupado('vozes')
+    try { setVozes(await apiVoz.vozesDaConta()) } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const escolherVoz = async (vid: string) => {
+    try { mudou(await apiVoz.editarPerfil(p.id, { elevenlabs_voice_id: vid })); setVozes(null); toast.ok('Voz da conta ligada a este perfil.') }
+    catch (e) { toast.erro(e) }
+  }
   const salvarTexto = async () => {
     if (texto === p.ref_texto) return
     try { mudou(await apiVoz.editarPerfil(p.id, { ref_texto: texto })) } catch (e) { toast.erro(e) }
@@ -340,9 +349,25 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
         </Campo>
       )}
       {provedor === 'elevenlabs' && !p.elevenlabs && (
-        <div className="mt-2">
-          <Botao tam="sm" icone={Cloud} carregando={ocupado === 'eleven'} disabled={!eleven.tem_chave && !eleven.logado} onClick={criarEleven}>Criar na ElevenLabs</Botao>
-          {!eleven.tem_chave && eleven.logado && <p className="mt-1.5 text-[12px] text-texto3">Para clonar, a ElevenLabs pede a chave de API (ao lado).</p>}
+        <div className="mt-2 space-y-2">
+          <div className="flex flex-wrap gap-2">
+            <Botao tam="sm" icone={Cloud} carregando={ocupado === 'eleven'} disabled={!eleven.tem_chave && !eleven.logado} onClick={criarEleven}>Criar na ElevenLabs</Botao>
+            {(eleven.tem_chave || eleven.logado) && !vozes && (
+              <Botao tam="sm" variante="fantasma" carregando={ocupado === 'vozes'} onClick={carregarVozes}>Usar uma voz da minha conta</Botao>
+            )}
+          </div>
+          {vozes && (
+            <Selecao aria-label="Voz da conta ElevenLabs" value="" onChange={(e) => e.target.value && escolherVoz(e.target.value)}>
+              <option value="">{vozes.length ? 'Escolha a voz criada no site…' : 'Nenhuma voz na conta'}</option>
+              {vozes.map((v) => <option key={v.voice_id} value={v.voice_id}>{v.nome}</option>)}
+            </Selecao>
+          )}
+          {!eleven.tem_chave && eleven.logado && (
+            <p className="text-[12px] leading-[18px] text-texto3">
+              Para clonar pela conta logada, adicione também sua chave de API (ao lado), ou crie a voz clonada no
+              {' '}<a className="text-primario-claro underline underline-offset-2" href={eleven.pagina_vozes} target="_blank" rel="noreferrer">site da ElevenLabs</a> e escolha aqui.
+            </p>
+          )}
         </div>
       )}
     </div>
