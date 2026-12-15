@@ -186,10 +186,14 @@ def test_efeito_pronto_overlay_som_e_animacao(base, monkeypatch, tmp_path):
     monkeypatch.setattr(editor_render, "_lista_json_prontos", lambda: [
         {"id": "som_ding", "tipo": "som", "aplicar": {"modo": "som"}},
         {"id": "ov_brilho", "tipo": "overlay", "aplicar": {"modo": "screen"}}])
-    trechos = [{"video": "V1", "inicio": 0.0, "fim": 6.0}]
+    # A animação (p3) fica DEPOIS do gancho e inteira antes do fim: desde a regra do lugar livre (extras_corte,
+    # ajustar_animacao_editor) uma animação do editor nunca entra com o gancho na tela nem é cortada no fim. Antes o
+    # teste usava um corte de 6 s com a seta em 3,5-5,0 s: o gancho ainda estava na tela e não sobrava 1,5 s antes do
+    # fim, então a regra (certa) tirava a seta e o teste falhava sem bug no render.
+    trechos = [{"video": "V1", "inicio": 0.0, "fim": 10.0}]
     eds = [{"id": "p1", "tipo": "pronto", "video": "V1", "inicio": 1.0, "fim": 1.6, "efeito": "som_ding", "nome": "Ding"},
            {"id": "p2", "tipo": "pronto", "video": "V1", "inicio": 2.0, "fim": 3.0, "efeito": "ov_brilho", "nome": "Brilho"},
-           {"id": "p3", "tipo": "pronto", "video": "V1", "inicio": 3.5, "fim": 5.0, "efeito": "seta", "nome": "Seta",
+           {"id": "p3", "tipo": "pronto", "video": "V1", "inicio": 6.0, "fim": 7.5, "efeito": "seta", "nome": "Seta",
             "origem": "animacao"},
            {"id": "p4", "tipo": "pronto", "video": "V1", "inicio": 4.0, "fim": 5.0, "efeito": "sumiu", "nome": "Sumiu"}]
     _, s0, d0, _ = _render(base, {"trechos": trechos}, "pronto_base")
