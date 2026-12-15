@@ -392,6 +392,8 @@ export type EstadoPrevia = 'pronta' | 'gerando' | 'erro' | null
 
 export interface Corte {
   id: string
+  /** 1.5: música deste corte (ausente = a do lote) */
+  musica?: EscolhaMusicaCorte
   aprovado: boolean
   titulo_gancho: string
   ganchos_alternativos: string[]
@@ -529,6 +531,8 @@ export interface EfeitosUsados {
 export interface PlanoCortes {
   modo: 'cortes'
   cortes: Corte[]
+  /** 1.5: música do lote (ausente = como nas Configurações) */
+  musica?: EscolhaMusicaLote
   /** 2 = 1.4.0 (campos novos nos cortes) */
   versao?: number
   /** "Mais sugestões": outras boas ideias fora do lote (id S1, S2…) */
@@ -539,6 +543,8 @@ export interface PlanoCortes {
 
 export interface Edicao {
   id: string
+  /** 1.5: música deste vídeo (ausente = a do lote) */
+  musica?: EscolhaMusicaCorte
   titulos: string[]
   titulo: string
   descricao: string
@@ -562,9 +568,27 @@ export interface Edicao {
 export interface PlanoEdicao {
   modo: 'edicao'
   edicao: Edicao
+  /** 1.5: música do lote (ausente = como nas Configurações) */
+  musica?: EscolhaMusicaLote
 }
 
 export type Plano = PlanoCortes | PlanoEdicao
+
+// 1.5.0 — música escolhida na revisão (ver cortes_app/musica_yt.py e api/musica.ts)
+/** config = como nas Configurações › Edição; faixa = uma da biblioteca de Música (id yt_… ou lv_…). */
+export interface EscolhaMusicaLote {
+  modo: 'config' | 'nenhuma' | 'faixa'
+  faixa?: string
+  /** "Cortar no ritmo": trocas de cena, pop-ups e zoom na batida mais perto (±120 ms). Desligado por padrão. */
+  ritmo?: boolean
+  /** música por baixo da voz: baixo 22 LU, médio 18 LU (padrão), alto 14 LU abaixo da fala */
+  volume?: 'baixo' | 'medio' | 'alto'
+}
+/** lote = segue a música do lote. */
+export interface EscolhaMusicaCorte {
+  modo: 'lote' | 'nenhuma' | 'faixa'
+  faixa?: string
+}
 
 export interface QualidadePronto {
   tecnico: string[]

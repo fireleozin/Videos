@@ -1,0 +1,13 @@
+{
+  "client_id": "https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/docs/elevenlabs-client.json",
+  "client_name": "Estúdio de Cortes",
+  "client_uri": "https://github.com/fireleozin/Videos",
+  "redirect_uris": [
+    "http://127.0.0.1:8765/api/voz/elevenlabs/retorno",
+    "http://localhost:8765/api/voz/elevenlabs/retorno"
+  ],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none",
+  "scope": "text_to_speech voice_generation flows user_read"
+}

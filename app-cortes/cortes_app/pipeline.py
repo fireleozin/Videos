@@ -1010,6 +1010,9 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
     saida = pasta(lote) / "previas" / f"{item['id']}_{int(time.time() * 1000)}.mp4"
     trabalho = pasta(lote) / "trabalho" / f"previa_{item['id']}"
     try:
+        from . import narracao       # 1.4.1: lote com narração por cima tem render próprio
+        if narracao.ativa(lote):
+            return narracao.previa(lote, item, cfg, saida, trabalho, limite or 60.0)
         from . import musica_yt      # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
         cfg_m = musica_yt.cfg_do_corte(cfg, item, ler(lote, "plano.json"))
         rend.renderizar_corte(alvo, videos, trs, cfg_m, trabalho, saida, previa=True)
@@ -1042,7 +1045,12 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             "legendas": bool(cfg.get("legendas_edicao", True)), "tirar_pausas": bool(cfg.get("tirar_pausas", True)),
             "desfocar": bool(cfg.get("desfocar_padrao")), "titulo_gancho": "", "aprovado": True,
             "qualidade": op.get("qualidade", "1080p")}
+    from . import narracao      # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
+    item = narracao.preparar_edicao(lote, dados, videos, cfg, item, status=lambda e, p, m: status(lote, e, p, m),
+                                    log=lambda m: log(lote, m))
     _completar(item, {v["id"]: v["caminho"] for v in videos}, {v["id"]: v["transcricao"] for v in videos}, cfg)
+    if item.get("narracao"):    # narração: a duração é a da linha do tempo da narração (nada de tirar pausas)
+        item["duracao_estimada"] = item.get("duracao_narracao") or item["duracao_estimada"]
     item["alerta_longo"] = False
     plano_ed = {"modo": "edicao", "edicao": item}
     if cfg.get("pedido"):                  # 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude
@@ -1281,8 +1289,12 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                    f"Vídeo {i + 1} de {len(itens)}: {msg}")
         try:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
-            dur = rend.renderizar_corte(c, videos, trs, musica_yt.cfg_do_corte(cfg, c, plano),
-                                        pasta(lote) / "trabalho" / c["id"], saida, prog)
+            from . import narracao   # 1.4.1: narração por cima (render próprio, memória baixa)
+            if edicao and narracao.ativa(lote):
+                dur = narracao.renderizar(lote, c, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
+            else:
+                dur = rend.renderizar_corte(c, videos, trs, musica_yt.cfg_do_corte(cfg, c, plano),
+                                            pasta(lote) / "trabalho" / c["id"], saida, prog)
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             falhas.append((c["id"], motivo))

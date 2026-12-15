@@ -48,6 +48,7 @@ from .memes_api import router as _memes_router; app.include_router(_memes_router
 from .editor_api import router as _editor_router; app.include_router(_editor_router)  # noqa: E402,E702  editor do corte (1.6)
 from .dia_a_dia_api import router as _dia_router; app.include_router(_dia_router)  # noqa: E402,E702  rotas da 1.4.1
 from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
+from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
@@ -1859,6 +1860,8 @@ def preparar_inicio():
         from . import memes
         memes.limpar_sobras()
         transcrever.limpar_travas()
+        from . import efeitos_prontos
+        efeitos_prontos.limpar_sobras()
     except Exception:
         pass
     for t, alvo in ((60, _limpeza_periodica), (20, _atualizar_baixador_diario)):

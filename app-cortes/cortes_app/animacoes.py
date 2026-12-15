@@ -229,15 +229,15 @@ def _curte_segue(t0, dur, W, H, k, p) -> list:
     c1 = (x0 + w1 / 2, cy)
     c2 = (x0 + w1 + gap + w2 / 2, cy)
     d = 0.15
-    c0, c1 = int(0.85 * cor_w), int(1.05 * cor_w)      # coração (desenho de 100 px) com ~0,85 da fonte; pulsa
+    h0, h1 = int(0.85 * cor_w), int(1.05 * cor_w)      # coração (desenho de 100 px) com ~0,85 da fonte; pulsa
     ev = [
         _ev(t0, t1, 22, f"\\an5\\pos({c1[0]:.0f},{c1[1]:.0f})\\c{_cor(BRANCO)}\\bord0\\shad{4 * k:.1f}\\4a&H90&{pop}"
                         f"\\fad(120,180)\\p1", legendas._ret_arredondado(0, 0, w1, bh, raio)),
         _ev(t0, t1, 23, f"\\an4\\pos({x0 + 0.55 * fs + cor_w + 0.2 * fs:.0f},{cy:.0f})\\fs{fs}\\c{_cor('#111111')}"
                         f"\\bord0\\shad0{pop}\\fad(120,180)", "CURTE"),
         _ev(t0, t1, 24, f"\\an5\\pos({x0 + 0.55 * fs + cor_w / 2:.0f},{cy:.0f})\\c{_cor(VERMELHO)}\\bord0\\shad0"
-                        f"\\fscx{c0}\\fscy{c0}\\t(500,650,\\fscx{c1}\\fscy{c1})\\t(650,800,\\fscx{c0}\\fscy{c0})"
-                        f"\\t(1300,1450,\\fscx{c1}\\fscy{c1})\\t(1450,1600,\\fscx{c0}\\fscy{c0})"
+                        f"\\fscx{h0}\\fscy{h0}\\t(500,650,\\fscx{h1}\\fscy{h1})\\t(650,800,\\fscx{h0}\\fscy{h0})"
+                        f"\\t(1300,1450,\\fscx{h1}\\fscy{h1})\\t(1450,1600,\\fscx{h0}\\fscy{h0})"
                         f"\\fad(120,180)\\p1", CORACAO),
         _ev(t0 + d, t1, 22, f"\\an5\\pos({c2[0]:.0f},{c2[1]:.0f})\\c{_cor(VERMELHO)}\\bord0\\shad{4 * k:.1f}\\4a&H90&"
                             f"{pop}\\fad(120,180)\\p1", legendas._ret_arredondado(0, 0, w2, bh, raio)),

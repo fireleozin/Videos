@@ -18,7 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import quote, unquote
+from urllib.parse import quote
 
 PORTA = int(os.environ.get("CORTES_PORTA_CELULAR", "8767"))
 SEM_SINAL_S = 45
@@ -237,10 +237,10 @@ def qr_svg(texto: str) -> str | None:
     except ImportError:
         return None
     import io
-    buf = io.StringIO()
+    buf = io.BytesIO()
     segno.make(texto, error="m").save(buf, kind="svg", scale=8, border=2, dark="#111111", light="#ffffff",
                                       xmldecl=False, svgns=True)
-    return buf.getvalue()
+    return buf.getvalue().decode("utf-8")
 
 
 def abrir(arquivo: str, nome: str) -> dict:
@@ -285,6 +285,3 @@ def fechar(token: str) -> None:
 def ativo() -> bool:
     return _srv.get("servidor") is not None
 
-
-def nome_seguro(texto: str) -> str:
-    return unquote(texto)

@@ -381,6 +381,64 @@ def _lis_ponderada(pares: list) -> list:
     return cadeia[::-1]
 
 
+def _cadeia_coerente(pares: list, tv: list, tn: list, escala: float, montado: bool) -> list:
+    """Como a _lis_ponderada, mas o atraso entre a fala do vídeo e a da narração só muda devagar: pular de
+    "7 s atrasada" para "0 s" em 10 s de vídeo custa caro (é palavra repetida casando no lugar errado).
+    Pares muito longe (mais de 90 s) se ligam sem custo (o atraso pode ter mudado no meio)."""
+    if not pares:
+        return []
+    JAN = 90.0
+    ordem = sorted(range(len(pares)), key=lambda x: (tv[pares[x][0]][0], tn[pares[x][1]][0]))
+    d = [tn[p[1]][0] * escala - tv[p[0]][0] for p in pares]
+    js = sorted({p[1] for p in pares})
+    pos = {j: k + 1 for k, j in enumerate(js)}
+    n = len(js)
+    arv = [(0.0, -1)] * (n + 1)
+
+    def melhor(k):
+        r = (0.0, -1)
+        while k > 0:
+            if arv[k][0] > r[0]:
+                r = arv[k]
+            k -= k & -k
+        return r
+
+    def por(k, v):
+        while k <= n:
+            if v[0] > arv[k][0]:
+                arv[k] = v
+            k += k & -k
+    soma, antes = [0.0] * len(pares), [-1] * len(pares)
+    longe = 0                       # ponteiro: tudo antes dele já está a mais de JAN s (entra na árvore)
+    for a, x in enumerate(ordem):
+        i, j, w = pares[x]
+        t = tv[i][0]
+        while longe < a and t - tv[pares[ordem[longe]][0]][0] > JAN:
+            y = ordem[longe]
+            por(pos[pares[y][1]], (soma[y], y))
+            longe += 1
+        best, de = melhor(pos[j] - 1)
+        for b in range(longe, a):
+            y = ordem[b]
+            iy, jy, _wy = pares[y]
+            if iy >= i or jy >= j:
+                continue
+            dv = t - tv[iy][0]
+            lim = (0.25 * dv + 1.5) if montado else (0.5 * dv + 4.0)
+            pen = max(0.0, abs(d[x] - d[y]) - lim) * 2.0
+            v = soma[y] - pen
+            if v > best:
+                best, de = v, y
+        soma[x] = max(0.0, best) + w
+        antes[x] = de if best > 0 else -1
+    x = max(range(len(pares)), key=lambda k: soma[k])
+    cadeia = []
+    while x != -1:
+        cadeia.append(x)
+        x = antes[x]
+    return cadeia[::-1]
+
+
 def ancoras_automaticas(pal_video: list, pal_narr: list, tipo: str = "montado",
                         dur_video: float = 0.0, dur_narr: float = 0.0) -> list:
     """Âncoras [{n, v, nota, fala, cena}] (n: tempo na narração, v: tempo na linha do tempo dos vídeos)."""
@@ -402,11 +460,31 @@ def ancoras_automaticas(pal_video: list, pal_narr: list, tipo: str = "montado",
         if kv not in sim_cache:
             sim_cache[kv] = [(kn, s) for kn in chaves_n if (s := _iguais(kv, kn)) > 0]
         for kn, s in sim_cache[kv]:
-            peso = s * math.log(1 + 20.0 / cont.get(kn, 1)) * (1.3 if kn.isdigit() else 1.2 if len(kn) >= 7 else 1.0)
+            # palavra rara nas duas falas vale mais (a parecida-mas-rara não ganha da igual-e-comum)
+            freq = max(cont.get(kn, 1), cont.get(kv, 1))
+            peso = s * math.log(1 + 20.0 / freq) * (1.3 if kn.isdigit() else 1.2 if len(kn) >= 7 else 1.0)
             for j in por_chave[kn]:
                 if abs(t_v - tn[j][0] * escala) <= banda:
                     pares.append((i, j, peso))
-    cadeia = [pares[x] for x in _lis_ponderada(pares)]
+    cadeia = [pares[x] for x in _cadeia_coerente(pares, tv, tn, escala if tipo != "montado" else 1.0,
+                                                 tipo == "montado")]
+    # a mesma palavra aparece várias vezes na narração ("chover ou não chover"): fica a ocorrência com o atraso
+    # mais parecido com o das vizinhas (sem quebrar a ordem)
+    por_i: dict = {}
+    for i, j, w in pares:
+        por_i.setdefault(i, []).append((j, w))
+    for k, (i, j, w) in enumerate(cadeia):
+        viz = [tn[jj][0] - tv[ii][0] for m, (ii, jj, _w) in enumerate(cadeia)
+               if m != k and abs(tv[ii][0] - tv[i][0]) <= 30]
+        if not viz:
+            continue
+        viz.sort()
+        med = viz[len(viz) // 2]
+        j_ant = cadeia[k - 1][1] if k else -1
+        j_dep = cadeia[k + 1][1] if k + 1 < len(cadeia) else len(tn)
+        opcoes = [(abs(tn[jj][0] - tv[i][0] - med), jj) for jj, ww in por_i[i] if j_ant < jj < j_dep and ww >= w - 1e-9]
+        if opcoes:
+            cadeia[k] = (i, min(opcoes)[1], w)
     pts = [{"v": tv[i][0], "n": tn[j][0], "w": w, "rv": tv[i][2], "rn": tn[j][2]} for i, j, w in cadeia]
     # tira o que destoa do atraso das vizinhas (o atraso muda devagar: até ~10 s em 4 min)
     for _ in range(2):

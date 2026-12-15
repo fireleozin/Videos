@@ -1,0 +1,135 @@
+"""1.5.0 sem FFmpeg: assinatura dos arquivos (tipo real), estrutura até o fim (dados grudados), caminhos perigosos
+de zip, a lista curada (hosts e licenças), animações em ASS, logo (tamanho/posição do guia) e tempos automáticos."""
+import json
+import struct
+
+import pytest
+
+from cortes_app import animacoes, config, efeitos_prontos as ep, extras_corte, seguranca_midia as seg
+
+
+def atomo(tipo: bytes, corpo: bytes) -> bytes:
+    return struct.pack(">I", 8 + len(corpo)) + tipo + corpo
+
+
+MP4_MINIMO = atomo(b"ftyp", b"isom\x00\x00\x02\x00isomiso2") + atomo(b"moov", b"\x00" * 40) + atomo(b"mdat", b"\x11" * 300)
+
+
+def test_assinaturas():
+    assert seg.tipo_pela_assinatura(b"MZ\x90\x00" + b"\x00" * 60) == "exe"
+    assert seg.tipo_pela_assinatura(b"\x7fELF" + b"\x00" * 20) == "elf"
+    assert seg.tipo_pela_assinatura(b"PK\x03\x04" + b"\x00" * 20) == "compactado"
+    assert seg.tipo_pela_assinatura(MP4_MINIMO[:64]) == "mp4"
+    assert seg.tipo_pela_assinatura(b"\x89PNG\r\n\x1a\n" + b"\x00" * 8) == "png"
+    assert seg.tipo_pela_assinatura(b"ID3\x04\x00\x00" + b"\x00" * 10) == "mp3"
+    assert seg.tipo_pela_assinatura(b"OggS\x00\x02" + b"\x00" * 30) == "ogg"
+    assert seg.tipo_pela_assinatura(b"RIFF\x24\x00\x00\x00WAVEfmt ") == "wav"
+    assert seg.tipo_pela_assinatura(b"\x1a\x45\xdf\xa3" + b"\x00" * 8) == "webm"
+    assert seg.tipo_pela_assinatura(b"<html><script>alert(1)</script>") == "script"
+    assert seg.tipo_pela_assinatura(b"@echo off\r\ndel *.*") == "script"
+    assert seg.tipo_pela_assinatura(b"#!/bin/sh\nrm -rf /") == "script"
+
+
+def test_mp4_com_dados_grudados_no_fim(tmp_path):
+    bom = tmp_path / "a.mp4"
+    bom.write_bytes(MP4_MINIMO)
+    assert seg.bytes_sobrando(bom, "mp4") == 0
+    ruim = tmp_path / "b.mp4"
+    ruim.write_bytes(MP4_MINIMO + b"MZ" + b"\x00" * 500)          # um "executável" grudado depois do vídeo
+    assert seg.bytes_sobrando(ruim, "mp4") == 502
+    cortado = tmp_path / "c.mp4"
+    cortado.write_bytes(MP4_MINIMO[:-50])
+    with pytest.raises(seg.Reprovado, match="cortado"):
+        seg.bytes_sobrando(cortado, "mp4")
+
+
+def test_exe_disfarcado_reprovado_antes_do_ffprobe(tmp_path):
+    exe = tmp_path / "video.mp4"
+    exe.write_bytes(b"MZ\x90\x00\x03" + b"\x00" * 4000)
+    with pytest.raises(seg.Reprovado, match="programa do Windows"):
+        seg.conferir(exe, antivirus=False)
+
+
+def test_extensoes_perigosas_e_desconhecidas(tmp_path):
+    for nome in ("x.exe", "x.bat", "x.ps1", "x.js", "x.zip", "x.lnk", "x.scr", "x.svg"):
+        p = tmp_path / nome
+        p.write_bytes(b"qualquer coisa")
+        with pytest.raises(seg.Reprovado, match="executável|script|compactado"):
+            seg.conferir(p, antivirus=False)
+    p = tmp_path / "x.docx"
+    p.write_bytes(b"x")
+    with pytest.raises(seg.Reprovado, match="não é aceito"):
+        seg.conferir(p, antivirus=False)
+
+
+def test_tamanho_fora_da_lista(tmp_path):
+    p = tmp_path / "a.mp4"
+    p.write_bytes(MP4_MINIMO)
+    with pytest.raises(seg.Reprovado, match="tamanho não bate"):
+        seg.conferir(p, tamanho_esperado=len(MP4_MINIMO) * 3, antivirus=False)
+    with pytest.raises(seg.Reprovado, match="grande demais"):
+        seg.conferir(p, limite=100, antivirus=False)
+
+
+def test_defender_fora_do_windows_pula_sem_quebrar(tmp_path, monkeypatch):
+    monkeypatch.setattr(seg, "_mpcmdrun", lambda: None)
+    r = seg.escanear_defender(tmp_path / "x.mp4")
+    assert r["rodou"] is False and r["ameaca"] is False and r["texto"]
+
+
+def test_zip_slip_nomes():
+    assert ep._seguro_no_zip("pasta/som.mp3") == "pasta/som.mp3"
+    assert ep._seguro_no_zip("./a/./b.png") == "a/b.png"
+    for ruim in ("../fora.mp4", "a/../../fora.mp4", "/etc/passwd", "C:\\Windows\\x.mp4", "C:x.mp4",
+                 "..\\..\\fora.mp4", "\\\\servidor\\x.mp4", "a/b:stream.mp4"):
+        assert ep._seguro_no_zip(ruim) is None, ruim
+
+
+def test_lista_curada_hosts_e_licencas():
+    d = json.loads((config.BASE / "efeitos_prontos" / "lista.json").read_text(encoding="utf-8"))
+    hosts = set(d["seguranca"]["hosts_permitidos"])
+    assert len(d["itens"]) == 87
+    for i in d["itens"]:
+        url, _ = ep._url_escolhida(i)
+        assert ep.conferir_url(url) in hosts
+        assert i["licenca"] in ("CC0 1.0 (domínio público)", "Mixkit Stock Video Free License")
+        assert ep.TIPO_PARA_CATEGORIA[i["tipo"]] in ep.CATEGORIAS
+
+
+def test_url_fora_da_lista_recusada(app_isolado):
+    for url in ("http://assets.mixkit.co/videos/1/1-720.mp4", "https://evil.example.com/a.mp4",
+                "https://assets.mixkit.co/videos/1/setup.exe", "https://user:x@assets.mixkit.co/a.mp4",
+                "https://assets.mixkit.co:8443/a.mp4"):
+        with pytest.raises(seg.Reprovado):
+            ep.conferir_url(url)
+
+
+def test_animacoes_geram_eventos():
+    for a in animacoes.CATALOGO:
+        ev = animacoes.eventos(a["id"], 1.0, animacoes.dur_padrao(a["id"], 8.0), 1080, 1920,
+                               {"valor": 412.5, "x_pct": 70, "y_pct": 60})
+        assert ev and all(x.startswith("Dialogue:") for x in ev), a["id"]
+    assert animacoes.eventos("contador_rs", 0, 2, 1080, 1920, {}) == []          # sem valor: não desenha
+    assert animacoes.eventos("nao_existe", 0, 2, 1080, 1920, {}) == []
+    assert animacoes._valor_rs(1008.69) == "R$ 1.008,69" and animacoes._valor_rs(340) == "R$ 340"
+    # horizontal (16:9) também
+    assert animacoes.eventos("moldura_rec", 0, 3, 1920, 1080, {})
+
+
+def test_logo_no_guia():
+    lg = extras_corte.logo_cfg({"logo": {"mostrar": True, "largura_pct": 40, "opacidade_pct": 10, "posicao": "x"}})
+    assert lg["largura_pct"] == 18 and lg["opacidade_pct"] == 70 and lg["posicao"] == "sup_dir"
+    for pos in ("sup_esq", "sup_dir"):
+        x, y, lado = extras_corte.geometria_logo(dict(lg, posicao=pos), 1080, 1920)
+        assert lado <= 0.18 * 1080 + 1e-6
+        assert 60 <= x and x + lado <= 1080 - 60 + 1e-6 and 230 <= y and y + lado <= 1440
+    assert extras_corte.logo_cfg({})["mostrar"] is False                       # desligada por padrão
+
+
+def test_tempos_automaticos_respeitam_comeco_e_fim():
+    t = extras_corte._primeiro_livre([0.5, 10.0], 2.0, 30.0, [], 3.0)
+    assert t == 10.0
+    assert extras_corte._primeiro_livre([29.0], 2.0, 30.0, [], 3.0) == 3.0       # sem candidato: o primeiro livre
+    assert extras_corte._primeiro_livre([], 2.0, 6.0, [], 3.0) is None           # não cabe
+    assert extras_corte._valor_do_popup({"texto": "R$ 1.008,69"}) == pytest.approx(1008.69)
+    assert extras_corte._valor_do_popup({"texto": "R$ 2 mil"}) == 2000

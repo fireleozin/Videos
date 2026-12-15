@@ -60,7 +60,7 @@ async function semMotor(r: Response): Promise<boolean> {
   try { return !(await r.clone().text()).trim() } catch { return false }
 }
 
-async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
+export async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
   if (MOCK) {
     const { responderMock } = await import('./mock')
     return responderMock(metodo, caminho, corpo) as Promise<T>

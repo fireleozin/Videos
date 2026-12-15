@@ -76,7 +76,9 @@ def test_efeitos_sem_mudar_a_duracao_e_transicao_entre_trechos(base):
            {"id": "lixo", "tipo": "explodir", "video": "V1", "inicio": 1.0}]
     c0, s0, d0, _ = _render(base, {"trechos": trechos}, "base_dois")
     c, s1, d1, trab = _render(base, {"trechos": trechos, "edicoes": eds}, "efeitos")
-    assert abs(d1 - d0) < 0.15                      # nada disso muda a duração
+    # nada disso muda a duração (só a transição automática que saiu devolve o tempo dela)
+    devolvido = sum(rend.TRANSICOES[t] for _, t in c0["efeitos_usados"]["transicoes"])
+    assert abs(d1 - d0 - devolvido) < 0.15, (d0, d1, devolvido)
     feitos = {e["id"] for e in c["efeitos_usados"]["edicoes"]}
     assert {"z", "c", "t", "x"} <= feitos and not ({"off", "lixo"} & feitos)
     # a transição escolhida tira a automática (chicote) daquela emenda
@@ -85,9 +87,10 @@ def test_efeitos_sem_mudar_a_duracao_e_transicao_entre_trechos(base):
     assert "loop=loop=" in filtro and "eq=brightness" in filtro
     # congelado: dois quadros dentro do congelamento são iguais (a legenda pode mudar: compara a metade de cima)
     t_c = next(e["t"] for e in c["efeitos_usados"]["edicoes"] if e["id"] == "c")
-    a = _quadro_cinza(s1, t_c + 0.2, 90, 160)[:70]
-    b = _quadro_cinza(s1, t_c + 0.6, 90, 160)[:70]
-    assert np.abs(a - b).mean() < 3.0
+    def mudanca(arq):
+        return float(np.abs(_quadro_cinza(arq, t_c + 0.2, 90, 160)[:70] - _quadro_cinza(arq, t_c + 0.6, 90, 160)[:70]).mean())
+    # (o congelado tem um zoom lento de 6%: muda um pouco, bem menos que o vídeo andando)
+    assert mudanca(s1) < 0.5 * mudanca(s0), (mudanca(s1), mudanca(s0))
 
 
 def test_desfoque_a_mao_borra_so_a_area(base):
