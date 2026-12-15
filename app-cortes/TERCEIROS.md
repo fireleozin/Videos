@@ -58,3 +58,28 @@ A legenda esconde a palavra que o Whisper transcreveu sem certeza e que não exi
 frequência dela no português com a biblioteca [wordfreq](https://github.com/rspeer/wordfreq) (Robyn Speer), instalada
 pelo `requirements.txt`. Os dados de frequência do wordfreq são CC BY-SA 4.0 (fontes: Wikipedia, legendas,
 notícias, livros, web e redes sociais, conforme a documentação dele); o app só consulta, não redistribui os dados.
+
+## Clonar voz (1.6): modelos de voz e ElevenLabs
+
+Nada disso vem com o app: cada modelo é baixado **só quando a pessoa pede** (tela Voz › Instalar), para
+`dados/voz/motor/<modelo>` (no D:), direto do Hugging Face e do PyPI. O app só oferece modelos cuja licença do
+**código e dos pesos** permite uso comercial (o canal é monetizado). Conferido nos arquivos de licença em 15/12/2026:
+
+| Modelo | Código | Pesos (modelo) | Onde |
+|---|---|---|---|
+| Chatterbox Multilingual (Resemble AI) | MIT (`resemble-ai/chatterbox` LICENSE) | MIT (card do `ResembleAI/chatterbox`) | `pip chatterbox-tts==0.1.7` + HF `ResembleAI/chatterbox` |
+| Qwen3-TTS 0.6B Base (Alibaba/Qwen) | Apache-2.0 (`QwenLM/Qwen3-TTS` LICENSE) | Apache-2.0 (card do `Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | `pip qwen-tts==0.1.1` + HF `Qwen/Qwen3-TTS-12Hz-0.6B-Base` |
+
+Dependências que vêm junto (PyTorch BSD-3, transformers Apache-2.0, librosa ISC, resemble-perth MIT etc.) ficam no
+ambiente separado do modelo. O Chatterbox grava uma **marca d'água inaudível** (Perth, da própria Resemble AI) em todo
+áudio gerado: é o jeito dele de identificar fala sintética, e o app não tira.
+
+Ficaram de FORA do app (só foram testados para comparação): XTTS-v2 (Coqui Public Model License: proíbe uso
+comercial, e a Coqui fechou, então não há como comprar a licença), F5-TTS e o ajuste PT-BR `firstpixel/F5-TTS-pt-br`
+(pesos CC-BY-NC 4.0, por causa do conjunto de dados Emilia), OmniVoice (pesos CC-BY-NC), Fish Audio/OpenAudio
+(licença de pesquisa) e OpenVoice v2 (MIT, mas não fala português: só converte o "timbre" de outra voz pronta).
+GPT-SoVITS (MIT) não fala português.
+
+**ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
+usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).
+O app não guarda nada da ElevenLabs além da chave/tokens em `dados/voz/segredos.json`.

@@ -163,6 +163,28 @@ as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precis
   diga quando entra: **Automático** (o app acha o momento: o valor falado, a troca de cena, uma risada) ou **No tempo**
   (do vídeo pronto). Depois clique em **Atualizar prévia**. O guia pede no máximo 1 efeito na tela a cada 30 s.
 
+## Clonar voz (1.6)
+Na tela **Clonar voz** (menu Acervo) o app fala um texto com a **sua** voz: para consertar uma palavra errada na
+narração, dizer de novo uma frase ou narrar um vlog sem gravar.
+1. **Sua voz:** clique em **Nova voz**, grave 10 a 30 s falando normal (botão **Gravar agora**, com um texto para ler)
+   ou envie um áudio, e marque **"Esta voz é minha ou tenho autorização por escrito da pessoa"**. Sem essa marca o app
+   não cria a voz. A gravação fica só neste PC (`dados\voz`), nunca no GitHub.
+2. **Onde gerar:**
+   - **No meu PC (grátis):** instale um modelo de voz (uns 4 a 5 GB, de 10 a 30 min para baixar, tudo no D:). Roda no
+     processador, sem internet depois de instalado. É mais lento que a ElevenLabs: conte alguns segundos de espera para
+     cada segundo de fala. Os dois modelos oferecidos podem ser usados em vídeo monetizado (licenças MIT e Apache).
+   - **ElevenLabs (pago):** entre com a sua conta (**Entrar com ElevenLabs**) e/ou cole a sua **chave de API** (no site:
+     Perfil › API Keys). Para clonar a voz **dentro do app** a ElevenLabs exige a chave e um plano pago (a partir do
+     Starter); com só o login dá para gerar fala com as vozes que já estão na conta. O app mostra os créditos antes de
+     gerar e pede confirmação acima de 1.000 letras. A chave fica só neste PC e aparece mascarada (sk_…abcd).
+3. **Gerar:** escolha a voz, escreva o texto (números por extenso soam melhor), a velocidade e o formato (M4A ou WAV) e
+   onde salvar (pasta de downloads › "Voz clonada" ou dentro de um lote). Para narrar um vlog, use o arquivo como
+   **Narração por cima** no Estúdio (botão **Usar como narração** copia o caminho).
+- **Aviso de IA:** TikTok, YouTube e Instagram pedem para marcar conteúdo feito ou alterado por IA. Quando um lote usa
+  voz clonada, o app põe o aviso na descrição sugerida; na hora de postar, ligue também a opção de IA da rede.
+- **Histórico:** tudo o que foi gerado (texto e data) fica anotado em `dados\voz\registro.jsonl`.
+- Só clone a sua voz ou a de quem autorizou por escrito. Nunca use para enganar ou se passar por outra pessoa.
+
 ## Sobre o Claude no app
 - **Assinatura (padrão):** usa o Claude Code instalado em `D:\CortesApp\ferramentas\claude`, logado na sua conta.
   - Gasta do mesmo limite de uso que você tem no chat.
