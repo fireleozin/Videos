@@ -81,6 +81,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Em Editar › Desfoque, arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização. “Borrar placas sozinho” procura placas e mostra as caixas para você conferir (vem desligado). E o lembrete: o passageiro autorizou?' },
   { icone: Camera, titulo: 'Vistas da GoPro', onde: 'revisao',
     texto: 'Na revisão, “Vistas”: escolha uma vez o recorte em pé da estrada e do interior. Nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.' },
+  { icone: Mic, titulo: 'Clonar voz', onde: '/voz',
+    texto: 'Grave 10 a 30 s da sua voz (com a sua autorização marcada) e o app fala qualquer texto com ela: para consertar uma palavra errada, repetir uma frase ou narrar um vlog. Grátis no seu PC (modelo aberto, uns 5 GB) ou pela ElevenLabs com a sua conta/chave (pago). O aviso de IA entra sozinho na descrição.' },
   // 1.4.1 — uso do dia a dia
   { icone: CalendarClock, titulo: 'Sobras e horários repetidos', onde: '/',
     texto: 'A tela Hoje avisa os vídeos que sobraram de dias anteriores e os lotes que caíram no mesmo horário, e agenda tudo no próximo dia livre com um clique. Na hora de cada post aparece a faixa “Hora de postar” com o texto pronto (e, se quiser, um aviso do Windows).' },

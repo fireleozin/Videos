@@ -168,7 +168,7 @@ export const apiVoz = {
     return enviarArquivo('/api/voz/perfis', arquivo, p, { nome, consentimento: consentimento ? 'true' : 'false' }) as
       { promessa: Promise<PerfilVoz>; cancelar: () => void }
   },
-  editarPerfil: (pid: string, d: { nome?: string; ref_texto?: string }) => chamar<PerfilVoz>('PUT', `/api/voz/perfis/${id(pid)}`, d),
+  editarPerfil: (pid: string, d: { nome?: string; ref_texto?: string; elevenlabs_voice_id?: string }) => chamar<PerfilVoz>('PUT', `/api/voz/perfis/${id(pid)}`, d),
   apagarPerfil: (pid: string) => chamar<{ ok: boolean; aviso: string | null }>('DELETE', `/api/voz/perfis/${id(pid)}`),
   criarNaEleven: (pid: string) => chamar<PerfilVoz & { via: 'chave' | 'login' }>('POST', `/api/voz/perfis/${id(pid)}/elevenlabs`),
 
@@ -185,6 +185,7 @@ export const apiVoz = {
   salvarChave: (chave: string) => chamar<EstadoEleven>('PUT', '/api/voz/elevenlabs/chave', { chave }),
   removerChave: () => chamar<EstadoEleven>('DELETE', '/api/voz/elevenlabs/chave'),
   testarChave: () => chamar<EstadoEleven & { ok: boolean; conta: ContaEleven | null }>('POST', '/api/voz/elevenlabs/testar'),
+  vozesDaConta: () => chamar<{ voice_id: string; nome: string; tipo: string | null }[]>('GET', '/api/voz/elevenlabs/vozes'),
   saldo: () => chamar<ContaEleven>('GET', '/api/voz/elevenlabs/saldo'),
   entrar: () => chamar<{ url: string }>('POST', '/api/voz/elevenlabs/entrar'),
   sair: () => chamar<EstadoEleven>('POST', '/api/voz/elevenlabs/sair'),

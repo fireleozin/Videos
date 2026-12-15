@@ -440,6 +440,11 @@ def editar_perfil(pid: str, d: dict) -> dict:
         if "ref_texto" in d:
             p["ref_texto"] = str(d["ref_texto"] or "").strip()[:2000]
             p["transcrevendo"] = False
+        if "elevenlabs_voice_id" in d:      # voz criada no site da ElevenLabs e escolhida na lista da conta
+            vid = str(d["elevenlabs_voice_id"] or "").strip()
+            if vid and not re.fullmatch(r"[A-Za-z0-9]{6,64}", vid):
+                raise ErroVoz("Voz da ElevenLabs inválida.")
+            p["elevenlabs_voice_id"] = vid or None
         _gravar_perfil(p)
     return _publico(p)
 

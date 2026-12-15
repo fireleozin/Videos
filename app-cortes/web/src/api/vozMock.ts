@@ -131,6 +131,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     if (i < 0) throw new ErroApi(404, 'Perfil de voz não encontrado.')
     if (metodo === 'DELETE') { perfis.splice(i, 1); registro.unshift({ em: 'agora', acao: 'perfil_apagado' }); return { ok: true, aviso: null } }
     Object.assign(perfis[i], c)
+    if ('elevenlabs_voice_id' in c) perfis[i].elevenlabs = !!c.elevenlabs_voice_id
     return { ...perfis[i] }
   }
   if (rota === '/api/voz/estimar') {
@@ -180,6 +181,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     eleven.chave_ok = true
     return { ...eleven, ok: true, conta: { plano: 'starter', usados: 4210, limite: 30000, restantes: 25790, renova_em: AGORA + 86400 * 12, pode_clonar: true } }
   }
+  if (rota === '/api/voz/elevenlabs/vozes') return [{ voice_id: 'Abc123Danilo', nome: 'Danilo (criada no site)', tipo: 'cloned' }, { voice_id: 'Xyz789Pronta', nome: 'Rafael', tipo: 'premade' }]
   if (rota === '/api/voz/elevenlabs/saldo') return { plano: 'starter', usados: 4210, limite: 30000, restantes: 25790, renova_em: AGORA + 86400 * 12, pode_clonar: true }
   if (rota === '/api/voz/elevenlabs/entrar') {
     setTimeout(() => { eleven = { ...eleven, logado: true, login_desde: Date.now() / 1000, mcp_clona: false } }, 1500)
