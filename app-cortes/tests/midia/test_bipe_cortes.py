@@ -37,7 +37,8 @@ def test_corte_com_palavrao_bipado_e_legenda_mascarada(app_isolado, video_sintet
              "trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}]}
         heuristica._ocultar(c, {"V1": {"id": "V1", "caminho": str(v), "transcricao": tr}}, dict(cfg, bipe_palavrao=bip))
         saida = tmp_path / f"{nome}.mp4"
-        rend.renderizar_corte(c, {"V1": str(v)}, {"V1": tr}, cfg, tmp_path / f"trab_{nome}", saida, previa=True)
+        rend.renderizar_corte(c, {"V1": str(v)}, {"V1": tr}, dict(cfg, bipe_palavrao=bip), tmp_path / f"trab_{nome}",
+                              saida, previa=True)
         saidas[nome] = saida
         if bip:
             assert any(x["motivo"] == "palavrao" for x in c["ocultar"])
