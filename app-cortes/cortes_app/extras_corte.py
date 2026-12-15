@@ -152,14 +152,25 @@ def _modo_render(item: dict) -> str:
 CANDIDATOS_ALTO = (0.27, 0.33, 0.39, 0.45, 0.51, 0.56)       # centro (fração da altura), do preferido ao último
 
 
-class Lugares:
-    """Escolhe a altura de uma animação/elemento fora do rosto (testa até a boca), da faixa da legenda, da área
-    proibida (botões das redes) e do gancho enquanto ele está na tela. Sem lugar livre durante o gancho, espera ele
-    sair; sem lugar nenhum, fica onde cobre menos o rosto."""
+ESPERA_MAX = 3.0                     # sem lugar/janela livre: espera até 3 s (além do gancho); depois, fica de fora
+PASSO_ESPERA = 0.25
+DUR_POPUP_ITEM = 1.8                 # quanto um pop-up ocupa a tela (o card, o mais longo)
+MAX_ITENS_TELA = 2                   # guia: no máximo 2 coisas na tela além da legenda
 
-    def __init__(self, ap: dict, W: int, H: int, rostos_tempo: list, gancho_ate: float):
+
+class Lugares:
+    """Onde e quando uma animação/elemento entra sem brigar com o resto:
+    - fora do rosto (testa até a boca) durante TODO o tempo dela, em todos os planos (as amostras de rosto do vídeo
+      final, inclusive quando o plano troca para um close no meio);
+    - fora da faixa da legenda, da área proibida (botões das redes) e do gancho enquanto ele está na tela;
+    - orçamento de densidade: no máximo 2 itens na tela além da legenda (gancho, REC, animação, pop-up, selo).
+    Sem lugar/janela livre, espera a próxima janela (até 3 s depois do pedido, ou do fim do gancho); senão fica de
+    fora com aviso (como o meme). Registra cada item colocado para os seguintes respeitarem."""
+
+    def __init__(self, ap: dict, W: int, H: int, rostos_tempo: list, gancho_ate: float, total: float,
+                 popups: list | None = None):
         from . import legendas
-        self.W, self.H, self.rostos, self.gancho_ate = W, H, rostos_tempo or [], gancho_ate
+        self.W, self.H, self.rostos, self.gancho_ate, self.total = W, H, rostos_tempo or [], gancho_ate, total
         self.zonas_rosto = legendas.zonas_rosto
         vertical = H > W
         self.y_min, self.y_max = (230 * H / 1920, 1440 * H / 1920) if vertical else (0.08 * H, 0.92 * H)
@@ -167,54 +178,95 @@ class Lugares:
         self.legenda = ((leg - 8) / 100 * H, (leg + 5) / 100 * H)
         tit = float((ap.get("titulo") or {}).get("pos_y_pct") or 19)
         self.gancho = ((tit - 8.5) / 100 * H, (tit + 8.5) / 100 * H)
+        self.itens = [(0.0, gancho_ate)] if gancho_ate > 0 else []
+        self.itens += [(float(p["t"]), float(p["t"]) + DUR_POPUP_ITEM) for p in popups or [] if "t" in p]
+
+    def registrar(self, a: float, b: float) -> None:
+        self.itens.append((a, b))
+
+    def lotacao(self, a: float, b: float) -> int:
+        """Quantos itens estão na tela ao mesmo tempo (no pior instante) entre a e b."""
+        marcos = sorted({a} | {x for x, y in self.itens if a <= x < b})
+        return max((sum(1 for x, y in self.itens if x <= m < y) for m in marcos), default=0)
 
     def _rosto(self, t0: float, t1: float, x0: float, x1: float, y0: float, y1: float) -> float:
         area = 0.0
         for t, rs in self.rostos:
-            if t0 - 0.2 <= t <= t1 + 0.2:
+            if t0 - 0.3 <= t <= t1 + 0.3:            # o tempo TODO da animação (e um pouco antes/depois)
                 for zx0, zx1, zy0, zy1 in self.zonas_rosto(rs, self.W, self.H):
                     area += max(0.0, min(x1, zx1) - max(x0, zx0)) * max(0.0, min(y1, zy1) - max(y0, zy0))
         return area
 
-    def escolher(self, t: float, dur: float, larg: float, acima: float, abaixo: float, preferido: str,
-                 total: float) -> tuple:
-        """(t, y_centro em px de W x H, livre?)."""
+    def _y_livre(self, t: float, dur: float, larg: float, acima: float, abaixo: float, preferido: str):
         cands = list(CANDIDATOS_ALTO if preferido != "baixo" else reversed(CANDIDATOS_ALTO))
         x0, x1 = (self.W - larg) / 2, (self.W + larg) / 2
+        for f in cands:
+            y = f * self.H
+            a, b = y - acima, y + abaixo
+            if a < self.y_min or b > self.y_max or (a < self.legenda[1] and b > self.legenda[0]):
+                continue
+            if t < self.gancho_ate and a < self.gancho[1] and b > self.gancho[0]:
+                continue
+            if self._rosto(t, t + dur, x0, x1, a, b) <= 0:
+                return y
+        return None
 
-        def tentar(t_):
-            melhor = None
-            for f in cands:
-                y = f * self.H
-                a, b = y - acima, y + abaixo
-                if a < self.y_min or b > self.y_max:
-                    continue
-                if a < self.legenda[1] and b > self.legenda[0]:
-                    continue
-                if t_ < self.gancho_ate and a < self.gancho[1] and b > self.gancho[0]:
-                    continue
-                cobre = self._rosto(t_, t_ + dur, x0, x1, a, b)
-                if cobre <= 0:
-                    return y, True
-                if melhor is None or cobre < melhor[1]:
-                    melhor = (y, cobre)
-            return (melhor[0], False) if melhor else (None, False)
+    def colocar(self, t: float, dur: float, caixa: tuple | None = None, preferido: str = "alto",
+                esperar_gancho: bool = False):
+        """(t, y|None) onde entra, ou None (fica de fora). caixa = (largura, acima, abaixo) para escolher a altura;
+        sem caixa (seta, círculo) só o tempo muda. esperar_gancho: não entra enquanto o gancho está na tela."""
+        limite = max(t, self.gancho_ate if (esperar_gancho or caixa) else t) + ESPERA_MAX
+        tt = t
+        while tt <= limite + 1e-6 and tt + dur <= self.total - 0.3:      # inteira (nada de cortar no fim)
+            d = dur
+            if not (esperar_gancho and tt < self.gancho_ate) and self.lotacao(tt, tt + d) < MAX_ITENS_TELA:
+                y = self._y_livre(tt, d, *caixa, preferido) if caixa else None
+                if not caixa or y is not None:
+                    self.registrar(tt, tt + d)
+                    return round(tt, 3), y
+            tt += PASSO_ESPERA
+        return None
 
-        y, livre = tentar(t)
-        if not livre and t < self.gancho_ate and self.gancho_ate + dur <= total - 0.3:
-            y2, livre2 = tentar(self.gancho_ate)          # espera o gancho sair
-            if livre2 or y is None:
-                return self.gancho_ate, y2, livre2
-        if y is None:                                       # nada fora do gancho: espera ele sair
-            t = max(t, self.gancho_ate)
-            y = CANDIDATOS_ALTO[0 if preferido != "baixo" else -1] * self.H
-        return t, y, livre
+
+# contexto do render em andamento (a thread que renderiza o corte): o editor da 1.6 usa o mesmo lugar livre
+import threading as _threading  # noqa: E402
+_CTX = _threading.local()
+
+
+def ajustar_animacao_editor(e: dict, t0: float, t1: float):
+    """Para as animações feitas no editor (edicoes "pronto" de origem "animacao"): a mesma regra do lugar livre,
+    do gancho e da densidade. Devolve (t0, t1, e com "_params_anim") ou None (fica de fora; aviso no relatório)."""
+    lug = getattr(_CTX, "lugares", None)
+    eid = str(e.get("efeito") or "")
+    if lug is None or eid not in animacoes.POR_ID:
+        return t0, t1, e
+    dur = t1 - t0
+    extra = {}
+    if eid == "moldura_rec":
+        lug.registrar(t0, t1)
+        if t0 < lug.gancho_ate:
+            extra["texto_desde"] = round(lug.gancho_ate - t0, 3)        # o .mov da animação começa em 0
+        return t0, t1, dict(e, _params_anim=extra)
+    params = {"valor": e.get("valor")} if e.get("valor") is not None else {}
+    cx = animacoes.caixa(eid, lug.W, lug.H, params)
+    r = lug.colocar(t0, dur, cx, "baixo" if eid == "curte_segue" else "alto", esperar_gancho=not cx)
+    if r is None:
+        avisos = getattr(_CTX, "avisos", None)
+        if avisos is not None:
+            avisos.append(f"{animacoes.POR_ID[eid]['nome']} (editor): sem lugar livre do rosto e do gancho perto desse "
+                          "momento; ficou de fora.")
+        return None
+    t_novo, y = r
+    if y is not None:
+        extra["y"] = round(y)
+    return t_novo, min(t_novo + dur, lug.total), dict(e, _params_anim=extra)
 
 
 def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, ow: int, oh: int, fps: int,
             pasta: Path, info_trechos: list, popups: list, reacoes: list, tit_ate: float,
             entradas: list, filtros: list, atual: str, n_ent: int, previa: bool = False) -> Resultado:
     """Põe os extras do corte e a logo no grafo (entradas/filtros são alterados aqui). Ver o topo do arquivo."""
+    _CTX.lugares, _CTX.avisos = None, None
     from . import efeitos_prontos
     res = Resultado(atual=atual, n_ent=n_ent, popups=list(popups))
     pedidos = [] if corte.get("_sem_prontos") else \
@@ -232,7 +284,10 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
         rostos_tempo = _rostos_no_tempo(info_trechos, ow, oh)
     except Exception:  # noqa: BLE001  (sem amostras de rosto: só legenda, gancho e área proibida contam)
         rostos_tempo = []
-    lugares = Lugares(ap, W, H, rostos_tempo, gancho_ate)
+    lugares = Lugares(ap, W, H, rostos_tempo, gancho_ate, total, popups)
+    _CTX.lugares, _CTX.avisos = lugares, res.avisos
+    # a moldura REC ocupa a tela toda: entra primeiro na conta da densidade
+    pedidos = sorted(pedidos, key=lambda x: 0 if x.get("tipo") == "animacao" and x.get("id") == "moldura_rec" else 1)
 
     # ---------- decidir tempo, duração e o arquivo de cada extra ----------
     for k, x in enumerate(pedidos):
@@ -286,24 +341,33 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                 if dur < 0.5:
                     res.avisos.append(f"{nome}: não coube no fim do corte.")
                     continue
-                # nada de animação por baixo do gancho: o REC esconde o texto até ele sair; seta e círculo esperam;
-                # contador, "curte e segue" e sininho vão para um lugar livre (fora do rosto e da legenda) ou esperam
+                # nada de animação por baixo do gancho nem em cima do rosto, e no máximo 2 itens na tela: o REC
+                # esconde o texto até o gancho sair; seta e círculo esperam; contador, "curte e segue" e sininho vão
+                # para um lugar livre durante TODO o tempo deles, ou esperam (até 3 s), ou ficam de fora
                 if eid == "moldura_rec":
+                    lugares.registrar(t, t + dur)
                     if t < gancho_ate:
                         params["texto_desde"] = gancho_ate
-                elif eid in ("seta", "circulo"):
-                    if t < gancho_ate and gancho_ate + 0.8 <= total - 0.3:
-                        dur = min(dur, total - gancho_ate)
-                        t = gancho_ate
                 else:
+                    if eid == "contador_rs" and params.get("valor"):
+                        # o pop-up que ele substitui não conta na densidade
+                        lugares.itens = [i for i in lugares.itens
+                                         if not any(abs(i[0] - p["t"]) < 1e-6 for p in popups if p not in res.popups)]
                     cx = animacoes.caixa(eid, W, H, params)
-                    if cx:
-                        t, y, livre = lugares.escolher(t, dur, cx[0], cx[1], cx[2], params.get("lugar") or
-                                                       ("baixo" if eid == "curte_segue" else "alto"), total)
-                        dur = min(dur, total - t)
+                    r = lugares.colocar(t, dur, cx, params.get("lugar") or ("baixo" if eid == "curte_segue" else "alto"),
+                                        esperar_gancho=not cx)
+                    if r is None and manual is None and eid in ("curte_segue", "sininho"):
+                        # automático perto do fim sem lugar livre: tenta uma janela livre um pouco antes
+                        r = lugares.colocar(max(ini_min, total - FIM_LIVRE - dur - 6.0), dur, cx,
+                                            params.get("lugar") or ("baixo" if eid == "curte_segue" else "alto"))
+                    if r is None:
+                        res.avisos.append(f"{nome}: sem lugar livre do rosto, do gancho e dos outros elementos perto "
+                                          "desse momento; ficou de fora.")
+                        continue
+                    t, y = r
+                    dur = min(dur, total - t)
+                    if y is not None:
                         params["y"] = round(y)
-                        if not livre:
-                            res.avisos.append(f"{nome}: sem lugar totalmente livre do rosto neste trecho.")
                 if dur < 0.5:
                     res.avisos.append(f"{nome}: não coube depois do gancho.")
                     continue
@@ -429,7 +493,14 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
             lh = int(oh * 0.26) // 2 * 2
             borda = "" if modo == "alfa" else (f",pad=iw+{max(int(ow * 0.011), 2) * 2}:ih+{max(int(ow * 0.011), 2) * 2}:"
                                                 f"{max(int(ow * 0.011), 2)}:{max(int(ow * 0.011), 2)}:color=white")
-            t2, y_h, _ = lugares.escolher(a["t"], a["dur"], 0.46 * W, 0.13 * H, 0.13 * H, a["lugar"], total)
+            r_ = lugares.colocar(a["t"], a["dur"], (0.46 * W, 0.13 * H, 0.13 * H), a["lugar"])
+            if r_ is None:
+                res.avisos.append(f"“{a['item']['nome']}”: sem lugar livre do rosto perto desse momento; ficou de fora.")
+                res.usados = [u for u in res.usados if not (u.get("tipo") == "efeito" and u.get("id") == a["item"]["id"]
+                                                            and u.get("t") == round(a["t"], 2))]
+                filtros.append(f"[{n}:v]nullsink")
+                continue
+            t2, y_h = r_
             if t2 != a["t"]:                     # esperou o gancho sair
                 a["dur"] = max(min(a["dur"], total - t2), 0.3)
                 a["t"] = t2

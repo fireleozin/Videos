@@ -289,6 +289,7 @@ def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float, fps: int = 
                 return None
             destino = pasta / f"anim_{e['id']}.mov"
             extra = {"valor": e["valor"]} if e.get("valor") is not None else {}
+            extra.update(e.get("_params_anim") or {})      # lugar livre / texto do REC (extras_corte)
             try:
                 c = fn(e["efeito"], destino, largura=ow, altura=oh, duracao=dur, fps=fps, **extra)
             except TypeError:
@@ -653,6 +654,13 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
             elif e["tipo"] == "pronto":
                 if sem_prontos:
                     continue
+                if e.get("origem") == "animacao":         # 1.5: fora do rosto/gancho e densidade (extras_corte)
+                    from .extras_corte import ajustar_animacao_editor
+                    aj = ajustar_animacao_editor(e, t0, t1)
+                    if aj is None:
+                        continue
+                    t0, t1, e = aj
+                    d = t1 - t0
                 info = _info_pronto(e, pasta, ow, oh, d, fps)
                 if not info or info["tipo"] == "som":
                     continue          # som: entra depois, na mistura (pos_processar)

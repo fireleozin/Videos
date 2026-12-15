@@ -2815,7 +2815,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     # ---------- efeitos prontos, animações do app e logo (1.5.0, extras_corte.py) ----------
     _extras = None
-    if (corte.get("extras") and not corte.get("_sem_prontos")) or (ap.get("logo") or {}).get("mostrar"):
+    if True:    # sempre: além dos extras e da logo, prepara o lugar livre das animações do editor (1.6)
         try:
             from . import extras_corte
             _extras = extras_corte.aplicar(corte, ap, cfg, total=total, W=W, H=H, ow=ow, oh=oh, fps=fps,

@@ -145,23 +145,71 @@ def _caixa_y(eid, y, params=None):
 
 
 def test_curte_e_segue_desvia_do_rosto_e_da_legenda():
+    from cortes_app import legendas
     # rosto grande no meio (olhos ~0,45H, boca ~0,58H): a faixa testa-boca cobre ~0,37-0,63 da altura
     rostos = [(t / 5, [(0.5, 0.5, 0.12)]) for t in range(0, 100)]
-    lug = extras_corte.Lugares(AP, 1080, 1920, rostos, gancho_ate=4.0)
-    t, y, livre = lug.escolher(16.4, 3.0, *animacoes.caixa("curte_segue", 1080, 1920), "baixo", 21.0)
+    lug = extras_corte.Lugares(AP, 1080, 1920, rostos, gancho_ate=4.0, total=21.0)
+    t, y = lug.colocar(16.4, 2.5, animacoes.caixa("curte_segue", 1080, 1920), "baixo")
     a, b, w = _caixa_y("curte_segue", y)
-    from cortes_app import legendas
     zonas = legendas.zonas_rosto(rostos[0][1], 1080, 1920)
-    assert livre and all(b <= z[2] or a >= z[3] for z in zonas), (y, zonas)
+    assert all(b <= z[2] or a >= z[3] for z in zonas), (y, zonas)
     assert b <= lug.legenda[0] or a >= lug.legenda[1]
     assert w >= 1.35 * 7.6 * 64 * 0.99                          # ~1,4x maior que o selo antigo
 
 
+def test_troca_para_close_no_meio_da_animacao():
+    """Plano aberto (rosto pequeno no alto) até 5,5 s; depois um close que ocupa quase a tela toda até o fim:
+    a animação pedida em 4,5 s nunca fica em cima do rosto (espera ou fica de fora)."""
+    from cortes_app import legendas
+    rostos = [(t / 5, [(0.5, 0.30, 0.05)] if t / 5 < 5.5 else [(0.5, 0.5, 0.30)]) for t in range(0, 60)]
+    lug = extras_corte.Lugares(AP, 1080, 1920, rostos, gancho_ate=3.0, total=12.0)
+    r = lug.colocar(4.5, 3.0, animacoes.caixa("curte_segue", 1080, 1920), "baixo")
+    if r is not None:
+        t, y = r
+        a, b, _ = _caixa_y("curte_segue", y)
+        for tt, rs in rostos:
+            if t - 0.3 <= tt <= t + 3.3:
+                assert all(b <= z[2] or a >= z[3] for z in legendas.zonas_rosto(rs, 1080, 1920)), (t, y, tt)
+    # close do começo ao fim: fica de fora
+    lug2 = extras_corte.Lugares(AP, 1080, 1920, [(t / 5, [(0.5, 0.5, 0.30)]) for t in range(0, 60)], 3.0, 12.0)
+    assert lug2.colocar(4.5, 3.0, animacoes.caixa("curte_segue", 1080, 1920), "baixo") is None
+
+
+def test_densidade_no_maximo_2_itens_alem_da_legenda():
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=4.2, total=30.0, popups=[{"t": 6.0}])
+    lug.registrar(0.0, 30.0)                                    # moldura REC no vídeo todo
+    caixa = animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340})
+    # pedido em 1 s: o gancho e o REC já são 2; depois, o pop-up de 6 s a 7,8 s; não há janela até 7,2 s: fica de fora
+    assert lug.colocar(1.0, 2.4, caixa, "alto") is None
+    t, y = lug.colocar(3.0, 1.5, caixa, "alto")                 # cabe entre o fim do gancho e o pop-up
+    assert 4.2 <= t and t + 1.5 <= 6.0 + 1e-6, t
+    assert max(lug.lotacao(x, x + 0.01) for x in [i / 10 for i in range(300)]) <= 2
+    # tudo ocupado por mais de 3 s: fica de fora
+    lug2 = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=0.0, total=30.0)
+    lug2.registrar(0, 30)
+    lug2.registrar(0, 30)
+    assert lug2.colocar(5.0, 2.0, None) is None
+
+
 def test_contador_nao_fica_sob_o_gancho():
-    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=4.5)
-    t, y, livre = lug.escolher(2.0, 2.4, *animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340}), "alto", 30.0)
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=4.5, total=30.0)
+    t, y = lug.colocar(2.0, 2.4, animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340}), "alto")
     a, b, _ = _caixa_y("contador_rs", y, {"valor": 340})
-    assert livre and (t >= 4.5 or a >= lug.gancho[1] or b <= lug.gancho[0]), (t, a, b, lug.gancho)
+    assert t >= 4.5 or a >= lug.gancho[1] or b <= lug.gancho[0], (t, a, b, lug.gancho)
+
+
+def test_animacao_do_editor_espera_o_gancho():
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=3.0, total=12.0)
+    extras_corte._CTX.lugares, extras_corte._CTX.avisos = lug, []
+    try:
+        t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "moldura_rec", "id": "r"}, 0.0, 11.5)
+        assert e["_params_anim"]["texto_desde"] == 3.0
+        t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "contador_rs", "id": "c", "valor": 340}, 0.7, 3.1)
+        assert t0 >= 3.0 and "y" in e["_params_anim"]            # REC + gancho já são 2: espera o gancho sair
+        t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "seta", "id": "s"}, 1.0, 3.0)
+        assert t0 >= 3.0
+    finally:
+        extras_corte._CTX.lugares = None
 
 
 def test_rec_esconde_texto_durante_o_gancho():

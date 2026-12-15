@@ -243,7 +243,12 @@ def test_render_com_efeitos_animacoes_e_logo(app_isolado, video_sintetico, trans
     dur = rend.renderizar_corte(corte, {"V1": v}, {"V1": tr}, cfg, tmp_path / "trab", saida, previa=True)
     assert saida.is_file() and dur > 8
     usados = corte["efeitos_usados"]["prontos"]
-    assert {u["uid"] for u in usados} == {"a", "b", "c", "d", "e", "f"}, usados
+    uids = {u["uid"] for u in usados}
+    avisos = corte["relatorio_render"]["avisos"]
+    assert {"a", "b", "d", "e"} <= uids, usados
+    # densidade (no máximo 2 itens além da legenda): o que não coube espera ou fica de fora, sempre com aviso
+    for uid, nome in (("c", "seta"), ("f", "Seta")):
+        assert uid in uids or any(nome in a for a in avisos), (uid, avisos)
     assert corte["efeitos_usados"]["logo"] is True
     assert any("não está pronto" in a for a in corte["relatorio_render"]["avisos"])
     # a logo aparece no canto de cima à esquerda depois do gancho (cor amarela)

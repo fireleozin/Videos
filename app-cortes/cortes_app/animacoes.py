@@ -481,7 +481,8 @@ def gerar(anim_id: str, destino: str | Path, largura: int = 1080, altura: int = 
     sem valor)."""
     if anim_id not in POR_ID:
         return None
-    p = {k_: v for k_, v in params.items() if k_ in ("valor", "x_pct", "y_pct", "lugar") and v is not None}
+    p = {k_: v for k_, v in params.items() if k_ in ("valor", "x_pct", "y_pct", "lugar", "y", "texto_desde")
+         and v is not None}
     if anim_id == "contador_rs" and not p.get("valor"):
         return None
     W, H = (1080, 1920) if altura >= largura else (1920, 1080)

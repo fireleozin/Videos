@@ -302,46 +302,9 @@ def expandir(x: float, y: float, w: float, h: float) -> tuple:
 
 def trilhas(dets: list, fps: float, passo_q: int = PASSO_QUADROS, segura_q: int = SEGURA_QUADROS,
             max_seguidas: int = 4) -> list:
-    """Detecções [{t, x, y, w, h, nota}] (frações, sem folga) -> caixas com tempo, no formato do placas.trilhas:
-    [{inicio, fim, x, y, w, h, nota, n, t, fonte: "ia"}]. Cada caixa segura ±segura_q quadros; detecções seguidas no
-    mesmo lugar viram uma caixa só, mas em grupos de até `max_seguidas` (a placa de um carro andando não vira uma
-    faixa larga borrando a rua)."""
-    segura = segura_q / max(fps, 1.0)
-    passo = passo_q / max(fps, 1.0)
-
-    def juntar(lista, limite):
-        gs = []
-        for d in sorted(lista, key=lambda d: d["t"]):
-            cx = (d["x"], d["y"], d["w"], d["h"])
-            for g in gs:
-                if (limite is None or len(g["d"]) < limite) and d["t"] - g["d"][-1]["t"] <= passo * 2.5 + 1e-6 \
-                        and _iou(cx, tuple(g["d"][-1][k] for k in "xywh")) >= 0.1:
-                    g["d"].append(d)
-                    break
-            else:
-                gs.append({"d": [d]})
-        return gs
-    # 1) a placa inteira (todas as detecções seguidas): solta e sem certeza = falso (volante, cinto, bochecha)
-    validas, tamanho = [], {}
-    for g in juntar(dets, None):
-        if len(g["d"]) >= 2 or max(x["nota"] for x in g["d"]) >= NOTA_FORTE:
-            for d in g["d"]:
-                validas.append(d)
-                tamanho[id(d)] = len(g["d"])
-    # 2) em grupos de até max_seguidas (a caixa acompanha a placa andando)
-    grupos = juntar(validas, max_seguidas)
-    out = []
-    for g in grupos:
-        ds = g["d"]
-        caixas = [expandir(d["x"], d["y"], d["w"], d["h"]) for d in ds]
-        x0 = min(c[0] for c in caixas)
-        y0 = min(c[1] for c in caixas)
-        x1 = max(c[0] + c[2] for c in caixas)
-        y1 = max(c[1] + c[3] for c in caixas)
-        melhor = max(ds, key=lambda d: d["nota"])
-        out.append({"inicio": round(max(ds[0]["t"] - segura, 0.0), 3), "fim": round(ds[-1]["t"] + segura, 3),
-                    # n da placa toda (não só do grupo): o estender_pontas não estica detecção solta
-                    "x": round(x0, 4), "y": round(y0, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4),
-                    "nota": round(float(np.mean([d["nota"] for d in ds])), 3), "n": len(ds), "n_placa": tamanho.get(id(ds[0]), len(ds)), "t": melhor["t"],
-                    "fonte": "ia"})
-    return out
+    """Detecções [{t, x, y, w, h, nota, rosto?}] (frações, sem folga) -> caixas com tempo (placas.montar_trilhas,
+    com a folga deste detector e "forte" = NOTA_FORTE). A caixa acompanha a placa de uma detecção à seguinte."""
+    from .placas import montar_trilhas   # noqa: PLC0415
+    # o modelo é bem mais confiável: 2 seguidas, ou 1 forte (≥ 0,70) longe de rosto
+    return montar_trilhas(dets, NOTA_FORTE, segura=segura_q / max(fps, 1.0), expandir=expandir, fonte="ia",
+                          min_n=2, min_n_forte=1, solo=NOTA_FORTE)
