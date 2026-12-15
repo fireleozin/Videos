@@ -169,3 +169,7 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - M1 Música de fundo também na "Narração por cima" (hoje o render da narração não mistura música): mesma escolha de
   música do lote, em loop até o fim, abaixando sob a voz, com fade no fim; volume em 3 níveis + ajuste fino em %
   (pedido de 15/12 depois do vlog do dia 14: "ambiente, sem atrapalhar a voz, em loop", depois "+30%").
+- H1d Teste de HDR (HLG/PQ 10 bits do celular) em TODOS os caminhos de render: cortes, edição completa, narração por cima
+  (já montado, bruto, misto), editor (congelar/replay/velocidade), quadro de fora do trecho e desfoque de placas;
+  conferir que o vídeo final sai BT.709 com a cor do original (o vlog do dia 14, montado à mão, saiu lavado por não ter
+  convertido o HDR).
