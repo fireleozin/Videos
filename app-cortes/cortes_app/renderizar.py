@@ -1861,8 +1861,7 @@ def _passada_audio(arquivo: Path, filtro: str, limite: float | None, sufixo: str
 def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: float | None = None) -> dict:
     """Confere o volume do vídeo pronto (-14 LUFS ±0,4 e pico real até -1,5 dBTP) e corrige só o áudio (o vídeo é
     copiado): fora da faixa de volume ou de pico, ganho + limitador de pico real (a 192 kHz) numa passada, refeita
-    até 4x se o limitador comer volume; fica a melhor (o original se nenhuma for melhor). Depois, se o pico real
-    ainda passar de -1,5 dBTP, mais um limitador. Devolve {"lufs", "pico", "corrigido"}."""
+    até 5x (ajustando o ganho e o teto do limitador); fica a melhor (o original se nenhuma for melhor). Devolve {"lufs", "pico", "corrigido"}."""
     limite = 120.0 + 2.0 * max(float(dur or 0.0), 0.0) if dur else None   # edição de 15 min: ~32 min, não 10
     i, tp = _medir_loudness(str(arquivo), limite)
     res = {"lufs": i, "pico": tp, "corrigido": False}
@@ -1876,10 +1875,11 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: f
         if abs(i - LUFS_ALVO) > LUFS_TOL or (tp is not None and tp > PICO_MAX):
             # crítico 1.6.1: o loudnorm linear não sobe o volume quando o pico já está alto (ficava -15 LUFS e
             # -1,1 dBTP). Agora é ganho + limitador de pico real (a 192 kHz, em -2,2 dBFS: o AAC cria ~0,5 dB entre
-            # as amostras) numa passada só, a partir do original; se o limitador comer volume, ajusta e refaz (até 3x).
-            lim = 10 ** ((PICO_MAX - 0.7) / 20)
+            # as amostras) numa passada só, a partir do original; se o limitador comer volume, ajusta e refaz (até 5x).
+            lim_db = PICO_MAX - 0.7
             ganho, melhor = LUFS_ALVO - i, None
-            for _ in range(4):
+            for _ in range(5):
+                lim = 10 ** (lim_db / 20)
                 novo, i2, tp2 = _passada_audio(arquivo, f"volume={ganho:.2f}dB,aresample=192000,alimiter="
                                                         f"limit={lim:.4f}:attack=1:release=60:level=disabled,"
                                                         f"aresample=48000{fade}", limite, f"_lufs{_}")
@@ -1896,6 +1896,8 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: f
                 if abs(i2 - LUFS_ALVO) <= LUFS_TOL and tp2 <= PICO_MAX:
                     break
                 ganho = min(ganho + LUFS_ALVO - i2, LUFS_ALVO - i + 12.0)
+                if tp2 > PICO_MAX:          # o AAC passou do pico: o limitador desce o que passou (+0,1 dB)
+                    lim_db = max(lim_db - (tp2 - PICO_MAX) - 0.1, -6.0)
             antes = abs(i - LUFS_ALVO) + max((tp if tp is not None else PICO_MAX) - PICO_MAX, 0.0) * 4
             if melhor is not None and melhor[0] < antes:
                 arquivo.unlink(missing_ok=True)

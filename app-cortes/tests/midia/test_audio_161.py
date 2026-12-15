@@ -54,7 +54,7 @@ def test_volume_e_pico_real_no_alvo_com_picos_altos(tmp_path):
     """Fala baixinha (-24 LUFS) com estalos que chegam a 0 dBFS: o loudnorm linear não subia o volume."""
     v = tmp_path / "pronto.mp4"
     _ff(["-f", "lavfi", "-i", "color=c=gray:s=320x180:r=30:d=12",
-         "-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.12:d=12:r=48000",
+         "-f", "lavfi", "-i", "anoisesrc=color=white:amplitude=0.12:d=12:r=48000:seed=7",
          "-f", "lavfi", "-i", "aevalsrc='0.99*sgn(sin(2*PI*3000*t))*lt(mod(t,1.5),0.0015)':s=48000:d=12",
          "-filter_complex", "[1:a][2:a]amix=inputs=2:normalize=0,aformat=channel_layouts=stereo[a]",
          "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", "-b:a", "192k",
