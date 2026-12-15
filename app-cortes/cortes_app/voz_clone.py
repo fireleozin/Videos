@@ -59,6 +59,7 @@ MOTORES = {
     },
 }
 MOTOR_PADRAO = "chatterbox"
+MOTOR_SCRIPT = Path(__file__).with_name("voz_motor.py")     # roda no Python do motor (ambiente separado)
 
 _trava = threading.RLock()
 _fila: list[str] = []
@@ -268,7 +269,7 @@ def _instalar(motor: str) -> None:
                    "Baixando as bibliotecas (PyTorch e o modelo, ~1,5 GB)", 0.06, 0.45, 3600)
         pedido = base / "tmp" / "baixar.json"
         pedido.write_text(json.dumps({"motor": motor, "acao": "baixar", "repo": m["repo"]}), encoding="utf-8")
-        _rodar_log([py, Path(__file__).with_name("voz_motor.py"), pedido], env,
+        _rodar_log([py, MOTOR_SCRIPT, pedido], env,
                    f"Baixando o modelo de voz (~{m['baixar_gb']:.1f} GB)", 0.45, 0.98, 7200)
         _marca_pronto(motor).write_text(json.dumps({"motor": motor, "em": time.time(), "pacotes": m["pacotes"]}),
                                         encoding="utf-8")
@@ -811,7 +812,7 @@ def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
                                   "threads": max(1, (os.cpu_count() or 4) - 1)}, ensure_ascii=False),
                       encoding="utf-8")
     t.update(mensagem="Carregando o modelo de voz (leva ~1 min)", progresso=0.05)
-    pr = subprocess.Popen([str(_python_motor(motor)), str(Path(__file__).with_name("voz_motor.py")), str(pedido)],
+    pr = subprocess.Popen([str(_python_motor(motor)), str(MOTOR_SCRIPT), str(pedido)],
                           stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_env_motor(motor),
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     _proc[t["id"]] = pr

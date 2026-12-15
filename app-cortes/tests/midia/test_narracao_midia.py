@@ -37,11 +37,14 @@ def _rms(arq, ini, dur, freq):
 @pytest.fixture
 def lote_narracao(app_isolado, video_sintetico, tmp_path):
     """Fábrica: lote_narracao(tipo, pal_video, pal_narr, dur_video, dur_narr) -> (lote, item). Vídeo com tom de
-    220 Hz (o "som original") e narração com tom de 600 Hz; transcrições falsas no cache."""
+    220 Hz (o "som original") e narração com tom de 1 kHz; transcrições falsas no cache."""
     def fazer(tipo, pal_video, pal_narr, dur_video=20.0, dur_narr=18.0, formato="vertical", nome=None):
-        v = video_sintetico("em_pe" if formato == "vertical" else "deitado", dur=dur_video)
+        v = tmp_path / f"video_{nome or tipo}.mp4"     # imagem andando + tom de 220 Hz (o "som original")
+        tam = "360x640" if formato == "vertical" else "640x360"
+        _ff(["-f", "lavfi", "-i", f"testsrc2=s={tam}:r=30:d={dur_video}", "-f", "lavfi", "-i", f"sine=f=220:d={dur_video}",
+             "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(v)])
         n = tmp_path / f"narr_{tipo}.m4a"
-        _ff(["-f", "lavfi", "-i", f"sine=f=600:d={dur_narr}", "-c:a", "aac", str(n)])
+        _ff(["-f", "lavfi", "-i", f"sine=f=1000:d={dur_narr}", "-c:a", "aac", str(n)])
         cfg = config.carregar()
         gravar_transcricao(v, {"duracao": dur_video, "segmentos": [], "palavras": pal_video})
         narracao._arq_cache_narracao(str(n), cfg).write_text(json.dumps(
@@ -86,7 +89,7 @@ def test_montado_som_original_nunca_zerado(lote_narracao, tmp_path):
     assert len(est["ancoras"]) >= 2                           # "faturamos..." e "chegamos mercedes..." casaram
     saida, dur = _render(lote, item, tmp_path)
     assert abs(_dur(saida) - dur) < 0.25
-    narr_db, orig_db = _rms(saida, 5.0, 4.0, 600), _rms(saida, 5.0, 4.0, 220)
+    narr_db, orig_db = _rms(saida, 5.0, 4.0, 1000), _rms(saida, 5.0, 4.0, 220)
     assert narr_db > orig_db + 6                              # narração na frente
     assert orig_db > -70                                      # o som do vídeo continua lá (zerado seria < -90)
     txt = (tmp_path / f"trab_{lote}" / "narr.ass").read_text(encoding="utf-8")
@@ -134,7 +137,7 @@ def test_hibrido_fala_da_camera_sem_narracao_por_cima(lote_narracao, tmp_path):
         if b - a < 1.5:
             continue
         x, d = a + 0.4, b - a - 0.8
-        assert _rms(saida, x, d, 600) < _rms(saida, x, d, 220) - 15      # nada de narração na fala da câmera
+        assert _rms(saida, x, d, 1000) < _rms(saida, x, d, 220) - 15      # nada de narração na fala da câmera
     gap = next((pc for pc in p["pecas"]), None)
     assert _rms(saida, gap["o_ini"] + 0.3, 1.5, 220) > -50               # e o som original nunca some
 

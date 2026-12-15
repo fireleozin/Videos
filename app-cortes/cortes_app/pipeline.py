@@ -1349,7 +1349,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 caps[0] = "0:00 " + caps[0].split(" ", 1)[1]
                 descricao += "\n\n" + "\n".join(caps)
             _thumbnail(c, videos, prontos / f"{nome}_miniatura.jpg")
-        c["descricao_final"] = descricao
+        from .voz_clone import descricao_com_aviso   # voz clonada no lote: aviso de IA na descrição (1.6)
+        c["descricao_final"] = descricao_com_aviso(descricao, lote)
         with config.trava(pasta(lote) / "plano.json"):   # grava só o resultado (não desfaz edições paralelas)
             atual = ler(lote, "plano.json")
             alvo = _item(atual, c["id"])
@@ -1407,7 +1408,8 @@ def _agenda(lote: str, cfg: dict) -> list:
         arq = Path(c.get("arquivo") or "")
         if not c.get("arquivo") or not arq.exists():
             continue
-        descricao = c.get("descricao_final", c.get("descricao", ""))
+        from .voz_clone import descricao_com_aviso
+        descricao = descricao_com_aviso(c.get("descricao_final", c.get("descricao", "")), lote)
         from . import heuristica
         hashtags = c.get("hashtags", heuristica.hashtags_do_canal(cfg))     # as do canal do lote
         agenda.append({"horario": c.get("horario", ""), "arquivo": arq.name, "duracao_s": c.get("duracao_final"),

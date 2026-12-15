@@ -409,6 +409,12 @@ def baixar(video_id: str, titulo: str = "", autor: str = "", duracao: float | No
     if duracao and duracao > MAX_DURACAO:
         raise ValueError("Essa faixa passa de 20 minutos (mix ou live). Escolha a música sozinha.")
     fid = f"yt_{video_id}"
+    for velha in pasta("youtube").glob(".tmp_*"):      # sobra de um download interrompido (app fechado)
+        try:
+            if velha.is_dir() and time.time() - velha.stat().st_mtime > 2 * 3600:
+                shutil.rmtree(velha, ignore_errors=True)
+        except OSError:
+            pass
     with _trava:
         ind = _ler_indice()
         if fid in _estado:

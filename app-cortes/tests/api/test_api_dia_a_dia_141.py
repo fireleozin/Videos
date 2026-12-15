@@ -36,7 +36,7 @@ def _com_pronto(lote_sintetico, nome="l1", n=2, **extra):
 
 def test_diagnostico_e_relato(cliente):
     cfg = config.carregar()
-    cfg["anthropic_api_key"] = "sk-ant-api03-SEGREDOSEGREDOSEGREDO"
+    cfg["anthropic_api_key"] = "sk-" + "ant-api03-SEGREDOSEGREDOSEGREDO"
     config.salvar(cfg)
     d = cliente.get("/api/diagnostico").json()
     assert "Versão" in d["texto"] and "SEGREDO" not in d["texto"]
@@ -142,7 +142,7 @@ def test_pacote_do_canal_ida_e_volta(cliente, app_isolado):
     cliente.put("/api/canais/danilo/hashtags", json={"hashtags": "#meta #uber"})
     cliente.put("/api/regras", json={"texto": "# Regras do Danilo\n- teste"})
     cfg = config.carregar()
-    cfg["anthropic_api_key"] = "sk-ant-NAO-PODE-SAIR-123456789"
+    cfg["anthropic_api_key"] = "sk-" + "ant-NAO-PODE-SAIR-123456789"
     cfg["hotwords"] = {"danilo": "Comfort, Mercedes"}
     config.salvar(cfg)
     r = cliente.get("/api/canais/danilo/pacote")
@@ -202,7 +202,7 @@ def test_estilo_por_canal(cliente):
     ap["legenda"]["cor"] = "#FF0000"
     ap.pop("canal"); ap.pop("estilo_proprio")
     r = cliente.put("/api/aparencia?canal=outro", json=ap).json()
-    assert r["legenda"]["cor"] == "#FF0000" and r["estilo_proprio"] is True
+    assert r["legenda"]["cor"] == "#FF0000" and r["estilo_proprio"] is True and r["estilo_geral"] is False
     assert cliente.get("/api/aparencia?canal=danilo").json()["legenda"]["cor"] == geral["legenda"]["cor"]
     assert cliente.delete("/api/aparencia?canal=outro").json()["estilo_proprio"] is False
     assert cliente.get("/api/aparencia?canal=naoexiste").status_code in (400, 404)
@@ -221,3 +221,42 @@ def test_refazer_com_outro_pedido(cliente, lote_sintetico, monkeypatch):
 def test_previsao_rota(cliente):
     r = cliente.get("/api/previsao?minutos=36").json()
     assert r["aprendido"] is False and r["minutos"] == 36
+
+
+def test_transcrever_pedido_ditado(cliente, monkeypatch):
+    """Microfone do pedido: o áudio vai para dados/tmp, é transcrito no PC (aqui, transcritor falso) e apagado."""
+    from cortes_app import ditado
+    vistos = []
+
+    def falso(caminho, cfg=None):
+        vistos.append(caminho)
+        assert caminho.exists() and caminho.parent == config.DADOS / "tmp"
+        return "  quero um corte só da história do brinco  "
+    monkeypatch.setattr(ditado, "transcrever_arquivo", falso)
+    r = cliente.post("/api/transcrever_pedido", files={"arquivo": ("pedido.webm", b"\x1aE\xdf\xa3" + b"0" * 2000, "audio/webm")})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"texto": "quero um corte só da história do brinco"}
+    assert vistos and not vistos[0].exists()                         # temporário apagado
+    assert cliente.post("/api/transcrever_pedido", files={"arquivo": ("p.webm", b"", "audio/webm")}).status_code == 400
+    monkeypatch.setattr(ditado, "transcrever_arquivo", lambda c, cfg=None: "")
+    assert cliente.post("/api/transcrever_pedido", files={"arquivo": ("p.webm", b"x" * 900, "audio/webm")}).status_code == 422
+
+    def quebra(c, cfg=None):
+        raise RuntimeError("modelo")
+    monkeypatch.setattr(ditado, "transcrever_arquivo", quebra)
+    r = cliente.post("/api/transcrever_pedido", files={"arquivo": ("p.webm", b"x" * 900, "audio/webm")})
+    assert r.status_code == 400 and "digite" in r.json()["detail"]
+    assert not list((config.DADOS / "tmp").glob("pedido_*"))
+
+
+def test_pedido_salvo_no_lote(cliente, monkeypatch, tmp_path):
+    """opcoes.pedido gravado limpo no lote.json ao criar o lote."""
+    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda tarefa, lote: 0)
+    arq = tmp_path / "v.mp4"
+    arq.write_bytes(b"0")
+    r = cliente.post("/api/lotes", json={"modo": "cortes", "caminhos": [str(arq)],
+                                         "opcoes": {"pedido": "foque nas corridas da noite\x00 ==="}})
+    assert r.status_code == 200, r.text
+    op = pipeline.ler(r.json()["id"], "lote.json")["opcoes"]
+    assert op["pedido"] == "foque nas corridas da noite"
+    assert pipeline.cfg_do_lote(pipeline.ler(r.json()["id"], "lote.json"))["pedido"] == "foque nas corridas da noite"

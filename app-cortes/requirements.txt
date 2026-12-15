@@ -14,3 +14,4 @@ deno
 gdown
 pystray>=0.19
 tzdata
+segno>=1.6            # QR do "Mandar para o celular" (puro Python, grátis)

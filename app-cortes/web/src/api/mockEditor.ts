@@ -46,7 +46,7 @@ function enfeitar(achar: Achar) {
       { id: 'e5', tipo: 'transicao', video: 'V1', inicio: 124.2, fim: 124.2, trecho: 1, estilo: 'flash' },
       { id: 'e6', tipo: 'pronto', video: 'V1', inicio: 142.0, fim: 142.6, efeito: 'freesound_585257', nome: 'Swoosh curtinho', origem: 'pronto' },
     ]
-    c.desfoques = [{ id: 'd1', video: 'V1', x: 0.395, y: 0.46, w: 0.21, h: 0.23, motivo: 'tela_app' }]
+    c.desfoques = [{ id: 'd1', video: 'V1', x: 0.44, y: 0.612, w: 0.122, h: 0.078, motivo: 'placa' }]
     c.trechos_originais = c.trechos.map((t) => ({ ...t }))
     c.trechos[0] = { ...c.trechos[0], inicio: 73.4 }
     c.efeitos_usados = { ...(c.efeitos_usados ?? {}), popups: [[18.4, 'R$ 23,40']], edicoes: [] } as Corte['efeitos_usados']
@@ -121,7 +121,7 @@ export async function responderMockEditor(metodo: string, rota: string, params: 
       ...(!horario ? ['Todos os horários do dia já têm corte: escolha um horário para este (ou troque com outro).'] : []),
     ]
     cortes.push({
-      id, aprovado: true, reserva: false, titulo_gancho: d.titulo_gancho?.trim() || 'Ela jurou que eu era o ex dela', ganchos_alternativos: [],
+      id, aprovado: true, reserva: false, titulo_gancho: d.titulo_gancho?.trim() || 'Novelinha: o passageiro misterioso', ganchos_alternativos: [],
       descricao: '', motivo: 'Corte feito à mão em “Meus trechos”.', forca: 70, nota_gancho: 70, nota_arco: 70, nota_emocao: 70,
       nota_autonomia: 70, longo: est >= 66, horario, modo: 'auto', desfocar: false, tirar_pausas: d.tirar_pausas !== false,
       formato: 'vertical', trechos: d.trechos.map((t) => ({ ...t })), duracao: +dur.toFixed(1), duracao_estimada: est,

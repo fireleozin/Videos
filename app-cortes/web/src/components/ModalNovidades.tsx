@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, AudioWaveform, Captions, FileAudio, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
+import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
+import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -54,6 +55,31 @@ export const NOVIDADES: Novidade[] = [
     texto: 'O app mede a batida (BPM) de cada música. Ligando “Cortar no ritmo” na Música do lote, as trocas de cena, os pop-ups e o zoom caem na batida. Vem desligado.' },
   { icone: FileAudio, titulo: 'Só o áudio em MP3',
     texto: 'Nos vídeos prontos, o botão “Áudio MP3” salva o som do corte na pasta de áudios do app, no D:.' },
+  // 1.5.0 — efeitos prontos, animações e logo
+  { icone: Sparkles, titulo: 'Efeitos prontos', onde: '/efeitos',
+    texto: 'Sons, overlays, transições e elementos grátis com licença para canal monetizado (Mixkit e Freesound CC0), com licença e crédito de cada um. Você baixa só o que for usar; cada arquivo é conferido (é mídia de verdade, site oficial, antivírus) antes de entrar. Dá para importar o seu pack (.zip ou pasta).' },
+  { icone: Wand2, titulo: 'Animações do próprio app', onde: 'revisao',
+    texto: '“R$ subindo”, seta, círculo, “curte e segue”, sininho e moldura REC, sem licença de terceiros. Na revisão, em Mais ajustes › Efeitos prontos e animações, escolha o efeito e quando entra (no tempo ou automático).' },
+  { icone: ImagePlus, titulo: 'Logo própria', onde: '/aparencia?aba=identidade',
+    texto: 'Envie o PNG da logo e escolha o canto, o tamanho (até 18% da largura) e a opacidade. Ela entra depois do gancho. Vem desligada.' },
+  // 1.4.1 — narração gravada à parte e tipo do vídeo
+  { icone: Mic, titulo: 'Narração por cima do vídeo', onde: '/estudio',
+    texto: 'Na Edição completa, escolha “Narração por cima” e o áudio que você gravou à parte (ex.: .m4a do celular). O app ouve os dois, encaixa cada fala na cena certa e mistura: a narração na frente e o som do vídeo baixinho por baixo (nunca some).' },
+  { icone: Clapperboard, titulo: 'Tipo do vídeo: conversa, vlog ou já montado', onde: '/estudio',
+    texto: 'O app sugere o tipo (com o motivo) e você confirma: Conversa (só as falas, como sempre), Vlog (falas + cenas curtas sem fala) ou, com narração, Já montado, Gravação bruta e Misto. Dá para trocar na revisão sem esperar ouvir de novo.' },
+  { icone: Captions, titulo: 'Legenda “Só letra branca”', onde: '/aparencia?aba=legenda',
+    texto: 'Letra branca com contorno fino e sombra, sem tarja. É a legenda da narração e também pode ser escolhida para os cortes.' },
+  { icone: Link2, titulo: 'Link do Google Drive', onde: '/baixar',
+    texto: 'Em Baixar mídia, cole o link de um arquivo do Drive (vídeo ou áudio) compartilhado como “Qualquer pessoa com o link”. O app baixa com o nome original e confere se é mídia de verdade.' },
+  // 1.6.0 — editor do corte
+  { icone: Film, titulo: 'Editor do corte', onde: 'revisao',
+    texto: 'No cartão do corte, “Editar”: arraste o começo e o fim vendo a onda do som (até 15 s para cada lado, com “Voltar ao original”) e ponha efeitos numa linha do tempo: câmera lenta ou acelerado, replay, congelar, zoom de impacto, tremor, transição entre trechos e efeitos prontos. Nada mexe no vídeo original; a prévia mostra como fica.' },
+  { icone: Scissors, titulo: 'Meus trechos: corte feito à mão', onde: 'revisao',
+    texto: 'No fim da revisão, “Criar um corte à mão”: marque o início e o fim dos pedaços (de até 5 vídeos) e o app monta o corte com legenda, bipes e horário, sem IA. Ótimo para as novelinhas.' },
+  { icone: EyeOff, titulo: 'Borrar uma área e as placas', onde: 'revisao',
+    texto: 'Em Editar › Desfoque, arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização. “Borrar placas sozinho” procura placas e mostra as caixas para você conferir (vem desligado). E o lembrete: o passageiro autorizou?' },
+  { icone: Camera, titulo: 'Vistas da GoPro', onde: 'revisao',
+    texto: 'Na revisão, “Vistas”: escolha uma vez o recorte em pé da estrada e do interior. Nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.' },
 ]
 
 /** "Novidades da versão 1.4.0": abre sozinha uma vez, na primeira abertura depois de atualizar (quem já usava o app),

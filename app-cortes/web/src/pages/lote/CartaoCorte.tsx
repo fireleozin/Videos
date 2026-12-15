@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, ChevronDown, ShieldAlert, ShieldCheck, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  AlertTriangle, ChevronDown, Film, Scissors, ShieldAlert, ShieldCheck, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
   Timer, Trash2, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
@@ -13,6 +13,9 @@ import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 import { useFora } from '../../lib/hooks'
 import { CampoTempo } from './CampoTempo'
+import { EditorCorte } from './editor/EditorCorte'
+import type { AbaEditor } from './editor/EditorCorte'
+import { resumoEditor } from './editor/tempoCorte'
 import { ExtrasDoCorte } from '../../components/ExtrasCorte'
 import { temPainelAuto } from './automacao'
 import type { PadroesAuto } from './automacao'
@@ -52,7 +55,7 @@ function AvisoCorte({ texto, acao, titulo }: { texto: string; acao?: { rotulo: s
 }
 
 /** Abre DENTRO do cartão (empurra o conteúdo para baixo), sem cobrir nada. */
-function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; mudar: (fn: (c: Corte) => void) => void }) {
+function MaisAjustes({ c, videos, mudar, aoArrastar }: { c: Corte; videos: VideoLote[]; mudar: (fn: (c: Corte) => void) => void; aoArrastar?: () => void }) {
   const maxDe = (v: string) => videos.find((x) => x.id === v)?.duracao
   // até 5 vídeos: botões "1 2 3…" (controle do app); mais que isso, a lista do app
   const poucos = videos.length <= 5
@@ -75,7 +78,9 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
         <div className="min-w-0">
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-medium text-texto2">Trechos do vídeo original</span>
-            <span className="text-[12px] text-texto3">mm:ss</span>
+            {aoArrastar
+              ? <button type="button" onClick={aoArrastar} className="text-[12px] font-medium text-primario-claro hover:underline">Ajustar arrastando, com o som</button>
+              : <span className="text-[12px] text-texto3">mm:ss</span>}
           </div>
           <div className="mt-1.5 space-y-2">
             {c.trechos.map((t, i) => (
@@ -233,6 +238,9 @@ export const CartaoCorte = memo(function CartaoCorte({
   const [fez, setFez] = useState(false)
   const mostraFez = !!aoOuvir && !!avisarDesfazer && temPainelAuto(c, !!versao2)
   const [ajustes, setAjustes] = useState(false)
+  /** 1.6: editor do corte aberto (em qual aba) */
+  const [editor, setEditor] = useState<AbaEditor | null>(null)
+  const resumoEd = resumoEditor(c)
   const [detalhes, setDetalhes] = useState(false)
   const [trocando, setTrocando] = useState(false)
   const [posMenu, setPosMenu] = useState<{ left: number; top?: number; bottom?: number } | null>(null)
@@ -270,6 +278,11 @@ export const CartaoCorte = memo(function CartaoCorte({
     })
   }
   if (conflitoHorario) avisos.push({ chave: 'horario', texto: `Outro corte também está às ${c.horario}. Escolha outro horário abaixo.` })
+  // corte feito à mão ("Meus trechos"): o mesmo piso de 14 s líquidos dos outros
+  if (c.manual && c.duracao_estimada < 14) avisos.push({
+    chave: 'curto', texto: `Tem ${Math.round(c.duracao_estimada)} s sem as pausas: curto demais (mínimo 14 s).`,
+    acao: { rotulo: 'Aumentar', fazer: () => setEditor('tempo') },
+  })
 
   const resumoAjustes = `${MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}${c.tirar_pausas ? ' · sem pausas' : ''}`
   const parar = (e: React.SyntheticEvent) => e.stopPropagation()
@@ -282,6 +295,10 @@ export const CartaoCorte = memo(function CartaoCorte({
           <ChevronDown className={cx('h-4 w-4 shrink-0 transition-transform', detalhes && 'rotate-180')} />Detalhes
           <span className="whitespace-nowrap text-texto3 max-[1535px]:hidden">· notas{ganchos.length > 1 ? ', ganchos' : ''} e motivo</span>
         </button>
+        <Botao tam="sm" variante={resumoEd ? 'suave' : 'secundario'} icone={Film} onClick={() => setEditor('efeitos')}
+          title={`Editor: efeitos com linha do tempo, início e fim arrastando, desfoque${resumoEd ? ` (${resumoEd})` : ''}`}>
+          Editar
+        </Botao>
         <Botao tam="sm" variante={ajustes ? 'suave' : 'secundario'} icone={SlidersHorizontal} onClick={() => setAjustes((a) => !a)}
           aria-expanded={ajustes} aria-controls={`ajustes-${c.id}`} title={resumoAjustes}>
           Mais ajustes<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', ajustes && 'rotate-180')} />
@@ -389,6 +406,9 @@ export const CartaoCorte = memo(function CartaoCorte({
             {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
             {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
+            {c.manual && <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo>}
+            {resumoEd && <button type="button" onClick={(e) => { e.stopPropagation(); setEditor('efeitos') }} className="rounded-full" title="Abrir o editor">
+              <Selo icone={Film}>{resumoEd}</Selo></button>}
             <SeloMusicaCorte valor={c.musica} />
             {c.parte && <Selo cor="violeta" icone={Split} titulo={`A mesma história continua em outro corte, postado em seguida. O vídeo mostra “PARTE ${c.parte.n}” no começo.`}>Parte {c.parte.n}/{c.parte.de}</Selo>}
             <SeloPergunta c={c} />
@@ -506,7 +526,9 @@ export const CartaoCorte = memo(function CartaoCorte({
         )}
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
           aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} />}
-        {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
+        {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} aoArrastar={() => setEditor('tempo')} />}
+        {editor && <EditorCorte aberto fechar={() => setEditor(null)} aba={editor} c={c} rotulo={rotuloCorte(c, numero)} loteId={loteId}
+          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} />}
         {ajustes && <AjustesExtras c={c} mudar={mudar} />}
       </div>
     </article>

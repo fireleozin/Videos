@@ -1,0 +1,128 @@
+"""Clonar voz (tela Voz) com um "modelo" falso: perfil com consentimento, geração na fila, registro, aviso de IA.
+O modelo de verdade (vários GB) fica nos testes lentos. A "voz" aqui é um tom gerado pelo FFmpeg: nada de gente real."""
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from cortes_app import config, voz_clone as vc
+
+FALSO = '''
+import json, subprocess, sys
+p = json.load(open(sys.argv[1], encoding="utf-8"))
+if p["acao"] == "baixar":
+    print("FIM {}", flush=True); sys.exit(0)
+assert p["referencia"].endswith("referencia.wav")
+for i, t in enumerate(p["partes"]):
+    arq = f"{p['saida']}/parte_{i:03d}.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f={200 + 40 * i}:d=0.8", "-ar", "24000",
+                    arq], check=True)
+    print("PRONTO", arq, 0.1, flush=True)
+    print("PROG", i + 1, len(p["partes"]), flush=True)
+print("FIM {}", flush=True)
+'''
+
+
+def _gravacao(tmp_path: Path, dur: float = 12.0) -> Path:
+    arq = tmp_path / "gravacao.m4a"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f=180:d={dur}", "-af", "volume=0.5",
+                    "-c:a", "aac", str(arq)], check=True)
+    return arq
+
+
+@pytest.fixture
+def motor_falso(app_isolado, tmp_path, monkeypatch):
+    script = tmp_path / "motor_falso.py"
+    script.write_text(FALSO, encoding="utf-8")
+    monkeypatch.setattr(vc, "MOTOR_SCRIPT", script)
+    monkeypatch.setattr(vc, "_python_motor", lambda motor: Path(sys.executable))
+    monkeypatch.setattr(vc, "_transcrever_ref", lambda pid: vc.editar_perfil(pid, {"ref_texto": "texto da gravação"}))
+    vc.pasta_motor("chatterbox").mkdir(parents=True, exist_ok=True)
+    vc._marca_pronto("chatterbox").write_text("{}", encoding="utf-8")
+    vc._tarefas.clear()
+    vc._fila.clear()
+    return script
+
+
+def _esperar(tid: str, teto: float = 60.0) -> dict:
+    t0 = time.time()
+    while time.time() - t0 < teto:
+        t = next(x for x in vc.tarefas() if x["id"] == tid)
+        if t["estado"] in ("pronto", "erro", "cancelado"):
+            return t
+        time.sleep(0.1)
+    raise AssertionError("a geração não terminou")
+
+
+def test_sem_consentimento_nao_cria_perfil(motor_falso, tmp_path):
+    arq = _gravacao(tmp_path)
+    with pytest.raises(vc.ErroVoz) as ei:
+        vc.criar_perfil("Danilo", arq, consentimento=False)
+    assert ei.value.status == 403 and "autorização" in str(ei.value)
+    assert vc.perfis() == []
+    assert not arq.exists()                           # a gravação enviada não fica para trás
+
+
+def test_gravacao_curta_recusada(motor_falso, tmp_path):
+    with pytest.raises(vc.ErroVoz):
+        vc.criar_perfil("Danilo", _gravacao(tmp_path, 3.0), consentimento=True)
+
+
+def test_perfil_gerar_registro_e_aviso(motor_falso, tmp_path, lote_sintetico):
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path, 40.0), consentimento=True)
+    assert p["consentimento"]["marcado"] and p["consentimento"]["texto"] == vc.CONSENTIMENTO
+    assert 6.0 <= p["duracao"] <= 30.5                 # corta em 30 s
+    ref = vc.referencia(p["id"])
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_streams", "-of", "json", str(ref)],
+                                     capture_output=True).stdout)["streams"][0]
+    assert info["sample_rate"] == "24000" and info["channels"] == 1
+    lote = lote_sintetico("lv", modo="edicao")
+    lote_id = lote if isinstance(lote, str) else getattr(lote, "id", "lv")
+    t = vc.gerar({"perfil": p["id"], "texto": "Fala rapaziada! Hoje rodei oitenta e seis quilômetros. Bora que bora.",
+                  "provedor": "local", "motor": "chatterbox", "formato": "m4a", "velocidade": 1.1,
+                  "destino": f"lote:{lote_id}"})
+    assert t["estado"] in ("na_fila", "gerando")
+    fim = _esperar(t["id"])
+    assert fim["estado"] == "pronto", fim["erro"]
+    arq = Path(fim["arquivo"])
+    assert arq.exists() and arq.suffix == ".m4a" and arq.parent == config.LOTES / lote_id / "voz_ia"
+    assert fim["duracao"] > 0.5
+    reg = vc.registro()
+    assert reg[0]["acao"] == "gerado" and "Fala rapaziada" in reg[0]["texto"] and reg[0]["perfil"] == p["id"]
+    assert any(r["acao"] == "perfil_criado" for r in reg)
+    # aviso de IA na descrição sugerida do lote (uma vez só)
+    d = vc.descricao_com_aviso("Dia de corrida", lote_id)
+    assert d.endswith(vc.AVISO_DESCRICAO) and "gerado/alterado por IA" in d
+    assert vc.descricao_com_aviso(d, lote_id) == d
+    assert vc.descricao_com_aviso("Outro", "lote_que_nao_usa") == "Outro"
+    # só serve arquivo gerado pelo app
+    assert vc.caminho_permitido(str(arq)) == arq
+    with pytest.raises(vc.ErroVoz):
+        vc.caminho_permitido(str(config.CONFIG_FILE))
+    r = vc.usar_como_narracao(str(arq))
+    assert r["ok"] and "Narração por cima" in r["como"]
+
+
+def test_texto_dividido_em_frases():
+    txt = "Fala rapaziada! " + "Hoje o dia foi bom, rodei bastante, peguei corrida boa, " * 8 + "Fim."
+    ps = vc.partes(txt)
+    assert len(ps) > 2 and all(len(x) <= 221 for x in ps)
+    assert " ".join(ps).replace("  ", " ").startswith("Fala rapaziada!")
+
+
+def test_modelo_nao_instalado_explica(app_isolado, tmp_path, monkeypatch):
+    monkeypatch.setattr(vc, "_transcrever_ref", lambda pid: None)
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    with pytest.raises(vc.ErroVoz) as ei:
+        vc.gerar({"perfil": p["id"], "texto": "Oi", "provedor": "local", "motor": "qwen3"})
+    assert ei.value.status == 409 and "não está instalado" in str(ei.value)
+
+
+def test_apagar_perfil_mantem_registro(motor_falso, tmp_path):
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    assert vc.apagar_perfil(p["id"])["ok"]
+    assert vc.perfis() == []
+    assert any(r["acao"] == "perfil_apagado" for r in vc.registro())

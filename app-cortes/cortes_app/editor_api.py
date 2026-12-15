@@ -278,7 +278,7 @@ def criar_corte_manual(lote: str, d: dict = Body(...)):
                           f"abaixo de {CURTO_MIN:.0f} s, curto demais para as redes. Marque mais um pedaço.")
         if not horario:
             avisos.append("Todos os horários do dia já têm corte: escolha um horário para este (ou troque com outro).")
-        novo["avisos"] = list(novo.get("avisos") or []) + avisos
+        # (os avisos voltam só na resposta: a revisão recalcula o "curto demais" na hora, conforme a pessoa ajusta)
         previa = d.get("previa", True) is not False
         if previa:
             novo["previa_estado"] = "gerando"

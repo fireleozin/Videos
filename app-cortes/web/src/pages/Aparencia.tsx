@@ -18,6 +18,7 @@ import { useDados } from '../lib/hooks'
 import { apiEfeitos } from '../api/efeitosProntos'
 import { LogoCanal } from '../components/LogoCanal'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
+import { SeletorCanalEstilo } from '../components/EstiloPorCanal'
 
 type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
 const PALETA_FUNDO = ['#E5243B', '#FFE14D', '#7C5CFF', '#111111', '#FFFFFF', '#00B37E', '#FF7A00', '#1E88E5']
@@ -73,14 +74,17 @@ export default function AparenciaPagina() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Estilo dos vídeos' }])
   const toast = useToast()
   const { config } = useApp()
-  const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(() => api.aparencia().then(normalizar))
+  const canais = useCanais()
+  const canalPadrao = canais.dados?.padrao ?? 'danilo'
+  const [q] = useSearchParams()
+  // P12 (1.4.1): estilo por canal (canal sem estilo próprio usa o geral, o de antes)
+  const [canalEstilo, setCanalEstilo] = useState(() => q.get('canal') || '')
+  const canalAtivo = canalEstilo || canalPadrao
+  const { dados: salva, setDados: setSalva, erro: erroCarregar, carregando, recarregar } = useDados(() => api.aparencia(canalAtivo).then(normalizar), [canalAtivo])
   const { dados: estilos } = useDados(api.estilos)
   // listas de estilos que o motor conhece (estilo novo do motor aparece aqui sem mudar a tela)
   const { dados: opcoes } = useDados(api.opcoesAparencia)
   const { dados: infoLogo, setDados: setInfoLogo } = useDados(apiEfeitos.infoLogo)
-  const canais = useCanais()
-  const canalPadrao = canais.dados?.padrao ?? 'danilo'
-  const [q] = useSearchParams()
   const [a, setA] = useState<Aparencia | null>(null)
   const [aba, setAba] = useState<Aba>(() => (ehAba(q.get('aba')) ? (q.get('aba') as Aba) : 'titulo'))
   const [zonas, setZonas] = useState<Zonas>(() => (ehZonas(q.get('zonas')) ? (q.get('zonas') as Zonas) : 'nenhuma'))
@@ -89,7 +93,7 @@ export default function AparenciaPagina() {
   const [enviandoAvatar, setEnviandoAvatar] = useState(false)
   const inputAvatar = useRef<HTMLInputElement>(null)
 
-  useEffect(() => { if (salva && !a) setA(structuredClone(salva)) }, [salva, a])
+  useEffect(() => { if (salva && (!a || (salva.canal && a.canal !== salva.canal))) setA(structuredClone(salva)) }, [salva, a])
   const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
   // nome e @ vêm só de Configurações › Canal (um lugar só); a aparência guarda a foto e a chave de mostrar
@@ -118,13 +122,15 @@ export default function AparenciaPagina() {
   const set = (fn: (x: Aparencia) => void) => setA((v) => { if (!v) return v; const n = structuredClone(v); fn(n); return n })
   const ganchos = opcoes?.estilos_gancho?.length ? opcoes.estilos_gancho : GANCHOS_PADRAO
   const legendas = opcoes?.estilos_legenda?.length ? opcoes.estilos_legenda : LEGENDAS_PADRAO
-  const ganchoDoCanal = opcoes?.gancho_padrao_canal?.[canalPadrao] || 'atual'
+  const ganchoDoCanal = opcoes?.gancho_padrao_canal?.[canalAtivo] || 'atual'
   /** estilo do gancho valendo: o escolhido, ou o padrão do canal ("" salvo) */
   const estiloGancho = (a?.titulo.estilo && ganchos.includes(a.titulo.estilo) ? a.titulo.estilo : ganchoDoCanal) || 'atual'
-  const legendaDoCanal = opcoes?.legenda_padrao_canal?.[canalPadrao] || 'padrao'
+  const legendaDoCanal = opcoes?.legenda_padrao_canal?.[canalAtivo] || 'padrao'
   /** estilo da legenda valendo: o escolhido, ou o padrão do canal ("" salvo) */
   const estiloLegenda = (a?.legenda.estilo && legendas.includes(a.legenda.estilo) ? a.legenda.estilo : legendaDoCanal) || 'padrao'
   const vertical = vista !== 'horizontal'
+  // editando a logo: a prévia mostra o momento depois do gancho (a logo só entra quando ele sai)
+  const logoNaPrevia = aba === 'identidade' && !!a?.logo?.mostrar && !!infoLogo?.url
   const avisosZonas = a && previa && zonas !== 'nenhuma' && vertical
     ? conflitosZonas(zonas, elementosDaPrevia(previa, estiloGancho)) : []
   // o celular encolhe para a escolha das redes e os avisos caberem na tela junto com ele
@@ -136,8 +142,10 @@ export default function AparenciaPagina() {
     try {
       // nome e @ vazios: o app usa os de Configurações › Canal (assim não ficam duas versões)
       // com o nome ainda provisório, a identidade não vai para o vídeo
-      await api.salvarAparencia({ ...a, identidade: { ...a.identidade, nome: '', arroba: '', mostrar: a.identidade.mostrar && !identidadeProvisoria } })
-      setSalva(structuredClone(a))
+      const r = await api.salvarAparencia({ ...a, identidade: { ...a.identidade, nome: '', arroba: '', mostrar: a.identidade.mostrar && !identidadeProvisoria } }, canalAtivo)
+      const nova = structuredClone({ ...a, canal: r?.canal ?? canalAtivo, estilo_proprio: r?.estilo_proprio ?? true })
+      setA(nova)
+      setSalva(structuredClone(nova))
       toast.ok('Estilo salvo. Vale para os próximos cortes e prévias.')
     } catch (e) {
       toast.erro(e)
@@ -163,7 +171,15 @@ export default function AparenciaPagina() {
 
   return (
     <Pagina larga titulo="Estilo dos vídeos" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
-      acoes={<Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao>}>
+      acoes={<>
+        {(canais.dados?.canais.length ?? 0) > 1 && (
+          <SeletorCanalEstilo canais={canais.dados!.canais} valor={canalAtivo} proprio={!!salva?.estilo_proprio} geral={!!salva?.estilo_geral} pendente={mudou}
+            mudar={(c) => { setCanalEstilo(c); setA(null) }}
+            voltarAoGeral={async () => {
+              try { const r = normalizar(await api.estiloGeralNoCanal(canalAtivo)); setSalva(r); setA(structuredClone(r)); toast.ok('Este canal voltou a usar o estilo geral.') } catch (e) { toast.erro(e) }
+            }} />
+        )}
+        <Botao variante="fantasma" icone={RotateCcw} disabled={!estilos} onClick={() => { const p = estilos?.find((e) => e.id === 'padrao'); if (p) setA(structuredClone({ ...p.aparencia, identidade: a.identidade })) }}>Restaurar padrão</Botao></>}>
       <div className="grid grid-cols-[minmax(0,1fr)_280px] gap-5 xl:grid-cols-[minmax(0,1fr)_400px] xl:gap-6">
         <div className="min-w-0 space-y-5">
           {/* estilos prontos */}
@@ -433,10 +449,11 @@ export default function AparenciaPagina() {
           ) : (
             <p className="mb-3 text-[12px] leading-[18px] text-sucesso">Nada importante embaixo dos botões do {zonas === 'tiktok' ? 'TikTok' : zonas === 'reels' ? 'Reels' : 'Shorts'}.</p>
           ))}
+          {logoNaPrevia && <p className="mb-2 text-[12px] text-texto3">Mostrando depois do gancho: é quando a logo aparece.</p>}
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
             <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
               estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null}
-              logoUrl={infoLogo?.url} />
+              logoUrl={infoLogo?.url} {...(logoNaPrevia ? { titulo: '' } : {})} />
           </div>
         </Cartao>
       </div>

@@ -155,8 +155,10 @@ export const api = {
   canais: () => pedir<ListaCanais>('GET', '/api/canais'),
   criarCanal: (nome: string) => pedir<Canal>('POST', '/api/canais', { nome }),
 
-  aparencia: () => pedir<Aparencia>('GET', '/api/aparencia'),
-  salvarAparencia: (a: Aparencia) => pedir<Aparencia>('PUT', '/api/aparencia', a),
+  /** P12 (1.4.1): `canal` = o estilo daquele canal (sem estilo próprio, vem o geral); sem canal = o geral/padrão */
+  aparencia: (canal?: string) => pedir<Aparencia>('GET', `/api/aparencia${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
+  salvarAparencia: (a: Aparencia, canal?: string) => pedir<Aparencia>('PUT', `/api/aparencia${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`, a),
+  estiloGeralNoCanal: (canal: string) => pedir<Aparencia>('DELETE', `/api/aparencia?canal=${encodeURIComponent(canal)}`),
   estilos: () => pedir<EstiloPronto[]>('GET', '/api/aparencia/estilos'),
   /** Estilos de legenda e de gancho que o motor conhece agora (a tela monta a escolha a partir daqui). */
   opcoesAparencia: () => pedir<OpcoesAparencia>('GET', '/api/aparencia/opcoes'),

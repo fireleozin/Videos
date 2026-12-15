@@ -144,13 +144,13 @@ export function EscolherEfeito({ fechar, abaInicial, editar, duracao, itens, ani
       </div>
       <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1fr)_300px]">
         {/* lista */}
-        <div className="max-h-[440px] min-h-[300px] overflow-y-auto pr-1">
+        <div className="max-h-[510px] min-h-[300px] overflow-y-auto pr-1">
           {aba === 'animacoes' ? (
             <div className="grid grid-cols-3 gap-2.5">
               {animacoes.map((a) => (
                 <button key={a.id} type="button" onClick={() => setSel(a.id)} aria-pressed={sel === a.id}
                   className={cx('overflow-hidden rounded-xl border text-left transition-colors', sel === a.id ? 'border-primario ring-2 ring-primario/40' : 'border-linha hover:border-linha2')}>
-                  <ArteAnimacao id={a.id as IdAnimacao} className="aspect-[9/12] w-full object-cover" animar={sel === a.id} alvo={a.alvo && sel === a.id ? alvo : undefined} />
+                  <ArteAnimacao id={a.id as IdAnimacao} cortar className="aspect-[4/5] w-full" animar={sel === a.id} alvo={a.alvo && sel === a.id ? alvo : undefined} />
                   <span className="block px-2 py-1.5 text-[13px] font-medium">{a.nome}</span>
                 </button>
               ))}

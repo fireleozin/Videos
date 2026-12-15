@@ -26,6 +26,7 @@ import { useDados } from '../lib/hooks'
 import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
+import { apiDia } from '../api/diaADia'
 
 interface Fonte {
   chave: string
@@ -679,11 +680,19 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     }
   }
 
+  // G7 (1.4.1): previsão aprendida com as últimas execuções neste PC (sem histórico: a estimativa grosseira)
+  const { dados: previsaoPC } = useDados(() => (minutosConhecidos > 0 ? apiDia.previsao(minutosConhecidos, modo) : Promise.resolve(undefined)),
+    [Math.round(minutosConhecidos), modo])
   const tempoEstimado = useMemo(() => {
+    if (previsaoPC?.aprendido && previsaoPC.analise_s) {
+      const min = Math.max(1, Math.round(previsaoPC.analise_s / 60))
+      const render = previsaoPC.render_s ? ` + ~${Math.max(1, Math.round(previsaoPC.render_s / 60))} min para gerar` : ''
+      return `~${min} min para analisar${render} (medido neste PC)`
+    }
     // Estimativa grosseira para a RX 6600: transcrição + escolha + prévias, por hora de vídeo.
     const porHora = (whisper === 'large-v3-turbo' ? 9 : 5) + (acesso === 'offline' ? 0.5 : 2) + (modo === 'cortes' ? quantidade * 0.4 : 2)
     return `~${Math.round(porHora)} min por hora de vídeo`
-  }, [whisper, avaliador, modo, quantidade])
+  }, [whisper, avaliador, modo, quantidade, previsaoPC]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const resumoSaida = modo === 'cortes'
     ? `${quantidade} cortes${duracao ? ` × ${duracao} s` : ''} · ${qualidade}`

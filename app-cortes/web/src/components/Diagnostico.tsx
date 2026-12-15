@@ -1,34 +1,50 @@
 import { useState } from 'react'
-import { Bug, ClipboardCopy, FolderOpen, ShieldCheck } from 'lucide-react'
+import { Bug, ClipboardCopy, FolderOpen, LifeBuoy, Loader2, ShieldCheck } from 'lucide-react'
 import { apiDia } from '../api/diaADia'
 import { api } from '../api/client'
 import { copiar } from '../lib/formato'
+import { useFora } from '../lib/hooks'
 import { useToast } from './Toast'
 import { Botao, Modal } from './ui'
 
-/** G6: "Copiar diagnóstico" e "Relatar problema" no rodapé da barra lateral. */
+/** G6: "Copiar diagnóstico" e "Relatar problema" no rodapé da barra lateral (menu "Ajuda"). */
 export function AjudaRodape() {
   const toast = useToast()
+  const [menu, setMenu] = useState(false)
   const [copiando, setCopiando] = useState(false)
   const [aberto, setAberto] = useState(false)
-  const classe = 'inline-flex h-8 min-w-0 items-center gap-1.5 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto disabled:opacity-60'
+  const ref = useFora<HTMLDivElement>(menu, () => setMenu(false))
+  const item = 'flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-painel2 disabled:opacity-60'
+  async function copiarDiag() {
+    setCopiando(true)
+    try {
+      const d = await apiDia.diagnostico()
+      if (await copiar(d.texto)) toast.ok('Diagnóstico copiado. Cole na conversa de ajuda (Ctrl+V).')
+      else toast.erro('Não consegui copiar. Use "Relatar problema" e o botão de lá.')
+      setMenu(false)
+    } catch (e) { toast.erro(e) } finally { setCopiando(false) }
+  }
   return (
-    <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label="Ajuda">
-      <button type="button" className={classe} disabled={copiando}
-        title="Copia um resumo técnico (versão, placa de vídeo, disco, últimos erros) para colar num pedido de ajuda. Sem chaves, e-mails nem nomes."
-        onClick={async () => {
-          setCopiando(true)
-          try {
-            const d = await apiDia.diagnostico()
-            if (await copiar(d.texto)) toast.ok('Diagnóstico copiado. Cole na conversa de ajuda (Ctrl+V).')
-            else toast.erro('Não consegui copiar. Use "Relatar problema" e o botão Copiar de lá.')
-          } catch (e) { toast.erro(e) } finally { setCopiando(false) }
-        }}>
-        <ClipboardCopy className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{copiando ? 'Copiando…' : 'Copiar diagnóstico'}</span>
+    <div ref={ref} className="relative shrink-0">
+      <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu"
+        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto">
+        <LifeBuoy className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 text-left">Ajuda: diagnóstico e problemas</span>
       </button>
-      <button type="button" className={classe} onClick={() => setAberto(true)} title="Conte o que aconteceu: o app junta o diagnóstico e guarda um arquivo para enviar">
-        <Bug className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Relatar problema</span>
-      </button>
+      {menu && (
+        <div role="menu" className="absolute bottom-9 left-0 z-40 w-[272px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua">
+          <button type="button" role="menuitem" className={item} disabled={copiando} onClick={copiarDiag}>
+            {copiando ? <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin text-texto2" /> : <ClipboardCopy className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />}
+            <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Copiar diagnóstico</span>
+              <span className="text-[12px] leading-4 text-texto3">Versão, placa de vídeo, disco e últimos erros, para colar num pedido de ajuda.</span></span>
+          </button>
+          <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); setAberto(true) }}>
+            <Bug className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />
+            <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Relatar problema</span>
+              <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu: o app junta o diagnóstico e guarda um arquivo.</span></span>
+          </button>
+          <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes.</p>
+        </div>
+      )}
       <ModalRelatar aberto={aberto} fechar={() => setAberto(false)} />
     </div>
   )

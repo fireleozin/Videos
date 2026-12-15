@@ -87,6 +87,9 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
 
   const faixas = faixasDe(c)
   const selecionada = faixas.find((f) => f.id === sel)
+  const refSel = useRef<HTMLDivElement>(null)
+  // o painel do efeito escolhido fica à vista (no notebook ele cai embaixo da linha do tempo)
+  useEffect(() => { if (sel) setTimeout(() => refSel.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60) }, [sel])
   const caixa = useRef<HTMLDivElement>(null)
   const [larg, setLarg] = useState(600)
   useEffect(() => {
@@ -193,7 +196,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
           <span className="text-[13px] font-medium text-texto">Pôr um efeito em <span className="num">{mmss(tempo)}</span></span>
           <span className="text-[12px] text-texto3">Pare o vídeo no ponto e clique</span>
         </div>
-        <div className="grid grid-cols-4 gap-1.5 xl:grid-cols-7">
+        <div className="grid grid-cols-4 gap-1.5 2xl:grid-cols-7">
           {ORDEM.map((t) => {
             const Ic = ICONE[t]
             const semEmenda = t === 'transicao' && bs.length < 2
@@ -201,10 +204,10 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
               <button key={t} type="button" disabled={semEmenda} title={semEmenda ? 'A transição entra entre dois trechos: este corte tem um só.' : DICA_EFEITO[t]}
                 onClick={() => (t === 'pronto' ? setEscolhendoPronto((v) => !v) : adicionar(t))}
                 aria-expanded={t === 'pronto' ? escolhendoPronto : undefined}
-                className={cx('flex h-[52px] flex-col items-center justify-center gap-1 rounded-lg border px-1 text-[12px] leading-4 transition-colors disabled:opacity-40',
+                className={cx('flex h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 text-[13px] leading-4 transition-colors disabled:opacity-40',
                   t === 'pronto' && escolhendoPronto ? 'border-primario-borda bg-primario-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto')}>
                 <Ic className="h-4 w-4" style={{ color: COR_EFEITO[t] === '#ffffff' ? undefined : COR_EFEITO[t] }} aria-hidden />
-                <span className="text-center">{t === 'zoom' ? 'Zoom' : t === 'pronto' ? 'Pronto' : NOME_EFEITO[t]}</span>
+                <span className="truncate">{t === 'zoom' ? 'Zoom' : t === 'pronto' ? 'Efeito pronto' : NOME_EFEITO[t]}</span>
               </button>
             )
           })}
@@ -329,7 +332,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
 
       {/* o efeito escolhido */}
       {selecionada ? (
-        <div className="animate-entra rounded-xl border border-linha bg-painel2/40 p-3">
+        <div ref={refSel} className="animate-entra scroll-mb-16 rounded-xl border border-linha bg-painel2/40 p-3">
           <div className="flex items-center gap-2">
             {(() => { const Ic = ICONE[selecionada.e.tipo]; return <Ic className="h-4 w-4" style={{ color: COR_EFEITO[selecionada.e.tipo] }} aria-hidden /> })()}
             <span className="text-[14px] font-semibold text-texto">{textoEfeito(selecionada.e)}</span>

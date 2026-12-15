@@ -50,6 +50,7 @@ from .dia_a_dia_api import router as _dia_router; app.include_router(_dia_router
 from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
 from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
+from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
 
@@ -313,7 +314,7 @@ def ler_aparencia(canal: str = ""):
     cfg, canal = _cfg_do_canal_aparencia(canal)
     proprio = isinstance((cfg.get("aparencia_canais") or {}).get(canal), dict)
     return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg), canal=canal,
-                estilo_proprio=proprio)
+                estilo_proprio=proprio, estilo_geral=canal == cfg.get("canal_padrao", "danilo"))
 
 
 @app.delete("/api/aparencia")
@@ -342,12 +343,15 @@ async def salvar_aparencia(request: Request, canal: str = ""):
     canal = _canal_valido(canal) if canal else ""
     cfg = config.carregar()                       # (já migra nome/@ antigos da aparência para Configurações)
     nova = config.mesclar(config.APARENCIA, ap)
-    if canal:                                     # P12: estilo só deste canal (os outros ficam como estavam)
+    padrao_canal = cfg.get("canal_padrao", "danilo")
+    if canal and canal != padrao_canal:           # P12: estilo só deste canal (os outros ficam como estavam)
         if not isinstance(cfg.get("aparencia_canais"), dict):
             cfg["aparencia_canais"] = {}
         cfg["aparencia_canais"][canal] = nova
-    else:
+    else:                                         # o canal padrão usa o estilo geral (o de antes da 1.4.1)
         cfg["aparencia"] = nova
+        if isinstance(cfg.get("aparencia_canais"), dict):
+            cfg["aparencia_canais"].pop(padrao_canal, None)
     if not canal or canal == cfg.get("canal_padrao", "danilo"):
         # campos antigos acompanham (usados na tela final e na descrição)
         cfg["cor_destaque"] = nova["legenda"]["cor_destaque"]

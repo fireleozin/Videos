@@ -9,8 +9,8 @@ import { cx, mmss } from '../../../lib/formato'
 import { blocos, novoId, paraCorte, paraOrigem } from './tempoCorte'
 
 export const MOTIVOS: { valor: MotivoDesfoque; rotulo: string }[] = [
-  { valor: 'tela_app', rotulo: 'Tela do app de corrida' },
-  { valor: 'placa', rotulo: 'Placa de carro' },
+  { valor: 'tela_app', rotulo: 'Tela do app' },
+  { valor: 'placa', rotulo: 'Placa' },
   { valor: 'rosto', rotulo: 'Rosto sem autorização' },
   { valor: 'outro', rotulo: 'Outra coisa' },
 ]
@@ -169,7 +169,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
               <li key={a.id} className={cx('flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5', sel === a.id ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/40')}
                 onClick={() => setSel(a.id)}>
                 <span className="num w-5 text-[12px] text-texto3">{i + 1}.</span>
-                <Selecao aria-label={`O que é a área ${i + 1}`} value={a.motivo} className="h-8 w-[190px] text-[13px]"
+                <Selecao aria-label={`O que é a área ${i + 1}`} value={a.motivo} className="h-8 w-[178px] text-[13px]"
                   onChange={(e) => { const v = e.target.value as MotivoDesfoque; mudar((x) => { const d = x.desfoques?.find((y) => y.id === a.id); if (d) d.motivo = v }) }}>
                   {MOTIVOS.map((m) => <option key={m.valor} value={m.valor}>{m.rotulo}</option>)}
                 </Selecao>
@@ -179,7 +179,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
                   if (v === 'todo') { d.inicio = null; d.fim = null; return }
                   const b = (o && o.video === d.video ? bs[o.k] : null) ?? bs.find((y) => y.video === d.video)
                   if (b) { d.inicio = b.inicio; d.fim = b.fim }
-                })} opcoes={[{ valor: 'todo', rotulo: 'Corte todo' }, { valor: 'trecho', rotulo: tr ? `Só no trecho ${tr.k + 1}` : 'Só neste trecho' }]} />
+                })} opcoes={[{ valor: 'todo', rotulo: 'Corte todo' }, { valor: 'trecho', rotulo: tr ? `Só o trecho ${tr.k + 1}` : 'Só este trecho' }]} />
                 {videos.length > 1 && <span className="text-[12px] text-texto3">vídeo {videos.findIndex((v) => v.id === a.video) + 1}</span>}
                 <span className="ml-auto flex items-center">
                   {ondeTc !== null && <Botao tam="sm" variante="fantasma" onClick={(e) => { e.stopPropagation(); ir(ondeTc + 0.5) }}>Ver</Botao>}

@@ -1147,19 +1147,20 @@ def _geometria(item: dict, inf, previa: bool) -> tuple:
     return int(W * f) // 2 * 2, int(H * f) // 2 * 2
 
 
-def _filtro_imagem(inf, W: int, H: int, fator: float, fps: int) -> str:
+def _filtro_imagem(inf, W: int, H: int, fator: float, fps: int, depois: str = "") -> str:
+    """Imagem de um pedaço: velocidade, quadros por segundo, tamanho final (fundo desfocado se o formato do
+    original for outro) e `depois` (as legendas, já no tempo do vídeo final)."""
     sdr = midia.filtro_sdr(inf)
     ar_src = inf.largura / max(inf.altura, 1)
     ar_dst = W / H
     base = f"[0:v]{sdr}setpts=(PTS-STARTPTS)*{fator:.5f},fps={fps}"
+    fim = f",tpad=stop_mode=clone:stop_duration=0.5{depois},format=yuv420p[v]"
     if abs(ar_src - ar_dst) / ar_dst < 0.08:
-        return (f"{base},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1,"
-                f"tpad=stop_mode=clone:stop_duration=0.5,format=yuv420p[v]")
+        return f"{base},scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H},setsar=1{fim}"
     fundo = (f"scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},scale={max(W // 4, 2) // 2 * 2}:"
              f"{max(H // 4, 2) // 2 * 2},gblur=sigma=10,scale={W}:{H},eq=brightness=-0.05")
     return (f"{base},split=2[a][b];[a]{fundo}[bg];[b]scale={W}:{H}:force_original_aspect_ratio=decrease:"
-            f"flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,tpad=stop_mode=clone:stop_duration=0.5,"
-            f"format=yuv420p[v]")
+            f"flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1{fim}")
 
 
 def _executar(args: list, dur: float, cwd: Path | None = None) -> None:
@@ -1202,7 +1203,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         fps = min(fps, 30)
     vol = _limitar(_num(est.get("volume_original_db"), VOLUME_PADRAO), VOLUME_MIN, VOLUME_MAX)
 
-    # 1) cada pedaço com a sua velocidade vira um arquivo (um de cada vez: memória baixa)
+    # 1) pedaços (cada um com a sua velocidade), no tempo do vídeo final
     pedacos = []
     for s in p["segmentos"]:
         if s["o_ini"] >= total - 0.02:
@@ -1212,54 +1213,105 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             dur_o = min((b - a) * s["fator"], total - o_ini)
             if dur_o > 0.04:
                 pedacos.append((vid, cam, a, b, s["fator"], round(dur_o, 3), s["fala"], o_ini))
-    lista = []
-    soma = 0.0
-    for k, (vid, cam, a, b, f, dur_o, fala, _o) in enumerate(pedacos):
-        prog(0.05 + 0.6 * k / max(len(pedacos), 1), f"Montando as cenas ({k + 1} de {len(pedacos)})")
-        inf = infos[vid]
-        arq = trabalho / f"seg_{k:04d}.mkv"
-        filtro = _filtro_imagem(inf, W, H, f, fps)
-        ganho = 0.0 if fala else vol
-        entradas = [midia.FFMPEG, "-v", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{(b - a) + 0.1:.3f}", "-i", cam]
-        if inf.tem_audio:
-            filtro += (f";[0:a]asetpts=PTS-STARTPTS,atempo={1 / f:.5f},aresample=48000,"
-                       f"aformat=sample_rates=48000:channel_layouts=stereo,volume={ganho:.1f}dB,apad[a]")
-        else:
-            entradas += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
-            filtro += ";[1:a]anull[a]"
-        qual = ["-preset", "ultrafast", "-crf", "28"] if previa else ["-preset", "veryfast", "-crf", "16"]
-        (trabalho / f"seg_{k:04d}.txt").write_text(filtro, encoding="utf-8")
-        _executar(entradas + midia.args_filtro_arquivo(f"seg_{k:04d}.txt") +
-                  ["-map", "[v]", "-map", "[a]", "-t", f"{dur_o:.3f}", "-c:v", "libx264", *qual, "-g", str(fps * 2),
-                   "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", arq.name], dur_o, trabalho)
-        lista.append(f"file '{arq.name}'")
-        soma += dur_o
+    pecas = [pc for pc in p["pecas"] if pc["o_ini"] < total - 0.05 and pc["n_fim"] - pc["n_ini"] > 0.05]
+
+    # 2) legendas (antes das imagens: entram em cada pedaço já no tempo final; o vídeo é gravado uma vez só)
+    prog(0.03, "Escrevendo as legendas")
+    fontes = trabalho / "fontes"
+    if config.FONTES.exists() and not fontes.exists():
+        shutil.copytree(config.FONTES, fontes)
+    legs = []
+    censura = cfg.get("censura") if isinstance(cfg.get("censura"), dict) else config.PADRAO.get("censura") or {}
+    avisos_render = []
+    if item.get("legendas", True) and p.get("fala_camera"):
+        try:
+            from . import legendas
+            pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"]) if a < total]
+            if pf:
+                legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", censura,
+                                   str(trabalho / "fala.ass"), largura=W, altura=H)
+                legs.append("fala.ass")
+        except Exception as e:  # noqa: BLE001  (a legenda da fala é extra: o vídeo sai sem ela)
+            avisos_render.append(f"Legenda da fala da câmera não entrou ({str(e)[:120]}).")
+    if est.get("legenda_narracao", True):
+        pal_saida = palavras_narracao_na_saida(narr.get("palavras") or [], pecas)
+        if ass_narracao(pal_saida, W, H, censura, trabalho / "narr.ass", total):
+            legs.append("narr.ass")
+
+    # 3) cada pedaço vira um arquivo, um de cada vez (memória baixa), já com o encoder final
+    enc = "libx264" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
+    queda = None
+
+    def venc():
+        return (["-c:v", "libx264", "-preset", "veryfast", "-crf", "27"] if previa else midia.args_encoder(enc))
+
+    def gravar_pedacos():
+        lista_, soma_ = [], 0.0
+        for k, (vid, cam, a, b, f, dur_o, fala, o_ini) in enumerate(pedacos):
+            prog(0.05 + 0.75 * k / max(len(pedacos), 1), f"Montando as cenas ({k + 1} de {len(pedacos)})")
+            inf = infos[vid]
+            arq = trabalho / f"seg_{k:04d}.mkv"
+            depois = ""
+            if legs:   # a legenda usa o tempo do vídeo final: desloca, desenha e volta a zero
+                depois = (f",setpts=PTS+{o_ini:.4f}/TB," + ",".join(f"ass={x}:fontsdir=fontes" for x in legs)
+                          + ",setpts=PTS-STARTPTS")
+            filtro = _filtro_imagem(inf, W, H, f, fps, depois)
+            ganho = 0.0 if fala else vol
+            entradas = [midia.FFMPEG, "-v", "error", "-y", "-ss", f"{a:.3f}", "-t", f"{(b - a) + 0.1:.3f}", "-i", cam]
+            if inf.tem_audio:
+                filtro += (f";[0:a]asetpts=PTS-STARTPTS,atempo={1 / f:.5f},aresample=48000,"
+                           f"aformat=sample_rates=48000:channel_layouts=stereo,volume={ganho:.1f}dB,apad[a]")
+            else:
+                entradas += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
+                filtro += ";[1:a]anull[a]"
+            (trabalho / f"seg_{k:04d}.txt").write_text(filtro, encoding="utf-8")
+            _executar(entradas + midia.args_filtro_arquivo(f"seg_{k:04d}.txt") +
+                      ["-map", "[v]", "-map", "[a]", "-t", f"{dur_o:.3f}", *venc(), "-g", str(fps * 2),
+                       "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", arq.name], dur_o, trabalho)
+            lista_.append(f"file '{arq.name}'")
+            soma_ += dur_o
+        return lista_, soma_
+    try:
+        lista, soma = gravar_pedacos()
+    except RuntimeError as e:
+        if enc == "libx264":
+            raise
+        queda = f"{enc} falhou ({str(e)[-120:]}); gravado pelo processador"
+        enc = "libx264"
+        lista, soma = gravar_pedacos()
     (trabalho / "lista.txt").write_text("\n".join(lista) + "\n", encoding="utf-8")
-    prog(0.68, "Juntando as cenas")
+    prog(0.82, "Juntando as cenas")
     _executar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "lista.txt", "-c", "copy",
                "base.mkv"], soma, trabalho)
     for k in range(len(pedacos)):            # os pedaços já estão no base.mkv: libera o disco logo
         (trabalho / f"seg_{k:04d}.mkv").unlink(missing_ok=True)
 
-    # 2) faixa da narração já no lugar (pedaços com o tempo da saída)
-    prog(0.72, "Preparando a narração")
-    pecas = [pc for pc in p["pecas"] if pc["o_ini"] < total - 0.05 and pc["n_fim"] - pc["n_ini"] > 0.05]
+    # 4) faixa da narração já no lugar (pedaços com o tempo da saída)
+    prog(0.86, "Preparando a narração")
     partes, rot = [], []
     trat = ("aresample=48000,aformat=sample_rates=48000:channel_layouts=mono,highpass=f=70,"
             "acompressor=threshold=-20dB:ratio=3:attack=10:release=200")
     if pecas:
-        partes.append(f"[0:a]{trat},asplit={len(pecas)}" + "".join(f"[p{i}]" for i in range(len(pecas))) if len(pecas) > 1
-                      else f"[0:a]{trat}[p0]")
-        for i, pc in enumerate(pecas):
-            d = min(pc["n_fim"] - pc["n_ini"], total - pc["o_ini"])
-            atraso = int(round(pc["o_ini"] * 1000))
-            partes.append(f"[p{i}]atrim={pc['n_ini']:.3f}:{pc['n_ini'] + d:.3f},asetpts=PTS-STARTPTS,"
-                          f"afade=t=in:d=0.03,afade=t=out:st={max(d - 0.05, 0):.3f}:d=0.05,"
-                          f"adelay={atraso}|{atraso}[q{i}]")
+        # silêncio + pedaço + silêncio + pedaço... emendados (concat: cada pedaço cai exatamente no seu tempo)
+        pecas_ord = sorted(pecas, key=lambda x: x["o_ini"])
+        partes.append(f"[0:a]{trat},asplit={len(pecas_ord)}" + "".join(f"[p{i}]" for i in range(len(pecas_ord)))
+                      if len(pecas_ord) > 1 else f"[0:a]{trat}[p0]")
+        cursor = 0.0
+        for i, pc in enumerate(pecas_ord):
+            ini_o = max(pc["o_ini"], cursor)
+            n0 = pc["n_ini"] + (ini_o - pc["o_ini"])
+            d = min(pc["n_fim"] - n0, total - ini_o)
+            if ini_o - cursor > 0.001:
+                partes.append(f"anullsrc=r=48000:cl=mono,atrim=0:{ini_o - cursor:.4f}[s{i}]")
+                rot.append(f"[s{i}]")
+            if d <= 0.01:
+                partes.append(f"[p{i}]anullsink")
+                continue
+            partes.append(f"[p{i}]atrim={n0:.4f}:{n0 + d:.4f},asetpts=PTS-STARTPTS,"
+                          f"afade=t=in:d=0.03,afade=t=out:st={max(d - 0.05, 0):.4f}:d=0.05[q{i}]")
             rot.append(f"[q{i}]")
-        junta = (f"{''.join(rot)}amix=inputs={len(rot)}:normalize=0:dropout_transition=0" if len(rot) > 1
-                 else f"{rot[0]}anull")
-        partes.append(f"{junta},apad=whole_dur={total:.3f},atrim=0:{total:.3f},"
+            cursor = ini_o + d
+        partes.append(f"{''.join(rot)}concat=n={len(rot)}:v=0:a=1,apad=whole_dur={total:.3f},atrim=0:{total:.3f},"
                       "aformat=sample_rates=48000:channel_layouts=stereo[n]")
         (trabalho / "narr.txt").write_text(";\n".join(partes), encoding="utf-8")
         _executar([midia.FFMPEG, "-v", "error", "-y", "-i", arquivo] + midia.args_filtro_arquivo("narr.txt") +
@@ -1268,30 +1320,9 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         _executar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                    "-t", f"{total:.3f}", "-c:a", "pcm_s16le", "narr.wav"], total, trabalho)
 
-    # 3) legendas: narração no "só letra branca"; fala da câmera no estilo do canal
-    prog(0.76, "Escrevendo as legendas")
-    fontes = trabalho / "fontes"
-    if config.FONTES.exists() and not fontes.exists():
-        shutil.copytree(config.FONTES, fontes)
-    filtros_v = []
-    censura = cfg.get("censura") if isinstance(cfg.get("censura"), dict) else config.PADRAO.get("censura") or {}
-    if est.get("legenda_narracao", True):
-        pal_saida = palavras_narracao_na_saida(narr.get("palavras") or [], pecas)
-        if ass_narracao(pal_saida, W, H, censura, trabalho / "narr.ass", total):
-            filtros_v.append("ass=narr.ass:fontsdir=fontes")
-    if item.get("legendas", True) and p.get("fala_camera"):
-        try:
-            from . import legendas
-            pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"]) if a < total]
-            if pf:
-                legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", censura,
-                                   str(trabalho / "fala.ass"), largura=W, altura=H)
-                filtros_v.insert(0, "ass=fala.ass:fontsdir=fontes")
-        except Exception as e:  # noqa: BLE001  (a legenda da fala é extra: o vídeo sai sem ela)
-            item.setdefault("_avisos_render", []).append(f"Legenda da fala da câmera não entrou ({e}).")
-
-    # 4) mistura final: narração na frente, som original baixo (nunca zerado) e abafado enquanto a narração fala
-    prog(0.8, "Misturando o som e gravando o vídeo")
+    # 5) mistura final (o vídeo não é gravado de novo): narração na frente, som original baixo (nunca zerado) e
+    #    abafado enquanto a narração fala; na fala da câmera do "misto" a narração está calada e o som volta cheio
+    prog(0.9, "Misturando o som")
     graf = ["[1:a]asplit=2[nar][sc]", "[0:a]aformat=sample_rates=48000:channel_layouts=stereo[amb0]"]
     if est.get("abafar", True):
         graf.append("[amb0][sc]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=500[amb]")
@@ -1299,26 +1330,12 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         graf += ["[sc]anullsink", "[amb0]anull[amb]"]
     graf.append("[nar][amb]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
                 f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
-    graf.append(f"[0:v]{','.join(filtros_v) + ',' if filtros_v else ''}format=yuv420p[vout]")
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
-    enc = "libx264" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
     temp = trabalho / ("final" + saida.suffix)
-
-    def gravar(enc_: str):
-        venc = (["-c:v", "libx264", "-preset", "veryfast", "-crf", "27"] if previa else midia.args_encoder(enc_))
-        _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
-                  + midia.args_filtro_arquivo("final.txt")
-                  + ["-map", "[vout]", "-map", "[aout]", *venc, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-                     "-ar", "48000", "-t", f"{total:.3f}", "-movflags", "+faststart", temp.name], total, trabalho)
-    queda = None
-    try:
-        gravar(enc)
-    except RuntimeError as e:
-        if enc == "libx264":
-            raise
-        queda = f"{enc} falhou ({str(e)[-120:]}); gravado pelo processador"
-        enc = "libx264"
-        gravar(enc)
+    _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
+              + midia.args_filtro_arquivo("final.txt")
+              + ["-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                 "-t", f"{total:.3f}", "-movflags", "+faststart", temp.name], total, trabalho)
     saida.parent.mkdir(parents=True, exist_ok=True)
     try:
         os.replace(temp, saida)
@@ -1346,7 +1363,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     linha = (f"{NOMES[est['tipo']]}: {n_anc} âncora(s), velocidade {p['vel_min']:.2f}x a {p['vel_max']:.2f}x, "
              f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else ""))
     item["relatorio_render"] = {"linha": linha, "encoder": enc, "queda": queda, "etapas": {
-        "total_s": round(time.time() - t0, 1)}, "avisos": list(p.get("avisos") or []) + item.pop("_avisos_render", []),
+        "total_s": round(time.time() - t0, 1)}, "avisos": list(p.get("avisos") or []) + avisos_render,
         "lufs": lufs, "pico_dbtp": pico}
     if not previa:
         est["resumo"] = _resumo(p)
@@ -1419,6 +1436,8 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
             raise ValueError("Só a edição completa tem tipo de vídeo.")
         est = _novo_estado("conversa", None, None)
     tipo = mudancas.get("tipo")
+    if tipo is not None and not isinstance(tipo, str):
+        raise ValueError("Tipo de vídeo desconhecido.")
     if tipo is not None:
         if tipo not in TIPOS:
             raise ValueError("Tipo de vídeo desconhecido.")
@@ -1435,8 +1454,9 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
         if k in mudancas:
             est[k] = bool(mudancas[k])
     por_id = {a["id"]: a for a in est.get("ancoras") or []}
-    for m in mudancas.get("ancoras") or []:
-        a = por_id.get(str(m.get("id")))
+    lista = mudancas.get("ancoras")
+    for m in lista if isinstance(lista, list) else []:
+        a = por_id.get(str(m.get("id"))) if isinstance(m, dict) else None
         if not a:
             continue
         if "ajuste" in m:
@@ -1456,7 +1476,7 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
                                               "ativa": True, "auto": False, "nota": None, "fala": "", "cena": ""})
         est["ancoras"].sort(key=lambda a: a["n"])
     apagar = mudancas.get("apagar_ancora")
-    if apagar:
+    if isinstance(apagar, str) and apagar:
         est["ancoras"] = [a for a in est.get("ancoras") or [] if a["id"] != apagar or a.get("auto")]
     # o roteiro (plano.json) acompanha o tipo
     with config.trava(config.LOTES / lote / "plano.json"):

@@ -17,7 +17,7 @@ from cortes_app import (agenda_dia, comentario, config, diagnostico, marcas, pac
 def test_redigir_tira_chaves_emails_caminhos_e_nomes(app_isolado, monkeypatch):
     monkeypatch.setattr(diagnostico, "_nomes_sensiveis", lambda: ["Fulana"])
     t = diagnostico.redigir(
-        "chave sk-ant-api03-ABCDEFGHIJKLMNOPQRSTUV e github_pat_11ABCDEFG0123456789_xyz, e-mail fulana.silva@gmail.com "
+        "chave sk-" "ant-api03-ABCDEFGHIJKLMNOPQRSTUV e github_pat_11ABCDEFG0123456789_xyz, e-mail fulana.silva@gmail.com "
         r"arquivo C:\Users\Fulana\Videos\a.mp4 e /home/fulana/x, token=abc123 api_key: zzz "
         "tel (11) 98765-4321 cpf 123.456.789-09 falou com a Fulana")
     for proibido in ("sk-ant", "github_pat", "gmail", "Fulana", "fulana", "abc123", "zzz", "98765", "123.456"):
@@ -27,9 +27,9 @@ def test_redigir_tira_chaves_emails_caminhos_e_nomes(app_isolado, monkeypatch):
 
 def test_diagnostico_tem_as_partes_e_nunca_a_chave(app_isolado):
     cfg = config.carregar()
-    cfg["anthropic_api_key"] = "sk-ant-segredo-muito-longo-123456"
+    cfg["anthropic_api_key"] = "sk-" + "ant-segredo-muito-longo-123456"
     config.salvar(cfg)
-    (config.DADOS / "app.log").write_text("ok\nTraceback: erro em C:\\Users\\Maria\\x.py sk-ant-segredo-muito-longo-123456\n",
+    (config.DADOS / "app.log").write_text("ok\nTraceback: erro em C:\\Users\\Maria\\x.py sk-" "ant-segredo-muito-longo-123456\n",
                                           encoding="utf-8")
     (config.DADOS / "eventos.jsonl").write_text(json.dumps({"quando": time.time(), "nivel": "erro",
                                                             "titulo": "Parou com erro", "texto": "falhou"}) + "\n",

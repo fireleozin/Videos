@@ -152,6 +152,9 @@ postado, quando}`. Passou de 5 MB vira `decisoes.1.jsonl`. Falha ao registrar nu
 `{modo: "edicao", edicao: {id: "E1", titulos: [str], titulo, descricao, formato, legendas, tirar_pausas, desfocar,
 modo, trechos: [{video, inicio, fim, capitulo}], duracao, duracao_estimada, previa_url, previa_estado,
 momento_thumbnail: {video, inicio, fim}}}`
+1.4.1 (só quando o tipo não é "conversa"): `tipo_video`, `trechos_fala` (o roteiro só de fala, para voltar),
+`narracao: true` e `duracao_narracao` (tipos com narração; aí `tirar_pausas` é false e os trechos são os pedaços da
+linha do tempo da narração), e trechos com `sem_fala: true` (cenas sem fala do vlog/B-roll).
 
 ## Mídia
 - `GET /midia/{caminho_relativo_a_dados}` e `GET /api/video?lote=..&video=V1` → vídeo com suporte a `Range`
@@ -169,6 +172,12 @@ momento_thumbnail: {video, inicio, fim}}}`
   titulo, progresso, velocidade, eta, estado: "na_fila"|"baixando"|"pronto"|"erro", erro, arquivo, duracao,
   miniatura_url, criado}]`
 - `DELETE /api/downloads/{id}`
+- 1.4.1: link de **um arquivo** do Google Drive (`drive.google.com/file/d/<id>/view`, `open?id=`, `uc?id=`) baixa
+  direto de `drive.usercontent.google.com/download?id=<id>&export=download&confirm=t`, com o nome original do
+  `Content-Disposition` (limpo: sem pastas, sem caracteres/nomes proibidos do Windows, até 120 letras). Só vídeo
+  (MP4, MOV, MKV, WEBM, M4V, AVI, 3GP) e áudio (M4A, MP3, WAV, AAC, OGG, OPUS, FLAC, WMA); até 30 GB (vídeo) / 2 GB
+  (áudio), espaço livre conferido; baixa para `.parcial`, confere a assinatura do formato e o ffprobe, e só então
+  troca o nome (senão apaga). Download de áudio sai com `audio: true` e sem miniatura (nunca cria lote sozinho).
 
 ## Referências de estilo
 - `GET /api/referencias` → `[{id, nome, links, ativa, guia, resumo, videos: [...], status: {etapa, mensagem, erro}}]`
@@ -247,6 +256,93 @@ Escolha da música no plano (gravada pela revisão com o `PUT .../plano` de semp
   (nunca antes de 0,08 s depois da última palavra; alonga no máximo até 0,06 s antes da próxima palavra do original);
   pop-ups e zoom/punch-in também vão para a batida (±120 ms). A música começa no 0 do vídeo e repete (as batidas
   repetem junto). `efeitos_usados.ritmo: bool` diz se foi usado.
+
+## Narração e tipo do vídeo (1.4.1)
+Edição completa com dois jeitos de ter o áudio: **do próprio vídeo** (`conversa`, o de sempre; `vlog`, falas + cenas
+curtas sem fala) ou **narração por cima** (`montado`, `bruto`, `hibrido`). A narração é a linha do tempo mestre.
+- `POST /api/lotes` aceita em `opcoes`: `tipo_video: "conversa"|"vlog"|"montado"|"bruto"|"hibrido"`,
+  `narracao: "<caminho do áudio>"` (obrigatório e conferido nos 3 tipos com narração: existe, é áudio ou vídeo com
+  som; senão 400) e `sugestao_tipo: {tipo, motivo}` (a sugestão que a tela mostrou). Sem `tipo_video` (ou
+  "conversa" sem narração) o lote é exatamente o da 1.4.0 (nada novo é gravado).
+- `POST /api/narracao/sugerir` `{caminhos: [str], narracao?: str}` → `{tipo, nome, motivo, duracao_videos,
+  duracao_narracao}`. Pela duração dos arquivos e, se já houver, a transcrição em cache (nada é transcrito aqui).
+- `POST /api/narracao/escolher_arquivo` → `{caminho, nome, duracao}` (janela do Windows; `caminho: ""` se cancelar).
+- `GET /api/narracao/arquivo?caminho=` → `{caminho, nome, duracao}` ou 400 (caminho colado).
+- `GET /api/narracao/audios_baixados` → `[{caminho, nome, duracao, criado}]` (áudios do Baixar mídia).
+- `GET /api/lotes/{id}/narracao` → `{ativo, edicao, tipo, nome_tipo, nomes, sugestao, tem_narracao, arquivo_nome,
+  desloc, volume_original_db, abafar, legenda_narracao, esticar, estender, limites: {volume_min: -24, volume_max: 0,
+  desloc_max: 30, ajuste_max: 15, vel_min: 0.85, vel_max: 1.25}, duracao_narracao, duracao_video,
+  ancoras: [{id, n, v, ajuste, ativa, auto, nota, fala, cena, video, v_local, erro}],
+  resumo: {duracao, vel_min, vel_max, segmentos, avisos: [str], sem_fala_s, fala_camera_s, narracao_s}}`.
+  `n` = tempo na narração, `v` = tempo na linha do tempo dos vídeos (um depois do outro), `ajuste` = empurrão da
+  cena (s), `erro` = quanto a cena ficou fora do lugar depois do limite de velocidade.
+- `PUT /api/lotes/{id}/narracao` `{tipo?, desloc?, volume_original_db?, abafar?, legenda_narracao?, esticar?,
+  estender?, ancoras?: [{id, ajuste?, ativa?}], nova_ancora?: {n, v}, apagar_ancora?: id}` → o mesmo do GET.
+  Refaz o plano só com o cache (nunca transcreve de novo) e atualiza `plano.json` (trechos, duração). Valores fora
+  do limite são presos no limite (volume nunca abaixo de -24 dB: o som original nunca zera). 409 com o lote em
+  andamento; 400 para tipo com narração num lote criado sem narração.
+- Render: os tipos com narração têm render próprio (`narracao.renderizar`): cada pedaço (com a sua velocidade, já
+  com as legendas) é gravado num arquivo, um de cada vez (memória baixa), com o encoder final; junta sem regravar e
+  só mistura o som: narração (passa-alta, compressor) na frente, som original com o volume escolhido e abafado por
+  sidechain enquanto a narração fala; -14 LUFS / -1,5 dBTP. Legenda da narração no estilo `branca` (Montserrat
+  ExtraBold ~74 px, branca, contorno 1,6, sombra suave, a ~70% da altura, sem tarja; palavrão com * só na legenda);
+  no `hibrido` a fala da câmera mantém o estilo do canal e o volume cheio. Estado em `<lote>/narracao.json`.
+- Estilo de legenda novo `branca` ("Só letra branca") também na Aparência (`/api/aparencia/opcoes`).
+
+## Efeitos prontos, animações do app e logo (1.5.0)
+Lógica em `cortes_app/efeitos_prontos.py` (biblioteca e packs), `seguranca_midia.py` (conferência), `animacoes.py`
+(ASS) e `extras_corte.py` (render); rotas em `efeitos_prontos_api.py`. Os arquivos ficam em `dados/efeitos_prontos/`
+(no D:), nunca no repositório.
+
+- `GET /api/efeitos_prontos` → `{itens: [EfeitoPronto], fila: {ativa, atual, pendentes, total, feitos, erros}, pasta,
+  categorias: ["sons","overlays","transicoes","elementos"], hosts: [str], packs: [{id, nome, importado_em, n, recusados,
+  licenca_texto}], defender: bool}` com `EfeitoPronto = {id, nome, categoria, fonte, fonte_nome, proprio, pack, url_pagina,
+  host, licenca, licenca_url, atribuicao_obrigatoria, credito, autor, etiquetas, duracao, resolucao, orientacao, fundo,
+  tem_audio, modo: "som"|"screen"|"screen_rapido"|"multiply"|"lumakey"|"colorkey"|"colorkey_preto"|"colorkey_duplo"|
+  "sobrepor_inteiro"|"alfa"|"cartao", dica, tamanho_bytes, status: "a_conferir"|"aprovado"|"fora", baixado,
+  baixando: "fila"|"baixando"|null, erro, arquivo_url, seguranca: {sha256, tamanho, tipo_real, antivirus, conferido_em,
+  hash_da_lista, host}|null}`. Itens da lista curada (`efeitos_prontos/lista.json`) começam `a_conferir`; pack entra
+  `aprovado`. Vídeo da lista baixa a versão leve (720p) quando existe.
+- `POST /api/efeitos_prontos/baixar` `{ids: [..], refazer?}` | `{categoria}` | `{todos: true}` → `{na_fila, fila}` (um
+  download por vez, em segundo plano). Falha vira `erro` no item (reprovado: "Recusado pela conferência de segurança: …").
+  `POST /api/efeitos_prontos/parar` → `{tirados, fila}`.
+- `PUT /api/efeitos_prontos/{id}` `{status?, nome?, categoria?, credito?}` (nome/categoria/crédito só nos itens de pack) →
+  `EfeitoPronto`. `DELETE /api/efeitos_prontos/{id}` → `{item}` (pack: apaga tudo, `item: null`; lista: só o arquivo).
+- `GET /api/efeitos_prontos/{id}/arquivo` → o arquivo (com `X-Content-Type-Options: nosniff`).
+- `POST /api/efeitos_prontos/importar` (multipart `arquivo` = .zip, `nome?`; até 2 GB) e
+  `POST /api/efeitos_prontos/importar_pasta` `{caminho}` → `{...biblioteca, relatorio: {pack, importados: [{arquivo, id}],
+  recusados: [{arquivo, motivo}], repetidos, ignorados, licenca_texto}}`. Zip com caminho perigoso (`../`, `C:\`, UNC),
+  link simbólico, bomba de zip, mais de 500 arquivos ou mais de 2 GB descompactado: **400 e nada é gravado**. Executável,
+  script e compactado dentro do pack: recusados um a um (o resto entra). `POST /api/escolher_pasta?para=pack` abre a
+  janela de pasta com o título do pack.
+- Conferência de TODO arquivo novo (`seguranca_midia.conferir`; reprovado é apagado na hora): extensão de mídia; tipo
+  real pelos primeiros bytes (exe/zip/script disfarçado = recusado); estrutura até o último byte (átomos do MP4, EBML
+  do WebM, RIFF, páginas do OGG, quadros do MP3 com 2 KB de folga, blocos do PNG, fim do JPEG); tamanho (±10% da lista,
+  máx. 300 MB); ffprobe (formato e trilha esperados, codec de mídia); sha256 (o da lista, ou o gravado no 1º download
+  aprovado da mesma URL); no Windows, `MpCmdRun.exe -Scan -ScanType 3 -File <arquivo> -DisableRemediation` (código 2 =
+  ameaça = recusado; sem Defender: anotado e segue). Download: só `https`, só `seguranca.hosts_permitidos` da lista
+  (redirecionamento para fora = recusado), `Content-Type` de mídia, tamanho igual ao `Content-Length`.
+- Animações do app: `GET /api/animacoes` → `[{id, nome, descricao, auto, dur, alvo, lugar, valor}]` (ids `contador_rs`,
+  `seta`, `circulo`, `curte_segue`, `sininho`, `moldura_rec`); `GET /api/animacoes/{id}/previa.mp4?valor=&x_pct=&y_pct=&lugar=`
+  → vídeo 540x960 de exemplo (cache em `dados/cache/animacoes`). Para quem monta fora do ASS (editor 1.6):
+  `animacoes.gerar(id, destino, largura, altura, duracao, valor=..)` → `.mov` qtrle com transparência;
+  `efeitos_prontos.listar()` / `caminho_local(id)` → itens usáveis.
+- `Corte.extras: [{uid, tipo: "efeito"|"animacao", id, quando: "auto"|s, duracao?, lugar?: "alto"|"baixo",
+  alvo?: {x_pct, y_pct}, valor?}]` — tempos do **vídeo pronto** (depois de tirar as pausas). Automático: som pelo tipo
+  (dinheiro no valor falado, whoosh na troca de cena, suspense no começo, os outros numa reação); overlay/elemento numa
+  reação depois do gancho; transição na 1ª troca de cena depois do gancho; "R$ subindo" no 1º valor em reais falado
+  (com esse valor, no lugar do pop-up dele); seta/círculo numa reação; "curte e segue"/sininho terminando 2 s antes do
+  fim; REC o vídeo todo. Nada visual nos 2,5 s iniciais (ou enquanto o gancho está na tela) nem nos 2 s finais; extras
+  automáticos a 4 s um do outro. Som fica ~-28 LUFS (12–16 LU abaixo da fala). O que entrou vai para
+  `Corte.efeitos_usados.prontos: [{uid, tipo, id, nome, categoria?, t, dur, auto, modo?}]` e `efeitos_usados.logo`;
+  o que ficou de fora vira aviso em `relatorio_render.avisos`. Efeito que não abre no FFmpeg: o corte é refeito sem os
+  efeitos prontos (`_sem_prontos`).
+- Logo própria (G2): `GET /api/aparencia/logo/info` → `{url|null, largura, altura}`; `POST /api/aparencia/logo`
+  (multipart `arquivo`: PNG/JPG/WebP até 10 MB; a borda transparente é cortada, máx. 800 px, regravada como PNG) →
+  `{url, largura, altura, transparente}`; `GET /api/aparencia/logo`; `DELETE /api/aparencia/logo`. Escolhas em
+  `aparencia.logo = {mostrar: false, largura_pct: 6–18 (padrão 12), posicao: "sup_esq"|"sup_dir", opacidade_pct: 70–85}`:
+  canto de cima (60 px das laterais, topo em y 240; 16:9: 50 px), entra 0,2 s depois que o gancho sai; com a moldura
+  REC, desce 80 px.
 
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

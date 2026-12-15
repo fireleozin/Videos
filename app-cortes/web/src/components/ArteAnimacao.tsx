@@ -3,12 +3,12 @@ import { cx } from '../lib/formato'
 
 /** Desenho da animação do app (o mesmo traço do vídeo: amarelo #FFE14D, verde #3EE58A, vermelho #FF3B5C), num
  *  quadro 9:16 escuro. Mexe de leve (SMIL) para dar a ideia do movimento; a prévia de verdade é o vídeo gerado. */
-export function ArteAnimacao({ id, className, valor = 'R$ 340', animar = true, alvo }:
-  { id: IdAnimacao; className?: string; valor?: string; animar?: boolean; alvo?: { x_pct: number; y_pct: number } }) {
+export function ArteAnimacao({ id, className, valor = 'R$ 340', animar = true, alvo, cortar }:
+  { id: IdAnimacao; className?: string; valor?: string; animar?: boolean; alvo?: { x_pct: number; y_pct: number }; cortar?: boolean }) {
   const ax = ((alvo?.x_pct ?? 50) / 100) * 90
   const ay = ((alvo?.y_pct ?? 55) / 100) * 160
   return (
-    <svg viewBox="0 0 90 160" className={cx('block', className)} role="img" aria-label={`Desenho da animação`}>
+    <svg viewBox="0 0 90 160" preserveAspectRatio={cortar ? 'xMidYMid slice' : 'xMidYMid meet'} className={cx('block', className)} aria-hidden>
       <defs>
         <linearGradient id={`fundo-${id}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#27314f" /><stop offset="1" stopColor="#0b0c12" />

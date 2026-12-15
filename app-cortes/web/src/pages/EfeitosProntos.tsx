@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react'
 import {
-  AudioLines, Ban, Check, ChevronDown, CircleDashed, Clock, Download, ExternalLink, FileArchive, Film, FolderOpen, Image as ImageIcon,
+  AudioLines, Ban, Check, ChevronDown, CircleDashed, Clock, Copy, Download, ExternalLink, FileArchive, Film, FolderOpen, Image as ImageIcon,
   Loader2, Lock, Package, Play, RotateCcw, Search, ShieldCheck, Sparkles, Square, Trash2, Wand2,
 } from 'lucide-react'
 import { apiEfeitos, comoEntra, ROTULO_CATEGORIA, urlPreviaAnimacao } from '../api/efeitosProntos'
@@ -8,13 +8,14 @@ import type { Animacao, BibliotecaEfeitos, CategoriaEfeito, EfeitoPronto, Relato
 import { ArteAnimacao } from '../components/ArteAnimacao'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Ficha, Modal, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../components/ui'
-import { bytes, cx } from '../lib/formato'
+import { Aviso, Barra, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto, Ficha, Modal, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../components/ui'
+import { bytes, copiar, cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
 type Aba = 'todos' | CategoriaEfeito | 'animacoes'
 type FiltroStatus = 'todos' | StatusEfeito
 const ICONE: Record<CategoriaEfeito, typeof Film> = { sons: AudioLines, overlays: Sparkles, transicoes: Film, elementos: ImageIcon }
+const UM: Record<CategoriaEfeito, string> = { sons: 'Som', overlays: 'Overlay', transicoes: 'Transição', elementos: 'Elemento' }
 const seg = (s: number | null | undefined) =>
   s == null ? '' : `${(Math.round(s * 10) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} s`
 const semAcento = (t: string) => t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
@@ -90,7 +91,8 @@ function CartaoEfeito({ e, aoMudar, aoBaixar, aoApagar }:
   { e: EfeitoPronto; aoMudar: (s: StatusEfeito) => void; aoBaixar: () => void; aoApagar: () => void }) {
   const Icone = ICONE[e.categoria]
   const fora = e.status === 'fora'
-  const info = [ROTULO_CATEGORIA[e.categoria].replace(/s$/, ''), seg(e.duracao), e.resolucao?.replace('x', '×')].filter(Boolean).join(' · ')
+  const toast = useToast()
+  const info = [UM[e.categoria], seg(e.duracao), e.resolucao?.replace('x', '×')].filter(Boolean).join(' · ')
   return (
     <Cartao className="flex flex-col p-3.5">
       <div className="flex items-start gap-2.5">
@@ -127,15 +129,16 @@ function CartaoEfeito({ e, aoMudar, aoBaixar, aoApagar }:
           <Botao tam="sm" icone={RotateCcw} className="flex-1" onClick={() => aoMudar('a_conferir')}>Trazer de volta</Botao>
         ) : (
           <>
-            <Botao tam="sm" icone={Check} className={cx('flex-1', e.status === 'aprovado' && '!border-sucesso/35 !bg-sucesso/10 !text-sucesso')}
+            <Botao tam="sm" icone={Check} className={cx('min-w-0 flex-1', e.status === 'aprovado' && '!border-sucesso/35 !bg-sucesso/10 !text-sucesso')}
               aria-pressed={e.status === 'aprovado'} title={e.status === 'aprovado' ? 'Clique para voltar a "a conferir"' : 'Conferi a licença: pode entrar nos vídeos'}
               onClick={() => aoMudar(e.status === 'aprovado' ? 'a_conferir' : 'aprovado')}>
               {e.status === 'aprovado' ? 'Aprovado' : 'Aprovar'}
             </Botao>
-            <Botao tam="sm" icone={Ban} onClick={() => aoMudar('fora')} title="Não usar este efeito">Fora</Botao>
+            <BotaoIcone icone={Ban} rotulo="Fora: não usar este efeito" onClick={() => aoMudar('fora')} />
           </>
         )}
-        {e.credito && <BotaoCopiar texto={e.credito} rotulo="Crédito" className="px-2" />}
+        {e.credito && <BotaoIcone icone={Copy} rotulo="Copiar o crédito (para a descrição do post)"
+          onClick={async () => { if (await copiar(e.credito!)) toast.ok('Crédito copiado. Cole na descrição do post.'); else toast.erro('Não consegui copiar.') }} />}
         {e.url_pagina && <a href={e.url_pagina} target="_blank" rel="noreferrer" title="Abrir a página do item (licença)" aria-label="Abrir a página do item"
           className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-texto2 hover:bg-painel3 hover:text-texto"><ExternalLink className="h-4 w-4" /></a>}
         {(e.proprio || e.baixado) && <BotaoIcone icone={Trash2} rotulo={e.proprio ? 'Apagar este efeito' : 'Apagar o arquivo baixado'} className="hover:text-erro" onClick={aoApagar} />}

@@ -29,7 +29,7 @@ dele). Se acontecer, contestar mostrando a página do item. Editar o som (cortar
 
 ## Segurança: o que o app confere ao baixar
 
-Regra para a etapa de download (ainda não implementada no app). O arquivo baixado só entra na
+Implementado na 1.5.0 (`cortes_app/efeitos_prontos.py` e `cortes_app/seguranca_midia.py`; tela **Efeitos prontos**). O arquivo baixado só entra na
 biblioteca se passar em **tudo**; se falhar em qualquer ponto, é apagado na hora, sem abrir nem executar:
 
 1. **Origem:** só `https` e só os hosts oficiais da lista (`seguranca.hosts_permitidos`), sem

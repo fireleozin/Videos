@@ -894,6 +894,7 @@ const FALAS = [
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const nomesLiberados: Record<string, string[]> = {}
 
+const aparenciaCanais: Record<string, Aparencia> = {}
 export async function responderMock(metodo: string, caminho: string, corpo?: unknown): Promise<unknown> {
   await espera(120 + Math.random() * 180)
   atualizarSimulacao()
@@ -958,9 +959,19 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return { id, nome }
   }
   if (rota === '/api/aparencia') {
-    if (metodo === 'PUT') { const { segue_canal, ...resto } = corpo as Aparencia; void segue_canal; aparencia = structuredClone(resto) }
+    // P12 (1.4.1): estilo por canal (canal sem o próprio usa o geral)
+    const cn = params.get('canal') || ''
+    if (metodo === 'PUT') {
+      const { segue_canal, canal: _c, estilo_proprio: _p, ...resto } = corpo as Aparencia; void segue_canal; void _c; void _p
+      if (cn && cn !== 'danilo') aparenciaCanais[cn] = structuredClone(resto)
+      else aparencia = structuredClone(resto)
+    }
+    if (metodo === 'DELETE') delete aparenciaCanais[cn]
     // como o motor: estilo salvo vazio = o padrão do canal (Danilo: legenda "revelar", gancho "palavra_destaque")
-    const r = structuredClone(aparencia)
+    const r = structuredClone(aparenciaCanais[cn] ?? aparencia)
+    r.canal = cn || 'danilo'
+    r.estilo_proprio = !!aparenciaCanais[cn]
+    r.estilo_geral = !cn || cn === 'danilo'
     r.segue_canal = { legenda: !r.legenda.estilo, gancho: !r.titulo.estilo }
     r.legenda.estilo ||= 'revelar'
     r.titulo.estilo ||= 'palavra_destaque'

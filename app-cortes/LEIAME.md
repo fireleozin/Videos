@@ -68,6 +68,30 @@ Os cortes longos (+1 min) saem com no mínimo 65 s de história (a tela final é
 **Série do canal** (Configurações › Canal): selo fixo "DIA 12 · META 30K: R$ 8.400" ou "EP 5", desligado até você
 ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisão pergunta, se faltar).
 
+## Edição completa: áudio do vídeo ou narração por cima (1.4.1)
+No passo **Formato** da Edição completa, escolha de onde vem o som e o **tipo do vídeo**. O app sugere um tipo com
+o motivo numa linha ("parece um vídeo já montado: tem narração separada e pouca fala no vídeo"), mas quem confirma
+é você; dá para trocar depois, na revisão, sem o app ouvir tudo de novo.
+- **Áudio do próprio vídeo**
+  - **Conversa** (padrão, o de sempre): só as falas, sem as pausas. GoPro com passageiros, desabafos.
+  - **Vlog**: as falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou
+    repetida fica de fora; no máximo 35% do vídeo sem fala e nunca mais que ~6 s seguidos sem fala.
+- **Narração por cima** (o áudio que você gravou à parte, ex.: `.m4a` do celular assistindo o vídeo). Escolha o
+  arquivo em "Procurar o áudio…", cole o caminho ou clique num áudio baixado pelo app. A narração está no Google
+  Drive? Cole o link em **Baixar mídia** primeiro.
+  - **Vídeo já montado**: nada é cortado. O app ouve o vídeo e a narração, acha as falas que aparecem nos dois e
+    acelera/desacelera um pouco o vídeo (0,85× a 1,25×) entre elas, para cada fala cair na cena certa.
+  - **Gravação bruta**: para cada frase da narração, o app escolhe o pedaço da gravação na ordem certa, pulando
+    imagem ruim, sem buraco de imagem parada.
+  - **Misto**: você fala na câmera e narra por cima nos vãos. A sua fala na câmera fica inteira e no volume cheio;
+    a narração entra só onde não tem fala. Se não couber, o app avisa e oferece "Esticar o B-roll" ou "Aumentar os vãos".
+- Na **revisão**, o cartão "Áudio e tipo do vídeo" mostra cada **"Fala … encaixada na cena …"** com setas para
+  empurrar a cena 0,5 s mais cedo ou mais tarde, o **volume do som original** (padrão −8 dB; nunca some, o mínimo é
+  −24 dB), "abaixar mais quando a narração fala", "adiantar/atrasar a narração inteira" e âncoras à mão.
+  Mudou algo? Clique em "Atualizar prévia".
+- A legenda da narração sai no estilo **"Só letra branca"** (sem tarja, contorno fino e sombra); palavrão aparece
+  com * só na legenda. A sua fala na câmera (no Misto) mantém a legenda do canal.
+
 ## Canais (cada um com suas regras e referências)
 - O app vem com o canal **"Danilo (motorista de app)"**, já com as regras e 3 guias de referência dele:
   meta financeira, vlog pessoal e carros.
@@ -77,6 +101,9 @@ ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisã
 
 ## Baixar vídeo pelo link
 - Cole o link em **Baixar mídia** (ou no Estúdio). Funciona com YouTube, TikTok, Instagram, Twitch, Kick e Google Drive.
+- **Google Drive**: link de pasta ou de um arquivo (`drive.google.com/file/d/…/view`), compartilhado como "Qualquer
+  pessoa com o link". Vale vídeo e áudio (narração). O arquivo sai com o nome original, e o app confere se é vídeo ou
+  áudio de verdade antes de liberar (senão apaga).
 - O baixador se atualiza sozinho uma vez por dia (o YouTube muda sempre).
 - Se o site pedir login ("confirme que não é um robô", Instagram): em Configurações → Downloads, escolha o navegador
   em que você está logada (Edge, Chrome ou Firefox) e tente de novo.
@@ -98,6 +125,22 @@ ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisã
   (até 0,12 s de diferença). O app só mexe no silêncio: a fala nunca é cortada.
 - **Áudio MP3**: nos vídeos prontos, salva o som do corte em `dados\musicas\audios` e abre a pasta.
 - Separar a voz do rádio do carro (Demucs) fica para uma versão futura: é pesado (uns 2 GB) e lento sem placa NVIDIA.
+
+## Efeitos prontos e animações
+- Em **Efeitos prontos** (menu Acervo) ficam sons, overlays (fumaça, fogo, brilho), transições e elementos grátis com
+  licença para canal monetizado (Mixkit Free e Freesound CC0). Cada item mostra a licença, o crédito (botão para copiar)
+  e o link da página. Itens novos vêm "A conferir": olhe a licença na página e clique em **Aprovar**.
+- O app baixa **só o que você pedir** (um item, uma categoria ou todos), direto do site oficial, para
+  `D:\CortesApp\app\dados\efeitos_prontos`. Antes de liberar, ele confere que o arquivo é mídia de verdade (e não um
+  programa disfarçado), que nada está grudado no fim, o tamanho, o sha256 e, no Windows, passa no **Windows Defender**.
+  O que não passa é apagado na hora.
+- **Importar pack**: um .zip ou uma pasta com os efeitos que você já tem (comprados, grátis com licença comercial ou
+  feitos por você). Só áudio, vídeo e imagem entram; executável e script são recusados. O app nunca baixa nem indica
+  material pirata.
+- **Animações do app** (sem licença de terceiros): "R$ subindo", seta, círculo, "curte e segue", sininho e moldura REC.
+- Para usar: na revisão, **Mais ajustes › Efeitos prontos e animações › Adicionar**. Escolha o efeito, veja a prévia e
+  diga quando entra: **Automático** (o app acha o momento: o valor falado, a troca de cena, uma risada) ou **No tempo**
+  (do vídeo pronto). Depois clique em **Atualizar prévia**. O guia pede no máximo 1 efeito na tela a cada 30 s.
 
 ## Sobre o Claude no app
 - **Assinatura (padrão):** usa o Claude Code instalado em `D:\CortesApp\ferramentas\claude`, logado na sua conta.
@@ -143,6 +186,8 @@ ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisã
   - os comentários na tela (frases curtas de "narrador", escritas pelo Claude; vêm ligados, mas só aparecem
     quando o lote é analisado com o Claude) e a cor por quem fala (em teste e desligada: a fala de outra pessoa,
     como uma passageira, fica rosa; com barulho do carro pode errar, então confira na prévia).
+- **Logo própria** (Estilo dos vídeos › Identidade): envie o PNG da logo (de preferência sem fundo) e escolha o canto
+  de cima, o tamanho (até 18% da largura) e a opacidade. Ela entra depois do gancho. Vem desligada.
 - A **tela final** (curte + segue) usa o nome, o @ e a foto do canal. Para usar uma arte própria, salve-a como
   `D:\CortesApp\app\marca\tela_final.png` (1080×1920).
 - **Regras do canal** (o que o Claude prioriza e evita) ficam em Configurações e podem ser editadas a qualquer hora.

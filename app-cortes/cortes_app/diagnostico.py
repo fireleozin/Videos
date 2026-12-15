@@ -22,6 +22,7 @@ _PADROES = [
     # chaves e tokens conhecidos
     (re.compile(r"sk-ant-[A-Za-z0-9_\-]{8,}"), "[chave-anthropic]"),
     (re.compile(r"sk-[A-Za-z0-9_\-]{16,}"), "[chave]"),
+    (re.compile(r"\bsk_[A-Za-z0-9]{16,}"), "[chave-elevenlabs]"),           # chave da ElevenLabs (tela Voz)
     (re.compile(r"github_pat_[A-Za-z0-9_]{10,}"), "[token-github]"),
     (re.compile(r"gh[pousr]_[A-Za-z0-9]{16,}"), "[token-github]"),
     (re.compile(r"AIza[0-9A-Za-z_\-]{20,}"), "[chave]"),

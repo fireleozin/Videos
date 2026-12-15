@@ -250,11 +250,16 @@ export default function Baixar() {
                       </div>
                     ) : (
                       <div className="mt-3 flex gap-2">
+                        {(d as Download & { audio?: boolean }).audio ? (
+                          // 1.4.1: áudio (ex.: narração do Drive) não é vídeo: entra como narração na Edição completa
+                          <p className="flex-1 text-[12px] leading-[18px] text-texto2">Áudio: use como narração em Estúdio › Formato › Edição completa › “Narração por cima”.</p>
+                        ) : (
                         <Botao tam="sm" variante="suave" icone={Wand2} className="flex-1" disabled={!nArq}
                           title="Abre o Estúdio com estes vídeos: lá você escolhe quais entram e a ordem"
                           onClick={() => nav('/estudio', { state: paraOEstudio(d) })}>
                           Usar no Estúdio
                         </Botao>
+                        )}
                         {d.lote && <Botao tam="sm" onClick={() => nav(`/lotes/${encodeURIComponent(d.lote!)}`)}>Abrir o lote</Botao>}
                       </div>
                     )}

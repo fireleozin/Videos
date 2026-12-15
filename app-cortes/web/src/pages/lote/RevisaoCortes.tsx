@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Scissors, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
@@ -20,6 +20,8 @@ import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte 
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { MusicaDoLote } from '../../components/Musica'
 import { LinhaDoTempo } from './LinhaDoTempo'
+import { MeusTrechos } from './editor/MeusTrechos'
+import { VistasGoPro } from './editor/VistasGoPro'
 import type { usePlano } from './usePlano'
 import { PedidoDoLote, VideosPorCamera, horaGravacao } from './Revisao141'
 
@@ -45,6 +47,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const horarios = useHorarios()
   const nav = useNavigate()
   const [extrasAbertos, setExtrasAbertos] = useState(false)
+  /** 1.6: "Meus trechos" (corte feito à mão) e as vistas da GoPro do lote */
+  const [meusTrechos, setMeusTrechos] = useState(false)
+  const [vistas, setVistas] = useState(false)
+  const temGoPro = lote.videos.some((v) => !v.vertical)
   const desfazer = useToastDesfazer()
   // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
   const ap = useDados(api.aparencia, [])
@@ -494,6 +500,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
                 { icone: Clock, rotulo: 'Redistribuir horários', curto: 'Horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
                   fazer: () => redistribuir('Horários redistribuídos.') },
+                { icone: Scissors, rotulo: 'Meus trechos', curto: 'Meus trechos', dica: 'Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA). Bom para as novelinhas',
+                  fazer: () => setMeusTrechos(true) },
+                ...(temGoPro ? [{ icone: Camera, rotulo: 'Vistas da GoPro', curto: 'Vistas', dica: 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera',
+                  fazer: () => setVistas(true) }] : []),
               ]).map((b) => (
                 <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={`${b.rotulo}: ${b.dica}`} aria-label={b.rotulo} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
                   className="max-[1279px]:w-8 max-[1279px]:px-0">
@@ -588,6 +598,15 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               </Fragment>
             ))}
           </div>
+          {/* 1.6: corte feito à mão (Meus trechos), à vista no fim da lista */}
+          <button type="button" onClick={() => setMeusTrechos(true)}
+            className="mt-3 flex w-full items-center gap-3 rounded-card border border-dashed border-linha2 px-4 py-3 text-left transition-colors hover:border-primario-borda hover:bg-primario-fundo">
+            <Scissors className="h-5 w-5 shrink-0 text-primario-claro" aria-hidden />
+            <span className="min-w-0">
+              <span className="block text-[14px] font-medium text-texto">Criar um corte à mão</span>
+              <span className="block text-[12px] leading-[18px] text-texto3">Marque os pedaços que você quer, de até 5 vídeos, sem IA. Ótimo para as novelinhas.</span>
+            </span>
+          </button>
           {/* "Mais sugestões": reservas e outras ideias, recolhido no fim (o placar só conta os cortes de cima) */}
           <div ref={refExtras} className="scroll-mt-4" />
           <GrupoExtras titulo="Mais sugestões" n={reservas.length + sugestoes.length} aberto={extrasAbertos} mudar={setExtrasAbertos}
@@ -613,6 +632,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
       </div>
 
       {desfazer.elemento}
+      {meusTrechos && <MeusTrechos aberto fechar={() => setMeusTrechos(false)} lote={lote} salvarAntes={edit.salvar}
+        aoCriar={(id) => { recarregar(); setSelecionado(id) }} />}
+      {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} />}
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">

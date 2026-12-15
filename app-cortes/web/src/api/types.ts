@@ -258,6 +258,8 @@ export interface Aparencia {
   /** 1.4.1 (P12): de qual canal é este estilo e se o canal tem estilo próprio (senão usa o geral) */
   canal?: string
   estilo_proprio?: boolean
+  /** é o canal padrão: o estilo dele é o geral (vale para os canais sem estilo próprio) */
+  estilo_geral?: boolean
   memes: {
     /** 1.4.0: padrão do lote para o meme automático da biblioteca (1 por corte, só em pausa) */
     auto?: boolean
