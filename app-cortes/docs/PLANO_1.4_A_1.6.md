@@ -145,3 +145,5 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
   ajustável), com abafamento automático do som original enquanto a narração fala.
 - Legenda da narração com estilo "só letra branca" (sem tarja/caixa), usando os estilos existentes.
 - Baixar vídeo e áudio de link do Google Drive (link público) direto no app, como já faz com outras origens.
+- **N2 Edição completa aproveita cenas sem fala** (B-roll: dirigir, carregar o carro, telas) quando houver narração
+  ou música por cima; hoje o roteiro sem IA guarda quase só os trechos falados.
