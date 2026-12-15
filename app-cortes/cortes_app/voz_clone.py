@@ -41,22 +41,31 @@ LIMITE_TEXTO = 5000
 VEL_MIN, VEL_MAX = 0.8, 1.25
 EXT_REF = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".mov", ".3gp", ".amr"}
 
-# Modelos locais oferecidos no app: SÓ os de licença comercial (código e pesos), conferida em 15/12 (TERCEIROS.md).
-# Comparação com a voz do Danilo em 15/12: Chatterbox teve a voz mais parecida (0,95 numa escala em que outro
-# trecho real dele dá 0,97) e o texto certo; Qwen3-TTS ficou logo atrás (0,93), trocando uma ou outra palavra.
+# Modelos locais oferecidos no app (escolha da dona em 15/12, depois de ouvir a comparação com a voz do Danilo):
+# só os de licença comercial no código E nos pesos (TERCEIROS.md). A pessoa instala um ou os dois e escolhe em cada
+# geração. Medições do teste (CPU de 4 núcleos compartilhada, por isso mais lenta que um PC parado):
+# - Chatterbox: voz mais parecida (0,95; outro trecho real dele dá 0,97), texto certo, ~12 s de CPU por 1 s de fala
+#   com 1 núcleo;
+# - VoxCPM2: voz parecida (0,93), mas pulou/acrescentou palavras com o texto inteiro de uma vez: por isso aqui vai
+#   frase por frase (`por_frase`), e a fala gerada é sempre conferida pelo Whisper (conferir_fala).
+# Qwen3-TTS (Apache-2.0) também foi testado, mas não é oferecido: mais lento e trocou palavras.
 MOTORES = {
     "chatterbox": {
         "nome": "Chatterbox Multilingual", "autor": "Resemble AI", "licenca": "MIT (código e modelo)",
         "pacotes": ["chatterbox-tts==0.1.7", "setuptools<81"], "repo": "ResembleAI/chatterbox",
-        "tamanho_gb": 4.7, "baixar_gb": 3.0, "precisa_texto_ref": False,
-        "nota": "O mais parecido com a voz original no teste com a voz do Danilo, sem errar o texto. Põe uma marca d'água "
-                "inaudível (Perth) no áudio.",
+        "tamanho_gb": 4.7, "baixar_gb": 3.0, "precisa_texto_ref": False, "por_frase": False,
+        "descricao": "A voz mais parecida com a original no teste, e fala o texto certinho.",
+        "velocidade": "Médio: uns 3 a 5 s de espera para cada 1 s de fala num PC comum.", "carregar_s": 30,
+        "nota": "Põe uma marca d'água inaudível (Perth) no áudio, que identifica fala feita por IA.",
     },
-    "qwen3": {
-        "nome": "Qwen3-TTS 0.6B", "autor": "Alibaba (Qwen)", "licenca": "Apache-2.0 (código e modelo)",
-        "pacotes": ["qwen-tts==0.1.1"], "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
-        "tamanho_gb": 4.1, "baixar_gb": 2.5, "precisa_texto_ref": True,
-        "nota": "Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).",
+    "voxcpm2": {
+        "nome": "VoxCPM2", "autor": "OpenBMB", "licenca": "Apache-2.0 (código e modelo)",
+        "pacotes": ["voxcpm==2.0.3", "torch==2.8.0", "torchaudio==2.8.0"], "repo": "openbmb/VoxCPM2",
+        "tamanho_gb": 7.2, "baixar_gb": 5.0, "precisa_texto_ref": True, "por_frase": True,
+        "descricao": "Som limpo (48 kHz) e voz parecida; às vezes pula ou troca uma palavra, então o app confere.",
+        "velocidade": "Mais pesado: leva uns 4 min para carregar e uns 4 a 8 s para cada 1 s de fala.",
+        "carregar_s": 240,
+        "nota": "Usa o texto do que foi falado na gravação de referência (o app transcreve sozinho) para ficar mais parecido.",
     },
 }
 MOTOR_PADRAO = "chatterbox"
@@ -202,6 +211,8 @@ def estado_motores() -> dict:
         lista.append({"id": mid, "nome": m["nome"], "autor": m["autor"], "licenca": m["licenca"],
                       "tamanho_gb": m["tamanho_gb"], "baixar_gb": m["baixar_gb"], "nota": m["nota"],
                       "precisa_texto_ref": m["precisa_texto_ref"], "instalado": pronto,
+                      "descricao": m["descricao"], "velocidade": m["velocidade"], "monetizado": True,
+                      "exemplo_url": f"/api/voz/exemplo/{mid}" if exemplo(mid) else None,
                       "ocupado_gb": round(_tamanho(pasta_motor(mid)) / 1e9, 1) if pronto else 0.0,
                       "rtf": preferencias()["rtf"].get(mid)})
     with _trava:
@@ -510,7 +521,7 @@ def _limpar_texto(texto: str) -> str:
     return t
 
 
-def partes(texto: str, maximo: int = 240) -> list[str]:
+def partes(texto: str, maximo: int = 240, juntar: bool = True) -> list[str]:
     """Divide em blocos de até `maximo` letras (os modelos locais desandam em textos longos): junta frases inteiras
     até o limite (cada bloco custa a "partida" do modelo, então poucos blocos é mais rápido); frase longa demais quebra
     na vírgula, nunca no meio da palavra."""
@@ -527,8 +538,10 @@ def partes(texto: str, maximo: int = 240) -> list[str]:
             saida.append(f[:corte + 1].strip())
             f = f[corte + 1:].strip()
         if f:
-            if saida and len(saida[-1]) + 1 + len(f) <= maximo:
-                saida[-1] = f"{saida[-1]} {f}"      # cabe no mesmo bloco: junta (fala mais natural e mais rápido)
+            # cabe no mesmo bloco: junta (fala mais natural e mais rápido). Frase por frase (VoxCPM2: com o texto
+            # todo de uma vez ele pula palavras) só junta pedacinho muito curto ("Fala rapaziada!")
+            if saida and len(saida[-1]) + 1 + len(f) <= maximo and (juntar or len(saida[-1]) < 25):
+                saida[-1] = f"{saida[-1]} {f}"
             else:
                 saida.append(f)
     return saida
@@ -649,10 +662,10 @@ def tarefas() -> list[dict]:
 def estimativa(provedor: str, motor: str, texto: str) -> dict:
     n = len(_limitar_texto(texto))
     fala_s = n / 14.0                                    # ~14 caracteres por segundo de fala em PT-BR
-    rtf = preferencias()["rtf"].get(motor) or {"chatterbox": 4.0, "qwen3": 6.0}.get(motor, 5.0)
+    rtf = preferencias()["rtf"].get(motor) or {"chatterbox": 4.0, "voxcpm2": 6.0}.get(motor, 5.0)
     est = {"caracteres": n, "fala_s": round(fala_s, 1)}
     if provedor == "local":
-        est["tempo_s"] = round(fala_s * rtf + 40)        # +40 s para carregar o modelo
+        est["tempo_s"] = round(fala_s * rtf + MOTORES.get(motor, {}).get("carregar_s", 40) + 20)
     else:
         from . import voz_elevenlabs as el
         est.update(el.estimar(texto))
@@ -700,7 +713,8 @@ def gerar(d: dict) -> dict:
     t = {"id": tid, "estado": "na_fila", "criado": time.time(), "perfil": p["id"], "perfil_nome": p["nome"],
          "provedor": provedor, "motor": motor if provedor == "local" else "elevenlabs", "texto": texto,
          "velocidade": vel, "formato": formato, "lote": lote, "progresso": 0.0, "mensagem": "Na fila",
-         "arquivo": None, "url": None, "duracao": None, "erro": None, "via": None,
+         "arquivo": None, "url": None, "duracao": None, "erro": None, "via": None, "conferencia": None,
+         "semente": max(1, min(int(d.get("semente") or 7), 10 ** 6)) if str(d.get("semente") or "7").isdigit() else 7,
          "_saida": str(saida), "_cancelar": False}
     global _trabalhador
     with _trava:
@@ -786,16 +800,88 @@ def _gerar_uma(t: dict) -> None:
         midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(bruto), "-af", ",".join(filtros), "-ar", "48000",
                      "-ac", "1", *cod, str(final)], timeout=600)
         dur = duracao(final)
+        t.update(mensagem="Conferindo se a voz falou o texto certo", progresso=0.97)
+        conf = conferir_fala(t["texto"], final)
         _anotar({"acao": "gerado", "perfil": p["id"], "nome": p["nome"], "provedor": t["provedor"],
                  "motor": t["motor"], "via": t.get("via"), "texto": t["texto"], "caracteres": len(t["texto"]),
-                 "arquivo": str(final), "lote": t["lote"], "duracao": round(dur, 1)})
+                 "arquivo": str(final), "lote": t["lote"], "duracao": round(dur, 1),
+                 "erro_texto": conf["wer"] if conf else None})
         if t["lote"]:
             marcar_lote(t["lote"], str(final))
         with _trava:
             t.update(estado="pronto", progresso=1.0, mensagem="Pronto", arquivo=str(final), duracao=round(dur, 1),
-                     url=f"/api/voz/arquivo?{_q(str(final))}")
+                     url=f"/api/voz/arquivo?{_q(str(final))}", conferencia=conf)
     finally:
         shutil.rmtree(trab, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- conferência da fala (Whisper)
+LIMITE_ERRO = 0.12          # acima disso (e com 2+ palavras diferentes) a tela avisa: "ouvir antes de usar"
+
+
+def _palavras_norm(texto: str) -> list[str]:
+    """Palavras comparáveis: sem acento nem pontuação, "R$ 340,00"/"trezentos e quarenta" → "340", "km" → quilometros."""
+    from . import numeros
+    t = unicodedata.normalize("NFKD", str(texto or "").lower())
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    t = re.sub(r"r\$", " ", t)                                    # "R$ 340" e "340 reais" contam igual
+    t = re.sub(r"(\d)[.,](\d{3})\b", r"\1\2", t)                 # 1.008 → 1008
+    t = re.sub(r"(\d+),00\b", r"\1", t)                          # 340,00 → 340
+    t = re.sub(r"(\d+)\s*km\b", r"\1 quilometros", t)
+    t = re.sub(r"\bkm\b", "quilometros", t)
+    toks = [w for w in re.findall(r"[a-z0-9]+", t) if w not in ("reais", "real")]
+    saida, i = [], 0
+    for n in numeros.numeros_no_texto(toks, dinheiro=False):
+        saida += toks[i:n.i0]
+        v = n.valor
+        saida.append(str(int(v)) if v == int(v) else f"{v:.2f}")
+        i = n.i1 + 1
+    return saida + toks[i:]
+
+
+def comparar_fala(texto: str, ouvido: str) -> dict:
+    """{wer, faltou, sobrou, aviso}: o que o Whisper ouviu comparado com o texto pedido."""
+    import difflib
+    a, b = _palavras_norm(texto), _palavras_norm(ouvido)
+    faltou, sobrou, erros = [], [], 0
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(a=a, b=b, autojunk=False).get_opcodes():
+        if op == "equal":
+            continue
+        erros += max(i2 - i1, j2 - j1)
+        if i2 > i1:
+            faltou.append(" ".join(a[i1:i2]))
+        if j2 > j1:
+            sobrou.append(" ".join(b[j1:j2]))
+    wer = round(erros / max(1, len(a)), 3)
+    return {"wer": wer, "faltou": faltou[:6], "sobrou": sobrou[:6], "ouvido": ouvido.strip()[:2000],
+            "aviso": wer > LIMITE_ERRO and erros >= 2}
+
+
+def _transcrever_saida(arquivo: Path) -> str:
+    """O Whisper do app ouvindo a fala gerada (o mesmo modelo da transcrição dos vídeos)."""
+    from . import transcrever
+    cfg = config.carregar()
+    modelo = transcrever._carregar_modelo(cfg.get("whisper_modelo", "large-v3-turbo"), int(cfg.get("whisper_threads") or 0))
+    segs, _ = modelo.transcribe(midia.audio_16k(str(arquivo)), language="pt", beam_size=1, vad_filter=False,
+                                condition_on_previous_text=False)
+    return " ".join(sg.text.strip() for sg in segs)
+
+
+def conferir_fala(texto: str, arquivo: Path) -> dict | None:
+    """None quando não dá para conferir (Whisper não instalado, erro): a fala sai do mesmo jeito."""
+    try:
+        return comparar_fala(texto, _transcrever_saida(arquivo))
+    except Exception:  # noqa: BLE001
+        return None
+
+
+# ---------------------------------------------------------------- exemplos ("Ouvir exemplo")
+def exemplo(motor: str) -> Path | None:
+    """Exemplo de cada modelo, feito com a voz PRÓPRIA do modelo (ninguém real), guardado no app."""
+    if motor not in MOTORES:
+        return None
+    arq = Path(__file__).parent / "recursos" / "voz_exemplos" / f"{motor}.mp3"
+    return arq if arq.exists() else None
 
 
 def _q(caminho: str) -> str:
@@ -829,11 +915,12 @@ def _threads() -> int:
 
 def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
     motor = t["motor"]
-    frases = partes(t["texto"])
+    frases = partes(t["texto"], maximo=200 if MOTORES[motor].get("por_frase") else 240,
+                    juntar=not MOTORES[motor].get("por_frase"))
     pedido = trab / "pedido.json"
     pedido.write_text(json.dumps({"motor": motor, "acao": "gerar", "repo": MOTORES[motor]["repo"],
                                   "referencia": str(referencia(p["id"])), "ref_texto": p.get("ref_texto") or "",
-                                  "partes": frases, "saida": str(trab), "semente": 7,
+                                  "partes": frases, "saida": str(trab), "semente": int(t.get("semente") or 7),
                                   "threads": _threads()}, ensure_ascii=False),
                       encoding="utf-8")
     t.update(mensagem="Carregando o modelo de voz (leva ~1 min)", progresso=0.05)

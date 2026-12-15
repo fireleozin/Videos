@@ -7,7 +7,7 @@ Este arquivo usa só a biblioteca padrão + o modelo: nada de importar cortes_ap
 
   python voz_motor.py pedido.json
 
-pedido.json: {"motor": "chatterbox"|"qwen3", "acao": "baixar"|"gerar", "referencia": "...wav", "ref_texto": "...",
+pedido.json: {"motor": "chatterbox"|"voxcpm2", "acao": "baixar"|"gerar", "referencia": "...wav", "ref_texto": "...",
               "partes": ["frase 1", ...], "saida": "pasta", "semente": 7, "threads": 0}
 Saída (uma linha por evento, no stdout): "PROG <feitas> <total>", "PRONTO <arquivo.wav> <segundos>" e no fim
 "FIM <json>" ou "ERRO <mensagem>".
@@ -44,31 +44,35 @@ def _chatterbox(p):
     return saidas
 
 
-def _qwen3(p):
+def _voxcpm2(p):
+    import numpy as np
     import soundfile as sf
     import torch
-    from qwen_tts import Qwen3TTSModel
-    m = Qwen3TTSModel.from_pretrained(p.get("repo") or "Qwen/Qwen3-TTS-12Hz-0.6B-Base", device_map="cpu",
-                                      dtype=torch.float32)
+    from voxcpm import VoxCPM
+    m = VoxCPM.from_pretrained(p.get("repo") or "openbmb/VoxCPM2", load_denoiser=False)
     if p["acao"] == "baixar":
         return []
+    sr = m.tts_model.sample_rate
     saidas = []
     for i, txt in enumerate(p["partes"]):
         torch.manual_seed(int(p.get("semente", 7)) + i)
         t0 = time.time()
-        kw = {"ref_text": p["ref_texto"]} if p.get("ref_texto") else {"x_vector_only_mode": True}
-        # teto de quadros (12 por segundo): o padrão (8192) deixa o modelo "falar sozinho" por minutos se desandar
-        kw["max_new_tokens"] = int(max(120, len(txt) / 12.0 * 12 * 2.2))
-        wavs, sr = m.generate_voice_clone(text=txt, language="Portuguese", ref_audio=p["referencia"], **kw)
+        kw = {"reference_wav_path": p["referencia"]}
+        if p.get("ref_texto"):            # "clonagem completa": referência + o texto dela = voz mais parecida
+            kw.update(prompt_wav_path=p["referencia"], prompt_text=p["ref_texto"])
+        # cfg 2,5 (um pouco acima do padrão 2,0) segura melhor o texto; retry_badcase refaz quando a duração
+        # não bate com o tamanho do texto (sinal de palavra pulada ou de fala "sozinha")
+        wav = m.generate(text=txt, cfg_value=2.5, inference_timesteps=10, retry_badcase=True,
+                         retry_badcase_max_times=2, **kw)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
-        sf.write(arq, wavs[0], sr)
+        sf.write(arq, np.asarray(wav, dtype=np.float32), sr)
         saidas.append(arq)
         _diz("PRONTO", arq, round(time.time() - t0, 1))
         _diz("PROG", i + 1, len(p["partes"]))
     return saidas
 
 
-MOTORES = {"chatterbox": _chatterbox, "qwen3": _qwen3}
+MOTORES = {"chatterbox": _chatterbox, "voxcpm2": _voxcpm2}
 
 
 def main():

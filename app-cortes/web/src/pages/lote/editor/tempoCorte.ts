@@ -92,12 +92,17 @@ export const mesmosTrechos = (a: Trecho[], b: Trecho[]) => a.length === b.length
   && a.every((t, i) => t.video === b[i].video && Math.abs(t.inicio - b[i].inicio) < 0.05 && Math.abs(t.fim - b[i].fim) < 0.05)
 
 /** Resumo do que o editor tem neste corte ("3 efeitos · 1 área borrada"), para o cartão. */
+/** Quantos efeitos o corte tem: os da linha do tempo e os prontos (som, overlay, animação…), contados juntos. */
+export function contarEfeitos(c: Corte): number {
+  return (c.edicoes ?? []).filter((e) => e.ligado !== false).length + (c.extras ?? []).length
+}
+
 export function resumoEditor(c: Corte): string {
-  const ef = (c.edicoes ?? []).filter((e) => e.ligado !== false).length
+  const ef = contarEfeitos(c)
   const bo = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
   const partes = []
   if (ef) partes.push(`${ef} ${ef === 1 ? 'efeito' : 'efeitos'}`)
-  if (bo) partes.push(`${bo} ${bo === 1 ? 'área borrada' : 'áreas borradas'}`)
-  if (c.placas_auto) partes.push('placas borradas')
+  if (bo) partes.push(`${bo} ${bo === 1 ? 'área desfocada' : 'áreas desfocadas'}`)
+  if (c.placas_auto) partes.push('placas desfocadas')
   return partes.join(' · ')
 }

@@ -5,6 +5,8 @@ import { Abas, Botao, Modal } from '../../../components/ui'
 import { AjusteTrechos } from './AjusteTrechos'
 import { DesfoqueCorte } from './DesfoqueCorte'
 import { EfeitosCorte } from './EfeitosCorte'
+import { ExtrasDoCorte } from '../../../components/ExtrasCorte'
+import { Interruptor } from '../../../components/ui'
 import { PlayerCorte } from './PlayerCorte'
 import type { ControlePlayer } from './PlayerCorte'
 import { blocos, resumoEditor, totalDe } from './tempoCorte'
@@ -44,7 +46,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
       titulo={<span className="flex min-w-0 items-baseline gap-2"><span>Editar o corte {rotulo}</span>
         <span className="truncate text-[13px] font-normal text-texto3">{c.titulo_gancho}</span></span>}>
       <div className="flex min-h-0 flex-col">
-        <div className="grid min-h-0 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
+        <div className="relative isolate grid min-h-0 grid-cols-1 gap-4 p-4 md:grid-cols-[minmax(0,380px)_minmax(0,1fr)] lg:grid-cols-[minmax(0,420px)_minmax(0,1fr)]">
           <div className="min-w-0 space-y-2 md:sticky md:top-0 md:self-start">
             <PlayerCorte ref={player} loteId={loteId} videos={videos} trechos={c.trechos} tempo={tempo} mudarTempo={setTempo} />
             <p className="text-[12px] leading-[18px] text-texto3">
@@ -57,12 +59,26 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
             <div role="tabpanel" id={`editor-${c.id}-painel-${aba}`} aria-labelledby={`editor-${c.id}-${aba}`}>
               {aba === 'tempo' && <AjusteTrechos c={c} loteId={loteId} videos={videos} mudar={mudar}
                 aoOuvir={(de, ate) => player.current?.tocar(de, ate)} />}
-              {aba === 'efeitos' && <EfeitosCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />}
-              {aba === 'desfoque' && <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />}
+              {aba === 'efeitos' && (
+                <>
+                  {/* o único lugar dos efeitos: os prontos (som, overlay, animação) e os da linha do tempo */}
+                  <div className="-mt-3 mb-3"><ExtrasDoCorte c={c} mudar={mudar} /></div>
+                  <EfeitosCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />
+                </>
+              )}
+              {aba === 'desfoque' && (
+                <>
+                  <div className="mb-3 rounded-xl border border-linha px-3.5 py-1">
+                    <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
+                      descricao="Desfoca os rostos de quem não é o Danilo no vídeo final. Desligue nas cenas encenadas." />
+                  </div>
+                  <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />
+                </>
+              )}
             </div>
           </div>
         </div>
-        <div className="sticky bottom-0 flex flex-wrap items-center justify-between gap-3 border-t border-linha bg-painel px-4 py-3">
+        <div className="sticky bottom-0 z-40 flex flex-wrap items-center justify-between gap-3 border-t border-linha bg-painel px-4 py-3">
           <span className="text-[13px] text-texto2">{resumo ? `${resumo} · ` : ''}<span className="text-texto3">Salvo sozinho. O original nunca é mexido.</span></span>
           <span className="flex gap-2">
             <Botao icone={RefreshCw} disabled={c.previa_estado === 'gerando' || semOriginais} carregando={c.previa_estado === 'gerando'}
