@@ -21,8 +21,10 @@ export interface MotorVoz {
   monetizado: boolean
   /** memória livre necessária para gerar (null = modelo leve) */
   ram_gb: number | null
-  /** "Ouvir exemplo": voz própria do modelo (ninguém real) */
+  /** "Ouvir exemplo": gerado NESTE PC depois de instalar, com a voz padrão do modelo (ninguém real) */
   exemplo_url: string | null
+  /** "gerando" | "erro: ..." | null */
+  exemplo_estado: string | null
   precisa_texto_ref: boolean
   instalado: boolean
   ocupado_gb: number
@@ -181,6 +183,7 @@ export const apiVoz = {
   preferencias: (p: Partial<PreferenciasVoz>) => chamar<PreferenciasVoz>('PUT', '/api/voz/preferencias', p),
   motores: () => chamar<EstadoMotores>('GET', '/api/voz/motor'),
   instalarMotor: (m: string) => chamar<EstadoMotores>('POST', `/api/voz/motor/${id(m)}/instalar`),
+  gerarExemplo: (m: string) => chamar<{ estado: string }>('POST', `/api/voz/exemplo/${id(m)}`),
   removerMotor: (m: string) => chamar<EstadoMotores>('DELETE', `/api/voz/motor/${id(m)}`),
 
   perfis: () => chamar<PerfilVoz[]>('GET', '/api/voz/perfis'),

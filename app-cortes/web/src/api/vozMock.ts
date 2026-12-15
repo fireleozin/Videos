@@ -22,12 +22,12 @@ let prefs: PreferenciasVoz = { provedor: 'local', motor: 'chatterbox', formato: 
 const motores: EstadoMotores = {
   motores: [
     { id: 'chatterbox', nome: 'Chatterbox Multilingual', autor: 'Resemble AI', licenca: 'MIT (código e modelo)', tamanho_gb: 4.7, baixar_gb: 3.0,
-      descricao: 'A voz mais parecida com a original no teste, e fala o texto certinho.', monetizado: true, exemplo_url: null,
+      descricao: 'A voz mais parecida com a original no teste, e fala o texto certinho.', monetizado: true, exemplo_url: null, exemplo_estado: null,
       velocidade: 'Médio: uns 3 a 5 s de espera para cada 1 s de fala num PC comum.',
       nota: "Põe uma marca d'água inaudível (Perth) no áudio, que identifica fala feita por IA.", ram_gb: null,
       precisa_texto_ref: false, instalado: true, ocupado_gb: 4.6, rtf: 3.1 },
     { id: 'voxcpm2', nome: 'VoxCPM2', autor: 'OpenBMB', licenca: 'Apache-2.0 (código e modelo)', tamanho_gb: 7.2, baixar_gb: 5.0,
-      descricao: 'Som limpo (48 kHz) e voz parecida; às vezes pula ou troca uma palavra, então o app confere.', monetizado: true, exemplo_url: null,
+      descricao: 'Som limpo (48 kHz) e voz parecida; às vezes pula ou troca uma palavra, então o app confere.', monetizado: true, exemplo_url: null, exemplo_estado: null,
       velocidade: 'Mais pesado: leva uns 4 min para carregar e uns 4 a 8 s para cada 1 s de fala.',
       nota: 'Precisa de uns 8 GB de memória (RAM) livres enquanto fala: feche o render e outros programas pesados.', ram_gb: 8,
       precisa_texto_ref: false, instalado: true, ocupado_gb: 7.1, rtf: null },
@@ -91,7 +91,7 @@ function avancar() {
 const tela = (): TelaVoz => ({
   consentimento: CONSENT,
   aviso_descricao: 'Aviso: conteúdo gerado/alterado por IA (narração com a voz do criador clonada por IA).',
-  preferencias: { ...prefs }, motor: { ...structuredClone(motores), motores: motores.motores.map((m, i) => ({ ...m, exemplo_url: tom(200 + 60 * i, 2) })) }, perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
+  preferencias: { ...prefs }, motor: { ...structuredClone(motores), motores: motores.motores.map((m, i) => ({ ...m, exemplo_url: m.id === 'chatterbox' ? tom(200 + 60 * i, 2) : null })) }, perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
   tarefas: structuredClone(tarefas), elevenlabs: { ...eleven },
   limites: { texto: 5000, ref_min: 6, ref_max: 30, vel_min: 0.8, vel_max: 1.25, upload_mb: 60 },
 })
@@ -116,6 +116,13 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
   if (rota === '/api/voz') return tela()
   if (rota === '/api/voz/preferencias') { prefs = { ...prefs, ...(c as Partial<PreferenciasVoz>) }; return { ...prefs } }
   if (rota === '/api/voz/motor') return structuredClone(motores)
+  if ((r = rota.match(/^\/api\/voz\/exemplo\/([^/]+)$/)) && metodo === 'POST') {
+    const m = motores.motores.find((x) => x.id === decodeURIComponent(r![1]))
+    if (!m?.instalado) throw new ErroApi(409, 'O exemplo fica disponível depois de instalar o modelo.')
+    m.exemplo_estado = 'gerando'
+    setTimeout(() => { m.exemplo_estado = null }, 2500)
+    return { estado: 'gerando' }
+  }
   if ((r = rota.match(/^\/api\/voz\/motor\/([^/]+)\/instalar$/))) {
     motores.instalacao = { rodando: true, motor: decodeURIComponent(r[1]), etapa: 'Preparando o Python do modelo', progresso: 0.03, erro: null }
     return structuredClone(motores)

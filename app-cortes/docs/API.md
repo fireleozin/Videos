@@ -516,7 +516,7 @@ ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda
   `inicio?`; **403 sem consentimento**, antes de guardar o áudio; aceita 6–60 MB de áudio ou vídeo; guarda WAV mono
   24 kHz de até 30 s sem silêncio nas pontas); `PUT /api/voz/perfis/{id}` `{nome?, ref_texto?}`;
   `DELETE /api/voz/perfis/{id}` (o registro continua); `GET /api/voz/perfis/{id}/referencia` (WAV);
-  `GET /api/voz/exemplo/{motor}` (MP3 "Ouvir exemplo", voz própria do modelo); `POST /api/voz/perfis/{id}/elevenlabs` (manda a gravação para a ElevenLabs e guarda o voice_id; usa a chave; só com o
+  `GET /api/voz/exemplo/{motor}` (MP3 "Ouvir exemplo"; 404 antes de existir) e `POST /api/voz/exemplo/{motor}` (gera o exemplo NESTE PC com a voz padrão do modelo, sem referência; 409 antes de instalar; também roda sozinho no fim da instalação; acompanhe por `motores[].exemplo_estado`); `POST /api/voz/perfis/{id}/elevenlabs` (manda a gravação para a ElevenLabs e guarda o voice_id; usa a chave; só com o
   login → erro "precisa_chave", porque o MCP da ElevenLabs não tem ferramenta de clonar).
 - `POST /api/voz/estimar` `{provedor, motor, texto}` → `{caracteres, fala_s, tempo_s?}` (local) ou
   `{..., creditos, confirmar}` (ElevenLabs: 1 crédito/letra no `eleven_multilingual_v2`).

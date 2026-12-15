@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AudioLines, Check, Cloud, Copy, Cpu, Download, ExternalLink, FileAudio, FolderOpen, History, KeyRound, LogIn, LogOut,
-  Mic, Plus, RefreshCw, ShieldCheck, Square, Trash2, Upload, Wand2, X,
+  Loader2, Mic, Plus, RefreshCw, ShieldCheck, Square, Trash2, Upload, Wand2, X,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { LoteResumo } from '../api/types'
@@ -69,12 +69,21 @@ function CartaoMotor({ m, instalando, progresso, etapa, erro, livre, recarregar 
         <li><span className="text-texto3">Velocidade:</span> {m.rtf ? `neste PC, ~${num(m.rtf)} s para cada 1 s de fala` : m.velocidade}</li>
       </ul>
       <p className="mt-1 text-[12px] leading-[18px] text-texto3">{m.nota}</p>
-      {m.exemplo_url && (
-        <div className="mt-2">
-          <div className="mb-1 text-[12px] text-texto3">Ouvir exemplo (voz do próprio modelo, sem clonar ninguém)</div>
+      <div className="mt-2">
+        <div className="mb-1 text-[12px] text-texto3">Ouvir exemplo (voz padrão do próprio modelo, sem clonar ninguém)</div>
+        {m.exemplo_url ? (
           <audio src={m.exemplo_url} controls preload="none" className="h-8 w-full" aria-label={`Ouvir exemplo do ${m.nome}`} />
-        </div>
-      )}
+        ) : !m.instalado ? (
+          <p className="text-[12px] italic text-texto3">O exemplo fica disponível depois de instalar.</p>
+        ) : m.exemplo_estado === 'gerando' ? (
+          <p className="flex items-center gap-1.5 text-[12px] text-texto2"><Loader2 className="h-3.5 w-3.5 animate-spin" />Gerando o exemplo no seu PC…</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Botao tam="sm" variante="fantasma" icone={AudioLines} onClick={() => apiVoz.gerarExemplo(m.id).then(recarregar).catch(toast.erro)}>Gerar exemplo</Botao>
+            {m.exemplo_estado?.startsWith('erro') && <span className="text-[12px] text-erro">Não deu certo: {m.exemplo_estado.slice(6)}</span>}
+          </div>
+        )}
+      </div>
       {instalando && (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-[12px] text-texto2"><span>{etapa}</span><span className="num">{Math.round(progresso * 100)}%</span></div>
@@ -452,7 +461,7 @@ export default function Voz() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const { dados, setDados, erro, carregando, recarregar } = useDados(apiVoz.tela, [],
-    (d) => (d?.motor.instalacao.rodando || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
+    (d) => (d?.motor.instalacao.rodando || d?.motor.motores.some((m) => m.exemplo_estado === 'gerando') || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
   const { dados: lotes } = useDados(() => api.lotes().catch(() => [] as LoteResumo[]), [])
   const [provedor, setProvedor] = useState<Provedor>('local')
   const [perfil, setPerfil] = useState('')

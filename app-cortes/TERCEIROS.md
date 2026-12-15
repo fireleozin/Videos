@@ -74,9 +74,9 @@ Dependências que vêm junto (PyTorch BSD-3, transformers Apache-2.0, librosa IS
 ambiente separado do modelo. O Chatterbox grava uma **marca d'água inaudível** (Perth, da própria Resemble AI) em todo
 áudio gerado: é o jeito dele de identificar fala sintética, e o app não tira.
 
-Os exemplos do botão "Ouvir exemplo" (`cortes_app/recursos/voz_exemplos/`) foram gerados pelos próprios modelos, com
-a voz padrão de cada um (Chatterbox: a voz que vem com o modelo, MIT; VoxCPM2: voz criada por descrição, sem
-referência, Apache-2.0). Não são a voz de ninguém do canal.
+O botão "Ouvir exemplo" não usa áudio guardado no app (o repositório é público e não leva mídia): depois de
+instalar, o próprio modelo gera um exemplo curto no PC da pessoa (`dados/voz/exemplos`), com a voz padrão dele
+(Chatterbox: a voz que vem com o modelo; VoxCPM2: voz criada por uma descrição em texto), sem gravação de referência.
 
 Ficaram de FORA do app (só foram testados para comparação): XTTS-v2 (Coqui Public Model License: proíbe uso
 comercial, e a Coqui fechou, então não há como comprar a licença), F5-TTS e o ajuste PT-BR `firstpixel/F5-TTS-pt-br`
