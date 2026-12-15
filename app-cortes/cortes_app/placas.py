@@ -168,12 +168,46 @@ def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15) -> list:
     return out
 
 
+def detectar_ia(caminho: str, inicio: float, fim: float, inf=None) -> tuple:
+    """Detector melhor (placas_ia, se baixado): a cada 5 quadros, no tamanho que o modelo usa. (dets, fps)."""
+    from . import placas_ia, rostos   # noqa: PLC0415
+    inf = inf or midia.info(caminho)
+    dur = max(0.0, min(float(fim), inf.duracao or float(fim)) - float(inicio))
+    fps = inf.fps or 30.0
+    if dur <= 0.05:
+        return [], fps
+    sess = placas_ia.sessao_atual()
+    lw, lh = (placas_ia.ENTRADA if inf.largura >= inf.altura else placas_ia.ENTRADA[::-1])
+    r = min(lw / inf.largura, lh / inf.altura, 1.0)
+    w, h = max(int(inf.largura * r) // 2 * 2, 2), max(int(inf.altura * r) // 2 * 2, 2)
+    out = []
+    for t, img in rostos._quadros(caminho, float(inicio), dur, fps / placas_ia.PASSO_QUADROS, w, h,
+                                  midia.filtro_sdr(inf)):
+        for x, y, bw, bh, nota in placas_ia.detectar_quadro(img, sess):
+            out.append({"t": round(float(inicio) + t, 3), "x": x / w, "y": y / h, "w": bw / w, "h": bh / h,
+                        "nota": nota})
+    return out, fps
+
+
+def detector_em_uso() -> str:
+    """"ia-s"/"ia-n" quando o detector melhor está baixado e ligado; senão "cv" (o simples, só OpenCV)."""
+    try:
+        from . import placas_ia   # noqa: PLC0415
+        if placas_ia.ligado():
+            return f"ia-{placas_ia.instalado()}"
+    except Exception:  # noqa: BLE001
+        pass
+    return "cv"
+
+
 def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None) -> list:
-    """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final)."""
+    """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final).
+    Com o detector melhor baixado e ligado (placas_ia), usa ele; se ele falhar, cai no simples."""
+    detector = detector_em_uso()
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|v1".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|v2".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
@@ -182,7 +216,19 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float = 1.0
         return json.loads(arq.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
-    res = trilhas(detectar(caminho, inicio, fim, passo, inf), passo)
+    res = None
+    if detector != "cv":
+        try:
+            from . import placas_ia   # noqa: PLC0415
+            dets, fps = detectar_ia(caminho, inicio, fim, inf)
+            res = placas_ia.trilhas(dets, fps)
+        except Exception as e:  # noqa: BLE001  (modelo com problema: o simples resolve, e o próximo uso tenta de novo)
+            print(f"[placas] detector melhor falhou ({e}); usando o simples", flush=True)
+            res = None
+    if res is None:
+        if detector != "cv":           # caiu no simples: não guarda no cache do detector melhor
+            return trilhas(detectar(caminho, inicio, fim, passo, inf), passo)
+        res = trilhas(detectar(caminho, inicio, fim, passo, inf), passo)
     try:
         pasta.mkdir(parents=True, exist_ok=True)
         config.gravar_atomico(arq, json.dumps(res))

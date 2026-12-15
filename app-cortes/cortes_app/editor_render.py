@@ -39,6 +39,7 @@ DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 
              "tremor": (0.2, 3.0), "pronto": (0.3, 8.0)}
 MAX_EDICOES = 40
 MAX_DESFOQUES = 12
+MAX_AREAS_TRECHO = 160       # desfoques à mão + placas achadas num trecho (o detector melhor acha muitas)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
 SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
@@ -356,20 +357,23 @@ def filtro_borrar(t: dict, i) -> str:
     inf = t["inf"]
     W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
     partes = []
-    for k, ar in enumerate(areas[:MAX_DESFOQUES + 8]):
+    for k, ar in enumerate(areas[:MAX_AREAS_TRECHO]):
         w = max(int(ar["w"] * W) // 2 * 2, 8)
         h = max(int(ar["h"] * H) // 2 * 2, 8)
         w, h = min(w, W), min(h, H)
         x = min(max(int(ar["x"] * W) // 2 * 2, 0), W - w)
         y = min(max(int(ar["y"] * H) // 2 * 2, 0), H - h)
-        en = ""
+        en, corte = "", ""
         if ar.get("t0") is not None:
             en = f":enable='between(t,{float(ar['t0']):.3f},{float(ar['t1']):.3f})'"
+            # o pedaço borrado só é calculado no tempo dele (com dezenas de placas, o resto do vídeo não paga)
+            corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},"
         r = f"bz{i}_{k}"
         # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
         pw, ph = max(w // 12, 2), max(h // 12, 2)
-        partes.append(f",split=2[{r}a][{r}b];[{r}b]crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
-                      f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}{en}")
+        partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
+                      f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
+                      f"{':eof_action=pass' if corte else ''}{en}")
     return "".join(partes)
 
 

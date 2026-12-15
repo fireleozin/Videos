@@ -197,7 +197,46 @@ def procurar_placas(lote: str, item: str):
         except Exception as e:  # noqa: BLE001
             _erro(500, f"Não deu para procurar placas: {e}")
     achadas.sort(key=lambda p: (-p["nota"], p["inicio"]))
-    return {"placas": achadas[:12], "segundos_lidos": round(lido, 1)}
+    return {"placas": achadas[:40], "segundos_lidos": round(lido, 1), "detector": placas.detector_em_uso()}
+
+
+# ------------------------------------------------------------------ P14+: detector de placas melhor (opcional, AGPL)
+@router.get("/placas_ia")
+def ver_placas_ia():
+    from . import placas_ia   # noqa: PLC0415
+    return placas_ia.estado()
+
+
+@router.post("/placas_ia/baixar", status_code=202)
+def baixar_placas_ia(d: dict = Body(default={})):
+    """{variante?: "s"|"n", aceito: true}: baixa em segundo plano depois do aviso da licença (AGPL-3.0) aceito."""
+    from . import placas_ia   # noqa: PLC0415
+    if d.get("aceito") is not True:
+        _erro(400, placas_ia.AVISO_LICENCA)
+    v = d.get("variante") or placas_ia.PADRAO
+    if v not in placas_ia.VARIANTES:
+        _erro(400, "Escolha o detector rápido ou o caprichado.")
+    try:
+        placas_ia.baixar_em_segundo_plano(v, True)
+    except ValueError as e:
+        _erro(409, str(e))
+    return placas_ia.estado()
+
+
+@router.put("/placas_ia")
+def ligar_placas_ia(d: dict = Body(...)):
+    from . import placas_ia   # noqa: PLC0415
+    cfg = config.carregar()
+    cfg["placas_ia"] = bool(d.get("ligado"))
+    config.salvar(cfg)
+    return placas_ia.estado(cfg)
+
+
+@router.delete("/placas_ia")
+def apagar_placas_ia():
+    from . import placas_ia   # noqa: PLC0415
+    placas_ia.remover()
+    return placas_ia.estado()
 
 
 # ------------------------------------------------------------------ G1: Meus trechos (corte feito à mão)

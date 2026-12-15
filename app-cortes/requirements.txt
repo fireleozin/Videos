@@ -15,3 +15,4 @@ gdown
 pystray>=0.19
 tzdata
 segno>=1.6            # QR do "Mandar para o celular" (puro Python, grátis)
+onnxruntime>=1.17       # detector de placas melhor (opcional; o modelo é baixado à parte). CPU, grátis, MIT

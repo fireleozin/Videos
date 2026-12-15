@@ -538,5 +538,17 @@ ElevenLabs (nunca devolve a chave nem tokens; só `tem_chave` e `chave_mascarada
 - Erros da ElevenLabs em português: chave recusada (401), sem créditos (402), plano sem clonagem/limite de vozes
   (403), sem permissão na chave (403), ocupado (429).
 
+### Detector de placas melhor (opcional, AGPL-3.0, baixado à parte)
+`cortes_app/placas_ia.py`: YOLOv11 de placas (`morsetechlab/yolov11-license-plate-detection`, commit fixado; "s" 38 MB =
+padrão, "n" 10 MB = rápido) no onnxruntime (CPU). Nunca no repositório nem no instalador: baixado só depois do aviso da
+licença para `dados/modelos/placas/`, conferido (tamanho, sha256 fixado, onnxruntime rodando) e registrado em
+`verificado.json` (com os ms por quadro medidos no PC). Com ele baixado e `config.placas_ia` (padrão true), o
+`placas.placas_do_trecho` usa ele (a cada 5 quadros, caixa com 25%/35% de folga, segura ±14 quadros, grupos de até 4
+detecções; filtro: nota ≥ 0,40, proporção 1,7–6,5, até 45% da largura e 12% da altura); se falhar, cai no simples. Cache
+por vídeo/trecho/detector. As trilhas dele vêm com `fonte: "ia"`.
+- `GET /api/placas_ia` → `{instalado: "n"|"s"|null, ligado, licenca, aviso, padrao, variantes, ms_por_quadro,
+  segundos_por_minuto, baixando, progresso, erro}`; `POST /api/placas_ia/baixar {variante, aceito: true}` → 202 (400 sem
+  `aceito`); `PUT /api/placas_ia {ligado}`; `DELETE /api/placas_ia`. `POST .../placas/{item}` traz `detector`.
+
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

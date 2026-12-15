@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { DetectorPlacas } from '../components/DetectorPlacas'
 import type { ReactNode } from 'react'
 import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, Plus, RotateCcw, Save, Search, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -743,6 +744,9 @@ export default function Configuracoes() {
               </div>
               <div className="mt-4 divide-y divide-linha border-t border-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
+                <Interruptor ligado={!!c.desfocar_placas} mudar={(v) => set('desfocar_placas', v)} rotulo="Borrar placas de carro por padrão"
+                  descricao="Nos cortes (vlog e narração já vêm com as placas borradas). Cada corte pode mudar em Editar › Desfoque." />
+                <DetectorPlacas />
               </div>
               <details className="mt-3 rounded-xl border border-linha px-4 py-1.5">
                 <summary className="flex min-h-8 cursor-pointer items-center gap-1 text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>

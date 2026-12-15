@@ -84,6 +84,21 @@ export interface VistaGoPro { video: string; tempo: number; x: number; y: number
 export type NomeVista = 'estrada' | 'interior'
 export interface VistasLote { vistas: Partial<Record<NomeVista, VistaGoPro>>; videos_horizontais: string[] }
 
+/** Detector de placas melhor (opcional, AGPL-3.0, baixado à parte). */
+export interface EstadoPlacasIA {
+  instalado: 'n' | 's' | null
+  ligado: boolean
+  licenca: string
+  aviso: string
+  padrao: 'n' | 's'
+  variantes: { id: 'n' | 's'; nome: string; mb: number }[]
+  ms_por_quadro: number | null
+  segundos_por_minuto: number | null
+  baixando: boolean
+  progresso: number
+  erro: string | null
+}
+
 export interface RespostaMeusTrechos { id: string; duracao_estimada: number; avisos: string[]; horario: string }
 
 /** O que o render aplicou de fato (efeitos_usados.edicoes, tempos do vídeo final). */
@@ -107,6 +122,12 @@ declare module './types' {
     trechos_originais?: Trecho[]
     /** como o corte saiu da análise (escrito só pelo motor): "Voltar ao original" usa os trechos daqui */
     sugestao_original?: { titulo_gancho?: string; forca?: number; trechos?: Trecho[]; aprovado?: boolean; reserva?: boolean }
+  }
+  interface Config {
+    /** 1.6 (P14): procurar e borrar placas por padrão nos cortes (cada corte pode mudar) */
+    desfocar_placas?: boolean
+    /** usar o detector de placas melhor quando ele estiver baixado */
+    placas_ia?: boolean
   }
   interface EfeitosUsados {
     /** 1.6: o que o editor pôs no vídeo (tempo do vídeo final) */

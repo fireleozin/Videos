@@ -1,0 +1,332 @@
+"""Detector de placas melhor (opcional, baixado sob demanda): YOLOv11 treinado para placas (morsetechlab, Hugging Face),
+rodando no processador com o onnxruntime. Acha placas pequenas e de longe que o detector simples (placas.py, só
+OpenCV) perde, como as do estacionamento.
+
+Licença do modelo: AGPL-3.0. Por isso:
+- NUNCA vai no repositório nem no instalador; só é baixado quando a pessoa pede, depois do aviso (AVISO_LICENCA);
+- fica na pasta do app (dados/modelos/placas, no D:);
+- o arquivo tem de ter o tamanho e o sha256 fixados aqui (os do Hugging Face no commit fixado) e abrir no
+  onnxruntime; o que passou fica gravado em verificado.json e é conferido de novo (tamanho) a cada uso.
+
+O filtro dos falsos (tela do celular, calculadora, letreiro) é o mesmo do vlog do dia 14: nota ≥ 0,40, proporção
+1,7–6,5, até 45% da largura e 12% da altura do quadro.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import numpy as np
+
+from . import config
+
+REPO = "morsetechlab/yolov11-license-plate-detection"
+COMMIT = "251a30d7daedca065f56e04b0af04052c907c68f"      # fixado: o arquivo não muda por baixo
+VARIANTES = {
+    # sha256 e tamanho = os do Hugging Face (X-Linked-Etag / X-Linked-Size) nesse commit
+    "n": {"arquivo": "license-plate-finetune-v1n.onnx", "tamanho": 10481682,
+          "sha256": "693133a1db97a3ba1e90068986f80afb72c3fcddb681e57181a89a9a3dc351d6",
+          "nome": "Rápido (10 MB)"},
+    "s": {"arquivo": "license-plate-finetune-v1s.onnx", "tamanho": 37805310,
+          "sha256": "301e4239442b3a533c868ad1cc2ec38933e75ca53e5c94c58755cff2cfb294b7",
+          "nome": "Caprichado (38 MB)"},
+}
+PADRAO = "s"          # ver o relatório da 1.6: no estacionamento o "n" perdeu placas que o "s" achou
+LICENCA = "AGPL-3.0"
+AVISO_LICENCA = ("Licença AGPL-3.0: uso próprio sem problema; se o app for vendido/distribuído, isso exige abrir o "
+                 "código. Baixar mesmo assim?")
+ENTRADA = (800, 448)      # lado maior x lado menor da imagem que vai ao modelo (letterbox; em pé fica 448x800)
+NOTA_MIN = 0.40
+PROPORCAO = (1.7, 6.5)
+MAX_LARG, MAX_ALT = 0.45, 0.12
+PASSO_QUADROS = 5         # detecta a cada 5 quadros...
+SEGURA_QUADROS = 14       # ...e segura a caixa 14 quadros para cada lado
+FOLGA = (0.25, 0.35)      # a caixa cresce 25% na horizontal e 35% na vertical (a placa nunca escapa)
+
+
+def pasta() -> Path:
+    return config.MODELOS / "placas"
+
+
+def _url(v: str) -> str:
+    return f"https://huggingface.co/{REPO}/resolve/{COMMIT}/{VARIANTES[v]['arquivo']}"
+
+
+def _arq(v: str) -> Path:
+    return pasta() / VARIANTES[v]["arquivo"]
+
+
+def _ler_verificado() -> dict:
+    try:
+        d = json.loads((pasta() / "verificado.json").read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def instalado() -> str | None:
+    """Variante baixada e conferida ("n"/"s"), ou None. Confere de novo o tamanho (barato) a cada chamada."""
+    d = _ler_verificado()
+    for v in (d.get("variante"), PADRAO, "n", "s"):
+        if v in VARIANTES and (d.get("arquivos") or {}).get(v):
+            arq = _arq(v)
+            try:
+                if arq.stat().st_size == VARIANTES[v]["tamanho"]:
+                    return v
+            except OSError:
+                continue
+    return None
+
+
+def ligado(cfg: dict | None = None) -> bool:
+    """Usar o detector melhor: baixado e ligado em Configurações (padrão: ligado depois de baixar)."""
+    cfg = cfg if cfg is not None else config.carregar()
+    return bool(cfg.get("placas_ia", True)) and instalado() is not None
+
+
+# ---------------------------------------------------------------- download (só com o aviso aceito)
+_estado = {"baixando": False, "progresso": 0.0, "erro": None, "variante": None}
+_trava = threading.Lock()
+
+
+def estado(cfg: dict | None = None) -> dict:
+    v = instalado()
+    d = _ler_verificado()
+    ms = ((d.get("ms_por_quadro") or {}).get(v) if v else None)
+    return {"instalado": v, "ligado": ligado(cfg), "licenca": LICENCA, "aviso": AVISO_LICENCA, "padrao": PADRAO,
+            "variantes": [{"id": k, "nome": x["nome"], "mb": round(x["tamanho"] / 1e6, 1)} for k, x in VARIANTES.items()],
+            "ms_por_quadro": ms, "segundos_por_minuto": segundos_por_minuto(ms),
+            "baixando": _estado["baixando"], "progresso": round(_estado["progresso"], 3), "erro": _estado["erro"]}
+
+
+def segundos_por_minuto(ms: float | None, fps: float = 30.0) -> float | None:
+    """Tempo do detector por minuto de vídeo (só a inferência; a leitura dos quadros soma um pouco)."""
+    if not ms:
+        return None
+    return round(60 * fps / PASSO_QUADROS * ms / 1000, 1)
+
+
+def _sha256(arq: Path) -> str:
+    h = hashlib.sha256()
+    with open(arq, "rb") as f:
+        for bloco in iter(lambda: f.read(1 << 20), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def conferir(arq: Path, v: str) -> float:
+    """Tamanho, sha256 e o onnxruntime abrindo e rodando o modelo. Devolve os ms por quadro (medidos aqui).
+    Levanta ValueError com a mensagem em português se algo não bater."""
+    info = VARIANTES[v]
+    if arq.stat().st_size != info["tamanho"]:
+        raise ValueError(f"O arquivo veio com {arq.stat().st_size} bytes; o certo são {info['tamanho']}.")
+    if _sha256(arq) != info["sha256"]:
+        raise ValueError("O arquivo baixado não é o esperado (sha256 diferente). Foi apagado.")
+    try:
+        sess = _sessao(str(arq), novo=True)
+        x = np.zeros((1, 3, ENTRADA[1], ENTRADA[0]), np.float32)
+        nome = sess.get_inputs()[0].name
+        sess.run(None, {nome: x})                       # a 1ª passada aquece
+        t0 = time.perf_counter()
+        for _ in range(3):
+            out = sess.run(None, {nome: x})[0]
+        ms = (time.perf_counter() - t0) / 3 * 1000
+    except ImportError as e:
+        raise ValueError("Falta o onnxruntime no app (rode o instalar.bat de novo).") from e
+    except Exception as e:  # noqa: BLE001
+        raise ValueError(f"O modelo não abriu no onnxruntime ({e}).") from e
+    if out.ndim != 3 or out.shape[1] != 5:
+        raise ValueError("O modelo respondeu num formato inesperado.")
+    return round(ms, 1)
+
+
+def baixar(v: str = PADRAO, aceito: bool = False, progresso=None) -> dict:
+    """Baixa, confere e registra a variante `v`. Só com o aviso da licença aceito. Bloqueia até terminar."""
+    if not aceito:
+        raise ValueError(AVISO_LICENCA)
+    if v not in VARIANTES:
+        raise ValueError("Variante desconhecida.")
+    with _trava:
+        if _estado["baixando"]:
+            raise ValueError("O detector já está sendo baixado.")
+        _estado.update(baixando=True, progresso=0.0, erro=None, variante=v)
+    destino = _arq(v)
+    parcial = destino.with_name(destino.name + ".parcial")
+    try:
+        pasta().mkdir(parents=True, exist_ok=True)
+        req = urllib.request.Request(_url(v), headers={"User-Agent": "EstudioDeCortes (detector de placas)"})
+        total = VARIANTES[v]["tamanho"]
+        lido = 0
+        with urllib.request.urlopen(req, timeout=60) as r, open(parcial, "wb") as f:
+            while True:
+                bloco = r.read(1 << 20)
+                if not bloco:
+                    break
+                lido += len(bloco)
+                if lido > total + 1024:
+                    raise ValueError("O arquivo veio maior que o esperado. Foi apagado.")
+                f.write(bloco)
+                _estado["progresso"] = min(lido / total, 1.0)
+                if progresso:
+                    progresso(_estado["progresso"])
+        ms = conferir(parcial, v)
+        os.replace(parcial, destino)
+        d = _ler_verificado()
+        d.setdefault("arquivos", {})[v] = {"sha256": VARIANTES[v]["sha256"], "tamanho": VARIANTES[v]["tamanho"],
+                                           "baixado_em": time.time(), "url": _url(v)}
+        d.setdefault("ms_por_quadro", {})[v] = ms
+        d["variante"] = v
+        d["licenca"] = LICENCA
+        config.gravar_atomico(pasta() / "verificado.json", json.dumps(d, indent=2))
+        _sessoes.clear()
+        return estado()
+    except Exception as e:  # noqa: BLE001
+        msg = str(e) if isinstance(e, ValueError) else f"Não deu para baixar o detector ({type(e).__name__}: {e})."
+        _estado["erro"] = msg
+        raise ValueError(msg) from e
+    finally:
+        try:
+            parcial.unlink(missing_ok=True)
+        except OSError:
+            pass
+        _estado["baixando"] = False
+
+
+def baixar_em_segundo_plano(v: str, aceito: bool) -> None:
+    if not aceito:
+        raise ValueError(AVISO_LICENCA)
+    if _estado["baixando"]:
+        raise ValueError("O detector já está sendo baixado.")
+
+    def rodar():
+        try:
+            baixar(v, aceito=True)
+        except Exception:  # noqa: BLE001  (o erro fica em _estado["erro"] para a tela mostrar)
+            pass
+    threading.Thread(target=rodar, daemon=True, name="baixar-detector-placas").start()
+
+
+def remover() -> None:
+    _sessoes.clear()
+    for v in VARIANTES:
+        try:
+            _arq(v).unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        (pasta() / "verificado.json").unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+# ---------------------------------------------------------------- detecção
+_sessoes: dict = {}
+
+
+def _sessao(caminho: str, novo: bool = False):
+    if not novo and caminho in _sessoes:
+        return _sessoes[caminho]
+    import onnxruntime as ort   # noqa: PLC0415  (só quando usa: o app abre sem ele)
+    op = ort.SessionOptions()
+    op.log_severity_level = 3
+    s = ort.InferenceSession(caminho, sess_options=op, providers=["CPUExecutionProvider"])
+    if not novo:
+        _sessoes[caminho] = s
+    return s
+
+
+def sessao_atual():
+    v = instalado()
+    if v is None:
+        raise RuntimeError("O detector de placas melhor não está baixado.")
+    return _sessao(str(_arq(v)))
+
+
+def plausivel(x: float, y: float, w: float, h: float, nota: float, W: int, H: int) -> bool:
+    """Os falsos da tela do celular, calculadora e letreiro ficam de fora (pixels do quadro)."""
+    return (nota >= NOTA_MIN and PROPORCAO[0] <= w / max(h, 1e-6) <= PROPORCAO[1]
+            and w <= MAX_LARG * W and h <= MAX_ALT * H)
+
+
+def _nms(caixas: list, limiar: float = 0.4) -> list:
+    caixas = sorted(caixas, key=lambda c: -c[4])
+    fica = []
+    for c in caixas:
+        if all(_iou(c, d) < limiar for d in fica):
+            fica.append(c)
+    return fica
+
+
+def _iou(a, b) -> float:
+    iw = max(0.0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0]))
+    ih = max(0.0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+    inter = iw * ih
+    uni = a[2] * a[3] + b[2] * b[3] - inter
+    return inter / uni if uni > 0 else 0.0
+
+
+def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
+    """Placas num quadro BGR: [(x, y, w, h, nota)] em pixels do quadro, já sem os falsos."""
+    import cv2   # noqa: PLC0415
+    sess = sess or sessao_atual()
+    H, W = img.shape[:2]
+    ew, eh = (ENTRADA[0], ENTRADA[1]) if W >= H else (ENTRADA[1], ENTRADA[0])
+    r = min(ew / W, eh / H)
+    nw, nh = max(int(W * r), 1), max(int(H * r), 1)
+    tela = np.full((eh, ew, 3), 114, np.uint8)
+    tela[:nh, :nw] = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
+    x = tela[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
+    out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0]       # 5 x N: cx, cy, w, h, nota
+    cx, cy, bw, bh, sc = out
+    m = sc > conf
+    caixas = [((a - c / 2) / r, (b - d / 2) / r, c / r, d / r, float(s))
+              for a, b, c, d, s in zip(cx[m], cy[m], bw[m], bh[m], sc[m])]
+    caixas = [c for c in caixas if plausivel(*c, W, H)]
+    return [(round(c[0], 1), round(c[1], 1), round(c[2], 1), round(c[3], 1), round(c[4], 3)) for c in _nms(caixas)]
+
+
+def expandir(x: float, y: float, w: float, h: float) -> tuple:
+    """Caixa com a folga (25% para os lados, 35% para cima e para baixo), dentro do quadro (frações)."""
+    fx, fy = w * FOLGA[0], h * FOLGA[1]
+    x0, y0 = max(0.0, x - fx), max(0.0, y - fy)
+    x1, y1 = min(1.0, x + w + fx), min(1.0, y + h + fy)
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def trilhas(dets: list, fps: float, passo_q: int = PASSO_QUADROS, segura_q: int = SEGURA_QUADROS,
+            max_seguidas: int = 4) -> list:
+    """Detecções [{t, x, y, w, h, nota}] (frações, sem folga) -> caixas com tempo, no formato do placas.trilhas:
+    [{inicio, fim, x, y, w, h, nota, n, t, fonte: "ia"}]. Cada caixa segura ±segura_q quadros; detecções seguidas no
+    mesmo lugar viram uma caixa só, mas em grupos de até `max_seguidas` (a placa de um carro andando não vira uma
+    faixa larga borrando a rua)."""
+    segura = segura_q / max(fps, 1.0)
+    passo = passo_q / max(fps, 1.0)
+    grupos = []
+    for d in sorted(dets, key=lambda d: d["t"]):
+        cx = (d["x"], d["y"], d["w"], d["h"])
+        for g in grupos:
+            if len(g["d"]) < max_seguidas and d["t"] - g["d"][-1]["t"] <= passo * 2.5 + 1e-6 \
+                    and _iou(cx, tuple(g["d"][-1][k] for k in "xywh")) >= 0.1:
+                g["d"].append(d)
+                break
+        else:
+            grupos.append({"d": [d]})
+    out = []
+    for g in grupos:
+        ds = g["d"]
+        caixas = [expandir(d["x"], d["y"], d["w"], d["h"]) for d in ds]
+        x0 = min(c[0] for c in caixas)
+        y0 = min(c[1] for c in caixas)
+        x1 = max(c[0] + c[2] for c in caixas)
+        y1 = max(c[1] + c[3] for c in caixas)
+        melhor = max(ds, key=lambda d: d["nota"])
+        out.append({"inicio": round(max(ds[0]["t"] - segura, 0.0), 3), "fim": round(ds[-1]["t"] + segura, 3),
+                    "x": round(x0, 4), "y": round(y0, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4),
+                    "nota": round(float(np.mean([d["nota"] for d in ds])), 3), "n": len(ds), "t": melhor["t"],
+                    "fonte": "ia"})
+    return out

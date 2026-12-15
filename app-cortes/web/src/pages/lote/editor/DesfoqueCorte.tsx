@@ -1,7 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Car, Check, Loader2, ScanSearch, ShieldAlert, ShieldCheck, SquareDashedMousePointer, Trash2, X } from 'lucide-react'
 import type { Corte, VideoLote } from '../../../api/types'
-import type { AreaDesfoque, MotivoDesfoque, PlacaAchada } from '../../../api/tiposEditor'
+import type { AreaDesfoque, EstadoPlacasIA, MotivoDesfoque, PlacaAchada } from '../../../api/tiposEditor'
 import { apiEditor, urlQuadro } from '../../../api/editorApi'
 import { Botao, BotaoIcone, Interruptor, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
@@ -40,6 +40,9 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
   const [mov, setMov] = useState<null | { id: string; modo: 'mover' | 'canto'; x0: number; y0: number; caixa: Caixa; base: Caixa }>(null)
   const [placas, setPlacas] = useState<PlacaAchada[] | null>(null)
   const [procurando, setProcurando] = useState(false)
+  const [ia, setIa] = useState<EstadoPlacasIA | null>(null)
+  useEffect(() => { apiEditor.placasIA().then(setIa).catch(() => setIa(null)) }, [])
+  const minutos = c.trechos.reduce((s, t) => s + t.fim - t.inicio, 0) / 60
   const quadro = useRef<HTMLDivElement>(null)
   // o quadro muda a cada 0,5 s de diferença (o servidor guarda no cache)
   const tQuadro = o ? Math.round(o.s * 2) / 2 : 0
@@ -203,6 +206,11 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
           {placas && <span className="text-[12px] text-texto3">{placas.length ? `${placas.length} ${placas.length === 1 ? 'possível placa' : 'possíveis placas'}` : 'Nenhuma placa encontrada'}</span>}
         </div>
+        <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
+          {ia?.ligado
+            ? `Usando o detector melhor${ia.segundos_por_minuto ? `: uns ${Math.max(1, Math.round(ia.segundos_por_minuto * minutos))} s neste corte na primeira vez (depois fica guardado)` : ''}.`
+            : 'Placa pequena ou de longe passando? Baixe o detector melhor (opcional) em Configurações › Canal.'}
+        </p>
         {!!placas?.length && (
           <ul className="mt-2 space-y-1.5">
             {placas.map((p, i) => {

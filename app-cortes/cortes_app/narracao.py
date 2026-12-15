@@ -1320,6 +1320,8 @@ def palavras_fala_na_saida(pal_video: list, segs: list) -> list:
 def placa_plausivel(q: dict, inf) -> bool:
     """Tira os falsos da tela do celular (texto de app): proporção de placa (1,7 a 6,5) e tamanho (até 45% da
     largura e 12% da altura do quadro)."""
+    if q.get("fonte") == "ia":          # o detector melhor já filtrou na caixa crua (esta já vem com a folga)
+        return True
     try:
         larg_px, alt_px = q["w"] * inf.largura, q["h"] * inf.altura
         return 1.7 <= larg_px / max(alt_px, 1e-6) <= 6.5 and q["w"] <= 0.45 and q["h"] <= 0.12

@@ -27,6 +27,18 @@ const EFEITOS: EfeitoPronto[] = [
 ]
 
 const vistas: Record<string, Record<string, VistaGoPro>> = {}
+const placasIA = { instalado: null as 'n' | 's' | null, ligado: true, inicio: 0, variante: 's' as 'n' | 's' }
+function estadoPlacasIA() {
+  const baixando = placasIA.inicio > 0 && Date.now() - placasIA.inicio < 3000
+  if (placasIA.inicio && !baixando) { placasIA.instalado = placasIA.variante; placasIA.inicio = 0 }
+  return {
+    instalado: placasIA.instalado, ligado: placasIA.ligado && !!placasIA.instalado, licenca: 'AGPL-3.0', padrao: 's' as const,
+    aviso: 'Licença AGPL-3.0: uso próprio sem problema; se o app for vendido/distribuído, isso exige abrir o código. Baixar mesmo assim?',
+    variantes: [{ id: 'n' as const, nome: 'Rápido (10 MB)', mb: 10.5 }, { id: 's' as const, nome: 'Caprichado (38 MB)', mb: 37.8 }],
+    ms_por_quadro: placasIA.instalado ? 61 : null, segundos_por_minuto: placasIA.instalado ? 22 : null,
+    baixando, progresso: baixando ? Math.min((Date.now() - placasIA.inicio) / 3000, 1) : 0, erro: null,
+  }
+}
 let enfeitado = false
 
 /** O corte das 21h do lote de exemplo já vem com efeitos, um desfoque e uma placa achada para conferir. */
@@ -79,6 +91,16 @@ export async function responderMockEditor(metodo: string, rota: string, params: 
       t += 0.38
     }
     return { ini, fim, duracao_video: 1843.2, barras, palavras }
+  }
+  if (rota === '/api/placas_ia') {
+    if (metodo === 'PUT') placasIA.ligado = !!(corpo as { ligado?: boolean }).ligado
+    if (metodo === 'DELETE') placasIA.instalado = null
+    return estadoPlacasIA()
+  }
+  if (rota === '/api/placas_ia/baixar') {
+    placasIA.variante = (corpo as { variante?: 'n' | 's' }).variante ?? 's'
+    placasIA.inicio = Date.now()
+    return estadoPlacasIA()
   }
   if (rota === '/api/editor/efeitos') return { efeitos: structuredClone(EFEITOS), baixados: EFEITOS.filter((e) => e.baixado).length }
   if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/vistas$/))) {

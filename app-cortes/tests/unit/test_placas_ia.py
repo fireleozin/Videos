@@ -1,0 +1,117 @@
+"""Detector de placas melhor (opcional, AGPL, baixado à parte): filtro dos falsos, caixa com folga, segurar ±14
+quadros, conferência do arquivo e a troca automática no placas.py. Sessão do onnxruntime falsa (sem o modelo)."""
+import json
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from cortes_app import config, placas, placas_ia
+
+
+class SessaoFalsa:
+    """Responde como o YOLO exportado: [1, 5, N] com cx, cy, w, h, nota no tamanho da entrada (letterbox)."""
+
+    def __init__(self, caixas):
+        self.caixas = caixas
+        self.formas = []
+
+    def get_inputs(self):
+        return [SimpleNamespace(name="images")]
+
+    def run(self, _saidas, entrada):
+        self.formas.append(entrada["images"].shape)
+        out = np.array(self.caixas, np.float32).T if self.caixas else np.zeros((5, 0), np.float32)
+        return [out[None]]
+
+
+def test_filtro_dos_falsos():
+    W, H = 1920, 1080
+    assert placas_ia.plausivel(800, 700, 150, 45, 0.8, W, H)
+    assert not placas_ia.plausivel(800, 700, 150, 45, 0.35, W, H)          # nota baixa
+    assert not placas_ia.plausivel(800, 700, 60, 60, 0.9, W, H)            # quadrada (tela, calculadora)
+    assert not placas_ia.plausivel(800, 700, 700, 30, 0.9, W, H)           # comprida demais (letreiro)
+    assert not placas_ia.plausivel(100, 100, 900, 200, 0.9, W, H)          # larga e alta demais (tela do celular)
+    assert not placas_ia.plausivel(100, 100, 400, 140, 0.9, W, H)          # mais de 12% da altura
+
+
+def test_detectar_quadro_volta_para_o_quadro_e_filtra():
+    img = np.zeros((1080, 1920, 3), np.uint8)
+    r = min(800 / 1920, 448 / 1080)
+    sess = SessaoFalsa([
+        [400, 300, 62, 19, 0.85],       # placa
+        [402, 301, 60, 20, 0.70],       # a mesma (NMS tira)
+        [100, 100, 40, 40, 0.90],       # quadrada: falso
+        [600, 200, 50, 15, 0.20],       # nota baixa
+    ])
+    cx = placas_ia.detectar_quadro(img, sess)
+    assert sess.formas == [(1, 3, 448, 800)]            # deitado: 800x448
+    assert len(cx) == 1
+    x, y, w, h, nota = cx[0]
+    assert abs(x - (400 - 31) / r) < 1 and abs(w - 62 / r) < 1 and nota == 0.85
+    # em pé: entrada 448x800
+    sess2 = SessaoFalsa([])
+    assert placas_ia.detectar_quadro(np.zeros((1920, 1080, 3), np.uint8), sess2) == []
+    assert sess2.formas == [(1, 3, 800, 448)]
+
+
+def test_folga_e_segurar_quadros():
+    x, y, w, h = placas_ia.expandir(0.5, 0.5, 0.1, 0.04)
+    assert abs(x - 0.475) < 1e-9 and abs(w - 0.15) < 1e-9 and abs(y - 0.486) < 1e-9 and abs(h - 0.068) < 1e-9
+    assert placas_ia.expandir(0.0, 0.98, 0.1, 0.04)[3] <= 0.02 + 1e-9 + 0.04 * 0.35   # não passa da borda
+    fps = 30.0
+    passo = placas_ia.PASSO_QUADROS / fps
+    dets = [{"t": 10 + k * passo, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.8} for k in range(10)]
+    dets.append({"t": 20.0, "x": 0.1, "y": 0.1, "w": 0.08, "h": 0.03, "nota": 0.6})
+    tr = placas_ia.trilhas(dets, fps)
+    segura = placas_ia.SEGURA_QUADROS / fps
+    # 10 seguidas no mesmo lugar: grupos de até 4 (a caixa não vira uma faixa), cobrindo do começo ao fim
+    perto = [t for t in tr if t["x"] > 0.4]
+    assert [t["n"] for t in perto] == [4, 4, 2]
+    assert abs(perto[0]["inicio"] - (10 - segura)) < 1e-3 and abs(perto[-1]["fim"] - (10 + 9 * passo + segura)) < 1e-3
+    assert all(t["fonte"] == "ia" for t in tr)
+    sozinha = next(t for t in tr if t["x"] < 0.2)
+    assert sozinha["n"] == 1 and abs(sozinha["fim"] - sozinha["inicio"] - 2 * segura) < 1e-3
+
+
+def test_estimativa_por_minuto():
+    assert placas_ia.segundos_por_minuto(None) is None
+    assert placas_ia.segundos_por_minuto(100) == 36.0       # 30 fps, 1 a cada 5 quadros = 360 por minuto
+
+
+def test_instalado_e_conferencia(app_isolado, monkeypatch, tmp_path):
+    assert placas_ia.instalado() is None and not placas_ia.ligado({})
+    with pytest.raises(ValueError, match="AGPL"):
+        placas_ia.baixar("s", aceito=False)
+    arq = tmp_path / "x.onnx"
+    arq.write_bytes(b"nao e modelo")
+    with pytest.raises(ValueError, match="bytes"):
+        placas_ia.conferir(arq, "n")
+    monkeypatch.setitem(placas_ia.VARIANTES, "n", dict(placas_ia.VARIANTES["n"], tamanho=arq.stat().st_size))
+    with pytest.raises(ValueError, match="sha256"):
+        placas_ia.conferir(arq, "n")
+    # instalado = verificado.json + o arquivo com o tamanho certo
+    placas_ia.pasta().mkdir(parents=True)
+    alvo = placas_ia.pasta() / placas_ia.VARIANTES["n"]["arquivo"]
+    alvo.write_bytes(arq.read_bytes())
+    (placas_ia.pasta() / "verificado.json").write_text(json.dumps({"variante": "n", "arquivos": {"n": {"sha256": "ok"}},
+                                                                   "ms_por_quadro": {"n": 50}}))
+    assert placas_ia.instalado() == "n"
+    assert placas_ia.ligado({}) and not placas_ia.ligado({"placas_ia": False})
+    e = placas_ia.estado({})
+    assert e["instalado"] == "n" and e["segundos_por_minuto"] == 18.0 and "AGPL" in e["aviso"]
+    alvo.write_bytes(b"x")                                     # arquivo mexido: não vale mais
+    assert placas_ia.instalado() is None
+    placas_ia.remover()
+    assert not (placas_ia.pasta() / "verificado.json").exists()
+    assert config.MODELOS in placas_ia.pasta().parents        # na pasta do app (D:), nunca fora
+
+
+def test_detector_em_uso(app_isolado, monkeypatch):
+    assert placas.detector_em_uso() == "cv"
+    monkeypatch.setattr(placas_ia, "instalado", lambda: "s")
+    assert placas.detector_em_uso() == "ia-s"
+    cfg = config.carregar()
+    cfg["placas_ia"] = False
+    config.salvar(cfg)
+    assert placas.detector_em_uso() == "cv"

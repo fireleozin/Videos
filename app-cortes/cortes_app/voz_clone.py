@@ -818,7 +818,7 @@ def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
     pedido.write_text(json.dumps({"motor": motor, "acao": "gerar", "repo": MOTORES[motor]["repo"],
                                   "referencia": str(referencia(p["id"])), "ref_texto": p.get("ref_texto") or "",
                                   "partes": frases, "saida": str(trab), "semente": 7,
-                                  "threads": max(1, (os.cpu_count() or 4) - 1)}, ensure_ascii=False),
+                                  "threads": 0}, ensure_ascii=False),   # 0 = o PyTorch escolhe (núcleos físicos)
                       encoding="utf-8")
     t.update(mensagem="Carregando o modelo de voz (leva ~1 min)", progresso=0.05)
     pr = subprocess.Popen([str(_python_motor(motor)), str(MOTOR_SCRIPT), str(pedido)],

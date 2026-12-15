@@ -83,3 +83,17 @@ GPT-SoVITS (MIT) não fala português.
 **ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
 usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).
 O app não guarda nada da ElevenLabs além da chave/tokens em `dados/voz/segredos.json`.
+
+## Detector de placas melhor (opcional, baixado à parte)
+Usado só se a pessoa baixar em Configurações › Canal › "Detector de placas melhor (opcional)". Não vem no
+repositório nem no instalador.
+
+| Item | Licença | Onde |
+|---|---|---|
+| YOLOv11 License Plate Detection (`morsetechlab/yolov11-license-plate-detection`, arquivos `license-plate-finetune-v1s.onnx` 38 MB e `-v1n.onnx` 10 MB, commit `251a30d7`) | **AGPL-3.0** (card do modelo no Hugging Face) | baixado sob demanda para `dados/modelos/placas/`; tamanho e sha256 fixados em `cortes_app/placas_ia.py` |
+| onnxruntime (CPU) | MIT | `pip onnxruntime` (requirements.txt) |
+
+A AGPL-3.0 não atrapalha o uso próprio. Se o app for **vendido ou distribuído** com esse modelo, isso exige abrir o
+código; por isso a tela mostra o aviso antes de baixar ("Licença AGPL-3.0: uso próprio sem problema; se o app for
+vendido/distribuído, isso exige abrir o código. Baixar mesmo assim?"). Sem o modelo, o app usa o detector simples
+(só OpenCV, código próprio).
