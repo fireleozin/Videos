@@ -136,6 +136,9 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
   if (rota === '/api/voz') return tela()
   if (rota === '/api/voz/preferencias') { prefs = { ...prefs, ...(c as Partial<PreferenciasVoz>) }; return { ...prefs } }
   if (rota === '/api/voz/motor') return structuredClone(motores)
+  if (rota === '/api/voz/vcredist' || rota === '/api/voz/vcredist/instalar') {
+    return { windows: true, falta: false, faltando: [], tamanho_mb: 25, explicacao: '', sem_ele: '', rodando: false, etapa: '', erro: null, reiniciar: false }
+  }
   if ((r = rota.match(/^\/api\/voz\/exemplo\/([^/]+)$/)) && metodo === 'POST') {
     const m = motores.motores.find((x) => x.id === decodeURIComponent(r![1]))
     if (!m?.instalado) throw new ErroApi(409, 'O exemplo fica disponível depois de instalar o modelo.')

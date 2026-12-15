@@ -60,6 +60,10 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
     """Gera (t, quadro BGR) do trecho, já girado como aparece na tela. pre: filtros antes de tudo (HDR -> SDR).
     trocas: lista que recebe, na MESMA leitura (sem decodificar duas vezes), os instantes (relativos) de troca de
     plano medidos em todos os quadros do trecho (não só nos amostrados)."""
+    from . import copia_leve       # 1.6.1 (L2): lê a cópia leve (720p, já SDR) quando houver; as frações não mudam
+    caminho, inicio, pre_ok = copia_leve.para_ler(caminho, inicio, dur, largura, altura)
+    if not pre_ok:
+        pre = ""
     if trocas is None:
         args = ["-vf", f"{pre}fps={fps},scale={largura}:{altura},format=bgr24"]
         nivel, err = "error", None

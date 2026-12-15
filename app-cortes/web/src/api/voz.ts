@@ -177,6 +177,21 @@ export interface PreferenciasVoz {
   velocidade: number
 }
 
+export interface EstadoVcRedist {
+  windows: boolean
+  /** true = falta no Windows (precisa instalar antes do modelo de voz) */
+  falta: boolean
+  faltando: string[]
+  tamanho_mb: number
+  explicacao: string
+  sem_ele: string
+  rodando: boolean
+  etapa: string
+  erro: string | null
+  /** instalado, mas o Windows recomenda reiniciar o PC */
+  reiniciar: boolean
+}
+
 export interface TelaVoz {
   consentimento: string
   aviso_descricao: string
@@ -187,6 +202,8 @@ export interface TelaVoz {
   elevenlabs: EstadoEleven
   voicestudio: EstadoVoiceStudio
   voicestudio_app: EstadoVoiceStudioApp
+  /** 1.6.1: componente da Microsoft exigido pelos modelos de voz no PC (único item que vai para o C:) */
+  vcredist?: EstadoVcRedist
   limites: { texto: number; ref_min: number; ref_max: number; vel_min: number; vel_max: number; upload_mb: number }
 }
 
@@ -244,6 +261,8 @@ export const apiVoz = {
   tela: () => chamar<TelaVoz>('GET', '/api/voz'),
   preferencias: (p: Partial<PreferenciasVoz>) => chamar<PreferenciasVoz>('PUT', '/api/voz/preferencias', p),
   motores: () => chamar<EstadoMotores>('GET', '/api/voz/motor'),
+  vcredist: () => chamar<EstadoVcRedist>('GET', '/api/voz/vcredist'),
+  instalarVcRedist: () => chamar<EstadoVcRedist>('POST', '/api/voz/vcredist/instalar', { confirmo: true }),
   instalarMotor: (m: string) => chamar<EstadoMotores>('POST', `/api/voz/motor/${id(m)}/instalar`),
   gerarExemplo: (m: string) => chamar<{ estado: string }>('POST', `/api/voz/exemplo/${id(m)}`),
   removerMotor: (m: string) => chamar<EstadoMotores>('DELETE', `/api/voz/motor/${id(m)}`),

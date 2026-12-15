@@ -31,18 +31,23 @@ export interface EstadoCurta {
 
 export interface MudancaCurta { destino?: Destino; devolver?: string; tirar?: string; refazer?: boolean }
 
+const MOCK_REMOVIDOS: PedacoRemovido[] = [
+  ['F6', 51.5, 58.1, 'toma, toma de novo, vamo que vamo', 'bordão repetido'],
+  ['F8', 61.7, 68.2, 'infelizmente, é isso mesmo, rapaziada', 'enchimento'],
+  ['S2', 69.6, 75.0, '', 'silêncio longo'],
+  ['F11', 86.5, 89.9, 'por quê? podia ter saído antes', 'desvio sem número nem emoção'],
+  ['F13', 106.6, 111.4, 'andar pra c*ralho, já saímos da Mercedes', 'desvio sem número nem emoção'],
+  ['F17', 137.6, 139.6, 'tome-lhe', 'bordão repetido'],
+  ['F21', 160.7, 167.2, 'tome de novo mais um', 'bordão repetido'],
+  ['F24', 175.4, 181.8, 'vamo na sequência, tome mais um vídeo', 'bordão repetido'],
+  ['F27', 193.2, 198.9, 'Big Hero', 'desvio sem número nem emoção'],
+  ['F31', 228.5, 234.0, 'liberdade total', 'desvio depois do resultado'],
+].map(([id, ini, fim, texto, motivo]) => ({ id, ini, fim, texto, motivo, devolvido: false }) as PedacoRemovido)
+const somaFora = (r: PedacoRemovido[]) => r.filter((x) => !x.devolvido).reduce((s, x) => s + (x.fim - x.ini), 0)
+
 let mockEstado: EstadoCurta = {
   destino: 'os_dois', limite: 179, arquivo_curto: false,
-  versao_curta: {
-    limite: 179, total_longo: 237.6, total_curto: 175.7, aviso: null,
-    removidos: [
-      { id: 'F6', ini: 51.5, fim: 58.1, texto: 'toma, toma de novo, vamo que vamo', motivo: 'bordão repetido', devolvido: false },
-      { id: 'F8', ini: 61.7, fim: 68.2, texto: 'infelizmente, é isso mesmo, rapaziada', motivo: 'enchimento', devolvido: false },
-      { id: 'S2', ini: 76.1, fim: 80.2, texto: '', motivo: 'silêncio longo', devolvido: false },
-      { id: 'F14', ini: 94.6, fim: 102.6, texto: 'por quê? podia ter saído antes', motivo: 'desvio sem número nem emoção', devolvido: false },
-      { id: 'F21', ini: 160.7, fim: 167.2, texto: 'tome de novo mais um', motivo: 'bordão repetido', devolvido: false },
-    ],
-  },
+  versao_curta: { limite: 179, total_longo: 237.6, total_curto: 237.6 - somaFora(MOCK_REMOVIDOS), aviso: null, removidos: MOCK_REMOVIDOS },
 }
 
 async function mock<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
@@ -52,9 +57,10 @@ async function mock<T>(metodo: string, caminho: string, corpo?: unknown): Promis
     const m = (corpo ?? {}) as MudancaCurta
     if (m.destino) mockEstado = { ...mockEstado, destino: m.destino }
     const rem = vc.removidos.map((r) => (r.id === m.devolver ? { ...r, devolvido: true } : r.id === m.tirar ? { ...r, devolvido: false } : r))
-    const total = vc.total_longo - rem.filter((r) => !r.devolvido).reduce((s, r) => s + (r.fim - r.ini), 0)
+    const total = vc.total_longo - somaFora(rem)
     mockEstado.versao_curta = { ...vc, removidos: rem, total_curto: total,
-      aviso: total > 179 ? 'Com o que você devolveu, a versão curta passa de 2:59. Tire outro pedaço para caber.' : null }
+      aviso: total > 179 ? 'Com o que você devolveu, a versão curta passa de 2:59 e o Instagram não recomenda para quem não segue. Tire outro pedaço para caber.' : null,
+      sugestao: total > 179 ? { id: 'F19', texto: 'mais uma corrida, bora', ini: 148.2, fim: 152.0 } : null }
   }
   if (metodo === 'POST') mockEstado = { ...mockEstado, destino: mockEstado.destino === 'youtube' ? 'os_dois' : mockEstado.destino }
   void caminho

@@ -73,6 +73,8 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
     duracao (s): duração esperada da saída. Perto do fim o ffmpeg para de informar progresso enquanto grava o
     final do arquivo (+faststart reescreve tudo; num HD comum leva minutos): aí só vale o teto absoluto."""
     import threading
+    from . import leve
+    args = leve.args_ffmpeg(args)            # 1.6.1 (L3): modo PC leve = metade dos núcleos
     eh_ffmpeg = parado is not None and os_path_base(args[0]).startswith("ffmpeg")
     if eh_ffmpeg:
         args = [args[0], "-progress", "pipe:1", "-nostats"] + list(args[1:])

@@ -6,6 +6,7 @@
 
 Modos de lote: "cortes" (vários vídeos curtos verticais) e "edicao" (um vídeo longo editado).
 """
+import contextlib
 import csv
 import json
 import os
@@ -25,6 +26,7 @@ EXT_AUDIO_DRIVE = {".m4a", ".mp3", ".wav", ".opus", ".ogg", ".aac", ".flac"}   #
 # 2 (1.4.0): cortes com ocultar, abrir_com/abrir_com_ligado, selos/selos_ligado, podas/trechos_antes_da_poda,
 # sugerido_por, sugestao_original e o plano com "sugestoes". Plano sem "versao" (= 1) abre igual, sem esses campos.
 PLANO_VERSAO = 2
+MSG_ESPERA_LEVE = "Na fila (modo PC leve): começa quando a outra tarefa terminar"
 ETAPAS_ATIVAS = {"na_fila", "baixando", "transcrevendo", "escolhendo", "criticando", "previas", "renderizando"}
 
 
@@ -267,8 +269,10 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
 
 def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> int:
     """Dispara a etapa num processo separado (continua mesmo se fechar o navegador). Devolve o pid."""
-    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)) if os.name == "nt" else 0
-    env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+    from . import leve                      # 1.6.1 (L3): modo PC leve = prioridade baixa (os FFmpeg herdam)
+    flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+             | leve.flags_criacao()) if os.name == "nt" else 0
+    env = leve.env_filho(dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"))
     # a saída bruta do processo vai para um arquivo próprio (o log.txt é escrito só pelo log())
     with open(pasta(lote) / "processo.txt", "a", encoding="utf-8") as saida:
         proc = subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote, *extra],
@@ -1054,6 +1058,8 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
             cortados.append(dict(t, fim=min(float(t["fim"]), float(t["inicio"]) + limite - acc)))
             acc += cortados[-1]["fim"] - float(t["inicio"])
         alvo["trechos"] = cortados
+    if (ler(lote, "plano.json") or {}).get("modo") != "edicao":
+        _preparar_copia_leve(alvo, videos)       # 1.6.1 (L2)
     # nome novo a cada versão: no Windows o arquivo antigo pode estar aberto no player da interface
     saida = pasta(lote) / "previas" / f"{item['id']}_{int(time.time() * 1000)}.mp4"
     trabalho = pasta(lote) / "trabalho" / f"previa_{item['id']}"
@@ -1306,6 +1312,24 @@ def _tempo(s: float) -> str:
     return f"{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}" if s >= 3600 else f"{s // 60}:{s % 60:02d}"
 
 
+def _preparar_copia_leve(item: dict, videos: dict, max_trecho: float = 300.0) -> None:
+    """1.6.1 (L2): a cópia leve (720p) de cada vídeo usado no corte, cobrindo todos os pedaços dele, para as
+    leituras de rostos e placas (prévia e render) lerem a cópia em vez do 4K. O vídeo final sai do original."""
+    try:
+        from . import copia_leve
+        faixas: dict = {}
+        for t in item.get("trechos") or []:
+            cam = videos.get(t.get("video"))
+            if cam:
+                a, b = faixas.get(cam, (float(t["inicio"]), float(t["fim"])))
+                faixas[cam] = (min(a, float(t["inicio"])), max(b, float(t["fim"])))
+        for cam, (a, b) in faixas.items():
+            if b - a <= max_trecho:
+                copia_leve.preparar(cam, a, b)
+    except Exception:  # noqa: BLE001  (sem cópia: lê o original, como antes)
+        pass
+
+
 def renderizar(lote: str, ids: list | None = None) -> None:
     from . import critico
     from . import renderizar as rend
@@ -1364,6 +1388,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         def prog(p, msg, i=i):
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
                    f"Vídeo {i + 1} de {len(itens)}: {msg}")
+        if not edicao:
+            _preparar_copia_leve(c, videos)
         try:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
             from . import narracao   # 1.4.1: narração por cima (render próprio, memória baixa)
@@ -1453,6 +1479,11 @@ def renderizar(lote: str, ids: list | None = None) -> None:
 
     _agenda(lote, cfg)
     shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
+    try:                                   # 1.6.1 (L2): as cópias leves deste lote já serviram
+        from . import copia_leve
+        copia_leve.limpar(list(videos.values()))
+    except Exception:  # noqa: BLE001
+        pass
     ok = len(itens) - len(falhas)
     if not falhas:
         status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) em {prontos}")
@@ -1543,20 +1574,35 @@ def main():
     for _v in ("TMP", "TEMP", "TMPDIR"):
         os.environ[_v] = str(_tmp)
     tempfile.tempdir = str(_tmp)
-    from . import midia
+    from . import leve, midia
     acordado = midia.manter_acordado()       # o Windows não dorme no meio da análise/render (liberado no fim)
+    if leve.baixar_prioridade():             # 1.6.1 (L3): modo PC leve
+        log(lote, "Modo PC leve: prioridade baixa e metade dos núcleos")
+    try:                                     # 1.6.1 (L2): cópias leves esquecidas (mais de 2 dias sem uso)
+        from . import copia_leve
+        copia_leve.limpar()
+    except Exception:  # noqa: BLE001
+        pass
     try:
         log(lote, f"Iniciando etapa {etapa} {' '.join(extra)}" + (" (PC não vai dormir até terminar)" if acordado else ""))
+        etapa_st = "renderizando" if etapa == "renderizar" else "na_fila"
         if etapa == "renderizar":
             status(lote, "renderizando", 0.0, "Começando a renderização…")
         elif etapa == "analisar":
             status(lote, "na_fila", 0.01, "Começando…")
-        if etapa == "analisar":
-            analisar(lote)
-        elif etapa == "renderizar":
-            renderizar(lote, extra or None)
-        elif etapa == "previa":
-            _previa_e_marcar(lote, extra[0])
+        pesada = etapa in ("analisar", "renderizar")
+        # modo PC leve: uma tarefa pesada por vez (a outra espera aqui, com o processo vivo e o status explicando)
+        with (leve.vez(lambda: status(lote, etapa_st, 0.0, MSG_ESPERA_LEVE)) if pesada
+              else contextlib.nullcontext(False)) as esperou:
+            if esperou:
+                log(lote, "Modo PC leve: esperou a outra tarefa terminar")
+                status(lote, etapa_st, 0.01, "Começando…")
+            if etapa == "analisar":
+                analisar(lote)
+            elif etapa == "renderizar":
+                renderizar(lote, extra or None)
+            elif etapa == "previa":
+                _previa_e_marcar(lote, extra[0])
         log(lote, f"Etapa {etapa} concluída")
     except Exception as e:
         log(lote, traceback.format_exc())

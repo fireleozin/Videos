@@ -228,6 +228,9 @@ def estado_motores() -> dict:
 def instalar_motor(motor: str) -> dict:
     if motor not in MOTORES:
         raise ErroVoz("Modelo de voz desconhecido.")
+    from . import vcredist      # 1.6.1 (V2): sem o Visual C++ da Microsoft o PyTorch do modelo não abre
+    if vcredist.falta():
+        raise ErroVoz(vcredist.MOTIVO + " Instale o componente primeiro (o app pede a confirmação).", 428)
     with _trava:
         if _instalacao["rodando"]:
             raise ErroVoz("Já estou instalando um modelo de voz. Espere terminar.", 409)

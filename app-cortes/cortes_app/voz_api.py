@@ -13,6 +13,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from . import voz_clone as vc
 from . import voz_elevenlabs as el
 from . import voz_voicestudio as vs
+from . import vcredist
 from . import voz_voicestudio_local as vsl
 
 router = APIRouter(prefix="/api/voz")
@@ -52,7 +53,7 @@ def tudo():
     return {"consentimento": vc.CONSENTIMENTO, "aviso_descricao": vc.AVISO_DESCRICAO,
             "preferencias": vc.preferencias(), "motor": vc.estado_motores(), "perfis": vc.perfis(),
             "tarefas": vc.tarefas(), "elevenlabs": el.estado(), "voicestudio": vs.estado(),
-            "voicestudio_app": vsl.estado(),
+            "voicestudio_app": vsl.estado(), "vcredist": vcredist.estado(),
             "limites": {"texto": vc.LIMITE_TEXTO, "ref_min": vc.REF_MIN, "ref_max": vc.REF_MAX,
                         "vel_min": vc.VEL_MIN, "vel_max": vc.VEL_MAX, "upload_mb": vc.LIMITE_UPLOAD // (1024 * 1024)}}
 
@@ -60,6 +61,19 @@ def tudo():
 @router.put("/preferencias")
 def preferencias(d: dict = Body(...)):
     return _rodar(vc.salvar_preferencias, d)
+
+
+# ---------------------------------------------------------------- Visual C++ da Microsoft (único item no C:)
+@router.get("/vcredist")
+def vcredist_estado():
+    return vcredist.estado()
+
+
+@router.post("/vcredist/instalar")
+def vcredist_instalar(d: dict = Body(default={})):
+    if d.get("confirmo") is not True:
+        _erro(400, "Confirme antes: o componente da Microsoft vai para o disco C:.")
+    return vcredist.instalar(True)
 
 
 # ---------------------------------------------------------------- modelo local

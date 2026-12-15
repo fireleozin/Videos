@@ -126,6 +126,9 @@ def _ler_marca() -> dict:
 
 # ---------------------------------------------------------------- instalar
 def instalar(gpu: bool = False) -> dict:
+    from . import vcredist      # 1.6.1 (V2): o VoiceStudio também precisa do Visual C++ da Microsoft
+    if vcredist.falta():
+        raise ErroGerenciado(vcredist.MOTIVO + " Instale o componente primeiro (o app pede a confirmação).", 428)
     with _trava:
         if _inst["rodando"]:
             raise ErroGerenciado("Já estou instalando o VoiceStudio. Espere terminar.", 409)

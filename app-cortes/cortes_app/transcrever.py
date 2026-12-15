@@ -226,8 +226,9 @@ def _carregar_modelo(nome: str, threads: int):
     if _modelo is None or _modelo_nome != nome:
         from faster_whisper import WhisperModel
         os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+        from . import leve      # 1.6.1 (L3): modo PC leve = metade dos núcleos quando estiver no automático
         _modelo = WhisperModel(nome, device="cpu", compute_type="int8",
-                               download_root=str(config.MODELOS), cpu_threads=threads or 0)
+                               download_root=str(config.MODELOS), cpu_threads=leve.threads_whisper(threads))
         _modelo_nome = nome
     return _modelo
 

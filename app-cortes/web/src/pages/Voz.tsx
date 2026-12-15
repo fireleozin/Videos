@@ -28,6 +28,41 @@ function AvisoIA({ frase }: { frase: string }) {
   )
 }
 
+// ------------------------------------------------------------------ 1.6.1: componente da Microsoft (único item no C:)
+/** Antes de instalar um modelo de voz no PC: se faltar o Visual C++ da Microsoft, explica, pede confirmação e
+ *  instala. Devolve false quando a pessoa não aceita (o modelo não é instalado e o app diz por quê). */
+async function garantirVcRedist(confirmar: ReturnType<typeof useConfirmar>, toast: ReturnType<typeof useToast>): Promise<boolean> {
+  let e = await apiVoz.vcredist()
+  if (!e.falta) return true
+  const ok = await confirmar({
+    titulo: 'Falta um componente do Windows',
+    confirmar: `Instalar o componente (~${e.tamanho_mb} MB)`,
+    texto: (
+      <div className="space-y-2">
+        <p>Os modelos de voz no PC precisam do <b className="text-texto">Visual C++ Redistributable</b>, um componente pequeno e oficial da Microsoft (~{e.tamanho_mb} MB) que este PC ainda não tem.</p>
+        <p>Ele vai para o <b className="text-texto">disco C:</b>, porque o Windows só instala esse componente lá. É a única exceção à regra de não gravar nada no C:.</p>
+        <p>O app baixa direto da Microsoft, confere a assinatura digital e instala. Se aparecer uma janela do Windows pedindo permissão, é só aceitar.</p>
+      </div>
+    ),
+  })
+  if (!ok) {
+    toast.info(e.sem_ele || 'O modelo de voz não foi instalado: sem o componente da Microsoft ele não funciona neste PC.')
+    return false
+  }
+  e = await apiVoz.instalarVcRedist()
+  toast.info('Instalando o componente da Microsoft. Se aparecer uma janela do Windows pedindo permissão, aceite.')
+  const inicio = Date.now()
+  while (e.rodando && Date.now() - inicio < 16 * 60 * 1000) {
+    await new Promise((r) => setTimeout(r, 1500))
+    e = await apiVoz.vcredist()
+  }
+  if (e.rodando) throw new Error('O componente da Microsoft ainda está instalando. Espere um pouco e clique em Instalar de novo.')
+  if (e.erro) throw new Error(e.erro)
+  toast.ok(e.reiniciar ? 'Componente da Microsoft instalado. O Windows recomenda reiniciar o PC quando der; pode continuar usando agora.'
+    : 'Componente da Microsoft instalado.')
+  return true
+}
+
 // ------------------------------------------------------------------ onde gerar: modelo no PC
 function CartaoMotor({ m, instalando, progresso, etapa, erro, livre, recarregar }:
   { m: MotorVoz; instalando: boolean; progresso: number; etapa: string; erro: string | null; livre: number | null; recarregar: () => void }) {
@@ -48,7 +83,10 @@ function CartaoMotor({ m, instalando, progresso, etapa, erro, livre, recarregar 
     })
     if (!ok) return
     setOcupado(true)
-    try { await apiVoz.instalarMotor(m.id); recarregar() } catch (e) { toast.erro(e) } finally { setOcupado(false) }
+    try {
+      if (!(await garantirVcRedist(confirmar, toast))) return
+      await apiVoz.instalarMotor(m.id); recarregar()
+    } catch (e) { toast.erro(e) } finally { setOcupado(false) }
   }
   const remover = async () => {
     if (!(await confirmar({ titulo: `Remover o ${m.nome}?`, texto: `Libera ~${num(m.ocupado_gb || m.tamanho_gb)} GB. Suas vozes e falas geradas continuam guardadas.`, confirmar: 'Remover', perigo: true }))) return
@@ -232,6 +270,7 @@ function ContaVoiceStudio({ est, app, mudou, motores, setMotores, recarregar }:
         <p>Depois ele liga e desliga sozinho, escondido: você não precisa abrir outro programa.</p>
         {gpu && <p className="text-atencao">Placa de vídeo (experimental): se a AMD não funcionar, o app instala para o processador sozinho.</p>}
       </div> }))) return
+    if (!(await garantirVcRedist(confirmar, toast))) return
     await apiVoz.instalarVoiceStudio(gpu)
   })
   const verModelos = () => acao('modelos', async () => setModelos((await apiVoz.modelosVoiceStudio()).modelos))
