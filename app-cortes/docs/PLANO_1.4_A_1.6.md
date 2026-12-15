@@ -137,3 +137,11 @@ de ajuda) entram na própria 1.4.0. Ficam para depois:
 - **P13 Dois PCs:** série e meta entram no H6 (pacote do canal) ou um PC fica dono do número.
 Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "continua na Parte 2"; crescer o bloco de clima.
 - **P14 Desfoque opcional da placa do carro** (crítico visual da 1.4.0: a placa do Danilo fica legível por vários segundos).
+
+## Pedido da usuária em 15/12: narração gravada à parte (entra na 1.4.1)
+- **N1 Juntar narração com o vídeo:** importar um áudio de narração (ex.: .m4a do celular) junto com o vídeo já
+  montado; o app transcreve os dois, encaixa cada fala da narração na cena certa (ou só alinha do começo, se for
+  voz contínua) e mistura: narração em primeiro plano e o som original do vídeo baixo por baixo (nunca zerado;
+  ajustável), com abafamento automático do som original enquanto a narração fala.
+- Legenda da narração com estilo "só letra branca" (sem tarja/caixa), usando os estilos existentes.
+- Baixar vídeo e áudio de link do Google Drive (link público) direto no app, como já faz com outras origens.
