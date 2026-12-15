@@ -30,6 +30,10 @@ PADRAO = {
     # Transcrição
     "whisper_modelo": "large-v3-turbo",   # "small" é mais rápido, menos preciso
     "whisper_threads": 0,                  # 0 = automático
+    # 1.6.1: PC leve (prioridade baixa, metade dos núcleos, uma tarefa por vez) e cópia leve 720p para analisar
+    "pc_leve": False,
+    "copia_leve": True,
+    "fila_noite_hora": "01:00",            # "Processar à noite": hora em que a fila começa (com o app aberto)
     # Lote
     "cortes_por_lote": 5,
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
