@@ -490,8 +490,9 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                     fd = min(0.2, congela / 2)
                     if tom:
                         n_am = max(int((tom[1] - tom[0]) * 48000), 480)
+                        ganho = f"volume={tom[2]:.1f}dB," if len(tom) > 2 and abs(tom[2]) >= 0.5 else ""
                         filtros.append(f"[la{i}_rt]atrim=start={tom[0]:.3f}:end={tom[1]:.3f},asetpts=PTS-STARTPTS,"
-                                       f"aloop=loop=-1:size={n_am},atrim=duration={congela:.3f},asetpts=N/SR/TB,"
+                                       f"{ganho}aloop=loop=-1:size={n_am},atrim=duration={congela:.3f},asetpts=N/SR/TB,"
                                        f"afade=t=in:st=0:d=0.02,afade=t=out:st={max(congela - fd, 0):.3f}:d={fd:.3f}"
                                        f"[rt{i}_{j}]")
                     else:              # sem pausa no trecho para copiar: um ruído marrom bem baixo
@@ -1116,15 +1117,58 @@ def _planos_do_trecho(inf, amostras, d: float, modo_pedido: str) -> list:
     return [(r0, r1, modo, am) for r0, r1, modo, am, _ in unidos]
 
 
-def _tom_ambiente(rel: list, d: float, minimo: float = 0.25, maximo: float = 1.0):
-    """Trecho (relativo ao trecho) só de som ambiente para pôr por baixo da imagem parada: a maior pausa que o
-    corte de pausas tirou (entre dois intervalos mantidos, nunca a fala), com uma folga de 60 ms de cada lado.
-    None se não houver pausa de 0,25 s ou mais."""
+def _tom_ambiente(rel: list, d: float, minimo: float = 0.25, maximo: float = 1.0, db=None, a: float = 0.0,
+                  fim_fala: float | None = None):
+    """(ini, fim, ganho_db) relativos ao trecho: som só de ambiente para pôr por baixo da imagem parada. Vem de uma
+    pausa que o corte de pausas tirou (nunca da fala; 60 ms de folga nas pontas) e, com o volume medido (db =
+    pausas.energia do vídeo, a = início do trecho no original), é igualado ao fundo logo antes do fim (o que vem
+    depois da última palavra, fim_fala): até +20 dB, nunca acima desse fundo. Pausa que precisaria de mais de +20 dB:
+    a pausa mais perto do fim que não precise (ou o próprio fundo depois da última palavra). None se não houver."""
     lacunas = [(y + 0.06, x2 - 0.06) for (_, y), (x2, _) in zip(rel, rel[1:]) if x2 - y - 0.12 >= minimo]
-    if not lacunas:
-        return None
-    a, b = max(lacunas, key=lambda g: g[1] - g[0])
-    return round(a, 3), round(min(b, a + maximo, d), 3)
+    cauda = None
+    if fim_fala is not None and rel and rel[-1][1] - (fim_fala + 0.08) >= 0.12:
+        cauda = (fim_fala + 0.08, rel[-1][1])
+    if db is None or not len(db):
+        if not lacunas:
+            return None
+        g0, g1 = max(lacunas, key=lambda g: g[1] - g[0])
+        return round(g0, 3), round(min(g1, g0 + maximo, d), 3), 0.0
+    P = pausas.PASSO
+
+    def nivel(x0, x1):
+        i0, i1 = int((a + x0) / P), int((a + x1) / P) + 1
+        v = db[max(i0, 0):max(min(i1, len(db)), i0 + 1)]
+        return float(10 * np.log10(np.mean(10 ** (np.asarray(v, np.float64) / 10)))) if len(v) else None
+
+    alvo_reg = cauda or ((max(rel[-1][1] - 0.3, rel[-1][0]), rel[-1][1]) if rel else None)
+    alvo = nivel(*alvo_reg) if alvo_reg else None
+    cands = []
+    for g0, g1 in lacunas:
+        g1 = min(g1, g0 + maximo, d)
+        nv = nivel(g0, g1)
+        if nv is not None:
+            cands.append((g0, g1, nv))
+    if alvo is None:
+        if not cands:
+            return None
+        g0, g1, _ = max(cands, key=lambda c: c[1] - c[0])
+        return round(g0, 3), round(g1, 3), 0.0
+    bons = [c for c in cands if alvo - c[2] <= 20.0]        # precisa de até +20 dB (ou de menos volume)
+    if bons:
+        g0, g1, nv = max(bons, key=lambda c: c[1])          # a mais perto do fim
+        return round(g0, 3), round(g1, 3), round(min(alvo - nv, 20.0), 1)
+    if cauda:                                               # o próprio fundo depois da última palavra
+        return round(cauda[0], 3), round(cauda[1], 3), 0.0
+    if cands:
+        g0, g1, nv = max(cands, key=lambda c: c[2])         # a mais alta, com +20 dB (nunca acima do fundo)
+        return round(g0, 3), round(g1, 3), 20.0
+    return None
+
+
+def _fim_fala_rel(palavras: list, a: float, b: float) -> float | None:
+    """Fim (plausível) da última palavra do trecho [a, b), relativo ao início dele."""
+    ws = [w for w in palavras if a <= float(w[0]) < b]
+    return pausas._fim_real(ws[-1]) - a if ws else None
 
 
 def _inicios_de_frase(pedacos: list, palavras: list, a: float) -> set:
@@ -2372,7 +2416,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "oi": t.get("_oi"),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
-                             "tom_ambiente": _tom_ambiente(rel, d) if (t.get("_congela") or respiro_extra) else None,
+                             "tom_ambiente": _tom_ambiente(
+                                 rel, d, db=energias.get(vid), a=a,
+                                 fim_fala=_fim_fala_rel(palavras_vid, a, b)) if (t.get("_congela") or respiro_extra)
+                             else None,
                              "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None})
         inicios.append(round(offset, 2))

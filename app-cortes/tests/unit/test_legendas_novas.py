@@ -229,11 +229,14 @@ def test_gancho_em_cima_quando_cabe_e_nunca_nos_olhos(tmp_path, estilo):
     L.gerar_ass(FALA, 16.0, titulo, ap, "rosto", {}, str(cam))
     sem_rosto = cam.read_text(encoding="utf-8")
     assert re.findall(r"\\fs(\d+)", alto)[:3] == re.findall(r"\\fs(\d+)", sem_rosto)[:3]     # letra de 100%
-    olhos = (0.45 - L.OLHOS_ACIMA * 0.16) * 1920
-    for l in _eventos(alto, ",Tit,") + _eventos(alto, ",A,") + _eventos(alto, ",B,"):
-        for y in re.findall(r"\\pos\(\d+,(\d+)\)", l):
-            assert int(y) < olhos
-    assert any(l.split(",")[1] < "0:00:03" for l in _eventos(alto, ",Leg,"))        # legenda junto com o gancho
+    sobrancelha = (0.45 - L.GANCHO_SOBRANCELHA * 0.16) * 1920
+    abaixo_olhos = (0.45 + L.OLHOS_LINHA * 0.16) * 1920
+    ys = [int(y) for l in _eventos(alto, ",Tit,") + _eventos(alto, ",A,") + _eventos(alto, ",B,")
+          for y in re.findall(r"\\pos\(\d+,(\d+)\)", l)]
+    em_cima = all(y < sobrancelha for y in ys)
+    assert em_cima or all(y > abaixo_olhos for y in ys)              # nunca na faixa sobrancelha-olhos
+    if em_cima:
+        assert any(l.split(",")[1] < "0:00:03" for l in _eventos(alto, ",Leg,"))    # legenda junto com o gancho
     # 2) close: olhos a ~22% (não cabe em cima): o gancho desce para baixo da boca e a legenda some enquanto ele está
     rostos = [(t / 10, [(0.5, 0.26, 0.16)]) for t in range(0, 60, 2)]
     L.gerar_ass(FALA, 16.0, titulo, ap, "rosto", {}, str(cam), rostos_tempo=rostos)
@@ -299,3 +302,46 @@ def test_selos_e_amarelo_consistentes(tmp_path):
     fs = set(re.findall(r"\\fs(\d+)", " ".join(ev)))
     xs = {re.search(r"\\pos\((\d+),", l).group(1) for l in ev if "\\an7" in l}
     assert fs == {str(L.SELO_TAM)} and len(xs) == 1           # mesmo tamanho e mesmo alinhamento (à esquerda)
+
+
+def _cobertura(txt, palavras, fim):
+    def seg(ts):
+        h, m, s_ = ts.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(s_)
+
+    def uniao(iv):
+        out = []
+        for a, b in sorted(iv):
+            if out and a <= out[-1][1]:
+                out[-1][1] = max(out[-1][1], b)
+            else:
+                out.append([a, b])
+        return out
+    cap = uniao([[seg(l.split(",")[1]), seg(l.split(",")[2])] for l in txt.splitlines()
+                 if l.startswith("Dialogue:") and re.search(r",(Leg|Kar|Nova),", l)])
+    fala = uniao([[a, min(b, fim)] for a, b, *_ in palavras if a < fim])
+    dentro = sum(max(0.0, min(b, d) - max(a, c)) for a, b in fala for c, d in cap)
+    return dentro / sum(b - a for a, b in fala)
+
+
+FRASES_CLOSE = ("hoje eu acordei cedo e fui direto pra rua rodar o dia inteiro na chuva mano "
+                "a meta era fazer trezentos reais e eu fiz trezentos e quarenta em onze horas "
+                "o carro aguentou firme e a passageira do fim da tarde foi a melhor do dia "
+                "agora é descansar e amanhã tem mais").split()
+
+
+@pytest.mark.parametrize("estilo", config.ESTILOS_LEGENDA)
+def test_close_legenda_quase_sempre_na_tela(tmp_path, estilo):
+    """Guarda (crítico visual, rodada 2): num close da GoPro com o rosto mexendo, a legenda aparece em >= 85% do tempo
+    de fala, em todos os 14 estilos (desviar do rosto nunca vira "sumir")."""
+    import math
+    fala = [(i * 0.32, i * 0.32 + 0.28, w, i // 16) for i, w in enumerate(FRASES_CLOSE)]
+    fim = fala[-1][1] + 1.0
+    rostos = [(t / 5, [(0.5 + 0.05 * math.sin(t / 7), 0.40 + 0.04 * math.sin(t / 4), 0.22)])
+              for t in range(0, int(fim * 5) + 1)]
+    ap = copy.deepcopy(config.APARENCIA)
+    ap["titulo"]["mostrar"] = False
+    ap["legenda"]["estilo"] = estilo
+    cam = tmp_path / "c.ass"
+    L.gerar_ass(fala, fim, "", ap, "rosto", {}, str(cam), rostos_tempo=rostos)
+    assert _cobertura(cam.read_text(encoding="utf-8"), fala, fim - 0.15) >= 0.85

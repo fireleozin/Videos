@@ -2171,8 +2171,13 @@ def _r_editorial(est, bl, y, tam, fim_b, bi):
                 c = "000000" if sombra else est.base(x)
                 ps.append(f"{{\\c&H{c}&\\alpha&H{'40' if sombra else '00'}&}}{est.texto(x)}")
         return " ".join(ps)
-    # sombra larga e escura + contorno fino: o branco fino do Inter não some na jaqueta clara nem no céu
-    return [_ev(0, a, fim_b, f"{{\\an5\\pos({cx},{y + 5})\\fn{est.fonte}\\fs{tam}\\bord7\\3c&H000000&\\3a&H30&"
+    # caixa escura translúcida (cantos 0,36x) atrás da frase + sombra larga + contorno fino: o branco fino do Inter
+    # não some na jaqueta bege nem no céu claro
+    lb = est.largura(bl, tam) + tam * 0.9
+    hb = tam * (1.73 if any(x.get("chave") for x in bl) else 1.2) + tam * 0.3
+    caixa = _ev(0, a, fim_b, f"{{\\an5\\pos({cx},{y + tam * 0.06:.0f})\\c&H000000&\\alpha&H78&\\bord0\\shad0"
+                             f"\\blur6\\fad(150,0)\\p1}}{_ret_arredondado(0, 0, lb, hb, tam * 0.36)}")
+    return [caixa, _ev(0, a, fim_b, f"{{\\an5\\pos({cx},{y + 5})\\fn{est.fonte}\\fs{tam}\\bord7\\3c&H000000&\\3a&H30&"
                              f"\\shad0\\blur12\\fad(150,0)}}" + linha(True)),
             _ev(1, a, fim_b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\bord2\\3c&H000000&\\shad0"
                              f"\\fad(150,0)}}" + linha(False))]

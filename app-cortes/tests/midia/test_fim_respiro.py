@@ -55,7 +55,7 @@ def test_fim_com_fala_colada_tem_respiro_sem_a_proxima_fala(app_isolado, video_s
 
 def test_tom_ambiente_e_a_maior_pausa_tirada():
     """O som ambiente vem de uma pausa que o corte de pausas tirou (nunca da fala), com folga nas pontas."""
-    assert rend._tom_ambiente([(0.0, 1.0), (1.2, 2.0), (3.0, 4.0)], 4.0) == (2.06, 2.94)
+    assert rend._tom_ambiente([(0.0, 1.0), (1.2, 2.0), (3.0, 4.0)], 4.0) == (2.06, 2.94, 0.0)
     assert rend._tom_ambiente([(0.0, 1.0), (1.1, 2.0)], 2.0) is None          # nenhuma pausa de 0,25 s
 
 
