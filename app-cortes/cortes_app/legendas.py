@@ -520,7 +520,7 @@ def _gancho_estilo(estilo: str, titulo: str, tit: dict, W: int, H: int, y_titulo
 # faixas do rosto medidas no vídeo final (YuNet, lote do Danilo): com (cx, cy, meia_altura) das amostras, os olhos
 # ficam entre cy - 0,42 e cy - 0,16 meia-altura e a boca entre cy + 0,35 e cy + 0,84 (a amostra atrasa um pouco)
 OLHOS_ACIMA = 0.50              # topo da faixa olhos-boca (sobrancelha, com folga), em meia-altura acima do centro
-BOCA_ABAIXO = 0.85              # fim da faixa (boca, com folga)
+BOCA_ABAIXO = 0.75              # fim da faixa (boca, com folga)
 TESTA_ACIMA = 0.85              # a legenda evita também a testa (zona testa-boca do guia)
 
 
@@ -1346,12 +1346,55 @@ def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_p
             k += passo
         cands = sorted(cands, key=lambda c: abs(c - y))
         out.append(next((int(round(c)) for c in cands if livre(c, fx, t0, t1, a, b)), None))
-    # sem "pisca": bloco curto numa altura diferente dos dois vizinhos (iguais) fica com a deles, se ali estiver livre
-    for bi in range(1, len(out) - 1):
-        fx, t0, t1, a, b = info[bi]
-        if out[bi] != out[bi - 1] and out[bi - 1] == out[bi + 1] and out[bi - 1] is not None \
-                and t1 - t0 < SEGURA_MIN and livre(out[bi - 1], fx, t0, t1, a, b):
-            out[bi] = out[bi - 1]
+    # sem "pisca" (histerese): um trecho curto (< 1 s) numa altura entre dois trechos em outra altura fica com a
+    # altura de um dos vizinhos, se ali estiver livre durante o trecho todo (embaixo -> em cima -> embaixo em 1,6 s
+    # vira uma altura só)
+    for _ in range(3):
+        mudou = False
+        trechos, i = [], 0
+        while i < len(out):
+            j = i
+            while j + 1 < len(out) and out[j + 1] == out[i]:
+                j += 1
+            trechos.append((i, j))
+            i = j + 1
+        for n in range(1, len(trechos) - 1):
+            i, j = trechos[n]
+            if out[i] is None or info[j][2] - info[i][1] >= 2 * PASSAGEM_ROSTO:
+                continue
+            for viz in (out[trechos[n - 1][0]], out[trechos[n + 1][0]]):
+                if viz is not None and viz != out[i] and all(
+                        livre(viz, info[k][0], info[k][1], info[k][2], info[k][3], info[k][4]) for k in range(i, j + 1)):
+                    for k in range(i, j + 1):
+                        out[k] = viz
+                    mudou = True
+                    break
+            else:
+                # os dois vizinhos na MESMA altura "fora do lugar" e o trecho do meio volta para o lugar de sempre:
+                # procura uma altura livre para os três trechos juntos (sobe e desce uma vez só)
+                a_, b_ = trechos[n - 1][0], trechos[n + 1][1]
+                v0, v1 = out[a_], out[b_]
+                if v0 is None or v1 is None or v0 == out[i] or v1 == out[i]:
+                    continue
+                alvo = (v0 + v1) / 2
+                k_ = topo_min + max(info[k][3] for k in range(a_, b_ + 1))
+                cands = []
+                while k_ <= base_max - max(info[k][4] for k in range(a_, b_ + 1)):
+                    cands.append(k_)
+                    k_ += passo
+                for c in sorted(cands, key=lambda c: abs(c - alvo)):
+                    if abs(c - alvo) > 0.2 * H:
+                        break
+                    if all(livre(c, info[k][0], info[k][1], info[k][2], info[k][3], info[k][4])
+                           for k in range(a_, b_ + 1)):
+                        for k in range(a_, b_ + 1):
+                            out[k] = int(round(c))
+                        mudou = True
+                        break
+                if mudou:
+                    break
+        if not mudou:
+            break
     return out
 
 
@@ -1364,8 +1407,8 @@ def _sem_escondidos(blocos: list, ys: list) -> tuple:
 def _blocos_por_tempo(blocos: list, ys: list, *args, ext_compacto=None, compactos: set | None = None,
                       **kw) -> tuple:
     """_y_por_tempo + o que fazer com o bloco que ficaria escondido (ou iria para longe, a mais de 20% da altura):
-    1) estilo alto (empilhado): primeiro a versão compacta, em 1 linha (ext_compacto; os blocos que usam ficam em
-    `compactos`, pelo id da 1ª palavra); 2) dividir o bloco em 2 (e de novo, se preciso): o rosto que passa só por
+    1) estilo alto (empilhado): primeiro a versão compacta, 1 linha de até 3 palavras (ext_compacto; os blocos que
+    usam ficam em `compactos`, pelo id da 1ª palavra); 2) dividir o bloco em 2 (e de novo, se preciso): o rosto que passa só por
     uma parte dele mexe só naquela parte, e o pedaço menor cabe perto do lugar de sempre. Só então esconde.
     Devolve (blocos, ys) sem os escondidos."""
     H = args[2]                  # args: rostos_tempo, W, H, y_padrao, meia, larg_fn, y_max, ocupado
@@ -1384,11 +1427,28 @@ def _blocos_por_tempo(blocos: list, ys: list, *args, ext_compacto=None, compacto
     def ruim(bl, y0, y1):          # escondido, ou mandado para longe (o bloco menor cabe perto do lugar dele)
         return y1 is None or (len(bl) > 1 and abs(y1 - y0) > 0.2 * H)
     ys2 = _y_por_tempo(blocos, ys, *args, **kw)
-    if ext_compacto is not None:
-        novos = {id(bl[0]) for bl, y0, y1 in zip(blocos, ys, ys2) if ruim(bl, y0, y1)} - compactos
-        if novos:
-            compactos |= novos
-            ys2 = _y_por_tempo(blocos, ys, *args, **kw)
+    if ext_compacto is not None and any(ruim(bl, y0, y1) for bl, y0, y1 in zip(blocos, ys, ys2)):
+        # a versão compacta é 1 linha de até 3 palavras (letra grande, legível): o bloco alto vira pedaços
+        nb, ny = [], []
+        for bl, y0, y1 in zip(blocos, ys, ys2):
+            if not ruim(bl, y0, y1):
+                nb.append(bl)
+                ny.append(y0)
+                continue
+            cur = []
+            for wd in bl:
+                if cur and len(cur) >= 3 and not _par_inseparavel(cur[-1], wd):
+                    nb.append(cur)
+                    ny.append(y0)
+                    compactos.add(id(cur[0]))
+                    cur = []
+                cur.append(wd)
+            if cur:
+                nb.append(cur)
+                ny.append(y0)
+                compactos.add(id(cur[0]))
+        blocos, ys = nb, ny
+        ys2 = _y_por_tempo(blocos, ys, *args, **kw)
     for _ in range(2):
         if not any(ruim(bl, y0, y1) and len(bl) > 1 for bl, y0, y1 in zip(blocos, ys, ys2)):
             break
@@ -2198,9 +2258,12 @@ def _meia_altura(est: _Est) -> float:
         return est.tam * est.linhas / 2 + 8
     if est.estilo == "editorial":
         return est.tam * 1.73 * 0.55 + 8
+    # pela altura real da letra (o Fontsize do libass inclui o espaço de acento e descendente da fonte: em Bangers e
+    # Montserrat a letra é bem menor que o Fontsize): metade do "em" x 0,9 (maiúsculas) + contorno/sombra
+    em = est.tam / _razao_win(est.arq)
     if est.estilo == "uma_palavra":
-        return est.tam * 1.12 * 0.5 + 10
-    return est.tam * 0.55 + 10
+        return em * 1.12 * 0.45 + 20
+    return em * 0.45 + 20
 
 
 def _ancora_chave(est: _Est, bl: list, y: float, tam: int):
