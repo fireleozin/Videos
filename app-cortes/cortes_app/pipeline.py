@@ -267,12 +267,15 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     return lote
 
 
-def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str) -> int:
+def iniciar_em_segundo_plano(etapa: str, lote: str, *extra: str, noite: bool = False) -> int:
     """Dispara a etapa num processo separado (continua mesmo se fechar o navegador). Devolve o pid."""
     from . import leve                      # 1.6.1 (L3): modo PC leve = prioridade baixa (os FFmpeg herdam)
     flags = (subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
              | leve.flags_criacao()) if os.name == "nt" else 0
     env = leve.env_filho(dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"))
+    env.pop(leve.ENV_NOITE, None)
+    if noite:                                # fila da noite: PC leve sem limite de núcleos (ninguém usando o PC)
+        env[leve.ENV_NOITE] = "1"
     # a saída bruta do processo vai para um arquivo próprio (o log.txt é escrito só pelo log())
     with open(pasta(lote) / "processo.txt", "a", encoding="utf-8") as saida:
         proc = subprocess.Popen([sys.executable, "-m", "cortes_app.pipeline", etapa, lote, *extra],

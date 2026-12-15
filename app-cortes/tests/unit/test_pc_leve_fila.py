@@ -131,7 +131,8 @@ def test_agendar_processar_um_de_cada_vez(app_isolado, monkeypatch):
     disparos = []
     vivos = set()
 
-    def iniciar(etapa, lote, *extra):
+    def iniciar(etapa, lote, *extra, noite=False):
+        assert noite                                     # a fila da noite roda sem o limite de núcleos
         disparos.append((etapa, lote, extra))
         vivos.add(1000 + len(disparos))
         return 1000 + len(disparos)
@@ -158,7 +159,7 @@ def test_agendar_processar_um_de_cada_vez(app_isolado, monkeypatch):
 
 
 def test_espera_trabalho_manual(app_isolado, monkeypatch):
-    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a: 4242)
+    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a, **k: 4242)
     a, ocupado = _lote("a"), _lote("ocupado")
     pipeline.status(ocupado, "renderizando", 0.3, "gerando")
     fila.agendar(a, "renderizar")
@@ -169,12 +170,12 @@ def test_espera_trabalho_manual(app_isolado, monkeypatch):
 
 
 def test_cancelar_e_comecar_agora(app_isolado, monkeypatch):
-    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a: 4343)
+    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a, **k: 4343)
     a, b = _lote("a"), _lote("b", "na_fila")
     fila.agendar(b, "analisar")
     assert fila.cancelar(b)
     st = pipeline.ler(b, "status.json")
-    assert st["etapa"] == "erro" and "fila da noite" in st["erro"]
+    assert st["etapa"] == "parado" and not st["erro"] and "Analisar agora" in st["mensagem"]   # neutro, sem erro
     pipeline.status(a, "revisao", 0.0, "Esperando você")
     fila.agendar(a, "analisar")                    # analisar de novo à noite um lote em revisão
     assert fila.cancelar(a) and pipeline.ler(a, "status.json")["etapa"] == "revisao"   # volta como estava
@@ -186,7 +187,7 @@ def test_cancelar_e_comecar_agora(app_isolado, monkeypatch):
 
 def test_lote_apagado_sai_da_fila(app_isolado, monkeypatch):
     import shutil
-    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a: 1)
+    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a, **k: 1)
     a = _lote("a")
     fila.agendar(a, "renderizar")
     shutil.rmtree(config.LOTES / a)
@@ -221,3 +222,39 @@ def test_processo_de_fundo_leva_a_escolha(app_isolado, monkeypatch):
     config.salvar(cfg)
     pipeline.iniciar_em_segundo_plano("analisar", lote)
     assert visto["env"][leve.ENV] == "0"
+
+
+def test_fila_da_noite_sem_limite_de_nucleos(leve_on, monkeypatch):
+    """PC leve à noite (fila da noite): prioridade baixa continua, mas sem o limite de metade dos núcleos."""
+    a = ["ffmpeg", "-i", "a.mp4", "b.mp4"]
+    assert leve.args_ffmpeg(a) != a and leve.threads_whisper(0) == 6
+    monkeypatch.setenv(leve.ENV_NOITE, "1")
+    assert leve.args_ffmpeg(a) == a and leve.threads_whisper(0) == 0
+    assert leve.ligado() and leve.flags_criacao() == (leve.BELOW_NORMAL if os.name == "nt" else 0)
+
+
+def test_disparo_da_noite_marca_o_processo(app_isolado, monkeypatch):
+    visto = {}
+
+    class Falso:
+        pid = 99
+
+        def __init__(self, args, **kw):
+            visto.update(kw)
+    monkeypatch.setattr(pipeline.subprocess, "Popen", Falso)
+    monkeypatch.setenv(leve.ENV_NOITE, "1")              # o servidor nunca passa adiante sem querer
+    lote = _lote("noite_env")
+    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    assert leve.ENV_NOITE not in visto["env"]
+    pipeline.iniciar_em_segundo_plano("analisar", lote, noite=True)
+    assert visto["env"][leve.ENV_NOITE] == "1"
+    fila.agendar(lote, "renderizar")
+    assert fila.comecar_agora(lote) == 99 and leve.ENV_NOITE not in visto["env"]     # "Começar agora": dia
+
+
+def test_mensagem_dll_simples():
+    from cortes_app import vcredist
+    m = vcredist.mensagem_dll(ImportError("DLL load failed while importing _ext: O módulo especificado não foi encontrado."),
+                              "ouvir os vídeos (transcrição)")
+    assert m and "Instalar" in m and "transcrição" in m
+    assert vcredist.mensagem_dll(ValueError("outra coisa"), "x") is None

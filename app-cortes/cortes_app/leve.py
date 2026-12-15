@@ -34,6 +34,14 @@ def ligado(cfg: dict | None = None) -> bool:
         return False
 
 
+ENV_NOITE = "CORTES_NOITE"         # 1.6.1: tarefa da fila da noite (ninguém usando o PC): sem limite de núcleos
+
+
+def limitar_nucleos() -> bool:
+    """Metade dos núcleos só no modo PC leve e fora da fila da noite (a prioridade baixa continua)."""
+    return ligado() and os.environ.get(ENV_NOITE) != "1"
+
+
 def metade_dos_nucleos() -> int:
     return max(1, (os.cpu_count() or 2) // 2)
 
@@ -43,7 +51,7 @@ def threads_whisper(pedido: int = 0) -> int:
     pedido = int(pedido or 0)
     if pedido > 0:
         return pedido
-    return metade_dos_nucleos() if ligado() else 0
+    return metade_dos_nucleos() if limitar_nucleos() else 0
 
 
 def env_filho(base: dict | None = None) -> dict:
@@ -81,7 +89,7 @@ def args_ffmpeg(args: list) -> list:
     try:
         if not args or not os.path.basename(str(args[0])).lower().startswith("ffmpeg"):
             return args
-        if "-i" not in args or "-threads" in args or not ligado():
+        if "-i" not in args or "-threads" in args or not limitar_nucleos():
             return args
     except Exception:  # noqa: BLE001
         return args

@@ -36,11 +36,26 @@ TIMEOUT = 15 * 60
 
 MOTIVO = ("Os modelos de voz no PC (Chatterbox, VoxCPM2 e VoiceStudio) precisam de um componente pequeno e oficial "
           f"da Microsoft, o “Visual C++ Redistributable” (~{TAMANHO_MB} MB), que este PC ainda não tem.")
-EXPLICACAO = (MOTIVO + " Ele é instalado pelo próprio Windows no disco C: (não tem como ficar em outro disco) e é a "
-              "única exceção à regra de não gravar nada no C:. O app baixa direto da Microsoft, confere a assinatura "
+EXPLICACAO = (MOTIVO + " Ele é instalado pelo próprio Windows e fica no disco C: do Windows (é o único item fora da "
+              "pasta do app). O app baixa direto da Microsoft, confere a assinatura "
               "digital e instala. Pode aparecer uma janela do Windows pedindo permissão: é só aceitar.")
 SEM_ELE = ("O modelo de voz não foi instalado: sem o componente da Microsoft (Visual C++ Redistributable) ele não "
            "funciona neste PC. Quando quiser, clique em Instalar de novo e aceite o componente.")
+
+# 1.6.1: a transcrição (ctranslate2) e o detector de placas (onnxruntime) também usam essas DLLs
+MSG_DLL = ("Falta um componente do Windows (o “Visual C++” da Microsoft) para {o_que}. Na tela Hoje, clique em "
+           "“Instalar” no aviso do componente da Microsoft e tente de novo.")
+
+
+def mensagem_dll(erro: BaseException, o_que: str) -> str | None:
+    """Mensagem simples quando o erro é de DLL que não carregou (falta o Visual C++); None se não parece ser isso."""
+    txt = f"{type(erro).__name__}: {erro}".lower()
+    parece = any(p in txt for p in ("dll load failed", ".dll", "vcruntime", "msvcp", "specified module could not be found",
+                                    "módulo especificado", "winerror 126", "winerror 193"))
+    if not parece and not (isinstance(erro, (OSError, ImportError)) and falta()):
+        return None
+    return MSG_DLL.format(o_que=o_que)
+
 
 _trava = threading.Lock()
 _estado = {"rodando": False, "etapa": "", "erro": None, "reiniciar": False, "codigo": None}

@@ -428,7 +428,9 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
             dets, fps = detectar_ia(caminho, inicio, fim, inf)
             res = placas_ia.trilhas(dets, fps)
         except Exception as e:  # noqa: BLE001  (modelo com problema: o simples resolve, e o próximo uso tenta de novo)
-            print(f"[placas] detector melhor falhou ({e}); usando o simples", flush=True)
+            from . import vcredist   # noqa: PLC0415  (1.6.1: DLL do Visual C++ faltando)
+            dica = vcredist.mensagem_dll(e, "o detector de placas melhor")
+            print(f"[placas] detector melhor falhou ({dica or e}); usando o simples", flush=True)
             res = None
     if res is None:
         if detector != "cv":           # caiu no simples: não guarda no cache do detector melhor

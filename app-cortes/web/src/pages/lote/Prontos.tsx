@@ -11,6 +11,7 @@ import { Video } from '../../components/Midia'
 import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
 import { useApp } from '../../lib/contexto'
 import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario } from '../../lib/formato'
+import { linkPublicar } from '../../lib/publicar'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -111,7 +112,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           {p.descricao.trim()
             ? <p className="line-clamp-3 whitespace-pre-line">{p.descricao}</p>
             : <p className="flex flex-wrap items-center gap-x-2 text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta descrição.
-                <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`} className="-my-1.5 inline-flex h-8 items-center rounded-md px-1 text-primario-claro hover:bg-painel3 hover:underline">Escrever em Publicar</Link></p>}
+                <Link to={linkPublicar({ lote: lote.id, item_id: p.item_id, versao: p.versao })} className="-my-1.5 inline-flex h-8 items-center rounded-md px-1 text-primario-claro hover:bg-painel3 hover:underline">Escrever em Publicar</Link></p>}
           {tags && <p className="mt-1 truncate text-texto2">{tags}</p>}
         </div>
 
@@ -131,7 +132,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           <BotaoCopiar tam="md" texto={p.titulo} rotulo="Título" />
           <BotaoCopiar tam="md" texto={[p.descricao, tags].filter(Boolean).join('\n\n')} rotulo="Descrição" />
           <span className="ml-auto flex items-center gap-1">
-            <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
+            <Link to={linkPublicar({ lote: lote.id, item_id: p.item_id, versao: p.versao })}
               className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
             {p.url && <BotaoAbrirPasta alvo="arquivo" lote={lote.id} caminho={caminhoNoLote(p.url, p.arquivo)} variante="fantasma" tam="md" />}
             <BotaoMp3 lote={lote.id} item={p.item_id} />

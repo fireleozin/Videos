@@ -4,6 +4,7 @@ import { Check, CheckCircle2, CheckSquare, Clock, Copy, ExternalLink, Film, Fold
 import { caminhoNoLote } from '../components/AbrirPasta'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
+import { linkPublicar } from '../lib/publicar'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
@@ -68,7 +69,9 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
       <div className="mt-2 px-0.5">
         <div className="line-clamp-2 text-[13px] font-medium leading-[18px]" title={c.titulo}>{c.titulo}</div>
         <div className="mt-1 truncate text-[12px] text-texto3">{relativo(c.criado)}{c.lote_nome ? ` · ${c.lote_nome}` : ''}</div>
-        <Link to={`/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`}
+        {c.versao && <Selo cor={c.versao === 'curta' ? 'verde' : 'cinza'} className="mt-1.5 max-w-full truncate">
+          {c.versao === 'curta' ? 'Curta · Reels/TikTok/Shorts' : 'Longa · YouTube'}</Selo>}
+        <Link to={linkPublicar(c)}
           className="mt-2 inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto transition-colors hover:border-linha2 hover:bg-painel3">
           <Send className="h-3.5 w-3.5" />Publicar
         </Link>

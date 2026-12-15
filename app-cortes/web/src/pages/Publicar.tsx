@@ -150,11 +150,15 @@ export default function Publicar() {
   const longoDemais = !!atual && atual.duracao > 180 && atual.versao !== 'curta' && redesAtual.some((r) => REDES_CURTAS.includes(r))
   const curtaPronta = !!atual && (dados ?? []).some((c) => c.lote === atual.lote && c.item_id === atual.item_id && c.versao === 'curta')
   const [gerandoCurta, setGerandoCurta] = useState(false)
+  // lotes em que a versão curta já foi pedida nesta tela (não deixa pedir duas vezes)
+  const [curtaPedida, setCurtaPedida] = useState<Record<string, boolean>>({})
   async function gerarCurta() {
-    if (!atual) return
+    if (!atual || curtaPedida[atual.lote]) return
+    const lote = atual.lote
     setGerandoCurta(true)
     try {
-      await apiCurta.gerar(atual.lote)
+      await apiCurta.gerar(lote)
+      setCurtaPedida((m) => ({ ...m, [lote]: true }))
       toast.ok('Gerando a versão curta (até 2:59). Ela aparece aqui e em Prontos quando terminar; o vídeo longo continua.')
     } catch (e) {
       toast.erro(e)
@@ -223,11 +227,11 @@ export default function Publicar() {
           {/* abaixo de 1440 px: o vídeo fica ao lado dos botões, e os textos embaixo, com a largura toda */}
           <div className="grid min-w-0 grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
             {/* vídeo */}
-            <div className="flex min-w-0 items-start gap-4 2xl:block">
-              <div className={cx('shrink-0 overflow-hidden rounded-2xl border border-linha bg-black 2xl:w-full', atual.formato === 'horizontal' ? 'w-[min(100%,420px)]' : 'w-[200px] xl:w-[230px]')}>
+            <div className="flex min-w-0 flex-wrap items-start gap-4 2xl:block">
+              <div className={cx('min-w-0 shrink-0 overflow-hidden rounded-2xl border border-linha bg-black 2xl:w-full', atual.formato === 'horizontal' ? 'w-full max-w-[340px] xl:max-w-[420px]' : 'w-[200px] xl:w-[230px]')}>
                 <Video src={atual.url} poster={atual.miniatura_url} controls className={atual.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-[200px] flex-1">
               <div className="flex flex-wrap gap-1.5 2xl:mt-3">
                 {atual.horario && (situacaoHorario(diaDe(atual), atual.horario) === 'futuro'
                   ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
@@ -248,8 +252,22 @@ export default function Publicar() {
               </div>
             </div>
 
-            {/* textos e redes */}
+            {/* textos e redes (o aviso de "mais de 3 min" vem antes dos textos) */}
             <div className="min-w-0 space-y-4">
+              {longoDemais && (
+                <Aviso tipo="alerta" titulo={`Este vídeo tem ${mmss(atual.duracao)}`}
+                  acao={atual.modo !== 'edicao' || curtaPronta ? undefined : curtaPedida[atual.lote]
+                    ? <Link to={`/lotes/${encodeURIComponent(atual.lote)}`} className="inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-[10px] border border-linha2 bg-painel px-2.5 text-[13px] font-medium text-texto hover:bg-painel2">
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Acompanhar no lote</Link>
+                    : <Botao tam="sm" variante="primario" carregando={gerandoCurta} onClick={gerarCurta}>Gerar versão curta</Botao>}>
+                  O Instagram só recomenda para quem não segue vídeos de até 3 min (TikTok e Shorts também preferem curtos).
+                  {atual.modo === 'edicao' && (curtaPronta
+                    ? ' A versão curta deste vídeo já está pronta: ela está na fila logo ao lado.'
+                    : curtaPedida[atual.lote]
+                      ? ' Gerando a versão curta: ela aparece aqui quando terminar (o vídeo longo continua).'
+                      : ' O app pode fazer uma versão de até 2:59 tirando os trechos mais fracos, e o vídeo longo continua para o YouTube.')}
+                </Aviso>
+              )}
               <Cartao className="p-5">
                 <h3 className="mb-4 text-[15px] font-semibold">Textos da publicação</h3>
                 {atual.avaliador === 'heuristica' && <div className="-mt-2 mb-3"><Selo cor="amarelo" icone={AlertTriangle}>Gerado sem IA: revise antes de postar</Selo></div>}
@@ -287,16 +305,6 @@ export default function Publicar() {
                 </div>
               </Cartao>
 
-              {longoDemais && (
-                <Aviso tipo="alerta" titulo={`Este vídeo tem ${mmss(atual.duracao)}`}
-                  acao={atual.modo === 'edicao' && !curtaPronta
-                    ? <Botao tam="sm" variante="primario" carregando={gerandoCurta} onClick={gerarCurta}>Gerar versão curta</Botao> : undefined}>
-                  O Instagram só recomenda para quem não segue vídeos de até 3 min (TikTok e Shorts também preferem curtos).
-                  {atual.modo === 'edicao' && (curtaPronta
-                    ? ' A versão curta deste vídeo já está pronta: ela está na fila logo ao lado.'
-                    : ' O app pode fazer uma versão de até 2:59 tirando os trechos mais fracos, e o vídeo longo continua para o YouTube.')}
-                </Aviso>
-              )}
               <Cartao className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pb-3 pt-5">
                   <h3 className="text-[15px] font-semibold">Onde publicar</h3>

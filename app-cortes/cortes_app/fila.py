@@ -214,7 +214,7 @@ def remover(lote: str) -> dict | None:
 
 
 def cancelar(lote: str) -> bool:
-    """Tira da fila e devolve o lote ao estado de antes (análise que nunca rodou: erro com "tentar de novo")."""
+    """Tira da fila e devolve o lote ao estado de antes (análise que nunca rodou: "parado", sem erro)."""
     from . import pipeline
     it = remover(lote)
     if it is None:
@@ -225,15 +225,14 @@ def cancelar(lote: str) -> bool:
             pipeline.status(lote, ant["etapa"], float(ant.get("progresso") or 0), ant.get("mensagem") or "",
                             ant.get("erro") or "")
         else:
-            pipeline.status(lote, "erro", 0.0, "Tirado da fila da noite",
-                            "Você tirou este lote da fila da noite. Clique em tentar de novo quando quiser analisar.")
+            pipeline.status(lote, "parado", 0.0, "Ainda não foi analisado. Clique em “Analisar agora” quando quiser.")
     return True
 
 
-def _disparar(it: dict) -> int:
+def _disparar(it: dict, noturno: bool = True) -> int:
     from . import pipeline
     lote, etapa = it["lote"], it["etapa"]
-    pid = pipeline.iniciar_em_segundo_plano(etapa, lote, *it.get("extra", []))
+    pid = pipeline.iniciar_em_segundo_plano(etapa, lote, *it.get("extra", []), noite=noturno)
     if etapa == "renderizar":
         pipeline.status(lote, "renderizando", 0.0, "Começando a renderização (fila da noite)…", pid=pid)
     else:
@@ -246,7 +245,7 @@ def comecar_agora(lote: str) -> int | None:
     it = remover(lote)
     if it is None or not _lote_existe(lote):
         return None
-    return _disparar(it)
+    return _disparar(it, noturno=False)
 
 
 def _algum_ativo() -> bool:

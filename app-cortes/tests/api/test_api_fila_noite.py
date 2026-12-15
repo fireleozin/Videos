@@ -5,7 +5,7 @@ from cortes_app import fila, pipeline
 
 def _sem_processo(monkeypatch):
     chamadas = []
-    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a: chamadas.append(a) or 777)
+    monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a, **k: chamadas.append(a) or 777)
     return chamadas
 
 

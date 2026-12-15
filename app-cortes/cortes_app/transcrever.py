@@ -224,11 +224,18 @@ def em_cache(caminho: str, cfg: dict) -> dict | None:
 def _carregar_modelo(nome: str, threads: int):
     global _modelo, _modelo_nome
     if _modelo is None or _modelo_nome != nome:
-        from faster_whisper import WhisperModel
-        os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
         from . import leve      # 1.6.1 (L3): modo PC leve = metade dos núcleos quando estiver no automático
-        _modelo = WhisperModel(nome, device="cpu", compute_type="int8",
-                               download_root=str(config.MODELOS), cpu_threads=leve.threads_whisper(threads))
+        try:
+            from faster_whisper import WhisperModel
+            os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
+            _modelo = WhisperModel(nome, device="cpu", compute_type="int8",
+                                   download_root=str(config.MODELOS), cpu_threads=leve.threads_whisper(threads))
+        except (OSError, ImportError) as e:   # 1.6.1: DLL do Visual C++ faltando -> mensagem simples
+            from . import vcredist
+            msg = vcredist.mensagem_dll(e, "ouvir os vídeos (transcrição)")
+            if msg:
+                raise RuntimeError(msg) from e
+            raise
         _modelo_nome = nome
     return _modelo
 

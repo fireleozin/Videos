@@ -6,6 +6,7 @@ import type { Estoque, PendenteResultado, ResumoDisco } from '../api/diaADia'
 import type { CorteBiblioteca } from '../api/types'
 import { cx, gb, plural, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { linkPublicar } from '../lib/publicar'
 import { Miniatura } from './Midia'
 import { ResultadoDoPost } from './PosPostagem'
 import { useToast } from './Toast'
@@ -78,7 +79,7 @@ export function LembreteDaHora({ hoje, agora, horarios, porHorario, completo }:
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <BotaoCopiar texto={texto} rotulo="Copiar o texto" variante="primario" />
-        <Link to={`/publicar?lote=${encodeURIComponent(item.lote)}&item=${encodeURIComponent(item.item_id)}`}
+        <Link to={linkPublicar(item)}
           className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha2 bg-painel px-2.5 text-[13px] font-medium text-texto hover:bg-painel2"><Send className="h-3.5 w-3.5" />Publicar</Link>
       </div>
     </div>

@@ -18,6 +18,7 @@ import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo
 import { useApp, useCanais, useHorarios } from '../lib/contexto'
 import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
 import { SeloEtapa } from './lote/LotePagina'
 import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
@@ -26,8 +27,7 @@ import { BotaoCelularDia } from '../components/EnviarCelular'
 import { ehProvisorio } from '../components/PreviaCelular'
 import { BotaoAvisoPostagem, CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
 
-const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
-const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
+const chave = (c: CorteBiblioteca) => chaveVideo(c)
 
 // ------------------------------------------------------------------ relógio no fuso da cidade da previsão
 const FUSO_PADRAO = 'America/Sao_Paulo'
@@ -296,6 +296,7 @@ function LinhaCorte({ c, f, passou }: { c: CorteBiblioteca; f: { redes: string[]
         <span className="block truncate text-[14px] font-medium text-texto">{c.titulo}</span>
         <span className="mt-0.5 flex items-center gap-2 text-[12px] text-texto3">
           <span className="num">{mmss(c.duracao)}</span>
+          {rotuloVersao(c.versao) && <span>· {rotuloVersao(c.versao)}</span>}
           <span aria-hidden>·</span>
           <span className="flex items-center gap-1" aria-label={`Postado em ${f.n} de ${f.redes.length} redes`}>
             {f.redes.map((r) => {
