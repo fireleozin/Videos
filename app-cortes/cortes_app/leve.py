@@ -97,7 +97,10 @@ def args_ffmpeg(args: list) -> list:
     a = list(args)
     i = a.index("-i")
     a = a[:i] + ["-threads", n] + a[i:]               # decodificação da 1ª entrada
-    a = [a[0], "-filter_threads", n] + a[1:]          # filtros (opção global)
+    extra = ["-filter_threads", n]                    # filtros simples (-vf/-af; opção global)
+    if "-filter_complex" in a or "-filter_complex_script" in a or "-/filter_complex" in a:
+        extra += ["-filter_complex_threads", n]       # o grafo do -filter_complex usa outra opção
+    a = [a[0]] + extra + a[1:]
     return a[:-1] + ["-threads", n] + a[-1:]          # encoder da saída (o último argumento é a saída)
 
 

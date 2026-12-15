@@ -285,6 +285,8 @@ def remover() -> dict:
     c = vs._cfg()
     if c.get("gerenciado"):
         vs.esquecer()
+        from . import voz_clone      # as vozes criadas nele sumiram junto: o próximo uso recria
+        voz_clone.esquecer_vozes_voicestudio()
     return estado()
 
 

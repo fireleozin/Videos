@@ -174,7 +174,8 @@ def _pedir(metodo: str, caminho: str, corpo: bytes | None = None, tipo: str | No
         if st in (401, 403):
             raise ErroVS("O VoiceStudio recusou a chave. Confira a chave (OMNIVOICE_API_KEY) ou deixe em branco se ele "
                          "roda neste mesmo PC.", 401)
-        if cod == "voice_not_found" or st == 404 and "voice" in caminho:
+        # 404 em /v1/voices/{id} ou em /v1/text-to-speech/{id}: a voz sumiu de lá (o app recria na próxima fala)
+        if cod == "voice_not_found" or (st == 404 and ("voice" in caminho or "/text-to-speech/" in caminho)):
             raise ErroVS("Essa voz não existe mais no VoiceStudio. Crie de novo (o app faz isso sozinho na próxima "
                          "fala).", 404)
         if st == 422:
@@ -263,9 +264,17 @@ def falar(voice_id: str, texto: str, motor: str, velocidade: float = 1.0, sement
     return dados
 
 
-def apagar_voz(voice_id: str) -> None:
+def apagar_voz(voice_id: str) -> bool:
+    """Apaga a voz lá. O VoiceStudio de dentro do app desligado NÃO é ligado só para isso (levaria minutos): a
+    referência some com o perfil e a voz que sobrar lá não atrapalha. True se pediu para apagar."""
+    if _cfg().get("gerenciado"):
+        from . import voz_voicestudio_local as local
+        if not local.estado().get("ligado"):
+            return False
     if re.fullmatch(r"[A-Za-z0-9_\-.:]{1,80}", voice_id or ""):
         _pedir("DELETE", f"/v1/voices/{urllib.parse.quote(voice_id, safe='')}", tipo=None, acao="apagar a voz", timeout=20)
+        return True
+    return False
 
 
 

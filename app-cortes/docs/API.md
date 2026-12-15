@@ -512,9 +512,18 @@ ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda
 - `GET /api/voz` → `{consentimento, aviso_descricao, preferencias{provedor, motor, formato, velocidade},
   motor{motores[{id: chatterbox|voxcpm2, nome, licenca, monetizado, descricao, velocidade, tamanho_gb, baixar_gb,
   exemplo_url, precisa_texto_ref, ram_gb, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
-  livre_gb}, perfis[], tarefas[], elevenlabs{...}, limites}`.
-- `PUT /api/voz/preferencias` `{provedor: local|elevenlabs, motor: chatterbox|voxcpm2, formato: wav|m4a, velocidade}`.
-- `POST /api/voz/motor/{id}/instalar` (recusa sem espaço: precisa de `tamanho_gb + 1` GB) · `DELETE /api/voz/motor/{id}`.
+  livre_gb}, perfis[], tarefas[], elevenlabs{...}, voicestudio{...} (= `GET /api/voz/voicestudio`),
+  voicestudio_app{...} (= `GET /api/voz/voicestudio/app`), vcredist{...} (= `GET /api/voz/vcredist`), limites}`.
+- `PUT /api/voz/preferencias` `{provedor: local|elevenlabs|voicestudio, motor: chatterbox|voxcpm2, formato: wav|m4a,
+  velocidade}`.
+- `POST /api/voz/motor/{id}/instalar` (recusa sem espaço: precisa de `tamanho_gb + 1` GB; **428** no Windows sem o
+  Visual C++ da Microsoft: instale antes pelo `/api/voz/vcredist/instalar`) · `DELETE /api/voz/motor/{id}`.
+- Visual C++ Redistributable (1.6.1; `cortes_app/vcredist.py`; exigido pelos modelos de voz, pelo VoiceStudio, pela
+  transcrição e pelo detector de placas): `GET /api/voz/vcredist` → `{windows, falta, faltando[], registro, tamanho_mb,
+  explicacao, sem_ele, rodando, etapa, erro, reiniciar, codigo}` (fora do Windows `falta` é sempre false).
+  `POST /api/voz/vcredist/instalar {confirmo: true}` (400 sem `confirmo`) baixa de aka.ms, confere a assinatura da
+  Microsoft e instala com /install /passive /norestart em segundo plano; acompanhe pelo GET (`rodando`, `erro`,
+  `reiniciar`). É o único item que fica no disco C: do Windows, fora da pasta do app.
   A instalação roda em segundo plano (uv venv + uv pip install + download do modelo); acompanhe por `GET /api/voz/motor`.
 - Perfis: `GET /api/voz/perfis`; `POST /api/voz/perfis` (multipart: `arquivo`, `nome`, `consentimento="true"`,
   `inicio?`; **403 sem consentimento**, antes de guardar o áudio; aceita 6–60 MB de áudio ou vídeo; guarda WAV mono
@@ -552,7 +561,7 @@ VoiceStudio (`voz_voicestudio.py` = cliente da API dele; `voz_voicestudio_local.
 - `GET/PUT/DELETE /api/voz/voicestudio` (`{url?, chave?, motor?}`; chave nunca volta, só mascarada) e
   `POST /api/voz/voicestudio/testar` → `{motores[{id, nome, licenca, comercial}], vozes[]}`.
 - Dentro do app: `GET /api/voz/voicestudio/app` → `{instalado, instalacao{rodando, etapa, progresso, erro}, ligado,
-  iniciando, dispositivo, gpu, tag, tamanho_gb}`; `POST .../app/instalar {gpu}` (baixa a TAG do codeload.github.com,
+  iniciando, dispositivo, gpu, tag, tamanho_gb}`; `POST .../app/instalar {gpu}` (428 no Windows sem o Visual C++; baixa a TAG do codeload.github.com,
   confere o zip, `uv sync --locked --no-group cuda --group cpu`; com `gpu` no Windows tenta a receita ROCm dele e cai
   para CPU); `POST .../app/ligar` / `.../app/desligar`; `DELETE .../app`. O motor liga sozinho no 1º pedido
   (uvicorn escondido no 127.0.0.1, porta livre, chave aleatória), desliga após 10 min parado, e um processo que sobrou
@@ -611,8 +620,11 @@ Só na **Edição completa** (os cortes já ficam abaixo de 1min30).
 - Arquivos: `curto` → `{nome}_reels.mp4`; `os_dois` → `{nome}_youtube.mp4` e `{nome}_reels.mp4`. Campos do servidor no
   item: `destino`, `versao_curta`, `arquivo_curto`, `duracao_curta`.
 - Prontos e `GET /api/cortes`: com "os dois", o item aparece duas vezes com o mesmo `item_id` e `versao: "longa"` /
-  `"curta"`. A longa usa `redes_edicao`, a curta `redes_cortes` (cada uma com o seu `postado_em`); `descartado` vale
-  para o item (as duas).
+  `"curta"`. A longa usa `redes_edicao`, a curta `redes_cortes` (cada uma com o seu `postado_em`). Cada entrada traz
+  `formato` (`vertical`/`horizontal`): a versão curta de um 16:9 sai em pé, então a curta usa `formato_curto`.
+  `descartado` ("Não vou postar") é de cada versão: `PUT /api/cortes/{lote}/{item}` com `{descartado, versao: "curta"}` grava
+  `descartado_curta` (lote antigo sem ele: vale o `descartado` do item).
+- Campos do servidor no item (a tela não grava): `formato_curto` (formato da versão curta gerada) e `descartado_curta`.
 
 ## Rodada 1.4.1 de 15/12 (decisões no CLAUDE.md)
 - `GET/PUT /api/canais/{canal}/opcoes` → `{opcoes: {bipe_palavrao, desfocar_placas, atraso_narracao_s,
@@ -667,6 +679,11 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
     (tela Hoje) até `DELETE /api/fila/avisos/{lote}`; aviso novo com os cortes mudados gera e manda evento informativo.
   - `GET /api/fila` → `{hora, comeca, na_janela, itens: [{lote, nome, etapa, posicao, n_itens}], rodando, pc_leve,
     pc_leve_ocupado}`. `POST /api/fila/{lote} {etapa: "analisar"|"renderizar", itens?}` (409 se processando; render
-    com as conferências do "Gerar"). `POST /api/fila/{lote}/agora` (202; 404 fora da fila). `DELETE /api/fila/{lote}`
-    (análise que nunca rodou vira `erro` com "tentar de novo"; senão volta ao estado de antes).
+    com as conferências do "Gerar"). `POST /api/fila/{lote}/agora` (202; 404 fora da fila; 409 se o lote já está
+    sendo processado: sai da fila). `DELETE /api/fila/{lote}` (análise que nunca rodou vai para a etapa `parado`,
+    "Não começou", sem erro, com "Analisar agora" na tela = `POST /api/lotes/{lote}/reanalisar`; senão volta ao estado
+    de antes).
+  - Etapas novas do lote: `agendado` (análise esperando a fila da noite) e `parado` (tirado da fila antes de
+    analisar). Nenhuma das duas é "em andamento" (`ETAPAS_ATIVAS`).
+  - À noite, no modo PC leve, o processo recebe `CORTES_NOITE=1`: prioridade baixa, mas sem o limite de núcleos.
   - `GET /api/lotes` e `GET /api/lotes/{lote}` trazem `noite: {etapa, hora, comeca, posicao} | null`.

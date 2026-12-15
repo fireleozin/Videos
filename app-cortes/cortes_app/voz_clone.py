@@ -351,6 +351,24 @@ def _gravar_perfil(p: dict) -> None:
     config.gravar_atomico(_arq_perfil(p["id"]), json.dumps(p, ensure_ascii=False, indent=1))
 
 
+def esquecer_vozes_voicestudio() -> int:
+    """VoiceStudio de dentro do app removido: tira o voicestudio_voice_id dos perfis (a voz não existe mais lá).
+    Devolve quantos perfis mudaram."""
+    n = 0
+    if not _perfis().is_dir():
+        return 0
+    with _trava:
+        for arq in _perfis().glob("*/perfil.json"):
+            try:
+                p = json.loads(arq.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if p.pop("voicestudio_voice_id", None) is not None:
+                _gravar_perfil(p)
+                n += 1
+    return n
+
+
 def _publico(p: dict) -> dict:
     dur = p.get("duracao") or 0
     aviso = None
@@ -496,7 +514,8 @@ def apagar_perfil(pid: str) -> dict:
     if p.get("voicestudio_voice_id"):
         try:
             from . import voz_voicestudio as vs
-            vs.apagar_voz(p["voicestudio_voice_id"])
+            if not vs.apagar_voz(p["voicestudio_voice_id"]) and not vs._cfg().get("gerenciado"):
+                aviso = (aviso + " " if aviso else "") + "Se o VoiceStudio estava fechado, apague a voz lá também."
         except Exception:  # noqa: BLE001
             aviso = (aviso + " " if aviso else "") + "Se o VoiceStudio estava fechado, apague a voz lá também."
     shutil.rmtree(_perfis() / pid, ignore_errors=True)

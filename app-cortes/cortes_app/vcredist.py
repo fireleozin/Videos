@@ -137,8 +137,17 @@ def _host_ok(url: str) -> bool:
 
 
 def _baixar(destino: Path) -> None:
-    req = urllib.request.Request(URL, headers={"User-Agent": "EstudioDeCortes"})
     parcial = destino.with_name(destino.name + ".parcial")
+    try:
+        _baixar_parcial(parcial)
+    except BaseException:
+        parcial.unlink(missing_ok=True)       # erro, internet caiu ou grande demais: não sobra lixo na pasta do app
+        raise
+    os.replace(parcial, destino)
+
+
+def _baixar_parcial(parcial: Path) -> None:
+    req = urllib.request.Request(URL, headers={"User-Agent": "EstudioDeCortes"})
     with urllib.request.urlopen(req, timeout=120) as r:
         if not _host_ok(r.geturl()):
             raise RuntimeError("o download foi desviado para um endereço que não é da Microsoft. Cancelado.")
@@ -153,9 +162,7 @@ def _baixar(destino: Path) -> None:
                     raise RuntimeError("o arquivo veio grande demais para ser o instalador da Microsoft. Cancelado.")
                 f.write(bloco)
     if total < 1024 * 1024:
-        parcial.unlink(missing_ok=True)
         raise RuntimeError("o arquivo veio pequeno demais (download incompleto). Tente de novo.")
-    os.replace(parcial, destino)
 
 
 def _powershell() -> str:
