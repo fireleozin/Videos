@@ -236,14 +236,18 @@ def analisar(arquivo: str) -> dict:
 
 # ---------------------------------------------------------------- uso no render
 def batidas_no_video(info: dict, total: float) -> list:
-    """Tempos das batidas no vídeo final: a música começa no 0 e volta ao início quando acaba (stream_loop)."""
+    """Tempos das batidas no vídeo final: a música começa no 0 e cada volta recomeça durante a transição do fim da
+    anterior (efeitos.periodo_loop: sem estalo na emenda). Na transição vale a batida da volta que está entrando."""
+    from .efeitos import periodo_loop, xfade_loop     # noqa: PLC0415
     bat = [float(b) for b in info.get("batidas") or []]
     dur = float(info.get("duracao") or 0)
     if not bat or dur <= 1.0:
         return []
+    per, meio = periodo_loop(dur), xfade_loop(dur) / 2
     out, k = [], 0
-    while k * dur <= total + 1 and k < 500:
-        out += [b + k * dur for b in bat if b + k * dur <= total + 1]
+    while k * per <= total + 1 and k < 500:
+        out += [b + k * per for b in bat if b + k * per <= total + 1
+                and (k == 0 or b >= meio) and b < per + meio]
         k += 1
     return out
 

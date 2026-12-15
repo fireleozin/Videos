@@ -57,7 +57,7 @@ def test_detectar_quadro_volta_para_o_quadro_e_filtra():
 
 def test_folga_e_segurar_quadros():
     x, y, w, h = placas_ia.expandir(0.5, 0.5, 0.1, 0.04)
-    assert abs(x - 0.475) < 1e-9 and abs(w - 0.15) < 1e-9 and abs(y - 0.486) < 1e-9 and abs(h - 0.068) < 1e-9
+    assert abs(x - 0.468) < 1e-9 and abs(w - 0.164) < 1e-9 and abs(y - 0.486) < 1e-9 and abs(h - 0.068) < 1e-9  # +32% (1.6.1)
     assert placas_ia.expandir(0.0, 0.98, 0.1, 0.04)[3] <= 0.02 + 1e-9 + 0.04 * 0.35   # não passa da borda
     fps = 30.0
     passo = placas_ia.PASSO_QUADROS / fps

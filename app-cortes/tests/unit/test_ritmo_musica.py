@@ -20,7 +20,9 @@ def test_na_batida_so_dentro_da_janela():
 
 def test_batidas_no_video_repetem_com_a_musica_em_loop():
     info = {"batidas": [0.2, 1.2, 2.2], "duracao": 3.0}
-    assert ritmo.batidas_no_video(info, 7.0) == [0.2, 1.2, 2.2, 3.2, 4.2, 5.2, 6.2, 7.2]
+    # 1.6.1: cada volta entra na transição do fim da anterior (3 s -> transição de 0,75 s, período de 2,25 s)
+    got = ritmo.batidas_no_video(info, 7.0)
+    assert got == pytest.approx([0.2, 1.2, 2.2, 3.45, 4.45, 5.7, 6.7, 7.95])
     assert ritmo.batidas_no_video({"batidas": [], "duracao": 3}, 10) == []
 
 

@@ -32,6 +32,8 @@ PASSO_DENSO_Q = 4             # achou algo: lê de novo a cada 4 quadros...
 JANELA_DENSA = 1.5            # ...1,5 s para cada lado
 FOLGA_CV = (0.32, 0.20)       # a caixa cresce 32% da largura para cada lado (crítico 1.6.1: a beirada da placa escapava)
 GAP_MAX = 1.3                 # até 1,3 s entre duas detecções da mesma placa
+ANTES = 2.5                   # crítico 1.6.1: para TRÁS a caixa segura mais (a placa entrando, a mão na frente: o
+                              # detector só confirma ~2 s depois de ela ficar legível)
 SEGURA_BORDA = 3.5            # placa saindo pela borda (meio cortada, o detector perde): segura mais tempo
 
 
@@ -309,7 +311,12 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
             pedacos.append((tr[j]["t"], tr[j + 1]["t"], (x0, y0, x1 - x0, y1 - y0),
                             max(tr[j], tr[j + 1], key=lambda d: d["nota"])))
         # pontas: a caixa da 1ª/última detecção, parada
-        pedacos.insert(0, (tr[0]["t"] - ANTES_DEPOIS, tr[0]["t"], cx[0], tr[0]))
+        if _encosta_na_borda(tr[0]):
+            # entrando pela borda (meio cortada antes da 1ª detecção): segura mais para trás, na caixa que vem do
+            # lado de onde ela entrou (o mesmo cálculo da saída, com a trilha ao contrário)
+            pedacos.insert(0, (tr[0]["t"] - SEGURA_BORDA, tr[0]["t"], _caixa_saindo(tr[::-1], cx[0]), tr[0]))
+        else:
+            pedacos.insert(0, (tr[0]["t"] - ANTES, tr[0]["t"], cx[0], tr[0]))
         if _encosta_na_borda(tr[-1]):
             # saindo pela borda (meio cortada, o detector perde): segura mais tempo, numa caixa maior que segue o
             # rumo que a placa levava (a câmera continua mexendo)

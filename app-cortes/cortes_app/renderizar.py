@@ -1860,9 +1860,9 @@ def _passada_audio(arquivo: Path, filtro: str, limite: float | None, sufixo: str
 
 def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: float | None = None) -> dict:
     """Confere o volume do vídeo pronto (-14 LUFS ±0,4 e pico real até -1,5 dBTP) e corrige só o áudio (o vídeo é
-    copiado): 1) fora da faixa de volume ou de pico, loudnorm em duas etapas, modo linear (ganho puro: as fades e a
-    mistura ficam como estão); 2) se o pico real ainda passar de -1,5 dBTP (o AAC cria picos entre as amostras),
-    um limitador a 192 kHz (aproxima o pico real) em -1,9 dBFS. Devolve {"lufs", "pico", "corrigido"}."""
+    copiado): fora da faixa de volume ou de pico, ganho + limitador de pico real (a 192 kHz) numa passada, refeita
+    até 4x se o limitador comer volume; fica a melhor (o original se nenhuma for melhor). Depois, se o pico real
+    ainda passar de -1,5 dBTP, mais um limitador. Devolve {"lufs", "pico", "corrigido"}."""
     limite = 120.0 + 2.0 * max(float(dur or 0.0), 0.0) if dur else None   # edição de 15 min: ~32 min, não 10
     i, tp = _medir_loudness(str(arquivo), limite)
     res = {"lufs": i, "pico": tp, "corrigido": False}
@@ -1874,35 +1874,35 @@ def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: f
         fade = f",afade=t=out:st={max(fade_fim - fd, 0):.3f}:d={fd:.3f}"
     try:
         if abs(i - LUFS_ALVO) > LUFS_TOL or (tp is not None and tp > PICO_MAX):
-            r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", str(arquivo), "-vn", "-af",
-                             f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:print_format=json", "-f", "null", "-"],
-                            timeout=limite or 600)
-            txt = r.stderr.decode("utf-8", "replace")
-            m = json.loads(txt[txt.rindex("{"):txt.rindex("}") + 1])
-            medidos = (f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
-                       f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
-            novo, i2, tp2 = _passada_audio(arquivo, f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:{medidos}:linear=true,"
-                                                    f"aresample=48000{fade}", limite, "_lufs")
-            volume_ok = i2 is not None and abs(i2 - LUFS_ALVO) <= max(abs(i - LUFS_ALVO), LUFS_TOL) + 0.05
-            # pico alto depois de subir o volume: aceita, o limitador logo abaixo resolve
-            pico_ok = tp2 is not None and (tp is None or tp2 <= tp + 0.05 or tp2 <= PICO_MAX or tp2 <= -0.3)
-            if volume_ok and pico_ok:
+            # crítico 1.6.1: o loudnorm linear não sobe o volume quando o pico já está alto (ficava -15 LUFS e
+            # -1,1 dBTP). Agora é ganho + limitador de pico real (a 192 kHz, em -2,2 dBFS: o AAC cria ~0,5 dB entre
+            # as amostras) numa passada só, a partir do original; se o limitador comer volume, ajusta e refaz (até 3x).
+            lim = 10 ** ((PICO_MAX - 0.7) / 20)
+            ganho, melhor = LUFS_ALVO - i, None
+            for _ in range(4):
+                novo, i2, tp2 = _passada_audio(arquivo, f"volume={ganho:.2f}dB,aresample=192000,alimiter="
+                                                        f"limit={lim:.4f}:attack=1:release=60:level=disabled,"
+                                                        f"aresample=48000{fade}", limite, f"_lufs{_}")
+                if i2 is None or tp2 is None:
+                    novo.unlink(missing_ok=True)
+                    break
+                nota = abs(i2 - LUFS_ALVO) + max(tp2 - PICO_MAX, 0.0) * 4
+                if melhor is None or nota < melhor[0]:
+                    if melhor is not None:
+                        melhor[1].unlink(missing_ok=True)
+                    melhor = (nota, novo, i2, tp2)
+                else:
+                    novo.unlink(missing_ok=True)
+                if abs(i2 - LUFS_ALVO) <= LUFS_TOL and tp2 <= PICO_MAX:
+                    break
+                ganho = min(ganho + LUFS_ALVO - i2, LUFS_ALVO - i + 12.0)
+            antes = abs(i - LUFS_ALVO) + max((tp if tp is not None else PICO_MAX) - PICO_MAX, 0.0) * 4
+            if melhor is not None and melhor[0] < antes:
                 arquivo.unlink(missing_ok=True)
-                novo.replace(arquivo)
-                i, tp = i2, tp2
-                res.update(lufs=i2, pico=tp2, corrigido=True)
-            else:
-                novo.unlink(missing_ok=True)
-        if tp is not None and tp > PICO_MAX - 0.2:    # (margem: medir de novo depois do AAC varia ~0,1 dB)
-            lim = 10 ** ((PICO_MAX - 0.7) / 20)        # -2,2 dBFS: o AAC ainda cria ~0,5 dB entre as amostras
-            novo, i3, tp3 = _passada_audio(arquivo, f"aresample=192000,alimiter=limit={lim:.4f}:attack=1:release=60:"
-                                                    f"level=disabled,aresample=48000{fade}", limite, "_pico")
-            if tp3 is not None and tp3 < tp and i3 is not None and abs(i3 - LUFS_ALVO) <= LUFS_TOL + 0.1:
-                arquivo.unlink(missing_ok=True)
-                novo.replace(arquivo)
-                res.update(lufs=i3, pico=tp3, corrigido=True)
-            else:
-                novo.unlink(missing_ok=True)
+                melhor[1].replace(arquivo)
+                res.update(lufs=melhor[2], pico=melhor[3], corrigido=True)
+            elif melhor is not None:
+                melhor[1].unlink(missing_ok=True)
     except Exception as e:  # noqa: BLE001  (a correção é um extra: o vídeo já está pronto)
         _aviso(f"Correção de volume não aplicada: {str(e)[-160:]}")
     return res
@@ -2938,7 +2938,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if not mist.vazia() and not usar_dfn:
         entradas += mist.entradas()
         filtros.append(mist.filtro(amap, n_ent, "amixf"))
-        n_ent += len(mist.entradas()) // 2 - (1 if mist.musica else 0)
+        n_ent += mist.entradas().count("-i")
         amap = "[amixf]"
         if fade_final:      # a música/efeito por cima também some junto no fim
             fd = min(FADE_FINAL, max(total / 4, 0.05))

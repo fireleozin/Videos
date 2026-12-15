@@ -347,6 +347,30 @@ def envelope_ducking(falas: list, total: float, caminho: str, duck_db: float = -
     return caminho
 
 
+# ---------- música em laço sem emenda (crítico 1.6.1) ----------
+# O "-stream_loop -1" recomeçava a música seco: um estalo (+31 dB de agudo) a cada volta. Agora cada volta entra por
+# cima do fim da anterior com uma transição de XFADE_LOOP s (as duas em curva de potência constante): sem estalo nem
+# buraco. O período do laço passa a ser duração - transição (ritmo.batidas_no_video usa o mesmo cálculo).
+XFADE_LOOP = 1.5
+
+
+def xfade_loop(dur: float) -> float:
+    """Transição usada entre duas voltas de uma música de `dur` s (curta: no máximo 1/4 dela)."""
+    return round(max(min(XFADE_LOOP, float(dur) / 4), 0.02), 3)
+
+
+def periodo_loop(dur: float) -> float:
+    """De quanto em quanto tempo a música recomeça no vídeo (a volta seguinte começa durante a transição)."""
+    return float(dur) - xfade_loop(dur)
+
+
+def voltas_musica(dur: float, total: float) -> int:
+    """Quantas cópias da música cobrem `total` s com as transições (1 = não precisa repetir)."""
+    if dur <= 0.2 or dur >= total + 0.05:
+        return 1
+    return min(int(math.ceil((total - dur) / periodo_loop(dur))) + 1, 80)
+
+
 class Mistura:
     """Efeitos sonoros e música que entram por cima da voz já limpa e normalizada.
     Vai no último ffmpeg (depois do DeepFilterNet, que apagaria tudo isso)."""
@@ -368,8 +392,23 @@ class Mistura:
         for arq, _, dur, _ in self.extras:
             args += ["-t", f"{dur + 0.05:.3f}", "-i", str(arq)]
         if self.musica:
-            args += ["-stream_loop", "-1", "-i", self.musica[0], "-i", self.musica[2]]
+            args += ["-i", self.musica[0]] * self._voltas() + ["-i", self.musica[2]]
         return args
+
+    def _dur_musica(self) -> float:
+        if getattr(self, "_dur_mus", None) is None or self._dur_mus[0] != self.musica[0]:
+            try:      # arquivo só de som (midia.info pede imagem): a duração do contêiner
+                r = midia.rodar([midia.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of",
+                                 "default=nw=1:nk=1", str(self.musica[0])], timeout=60)
+                d = float(r.stdout.decode("utf-8", "replace").strip() or 0.0)
+            except Exception:  # noqa: BLE001  (sem a duração: uma volta só, sem repetir)
+                d = 0.0
+            self._dur_mus = (self.musica[0], d)
+        return self._dur_mus[1]
+
+    def _voltas(self) -> int:
+        d = self._dur_musica()
+        return voltas_musica(d, self.total) if d > 0 else 1
 
     def _nomes_sfx(self) -> list:
         return [n for n in dict.fromkeys(n for _, n in self.sfx) if sfx.caminho(ARQUIVO_SFX.get(n, n))]
@@ -405,9 +444,22 @@ class Mistura:
         if self.musica:
             _, ganho, _ = self.musica
             fim = max(T - 1.5, 0.0)
-            linhas.append(f"[{k}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-                          f"atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={ganho:.2f}dB,"
+            n = self._voltas()
+            fmt = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+            if n == 1:
+                linhas.append(f"[{k}:a]{fmt}[musb]")
+            else:                       # cada volta entra por cima do fim da anterior (sem estalo na emenda)
+                xf = xfade_loop(self._dur_musica())
+                for j in range(n):
+                    linhas.append(f"[{k + j}:a]{fmt},asetpts=PTS-STARTPTS[mv{j}]")
+                atual = "[mv0]"
+                for j in range(1, n):
+                    linhas.append(f"{atual}[mv{j}]acrossfade=d={xf:.3f}:c1=qsin:c2=qsin[mx{j}]")
+                    atual = f"[mx{j}]"
+                linhas.append(f"{atual}anull[musb]")
+            linhas.append(f"[musb]atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={ganho:.2f}dB,"
                           f"afade=t=in:st=0:d=0.8,afade=t=out:st={fim:.3f}:d=1.5[mus0]")
+            k += n - 1
             linhas.append(f"[{k + 1}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
                           f"apad=whole_dur={T:.3f},atrim=0:{T:.3f}[musenv]")
             linhas.append("[mus0][musenv]amultiply[mus]")
