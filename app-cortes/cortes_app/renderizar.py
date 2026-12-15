@@ -424,8 +424,13 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                            + "".join(f"[lv{i}_{j}]" for j in meus))
         k = len(pedacos)
         if inf.tem_audio:
+            # imagem parada no fim (respiro/meme): mais uma cópia do som, para o som ambiente que fica por baixo
+            tom = t.get("tom_ambiente") if t.get("congela_fim") else None
+            tom_usado = False
+            n_sp = k + (1 if tom else 0)
             filtros.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
-                           + (f",asplit={k}" if k > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k)))
+                           + (f",asplit={n_sp}" if n_sp > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k))
+                           + (f"[la{i}_rt]" if tom else ""))
         frases = t.get("frases")
         for j, (x, y, aberto, seca, papel, parado) in enumerate(pedacos):
             dur = y - x
@@ -476,9 +481,29 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                 fade_in = f",afade=t=in:st=0:d={FADE_PEDACO}" if seca and papel != "cabeca" else ""
                 fim_seco = (j + 1 >= k or pedacos[j + 1][3]) and papel != "cauda"
                 fade_out = f",afade=t=out:st={max(dur - FADE_PEDACO, 0):.3f}:d={FADE_PEDACO}" if fim_seco else ""
-                pad_a = f",apad=pad_dur={congela:.3f}" if congela else ""
-                filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
-                               f"{fade_in}{fade_out}{pad_a}[pa{i}_{j}]")
+                if congela:
+                    # som ambiente do próprio trecho (uma pausa sem fala que o corte de pausas tirou) em laço por
+                    # baixo da imagem parada, sumindo em 0,2 s: sem "silêncio digital" seco. Nunca a fala seguinte.
+                    tom = t.get("tom_ambiente")
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                                   f"{fade_in}[pa{i}_{j}x]")
+                    fd = min(0.2, congela / 2)
+                    if tom:
+                        n_am = max(int((tom[1] - tom[0]) * 48000), 480)
+                        filtros.append(f"[la{i}_rt]atrim=start={tom[0]:.3f}:end={tom[1]:.3f},asetpts=PTS-STARTPTS,"
+                                       f"aloop=loop=-1:size={n_am},atrim=duration={congela:.3f},asetpts=N/SR/TB,"
+                                       f"afade=t=in:st=0:d=0.02,afade=t=out:st={max(congela - fd, 0):.3f}:d={fd:.3f}"
+                                       f"[rt{i}_{j}]")
+                    else:              # sem pausa no trecho para copiar: um ruído marrom bem baixo
+                        filtros.append(f"anoisesrc=color=brown:amplitude=0.006:r=48000:d={congela:.3f},"
+                                       f"aformat=channel_layouts=stereo,afade=t=out:st={max(congela - fd, 0):.3f}:"
+                                       f"d={fd:.3f}[rt{i}_{j}]")
+                    filtros.append(f"[pa{i}_{j}x][rt{i}_{j}]concat=n=2:v=0:a=1[pa{i}_{j}]")
+                    if tom:
+                        tom_usado = True
+                else:
+                    filtros.append(f"[la{i}_{j}]atrim=start={x:.3f}:end={y:.3f},asetpts=PTS-STARTPTS"
+                                   f"{fade_in}{fade_out}[pa{i}_{j}]")
             else:
                 filtros.append(f"anullsrc=r=48000:cl=stereo,atrim=duration={dur + (congela or 0):.3f}[pa{i}_{j}]")
             if papel == "cauda":
@@ -489,6 +514,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                 pendente = None
             else:
                 rotulos.append(f"[pv{i}_{j}][pa{i}_{j}]")
+        if inf.tem_audio and tom and not tom_usado:      # a cópia do som ambiente não foi usada: descarta
+            filtros.append(f"[la{i}_rt]anullsink")
     filtros.append("".join(rotulos) + f"concat=n={len(rotulos)}:v=1:a=1[cv][ca]")
     for k, (rot, args) in enumerate(extras):   # as entradas extras vêm depois das dos trechos
         entradas += args
@@ -1089,6 +1116,17 @@ def _planos_do_trecho(inf, amostras, d: float, modo_pedido: str) -> list:
     return [(r0, r1, modo, am) for r0, r1, modo, am, _ in unidos]
 
 
+def _tom_ambiente(rel: list, d: float, minimo: float = 0.25, maximo: float = 1.0):
+    """Trecho (relativo ao trecho) só de som ambiente para pôr por baixo da imagem parada: a maior pausa que o
+    corte de pausas tirou (entre dois intervalos mantidos, nunca a fala), com uma folga de 60 ms de cada lado.
+    None se não houver pausa de 0,25 s ou mais."""
+    lacunas = [(y + 0.06, x2 - 0.06) for (_, y), (x2, _) in zip(rel, rel[1:]) if x2 - y - 0.12 >= minimo]
+    if not lacunas:
+        return None
+    a, b = max(lacunas, key=lambda g: g[1] - g[0])
+    return round(a, 3), round(min(b, a + maximo, d), 3)
+
+
 def _inicios_de_frase(pedacos: list, palavras: list, a: float) -> set:
     """Inícios (relativos ao trecho) dos pedaços que começam uma FRASE: o zoom do corte seco só muda nesses (no
     meio da frase, o mesmo enquadramento continua). Começo de frase = a palavra anterior termina com . ? ! ou
@@ -1681,14 +1719,18 @@ def _cold_open(corte: dict, trechos: list, transcricoes: dict, videos: dict, cfg
     desligado). Não vale se for a última frase do corte, se já estiver no começo da história (a legenda repetiria
     logo em seguida) ou se o corte longo passaria de 90 s."""
     ab = corte.get("abrir_com")
-    if "abrir_com_ligado" in corte or "cold_open" in corte:
-        ligado = (config._booleano(corte.get("abrir_com_ligado"), False)
-                  or config._booleano(corte.get("cold_open"), False))
+    # Quem decide: 1) a revisão (a tela grava "cold_open" e "abrir_com_ligado" iguais, como booleanos); 2) sem
+    # decisão da tela, "abrir_com_ligado": true da seleção liga; 3) senão, o padrão de Configurações
+    # (aparencia.memes.abertura_forte). A seleção grava abrir_com_ligado: false e cold_open: null por padrão: isso
+    # NÃO é uma decisão da pessoa, então a configuração ligada vale.
+    try:
+        padrao = config._booleano(config.aparencia(cfg)["memes"].get("abertura_forte"), False)
+    except Exception:  # noqa: BLE001
+        padrao = False
+    if isinstance(corte.get("cold_open"), bool):
+        ligado = corte["cold_open"] or corte.get("abrir_com_ligado") is True
     else:
-        try:
-            ligado = config._booleano(config.aparencia(cfg)["memes"].get("abertura_forte"), False)
-        except Exception:  # noqa: BLE001
-            ligado = False
+        ligado = corte.get("abrir_com_ligado") is True or padrao
     if not ligado or not isinstance(ab, dict) or not cfg.get("cold_open", True):
         return None
     try:
@@ -2330,6 +2372,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "oi": t.get("_oi"),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
+                             "tom_ambiente": _tom_ambiente(rel, d) if (t.get("_congela") or respiro_extra) else None,
                              "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None})
         inicios.append(round(offset, 2))

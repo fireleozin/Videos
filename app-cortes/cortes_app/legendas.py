@@ -535,33 +535,51 @@ def _x_rosto(r, W: float, H: float) -> tuple:
     return float(r[0]) * W - fh / 1.25, float(r[0]) * W + fh / 1.25
 
 
+GANCHO_SOBRANCELHA = 0.80       # topo protegido para o gancho: olhos (~0,3) + 0,5 x olhos-boca (~0,75) acima do centro
+GANCHO_FOLGA = 20               # px a mais acima da sobrancelha (aro de cima dos óculos)
+OLHOS_LINHA = 0.10              # abaixo disso (centro + 0,10 meia-altura) já passou dos olhos
+
+
 def _gancho_fora_do_rosto(fazer, ev_g, y0, y1, rostos_tempo, dur, W, H, y_lim):
-    """Regra do gancho com rosto em close (todos os estilos): só a faixa OLHOS-BOCA é protegida; o gancho fica EM
-    CIMA (pode cobrir boné, cabelo e testa), sempre com a letra de 100%. Só se não couber em cima, desce para
-    abaixo da boca (até y_lim) e a legenda some enquanto ele está na tela (nunca dois blocos de texto empilhados).
+    """Regra do gancho com rosto em close (todos os estilos): os olhos, as sobrancelhas e o aro dos óculos são
+    protegidos em TODO o tempo do gancho (a maior extensão das amostras). O gancho fica EM CIMA se terminar antes da
+    sobrancelha (pode cobrir boné e cabelo), sempre com a letra de 100%. Se não couber, desce (abaixo da boca; se
+    não houver espaço, o mais baixo possível, sempre abaixo dos olhos) e a legenda some enquanto ele está na tela.
+    Na dúvida, desce. Amostra rara (rosto mexendo): vale a mais perto (até 2 s depois do gancho).
     Devolve (eventos, y0, y1, esconder_legenda)."""
-    faixas = []
-    for t, lst in rostos_tempo:
-        if t > dur + 0.05:
-            continue
-        for r in lst:
-            x0, x1 = _x_rosto(r, W, H)
-            if x0 < W * 0.93 and W * 0.07 < x1:
-                faixas.append(_faixa_rosto(r, H, OLHOS_ACIMA, BOCA_ABAIXO))
-    if len(faixas) < 2 or not any(f0 < y1 and y0 < f1 for f0, f1 in faixas):
+    def rostos_ate(limite):
+        out = []
+        for t, lst in rostos_tempo:
+            if t > limite:
+                continue
+            for r in lst:
+                x0, x1 = _x_rosto(r, W, H)
+                if x0 < W * 0.93 and W * 0.07 < x1:
+                    out.append(r)
+        return out
+    rs = rostos_ate(dur + 0.05) or rostos_ate(dur + 2.0)
+    if not rs:
         return ev_g, y0, y1, False
-    olhos = min(f0 for f0, _ in faixas)
-    boca = max(f1 for _, f1 in faixas)
-    # em cima: a posição mais alta que o estilo aceita (abaixo das abas do app); cabe se terminar antes dos olhos
+    folga = GANCHO_FOLGA * H / 1920
+    sobrancelha = min(_faixa_rosto(r, H, GANCHO_SOBRANCELHA, 0)[0] for r in rs) - folga
+
+    def quase_max(vals):         # a maior, sem 1 amostra solta em 10 (troca de plano, detecção errada)
+        vals = sorted(vals)
+        return vals[-1 - min(len(vals) // 10, 3)] if len(vals) >= 5 else vals[-1]
+    abaixo_olhos = quase_max([_faixa_rosto(r, H, 0, OLHOS_LINHA)[1] for r in rs]) + folga
+    boca = quase_max([_faixa_rosto(r, H, 0, BOCA_ABAIXO)[1] for r in rs])
+    if y1 <= sobrancelha or y0 >= abaixo_olhos and y0 >= boca:
+        return ev_g, y0, y1, False                      # já está fora dos olhos
+    # em cima: a posição mais alta que o estilo aceita (abaixo das abas do app); cabe se terminar antes da sobrancelha
     ev_c, c0, c1 = fazer(int(230 * H / 1920), 1.0)
-    if ev_c and c1 <= olhos:
+    if ev_c and c1 <= sobrancelha:
         return ev_c, c0, c1, False
-    # embaixo da boca, com a letra de 100%; a legenda some enquanto o gancho está na tela
+    # embaixo: abaixo da boca; sem espaço, o mais baixo possível (o texto nunca passa de y_lim), mas abaixo dos olhos
     alt = y1 - y0
-    yc = boca + 16 + alt / 2
-    if yc + alt / 2 <= y_lim:
+    yc = min(boca + 16 + alt / 2, y_lim - alt / 2)
+    if yc - alt / 2 >= abaixo_olhos:
         ev_b, b0, b1 = fazer(int(round(yc)), 1.0)
-        if ev_b and b0 >= boca - 2:
+        if ev_b and b0 >= abaixo_olhos - 2 and b1 <= y_lim + 2:
             return ev_b, b0, b1, True
     return ev_g, y0, y1, False
 
@@ -1251,6 +1269,7 @@ def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam:
 
 
 SEGURA_MIN = 0.5            # a legenda que mudou de altura por causa do rosto fica pelo menos 0,5 s no lugar novo
+PASSAGEM_ROSTO = 0.5        # rosto que fica menos que isso na faixa da legenda é passagem: ela não sai do lugar
 
 
 def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_padrao: float, meia: float, larg_fn,
@@ -1277,41 +1296,50 @@ def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_p
         t0 = bl[0]["t"]
         larg = larg_fn(bl)
         bx0, bx1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
-        amostras = [lst for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
-        fx = [_faixa_rosto(r, H, TESTA_ACIMA, BOCA_ABAIXO) for lst in amostras for r in lst
+        amostras = [(t, lst) for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
+        fx = [(t,) + _faixa_rosto(r, H, TESTA_ACIMA, BOCA_ABAIXO) for t, lst in amostras for r in lst
               if _x_rosto(r, W, H)[0] < bx1 and bx0 < _x_rosto(r, W, H)[1]]
-        return amostras, fx
+        return [lst for _, lst in amostras], fx
 
-    def livre(y, fx, t0, t1, a, b):
+    def livre(y, fx, t0, t1, a, b, tolera=0):
+        """Livre do rosto e do que já está na tela. tolera = quantas amostras de rosto podem passar pela faixa (a
+        legenda só sai do lugar dela se o rosto ficar ali 0,5 s ou mais: menos que isso é passagem)."""
         if y - a < topo_min - 0.5 or y + b > base_max + 0.5:
             return False
-        if any(f0 < y + b and y - a < f1 for f0, f1 in fx):
+        if len({t for t, f0, f1 in fx if f0 < y + b and y - a < f1}) > tolera:
             return False
         # longe do gancho/selo (12% da altura): legenda logo embaixo do gancho parece um 2º gancho empilhado
         return not any(ta < t1 and t0 < tb and y - a < z1 + folga_oc and z0 - folga_oc < y + b
                        for z0, z1, ta, tb in ocupado or [])
 
     folga_oc = 0.12 * H
+    passagem = max(int(round(PASSAGEM_ROSTO / 0.2)) - 1, 0)    # amostras de 0,2 s que ainda contam como passagem
     out, info = [], []
+    ult_conflito = -1e9            # fim do último bloco que precisou sair do lugar
     for bi, bl in enumerate(blocos):
         y = ys[bi] if bi < len(ys) and ys[bi] is not None else y_padrao
         a, b = ext_fn(bl) if ext_fn else (meia, meia)
         t0, t1 = bl[0]["t"], fim_tela(bi)
         amostras, fx = faixas_do(bl, t1)
         info.append((fx, t0, t1, a, b))
+        ant = out[-1] if out else None             # a altura do bloco anterior, se servir (a legenda não "treme")
         if amostras and not any(amostras):          # sem rosto nenhum: altura padrão (nada para desviar)
             out.append(y_padrao if livre(y_padrao, [], t0, t1, a, b) else y)
             continue
-        if livre(y, fx, t0, t1, a, b):
-            out.append(y)
+        if livre(y, fx, t0, t1, a, b, passagem):
+            # histerese: acabou de sair do lugar por causa do rosto; só volta depois de 0,5 s livre
+            if ant is not None and ant != y and t0 - ult_conflito < PASSAGEM_ROSTO and livre(ant, fx, t0, t1, a, b):
+                out.append(ant)
+            else:
+                out.append(y)
             continue
-        ant = out[-1] if out else None             # a altura do bloco anterior, se servir (a legenda não "treme")
+        ult_conflito = t1
         if ant is not None and ant != y and livre(ant, fx, t0, t1, a, b):
             out.append(ant)
             continue
         cands = {y_padrao}
         if fx:
-            cands |= {max(f1 for _, f1 in fx) + margem + a, min(f0 for f0, _ in fx) - margem - b}
+            cands |= {max(f1 for _, _, f1 in fx) + margem + a, min(f0 for _, f0, _ in fx) - margem - b}
         k = topo_min + a
         while k <= base_max - b:                     # e qualquer altura livre (de 12 em 12 px)
             cands.add(k)
@@ -1333,21 +1361,40 @@ def _sem_escondidos(blocos: list, ys: list) -> tuple:
     return [b for b, _ in pares], [y for _, y in pares]
 
 
-def _blocos_por_tempo(blocos: list, ys: list, *args, **kw) -> tuple:
-    """_y_por_tempo + o bloco que ficaria escondido inteiro (ou que iria para longe, a mais de 20% da altura) é
-    dividido em 2 (e de novo, se preciso): o rosto que passa só por uma parte dele mexe só naquela parte, e o
-    pedaço menor cabe perto do lugar de sempre. Devolve (blocos, ys) sem os escondidos."""
+def _blocos_por_tempo(blocos: list, ys: list, *args, ext_compacto=None, compactos: set | None = None,
+                      **kw) -> tuple:
+    """_y_por_tempo + o que fazer com o bloco que ficaria escondido (ou iria para longe, a mais de 20% da altura):
+    1) estilo alto (empilhado): primeiro a versão compacta, em 1 linha (ext_compacto; os blocos que usam ficam em
+    `compactos`, pelo id da 1ª palavra); 2) dividir o bloco em 2 (e de novo, se preciso): o rosto que passa só por
+    uma parte dele mexe só naquela parte, e o pedaço menor cabe perto do lugar de sempre. Só então esconde.
+    Devolve (blocos, ys) sem os escondidos."""
     H = args[3] if len(args) > 3 else 1920
+    compactos = compactos if compactos is not None else set()
+    ext_normal = kw.pop("ext_fn", None)
+    if ext_compacto is not None:
+        def ext_mix(bl):
+            if id(bl[0]) in compactos:
+                return ext_compacto(bl)
+            return ext_normal(bl) if ext_normal else None
+        kw["ext_fn"] = ext_mix if ext_normal else (lambda bl: ext_compacto(bl) if id(bl[0]) in compactos
+                                                   else (args[6], args[6]))
+    elif ext_normal is not None:
+        kw["ext_fn"] = ext_normal
 
     def ruim(bl, y0, y1):          # escondido, ou mandado para longe (o bloco menor cabe perto do lugar dele)
-        return len(bl) > 1 and (y1 is None or abs(y1 - y0) > 0.2 * H)
+        return y1 is None or (len(bl) > 1 and abs(y1 - y0) > 0.2 * H)
     ys2 = _y_por_tempo(blocos, ys, *args, **kw)
+    if ext_compacto is not None:
+        novos = {id(bl[0]) for bl, y0, y1 in zip(blocos, ys, ys2) if ruim(bl, y0, y1)} - compactos
+        if novos:
+            compactos |= novos
+            ys2 = _y_por_tempo(blocos, ys, *args, **kw)
     for _ in range(2):
-        if not any(ruim(bl, y0, y1) for bl, y0, y1 in zip(blocos, ys, ys2)):
+        if not any(ruim(bl, y0, y1) and len(bl) > 1 for bl, y0, y1 in zip(blocos, ys, ys2)):
             break
         nb, ny = [], []
         for bl, y0, y1 in zip(blocos, ys, ys2):
-            if ruim(bl, y0, y1):
+            if ruim(bl, y0, y1) and len(bl) > 1:
                 # corta no meio, mas nunca entre "R$" e o valor nem entre o número e a unidade
                 cortes = [m for m in range(1, len(bl)) if not _par_inseparavel(bl[m - 1], bl[m])]
                 if not cortes:
@@ -1357,6 +1404,8 @@ def _blocos_por_tempo(blocos: list, ys: list, *args, **kw) -> tuple:
                 m = min(cortes, key=lambda c: abs(c - len(bl) / 2))
                 nb += [bl[:m], bl[m:]]
                 ny += [y0, y0]
+                if id(bl[0]) in compactos:
+                    compactos.add(id(bl[m]))
             else:
                 nb.append(bl)
                 ny.append(y0)
@@ -2612,7 +2661,14 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
                 return True
             return any(x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1 for zx0, zx1, zy0, zy1 in zs)
 
-        if vertical:   # acima da cabeça (no peito parece "edição automática"); centro primeiro, depois os lados
+        if vertical and not rostos:
+            # plano sem rosto (câmera no painel, na tela do celular, na estrada): o meio da imagem é a PROVA (o
+            # "403,5 km" do painel). O card fica só na faixa de cima (até 25% da altura)
+            topo = 230 + bh / 2 + 6
+            xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]
+            ys = [y for y in (0.25, 0.21, 0.17, 0.14) if H * y >= topo and H * y + bh / 2 <= 0.27 * H]
+            cand = [(W * x, H * y) for y in ys for x in xs]
+        elif vertical:   # acima da cabeça (no peito parece "edição automática"); centro primeiro, depois os lados
             topo = 230 + bh / 2 + 6                 # nunca na faixa das abas do app
             ys = [y for y in (0.30, 0.25, 0.21, 0.17) if H * y >= topo] or [topo / H]
             xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]

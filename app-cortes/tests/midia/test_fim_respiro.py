@@ -51,3 +51,34 @@ def test_fim_com_fala_colada_tem_respiro_sem_a_proxima_fala(app_isolado, video_s
     meio = a[int(2.0 * 16000):int(3.0 * 16000)]
     assert len(rabo) > 0.15 * 16000
     assert _db(rabo) < _db(meio) - 25, (_db(rabo), _db(meio))
+
+
+def test_tom_ambiente_e_a_maior_pausa_tirada():
+    """O som ambiente vem de uma pausa que o corte de pausas tirou (nunca da fala), com folga nas pontas."""
+    assert rend._tom_ambiente([(0.0, 1.0), (1.2, 2.0), (3.0, 4.0)], 4.0) == (2.06, 2.94)
+    assert rend._tom_ambiente([(0.0, 1.0), (1.1, 2.0)], 2.0) is None          # nenhuma pausa de 0,25 s
+
+
+def test_imagem_parada_no_fim_tem_som_ambiente_e_some_suave(app_isolado, video_sintetico, tmp_path):
+    """Fim com a fala seguinte colada E uma pausa tirada no meio: por baixo da imagem parada fica o som ambiente
+    dessa pausa (o C4 caía de -25 dB para silêncio digital), sumindo nos últimos ~0,2 s."""
+    v = video_sintetico("deitado", dur=8.0)
+    pal = [[round(0.3 + 0.35 * k, 2), round(0.6 + 0.35 * k, 2), "palavra", 0.9] for k in range(8)]      # até ~3 s
+    t = 4.6                                                                                              # pausa de 1,6 s
+    while t < 6.95:
+        pal.append([round(t, 2), round(t + 0.3, 2), "palavra", 0.9])
+        t += 0.35
+    pal[-1][1] = 7.0
+    pal += [[7.25, 7.6, "proxima", 0.9]]
+    tr = {"duracao": 8.0, "segmentos": [], "palavras": pal}
+    cfg = config.carregar()
+    cfg["encoder"] = "libx264"
+    corte = {"id": "C1", "titulo_gancho": "", "modo": "auto", "trechos": [{"video": "V1", "inicio": 0.0, "fim": 7.2}]}
+    saida = tmp_path / "fim_tom.mp4"
+    rend.renderizar_corte(corte, {"V1": str(v)}, {"V1": tr}, copy.deepcopy(cfg), tmp_path / "trab", saida, previa=True)
+    filtro = (tmp_path / "trab" / "filtro.txt").read_text(encoding="utf-8")
+    assert "aloop=loop=-1" in filtro                     # o som ambiente da pausa em laço por baixo
+    a = _audio(saida)
+    rabo = a[-int(0.45 * 16000):-int(0.25 * 16000)]      # imagem parada, antes da fade final
+    assert _db(rabo) > -60                               # nunca silêncio digital
+    assert _db(a[-int(0.05 * 16000):]) < _db(rabo) - 6   # e some suave no fim

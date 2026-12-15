@@ -142,3 +142,19 @@ def test_selo_formato_rodada3_video_tempo(cena):
     ini = linhas[0].split(",")[1]                    # 9 s no original; as pausas que saíram adiantam um pouco
     h, m, seg = ini.split(":")
     assert 7.0 <= float(seg) + 60 * int(m) <= 9.3, ini
+
+
+def test_abertura_forte_ligada_na_config_vale_para_o_padrao_da_selecao(cena):
+    """A seleção grava abrir_com_ligado: false e cold_open: null por padrão (não é decisão da pessoa): com a abertura
+    forte ligada em Configurações, o corte que tem abrir_com abre com ela. A revisão desligando (cold_open: false)
+    continua mandando."""
+    cfg = copy.deepcopy(cena["cfg"])
+    cfg["aparencia"] = config.mesclar(config.APARENCIA, {"memes": {"abertura_forte": True}})
+    c = _corte(abrir_com_ligado=False, cold_open=None, selos_ligado=False)
+    trab, saida = cena["tmp"] / "trab_padrao", cena["tmp"] / "padrao.mp4"
+    rend.renderizar_corte(c, cena["videos"], cena["trs"], copy.deepcopy(cfg), trab, saida, previa=True)
+    assert c["efeitos_usados"]["cold_open"] is not None
+    c2 = _corte(abrir_com_ligado=False, cold_open=False, selos_ligado=False)
+    rend.renderizar_corte(c2, cena["videos"], cena["trs"], copy.deepcopy(cfg), cena["tmp"] / "trab_off",
+                          cena["tmp"] / "off.mp4", previa=True)
+    assert c2["efeitos_usados"]["cold_open"] is None
