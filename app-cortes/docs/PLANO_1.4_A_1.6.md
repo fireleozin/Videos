@@ -194,3 +194,12 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
   (até 2min59)"; encaixe automático tirando primeiro o mais fraco (repetições, enrolação, cenas paradas, falas que não
   ajudam) e mantendo abertura, valores e fechamento; mostrar o que saiu com Desfazer; gerar as duas versões de uma vez
   ou Parte 1/2; aviso em Publicar quando passar de 3 min. Referência: o encurtamento manual do vlog do dia 14 (4:02→2:52).
+
+## 1.8.0 — Postar automático (aprovado em 15/12)
+- A1 YouTube/Shorts primeiro: entrar com a conta Google (OAuth) uma vez; o app envia e agenda nos horários do lote
+  (09/12/15/18/21h), com título, descrição, hashtags; respeita a cota diária da API.
+- A2 Instagram e Facebook (Reels): conta comercial/de criador ligada a uma página; API oficial da Meta (pode exigir
+  aprovação do app).
+- A3 TikTok: API oficial de postagem; só depois da auditoria do TikTok (até lá, sai como privado) — avisar na tela.
+- A4 Tutorial passo a passo dentro do app (com imagens) explicando como ligar cada rede, o que o app pode/não pode
+  fazer, e como desligar; nunca guardar senha, só o acesso autorizado (revogável).
