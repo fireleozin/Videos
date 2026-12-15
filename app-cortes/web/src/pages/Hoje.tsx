@@ -152,6 +152,7 @@ export default function Hoje() {
     }>
       <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
+          <CartaoVcRedist />
           <ChecklistPrimeirosPassos passos={passos} />
           {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={completo} />}
           {/* ------------------------------------------------ o que postar hoje */}
@@ -228,7 +229,6 @@ export default function Hoje() {
             )}
           </Cartao>
 
-          <CartaoVcRedist />
           <CartaoFilaNoite />
           {cortes.dados && <CartaoEstoque hoje={relogio.data} agora={relogio.hhmm} aoMudar={cortes.recarregar} />}
           <LembreteResultados />
