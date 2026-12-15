@@ -13,6 +13,8 @@ from cortes_app import config, voz_clone as vc
 FALSO = '''
 import json, os, shutil, subprocess, sys
 p = json.load(open(sys.argv[1], encoding="utf-8"))
+if os.environ.get("VOZ_TESTE_MORRER") and p["acao"] == "gerar":
+    import signal; os.kill(os.getpid(), signal.SIGKILL)     # como o sistema fechando o processo sem memória
 if os.environ.get("VOZ_TESTE_PEDIDO"):
     shutil.copy(sys.argv[1], os.environ["VOZ_TESTE_PEDIDO"])
 if p["acao"] == "baixar":
@@ -194,3 +196,13 @@ def test_exemplo_gerado_no_pc_depois_de_instalar(motor_falso):
     assert m["exemplo_url"] == "/api/voz/exemplo/voxcpm2"
     vc.remover_motor("voxcpm2")
     assert vc.exemplo("voxcpm2") is None
+
+
+def test_modelo_morto_pelo_sistema_explica_memoria(motor_falso, tmp_path, monkeypatch):
+    if sys.platform == "win32":
+        return                                           # SIGKILL não existe no Windows (lá o código de saída é outro)
+    monkeypatch.setenv("VOZ_TESTE_MORRER", "1")
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    t = _esperar(vc.gerar({"perfil": p["id"], "texto": "Oi, tudo bem?", "provedor": "local", "motor": "chatterbox",
+                           "formato": "wav", "velocidade": 1.0, "destino": "downloads"})["id"])
+    assert t["estado"] == "erro" and "falta de memória" in t["erro"]

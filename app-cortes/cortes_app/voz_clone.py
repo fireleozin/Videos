@@ -1018,8 +1018,16 @@ def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
     if t["_cancelar"]:
         raise ErroVoz("Cancelado.")
     if pr.returncode != 0 or erro or len(feitos) != len(frases):
-        detalhe = erro or b"".join(err).decode("utf-8", "replace").strip().splitlines()[-1:] or ["sem detalhes"]
-        raise ErroVoz(f"O modelo de voz falhou: {detalhe if isinstance(detalhe, str) else detalhe[0]}"[:500])
+        if erro:
+            raise ErroVoz(f"O modelo de voz falhou: {erro}"[:500])
+        # morreu sem dizer nada (Windows/Linux fecharam o processo): quase sempre é falta de memória
+        linhas = [ln for ln in b"".join(err).decode("utf-8", "replace").splitlines()
+                  if ln.strip() and "it/s]" not in ln and "s/it]" not in ln and "%|" not in ln]
+        ult = linhas[-1].strip() if linhas else ""
+        if pr.returncode in (-9, 137, -6, 3221225477, 3221226505) or not ult or "Killed" in ult or "memory" in ult.lower():
+            raise ErroVoz("O modelo de voz parou no meio, provavelmente por falta de memória (RAM). Feche o render e "
+                          "outros programas pesados e tente de novo; se continuar, use o Chatterbox, que é mais leve.")
+        raise ErroVoz(f"O modelo de voz falhou: {ult}"[:500])
     try:                                     # mede a velocidade deste PC para as próximas estimativas
         fala = sum(duracao(f) for f in feitos)
         if fala > 1:
