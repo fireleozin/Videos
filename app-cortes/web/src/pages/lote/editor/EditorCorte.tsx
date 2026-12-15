@@ -62,7 +62,8 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
               {aba === 'efeitos' && (
                 <>
                   {/* o único lugar dos efeitos: os prontos (som, overlay, animação) e os da linha do tempo */}
-                  <div className="-mt-3 mb-3"><ExtrasDoCorte c={c} mudar={mudar} /></div>
+                  <div className="-mt-3 mb-3"><ExtrasDoCorte c={c} mudar={mudar} titulo="Animações que o app encaixa sozinho"
+                    vazio="Nenhuma ainda. “R$ subindo”, seta, círculo, sininho, moldura REC, som de efeito… O app escolhe a hora (dá para mudar). Para pôr num ponto exato, use os botões abaixo." /></div>
                   <EfeitosCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />
                 </>
               )}

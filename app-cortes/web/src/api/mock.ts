@@ -884,6 +884,7 @@ function serieDo(id: string): SeloSerie {
   nDaSerie(c.selo_serie)
   return c.selo_serie
 }
+const opcoesPorCanal: Record<string, Record<string, unknown>> = {}
 const regrasPorCanal: Record<string, string> = { alanzoka: '# Regras do canal Cortes Alanzoka\n\n- Cortes de 30 a 60 s das lives.\n' }
 
 const FALAS = [
@@ -951,6 +952,15 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     }
     if (metodo === 'PUT') regrasPorCanal[canal] = (corpo as { texto: string }).texto
     return { texto: regrasPorCanal[canal] ?? '' }
+  }
+  {
+    const mOp = rota.match(/^\/api\/canais\/([^/]+)\/opcoes$/)
+    if (mOp) {
+      const id = decodeURIComponent(mOp[1])
+      const padroes = { bipe_palavrao: id === 'danilo', desfocar_placas: id === 'danilo', atraso_narracao_s: 0.3, giria_transcricao: id === 'danilo' }
+      if (metodo === 'PUT') opcoesPorCanal[id] = { ...(opcoesPorCanal[id] ?? padroes), ...(corpo as object) }
+      return { opcoes: { ...padroes, ...(opcoesPorCanal[id] ?? {}) }, padroes }
+    }
   }
   if (rota === '/api/canais' && metodo === 'GET') return { canais: structuredClone(canais), padrao: 'danilo' }
   if (rota === '/api/canais' && metodo === 'POST') {

@@ -86,7 +86,7 @@ export function ResultadoDoPost({ lote, item, resultado, aoSalvar, compacto }:
       <div className="flex items-center gap-3 rounded-xl border border-linha bg-painel2 px-3.5 py-2.5 text-[13px]">
         <BarChart3 className="h-4 w-4 shrink-0 text-texto2" aria-hidden />
         <span className="num flex-1 text-texto2">
-          <span className="font-semibold text-texto">{fmt(resultado.views)}</span> views · {fmt(resultado.curtidas)} curtidas · {fmt(resultado.comentarios)} coment.
+          <span className="font-semibold text-texto">{fmt(resultado.views)}</span> views · {fmt(resultado.curtidas)} curtidas · {fmt(resultado.comentarios)} coment. <span className="text-texto3">(soma das redes)</span>
         </span>
         <button type="button" onClick={() => setEditando(true)} className="inline-flex h-8 items-center gap-1 rounded-lg px-2 text-[12px] text-texto2 hover:bg-painel3 hover:text-texto"><Pencil className="h-3.5 w-3.5" />Corrigir</button>
       </div>
@@ -95,7 +95,8 @@ export function ResultadoDoPost({ lote, item, resultado, aoSalvar, compacto }:
   return (
     <div className={compacto ? '' : 'rounded-xl border border-linha bg-painel2 px-3.5 py-3'}>
       {!compacto && <div className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><BarChart3 className="h-4 w-4 text-texto2" aria-hidden />Como foi o post?</div>}
-      {!compacto && <p className="mt-0.5 text-[12px] leading-4 text-texto3">Uns 2 dias depois de postar, some as redes e anote. O app aprende com isso qual horário e qual tipo de corte rende mais.</p>}
+      {!compacto && <p className="mt-0.5 text-[12px] leading-4 text-texto3">Uns 2 dias depois de postar, anote a soma de todas as redes (TikTok + Reels + Shorts…). O app aprende com isso qual horário e qual tipo de corte rende mais.</p>}
+      {compacto && <p className="text-[12px] leading-4 text-texto3">Some os números de todas as redes onde postou.</p>}
       <div className="mt-2 grid grid-cols-3 gap-2">
         {CAMPOS.map(({ k, rotulo }) => (
           <label key={k} className="min-w-0">

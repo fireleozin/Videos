@@ -506,7 +506,7 @@ export default function Memes() {
 
   return (
     <Pagina larga titulo="Memes"
-      descricao={<>Sons e vídeos curtos de reação para os cortes. <span className="font-medium text-texto">Os memes ficam só neste PC. Aprove os que quiser usar: em breve o app vai colocá-los sozinho nos cortes.</span></>}
+      descricao={<>Sons e vídeos curtos de reação para os cortes. <span className="font-medium text-texto">Os memes ficam só neste PC. Aprove os que quiser usar: com o meme automático ligado, o app põe um deles numa pausa do corte.</span></>}
       acoes={(
         <>
           <input ref={inputZip} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = '' }} />

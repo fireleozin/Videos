@@ -26,7 +26,8 @@ function nomeDoExtra(x: ExtraCorte, itens: EfeitoPronto[], anims: Animacao[]): s
 }
 
 /** "Efeitos prontos e animações" dentro de "Mais ajustes" do corte: o que vai entrar, quando, e o botão de escolher. */
-export function ExtrasDoCorte({ c, mudar }: { c: Corte; mudar: (fn: (c: Corte) => void) => void }) {
+export function ExtrasDoCorte({ c, mudar, titulo = 'Efeitos prontos e animações', vazio }:
+  { c: Corte; mudar: (fn: (c: Corte) => void) => void; titulo?: string; vazio?: string }) {
   const [abrir, setAbrir] = useState<{ aba?: Aba; editar?: ExtraCorte } | null>(null)
   const bib = useDados(apiEfeitos.biblioteca)
   const anims = useDados(apiEfeitos.animacoes)
@@ -45,11 +46,11 @@ export function ExtrasDoCorte({ c, mudar }: { c: Corte; mudar: (fn: (c: Corte) =
   return (
     <div className="mt-3 border-t border-linha pt-3">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[13px] font-medium text-texto2">Efeitos prontos e animações</span>
+        <span className="text-[13px] font-medium text-texto2">{titulo}</span>
         <Botao tam="sm" variante="fantasma" icone={Plus} className="text-primario-claro hover:text-primario-claro" onClick={() => setAbrir({})}>Adicionar</Botao>
       </div>
       {extras.length === 0 ? (
-        <p className="mt-1 text-[12px] leading-[18px] text-texto3">Nenhum. Som de efeito, overlay, transição, elemento, “R$ subindo”, seta, círculo, “curte e segue”, sininho ou moldura REC.</p>
+        <p className="mt-1 text-[12px] leading-[18px] text-texto3">{vazio ?? 'Nenhum. Som de efeito, overlay, transição, elemento, “R$ subindo”, seta, círculo, “curte e segue”, sininho ou moldura REC.'}</p>
       ) : (
         <ul className="mt-1.5 space-y-1.5">
           {extras.map((x) => (

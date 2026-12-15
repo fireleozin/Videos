@@ -63,7 +63,7 @@ function LinhaVisual({ c, loteId, ocupado, mexer }: { c: CandidatoVisual; loteId
               o.rel === 0 ? 'border-primario-borda' : 'border-linha hover:border-linha2')}>
             <Miniatura src={urlMiniatura(loteId, o.video, o.v_local) ?? undefined} className="h-full w-full" />
             <span className="num absolute inset-x-0 bottom-0 bg-black/60 text-center text-[11px] leading-4 text-white">
-              {o.rel === 0 ? 'hoje' : `${o.rel > 0 ? '+' : '−'}${Math.abs(o.rel)} s`}
+              {o.rel === 0 ? 'agora' : `${o.rel > 0 ? '+' : '−'}${Math.abs(o.rel)} s`}
             </span>
             <span className="absolute inset-0 bg-primario/0 transition-colors group-hover/q:bg-primario/15" />
           </button>
@@ -73,7 +73,15 @@ function LinhaVisual({ c, loteId, ocupado, mexer }: { c: CandidatoVisual; loteId
   )
 }
 
-export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMudarPlano: () => void }) {
+/** O volume vai em % para a pessoa (0% = o mais baixo permitido, 100% = cheio); o motor continua recebendo dB. */
+function volumePct(db: number, min: number, max: number) {
+  return Math.round(Math.min(100, Math.max(0, ((db - min) / (max - min || 1)) * 100)) / 5) * 5
+}
+function volumeDb(pct: number, min: number, max: number) {
+  return Math.round(min + (pct / 100) * (max - min))
+}
+
+export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: string; aoMudarPlano: () => void; aoEstado?: (e: EstadoNarracao | null) => void }) {
   const toast = useToast()
   const [est, setEst] = useState<EstadoNarracao | null>(null)
   const [erro, setErro] = useState(false)
@@ -87,6 +95,7 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
     apiNarracao.ver(loteId).then((r) => { if (vivo) setEst(r) }).catch(() => { if (vivo) setErro(true) })
     return () => { vivo = false }
   }, [loteId])
+  useEffect(() => { aoEstado?.(est && est.edicao !== false ? est : null) }, [est]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function mexer(m: MudancaNarracao) {
     setOcupado(true)
@@ -118,14 +127,14 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
   return (
     <Cartao className="mt-6 p-5">
       <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-[260px] flex-1">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold"><AudioLines className="h-4 w-4 text-primario-claro" />Áudio e tipo do vídeo</h3>
           <p className="mt-0.5 max-w-[72ch] text-[13px] leading-5 text-texto2">{TEXTO_TIPO[tipo]}</p>
         </div>
         <span className="flex items-center gap-2">
           {ocupado && <Loader2 className="h-4 w-4 animate-spin text-texto3" aria-label="Refazendo o plano" />}
           <label className="sr-only" htmlFor="tipo-video">Tipo do vídeo</label>
-          <Selecao id="tipo-video" className="w-[380px] max-w-full" value={tipo} disabled={ocupado} onChange={(ev) => void mexer({ tipo: ev.target.value as TipoVideo })}>
+          <Selecao id="tipo-video" className="w-[420px] max-w-full" value={tipo} disabled={ocupado} onChange={(ev) => void mexer({ tipo: ev.target.value as TipoVideo })}>
             {tiposPossiveis.map((t) => <option key={t} value={t}>{NOMES_TIPO[t]}{sug?.tipo === t ? ' (sugerido)' : ''}</option>)}
           </Selecao>
         </span>
@@ -150,9 +159,10 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
 
           <div className="grid grid-cols-1 gap-x-8 gap-y-1 lg:grid-cols-2">
             <div>
-              <Deslizante rotulo="Som original do vídeo (por baixo da narração)" sufixo=" dB" min={lim?.volume_min ?? -24} max={lim?.volume_max ?? 0} passo={1}
-                valor={volume ?? est.volume_original_db ?? -8} mudar={mudarVolume} />
-              <p className="text-[12px] leading-[18px] text-texto3">Nunca some: o mais baixo é {lim?.volume_min ?? -24} dB. Padrão −8 dB.</p>
+              <Deslizante rotulo="Volume do som original (por baixo da narração)" sufixo="%" min={0} max={100} passo={5}
+                valor={volumePct(volume ?? est.volume_original_db ?? -8, lim?.volume_min ?? -24, lim?.volume_max ?? 0)}
+                mudar={(p) => mudarVolume(volumeDb(p, lim?.volume_min ?? -24, lim?.volume_max ?? 0))} />
+              <p className="text-[12px] leading-[18px] text-texto3">Nunca some de todo: em 0% ainda dá para ouvir bem baixinho. Padrão {volumePct(-8, lim?.volume_min ?? -24, lim?.volume_max ?? 0)}%.</p>
             </div>
             <div className="divide-y divide-linha">
               <Interruptor compacto ligado={!!est.abafar} mudar={(v) => void mexer({ abafar: v })} rotulo="Abaixar mais o som do vídeo quando a narração fala"
@@ -167,8 +177,6 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
                 <Interruptor compacto ligado={est.abaixar_fala_antiga !== false} mudar={(v) => void mexer({ abaixar_fala_antiga: v })} rotulo="Calar a fala que já estava no vídeo"
                   descricao="Quando o vídeo já tem alguém falando (ex.: uma narração antiga), essa fala fica quase muda; o resto do som continua." />
               )}
-              <Interruptor compacto ligado={est.placas !== false} mudar={(v) => void mexer({ placas: v })} rotulo="Borrar placas de carro"
-                descricao="Sugerido em vlog e narração. O app procura as placas e borra sempre que aparecem; confira na prévia." />
               {tipo === 'hibrido' && (
                 <>
                   <Interruptor compacto ligado={!!est.esticar} mudar={(v) => void mexer({ esticar: v })} rotulo="Esticar o B-roll (até 25% mais lento)" descricao="Para a narração caber nos vãos sem fala." />
@@ -211,11 +219,11 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
               </div>
             ) : (
               <p className="rounded-xl border border-dashed border-linha px-3.5 py-3 text-[13px] text-texto2">
-                O vídeo não tem fala que apareça também na narração. A narração foi alinhada {tipo === 'montado' ? 'do começo' : 'pela posição'}; ponha uma âncora à mão se alguma cena estiver fora do lugar.
+                O vídeo não tem fala que apareça também na narração. A narração foi alinhada {tipo === 'montado' ? 'do começo' : 'pela posição'}; use “Encaixar à mão” se alguma cena estiver fora do lugar.
               </p>
             )}
             <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
-              <span className="text-texto2">Âncora à mão: a narração em</span>
+              <span className="text-texto2">Encaixar à mão: a narração em</span>
               <CampoTempo rotulo="Tempo na narração" valor={nova.n} max={est.duracao_narracao} mudar={(s) => setNova((x) => ({ ...x, n: s }))} />
               <span className="text-texto2">cai na cena de</span>
               <CampoTempo rotulo="Tempo no vídeo" valor={nova.v} max={est.duracao_video} mudar={(s) => setNova((x) => ({ ...x, v: s }))} />

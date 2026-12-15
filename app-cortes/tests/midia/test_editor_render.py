@@ -168,7 +168,8 @@ def test_placas_automaticas_e_ignoradas_no_render(base, tmp_path):
     ign = [{"video": "PL", "x": p["x"], "y": p["y"], "w": p["w"], "h": p["h"]}]
     _, _, _, trab2 = _render(base, {"trechos": trechos, "placas_auto": True, "placas_ignoradas": ign}, "placa_ign")
     assert "gblur=sigma=1.2" not in (trab2 / "filtro.txt").read_text(encoding="utf-8")
-    _, _, _, trab3 = _render(base, {"trechos": trechos}, "placa_desligada")          # padrão: desligado
+    # desligado no corte (o padrão é do canal: ligado no Danilo, desligado nos outros)
+    _, _, _, trab3 = _render(base, {"trechos": trechos, "placas_auto": False}, "placa_desligada")
     assert "gblur=sigma=1.2" not in (trab3 / "filtro.txt").read_text(encoding="utf-8")
 
 

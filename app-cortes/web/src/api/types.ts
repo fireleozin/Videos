@@ -314,6 +314,8 @@ export type Avaliador = 'claude' | 'heuristica'
 export type Enquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
 
 export interface OpcoesLote {
+  /** placas de carro desfocadas desde o 1º quadro (todos os modos; o padrão é do canal) */
+  desfocar_placas?: boolean
   quantidade?: number
   duracao_alvo_s?: number
   qualidade?: Qualidade

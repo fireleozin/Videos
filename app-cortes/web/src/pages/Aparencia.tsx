@@ -356,20 +356,20 @@ export default function AparenciaPagina() {
                   desativado={identidadeProvisoria}
                   rotulo="Mostrar a identidade do canal no vídeo"
                   descricao={identidadeProvisoria ? 'Fica desligada até o nome e o @ serem definidos.' : 'Foto, nome e @ no canto de baixo.'} />
-                <div className="flex items-center gap-5 rounded-xl border border-linha p-4">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-linha p-4">
                   <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border-2 border-linha2 bg-primario">
                     {a.identidade.avatar_url ? <img src={a.identidade.avatar_url} alt="Foto do canal" className="h-full w-full object-cover" />
                       : <span aria-hidden className="flex h-full w-full items-center justify-center text-[24px] font-bold text-primario-texto">{(nomeCanal || 'S').slice(0, 1)}</span>}
                     {enviandoAvatar && <span className="absolute inset-0 flex items-center justify-center bg-black/60"><Loader2 className="h-5 w-5 animate-spin" /></span>}
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-[15px] font-semibold">{nomeCanal || 'Sem nome'}</div>
+                  <div className="min-w-[150px] flex-1">
+                    <div className="truncate text-[15px] font-semibold" title={nomeCanal}>{nomeCanal || 'Sem nome'}</div>
                     <div className="truncate text-[13px] text-texto2">{arrobaCanal || 'sem @'}</div>
-                    <Link to="/configuracoes?aba=canal#canal" className="-ml-2 mt-0.5 inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel2 hover:underline">
+                    <Link to="/configuracoes?aba=canal#canal" className="-ml-2 mt-0.5 inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel2 hover:underline">
                       <Pencil className="h-3.5 w-3.5" />Editar nome e @
                     </Link>
                   </div>
-                  <div className="shrink-0 text-right">
+                  <div className="shrink-0">
                     <Botao icone={ImagePlus} onClick={() => inputAvatar.current?.click()} carregando={enviandoAvatar}>Trocar foto</Botao>
                     <p className="mt-1.5 text-[12px] text-texto3">PNG ou JPG quadrado, 400 × 400 ou mais.</p>
                     <input ref={inputAvatar} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) avatar(f); e.target.value = '' }} />

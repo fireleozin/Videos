@@ -145,6 +145,9 @@ export function enviarArquivo(
 }
 
 // ------------------------------------------------------------------ rotas
+/** GET /api/canais/{canal}/opcoes */
+export interface OpcoesCanal { bipe_palavrao: boolean; desfocar_placas: boolean; atraso_narracao_s: number; giria_transcricao?: boolean }
+
 export const api = {
   sistema: () => pedir<Sistema>('GET', '/api/sistema'),
   atividade: () => pedir<Atividade>('GET', '/api/atividade'),
@@ -162,6 +165,9 @@ export const api = {
   estilos: () => pedir<EstiloPronto[]>('GET', '/api/aparencia/estilos'),
   /** Estilos de legenda e de gancho que o motor conhece agora (a tela monta a escolha a partir daqui). */
   opcoesAparencia: () => pedir<OpcoesAparencia>('GET', '/api/aparencia/opcoes'),
+  /** Opções que valem por canal (bipe no palavrão, placas desfocadas, atraso da narração…). */
+  opcoesCanal: (canal: string) => pedir<{ opcoes: OpcoesCanal; padroes: OpcoesCanal }>('GET', `/api/canais/${encodeURIComponent(canal)}/opcoes`),
+  salvarOpcoesCanal: (canal: string, d: Partial<OpcoesCanal>) => pedir<{ opcoes: OpcoesCanal; padroes: OpcoesCanal }>('PUT', `/api/canais/${encodeURIComponent(canal)}/opcoes`, d),
   /** Série do canal (selo "DIA N · META") e faturamento do dia. */
   serie: (canal: string) => pedir<SeloSerie>('GET', `/api/canais/${encodeURIComponent(canal)}/serie`),
   salvarSerie: (canal: string, d: Partial<SeloSerie>) => pedir<SeloSerie>('PUT', `/api/canais/${encodeURIComponent(canal)}/serie`, d),

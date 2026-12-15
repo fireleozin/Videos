@@ -457,6 +457,11 @@ Campos novos do corte (gravados pela tela no `PUT /api/lotes/{id}/plano`, como o
     vídeo com transparência). Arquivo que não existe/não abre: o efeito fica de fora (aviso no log), o vídeo sai.
   Ordem: desfoques (na origem) → enquadramento → congelar/zoom/tremor/transição/pronto (por baixo da legenda) → legenda →
   [vídeo montado] sons prontos e velocidade/replay (só estes dois mudam a duração; o arquivo é refeito uma vez).
+  Com velocidade/replay, a música de fundo entra DEPOIS deles (nem lenta nem repetida; o abafamento segue as falas no
+  tempo novo) e o "Cortar no ritmo" fica desligado naquele corte (aviso no relatório; `efeitos_usados.ritmo: false`).
+  `inicios_trechos` e os tempos de `efeitos_usados` (edicoes, popups, transicoes, sfx, planos, emojis, ênfases, meme)
+  ficam no tempo do vídeo final. Os avisos do editor (efeito não baixado, "R$ subindo" sem valor, música/velocidade que
+  não entraram) vão para `relatorio_render.avisos`.
   `efeitos_usados.edicoes: [{id, tipo, t, dur?, estilo?, som?}]` (tempo do vídeo final) diz o que entrou.
 - `Corte.desfoques: [{id, video, x, y, w, h, inicio?, fim?, motivo: tela_app|placa|rosto|outro, ligado?}]` — retângulo
   (fração do quadro de origem, já girado) borrado antes do enquadramento (fica preso à cena). Sem `inicio`/`fim` = o
@@ -482,8 +487,11 @@ Rotas:
   `cfg["vistas_gopro"]`: plano sem rosto de vídeo deitado num corte vertical (modo pedido ≠ "cinema") usa o recorte
   9:16 da vista cujo quadro de referência mais se parece com o meio do plano (correlação de uma miniatura 64x36 em
   cinza ≥ 0,45); senão, o cinema de sempre.
-- `POST /api/lotes/{id}/placas/{item}` → `{placas: [{video, inicio, fim, t, x, y, w, h, nota, n}], segundos_lidos}`
-  (até 240 s do corte; detector OpenCV: black-hat + gradiente, proporção 2:1–6:1, fundo claro e 5–9 "letras").
+- `POST /api/lotes/{id}/placas/{item}` → 202 `{estado: "procurando", progresso, placas: [], segundos_lidos, detector,
+  erro}`: começa a procura em segundo plano (até 240 s do corte; detector melhor se baixado, senão OpenCV). Clicar de
+  novo no mesmo corte devolve a mesma procura; outra procura rodando = 409; lote gerando vídeos/prévias = 409.
+  `GET` na mesma rota acompanha: `estado: "procurando"|"pronto"|"erro"|null`, `placas: [{video, inicio, fim, t, x, y,
+  w, h, nota, n}]`.
 - `POST /api/lotes/{id}/meus_trechos {trechos: [{video, inicio, fim}], titulo_gancho?, tirar_pausas?, previa?: true}`
   → `{id, duracao_estimada, avisos, horario}`. Até 20 trechos de até 5 vídeos do lote. Corte novo `C{n}` aprovado, no
   1º horário livre, `manual: true`, `sugerido_por: "manual"`, `sugestao_original` com os trechos; passa pelo

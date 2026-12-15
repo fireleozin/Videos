@@ -224,8 +224,9 @@ export function VideosPorCamera({ videos, atual, escolher }: { videos: VideoLote
 }
 
 // ------------------------------------------------------------------ pedido para este vídeo
-export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer }:
-  { loteId: string; pedido?: string; aviso?: string | null; comIA: boolean; aoRefazer: () => void }) {
+export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer, modo = 'cortes' }:
+  { loteId: string; pedido?: string; aviso?: string | null; comIA: boolean; aoRefazer: () => void; modo?: 'cortes' | 'edicao' }) {
+  const edicao = modo === 'edicao'
   const toast = useToast()
   const [aberto, setAberto] = useState(false)
   const [texto, setTexto] = useState(pedido ?? '')
@@ -236,7 +237,7 @@ export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer }:
     setIndo(true)
     try {
       await apiDia.refazerPedido(loteId, texto)
-      toast.ok('Refazendo a escolha com o pedido novo (a transcrição é aproveitada).')
+      toast.ok(edicao ? 'Refazendo a montagem com o pedido novo (a transcrição é aproveitada).' : 'Refazendo a escolha com o pedido novo (a transcrição é aproveitada).')
       setAberto(false)
       aoRefazer()
     } catch (e) { toast.erro(e) } finally { setIndo(false) }
@@ -248,17 +249,19 @@ export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer }:
           <MessageSquareText className="h-4 w-4 shrink-0 text-texto2" aria-hidden />
           <span className="min-w-0 flex-1 text-texto2">{pedido ? <>Pedido para este vídeo: <span className="text-texto">“{pedido}”</span></> : 'Sem pedido especial para este lote.'}</span>
           <Botao tam="sm" icone={RotateCcw} disabled={!comIA} onClick={() => setAberto(true)}
-            title={comIA ? 'Refaz só a escolha dos momentos, aproveitando a transcrição' : 'Disponível com o Claude ligado (Configurações › Inteligência)'}>Refazer com outro pedido</Botao>
+            title={comIA ? (edicao ? 'Refaz só a montagem, aproveitando a transcrição' : 'Refaz só a escolha dos momentos, aproveitando a transcrição') : 'Disponível com o Claude ligado (Configurações › Inteligência)'}>Refazer com outro pedido</Botao>
         </div>
       )}
       {aviso && <Aviso tipo="alerta" titulo="O Claude avisou">{aviso}</Aviso>}
       <Modal aberto={aberto} fechar={() => setAberto(false)} titulo="Refazer com outro pedido" largura="max-w-lg">
         <label className="rotulo" htmlFor="pedido-novo">O que você quer neste vídeo?</label>
         <CampoPedido id="pedido-novo" valor={texto} mudar={setTexto} />
-        <p className="mt-2 text-[12px] leading-4 text-texto3">O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.</p>
+        <p className="mt-2 text-[12px] leading-4 text-texto3">{edicao
+          ? 'O app refaz só a montagem do vídeo (a transcrição é aproveitada, uns minutos). As cenas que você mexeu nesta revisão são trocadas pelas novas. As regras fixas continuam: privacidade e nada de encher linguiça.'
+          : 'O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.'}</p>
         <div className="mt-5 flex justify-end gap-2">
           <Botao variante="fantasma" onClick={() => setAberto(false)}>Cancelar</Botao>
-          <Botao variante="primario" icone={RotateCcw} carregando={indo} onClick={refazer}>Refazer a escolha</Botao>
+          <Botao variante="primario" icone={RotateCcw} carregando={indo} onClick={refazer}>{edicao ? 'Refazer a montagem' : 'Refazer a escolha'}</Botao>
         </div>
       </Modal>
     </div>

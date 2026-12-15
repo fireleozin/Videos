@@ -153,12 +153,14 @@ export function CartaoEstoque({ hoje, agora, aoMudar }: { hoje: string; agora: s
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Layers3 className="h-5 w-5 shrink-0 text-atencao" aria-hidden />
         <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
-          {e.sobras.length > 0 && <div><span className="font-medium text-texto">{plural(e.sobras.length, 'vídeo sobrou', 'vídeos sobraram')}</span> de horários que já passaram, sem postar.</div>}
+          {/* o número do cartão é o mesmo da lista da janela (sobras + os que saem dos horários com dois lotes) */}
+          {n > 0 && <div className="font-medium text-texto">{plural(n, 'vídeo para reagendar', 'vídeos para reagendar')}</div>}
+          {e.sobras.length > 0 && <div>{plural(e.sobras.length, 'sobrou', 'sobraram')} de horários que já passaram, sem postar.</div>}
           {e.conflitos.map((c) => (
-            <div key={c.dia + c.horario}><span className="font-medium text-texto">Dois lotes no mesmo horário:</span> {rotuloDia(c.dia) || c.dia} às <span className="num">{c.horario}</span> ({c.itens.length} vídeos).</div>
+            <div key={c.dia + c.horario}>Dois lotes no mesmo horário: {rotuloDia(c.dia) || c.dia} às <span className="num">{c.horario}</span> ({c.itens.length} vídeos).</div>
           ))}
         </div>
-        {n > 0 && <Botao tam="sm" variante="primario" icone={CalendarClock} onClick={() => setVer(true)} title="Agendar as sobras para o próximo dia livre (e separar os lotes que caíram no mesmo horário)">Agendar no próximo dia livre</Botao>}
+        {n > 0 && <Botao tam="sm" variante="primario" icone={CalendarClock} onClick={() => setVer(true)} title="Agendar as sobras para o próximo dia livre (e separar os lotes que caíram no mesmo horário)">Ver e reagendar ({n})</Botao>}
       </div>
       <Modal aberto={ver} fechar={() => setVer(false)} titulo="Agendar as sobras para o próximo dia livre" largura="max-w-lg">
         <p className="-mt-1 text-[13px] leading-5 text-texto2">Cada vídeo vai para o próximo horário vago (os mais fortes nos horários de pico). O dia do lote não muda.</p>
@@ -203,7 +205,7 @@ export function LembreteResultados() {
             <div className="-mt-1 flex items-center gap-3">
               <Miniatura src={aberto.miniatura_url} className="h-14 w-8 shrink-0 rounded-md" vertical />
               <div className="min-w-0 text-[13px]"><div className="line-clamp-2 font-medium text-texto">{aberto.titulo}</div>
-                <div className="text-texto3">Postado há {aberto.postado_ha_dias} dias · some as redes</div></div>
+                <div className="text-texto3">Postado há {aberto.postado_ha_dias} dias · soma de todas as redes</div></div>
             </div>
             <div className="mt-3">
               <ResultadoDoPost compacto lote={aberto.lote} item={aberto.item_id} resultado={null}

@@ -122,7 +122,7 @@ export default function MeusCortes() {
           <option value="recentes">Mais recentes</option>
           <option value="nota">Melhor qualidade</option>
         </Selecao>
-        {!selecionando && !!dados?.length && <Botao icone={CheckSquare} onClick={() => setSelecionando(true)} title="Marcar vários vídeos para copiar para uma pasta ou pen drive">Selecionar</Botao>}
+        {!selecionando && !!dados?.length && <Botao icone={CheckSquare} onClick={() => setSelecionando(true)} title="Marcar vários vídeos para copiar para uma pasta ou pen drive">Selecionar para exportar</Botao>}
       </div>
       {selecionando && (
         <div className="sticky top-0 z-20 -mx-1 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primario-borda bg-painel px-4 py-2.5 shadow-flutua">

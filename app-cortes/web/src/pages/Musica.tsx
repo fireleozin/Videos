@@ -7,6 +7,7 @@ import { Abas, Aviso, Barra, Botao, BotaoIcone, Cartao, ErroCarregar, Esqueleto,
 import { AvisoRiscoMusica, BotaoTocar, SeloRisco, alternarAudio, usePararAoSair, useTocando } from '../components/Musica'
 import { useToast } from '../components/Toast'
 import { useCanais } from '../lib/contexto'
+import { useTrilha } from '../components/Layout'
 import { useDados } from '../lib/hooks'
 import { cx } from '../lib/formato'
 
@@ -96,6 +97,7 @@ function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; p
 export default function Musica() {
   const toast = useToast()
   const confirmar = useConfirmar()
+  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Música' }])
   usePararAoSair()
   const [q, setQ] = useSearchParams()
   const canais = useCanais()
@@ -237,7 +239,7 @@ export default function Musica() {
                 </Cartao>
               )}
               {!resultados && !buscando && !erroBusca && (
-                <p className="text-[13px] leading-5 text-texto3">Aperte o play para ouvir 20 s antes de baixar. O app baixa só o áudio, confere o arquivo e mede a batida (BPM).</p>
+                <p className="text-[13px] leading-5 text-texto3">Aperte o play para ouvir 20 s antes de baixar. O app baixa só o áudio, confere o arquivo e mede o ritmo (batidas por minuto).</p>
               )}
             </div>
           )}
@@ -286,7 +288,6 @@ export default function Musica() {
           <Cartao className="p-4">
             <h2 className="text-[15px] font-semibold text-texto">Só o áudio de um vídeo</h2>
             <p className="mt-1 text-[13px] leading-5 text-texto2">Para tirar o MP3 de um corte pronto, abra o lote e use o botão <b className="font-medium text-texto">Áudio MP3</b> no vídeo pronto. O arquivo vai para a pasta <span className="whitespace-nowrap">dados\musicas\audios</span> do app.</p>
-            <p className="mt-2 text-[12px] leading-[18px] text-texto3">Separar a voz do rádio do carro (Demucs) fica para uma versão futura: ocupa uns 2 GB e leva vários minutos por vídeo neste PC.</p>
           </Cartao>
         </aside>
       </div>

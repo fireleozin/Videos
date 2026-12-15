@@ -269,7 +269,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
             <Pista nome="Trechos">
               <div className="absolute inset-0 cursor-pointer" onClick={clicarFundo}>
                 {bs.map((b) => (
-                  <span key={b.k} className={cx('absolute inset-y-1 flex items-center overflow-hidden rounded-[5px] px-1.5 text-[11px] font-semibold', b.k % 2 ? 'bg-tl-corte/70' : 'bg-tl-corte')}
+                  <span key={b.k} className={cx('absolute inset-y-1 flex items-center overflow-hidden rounded-[5px] pr-1.5 text-[11px] font-semibold', b.k ? 'pl-4' : 'pl-1.5', b.k % 2 ? 'bg-tl-corte/70' : 'bg-tl-corte')}
                     style={{ left: px(b.t0) + 1, width: Math.max(px(b.dur) - 2, 2) }} title={`Trecho ${b.k + 1}: ${mmss(b.inicio)}–${mmss(b.fim)} do vídeo ${videos.findIndex((v) => v.id === b.video) + 1}`}>
                     <span className="truncate text-tl-corte-texto">{b.k + 1}</span>
                   </span>
@@ -281,9 +281,12 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                 return (
                   <button key={`em${b.k}`} type="button" onClick={(e) => { e.stopPropagation(); if (tem) setSel(tem.id); else { ir(b.t0); const n = novaEdicao(c, 'transicao', b.t0 + 0.01); if (n) { mudar((x) => { x.edicoes = [...(x.edicoes ?? []), { ...n, trecho: b.k, video: b.video, inicio: b.inicio, fim: b.inicio }] }); setSel(n.id) } } }}
                     title={tem ? `Transição: ${textoEfeito(tem.e)}` : 'Pôr uma transição nesta emenda'} aria-label={tem ? `Transição antes do trecho ${b.k + 1}` : `Pôr transição antes do trecho ${b.k + 1}`}
-                    className={cx('absolute top-1/2 z-10 flex h-4 w-4 -translate-x-1/2 -translate-y-1/2 rotate-45 items-center justify-center rounded-[3px] border',
-                      tem ? 'border-white bg-white' : 'border-texto2 bg-painel hover:border-white', sel === tem?.id && 'ring-2 ring-primario')}
-                    style={{ left: px(b.t0) }} />
+                    className="group/em absolute top-1/2 z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-foco"
+                    style={{ left: px(b.t0) }}>
+                    {/* alvo de 24 px; o losango é só o desenho */}
+                    <span aria-hidden className={cx('h-3 w-3 rotate-45 rounded-[2px] border',
+                      tem ? 'border-white bg-white' : 'border-texto2 bg-painel group-hover/em:border-white', sel === tem?.id && 'ring-2 ring-primario')} />
+                  </button>
                 )
               })}
             </Pista>
@@ -293,7 +296,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                   style={{ left: px(f.ini), width: Math.max(px(f.fim - f.ini), 2) }} />)}
               </div>
             </Pista>
-            <Pista nome="Extras" altura={22}>
+            <Pista nome="Enfeites" altura={22}>
               <div className="absolute inset-0 cursor-pointer" onClick={clicarFundo}>
                 {musica && <span className="absolute inset-x-0 bottom-0.5 h-1 rounded-full bg-[#5aa9ff]/50" title={`Música: ${musica}`} />}
                 {extras.map((x, i) => <span key={i} className="absolute top-1 h-3 w-1.5 -translate-x-1/2 rounded-sm" style={{ left: px(x.t), background: x.cor }} title={x.rotulo} />)}

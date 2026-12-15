@@ -160,9 +160,10 @@ def test_pacote_do_canal_ida_e_volta(cliente, app_isolado):
     res = cliente.post("/api/canais/pacote/conferir", files={"arquivo": ("p.zip", conteudo, "application/zip")}).json()
     assert res["canal"] == "danilo" and res["existe"] and res["dias_diferentes"] == ["2026-12-10"]
     res = cliente.post("/api/canais/pacote/importar", files={"arquivo": ("p.zip", conteudo, "application/zip")}).json()
-    assert res["regras"] and res["dias_atualizados"] == 1
+    # 1.4.1 (15/12): no mesmo dia vale o valor anotado por ÚLTIMO (o 250 deste PC é mais novo que o 300 do pacote)
+    assert res["regras"] and res["dias_atualizados"] == 0
     s = cliente.get("/api/canais/danilo/serie").json()
-    assert s["dias"] == {"2026-12-10": 300, "2026-12-11": 100} and s["acumulado"] == 1400
+    assert s["dias"] == {"2026-12-10": 250, "2026-12-11": 100} and s["acumulado"] == 1350
     assert "Regras do Danilo" in cliente.get("/api/regras").json()["texto"]
     assert cliente.post("/api/canais/pacote/importar", files={"arquivo": ("p.zip", b"xx", "application/zip")}).status_code == 400
 

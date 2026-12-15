@@ -8,7 +8,7 @@ import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/type
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
+import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useInstalarAtualizacao } from '../components/Atualizacao'
@@ -699,7 +699,14 @@ export default function Configuracoes() {
                       <li>Em “Billing”, coloque créditos.</li>
                       <li>Em “API Keys”, clique em “Create Key”, copie e cole aqui.</li>
                     </ol>
-                    <p className="mt-2">Cobrado à parte da assinatura: cerca de US$ 0,50 a 1,00 por lote.</p>
+                    <p className="mt-2">{(() => {
+                      // mesma conta dos cartões de modelo abaixo (não um número fixo)
+                      const ms = custo?.modelos ?? []
+                      if (!ms.length) return 'Cobrado à parte da assinatura, pelo uso. O custo de cada modelo aparece abaixo.'
+                      const us = (v: number) => `US$ ${v.toFixed(2).replace('.', ',')}`
+                      const baixo = Math.min(...ms.map((m) => m.usd)), alto = Math.max(...ms.map((m) => m.usd))
+                      return `Cobrado à parte da assinatura, pelo uso: um dia de ~${custo!.minutos} min de gravação sai de ${us(baixo)} a ${us(alto)}, conforme o modelo escolhido abaixo.`
+                    })()}</p>
                   </Aviso>
                 </div>
               )}
@@ -744,8 +751,8 @@ export default function Configuracoes() {
               </div>
               <div className="mt-4 divide-y divide-linha border-t border-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
-                <Interruptor ligado={!!c.desfocar_placas} mudar={(v) => set('desfocar_placas', v)} rotulo="Borrar placas de carro por padrão"
-                  descricao="Nos cortes (vlog e narração já vêm com as placas borradas). Cada corte pode mudar em Editar › Desfoque." />
+                <Interruptor ligado={!!c.desfocar_placas} mudar={(v) => set('desfocar_placas', v)} rotulo="Desfocar placas de carro por padrão"
+                  descricao="Nos cortes (vlog e narração já vêm com as placas desfocadas). Cada corte pode mudar em Editar › Desfoque." />
                 <DetectorPlacas />
               </div>
               <details className="mt-3 rounded-xl border border-linha px-4 py-1.5">
@@ -873,8 +880,14 @@ export default function Configuracoes() {
                       placeholder="D:\CortesApp\musicas" spellCheck={false} />
                     <p className="mt-1.5 text-[12px] text-texto3">Uma música por vídeo, escolhida da pasta.</p>
                   </div>
-                  <Numero rotulo="Música abaixo da voz" valor={c.musica_lu_abaixo_voz ?? 18} mudar={(v) => set('musica_lu_abaixo_voz', v)} min={6} max={36} sufixo="dB"
-                    ajuda="Quanto maior, mais baixa a música." />
+                  <div>
+                    <span className="rotulo" id="mus-volume">Volume da música quando ele fala</span>
+                    {/* o motor guarda em "quanto abaixo da voz"; aqui vira 3 escolhas sem número técnico */}
+                    <div role="group" aria-labelledby="mus-volume"><Segmentado tam="sm" valor={String((c.musica_lu_abaixo_voz ?? 18) >= 22 ? 24 : (c.musica_lu_abaixo_voz ?? 18) <= 14 ? 12 : 18)}
+                      mudar={(v) => set('musica_lu_abaixo_voz', Number(v))}
+                      opcoes={[{ valor: '24', rotulo: 'Bem baixa' }, { valor: '18', rotulo: 'Baixa' }, { valor: '12', rotulo: 'Mais alta' }]} /></div>
+                    <p className="mt-1.5 text-[12px] text-texto3">A voz sempre fica por cima. Padrão: Baixa.</p>
+                  </div>
                   <p className="col-span-3 text-[12px] leading-[18px] text-texto3">Use só músicas que você tem direito de usar (ex.: a Biblioteca de Áudio do YouTube vale só no YouTube).</p>
                 </div>
               )}

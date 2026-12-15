@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, Download as IconeDownload, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
-  History, Layers, Loader2, MonitorPlay, Plus, RotateCcw, ScanFace, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+  EyeOff, History, Layers, Loader2, MonitorPlay, Plus, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ErroApi, api } from '../api/client'
@@ -70,6 +70,8 @@ interface Rascunho {
   desfocar: boolean
   /** cena encenada / gente conhecida: não bipar nomes */
   encenada?: boolean
+  /** placas de carro desfocadas (null = o padrão do canal) */
+  placas?: boolean | null
   /** 1.4.1: "O que você quer neste vídeo?" (só com o Claude) */
   pedido?: string
   nome: string
@@ -130,7 +132,7 @@ const LAYOUTS: { id: Enquadramento; nome: string; texto: string; icone: LucideIc
   { id: 'auto', nome: 'Automático', texto: 'Segue os rostos e escolhe o melhor jeito em cada cena.', icone: Sparkles, recomendado: true },
   { id: 'rosto', nome: 'Rosto', texto: 'Recorte 9:16 acompanhando o rosto de quem fala.', icone: ScanFace },
   { id: 'duplo', nome: 'Dois rostos', texto: 'Motorista em cima, passageiro embaixo.', icone: Users },
-  { id: 'cinema', nome: 'Vertical com fundo desfocado', texto: 'Mostra a cena inteira, com o fundo borrado.', icone: MonitorPlay },
+  { id: 'cinema', nome: 'Vertical com fundo desfocado', texto: 'Mostra a cena inteira, com o fundo desfocado.', icone: MonitorPlay },
 ]
 
 function MiniLayout({ id }: { id: Enquadramento }) {
@@ -335,6 +337,16 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
   const [desfocar, setDesfocar] = useState(inicial?.desfocar ?? false)
   const [encenada, setEncenada] = useState(inicial?.encenada ?? false)
+  // placas: o padrão vem do canal (no do Danilo, sempre ligado); null = a pessoa não mexeu
+  const [placasEscolha, setPlacasEscolha] = useState<boolean | null>(inicial?.placas ?? null)
+  const [placasCanal, setPlacasCanal] = useState<boolean | null>(null)
+  useEffect(() => {
+    if (!canal) return
+    let vivo = true
+    api.opcoesCanal(canal).then((r) => vivo && setPlacasCanal(!!r.opcoes.desfocar_placas)).catch(() => vivo && setPlacasCanal(null))
+    return () => { vivo = false }
+  }, [canal])
+  const placas = placasEscolha ?? placasCanal ?? false
   const [pedido, setPedido] = useState(inicial?.pedido ?? '')
   // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
   const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
@@ -399,11 +411,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       : inicial?.cfgBase
     rascunho.current = {
       v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper,
-      refsEscolhidas, desfocar, encenada, pedido, nome, videos, outrasAbertas, cfgBase,
+      refsEscolhidas, desfocar, encenada, placas: placasEscolha, pedido, nome, videos, outrasAbertas, cfgBase,
     }
     const t = setTimeout(() => { if (!limpo.current) gravarRascunho(rascunho.current) }, 250)
     return () => clearTimeout(t)
-  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, pedido, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, placasEscolha, pedido, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (!limpo.current && rascunho.current) gravarRascunho(rascunho.current) }, [])
 
   async function comecarDoZero() {
@@ -668,6 +680,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           ...(acesso !== 'offline' && pedido.trim() ? { pedido: pedido.trim() } : {}),
           ...(usarLista ? { ordem_manual: true } : {}),
           ...(modo === 'edicao' ? opcoesDaEscolha(audioEd) : {}),
+          // placas valem em todos os modos (o padrão é do canal; no do Danilo, sempre ligado)
+          desfocar_placas: placas,
         },
       })
       // lote criado: o rascunho já cumpriu o papel
@@ -714,7 +728,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       {/* passos */}
       <ol className="mb-6 grid grid-cols-[repeat(3,minmax(0,1fr))_minmax(0,.8fr)] gap-2" aria-label="Passos">
         {PASSOS.map((p, i) => {
-          const feito = i < passo
+          const pendente = i === 1 && !!faltaAudio
+          const feito = i < passo && !pendente
           const atual = i === passo
           return (
             <li key={p.titulo} aria-current={atual ? 'step' : undefined}>
@@ -722,8 +737,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 className={cx('flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors disabled:cursor-default',
                   atual ? 'border-primario-borda/60 bg-primario-fundo' : 'border-linha bg-painel hover:enabled:border-linha2')}>
                 <span className={cx('num flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[13px] font-semibold',
-                  feito ? 'bg-primario text-primario-texto' : atual ? 'border-2 border-primario-borda text-primario-claro' : 'border border-linha2 text-texto3')}>
-                  {feito ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
+                  feito ? 'bg-primario text-primario-texto' : pendente && i < passo ? 'border-2 border-atencao text-atencao' : atual ? 'border-2 border-primario-borda text-primario-claro' : 'border border-linha2 text-texto3')}>
+                  {feito ? <Check className="h-4 w-4" strokeWidth={3} /> : pendente && i < passo ? <AlertTriangle className="h-3.5 w-3.5" aria-label="Falta algo" /> : i + 1}
                 </span>
                 <span className="min-w-0">
                   <span className={cx('block text-[14px] font-medium', atual || feito ? 'text-texto' : 'text-texto2')}>{p.titulo}</span>
@@ -1030,13 +1045,25 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 )}
               </Bloco>
 
-              <Bloco titulo="Privacidade e nome">
+              <Bloco titulo="Privacidade">
                 <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
-                  descricao="Borra todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois." />
+                  descricao="Desfoca todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois." />
+                <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
+                  rotulo={<>Desfocar placas de carro{placasCanal && placasEscolha == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
+                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />
                 <Interruptor ligado={encenada} mudar={setEncenada} rotulo="Cena encenada / gente conhecida: não bipar nomes"
-                  descricao="Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone, CPF e placa continuam sempre com bipe." />
-                <div className="mt-3">
-                  <label className="rotulo" htmlFor="nome">Nome do lote (opcional)</label>
+                  descricao="Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe." />
+                <ul className="mt-2 space-y-1.5 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5 text-[13px] leading-5 text-texto2">
+                  <li className="flex gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
+                    <span>Passageiro de verdade (que não é conhecido) só aparece com o rosto à vista se ele autorizou. Na revisão, o app avisa os cortes que pedem autorização.</span></li>
+                  <li className="flex gap-2"><EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
+                    <span>Precisa desfocar outra coisa (um documento, uma tela)? Na revisão, abra o corte em <span className="font-medium text-texto">Editar › Desfoque</span> e arraste no quadro.</span></li>
+                </ul>
+              </Bloco>
+
+              <Bloco titulo="Nome do lote">
+                <div>
+                  <label className="rotulo" htmlFor="nome">Nome (opcional)</label>
                   <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
                 </div>
               </Bloco>
@@ -1047,9 +1074,12 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           <div className="mt-2 flex items-center justify-between border-t border-linha pt-5">
             {passo > 0 ? <Botao variante="fantasma" icone={ArrowLeft} onClick={() => setPasso(passo - 1)}>Voltar</Botao> : <span />}
             {passo < 2 ? (
-              <Botao variante="primario" disabled={prontas.length === 0 || subindo || nadaMarcado} onClick={() => setPasso(passo + 1)}>
-                {subindo ? 'Esperando o envio…' : 'Continuar'} <ArrowRight className="h-4 w-4" />
-              </Botao>
+              <span className="flex items-center gap-3">
+                {passo === 1 && faltaAudio && <span className="text-[13px] text-atencao">{faltaAudio.replace(/ \(passo Formato\)/, '')}</span>}
+                <Botao variante="primario" disabled={prontas.length === 0 || subindo || nadaMarcado || (passo === 1 && !!faltaAudio)} onClick={() => setPasso(passo + 1)}>
+                  {subindo ? 'Esperando o envio…' : 'Continuar'} <ArrowRight className="h-4 w-4" />
+                </Botao>
+              </span>
             ) : (
               <span className="flex items-center gap-3">
                 {motivoBloqueio && <span className="text-[13px] text-texto3">{motivoBloqueio}</span>}
@@ -1092,7 +1122,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
-                ['Desfoque', desfocar ? 'Ligado (passo 3)' : 'Desligado (passo 3)'],
+                ['Privacidade', desfocar && placas ? 'Passageiros e placas desfocados' : desfocar ? 'Passageiros desfocados' : placas ? 'Placas desfocadas' : 'Nada desfocado'],
                 ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (

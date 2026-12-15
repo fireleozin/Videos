@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Lock, Plus, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
@@ -13,7 +13,7 @@ import { useApp } from '../lib/contexto'
 import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { ComentarioFixar } from '../components/PosPostagem'
-import { BotaoCelular } from '../components/EnviarCelular'
+import { BotaoCelular, BotaoCelularDia } from '../components/EnviarCelular'
 import { GuiaAgendar } from '../components/Agendamento'
 
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
@@ -147,7 +147,8 @@ export default function Publicar() {
   const faltaQuantos = pendentes.filter((c) => !completo(c)).length
 
   return (
-    <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou.">
+    <Pagina larga titulo="Publicar" descricao="Copie os textos, abra cada rede, suba o vídeo e marque onde já postou."
+      acoes={(dados ?? []).some((c) => diaDe(c) === diaISO() && !c.descartado) ? <BotaoCelularDia data={diaISO()} /> : undefined}>
       {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar a fila de postagem" erro={erro} tentar={recarregar} />}
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
       {dados && !atual && (
@@ -311,10 +312,6 @@ export default function Publicar() {
               </Cartao>
 
               <GuiaAgendar />
-              <div className="flex items-center gap-3 rounded-card border border-dashed border-linha2 p-4 text-texto3">
-                <Lock className="h-5 w-5 shrink-0" />
-                <div className="text-[13px] leading-5"><span className="font-medium text-texto2">Envio direto (em breve)</span><br />Publicar no YouTube, TikTok e Instagram sem sair do app, no horário certo.</div>
-              </div>
             </div>
           </div>
         </div>

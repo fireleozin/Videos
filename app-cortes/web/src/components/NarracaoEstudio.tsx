@@ -6,7 +6,7 @@ import type { LucideIcon } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiNarracao, NOMES_TIPO, TEXTO_TIPO, TIPOS_NARRACAO } from '../api/narracao'
 import type { ArquivoNarracao, SugestaoTipo, TipoVideo } from '../api/narracao'
-import { Botao, Ficha, Interruptor, Segmentado } from './ui'
+import { Botao, Ficha, Segmentado } from './ui'
 import { useToast } from './Toast'
 import { cx, mmss } from '../lib/formato'
 
@@ -186,12 +186,7 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
         </p>
         <p className="mt-1 text-[12px] text-texto3">Dá para trocar o tipo depois, na revisão, sem o app ouvir tudo de novo.</p>
       </div>
-      {valor.tipo !== 'conversa' && (
-        <div className="mt-3 border-t border-linha pt-2">
-          <Interruptor ligado={valor.placas} mudar={(v) => mudar({ ...valor, placas: v })} rotulo="Borrar placas de carro (sugerido)"
-            descricao="Em vlog e narração a rua aparece muito: o app procura as placas e borra sempre que aparecem. Confira na prévia." />
-        </div>
-      )}
+      {/* placas: ficam em Privacidade (passo Análise), valem para todos os modos */}
     </div>
   )
 }

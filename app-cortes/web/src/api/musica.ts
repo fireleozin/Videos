@@ -96,7 +96,7 @@ export function esquecerBiblioteca() { cache = null }
 export function rotuloBpm(f: Pick<Faixa, 'bpm' | 'confianca' | 'estado'>): string {
   if (f.estado === 'analisando' || f.estado === 'baixando') return 'medindo a batida…'
   if (!f.bpm || (f.confianca ?? 0) < 0.3) return 'sem batida clara'
-  return `${Math.round(f.bpm)} BPM`
+  return `ritmo ${Math.round(f.bpm)} batidas/min`
 }
 export function mmssMusica(s: number | null | undefined): string {
   if (!s || s <= 0) return '—'

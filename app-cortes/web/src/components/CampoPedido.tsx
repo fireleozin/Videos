@@ -23,7 +23,7 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
           <span role={aviso.tipo === 'erro' ? 'alert' : 'status'} className={aviso.tipo === 'erro' ? 'text-atencao' : 'text-texto2'}>
             {aviso.texto}{aviso.tipo === 'erro' && <button type="button" className="ml-1 font-medium underline" onClick={() => setAviso(null)}>Ok</button>}
           </span>
-        ) : <span>{desativado ? motivoDesativado : 'Fale ou escreva. O app ouve no seu PC (sem internet) e põe o texto aqui para você conferir.'}</span>}
+        ) : <span>{desativado ? motivoDesativado : 'Escreva, ou clique no microfone para gravar e clique de novo para parar. O app ouve no seu PC (sem internet) e põe o texto aqui para você conferir.'}</span>}
         <span className="num shrink-0">{valor.length}/600</span>
       </div>
     </div>
@@ -41,7 +41,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
   const fluxo = useRef<MediaStream | null>(null)
   useEffect(() => {
     aoAviso?.(estado.fase === 'erro' ? { tipo: 'erro', texto: estado.msg }
-      : estado.fase === 'gravando' ? { tipo: 'info', texto: `Gravando… fale o pedido e toque no quadrado para parar (até ${MAX_S} s).` }
+      : estado.fase === 'gravando' ? { tipo: 'info', texto: `Gravando… fale o pedido e clique de novo para parar (até ${MAX_S} s).` }
       : estado.fase === 'ouvindo' ? { tipo: 'info', texto: 'Ouvindo a gravação no seu PC…' } : null)
   }, [estado.fase]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -90,7 +90,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       r.onstop = () => {
         soltarMicrofone()
         const blob = new Blob(partes.current, { type: r.mimeType || 'audio/webm' })
-        if (blob.size < 800) setEstado({ fase: 'erro', msg: 'A gravação ficou curta demais. Segure e fale de novo.' })
+        if (blob.size < 800) setEstado({ fase: 'erro', msg: 'A gravação ficou curta demais. Clique para gravar, fale e clique de novo para parar.' })
         else void enviar(blob)
       }
       rec.current = r
@@ -121,7 +121,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       ) : (
         <button type="button" onClick={gravar} disabled={desativado || estado.fase === 'ouvindo'}
           aria-label={estado.fase === 'ouvindo' ? 'Ouvindo a gravação…' : 'Falar o pedido (microfone)'}
-          title={estado.fase === 'ouvindo' ? 'Transcrevendo no seu PC…' : `Falar o pedido (até ${MAX_S} s)`}
+          title={estado.fase === 'ouvindo' ? 'Transcrevendo no seu PC…' : `Clique para gravar e clique de novo para parar (até ${MAX_S} s)`}
           className={cx('inline-flex h-9 w-9 items-center justify-center rounded-[10px] border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
             'border-linha2 bg-painel2 text-texto2 hover:border-texto3 hover:text-texto')}>
           {estado.fase === 'ouvindo' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}

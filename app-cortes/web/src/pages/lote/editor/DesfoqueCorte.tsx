@@ -147,7 +147,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
           <div className="mt-2 flex flex-wrap gap-2 pl-[22px]">
             <Botao tam="sm" icone={Check} onClick={() => mudar((x) => { x.passageiro_autorizou = true })}>Autorizou (ou é encenada)</Botao>
             {!c.desfocar && <Botao tam="sm" variante="fantasma" onClick={() => mudar((x) => { x.desfocar = true })}
-              title="Borra os rostos de quem não é o Danilo no vídeo final (a prévia sai sem esse desfoque)">Desfocar os passageiros</Botao>}
+              title="Desfoca os rostos de quem não é o Danilo no vídeo final (a prévia sai sem esse desfoque)">Desfocar os passageiros</Botao>}
           </div>
         </div>
       )}
@@ -155,13 +155,13 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
       {/* quadro para desenhar */}
       <div>
         <div className="mb-1.5 flex items-baseline justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><SquareDashedMousePointer className="h-4 w-4 text-primario-claro" aria-hidden />Arraste no quadro para borrar uma área</span>
+          <span className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><SquareDashedMousePointer className="h-4 w-4 text-primario-claro" aria-hidden />Arraste no quadro para desfocar uma área</span>
           <span className="num text-[12px] text-texto3">{o ? `${mmss(tempo)} do corte` : ''}</span>
         </div>
         <div ref={quadro} className={cx('relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl border border-linha bg-black',
           vertical ? 'mx-auto aspect-[9/16] h-[320px]' : 'aspect-video w-full')}
           onPointerDown={baixar} onPointerMove={mover} onPointerUp={soltar} onPointerCancel={soltar}
-          role="application" aria-label="Quadro do vídeo: arraste para marcar a área que vai ficar borrada">
+          role="application" aria-label="Quadro do vídeo: arraste para marcar a área que vai ficar desfocada">
           {o && <img src={urlQuadro(loteId, o.video, tQuadro)} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover" />}
           {visiveis.map((a) => {
             const k = mov?.id === a.id ? mov.caixa : a
@@ -188,7 +188,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
 
       {/* áreas */}
       {!!areas.length && (
-        <ul className="space-y-1.5" aria-label="Áreas borradas">
+        <ul className="space-y-1.5" aria-label="Áreas desfocadas">
           {areas.map((a, i) => {
             const tr = trechoDe(a)
             const ondeTc = paraCorte(bs, a.video, a.inicio ?? bs.find((b) => b.video === a.video)?.inicio ?? 0)
@@ -224,8 +224,8 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
       {/* placas automáticas */}
       <div className="rounded-xl border border-linha bg-painel2/40 p-3">
         <Interruptor compacto ligado={!!c.placas_auto} mudar={(v) => mudar((x) => { x.placas_auto = v })}
-          rotulo="Borrar placas de carro sozinho"
-          descricao="Desligado por padrão. O app procura placas e borra; nunca é perfeito, então confira as caixas abaixo e na prévia." />
+          rotulo="Desfocar placas de carro sozinho"
+          descricao="Desligado por padrão. O app procura placas e desfoca; nunca é perfeito, então confira as caixas abaixo e na prévia." />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
           {progresso !== null && <span className="num text-[12px] text-texto2">Procurando… {Math.round(progresso * 100)}%</span>}
@@ -252,12 +252,12 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
                   <span className="min-w-0 flex-1 text-[12px] leading-4 text-texto2">
                     <Car className="mr-1 inline h-3.5 w-3.5 text-texto3" aria-hidden />
                     <span className="num">{tc !== null ? mmss(tc) : mmss(p.t)}</span> · {p.nota >= 0.7 ? 'bem provável' : 'pode ser placa'}
-                    <span className="block text-texto3">{ign ? 'Você disse que não é placa' : cob ? 'Vai ser borrada' : c.placas_auto ? 'Vai ser borrada (automático)' : 'Ainda não borrada'}</span>
+                    <span className="block text-texto3">{ign ? 'Você disse que não é placa' : cob ? 'Vai ser desfocada' : c.placas_auto ? 'Vai ser desfocada (automático)' : 'Ainda não desfocada'}</span>
                   </span>
                   {tc !== null && <Botao tam="sm" variante="fantasma" onClick={() => ir(tc)}>Ver</Botao>}
                   {!ign && !cob && <Botao tam="sm" onClick={() => mudar((x) => {
                     x.desfoques = [...(x.desfoques ?? []), { id: novoId(x.desfoques, 'd'), video: p.video, x: p.x, y: p.y, w: p.w, h: p.h, inicio: p.inicio, fim: p.fim, motivo: 'placa' }]
-                  })}>Borrar</Botao>}
+                  })}>Desfocar</Botao>}
                   {!ign && <Botao tam="sm" variante="fantasma" icone={X} onClick={() => mudar((x) => {
                     x.placas_ignoradas = [...(x.placas_ignoradas ?? []), { video: p.video, x: p.x, y: p.y, w: p.w, h: p.h, t: p.t }]
                     x.desfoques = (x.desfoques ?? []).filter((d) => !(d.video === p.video && d.motivo === 'placa' && Math.abs(d.x - p.x) < 0.03 && Math.abs(d.y - p.y) < 0.03))

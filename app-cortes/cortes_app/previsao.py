@@ -137,13 +137,14 @@ def estimar(minutos: float, modo: str = "cortes", placas: bool = False) -> dict:
             render += s
         else:
             analise += s
+    aprendido = bool(etapas)
     if placas and not _placas_aprendidas(hist):
         s = placas_s_por_min() * max(minutos, 0.1)
         etapas.append({"etapa": "placas", "segundos": int(round(s)), "n": 0})
         render += s
     return {"etapas": etapas, "analise_s": int(analise) if etapas else None,
             "render_s": int(render) if any(x["etapa"] in RENDER + ["placas"] for x in etapas) else None,
-            "aprendido": bool(etapas), "execucoes": len(hist), "minutos": minutos}
+            "aprendido": aprendido, "execucoes": len(hist), "minutos": minutos}
 
 
 def eta(lote: str, st: dict, ritmo_s: int | None) -> int | None:

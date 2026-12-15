@@ -479,17 +479,19 @@ def _avisar_espera(progresso) -> None:
             pass
 
 
-def _pegar_trava(arq_trava: Path, caminho: str, cfg: dict, progresso=None):
-    """Devolve ("cache", transcrição) se outro terminou enquanto esperava, ou ("trava", _TravaArquivo)."""
+def _pegar_trava(arq_trava: Path, caminho: str, cfg: dict, progresso=None, ler=None):
+    """Devolve ("cache", transcrição) se outro terminou enquanto esperava, ou ("trava", _TravaArquivo).
+    ler(): como procurar a transcrição pronta (padrão: em_cache; a com gíria só aceita a própria chave)."""
     suspeita: dict = {}
     avisou = False
+    ler = ler or (lambda: em_cache(caminho, cfg))
     while True:
-        d = em_cache(caminho, cfg)
+        d = ler()
         if d is not None:
             return "cache", d
         t = _TravaArquivo(arq_trava)
         if t.tentar():
-            d = em_cache(caminho, cfg)   # pode ter terminado entre a leitura e a trava
+            d = ler()                    # pode ter terminado entre a leitura e a trava
             if d is not None:
                 t.soltar()
                 return "cache", d
@@ -692,7 +694,12 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
     arq_cache = config.CACHE / f"{chave}.json"
     config.CACHE.mkdir(parents=True, exist_ok=True)
     with _trava_local(chave):                          # threads do mesmo processo: esperam sem ficar consultando
-        tipo, valor = _pegar_trava(config.CACHE / f"{chave}.transcrevendo", caminho, cfg, progresso)
+        ler = None
+        if vg:
+            def ler(ch=chave):
+                d_ = _ler_cache(config.CACHE / f"{ch}.json")
+                return _com_chave(d_, ch) if d_ is not None else None
+        tipo, valor = _pegar_trava(config.CACHE / f"{chave}.transcrevendo", caminho, cfg, progresso, ler)
         if tipo == "cache":
             return valor
         trava = valor

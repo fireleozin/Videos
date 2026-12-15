@@ -414,7 +414,8 @@ def filtro_borrar(t: dict, i) -> str:
             corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},"
         r = f"bz{i}_{k}"
         # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
-        pw, ph = max(w // 12, 2), max(h // 12, 2)
+        # tamanho reduzido sempre PAR (yuv420p): ímpar (ex.: 13x5 numa placa pequena) saía como um bloco verde
+        pw, ph = max((w // 12) // 2 * 2, 2), max((h // 12) // 2 * 2, 2)
         partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
                       f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
                       f"{':eof_action=pass' if corte else ''}{en}")
@@ -890,7 +891,14 @@ def reajustar_tempos(corte: dict) -> None:
     if not isinstance(eu, dict):
         return
     for e in eu.get("edicoes") or []:
-        if isinstance(e, dict) and e.get("t") is not None:
+        if not isinstance(e, dict) or e.get("t") is None:
+            continue
+        if e.get("tipo") in TIPOS_TEMPO and e.get("dur"):
+            vel = float(e.get("velocidade") or 1.0)
+            # replay: entra logo depois do momento que ele repete; a duração vira a do vídeo final
+            e["t"] = m(float(e["t"]) + float(e["dur"])) if e["tipo"] == "replay" else m(e["t"])
+            e["dur"] = round(float(e["dur"]) / max(vel, 0.1), 2)
+        else:
             e["t"] = m(e["t"])
     for chave in ("popups", "transicoes", "sfx", "planos"):
         eu[chave] = [[m(x[0])] + list(x[1:]) for x in eu.get(chave) or [] if isinstance(x, (list, tuple)) and x]

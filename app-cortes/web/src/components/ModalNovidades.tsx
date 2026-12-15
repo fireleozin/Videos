@@ -53,7 +53,7 @@ export const NOVIDADES: Novidade[] = [
   { icone: Music2, titulo: 'Música: livre ou do YouTube', onde: '/musica',
     texto: 'Nova tela Música: busque pelo nome no YouTube, ouça 20 s e baixe só o áudio (com aviso de risco de strike), ou use as músicas livres da Biblioteca de Áudio do YouTube e do Pixabay. Na revisão, escolha a música do lote e de cada corte; a voz fica sempre por cima.' },
   { icone: AudioWaveform, titulo: 'Cortar no ritmo', onde: 'revisao',
-    texto: 'O app mede a batida (BPM) de cada música. Ligando “Cortar no ritmo” na Música do lote, as trocas de cena, os pop-ups e o zoom caem na batida. Vem desligado.' },
+    texto: 'O app mede o ritmo (batidas por minuto) de cada música. Ligando “Cortar no ritmo” na Música do lote, as trocas de cena, os pop-ups e o zoom caem na batida. Vem desligado.' },
   { icone: FileAudio, titulo: 'Só o áudio em MP3',
     texto: 'Nos vídeos prontos, o botão “Áudio MP3” salva o som do corte na pasta de áudios do app, no D:.' },
   // 1.5.0 — efeitos prontos, animações e logo
@@ -69,7 +69,7 @@ export const NOVIDADES: Novidade[] = [
   { icone: Clapperboard, titulo: 'Tipo do vídeo: conversa, vlog ou já montado', onde: '/estudio',
     texto: 'O app sugere o tipo (com o motivo) e você confirma: Conversa (só as falas, como sempre), Vlog (falas + cenas curtas sem fala) ou, com narração, Já montado, Gravação bruta e Misto. Dá para trocar na revisão sem esperar ouvir de novo.' },
   { icone: Captions, titulo: 'Legenda “Só letra branca”', onde: '/aparencia?aba=legenda',
-    texto: 'Letra branca grande, em caixa alta e sem tarja, do jeito que foi falado; cada palavra aparece quando é dita. Na narração, palavrão ganha bipe e as placas de carro são borradas.' },
+    texto: 'Letra branca grande, em caixa alta e sem tarja, do jeito que foi falado; cada palavra aparece quando é dita. Na narração, palavrão ganha bipe e as placas de carro são desfocadas.' },
   { icone: Link2, titulo: 'Link do Google Drive', onde: '/baixar',
     texto: 'Em Baixar mídia, cole o link de um arquivo do Drive (vídeo ou áudio) compartilhado como “Qualquer pessoa com o link”. O app baixa com o nome original e confere se é mídia de verdade.' },
   // 1.6.0 — editor do corte
@@ -77,8 +77,8 @@ export const NOVIDADES: Novidade[] = [
     texto: 'No cartão do corte, “Editar”: arraste o começo e o fim vendo a onda do som (até 15 s para cada lado, com “Voltar ao original”) e ponha efeitos numa linha do tempo: câmera lenta ou acelerado, replay, congelar, zoom de impacto, tremor, transição entre trechos e efeitos prontos. Nada mexe no vídeo original; a prévia mostra como fica.' },
   { icone: Scissors, titulo: 'Meus trechos: corte feito à mão', onde: 'revisao',
     texto: 'No fim da revisão, “Criar um corte à mão”: marque o início e o fim dos pedaços (de até 5 vídeos) e o app monta o corte com legenda, bipes e horário, sem IA. Ótimo para as novelinhas.' },
-  { icone: EyeOff, titulo: 'Borrar uma área e as placas', onde: 'revisao',
-    texto: 'Em Editar › Desfoque, arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização. “Borrar placas sozinho” procura placas e mostra as caixas para você conferir (vem desligado). E o lembrete: o passageiro autorizou?' },
+  { icone: EyeOff, titulo: 'Desfocar uma área e as placas', onde: 'revisao',
+    texto: 'Em Editar › Desfoque, arraste no quadro para desfocar a tela do app de corrida, uma placa ou um rosto sem autorização. “Desfocar placas sozinho” procura placas e mostra as caixas para você conferir (vem desligado). E o lembrete: o passageiro autorizou?' },
   { icone: Camera, titulo: 'Vistas da GoPro', onde: 'revisao',
     texto: 'Na revisão, “Vistas”: escolha uma vez o recorte em pé da estrada e do interior. Nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.' },
   { icone: Mic, titulo: 'Clonar voz', onde: '/voz',

@@ -11,6 +11,10 @@ import { CampoTempo } from './CampoTempo'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import { PainelNarracao } from './PainelNarracao'
+import type { EstadoNarracao } from '../../api/narracao'
+import { TIPOS_NARRACAO } from '../../api/narracao'
+import { PedidoDoLote } from './Revisao141'
+import { useApp } from '../../lib/contexto'
 import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
@@ -53,6 +57,13 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
   const caps = useMemo(() => agrupar(e.trechos), [e.trechos])
   const mudar = (fn: (x: Edicao) => void) => edit.mudarEdicao(fn)
   const fator = e.duracao > 0 ? e.duracao_estimada / e.duracao : 1
+  const { config } = useApp()
+  const comIA = (lote.opcoes?.acesso_claude ?? config?.acesso_claude ?? 'offline') !== 'offline' && lote.opcoes?.avaliador !== 'heuristica'
+  // com narração por cima, a duração do vídeo é a da narração; "já montado" usa o vídeo como está (sem lista de cenas)
+  const [narr, setNarr] = useState<EstadoNarracao | null>(null)
+  const comNarracao = !!narr && TIPOS_NARRACAO.includes(narr.tipo)
+  const durFinal = comNarracao ? (narr!.resumo?.duracao ?? narr!.duracao_narracao ?? e.duracao_estimada) : e.duracao_estimada
+  const semCenas = !!(e as Edicao & { narracao?: boolean }).narracao || narr?.tipo === 'montado'
 
   // Transcrição de cada vídeo usado (uma vez), para mostrar a primeira fala de cada cena.
   const [falas, setFalas] = useState<Record<string, Transcricao['segmentos']>>({})
@@ -118,6 +129,10 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
 
   return (
     <div>
+      {/* 1.4.1: o pedido (com microfone) também na edição completa, com o texto certo para este modo */}
+      {(plano.pedido || plano.aviso_pedido || comIA) && (
+        <div className="mb-4"><PedidoDoLote modo="edicao" loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar} /></div>
+      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
           <Cartao className="overflow-hidden">
@@ -185,7 +200,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
           <div className="mt-4 divide-y divide-linha border-t border-linha">
             <Interruptor ligado={e.legendas} mudar={(v) => mudar((x) => { x.legendas = v })} rotulo="Legendas no vídeo" />
             <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
-            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Borra o rosto dos passageiros no vídeo todo." />
+            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Desfoca o rosto dos passageiros no vídeo todo." />
           </div>
           {!horizontal && (
             <div className="mt-3">
@@ -203,10 +218,17 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
       </div>
 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
-      <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} />
+      <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} aoEstado={setNarr} />
 
       {/* capítulos e cenas */}
-      {!(e as Edicao & { narracao?: boolean }).narracao && (
+      {semCenas && (
+        <p className="mt-6 rounded-xl border border-dashed border-linha px-4 py-3 text-[13px] leading-5 text-texto2">
+          {narr?.tipo === 'montado'
+            ? 'Vídeo já montado: o app usa o vídeo como está e só põe a narração por cima. Para acertar onde cada fala cai, use “Encaixe das falas nas cenas” acima.'
+            : 'Com narração por cima, as cenas seguem o encaixe das falas (acima), e não uma lista.'}
+        </p>
+      )}
+      {!semCenas && (
       <Cartao className="mt-6 p-5">
         <div className="mb-4 flex items-baseline justify-between">
           <h3 className="text-[15px] font-semibold">Capítulos e cenas</h3>
@@ -267,9 +289,10 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
           <div className="flex items-center gap-4 whitespace-nowrap text-[14px]">
-            <span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
-            <span className="text-texto3">·</span>
-            <span className="num text-texto2">~{duracaoLonga(e.duracao_estimada)}</span>
+            {!semCenas && <><span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
+            <span className="text-texto3">·</span></>}
+            {comNarracao && <><span className="font-medium">Narração por cima</span><span className="text-texto3">·</span></>}
+            <span className="num text-texto2" title={comNarracao ? 'A duração é a da narração' : undefined}>~{duracaoLonga(durFinal)}</span>
             <span className="text-texto3">·</span>
             <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
           </div>
