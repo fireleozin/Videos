@@ -2579,7 +2579,8 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
     base = re.sub(r"(?<=\d)H(?=\d{2}$)|(?<=\d )H$", "h", base)     # horas: "11h27" e "11 h" (H maiúsculo parece sigla)
     if estilo == "etiqueta" and p.get("ganho") and p.get("tipo", "dinheiro") == "dinheiro":
         base = "+" + base
-    if estilo == "card" and p.get("tipo", "dinheiro") == "dinheiro" and "," not in base and "/" not in base:
+    if (estilo == "card" and p.get("tipo", "dinheiro") == "dinheiro" and "," not in base and "/" not in base
+            and "+" not in base):          # "R$ 340+" (340 e poucos) nunca vira "R$ 340+,00"
         base += ",00"
     texto, rotulo = _esc(base), _esc(str(p.get("rotulo") or "").upper())
     excl = "!" if p.get("tipo", "dinheiro") == "dinheiro" and estilo in ("classico", "adesivo") else ""
