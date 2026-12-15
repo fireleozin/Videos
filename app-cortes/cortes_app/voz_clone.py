@@ -24,7 +24,6 @@ import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -508,9 +507,10 @@ def _limpar_texto(texto: str) -> str:
     return t
 
 
-def partes(texto: str, maximo: int = 220) -> list[str]:
-    """Divide em frases curtas (os modelos locais desandam em textos longos): quebra no ponto final, depois na
-    vírgula, nunca no meio da palavra."""
+def partes(texto: str, maximo: int = 240) -> list[str]:
+    """Divide em blocos de até `maximo` letras (os modelos locais desandam em textos longos): junta frases inteiras
+    até o limite (cada bloco custa a "partida" do modelo, então poucos blocos é mais rápido); frase longa demais quebra
+    na vírgula, nunca no meio da palavra."""
     texto = _limpar_texto(texto)
     frases = [f.strip() for f in re.split(r"(?<=[.!?…])\s+|\n+", texto) if f.strip()]
     saida: list[str] = []
@@ -524,8 +524,8 @@ def partes(texto: str, maximo: int = 220) -> list[str]:
             saida.append(f[:corte + 1].strip())
             f = f[corte + 1:].strip()
         if f:
-            if saida and len(saida[-1]) + len(f) < 90 and not saida[-1].endswith(("?", "!")):
-                saida[-1] = f"{saida[-1]} {f}"      # frase curtinha junta com a anterior (fala mais natural)
+            if saida and len(saida[-1]) + 1 + len(f) <= maximo:
+                saida[-1] = f"{saida[-1]} {f}"      # cabe no mesmo bloco: junta (fala mais natural e mais rápido)
             else:
                 saida.append(f)
     return saida

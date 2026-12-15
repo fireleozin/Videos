@@ -109,7 +109,7 @@ def test_perfil_gerar_registro_e_aviso(motor_falso, tmp_path, lote_sintetico):
 def test_texto_dividido_em_frases():
     txt = "Fala rapaziada! " + "Hoje o dia foi bom, rodei bastante, peguei corrida boa, " * 8 + "Fim."
     ps = vc.partes(txt)
-    assert len(ps) > 2 and all(len(x) <= 221 for x in ps)
+    assert len(ps) >= 2 and all(len(x) <= 241 for x in ps)
     assert " ".join(ps).replace("  ", " ").startswith("Fala rapaziada!")
 
 

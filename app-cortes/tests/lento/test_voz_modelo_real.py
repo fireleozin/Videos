@@ -4,7 +4,6 @@ ambiente com o modelo instalado (ex.: dados/voz/motor/chatterbox/venv/Scripts/py
 import json
 import os
 import subprocess
-import sys
 from pathlib import Path
 
 import pytest
