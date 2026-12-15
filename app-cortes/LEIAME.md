@@ -143,6 +143,8 @@ as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precis
   em que você está logada (Edge, Chrome ou Firefox) e tente de novo.
 - Sempre que der, prefira o **arquivo original** (cartão da GoPro, celular): o vídeo do YouTube é recomprimido e tem
   menos qualidade.
+- Vídeo de celular gravado em **HDR** (HLG/HDR10, 10 bits) é convertido sozinho para a cor normal (SDR) em tudo:
+  cortes, edição completa, narração por cima, editor, miniaturas e prévias. Não precisa desligar o HDR no celular.
 
 ## Música (livre ou do YouTube)
 - Na tela **Música**:
@@ -196,6 +198,11 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
      para uso NÃO comercial: para vídeo monetizado escolha um modelo marcado "Pode em canal monetizado" (ex.: VoxCPM2).
      Com modelo não comercial ou de licença desconhecida o app pede confirmação e anota o aviso no histórico.
      A opção "Usar a placa de vídeo (experimental)" tenta a AMD (ROCm); se não der, instala para o processador.
+   - **Componente da Microsoft (1.6.1):** os modelos no PC e o VoiceStudio precisam do **Visual C++ Redistributable**
+     (~25 MB, oficial da Microsoft). Se o Windows não tiver, o app explica e pede confirmação antes de instalar o
+     modelo; ele vai para o **C:** (o Windows só instala lá; é a única exceção à regra de nada no C:). O app baixa direto
+     da Microsoft, confere a assinatura digital e instala (aceite a janela do Windows, se aparecer). Se você disser não,
+     o modelo de voz não é instalado. Às vezes o Windows pede para reiniciar o PC depois: dá para continuar usando.
    - **ElevenLabs (pago):** entre com a sua conta (**Entrar com ElevenLabs**) e/ou cole a sua **chave de API** (no site:
      Perfil › API Keys). Para clonar a voz **dentro do app** a ElevenLabs exige a chave e um plano pago (a partir do
      Starter); com só o login dá para gerar fala com as vozes que já estão na conta. O app mostra os créditos antes de
