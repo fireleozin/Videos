@@ -39,6 +39,16 @@ export function AjudaEstudio() {
       <TopicoAjuda titulo="3. Quem escolhe os momentos">
         <p>Com o Claude, ele escolhe e escreve os ganchos. Sem IA, o app escolhe sozinho pela risada, pelo tom de voz e pelas palavras fortes, sem gastar nada.</p>
       </TopicoAjuda>
+      <TopicoAjuda titulo="Como gravar para o app (funciona até sem IA)">
+        <ul className="list-disc space-y-1 pl-4">
+          <li>Ao sair, fale a meta do dia (“hoje quero fazer 300”).</li>
+          <li>Diga a hora pelo menos 2 vezes no dia (“agora são 8h40”): o app confere o relógio da câmera.</li>
+          <li>Antes de mostrar quanto fez, pergunte “chuta aí quanto eu fiz?”.</li>
+          <li>No fim do dia, diga o valor (“fechei com 412 reais”).</li>
+          <li>Nos momentos bons, aperte o botão HiLight da GoPro (o do lado).</li>
+        </ul>
+        <p>Com isso o app monta sozinho o arco do dia (meta → corridas → resultado) e a pergunta do resultado.</p>
+      </TopicoAjuda>
       <TopicoAjuda titulo="4. Analisar">
         <p>O app ouve os vídeos, escolhe os melhores momentos e avisa no sino quando estiver pronto para revisar. Dá para fechar esta tela enquanto isso.</p>
         <p>Nada sai do seu PC, só o texto da fala vai para o Claude (se ligado).</p>

@@ -9,7 +9,7 @@ import { Aviso, Botao, Interruptor, Modal } from '../../components/ui'
 import { cx, mmss } from '../../lib/formato'
 import {
   aberturaLigada, comentarioLigado, devolverPoda, devolverTodas, esconderDeNovo, foto, liberar, memeLigado, motivoOculto, ocultosVisiveis, resumoAutomacao,
-  restaurar, tirarDeNovo,
+  motivoPoda, restaurar, tirarDeNovo,
 } from './automacao'
 import type { PadroesAuto } from './automacao'
 
@@ -176,10 +176,10 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
       {(podas.length > 0 || devolvidas.length > 0) && (
         <Grupo titulo="Partes tiradas (repetições)"
           acao={podas.length > 1 && <Botao tam="sm" variante="fantasma" onClick={() => fazer(`${podas.length} partes devolvidas ao corte.`, devolverTodas)}>Devolver todas</Botao>}>
-          <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando ele repete a frase ou enrola (“é…”), o app tira e emenda. Ouça e devolva se fizer falta.</p>
+          <p className="mb-1 text-[12px] leading-[18px] text-texto3">Quando ele repete a frase, gagueja, enrola (“é…”) ou promete algo que não aparece no vídeo, o app tira e emenda. Ouça e devolva se fizer falta.</p>
           <ul className="divide-y divide-linha">
             {podas.map((p, i) => (
-              <ItemDesfazer key={`${p.video}-${p.inicio}`} tempo={p.inicio} texto={p.texto} detalhe={p.motivo === 'retake' ? 'repetição' : 'enrolação'}
+              <ItemDesfazer key={`${p.video}-${p.inicio}`} tempo={p.inicio} texto={p.texto} detalhe={motivoPoda(p.motivo)}
                 aoOuvir={() => aoOuvir(p.video, p.inicio, p.fim)}
                 acao={{ rotulo: 'Devolver', titulo: 'Põe esta parte de volta no corte', fazer: () => fazer(`Parte devolvida: “${p.texto}”.`, (x) => { devolverPoda(x, i) }) }} />
             ))}

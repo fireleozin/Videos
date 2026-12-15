@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { AlertTriangle, ArrowLeft, ChevronDown, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'

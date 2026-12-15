@@ -189,3 +189,19 @@ def test_palavra_duvidosa_some_giria_fica():
                           ("mangotes", 0.71), ("trezentos", 0.2), ("340", 0.1), ("eu", 0.2), ("dinheiro", 0.3)):
         assert not L.palavra_duvidosa((0, 1, palavra, prob), cfg), palavra
     assert not L.palavra_duvidosa((0, 1, "ruchada"), cfg)       # sem probabilidade: fica
+
+
+@pytest.mark.parametrize("com_wordfreq", [True, False])
+def test_duvidosa_nunca_esconde_giria_do_canal_nem_palavrao(monkeypatch, com_wordfreq):
+    if not com_wordfreq:              # simula a instalação sem o wordfreq
+        monkeypatch.setattr(L, "_frequencia_pt", lambda palavra: None)
+    cfg = dict(config.PADRAO, canal="danilo", hotwords={"danilo": "Comfort, roletar"},
+               jeito_de_falar={"danilo": "molhado = moiado\nrodar = rodá"})
+    for palavra, prob in (("roletar", 0.6), ("Roletar!", 0.2), ("moiado", 0.3), ("Moiado.", 0.56),
+                          ("caralho", 0.2), ("Porra!", 0.1), ("merda", 0.3), ("c*ralho", 0.2)):
+        assert not L.palavra_duvidosa((0, 1, palavra, prob), cfg), (palavra, com_wordfreq)
+    # hotwords em lista também valem
+    cfg_lista = dict(cfg, hotwords={"danilo": ["Comfort", "roletar"]})
+    assert not L.palavra_duvidosa((0, 1, "roletar", 0.2), cfg_lista)
+    # palavra inventada pelo Whisper com probabilidade bem baixa some com e sem o wordfreq
+    assert L.palavra_duvidosa((0, 1, "condilhada", 0.2), cfg)

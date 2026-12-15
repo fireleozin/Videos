@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api/client'
 import type { Aparencia } from '../api/types'
 import { useDados } from '../lib/hooks'
@@ -18,6 +19,8 @@ const ITENS: { chave: Chave; rotulo: string; texto: string }[] = [
 export function PadroesAutomaticos() {
   const toast = useToast()
   const { dados, setDados } = useDados(api.aparencia, [])
+  const bib = useDados(api.memes, [])
+  const semMemes = !!bib.dados && !bib.dados.memes.some((m) => m.status === 'aprovado' && m.baixado)
   const [salvando, setSalvando] = useState<Chave | null>(null)
   const novo = useNovo('padroes-auto')
   if (!dados) return <Esqueleto className="h-28" />
@@ -42,9 +45,16 @@ export function PadroesAutomaticos() {
     <div className="mt-4 border-t border-linha pt-3">
       <div className="flex items-center gap-2 text-[14px] font-medium">Enfeites automáticos <SeloNovo mostrar={novo.mostrar} /></div>
       <p className="mt-0.5 text-[12px] leading-[18px] text-texto3">Desligados por padrão. Gravam na hora e valem para os próximos lotes; na revisão, cada corte pode ligar ou desligar o seu em “O que o app fez”.</p>
-      <div className="mt-1 grid grid-cols-3 gap-x-6">
+      <div className="mt-1 grid grid-cols-1 gap-x-6 lg:grid-cols-3">
         {ITENS.map((i) => (
-          <Interruptor key={i.chave} ligado={!!dados.memes[i.chave]} desativado={salvando === i.chave} mudar={(v) => mudar(i.chave, v)} rotulo={i.rotulo} descricao={i.texto} />
+          <div key={i.chave}>
+            <Interruptor ligado={!!dados.memes[i.chave]} desativado={salvando === i.chave} mudar={(v) => mudar(i.chave, v)} rotulo={i.rotulo} descricao={i.texto} />
+            {i.chave === 'auto' && dados.memes.auto && semMemes && (
+              <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-atencao">
+                Nenhum meme aprovado neste PC: sem eles, o meme não entra. <Link to="/memes" className="font-medium underline-offset-2 hover:underline">Abrir Memes</Link>
+              </p>
+            )}
+          </div>
         ))}
       </div>
     </div>

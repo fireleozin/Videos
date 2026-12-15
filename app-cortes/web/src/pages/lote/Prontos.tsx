@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ChevronRight, Clock, Cpu, EyeOff, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock, Cpu, EyeOff, Split, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -88,6 +88,9 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o revisor confere os quadros do vídeo final)`}>
               <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />qualidade {nota}
             </span>
+          )}
+          {item && 'parte' in item && item.parte && (
+            <Selo cor="violeta" icone={Split} titulo={`O vídeo mostra “PARTE ${item.parte.n}” no começo. Poste a Parte 1 antes da Parte 2.`}>Parte {item.parte.n}/{item.parte.de}</Selo>
           )}
           {linhaRender && (
             <span className="flex items-center gap-1 whitespace-nowrap text-texto3" title="Como o vídeo foi feito neste PC">

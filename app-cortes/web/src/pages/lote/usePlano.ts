@@ -15,6 +15,9 @@ function mesclarItem<T extends Corte | Edicao>(local: T, srv: T | undefined): T 
   if ('ocultar' in srv) (novo as Corte).ocultar = (srv as Corte).ocultar
   if ('relatorio_render' in srv) (novo as Corte).relatorio_render = (srv as Corte).relatorio_render
   if ('efeitos_usados' in srv) (novo as Corte).efeitos_usados = (srv as Corte).efeitos_usados
+  // avisos do motor (partes, cache) mudam ao salvar
+  if ('avisos' in srv) (novo as Corte).avisos = (srv as Corte).avisos
+  else if ((novo as Corte).avisos) delete (novo as Corte).avisos
   return novo
 }
 

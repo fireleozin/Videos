@@ -1,12 +1,12 @@
-import { useEffect, useId, useRef, useState } from 'react'
-import { Save, Undo2 } from 'lucide-react'
+import { forwardRef, useEffect, useId, useImperativeHandle, useRef, useState } from 'react'
 import { api } from '../api/client'
 import type { SeloSerie } from '../api/types'
 import { cx, diaISO } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { CampoDinheiro } from './CampoDinheiro'
 import { useToast } from './Toast'
-import { Botao, Esqueleto, Interruptor, Segmentado } from './ui'
+import { Esqueleto, Interruptor, Segmentado } from './ui'
+import type { ControleSalvar } from './HashtagsCanal'
 
 type Tipo = NonNullable<SeloSerie['tipo']>
 export const TEXTO_PADRAO: Record<Tipo, string> = { dia: 'DIA {n} · META {total_curto}: R$ {acumulado}', episodio: 'EP {n}', livre: '' }
@@ -65,21 +65,36 @@ export function AmostraSelo({ texto, className }: { texto: string; className?: s
 
 const BASE: SeloSerie = { ligado: false, tipo: 'dia', texto: TEXTO_PADRAO.dia, n: 1, acumulado: 0, valor_total: 0, comeco: '' }
 
-/** Configurações › Canal › Série do canal: o selo "DIA 12 · META 30K" (desligado por padrão), gravado à parte. */
-export function SerieCanal({ canal, nomeCanal }: { canal: string; nomeCanal: string }) {
+/** Configurações › Canal › Série do canal: o selo "DIA 12 · META 30K" (desligado por padrão). Salva junto com a página. */
+export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (mudou: boolean) => void }>(function SerieCanal({ canal, nomeCanal, aoMudar }, ref) {
   const toast = useToast()
   const id = useId()
   const { dados, setDados, carregando } = useDados(() => api.serie(canal), [canal])
   const [f, setF] = useState<SeloSerie | null>(null)
-  const [salvando, setSalvando] = useState(false)
   const campoTexto = useRef<HTMLInputElement>(null)
   useEffect(() => { setF(null) }, [canal])
   useEffect(() => { if (dados && !f) setF({ ...BASE, ...dados, tipo: dados.tipo ?? 'dia' }) }, [dados, f])
-  if (!f) return carregando ? <Esqueleto className="h-40" /> : <p className="text-[13px] text-texto3">Não consegui ler a série deste canal.</p>
-  const tipo: Tipo = f.tipo ?? 'dia'
   const original = dados ? { ...BASE, ...dados, tipo: dados.tipo ?? 'dia' } : null
   const campos = (x: SeloSerie) => JSON.stringify([x.ligado, x.tipo, x.texto, x.n, x.comeco, x.valor_total, x.acumulado])
-  const mudou = !!original && campos(f) !== campos(original)
+  const mudou = !!f && !!original && campos(f) !== campos(original)
+  useEffect(() => { aoMudar(mudou) }, [mudou]) // eslint-disable-line react-hooks/exhaustive-deps
+  useImperativeHandle(ref, () => ({ salvar, desfazer: () => { if (original) setF(original) } }))
+  async function salvar() {
+    if (!f || !mudou) return true
+    const t = f.tipo ?? 'dia'
+    try {
+      const r = await api.salvarSerie(canal, { ligado: f.ligado, tipo: t, texto: f.texto, n: f.n, comeco: f.comeco, valor_total: f.valor_total, acumulado: f.acumulado })
+      setDados(r)
+      setF({ ...BASE, ...r, tipo: r.tipo ?? t })
+      toast.ok(f.ligado ? `Série de ${nomeCanal} salva. O selo entra nos próximos vídeos.` : `Série de ${nomeCanal} salva (selo desligado).`)
+      return true
+    } catch (e) {
+      toast.erro(e)
+      return false
+    }
+  }
+  if (!f) return carregando ? <Esqueleto className="h-40" /> : <p className="text-[13px] text-texto3">Não consegui ler a série deste canal.</p>
+  const tipo: Tipo = f.tipo ?? 'dia'
   const set = (p: Partial<SeloSerie>) => setF((x) => (x ? { ...x, ...p } : x))
 
   function trocarTipo(t: Tipo) {
@@ -95,19 +110,6 @@ export function SerieCanal({ canal, nomeCanal }: { canal: string; nomeCanal: str
     const marca = `[${nome}]`
     set({ texto: doCampo(`${t.slice(0, a)}${marca}${t.slice(b)}`) })
     setTimeout(() => { el?.focus(); el?.setSelectionRange(a + marca.length, a + marca.length) }, 0)
-  }
-  async function salvar() {
-    setSalvando(true)
-    try {
-      const r = await api.salvarSerie(canal, { ligado: f!.ligado, tipo, texto: f!.texto, n: f!.n, comeco: f!.comeco, valor_total: f!.valor_total, acumulado: f!.acumulado })
-      setDados(r)
-      setF({ ...BASE, ...r, tipo: r.tipo ?? tipo })
-      toast.ok(f!.ligado ? `Série de ${nomeCanal} salva. O selo entra nos próximos vídeos.` : `Série de ${nomeCanal} salva (selo desligado).`)
-    } catch (e) {
-      toast.erro(e)
-    } finally {
-      setSalvando(false)
-    }
   }
   const exemplo = textoDoSelo({ ...f, tipo })
 
@@ -168,10 +170,6 @@ export function SerieCanal({ canal, nomeCanal }: { canal: string; nomeCanal: str
           <AmostraSelo texto={exemplo} />
         </div>
       </div>
-      <div className="mt-3 flex justify-end gap-2">
-        <Botao variante="fantasma" icone={Undo2} disabled={!mudou} onClick={() => original && setF(original)}>Desfazer</Botao>
-        <Botao icone={Save} disabled={!mudou} carregando={salvando} onClick={salvar}>Salvar série</Botao>
-      </div>
     </div>
   )
-}
+})

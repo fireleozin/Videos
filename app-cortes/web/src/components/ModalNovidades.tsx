@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Captions, Images, Layers, PartyPopper, ShieldCheck, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
+import { ArrowRight, Captions, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -28,7 +28,11 @@ export const NOVIDADES: Novidade[] = [
   { icone: Wand2, titulo: 'O que o app fez em cada corte', onde: 'revisao',
     texto: 'Na revisão, cada corte conta o que o app tirou (repetições), escondeu (endereço com bipe) e enfeitou. Tudo dá para desfazer.' },
   { icone: Layers, titulo: 'Mais sugestões', onde: 'revisao',
-    texto: 'Além dos 5 cortes, até 15 ideias com nota e motivo no fim da revisão. Use no lugar de um corte ou adicione.' },
+    texto: 'Além dos 5 cortes, até 15 ideias com nota e motivo no fim da revisão. O que fala da vida de outra pessoa (salário, aluguel…) só fica aqui e pede autorização.' },
+  { icone: Split, titulo: 'Histórias em 2 partes e arco do dia', onde: 'revisao',
+    texto: 'Quando uma história não cabe num corte, vira Parte 1/2 (o vídeo mostra “PARTE 1”), e o app avisa se uma parte ficar de fora. Um corte pode contar o dia todo (meta → corridas → resultado) com o horário.' },
+  { icone: EyeOff, titulo: 'Nomes com bipe e cena encenada', onde: '/estudio',
+    texto: 'O app ouve nomes de outras pessoas na fala e põe bipe. Nas novelinhas com amigos, ligue “Cena encenada” no Estúdio; endereço, telefone, CPF e placa continuam escondidos.' },
   { icone: Target, titulo: 'Série do canal e meta do ano', onde: '/configuracoes?aba=canal#serie',
     texto: 'Selo “DIA 12 · META 30K” no vídeo (desligado até você ligar) e “Quanto você fez hoje?” na tela Hoje.' },
   { icone: Captions, titulo: 'Legenda nova no canal do Danilo: Revelar', onde: '/aparencia?aba=legenda',

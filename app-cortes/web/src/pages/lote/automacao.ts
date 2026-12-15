@@ -99,8 +99,15 @@ export const MOTIVO_OCULTO: Record<string, { nome: string; artigo: string }> = {
   baixa_confianca: { nome: 'o app não entendeu bem', artigo: 'a palavra' },
   gps: { nome: 'voz do GPS', artigo: 'a voz do GPS' }, oracao: { nome: 'oração', artigo: 'a oração' },
   cortesia: { nome: 'cumprimento', artigo: 'o cumprimento' },
+  palavra_duvidosa: { nome: 'palavra que o app não entendeu bem (some só da legenda)', artigo: 'a palavra' },
 }
 export const motivoOculto = (m: string) => MOTIVO_OCULTO[m] ?? { nome: m, artigo: 'isto' }
+
+/** O motivo de cada parte tirada, em palavras simples (cortes_app/heuristica.py). */
+export const MOTIVO_PODA: Record<string, string> = {
+  retake: 'repetição', repeticao: 'frase repetida', gagueira: 'gaguejada', promessa: 'promessa sem resposta no vídeo', muleta: 'enrolação',
+}
+export const motivoPoda = (m: string) => MOTIVO_PODA[m] ?? 'parte tirada'
 
 /** Frases curtas da linha "o que o app fez" ("Tirou 2 repetições", "1 bipe", "Meme “Fahh”"…). */
 export function resumoAutomacao(c: Corte, p: PadroesAuto): string[] {

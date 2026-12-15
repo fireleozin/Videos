@@ -7,7 +7,7 @@ import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/type
 import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/AcessoClaude'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, ErroCarregar, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
+import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useInstalarAtualizacao } from '../components/Atualizacao'
@@ -21,6 +21,7 @@ import { SerieCanal } from '../components/SerieCanal'
 import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
+import type { ControleSalvar } from '../components/HashtagsCanal'
 
 function nomeEncoder(e: string): string {
   const x = e.toLowerCase()
@@ -214,14 +215,21 @@ function SubSecao({ id, titulo, descricao, children }: { id: string; titulo: str
 function Numero({ rotulo, valor, mudar, min, max, passo = 1, sufixo, ajuda }:
   { rotulo: string; valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; ajuda?: string }) {
   const id = useId()
+  // número com vírgula ("0,6"), como se escreve no Brasil; aceita ponto também
+  const mostrar = (v: number) => String(v).replace('.', ',')
+  const [texto, setTexto] = useState(() => mostrar(valor))
+  const [focado, setFocado] = useState(false)
+  useEffect(() => { if (!focado) setTexto(mostrar(valor)) }, [valor, focado])
+  const ler = (t: string) => Number(t.trim().replace(',', '.'))
   return (
     <div>
       <label className="rotulo" htmlFor={id}>{rotulo}</label>
       <div className="relative">
-        <input id={id} type="number" className="campo num pr-12" value={valor} min={min} max={max} step={passo}
+        <input id={id} type="text" inputMode={passo < 1 ? 'decimal' : 'numeric'} className="campo num pr-12" value={texto}
           aria-describedby={ajuda ? `${id}-ajuda` : undefined}
-          onChange={(e) => { const v = Number(e.target.value); if (!isNaN(v)) mudar(v) }}
-          onBlur={(e) => { const v = Number(e.target.value); mudar(Math.min(max, Math.max(min, isNaN(v) ? min : v))) }} />
+          onFocus={() => setFocado(true)}
+          onChange={(e) => { setTexto(e.target.value); const v = ler(e.target.value); if (e.target.value.trim() && !isNaN(v)) mudar(v) }}
+          onBlur={() => { setFocado(false); const v = ler(texto); const n = Math.min(max, Math.max(min, isNaN(v) ? min : v)); mudar(n); setTexto(mostrar(n)) }} />
         {sufixo && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[13px] text-texto3">{sufixo}</span>}
       </div>
       {ajuda && <p id={`${id}-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">{ajuda}</p>}
@@ -437,11 +445,16 @@ function Regras() {
 }
 
 /** Escolha do canal das seções que são de um canal só (série, nomes, tema). Some com um canal. */
-function SeletorCanal({ valor, mudar }: { valor: string; mudar: (v: string) => void }) {
+function SeletorCanal({ valor, mudar, pendente }: { valor: string; mudar: (v: string) => void; pendente?: boolean }) {
   const canais = useCanais()
+  const confirmar = useConfirmar()
   if ((canais.dados?.canais.length ?? 0) < 2) return null
   return (
-    <Selecao value={valor} onChange={(e) => mudar(e.target.value)} className="w-[240px]" aria-label="Canal">
+    <Selecao value={valor} className="w-[240px]" aria-label="Canal" onChange={async (e) => {
+      const v = e.target.value
+      if (pendente && !(await confirmar({ titulo: 'Trocar de canal sem salvar?', texto: 'A série ou as hashtags deste canal têm mudanças não salvas. Elas se perdem se você trocar agora.', confirmar: 'Trocar sem salvar', perigo: true }))) return
+      mudar(v)
+    }}>
       {canais.dados!.canais.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
     </Selecao>
   )
@@ -478,7 +491,14 @@ export default function Configuracoes() {
     document.getElementById('conteudo')?.scrollTo({ top: 0 })
   }
   const set = <K extends keyof Config>(k: K, v: Config[K]) => setC((x) => (x ? { ...x, [k]: v } : x))
-  const mudou = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
+  const mudouConfig = !!c && !!salva && JSON.stringify(c) !== JSON.stringify(salva)
+  // série e hashtags do canal salvam junto, no mesmo botão (rotas próprias, mas um botão só para quem usa)
+  const refSerie = useRef<ControleSalvar>(null)
+  const refHashtags = useRef<ControleSalvar>(null)
+  const [serieMudou, setSerieMudou] = useState(false)
+  const [hashtagsMudou, setHashtagsMudou] = useState(false)
+  const mudouCanal = serieMudou || hashtagsMudou
+  const mudou = mudouConfig || mudouCanal
   useAvisoSairSemSalvar(mudou)
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
   const { dados: limpezaCartao, recarregar: recarregarCartao } = useDados(() => api.limpeza(true))
@@ -518,6 +538,9 @@ export default function Configuracoes() {
     if (!c) return
     setSalvando(true)
     try {
+      if (serieMudou && !(await refSerie.current?.salvar())) return
+      if (hashtagsMudou && !(await refHashtags.current?.salvar())) return
+      if (!mudouConfig) return
       // os canais (e a série de cada um) têm rotas próprias: mandar a cópia antiga desfaria o que foi salvo nelas
       const { tem_chave, canais, ...resto } = c
       void tem_chave; void canais
@@ -527,6 +550,7 @@ export default function Configuracoes() {
       setC(structuredClone(nova))
       atualizarConfig()
       toast.ok('Configurações salvas.')
+      void mudouCanal
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -599,7 +623,7 @@ export default function Configuracoes() {
       <div role="tabpanel" id={`aba-painel-${aba}`} aria-labelledby={`aba-${aba}`} className="min-w-0 space-y-5">
         {aba === 'ia' && (
           <>
-            <Secao id="claude" titulo="Acesso ao Claude" descricao="O Claude escolhe os momentos, escreve os ganchos e revisa os vídeos. Escolha como o app fala com ele.">
+            <Secao id="claude" titulo="Acesso ao Claude" descricao="O app corta, edita e legenda sozinho, sem IA. O Claude é um extra: entende melhor as histórias e escreve ganchos mais caprichados. Escolha se e como usar.">
               <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Acesso ao Claude">
                 {OPCOES_ACESSO.map((o) => {
                   const ativo = c.acesso_claude === o.id
@@ -609,7 +633,7 @@ export default function Configuracoes() {
                         ativo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                       <o.icone className="h-5 w-5 text-primario-claro" />
                       <span className="mt-2.5 text-[14px] font-medium">{o.nome}</span>
-                      <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
+                      <span className={cx('mt-1 rounded px-1.5 text-[12px] leading-[18px]', o.id === 'offline' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
                       <span className="mt-2 text-[13px] leading-5 text-texto2">{o.texto}</span>
                       {ativo && <span className="absolute right-3 top-3 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
                     </button>
@@ -695,7 +719,7 @@ export default function Configuracoes() {
               <div className="grid grid-cols-2 gap-x-6 gap-y-4">
                 <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
                 <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
-                <div className="col-span-2"><Cor rotulo="Cor da palavra em destaque na legenda" valor={c.cor_destaque} mudar={(v) => set('cor_destaque', v)} /></div>
+                <p className="col-span-2 text-[13px] text-texto2">A cor da palavra em destaque fica em <Link to="/aparencia?aba=legenda" className="font-medium text-primario-claro hover:underline">Estilo dos vídeos › Legenda</Link>.</p>
               </div>
               <div className="mt-4 divide-y divide-linha border-t border-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
@@ -717,12 +741,12 @@ export default function Configuracoes() {
               </SubSecao>
             </Secao>
 
-            <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
+            <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
               descricao={<>Um selo fixo nos vídeos, como “DIA 12 · META 30K: R$ 8.400” ou “EP 5”. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
-              <SerieCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
+              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} />
             </Secao>
 
-            <Secao id="nomes" titulo="Nomes, hashtags e assunto do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} />}
+            <Secao id="nomes" titulo="Nomes, hashtags e assunto do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
               descricao={<>Ajudam o app a escrever certo e a escolher bem os momentos de {nomeConteudo}.</>}>
               <div className="space-y-5">
                 <div>
@@ -731,7 +755,7 @@ export default function Configuracoes() {
                 </div>
                 <div>
                   <div className="rotulo">Hashtags deste canal</div>
-                  <HashtagsCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
+                  <HashtagsCanal ref={refHashtags} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setHashtagsMudou} />
                 </div>
                 <div>
                   <div className="rotulo">Assunto do canal</div>
@@ -767,8 +791,8 @@ export default function Configuracoes() {
                 <div>
                   <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
                   {c.limpar_audio && sistema && (sistema.limpeza_voz
-                    ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza da voz: DeepFilterNet ativo</p>
-                    : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">DeepFilterNet não instalado: usando o filtro simples. Rode o instalar.bat de novo para ativar.</p>)}
+                    ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza caprichada da voz: funcionando</p>
+                    : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">Usando a limpeza simples. Para a caprichada, rode o instalar.bat de novo.</p>)}
                 </div>
                 <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
                 <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
@@ -799,7 +823,7 @@ export default function Configuracoes() {
                   <Interruptor ligado={c.sfx_edicao ?? false} mudar={(v) => set('sfx_edicao', v)} rotulo="Efeitos sonoros discretos" />
                   <Interruptor ligado={c.transicao_capitulos ?? true} mudar={(v) => set('transicao_capitulos', v)} rotulo="Escurecer entre capítulos" />
                   <Interruptor ligado={c.jcut_edicao ?? true} mudar={(v) => set('jcut_edicao', v)} rotulo="Som da próxima cena entra antes"
-                    descricao="O áudio da cena seguinte começa um pouquinho antes da imagem (J-cut)." />
+                    descricao="O áudio da cena seguinte começa um pouquinho antes da imagem, e a troca fica mais suave." />
                   <Interruptor ligado={c.musica_edicao ?? false} mudar={(v) => set('musica_edicao', v)} rotulo="Música de fundo na edição longa" />
                 </div>
               </div>
@@ -938,7 +962,8 @@ export default function Configuracoes() {
         )}
       </div>
 
-      <BarraSalvar mudou={mudou} salvando={salvando} salvar={salvar} desfazer={() => salva && setC(structuredClone(salva))} rotulo="Salvar configurações" />
+      <BarraSalvar mudou={mudou} salvando={salvando} salvar={salvar} rotulo="Salvar configurações"
+        desfazer={() => { if (salva) setC(structuredClone(salva)); refSerie.current?.desfazer(); refHashtags.current?.desfazer() }} />
     </Pagina>
   )
 }

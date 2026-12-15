@@ -64,6 +64,8 @@ interface Rascunho {
   whisper: ModeloWhisper
   refsEscolhidas: string[] | null
   desfocar: boolean
+  /** cena encenada / gente conhecida: não bipar nomes */
+  encenada?: boolean
   nome: string
   videos: VideoOrdem[]
   outrasAbertas: boolean | null
@@ -324,6 +326,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [whisper, setWhisper] = useState<ModeloWhisper>(inicial?.whisper ?? 'large-v3-turbo')
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
   const [desfocar, setDesfocar] = useState(inicial?.desfocar ?? false)
+  const [encenada, setEncenada] = useState(inicial?.encenada ?? false)
   // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
   const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
   const [previaAberta, setPreviaAberta] = useState(false)
@@ -387,11 +390,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       : inicial?.cfgBase
     rascunho.current = {
       v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper,
-      refsEscolhidas, desfocar, nome, videos, outrasAbertas, cfgBase,
+      refsEscolhidas, desfocar, encenada, nome, videos, outrasAbertas, cfgBase,
     }
     const t = setTimeout(() => { if (!limpo.current) gravarRascunho(rascunho.current) }, 250)
     return () => clearTimeout(t)
-  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (!limpo.current && rascunho.current) gravarRascunho(rascunho.current) }, [])
 
   async function comecarDoZero() {
@@ -650,7 +653,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
         canal: canal || undefined,
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
-          qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar,
+          qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar, cenas_encenadas: encenada,
           ...(usarLista ? { ordem_manual: true } : {}),
         },
       })
@@ -816,7 +819,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                           <label className="rotulo" htmlFor="pasta">Ou cole o caminho da pasta</label>
                           <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
-                          <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Copie da barra de endereço do Explorador.</p>
+                          <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Copie da barra de endereço do Explorador. Vídeos do celular no cabo USB não aparecem como pasta: copie os vídeos do celular para uma pasta do D: antes.</p>
                           <div className="mt-auto flex justify-end pt-2">
                             <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
                           </div>
@@ -944,7 +947,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       <o.icone className="h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6">
                         <span className="block font-medium">{o.nome}</span>
-                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[12px] leading-[18px]', o.id === 'assinatura' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo.split(' · ')[0]}</span>
+                        <span className={cx('mt-1 inline-block rounded px-1.5 text-[12px] leading-[18px]', o.id === 'offline' ? 'bg-sucesso/10 text-sucesso' : 'bg-painel3 text-texto2')}>{o.selo}</span>
                         <span className="mt-1.5 block text-[13px] leading-5 text-texto2">{o.id === 'api' ? 'Usa a chave colocada em Configurações.' : o.texto}</span>
                       </span>
                     </CartaoOpcao>
@@ -998,6 +1001,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               <Bloco titulo="Privacidade e nome">
                 <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
                   descricao="Borra todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois." />
+                <Interruptor ligado={encenada} mudar={setEncenada} rotulo="Cena encenada / gente conhecida: não bipar nomes"
+                  descricao="Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone, CPF e placa continuam sempre com bipe." />
                 <div className="mt-3">
                   <label className="rotulo" htmlFor="nome">Nome do lote (opcional)</label>
                   <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
@@ -1055,6 +1060,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
                 ['Desfoque', desfocar ? 'Ligado (passo 3)' : 'Desligado (passo 3)'],
+                ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>

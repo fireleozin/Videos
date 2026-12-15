@@ -191,6 +191,12 @@ if exist "%RAIZ%\claude-config\.credentials.json" (
     set "ANTHROPIC_API_KEY="
     "%RAIZ%\ferramentas\claude\claude.exe" auth login --claudeai
     endlocal
+  ) else (
+    rem respondeu N: o app comeca no modo Sem IA; o Claude e um extra, liga depois em Configuracoes
+    pushd "%RAIZ%\app"
+    "%RAIZ%\venv\Scripts\python.exe" -c "from cortes_app import config as c; d = c.carregar(); d['acesso_claude'] = 'offline'; c.salvar(d)" >nul 2>&1
+    popd
+    echo    Combinado: o app comeca no modo Sem IA ^(gratis, tudo no seu PC^). Da para ligar o Claude depois em Configuracoes.
   )
 )
 

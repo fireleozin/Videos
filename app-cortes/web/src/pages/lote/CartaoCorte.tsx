@@ -175,6 +175,8 @@ export function avisoSimples(t: string): string {
   if (/fala-chave/i.test(t) && /não é literal/i.test(t)) return 'O Claude citou uma frase um pouco diferente do que foi dito; confira o trecho.'
   if (/fala-chave/i.test(t) && /fora dos trechos/i.test(t)) return 'A frase que o Claude citou fica fora do corte; confira o começo e o fim.'
   if (/fala-chave/i.test(t) && /não existe/i.test(t)) return 'O Claude citou uma frase que não está no vídeo, por isso este corte ficou de fora.'
+  if (/lista do que esconder.*não foi refeita/i.test(t)) return 'Você mudou o trecho, mas falta a transcrição de um vídeo: o app não refez os bipes. Confira o corte antes de gerar.'
+  if (/^Rebaixado para a reserva: /i.test(t)) return t.replace(/^Rebaixado para a reserva: /i, 'Foi para as reservas: ')
   if (/sem ninguém na câmera/i.test(t)) return 'Começa sem ninguém na câmera (só o painel ou a estrada nos primeiros segundos).'
   return t
 }
@@ -395,7 +397,8 @@ export const CartaoCorte = memo(function CartaoCorte({
           {/* avisos (começa sem ninguém na câmera, citação aproximada, horário, partes…): à vista, mas discretos */}
           {(!!c.avisos?.length || !!avisosParte?.length || (!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos)) && (
             <ul className="mt-1 space-y-0.5" aria-label="Avisos do corte">
-              {(c.avisos ?? []).map((p) => (
+              {/* os avisos de "Parte 1/2" do motor são refeitos aqui na hora (avisosParte), então não repetem */}
+              {(c.avisos ?? []).filter((p) => !/outra parte desta história|Parte 2 está marcada para antes/i.test(p)).map((p) => (
                 <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />{avisoSimples(p)}</li>
               ))}
               {!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos && (

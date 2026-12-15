@@ -9,12 +9,13 @@ import type { AcessoClaude, EstadoClaude } from '../api/types'
 import { cx } from '../lib/formato'
 
 export const OPCOES_ACESSO: { id: AcessoClaude; nome: string; selo: string; texto: string; icone: LucideIcon }[] = [
-  { id: 'assinatura', nome: 'Assinatura do Claude', selo: 'Recomendado · sem custo extra', icone: Sparkles,
-    texto: 'Usa o Claude Code instalado no PC, com a assinatura que vocês já têm. Entende as histórias e escreve os ganchos.' },
-  { id: 'api', nome: 'Chave da API', selo: 'Opcional · cobrado à parte', icone: KeyRound,
-    texto: 'Para quem prefere pagar por uso, com uma chave do console da Anthropic.' },
-  { id: 'offline', nome: 'Sem IA', selo: 'Offline', icone: CloudOff,
-    texto: 'Escolhe pelos picos de áudio, risadas e ritmo da fala. Você escreve os ganchos.' },
+  // Sem IA é um modo completo (a IA é um extra): vem primeiro
+  { id: 'offline', nome: 'Sem IA', selo: 'Grátis · no seu PC', icone: CloudOff,
+    texto: 'O app escolhe os momentos pela risada, pelo tom de voz e pelas palavras fortes, monta o arco do dia, junta histórias em Parte 1/2, tira repetições e escreve os ganchos e as descrições.' },
+  { id: 'assinatura', nome: 'Assinatura do Claude', selo: 'Extra · usa a assinatura', icone: Sparkles,
+    texto: 'Usa o Claude Code no PC, com a assinatura que vocês já têm. Ele entende melhor as histórias e escreve ganchos mais caprichados. Gasta o limite da assinatura.' },
+  { id: 'api', nome: 'Chave da API', selo: 'Extra · cobrado à parte', icone: KeyRound,
+    texto: 'O mesmo que a assinatura, pagando por uso com uma chave do console da Anthropic. Dá para pôr um teto por mês.' },
 ]
 
 /** Situação do acesso escolhido: pronto (verde) ou o que falta (âmbar). */

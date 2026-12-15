@@ -15,7 +15,7 @@ import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo } from '../components/ui'
 import { useApp, useCanais, useHorarios } from '../lib/contexto'
-import { agoraHHMM, andamento, cx, diaDeEpoch, diaISO, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
+import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 import { CartaoMeta } from '../components/CartaoMeta'
@@ -97,7 +97,8 @@ export default function Hoje() {
   const completo = (c: CorteBiblioteca) => c.postado || feitas(c).n === feitas(c).redes.length
 
   const { porHorario, outrosHoje, atrasados, totalHoje, postadosHoje } = useMemo(() => {
-    const hoje = diaISO()
+    // "hoje" e "agora" no mesmo fuso do relógio da tela (o da cidade; sem cidade, Brasília)
+    const hoje = relogio.data
     const lista = (cortes.dados ?? []).filter((c) => !c.descartado)
     const doDia = lista.filter((c) => (c.dia ?? diaDeEpoch(c.criado)) === hoje)
     const porHorario = new Map<string, CorteBiblioteca[]>()
@@ -110,10 +111,10 @@ export default function Hoje() {
     }
     const atrasados = lista.filter((c) => (c.dia ?? diaDeEpoch(c.criado)) < hoje && !completo(c))
     return { porHorario, outrosHoje, atrasados, totalHoje: doDia.length, postadosHoje: doDia.filter(completo).length }
-  }, [cortes.dados, horarios, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cortes.dados, horarios, config, relogio.data]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // próximo horário a postar: o primeiro de hoje que ainda não passou e não foi postado
-  const agora = agoraHHMM()
+  const agora = relogio.hhmm
   const proximo = horarios.find((h) => h >= agora && (porHorario.get(h) ?? []).some((c) => !completo(c)))
 
   const rodando = (lotes.dados ?? []).filter((l) => andamento(l.etapa))
@@ -144,7 +145,7 @@ export default function Hoje() {
         <span> · o que postar, o que está rodando e o tempo para rodar.</span>
       </>
     }>
-      <div className="grid grid-cols-[minmax(0,1fr)_300px] items-start gap-5 xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           <ChecklistPrimeirosPassos passos={passos} />
           {/* ------------------------------------------------ o que postar hoje */}
@@ -242,8 +243,8 @@ export default function Hoje() {
           </Cartao>
         </div>
 
-        {/* ------------------------------------------------ atalhos e disco */}
-        <div className="min-w-0 space-y-4">
+        {/* ------------------------------------------------ atalhos e disco (estreito: embaixo, em 2 colunas) */}
+        <div className="grid min-w-0 content-start gap-4 max-[1179px]:grid-cols-2">
           <button type="button" onClick={() => nav('/estudio')}
             className="group flex w-full items-center gap-4 rounded-card bg-primario px-5 py-4 text-left text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.98] active:bg-primario-pressionado">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
@@ -288,13 +289,13 @@ function LinhaCorte({ c, f, passou }: { c: CorteBiblioteca; f: { redes: string[]
             })}
             <span className="num ml-0.5">{f.n}/{f.redes.length}</span>
           </span>
+          {tudo
+            ? <Selo cor="verde" icone={Check}>Postado</Selo>
+            : passou
+              ? <Selo cor="amarelo" icone={Clock}>Passou da hora</Selo>
+              : f.n > 0 ? <Selo>Faltam {f.redes.length - f.n}</Selo> : null}
         </span>
       </span>
-      {tudo
-        ? <Selo cor="verde" icone={Check}>Postado</Selo>
-        : passou
-          ? <Selo cor="amarelo" icone={Clock}>Passou da hora</Selo>
-          : f.n > 0 ? <Selo>Faltam {f.redes.length - f.n}</Selo> : null}
       {!tudo && (
         <span className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto transition-colors group-hover:border-linha2 group-hover:bg-painel3">
           <Send className="h-3.5 w-3.5" />Postar

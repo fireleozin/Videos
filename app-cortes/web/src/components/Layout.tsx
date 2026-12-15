@@ -217,9 +217,9 @@ function ChipAtividade() {
         className="flex h-8 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
         <Loader2 className="h-3.5 w-3.5 animate-spin text-primario-claro" />
         <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
-        <Barra valor={principal.progresso} className="w-20" />
+        <Barra valor={principal.progresso} className="w-20 max-[1279px]:hidden" />
         <span className="num w-8 text-right text-texto2">{pct}%</span>
-        {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[12px] leading-5 text-texto2">+{lista.length - 1} {lista.length - 1 === 1 ? 'outro' : 'outros'}</span>}
+        {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[12px] leading-5 text-texto2">+{lista.length - 1}<span className="max-[1279px]:hidden"> {lista.length - 1 === 1 ? 'outro' : 'outros'}</span></span>}
       </button>
       {aberto && (
         <div className="absolute right-0 top-10 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">
@@ -256,7 +256,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
   const { sistema } = useApp()
   return (
     <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
-      <nav aria-label="Trilha" className="flex min-w-0 items-center gap-1.5 text-[13px]">
+      <nav aria-label="Trilha" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[13px]">
         {trilha.map((m, i) => (
           <span key={i} className={cx('flex items-center gap-1.5', i < trilha.length - 1 ? 'shrink-0' : 'min-w-0')}>
             {i > 0 && <ChevronRight className="h-3.5 w-3.5 shrink-0 text-texto3" />}
@@ -267,7 +267,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
         ))}
       </nav>
       <div className="flex shrink-0 items-center gap-2.5">
-        {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao">Dados de exemplo</span>}
+        {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="Dados de exemplo">Exemplo</span>}
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O app está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
         <ChipAtividade />
         <ChipAtualizacao />

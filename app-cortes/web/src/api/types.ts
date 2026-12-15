@@ -501,7 +501,7 @@ export interface Poda {
   video: string
   inicio: number
   fim: number
-  motivo: 'retake' | 'muleta'
+  motivo: 'retake' | 'repeticao' | 'gagueira' | 'promessa' | 'muleta' | string
   texto: string
 }
 export interface RelatorioRender {

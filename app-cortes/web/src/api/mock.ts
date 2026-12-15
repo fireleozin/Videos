@@ -276,12 +276,13 @@ function comCamposNovos(cs: Corte[]): Corte[] {
     c1.trechos = [tr('V1', 72.4, 88.2), tr('V1', 91.6, 118.9), tr('V1', 124.2, 140.1), tr('V1', 142.0, 156.0)]
     c1.podas = [
       { video: 'V1', inicio: 88.2, fim: 91.6, motivo: 'retake', texto: 'ela entrou e falou… não, pera, ela entrou no carro e falou' },
-      { video: 'V1', inicio: 140.1, fim: 142.0, motivo: 'muleta', texto: 'é… é… então' },
+      { video: 'V1', inicio: 140.1, fim: 142.0, motivo: 'gagueira', texto: 'e-e-ela' },
     ]
     c1.ocultar = [
       { video: 'V1', inicio: 79.1, fim: 80.9, motivo: 'endereço', acao: 'bipar', texto: 'Rua Doutor Arnaldo, 1200' },
       { video: 'V1', inicio: 101.3, fim: 101.8, motivo: 'baixa_confianca', acao: 'mascarar', texto: 'Comfortt', prob: 0.18 },
       { video: 'V1', inicio: 131.0, fim: 132.4, motivo: 'gps', acao: 'sem_legenda', texto: 'em duzentos metros vire à direita' },
+      { video: 'V1', inicio: 110.2, fim: 110.7, motivo: 'palavra_duvidosa', acao: 'sem_legenda', texto: 'Taboão' },
     ]
     c1.abrir_com = { video: 'V1', inicio: 145.2, fim: 147.6, texto: 'Moço, você é o Rodrigo?', t_no_corte: 58.3, motivo: 'Frase mais forte do corte aparece depois dos 5 s' }
     c1.abrir_com_ligado = false
@@ -313,7 +314,9 @@ function comCamposNovos(cs: Corte[]): Corte[] {
   if (c1) { c1.fala_chave_ok = 'aproximada'; c1.avisos = ['A fala-chave do Claude não é literal (confira o trecho).'] }
   const c4 = cs.find((c) => c.id === 'C4')
   if (c4) {
-    c4.parte = { n: 1, de: 2 }
+    c4.parte = { n: 1, de: 2, grupo: 'gps' }
+    c4.desfocar = true
+    c4.relatorio_render = { aviso_previa: 'A prévia sai sem o desfoque; o vídeo final sai com desfoque', avisos: ['A prévia sai sem o desfoque; o vídeo final sai com desfoque'] }
     c4.avisos = ['Começa sem ninguém na câmera (só o painel/estrada nos primeiros segundos).']
   }
   const c3 = cs.find((c) => c.id === 'C3')
@@ -342,7 +345,7 @@ function sugestoesSexta(): Corte[] {
     id: `S${i + 1}`, forca: f, titulo_gancho: g, motivo: m, trechos: [tr(v, a, b)], longo, aprovado: false, reserva: false, sugestao: true,
     horario: '', previa_estado: null, etiquetas: ['Densidade de fala'], sugerido_por: 'heuristica',
     ...(g.startsWith('Quanto meu passageiro') ? { exige_consentimento: true } : {}),
-    ...(g.startsWith('O passageiro que dormiu') ? { parte: { n: 2, de: 2 } } : {}),
+    ...(g.startsWith('O passageiro que dormiu') ? { parte: { n: 2, de: 2, grupo: 'gps' } } : {}),
   }))
 }
 
@@ -448,6 +451,7 @@ const lotes: LoteMock[] = [
       horas_camera: { confiavel: false, ajuste_min: 0, n_horas_faladas: 1, aviso: 'A hora da câmera não foi confirmada por 2 horas ditas na fala: os selos de horário ficaram desligados.' } }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
     copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude', canal: 'danilo',
+    serie_faturamento_pendente: { data: diaLocal(AGORA - 86400), canal: 'danilo', pergunta: `Quanto o Danilo fez em ${diaLocal(AGORA - 86400).slice(8, 10)}/${diaLocal(AGORA - 86400).slice(5, 7)}?` },
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
@@ -971,6 +975,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     nDaSerie(sel)
     return structuredClone(sel)
   }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/nomes_liberados$/))) return { nomes: [(corpo as { nome?: string })?.nome ?? ''].filter(Boolean) }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/selo_serie$/))) { delete (achar(r[1]) as Lote & { selo_serie?: unknown }).selo_serie; return { ok: true } }
   if ((r = m(/^\/api\/canais\/([^/]+)\/hashtags$/))) {
     const c = canais.find((x) => x.id === decodeURIComponent(r![1]))
     if (!c) throw new ErroApi(404, 'Canal não encontrado.')

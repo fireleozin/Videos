@@ -600,11 +600,26 @@ def _protegidas(hot: str, jeito: str) -> frozenset:
     return frozenset(out)
 
 
+def _palavrao(texto: str, cfg: dict) -> bool:
+    """Palavrão: a mesma lista da seleção (heuristica.PALAVRAO) e as palavras da censura do app (cfg["censura"])."""
+    t = str(texto)
+    try:
+        from . import heuristica
+        if heuristica.PALAVRAO.search(t):
+            return True
+    except Exception:          # sem a seleção à mão: fica só a lista da censura
+        pass
+    nuc = _sem_acento(re.sub(r"[^\wÀ-ú*]", "", t).lower())
+    censura = cfg.get("censura") if isinstance(cfg.get("censura"), dict) else config.PADRAO.get("censura") or {}
+    return any(nuc == _sem_acento(str(k).lower()) or nuc == _sem_acento(str(v).lower()) for k, v in censura.items())
+
+
 def palavra_duvidosa(w, cfg: dict | None = None) -> bool:
     """A palavra da transcrição ([ini, fim, palavra, probabilidade]) fica fora da legenda? Some quando o Whisper
     não tem certeza: probabilidade abaixo de LIMIAR_DUVIDOSA numa palavra pouco comum, ou abaixo de
-    LIMIAR_INEXISTENTE numa palavra que não existe no português. Nunca some: número (algarismo ou por extenso),
-    moeda ("mangotes"), palavra curta (até 2 letras), hotword e "jeito de falar" do canal."""
+    LIMIAR_INEXISTENTE numa palavra que não existe no português. Nunca some (com ou sem o wordfreq instalado):
+    número (algarismo ou por extenso), moeda ("mangotes"), palavra curta (até 2 letras), hotword e "jeito de falar"
+    do canal e palavrão (ele é censurado, não escondido)."""
     try:
         prob = float(w[3])
         texto = str(w[2])
@@ -627,7 +642,13 @@ def palavra_duvidosa(w, cfg: dict | None = None) -> bool:
     canal = cfg.get("canal") or cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
     hot = (cfg.get("hotwords") or {}).get(canal, "") if isinstance(cfg.get("hotwords"), dict) else ""
     jeito = (cfg.get("jeito_de_falar") or {}).get(canal, "") if isinstance(cfg.get("jeito_de_falar"), dict) else ""
-    if nuc in _protegidas(str(hot if not isinstance(hot, list) else ",".join(hot)), str(jeito)):
+    if isinstance(hot, (list, tuple)):
+        hot = ",".join(map(str, hot))
+    if isinstance(jeito, (list, tuple)):
+        jeito = "\n".join(map(str, jeito))
+    if nuc in _protegidas(str(hot or ""), str(jeito or "")):
+        return False
+    if _palavrao(texto, cfg):        # palavrão é censurado ("c*ralho"), nunca escondido calado
         return False
     freq = _frequencia_pt(baixa)
     if freq is None:                 # sem o wordfreq: só a probabilidade, e só em palavra comprida
