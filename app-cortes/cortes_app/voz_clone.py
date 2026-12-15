@@ -270,7 +270,7 @@ def _instalar(motor: str) -> None:
         pedido = base / "tmp" / "baixar.json"
         pedido.write_text(json.dumps({"motor": motor, "acao": "baixar", "repo": m["repo"]}), encoding="utf-8")
         _rodar_log([py, MOTOR_SCRIPT, pedido], env,
-                   f"Baixando o modelo de voz (~{m['baixar_gb']:.1f} GB)", 0.45, 0.98, 7200)
+                   f"Baixando o modelo de voz (~{m['baixar_gb']:.1f} GB)".replace(".", ","), 0.45, 0.98, 7200)
         _marca_pronto(motor).write_text(json.dumps({"motor": motor, "em": time.time(), "pacotes": m["pacotes"]}),
                                         encoding="utf-8")
         with _trava:
