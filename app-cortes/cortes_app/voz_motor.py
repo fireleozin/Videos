@@ -24,8 +24,8 @@ def _diz(*a):
 
 
 def _chatterbox(p):
+    import soundfile as sf
     import torch
-    import torchaudio
     from chatterbox.mtl_tts import ChatterboxMultilingualTTS
     m = ChatterboxMultilingualTTS.from_pretrained(device="cpu")
     if p["acao"] == "baixar":
@@ -37,7 +37,7 @@ def _chatterbox(p):
         wav = m.generate(txt, language_id="pt", audio_prompt_path=p["referencia"], exaggeration=0.5,
                          cfg_weight=0.5)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
-        torchaudio.save(arq, wav, m.sr)
+        sf.write(arq, wav.squeeze(0).cpu().numpy(), m.sr)   # soundfile: no Windows o torchaudio.save pode não ter backend
         saidas.append(arq)
         _diz("PRONTO", arq, round(time.time() - t0, 1))
         _diz("PROG", i + 1, len(p["partes"]))
