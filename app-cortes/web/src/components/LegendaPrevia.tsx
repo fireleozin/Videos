@@ -4,7 +4,7 @@ import type { AparenciaLegenda } from '../api/types'
 
 // Estilos de legenda desenhados em CSS para a prévia ao vivo e para a amostra de cada cartão da escolha. Imitam o
 // que o motor desenha (cortes_app/legendas.py), com as mesmas fontes (servidas em /api/fontes; sem elas, parecidas).
-export const ESTILOS_LEGENDA_NOVOS = new Set(['explosao', 'uma_palavra', 'minimalista', 'revelar', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa'])
+export const ESTILOS_LEGENDA_NOVOS = new Set(['explosao', 'uma_palavra', 'minimalista', 'revelar', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa', 'branca'])
 
 const VERDE = '#3EE58A'   // dinheiro (o motor pinta valor em reais de verde)
 const F = {
@@ -18,7 +18,7 @@ const F = {
 }
 /** Tamanho do motor (unidades da legenda); na tela ≈ × 0,62 no vídeo de 1080. Os de antes usam a Aparência (96). */
 const TAM: Record<string, number> = {
-  explosao: 238, uma_palavra: 210, minimalista: 86, revelar: 118, marca_texto: 130, empilhado: 100, neon: 106, editorial: 74, conversa: 92,
+  explosao: 238, uma_palavra: 210, minimalista: 86, revelar: 118, marca_texto: 130, empilhado: 100, neon: 106, editorial: 74, conversa: 92, branca: 74,
 }
 const TAM_ANTIGOS = 155
 
@@ -81,6 +81,13 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
       return (
         <span style={{ fontFamily: F.tiktok, fontWeight: 800, fontSize: fs, color: W, lineHeight: 1.2, whiteSpace: 'nowrap', textShadow: `0 ${2 * k}px ${8 * k}px rgba(0,0,0,.8)` }}>
           {E}{amostra ? `${t.frase[0]} ${t.frase[1]}` : 'eu nunca vi'} <span style={{ opacity: 0.6 }}>{amostra ? t.frase[2] : 'isso'}</span>
+        </span>
+      )
+    case 'branca':
+      // só letra branca: contorno fino e sombra suave, sem caixa nem tarja (legenda da narração)
+      return (
+        <span style={{ fontFamily: F.montserrat, fontWeight: 800, fontSize: fs, color: '#fff', lineHeight: 1.2, whiteSpace: 'nowrap', textShadow: `0 ${2 * k}px ${4 * k}px rgba(0,0,0,.55)`, WebkitTextStroke: `${Math.max(0.6, 1.6 * k)}px rgba(0,0,0,.6)`, paintOrder: 'stroke fill' }}>
+          {E}{amostra ? `${t.frase[0]} ${t.frase[1]} ${t.frase[2]}` : 'eu nunca vi isso'}
         </span>
       )
     case 'revelar':

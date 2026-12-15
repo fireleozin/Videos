@@ -2,12 +2,13 @@
 // selo de risco e a escolha da música do lote e de cada corte.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Music2, Pause, Play } from 'lucide-react'
+import { AlertTriangle, FileAudio, Music2, Pause, Play } from 'lucide-react'
 import type { EscolhaMusicaCorte, EscolhaMusicaLote } from '../api/types'
-import { bibliotecaCompartilhada, rotuloBpm } from '../api/musica'
+import { apiMusica, bibliotecaCompartilhada, rotuloBpm } from '../api/musica'
 import type { BibliotecaMusica, Faixa } from '../api/musica'
 import { Botao, Interruptor, Segmentado, Selecao, Selo } from './ui'
 import { cx } from '../lib/formato'
+import { useToast } from './Toast'
 
 // ------------------------------------------------------------------ tocador único (uma música por vez)
 let audio: HTMLAudioElement | null = null
@@ -111,7 +112,7 @@ function useBiblioteca(canal?: string) {
 const prontas = (b: BibliotecaMusica | null) => (b?.faixas ?? []).filter((f) => f.estado === 'pronto' || f.estado === 'analisando')
 
 function rotuloFaixa(f: Faixa) {
-  return `${f.titulo}${f.risco ? ' · YouTube (risco)' : ' · livre'} · ${rotuloBpm(f)}`
+  return `${f.titulo} · ${rotuloBpm(f)}`
 }
 
 function OpcoesFaixas({ faixas }: { faixas: Faixa[] }) {
@@ -142,7 +143,7 @@ export function MusicaDoLote({ valor, mudar, canal, edicao }:
         <h3 id="musica-lote-titulo" className="flex items-center gap-1.5 text-[14px] font-medium text-texto">
           <Music2 className="h-4 w-4 text-texto2" aria-hidden />Música {edicao ? 'do vídeo' : 'do lote'}
         </h3>
-        <Selecao aria-labelledby="musica-lote-titulo" className="min-w-[220px] max-w-[420px] flex-1" value={valorSel}
+        <Selecao aria-labelledby="musica-lote-titulo" className="min-w-[200px] flex-1" value={valorSel}
           onChange={(e) => {
             const x = e.target.value
             if (x === 'config' || x === 'nenhuma') mudar({ ...v, modo: x, faixa: undefined })
@@ -155,22 +156,26 @@ export function MusicaDoLote({ valor, mudar, canal, edicao }:
         </Selecao>
         {escolhida && <BotaoTocar url={escolhida.arquivo_url} rotulo={escolhida.titulo} />}
         {escolhida?.risco && <SeloRisco />}
-        <Link to="/musica" className="text-[13px] text-primario-claro underline-offset-2 hover:underline">Buscar ou baixar músicas</Link>
       </div>
       {sumiu && <p className="mt-2 text-[12px] text-atencao">Essa faixa foi apagada da biblioteca: o vídeo sai sem música. Escolha outra.</p>}
       {erro && <p className="mt-2 text-[12px] text-texto3">Não consegui carregar a lista de músicas agora.</p>}
       {temMusica && (
-        <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1 border-t border-linha pt-2 md:grid-cols-[minmax(0,1fr)_auto]">
+        <div className="mt-2 border-t border-linha pt-1.5">
           <Interruptor compacto ligado={!!v.ritmo} mudar={(r) => mudar({ ...v, ritmo: r })} rotulo="Cortar no ritmo"
             descricao="Trocas de cena, pop-ups e zoom caem na batida mais perto (até 0,12 s). Só mexe no silêncio: a fala nunca é cortada." />
-          <div className="flex items-center gap-2 self-center">
-            <span className="text-[13px] text-texto2" id="musica-vol">Volume da música</span>
-            <Segmentado tam="sm" valor={v.volume ?? 'medio'} mudar={(x) => mudar({ ...v, volume: x })}
-              opcoes={[{ valor: 'baixo', rotulo: 'Baixo' }, { valor: 'medio', rotulo: 'Médio' }, { valor: 'alto', rotulo: 'Alto' }]} />
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[14px] text-texto" id="musica-vol">Volume da música</span>
+            <div role="group" aria-labelledby="musica-vol">
+              <Segmentado tam="sm" valor={v.volume ?? 'medio'} mudar={(x) => mudar({ ...v, volume: x })}
+                opcoes={[{ valor: 'baixo', rotulo: 'Baixo' }, { valor: 'medio', rotulo: 'Médio' }, { valor: 'alto', rotulo: 'Alto' }]} />
+            </div>
           </div>
         </div>
       )}
-      {temMusica && <p className="mt-1 text-[12px] leading-[18px] text-texto3">A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala e sobe nas pausas. Cada corte pode trocar em “Mais ajustes”.</p>}
+      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
+        {temMusica ? 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala. Cada corte pode trocar em “Mais ajustes”. ' : ''}
+        <Link to="/musica" className="text-primario-claro underline-offset-2 hover:underline">Buscar ou baixar músicas</Link>
+      </p>
     </section>
   )
 }
@@ -212,4 +217,30 @@ export function SeloMusicaCorte({ valor, canal }: { valor?: EscolhaMusicaCorte; 
   return <Selo icone={Music2} cor={f?.risco ? 'amarelo' : 'cinza'} titulo={f ? `${f.titulo}${f.risco ? ` · ${TEXTO_RISCO}` : ''}` : 'Música própria'}>
     {f?.risco ? 'Música · risco' : 'Música própria'}
   </Selo>
+}
+
+// ------------------------------------------------------------------ "Baixar o áudio (MP3)" (D6)
+/** Tira o MP3 do vídeo pronto (ou do original) para a pasta dados\musicas\audios do app, no D: (nunca na pasta
+ *  Downloads do Windows, que fica no C:). */
+export function BotaoMp3({ lote, item, video, tam = 'md' }: { lote: string; item?: string; video?: string; tam?: 'sm' | 'md' }) {
+  const toast = useToast()
+  const [fazendo, setFazendo] = useState(false)
+  async function extrair() {
+    setFazendo(true)
+    try {
+      const r = await apiMusica.extrairAudio({ lote, ...(item ? { item_id: item } : {}), ...(video ? { video } : {}) })
+      toast.ok(`Áudio salvo: ${r.nome} (pasta dados\\musicas\\audios do app).`)
+      try { await apiMusica.abrirPasta('audios') } catch { /* sem Explorador (demonstração): o aviso já diz onde ficou */ }
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setFazendo(false)
+    }
+  }
+  return (
+    <Botao variante="fantasma" tam={tam} icone={FileAudio} carregando={fazendo} onClick={extrair}
+      title="Salva só o som deste vídeo em MP3 na pasta de áudios do app (no D:) e abre a pasta">
+      Áudio MP3
+    </Botao>
+  )
 }

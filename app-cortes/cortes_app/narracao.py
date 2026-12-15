@@ -880,6 +880,26 @@ def ativa(lote: str) -> bool:
     return bool(est and est.get("tipo") in TIPOS_NARRACAO and est.get("arquivo"))
 
 
+def opcoes_validas(opcoes: dict) -> dict:
+    """Opções do lote (Estúdio) conferidas: tipo conhecido; narração obrigatória e válida nos tipos com narração;
+    sem narração nos outros. Levanta ValueError com a explicação."""
+    op = dict(opcoes or {})
+    tipo = str(op.get("tipo_video") or ("montado" if op.get("narracao") else "conversa"))
+    if tipo not in TIPOS:
+        raise ValueError("Tipo de vídeo desconhecido.")
+    op["tipo_video"] = tipo
+    if tipo in TIPOS_NARRACAO:
+        op["narracao"] = validar_arquivo(op.get("narracao"))
+    else:
+        op.pop("narracao", None)
+    sug = op.get("sugestao_tipo")
+    if isinstance(sug, dict) and sug.get("tipo") in TIPOS:
+        op["sugestao_tipo"] = {"tipo": sug["tipo"], "motivo": str(sug.get("motivo") or "")[:300]}
+    else:
+        op.pop("sugestao_tipo", None)
+    return op
+
+
 def tipo_do_lote(dados: dict) -> str:
     op = (dados or {}).get("opcoes") or {}
     t = str(op.get("tipo_video") or "")

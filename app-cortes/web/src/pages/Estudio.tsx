@@ -20,6 +20,8 @@ import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interru
 import { Miniatura } from '../components/Midia'
 import { bytes, cx, mmss, nomeLote, plural, relativo } from '../lib/formato'
 import { paraOEstudio } from './Baixar'
+import { ESCOLHA_PADRAO, EscolhaAudioEdicao, faltaNaEscolha, opcoesDaEscolha, resumoEscolha } from '../components/NarracaoEstudio'
+import type { EscolhaAudio } from '../components/NarracaoEstudio'
 import { useDados } from '../lib/hooks'
 import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
@@ -306,6 +308,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   }, [passo])
   const [modo, setModo] = useState<Modo>(inicial?.modo ?? 'cortes')
   const [formatoEdicao, setFormatoEdicao] = useState<Formato>(inicial?.formatoEdicao ?? 'horizontal')
+  // 1.4.1: de onde vem o áudio da edição completa e o tipo do vídeo (conversa, vlog, narração por cima)
+  const [audioEd, setAudioEd] = useState<EscolhaAudio>(ESCOLHA_PADRAO)
   const [fontes, setFontes] = useState<Fonte[]>(() => inicial?.fontes ?? [])
   const fontesRef = useRef(fontes)
   fontesRef.current = fontes
@@ -629,12 +633,14 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const subindo = fontes.some((f) => f.estado === 'enviando')
   const podeEntrar = acesso === 'assinatura' && !!sistema?.claude.claude_code_instalado && !sistema.claude.claude_code_logado
   const claudeIndisponivel = acesso !== 'offline' && !!situacao && !situacao.ok
-  const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel && !lendoLista && !nadaMarcado
+  const faltaAudio = modo === 'edicao' ? faltaNaEscolha(audioEd) : null
+  const podeAnalisar = prontas.length > 0 && !subindo && !enviando && !claudeIndisponivel && !lendoLista && !nadaMarcado && !faltaAudio
   const formato: Formato = modo === 'edicao' ? formatoEdicao : 'vertical'
   const motivoBloqueio = !prontas.length ? 'Escolha pelo menos um vídeo em Origem.'
     : subindo ? 'Esperando terminar o envio dos arquivos…'
     : lendoLista ? 'Lendo os vídeos da pasta…'
     : nadaMarcado ? 'Marque pelo menos um vídeo em Origem.'
+    : faltaAudio ? faltaAudio
     : null
   const refsComGuia = (refs ?? []).filter((r) => r.guia && (!r.canal || r.canal === canal))
 
@@ -655,6 +661,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar, cenas_encenadas: encenada,
           ...(usarLista ? { ordem_manual: true } : {}),
+          ...(modo === 'edicao' ? opcoesDaEscolha(audioEd) : {}),
         },
       })
       // lote criado: o rascunho já cumpriu o papel
@@ -893,6 +900,12 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   </div>
                 </Bloco>
               )}
+              {modo === 'edicao' && (
+                <Bloco titulo="Áudio e tipo do vídeo" descricao="Muitos vlogs são gravados primeiro e narrados depois; outros vídeos são só a fala da gravação. Escolha como é este.">
+                  <EscolhaAudioEdicao valor={audioEd} mudar={setAudioEd}
+                    caminhos={usarLista ? [...marcados.map((v) => v.caminho), ...semLista.map((f) => f.caminho!)] : locais.map((f) => f.caminho!)} />
+                </Bloco>
+              )}
               {formato === 'vertical' ? (
                 <Bloco titulo="Enquadramento" descricao="Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.">
                   <div className="grid grid-cols-2 gap-3">
@@ -1056,6 +1069,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               {[
                 ['Canal', canais.nomeDe(canal) || '—'],
                 ['Saída', resumoSaida],
+                ...(modo === 'edicao' ? [['Tipo do vídeo', resumoEscolha(audioEd)]] : []),
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],

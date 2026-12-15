@@ -6,15 +6,18 @@ import {
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
+import { MusicaDoCorte, SeloMusicaCorte } from '../../components/Musica'
 import { Botao, BotaoIcone, Interruptor, NotaPalavra, Segmentado, Selecao, Selo, corNota } from '../../components/ui'
 import { Miniatura } from '../../components/Midia'
 import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 import { useFora } from '../../lib/hooks'
 import { CampoTempo } from './CampoTempo'
+import { ExtrasDoCorte } from '../../components/ExtrasCorte'
 import { temPainelAuto } from './automacao'
 import type { PadroesAuto } from './automacao'
 import { PainelOQueFez, ResumoAutomacao, TEXTO_SELOS_DESLIGADOS } from './OQueOAppFez'
+import { AjustesExtras, SeloPergunta, SeloValores } from './Revisao141'
 
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
@@ -67,6 +70,7 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
             <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
               descricao="Borra os rostos de quem não é o Danilo. Desligue nas cenas encenadas." />
           </div>
+          <MusicaDoCorte id={c.id} valor={c.musica} mudar={(m) => mudar((x) => { x.musica = m })} />
         </div>
         <div className="min-w-0">
           <div className="flex items-center justify-between">
@@ -104,7 +108,8 @@ function MaisAjustes({ c, videos, mudar }: { c: Corte; videos: VideoLote[]; muda
           </Botao>
         </div>
       </div>
-      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Mudou tempos ou enquadramento? Clique em “Atualizar prévia” para ver como ficou.</p>
+      <ExtrasDoCorte c={c} mudar={mudar} />
+      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Mudou tempos, enquadramento ou efeitos? Clique em “Atualizar prévia” para ver como ficou.</p>
     </div>
   )
 }
@@ -384,7 +389,10 @@ export const CartaoCorte = memo(function CartaoCorte({
             {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
             {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
+            <SeloMusicaCorte valor={c.musica} />
             {c.parte && <Selo cor="violeta" icone={Split} titulo={`A mesma história continua em outro corte, postado em seguida. O vídeo mostra “PARTE ${c.parte.n}” no começo.`}>Parte {c.parte.n}/{c.parte.de}</Selo>}
+            <SeloPergunta c={c} />
+            {!c.sugestao && <SeloValores loteId={loteId} c={c} mudar={mudar} />}
           </div>
           {c.exige_consentimento && (c.consentimento_confirmado ? (
             <p className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-[18px] text-texto2">
@@ -499,6 +507,7 @@ export const CartaoCorte = memo(function CartaoCorte({
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
           aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} />}
         {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} />}
+        {ajustes && <AjustesExtras c={c} mudar={mudar} />}
       </div>
     </article>
   )

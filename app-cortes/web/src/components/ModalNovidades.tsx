@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ArrowRight, Captions, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
+import { ArrowRight, AudioWaveform, Captions, FileAudio, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -47,6 +47,13 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Uma lista curta de nomes do canal (Comfort, Black, 99…) para a legenda acertar.' },
   { icone: ShieldCheck, titulo: 'Volume igual e cor do celular corrigida',
     texto: 'Todos os vídeos saem com o mesmo volume, e o vídeo do celular novo sai com as cores certas. Não precisa fazer nada.' },
+  // 1.5.0 — música e ritmo
+  { icone: Music2, titulo: 'Música: livre ou do YouTube', onde: '/musica',
+    texto: 'Nova tela Música: busque pelo nome no YouTube, ouça 20 s e baixe só o áudio (com aviso de risco de strike), ou use as músicas livres da Biblioteca de Áudio do YouTube e do Pixabay. Na revisão, escolha a música do lote e de cada corte; a voz fica sempre por cima.' },
+  { icone: AudioWaveform, titulo: 'Cortar no ritmo', onde: 'revisao',
+    texto: 'O app mede a batida (BPM) de cada música. Ligando “Cortar no ritmo” na Música do lote, as trocas de cena, os pop-ups e o zoom caem na batida. Vem desligado.' },
+  { icone: FileAudio, titulo: 'Só o áudio em MP3',
+    texto: 'Nos vídeos prontos, o botão “Áudio MP3” salva o som do corte na pasta de áudios do app, no D:.' },
 ]
 
 /** "Novidades da versão 1.4.0": abre sozinha uma vez, na primeira abertura depois de atualizar (quem já usava o app),

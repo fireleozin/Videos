@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
-  Sun, Target,
+  Sun, Target, Music2, Sparkles,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -17,6 +17,7 @@ import { Barra, Botao, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
+import { AjudaRodape } from './Diagnostico'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -170,6 +171,8 @@ function BarraLateral() {
             titulo={atividade?.aguardando_revisao ? `${atividade.aguardando_revisao} esperando sua revisão` : undefined} />
           <Item para="/cortes" icone={Film} rotulo="Meus cortes" contador={atividade?.n_cortes} />
           <Item para="/memes" icone={Laugh} rotulo="Memes" />
+          <Item para="/musica" icone={Music2} rotulo="Música" />
+          <Item para="/efeitos" icone={Sparkles} rotulo="Efeitos prontos" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />
@@ -182,6 +185,7 @@ function BarraLateral() {
       </nav>
 
       <div className="mt-2 shrink-0 border-t border-linha pt-2"><Armazenamento /></div>
+      <AjudaRodape />
       <div className="flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
         <BotaoAbrirDados />
         {sistema && <span className="num truncate" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}

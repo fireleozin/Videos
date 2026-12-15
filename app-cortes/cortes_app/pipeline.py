@@ -432,6 +432,9 @@ def baixar_link(link: str, destino: Path, qualidade: str = "1080p", progresso=No
     destino.mkdir(parents=True, exist_ok=True)
     if ("drive.google.com" in link or "docs.google.com" in link) and "/folders/" in link:
         return _baixar_pasta_drive(link, destino, progresso, cancelar)
+    from . import drive          # 1.4.1: arquivo único do Drive (vídeo ou áudio), com as checagens de segurança
+    if drive.id_do_link(link):
+        return [str(drive.baixar_arquivo(link, destino, progresso, cancelar))]
     antes = set(destino.rglob("*"))
     if "drive.google.com" in link or "docs.google.com" in link:
         import inspect

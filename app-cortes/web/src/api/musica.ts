@@ -101,5 +101,6 @@ export function rotuloBpm(f: Pick<Faixa, 'bpm' | 'confianca' | 'estado'>): strin
 export function mmssMusica(s: number | null | undefined): string {
   if (!s || s <= 0) return '—'
   const t = Math.round(s)
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`
+  const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), seg = String(t % 60).padStart(2, '0')
+  return h ? `${h}:${String(m).padStart(2, '0')}:${seg}` : `${m}:${seg}`
 }

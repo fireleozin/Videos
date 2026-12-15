@@ -1,0 +1,164 @@
+"""Editor do corte (1.6.0): validação das camadas, conversão de tempo, pedaços de velocidade/replay, desfoque e
+detector de placas (sem FFmpeg)."""
+from types import SimpleNamespace
+
+import numpy as np
+
+from cortes_app import editor_render as er
+from cortes_app import placas
+
+
+def test_normalizar_edicoes_limita_e_ignora_o_que_nao_presta():
+    eds = er.normalizar_edicoes([
+        {"id": "a", "tipo": "velocidade", "video": "V1", "inicio": 2, "fim": 4, "velocidade": 9},
+        {"id": "b", "tipo": "velocidade", "video": "V1", "inicio": 2, "fim": 4, "velocidade": 1.0},   # sem efeito
+        {"id": "c", "tipo": "congelar", "video": "V1", "inicio": 5, "fim": 50},
+        {"id": "d", "tipo": "zoom", "video": "V1", "inicio": 1, "intensidade": "absurda"},
+        {"id": "e", "tipo": "transicao", "video": "V1", "inicio": 1, "trecho": 0},                    # antes do 1º
+        {"id": "f", "tipo": "transicao", "video": "V1", "inicio": 1, "trecho": 2, "estilo": "xyz"},
+        {"id": "g", "tipo": "pronto", "video": "V1", "inicio": 1},                                    # sem efeito
+        {"id": "h", "tipo": "replay", "video": "V1", "inicio": 3, "fim": 4, "ligado": False},
+        {"id": "i", "tipo": "tremor", "video": "V1", "inicio": "x"},
+        "lixo", None, {"tipo": "zoom"},
+    ])
+    por = {e["id"]: e for e in eds}
+    assert set(por) == {"a", "c", "d", "f"}
+    assert por["a"]["velocidade"] == 2.0
+    assert por["c"]["fim"] - por["c"]["inicio"] == er.DUR_FAIXA["congelar"][1]
+    assert por["d"]["intensidade"] == "media" and por["d"]["fim"] > por["d"]["inicio"]
+    assert por["f"]["estilo"] == "flash"
+
+
+def _info(video, a, b, offset, ints=None, oi=0, **kw):
+    rel = ints if ints is not None else [(0.0, b - a)]
+    return dict(video=video, orig_a=a, orig_b=b, offset=offset, ints=rel, oi=oi, **kw)
+
+
+def test_tempo_final_segue_o_corte_das_pausas():
+    # trecho V1 10-20 com uma pausa tirada de 13 a 15 (relativo: 0-3 e 5-10); depois V2 0-5
+    info = [_info("V1", 10, 20, 0.0, [(0.0, 3.0), (5.0, 10.0)]), _info("V2", 0, 5, 8.0, oi=1)]
+    assert er.tempo_final(info, "V1", 11.0) == 1.0
+    assert er.tempo_final(info, "V1", 16.0) == 4.0          # 3 s antes da pausa + 1 s depois
+    assert er.tempo_final(info, "V1", 14.0) == 3.0          # dentro da pausa: começo do pedaço seguinte
+    assert er.tempo_final(info, "V2", 2.0) == 10.0
+    assert er.tempo_final(info, "V2", 30.0) is None
+    assert er.tempo_final(info, "V9", 1.0) is None
+    assert er._inicio_do_trecho(info, 1) == 8.0
+
+
+def test_pecas_de_velocidade_e_replay():
+    pecas = er._pecas(10.0, [(2.0, 4.0, 2.0)], [(5.0, 6.0, 0.5)])
+    assert pecas == [(0.0, 2.0, 1.0, False), (2.0, 4.0, 2.0, False), (4.0, 6.0, 1.0, False),
+                     (5.0, 6.0, 0.5, True), (6.0, 10.0, 1.0, False)]
+    assert abs(sum((y - x) / s for x, y, s, _ in pecas) - (10 - 1 + 2)) < 1e-9
+    # faixas sobrepostas: a primeira manda
+    pecas = er._pecas(10.0, [(1.0, 5.0, 0.5), (4.0, 6.0, 2.0)], [])
+    assert (1.0, 5.0, 0.5, False) in pecas and (5.0, 6.0, 2.0, False) in pecas
+
+
+def test_transicao_do_usuario_tira_a_automatica():
+    c = {"edicoes": [{"tipo": "transicao", "video": "V1", "inicio": 3, "trecho": 1, "estilo": "preto"}]}
+    assert er.transicao_do_usuario(c, {"_oi": 1})
+    assert not er.transicao_do_usuario(c, {"_oi": 2})
+    assert not er.transicao_do_usuario(c, {"_oi": 1, "_cont": True})     # outro plano do mesmo trecho
+    assert not er.transicao_do_usuario({}, {"_oi": 1})
+
+
+def test_desfoques_por_video_e_por_tempo():
+    c = {"desfoques": [{"id": "a", "video": "V1", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.1},
+                       {"id": "b", "video": "V2", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.1},
+                       {"id": "c", "video": "V1", "x": 0.5, "y": 0.5, "w": 0.9, "h": 0.9, "inicio": 12, "fim": 14},
+                       {"id": "d", "video": "V1", "x": 0.5, "y": 0.5, "w": 0.0, "h": 0.2},      # vazio
+                       {"id": "e", "video": "V1", "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.2, "inicio": 50, "fim": 60}]}
+    areas = er.areas_borrar(c, {}, "V1", "x.mp4", None, 10.0, 20.0)
+    assert len(areas) == 2
+    assert areas[0]["t0"] is None
+    assert areas[1]["t0"] == 2.0 and areas[1]["t1"] == 4.0
+    assert areas[1]["x"] + areas[1]["w"] <= 1.0 and areas[1]["y"] + areas[1]["h"] <= 1.0   # cortada na borda
+    inf = SimpleNamespace(largura=1920, altura=1080)
+    f = er.filtro_borrar({"borrar": areas, "inf": inf}, 3)
+    assert f.startswith(",split=2[bz3_0a]") and "enable='between(t,2.000,4.000)'" in f
+    assert "crop=384:108:192:108" in f
+    assert er.filtro_borrar({"borrar": [], "inf": inf}, 0) == ""
+
+
+def test_vista_vira_recorte_9x16():
+    inf = SimpleNamespace(largura=1920, altura=1080, vertical=False)
+    f = er.filtro_vista(0, {"x": 0.5, "y": 0.0, "w": 0.3164, "h": 1.0}, inf, 1080, 1920)
+    assert f.startswith("[s0]crop=606:1080:") and f.endswith("[lay0]") and "scale=1080:1920" in f
+    # recorte menor (mais zoom) e perto da borda: continua dentro do quadro
+    f = er.filtro_vista(1, {"x": 0.95, "y": 0.6, "w": 0.1, "h": 0.4}, inf, 1080, 1920)
+    larg, alt, x, y = (int(v) for v in f.split("crop=")[1].split(",")[0].split(":"))
+    assert x + larg <= 1920 and y + alt <= 1080 and abs(larg / alt - 9 / 16) < 0.02
+
+
+def test_vistas_validas_ignora_incompletas():
+    cfg = {"vistas_gopro": {"estrada": {"caminho": "a.mp4", "tempo": 1, "x": 0, "y": 0, "w": 0.3, "h": 1},
+                            "interior": {"caminho": "", "tempo": 1, "x": 0, "y": 0, "w": 0.3, "h": 1},
+                            "outra": {"caminho": "b.mp4"}}}
+    assert list(er.vistas_validas(cfg)) == ["estrada"]
+    assert er.vista_para({}, "x.mp4", None, 0, 1) is None
+
+
+def _quadro_com_placa():
+    import cv2
+    rng = np.random.default_rng(1)
+    img = cv2.GaussianBlur(rng.normal(90, 25, (540, 960, 3)).clip(0, 255).astype("uint8"), (7, 7), 0)
+    cv2.rectangle(img, (300, 250), (700, 450), (40, 40, 50), -1)
+    cv2.rectangle(img, (430, 370), (580, 418), (235, 235, 235), -1)
+    cv2.putText(img, "BRA2E19", (438, 412), cv2.FONT_HERSHEY_SIMPLEX, 0.95, (20, 20, 20), 3)
+    cv2.rectangle(img, (50, 100), (250, 150), (240, 240, 240), -1)            # faixa branca sem letras
+    return img
+
+
+def test_detector_acha_a_placa_e_nao_acha_ruido():
+    caixas = placas.detectar_quadro(_quadro_com_placa())
+    assert len(caixas) == 1
+    x, y, w, h, nota = caixas[0]
+    assert 420 <= x <= 440 and 360 <= y <= 395 and 130 <= w <= 175 and nota >= placas.NOTA_MIN
+    ruido = np.random.default_rng(3).normal(120, 40, (540, 960, 3)).clip(0, 255).astype("uint8")
+    assert placas.detectar_quadro(ruido) == []
+    assert placas.detectar_quadro(np.full((540, 960, 3), 200, np.uint8)) == []
+
+
+def test_trilhas_juntam_deteccoes_seguidas():
+    dets = [{"t": t, "x": 0.4 + 0.002 * k, "y": 0.6, "w": 0.15, "h": 0.06, "nota": 0.8} for k, t in enumerate([1, 2, 3])]
+    dets.append({"t": 9.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.04, "nota": 0.6})
+    tr = placas.trilhas(dets)
+    assert len(tr) == 2
+    assert tr[0]["inicio"] == 0.5 and tr[0]["fim"] == 3.5 and tr[0]["n"] == 3
+    assert tr[0]["x"] < 0.4 and tr[0]["x"] + tr[0]["w"] > 0.554
+
+
+def test_placa_ignorada():
+    p = {"video": "V1", "x": 0.4, "y": 0.6, "w": 0.15, "h": 0.06, "inicio": 1, "fim": 3}
+    assert er._ignorada(p, [{"video": "V1", "x": 0.41, "y": 0.6, "w": 0.15, "h": 0.06}])
+    assert not er._ignorada(p, [{"video": "V2", "x": 0.41, "y": 0.6, "w": 0.15, "h": 0.06}])
+    assert not er._ignorada(p, [{"video": "V1", "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.06}])
+    assert not er._ignorada(p, "lixo")
+
+
+def test_placas_desligadas_por_padrao():
+    assert not er.placas_ligadas({}, {})
+    assert er.placas_ligadas({}, {"desfocar_placas": True})
+    assert not er.placas_ligadas({"placas_auto": False}, {"desfocar_placas": True})
+    assert er.placas_ligadas({"placas_auto": True}, {})
+
+
+def test_lista_de_efeitos_prontos():
+    itens = er.listar_prontos()
+    assert all({"id", "nome", "tipo", "baixado", "origem"} <= set(x) for x in itens)
+    assert len({x["id"] for x in itens}) == len(itens)
+
+
+def test_lista_de_efeitos_prontos_sem_os_modulos(monkeypatch):
+    import builtins
+    orig = builtins.__import__
+
+    def sem(nome, *a, **k):
+        if nome.endswith(("efeitos_prontos", "animacoes")) or (a and a[2] and set(a[2]) & {"efeitos_prontos", "animacoes"}):
+            raise ImportError(nome)
+        return orig(nome, *a, **k)
+    monkeypatch.setattr(builtins, "__import__", sem)
+    itens = er.listar_prontos()          # cai na lista do repositório (nada baixado)
+    assert itens and any(x["tipo"] == "som" for x in itens) and not any(x["baixado"] for x in itens)

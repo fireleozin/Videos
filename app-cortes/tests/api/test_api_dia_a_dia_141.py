@@ -6,7 +6,21 @@ import time
 import urllib.request
 import zipfile
 
-from cortes_app import celular, config, pipeline
+from cortes_app import celular, config, pipeline, transcrever
+
+
+def porta_livre() -> int:
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def gravar_transcricao(caminho, tr: dict) -> None:
+    """(cópia do helper do conftest: importar o conftest de novo refaria as pastas da sessão)"""
+    modelo = config.carregar().get("whisper_modelo", "large-v3-turbo")
+    config.CACHE.mkdir(parents=True, exist_ok=True)
+    (config.CACHE / f"{transcrever._chave_cache(str(caminho), modelo)}.json").write_text(json.dumps(tr), encoding="utf-8")
 
 
 def _com_pronto(lote_sintetico, nome="l1", n=2, **extra):
@@ -87,7 +101,6 @@ def test_celular_qr_so_na_rede_e_expira(cliente, lote_sintetico, monkeypatch):
     l, _ = _com_pronto(lote_sintetico)
     monkeypatch.setattr(celular, "ip_da_rede", lambda: "127.0.0.1")
     monkeypatch.setattr(celular, "_privado", lambda ip: ip == "127.0.0.1")      # no teste, o "celular" é este PC
-    from tests.conftest import porta_livre
     monkeypatch.setattr(celular, "PORTA", porta_livre())
     r = cliente.post("/api/celular", json={"lote": l.id, "item": "C1"})
     assert r.status_code == 200, r.text
@@ -117,7 +130,6 @@ def test_celular_expira_sem_sinal(monkeypatch, tmp_path):
     arq = tmp_path / "a.mp4"
     arq.write_bytes(b"0" * 10)
     monkeypatch.setattr(celular, "ip_da_rede", lambda: "127.0.0.1")
-    from tests.conftest import porta_livre
     monkeypatch.setattr(celular, "PORTA", porta_livre())
     d = celular.abrir(str(arq), "a")
     celular._links[d["token"]]["sinal"] -= celular.SEM_SINAL_S + 1
@@ -171,7 +183,6 @@ def test_estoque_e_disco(cliente, lote_sintetico):
 
 
 def test_valores_do_corte_e_ouvido_no_fechamento(cliente, lote_sintetico):
-    from tests.conftest import gravar_transcricao
     l = lote_sintetico("l2")
     tr = {"duracao": 6, "segmentos": [{"ini": 0.3, "fim": 5, "texto": "fechei com 412 reais hoje"}],
           "palavras": [[0.3, 0.6, "fechei", .9], [0.6, 0.9, "com", .9], [1.0, 1.4, "412", .9], [1.4, 1.8, "reais", .9],

@@ -1,0 +1,253 @@
+"""Narração gravada à parte e tipo do vídeo (1.4.1, N1/N2), sem FFmpeg: âncoras automáticas, planos (montado,
+bruto, híbrido), cenas sem fala do vlog, sugestão do tipo, opções do lote e o link do Google Drive."""
+import pytest
+
+from cortes_app import drive, narracao
+
+
+def pal(ini, fim, txt):
+    ws = txt.split()
+    d = (fim - ini) / len(ws)
+    return [[round(ini + k * d, 2), round(ini + k * d + d * 0.9, 2), w, 0.9] for k, w in enumerate(ws)]
+
+
+# ---------------------------------------------------------------- âncoras
+def test_ancoras_acham_a_mesma_fala_com_atraso():
+    video = pal(20, 22, "será que vai chover hein") + pal(60, 62, "rodamos 86km hoje") + pal(80, 82, "faturamos R$270 mano")
+    narr = (pal(1, 10, "olha nós aí acordando cedo pra caramba hoje de novo")
+            + pal(26, 30, "e aí será que ia chover ou não chover eu pensei que ia chover")
+            + pal(66, 69, "nosso dia aí 86km soldado em cinco horas")
+            + pal(87, 90, "fizemos 270 em treze viagens"))
+    anc = narracao.ancoras_automaticas(video, narr, "montado", 100, 100)
+    pares = [(round(a["n"]), round(a["v"])) for a in anc]
+    assert any(abs(n - 26.5) <= 1.5 and abs(v - 20.5) <= 1.5 for n, v in pares), pares    # será/chover
+    assert any(abs(v - 60.7) <= 1 and abs(n - 66.9) <= 1 for n, v in pares), pares        # 86km
+    assert any(abs(v - 81) <= 1.2 and abs(n - 87.7) <= 1.2 for n, v in pares), pares      # 270
+    # a mesma palavra repetida na narração ("chover" 3x): fica a ocorrência com o atraso das vizinhas
+    for a in anc:
+        assert 4.0 <= a["n"] - a["v"] <= 8.5
+
+
+def test_ancoras_sem_fala_no_video_ou_so_palavra_comum():
+    assert narracao.ancoras_automaticas([], pal(0, 5, "bom dia rapaziada"), "montado", 60, 60) == []
+    # só palavras vazias ("e", "que", "aí", "vamos") nunca viram âncora
+    assert narracao.ancoras_automaticas(pal(10, 12, "e que aí vamos"), pal(11, 13, "e que aí vamos"), "montado", 60, 60) == []
+
+
+def test_ancora_que_destoa_sai():
+    video = pal(10, 11, "chuteirinha nike") + pal(30, 31, "mercedes estacionamento") + pal(50, 51, "brincão vendido")
+    narr = pal(15, 16, "chuteirinha nike") + pal(35, 36, "mercedes estacionamento") + pal(52, 53, "brincão vendido")
+    anc = narracao.ancoras_automaticas(video, narr, "montado", 70, 70)
+    assert len(anc) == 3
+    # o atraso pula de 5 para 2 s em 20 s: plausível (fala cortada na edição), fica
+    longe = pal(15, 16, "chuteirinha nike") + pal(35, 36, "mercedes estacionamento") + pal(31, 32, "brincão vendido")
+    anc2 = narracao.ancoras_automaticas(video, longe, "montado", 70, 70)
+    assert all(a["n"] > 14 for a in anc2) and len(anc2) <= 2     # o "brincão" fora de ordem não entra
+
+
+# ---------------------------------------------------------------- montado
+def _contiguo(p):
+    segs = p["segmentos"]
+    for a, b in zip(segs, segs[1:]):
+        assert abs(a["o_fim"] - b["o_ini"]) < 0.01, (a, b)
+
+
+def test_montado_velocidade_limitada_e_nada_cortado():
+    p = narracao.plano_montado(100.0, 108.0, [(30.0, 25.0), (70.0, 60.0)], 0.0)
+    _contiguo(p)
+    assert all(narracao.VEL_MIN - 1e-6 <= s["fator"] <= narracao.VEL_MAX + 1e-6 for s in p["segmentos"])
+    assert p["segmentos"][0]["v_ini"] == 0 and p["segmentos"][-1]["v_fim"] == 100.0   # o vídeo inteiro entra
+    for s in p["segmentos"]:
+        assert s["fala"] is False
+    # cada âncora cai perto do lugar (dentro do limite de velocidade dá para acertar)
+    assert all(abs(e) < 0.6 for e in p["erros_ancoras"]), p["erros_ancoras"]
+
+
+def test_montado_sem_ancora_alinha_do_comeco_e_deslocamento():
+    p = narracao.plano_montado(60.0, 50.0, [], 0.0)
+    assert len(p["segmentos"]) == 1 and p["segmentos"][0]["fator"] == 1.0
+    p2 = narracao.plano_montado(60.0, 50.0, [], 2.5)
+    assert p2["pecas"][0]["o_ini"] == 2.5          # narração começa 2,5 s depois
+    p3 = narracao.plano_montado(60.0, 70.0, [], 0.0)   # narração mais longa: o vídeo desacelera (até 1,25x)
+    assert 1.0 < p3["segmentos"][0]["fator"] <= narracao.VEL_MAX
+    p4 = narracao.plano_montado(30.0, 70.0, [], 0.0)   # muito mais longa: avisa e corta o fim da narração
+    assert p4["avisos"] and p4["pecas"][0]["n_fim"] <= p4["duracao"] + 0.01
+
+
+# ---------------------------------------------------------------- bruto
+def test_bruto_sem_buraco_e_so_imagem_boa():
+    frs = narracao.frases(pal(1, 4, "bom dia rapaziada") + pal(5, 9, "hoje vamos rodar bastante na rua")
+                          + pal(10, 14, "chegamos na mercedes agora mesmo") + pal(15.5, 19, "e fechamos o dia bem"))
+    bons = [(0, 40), (55, 120), (130, 300)]          # 40-55 e 120-130: escuro/parado
+    p = narracao.plano_bruto(300.0, bons, frs, [(10.0, 140.0)], 19.0)
+    _contiguo(p)
+    assert abs(p["duracao"] - (19.0 + 0.8 - 0.7)) < 0.3            # cobre a narração inteira
+    for s in p["segmentos"]:
+        assert any(a - 0.01 <= s["v_ini"] and s["v_fim"] <= b + 0.01 for a, b in bons), s
+    # a frase da âncora (10 s na narração) usa a gravação perto de 140 s
+    seg_10 = next(s for s in p["segmentos"] if s["o_ini"] <= 10 - 0.7 + 0.01 < s["o_fim"] + 0.01)
+    assert 120 <= seg_10["v_ini"] <= 160
+    # ordem da gravação acompanha a narração
+    assert [s["v_ini"] for s in p["segmentos"]] == sorted(s["v_ini"] for s in p["segmentos"])
+
+
+def test_bruto_gravacao_curta_nao_congela():
+    frs = narracao.frases(pal(0.5, 20, "uma frase bem longa " * 8))
+    p = narracao.plano_bruto(12.0, [(0, 12)], frs, [], 20.0)
+    _contiguo(p)
+    assert p["duracao"] >= 20.0 - 0.6
+    assert all(s["v_fim"] - s["v_ini"] > 0 for s in p["segmentos"])
+
+
+# ---------------------------------------------------------------- híbrido
+def _sem_narracao_na_fala(p):
+    for pc in p["pecas"]:
+        a, b = pc["o_ini"], pc["o_ini"] + pc["n_fim"] - pc["n_ini"]
+        for x, y in p["fala_camera"]:
+            assert b <= x + 0.01 or a >= y - 0.01, (pc, (x, y))
+        assert b <= p["duracao"] + 0.01
+
+
+def test_hibrido_fala_da_camera_nunca_fica_embaixo_da_narracao():
+    video = pal(5, 10, "olha só que dia bom hoje rapaziada") + pal(25, 30, "faturamos trezentos reais na mamãe uber")
+    narr = pal(0.5, 3, "acordamos cedo hoje") + pal(4, 8, "pegamos o carro e saímos") + pal(9, 12, "voltamos para casa no fim")
+    p = narracao.plano_hibrido(60.0, [(0, 60)], video, narracao.frases(narr), [], 12.0)
+    _contiguo(p)
+    _sem_narracao_na_fala(p)
+    assert len(p["fala_camera"]) == 2
+    for s in p["segmentos"]:
+        if s["fala"]:
+            assert s["fator"] == 1.0
+    assert not p["avisos"]
+
+
+def test_hibrido_avisa_quando_nao_cabe_e_esticar_ajuda():
+    video = pal(2, 10, "fala bastante na câmera sem parar um minuto") + pal(13, 25, "continua falando muito aqui também mano")
+    narr = pal(0.5, 3.2, "narração um dois três")
+    frs = narracao.frases(narr)
+    p = narracao.plano_hibrido(26.0, [(0, 26)], video, frs, [], 3.2)
+    assert p["avisos"] and "não couberam" in p["avisos"][0]
+    _sem_narracao_na_fala(p)
+    p2 = narracao.plano_hibrido(26.0, [(0, 26)], video, frs, [], 3.2, esticar=True)
+    _sem_narracao_na_fala(p2)
+    assert p2.get("sobra_s", 0) <= p.get("sobra_s", 0)
+
+
+# ---------------------------------------------------------------- vlog (N2)
+def test_vlog_poe_cenas_sem_fala_curtas_entre_as_falas(monkeypatch):
+    from cortes_app import cenas
+    am = {"t": [x * 0.5 for x in range(400)], "luma": [100.0] * 400, "mov": [6.0] * 400, "rep": [False] * 400,
+          "duracao": 200.0}
+    for i in range(120, 160):        # 60-80 s: imagem parada
+        am["mov"][i] = 0.2
+    monkeypatch.setattr(cenas, "amostras", lambda c: am)
+    fala = [{"video": "V1", "inicio": 10.0, "fim": 30.0, "capitulo": "A"}, {"video": "V1", "inicio": 40.0, "fim": 60.0, "capitulo": "A"},
+            {"video": "V1", "inicio": 80.0, "fim": 100.0, "capitulo": "B"}, {"video": "V1", "inicio": 110.0, "fim": 120.0, "capitulo": "B"}]
+    out = narracao.com_broll(fala, [{"id": "V1", "caminho": "x.mp4", "duracao": 200.0}])
+    assert [t for t in out if not t.get("sem_fala")] == fala            # as falas não mudam (nem a ordem)
+    broll = [t for t in out if t.get("sem_fala")]
+    assert broll
+    for t in broll:
+        assert narracao.BROLL_MIN <= t["fim"] - t["inicio"] <= narracao.BROLL_MAX + 1e-6
+        assert not (60 <= t["inicio"] < 80)                             # nada da imagem parada
+    assert sum(t["fim"] - t["inicio"] for t in broll) <= 0.35 * sum(t["fim"] - t["inicio"] for t in out) + 1e-6
+    for a, b in zip(out, out[1:]):
+        assert not (a.get("sem_fala") and b.get("sem_fala"))           # nunca duas cenas sem fala seguidas
+
+
+def test_vlog_sem_leitura_de_cenas_fica_so_com_as_falas(monkeypatch):
+    from cortes_app import cenas
+
+    def falha(c):
+        raise RuntimeError("sem ffmpeg")
+    monkeypatch.setattr(cenas, "amostras", falha)
+    fala = [{"video": "V1", "inicio": 0.0, "fim": 5.0}, {"video": "V1", "inicio": 20.0, "fim": 25.0}]
+    assert narracao.com_broll(fala, [{"id": "V1", "caminho": "x.mp4", "duracao": 30.0}]) == fala
+
+
+def test_cenas_bons_intervalos():
+    from cortes_app import cenas
+    am = {"t": [0, 1, 2, 3, 4, 5, 6, 7], "luma": [90, 90, 10, 10, 90, 90, 90, 90], "mov": [5, 5, 5, 5, 5, 0.1, 5, 5],
+          "rep": [False] * 8}
+    assert cenas.bons_intervalos(am, 0, 8, 0.5) == [(0, 2), (4, 5), (6, 8)]
+
+
+# ---------------------------------------------------------------- sugestão e opções
+@pytest.mark.parametrize("dur,fala,narr,tipo", [
+    ([240], 30, 250, "montado"), ([240], None, 250, "montado"), ([3600], 300, 600, "bruto"),
+    ([300], 150, 280, "hibrido"), ([1800], 1500, None, "conversa"), ([1800], 400, None, "vlog"),
+    ([1800], None, None, "conversa")])
+def test_sugestao_do_tipo(dur, fala, narr, tipo):
+    r = narracao.sugerir_tipo(dur, fala, narr)
+    assert r["tipo"] == tipo and r["motivo"]
+
+
+def test_opcoes_e_tipo_do_lote(tmp_path):
+    assert narracao.tipo_do_lote({"opcoes": {}}) == "conversa"
+    assert narracao.tipo_do_lote({"opcoes": {"tipo_video": "vlog"}}) == "vlog"
+    assert narracao.tipo_do_lote({"opcoes": {"tipo_video": "montado"}}) == "conversa"   # sem narração
+    with pytest.raises(ValueError):
+        narracao.opcoes_validas({"tipo_video": "montado"})
+    with pytest.raises(ValueError):
+        narracao.opcoes_validas({"tipo_video": "xpto"})
+    with pytest.raises(ValueError):
+        narracao.opcoes_validas({"tipo_video": "bruto", "narracao": str(tmp_path / "nao_existe.m4a")})
+    op = narracao.opcoes_validas({"tipo_video": "vlog", "narracao": "D:/x.m4a", "sugestao_tipo": {"tipo": "vlog", "motivo": "m" * 900}})
+    assert "narracao" not in op and len(op["sugestao_tipo"]["motivo"]) == 300
+
+
+def test_conversa_nao_mexe_em_nada(app_isolado):
+    item = {"id": "E1", "trechos": [{"video": "V1", "inicio": 1, "fim": 2}]}
+    assert narracao.preparar_edicao("l1", {"opcoes": {}}, [], {}, item) is item
+    assert not (app_isolado.lotes / "l1" / narracao.ARQ).exists()
+
+
+def test_frases_e_blocos_de_legenda():
+    frs = narracao.frases(pal(0, 3, "bom dia rapaziada.") + pal(3.2, 5, "hoje tem corrida") + pal(6, 8, "vamos nessa"))
+    assert [f["texto"] for f in frs] == ["bom dia rapaziada.", "hoje tem corrida", "vamos nessa"]
+    bl = narracao._blocos_legenda([(0, 0.3, "um"), (0.3, 0.6, "dois"), (0.6, 0.9, "três"), (0.9, 1.2, "quatro"), (1.2, 1.5, "cinco")])
+    assert [len(b) for b in bl] == [4, 1]
+
+
+def test_legenda_da_narracao_so_letra_branca_e_palavrao_escondido(tmp_path):
+    arq = tmp_path / "n.ass"
+    narracao.ass_narracao([(0.5, 0.9, "tarde"), (0.9, 1.3, "pra"), (1.3, 1.8, "caralho")], 1080, 1920, {}, arq, 10.0)
+    txt = arq.read_text(encoding="utf-8")
+    estilo = next(l for l in txt.splitlines() if l.startswith("Style: Narr"))
+    campos = estilo.split(",")
+    assert campos[3] == "&H00FFFFFF"            # letra branca
+    assert campos[15] == "1"                    # BorderStyle 1 = contorno (3 seria caixa/tarja)
+    assert float(campos[16]) <= 2.0             # contorno fino
+    assert "c*ralho" in txt and "caralho" not in txt.split("[Events]")[1]
+
+
+# ---------------------------------------------------------------- Google Drive
+@pytest.mark.parametrize("link,fid", [
+    ("https://drive.google.com/file/d/1yBl6R0jvXNsTpA2PA9oOo_LMJF28GMOG/view?usp=drivesdk", "1yBl6R0jvXNsTpA2PA9oOo_LMJF28GMOG"),
+    ("https://drive.google.com/file/d/1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg/view", "1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg"),
+    ("https://drive.google.com/open?id=1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg", "1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg"),
+    ("https://drive.google.com/uc?export=download&id=1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg", "1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg"),
+    ("https://drive.google.com/drive/folders/1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg", None),
+    ("https://drive.google.com.evil.com/file/d/1CPHrIxUHt5CPvFIibCXtnNqjyPVK5cRg/view", None),
+    ("https://youtube.com/watch?v=abc", None)])
+def test_id_do_link_drive(link, fid):
+    assert drive.id_do_link(link) == fid
+
+
+def test_nome_seguro_drive():
+    assert drive.nome_seguro("narração dia 14.m4a") == "narração dia 14.m4a"
+    assert drive.nome_seguro("..\\..\\Windows\\vlog.MP4") == "vlog.mp4"
+    assert drive.nome_seguro("con.mp3").startswith("_con")
+    assert drive.nome_seguro('a<b>:"|?*.wav') == "a_b______.wav"
+    for ruim in ("virus.exe", "planilha.xlsx", "sem_extensao", "video.mp4.bat"):
+        with pytest.raises(ValueError):
+            drive.nome_seguro(ruim)
+
+
+def test_tipo_pelos_bytes():
+    assert drive.tipo_pelos_bytes(b"\x00\x00\x00\x20ftypM4A \x00\x00") == "audio"
+    assert drive.tipo_pelos_bytes(b"\x00\x00\x00\x20ftypisom\x00\x00") == "midia"
+    assert drive.tipo_pelos_bytes(b"\x1a\x45\xdf\xa3" + b"\x00" * 12) == "video"
+    assert drive.tipo_pelos_bytes(b"ID3\x04" + b"\x00" * 12) == "audio"
+    assert drive.tipo_pelos_bytes(b"MZ\x90\x00" + b"\x00" * 12) is None              # programa do Windows
+    assert drive.tipo_pelos_bytes(b"<!DOCTYPE html>" + b"\x00" * 4) is None

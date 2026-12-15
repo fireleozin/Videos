@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { CheckCircle2, Clock, Copy, ExternalLink, Film, FolderOpen, History, Play, Search, Send, X } from 'lucide-react'
+import { Check, CheckCircle2, CheckSquare, Clock, Copy, ExternalLink, Film, FolderOpen, HardDriveDownload, History, Play, Search, Send, X } from 'lucide-react'
 import { caminhoNoLote } from '../components/AbrirPasta'
 import { api } from '../api/client'
 import type { CorteBiblioteca } from '../api/types'
@@ -8,12 +8,16 @@ import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Botao, BotaoCopiar, ErroCarregar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
-import { copiar, cx, diaDeEpoch, mmss, relativo, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
+import { copiar, cx, diaDeEpoch, mmss, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useApp } from '../lib/contexto'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useDados } from '../lib/hooks'
+import { BotaoCelular } from '../components/EnviarCelular'
+import { ModalExportar } from '../components/ExportarCortes'
+import { ComentarioFixar, ResultadoDoPost } from '../components/PosPostagem'
 
-function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
+function Cartao({ c, tocar, selecionando, marcado, marcar }:
+  { c: CorteBiblioteca; tocar: () => void; selecionando?: boolean; marcado?: boolean; marcar?: () => void }) {
   const toast = useToast()
   const { config } = useApp()
   const horizontal = c.formato === 'horizontal'
@@ -38,6 +42,14 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
             : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
+        {selecionando && (
+          <button type="button" onClick={marcar} aria-pressed={marcado} aria-label={`${marcado ? 'Desmarcar' : 'Marcar'} ${c.titulo}`}
+            className={cx('absolute inset-0 z-10 flex items-start justify-end p-2 transition-colors', marcado ? 'bg-primario/20 shadow-[inset_0_0_0_3px_rgb(var(--primario))]' : 'bg-black/10 hover:bg-black/25')}>
+            <span className={cx('flex h-7 w-7 items-center justify-center rounded-lg border-2', marcado ? 'border-primario bg-primario text-primario-texto' : 'border-white/90 bg-black/40')}>
+              {marcado && <Check className="h-4 w-4" strokeWidth={3} />}
+            </span>
+          </button>
+        )}
         {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">16:9</span>}
         {/* ações ao passar o mouse */}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
@@ -48,6 +60,7 @@ function Cartao({ c, tocar }: { c: CorteBiblioteca; tocar: () => void }) {
               onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-4 w-4" /></button>
             {c.url ? <button className={acao} title="Mostrar no Explorador (o vídeo já vem selecionado)" aria-label="Mostrar no Explorador"
               onClick={async () => { try { await api.abrirPasta('arquivo', c.lote, caminhoNoLote(c.url)); toast.info('O Explorador abriu com o vídeo selecionado.') } catch (e) { toast.erro(e) } }}><FolderOpen className="h-4 w-4" /></button> : null}
+            {c.url ? <BotaoCelular compacto lote={c.lote} item={c.item_id} titulo={c.titulo} className={acao} /> : null}
             <Link className={acao} title="Abrir o lote" aria-label="Abrir o lote" to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-4 w-4" /></Link>
           </div>
         </div>
@@ -72,13 +85,25 @@ export default function MeusCortes() {
   const [filtro, setFiltro] = useState<'todos' | 'cortes' | 'edicao'>('todos')
   const [ordem, setOrdem] = useState<'recentes' | 'nota'>('recentes')
   const [tocando, setTocando] = useState<CorteBiblioteca | null>(null)
+  // G3: seleção múltipla e exportar
+  const [selecionando, setSelecionando] = useState(false)
+  const [marcados, setMarcados] = useState<Set<string>>(new Set())
+  const [exportando, setExportando] = useState(false)
+  const chaveDe = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
+  const alternar = (c: CorteBiblioteca) => setMarcados((m) => { const n = new Set(m); if (n.has(chaveDe(c))) n.delete(chaveDe(c)); else n.add(chaveDe(c)); return n })
+  const sairDaSelecao = () => { setSelecionando(false); setMarcados(new Set()) }
   useEffect(() => {
     const t = setTimeout(() => setBusca(texto.trim()), 300)
     return () => clearTimeout(t)
   }, [texto])
   const limparBusca = () => { setTexto(''); setBusca('') }
   const { atividade } = useApp()
-  const { dados, carregando, erro, recarregar } = useDados(() => api.cortes({ busca, filtro, ordem }), [busca, filtro, ordem])
+  const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ busca, filtro, ordem }), [busca, filtro, ordem])
+  const escolhidos = (dados ?? []).filter((c) => marcados.has(chaveDe(c)))
+  const mudarItem = (c: CorteBiblioteca, d: Partial<CorteBiblioteca>) => {
+    setDados((l) => l?.map((x) => (chaveDe(x) === chaveDe(c) ? { ...x, ...d } : x)))
+    setTocando((t) => (t && chaveDe(t) === chaveDe(c) ? { ...t, ...d } : t))
+  }
   const postados = dados?.filter((c) => c.postado).length ?? 0
 
   return (
@@ -97,7 +122,20 @@ export default function MeusCortes() {
           <option value="recentes">Mais recentes</option>
           <option value="nota">Melhor qualidade</option>
         </Selecao>
+        {!selecionando && !!dados?.length && <Botao icone={CheckSquare} onClick={() => setSelecionando(true)} title="Marcar vários vídeos para copiar para uma pasta ou pen drive">Selecionar</Botao>}
       </div>
+      {selecionando && (
+        <div className="sticky top-0 z-20 -mx-1 mb-4 flex flex-wrap items-center gap-3 rounded-xl border border-primario-borda bg-painel px-4 py-2.5 shadow-flutua">
+          <span className="num text-[14px] font-medium">{plural(marcados.size, 'vídeo marcado', 'vídeos marcados')}</span>
+          <button type="button" className="h-8 rounded-lg px-2 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"
+            onClick={() => setMarcados(marcados.size === (dados?.length ?? 0) ? new Set() : new Set((dados ?? []).map(chaveDe)))}>
+            {marcados.size === (dados?.length ?? 0) ? 'Desmarcar todos' : `Marcar todos (${dados?.length ?? 0})`}
+          </button>
+          <span className="flex-1" />
+          <Botao variante="fantasma" onClick={sairDaSelecao}>Cancelar</Botao>
+          <Botao variante="primario" icone={HardDriveDownload} disabled={!marcados.size} onClick={() => setExportando(true)}>Exportar{marcados.size ? ` (${marcados.size})` : ''}</Botao>
+        </div>
+      )}
 
       {carregando && !dados && (
         <div className="grid grid-cols-5 gap-4 xl:grid-cols-6">{Array.from({ length: 6 }, (_, i) => <Esqueleto key={i} className="aspect-[9/16] rounded-xl" />)}</div>
@@ -110,7 +148,8 @@ export default function MeusCortes() {
             acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-primario-claro hover:underline">Ver lotes esperando revisão</button>} />)}
       {dados && dados.length > 0 && (
         <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
-          {dados.map((c) => <Cartao key={`${c.lote}/${c.item_id}`} c={c} tocar={() => setTocando(c)} />)}
+          {dados.map((c) => <Cartao key={`${c.lote}/${c.item_id}`} c={c} tocar={() => setTocando(c)}
+            selecionando={selecionando} marcado={marcados.has(chaveDe(c))} marcar={() => alternar(c)} />)}
         </div>
       )}
 
@@ -124,11 +163,22 @@ export default function MeusCortes() {
             <div className="mt-4 flex flex-wrap gap-2">
               <BotaoCopiar texto={tocando.titulo} rotulo="Título" />
               <BotaoCopiar texto={tocando.legenda_completa} rotulo="Legenda completa" variante="suave" />
+              {tocando.url && <BotaoCelular lote={tocando.lote} item={tocando.item_id} titulo={tocando.titulo} />}
               <Link to={`/lotes/${encodeURIComponent(tocando.lote)}`} className="ml-auto self-center text-[13px] text-primario-claro hover:underline">Abrir o lote</Link>
+            </div>
+            <div className="mt-3 space-y-2.5">
+              <ComentarioFixar lote={tocando.lote} item={tocando.item_id} texto={tocando.comentario_fixar} editado={tocando.comentario_editado}
+                aoMudar={(t, ed) => mudarItem(tocando, { comentario_fixar: t, comentario_editado: ed })} />
+              {(tocando.postado || Object.values(tocando.postado_em ?? {}).some(Boolean)) && (
+                <ResultadoDoPost lote={tocando.lote} item={tocando.item_id} resultado={tocando.resultado_post}
+                  aoSalvar={(r) => mudarItem(tocando, { resultado_post: r })} />
+              )}
             </div>
           </div>
         )}
       </Modal>
+      <ModalExportar aberto={exportando} fechar={() => setExportando(false)}
+        itens={escolhidos.map((c) => ({ lote: c.lote, item: c.item_id }))} />
     </Pagina>
   )
 }

@@ -83,6 +83,22 @@ ligar. O valor do dia entra em **Hoje › Quanto você fez hoje?** (ou a revisã
 - Sempre que der, prefira o **arquivo original** (cartão da GoPro, celular): o vídeo do YouTube é recomprimido e tem
   menos qualidade.
 
+## Música (livre ou do YouTube)
+- Na tela **Música**:
+  - **Músicas livres** (sem risco de strike): baixe pela Biblioteca de Áudio do YouTube ou pelo Pixabay Music
+    (links e passo a passo na aba) e ponha o arquivo na pasta **Músicas livres** do app (botão Abrir pasta).
+  - **Buscar no YouTube**: escreva o nome, aperte o play para ouvir 20 s e clique em **Baixar áudio**. Antes, o app
+    mostra uma vez por canal o aviso de **risco de strike** (música de artista pode tirar o som, a monetização ou
+    derrubar o vídeo). Cada música do YouTube fica marcada com o selo **Risco**.
+  - Tudo fica em `D:\CortesApp\app\dados\musicas` (nunca no GitHub). O app mede a batida (BPM) de cada música.
+- Na **revisão** do lote, escolha a **Música do lote** (ou "Como nas Configurações" / "Sem música") e o volume. Cada
+  corte pode trocar em **Mais ajustes › Música deste corte**. A voz fica sempre por cima: a música abaixa sozinha
+  enquanto ele fala.
+- **Cortar no ritmo** (desligado por padrão): as trocas de cena, os pop-ups de R$ e o zoom caem na batida da música
+  (até 0,12 s de diferença). O app só mexe no silêncio: a fala nunca é cortada.
+- **Áudio MP3**: nos vídeos prontos, salva o som do corte em `dados\musicas\audios` e abre a pasta.
+- Separar a voz do rádio do carro (Demucs) fica para uma versão futura: é pesado (uns 2 GB) e lento sem placa NVIDIA.
+
 ## Sobre o Claude no app
 - **Assinatura (padrão):** usa o Claude Code instalado em `D:\CortesApp\ferramentas\claude`, logado na sua conta.
   - Gasta do mesmo limite de uso que você tem no chat.

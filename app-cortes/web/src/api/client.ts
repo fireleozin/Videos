@@ -65,6 +65,11 @@ export async function pedir<T>(metodo: string, caminho: string, corpo?: unknown)
     const { responderMock } = await import('./mock')
     return responderMock(metodo, caminho, corpo) as Promise<T>
   }
+  return pedirAoApp<T>(metodo, caminho, corpo)
+}
+
+/** O pedido de verdade ao app (sem o modo de demonstração): usado por módulos com mock próprio (api/diaADia.ts). */
+export async function pedirAoApp<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
   let r: Response
   try {
     r = await fetch(caminho, {

@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Check, Target } from 'lucide-react'
+import { Check, Ear, Target } from 'lucide-react'
 import { api } from '../api/client'
+import { apiDia } from '../api/diaADia'
+import type { OuvidoFechamento } from '../api/diaADia'
 import type { SeloSerie } from '../api/types'
 import { diaISO } from '../lib/formato'
 import { CampoDinheiro, dinheiro } from './CampoDinheiro'
@@ -21,9 +23,18 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
   const feito = Number(serie.acumulado) || 0
   const pct = total > 0 ? Math.min(1, Math.max(0, feito / total)) : 0
   const igual = jaSalvo != null && valor === jaSalvo
+  // P3 (1.4.1): o valor que ele disse no fechamento do dia (lote gravado hoje)
+  const [ouvido, setOuvido] = useState<OuvidoFechamento | null>(null)
+  useEffect(() => {
+    let vivo = true
+    apiDia.valorOuvido(canal, hoje).then((r) => vivo && setOuvido(r.ouvido)).catch(() => {})
+    return () => { vivo = false }
+  }, [canal, hoje])
+  const sugerir = ouvido && ouvido.valor > 0 && ouvido.valor !== jaSalvo
 
-  async function salvar() {
-    if (valor == null) return
+  async function salvar(v: number | null = valor) {
+    if (v == null) return
+    const valor = v
     setSalvando(true)
     try {
       const r = await api.salvarFaturamento(canal, valor, hoje)
@@ -57,9 +68,16 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
       <div className="mt-4 border-t border-linha pt-3.5">
         <label className="rotulo" htmlFor="fez-hoje">Quanto você fez hoje?</label>
         <div className="flex gap-2">
-          <CampoDinheiro id="fez-hoje" className="min-w-0 flex-1" valor={valor} mudar={setValor} aoEnter={salvar} placeholder="0,00" />
-          <Botao icone={igual ? Check : undefined} disabled={valor == null || igual} carregando={salvando} onClick={salvar}>{igual ? 'Salvo' : jaSalvo != null ? 'Corrigir' : 'Salvar'}</Botao>
+          <CampoDinheiro id="fez-hoje" className="min-w-0 flex-1" valor={valor} mudar={setValor} aoEnter={() => salvar()} placeholder="0,00" />
+          <Botao icone={igual ? Check : undefined} disabled={valor == null || igual} carregando={salvando} onClick={() => salvar()}>{igual ? 'Salvo' : jaSalvo != null ? 'Corrigir' : 'Salvar'}</Botao>
         </div>
+        {sugerir && (
+          <div className="mt-2 flex items-center gap-2 rounded-lg bg-painel2 px-2.5 py-2 text-[12px] leading-4 text-texto2" title={ouvido.frase ? `“${ouvido.frase}”` : undefined}>
+            <Ear className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden />
+            <span className="min-w-0 flex-1">O app ouviu <span className="num font-semibold text-texto">R$ {dinheiro(ouvido.valor)}</span> no fechamento. Usar?</span>
+            <Botao tam="sm" variante="suave" carregando={salvando} onClick={() => { setValor(ouvido.valor); void salvar(ouvido.valor) }}>Usar</Botao>
+          </div>
+        )}
         <p className="mt-1.5 truncate text-[12px] text-texto3" title={textoDoSelo(serie)}>No selo dos vídeos: <span className="num font-medium text-texto2">{textoDoSelo(serie)}</span></p>
       </div>
     </Cartao>

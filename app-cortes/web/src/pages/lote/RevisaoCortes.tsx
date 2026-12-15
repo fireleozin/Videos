@@ -18,8 +18,10 @@ import { cx, duracaoLonga, plural } from '../../lib/formato'
 import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
 import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
+import { MusicaDoLote } from '../../components/Musica'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import type { usePlano } from './usePlano'
+import { PedidoDoLote, VideosPorCamera, horaGravacao } from './Revisao141'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -357,7 +359,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
   // Guarda quais cortes mudaram algo que aparece no vídeo (para sugerir "Atualizar prévia").
   function mudarCorte(c: Corte, fn: (c: Corte) => void) {
-    const visual = (x: Corte) => JSON.stringify([x.trechos, x.modo, x.tirar_pausas, x.desfocar])
+    const visual = (x: Corte) => JSON.stringify([x.trechos, x.modo, x.tirar_pausas, x.desfocar, x.extras ?? []])
     const depois = structuredClone(c)
     fn(depois)
     edit.mudarCorte(c.id, fn)
@@ -395,8 +397,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const sel = plano.cortes.find((c) => c.id === selecionado)
   const emPrevia = plano.cortes.find((c) => c.id === assistindo && c.previa_url)
 
+  const comIA = (lote.opcoes?.acesso_claude ?? config?.acesso_claude ?? 'offline') !== 'offline' && lote.opcoes?.avaliador !== 'heuristica'
   return (
     <div>
+      {(plano.pedido || plano.aviso_pedido || comIA) && (
+        <div className="mb-4"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar} /></div>
+      )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* esquerda: vídeo original e linha do tempo */}
         <div className="min-w-0">
@@ -433,7 +439,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 <>
                   <div className="flex items-center justify-between gap-3 border-b border-linha px-4 py-2">
                     <span className="shrink-0 text-[13px] font-medium">Vídeo original</span>
-                    {lote.videos.length > 1 && (
+                    {lote.videos.length > 1 && lote.videos.length <= 4 && (
                       <div className="-my-1 flex min-w-0 gap-1 overflow-x-auto py-1" role="tablist" aria-label="Vídeos do lote">
                         {lote.videos.map((v, i) => (
                           <button key={v.id} type="button" role="tab" aria-selected={v.id === videoId} onClick={() => setVideoId(v.id)}
@@ -443,13 +449,16 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                             <Miniatura src={v.miniatura_url} className="hidden h-7 w-12 rounded-[5px] 2xl:block" />
                             <span className="leading-4">
                               <span className="block font-medium">Vídeo {i + 1}</span>
-                              <span className="num block text-texto3">{v.duracao >= 60 ? `${Math.round(v.duracao / 60)} min` : `${Math.round(v.duracao)} s`}</span>
+                              <span className="num block text-texto3">{v.duracao >= 60 ? `${Math.round(v.duracao / 60)} min` : `${Math.round(v.duracao)} s`}{horaGravacao(v) ? ` · ${horaGravacao(v)}` : ''}</span>
                             </span>
                           </button>
                         ))}
                       </div>
                     )}
                   </div>
+                  {lote.videos.length > 4 && (
+                    <div className="border-b border-linha px-4 py-2.5"><VideosPorCamera videos={lote.videos} atual={videoId} escolher={setVideoId} /></div>
+                  )}
                   <Video ref={player} key={videoId} src={video?.url || null} poster={video?.miniatura_url}
                     controls className="aspect-video w-full" textoSem="O vídeo original aparece aqui" />
                 </>
@@ -556,6 +565,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
               <span className="w-full text-[12px] leading-4 text-texto3">“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.</span>
             </p>
           )}
+          <MusicaDoLote valor={plano.musica} canal={lote.canal}
+            mudar={(m) => edit.mudar((p) => { if (p.modo === 'cortes') p.musica = m; return p })} />
           <div className="space-y-3">
             {paraPostar.map((c, i) => (
               <Fragment key={c.id}>

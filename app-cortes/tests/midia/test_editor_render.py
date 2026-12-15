@@ -69,7 +69,7 @@ def test_velocidade_e_replay_mudam_a_duracao(base):
 def test_efeitos_sem_mudar_a_duracao_e_transicao_entre_trechos(base):
     trechos = [{"video": "V1", "inicio": 0.0, "fim": 4.0}, {"video": "V2", "inicio": 0.5, "fim": 4.5}]
     eds = [{"id": "z", "tipo": "zoom", "video": "V1", "inicio": 1.0, "fim": 1.8, "intensidade": "forte"},
-           {"id": "c", "tipo": "congelar", "video": "V1", "inicio": 2.2, "fim": 3.0},
+           {"id": "c", "tipo": "congelar", "video": "V1", "inicio": 2.2, "fim": 3.0, "zoom_lento": False},
            {"id": "t", "tipo": "tremor", "video": "V2", "inicio": 1.0, "fim": 1.6, "intensidade": "media"},
            {"id": "x", "tipo": "transicao", "video": "V2", "inicio": 0.5, "trecho": 1, "estilo": "flash"},
            {"id": "off", "tipo": "zoom", "video": "V1", "inicio": 0.5, "fim": 1.0, "ligado": False},
@@ -87,10 +87,10 @@ def test_efeitos_sem_mudar_a_duracao_e_transicao_entre_trechos(base):
     assert "loop=loop=" in filtro and "eq=brightness" in filtro
     # congelado: dois quadros dentro do congelamento são iguais (a legenda pode mudar: compara a metade de cima)
     t_c = next(e["t"] for e in c["efeitos_usados"]["edicoes"] if e["id"] == "c")
-    def mudanca(arq):
-        return float(np.abs(_quadro_cinza(arq, t_c + 0.2, 90, 160)[:70] - _quadro_cinza(arq, t_c + 0.6, 90, 160)[:70]).mean())
-    # (o congelado tem um zoom lento de 6%: muda um pouco, bem menos que o vídeo andando)
-    assert mudanca(s1) < 0.5 * mudanca(s0), (mudanca(s1), mudanca(s0))
+    def mudanca(arq):          # meio da imagem (sem o gancho em cima nem a legenda embaixo)
+        return float(np.abs(_quadro_cinza(arq, t_c + 0.2, 90, 160)[56:96]
+                            - _quadro_cinza(arq, t_c + 0.6, 90, 160)[56:96]).mean())
+    assert mudanca(s1) < 1.0 < mudanca(s0), (mudanca(s1), mudanca(s0))
 
 
 def test_desfoque_a_mao_borra_so_a_area(base):
@@ -170,3 +170,34 @@ def test_placas_automaticas_e_ignoradas_no_render(base, tmp_path):
     assert "gblur=sigma=1.2" not in (trab2 / "filtro.txt").read_text(encoding="utf-8")
     _, _, _, trab3 = _render(base, {"trechos": trechos}, "placa_desligada")          # padrão: desligado
     assert "gblur=sigma=1.2" not in (trab3 / "filtro.txt").read_text(encoding="utf-8")
+
+
+def test_efeito_pronto_overlay_som_e_animacao(base, monkeypatch, tmp_path):
+    som = tmp_path / "ding.wav"
+    sobre = tmp_path / "brilho.mp4"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "sine=f=880:d=0.6", str(som)], check=True)
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=2", "-pix_fmt",
+                    "yuv420p", str(sobre)], check=True)
+    arquivos = {"som_ding": str(som), "ov_brilho": str(sobre)}
+    monkeypatch.setattr(editor_render, "_local_pronto", lambda i: arquivos.get(i))
+    monkeypatch.setattr(editor_render, "_lista_json_prontos", lambda: [
+        {"id": "som_ding", "tipo": "som", "aplicar": {"modo": "som"}},
+        {"id": "ov_brilho", "tipo": "overlay", "aplicar": {"modo": "screen"}}])
+    trechos = [{"video": "V1", "inicio": 0.0, "fim": 6.0}]
+    eds = [{"id": "p1", "tipo": "pronto", "video": "V1", "inicio": 1.0, "fim": 1.6, "efeito": "som_ding", "nome": "Ding"},
+           {"id": "p2", "tipo": "pronto", "video": "V1", "inicio": 2.0, "fim": 3.0, "efeito": "ov_brilho", "nome": "Brilho"},
+           {"id": "p3", "tipo": "pronto", "video": "V1", "inicio": 3.5, "fim": 5.0, "efeito": "seta", "nome": "Seta",
+            "origem": "animacao"},
+           {"id": "p4", "tipo": "pronto", "video": "V1", "inicio": 4.0, "fim": 5.0, "efeito": "sumiu", "nome": "Sumiu"}]
+    _, s0, d0, _ = _render(base, {"trechos": trechos}, "pronto_base")
+    c, s1, d1, trab = _render(base, {"trechos": trechos, "edicoes": eds}, "pronto")
+    feitos = {e["id"] for e in c["efeitos_usados"]["edicoes"]}
+    assert {"p1", "p2"} <= feitos and "p4" not in feitos        # arquivo que não existe: só fica de fora
+    try:
+        from cortes_app import animacoes  # noqa: F401
+        assert "p3" in feitos
+    except ImportError:
+        pass
+    assert abs(d1 - d0) < 0.15
+    assert "blend=all_mode=screen" in (trab / "filtro.txt").read_text(encoding="utf-8")
+    assert "adelay=1000|1000" in (trab / "filtro_editor.txt").read_text(encoding="utf-8")

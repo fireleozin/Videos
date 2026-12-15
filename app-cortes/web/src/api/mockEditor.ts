@@ -1,0 +1,133 @@
+// Modo de demonstração do editor do corte (1.6.0): respostas de exemplo das rotas novas e um corte já editado.
+import { ErroApi } from './client'
+import type { EfeitoPronto, VistaGoPro } from './tiposEditor'
+import type { Corte, Lote } from './types'
+import './tiposEditor'
+
+type Achar = (id: string) => Lote
+
+const FRASES = ('aí ela entrou no carro e falou assim moço eu te conheço de algum lugar e eu falei não senhora '
+  + 'primeira vez que eu te vejo ela disse que eu era o ex dela que tinha sumido com o cachorro dela kkkk mano eu não '
+  + 'sabia nem o que responder fiquei quieto e ela continuou contando a história toda até chegar no destino').split(' ')
+
+function rng(seed: number) {
+  let a = seed >>> 0
+  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
+}
+
+const EFEITOS: EfeitoPronto[] = [
+  { id: 'freesound_585257', nome: 'Swoosh curtinho', tipo: 'som', modo: 'som', duracao: 0.45, baixado: true, etiquetas: ['whoosh'], origem: 'pronto' },
+  { id: 'freesound_611113', nome: 'Ding de sino', tipo: 'som', modo: 'som', duracao: 2.5, baixado: true, etiquetas: ['ding'], origem: 'pronto' },
+  { id: 'freesound_850097', nome: 'Pop', tipo: 'som', modo: 'som', duracao: 0.09, baixado: true, etiquetas: ['pop'], origem: 'pronto' },
+  { id: 'mixkit_v_4111', nome: 'Glitch de tela com chiado', tipo: 'transicao', modo: 'screen_rapido', duracao: 11.3, baixado: true, etiquetas: ['glitch'], origem: 'pronto' },
+  { id: 'mixkit_v_1159', nome: 'Brilho de luz (light leak)', tipo: 'overlay', modo: 'screen', duracao: 8, baixado: false, etiquetas: ['luz'], origem: 'pronto' },
+  { id: 'contador_rs', nome: 'R$ subindo', tipo: 'animacao', modo: 'alfa', duracao: 2.4, baixado: true, etiquetas: [], origem: 'animacao' },
+  { id: 'seta', nome: 'Seta', tipo: 'animacao', modo: 'alfa', duracao: 2, baixado: true, etiquetas: [], origem: 'animacao' },
+  { id: 'circulo', nome: 'Círculo de destaque', tipo: 'animacao', modo: 'alfa', duracao: 2, baixado: true, etiquetas: [], origem: 'animacao' },
+]
+
+const vistas: Record<string, Record<string, VistaGoPro>> = {}
+let enfeitado = false
+
+/** O corte das 21h do lote de exemplo já vem com efeitos, um desfoque e uma placa achada para conferir. */
+function enfeitar(achar: Achar) {
+  if (enfeitado) return
+  enfeitado = true
+  try {
+    const l = achar('2026-12-13_101500_corridas_sexta')
+    if (l.plano?.modo !== 'cortes') return
+    const c = l.plano.cortes.find((x) => x.id === 'C1')
+    if (!c) return
+    c.edicoes = [
+      { id: 'e1', tipo: 'zoom', video: 'V1', inicio: 80.2, fim: 81.0, intensidade: 'forte' },
+      { id: 'e2', tipo: 'velocidade', video: 'V1', inicio: 95.0, fim: 99.0, velocidade: 1.5 },
+      { id: 'e3', tipo: 'replay', video: 'V1', inicio: 110.0, fim: 112.0, velocidade: 0.7 },
+      { id: 'e4', tipo: 'congelar', video: 'V1', inicio: 116.5, fim: 117.5 },
+      { id: 'e5', tipo: 'transicao', video: 'V1', inicio: 124.2, fim: 124.2, trecho: 1, estilo: 'flash' },
+      { id: 'e6', tipo: 'pronto', video: 'V1', inicio: 142.0, fim: 142.6, efeito: 'freesound_585257', nome: 'Swoosh curtinho', origem: 'pronto' },
+    ]
+    c.desfoques = [{ id: 'd1', video: 'V1', x: 0.395, y: 0.46, w: 0.21, h: 0.23, motivo: 'tela_app' }]
+    c.trechos_originais = c.trechos.map((t) => ({ ...t }))
+    c.trechos[0] = { ...c.trechos[0], inicio: 73.4 }
+    c.efeitos_usados = { ...(c.efeitos_usados ?? {}), popups: [[18.4, 'R$ 23,40']], edicoes: [] } as Corte['efeitos_usados']
+  } catch {
+    /* lote de exemplo sem esse corte: segue sem enfeite */
+  }
+}
+
+export async function responderMockEditor(metodo: string, rota: string, params: URLSearchParams, corpo: unknown,
+  achar: Achar): Promise<unknown> {
+  enfeitar(achar)
+  let r: RegExpMatchArray | null
+  if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/onda\/([^/]+)$/))) {
+    achar(r[1])
+    const ini = Number(params.get('ini') ?? 0)
+    const fim = Number(params.get('fim') ?? 30)
+    const n = Number(params.get('barras') ?? 320)
+    const alea = rng(Math.round(ini * 10) + 7)
+    const barras = Array.from({ length: n }, (_, i) => {
+      const t = ini + ((fim - ini) * i) / n
+      const fala = Math.sin(t * 1.7) + Math.sin(t * 0.43) > -0.6
+      return +(fala ? 0.35 + alea() * 0.6 : 0.04 + alea() * 0.12).toFixed(3)
+    })
+    const palavras: [number, number, string][] = []
+    let t = Math.ceil(ini * 2) / 2
+    let k = Math.floor(ini)
+    while (t < fim) {
+      const fala = Math.sin(t * 1.7) + Math.sin(t * 0.43) > -0.6
+      if (fala) { palavras.push([+t.toFixed(2), +(t + 0.3).toFixed(2), FRASES[k % FRASES.length]]); k++ }
+      t += 0.38
+    }
+    return { ini, fim, duracao_video: 1843.2, barras, palavras }
+  }
+  if (rota === '/api/editor/efeitos') return { efeitos: structuredClone(EFEITOS), baixados: EFEITOS.filter((e) => e.baixado).length }
+  if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/vistas$/))) {
+    const l = achar(r[1])
+    const v = (vistas[l.id] ??= {})
+    if (metodo === 'PUT') {
+      for (const [nome, x] of Object.entries(corpo as Record<string, VistaGoPro | null>)) {
+        if (x === null) delete v[nome]
+        else v[nome] = x
+      }
+    }
+    return { vistas: structuredClone(v), videos_horizontais: l.videos.filter((x) => !x.vertical).map((x) => x.id) }
+  }
+  if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/placas\/([^/]+)$/))) {
+    const l = achar(r[1])
+    const c = l.plano?.modo === 'cortes' ? l.plano.cortes.find((x) => x.id === decodeURIComponent(r![2])) : undefined
+    if (!c) throw new ErroApi(404, 'Corte não encontrado.')
+    await new Promise((res) => setTimeout(res, 700))
+    const t0 = c.trechos[0]
+    return { segundos_lidos: c.trechos.reduce((s, t) => s + t.fim - t.inicio, 0), placas: [
+      { video: t0.video, inicio: t0.inicio + 1, fim: t0.inicio + 6, t: t0.inicio + 3, x: 0.45, y: 0.622, w: 0.104, h: 0.064, nota: 0.82, n: 5 },
+      { video: t0.video, inicio: t0.inicio + 20, fim: t0.inicio + 22, t: t0.inicio + 21, x: 0.4, y: 0.87, w: 0.2, h: 0.09, nota: 0.51, n: 2 },
+    ] }
+  }
+  if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/meus_trechos$/))) {
+    const l = achar(r[1])
+    if (l.plano?.modo !== 'cortes') throw new ErroApi(400, '“Meus trechos” é para lotes de cortes.')
+    const d = corpo as { trechos: { video: string; inicio: number; fim: number }[]; titulo_gancho?: string; tirar_pausas?: boolean }
+    if (!d.trechos?.length) throw new ErroApi(400, 'Marque pelo menos um trecho.')
+    if (new Set(d.trechos.map((t) => t.video)).size > 5) throw new ErroApi(400, 'Um corte junta no máximo 5 vídeos.')
+    const cortes = l.plano.cortes
+    const maior = Math.max(0, ...cortes.map((c) => Number(/^C(\d+)$/.exec(c.id)?.[1] ?? 0)))
+    const id = `C${maior + 1}`
+    const usados = new Set(cortes.filter((c) => c.aprovado).map((c) => c.horario))
+    const horario = ['09:00', '12:00', '15:00', '18:00', '21:00'].find((h) => !usados.has(h)) ?? ''
+    const dur = d.trechos.reduce((s, t) => s + t.fim - t.inicio, 0)
+    const est = +(dur * (d.tirar_pausas === false ? 1 : 0.9)).toFixed(1)
+    const avisos = [
+      ...(est < 14 ? [`Ficou com ${Math.round(est)} s depois de tirar as pausas: abaixo de 14 s, curto demais para as redes. Marque mais um pedaço.`] : []),
+      ...(!horario ? ['Todos os horários do dia já têm corte: escolha um horário para este (ou troque com outro).'] : []),
+    ]
+    cortes.push({
+      id, aprovado: true, reserva: false, titulo_gancho: d.titulo_gancho?.trim() || 'Ela jurou que eu era o ex dela', ganchos_alternativos: [],
+      descricao: '', motivo: 'Corte feito à mão em “Meus trechos”.', forca: 70, nota_gancho: 70, nota_arco: 70, nota_emocao: 70,
+      nota_autonomia: 70, longo: est >= 66, horario, modo: 'auto', desfocar: false, tirar_pausas: d.tirar_pausas !== false,
+      formato: 'vertical', trechos: d.trechos.map((t) => ({ ...t })), duracao: +dur.toFixed(1), duracao_estimada: est,
+      etiquetas: ['Feito à mão'], critica: null, previa_url: null, previa_estado: null, manual: true, avisos,
+    })
+    return { id, duracao_estimada: est, avisos, horario }
+  }
+  return undefined
+}

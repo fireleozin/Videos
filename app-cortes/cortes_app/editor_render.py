@@ -91,6 +91,8 @@ def normalizar_edicoes(lista) -> list:
                 continue
         elif tipo == "replay":
             x["velocidade"] = min(max(_f(e.get("velocidade"), 0.7), 0.5), 1.0)
+        elif tipo == "congelar":
+            x["zoom_lento"] = e.get("zoom_lento") is not False      # aproxima 6% devagar na imagem parada
         elif tipo in ("zoom", "tremor"):
             x["intensidade"] = e.get("intensidade") if e.get("intensidade") in INTENSIDADES else "media"
         elif tipo == "pronto":
@@ -99,6 +101,8 @@ def normalizar_edicoes(lista) -> list:
             x["efeito"] = str(e["efeito"])
             x["nome"] = str(e.get("nome") or e["efeito"])
             x["origem"] = "animacao" if e.get("origem") == "animacao" else "pronto"
+            if _f(e.get("valor")) is not None:          # animação "R$ subindo": o valor que conta
+                x["valor"] = _f(e.get("valor"))
         out.append(x)
     return out
 
@@ -248,7 +252,7 @@ def listar_prontos() -> list:
     return itens
 
 
-def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float):
+def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float, fps: int = 30):
     """{caminho, tipo: som|video|imagem|alfa, modo} do efeito escolhido, conferido no ffprobe; None se não der."""
     if e.get("origem") == "animacao":
         try:
@@ -257,10 +261,14 @@ def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float):
             if not callable(fn):
                 return None
             destino = pasta / f"anim_{e['id']}.mov"
+            extra = {"valor": e["valor"]} if e.get("valor") is not None else {}
             try:
-                c = fn(e["efeito"], destino, largura=ow, altura=oh, duracao=dur)
+                c = fn(e["efeito"], destino, largura=ow, altura=oh, duracao=dur, fps=fps, **extra)
             except TypeError:
                 c = fn(e["efeito"], destino)
+            if not c:
+                _aviso(f"Animação {e.get('nome')} ignorada (ex.: \"R$ subindo\" sem o valor).")
+                return None
             c = str(c or destino)
             return {"caminho": c, "tipo": "alfa", "modo": "alfa"} if Path(c).is_file() else None
         except Exception as ex:  # noqa: BLE001
@@ -534,10 +542,10 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
             d = t1 - t0
             if e["tipo"] == "congelar":
                 n = max(int(round(d * fps)), 1)
+                lento = (f"scale=w='trunc({ow}*(1+0.06*t/{d:.3f})/2)*2':h='trunc({oh}*(1+0.06*t/{d:.3f})/2)*2':"
+                         f"eval=frame:flags=bicubic,crop={ow}:{oh},") if e.get("zoom_lento", True) else ""
                 cad = (f"trim=start={t0:.4f}:end={t0 + 0.9 / fps:.4f},setpts=PTS-STARTPTS,"
-                       f"loop=loop={n - 1}:size=1:start=0,setpts=N/{fps}/TB,"
-                       f"scale=w='trunc({ow}*(1+0.06*t/{d:.3f})/2)*2':h='trunc({oh}*(1+0.06*t/{d:.3f})/2)*2':"
-                       f"eval=frame:flags=bicubic,crop={ow}:{oh},"
+                       f"loop=loop={n - 1}:size=1:start=0,setpts=N/{fps}/TB,{lento}"
                        f"eq=brightness='0.45*max(0,1-t/0.14)':eval=frame")
                 atual = _ramo(atual, k, t0, t1, cad, filtros)
             elif e["tipo"] == "zoom":
@@ -557,7 +565,7 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
             elif e["tipo"] == "pronto":
                 if sem_prontos:
                     continue
-                info = _info_pronto(e, pasta, ow, oh, d)
+                info = _info_pronto(e, pasta, ow, oh, d, fps)
                 if not info or info["tipo"] == "som":
                     continue          # som: entra depois, na mistura (pos_processar)
                 atual, n_ent = _pronto_imagem(atual, k, t0, t1, info, entradas, filtros, n_ent, ow, oh, fps)

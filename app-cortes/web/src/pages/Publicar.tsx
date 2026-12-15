@@ -12,6 +12,9 @@ import { Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, Pagina, Selo, Vazi
 import { useApp } from '../lib/contexto'
 import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { ComentarioFixar } from '../components/PosPostagem'
+import { BotaoCelular } from '../components/EnviarCelular'
+import { GuiaAgendar } from '../components/Agendamento'
 
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
@@ -211,6 +214,7 @@ export default function Publicar() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {atual.url && <BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} />}
+                {atual.url && <BotaoCelular lote={atual.lote} item={atual.item_id} titulo={atual.titulo} />}
                 {!completo(atual) && (
                   <Botao tam="sm" variante="fantasma" icone={atual.descartado ? Undo2 : EyeOff} carregando={descartando} onClick={() => descartar(!atual.descartado)}
                     title={atual.descartado ? 'Volta para a fila de postagem' : 'Tira este vídeo da fila (o arquivo continua na pasta)'}>
@@ -252,6 +256,10 @@ export default function Publicar() {
                   <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" className="col-span-2 w-full" />
                   <BotaoCopiar tam="md" texto={titulo} rotulo="Copiar título" className="w-full" />
                   <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Copiar descrição" className="w-full" />
+                </div>
+                <div className="mt-4">
+                  <ComentarioFixar lote={atual.lote} item={atual.item_id} texto={atual.comentario_fixar} editado={atual.comentario_editado}
+                    aoMudar={(t, ed) => setDados((d) => d?.map((c) => (chave(c) === chave(atual) ? { ...c, comentario_fixar: t, comentario_editado: ed } : c)))} />
                 </div>
               </Cartao>
 
@@ -299,6 +307,7 @@ export default function Publicar() {
                 </ul>
               </Cartao>
 
+              <GuiaAgendar />
               <div className="flex items-center gap-3 rounded-card border border-dashed border-linha2 p-4 text-texto3">
                 <Lock className="h-5 w-5 shrink-0" />
                 <div className="text-[13px] leading-5"><span className="font-medium text-texto2">Envio direto (em breve)</span><br />Publicar no YouTube, TikTok e Instagram sem sair do app, no horário certo.</div>

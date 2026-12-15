@@ -1,0 +1,104 @@
+import { useEffect, useRef, useState } from 'react'
+import { CheckCircle2, Loader2, ShieldCheck, Smartphone, Wifi } from 'lucide-react'
+import { apiDia } from '../api/diaADia'
+import type { LinkCelular } from '../api/diaADia'
+import { ehErroDeRede } from '../api/client'
+import { cx } from '../lib/formato'
+import { Aviso, Botao, Modal } from './ui'
+
+/** H3: botão "Mandar para o celular" + janela com o QR. O link só vale enquanto a janela está aberta. */
+export function BotaoCelular({ lote, item, titulo, tam = 'sm', variante = 'secundario', className, compacto }:
+  { lote: string; item: string; titulo: string; tam?: 'sm' | 'md'; variante?: 'secundario' | 'fantasma'; className?: string; compacto?: boolean }) {
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      {compacto ? (
+        <button type="button" onClick={() => setAberto(true)} title="Mandar para o celular (QR, pelo Wi-Fi de casa)" aria-label="Mandar para o celular"
+          className={className}><Smartphone className="h-4 w-4" /></button>
+      ) : (
+        <Botao tam={tam} variante={variante} icone={Smartphone} className={className} onClick={() => setAberto(true)}
+          title="Mostra um QR para baixar o vídeo no celular pelo Wi-Fi de casa">Mandar para o celular</Botao>
+      )}
+      {aberto && <JanelaQR lote={lote} item={item} titulo={titulo} fechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+function JanelaQR({ lote, item, titulo, fechar }: { lote: string; item: string; titulo: string; fechar: () => void }) {
+  const [link, setLink] = useState<LinkCelular | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [baixou, setBaixou] = useState(false)
+  const [expirou, setExpirou] = useState(false)
+  const [agora, setAgora] = useState(Date.now())
+  const token = useRef<string | null>(null)
+
+  useEffect(() => {
+    let vivo = true
+    apiDia.abrirCelular(lote, item)
+      .then((l) => { if (!vivo) { void apiDia.fecharCelular(l.token).catch(() => {}); return } token.current = l.token; setLink(l) })
+      .catch((e) => vivo && setErro(ehErroDeRede(e) ? 'O app está fechado.' : String(e?.message ?? e)))
+    return () => {
+      vivo = false
+      if (token.current) void apiDia.fecharCelular(token.current).catch(() => {})   // fechou a janela: o link morre
+    }
+  }, [lote, item])
+
+  // "ainda aberta" a cada 15 s (sem esse sinal o app derruba o link em 45 s)
+  useEffect(() => {
+    if (!link) return
+    const t = setInterval(async () => {
+      setAgora(Date.now())
+      try {
+        const r = await apiDia.manterCelular(link.token)
+        if (r.baixou) setBaixou(true)
+      } catch { setExpirou(true) }
+    }, 15000)
+    const r = setInterval(() => setAgora(Date.now()), 1000)
+    return () => { clearInterval(t); clearInterval(r) }
+  }, [link])
+
+  const resta = link ? Math.max(0, Math.round(link.expira_em - agora / 1000)) : 0
+  const acabou = expirou || (link != null && resta <= 0)
+  const src = link?.qr_svg && link.qr_svg.trimStart().startsWith('<svg') ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.qr_svg)}` : null
+
+  return (
+    <Modal aberto fechar={fechar} titulo="Mandar para o celular" largura="max-w-[480px]">
+      <p className="-mt-1 truncate text-[13px] text-texto2" title={titulo}>{titulo}</p>
+      {!link && !erro && <div className="flex h-[260px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-texto3" /></div>}
+      {erro && <Aviso tipo="erro" className="mt-4" titulo="Não deu para abrir o link">{erro}</Aviso>}
+      {link && (
+        <div className="mt-4 grid grid-cols-[200px_minmax(0,1fr)] items-start gap-5">
+          <div className={cx('relative overflow-hidden rounded-xl border border-linha2 bg-white p-2', acabou && 'opacity-25')}>
+            {src ? <img src={src} alt="QR code do link do vídeo" className="aspect-square w-full [image-rendering:pixelated]" />
+              : <div className="flex aspect-square items-center justify-center text-center text-[12px] text-black">QR indisponível: digite o endereço ao lado</div>}
+          </div>
+          <ol className="space-y-2.5 text-[13px] leading-5 text-texto2">
+            <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">1</span><span>Celular no <span className="font-medium text-texto">mesmo Wi-Fi</span> do PC <Wifi className="inline h-3.5 w-3.5 text-texto3" aria-hidden />.</span></li>
+            <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">2</span><span>Abra a câmera do celular e aponte para o QR.</span></li>
+            <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">3</span><span>Toque em <span className="font-medium text-texto">Baixar o vídeo</span>. No iPhone: segure o vídeo › Salvar.</span></li>
+            <li className="break-all rounded-lg bg-painel2 px-2.5 py-1.5 font-mono text-[12px] text-texto2" title="Ou digite este endereço no navegador do celular">{link.url}</li>
+          </ol>
+        </div>
+      )}
+      {link && (
+        <div className="mt-4 flex items-center gap-2 text-[13px]">
+          {baixou ? <span className="flex items-center gap-1.5 font-medium text-sucesso"><CheckCircle2 className="h-4 w-4" />O celular já abriu o vídeo.</span>
+            : acabou ? <span className="font-medium text-atencao">O link expirou. Feche e abra de novo.</span>
+            : <span className="num text-texto2">O link vale enquanto esta janela estiver aberta (até {Math.floor(resta / 60)}:{String(resta % 60).padStart(2, '0')}).</span>}
+        </div>
+      )}
+      <details className="mt-4 rounded-xl border border-linha bg-painel2 text-[13px] leading-5 text-texto2">
+        <summary className="cursor-pointer select-none px-3.5 py-2.5 font-medium text-texto">Não abriu no celular?</summary>
+        <div className="space-y-2 border-t border-linha px-3.5 py-3">
+          <p>Na 1ª vez, o <span className="font-medium text-texto">Firewall do Windows</span> pergunta se o app pode usar a rede. Marque só <span className="font-medium text-texto">Redes privadas</span> e clique em Permitir. Se clicou em Cancelar: Iniciar › “Permitir um aplicativo pelo Firewall” › Python › marque Privada.</p>
+          <p>Confira se o celular não está nos dados móveis (4G/5G) nem num Wi-Fi de visitantes, e se a rede do PC está como “Rede privada” no Windows.</p>
+        </div>
+      </details>
+      <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-4 text-texto3">
+        <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
+        Só aparelhos da sua rede de casa conseguem abrir, com um código que muda a cada vez. Fechou a janela, o link para de funcionar.
+      </p>
+      <div className="mt-5 flex justify-end"><Botao variante="primario" onClick={fechar}>Fechar</Botao></div>
+    </Modal>
+  )
+}

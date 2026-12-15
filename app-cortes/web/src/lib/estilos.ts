@@ -16,6 +16,7 @@ export const NOMES_LEGENDA: Record<string, { nome: string; texto: string }> = {
   neon: { nome: 'Neon', texto: 'Letras brancas que brilham: a palavra falada em rosa, as outras em azul.' },
   editorial: { nome: 'Editorial', texto: 'Letra de revista; a palavra forte em itálico.' },
   conversa: { nome: 'Conversa', texto: 'Balão de mensagem, como no celular.' },
+  branca: { nome: 'Só letra branca', texto: 'Letra branca com contorno fino e sombra, sem tarja. Padrão da narração.' },
 }
 
 export const NOMES_GANCHO: Record<string, { nome: string; texto: string }> = {
@@ -55,6 +56,7 @@ export const CONTROLES_LEGENDA: Record<string, ControleLegenda[]> = {
   neon: ['tamanho', 'posicao', 'palavras', 'emoji'],
   editorial: ['cor', 'tamanho', 'posicao', 'emoji'],
   conversa: ['tamanho', 'posicao'],
+  branca: ['tamanho', 'posicao'],
 }
 /** Máximo de palavras por vez que o estilo aceita (o controle da Aparência só diminui). */
 export const MAX_PALAVRAS_ESTILO: Record<string, number> = { explosao: 2, marca_texto: 3, neon: 3 }

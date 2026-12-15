@@ -5,6 +5,7 @@ import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
 import { Link } from 'react-router-dom'
 import type { Lote, Pronto } from '../../api/types'
+import { BotaoMp3 } from '../../components/Musica'
 import { Botao, BotaoCopiar, Cartao, Interruptor, Selo, corNota } from '../../components/ui'
 import { Video } from '../../components/Midia'
 import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
@@ -132,6 +133,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             <Link to={`/publicar?lote=${encodeURIComponent(lote.id)}&item=${encodeURIComponent(p.item_id)}`}
               className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto"><Send className="h-4 w-4" />Publicar</Link>
             {p.url && <BotaoAbrirPasta alvo="arquivo" lote={lote.id} caminho={caminhoNoLote(p.url, p.arquivo)} variante="fantasma" tam="md" />}
+            <BotaoMp3 lote={lote.id} item={p.item_id} />
             {feitas < total && (
               <Botao variante="fantasma" tam="md" icone={p.descartado ? Undo2 : EyeOff} carregando={descartando} onClick={() => descartar(!p.descartado)}
                 title={p.descartado ? 'Volta para a fila de postagem' : 'Tira este vídeo da fila de postagem (o arquivo continua na pasta)'}>

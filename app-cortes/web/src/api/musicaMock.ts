@@ -6,9 +6,10 @@ const AGORA = Math.floor(Date.now() / 1000)
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Um "click track" curto gerado aqui mesmo (WAV em memória): dá para apertar o play na demonstração. */
-let somDemo: string | null = null
-function urlSom(): string {
-  if (somDemo) return somDemo
+const somDemo = new Map<string, string>()
+function urlSom(chave = ''): string {
+  const pronto = somDemo.get(chave)
+  if (pronto) return pronto
   const sr = 22050, seg = 6, n = sr * seg
   const buf = new ArrayBuffer(44 + n * 2)
   const v = new DataView(buf)
@@ -23,8 +24,9 @@ function urlSom(): string {
     const pad = 0.12 * Math.sin(2 * Math.PI * 220 * t) * (0.6 + 0.4 * Math.sin(2 * Math.PI * 0.3 * t))
     v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, 0.7 * kick + pad)) * 32767 * 0.6, true)
   }
-  somDemo = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
-  return somDemo
+  const url = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }))
+  somDemo.set(chave, url)
+  return url
 }
 
 const faixa = (f: Partial<Faixa> & Pick<Faixa, 'id' | 'titulo' | 'origem'>): Faixa => ({
@@ -61,7 +63,7 @@ function publico(canal: string): BibliotecaMusica {
       const p = 1 - (f._ate - agora) / 6000
       if (p >= 1) { f.estado = 'pronto'; f.progresso = null; f.bpm = 126; delete f._ate } else f.progresso = Math.max(0.05, p * 0.9)
     }
-    f.arquivo_url = f.estado === 'pronto' ? urlSom() : null
+    f.arquivo_url = f.estado === 'pronto' ? urlSom(f.id) : null
   }
   return {
     faixas: structuredClone(estado.faixas.map(({ _ate, ...f }) => f)).sort((a, b) => b.criado - a.criado),
@@ -95,7 +97,7 @@ export async function responderMockMusica(metodo: string, caminho: string, corpo
     const baixadas = new Set(estado.faixas.map((f) => f.id))
     return { resultados: RESULTADOS.map((r) => ({ ...r, baixada: baixadas.has(`yt_${r.video_id}`) })) }
   }
-  if (rota === '/api/musica/previa') { await espera(1500); return { url: urlSom(), segundos: 20 } }
+  if (rota === '/api/musica/previa') { await espera(1500); return { url: urlSom(`previa_${d.video_id}`), segundos: 20 } }
   if (rota === '/api/musica/baixar') {
     if (!estado.aviso.has(String(d.canal || 'danilo'))) throw new ErroApi(409, 'Leia o aviso sobre direitos autorais e clique em "Entendi" antes de baixar.')
     if (Number(d.duracao) > 1200) throw new ErroApi(400, 'Essa faixa passa de 20 minutos (mix ou live). Escolha a música sozinha.')
@@ -109,7 +111,7 @@ export async function responderMockMusica(metodo: string, caminho: string, corpo
   if (rota === '/api/musica/extrair_audio') {
     await espera(900)
     const nome = `${d.item_id ? `18h00_${d.item_id}_corte` : `${d.lote}_${d.video}`}.mp3`
-    const r: AudioExtraido = { nome, caminho: `D:\\CortesApp\\app\\dados\\musicas\\audios\\${nome}`, tamanho: 1_250_000, url: urlSom() }
+    const r: AudioExtraido = { nome, caminho: `D:\\CortesApp\\app\\dados\\musicas\\audios\\${nome}`, tamanho: 1_250_000, url: urlSom(nome) }
     return r
   }
   const m = rota.match(/^\/api\/musica\/([\w-]+)$/)

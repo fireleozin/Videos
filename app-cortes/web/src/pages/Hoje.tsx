@@ -22,6 +22,7 @@ import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { LinkComoGravar } from '../components/AjudaTelas'
 import { ehProvisorio } from '../components/PreviaCelular'
+import { CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
 
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
@@ -149,6 +150,7 @@ export default function Hoje() {
       <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           <ChecklistPrimeirosPassos passos={passos} />
+          {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={completo} />}
           {/* ------------------------------------------------ o que postar hoje */}
           <Cartao className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha px-5 py-3.5">
@@ -220,6 +222,9 @@ export default function Hoje() {
               </Link>
             )}
           </Cartao>
+
+          {cortes.dados && <CartaoEstoque hoje={relogio.data} agora={relogio.hhmm} aoMudar={cortes.recarregar} />}
+          <LembreteResultados />
 
           {/* ------------------------------------------------ lotes */}
           <Cartao className="overflow-hidden">
@@ -375,6 +380,7 @@ function CartaoDisco() {
               <span>{rotuloDisco(d.nome)} (não usado)</span><span>{gb(d.livre_gb)} livres</span>
             </div>
           ))}
+          <EspacoEmDias />
           <div className="mt-4 flex gap-2">
             <Botao tam="sm" icone={Trash2} carregando={limpando} onClick={liberar} className="flex-1">Liberar espaço</Botao>
             <Botao tam="sm" variante="fantasma" icone={FolderOpen} onClick={async () => {

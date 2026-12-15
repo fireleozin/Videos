@@ -251,8 +251,13 @@ export interface Aparencia {
   legenda: AparenciaLegenda
   identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
   marca_dagua: { mostrar: boolean; texto: string }
+  /** 1.5: logo própria em PNG (desligada por padrão; o arquivo fica em /api/aparencia/logo) */
+  logo?: import('./efeitosProntos').LogoAparencia
   /** só no GET: legenda/gancho salvos vazios (seguem o padrão do canal) */
   segue_canal?: SegueCanal
+  /** 1.4.1 (P12): de qual canal é este estilo e se o canal tem estilo próprio (senão usa o geral) */
+  canal?: string
+  estilo_proprio?: boolean
   memes: {
     /** 1.4.0: padrão do lote para o meme automático da biblioteca (1 por corte, só em pausa) */
     auto?: boolean
@@ -322,6 +327,8 @@ export interface OpcoesLote {
   ordem_manual?: boolean
   /** cena encenada / gente conhecida: nomes ditos não levam bipe (endereço, telefone, CPF e placa continuam) */
   cenas_encenadas?: boolean
+  /** 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude; até 600 caracteres) */
+  pedido?: string
 }
 
 export interface LoteResumo {
@@ -373,6 +380,10 @@ export interface VideoLote {
   miniatura_url: string | null
   /** Caminho do vídeo no PC (para levar ao Estúdio com "Juntar outro vídeo"). */
   caminho?: string
+  /** 1.4.1 (P7): hora da 1ª imagem ("AAAA-MM-DDTHH:MM:SS", hora local) */
+  gravado_em?: string | null
+  /** 1.4.1 (H4): marcas HiLight da GoPro (s) */
+  hilights?: number[]
 }
 
 export interface Trecho {
@@ -392,6 +403,8 @@ export type EstadoPrevia = 'pronta' | 'gerando' | 'erro' | null
 
 export interface Corte {
   id: string
+  /** 1.5: efeitos prontos e animações do app neste corte (tempos do vídeo pronto; ver docs/API.md) */
+  extras?: import('./efeitosProntos').ExtraCorte[]
   /** 1.5: música deste corte (ausente = a do lote) */
   musica?: EscolhaMusicaCorte
   aprovado: boolean
@@ -454,6 +467,10 @@ export interface Corte {
   fala_chave_ok?: boolean | 'aproximada' | 'fora_do_trecho' | null
   /** dois cortes que contam a mesma história em vídeos seguidos ("Parte 1/2") */
   parte?: { n: number; de: number; grupo?: string }
+  /** 1.4.1 (P6): a "pergunta do resultado" ("chuta quanto eu fiz"), agendada antes da revelação */
+  pergunta_resultado?: boolean
+  /** 1.4.1 (P2): ajustes dos pop-ups de R$ feitos na revisão */
+  dinheiro_ajustes?: AjusteDinheiro[]
   /** fala da vida privada de outra pessoa (salário, aluguel…): só com autorização dela */
   exige_consentimento?: boolean
   avisos?: string[]
@@ -539,6 +556,9 @@ export interface PlanoCortes {
   sugestoes?: Corte[]
   /** conferência do relógio da câmera com as horas ditas na fala; `aviso` quando a correção ficou desligada */
   horas_camera?: { confiavel: boolean; ajuste_min: number; n_horas_faladas: number; aviso?: string }
+  /** 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude */
+  pedido?: string
+  aviso_pedido?: string | null
 }
 
 export interface Edicao {
@@ -570,6 +590,9 @@ export interface PlanoEdicao {
   edicao: Edicao
   /** 1.5: música do lote (ausente = como nas Configurações) */
   musica?: EscolhaMusicaLote
+  /** 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude */
+  pedido?: string
+  aviso_pedido?: string | null
 }
 
 export type Plano = PlanoCortes | PlanoEdicao
@@ -613,6 +636,30 @@ export interface Pronto {
   descartado?: boolean
   /** EXTRA: miniatura do vídeo pronto (poster do player). */
   miniatura_url?: string | null
+  /** 1.4.1 (H1): comentário para fixar (o editado ou o sugerido) */
+  comentario_fixar?: string
+  comentario_editado?: boolean
+  /** 1.4.1 (H2): resultado anotado ~2 dias depois */
+  resultado_post?: ResultadoPost | null
+}
+
+/** 1.4.1 (H2) */
+export interface ResultadoPost {
+  views: number | null
+  curtidas: number | null
+  comentarios: number | null
+  compartilhamentos: number | null
+  anotado_em: number
+  redes?: string[]
+}
+
+/** 1.4.1 (P2): "Corrigir"/"Tirar" um pop-up de R$ (tempo do vídeo original) */
+export interface AjusteDinheiro {
+  video: string
+  tempo: number
+  acao: 'tirar' | 'corrigir'
+  texto?: string
+  ouvido?: string
 }
 
 export interface Lote {
@@ -690,6 +737,11 @@ export interface CorteBiblioteca {
   lote_nome?: string
   /** Quem escolheu o texto ("heuristica" = sem IA). */
   avaliador?: Avaliador | null
+  /** 1.4.1: canal do lote, comentário para fixar (H1) e resultado do post (H2) */
+  canal?: string
+  comentario_fixar?: string
+  comentario_editado?: boolean
+  resultado_post?: ResultadoPost | null
 }
 
 export interface EdicaoBiblioteca {

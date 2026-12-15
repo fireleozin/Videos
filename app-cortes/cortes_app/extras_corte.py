@@ -160,7 +160,8 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
     emendas = sorted(x["offset"] for x in info_trechos[1:] if not x.get("cont")) if info_trechos else []
     reac = sorted(r0 for r0, _ in (reacoes or []))
     dinheiro = [p for p in popups if p.get("tipo") == "dinheiro"]
-    ocupados_auto: list = []
+    ocupados_auto: list = []         # extras de imagem automáticos (um a cada 4 s)
+    sons_auto: list = []             # sons automáticos (contam à parte: um "vush" junto da seta é natural)
     blends, sobrepostos, anims = [], [], []
 
     # ---------- decidir tempo, duração e o arquivo de cada extra ----------
@@ -247,7 +248,7 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                     cands += [r + 0.25 for r in reac] + [total * 0.4]
                     # som pode cair no começo (não é imagem): só não fica a menos de 4 s de outro extra automático
                     t = next((c for c in cands if 0.2 <= c <= total - dur - 0.3
-                              and all(abs(c - o) >= ESPACO_AUTO for o in ocupados_auto)), None)
+                              and all(abs(c - o) >= ESPACO_AUTO for o in sons_auto)), None)
                 if t is None:
                     res.avisos.append(f"Som “{item['nome']}”: não coube no corte.")
                     continue
@@ -255,7 +256,7 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                 arq, dur_w, ganho = _preparar_som(item["caminho"], pasta, k, min(dur, total - t + 0.05))
                 res.sons.append((arq, round(t - FOLGA_SOM_INI, 3), dur_w, ganho))
                 if manual is None:
-                    ocupados_auto.append(t)
+                    sons_auto.append(t)
                 res.usados.append({"uid": x.get("uid"), "tipo": "efeito", "id": eid, "nome": item["nome"],
                                    "categoria": cat, "t": round(t, 2), "dur": round(dur, 2), "auto": manual is None})
                 continue
@@ -368,6 +369,8 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
     if lg["mostrar"] and not corte.get("sem_logo") and arquivo_logo().is_file():
         try:
             x, y, lado = geometria_logo(lg, W, H)
+            if any(a["id"] == "moldura_rec" for a in anims):
+                y += 80 * min(W, H) / 1080          # a linha do "REC" e do cronômetro fica no topo: a logo desce
             f = ow / W
             lado_px = max(int(lado * f) // 2 * 2, 8)
             entradas.extend(["-loop", "1", "-framerate", str(fps), "-i", str(arquivo_logo())])

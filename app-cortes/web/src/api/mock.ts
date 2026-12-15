@@ -7,6 +7,7 @@ import type {
   CidadeClima, Clima, HoraClima, IconeClima, SeloSerie,
 } from './types'
 import { ErroApi } from './client'
+import { responderMockEditor } from './mockEditor'
 
 const AGORA = Date.now() / 1000
 const H = 3600
@@ -906,6 +907,9 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return l
   }
   let r: RegExpMatchArray | null
+  // 1.6: rotas do editor do corte (onda, vistas da GoPro, placas, Meus trechos)
+  const doEditor = await responderMockEditor(metodo, rota, params, corpo, achar)
+  if (doEditor !== undefined) return doEditor
 
   if (rota === '/api/sistema') return structuredClone(sistema)
   if (rota === '/api/atividade') {
@@ -965,7 +969,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
   if (rota === '/api/aparencia/opcoes') return {
     // o motor pode trazer mais estilos: a tela monta a lista a partir daqui
-    estilos_legenda: ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'revelar', 'explosao', 'uma_palavra', 'minimalista', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa'],
+    estilos_legenda: ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'revelar', 'explosao', 'uma_palavra', 'minimalista', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa', 'branca'],
     estilos_gancho: ['atual', 'palavra_destaque', 'fita', 'pergunta', 'contorno_gigante', 'noticia'],
     gancho_padrao_canal: { danilo: 'palavra_destaque' },
     legenda_padrao_canal: { danilo: 'revelar' },

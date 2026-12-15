@@ -46,6 +46,8 @@ Interface (a fazer na 1.4.0):
      sininho, moldura REC.
 - D6 Extração de áudio (MP3 do vídeo) e/ou separar a voz do rádio do carro (Demucs, opcional, pesado) — depende da
      resposta dela.
+     Feito na 1.5.0: só o MP3 (botão "Áudio MP3" nos vídeos prontos). Demucs fica para depois (PyTorch ~2 GB, lento
+     na CPU da RX 6600; instalar sob demanda no D: quando for feito).
 - D7 Legendas modernas: 1–2 estilos novos a partir de vídeos de referência dela.
 
 ## 1.6.0 — Editor e revisão fina

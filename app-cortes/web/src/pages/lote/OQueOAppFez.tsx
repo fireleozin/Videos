@@ -12,6 +12,7 @@ import {
   motivoPoda, restaurar, tirarDeNovo,
 } from './automacao'
 import type { PadroesAuto } from './automacao'
+import { PreviaMeme } from './Revisao141'
 
 /** Aviso dos selos em palavras simples (o motor explica o motivo técnico). */
 export const TEXTO_SELOS_DESLIGADOS = 'O app não teve certeza do horário da gravação, então não pôs o horário no vídeo.'
@@ -138,6 +139,7 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
           <Interruptor compacto ligado={memeLigado(c, padroes)} mudar={(v) => fazer(v ? 'Meme automático ligado.' : 'Meme automático desligado.', (x) => { x.memes_auto = v })}
             rotulo="Meme automático"
             descricao={c.efeitos_usados?.meme ? `No último vídeo entrou “${c.efeitos_usados.meme[1]}” aos ${mmss(c.efeitos_usados.meme[0])}.` : 'Um meme da sua biblioteca numa pausa, no máximo um por corte.'} />
+          {memeLigado(c, padroes) && <PreviaMeme c={c} />}
           {memeLigado(c, padroes) && semMemesAprovados && (
             <p className="-mt-0.5 pb-2 text-[12px] leading-[18px] text-atencao">
               Nenhum meme aprovado neste PC: sem eles, o meme não entra. <Link to="/memes" className="font-medium underline-offset-2 hover:underline">Abrir Memes</Link>

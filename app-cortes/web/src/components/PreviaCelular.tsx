@@ -207,7 +207,7 @@ export function elementosDaPrevia(a: Aparencia, estiloGancho: string): (Elemento
 
 export function PreviaCelular({
   aparencia, largura = 260, titulo = 'Ela jurou que eu era o ex dela 😳', legenda = ['EU', 'NUNCA', 'VI'],
-  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho, estiloLegenda,
+  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho, estiloLegenda, logoUrl,
 }: {
   aparencia: Aparencia
   largura?: number
@@ -224,6 +224,8 @@ export function PreviaCelular({
   estiloGancho?: string
   /** estilo da legenda já resolvido ("" no salvo = o do canal) */
   estiloLegenda?: string
+  /** 1.5: imagem da logo própria (só aparece com aparencia.logo.mostrar) */
+  logoUrl?: string | null
 }) {
   const w = horizontal ? largura : largura
   const h = horizontal ? (largura * 9) / 16 : (largura * 16) / 9
@@ -243,6 +245,20 @@ export function PreviaCelular({
           {md.texto}
         </div>
       )}
+      {aparencia.logo?.mostrar && logoUrl && (() => {
+        // mesma conta do render (extras_corte.geometria_logo): cantos de cima, 60 px das laterais e topo em 240 px
+        // (16:9: 50 px das bordas); a logo cabe num quadrado de largura_pct% da largura (16:9: da altura)
+        const lg = aparencia.logo
+        const lado = (Math.min(18, Math.max(6, lg.largura_pct)) / 100) * 1080 * k
+        const m = (horizontal ? 50 : 60) * k
+        return (
+          <img src={logoUrl} alt="Logo do canal" className="pointer-events-none absolute" style={{
+            top: (horizontal ? 50 : 240) * k, [lg.posicao === 'sup_esq' ? 'left' : 'right']: m, width: lado, height: lado,
+            objectFit: 'contain', objectPosition: lg.posicao === 'sup_esq' ? 'left top' : 'right top',
+            opacity: Math.min(85, Math.max(70, lg.opacidade_pct)) / 100,
+          }} />
+        )
+      })()}
       {t.mostrar && titulo && (
         <div className="absolute flex justify-center" style={{ top: `${t.pos_y_pct}%`, left: `${t.pos_x_pct}%`, transform: 'translateX(-50%)', width: `${t.largura_max_pct}%` }}>
           <TituloGancho t={t} titulo={titulo} k={k} estilo={horizontal ? 'atual' : (estiloGancho ?? t.estilo ?? 'atual') || 'atual'} />

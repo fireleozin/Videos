@@ -92,6 +92,19 @@ def cancelar_exportar(tid: str):
     return est
 
 
+@router.post("/exportar/{tid}/abrir")
+def abrir_destino(tid: str):
+    """Abre no Explorador a pasta para onde a cópia foi feita (só a desta cópia)."""
+    import os
+    from . import exportar as ex
+    est = ex.estado(_id_ok(tid))
+    if not est or not Path(est["destino"]).is_dir():
+        _erro(404, "Pasta não encontrada (o pen drive foi tirado?).")
+    if os.name == "nt":
+        os.startfile(est["destino"])   # noqa: S606 (pasta escolhida pela pessoa nesta cópia)
+    return {"ok": True, "caminho": est["destino"]}
+
+
 # ---------------------------------------------------------------- G7 previsão
 @router.get("/previsao")
 def previsao(minutos: float = 30.0, modo: str = "cortes"):
@@ -298,6 +311,27 @@ def apagar_copias(d: dict = Body(...)):
 
 
 # ---------------------------------------------------------------- pedido para este vídeo
+@router.post("/transcrever_pedido")
+async def transcrever_pedido(request: Request):
+    """Microfone do "Pedido para este vídeo": multipart `arquivo` (webm/opus) -> {texto}. Transcrito no PC."""
+    from starlette.concurrency import run_in_threadpool
+    from . import ditado
+    form = await request.form()
+    arq = form.get("arquivo")
+    if arq is None or not hasattr(arq, "read"):
+        _erro(400, "Não chegou nenhum áudio.")
+    dados = await arq.read(ditado.MAX_BYTES + 1)
+    nome = str(getattr(arq, "filename", "") or "")
+    sufixo = ("." + nome.rsplit(".", 1)[-1].lower()) if "." in nome else ".webm"
+    try:
+        texto = await run_in_threadpool(ditado.transcrever_bytes, dados, sufixo)
+    except ditado.ErroDitado as e:
+        _erro(400, str(e))
+    if not texto:
+        _erro(422, "Não entendi nada na gravação. Fale mais perto do microfone ou digite o pedido.")
+    return {"texto": texto}
+
+
 @router.post("/lotes/{lote}/refazer_pedido", status_code=202)
 def refazer_pedido(lote: str, d: dict = Body(...)):
     """"Refazer com outro pedido": grava o pedido novo e refaz só a escolha (transcrição e sinais do cache)."""

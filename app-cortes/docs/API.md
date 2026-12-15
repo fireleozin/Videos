@@ -201,5 +201,52 @@ momento_thumbnail: {video, inicio, fim}}}`
   de `sugestoes` vem com id novo e `veio_de: "S3"` (leva o registro do motor junto). A tela liga a abertura forte com
   `abrir_com_ligado` e `cold_open` iguais. `relatorio_render` e `efeitos_usados` são só do motor.
 
+## Música e ritmo (1.5.0)
+Rotas em `cortes_app/musica_api.py`; lógica em `musica_yt.py` (busca/download/biblioteca/escolha no render) e
+`ritmo.py` (BPM e batidas, só numpy). Arquivos em `dados/musicas/` (no D:, fora do git): `youtube/` (baixadas pelo
+app, índice em `biblioteca.json`), `livres/` (o que a usuária puser: Biblioteca de Áudio do YouTube, Pixabay Music),
+`audios/` (MP3 extraídos) e `avisos.json` (aviso de risco aceito por canal). Cache das batidas em `dados/cache/ritmo/`
+(chave = caminho + tamanho + data do arquivo) e trechos de 20 s em `dados/cache/musica_previa/` (guarda os 40 últimos).
+- `GET /api/musica?canal=` → `{faixas: [Faixa], aviso_aceito, canal, baixando: n, fontes_livres: [{id, nome, url,
+  descricao, passos: [str]}], pastas: {livres, youtube, audios}, config: {musica_cortes, musica_edicao,
+  musica_arquivo, musica_pasta, musica_lu_abaixo_voz}}`. Canal inexistente: 404.
+  `Faixa = {id: "yt_<id do vídeo>"|"lv_<sha1>", origem: "youtube"|"livre", titulo, autor, url_origem, duracao,
+  arquivo_url|null, nome_arquivo, tamanho, bpm|null, confianca: 0-1|null, estado: "pronto"|"baixando"|"analisando"|
+  "erro", progresso: 0-1|null, erro, criado, risco: bool (true = do YouTube), miniatura_url|null}` (sem o caminho do
+  PC). Faixa livre sem BPM entra para análise em segundo plano; a tela repete o GET enquanto houver "analisando".
+  `confianca < 0,3` = "sem batida clara" (o "Cortar no ritmo" não mexe em nada com < 0,15).
+- `POST /api/musica/aviso {canal}` → `{ok, canal}`: "Entendi" do aviso de risco de strike (uma vez por canal).
+- `GET /api/musica/buscar?q=` → `{resultados: [{video_id, titulo, autor, duracao, url, miniatura_url, baixada,
+  longa (> 20 min), ao_vivo}]}` (yt-dlp `ytsearch10`, `--flat-playlist`, nada é baixado). `q` com menos de 2 letras:
+  400; sem internet/YouTube recusou: 502 com a mensagem.
+- `POST /api/musica/previa {video_id, duracao?}` → `{url, segundos: 20}` (baixa ~20 s só do áudio, a partir de
+  min(30 s, 1/4 da música); demora uns segundos). `GET /api/musica/previa/{arquivo}` toca o trecho (aceita Range).
+- `POST /api/musica/baixar {video_id, titulo?, autor?, duracao?, canal}` → `{id}`; **409** se o aviso do canal ainda
+  não foi aceito; 400 se passar de 20 min. Baixa só o áudio (`ba[ext=m4a]/ba`, até 80 MB) em segundo plano para uma
+  pasta temporária, confere o tipo REAL pelo ffprobe (só áudio, formato e codec conhecidos, 5 s a 20 min; capa de
+  álbum aceita; arquivo com vídeo é recusado e nada fica guardado), move para `youtube/<id>.<ext>` e mede o BPM.
+  Login/verificação do YouTube: tenta com o navegador de Configurações › Downloads, como o resto do app.
+- `GET /api/musica/arquivo/{id}` → o áudio (Range). `DELETE /api/musica/{id}` apaga o arquivo (e a linha do índice);
+  409 se ainda baixando; arquivo preso no Windows: 409 com a mensagem.
+- `POST /api/musica/abrir_pasta {qual: "livres"|"youtube"|"audios"}` → abre no Explorador.
+- `POST /api/musica/extrair_audio {lote, item_id}` (vídeo pronto, arquivo dentro de `prontos/`) ou `{lote, video:
+  "V1"}` (original) → `{nome, caminho, tamanho, url}`: MP3 192 kbps em `dados/musicas/audios/` (nunca na pasta
+  Downloads do Windows, que fica no C:). `GET /api/musica/audio/{nome}.mp3` baixa o arquivo.
+- Separar a voz do rádio do carro (Demucs): **depois** (PyTorch ~2 GB e minutos por vídeo na CPU; seria instalado
+  sob demanda na pasta do app no D:).
+
+Escolha da música no plano (gravada pela revisão com o `PUT .../plano` de sempre; ausente = como antes):
+- `plano.musica = {modo: "config"|"nenhuma"|"faixa", faixa?: id, ritmo?: bool, volume?: "baixo"|"medio"|"alto"}`
+  ("config" = Configurações › Edição: `musica_cortes`/`musica_edicao` + arquivo ou pasta). Vale para cortes e edição.
+- `Corte.musica` / `plano.edicao.musica = {modo: "lote"|"nenhuma"|"faixa", faixa?: id}` ("lote" = a do lote).
+- O render recebe a configuração já resolvida por `musica_yt.cfg_do_corte(cfg, corte, plano)` (pipeline, render e
+  prévia): `musica_cortes/musica_edicao`, `musica_arquivo`, `musica_pasta`, `musica_ritmo` e `musica_lu_abaixo_voz`
+  (baixo 22, médio 18, alto 14 LU abaixo da voz). Faixa apagada: sai sem música (`musica_faltando`).
+- "Cortar no ritmo" (`musica_ritmo`, desligado por padrão): com música e batida clara, a troca de cena entre trechos
+  (não entre planos do mesmo trecho) vai para a batida mais perto (±120 ms) mexendo só no silêncio do fim da cena
+  (nunca antes de 0,08 s depois da última palavra; alonga no máximo até 0,06 s antes da próxima palavra do original);
+  pop-ups e zoom/punch-in também vão para a batida (±120 ms). A música começa no 0 do vídeo e repete (as batidas
+  repetem junto). `efeitos_usados.ritmo: bool` diz se foi usado.
+
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

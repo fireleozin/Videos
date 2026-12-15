@@ -49,6 +49,9 @@ from .editor_api import router as _editor_router; app.include_router(_editor_rou
 from .dia_a_dia_api import router as _dia_router; app.include_router(_dia_router)  # noqa: E402,E702  rotas da 1.4.1
 from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
 from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
+from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
+from . import narracao  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
@@ -524,6 +527,11 @@ async def criar_lote(request: Request):
     if "pedido" in opcoes:                     # 1.4.1: "O que você quer neste vídeo?" (limpo e com limite)
         from .pedido import limpar_pedido
         opcoes["pedido"] = limpar_pedido(opcoes.get("pedido"))
+    if modo == "edicao" and (opcoes.get("narracao") or opcoes.get("tipo_video")):   # 1.4.1: tipo e narração
+        try:
+            opcoes = narracao.opcoes_validas(opcoes)
+        except ValueError as e:
+            erro(400, str(e))
     lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs, opcoes, canal)
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
@@ -777,6 +785,7 @@ def escolher_pasta(para: str = ""):
             ultima = os.path.splitdrive(str(config.BASE.resolve()))[0] + os.sep if os.name == "nt" else ""
         titulo = ("Escolha onde salvar os vídeos baixados" if para == "downloads" else
                   "Escolha a pasta ou o pen drive para onde copiar os vídeos" if para == "exportar" else
+                  "Escolha a pasta do pack de efeitos (sons, vídeos e imagens)" if para == "pack" else
                   "Escolha a pasta com os vídeos")
         script = (
             "import json,sys,tkinter\nfrom tkinter import filedialog\n"
@@ -1219,7 +1228,8 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
             _dl_salvar()
         arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog, cancelar=lambda: did in _dl_cancelar)
         arq = arqs[0]
-        inf = midia.info(arq)
+        e_audio = Path(arq).suffix.lower() in narracao.EXT_AUDIO   # 1.4.1: áudio do Drive (narração)
+        inf = SimpleNamespace(duracao=narracao.duracao(arq)) if e_audio else midia.info(arq)
         mini = config.DADOS / "downloads" / did / "miniatura.jpg"   # nunca suja a pasta da usuária
         try:
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{min(5, inf.duracao / 2):.1f}", "-i", arq,
@@ -1235,7 +1245,10 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         n = len(arqs)
         pipeline.evento("download", "Download pronto", f"{n} vídeo{'s' if n != 1 else ''} · {d['titulo'][:60]}"
                         if d["titulo"] != d["url"] else f"{n} vídeo{'s' if n != 1 else ''}", nivel="ok")
-        if depois == "criar_lote":
+        if e_audio:
+            with _dl_trava:
+                d["audio"] = True
+        if depois == "criar_lote" and not e_audio:
             formato = "vertical" if (modo or "cortes") == "cortes" else "horizontal"
             lote = pipeline.criar_lote([], arqs, d["titulo"][:40], modo or "cortes", formato, None, {})
             pipeline.iniciar_em_segundo_plano("analisar", lote)

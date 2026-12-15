@@ -10,8 +10,10 @@ import { cx, duracaoLonga, mmss } from '../../lib/formato'
 import { CampoTempo } from './CampoTempo'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { LinhaDoTempo } from './LinhaDoTempo'
+import { PainelNarracao } from './PainelNarracao'
 import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
+import { MusicaDoLote } from '../../components/Musica'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -193,10 +195,18 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
               </Selecao>
             </div>
           )}
+          <div className="mt-4">
+            <MusicaDoLote edicao valor={plano.musica} canal={lote.canal}
+              mudar={(m) => edit.mudar((p) => { if (p.modo === 'edicao') p.musica = m; return p })} />
+          </div>
         </Cartao>
       </div>
 
+      {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
+      <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} />
+
       {/* capítulos e cenas */}
+      {!(e as Edicao & { narracao?: boolean }).narracao && (
       <Cartao className="mt-6 p-5">
         <div className="mb-4 flex items-baseline justify-between">
           <h3 className="text-[15px] font-semibold">Capítulos e cenas</h3>
@@ -225,7 +235,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
                     </button>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13px] text-texto" title={primeiraFala(t)}>
-                        {primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
+                        {(t as Trecho & { sem_fala?: boolean }).sem_fala ? <span className="text-texto2">Cena sem fala (imagem entre as falas)</span> : primeiraFala(t) ? `“${primeiraFala(t)}”` : falas[t.video] ? <span className="text-texto3">Sem fala no começo</span> : <span className="text-texto3">…</span>}
                       </span>
                       {lote.videos.length > 1 && <span className="block text-[12px] text-texto3">Vídeo {numVideo(t.video)}</span>}
                     </span>
@@ -252,6 +262,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
           ))}
         </div>
       </Cartao>
+      )}
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">

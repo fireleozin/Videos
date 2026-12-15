@@ -1,0 +1,879 @@
+"""Clonar voz (1.6.0): narração a partir de um texto, com a voz da PRÓPRIA pessoa.
+
+Para que serve: consertar uma palavra errada na narração, narrar um vlog sem gravar, dizer de novo uma frase.
+
+Onde gerar (a pessoa escolhe na tela "Voz"):
+- **No meu PC (grátis):** um modelo aberto, com licença que permite uso comercial (o canal é monetizado), roda no
+  processador (a RX 6600 não tem CUDA). Fica num ambiente separado em dados/voz/motor/<motor> (no D:, Regra 0),
+  instalado só quando a pessoa pede (vários GB: a tela avisa o tamanho e o tempo antes). Ver voz_motor.py.
+- **ElevenLabs (pago, sua chave ou seu login):** ver voz_elevenlabs.py.
+
+Regras que valem para os dois:
+- **Consentimento:** sem marcar "Esta voz é minha ou tenho autorização por escrito da pessoa" não há perfil.
+- **Só neste PC:** perfis (gravação de referência) em dados/voz/perfis, nunca no GitHub.
+- **Registro:** cada geração fica anotada em dados/voz/registro.jsonl (data, perfil, texto, onde gerou, arquivo)
+  para a dona do app conferir.
+- **Aviso de IA:** TikTok, YouTube e Instagram pedem para marcar conteúdo gerado/alterado por IA. O lote que usa uma
+  voz clonada ganha a frase de aviso na descrição sugerida (descricao_com_aviso), e a tela lembra de ligar o
+  selo de IA na hora de postar.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import uuid
+from pathlib import Path
+
+from . import config, midia
+
+CONSENTIMENTO = "Esta voz é minha ou tenho autorização por escrito da pessoa"
+AVISO_DESCRICAO = "Aviso: conteúdo gerado/alterado por IA (narração com a voz do criador clonada por IA)."
+REF_MIN, REF_MAX, REF_IDEAL = 6.0, 30.0, (10.0, 30.0)   # segundos da gravação de referência
+LIMITE_UPLOAD = 60 * 1024 * 1024
+LIMITE_TEXTO = 5000
+VEL_MIN, VEL_MAX = 0.8, 1.25
+EXT_REF = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".mov", ".3gp", ".amr"}
+
+# Modelos locais oferecidos no app: SÓ os de licença comercial (código e pesos). Medições do teste de 15/12
+# (docs/API.md e TERCEIROS.md): o tempo é de CPU de 4 núcleos, por 15 s de fala.
+MOTORES = {
+    "chatterbox": {
+        "nome": "Chatterbox Multilingual", "autor": "Resemble AI", "licenca": "MIT (código e modelo)",
+        "pacotes": ["chatterbox-tts==0.1.7", "setuptools<81"], "repo": "ResembleAI/chatterbox",
+        "tamanho_gb": 4.9, "baixar_gb": 3.6, "precisa_texto_ref": False,
+        "nota": "Sotaque brasileiro bom e voz parecida. Põe uma marca d'água inaudível (Perth) no áudio.",
+    },
+    "qwen3": {
+        "nome": "Qwen3-TTS 0.6B", "autor": "Alibaba (Qwen)", "licenca": "Apache-2.0 (código e modelo)",
+        "pacotes": ["qwen-tts==0.1.1"], "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
+        "tamanho_gb": 4.3, "baixar_gb": 2.9, "precisa_texto_ref": True,
+        "nota": "Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).",
+    },
+}
+MOTOR_PADRAO = "chatterbox"
+
+_trava = threading.RLock()
+_fila: list[str] = []
+_tarefas: dict[str, dict] = {}
+_trabalhador: threading.Thread | None = None
+_proc: dict = {}                         # tarefa atual -> subprocess (para cancelar)
+_instalacao: dict = {"rodando": False, "motor": None, "etapa": "", "progresso": 0.0, "erro": None, "log": []}
+
+
+class ErroVoz(ValueError):
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+# ---------------------------------------------------------------- pastas
+def pasta() -> Path:
+    return config.DADOS / "voz"
+
+
+def _perfis() -> Path:
+    return pasta() / "perfis"
+
+
+def pasta_motor(motor: str) -> Path:
+    return pasta() / "motor" / motor
+
+
+def _registro() -> Path:
+    return pasta() / "registro.jsonl"
+
+
+def _estado_arq() -> Path:
+    return pasta() / "estado.json"
+
+
+def _ler_estado() -> dict:
+    try:
+        d = json.loads(_estado_arq().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _gravar_estado(d: dict) -> None:
+    config.gravar_atomico(_estado_arq(), json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def preferencias() -> dict:
+    e = _ler_estado()
+    motor = e.get("motor") if e.get("motor") in MOTORES else MOTOR_PADRAO
+    return {"provedor": e.get("provedor") if e.get("provedor") in ("local", "elevenlabs") else "local",
+            "motor": motor, "formato": e.get("formato") if e.get("formato") in ("wav", "m4a") else "m4a",
+            "velocidade": float(e.get("velocidade") or 1.0), "rtf": e.get("rtf") or {}}
+
+
+def salvar_preferencias(d: dict) -> dict:
+    with _trava:
+        e = _ler_estado()
+        if d.get("provedor") in ("local", "elevenlabs"):
+            e["provedor"] = d["provedor"]
+        if d.get("motor") in MOTORES:
+            e["motor"] = d["motor"]
+        if d.get("formato") in ("wav", "m4a"):
+            e["formato"] = d["formato"]
+        if "velocidade" in d:
+            e["velocidade"] = _vel(d["velocidade"])
+        _gravar_estado(e)
+    return preferencias()
+
+
+def _vel(v) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return 1.0
+    return round(max(VEL_MIN, min(VEL_MAX, x)), 2) if x == x else 1.0
+
+
+# ---------------------------------------------------------------- motor local (instalar sob demanda)
+def _python_motor(motor: str) -> Path:
+    v = pasta_motor(motor) / "venv"
+    return v / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def _uv() -> str | None:
+    achado = shutil.which("uv")
+    if achado:
+        return achado
+    for c in (config.BASE.parent / "ferramentas" / "uv" / ("uv.exe" if os.name == "nt" else "uv"),):
+        if c.exists():
+            return str(c)
+    return None
+
+
+def _env_motor(motor: str) -> dict:
+    """Tudo do motor fica na pasta dele (Regra 0: no D:). Nada de cache no C:."""
+    base = pasta_motor(motor)
+    env = dict(os.environ)
+    env.update({"HF_HOME": str(base / "modelos"), "HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_DISABLE_XET": "1",
+                "HF_HUB_DISABLE_SYMLINKS_WARNING": "1", "TORCH_HOME": str(base / "torch"),
+                "XDG_CACHE_HOME": str(base / "cache"), "TMP": str(base / "tmp"), "TEMP": str(base / "tmp"),
+                "TMPDIR": str(base / "tmp"), "PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8",
+                "TOKENIZERS_PARALLELISM": "false", "TRANSFORMERS_VERBOSITY": "error",
+                "UV_CACHE_DIR": env.get("UV_CACHE_DIR") or str(pasta() / "motor" / "cache-uv")})
+    (base / "tmp").mkdir(parents=True, exist_ok=True)
+    return env
+
+
+def _tamanho(p: Path) -> int:
+    total = 0
+    for raiz, _, arqs in os.walk(p):
+        for a in arqs:
+            try:
+                total += os.path.getsize(os.path.join(raiz, a))
+            except OSError:
+                pass
+    return total
+
+
+def _marca_pronto(motor: str) -> Path:
+    return pasta_motor(motor) / "pronto.json"
+
+
+def motor_pronto(motor: str) -> bool:
+    return _marca_pronto(motor).exists() and _python_motor(motor).exists()
+
+
+def estado_motores() -> dict:
+    livre = None
+    try:
+        pasta().mkdir(parents=True, exist_ok=True)
+        livre = round(shutil.disk_usage(pasta()).free / 1e9, 1)
+    except OSError:
+        pass
+    lista = []
+    for mid, m in MOTORES.items():
+        pronto = motor_pronto(mid)
+        lista.append({"id": mid, "nome": m["nome"], "autor": m["autor"], "licenca": m["licenca"],
+                      "tamanho_gb": m["tamanho_gb"], "baixar_gb": m["baixar_gb"], "nota": m["nota"],
+                      "precisa_texto_ref": m["precisa_texto_ref"], "instalado": pronto,
+                      "ocupado_gb": round(_tamanho(pasta_motor(mid)) / 1e9, 1) if pronto else 0.0,
+                      "rtf": preferencias()["rtf"].get(mid)})
+    with _trava:
+        inst = {k: v for k, v in _instalacao.items() if k != "log"}
+    return {"motores": lista, "padrao": MOTOR_PADRAO, "instalacao": inst, "livre_gb": livre,
+            "uv": bool(_uv()), "pasta": str(pasta() / "motor")}
+
+
+def instalar_motor(motor: str) -> dict:
+    if motor not in MOTORES:
+        raise ErroVoz("Modelo de voz desconhecido.")
+    with _trava:
+        if _instalacao["rodando"]:
+            raise ErroVoz("Já estou instalando um modelo de voz. Espere terminar.", 409)
+        m = MOTORES[motor]
+        try:
+            pasta().mkdir(parents=True, exist_ok=True)
+            livre = shutil.disk_usage(pasta()).free / 1e9
+        except OSError:
+            livre = 999
+        if livre < m["tamanho_gb"] + 1.0:
+            raise ErroVoz(f"Falta espaço no disco do app: o modelo precisa de ~{m['tamanho_gb']:.1f} GB e há "
+                          f"{livre:.1f} GB livres. Libere espaço (Configurações › Limpeza) e tente de novo.", 507)
+        if not _uv():
+            raise ErroVoz("Não achei o instalador de pacotes (uv) do app. Rode o instalar.bat de novo.", 500)
+        _instalacao.update(rodando=True, motor=motor, etapa="Preparando", progresso=0.02, erro=None, log=[])
+    threading.Thread(target=_instalar, args=(motor,), daemon=True, name=f"voz-instalar-{motor}").start()
+    return estado_motores()
+
+
+def _rodar_log(args: list, env: dict, etapa: str, ini: float, fim: float, teto: float) -> None:
+    with _trava:
+        _instalacao.update(etapa=etapa, progresso=ini)
+    p = subprocess.Popen([str(a) for a in args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, env=env,
+                         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _proc["instalacao"] = p
+    t0 = time.time()
+    for linha in p.stdout:
+        txt = linha.decode("utf-8", "replace").strip()
+        with _trava:
+            _instalacao["log"] = (_instalacao["log"] + [txt])[-40:]
+            # sem progresso de verdade do pip/hugging face aqui: anda devagar até perto do fim da etapa
+            _instalacao["progresso"] = min(fim - 0.01, ini + (fim - ini) * (1 - 1 / (1 + (time.time() - t0) / 120)))
+        if time.time() - t0 > teto:
+            p.kill()
+    p.wait()
+    _proc.pop("instalacao", None)
+    if p.returncode != 0:
+        ult = " | ".join(_instalacao["log"][-4:])[-500:]
+        raise RuntimeError(f"{etapa} falhou ({ult})")
+
+
+def _instalar(motor: str) -> None:
+    m = MOTORES[motor]
+    base = pasta_motor(motor)
+    env = _env_motor(motor)
+    try:
+        base.mkdir(parents=True, exist_ok=True)
+        _marca_pronto(motor).unlink(missing_ok=True)
+        uv = _uv()
+        py = _python_motor(motor)
+        if not py.exists():
+            _rodar_log([uv, "venv", base / "venv", "--python", "3.12"], env, "Preparando o Python do modelo",
+                       0.02, 0.06, 900)
+        _rodar_log([uv, "pip", "install", "--python", py, *m["pacotes"]], env,
+                   "Baixando as bibliotecas (PyTorch e o modelo, ~1,5 GB)", 0.06, 0.45, 3600)
+        pedido = base / "tmp" / "baixar.json"
+        pedido.write_text(json.dumps({"motor": motor, "acao": "baixar", "repo": m["repo"]}), encoding="utf-8")
+        _rodar_log([py, Path(__file__).with_name("voz_motor.py"), pedido], env,
+                   f"Baixando o modelo de voz (~{m['baixar_gb']:.1f} GB)", 0.45, 0.98, 7200)
+        _marca_pronto(motor).write_text(json.dumps({"motor": motor, "em": time.time(), "pacotes": m["pacotes"]}),
+                                        encoding="utf-8")
+        with _trava:
+            _instalacao.update(rodando=False, etapa="Pronto", progresso=1.0, erro=None)
+        salvar_preferencias({"motor": motor})
+    except Exception as e:  # noqa: BLE001
+        msg = str(e)
+        if "No space" in msg or "Errno 28" in msg:
+            msg = "O disco do app encheu durante a instalação. Libere espaço e tente de novo."
+        elif "Failed to fetch" in msg or "ConnectError" in msg or "getaddrinfo" in msg:
+            msg = "A internet caiu durante a instalação. Tente de novo (o que já baixou é aproveitado)."
+        with _trava:
+            _instalacao.update(rodando=False, erro=msg[:600], etapa="Falhou")
+
+
+def remover_motor(motor: str) -> dict:
+    if motor not in MOTORES:
+        raise ErroVoz("Modelo de voz desconhecido.")
+    with _trava:
+        if _instalacao["rodando"] and _instalacao["motor"] == motor:
+            raise ErroVoz("Esse modelo está sendo instalado agora. Espere terminar.", 409)
+        if any(t["estado"] in ("na_fila", "gerando") and t.get("motor") == motor for t in _tarefas.values()):
+            raise ErroVoz("Há uma fala sendo gerada com esse modelo. Espere terminar ou cancele.", 409)
+    shutil.rmtree(pasta_motor(motor), ignore_errors=True)
+    if pasta_motor(motor).exists():
+        raise ErroVoz("Não consegui apagar tudo (algum arquivo está aberto). Feche o app e apague a pasta "
+                      f"{pasta_motor(motor)}.", 409)
+    return estado_motores()
+
+
+# ---------------------------------------------------------------- perfis de voz
+def _id_valido(pid: str) -> bool:
+    return bool(re.fullmatch(r"[a-z0-9]{6,20}", pid or ""))
+
+
+def _arq_perfil(pid: str) -> Path:
+    return _perfis() / pid / "perfil.json"
+
+
+def _ler_perfil(pid: str) -> dict:
+    if not _id_valido(pid):
+        raise ErroVoz("Perfil de voz não encontrado.", 404)
+    try:
+        return json.loads(_arq_perfil(pid).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise ErroVoz("Perfil de voz não encontrado.", 404) from None
+
+
+def _gravar_perfil(p: dict) -> None:
+    config.gravar_atomico(_arq_perfil(p["id"]), json.dumps(p, ensure_ascii=False, indent=1))
+
+
+def _publico(p: dict) -> dict:
+    dur = p.get("duracao") or 0
+    aviso = None
+    if dur < REF_IDEAL[0]:
+        aviso = (f"A gravação tem {dur:.0f} s. Com 10 a 30 s de fala limpa a voz fica bem mais parecida.")
+    return {"id": p["id"], "nome": p["nome"], "criado": p["criado"], "duracao": dur, "ref_texto": p.get("ref_texto") or "",
+            "transcrevendo": bool(p.get("transcrevendo")), "consentimento": p.get("consentimento"),
+            "elevenlabs": bool(p.get("elevenlabs_voice_id")), "aviso": aviso,
+            "audio_url": f"/api/voz/perfis/{p['id']}/referencia"}
+
+
+def perfis() -> list[dict]:
+    lista = []
+    if _perfis().exists():
+        for d in _perfis().iterdir():
+            try:
+                lista.append(_publico(json.loads((d / "perfil.json").read_text(encoding="utf-8"))))
+            except (OSError, ValueError, KeyError):
+                continue
+    return sorted(lista, key=lambda p: -p["criado"])
+
+
+def duracao(caminho: str | Path) -> float:
+    r = midia.rodar([midia.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1",
+                     str(caminho)], timeout=60)
+    try:
+        return float(r.stdout.decode().strip())
+    except ValueError:
+        return 0.0
+
+
+def criar_perfil(nome: str, arquivo_tmp: Path, consentimento: bool, inicio: float = 0.0) -> dict:
+    """Cria o perfil: confere o consentimento, converte a gravação para WAV mono 24 kHz (até 30 s), sem silêncio nas
+    pontas e com volume igualado. A transcrição da referência (para os modelos que precisam) roda em seguida."""
+    try:
+        if consentimento is not True:
+            raise ErroVoz(f"Para criar uma voz, marque: \"{CONSENTIMENTO}\". Clonar a voz de alguém sem "
+                          "autorização é proibido (e pode ser crime).", 403)
+        nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:60]
+        if not nome:
+            raise ErroVoz("Dê um nome para a voz (ex.: \"Danilo\").")
+        try:
+            dur_total = duracao(arquivo_tmp)
+        except RuntimeError:
+            raise ErroVoz("Não consegui ler esse arquivo de áudio. Envie um WAV, M4A ou MP3.") from None
+        if dur_total < REF_MIN:
+            raise ErroVoz(f"A gravação precisa ter pelo menos {REF_MIN:.0f} s de fala (ideal: 10 a 30 s). "
+                          f"Essa tem {dur_total:.1f} s.")
+        pid = uuid.uuid4().hex[:12]
+        destino = _perfis() / pid
+        destino.mkdir(parents=True, exist_ok=True)
+        ref = destino / "referencia.wav"
+        ini = max(0.0, min(float(inicio or 0.0), max(0.0, dur_total - REF_MIN)))
+        filtro = ("highpass=f=70,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,"
+                  "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.25,areverse,"
+                  "loudnorm=I=-18:TP=-2:LRA=11")
+        try:
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{ini:.2f}", "-t", f"{REF_MAX:.2f}",
+                         "-i", str(arquivo_tmp), "-vn", "-ac", "1", "-af", filtro, "-ar", "24000", str(ref)],
+                        timeout=180)
+        except RuntimeError:
+            shutil.rmtree(destino, ignore_errors=True)
+            raise ErroVoz("Não consegui converter a gravação. Confira se o arquivo tem som.") from None
+        dur = duracao(ref)
+        if dur < REF_MIN:
+            shutil.rmtree(destino, ignore_errors=True)
+            raise ErroVoz(f"Sobrou pouca fala depois de tirar o silêncio ({dur:.1f} s). Grave de novo falando "
+                          "normalmente por 10 a 30 s.")
+        p = {"id": pid, "nome": nome, "criado": time.time(), "duracao": round(dur, 1), "ref_texto": "",
+             "transcrevendo": True,
+             "consentimento": {"texto": CONSENTIMENTO, "marcado": True, "em": time.strftime("%Y-%m-%d %H:%M:%S")}}
+        _gravar_perfil(p)
+        _anotar({"acao": "perfil_criado", "perfil": pid, "nome": nome, "consentimento": CONSENTIMENTO})
+    finally:
+        try:
+            Path(arquivo_tmp).unlink(missing_ok=True)
+        except OSError:
+            pass
+    threading.Thread(target=_transcrever_ref, args=(pid,), daemon=True, name=f"voz-ref-{pid}").start()
+    return _publico(p)
+
+
+def _transcrever_ref(pid: str) -> None:
+    texto = ""
+    try:
+        from . import transcrever
+        cfg = config.carregar()
+        res = transcrever.transcrever(str(_perfis() / pid / "referencia.wav"), cfg)
+        texto = " ".join(s.get("texto", "").strip() for s in res.get("segmentos") or []).strip()
+    except Exception:  # noqa: BLE001  sem Whisper: a pessoa digita o texto na tela
+        texto = ""
+    with _trava:
+        try:
+            p = _ler_perfil(pid)
+        except ErroVoz:
+            return
+        if not p.get("ref_texto"):
+            p["ref_texto"] = texto
+        p["transcrevendo"] = False
+        _gravar_perfil(p)
+
+
+def editar_perfil(pid: str, d: dict) -> dict:
+    with _trava:
+        p = _ler_perfil(pid)
+        if "nome" in d:
+            nome = re.sub(r"\s+", " ", str(d["nome"] or "")).strip()[:60]
+            if not nome:
+                raise ErroVoz("O nome da voz não pode ficar vazio.")
+            p["nome"] = nome
+        if "ref_texto" in d:
+            p["ref_texto"] = str(d["ref_texto"] or "").strip()[:2000]
+            p["transcrevendo"] = False
+        _gravar_perfil(p)
+    return _publico(p)
+
+
+def apagar_perfil(pid: str) -> dict:
+    p = _ler_perfil(pid)
+    with _trava:
+        if any(t["estado"] in ("na_fila", "gerando") and t["perfil"] == pid for t in _tarefas.values()):
+            raise ErroVoz("Essa voz está sendo usada numa geração agora. Espere terminar ou cancele.", 409)
+    aviso = None
+    if p.get("elevenlabs_voice_id"):
+        try:
+            from . import voz_elevenlabs as el
+            if el.estado()["tem_chave"]:
+                el.apagar_voz_com_chave(p["elevenlabs_voice_id"])
+            else:
+                aviso = "A cópia da voz na ElevenLabs continua lá: apague no site (Vozes › Minhas vozes)."
+        except Exception:  # noqa: BLE001
+            aviso = "Não consegui apagar a cópia da voz na ElevenLabs: apague no site (Vozes › Minhas vozes)."
+    shutil.rmtree(_perfis() / pid, ignore_errors=True)
+    _anotar({"acao": "perfil_apagado", "perfil": pid, "nome": p.get("nome")})
+    return {"ok": True, "aviso": aviso}
+
+
+def referencia(pid: str) -> Path:
+    _ler_perfil(pid)
+    arq = _perfis() / pid / "referencia.wav"
+    if not arq.exists():
+        raise ErroVoz("A gravação dessa voz sumiu. Crie o perfil de novo.", 404)
+    return arq
+
+
+def clonar_na_elevenlabs(pid: str) -> dict:
+    """Manda a gravação de referência para a ElevenLabs (clonagem instantânea) e guarda o voice_id no perfil."""
+    from . import voz_elevenlabs as el
+    p = _ler_perfil(pid)
+    if not (p.get("consentimento") or {}).get("marcado"):
+        raise ErroVoz("Esse perfil não tem o consentimento marcado.", 403)
+    est = el.estado()
+    nome = f"{p['nome']} (Estúdio de Cortes)"
+    if est["tem_chave"]:
+        vid, via = el.clonar_com_chave(nome, referencia(pid)), "chave"
+    elif est["logado"]:
+        vid, via = el.clonar_com_login(nome, referencia(pid)), "login"
+    else:
+        raise ErroVoz("Entre com a ElevenLabs ou adicione sua chave de API primeiro.")
+    with _trava:
+        p = _ler_perfil(pid)
+        p["elevenlabs_voice_id"] = vid
+        _gravar_perfil(p)
+    _anotar({"acao": "voz_criada_elevenlabs", "perfil": pid, "nome": p["nome"], "via": via})
+    return {**_publico(p), "via": via}
+
+
+# ---------------------------------------------------------------- texto
+def _limpar_texto(texto: str) -> str:
+    t = unicodedata.normalize("NFC", str(texto or ""))
+    t = re.sub(r"[​-‏  ﻿]", "", t)
+    t = re.sub(r"[ \t]+", " ", t)
+    t = re.sub(r"\n{3,}", "\n\n", t).strip()
+    return t
+
+
+def partes(texto: str, maximo: int = 220) -> list[str]:
+    """Divide em frases curtas (os modelos locais desandam em textos longos): quebra no ponto final, depois na
+    vírgula, nunca no meio da palavra."""
+    texto = _limpar_texto(texto)
+    frases = [f.strip() for f in re.split(r"(?<=[.!?…])\s+|\n+", texto) if f.strip()]
+    saida: list[str] = []
+    for f in frases:
+        while len(f) > maximo:
+            corte = max(f.rfind(", ", 0, maximo), f.rfind("; ", 0, maximo))
+            if corte < maximo // 3:
+                corte = f.rfind(" ", 0, maximo)
+            if corte <= 0:
+                corte = maximo
+            saida.append(f[:corte + 1].strip())
+            f = f[corte + 1:].strip()
+        if f:
+            if saida and len(saida[-1]) + len(f) < 90 and not saida[-1].endswith(("?", "!")):
+                saida[-1] = f"{saida[-1]} {f}"      # frase curtinha junta com a anterior (fala mais natural)
+            else:
+                saida.append(f)
+    return saida
+
+
+# ---------------------------------------------------------------- destino e registro
+def _pasta_saida(destino: str) -> tuple[Path, str | None]:
+    """("downloads" | "lote:<id>") -> (pasta, lote)."""
+    if destino and destino.startswith("lote:"):
+        lote = destino[5:]
+        if not re.fullmatch(r"[\w\-]+", lote) or not (config.LOTES / lote / "lote.json").exists():
+            raise ErroVoz("Lote não encontrado.", 404)
+        return config.LOTES / lote / "voz_ia", lote
+    cfg = config.carregar()
+    base = Path(cfg.get("pasta_downloads") or (config.DADOS / "downloads"))
+    return base / "Voz clonada", None
+
+
+def _anotar(item: dict) -> None:
+    item = {"em": time.strftime("%Y-%m-%d %H:%M:%S"), **item}
+    try:
+        pasta().mkdir(parents=True, exist_ok=True)
+        with open(_registro(), "a", encoding="utf-8") as f:
+            f.write(json.dumps(item, ensure_ascii=False) + "\n")
+    except OSError:
+        pass
+
+
+def registro(limite: int = 200) -> list[dict]:
+    try:
+        linhas = _registro().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    saida = []
+    for ln in reversed(linhas):
+        try:
+            saida.append(json.loads(ln))
+        except ValueError:
+            continue
+        if len(saida) >= limite:
+            break
+    return saida
+
+
+def arquivos_gerados() -> set[str]:
+    return {os.path.normcase(str(Path(r["arquivo"]))) for r in registro(100000)
+            if r.get("acao") == "gerado" and r.get("arquivo")}
+
+
+def marcar_lote(lote: str, arquivo: str | None = None) -> None:
+    """O lote usa voz clonada: a descrição sugerida ganha o aviso de IA."""
+    if not re.fullmatch(r"[\w\-]+", lote or "") or not (config.LOTES / lote).is_dir():
+        return
+    arq = config.LOTES / lote / "voz_ia.json"
+    try:
+        d = json.loads(arq.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {"arquivos": []}
+    if arquivo and arquivo not in d["arquivos"]:
+        d["arquivos"].append(arquivo)
+    d["em"] = time.time()
+    config.gravar_atomico(arq, json.dumps(d, ensure_ascii=False, indent=1))
+
+
+def lote_usa_voz_ia(lote: str) -> bool:
+    if not re.fullmatch(r"[\w\-]+", lote or ""):
+        return False
+    if (config.LOTES / lote / "voz_ia.json").exists():
+        return True
+    try:                                     # narração do lote (narracao.py) feita com a voz clonada?
+        from . import narracao
+        est = narracao.ler_estado(lote) or {}
+        arq = est.get("arquivo")
+        return bool(arq) and os.path.normcase(str(Path(arq))) in arquivos_gerados()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def descricao_com_aviso(descricao: str, lote: str) -> str:
+    """Põe o aviso de IA no fim da descrição sugerida (uma vez só) quando o lote usa voz clonada."""
+    descricao = descricao or ""
+    if AVISO_DESCRICAO in descricao or "gerado/alterado por IA" in descricao or not lote_usa_voz_ia(lote):
+        return descricao
+    return f"{descricao.rstrip()}\n\n{AVISO_DESCRICAO}".strip()
+
+
+def usar_como_narracao(arquivo: str, lote: str | None = None) -> dict:
+    """"Usar voz clonada como narração": confere o arquivo pelo módulo da narração (se existir) e marca o lote."""
+    p = Path(arquivo or "")
+    if os.path.normcase(str(p)) not in arquivos_gerados() or not p.is_file():
+        raise ErroVoz("Esse arquivo não é uma fala gerada pelo app.", 404)
+    try:
+        from . import narracao
+        if hasattr(narracao, "validar_arquivo"):
+            narracao.validar_arquivo(str(p))
+        tem_narracao = True
+    except ImportError:
+        tem_narracao = False
+    except ValueError as e:
+        raise ErroVoz(str(e)) from None
+    if lote:
+        marcar_lote(lote, str(p))
+    return {"ok": True, "caminho": str(p), "narracao_disponivel": tem_narracao,
+            "como": "No Estúdio, escolha \"Edição completa\", depois \"Narração por cima\", e use este arquivo como "
+                    "narração. O aviso de IA entra sozinho na descrição."}
+
+
+# ---------------------------------------------------------------- gerar (fila, um por vez)
+def _publico_tarefa(t: dict) -> dict:
+    return {k: v for k, v in t.items() if not k.startswith("_")}
+
+
+def tarefas() -> list[dict]:
+    with _trava:
+        return [_publico_tarefa(t) for t in sorted(_tarefas.values(), key=lambda t: -t["criado"])][:30]
+
+
+def estimativa(provedor: str, motor: str, texto: str) -> dict:
+    n = len(_limitar_texto(texto))
+    fala_s = n / 14.0                                    # ~14 caracteres por segundo de fala em PT-BR
+    rtf = preferencias()["rtf"].get(motor) or {"chatterbox": 3.0, "qwen3": 4.0}.get(motor, 4.0)
+    est = {"caracteres": n, "fala_s": round(fala_s, 1)}
+    if provedor == "local":
+        est["tempo_s"] = round(fala_s * rtf + 40)        # +40 s para carregar o modelo
+    else:
+        from . import voz_elevenlabs as el
+        est.update(el.estimar(texto))
+    return est
+
+
+def _limitar_texto(texto: str) -> str:
+    return _limpar_texto(texto)[:LIMITE_TEXTO]
+
+
+def gerar(d: dict) -> dict:
+    texto = _limpar_texto(d.get("texto"))
+    if not texto:
+        raise ErroVoz("Escreva o texto que a voz vai falar.")
+    if len(texto) > LIMITE_TEXTO:
+        raise ErroVoz(f"Texto grande demais ({len(texto)} caracteres). O máximo por vez é {LIMITE_TEXTO}: divida em "
+                      "partes.")
+    p = _ler_perfil(str(d.get("perfil") or ""))
+    if not (p.get("consentimento") or {}).get("marcado"):
+        raise ErroVoz("Esse perfil não tem o consentimento marcado.", 403)
+    provedor = d.get("provedor") if d.get("provedor") in ("local", "elevenlabs") else preferencias()["provedor"]
+    motor = d.get("motor") if d.get("motor") in MOTORES else preferencias()["motor"]
+    formato = d.get("formato") if d.get("formato") in ("wav", "m4a") else preferencias()["formato"]
+    vel = _vel(d.get("velocidade", 1.0))
+    saida, lote = _pasta_saida(str(d.get("destino") or "downloads"))
+    if provedor == "local":
+        if not motor_pronto(motor):
+            raise ErroVoz(f"O modelo {MOTORES[motor]['nome']} ainda não está instalado. Instale na seção "
+                          "\"Modelo de voz\".", 409)
+        if MOTORES[motor]["precisa_texto_ref"] and not p.get("ref_texto") and p.get("transcrevendo"):
+            raise ErroVoz("Ainda estou transcrevendo a gravação dessa voz. Espere uns segundos.", 409)
+    else:
+        from . import voz_elevenlabs as el
+        est = el.estado()
+        if not (est["tem_chave"] or est["logado"]):
+            raise ErroVoz("Entre com a ElevenLabs ou adicione sua chave de API primeiro.")
+        if not p.get("elevenlabs_voice_id"):
+            raise ErroVoz("Essa voz ainda não foi criada na ElevenLabs. Clique em \"Criar na ElevenLabs\" no perfil.",
+                          409)
+        conta = el.estimar(texto)
+        if conta["confirmar"] and not d.get("confirmado"):
+            raise ErroVoz(f"Esse texto gasta ~{conta['creditos']} créditos da ElevenLabs. Confirme para continuar.",
+                          402)
+    tid = uuid.uuid4().hex[:10]
+    t = {"id": tid, "estado": "na_fila", "criado": time.time(), "perfil": p["id"], "perfil_nome": p["nome"],
+         "provedor": provedor, "motor": motor if provedor == "local" else "elevenlabs", "texto": texto,
+         "velocidade": vel, "formato": formato, "lote": lote, "progresso": 0.0, "mensagem": "Na fila",
+         "arquivo": None, "url": None, "duracao": None, "erro": None, "via": None,
+         "_saida": str(saida), "_cancelar": False}
+    global _trabalhador
+    with _trava:
+        _tarefas[tid] = t
+        _fila.append(tid)
+        if not _trabalhador or not _trabalhador.is_alive():
+            _trabalhador = threading.Thread(target=_trabalhar, daemon=True, name="voz-gerar")
+            _trabalhador.start()
+    salvar_preferencias({"provedor": provedor, "motor": motor, "formato": formato, "velocidade": vel})
+    return _publico_tarefa(t)
+
+
+def cancelar(tid: str) -> dict:
+    with _trava:
+        t = _tarefas.get(tid)
+        if not t:
+            raise ErroVoz("Geração não encontrada.", 404)
+        if t["estado"] == "na_fila":
+            _fila.remove(tid)
+            t.update(estado="cancelado", mensagem="Cancelado")
+        elif t["estado"] == "gerando":
+            t["_cancelar"] = True
+            pr = _proc.get(tid)
+            if pr:
+                try:
+                    pr.kill()
+                except OSError:
+                    pass
+    return _publico_tarefa(t)
+
+
+def _trabalhar() -> None:
+    while True:
+        with _trava:
+            if not _fila:
+                return
+            tid = _fila.pop(0)
+            t = _tarefas[tid]
+            t.update(estado="gerando", mensagem="Começando", progresso=0.02)
+        try:
+            _gerar_uma(t)
+        except Exception as e:  # noqa: BLE001
+            from . import voz_elevenlabs as el
+            with _trava:
+                if t["_cancelar"]:
+                    t.update(estado="cancelado", mensagem="Cancelado", erro=None)
+                else:
+                    t.update(estado="erro", mensagem="Falhou", erro=el._sem_segredos(str(e))[:600])
+
+
+def _gerar_uma(t: dict) -> None:
+    from . import voz_elevenlabs as el
+    p = _ler_perfil(t["perfil"])
+    saida = Path(t["_saida"])
+    saida.mkdir(parents=True, exist_ok=True)
+    trab = Path(tempfile.mkdtemp(prefix="voz_", dir=str(_tmp())))
+    try:
+        if t["provedor"] == "local":
+            pedacos = _gerar_local(t, p, trab)
+            bruto = _juntar(pedacos, trab / "junto.wav")
+        else:
+            est = el.estado()
+            t["mensagem"] = "Gerando na ElevenLabs"
+            t["progresso"] = 0.2
+            if est["tem_chave"]:
+                mp3, t["via"] = el.falar_com_chave(p["elevenlabs_voice_id"], t["texto"], t["velocidade"]), "chave"
+            else:
+                mp3, t["via"] = el.falar_com_login(p["elevenlabs_voice_id"], t["texto"],
+                                                   cancelado=lambda: t["_cancelar"]), "login"
+            bruto = trab / "eleven.mp3"
+            bruto.write_bytes(mp3)
+        if t["_cancelar"]:
+            raise ErroVoz("Cancelado.")
+        t.update(mensagem="Ajustando o volume", progresso=0.95)
+        nome = f"voz_{_slug(p['nome'])}_{time.strftime('%Y%m%d-%H%M%S')}.{t['formato']}"
+        final = saida / nome
+        # velocidade: na ElevenLabs já vem aplicada; nos locais, atempo (muda o ritmo sem mudar o tom)
+        filtros = []
+        if t["provedor"] == "local" and abs(t["velocidade"] - 1.0) > 0.01:
+            filtros.append(f"atempo={t['velocidade']:.3f}")
+        filtros.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+        cod = ["-c:a", "aac", "-b:a", "192k"] if t["formato"] == "m4a" else ["-c:a", "pcm_s16le"]
+        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(bruto), "-af", ",".join(filtros), "-ar", "48000",
+                     "-ac", "1", *cod, str(final)], timeout=600)
+        dur = duracao(final)
+        _anotar({"acao": "gerado", "perfil": p["id"], "nome": p["nome"], "provedor": t["provedor"],
+                 "motor": t["motor"], "via": t.get("via"), "texto": t["texto"], "caracteres": len(t["texto"]),
+                 "arquivo": str(final), "lote": t["lote"], "duracao": round(dur, 1)})
+        if t["lote"]:
+            marcar_lote(t["lote"], str(final))
+        with _trava:
+            t.update(estado="pronto", progresso=1.0, mensagem="Pronto", arquivo=str(final), duracao=round(dur, 1),
+                     url=f"/api/voz/arquivo?{_q(str(final))}")
+    finally:
+        shutil.rmtree(trab, ignore_errors=True)
+
+
+def _q(caminho: str) -> str:
+    from urllib.parse import quote
+    return "caminho=" + quote(caminho)
+
+
+def _tmp() -> Path:
+    d = pasta() / "tmp"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _slug(s: str) -> str:
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:30] or "voz"
+
+
+def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
+    motor = t["motor"]
+    frases = partes(t["texto"])
+    pedido = trab / "pedido.json"
+    pedido.write_text(json.dumps({"motor": motor, "acao": "gerar", "repo": MOTORES[motor]["repo"],
+                                  "referencia": str(referencia(p["id"])), "ref_texto": p.get("ref_texto") or "",
+                                  "partes": frases, "saida": str(trab), "semente": 7,
+                                  "threads": max(1, (os.cpu_count() or 4) - 1)}, ensure_ascii=False),
+                      encoding="utf-8")
+    t.update(mensagem="Carregando o modelo de voz (leva ~1 min)", progresso=0.05)
+    pr = subprocess.Popen([str(_python_motor(motor)), str(Path(__file__).with_name("voz_motor.py")), str(pedido)],
+                          stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=_env_motor(motor),
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    _proc[t["id"]] = pr
+    err: list[bytes] = []
+    threading.Thread(target=lambda: err.extend(pr.stderr.readlines()[-60:]), daemon=True).start()
+    feitos, erro, t0, t_gen = [], None, time.time(), None
+    for linha in pr.stdout:
+        txt = linha.decode("utf-8", "replace").strip()
+        if txt.startswith("PRONTO "):
+            feitos.append(Path(txt.split(" ", 2)[1]))
+            t_gen = t_gen or time.time()
+        elif txt.startswith("PROG "):
+            a, b = (int(x) for x in txt.split()[1:3])
+            t.update(progresso=0.1 + 0.85 * a / max(1, b), mensagem=f"Falando a frase {min(a + 1, b)} de {b}"
+                     if a < b else "Juntando as frases")
+        elif txt.startswith("ERRO "):
+            erro = txt[5:]
+    pr.wait()
+    _proc.pop(t["id"], None)
+    if t["_cancelar"]:
+        raise ErroVoz("Cancelado.")
+    if pr.returncode != 0 or erro or len(feitos) != len(frases):
+        detalhe = erro or b"".join(err).decode("utf-8", "replace").strip().splitlines()[-1:] or ["sem detalhes"]
+        raise ErroVoz(f"O modelo de voz falhou: {detalhe if isinstance(detalhe, str) else detalhe[0]}"[:500])
+    try:                                     # mede a velocidade deste PC para as próximas estimativas
+        fala = sum(duracao(f) for f in feitos)
+        if fala > 1:
+            e = _ler_estado()
+            e.setdefault("rtf", {})[motor] = round((time.time() - t0 - 30) / fala, 2)
+            _gravar_estado(e)
+    except Exception:  # noqa: BLE001
+        pass
+    return feitos
+
+
+def _juntar(pedacos: list[Path], destino: Path) -> Path:
+    """Junta as frases com 0,25 s de respiro entre elas."""
+    if len(pedacos) == 1:
+        return pedacos[0]
+    lista = destino.with_suffix(".txt")
+    silencio = destino.with_name("respiro.wav")
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.25",
+                 str(silencio)], timeout=60)
+    normais = []
+    for i, p in enumerate(pedacos):
+        n = destino.with_name(f"n_{i:03d}.wav")
+        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(p), "-ar", "24000", "-ac", "1", str(n)], timeout=120)
+        normais.append(n)
+    linhas = []
+    for i, n in enumerate(normais):
+        if i:
+            linhas.append(f"file '{silencio.as_posix()}'")
+        linhas.append(f"file '{n.as_posix()}'")
+    lista.write_text("\n".join(linhas), encoding="utf-8")
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista), "-c", "copy",
+                 str(destino)], timeout=300)
+    return destino
+
+
+def caminho_permitido(caminho: str) -> Path:
+    """Só serve arquivos que o próprio app gerou (registro) e que ainda existem."""
+    p = Path(caminho or "")
+    if os.path.normcase(str(p)) not in arquivos_gerados() or not p.is_file():
+        raise ErroVoz("Arquivo não encontrado.", 404)
+    return p

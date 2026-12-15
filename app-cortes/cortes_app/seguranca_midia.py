@@ -425,9 +425,6 @@ def conferir(caminho: Path, ext: str | None = None, trilha: str | None = None, l
         raise Reprovado("o arquivo veio vazio")
     if tam > limite:
         raise Reprovado(f"o arquivo é grande demais ({tam / 1e6:.0f} MB; máximo {limite / 1e6:.0f} MB)")
-    if tamanho_esperado and not (0.9 * tamanho_esperado <= tam <= 1.1 * tamanho_esperado):
-        raise Reprovado(f"o tamanho não bate com o da lista ({tam:,} bytes; esperado ~{tamanho_esperado:,})"
-                        .replace(",", "."))
     with open(caminho, "rb") as f:
         cabeca = f.read(64)
     real = tipo_pela_assinatura(cabeca)
@@ -435,6 +432,9 @@ def conferir(caminho: Path, ext: str | None = None, trilha: str | None = None, l
         raise Reprovado(f"é {_NOME_PERIGOSO[real]} disfarçado de {ext}")
     if real != tipo_esperado:
         raise Reprovado(f"o conteúdo não é {ext} de verdade (assinatura {real or 'desconhecida'})")
+    if tamanho_esperado and not (0.9 * tamanho_esperado <= tam <= 1.1 * tamanho_esperado):
+        raise Reprovado(f"o tamanho não bate com o da lista ({tam:,} bytes; esperado ~{tamanho_esperado:,})"
+                        .replace(",", "."))
     sobra = bytes_sobrando(caminho, real)
     if sobra:
         raise Reprovado(f"tem {sobra:,} bytes estranhos grudados no fim do arquivo".replace(",", "."))
