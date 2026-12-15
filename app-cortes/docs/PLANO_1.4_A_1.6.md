@@ -166,3 +166,6 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - V2 Visual C++ Redistributable (exceção aprovada em 15/12, ver CLAUDE.md): antes de instalar Chatterbox, VoxCPM2 ou
   VoiceStudio, conferir se existe (vcruntime140.dll/msvcp140.dll no System32); se faltar, explicar e pedir confirmação
   para baixar o instalador oficial da Microsoft (aka.ms/vs/17/release/vc_redist.x64.exe) e rodar; único item no C:.
+- M1 Música de fundo também na "Narração por cima" (hoje o render da narração não mistura música): mesma escolha de
+  música do lote, em loop até o fim, abaixando sob a voz, com fade no fim; volume em 3 níveis + ajuste fino em %
+  (pedido de 15/12 depois do vlog do dia 14: "ambiente, sem atrapalhar a voz, em loop", depois "+30%").
