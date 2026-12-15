@@ -197,9 +197,9 @@ def _ler(caminho: str, inicio: float, dur: float, fps_leitura: float, inf, achar
         except Exception:  # noqa: BLE001  (quadro estranho: segue para o próximo)
             caixas, marcas = [], []
         for (x, y, w, h, nota), perto in zip(caixas, marcas):
-            out.append({"t": round(float(inicio) + t, 3), "x": round(x / lw, 4), "y": round(y / lh, 4),
-                        "w": round(w / lw, 4), "h": round(h / lh, 4), "nota": round(float(nota), 3),
-                        "rosto": bool(perto)})
+            out.append({"t": round(float(inicio) + float(t), 3), "x": round(float(x) / lw, 4),
+                        "y": round(float(y) / lh, 4), "w": round(float(w) / lw, 4), "h": round(float(h) / lh, 4),
+                        "nota": round(float(nota), 3), "rosto": bool(perto)})
     return out
 
 
@@ -316,9 +316,9 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
         else:
             pedacos.append((tr[-1]["t"], tr[-1]["t"] + ANTES_DEPOIS, cx[-1], tr[-1]))
         for a_, b_, (x, y, w, h), d in pedacos:
-            item = {"inicio": round(max(a_, 0.0), 3), "fim": round(b_ + 0.05, 3), "x": round(x, 4), "y": round(y, 4),
-                    "w": round(w, 4), "h": round(h, 4), "nota": media, "n": len(tr), "n_placa": len(tr),
-                    "t": d["t"], "trilha": k, "estendida": True}
+            item = {"inicio": round(max(float(a_), 0.0), 3), "fim": round(float(b_) + 0.05, 3), "x": round(float(x), 4),
+                    "y": round(float(y), 4), "w": round(float(w), 4), "h": round(float(h), 4), "nota": media, "n": len(tr), "n_placa": len(tr),
+                    "t": float(d["t"]), "trilha": k, "estendida": True}
             if fonte:
                 item["fonte"] = fonte
             out.append(item)
