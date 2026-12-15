@@ -163,3 +163,6 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
   para o processador; vale medir no PC dela antes de reaproveitar a ideia no resto do app.
 - V1 VoiceStudio dentro do app (pedido de 15/12, entra na 1.6.1): terceira opção da tela "Clonar voz", instalado e
   ligado/desligado pelo próprio app (sem abrir outro programa). Aviso e confirmação nos modelos não comerciais.
+- V2 Visual C++ Redistributable (exceção aprovada em 15/12, ver CLAUDE.md): antes de instalar Chatterbox, VoxCPM2 ou
+  VoiceStudio, conferir se existe (vcruntime140.dll/msvcp140.dll no System32); se faltar, explicar e pedir confirmação
+  para baixar o instalador oficial da Microsoft (aka.ms/vs/17/release/vc_redist.x64.exe) e rodar; único item no C:.
