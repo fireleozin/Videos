@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, Download as IconeDownload, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
-  EyeOff, History, Layers, Loader2, MonitorPlay, Plus, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+  EyeOff, History, Layers, Loader2, MonitorPlay, Moon, Plus, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ErroApi, api } from '../api/client'
@@ -337,6 +337,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
   const [desfocar, setDesfocar] = useState(inicial?.desfocar ?? false)
   const [encenada, setEncenada] = useState(inicial?.encenada ?? false)
+  /** 1.6.1 (L4): começa sozinho à noite (fila da noite) em vez de agora */
+  const [aNoite, setANoite] = useState(false)
   // placas: o padrão vem do canal (no do Danilo, sempre ligado); null = a pessoa não mexeu
   const [placasEscolha, setPlacasEscolha] = useState<boolean | null>(inicial?.placas ?? null)
   const [placasCanal, setPlacasCanal] = useState<boolean | null>(null)
@@ -674,6 +676,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
         caminhos: usarLista ? [...marcados.map((v) => v.caminho), ...semLista.map((f) => f.caminho!)] : locais.map((f) => f.caminho!),
         referencias: (refsEscolhidas ?? []).filter((id) => refsComGuia.some((r) => r.id === id)),
         canal: canal || undefined,
+        ...(aNoite ? { quando: 'noite' as const } : {}),
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar, cenas_encenadas: encenada,
@@ -1061,6 +1064,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 </ul>
               </Bloco>
 
+              <Bloco titulo="Quando processar">
+                <Interruptor ligado={aNoite} mudar={setANoite} rotulo="Processar à noite"
+                  descricao={`Começa sozinho ${(config?.fila_noite_hora || '01:00').startsWith('01:') ? 'à' : 'às'} ${config?.fila_noite_hora || '01:00'} (com o app aberto; pode fechar a janela). Bom para lote grande: de manhã já está pronto para revisar. A hora muda em Configurações.`} />
+              </Bloco>
+
               <Bloco titulo="Nome do lote">
                 <div>
                   <label className="rotulo" htmlFor="nome">Nome (opcional)</label>
@@ -1083,7 +1091,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
             ) : (
               <span className="flex items-center gap-3">
                 {motivoBloqueio && <span className="text-[13px] text-texto3">{motivoBloqueio}</span>}
-                <Botao variante="primario" tam="lg" icone={Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>Analisar e encontrar momentos</Botao>
+                <Botao variante="primario" tam="lg" icone={aNoite ? Moon : Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>{aNoite ? 'Pôr na fila da noite' : 'Analisar e encontrar momentos'}</Botao>
               </span>
             )}
           </div>

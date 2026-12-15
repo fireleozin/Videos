@@ -193,8 +193,8 @@ export const api = {
   enviarVideo: (f: File, p?: (x: number) => void) =>
     enviarArquivo('/api/upload', f, p) as { promessa: Promise<Upload>; cancelar: () => void },
   salvarPlano: (id: string, plano: Plano) => pedir<unknown>('PUT', `/api/lotes/${encodeURIComponent(id)}/plano`, plano),
-  renderizar: (id: string, itens?: string[]) =>
-    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/renderizar`, itens ? { itens } : {}),
+  renderizar: (id: string, itens?: string[], quando?: 'noite') =>
+    pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/renderizar`, { ...(itens ? { itens } : {}), ...(quando ? { quando } : {}) }),
   reanalisar: (id: string) => pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/reanalisar`),
   gerarPrevia: (id: string, item: string) =>
     pedir<unknown>('POST', `/api/lotes/${encodeURIComponent(id)}/previa/${encodeURIComponent(item)}`),

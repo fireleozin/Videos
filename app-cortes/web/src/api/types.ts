@@ -68,6 +68,12 @@ export interface Config {
   esforco: Esforco
   whisper_modelo: ModeloWhisper
   whisper_threads: number
+  /** 1.6.1: modo PC leve (prioridade baixa, metade dos núcleos, uma tarefa por vez) */
+  pc_leve?: boolean
+  /** 1.6.1: cópia leve 720p só para analisar (rostos, placas, cenas) */
+  copia_leve?: boolean
+  /** 1.6.1: hora em que a fila da noite começa ("01:00") */
+  fila_noite_hora?: string
   cortes_por_lote: number
   cortes_longos: number
   duracao_longa_min: number
@@ -299,6 +305,7 @@ export type Modo = 'cortes' | 'edicao'
 export type Formato = 'vertical' | 'horizontal'
 export type Etapa =
   | 'na_fila'
+  | 'agendado'
   | 'baixando'
   | 'transcrevendo'
   | 'escolhendo'
@@ -355,6 +362,8 @@ export interface LoteResumo {
   /** Sugestões extras (reservas) ainda não usadas. */
   n_reservas?: number
   canal?: string
+  /** 1.6.1: na fila da noite ("Processar à noite"); null = não está. */
+  noite?: import('./fila').NaFila | null
 }
 
 export interface NovoLote {
@@ -367,6 +376,8 @@ export interface NovoLote {
   opcoes: OpcoesLote
   /** Canal do lote: só as regras e referências dele são usadas. */
   canal?: string
+  /** 1.6.1: "noite" = entra na fila da noite em vez de começar agora. */
+  quando?: 'agora' | 'noite'
 }
 
 export interface Upload {
@@ -614,6 +625,8 @@ export interface EscolhaMusicaLote {
   ritmo?: boolean
   /** música por baixo da voz: baixo 22 LU, médio 18 LU (padrão), alto 14 LU abaixo da fala */
   volume?: 'baixo' | 'medio' | 'alto'
+  /** 1.6.1 (M1): ajuste fino por cima do nível, em % (-50 a +100; 0 = sem ajuste). "+30%" = 2,3 dB a mais */
+  ajuste?: number
 }
 /** lote = segue a música do lote. */
 export interface EscolhaMusicaCorte {
@@ -679,6 +692,8 @@ export interface Lote {
   modo: Modo
   formato: Formato
   etapa: Etapa
+  /** 1.6.1: na fila da noite; null = não está. */
+  noite?: import('./fila').NaFila | null
   progresso: number
   mensagem: string
   erro: string | null

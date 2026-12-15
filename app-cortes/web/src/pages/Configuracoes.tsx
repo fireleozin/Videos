@@ -42,7 +42,7 @@ const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] =
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
   { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'privacidade', 'serie', 'nomes', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
-  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'limpeza', 'downloads', 'app', 'avancado'] },
+  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'desempenho', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
 const abaDaSecao = (id: string) => ABAS.find((a) => a.secoes.includes(id))?.id
 const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
@@ -909,6 +909,19 @@ export default function Configuracoes() {
             <Secao id="clima" titulo="Previsão do tempo" descricao="Vale para todos os canais deste PC. Aparece na tela Hoje: a chuva hora a hora (com os horários de pico de corrida), os próximos 7 dias e o relógio no fuso da cidade.">
               <CampoCidade valor={c.cidade_clima} mudar={(v) => salvarNaHora('cidade_clima', v, () =>
                 toast.ok(v ? `Previsão do tempo de ${v.nome}${v.admin1 ? `, ${v.admin1}` : ''}.` : 'Cidade tirada: a tela Hoje fica sem a previsão do tempo.'))} />
+            </Secao>
+
+            <Secao id="desempenho" titulo="PC leve e fila da noite" descricao="Para continuar usando o computador enquanto o app trabalha, ou deixar o trabalho pesado para a madrugada.">
+              <Interruptor ligado={!!c.pc_leve} mudar={(v) => set('pc_leve', v)} rotulo="Modo PC leve"
+                descricao="O app fica mais devagar, mas o PC não trava: trabalha com prioridade baixa, usa só metade do processador e faz uma tarefa pesada por vez (as outras esperam na fila). O detector de placas recomendado passa a ser o “Rápido”. Vale para o que começar depois de salvar." />
+              <Interruptor ligado={c.copia_leve ?? true} mudar={(v) => set('copia_leve', v)} rotulo="Analisar numa cópia leve (720p)"
+                descricao="Para achar rostos e placas, o app lê uma cópia pequena do trecho em vez do vídeo 4K (bem mais rápido). O vídeo final sempre sai do original, com a qualidade toda." />
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-linha pt-4 text-[14px] text-texto2">
+                <label htmlFor="hora-noite">Fila da noite começa</label>
+                <input id="hora-noite" type="time" className="campo num h-9 w-[110px]" value={c.fila_noite_hora || '01:00'}
+                  onChange={(e) => set('fila_noite_hora', e.target.value || '01:00')} />
+              </div>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto3">Os lotes marcados “Processar à noite” (ou “Gerar à noite”) começam nessa hora, um por vez, se o app estiver aberto. Pode fechar a janela: ele fica perto do relógio. Com o PC desligado, ficam para a noite seguinte.</p>
             </Secao>
 
             <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">

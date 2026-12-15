@@ -9,6 +9,7 @@ import type { LucideIcon } from 'lucide-react'
 import { api, apiClima } from '../api/client'
 import type { Clima, CorteBiblioteca, HoraClima, IconeClima, LoteResumo } from '../api/types'
 import { useDiscoDoApp, useTrilha } from '../components/Layout'
+import { CartaoFilaNoite } from '../components/FilaNoite'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
@@ -226,6 +227,7 @@ export default function Hoje() {
             )}
           </Cartao>
 
+          <CartaoFilaNoite />
           {cortes.dados && <CartaoEstoque hoje={relogio.data} agora={relogio.hhmm} aoMudar={cortes.recarregar} />}
           <LembreteResultados />
 

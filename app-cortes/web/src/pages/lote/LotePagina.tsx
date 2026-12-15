@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Clock, Layers, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
+import { AlertTriangle, Archive, Tv, ChevronDown, Clapperboard, Clock, Layers, Moon, PartyPopper, RotateCcw, Scissors, Trash2 } from 'lucide-react'
 import { api } from '../../api/client'
 import type { Lote } from '../../api/types'
 import { useTrilha } from '../../components/Layout'
@@ -17,6 +17,7 @@ import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem }
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
+import { AvisoNoite } from '../../components/FilaNoite'
 import { AjudaRevisao } from '../../components/AjudaTelas'
 
 const temPreviaGerando = (l?: Lote) =>
@@ -72,6 +73,21 @@ export default function LotePagina() {
       setAjustar(false)
       recarregar()
       atualizarAtividade()
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setGerando(false)
+    }
+  }
+
+  /** 1.6.1 (L4): "Gerar à noite" (os cortes marcados; gera com o que estiver salvo na hora) */
+  async function gerarANoite() {
+    setGerando(true)
+    try {
+      if (!(await edit.salvar())) return
+      await api.renderizar(id, undefined, 'noite')
+      toast.ok('Na fila da noite. Deixe o app aberto.')
+      recarregar()
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -203,6 +219,7 @@ export default function LotePagina() {
       {lote.etapa === 'pronto' && falhas.length > 0 && !lote.originais_apagados && (
         <Botao variante="fantasma" icone={RotateCcw} carregando={gerando} onClick={() => renderizar(undefined, { prontos: lote.prontos.length, falhas: falhas.length })}>Gerar tudo de novo</Botao>
       )}
+      {lote.etapa === 'revisao' && !lote.noite && !lote.originais_apagados && plano && <Botao variante="fantasma" icone={Moon} carregando={gerando} onClick={gerarANoite} title="Gera os vídeos sozinho de madrugada, com o app aberto">Gerar à noite</Botao>}
       {(lote.etapa === 'revisao' || lote.etapa === 'pronto') && !lote.originais_apagados && <Botao variante="fantasma" icone={RotateCcw} onClick={() => reanalisar()}>Analisar de novo</Botao>}
       {!andamento(lote.etapa) && <Botao variante="fantasma" icone={Trash2} onClick={apagar} className="hover:text-erro">Apagar</Botao>}
     </>
@@ -231,6 +248,7 @@ export default function LotePagina() {
       {lote.aviso && (
         <Aviso tipo="alerta" icone={AlertTriangle} className="mb-5" titulo="Atenção">{lote.aviso}</Aviso>
       )}
+      <AvisoNoite lote={lote.id} noite={lote.noite} aoMudar={recarregar} className="mb-5" />
       {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-4" />}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}

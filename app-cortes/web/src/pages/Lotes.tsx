@@ -10,6 +10,7 @@ import { useApp, useCanais } from '../lib/contexto'
 import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
+import { SeloNoite } from '../components/FilaNoite'
 
 function contagem(l: LoteResumo, meta: number) {
   if (l.modo === 'edicao') return l.n_prontos ? 'Vídeo pronto' : l.n_sugestoes ? 'Roteiro pronto' : ''
@@ -61,14 +62,14 @@ export default function Lotes() {
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
-              <div className="mt-3 flex flex-wrap items-center gap-2"><SeloEtapa etapa={l.etapa} />{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
+              <div className="mt-3 flex flex-wrap items-center gap-2"><SeloEtapa etapa={l.etapa} /><SeloNoite noite={l.noite} />{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />
                   <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
-                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : l.etapa === 'agendado' ? (l.noite ? `Vai analisar ${l.noite.comeca}` : l.mensagem) : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
               )}
             </div>
           </Link>
