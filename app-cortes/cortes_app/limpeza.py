@@ -74,6 +74,12 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
         itens_plano = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
         gerando_previa = any(c.get("previa_estado") == "gerando" for c in itens_plano)
         ativo = st.get("etapa") in pipeline.ETAPAS_ATIVAS or gerando_previa
+        if not ativo:                     # 1.6.1: lote esperando a fila da noite ainda vai usar os originais
+            try:
+                from . import fila
+                ativo = fila.item(lote) is not None
+            except Exception:  # noqa: BLE001
+                pass
         pronto_ha = float(st.get("atualizado", 0)) if st.get("etapa") == "pronto" else None
         vencido = pronto_ha is not None and pronto_ha < limite and not ativo
         origem = [Path(c) for c in dados.get("arquivos", [])] + \

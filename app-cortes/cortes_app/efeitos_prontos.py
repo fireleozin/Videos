@@ -555,7 +555,8 @@ def _modo_pack(caminho: Path, sonda: dict, trilha: str) -> tuple:
         import numpy as np
         ss = ["-ss", f"{min(1.0, (sonda.get('duracao') or 0) / 2):.2f}"] if trilha == "video" else []
         r = midia.rodar([midia.FFMPEG, "-v", "error"] + ss + ["-i", str(caminho), "-frames:v", "1", "-vf",
-                         "scale=16:16:flags=area,format=rgb24", "-f", "rawvideo", "-"], timeout=60)
+                         f"scale=16:16:flags=area,{midia.sdr_do_arquivo(caminho)}format=rgb24", "-f", "rawvideo", "-"],
+                        timeout=60)
         px = np.frombuffer(r.stdout, np.uint8).reshape(16, 16, 3).astype(float)
         borda = np.concatenate([px[0], px[-1], px[:, 0], px[:, -1]])
         m = borda.mean(axis=0)

@@ -5,6 +5,7 @@ enquanto o app estiver aberto, um de cada vez.
 - A janela da noite vai da hora escolhida até 6 h depois (01:00 às 07:00). Se o app estava fechado nessa hora,
   o lote espera a próxima noite (não começa de surpresa às 9 h com a pessoa usando o PC); "Começar agora" resolve.
 - Um de cada vez: o próximo só começa quando o anterior (e qualquer outro trabalho pesado) terminar.
+- Com lote na fila, o app pede ao Windows para não suspender (a tela pode apagar). Desligar o PC ainda impede.
 - Análise na fila: o lote fica com a etapa "agendado". Render na fila: o lote continua como está (revisão ou
   pronto) e a tela mostra o aviso da fila; gerar na hora tira o lote da fila.
 """
@@ -272,9 +273,19 @@ def iniciar_vigia(intervalo: float = 20.0) -> None:
     _vigia["parar"].clear()
 
     def laco():
+        # Com lote esperando a noite, o Windows não pode dormir (senão a fila nunca começa); o pedido vale enquanto
+        # esta thread pedir (SetThreadExecutionState é por thread) e sai quando a fila esvazia.
+        from . import midia
+        acordado = False
         while not _vigia["parar"].wait(intervalo):
             try:
                 processar()
+                pendente = tem_pendentes()
+                if pendente and not acordado:
+                    acordado = midia.manter_acordado()
+                elif not pendente and acordado:
+                    midia.liberar_sono()
+                    acordado = False
             except Exception as e:  # noqa: BLE001
                 print(f"[fila da noite] {e}", flush=True)
     _vigia["th"] = threading.Thread(target=laco, name="fila_noite", daemon=True)

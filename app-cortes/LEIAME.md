@@ -254,8 +254,9 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   pronto (ou depois de 2 dias sem uso).
 - **Processar à noite**: no Estúdio, ligue "Processar à noite" antes de analisar; na revisão, use **Gerar à noite**.
   O lote entra na **fila da noite**, que começa sozinha na hora escolhida (padrão **01:00**), um lote por vez.
-  - O app precisa estar aberto: pode fechar a janela, ele fica perto do relógio. Se o PC estiver desligado nessa
-    hora, o lote fica para a noite seguinte (não começa de surpresa de manhã).
+  - O app precisa estar aberto: pode fechar a janela, ele fica perto do relógio. Com lote na fila, o app não deixa o
+    Windows dormir (a tela pode apagar). Se o PC estiver desligado nessa hora, o lote fica para a noite seguinte (não
+    começa de surpresa de manhã).
   - A fila aparece na tela **Hoje** e o lote mostra "À noite" em **Meus lotes**. Dá para **Começar agora** ou
     **Tirar da fila** na tela Hoje ou na página do lote. Gerar ou analisar na hora também tira o lote da fila.
 

@@ -519,8 +519,9 @@ def padronizar(entrada: str | Path, saida: str | Path, tipo: str, inicio: float 
             raise RuntimeError("Não achei imagem nesse arquivo.")
         tmp = saida.with_name(saida.stem + ".parcial.png")
         try:
-            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(entrada), "-frames:v", "1", "-vf",
-                         "scale='if(gte(iw,ih),min(854,iw),-2)':'if(gte(iw,ih),-2,min(854,ih))'", str(tmp)], timeout=60)
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(entrada), "-frames:v", "1",
+                         *midia.vf_com_sdr(entrada, "scale='if(gte(iw,ih),min(854,iw),-2)':'if(gte(iw,ih),-2,min(854,ih))'"),
+                         str(tmp)], timeout=60)
             _trocar(tmp, saida)
         finally:
             _apagar_se_der(tmp)
