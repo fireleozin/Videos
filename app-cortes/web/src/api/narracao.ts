@@ -147,7 +147,7 @@ async function mock<T>(metodo: string, caminho: string, corpo?: unknown): Promis
   if (caminho.startsWith('/api/narracao/sugerir')) {
     const temNarr = !!(corpo as { narracao?: string })?.narracao
     return (temNarr
-      ? { tipo: 'montado', nome: NOMES_TIPO.montado, motivo: 'Parece um vídeo já montado: a narração tem quase a mesma duração do vídeo.', duracao_videos: 239.5, duracao_narracao: 252.5 }
+      ? { tipo: 'montado', nome: NOMES_TIPO.montado, motivo: 'Parece um vídeo já montado: a narração tem quase a mesma duração do vídeo.', duracao_videos: 239.5, duracao_narracao: 252.5, destino_sugerido: 'curto' }
       : { tipo: 'conversa', nome: NOMES_TIPO.conversa, motivo: 'Padrão (o app ainda não ouviu estes vídeos). Dá para trocar na revisão.', duracao_videos: 1800 }) as T
   }
   if (caminho.startsWith('/api/narracao/escolher_arquivo') || caminho.startsWith('/api/narracao/arquivo')) {

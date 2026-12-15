@@ -98,6 +98,12 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
   quadros; clique no quadro certo e a fala passa a cair ali.
 - **Placas de carro**: em vlog e narração o app sugere borrar as placas (ligado). Confira na prévia: o detector é
   simples (sem IA) e pode deixar passar alguma.
+- **Para onde vai** (1.6.1): **YouTube** (sem limite, o padrão), **Reels, TikTok e Shorts** (até 2min59) ou **Os dois**.
+  O Instagram só recomenda para quem não segue vídeos de até 3 min. Na versão curta o app tira frases inteiras, das
+  mais fracas para as mais fortes (bordões repetidos, silêncios, desvios); nunca tira a abertura, valores (R$, km,
+  meta) nem o fechamento, e nunca acelera a fala. Na revisão, o cartão "Para onde vai este vídeo" mostra
+  "Versão curta: 2:52 (tirou 1:06)" e a lista do que saiu, com **Devolver**. "Os dois" gera `…_youtube.mp4` e
+  `…_reels.mp4`, os dois em Prontos. Vídeo já montado de até 6 min já vem sugerido para Reels/TikTok/Shorts.
 
 ## Editor do corte (1.6)
 No cartão de cada corte, **Editar** abre o editor. O vídeo original nunca é mexido: tudo fica guardado no corte e

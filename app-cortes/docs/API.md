@@ -582,6 +582,34 @@ por vídeo/trecho/detector. As trilhas dele vêm com `fonte: "ia"`.
   segundos_por_minuto, baixando, progresso, erro}`; `POST /api/placas_ia/baixar {variante, aceito: true}` → 202 (400 sem
   `aceito`); `PUT /api/placas_ia {ligado}`; `DELETE /api/placas_ia`. `POST .../placas/{item}` traz `detector`.
 
+## Destino e versão curta até 2:59 (1.6.1, D1) — `cortes_app/curta_api.py` + `versao_curta.py`
+
+Só na **Edição completa** (os cortes já ficam abaixo de 1min30).
+
+- `POST /api/lotes` aceita `opcoes.destino`: `"youtube"` (padrão, sem limite; não é gravado), `"curto"` (Reels, TikTok e
+  Shorts, até 2min59) ou `"os_dois"`. Outro valor → 400; em lote de cortes é ignorado.
+- `POST /api/narracao/sugerir` devolve também `destino_sugerido`: `"curto"` para "já montado" de até 6 min, senão `"youtube"`.
+- `GET /api/lotes/{lote}/versao_curta` → `{destino, nomes, limite: 179, versao_curta, pedacos, arquivo_curto: bool,
+  duracao_curta}`. 400 se o lote não é de edição; 404 se não existe.
+  - `versao_curta = {limite, total_longo, total_curto, removidos: [{id, ini, fim, texto, motivo, devolvido}], aviso,
+    sugestao?: {id, texto, ini, fim}}`. Tempos na linha do tempo do vídeo longo (s). `aviso` só quando passa de 2:59;
+    `sugestao` é o próximo pedaço mais fraco que faria caber.
+- `PUT /api/lotes/{lote}/versao_curta` com `{destino?, devolver?: id, tirar?: id, refazer?: true}`. Trocar o destino ou
+  `refazer` recalcula a escolha automática (o que foi devolvido continua devolvido). `tirar` aceita um pedaço que não
+  estava na lista (a sugestão). Abertura (primeiros ~10 s) ou id desconhecido → 400; lote processando → 409.
+- `POST /api/lotes/{lote}/versao_curta/gerar` (202): botão "Gerar versão curta" do Publicar; passa `youtube` para
+  `os_dois` e gera de novo.
+- O que sai: frases/blocos inteiros, do mais fraco ao mais forte (bordões repetidos, enchimento, silêncios longos, imagem
+  parada/escura, desvios sem número nem emoção, desvio depois do resultado). Protegidos: abertura, frases com valores
+  (R$, km, horas, meta), o fechamento, pontes ("Parte", promessa) e falas na câmera. Nunca acelera a fala nem enche.
+  Vídeo e narração saem juntos; legenda, bipes, placas e música seguem a linha do tempo nova. O render continua pedaço
+  por pedaço (um processo do FFmpeg por trecho, nunca vários trims da mesma entrada num filtro só).
+- Arquivos: `curto` → `{nome}_reels.mp4`; `os_dois` → `{nome}_youtube.mp4` e `{nome}_reels.mp4`. Campos do servidor no
+  item: `destino`, `versao_curta`, `arquivo_curto`, `duracao_curta`.
+- Prontos e `GET /api/cortes`: com "os dois", o item aparece duas vezes com o mesmo `item_id` e `versao: "longa"` /
+  `"curta"`. A longa usa `redes_edicao`, a curta `redes_cortes` (cada uma com o seu `postado_em`); `descartado` vale
+  para o item (as duas).
+
 ## Rodada 1.4.1 de 15/12 (decisões no CLAUDE.md)
 - `GET/PUT /api/canais/{canal}/opcoes` → `{opcoes: {bipe_palavrao, desfocar_placas, atraso_narracao_s,
   giria_transcricao}, padroes?}`. Padrões: Danilo `true/true/0.3/true`; outros canais `false/false/0.3/false`.
