@@ -1,13 +1,14 @@
 {
-  "versao": "1.4.0",
-  "commit": "0c7b40eb981c1f0e3c8b5ce93b6466ae758224d4",
+  "versao": "1.6.0",
+  "commit": "0b8ff1962800fcdd7e824207627597f3ecfb345e",
   "data": "2026-12-15",
   "novidades": [
-    "Cortes mais inteligentes sem IA: arco do dia (meta → resultado), pergunta \"chuta quanto eu fiz\" antes da revelação, histórias em 2 partes, frases repetidas e gaguejadas tiradas",
-    "Valores falados viram pop-up de dinheiro (\"mil e oito e sessenta e nove\" → R$ 1.008,69); selo de horário e selo da série (DIA N · META) pelo dia da gravação",
-    "14 estilos de legenda com amostra visual (o canal do Danilo usa \"Revelar\"; quem já escolheu outro continua com ele) e texto de abertura que nunca cobre os olhos",
-    "Vídeo mais caprichado: legenda desvia do rosto, final com respiro, enquadramento sem piscadas, som no padrão das redes",
-    "Privacidade: nomes, telefone, placa e endereço com bipe; \"Liberar sempre este nome\" e opção \"Cena encenada\"; vida de outra pessoa só com autorização",
-    "Hashtags por canal, \"O que o app fez\" com desfazer, e o modo Sem IA (grátis) como principal"
+    "Narração por cima: o app encaixa sua narração gravada à parte nas cenas, abaixa o som original e põe legenda só em letra branca (também aceita pasta do Google Drive com vídeo e áudio)",
+    "Canal do Danilo: legenda nova (maiúsculas, palavra por palavra, com as gírias), \"pi\" nos palavrões e placa de carro sempre desfocada",
+    "Música do YouTube (com aviso de risco), músicas livres, cortar no ritmo e áudio MP3",
+    "Efeitos prontos com conferência de segurança, animações do app (R$ subindo, seta, curte e segue, REC) e logo própria",
+    "Editor do corte: arrastar início e fim, linha do tempo de efeitos, desfoque à mão, vistas da GoPro e \"Meus trechos\" (corte feito à mão)",
+    "Clonar voz no seu PC (Chatterbox ou VoxCPM2) ou pela ElevenLabs (paga, sua chave ou login)",
+    "Dia a dia: mandar o dia para o celular por QR, conferir valores, comentário para fixar, resultado dos posts, estoque entre dias, pedido para a IA com microfone"
   ]
 }
