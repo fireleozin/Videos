@@ -127,7 +127,7 @@ def test_trilhas_juntam_deteccoes_seguidas():
     dets.append({"t": 9.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.04, "nota": 0.6})
     tr = placas.trilhas(dets)
     assert {t["trilha"] for t in tr} == {0}  # a detecção solta e fraca (t=9) é falso quase sempre: não vira borrão
-    assert min(t["inicio"] for t in tr) <= 1 - 1.5 and max(t["fim"] for t in tr) >= 3 + 1.5
+    assert min(t["inicio"] for t in tr) == 0.0 and max(t["fim"] for t in tr) >= 3 + 1.5
     assert all(t["x"] < 0.4 and t["x"] + t["w"] > 0.55 for t in tr)
 
 

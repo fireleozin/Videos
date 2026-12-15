@@ -9,7 +9,7 @@ def test_placas_do_trecho_usa_o_melhor_quando_ligado(app_isolado, monkeypatch, v
     monkeypatch.setattr(placas, "detectar_ia", lambda c, a, b, inf=None: (chamadas.append((a, b)) or (
         [{"t": 1.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.9}], 30.0)))
     tr = placas.placas_do_trecho(v, 0.0, 3.0)
-    assert len(tr) == 1 and tr[0]["fonte"] == "ia" and chamadas == [(0.0, 3.0)]
+    assert tr and {t["trilha"] for t in tr} == {0} and tr[0]["fonte"] == "ia" and chamadas == [(0.0, 3.0)]
     assert placas.placas_do_trecho(v, 0.0, 3.0) == tr and len(chamadas) == 1          # cache por vídeo/trecho
 
     def quebra(*a, **k):

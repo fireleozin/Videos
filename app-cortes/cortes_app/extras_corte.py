@@ -152,6 +152,7 @@ def _modo_render(item: dict) -> str:
 CANDIDATOS_ALTO = (0.27, 0.33, 0.39, 0.45, 0.51, 0.56)       # centro (fração da altura), do preferido ao último
 
 
+ESPERA_VALOR = 1.5                   # "R$ subindo" no máximo 1,5 s depois do valor falado (senão confunde)
 ESPERA_MAX = 3.0                     # sem lugar/janela livre: espera até 3 s (além do gancho); depois, fica de fora
 PASSO_ESPERA = 0.25
 DUR_POPUP_ITEM = 1.8                 # quanto um pop-up ocupa a tela (o card, o mais longo)
@@ -212,10 +213,12 @@ class Lugares:
         return None
 
     def colocar(self, t: float, dur: float, caixa: tuple | None = None, preferido: str = "alto",
-                esperar_gancho: bool = False):
+                esperar_gancho: bool = False, espera_max: float | None = None):
         """(t, y|None) onde entra, ou None (fica de fora). caixa = (largura, acima, abaixo) para escolher a altura;
         sem caixa (seta, círculo) só o tempo muda. esperar_gancho: não entra enquanto o gancho está na tela."""
         limite = max(t, self.gancho_ate if (esperar_gancho or caixa) else t) + ESPERA_MAX
+        if espera_max is not None:                 # preso a uma fala (o valor dito): só um pouco depois dela
+            limite = t + espera_max
         tt = t
         while tt <= limite + 1e-6 and tt + dur <= self.total - 0.3:      # inteira (nada de cortar no fim)
             d = dur
@@ -243,13 +246,14 @@ def ajustar_animacao_editor(e: dict, t0: float, t1: float):
     dur = t1 - t0
     extra = {}
     if eid == "moldura_rec":
-        lug.registrar(t0, t1)
+        lug.registrar(max(t0, lug.gancho_ate), t1)               # só o "REC" e o cronômetro (os cantos não)
         if t0 < lug.gancho_ate:
             extra["texto_desde"] = round(lug.gancho_ate - t0, 3)        # o .mov da animação começa em 0
         return t0, t1, dict(e, _params_anim=extra)
     params = {"valor": e.get("valor")} if e.get("valor") is not None else {}
     cx = animacoes.caixa(eid, lug.W, lug.H, params)
-    r = lug.colocar(t0, dur, cx, "baixo" if eid == "curte_segue" else "alto", esperar_gancho=not cx)
+    r = lug.colocar(t0, dur, cx, "baixo" if eid == "curte_segue" else "alto", esperar_gancho=not cx,
+                    espera_max=ESPERA_VALOR if eid == "contador_rs" else None)
     if r is None:
         avisos = getattr(_CTX, "avisos", None)
         if avisos is not None:
@@ -345,7 +349,7 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                 # esconde o texto até o gancho sair; seta e círculo esperam; contador, "curte e segue" e sininho vão
                 # para um lugar livre durante TODO o tempo deles, ou esperam (até 3 s), ou ficam de fora
                 if eid == "moldura_rec":
-                    lugares.registrar(t, t + dur)
+                    lugares.registrar(max(t, gancho_ate), t + dur)     # só o "REC" e o cronômetro (os cantos não)
                     if t < gancho_ate:
                         params["texto_desde"] = gancho_ate
                 else:
@@ -355,7 +359,15 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                                          if not any(abs(i[0] - p["t"]) < 1e-6 for p in popups if p not in res.popups)]
                     cx = animacoes.caixa(eid, W, H, params)
                     r = lugares.colocar(t, dur, cx, params.get("lugar") or ("baixo" if eid == "curte_segue" else "alto"),
-                                        esperar_gancho=not cx)
+                                        esperar_gancho=not cx,
+                                        espera_max=ESPERA_VALOR if eid == "contador_rs" else None)
+                    if r is None and eid == "contador_rs":
+                        if alvo_p is not None and alvo_p not in res.popups:
+                            res.popups.append(alvo_p)           # o pop-up do valor volta (ele já mostra o valor)
+                            res.popups.sort(key=lambda p: p["t"])
+                        res.avisos.append(f"{nome}: sem lugar livre logo depois do valor falado; ficou o pop-up do "
+                                          "valor no lugar.")
+                        continue
                     if r is None and manual is None and eid in ("curte_segue", "sininho"):
                         # automático perto do fim sem lugar livre: tenta uma janela livre um pouco antes
                         r = lugares.colocar(max(ini_min, total - FIM_LIVRE - dur - 6.0), dur, cx,

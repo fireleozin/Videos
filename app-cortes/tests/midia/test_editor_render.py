@@ -335,3 +335,32 @@ def test_rec_no_corte_todo_e_bipe_no_corte_a_mao(base):
         pass
     assert any(x["motivo"] == "palavrao" for x in c["ocultar"])
     assert c["efeitos_usados"]["ocultos"], "o palavrão do corte à mão leva bipe"
+
+
+def test_placa_com_a_camera_mexendo_borrada_em_todo_quadro(app_isolado, tmp_path):
+    """Câmera passando pela placa (panorâmica): a caixa acompanha e cobre a placa em todos os instantes em que ela
+    aparece (regra da dona: placa de verdade sempre borrada)."""
+    import cv2
+    rng = np.random.default_rng(1)
+    img = cv2.GaussianBlur(rng.normal(90, 25, (540, 1600, 3)).clip(0, 255).astype("uint8"), (7, 7), 0)
+    cv2.rectangle(img, (650, 250), (1050, 450), (40, 40, 50), -1)
+    x, y, w, h = 780, 370, 150, 48
+    cv2.rectangle(img, (x, y), (x + w, y + h), (235, 235, 235), -1)
+    cv2.putText(img, "UQD2F35", (x + 6, y + 40), cv2.FONT_HERSHEY_SIMPLEX, 0.95, (20, 20, 20), 3)
+    png = tmp_path / "rua.png"
+    cv2.imwrite(str(png), img)
+    arq = tmp_path / "pan.mp4"
+    # 960 de janela andando 640 px em 4 s: a placa entra pela direita e sai pela esquerda
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-loop", "1", "-i", str(png), "-t", "4", "-r", "30", "-vf",
+                    "crop=960:540:'min(640,t*160)':0", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt",
+                    "yuv420p", str(arq)], check=True, capture_output=True)
+    tr = placas.placas_do_trecho(str(arq), 0.0, 4.0)
+    assert tr
+    for k in range(40):
+        t = k / 10
+        px = x - min(640, t * 160)                    # a placa no quadro de 960
+        if px < 0 or px + w > 960:
+            continue                                  # meio fora: não dá para ler
+        cx, cy = (px + w / 2) / 960, (y + h / 2) / 540
+        assert any(a["inicio"] <= t <= a["fim"] and a["x"] <= cx <= a["x"] + a["w"] and a["y"] <= cy <= a["y"] + a["h"]
+                   for a in tr), (t, cx, cy)

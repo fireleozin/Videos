@@ -177,7 +177,7 @@ def test_troca_para_close_no_meio_da_animacao():
 
 def test_densidade_no_maximo_2_itens_alem_da_legenda():
     lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=4.2, total=30.0, popups=[{"t": 6.0}])
-    lug.registrar(0.0, 30.0)                                    # moldura REC no vídeo todo
+    lug.registrar(0.0, 30.0)                                    # outro item no vídeo todo (ex.: selo)
     caixa = animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340})
     # pedido em 1 s: o gancho e o REC já são 2; depois, o pop-up de 6 s a 7,8 s; não há janela até 7,2 s: fica de fora
     assert lug.colocar(1.0, 2.4, caixa, "alto") is None
@@ -205,7 +205,9 @@ def test_animacao_do_editor_espera_o_gancho():
         t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "moldura_rec", "id": "r"}, 0.0, 11.5)
         assert e["_params_anim"]["texto_desde"] == 3.0
         t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "contador_rs", "id": "c", "valor": 340}, 0.7, 3.1)
-        assert t0 >= 3.0 and "y" in e["_params_anim"]            # REC + gancho já são 2: espera o gancho sair
+        y = e["_params_anim"]["y"]                                # REC só conta depois do gancho: lugar livre já
+        w, a_, b_ = animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340})
+        assert t0 <= 0.7 + 1.5 and (t0 >= 3.0 or y - a_ >= lug.gancho[1] or y + b_ <= lug.gancho[0])
         t0, t1, e = extras_corte.ajustar_animacao_editor({"efeito": "seta", "id": "s"}, 1.0, 3.0)
         assert t0 >= 3.0
     finally:
@@ -225,3 +227,12 @@ def test_seta_manual_no_gancho_espera(tmp_path):
                              pasta=tmp_path, info_trechos=[], popups=[], reacoes=[],
                              tit_ate=4.0, entradas=entradas, filtros=filtros, atual="[cv]", n_ent=1)
     assert r.usados and r.usados[0]["t"] >= 4.2
+
+
+def test_contador_no_maximo_1_5_s_depois_do_valor():
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=0.0, total=30.0, popups=[{"t": 5.0}])
+    lug.registrar(0, 30)                                        # já há 1 item; o pop-up de 5 a 6,8 s faz 2
+    caixa = animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340})
+    assert lug.colocar(5.0, 2.4, caixa, espera_max=extras_corte.ESPERA_VALOR) is None   # 6,8 s > 5 + 1,5: fica de fora
+    r = lug.colocar(10.0, 2.4, caixa, espera_max=extras_corte.ESPERA_VALOR)
+    assert r and r[0] <= 11.5
