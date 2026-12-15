@@ -23,7 +23,9 @@ def _para_tela(item: dict) -> dict:
     return {"destino": item.get("destino") or "youtube", "nomes": versao_curta.NOMES, "limite": versao_curta.LIMITE,
             "versao_curta": ({k: v for k, v in vc.items() if k != "pedacos"} if isinstance(vc, dict) else None),
             "pedacos": (vc or {}).get("pedacos") if isinstance(vc, dict) else None,
-            "arquivo_curto": bool(item.get("arquivo_curto")), "duracao_curta": item.get("duracao_curta")}
+            "arquivo_curto": bool(item.get("arquivo_curto")), "duracao_curta": item.get("duracao_curta"),
+            # 1.6.1: só a versão curta não saiu ("Gerar versão curta"): a longa está pronta; a tela oferece tentar de novo
+            "erro_curta": item.get("erro_curta") or None}
 
 
 @router.get("/lotes/{lote}/versao_curta")

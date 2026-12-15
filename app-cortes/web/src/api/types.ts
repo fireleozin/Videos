@@ -583,6 +583,8 @@ export interface PlanoCortes {
 
 export interface Edicao {
   id: string
+  /** 1.6.1: só a versão curta não saiu ("Gerar versão curta"); a longa está pronta */
+  erro_curta?: string
   /** 1.5: música deste vídeo (ausente = a do lote) */
   musica?: EscolhaMusicaCorte
   titulos: string[]

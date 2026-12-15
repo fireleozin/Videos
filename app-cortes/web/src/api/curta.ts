@@ -27,6 +27,8 @@ export interface EstadoCurta {
   versao_curta: VersaoCurta | null
   arquivo_curto: boolean
   duracao_curta?: number | null
+  /** só a versão curta não saiu (a longa está pronta): motivo, para "Tentar de novo a versão curta" */
+  erro_curta?: string | null
 }
 
 export interface MudancaCurta { destino?: Destino; devolver?: string; tirar?: string; refazer?: boolean }

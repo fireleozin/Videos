@@ -119,3 +119,38 @@ def test_rota_gerar_tira_da_fila_e_pede_so_a_curta(lote_ed, cliente, monkeypatch
     monkeypatch.setattr(pipeline, "iniciar_em_segundo_plano", lambda *a, **k: pedidos.append(a) or 0)
     assert cliente.post("/api/lotes/ed1/versao_curta/gerar").status_code == 202
     assert tirados == ["ed1"] and pedidos == [("renderizar", "ed1", "E1", "+curta")]
+
+
+def test_so_a_curta_falhou_lote_continua_pronto(lote_ed, cliente, monkeypatch):
+    """"+curta" e a curta falha: a longa continua pronta, o lote fica "pronto" (sem "Nenhum vídeo foi gerado"), o aviso
+    aparece e "Tentar de novo" gera só a curta (e limpa o aviso)."""
+    from cortes_app import renderizar as rend
+    lote_ed.plano("youtube")
+    pipeline.gravar("ed1", "plano.json", dict(pipeline.ler("ed1", "plano.json"),
+                                               edicao=dict(_item(), versao_curta=None)))
+    pipeline.renderizar("ed1")
+    lote_ed.plano("os_dois")
+    it = _item()
+    it["versao_curta"] = {"total_longo": 300, "total_curto": 100, "removidos": [
+        {"id": "T1", "ini": 10, "fim": 20, "texto": "", "motivo": "x", "devolvido": False}]}
+    pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": it})
+    bom = rend.renderizar_corte
+
+    def falha(c, videos, trs, cfg, trab, saida, prog=None, **k):
+        raise RuntimeError("ffmpeg caiu")
+    monkeypatch.setattr(rend, "renderizar_corte", falha)
+    pipeline.renderizar("ed1", ["E1", "+curta"])            # não levanta "Nenhum vídeo foi gerado"
+    it = _item()
+    st = pipeline.ler("ed1", "status.json") or {}
+    assert st.get("etapa") == "pronto" and "versão curta não saiu" in st.get("mensagem", "")
+    assert it.get("erro_curta") and "erro_render" not in it and "arquivo_curto" not in it
+    assert Path(it["arquivo"]).exists() and it["arquivo"].endswith("_youtube.mp4")
+    assert cliente.get("/api/lotes/ed1/versao_curta").json()["erro_curta"] == it["erro_curta"]
+    prontos = cliente.get("/api/lotes/ed1").json()["prontos"]
+    assert len(prontos) == 1                                # a longa continua em Prontos
+    # tentar de novo: só a curta, e o aviso some
+    monkeypatch.setattr(rend, "renderizar_corte", bom)
+    lote_ed.chamadas.clear()
+    pipeline.renderizar("ed1", ["E1", "+curta"])
+    it = _item()
+    assert [c[0] for c in lote_ed.chamadas] == [Path(it["arquivo_curto"]).name] and "erro_curta" not in it

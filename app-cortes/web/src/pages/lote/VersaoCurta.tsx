@@ -8,6 +8,32 @@ import { Aviso, Botao, Cartao, Segmentado, Selo } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { cx, mmss } from '../../lib/formato'
 
+/** 1.6.1: só a versão curta não saiu. A longa continua pronta; "Tentar de novo" gera só a curta. */
+export function AvisoCurtaFalhou({ loteId, motivo, className, aoTentar }:
+  { loteId: string; motivo: string; className?: string; aoTentar?: () => void }) {
+  const toast = useToast()
+  const [estado, setEstado] = useState<'parado' | 'pedindo' | 'pedido'>('parado')
+  async function tentar() {
+    setEstado('pedindo')
+    try {
+      await apiCurta.gerar(loteId)
+      setEstado('pedido')
+      toast.ok('Gerando de novo só a versão curta. O vídeo longo continua pronto.')
+      aoTentar?.()
+    } catch (err) {
+      setEstado('parado')
+      toast.erro(err)
+    }
+  }
+  return (
+    <Aviso tipo="alerta" className={className} titulo="A versão curta não saiu"
+      acao={estado === 'pedido' ? <span className="text-[13px] text-texto2">Gerando…</span>
+        : <Botao tam="sm" icone={RotateCcw} carregando={estado === 'pedindo'} onClick={tentar}>Tentar de novo a versão curta</Botao>}>
+      {motivo}. O vídeo longo continua pronto.
+    </Aviso>
+  )
+}
+
 export function VersaoCurta({ loteId, bloqueado, aoEstado, className }:
   { loteId: string; bloqueado?: boolean; aoEstado?: (e: EstadoCurta | null) => void; className?: string }) {
   const toast = useToast()
@@ -52,6 +78,7 @@ export function VersaoCurta({ loteId, bloqueado, aoEstado, className }:
         </div>
       </div>
 
+      {est.erro_curta && est.destino === 'os_dois' && <AvisoCurtaFalhou loteId={loteId} motivo={est.erro_curta} className="mt-4" />}
       {vc && (
         <div className="mt-4 border-t border-linha pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

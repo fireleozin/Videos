@@ -650,7 +650,8 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "relatorio_render", "efeitos_usados",
              "placas_borradas",           # 1.4.1: quantas placas o render borrou
              # 1.6.1: destino e versão curta têm rota própria (a tela salva o plano inteiro e não pode desfazer)
-             "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta"}
+             "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta",
+             "erro_curta"}
 
 
 def _aplicar_liberados(c: dict) -> None:

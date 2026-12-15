@@ -12,6 +12,7 @@ import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../compo
 import { useApp } from '../../lib/contexto'
 import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario } from '../../lib/formato'
 import { linkPublicar } from '../../lib/publicar'
+import { AvisoCurtaFalhou } from './VersaoCurta'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -171,8 +172,10 @@ export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto
     rolou.current = true
     setTimeout(() => document.getElementById(`pronto-${proximo.item_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
   }, [proximo?.item_id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const erroCurta = lote.plano?.modo === 'edicao' ? lote.plano.edicao.erro_curta : undefined
   return (
     <div className="space-y-3">
+      {erroCurta && <AvisoCurtaFalhou loteId={lote.id} motivo={erroCurta} />}
       {nDescartados > 0 && (
         <div className="flex justify-end">
           <label className="flex cursor-pointer items-center gap-2 text-[13px] text-texto2">

@@ -1383,6 +1383,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         raise RuntimeError("Nenhum corte aprovado para renderizar.")
     usar_tela = cfg.get("usar_tela_final", True) and not edicao
     falhas = []          # (id, motivo) dos cortes que não saíram
+    sem_curta = []       # 1.6.1: (id, motivo) quando só a versão curta ("+curta") não saiu
     for i, c in enumerate(itens):
         nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
                 f"{(c.get('horario') or '').replace(':', 'h')}_{c['id']}_{rend.slug(c.get('titulo_gancho', ''))}".strip("_"))
@@ -1398,7 +1399,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         # 1.6.1: a versão curta de antes sai do item (e da pasta, se não for a que vai ser gerada agora): trocar
         # "os dois" por YouTube/curto não pode deixar um _reels.mp4 velho aparecendo em Prontos
         velho_curto = str(c.get("arquivo_curto") or "").strip()
-        for k_ in CHAVES_CURTA:
+        for k_ in CHAVES_CURTA + ("erro_curta",):
             c.pop(k_, None)
         if destino == "curto":
             c.pop("inicios_trechos", None)        # capítulos são do vídeo longo (a curta não tem)
@@ -1474,10 +1475,10 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
-            falhas.append((c["id"], motivo))
             if destino == "os_dois":                     # a curta (se chegou a sair) também sai
                 _apagar_pronto(prontos, saida_curta)
-            if so_esta:                                  # só a curta falhou: a longa continua pronta
+            if so_esta:      # só a curta falhou: a longa continua pronta e o lote também (não conta como vídeo perdido)
+                sem_curta.append((c["id"], motivo))
                 log(lote, f"Versão curta de {c['id']} não foi gerada: {motivo} ({type(e).__name__}: {str(e)[-300:]})")
                 with config.trava(pasta(lote) / "plano.json"):
                     atual = ler(lote, "plano.json")
@@ -1486,9 +1487,10 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         alvo["arquivo"] = c["arquivo"]
                         for k in CHAVES_CURTA:
                             alvo.pop(k, None)
-                        alvo["erro_render"] = f"Versão curta: {motivo}"
+                        alvo["erro_curta"] = motivo      # o cartão da versão curta mostra e oferece tentar de novo
                         gravar(lote, "plano.json", atual)
                 continue
+            falhas.append((c["id"], motivo))
             for arq in (saida, saida.with_suffix(".jpg"), saida.with_suffix(".srt")):   # versão velha: sai da pasta
                 try:
                     arq.unlink(missing_ok=True)
@@ -1514,6 +1516,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         if k in c:
                             alvo[k] = c[k]
                     alvo.pop("erro_render", None)
+                    alvo.pop("erro_curta", None)
                     gravar(lote, "plano.json", atual)
             continue
         saida = Path(c.pop("arquivo_gerado", str(saida)))
@@ -1557,6 +1560,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         alvo[k] = c[k]
                     elif k in CHAVES_CURTA or (k == "inicios_trechos" and destino == "curto"):
                         alvo.pop(k, None)     # 1.6.1: sem "os dois" não fica versão curta velha no plano
+                alvo.pop("erro_curta", None)
                 alvo.pop("erro_render", None)
                 gravar(lote, "plano.json", atual)
 
@@ -1568,8 +1572,10 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     except Exception:  # noqa: BLE001
         pass
     ok = len(itens) - len(falhas)
+    aviso_curta = "; ".join(f"A versão curta não saiu: {m}" for _cid, m in sem_curta)
     if not falhas:
-        status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) em {prontos}")
+        status(lote, "pronto", 1.0, (aviso_curta + ". O vídeo longo continua pronto.")[:900] if aviso_curta
+               else f"{ok} vídeo(s) pronto(s) em {prontos}")
         return
     detalhe = "; ".join(f"{cid}: {m}" for cid, m in falhas)
     if ok == 0:          # o main() marca o lote com erro e mostra esta mensagem
