@@ -1096,6 +1096,8 @@ def recalcular(lote: str, plano: dict) -> dict:
         _completar(c, videos_cam, trs, cfg, rapido=True)   # na edição pela interface: só o que já está em cache
         if plano.get("modo") == "edicao":
             c["alerta_longo"] = False
+            if c.get("narracao") and c.get("duracao_narracao"):   # 1.4.1: duração da linha do tempo da narração
+                c["duracao_estimada"] = c["duracao_narracao"]
         # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar). Se faltar a
         # transcrição de algum vídeo do corte, NÃO mexe: lote antigo segue no caminho antigo (privacidade do render)
         if any(t.get("video") not in por_id for t in c.get("trechos", [])):

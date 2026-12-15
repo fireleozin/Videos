@@ -16,10 +16,42 @@ const gravarLocal = (k: string, v: string) => { try { localStorage.setItem(k, v)
 const minutos = (hhmm: string) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + (m || 0) }
 
 // ------------------------------------------------------------------ H7: lembrete na hora de cada post
+const EVENTO_AVISO = 'estudio:aviso-postagem'
+const avisoLigado = () => lerLocal('avisar_postagem') === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted'
+
+/** Liga/desliga o aviso do Windows na hora de cada post (fica no cabeçalho de "O que postar hoje"). */
+export function BotaoAvisoPostagem() {
+  const [avisar, setAvisar] = useState(avisoLigado)
+  useEffect(() => {
+    const f = () => setAvisar(avisoLigado())
+    window.addEventListener(EVENTO_AVISO, f)
+    return () => window.removeEventListener(EVENTO_AVISO, f)
+  }, [])
+  if (typeof Notification === 'undefined') return null
+  const mudar = async (ligar: boolean) => {
+    const ok = ligar && (Notification.permission === 'granted' || (await Notification.requestPermission()) === 'granted')
+    gravarLocal('avisar_postagem', ok ? '1' : '0')
+    setAvisar(ok)
+    window.dispatchEvent(new Event(EVENTO_AVISO))
+  }
+  return (
+    <button type="button" onClick={() => mudar(!avisar)} aria-pressed={avisar}
+      title={avisar ? 'O Windows avisa na hora de cada post (com o app aberto). Clique para desligar.' : 'O Windows avisa na hora de cada post (com o app aberto)'}
+      className={cx('inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium hover:bg-painel2', avisar ? 'text-texto' : 'text-texto2 hover:text-texto')}>
+      {avisar ? <><Bell className="h-3.5 w-3.5 text-sucesso" />Aviso na hora: ligado</> : <><BellOff className="h-3.5 w-3.5" />Avisar na hora</>}
+    </button>
+  )
+}
+
 /** Faixa "Hora de postar" (10 min antes até 1 h depois do horário) com o texto pronto, e aviso do Windows opcional. */
 export function LembreteDaHora({ hoje, agora, horarios, porHorario, completo }:
   { hoje: string; agora: string; horarios: string[]; porHorario: Map<string, CorteBiblioteca[]>; completo: (c: CorteBiblioteca) => boolean }) {
-  const [avisar, setAvisar] = useState(() => lerLocal('avisar_postagem') === '1' && typeof Notification !== 'undefined' && Notification.permission === 'granted')
+  const [avisar, setAvisar] = useState(avisoLigado)
+  useEffect(() => {
+    const f = () => setAvisar(avisoLigado())
+    window.addEventListener(EVENTO_AVISO, f)
+    return () => window.removeEventListener(EVENTO_AVISO, f)
+  }, [])
   const ag = minutos(agora)
   const slot = horarios.find((h) => ag >= minutos(h) - 10 && ag <= minutos(h) + 60 && (porHorario.get(h) ?? []).some((c) => !completo(c)))
   const item = slot ? (porHorario.get(slot) ?? []).find((c) => !completo(c)) : undefined
@@ -34,23 +66,7 @@ export function LembreteDaHora({ hoje, agora, horarios, porHorario, completo }:
     try { new Notification(`Hora de postar (${slot})`, { body: item.titulo, tag: chave }) } catch { /* sem suporte */ }
   }, [avisar, slot, item, ag, hoje])
 
-  async function ligarAviso() {
-    if (typeof Notification === 'undefined') return
-    const p = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission()
-    const ok = p === 'granted'
-    setAvisar(ok)
-    gravarLocal('avisar_postagem', ok ? '1' : '0')
-  }
-
-  const botaoAviso = typeof Notification !== 'undefined' && (
-    <button type="button" onClick={avisar ? () => { setAvisar(false); gravarLocal('avisar_postagem', '0') } : ligarAviso}
-      title={avisar ? 'Parar os avisos do Windows na hora de cada post' : 'O Windows avisa na hora de cada post (com o app aberto)'}
-      className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
-      {avisar ? <><BellOff className="h-3.5 w-3.5" />Avisos ligados</> : <><Bell className="h-3.5 w-3.5" />Avisar na hora</>}
-    </button>
-  )
-
-  if (!slot || !item) return <div className="flex justify-end">{botaoAviso}</div>
+  if (!slot || !item) return null
   const texto = [item.titulo, item.legenda_completa].filter(Boolean).join('\n\n')
   const antes = ag < minutos(slot)
   return (
@@ -64,7 +80,6 @@ export function LembreteDaHora({ hoje, agora, horarios, porHorario, completo }:
         <BotaoCopiar texto={texto} rotulo="Copiar o texto" variante="primario" />
         <Link to={`/publicar?lote=${encodeURIComponent(item.lote)}&item=${encodeURIComponent(item.item_id)}`}
           className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha2 bg-painel px-2.5 text-[13px] font-medium text-texto hover:bg-painel2"><Send className="h-3.5 w-3.5" />Publicar</Link>
-        {botaoAviso}
       </div>
     </div>
   )
@@ -143,9 +158,9 @@ export function CartaoEstoque({ hoje, agora, aoMudar }: { hoje: string; agora: s
             <div key={c.dia + c.horario}><span className="font-medium text-texto">Dois lotes no mesmo horário:</span> {rotuloDia(c.dia) || c.dia} às <span className="num">{c.horario}</span> ({c.itens.length} vídeos).</div>
           ))}
         </div>
-        {n > 0 && <Botao tam="sm" variante="primario" icone={CalendarClock} onClick={() => setVer(true)}>Agendar as sobras para o próximo dia livre</Botao>}
+        {n > 0 && <Botao tam="sm" variante="primario" icone={CalendarClock} onClick={() => setVer(true)} title="Agendar as sobras para o próximo dia livre (e separar os lotes que caíram no mesmo horário)">Agendar no próximo dia livre</Botao>}
       </div>
-      <Modal aberto={ver} fechar={() => setVer(false)} titulo="Reagendar os vídeos" largura="max-w-lg">
+      <Modal aberto={ver} fechar={() => setVer(false)} titulo="Agendar as sobras para o próximo dia livre" largura="max-w-lg">
         <p className="-mt-1 text-[13px] leading-5 text-texto2">Cada vídeo vai para o próximo horário vago (os mais fortes nos horários de pico). O dia do lote não muda.</p>
         <ul className="mt-3 max-h-[320px] divide-y divide-linha overflow-y-auto rounded-xl border border-linha">
           {e.mudancas.map((m) => (
@@ -234,7 +249,7 @@ export function EspacoEmDias() {
     <div className="mt-3 space-y-2 border-t border-linha pt-3 text-[12px] leading-[18px]">
       {dias && (
         <p className="flex items-center gap-1.5 text-texto2" title={d.gb_por_dia ? `Cada dia de gravação ocupou ~${gb(d.gb_por_dia)} (média de ${d.dias_medidos} dias), guardando 20 GB de folga.` : undefined}>
-          <HardDrive className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden />Dá para <span className="font-medium text-texto">{dias}</span>.
+          <HardDrive className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden /><span>Dá para <span className="font-medium text-texto">{dias}</span>.</span>
         </p>
       )}
       {d.copias.length > 0 && (

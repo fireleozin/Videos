@@ -57,7 +57,7 @@ Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Ab
      parte ficar de fora ou se a Parte 2 estiver marcada antes da 1.
    - **Arco do dia**: um corte pode contar o dia todo (meta → corridas → resultado), com selos de horário quando o
      app tem certeza da hora (diga a hora em voz alta pelo menos 2 vezes no dia).
-   - Para mexer nos tempos, use "Mais ajustes". Depois clique em **Gerar**.
+   - Para mexer nos tempos, use **Editar** (arrastando, com o som) ou "Mais ajustes". Depois clique em **Gerar**.
 5. Os vídeos prontos aparecem com a legenda do post para copiar, o horário e o botão **"Já postei"**.
    Eles ficam em `D:\CortesApp\app\dados\lotes\<lote>\prontos`, junto com a `agenda.csv` para a sua automação.
    - O vídeo longo do YouTube sai também com um `.srt` (legenda para enviar ao YouTube) e a miniatura.

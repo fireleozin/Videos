@@ -251,3 +251,17 @@ def test_tipo_pelos_bytes():
     assert drive.tipo_pelos_bytes(b"ID3\x04" + b"\x00" * 12) == "audio"
     assert drive.tipo_pelos_bytes(b"MZ\x90\x00" + b"\x00" * 12) is None              # programa do Windows
     assert drive.tipo_pelos_bytes(b"<!DOCTYPE html>" + b"\x00" * 4) is None
+
+
+def test_estilo_branca_nas_legendas_do_app(tmp_path):
+    """O estilo "branca" também vale para os cortes (Aparência): só letra branca, contorno fino, sem caixa."""
+    from cortes_app import config, legendas
+    assert "branca" in config.ESTILOS_LEGENDA and "branca" in legendas.ESTILOS_NOVOS
+    ap = config.aparencia({"aparencia": {"legenda": {"estilo": "branca"}}})
+    assert ap["legenda"]["estilo"] == "branca"
+    arq = tmp_path / "l.ass"
+    pal = [(0.5 + i * 0.4, 0.85 + i * 0.4, w, 0) for i, w in enumerate("hoje rodamos oitenta e seis km".split())]
+    legendas.gerar_ass(pal, 5.0, "", ap, "auto", {}, str(arq), largura=1080, altura=1920)
+    ev = [l for l in arq.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
+    assert ev and all("\\bord1.6" in l and "\\c&HFFFFFF&" in l for l in ev)
+    assert "rodamos" in " ".join(ev) and "RODAMOS" not in " ".join(ev)          # como foi falado, sem caixa alta

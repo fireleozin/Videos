@@ -22,7 +22,7 @@ import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { LinkComoGravar } from '../components/AjudaTelas'
 import { ehProvisorio } from '../components/PreviaCelular'
-import { CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
+import { BotaoAvisoPostagem, CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
 
 const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
 const linkPublicar = (c: CorteBiblioteca) => `/publicar?lote=${encodeURIComponent(c.lote)}&item=${encodeURIComponent(c.item_id)}`
@@ -162,6 +162,7 @@ export default function Hoje() {
               </div>
               <span className="flex items-center gap-1">
                 {/* fica sempre aqui (os Primeiros passos somem): discreto, ao lado de Abrir Publicar */}
+                <BotaoAvisoPostagem />
                 <LinkComoGravar className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto" />
                 <Link to="/publicar" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
                   Abrir Publicar <ArrowRight className="h-3.5 w-3.5" />
