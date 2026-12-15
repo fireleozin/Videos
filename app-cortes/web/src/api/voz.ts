@@ -178,6 +178,7 @@ export const apiVoz = {
   cancelar: (tid: string) => chamar<TarefaVoz>('POST', `/api/voz/tarefas/${id(tid)}/cancelar`),
   usarComoNarracao: (arquivo: string, lote?: string) =>
     chamar<{ ok: boolean; caminho: string; como: string; narracao_disponivel: boolean }>('POST', '/api/voz/narracao', { arquivo, lote }),
+  mostrar: (arquivo: string) => chamar<{ ok: boolean; caminho: string }>('POST', '/api/voz/mostrar', { arquivo }),
   registro: () => chamar<ItemRegistro[]>('GET', '/api/voz/registro'),
 
   eleven: () => chamar<EstadoEleven>('GET', '/api/voz/elevenlabs'),

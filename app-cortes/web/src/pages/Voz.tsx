@@ -1,0 +1,623 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  AlertTriangle, AudioLines, Check, Cloud, Copy, Cpu, Download, ExternalLink, FileAudio, FolderOpen, History, KeyRound, LogIn, LogOut,
+  Mic, Plus, ShieldCheck, Square, Trash2, Upload, Wand2, X,
+} from 'lucide-react'
+import { api } from '../api/client'
+import type { LoteResumo } from '../api/types'
+import { apiVoz } from '../api/voz'
+import type { ContaEleven, EstadoEleven, Estimativa, Formato, MotorVoz, PerfilVoz, Provedor, TarefaVoz, TelaVoz } from '../api/voz'
+import { useTrilha } from '../components/Layout'
+import { useToast } from '../components/Toast'
+import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
+import { copiar, cx, dataHora, plural } from '../lib/formato'
+import { useDados } from '../lib/hooks'
+
+const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { maximumFractionDigits: casas, minimumFractionDigits: 0 })
+const minutos = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`)
+const ROTULO_MOTOR: Record<string, string> = { chatterbox: 'Chatterbox', qwen3: 'Qwen3-TTS', elevenlabs: 'ElevenLabs' }
+
+// ------------------------------------------------------------------ aviso de IA (sempre visível)
+function AvisoIA({ frase }: { frase: string }) {
+  return (
+    <Aviso tipo="alerta" icone={ShieldCheck} titulo="Voz feita por IA: marque ao postar">
+      TikTok, YouTube e Instagram pedem para marcar conteúdo gerado ou alterado por IA. Ao postar um vídeo com voz clonada,
+      ligue a opção de IA da rede (TikTok: “Conteúdo gerado por IA”; YouTube: “Conteúdo alterado ou sintético”; Instagram: “Rótulo de IA”).
+      O app já põe na descrição sugerida: <span className="text-texto">“{frase}”</span>
+    </Aviso>
+  )
+}
+
+// ------------------------------------------------------------------ onde gerar: modelo no PC
+function CartaoMotor({ m, instalando, progresso, etapa, erro, livre, recarregar }:
+  { m: MotorVoz; instalando: boolean; progresso: number; etapa: string; erro: string | null; livre: number | null; recarregar: () => void }) {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [ocupado, setOcupado] = useState(false)
+  const instalar = async () => {
+    const ok = await confirmar({
+      titulo: `Instalar o ${m.nome}?`,
+      confirmar: `Baixar ~${num(m.tamanho_gb)} GB`,
+      texto: (
+        <div className="space-y-2">
+          <p>Vai ocupar <b className="text-texto">~{num(m.tamanho_gb)} GB</b> na pasta do app{livre != null && <> (há {num(livre)} GB livres)</>}. Com internet boa leva de 10 a 30 minutos; o app continua funcionando enquanto baixa.</p>
+          <p>Fica tudo no disco do app (nada no C:). Dá para remover depois, aqui mesmo.</p>
+          <p className="text-[13px] text-texto3">Licença: {m.licenca}. Pode usar em vídeos monetizados.</p>
+        </div>
+      ),
+    })
+    if (!ok) return
+    setOcupado(true)
+    try { await apiVoz.instalarMotor(m.id); recarregar() } catch (e) { toast.erro(e) } finally { setOcupado(false) }
+  }
+  const remover = async () => {
+    if (!(await confirmar({ titulo: `Remover o ${m.nome}?`, texto: `Libera ~${num(m.ocupado_gb || m.tamanho_gb)} GB. Suas vozes e falas geradas continuam guardadas.`, confirmar: 'Remover', perigo: true }))) return
+    setOcupado(true)
+    try { await apiVoz.removerMotor(m.id); toast.ok('Modelo removido.'); recarregar() } catch (e) { toast.erro(e) } finally { setOcupado(false) }
+  }
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[14px] font-medium text-texto">{m.nome}</span>
+        <span className="text-[12px] text-texto3">{m.autor}</span>
+        {m.instalado ? <Selo cor="verde" icone={Check}>Instalado</Selo> : <Selo>Não instalado</Selo>}
+      </div>
+      <p className="mt-1 text-[13px] leading-5 text-texto2">{m.nota}</p>
+      <p className="mt-1 text-[12px] text-texto3">{m.licenca} · ~{num(m.tamanho_gb)} GB{m.rtf ? ` · neste PC: ~${num(m.rtf)} s para cada 1 s de fala` : ''}</p>
+      {instalando && (
+        <div className="mt-3">
+          <div className="mb-1 flex justify-between text-[12px] text-texto2"><span>{etapa}</span><span className="num">{Math.round(progresso * 100)}%</span></div>
+          <Barra valor={progresso} />
+        </div>
+      )}
+      {erro && !instalando && <Aviso tipo="erro" className="mt-3">{erro}</Aviso>}
+      <div className="mt-3 flex gap-2">
+        {!m.instalado && !instalando && <Botao tam="sm" variante="primario" icone={Download} carregando={ocupado} onClick={instalar}>Instalar (~{num(m.tamanho_gb)} GB)</Botao>}
+        {m.instalado && <Botao tam="sm" variante="fantasma" icone={Trash2} carregando={ocupado} onClick={remover}>Remover</Botao>}
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ onde gerar: ElevenLabs
+function ContaElevenLabs({ est, mudou }: { est: EstadoEleven; mudou: (e: EstadoEleven) => void }) {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [chave, setChave] = useState('')
+  const [conta, setConta] = useState<ContaEleven | null>(null)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  const espera = useRef<ReturnType<typeof setInterval>>()
+  useEffect(() => () => clearInterval(espera.current), [])
+  useEffect(() => {
+    if (est.tem_chave && est.chave_ok !== false) apiVoz.saldo().then(setConta).catch(() => setConta(null))
+  }, [est.tem_chave, est.chave_ok])
+
+  const acao = async (nome: string, f: () => Promise<void>) => {
+    setOcupado(nome)
+    try { await f() } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const salvar = () => acao('salvar', async () => {
+    const e = await apiVoz.salvarChave(chave)
+    setChave('')
+    mudou(e)
+    const t = await apiVoz.testarChave()
+    mudou(t)
+    setConta(t.conta)
+    toast.ok('Chave da ElevenLabs funcionando.')
+  })
+  const testar = () => acao('testar', async () => { const t = await apiVoz.testarChave(); mudou(t); setConta(t.conta); toast.ok('A chave está funcionando.') })
+  const remover = () => acao('remover', async () => {
+    if (!(await confirmar({ titulo: 'Remover a chave da ElevenLabs?', texto: 'Ela é apagada deste PC. As vozes criadas continuam na sua conta.', confirmar: 'Remover', perigo: true }))) return
+    mudou(await apiVoz.removerChave()); setConta(null)
+  })
+  const entrar = () => acao('entrar', async () => {
+    const { url } = await apiVoz.entrar()
+    window.open(url, '_blank', 'noopener')
+    toast.info('Entre na sua conta na janela que abriu. Depois é só voltar para cá.')
+    clearInterval(espera.current)
+    const ate = Date.now() + 5 * 60_000
+    espera.current = setInterval(async () => {
+      try {
+        const e = await apiVoz.eleven()
+        if (e.logado || Date.now() > ate) { clearInterval(espera.current); mudou(e); if (e.logado) toast.ok('Conta ElevenLabs conectada.') }
+      } catch { /* app fechado: tenta de novo */ }
+    }, 2000)
+  })
+  const sair = () => acao('sair', async () => { mudou(await apiVoz.sair()); toast.ok('Você saiu da conta ElevenLabs neste PC.') })
+
+  return (
+    <div className="space-y-3">
+      <Aviso tipo="info" icone={Cloud}>
+        Paga, na <b className="text-texto">sua</b> conta ElevenLabs: a gravação da sua voz e o texto vão para os servidores deles. Clonar voz exige plano pago (a partir do Starter).
+        Gerar gasta ~1 crédito por letra.
+      </Aviso>
+
+      <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <LogIn className="h-4 w-4 text-texto2" /><span className="text-[14px] font-medium">Entrar com a conta</span>
+          {est.logado ? <Selo cor="verde" icone={Check}>Conectada</Selo> : <Selo>Desconectada</Selo>}
+        </div>
+        <p className="mt-1 text-[13px] leading-5 text-texto2">O jeito mais fácil: entra pelo site da ElevenLabs, sem copiar chave. Pelo login dá para gerar fala com as vozes da sua conta.</p>
+        {est.logado && est.mcp_clona === false && (
+          <p className="mt-1.5 text-[12px] leading-[18px] text-atencao">Para clonar uma voz nova pela conta logada, adicione também sua chave de API abaixo (a ElevenLabs ainda não deixa clonar só com o login).</p>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          {est.logado
+            ? <Botao tam="sm" variante="fantasma" icone={LogOut} carregando={ocupado === 'sair'} onClick={sair}>Sair da conta</Botao>
+            : <Botao tam="sm" variante="primario" icone={LogIn} carregando={ocupado === 'entrar'} disabled={!est.login_disponivel} onClick={entrar}>Entrar com ElevenLabs</Botao>}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <KeyRound className="h-4 w-4 text-texto2" /><span className="text-[14px] font-medium">Chave de API</span>
+          {est.tem_chave
+            ? est.chave_ok === false ? <Selo cor="vermelho">Recusada</Selo> : <Selo cor="verde" icone={Check}>{est.chave_mascarada}</Selo>
+            : <Selo>Sem chave</Selo>}
+        </div>
+        <p className="mt-1 text-[13px] leading-5 text-texto2">Com a chave o app também <b className="text-texto">clona a voz aqui dentro</b> e mostra o saldo. No site: Perfil › API Keys › Criar chave, e cole abaixo. A chave fica só neste PC.</p>
+        {!est.tem_chave && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input type="password" autoComplete="off" spellCheck={false} className="campo min-w-[220px] flex-1" placeholder="sk_…"
+              aria-label="Chave da API da ElevenLabs" value={chave} onChange={(e) => setChave(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && chave.trim() && salvar()} />
+            <Botao tam="md" variante="primario" carregando={ocupado === 'salvar'} disabled={!chave.trim()} onClick={salvar}>Salvar e testar</Botao>
+          </div>
+        )}
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a href={est.pagina_chaves} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3">
+            <ExternalLink className="h-4 w-4" />Abrir minha conta ElevenLabs
+          </a>
+          {est.tem_chave && <>
+            <Botao tam="sm" carregando={ocupado === 'testar'} onClick={testar}>Testar chave</Botao>
+            <Botao tam="sm" variante="fantasma" icone={Trash2} carregando={ocupado === 'remover'} onClick={remover}>Remover</Botao>
+          </>}
+        </div>
+        {conta && (
+          <div className="mt-3">
+            <div className="mb-1 flex justify-between text-[12px] text-texto2">
+              <span>Plano {conta.plano || '—'} · {conta.pode_clonar ? 'pode clonar voz' : 'sem clonagem de voz'}</span>
+              <span className="num">{conta.restantes.toLocaleString('pt-BR')} de {conta.limite.toLocaleString('pt-BR')} créditos</span>
+            </div>
+            <Barra valor={conta.limite ? conta.restantes / conta.limite : 0} cor={conta.restantes < 1000 ? 'bg-atencao' : 'bg-primario'} />
+            {conta.renova_em && <p className="mt-1 text-[12px] text-texto3">Renova em {dataHora(conta.renova_em)}</p>}
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ gravar no próprio app
+function useGravador(max: number) {
+  const [gravando, setGravando] = useState(false)
+  const [seg, setSeg] = useState(0)
+  const rec = useRef<MediaRecorder | null>(null)
+  const relogio = useRef<ReturnType<typeof setInterval>>()
+  const parar = () => { rec.current?.state === 'recording' && rec.current.stop() }
+  const comecar = async (pronto: (f: File) => void, erro: (m: string) => void) => {
+    let fluxo: MediaStream
+    try {
+      fluxo = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: true, autoGainControl: true } })
+    } catch {
+      return erro('Não consegui usar o microfone. Libere o microfone para o app (ícone do cadeado na barra do navegador) ou envie um arquivo.')
+    }
+    const pedacos: Blob[] = []
+    const r = new MediaRecorder(fluxo)
+    r.ondataavailable = (e) => e.data.size && pedacos.push(e.data)
+    r.onstop = () => {
+      clearInterval(relogio.current)
+      fluxo.getTracks().forEach((t) => t.stop())
+      setGravando(false)
+      const tipo = r.mimeType || 'audio/webm'
+      pronto(new File(pedacos, `gravacao.${tipo.includes('ogg') ? 'ogg' : tipo.includes('mp4') ? 'm4a' : 'webm'}`, { type: tipo }))
+    }
+    rec.current = r
+    r.start(250)
+    setSeg(0)
+    setGravando(true)
+    const t0 = Date.now()
+    relogio.current = setInterval(() => {
+      const s = (Date.now() - t0) / 1000
+      setSeg(s)
+      if (s >= max) parar()
+    }, 200)
+  }
+  useEffect(() => () => { clearInterval(relogio.current); parar() }, [])
+  return { gravando, seg, comecar, parar }
+}
+
+const ROTEIRO = 'Fala, rapaziada! Hoje eu vou contar como foi o meu dia rodando de aplicativo. Saí cedo, peguei trânsito, ' +
+  'mas fiz umas corridas boas. A meta era duzentos reais, e no fim do dia eu passei da meta. Bora que bora, que amanhã tem mais!'
+
+function NovaVoz({ consentimento, limites, criada, fechar }:
+  { consentimento: string; limites: TelaVoz['limites']; criada: (p: PerfilVoz) => void; fechar?: () => void }) {
+  const toast = useToast()
+  const [nome, setNome] = useState('')
+  const [arquivo, setArquivo] = useState<File | null>(null)
+  const [aceito, setAceito] = useState(false)
+  const [enviando, setEnviando] = useState<number | null>(null)
+  const grav = useGravador(limites.ref_max)
+  const urlPrevia = useMemo(() => (arquivo ? URL.createObjectURL(arquivo) : null), [arquivo])
+  useEffect(() => () => { if (urlPrevia) URL.revokeObjectURL(urlPrevia) }, [urlPrevia])
+  const enviar = async () => {
+    if (!arquivo) return
+    setEnviando(0)
+    try {
+      const p = await apiVoz.criarPerfil(arquivo, nome.trim(), aceito, (x) => setEnviando(x)).promessa
+      toast.ok(`Voz “${p.nome}” criada.`)
+      criada(p)
+      setNome(''); setArquivo(null); setAceito(false)
+    } catch (e) { toast.erro(e) } finally { setEnviando(null) }
+  }
+  return (
+    <div className="space-y-4">
+      <Campo rotulo="Nome da voz" htmlFor="voz-nome">
+        <input id="voz-nome" className="campo" maxLength={60} placeholder="Ex.: Danilo" value={nome} onChange={(e) => setNome(e.target.value)} />
+      </Campo>
+      <div>
+        <div className="rotulo">Gravação de referência</div>
+        <p className="mb-2 text-[12px] leading-[18px] text-texto3">
+          De {limites.ref_min} a {limites.ref_max} s falando normal, num lugar silencioso, sem música nem outra pessoa (ideal: 15 a 25 s). Pode gravar aqui ou enviar um áudio.
+        </p>
+        {grav.gravando ? (
+          <div className="rounded-xl border border-erro/30 bg-erro/[0.06] p-3">
+            <div className="flex items-center gap-2 text-[13px] text-texto">
+              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-erro" aria-hidden />Gravando… <span className="num">{Math.floor(grav.seg)} s de {limites.ref_max} s</span>
+              <Botao tam="sm" className="ml-auto" icone={Square} onClick={grav.parar}>Parar</Botao>
+            </div>
+            <Barra className="mt-2" valor={grav.seg / limites.ref_max} cor="bg-erro" />
+            <p className="mt-2 text-[13px] leading-5 text-texto2">Leia em voz alta, do seu jeito: <span className="text-texto">“{ROTEIRO}”</span></p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Botao tam="sm" icone={Mic} onClick={() => grav.comecar(setArquivo, (m) => toast.erro(m))}>Gravar agora</Botao>
+            <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3">
+              <Upload className="h-4 w-4" />Enviar áudio
+              <input type="file" className="sr-only" accept="audio/*,video/*,.m4a,.wav,.mp3,.ogg,.opus,.flac,.webm"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) { if (f.size > limites.upload_mb * 1024 * 1024) toast.erro(`Arquivo grande demais (máximo ${limites.upload_mb} MB).`); else setArquivo(f) } e.target.value = '' }} />
+            </label>
+          </div>
+        )}
+        {arquivo && !grav.gravando && urlPrevia && (
+          <div className="mt-2 flex items-center gap-2 rounded-xl border border-linha bg-painel2/60 p-2">
+            <FileAudio className="h-4 w-4 shrink-0 text-texto2" />
+            <audio src={urlPrevia} controls preload="metadata" className="h-8 min-w-0 flex-1" />
+            <BotaoIcone icone={X} rotulo="Tirar a gravação" onClick={() => setArquivo(null)} />
+          </div>
+        )}
+      </div>
+      <label className={cx('flex cursor-pointer gap-3 rounded-xl border p-3 text-[13px] leading-5 transition-colors', aceito ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/60')}>
+        <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-primario" checked={aceito} onChange={(e) => setAceito(e.target.checked)} />
+        <span><b className="text-texto">{consentimento}.</b> <span className="text-texto2">Clonar a voz de alguém sem autorização é proibido e pode ser crime. O app guarda a data em que você marcou.</span></span>
+      </label>
+      {enviando != null && <Barra valor={enviando} />}
+      <div className="flex justify-end gap-2">
+        {fechar && <Botao variante="fantasma" onClick={fechar}>Cancelar</Botao>}
+        <Botao variante="primario" icone={Plus} disabled={!arquivo || !aceito || !nome.trim() || grav.gravando} carregando={enviando != null} onClick={enviar}>Criar voz</Botao>
+      </div>
+    </div>
+  )
+}
+
+function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
+  { p: PerfilVoz; provedor: Provedor; precisaTexto: boolean; eleven: EstadoEleven; mudou: (p: PerfilVoz) => void; apagado: () => void }) {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [texto, setTexto] = useState(p.ref_texto)
+  const [ocupado, setOcupado] = useState<string | null>(null)
+  useEffect(() => setTexto(p.ref_texto), [p.ref_texto])
+  const criarEleven = async () => {
+    if (!(await confirmar({ titulo: 'Criar esta voz na ElevenLabs?', confirmar: 'Enviar e criar',
+      texto: 'A gravação de referência vai para a sua conta ElevenLabs (clonagem instantânea, precisa de plano pago). Você pode apagar a voz lá quando quiser.' }))) return
+    setOcupado('eleven')
+    try { const r = await apiVoz.criarNaEleven(p.id); mudou(r); toast.ok(`Voz criada na ElevenLabs (pela ${r.via === 'chave' ? 'chave de API' : 'conta logada'}).`) }
+    catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const apagar = async () => {
+    if (!(await confirmar({ titulo: `Apagar a voz “${p.nome}”?`, texto: 'A gravação de referência sai deste PC. As falas já geradas e o histórico continuam.', confirmar: 'Apagar', perigo: true }))) return
+    setOcupado('apagar')
+    try { const r = await apiVoz.apagarPerfil(p.id); if (r.aviso) toast.info(r.aviso); apagado() } catch (e) { toast.erro(e) } finally { setOcupado(null) }
+  }
+  const salvarTexto = async () => {
+    if (texto === p.ref_texto) return
+    try { mudou(await apiVoz.editarPerfil(p.id, { ref_texto: texto })) } catch (e) { toast.erro(e) }
+  }
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <AudioLines className="h-4 w-4 text-texto2" />
+        <span className="text-[14px] font-medium text-texto">{p.nome}</span>
+        <span className="num text-[12px] text-texto3">{num(p.duracao)} s</span>
+        {p.consentimento?.marcado && <Selo cor="verde" icone={ShieldCheck} titulo={`${p.consentimento.texto} — marcado em ${p.consentimento.em}`}>Autorizada</Selo>}
+        {p.elevenlabs && <Selo cor="violeta" icone={Cloud}>Na ElevenLabs</Selo>}
+        <BotaoIcone className="ml-auto" icone={Trash2} rotulo={`Apagar a voz ${p.nome}`} disabled={ocupado === 'apagar'} onClick={apagar} />
+      </div>
+      {p.audio_url && <audio src={p.audio_url} controls preload="none" className="mt-2 h-8 w-full" aria-label={`Ouvir a gravação de ${p.nome}`} />}
+      {p.aviso && <p className="mt-1.5 text-[12px] leading-[18px] text-atencao">{p.aviso}</p>}
+      {provedor === 'local' && precisaTexto && (
+        <Campo className="mt-2" rotulo="O que foi falado na gravação" ajuda={p.transcrevendo ? 'Transcrevendo a gravação…' : 'O Qwen3-TTS precisa disso. Confira e corrija se o app ouviu errado.'}>
+          <textarea className="campo min-h-[64px] py-2 text-[13px]" value={texto} disabled={p.transcrevendo} onChange={(e) => setTexto(e.target.value)} onBlur={salvarTexto} />
+        </Campo>
+      )}
+      {provedor === 'elevenlabs' && !p.elevenlabs && (
+        <div className="mt-2">
+          <Botao tam="sm" icone={Cloud} carregando={ocupado === 'eleven'} disabled={!eleven.tem_chave && !eleven.logado} onClick={criarEleven}>Criar na ElevenLabs</Botao>
+          {!eleven.tem_chave && eleven.logado && <p className="mt-1.5 text-[12px] text-texto3">Para clonar, a ElevenLabs pede a chave de API (ao lado).</p>}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ resultado de uma geração
+function CartaoTarefa({ t, lotes }: { t: TarefaVoz; lotes: LoteResumo[] }) {
+  const toast = useToast()
+  const [lote, setLote] = useState(t.lote ?? '')
+  const [narr, setNarr] = useState<string | null>(null)
+  const rodando = t.estado === 'na_fila' || t.estado === 'gerando'
+  const usar = async () => {
+    if (!t.arquivo) return
+    try { const r = await apiVoz.usarComoNarracao(t.arquivo, lote || undefined); setNarr(r.como); await copiar(r.caminho); toast.ok('Caminho do arquivo copiado.') }
+    catch (e) { toast.erro(e) }
+  }
+  return (
+    <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
+      <div className="flex flex-wrap items-center gap-2 text-[12px] text-texto3">
+        <span className="font-medium text-texto2">{t.perfil_nome}</span>·<span>{ROTULO_MOTOR[t.motor] ?? t.motor}{t.via ? ` (${t.via === 'chave' ? 'chave' : 'login'})` : ''}</span>·
+        <span>{dataHora(t.criado)}</span>
+        {t.estado === 'pronto' && <Selo cor="verde" icone={Check} className="ml-auto">Pronta</Selo>}
+        {t.estado === 'erro' && <Selo cor="vermelho" className="ml-auto">Falhou</Selo>}
+        {t.estado === 'cancelado' && <Selo className="ml-auto">Cancelada</Selo>}
+      </div>
+      <p className="mt-1.5 line-clamp-2 text-[13px] leading-5 text-texto">“{t.texto}”</p>
+      {rodando && (
+        <div className="mt-2">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[12px] text-texto2">
+            <span>{t.mensagem}</span>
+            <Botao tam="sm" variante="fantasma" icone={X} onClick={() => apiVoz.cancelar(t.id).catch(toast.erro)}>Cancelar</Botao>
+          </div>
+          <Barra valor={t.progresso} indeterminada={t.estado === 'na_fila'} />
+        </div>
+      )}
+      {t.erro && <Aviso tipo="erro" className="mt-2">{t.erro}</Aviso>}
+      {t.estado === 'pronto' && (
+        <>
+          {t.url && <audio src={t.url} controls preload="metadata" className="mt-2 h-8 w-full" />}
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            {t.arquivo && <Botao tam="sm" icone={FolderOpen} onClick={() => apiVoz.mostrar(t.arquivo!).catch(toast.erro)}>Mostrar na pasta</Botao>}
+            {t.arquivo && <Botao tam="sm" variante="fantasma" icone={Copy} onClick={async () => { if (await copiar(t.arquivo!)) toast.ok('Caminho copiado.') }}>Copiar caminho</Botao>}
+            <Selecao className="w-[200px]" aria-label="Lote para a narração" value={lote} onChange={(e) => setLote(e.target.value)}>
+              <option value="">Sem lote (só o arquivo)</option>
+              {lotes.map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
+            </Selecao>
+            <Botao tam="sm" variante="suave" icone={Wand2} onClick={usar}>Usar como narração</Botao>
+          </div>
+          {narr && <p className="mt-2 text-[12px] leading-[18px] text-texto2">{narr}</p>}
+        </>
+      )}
+    </div>
+  )
+}
+
+// ------------------------------------------------------------------ página
+export default function Voz() {
+  useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Clonar voz' }])
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const { dados, setDados, erro, carregando, recarregar } = useDados(apiVoz.tela, [],
+    (d) => (d?.motor.instalacao.rodando || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
+  const { dados: lotes } = useDados(() => api.lotes().catch(() => [] as LoteResumo[]), [])
+  const [provedor, setProvedor] = useState<Provedor>('local')
+  const [perfil, setPerfil] = useState('')
+  const [texto, setTexto] = useState('')
+  const [vel, setVel] = useState(100)
+  const [formato, setFormato] = useState<Formato>('m4a')
+  const [destino, setDestino] = useState('downloads')
+  const [est, setEst] = useState<Estimativa | null>(null)
+  const [gerando, setGerando] = useState(false)
+  const [novaAberta, setNovaAberta] = useState(false)
+  const [verRegistro, setVerRegistro] = useState(false)
+  const iniciou = useRef(false)
+
+  useEffect(() => {
+    if (!dados || iniciou.current) return
+    iniciou.current = true
+    setProvedor(dados.preferencias.provedor)
+    setFormato(dados.preferencias.formato)
+    setVel(Math.round(dados.preferencias.velocidade * 100))
+    setPerfil(dados.perfis[0]?.id ?? '')
+    setNovaAberta(dados.perfis.length === 0)
+  }, [dados])
+
+  const motor = dados?.motor.motores.find((m) => m.id === dados.preferencias.motor) ?? dados?.motor.motores.find((m) => m.instalado) ?? dados?.motor.motores[0]
+  const motorUsado = dados?.motor.motores.find((m) => m.instalado && m.id === dados.preferencias.motor) ?? dados?.motor.motores.find((m) => m.instalado)
+  useEffect(() => {
+    if (!texto.trim()) { setEst(null); return }
+    const t = setTimeout(() => apiVoz.estimar(provedor, motorUsado?.id ?? 'chatterbox', texto).then(setEst).catch(() => setEst(null)), 350)
+    return () => clearTimeout(t)
+  }, [texto, provedor, motorUsado?.id])
+
+  if (!dados) {
+    return (
+      <Pagina titulo="Clonar voz">
+        {carregando ? <div className="space-y-3"><Esqueleto className="h-24" /><Esqueleto className="h-64" /></div>
+          : <ErroCarregar erro={erro} tentar={recarregar} />}
+      </Pagina>
+    )
+  }
+  const el = dados.elevenlabs
+  const perfilSel = dados.perfis.find((p) => p.id === perfil)
+  const pronto = provedor === 'local' ? !!motorUsado : (el.tem_chave || el.logado) && !!perfilSel?.elevenlabs
+  const motivo = !perfilSel ? 'Crie ou escolha uma voz.' : !texto.trim() ? 'Escreva o texto.'
+    : provedor === 'local' && !motorUsado ? 'Instale um modelo de voz (ao lado).'
+    : provedor === 'elevenlabs' && !(el.tem_chave || el.logado) ? 'Entre com a ElevenLabs ou cole sua chave (ao lado).'
+    : provedor === 'elevenlabs' && !perfilSel.elevenlabs ? 'Crie esta voz na ElevenLabs (botão no cartão da voz).' : null
+
+  const mudarProvedor = (p: Provedor) => { setProvedor(p); apiVoz.preferencias({ provedor: p }).catch(() => {}) }
+  const gerar = async (confirmado = false) => {
+    if (!perfilSel) return
+    setGerando(true)
+    try {
+      const t = await apiVoz.gerar({ perfil: perfilSel.id, texto, provedor, motor: motorUsado?.id, formato, velocidade: vel / 100, destino, confirmado })
+      setDados((d) => d && { ...d, tarefas: [t, ...d.tarefas] })
+      recarregar()
+      toast.ok(provedor === 'local' ? 'Gerando no seu PC. Pode continuar usando o app.' : 'Gerando na ElevenLabs.')
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      if (provedor === 'elevenlabs' && /Confirme para continuar/.test(m) && !confirmado) {
+        if (await confirmar({ titulo: 'Gastar créditos da ElevenLabs?', texto: m.replace(' Confirme para continuar.', ''), confirmar: 'Gerar mesmo assim' })) {
+          setGerando(false)
+          return gerar(true)
+        }
+      } else toast.erro(e)
+    } finally { setGerando(false) }
+  }
+
+  const precisaTexto = provedor === 'local' && !!motorUsado?.precisa_texto_ref
+  const inst = dados.motor.instalacao
+
+  return (
+    <Pagina titulo="Clonar voz" larga
+      descricao="Gere narração a partir de um texto, com a sua própria voz: para consertar uma palavra errada, dizer de novo uma frase ou narrar um vlog sem gravar.">
+      <AvisoIA frase={dados.aviso_descricao} />
+
+      <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div className="space-y-5">
+          {/* 1. vozes */}
+          <Cartao className="p-5">
+            <TituloSecao icone={AudioLines} titulo="1. Sua voz"
+              descricao="Uma gravação curta da pessoa (10 a 30 s). Fica só neste PC."
+              acao={!novaAberta && <Botao tam="sm" icone={Plus} onClick={() => setNovaAberta(true)}>Nova voz</Botao>} />
+            {novaAberta && (
+              <div className="mb-4 rounded-xl border border-linha2 p-4">
+                <NovaVoz consentimento={dados.consentimento} limites={dados.limites}
+                  fechar={dados.perfis.length ? () => setNovaAberta(false) : undefined}
+                  criada={(p) => { setDados((d) => d && { ...d, perfis: [p, ...d.perfis] }); setPerfil(p.id); setNovaAberta(false); recarregar() }} />
+              </div>
+            )}
+            {dados.perfis.length === 0 && !novaAberta
+              ? <Vazio icone={Mic} titulo="Nenhuma voz ainda" texto="Grave ou envie 10 a 30 s da sua voz para começar." />
+              : (
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {dados.perfis.map((p) => (
+                    <CartaoPerfil key={p.id} p={p} provedor={provedor} precisaTexto={precisaTexto} eleven={el}
+                      mudou={(n) => setDados((d) => d && { ...d, perfis: d.perfis.map((x) => (x.id === n.id ? n : x)) })}
+                      apagado={() => { setDados((d) => d && { ...d, perfis: d.perfis.filter((x) => x.id !== p.id) }); if (perfil === p.id) setPerfil(''); recarregar() }} />
+                  ))}
+                </div>
+              )}
+          </Cartao>
+
+          {/* 2. texto */}
+          <Cartao className="p-5">
+            <TituloSecao icone={Wand2} titulo="2. O que a voz vai falar"
+              descricao="Escreva do jeito que se fala. Números por extenso ficam mais naturais (“trezentos e quarenta reais”)." />
+            <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
+              <Campo rotulo="Voz" htmlFor="voz-perfil">
+                <Selecao id="voz-perfil" value={perfil} onChange={(e) => setPerfil(e.target.value)}>
+                  {!dados.perfis.length && <option value="">Nenhuma voz</option>}
+                  {dados.perfis.map((p) => <option key={p.id} value={p.id}>{p.nome}</option>)}
+                </Selecao>
+              </Campo>
+              <Campo rotulo="Destino" htmlFor="voz-destino" ajuda={destino === 'downloads' ? 'Pasta de downloads do app › “Voz clonada”.' : 'Dentro do lote (pasta voz_ia). O aviso de IA entra na descrição do lote.'}>
+                <Selecao id="voz-destino" value={destino} onChange={(e) => setDestino(e.target.value)}>
+                  <option value="downloads">Pasta de downloads</option>
+                  {(lotes ?? []).map((l) => <option key={l.id} value={`lote:${l.id}`}>Lote: {l.nome}</option>)}
+                </Selecao>
+              </Campo>
+            </div>
+            <Campo className="mt-4" rotulo={<span className="flex justify-between"><span>Texto</span><span className={cx('num font-normal', texto.length > dados.limites.texto ? 'text-erro' : 'text-texto3')}>{texto.length.toLocaleString('pt-BR')} / {dados.limites.texto.toLocaleString('pt-BR')}</span></span>} htmlFor="voz-texto">
+              <textarea id="voz-texto" className="campo min-h-[140px] py-2.5 leading-6" maxLength={dados.limites.texto + 500}
+                placeholder="Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais…"
+                value={texto} onChange={(e) => setTexto(e.target.value)} />
+            </Campo>
+            <div className="mt-4 grid gap-4 md:grid-cols-2">
+              <Deslizante rotulo="Velocidade da fala" valor={vel} mudar={setVel} min={Math.round(dados.limites.vel_min * 100)} max={Math.round(dados.limites.vel_max * 100)} passo={5} />
+              <Campo rotulo="Formato">
+                <Segmentado valor={formato} mudar={setFormato} opcoes={[{ valor: 'm4a', rotulo: 'M4A (menor)' }, { valor: 'wav', rotulo: 'WAV (sem perda)' }]} />
+              </Campo>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-linha pt-4">
+              <div className="text-[13px] text-texto2">
+                {est ? (
+                  <>~{minutos(est.fala_s)} de fala
+                    {est.tempo_s != null && <> · leva ~{minutos(est.tempo_s)} no seu PC</>}
+                    {est.creditos != null && <> · <span className={cx(est.confirmar && 'text-atencao')}>~{est.creditos.toLocaleString('pt-BR')} créditos da ElevenLabs</span></>}
+                  </>
+                ) : motivo}
+                {est && motivo && <span className="ml-2 text-atencao">{motivo}</span>}
+              </div>
+              <Botao variante="primario" tam="lg" icone={AudioLines} carregando={gerando} disabled={!!motivo || !pronto || texto.length > dados.limites.texto} onClick={() => gerar()}>
+                Gerar fala {provedor === 'local' ? 'no meu PC' : 'na ElevenLabs'}
+              </Botao>
+            </div>
+          </Cartao>
+
+          {/* 3. resultados */}
+          {dados.tarefas.length > 0 && (
+            <Cartao className="p-5">
+              <TituloSecao icone={FileAudio} titulo="3. Falas geradas" descricao="Ouça, mostre na pasta ou use como narração de um lote." />
+              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} />)}</div>
+            </Cartao>
+          )}
+        </div>
+
+        {/* onde gerar */}
+        <div className="space-y-5">
+          <Cartao className="p-5">
+            <TituloSecao icone={provedor === 'local' ? Cpu : Cloud} titulo="Onde gerar" />
+            <Segmentado className="mb-4 w-full" valor={provedor} mudar={mudarProvedor}
+              opcoes={[{ valor: 'local', rotulo: 'No meu PC (grátis)', icone: Cpu }, { valor: 'elevenlabs', rotulo: 'ElevenLabs (pago, sua chave)', icone: Cloud }]} />
+            {provedor === 'local' ? (
+              <div className="space-y-3">
+                <p className="text-[13px] leading-5 text-texto2">Modelo aberto que roda no processador, sem internet depois de instalado. É mais lento que a ElevenLabs, mas não gasta nada.</p>
+                {dados.motor.motores.map((m) => (
+                  <CartaoMotor key={m.id} m={m} livre={dados.motor.livre_gb} recarregar={recarregar}
+                    instalando={inst.rodando && inst.motor === m.id} progresso={inst.progresso} etapa={inst.etapa}
+                    erro={inst.motor === m.id ? inst.erro : null} />
+                ))}
+                {motor && dados.motor.motores.filter((m) => m.instalado).length > 1 && (
+                  <Campo rotulo="Usar o modelo">
+                    <Selecao value={dados.preferencias.motor} onChange={(e) => apiVoz.preferencias({ motor: e.target.value as MotorVoz['id'] }).then(() => recarregar()).catch(toast.erro)}>
+                      {dados.motor.motores.filter((m) => m.instalado).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
+                    </Selecao>
+                  </Campo>
+                )}
+              </div>
+            ) : (
+              <ContaElevenLabs est={el} mudou={(e) => setDados((d) => d && { ...d, elevenlabs: { ...d.elevenlabs, ...e } })} />
+            )}
+          </Cartao>
+
+          <Cartao className="p-5">
+            <TituloSecao icone={History} titulo="Histórico" descricao="Tudo o que foi gerado com voz clonada neste PC (texto e data), para conferir depois."
+              acao={<Botao tam="sm" variante="fantasma" onClick={() => setVerRegistro((v) => !v)}>{verRegistro ? 'Esconder' : 'Ver'}</Botao>} />
+            {verRegistro && <Registro />}
+          </Cartao>
+
+          <Aviso tipo="info" icone={AlertTriangle} titulo="Use com responsabilidade">
+            Só clone a sua voz ou a de quem autorizou por escrito. Nunca use para enganar alguém, se passar por outra pessoa ou fingir que alguém disse algo.
+          </Aviso>
+        </div>
+      </div>
+    </Pagina>
+  )
+}
+
+function Registro() {
+  const { dados, erro, recarregar } = useDados(apiVoz.registro, [])
+  if (erro) return <ErroCarregar erro={erro} tentar={recarregar} compacto />
+  if (!dados) return <Esqueleto className="h-20" />
+  const itens = dados.filter((r) => r.acao === 'gerado' || r.acao === 'perfil_criado')
+  if (!itens.length) return <p className="text-[13px] text-texto3">Nada gerado ainda.</p>
+  return (
+    <ul className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
+      {itens.slice(0, 100).map((r, i) => (
+        <li key={i} className="rounded-lg border border-linha bg-painel2/50 px-3 py-2 text-[12px] leading-[18px]">
+          <div className="text-texto3">{r.em} · {r.acao === 'gerado' ? `${r.nome} · ${ROTULO_MOTOR[r.motor ?? ''] ?? r.motor}${r.caracteres ? ` · ${plural(r.caracteres, 'letra', 'letras')}` : ''}` : `voz “${r.nome}” criada com autorização`}</div>
+          {r.texto && <div className="mt-0.5 line-clamp-2 text-texto2">“{r.texto}”</div>}
+        </li>
+      ))}
+    </ul>
+  )
+}

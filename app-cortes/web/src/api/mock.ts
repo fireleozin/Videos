@@ -697,6 +697,9 @@ function biblioteca(): CorteBiblioteca[] {
         postado_em: p.postado_em, dia: l.postar_em || diaLocal(l.criado), descartado: p.descartado,
         descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
         nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome, avaliador: l.avaliador,
+        // 1.4.1: comentário para fixar (H1) e resultado do post (H2)
+        comentario_fixar: p.comentario_fixar ?? (/R\$|fiz|meta/i.test(p.titulo) ? 'Chuta aí: quanto eu fiz hoje? O resultado sai no próximo vídeo 👇' : 'Motorista de app, já passou por isso? Conta aqui 👇'),
+        comentario_editado: !!p.comentario_editado, resultado_post: p.resultado_post ?? null,
       })
   lista.push({
     lote: '2026-12-01_080000_vlog_novembro', item_id: 'E1', titulo: 'Rodei 300 km num dia só: valeu a pena?',

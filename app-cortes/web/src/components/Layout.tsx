@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
-  Sun, Target, Music2, Sparkles,
+  Sun, Target, Music2, Sparkles, Mic,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -173,6 +173,7 @@ function BarraLateral() {
           <Item para="/memes" icone={Laugh} rotulo="Memes" />
           <Item para="/musica" icone={Music2} rotulo="Música" />
           <Item para="/efeitos" icone={Sparkles} rotulo="Efeitos prontos" />
+          <Item para="/voz" icone={Mic} rotulo="Clonar voz" />
         </Secao>
         <Secao titulo="Compartilhar">
           <Item para="/publicar" icone={Send} rotulo="Publicar" />

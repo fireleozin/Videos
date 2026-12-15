@@ -218,7 +218,44 @@ Em **Referências**, cole o link de um canal ou de vídeos que vocês querem usa
 - O app estuda o ritmo, o tipo de gancho, as legendas e o uso de memes desses vídeos, e escreve um guia de estilo.
 - Marque **"Usar nos lotes"** para o guia orientar as próximas escolhas.
 
+## Dia a dia (1.4.1)
+- **Pedido para este vídeo** (com o Claude ligado): no Estúdio › Análise, escreva ou **fale** (botão do microfone) o que
+  quer, por exemplo “foque nas corridas da noite” ou “quero um corte só da história do brinco”. O áudio é transcrito no
+  seu PC (sem internet) e vira texto para você conferir. O Claude segue o pedido antes das regras do canal; privacidade,
+  os 5 cortes com 2 longos e “nada de encher linguiça” continuam valendo, e se não der ele avisa na revisão
+  (“Não deu para…”). Na revisão, **Refazer com outro pedido** refaz só a escolha (aproveita a transcrição).
+  Sem IA, o campo fica apagado. Se o navegador perguntar, permita o **Microfone** (cadeado ao lado do endereço).
+- **Hoje:** na hora de cada post aparece a faixa **Hora de postar** com o texto pronto (ligue **Avisar na hora** para o
+  Windows avisar também). Vídeos que sobraram de dias anteriores e lotes no mesmo horário aparecem num cartão com
+  **Agendar no próximo dia livre**. Uns 2 dias depois de postar, **Como foram os posts?** pede views, curtidas e
+  comentários (some as redes). O cartão do disco diz para quantos dias de gravação ainda dá e sugere apagar as cópias
+  de lotes já postados (com confirmação; os vídeos prontos ficam). Com a série ligada, o cartão da meta oferece
+  “O app ouviu R$ 412 no fechamento. Usar?”.
+- **Publicar:** além do título e das hashtags, um **comentário para fixar** (copie, comente no vídeo e fixe) e o guia
+  **Agendar o dia inteiro de uma vez** (TikTok Studio, Meta Business Suite e YouTube Studio, todos grátis).
+- **Meus cortes:** **Selecionar** marca vários vídeos e **Exportar** copia para uma pasta ou pen drive (com um .txt da
+  legenda de cada um). O disco C: não é usado.
+- **Mandar para o celular:** mostra um QR; com o celular no mesmo Wi-Fi, aponte a câmera e toque em **Baixar o vídeo**.
+  O link só funciona enquanto a janela está aberta e só na rede de casa.
+  - Na 1ª vez, o **Firewall do Windows** pergunta se o Python pode usar a rede: marque só **Redes privadas** e clique em
+    **Permitir acesso**. Se clicou em Cancelar: Iniciar › “Permitir um aplicativo pelo Firewall do Windows” › Python ›
+    marque **Privada**. A rede do PC precisa estar como “Rede privada” (Configurações › Rede e Internet › Wi-Fi).
+- **Revisão:** o selo **R$ … · conferir** de cada corte mostra os valores que vão virar pop-up, para **Corrigir** ou
+  **Tirar**. Em **Mais ajustes**, marque **É a pergunta do resultado** (“chuta aí quanto eu fiz”). Com mais de 4
+  vídeos, eles aparecem separados em GoPro e Celular, com a hora da gravação e as marcas HiLight.
+- **HiLight e “marca essa”:** apertou o botão HiLight da GoPro ou falou “marca essa” na hora? A escolha (mesmo sem IA)
+  dá preferência a esse momento.
+- **Dois PCs:** Configurações › Canal › **Levar o canal para outro PC** exporta um .zip (regras, referências, nomes,
+  hashtags, estilo, foto e a série com a meta) e importa no outro PC, mostrando antes o que muda. Os dias da meta se
+  juntam (no mesmo dia com valores diferentes, vale o do pacote). Senhas e chaves nunca vão.
+- **Estilo dos vídeos por canal:** em Estilo dos vídeos, escolha o canal no alto. Canal sem estilo próprio usa o geral.
+- **Chave da API:** ao escolher a chave, o app já põe o modelo mais barato e um teto de US$ 10 por mês (dá para mudar).
+- A **previsão de tempo** de cada etapa aprende com os últimos lotes deste PC.
+
 ## Se algo der errado
+- **Pedir ajuda:** no rodapé do menu, **Ajuda: diagnóstico e problemas** › **Copiar diagnóstico** (cole na conversa) ou
+  **Relatar problema** (escreva o que houve; o app guarda o relato em `dados\relatos` e copia o texto). Chaves, senhas,
+  e-mails e nomes são tirados antes.
 - **"Claude Code não está conectado":** abra `Entrar no Claude.bat` e faça o login de novo.
 - **Ficou travado depois de desligar o PC:** abra o lote e clique em **Tentar de novo**. O que já tinha sido
   baixado ou transcrito é reaproveitado.

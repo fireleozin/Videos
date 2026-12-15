@@ -9,16 +9,21 @@ export const EXEMPLOS_PEDIDO = 'Ex.: foque nas corridas da noite · quero um cor
 /** Campo "O que você quer neste vídeo?" com o botão de microfone (gravação no navegador, transcrição NO PC). */
 export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, linhas = 3 }:
   { id: string; valor: string; mudar: (v: string) => void; desativado?: boolean; motivoDesativado?: string; linhas?: number }) {
+  const [aviso, setAviso] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null)
   return (
     <div>
       <div className="relative">
         <textarea id={id} rows={linhas} maxLength={600} disabled={desativado} value={valor} onChange={(e) => mudar(e.target.value)}
           placeholder={desativado ? motivoDesativado : EXEMPLOS_PEDIDO}
           className="campo min-h-[84px] resize-y py-2 pr-14 leading-5 disabled:cursor-not-allowed disabled:opacity-60" />
-        <div className="absolute right-2 top-2"><BotaoMicrofone desativado={desativado} aoTexto={(t) => mudar(valor.trim() ? `${valor.trim()} ${t}` : t)} /></div>
+        <div className="absolute right-2 top-2"><BotaoMicrofone desativado={desativado} aoAviso={setAviso} aoTexto={(t) => mudar(valor.trim() ? `${valor.trim()} ${t}` : t)} /></div>
       </div>
       <div className="mt-1 flex justify-between gap-3 text-[12px] leading-4 text-texto3">
-        <span>{desativado ? motivoDesativado : 'Fale ou escreva. O app ouve no seu PC (sem internet) e põe o texto aqui para você conferir.'}</span>
+        {aviso ? (
+          <span role={aviso.tipo === 'erro' ? 'alert' : 'status'} className={aviso.tipo === 'erro' ? 'text-atencao' : 'text-texto2'}>
+            {aviso.texto}{aviso.tipo === 'erro' && <button type="button" className="ml-1 font-medium underline" onClick={() => setAviso(null)}>Ok</button>}
+          </span>
+        ) : <span>{desativado ? motivoDesativado : 'Fale ou escreva. O app ouve no seu PC (sem internet) e põe o texto aqui para você conferir.'}</span>}
         <span className="num shrink-0">{valor.length}/600</span>
       </div>
     </div>
@@ -27,12 +32,18 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
 
 type Estado = { fase: 'parado' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado }: { aoTexto: (t: string) => void; desativado?: boolean }) {
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
+  { aoTexto: (t: string) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void }) {
   const [estado, setEstado] = useState<Estado>({ fase: 'parado' })
   const [agora, setAgora] = useState(Date.now())
   const rec = useRef<MediaRecorder | null>(null)
   const partes = useRef<Blob[]>([])
   const fluxo = useRef<MediaStream | null>(null)
+  useEffect(() => {
+    aoAviso?.(estado.fase === 'erro' ? { tipo: 'erro', texto: estado.msg }
+      : estado.fase === 'gravando' ? { tipo: 'info', texto: `Gravando… fale o pedido e toque no quadrado para parar (até ${MAX_S} s).` }
+      : estado.fase === 'ouvindo' ? { tipo: 'info', texto: 'Ouvindo a gravação no seu PC…' } : null)
+  }, [estado.fase]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const soltarMicrofone = () => { fluxo.current?.getTracks().forEach((t) => t.stop()); fluxo.current = null }
   useEffect(() => () => { try { rec.current?.stop() } catch { /* já parado */ } soltarMicrofone() }, [])
@@ -115,12 +126,6 @@ export function BotaoMicrofone({ aoTexto, desativado }: { aoTexto: (t: string) =
             'border-linha2 bg-painel2 text-texto2 hover:border-texto3 hover:text-texto')}>
           {estado.fase === 'ouvindo' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Mic className="h-4 w-4" />}
         </button>
-      )}
-      {estado.fase === 'ouvindo' && <span className="rounded bg-painel px-1.5 text-[12px] text-texto2">Ouvindo…</span>}
-      {estado.fase === 'erro' && (
-        <span role="alert" className="max-w-[260px] rounded-lg border border-atencao/30 bg-painel px-2 py-1 text-right text-[12px] leading-4 text-atencao">
-          {estado.msg} <button type="button" className="font-medium underline" onClick={() => setEstado({ fase: 'parado' })}>Ok</button>
-        </span>
       )}
     </div>
   )

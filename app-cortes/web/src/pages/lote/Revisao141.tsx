@@ -12,6 +12,14 @@ import { Aviso, Botao, Interruptor, Modal, Selo } from '../../components/ui'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 
 // ------------------------------------------------------------------ P2: valores em R$
+/** "1008,5" / "1.008,50" / "R$ 412" -> "R$ 1.008,50" (o mesmo formato do pop-up); null se não for um valor. */
+export function paraReais(t: string): string | null {
+  const limpo = t.replace(/r\$|\s/gi, '')
+  if (!/^\d{1,3}(\.\d{3})*(,\d{1,2})?$|^\d+(,\d{1,2})?$/.test(limpo)) return null
+  const n = Number(limpo.replace(/\./g, '').replace(',', '.'))
+  if (!(n > 0) || n > 1e7) return null
+  return `R$ ${n.toLocaleString('pt-BR', { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })}`
+}
 const chaveAj = (x: { video: string; tempo: number }) => `${x.video}@${x.tempo.toFixed(1)}`
 
 function comAjustes(itens: ValorOuvido[], ajustes: AjusteDinheiro[] | undefined) {
@@ -58,7 +66,7 @@ function ModalValores({ aberto, fechar, lista, mudar }:
     const resto = (x.dinheiro_ajustes ?? []).filter((a) => !(a.video === v.video && Math.abs(a.tempo - v.tempo) < 1))
     x.dinheiro_ajustes = acao === 'manter' ? resto : [...resto, { video: v.video, tempo: v.tempo, acao, ouvido: v.ouvido, ...(novo ? { texto: novo } : {}) }]
   })
-  const valido = (t: string) => /\d/.test(t)
+  const valido = (t: string) => paraReais(t) != null
   return (
     <Modal aberto={aberto} fechar={fechar} titulo="Conferir os valores" largura="max-w-lg">
       <p className="-mt-1 text-[13px] leading-5 text-texto2">O app ouviu estes valores e vai mostrar cada um num pop-up na hora em que ele fala. Corrija se ouviu errado, ou tire o que não deve aparecer.</p>
@@ -71,9 +79,9 @@ function ModalValores({ aberto, fechar, lista, mudar }:
               <div className="flex items-center gap-3">
                 <span className="num w-12 shrink-0 text-[12px] text-texto3" title="Quando aparece no corte (antes de tirar as pausas)">{mmss(v.t_no_corte)}</span>
                 {editando === k ? (
-                  <input className="campo num h-9 min-w-0 flex-1" autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Valor certo"
+                  <input className="campo num h-9 min-w-0 flex-1" autoFocus onFocus={(e) => e.currentTarget.select()} inputMode="decimal" value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Valor certo"
                     placeholder="Ex.: 1.008,50" onKeyDown={(e) => {
-                      if (e.key === 'Enter' && valido(texto)) { aplicar(v, 'corrigir', texto.trim()); setEditando(null) }
+                      if (e.key === 'Enter' && valido(texto)) { aplicar(v, 'corrigir', paraReais(texto)!); setEditando(null) }
                       if (e.key === 'Escape') { e.stopPropagation(); setEditando(null) }
                     }} />
                 ) : (
@@ -85,7 +93,7 @@ function ModalValores({ aberto, fechar, lista, mudar }:
                   {editando === k ? (
                     <>
                       <Botao tam="sm" variante="fantasma" onClick={() => setEditando(null)}>Cancelar</Botao>
-                      <Botao tam="sm" variante="primario" disabled={!valido(texto)} onClick={() => { aplicar(v, 'corrigir', texto.trim()); setEditando(null) }}>Salvar</Botao>
+                      <Botao tam="sm" variante="primario" disabled={!valido(texto)} onClick={() => { aplicar(v, 'corrigir', paraReais(texto)!); setEditando(null) }}>Salvar</Botao>
                     </>
                   ) : v.acao !== 'manter' ? (
                     <Botao tam="sm" variante="fantasma" icone={Undo2} onClick={() => aplicar(v, 'manter')}>Desfazer</Botao>

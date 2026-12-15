@@ -168,6 +168,16 @@ def arquivo(caminho: str):
     return FileResponse(p, media_type=tipo, filename=p.name, content_disposition_type="inline")
 
 
+@router.post("/mostrar")
+def mostrar(d: dict = Body(...)):
+    """Mostra a fala gerada no Explorador do Windows (só arquivos que o app gerou)."""
+    p = _rodar(vc.caminho_permitido, str(d.get("arquivo") or ""))
+    if os.name == "nt":
+        import subprocess
+        subprocess.Popen(["explorer", "/select,", str(p)])
+    return {"ok": True, "caminho": str(p)}
+
+
 @router.post("/narracao")
 def narracao(d: dict = Body(...)):
     lote = d.get("lote")

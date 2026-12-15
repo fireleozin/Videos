@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Loader2, ShieldCheck, Smartphone, Wifi } from 'lucide-react'
+import { CheckCircle2, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
 import { apiDia } from '../api/diaADia'
 import type { LinkCelular } from '../api/diaADia'
 import { ehErroDeRede } from '../api/client'
@@ -73,7 +73,7 @@ function JanelaQR({ lote, item, titulo, fechar }: { lote: string; item: string; 
               : <div className="flex aspect-square items-center justify-center text-center text-[12px] text-black">QR indisponível: digite o endereço ao lado</div>}
           </div>
           <ol className="space-y-2.5 text-[13px] leading-5 text-texto2">
-            <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">1</span><span>Celular no <span className="font-medium text-texto">mesmo Wi-Fi</span> do PC <Wifi className="inline h-3.5 w-3.5 text-texto3" aria-hidden />.</span></li>
+            <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">1</span><span>Celular no <span className="font-medium text-texto">mesmo Wi-Fi</span> do PC.</span></li>
             <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">2</span><span>Abra a câmera do celular e aponte para o QR.</span></li>
             <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">3</span><span>Toque em <span className="font-medium text-texto">Baixar o vídeo</span>. No iPhone: segure o vídeo › Salvar.</span></li>
             <li className="break-all rounded-lg bg-painel2 px-2.5 py-1.5 font-mono text-[12px] text-texto2" title="Ou digite este endereço no navegador do celular">{link.url}</li>
@@ -84,7 +84,7 @@ function JanelaQR({ lote, item, titulo, fechar }: { lote: string; item: string; 
         <div className="mt-4 flex items-center gap-2 text-[13px]">
           {baixou ? <span className="flex items-center gap-1.5 font-medium text-sucesso"><CheckCircle2 className="h-4 w-4" />O celular já abriu o vídeo.</span>
             : acabou ? <span className="font-medium text-atencao">O link expirou. Feche e abra de novo.</span>
-            : <span className="num text-texto2">O link vale enquanto esta janela estiver aberta (até {Math.floor(resta / 60)}:{String(resta % 60).padStart(2, '0')}).</span>}
+            : <span className="num text-texto2">O link vale enquanto esta janela estiver aberta (no máximo mais {Math.max(1, Math.ceil(resta / 60))} min).</span>}
         </div>
       )}
       <details className="mt-4 rounded-xl border border-linha bg-painel2 text-[13px] leading-5 text-texto2">

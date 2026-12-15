@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
+import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -80,6 +81,27 @@ export const NOVIDADES: Novidade[] = [
     texto: 'Em Editar › Desfoque, arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização. “Borrar placas sozinho” procura placas e mostra as caixas para você conferir (vem desligado). E o lembrete: o passageiro autorizou?' },
   { icone: Camera, titulo: 'Vistas da GoPro', onde: 'revisao',
     texto: 'Na revisão, “Vistas”: escolha uma vez o recorte em pé da estrada e do interior. Nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.' },
+  // 1.4.1 — uso do dia a dia
+  { icone: CalendarClock, titulo: 'Sobras e horários repetidos', onde: '/',
+    texto: 'A tela Hoje avisa os vídeos que sobraram de dias anteriores e os lotes que caíram no mesmo horário, e agenda tudo no próximo dia livre com um clique. Na hora de cada post aparece a faixa “Hora de postar” com o texto pronto (e, se quiser, um aviso do Windows).' },
+  { icone: HardDriveDownload, titulo: 'Exportar vários vídeos', onde: '/cortes',
+    texto: 'Em Meus cortes, “Selecionar” marca vários vídeos e “Exportar” copia para uma pasta ou pen drive, com o progresso e um .txt com a legenda de cada um.' },
+  { icone: QrCode, titulo: 'Vídeo direto no celular', onde: '/cortes',
+    texto: '“Mandar para o celular” mostra um QR: aponte a câmera e baixe pelo Wi-Fi de casa. O link só funciona enquanto a janela está aberta.' },
+  { icone: MessageSquarePlus, titulo: 'Comentário para fixar e resultado do post', onde: '/publicar',
+    texto: 'Junto do título e das hashtags vem um comentário para fixar (“chuta aí quanto eu fiz”). Uns 2 dias depois, a tela Hoje pede as views e curtidas de cada post.' },
+  { icone: MessageSquareText, titulo: 'Pedido para este vídeo (com o Claude)', onde: '/estudio',
+    texto: 'No Estúdio, escreva ou fale (microfone) o que quer: “foque nas corridas da noite”, “mais engraçado”. Na revisão, “Refazer com outro pedido” refaz só a escolha.' },
+  { icone: CircleDollarSign, titulo: 'Conferir os valores em R$', onde: 'revisao',
+    texto: 'Na revisão, cada corte mostra os valores que vão virar pop-up. Dá para corrigir o que o app ouviu errado ou tirar. Na tela Hoje: “O app ouviu R$ 412 no fechamento. Usar?”.' },
+  { icone: Sparkles, titulo: 'HiLight da GoPro e “marca essa”', onde: 'revisao',
+    texto: 'Apertou o botão HiLight da GoPro ou falou “marca essa” na hora? O app dá preferência a esse momento na escolha, mesmo sem IA.' },
+  { icone: Package, titulo: 'Levar o canal para outro PC', onde: '/configuracoes?aba=canal#pacote',
+    texto: 'Exporte o canal (regras, referências, nomes, estilo, foto e a meta) e importe no PC do Danilo. Os dias da meta se juntam; senhas e chaves nunca vão.' },
+  { icone: Palette, titulo: 'Estilo dos vídeos por canal', onde: '/aparencia',
+    texto: 'Cada canal pode ter o próprio estilo. Quem não mudar continua com o estilo de antes.' },
+  { icone: LifeBuoy, titulo: 'Ajuda: diagnóstico e problemas',
+    texto: 'No rodapé do menu: “Copiar diagnóstico” e “Relatar problema” juntam a versão, a placa de vídeo, o disco e os últimos erros, sem chaves nem nomes. A previsão de tempo agora aprende com este PC.' },
 ]
 
 /** "Novidades da versão 1.4.0": abre sozinha uma vez, na primeira abertura depois de atualizar (quem já usava o app),

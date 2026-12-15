@@ -57,6 +57,8 @@ def _qwen3(p):
         torch.manual_seed(int(p.get("semente", 7)) + i)
         t0 = time.time()
         kw = {"ref_text": p["ref_texto"]} if p.get("ref_texto") else {"x_vector_only_mode": True}
+        # teto de quadros (12 por segundo): o padrão (8192) deixa o modelo "falar sozinho" por minutos se desandar
+        kw["max_new_tokens"] = int(max(120, len(txt) / 12.0 * 12 * 2.2))
         wavs, sr = m.generate_voice_clone(text=txt, language="Portuguese", ref_audio=p["referencia"], **kw)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
         sf.write(arq, wavs[0], sr)

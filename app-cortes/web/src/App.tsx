@@ -12,6 +12,7 @@ import Publicar from './pages/Publicar'
 import Baixar from './pages/Baixar'
 import Referencias from './pages/Referencias'
 import Memes from './pages/Memes'
+import Voz from './pages/Voz'
 import Musica from './pages/Musica'
 import EfeitosProntos from './pages/EfeitosProntos'
 import AparenciaPagina from './pages/Aparencia'
@@ -43,6 +44,7 @@ const roteador = createBrowserRouter(createRoutesFromElements(
       <Route path="cortes" element={<MeusCortes />} />
       <Route path="publicar" element={<Publicar />} />
       <Route path="memes" element={<Memes />} />
+      <Route path="voz" element={<Voz />} />
       <Route path="musica" element={<Musica />} />
       <Route path="efeitos" element={<EfeitosProntos />} />
       <Route path="referencias" element={<Referencias />} />

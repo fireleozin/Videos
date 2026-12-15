@@ -166,6 +166,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
   }
   if (rota === '/api/voz/narracao') return { ok: true, caminho: c.arquivo, narracao_disponivel: true,
     como: 'No Estúdio, escolha "Edição completa", depois "Narração por cima", e use este arquivo como narração. O aviso de IA entra sozinho na descrição.' }
+  if (rota === '/api/voz/mostrar') return { ok: true, caminho: c.arquivo }
   if (rota === '/api/voz/registro') return structuredClone(registro)
   if (rota === '/api/voz/elevenlabs') return { ...eleven }
   if (rota === '/api/voz/elevenlabs/chave') {
