@@ -62,7 +62,8 @@ def test_folga_e_segurar_quadros():
     fps = 30.0
     passo = placas_ia.PASSO_QUADROS / fps
     dets = [{"t": 10 + k * passo, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.8} for k in range(10)]
-    dets.append({"t": 20.0, "x": 0.1, "y": 0.1, "w": 0.08, "h": 0.03, "nota": 0.6})
+    dets.append({"t": 20.0, "x": 0.1, "y": 0.1, "w": 0.08, "h": 0.03, "nota": 0.8})     # solta, mas forte: fica
+    dets.append({"t": 30.0, "x": 0.7, "y": 0.2, "w": 0.08, "h": 0.03, "nota": 0.55})    # solta e fraca: falso
     tr = placas_ia.trilhas(dets, fps)
     segura = placas_ia.SEGURA_QUADROS / fps
     # 10 seguidas no mesmo lugar: grupos de até 4 (a caixa não vira uma faixa), cobrindo do começo ao fim
@@ -115,3 +116,12 @@ def test_detector_em_uso(app_isolado, monkeypatch):
     cfg["placas_ia"] = False
     config.salvar(cfg)
     assert placas.detector_em_uso() == "cv"
+
+
+def test_solta_e_fraca_sai_e_n_da_placa_toda():
+    fps = 30.0
+    passo = placas_ia.PASSO_QUADROS / fps
+    dets = [{"t": 5 + k * passo, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.5} for k in range(5)]
+    tr = placas_ia.trilhas(dets, fps)
+    assert [t["n"] for t in tr] == [4, 1] and all(t["n_placa"] == 5 for t in tr)   # o rabo da placa conta como dela
+    assert placas_ia.trilhas([{"t": 1.0, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.6}], fps) == []

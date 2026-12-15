@@ -43,3 +43,18 @@ def test_corte_com_palavrao_bipado_e_legenda_mascarada(app_isolado, video_sintet
             assert any(x["motivo"] == "palavrao" for x in c["ocultar"])
             assert "c*ralho" in textos and "•••" not in textos and "caralho" not in textos
     assert _rms(saidas["com"], 1000) > _rms(saidas["sem"], 1000) + 15
+
+
+def test_bipe_nao_engole_as_vizinhas(app_isolado, video_sintetico, tmp_path):
+    """Crítico (rodada 2, P2): com as palavras coladas (como o Whisper devolve), o bipe fica só no palavrão."""
+    v = video_sintetico("deitado", dur=6.0)
+    pal = [[0.4, 0.8, "olha", 0.95], [0.8, 1.2, "que", 0.95], [1.2, 1.6, "dia", 0.95], [1.6, 2.1, "caralho", 0.95],
+           [2.1, 2.5, "mano", 0.95], [2.5, 3.0, "bora", 0.95]]
+    tr = {"duracao": 6.0, "segmentos": [{"ini": 0.4, "fim": 3.0, "texto": "x"}], "palavras": pal}
+    cfg = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}})
+    c = {"id": "C1", "titulo_gancho": "", "modo": "auto", "tirar_pausas": False, "legendas": True,
+         "trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}]}
+    heuristica._ocultar(c, {"V1": {"id": "V1", "caminho": str(v), "transcricao": tr}}, cfg)
+    rend.renderizar_corte(c, {"V1": str(v)}, {"V1": tr}, cfg, tmp_path / "t", tmp_path / "s.mp4", previa=True)
+    (a, b), = c["efeitos_usados"]["ocultos"]
+    assert a >= 1.5 and b <= 2.2, (a, b)

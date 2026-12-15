@@ -47,6 +47,7 @@ MAX_LARG, MAX_ALT = 0.45, 0.12
 PASSO_QUADROS = 5         # detecta a cada 5 quadros...
 SEGURA_QUADROS = 14       # ...e segura a caixa 14 quadros para cada lado
 FOLGA = (0.25, 0.35)      # a caixa cresce 25% na horizontal e 35% na vertical (a placa nunca escapa)
+NOTA_FORTE = 0.70         # detecção solta só conta se o modelo tiver muita certeza (senão: 2 seguidas)
 
 
 def pasta() -> Path:
@@ -307,16 +308,28 @@ def trilhas(dets: list, fps: float, passo_q: int = PASSO_QUADROS, segura_q: int 
     faixa larga borrando a rua)."""
     segura = segura_q / max(fps, 1.0)
     passo = passo_q / max(fps, 1.0)
-    grupos = []
-    for d in sorted(dets, key=lambda d: d["t"]):
-        cx = (d["x"], d["y"], d["w"], d["h"])
-        for g in grupos:
-            if len(g["d"]) < max_seguidas and d["t"] - g["d"][-1]["t"] <= passo * 2.5 + 1e-6 \
-                    and _iou(cx, tuple(g["d"][-1][k] for k in "xywh")) >= 0.1:
-                g["d"].append(d)
-                break
-        else:
-            grupos.append({"d": [d]})
+
+    def juntar(lista, limite):
+        gs = []
+        for d in sorted(lista, key=lambda d: d["t"]):
+            cx = (d["x"], d["y"], d["w"], d["h"])
+            for g in gs:
+                if (limite is None or len(g["d"]) < limite) and d["t"] - g["d"][-1]["t"] <= passo * 2.5 + 1e-6 \
+                        and _iou(cx, tuple(g["d"][-1][k] for k in "xywh")) >= 0.1:
+                    g["d"].append(d)
+                    break
+            else:
+                gs.append({"d": [d]})
+        return gs
+    # 1) a placa inteira (todas as detecções seguidas): solta e sem certeza = falso (volante, cinto, bochecha)
+    validas, tamanho = [], {}
+    for g in juntar(dets, None):
+        if len(g["d"]) >= 2 or max(x["nota"] for x in g["d"]) >= NOTA_FORTE:
+            for d in g["d"]:
+                validas.append(d)
+                tamanho[id(d)] = len(g["d"])
+    # 2) em grupos de até max_seguidas (a caixa acompanha a placa andando)
+    grupos = juntar(validas, max_seguidas)
     out = []
     for g in grupos:
         ds = g["d"]
@@ -327,7 +340,8 @@ def trilhas(dets: list, fps: float, passo_q: int = PASSO_QUADROS, segura_q: int 
         y1 = max(c[1] + c[3] for c in caixas)
         melhor = max(ds, key=lambda d: d["nota"])
         out.append({"inicio": round(max(ds[0]["t"] - segura, 0.0), 3), "fim": round(ds[-1]["t"] + segura, 3),
+                    # n da placa toda (não só do grupo): o estender_pontas não estica detecção solta
                     "x": round(x0, 4), "y": round(y0, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4),
-                    "nota": round(float(np.mean([d["nota"] for d in ds])), 3), "n": len(ds), "t": melhor["t"],
+                    "nota": round(float(np.mean([d["nota"] for d in ds])), 3), "n": len(ds), "n_placa": tamanho.get(id(ds[0]), len(ds)), "t": melhor["t"],
                     "fonte": "ia"})
     return out

@@ -5,16 +5,18 @@ import { cx } from '../lib/formato'
 
 const MAX_S = 60
 export const EXEMPLOS_PEDIDO = 'Ex.: foque nas corridas da noite · quero um corte só da história do brinco · mais engraçado, menos números · edição completa com ritmo rápido'
+/** exemplo da revisão da Edição completa (um vídeo só, montado) */
+export const EXEMPLOS_PEDIDO_EDICAO = 'Ex.: deixe mais rápido no começo e foque no fechamento do dia'
 
 /** Campo "O que você quer neste vídeo?" com o botão de microfone (gravação no navegador, transcrição NO PC). */
-export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, linhas = 3 }:
-  { id: string; valor: string; mudar: (v: string) => void; desativado?: boolean; motivoDesativado?: string; linhas?: number }) {
+export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, linhas = 3, exemplo = EXEMPLOS_PEDIDO }:
+  { id: string; valor: string; mudar: (v: string) => void; desativado?: boolean; motivoDesativado?: string; linhas?: number; exemplo?: string }) {
   const [aviso, setAviso] = useState<{ tipo: 'erro' | 'info'; texto: string } | null>(null)
   return (
     <div>
       <div className="relative">
         <textarea id={id} rows={linhas} maxLength={600} disabled={desativado} value={valor} onChange={(e) => mudar(e.target.value)}
-          placeholder={desativado ? motivoDesativado : EXEMPLOS_PEDIDO}
+          placeholder={desativado ? motivoDesativado : exemplo}
           className="campo min-h-[84px] resize-y py-2 pr-14 leading-5 disabled:cursor-not-allowed disabled:opacity-60" />
         <div className="absolute right-2 top-2"><BotaoMicrofone desativado={desativado} aoAviso={setAviso} aoTexto={(t) => mudar(valor.trim() ? `${valor.trim()} ${t}` : t)} /></div>
       </div>

@@ -18,9 +18,10 @@ def test_opcoes_do_canal(cliente):
 
 
 def test_celular_dia_sem_videos(cliente):
-    assert cliente.get("/api/celular/dia", params={"data": "2026-13-99x"}).status_code == 400
-    r = cliente.get("/api/celular/dia", params={"data": "2026-12-15"})
+    assert cliente.post("/api/celular/dia", json={"data": "2026-13-99x"}).status_code == 400
+    r = cliente.post("/api/celular/dia", json={"data": "2026-12-15"})
     assert r.status_code == 404 and "Nenhum" in r.json()["detail"]
+    assert cliente.get("/api/celular/dia", params={"data": "2026-12-15"}).status_code in (404, 405)   # só POST
 
 
 def test_previsao_com_placas_do_canal(cliente):

@@ -66,6 +66,16 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
     { lote: '2026-12-05_090000_semana_passada', item_id: 'C2', titulo: 'O passageiro pediu pra parar no drive-thru', miniatura_url: null, postado_ha_dias: 3 },
     { lote: '2026-12-05_090000_semana_passada', item_id: 'C4', titulo: 'Fechei o dia com R$ 412', miniatura_url: null, postado_ha_dias: 2 },
   ]
+  if (rota === '/api/celular/dia') {
+    const data = new URLSearchParams(caminho.split('?')[1]).get('data') || ''
+    const { responderMock } = await import('./mock')
+    const lista = (await responderMock('GET', '/api/cortes')) as { dia?: string; descartado?: boolean; titulo: string; descricao?: string; hashtags?: string; comentario_fixar?: string; horario?: string }[]
+    const doDia = lista.filter((c) => c.dia === data && !c.descartado).sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+    if (doDia.length) return {
+      token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767,
+      itens: doDia.map((c) => ({ horario: c.horario ?? '', titulo: c.titulo, descricao: c.descricao ?? '', hashtags: c.hashtags ?? '', comentario: c.comentario_fixar ?? '', video_url: '' })),
+    }
+  }
   if (rota === '/api/celular/dia') return {
     token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767,
     itens: [

@@ -117,7 +117,7 @@ export const apiDia = {
   resultadosPendentes: () => pedir<PendenteResultado[]>('GET', '/api/resultados/pendentes'),
 
   abrirCelular: (lote: string, item: string) => pedir<LinkCelular>('POST', '/api/celular', { lote, item }),
-  abrirCelularDia: (data: string) => pedir<LinkCelularDia>('GET', `/api/celular/dia?data=${e(data)}`),
+  abrirCelularDia: (data: string) => pedir<LinkCelularDia>('POST', '/api/celular/dia', { data }),
   manterCelular: (token: string) => pedir<{ ativo: boolean; expira_em: number; baixou: boolean }>('POST', `/api/celular/${e(token)}/manter`),
   fecharCelular: (token: string) => pedir<{ ok: boolean }>('DELETE', `/api/celular/${e(token)}`),
 

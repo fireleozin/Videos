@@ -194,7 +194,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
           {novo && <div className="pointer-events-none absolute border-2 border-primario bg-primario/15"
             style={{ left: `${novo.caixa.x * 100}%`, top: `${novo.caixa.y * 100}%`, width: `${novo.caixa.w * 100}%`, height: `${novo.caixa.h * 100}%` }} />}
         </div>
-        <p className="mt-1 text-[12px] leading-[18px] text-texto3">Use o player (acima) para achar o momento. A caixa fica presa na cena: bom para a tela do celular no painel e a placa parada. A prévia mostra o borrão.</p>
+        <p className="mt-1 text-[12px] leading-[18px] text-texto3">Use o player ao lado para achar o momento. A caixa fica presa na cena: bom para a tela do celular no painel e a placa parada. A prévia mostra o borrão.</p>
       </div>
 
       {/* áreas */}

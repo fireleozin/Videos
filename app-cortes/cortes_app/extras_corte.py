@@ -148,6 +148,69 @@ def _modo_render(item: dict) -> str:
     return modo
 
 
+# ---------------------------------------------------------------- lugar livre na tela
+CANDIDATOS_ALTO = (0.27, 0.33, 0.39, 0.45, 0.51, 0.56)       # centro (fração da altura), do preferido ao último
+
+
+class Lugares:
+    """Escolhe a altura de uma animação/elemento fora do rosto (testa até a boca), da faixa da legenda, da área
+    proibida (botões das redes) e do gancho enquanto ele está na tela. Sem lugar livre durante o gancho, espera ele
+    sair; sem lugar nenhum, fica onde cobre menos o rosto."""
+
+    def __init__(self, ap: dict, W: int, H: int, rostos_tempo: list, gancho_ate: float):
+        from . import legendas
+        self.W, self.H, self.rostos, self.gancho_ate = W, H, rostos_tempo or [], gancho_ate
+        self.zonas_rosto = legendas.zonas_rosto
+        vertical = H > W
+        self.y_min, self.y_max = (230 * H / 1920, 1440 * H / 1920) if vertical else (0.08 * H, 0.92 * H)
+        leg = float((ap.get("legenda") or {}).get("pos_y_pct") or 68)
+        self.legenda = ((leg - 8) / 100 * H, (leg + 5) / 100 * H)
+        tit = float((ap.get("titulo") or {}).get("pos_y_pct") or 19)
+        self.gancho = ((tit - 8.5) / 100 * H, (tit + 8.5) / 100 * H)
+
+    def _rosto(self, t0: float, t1: float, x0: float, x1: float, y0: float, y1: float) -> float:
+        area = 0.0
+        for t, rs in self.rostos:
+            if t0 - 0.2 <= t <= t1 + 0.2:
+                for zx0, zx1, zy0, zy1 in self.zonas_rosto(rs, self.W, self.H):
+                    area += max(0.0, min(x1, zx1) - max(x0, zx0)) * max(0.0, min(y1, zy1) - max(y0, zy0))
+        return area
+
+    def escolher(self, t: float, dur: float, larg: float, acima: float, abaixo: float, preferido: str,
+                 total: float) -> tuple:
+        """(t, y_centro em px de W x H, livre?)."""
+        cands = list(CANDIDATOS_ALTO if preferido != "baixo" else reversed(CANDIDATOS_ALTO))
+        x0, x1 = (self.W - larg) / 2, (self.W + larg) / 2
+
+        def tentar(t_):
+            melhor = None
+            for f in cands:
+                y = f * self.H
+                a, b = y - acima, y + abaixo
+                if a < self.y_min or b > self.y_max:
+                    continue
+                if a < self.legenda[1] and b > self.legenda[0]:
+                    continue
+                if t_ < self.gancho_ate and a < self.gancho[1] and b > self.gancho[0]:
+                    continue
+                cobre = self._rosto(t_, t_ + dur, x0, x1, a, b)
+                if cobre <= 0:
+                    return y, True
+                if melhor is None or cobre < melhor[1]:
+                    melhor = (y, cobre)
+            return (melhor[0], False) if melhor else (None, False)
+
+        y, livre = tentar(t)
+        if not livre and t < self.gancho_ate and self.gancho_ate + dur <= total - 0.3:
+            y2, livre2 = tentar(self.gancho_ate)          # espera o gancho sair
+            if livre2 or y is None:
+                return self.gancho_ate, y2, livre2
+        if y is None:                                       # nada fora do gancho: espera ele sair
+            t = max(t, self.gancho_ate)
+            y = CANDIDATOS_ALTO[0 if preferido != "baixo" else -1] * self.H
+        return t, y, livre
+
+
 def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, ow: int, oh: int, fps: int,
             pasta: Path, info_trechos: list, popups: list, reacoes: list, tit_ate: float,
             entradas: list, filtros: list, atual: str, n_ent: int, previa: bool = False) -> Resultado:
@@ -163,6 +226,13 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
     ocupados_auto: list = []         # extras de imagem automáticos (um a cada 4 s)
     sons_auto: list = []             # sons automáticos (contam à parte: um "vush" junto da seta é natural)
     blends, sobrepostos, anims = [], [], []
+    gancho_ate = float(tit_ate or 0) + 0.2 if tit_ate else 0.0
+    try:
+        from .renderizar import _rostos_no_tempo
+        rostos_tempo = _rostos_no_tempo(info_trechos, ow, oh)
+    except Exception:  # noqa: BLE001  (sem amostras de rosto: só legenda, gancho e área proibida contam)
+        rostos_tempo = []
+    lugares = Lugares(ap, W, H, rostos_tempo, gancho_ate)
 
     # ---------- decidir tempo, duração e o arquivo de cada extra ----------
     for k, x in enumerate(pedidos):
@@ -215,6 +285,27 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
                 dur = min(dur, total - t)
                 if dur < 0.5:
                     res.avisos.append(f"{nome}: não coube no fim do corte.")
+                    continue
+                # nada de animação por baixo do gancho: o REC esconde o texto até ele sair; seta e círculo esperam;
+                # contador, "curte e segue" e sininho vão para um lugar livre (fora do rosto e da legenda) ou esperam
+                if eid == "moldura_rec":
+                    if t < gancho_ate:
+                        params["texto_desde"] = gancho_ate
+                elif eid in ("seta", "circulo"):
+                    if t < gancho_ate and gancho_ate + 0.8 <= total - 0.3:
+                        dur = min(dur, total - gancho_ate)
+                        t = gancho_ate
+                else:
+                    cx = animacoes.caixa(eid, W, H, params)
+                    if cx:
+                        t, y, livre = lugares.escolher(t, dur, cx[0], cx[1], cx[2], params.get("lugar") or
+                                                       ("baixo" if eid == "curte_segue" else "alto"), total)
+                        dur = min(dur, total - t)
+                        params["y"] = round(y)
+                        if not livre:
+                            res.avisos.append(f"{nome}: sem lugar totalmente livre do rosto neste trecho.")
+                if dur < 0.5:
+                    res.avisos.append(f"{nome}: não coube depois do gancho.")
                     continue
                 if manual is None:
                     ocupados_auto.append(t)
@@ -338,7 +429,14 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
             lh = int(oh * 0.26) // 2 * 2
             borda = "" if modo == "alfa" else (f",pad=iw+{max(int(ow * 0.011), 2) * 2}:ih+{max(int(ow * 0.011), 2) * 2}:"
                                                 f"{max(int(ow * 0.011), 2)}:{max(int(ow * 0.011), 2)}:color=white")
-            y_c = int(oh * (0.58 if a["lugar"] == "baixo" else 0.27))
+            t2, y_h, _ = lugares.escolher(a["t"], a["dur"], 0.46 * W, 0.13 * H, 0.13 * H, a["lugar"], total)
+            if t2 != a["t"]:                     # esperou o gancho sair
+                a["dur"] = max(min(a["dur"], total - t2), 0.3)
+                a["t"] = t2
+                fo = max(a["dur"] - fade_out, 0.0)
+                fades = (f"fade=t=in:st=0:d={min(fade_in, a['dur'] / 3):.3f}:alpha=1,"
+                         f"fade=t=out:st={fo:.3f}:d={min(fade_out, a['dur'] / 3):.3f}:alpha=1")
+            y_c = int(y_h * oh / H)
             filtros.append(f"[{n}:v]fps={fps},format=rgba,scale={lw}:{lh}:force_original_aspect_ratio=decrease:"
                            f"flags=lanczos{borda},format=rgba,{fades},setpts=PTS-STARTPTS+{a['t']:.3f}/TB[xo{j}]")
             filtros.append(f"{res.atual}[xo{j}]overlay=(W-w)/2:{y_c}-h/2:eof_action=pass[xov{j}]")

@@ -133,3 +133,47 @@ def test_tempos_automaticos_respeitam_comeco_e_fim():
     assert extras_corte._primeiro_livre([], 2.0, 6.0, [], 3.0) is None           # não cabe
     assert extras_corte._valor_do_popup({"texto": "R$ 1.008,69"}) == pytest.approx(1008.69)
     assert extras_corte._valor_do_popup({"texto": "R$ 2 mil"}) == 2000
+
+
+# ---------------------------------------------------------------- crítico visual 1.6: lugar livre e gancho
+AP = {"legenda": {"pos_y_pct": 68}, "titulo": {"pos_y_pct": 19}}
+
+
+def _caixa_y(eid, y, params=None):
+    w, a, b = animacoes.caixa(eid, 1080, 1920, params)
+    return y - a, y + b, w
+
+
+def test_curte_e_segue_desvia_do_rosto_e_da_legenda():
+    # rosto grande no meio (olhos ~0,45H, boca ~0,58H): a faixa testa-boca cobre ~0,37-0,63 da altura
+    rostos = [(t / 5, [(0.5, 0.5, 0.12)]) for t in range(0, 100)]
+    lug = extras_corte.Lugares(AP, 1080, 1920, rostos, gancho_ate=4.0)
+    t, y, livre = lug.escolher(16.4, 3.0, *animacoes.caixa("curte_segue", 1080, 1920), "baixo", 21.0)
+    a, b, w = _caixa_y("curte_segue", y)
+    from cortes_app import legendas
+    zonas = legendas.zonas_rosto(rostos[0][1], 1080, 1920)
+    assert livre and all(b <= z[2] or a >= z[3] for z in zonas), (y, zonas)
+    assert b <= lug.legenda[0] or a >= lug.legenda[1]
+    assert w >= 1.35 * 7.6 * 64 * 0.99                          # ~1,4x maior que o selo antigo
+
+
+def test_contador_nao_fica_sob_o_gancho():
+    lug = extras_corte.Lugares(AP, 1080, 1920, [], gancho_ate=4.5)
+    t, y, livre = lug.escolher(2.0, 2.4, *animacoes.caixa("contador_rs", 1080, 1920, {"valor": 340}), "alto", 30.0)
+    a, b, _ = _caixa_y("contador_rs", y, {"valor": 340})
+    assert livre and (t >= 4.5 or a >= lug.gancho[1] or b <= lug.gancho[0]), (t, a, b, lug.gancho)
+
+
+def test_rec_esconde_texto_durante_o_gancho():
+    ev = animacoes.eventos("moldura_rec", 0.0, 8.0, 1080, 1920, {"texto_desde": 4.2})
+    textos = [e for e in ev if "REC" in e.split(",,")[-1] or ":00:0" in e.split(",,")[-1]]
+    assert textos and all(e.split(",")[1] >= "0:00:04.20" for e in textos)
+
+
+def test_seta_manual_no_gancho_espera(tmp_path):
+    corte = {"extras": [{"uid": "a", "tipo": "animacao", "id": "seta", "quando": 1.0}]}
+    entradas, filtros = [], []
+    r = extras_corte.aplicar(corte, AP, {}, total=20.0, W=1080, H=1920, ow=540, oh=960, fps=30,
+                             pasta=tmp_path, info_trechos=[], popups=[], reacoes=[],
+                             tit_ate=4.0, entradas=entradas, filtros=filtros, atual="[cv]", n_ent=1)
+    assert r.usados and r.usados[0]["t"] >= 4.2

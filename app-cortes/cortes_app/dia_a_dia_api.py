@@ -186,13 +186,15 @@ def celular_abrir(d: dict = Body(...)):
         _erro(409, str(e))
 
 
-@router.get("/celular/dia")
-def celular_dia(data: str = ""):
-    """1.4.1: "Mandar o dia para o celular": um link (QR) com todos os vídeos prontos do dia, com os textos para
-    copiar. {token, url, qr_svg, expira, itens: [{titulo, descricao, hashtags, comentario, video_url, horario}]}."""
+@router.post("/celular/dia")
+def celular_dia(d: dict = Body(default={})):
+    """1.4.1: "Mandar o dia para o celular" ({data?: AAAA-MM-DD}): um link (QR) com todos os vídeos prontos do
+    dia, com os textos para copiar. POST porque abre o servidor da rede de casa e cria o código do link.
+    {token, url, qr_svg, expira, itens: [{titulo, descricao, hashtags, comentario, video_url, horario}]}."""
     import datetime as _dt
     from . import celular, pipeline
     from .servidor import biblioteca
+    data = str((d or {}).get("data") or "") if isinstance(d, dict) else ""
     data = data or _dt.date.today().isoformat()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
         _erro(400, "Data inválida (use AAAA-MM-DD).")

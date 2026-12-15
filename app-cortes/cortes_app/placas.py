@@ -26,6 +26,37 @@ LETRAS = (5, 9)               # Mercosul e a antiga têm 7 caracteres; folga par
 NOTA_MIN = 0.45
 ANTES_DEPOIS = 1.75           # 1.4.1: a placa é borrada 1,75 s antes da 1ª detecção e depois da última (do 1º quadro)
 PASSO_CV = 0.5                # o detector simples lê 2 quadros por segundo (o melhor, a cada 5 quadros)
+MIN_SEGUIDAS = 2              # crítico 1.6: uma detecção solta (n=1) é quase sempre falso (volante, cinto, bochecha)
+
+
+def _zonas_rosto(img) -> list:
+    """Rostos do quadro, aumentados para baixo (boca, queixo e pescoço) e para os lados: placa não fica ali."""
+    try:
+        from . import rostos   # noqa: PLC0415
+        out = []
+        for x, y, w, h in rostos._detectar(img):
+            out.append((x - 0.3 * w, y - 0.15 * h, 1.6 * w, 1.9 * h))
+        return out
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def fora_do_rosto(caixas: list, img) -> list:
+    """Tira as caixas [(x, y, w, h, ...)] (pixels do quadro) que caem em cima de um rosto (falso: bochecha, boca,
+    óculos). Só procura rosto quando há caixa, então custa pouco."""
+    if not caixas:
+        return caixas
+    zonas = _zonas_rosto(img)
+    if not zonas:
+        return caixas
+    out = []
+    for c in caixas:
+        area = max(c[2] * c[3], 1e-6)
+        cobre = max((max(0.0, min(c[0] + c[2], z[0] + z[2]) - max(c[0], z[0]))
+                     * max(0.0, min(c[1] + c[3], z[1] + z[3]) - max(c[1], z[1]))) / area for z in zonas)
+        if cobre < 0.2:
+            out.append(c)
+    return out
 
 
 def _cv():
@@ -145,7 +176,7 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
     for t, img in rostos._quadros(caminho, float(inicio), dur, 1.0 / max(passo, 0.2), LARGURA, alt, pre):
         _avisar_leitura(t, dur)
         try:
-            caixas = detectar_quadro(img)
+            caixas = fora_do_rosto(detectar_quadro(img), img)
         except Exception:  # noqa: BLE001  (quadro estranho: segue para o próximo)
             caixas = []
         for x, y, w, h, nota in caixas:
@@ -170,6 +201,8 @@ def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15) -> list:
     out = []
     for g in grupos:
         ds = g["dets"]
+        if len(ds) < MIN_SEGUIDAS:           # detecção solta: falso quase sempre (e virava 4 s de borrão parado)
+            continue
         x0 = min(d["x"] for d in ds)
         y0 = min(d["y"] for d in ds)
         x1 = max(d["x"] + d["w"] for d in ds)
@@ -189,6 +222,8 @@ def estender_pontas(trs: list, extra: float = ANTES_DEPOIS) -> list:
     mesma placa): o borrão começa antes da placa ficar legível e não some antes dela sair."""
     out = [dict(t) for t in trs]
     for t in out:
+        if int(t.get("n_placa") or t.get("n") or 0) < MIN_SEGUIDAS:   # detecção solta (só se muito forte): sem esticar
+            continue
         caixa = (t["x"], t["y"], t["w"], t["h"])
         antes = any(o is not t and o["fim"] >= t["inicio"] - 1.0 and o["inicio"] < t["inicio"]
                     and _iou(caixa, (o["x"], o["y"], o["w"], o["h"])) >= 0.05 for o in out)
@@ -217,7 +252,7 @@ def detectar_ia(caminho: str, inicio: float, fim: float, inf=None) -> tuple:
     for t, img in rostos._quadros(caminho, float(inicio), dur, fps / placas_ia.PASSO_QUADROS, w, h,
                                   midia.filtro_sdr(inf)):
         _avisar_leitura(t, dur)
-        for x, y, bw, bh, nota in placas_ia.detectar_quadro(img, sess):
+        for x, y, bw, bh, nota in fora_do_rosto(placas_ia.detectar_quadro(img, sess), img):
             out.append({"t": round(float(inicio) + t, 3), "x": x / w, "y": y / h, "w": bw / w, "h": bh / h,
                         "nota": nota})
     return out, fps
@@ -243,7 +278,7 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|v3".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|v4".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"

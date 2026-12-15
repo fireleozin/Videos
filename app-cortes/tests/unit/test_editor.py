@@ -78,7 +78,8 @@ def test_desfoques_por_video_e_por_tempo():
     inf = SimpleNamespace(largura=1920, altura=1080)
     f = er.filtro_borrar({"borrar": areas, "inf": inf}, 3)
     assert f.startswith(",split=2[bz3_0a]") and "enable='between(t,2.000,4.000)'" in f
-    assert "crop=384:108:192:108" in f
+    # a caixa cresce 36 px para cada lado (35% do lado menor) e o borrão some aos poucos nessa folga (borda macia)
+    assert "crop=456:180:156:72" in f and "overlay=156:72" in f and "geq=" in f and "a='255*clip(" in f
     assert er.filtro_borrar({"borrar": [], "inf": inf}, 0) == ""
 
 
@@ -125,7 +126,7 @@ def test_trilhas_juntam_deteccoes_seguidas():
     dets = [{"t": t, "x": 0.4 + 0.002 * k, "y": 0.6, "w": 0.15, "h": 0.06, "nota": 0.8} for k, t in enumerate([1, 2, 3])]
     dets.append({"t": 9.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.04, "nota": 0.6})
     tr = placas.trilhas(dets)
-    assert len(tr) == 2
+    assert len(tr) == 1                      # a detecção solta (n=1, t=9) é falso quase sempre: não vira borrão
     assert tr[0]["inicio"] <= 0.5 and tr[0]["fim"] >= 3.5 and tr[0]["n"] == 3     # (as pontas podem ganhar folga)
     assert tr[0]["x"] < 0.4 and tr[0]["x"] + tr[0]["w"] > 0.554
 
@@ -200,3 +201,21 @@ def test_avisos_do_editor():
     assert er.avisos() == ["um", "dois"]
     er.novo_render()
     assert er.avisos() == []
+
+
+def test_detectar_quadro_tira_o_que_cai_no_rosto(monkeypatch):
+    caixas = [(100, 100, 60, 20, 0.9), (400, 300, 60, 20, 0.9)]
+    monkeypatch.setattr(placas, "_zonas_rosto", lambda img: [(80, 60, 120, 140)])      # rosto + boca/queixo
+    assert placas.fora_do_rosto(caixas, None) == [caixas[1]]
+    monkeypatch.setattr(placas, "_zonas_rosto", lambda img: [])
+    assert placas.fora_do_rosto(caixas, None) == caixas
+
+
+def test_pontas_nao_esticam_deteccao_solta():
+    trs = [{"inicio": 10.0, "fim": 11.0, "x": 0.5, "y": 0.5, "w": 0.1, "h": 0.04, "n": 1},
+           {"inicio": 20.0, "fim": 22.0, "x": 0.5, "y": 0.5, "w": 0.1, "h": 0.04, "n": 4},
+           {"inicio": 30.0, "fim": 30.5, "x": 0.5, "y": 0.5, "w": 0.1, "h": 0.04, "n": 1, "n_placa": 6}]
+    out = placas.estender_pontas(trs)
+    assert (out[0]["inicio"], out[0]["fim"]) == (10.0, 11.0)
+    assert out[1]["inicio"] < 20.0 and out[1]["fim"] > 22.0
+    assert out[2]["fim"] > 30.5

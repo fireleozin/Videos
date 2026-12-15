@@ -7,7 +7,7 @@ import { apiDia } from '../../api/diaADia'
 import type { ValorOuvido } from '../../api/diaADia'
 import type { AjusteDinheiro, Corte, Meme, VideoLote } from '../../api/types'
 import { useToast } from '../../components/Toast'
-import { CampoPedido } from '../../components/CampoPedido'
+import { CampoPedido, EXEMPLOS_PEDIDO_EDICAO } from '../../components/CampoPedido'
 import { Aviso, Botao, Interruptor, Modal, Selo } from '../../components/ui'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 
@@ -263,7 +263,7 @@ export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer, modo = '
       {aviso && <Aviso tipo="alerta" titulo="O Claude avisou">{aviso}</Aviso>}
       <Modal aberto={aberto} fechar={() => setAberto(false)} titulo="Refazer com outro pedido" largura="max-w-lg">
         <label className="rotulo" htmlFor="pedido-novo">O que você quer neste vídeo?</label>
-        <CampoPedido id="pedido-novo" valor={texto} mudar={setTexto} />
+        <CampoPedido id="pedido-novo" valor={texto} mudar={setTexto} exemplo={edicao ? EXEMPLOS_PEDIDO_EDICAO : undefined} />
         <p className="mt-2 text-[12px] leading-4 text-texto3">{edicao
           ? 'O app refaz só a montagem do vídeo (a transcrição é aproveitada, uns minutos). As cenas que você mexeu nesta revisão são trocadas pelas novas. As regras fixas continuam: privacidade e nada de encher linguiça.'
           : 'O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.'}</p>

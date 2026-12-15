@@ -117,6 +117,35 @@ def _suave(x: float) -> float:
     return 1 - (1 - x) ** 3
 
 
+def _y(p: dict, H: int, padrao: str) -> float:
+    """Centro vertical: o "y" (px) escolhido pelo render (desvia do rosto, da legenda e do gancho) ou o lugar."""
+    if isinstance(p.get("y"), (int, float)):
+        return float(p["y"])
+    return _lugar_y(p.get("lugar") or padrao, H)
+
+
+ESCALA_CURTE = 1.4               # "curte e segue" é chamada para ação: pílulas maiores que um selo
+
+
+def caixa(anim_id: str, W: int, H: int, params: dict | None = None) -> tuple:
+    """(largura, meia_altura_acima, meia_altura_abaixo) do desenho em px de W x H, em volta do centro "y".
+    Para o render escolher um lugar livre. None para quem não usa lugar (seta, círculo, REC)."""
+    k = min(W, H) / 1080
+    p = params or {}
+    if anim_id == "contador_rs":
+        fs = 96 * k
+        txt = _valor_rs(float(p.get("valor") or 9999))
+        larg = legendas._largura(legendas._fonte_pil(int(fs), "Inter-Black.otf"), txt) + 1.1 * fs
+        return larg, 0.78 * fs + 24 * k, 0.78 * fs
+    if anim_id == "curte_segue":
+        fs = 64 * k * ESCALA_CURTE
+        return 7.6 * fs, 0.85 * fs, 0.85 * fs
+    if anim_id == "sininho":
+        alt = 112 * 1.5 * k
+        return 420 * k, alt / 2 + 6 * k, alt / 2 + 0.25 * 46 * k + 1.6 * 46 * k
+    return None
+
+
 def _lugar_y(lugar: str, H: int, alto: float = 0.27, baixo: float = 0.58) -> float:
     return H * (baixo if lugar == "baixo" else alto)
 
@@ -132,7 +161,7 @@ def _contador(t0, dur, W, H, k, p) -> list:
     bw = legendas._largura(f, final) + 1.1 * fs
     bh = 1.55 * fs
     cx = W / 2
-    cy = _lugar_y(p.get("lugar") or "alto", H)
+    cy = _y(p, H, "alto")
     t1 = t0 + dur
     entrada = 0.16
     ev = [_ev(t0, t1, 20, f"\\an5\\move({cx:.0f},{cy + 24 * k:.0f},{cx:.0f},{cy:.0f},0,{int(entrada * 1000)})"
@@ -217,14 +246,14 @@ def _circulo_destaque(t0, dur, W, H, k, p) -> list:
 
 
 def _curte_segue(t0, dur, W, H, k, p) -> list:
-    fs = int(64 * k)
+    fs = int(64 * k * ESCALA_CURTE)
     f = legendas._fonte_pil(fs, "Inter-Black.otf")
     cor_w = 1.0 * fs
     bh = 1.6 * fs
     w1 = legendas._largura(f, "CURTE") + cor_w + 1.3 * fs
     w2 = legendas._largura(f, "+ SEGUE") + 1.0 * fs
     gap = 0.35 * fs
-    cy = _lugar_y(p.get("lugar") or "baixo", H)
+    cy = _y(p, H, "baixo")
     x0 = W / 2 - (w1 + gap + w2) / 2
     t1 = t0 + dur
     pop = "\\fscx70\\fscy70\\t(0,140,\\fscx106\\fscy106)\\t(140,240,\\fscx100\\fscy100)"
@@ -252,7 +281,7 @@ def _curte_segue(t0, dur, W, H, k, p) -> list:
 
 def _sininho(t0, dur, W, H, k, p) -> list:
     tam = 1.5 * k                                        # sino de ~150 px
-    cy = _lugar_y(p.get("lugar") or "alto", H)
+    cy = _y(p, H, "alto")
     cx = W / 2
     t1 = t0 + dur
     sino = _escala(SINO, tam)
@@ -297,18 +326,24 @@ def _rec(t0, dur, W, H, k, p) -> list:
     fs = int(44 * k)
     ty = y0 + 26 * k + fs / 2
     r = 13 * k
+    # "REC" e o cronômetro ficam no alto: enquanto o gancho está na tela, só os cantos (o texto colidia com ele)
+    tx = min(max(float(p.get("texto_desde") or t0), t0), t1)
     # bolinha: acesa 0,6 s, apagada 0,4 s
-    t = t0
+    t = tx
     while t < t1 - 0.05:
         b = min(t + 0.6, t1)
         ev.append(_ev(t, b, 19, f"\\an5\\pos({x0 + 36 * k + r:.0f},{ty:.0f})\\c{_cor(VERMELHO)}\\bord0\\shad0\\p1",
                       _circulo(r, r, r)))
         t += 1.0
-    ev.append(_ev(t0, t1, 19, f"\\an4\\pos({x0 + 36 * k + 2 * r + 14 * k:.0f},{ty:.0f})\\fs{fs}\\c{_cor(BRANCO)}"
-                              f"\\bord{2 * k:.1f}\\3c{_cor(PRETO)}\\3a&H60&\\shad0\\fad(200,200)", "REC"))
+    if tx < t1 - 0.05:
+        ev.append(_ev(tx, t1, 19, f"\\an4\\pos({x0 + 36 * k + 2 * r + 14 * k:.0f},{ty:.0f})\\fs{fs}\\c{_cor(BRANCO)}"
+                                  f"\\bord{2 * k:.1f}\\3c{_cor(PRETO)}\\3a&H60&\\shad0\\fad(200,200)", "REC"))
     seg = 0
     while t0 + seg < t1 - 0.01:
-        a, b = t0 + seg, min(t0 + seg + 1, t1)
+        a, b = max(t0 + seg, tx), min(t0 + seg + 1, t1)
+        if b - a < 0.02:
+            seg += 1
+            continue
         hh, mm, ss = seg // 3600, seg // 60 % 60, seg % 60
         ev.append(_ev(a, b, 19, f"\\an6\\pos({x1 - 36 * k:.0f},{ty:.0f})\\fs{fs}\\c{_cor(BRANCO)}\\bord{2 * k:.1f}"
                                 f"\\3c{_cor(PRETO)}\\3a&H60&\\shad0", f"{hh:02d}:{mm:02d}:{ss:02d}"))

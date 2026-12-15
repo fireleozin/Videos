@@ -578,7 +578,7 @@ por vídeo/trecho/detector. As trilhas dele vêm com `fonte: "ia"`.
   canal borra placas e o histórico deste PC ainda não tem renders com placas.
 - Downloads (`GET /api/downloads`): `arquivos` = só os vídeos; `audios: [caminho]`; `sugestao_narracao:
   {video, narracao} | null` (pasta do Drive com 1 vídeo + 1 áudio); pasta só com áudio não dá erro (`audio: true`).
-- `GET /api/celular/dia?data=AAAA-MM-DD` → `{token, url, qr_svg, expira, expira_em, ip, porta, itens: [{titulo,
+- `POST /api/celular/dia` `{data?: "AAAA-MM-DD"}` → `{token, url, qr_svg, expira, expira_em, ip, porta, itens: [{titulo,
   descricao, hashtags, comentario, horario, video_url}]}` (um QR para os vídeos prontos do dia; 404 sem vídeo;
   manter/fechar pelas rotas de sempre com o mesmo token). A página do celular tem "Baixar" e "Copiar".
 - Sugestões (`plano.sugestoes`): `marcado_pelo_criador: {tempo, hora, tipo: "hilight"|"falado"}` (etiqueta "Você

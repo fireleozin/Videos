@@ -145,7 +145,9 @@ def _ler(conteudo: bytes) -> dict:
         raise ErroPacote("Esse arquivo não é um pacote do canal (.zip do Estúdio de Cortes).")
     with z:
         nomes = [i.filename for i in z.infolist() if not i.is_dir()]
-        estranhos = [n for n in nomes if n not in NOMES_OK and not _NOME_VISTA.match(n)]
+        pastas = [i.filename for i in z.infolist() if i.is_dir()]
+        estranhos = [n for n in nomes if n not in NOMES_OK and not _NOME_VISTA.match(n)] + \
+            [n for n in pastas if n not in ("logo/", "vistas/")]
         if estranhos:
             raise ErroPacote(f"O pacote tem arquivos que o app não aceita ({estranhos[0]}).")
         if "pacote.json" not in nomes:
@@ -334,20 +336,45 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
     # 1.4.1: logo PNG e vistas da GoPro (quadro de referência vai para dados/vistas_ref, no D:)
     logo_png = False
     if p.get("logo_png") and (trocar_logo or not (config.MARCA / "logo.png").exists()):
-        config.MARCA.mkdir(parents=True, exist_ok=True)
-        (config.MARCA / "logo.png").write_bytes(p["logo_png"])
-        logo_png = True
+        try:          # a mesma limpeza do envio pela tela: Pillow, sem borda transparente, no máximo 800 px
+            from .efeitos_prontos_api import _processar_logo
+            _processar_logo(p["logo_png"])
+            logo_png = True
+        except ValueError:
+            logo_png = False          # logo estranha (gigante, estragada): fica a deste PC
     n_vistas = _importar_vistas(cid, d.get("vistas"), p.get("quadros") or {})
     logo = False
     if p["logo"] and (trocar_logo or _avatar() is None):
         ext, b = p["logo"]
-        config.MARCA.mkdir(parents=True, exist_ok=True)
-        for velho in (config.MARCA / "avatar.png", config.MARCA / "avatar.jpg"):
-            velho.unlink(missing_ok=True)
-        (config.MARCA / f"avatar.{ext}").write_bytes(b)
-        logo = True
+        limpa = imagem_normalizada(b, "PNG" if ext == "png" else "JPEG")
+        if limpa is not None:
+            config.MARCA.mkdir(parents=True, exist_ok=True)
+            for velho in (config.MARCA / "avatar.png", config.MARCA / "avatar.jpg"):
+                velho.unlink(missing_ok=True)
+            (config.MARCA / f"avatar.{ext}").write_bytes(limpa)
+            logo = True
     return {"canal": cid, "criado": criado, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
             "regras": p["regras"] is not None, "logo_png": logo_png, "vistas": n_vistas}
+
+
+def imagem_normalizada(b: bytes, formato: str, maximo: int = 800) -> bytes | None:
+    """Imagem do pacote regravada pelo Pillow (só os pixels), com no máximo `maximo` px no lado maior. None se não
+    abrir, se o formato não bater ou se for gigante (bomba de pixels)."""
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = 40_000_000
+    try:
+        with Image.open(io.BytesIO(b)) as im:
+            if (im.format or "").upper() != formato:
+                return None
+            im.verify()
+        with Image.open(io.BytesIO(b)) as im:
+            img = im.convert("RGBA" if formato == "PNG" else "RGB")
+    except Exception:  # noqa: BLE001  (estragada, bomba de pixels, formato trocado)
+        return None
+    img.thumbnail((maximo, maximo), Image.LANCZOS)
+    out = io.BytesIO()
+    img.save(out, formato, **({"optimize": True} if formato == "PNG" else {"quality": 88}))
+    return out.getvalue()
 
 
 def _importar_vistas(cid: str, vistas, quadros: dict) -> int:
@@ -366,8 +393,11 @@ def _importar_vistas(cid: str, vistas, quadros: dict) -> int:
             continue
         if not (0 <= x < 1 and 0 <= y < 1 and 0.02 < w <= 1 and 0.05 < h <= 1):
             continue
+        limpa = imagem_normalizada(quadros[v["arquivo"]], "JPEG")
+        if limpa is None:
+            continue
         destino = pasta / f"{cid}_{Path(v['arquivo']).name}"
-        destino.write_bytes(quadros[v["arquivo"]])
+        destino.write_bytes(limpa)
         cam = str(v.get("camera") or "desconhecida")[:80]
         grupos.setdefault(cam, {})[v["nome"]] = {"caminho": str(destino), "tempo": 0.0, "x": x, "y": y, "w": w, "h": h}
     if grupos:

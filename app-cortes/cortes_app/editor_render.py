@@ -417,13 +417,30 @@ def filtro_borrar(t: dict, i) -> str:
         # tamanho reduzido sempre PAR (yuv420p) e nunca menor que 20x12: o gblur num quadro minúsculo (ex.: 13x5 de
         # uma placa pequena) estragava a cor e a placa saía como um bloco VERDE. Nesse caso o borrão compensa
         # (sigma 2,5): a placa pequena continua ilegível
-        pw, ph = max((w // 12) // 2 * 2, 2), max((h // 12) // 2 * 2, 2)
+        # crítico visual da 1.6: borda MACIA. A caixa cresce F para cada lado e o borrão vai sumindo nessa folga
+        # (alfa em rampa, feito na imagem reduzida: barato); o miolo (a placa, a tela) continua 100% coberto.
+        # Na borda do quadro não há rampa (nada pode escapar ali).
+        F = max(int(min(w, h) * 0.35), 6) // 2 * 2
+        x0, y0 = max(x - F, 0) // 2 * 2, max(y - F, 0) // 2 * 2
+        w2 = (min(x + w + F, W) - x0) // 2 * 2
+        h2 = (min(y + h + F, H) - y0) // 2 * 2
+        pw, ph = max((w2 // 12) // 2 * 2, 2), max((h2 // 12) // 2 * 2, 2)
         sigma = 1.2
         if pw < 20 or ph < 12:
-            pw, ph, sigma = min(w, 20) // 2 * 2, min(h, 12) // 2 * 2, 2.5
+            pw, ph, sigma = min(w2, 20) // 2 * 2, min(h2, 12) // 2 * 2, 2.5
         gb = f"gblur=sigma={sigma}," if pw >= 20 and ph >= 12 else ""
-        partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
-                      f"{gb}scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
+        sx, sy = pw / w2, ph / h2
+        lados = [("X", (x - x0) * sx), ("(W-1-X)", (x0 + w2 - x - w) * sx),
+                 ("Y", (y - y0) * sy), ("(H-1-Y)", (y0 + h2 - y - h) * sy)]
+        termos = [f"{v}/{f:.2f}" for v, f in lados if f >= 0.8]
+        macio = ""
+        if termos:
+            expr = termos[0]
+            for tt in termos[1:]:
+                expr = f"min({expr},{tt})"
+            macio = f"format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',"
+        partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
+                      f"{gb}{macio}scale={w2}:{h2}:flags=bicubic[{r}c];[{r}a][{r}c]overlay={x0}:{y0}"
                       f"{':eof_action=pass' if corte else ''}{en}")
     return "".join(partes)
 

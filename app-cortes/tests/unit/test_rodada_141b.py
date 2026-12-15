@@ -79,8 +79,8 @@ def test_placa_borrada_antes_e_depois_da_deteccao():
     tr = placas.trilhas(dets, 0.5)
     assert len(tr) == 1 and tr[0]["inicio"] <= 10.0 - 1.5 and tr[0]["fim"] >= 10.5 + 1.5
     # detector melhor: só as pontas de cada placa crescem (as caixas do meio continuam coladas)
-    seq = [{"inicio": 5.0, "fim": 6.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03},
-           {"inicio": 5.9, "fim": 7.0, "x": 0.41, "y": 0.6, "w": 0.1, "h": 0.03}]
+    seq = [{"inicio": 5.0, "fim": 6.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "n": 4},
+           {"inicio": 5.9, "fim": 7.0, "x": 0.41, "y": 0.6, "w": 0.1, "h": 0.03, "n": 4}]
     est = placas.estender_pontas(seq)
     assert est[0]["inicio"] == pytest.approx(5.0 - placas.ANTES_DEPOIS) and est[0]["fim"] == 6.0
     assert est[1]["inicio"] == 5.9 and est[1]["fim"] == pytest.approx(7.0 + placas.ANTES_DEPOIS)
@@ -183,7 +183,11 @@ def test_meta_do_dia_vale_a_mais_recente():
 def test_pacote_leva_logo_png_e_palavroes(app_isolado):
     from cortes_app import pacote_canal as pc
     config.MARCA.mkdir(parents=True, exist_ok=True)
-    (config.MARCA / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 64)
+    import io
+    from PIL import Image
+    png = io.BytesIO()
+    Image.new("RGBA", (300, 120), (255, 0, 0, 255)).save(png, "PNG")
+    (config.MARCA / "logo.png").write_bytes(png.getvalue())
     cfg = config.carregar()
     cfg["censura"] = {**config.PADRAO["censura"], "carai": "c*rai"}
     config.salvar(cfg)
@@ -290,3 +294,45 @@ def test_nenhum_temporario_fora_da_pasta_do_app():
     bat = (raiz.parent / "iniciar.bat").read_text(encoding="utf-8", errors="replace")
     for var in ("TEMP", "TMP", "HF_HOME", "XDG_CACHE_HOME", "TORCH_HOME", "NUMBA_CACHE_DIR"):
         assert f'set "{var}=%RAIZ%' in bat, var
+
+
+def test_lote_antigo_nunca_ganha_giria_por_cima(app_isolado, monkeypatch, tmp_path):
+    """Crítico (rodada 2, P1): lote de antes de 14/12 (videos sem transcricao_chave) analisado de novo ("Analisar de
+    novo", "Refazer com outro pedido") usa a transcrição antiga do cache, nunca o Whisper de novo."""
+    from cortes_app import pipeline, transcrever
+    arq = tmp_path / "GH010580.MP4"
+    arq.write_bytes(b"x" * 10)
+    chamadas = []
+    monkeypatch.setattr(transcrever, "_transcrever_agora",
+                        lambda *a, **k: chamadas.append(1) or {"duracao": 1, "segmentos": [], "palavras": []})
+    for versao in ("coloquial3", "coloquial2", ""):
+        config.CACHE.mkdir(parents=True, exist_ok=True)
+        (config.CACHE / f"{transcrever._chave_cache(str(arq), 'large-v3-turbo', versao)}.json").write_text(
+            json.dumps({"duracao": 1, "segmentos": [], "palavras": [[0, 1, "ANTIGA", 1]]}), encoding="utf-8")
+        cfg = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}, "videos": [{"id": "V1", "caminho": str(arq)}]})
+        assert cfg["_lote_existente"]
+        tr = transcrever.transcrever(str(arq), dict(cfg, _transcricao_nova=True))
+        assert tr["palavras"][0][2] == "ANTIGA" and not chamadas
+        for f in config.CACHE.glob("*.json"):
+            f.unlink()
+    # 1ª análise (lote.json ainda sem videos): aí sim, a gíria
+    assert not pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}, "videos": []})["_lote_existente"]
+
+
+def test_logo_do_pacote_reduzida(app_isolado):
+    import io
+    import zipfile
+    from PIL import Image
+    from cortes_app import pacote_canal as pc
+    b = io.BytesIO()
+    Image.new("RGBA", (3000, 1500), (255, 0, 0, 255)).save(b, "PNG")
+    dados = {"formato": pc.FORMATO, "versao": 1, "canal": {"id": "x", "nome": "X"}}
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w") as zz:
+        zz.writestr("pacote.json", json.dumps(dados))
+        zz.writestr("logo/logo.png", b.getvalue())
+        zz.writestr("logo/avatar.png", b.getvalue())
+    r = pc.importar(z.getvalue(), trocar_logo=True)
+    assert r["logo_png"] and r["logo"]
+    assert max(Image.open(config.MARCA / "logo.png").size) <= 800
+    assert max(Image.open(config.MARCA / "avatar.png").size) <= 800
