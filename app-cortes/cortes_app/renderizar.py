@@ -49,6 +49,7 @@ LARG_MIN_RECORTE = 900
 RESPIRO_MIN, RESPIRO_MAX = 0.35, 1.2
 PAUSA_DB = 3.0            # pausa = até 3 dB acima do fundo (p10 do volume ao redor)
 VOLTA_DB = 6.0            # som que volta acima de fundo + 6 dB logo depois = ainda tem fala/risada
+RESPIRO_ALVO = 0.5        # respiro mínimo depois da última palavra (com a imagem parada se a fala seguinte vier colada)
 FADE_FINAL = 0.2          # fade do áudio no fim do vídeo (depois da limpeza de voz e da música)
 # planos (trocas de câmera dentro do trecho): trocas a menos de 0,6 s viram uma só; plano com menos de 1,5 s fica
 # com o vizinho (a tela não "pisca"); layout, recorte e altura da legenda são decididos UMA vez por plano
@@ -1665,39 +1666,60 @@ def _medir_loudness(arquivo: str, limite: float | None = None) -> tuple:
         return None, None
 
 
+def _passada_audio(arquivo: Path, filtro: str, limite: float | None, sufixo: str) -> tuple:
+    """Refaz só o áudio do vídeo pronto (o vídeo é copiado) com `filtro`. Devolve (arquivo_novo, lufs, pico)."""
+    novo = arquivo.with_name(arquivo.stem + sufixo + arquivo.suffix)
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(arquivo), "-map", "0:v", "-map", "0:a",
+                 "-c:v", "copy", "-af", filtro, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
+                 "-movflags", "+faststart", str(novo)], timeout=limite or 600)
+    i2, tp2 = _medir_loudness(str(novo), limite)
+    return novo, i2, tp2
+
+
 def _ajustar_loudness(arquivo: Path, pasta: Path, fade_fim: float | None, dur: float | None = None) -> dict:
-    """Confere o volume do vídeo pronto (-14 LUFS ±0,4 e pico real até -1,5 dBTP). Fora disso, uma passada só no
-    áudio (o vídeo é copiado): loudnorm em duas etapas, modo linear (ganho puro: as fades e a mistura ficam como
-    estão). Devolve {"lufs", "pico", "corrigido"}."""
+    """Confere o volume do vídeo pronto (-14 LUFS ±0,4 e pico real até -1,5 dBTP) e corrige só o áudio (o vídeo é
+    copiado): 1) fora da faixa de volume ou de pico, loudnorm em duas etapas, modo linear (ganho puro: as fades e a
+    mistura ficam como estão); 2) se o pico real ainda passar de -1,5 dBTP (o AAC cria picos entre as amostras),
+    um limitador a 192 kHz (aproxima o pico real) em -1,9 dBFS. Devolve {"lufs", "pico", "corrigido"}."""
     limite = 120.0 + 2.0 * max(float(dur or 0.0), 0.0) if dur else None   # edição de 15 min: ~32 min, não 10
     i, tp = _medir_loudness(str(arquivo), limite)
     res = {"lufs": i, "pico": tp, "corrigido": False}
     if i is None or i < -50:             # sem áudio de verdade (vídeo mudo): nada a fazer
         return res
-    if abs(i - LUFS_ALVO) <= LUFS_TOL and (tp is None or tp <= PICO_MAX):
-        return res
+    fade = ""
+    if fade_fim:
+        fd = min(FADE_FINAL, max(fade_fim / 4, 0.05))
+        fade = f",afade=t=out:st={max(fade_fim - fd, 0):.3f}:d={fd:.3f}"
     try:
-        r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", str(arquivo), "-vn", "-af",
-                         f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:print_format=json", "-f", "null", "-"], timeout=limite or 600)
-        txt = r.stderr.decode("utf-8", "replace")
-        m = json.loads(txt[txt.rindex("{"):txt.rindex("}") + 1])
-        medidos = (f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
-                   f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
-        filtro = f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:{medidos}:linear=true,aresample=48000"
-        if fade_fim:
-            fd = min(FADE_FINAL, max(fade_fim / 4, 0.05))
-            filtro += f",afade=t=out:st={max(fade_fim - fd, 0):.3f}:d={fd:.3f}"
-        novo = arquivo.with_name(arquivo.stem + "_lufs" + arquivo.suffix)
-        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(arquivo), "-map", "0:v", "-map", "0:a",
-                     "-c:v", "copy", "-af", filtro, "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
-                     "-movflags", "+faststart", str(novo)], timeout=limite or 600)
-        i2, tp2 = _medir_loudness(str(novo), limite)
-        if i2 is not None and abs(i2 - LUFS_ALVO) < abs(i - LUFS_ALVO) + 0.05:
-            arquivo.unlink(missing_ok=True)
-            novo.replace(arquivo)
-            res.update(lufs=i2, pico=tp2, corrigido=True)
-        else:
-            novo.unlink(missing_ok=True)
+        if abs(i - LUFS_ALVO) > LUFS_TOL or (tp is not None and tp > PICO_MAX):
+            r = midia.rodar([midia.FFMPEG, "-hide_banner", "-nostats", "-i", str(arquivo), "-vn", "-af",
+                             f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:print_format=json", "-f", "null", "-"],
+                            timeout=limite or 600)
+            txt = r.stderr.decode("utf-8", "replace")
+            m = json.loads(txt[txt.rindex("{"):txt.rindex("}") + 1])
+            medidos = (f"measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
+                       f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
+            novo, i2, tp2 = _passada_audio(arquivo, f"loudnorm=I={LUFS_ALVO}:TP=-2.0:LRA=11:{medidos}:linear=true,"
+                                                    f"aresample=48000{fade}", limite, "_lufs")
+            volume_ok = i2 is not None and abs(i2 - LUFS_ALVO) <= max(abs(i - LUFS_ALVO), LUFS_TOL) + 0.05
+            pico_ok = tp2 is not None and (tp is None or tp2 <= tp + 0.05 or tp2 <= PICO_MAX)
+            if volume_ok and pico_ok:
+                arquivo.unlink(missing_ok=True)
+                novo.replace(arquivo)
+                i, tp = i2, tp2
+                res.update(lufs=i2, pico=tp2, corrigido=True)
+            else:
+                novo.unlink(missing_ok=True)
+        if tp is not None and tp > PICO_MAX - 0.2:    # (margem: medir de novo depois do AAC varia ~0,1 dB)
+            lim = 10 ** ((PICO_MAX - 0.7) / 20)        # -2,2 dBFS: o AAC ainda cria ~0,5 dB entre as amostras
+            novo, i3, tp3 = _passada_audio(arquivo, f"aresample=192000,alimiter=limit={lim:.4f}:attack=1:release=60:"
+                                                    f"level=disabled,aresample=48000{fade}", limite, "_pico")
+            if tp3 is not None and tp3 < tp and i3 is not None and abs(i3 - LUFS_ALVO) <= LUFS_TOL + 0.1:
+                arquivo.unlink(missing_ok=True)
+                novo.replace(arquivo)
+                res.update(lufs=i3, pico=tp3, corrigido=True)
+            else:
+                novo.unlink(missing_ok=True)
     except Exception as e:  # noqa: BLE001  (a correção é um extra: o vídeo já está pronto)
         _aviso(f"Correção de volume não aplicada: {str(e)[-160:]}")
     return res
@@ -2026,6 +2048,16 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 d = b - a
             else:
                 fim_respiro = None
+        # a próxima fala vem colada (o fim fica a menos de 0,35 s da última palavra): em vez de acabar "do nada",
+        # a última imagem fica parada mais um pouco, em silêncio, até ~0,5 s depois da palavra (a próxima fala
+        # nunca entra: o som do trecho acaba antes dela)
+        respiro_extra = 0.0
+        if i == len(trechos) - 1 and palavras_vid:
+            ws_fim = [w for w in palavras_vid if a <= float(w[0]) < b]
+            if ws_fim:
+                folga_fim = b - pausas._fim_real(ws_fim[-1])
+                if -0.05 <= folga_fim < RESPIRO_MIN:
+                    respiro_extra = round(RESPIRO_ALVO - max(folga_fim, 0.0), 3)
 
         # 1) enquadramento
         modo_pedido = corte.get("modo") or "auto"
@@ -2063,6 +2095,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 b = float(t["fim"])
                 d = b - a
                 fim_respiro = None              # o fim deste plano é uma troca de câmera, não o fim do corte
+                respiro_extra = 0.0
                 amostras, modo = t["_amostras"], t["_modo"]
             elif modo == "auto" or (modo in ("rosto", "duplo") and not amostras):
                 modo, amostras = _modo_do_plano(inf, amostras, modo)
@@ -2201,7 +2234,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
                              "oi": t.get("_oi"),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
-                             "congela_fim": t.get("_congela"), "herda": bool(t.get("_herda")),
+                             "congela_fim": t.get("_congela") or (respiro_extra or None),
+                             "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None})
         inicios.append(round(offset, 2))
 
@@ -2294,6 +2328,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if t.get("_congela"):            # imagem congelada no fim (meme): o tempo dela entra no vídeo
             meme_congela_t = round(offset + d_final, 3)
             d_final += float(t["_congela"])
+        elif respiro_extra:              # respiro final com a imagem parada (próxima fala colada)
+            d_final += respiro_extra
         offset += d_final
 
     if not info_trechos:

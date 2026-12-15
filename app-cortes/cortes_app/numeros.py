@@ -193,7 +193,12 @@ _SUBST_VALOR = {"conta", "corrida", "multa", "viagem", "gasto", "salario", "alug
                 "fatura", "faturamento", "lucro", "gorjeta", "preco", "valor", "divida", "meta", "total", "pix",
                 "transferencia", "deposito", "saque", "conserto", "pneu", "oleo", "revisao", "semana", "mes", "dia"}
 _CONTEXTO_ANO = {"carro", "modelo", "ano", "moto", "placa", "ipva", "licenciamento", "fabricacao", "versao", "safra",
-                 "nasci", "nasceu", "formei", "casei", "comecei", "comprei"}
+                 "nasci", "nasceu", "formei", "casei"}
+# palavra de valor por perto: vence o ano ("a meta de dois mil e quinhentos", "fechei o mês com dois mil e cinquenta",
+# "comprei um celular de dois mil", "no total deu…")
+_VALOR_PERTO = {"meta", "fechei", "fechamos", "fechou", "comprei", "comprou", "paguei", "pagou", "faturei", "faturamos",
+                "ganhei", "ganhamos", "gastei", "deu", "custou", "custa", "total", "resultado", "conta", "preco", "valor",
+                "lucro", "salario", "aluguel", "multa", "parcela"}
 
 
 def _eh_ano(toks: list, i0: int, valor: float, i1: int | None = None) -> bool:
@@ -210,6 +215,9 @@ def _eh_ano(toks: list, i0: int, valor: float, i1: int | None = None) -> bool:
     depois = toks[i1 + 1] if i1 is not None and i1 + 1 < len(toks) else ""
     if MOEDA.match(depois) or antes in VERBO_VALOR:
         return False
+    if antes not in ("em", "no", "desde", "ate") and set(toks[max(0, i0 - 6):i0]) & _VALOR_PERTO \
+            and not (set(toks[max(0, i0 - 3):i0]) & {"carro", "modelo", "moto", "placa", "ipva", "licenciamento"}):
+        return False                   # valor por perto ("meta de", "fechei … com", "comprei … de"): é dinheiro
     if depois in ("ano", "anos") or toks[max(0, i0 - 2):i0] == ["ano", "de"]:
         return True
     if set(toks[max(0, i0 - 5):i0]) & _CONTEXTO_ANO:

@@ -793,16 +793,21 @@ def _par(c: dict, cortes: list):
     return next((x for x in cortes if x is not c and (x.get("parte") or {}).get("grupo") == g), None) if g else None
 
 
+AVISO_REBAIXADO_NA_FILA = "Ficou na fila por falta de outro corte; confira o final:"
+
+
 def separar_reservas(cortes: list, cfg: dict) -> list:
     """Os n melhores (garantindo os longos) ficam para postar; o resto vira reserva (fora, sem horário). Um par
     "Parte 1/2" nunca é separado: as duas partes vão juntas para postar ou juntas para a reserva."""
     n, n_longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
     ativos = [c for c in cortes if c.get("aprovado", True)]
-    longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")], key=lambda c: -c.get("forca", 0))
-    escolhidos = longos[:n_longos]
-    # rebaixado (o acabamento não fechou bem sem ficar curto) só entra se faltar corte
+    # rebaixado (o acabamento não fechou bem sem ficar curto) só entra se faltar corte (longo também)
     def rebaixado(c):
-        return bool(c.get("rebaixado")) or any(str(a).startswith("Rebaixado para a reserva") for a in c.get("avisos") or [])
+        return bool(c.get("rebaixado")) or any(str(a).startswith(("Rebaixado para a reserva", AVISO_REBAIXADO_NA_FILA))
+                                               for a in c.get("avisos") or [])
+    longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")],
+                    key=lambda c: (rebaixado(c), -c.get("forca", 0)))
+    escolhidos = longos[:n_longos]
     resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: (rebaixado(c), -c.get("forca", 0)))
     for c in resto:
         if len(escolhidos) >= n:
@@ -821,6 +826,14 @@ def separar_reservas(cortes: list, cfg: dict) -> list:
             if fracos and len(escolhidos) >= n:
                 escolhidos.remove(min(fracos, key=lambda x: x.get("forca", 0)))
             escolhidos.append(par)
+    for c in cortes:                    # rebaixado que ficou na fila por falta de outro: o aviso diz a verdade
+        avisos = c.get("avisos") or []
+        if c in escolhidos and rebaixado(c):
+            c["avisos"] = [AVISO_REBAIXADO_NA_FILA + " " + a.split(":", 1)[1].strip() if a.startswith(
+                "Rebaixado para a reserva") and ":" in a else a for a in avisos]
+        elif c not in escolhidos and any(a.startswith(AVISO_REBAIXADO_NA_FILA) for a in avisos):
+            c["avisos"] = ["Rebaixado para a reserva: " + a[len(AVISO_REBAIXADO_NA_FILA):].strip()
+                           if a.startswith(AVISO_REBAIXADO_NA_FILA) else a for a in avisos]
     for c in cortes:
         reserva = c not in escolhidos and c.get("aprovado", True)
         c["reserva"] = reserva

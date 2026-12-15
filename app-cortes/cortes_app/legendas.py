@@ -1043,8 +1043,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
         for p in pops:
             try:
-                ev += _popup(p, W, H, tam_pop, ocupado, estilo_pop)
-                usados.append((p["t"], p["texto"]))
+                desenho = _popup(p, W, H, tam_pop, ocupado, estilo_pop)
+                if desenho:                   # sem lugar livre (rosto, selo, gancho): o pop-up não entra
+                    ev += desenho
+                    usados.append((p["t"], p["texto"]))
             except Exception:         # enfeite nunca derruba o vídeo
                 continue
 
@@ -2404,16 +2406,19 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
         return False
 
     # nada abaixo de ~80% na vertical: ali ficam a descrição e os botões do TikTok/Reels
-    if vertical:   # sempre acima da cabeça (no peito parece "edição automática")
-        cand = [(W / 2, H * y) for y in (0.30, 0.25, 0.21)]
+    if vertical:   # acima da cabeça (no peito parece "edição automática"); centro primeiro, depois os lados
+        topo = 230 + bh / 2 + 6                 # nunca na faixa das abas do app
+        ys = [y for y in (0.30, 0.25, 0.21, 0.17) if H * y >= topo] or [topo / H]
+        xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]
+        cand = [(W * x, H * y) for y in ys for x in xs]
     else:
         cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
     livre = [c for c in cand if not conflito(*c)]
-    if livre:
-        cx, cy = livre[0]
-    else:   # nada livre: o mais longe possível dos olhos (sem cobrir gancho, legenda nem comentário, se der)
-        cx, cy = max([c for c in cand if not bate_ocupado(*c)] or cand, key=lambda c: min([abs(c[1] / H - (r[1] - 0.2 * r[2])) + abs(c[0] / W - r[0])
-                                              for r in rostos] or [1]))
+    if not livre:
+        # nada livre: sem pop-up. Ele nunca cobre o rosto (testa/óculos) nem outro elemento (selo, gancho, legenda,
+        # comentário); o valor continua na legenda
+        return []
+    cx, cy = livre[0]
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
     return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam, t, t1, excl)
 
