@@ -376,16 +376,20 @@ def criar_perfil(nome: str, arquivo_tmp: Path, consentimento: bool, inicio: floa
         destino.mkdir(parents=True, exist_ok=True)
         ref = destino / "referencia.wav"
         ini = max(0.0, min(float(inicio or 0.0), max(0.0, dur_total - REF_MIN)))
-        filtro = ("highpass=f=70,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15,"
-                  "areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.25,areverse,"
-                  "loudnorm=I=-18:TP=-2:LRA=11")
+        # duas passadas: silenceremove + loudnorm no mesmo filtro trava o FFmpeg 6.1 em áudio sem silêncio no fim
+        limpo = destino / "limpo.wav"
         try:
-            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{ini:.2f}", "-t", f"{REF_MAX:.2f}",
-                         "-i", str(arquivo_tmp), "-vn", "-ac", "1", "-af", filtro, "-ar", "24000", str(ref)],
+            midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-ss", f"{ini:.2f}", "-t", f"{REF_MAX:.2f}",
+                         "-i", str(arquivo_tmp), "-vn", "-ac", "1", "-af",
+                         "highpass=f=70,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.15:"
+                         "stop_periods=-1:stop_duration=0.7:stop_threshold=-45dB", "-ar", "24000", str(limpo)],
                         timeout=180)
+            midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(limpo), "-af",
+                         "loudnorm=I=-18:TP=-2:LRA=11", "-ar", "24000", str(ref)], timeout=180)
         except RuntimeError:
             shutil.rmtree(destino, ignore_errors=True)
             raise ErroVoz("Não consegui converter a gravação. Confira se o arquivo tem som.") from None
+        limpo.unlink(missing_ok=True)
         dur = duracao(ref)
         if dur < REF_MIN:
             shutil.rmtree(destino, ignore_errors=True)
@@ -771,7 +775,7 @@ def _gerar_uma(t: dict) -> None:
             filtros.append(f"atempo={t['velocidade']:.3f}")
         filtros.append("loudnorm=I=-16:TP=-1.5:LRA=11")
         cod = ["-c:a", "aac", "-b:a", "192k"] if t["formato"] == "m4a" else ["-c:a", "pcm_s16le"]
-        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(bruto), "-af", ",".join(filtros), "-ar", "48000",
+        midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(bruto), "-af", ",".join(filtros), "-ar", "48000",
                      "-ac", "1", *cod, str(final)], timeout=600)
         dur = duracao(final)
         _anotar({"acao": "gerado", "perfil": p["id"], "nome": p["nome"], "provedor": t["provedor"],
@@ -854,12 +858,12 @@ def _juntar(pedacos: list[Path], destino: Path) -> Path:
         return pedacos[0]
     lista = destino.with_suffix(".txt")
     silencio = destino.with_name("respiro.wav")
-    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.25",
+    midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.25",
                  str(silencio)], timeout=60)
     normais = []
     for i, p in enumerate(pedacos):
         n = destino.with_name(f"n_{i:03d}.wav")
-        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", str(p), "-ar", "24000", "-ac", "1", str(n)], timeout=120)
+        midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(p), "-ar", "24000", "-ac", "1", str(n)], timeout=120)
         normais.append(n)
     linhas = []
     for i, n in enumerate(normais):
@@ -867,7 +871,7 @@ def _juntar(pedacos: list[Path], destino: Path) -> Path:
             linhas.append(f"file '{silencio.as_posix()}'")
         linhas.append(f"file '{n.as_posix()}'")
     lista.write_text("\n".join(linhas), encoding="utf-8")
-    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lista), "-c", "copy",
+    midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-f", "concat", "-safe", "0", "-i", str(lista), "-c", "copy",
                  str(destino)], timeout=300)
     return destino
 

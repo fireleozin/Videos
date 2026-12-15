@@ -330,6 +330,18 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
         </div>
       </div>
 
+      {/* efeitos que ficaram fora dos trechos (o trecho foi encurtado ou trocado): não entram no vídeo */}
+      {(() => {
+        const fora = (c.edicoes ?? []).filter((e) => !faixas.some((f) => f.id === e.id))
+        if (!fora.length) return null
+        return (
+          <p className="flex flex-wrap items-center gap-x-2 text-[12px] text-texto2">
+            {fora.length === 1 ? '1 efeito ficou fora dos trechos' : `${fora.length} efeitos ficaram fora dos trechos`} e não entra{fora.length === 1 ? '' : 'm'} no vídeo.
+            <button type="button" className="font-medium text-texto underline-offset-2 hover:underline"
+              onClick={() => mudar((x) => { x.edicoes = (x.edicoes ?? []).filter((e) => !fora.some((f) => f.id === e.id)) })}>Apagar</button>
+          </p>
+        )
+      })()}
       {/* o efeito escolhido */}
       {selecionada ? (
         <div ref={refSel} className="animate-entra scroll-mb-16 rounded-xl border border-linha bg-painel2/40 p-3">

@@ -60,7 +60,7 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
               onClick={async () => (await copiar(c.legenda_completa)) ? toast.ok('Legenda copiada.') : toast.erro('Não consegui copiar.')}><Copy className="h-4 w-4" /></button>
             {c.url ? <button className={acao} title="Mostrar no Explorador (o vídeo já vem selecionado)" aria-label="Mostrar no Explorador"
               onClick={async () => { try { await api.abrirPasta('arquivo', c.lote, caminhoNoLote(c.url)); toast.info('O Explorador abriu com o vídeo selecionado.') } catch (e) { toast.erro(e) } }}><FolderOpen className="h-4 w-4" /></button> : null}
-            {c.url ? <BotaoCelular compacto lote={c.lote} item={c.item_id} titulo={c.titulo} className={acao} /> : null}
+            <BotaoCelular compacto lote={c.lote} item={c.item_id} titulo={c.titulo} className={acao} />
             <Link className={acao} title="Abrir o lote" aria-label="Abrir o lote" to={`/lotes/${encodeURIComponent(c.lote)}`}><ExternalLink className="h-4 w-4" /></Link>
           </div>
         </div>
@@ -163,7 +163,7 @@ export default function MeusCortes() {
             <div className="mt-4 flex flex-wrap gap-2">
               <BotaoCopiar texto={tocando.titulo} rotulo="Título" />
               <BotaoCopiar texto={tocando.legenda_completa} rotulo="Legenda completa" variante="suave" />
-              {tocando.url && <BotaoCelular lote={tocando.lote} item={tocando.item_id} titulo={tocando.titulo} />}
+              <BotaoCelular lote={tocando.lote} item={tocando.item_id} titulo={tocando.titulo} />
               <Link to={`/lotes/${encodeURIComponent(tocando.lote)}`} className="ml-auto self-center text-[13px] text-primario-claro hover:underline">Abrir o lote</Link>
             </div>
             <div className="mt-3 space-y-2.5">

@@ -2457,7 +2457,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "herda": bool(t.get("_herda")),
                              "punch": amp_punch if usar_punch else None,
                              # editor 1.6: áreas borradas (na origem) e recorte da vista da GoPro
-                             **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato)})
+                             **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato,
+                                                           modo == "cinema" or any(p[2] for p in pedacos))})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final

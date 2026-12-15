@@ -93,7 +93,7 @@ export function PainelNarracao({ loteId, aoMudarPlano }: { loteId: string; aoMud
         <span className="flex items-center gap-2">
           {ocupado && <Loader2 className="h-4 w-4 animate-spin text-texto3" aria-label="Refazendo o plano" />}
           <label className="sr-only" htmlFor="tipo-video">Tipo do vídeo</label>
-          <Selecao id="tipo-video" className="w-[300px]" value={tipo} disabled={ocupado} onChange={(ev) => void mexer({ tipo: ev.target.value as TipoVideo })}>
+          <Selecao id="tipo-video" className="w-[380px] max-w-full" value={tipo} disabled={ocupado} onChange={(ev) => void mexer({ tipo: ev.target.value as TipoVideo })}>
             {tiposPossiveis.map((t) => <option key={t} value={t}>{NOMES_TIPO[t]}{sug?.tipo === t ? ' (sugerido)' : ''}</option>)}
           </Selecao>
         </span>

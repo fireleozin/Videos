@@ -344,5 +344,130 @@ Lógica em `cortes_app/efeitos_prontos.py` (biblioteca e packs), `seguranca_midi
   canto de cima (60 px das laterais, topo em y 240; 16:9: 50 px), entra 0,2 s depois que o gancho sai; com a moldura
   REC, desce 80 px.
 
+## Rotas da 1.4.1 (uso do dia a dia) — `cortes_app/dia_a_dia_api.py`
+- **G6 diagnóstico:** `GET /api/diagnostico` → `{texto, gerado_em}` (versão, sistema, placa/encoder, disco do app, lotes
+  recentes, últimos erros de `eventos.jsonl` e `app.log`). `POST /api/diagnostico/relato {descricao}` → `{nome, texto,
+  pasta}` (grava `dados/relatos/relato_AAAAMMDD_HHMMSS.txt`, guarda os 30 últimos). Tudo passa por
+  `diagnostico.redigir()`: sem chaves (sk-ant, github_pat, tokens, `?key=`), e-mails, telefones/CPF, nome do usuário do
+  Windows, nome/@ do canal, nomes liberados e caminhos com a pasta do usuário (`C:\Users\[usuario]`).
+- **G3 exportar:** `POST /api/exportar {itens: [{lote, item}], destino, com_legenda?}` → estado da cópia (400 sem itens,
+  caminho relativo, destino dentro de `dados/lotes`, falta de espaço, ou C: com o app no D:). `GET /api/exportar/{id}` →
+  `{id, estado: "copiando"|"pronto"|"erro"|"cancelado", destino, total, feitos, pulados, bytes_total, bytes_feitos,
+  progresso, atual, erro, eta_s}`; `DELETE` cancela; `POST /api/exportar/{id}/abrir` abre a pasta de destino. Nome do
+  arquivo: `AAAA-MM-DD 18h00 - título.mp4` + `.txt` com título/descrição/hashtags. Mesmo nome e tamanho = pulado.
+  `POST /api/escolher_pasta?para=exportar` abre a janela de pastas só para escolher (sem contar vídeos).
+- **G7 previsão aprendida:** `pipeline.status()` grava em `dados/tempos.jsonl` o tempo de cada etapa e os minutos de
+  vídeo (o `status.json` ganhou `desde`, início da etapa atual). `status_real().eta_s` = mediana das últimas 8 vezes da
+  etapa (s por minuto de vídeo) − o que já passou + as etapas seguintes da fase (misturado com o ritmo depois de 60%).
+  `GET /api/previsao?minutos=&modo=` → `{etapas: [{etapa, segundos, n}], analise_s, render_s, aprendido, execucoes}`.
+- **H1 comentário para fixar:** `GET /api/cortes` e `GET /api/lotes/{id}` (prontos) trazem `comentario_fixar` (o editado
+  ou o sugerido sem IA por moldes: pergunta do resultado, Parte 1/2, finanças, dinheiro, risada, história) e
+  `comentario_editado`. `PUT /api/cortes/{lote}/{item}/comentario {texto}` ("" volta para a sugestão).
+- **H2 resultado do post:** `PUT /api/cortes/{lote}/{item}/resultado {views, curtidas?, comentarios?,
+  compartilhamentos?, rede?}` → `{resultado_post}` (no item do plano; com `rede`, guarda por rede em `resultados_rede` e
+  soma). `GET /api/resultados/pendentes` → posts com 2 a 21 dias sem resultado (`[{lote, item_id, titulo,
+  miniatura_url, postado_ha_dias}]`; hora do post pelo registro de decisões ou pelo dia+horário).
+  `GET /api/cortes` traz `resultado_post` e `canal`.
+- **H3 vídeo para o celular (QR):** `POST /api/celular {lote, item}` → `{token, url, qr_svg, expira_em, ip, porta}` (409 se o
+  PC não tem IP de rede local). O app principal continua em 127.0.0.1; o link é servido por um servidor à parte
+  (`cortes_app/celular.py`, porta 8767 ou a seguinte livre) ligado ao IP da rede de casa, que só responde
+  `GET /v/{token}` (página com o vídeo e "Baixar") e `/v/{token}/arquivo` (com Range), só para IPs privados, e para
+  sozinho quando não há link ativo. `POST /api/celular/{token}/manter` (a janela manda a cada 15 s; sem sinal por 45 s
+  ou depois de 15 min, expira: 410) e `DELETE /api/celular/{token}` (fechou a janela). QR em SVG pelo `segno` (grátis).
+- **H4 marcas na gravação:** `lote.json` › `videos[i].hilights: [s]` (HiLight da GoPro: `moov/udta/HMMT` da HERO5/6 e
+  `moov/udta/GPMF` › `HLMT`/`MANL` da HERO7/8+, lidos dos capítulos originais e somados à duração dos anteriores ao
+  juntar). `GET /api/lotes/{id}` traz `videos[i].hilights` e `gravado_em`. Na escolha sem IA, `marcas.bonus()` soma +5
+  (HiLight de a−2 a b+8 s) e +4 ("marca essa/esse/isso/aí/aqui" falado, ±5 s), no máximo +7, com a etiqueta
+  "Marcado na GoPro (HiLight)".
+- **H6 pacote do canal:** `GET /api/canais/{canal}/pacote` → .zip (`pacote.json` + `regras.md` + `logo/avatar.*`) com
+  canal (nome, hashtags, nomes liberados, série com `dias` e `acumulado`), hotwords/tema/jeito de falar, estilo dos vídeos
+  e referências (o guia, sem os vídeos); nunca chaves, senhas, cookies ou caminhos. `POST /api/canais/pacote/conferir`
+  (multipart `arquivo`) → `{canal, nome, existe, regras, referencias, estilo, logo, dias_serie, dias_novos,
+  dias_diferentes}`; `POST /api/canais/pacote/importar` (multipart `arquivo`, `trocar_logo`) → `{canal, criado,
+  referencias, dias_atualizados, logo, regras}`. Série: dias juntados (no conflito vale o do pacote) e o acumulado
+  corrigido só pela diferença (P13). Zip com outro nome de arquivo, mais de 25 MB ou de versão mais nova: 400.
+- **P1/H7 estoque:** `GET /api/agenda/estoque?hoje=&agora=` → `{sobras, conflitos: [{dia, horario, itens}], mudancas:
+  [{lote, item_id, titulo, motivo: "sobra"|"conflito", de, para: {dia, horario}}], sem_vaga}` (não grava). `POST
+  /api/agenda/estoque {mudancas}` → `{movidos}`: grava `postar_em` e `horario` no ITEM do plano. `GET /api/cortes` usa
+  `item.postar_em` antes do `postar_em` do lote no campo `dia`.
+- **P2 valores:** `GET /api/lotes/{id}/valores/{item}` → `{itens: [{video, tempo, t_no_corte, ouvido, texto, frase,
+  acao}], sem_transcricao}` (só transcrição já em cache). A tela grava `Corte.dinheiro_ajustes: [{video, tempo, acao:
+  "tirar"|"corrigir", texto?, ouvido?}]` com o plano; o render (`valores.aplicar_render`) tira/troca o pop-up de R$ que
+  cai a menos de 1,2 s do tempo convertido.
+- **P3:** `GET /api/canais/{canal}/valor_ouvido?data=` → `{ouvido: {valor, texto, lote, data, frase}|null}` (valor dito perto
+  de "fechamento/resultado/fechei/deu", o mais tarde do dia).
+- **P4:** léxico `financas` (investi, CDB, Tesouro, caixinha, rendeu, reserva, poupança, aplicação) em todo canal e
+  `estagio` (Mercedes, estágio) no tema motorista.
+- **P6/P7:** `Corte.pergunta_resultado` editável na revisão; `videos[i].gravado_em` para agrupar por câmera e hora.
+- **P11 disco:** `GET /api/disco` → `{livre_gb, gb_por_dia, dias_medidos, dias_restantes, copias: [{lote, nome, gb,
+  tem_cartao}], copias_gb}` (média por dia de gravação das últimas 3 semanas, folga de 20 GB). `POST
+  /api/disco/apagar_copias {lotes}` apaga `entrada/` e `previas/` só de lotes com todos os prontos postados (ou "não vou
+  postar"); os vídeos prontos ficam.
+- **P12 estilo por canal:** `GET/PUT /api/aparencia?canal=` (e `previa.png?canal=`); `DELETE /api/aparencia?canal=` = o
+  canal volta ao geral. `config.aparencia_canais[canal]`; canal sem o próprio usa `config.aparencia` (o estilo de antes:
+  é a migração). O canal padrão grava sempre no geral. O GET traz `canal`, `estilo_proprio` e `estilo_geral`.
+  O render usa o do canal do lote (`canal_atual`).
+- **Pedido para este vídeo:** `opcoes.pedido` (até 600 caracteres, limpo por `pedido.limpar_pedido`) no `POST /api/lotes`;
+  vai no prompt do Claude (escolha, edição e revisor) acima das regras do canal, sem mudar as fixas. O schema ganha
+  `aviso_pedido` ("Não deu para…: motivo"), que vai para `plano.aviso_pedido` (junto de `plano.pedido`). `POST
+  /api/lotes/{id}/refazer_pedido {pedido}` → 202 (grava o pedido e refaz a análise com a transcrição do cache). Sem IA, o
+  pedido fica guardado e não muda a escolha.
+- **Microfone do pedido:** `POST /api/transcrever_pedido` (multipart `arquivo`, webm/opus, até 6 MB/~60 s) → `{texto}`.
+  Transcrito no PC com o faster-whisper do app (modelo reaproveitado, pt, VAD); o áudio vai para `dados/tmp` e é apagado.
+  400 (sem áudio, longo, falha) / 422 (não entendeu nada).
+
+## Editor do corte e cortes à mão (1.6.0: E1, E2, E4, G1, H5, P14)
+Rotas em `cortes_app/editor_api.py`; o render em `cortes_app/editor_render.py` (ganchos pequenos no `renderizar.py`)
+e o detector de placas em `cortes_app/placas.py`. Corte sem nenhum destes campos sai exatamente como antes.
+
+Campos novos do corte (gravados pela tela no `PUT /api/lotes/{id}/plano`, como o resto da revisão):
+- `Corte.edicoes: [{id, tipo, video, inicio, fim, ligado?, ...}]` — camadas de efeito NÃO destrutivas, com tempos do
+  **vídeo de origem** (como os `trechos`; o render converte pelo corte das pausas). Tipos:
+  - `velocidade` `{velocidade: 0.5–2}` (a legenda já queimada e o som acompanham; o som usa `atempo`);
+  - `replay` `{velocidade: 0.5–1, padrão 0.7}`: repete [inicio, fim] logo depois do fim, um pouco mais perto e com um
+    clarão no começo;
+  - `congelar` (0,3–3 s; `zoom_lento` padrão true = aproxima 6%): a imagem para, o som continua;
+  - `zoom` `{intensidade: leve|media|forte}` (12/22/35%) e `tremor` `{intensidade}` (7/14/24 px em 1080);
+  - `transicao` `{trecho: k ≥ 1, estilo: flash|preto|zoom|desfoque|glitch}`: efeito na emenda antes do trecho k (sem
+    mudar a duração); tira a transição automática (chicote/J-cut) daquela emenda;
+  - `pronto` `{efeito, nome, origem: "pronto"|"animacao", valor?}`: efeito pronto baixado (som entra na mistura;
+    overlay/transição pelo `aplicar.modo`: screen, multiply, colorkey, lumakey…) ou animação do app (`animacoes.gerar`,
+    vídeo com transparência). Arquivo que não existe/não abre: o efeito fica de fora (aviso no log), o vídeo sai.
+  Ordem: desfoques (na origem) → enquadramento → congelar/zoom/tremor/transição/pronto (por baixo da legenda) → legenda →
+  [vídeo montado] sons prontos e velocidade/replay (só estes dois mudam a duração; o arquivo é refeito uma vez).
+  `efeitos_usados.edicoes: [{id, tipo, t, dur?, estilo?, som?}]` (tempo do vídeo final) diz o que entrou.
+- `Corte.desfoques: [{id, video, x, y, w, h, inicio?, fim?, motivo: tela_app|placa|rosto|outro, ligado?}]` — retângulo
+  (fração do quadro de origem, já girado) borrado antes do enquadramento (fica preso à cena). Sem `inicio`/`fim` = o
+  corte todo. Até 12. A prévia também sai com o borrão.
+- `Corte.placas_auto: bool` (P14; sem o campo vale `config.desfocar_placas`, padrão **false**): o render procura placas
+  em cada trecho (1 quadro/s, cache em `dados/cache/placas`) e borra as achadas, menos as `Corte.placas_ignoradas:
+  [{video, x, y, w, h, t?}]` ("Não é placa").
+- `Corte.passageiro_autorizou: bool` (lembrete "passageiro autorizou?" respondido), `Corte.manual: true` (feito em
+  "Meus trechos"), `Corte.trechos_originais` (como estavam antes do 1º ajuste, quando não há `sugestao_original`).
+
+Rotas:
+- `GET /api/lotes/{id}/onda/{video}?ini=&fim=&barras=300` → `{ini, fim, duracao_video, barras: [0..1], palavras:
+  [[ini, fim, texto]]}`: o volume da janela (mesma escala da linha do tempo do vídeo) e as palavras (só do cache da
+  transcrição) para as alças de início/fim (E1: até 15 s além do trecho original, "grudar nas palavras").
+- `GET /api/lotes/{id}/quadro?video=&t=&largura=640|960|1280` → JPEG do quadro (cache), para desenhar o desfoque e o
+  recorte da vista.
+- `GET /api/editor/efeitos` → `{efeitos: [{id, nome, tipo: som|overlay|transicao|elemento|animacao, modo, duracao,
+  baixado, etiquetas, origem}], baixados}` (de `efeitos_prontos.listar()` + `animacoes.listar()`; sem esses módulos, a
+  lista do repositório com `baixado: false`).
+- `GET /api/lotes/{id}/vistas` → `{vistas: {estrada?, interior?: {video, tempo, x, y, w, h}}, videos_horizontais}`;
+  `PUT /api/lotes/{id}/vistas {estrada?: {...}|null, interior?: ...}` (400 vídeo fora do lote/recorte fora do quadro;
+  409 com o lote em andamento). Gravado em `lote.json` `vistas_gopro` (com o caminho do vídeo) e lido pelo render em
+  `cfg["vistas_gopro"]`: plano sem rosto de vídeo deitado num corte vertical (modo pedido ≠ "cinema") usa o recorte
+  9:16 da vista cujo quadro de referência mais se parece com o meio do plano (correlação de uma miniatura 64x36 em
+  cinza ≥ 0,45); senão, o cinema de sempre.
+- `POST /api/lotes/{id}/placas/{item}` → `{placas: [{video, inicio, fim, t, x, y, w, h, nota, n}], segundos_lidos}`
+  (até 240 s do corte; detector OpenCV: black-hat + gradiente, proporção 2:1–6:1, fundo claro e 5–9 "letras").
+- `POST /api/lotes/{id}/meus_trechos {trechos: [{video, inicio, fim}], titulo_gancho?, tirar_pausas?, previa?: true}`
+  → `{id, duracao_estimada, avisos, horario}`. Até 20 trechos de até 5 vídeos do lote. Corte novo `C{n}` aprovado, no
+  1º horário livre, `manual: true`, `sugerido_por: "manual"`, `sugestao_original` com os trechos; passa pelo
+  `pipeline.recalcular` (durações, "o que esconder"/bipes, partes, registro de decisões) e já pede a prévia. Gancho
+  vazio = 1ª frase forte da fala (sem IA). `avisos`: abaixo de 14 s líquidos; sem horário livre (a revisão também
+  avisa o "curto demais" na hora).
+
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

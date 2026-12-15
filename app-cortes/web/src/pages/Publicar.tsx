@@ -214,7 +214,7 @@ export default function Publicar() {
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {atual.url && <BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} />}
-                {atual.url && <BotaoCelular lote={atual.lote} item={atual.item_id} titulo={atual.titulo} />}
+                <BotaoCelular lote={atual.lote} item={atual.item_id} titulo={atual.titulo} />
                 {!completo(atual) && (
                   <Botao tam="sm" variante="fantasma" icone={atual.descartado ? Undo2 : EyeOff} carregando={descartando} onClick={() => descartar(!atual.descartado)}
                     title={atual.descartado ? 'Volta para a fila de postagem' : 'Tira este vídeo da fila (o arquivo continua na pasta)'}>

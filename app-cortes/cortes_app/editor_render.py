@@ -438,8 +438,9 @@ def vista_para(cfg: dict, src: str, inf, a: float, b: float):
 
 
 def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float, modo_pedido: str,
-                  formato: str) -> dict:
-    """Campos a mais do trecho no info_trechos do render: "borrar" (áreas) e "vista" (recorte da GoPro)."""
+                  formato: str, usa_cinema: bool = True) -> dict:
+    """Campos a mais do trecho no info_trechos do render: "borrar" (áreas) e "vista" (recorte da GoPro). usa_cinema:
+    o trecho tem algum pedaço sem rosto (só aí a vista importa; senão nem lê o quadro)."""
     out = {}
     try:
         areas = areas_borrar(corte, cfg, vid, src, inf, a, b)
@@ -447,7 +448,7 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
             out["borrar"] = areas
     except Exception as ex:  # noqa: BLE001
         _aviso(f"Desfoque à mão ignorado neste trecho: {ex}")
-    if formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
+    if usa_cinema and formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
         try:
             v = vista_para(cfg, src, inf, a, b)
             if v:
@@ -669,6 +670,10 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     except Exception as ex:  # noqa: BLE001
         _aviso(f"Editor: não deu para ler o vídeo montado ({ex}); sai sem velocidade/replay/sons.")
         return None
+    if not inf.tem_audio:
+        sons = []                     # vídeo sem faixa de som (não acontece no render, que sempre põe uma)
+        if not (vels or replays):
+            return None
     ent = ["-i", str(arquivo.resolve())]
     filtros = []
     rot_a = "[0:a]"

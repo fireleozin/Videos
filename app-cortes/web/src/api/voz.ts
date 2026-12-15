@@ -1,0 +1,193 @@
+// Clonar voz (1.6.0): perfis de voz com consentimento, modelo local grátis ou ElevenLabs (paga), fila de geração.
+// Contrato em docs/API.md (seção Voz). No modo de demonstração (?mock=1) responde com dados de exemplo (vozMock.ts).
+import { ErroApi, MOCK, enviarArquivo, pedirAoApp } from './client'
+
+export type Provedor = 'local' | 'elevenlabs'
+export type Formato = 'wav' | 'm4a'
+
+export interface MotorVoz {
+  id: 'chatterbox' | 'qwen3'
+  nome: string
+  autor: string
+  licenca: string
+  tamanho_gb: number
+  baixar_gb: number
+  nota: string
+  precisa_texto_ref: boolean
+  instalado: boolean
+  ocupado_gb: number
+  /** segundos de processamento por segundo de fala, medido neste PC (null = ainda não mediu) */
+  rtf: number | null
+}
+
+export interface EstadoMotores {
+  motores: MotorVoz[]
+  padrao: string
+  instalacao: { rodando: boolean; motor: string | null; etapa: string; progresso: number; erro: string | null }
+  livre_gb: number | null
+  uv: boolean
+  pasta: string
+}
+
+export interface PerfilVoz {
+  id: string
+  nome: string
+  criado: number
+  duracao: number
+  ref_texto: string
+  transcrevendo: boolean
+  consentimento: { texto: string; marcado: boolean; em: string } | null
+  /** a voz já foi criada na conta ElevenLabs */
+  elevenlabs: boolean
+  aviso: string | null
+  audio_url: string
+}
+
+export type EstadoTarefa = 'na_fila' | 'gerando' | 'pronto' | 'erro' | 'cancelado'
+
+export interface TarefaVoz {
+  id: string
+  estado: EstadoTarefa
+  criado: number
+  perfil: string
+  perfil_nome: string
+  provedor: Provedor
+  motor: string
+  texto: string
+  velocidade: number
+  formato: Formato
+  lote: string | null
+  progresso: number
+  mensagem: string
+  arquivo: string | null
+  url: string | null
+  duracao: number | null
+  erro: string | null
+  /** ElevenLabs: gerou pela "chave" ou pelo "login" */
+  via: 'chave' | 'login' | null
+}
+
+export interface EstadoEleven {
+  tem_chave: boolean
+  chave_mascarada: string
+  chave_ok: boolean | null
+  logado: boolean
+  login_desde: number | null
+  /** o login (MCP) consegue clonar voz? null = ainda não conferido */
+  mcp_clona: boolean | null
+  login_disponivel: boolean
+  pagina_chaves: string
+  pagina_vozes: string
+  modelo: string
+  confirmar_acima: number
+  limite_texto: number
+}
+
+export interface ContaEleven {
+  plano: string
+  usados: number
+  limite: number
+  restantes: number
+  renova_em: number | null
+  pode_clonar: boolean
+}
+
+export interface PreferenciasVoz {
+  provedor: Provedor
+  motor: MotorVoz['id']
+  formato: Formato
+  velocidade: number
+}
+
+export interface TelaVoz {
+  consentimento: string
+  aviso_descricao: string
+  preferencias: PreferenciasVoz
+  motor: EstadoMotores
+  perfis: PerfilVoz[]
+  tarefas: TarefaVoz[]
+  elevenlabs: EstadoEleven
+  limites: { texto: number; ref_min: number; ref_max: number; vel_min: number; vel_max: number; upload_mb: number }
+}
+
+export interface Estimativa {
+  caracteres: number
+  fala_s: number
+  tempo_s?: number
+  creditos?: number
+  confirmar?: boolean
+}
+
+export interface NovaGeracao {
+  perfil: string
+  texto: string
+  provedor: Provedor
+  motor?: string
+  formato: Formato
+  velocidade: number
+  /** "downloads" ou "lote:<id>" */
+  destino: string
+  /** ElevenLabs: confirma o gasto de créditos de um texto longo */
+  confirmado?: boolean
+}
+
+export interface ItemRegistro {
+  em: string
+  acao: 'gerado' | 'perfil_criado' | 'perfil_apagado' | 'voz_criada_elevenlabs'
+  nome?: string
+  texto?: string
+  provedor?: Provedor
+  motor?: string
+  arquivo?: string
+  lote?: string | null
+  duracao?: number
+  caracteres?: number
+}
+
+function chamar<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
+  if (MOCK) return import('./vozMock').then((m) => m.responderMockVoz(metodo, caminho, corpo) as Promise<T>)
+  return pedirAoApp<T>(metodo, caminho, corpo)
+}
+
+const id = encodeURIComponent
+
+export const apiVoz = {
+  tela: () => chamar<TelaVoz>('GET', '/api/voz'),
+  preferencias: (p: Partial<PreferenciasVoz>) => chamar<PreferenciasVoz>('PUT', '/api/voz/preferencias', p),
+  motores: () => chamar<EstadoMotores>('GET', '/api/voz/motor'),
+  instalarMotor: (m: string) => chamar<EstadoMotores>('POST', `/api/voz/motor/${id(m)}/instalar`),
+  removerMotor: (m: string) => chamar<EstadoMotores>('DELETE', `/api/voz/motor/${id(m)}`),
+
+  perfis: () => chamar<PerfilVoz[]>('GET', '/api/voz/perfis'),
+  /** A gravação vai com o consentimento marcado; sem ele o app recusa antes de guardar o áudio. */
+  criarPerfil: (arquivo: File, nome: string, consentimento: boolean, p?: (x: number) => void) => {
+    if (MOCK) {
+      const promessa = import('./vozMock').then((m) => m.criarPerfilMock(arquivo, nome, consentimento))
+      return { promessa, cancelar: () => {} }
+    }
+    return enviarArquivo('/api/voz/perfis', arquivo, p, { nome, consentimento: consentimento ? 'true' : 'false' }) as
+      { promessa: Promise<PerfilVoz>; cancelar: () => void }
+  },
+  editarPerfil: (pid: string, d: { nome?: string; ref_texto?: string }) => chamar<PerfilVoz>('PUT', `/api/voz/perfis/${id(pid)}`, d),
+  apagarPerfil: (pid: string) => chamar<{ ok: boolean; aviso: string | null }>('DELETE', `/api/voz/perfis/${id(pid)}`),
+  criarNaEleven: (pid: string) => chamar<PerfilVoz & { via: 'chave' | 'login' }>('POST', `/api/voz/perfis/${id(pid)}/elevenlabs`),
+
+  estimar: (provedor: Provedor, motor: string, texto: string) => chamar<Estimativa>('POST', '/api/voz/estimar', { provedor, motor, texto }),
+  gerar: (d: NovaGeracao) => chamar<TarefaVoz>('POST', '/api/voz/gerar', d),
+  tarefas: () => chamar<TarefaVoz[]>('GET', '/api/voz/tarefas'),
+  cancelar: (tid: string) => chamar<TarefaVoz>('POST', `/api/voz/tarefas/${id(tid)}/cancelar`),
+  usarComoNarracao: (arquivo: string, lote?: string) =>
+    chamar<{ ok: boolean; caminho: string; como: string; narracao_disponivel: boolean }>('POST', '/api/voz/narracao', { arquivo, lote }),
+  registro: () => chamar<ItemRegistro[]>('GET', '/api/voz/registro'),
+
+  eleven: () => chamar<EstadoEleven>('GET', '/api/voz/elevenlabs'),
+  salvarChave: (chave: string) => chamar<EstadoEleven>('PUT', '/api/voz/elevenlabs/chave', { chave }),
+  removerChave: () => chamar<EstadoEleven>('DELETE', '/api/voz/elevenlabs/chave'),
+  testarChave: () => chamar<EstadoEleven & { ok: boolean; conta: ContaEleven | null }>('POST', '/api/voz/elevenlabs/testar'),
+  saldo: () => chamar<ContaEleven>('GET', '/api/voz/elevenlabs/saldo'),
+  entrar: () => chamar<{ url: string }>('POST', '/api/voz/elevenlabs/entrar'),
+  sair: () => chamar<EstadoEleven>('POST', '/api/voz/elevenlabs/sair'),
+  conferirLogin: () => chamar<EstadoEleven & { ferramentas: string[] }>('POST', '/api/voz/elevenlabs/conferir_login'),
+}
+
+export { ErroApi }

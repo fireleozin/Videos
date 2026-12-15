@@ -92,6 +92,27 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
 - A legenda da narração sai no estilo **"Só letra branca"** (sem tarja, contorno fino e sombra); palavrão aparece
   com * só na legenda. A sua fala na câmera (no Misto) mantém a legenda do canal.
 
+## Editor do corte (1.6)
+No cartão de cada corte, **Editar** abre o editor. O vídeo original nunca é mexido: tudo fica guardado no corte e
+aparece na prévia (**Atualizar prévia**) e no vídeo final.
+- **Início e fim:** arraste as alças amarelas sobre a onda do som (até 15 s para cada lado do trecho), com "Grudar
+  nas palavras" para não cortar a fala no meio. Embaixo aparece a fala do começo e do fim (a legenda acompanha).
+  **Voltar ao original** desfaz.
+- **Efeitos:** pare o vídeo no ponto e escolha: câmera lenta/acelerado (0,5× a 2×), replay, congelar, zoom de
+  impacto, tremor, transição entre trechos (clarão, preto, zoom, desfoque, glitch) ou um **efeito pronto** baixado
+  (som, brilho, glitch) e as animações do app. A linha do tempo mostra os trechos, a fala (legenda), os pop-ups,
+  memes, selos e bipes, e os seus efeitos (arraste para mudar de lugar; clique para mudar ou apagar).
+- **Desfoque:** arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização (o
+  corte todo ou só um trecho). **Borrar placas sozinho** (desligado) procura placas; nunca é perfeito, então confira
+  as caixas em "Procurar placas agora" ("Borrar" ou "Não é placa") e na prévia. E o lembrete: o passageiro autorizou?
+
+**Criar um corte à mão (Meus trechos):** no fim da lista da revisão. Toque o vídeo, **Marcar o início** e **Marcar o
+fim**, quantas vezes quiser (até 5 vídeos). O app monta o corte com legenda, bipes, horário e prévia, sem IA. Ótimo para
+as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precisa de pelo menos 14 s.
+
+**Vistas da GoPro:** na revisão, botão da câmera (**Vistas**). Escolha uma vez o recorte em pé da **estrada** e do
+**interior**; nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.
+
 ## Canais (cada um com suas regras e referências)
 - O app vem com o canal **"Danilo (motorista de app)"**, já com as regras e 3 guias de referência dele:
   meta financeira, vlog pessoal e carros.
