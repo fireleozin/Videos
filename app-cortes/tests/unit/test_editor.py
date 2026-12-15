@@ -126,9 +126,26 @@ def test_trilhas_juntam_deteccoes_seguidas():
     dets = [{"t": t, "x": 0.4 + 0.002 * k, "y": 0.6, "w": 0.15, "h": 0.06, "nota": 0.8} for k, t in enumerate([1, 2, 3])]
     dets.append({"t": 9.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.04, "nota": 0.6})
     tr = placas.trilhas(dets)
-    assert len(tr) == 1                      # a detecção solta (n=1, t=9) é falso quase sempre: não vira borrão
-    assert tr[0]["inicio"] <= 0.5 and tr[0]["fim"] >= 3.5 and tr[0]["n"] == 3     # (as pontas podem ganhar folga)
-    assert tr[0]["x"] < 0.4 and tr[0]["x"] + tr[0]["w"] > 0.554
+    assert {t["trilha"] for t in tr} == {0}  # a detecção solta e fraca (t=9) é falso quase sempre: não vira borrão
+    assert min(t["inicio"] for t in tr) <= 1 - 1.5 and max(t["fim"] for t in tr) >= 3 + 1.5
+    assert all(t["x"] < 0.4 and t["x"] + t["w"] > 0.55 for t in tr)
+
+
+def test_placa_andando_e_solta_forte():
+    # câmera mexendo: a placa anda quase uma caixa por leitura (sem sobreposição) e continua a mesma
+    dets = [{"t": 41.0 + 0.133 * k, "x": 0.14 - 0.025 * k, "y": 0.53 + 0.01 * k, "w": 0.17, "h": 0.05, "nota": 0.95}
+            for k in range(6)]
+    tr = placas.trilhas(dets)
+    assert len({t["trilha"] for t in tr}) == 1 and tr[0]["n"] == 6
+    for d in dets:                                  # todo instante coberto, a caixa acompanhando
+        assert any(t["inicio"] <= d["t"] <= t["fim"] and t["x"] <= d["x"] + 0.01 and t["x"] + t["w"] >= d["x"] + d["w"] - 0.01
+                   for t in tr)
+    assert placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.98}])      # muito forte
+    assert not placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.98, "rosto": True}])
+    assert not placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.93}])  # pisca 1 vez
+    perto = [dict(d, rosto=True) for d in dets]
+    assert placas.trilhas(perto)                     # forte e repetida ao lado da cabeça: borra assim mesmo
+    assert not placas.trilhas([dict(d, nota=0.6) for d in perto])   # fraca no rosto: sai
 
 
 def test_placa_ignorada():

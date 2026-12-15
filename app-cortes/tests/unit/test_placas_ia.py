@@ -65,14 +65,14 @@ def test_folga_e_segurar_quadros():
     dets.append({"t": 20.0, "x": 0.1, "y": 0.1, "w": 0.08, "h": 0.03, "nota": 0.8})     # solta, mas forte: fica
     dets.append({"t": 30.0, "x": 0.7, "y": 0.2, "w": 0.08, "h": 0.03, "nota": 0.55})    # solta e fraca: falso
     tr = placas_ia.trilhas(dets, fps)
-    segura = placas_ia.SEGURA_QUADROS / fps
-    # 10 seguidas no mesmo lugar: grupos de até 4 (a caixa não vira uma faixa), cobrindo do começo ao fim
+    # 10 seguidas: uma placa só, a caixa segue de uma detecção à outra, com as pontas seguras
     perto = [t for t in tr if t["x"] > 0.4]
-    assert [t["n"] for t in perto] == [4, 4, 2]
-    assert abs(perto[0]["inicio"] - (10 - segura)) < 1e-3 and abs(perto[-1]["fim"] - (10 + 9 * passo + segura)) < 1e-3
+    assert len({t["trilha"] for t in perto}) == 1 and all(t["n_placa"] == 10 for t in perto)
+    assert min(t["inicio"] for t in perto) <= 10 - 1.5 and max(t["fim"] for t in perto) >= 10 + 9 * passo + 1.5
     assert all(t["fonte"] == "ia" for t in tr)
-    sozinha = next(t for t in tr if t["x"] < 0.2)
-    assert sozinha["n"] == 1 and abs(sozinha["fim"] - sozinha["inicio"] - 2 * segura) < 1e-3
+    sozinha = [t for t in tr if t["x"] < 0.2]                   # solta, mas forte: ±1,75 s
+    assert sozinha and min(t["inicio"] for t in sozinha) <= 18.3 and max(t["fim"] for t in sozinha) >= 21.7
+    assert not [t for t in tr if 0.6 < t["x"] < 0.8 and t["y"] < 0.3]          # solta e fraca: sai
 
 
 def test_estimativa_por_minuto():
@@ -123,5 +123,14 @@ def test_solta_e_fraca_sai_e_n_da_placa_toda():
     passo = placas_ia.PASSO_QUADROS / fps
     dets = [{"t": 5 + k * passo, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.5} for k in range(5)]
     tr = placas_ia.trilhas(dets, fps)
-    assert [t["n"] for t in tr] == [4, 1] and all(t["n_placa"] == 5 for t in tr)   # o rabo da placa conta como dela
+    assert tr and all(t["n_placa"] == 5 for t in tr)            # 5 seguidas (mesmo fracas) = placa
     assert placas_ia.trilhas([{"t": 1.0, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": 0.6}], fps) == []
+
+
+def test_rosto_so_derruba_deteccao_fraca():
+    fps = 30.0
+    passo = placas_ia.PASSO_QUADROS / fps
+    perto = lambda nota: [{"t": 5 + k * passo, "x": 0.5, "y": 0.6, "w": 0.08, "h": 0.03, "nota": nota, "rosto": True}
+                          for k in range(4)]
+    assert placas_ia.trilhas(perto(0.5), fps) == []           # fraca em cima do rosto: bochecha, óculos
+    assert placas_ia.trilhas(perto(0.8), fps)                  # forte e repetida, ao lado da cabeça: borra

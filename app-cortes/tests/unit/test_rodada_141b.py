@@ -75,9 +75,10 @@ def test_render_mascara_o_palavrao_e_aceita_o_motivo():
 def test_placa_borrada_antes_e_depois_da_deteccao():
     from cortes_app import placas
     dets = [{"t": 10.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.8},
+            {"t": 10.25, "x": 0.405, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.8},
             {"t": 10.5, "x": 0.41, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.8}]
-    tr = placas.trilhas(dets, 0.5)
-    assert len(tr) == 1 and tr[0]["inicio"] <= 10.0 - 1.5 and tr[0]["fim"] >= 10.5 + 1.5
+    tr = placas.trilhas(dets, 0.5)          # (1.6: a caixa segue a placa em pedaços; as pontas ficam seguras)
+    assert min(t["inicio"] for t in tr) <= 10.0 - 1.5 and max(t["fim"] for t in tr) >= 10.5 + 1.5
     # detector melhor: só as pontas de cada placa crescem (as caixas do meio continuam coladas)
     seq = [{"inicio": 5.0, "fim": 6.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "n": 4},
            {"inicio": 5.9, "fim": 7.0, "x": 0.41, "y": 0.6, "w": 0.1, "h": 0.03, "n": 4}]
