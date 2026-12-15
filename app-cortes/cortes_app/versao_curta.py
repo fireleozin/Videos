@@ -365,3 +365,41 @@ def item_curto(item: dict, est: dict) -> dict:
     novo = dict(item)
     novo["trechos"] = [t for k, t in enumerate(item.get("trechos") or []) if k not in fora]
     return novo
+
+
+# ---------------------------------------------------------------- o item da edição (lote)
+def calcular(lote: str, item: dict, cfg: dict) -> dict:
+    """Calcula (ou refaz) a versao_curta do item da edição, só com o que já está em cache (nada é ouvido de novo).
+    Devolve o item (o mesmo dict, alterado)."""
+    from . import narracao, pipeline, transcrever
+    if item.get("destino") not in ("curto", "os_dois"):
+        item.pop("versao_curta", None)
+        return item
+    anterior = item.get("versao_curta")
+    if narracao.ativa(lote):
+        est = narracao.ler_estado(lote)
+        narr = narracao.narracao_em_cache(est["arquivo"], cfg)
+        if narr is None:
+            return item
+        ctx = narracao._contexto(lote, cfg)
+        narracao.atualizar_ancoras_auto(est, ctx, narr)
+        p = narracao.planejar(est, ctx, narr)
+        ped, total = pedacos_da_narracao(p, narr, est, ctx), float(p["duracao"])
+    else:
+        dados = pipeline.ler(lote, "lote.json") or {}
+        trs = {}
+        for v in dados.get("videos") or []:
+            try:
+                trs[v["id"]] = transcrever.em_cache(v["caminho"], cfg) or {}
+            except Exception:  # noqa: BLE001
+                trs[v["id"]] = {}
+        ped, total = pedacos_da_edicao(item, trs)
+    item["versao_curta"] = montar_estado(ped, total, anterior)
+    return item
+
+
+def destino_sugerido(tipo: str | None, duracao_s: float | None) -> str:
+    """Narração "já montado" com vídeo de até 6 min: sugere a versão curta; o resto, YouTube (longo)."""
+    if tipo == "montado" and duracao_s and duracao_s <= 360:
+        return "curto"
+    return "youtube"

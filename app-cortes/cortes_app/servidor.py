@@ -51,6 +51,7 @@ from .musica_api import router as _musica_router; app.include_router(_musica_rou
 from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
 from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
+from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -633,7 +634,9 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "sugestao_original", "_decisao", "sugerido_por", "trechos_antes_da_poda",
              # o que o render fez (linha "Feito com a placa de vídeo", efeitos que entraram)
              "relatorio_render", "efeitos_usados",
-             "placas_borradas"}           # 1.4.1: quantas placas o render borrou
+             "placas_borradas",           # 1.4.1: quantas placas o render borrou
+             # 1.6.1: destino e versão curta têm rota própria (a tela salva o plano inteiro e não pode desfazer)
+             "destino", "versao_curta", "arquivo_curto", "duracao_curta"}
 
 
 def _aplicar_liberados(c: dict) -> None:
