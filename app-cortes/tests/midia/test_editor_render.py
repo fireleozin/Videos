@@ -2,6 +2,8 @@
 vista da GoPro e o detector de placas num vídeo com uma placa desenhada."""
 import copy
 import subprocess
+import re as _re
+BORRAO = _re.compile(r"flags=area,(gblur=sigma=(1\.2|2\.5),)?scale=")   # o borrão de área/placa
 
 import numpy as np
 import pytest
@@ -98,7 +100,7 @@ def test_desfoque_a_mao_borra_so_a_area(base):
     trechos = [{"video": "PE", "inicio": 0.0, "fim": 4.0}]
     _, s0, _, _ = _render(base, {"trechos": trechos, "modo": "auto"}, "pe_normal")
     _, s1, _, trab = _render(base, {"trechos": trechos, "modo": "auto", "desfoques": [caixa]}, "pe_borrado")
-    assert "gblur=sigma=1.2" in (trab / "filtro.txt").read_text(encoding="utf-8")
+    assert BORRAO.search((trab / "filtro.txt").read_text(encoding="utf-8"))
     W, H = 270, 480
     f0, f1 = _quadro_cinza(s0, 1.5, W, H), _quadro_cinza(s1, 1.5, W, H)
     dentro = (slice(int(H * 0.40), int(H * 0.55)), slice(int(W * 0.32), int(W * 0.68)))
@@ -163,14 +165,14 @@ def test_placas_automaticas_e_ignoradas_no_render(base, tmp_path):
     T["PL"] = {"duracao": 3.0, "segmentos": [], "palavras": []}
     trechos = [{"video": "PL", "inicio": 0.0, "fim": 3.0}]
     _, _, _, trab = _render(base, {"trechos": trechos, "placas_auto": True}, "placa_auto")
-    assert "gblur=sigma=1.2" in (trab / "filtro.txt").read_text(encoding="utf-8")
+    assert BORRAO.search((trab / "filtro.txt").read_text(encoding="utf-8"))
     p = placas.placas_do_trecho(V["PL"], 0.0, 3.0)[0]
     ign = [{"video": "PL", "x": p["x"], "y": p["y"], "w": p["w"], "h": p["h"]}]
     _, _, _, trab2 = _render(base, {"trechos": trechos, "placas_auto": True, "placas_ignoradas": ign}, "placa_ign")
-    assert "gblur=sigma=1.2" not in (trab2 / "filtro.txt").read_text(encoding="utf-8")
+    assert not BORRAO.search((trab2 / "filtro.txt").read_text(encoding="utf-8"))
     # desligado no corte (o padrão é do canal: ligado no Danilo, desligado nos outros)
     _, _, _, trab3 = _render(base, {"trechos": trechos, "placas_auto": False}, "placa_desligada")
-    assert "gblur=sigma=1.2" not in (trab3 / "filtro.txt").read_text(encoding="utf-8")
+    assert not BORRAO.search((trab3 / "filtro.txt").read_text(encoding="utf-8"))
 
 
 def test_efeito_pronto_overlay_som_e_animacao(base, monkeypatch, tmp_path):

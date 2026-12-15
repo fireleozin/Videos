@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ArrowRightCircle, Bell, CheckCircle2, Download, PartyPopper } from 'lucide-react'
-import { VERSAO_NOVIDADES, abrirNovidades } from './ModalNovidades'
+import { abrirNovidades, versaoDasNovidades } from './ModalNovidades'
 import { api } from '../api/client'
 import type { Evento } from '../api/types'
 import { useFora } from '../lib/hooks'
 import { cx } from '../lib/formato'
+import { useApp } from '../lib/contexto'
 
 const CHAVE_VISTO = 'notificacoes-vistas-ate'
 
@@ -24,6 +25,7 @@ function haQuanto(seg: number): string {
 /** Sininho no topo: cada mudança de etapa dos lotes (baixando → ouvindo → escolhendo → crítico → prévias →
  *  revisão → vídeos prontos), downloads prontos e erros. Fica só dentro do app. */
 export function Notificacoes() {
+  const { sistema } = useApp()
   const [eventos, setEventos] = useState<Evento[]>([])
   const [aberto, setAberto] = useState(false)
   const [visto, setVisto] = useState(lerVisto)
@@ -87,7 +89,7 @@ export function Notificacoes() {
             className="flex w-full items-center gap-3 border-b border-linha px-4 py-3 text-left hover:bg-painel2">
             <PartyPopper className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
             <span className="min-w-0 flex-1">
-              <span className="block text-[13px] font-medium">Novidades da versão {VERSAO_NOVIDADES}</span>
+              <span className="block text-[13px] font-medium">Novidades da versão {versaoDasNovidades(sistema?.versao)}</span>
               <span className="block text-[12px] text-texto2">O que o app passou a fazer e onde fica cada coisa</span>
             </span>
           </button>

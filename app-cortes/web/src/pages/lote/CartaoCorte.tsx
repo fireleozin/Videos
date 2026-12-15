@@ -19,6 +19,7 @@ import { temPainelAuto } from './automacao'
 import type { PadroesAuto } from './automacao'
 import { PainelOQueFez, ResumoAutomacao, TEXTO_SELOS_DESLIGADOS } from './OQueOAppFez'
 import { AjustesExtras, SeloPergunta, SeloValores } from './Revisao141'
+import { SeloMarcado } from '../../components/CartaoCorteCompacto'
 
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
@@ -42,26 +43,27 @@ const NOTAS: [string, keyof Pick<Corte, 'nota_gancho' | 'nota_arco' | 'nota_emoc
 ]
 
 /** Aviso do cartão: uma frase e, quando dá, um botão que resolve. */
-function AvisoCorte({ texto, acao, titulo }: { texto: string; acao?: { rotulo: string; fazer: () => void }; titulo?: string }) {
+function AvisoCorte({ texto, acao, titulo, extra }: { texto: string; acao?: { rotulo: string; fazer: () => void }; titulo?: string; extra?: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2 rounded-lg border border-atencao/25 bg-atencao/[0.06] py-1 pl-2.5 pr-1 text-[13px] leading-5" title={titulo}>
       <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-atencao" />
       <span className="min-w-0 flex-1 text-texto">{texto}</span>
       {acao && <Botao tam="sm" variante="fantasma" className="text-texto underline-offset-2 hover:underline" onClick={(e) => { e.stopPropagation(); acao.fazer() }}>{acao.rotulo}</Botao>}
+      {extra}
     </div>
   )
 }
 
 /** Abre DENTRO do cartão (empurra o conteúdo para baixo), sem cobrir nada.
  *  Tempo e imagem (trechos, efeitos, desfoque) moram no editor: aqui fica só um resumo com o atalho. */
-function MaisAjustes({ c, mudar, abrirEditor }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; abrirEditor: (aba: AbaEditor) => void }) {
+function MaisAjustes({ c, mudar, abrirEditor, placasCanal }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; abrirEditor: (aba: AbaEditor) => void; placasCanal?: boolean }) {
   const dur = c.trechos.reduce((s, t) => s + Math.max(0, t.fim - t.inicio), 0)
   const ef = contarEfeitos(c)
   const areas = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
   const linhas: { aba: AbaEditor; nome: string; valor: string }[] = [
     { aba: 'tempo', nome: 'Tempo', valor: `${c.trechos.length} ${c.trechos.length === 1 ? 'trecho' : 'trechos'} · ${mmss(dur)}` },
     { aba: 'efeitos', nome: 'Efeitos', valor: ef ? `${ef} ${ef === 1 ? 'efeito' : 'efeitos'}` : 'nenhum' },
-    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'passageiros', c.placas_auto && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
+    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'passageiros', (c.placas_auto ?? placasCanal) && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
   ]
   return (
     <div id={`ajustes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/40 p-4">
@@ -177,7 +179,7 @@ const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
-  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte, placasCanal,
 }: {
   c: Corte
   numero: number
@@ -210,6 +212,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   semMemesAprovados?: boolean
   /** a outra parte da história fora do lote ou marcada antes desta */
   avisosParte?: AvisoParte[]
+  /** placas desfocadas no canal do lote (padrão de cada corte) */
+  placasCanal?: boolean
 }) {
   const horarios = useHorarios()
   const [fez, setFez] = useState(false)
@@ -407,6 +411,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             </button>
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
             {c.parte && <Selo cor="violeta" icone={Split} titulo={`A mesma história continua em outro corte, postado em seguida. O vídeo mostra “PARTE ${c.parte.n}” no começo.`}>Parte {c.parte.n}/{c.parte.de}</Selo>}
+            {c.marcado_pelo_criador && <SeloMarcado m={c.marcado_pelo_criador} />}
             {!c.sugestao && <SeloValores loteId={loteId} c={c} mudar={mudar} />}
             {(todosSelos ? selosExtras : selosExtras.slice(0, 1)).map((x) => <span key={x.chave} className="contents">{x.no}</span>)}
             {selosExtras.length > 1 && (
@@ -429,7 +434,13 @@ export const CartaoCorte = memo(function CartaoCorte({
           {/* avisos (curto para monetizar, revisor, horário, partes, citação aproximada…): o primeiro à vista, o resto em "+N" */}
           {linhasAviso.length > 0 && (
             <div className="mt-1.5" onClick={parar}>
-              {linhasAviso.slice(0, 1).map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
+              {linhasAviso.slice(0, 1).map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo}
+                extra={linhasAviso.length > 1 && (
+                  <button type="button" onClick={() => setTodosAvisos((v) => !v)} aria-expanded={todosAvisos}
+                    className="h-7 shrink-0 whitespace-nowrap rounded-md px-1.5 text-[12px] font-medium text-texto2 hover:bg-atencao/10 hover:text-texto">
+                    {todosAvisos ? 'menos' : `+${linhasAviso.length - 1} ${linhasAviso.length - 1 === 1 ? 'aviso' : 'avisos'}`}
+                  </button>
+                )} />)}
               {linhasAviso.length > 1 && (
                 <>
                   {todosAvisos && (
@@ -443,10 +454,6 @@ export const CartaoCorte = memo(function CartaoCorte({
                       ))}
                     </ul>
                   )}
-                  <button type="button" onClick={() => setTodosAvisos((v) => !v)} aria-expanded={todosAvisos}
-                    className="mt-0.5 h-7 rounded-md px-1.5 text-[12px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
-                    {todosAvisos ? 'Mostrar menos' : `+${linhasAviso.length - 1} ${linhasAviso.length - 1 === 1 ? 'aviso' : 'avisos'}`}
-                  </button>
                 </>
               )}
             </div>
@@ -530,9 +537,9 @@ export const CartaoCorte = memo(function CartaoCorte({
         )}
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
           aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} aoAbrirEditor={() => setEditor('efeitos')} />}
-        {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} />}
+        {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} placasCanal={placasCanal} />}
         {editor && <EditorCorte aberto fechar={() => setEditor(null)} aba={editor} c={c} rotulo={rotuloCorte(c, numero)} loteId={loteId}
-          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} />}
+          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} placasCanal={placasCanal} />}
         {ajustes && <AjustesExtras c={c} mudar={mudar} />}
       </div>
     </article>

@@ -57,13 +57,11 @@ def _voxcpm2(p):
     for i, txt in enumerate(p["partes"]):
         torch.manual_seed(int(p.get("semente", 7)) + i)
         t0 = time.time()
-        kw = {"reference_wav_path": p["referencia"]}
-        if p.get("ref_texto"):            # "clonagem completa": referência + o texto dela = voz mais parecida
-            kw.update(prompt_wav_path=p["referencia"], prompt_text=p["ref_texto"])
-        # cfg 2,5 (um pouco acima do padrão 2,0) segura melhor o texto; retry_badcase refaz quando a duração
-        # não bate com o tamanho do texto (sinal de palavra pulada ou de fala "sozinha")
-        wav = m.generate(text=txt, cfg_value=2.5, inference_timesteps=10, retry_badcase=True,
-                         retry_badcase_max_times=2, **kw)
+        # Só a referência (modo "clonagem controlável"), SEM continuar a gravação: no teste, o modo de continuação
+        # (referência + o texto dela) emendava o fim da gravação ("...acabando" → "bano") no começo de cada frase.
+        # retry_badcase refaz quando a duração não bate com o tamanho do texto (palavra pulada ou fala "sozinha").
+        wav = m.generate(text=txt, reference_wav_path=p["referencia"], cfg_value=2.0, inference_timesteps=10,
+                         retry_badcase=True, retry_badcase_max_times=2)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
         sf.write(arq, np.asarray(wav, dtype=np.float32), sr)
         saidas.append(arq)

@@ -507,7 +507,7 @@ ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda
 
 - `GET /api/voz` → `{consentimento, aviso_descricao, preferencias{provedor, motor, formato, velocidade},
   motor{motores[{id: chatterbox|voxcpm2, nome, licenca, monetizado, descricao, velocidade, tamanho_gb, baixar_gb,
-  exemplo_url, precisa_texto_ref, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
+  exemplo_url, precisa_texto_ref, ram_gb, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
   livre_gb}, perfis[], tarefas[], elevenlabs{...}, limites}`.
 - `PUT /api/voz/preferencias` `{provedor: local|elevenlabs, motor: chatterbox|voxcpm2, formato: wav|m4a, velocidade}`.
 - `POST /api/voz/motor/{id}/instalar` (recusa sem espaço: precisa de `tamanho_gb + 1` GB) · `DELETE /api/voz/motor/{id}`.
@@ -526,7 +526,9 @@ ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda
   leitura do mesmo texto ("Gerar de novo"). `conferencia` = `{wer, faltou[], sobrou[], ouvido, aviso}`: o Whisper do app
   ouve a fala pronta e compara com o texto (números por extenso = algarismos, "R$"/"reais" e "km" ignorados);
   `aviso` quando passa de 12% de palavras diferentes com 2 ou mais erros; `null` se não deu para conferir. O VoxCPM2
-  gera frase por frase (com o texto inteiro ele pulava palavras); o Chatterbox, em blocos de até 240 letras. ElevenLabs acima de 1000 letras sem `confirmado` → 402.
+  gera frase por frase e só com a referência (com o texto inteiro pulava palavras; no modo de continuação emendava o
+  fim da gravação na frase) e precisa de ~8 GB de RAM livre (sem isso, 507 com a explicação); o Chatterbox gera em
+  blocos de até 240 letras. ElevenLabs acima de 1000 letras sem `confirmado` → 402.
   Saída: `<pasta de downloads>/Voz clonada/` ou `dados/lotes/<id>/voz_ia/`, volume −16 LUFS. O texto é dividido em
   frases; a velocidade local é `atempo` (não muda o tom).
 - `GET /api/voz/tarefas` · `POST /api/voz/tarefas/{id}/cancelar` · `GET /api/voz/arquivo?caminho=` (só arquivos do
@@ -562,6 +564,30 @@ por vídeo/trecho/detector. As trilhas dele vêm com `fonte: "ia"`.
 - `GET /api/placas_ia` → `{instalado: "n"|"s"|null, ligado, licenca, aviso, padrao, variantes, ms_por_quadro,
   segundos_por_minuto, baixando, progresso, erro}`; `POST /api/placas_ia/baixar {variante, aceito: true}` → 202 (400 sem
   `aceito`); `PUT /api/placas_ia {ligado}`; `DELETE /api/placas_ia`. `POST .../placas/{item}` traz `detector`.
+
+## Rodada 1.4.1 de 15/12 (decisões no CLAUDE.md)
+- `GET/PUT /api/canais/{canal}/opcoes` → `{opcoes: {bipe_palavrao, desfocar_placas, atraso_narracao_s,
+  giria_transcricao}, padroes?}`. Padrões: Danilo `true/true/0.3/true`; outros canais `false/false/0.3/false`.
+  Canal sem o valor próprio herda o antigo `desfocar_placas` geral (migração). `atraso_narracao_s` preso em ±3 s;
+  valor de tipo errado = 400. O pipeline põe os valores em `cfg` (vale para cortes, edição, Misto e narração).
+- Palavrão com bipe em todos os modos: item do `ocultar` `{video, inicio, fim, motivo: "palavrao", acao: "bipar",
+  texto}` (aparece em "O que o app fez" e é desfeito pelo `ocultar_liberado` de sempre); legenda mascarada (C*RALHO).
+- `placas_borradas: N` no item do plano e em `relatorio_render` (selo "N placas desfocadas · conferir").
+  As placas são borradas 1,75 s antes da 1ª detecção e depois da última; o detector simples lê 2 quadros/s.
+- `GET /api/previsao?minutos=&modo=&canal=` soma a etapa `{etapa: "placas", segundos, n: 0}` ao render quando o
+  canal borra placas e o histórico deste PC ainda não tem renders com placas.
+- Downloads (`GET /api/downloads`): `arquivos` = só os vídeos; `audios: [caminho]`; `sugestao_narracao:
+  {video, narracao} | null` (pasta do Drive com 1 vídeo + 1 áudio); pasta só com áudio não dá erro (`audio: true`).
+- `GET /api/celular/dia?data=AAAA-MM-DD` → `{token, url, qr_svg, expira, expira_em, ip, porta, itens: [{titulo,
+  descricao, hashtags, comentario, horario, video_url}]}` (um QR para os vídeos prontos do dia; 404 sem vídeo;
+  manter/fechar pelas rotas de sempre com o mesmo token). A página do celular tem "Baixar" e "Copiar".
+- Sugestões (`plano.sugestoes`): `marcado_pelo_criador: {tempo, hora, tipo: "hilight"|"falado"}` (etiqueta "Você
+  marcou este momento"): toda marca da GoPro ou "marca essa" fora dos cortes vira pelo menos uma sugestão.
+- `GET /api/lotes/{id}/vistas` devolve `origem: {de: "ultima_vez", camera} | null`; vista vinda de outro lote tem
+  `video: null, de_outro_lote: true`. `opcoes.vistas_ultima_vez: false` no Estúdio recusa as da última vez.
+- Pacote do canal: leva `logo/logo.png`, `vistas/*.jpg` (+ `vistas` no pacote.json) e a `censura`; o resultado da
+  importação traz `logo_png` e `vistas`. Meta do dia: `selo_serie.dias_em {dia: timestamp}`; no mesmo dia vale o
+  anotado por último.
 
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.

@@ -311,7 +311,7 @@ export default function EfeitosProntos() {
 
   return (
     <Pagina larga titulo="Efeitos prontos"
-      descricao={<>Sons, overlays, transições e elementos grátis com licença para canal monetizado (Mixkit e Freesound CC0), seus packs e as animações do próprio app. <span className="font-medium text-texto">Escolha onde cada um entra na revisão do corte, em “Mais ajustes”.</span></>}
+      descricao={<>Sons, overlays, transições e elementos grátis com licença para canal monetizado (Mixkit e Freesound CC0), seus packs e as animações do próprio app. <span className="font-medium text-texto">Escolha onde cada um entra na revisão, no editor do corte (Editar › Efeitos).</span></>}
       acoes={(
         <>
           <input ref={inputZip} type="file" accept=".zip,application/zip" hidden onChange={(ev) => { const f = ev.target.files?.[0]; if (f) importarZip(f); ev.target.value = '' }} />

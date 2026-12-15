@@ -199,6 +199,9 @@ def cfg_do_lote(dados: dict) -> dict:
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
     from . import canal_opcoes             # 1.4.1: bipe no palavrão, placas e atraso da narração são do canal
     canal_opcoes.aplicar(cfg, cfg["canal"])
+    for k in ("desfocar_placas", "bipe_palavrao"):     # a escolha feita no lote (Estúdio) vale mais que a do canal
+        if isinstance(op.get(k), bool):
+            cfg[k] = op[k]
     # editor 1.6: recorte de cada vista da GoPro (estrada/interior), escolhido uma vez por lote
     cfg["vistas_gopro"] = dados.get("vistas_gopro") if isinstance(dados.get("vistas_gopro"), dict) else {}
     # cenas encenadas (novelinhas com conhecidos): nome dito não é bipado; dado pessoal (endereço etc.) continua

@@ -47,7 +47,9 @@ EXT_REF = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".w
 # - Chatterbox: voz mais parecida (0,95; outro trecho real dele dá 0,97), texto certo, ~12 s de CPU por 1 s de fala
 #   com 1 núcleo;
 # - VoxCPM2: voz parecida (0,93), mas pulou/acrescentou palavras com o texto inteiro de uma vez: por isso aqui vai
-#   frase por frase (`por_frase`), e a fala gerada é sempre conferida pelo Whisper (conferir_fala).
+#   frase por frase (`por_frase`; assim o teste saiu com todas as palavras), só com a referência (o modo de
+#   continuação emendava o fim da gravação na frase) e a fala é sempre conferida pelo Whisper (conferir_fala).
+#   Usa ~6,5 GB de RAM.
 # Qwen3-TTS (Apache-2.0) também foi testado, mas não é oferecido: mais lento e trocou palavras.
 MOTORES = {
     "chatterbox": {
@@ -61,11 +63,11 @@ MOTORES = {
     "voxcpm2": {
         "nome": "VoxCPM2", "autor": "OpenBMB", "licenca": "Apache-2.0 (código e modelo)",
         "pacotes": ["voxcpm==2.0.3", "torch==2.8.0", "torchaudio==2.8.0"], "repo": "openbmb/VoxCPM2",
-        "tamanho_gb": 7.2, "baixar_gb": 5.0, "precisa_texto_ref": True, "por_frase": True,
+        "tamanho_gb": 7.2, "baixar_gb": 5.0, "precisa_texto_ref": False, "por_frase": True, "ram_gb": 8,
         "descricao": "Som limpo (48 kHz) e voz parecida; às vezes pula ou troca uma palavra, então o app confere.",
         "velocidade": "Mais pesado: leva uns 4 min para carregar e uns 4 a 8 s para cada 1 s de fala.",
         "carregar_s": 240,
-        "nota": "Usa o texto do que foi falado na gravação de referência (o app transcreve sozinho) para ficar mais parecido.",
+        "nota": "Precisa de uns 8 GB de memória (RAM) livres enquanto fala: feche o render e outros programas pesados.",
     },
 }
 MOTOR_PADRAO = "chatterbox"
@@ -212,6 +214,7 @@ def estado_motores() -> dict:
                       "tamanho_gb": m["tamanho_gb"], "baixar_gb": m["baixar_gb"], "nota": m["nota"],
                       "precisa_texto_ref": m["precisa_texto_ref"], "instalado": pronto,
                       "descricao": m["descricao"], "velocidade": m["velocidade"], "monetizado": True,
+                      "ram_gb": m.get("ram_gb"),
                       "exemplo_url": f"/api/voz/exemplo/{mid}" if exemplo(mid) else None,
                       "ocupado_gb": round(_tamanho(pasta_motor(mid)) / 1e9, 1) if pronto else 0.0,
                       "rtf": preferencias()["rtf"].get(mid)})
@@ -233,8 +236,9 @@ def instalar_motor(motor: str) -> dict:
             livre = shutil.disk_usage(pasta()).free / 1e9
         except OSError:
             livre = 999
-        if livre < m["tamanho_gb"] + 1.0:
-            precisa, tem = f"{m['tamanho_gb']:.1f}".replace(".", ","), f"{livre:.1f}".replace(".", ",")
+        ja_tem = _tamanho(pasta_motor(motor)) / 1e9      # instalação interrompida: o que já baixou não conta de novo
+        if livre < max(0.0, m["tamanho_gb"] - ja_tem) + 1.0:
+            precisa, tem = f"{m['tamanho_gb'] - ja_tem:.1f}".replace(".", ","), f"{livre:.1f}".replace(".", ",")
             raise ErroVoz(f"Falta espaço no disco do app: o modelo precisa de ~{precisa} GB e há {tem} GB livres. "
                           "Libere espaço (Configurações › Limpeza) e tente de novo.", 507)
         if not _uv():
@@ -695,6 +699,11 @@ def gerar(d: dict) -> dict:
         if not motor_pronto(motor):
             raise ErroVoz(f"O modelo {MOTORES[motor]['nome']} ainda não está instalado. Instale na seção "
                           "\"Modelo de voz\".", 409)
+        ram, livre = MOTORES[motor].get("ram_gb"), _ram_livre_gb()
+        if ram and livre is not None and livre < ram - 1.5:     # sem isso o Windows mata o modelo no meio da fala
+            livre_txt = str(round(livre, 1)).replace(".", ",")
+            raise ErroVoz(f"Falta memória para o {MOTORES[motor]['nome']}: ele precisa de uns {ram} GB livres e agora há "
+                          f"{livre_txt} GB. Feche o render e outros programas pesados, ou use o Chatterbox.", 507)
         if MOTORES[motor]["precisa_texto_ref"] and not p.get("ref_texto") and p.get("transcrevendo"):
             raise ErroVoz("Ainda estou transcrevendo a gravação dessa voz. Espere uns segundos.", 409)
     else:
@@ -898,6 +907,14 @@ def _tmp() -> Path:
 def _slug(s: str) -> str:
     s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode().lower()
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:30] or "voz"
+
+
+def _ram_livre_gb() -> float | None:
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 1e9
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _threads() -> int:

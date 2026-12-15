@@ -479,6 +479,8 @@ export interface Corte {
   dinheiro_conferido?: boolean
   /** fala da vida privada de outra pessoa (salário, aluguel…): só com autorização dela */
   exige_consentimento?: boolean
+  /** 1.4.1 (H4): o criador marcou este momento (HiLight da GoPro ou "marca essa" falado); hora = relógio da gravação */
+  marcado_pelo_criador?: { tempo: number; hora?: string | null; tipo?: 'hilight' | 'falado' }
   avisos?: string[]
   ajustes_inicio?: string[]
   /** veio de "Mais sugestões" */

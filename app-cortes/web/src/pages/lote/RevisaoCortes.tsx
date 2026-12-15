@@ -53,6 +53,13 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   const [vistas, setVistas] = useState(false)
   // só a GoPro tem vistas (estrada e interior); celular deitado não
   const temGoPro = lote.videos.some((v) => cameraDe(v) === 'gopro')
+  // placas: padrão do canal do lote (no do Danilo, ligado desde o 1º quadro)
+  const [placasCanal, setPlacasCanal] = useState<boolean | undefined>(undefined)
+  useEffect(() => {
+    let vivo = true
+    api.opcoesCanal(lote.canal || 'danilo').then((r) => vivo && setPlacasCanal(!!r.opcoes.desfocar_placas)).catch(() => {})
+    return () => { vivo = false }
+  }, [lote.canal])
   const desfazer = useToastDesfazer()
   // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
   const ap = useDados(api.aparencia, [])
@@ -587,7 +594,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
                 padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
-                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} />
+                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} placasCanal={placasCanal} />
               {/* a dica explica a linha da varinha do cartão logo acima */}
               {i === 0 && algumaAutomacao && (
                 <Dica id="revisao-o-que-o-app-fez">

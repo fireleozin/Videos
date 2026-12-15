@@ -34,6 +34,8 @@ def test_cfg_do_lote_leva_as_opcoes_do_canal(app_isolado):
     from cortes_app import pipeline
     cfg = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}})
     assert cfg["bipe_palavrao"] and cfg["desfocar_placas"] and cfg["atraso_narracao_s"] == 0.3
+    lote = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {"desfocar_placas": False, "bipe_palavrao": False}})
+    assert lote["desfocar_placas"] is False and lote["bipe_palavrao"] is False      # a escolha do lote vale mais
 
 
 # ---------------------------------------------------------------- palavrão com bipe pelo "ocultar"

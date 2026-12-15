@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, Plus, Replace, ShieldAlert, Split } from 'lucide-react'
+import { Flag, Play, Plus, Replace, ShieldAlert, Split } from 'lucide-react'
 import type { Corte } from '../api/types'
 import { cx, duracaoLonga } from '../lib/formato'
 import { useFora } from '../lib/hooks'
@@ -42,6 +42,7 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
             {c.parte && <span className="mr-1 inline-flex items-center gap-0.5 font-medium text-info"><Split className="h-3 w-3" aria-hidden />Parte {c.parte.n}/{c.parte.de} ·</span>}
             {duracaoLonga(c.duracao_estimada)}{motivo ? ` · ${motivo}` : ''}
           </span>
+          {c.marcado_pelo_criador && <SeloMarcado m={c.marcado_pelo_criador} className="mt-1" />}
           {c.exige_consentimento && (
             <span className="mt-1 flex items-start gap-1.5 text-[12px] font-medium leading-[18px] text-atencao">
               <ShieldAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />Envolve a vida de outra pessoa (salário etc.): só use com autorização dela.
@@ -77,5 +78,16 @@ export function CartaoCorteCompacto({ c, miniatura, motivo, aoPrevia, trocarPor,
       </span>
       </div>
     </li>
+  )
+}
+
+/** "Você marcou aqui · 14:32": o momento que ele marcou na hora (HiLight da GoPro ou "marca essa" falado). */
+export function SeloMarcado({ m, className }: { m: NonNullable<Corte['marcado_pelo_criador']>; className?: string }) {
+  const como = m.tipo === 'falado' ? 'Você falou “marca essa”' : 'Você apertou o HiLight da GoPro'
+  return (
+    <span className={cx('inline-flex h-[22px] w-fit items-center gap-1 rounded-md border border-info/30 bg-info/10 px-1.5 text-[12px] font-medium text-info', className)}
+      title={`${como} neste momento. O app dá preferência a ele, mesmo sem IA.`}>
+      <Flag className="h-3 w-3 shrink-0" aria-hidden />Você marcou aqui{m.hora ? <span className="num">· {m.hora.replace('h', ':')}</span> : null}
+    </span>
   )
 }

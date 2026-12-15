@@ -3,6 +3,7 @@ import { Car, Check, Loader2, ScanSearch, ShieldAlert, ShieldCheck, SquareDashed
 import type { Corte, VideoLote } from '../../../api/types'
 import type { AreaDesfoque, EstadoPlacasIA, MotivoDesfoque, PlacaAchada, ProcuraPlacas } from '../../../api/tiposEditor'
 import { apiEditor, urlQuadro } from '../../../api/editorApi'
+import { ErroApi } from '../../../api/client'
 import { Botao, BotaoIcone, Interruptor, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
 import { cx, mmss } from '../../../lib/formato'
@@ -24,8 +25,10 @@ const ativaEm = (a: AreaDesfoque, video: string, s: number) => a.video === video
 
 /** H5 + P14: desenhar retângulos para borrar (tela do app, placa, rosto sem autorização), placas achadas sozinhas
  *  para conferir e o lembrete "passageiro autorizou?". */
-export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
+export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal }: {
   c: Corte
+  /** padrão do canal para as placas (no do Danilo, ligado); vale quando o corte não escolheu */
+  placasCanal?: boolean
   loteId: string
   videos: VideoLote[]
   tempo: number
@@ -93,6 +96,9 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
   const arred = (k: Caixa) => ({ x: +k.x.toFixed(4), y: +k.y.toFixed(4), w: +k.w.toFixed(4), h: +k.h.toFixed(4) })
 
   const [progresso, setProgresso] = useState<number | null>(null)
+  /** recusa do app (409) em português simples, à vista ao lado do botão */
+  const [recusa, setRecusa] = useState<string | null>(null)
+  const placasLigadas = c.placas_auto ?? !!placasCanal
   const vivo = useRef(true)
   useEffect(() => () => { vivo.current = false }, [])
   /** acompanha a procura até terminar (ela roda em segundo plano no app) */
@@ -113,10 +119,15 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
   async function procurar() {
     if (procurando) return
     setProcurando(true)
+    setRecusa(null)
     try {
       await acompanhar(await apiEditor.procurarPlacas(loteId, c.id))
     } catch (e) {
-      toast.erro(e)
+      if (e instanceof ErroApi && e.status === 409) {
+        setRecusa(/procura/i.test(e.message)
+          ? 'Já tem uma procura de placas rodando em outro corte. Espere ela terminar e clique de novo.'
+          : 'Espere os vídeos terminarem de gerar e clique de novo.')
+      } else toast.erro(e)
     } finally {
       if (vivo.current) { setProcurando(false); setProgresso(null) }
     }
@@ -177,7 +188,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
           })}
           {/* placas achadas neste quadro (ainda não decididas) */}
           {o && (placas ?? []).filter((p) => p.video === o.video && o.s >= p.inicio - 0.5 && o.s <= p.fim + 0.5 && !ignorada(p) && !coberta(p)).map((p, i) => (
-            <div key={i} className={cx('pointer-events-none absolute border-2 border-dashed', c.placas_auto ? 'border-sucesso bg-sucesso/10 backdrop-blur-sm' : 'border-atencao')}
+            <div key={i} className={cx('pointer-events-none absolute border-2 border-dashed', placasLigadas ? 'border-sucesso bg-sucesso/10 backdrop-blur-sm' : 'border-atencao')}
               style={{ left: `${p.x * 100}%`, top: `${p.y * 100}%`, width: `${p.w * 100}%`, height: `${p.h * 100}%` }} />
           ))}
           {novo && <div className="pointer-events-none absolute border-2 border-primario bg-primario/15"
@@ -223,12 +234,19 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
 
       {/* placas automáticas */}
       <div className="rounded-xl border border-linha bg-painel2/40 p-3">
-        <Interruptor compacto ligado={!!c.placas_auto} mudar={(v) => mudar((x) => { x.placas_auto = v })}
-          rotulo="Desfocar placas de carro sozinho"
-          descricao="Desligado por padrão. O app procura placas e desfoca; nunca é perfeito, então confira as caixas abaixo e na prévia." />
+        <Interruptor compacto ligado={placasLigadas} mudar={(v) => mudar((x) => { x.placas_auto = v })}
+          rotulo={<>Desfocar placas de carro sozinho{c.placas_auto == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
+          descricao={`${placasCanal ? 'Ligado neste canal: as placas saem desfocadas desde o primeiro quadro.' : 'Desligado neste canal.'} Nunca é perfeito: confira as caixas abaixo e na prévia.`} />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
-          {progresso !== null && <span className="num text-[12px] text-texto2">Procurando… {Math.round(progresso * 100)}%</span>}
+          {progresso !== null && (
+            <span className="flex items-center gap-2 text-[12px] text-texto2" role="status">
+              <span className="num">Procurando… {Math.round(progresso * 100)}%</span>
+              <span className="h-1.5 w-24 overflow-hidden rounded-full bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width]" style={{ width: `${Math.round(progresso * 100)}%` }} /></span>
+              <span className="text-texto3">dá para fechar a janela: continua no app</span>
+            </span>
+          )}
+          {recusa && progresso === null && <span className="text-[12px] text-atencao" role="alert">{recusa}</span>}
           {placas && progresso === null && <span className="text-[12px] text-texto3">{placas.length ? `${placas.length} ${placas.length === 1 ? 'possível placa' : 'possíveis placas'}` : 'Nenhuma placa encontrada'}</span>}
         </div>
         <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
@@ -252,7 +270,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
                   <span className="min-w-0 flex-1 text-[12px] leading-4 text-texto2">
                     <Car className="mr-1 inline h-3.5 w-3.5 text-texto3" aria-hidden />
                     <span className="num">{tc !== null ? mmss(tc) : mmss(p.t)}</span> · {p.nota >= 0.7 ? 'bem provável' : 'pode ser placa'}
-                    <span className="block text-texto3">{ign ? 'Você disse que não é placa' : cob ? 'Vai ser desfocada' : c.placas_auto ? 'Vai ser desfocada (automático)' : 'Ainda não desfocada'}</span>
+                    <span className="block text-texto3">{ign ? 'Você disse que não é placa' : cob ? 'Vai ser desfocada' : placasLigadas ? 'Vai ser desfocada (automático)' : 'Ainda não desfocada'}</span>
                   </span>
                   {tc !== null && <Botao tam="sm" variante="fantasma" onClick={() => ir(tc)}>Ver</Botao>}
                   {!ign && !cob && <Botao tam="sm" onClick={() => mudar((x) => {

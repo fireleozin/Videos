@@ -45,7 +45,7 @@ export function miniatura(seed: number, vertical = true): string {
 
 // ------------------------------------------------------------------ sistema e config
 const sistema: Sistema = {
-  versao: '1.4.0',
+  versao: '1.6.0',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -347,6 +347,7 @@ function sugestoesSexta(): Corte[] {
     horario: '', previa_estado: null, etiquetas: ['Densidade de fala'], sugerido_por: 'heuristica',
     ...(g.startsWith('Quanto meu passageiro') ? { exige_consentimento: true } : {}),
     ...(g.startsWith('O passageiro que dormiu') ? { parte: { n: 2, de: 2, grupo: 'gps' } } : {}),
+    ...(g.startsWith('Dinâmico de 2,1x') ? { marcado_pelo_criador: { tempo: 731, hora: '14h32', tipo: 'hilight' as const } } : {}),
   }))
 }
 
@@ -414,7 +415,7 @@ interface LoteMock extends Lote {
 
 const videosSexta = [
   { id: 'V1', nome: 'GH010142.MP4', duracao: 1843.2, vertical: false, url: '', miniatura_url: miniatura(1, false) },
-  { id: 'V2', nome: 'GH010147.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false) },
+  { id: 'V2', nome: 'GH010147.MP4', duracao: 922.6, vertical: false, url: '', miniatura_url: miniatura(4, false), gravado_em: '2026-12-13T14:20:15', hilights: [731, 402] },
   { id: 'V3', nome: 'GH010148.MP4', duracao: 131.0, vertical: false, url: '', miniatura_url: miniatura(6, false) },
   { id: 'V4', nome: 'GH010149.MP4', duracao: 412.5, vertical: false, url: '', miniatura_url: miniatura(8, false) },
 ]

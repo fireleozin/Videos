@@ -51,7 +51,7 @@ def test_tela_voz_carrega(cliente):
         assert m["exemplo_url"] == f"/api/voz/exemplo/{m['id']}"
         ex = cliente.get(m["exemplo_url"])
         assert ex.status_code == 200 and ex.headers["content-type"] == "audio/mpeg" and len(ex.content) > 10000
-    assert motores["voxcpm2"]["precisa_texto_ref"] and not motores["chatterbox"]["precisa_texto_ref"]
+    assert motores["voxcpm2"]["ram_gb"] == 8 and motores["chatterbox"]["ram_gb"] is None
     assert cliente.get("/api/voz/exemplo/qwen3").status_code == 404
     assert d["elevenlabs"]["tem_chave"] is False
 

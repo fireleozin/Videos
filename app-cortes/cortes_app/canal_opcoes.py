@@ -11,6 +11,8 @@
 Gravado em `canais[i][chave]` no config.json. `aplicar(cfg, canal)` põe os valores em `cfg` (feito pelo
 pipeline.cfg_do_lote), e o resto do app só lê `cfg["bipe_palavrao"]`, `cfg["desfocar_placas"]`, `cfg["atraso_narracao_s"]`.
 """
+import copy
+
 from fastapi import APIRouter, Body, HTTPException
 
 from . import config
@@ -78,6 +80,7 @@ def salvar(canal: str, d: dict = Body(...)):
     """{bipe_palavrao?, desfocar_placas?, atraso_narracao_s?} -> canais[i]. Valores estranhos: 400."""
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
+        cfg["canais"] = copy.deepcopy(cfg.get("canais") or [])    # nunca mexe na lista padrão (config.PADRAO)
         c = _canal(cfg, canal)
         if c is None:
             raise HTTPException(status_code=404, detail="Canal não encontrado.")

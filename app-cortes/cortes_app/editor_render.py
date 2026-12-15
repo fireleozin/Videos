@@ -414,10 +414,16 @@ def filtro_borrar(t: dict, i) -> str:
             corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},"
         r = f"bz{i}_{k}"
         # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
-        # tamanho reduzido sempre PAR (yuv420p): ímpar (ex.: 13x5 numa placa pequena) saía como um bloco verde
+        # tamanho reduzido sempre PAR (yuv420p) e nunca menor que 20x12: o gblur num quadro minúsculo (ex.: 13x5 de
+        # uma placa pequena) estragava a cor e a placa saía como um bloco VERDE. Nesse caso o borrão compensa
+        # (sigma 2,5): a placa pequena continua ilegível
         pw, ph = max((w // 12) // 2 * 2, 2), max((h // 12) // 2 * 2, 2)
+        sigma = 1.2
+        if pw < 20 or ph < 12:
+            pw, ph, sigma = min(w, 20) // 2 * 2, min(h, 12) // 2 * 2, 2.5
+        gb = f"gblur=sigma={sigma}," if pw >= 20 and ph >= 12 else ""
         partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
-                      f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
+                      f"{gb}scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
                       f"{':eof_action=pass' if corte else ''}{en}")
     return "".join(partes)
 

@@ -9,6 +9,7 @@ import { useToast } from '../../../components/Toast'
 import { useDados } from '../../../lib/hooks'
 import { cx, mmss } from '../../../lib/formato'
 import { CampoTempo } from '../CampoTempo'
+import { horaNoRelogio } from '../Revisao141'
 import { LinhaDoTempo } from '../LinhaDoTempo'
 
 export const MAX_VIDEOS = 5
@@ -90,6 +91,7 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
   const faixas = [
     ...trechos.map((t, i) => ({ t, i })).filter(({ t }) => t.video === videoId)
       .map(({ t, i }) => ({ chave: `m${i}`, rotulo: `${i + 1}`, inicio: t.inicio, fim: t.fim, selecionada: true })),
+    ...(video?.hilights ?? []).map((t, k) => ({ chave: `h${k}`, rotulo: '', inicio: t, fim: t + 0.6, cor: '#5aa9ff' })),
     ...(inicioMarcado !== null && atual > inicioMarcado ? [{ chave: 'novo', rotulo: 'novo', inicio: inicioMarcado, fim: atual, cor: '#ffe14d' }] : []),
   ]
 
@@ -123,6 +125,21 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
           </div>
           <LinhaDoTempo dados={tl.dados} carregando={tl.carregando} faixas={faixas} atual={atual} aoBuscar={buscar} legenda={false}
             dica="Clique para ir ao ponto · pare no começo da cena e marque" />
+          {!!video?.hilights?.length && (
+            <div className="flex flex-wrap items-center gap-1.5" aria-label="Momentos que você marcou neste vídeo">
+              <span className="text-[12px] text-texto3">Você marcou aqui:</span>
+              {video.hilights.map((t) => {
+                const hora = horaNoRelogio(video, t)
+                return (
+                  <button key={t} type="button" onClick={() => buscar(Math.max(0, t - 8))}
+                    title="Vai para uns segundos antes da marca (HiLight da GoPro ou “marca essa”)"
+                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-info/30 bg-info/10 px-2 text-[12px] font-medium text-info hover:bg-info/15">
+                    <Flag className="h-3 w-3" aria-hidden /><span className="num">{hora ?? mmss(t)}</span>{hora && <span className="num font-normal text-texto3">({mmss(t)})</span>}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           {novoVideoBloqueado && <p className="flex items-center gap-1.5 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Um corte junta no máximo {MAX_VIDEOS} vídeos.</p>}
         </div>
 

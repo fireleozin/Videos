@@ -27,6 +27,7 @@ const EFEITOS: EfeitoPronto[] = [
 ]
 
 const vistas: Record<string, Record<string, VistaGoPro>> = {}
+const origemVistas: Record<string, { de: 'ultima_vez'; camera?: string }> = {}
 const procuras: Record<string, number> = {}
 const placasIA = { instalado: null as 'n' | 's' | null, ligado: true, inicio: 0, variante: 's' as 'n' | 's' }
 function estadoPlacasIA() {
@@ -106,14 +107,23 @@ export async function responderMockEditor(metodo: string, rota: string, params: 
   if (rota === '/api/editor/efeitos') return { efeitos: structuredClone(EFEITOS), baixados: EFEITOS.filter((e) => e.baixado).length }
   if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/vistas$/))) {
     const l = achar(r[1])
+    // demonstração: o lote da GoPro já começa com as vistas da última vez
+    const novo = !(l.id in vistas)
     const v = (vistas[l.id] ??= {})
+    const h = l.videos.filter((x) => !x.vertical)
+    if (novo && h.length) {
+      v.estrada = { video: h[0].id, tempo: 20, x: 0.34, y: 0, w: 0.32, h: 1 }
+      if (h[1]) v.interior = { video: h[1].id, tempo: 15, x: 0.3, y: 0, w: 0.32, h: 1 }
+      origemVistas[l.id] = { de: 'ultima_vez', camera: 'GoPro HERO8' }
+    }
     if (metodo === 'PUT') {
+      delete origemVistas[l.id]
       for (const [nome, x] of Object.entries(corpo as Record<string, VistaGoPro | null>)) {
         if (x === null) delete v[nome]
         else v[nome] = x
       }
     }
-    return { vistas: structuredClone(v), videos_horizontais: l.videos.filter((x) => !x.vertical).map((x) => x.id) }
+    return { vistas: structuredClone(v), videos_horizontais: h.map((x) => x.id), origem: origemVistas[l.id] ?? null }
   }
   if ((r = rota.match(/^\/api\/lotes\/([^/]+)\/placas\/([^/]+)$/))) {
     const l = achar(r[1])

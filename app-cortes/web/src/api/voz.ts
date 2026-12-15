@@ -19,6 +19,8 @@ export interface MotorVoz {
   velocidade: string
   /** licença permite canal monetizado */
   monetizado: boolean
+  /** memória livre necessária para gerar (null = modelo leve) */
+  ram_gb: number | null
   /** "Ouvir exemplo": voz própria do modelo (ninguém real) */
   exemplo_url: string | null
   precisa_texto_ref: boolean

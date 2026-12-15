@@ -92,7 +92,12 @@ export interface EfeitoPronto {
 
 export interface VistaGoPro { video: string; tempo: number; x: number; y: number; w: number; h: number }
 export type NomeVista = 'estrada' | 'interior'
-export interface VistasLote { vistas: Partial<Record<NomeVista, VistaGoPro>>; videos_horizontais: string[] }
+export interface VistasLote {
+  vistas: Partial<Record<NomeVista, VistaGoPro>>
+  videos_horizontais: string[]
+  /** 1.4.1: as vistas vieram do último lote do mesmo canal e da mesma câmera */
+  origem?: { de: 'ultima_vez'; camera?: string } | null
+}
 
 /** Detector de placas melhor (opcional, AGPL-3.0, baixado à parte). */
 export interface EstadoPlacasIA {

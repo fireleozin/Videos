@@ -57,7 +57,7 @@ Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Ab
      parte ficar de fora ou se a Parte 2 estiver marcada antes da 1.
    - **Arco do dia**: um corte pode contar o dia todo (meta → corridas → resultado), com selos de horário quando o
      app tem certeza da hora (diga a hora em voz alta pelo menos 2 vezes no dia).
-   - Para mexer nos tempos, use **Editar** (arrastando, com o som) ou "Mais ajustes". Depois clique em **Gerar**.
+   - Para mexer nos tempos, nos efeitos ou no desfoque, use **Editar** (o editor do corte: Início e fim, Efeitos e Desfoque). "Mais ajustes" fica com o enquadramento, as pausas e a música. Depois clique em **Gerar**.
 5. Os vídeos prontos aparecem com a legenda do post para copiar, o horário e o botão **"Já postei"**.
    Eles ficam em `D:\CortesApp\app\dados\lotes\<lote>\prontos`, junto com a `agenda.csv` para a sua automação.
    - O vídeo longo do YouTube sai também com um `.srt` (legenda para enviar ao YouTube) e a miniatura.
@@ -166,7 +166,7 @@ as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precis
   feitos por você). Só áudio, vídeo e imagem entram; executável e script são recusados. O app nunca baixa nem indica
   material pirata.
 - **Animações do app** (sem licença de terceiros): "R$ subindo", seta, círculo, "curte e segue", sininho e moldura REC.
-- Para usar: na revisão, **Mais ajustes › Efeitos prontos e animações › Adicionar**. Escolha o efeito, veja a prévia e
+- Para usar: na revisão, **Editar › Efeitos › Animações que o app encaixa sozinho › Adicionar**. Escolha o efeito, veja a prévia e
   diga quando entra: **Automático** (o app acha o momento: o valor falado, a troca de cena, uma risada) ou **No tempo**
   (do vídeo pronto). Depois clique em **Atualizar prévia**. O guia pede no máximo 1 efeito na tela a cada 30 s.
 

@@ -20,7 +20,7 @@ const ABAS: { id: AbaEditor; nome: string; icone: typeof Scissors }[] = [
 
 /** Editor de um corte (1.6.0): arrastar início/fim (E1), camadas de efeito com linha do tempo (E2) e desfoque à mão
  *  com as placas (H5/P14). Tudo é salvo sozinho no plano, como o resto da revisão, e nada mexe no vídeo original. */
-export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, aoPrevia, aba: abaInicial = 'tempo', semOriginais }: {
+export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, aoPrevia, aba: abaInicial = 'tempo', semOriginais, placasCanal }: {
   aberto: boolean
   fechar: () => void
   c: Corte
@@ -31,6 +31,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
   aoPrevia: () => void
   aba?: AbaEditor
   semOriginais?: boolean
+  placasCanal?: boolean
 }) {
   const [aba, setAba] = useState<AbaEditor>(abaInicial)
   useEffect(() => { if (aberto) setAba(abaInicial) }, [aberto, abaInicial])
@@ -73,7 +74,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
                     <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
                       descricao="Desfoca os rostos de quem não é o Danilo no vídeo final. Desligue nas cenas encenadas." />
                   </div>
-                  <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} />
+                  <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} placasCanal={placasCanal} />
                 </>
               )}
             </div>

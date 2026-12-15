@@ -182,7 +182,10 @@ def test_palavrao_ganha_bipe_e_a_voz_some(lote_narracao, tmp_path):
     narr = pal(0.5, 3.0, "bom dia rapaziada") + [[5.0, 5.6, "caralho", 0.9]] + pal(7.0, 9.0, "vamo que vamo")
     lote, item = lote_narracao("montado", [], narr, dur_video=12.0, dur_narr=11.0, nome="n_bipe", freq_narr=600)
     saida, _ = _render(lote, item, tmp_path)
-    p = narracao.bipes_na_saida(narr, [{"n_ini": 0.0, "n_fim": 11.0, "o_ini": 0.0}], {})
+    cfg0 = pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json"))
+    est = narracao.ler_estado(lote)
+    plano = narracao.planejar(est, narracao._contexto(lote, cfg0), narracao.narracao_em_cache(est["arquivo"], cfg0))
+    p = narracao.bipes_na_saida(narr, plano["pecas"], cfg0)        # (a narração começa +0,3 s: atraso do canal)
     x0, x1 = p[0]
     assert _rms(saida, x0 + 0.1, x1 - x0 - 0.2, 1000) > _rms(saida, 2.0, 0.6, 1000) + 20     # o bipe está lá
     assert _rms(saida, x0 + 0.1, x1 - x0 - 0.2, 600) < _rms(saida, 2.0, 0.6, 600) - 20       # e a voz sumiu

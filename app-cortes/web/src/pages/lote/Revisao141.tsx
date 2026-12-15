@@ -175,6 +175,14 @@ export function cameraDe(v: VideoLote): GrupoCamera {
 }
 const ROTULO: Record<GrupoCamera, string> = { gopro: 'GoPro', celular: 'Celular', outro: 'Outros' }
 
+/** Hora no relógio de um ponto do vídeo (gravado_em + t), "14:32"; null sem a hora da gravação. */
+export function horaNoRelogio(v: VideoLote, t: number): string | null {
+  const m = v.gravado_em?.match(/T(\d{2}):(\d{2})(?::(\d{2}))?/)
+  if (!m) return null
+  const s = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3] ?? 0) + Math.max(0, t)
+  return `${String(Math.floor(s / 3600) % 24).padStart(2, '0')}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}`
+}
+
 export function horaGravacao(v: VideoLote): string | null {
   const m = v.gravado_em?.match(/T(\d{2}):(\d{2})/)
   return m ? `${m[1]}h${m[2]}` : null

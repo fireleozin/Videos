@@ -21,6 +21,7 @@ import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { SerieCanal } from '../components/SerieCanal'
 import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
 import { NomesLiberados } from '../components/NomesLiberados'
+import { PrivacidadeCanal } from '../components/PrivacidadeCanal'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
@@ -39,7 +40,7 @@ type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
 /** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
 const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
-  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'serie', 'nomes', 'canais'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'privacidade', 'serie', 'nomes', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
   { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'limpeza', 'downloads', 'app', 'avancado'] },
 ]
@@ -749,12 +750,6 @@ export default function Configuracoes() {
                 <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
                 <p className="col-span-2 text-[13px] text-texto2">A cor da palavra em destaque fica em <Link to="/aparencia?aba=legenda" className="font-medium text-primario-claro hover:underline">Estilo dos vídeos › Legenda</Link>.</p>
               </div>
-              <div className="mt-4 divide-y divide-linha border-t border-linha">
-                <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão" descricao="Dá para ligar ou desligar em cada lote e em cada corte." />
-                <Interruptor ligado={!!c.desfocar_placas} mudar={(v) => set('desfocar_placas', v)} rotulo="Desfocar placas de carro por padrão"
-                  descricao="Nos cortes (vlog e narração já vêm com as placas desfocadas). Cada corte pode mudar em Editar › Desfoque." />
-                <DetectorPlacas />
-              </div>
               <details className="mt-3 rounded-xl border border-linha px-4 py-1.5">
                 <summary className="flex min-h-8 cursor-pointer items-center gap-1 text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
                 <div className="mt-1 divide-y divide-linha">
@@ -770,6 +765,17 @@ export default function Configuracoes() {
               <SubSecao id="canais" titulo="Seus canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
                 <Canais />
               </SubSecao>
+            </Secao>
+
+            {/* placas e bipe são POR CANAL (no do Danilo, ligados); o antigo "placas por padrão" geral só serve de migração */}
+            <Secao id="privacidade" titulo="Privacidade" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>Passageiros, placas e palavrão. As placas e o bipe são de {nomeConteudo} e gravam na hora; os outros canais têm os seus.</>}>
+              <div className="divide-y divide-linha">
+                <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão (todos os canais)"
+                  descricao="Dá para ligar ou desligar em cada lote e em cada corte. Passageiro de verdade só aparece com o rosto à vista se autorizou." />
+                <PrivacidadeCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
+                <DetectorPlacas />
+              </div>
             </Secao>
 
             <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}

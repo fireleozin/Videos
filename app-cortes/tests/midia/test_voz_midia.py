@@ -41,6 +41,7 @@ def motor_falso(app_isolado, tmp_path, monkeypatch):
     script.write_text(FALSO, encoding="utf-8")
     monkeypatch.setattr(vc, "MOTOR_SCRIPT", script)
     monkeypatch.setattr(vc, "_python_motor", lambda motor: Path(sys.executable))
+    monkeypatch.setattr(vc, "_ram_livre_gb", lambda: 32.0)
     monkeypatch.setattr(vc, "_transcrever_ref", lambda pid: vc.editar_perfil(pid, {"ref_texto": "texto da gravação"}))
     for m in ("chatterbox", "voxcpm2"):                  # os dois "instalados"
         vc.pasta_motor(m).mkdir(parents=True, exist_ok=True)
@@ -168,3 +169,13 @@ def test_sem_whisper_a_fala_sai_sem_conferencia(motor_falso, tmp_path, monkeypat
     t = _esperar(vc.gerar({"perfil": p["id"], "texto": "Oi, tudo bem?", "provedor": "local", "motor": "chatterbox",
                            "formato": "wav", "velocidade": 1.0, "destino": "downloads"})["id"])
     assert t["estado"] == "pronto" and t["conferencia"] is None
+
+
+def test_voxcpm2_sem_memoria_explica(motor_falso, tmp_path, monkeypatch):
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    monkeypatch.setattr(vc, "_ram_livre_gb", lambda: 4.2)
+    try:
+        vc.gerar({"perfil": p["id"], "texto": "Oi", "provedor": "local", "motor": "voxcpm2"})
+        raise AssertionError("devia recusar")
+    except vc.ErroVoz as e:
+        assert e.status == 507 and "4,2 GB" in str(e) and "Chatterbox" in str(e)

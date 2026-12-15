@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Camera, Car, Info, Users } from 'lucide-react'
+import { Camera, Car, History, Info, Users } from 'lucide-react'
 import type { Lote } from '../../../api/types'
-import type { NomeVista, VistaGoPro } from '../../../api/tiposEditor'
+import type { NomeVista, VistaGoPro, VistasLote } from '../../../api/tiposEditor'
 import { apiEditor, urlQuadro } from '../../../api/editorApi'
 import { Botao, Deslizante, Modal, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
@@ -124,9 +124,10 @@ export function VistasGoPro({ aberto, fechar, lote }: { aberto: boolean; fechar:
   const [vistas, setVistas] = useState<Partial<Record<NomeVista, VistaGoPro | null>>>({})
   const [horizontais, setHorizontais] = useState<string[] | null>(null)
   const [salvando, setSalvando] = useState(false)
+  const [origem, setOrigem] = useState<VistasLote['origem']>(null)
   useEffect(() => {
     if (!aberto) return
-    apiEditor.vistas(lote.id).then((d) => { setVistas(d.vistas); setHorizontais(d.videos_horizontais) }).catch((e) => { toast.erro(e); setHorizontais([]) })
+    apiEditor.vistas(lote.id).then((d) => { setVistas(d.vistas); setHorizontais(d.videos_horizontais); setOrigem(d.origem ?? null) }).catch((e) => { toast.erro(e); setHorizontais([]) })
   }, [aberto, lote.id, toast])
 
   async function salvar() {
@@ -150,6 +151,13 @@ export function VistasGoPro({ aberto, fechar, lote }: { aberto: boolean; fechar:
         Quando ninguém aparece na câmera, o app mostra o vídeo inteiro com fundo desfocado. Escolha aqui um recorte em pé
         para cada jeito que a GoPro fica presa: nas cenas parecidas, o app usa o seu recorte. Vale para o lote todo.
       </p>
+      {origem?.de === 'ultima_vez' && !!horizontais?.length && (
+        <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-sucesso/30 bg-sucesso/[0.06] px-3.5 py-2.5 text-[13px] leading-5">
+          <History className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
+          <span className="min-w-0 flex-1 text-texto">Usando as vistas da última vez{origem.camera ? ` (mesma câmera: ${origem.camera})` : ''}. Se a GoPro mudou de lugar no carro, ajuste e salve.</span>
+          <Botao tam="sm" variante="fantasma" onClick={() => { setVistas({}); setOrigem(null) }}>Escolher do zero</Botao>
+        </div>
+      )}
       {horizontais === null ? <p className="text-[13px] text-texto3">Carregando…</p> : !horizontais.length ? (
         <p className="rounded-xl border border-linha px-3 py-5 text-center text-[13px] text-texto2">Este lote não tem vídeo deitado (da GoPro). As vistas servem só para eles.</p>
       ) : (

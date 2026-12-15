@@ -184,7 +184,7 @@ def baixar_arquivo(link: str, destino: Path, progresso=None, cancelar=None, sess
             k += 1
         final = destino / f"{base} ({k}){ext}"
     livre = shutil.disk_usage(destino).free
-    if total and livre < total + FOLGA_DISCO:
+    if total and livre < total + min(FOLGA_DISCO, total // 2 + 200 * 1024 ** 2):   # arquivo pequeno não pede 2 GB
         r.close()
         raise RuntimeError(f"Falta espaço no disco: o arquivo tem {_legivel(total)} e o disco tem {_legivel(livre)} "
                            "livres (é bom sobrar uns 2 GB). Libere espaço ou escolha outra pasta.")
