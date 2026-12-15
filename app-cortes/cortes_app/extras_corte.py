@@ -39,6 +39,11 @@ class Resultado:
     usados: list = field(default_factory=list)
     avisos: list = field(default_factory=list)
     logo: bool = False
+    anims: list = field(default_factory=list)          # animações no animacoes.ass (conferidas com a legenda depois)
+    lugares: object = None
+    W: int = 1080
+    H: int = 1920
+    pasta: object = None
 
 
 # ---------------------------------------------------------------- logo
@@ -198,7 +203,8 @@ class Lugares:
                     area += max(0.0, min(x1, zx1) - max(x0, zx0)) * max(0.0, min(y1, zy1) - max(y0, zy0))
         return area
 
-    def _y_livre(self, t: float, dur: float, larg: float, acima: float, abaixo: float, preferido: str):
+    def _y_livre(self, t: float, dur: float, larg: float, acima: float, abaixo: float, preferido: str,
+                 obstaculos: list | None = None):
         cands = list(CANDIDATOS_ALTO if preferido != "baixo" else reversed(CANDIDATOS_ALTO))
         x0, x1 = (self.W - larg) / 2, (self.W + larg) / 2
         for f in cands:
@@ -207,6 +213,8 @@ class Lugares:
             if a < self.y_min or b > self.y_max or (a < self.legenda[1] and b > self.legenda[0]):
                 continue
             if t < self.gancho_ate and a < self.gancho[1] and b > self.gancho[0]:
+                continue
+            if any(min(x1, ox1) > max(x0, ox0) and min(b, oy1) > max(a, oy0) for ox0, ox1, oy0, oy1 in obstaculos or []):
                 continue
             if self._rosto(t, t + dur, x0, x1, a, b) <= 0:
                 return y
@@ -229,6 +237,56 @@ class Lugares:
                     return round(tt, 3), y
             tt += PASSO_ESPERA
         return None
+
+
+def conferir_legenda(res: "Resultado", ass_legendas, total: float) -> int:
+    """Depois do legendas.ass pronto: a legenda desvia do rosto e pode subir (no close vai a ~y 510); nenhuma animação
+    com lugar (contador, "curte e segue", sininho) pode ficar em cima dela, do gancho, dos pop-ups ou dos selos em
+    NENHUM instante. Quem bate muda de altura, espera (contador: até 1,5 s; outros: até 3 s) ou sai com aviso.
+    Regrava o animacoes.ass. Devolve quantas mudaram."""
+    from .renderizar import _caixas_ass
+    lug = res.lugares
+    if not res.anims or lug is None or res.pasta is None:
+        return 0
+    mudou, fica = 0, []
+    for a in res.anims:
+        cx = animacoes.caixa(a["id"], res.W, res.H, a["params"]) if "y" in a["params"] else None
+        if not cx:
+            fica.append(a)
+            continue
+        larg, acima, abaixo = cx
+        x0, x1 = (res.W - larg) / 2, (res.W + larg) / 2
+
+        def bate(t, y):
+            return any(min(x1, b[1]) > max(x0, b[0]) and min(y + abaixo, b[3]) > max(y - acima, b[2])
+                       for b in _caixas_ass(ass_legendas, t, t + a["dur"], res.W, res.H))
+        if not bate(a["t"], a["params"]["y"]):
+            fica.append(a)
+            continue
+        espera = ESPERA_VALOR if a["id"] == "contador_rs" else ESPERA_MAX
+        tt, achou = a["t"], None
+        while tt <= a["t"] + espera + 1e-6 and tt + a["dur"] <= total - 0.3:
+            obst = _caixas_ass(ass_legendas, tt, tt + a["dur"], res.W, res.H)
+            y = lug._y_livre(tt, a["dur"], larg, acima, abaixo, a["params"].get("lugar") or "alto", obst)
+            if y is not None:
+                achou = (tt, y)
+                break
+            tt += PASSO_ESPERA
+        nome = animacoes.POR_ID[a["id"]]["nome"]
+        mudou += 1
+        if achou is None:
+            res.avisos.append(f"{nome}: a legenda ocupa o único lugar livre do rosto nesse momento; ficou de fora.")
+            res.usados = [u for u in res.usados if not (u.get("id") == a["id"] and u.get("t") == round(a["t"], 2))]
+            continue
+        for u in res.usados:
+            if u.get("id") == a["id"] and u.get("t") == round(a["t"], 2):
+                u["t"] = round(achou[0], 2)
+        a["t"], a["params"]["y"] = achou[0], round(achou[1])
+        fica.append(a)
+    if mudou:
+        res.anims[:] = fica
+        animacoes.gerar_ass(fica, res.W, res.H, Path(res.pasta) / "animacoes.ass")
+    return mudou
 
 
 # contexto do render em andamento (a thread que renderiza o corte): o editor da 1.6 usa o mesmo lugar livre
@@ -537,6 +595,7 @@ def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, o
             filtros.append(f"{res.atual}[xo{j}]overlay=0:0:eof_action=pass[xov{j}]")
         res.atual = f"[xov{j}]"
 
+    res.anims, res.lugares, res.W, res.H, res.pasta = anims, lugares, W, H, pasta
     if anims:
         ass = pasta / "animacoes.ass"
         if animacoes.gerar_ass(anims, W, H, ass):

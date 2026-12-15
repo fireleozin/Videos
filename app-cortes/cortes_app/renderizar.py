@@ -2847,6 +2847,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        duvidosas=duvidosas,
                                        evitar=[meme_t] if meme_t is not None else [],
                                        emojis_legenda=emojis_leg) or []
+    if _extras is not None and _extras.anims:   # animação nunca em cima da legenda (que desvia do rosto e sobe)
+        try:
+            extras_corte.conferir_legenda(_extras, pasta_trabalho / "legendas.ass", total)
+        except Exception as e:  # noqa: BLE001
+            _aviso(f"Conferência das animações com a legenda ignorada: {e}")
     etapas["legenda"] = round(time.monotonic() - t_leg, 1)
     # emoji acima da palavra-chave (modificador da legenda): nunca junto de um emoji de reação nem do meme
     emojis_leg = [e for e in emojis_leg if all(abs(e["t"] - x) >= 1.6 for x in emojis_usados)
