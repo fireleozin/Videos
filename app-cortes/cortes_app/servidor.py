@@ -1553,7 +1553,34 @@ def salvar_faturamento(canal: str, d: dict = Body(...)):
         _n_da_serie(sel)
         c["selo_serie"] = sel
         config.salvar(cfg)
+    _atualizar_pendencias_serie(canal, data)
     return _serie_para_ui(config.carregar(), canal)
+
+
+def _atualizar_pendencias_serie(canal: str, data: str) -> None:
+    """Valor do dia anotado: os lotes que perguntavam por ele ("Quanto o Danilo fez em 13/12?") param de perguntar
+    na hora (sem esperar o próximo render). Recalcula pelo pipeline (serie_do_lote, sem congelar o selo); se der
+    errado, só tira a pergunta. Nunca falha o salvamento do faturamento."""
+    try:
+        pastas = [x for x in config.LOTES.iterdir() if x.is_dir()]
+    except OSError:
+        return
+    for pasta in pastas:
+        lote = pasta.name
+        try:
+            dados = pipeline.ler(lote, "lote.json", {}) or {}
+            pend = dados.get("serie_faturamento_pendente")
+            if not isinstance(pend, dict) or pend.get("data") != data or pend.get("canal") != canal:
+                continue
+            with config.trava(pasta / "lote.json"):
+                try:
+                    pipeline.serie_do_lote(lote, congelar=False)
+                except Exception:  # noqa: BLE001
+                    dados = pipeline.ler(lote, "lote.json", {}) or {}
+                    dados["serie_faturamento_pendente"] = None
+                    pipeline.gravar_lote(lote, dados)
+        except Exception:  # noqa: BLE001
+            continue
 
 
 @app.post("/api/canais")

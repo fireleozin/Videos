@@ -97,3 +97,18 @@ def test_lote_mostra_serie_pendente_e_atualiza_selo(cliente, lote_sintetico):
     assert d["serie_faturamento_pendente"]["pergunta"].startswith("Quanto") and d["selo_serie"]["texto"] == "DIA 12"
     assert cliente.delete(f"/api/lotes/{lote.id}/selo_serie").status_code == 200
     assert cliente.get(f"/api/lotes/{lote.id}").json()["selo_serie"] is None
+
+
+def test_faturamento_salvo_tira_a_pergunta_dos_lotes(cliente, lote_sintetico):
+    from cortes_app import pipeline
+    cliente.put("/api/canais/danilo/serie", json={"ligado": True, "tipo": "dia", "valor_total": 30000, "comeco": "2026-12-01"})
+    a = lote_sintetico(nome="la")
+    b = lote_sintetico(nome="lb")
+    for lote, data in ((a.id, "2026-12-13"), (b.id, "2026-12-12")):
+        dados = pipeline.ler(lote, "lote.json")
+        dados["serie_faturamento_pendente"] = {"data": data, "canal": "danilo", "pergunta": "Quanto o Danilo fez?"}
+        pipeline.gravar(lote, "lote.json", dados)
+    assert cliente.post("/api/canais/danilo/faturamento", json={"valor": 300, "data": "2026-12-13"}).status_code == 200
+    # o lote daquele dia para de perguntar já (sem recarregar nem gerar); o de outro dia continua perguntando
+    assert cliente.get(f"/api/lotes/{a.id}").json()["serie_faturamento_pendente"] is None
+    assert cliente.get(f"/api/lotes/{b.id}").json()["serie_faturamento_pendente"]["data"] == "2026-12-12"
