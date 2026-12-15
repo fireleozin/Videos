@@ -99,7 +99,9 @@ def estado(cfg: dict | None = None) -> dict:
     v = instalado()
     d = _ler_verificado()
     ms = ((d.get("ms_por_quadro") or {}).get(v) if v else None)
-    return {"instalado": v, "ligado": ligado(cfg), "licenca": LICENCA, "aviso": AVISO_LICENCA, "padrao": PADRAO,
+    from . import leve      # 1.6.1 (L3): no modo PC leve o recomendado é o "Rápido" (a pessoa ainda escolhe)
+    padrao = "n" if leve.ligado(cfg if cfg is not None else None) else PADRAO
+    return {"instalado": v, "ligado": ligado(cfg), "licenca": LICENCA, "aviso": AVISO_LICENCA, "padrao": padrao,
             "variantes": [{"id": k, "nome": x["nome"], "mb": round(x["tamanho"] / 1e6, 1)} for k, x in VARIANTES.items()],
             "ms_por_quadro": ms, "segundos_por_minuto": segundos_por_minuto(ms),
             "baixando": _estado["baixando"], "progresso": round(_estado["progresso"], 3), "erro": _estado["erro"]}

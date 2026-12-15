@@ -395,11 +395,13 @@ def main() -> None:
             if parado < limite:
                 avisou = False
                 continue
-            if servidor.trabalho_ativo():
+            if servidor.manter_aberto():
                 if not avisou and icone is not None:
                     try:
                         icone.notify("A janela foi fechada, mas ainda tem vídeo sendo processado. O app fecha "
-                                     "sozinho quando terminar.", "Estúdio de Cortes")
+                                     "sozinho quando terminar." if servidor.trabalho_ativo() else
+                                     "A janela foi fechada. O app continua aberto (perto do relógio) para a fila "
+                                     "da noite.", "Estúdio de Cortes")
                     except Exception:
                         pass
                     avisou = True

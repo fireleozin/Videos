@@ -52,6 +52,8 @@ from .efeitos_prontos_api import router as _prontos_router; app.include_router(_
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
 from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
 from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
+from .fila_api import router as _fila_router; app.include_router(_fila_router)  # noqa: E402,E702  fila da noite e PC leve (1.6.1)
+from . import fila  # noqa: E402
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -512,7 +514,7 @@ def _resumo_lote(lote: str) -> dict:
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),
-            "miniatura_url": mini}
+            "miniatura_url": mini, "noite": fila.resumo_lote(lote)}    # 1.6.1 (L4): na fila da noite
 
 
 @app.get("/api/lotes")
@@ -555,6 +557,9 @@ async def criar_lote(request: Request):
         except ValueError as e:
             erro(400, str(e))
     lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs, opcoes, canal)
+    if d.get("quando") == "noite":           # 1.6.1 (L4): "Processar à noite"
+        fila.agendar(lote, "analisar")
+        return {"id": lote, "noite": fila.resumo_lote(lote)}
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
     return {"id": lote}
@@ -868,6 +873,10 @@ async def renderizar(lote: str, request: Request):
         erro(400, "O lote ainda não tem sugestões.")
     if plano.get("modo") != "edicao" and not any(c.get("aprovado") for c in plano.get("cortes", [])):
         erro(400, "Nenhum corte selecionado.")
+    if (corpo or {}).get("quando") == "noite":     # 1.6.1 (L4): "Gerar à noite"
+        fila.agendar(lote, "renderizar", itens)
+        return {"ok": True, "noite": fila.resumo_lote(lote)}
+    fila.remover(lote)                             # gerar agora: sai da fila da noite (não gera duas vezes)
     pid = pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)
     pipeline.status(lote, "renderizando", 0.0, "Começando a renderização…", pid=pid)
     return {"ok": True}
@@ -878,6 +887,7 @@ def reanalisar(lote: str):
     _lote_existe(lote)
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         erro(409, "O lote já está sendo processado.")
+    fila.remover(lote)                             # 1.6.1 (L4): analisar agora tira da fila da noite
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Recomeçando a análise…", pid=pid)
     return {"ok": True}
@@ -1827,6 +1837,14 @@ def pagina_fechou() -> bool:
     return _fechou["quando"] > _ultimo_sinal - 1
 
 
+def manter_aberto() -> bool:
+    """Trabalho em andamento ou lote esperando a fila da noite (1.6.1): a janela fechou, mas o app fica."""
+    try:
+        return trabalho_ativo() or fila.tem_pendentes()
+    except Exception:
+        return trabalho_ativo()
+
+
 def trabalho_ativo() -> bool:
     """Tem lote analisando/renderizando, prévia, download ou referência em andamento?"""
     try:
@@ -1948,6 +1966,10 @@ def preparar_inicio():
         transcrever.limpar_travas()
         from . import efeitos_prontos
         efeitos_prontos.limpar_sobras()
+    except Exception:
+        pass
+    try:
+        fila.iniciar_vigia()                # 1.6.1 (L4): fila da noite (confere a cada 20 s)
     except Exception:
         pass
     for t, alvo in ((60, _limpeza_periodica), (20, _atualizar_baixador_diario)):
