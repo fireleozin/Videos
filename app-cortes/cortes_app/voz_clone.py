@@ -41,19 +41,21 @@ LIMITE_TEXTO = 5000
 VEL_MIN, VEL_MAX = 0.8, 1.25
 EXT_REF = {".wav", ".mp3", ".m4a", ".aac", ".ogg", ".oga", ".opus", ".flac", ".webm", ".mp4", ".mov", ".3gp", ".amr"}
 
-# Modelos locais oferecidos no app: SÓ os de licença comercial (código e pesos). Medições do teste de 15/12
-# (docs/API.md e TERCEIROS.md): o tempo é de CPU de 4 núcleos, por 15 s de fala.
+# Modelos locais oferecidos no app: SÓ os de licença comercial (código e pesos), conferida em 15/12 (TERCEIROS.md).
+# Comparação com a voz do Danilo em 15/12: Chatterbox teve a voz mais parecida (0,95 numa escala em que outro
+# trecho real dele dá 0,97) e o texto certo; Qwen3-TTS ficou logo atrás (0,93), trocando uma ou outra palavra.
 MOTORES = {
     "chatterbox": {
         "nome": "Chatterbox Multilingual", "autor": "Resemble AI", "licenca": "MIT (código e modelo)",
         "pacotes": ["chatterbox-tts==0.1.7", "setuptools<81"], "repo": "ResembleAI/chatterbox",
-        "tamanho_gb": 4.9, "baixar_gb": 3.6, "precisa_texto_ref": False,
-        "nota": "Sotaque brasileiro bom e voz parecida. Põe uma marca d'água inaudível (Perth) no áudio.",
+        "tamanho_gb": 4.7, "baixar_gb": 3.0, "precisa_texto_ref": False,
+        "nota": "O mais parecido com a voz original no teste com a voz do Danilo, sem errar o texto. Põe uma marca d'água "
+                "inaudível (Perth) no áudio.",
     },
     "qwen3": {
         "nome": "Qwen3-TTS 0.6B", "autor": "Alibaba (Qwen)", "licenca": "Apache-2.0 (código e modelo)",
         "pacotes": ["qwen-tts==0.1.1"], "repo": "Qwen/Qwen3-TTS-12Hz-0.6B-Base",
-        "tamanho_gb": 4.3, "baixar_gb": 2.9, "precisa_texto_ref": True,
+        "tamanho_gb": 4.1, "baixar_gb": 2.5, "precisa_texto_ref": True,
         "nota": "Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).",
     },
 }
@@ -221,8 +223,9 @@ def instalar_motor(motor: str) -> dict:
         except OSError:
             livre = 999
         if livre < m["tamanho_gb"] + 1.0:
-            raise ErroVoz(f"Falta espaço no disco do app: o modelo precisa de ~{m['tamanho_gb']:.1f} GB e há "
-                          f"{livre:.1f} GB livres. Libere espaço (Configurações › Limpeza) e tente de novo.", 507)
+            precisa, tem = f"{m['tamanho_gb']:.1f}".replace(".", ","), f"{livre:.1f}".replace(".", ",")
+            raise ErroVoz(f"Falta espaço no disco do app: o modelo precisa de ~{precisa} GB e há {tem} GB livres. "
+                          "Libere espaço (Configurações › Limpeza) e tente de novo.", 507)
         if not _uv():
             raise ErroVoz("Não achei o instalador de pacotes (uv) do app. Rode o instalar.bat de novo.", 500)
         _instalacao.update(rodando=True, motor=motor, etapa="Preparando", progresso=0.02, erro=None, log=[])
@@ -646,7 +649,7 @@ def tarefas() -> list[dict]:
 def estimativa(provedor: str, motor: str, texto: str) -> dict:
     n = len(_limitar_texto(texto))
     fala_s = n / 14.0                                    # ~14 caracteres por segundo de fala em PT-BR
-    rtf = preferencias()["rtf"].get(motor) or {"chatterbox": 3.0, "qwen3": 4.0}.get(motor, 4.0)
+    rtf = preferencias()["rtf"].get(motor) or {"chatterbox": 4.0, "qwen3": 6.0}.get(motor, 5.0)
     est = {"caracteres": n, "fala_s": round(fala_s, 1)}
     if provedor == "local":
         est["tempo_s"] = round(fala_s * rtf + 40)        # +40 s para carregar o modelo
@@ -811,6 +814,19 @@ def _slug(s: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:30] or "voz"
 
 
+def _threads() -> int:
+    """Núcleos para o modelo: os físicos; com o PC ocupado (render rodando), a metade. Mais threads que núcleos
+    livres deixa o PyTorch MUITO mais lento (no teste, 4 threads disputando a CPU renderam menos que 1)."""
+    try:
+        import psutil
+        n = psutil.cpu_count(logical=False) or os.cpu_count() or 2
+        if psutil.cpu_percent(interval=0.3) > 50:
+            n = max(1, n // 2)
+        return int(n)
+    except Exception:  # noqa: BLE001
+        return 0                              # 0 = o PyTorch escolhe
+
+
 def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
     motor = t["motor"]
     frases = partes(t["texto"])
@@ -818,7 +834,7 @@ def _gerar_local(t: dict, p: dict, trab: Path) -> list[Path]:
     pedido.write_text(json.dumps({"motor": motor, "acao": "gerar", "repo": MOTORES[motor]["repo"],
                                   "referencia": str(referencia(p["id"])), "ref_texto": p.get("ref_texto") or "",
                                   "partes": frases, "saida": str(trab), "semente": 7,
-                                  "threads": 0}, ensure_ascii=False),   # 0 = o PyTorch escolhe (núcleos físicos)
+                                  "threads": _threads()}, ensure_ascii=False),
                       encoding="utf-8")
     t.update(mensagem="Carregando o modelo de voz (leva ~1 min)", progresso=0.05)
     pr = subprocess.Popen([str(_python_motor(motor)), str(MOTOR_SCRIPT), str(pedido)],

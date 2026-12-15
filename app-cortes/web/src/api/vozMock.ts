@@ -21,11 +21,11 @@ function tom(f = 180, s = 1.2): string {
 let prefs: PreferenciasVoz = { provedor: 'local', motor: 'chatterbox', formato: 'm4a', velocidade: 1 }
 const motores: EstadoMotores = {
   motores: [
-    { id: 'chatterbox', nome: 'Chatterbox Multilingual', autor: 'Resemble AI', licenca: 'MIT (código e modelo)', tamanho_gb: 4.9,
-      baixar_gb: 3.6, nota: "Sotaque brasileiro bom e voz parecida. Põe uma marca d'água inaudível (Perth) no áudio.",
-      precisa_texto_ref: false, instalado: true, ocupado_gb: 4.8, rtf: 3.1 },
-    { id: 'qwen3', nome: 'Qwen3-TTS 0.6B', autor: 'Alibaba (Qwen)', licenca: 'Apache-2.0 (código e modelo)', tamanho_gb: 4.3,
-      baixar_gb: 2.9, nota: 'Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).',
+    { id: 'chatterbox', nome: 'Chatterbox Multilingual', autor: 'Resemble AI', licenca: 'MIT (código e modelo)', tamanho_gb: 4.7,
+      baixar_gb: 3.0, nota: "O mais parecido com a voz original no teste com a voz do Danilo, sem errar o texto. Põe uma marca d'água inaudível (Perth) no áudio.",
+      precisa_texto_ref: false, instalado: true, ocupado_gb: 4.6, rtf: 3.1 },
+    { id: 'qwen3', nome: 'Qwen3-TTS 0.6B', autor: 'Alibaba (Qwen)', licenca: 'Apache-2.0 (código e modelo)', tamanho_gb: 4.1,
+      baixar_gb: 2.5, nota: 'Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).',
       precisa_texto_ref: true, instalado: false, ocupado_gb: 0, rtf: null },
   ],
   padrao: 'chatterbox',

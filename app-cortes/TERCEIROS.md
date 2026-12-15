@@ -78,7 +78,8 @@ Ficaram de FORA do app (só foram testados para comparação): XTTS-v2 (Coqui Pu
 comercial, e a Coqui fechou, então não há como comprar a licença), F5-TTS e o ajuste PT-BR `firstpixel/F5-TTS-pt-br`
 (pesos CC-BY-NC 4.0, por causa do conjunto de dados Emilia), OmniVoice (pesos CC-BY-NC), Fish Audio/OpenAudio
 (licença de pesquisa) e OpenVoice v2 (MIT, mas não fala português: só converte o "timbre" de outra voz pronta).
-GPT-SoVITS (MIT) não fala português.
+GPT-SoVITS (MIT) não fala português. VoxCPM2 (OpenBMB, Apache-2.0 no código e nos pesos) pode ser usado
+comercialmente, mas ficou fora por enquanto: 5 GB, mais lento no processador e, no teste, pulou palavras do texto.
 
 **ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
 usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).
