@@ -1082,8 +1082,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
         for p in pops:
             try:
-                desenho = _popup(p, W, H, tam_pop, ocupado, estilo_pop)
+                desenho = _popup(p, W, H, tam_pop, ocupado, estilo_pop, ocupado[n_antes_leg:n_depois_leg])
                 if desenho:                   # sem lugar livre (rosto, selo, gancho): o pop-up não entra
+                    if p.get("_legenda_cede"):     # dinheiro: a legenda sai do lugar enquanto ele está na tela
+                        ev = _legenda_cede(ev, *p["_legenda_cede"])
                     ev += desenho
                     usados.append((p["t"], p["texto"]))
             except Exception:         # enfeite nunca derruba o vídeo
@@ -2563,9 +2565,14 @@ def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, b
             txt(7, "\\frz-4", texto + excl)]
 
 
-def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "classico") -> list:
+def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "classico",
+           legenda: list | None = None) -> list:
     """Pop-up de um número falado ("R$ 300", "143 km") no estilo escolhido em Aparência. Entra com estouro e
-    sai em fade. A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal."""
+    sai em fade. A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal.
+    Sem lugar livre: 1) a versão menor (80%), também logo acima da cabeça e logo abaixo do queixo; 2) só para
+    DINHEIRO (o valor na hora em que ele fala é o centro do canal): a legenda cede o lugar enquanto o pop-up está
+    na tela (legenda = as faixas dela no "ocupado"; o valor já está no pop-up) e só a faixa olhos-boca do rosto é
+    proibida. Nesse caso p["_legenda_cede"] = (t0, t1, y0, y1) diz de onde a legenda sai. Sem lugar: []."""
     estilo = estilo if estilo in ESTILOS_POPUP else "classico"
     t = p["t"]
     base = str(p["texto"]).upper()
@@ -2576,44 +2583,109 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
         base += ",00"
     texto, rotulo = _esc(base), _esc(str(p.get("rotulo") or "").upper())
     excl = "!" if p.get("tipo", "dinheiro") == "dinheiro" and estilo in ("classico", "adesivo") else ""
-    bw, bh = _medidas_popup(estilo, texto + excl, rotulo, tam)
     t1 = t + dur_popup(estilo)
     vertical = H > W
     rostos = p.get("rostos") or []
-    folga = tam * 0.35                 # respiro acima da testa (o card "colado" no rosto parece erro)
-    zonas = [(x0, x1, y0 - folga, y1) for x0, x1, y0, y1 in zonas_rosto(rostos, W, H)]
+    dinheiro = p.get("tipo", "dinheiro") == "dinheiro"
+    legenda = legenda or []
 
-    def bate_ocupado(cx, cy):
-        y0, y1 = cy - bh / 2, cy + bh / 2
-        return any(ta < t1 and t < tb and y0 < b and a < y1 for a, b, ta, tb in ocupado)
+    def zonas(tam_, so_olhos):
+        out = []
+        for (x0, x1, y0, y1), (rx, ry, rh) in zip(zonas_rosto(rostos, W, H), rostos):
+            if so_olhos:        # só a faixa dos olhos até a boca (a testa e o boné podem ficar por baixo)
+                fh = max(rh, 0.05) * H
+                out.append((x0, x1, ry * H - 0.30 * fh, y1))
+            else:               # da testa à boca, com respiro acima da testa
+                out.append((x0, x1, y0 - tam_ * 0.35, y1))
+        return out
 
-    def conflito(cx, cy):
-        x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
-        if bate_ocupado(cx, cy):
-            return True
-        for zx0, zx1, zy0, zy1 in zonas:
-            if x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1:
+    def tentar(tam_, ocup, so_olhos):
+        bw, bh = _medidas_popup(estilo, texto + excl, rotulo, tam_)
+        zs = zonas(tam_, so_olhos)
+
+        def conflito(cx, cy):
+            x0, x1, y0, y1 = cx - bw / 2, cx + bw / 2, cy - bh / 2, cy + bh / 2
+            if x0 < 0 or x1 > W:
                 return True
-        return False
+            if any(ta < t1 and t < tb and y0 < b and a < y1 for a, b, ta, tb in ocup):
+                return True
+            return any(x0 < zx1 and zx0 < x1 and y0 < zy1 and zy0 < y1 for zx0, zx1, zy0, zy1 in zs)
 
-    # nada abaixo de ~80% na vertical: ali ficam a descrição e os botões do TikTok/Reels
-    if vertical:   # acima da cabeça (no peito parece "edição automática"); centro primeiro, depois os lados
-        topo = 230 + bh / 2 + 6                 # nunca na faixa das abas do app
-        ys = [y for y in (0.30, 0.25, 0.21, 0.17) if H * y >= topo] or [topo / H]
-        xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]
-        cand = [(W * x, H * y) for y in ys for x in xs]
-        # rosto grande ocupando o alto (GoPro perto do rosto): abaixo do queixo, acima da legenda e dos botões
-        cand += [(W * x, H * y) for y in (0.56, 0.50, 0.62) for x in xs]
-    else:
-        cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
-    livre = [c for c in cand if not conflito(*c)]
-    if not livre:
-        # nada livre: sem pop-up. Ele nunca cobre o rosto (testa/óculos) nem outro elemento (selo, gancho, legenda,
+        if vertical:   # acima da cabeça (no peito parece "edição automática"); centro primeiro, depois os lados
+            topo = 230 + bh / 2 + 6                 # nunca na faixa das abas do app
+            ys = [y for y in (0.30, 0.25, 0.21, 0.17) if H * y >= topo] or [topo / H]
+            xs = [0.5, max(0.5 * bw / W + 0.04, 0.27), min(1 - 0.5 * bw / W - 0.04, 0.73)]
+            cand = [(W * x, H * y) for y in ys for x in xs]
+            if zs:     # logo acima da cabeça e logo abaixo do queixo de quem está na tela
+                cima = min(z[2] for z in zs) - bh / 2 - 10
+                baixo = max(z[3] for z in zs) + bh / 2 + 16
+                cand += [(W * x, y) for y in (cima, baixo) if topo <= y <= 0.74 * H for x in xs]
+            # rosto grande ocupando o alto (GoPro perto do rosto): abaixo do queixo, acima da legenda e dos botões
+            cand += [(W * x, H * y) for y in (0.56, 0.50, 0.62) for x in xs]
+        else:
+            cand = [(W * x, H * y) for x, y in ((0.78, 0.2), (0.22, 0.2), (0.5, 0.17), (0.78, 0.55), (0.22, 0.55))]
+        livre = [c for c in cand if not conflito(*c)]
+        return (livre[0], bw, bh) if livre else None
+
+    achado, tam_usado, cede = None, tam, False
+    for tam_ in (tam, int(tam * 0.8)):                      # 1) normal; versão menor (80%)
+        achado = tentar(tam_, ocupado, False)
+        if achado:
+            tam_usado = tam_
+            break
+    if not achado and dinheiro and legenda:                 # 2) dinheiro: a legenda cede o lugar
+        sem_leg = [o for o in ocupado if o not in legenda]
+        for tam_ in (tam, int(tam * 0.8)):
+            achado = tentar(tam_, sem_leg, True)
+            if achado:
+                tam_usado, cede = tam_, True
+                break
+    if not achado:
+        # nada livre: sem pop-up (km, horas). Ele nunca cobre a faixa olhos-boca nem outro elemento (selo, gancho,
         # comentário); o valor continua na legenda
         return []
-    cx, cy = livre[0]
+    (cx, cy), bw, bh = achado
+    if cede:
+        p["_legenda_cede"] = (t, t1, cy - bh / 2, cy + bh / 2)
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
-    return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam, t, t1, excl)
+    return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam_usado, t, t1, excl)
+
+
+ESTILOS_LINHA_LEGENDA = ("Leg", "Kar", "Nova")
+
+
+def _legenda_cede(ev: list, t0: float, t1: float, y0: float, y1: float, margem: float = 60.0) -> list:
+    """Tira a legenda da faixa [y0, y1] (± margem) entre t0 e t1 (o pop-up de dinheiro está ali e já mostra o
+    valor): o evento que começa antes termina em t0; o que termina depois começa em t1; o de dentro some."""
+    def seg(ts):
+        h, m, x = ts.split(":")
+        return int(h) * 3600 + int(m) * 60 + float(x)
+    out = []
+    for ln in ev:
+        c = ln.split(",", 9)
+        if not ln.startswith("Dialogue:") or len(c) < 10:
+            out.append(ln)
+            continue
+        camada, estilo_l = c[0].split(":")[1].strip(), c[3].strip()
+        e_legenda = estilo_l in ESTILOS_LINHA_LEGENDA or (estilo_l == "Caixa" and camada == "0")
+        m = re.search(r"\\pos\([-\d.]+,([-\d.]+)\)", c[9])
+        if not e_legenda or not m:
+            out.append(ln)
+            continue
+        y = float(m.group(1))
+        try:
+            a, b = seg(c[1]), seg(c[2])
+        except ValueError:
+            out.append(ln)
+            continue
+        if b <= t0 or a >= t1 or not (y0 - margem <= y <= y1 + margem):
+            out.append(ln)
+            continue
+        if a < t0 - 0.05:
+            out.append(",".join(c[:2] + [_ts(t0)] + c[3:]))
+        if b > t1 + 0.05:
+            out.append(",".join(c[:1] + [_ts(t1)] + c[2:]))
+    return out
 
 
 def gerar_srt(palavras: list, censura: dict, caminho: str) -> None:
