@@ -120,6 +120,7 @@ def iniciar(pedido: list, destino: str, com_legenda: bool = True) -> dict:
 
 
 def _copiar(est: dict, itens: list, dest: Path, com_legenda: bool) -> None:
+    parcial = None
     try:
         for it in itens:
             if est["cancelar"]:
@@ -131,7 +132,8 @@ def _copiar(est: dict, itens: list, dest: Path, com_legenda: bool) -> None:
                 est["pulados"] += 1                       # já copiado antes (mesmo nome e tamanho)
                 est["bytes_feitos"] += it["tamanho"]
             else:
-                parcial = alvo.with_name(alvo.name + ".parcial")
+                # nome único por trabalho: duas exportações para a mesma pasta não gravam no mesmo .parcial
+                parcial = alvo.with_name(f"{alvo.name}.{est['id']}.parcial")
                 with open(it["origem"], "rb") as f, open(parcial, "wb") as g:
                     while True:
                         if est["cancelar"]:
@@ -147,6 +149,7 @@ def _copiar(est: dict, itens: list, dest: Path, com_legenda: bool) -> None:
                     est["estado"] = "cancelado"
                     return
                 os.replace(parcial, alvo)
+                parcial = None
             if com_legenda:
                 try:
                     alvo.with_suffix(".txt").write_text(it["legenda"] + "\n", encoding="utf-8-sig")
@@ -162,6 +165,11 @@ def _copiar(est: dict, itens: list, dest: Path, com_legenda: bool) -> None:
                        if not isinstance(e, PermissionError) else
                        "O Windows não deixou gravar no destino (pasta protegida ou pen drive só de leitura).")
     finally:
+        if parcial is not None:          # erro de disco/pen drive tirado no meio: não deixa o pedaço para trás
+            try:
+                parcial.unlink(missing_ok=True)
+            except OSError:
+                pass
         est["fim"] = time.time()
         est["atual"] = ""
 

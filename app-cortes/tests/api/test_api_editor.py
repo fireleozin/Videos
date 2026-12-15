@@ -112,10 +112,55 @@ def test_meus_trechos_no_maximo_5_videos(cliente, lote_sintetico, sem_previa_de_
     assert cliente.post(f"/api/lotes/{l.id}/meus_trechos", json={"trechos": trechos[:5], "previa": False}).status_code == 200
 
 
+def _esperar_procura(cliente, url, limite=60.0):
+    import time
+    t0 = time.time()
+    while time.time() - t0 < limite:
+        d = cliente.get(url).json()
+        if d["estado"] != "procurando":
+            return d
+        time.sleep(0.1)
+    raise AssertionError("a procura de placas não terminou")
+
+
 def test_procurar_placas_no_corte(cliente, lote_sintetico):
     l = lote_sintetico(dur=6.0)
-    r = cliente.post(f"/api/lotes/{l.id}/placas/C1")
-    assert r.status_code == 200, r.text
-    d = r.json()
-    assert d["placas"] == [] and d["segundos_lidos"] == 4.0     # testsrc2 não tem placa
+    url = f"/api/lotes/{l.id}/placas/C1"
+    assert cliente.get(url).json()["estado"] is None
+    r = cliente.post(url)
+    assert r.status_code == 202, r.text
+    assert r.json()["estado"] in ("procurando", "pronto")
+    d = _esperar_procura(cliente, url)
+    assert d["estado"] == "pronto" and d["placas"] == [] and d["segundos_lidos"] == 4.0 and d["progresso"] == 1.0
+    assert d["detector"] == "cv"                                       # testsrc2 não tem placa
     assert cliente.post(f"/api/lotes/{l.id}/placas/C99").status_code == 404
+
+
+def test_procura_de_placas_em_segundo_plano_uma_por_vez(cliente, lote_sintetico, monkeypatch):
+    import threading
+    from cortes_app import placas
+    l = lote_sintetico(dur=6.0)
+    solta = threading.Event()
+    chamadas = []
+
+    def lenta(src, a, b, *x, **k):
+        chamadas.append((a, b))
+        if placas.AO_LER:
+            placas.AO_LER(0.5)
+        solta.wait(10)
+        return [{"inicio": a, "fim": b, "t": a + 1, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.04, "nota": 0.9, "n": 3}]
+    monkeypatch.setattr(placas, "placas_do_trecho", lenta)
+    url = f"/api/lotes/{l.id}/placas/C1"
+    assert cliente.post(url).status_code == 202
+    assert cliente.post(url).json()["estado"] == "procurando"           # duplo clique: a mesma procura
+    assert cliente.post(f"/api/lotes/{l.id}/placas/C2").status_code == 409   # outra procura: espera
+    d = cliente.get(url).json()
+    assert d["estado"] == "procurando" and 0 < d["progresso"] < 1
+    solta.set()
+    d = _esperar_procura(cliente, url)
+    assert d["estado"] == "pronto" and len(d["placas"]) == 1 and d["placas"][0]["video"] == "V1"
+    assert len(chamadas) == 1                                           # o segundo clique não rodou de novo
+    assert placas.AO_LER is None
+    # lote gerando vídeos: não procura (o processador é do render)
+    pipeline.status(l.id, "renderizando", 0.2, "…")
+    assert cliente.post(url).status_code == 409

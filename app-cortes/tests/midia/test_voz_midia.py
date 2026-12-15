@@ -11,8 +11,10 @@ import pytest
 from cortes_app import config, voz_clone as vc
 
 FALSO = '''
-import json, subprocess, sys
+import json, os, shutil, subprocess, sys
 p = json.load(open(sys.argv[1], encoding="utf-8"))
+if os.environ.get("VOZ_TESTE_PEDIDO"):
+    shutil.copy(sys.argv[1], os.environ["VOZ_TESTE_PEDIDO"])
 if p["acao"] == "baixar":
     print("FIM {}", flush=True); sys.exit(0)
 assert p["referencia"].endswith("referencia.wav")
@@ -40,8 +42,9 @@ def motor_falso(app_isolado, tmp_path, monkeypatch):
     monkeypatch.setattr(vc, "MOTOR_SCRIPT", script)
     monkeypatch.setattr(vc, "_python_motor", lambda motor: Path(sys.executable))
     monkeypatch.setattr(vc, "_transcrever_ref", lambda pid: vc.editar_perfil(pid, {"ref_texto": "texto da gravação"}))
-    vc.pasta_motor("chatterbox").mkdir(parents=True, exist_ok=True)
-    vc._marca_pronto("chatterbox").write_text("{}", encoding="utf-8")
+    for m in ("chatterbox", "voxcpm2"):                  # os dois "instalados"
+        vc.pasta_motor(m).mkdir(parents=True, exist_ok=True)
+        vc._marca_pronto(m).write_text("{}", encoding="utf-8")
     vc._tarefas.clear()
     vc._fila.clear()
     return script
@@ -117,7 +120,7 @@ def test_modelo_nao_instalado_explica(app_isolado, tmp_path, monkeypatch):
     monkeypatch.setattr(vc, "_transcrever_ref", lambda pid: None)
     p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
     with pytest.raises(vc.ErroVoz) as ei:
-        vc.gerar({"perfil": p["id"], "texto": "Oi", "provedor": "local", "motor": "qwen3"})
+        vc.gerar({"perfil": p["id"], "texto": "Oi", "provedor": "local", "motor": "voxcpm2"})
     assert ei.value.status == 409 and "não está instalado" in str(ei.value)
 
 
@@ -126,3 +129,42 @@ def test_apagar_perfil_mantem_registro(motor_falso, tmp_path):
     assert vc.apagar_perfil(p["id"])["ok"]
     assert vc.perfis() == []
     assert any(r["acao"] == "perfil_apagado" for r in vc.registro())
+
+
+def test_escolhe_o_modelo_e_confere_com_whisper(motor_falso, tmp_path, monkeypatch):
+    """VoxCPM2: vai frase por frase e com o texto da referência; o Whisper "ouviu" palavra pulada → aviso."""
+    pedido = tmp_path / "pedido_visto.json"
+    monkeypatch.setenv("VOZ_TESTE_PEDIDO", str(pedido))
+    monkeypatch.setattr(vc, "_transcrever_saida",
+                        lambda arq: "Fala rapaziada, hoje eu rodei 86 km. A meta era R$ 200, então bora que amanhã tem mais.")
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    t0 = time.time()
+    while vc._ler_perfil(p["id"]).get("transcrevendo") and time.time() - t0 < 10:   # transcrição em 2º plano
+        time.sleep(0.05)
+    texto = "Fala rapaziada! Hoje rodei oitenta e seis quilômetros. A meta era duzentos, então bora que bora, que amanhã tem mais."
+    t = _esperar(vc.gerar({"perfil": p["id"], "texto": texto, "provedor": "local", "motor": "voxcpm2",
+                           "formato": "wav", "velocidade": 1.0, "destino": "downloads", "semente": 42})["id"])
+    assert t["estado"] == "pronto", t["erro"]
+    visto = json.loads(pedido.read_text(encoding="utf-8"))
+    assert visto["motor"] == "voxcpm2" and visto["semente"] == 42 and visto["ref_texto"] == "texto da gravação"
+    assert visto["partes"] == ["Fala rapaziada! Hoje rodei oitenta e seis quilômetros.",
+                               "A meta era duzentos, então bora que bora, que amanhã tem mais."]
+    c = t["conferencia"]
+    assert c["aviso"] and c["faltou"] == ["bora que"] and c["sobrou"] == ["eu"]
+    assert vc.registro()[0]["erro_texto"] == c["wer"]
+    # Chatterbox: blocos grandes (o texto inteiro num bloco só) e fala certa = sem aviso
+    monkeypatch.setattr(vc, "_transcrever_saida", lambda arq: texto)
+    t2 = _esperar(vc.gerar({"perfil": p["id"], "texto": texto, "provedor": "local", "motor": "chatterbox",
+                            "formato": "m4a", "velocidade": 1.0, "destino": "downloads"})["id"])
+    assert json.loads(pedido.read_text(encoding="utf-8"))["partes"] == [texto]
+    assert t2["conferencia"]["aviso"] is False and t2["conferencia"]["wer"] == 0
+
+
+def test_sem_whisper_a_fala_sai_sem_conferencia(motor_falso, tmp_path, monkeypatch):
+    def quebra(arq):
+        raise RuntimeError("sem Whisper")
+    monkeypatch.setattr(vc, "_transcrever_saida", quebra)
+    p = vc.criar_perfil("Danilo", _gravacao(tmp_path), consentimento=True)
+    t = _esperar(vc.gerar({"perfil": p["id"], "texto": "Oi, tudo bem?", "provedor": "local", "motor": "chatterbox",
+                           "formato": "wav", "velocidade": 1.0, "destino": "downloads"})["id"])
+    assert t["estado"] == "pronto" and t["conferencia"] is None

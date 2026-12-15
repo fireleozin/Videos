@@ -472,14 +472,15 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
                     extras.append((rot, ["-ss", f"{max(t['orig_a'] + parado, 0):.3f}", "-t", "0.5",
                                          "-i", t.get("src_orig", t["src"])]))
                     filtros.append(f"[{{ENTRADA_{rot}}}:v]{midia.filtro_sdr(t.get('inf_orig', inf))}fps={fps},"
-                                   f"setpts=PTS-STARTPTS,trim=end_frame=1[s{rot}]")
+                                   f"setpts=PTS-STARTPTS,trim=end_frame=1"
+                                   f"{editor_render.filtro_borrar_quadro(t, rot, parado)}[s{rot}]")
                     if t["modo"] == "rosto" and not t.get("desfocado") and t.get("x_inicial") is not None:
                         cw, ch = _dims("rosto", inf, t.get("alt_rosto"))
                         filtros.append(f"[s{rot}]crop={cw}:{ch}:{t['x_inicial']}:{t['y_a']},"
                                        f"{_escala(ow, oh, cw, ch)}[lay{rot}]")
                     else:
                         filtros.append(_filtro_layout(rot, "cinema", t.get("inf_orig", inf), ow, oh, "", "", 0, 0,
-                                                      amp_cin))
+                                                      amp_cin, vista=t.get("vista")))
                     borrao = ",gblur=sigma=20" if t.get("desfocado") else ""   # sem a cópia desfocada: borra tudo
                     filtros.append(f"[lay{rot}]setsar=1,format=yuv420p{borrao},{laco}{z}{pad_v}[pv{i}_{j}]")
             if inf.tem_audio:
@@ -1197,7 +1198,7 @@ def _inicios_de_frase(pedacos: list, palavras: list, a: float) -> set:
 
 
 # ---------- privacidade: campo "ocultar" do corte ----------
-MOTIVOS_BIPAR = ("endereco", "nome", "telefone", "cpf", "placa", "cep")
+MOTIVOS_BIPAR = ("endereco", "nome", "telefone", "cpf", "placa", "cep", "palavrao")
 MOTIVOS_SEM_LEGENDA = ("gps", "oracao", "cortesia")
 ACOES_OCULTAR = ("bipar", "mascarar", "sem_legenda")
 
@@ -1250,6 +1251,13 @@ def _itens_ocultar(corte: dict) -> list:
         except (TypeError, ValueError):
             continue
     return out
+
+
+def _mascarar_palavrao(palavra: str, cfg: dict) -> str:
+    """"caralho," -> "c*ralho," (a mesma lista da legenda da narração, com as gírias como "carai")."""
+    from .narracao import PALAVROES_EXTRA
+    censura = cfg.get("censura") if isinstance(cfg.get("censura"), dict) else {}
+    return legendas.censurar(str(palavra), {**(config.PADRAO.get("censura") or {}), **PALAVROES_EXTRA, **censura})
 
 
 def _plano_v2(corte: dict) -> bool:
@@ -2051,6 +2059,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 pass
 
     t_comeco = time.monotonic()
+    editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
     # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
     trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos", []))
@@ -2107,7 +2116,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # 1.5 "Cortar no ritmo" (desligado por padrão): batidas da música no tempo do vídeo final (ver ritmo.py)
     semente_musica = f"{corte.get('id', '')}|{corte.get('titulo_gancho', '')}|{corte.get('titulo', '')}"
     grade_ritmo = None
-    if usar_musica and cfg.get("musica_ritmo"):
+    # editor 1.6: velocidade/replay mudam o tempo DEPOIS da montagem: a música entra depois deles (senão ficaria
+    # lenta ou repetida) e as cenas não dá para casar com a batida
+    tempo_editor = editor_render.tem_efeito_de_tempo(corte)
+    if usar_musica and cfg.get("musica_ritmo") and tempo_editor:
+        editor_render.avisar("“Cortar no ritmo” ficou desligado neste corte: a velocidade e o replay do editor mudam o "
+                             "tempo das cenas.")
+    if usar_musica and cfg.get("musica_ritmo") and not tempo_editor:
         try:
             grade_ritmo = ritmo.grade_do_render(cfg, efeitos.escolher_musica(cfg, semente_musica),
                                                 sum(float(t["fim"]) - float(t["inicio"]) for t in trechos) + 15)
@@ -2477,6 +2492,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             except Exception:
                 outras_por_video[vid] = []
         oc_vid = [(oa, ob, acao) for oa, ob, _mot, ov, acao in itens_ocultar if ov in (None, vid)]
+        # palavrão (1.4.1): bipe no áudio, mas a legenda mostra a palavra mascarada (C*RALHO), não "•••"
+        oc_palavrao = [(oa, ob) for oa, ob, mot, ov, acao in itens_ocultar
+                       if ov in (None, vid) and mot == "palavrao" and acao == "bipar"]
         folga_ini = 0.0 if t.get("_cont") else 0.05      # plano seguinte do mesmo trecho: a palavra é do anterior
         ult_oculta = None
         for w in palavras_vid:
@@ -2486,7 +2504,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     continue
                 fim = pausas.mapear(min(w[1], abs_ints[-1][1]) - 0.001, abs_ints)
                 fim = ini + 0.1 if fim is None or fim <= ini else fim
-                acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa}
+                palavrao = any(w[0] < ob and pausas._fim_real(w) > oa for oa, ob in oc_palavrao)
+                acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa
+                         and not (palavrao and (oa, ob) in oc_palavrao)}
                 oculta = privacidade.dentro(w[0], sensiveis.get(vid, [])) or bool(acoes & {"bipar", "mascarar"})
                 if oculta and ult_oculta is not None and palavras and palavras[-1][2] == "•••" \
                         and palavras[-1][3] == i and offset + ini - palavras[-1][1] < 0.6:
@@ -2498,7 +2518,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 if not oculta and not plano_v2 and legendas.palavra_duvidosa(w, cfg) and not _liberado(
                         {"video": vid, "inicio": float(w[0]), "acao": "sem_legenda"}, liberados_corte):
                     continue
-                texto = "•••" if oculta else w[2]
+                texto = "•••" if oculta else (_mascarar_palavrao(w[2], cfg) if palavrao else w[2])
                 palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
                 ult_oculta = True if oculta else None
                 if "sem_legenda" in acoes and not oculta:    # áudio normal; a palavra fica fora da legenda
@@ -2896,7 +2916,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         mist.extras = [(meme["caminho"], meme_t, meme.get("dur_som", meme["dur"]), ganho_m)]
     if _extras and _extras.sons:     # sons dos efeitos prontos (já com folga nas pontas e o ganho do guia)
         mist.extras = list(mist.extras) + list(_extras.sons)
-    if usar_musica:
+    if usar_musica and not tempo_editor:
         try:
             efeitos.preparar_musica(mist, cfg, semente_musica, [(w[0], w[1]) for w in palavras], pasta_trabalho)
         except Exception:
@@ -2965,6 +2985,12 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if novo_total:
         final_total = novo_total
         fade_final = novo_total if fade_final is not None else None
+    musica_depois = None
+    if usar_musica and tempo_editor:     # a música entra agora, no tempo novo (nem lenta nem repetida)
+        musica_depois = editor_render.musica_depois(
+            temp_saida, cfg, semente_musica,
+            editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]),
+            final_total, pasta_trabalho, fade_final)
     # volume final conferido (-14 LUFS ±0,4, pico real ≤ -1,5 dBTP): os 5 cortes do lote ficam iguais
     prog(0.95, "Conferindo o volume")
     volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final, final_total)
@@ -2988,6 +3014,10 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                  "lufs": volume.get("lufs"), "pico_dbtp": volume.get("pico"), "volume_corrigido": volume.get("corrigido")}
     relatorio["linha"] = _linha_relatorio(relatorio)
     relatorio["avisos"] = list(_extras.avisos) if _extras else []
+    relatorio["avisos"] += [x for x in editor_render.avisos() if x not in relatorio["avisos"]]   # editor 1.6
+    # 1.4.1: quantas placas o app borrou (selo "N placas desfocadas · conferir" na revisão)
+    relatorio["placas_borradas"] = sum(1 for t in info_trechos for ar in t.get("borrar") or [] if ar.get("placa"))
+    corte["placas_borradas"] = relatorio["placas_borradas"]
     if previa and corte.get("desfocar"):
         relatorio["aviso_previa"] = "A prévia sai sem o desfoque; o vídeo final sai com desfoque"
         relatorio["avisos"].append(relatorio["aviso_previa"])
@@ -3025,7 +3055,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         "ocultos": [[round(a, 2), round(b, 2)] for a, b in sorted(mudos)],
         "duvidosas": [[round(a, 2), round(b, 2)] for a, b in duvidosas],
         "edicoes": corte.pop("_edicoes_aplicadas", None) or [],      # editor 1.6: o que entrou de fato
+        **({"musica": musica_depois} if musica_depois else {}),
         "prontos": _extras.usados if _extras else [],                 # 1.5.0: efeitos prontos e animações
         "logo": bool(_extras and _extras.logo),
     }
+    editor_render.reajustar_tempos(corte)      # capítulos e tela no tempo de depois da velocidade/replay
     return round(final_total, 1)

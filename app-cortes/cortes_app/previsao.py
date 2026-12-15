@@ -17,6 +17,10 @@ ULTIMAS = 8
 ANALISE = ["baixando", "transcrevendo", "escolhendo", "criticando", "previas"]
 RENDER = ["renderizando"]
 _MEDIDAS = set(ANALISE + RENDER)
+# 1.4.1: procurar as placas (ligado no canal do Danilo) soma ao render. Enquanto o histórico deste PC não tiver
+# renders com placas, entra esta conta (segundos por minuto de vídeo): o simples lê 2 quadros/s; o melhor, a cada 5.
+PLACAS_CV_S_POR_MIN = 12.0
+PLACAS_LEITURA_S_POR_MIN = 4.0
 
 
 def _arq():
@@ -51,6 +55,8 @@ def registrar_troca(lote: str, antes: dict, nova_etapa: str) -> None:
         linha = {"quando": time.time(), "etapa": etapa, "segundos": round(dur, 1), "minutos_video": minutos,
                  "modo": dados.get("modo", "cortes"), "avaliador": dados.get("avaliador") or "",
                  "itens": n_itens}
+        if etapa == "renderizando":
+            linha["placas"] = placas_ligadas(dados)
         arq = _arq()
         with open(arq, "a", encoding="utf-8") as f:
             f.write(json.dumps(linha, ensure_ascii=False) + "\n")
@@ -89,8 +95,36 @@ def taxa(etapa: str, modo: str = "cortes", hist: list | None = None) -> dict | N
     return {"s_por_min": round(statistics.median(vals), 2), "n": len(vals)}
 
 
-def estimar(minutos: float, modo: str = "cortes") -> dict:
-    """Previsão antes de começar: {etapas: [{etapa, segundos, n}], analise_s, render_s, aprendido: bool}."""
+def placas_ligadas(dados: dict) -> bool:
+    """O lote vai procurar placas (opção do canal, ou o vídeo com narração/vlog com placas ligadas)?"""
+    try:
+        from . import canal_opcoes
+        return bool(canal_opcoes.valor(config.carregar(), dados.get("canal") or "danilo", "desfocar_placas")
+                    or (dados.get("opcoes") or {}).get("desfocar_placas"))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def placas_s_por_min() -> float:
+    """Segundos por minuto de vídeo para procurar as placas (detector em uso neste PC)."""
+    try:
+        from . import placas, placas_ia
+        if placas.detector_em_uso() != "cv":
+            spm = placas_ia.estado().get("segundos_por_minuto")
+            if spm:
+                return float(spm) + PLACAS_LEITURA_S_POR_MIN
+    except Exception:  # noqa: BLE001
+        pass
+    return PLACAS_CV_S_POR_MIN
+
+
+def _placas_aprendidas(hist: list) -> bool:
+    return sum(1 for h in hist if h.get("etapa") == "renderizando" and h.get("placas")) >= 2
+
+
+def estimar(minutos: float, modo: str = "cortes", placas: bool = False) -> dict:
+    """Previsão antes de começar: {etapas: [{etapa, segundos, n}], analise_s, render_s, aprendido: bool}.
+    placas: o lote vai procurar placas (soma a etapa "placas" ao render, até o histórico aprender)."""
     hist = historico()
     etapas, analise, render = [], 0.0, 0.0
     for e in ANALISE + RENDER:
@@ -103,8 +137,12 @@ def estimar(minutos: float, modo: str = "cortes") -> dict:
             render += s
         else:
             analise += s
+    if placas and not _placas_aprendidas(hist):
+        s = placas_s_por_min() * max(minutos, 0.1)
+        etapas.append({"etapa": "placas", "segundos": int(round(s)), "n": 0})
+        render += s
     return {"etapas": etapas, "analise_s": int(analise) if etapas else None,
-            "render_s": int(render) if any(x["etapa"] in RENDER for x in etapas) else None,
+            "render_s": int(render) if any(x["etapa"] in RENDER + ["placas"] for x in etapas) else None,
             "aprendido": bool(etapas), "execucoes": len(hist), "minutos": minutos}
 
 
@@ -135,6 +173,8 @@ def eta(lote: str, st: dict, ritmo_s: int | None) -> int | None:
             t = taxa(e, modo, hist)
             if t:
                 resto += t["s_por_min"] * minutos
+        if etapa == "renderizando" and placas_ligadas(dados) and not _placas_aprendidas(hist):
+            resto += placas_s_por_min() * minutos * max(0.0, 1.0 - float(st.get("progresso") or 0))
         if ritmo_s is not None and float(st.get("progresso") or 0) > 0.6:
             resto = 0.5 * resto + 0.5 * ritmo_s
         return int(resto)

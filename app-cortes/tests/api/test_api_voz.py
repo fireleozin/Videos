@@ -43,8 +43,16 @@ def test_tela_voz_carrega(cliente):
     d = r.json()
     assert d["consentimento"].startswith("Esta voz é minha")
     assert "gerado/alterado por IA" in d["aviso_descricao"]
-    assert {m["id"] for m in d["motor"]["motores"]} == {"chatterbox", "qwen3"}
-    assert all("MIT" in m["licenca"] or "Apache" in m["licenca"] for m in d["motor"]["motores"])
+    motores = {m["id"]: m for m in d["motor"]["motores"]}
+    assert set(motores) == {"chatterbox", "voxcpm2"}            # os dois que a dona escolheu; Qwen3 fora
+    for m in motores.values():
+        assert ("MIT" in m["licenca"] or "Apache" in m["licenca"]) and m["monetizado"] is True
+        assert m["descricao"] and m["velocidade"] and m["tamanho_gb"] > m["baixar_gb"] > 0
+        assert m["exemplo_url"] == f"/api/voz/exemplo/{m['id']}"
+        ex = cliente.get(m["exemplo_url"])
+        assert ex.status_code == 200 and ex.headers["content-type"] == "audio/mpeg" and len(ex.content) > 10000
+    assert motores["voxcpm2"]["precisa_texto_ref"] and not motores["chatterbox"]["precisa_texto_ref"]
+    assert cliente.get("/api/voz/exemplo/qwen3").status_code == 404
     assert d["elevenlabs"]["tem_chave"] is False
 
 

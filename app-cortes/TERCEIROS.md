@@ -68,18 +68,22 @@ Nada disso vem com o app: cada modelo é baixado **só quando a pessoa pede** (t
 | Modelo | Código | Pesos (modelo) | Onde |
 |---|---|---|---|
 | Chatterbox Multilingual (Resemble AI) | MIT (`resemble-ai/chatterbox` LICENSE) | MIT (card do `ResembleAI/chatterbox`) | `pip chatterbox-tts==0.1.7` + HF `ResembleAI/chatterbox` |
-| Qwen3-TTS 0.6B Base (Alibaba/Qwen) | Apache-2.0 (`QwenLM/Qwen3-TTS` LICENSE) | Apache-2.0 (card do `Qwen/Qwen3-TTS-12Hz-0.6B-Base`) | `pip qwen-tts==0.1.1` + HF `Qwen/Qwen3-TTS-12Hz-0.6B-Base` |
+| VoxCPM2 (OpenBMB) | Apache-2.0 (LICENSE do pacote `voxcpm` 2.0.3) | Apache-2.0 (card do `openbmb/VoxCPM2`) | `pip voxcpm==2.0.3` + HF `openbmb/VoxCPM2` |
 
 Dependências que vêm junto (PyTorch BSD-3, transformers Apache-2.0, librosa ISC, resemble-perth MIT etc.) ficam no
 ambiente separado do modelo. O Chatterbox grava uma **marca d'água inaudível** (Perth, da própria Resemble AI) em todo
 áudio gerado: é o jeito dele de identificar fala sintética, e o app não tira.
 
+Os exemplos do botão "Ouvir exemplo" (`cortes_app/recursos/voz_exemplos/`) foram gerados pelos próprios modelos, com
+a voz padrão de cada um (Chatterbox: a voz que vem com o modelo, MIT; VoxCPM2: voz criada por descrição, sem
+referência, Apache-2.0). Não são a voz de ninguém do canal.
+
 Ficaram de FORA do app (só foram testados para comparação): XTTS-v2 (Coqui Public Model License: proíbe uso
 comercial, e a Coqui fechou, então não há como comprar a licença), F5-TTS e o ajuste PT-BR `firstpixel/F5-TTS-pt-br`
 (pesos CC-BY-NC 4.0, por causa do conjunto de dados Emilia), OmniVoice (pesos CC-BY-NC), Fish Audio/OpenAudio
 (licença de pesquisa) e OpenVoice v2 (MIT, mas não fala português: só converte o "timbre" de outra voz pronta).
-GPT-SoVITS (MIT) não fala português. VoxCPM2 (OpenBMB, Apache-2.0 no código e nos pesos) pode ser usado
-comercialmente, mas ficou fora por enquanto: 5 GB, mais lento no processador e, no teste, pulou palavras do texto.
+GPT-SoVITS (MIT) não fala português. Qwen3-TTS 0.6B (Alibaba, Apache-2.0) também pode ser usado comercialmente, mas
+ficou fora: mais lento no processador e trocou palavras no teste.
 
 **ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
 usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).

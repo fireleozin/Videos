@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Car, Check, Loader2, ScanSearch, ShieldAlert, ShieldCheck, SquareDashedMousePointer, Trash2, X } from 'lucide-react'
 import type { Corte, VideoLote } from '../../../api/types'
-import type { AreaDesfoque, EstadoPlacasIA, MotivoDesfoque, PlacaAchada } from '../../../api/tiposEditor'
+import type { AreaDesfoque, EstadoPlacasIA, MotivoDesfoque, PlacaAchada, ProcuraPlacas } from '../../../api/tiposEditor'
 import { apiEditor, urlQuadro } from '../../../api/editorApi'
 import { Botao, BotaoIcone, Interruptor, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
@@ -92,18 +92,42 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
   }
   const arred = (k: Caixa) => ({ x: +k.x.toFixed(4), y: +k.y.toFixed(4), w: +k.w.toFixed(4), h: +k.h.toFixed(4) })
 
-  async function procurar() {
-    setProcurando(true)
-    try {
-      const r = await apiEditor.placas(loteId, c.id)
+  const [progresso, setProgresso] = useState<number | null>(null)
+  const vivo = useRef(true)
+  useEffect(() => () => { vivo.current = false }, [])
+  /** acompanha a procura até terminar (ela roda em segundo plano no app) */
+  async function acompanhar(r: ProcuraPlacas) {
+    while (vivo.current && r.estado === 'procurando') {
+      setProgresso(r.progresso)
+      await new Promise((res) => setTimeout(res, 700))
+      r = await apiEditor.procuraPlacas(loteId, c.id)
+    }
+    if (!vivo.current) return
+    setProgresso(null)
+    if (r.estado === 'erro') { toast.erro(r.erro ?? 'Não deu para procurar placas.'); return }
+    if (r.estado === 'pronto') {
       setPlacas(r.placas)
       if (!r.placas.length) toast.ok('Nenhuma placa encontrada neste corte.')
+    }
+  }
+  async function procurar() {
+    if (procurando) return
+    setProcurando(true)
+    try {
+      await acompanhar(await apiEditor.procurarPlacas(loteId, c.id))
     } catch (e) {
       toast.erro(e)
     } finally {
-      setProcurando(false)
+      if (vivo.current) { setProcurando(false); setProgresso(null) }
     }
   }
+  // se a janela foi fechada no meio da procura, ao abrir de novo continua acompanhando
+  useEffect(() => {
+    apiEditor.procuraPlacas(loteId, c.id).then((r) => {
+      if (r.estado === 'procurando') { setProcurando(true); void acompanhar(r).finally(() => { if (vivo.current) setProcurando(false) }) }
+      else if (r.estado === 'pronto') setPlacas(r.placas)
+    }).catch(() => {})
+  }, [loteId, c.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const ignorada = (p: PlacaAchada) => (c.placas_ignoradas ?? []).some((g) => g.video === p.video && Math.abs(g.x - p.x) < 0.03 && Math.abs(g.y - p.y) < 0.03)
   const coberta = (p: PlacaAchada) => areas.some((a) => a.video === p.video && a.motivo === 'placa' && Math.abs(a.x - p.x) < 0.03 && Math.abs(a.y - p.y) < 0.03)
 
@@ -204,7 +228,8 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar }: {
           descricao="Desligado por padrão. O app procura placas e borra; nunca é perfeito, então confira as caixas abaixo e na prévia." />
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <Botao tam="sm" icone={procurando ? Loader2 : ScanSearch} carregando={procurando} onClick={procurar}>Procurar placas agora</Botao>
-          {placas && <span className="text-[12px] text-texto3">{placas.length ? `${placas.length} ${placas.length === 1 ? 'possível placa' : 'possíveis placas'}` : 'Nenhuma placa encontrada'}</span>}
+          {progresso !== null && <span className="num text-[12px] text-texto2">Procurando… {Math.round(progresso * 100)}%</span>}
+          {placas && progresso === null && <span className="text-[12px] text-texto3">{placas.length ? `${placas.length} ${placas.length === 1 ? 'possível placa' : 'possíveis placas'}` : 'Nenhuma placa encontrada'}</span>}
         </div>
         <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
           {ia?.ligado

@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from . import midia
+from . import config, midia
 from .selecionar import chamar_claude
 
 SCHEMA_VISUAL = {
@@ -53,7 +53,9 @@ def avaliar_visual(arq: str, cfg: dict, ignorar_final: float = 2.0) -> dict:
     util = max(inf.duracao - ignorar_final, 1.0)
     vertical = inf.altura > inf.largura
     larg = 216 if vertical else 384
-    with tempfile.TemporaryDirectory() as tmp:
+    pasta_tmp = config.DADOS / "tmp"            # Regra 0: temporários na pasta do app (D:), nunca no TEMP do C:
+    pasta_tmp.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=str(pasta_tmp)) as tmp:
         mosaico = Path(tmp) / "mosaico.jpg"
         midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", arq, "-t", f"{util:.2f}",
                      "-vf", f"fps=8/{util:.2f},scale={larg}:-2,tile=4x2", "-frames:v", "1", "-q:v", "3", str(mosaico)])

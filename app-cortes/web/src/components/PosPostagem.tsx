@@ -27,7 +27,7 @@ export function ComentarioFixar({ lote, item, texto, editado, aoMudar }:
 
   return (
     <div className="rounded-xl border border-linha bg-painel2 px-3.5 py-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <span className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><MessageSquarePlus className="h-4 w-4 text-texto2" aria-hidden />Comentário para fixar</span>
         {!editando && (
           <span className="flex items-center gap-1">

@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
 import time
 from pathlib import Path
 
@@ -127,7 +128,7 @@ def _vistas_ui(lote: str, dados: dict) -> dict:
     for nome in editor_render.VISTAS:
         v = vs.get(nome)
         if isinstance(v, dict):
-            out[nome] = {k: v.get(k) for k in ("video", "tempo", "x", "y", "w", "h")}
+            out[nome] = {k: v.get(k) for k in ("video", "tempo", "x", "y", "w", "h", "de_outro_lote")}
     return out
 
 
@@ -136,7 +137,8 @@ def ver_vistas(lote: str):
     _lote(lote)
     dados = pipeline.ler(lote, "lote.json", {}) or {}
     horizontais = [v["id"] for v in dados.get("videos", []) if not v.get("vertical")]
-    return {"vistas": _vistas_ui(lote, dados), "videos_horizontais": horizontais}
+    return {"vistas": _vistas_ui(lote, dados), "videos_horizontais": horizontais,
+            "origem": dados.get("vistas_origem")}      # 1.4.1: {de: "ultima_vez", camera} quando vieram de outro lote
 
 
 @router.put("/lotes/{lote}/vistas")
@@ -167,21 +169,62 @@ def salvar_vistas(lote: str, d: dict = Body(...)):
                            "x": round(x, 4), "y": round(y, 4), "w": round(min(w, 1 - x), 4),
                            "h": round(min(h, 1 - y), 4)}
         dados["vistas_gopro"] = atual
+        dados.pop("vistas_origem", None)
         pipeline.gravar(lote, "lote.json", dados)
+    try:                      # 1.4.1: lembradas para os próximos lotes do mesmo canal e da mesma câmera
+        from . import vistas_canal
+        vistas_canal.lembrar(dados.get("canal") or "danilo", dados, atual)
+    except Exception:  # noqa: BLE001
+        pass
     return {"vistas": _vistas_ui(lote, dados)}
 
 
 # ------------------------------------------------------------------ P14: procurar placas no corte
-@router.post("/lotes/{lote}/placas/{item}")
+_procura = {"chave": None, "estado": None, "progresso": 0.0, "placas": [], "segundos_lidos": 0.0, "detector": None,
+            "erro": None, "inicio": 0.0}
+_trava_procura = threading.Lock()
+
+
+def _estado_procura(lote: str, item: str) -> dict:
+    if _procura["chave"] != (lote, item):
+        return {"estado": None, "progresso": 0.0, "placas": [], "segundos_lidos": 0.0, "detector": None, "erro": None}
+    return {k: _procura[k] for k in ("estado", "progresso", "placas", "segundos_lidos", "detector", "erro")}
+
+
+def _procurar(lote: str, item: str, trechos: list) -> None:
+    """Roda numa thread (uma procura por vez no app todo: é pesada para o processador)."""
+    from . import placas   # noqa: PLC0415
+    total = sum(max(0.0, float(b) - float(a)) for _, _, a, b in trechos) or 1.0
+    feito = 0.0
+    try:
+        achadas = []
+        for vid, src, a, b in trechos:
+            placas.AO_LER = lambda f, base=feito, d=b - a: _procura.update(progresso=min((base + f * d) / total, 0.99))
+            for p in placas.placas_do_trecho(src, a, b):
+                achadas.append(dict(p, video=vid))
+            feito += b - a
+            _procura.update(progresso=min(feito / total, 0.99))
+        achadas.sort(key=lambda p: (-p["nota"], p["inicio"]))
+        _procura.update(estado="pronto", progresso=1.0, placas=achadas[:40], detector=placas.detector_em_uso())
+    except Exception as e:  # noqa: BLE001
+        _procura.update(estado="erro", erro=f"Não deu para procurar placas: {e}")
+    finally:
+        placas.AO_LER = None
+
+
+@router.post("/lotes/{lote}/placas/{item}", status_code=202)
 def procurar_placas(lote: str, item: str):
-    """Placas achadas nos trechos do corte: [{video, inicio, fim, t, x, y, w, h, nota}] (para a pessoa confirmar)."""
+    """Começa a procura de placas nos trechos do corte (em segundo plano). Acompanhe com o GET da mesma rota:
+    {estado: "procurando"|"pronto"|"erro"|null, progresso, placas: [{video, inicio, fim, t, x, y, w, h, nota}],
+    segundos_lidos, detector, erro}. Clicar de novo enquanto procura não começa outra."""
     _lote(lote)
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        _erro(409, "O lote está gerando vídeos ou prévias agora. Procure as placas quando terminar.")
     plano = pipeline.ler(lote, "plano.json") or {}
     c = pipeline._item(plano, item)
     if c is None:
         _erro(404, "Corte não encontrado.")
-    from . import placas   # noqa: PLC0415
-    achadas, lido = [], 0.0
+    trechos, lido = [], 0.0
     for t in c.get("trechos") or []:
         if lido >= MAX_PROCURA_PLACAS_S:
             break
@@ -190,14 +233,24 @@ def procurar_placas(lote: str, item: str):
             a, b = float(t["inicio"]), min(float(t["fim"]), float(t["inicio"]) + MAX_PROCURA_PLACAS_S - lido)
         except (HTTPException, KeyError, TypeError, ValueError):
             continue
-        lido += b - a
-        try:
-            for p in placas.placas_do_trecho(src, a, b):
-                achadas.append(dict(p, video=t["video"]))
-        except Exception as e:  # noqa: BLE001
-            _erro(500, f"Não deu para procurar placas: {e}")
-    achadas.sort(key=lambda p: (-p["nota"], p["inicio"]))
-    return {"placas": achadas[:40], "segundos_lidos": round(lido, 1), "detector": placas.detector_em_uso()}
+        if b > a:
+            trechos.append((t["video"], src, a, b))
+            lido += b - a
+    with _trava_procura:
+        if _procura["estado"] == "procurando":
+            if _procura["chave"] == (lote, item):
+                return _estado_procura(lote, item)            # duplo clique: a mesma procura continua
+            _erro(409, "Já tem uma procura de placas rodando em outro corte. Espere terminar.")
+        _procura.update(chave=(lote, item), estado="procurando", progresso=0.0, placas=[], erro=None,
+                        segundos_lidos=round(lido, 1), detector=None, inicio=time.time())
+    threading.Thread(target=_procurar, args=(lote, item, trechos), daemon=True, name="procurar-placas").start()
+    return _estado_procura(lote, item)
+
+
+@router.get("/lotes/{lote}/placas/{item}")
+def ver_procura_placas(lote: str, item: str):
+    _lote(lote)
+    return _estado_procura(lote, item)
 
 
 # ------------------------------------------------------------------ P14+: detector de placas melhor (opcional, AGPL)

@@ -24,7 +24,10 @@ VERSAO = 1
 MAX_ZIP = 25 * 1024 * 1024
 MAX_JSON = 4 * 1024 * 1024
 MAX_IMG = 5 * 1024 * 1024
-NOMES_OK = {"pacote.json", "regras.md", "logo/avatar.png", "logo/avatar.jpg"}
+NOMES_OK = {"pacote.json", "regras.md", "logo/avatar.png", "logo/avatar.jpg", "logo/logo.png"}
+# 1.4.1: quadro de referência de cada vista da GoPro (estrada/interior) por câmera
+_NOME_VISTA = re.compile(r"^vistas/[a-z0-9_]{1,60}\.jpg$")
+MAX_VISTAS = 12
 
 # chaves do canal que podem viajar (o resto fica no PC)
 CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie")
@@ -81,6 +84,12 @@ def exportar(cid: str) -> tuple:
     }
     if cid == cfg.get("canal_padrao", "danilo"):
         dados["identidade"] = {"nome_canal": cfg.get("nome_canal", ""), "arroba": cfg.get("arroba", "")}
+    # 1.4.1: a lista de palavrões/trocas da legenda (censura) e as vistas da GoPro (recorte + quadro de referência)
+    if isinstance(cfg.get("censura"), dict):
+        dados["censura"] = {str(k)[:40]: str(v)[:40] for k, v in cfg["censura"].items()}
+    vistas, quadros = _vistas_para_exportar(cid)
+    if vistas:
+        dados["vistas"] = vistas
     dados = _sem_segredos(dados)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
@@ -91,8 +100,40 @@ def exportar(cid: str) -> tuple:
         av = _avatar()
         if av and av.stat().st_size <= MAX_IMG:
             z.write(av, f"logo/{av.name}")
+        logo = config.MARCA / "logo.png"           # logo própria em PNG (G2)
+        if logo.exists() and logo.stat().st_size <= MAX_IMG:
+            z.write(logo, "logo/logo.png")
+        for nome_zip, b in quadros:
+            z.writestr(nome_zip, b)
     nome = re.sub(r"[^a-z0-9]+", "_", (c.get("nome") or cid).lower()).strip("_")[:30] or cid
     return buf.getvalue(), f"pacote_canal_{nome}_{time.strftime('%Y%m%d')}.zip"
+
+
+def _vistas_para_exportar(cid: str) -> tuple:
+    """([{camera, nome, x, y, w, h, arquivo}], [(nome no zip, jpg)]) das vistas lembradas do canal."""
+    from . import midia, vistas_canal
+    lista, quadros = [], []
+    for chave, item in vistas_canal._ler().items():
+        canal, _, cam = chave.partition("|")
+        if canal != cid or not isinstance(item, dict):
+            continue
+        for nome, v in (item.get("vistas") or {}).items():
+            if len(lista) >= MAX_VISTAS or not isinstance(v, dict) or not v.get("caminho"):
+                continue
+            slug = re.sub(r"[^a-z0-9]+", "_", f"{cam}_{nome}".lower()).strip("_")[:60] or "vista"
+            try:
+                r = midia.rodar([midia.FFMPEG, "-v", "error", "-ss", f"{float(v.get('tempo') or 0):.2f}", "-i",
+                                 str(v["caminho"]), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4",
+                                 "-f", "image2", "-c:v", "mjpeg", "-"], timeout=60)
+                jpg = r.stdout
+            except Exception:  # noqa: BLE001  (vídeo de referência apagado: a vista não vai)
+                continue
+            if not jpg.startswith(b"\xff\xd8") or len(jpg) > MAX_IMG:
+                continue
+            quadros.append((f"vistas/{slug}.jpg", jpg))
+            lista.append({"camera": cam, "nome": nome, "arquivo": f"vistas/{slug}.jpg",
+                          **{k: v.get(k) for k in ("x", "y", "w", "h")}})
+    return lista, quadros
 
 
 def _ler(conteudo: bytes) -> dict:
@@ -104,7 +145,7 @@ def _ler(conteudo: bytes) -> dict:
         raise ErroPacote("Esse arquivo não é um pacote do canal (.zip do Estúdio de Cortes).")
     with z:
         nomes = [i.filename for i in z.infolist() if not i.is_dir()]
-        estranhos = [n for n in nomes if n not in NOMES_OK]
+        estranhos = [n for n in nomes if n not in NOMES_OK and not _NOME_VISTA.match(n)]
         if estranhos:
             raise ErroPacote(f"O pacote tem arquivos que o app não aceita ({estranhos[0]}).")
         if "pacote.json" not in nomes:
@@ -134,11 +175,57 @@ def _ler(conteudo: bytes) -> dict:
                 if not (b.startswith(b"\x89PNG") or b.startswith(b"\xff\xd8")):
                     raise ErroPacote("A foto do canal no pacote não é uma imagem PNG/JPG.")
                 logo = (n.rsplit(".", 1)[1], b)
+        logo_png = None
+        if "logo/logo.png" in info:
+            if info["logo/logo.png"].file_size > MAX_IMG:
+                raise ErroPacote("Logo grande demais (máximo 5 MB).")
+            b = z.read("logo/logo.png")
+            if not b.startswith(b"\x89PNG"):
+                raise ErroPacote("A logo do pacote não é PNG.")
+            logo_png = b
+        quadros = {}
+        for n in nomes:
+            if _NOME_VISTA.match(n) and len(quadros) < MAX_VISTAS:
+                if info[n].file_size > MAX_IMG:
+                    raise ErroPacote("Quadro de vista grande demais.")
+                b = z.read(n)
+                if not b.startswith(b"\xff\xd8"):
+                    raise ErroPacote("Quadro de vista do pacote não é JPG.")
+                quadros[n] = b
     canal = dados.get("canal") if isinstance(dados.get("canal"), dict) else {}
     cid = str(canal.get("id") or "")
     if not re.fullmatch(r"[a-z0-9_]{1,40}", cid):
         raise ErroPacote("O pacote não diz de qual canal é.")
-    return {"dados": _sem_segredos(dados), "regras": regras, "logo": logo, "cid": cid}
+    return {"dados": _sem_segredos(dados), "regras": regras, "logo": logo, "cid": cid, "logo_png": logo_png,
+            "quadros": quadros}
+
+
+def _quando(sel, dia: str) -> float:
+    """Quando o valor do dia foi anotado (selo_serie.dias_em; 0 = não sabe, pacote antigo)."""
+    try:
+        return float(((sel or {}).get("dias_em") or {}).get(dia) or 0)
+    except (TypeError, ValueError, AttributeError):
+        return 0.0
+
+
+def juntar_dias(sel_local: dict, sel_pac: dict) -> tuple:
+    """(dias, dias_em, acumulado, n_mudados): no mesmo dia vale o valor anotado por ÚLTIMO (timestamp de cada dia);
+    sem timestamp dos dois lados, vale o do pacote (o comportamento antigo). O acumulado muda só pela diferença."""
+    local, novo = _dias(sel_local), _dias(sel_pac)
+    acumulado = float(sel_local.get("acumulado") or 0) if sel_local else float(sel_pac.get("acumulado") or 0)
+    dias, em = dict(local), {k: _quando(sel_local, k) for k in local}
+    mudados = 0
+    for k, v in novo.items():
+        t_pac, t_loc = _quando(sel_pac, k), _quando(sel_local, k)
+        if k in local and (t_loc > t_pac or (t_loc == t_pac and t_loc > 0)):
+            continue                           # o deste PC é mais novo (ou o mesmo)
+        if sel_local:
+            acumulado += v - local.get(k, 0.0)
+        if local.get(k) != v:
+            mudados += 1
+        dias[k] = v
+        em[k] = t_pac
+    return dias, {k: t for k, t in em.items() if t}, round(acumulado, 2), mudados
 
 
 def _dias(sel) -> dict:
@@ -195,21 +282,20 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
         juntos = 0
         if sel_p:
             sel = dict(c.get("selo_serie") or {})
-            local, novo = _dias(sel), _dias(sel_p)
-            acumulado = float(sel.get("acumulado") or 0) if sel else float(sel_p.get("acumulado") or 0)
-            if sel:
-                for k, v in novo.items():
-                    acumulado += v - local.get(k, 0.0)
-                    if local.get(k) != v:
-                        juntos += 1
-            else:
-                juntos = len(novo)
+            dias, dias_em, acumulado, juntos = juntar_dias(sel, sel_p)
             for k in ("ligado", "tipo", "texto", "valor_total", "comeco"):
                 if k in sel_p:
                     sel[k] = sel_p[k]
-            sel["dias"] = dict(sorted({**local, **novo}.items())[-400:])
-            sel["acumulado"] = round(acumulado, 2)
+            sel["dias"] = dict(sorted(dias.items())[-400:])
+            sel["dias_em"] = {k: dias_em[k] for k in sel["dias"] if k in dias_em}
+            sel["acumulado"] = acumulado
             c["selo_serie"] = sel
+        # 1.4.1: palavrões/trocas da legenda: entram as que faltam (as deste PC ficam)
+        if isinstance(d.get("censura"), dict):
+            cens = cfg.setdefault("censura", dict(config.PADRAO.get("censura") or {}))
+            for k, v in d["censura"].items():
+                if isinstance(k, str) and isinstance(v, str) and k.strip() and k not in cens:
+                    cens[k[:40]] = v[:40]
         for k, v in (d.get("por_canal") or {}).items():
             if k in POR_CANAL and isinstance(v, str):
                 cfg.setdefault(k, {})[cid] = v[:4000]
@@ -238,10 +324,20 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
             rid = f"{rid}_{cid}"[:48]
         ref = dict(existentes.get(rid) or {})
         ref.update({k: r[k] for k in ("nome", "links", "ativa", "guia", "resumo", "tema") if k in r})
+        if "links" in r:                # só links http(s): "--opção" viraria comando no yt-dlp
+            from .links_seguros import limpar_links
+            ref["links"] = limpar_links(r["links"])
         ref.update(id=rid, canal=cid)
         ref.setdefault("videos", [])
         referencias.salvar(ref)
         n_refs += 1
+    # 1.4.1: logo PNG e vistas da GoPro (quadro de referência vai para dados/vistas_ref, no D:)
+    logo_png = False
+    if p.get("logo_png") and (trocar_logo or not (config.MARCA / "logo.png").exists()):
+        config.MARCA.mkdir(parents=True, exist_ok=True)
+        (config.MARCA / "logo.png").write_bytes(p["logo_png"])
+        logo_png = True
+    n_vistas = _importar_vistas(cid, d.get("vistas"), p.get("quadros") or {})
     logo = False
     if p["logo"] and (trocar_logo or _avatar() is None):
         ext, b = p["logo"]
@@ -251,4 +347,35 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
         (config.MARCA / f"avatar.{ext}").write_bytes(b)
         logo = True
     return {"canal": cid, "criado": criado, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
-            "regras": p["regras"] is not None}
+            "regras": p["regras"] is not None, "logo_png": logo_png, "vistas": n_vistas}
+
+
+def _importar_vistas(cid: str, vistas, quadros: dict) -> int:
+    from . import vistas_canal
+    if not isinstance(vistas, list) or not quadros:
+        return 0
+    pasta = config.DADOS / "vistas_ref"
+    pasta.mkdir(parents=True, exist_ok=True)
+    grupos: dict = {}
+    for v in vistas[:MAX_VISTAS]:
+        if not isinstance(v, dict) or v.get("arquivo") not in quadros or v.get("nome") not in ("estrada", "interior"):
+            continue
+        try:
+            x, y, w, h = (float(v[k]) for k in ("x", "y", "w", "h"))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (0 <= x < 1 and 0 <= y < 1 and 0.02 < w <= 1 and 0.05 < h <= 1):
+            continue
+        destino = pasta / f"{cid}_{Path(v['arquivo']).name}"
+        destino.write_bytes(quadros[v["arquivo"]])
+        cam = str(v.get("camera") or "desconhecida")[:80]
+        grupos.setdefault(cam, {})[v["nome"]] = {"caminho": str(destino), "tempo": 0.0, "x": x, "y": y, "w": w, "h": h}
+    if grupos:
+        with config.trava(vistas_canal._arq()):
+            mem = vistas_canal._ler()
+            for cam, vs in grupos.items():
+                atual = mem.get(f"{cid}|{cam}") or {}
+                if not atual.get("vistas"):            # as deste PC ficam; o pacote só completa
+                    mem[f"{cid}|{cam}"] = {"vistas": vs, "quando": time.time()}
+            config.gravar_atomico(vistas_canal._arq(), json.dumps(mem, ensure_ascii=False, indent=1))
+    return sum(len(v) for v in grupos.values())

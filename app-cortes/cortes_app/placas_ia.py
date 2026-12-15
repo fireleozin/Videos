@@ -234,6 +234,7 @@ def _sessao(caminho: str, novo: bool = False):
     import onnxruntime as ort   # noqa: PLC0415  (só quando usa: o app abre sem ele)
     op = ort.SessionOptions()
     op.log_severity_level = 3
+    op.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)     # deixa um núcleo para a tela e o resto do PC
     s = ort.InferenceSession(caminho, sess_options=op, providers=["CPUExecutionProvider"])
     if not novo:
         _sessoes[caminho] = s

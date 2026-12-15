@@ -107,11 +107,16 @@ def abrir_destino(tid: str):
 
 # ---------------------------------------------------------------- G7 previsão
 @router.get("/previsao")
-def previsao(minutos: float = 30.0, modo: str = "cortes"):
+def previsao(minutos: float = 30.0, modo: str = "cortes", canal: str = ""):
+    from . import canal_opcoes
     from . import previsao as pv
     if modo not in ("cortes", "edicao"):
         modo = "cortes"
-    return pv.estimar(max(0.1, min(float(minutos), 24 * 60)), modo)
+    cfg = config.carregar()
+    canal = canal if any(isinstance(c, dict) and c.get("id") == canal for c in cfg.get("canais") or []) else \
+        (cfg.get("canal_padrao") or "danilo")
+    return pv.estimar(max(0.1, min(float(minutos), 24 * 60)), modo,
+                      placas=bool(canal_opcoes.valor(cfg, canal, "desfocar_placas")))
 
 
 # ---------------------------------------------------------------- H1 comentário / H2 resultado
@@ -181,6 +186,33 @@ def celular_abrir(d: dict = Body(...)):
         _erro(409, str(e))
 
 
+@router.get("/celular/dia")
+def celular_dia(data: str = ""):
+    """1.4.1: "Mandar o dia para o celular": um link (QR) com todos os vídeos prontos do dia, com os textos para
+    copiar. {token, url, qr_svg, expira, itens: [{titulo, descricao, hashtags, comentario, video_url, horario}]}."""
+    import datetime as _dt
+    from . import celular, pipeline
+    from .servidor import biblioteca
+    data = data or _dt.date.today().isoformat()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
+        _erro(400, "Data inválida (use AAAA-MM-DD).")
+    itens = []
+    for x in biblioteca():
+        if x.get("dia") != data or x.get("descartado"):
+            continue
+        c = pipeline._item(pipeline.ler(x["lote"], "plano.json") or {}, x["item_id"]) or {}
+        if not c.get("arquivo"):
+            continue
+        itens.append({"arquivo": c["arquivo"], "titulo": x.get("titulo") or "", "descricao": x.get("descricao") or "",
+                      "hashtags": x.get("hashtags") or "", "comentario": x.get("comentario_fixar") or "",
+                      "horario": x.get("horario") or ""})
+    itens.sort(key=lambda i: (i["horario"] or "99:99", i["titulo"]))
+    try:
+        return celular.abrir_dia(itens, data)
+    except celular.ErroCelular as e:
+        _erro(409 if itens else 404, str(e))
+
+
 @router.post("/celular/{token}/manter")
 def celular_manter(token: str):
     from . import celular
@@ -212,7 +244,8 @@ def pacote_exportar(canal: str):
 
 async def _zip_do_form(request: Request) -> tuple:
     from . import pacote_canal
-    form = await request.form()
+    from .memes_api import _formulario
+    form = await _formulario(request, pacote_canal.MAX_ZIP)     # conta os bytes que chegam: passou, para na hora
     arq = form.get("arquivo")
     if arq is None or not hasattr(arq, "read"):
         _erro(400, "Escolha o arquivo do pacote (.zip).")
@@ -316,7 +349,8 @@ async def transcrever_pedido(request: Request):
     """Microfone do "Pedido para este vídeo": multipart `arquivo` (webm/opus) -> {texto}. Transcrito no PC."""
     from starlette.concurrency import run_in_threadpool
     from . import ditado
-    form = await request.form()
+    from .memes_api import _formulario
+    form = await _formulario(request, ditado.MAX_BYTES)         # conta os bytes que chegam: passou, para na hora
     arq = form.get("arquivo")
     if arq is None or not hasattr(arq, "read"):
         _erro(400, "Não chegou nenhum áudio.")

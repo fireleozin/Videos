@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
+import { CheckCircle2, ChevronDown, Loader2, ShieldCheck, Smartphone } from 'lucide-react'
 import { apiDia } from '../api/diaADia'
-import type { LinkCelular } from '../api/diaADia'
+import type { LinkCelular, LinkCelularDia } from '../api/diaADia'
 import { ehErroDeRede } from '../api/client'
 import { cx } from '../lib/formato'
-import { Aviso, Botao, Modal } from './ui'
+import { Aviso, Botao, BotaoCopiar, Modal } from './ui'
 
 /** H3: botão "Mandar para o celular" + janela com o QR. O link só vale enquanto a janela está aberta. */
 export function BotaoCelular({ lote, item, titulo, tam = 'sm', variante = 'secundario', className, compacto }:
@@ -94,6 +94,132 @@ function JanelaQR({ lote, item, titulo, fechar }: { lote: string; item: string; 
           <p>Confira se o celular não está nos dados móveis (4G/5G) nem num Wi-Fi de visitantes, e se a rede do PC está como “Rede privada” no Windows.</p>
         </div>
       </details>
+      <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-4 text-texto3">
+        <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
+        Só aparelhos da sua rede de casa conseguem abrir, com um código que muda a cada vez. Fechou a janela, o link para de funcionar.
+      </p>
+      <div className="mt-5 flex justify-end"><Botao variante="primario" onClick={fechar}>Fechar</Botao></div>
+    </Modal>
+  )
+}
+
+// ------------------------------------------------------------------ 1.4.1: o dia inteiro num QR só
+/** Abre o link do dia, avisa a cada 15 s que a janela continua aberta e fecha o link ao sair. */
+function useLinkDia(data: string) {
+  const [link, setLink] = useState<LinkCelularDia | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
+  const [baixou, setBaixou] = useState(false)
+  const [expirou, setExpirou] = useState(false)
+  const [agora, setAgora] = useState(Date.now())
+  const token = useRef<string | null>(null)
+  useEffect(() => {
+    let vivo = true
+    apiDia.abrirCelularDia(data)
+      .then((l) => { if (!vivo) { void apiDia.fecharCelular(l.token).catch(() => {}); return } token.current = l.token; setLink(l) })
+      .catch((e) => vivo && setErro(ehErroDeRede(e) ? 'O app está fechado.' : String(e?.message ?? e)))
+    return () => {
+      vivo = false
+      if (token.current) void apiDia.fecharCelular(token.current).catch(() => {})
+    }
+  }, [data])
+  useEffect(() => {
+    if (!link) return
+    const t = setInterval(async () => {
+      try { const r = await apiDia.manterCelular(link.token); if (r.baixou) setBaixou(true) } catch { setExpirou(true) }
+    }, 15000)
+    const r = setInterval(() => setAgora(Date.now()), 1000)
+    return () => { clearInterval(t); clearInterval(r) }
+  }, [link])
+  const fim = link ? (link.expira_em ?? link.expira ?? 0) : 0
+  const resta = link ? Math.max(0, Math.round(fim - agora / 1000)) : 0
+  return { link, erro, baixou, acabou: expirou || (link != null && resta <= 0), resta }
+}
+
+/** "Mandar o dia para o celular": um QR com os 5 vídeos do dia e os textos de cada post para copiar. */
+export function BotaoCelularDia({ data, rotuloDia = 'hoje', tam = 'sm', variante = 'secundario', className }:
+  { data: string; rotuloDia?: string; tam?: 'sm' | 'md'; variante?: 'secundario' | 'fantasma'; className?: string }) {
+  const [aberto, setAberto] = useState(false)
+  return (
+    <>
+      <Botao tam={tam} variante={variante} icone={Smartphone} className={className} onClick={() => setAberto(true)}
+        title={`Um QR só com todos os vídeos prontos de ${rotuloDia}, cada um com título, descrição, hashtags e comentário para copiar no celular`}>
+        Mandar o dia para o celular
+      </Botao>
+      {aberto && <JanelaDia data={data} rotuloDia={rotuloDia} fechar={() => setAberto(false)} />}
+    </>
+  )
+}
+
+function JanelaDia({ data, rotuloDia, fechar }: { data: string; rotuloDia: string; fechar: () => void }) {
+  const { link, erro, baixou, acabou, resta } = useLinkDia(data)
+  const [abertoItem, setAbertoItem] = useState<number | null>(0)
+  const src = link?.qr_svg && link.qr_svg.trimStart().startsWith('<svg') ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(link.qr_svg)}` : null
+  const itens = link?.itens ?? []
+  return (
+    <Modal aberto fechar={fechar} titulo="Mandar o dia para o celular" largura="max-w-[720px]">
+      <p className="-mt-1 text-[13px] leading-5 text-texto2">
+        Um QR só, com os vídeos prontos de {rotuloDia}. No celular, cada vídeo tem “Baixar” e os textos do post com “Copiar”.
+      </p>
+      {!link && !erro && <div className="flex h-[260px] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-texto3" /></div>}
+      {erro && <Aviso tipo="erro" className="mt-4" titulo="Não deu para abrir o link">{erro}</Aviso>}
+      {link && (
+        <div className="mt-4 grid grid-cols-1 items-start gap-5 sm:grid-cols-[200px_minmax(0,1fr)]">
+          <div>
+            <div className={cx('relative mx-auto w-[200px] overflow-hidden rounded-xl border border-linha2 bg-white p-2', acabou && 'opacity-25')}>
+              {src ? <img src={src} alt="QR code do link com os vídeos do dia" className="aspect-square w-full [image-rendering:pixelated]" />
+                : <div className="flex aspect-square items-center justify-center text-center text-[12px] text-black">QR indisponível: digite o endereço abaixo</div>}
+            </div>
+            <ol className="mt-3 space-y-2 text-[13px] leading-5 text-texto2">
+              <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">1</span><span>Celular no <span className="font-medium text-texto">mesmo Wi-Fi</span> do PC.</span></li>
+              <li className="flex gap-2"><span className="num mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-painel3 text-[11px] font-semibold text-texto">2</span><span>Aponte a câmera do celular para o QR.</span></li>
+            </ol>
+            <p className="mt-2 break-all rounded-lg bg-painel2 px-2.5 py-1.5 font-mono text-[12px] text-texto2" title="Ou digite este endereço no navegador do celular">{link.url}</p>
+          </div>
+          <div className="min-w-0">
+            <div className="mb-1.5 flex items-baseline justify-between gap-2">
+              <span className="text-[13px] font-medium text-texto">{itens.length} {itens.length === 1 ? 'vídeo' : 'vídeos'} de {rotuloDia}</span>
+              <span className="text-[12px] text-texto3">os mesmos textos aparecem no celular</span>
+            </div>
+            {!itens.length && <p className="rounded-lg border border-linha px-3 py-4 text-center text-[13px] text-texto2">Nenhum vídeo pronto neste dia.</p>}
+            <ul className="space-y-1.5">
+              {itens.map((it, i) => {
+                const ab = abertoItem === i
+                const textos: [string, string][] = ([['Título', it.titulo], ['Descrição', it.descricao], ['Hashtags', it.hashtags], ['Comentário para fixar', it.comentario]] as [string, string][]).filter(([, v]) => v?.trim())
+                return (
+                  <li key={i} className="rounded-xl border border-linha bg-painel2/40">
+                    <button type="button" onClick={() => setAbertoItem(ab ? null : i)} aria-expanded={ab}
+                      className="flex min-h-11 w-full items-center gap-2.5 px-3 py-2 text-left">
+                      <span className="num w-11 shrink-0 text-[13px] font-semibold text-texto2">{it.horario || '—'}</span>
+                      <span className="min-w-0 flex-1 truncate text-[13px] text-texto" title={it.titulo}>{it.titulo || 'Sem título'}</span>
+                      <ChevronDown className={cx('h-4 w-4 shrink-0 text-texto3 transition-transform', ab && 'rotate-180')} aria-hidden />
+                    </button>
+                    {ab && (
+                      <div className="space-y-2 border-t border-linha px-3 py-2.5">
+                        {textos.map(([rot, v]) => (
+                          <div key={rot} className="flex items-start gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-[12px] text-texto3">{rot}</div>
+                              <p className="whitespace-pre-line break-words text-[13px] leading-5 text-texto">{v}</p>
+                            </div>
+                            <BotaoCopiar texto={v} rotulo="Copiar" variante="fantasma" />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
+      {link && (
+        <div className="mt-4 flex items-center gap-2 text-[13px]">
+          {baixou ? <span className="flex items-center gap-1.5 font-medium text-sucesso"><CheckCircle2 className="h-4 w-4" />O celular já abriu a lista.</span>
+            : acabou ? <span className="font-medium text-atencao">O link expirou. Feche e abra de novo.</span>
+            : <span className="num text-texto2">O link vale enquanto esta janela estiver aberta (no máximo mais {Math.max(1, Math.ceil(resta / 60))} min).</span>}
+        </div>
+      )}
       <p className="mt-3 flex items-start gap-1.5 text-[12px] leading-4 text-texto3">
         <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
         Só aparelhos da sua rede de casa conseguem abrir, com um código que muda a cada vez. Fechou a janela, o link para de funcionar.

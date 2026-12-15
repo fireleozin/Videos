@@ -701,6 +701,9 @@ def importar_zip(zip_caminho: Path, nome_pack: str = "", escanear=None) -> dict:
 
 def importar_pasta(caminho: str | Path, escanear=None) -> dict:
     """Importa os arquivos de mídia de uma pasta do PC (até 4 níveis; atalhos e links simbólicos são ignorados)."""
+    from .links_seguros import caminho_de_rede
+    if caminho_de_rede(caminho):
+        raise ValueError("Caminho de rede não é aceito. Copie o pack para uma pasta deste PC (no D:).")
     raiz = Path(str(caminho or "")).expanduser()
     if not str(caminho or "").strip() or not raiz.is_dir():
         raise ValueError("Escolha uma pasta que exista neste PC.")

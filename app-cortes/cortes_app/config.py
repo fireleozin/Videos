@@ -146,7 +146,7 @@ ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase",
                    "branca"]                      # 1.4.1: só letra branca (padrão da legenda da narração)
 # padrão do estilo da legenda por canal (mesma regra do gancho: enquanto a pessoa não escolher um estilo, vale o do
 # canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "revelar".
-ESTILO_LEGENDA_CANAL = {"danilo": "revelar"}
+ESTILO_LEGENDA_CANAL = {"danilo": "branca"}   # 15/12: "só letra branca" (caixa alta, palavra por palavra) em tudo
 ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
 # padrão do estilo do gancho por canal (a aparência ainda é uma só para o app; enquanto a pessoa não escolher um
 # estilo, vale o do canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "palavra em destaque".

@@ -1532,6 +1532,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             if not opc:
                 break
             extras.append(max(opc, key=lambda c: ajustado(c, escolhidos + extras, 1)))
+        _garantir_marcas(videos, cands, escolhidos, extras)
 
     todos = sorted(c["pontos"] for c in cands) or [0]
     base, topo = todos[len(todos) // 2], todos[-1]
@@ -1594,6 +1595,10 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             "sugerido_por": "heuristica", "tipo_historia": c.get("_frame") or "",
             "_pontos": round(c["pontos"], 1), "_liquida": c["liquida"],
         }
+        if c.get("_marcado"):
+            corte["marcado_pelo_criador"] = dict(c["_marcado"])
+            corte["etiquetas"] = (["Você marcou este momento"] + [e for e in corte["etiquetas"]
+                                                                  if not e.startswith("Marcado")])[:3]
         if c.get("_pergunta_resultado"):
             corte["pergunta_resultado"] = True        # (agendar: vai antes da revelação no mesmo dia)
         if c.get("_privado"):
@@ -1618,6 +1623,50 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     for v in videos:
         v["_horas"] = resumo_horas
     return cortes
+
+
+def _hora_da_marca(v: dict, t: float) -> str | None:
+    """Hora do relógio da marca ("14:32"), pela hora da 1ª imagem do vídeo; None se não souber."""
+    import datetime as _dt
+    try:
+        return (_dt.datetime.fromisoformat(str(v.get("gravado_em"))) + _dt.timedelta(seconds=float(t))).strftime("%H:%M")
+    except (TypeError, ValueError):
+        return None
+
+
+def _garantir_marcas(videos: list, cands: list, escolhidos: list, extras: list) -> None:
+    """H4 garantido (1.4.1): toda marca do criador (HiLight da GoPro ou "marca essa" falado) que não está em nenhum
+    corte vira pelo menos uma sugestão visível em "Mais sugestões", com `_marcado` = {tempo, hora, tipo}."""
+    from . import marcas
+
+    def cobre(c, vid, t, tipo):
+        folga_a, folga_b = (2.0, 8.0) if tipo == "hilight" else (5.0, 5.0)
+        return any(tr.get("video") == vid and float(tr["inicio"]) - folga_a <= t <= float(tr["fim"]) + folga_b
+                   for tr in c.get("trechos") or [])
+    for v in videos:
+        try:
+            m = v.get("_marcas") or marcas.do_video(v)
+        except Exception:  # noqa: BLE001
+            continue
+        for t, tipo in [(float(x), "hilight") for x in m.get("hilight") or []] + \
+                [(float(x), "falado") for x in m.get("falado") or []]:
+            if any(cobre(c, v["id"], t, tipo) for c in escolhidos):
+                continue
+            marca = {"tempo": round(t, 2), "hora": _hora_da_marca(v, t), "tipo": tipo}
+            ja = next((c for c in extras if cobre(c, v["id"], t, tipo)), None)
+            if ja is not None:
+                ja.setdefault("_marcado", marca)
+                continue
+            opc = [c for c in cands if c not in escolhidos and c not in extras and cobre(c, v["id"], t, tipo)]
+            if not opc:          # nenhum candidato em volta: o mais perto no mesmo vídeo (até 30 s)
+                perto = [(min(abs(float(tr["inicio"]) - t), abs(float(tr["fim"]) - t)), c) for c in cands
+                         if c not in escolhidos and c not in extras for tr in c.get("trechos") or []
+                         if tr.get("video") == v["id"]]
+                opc = [c for d, c in sorted(perto, key=lambda x: x[0]) if d <= 30][:1]
+            if opc:
+                melhor = max(opc, key=lambda c: c.get("pontos", 0))
+                melhor["_marcado"] = marca
+                extras.append(melhor)
 
 
 # ---------------------------------------------------------------- pós-escolha (vale também para os cortes do Claude)
@@ -2204,8 +2253,16 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
         nomes = set() if cfg.get("cenas_encenadas") else _nomes_terceiros(v, cfg)
         fs = _fs_video(v)
         liberadas = _frases_liberadas(cfg)
+        bipe_palavrao = bool(cfg.get("bipe_palavrao"))
         for w in dentro:
             nw = norm(w[2])
+            if bipe_palavrao:              # 1.4.1: palavrão com bipe (opção do canal; a legenda mostra C*RALHO)
+                from .narracao import e_palavrao
+                if e_palavrao(str(w[2]), cfg):
+                    itens.append({"video": t["video"], "inicio": round(max(0.0, w[0] - 0.04), 2),
+                                  "fim": round(w[1] + 0.04, 2), "motivo": "palavrao", "acao": "bipar",
+                                  "texto": str(w[2])})
+                    continue
             if nomes and nw in nomes and not _dentro_de_liberada(P, w, liberadas):
                 x0, y0 = margem(w[0], w[1])
                 itens.append({"video": t["video"], "inicio": x0, "fim": y0,

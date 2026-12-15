@@ -32,6 +32,9 @@ def _caminho_valido(caminho: str) -> Path:
     caminho = (caminho or "").strip().strip('"')
     if not caminho:
         _erro(400, "Informe a pasta ou o arquivo de vídeo.")
+    from .links_seguros import caminho_de_rede
+    if caminho_de_rede(caminho):
+        _erro(400, "Caminho de rede não é aceito. Copie os vídeos para uma pasta deste PC (no D:).")
     p = Path(caminho)
     if not p.is_absolute():
         _erro(400, "Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Danilo).")
@@ -83,8 +86,9 @@ def pasta_videos(caminho: str = ""):
 
 @router.get("/miniatura_video")
 def miniatura_video(caminho: str = "", v: str = ""):
+    from .links_seguros import caminho_de_rede
     p = Path((caminho or "").strip())
-    if not p.is_absolute() or not _eh_video(p) or not p.is_file():
+    if caminho_de_rede(caminho) or not p.is_absolute() or not _eh_video(p) or not p.is_file():
         _erro(404, "Vídeo não encontrado.")
     st = p.stat()
     nome = hashlib.sha1(f"{p}|{st.st_mtime}".encode("utf-8")).hexdigest()

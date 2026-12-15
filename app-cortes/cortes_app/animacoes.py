@@ -16,7 +16,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import shutil
+import uuid
+from functools import lru_cache
 from pathlib import Path
 
 from . import config, legendas, midia
@@ -376,25 +379,51 @@ def previa(anim_id: str, params: dict | None = None) -> Path:
     if saida.is_file() and saida.stat().st_size > 1000:
         return saida
     pasta.mkdir(parents=True, exist_ok=True)
-    trab = pasta / f"trab_{chave}"
-    shutil.rmtree(trab, ignore_errors=True)
+    _limpar_cache(pasta)
+    # pasta de trabalho e arquivo parcial únicos por pedido: dois pedidos iguais ao mesmo tempo não se atrapalham
+    trab = pasta / f"trab_{chave}_{uuid.uuid4().hex[:8]}"
     trab.mkdir(parents=True)
+    tmp = saida.with_name(f"{saida.stem}.{trab.name[-8:]}.parcial.mp4")
     try:
         shutil.copytree(config.FONTES, trab / "fontes")
         gerar_ass([{"id": anim_id, "t": 0.25, "dur": dur, "params": p}], 1080, 1920, trab / "a.ass")
         total = dur + 0.6
         fundo = (f"gradients=s=540x960:c0=0x27314f:c1=0x0b0c12:x0=0:y0=0:x1=540:y1=960:d={total:.2f}:r=30"
                  if _tem_filtro("gradients") else f"color=c=0x1d2233:s=540x960:d={total:.2f}:r=30")
-        tmp = saida.with_name(saida.stem + ".parcial.mp4")
         midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", fundo,
                      "-vf", "ass=a.ass:fontsdir=fontes,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
                      "-crf", "26", "-movflags", "+faststart", "-an", str(tmp.resolve())], cwd=str(trab), timeout=120)
-        tmp.replace(saida)
+        os.replace(tmp, saida)
     finally:
         shutil.rmtree(trab, ignore_errors=True)
+        tmp.unlink(missing_ok=True)
     return saida
 
 
+CACHE_MAX_ARQUIVOS, CACHE_MAX_BYTES = 80, 60 * 1024 * 1024
+TRAB_VELHO = 3600.0
+
+
+def _limpar_cache(pasta: Path) -> None:
+    """Prévias guardadas: no máximo 80 arquivos / 60 MB (apaga as mais antigas) e sobras de trabalho com +1 h."""
+    import time
+    try:
+        agora = time.time()
+        for p in pasta.iterdir():
+            if (p.name.startswith("trab_") or ".parcial." in p.name) and agora - p.stat().st_mtime > TRAB_VELHO:
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+        prontas = sorted((p for p in pasta.glob("*.mp4") if ".parcial." not in p.name),
+                         key=lambda p: p.stat().st_mtime, reverse=True)
+        total = 0
+        for k, p in enumerate(prontas):
+            total += p.stat().st_size
+            if k >= CACHE_MAX_ARQUIVOS or total > CACHE_MAX_BYTES:
+                p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+@lru_cache(maxsize=8)
 def _tem_filtro(nome: str) -> bool:
     try:
         r = midia.rodar([midia.FFMPEG, "-hide_banner", "-filters"], timeout=30)
@@ -423,8 +452,7 @@ def gerar(anim_id: str, destino: str | Path, largura: int = 1080, altura: int = 
     W, H = (1080, 1920) if altura >= largura else (1920, 1080)
     dur = float(duracao or dur_padrao(anim_id))
     destino = Path(destino)
-    trab = destino.parent / f"anim_trab_{anim_id}"
-    shutil.rmtree(trab, ignore_errors=True)
+    trab = destino.parent / f"anim_trab_{anim_id}_{uuid.uuid4().hex[:8]}"
     trab.mkdir(parents=True)
     try:
         shutil.copytree(config.FONTES, trab / "fontes")

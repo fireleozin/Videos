@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { ChevronDown, Clock, Play, Wand2 } from 'lucide-react'
+import { ChevronDown, Clock, Film, Play, Wand2 } from 'lucide-react'
 import type { Corte, ItemOcultar } from '../../api/types'
 import { AntesDepois } from '../../components/AntesDepois'
 import { Explicacao } from '../../components/Explicacao'
@@ -13,6 +13,7 @@ import {
 } from './automacao'
 import type { PadroesAuto } from './automacao'
 import { PreviaMeme } from './Revisao141'
+import { contarEfeitos } from './editor/tempoCorte'
 
 /** Aviso dos selos em palavras simples (o motor explica o motivo técnico). */
 export const TEXTO_SELOS_DESLIGADOS = 'O app não teve certeza do horário da gravação, então não pôs o horário no vídeo.'
@@ -79,7 +80,7 @@ function Corrigir({ x, salvar, cancelar }: { x: ItemOcultar; salvar: (certa: str
 }
 
 /** Painel "O que o app fez": enfeites (liga/desliga), partes tiradas e o que foi escondido. Tudo com desfazer. */
-export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados }: {
+export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, aoAbrirEditor }: {
   c: Corte
   padroes: PadroesAuto
   mudar: (fn: (c: Corte) => void) => void
@@ -94,6 +95,8 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
   aoDesfazerNome?: (nome: string) => void
   /** meme automático ligado, mas nenhum meme aprovado e baixado neste PC */
   semMemesAprovados?: boolean
+  /** abre o editor do corte na parte de efeitos (o único lugar dos efeitos) */
+  aoAbrirEditor?: () => void
 }) {
   const [corrigindo, setCorrigindo] = useState<string | null>(null)
   const [bipe, setBipe] = useState<ItemOcultar | null>(null)
@@ -134,7 +137,12 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
 
   return (
     <div id={`fez-${c.id}`} className="mt-3 animate-entra space-y-3 rounded-xl border border-linha bg-painel2/30 p-3.5">
-      <Grupo titulo="Enfeites deste corte">
+      <Grupo titulo="Enfeites deste corte" acao={aoAbrirEditor && (
+        <Botao tam="sm" variante="fantasma" icone={Film} className="text-primario-claro hover:text-primario-claro" onClick={aoAbrirEditor}
+          title="Efeitos prontos e efeitos na linha do tempo ficam no editor">
+          {(() => { const n = contarEfeitos(c); return n ? `${n} ${n === 1 ? 'efeito' : 'efeitos'} · abrir no editor` : 'Efeitos no editor' })()}
+        </Botao>
+      )}>
         <div className="divide-y divide-linha">
           <Interruptor compacto ligado={memeLigado(c, padroes)} mudar={(v) => fazer(v ? 'Meme automático ligado.' : 'Meme automático desligado.', (x) => { x.memes_auto = v })}
             rotulo="Meme automático"

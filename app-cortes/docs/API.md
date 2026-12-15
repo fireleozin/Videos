@@ -498,22 +498,27 @@ modelo, nunca no app) e `voz_elevenlabs.py` (opção paga). Tudo em `dados/voz/`
 ElevenLabs) e `motor/<motor>/` (Python + PyTorch + modelo, instalado sob demanda).
 
 - `GET /api/voz` → `{consentimento, aviso_descricao, preferencias{provedor, motor, formato, velocidade},
-  motor{motores[{id, nome, licenca, tamanho_gb, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
+  motor{motores[{id: chatterbox|voxcpm2, nome, licenca, monetizado, descricao, velocidade, tamanho_gb, baixar_gb,
+  exemplo_url, precisa_texto_ref, instalado, rtf}], instalacao{rodando, etapa, progresso, erro},
   livre_gb}, perfis[], tarefas[], elevenlabs{...}, limites}`.
-- `PUT /api/voz/preferencias` `{provedor: local|elevenlabs, motor: chatterbox|qwen3, formato: wav|m4a, velocidade}`.
+- `PUT /api/voz/preferencias` `{provedor: local|elevenlabs, motor: chatterbox|voxcpm2, formato: wav|m4a, velocidade}`.
 - `POST /api/voz/motor/{id}/instalar` (recusa sem espaço: precisa de `tamanho_gb + 1` GB) · `DELETE /api/voz/motor/{id}`.
   A instalação roda em segundo plano (uv venv + uv pip install + download do modelo); acompanhe por `GET /api/voz/motor`.
 - Perfis: `GET /api/voz/perfis`; `POST /api/voz/perfis` (multipart: `arquivo`, `nome`, `consentimento="true"`,
   `inicio?`; **403 sem consentimento**, antes de guardar o áudio; aceita 6–60 MB de áudio ou vídeo; guarda WAV mono
   24 kHz de até 30 s sem silêncio nas pontas); `PUT /api/voz/perfis/{id}` `{nome?, ref_texto?}`;
   `DELETE /api/voz/perfis/{id}` (o registro continua); `GET /api/voz/perfis/{id}/referencia` (WAV);
-  `POST /api/voz/perfis/{id}/elevenlabs` (manda a gravação para a ElevenLabs e guarda o voice_id; usa a chave; só com o
+  `GET /api/voz/exemplo/{motor}` (MP3 "Ouvir exemplo", voz própria do modelo); `POST /api/voz/perfis/{id}/elevenlabs` (manda a gravação para a ElevenLabs e guarda o voice_id; usa a chave; só com o
   login → erro "precisa_chave", porque o MCP da ElevenLabs não tem ferramenta de clonar).
 - `POST /api/voz/estimar` `{provedor, motor, texto}` → `{caracteres, fala_s, tempo_s?}` (local) ou
   `{..., creditos, confirmar}` (ElevenLabs: 1 crédito/letra no `eleven_multilingual_v2`).
 - `POST /api/voz/gerar` `{perfil, texto (≤ 5000), provedor, motor?, formato, velocidade 0,8–1,25, destino:
   "downloads" | "lote:<id>", confirmado?}` → tarefa `{id, estado: na_fila|gerando|pronto|erro|cancelado, progresso,
-  mensagem, arquivo, url, duracao, erro, via: chave|login|null}`. ElevenLabs acima de 1000 letras sem `confirmado` → 402.
+  mensagem, arquivo, url, duracao, erro, via: chave|login|null, semente, conferencia}`. `semente` (opcional) dá outra
+  leitura do mesmo texto ("Gerar de novo"). `conferencia` = `{wer, faltou[], sobrou[], ouvido, aviso}`: o Whisper do app
+  ouve a fala pronta e compara com o texto (números por extenso = algarismos, "R$"/"reais" e "km" ignorados);
+  `aviso` quando passa de 12% de palavras diferentes com 2 ou mais erros; `null` se não deu para conferir. O VoxCPM2
+  gera frase por frase (com o texto inteiro ele pulava palavras); o Chatterbox, em blocos de até 240 letras. ElevenLabs acima de 1000 letras sem `confirmado` → 402.
   Saída: `<pasta de downloads>/Voz clonada/` ou `dados/lotes/<id>/voz_ia/`, volume −16 LUFS. O texto é dividido em
   frases; a velocidade local é `atempo` (não muda o tom).
 - `GET /api/voz/tarefas` · `POST /api/voz/tarefas/{id}/cancelar` · `GET /api/voz/arquivo?caminho=` (só arquivos do

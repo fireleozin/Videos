@@ -199,13 +199,15 @@ export default function Publicar() {
             </div>
           </Cartao>
 
-          <div className="grid min-w-0 grid-cols-[minmax(0,280px)_minmax(0,1fr)] gap-6 xl:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
+          {/* abaixo de 1440 px: o vídeo fica ao lado dos botões, e os textos embaixo, com a largura toda */}
+          <div className="grid min-w-0 grid-cols-1 gap-6 2xl:grid-cols-[minmax(0,300px)_minmax(0,1fr)]">
             {/* vídeo */}
-            <div>
-              <div className="overflow-hidden rounded-2xl border border-linha bg-black">
+            <div className="flex min-w-0 items-start gap-4 2xl:block">
+              <div className={cx('shrink-0 overflow-hidden rounded-2xl border border-linha bg-black 2xl:w-full', atual.formato === 'horizontal' ? 'w-[min(100%,420px)]' : 'w-[200px] xl:w-[230px]')}>
                 <Video src={atual.url} poster={atual.miniatura_url} controls className={atual.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
               </div>
-              <div className="mt-3 flex flex-wrap gap-1.5">
+              <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap gap-1.5 2xl:mt-3">
                 {atual.horario && (situacaoHorario(diaDe(atual), atual.horario) === 'futuro'
                   ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
                   : <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
@@ -221,6 +223,7 @@ export default function Publicar() {
                     {atual.descartado ? 'Voltar para a fila' : 'Não vou postar'}
                   </Botao>
                 )}
+              </div>
               </div>
             </div>
 
@@ -252,8 +255,8 @@ export default function Publicar() {
                     {novaTag && <button type="button" aria-label="Adicionar hashtag" className="flex h-8 w-8 items-center justify-center rounded-full hover:bg-painel3" onClick={() => { setTags([...new Set([...tags, ...separar(novaTag)])]); setNovaTag('') }}><Plus className="h-4 w-4 text-texto2" /></button>}
                   </span>
                 </div>
-                <div className="mt-4 grid grid-cols-2 gap-2">
-                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" className="col-span-2 w-full" />
+                <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <BotaoCopiar tam="md" variante="primario" texto={tudo} rotulo="Copiar tudo" className="w-full sm:col-span-2" />
                   <BotaoCopiar tam="md" texto={titulo} rotulo="Copiar título" className="w-full" />
                   <BotaoCopiar tam="md" texto={[descricao, hashtags].filter(Boolean).join('\n\n')} rotulo="Copiar descrição" className="w-full" />
                 </div>
@@ -264,7 +267,7 @@ export default function Publicar() {
               </Cartao>
 
               <Cartao className="overflow-hidden">
-                <div className="flex items-center justify-between gap-3 px-5 pb-3 pt-5">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pb-3 pt-5">
                   <h3 className="text-[15px] font-semibold">Onde publicar</h3>
                   {redesAtual.length > 1 && !redesAtual.every((r) => emAtual[r]) && (
                     <Botao tam="sm" variante="fantasma" icone={CheckCircle2} carregando={salvando === '*'}
@@ -277,15 +280,15 @@ export default function Publicar() {
                     const ok = !!emAtual[r]
                     const Icone = info.icone
                     return (
-                      <li key={r} className={cx('flex items-start gap-3 px-5 py-3.5', ok && 'bg-sucesso/[0.04]')}>
+                      <li key={r} className={cx('flex flex-wrap items-start gap-x-3 gap-y-2 px-5 py-3.5', ok && 'bg-sucesso/[0.04]')}>
                         <span className={cx('mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg', ok ? 'bg-sucesso/15 text-sucesso' : 'bg-painel2 text-texto2')}>
                           <Icone className="h-4 w-4" />
                         </span>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-[180px] flex-1">
                           <div className="text-[14px] font-medium">{info.nome}</div>
                           <p className="mt-0.5 text-[12px] leading-[18px] text-texto3">{info.dica}</p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1.5">
+                        <div className="ml-auto flex shrink-0 items-center gap-1.5">
                           {info.url && (
                             <a href={info.url} target="_blank" rel="noreferrer" title={info.estudio}
                               className="inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] text-texto2 hover:bg-painel2 hover:text-texto">

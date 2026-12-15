@@ -38,6 +38,9 @@ export interface Previsao {
 }
 
 export interface LinkCelular { token: string; url: string; qr_svg: string | null; expira_em: number; ip: string; porta: number }
+/** "Mandar o dia para o celular": um QR com os vídeos prontos do dia, cada um com os textos do post */
+export interface ItemCelularDia { titulo: string; descricao: string; hashtags: string; comentario: string; video_url: string; horario: string }
+export interface LinkCelularDia extends LinkCelular { expira?: number; itens: ItemCelularDia[] }
 
 export interface ResumoPacote {
   canal: string
@@ -114,6 +117,7 @@ export const apiDia = {
   resultadosPendentes: () => pedir<PendenteResultado[]>('GET', '/api/resultados/pendentes'),
 
   abrirCelular: (lote: string, item: string) => pedir<LinkCelular>('POST', '/api/celular', { lote, item }),
+  abrirCelularDia: (data: string) => pedir<LinkCelularDia>('GET', `/api/celular/dia?data=${e(data)}`),
   manterCelular: (token: string) => pedir<{ ativo: boolean; expira_em: number; baixou: boolean }>('POST', `/api/celular/${e(token)}/manter`),
   fecharCelular: (token: string) => pedir<{ ok: boolean }>('DELETE', `/api/celular/${e(token)}`),
 

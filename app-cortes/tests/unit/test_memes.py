@@ -105,7 +105,7 @@ def test_timeout_do_ytdlp_mata_a_arvore(mem, yt_falso, tmp_path):
              f"open({str(marca)!r}, 'w').write(str(p.pid))\n"
              "time.sleep(60)\n")
     t0 = time.time()
-    cod, txt = memes._rodar_yt(["x"], timeout=3)
+    cod, txt = memes._rodar_yt(["--", "https://www.youtube.com/watch?v=abcdefghijk"], timeout=3)
     time.sleep(0.5)
     pid = int(marca.read_text()) if marca.exists() else 0
     vivo = bool(pid) and psutil.pid_exists(pid) and psutil.Process(pid).status() != psutil.STATUS_ZOMBIE

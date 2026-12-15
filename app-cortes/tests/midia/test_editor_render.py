@@ -201,3 +201,114 @@ def test_efeito_pronto_overlay_som_e_animacao(base, monkeypatch, tmp_path):
     assert abs(d1 - d0) < 0.15
     assert "blend=all_mode=screen" in (trab / "filtro.txt").read_text(encoding="utf-8")
     assert "adelay=1000|1000" in (trab / "filtro_editor.txt").read_text(encoding="utf-8")
+
+
+# ---------------------------------------------------------------- crítico da 1.6 (P2)
+def _clique(p, bpm=120, dur=40.0):
+    per = 60.0 / bpm
+    expr = f"sin(2*PI*1500*t)*exp(-60*mod(t,{per}))"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"aevalsrc=exprs='{expr}':s=44100:d={dur}",
+                    str(p)], check=True, timeout=120)
+    return p
+
+
+def _intervalo_cliques(arq, t0, t1) -> float:
+    """Mediana do intervalo entre os cliques de 1,5 kHz da música em [t0, t1] do vídeo final."""
+    r = subprocess.run([FFMPEG, "-v", "error", "-ss", f"{t0:.2f}", "-t", f"{t1 - t0:.2f}", "-i", str(arq), "-vn",
+                        "-af", "highpass=f=1200,lowpass=f=1800,aformat=channel_layouts=mono", "-ar", "8000",
+                        "-f", "s16le", "-"], capture_output=True, check=True)
+    x = np.abs(np.frombuffer(r.stdout, np.int16).astype(np.float32))
+    jan = 80                                     # 10 ms
+    env = x[: len(x) // jan * jan].reshape(-1, jan).max(axis=1)
+    limiar = env.max() * 0.5
+    picos = [i for i in range(1, len(env)) if env[i] >= limiar and env[i - 1] < limiar]
+    return float(np.median(np.diff(picos))) * 0.01 if len(picos) > 2 else 0.0
+
+
+def test_velocidade_e_replay_nao_mexem_na_musica_nem_no_ritmo(base, tmp_path):
+    V, T, cfg, tmp = base
+    T["V1"] = {"duracao": 10.0, "segmentos": [], "palavras": [w for w in T["V1"]["palavras"] if w[0] < 1.5]}
+    mus = _clique(tmp_path / "batida.wav")
+    extra = {"musica_cortes": True, "musica_arquivo": str(mus), "musica_pasta": "", "musica_ritmo": True}
+    eds = [{"id": "v", "tipo": "velocidade", "video": "V1", "inicio": 2.0, "fim": 6.0, "velocidade": 0.5},
+           {"id": "r", "tipo": "replay", "video": "V1", "inicio": 7.0, "fim": 8.0, "velocidade": 0.6}]
+    c, s1, d1, _ = _render(base, {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 9.0}], "edicoes": eds},
+                           "musica_tempo", extra)
+    eu = c["efeitos_usados"]
+    assert eu["ritmo"] is False and eu["musica"] == "batida.wav"
+    assert any("Cortar no ritmo" in a for a in c["relatorio_render"]["avisos"])
+    # 4 s a 0,5x = 8 s (2 a 10 s no vídeo final): a música continua a 120 BPM (um clique a cada 0,5 s), nem lenta
+    assert abs(_intervalo_cliques(s1, 3.0, 9.0) - 0.5) < 0.06
+    # o replay (depois do 8 s de origem) também não repete a música
+    assert abs(_intervalo_cliques(s1, d1 - 3.0, d1 - 0.3) - 0.5) < 0.06
+    # tempos levados para o vídeo novo: o replay começa depois do trecho lento
+    t_rep = next(e["t"] for e in eu["edicoes"] if e["tipo"] == "replay")
+    assert t_rep > 10.5, eu["edicoes"]
+    assert abs(_dur(s1) - d1) < 0.4
+
+
+def test_capitulos_no_tempo_novo(base):
+    trechos = [{"video": "V1", "inicio": 0.0, "fim": 4.0}, {"video": "V2", "inicio": 0.5, "fim": 4.5}]
+    eds = [{"id": "v", "tipo": "velocidade", "video": "V1", "inicio": 0.5, "fim": 3.5, "velocidade": 0.5}]
+    c0, _, _, _ = _render(base, {"trechos": trechos}, "cap_base")
+    c, _, _, _ = _render(base, {"trechos": trechos, "edicoes": eds}, "cap_lento")
+    # o 2º trecho começa uns 3 s depois (3 s a 0,5x)
+    assert c["inicios_trechos"][1] - c0["inicios_trechos"][1] > 2.5, (c0["inicios_trechos"], c["inicios_trechos"])
+
+
+def test_pack_importado_usa_o_modo_detectado_e_jpg(base, monkeypatch, tmp_path):
+    verde = tmp_path / "verde.mp4"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=0x00FF00:s=320x180:r=30:d=2",
+                    "-vf", "drawbox=x=100:y=50:w=80:h=60:color=red:t=fill", "-pix_fmt", "yuv420p", str(verde)],
+                   check=True)
+    foto = tmp_path / "carimbo.jpg"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=white:s=200x120", "-frames:v", "1",
+                    str(foto)], check=True)
+    arquivos = {"pack_verde": str(verde), "pack_foto": str(foto)}
+    monkeypatch.setattr(editor_render, "_local_pronto", lambda i: arquivos.get(i))
+    from cortes_app import efeitos_prontos
+    metas = {"pack_verde": {"modo": "colorkey", "fundo": "verde", "categoria": "elementos"},
+             "pack_foto": {"modo": "cartao", "fundo": "n.a.", "categoria": "elementos"}}
+    monkeypatch.setattr(efeitos_prontos, "um", lambda eid: metas.get(eid))
+    eds = [{"id": "g", "tipo": "pronto", "video": "V1", "inicio": 1.0, "fim": 2.0, "efeito": "pack_verde", "nome": "Verde"},
+           {"id": "f", "tipo": "pronto", "video": "V1", "inicio": 3.0, "fim": 4.0, "efeito": "pack_foto", "nome": "Foto"}]
+    c, _, _, trab = _render(base, {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}], "edicoes": eds}, "pack")
+    filtro = (trab / "filtro.txt").read_text(encoding="utf-8")
+    assert "colorkey=0x00FF00" in filtro and "blend=all_mode=screen" not in filtro
+    assert "overlay=(W-w)/2" in filtro                           # o JPG entrou como imagem (cartão no meio)
+    assert {"g", "f"} <= {e["id"] for e in c["efeitos_usados"]["edicoes"]}
+
+
+def test_avisos_do_editor_chegam_ao_relatorio(base):
+    eds = [{"id": "a", "tipo": "pronto", "video": "V1", "inicio": 1.0, "fim": 2.0, "efeito": "nao_baixado", "nome": "Brilho"},
+           {"id": "b", "tipo": "pronto", "video": "V1", "inicio": 2.0, "fim": 4.0, "efeito": "contador_rs",
+            "nome": "R$ subindo", "origem": "animacao"}]
+    c, _, _, _ = _render(base, {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}], "edicoes": eds}, "avisos")
+    avisos = " | ".join(c["relatorio_render"]["avisos"])
+    assert "“Brilho” ficou de fora" in avisos and "não está baixado" in avisos
+    try:
+        from cortes_app import animacoes  # noqa: F401
+        assert "R$ subindo" in avisos and "valor" in avisos
+    except ImportError:
+        pass
+
+
+def test_quadro_de_fora_do_trecho_tambem_borrado(base, tmp_path):
+    """Trecho preto com fala usa uma imagem boa de FORA dele: essa imagem também leva o borrão (placa congelada)."""
+    V, T, cfg, tmp = base
+    arq = tmp_path / "liga_e_apaga.mp4"
+    subprocess.run([FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=3", "-f", "lavfi",
+                    "-i", "color=c=black:s=640x360:r=30:d=4", "-f", "lavfi", "-i", "sine=f=220:d=7",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]", "-map", "[v]", "-map", "2:a",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest",
+                    str(arq)], check=True)
+    V["PR"] = str(arq)
+    T["PR"] = {"duracao": 7.0, "segmentos": [], "palavras": [[3.4 + 0.4 * k, 3.7 + 0.4 * k, f"fala{k}", 0.9]
+                                                             for k in range(8)]}
+    caixa = {"id": "d", "video": "PR", "x": 0.3, "y": 0.3, "w": 0.3, "h": 0.2, "motivo": "placa"}
+    _, _, _, trab = _render(base, {"trechos": [{"video": "PR", "inicio": 3.3, "fim": 6.6}], "desfoques": [caixa]},
+                            "preto_borrado")
+    filtro = (trab / "filtro.txt").read_text(encoding="utf-8")
+    if "trim=end_frame=1" not in filtro:
+        pytest.skip("este render não usou o quadro de fora do trecho")
+    assert "trim=end_frame=1,split=2[bz" in filtro

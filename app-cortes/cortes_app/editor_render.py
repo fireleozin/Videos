@@ -53,6 +53,27 @@ def _f(v, padrao=None):
         return padrao
 
 
+_AVISOS: list = []     # avisos do editor neste render (vão para relatorio_render.avisos, que a revisão mostra)
+
+
+def novo_render() -> None:
+    """Começo de um render (ou de uma nova tentativa dele): zera os avisos do editor."""
+    _AVISOS.clear()
+
+
+def avisos() -> list:
+    return list(dict.fromkeys(_AVISOS))
+
+
+def _avisar(msg: str) -> None:
+    """Aviso que a pessoa precisa ver (vai para o relatório do vídeo) e também para o log."""
+    _AVISOS.append(msg)
+    _aviso(msg)
+
+
+avisar = _avisar
+
+
 def _aviso(msg: str) -> None:
     try:
         from .renderizar import _aviso as av   # noqa: PLC0415
@@ -268,32 +289,55 @@ def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float, fps: int = 
             except TypeError:
                 c = fn(e["efeito"], destino)
             if not c:
-                _aviso(f"Animação {e.get('nome')} ignorada (ex.: \"R$ subindo\" sem o valor).")
+                _avisar(f"A animação “{e.get('nome')}” ficou de fora"
+                        + (": “R$ subindo” precisa do valor (Editar › Efeitos › Ajuste fino)." if e.get("efeito") ==
+                           "contador_rs" else "."))
                 return None
             c = str(c or destino)
             return {"caminho": c, "tipo": "alfa", "modo": "alfa"} if Path(c).is_file() else None
         except Exception as ex:  # noqa: BLE001
-            _aviso(f"Animação {e.get('nome')} ignorada: {ex}")
+            _avisar(f"A animação “{e.get('nome')}” ficou de fora ({ex}).")
             return None
     caminho = _local_pronto(e["efeito"])
     if not caminho:
-        _aviso(f"Efeito pronto \"{e.get('nome')}\" ignorado: o arquivo não está baixado neste PC.")
+        _avisar(f"O efeito pronto “{e.get('nome')}” ficou de fora: o arquivo não está baixado neste PC.")
         return None
-    meta = next((x for x in _lista_json_prontos() if x.get("id") == e["efeito"]), {})
-    modo = ((meta.get("aplicar") or {}).get("modo") if isinstance(meta.get("aplicar"), dict) else None) or "screen"
+    meta = _meta_pronto(e["efeito"])
+    modo = meta.get("modo") or "screen"
     ext = Path(caminho).suffix.lower()
-    if ext in (".mp3", ".wav", ".ogg", ".m4a") or meta.get("tipo") == "som":
+    if ext in EXT_SOM or meta.get("tipo") == "som" or modo == "som":
         return {"caminho": caminho, "tipo": "som", "modo": "som"}
-    if ext == ".png":
-        return {"caminho": caminho, "tipo": "imagem", "modo": "alfa"}
+    if ext in EXT_IMAGEM:
+        return {"caminho": caminho, "tipo": "imagem", "modo": modo if modo != "screen" or meta.get("modo") else "alfa",
+                "fundo": meta.get("fundo")}
     try:
         inf = midia.info(caminho)
         if inf.duracao <= 0.05:
             raise ValueError("sem duração")
     except Exception as ex:  # noqa: BLE001
-        _aviso(f"Efeito pronto \"{e.get('nome')}\" ignorado: o FFmpeg não abriu o arquivo ({ex}).")
+        _avisar(f"O efeito pronto “{e.get('nome')}” ficou de fora: o FFmpeg não abriu o arquivo ({ex}).")
         return None
-    return {"caminho": caminho, "tipo": "video", "modo": modo}
+    return {"caminho": caminho, "tipo": "video", "modo": modo, "fundo": meta.get("fundo")}
+
+
+EXT_SOM = (".mp3", ".wav", ".ogg", ".m4a", ".aac", ".flac", ".opus")
+EXT_IMAGEM = (".png", ".jpg", ".jpeg", ".webp", ".gif")
+
+
+def _meta_pronto(eid: str) -> dict:
+    """{modo, fundo, tipo} do efeito: o que a biblioteca (efeitos_prontos) detectou, inclusive nos packs importados
+    (alfa, colorkey, sobrepor_inteiro…); sem ela, a lista do repositório."""
+    try:
+        from . import efeitos_prontos as ep   # noqa: PLC0415
+        i = ep.um(eid) if callable(getattr(ep, "um", None)) else None
+        if isinstance(i, dict):
+            tipo = {"sons": "som"}.get(i.get("categoria"), i.get("categoria"))
+            return {"modo": i.get("modo"), "fundo": i.get("fundo"), "tipo": tipo}
+    except Exception:  # noqa: BLE001
+        pass
+    x = next((x for x in _lista_json_prontos() if x.get("id") == eid), {})
+    ap = x.get("aplicar") if isinstance(x.get("aplicar"), dict) else {}
+    return {"modo": ap.get("modo"), "fundo": x.get("fundo"), "tipo": x.get("tipo")}
 
 
 # ------------------------------------------------------------------ desfoques e vistas (por trecho)
@@ -342,9 +386,9 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
                 if _ignorada(p, corte.get("placas_ignoradas")):
                     continue
                 out.append({"x": p["x"], "y": p["y"], "w": p["w"], "h": p["h"],
-                            "t0": max(p["inicio"] - a, 0.0), "t1": min(p["fim"] - a, b - a)})
+                            "t0": max(p["inicio"] - a, 0.0), "t1": min(p["fim"] - a, b - a), "placa": True})
         except Exception as ex:  # noqa: BLE001  (detector é extra: sem ele, o vídeo sai sem o desfoque automático)
-            _aviso(f"Placas: detecção ignorada ({ex})")
+            _avisar(f"As placas não foram procuradas num trecho ({ex}); confira a prévia.")
     return out
 
 
@@ -375,6 +419,16 @@ def filtro_borrar(t: dict, i) -> str:
                       f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}"
                       f"{':eof_action=pass' if corte else ''}{en}")
     return "".join(partes)
+
+
+def filtro_borrar_quadro(t: dict, rot, parado: float) -> str:
+    """O mesmo borrão para o quadro bom de FORA do trecho (trecho preto com fala usa uma imagem parada de outro
+    instante): as áreas que valem nesse instante, sem tempo (a imagem é uma só), nas medidas do vídeo original."""
+    areas = [dict(a, t0=None, t1=None) for a in t.get("borrar") or []
+             if a.get("t0") is None or float(a["t0"]) - 0.5 <= parado <= float(a["t1"]) + 0.5]
+    if not areas:
+        return ""
+    return filtro_borrar({"borrar": areas, "inf": t.get("inf_orig") or t["inf"]}, rot)
 
 
 _ASSINATURAS: dict = {}
@@ -451,14 +505,14 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
         if areas:
             out["borrar"] = areas
     except Exception as ex:  # noqa: BLE001
-        _aviso(f"Desfoque à mão ignorado neste trecho: {ex}")
+        _avisar(f"Um desfoque à mão ficou de fora num trecho ({ex}).")
     if usa_cinema and formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
         try:
             v = vista_para(cfg, src, inf, a, b)
             if v:
                 out["vista"] = v
         except Exception as ex:  # noqa: BLE001
-            _aviso(f"Vista da GoPro ignorada: {ex}")
+            _avisar(f"A vista da GoPro não foi usada num trecho ({ex}).")
     return out
 
 
@@ -579,7 +633,7 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
             aplicadas.append({"id": e["id"], "tipo": e["tipo"], "t": round(t0, 2), "dur": round(d, 2)})
             k += 1
         except Exception as ex:  # noqa: BLE001  (um efeito com problema não derruba o vídeo)
-            _aviso(f"Efeito do editor ignorado ({e.get('tipo')}): {ex}")
+            _avisar(f"Um efeito do editor ({e.get('tipo')}) ficou de fora: {ex}")
     return atual, n_ent
 
 
@@ -603,11 +657,19 @@ def _pronto_imagem(atual, k, t0, t1, info, entradas, filtros, n_ent, ow, oh, fps
                        f"setpts=PTS+{t0:.4f}/TB[edr{k}]")
         filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
     else:
+        branco = info.get("fundo") == "branco"
         chave = {"colorkey": "colorkey=0x00FF00:0.32:0.08,", "colorkey_duplo": "colorkey=0x00FF00:0.32:0.08,",
-                 "colorkey_preto": "colorkey=0x000000:0.12:0.05,", "lumakey": "lumakey=threshold=1:tolerance=0.12,"}
+                 "colorkey_preto": "colorkey=0x000000:0.12:0.05,",
+                 "lumakey": f"lumakey=threshold={1 if branco else 0}:tolerance=0.12,"}
         ck = chave.get(modo, "")
-        filtros.append(f"{base},format=rgba,{ck}{fades},setpts=PTS-STARTPTS+{t0:.4f}/TB[pz{k}]")
-        filtros.append(f"{atual}[pz{k}]overlay=0:0:eof_action=pass[ed{k}]")
+        if modo == "cartao":      # imagem do pack sem fundo para tirar: um cartão no meio, não a tela inteira
+            cw = int(ow * 0.7) // 2 * 2
+            filtros.append(f"[{n_ent}:v]fps={fps},scale={cw}:-2:flags=bicubic,setsar=1,format=rgba,{fades},"
+                           f"setpts=PTS-STARTPTS+{t0:.4f}/TB[pz{k}]")
+            filtros.append(f"{atual}[pz{k}]overlay=(W-w)/2:(H-h)*0.4:eof_action=pass[ed{k}]")
+        else:
+            filtros.append(f"{base},format=rgba,{ck}{fades},setpts=PTS-STARTPTS+{t0:.4f}/TB[pz{k}]")
+            filtros.append(f"{atual}[pz{k}]overlay=0:0:eof_action=pass[ed{k}]")
     return f"[ed{k}]", n_ent + 1
 
 
@@ -645,6 +707,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
                   enc: str, fps: int):
     """Sons prontos e velocidade/replay no vídeo já montado (com a legenda). Troca o arquivo no lugar e devolve a
     duração nova; None quando não há nada a fazer (ou se falhar: o vídeo sem esses efeitos fica valendo)."""
+    corte.pop("_pecas_tempo", None)
     eds = normalizar_edicoes(corte.get("edicoes"))
     if not eds:
         return None
@@ -672,7 +735,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     try:
         inf = midia.info(str(arquivo))
     except Exception as ex:  # noqa: BLE001
-        _aviso(f"Editor: não deu para ler o vídeo montado ({ex}); sai sem velocidade/replay/sons.")
+        _avisar("A velocidade, o replay e os sons prontos do editor não entraram neste vídeo (não deu para ler o vídeo montado).")
         return None
     if not inf.tem_audio:
         sons = []                     # vídeo sem faixa de som (não acontece no render, que sempre põe uma)
@@ -750,8 +813,11 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         temp.replace(arquivo)
     except Exception as ex:  # noqa: BLE001
         temp.unlink(missing_ok=True)
-        _aviso(f"Editor: velocidade/replay/sons não entraram ({str(ex)[-300:]}); o vídeo sai sem eles.")
+        _aviso(f"Editor: velocidade/replay/sons não entraram ({str(ex)[-300:]})")
+        _avisar("A velocidade, o replay e os sons prontos do editor não entraram neste vídeo (erro ao montar).")
         return None
+    if vels or replays:
+        corte["_pecas_tempo"] = pecas      # para levar os outros tempos (capítulos, tela, música) ao vídeo novo
     for t0, t1, s in vels:
         aplicadas.append({"tipo": "velocidade", "t": round(t0, 2), "dur": round(t1 - t0, 2), "velocidade": s})
     for t0, t1, s in replays:
@@ -759,6 +825,79 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     for _, t0, d, e in sons:
         aplicadas.append({"id": e["id"], "tipo": "pronto", "t": round(t0, 2), "dur": round(d, 2), "som": True})
     return round(novo, 3)
+
+
+def tem_efeito_de_tempo(corte: dict) -> bool:
+    """O corte tem velocidade ou replay (o vídeo muda de duração depois de montado)."""
+    return any(e["tipo"] in TIPOS_TEMPO for e in normalizar_edicoes(corte.get("edicoes")))
+
+
+def mapear_tempo(pecas: list | None, t: float) -> float:
+    """Tempo do vídeo montado -> tempo depois da velocidade/replay (a 1ª vez que o instante aparece)."""
+    if not pecas:
+        return t
+    acc = 0.0
+    for x, y, s, rep in pecas:
+        if not rep and x - 1e-6 <= t <= y + 1e-6:
+            return acc + (min(max(t, x), y) - x) / s
+        acc += (y - x) / s
+    return acc
+
+
+def mapear_faixas(pecas: list | None, faixas: list) -> list:
+    """Faixas [(a, b)] do vídeo montado -> todas as vezes que aparecem depois (o replay repete a fala)."""
+    if not pecas:
+        return list(faixas)
+    out = []
+    for a, b in faixas:
+        acc = 0.0
+        for x, y, s, _rep in pecas:
+            if a < y and b > x:
+                out.append((acc + (max(a, x) - x) / s, acc + (min(b, y) - x) / s))
+            acc += (y - x) / s
+    return sorted(out)
+
+
+def musica_depois(arquivo: Path, cfg: dict, semente: str, falas: list, total: float, pasta: Path,
+                  fade_fim: float | None):
+    """Com velocidade/replay, a música entra DEPOIS (no tempo certo, sem ficar lenta nem repetida), com o abafamento
+    nas falas já no tempo novo. Devolve o nome da música, ou None."""
+    try:
+        mist = efeitos.Mistura(total)
+        if not efeitos.preparar_musica(mist, cfg, semente, falas, Path(pasta).resolve()):
+            return None
+        tmp = arquivo.with_name(arquivo.stem + "_mus" + arquivo.suffix)
+        if midia.misturar_audio(str(arquivo), str(tmp), mist, fade_fim=fade_fim):
+            tmp.replace(arquivo)
+            return Path(mist.musica[0]).name
+        tmp.unlink(missing_ok=True)
+    except Exception as ex:  # noqa: BLE001
+        _aviso(f"Música depois da velocidade/replay: {ex}")
+    _avisar("A música de fundo não entrou neste corte (erro ao misturar depois da velocidade/replay).")
+    return None
+
+
+def reajustar_tempos(corte: dict) -> None:
+    """Depois da velocidade/replay: capítulos (inicios_trechos) e o que a tela mostra (efeitos_usados) no tempo do
+    vídeo final de verdade."""
+    pecas = corte.pop("_pecas_tempo", None)
+    if not pecas:
+        return
+    m = lambda t: round(mapear_tempo(pecas, float(t)), 2)   # noqa: E731
+    if isinstance(corte.get("inicios_trechos"), list):
+        corte["inicios_trechos"] = [m(t) for t in corte["inicios_trechos"]]
+    eu = corte.get("efeitos_usados")
+    if not isinstance(eu, dict):
+        return
+    for e in eu.get("edicoes") or []:
+        if isinstance(e, dict) and e.get("t") is not None:
+            e["t"] = m(e["t"])
+    for chave in ("popups", "transicoes", "sfx", "planos"):
+        eu[chave] = [[m(x[0])] + list(x[1:]) for x in eu.get(chave) or [] if isinstance(x, (list, tuple)) and x]
+    for chave in ("emojis", "enfases", "enfases_escolhidas"):
+        eu[chave] = [m(x) for x in eu.get(chave) or [] if isinstance(x, (int, float))]
+    if isinstance(eu.get("meme"), list) and eu["meme"]:
+        eu["meme"] = [m(eu["meme"][0])] + eu["meme"][1:]
 
 
 def chave_cache(*partes) -> str:

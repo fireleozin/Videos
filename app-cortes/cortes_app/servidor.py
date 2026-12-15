@@ -50,6 +50,7 @@ from .dia_a_dia_api import router as _dia_router; app.include_router(_dia_router
 from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
 from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
+from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -63,6 +64,17 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 @app.middleware("http")
 async def _so_o_proprio_app(request: Request, call_next):
     """Pedidos que mudam algo só valem vindos da própria interface: nada de outro site mandando comandos."""
+    if request.method in ("GET", "HEAD") and request.url.path.startswith("/api/"):
+        # rotas que abrem um caminho do PC: nada de caminho de rede (vazaria o hash NTLM) e só a própria interface
+        # (ou o navegador direto) pede; uma página de outro site (img/video src) recebe 403
+        from .links_seguros import CHAVES_CAMINHO, caminho_de_rede
+        com_caminho = [v for k, v in request.query_params.multi_items() if k.lower() in CHAVES_CAMINHO]
+        if com_caminho or "/arquivo/" in request.url.path:
+            if any(caminho_de_rede(v) for v in com_caminho):
+                return JSONResponse(status_code=400, content={"detail": "Caminho de rede não é aceito. Use uma pasta deste PC."})
+            site = (request.headers.get("sec-fetch-site") or "").lower()
+            if site and site not in ("same-origin", "none"):
+                return JSONResponse(status_code=403, content={"detail": "Pedido recusado (origem desconhecida)."})
     if request.method in ("POST", "PUT", "DELETE", "PATCH"):
         origem = request.headers.get("origin")
         if origem and not re.match(r"^https?://(127\.0\.0\.1|localhost)(:\d+)?$", origem):
@@ -620,7 +632,8 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              # 1.4.0: escritos só pelo motor (registro de decisões e "desfazer poda")
              "sugestao_original", "_decisao", "sugerido_por", "trechos_antes_da_poda",
              # o que o render fez (linha "Feito com a placa de vídeo", efeitos que entraram)
-             "relatorio_render", "efeitos_usados"}
+             "relatorio_render", "efeitos_usados",
+             "placas_borradas"}           # 1.4.1: quantas placas o render borrou
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -1231,8 +1244,11 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
             d["estado"] = "baixando"
             _dl_salvar()
         arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog, cancelar=lambda: did in _dl_cancelar)
-        arq = arqs[0]
-        e_audio = Path(arq).suffix.lower() in narracao.EXT_AUDIO   # 1.4.1: áudio do Drive (narração)
+        # 1.4.1: áudio do Drive (narração) vem separado dos vídeos; 1 vídeo + 1 áudio = sugestão de narração
+        so_videos = [a for a in arqs if Path(a).suffix.lower() not in narracao.EXT_AUDIO]
+        audios = [a for a in arqs if Path(a).suffix.lower() in narracao.EXT_AUDIO]
+        arq = (so_videos or audios)[0]
+        e_audio = not so_videos
         inf = SimpleNamespace(duracao=narracao.duracao(arq)) if e_audio else midia.info(arq)
         mini = config.DADOS / "downloads" / did / "miniatura.jpg"   # nunca suja a pasta da usuária
         try:
@@ -1241,7 +1257,9 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         except RuntimeError:
             pass
         with _dl_trava:
-            d.update(estado="pronto", progresso=1.0, arquivo=arq, arquivos=list(arqs),
+            d.update(estado="pronto", progresso=1.0, arquivo=arq, arquivos=list(so_videos or audios), audios=audios,
+                     sugestao_narracao=({"video": so_videos[0], "narracao": audios[0]}
+                                        if len(so_videos) == 1 and len(audios) == 1 else None),
                      tamanho=sum(os.path.getsize(a) for a in arqs if os.path.exists(a)), duracao=round(inf.duracao, 1),
                      titulo=d["titulo"] if d["titulo"] != d["url"] else Path(arq).stem.rsplit("_", 1)[0].replace("_", " "),
                      miniatura_url=f"/api/downloads/{did}/miniatura" if mini.exists() else None,
@@ -1254,7 +1272,7 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
                 d["audio"] = True
         if depois == "criar_lote" and not e_audio:
             formato = "vertical" if (modo or "cortes") == "cortes" else "horizontal"
-            lote = pipeline.criar_lote([], arqs, d["titulo"][:40], modo or "cortes", formato, None, {})
+            lote = pipeline.criar_lote([], so_videos, d["titulo"][:40], modo or "cortes", formato, None, {})
             pipeline.iniciar_em_segundo_plano("analisar", lote)
             with _dl_trava:
                 d["lote"] = lote
@@ -1613,6 +1631,9 @@ def salvar_faturamento(canal: str, d: dict = Body(...)):
         antes = _numero(dias.get(data), 0)
         dias[data] = valor
         sel["dias"] = dict(sorted(dias.items())[-400:])         # pouco mais de um ano
+        em = dict(sel.get("dias_em") or {}) if isinstance(sel.get("dias_em"), dict) else {}
+        em[data] = time.time()                                  # 1.4.1: no pacote entre PCs vale o anotado por último
+        sel["dias_em"] = {k: em[k] for k in sel["dias"] if k in em}
         sel["acumulado"] = round(_numero(sel.get("acumulado"), 0, -1e9) - antes + valor, 2)
         _n_da_serie(sel)
         c["selo_serie"] = sel
@@ -1671,9 +1692,13 @@ def criar_canal(d: dict = Body(...)):
 @app.post("/api/referencias")
 async def criar_referencia(request: Request):
     d = await request.json()
-    links = [l.strip() for l in d.get("links") or [] if l.strip()]
-    if not links:
+    from .links_seguros import limpar_links
+    brutos = [l.strip() for l in d.get("links") or [] if isinstance(l, str) and l.strip()]
+    if not brutos:
         erro(400, "Cole pelo menos um link de canal ou vídeo.")
+    links = limpar_links(brutos)
+    if len(links) != len(dict.fromkeys(brutos)):
+        erro(400, "Cada link precisa começar com http:// ou https:// (ex.: https://youtube.com/@canal).")
     canal = d.get("canal") or config.carregar().get("canal_padrao") or "danilo"
     rid = referencias.criar((d.get("nome") or "Referência").strip(), links, canal, str(d.get("tema") or ""))
     referencias.iniciar_em_segundo_plano(rid)

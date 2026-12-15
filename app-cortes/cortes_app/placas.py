@@ -24,6 +24,8 @@ PROPORCAO = (2.0, 6.2)        # largura / altura do retângulo da placa (Mercosu
 LARG_FRAC = (0.025, 0.40)     # largura da placa em fração do quadro
 LETRAS = (5, 9)               # Mercosul e a antiga têm 7 caracteres; folga para hífen/sujeira
 NOTA_MIN = 0.45
+ANTES_DEPOIS = 1.75           # 1.4.1: a placa é borrada 1,75 s antes da 1ª detecção e depois da última (do 1º quadro)
+PASSO_CV = 0.5                # o detector simples lê 2 quadros por segundo (o melhor, a cada 5 quadros)
 
 
 def _cv():
@@ -118,6 +120,18 @@ def _iou(a, b) -> float:
     return inter / uni if uni > 0 else 0.0
 
 
+# quem acompanha a procura (a "Procurar placas agora" da revisão): chamado com a fração lida do trecho atual
+AO_LER = None
+
+
+def _avisar_leitura(t: float, dur: float) -> None:
+    if AO_LER is not None:
+        try:
+            AO_LER(min(t / max(dur, 1e-6), 1.0))
+        except Exception:  # noqa: BLE001
+            pass
+
+
 def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None) -> list:
     """Detecções [{t, x, y, w, h, nota}] (t no vídeo de origem; caixa em fração do quadro) a cada `passo` s."""
     from . import rostos   # noqa: PLC0415  (leitor de quadros já girado como aparece na tela)
@@ -129,6 +143,7 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
     pre = midia.filtro_sdr(inf)
     out = []
     for t, img in rostos._quadros(caminho, float(inicio), dur, 1.0 / max(passo, 0.2), LARGURA, alt, pre):
+        _avisar_leitura(t, dur)
         try:
             caixas = detectar_quadro(img)
         except Exception:  # noqa: BLE001  (quadro estranho: segue para o próximo)
@@ -162,9 +177,27 @@ def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15) -> list:
         fx, fy = (x1 - x0) * 0.15, (y1 - y0) * 0.15
         x0, y0, x1, y1 = max(0.0, x0 - fx), max(0.0, y0 - fy), min(1.0, x1 + fx), min(1.0, y1 + fy)
         melhor = max(ds, key=lambda d: d["nota"])
-        out.append({"inicio": round(max(ds[0]["t"] - passo / 2, 0.0), 2), "fim": round(ds[-1]["t"] + passo / 2, 2),
+        out.append({"inicio": round(max(ds[0]["t"] - passo / 2 - ANTES_DEPOIS, 0.0), 2),
+                    "fim": round(ds[-1]["t"] + passo / 2 + ANTES_DEPOIS, 2),
                     "x": round(x0, 4), "y": round(y0, 4), "w": round(x1 - x0, 4), "h": round(y1 - y0, 4),
                     "nota": round(float(np.mean([d["nota"] for d in ds])), 3), "n": len(ds), "t": melhor["t"]})
+    return out
+
+
+def estender_pontas(trs: list, extra: float = ANTES_DEPOIS) -> list:
+    """Estica para trás a 1ª caixa e para a frente a última de cada placa (caixas seguidas no mesmo lugar são a
+    mesma placa): o borrão começa antes da placa ficar legível e não some antes dela sair."""
+    out = [dict(t) for t in trs]
+    for t in out:
+        caixa = (t["x"], t["y"], t["w"], t["h"])
+        antes = any(o is not t and o["fim"] >= t["inicio"] - 1.0 and o["inicio"] < t["inicio"]
+                    and _iou(caixa, (o["x"], o["y"], o["w"], o["h"])) >= 0.05 for o in out)
+        depois = any(o is not t and o["inicio"] <= t["fim"] + 1.0 and o["fim"] > t["fim"]
+                     and _iou(caixa, (o["x"], o["y"], o["w"], o["h"])) >= 0.05 for o in out)
+        if not antes:
+            t["inicio"] = round(max(t["inicio"] - extra, 0.0), 3)
+        if not depois:
+            t["fim"] = round(t["fim"] + extra, 3)
     return out
 
 
@@ -183,6 +216,7 @@ def detectar_ia(caminho: str, inicio: float, fim: float, inf=None) -> tuple:
     out = []
     for t, img in rostos._quadros(caminho, float(inicio), dur, fps / placas_ia.PASSO_QUADROS, w, h,
                                   midia.filtro_sdr(inf)):
+        _avisar_leitura(t, dur)
         for x, y, bw, bh, nota in placas_ia.detectar_quadro(img, sess):
             out.append({"t": round(float(inicio) + t, 3), "x": x / w, "y": y / h, "w": bw / w, "h": bh / h,
                         "nota": nota})
@@ -200,14 +234,16 @@ def detector_em_uso() -> str:
     return "cv"
 
 
-def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None) -> list:
+def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | None = None, inf=None) -> list:
     """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final).
     Com o detector melhor baixado e ligado (placas_ia), usa ele; se ele falhar, cai no simples."""
     detector = detector_em_uso()
+    if passo is None:
+        passo = PASSO_CV if detector == "cv" else 1.0
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|v2".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|v3".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
@@ -221,7 +257,7 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float = 1.0
         try:
             from . import placas_ia   # noqa: PLC0415
             dets, fps = detectar_ia(caminho, inicio, fim, inf)
-            res = placas_ia.trilhas(dets, fps)
+            res = estender_pontas(placas_ia.trilhas(dets, fps))
         except Exception as e:  # noqa: BLE001  (modelo com problema: o simples resolve, e o próximo uso tenta de novo)
             print(f"[placas] detector melhor falhou ({e}); usando o simples", flush=True)
             res = None

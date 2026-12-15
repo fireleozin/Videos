@@ -259,8 +259,8 @@ def apagar(fid: str) -> bool:
     f = faixa(fid)
     if not f:
         return False
-    if fid in _estado:
-        raise RuntimeError("Essa faixa ainda está baixando. Espere terminar para apagar.")
+    if cancelar(fid):                    # ainda baixando: cancela (o trabalho tira a faixa da lista)
+        return True
     arq = Path(f.get("arquivo") or "")
     base = pasta("youtube" if fid.startswith("yt_") else "livres").resolve()
     if arq.name and arq.exists():
@@ -294,7 +294,7 @@ def buscar(q: str) -> list:
     q = re.sub(r"\s+", " ", str(q or "")).strip()[:100]
     if len(q) < 2:
         raise ValueError("Escreva o nome da música (pelo menos 2 letras).")
-    codigo, texto = _yt(_base_yt() + ["--flat-playlist", "-J", f"ytsearch{LIMITE_BUSCA}:{q}"], timeout=60)
+    codigo, texto = _yt(_base_yt() + ["--flat-playlist", "-J", "--", f"ytsearch{LIMITE_BUSCA}:{q}"], timeout=60)
     if codigo != 0:
         from . import memes
         if "tempo esgotado" in texto:
@@ -335,7 +335,7 @@ def _tentar_yt(args_base: list, url: str, timeout: int, destino: Path, padrao: s
     for extra in memes._tentativas_login():
         for velho in destino.glob(padrao):
             velho.unlink(missing_ok=True)
-        codigo, texto = _yt(args_base + extra + [url], timeout=timeout)
+        codigo, texto = _yt(args_base + extra + ["--", url], timeout=timeout)
         achados = [p for p in destino.glob(padrao) if not p.name.endswith((".part", ".ytdl"))]
         if codigo == 0 and achados:
             return achados[0]
@@ -434,6 +434,22 @@ def baixar(video_id: str, titulo: str = "", autor: str = "", duracao: float | No
     return fid
 
 
+TEMPO_DOWNLOAD = 15 * 60.0          # uma faixa de até 20 min baixa em bem menos que isso; travou = para
+
+
+class _Cancelado(Exception):
+    pass
+
+
+def cancelar(fid: str) -> bool:
+    """Para o download em andamento dessa faixa (o yt-dlp é encerrado e a faixa sai da lista)."""
+    with _trava:
+        if fid not in _estado:
+            return False
+        _estado[fid]["cancelar"] = True
+        return True
+
+
 def _baixar_trabalho(fid: str, video_id: str) -> None:
     from .pipeline import _rodar_ytdlp           # mesmo yt-dlp do resto do app (progresso pela saída)
     tmp = pasta("youtube") / f".tmp_{video_id}_{uuid.uuid4().hex[:6]}"
@@ -452,8 +468,13 @@ def _baixar_trabalho(fid: str, video_id: str) -> None:
         arq = None
         texto = ""
         for extra in memes._tentativas_login():
-            codigo, ultimas = _rodar_ytdlp(args + extra + [url], prog)
+            codigo, ultimas = _rodar_ytdlp(args + extra + ["--", url], prog, timeout=TEMPO_DOWNLOAD,
+                                           cancelar=lambda: bool(_estado.get(fid, {}).get("cancelar")))
             texto = "\n".join(ultimas)
+            if "ERROR: cancelado" in texto:
+                raise _Cancelado()
+            if "ERROR: tempo esgotado" in texto:
+                raise ConnectionError("O download demorou demais e foi interrompido. Confira a internet e tente de novo.")
             achados = [p for p in tmp.glob("faixa.*") if not p.name.endswith((".part", ".ytdl"))]
             if codigo == 0 and achados:
                 arq = achados[0]
@@ -488,6 +509,11 @@ def _baixar_trabalho(fid: str, video_id: str) -> None:
             if fid in ind:
                 ind[fid].update(bpm=d.get("bpm"), confianca=d.get("confianca"), estado="pronto", progresso=None,
                                 erro="")
+                _gravar_indice(ind)
+    except _Cancelado:                              # a pessoa apagou enquanto baixava: some da lista
+        with _trava:
+            ind = _ler_indice()
+            if ind.pop(fid, None) is not None:
                 _gravar_indice(ind)
     except Exception as e:  # noqa: BLE001
         erro_msg = str(e) if isinstance(e, (ConnectionError, ValueError)) else f"Erro inesperado: {e}"

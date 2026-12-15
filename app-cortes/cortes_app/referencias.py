@@ -14,6 +14,7 @@ import traceback
 from pathlib import Path
 
 from . import config, midia
+from .links_seguros import conferir_args, limpar_links, link_valido
 from .selecionar import chamar_claude
 
 PASTA = config.DADOS / "referencias"
@@ -53,6 +54,7 @@ def listar() -> list:
         f = p / "ref.json"
         if f.exists():
             r = json.loads(f.read_text(encoding="utf-8"))
+            r["links"] = limpar_links(r.get("links"))
             st = p / "status.json"
             r["status"] = json.loads(st.read_text(encoding="utf-8")) if st.exists() else {}
             out.append(r)
@@ -62,6 +64,7 @@ def listar() -> list:
 def salvar(ref: dict) -> None:
     (PASTA / ref["id"]).mkdir(parents=True, exist_ok=True)
     dados = {k: v for k, v in ref.items() if k != "status"}
+    dados["links"] = limpar_links(dados.get("links"))
     config.gravar_atomico(PASTA / ref["id"] / "ref.json", json.dumps(dados, ensure_ascii=False, indent=2))
 
 
@@ -70,6 +73,9 @@ def criar(nome: str, links: list, canal: str = "danilo", tema: str = "") -> str:
     rid, n = base, 2
     while (PASTA / rid).exists():
         rid, n = f"{base}_{n}", n + 1
+    links = limpar_links(links)
+    if not links:
+        raise ValueError("Cole links começando com http:// ou https://.")
     salvar({"id": rid, "nome": nome, "links": links, "ativa": True, "guia": "", "resumo": "", "canal": canal,
             "tema": tema, "videos": [], "criado": time.time()})
     _status(rid, "na_fila", "Aguardando análise")
@@ -230,6 +236,10 @@ def _yt(args: list, timeout: int = 180, **kw):
     if cfg.get("cookies_navegador"):
         extra += ["--cookies-from-browser", cfg["cookies_navegador"]]
     try:
+        args = conferir_args(args)        # "--" antes dos links: um link nunca vira opção do yt-dlp
+    except ValueError as e:
+        return subprocess.CompletedProcess(args, 1, b"", f"ERROR: {e}".encode())
+    try:
         from .pipeline import env_navegador
         return subprocess.run([sys.executable, "-m", "yt_dlp"] + extra + list(args), capture_output=True,
                               timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -258,7 +268,7 @@ def _mais_vistos_youtube(link: str) -> list:
     base = re.sub(r"/(videos|shorts|streams|featured)/?$", "", link.rstrip("/"))
     escolhidos = []
     for aba, n in (("videos", 3), ("shorts", 3)):
-        r = _yt(["--flat-playlist", "--playlist-end", "60", "--print", "%(view_count)s|%(url)s", f"{base}/{aba}"],
+        r = _yt(["--flat-playlist", "--playlist-end", "60", "--print", "%(view_count)s|%(url)s", "--", f"{base}/{aba}"],
                 timeout=120)
         itens = []
         for linha in (r.stdout or b"").decode("utf-8", "replace").splitlines():
@@ -271,6 +281,8 @@ def _mais_vistos_youtube(link: str) -> list:
 
 def _expandir(link: str) -> list:
     """Link de canal/perfil/playlist -> links dos vídeos (no YouTube, os mais vistos); link de vídeo -> ele mesmo."""
+    if not link_valido(link):          # "--opção" ou caminho: nunca vai para o yt-dlp
+        return []
     if re.search(r"youtube\.com/(@|c/|channel/|user/)", link) and "/watch" not in link:
         try:
             urls = _mais_vistos_youtube(link)
@@ -278,7 +290,7 @@ def _expandir(link: str) -> list:
                 return urls
         except Exception:
             pass
-    r = _yt(["--flat-playlist", "--playlist-end", str(MAX_VIDEOS_CANAL), "-J", link])
+    r = _yt(["--flat-playlist", "--playlist-end", str(MAX_VIDEOS_CANAL), "-J", "--", link])
     if r.returncode != 0:
         return [link]
     d = json.loads(r.stdout or "{}")
@@ -313,6 +325,7 @@ def _mosaico(arq: str, dur: float, saida: Path) -> Path:
 def analisar(rid: str) -> None:
     from . import transcrever
     ref = json.loads((PASTA / rid / "ref.json").read_text(encoding="utf-8"))
+    ref["links"] = limpar_links(ref.get("links"))
     pasta = PASTA / rid / "videos"
     pasta.mkdir(parents=True, exist_ok=True)
     cfg = config.carregar()
@@ -338,12 +351,12 @@ def analisar(rid: str) -> None:
             continue
         _status(rid, "analisando", f"Assistindo vídeo {i + 1} de {len(urls)} · {_nome_perfil(origem[u])}",
                 atual=i + 1, total=len(urls))
-        meta = _yt(["-J", "--no-playlist", u], timeout=60)
+        meta = _yt(["-J", "--no-playlist", "--", u], timeout=60)
         info = json.loads(meta.stdout) if meta.returncode == 0 else {}
         arq = pasta / f"v{i}.mp4"
         if not arq.exists():
             r = _yt(["--no-playlist", "-f", "b[height<=480]/bv*[height<=480]+ba/b", "--merge-output-format", "mp4",
-                     "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), u], timeout=300)
+                     "--download-sections", f"*0-{MAX_MINUTOS * 60}", "-o", str(arq), "--", u], timeout=300)
             if r.returncode != 0 or not arq.exists():
                 erro_txt = (r.stderr or b"").decode("utf-8", "replace").lower()
                 if any(k in erro_txt for k in ("not a bot", "sign in", "login", "cookies", "rate-limit", "private")):
@@ -372,7 +385,7 @@ def analisar(rid: str) -> None:
         for l in ref["links"]:
             for aba in ("", "/videos", "/shorts") if "youtube.com/@" in l and not l.rstrip("/").endswith(("/videos", "/shorts")) else ("",):
                 url = l.split("?")[0].rstrip("/") + aba
-                r = _yt(["--flat-playlist", "--playlist-end", "30", "--print", "%(title)s|%(duration)s|%(view_count)s", url])
+                r = _yt(["--flat-playlist", "--playlist-end", "30", "--print", "%(title)s|%(duration)s|%(view_count)s", "--", url])
                 for linha in (r.stdout or b"").decode("utf-8", "replace").splitlines():
                     partes = linha.rsplit("|", 2)
                     if len(partes) == 3 and partes[0].strip() and partes[0] != "NA":

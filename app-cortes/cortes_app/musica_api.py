@@ -190,7 +190,12 @@ async def extrair_audio(d: dict = Body(...)):
 
 @router.get("/audio/{nome}")
 def baixar_audio(nome: str):
-    arq = (musica_yt.pasta("audios") / nome)
-    if "/" in nome or "\\" in nome or not nome.endswith(".mp3") or not arq.is_file():
+    # só um nome simples de .mp3 DENTRO da pasta de áudios (nada de "C:x.mp3", "..", UNC ou fluxo alternativo)
+    import re as _re
+    base = musica_yt.pasta("audios").resolve()
+    if not _re.fullmatch(r"[^\\/:*?\"<>|\x00-\x1f]{1,200}\.mp3", nome) or nome.startswith(".") or ".." in nome:
+        _erro(404, "Áudio não encontrado.")
+    arq = (base / nome).resolve()
+    if arq.parent != base or not arq.is_file():
         _erro(404, "Áudio não encontrado.")
     return FileResponse(arq, media_type="audio/mpeg", filename=arq.name)

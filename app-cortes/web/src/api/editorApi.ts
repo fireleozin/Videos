@@ -1,6 +1,6 @@
 // Rotas do editor do corte (1.6.0). No modo de demonstração (?mock=1) quem responde é o mockEditor.ts.
 import { MOCK, pedir } from './client'
-import type { EfeitoPronto, EstadoPlacasIA, Onda, PlacaAchada, RespostaMeusTrechos, VistaGoPro, VistasLote } from './tiposEditor'
+import type { EfeitoPronto, EstadoPlacasIA, Onda, ProcuraPlacas, RespostaMeusTrechos, VistaGoPro, VistasLote } from './tiposEditor'
 import type { Trecho } from './types'
 
 const id = encodeURIComponent
@@ -16,8 +16,9 @@ export const apiEditor = {
   baixarPlacasIA: (variante: 'n' | 's') => pedir<EstadoPlacasIA>('POST', '/api/placas_ia/baixar', { variante, aceito: true }),
   ligarPlacasIA: (ligado: boolean) => pedir<EstadoPlacasIA>('PUT', '/api/placas_ia', { ligado }),
   apagarPlacasIA: () => pedir<EstadoPlacasIA>('DELETE', '/api/placas_ia'),
-  placas: (lote: string, corte: string) =>
-    pedir<{ placas: PlacaAchada[]; segundos_lidos: number; detector?: string }>('POST', `/api/lotes/${id(lote)}/placas/${id(corte)}`),
+  /** começa a procura de placas (em segundo plano); clicar de novo não começa outra */
+  procurarPlacas: (lote: string, corte: string) => pedir<ProcuraPlacas>('POST', `/api/lotes/${id(lote)}/placas/${id(corte)}`),
+  procuraPlacas: (lote: string, corte: string) => pedir<ProcuraPlacas>('GET', `/api/lotes/${id(lote)}/placas/${id(corte)}`),
   meusTrechos: (lote: string, corpo: { trechos: Trecho[]; titulo_gancho?: string; tirar_pausas?: boolean }) =>
     pedir<RespostaMeusTrechos>('POST', `/api/lotes/${id(lote)}/meus_trechos`, corpo),
 }

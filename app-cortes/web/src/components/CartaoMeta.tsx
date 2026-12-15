@@ -18,6 +18,7 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
   const jaSalvo = serie.dias?.[hoje]
   const [valor, setValor] = useState<number | null>(jaSalvo ?? null)
   const [salvando, setSalvando] = useState(false)
+  const [corrigindo, setCorrigindo] = useState(false)
   useEffect(() => { setValor(serie.dias?.[hoje] ?? null) }, [serie.dias, hoje])
   const total = Number(serie.valor_total) || 0
   const feito = Number(serie.acumulado) || 0
@@ -39,6 +40,7 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
     try {
       const r = await api.salvarFaturamento(canal, valor, hoje)
       aoMudar(r)
+      setCorrigindo(false)
       toast.ok(jaSalvo != null ? `Corrigido: R$ ${dinheiro(valor)} hoje.` : `R$ ${dinheiro(valor)} somados à meta.`)
     } catch (e) {
       toast.erro(e)
@@ -66,11 +68,22 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
         <p className="mt-2 text-[12px] text-texto3">Sem valor da meta. <Link to="/configuracoes?aba=canal#serie" className="text-primario-claro hover:underline">Definir</Link></p>
       )}
       <div className="mt-4 border-t border-linha pt-3.5">
-        <label className="rotulo" htmlFor="fez-hoje">Quanto você fez hoje?</label>
-        <div className="flex gap-2">
-          <CampoDinheiro id="fez-hoje" className="min-w-0 flex-1" valor={valor} mudar={setValor} aoEnter={() => salvar()} placeholder="0,00" />
-          <Botao icone={igual ? Check : undefined} disabled={valor == null || igual} carregando={salvando} onClick={() => salvar()}>{igual ? 'Salvo' : jaSalvo != null ? 'Corrigir' : 'Salvar'}</Botao>
-        </div>
+        {/* já respondeu hoje: mostra o valor (com "Corrigir"), sem perguntar de novo */}
+        {jaSalvo != null && !corrigindo ? (
+          <div className="flex items-center gap-2">
+            <Check className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
+            <span className="min-w-0 flex-1 text-[14px] text-texto2">Hoje: <span className="num font-semibold text-texto">R$ {dinheiro(jaSalvo)}</span> anotados</span>
+            <Botao tam="sm" variante="fantasma" onClick={() => setCorrigindo(true)}>Corrigir</Botao>
+          </div>
+        ) : (
+          <>
+            <label className="rotulo" htmlFor="fez-hoje">Quanto você fez hoje?</label>
+            <div className="flex gap-2">
+              <CampoDinheiro id="fez-hoje" className="min-w-0 flex-1" valor={valor} mudar={setValor} aoEnter={() => salvar()} placeholder="0,00" />
+              <Botao icone={igual ? Check : undefined} disabled={valor == null || igual} carregando={salvando} onClick={() => salvar()}>{igual ? 'Salvo' : jaSalvo != null ? 'Corrigir' : 'Salvar'}</Botao>
+            </div>
+          </>
+        )}
         {sugerir && (
           <div className="mt-2 flex items-center gap-2 rounded-lg bg-painel2 px-2.5 py-2 text-[12px] leading-4 text-texto2" title={ouvido.frase ? `“${ouvido.frase}”` : undefined}>
             <Ear className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden />

@@ -100,12 +100,12 @@ def test_conversa_no_maximo_dois_baloes(tmp_path):
 
 
 def test_padrao_por_canal():
-    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "revelar"
+    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "branca"     # 15/12
     assert config.aparencia({"canal_atual": "outro"})["legenda"]["estilo"] == "padrao"
     assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "neon"}}})["legenda"][
         "estilo"] == "neon"
     assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "xyz"}}})["legenda"][
-        "estilo"] == "revelar"
+        "estilo"] == "branca"
 
 
 def _fala(frase, passo=0.3):

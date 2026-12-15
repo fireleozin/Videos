@@ -23,6 +23,7 @@ import re
 import shutil
 import time
 import unicodedata
+import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -187,7 +188,8 @@ def baixar_arquivo(link: str, destino: Path, progresso=None, cancelar=None, sess
         r.close()
         raise RuntimeError(f"Falta espaço no disco: o arquivo tem {_legivel(total)} e o disco tem {_legivel(livre)} "
                            "livres (é bom sobrar uns 2 GB). Libere espaço ou escolha outra pasta.")
-    parcial = final.with_name(final.name + ".parcial")
+    # nome único por download: dois downloads do mesmo arquivo ao mesmo tempo não gravam no mesmo .parcial
+    parcial = final.with_name(f"{final.name}.{uuid.uuid4().hex[:8]}.parcial")
     baixado, t0, ultimo = 0, time.time(), 0.0
     try:
         with open(parcial, "wb") as fh:

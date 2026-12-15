@@ -611,7 +611,12 @@ def _link_morto(texto: str) -> bool:
 
 
 def _rodar_yt(args: list, timeout: int = 240) -> tuple[int, str]:
+    from .links_seguros import conferir_args
     from .pipeline import env_navegador
+    try:
+        args = conferir_args(args)        # "--" antes dos links: um link nunca vira opção do yt-dlp
+    except ValueError as e:
+        return 1, f"ERROR: {e}"
     usa_navegador = "--cookies-from-browser" in args
     p = subprocess.Popen([sys.executable, "-m", "yt_dlp"] + args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                          stdin=subprocess.DEVNULL, creationflags=_FLAGS, env=env_navegador() if usa_navegador else None,
@@ -669,7 +674,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
     for extra in _tentativas_login():
         for velho in destino.glob("bruto.*"):
             velho.unlink(missing_ok=True)
-        codigo, texto = _rodar_yt(base + extra + [url])
+        codigo, texto = _rodar_yt(base + extra + ["--", url])
         achados = [p for p in destino.glob("bruto.*") if not p.name.endswith((".part", ".ytdl"))]
         if codigo == 0 and achados:
             return achados[0]
@@ -694,7 +699,7 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
 def buscar_substituto(busca: str, excluir: str = "") -> dict | None:
     """Procura no YouTube um vídeo parecido (quando o link da lista morreu). Devolve {url, titulo, duracao}."""
     codigo, texto = _rodar_yt(["--flat-playlist", "--no-warnings", "--print", "%(id)s|%(duration)s|%(title)s",
-                               f"ytsearch3:{busca}"], timeout=90)
+                               "--", f"ytsearch3:{busca}"], timeout=90)
     if codigo != 0:
         return None
     velho = re.search(r"(?:v=|youtu\.be/|shorts/)([\w\-]{6,})", excluir or "")

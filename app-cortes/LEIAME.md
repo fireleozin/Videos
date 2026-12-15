@@ -177,9 +177,12 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
    ou envie um áudio, e marque **"Esta voz é minha ou tenho autorização por escrito da pessoa"**. Sem essa marca o app
    não cria a voz. A gravação fica só neste PC (`dados\voz`), nunca no GitHub.
 2. **Onde gerar:**
-   - **No meu PC (grátis):** instale um modelo de voz (uns 4 a 5 GB, de 10 a 30 min para baixar, tudo no D:). Roda no
-     processador, sem internet depois de instalado. É mais lento que a ElevenLabs: conte alguns segundos de espera para
-     cada segundo de fala. Os dois modelos oferecidos podem ser usados em vídeo monetizado (licenças MIT e Apache).
+   - **No meu PC (grátis):** dois modelos lado a lado, cada um com **Ouvir exemplo**, tamanho e velocidade:
+     **Chatterbox** (~4,7 GB; a voz mais parecida no teste) e **VoxCPM2** (~7 GB; som mais limpo, mais pesado: leva
+     uns 4 min para carregar). Instale um ou os dois (tudo no D:); com os dois, escolha o modelo em cada fala. Rodam no
+     processador, sem internet depois de instalados, e os dois podem ser usados em vídeo monetizado (MIT e Apache).
+     Depois de gerar, o app **ouve a fala com o Whisper** e avisa se a voz pulou ou acrescentou palavras ("ouça antes
+     de usar", com o botão **Gerar de novo**).
    - **ElevenLabs (pago):** entre com a sua conta (**Entrar com ElevenLabs**) e/ou cole a sua **chave de API** (no site:
      Perfil › API Keys). Para clonar a voz **dentro do app** a ElevenLabs exige a chave e um plano pago (a partir do
      Starter); com só o login dá para gerar fala com as vozes que já estão na conta. O app mostra os créditos antes de

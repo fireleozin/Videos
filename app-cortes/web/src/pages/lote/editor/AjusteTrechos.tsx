@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Headphones, RotateCcw } from 'lucide-react'
+import { Headphones, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import type { Corte, Trecho, VideoLote } from '../../../api/types'
 import type { Onda } from '../../../api/tiposEditor'
 import { apiEditor } from '../../../api/editorApi'
-import { Botao, Esqueleto, Interruptor } from '../../../components/ui'
+import { Botao, BotaoIcone, Esqueleto, Interruptor, Segmentado, Selecao } from '../../../components/ui'
 import { cx, mmss } from '../../../lib/formato'
 import { cor } from '../../../lib/tema'
 import { CampoTempo } from '../CampoTempo'
@@ -19,7 +19,7 @@ function falaNaBorda(onda: Onda | undefined, ini: number, fim: number) {
   return { comeco: dentro.slice(0, 6).map((w) => w[2]).join(' '), fim: dentro.slice(-6).map((w) => w[2]).join(' '), n: dentro.length }
 }
 
-function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nVideo }: {
+function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nVideo, videos, trocarVideo, apagar }: {
   loteId: string
   t: Trecho
   k: number
@@ -29,6 +29,10 @@ function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nV
   gruda: boolean
   aoOuvir: (k: number, ponta: 'comeco' | 'fim') => void
   nVideo: number
+  videos: VideoLote[]
+  trocarVideo: (id: string) => void
+  /** ausente quando é o único trecho */
+  apagar?: () => void
 }) {
   const base = original ?? t
   const jIni = Math.max(0, Math.min(base.inicio, t.inicio) - MARGEM)
@@ -116,7 +120,17 @@ function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nV
   return (
     <div className="rounded-xl border border-linha bg-painel2/40 p-3">
       <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <span className="text-[13px] font-medium text-texto">Trecho {k + 1}{nVideo ? <span className="font-normal text-texto3"> · vídeo {nVideo}</span> : null}</span>
+        <span className="text-[13px] font-medium text-texto">Trecho {k + 1}</span>
+        {nVideo > 0 && (videos.length <= 5 ? (
+          <span className="flex items-center gap-1.5" role="group" aria-label={`Vídeo do trecho ${k + 1}`}>
+            <span className="text-[12px] text-texto3">Vídeo</span>
+            <Segmentado tam="sm" valor={t.video} mudar={trocarVideo} opcoes={videos.map((v, j) => ({ valor: v.id, rotulo: String(j + 1) }))} />
+          </span>
+        ) : (
+          <Selecao aria-label={`Vídeo do trecho ${k + 1}`} value={t.video} className="w-[112px]" onChange={(e) => trocarVideo(e.target.value)}>
+            {videos.map((v, j) => <option key={v.id} value={v.id}>Vídeo {j + 1}</option>)}
+          </Selecao>
+        ))}
         <span className="flex items-center gap-1.5">
           <CampoTempo rotulo={`Início do trecho ${k + 1}`} valor={t.inicio} min={lim.ini[0]} max={t.fim - 0.5} mudar={(s) => mudar(s, t.fim)} />
           <span className="text-texto3">–</span>
@@ -128,6 +142,7 @@ function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nV
           <Botao tam="sm" variante="fantasma" icone={Headphones} onClick={() => aoOuvir(k, 'fim')} title="Toca os 3 últimos segundos do trecho">Fim</Botao>
           {mudou && <Botao tam="sm" variante="fantasma" icone={RotateCcw} onClick={() => mudar(original!.inicio, original!.fim)}
             title={`Volta para ${mmss(original!.inicio)}–${mmss(original!.fim)}`}>Original</Botao>}
+          {apagar && <BotaoIcone icone={Trash2} rotulo={`Apagar o trecho ${k + 1}`} onClick={apagar} />}
         </span>
       </div>
       {erro ? (
@@ -204,10 +219,18 @@ export function AjusteTrechos({ c, loteId, videos, mudar, aoOuvir }: {
       {c.trechos.map((t, k) => (
         <Onda1 key={k} loteId={loteId} t={t} k={k} original={orig && orig[k] && orig[k].video === t.video ? orig[k] : null}
           duracaoVideo={videos.find((v) => v.id === t.video)?.duracao} gruda={gruda} aoOuvir={ouvir}
-          nVideo={videos.length > 1 ? videos.findIndex((v) => v.id === t.video) + 1 : 0}
+          nVideo={videos.length > 1 ? videos.findIndex((v) => v.id === t.video) + 1 : 0} videos={videos}
+          trocarVideo={(id) => mudar((x) => { x.trechos[k].video = id })}
+          apagar={c.trechos.length > 1 ? () => mudar((x) => { x.trechos.splice(k, 1) }) : undefined}
           mudar={(ini, fim) => mudarTrecho(k, ini, fim)} />
       ))}
-      <p className="text-[12px] leading-[18px] text-texto3">Quer tirar ou juntar trechos? Use “Mais ajustes” no cartão. Depois, “Atualizar prévia” mostra como ficou.</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Botao tam="sm" variante="fantasma" icone={Plus} className="-ml-2.5 text-primario-claro hover:text-primario-claro"
+          onClick={() => mudar((x) => { const u = x.trechos[x.trechos.length - 1]; x.trechos.push({ video: u.video, inicio: u.fim + 1, fim: u.fim + 11 }) })}>
+          Adicionar trecho
+        </Botao>
+        <p className="text-[12px] leading-[18px] text-texto3">Depois, “Atualizar prévia” mostra como ficou.</p>
+      </div>
     </div>
   )
 }

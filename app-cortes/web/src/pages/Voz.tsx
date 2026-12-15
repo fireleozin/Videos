@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle, AudioLines, Check, Cloud, Copy, Cpu, Download, ExternalLink, FileAudio, FolderOpen, History, KeyRound, LogIn, LogOut,
-  Mic, Plus, ShieldCheck, Square, Trash2, Upload, Wand2, X,
+  Mic, Plus, RefreshCw, ShieldCheck, Square, Trash2, Upload, Wand2, X,
 } from 'lucide-react'
 import { api } from '../api/client'
 import type { LoteResumo } from '../api/types'
@@ -15,7 +15,7 @@ import { useDados } from '../lib/hooks'
 
 const num = (n: number, casas = 1) => n.toLocaleString('pt-BR', { maximumFractionDigits: casas, minimumFractionDigits: 0 })
 const minutos = (s: number) => (s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} min`)
-const ROTULO_MOTOR: Record<string, string> = { chatterbox: 'Chatterbox', qwen3: 'Qwen3-TTS', elevenlabs: 'ElevenLabs' }
+const ROTULO_MOTOR: Record<string, string> = { chatterbox: 'Chatterbox', voxcpm2: 'VoxCPM2', elevenlabs: 'ElevenLabs' }
 
 // ------------------------------------------------------------------ aviso de IA (sempre visível)
 function AvisoIA({ frase }: { frase: string }) {
@@ -62,8 +62,19 @@ function CartaoMotor({ m, instalando, progresso, etapa, erro, livre, recarregar 
         <span className="text-[12px] text-texto3">{m.autor}</span>
         {m.instalado ? <Selo cor="verde" icone={Check}>Instalado</Selo> : <Selo>Não instalado</Selo>}
       </div>
-      <p className="mt-1 text-[13px] leading-5 text-texto2">{m.nota}</p>
-      <p className="mt-1 text-[12px] text-texto3">{m.licenca} · ~{num(m.tamanho_gb)} GB{m.rtf ? ` · neste PC: ~${num(m.rtf)} s para cada 1 s de fala` : ''}</p>
+      <p className="mt-1 text-[13px] leading-5 text-texto">{m.descricao}</p>
+      <ul className="mt-1.5 space-y-0.5 text-[12px] leading-[18px] text-texto2">
+        <li><span className="text-texto3">Licença:</span> {m.licenca}{m.monetizado && <span className="text-sucesso"> · pode usar em canal monetizado</span>}</li>
+        <li><span className="text-texto3">Tamanho:</span> ~{num(m.tamanho_gb)} GB no disco do app</li>
+        <li><span className="text-texto3">Velocidade:</span> {m.rtf ? `neste PC, ~${num(m.rtf)} s para cada 1 s de fala` : m.velocidade}</li>
+      </ul>
+      <p className="mt-1 text-[12px] leading-[18px] text-texto3">{m.nota}</p>
+      {m.exemplo_url && (
+        <div className="mt-2">
+          <div className="mb-1 text-[12px] text-texto3">Ouvir exemplo (voz do próprio modelo, sem clonar ninguém)</div>
+          <audio src={m.exemplo_url} controls preload="none" className="h-8 w-full" aria-label={`Ouvir exemplo do ${m.nome}`} />
+        </div>
+      )}
       {instalando && (
         <div className="mt-3">
           <div className="mb-1 flex justify-between text-[12px] text-texto2"><span>{etapa}</span><span className="num">{Math.round(progresso * 100)}%</span></div>
@@ -344,7 +355,7 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
       {p.audio_url && <audio src={p.audio_url} controls preload="none" className="mt-2 h-8 w-full" aria-label={`Ouvir a gravação de ${p.nome}`} />}
       {p.aviso && <p className="mt-1.5 text-[12px] leading-[18px] text-atencao">{p.aviso}</p>}
       {provedor === 'local' && precisaTexto && (
-        <Campo className="mt-2" rotulo="O que foi falado na gravação" ajuda={p.transcrevendo ? 'Transcrevendo a gravação…' : 'O Qwen3-TTS precisa disso. Confira e corrija se o app ouviu errado.'}>
+        <Campo className="mt-2" rotulo="O que foi falado na gravação" ajuda={p.transcrevendo ? 'Transcrevendo a gravação…' : 'O VoxCPM2 usa isso para ficar mais parecido. Confira e corrija se o app ouviu errado.'}>
           <textarea className="campo min-h-[64px] py-2 text-[13px]" value={texto} disabled={p.transcrevendo} onChange={(e) => setTexto(e.target.value)} onBlur={salvarTexto} />
         </Campo>
       )}
@@ -375,7 +386,7 @@ function CartaoPerfil({ p, provedor, precisaTexto, eleven, mudou, apagado }:
 }
 
 // ------------------------------------------------------------------ resultado de uma geração
-function CartaoTarefa({ t, lotes }: { t: TarefaVoz; lotes: LoteResumo[] }) {
+function CartaoTarefa({ t, lotes, refazer }: { t: TarefaVoz; lotes: LoteResumo[]; refazer?: (t: TarefaVoz) => void }) {
   const toast = useToast()
   const [lote, setLote] = useState(t.lote ?? '')
   const [narr, setNarr] = useState<string | null>(null)
@@ -407,6 +418,17 @@ function CartaoTarefa({ t, lotes }: { t: TarefaVoz; lotes: LoteResumo[] }) {
       {t.erro && <Aviso tipo="erro" className="mt-2">{t.erro}</Aviso>}
       {t.estado === 'pronto' && (
         <>
+          {t.conferencia?.aviso && (
+            <Aviso tipo="alerta" className="mt-2" titulo="A voz pulou ou acrescentou palavras: ouça antes de usar"
+              acao={refazer && <Botao tam="sm" icone={RefreshCw} onClick={() => refazer(t)}>Gerar de novo</Botao>}>
+              {t.conferencia.faltou.length > 0 && <>Faltou: <b className="text-texto">“{t.conferencia.faltou.join('”, “')}”</b>. </>}
+              {t.conferencia.sobrou.length > 0 && <>Sobrou: <b className="text-texto">“{t.conferencia.sobrou.join('”, “')}”</b>. </>}
+              Gerar de novo faz outra leitura do mesmo texto.
+            </Aviso>
+          )}
+          {t.conferencia && !t.conferencia.aviso && (
+            <p className="mt-2 flex items-center gap-1.5 text-[12px] text-sucesso"><Check className="h-3.5 w-3.5" />O app ouviu a fala e confere com o texto.</p>
+          )}
           {t.url && <audio src={t.url} controls preload="metadata" className="mt-2 h-8 w-full" />}
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {t.arquivo && <Botao tam="sm" icone={FolderOpen} onClick={() => apiVoz.mostrar(t.arquivo!).catch(toast.erro)}>Mostrar na pasta</Botao>}
@@ -454,7 +476,6 @@ export default function Voz() {
     setNovaAberta(dados.perfis.length === 0)
   }, [dados])
 
-  const motor = dados?.motor.motores.find((m) => m.id === dados.preferencias.motor) ?? dados?.motor.motores.find((m) => m.instalado) ?? dados?.motor.motores[0]
   const motorUsado = dados?.motor.motores.find((m) => m.instalado && m.id === dados.preferencias.motor) ?? dados?.motor.motores.find((m) => m.instalado)
   useEffect(() => {
     if (!texto.trim()) { setEst(null); return }
@@ -498,6 +519,20 @@ export default function Voz() {
     } finally { setGerando(false) }
   }
 
+  const refazer = async (t: TarefaVoz) => {
+    try {
+      const n = await apiVoz.gerar({ perfil: t.perfil, texto: t.texto, provedor: t.provedor, motor: t.provedor === 'local' ? t.motor : undefined,
+        formato: t.formato, velocidade: t.velocidade, destino: t.lote ? `lote:${t.lote}` : 'downloads', confirmado: true,
+        semente: (t.semente || 7) + 1 + Math.floor(Math.random() * 1000) })
+      setDados((d) => d && { ...d, tarefas: [n, ...d.tarefas] })
+      recarregar()
+    } catch (e) { toast.erro(e) }
+  }
+  const escolherMotor = (id: MotorVoz['id']) => {
+    setDados((d) => d && { ...d, preferencias: { ...d.preferencias, motor: id } })
+    apiVoz.preferencias({ motor: id }).catch(toast.erro)
+  }
+  const instalados = dados.motor.motores.filter((m) => m.instalado)
   const precisaTexto = provedor === 'local' && !!motorUsado?.precisa_texto_ref
   const inst = dados.motor.instalacao
 
@@ -551,6 +586,11 @@ export default function Voz() {
                 </Selecao>
               </Campo>
             </div>
+            {provedor === 'local' && instalados.length > 1 && motorUsado && (
+              <Campo className="mt-4" rotulo="Modelo desta fala">
+                <Segmentado valor={motorUsado.id} mudar={escolherMotor} opcoes={instalados.map((m) => ({ valor: m.id, rotulo: m.nome }))} />
+              </Campo>
+            )}
             <Campo className="mt-4" rotulo={<span className="flex justify-between"><span>Texto</span><span className={cx('num font-normal', texto.length > dados.limites.texto ? 'text-erro' : 'text-texto3')}>{texto.length.toLocaleString('pt-BR')} / {dados.limites.texto.toLocaleString('pt-BR')}</span></span>} htmlFor="voz-texto">
               <textarea id="voz-texto" className="campo min-h-[140px] py-2.5 leading-6" maxLength={dados.limites.texto + 500}
                 placeholder="Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais…"
@@ -582,7 +622,7 @@ export default function Voz() {
           {dados.tarefas.length > 0 && (
             <Cartao className="p-5">
               <TituloSecao icone={FileAudio} titulo="3. Falas geradas" descricao="Ouça, mostre na pasta ou use como narração de um lote." />
-              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} />)}</div>
+              <div className="space-y-3">{dados.tarefas.map((t) => <CartaoTarefa key={t.id} t={t} lotes={lotes ?? []} refazer={refazer} />)}</div>
             </Cartao>
           )}
         </div>
@@ -601,13 +641,7 @@ export default function Voz() {
                     instalando={inst.rodando && inst.motor === m.id} progresso={inst.progresso} etapa={inst.etapa}
                     erro={inst.motor === m.id ? inst.erro : null} />
                 ))}
-                {motor && dados.motor.motores.filter((m) => m.instalado).length > 1 && (
-                  <Campo rotulo="Usar o modelo">
-                    <Selecao value={dados.preferencias.motor} onChange={(e) => apiVoz.preferencias({ motor: e.target.value as MotorVoz['id'] }).then(() => recarregar()).catch(toast.erro)}>
-                      {dados.motor.motores.filter((m) => m.instalado).map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
-                    </Selecao>
-                  </Campo>
-                )}
+                <p className="text-[12px] leading-[18px] text-texto3">Pode instalar um ou os dois. Com os dois, você escolhe qual usar em cada fala (em “2. O que a voz vai falar”).</p>
               </div>
             ) : (
               <ContaElevenLabs est={el} mudou={(e) => setDados((d) => d && { ...d, elevenlabs: { ...d.elevenlabs, ...e } })} />

@@ -66,6 +66,16 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
     { lote: '2026-12-05_090000_semana_passada', item_id: 'C2', titulo: 'O passageiro pediu pra parar no drive-thru', miniatura_url: null, postado_ha_dias: 3 },
     { lote: '2026-12-05_090000_semana_passada', item_id: 'C4', titulo: 'Fechei o dia com R$ 412', miniatura_url: null, postado_ha_dias: 2 },
   ]
+  if (rota === '/api/celular/dia') return {
+    token: 'exemplo-dia', url: 'http://192.168.0.12:8767/v/Dz81q…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767,
+    itens: [
+      { horario: '09:00', titulo: 'O passageiro que pediu pra parar no drive-thru', descricao: 'Parada rápida que virou 20 minutos 😂', hashtags: '#uber #motoristadeapp #corrida', comentario: 'Você pararia? 👇', video_url: '' },
+      { horario: '12:00', titulo: 'Quanto rende uma manhã de sexta', descricao: 'Das 6h ao meio-dia rodando em Campinas.', hashtags: '#meta30k #uber99', comentario: 'Chuta aí: quanto eu fiz? 👇', video_url: '' },
+      { horario: '15:00', titulo: 'A corrida de 4 km que virou 40', descricao: 'O app mandou errado e eu fui junto.', hashtags: '#uber #perrengue', comentario: '', video_url: '' },
+      { horario: '18:00', titulo: 'Fechei o dia com R$ 412', descricao: 'Mais um dia rumo aos 30 mil no ano.', hashtags: '#meta30k #disciplina', comentario: 'Onde você investiria isso?', video_url: '' },
+      { horario: '21:00', titulo: 'O passageiro que achou que eu era famoso', descricao: 'Ele jurou que me conhecia da TV 😅', hashtags: '#motoristadeapp #historias', comentario: 'Já aconteceu com você?', video_url: '' },
+    ],
+  }
   if (rota === '/api/celular') return { token: 'exemplo', url: 'http://192.168.0.12:8767/v/Xk3p9…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767 }
   if (/^\/api\/celular\/[^/]+\/manter$/.test(rota)) return { ativo: true, expira_em: Date.now() / 1000 + 900, baixou: false }
   if (/^\/api\/celular\//.test(rota)) return { ok: true }

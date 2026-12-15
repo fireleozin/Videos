@@ -2045,7 +2045,9 @@ def _r_branca(est, bl, y, tam, fim_b, bi):
     ev = []
     cab = (f"{{\\an5\\pos({est.W // 2},{y})\\fn{est.fonte}\\fs{tam}\\c&HFFFFFF&\\3c&H000000&\\3a&H50&"
            f"\\4c&H000000&\\4a&H96&\\bord{BRANCA_CONTORNO}\\shad{BRANCA_SOMBRA}\\fsp1}}")
-    textos = [re.sub(r"[,.;:]+$", "", est.texto(x)) for x in bl]
+    # cada palavra com a cor dela: branca; valor em reais em verde (guia: verde = dinheiro); outra voz, a do app
+    textos = [f"{{\\c&H{est.valor(x) if x.get('dinheiro') else est.base(x)}&}}" + re.sub(r"[,.;:]+$", "", est.texto(x))
+              for x in bl]
     for k, a, b in _intervalos(bl, fim_b):
         futuras = " ".join(textos[k + 1:])
         ev.append(_ev(0, a, b, cab + " ".join(textos[:k + 1]) + (" {\\alpha&HFF&}" + futuras if futuras else "")))

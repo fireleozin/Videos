@@ -21,12 +21,16 @@ function tom(f = 180, s = 1.2): string {
 let prefs: PreferenciasVoz = { provedor: 'local', motor: 'chatterbox', formato: 'm4a', velocidade: 1 }
 const motores: EstadoMotores = {
   motores: [
-    { id: 'chatterbox', nome: 'Chatterbox Multilingual', autor: 'Resemble AI', licenca: 'MIT (código e modelo)', tamanho_gb: 4.7,
-      baixar_gb: 3.0, nota: "O mais parecido com a voz original no teste com a voz do Danilo, sem errar o texto. Põe uma marca d'água inaudível (Perth) no áudio.",
+    { id: 'chatterbox', nome: 'Chatterbox Multilingual', autor: 'Resemble AI', licenca: 'MIT (código e modelo)', tamanho_gb: 4.7, baixar_gb: 3.0,
+      descricao: 'A voz mais parecida com a original no teste, e fala o texto certinho.', monetizado: true, exemplo_url: null,
+      velocidade: 'Médio: uns 3 a 5 s de espera para cada 1 s de fala num PC comum.',
+      nota: "Põe uma marca d'água inaudível (Perth) no áudio, que identifica fala feita por IA.",
       precisa_texto_ref: false, instalado: true, ocupado_gb: 4.6, rtf: 3.1 },
-    { id: 'qwen3', nome: 'Qwen3-TTS 0.6B', autor: 'Alibaba (Qwen)', licenca: 'Apache-2.0 (código e modelo)', tamanho_gb: 4.1,
-      baixar_gb: 2.5, nota: 'Precisa do texto do que foi falado na gravação de referência (o app transcreve sozinho).',
-      precisa_texto_ref: true, instalado: false, ocupado_gb: 0, rtf: null },
+    { id: 'voxcpm2', nome: 'VoxCPM2', autor: 'OpenBMB', licenca: 'Apache-2.0 (código e modelo)', tamanho_gb: 7.2, baixar_gb: 5.0,
+      descricao: 'Som limpo (48 kHz) e voz parecida; às vezes pula ou troca uma palavra, então o app confere.', monetizado: true, exemplo_url: null,
+      velocidade: 'Mais pesado: leva uns 4 min para carregar e uns 4 a 8 s para cada 1 s de fala.',
+      nota: 'Usa o texto do que foi falado na gravação de referência (o app transcreve sozinho) para ficar mais parecido.',
+      precisa_texto_ref: true, instalado: true, ocupado_gb: 7.1, rtf: null },
   ],
   padrao: 'chatterbox',
   instalacao: { rodando: false, motor: null, etapa: '', progresso: 0, erro: null },
@@ -48,7 +52,7 @@ const tarefas: TarefaVoz[] = [
   { id: 't0', estado: 'pronto', criado: AGORA - 3600, perfil: 'a1b2c3d4e5f6', perfil_nome: 'Danilo', provedor: 'local', motor: 'chatterbox',
     texto: 'Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais.', velocidade: 1,
     formato: 'm4a', lote: null, progresso: 1, mensagem: 'Pronto', arquivo: 'D:\\CortesApp\\downloads\\Voz clonada\\voz_danilo_20261215-101500.m4a',
-    url: null, duracao: 9.8, erro: null, via: null },
+    url: null, duracao: 9.8, erro: null, via: null, semente: 7, conferencia: { wer: 0, faltou: [], sobrou: [], ouvido: '', aviso: false } },
 ]
 const registro: ItemRegistro[] = [
   { em: '2026-12-15 10:15:00', acao: 'gerado', nome: 'Danilo', provedor: 'local', motor: 'chatterbox', caracteres: 104,
@@ -64,7 +68,10 @@ function avancar() {
       t.mensagem = t.progresso < 0.95 ? `Falando a frase ${Math.ceil(t.progresso * 3)} de 3` : 'Ajustando o volume'
       if (t.progresso >= 1) {
         Object.assign(t, { estado: 'pronto', mensagem: 'Pronto', duracao: Math.max(2, t.texto.length / 14),
-          url: tom(170), arquivo: `D:\\CortesApp\\downloads\\Voz clonada\\voz_danilo_${t.id}.${t.formato}`, via: t.provedor === 'elevenlabs' ? 'chave' : null })
+          url: tom(170), arquivo: `D:\\CortesApp\\downloads\\Voz clonada\\voz_danilo_${t.id}.${t.formato}`, via: t.provedor === 'elevenlabs' ? 'chave' : null,
+          conferencia: t.motor === 'voxcpm2' && t.semente === 7
+            ? { wer: 0.13, faltou: ['bora que'], sobrou: ['eu'], ouvido: '', aviso: true }
+            : { wer: 0, faltou: [], sobrou: [], ouvido: '', aviso: false } })
         registro.unshift({ em: new Date().toISOString().slice(0, 19).replace('T', ' '), acao: 'gerado', nome: t.perfil_nome, provedor: t.provedor,
           motor: t.motor, texto: t.texto, caracteres: t.texto.length, arquivo: t.arquivo ?? '', duracao: t.duracao ?? 0 })
       }
@@ -84,7 +91,7 @@ function avancar() {
 const tela = (): TelaVoz => ({
   consentimento: CONSENT,
   aviso_descricao: 'Aviso: conteúdo gerado/alterado por IA (narração com a voz do criador clonada por IA).',
-  preferencias: { ...prefs }, motor: structuredClone(motores), perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
+  preferencias: { ...prefs }, motor: { ...structuredClone(motores), motores: motores.motores.map((m, i) => ({ ...m, exemplo_url: tom(200 + 60 * i, 2) })) }, perfis: perfis.map((p) => ({ ...p, audio_url: p.audio_url || tom(150, 2) })),
   tarefas: structuredClone(tarefas), elevenlabs: { ...eleven },
   limites: { texto: 5000, ref_min: 6, ref_max: 30, vel_min: 0.8, vel_max: 1.25, upload_mb: 60 },
 })
@@ -138,7 +145,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     const n = String(c.texto ?? '').trim().length
     const fala = n / 14
     return c.provedor === 'elevenlabs' ? { caracteres: n, fala_s: +fala.toFixed(1), creditos: n, confirmar: n > 1000 }
-      : { caracteres: n, fala_s: +fala.toFixed(1), tempo_s: Math.round(fala * 3.1 + 40) }
+      : { caracteres: n, fala_s: +fala.toFixed(1), tempo_s: Math.round(fala * (prefs.motor === 'voxcpm2' ? 6 : 3.1) + (prefs.motor === 'voxcpm2' ? 260 : 50)) }
   }
   if (rota === '/api/voz/gerar') {
     const d = c as unknown as NovaGeracao
@@ -155,7 +162,7 @@ export async function responderMockVoz(metodo: string, caminho: string, corpo?: 
     const t: TarefaVoz = { id: Math.random().toString(16).slice(2, 12), estado: 'na_fila', criado: Date.now() / 1000, perfil: p.id, perfil_nome: p.nome,
       provedor: d.provedor, motor: d.provedor === 'local' ? (d.motor ?? prefs.motor) : 'elevenlabs', texto: d.texto, velocidade: d.velocidade,
       formato: d.formato, lote: d.destino.startsWith('lote:') ? d.destino.slice(5) : null, progresso: 0, mensagem: 'Na fila', arquivo: null,
-      url: null, duracao: null, erro: null, via: null }
+      url: null, duracao: null, erro: null, via: null, semente: d.semente ?? 7, conferencia: null }
     tarefas.unshift(t)
     return { ...t }
   }

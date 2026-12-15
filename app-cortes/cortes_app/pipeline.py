@@ -21,6 +21,7 @@ from pathlib import Path
 from . import config, gopro, midia, pausas, referencias, selecionar, transcrever
 
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
+EXT_AUDIO_DRIVE = {".m4a", ".mp3", ".wav", ".opus", ".ogg", ".aac", ".flac"}   # áudio baixado do Drive (narração)
 # 2 (1.4.0): cortes com ocultar, abrir_com/abrir_com_ligado, selos/selos_ligado, podas/trechos_antes_da_poda,
 # sugerido_por, sugestao_original e o plano com "sugestoes". Plano sem "versao" (= 1) abre igual, sem esses campos.
 PLANO_VERSAO = 2
@@ -196,6 +197,8 @@ def cfg_do_lote(dados: dict) -> dict:
     from .pedido import limpar_pedido      # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
     cfg["pedido"] = limpar_pedido(op.get("pedido"))
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
+    from . import canal_opcoes             # 1.4.1: bipe no palavrão, placas e atraso da narração são do canal
+    canal_opcoes.aplicar(cfg, cfg["canal"])
     # editor 1.6: recorte de cada vista da GoPro (estrada/interior), escolhido uma vez por lote
     cfg["vistas_gopro"] = dados.get("vistas_gopro") if isinstance(dados.get("vistas_gopro"), dict) else {}
     # cenas encenadas (novelinhas com conhecidos): nome dito não é bipado; dado pessoal (endereço etc.) continua
@@ -296,9 +299,10 @@ def _baixar_pasta_drive(link: str, destino: Path, progresso=None, cancelar=None,
     except Exception as e:
         raise RuntimeError("Não consegui abrir a pasta do Drive. Confira se ela está como \"Qualquer pessoa com o "
                            f"link\" (botão Compartilhar). Detalhe: {str(e)[:200]}") from e
-    itens = [i for i in itens if Path(i.path).suffix.lower() in EXT_VIDEO]
+    # 1.4.1: áudio também (narração gravada à parte vem junto do vídeo na mesma pasta)
+    itens = [i for i in itens if Path(i.path).suffix.lower() in EXT_VIDEO | EXT_AUDIO_DRIVE]
     if not itens:
-        raise RuntimeError("A pasta do Drive não tem vídeos (ou não está pública).")
+        raise RuntimeError("A pasta do Drive não tem vídeos nem áudios (ou não está pública).")
     URL = "https://drive.usercontent.google.com/download"
     sess = requests.Session()
     sess.headers["User-Agent"] = "Mozilla/5.0"
@@ -471,11 +475,35 @@ def env_navegador() -> dict:
     return env
 
 
-def _rodar_ytdlp(args: list, progresso=None) -> tuple:
+def _rodar_ytdlp(args: list, progresso=None, timeout: float | None = None, cancelar=None) -> tuple:
+    """yt-dlp com progresso pela saída. timeout (s) e cancelar() (função que devolve True para parar) encerram o
+    yt-dlp e os filhos dele (ffmpeg); aí a última linha diz "ERROR: tempo esgotado" ou "ERROR: cancelado"."""
+    import threading
+    from .links_seguros import conferir_args
+    try:
+        args = conferir_args(args)        # "--" antes dos links: um link nunca vira opção do yt-dlp
+    except ValueError as e:
+        return 1, [f"ERROR: {e}"]
     usa_navegador = "--cookies-from-browser" in args
     proc = subprocess.Popen([sys.executable, "-m", "yt_dlp"] + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                            env=env_navegador() if usa_navegador else None)
+                            stdin=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                            env=env_navegador() if usa_navegador else None, start_new_session=(os.name != "nt"))
+    motivo: list = []
+    fim = threading.Event()
+    if timeout or cancelar:
+        def vigiar():
+            t0 = time.monotonic()
+            while not fim.wait(0.5):
+                if cancelar and cancelar():
+                    motivo.append("cancelado")
+                elif timeout and time.monotonic() - t0 > timeout:
+                    motivo.append("tempo esgotado")
+                else:
+                    continue
+                from .memes import _matar_arvore
+                _matar_arvore(proc)
+                return
+        threading.Thread(target=vigiar, daemon=True).start()
     ultimas = []
     for linha in proc.stdout:
         txt = linha.decode("utf-8", "replace").strip()
@@ -485,7 +513,11 @@ def _rodar_ytdlp(args: list, progresso=None) -> tuple:
                 progresso(float(txt.split("%")[0].split()[-1]) / 100, txt)
             except (ValueError, IndexError):
                 pass
-    return proc.wait(), ultimas
+    codigo = proc.wait()
+    fim.set()
+    if motivo:
+        return 1, ultimas + [f"ERROR: {motivo[0]}"]
+    return codigo, ultimas
 
 
 def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> None:
@@ -505,7 +537,7 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
         tentativas.append(["--cookies-from-browser", cfg["cookies_navegador"]])
     ultimas = []
     for extra in tentativas:
-        codigo, ultimas = _rodar_ytdlp(base + extra + [link], progresso)
+        codigo, ultimas = _rodar_ytdlp(base + extra + ["--", link], progresso)
         if codigo == 0:
             return
         texto = " ".join(ultimas).lower()
@@ -597,7 +629,7 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         base, fatia = 0.1 + 0.55 * i / len(caminhos), 0.55 / len(caminhos)
         status(lote, "transcrevendo", base, f"Ouvindo o vídeo {i + 1} de {len(caminhos)}")
         tr = transcrever.transcrever(
-            c, cfg, progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
+            c, dict(cfg, _transcricao_nova=True), progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
             status(lote, "transcrevendo", b + f * p,
                    f"Vídeo {k} de {t}: {aviso}" if aviso else f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
         db = pausas.energia(c) if inf.tem_audio else None
@@ -707,6 +739,14 @@ def analisar(lote: str) -> None:
     dados = ler(lote, "lote.json")
     cfg = cfg_do_lote(dados)
     videos = _preparar_videos(lote, dados, cfg)
+    try:                      # 1.4.1: vistas da GoPro da última vez (mesmo canal e câmera), se o lote não tem as suas
+        from . import vistas_canal
+        if vistas_canal.aplicar_no_lote(dados):
+            gravar_lote(lote, dados)
+            cfg["vistas_gopro"] = dados["vistas_gopro"]
+            log(lote, f"Vistas da GoPro da última vez aplicadas ({dados['vistas_origem']['camera']})")
+    except Exception as e:  # noqa: BLE001
+        log(lote, f"Vistas da última vez: não deu ({e})")
     regras = _regras(dados)
     if dados.get("modo") == "edicao":
         _analisar_edicao(lote, dados, videos, cfg, regras)
@@ -1051,6 +1091,8 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     from . import narracao      # 1.4.1: tipo do vídeo (vlog/narração). "Conversa": devolve o item sem mexer
     item = narracao.preparar_edicao(lote, dados, videos, cfg, item, status=lambda e, p, m: status(lote, e, p, m),
                                     log=lambda m: log(lote, m))
+    if cfg.get("bipe_palavrao") and not item.get("narracao"):     # 1.4.1: palavrão com bipe também na edição
+        heuristica._ocultar(item, {v["id"]: v for v in videos}, cfg)
     _completar(item, {v["id"]: v["caminho"] for v in videos}, {v["id"]: v["transcricao"] for v in videos}, cfg)
     if item.get("narracao"):    # narração: a duração é a da linha do tempo da narração (nada de tirar pausas)
         item["duracao_estimada"] = item.get("duracao_narracao") or item["duracao_estimada"]
@@ -1358,7 +1400,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             alvo = _item(atual, c["id"])
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-                          "inicios_trechos", "relatorio_render", "efeitos_usados"):
+                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas"):
                     if k in c:
                         alvo[k] = c[k]
                 alvo.pop("erro_render", None)
@@ -1450,6 +1492,12 @@ def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
 
 def main():
     etapa, lote, extra = sys.argv[1], sys.argv[2], sys.argv[3:]
+    import tempfile                       # Regra 0: temporários do processo de fundo na pasta do app (D:)
+    _tmp = config.DADOS / "tmp"
+    _tmp.mkdir(parents=True, exist_ok=True)
+    for _v in ("TMP", "TEMP", "TMPDIR"):
+        os.environ[_v] = str(_tmp)
+    tempfile.tempdir = str(_tmp)
     from . import midia
     acordado = midia.manter_acordado()       # o Windows não dorme no meio da análise/render (liberado no fim)
     try:

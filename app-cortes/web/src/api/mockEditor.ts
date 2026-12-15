@@ -27,6 +27,7 @@ const EFEITOS: EfeitoPronto[] = [
 ]
 
 const vistas: Record<string, Record<string, VistaGoPro>> = {}
+const procuras: Record<string, number> = {}
 const placasIA = { instalado: null as 'n' | 's' | null, ligado: true, inicio: 0, variante: 's' as 'n' | 's' }
 function estadoPlacasIA() {
   const baixando = placasIA.inicio > 0 && Date.now() - placasIA.inicio < 3000
@@ -118,9 +119,16 @@ export async function responderMockEditor(metodo: string, rota: string, params: 
     const l = achar(r[1])
     const c = l.plano?.modo === 'cortes' ? l.plano.cortes.find((x) => x.id === decodeURIComponent(r![2])) : undefined
     if (!c) throw new ErroApi(404, 'Corte não encontrado.')
-    await new Promise((res) => setTimeout(res, 700))
+    const chave = `${l.id}/${c.id}`
+    if (metodo === 'POST' && procuras[chave] === undefined) procuras[chave] = Date.now()
+    const desde = procuras[chave]
+    const segundos_lidos = c.trechos.reduce((s, t) => s + t.fim - t.inicio, 0)
+    if (desde === undefined) return { estado: null, progresso: 0, placas: [], segundos_lidos: 0, detector: null, erro: null }
+    const prog = Math.min((Date.now() - desde) / 1500, 1)
+    if (prog < 1) return { estado: 'procurando', progresso: prog, placas: [], segundos_lidos, detector: null, erro: null }
+    delete procuras[chave]
     const t0 = c.trechos[0]
-    return { segundos_lidos: c.trechos.reduce((s, t) => s + t.fim - t.inicio, 0), placas: [
+    return { estado: 'pronto', progresso: 1, detector: 'cv', erro: null, segundos_lidos, placas: [
       { video: t0.video, inicio: t0.inicio + 1, fim: t0.inicio + 6, t: t0.inicio + 3, x: 0.45, y: 0.622, w: 0.104, h: 0.064, nota: 0.82, n: 5 },
       { video: t0.video, inicio: t0.inicio + 20, fim: t0.inicio + 22, t: t0.inicio + 21, x: 0.4, y: 0.87, w: 0.2, h: 0.09, nota: 0.51, n: 2 },
     ] }

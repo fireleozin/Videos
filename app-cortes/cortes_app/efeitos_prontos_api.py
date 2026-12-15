@@ -183,9 +183,9 @@ def previa_animacao(aid: str, valor: float | None = None, x_pct: float | None = 
     if valor is not None and 0 < valor < 1e9:
         p["valor"] = round(valor, 2)
     if x_pct is not None:
-        p["x_pct"] = min(max(x_pct, 0), 100)
+        p["x_pct"] = round(min(max(x_pct, 0), 100))
     if y_pct is not None:
-        p["y_pct"] = min(max(y_pct, 0), 100)
+        p["y_pct"] = round(min(max(y_pct, 0), 100))
     if lugar in ("alto", "baixo"):
         p["lugar"] = lugar
     try:

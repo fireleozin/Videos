@@ -61,6 +61,16 @@ export interface PlacaAchada {
   n: number
 }
 
+/** A procura de placas de um corte (roda em segundo plano). */
+export interface ProcuraPlacas {
+  estado: 'procurando' | 'pronto' | 'erro' | null
+  progresso: number
+  placas: PlacaAchada[]
+  segundos_lidos: number
+  detector: string | null
+  erro: string | null
+}
+
 export interface Onda {
   ini: number
   fim: number

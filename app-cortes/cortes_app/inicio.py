@@ -39,6 +39,9 @@ def preparar_ambiente() -> None:
         "HF_HOME": rf"{r}\cache\huggingface", "HF_HUB_DISABLE_XET": "1", "HF_HUB_DISABLE_SYMLINKS_WARNING": "1",
         "HF_HUB_DISABLE_TELEMETRY": "1", "HF_HUB_VERBOSITY": "error", "XDG_CACHE_HOME": rf"{r}\cache",
         "DENO_DIR": rf"{r}\cache\deno", "CLAUDE_CONFIG_DIR": rf"{r}\claude-config",
+        # 1.4.1 (Regra 0): caches de modelos de voz/placas e de bibliotecas que gravariam no perfil (C:)
+        "TORCH_HOME": rf"{r}\cache\torch", "NUMBA_CACHE_DIR": rf"{r}\cache\numba",
+        "MPLCONFIGDIR": rf"{r}\cache\matplotlib",
         "PYTHONUTF8": "1", "PYTHONDONTWRITEBYTECODE": "1",
         "USERPROFILE": rf"{r}\perfil", "APPDATA": rf"{r}\perfil\AppData\Roaming",
         "LOCALAPPDATA": rf"{r}\perfil\AppData\Local",

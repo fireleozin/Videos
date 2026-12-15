@@ -473,6 +473,8 @@ export interface Corte {
   pergunta_resultado?: boolean
   /** 1.4.1 (P2): ajustes dos pop-ups de R$ feitos na revisão */
   dinheiro_ajustes?: AjusteDinheiro[]
+  /** a pessoa já abriu e conferiu os pop-ups de R$ deste corte (o selo deixa de pedir "conferir") */
+  dinheiro_conferido?: boolean
   /** fala da vida privada de outra pessoa (salário, aluguel…): só com autorização dela */
   exige_consentimento?: boolean
   avisos?: string[]

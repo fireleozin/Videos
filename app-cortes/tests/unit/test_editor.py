@@ -126,7 +126,7 @@ def test_trilhas_juntam_deteccoes_seguidas():
     dets.append({"t": 9.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.04, "nota": 0.6})
     tr = placas.trilhas(dets)
     assert len(tr) == 2
-    assert tr[0]["inicio"] == 0.5 and tr[0]["fim"] == 3.5 and tr[0]["n"] == 3
+    assert tr[0]["inicio"] <= 0.5 and tr[0]["fim"] >= 3.5 and tr[0]["n"] == 3     # (as pontas podem ganhar folga)
     assert tr[0]["x"] < 0.4 and tr[0]["x"] + tr[0]["w"] > 0.554
 
 
@@ -162,3 +162,41 @@ def test_lista_de_efeitos_prontos_sem_os_modulos(monkeypatch):
     monkeypatch.setattr(builtins, "__import__", sem)
     itens = er.listar_prontos()          # cai na lista do repositório (nada baixado)
     assert itens and any(x["tipo"] == "som" for x in itens) and not any(x["baixado"] for x in itens)
+
+
+def test_tempos_depois_da_velocidade_e_do_replay():
+    pecas = er._pecas(10.0, [(2.0, 4.0, 0.5)], [(5.0, 6.0, 1.0)])
+    assert er.mapear_tempo(pecas, 1.0) == 1.0
+    assert er.mapear_tempo(pecas, 3.0) == 4.0                  # 1 s a 0,5x = 2 s
+    assert er.mapear_tempo(pecas, 7.0) == 10.0                 # +2 do lento, +1 do replay
+    assert er.mapear_tempo(None, 7.0) == 7.0
+    # a fala que o replay repete aparece duas vezes (a música abafa nas duas)
+    assert er.mapear_faixas(pecas, [(5.2, 5.8)]) == [(7.2, 7.8), (8.2, 8.8)]
+    c = {"_pecas_tempo": pecas, "inicios_trechos": [0.0, 5.0],
+         "efeitos_usados": {"edicoes": [{"tipo": "replay", "t": 5.0}], "popups": [[3.0, "R$ 10"]], "emojis": [7.0]}}
+    er.reajustar_tempos(c)
+    assert c["inicios_trechos"] == [0.0, 7.0] and c["efeitos_usados"]["edicoes"][0]["t"] == 7.0
+    assert c["efeitos_usados"]["popups"] == [[4.0, "R$ 10"]] and c["efeitos_usados"]["emojis"] == [10.0]
+    assert "_pecas_tempo" not in c
+    assert er.tem_efeito_de_tempo({"edicoes": [{"tipo": "replay", "video": "V1", "inicio": 1, "fim": 2}]})
+    assert not er.tem_efeito_de_tempo({"edicoes": [{"tipo": "zoom", "video": "V1", "inicio": 1, "fim": 2}]})
+
+
+def test_quadro_de_fora_leva_as_areas_do_instante():
+    inf = SimpleNamespace(largura=1920, altura=1080)
+    t = {"inf": inf, "inf_orig": inf, "borrar": [{"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.1, "t0": None, "t1": None},
+                                                 {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1, "t0": 4.0, "t1": 6.0}]}
+    f = er.filtro_borrar_quadro(t, "2g1", 1.0)
+    assert f.count("split=2") == 1 and "enable" not in f       # só a do corte todo; imagem parada = sem tempo
+    assert er.filtro_borrar_quadro(t, "2g1", 5.0).count("split=2") == 2
+    assert er.filtro_borrar_quadro({"inf": inf, "borrar": []}, "x", 1.0) == ""
+
+
+def test_avisos_do_editor():
+    er.novo_render()
+    er.avisar("um")
+    er.avisar("um")
+    er.avisar("dois")
+    assert er.avisos() == ["um", "dois"]
+    er.novo_render()
+    assert er.avisos() == []

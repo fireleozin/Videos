@@ -42,18 +42,19 @@ export function SeloValores({ loteId, c, mudar }: { loteId: string; c: Corte; mu
   const lista = useMemo(() => comAjustes(itens ?? [], c.dinheiro_ajustes), [itens, c.dinheiro_ajustes])
   if (!lista.length) return null
   const ficam = lista.filter((v) => v.acao !== 'tirar')
-  const mexidos = lista.some((v) => v.acao !== 'manter')
+  const conferido = !!c.dinheiro_conferido || lista.some((v) => v.acao !== 'manter')
   return (
     <>
       <button type="button" onClick={(e) => { e.stopPropagation(); setAberto(true) }}
-        title="Valores em R$ que vão aparecer em pop-up. Clique para conferir, corrigir ou tirar."
-        className={cx('inline-flex h-[22px] max-w-[220px] items-center gap-1 truncate rounded-md border px-1.5 text-[12px] font-medium transition-colors',
-          mexidos ? 'border-sucesso/25 bg-sucesso/10 text-sucesso hover:bg-sucesso/15' : 'border-linha2 bg-painel3 text-texto2 hover:border-texto3 hover:text-texto')}>
+        title={`Valores em R$ que aparecem num pop-up na hora em que ele fala. Clique para ${conferido ? 'ver, corrigir ou tirar' : 'conferir, corrigir ou tirar'}.`}
+        className={cx('inline-flex h-[22px] max-w-[240px] items-center gap-1 truncate rounded-md border px-1.5 text-[12px] font-medium transition-colors',
+          conferido ? 'border-sucesso/25 bg-sucesso/10 text-sucesso hover:bg-sucesso/15' : 'border-linha2 bg-painel3 text-texto2 hover:border-texto3 hover:text-texto')}>
         <CircleDollarSign className="h-3 w-3 shrink-0" strokeWidth={2.4} />
-        <span className="num truncate">{ficam.length ? ficam.map((v) => v.texto).join(' · ') : 'sem pop-up de R$'}</span>
-        <span className="text-texto3">· conferir</span>
+        <span className="num truncate">{ficam.length ? `Pop-up: ${ficam.map((v) => v.texto).join(' · ')}` : 'Sem pop-up de R$'}</span>
+        {!conferido && <span className="shrink-0 text-texto3">· conferir</span>}
       </button>
-      <ModalValores aberto={aberto} fechar={() => setAberto(false)} lista={lista} mudar={mudar} />
+      <ModalValores aberto={aberto} lista={lista} mudar={mudar}
+        fechar={() => { setAberto(false); if (!c.dinheiro_conferido) mudar((x) => { x.dinheiro_conferido = true }) }} />
     </>
   )
 }

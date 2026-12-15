@@ -23,7 +23,8 @@ import { LinhaDoTempo } from './LinhaDoTempo'
 import { MeusTrechos } from './editor/MeusTrechos'
 import { VistasGoPro } from './editor/VistasGoPro'
 import type { usePlano } from './usePlano'
-import { PedidoDoLote, VideosPorCamera, horaGravacao } from './Revisao141'
+import { PedidoDoLote, VideosPorCamera, cameraDe, horaGravacao } from './Revisao141'
+import { MenuMais } from '../../components/MenuMais'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -50,7 +51,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
   /** 1.6: "Meus trechos" (corte feito à mão) e as vistas da GoPro do lote */
   const [meusTrechos, setMeusTrechos] = useState(false)
   const [vistas, setVistas] = useState(false)
-  const temGoPro = lote.videos.some((v) => !v.vertical)
+  // só a GoPro tem vistas (estrada e interior); celular deitado não
+  const temGoPro = lote.videos.some((v) => cameraDe(v) === 'gopro')
   const desfazer = useToastDesfazer()
   // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
   const ap = useDados(api.aparencia, [])
@@ -485,31 +487,28 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
 
         {/* direita: lista de cortes */}
         <div className="min-w-0">
-          <div className="mb-3 flex items-center justify-between gap-2">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <Segmentado tam="sm" className="flex-nowrap" valor={ordem} mudar={setOrdem} opcoes={[
                 { valor: 'nota', rotulo: <>Melhor nota</>, icone: Trophy },
-                { valor: 'video', rotulo: <><span className="max-[1439px]:hidden">Ordem no vídeo</span><span className="min-[1440px]:hidden">Ordem do vídeo</span></>, icone: ListOrdered },
+                { valor: 'video', rotulo: <>Ordem do vídeo</>, icone: ListOrdered },
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
-            <div className="flex shrink-0 items-center gap-1 border-l border-linha pl-2">
-              {/* abaixo de 1440 px os botões viram só ícone (com dica e nome para leitor de tela), para a barra caber numa linha */}
-              {([
-                { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', curto: 'Só do revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar (as reservas ficam como estão)',
+            {/* as ações novas ficam com nome à vista; as de sempre vão para "Mais" (a barra quebra a linha se faltar espaço) */}
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
+              <Botao tam="sm" variante="secundario" icone={Scissors} onClick={() => setMeusTrechos(true)}
+                title="Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA). Bom para as novelinhas">Meus trechos</Botao>
+              {temGoPro && (
+                <Botao tam="sm" variante="secundario" icone={Camera} onClick={() => setVistas(true)}
+                  title="Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera">Vistas da GoPro</Botao>
+              )}
+              <MenuMais itens={[
+                { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar. As reservas ficam como estão.',
                   fazer: () => edit.mudar((p) => { if (p.modo === 'cortes') p.cortes.forEach((c) => { if (!c.reserva) c.aprovado = c.critica?.veredito !== 'rejeitar' }); return p }) },
-                { icone: Clock, rotulo: 'Redistribuir horários', curto: 'Horários', dica: 'Coloca os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h)',
-                  fazer: () => redistribuir('Horários redistribuídos.') },
-                { icone: Scissors, rotulo: 'Meus trechos', curto: 'Meus trechos', dica: 'Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA). Bom para as novelinhas',
-                  fazer: () => setMeusTrechos(true) },
-                ...(temGoPro ? [{ icone: Camera, rotulo: 'Vistas da GoPro', curto: 'Vistas', dica: 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera',
-                  fazer: () => setVistas(true) }] : []),
-              ]).map((b) => (
-                <Botao key={b.rotulo} tam="sm" variante="fantasma" icone={b.icone} title={`${b.rotulo}: ${b.dica}`} aria-label={b.rotulo} carregando={b.icone === Clock && reagendando} onClick={b.fazer}
-                  className="max-[1279px]:w-8 max-[1279px]:px-0">
-                  <span className="max-[1279px]:hidden">{b.curto}</span>
-                </Botao>
-              ))}
+                { icone: Clock, rotulo: 'Redistribuir horários', dica: 'Põe os cortes marcados nos horários do canal (os longos e os mais fortes às 18h e 21h).',
+                  carregando: reagendando, fazer: () => redistribuir('Horários redistribuídos.') },
+              ]} />
             </div>
           </div>
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (

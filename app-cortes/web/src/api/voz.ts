@@ -6,13 +6,21 @@ export type Provedor = 'local' | 'elevenlabs'
 export type Formato = 'wav' | 'm4a'
 
 export interface MotorVoz {
-  id: 'chatterbox' | 'qwen3'
+  id: 'chatterbox' | 'voxcpm2'
   nome: string
   autor: string
   licenca: string
   tamanho_gb: number
   baixar_gb: number
   nota: string
+  /** uma linha para o cartão */
+  descricao: string
+  /** velocidade esperada, em palavras */
+  velocidade: string
+  /** licença permite canal monetizado */
+  monetizado: boolean
+  /** "Ouvir exemplo": voz própria do modelo (ninguém real) */
+  exemplo_url: string | null
   precisa_texto_ref: boolean
   instalado: boolean
   ocupado_gb: number
@@ -65,6 +73,19 @@ export interface TarefaVoz {
   erro: string | null
   /** ElevenLabs: gerou pela "chave" ou pelo "login" */
   via: 'chave' | 'login' | null
+  semente: number
+  /** o Whisper ouviu a fala gerada e comparou com o texto (null = não deu para conferir) */
+  conferencia: ConferenciaFala | null
+}
+
+export interface ConferenciaFala {
+  /** fração de palavras diferentes (0 = igual) */
+  wer: number
+  faltou: string[]
+  sobrou: string[]
+  ouvido: string
+  /** pulou/acrescentou palavras: ouvir antes de usar */
+  aviso: boolean
 }
 
 export interface EstadoEleven {
@@ -129,6 +150,8 @@ export interface NovaGeracao {
   destino: string
   /** ElevenLabs: confirma o gasto de créditos de um texto longo */
   confirmado?: boolean
+  /** "Gerar de novo": outra semente dá outra leitura do mesmo texto */
+  semente?: number
 }
 
 export interface ItemRegistro {

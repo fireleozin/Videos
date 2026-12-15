@@ -1,22 +1,20 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
-  AlertTriangle, ChevronDown, Film, Scissors, ShieldAlert, ShieldCheck, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, Plus, RefreshCw, Replace, SlidersHorizontal, Sparkles,
-  Timer, Trash2, Wrench,
+  AlertTriangle, ChevronDown, Film, Scissors, ShieldAlert, ShieldCheck, Split, CircleCheck, CircleSlash, Clock, EyeOff, Loader2, Maximize2, Play, RefreshCw, Replace, SlidersHorizontal, Sparkles,
+  Timer, Wrench,
 } from 'lucide-react'
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
 import { MusicaDoCorte, SeloMusicaCorte } from '../../components/Musica'
-import { Botao, BotaoIcone, Interruptor, NotaPalavra, Segmentado, Selecao, Selo, corNota } from '../../components/ui'
+import { Botao, Interruptor, NotaPalavra, Selecao, Selo, corNota } from '../../components/ui'
 import { Miniatura } from '../../components/Midia'
 import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 import { useFora } from '../../lib/hooks'
-import { CampoTempo } from './CampoTempo'
 import { EditorCorte } from './editor/EditorCorte'
 import type { AbaEditor } from './editor/EditorCorte'
-import { resumoEditor } from './editor/tempoCorte'
-import { ExtrasDoCorte } from '../../components/ExtrasCorte'
+import { contarEfeitos, resumoEditor } from './editor/tempoCorte'
 import { temPainelAuto } from './automacao'
 import type { PadroesAuto } from './automacao'
 import { PainelOQueFez, ResumoAutomacao, TEXTO_SELOS_DESLIGADOS } from './OQueOAppFez'
@@ -54,67 +52,46 @@ function AvisoCorte({ texto, acao, titulo }: { texto: string; acao?: { rotulo: s
   )
 }
 
-/** Abre DENTRO do cartão (empurra o conteúdo para baixo), sem cobrir nada. */
-function MaisAjustes({ c, videos, mudar, aoArrastar }: { c: Corte; videos: VideoLote[]; mudar: (fn: (c: Corte) => void) => void; aoArrastar?: () => void }) {
-  const maxDe = (v: string) => videos.find((x) => x.id === v)?.duracao
-  // até 5 vídeos: botões "1 2 3…" (controle do app); mais que isso, a lista do app
-  const poucos = videos.length <= 5
+/** Abre DENTRO do cartão (empurra o conteúdo para baixo), sem cobrir nada.
+ *  Tempo e imagem (trechos, efeitos, desfoque) moram no editor: aqui fica só um resumo com o atalho. */
+function MaisAjustes({ c, mudar, abrirEditor }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; abrirEditor: (aba: AbaEditor) => void }) {
+  const dur = c.trechos.reduce((s, t) => s + Math.max(0, t.fim - t.inicio), 0)
+  const ef = contarEfeitos(c)
+  const areas = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
+  const linhas: { aba: AbaEditor; nome: string; valor: string }[] = [
+    { aba: 'tempo', nome: 'Tempo', valor: `${c.trechos.length} ${c.trechos.length === 1 ? 'trecho' : 'trechos'} · ${mmss(dur)}` },
+    { aba: 'efeitos', nome: 'Efeitos', valor: ef ? `${ef} ${ef === 1 ? 'efeito' : 'efeitos'}` : 'nenhum' },
+    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'passageiros', c.placas_auto && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
+  ]
   return (
     <div id={`ajustes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/40 p-4">
-      <div className="grid grid-cols-1 gap-x-6 gap-y-3 2xl:grid-cols-[minmax(0,240px)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-x-6 gap-y-3 2xl:grid-cols-[minmax(0,260px)_minmax(0,1fr)]">
         <div>
           <label className="rotulo" htmlFor={`modo-${c.id}`}>Enquadramento</label>
           <Selecao id={`modo-${c.id}`} value={c.modo} onChange={(e) => mudar((x) => { x.modo = e.target.value as Enquadramento })}>
             {MODOS.map((m) => <option key={m.id} value={m.id}>{m.nome}</option>)}
           </Selecao>
-          <div className="mt-1 divide-y divide-linha">
+          <div className="mt-1">
             <Interruptor compacto ligado={c.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas"
               descricao="Cortes secos nos silêncios; risadas e reações ficam." />
-            <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros"
-              descricao="Borra os rostos de quem não é o Danilo. Desligue nas cenas encenadas." />
           </div>
           <MusicaDoCorte id={c.id} valor={c.musica} mudar={(m) => mudar((x) => { x.musica = m })} />
         </div>
         <div className="min-w-0">
-          <div className="flex items-center justify-between">
-            <span className="text-[13px] font-medium text-texto2">Trechos do vídeo original</span>
-            {aoArrastar
-              ? <button type="button" onClick={aoArrastar} className="text-[12px] font-medium text-primario-claro hover:underline">Ajustar arrastando, com o som</button>
-              : <span className="text-[12px] text-texto3">mm:ss</span>}
-          </div>
-          <div className="mt-1.5 space-y-2">
-            {c.trechos.map((t, i) => (
-              <div key={i} className="flex flex-wrap items-center gap-2">
-                <span className="num w-5 text-[12px] text-texto3">{i + 1}.</span>
-                {videos.length > 1 && (poucos ? (
-                  <span className="flex items-center gap-1.5" role="group" aria-label={`Vídeo do trecho ${i + 1}`}>
-                    <span className="text-[12px] text-texto3">Vídeo</span>
-                    <Segmentado tam="sm" valor={t.video} mudar={(v) => mudar((x) => { x.trechos[i].video = v })}
-                      opcoes={videos.map((v, j) => ({ valor: v.id, rotulo: String(j + 1) }))} />
-                  </span>
-                ) : (
-                  <Selecao aria-label={`Vídeo do trecho ${i + 1}`} value={t.video} className="w-[112px]" onChange={(e) => mudar((x) => { x.trechos[i].video = e.target.value })}>
-                    {videos.map((v, j) => <option key={v.id} value={v.id}>Vídeo {j + 1}</option>)}
-                  </Selecao>
-                ))}
-                <span className="flex items-center gap-1.5">
-                  <CampoTempo rotulo={`Início do trecho ${i + 1}`} valor={t.inicio} max={t.fim - 0.5} mudar={(s) => mudar((x) => { x.trechos[i].inicio = s })} />
-                  <span className="text-texto3">–</span>
-                  <CampoTempo rotulo={`Fim do trecho ${i + 1}`} valor={t.fim} min={t.inicio + 0.5} max={maxDe(t.video)} mudar={(s) => mudar((x) => { x.trechos[i].fim = s })} />
-                </span>
-                <span className="num ml-auto text-[12px] text-texto2">{mmss(t.fim - t.inicio)}</span>
-                <BotaoIcone icone={Trash2} rotulo={`Apagar o trecho ${i + 1}`} disabled={c.trechos.length <= 1} onClick={() => mudar((x) => { x.trechos.splice(i, 1) })} />
-              </div>
+          <span className="text-[13px] font-medium text-texto2">No editor</span>
+          <ul className="mt-1.5 divide-y divide-linha rounded-lg border border-linha">
+            {linhas.map((l) => (
+              <li key={l.aba} className="flex min-h-10 items-center gap-3 px-3 py-1.5">
+                <span className="w-[72px] shrink-0 text-[13px] text-texto2">{l.nome}</span>
+                <span className="num min-w-0 flex-1 truncate text-[13px] text-texto">{l.valor}</span>
+                <Botao tam="sm" variante="fantasma" icone={Film} className="text-primario-claro hover:text-primario-claro" onClick={() => abrirEditor(l.aba)}
+                  title={`Abre o editor na parte de ${l.nome.toLowerCase()}`}>Abrir no editor</Botao>
+              </li>
             ))}
-          </div>
-          <Botao tam="sm" variante="fantasma" icone={Plus} className="mt-1.5 -ml-2.5 text-primario-claro hover:text-primario-claro"
-            onClick={() => mudar((x) => { const u = x.trechos[x.trechos.length - 1]; x.trechos.push({ video: u.video, inicio: u.fim + 1, fim: u.fim + 11 }) })}>
-            Adicionar trecho
-          </Botao>
+          </ul>
         </div>
       </div>
-      <ExtrasDoCorte c={c} mudar={mudar} />
-      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Mudou tempos, enquadramento ou efeitos? Clique em “Atualizar prévia” para ver como ficou.</p>
+      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Mudou o enquadramento ou a música? Clique em “Atualizar prévia” para ver como ficou.</p>
     </div>
   )
 }
@@ -240,6 +217,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   const [ajustes, setAjustes] = useState(false)
   /** 1.6: editor do corte aberto (em qual aba) */
   const [editor, setEditor] = useState<AbaEditor | null>(null)
+  const [todosSelos, setTodosSelos] = useState(false)
+  const [todosAvisos, setTodosAvisos] = useState(false)
   const resumoEd = resumoEditor(c)
   const [detalhes, setDetalhes] = useState(false)
   const [trocando, setTrocando] = useState(false)
@@ -266,7 +245,7 @@ export const CartaoCorte = memo(function CartaoCorte({
   if (longoCurto) avisos.push({
     chave: 'longo', texto: `Tem ${mmss(c.duracao_estimada)}; precisa de ${mmss(longoMin)} para monetizar no TikTok.`,
     titulo: 'Conta depois de tirar as pausas. Aumente o fim do trecho (sem encher linguiça) ou use outro corte longo.',
-    acao: { rotulo: 'Aumentar o fim', fazer: () => { setAjustes(true); setTimeout(() => refAjustes.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 80) } },
+    acao: { rotulo: 'Aumentar o fim', fazer: () => setEditor('tempo') },
   })
   // o motivo do revisor fica à vista no cartão (antes só em Detalhes), marcado ou não
   if (c.critica?.veredito === 'rejeitar') {
@@ -283,6 +262,29 @@ export const CartaoCorte = memo(function CartaoCorte({
     chave: 'curto', texto: `Tem ${Math.round(c.duracao_estimada)} s sem as pausas: curto demais (mínimo 14 s).`,
     acao: { rotulo: 'Aumentar', fazer: () => setEditor('tempo') },
   })
+
+  // os outros avisos (motor, partes, selos desligados) entram na mesma lista, depois dos que têm ação
+  const linhasAviso = [
+    ...avisos,
+    ...(avisosParte ?? []).map((a) => ({ chave: `parte-${a.texto}`, texto: a.texto, acao: a.acao, titulo: undefined as string | undefined })),
+    // os avisos de "Parte 1/2" do motor são refeitos aqui na hora (avisosParte), então não repetem
+    ...(c.avisos ?? []).filter((p) => !/outra parte desta história|Parte 2 está marcada para antes/i.test(p))
+      .map((p) => ({ chave: `m-${p}`, texto: avisoSimples(p), acao: undefined, titulo: undefined as string | undefined })),
+    ...(!!c.selos?.length && !c.selos_ligado && c.aviso_selos ? [{
+      chave: 'selos', texto: TEXTO_SELOS_DESLIGADOS, titulo: undefined as string | undefined,
+      acao: mostraFez ? { rotulo: 'Ver os selos', fazer: () => setFez(true) } : undefined,
+    }] : []),
+  ]
+  // selos secundários: o primeiro à vista, o resto atrás do "+N"
+  const temMusica = !!c.musica && c.musica.modo !== 'lote'
+  const selosExtras: { chave: string; nome: string; no: React.ReactNode }[] = [
+    ...(resumoEd ? [{ chave: 'ed', nome: resumoEd, no: <button type="button" onClick={(e) => { e.stopPropagation(); setEditor('efeitos') }} className="rounded-full" title="Abrir o editor"><Selo icone={Film}>{resumoEd}</Selo></button> }] : []),
+    ...(c.pergunta_resultado ? [{ chave: 'perg', nome: 'Pergunta do resultado', no: <SeloPergunta c={c} /> }] : []),
+    ...(c.manual ? [{ chave: 'mao', nome: 'Feito à mão', no: <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo> }] : []),
+    ...(c.desfocar ? [{ chave: 'desf', nome: 'Com desfoque', no: <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem desfocados neste corte">Com desfoque</Selo> }] : []),
+    ...(temMusica ? [{ chave: 'mus', nome: 'Música do corte', no: <SeloMusicaCorte valor={c.musica} /> }] : []),
+    ...(c.trechos.length > 1 ? [{ chave: 'tr', nome: `${c.trechos.length} trechos`, no: <span className="whitespace-nowrap text-[12px] text-texto3">{c.trechos.length} trechos</span> }] : []),
+  ]
 
   const resumoAjustes = `${MODOS.find((m) => m.id === c.modo)?.nome.split(' (')[0]}${c.tirar_pausas ? ' · sem pausas' : ''}`
   const parar = (e: React.SyntheticEvent) => e.stopPropagation()
@@ -403,16 +405,17 @@ export const CartaoCorte = memo(function CartaoCorte({
               onClick={(e) => { e.stopPropagation(); aoSelecionar() }}>
               <Play className="h-3 w-3" />{t0 ? `${videos.length > 1 ? `Vídeo ${videos.findIndex((v) => v.id === t0.video) + 1} · ` : ''}${mmss2(t0.inicio)}–${mmss2(tN.fim)}` : '—'}
             </button>
-            {c.trechos.length > 1 && <span className="whitespace-nowrap text-texto3 max-[1439px]:hidden">· {c.trechos.length} trechos</span>}
             {cr && <Selo cor={cr.cor} icone={cr.icone} titulo={c.critica?.problemas.join('\n') || undefined}>{cr.texto}</Selo>}
-            {c.desfocar && <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem borrados neste corte">Com desfoque</Selo>}
-            {c.manual && <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo>}
-            {resumoEd && <button type="button" onClick={(e) => { e.stopPropagation(); setEditor('efeitos') }} className="rounded-full" title="Abrir o editor">
-              <Selo icone={Film}>{resumoEd}</Selo></button>}
-            <SeloMusicaCorte valor={c.musica} />
             {c.parte && <Selo cor="violeta" icone={Split} titulo={`A mesma história continua em outro corte, postado em seguida. O vídeo mostra “PARTE ${c.parte.n}” no começo.`}>Parte {c.parte.n}/{c.parte.de}</Selo>}
-            <SeloPergunta c={c} />
             {!c.sugestao && <SeloValores loteId={loteId} c={c} mudar={mudar} />}
+            {(todosSelos ? selosExtras : selosExtras.slice(0, 1)).map((x) => <span key={x.chave} className="contents">{x.no}</span>)}
+            {selosExtras.length > 1 && (
+              <button type="button" onClick={(e) => { e.stopPropagation(); setTodosSelos((v) => !v) }} aria-expanded={todosSelos}
+                className="h-[22px] rounded-md px-1.5 text-[12px] font-medium text-texto2 hover:bg-painel2 hover:text-texto"
+                title={todosSelos ? 'Mostrar menos' : selosExtras.slice(1).map((x) => x.nome).join(', ')}>
+                {todosSelos ? 'menos' : `+${selosExtras.length - 1}`}
+              </button>
+            )}
           </div>
           {c.exige_consentimento && (c.consentimento_confirmado ? (
             <p className="mt-1.5 flex items-start gap-1.5 text-[12px] leading-[18px] text-texto2">
@@ -423,28 +426,29 @@ export const CartaoCorte = memo(function CartaoCorte({
               <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />{TEXTO_CONSENTIMENTO}
             </p>
           ))}
-          {/* avisos (começa sem ninguém na câmera, citação aproximada, horário, partes…): à vista, mas discretos */}
-          {(!!c.avisos?.length || !!avisosParte?.length || (!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos)) && (
-            <ul className="mt-1 space-y-0.5" aria-label="Avisos do corte">
-              {/* os avisos de "Parte 1/2" do motor são refeitos aqui na hora (avisosParte), então não repetem */}
-              {(c.avisos ?? []).filter((p) => !/outra parte desta história|Parte 2 está marcada para antes/i.test(p)).map((p) => (
-                <li key={p} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />{avisoSimples(p)}</li>
-              ))}
-              {!!c.selos?.length && !c.selos_ligado && !!c.aviso_selos && (
-                <li className="flex gap-1.5 text-[12px] leading-[18px] text-texto2"><Clock className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />
-                  <span>{TEXTO_SELOS_DESLIGADOS}{mostraFez && <button type="button" className="ml-1 font-medium text-texto underline-offset-2 hover:underline"
-                    onClick={(e) => { e.stopPropagation(); setFez(true) }}>Ver os selos</button>}</span></li>
+          {/* avisos (curto para monetizar, revisor, horário, partes, citação aproximada…): o primeiro à vista, o resto em "+N" */}
+          {linhasAviso.length > 0 && (
+            <div className="mt-1.5" onClick={parar}>
+              {linhasAviso.slice(0, 1).map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
+              {linhasAviso.length > 1 && (
+                <>
+                  {todosAvisos && (
+                    <ul className="mt-1 space-y-0.5" aria-label="Outros avisos do corte">
+                      {linhasAviso.slice(1).map((a) => (
+                        <li key={a.chave} className="flex gap-1.5 text-[12px] leading-[18px] text-texto2" title={a.titulo}>
+                          <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-atencao" aria-hidden />
+                          <span>{a.texto}{a.acao && <button type="button" className="ml-1 font-medium text-texto underline-offset-2 hover:underline"
+                            onClick={() => a.acao!.fazer()}>{a.acao.rotulo}</button>}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <button type="button" onClick={() => setTodosAvisos((v) => !v)} aria-expanded={todosAvisos}
+                    className="mt-0.5 h-7 rounded-md px-1.5 text-[12px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
+                    {todosAvisos ? 'Mostrar menos' : `+${linhasAviso.length - 1} ${linhasAviso.length - 1 === 1 ? 'aviso' : 'avisos'}`}
+                  </button>
+                </>
               )}
-              {(avisosParte ?? []).map((a) => (
-                <li key={a.texto} className="flex items-center gap-1.5 text-[12px] leading-[18px] text-texto2"><Split className="h-3 w-3 shrink-0 text-atencao" aria-hidden />
-                  <span>{a.texto}{a.acao && <button type="button" className="ml-1 font-medium text-texto underline-offset-2 hover:underline"
-                    onClick={(e) => { e.stopPropagation(); a.acao!.fazer() }}>{a.acao.rotulo}</button>}</span></li>
-              ))}
-            </ul>
-          )}
-          {avisos.length > 0 && (
-            <div className="mt-1.5 space-y-1.5">
-              {avisos.map((a) => <AvisoCorte key={a.chave} texto={a.texto} acao={a.acao} titulo={a.titulo} />)}
             </div>
           )}
           {mostraFez && <ResumoAutomacao c={c} padroes={padroes} aberto={fez}
@@ -525,8 +529,8 @@ export const CartaoCorte = memo(function CartaoCorte({
           </div>
         )}
         {fez && mostraFez && <PainelOQueFez c={c} padroes={padroes} mudar={mudar} aoOuvir={aoOuvir!} avisarDesfazer={avisarDesfazer!} aoCorrigir={aoCorrigir}
-          aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} />}
-        {ajustes && <MaisAjustes c={c} videos={videos} mudar={mudar} aoArrastar={() => setEditor('tempo')} />}
+          aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} aoAbrirEditor={() => setEditor('efeitos')} />}
+        {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} />}
         {editor && <EditorCorte aberto fechar={() => setEditor(null)} aba={editor} c={c} rotulo={rotuloCorte(c, numero)} loteId={loteId}
           videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} />}
         {ajustes && <AjustesExtras c={c} mudar={mudar} />}

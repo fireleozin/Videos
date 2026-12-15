@@ -10,6 +10,7 @@
 Os vídeos movidos ganham `postar_em` (dia) e `horario` próprios no item do plano; o dia do lote não muda.
 """
 import datetime as dt
+import re
 import time
 
 from . import config
@@ -98,6 +99,8 @@ def aplicar(mudancas: list) -> int:
     for m in mudancas or []:
         try:
             lote, item = str(m["lote"]), str(m["item_id"])
+            if not re.fullmatch(r"[\w\-]{1,120}", lote) or not re.fullmatch(r"[\w\-]{1,64}", item):
+                continue                      # nada de "../" nem caminho no nome do lote
             dia, hora = str(m["para"]["dia"]), str(m["para"]["horario"])
             dt.date.fromisoformat(dia)
             dt.datetime.strptime(hora, "%H:%M")

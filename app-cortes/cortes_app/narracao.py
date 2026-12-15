@@ -155,7 +155,8 @@ def _modelo(cfg: dict) -> str:
 
 
 def prompt_giria(cfg: dict) -> str:
-    """Prompt do Whisper para a narração: gíria escrita como se fala + o "jeito de falar" e os nomes do canal."""
+    """Prompt do Whisper para a narração: gíria escrita como se fala + o "jeito de falar" e os nomes do canal.
+    (A transcrição dos vídeos usa transcrever.prompt_giria, a mesma ideia, quando o canal liga a gíria.)"""
     extra = []
     canal = cfg.get("canal") or cfg.get("canal_atual") or ""
     jeito = (cfg.get("jeito_de_falar") or {}).get(canal, "") if isinstance(cfg.get("jeito_de_falar"), dict) else ""
@@ -1105,6 +1106,14 @@ def planejar(est: dict, ctx: dict, narr: dict | None) -> dict:
                           limites=limites_de_velocidade(ctx))
     elif est["tipo"] == "bruto":
         p = plano_bruto(V, ctx["bons"], frases(pal_n), anc, n_fim)
+        atraso = _num(est.get("desloc"))
+        if atraso > 0 and p["segmentos"]:     # a narração entra um pouco depois do começo de cada cena
+            for pc in p["pecas"]:
+                pc["o_ini"] = round(pc["o_ini"] + atraso, 3)
+            ult = p["segmentos"][-1]
+            ult["v_fim"] = round(min(V, ult["v_fim"] + atraso / ult["fator"]), 3)
+            ult["o_fim"] = round(ult["o_ini"] + (ult["v_fim"] - ult["v_ini"]) * ult["fator"], 3)
+            p["duracao"] = ult["o_fim"]
     else:
         p = plano_hibrido(V, ctx["bons"], ctx["pal_video"], frases(pal_n), anc, n_fim,
                           bool(est.get("esticar")), bool(est.get("estender")))
@@ -1147,7 +1156,10 @@ def preparar_edicao(lote: str, dados: dict, videos: list, cfg: dict, item: dict,
     item["trechos_fala"] = [dict(t) for t in item.get("trechos") or []]
     est = _novo_estado(tipo, op.get("narracao") if tipo in TIPOS_NARRACAO else None, op.get("sugestao_tipo"))
     # placas: sugerido ligado em vlog e narração (a dona quer sempre borradas); o Estúdio pode desligar
-    est["placas"] = bool(op.get("desfocar_placas", True))
+    est["placas"] = bool(op.get("desfocar_placas", cfg.get("desfocar_placas", True)))
+    est["bipe_palavrao"] = bool(cfg.get("bipe_palavrao", True))
+    if tipo in ("montado", "bruto"):       # a narração entra um pouco depois do começo da cena (opção do canal)
+        est["desloc"] = round(float(cfg.get("atraso_narracao_s", 0.3) or 0.0), 2)
     if tipo == "vlog" and est["placas"]:
         item["placas_auto"] = True        # o render normal (editor_render) borra as placas achadas
         if status:
@@ -1274,9 +1286,9 @@ def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: P
     return len(blocos)
 
 
-def palavroes(palavras: list, cfg: dict) -> list:
-    """Faixas [(ini, fim)] (tempo da narração) dos palavrões ditos: lista da seleção (heuristica.PALAVRAO), a
-    censura padrão do app e as gírias ("carai"). A troca do "jeito de falar" (mesmo = memo) não conta."""
+def e_palavrao(raw: str, cfg: dict) -> bool:
+    """A palavra é palavrão? Lista da seleção (heuristica.PALAVRAO), censura padrão do app, os mascarados da
+    censura do canal e gírias como "carai". A troca do "jeito de falar" (mesmo = memo) não conta."""
     try:
         from .heuristica import PALAVRAO
     except Exception:  # noqa: BLE001
@@ -1285,12 +1297,12 @@ def palavroes(palavras: list, cfg: dict) -> list:
     for k, v in (cfg.get("censura") or {}).items() if isinstance(cfg.get("censura"), dict) else []:
         if "*" in str(v):
             chaves.add(_norm(k))
-    out = []
-    for w in palavras:
-        raw = str(w[2])
-        if _norm(raw) in chaves or (PALAVRAO is not None and PALAVRAO.search(raw)):
-            out.append((max(0.0, _num(w[0]) - 0.04), _num(w[1]) + 0.04))
-    return out
+    return _norm(raw) in chaves or bool(PALAVRAO is not None and PALAVRAO.search(str(raw)))
+
+
+def palavroes(palavras: list, cfg: dict) -> list:
+    """Faixas [(ini, fim)] (tempo da narração) dos palavrões ditos (ver e_palavrao)."""
+    return [(max(0.0, _num(w[0]) - 0.04), _num(w[1]) + 0.04) for w in palavras if e_palavrao(str(w[2]), cfg)]
 
 
 def palavras_narracao_na_saida(pal_n: list, pecas: list) -> list:
@@ -1440,7 +1452,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             from . import legendas
             pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"]) if a < total]
             if pf:
-                legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", censura,
+                legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", _mapa_censura(censura),
                                    str(trabalho / "fala.ass"), largura=W, altura=H)
                 legs.append("fala.ass")
         except Exception as e:  # noqa: BLE001  (a legenda da fala é extra: o vídeo sai sem ela)
@@ -1466,6 +1478,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     falas_antigas = (blocos_de_fala(ctx["pal_video"], ctx["V"])
                      if est.get("abaixar_fala_antiga", True) and est["tipo"] in ("montado", "bruto") else [])
 
+    placas_usadas: set = set()
+
     def gravar_pedacos():
         lista_, soma_ = [], 0.0
         for k, (vid, cam, a, b, f, dur_o, fala, o_ini, g) in enumerate(pedacos):
@@ -1479,6 +1493,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             areas = [{"x": q["x"], "y": q["y"], "w": q["w"], "h": q["h"], "t0": max(q["inicio"] - a, 0.0),
                       "t1": min(q["fim"] - a, b - a)} for q in placas_v.get(vid) or []
                      if q["inicio"] < b and q["fim"] > a]
+            placas_usadas.update((vid, q["inicio"], q["x"], q["y"]) for q in placas_v.get(vid) or []
+                                 if q["inicio"] < b and q["fim"] > a)
             antes = ""
             if areas:
                 from .editor_render import filtro_borrar
@@ -1566,13 +1582,34 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     # 5) mistura final (o vídeo não é gravado de novo): narração na frente, som original baixo (nunca zerado) e
     #    abafado enquanto a narração fala; na fala da câmera do "misto" a narração está calada e o som volta cheio
     prog(0.9, "Misturando o som")
-    graf = ["[1:a]asplit=2[nar][sc]", "[0:a]aformat=sample_rates=48000:channel_layouts=stereo[amb0]"]
+    # palavrão na fala da câmera (Misto): a voz some na palavra e entra o bipe (opção do canal)
+    bip_fala = []
+    if est.get("bipe_palavrao", cfg.get("bipe_palavrao", True)):
+        for s in p["segmentos"]:
+            if not s["fala"]:
+                continue
+            for w in ctx["pal_video"]:
+                if s["v_ini"] <= w[0] < s["v_fim"] and e_palavrao(str(w[2]), cfg):
+                    x = s["o_ini"] + (max(w[0] - 0.04, s["v_ini"]) - s["v_ini"]) * s["fator"]
+                    y = s["o_ini"] + (min(w[1] + 0.04, s["v_fim"]) - s["v_ini"]) * s["fator"]
+                    if x < total:
+                        bip_fala.append((round(x, 3), round(min(y, total), 3)))
+    mudo_fala = ("," + "volume='if(" + "+".join(f"between(t,{x:.3f},{y:.3f})" for x, y in bip_fala)
+                 + ",0,1)':eval=frame") if bip_fala else ""
+    graf = ["[1:a]asplit=2[nar][sc]", f"[0:a]aformat=sample_rates=48000:channel_layouts=stereo{mudo_fala}[amb0]"]
     if est.get("abafar", True):
         graf.append("[amb0][sc]sidechaincompress=threshold=0.03:ratio=6:attack=40:release=500[amb]")
     else:
         graf += ["[sc]anullsink", "[amb0]anull[amb]"]
-    graf.append("[nar][amb]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
-                f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
+    if bip_fala:
+        env = "+".join(f"clip((t-{x:.3f})/0.01,0,1)*clip(({y:.3f}-t)/0.01,0,1)" for x, y in bip_fala)
+        graf.append(f"aevalsrc=exprs='0.12*sin(2*PI*1000*t)*({env})':s=48000:d={total:.3f},"
+                    "aformat=sample_rates=48000:channel_layouts=stereo[bpf]")
+        graf.append("[nar][amb][bpf]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                    f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
+    else:
+        graf.append("[nar][amb]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
+                    f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
     temp = trabalho / ("final" + saida.suffix)
     _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
@@ -1605,7 +1642,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     n_anc = len([a for a in est.get("ancoras") or [] if a.get("ativa", True)])
     linha = (f"{NOMES[est['tipo']]}: {n_anc} âncora(s), velocidade {p['vel_min']:.2f}x a {p['vel_max']:.2f}x, "
              f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else ""))
-    item["relatorio_render"] = {"linha": linha, "encoder": enc, "queda": queda, "etapas": {
+    item["placas_borradas"] = len(placas_usadas)
+    item["relatorio_render"] = {"placas_borradas": len(placas_usadas), "linha": linha, "encoder": enc, "queda": queda, "etapas": {
         "total_s": round(time.time() - t0, 1)}, "avisos": list(p.get("avisos") or []) + avisos_render,
         "lufs": lufs, "pico_dbtp": pico}
     if not previa:

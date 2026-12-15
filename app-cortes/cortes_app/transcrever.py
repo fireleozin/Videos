@@ -33,6 +33,35 @@ PROMPT_COLOQUIAL = ("Transcrição fiel da fala coloquial brasileira, do jeito q
 # transcrições dos lotes que já existem.
 VERSAO = "coloquial3"
 VERSOES_ANTIGAS = ("coloquial2", "coloquial1", "")
+# 1.4.1 (decisão de 15/12): no canal do Danilo (opção do canal "giria_transcricao") a fala é transcrita do jeito
+# falado, com gíria: prompt próprio + o "jeito de falar" do canal. Muda a chave do cache (versão "coloquial3-giria
+# <hash do prompt>"): lote que já existe continua com a transcrição que gravou (transcricao_chave); só lote novo usa.
+PROMPT_GIRIA = ("Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, "
+                "vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, "
+                "conto, pila, corridinha.")
+
+
+def prompt_giria(cfg: dict) -> str:
+    """Prompt de gíria + o "jeito de falar" do canal (+ as hotwords quando o Whisper não aceita hotwords)."""
+    extra = []
+    canal = cfg.get("canal") or cfg.get("canal_atual") or ""
+    jeito = (cfg.get("jeito_de_falar") or {}).get(canal, "") if isinstance(cfg.get("jeito_de_falar"), dict) else ""
+    for linha in str(jeito or "").splitlines():
+        _de, sep, para = linha.partition("=")
+        if sep and para.strip():
+            extra.append(para.strip())
+    if not suporta_hotwords():
+        hw = hotwords(cfg)
+        if hw:
+            extra.append(hw)
+    return (PROMPT_GIRIA + (" " + ", ".join(extra) + "." if extra else ""))[:600]
+
+
+def versao_giria(cfg: dict) -> str:
+    """Versão do cache com gíria deste canal ("" quando o canal não usa)."""
+    if not cfg.get("giria_transcricao"):
+        return ""
+    return f"{VERSAO}-giria{hashlib.sha1(prompt_giria(cfg).encode('utf-8')).hexdigest()[:8]}"
 
 # Frases que o Whisper inventa em trecho de ruído/silêncio (vêm das legendas da internet em que ele foi treinado).
 # Só valem quando o segmento INTEIRO é só isso (e o próprio trecho não parece fala clara).
@@ -153,6 +182,13 @@ def em_cache(caminho: str, cfg: dict) -> dict | None:
         d = _ler_cache(config.CACHE / f"{do_lote}.json")
         if d is not None:
             return _com_chave(d, do_lote)
+    vg = versao_giria(cfg)
+    if vg:                       # 1.4.1: a com gíria deste canal vem antes das antigas
+        for hw_ in {_hash_hotwords(hotwords(cfg)) if suporta_hotwords() else "", ""}:
+            chave = _chave_cache(caminho, nome, vg, hw_)
+            d = _ler_cache(config.CACHE / f"{chave}.json")
+            if d is not None:
+                return _com_chave(d, chave)
     for versao in (VERSAO,) + VERSOES_ANTIGAS:
         chave = _chave_cache(caminho, nome, versao)
         d = _ler_cache(config.CACHE / f"{chave}.json")
@@ -598,7 +634,8 @@ def suporta_hotwords() -> bool:
         return False
 
 
-def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: str = "") -> dict:
+def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: str = "",
+                       prompt: str = PROMPT_COLOQUIAL) -> dict:
     inf = midia.info(caminho)
     if not inf.tem_audio:
         return {"duracao": inf.duracao, "segmentos": [], "palavras": []}
@@ -606,7 +643,7 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: s
     audio = midia.audio_16k(caminho)
     segs, _ = modelo.transcribe(
         audio, language="pt", word_timestamps=True, vad_filter=True, beam_size=5,
-        condition_on_previous_text=False, initial_prompt=PROMPT_COLOQUIAL,
+        condition_on_previous_text=False, initial_prompt=prompt,
         # mais sensível que o padrão (0,5): senão a voz baixa de quem está no banco de trás (passageiro) some
         vad_parameters=dict(threshold=0.3, min_silence_duration_ms=800, speech_pad_ms=400),
         **_opcoes_extra(modelo, hw))
@@ -637,11 +674,21 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: s
 def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
     """Retorna {'duracao', 'segmentos': [{ini, fim, texto}], 'palavras': [[ini, fim, palavra, prob]]}."""
     nome = cfg.get("whisper_modelo", "large-v3-turbo")
-    d = em_cache(caminho, cfg)
-    if d is not None:
-        return d
+    vg = versao_giria(cfg)
     hw = hotwords(cfg) if suporta_hotwords() else ""
-    chave = _chave_cache(caminho, nome, VERSAO, _hash_hotwords(hw))
+    if vg and cfg.get("_transcricao_nova") and not chave_do_lote(caminho, cfg):
+        # análise de lote NOVO de canal com gíria: só serve a transcrição com gíria (a antiga "corrigida" não volta)
+        chave_g = _chave_cache(caminho, nome, vg, _hash_hotwords(hw))
+        d = _ler_cache(config.CACHE / f"{chave_g}.json")
+        if d is not None:
+            return _com_chave(d, chave_g)
+    else:
+        d = em_cache(caminho, cfg)
+        if d is not None:
+            return d
+        vg = ""
+    prompt = prompt_giria(cfg) if vg else PROMPT_COLOQUIAL
+    chave = _chave_cache(caminho, nome, vg or VERSAO, _hash_hotwords(hw))
     arq_cache = config.CACHE / f"{chave}.json"
     config.CACHE.mkdir(parents=True, exist_ok=True)
     with _trava_local(chave):                          # threads do mesmo processo: esperam sem ficar consultando
@@ -650,7 +697,7 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
             return valor
         trava = valor
         try:
-            res = _transcrever_agora(caminho, cfg, nome, progresso, hw)
+            res = _transcrever_agora(caminho, cfg, nome, progresso, hw, prompt)
             try:
                 config.gravar_atomico(arq_cache, json.dumps(res, ensure_ascii=False))
                 if hw:
