@@ -1,14 +1,14 @@
 {
-  "versao": "1.6.0",
-  "commit": "0b8ff1962800fcdd7e824207627597f3ecfb345e",
+  "versao": "1.6.1",
+  "commit": "3b0eb61095884adfc65a7f1e0b0dd7f8da154331",
   "data": "2026-12-15",
   "novidades": [
-    "Narração por cima: o app encaixa sua narração gravada à parte nas cenas, abaixa o som original e põe legenda só em letra branca (também aceita pasta do Google Drive com vídeo e áudio)",
-    "Canal do Danilo: legenda nova (maiúsculas, palavra por palavra, com as gírias), \"pi\" nos palavrões e placa de carro sempre desfocada",
-    "Música do YouTube (com aviso de risco), músicas livres, cortar no ritmo e áudio MP3",
-    "Efeitos prontos com conferência de segurança, animações do app (R$ subindo, seta, curte e segue, REC) e logo própria",
-    "Editor do corte: arrastar início e fim, linha do tempo de efeitos, desfoque à mão, vistas da GoPro e \"Meus trechos\" (corte feito à mão)",
-    "Clonar voz no seu PC (Chatterbox ou VoxCPM2) ou pela ElevenLabs (paga, sua chave ou login)",
-    "Dia a dia: mandar o dia para o celular por QR, conferir valores, comentário para fixar, resultado dos posts, estoque entre dias, pedido para a IA com microfone"
+    "Versão curta para Reels, TikTok e Shorts (até 2:59): escolha YouTube, Reels ou \"Os dois\"; o app tira os trechos mais fracos, mostra o que saiu (com Devolver) e vira vídeo deitado em pé seguindo o rosto",
+    "Música de fundo também na \"Narração por cima\": repete sem emenda, abaixa quando alguém fala, some no fim e tem ajuste fino em %",
+    "Modo PC leve (o computador fica livre enquanto o app trabalha) e fila da noite (o lote começa sozinho à 01:00)",
+    "Vídeo do celular em HDR sai com a cor do original em tudo, inclusive miniaturas e prévias",
+    "Placa desfocada um pouco antes de aparecer, também na versão curta",
+    "Aviso e instalação (com confirmação) do componente do Windows que a transcrição e as vozes usam",
+    "VoiceStudio dentro do app como terceira opção de clonar voz"
   ]
 }
