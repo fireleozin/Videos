@@ -9,6 +9,8 @@ import type { ArquivoNarracao, SugestaoTipo, TipoVideo } from '../api/narracao'
 import { Botao, Ficha, Segmentado } from './ui'
 import { useToast } from './Toast'
 import { cx, mmss } from '../lib/formato'
+import { DESTINOS } from '../api/curta'
+import type { Destino } from '../api/curta'
 
 export interface EscolhaAudio {
   fonte: 'video' | 'narracao'
@@ -19,15 +21,20 @@ export interface EscolhaAudio {
   escolhidoAMao: boolean
   /** borrar placas de carro (sugerido ligado em vlog e narração) */
   placas: boolean
+  /** 1.6.1: para onde vai (YouTube sem limite, Reels/TikTok/Shorts até 2min59 ou os dois) */
+  destino: Destino
+  /** a pessoa escolheu o destino: a sugestão não troca mais sozinha */
+  destinoAMao: boolean
 }
 
-export const ESCOLHA_PADRAO: EscolhaAudio = { fonte: 'video', tipo: 'conversa', narracao: null, sugestao: null, escolhidoAMao: false, placas: true }
+export const ESCOLHA_PADRAO: EscolhaAudio = { fonte: 'video', tipo: 'conversa', narracao: null, sugestao: null, escolhidoAMao: false, placas: true, destino: 'youtube', destinoAMao: false }
 
 /** Opções que vão para o lote. "Conversa" com o áudio do vídeo não manda nada (igual à 1.4.0). */
 export function opcoesDaEscolha(e: EscolhaAudio): Record<string, unknown> {
   const sug = e.sugestao ? { sugestao_tipo: { tipo: e.sugestao.tipo, motivo: e.sugestao.motivo } } : {}
-  if (e.fonte === 'video') return e.tipo === 'vlog' ? { tipo_video: 'vlog', desfocar_placas: e.placas, ...sug } : {}
-  return { tipo_video: e.tipo, narracao: e.narracao?.caminho, desfocar_placas: e.placas, ...sug }
+  const dest = e.destino && e.destino !== 'youtube' ? { destino: e.destino } : {}
+  if (e.fonte === 'video') return e.tipo === 'vlog' ? { tipo_video: 'vlog', desfocar_placas: e.placas, ...sug, ...dest } : dest
+  return { tipo_video: e.tipo, narracao: e.narracao?.caminho, desfocar_placas: e.placas, ...sug, ...dest }
 }
 
 /** Por que ainda não dá para analisar (ou null). */
@@ -36,7 +43,8 @@ export function faltaNaEscolha(e: EscolhaAudio): string | null {
 }
 
 export function resumoEscolha(e: EscolhaAudio): string {
-  return e.fonte === 'video' ? NOMES_TIPO[e.tipo] : `${NOMES_TIPO[e.tipo]} · ${e.narracao?.nome ?? 'sem narração'}`
+  const d = e.destino && e.destino !== 'youtube' ? ` · ${DESTINOS.find((x) => x.valor === e.destino)?.rotulo}` : ''
+  return (e.fonte === 'video' ? NOMES_TIPO[e.tipo] : `${NOMES_TIPO[e.tipo]} · ${e.narracao?.nome ?? 'sem narração'}`) + d
 }
 
 const ICONES: Record<TipoVideo, LucideIcon> = { conversa: MessagesSquare, vlog: Film, montado: Clapperboard, bruto: Layers, hibrido: IconeVideo }
@@ -85,7 +93,10 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
         if (!vivo) return
         const e = atual.current
         const doGrupo = e.fonte === 'narracao' ? TIPOS_NARRACAO.includes(s.tipo) : !TIPOS_NARRACAO.includes(s.tipo)
-        mudar({ ...e, sugestao: s, tipo: !e.escolhidoAMao && doGrupo ? s.tipo : e.tipo })
+        const tipo = !e.escolhidoAMao && doGrupo ? s.tipo : e.tipo
+        // 1.6.1: "já montado" curto (até 6 min) sugere a versão para Reels/TikTok/Shorts; YouTube continua o padrão
+        const destino = e.destinoAMao ? e.destino : (tipo === 'montado' && s.destino_sugerido === 'curto' ? 'curto' : 'youtube')
+        mudar({ ...e, sugestao: s, tipo, destino })
       }).catch(() => {}).finally(() => { if (vivo) setSugerindo(false) })
     }, 400)
     return () => { vivo = false; clearTimeout(t) }
@@ -185,6 +196,17 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
             ) : valor.fonte === 'narracao' && !valor.narracao ? 'Escolha a narração para o app sugerir o tipo.' : null}
         </p>
         <p className="mt-1 text-[12px] text-texto3">Dá para trocar o tipo depois, na revisão, sem o app ouvir tudo de novo.</p>
+      </div>
+
+      <div className="mt-5">
+        <div className="rotulo">Para onde vai</div>
+        <Segmentado valor={valor.destino} mudar={(d: Destino) => mudar({ ...valor, destino: d, destinoAMao: true })}
+          opcoes={DESTINOS.map((d) => ({ valor: d.valor, rotulo: d.rotulo }))} />
+        <p className="mt-2 text-[13px] leading-5 text-texto2">
+          {DESTINOS.find((d) => d.valor === valor.destino)?.ajuda}
+          {valor.destino !== 'youtube' && ' Tira frases inteiras (bordões, silêncios, desvios), nunca acelera a fala. Você confere o que saiu na revisão.'}
+          {!valor.destinoAMao && valor.destino === 'curto' && ' (Sugerido: o vídeo já montado é curto.)'}
+        </p>
       </div>
       {/* placas: ficam em Privacidade (passo Análise), valem para todos os modos */}
     </div>

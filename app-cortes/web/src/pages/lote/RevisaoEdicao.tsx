@@ -18,6 +18,7 @@ import { useApp } from '../../lib/contexto'
 import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
+import { VersaoCurta } from './VersaoCurta'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -219,6 +220,9 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, rotuloRender, r
 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
       <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} aoEstado={setNarr} />
+
+      {/* 1.6.1: destino (YouTube / Reels, TikTok e Shorts / os dois) e o que sai da versão curta até 2:59 */}
+      <VersaoCurta loteId={lote.id} bloqueado={gerando} />
 
       {/* capítulos e cenas */}
       {semCenas && (

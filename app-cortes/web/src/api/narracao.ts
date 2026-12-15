@@ -12,6 +12,8 @@ export interface SugestaoTipo {
   motivo: string
   duracao_videos?: number
   duracao_narracao?: number | null
+  /** 1.6.1: "curto" quando é "já montado" de até 6 min (sugere Reels/TikTok/Shorts) */
+  destino_sugerido?: 'youtube' | 'curto'
 }
 
 export interface ArquivoNarracao { caminho: string; nome: string; duracao: number | null }
