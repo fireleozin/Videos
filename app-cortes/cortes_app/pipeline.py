@@ -1102,6 +1102,13 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     if item.get("narracao"):    # narração: a duração é a da linha do tempo da narração (nada de tirar pausas)
         item["duracao_estimada"] = item.get("duracao_narracao") or item["duracao_estimada"]
     item["alerta_longo"] = False
+    if op.get("destino") in ("curto", "os_dois"):   # 1.6.1: versão curta (até 2min59) para Reels/TikTok/Shorts
+        from . import versao_curta
+        item["destino"] = op["destino"]
+        try:
+            versao_curta.calcular(lote, item, cfg)
+        except Exception as e:  # noqa: BLE001  (a versão longa segue; a curta pode ser refeita na revisão)
+            log(lote, f"Versão curta: não deu para calcular ({e})")
     plano_ed = {"modo": "edicao", "edicao": item}
     if cfg.get("pedido"):                  # 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude
         plano_ed.update(pedido=cfg["pedido"], aviso_pedido=cfg.get("_aviso_pedido") or None)
@@ -1145,6 +1152,12 @@ def recalcular(lote: str, plano: dict) -> dict:
             c["alerta_longo"] = False
             if c.get("narracao") and c.get("duracao_narracao"):   # 1.4.1: duração da linha do tempo da narração
                 c["duracao_estimada"] = c["duracao_narracao"]
+            if c.get("destino") in ("curto", "os_dois") and not c.get("narracao"):   # 1.6.1: cenas mudaram
+                try:
+                    from . import versao_curta
+                    versao_curta.calcular(lote, c, cfg)
+                except Exception as e:  # noqa: BLE001
+                    log(lote, f"Versão curta: não deu para refazer ({e})")
         # trechos editados: o que bipar/esconder acompanha (palavras do cache, sem reprocessar). Se faltar a
         # transcrição de algum vídeo do corte, NÃO mexe: lote antigo segue no caminho antigo (privacidade do render)
         if any(t.get("video") not in por_id for t in c.get("trechos", [])):
@@ -1322,6 +1335,13 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     for i, c in enumerate(itens):
         nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
                 f"{(c.get('horario') or '').replace(':', 'h')}_{c['id']}_{rend.slug(c.get('titulo_gancho', ''))}".strip("_"))
+        # 1.6.1: destino da edição. "curto" = só a versão de até 2min59; "os_dois" = …_youtube.mp4 e …_reels.mp4
+        destino = c.get("destino") if edicao and c.get("versao_curta") else None
+        nome_base = nome
+        if destino == "curto":
+            nome = f"{nome_base}_reels"
+        elif destino == "os_dois":
+            nome = f"{nome_base}_youtube"
         saida = prontos / f"{nome}.mp4"
         # versão anterior DESTE corte (título ou horário mudou): exatamente o arquivo gravado no plano, nunca por
         # glob (o nome sem horário não tem "_" antes do id e, no Windows, o glob ignora maiúsculas e pegaria outro corte)
@@ -1346,11 +1366,29 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         try:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
             from . import narracao   # 1.4.1: narração por cima (render próprio, memória baixa)
-            if edicao and narracao.ativa(lote):
-                dur = narracao.renderizar(lote, c, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
-            else:
-                dur = rend.renderizar_corte(c, videos, trs, musica_yt.cfg_do_corte(cfg, c, plano),
-                                            pasta(lote) / "trabalho" / c["id"], saida, prog)
+
+            def _um(curta: bool, saida_: Path, prog_) -> float:
+                """Um render: a versão longa (o item) ou a curta (sem os pedaços que saem). Pedaço por pedaço."""
+                from . import versao_curta
+                if edicao and narracao.ativa(lote):
+                    alvo_ = dict(c) if curta and destino == "os_dois" else c
+                    return narracao.renderizar(lote, alvo_, cfg, pasta(lote) / "trabalho" / c["id"], saida_, prog_,
+                                               curta=curta)
+                alvo_ = versao_curta.item_curto(c, c.get("versao_curta") or {}) if curta else c
+                d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg, alvo_, plano),
+                                           pasta(lote) / "trabalho" / c["id"], saida_, prog_)
+                if curta and destino == "curto":     # o que o render anotou vale para o item (menos os capítulos)
+                    for k_ in ("relatorio_render", "efeitos_usados", "placas_borradas", "modos_usados", "arquivo_gerado"):
+                        if k_ in alvo_:
+                            c[k_] = alvo_[k_]
+                return d_
+            dur = _um(destino == "curto", saida, prog)
+            if destino == "os_dois":
+                saida_curta = prontos / f"{nome_base}_reels.mp4"
+                c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
+                    lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
+                c["arquivo_curto"] = str(saida_curta)
+                _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             falhas.append((c["id"], motivo))
@@ -1405,7 +1443,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             alvo = _item(atual, c["id"])
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas"):
+                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas",
+                          "arquivo_curto", "duracao_curta"):
                     if k in c:
                         alvo[k] = c[k]
                 alvo.pop("erro_render", None)

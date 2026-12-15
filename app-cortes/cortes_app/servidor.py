@@ -544,6 +544,11 @@ async def criar_lote(request: Request):
     if "pedido" in opcoes:                     # 1.4.1: "O que você quer neste vídeo?" (limpo e com limite)
         from .pedido import limpar_pedido
         opcoes["pedido"] = limpar_pedido(opcoes.get("pedido"))
+    if "destino" in opcoes:                    # 1.6.1: só a edição tem destino; "youtube" é o de sempre (nada a gravar)
+        if modo != "edicao" or opcoes.get("destino") in (None, "", "youtube"):
+            opcoes.pop("destino")
+        elif opcoes["destino"] not in ("curto", "os_dois"):
+            erro(400, "Destino desconhecido.")
     if modo == "edicao" and (opcoes.get("narracao") or opcoes.get("tipo_video")):   # 1.4.1: tipo e narração
         try:
             opcoes = narracao.opcoes_validas(opcoes)
@@ -608,6 +613,7 @@ def ver_lote(lote: str):
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "resultado_post": c.get("resultado_post"),
                         **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
+        _com_versao_curta(prontos, c, lote)
     log_final = None
     if r["etapa"] == "erro":
         linhas = []
@@ -1020,6 +1026,22 @@ def _postagem(c: dict, redes: list) -> tuple:
 
 
 # ---------------------------------------------------------------- biblioteca
+def _com_versao_curta(lista: list, c: dict, lote: str) -> None:
+    """1.6.1 "Os dois": a versão curta (…_reels.mp4) entra logo depois da longa, com `versao: "curta"` (a longa
+    fica `versao: "longa"`). Mesmo item_id: postar/descrição são do mesmo vídeo."""
+    curto = Path(c.get("arquivo_curto") or "")
+    if not c.get("arquivo_curto") or not curto.exists() or not lista or lista[-1].get("item_id") != c.get("id"):
+        return
+    longa = lista[-1]
+    longa["versao"] = "longa"
+    jpg = curto.with_suffix(".jpg")
+    lista.append(dict(longa, versao="curta", **({"arquivo": str(curto)} if "arquivo" in longa else {}),
+                      url=_url_arquivo_lote(lote, curto),
+                      duracao=c.get("duracao_curta") or 0,
+                      miniatura_url=_url_arquivo_lote(lote, jpg) if jpg.exists() else longa.get("miniatura_url"),
+                      **({"criado": curto.stat().st_mtime} if "criado" in longa else {})))
+
+
 @app.get("/api/cortes")
 def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
     out = []
@@ -1058,6 +1080,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "descartado": bool(c.get("descartado")),
                         "resultado_post": c.get("resultado_post"), "canal": dados.get("canal") or "danilo",
                         **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
+            _com_versao_curta(out, c, lote)
     if ordem == "nota":
         out.sort(key=lambda x: -(x["nota_visual"] or 0))
     else:

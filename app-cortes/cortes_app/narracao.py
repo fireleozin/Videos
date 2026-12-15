@@ -1394,7 +1394,7 @@ def _executar(args: list, dur: float, cwd: Path | None = None) -> None:
 
 
 def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, progresso=None,
-               previa: bool = False, limite: float | None = None) -> float:
+               previa: bool = False, limite: float | None = None, curta: bool = False) -> float:
     """Render dos tipos com narração. Devolve a duração do vídeo final. Grava em item: inicios_trechos,
     relatorio_render."""
     est = ler_estado(lote)
@@ -1407,6 +1407,9 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         raise RuntimeError("O lote não tem vídeo.")
     atualizar_ancoras_auto(est, ctx, narr)
     p = planejar(est, ctx, narr)
+    if curta:       # 1.6.1: versão curta (até 2min59): sai o que foi escolhido, imagem e narração juntas
+        from . import versao_curta
+        p = versao_curta.recortar_plano(p, versao_curta.spans_ativos(item.get("versao_curta")))
     if not p["segmentos"]:
         raise RuntimeError("Não deu para montar a linha do tempo com a narração.")
     total = p["duracao"]
@@ -1849,6 +1852,13 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
             item["previa_estado"] = None if item.get("previa_estado") != "gerando" else item["previa_estado"]
             pipeline.gravar(lote, "plano.json", plano)
     gravar_estado(lote, est)
+    if item is not None and item.get("destino") in ("curto", "os_dois"):   # 1.6.1: a versão curta acompanha
+        from . import versao_curta
+        with config.trava(config.LOTES / lote / "plano.json"):
+            plano = pipeline.ler(lote, "plano.json") or {}
+            if plano.get("modo") == "edicao":
+                versao_curta.calcular(lote, plano["edicao"], cfg)
+                pipeline.gravar(lote, "plano.json", plano)
     return para_tela(lote, cfg)
 
 

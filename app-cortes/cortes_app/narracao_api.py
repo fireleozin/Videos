@@ -72,7 +72,10 @@ def sugerir(d: dict = Body(...)):
         except ValueError as e:
             _erro(400, str(e))
     validos = [c for c in caminhos if Path(c).is_absolute() and Path(c).exists()]
-    return narracao.sugerir_para_arquivos(validos, narr, config.carregar())
+    r = narracao.sugerir_para_arquivos(validos, narr, config.carregar())
+    from . import versao_curta            # 1.6.1: "já montado" de até 6 min sugere a versão curta (Reels/TikTok)
+    r["destino_sugerido"] = versao_curta.destino_sugerido(r.get("tipo"), r.get("duracao_videos"))
+    return r
 
 
 @router.get("/narracao/arquivo")
