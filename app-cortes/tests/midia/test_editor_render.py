@@ -3,7 +3,8 @@ vista da GoPro e o detector de placas num vídeo com uma placa desenhada."""
 import copy
 import subprocess
 import re as _re
-BORRAO = _re.compile(r"flags=area,(gblur=sigma=(1\.2|2\.5),)?scale=")   # o borrão de área/placa
+# o borrão de área/placa (com a borda macia: alfa em rampa feito no geq da imagem reduzida)
+BORRAO = _re.compile(r"flags=area,(gblur=sigma=(1\.2|2\.5),)?(format=yuva420p,geq=.*?,)?scale=\d+:\d+:flags=bicubic")
 
 import numpy as np
 import pytest
@@ -315,3 +316,22 @@ def test_quadro_de_fora_do_trecho_tambem_borrado(base, tmp_path):
     if "trim=end_frame=1" not in filtro:
         pytest.skip("este render não usou o quadro de fora do trecho")
     assert "trim=end_frame=1,split=2[bz" in filtro
+
+
+def test_rec_no_corte_todo_e_bipe_no_corte_a_mao(base):
+    V, T, cfg, tmp = base
+    T["V1"] = {"duracao": 10.0, "segmentos": [], "palavras": [[1.0 + 0.5 * k, 1.4 + 0.5 * k, "palavra", 0.9]
+                                                              for k in range(12)]}
+    T["V1"]["palavras"][4][2] = "porra"
+    eds = [{"id": "rec", "tipo": "pronto", "video": "V1", "inicio": 0.0, "fim": 1.0, "efeito": "moldura_rec",
+            "nome": "REC", "origem": "animacao", "inteiro": True}]
+    c, s1, d1, _ = _render(base, {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 9.0}], "edicoes": eds,
+                                  "manual": True, "sugerido_por": "manual"}, "rec_bipe", {"bipe_palavrao": True})
+    try:
+        from cortes_app import animacoes  # noqa: F401
+        rec = next(e for e in c["efeitos_usados"]["edicoes"] if e.get("id") == "rec")
+        assert rec["t"] == 0.0 and rec["dur"] >= d1 - 0.5          # do 1º ao último quadro
+    except ImportError:
+        pass
+    assert any(x["motivo"] == "palavrao" for x in c["ocultar"])
+    assert c["efeitos_usados"]["ocultos"], "o palavrão do corte à mão leva bipe"

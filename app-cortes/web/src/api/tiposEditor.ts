@@ -28,6 +28,8 @@ export interface EdicaoEfeito {
   origem?: 'pronto' | 'animacao'
   /** animação "R$ subindo": o valor */
   valor?: number
+  /** efeito pronto/animação no vídeo todo, do 1º ao último quadro (ex.: moldura REC) */
+  inteiro?: boolean
   /** congelar: aproxima 6% devagar (padrão ligado) */
   zoom_lento?: boolean
 }

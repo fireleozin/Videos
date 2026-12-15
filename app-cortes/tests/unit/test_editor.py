@@ -219,3 +219,24 @@ def test_pontas_nao_esticam_deteccao_solta():
     assert (out[0]["inicio"], out[0]["fim"]) == (10.0, 11.0)
     assert out[1]["inicio"] < 20.0 and out[1]["fim"] > 22.0
     assert out[2]["fim"] > 30.5
+
+
+def test_palavrao_com_bipe_no_corte_feito_a_mao():
+    trs = {"V1": {"palavras": [[1.0, 1.3, "mano", 0.9], [1.4, 1.8, "porra", 0.9], [3.0, 3.4, "caralho", 0.9],
+                               [9.0, 9.3, "porra", 0.9]]}}
+    c = {"manual": True, "trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}],
+         "ocultar_liberado": [{"video": "V1", "inicio": 2.96, "acao": "bipar"}]}
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": False}) == 0 and "ocultar" not in c
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 1        # o "caralho" foi liberado; 9 s fora
+    assert c["ocultar"] == [{"video": "V1", "inicio": 1.36, "fim": 1.84, "motivo": "palavrao", "acao": "bipar",
+                             "texto": "porra"}]
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0        # não duplica
+
+
+def test_animacao_pode_durar_o_corte_todo():
+    eds = er.normalizar_edicoes([{"id": "rec", "tipo": "pronto", "video": "V1", "inicio": 0.5, "fim": 20.5,
+                                  "efeito": "moldura_rec", "origem": "animacao", "inteiro": True},
+                                 {"id": "som", "tipo": "pronto", "video": "V1", "inicio": 0.5, "fim": 20.5,
+                                  "efeito": "x"}])
+    assert eds[0]["fim"] == 20.5 and eds[0]["inteiro"] is True
+    assert eds[1]["fim"] == 0.5 + er.DUR_FAIXA["pronto"][1]                   # efeito pronto comum: até 8 s

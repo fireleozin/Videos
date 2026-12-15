@@ -32,6 +32,7 @@ function faixasDe(c: Corte): Faixa[] {
       if (b) out.push({ id: e.id, ini: b.t0, fim: b.t0, e })
       continue
     }
+    if (e.inteiro) { out.push({ id: e.id, ini: 0, fim: totalDe(bs), e }); continue }
     const a = paraCorte(bs, e.video, e.inicio)
     if (a === null) continue
     const b = paraCorte(bs, e.video, e.fim) ?? a + (e.fim - e.inicio)
@@ -229,7 +230,9 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                           <button key={p.id} type="button" onClick={() => {
                             const dur = Math.min(Math.max(p.duracao ?? 1.5, 0.3), p.tipo === 'som' ? 3 : 2.5)
                             const o = paraOrigem(bs, tempo)
-                            if (o) adicionar('pronto', { efeito: p.id, nome: p.nome, origem: p.origem, inicio: o.s, fim: o.s + dur })
+                            // moldura REC: o vídeo todo (do 1º ao último quadro)
+                            if (p.id === 'moldura_rec') adicionar('pronto', { efeito: p.id, nome: p.nome, origem: p.origem, inteiro: true, inicio: bs[0].inicio, fim: bs[0].fim })
+                            else if (o) adicionar('pronto', { efeito: p.id, nome: p.nome, origem: p.origem, inicio: o.s, fim: o.s + dur })
                             setEscolhendoPronto(false)
                           }}
                             className="inline-flex h-8 items-center gap-1.5 rounded-full border border-linha bg-painel px-3 text-[13px] text-texto2 hover:border-primario-borda hover:text-texto">
@@ -373,7 +376,11 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
             {selecionada.e.tipo === 'transicao' && (
               <Segmentado tam="sm" valor={selecionada.e.estilo ?? 'flash'} mudar={(v) => mudarSel((e) => { e.estilo = v })} opcoes={ESTILOS} />
             )}
-            {selecionada.e.tipo !== 'transicao' && (
+            {selecionada.e.tipo === 'pronto' && selecionada.e.origem === 'animacao' && (
+              <Interruptor compacto ligado={!!selecionada.e.inteiro} mudar={(v) => mudarSel((e) => { e.inteiro = v })}
+                rotulo="O vídeo todo" descricao="Do primeiro ao último quadro do corte (ex.: moldura REC)." />
+            )}
+            {selecionada.e.tipo !== 'transicao' && !selecionada.e.inteiro && (
               <Deslizante rotulo="Duração" sufixo=" s" passo={0.1}
                 min={DUR_FAIXA[selecionada.e.tipo][0]} max={Math.min(DUR_FAIXA[selecionada.e.tipo][1], 10)}
                 valor={Math.round((selecionada.e.fim - selecionada.e.inicio) * 10) / 10}

@@ -37,6 +37,7 @@ TREMOR_PX = {"leve": 7, "media": 14, "forte": 24}        # amplitude em px num v
 DUR_PADRAO = {"velocidade": 3.0, "replay": 2.0, "congelar": 1.0, "zoom": 0.8, "tremor": 0.6, "pronto": 1.5}
 DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 3.0), "zoom": (0.3, 4.0),
              "tremor": (0.2, 3.0), "pronto": (0.3, 8.0)}
+DUR_ANIMACAO_MAX = 600.0   # animação do app pode durar o corte todo (moldura REC)
 MAX_EDICOES = 40
 MAX_DESFOQUES = 12
 MAX_AREAS_TRECHO = 160       # desfoques à mão + placas achadas num trecho (o detector melhor acha muitas)
@@ -104,6 +105,8 @@ def normalizar_edicoes(lista) -> list:
             out.append(x)
             continue
         lo, hi = DUR_FAIXA[tipo]
+        if tipo == "pronto" and e.get("origem") == "animacao":
+            hi = DUR_ANIMACAO_MAX      # moldura REC e afins: o corte todo, se a pessoa quiser
         fim = _f(e.get("fim"), ini + DUR_PADRAO[tipo])
         dur = min(max(fim - ini, lo), hi)
         x["fim"] = round(ini + dur, 3)
@@ -123,6 +126,8 @@ def normalizar_edicoes(lista) -> list:
             x["efeito"] = str(e["efeito"])
             x["nome"] = str(e.get("nome") or e["efeito"])
             x["origem"] = "animacao" if e.get("origem") == "animacao" else "pronto"
+            if e.get("inteiro") is True:                # "o vídeo todo" (ex.: moldura REC), do 1º ao último quadro
+                x["inteiro"] = True
             if _f(e.get("valor")) is not None:          # animação "R$ subindo": o valor que conta
                 x["valor"] = _f(e.get("valor"))
         out.append(x)
@@ -618,7 +623,7 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
                 aplicadas.append({"id": e["id"], "tipo": "transicao", "t": round(T, 2), "estilo": est})
                 k += 1
                 continue
-            jan = _janela(info_trechos, e, total)
+            jan = (0.0, round(total, 3)) if e.get("inteiro") else _janela(info_trechos, e, total)
             if not jan:
                 continue
             t0, t1 = jan
@@ -849,6 +854,53 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     for _, t0, d, e in sons:
         aplicadas.append({"id": e["id"], "tipo": "pronto", "t": round(t0, 2), "dur": round(d, 2), "som": True})
     return round(novo, 3)
+
+
+def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
+    """Bipe de palavrão também nos cortes feitos à mão ("Meus trechos") ou com os trechos mexidos no editor: a
+    seleção só marca os dela. Com a opção do canal ligada, cada palavrão dito dentro dos trechos que ainda não está
+    em `ocultar` entra (o mesmo item da seleção: narracao.e_palavrao); o que a pessoa liberou fica liberado.
+    Devolve quantos entraram."""
+    if not cfg.get("bipe_palavrao"):
+        return 0
+    try:
+        from .narracao import e_palavrao   # noqa: PLC0415
+    except Exception:  # noqa: BLE001
+        return 0
+    oc = list(corte.get("ocultar")) if isinstance(corte.get("ocultar"), list) else []
+    lib = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
+
+    def ja_tem(lista, vid, ini):
+        for x in lista:
+            try:
+                if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" \
+                        and abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6:
+                    return True
+            except (TypeError, ValueError):
+                continue
+        return False
+    novos = []
+    for t in corte.get("trechos") or []:
+        vid = t.get("video")
+        try:
+            a, b = float(t["inicio"]), float(t["fim"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        for w in (transcricoes.get(vid) or {}).get("palavras") or []:
+            try:
+                w0, w1 = float(w[0]), float(w[1])
+            except (TypeError, ValueError, IndexError):
+                continue
+            if not (a - 0.05 <= w0 < b) or not e_palavrao(str(w[2]), cfg):
+                continue
+            ini = round(max(0.0, w0 - 0.04), 2)
+            if ja_tem(oc + novos, vid, ini) or ja_tem(lib, vid, ini):
+                continue
+            novos.append({"video": vid, "inicio": ini, "fim": round(w1 + 0.04, 2), "motivo": "palavrao",
+                          "acao": "bipar", "texto": str(w[2])})
+    if novos:
+        corte["ocultar"] = oc + novos
+    return len(novos)
 
 
 def tem_efeito_de_tempo(corte: dict) -> bool:

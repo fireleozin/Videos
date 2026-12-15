@@ -219,7 +219,9 @@ def test_legenda_da_narracao_so_letra_branca_e_palavrao_escondido(tmp_path):
     campos = estilo.split(",")
     assert campos[3] == "&H00FFFFFF"            # letra branca
     assert campos[15] == "1"                    # BorderStyle 1 = contorno (3 seria caixa/tarja)
-    assert int(campos[2]) == 92 and float(campos[16]) == 2.4 and float(campos[17]) == 3 and campos[21] == "540"
+    from cortes_app import legendas
+    assert int(campos[2]) == 92 and float(campos[16]) == legendas.BRANCA_CONTORNO <= 4
+    assert float(campos[17]) == legendas.BRANCA_SOMBRA and campos[21] == "540"
     eventos = txt.split("[Events]")[1]
     assert "C*RALHO" in eventos and "CARALHO" not in eventos and "caralho" not in eventos
 
@@ -345,6 +347,6 @@ def test_estilo_branca_nas_legendas_do_app(tmp_path):
     pal = [(0.5 + i * 0.4, 0.85 + i * 0.4, w, 0) for i, w in enumerate("hoje rodamos oitenta e seis km".split())]
     legendas.gerar_ass(pal, 5.0, "", ap, "auto", {}, str(arq), largura=1080, altura=1920)
     ev = [l for l in arq.read_text(encoding="utf-8").splitlines() if l.startswith("Dialogue")]
-    assert ev and all("\\bord2.4" in l and "\\c&HFFFFFF&" in l and "\\fs92" in l for l in ev)
+    assert ev and all(f"\\bord{legendas.BRANCA_CONTORNO}" in l and "\\c&HFFFFFF&" in l and "\\fs92" in l for l in ev)
     assert "RODAMOS" in " ".join(ev)                                             # caixa alta
     assert any("\\alpha&HFF&" in l for l in ev)                                # a próxima palavra guarda o lugar

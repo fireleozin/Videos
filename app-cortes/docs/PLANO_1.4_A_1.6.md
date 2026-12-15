@@ -149,3 +149,10 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
 - Baixar vídeo e áudio de link do Google Drive (link público) direto no app, como já faz com outras origens.
 - **N2 Edição completa aproveita cenas sem fala** (B-roll: dirigir, carregar o carro, telas) quando houver narração
   ou música por cima; hoje o roteiro sem IA guarda quase só os trechos falados.
+
+## 1.6.1 — App mais leve no PC (pedido de 15/12; começar em 16/12)
+- L1 Placa de vídeo nas partes pesadas: onnxruntime-directml para o detector de placas (AMD no Windows); whisper.cpp
+  com Vulkan para a transcrição; testar DirectML na clonagem de voz. Sempre com queda segura para o processador.
+- L2 Cópia leve (720p) só para analisar (rostos, placas, cenas); o original só no vídeo final.
+- L3 Modo "PC leve" em Configurações: prioridade baixa, modelos leves (placa "Rápido", Chatterbox), uma tarefa por vez.
+- L4 Fila para a noite: lotes processados com o PC parado.

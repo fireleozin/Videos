@@ -2060,6 +2060,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
+    if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
+        editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
     # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
     trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos", []))
