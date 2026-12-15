@@ -318,7 +318,8 @@ def _cortes_por_minuto(arq: str, dur: float) -> float:
 def _mosaico(arq: str, dur: float, saida: Path) -> Path:
     janela = min(dur, 90)
     midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", arq, "-t", f"{janela:.1f}",
-                 "-vf", f"fps=8/{janela:.2f},scale=240:-2,tile=4x2", "-frames:v", "1", "-q:v", "4", str(saida)])
+                 *midia.vf_com_sdr(arq, f"fps=8/{janela:.2f},scale=240:-2,tile=4x2"), "-frames:v", "1", "-q:v", "4",
+                 str(saida)])
     return saida
 
 

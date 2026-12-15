@@ -1286,7 +1286,8 @@ def gerar_previa(trechos: list, videos: dict, saida: Path, limite: float = 120) 
         d = min(float(t["fim"]) - float(t["inicio"]), limite - acc)
         acc += d
         entradas += ["-ss", f"{float(t['inicio']):.2f}", "-t", f"{d:.2f}", "-i", videos[t["video"]]]
-        filtros.append(f"[{i}:v]fps=24,scale=480:480:force_original_aspect_ratio=decrease,"
+        filtros.append(f"[{i}:v]{midia.sdr_do_arquivo(videos[t['video']])}fps=24,"
+                       f"scale=480:480:force_original_aspect_ratio=decrease,"
                        f"pad=480:480:(ow-iw)/2:(oh-ih)/2,setsar=1,setpts=PTS-STARTPTS[v{i}];"
                        f"[{i}:a]aresample=44100,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS[a{i}]")
     n = len(entradas) // 6
@@ -1518,7 +1519,7 @@ def _agenda(lote: str, cfg: dict) -> list:
 def _miniatura(video: Path, saida: Path, t: float) -> None:
     try:
         midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(video),
-                     "-frames:v", "1", "-vf", "scale=540:-2", "-q:v", "4", str(saida)])
+                     "-frames:v", "1", *midia.vf_com_sdr(video, "scale=540:-2"), "-q:v", "4", str(saida)])
     except RuntimeError:
         pass
 
@@ -1529,7 +1530,7 @@ def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
         t = (float(m["inicio"]) + float(m["fim"])) / 2
         try:
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", videos[m["video"]],
-                         "-frames:v", "1", "-q:v", "2", str(saida)])
+                         "-frames:v", "1", *midia.vf_com_sdr(videos[m["video"]]), "-q:v", "2", str(saida)])
         except RuntimeError:
             pass
 

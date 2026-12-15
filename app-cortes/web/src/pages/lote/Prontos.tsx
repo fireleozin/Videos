@@ -68,7 +68,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   const linhaRender = item?.relatorio_render?.linha
 
   return (
-    <Cartao id={`pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
+    <Cartao id={p.versao === 'curta' ? `pronto-${p.item_id}-curta` : `pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
       {/* "não vou postar": só o vídeo fica apagado; o texto continua legível */}
       <div className={cx('shrink-0 overflow-hidden rounded-xl bg-black', horizontal ? 'w-[300px] xl:w-[340px]' : 'w-[132px] xl:w-[140px]', p.descartado && 'opacity-50')}>
         <Video src={p.url} poster={p.miniatura_url} controls preload="none"
@@ -85,6 +85,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             </span>
           )}
           <span className="num">{mmss(p.duracao)}</span>
+          {p.versao && <Selo cor={p.versao === 'curta' ? 'verde' : 'cinza'}>{p.versao === 'curta' ? 'Versão curta · Reels, TikTok e Shorts' : 'Versão longa · YouTube'}</Selo>}
           {nota != null && (
             <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o revisor confere os quadros do vídeo final)`}>
               <span className="h-2 w-2 rounded-full" style={{ background: corNota(nota) }} />qualidade {nota}
@@ -179,8 +180,8 @@ export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto
         </div>
       )}
       {visiveis.map((p) => (
-        <LinhaPronto key={p.item_id} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
-          aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id ? novo : x)))} />
+        <LinhaPronto key={`${p.item_id}${p.versao ?? ''}`} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
+          aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id && x.versao === novo.versao ? novo : x)))} />
       ))}
     </div>
   )
@@ -198,7 +199,7 @@ export function ProntosChegando({ lote }: { lote: Lote }) {
       </div>
       <div className="flex flex-wrap gap-3">
         {lista.map((p) => (
-          <div key={p.item_id} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', lote.formato === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
+          <div key={`${p.item_id}${p.versao ?? ''}`} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', lote.formato === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
             <Video src={p.url} poster={p.miniatura_url} controls preload="none"
               className={cx('w-full bg-black', lote.formato === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="" />
             <div className="px-2.5 py-2">

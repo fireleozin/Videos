@@ -649,6 +649,8 @@ export interface Pronto {
   comentario_editado?: boolean
   /** 1.4.1 (H2): resultado anotado ~2 dias depois */
   resultado_post?: ResultadoPost | null
+  /** 1.6.1 "Os dois": "longa" (…_youtube.mp4) ou "curta" (…_reels.mp4); mesmo item_id */
+  versao?: 'longa' | 'curta'
 }
 
 /** 1.4.1 (H2) */
@@ -750,6 +752,8 @@ export interface CorteBiblioteca {
   comentario_fixar?: string
   comentario_editado?: boolean
   resultado_post?: ResultadoPost | null
+  /** 1.6.1 "Os dois": "longa" (…_youtube.mp4) ou "curta" (…_reels.mp4, até 2:59); mesmo item_id. Ausente = vídeo único. */
+  versao?: 'longa' | 'curta'
 }
 
 export interface EdicaoBiblioteca {

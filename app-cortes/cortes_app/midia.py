@@ -211,6 +211,39 @@ def filtro_sdr(inf) -> str:
     return ""
 
 
+# marcação do vídeo pronto (SDR BT.709, faixa de TV): o player não precisa adivinhar a cor
+TAGS_BT709 = ("-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv")
+
+_SDR_ARQ: dict = {}
+
+
+def sdr_do_arquivo(caminho) -> str:
+    """filtro_sdr(info(caminho)) para quem só tem o caminho (miniaturas, capturas, prévias, leituras de análise).
+    Lê o cabeçalho uma vez por arquivo (cache por tamanho e data); "" se não der para ler (o comando segue como
+    antes). 1.6.1 (H1d): todo FFmpeg que decodifica o vídeo de origem passa por aqui ou por filtro_sdr."""
+    try:
+        st = _os.stat(str(caminho))
+        chave = (str(caminho), st.st_size, int(st.st_mtime))
+    except (OSError, TypeError, ValueError):
+        return ""
+    f = _SDR_ARQ.get(chave)
+    if f is None:
+        try:
+            f = filtro_sdr(info(str(caminho)))
+        except Exception:  # noqa: BLE001  (não é vídeo, arquivo estranho: sem conversão, como antes)
+            return ""
+        if len(_SDR_ARQ) > 512:
+            _SDR_ARQ.clear()
+        _SDR_ARQ[chave] = f
+    return f
+
+
+def vf_com_sdr(caminho, vf: str = "") -> list:
+    """["-vf", <SDR do arquivo> + vf] (ou [] se não sobrar filtro nenhum)."""
+    f = (sdr_do_arquivo(caminho) + (vf or "")).rstrip(",")
+    return ["-vf", f] if f else []
+
+
 # ---------- o Windows não dorme no meio do trabalho ----------
 _ES_CONTINUOUS, _ES_SYSTEM_REQUIRED = 0x80000000, 0x00000001
 

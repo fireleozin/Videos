@@ -548,7 +548,8 @@ def padronizar(entrada: str | Path, saida: str | Path, tipo: str, inicio: float 
         args = base + ["-vn", "-af", _filtro_audio(medida, dur), "-ac", "2", "-c:a", "aac", "-b:a", "160k",
                        "-movflags", "+faststart", str(tmp)]
     else:
-        vf = ("fps=30,scale='if(gte(iw,ih),min(854,trunc(iw/2)*2),-2)':'if(gte(iw,ih),-2,min(854,trunc(ih/2)*2))',"
+        vf = (f"{midia.sdr_do_arquivo(entrada)}fps=30,"      # clipe gravado em HDR: entra com a cor certa
+              "scale='if(gte(iw,ih),min(854,trunc(iw/2)*2),-2)':'if(gte(iw,ih),-2,min(854,trunc(ih/2)*2))',"
               "setsar=1,format=yuv420p")
         if info["audio"]:
             args = base + ["-map", "0:v:0", "-map", "0:a:0", "-vf", vf, "-af", _filtro_audio(medida, dur)]

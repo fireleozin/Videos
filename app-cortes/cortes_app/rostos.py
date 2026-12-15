@@ -146,7 +146,8 @@ def luma(caminho: str, inicio: float, fim: float, fps: float = 10.0) -> list:
     w, h = 96, 54
     proc = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-ss", f"{max(inicio, 0):.3f}", "-t", f"{max(fim - inicio, 0.05):.3f}"]
-        + midia.HWACCEL + ["-i", caminho, "-vf", f"fps={fps},scale={w}:{h},format=gray", "-f", "rawvideo", "-"],
+        + midia.HWACCEL + ["-i", caminho, "-vf", f"fps={fps},scale={w}:{h},{midia.sdr_do_arquivo(caminho)}format=gray",
+                           "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     vigia = _vigia(proc, fim - inicio, "leitura de brilho")
     out, i = [], 0
@@ -431,13 +432,16 @@ def presenca(caminho: str, inf: midia.InfoVideo | None = None) -> list:
     st = os.stat(caminho)
     chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|presenca".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_rostos.json"
+    inf = inf or midia.info(caminho)
+    sdr = midia.filtro_sdr(inf)      # celular em HDR: rostos no quadro convertido (como no render), não no lavado
+    if sdr:
+        arq = config.CACHE / f"{chave}_rostos_sdr.json"
     if arq.exists():
         return json.loads(arq.read_text(encoding="utf-8"))
-    inf = inf or midia.info(caminho)
     alt = int(round(LARG_ANALISE * inf.altura / max(inf.largura, 1) / 2) * 2)
     proc = subprocess.Popen(
         [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey"] + midia.HWACCEL + ["-i", caminho, "-vsync", "0",
-         "-vf", f"scale={LARG_ANALISE}:{alt},format=bgr24", "-f", "rawvideo", "-"],
+         "-vf", f"scale={LARG_ANALISE}:{alt},{sdr}format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     tam = LARG_ANALISE * alt * 3
     quadros = []
@@ -450,7 +454,7 @@ def presenca(caminho: str, inf: midia.InfoVideo | None = None) -> list:
     if not quadros and midia.HWACCEL:   # a placa recusou: lê de novo pelo processador
         proc = subprocess.Popen(
             [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", caminho, "-vsync", "0",
-             "-vf", f"scale={LARG_ANALISE}:{alt},format=bgr24", "-f", "rawvideo", "-"],
+             "-vf", f"scale={LARG_ANALISE}:{alt},{sdr}format=bgr24", "-f", "rawvideo", "-"],
             stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         while True:
             buf = proc.stdout.read(tam)

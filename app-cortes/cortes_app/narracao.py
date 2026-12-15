@@ -1520,7 +1520,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             (trabalho / f"seg_{k:04d}.txt").write_text(filtro, encoding="utf-8")
             _executar(entradas + midia.args_filtro_arquivo(f"seg_{k:04d}.txt") +
                       ["-map", "[v]", "-map", "[a]", "-t", f"{dur_o:.3f}", *venc(), "-g", str(fps * 2),
-                       "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", arq.name], dur_o, trabalho)
+                       "-pix_fmt", "yuv420p", *midia.TAGS_BT709, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", arq.name],
+                      dur_o, trabalho)
             lista_.append(f"file '{arq.name}'")
             soma_ += dur_o
         return lista_, soma_

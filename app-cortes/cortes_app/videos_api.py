@@ -103,7 +103,7 @@ def miniatura_video(caminho: str = "", v: str = ""):
                 tmp = pasta / f"{nome}.parcial.jpg"
                 try:
                     midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{t:.2f}", "-i", str(p), "-frames:v", "1",
-                                 "-vf", "scale=320:-2", "-q:v", "6", str(tmp)], timeout=60)
+                                 *midia.vf_com_sdr(p, "scale=320:-2"), "-q:v", "6", str(tmp)], timeout=60)
                     if not tmp.exists() or tmp.stat().st_size == 0:
                         raise RuntimeError("sem quadro")
                     tmp.replace(arq)

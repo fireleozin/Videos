@@ -607,8 +607,8 @@ def ver_lote(lote: str):
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
                         "qualidade": {"tecnico": q.get("tecnico", []), "visual": q.get("visual")},
-                        "postado": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[1],
-                        "postado_em": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[0],
+                        "postado": _postagem(c, _redes_item(cfg, dados.get("modo", "cortes"), c))[1],
+                        "postado_em": _postagem(c, _redes_item(cfg, dados.get("modo", "cortes"), c))[0],
                         "descartado": bool(c.get("descartado")),
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "resultado_post": c.get("resultado_post"),
@@ -966,7 +966,7 @@ def miniatura(lote: str, video: str, t: float = 5.0):
         tt = min(max(t, 0), max(dur - 0.5, 0))
         try:
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{tt:.2f}", "-i", src, "-frames:v", "1",
-                         "-vf", "scale=480:-2", "-q:v", "5", str(arq)])
+                         *midia.vf_com_sdr(src, "scale=480:-2"), "-q:v", "5", str(arq)])
         except RuntimeError:
             erro(404, "Sem miniatura.")
     return FileResponse(arq, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
@@ -1017,6 +1017,18 @@ def _redes(cfg: dict, modo: str) -> list:
     return list(cfg.get("redes_edicao" if modo == "edicao" else "redes_cortes") or [])
 
 
+def _redes_item(cfg: dict, modo: str, c: dict) -> list:
+    """1.6.1: edição com destino "curto" vai para as redes de vídeo curto; "os dois" (com a curta pronta) usa as duas
+    listas: a longa fica com as de edição e a curta com as de cortes (ver _com_versao_curta)."""
+    if modo != "edicao" or not c.get("versao_curta"):
+        return _redes(cfg, modo)
+    if c.get("destino") == "curto":
+        return _redes(cfg, "cortes")
+    if c.get("destino") == "os_dois" and c.get("arquivo_curto"):
+        return list(dict.fromkeys(_redes(cfg, "edicao") + _redes(cfg, "cortes")))
+    return _redes(cfg, modo)
+
+
 def _postagem(c: dict, redes: list) -> tuple:
     """(postado_em {rede: bool}, postado = todas as redes marcadas)."""
     em = {r: bool((c.get("postado_em") or {}).get(r)) for r in redes}
@@ -1034,10 +1046,16 @@ def _com_versao_curta(lista: list, c: dict, lote: str) -> None:
         return
     longa = lista[-1]
     longa["versao"] = "longa"
+    cfg = config.carregar()
+    redes_l, redes_c = _redes(cfg, "edicao"), _redes(cfg, "cortes")
+    em = dict(longa.get("postado_em") or {})
+    longa["postado_em"] = {r: bool(em.get(r)) for r in redes_l}
+    longa["postado"] = bool(redes_l) and all(longa["postado_em"].values())
+    em_c = {r: bool(em.get(r)) for r in redes_c}
     jpg = curto.with_suffix(".jpg")
     lista.append(dict(longa, versao="curta", **({"arquivo": str(curto)} if "arquivo" in longa else {}),
                       url=_url_arquivo_lote(lote, curto),
-                      duracao=c.get("duracao_curta") or 0,
+                      duracao=c.get("duracao_curta") or 0, postado_em=em_c, postado=bool(em_c) and all(em_c.values()),
                       miniatura_url=_url_arquivo_lote(lote, jpg) if jpg.exists() else longa.get("miniatura_url"),
                       **({"criado": curto.stat().st_mtime} if "criado" in longa else {})))
 
@@ -1070,7 +1088,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
                         "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
-                        "postado": _postagem(c, _redes(cfg, modo))[1], "postado_em": _postagem(c, _redes(cfg, modo))[0],
+                        "postado": _postagem(c, _redes_item(cfg, modo, c))[1], "postado_em": _postagem(c, _redes_item(cfg, modo, c))[0],
                         # P1 (1.4.1): o item pode ter dia próprio (sobra agendada para outro dia)
                         "dia": c.get("postar_em") or dados.get("postar_em")
                         or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
@@ -1101,7 +1119,7 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
     if alvo is None:
         erro(404, "Vídeo não encontrado.")
     cfg = config.carregar()
-    redes = _redes(cfg, (pipeline.ler(lote, "lote.json", {}) or {}).get("modo", "cortes"))
+    redes = _redes_item(cfg, (pipeline.ler(lote, "lote.json", {}) or {}).get("modo", "cortes"), alvo)
     em, _ = _postagem(alvo, redes)
     if "postado" in d:                 # "Já postei" geral marca/desmarca todas as redes
         em = {r: bool(d["postado"]) for r in redes}
@@ -1279,7 +1297,7 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
         mini = config.DADOS / "downloads" / did / "miniatura.jpg"   # nunca suja a pasta da usuária
         try:
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{min(5, inf.duracao / 2):.1f}", "-i", arq,
-                         "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "5", str(mini)])
+                         "-frames:v", "1", *midia.vf_com_sdr(arq, "scale=480:-2"), "-q:v", "5", str(mini)])
         except RuntimeError:
             pass
         with _dl_trava:

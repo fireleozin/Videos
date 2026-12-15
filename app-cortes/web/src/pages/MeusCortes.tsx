@@ -89,7 +89,7 @@ export default function MeusCortes() {
   const [selecionando, setSelecionando] = useState(false)
   const [marcados, setMarcados] = useState<Set<string>>(new Set())
   const [exportando, setExportando] = useState(false)
-  const chaveDe = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
+  const chaveDe = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}${c.versao === 'curta' ? '/curta' : ''}`
   const alternar = (c: CorteBiblioteca) => setMarcados((m) => { const n = new Set(m); if (n.has(chaveDe(c))) n.delete(chaveDe(c)); else n.add(chaveDe(c)); return n })
   const sairDaSelecao = () => { setSelecionando(false); setMarcados(new Set()) }
   useEffect(() => {
@@ -148,7 +148,7 @@ export default function MeusCortes() {
             acao={<button onClick={() => nav('/lotes')} className="text-[14px] text-primario-claro hover:underline">Ver lotes esperando revisão</button>} />)}
       {dados && dados.length > 0 && (
         <div className="grid grid-cols-4 gap-x-4 gap-y-6 xl:grid-cols-5 min-[1400px]:grid-cols-6 2xl:grid-cols-7">
-          {dados.map((c) => <Cartao key={`${c.lote}/${c.item_id}`} c={c} tocar={() => setTocando(c)}
+          {dados.map((c) => <Cartao key={chaveDe(c)} c={c} tocar={() => setTocando(c)}
             selecionando={selecionando} marcado={marcados.has(chaveDe(c))} marcar={() => alternar(c)} />)}
         </div>
       )}

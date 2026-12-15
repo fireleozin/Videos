@@ -123,7 +123,8 @@ def _vistas_para_exportar(cid: str) -> tuple:
             slug = re.sub(r"[^a-z0-9]+", "_", f"{cam}_{nome}".lower()).strip("_")[:60] or "vista"
             try:
                 r = midia.rodar([midia.FFMPEG, "-v", "error", "-ss", f"{float(v.get('tempo') or 0):.2f}", "-i",
-                                 str(v["caminho"]), "-frames:v", "1", "-vf", "scale=640:-2", "-q:v", "4",
+                                 str(v["caminho"]), "-frames:v", "1", *midia.vf_com_sdr(v["caminho"], "scale=640:-2"),
+                                 "-q:v", "4",
                                  "-f", "image2", "-c:v", "mjpeg", "-"], timeout=60)
                 jpg = r.stdout
             except Exception:  # noqa: BLE001  (vídeo de referência apagado: a vista não vai)

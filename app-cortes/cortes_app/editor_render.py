@@ -472,7 +472,8 @@ def _assinatura(caminho: str, t: float):
     sig = None
     try:
         r = subprocess.run([midia.FFMPEG, "-v", "error", "-ss", f"{max(float(t), 0):.2f}", "-i", caminho,
-                            "-frames:v", "1", "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"],
+                            "-frames:v", "1", *midia.vf_com_sdr(caminho, "scale=64:36,format=gray"),
+                            "-f", "rawvideo", "-"],
                            capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if len(r.stdout) >= 64 * 36:
             a = np.frombuffer(r.stdout[:64 * 36], np.uint8).astype(np.float32).reshape(36, 64)

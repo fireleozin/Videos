@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
+import { apiCurta } from '../api/curta'
 import type { CorteBiblioteca } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { Miniatura, Video } from '../components/Midia'
 import { BotaoAbrirPasta, caminhoNoLote } from '../components/AbrirPasta'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
+import { Aviso, Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
 import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -17,7 +18,8 @@ import { BotaoCelular, BotaoCelularDia } from '../components/EnviarCelular'
 import { GuiaAgendar } from '../components/Agendamento'
 
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
-const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}`
+const eCurta = (c: CorteBiblioteca, v: string | null) => (c.versao === 'curta') === (v === 'curta')
+const chave = (c: CorteBiblioteca) => `${c.lote}/${c.item_id}${c.versao === 'curta' ? '/curta' : ''}`
 
 export default function Publicar() {
   useTrilha([{ rotulo: 'Compartilhar' }, { rotulo: 'Publicar' }])
@@ -40,7 +42,7 @@ export default function Publicar() {
 
   // Fila: o que falta postar, agrupado por dia (mais recente primeiro) e em ordem de horário dentro do dia.
   const pendentes = useMemo(() => {
-    const sel = (c: CorteBiblioteca) => c.lote === q.get('lote') && c.item_id === q.get('item')
+    const sel = (c: CorteBiblioteca) => c.lote === q.get('lote') && c.item_id === q.get('item') && eCurta(c, q.get('v'))
     const l = (dados ?? []).filter((c) => (!completo(c) && (verDescartados || !c.descartado)) || sel(c))
     // Hoje → Amanhã → dias seguintes; os dias que já passaram vão por último (Atrasados), do mais recente ao mais antigo
     const hoje = diaISO()
@@ -72,7 +74,7 @@ export default function Publicar() {
       ?? pendentes.find((c) => !c.descartado && situacaoHorario(diaDe(c), c.horario) === 'futuro')
       ?? pendentes.find((c) => !c.descartado) ?? pendentes[0]
   }, [pendentes]) // eslint-disable-line react-hooks/exhaustive-deps
-  const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item')) ?? pelaHora
+  const atual = pendentes.find((c) => c.lote === q.get('lote') && c.item_id === q.get('item') && eCurta(c, q.get('v'))) ?? pelaHora
 
   useEffect(() => {
     if (!atual) return
@@ -81,7 +83,7 @@ export default function Publicar() {
     setTags(separar(atual.hashtags?.trim() || config?.hashtags || ''))
   }, [atual?.lote, atual?.item_id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const escolher = (c: CorteBiblioteca) => setQ({ lote: c.lote, item: c.item_id }, { replace: true })
+  const escolher = (c: CorteBiblioteca) => setQ({ lote: c.lote, item: c.item_id, ...(c.versao === 'curta' ? { v: 'curta' } : {}) }, { replace: true })
   const hashtags = tags.join(' ')
   const tudo = [titulo, descricao, hashtags].filter(Boolean).join('\n\n')
   const mudou = atual && (titulo !== atual.titulo || descricao !== atual.descricao || hashtags !== separar(atual.hashtags?.trim() || config?.hashtags || '').join(' '))
@@ -128,7 +130,7 @@ export default function Publicar() {
     const alvo = chave(atual)
     try {
       await api.editarCorte(atual.lote, atual.item_id, { descartado: v })
-      setDados((d) => d?.map((c) => (chave(c) === alvo ? { ...c, descartado: v } : c)))
+      setDados((d) => d?.map((c) => (c.lote === atual.lote && c.item_id === atual.item_id ? { ...c, descartado: v } : c)))
       if (v) {
         toast.info('Tirado da fila de postagem.')
         const prox = pendentes.find((c) => chave(c) !== alvo && !c.descartado && !completo(c))
@@ -143,6 +145,23 @@ export default function Publicar() {
   }
 
   const redesAtual = atual ? redesDo(atual) : []
+  // 1.6.1: vídeo de mais de 3 min marcado para rede de vídeo curto
+  const REDES_CURTAS = ['reels', 'tiktok', 'shorts']
+  const longoDemais = !!atual && atual.duracao > 180 && atual.versao !== 'curta' && redesAtual.some((r) => REDES_CURTAS.includes(r))
+  const curtaPronta = !!atual && (dados ?? []).some((c) => c.lote === atual.lote && c.item_id === atual.item_id && c.versao === 'curta')
+  const [gerandoCurta, setGerandoCurta] = useState(false)
+  async function gerarCurta() {
+    if (!atual) return
+    setGerandoCurta(true)
+    try {
+      await apiCurta.gerar(atual.lote)
+      toast.ok('Gerando a versão curta (até 2:59). Ela aparece aqui e em Prontos quando terminar; o vídeo longo continua.')
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setGerandoCurta(false)
+    }
+  }
   const emAtual = atual ? postadoEm(atual) : {}
   const faltaQuantos = pendentes.filter((c) => !completo(c)).length
 
@@ -187,6 +206,7 @@ export default function Publicar() {
                                     ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
                                     : <><History className="h-3 w-3 shrink-0" /><span>{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
                                 <span className="num">{mmss(c.duracao)}</span>
+                                {c.versao && <span>{c.versao === 'curta' ? '· curta (Reels/TikTok)' : '· longa (YouTube)'}</span>}
                                 {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-sucesso' : 'text-texto2')} title="Redes em que já postou">{feitas}/{redes.length}</span>}
                               </span>
                             </span>
@@ -267,6 +287,16 @@ export default function Publicar() {
                 </div>
               </Cartao>
 
+              {longoDemais && (
+                <Aviso tipo="alerta" titulo={`Este vídeo tem ${mmss(atual.duracao)}`}
+                  acao={atual.modo === 'edicao' && !curtaPronta
+                    ? <Botao tam="sm" variante="primario" carregando={gerandoCurta} onClick={gerarCurta}>Gerar versão curta</Botao> : undefined}>
+                  O Instagram só recomenda para quem não segue vídeos de até 3 min (TikTok e Shorts também preferem curtos).
+                  {atual.modo === 'edicao' && (curtaPronta
+                    ? ' A versão curta deste vídeo já está pronta: ela está na fila logo ao lado.'
+                    : ' O app pode fazer uma versão de até 2:59 tirando os trechos mais fracos, e o vídeo longo continua para o YouTube.')}
+                </Aviso>
+              )}
               <Cartao className="overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-5 pb-3 pt-5">
                   <h3 className="text-[15px] font-semibold">Onde publicar</h3>

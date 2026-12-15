@@ -32,6 +32,8 @@ _FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 def _chave(caminho: str) -> str:
     st = os.stat(caminho)
     base = f"{os.path.abspath(caminho)}|{st.st_size}|{int(st.st_mtime)}|{VERSAO}"
+    if midia.sdr_do_arquivo(caminho):      # 1.6.1: HDR passou a ser lido já em SDR (a análise velha não vale)
+        base += "|sdr"
     return hashlib.sha1(base.encode("utf-8")).hexdigest()[:20]
 
 
@@ -40,7 +42,8 @@ def _ler_quadros(caminho: str, so_chave: bool, dur: float) -> tuple:
     args = [midia.FFMPEG, "-v", "info", "-nostats", "-hide_banner"]
     if so_chave:
         args += ["-skip_frame", "nokey"]
-    filtro = f"scale={LARG}:{ALT}:flags=area,format=gray,showinfo"
+    # celular em HDR: o brilho (escuro demais/parado) é medido no quadro já em SDR, como ele sai no vídeo
+    filtro = f"scale={LARG}:{ALT}:flags=area,{midia.sdr_do_arquivo(caminho)}format=gray,showinfo"
     if not so_chave:
         filtro = "fps=2," + filtro
     sincronia = ["-fps_mode", "passthrough"] if midia.versao_ffmpeg() >= 5 else ["-vsync", "0"]
