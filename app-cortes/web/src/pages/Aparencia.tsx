@@ -15,6 +15,8 @@ import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar,
 import { useApp, useCanais } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { apiEfeitos } from '../api/efeitosProntos'
+import { LogoCanal } from '../components/LogoCanal'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 
 type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
@@ -75,6 +77,7 @@ export default function AparenciaPagina() {
   const { dados: estilos } = useDados(api.estilos)
   // listas de estilos que o motor conhece (estilo novo do motor aparece aqui sem mudar a tela)
   const { dados: opcoes } = useDados(api.opcoesAparencia)
+  const { dados: infoLogo, setDados: setInfoLogo } = useDados(apiEfeitos.infoLogo)
   const canais = useCanais()
   const canalPadrao = canais.dados?.padrao ?? 'danilo'
   const [q] = useSearchParams()
@@ -171,7 +174,7 @@ export default function AparenciaPagina() {
                 const ativo = a.estilo === e.id
                 return (
                   <button key={e.id} type="button" aria-pressed={ativo}
-                    onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua }))}
+                    onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua, logo: a.logo }))}
                     className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     {/* amostra: nunca quebra linha; o ✓ fica fora dela, ao lado do nome */}
                     <div aria-hidden className="flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-[#0b0c12] px-1">
@@ -356,6 +359,7 @@ export default function AparenciaPagina() {
                     <input ref={inputAvatar} type="file" accept="image/png,image/jpeg" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) avatar(f); e.target.value = '' }} />
                   </div>
                 </div>
+                <LogoCanal valor={a.logo} mudar={(l) => set((x) => { x.logo = l })} info={infoLogo} setInfo={setInfoLogo} />
               </div>
             )}
 
@@ -431,7 +435,8 @@ export default function AparenciaPagina() {
           ))}
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
             <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
-              estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null} />
+              estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null}
+              logoUrl={infoLogo?.url} />
           </div>
         </Cartao>
       </div>

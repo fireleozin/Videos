@@ -23,6 +23,7 @@ import { NomesLiberados } from '../components/NomesLiberados'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
+import { PacoteCanal } from '../components/PacoteCanal'
 
 function nomeEncoder(e: string): string {
   const x = e.toLowerCase()
@@ -577,18 +578,28 @@ export default function Configuracoes() {
     }
   }
 
+  const [prePreenchido, setPrePreenchido] = useState(false)
   async function mudarAcesso(modo: AcessoClaude) {
     if (!c || modo === c.acesso_claude) return
     const antes = c.acesso_claude
-    setC({ ...c, acesso_claude: modo })
-    setSalva((s) => (s ? { ...s, acesso_claude: modo } : s))
+    // P10 (1.4.1): primeira vez na chave da API: teto de US$ 10 por mês e o modelo mais barato já escolhidos
+    const extra: Partial<Config> = {}
+    if (modo === 'api' && !c.tem_chave) {
+      if (!c.limite_mensal_usd) extra.limite_mensal_usd = 10
+      const barato = [...(custo?.modelos ?? [])].sort((a, b) => a.usd - b.usd)[0]
+      if (barato && c.modelo_claude !== barato.modelo) extra.modelo_claude = barato.modelo
+    }
+    const antesExtra = Object.fromEntries(Object.keys(extra).map((k) => [k, c[k as keyof Config]])) as Partial<Config>
+    setC({ ...c, acesso_claude: modo, ...extra })
+    setSalva((s) => (s ? { ...s, acesso_claude: modo, ...extra } : s))
     setSalvandoAcesso(true)
     try {
-      await api.salvarConfig({ acesso_claude: modo })
+      await api.salvarConfig({ acesso_claude: modo, ...extra })
+      if (Object.keys(extra).length) setPrePreenchido(true)
       atualizarSistema()
     } catch (e) {
-      setC((x) => (x ? { ...x, acesso_claude: antes } : x))
-      setSalva((s) => (s ? { ...s, acesso_claude: antes } : s))
+      setC((x) => (x ? { ...x, acesso_claude: antes, ...antesExtra } : x))
+      setSalva((s) => (s ? { ...s, acesso_claude: antes, ...antesExtra } : s))
       toast.erro(e)
     } finally {
       setSalvandoAcesso(false)
@@ -695,6 +706,14 @@ export default function Configuracoes() {
               {c.acesso_claude !== 'offline' && (
                 <div className="mt-6 border-t border-linha pt-5">
                   <div className="mb-3 text-[14px] font-medium">Modelo do Claude</div>
+                  {c.acesso_claude === 'api' && prePreenchido && (() => {
+                    const m = custo?.modelos.find((x) => x.modelo === c.modelo_claude)
+                    return (
+                      <Aviso tipo="ok" className="mb-3" titulo="Já deixamos econômico para começar">
+                        Modelo mais barato e teto de US$ {c.limite_mensal_usd ?? 10} por mês.{m ? ` Um dia de ~${custo?.minutos ?? 36} min de gravação sai por uns US$ ${m.usd.toFixed(2).replace('.', ',')} (dá ${m.lotes_com_10_usd ?? '—'} lotes com US$ 10).` : ''} Dá para trocar abaixo.
+                      </Aviso>
+                    )
+                  })()}
                   <SeletorModelo custo={custo} valor={c.modelo_claude} acesso={c.acesso_claude} mudar={(m) => salvarNaHora('modelo_claude', m)} />
                   {c.acesso_claude === 'api' ? (
                     <div className="mt-5 grid grid-cols-[minmax(0,1fr)_220px] items-start gap-5">
@@ -767,6 +786,11 @@ export default function Configuracoes() {
                   <TemaDoCanal valor={c.temas?.[canalConteudo] ?? 'generico'} mudar={(v) => set('temas', { ...(c.temas ?? {}), [canalConteudo]: v })} />
                 </div>
               </div>
+            </Secao>
+
+            <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>Para usar {nomeConteudo} no PC do Danilo (ou trazer de volta) sem configurar tudo de novo. A meta e a série vão juntas, então os dois PCs continuam com o mesmo número.</>}>
+              <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
           </>
         )}

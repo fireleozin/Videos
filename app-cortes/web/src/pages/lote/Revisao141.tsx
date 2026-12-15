@@ -7,6 +7,7 @@ import { apiDia } from '../../api/diaADia'
 import type { ValorOuvido } from '../../api/diaADia'
 import type { AjusteDinheiro, Corte, Meme, VideoLote } from '../../api/types'
 import { useToast } from '../../components/Toast'
+import { CampoPedido } from '../../components/CampoPedido'
 import { Aviso, Botao, Interruptor, Modal, Selo } from '../../components/ui'
 import { cx, mmss, mmss2 } from '../../lib/formato'
 
@@ -244,10 +245,8 @@ export function PedidoDoLote({ loteId, pedido, aviso, comIA, aoRefazer }:
       {aviso && <Aviso tipo="alerta" titulo="O Claude avisou">{aviso}</Aviso>}
       <Modal aberto={aberto} fechar={() => setAberto(false)} titulo="Refazer com outro pedido" largura="max-w-lg">
         <label className="rotulo" htmlFor="pedido-novo">O que você quer neste vídeo?</label>
-        <textarea id="pedido-novo" className="campo min-h-[96px] py-2 leading-5" maxLength={600} value={texto} onChange={(e) => setTexto(e.target.value)}
-          placeholder="Ex.: foque nas corridas da noite · quero um corte só da história do brinco · mais engraçado, menos números" />
-        <div className="num mt-1 text-right text-[12px] text-texto3">{texto.length}/600</div>
-        <p className="mt-1 text-[12px] leading-4 text-texto3">O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.</p>
+        <CampoPedido id="pedido-novo" valor={texto} mudar={setTexto} />
+        <p className="mt-2 text-[12px] leading-4 text-texto3">O app refaz só a escolha dos momentos (a transcrição é aproveitada, uns minutos). As suas edições nesta revisão são trocadas pelas sugestões novas. As regras fixas continuam: privacidade, 5 cortes com 2 longos e nada de encher linguiça.</p>
         <div className="mt-5 flex justify-end gap-2">
           <Botao variante="fantasma" onClick={() => setAberto(false)}>Cancelar</Botao>
           <Botao variante="primario" icone={RotateCcw} carregando={indo} onClick={refazer}>Refazer a escolha</Botao>

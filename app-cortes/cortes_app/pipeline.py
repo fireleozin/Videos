@@ -1061,6 +1061,10 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     gravar(lote, "plano.json", plano_ed)
     status(lote, "previas", 0.95, "Gerando prévia do começo do vídeo…")
     _previa_e_marcar(lote, "E1", cfg)
+    if item.get("narracao"):     # 1.4.1: narração por cima (nada de pausas tiradas)
+        status(lote, "revisao", 1.0, f"Narração encaixada nas cenas (~{item['duracao_estimada'] / 60:.1f} min). "
+                                     "Confira o encaixe e aprove.")
+        return
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
                                  f"depois de tirar as pausas). Revise e aprove.")
 

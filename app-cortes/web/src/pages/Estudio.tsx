@@ -25,6 +25,7 @@ import type { EscolhaAudio } from '../components/NarracaoEstudio'
 import { useDados } from '../lib/hooks'
 import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
+import { CampoPedido } from '../components/CampoPedido'
 
 interface Fonte {
   chave: string
@@ -68,6 +69,8 @@ interface Rascunho {
   desfocar: boolean
   /** cena encenada / gente conhecida: não bipar nomes */
   encenada?: boolean
+  /** 1.4.1: "O que você quer neste vídeo?" (só com o Claude) */
+  pedido?: string
   nome: string
   videos: VideoOrdem[]
   outrasAbertas: boolean | null
@@ -331,6 +334,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
   const [desfocar, setDesfocar] = useState(inicial?.desfocar ?? false)
   const [encenada, setEncenada] = useState(inicial?.encenada ?? false)
+  const [pedido, setPedido] = useState(inicial?.pedido ?? '')
   // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
   const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
   const [previaAberta, setPreviaAberta] = useState(false)
@@ -394,11 +398,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       : inicial?.cfgBase
     rascunho.current = {
       v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper,
-      refsEscolhidas, desfocar, encenada, nome, videos, outrasAbertas, cfgBase,
+      refsEscolhidas, desfocar, encenada, pedido, nome, videos, outrasAbertas, cfgBase,
     }
     const t = setTimeout(() => { if (!limpo.current) gravarRascunho(rascunho.current) }, 250)
     return () => clearTimeout(t)
-  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, pedido, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (!limpo.current && rascunho.current) gravarRascunho(rascunho.current) }, [])
 
   async function comecarDoZero() {
@@ -660,6 +664,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar, cenas_encenadas: encenada,
+          ...(acesso !== 'offline' && pedido.trim() ? { pedido: pedido.trim() } : {}),
           ...(usarLista ? { ordem_manual: true } : {}),
           ...(modo === 'edicao' ? opcoesDaEscolha(audioEd) : {}),
         },
@@ -979,6 +984,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     <Link to="/configuracoes?aba=ia#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
                   </p>
                 )}
+              </Bloco>
+
+              <Bloco titulo="O que você quer neste vídeo? (opcional)" descricao="Um pedido só para este lote. O Claude segue isto antes das regras do canal; privacidade, os 5 cortes com 2 longos e nada de encher linguiça continuam valendo.">
+                <CampoPedido id="pedido-lote" valor={pedido} mudar={setPedido} desativado={acesso === 'offline'}
+                  motivoDesativado="Disponível com o Claude ligado (Configurações › Inteligência)." />
               </Bloco>
 
               <Bloco titulo="Legendas" descricao="A transcrição roda no seu PC, em português.">
