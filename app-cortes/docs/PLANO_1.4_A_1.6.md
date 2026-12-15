@@ -173,3 +173,16 @@ Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "con
   (já montado, bruto, misto), editor (congelar/replay/velocidade), quadro de fora do trecho e desfoque de placas;
   conferir que o vídeo final sai BT.709 com a cor do original (o vlog do dia 14, montado à mão, saiu lavado por não ter
   convertido o HDR).
+
+## 1.7.0 — IA local grátis (pedido de 15/12; depois da 1.6.1)
+- I1 Motor: llama.cpp (Vulkan para AMD/NVIDIA/Intel; CPU como queda segura) instalado no D:, ligado e desligado pelo
+  app escondido (como o VoiceStudio); nada de Ollama (instalador vai para o C:).
+- I2 Modelos (licença Apache 2.0, uso comercial livre): **Gemma 4 E4B** = "Rápido" (padrão; cabe em placas de 8 GB e
+  roda na maioria dos PCs) e **Gemma 4 12B** = "Caprichado" (melhor; na RX 6600 de 8 GB roda com parte na RAM, mais
+  lento). Instalados sob demanda, um ligado por vez; Qwen3 8B como reserva se o teste mostrar algo diferente.
+- I3 O app examina o PC (placa, memória de vídeo, RAM, disco) e recomenda o tamanho; PC fraco → Sem IA ou chave de API.
+- I4 A IA local faz o que hoje só o Claude faz: escolha dos cortes, ganchos/títulos/descrições, revisor, e o campo
+  "O que você quer neste vídeo?" (com microfone). Formato de resposta validado como o do Claude.
+- I5 Memória do canal: exemplos de cortes aprovados/tirados e resultado dos posts entram como contexto.
+- I6 Antes de liberar: teste cego no lote real do Danilo (Sem IA × Gemma E4B × Gemma 12B × Qwen3 × Claude) com nota
+  dos críticos; a IA local só entra se ganhar do Sem IA com folga. Agente de premissas antes e depois.
