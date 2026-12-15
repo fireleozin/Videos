@@ -44,6 +44,7 @@ app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
 from .videos_api import router as _videos_router  # noqa: E402
 app.include_router(_videos_router)   # lista de vídeos de uma pasta + miniaturas (Estúdio)
 from .memes_api import router as _memes_router; app.include_router(_memes_router)  # noqa: E402,E702  biblioteca de memes
+from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
 
@@ -283,7 +284,7 @@ def _ap_com_avatar(ap: dict) -> dict:
 def _segue_canal(cfg: dict) -> dict:
     """Se a legenda e o gancho SALVOS estão vazios ("" = o padrão do canal). O GET da aparência já devolve o estilo
     resolvido (ex.: "revelar"), então a tela precisa disto para marcar "Padrão do canal"."""
-    salva = cfg.get("aparencia") if isinstance(cfg.get("aparencia"), dict) else {}
+    salva = config.aparencia_salva(cfg)          # P12: a do canal (ou a geral, se o canal não tem a própria)
     leg = (salva.get("legenda") or {}) if isinstance(salva.get("legenda"), dict) else {}
     tit = (salva.get("titulo") or {}) if isinstance(salva.get("titulo"), dict) else {}
     leg_salva = leg.get("estilo") if salva else cfg.get("legenda_estilo", "")
@@ -291,14 +292,36 @@ def _segue_canal(cfg: dict) -> dict:
             "gancho": tit.get("estilo") not in getattr(config, "ESTILOS_GANCHO", [])}
 
 
-@app.get("/api/aparencia")
-def ler_aparencia():
+def _cfg_do_canal_aparencia(canal: str) -> tuple:
+    """P12: (cfg, canal) com o canal_atual trocado para ler/gravar o estilo daquele canal ("" = o padrão)."""
+    canal = _canal_valido(canal) if canal else ""
     cfg = config.carregar()
-    return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg))
+    if canal:
+        cfg["canal_atual"] = canal
+    return cfg, canal or cfg.get("canal_padrao") or "danilo"
+
+
+@app.get("/api/aparencia")
+def ler_aparencia(canal: str = ""):
+    cfg, canal = _cfg_do_canal_aparencia(canal)
+    proprio = isinstance((cfg.get("aparencia_canais") or {}).get(canal), dict)
+    return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg), canal=canal,
+                estilo_proprio=proprio)
+
+
+@app.delete("/api/aparencia")
+def apagar_aparencia_canal(canal: str = ""):
+    """P12: o canal volta a usar o estilo geral (o de antes de ter estilo próprio)."""
+    cfg, canal = _cfg_do_canal_aparencia(canal)
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        (cfg.get("aparencia_canais") or {}).pop(canal, None)
+        config.salvar(cfg)
+    return ler_aparencia(canal)
 
 
 @app.put("/api/aparencia")
-async def salvar_aparencia(request: Request):
+async def salvar_aparencia(request: Request, canal: str = ""):
     try:
         ap = await request.json()
     except ValueError:
@@ -309,14 +332,22 @@ async def salvar_aparencia(request: Request):
     # bloco nulo ou de tipo errado ({"identidade": null}) volta ao padrão em vez de derrubar o servidor
     ap = config._conforme_padrao(ap, config.APARENCIA)
     ap["identidade"].pop("avatar_url", None)
+    canal = _canal_valido(canal) if canal else ""
     cfg = config.carregar()                       # (já migra nome/@ antigos da aparência para Configurações)
-    cfg["aparencia"] = config.mesclar(config.APARENCIA, ap)
-    # campos antigos acompanham (usados na tela final e na descrição)
-    cfg["cor_destaque"] = cfg["aparencia"]["legenda"]["cor_destaque"]
-    cfg["marca_dagua"] = cfg["aparencia"]["marca_dagua"]["texto"]
+    nova = config.mesclar(config.APARENCIA, ap)
+    if canal:                                     # P12: estilo só deste canal (os outros ficam como estavam)
+        if not isinstance(cfg.get("aparencia_canais"), dict):
+            cfg["aparencia_canais"] = {}
+        cfg["aparencia_canais"][canal] = nova
+    else:
+        cfg["aparencia"] = nova
+    if not canal or canal == cfg.get("canal_padrao", "danilo"):
+        # campos antigos acompanham (usados na tela final e na descrição)
+        cfg["cor_destaque"] = nova["legenda"]["cor_destaque"]
+        cfg["marca_dagua"] = nova["marca_dagua"]["texto"]
     # nome e @ moram em Configurações › Canal. Um cliente antigo que ainda mande o nome aqui só preenche
     # Configurações se lá estiver vazio/provisório (nunca troca um nome real definido em Configurações)
-    ident = cfg["aparencia"]["identidade"]
+    ident = nova["identidade"]
     if not config.nome_provisorio(ident.get("nome")) and config.nome_provisorio(cfg.get("nome_canal")):
         cfg["nome_canal"] = str(ident["nome"]).strip()
     if not config.arroba_provisoria(ident.get("arroba")) and config.arroba_provisoria(cfg.get("arroba")):
@@ -324,7 +355,7 @@ async def salvar_aparencia(request: Request):
     ident["nome"], ident["arroba"] = "", ""
     config.salvar(cfg)
     (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)   # refaz com o nome/@ novos
-    return ler_aparencia()
+    return ler_aparencia(canal)
 
 
 @app.get("/api/aparencia/estilos")
@@ -393,7 +424,7 @@ async def enviar_avatar(arquivo: UploadFile = File(...)):
 
 
 @app.get("/api/aparencia/previa.png")
-def previa_aparencia(formato: str = "vertical"):
+def previa_aparencia(formato: str = "vertical", canal: str = ""):
     """Quadro de exemplo com o estilo aplicado (gerado pelo próprio motor de legendas)."""
     from . import legendas
     W, H = (1080, 1920) if formato == "vertical" else (1920, 1080)
@@ -402,7 +433,7 @@ def previa_aparencia(formato: str = "vertical"):
         shutil.rmtree(trab, ignore_errors=True)
     trab.mkdir(parents=True)
     shutil.copytree(config.FONTES, trab / "fontes")
-    cfg = config.carregar()
+    cfg, _ = _cfg_do_canal_aparencia(canal)
     ap = config.aparencia(cfg)
     palavras = [(0.0, 0.4, "ELA", 0), (0.4, 0.8, "JUROU", 0), (0.8, 1.6, "QUE", 0)]
     legendas.gerar_ass(palavras, 2.0, "Ela jurou que eu era o ex dela", ap, "rosto", {}, str(trab / "l.ass"), W, H)

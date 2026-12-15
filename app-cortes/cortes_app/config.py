@@ -240,11 +240,23 @@ def _conforme_padrao(valor, padrao, chave: str = ""):
     return valor                                         # padrão None (ex.: avatar_url): fica como veio
 
 
+def aparencia_salva(cfg: dict, canal: str | None = None) -> dict:
+    """P12 (1.4.1): estilo dos vídeos POR CANAL. O canal que ainda não salvou o próprio estilo usa o estilo geral
+    (`aparencia`), que é o de antes da 1.4.1: assim, na migração, todo canal continua com o estilo atual."""
+    canal = canal or cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+    por_canal = cfg.get("aparencia_canais") if isinstance(cfg.get("aparencia_canais"), dict) else {}
+    propria = por_canal.get(canal)
+    if isinstance(propria, dict) and propria:
+        return propria
+    geral = cfg.get("aparencia")
+    return geral if isinstance(geral, dict) else {}
+
+
 def aparencia(cfg: dict) -> dict:
-    salva = cfg.get("aparencia")
+    salva = aparencia_salva(cfg)
     ap = _conforme_padrao(salva if isinstance(salva, dict) else {}, APARENCIA)   # cópia ajustada aos tipos do padrão
     # campos antigos da configuração continuam valendo enquanto a aparência não for salva
-    if not cfg.get("aparencia"):
+    if not salva:
         ap["legenda"]["cor_destaque"] = cfg.get("cor_destaque", ap["legenda"]["cor_destaque"])
         ap["marca_dagua"]["texto"] = cfg.get("marca_dagua", "")
         ap["memes"].update({"emojis": _booleano(cfg.get("emojis"), False),

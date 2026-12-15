@@ -80,6 +80,10 @@ LEX = {
                        r"\bgolpe\b", r"\bb[êe]bad", r"\bvomit", r"\bele falou\b|\bela falou\b", r"\bme pediu\b",
                        r"\bprimeira vez\b", r"\bnunca\b", r"olha onde eu vim parar", r"\bvim parar\b")),
     "humor": (2.5, L(r"\bk{3,}", r"\b(ha){2,}", r"\brs{2,}\b", r"\bkkk")),
+    # P4 (1.4.1): finanças pessoais (pilar "meta financeira"/investimentos); vale para qualquer canal
+    "financas": (1.6, L(r"\binvest(i|imos|ir|indo|imento|imentos|e)\b", r"\bcdb\b", r"\btesouro( direto| selic)?\b",
+                        r"\bcaixinha\b", r"\brend(eu|endo|imento|e)\b", r"\breserva( de emerg[êe]ncia)?\b",
+                        r"\bguardei\b", r"\bpoupan[çc]a\b", r"\bjuntei\b", r"\baplic(ei|ar|a[çc][ãa]o)\b")),
 }
 # léxico de tema: só pesa com o tema ativo no canal
 TEMAS = {
@@ -90,6 +94,8 @@ TEMAS = {
         "distancia": (1.0, L(r"quil[ôo]metros?", r"\bkm\b", r"\bkm\s*\d", r"\brodamos\b|\brodei\b|\brodando\b")),
         "corrida": (1.4, L(r"\bveio uma (viagem|corrida)", r"\bpeguei (uma|outra) (viagem|corrida)", r"\btocou uma\b",
                            r"n[ãa]o toca nada")),
+        # P4 (1.4.1): o estágio do Danilo na Mercedes (só pesa no tema motorista)
+        "estagio": (1.2, L(r"\bmercedes\b", r"\best[áa]gio\b", r"\bestagi[áa]ri[oa]\b")),
     },
 }
 RUIM = {   # penalidades (peso negativo)
@@ -545,6 +551,9 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float, tab: dict |
         pontos -= 25.0 * max(0.0, fraca - 0.35)
     if PERGUNTA_RESULTADO.search(texto):
         pontos += 6.0                      # regra 0: a pergunta do resultado antes da revelação prende quem assiste
+    from . import marcas                   # H4 (1.4.1): HiLight da GoPro / "marca essa" falado = bônus pequeno
+    bonus_marca, rotulo_marca = marcas.bonus(v, a, b)
+    pontos += bonus_marca
     frac = None
     if v.get("rostos"):
         from . import rostos
@@ -554,14 +563,15 @@ def _avaliar(v: dict, fs: list, db, nivel: float, ritmo_base: float, tab: dict |
     conf = float(np.mean([f["conf"] for f in uteis]))
     if conf < 0.7:                                     # conversa longe do microfone: gancho e legenda saem errados
         pontos *= 0.5
-    etiquetas = []
+    etiquetas = [rotulo_marca] if rotulo_marca else []
     if risada >= 0.4:
         etiquetas.append("Risadas · pico de áudio")
     elif reac:
         etiquetas.append("Reação · som alto")
     for k, nome in (("dinheiro", "Dinheiro · valores"), ("surpresa", "Reação de surpresa"), ("desabafo", "Desabafo"),
                     ("publico", "Pergunta ao público"), ("resultado", "Desfecho com resultado"), ("historia", "História"),
-                    ("corrida", "História de corrida")):
+                    ("corrida", "História de corrida"), ("financas", "Finanças · investimento"),
+                    ("estagio", "Estágio")):
         if lex.get(k, 0) >= (2 if k in ("dinheiro", "resultado") else 1):
             etiquetas.append(nome)
     if frac is not None and frac < 0.3:

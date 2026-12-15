@@ -126,9 +126,14 @@ def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "
         grupo = "renderizando" if etapa == "renderizando" else "analise"
         mesmo = antes.get("grupo") == grupo and antes.get("pid") in (os.getpid(), pid)
         inicio = antes.get("inicio") if mesmo and antes.get("inicio") else time.time()
+        if antes.get("etapa") != etapa:          # G7: tempo de cada etapa neste PC (previsão aprendida)
+            from . import previsao
+            previsao.registrar_troca(lote, antes, etapa)
+        desde = antes.get("desde") if antes.get("etapa") == etapa and antes.get("desde") else time.time()
         gravar(lote, "status.json", {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
                                      "erro": erro, "atualizado": time.time(), "pid": pid or os.getpid(),
-                                     "pid_criado": _criado(pid or os.getpid()), "grupo": grupo, "inicio": inicio})
+                                     "pid_criado": _criado(pid or os.getpid()), "grupo": grupo, "inicio": inicio,
+                                     "desde": desde})
     except OSError:
         pass   # status é só informativo: nunca derruba o trabalho
 
@@ -160,6 +165,9 @@ def status_real(lote: str) -> dict:
     p, ini = float(st.get("progresso") or 0), st.get("inicio")
     if st.get("etapa") in ETAPAS_ATIVAS and ini and 0.05 < p < 1:
         st["eta_s"] = int((time.time() - float(ini)) * (1 - p) / p)
+    if st.get("etapa") in ETAPAS_ATIVAS and st.get("etapa") != "na_fila":   # G7: aprendido com as últimas execuções
+        from . import previsao
+        st["eta_s"] = previsao.eta(lote, st, st["eta_s"])
     return st
 
 
@@ -185,6 +193,8 @@ def cfg_do_lote(dados: dict) -> dict:
         cfg["acesso_claude"] = "offline"
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
+    from .pedido import limpar_pedido      # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
+    cfg["pedido"] = limpar_pedido(op.get("pedido"))
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
     # cenas encenadas (novelinhas com conhecidos): nome dito não é bipado; dado pessoal (endereço etc.) continua
     cfg["cenas_encenadas"] = bool(op.get("cenas_encenadas"))
@@ -566,7 +576,14 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         raise RuntimeError("Nenhum vídeo encontrado nos links/arquivos do lote.")
     caminhos = _copiar_de_cartao(lote, caminhos, entrada, dados)
     status(lote, "baixando", 0.08, "Organizando arquivos (GoPro)…")
+    antes_juntar = list(caminhos)
     caminhos = gopro.juntar_capitulos(caminhos, entrada, log=lambda m: log(lote, m))
+    try:                                       # H4: marcas HiLight da GoPro (lidas dos capítulos originais)
+        from . import marcas
+        hilights = marcas.mapear(antes_juntar, caminhos)
+    except Exception as e:  # noqa: BLE001
+        log(lote, f"Marcas HiLight: não deu para ler ({e})")
+        hilights = {}
 
     videos = []
     dados["whisper_modelo"] = cfg.get("whisper_modelo", "large-v3-turbo")
@@ -589,7 +606,8 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
             pres = []
         v = {"id": f"V{i + 1}", "nome": Path(c).name, "caminho": c, "duracao": inf.duracao,
              "vertical": inf.vertical, "transcricao": tr, "reacoes": reac, "rostos": pres,
-             "gravado_em": hora_gravacao(c), "transcricao_chave": tr.get("_chave")}
+             "gravado_em": hora_gravacao(c), "transcricao_chave": tr.get("_chave"),
+             "hilights": hilights.get(c) or []}
         # sinais da seleção (risada/grito, tom por frase relativo ao próprio arquivo): extras, nunca travam o lote
         try:
             from . import heuristica
@@ -598,7 +616,8 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
             log(lote, f"Sinais de áudio indisponíveis em {Path(c).name}: {e}")
         videos.append(v)
     dados["videos"] = [{k: v[k] for k in ("id", "nome", "caminho", "duracao", "vertical", "gravado_em",
-                                          "transcricao_chave") if v.get(k) is not None or k != "transcricao_chave"}
+                                          "transcricao_chave", "hilights")
+                        if v.get(k) is not None or k not in ("transcricao_chave", "hilights")}
                        for v in videos]
     gravar_lote(lote, dados)
     return videos
@@ -913,6 +932,9 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     plano = {"modo": "cortes", "versao": PLANO_VERSAO, "cortes": cortes, "sugestoes": extras}
     if horas:
         plano["horas_camera"] = horas
+    if cfg.get("pedido"):                  # 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude
+        plano["pedido"] = cfg["pedido"]
+        plano["aviso_pedido"] = cfg.get("_aviso_pedido") or None
     gravar(lote, "plano.json", plano)
     for n, c in enumerate(cortes):
         status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
@@ -986,7 +1008,9 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
     saida = pasta(lote) / "previas" / f"{item['id']}_{int(time.time() * 1000)}.mp4"
     trabalho = pasta(lote) / "trabalho" / f"previa_{item['id']}"
     try:
-        rend.renderizar_corte(alvo, videos, trs, cfg, trabalho, saida, previa=True)
+        from . import musica_yt      # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
+        cfg_m = musica_yt.cfg_do_corte(cfg, item, ler(lote, "plano.json"))
+        rend.renderizar_corte(alvo, videos, trs, cfg_m, trabalho, saida, previa=True)
         return saida
     except Exception as e:   # prévia é só conveniência; tenta a versão simples
         log(lote, f"Prévia {item['id']} falhou ({e}); usando prévia simples")
@@ -1018,7 +1042,10 @@ def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             "qualidade": op.get("qualidade", "1080p")}
     _completar(item, {v["id"]: v["caminho"] for v in videos}, {v["id"]: v["transcricao"] for v in videos}, cfg)
     item["alerta_longo"] = False
-    gravar(lote, "plano.json", {"modo": "edicao", "edicao": item})
+    plano_ed = {"modo": "edicao", "edicao": item}
+    if cfg.get("pedido"):                  # 1.4.1: pedido da dona para este lote e o "Não deu para…" do Claude
+        plano_ed.update(pedido=cfg["pedido"], aviso_pedido=cfg.get("_aviso_pedido") or None)
+    gravar(lote, "plano.json", plano_ed)
     status(lote, "previas", 0.95, "Gerando prévia do começo do vídeo…")
     _previa_e_marcar(lote, "E1", cfg)
     status(lote, "revisao", 1.0, f"Roteiro com {len(cenas)} cenas (~{item['duracao_estimada'] / 60:.1f} min "
@@ -1251,7 +1278,9 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
                    f"Vídeo {i + 1} de {len(itens)}: {msg}")
         try:
-            dur = rend.renderizar_corte(c, videos, trs, cfg, pasta(lote) / "trabalho" / c["id"], saida, prog)
+            from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
+            dur = rend.renderizar_corte(c, videos, trs, musica_yt.cfg_do_corte(cfg, c, plano),
+                                        pasta(lote) / "trabalho" / c["id"], saida, prog)
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             falhas.append((c["id"], motivo))

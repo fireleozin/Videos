@@ -22,10 +22,11 @@ import numpy as np
 from . import config, midia
 
 SR = 11025
-N_FFT = 512
-HOP = 128                     # 11,6 ms por quadro
+N_FFT = 1024
+HOP = 128
+N_BANDAS = 48                 # faixas em escala mel: o bumbo (grave) pesa tanto quanto o chimbal (agudo)                     # 11,6 ms por quadro
 QUADRO = HOP / SR
-ATRASO = 0.012                # o pico do fluxo vem ~12 ms antes do ataque (janela de Hann); medido no click track
+ATRASO = 0.030                # o pico do fluxo vem ~30 ms antes do ataque (janela de Hann); medido no click track
 BPM_MIN, BPM_MAX = 50.0, 210.0
 BPM_PREFERIDO = 120.0
 MAX_ANALISE = 12 * 60.0       # analisa no máximo 12 min da faixa
@@ -34,6 +35,18 @@ VERSAO_CACHE = 1
 
 
 # ---------------------------------------------------------------- decodificar e envelope
+def _bandas() -> tuple:
+    """Início (bin da FFT) e largura de cada faixa mel entre 30 Hz e 5 kHz (faixas de pelo menos 1 bin)."""
+    freqs = np.fft.rfftfreq(N_FFT, 1.0 / SR)
+    mel = lambda f: 2595.0 * np.log10(1.0 + f / 700.0)   # noqa: E731
+    bordas = 700.0 * (10 ** (np.linspace(mel(30.0), mel(5000.0), N_BANDAS + 1) / 2595.0) - 1.0)
+    ini = sorted(set(int(np.searchsorted(freqs, f)) for f in bordas[:-1]))
+    fim = int(np.searchsorted(freqs, bordas[-1]))
+    ini = [i for i in ini if i < fim]
+    larg = np.diff(ini + [fim]).astype(np.float32)
+    return np.array(ini), larg[None, :]
+
+
 def _decodificar(arquivo: str, limite: float = MAX_ANALISE) -> np.ndarray:
     r = midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-t", f"{limite:.0f}", "-i", str(arquivo), "-vn",
                      "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"], timeout=240)
@@ -48,6 +61,7 @@ def envelope(x: np.ndarray) -> np.ndarray:
     x = np.concatenate([np.zeros(N_FFT // 2, np.float32), x, np.zeros(N_FFT // 2, np.float32)])
     n = 1 + (len(x) - N_FFT) // HOP
     jan = np.hanning(N_FFT).astype(np.float32)
+    inicios, larguras = _bandas()
     saida = np.zeros(n, dtype=np.float32)
     anterior = None
     bloco = 4096
@@ -55,7 +69,7 @@ def envelope(x: np.ndarray) -> np.ndarray:
         i1 = min(n, i0 + bloco)
         idx = (np.arange(i0, i1) * HOP)[:, None] + np.arange(N_FFT)[None, :]
         mag = np.abs(np.fft.rfft(x[idx] * jan, axis=1)).astype(np.float32)
-        s = np.log1p(100.0 * mag)
+        s = np.log1p(100.0 * np.add.reduceat(mag, inicios, axis=1) / larguras)
         if anterior is None:
             dif = np.vstack([np.zeros((1, s.shape[1]), np.float32), np.diff(s, axis=0)])
         else:
@@ -83,7 +97,8 @@ def andamento(env: np.ndarray) -> tuple:
     """(bpm aproximado, confiança 0-1). Confiança baixa = música sem batida clara (ambiente, piano livre)."""
     if len(env) < int(8 / QUADRO):
         return 0.0, 0.0
-    ac = _autocorr(env)
+    # suaviza (~±35 ms) antes: ataque estreito + período fora da grade de quadros derrubaria o pico certo
+    ac = _autocorr(np.convolve(env, np.hanning(7), mode="same"))
     l_min = int(np.floor(60.0 / BPM_MAX / QUADRO))
     l_max = min(int(np.ceil(60.0 / BPM_MIN / QUADRO)), len(ac) - 2)
     lags = np.arange(l_min, l_max + 1)
@@ -254,14 +269,15 @@ def na_batida(t: float, batidas: list, janela: float = JANELA) -> float:
     for j in (i - 1, i):
         if 0 <= j < len(arr) and (melhor is None or abs(arr[j] - t) < abs(melhor - t)):
             melhor = float(arr[j])
-    return melhor if melhor is not None and abs(melhor - t) <= janela else t
+    return melhor if melhor is not None and abs(melhor - t) <= janela + 1e-9 else t
 
 
 def encaixar_fim_cena(rel: list, offset: float, d: float, batidas: list, fps: int,
                       fim_fala: float | None = None, janela: float = JANELA) -> list:
     """Muda o fim do último pedaço da cena (tempo relativo ao trecho) para a troca de cena cair na batida.
-    rel: [(x, y)] mantidos; offset: onde a cena começa no vídeo final; d: duração do trecho no original (não passa
-    dele); fim_fala: fim da última palavra da cena (relativo): nunca corta fala (fica 0,08 s depois dela)."""
+    rel: [(x, y)] mantidos; offset: onde a cena começa no vídeo final; d: até onde o fim pode ir no original
+    (relativo; o render passa o fim do trecho ou, se for mais, 0,06 s antes da próxima palavra); fim_fala: fim da
+    última palavra da cena (relativo): nunca corta fala (fica 0,08 s depois dela)."""
     if not rel or not batidas:
         return rel
     fim = offset + sum(y - x for x, y in rel)

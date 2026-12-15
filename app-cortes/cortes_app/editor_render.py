@@ -1,0 +1,744 @@
+"""Editor do corte (1.6.0): camadas de efeito não destrutivas, desfoque à mão e de placas, vistas da GoPro.
+
+O que a pessoa faz no editor fica no plano, dentro do corte, e o vídeo original nunca é mexido:
+- `Corte.edicoes`: [{id, tipo, video, inicio, fim, ...}] com tempos do VÍDEO DE ORIGEM (como os `trechos`). O render
+  converte para o tempo do vídeo final pelo corte das pausas, então o efeito acompanha a fala mesmo que o trecho
+  mude um pouco. Tipos: velocidade (0,5-2x), replay, congelar, zoom (de impacto), tremor, transicao (entre trechos)
+  e pronto (efeito pronto ou animação do app).
+- `Corte.desfoques`: [{id, video, x, y, w, h, inicio?, fim?, motivo}] retângulos (fração do quadro de origem)
+  borrados antes do enquadramento (a caixa fica presa à cena, não à tela). `Corte.placas_auto` (P14, desligado por
+  padrão; padrão do app em `cfg["desfocar_placas"]`) borra também as placas achadas, menos as `placas_ignoradas`.
+- `lote.json` `vistas_gopro` (vai para `cfg["vistas_gopro"]`): {estrada|interior: {video, caminho, tempo, x, y, w,
+  h}}. Plano sem rosto da GoPro usa o recorte da vista parecida no lugar do "vídeo inteiro com fundo desfocado".
+
+O renderizar.py chama este módulo em poucos ganchos; corte sem nada disso sai exatamente como antes.
+Ordem no vídeo: desfoques (na origem) → enquadramento → congelar/zoom/tremor/transição/efeito pronto (antes da
+legenda, que fica por cima e parada) → legenda → [depois do vídeo montado] sons prontos e velocidade/replay (a
+legenda já queimada acompanha a fala acelerada ou repetida).
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+from . import config, efeitos, midia, pausas
+
+TIPOS = ("velocidade", "replay", "congelar", "zoom", "tremor", "transicao", "pronto")
+TIPOS_TEMPO = ("velocidade", "replay")          # mudam a duração: feitos depois do vídeo montado
+ESTILOS_TRANSICAO = ("flash", "preto", "zoom", "desfoque", "glitch")
+INTENSIDADES = ("leve", "media", "forte")
+ZOOM_AMP = {"leve": 0.12, "media": 0.22, "forte": 0.35}
+TREMOR_PX = {"leve": 7, "media": 14, "forte": 24}        # amplitude em px num vídeo de 1080 de largura
+DUR_PADRAO = {"velocidade": 3.0, "replay": 2.0, "congelar": 1.0, "zoom": 0.8, "tremor": 0.6, "pronto": 1.5}
+DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 3.0), "zoom": (0.3, 4.0),
+             "tremor": (0.2, 3.0), "pronto": (0.3, 8.0)}
+MAX_EDICOES = 40
+MAX_DESFOQUES = 12
+VISTAS = ("estrada", "interior")
+LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
+SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
+
+
+def _f(v, padrao=None):
+    try:
+        x = float(v)
+        return x if math.isfinite(x) else padrao
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _aviso(msg: str) -> None:
+    try:
+        from .renderizar import _aviso as av   # noqa: PLC0415
+        av(msg)
+    except Exception:  # noqa: BLE001
+        print(msg, flush=True)
+
+
+# ------------------------------------------------------------------ validação
+def normalizar_edicoes(lista) -> list:
+    """Edições válidas (ligadas), com os números dentro das faixas. Item estragado é ignorado (nunca derruba)."""
+    out = []
+    for e in (lista if isinstance(lista, list) else [])[:MAX_EDICOES]:
+        if not isinstance(e, dict) or e.get("tipo") not in TIPOS or e.get("ligado") is False:
+            continue
+        ini = _f(e.get("inicio"))
+        if ini is None or ini < 0 or not isinstance(e.get("video"), str):
+            continue
+        tipo = e["tipo"]
+        x = {"id": str(e.get("id") or f"e{len(out) + 1}"), "tipo": tipo, "video": e["video"], "inicio": ini}
+        if tipo == "transicao":
+            k = e.get("trecho")
+            if not isinstance(k, int) or isinstance(k, bool) or k < 1:
+                continue
+            x["trecho"] = k
+            x["estilo"] = e.get("estilo") if e.get("estilo") in ESTILOS_TRANSICAO else "flash"
+            x["fim"] = ini
+            out.append(x)
+            continue
+        lo, hi = DUR_FAIXA[tipo]
+        fim = _f(e.get("fim"), ini + DUR_PADRAO[tipo])
+        dur = min(max(fim - ini, lo), hi)
+        x["fim"] = round(ini + dur, 3)
+        if tipo == "velocidade":
+            x["velocidade"] = min(max(_f(e.get("velocidade"), 0.5), 0.5), 2.0)
+            if abs(x["velocidade"] - 1.0) < 0.02:
+                continue
+        elif tipo == "replay":
+            x["velocidade"] = min(max(_f(e.get("velocidade"), 0.7), 0.5), 1.0)
+        elif tipo in ("zoom", "tremor"):
+            x["intensidade"] = e.get("intensidade") if e.get("intensidade") in INTENSIDADES else "media"
+        elif tipo == "pronto":
+            if not e.get("efeito"):
+                continue
+            x["efeito"] = str(e["efeito"])
+            x["nome"] = str(e.get("nome") or e["efeito"])
+            x["origem"] = "animacao" if e.get("origem") == "animacao" else "pronto"
+        out.append(x)
+    return out
+
+
+def normalizar_desfoques(lista) -> list:
+    out = []
+    for d in (lista if isinstance(lista, list) else [])[:MAX_DESFOQUES]:
+        if not isinstance(d, dict) or d.get("ligado") is False:
+            continue
+        x, y, w, h = (_f(d.get(k)) for k in ("x", "y", "w", "h"))
+        if None in (x, y, w, h) or w <= 0.004 or h <= 0.004:
+            continue
+        x, y = min(max(x, 0.0), 1.0), min(max(y, 0.0), 1.0)
+        w, h = min(w, 1.0 - x), min(h, 1.0 - y)
+        if w <= 0.004 or h <= 0.004:
+            continue
+        ini, fim = _f(d.get("inicio")), _f(d.get("fim"))
+        out.append({"id": str(d.get("id") or f"d{len(out) + 1}"), "video": d.get("video") if isinstance(d.get("video"), str) else None,
+                    "x": x, "y": y, "w": w, "h": h, "inicio": ini, "fim": fim if (fim is None or ini is None or fim > ini) else None,
+                    "motivo": str(d.get("motivo") or "outro")})
+    return out
+
+
+# ------------------------------------------------------------------ tempo de origem -> tempo do vídeo final
+def tempo_final(info_trechos: list, video: str, s: float):
+    """Tempo do vídeo montado (antes da velocidade/replay) de um instante `s` do vídeo de origem. Instante numa pausa
+    tirada vai para o começo do pedaço seguinte. Fora do corte: None."""
+    for x in info_trechos:
+        if x.get("video") != video or x.get("cold"):
+            continue
+        a = float(x["orig_a"])
+        ints = [(p + a, q + a) for p, q in x.get("ints") or []]
+        if not ints or not (ints[0][0] - 0.06 <= s <= ints[-1][1] + 0.06):
+            continue
+        r = pausas.mapear(min(max(s, ints[0][0]), ints[-1][1] - 1e-3), ints)
+        if r is None:
+            acc = 0.0
+            for p, q in ints:
+                if s < p:
+                    r = acc
+                    break
+                acc += q - p
+            else:
+                r = acc - 1e-3
+        return float(x["offset"]) + r
+    return None
+
+
+def _janela(info_trechos: list, e: dict, total: float):
+    """(t0, t1) no vídeo montado de uma edição com início e fim, ou None se caiu fora do corte."""
+    t0 = tempo_final(info_trechos, e["video"], float(e["inicio"]))
+    if t0 is None:
+        return None
+    t1 = tempo_final(info_trechos, e["video"], float(e["fim"]))
+    dur = float(e["fim"]) - float(e["inicio"])
+    if t1 is None or t1 <= t0 + 0.05 or t1 - t0 > dur + 0.6:
+        t1 = t0 + dur              # atravessou uma emenda/pausa: mantém a duração pedida
+    t0, t1 = max(0.0, t0), min(total, t1)
+    return (round(t0, 3), round(t1, 3)) if t1 - t0 >= 0.05 else None
+
+
+def _inicio_do_trecho(info_trechos: list, k: int):
+    for x in info_trechos:
+        if x.get("oi") == k and not x.get("cont") and not x.get("cold"):
+            return float(x["offset"])
+    return None
+
+
+def transicao_do_usuario(corte: dict, trecho: dict) -> bool:
+    """A pessoa escolheu a transição deste trecho (a automática, chicote/J-cut, não entra junto)."""
+    k = trecho.get("_oi")
+    if not isinstance(k, int) or trecho.get("_cont") or trecho.get("_cold"):
+        return False
+    return any(e["tipo"] == "transicao" and e.get("trecho") == k for e in normalizar_edicoes(corte.get("edicoes")))
+
+
+# ------------------------------------------------------------------ efeitos prontos e animações (outros módulos)
+def _lista_json_prontos() -> list:
+    try:
+        d = json.loads((config.BASE / "efeitos_prontos" / "lista.json").read_text(encoding="utf-8"))
+        return [x for x in d.get("itens", []) if isinstance(x, dict) and x.get("id")]
+    except (OSError, ValueError, AttributeError):
+        return []
+
+
+def _pastas_prontos() -> list:
+    return [config.DADOS / "efeitos_prontos", config.DADOS / "efeitos", config.BASE / "efeitos_prontos" / "baixados"]
+
+
+def _local_pronto(ident: str):
+    """Caminho do arquivo baixado de um efeito pronto: pergunta ao módulo efeitos_prontos (de outra entrega) e,
+    sem ele, procura nas pastas de download conhecidas (<id>.<ext>)."""
+    try:
+        from . import efeitos_prontos as ep   # noqa: PLC0415
+        for nome in ("caminho_local", "arquivo_local", "caminho"):
+            fn = getattr(ep, nome, None)
+            if callable(fn):
+                try:
+                    c = fn(ident)
+                except Exception:  # noqa: BLE001
+                    c = None
+                if c and Path(str(c)).is_file():
+                    return str(c)
+    except ImportError:
+        pass
+    for pasta in _pastas_prontos():
+        if pasta.is_dir():
+            for arq in pasta.glob(f"{ident}.*"):
+                if arq.suffix.lower() in (".mp4", ".mov", ".webm", ".mp3", ".wav", ".ogg", ".png", ".m4a"):
+                    return str(arq)
+    return None
+
+
+def listar_prontos() -> list:
+    """[{id, nome, tipo: som|overlay|transicao|elemento|animacao, modo, duracao, baixado, origem}] para o editor."""
+    itens, vistos = [], set()
+    try:
+        from . import efeitos_prontos as ep   # noqa: PLC0415
+        fn = getattr(ep, "listar", None)
+        base = fn() if callable(fn) else None
+    except Exception:  # noqa: BLE001  (módulo ausente ou com problema: usa a lista do repositório)
+        base = None
+    if not isinstance(base, list):
+        base = _lista_json_prontos()
+    for x in base:
+        if not isinstance(x, dict) or not x.get("id") or x["id"] in vistos:
+            continue
+        if x.get("status") in ("recusado", "rejeitado"):
+            continue
+        vistos.add(x["id"])
+        local = x.get("caminho") if x.get("caminho") and Path(str(x["caminho"])).is_file() else _local_pronto(x["id"])
+        aplicar = x.get("aplicar") if isinstance(x.get("aplicar"), dict) else {}
+        itens.append({"id": x["id"], "nome": x.get("nome") or x["id"], "tipo": x.get("tipo") or "overlay",
+                      "modo": x.get("modo") or aplicar.get("modo") or ("som" if x.get("tipo") == "som" else "screen"),
+                      "duracao": _f(x.get("duracao_s") or x.get("duracao"), None), "baixado": bool(local),
+                      "etiquetas": list(x.get("etiquetas") or [])[:6], "origem": "pronto"})
+    try:
+        from . import animacoes   # noqa: PLC0415
+        fn = getattr(animacoes, "listar", None)
+        for a in (fn() if callable(fn) else []) or []:
+            if isinstance(a, dict) and a.get("id"):
+                itens.append({"id": a["id"], "nome": a.get("nome") or a["id"], "tipo": "animacao", "modo": "alfa",
+                              "duracao": _f(a.get("duracao"), 1.5), "baixado": True, "etiquetas": [],
+                              "origem": "animacao"})
+    except Exception:  # noqa: BLE001
+        pass
+    return itens
+
+
+def _info_pronto(e: dict, pasta: Path, ow: int, oh: int, dur: float):
+    """{caminho, tipo: som|video|imagem|alfa, modo} do efeito escolhido, conferido no ffprobe; None se não der."""
+    if e.get("origem") == "animacao":
+        try:
+            from . import animacoes   # noqa: PLC0415
+            fn = getattr(animacoes, "gerar", None) or getattr(animacoes, "renderizar", None)
+            if not callable(fn):
+                return None
+            destino = pasta / f"anim_{e['id']}.mov"
+            try:
+                c = fn(e["efeito"], destino, largura=ow, altura=oh, duracao=dur)
+            except TypeError:
+                c = fn(e["efeito"], destino)
+            c = str(c or destino)
+            return {"caminho": c, "tipo": "alfa", "modo": "alfa"} if Path(c).is_file() else None
+        except Exception as ex:  # noqa: BLE001
+            _aviso(f"Animação {e.get('nome')} ignorada: {ex}")
+            return None
+    caminho = _local_pronto(e["efeito"])
+    if not caminho:
+        _aviso(f"Efeito pronto \"{e.get('nome')}\" ignorado: o arquivo não está baixado neste PC.")
+        return None
+    meta = next((x for x in _lista_json_prontos() if x.get("id") == e["efeito"]), {})
+    modo = ((meta.get("aplicar") or {}).get("modo") if isinstance(meta.get("aplicar"), dict) else None) or "screen"
+    ext = Path(caminho).suffix.lower()
+    if ext in (".mp3", ".wav", ".ogg", ".m4a") or meta.get("tipo") == "som":
+        return {"caminho": caminho, "tipo": "som", "modo": "som"}
+    if ext == ".png":
+        return {"caminho": caminho, "tipo": "imagem", "modo": "alfa"}
+    try:
+        inf = midia.info(caminho)
+        if inf.duracao <= 0.05:
+            raise ValueError("sem duração")
+    except Exception as ex:  # noqa: BLE001
+        _aviso(f"Efeito pronto \"{e.get('nome')}\" ignorado: o FFmpeg não abriu o arquivo ({ex}).")
+        return None
+    return {"caminho": caminho, "tipo": "video", "modo": modo}
+
+
+# ------------------------------------------------------------------ desfoques e vistas (por trecho)
+def placas_ligadas(corte: dict, cfg: dict) -> bool:
+    v = corte.get("placas_auto")
+    return bool(v) if isinstance(v, bool) else bool(cfg.get("desfocar_placas", False))
+
+
+def _ignorada(p: dict, ignoradas) -> bool:
+    from .placas import _iou   # noqa: PLC0415
+    for g in ignoradas if isinstance(ignoradas, list) else []:
+        try:
+            if g.get("video") not in (None, p.get("video")):
+                continue
+            a = (p["x"], p["y"], p["w"], p["h"])
+            b = (float(g["x"]), float(g["y"]), float(g["w"]), float(g["h"]))
+            if _iou(a, b) >= 0.3 and (g.get("t") is None or (p["inicio"] - 2 <= float(g["t"]) <= p["fim"] + 2)):
+                return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    return False
+
+
+def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float) -> list:
+    """Retângulos a borrar no trecho [a, b] do vídeo `vid`: [{x, y, w, h, t0, t1}] (fração do quadro; tempos
+    relativos ao começo do trecho, None = o trecho todo)."""
+    out = []
+    for d in normalizar_desfoques(corte.get("desfoques")):
+        if d["video"] not in (None, vid):
+            continue
+        ini, fim = d["inicio"], d["fim"]
+        if ini is not None and fim is not None and (fim <= a or ini >= b):
+            continue
+        t0 = max(ini - a, 0.0) if ini is not None and ini > a else None
+        t1 = min(fim - a, b - a) if fim is not None and fim < b else None
+        if t0 is not None and t1 is None:
+            t1 = b - a
+        if t1 is not None and t0 is None:
+            t0 = 0.0
+        out.append({"x": d["x"], "y": d["y"], "w": d["w"], "h": d["h"], "t0": t0, "t1": t1})
+    if placas_ligadas(corte, cfg):
+        try:
+            from . import placas   # noqa: PLC0415
+            for p in placas.placas_do_trecho(src, a, b, inf=inf):
+                p = dict(p, video=vid)
+                if _ignorada(p, corte.get("placas_ignoradas")):
+                    continue
+                out.append({"x": p["x"], "y": p["y"], "w": p["w"], "h": p["h"],
+                            "t0": max(p["inicio"] - a, 0.0), "t1": min(p["fim"] - a, b - a)})
+        except Exception as ex:  # noqa: BLE001  (detector é extra: sem ele, o vídeo sai sem o desfoque automático)
+            _aviso(f"Placas: detecção ignorada ({ex})")
+    return out
+
+
+def filtro_borrar(t: dict, i) -> str:
+    """Trecho de filtro (começa com vírgula) que borra as áreas do trecho, inserido logo depois do setpts da fonte
+    no _grafo. Vazio quando não há área."""
+    areas = t.get("borrar") or []
+    if not areas:
+        return ""
+    inf = t["inf"]
+    W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
+    partes = []
+    for k, ar in enumerate(areas[:MAX_DESFOQUES + 8]):
+        w = max(int(ar["w"] * W) // 2 * 2, 8)
+        h = max(int(ar["h"] * H) // 2 * 2, 8)
+        w, h = min(w, W), min(h, H)
+        x = min(max(int(ar["x"] * W) // 2 * 2, 0), W - w)
+        y = min(max(int(ar["y"] * H) // 2 * 2, 0), H - h)
+        en = ""
+        if ar.get("t0") is not None:
+            en = f":enable='between(t,{float(ar['t0']):.3f},{float(ar['t1']):.3f})'"
+        r = f"bz{i}_{k}"
+        # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
+        pw, ph = max(w // 12, 2), max(h // 12, 2)
+        partes.append(f",split=2[{r}a][{r}b];[{r}b]crop={w}:{h}:{x}:{y},scale={pw}:{ph}:flags=area,"
+                      f"gblur=sigma=1.2,scale={w}:{h}:flags=bilinear[{r}c];[{r}a][{r}c]overlay={x}:{y}{en}")
+    return "".join(partes)
+
+
+_ASSINATURAS: dict = {}
+
+
+def _assinatura(caminho: str, t: float):
+    """Miniatura 64x36 em cinza, normalizada (média 0, desvio 1): compara a "cara" de dois quadros."""
+    chave = (caminho, round(float(t), 1))
+    if chave in _ASSINATURAS:
+        return _ASSINATURAS[chave]
+    sig = None
+    try:
+        r = subprocess.run([midia.FFMPEG, "-v", "error", "-ss", f"{max(float(t), 0):.2f}", "-i", caminho,
+                            "-frames:v", "1", "-vf", "scale=64:36,format=gray", "-f", "rawvideo", "-"],
+                           capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if len(r.stdout) >= 64 * 36:
+            a = np.frombuffer(r.stdout[:64 * 36], np.uint8).astype(np.float32).reshape(36, 64)
+            # um pouco de desfoque: o que importa é o desenho da cena (painel, janela, estrada), não o detalhe
+            a = (a[:-1, :-1] + a[1:, :-1] + a[:-1, 1:] + a[1:, 1:]) / 4
+            d = float(a.std())
+            sig = (a - a.mean()) / d if d > 1.0 else None
+    except (OSError, subprocess.SubprocessError):
+        sig = None
+    if len(_ASSINATURAS) > 200:
+        _ASSINATURAS.clear()
+    _ASSINATURAS[chave] = sig
+    return sig
+
+
+def parecido(a, b) -> float:
+    if a is None or b is None or a.shape != b.shape:
+        return -1.0
+    return float(np.mean(a * b))
+
+
+def vistas_validas(cfg: dict) -> dict:
+    vs = cfg.get("vistas_gopro") if isinstance(cfg.get("vistas_gopro"), dict) else {}
+    out = {}
+    for nome in VISTAS:
+        v = vs.get(nome)
+        if not isinstance(v, dict) or not v.get("caminho"):
+            continue
+        x, y, w, h, t = (_f(v.get(k)) for k in ("x", "y", "w", "h", "tempo"))
+        if None in (x, y, w, h, t) or w <= 0.02 or h <= 0.05:
+            continue
+        out[nome] = {"caminho": str(v["caminho"]), "tempo": t, "x": x, "y": y, "w": w, "h": h}
+    return out
+
+
+def vista_para(cfg: dict, src: str, inf, a: float, b: float):
+    """Recorte da vista (estrada/interior) que mais se parece com o meio do trecho, ou None."""
+    vs = vistas_validas(cfg)
+    if not vs:
+        return None
+    meu = _assinatura(src, (a + b) / 2)
+    melhor, nota = None, -1.0
+    for nome, v in vs.items():
+        p = parecido(meu, _assinatura(v["caminho"], v["tempo"]))
+        if p > nota:
+            melhor, nota = nome, p
+    if melhor is None or nota < LIMIAR_VISTA:
+        return None
+    v = vs[melhor]
+    return {"nome": melhor, "x": v["x"], "y": v["y"], "w": v["w"], "h": v["h"], "nota": round(nota, 3)}
+
+
+def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float, modo_pedido: str,
+                  formato: str) -> dict:
+    """Campos a mais do trecho no info_trechos do render: "borrar" (áreas) e "vista" (recorte da GoPro)."""
+    out = {}
+    try:
+        areas = areas_borrar(corte, cfg, vid, src, inf, a, b)
+        if areas:
+            out["borrar"] = areas
+    except Exception as ex:  # noqa: BLE001
+        _aviso(f"Desfoque à mão ignorado neste trecho: {ex}")
+    if formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
+        try:
+            v = vista_para(cfg, src, inf, a, b)
+            if v:
+                out["vista"] = v
+        except Exception as ex:  # noqa: BLE001
+            _aviso(f"Vista da GoPro ignorada: {ex}")
+    return out
+
+
+def filtro_vista(i, vista: dict, inf, ow: int, oh: int) -> str:
+    """[s{i}] -> recorte 9:16 da vista, ampliado para ow x oh ([lay{i}])."""
+    W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
+    h = max(min(int(vista["h"] * H), H) // 2 * 2, 16)
+    w = int(h * ow / oh) // 2 * 2
+    if w > W:
+        w = W
+        h = min(int(w * oh / ow) // 2 * 2, H)
+    cx = (vista["x"] + vista["w"] / 2) * W
+    cy = (vista["y"] + vista["h"] / 2) * H
+    x = int(min(max(cx - w / 2, 0), W - w)) // 2 * 2
+    y = int(min(max(cy - h / 2, 0), H - h)) // 2 * 2
+    nit = ",unsharp=5:5:0.5" if ow / max(w, 1) >= 1.3 else ""
+    return f"[s{i}]crop={w}:{h}:{x}:{y},scale={ow}:{oh}:flags=lanczos{nit}[lay{i}]"
+
+
+# ------------------------------------------------------------------ efeitos antes da legenda (duração não muda)
+def _ramo(atual: str, k: int, t0: float, t1: float, cadeia: str, filtros: list) -> str:
+    """Aplica `cadeia` só em [t0, t1]: o pedaço é recortado, transformado e volta por cima do vídeo."""
+    filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
+    filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS+{t0:.4f}/TB[edr{k}]")
+    filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
+    return f"[ed{k}]"
+
+
+def _corte(t0: float, t1: float) -> str:
+    return f"trim=start={t0:.4f}:end={t1:.4f},setpts=PTS-STARTPTS"
+
+
+def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas: list, filtros: list, n_ent: int,
+                          ow: int, oh: int, fps: int, total: float, cfg: dict) -> tuple:
+    """Congelar, zoom de impacto, tremor, transição escolhida e efeito pronto (imagem), no vídeo montado e antes da
+    legenda. Devolve (rótulo novo, n_ent). Guarda em corte["_edicoes_aplicadas"] o que entrou."""
+    aplicadas = corte.setdefault("_edicoes_aplicadas", [])
+    eds = normalizar_edicoes(corte.get("edicoes"))
+    if not eds:
+        return atual, n_ent
+    pasta = Path(str(cfg.get("_pasta_trabalho") or config.CACHE))
+    esc = ow / 1080
+    k = 0
+    ordem = {"congelar": 0, "zoom": 1, "tremor": 2, "transicao": 3, "pronto": 4}
+    for e in sorted((x for x in eds if x["tipo"] in ordem), key=lambda x: (ordem[x["tipo"]], x["inicio"])):
+        try:
+            if e["tipo"] == "transicao":
+                T = _inicio_do_trecho(info_trechos, e["trecho"])
+                if T is None or T <= 0.1 or T >= total - 0.1:
+                    continue
+                est = e["estilo"]
+                if est == "flash":
+                    a_, b_ = max(T - 0.08, 0), min(T + 0.2, total)
+                    filtros.append(f"{atual}eq=brightness='0.85*max(0,1-abs(t-{T:.3f})/0.14)':eval=frame:"
+                                   f"enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
+                    atual = f"[ed{k}]"
+                elif est == "preto":
+                    a_, b_ = max(T - 0.2, 0), min(T + 0.2, total)
+                    filtros.append(f"{atual}eq=brightness='-0.9*max(0,1-abs(t-{T:.3f})/0.2)':"
+                                   f"saturation='1-max(0,1-abs(t-{T:.3f})/0.2)':eval=frame:"
+                                   f"enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
+                    atual = f"[ed{k}]"
+                elif est == "desfoque":
+                    a_, b_ = max(T - 0.12, 0), min(T + 0.12, total)
+                    filtros.append(f"{atual}gblur=sigma={14 * esc:.1f}:enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
+                    atual = f"[ed{k}]"
+                elif est == "glitch":
+                    a_, b_ = max(T - 0.1, 0), min(T + 0.14, total)
+                    d_ = max(int(14 * esc), 2)
+                    filtros.append(f"{atual}rgbashift=rh=-{d_}:bh={d_}:enable='between(t,{a_:.3f},{b_:.3f})',"
+                                   f"noise=alls=28:allf=t:enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
+                    atual = f"[ed{k}]"
+                else:   # zoom rápido entrando na cena nova
+                    a_, b_ = max(T - 0.05, 0), min(T + 0.45, total)
+                    z = efeitos.expr_zoom([(0.1, 0.05)], ow, oh, 0.18, sobe=0.1, segura=0.05, desce=0.3,
+                                          entrada="rapida", ancora=0.4)
+                    atual = _ramo(atual, k, a_, b_, _corte(a_, b_) + z, filtros)
+                aplicadas.append({"id": e["id"], "tipo": "transicao", "t": round(T, 2), "estilo": est})
+                k += 1
+                continue
+            jan = _janela(info_trechos, e, total)
+            if not jan:
+                continue
+            t0, t1 = jan
+            d = t1 - t0
+            if e["tipo"] == "congelar":
+                n = max(int(round(d * fps)), 1)
+                cad = (f"trim=start={t0:.4f}:end={t0 + 0.9 / fps:.4f},setpts=PTS-STARTPTS,"
+                       f"loop=loop={n - 1}:size=1:start=0,setpts=N/{fps}/TB,"
+                       f"scale=w='trunc({ow}*(1+0.06*t/{d:.3f})/2)*2':h='trunc({oh}*(1+0.06*t/{d:.3f})/2)*2':"
+                       f"eval=frame:flags=bicubic,crop={ow}:{oh},"
+                       f"eq=brightness='0.45*max(0,1-t/0.14)':eval=frame")
+                atual = _ramo(atual, k, t0, t1, cad, filtros)
+            elif e["tipo"] == "zoom":
+                amp = ZOOM_AMP[e["intensidade"]]
+                sobe, desce = min(0.12, d / 3), min(0.3, d / 3)
+                z = efeitos.expr_zoom([(0.1, max(d - sobe - desce, 0.0))], ow, oh, amp, sobe=sobe,
+                                      segura=max(d - sobe - desce, 0.0), desce=desce, entrada="rapida", ancora=0.4)
+                atual = _ramo(atual, k, t0, t1, _corte(t0, t1) + z, filtros)
+            elif e["tipo"] == "tremor":
+                A = TREMOR_PX[e["intensidade"]] * esc
+                W2 = int(ow + 2.6 * A) // 2 * 2 + 2
+                H2 = int(oh * W2 / ow) // 2 * 2 + 2
+                cad = (_corte(t0, t1) + f",scale={W2}:{H2}:flags=bicubic,crop={ow}:{oh}:"
+                       f"x='({W2}-{ow})/2+{A:.1f}*sin(2*PI*t*13)*(1-0.6*t/{d:.3f})':"
+                       f"y='({H2}-{oh})/2+{A:.1f}*cos(2*PI*t*17)*(1-0.6*t/{d:.3f})'")
+                atual = _ramo(atual, k, t0, t1, cad, filtros)
+            elif e["tipo"] == "pronto":
+                info = _info_pronto(e, pasta, ow, oh, d)
+                if not info or info["tipo"] == "som":
+                    continue          # som: entra depois, na mistura (pos_processar)
+                atual, n_ent = _pronto_imagem(atual, k, t0, t1, info, entradas, filtros, n_ent, ow, oh, fps)
+            else:
+                continue
+            aplicadas.append({"id": e["id"], "tipo": e["tipo"], "t": round(t0, 2), "dur": round(d, 2)})
+            k += 1
+        except Exception as ex:  # noqa: BLE001  (um efeito com problema não derruba o vídeo)
+            _aviso(f"Efeito do editor ignorado ({e.get('tipo')}): {ex}")
+    return atual, n_ent
+
+
+def _pronto_imagem(atual, k, t0, t1, info, entradas, filtros, n_ent, ow, oh, fps):
+    d = t1 - t0
+    caminho = info["caminho"]
+    if info["tipo"] == "imagem":
+        entradas += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", caminho]
+    else:
+        entradas += ["-stream_loop", "-1", "-t", f"{d:.3f}", "-i", caminho]
+    base = (f"[{n_ent}:v]fps={fps},scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=bicubic,"
+            f"crop={ow}:{oh},setsar=1")
+    modo = info["modo"]
+    fades = f"fade=t=in:st=0:d=0.08:alpha=1,fade=t=out:st={max(d - 0.12, 0):.3f}:d=0.12:alpha=1"
+    if modo in ("screen", "screen_rapido", "multiply"):
+        mistura = "multiply" if modo == "multiply" else "screen"
+        filtros.append(f"{base},format=gbrp[pz{k}]")
+        filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
+        filtros.append(f"[edf{k}]{_corte(t0, t1)},format=gbrp[pm{k}]")
+        filtros.append(f"[pm{k}][pz{k}]blend=all_mode={mistura}:shortest=1,format=yuv420p,"
+                       f"setpts=PTS+{t0:.4f}/TB[edr{k}]")
+        filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
+    else:
+        chave = {"colorkey": "colorkey=0x00FF00:0.32:0.08,", "colorkey_duplo": "colorkey=0x00FF00:0.32:0.08,",
+                 "colorkey_preto": "colorkey=0x000000:0.12:0.05,", "lumakey": "lumakey=threshold=1:tolerance=0.12,"}
+        ck = chave.get(modo, "")
+        filtros.append(f"{base},format=rgba,{ck}{fades},setpts=PTS-STARTPTS+{t0:.4f}/TB[pz{k}]")
+        filtros.append(f"{atual}[pz{k}]overlay=0:0:eof_action=pass[ed{k}]")
+    return f"[ed{k}]", n_ent + 1
+
+
+# ------------------------------------------------------------------ depois do vídeo montado (duração muda)
+def _pecas(total: float, vels: list, replays: list) -> list:
+    """Sequência de pedaços (x, y, velocidade, é_replay) do vídeo montado."""
+    cortes = {0.0, total}
+    faixas = []
+    for t0, t1, s in sorted(vels):
+        if faixas and t0 < faixas[-1][1]:       # sobreposta: a de antes manda
+            t0 = faixas[-1][1]
+        if t1 - t0 >= 0.1:
+            faixas.append((t0, t1, s))
+            cortes |= {t0, t1}
+    for _, t1, _ in replays:
+        cortes.add(t1)
+    pontos = sorted(c for c in cortes if 0.0 <= c <= total)
+    pecas = []
+    for x, y in zip(pontos, pontos[1:]):
+        if y - x < 0.02:
+            continue
+        s = next((v for a, b, v in faixas if a <= x + 1e-6 and y <= b + 1e-6), 1.0)
+        pecas.append((x, y, s, False))
+        for r0, r1, rs in replays:
+            if abs(r1 - y) < 0.011:
+                pecas.append((r0, r1, rs, True))
+    return pecas
+
+
+def _atempo(s: float) -> str:
+    return "" if abs(s - 1.0) < 1e-3 else f",atempo={s:.4f}"
+
+
+def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, cfg: dict, previa: bool,
+                  enc: str, fps: int):
+    """Sons prontos e velocidade/replay no vídeo já montado (com a legenda). Troca o arquivo no lugar e devolve a
+    duração nova; None quando não há nada a fazer (ou se falhar: o vídeo sem esses efeitos fica valendo)."""
+    eds = normalizar_edicoes(corte.get("edicoes"))
+    if not eds:
+        return None
+    aplicadas = corte.setdefault("_edicoes_aplicadas", [])
+    pasta = Path(str(cfg.get("_pasta_trabalho") or arquivo.parent))
+    vels, replays, sons = [], [], []
+    for e in eds:
+        if e["tipo"] not in ("velocidade", "replay", "pronto"):
+            continue
+        jan = _janela(info_trechos, e, total)
+        if not jan:
+            continue
+        t0, t1 = jan
+        if e["tipo"] == "velocidade":
+            vels.append((t0, t1, e["velocidade"]))
+        elif e["tipo"] == "replay":
+            if t1 - t0 >= 0.3:
+                replays.append((t0, t1, e["velocidade"]))
+        else:
+            info = _info_pronto(e, pasta, 16, 16, t1 - t0)
+            if info and info["tipo"] == "som":
+                sons.append((info["caminho"], t0, t1 - t0, e))
+    if not (vels or replays or sons):
+        return None
+    try:
+        inf = midia.info(str(arquivo))
+    except Exception as ex:  # noqa: BLE001
+        _aviso(f"Editor: não deu para ler o vídeo montado ({ex}); sai sem velocidade/replay/sons.")
+        return None
+    ent = ["-i", str(arquivo)]
+    filtros = []
+    rot_a = "[0:a]"
+    if sons and inf.tem_audio:
+        mix = []
+        for j, (cam, t0, d, _) in enumerate(sons):
+            ent += ["-i", cam]
+            lufs = efeitos.loudness(cam)
+            g = min(max(SOM_PRONTO_LUFS - lufs, -24.0), 6.0) if lufs is not None else -4.0
+            ms = int(t0 * 1000)
+            filtros.append(f"[{j + 1}:a]aresample=48000,aformat=channel_layouts=stereo,atrim=duration={d:.3f},"
+                           f"afade=t=out:st={max(d - 0.08, 0):.3f}:d=0.08,volume={g:.1f}dB,adelay={ms}|{ms}[sp{j}]")
+            mix.append(f"[sp{j}]")
+        filtros.append(f"[0:a]{''.join(mix)}amix=inputs={len(mix) + 1}:normalize=0:duration=first,"
+                       f"alimiter=limit=0.94:level=disabled[amx]")
+        rot_a = "[amx]"
+    pecas = _pecas(total, vels, replays) if (vels or replays) else [(0.0, total, 1.0, False)]
+    n = len(pecas)
+    if vels or replays:
+        filtros.append(f"[0:v]split={n}" + "".join(f"[vs{j}]" for j in range(n)) if n > 1 else "[0:v]null[vs0]")
+        if inf.tem_audio:
+            filtros.append(f"{rot_a}asplit={n}" + "".join(f"[as{j}]" for j in range(n)) if n > 1 else f"{rot_a}anull[as0]")
+        cat = []
+        W, H = inf.largura, inf.altura
+        for j, (x, y, s, rep) in enumerate(pecas):
+            extra = ""
+            if rep:      # replay: um pouco mais perto e um clarão rápido no começo (fica claro que é repetição)
+                extra = (f",scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2}:flags=bicubic,crop={W}:{H},"
+                         f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
+            filtros.append(f"[vs{j}]trim=start={x:.4f}:end={y:.4f},setpts=(PTS-STARTPTS)/{s:.4f}{extra}[pv{j}]")
+            if inf.tem_audio:
+                dd = (y - x) / s
+                fd = min(0.012, dd / 4)
+                filtros.append(f"[as{j}]atrim=start={x:.4f}:end={y:.4f},asetpts=PTS-STARTPTS{_atempo(s)},"
+                               f"afade=t=in:st=0:d={fd:.3f},afade=t=out:st={max(dd - fd, 0):.3f}:d={fd:.3f}[pa{j}]")
+                cat.append(f"[pv{j}][pa{j}]")
+            else:
+                cat.append(f"[pv{j}]")
+        filtros.append("".join(cat) + f"concat=n={n}:v=1:a={1 if inf.tem_audio else 0}"
+                       + ("[cv][ca]" if inf.tem_audio else "[cv]"))
+        filtros.append(f"[cv]fps={fps},format=yuv420p[vout]")
+        mapa = ["-map", "[vout]"] + (["-map", "[ca]"] if inf.tem_audio else [])
+        cod_v = (["-c:v", "libx264", "-preset", "veryfast", "-crf", "24"] if previa or enc == "previa"
+                 else midia.args_encoder(enc))
+        cod_v += ["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                  "-color_range", "tv", "-r", str(fps)]
+        novo = sum((y - x) / s for x, y, s, _ in pecas)
+    else:                 # só sons: a imagem é copiada, sem perder qualidade
+        mapa = ["-map", "0:v", "-map", rot_a]
+        cod_v = ["-c:v", "copy"]
+        novo = total
+    arq_f = pasta / "filtro_editor.txt"
+    pasta.mkdir(parents=True, exist_ok=True)
+    arq_f.write_text(";\n".join(filtros), encoding="utf-8")
+    temp = arquivo.with_name(arquivo.stem + "_ed" + arquivo.suffix)
+    base_args = [midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent
+
+    def rodar(cv):
+        midia.rodar(base_args + ["-filter_complex_script", str(arq_f.resolve())] + mapa + cv
+                    + ["-c:a", "aac", "-b:a", "128k" if previa else "192k", "-ar", "48000", "-movflags", "+faststart",
+                       str(temp)], timeout=max(600.0, novo * 20))
+    try:
+        try:
+            rodar(cod_v)
+        except Exception:  # noqa: BLE001  (placa de vídeo recusou: tenta no processador)
+            if cod_v[:2] == ["-c:v", "copy"] or previa:
+                raise
+            rodar(["-c:v", "libx264", "-preset", "veryfast", "-crf", "19"] + cod_v[cod_v.index("-pix_fmt"):])
+        temp.replace(arquivo)
+    except Exception as ex:  # noqa: BLE001
+        temp.unlink(missing_ok=True)
+        _aviso(f"Editor: velocidade/replay/sons não entraram ({str(ex)[-300:]}); o vídeo sai sem eles.")
+        return None
+    for t0, t1, s in vels:
+        aplicadas.append({"tipo": "velocidade", "t": round(t0, 2), "dur": round(t1 - t0, 2), "velocidade": s})
+    for t0, t1, s in replays:
+        aplicadas.append({"tipo": "replay", "t": round(t0, 2), "dur": round(t1 - t0, 2), "velocidade": s})
+    for _, t0, d, e in sons:
+        aplicadas.append({"id": e["id"], "tipo": "pronto", "t": round(t0, 2), "dur": round(d, 2), "som": True})
+    return round(novo, 3)
+
+
+def chave_cache(*partes) -> str:
+    return hashlib.sha1("|".join(str(p) for p in partes).encode()).hexdigest()[:16]

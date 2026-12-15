@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, efeitos, legendas, midia, pausas, privacidade, rostos, telafinal
+from . import config, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -2093,6 +2093,15 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     usar_popup = bool(memes.get("popup_dinheiro", True))
     usar_sfx = bool(cfg.get("sfx_edicao" if edicao else "sfx_cortes", not edicao))
     usar_musica = bool(cfg.get("musica_edicao" if edicao else "musica_cortes", False))
+    # 1.5 "Cortar no ritmo" (desligado por padrão): batidas da música no tempo do vídeo final (ver ritmo.py)
+    semente_musica = f"{corte.get('id', '')}|{corte.get('titulo_gancho', '')}|{corte.get('titulo', '')}"
+    grade_ritmo = None
+    if usar_musica and cfg.get("musica_ritmo"):
+        try:
+            grade_ritmo = ritmo.grade_do_render(cfg, efeitos.escolher_musica(cfg, semente_musica),
+                                                sum(float(t["fim"]) - float(t["inicio"]) for t in trechos) + 15)
+        except Exception as e:  # noqa: BLE001  (sem a batida, o corte sai como sempre)
+            _aviso(f"Cortar no ritmo ignorado: {e}")
     cand_enfase = []   # (tempo_final, peso, índice em info_trechos, tempo relativo ao trecho)
     reac_final = []    # risadas/reações detectadas, no tempo do vídeo final (emoji só nelas)
 
@@ -2357,6 +2366,18 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if not rel:          # o trecho era só imagem preta sem fala
             modos_usados.pop()
             continue
+        if grade_ritmo and i + 1 < len(trechos) and not trechos[i + 1].get("_cont") and not t.get("_congela"):
+            # troca de cena na batida (±120 ms): mexe só no silêncio do fim da cena, nunca na fala
+            fala_fim = max((pausas._fim_real(w) - a for w in palavras_vid
+                            if a <= float(w[0]) < a + rel[-1][1]), default=None)
+            # pode alongar até 0,06 s antes da próxima palavra do original (nunca entra fala de fora da cena)
+            prox = min((float(w[0]) for w in palavras_vid if float(w[0]) >= a + rel[-1][1] - 1e-3),
+                       default=float(inf.duracao or b))
+            limite_fim = max(min(prox - 0.06, float(inf.duracao or b)) - a, d)
+            rel = ritmo.encaixar_fim_cena(rel, offset, limite_fim, grade_ritmo, fps, fala_fim)
+            if rel[-1][1] > d:                  # alongou além do fim planejado: o trecho passa a ir até ali
+                b = a + rel[-1][1]
+                d = b - a
         d_final = sum(y - x for x, y in rel)
 
         # 3) desfoque de passageiros (gera uma cópia do trecho)
@@ -2539,6 +2560,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if memes.get("popup_numeros", True):          # km, horas, corridas (longe dos pop-ups de dinheiro)
             achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in efeitos.achar_numeros(visiveis, 15.0)
                         if all(abs(tp - x[0]) >= 6 for x in achados)]
+        from . import valores        # P2 (1.4.1): "Corrigir"/"Tirar" da revisão nos pop-ups de R$
+        achados = valores.aplicar_render(achados, corte, info_trechos)
         postos = []
         for tp, texto, rotulo, ganho, tipo in sorted(achados, key=lambda x: (x[4] != "dinheiro", x[0])):
             if not efeitos.cabe_na_janela(postos, tp, 2):
@@ -2548,6 +2571,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             popups.append({"t": tp, "texto": texto, "rotulo": rotulo, "ganho": ganho, "tipo": tipo,
                            "rostos": _rostos_popup(info_trechos[k], tp - info_trechos[k]["offset"], ow, oh)})
         popups.sort(key=lambda x: x["t"])
+        if grade_ritmo:                  # "Cortar no ritmo": o pop-up entra na batida mais perto (±120 ms)
+            popups = ritmo.encaixar_popups(popups, grade_ritmo)
 
     # comentários na tela: os do Claude ou, sem eles, o automático sem IA (moldes)
     comentarios = []
@@ -2617,6 +2642,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                         and bool(_picos_no_pedaco([rel_t], x, y, corta=bool(info.get("punch")))))
         return False
 
+    if grade_ritmo:                      # "Cortar no ritmo": zoom/punch-in na batida mais perto (±120 ms)
+        cand_enfase = ritmo.encaixar_enfases(cand_enfase, grade_ritmo)
     cand_enfase = [c for c in cand_enfase if _cabe_no_pedaco(c[2], c[3])]
     if cand_enfase:
         emendas = [x["offset"] for x in info_trechos[1:]] + [x["offset"] + x["trans"][1]
@@ -2836,8 +2863,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         mist.extras = [(meme["caminho"], meme_t, meme.get("dur_som", meme["dur"]), ganho_m)]
     if usar_musica:
         try:
-            efeitos.preparar_musica(mist, cfg, f"{corte.get('id', '')}|{corte.get('titulo_gancho', '')}"
-                                    f"|{corte.get('titulo', '')}", [(w[0], w[1]) for w in palavras], pasta_trabalho)
+            efeitos.preparar_musica(mist, cfg, semente_musica, [(w[0], w[1]) for w in palavras], pasta_trabalho)
         except Exception:
             mist.musica = None   # música com problema não impede o vídeo
     if not mist.vazia() and not usar_dfn:
@@ -2941,6 +2967,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                           is not None),
         "transicoes": [[round(x["offset"], 2), x["trans"][0]] for x in info_trechos if x.get("trans")],
         "sfx": [[round(t, 2), n] for t, n in mist.sfx], "musica": Path(mist.musica[0]).name if mist.musica else "",
+        "ritmo": bool(grade_ritmo and mist.musica),
         "emojis": [round(t, 2) for t in emojis_usados],
         "planos": [[round(t, 2), m] for t, m in _inicios_planos(info_trechos)],
         # respiro depois da última palavra (guia: 0,35 a 1,2 s); o fim da palavra é limitado ao tamanho plausível dela

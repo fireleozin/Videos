@@ -445,7 +445,13 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
               f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
               + montar_transcricoes(videos))
-    cortes = _cortes_validos(chamar_claude(cfg, BASE + regras + TAREFA_CORTES, pedido, SCHEMA_CORTES), videos)
+    from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
+    extra = _pedido.bloco(cfg.get("pedido", ""))
+    res = chamar_claude(cfg, BASE + regras + TAREFA_CORTES + extra, pedido,
+                        _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES)
+    if extra:
+        cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
+    cortes = _cortes_validos(res, videos)
     for c in cortes:
         c["forca"] = forca(c)
         c["sugerido_por"] = "claude"
@@ -625,7 +631,13 @@ def _comentarios_validos(lista) -> list:
 def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
     alvo = f"{cfg.get('duracao_edicao_min', 8)} a {cfg.get('duracao_edicao_max', 15)} minutos"
     pedido = f"Duração alvo do vídeo final: {alvo} (se o material permitir).\n\n" + montar_transcricoes(videos)
-    return chamar_claude(cfg, BASE + regras + TAREFA_EDICAO, pedido, SCHEMA_EDICAO, max_tokens=32000)
+    from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
+    extra = _pedido.bloco(cfg.get("pedido", ""))
+    res = chamar_claude(cfg, BASE + regras + TAREFA_EDICAO + extra, pedido,
+                        _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
+    if extra:
+        cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
+    return res
 
 
 def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
@@ -634,7 +646,9 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
                  {"duracao_s": c.get("duracao"), "fala_chave": c.get("fala_chave", "")} for c in cortes]
     pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
               + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos))
-    res = chamar_claude(cfg, CRITICO + regras, pedido, SCHEMA_CRITICA)
+    from . import pedido as _pedido
+    res = chamar_claude(cfg, CRITICO + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
+                        SCHEMA_CRITICA)
     return {a["id"]: a for a in res["avaliacoes"]}
 
 
