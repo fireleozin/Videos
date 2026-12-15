@@ -1333,6 +1333,26 @@ def _preparar_copia_leve(item: dict, videos: dict, max_trecho: float = 300.0) ->
         pass
 
 
+CHAVES_CURTA = ("arquivo_curto", "duracao_curta", "formato_curto")   # 1.6.1: a versão curta de "os dois"
+
+
+def _apagar_pronto(prontos: Path, arq: Path, manter=()) -> None:
+    """Apaga um vídeo pronto (e a miniatura/legenda dele) só se estiver na pasta prontos do lote e não for um dos
+    que vão ser gerados agora."""
+    try:
+        if arq.resolve().parent != prontos.resolve() or arq.suffix.lower() != ".mp4":
+            return
+        if any(arq.resolve() == Path(m).resolve() for m in manter):
+            return
+    except OSError:
+        return
+    for x in (arq, arq.with_suffix(".jpg"), arq.with_suffix(".srt")):
+        try:
+            x.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def renderizar(lote: str, ids: list | None = None) -> None:
     from . import critico
     from . import renderizar as rend
@@ -1354,6 +1374,9 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     edicao = plano.get("modo") == "edicao"
     if not edicao:
         registrar_decisoes(lote, plano, "gerar", dados)
+    # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada
+    so_curta = bool(ids) and "+curta" in ids
+    ids = [x for x in (ids or []) if x != "+curta"] or None
     todos = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
     itens = [c for c in todos if not ids or c["id"] in ids]
     if not itens:
@@ -1371,9 +1394,36 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         elif destino == "os_dois":
             nome = f"{nome_base}_youtube"
         saida = prontos / f"{nome}.mp4"
+        saida_curta = prontos / f"{nome_base}_reels.mp4"
+        # 1.6.1: a versão curta de antes sai do item (e da pasta, se não for a que vai ser gerada agora): trocar
+        # "os dois" por YouTube/curto não pode deixar um _reels.mp4 velho aparecendo em Prontos
+        velho_curto = str(c.get("arquivo_curto") or "").strip()
+        for k_ in CHAVES_CURTA:
+            c.pop(k_, None)
+        if destino == "curto":
+            c.pop("inicios_trechos", None)        # capítulos são do vídeo longo (a curta não tem)
+        if velho_curto:
+            _apagar_pronto(prontos, Path(velho_curto), manter={saida, saida_curta if destino == "os_dois" else saida})
+        # só a curta: a longa pronta fica (com o nome …_youtube.mp4, renomeando a de antes se precisar)
+        so_esta = so_curta and destino == "os_dois" and Path(str(c.get("arquivo") or "")).is_file() \
+            and c.get("duracao_final")
+        if so_esta and Path(c["arquivo"]).resolve() != saida.resolve():
+            try:
+                velho = Path(c["arquivo"])
+                for de, para in ((velho, saida), (velho.with_suffix(".jpg"), saida.with_suffix(".jpg")),
+                                 (velho.with_suffix(".srt"), saida.with_suffix(".srt"))):
+                    if de.is_file():
+                        os.replace(de, para)
+                c["arquivo"] = str(saida)
+            except OSError:
+                so_esta = False                    # renomear falhou (aberto no player): gera as duas
+        if so_esta:
+            c["arquivo"] = str(saida)
+            anterior = ""
+        else:
+            anterior = str(c.get("arquivo") or "").strip()
         # versão anterior DESTE corte (título ou horário mudou): exatamente o arquivo gravado no plano, nunca por
         # glob (o nome sem horário não tem "_" antes do id e, no Windows, o glob ignora maiúsculas e pegaria outro corte)
-        anterior = str(c.get("arquivo") or "").strip()
         if anterior:
             velho = Path(anterior)
             try:
@@ -1416,9 +1466,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         if k_ in alvo_:
                             c[k_] = alvo_[k_]
                 return d_
-            dur = _um(destino == "curto", saida, prog)
+            dur = c["duracao_final"] if so_esta else _um(destino == "curto", saida, prog)
             if destino == "os_dois":
-                saida_curta = prontos / f"{nome_base}_reels.mp4"
                 c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
                     lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
                 c["arquivo_curto"] = str(saida_curta)
@@ -1426,6 +1475,20 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             falhas.append((c["id"], motivo))
+            if destino == "os_dois":                     # a curta (se chegou a sair) também sai
+                _apagar_pronto(prontos, saida_curta)
+            if so_esta:                                  # só a curta falhou: a longa continua pronta
+                log(lote, f"Versão curta de {c['id']} não foi gerada: {motivo} ({type(e).__name__}: {str(e)[-300:]})")
+                with config.trava(pasta(lote) / "plano.json"):
+                    atual = ler(lote, "plano.json")
+                    alvo = _item(atual, c["id"])
+                    if alvo is not None:
+                        alvo["arquivo"] = c["arquivo"]
+                        for k in CHAVES_CURTA:
+                            alvo.pop(k, None)
+                        alvo["erro_render"] = f"Versão curta: {motivo}"
+                        gravar(lote, "plano.json", atual)
+                continue
             for arq in (saida, saida.with_suffix(".jpg"), saida.with_suffix(".srt")):   # versão velha: sai da pasta
                 try:
                     arq.unlink(missing_ok=True)
@@ -1436,9 +1499,21 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 atual = ler(lote, "plano.json")
                 alvo = _item(atual, c["id"])
                 if alvo is not None:
-                    for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final"):
+                    for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final") + CHAVES_CURTA:
                         alvo.pop(k, None)
                     alvo["erro_render"] = motivo
+                    gravar(lote, "plano.json", atual)
+            continue
+        if so_esta:              # só a curta: a longa (e a qualidade, a descrição e os capítulos dela) ficam como estão
+            with config.trava(pasta(lote) / "plano.json"):
+                atual = ler(lote, "plano.json")
+                alvo = _item(atual, c["id"])
+                if alvo is not None:
+                    alvo["arquivo"] = c["arquivo"]
+                    for k in CHAVES_CURTA:
+                        if k in c:
+                            alvo[k] = c[k]
+                    alvo.pop("erro_render", None)
                     gravar(lote, "plano.json", atual)
             continue
         saida = Path(c.pop("arquivo_gerado", str(saida)))
@@ -1460,7 +1535,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             c["qualidade_final"]["tecnico"].append(f"Ficou com {dur:.0f} s: abaixo dos 65 s para monetizar no TikTok.")
 
         descricao = c.get("descricao", "")
-        if edicao:   # capítulos para a descrição do YouTube
+        if edicao and destino != "curto":   # capítulos para a descrição do YouTube (a versão curta não tem)
             caps, ult = [], None
             for t, ini in zip(c["trechos"], c.get("inicios_trechos", [])):
                 if t.get("capitulo") and t["capitulo"] != ult:
@@ -1477,10 +1552,11 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             alvo = _item(atual, c["id"])
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas",
-                          "arquivo_curto", "duracao_curta", "formato_curto"):
+                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas") + CHAVES_CURTA:
                     if k in c:
                         alvo[k] = c[k]
+                    elif k in CHAVES_CURTA or (k == "inicios_trechos" and destino == "curto"):
+                        alvo.pop(k, None)     # 1.6.1: sem "os dois" não fica versão curta velha no plano
                 alvo.pop("erro_render", None)
                 gravar(lote, "plano.json", atual)
 

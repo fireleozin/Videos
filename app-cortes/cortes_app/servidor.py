@@ -1056,7 +1056,8 @@ def _com_versao_curta(lista: list, c: dict, lote: str) -> None:
     """1.6.1 "Os dois": a versão curta (…_reels.mp4) entra logo depois da longa, com `versao: "curta"` (a longa
     fica `versao: "longa"`). Mesmo item_id: postar/descrição são do mesmo vídeo."""
     curto = Path(c.get("arquivo_curto") or "")
-    if not c.get("arquivo_curto") or not curto.exists() or not lista or lista[-1].get("item_id") != c.get("id"):
+    if c.get("destino") != "os_dois" or not c.get("arquivo_curto") or not curto.exists() or not lista \
+            or lista[-1].get("item_id") != c.get("id"):     # só "os dois" tem duas versões (curto velho não aparece)
         return
     longa = lista[-1]
     longa["versao"] = "longa"

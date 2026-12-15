@@ -69,8 +69,12 @@ def mudar(lote: str, d: dict = Body(...)):
 @router.post("/lotes/{lote}/versao_curta/gerar", status_code=202)
 def gerar(lote: str):
     """"Gerar versão curta" (aviso do Publicar): passa o destino para "os dois", calcula o que sai e gera os vídeos."""
+    from . import fila
     _lote(lote)
     r = mudar(lote, {"destino": "os_dois"} if (ver(lote)["destino"] == "youtube") else {})
-    pid = pipeline.iniciar_em_segundo_plano("renderizar", lote)
+    fila.remover(lote)                  # gerar agora: sai da fila da noite (não gera duas vezes)
+    # "+curta": só a versão curta; a longa pronta é reaproveitada (renomeada para …_youtube.mp4)
+    plano = pipeline.ler(lote, "plano.json") or {}
+    pid = pipeline.iniciar_em_segundo_plano("renderizar", lote, (plano.get("edicao") or {}).get("id", "E1"), "+curta")
     pipeline.status(lote, "renderizando", 0.0, "Gerando a versão curta…", pid=pid)
     return r
