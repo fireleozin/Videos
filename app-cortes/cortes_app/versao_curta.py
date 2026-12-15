@@ -367,6 +367,14 @@ def item_curto(item: dict, est: dict) -> dict:
     return novo
 
 
+def para_vertical(item: dict) -> dict:
+    """1.6.1: a versão curta (Reels, TikTok e Shorts) de uma edição 16:9 sai em pé (1080x1920) com o enquadramento
+    "Automático" dos cortes (segue o rosto) e a legenda montada para 9:16. A versão longa não muda."""
+    if item.get("formato") != "horizontal":
+        return item
+    return dict(item, formato="vertical", modo="auto")
+
+
 # ---------------------------------------------------------------- o item da edição (lote)
 def calcular(lote: str, item: dict, cfg: dict) -> dict:
     """Calcula (ou refaz) a versao_curta do item da edição, só com o que já está em cache (nada é ouvido de novo).

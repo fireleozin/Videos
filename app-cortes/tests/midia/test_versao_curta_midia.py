@@ -77,3 +77,38 @@ def test_narracao_de_4_min_vira_curta_ate_179s(app_isolado, tmp_path):
         else:
             esperado = o - versao_curta._antes(o, spans)
             assert linhas and min(abs(_ts(l.split(",")[1]) - esperado) for l in linhas) < 0.1, (w, esperado)
+
+
+def test_os_dois_de_16x9_a_curta_sai_em_pe(lote_sintetico, monkeypatch):
+    """1.6.1: "Os dois" numa edição 16:9 sem narração: a longa continua 1920x1080 e a curta (…_reels.mp4) sai
+    1080x1920 com o enquadramento "Automático" dos cortes e a legenda montada para 9:16."""
+    from cortes_app import midia
+    lt = lote_sintetico(nome="ed_169", modo="edicao", dur=12.0, tipo="deitado")
+    trechos = [{"video": "V1", "inicio": a, "fim": a + 4.0, "capitulo": "A"} for a in (0.0, 4.0, 8.0)]
+    item = {"id": "E1", "titulo": "Dia de corrida", "titulos": ["Dia de corrida"], "descricao": "", "aprovado": True,
+            "formato": "horizontal", "legendas": True, "tirar_pausas": False, "modo": "auto", "qualidade": "1080p",
+            "trechos": trechos, "duracao": 12.0, "duracao_estimada": 12.0, "destino": "os_dois",
+            "versao_curta": {"limite": 179, "total_longo": 12.0, "total_curto": 8.0,
+                             "removidos": [{"id": "T1", "ini": 4.0, "fim": 8.0, "texto": "", "motivo": "teste",
+                                            "devolvido": False}]}}
+    pipeline.gravar(lt.id, "plano.json", {"modo": "edicao", "edicao": item})
+    dados = pipeline.ler(lt.id, "lote.json")
+    dados["formato"] = "horizontal"
+    pipeline.gravar(lt.id, "lote.json", dados)
+    from cortes_app import legendas
+    telas, original = [], legendas.gerar_ass
+
+    def gerar_ass(*a, **k):                     # a legenda de cada render: largura x altura em que foi montada
+        telas.append((k.get("largura"), k.get("altura"), k.get("mostrar_legendas")))
+        return original(*a, **k)
+    monkeypatch.setattr(legendas, "gerar_ass", gerar_ass)
+    pipeline.renderizar(lt.id)
+    salvo = pipeline.ler(lt.id, "plano.json")["edicao"]
+    assert salvo.get("arquivo") and salvo.get("arquivo_curto"), salvo.get("erro_render")
+    longo, curto = midia.info(salvo["arquivo"]), midia.info(salvo["arquivo_curto"])
+    assert salvo["arquivo"].endswith("_youtube.mp4") and salvo["arquivo_curto"].endswith("_reels.mp4")
+    assert longo.largura > longo.altura                                   # a longa não muda (16:9)
+    assert (longo.largura, longo.altura) == (1920, 1080) and (curto.largura, curto.altura) == (1080, 1920)
+    assert salvo["formato"] == "horizontal" and salvo["formato_curto"] == "vertical"
+    assert abs(salvo["duracao_curta"] - 8.0) < 1.0
+    assert telas[-1] == (1080, 1920, True) and telas[0][:2] == (1920, 1080)   # a curta com a legenda montada em 9:16

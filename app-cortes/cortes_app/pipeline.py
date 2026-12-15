@@ -1402,7 +1402,10 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                     alvo_ = dict(c) if curta and destino == "os_dois" else c
                     return narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg, alvo_, plano),
                                                pasta(lote) / "trabalho" / c["id"], saida_, prog_, curta=curta)
-                alvo_ = versao_curta.item_curto(c, c.get("versao_curta") or {}) if curta else c
+                alvo_ = versao_curta.para_vertical(versao_curta.item_curto(c, c.get("versao_curta") or {})) \
+                    if curta else c
+                if curta:                            # 16:9 vira 9:16 na versão curta (Prontos mostra no formato certo)
+                    c["formato_curto"] = alvo_.get("formato") or c.get("formato")
                 d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg, alvo_, plano),
                                            pasta(lote) / "trabalho" / c["id"], saida_, prog_)
                 if curta and destino == "curto":     # o que o render anotou vale para o item (menos os capítulos)
@@ -1472,7 +1475,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
                           "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas",
-                          "arquivo_curto", "duracao_curta"):
+                          "arquivo_curto", "duracao_curta", "formato_curto"):
                     if k in c:
                         alvo[k] = c[k]
                 alvo.pop("erro_render", None)

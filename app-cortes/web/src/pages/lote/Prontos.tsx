@@ -53,7 +53,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
     }
   }
   const { marcar, salvando } = useMarcarRede()
-  const horizontal = lote.formato === 'horizontal'
+  const horizontal = (p.formato ?? lote.formato) === 'horizontal'
   const avisos = [...(p.qualidade.tecnico ?? []), ...(p.qualidade.visual?.problemas ?? [])]
   const nota = p.qualidade.visual?.nota
   const redes = redesDe(p.postado_em, lote.modo, config)
@@ -199,9 +199,9 @@ export function ProntosChegando({ lote }: { lote: Lote }) {
       </div>
       <div className="flex flex-wrap gap-3">
         {lista.map((p) => (
-          <div key={`${p.item_id}${p.versao ?? ''}`} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', lote.formato === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
+          <div key={`${p.item_id}${p.versao ?? ''}`} className={cx('overflow-hidden rounded-xl border border-linha bg-painel', (p.formato ?? lote.formato) === 'horizontal' ? 'w-[320px]' : 'w-[140px]')}>
             <Video src={p.url} poster={p.miniatura_url} controls preload="none"
-              className={cx('w-full bg-black', lote.formato === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="" />
+              className={cx('w-full bg-black', (p.formato ?? lote.formato) === 'horizontal' ? 'aspect-video' : 'aspect-[9/16]')} textoSem="" />
             <div className="px-2.5 py-2">
               <div className="flex items-center gap-1 text-[12px] text-texto2">{p.horario && <><Clock className="h-3 w-3" />{p.horario} · </>}<span className="num">{mmss(p.duracao)}</span></div>
               <div className="mt-0.5 line-clamp-2 text-[12px] font-medium leading-4">{p.titulo}</div>

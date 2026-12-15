@@ -343,3 +343,8 @@ def test_musica_de_fundo_na_narracao_em_loop_e_abaixando(lote_narracao, tmp_path
     assert _rms(saida, dur - 0.35, 0.3, 3000) < _rms(saida, 11.3, 1.5, 3000) - 6
     # a voz continua na frente
     assert _rms(saida, 8.6, 1.5, 1000) > _rms(saida, 8.6, 1.5, 3000) + 6
+    # a música não sobe o volume final: o total volta para -14 LUFS e o pico fica abaixo de -1,5 dBTP (com folga)
+    assert "[mix]loudnorm=I=-14:TP=-1.5" in final
+    rel = item["relatorio_render"]
+    assert rel["lufs"] is not None and -15.0 <= rel["lufs"] <= -13.0, rel["lufs"]
+    assert rel["pico_dbtp"] is None or rel["pico_dbtp"] <= -1.0, rel["pico_dbtp"]

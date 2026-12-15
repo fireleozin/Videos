@@ -11,7 +11,7 @@ import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -51,6 +51,8 @@ interface Novidade {
 
 /** Os 5 cartões grandes do topo: o que muda no dia de vocês. */
 const DESTAQUES: Novidade[] = [
+  { versao: '1.6.1', icone: Smartphone, titulo: 'Versão curta para Reels, TikTok e Shorts', onde: '/estudio',
+    texto: 'Na Edição completa, escolha para onde vai: YouTube, Reels/TikTok/Shorts (até 2:59) ou os dois. O app tira as frases mais fracas (bordões, silêncios, desvios), nunca a abertura, os valores nem o fechamento, e você devolve o que quiser na revisão.' },
   { versao: '1.4.1', icone: Mic, titulo: 'Narração por cima', onde: '/estudio',
     texto: 'Grave a narração à parte (no celular) e escolha “Narração por cima” na Edição completa: o app encaixa cada fala na cena certa e põe o som do vídeo baixinho por baixo.' },
   { versao: '1.4.1', icone: ShieldCheck, titulo: 'Bipe no palavrão e placas desfocadas', onde: '/configuracoes?aba=canal#privacidade',
@@ -64,6 +66,13 @@ const DESTAQUES: Novidade[] = [
 ]
 
 export const NOVIDADES: Novidade[] = [
+  // 1.6.1 — destino e versão curta, música na narração
+  { versao: '1.6.1', icone: Scissors, titulo: 'O que saiu da versão curta', onde: 'revisao',
+    texto: 'Na revisão, “Para onde vai este vídeo” mostra “Versão curta: 2:52 (tirou 1:06)” e a lista do que saiu, com “Devolver”. Se passar de 2:59, o app sugere outro pedaço para tirar. Vídeo deitado vira em pé (9:16) seguindo o rosto.' },
+  { versao: '1.6.1', icone: Layers, titulo: 'Os dois: YouTube e Reels de uma vez', onde: '/publicar',
+    texto: '“Os dois” gera o vídeo longo (…_youtube.mp4) e o curto (…_reels.mp4), os dois em Prontos, cada um com as suas redes. No Publicar, um vídeo de mais de 3 min marcado para Instagram, TikTok ou Shorts ganha o aviso e o botão “Gerar versão curta”.' },
+  { versao: '1.6.1', icone: Music2, titulo: 'Música também na narração por cima', onde: 'revisao',
+    texto: 'A música do vídeo agora entra na “Narração por cima”: repete até o fim, abaixa sozinha quando você fala e some devagar no final. Além de Baixo, Médio e Alto, tem o ajuste fino em % (ex.: +30%). O volume final continua o mesmo de sempre.' },
   { versao: '1.4.0', icone: Wand2, titulo: 'O que o app fez em cada corte', onde: 'revisao',
     texto: 'Na revisão, cada corte conta o que o app tirou (repetições), escondeu (endereço com bipe) e enfeitou. Tudo dá para desfazer.' },
   { versao: '1.4.0', icone: Layers, titulo: 'Mais sugestões', onde: 'revisao',

@@ -711,9 +711,15 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     return `~${Math.round(porHora)} min por hora de vídeo`
   }, [whisper, avaliador, modo, quantidade, previsaoPC]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // 1.6.1: a versão curta de um 16:9 sai em pé (9:16, seguindo o rosto); com narração por cima mantém o formato
+  const curtaEmPe = formatoEdicao === 'vertical' || audioEd.fonte === 'video'
   const resumoSaida = modo === 'cortes'
     ? `${quantidade} cortes${duracao ? ` × ${duracao} s` : ''} · ${qualidade}`
-    : `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
+    : audioEd.destino === 'curto'
+      ? `1 vídeo de até 2:59 · ${curtaEmPe ? '9:16' : '16:9'} · ${qualidade}`
+      : audioEd.destino === 'os_dois'
+        ? `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min (${formatoEdicao === 'horizontal' ? '16:9' : '9:16'}) + versão de até 2:59 (${curtaEmPe ? '9:16' : '16:9'}) · ${qualidade}`
+        : `1 vídeo de ${config?.duracao_edicao_min ?? 8}–${config?.duracao_edicao_max ?? 15} min · ${formatoEdicao === 'horizontal' ? '16:9' : '9:16'} · ${qualidade}`
 
   return (
     <Pagina larga titulo="Estúdio" descricao="Escolha os vídeos do dia, diga o que quer e o app encontra os melhores momentos. Nada sai do seu PC, só a análise com o Claude (se ligada)."
@@ -974,7 +980,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 </>
               ) : (
                 <Bloco titulo="Duração e qualidade">
-                  <p className="mb-3 text-[13px] text-texto2">O vídeo final fica entre {config?.duracao_edicao_min ?? 8} e {config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).</p>
+                  <p className="mb-3 text-[13px] text-texto2">{audioEd.destino === 'curto'
+                    ? `O vídeo final fica com até 2:59 (Reels, TikTok e Shorts): o app tira os trechos mais fracos, sem acelerar a fala${formatoEdicao === 'horizontal' && curtaEmPe ? '. Sai em pé (9:16), seguindo o rosto' : ''}.`
+                    : audioEd.destino === 'os_dois'
+                      ? `O vídeo longo fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos; a versão curta, até 2:59${formatoEdicao === 'horizontal' && curtaEmPe ? ', em pé (9:16)' : ''}.`
+                      : `O vídeo final fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).`}</p>
                   <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} />
                   {qualidade === '1440p' && <AvisoQualidade />}
                 </Bloco>

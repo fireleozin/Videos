@@ -608,6 +608,9 @@ def ver_lote(lote: str):
         jpg = arq.with_suffix(".jpg")
         prontos.append({"item_id": c["id"], "arquivo": str(arq), "url": _url_arquivo_lote(lote, arq),
                         "duracao": c.get("duracao_final", 0),
+                        # 1.6.1: a versão curta de um 16:9 sai em pé (formato_curto)
+                        "formato": (c.get("formato_curto") if c.get("destino") == "curto" else None)
+                        or c.get("formato") or dados.get("formato") or "vertical",
                         "titulo": c.get("titulo") or c.get("titulo_gancho", ""), "horario": c.get("horario", ""),
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(),
@@ -647,7 +650,7 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "relatorio_render", "efeitos_usados",
              "placas_borradas",           # 1.4.1: quantas placas o render borrou
              # 1.6.1: destino e versão curta têm rota própria (a tela salva o plano inteiro e não pode desfazer)
-             "destino", "versao_curta", "arquivo_curto", "duracao_curta"}
+             "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto"}
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -1065,7 +1068,8 @@ def _com_versao_curta(lista: list, c: dict, lote: str) -> None:
     jpg = curto.with_suffix(".jpg")
     lista.append(dict(longa, versao="curta", **({"arquivo": str(curto)} if "arquivo" in longa else {}),
                       url=_url_arquivo_lote(lote, curto),
-                      duracao=c.get("duracao_curta") or 0, postado_em=em_c, postado=bool(em_c) and all(em_c.values()),
+                      duracao=c.get("duracao_curta") or 0, formato=c.get("formato_curto") or longa.get("formato")
+                      or c.get("formato") or "horizontal", postado_em=em_c, postado=bool(em_c) and all(em_c.values()),
                       miniatura_url=_url_arquivo_lote(lote, jpg) if jpg.exists() else longa.get("miniatura_url"),
                       **({"criado": curto.stat().st_mtime} if "criado" in longa else {})))
 
@@ -1096,7 +1100,9 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
             visual = (c.get("qualidade_final") or {}).get("visual") or {}
             out.append({"lote": lote, "item_id": c["id"], "titulo": titulo, "url": _url_arquivo_lote(lote, arq),
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
-                        "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
+                        "duracao": c.get("duracao_final", 0),
+                        "formato": (c.get("formato_curto") if c.get("destino") == "curto" else None)
+                        or c.get("formato", "vertical"),
                         "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
                         "postado": _postagem(c, _redes_item(cfg, modo, c))[1], "postado_em": _postagem(c, _redes_item(cfg, modo, c))[0],
                         # P1 (1.4.1): o item pode ter dia próprio (sobra agendada para outro dia)

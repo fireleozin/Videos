@@ -1621,8 +1621,11 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     if cfg.get("musica_edicao"):
         mist, musica_nome = _musica_narracao(cfg, item, lote, narr, pecas, p, ctx, total, trabalho, avisos_render)
     if mist is not None:
+        # a voz já sai normalizada (a música é medida contra ela); depois da música, normaliza o total de novo para
+        # o volume final não subir: -14 LUFS e pico real -1,5 dBTP, como sem música
         graf[-1] = graf[-1].replace("[aout]", "[voz]")
-        graf.append(mist.filtro("[voz]", 2, "aout"))
+        graf.append(mist.filtro("[voz]", 2, "mix"))
+        graf.append("[mix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
     temp = trabalho / ("final" + saida.suffix)
     _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]

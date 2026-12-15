@@ -664,6 +664,8 @@ export interface Pronto {
   resultado_post?: ResultadoPost | null
   /** 1.6.1 "Os dois": "longa" (…_youtube.mp4) ou "curta" (…_reels.mp4); mesmo item_id */
   versao?: 'longa' | 'curta'
+  /** 1.6.1: formato deste arquivo (a versão curta de um 16:9 sai em pé). Ausente = o do lote */
+  formato?: Formato
 }
 
 /** 1.4.1 (H2) */
