@@ -55,3 +55,30 @@ def test_destino_so_na_edicao_e_youtube_nao_grava(cliente, video_sintetico, monk
     r = cliente.post("/api/lotes", json={"modo": "edicao", "caminhos": [str(v)], "opcoes": {"destino": "xyz"}})
     assert r.status_code == 400
     assert cliente.get("/api/lotes/nao_existe/versao_curta").status_code == 404
+
+
+def test_os_dois_aparece_duas_vezes_em_prontos(cliente, lote_sintetico, transcricao_falsa):
+    """"Os dois": a longa (YouTube) e a curta (Reels/TikTok/Shorts) entram em Prontos e na biblioteca, cada uma com as
+    suas redes; marcar "Reels" na curta não marca o YouTube da longa."""
+    from cortes_app import config
+    lt = _lote_edicao(lote_sintetico, transcricao_falsa)
+    url = f"/api/lotes/{lt.id}/versao_curta"
+    cliente.put(url, json={"destino": "os_dois"})
+    pasta = config.LOTES / lt.id / "prontos"
+    pasta.mkdir(parents=True, exist_ok=True)
+    longo, curto = pasta / "T_youtube.mp4", pasta / "T_reels.mp4"
+    longo.write_bytes(b"x" * 10)
+    curto.write_bytes(b"y" * 10)
+    plano = pipeline.ler(lt.id, "plano.json")
+    plano["edicao"].update(arquivo=str(longo), duracao_final=270.0, arquivo_curto=str(curto), duracao_curta=172.0)
+    pipeline.gravar(lt.id, "plano.json", plano)
+    cfg = config.carregar()
+    redes_l, redes_c = cfg.get("redes_edicao") or [], cfg.get("redes_cortes") or []
+    prontos = cliente.get(f"/api/lotes/{lt.id}").json()["prontos"]
+    assert [p["versao"] for p in prontos] == ["longa", "curta"]
+    assert prontos[0]["duracao"] == 270.0 and prontos[1]["duracao"] == 172.0 and "T_reels.mp4" in prontos[1]["url"]
+    assert set(prontos[0]["postado_em"]) == set(redes_l) and set(prontos[1]["postado_em"]) == set(redes_c)
+    assert cliente.put(f"/api/cortes/{lt.id}/E1", json={"postado_em": {redes_c[0]: True}}).status_code == 200
+    bib = [c for c in cliente.get("/api/cortes").json() if c["lote"] == lt.id]
+    longa, curta = (next(c for c in bib if c.get("versao") == v) for v in ("longa", "curta"))
+    assert curta["postado_em"][redes_c[0]] is True and not any(longa["postado_em"].values())
