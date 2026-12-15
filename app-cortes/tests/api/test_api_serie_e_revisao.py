@@ -106,6 +106,7 @@ def test_faturamento_salvo_tira_a_pergunta_dos_lotes(cliente, lote_sintetico):
     b = lote_sintetico(nome="lb")
     for lote, data in ((a.id, "2026-12-13"), (b.id, "2026-12-12")):
         dados = pipeline.ler(lote, "lote.json")
+        dados["dia"] = data                       # dia da gravação do lote
         dados["serie_faturamento_pendente"] = {"data": data, "canal": "danilo", "pergunta": "Quanto o Danilo fez?"}
         pipeline.gravar(lote, "lote.json", dados)
     assert cliente.post("/api/canais/danilo/faturamento", json={"valor": 300, "data": "2026-12-13"}).status_code == 200

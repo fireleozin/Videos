@@ -136,3 +136,4 @@ de ajuda) entram na própria 1.4.0. Ficam para depois:
 - **P12 Estilo dos vídeos por canal** (hoje é um só para o app todo).
 - **P13 Dois PCs:** série e meta entram no H6 (pacote do canal) ou um PC fica dono do número.
 Não fazer: ligar memes/comentários/abertura forte por padrão; tela final "continua na Parte 2"; crescer o bloco de clima.
+- **P14 Desfoque opcional da placa do carro** (crítico visual da 1.4.0: a placa do Danilo fica legível por vários segundos).

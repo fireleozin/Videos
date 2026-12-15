@@ -1572,13 +1572,12 @@ def _atualizar_pendencias_serie(canal: str, data: str) -> None:
             pend = dados.get("serie_faturamento_pendente")
             if not isinstance(pend, dict) or pend.get("data") != data or pend.get("canal") != canal:
                 continue
-            with config.trava(pasta / "lote.json"):
-                try:
-                    pipeline.serie_do_lote(lote, congelar=False)
-                except Exception:  # noqa: BLE001
-                    dados = pipeline.ler(lote, "lote.json", {}) or {}
-                    dados["serie_faturamento_pendente"] = None
-                    pipeline.gravar_lote(lote, dados)
+            try:                     # (gravar_lote já usa a trava do lote.json)
+                pipeline.serie_do_lote(lote, congelar=False)
+            except Exception:  # noqa: BLE001
+                dados = pipeline.ler(lote, "lote.json", {}) or {}
+                dados["serie_faturamento_pendente"] = None
+                pipeline.gravar_lote(lote, dados)
         except Exception:  # noqa: BLE001
             continue
 
