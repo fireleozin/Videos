@@ -75,12 +75,22 @@ def _limpar(p: str) -> str:
     return _esc(re.sub(r"[.,;:]+$", "", p.upper()))
 
 
+def _par_inseparavel(prev: dict, wd: dict) -> bool:
+    """"R$" + valor e número + unidade ("10 MINUTOS", "143 KM") ficam no mesmo bloco da legenda."""
+    a, b = str(prev.get("w", "")), str(wd.get("w", ""))
+    return bool((re.fullmatch(r"R\$", a) and re.match(r"\d", b))
+                or (re.search(r"\d[\d.,]*\+?$", a) and re.sub(r"[^\wÀ-ú%]", "", b).upper() in _UNIDADES_JUNTAS))
+
+
 def _blocos(palavras: list, max_pal=3, max_chars=16, pausa=0.45) -> list:
     blocos, cur = [], []
     for wd in palavras:
         if cur:
             prev = cur[-1]
             tam = sum(len(x["w"]) + 1 for x in cur) + len(wd["w"])
+            if _par_inseparavel(prev, wd) and wd["t"] - prev["fim"] <= pausa and wd["seg"] == prev["seg"]:
+                cur.append(wd)
+                continue
             if (len(cur) >= max_pal or tam > max_chars or wd["t"] - prev["fim"] > pausa
                     or re.search(r"[.?!]$", prev["raw"]) or (prev["raw"].endswith(",") and len(cur) >= 2)
                     or wd["seg"] != prev["seg"]):
@@ -934,6 +944,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
     titulo = texto_tela(titulo)
     tit_ate = 0.0                        # até quando o gancho fica na tela (só se for desenhado de verdade)
+    legenda_depois_de = 0.0              # gancho que precisou descer (close): a legenda só entra depois dele
     if titulo and tit.get("mostrar", True):
         dur_tit = min(duracao_titulo([(w["t"], w["fim"], w["raw"], w["seg"]) for w in pal]), fim_legendas)
         estilo_g = tit.get("estilo") if tit.get("estilo") in ESTILOS_GANCHO else "atual"
@@ -987,9 +998,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     estilo_leg = leg.get("estilo") or "padrao"
     ancoras_emoji = []                   # (t, fim, x, y_topo, grupo, vizinhas) da palavra-chave de cada bloco
     n_antes_leg = len(ocupado)
+    pal_leg = [w for w in pal if w["t"] >= legenda_depois_de - 1e-6] if legenda_depois_de else pal
     if mostrar_legendas and vertical and estilo_leg in ESTILOS_NOVOS:
         try:
-            ev_l, faixas, ancoras_emoji = _legenda_nova(estilo_leg, pal, leg, W, H, y_leg, escala_leg, branco,
+            ev_l, faixas, ancoras_emoji = _legenda_nova(estilo_leg, pal_leg, leg, W, H, y_leg, escala_leg, branco,
                                                         leg.get("cor_destaque", "#FFE14D"), fim_legendas,
                                                         rostos_tempo, ocupado, planos, modo)
             ev += ev_l
@@ -998,13 +1010,22 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ancoras_emoji = []
             estilo_leg = "padrao"
     if mostrar_legendas and vertical and estilo_leg not in ESTILOS_NOVOS:
-        blocos = _blocos(pal, max_pal=int(leg.get("max_palavras", 3)), max_chars=16 if escala_leg >= 0.95 else 20)
+        blocos = _blocos(pal_leg, max_pal=int(leg.get("max_palavras", 3)),
+                         max_chars=16 if escala_leg >= 0.95 else 20)
         blocos = _sem_duvidosas(blocos)
         blocos = _caber_largura(blocos, tam_leg, LARG_MAX_BLOCO * W / 1080)
         try:
             ys = _y_blocos(blocos, rostos_tempo or [], W, H, y_leg, tam_leg, ocupado, planos, modo)
         except Exception:      # desviar do rosto é um extra: nunca derruba a legenda
             ys = None
+        try:                   # o rosto que passa pela legenda no meio do plano (chicote, câmera mexendo)
+            f_leg = _fonte_pil(tam_leg)
+            ys = _y_por_tempo(blocos, ys or [y_leg] * len(blocos), rostos_tempo or [], W, H, y_leg, tam_leg * 0.62,
+                              lambda bl: _largura(f_leg, " ".join(x["w"] for x in bl), 1),
+                              Y_MAX_LEGENDA * H / 1920 - tam_leg * 0.62, ocupado)
+            blocos, ys = _sem_escondidos(blocos, ys)
+        except Exception:
+            pass
         ev += _legenda_palavras(blocos, estilo_leg, W, y_leg, tam_leg, contorno, destaque, branco,
                                 leg.get("cor_destaque", "#FFE14D"), fim_legendas, ys)
         meia = tam_leg * 0.75
@@ -1013,7 +1034,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ocupado.append((yb - meia, yb + meia, bl[0]["t"], bl[-1]["fim"] + 0.4))
         if leg.get("emoji") and emojis_legenda is not None:
             try:
-                ancoras_emoji = _ancoras_classicas(pal, blocos, ys, W, y_leg, tam_leg, fim_legendas)
+                ancoras_emoji = _ancoras_classicas(pal_leg, blocos, ys, W, y_leg, tam_leg, fim_legendas)
             except Exception:
                 ancoras_emoji = []
     n_depois_leg = len(ocupado)
@@ -1228,6 +1249,64 @@ def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam:
     return ys
 
 
+SEGURA_MIN = 0.5            # a legenda que mudou de altura por causa do rosto fica pelo menos 0,5 s no lugar novo
+
+
+def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_padrao: float, meia: float, larg_fn,
+                 y_max: float, ocupado: list | None = None) -> list:
+    """Altura de cada bloco olhando o rosto AMOSTRA POR AMOSTRA durante o bloco (a do plano, de _y_blocos, é o ponto de
+    partida). O rosto que cruza a faixa da legenda (testa até a boca, com folga) no meio do plano faz o bloco subir
+    ou descer para fora dele; sem lugar, o bloco some (o áudio continua). Bloco sem nenhum rosto nas amostras (estrada,
+    painel) volta à altura padrão. Para não "piscar", a altura nova dura pelo menos SEGURA_MIN. None = escondido."""
+    y_min = Y_MIN_LEGENDA * H / 1920 + meia
+    margem = 12 * H / 1920
+
+    def faixas_do(bl):
+        t0, t1 = bl[0]["t"], bl[-1]["fim"]
+        larg = larg_fn(bl)
+        bx0, bx1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
+        amostras = [lst for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
+        fx = [_faixa_rosto(r, H, TESTA_ACIMA, BOCA_ABAIXO) for lst in amostras for r in lst
+              if _x_rosto(r, W, H)[0] < bx1 and bx0 < _x_rosto(r, W, H)[1]]
+        return amostras, fx
+
+    def livre(y, fx, t0, t1):
+        if any(f0 < y + meia and y - meia < f1 for f0, f1 in fx):
+            return False
+        return not any(ta < t1 and t0 < tb and y - meia < b and a < y + meia for a, b, ta, tb in ocupado or [])
+
+    out, info = [], []
+    for bi, bl in enumerate(blocos):
+        y = ys[bi] if bi < len(ys) and ys[bi] is not None else y_padrao
+        amostras, fx = faixas_do(bl)
+        t0, t1 = bl[0]["t"], bl[-1]["fim"]
+        info.append((fx, t0, t1))
+        if amostras and not any(amostras):          # sem rosto nenhum: altura padrão (nada para desviar)
+            out.append(y_padrao if livre(y_padrao, [], t0, t1) else y)
+            continue
+        if livre(y, fx, t0, t1):
+            out.append(y)
+            continue
+        cands = [y_padrao]
+        if fx:
+            cands += [max(f1 for _, f1 in fx) + margem + meia, min(f0 for f0, _ in fx) - margem - meia]
+        cands = sorted((c for c in cands if y_min <= c <= y_max), key=lambda c: abs(c - y))
+        out.append(next((int(round(c)) for c in cands if livre(c, fx, t0, t1)), None))
+    # sem "pisca": bloco curto numa altura diferente dos dois vizinhos (iguais) fica com a deles, se ali estiver livre
+    for bi in range(1, len(out) - 1):
+        fx, t0, t1 = info[bi]
+        if out[bi] != out[bi - 1] and out[bi - 1] == out[bi + 1] and out[bi - 1] is not None \
+                and t1 - t0 < SEGURA_MIN and livre(out[bi - 1], fx, t0, t1):
+            out[bi] = out[bi - 1]
+    return out
+
+
+def _sem_escondidos(blocos: list, ys: list) -> tuple:
+    """Tira os blocos escondidos (y None) de _y_por_tempo."""
+    pares = [(bl, y) for bl, y in zip(blocos, ys) if y is not None]
+    return [b for b, _ in pares], [y for _, y in pares]
+
+
 SELO_X, SELO_Y, SELO_TAM, SELO_RAIO = 60, 270, 46, 18   # 46 px: legível no celular (crítico: 44-48)
 SELO_DUR, SELO_SERIE_DUR = 2.0, 3.0
 
@@ -1306,8 +1385,8 @@ def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, 
     if serie:
         t = achar(tit_ate + 0.05 if tit_ate > 0 else 0.6, SELO_SERIE_DUR)
         if t is not None:
-            tam_s = 42 if vertical else 34
-            ev += _pilula(t, t + SELO_SERIE_DUR, serie, W, H, W / 2, y, tam_s, True)
+            tam_s = SELO_TAM if vertical else 34     # mesmo tamanho, fonte e alinhamento do selo de horário
+            ev += _pilula(t, t + SELO_SERIE_DUR, serie, W, H, SELO_X if vertical else 40, y, tam_s, False)
             usados.append((t, t + SELO_SERIE_DUR))
             ocupado.append((y - 1.5 * tam_s / 2, y + 1.5 * tam_s / 2, t, t + SELO_SERIE_DUR))
     for tm, texto in sorted(selos, key=lambda x: x[0]):
@@ -1443,8 +1522,8 @@ _NOVOS = {
     "marca_texto": ("Poppins Black", 130, 3, 16, 1, 4, 780),
     "empilhado": ("Anton", 100, 8, 40, 3, 0, 790),
     "neon": ("TikTok Sans 36pt ExtraBold", 106, 3, 16, 1, 0, 780),
-    "editorial": ("Inter", 74, 5, 22, 1, 0, 800),
-    "conversa": ("Poppins SemiBold", 92, 9, 40, 2, 0, 720),
+    "editorial": ("Inter", 80, 5, 22, 1, 0, 800),
+    "conversa": ("Poppins SemiBold", 116, 9, 40, 2, 0, 740),
 }
 ESTILOS_NOVOS = tuple(_NOVOS)
 _RAPIDOS = {"explosao", "uma_palavra", "marca_texto", "neon"}     # 1 a 3 palavras (máx. da Aparência)
@@ -1553,11 +1632,36 @@ def _emoji_da_chave(grupo: list, vizinhas: list) -> str | None:
 
 
 def _txt_palavra(wd: dict, maiusc: bool) -> str:
-    """Texto da palavra na tela: MAIÚSCULO (o de sempre) ou como foi dito ("Hoje eu fiz"), sem a pontuação do fim."""
+    """Texto da palavra na tela: MAIÚSCULO (o de sempre) ou em caixa de frase ("Hoje eu fiz"), sem a pontuação do
+    fim."""
     if maiusc or wd["w"] == "•••":
         return wd["w"]
-    t = re.sub(r"[.,;:]+$", "", wd["raw"]) or wd["raw"]
+    raw = wd.get("frase") or wd["raw"]
+    t = re.sub(r"[.,;:]+$", "", raw) or raw
     return _esc(t)
+
+
+def _caixa_de_frase(pal: list) -> None:
+    """wd["frase"]: a palavra em caixa de frase. O Whisper põe maiúscula no começo de cada trecho dele ("Eu", "Mano"
+    no meio da frase): só a 1ª palavra da frase (depois de . ? ! ou do começo) fica maiúscula; palavra comum do
+    português vira minúscula; nome próprio ("Sorocaba", "Uber") e sigla ("PIX") ficam como vieram."""
+    inicio = True
+    for wd in pal:
+        raw = str(wd["raw"])
+        letras = re.sub(r"[^A-Za-zÀ-ú]", "", raw)
+        if inicio:
+            novo = raw[:1].upper() + raw[1:] if raw[:1].isalpha() else raw
+        elif letras and letras[:1].isupper() and not (len(letras) >= 2 and letras.isupper()):
+            minus = raw.lower()
+            base = re.sub(r"[^\wÀ-ú]", "", minus)
+            freq = _frequencia_pt(base)
+            comum = (base in _VAZIAS or base in _MULETAS or _sem_acento(base) in _MULETAS
+                     or (freq is not None and freq >= 4.0))
+            novo = minus if comum else raw
+        else:
+            novo = raw
+        wd["frase"] = novo
+        inicio = bool(re.search(r"[.?!…]$", raw.strip()))
 
 
 class _Est:
@@ -1763,28 +1867,27 @@ def _r_minimalista(est, bl, y, tam, fim_b, bi):
 
 
 def _r_revelar(est, bl, y, tam, fim_b, bi):
+    """Palavras surgem quando ditas. O bloco é ancorado pela LINHA DE CIMA (a 1ª linha fica sempre no mesmo lugar;
+    a 2ª, quando existe, entra embaixo, nunca empurra a de cima para o queixo) e cada linha mostra só o que já foi
+    dito, centrado (nada de palavra sozinha deslocada pelo espaço das que ainda não vieram)."""
     cx = est.W // 2
     linhas = _quebra_2(est, bl, tam)
     n1 = len(linhas[0])
+    topo = y - est.tam                     # o bloco reserva 2 linhas (y é o centro delas)
     ev = []
     for k, a, b in _intervalos(bl, fim_b):
-        txt = ""
-        for j, x in enumerate(bl):
+        partes = ["", ""]
+        for j, x in enumerate(bl[:k + 1]):
             if j < k:
                 c = est.verde if x.get("dinheiro") and not x.get("outra") else est.base(x)   # o valor fica verde
-                s = f"{{\\alpha&H00&\\blur0\\c&H{c}&}}{est.texto(x)}"
-            elif j == k:     # entra: transparente -> opaca, desfocada -> nítida, na cor de destaque
-                s = f"{{\\alpha&HFF&\\blur6\\c&H{est.valor(x)}&\\t(0,130,\\alpha&H00&\\blur0)}}{est.texto(x)}"
-            else:            # ainda não dita: ocupa o lugar (a linha não "anda"), mas invisível
-                s = f"{{\\alpha&HFF&\\blur0}}{est.texto(x)}"
-            if j == 0:
-                txt = s
-            elif j == n1 and len(linhas) > 1:
-                txt += "\\N" + s
-            else:
-                txt += " " + s
-        ev.append(_ev(1, a, b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\fsp{est.esp}\\bord6\\3c&H000000&"
-                               f"\\shad3\\4c&H000000&\\4a&H60&\\q2}}{txt}"))
+                s_ = f"{{\\alpha&H00&\\blur0\\c&H{c}&}}{est.texto(x)}"
+            else:            # entra: transparente -> opaca, desfocada -> nítida, na cor de destaque
+                s_ = f"{{\\alpha&HFF&\\blur6\\c&H{est.valor(x)}&\\t(0,130,\\alpha&H00&\\blur0)}}{est.texto(x)}"
+            li = 0 if j < n1 or len(linhas) == 1 else 1
+            partes[li] = f"{partes[li]} {s_}" if partes[li] else s_
+        txt = partes[0] + (f"\\N{partes[1]}" if partes[1] else "")
+        ev.append(_ev(1, a, b, f"{{\\an8\\pos({cx},{topo:.0f})\\fn{est.fonte}\\fs{tam}\\fsp{est.esp}\\bord6"
+                               f"\\3c&H000000&\\shad3\\4c&H000000&\\4a&H60&\\q2}}{txt}"))
     return ev
 
 
@@ -1925,10 +2028,11 @@ def _r_editorial(est, bl, y, tam, fim_b, bi):
                 c = "000000" if sombra else est.base(x)
                 ps.append(f"{{\\c&H{c}&\\alpha&H{'40' if sombra else '00'}&}}{est.texto(x)}")
         return " ".join(ps)
-    return [_ev(0, a, fim_b, f"{{\\an5\\pos({cx},{y + 5})\\fn{est.fonte}\\fs{tam}\\bord5\\3c&H000000&\\3a&H40&"
-                             f"\\shad0\\blur10\\fad(150,0)}}" + linha(True)),
-            _ev(1, a, fim_b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\bord0\\shad0\\fad(150,0)}}"
-                             + linha(False))]
+    # sombra larga e escura + contorno fino: o branco fino do Inter não some na jaqueta clara nem no céu
+    return [_ev(0, a, fim_b, f"{{\\an5\\pos({cx},{y + 5})\\fn{est.fonte}\\fs{tam}\\bord7\\3c&H000000&\\3a&H30&"
+                             f"\\shad0\\blur12\\fad(150,0)}}" + linha(True)),
+            _ev(1, a, fim_b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\bord2\\3c&H000000&\\shad0"
+                             f"\\fad(150,0)}}" + linha(False))]
 
 
 _DESENHOS = {"explosao": _r_explosao, "uma_palavra": _r_uma_palavra, "minimalista": _r_minimalista,
@@ -1972,7 +2076,7 @@ def _ancora_chave(est: _Est, bl: list, y: float, tam: int):
         ini = faixa[0] - (n1 if li else 0)
         fim = min(faixa[1] - (n1 if li else 0), len(palavras) - 1)
         pos = _centros(est, palavras, tam, W / 2)
-        topo = y - tam * len(linhas) / 2          # acima do bloco todo (na 2ª linha, ficaria em cima da 1ª)
+        topo = y - est.tam                         # acima do bloco todo (ancorado pela linha de cima)
         return ((pos[ini][0] + pos[fim][1]) / 2, topo + tam * 0.12)
     if est.estilo == "editorial":
         return (W / 2, y - tam * 1.73 * 0.42)
@@ -2096,6 +2200,7 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
     [(t, fim, x, y_topo, grupo, vizinhas)])."""
     est = _Est(estilo, W, H, escala, branco, destaque_hex)
     _marcar_chave(pal)
+    _caixa_de_frase(pal)
     meia = _meia_altura(est)
     y_max = Y_MAX_LEGENDA * H / 1920 - meia
     y_base = int(min(y_leg, y_max))
@@ -2114,6 +2219,12 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
         return ev, faixas, []
     blocos = _blocos_novos(pal, est, int(leg.get("max_palavras", 3)))
     ys = ys_de(blocos)
+    try:                   # o rosto que passa pela legenda no meio do plano: sobe, desce ou esconde o bloco
+        ys = _y_por_tempo(blocos, ys, rostos_tempo or [], W, H, y_base, meia,
+                          lambda bl: min(est.largura(bl), est.larg_max), y_max, ocupado)
+        blocos, ys = _sem_escondidos(blocos, ys)
+    except Exception:
+        pass
     ev, faixas, ancoras = [], [], []
     desenho = _DESENHOS[estilo]
     for bi, bl in enumerate(blocos):
@@ -2185,12 +2296,13 @@ def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_out
         if any(abs(t - o) < 1.0 for o in inicios_outros) or any(a0 < fim and t < a1 for a0, a1 in bloqueios or []):
             continue
         x_min, x_max = 60 * W / 1080 + lado / 2, 900 * W / 1080 - lado / 2
-        # 1º acima da palavra-chave; se ali bate no rosto (close da GoPro: o queixo desce até a legenda),
-        # ao lado do bloco, na altura da legenda (direita, depois esquerda)
-        cands = [(min(max(x, x_min), x_max), y_topo - 12 - lado / 2)]
+        # 1º ao lado da linha, na altura da legenda (direita, depois esquerda: no close o rosto ocupa o espaço de
+        # cima); depois acima da palavra-chave
+        cands = []
         if lados:
             bx0, bx1, yc = lados
             cands += [(bx1 + 34 + lado / 2, yc), (bx0 - 34 - lado / 2, yc)]   # folga do contorno
+        cands.append((min(max(x, x_min), x_max), y_topo - 12 - lado / 2))
 
         def serve(cx, cy):
             x0, x1, y0, y1 = cx - lado / 2, cx + lado / 2, cy - lado / 2, cy + lado / 2

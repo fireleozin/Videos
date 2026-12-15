@@ -2145,7 +2145,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             if ws_fim:
                 folga_fim = b - pausas._fim_real(ws_fim[-1])
                 if -0.05 <= folga_fim < RESPIRO_MIN:
-                    respiro_extra = round(RESPIRO_ALVO - max(folga_fim, 0.0), 3)
+                    respiro_extra = round(max(RESPIRO_ALVO - max(folga_fim, 0.0), 0.0), 3)
+                    respiro_extra = respiro_extra if respiro_extra >= 0.05 else 0.0
 
         # 1) enquadramento
         modo_pedido = corte.get("modo") or "auto"
