@@ -12,6 +12,8 @@ pytestmark = pytest.mark.rapido
     "esse mês eu tô devendo o cartão, minha dívida tá alta",
     "eu ganhava dois mil, hoje eu faço cinco no Uber",
     "a gente paga o aluguel com a grana das corridas",
+    "Meu salário de estagiário é pouco, por isso eu rodo de Uber.",
+    "Eu pago o aluguel com o Uber.",
 ])
 def test_financas_do_proprio_criador_nao_pedem_consentimento(frase):
     assert not H.vida_de_terceiro([frase])
@@ -22,6 +24,10 @@ def test_financas_do_proprio_criador_nao_pedem_consentimento(frase):
     "ela tá devendo o aluguel faz três meses",
     "o passageiro me contou que é aposentado e ganha pouco",
     "o marido dela foi demitido semana passada",
+    "Meu amigo tá desempregado e devendo o aluguel.",
+    "A minha mãe tá doente, gente.",
+    "Meu pai foi demitido ontem.",
+    "O passageiro falou do divórcio dele e do salário.",
 ])
 def test_vida_de_terceiro_pede_consentimento(frase):
     assert H.vida_de_terceiro([frase])
@@ -38,6 +44,10 @@ def _pal(t):
     ("em dois mil e vinte eu comecei", "2020"),
     ("tô com cem por cento de bateria", "100%"),
     ("rodei duzentos quilômetros", "200"),
+    ("ganhei muito dinheiro em dois mil e vinte", "2020"),
+    ("o carro é dois mil e quinze", "2015"),
+    ("paguei o IPVA de dois mil e vinte e quatro", "2024"),
+    ("fiz dois mil e cem essa semana", "R$ 2.100"),
 ])
 def test_ano_x_dinheiro(frase, esperado):
     assert [x[2] for x in N.converter_palavras(_pal(frase))] == [esperado]
@@ -51,7 +61,10 @@ def test_hashtags_por_canal_e_padrao_antigo():
     assert H.hashtags_do_canal(dict(cfg, canal="jogos")) == ""                   # outro canal: sem as de motorista
     editado = dict(cfg, hashtags="#minha #lista #99pop")
     assert H.hashtags_do_canal(editado) == "#minha #lista #99pop"                # lista editada nunca é trocada
-    assert "#99pop" not in H.hashtags_do_canal(dict(editado, _texto_lote="hoje só Uber"))   # plataforma não dita
+    assert H.hashtags_do_canal(dict(editado, _texto_lote="hoje só Uber")) == "#minha #lista #99pop"   # editada: intacta
+    from cortes_app import config
+    padrao = dict(cfg, hashtags=config.PADRAO["hashtags"], _texto_lote="hoje eu rodei na 99")
+    assert "#uber" not in H.hashtags_do_canal(padrao)          # na lista padrão, plataforma não dita sai
     migrado = dict(cfg, canais=[{"id": "danilo", "hashtags": "#a"}, {"id": "jogos"}])
     assert H.hashtags_do_canal(migrado) == "#a" and H.hashtags_do_canal(dict(migrado, canal="jogos")) == ""
 
@@ -67,3 +80,25 @@ def test_nome_liberado_e_cena_encenada_nao_bipam():
     c = {"trechos": [{"video": "V1", "inicio": 0, "fim": 2}]}
     H._ocultar(c, {"V1": v}, dict(cfg, cenas_encenadas=True))
     assert not [o for o in c["ocultar"] if o["motivo"] == "nome"]
+
+
+def test_vocabulario_nao_mistura_lotes():
+    def v(caminho, frases):
+        pal, t = [], 0.0
+        for fr in frases:
+            for w in fr.split():
+                pal.append([t, t + 0.3, w, 0.6]); t += 0.4
+        return {"caminho": caminho, "transcricao": {"palavras": pal, "segmentos": []}}
+    H._vocabulario.__dict__.pop("cache", None)
+    assert "roletar" in H._vocabulario({"V1": v("a.mp4", ["vou roletar", "bora roletar"])})
+    assert "xyzbla" in H._vocabulario({"V1": v("b.mp4", ["xyzbla aqui", "xyzbla de novo"])})
+
+
+def test_nome_liberado_de_varias_palavras():
+    v = {"id": "V1", "transcricao": {"palavras": [[0, .4, "pegar", .9], [.4, .8, "a", .9], [.8, 1.2, "Ana", .9],
+                                                   [1.2, 1.6, "Paula", .9], [1.6, 2.0, "agora", .9]],
+                                      "segmentos": [{"ini": 0, "fim": 2, "texto": "pegar a Ana Paula agora"}],
+                                      "duracao": 2.0}}
+    c = {"trechos": [{"video": "V1", "inicio": 0, "fim": 2}]}
+    H._ocultar(c, {"V1": v}, {"canal": "c1", "canais": [{"id": "c1", "nomes_liberados": ["Ana Paula"]}]})
+    assert not [o for o in c["ocultar"] if o["acao"] == "bipar"]

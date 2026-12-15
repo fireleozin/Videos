@@ -800,7 +800,10 @@ def separar_reservas(cortes: list, cfg: dict) -> list:
     ativos = [c for c in cortes if c.get("aprovado", True)]
     longos = sorted([c for c in ativos if c.get("longo") and not c.get("alerta_longo")], key=lambda c: -c.get("forca", 0))
     escolhidos = longos[:n_longos]
-    resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: -c.get("forca", 0))
+    # rebaixado (o acabamento não fechou bem sem ficar curto) só entra se faltar corte
+    def rebaixado(c):
+        return bool(c.get("rebaixado")) or any(str(a).startswith("Rebaixado para a reserva") for a in c.get("avisos") or [])
+    resto = sorted([c for c in ativos if c not in escolhidos], key=lambda c: (rebaixado(c), -c.get("forca", 0)))
     for c in resto:
         if len(escolhidos) >= n:
             break
@@ -847,7 +850,7 @@ def agendar(cortes: list, cfg: dict) -> list:
             antes["horario"], depois["horario"] = depois["horario"], antes["horario"]
 
     ativos = [c for c in cortes if c.get("aprovado", True)]
-    for c in ativos:          # Parte 1 → Parte 2 em horários seguidos, no fim do dia (ex.: 18h e 21h)
+    for c in ativos:          # Parte 1 → Parte 2 em horários SEGUIDOS
         par = _par(c, ativos)
         if par is None or (c.get("parte") or {}).get("n") != 1 or not c.get("horario") or not par.get("horario"):
             continue
@@ -855,15 +858,18 @@ def agendar(cortes: list, cfg: dict) -> list:
         if len(usados) < 2:
             trocar_se(c, par)
             continue
-        alvo1, alvo2 = usados[-2], usados[-1]
-        # os outros são redistribuídos nos horários que sobram, como no agendamento normal: o mais forte e os
-        # longos mais tarde (nenhum longo cai para as 9h por causa do par)
-        outros = sorted([x for x in ativos if x.get("horario") and x not in (c, par)],
-                        key=lambda x: (x.get("longo", False), x.get("forca", 0)))
-        sobra = [h for h in usados if h not in (alvo1, alvo2)]
-        for x, h in zip(outros, sobra[-len(outros):] if outros else []):
+        outros = [x for x in ativos if x.get("horario") and x not in (c, par)]
+        forca_par = max(c.get("forca", 0), par.get("forca", 0))
+        # quem fica acima do par (mais tarde): os longos e os mais fortes que ele, a não ser que o par tenha um longo
+        par_longo = bool(c.get("longo") or par.get("longo"))
+        acima = sorted([x for x in outros if (not par_longo and x.get("longo"))
+                        or (x.get("longo") == par_longo and x.get("forca", 0) > forca_par)
+                        or (par_longo and x.get("longo") and x.get("forca", 0) > forca_par)],
+                       key=lambda x: (x.get("longo", False), x.get("forca", 0)))
+        abaixo = sorted([x for x in outros if x not in acima], key=lambda x: (x.get("longo", False), x.get("forca", 0)))
+        ordem_nova = abaixo + [c, par] + acima               # do horário mais cedo ao mais tarde
+        for x, h in zip(ordem_nova, usados[-len(ordem_nova):]):
             x["horario"] = h
-        c["horario"], par["horario"] = alvo1, alvo2
     revela = [c for c in ativos if c.get("arco_do_dia") or c.get("tipo_historia") == "fechamento"]
     for c in ativos:          # a pergunta do resultado prepara a revelação: vai no horário logo antes dela
         if c.get("pergunta_resultado") and revela and c.get("horario"):

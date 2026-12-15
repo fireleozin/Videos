@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
@@ -469,9 +469,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
         <div className="min-w-0">
           <div className="mb-3 flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              <Segmentado tam="sm" valor={ordem} mudar={setOrdem} opcoes={[
-                { valor: 'nota', rotulo: 'Melhor nota', icone: Trophy },
-                { valor: 'video', rotulo: 'Ordem no vídeo', icone: ListOrdered },
+              <Segmentado tam="sm" className="flex-nowrap" valor={ordem} mudar={setOrdem} opcoes={[
+                { valor: 'nota', rotulo: <>Melhor nota</>, icone: Trophy },
+                { valor: 'video', rotulo: <><span className="max-[1439px]:hidden">Ordem no vídeo</span><span className="min-[1440px]:hidden">No vídeo</span></>, icone: ListOrdered },
               ]} />
               <IndicadorSalvo estado={edit.estado} tentar={edit.salvar} />
             </div>
@@ -535,13 +535,14 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
             </Aviso>
           )}
           {pend && !fatSalvo && (
-            <div className="mb-3 rounded-xl border border-info/25 bg-info/[0.06] px-3.5 py-3" role="group" aria-labelledby="fat-pend">
-              <label id="fat-pend" htmlFor="fat-pend-valor" className="block text-[14px] font-medium text-texto">{pend.pergunta}</label>
-              <p className="mt-0.5 text-[12px] leading-[18px] text-texto2">O selo da série (“DIA N · META…”) usa o valor do dia da gravação. Sem ele, o selo fica para depois.</p>
-              <div className="mt-2 flex max-w-sm gap-2">
-                <CampoDinheiro id="fat-pend-valor" className="min-w-0 flex-1" valor={fatValor} mudar={setFatValor} aoEnter={salvarFaturamentoDoDia} />
+            <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-info/25 bg-info/[0.06] px-3.5 py-2" role="group" aria-labelledby="fat-pend"
+              title="O selo da série (“DIA N · META…”) usa o valor do dia da gravação. Sem ele, o selo fica para depois.">
+              <label id="fat-pend" htmlFor="fat-pend-valor" className="text-[14px] font-medium text-texto">{pend.pergunta}</label>
+              <span className="flex min-w-[220px] flex-1 gap-2">
+                <CampoDinheiro id="fat-pend-valor" className="min-w-0 flex-1" valor={fatValor} mudar={setFatValor} aoEnter={salvarFaturamentoDoDia} descrito="fat-pend-ajuda" />
                 <Botao disabled={fatValor == null} carregando={fatSalvando} onClick={salvarFaturamentoDoDia}>Anotar</Botao>
-              </div>
+              </span>
+              <span id="fat-pend-ajuda" className="w-full text-[12px] leading-4 text-texto2">Para o selo da série do vídeo (“DIA N · META…”).</span>
             </div>
           )}
           {lote.selo_serie?.texto && (
@@ -552,13 +553,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 title="O selo ficou guardado como estava no dia da gravação. Atualizar faz o app calcular de novo ao gerar.">Atualizar</Botao>
             </p>
           )}
-          {algumaAutomacao && (
-            <Dica id="revisao-o-que-o-app-fez" className="mb-3">
-              Cada corte mostra numa linha o que o app fez sozinho (repetições tiradas, bipes, enfeites). Clique em “Ver e desfazer” para conferir e mudar.
-            </Dica>
-          )}
           <div className="space-y-3">
-            {paraPostar.map((c) => (
+            {paraPostar.map((c, i) => (
+              <Fragment key={c.id}>
               <CartaoCorte key={c.id} c={c} numero={numero[c.id]} loteId={lote.id} videos={lote.videos}
                 selecionado={c.id === selecionado} longoMin={longoMin} aoSelecionar={() => selecionar(c)}
                 mudar={(fn) => mudarCorte(c, fn)}
@@ -568,6 +565,13 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, rotuloR
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
                 padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
                 aoLiberarNome={liberarNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} />
+              {/* a dica explica a linha da varinha do cartão logo acima */}
+              {i === 0 && algumaAutomacao && (
+                <Dica id="revisao-o-que-o-app-fez">
+                  Cada corte mostra numa linha o que o app fez sozinho (repetições tiradas, bipes, enfeites). Clique nela para conferir e mudar.
+                </Dica>
+              )}
+              </Fragment>
             ))}
           </div>
           {/* "Mais sugestões": reservas e outras ideias, recolhido no fim (o placar só conta os cortes de cima) */}

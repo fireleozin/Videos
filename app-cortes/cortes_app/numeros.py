@@ -188,18 +188,37 @@ def _contexto_hora(toks: list, i0: int, i1: int) -> bool:
     return bool(HORA_DEPOIS.match(" ".join(toks[i1 + 1:i1 + 3])))
 
 
+# o que vem antes de "de/do" e faz o número ser VALOR ("conta de dois mil", "multa de dois mil e vinte")
+_SUBST_VALOR = {"conta", "corrida", "multa", "viagem", "gasto", "salario", "aluguel", "parcela", "prestacao", "boleto",
+                "fatura", "faturamento", "lucro", "gorjeta", "preco", "valor", "divida", "meta", "total", "pix",
+                "transferencia", "deposito", "saque", "conserto", "pneu", "oleo", "revisao", "semana", "mes", "dia"}
+_CONTEXTO_ANO = {"carro", "modelo", "ano", "moto", "placa", "ipva", "licenciamento", "fabricacao", "versao", "safra",
+                 "nasci", "nasceu", "formei", "casei", "comecei", "comprei"}
+
+
 def _eh_ano(toks: list, i0: int, valor: float, i1: int | None = None) -> bool:
-    """Ano, não dinheiro: só com "em/no/desde/ano de" logo antes ("em dois mil e vinte e seis") ou "ano" logo
-    depois. Verbo de valor ou palavra de dinheiro perto vence ("faturei dois mil e cinquenta", "paguei dois mil e
-    cem", "fechei a semana com mil novecentos e oitenta" são valores)."""
-    if not (1900 <= valor <= 2100) or valor != int(valor):
+    """Ano, não dinheiro (um ano nunca leva ponto de milhar):
+    - "em/no/desde/de/do" logo antes de 1950–2099, sem moeda logo depois e sem verbo de valor/substantivo de valor
+      colado antes da preposição ("ganhei muito dinheiro em dois mil e vinte" é ano; "uma conta de dois mil" é valor);
+    - contexto de carro/data por perto ("o carro é dois mil e quinze", "IPVA de dois mil e vinte e quatro");
+    - "ano" logo depois.
+    Verbo de valor colado no número ("faturei dois mil e cinquenta", "paguei dois mil e cem") é valor."""
+    if not (1950 <= valor <= 2099) or valor != int(valor):
         return False
     antes = toks[i0 - 1] if i0 > 0 else ""
+    antes2 = toks[i0 - 2] if i0 > 1 else ""
     depois = toks[i1 + 1] if i1 is not None and i1 + 1 < len(toks) else ""
-    perto = set(toks[max(0, i0 - 6):i0]) | ({depois} if depois else set())
-    if MOEDA.match(depois) or perto & VERBO_VALOR or CONTEXTO_DINHEIRO.search(" ".join(toks[max(0, i0 - 6):i0])):
+    if MOEDA.match(depois) or antes in VERBO_VALOR:
         return False
-    return antes in ("em", "no", "desde") or toks[max(0, i0 - 2):i0] == ["ano", "de"] or depois in ("ano", "anos")
+    if depois in ("ano", "anos") or toks[max(0, i0 - 2):i0] == ["ano", "de"]:
+        return True
+    if set(toks[max(0, i0 - 5):i0]) & _CONTEXTO_ANO:
+        return True
+    if antes in ("em", "no", "desde", "ate"):
+        return antes2 not in VERBO_VALOR
+    if antes in ("de", "do"):
+        return antes2 not in _SUBST_VALOR and antes2 not in VERBO_VALOR
+    return False
 
 
 def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) -> bool:

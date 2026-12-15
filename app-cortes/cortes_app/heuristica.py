@@ -217,7 +217,9 @@ def hashtags_do_canal(cfg: dict) -> str:
         from . import config as _config
         tags = _config.PADRAO.get("hashtags", tags)
     texto = cfg.get("_texto_lote")
-    if texto is not None:                          # lista antiga (padrão): plataforma só se foi dita no lote
+    from . import config as _cfgmod
+    padroes = HASHTAGS_PADRAO_ANTIGOS | {" ".join(str(_cfgmod.PADRAO.get("hashtags", "")).lower().split())}
+    if texto is not None and " ".join(tags.lower().split()) in padroes:   # só na lista padrão; editada não muda
         tags = " ".join(t for t in tags.split() if not (t.lower() in PLATAFORMAS
                                                         and not re.search(PLATAFORMAS[t.lower()], texto, re.I)))
     return tags
@@ -1289,10 +1291,18 @@ PERGUNTA_RESULTADO = re.compile(r"quanto (ser[áa] que )?(eu )?(fatur|ganh|fiz|d
                                 re.I)
 
 
-PRIMEIRA_PESSOA = re.compile(r"\b(meu|minha|meus|minhas|eu (pago|devo|ganho|ganhava|recebo|tenho|tive|fiz|faço|"
-                             r"juntei|guardo|invisto|quero|vou)|a gente (paga|deve|ganha))\b", re.I)
+_PARENTE = (r"amig[oa]s?|m[ãa]e|pai|irm[ãa]o?s?|filh[oa]s?|esposa|marido|mulher|namorad[oa]|noiv[oa]|ti[oa]s?|"
+            r"prim[oa]s?|av[óô]s?|sogr[oa]|cunhad[oa]|vizinh[oa]|colega|chefe|patr[ãa]o|parceir[oa]|conhecid[oa]|"
+            r"passageir[oa]|cliente|sobrinh[oa]|enteado|padrasto|madrasta|genro|nora|ex")
+# primeira pessoa = "eu + verbo" ou "meu/minha + coisa das MINHAS finanças" (nunca "meu amigo", "minha mãe")
+PRIMEIRA_PESSOA = re.compile(r"\b(eu (pago|devo|ganho|ganhava|recebo|tenho|tive|fiz|faço|juntei|guardo|invisto|quero|"
+                             r"vou|tô|estou|t[áa]va|fiquei|rodo)|a gente (paga|deve|ganha|t[áa])|"
+                             r"(meu|minha|meus|minhas) (sal[áa]rio|aluguel|conta|contas|d[íi]vida|d[íi]vidas|carro|"
+                             r"gasolina|meta|faturamento|cart[ãa]o|parcela|financiamento|investimento|reserva|"
+                             r"est[áa]gio|trabalho|corrida|dinheiro|grana|ganho|lucro|gasto|boleto|imposto))\b", re.I)
 TERCEIRO = re.compile(r"\b(ele|ela|o cara|a mulher|o marido|a esposa|o filho|a filha|seu filho|sua filha|dele|dela|"
-                      r"o menino|a menina|o moleque|o passageiro|a passageira|o senhor|a senhora|o tio|a tia)\b", re.I)
+                      r"o menino|a menina|o moleque|o passageiro|a passageira|o senhor|a senhora|o tio|a tia|"
+                      r"(meu|minha|meus|minhas|o|a|um|uma|seu|sua) (" + _PARENTE + r"))\b", re.I)
 
 
 def vida_de_terceiro(frases_txt: list) -> bool:
@@ -1302,10 +1312,10 @@ def vida_de_terceiro(frases_txt: list) -> bool:
     for t in frases_txt:
         if not PRIVADO.search(t):
             continue
+        if TERCEIRO.search(t):              # "meu amigo tá desempregado", "a minha mãe tá doente": de outra pessoa
+            return True
         if PRIMEIRA_PESSOA.search(t):
             continue
-        if TERCEIRO.search(t):
-            return True
     return False
 
 
@@ -1664,16 +1674,17 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
                     (melhor_g is None or g_m > melhor_g):
                 melhor_k, melhor_g = m, g_m
         if melhor_k is not None:
-            f0 = fs[melhor_k]
-            resto = dict(c, trechos=[dict(t, inicio=f0["ini"])] + list(c["trechos"][1:]))
-            if _net(resto, por_id, {}) < CURTO_MIN:
-                melhor_k = None                    # começando no gancho ficaria curto demais: mantém o começo
-        if melhor_k is not None:
             f = fs[melhor_k]
             ini_cl = (_inicio_clausula(v, f, re.compile(r"\b\d+ ?(quil[ôo]metros|km|reais|horas)\b", re.I))
                       if PERGUNTA_RESULTADO.search(f["texto"]) else None) \
                 or _inicio_clausula(v, f, VIRADA) or _inicio_clausula(v, f, G_SURPRESA)
-            a, k = (ini_cl if ini_cl is not None else f["ini"] - 0.12), melhor_k
+            novo_a = ini_cl if ini_cl is not None else f["ini"] - 0.12
+            # mede do começo DE VERDADE (a oração do gancho), com folga: o acabamento do fim ainda tira o rabo
+            resto = dict(c, trechos=[dict(t, inicio=novo_a)] + list(c["trechos"][1:]))
+            if _net(resto, por_id, {}) < CURTO_MIN + 3.0:
+                melhor_k = None                    # começando no gancho ficaria curto demais: mantém o começo
+        if melhor_k is not None:
+            a, k = novo_a, melhor_k
             c.setdefault("ajustes_inicio", []).append("começa na frase-gancho do meio")
     # (2) vocativo solto no começo
     w0 = fs[k]["w0"]
@@ -2019,6 +2030,33 @@ COMUNS_CURTAS = set(norm("tá ta é e né ne aí ai eu a o os as de do da dos da
 MARGEM_BIP = 0.25        # s em volta das palavras bipadas
 
 
+def _frases_liberadas(cfg: dict) -> list:
+    """Nomes liberados do canal como listas de palavras ("Ana Paula" → ["ana", "paula"])."""
+    out = []
+    for c in cfg.get("canais") or []:
+        if isinstance(c, dict) and c.get("id") == cfg.get("canal"):
+            out += [norm(n).split() for n in c.get("nomes_liberados") or [] if isinstance(n, str) and norm(n)]
+    return out
+
+
+def _dentro_de_liberada(P: list, w, liberadas: list) -> bool:
+    """A palavra w faz parte de uma ocorrência de um nome liberado de várias palavras ("Ana Paula", "dona Cida")?"""
+    if not liberadas:
+        return False
+    try:
+        k = next(i for i, x in enumerate(P) if x is w)
+    except StopIteration:
+        return False
+    toks = [norm(x[2]) for x in P[max(0, k - 4):k + 5]]
+    pos = min(k, 4)
+    for frase in liberadas:
+        n = len(frase)
+        for ini in range(max(0, pos - n + 1), pos + 1):
+            if toks[ini:ini + n] == frase:
+                return True
+    return False
+
+
 def _excluidos_nome(cfg: dict) -> set:
     """O que nunca é tratado como nome de terceiro: lugares, hotwords do canal, o próprio canal/criador."""
     hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
@@ -2028,7 +2066,7 @@ def _excluidos_nome(cfg: dict) -> set:
     out = NAO_NOME | {norm(x) for x in textos.LUGARES} | {norm(x) for x in re.split(r"[,;\n]+", str(hw))}
     for c in cfg.get("canais") or []:            # "Liberar sempre este nome neste canal"
         if isinstance(c, dict) and c.get("id") == cfg.get("canal"):
-            out |= {norm(n) for n in c.get("nomes_liberados") or [] if isinstance(n, str)}
+            out |= {norm(n) for n in c.get("nomes_liberados") or [] if isinstance(n, str) and len(norm(n).split()) == 1}
     for p in proprios:
         out |= {t for t in norm(re.sub(r"\(.*?\)", "", p)).split() if len(t) >= 3}
     return out - {""}
@@ -2088,7 +2126,9 @@ def _bloco_legenda(P: list, w: list, cfg: dict) -> int:
 def _vocabulario(por_id: dict) -> set:
     """Palavras que a pessoa repete no lote (2+ vezes, com probabilidade média >= 0,5): são o jeito dela falar
     ("roletar", "moiado"), não erro do Whisper. Nunca são duvidosas."""
-    chave = tuple(sorted(por_id))
+    chave = tuple(sorted((str(v.get("caminho") or k), str((v.get("transcricao") or {}).get("_chave") or ""),
+                          len((v.get("transcricao") or {}).get("palavras") or []),
+                          id(v.get("transcricao"))) for k, v in por_id.items()))   # nunca mistura lotes
     cache = _vocabulario.__dict__.setdefault("cache", {})
     if chave in cache:
         return cache[chave]
@@ -2153,9 +2193,10 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
         # CPF e placa continuam sempre bipados (vêm de privacidade.trechos_sensiveis, acima)
         nomes = set() if cfg.get("cenas_encenadas") else _nomes_terceiros(v, cfg)
         fs = _fs_video(v)
+        liberadas = _frases_liberadas(cfg)
         for w in dentro:
             nw = norm(w[2])
-            if nomes and nw in nomes:
+            if nomes and nw in nomes and not _dentro_de_liberada(P, w, liberadas):
                 x0, y0 = margem(w[0], w[1])
                 itens.append({"video": t["video"], "inicio": x0, "fim": y0,
                               "motivo": "nome", "acao": "bipar", "texto": str(w[2])})
@@ -2287,8 +2328,10 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
         nonlocal total
         t0 = trs[0]
         v0 = por_id.get(t0["video"])
-        if not v0 or c.get("arco_do_dia"):
-            return False
+        if not v0 or c.get("arco_do_dia") or c.get("_recuou"):
+            return False                   # no máximo um recuo por corte
+        if any("gancho" in a for a in c.get("ajustes_inicio") or []):
+            return False                   # nunca antes da frase-gancho que o começo escolheu
         P0 = v0["transcricao"]["palavras"]
         a0 = float(t0["inicio"])
         if "_ini_seg" not in v0:
@@ -2308,6 +2351,7 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
                 return False
             if a0 - w[0] >= precisa_bruto:
                 t0["inicio"] = round(w[0] - 0.12, 2)
+                c["_recuou"] = True
                 total += a0 - float(t0["inicio"])
                 c.setdefault("ajustes_inicio", []).append("começa uma frase antes para caber o fim limpo")
                 return True
@@ -2364,6 +2408,10 @@ def _fim_completo(c: dict, por_id: dict, cfg: dict) -> None:
                 extra = f["fim"] - ult["fim"]
                 if extra > 12:
                     break
+                k_f = todas.index(f)
+                seg_f = todas[k_f + 1] if k_f + 1 < len(todas) else None
+                if seg_f is not None and _fora(seg_f) and seg_f["ini"] - f["fim"] < 0.3:
+                    break                      # encostada na voz do GPS: o fim da frase fica por baixo dela
                 if fim_de_frase(f["texto"]) or (f["n"] >= 4 and not FINAL_FRACO.search(f["texto"].rstrip(".…"))):
                     t["fim"] = fim_em(f["w1"])
                     c.setdefault("ajustes_inicio", []).append("estende até a frase completa")
@@ -2515,8 +2563,10 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
             _refazer_selos(c)
+            c.pop("_recuou", None)
             motivo_rebaixar = c.pop("_rebaixar", None)
-            if motivo_rebaixar:             # vai para o fim da fila (a reserva); o próximo sobe
+            if motivo_rebaixar:             # vai para a reserva de verdade (separar_reservas); o próximo sobe
+                c["rebaixado"] = True
                 c["forca"] = max(30, int(c.get("forca", 60)) - 20)
                 c.setdefault("avisos", []).append("Rebaixado para a reserva: " + motivo_rebaixar + ".")
         except Exception as e:  # noqa: BLE001

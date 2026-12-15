@@ -27,7 +27,7 @@ export function ResumoAutomacao({ c, padroes, aberto, abrir }: { c: Corte; padro
       <span className="min-w-0 flex-1">
         <span className="font-medium text-texto">O que o app fez</span>
         {itens.length
-          ? <>: {itens.map((t, i) => <span key={t} className="whitespace-nowrap">{t}{i < itens.length - 1 ? ' · ' : ''}</span>)}</>
+          ? <>: {itens.map((t, i) => <Fragment key={t}><span className="whitespace-nowrap">{t}</span>{i < itens.length - 1 ? ' · ' : ''}</Fragment>)}</>
           : <span className="text-texto3">: nada tirado nem escondido; enfeites desligados</span>}
       </span>
       <span className="flex shrink-0 items-center gap-0.5 text-[12px] font-medium text-texto2">{aberto ? 'Fechar' : 'Ver e mudar'}

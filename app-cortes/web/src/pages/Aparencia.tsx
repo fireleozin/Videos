@@ -166,7 +166,7 @@ export default function AparenciaPagina() {
           {/* estilos prontos */}
           <Cartao className="p-5">
             <h3 className="mb-3 text-[14px] font-semibold">Estilos prontos</h3>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-3">
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-3">
               {(estilos ?? []).map((e) => {
                 const ativo = a.estilo === e.id
                 return (

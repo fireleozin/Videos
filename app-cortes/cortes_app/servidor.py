@@ -1405,11 +1405,21 @@ def _limpar_hashtags(texto) -> str:
     return " ".join(out[:30])
 
 
+_HASHTAGS_CACHE: dict = {}
+
+
 def _hashtags_do_lote(dados: dict) -> str:
-    """Hashtags fixas do canal do lote (modo Claude e Edição não gravam hashtags no corte)."""
+    """Hashtags fixas do canal do lote (modo Claude e Edição não gravam hashtags no corte). Uma leitura por canal
+    enquanto a config não muda (a biblioteca chama isto por corte)."""
     try:
-        from . import heuristica
-        return heuristica.hashtags_do_canal(pipeline.cfg_do_lote(dados or {}))
+        mtime = config.CONFIG_FILE.stat().st_mtime if config.CONFIG_FILE.exists() else 0
+        chave = ((dados or {}).get("canal") or "", mtime)
+        if chave not in _HASHTAGS_CACHE:
+            from . import heuristica
+            if len(_HASHTAGS_CACHE) > 32:
+                _HASHTAGS_CACHE.clear()
+            _HASHTAGS_CACHE[chave] = heuristica.hashtags_do_canal(pipeline.cfg_do_lote(dados or {}))
+        return _HASHTAGS_CACHE[chave]
     except Exception:  # noqa: BLE001
         return ""
 
