@@ -7,7 +7,7 @@ Este arquivo usa só a biblioteca padrão + o modelo: nada de importar cortes_ap
 
   python voz_motor.py pedido.json
 
-pedido.json: {"motor": "chatterbox"|"voxcpm2", "acao": "baixar"|"gerar", "referencia": "...wav", "ref_texto": "...",
+pedido.json: {"motor": "chatterbox"|"voxcpm2", "acao": "baixar"|"gerar"|"exemplo", "referencia": "...wav", "ref_texto": "...",
               "partes": ["frase 1", ...], "saida": "pasta", "semente": 7, "threads": 0}
 Saída (uma linha por evento, no stdout): "PROG <feitas> <total>", "PRONTO <arquivo.wav> <segundos>" e no fim
 "FIM <json>" ou "ERRO <mensagem>".
@@ -34,8 +34,11 @@ def _chatterbox(p):
     for i, txt in enumerate(p["partes"]):
         torch.manual_seed(int(p.get("semente", 7)) + i)
         t0 = time.time()
-        wav = m.generate(txt, language_id="pt", audio_prompt_path=p["referencia"], exaggeration=0.5,
-                         cfg_weight=0.5)
+        if p["acao"] == "exemplo":        # voz padrão que vem com o modelo: não clona ninguém
+            wav = m.generate(txt, language_id="pt")
+        else:
+            wav = m.generate(txt, language_id="pt", audio_prompt_path=p["referencia"], exaggeration=0.5,
+                             cfg_weight=0.5)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
         sf.write(arq, wav.squeeze(0).cpu().numpy(), m.sr)   # soundfile: no Windows o torchaudio.save pode não ter backend
         saidas.append(arq)
@@ -60,8 +63,12 @@ def _voxcpm2(p):
         # Só a referência (modo "clonagem controlável"), SEM continuar a gravação: no teste, o modo de continuação
         # (referência + o texto dela) emendava o fim da gravação ("...acabando" → "bano") no começo de cada frase.
         # retry_badcase refaz quando a duração não bate com o tamanho do texto (palavra pulada ou fala "sozinha").
-        wav = m.generate(text=txt, reference_wav_path=p["referencia"], cfg_value=2.0, inference_timesteps=10,
-                         retry_badcase=True, retry_badcase_max_times=2)
+        if p["acao"] == "exemplo":        # voz criada por descrição, sem referência: não clona ninguém
+            wav = m.generate(text="(voz masculina jovem, brasileira, animada)" + txt, cfg_value=2.0,
+                             inference_timesteps=10)
+        else:
+            wav = m.generate(text=txt, reference_wav_path=p["referencia"], cfg_value=2.0, inference_timesteps=10,
+                             retry_badcase=True, retry_badcase_max_times=2)
         arq = os.path.join(p["saida"], f"parte_{i:03d}.wav")
         sf.write(arq, np.asarray(wav, dtype=np.float32), sr)
         saidas.append(arq)

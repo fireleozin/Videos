@@ -17,7 +17,7 @@ if os.environ.get("VOZ_TESTE_PEDIDO"):
     shutil.copy(sys.argv[1], os.environ["VOZ_TESTE_PEDIDO"])
 if p["acao"] == "baixar":
     print("FIM {}", flush=True); sys.exit(0)
-assert p["referencia"].endswith("referencia.wav")
+assert p["acao"] == "exemplo" or p["referencia"].endswith("referencia.wav")
 for i, t in enumerate(p["partes"]):
     arq = f"{p['saida']}/parte_{i:03d}.wav"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"sine=f={200 + 40 * i}:d=0.8", "-ar", "24000",
@@ -179,3 +179,18 @@ def test_voxcpm2_sem_memoria_explica(motor_falso, tmp_path, monkeypatch):
         raise AssertionError("devia recusar")
     except vc.ErroVoz as e:
         assert e.status == 507 and "4,2 GB" in str(e) and "Chatterbox" in str(e)
+
+
+def test_exemplo_gerado_no_pc_depois_de_instalar(motor_falso):
+    assert vc.exemplo("voxcpm2") is None
+    assert vc.gerar_exemplo("voxcpm2") == {"estado": "gerando"}
+    t0 = time.time()
+    while vc.estado_exemplo("voxcpm2") == "gerando" and time.time() - t0 < 30:
+        time.sleep(0.1)
+    assert vc.estado_exemplo("voxcpm2") is None
+    arq = vc.exemplo("voxcpm2")
+    assert arq and arq.parent == config.DADOS / "voz" / "exemplos" and arq.stat().st_size > 1000
+    m = next(x for x in vc.estado_motores()["motores"] if x["id"] == "voxcpm2")
+    assert m["exemplo_url"] == "/api/voz/exemplo/voxcpm2"
+    vc.remover_motor("voxcpm2")
+    assert vc.exemplo("voxcpm2") is None

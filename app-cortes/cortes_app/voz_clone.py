@@ -216,6 +216,7 @@ def estado_motores() -> dict:
                       "descricao": m["descricao"], "velocidade": m["velocidade"], "monetizado": True,
                       "ram_gb": m.get("ram_gb"),
                       "exemplo_url": f"/api/voz/exemplo/{mid}" if exemplo(mid) else None,
+                      "exemplo_estado": estado_exemplo(mid),
                       "ocupado_gb": round(_tamanho(pasta_motor(mid)) / 1e9, 1) if pronto else 0.0,
                       "rtf": preferencias()["rtf"].get(mid)})
     with _trava:
@@ -293,6 +294,10 @@ def _instalar(motor: str) -> None:
         with _trava:
             _instalacao.update(rodando=False, etapa="Pronto", progresso=1.0, erro=None)
         salvar_preferencias({"motor": motor})
+        try:
+            gerar_exemplo(motor)                # "Ouvir exemplo" já pronto logo depois de instalar
+        except ErroVoz:
+            pass
     except Exception as e:  # noqa: BLE001
         msg = str(e)
         if "No space" in msg or "Errno 28" in msg:
@@ -312,6 +317,9 @@ def remover_motor(motor: str) -> dict:
         if any(t["estado"] in ("na_fila", "gerando") and t.get("motor") == motor for t in _tarefas.values()):
             raise ErroVoz("Há uma fala sendo gerada com esse modelo. Espere terminar ou cancele.", 409)
     shutil.rmtree(pasta_motor(motor), ignore_errors=True)
+    ex = exemplo(motor)
+    if ex:
+        ex.unlink(missing_ok=True)
     if pasta_motor(motor).exists():
         raise ErroVoz("Não consegui apagar tudo (algum arquivo está aberto). Feche o app e apague a pasta "
                       f"{pasta_motor(motor)}.", 409)
@@ -885,12 +893,58 @@ def conferir_fala(texto: str, arquivo: Path) -> dict | None:
 
 
 # ---------------------------------------------------------------- exemplos ("Ouvir exemplo")
+# Nada de áudio no repositório (é público): o exemplo é gerado no PC da pessoa, DEPOIS de instalar o modelo, com a voz
+# padrão do próprio modelo (sem gravação de referência: não clona ninguém), e guardado em dados/voz/exemplos.
+TEXTO_EXEMPLO = "Fala, pessoal! Este é um exemplo da voz gerada no seu computador, de graça e sem internet."
+_exemplos: dict = {}                   # motor -> "gerando" | "erro: ..." (só na memória)
+
+
 def exemplo(motor: str) -> Path | None:
-    """Exemplo de cada modelo, feito com a voz PRÓPRIA do modelo (ninguém real), guardado no app."""
     if motor not in MOTORES:
         return None
-    arq = Path(__file__).parent / "recursos" / "voz_exemplos" / f"{motor}.mp3"
+    arq = pasta() / "exemplos" / f"{motor}.mp3"
     return arq if arq.exists() else None
+
+
+def estado_exemplo(motor: str) -> str | None:
+    return _exemplos.get(motor)
+
+
+def gerar_exemplo(motor: str) -> dict:
+    if motor not in MOTORES:
+        raise ErroVoz("Modelo de voz desconhecido.", 404)
+    if not motor_pronto(motor):
+        raise ErroVoz("O exemplo fica disponível depois de instalar o modelo.", 409)
+    with _trava:
+        if _exemplos.get(motor) == "gerando":
+            return {"estado": "gerando"}
+        _exemplos[motor] = "gerando"
+    threading.Thread(target=_fazer_exemplo, args=(motor,), daemon=True, name=f"voz-exemplo-{motor}").start()
+    return {"estado": "gerando"}
+
+
+def _fazer_exemplo(motor: str) -> None:
+    trab = Path(tempfile.mkdtemp(prefix="exemplo_", dir=str(_tmp())))
+    try:
+        pedido = trab / "pedido.json"
+        pedido.write_text(json.dumps({"motor": motor, "acao": "exemplo", "repo": MOTORES[motor]["repo"],
+                                      "partes": [TEXTO_EXEMPLO], "saida": str(trab), "semente": 3,
+                                      "threads": _threads()}, ensure_ascii=False), encoding="utf-8")
+        r = subprocess.run([str(_python_motor(motor)), str(MOTOR_SCRIPT), str(pedido)], capture_output=True,
+                           env=_env_motor(motor), timeout=3600, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        wav = trab / "parte_000.wav"
+        if r.returncode != 0 or not wav.exists():
+            linhas = [ln for ln in r.stdout.decode("utf-8", "replace").splitlines() if ln.startswith("ERRO ")]
+            raise RuntimeError(linhas[-1][5:] if linhas else "o modelo não gerou o exemplo")
+        destino = pasta() / "exemplos" / f"{motor}.mp3"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(wav), "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
+                     "-ar", "44100", "-ac", "1", "-b:a", "96k", str(destino)], timeout=120)
+        _exemplos.pop(motor, None)
+    except Exception as e:  # noqa: BLE001
+        _exemplos[motor] = f"erro: {str(e)[:300]}"
+    finally:
+        shutil.rmtree(trab, ignore_errors=True)
 
 
 def _q(caminho: str) -> str:

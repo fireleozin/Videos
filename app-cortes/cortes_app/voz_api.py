@@ -74,11 +74,16 @@ async def remover(mid: str):
 # ---------------------------------------------------------------- perfis
 @router.get("/exemplo/{mid}")
 def ouvir_exemplo(mid: str):
-    """Exemplo de cada modelo, com a voz própria do modelo (ninguém real)."""
+    """Exemplo de cada modelo, gerado neste PC com a voz padrão do modelo (ninguém real)."""
     arq = vc.exemplo(mid)
     if not arq:
-        _erro(404, "Exemplo não encontrado.")
-    return FileResponse(arq, media_type="audio/mpeg", headers={"Cache-Control": "max-age=86400"})
+        _erro(404, "O exemplo fica disponível depois de instalar o modelo.")
+    return FileResponse(arq, media_type="audio/mpeg", headers={"Cache-Control": "no-cache"})
+
+
+@router.post("/exemplo/{mid}")
+def criar_exemplo(mid: str):
+    return _rodar(vc.gerar_exemplo, mid)
 
 
 @router.get("/perfis")

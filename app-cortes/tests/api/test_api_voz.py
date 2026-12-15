@@ -48,9 +48,11 @@ def test_tela_voz_carrega(cliente):
     for m in motores.values():
         assert ("MIT" in m["licenca"] or "Apache" in m["licenca"]) and m["monetizado"] is True
         assert m["descricao"] and m["velocidade"] and m["tamanho_gb"] > m["baixar_gb"] > 0
-        assert m["exemplo_url"] == f"/api/voz/exemplo/{m['id']}"
-        ex = cliente.get(m["exemplo_url"])
-        assert ex.status_code == 200 and ex.headers["content-type"] == "audio/mpeg" and len(ex.content) > 10000
+        # sem áudio no repositório: o exemplo só existe depois de instalar (gerado no PC, com a voz do modelo)
+        assert m["exemplo_url"] is None and m["exemplo_estado"] is None
+        assert cliente.get(f"/api/voz/exemplo/{m['id']}").status_code == 404
+        r = cliente.post(f"/api/voz/exemplo/{m['id']}")
+        assert r.status_code == 409 and "depois de instalar" in r.json()["detail"]
     assert motores["voxcpm2"]["ram_gb"] == 8 and motores["chatterbox"]["ram_gb"] is None
     assert cliente.get("/api/voz/exemplo/qwen3").status_code == 404
     assert d["elevenlabs"]["tem_chave"] is False
