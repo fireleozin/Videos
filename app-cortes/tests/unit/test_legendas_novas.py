@@ -205,3 +205,97 @@ def test_duvidosa_nunca_esconde_giria_do_canal_nem_palavrao(monkeypatch, com_wor
     assert not L.palavra_duvidosa((0, 1, "roletar", 0.2), cfg_lista)
     # palavra inventada pelo Whisper com probabilidade bem baixa some com e sem o wordfreq
     assert L.palavra_duvidosa((0, 1, "condilhada", 0.2), cfg)
+
+
+GANCHOS = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
+
+
+def _eventos(txt, camada_ou_estilo):
+    return [l for l in txt.splitlines() if l.startswith("Dialogue:") and camada_ou_estilo in l]
+
+
+@pytest.mark.parametrize("estilo", GANCHOS)
+def test_gancho_em_cima_quando_cabe_e_nunca_nos_olhos(tmp_path, estilo):
+    """Regra 1.4.0 (crítico visual): só a faixa olhos-boca é protegida; em cima se couber, sempre em 100%."""
+    ap = copy.deepcopy(config.APARENCIA)
+    ap["titulo"]["estilo"] = estilo
+    ap["legenda"]["estilo"] = "padrao"
+    cam = tmp_path / "g.ass"
+    titulo = "A meta era R$ 500. Dobrei?"
+    # 1) olhos a ~37% (cabe em cima, mesmo cobrindo a testa): o gancho fica em cima e a legenda aparece
+    rostos = [(t / 10, [(0.5, 0.45, 0.16)]) for t in range(0, 60, 2)]
+    L.gerar_ass(FALA, 16.0, titulo, ap, "rosto", {}, str(cam), rostos_tempo=rostos)
+    alto = cam.read_text(encoding="utf-8")
+    L.gerar_ass(FALA, 16.0, titulo, ap, "rosto", {}, str(cam))
+    sem_rosto = cam.read_text(encoding="utf-8")
+    assert re.findall(r"\\fs(\d+)", alto)[:3] == re.findall(r"\\fs(\d+)", sem_rosto)[:3]     # letra de 100%
+    olhos = (0.45 - L.OLHOS_ACIMA * 0.16) * 1920
+    for l in _eventos(alto, ",Tit,") + _eventos(alto, ",A,") + _eventos(alto, ",B,"):
+        for y in re.findall(r"\\pos\(\d+,(\d+)\)", l):
+            assert int(y) < olhos
+    assert any(l.split(",")[1] < "0:00:03" for l in _eventos(alto, ",Leg,"))        # legenda junto com o gancho
+    # 2) close: olhos a ~22% (não cabe em cima): o gancho desce para baixo da boca e a legenda some enquanto ele está
+    rostos = [(t / 10, [(0.5, 0.26, 0.16)]) for t in range(0, 60, 2)]
+    L.gerar_ass(FALA, 16.0, titulo, ap, "rosto", {}, str(cam), rostos_tempo=rostos)
+    txt = cam.read_text(encoding="utf-8")
+    boca = (0.26 + L.BOCA_ABAIXO * 0.16) * 1920
+    gancho = _eventos(txt, ",Tit,") + _eventos(txt, ",A,") + _eventos(txt, ",B,") + _eventos(txt, ",Caixa,")
+    fim_gancho = max(l.split(",")[2] for l in gancho)
+    assert all(int(y) > boca - 2 for l in gancho for y in re.findall(r"\\pos\(\d+,(\d+)\)", l))
+    assert re.findall(r"\\fs(\d+)", txt)[:3] == re.findall(r"\\fs(\d+)", sem_rosto)[:3]
+    assert all(l.split(",")[1] >= fim_gancho for l in _eventos(txt, ",Leg,"))
+
+
+def test_legenda_sai_do_rosto_que_passa_no_meio_do_plano():
+    pal = L._palavras_prontas(_fala("ai a gente vai rodar a noite toda hoje mano"), {})
+    L._marcar_enfase(pal)
+    for w in pal:
+        w["duvidosa"] = False
+    blocos = L._blocos(pal)
+    ys = [1305] * len(blocos)
+    t_meio = blocos[1][0]["t"]
+    # o rosto desce até a altura da legenda só durante o 2º bloco (chicote), e enche a tela no 3º
+    rostos = [(t / 10, [(0.5, 0.30, 0.12)]) for t in range(0, 40)]
+    rostos = [(t, [(0.5, 0.66, 0.10)]) if t_meio + 0.1 <= t <= t_meio + 0.3 else (t, l) for t, l in rostos]
+    t3 = blocos[2][0]["t"]
+    rostos = [(t, [(0.5, 0.50, 0.60)]) if t3 + 0.1 <= t <= blocos[2][-1]["fim"] - 0.05 else (t, l) for t, l in rostos]
+    f = L._fonte_pil(88)
+    out = L._y_por_tempo(blocos, ys, rostos, 1080, 1920, 1305, 55, lambda bl: L._largura(f, "X" * 8), 1385, [])
+    assert out[0] == 1305
+    z0, z1 = L._faixa_rosto((0.5, 0.66, 0.10), 1920, L.TESTA_ACIMA, L.BOCA_ABAIXO)
+    assert out[1] is not None and (out[1] + 55 <= z0 or out[1] - 55 >= z1)
+    assert out[2] is None                                    # rosto enchendo a tela: o bloco some
+    # sem rosto nenhum nas amostras (estrada): altura padrão, mesmo que o plano tenha mandado a legenda para cima
+    vazio = [(t / 10, []) for t in range(0, 40)]
+    assert L._y_por_tempo(blocos, [400] * len(blocos), vazio, 1080, 1920, 1305, 55, lambda bl: 300, 1385, []) \
+        == [1305] * len(blocos)
+
+
+def test_numero_e_unidade_no_mesmo_bloco():
+    pal = L._palavras_prontas(_fala("fiquei parado uns dez minutos esperando"), {})
+    L._marcar_enfase(pal)
+    juntos = [[w["w"] for w in bl] for bl in L._blocos(pal, max_pal=2)]
+    assert any("MINUTOS" in b and ("10" in b or "DEZ" in b) for b in juntos), juntos
+
+
+def test_revelar_ancorado_na_linha_de_cima_e_centrado(tmp_path):
+    txt, _ = _ass(tmp_path, "revelar")
+    eventos = _eventos(txt, ",Nova,")
+    tops = {re.search(r"\\pos\(\d+,(\d+)\)", l).group(1) for l in eventos}
+    assert all("\\an8" in l for l in eventos) and len(tops) <= 2   # topo fixo (no máximo 1 desvio de rosto)
+    # só o que já foi dito aparece (nada de palavra invisível guardando lugar)
+    assert not any("\\alpha&HFF&\\blur0}" in l for l in eventos)
+
+
+def test_caixa_de_frase_sem_maiuscula_no_meio():
+    pal = L._palavras_prontas(_fala("Hoje Eu fui pra Sorocaba. Mano Eu tô cansado, PIX caiu"), {})
+    L._caixa_de_frase(pal)
+    assert " ".join(w["frase"] for w in pal) == "Hoje eu fui pra Sorocaba. Mano eu tô cansado, PIX caiu"
+
+
+def test_selos_e_amarelo_consistentes(tmp_path):
+    assert L.COR_GANCHO.upper() == "#FFE14D" == config.APARENCIA["legenda"]["cor_destaque"].upper()
+    ev = L._selos([(5.0, "16:57 · DOBRAR A META")], "DIA 12 · META 30K", 4.0, 1080, 1920, 30.0, [], [])
+    fs = set(re.findall(r"\\fs(\d+)", " ".join(ev)))
+    xs = {re.search(r"\\pos\((\d+),", l).group(1) for l in ev if "\\an7" in l}
+    assert fs == {str(L.SELO_TAM)} and len(xs) == 1           # mesmo tamanho e mesmo alinhamento (à esquerda)

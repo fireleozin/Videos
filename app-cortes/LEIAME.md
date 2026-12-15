@@ -33,8 +33,8 @@ Seus lotes, configurações, regras e foto do canal ficam. A chave do GitHub fic
 ## A rotina do dia
 O app abre na tela **Hoje**: o que postar em cada horário do dia, os lotes que estão rodando (com o andamento),
 os atalhos **Novo lote** e **Baixar vídeos** e o espaço livre no disco D:.
-Antes de gravar, veja **"Como gravar para o app"** (em Hoje › Primeiros passos e na ajuda do Estúdio, e mais abaixo
-neste guia): umas frases ditas na hora certa fazem o app montar o dia sozinho, mesmo sem IA.
+Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Abrir Publicar", no cartão
+"O que postar hoje"; também na ajuda do Estúdio e mais abaixo neste guia): umas frases ditas na hora certa fazem o app montar o dia sozinho, mesmo sem IA.
 
 1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.
    Dá também para arrastar arquivos ou colar links (YouTube, TikTok, Instagram, Google Drive).
