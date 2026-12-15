@@ -98,7 +98,7 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
   quadros; clique no quadro certo e a fala passa a cair ali.
 - **Placas de carro**: em vlog e narração o app sugere borrar as placas (ligado). Confira na prévia: o detector é
   simples (sem IA) e pode deixar passar alguma.
-- **Para onde vai** (1.6.1): **YouTube** (sem limite, o padrão), **Reels, TikTok e Shorts** (até 2min59) ou **Os dois**.
+- **Para onde vai** (1.6.1): **YouTube** (sem limite, o padrão), **Reels, TikTok e Shorts** (até 2:59) ou **Os dois**.
   O Instagram só recomenda para quem não segue vídeos de até 3 min. Na versão curta o app tira frases inteiras, das
   mais fracas para as mais fortes (bordões repetidos, silêncios, desvios); nunca tira a abertura, valores (R$, km,
   meta) nem o fechamento, e nunca acelera a fala. Na revisão, o cartão "Para onde vai este vídeo" mostra
@@ -200,7 +200,7 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
      A opção "Usar a placa de vídeo (experimental)" tenta a AMD (ROCm); se não der, instala para o processador.
    - **Componente da Microsoft (1.6.1):** os modelos no PC e o VoiceStudio precisam do **Visual C++ Redistributable**
      (~25 MB, oficial da Microsoft). Se o Windows não tiver, o app explica e pede confirmação antes de instalar o
-     modelo; ele vai para o **C:** (o Windows só instala lá; é a única exceção à regra de nada no C:). O app baixa direto
+     modelo; ele fica no **C:** do Windows (o Windows só instala lá; é o único item fora da pasta do app). O app baixa direto
      da Microsoft, confere a assinatura digital e instala (aceite a janela do Windows, se aparecer). Se você disser não,
      o modelo de voz não é instalado. Às vezes o Windows pede para reiniciar o PC depois: dá para continuar usando.
    - **ElevenLabs (pago):** entre com a sua conta (**Entrar com ElevenLabs**) e/ou cole a sua **chave de API** (no site:
@@ -261,7 +261,11 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   pronto (ou depois de 2 dias sem uso).
 - **Processar à noite**: no Estúdio, ligue "Processar à noite" antes de analisar; na revisão, use **Gerar à noite**
   (ao lado de "Gerar"). Ele confere o mesmo que o "Gerar" e pede a mesma confirmação. Se você mexer nos cortes depois
-  e algo impedir (ex.: nenhum corte marcado), à noite ele não gera e avisa no sino e na tela Hoje.
+  e algo impedir (ex.: nenhum corte marcado), à noite ele não gera e avisa no sino e na tela Hoje. À noite, mesmo no
+  modo PC leve, usa o processador todo (ninguém está usando o PC). "Tirar da fila" um lote que ainda não foi analisado
+  deixa ele como "Não começou", com o botão "Analisar agora".
+- **Componente da Microsoft:** se o Windows não tiver o "Visual C++" (a transcrição, o detector de placas e as vozes
+  precisam), a tela **Hoje** mostra um aviso com o botão **Instalar**.
   O lote entra na **fila da noite**, que começa sozinha na hora escolhida (padrão **01:00**), um lote por vez.
   - O app precisa estar aberto: pode fechar a janela, ele fica perto do relógio. Com lote na fila, o app não deixa o
     Windows dormir (a tela pode apagar). Se o PC estiver desligado nessa hora, o lote fica para a noite seguinte (não

@@ -10,7 +10,7 @@ import { useDados } from '../lib/hooks'
 
 export function SeloNoite({ noite }: { noite?: NaFila | null }) {
   if (!noite) return null
-  return <Selo icone={Moon} titulo={`Fila da noite: vai ${rotuloEtapaFila(noite.etapa)} ${noite.comeca}`}>À noite · {noite.hora}</Selo>
+  return <Selo cor="violeta" icone={Moon} titulo={`Fila da noite: vai ${rotuloEtapaFila(noite.etapa)} ${noite.comeca}`}>Na fila da noite · {noite.hora}</Selo>
 }
 
 function useAcoesFila(aoMudar: () => void) {

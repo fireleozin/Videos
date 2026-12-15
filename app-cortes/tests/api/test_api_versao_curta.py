@@ -82,3 +82,12 @@ def test_os_dois_aparece_duas_vezes_em_prontos(cliente, lote_sintetico, transcri
     bib = [c for c in cliente.get("/api/cortes").json() if c["lote"] == lt.id]
     longa, curta = (next(c for c in bib if c.get("versao") == v) for v in ("longa", "curta"))
     assert curta["postado_em"][redes_c[0]] is True and not any(longa["postado_em"].values())
+    # "Não vou postar" por versão: tirar a curta da fila não tira a longa (e o dado antigo "descartado" continua valendo)
+    assert cliente.put(f"/api/cortes/{lt.id}/E1", json={"descartado": True, "versao": "curta"}).status_code == 200
+    prontos = cliente.get(f"/api/lotes/{lt.id}").json()["prontos"]
+    assert [p["descartado"] for p in prontos] == [False, True]
+    plano = pipeline.ler(lt.id, "plano.json")
+    plano["edicao"].pop("descartado_curta")
+    plano["edicao"]["descartado"] = True
+    pipeline.gravar(lt.id, "plano.json", plano)
+    assert [p["descartado"] for p in cliente.get(f"/api/lotes/{lt.id}").json()["prontos"]] == [True, True]

@@ -30,7 +30,7 @@ LIMITE = 179.0          # 2min59
 ALVO_MIN = 170.0
 ABERTURA = 10.0         # a abertura (gancho) nunca sai
 DESTINOS = ("youtube", "curto", "os_dois")
-NOMES = {"youtube": "YouTube (vídeo longo)", "curto": "Reels, TikTok e Shorts (até 2min59)",
+NOMES = {"youtube": "YouTube (vídeo longo)", "curto": "Reels, TikTok e Shorts (até 2:59)",
          "os_dois": "Os dois (longo e curto)"}
 
 _ENCHIMENTO = re.compile(

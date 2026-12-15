@@ -8,10 +8,12 @@ import { Aviso, Botao, Cartao, Segmentado, Selo } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { cx, mmss } from '../../lib/formato'
 
-export function VersaoCurta({ loteId, bloqueado }: { loteId: string; bloqueado?: boolean }) {
+export function VersaoCurta({ loteId, bloqueado, aoEstado, className }:
+  { loteId: string; bloqueado?: boolean; aoEstado?: (e: EstadoCurta | null) => void; className?: string }) {
   const toast = useToast()
   const [est, setEst] = useState<EstadoCurta | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
+  useEffect(() => { aoEstado?.(est) }, [est]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     let ativo = true
@@ -37,14 +39,17 @@ export function VersaoCurta({ loteId, bloqueado }: { loteId: string; bloqueado?:
   const ajuda = DESTINOS.find((d) => d.valor === est.destino)?.ajuda
 
   return (
-    <Cartao className="mt-6 p-5">
+    <Cartao className={cx('p-5', className)}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h3 className="flex items-center gap-2 text-[15px] font-semibold"><Smartphone className="h-4 w-4 text-texto2" />Para onde vai este vídeo</h3>
           <p className="mt-0.5 text-[13px] text-texto2">{ajuda} O Instagram só recomenda para quem não segue vídeos de até 3 min.</p>
         </div>
-        <Segmentado tam="sm" valor={est.destino} mudar={(d: Destino) => { if (!bloqueado && d !== est.destino) void mudar({ destino: d }, 'destino') }}
-          opcoes={DESTINOS.map((d) => ({ valor: d.valor, rotulo: d.rotulo }))} />
+        <div aria-disabled={bloqueado || undefined} title={bloqueado ? 'Espere o vídeo terminar de ser gerado para trocar.' : undefined}
+          className={cx(bloqueado && 'pointer-events-none opacity-50', ocupado === 'destino' && 'opacity-70')}>
+          <Segmentado tam="sm" valor={est.destino} mudar={(d: Destino) => { if (!bloqueado && !ocupado && d !== est.destino) void mudar({ destino: d }, 'destino') }}
+            opcoes={DESTINOS.map((d) => ({ valor: d.valor, rotulo: d.rotulo }))} />
+        </div>
       </div>
 
       {vc && (
@@ -57,7 +62,7 @@ export function VersaoCurta({ loteId, bloqueado }: { loteId: string; bloqueado?:
               <Selo cor={passou ? 'amarelo' : 'verde'}>{passou ? 'passa de 2:59' : 'cabe em 2:59'}</Selo>
             </div>
             <Botao tam="sm" variante="fantasma" icone={RotateCcw} carregando={ocupado === 'refazer'} disabled={bloqueado || !!ocupado}
-              onClick={() => mudar({ refazer: true }, 'refazer')}>Escolher de novo</Botao>
+              onClick={() => mudar({ refazer: true }, 'refazer')}>Deixar o app escolher de novo</Botao>
           </div>
           {vc.aviso && (
             <Aviso tipo="alerta" className="mt-3"

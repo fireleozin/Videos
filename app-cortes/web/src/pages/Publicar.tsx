@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Plus, Send, X } from 'lucide-react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Loader2, Plus, Send, X } from 'lucide-react'
 import { api } from '../api/client'
 import { apiCurta } from '../api/curta'
 import type { CorteBiblioteca } from '../api/types'
@@ -129,8 +129,8 @@ export default function Publicar() {
     setDescartando(true)
     const alvo = chave(atual)
     try {
-      await api.editarCorte(atual.lote, atual.item_id, { descartado: v })
-      setDados((d) => d?.map((c) => (c.lote === atual.lote && c.item_id === atual.item_id ? { ...c, descartado: v } : c)))
+      await api.editarCorte(atual.lote, atual.item_id, { descartado: v, ...(atual.versao === 'curta' ? { versao: 'curta' as const } : {}) })
+      setDados((d) => d?.map((c) => (chave(c) === alvo ? { ...c, descartado: v } : c)))
       if (v) {
         toast.info('Tirado da fila de postagem.')
         const prox = pendentes.find((c) => chave(c) !== alvo && !c.descartado && !completo(c))

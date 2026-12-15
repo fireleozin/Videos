@@ -650,7 +650,7 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "relatorio_render", "efeitos_usados",
              "placas_borradas",           # 1.4.1: quantas placas o render borrou
              # 1.6.1: destino e versão curta têm rota própria (a tela salva o plano inteiro e não pode desfazer)
-             "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto"}
+             "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta"}
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -1069,6 +1069,7 @@ def _com_versao_curta(lista: list, c: dict, lote: str) -> None:
     jpg = curto.with_suffix(".jpg")
     lista.append(dict(longa, versao="curta", **({"arquivo": str(curto)} if "arquivo" in longa else {}),
                       url=_url_arquivo_lote(lote, curto),
+                      descartado=bool(c.get("descartado_curta", c.get("descartado"))),   # lote antigo: o do item
                       duracao=c.get("duracao_curta") or 0, formato=c.get("formato_curto") or longa.get("formato")
                       or c.get("formato") or "horizontal", postado_em=em_c, postado=bool(em_c) and all(em_c.values()),
                       miniatura_url=_url_arquivo_lote(lote, jpg) if jpg.exists() else longa.get("miniatura_url"),
@@ -1151,7 +1152,8 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
     if "titulo" in d:
         alvo["titulo"] = str(d["titulo"])
     if "descartado" in d:              # "Não vou postar": sai da fila de postagem (o vídeo continua na pasta)
-        alvo["descartado"] = bool(d["descartado"])
+        # 1.6.1: "os dois" tem duas versões; a curta guarda o seu (a longa e o vídeo único usam "descartado")
+        alvo["descartado_curta" if d.get("versao") == "curta" else "descartado"] = bool(d["descartado"])
     if "postado" in d or "postado_em" in d or "descartado" in d:
         pipeline.registrar_decisoes(lote, plano, "postado")      # nunca levanta erro
     pipeline.gravar(lote, "plano.json", plano)

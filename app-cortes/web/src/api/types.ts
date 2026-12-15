@@ -306,6 +306,7 @@ export type Formato = 'vertical' | 'horizontal'
 export type Etapa =
   | 'na_fila'
   | 'agendado'
+  | 'parado'
   | 'baixando'
   | 'transcrevendo'
   | 'escolhendo'
@@ -774,6 +775,8 @@ export interface CorteBiblioteca {
 }
 
 export interface EdicaoBiblioteca {
+  /** 1.6.1: "curta" = a versão curta de "os dois" (só para descartado) */
+  versao?: 'curta'
   postado?: boolean
   /** Parcial: só as redes enviadas mudam. */
   postado_em?: Record<string, boolean>

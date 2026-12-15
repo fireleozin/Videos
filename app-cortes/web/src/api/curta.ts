@@ -6,8 +6,8 @@ export type Destino = 'youtube' | 'curto' | 'os_dois'
 
 export const DESTINOS: { valor: Destino; rotulo: string; ajuda: string }[] = [
   { valor: 'youtube', rotulo: 'YouTube (vídeo longo)', ajuda: 'Sem limite de duração.' },
-  { valor: 'curto', rotulo: 'Reels, TikTok e Shorts', ajuda: 'O app tira os trechos mais fracos até caber em 2min59.' },
-  { valor: 'os_dois', rotulo: 'Os dois', ajuda: 'Sai o vídeo longo e também a versão curta (2min59), os dois em Prontos.' },
+  { valor: 'curto', rotulo: 'Reels, TikTok e Shorts', ajuda: 'O app tira os trechos mais fracos até caber em 2:59.' },
+  { valor: 'os_dois', rotulo: 'Os dois', ajuda: 'Sai o vídeo longo e também a versão curta (até 2:59), os dois em Prontos.' },
 ]
 
 export interface PedacoRemovido { id: string; ini: number; fim: number; texto: string; motivo: string; devolvido: boolean }
@@ -37,6 +37,7 @@ const MOCK_REMOVIDOS: PedacoRemovido[] = [
   ['S2', 69.6, 75.0, '', 'silêncio longo'],
   ['F11', 86.5, 89.9, 'por quê? podia ter saído antes', 'desvio sem número nem emoção'],
   ['F13', 106.6, 111.4, 'andar pra c*ralho, já saímos da Mercedes', 'desvio sem número nem emoção'],
+  ['F15', 118.0, 124.0, 'nem sei o que falar, é isso', 'enchimento'],
   ['F17', 137.6, 139.6, 'tome-lhe', 'bordão repetido'],
   ['F21', 160.7, 167.2, 'tome de novo mais um', 'bordão repetido'],
   ['F24', 175.4, 181.8, 'vamo na sequência, tome mais um vídeo', 'bordão repetido'],

@@ -44,7 +44,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
     setDescartando(true)
     aoMudar({ ...p, descartado: v })
     try {
-      await api.editarCorte(lote.id, p.item_id, { descartado: v })
+      await api.editarCorte(lote.id, p.item_id, { descartado: v, ...(p.versao === 'curta' ? { versao: 'curta' as const } : {}) })
       if (v) toast.info('Tirado da fila de postagem.')
     } catch (e) {
       aoMudar({ ...p, descartado: !v })

@@ -63,7 +63,7 @@ export function bytes(n: number): string {
 export const gb = (n: number) => `${n.toFixed(n >= 100 ? 0 : 1).replace('.', ',')} GB`
 
 export const ETAPA_ROTULO: Record<Etapa, string> = {
-  na_fila: 'Na fila', agendado: 'Agendado', baixando: 'Baixando', transcrevendo: 'Ouvindo os vídeos', escolhendo: 'Escolhendo momentos',
+  na_fila: 'Na fila', agendado: 'Agendado', parado: 'Não começou', baixando: 'Baixando', transcrevendo: 'Ouvindo os vídeos', escolhendo: 'Escolhendo momentos',
   criticando: 'Revisor conferindo', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Gerando vídeos',
   pronto: 'Pronto', erro: 'Erro',
 }

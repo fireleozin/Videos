@@ -44,14 +44,15 @@ export default function Lotes() {
     }
   }
 
-  const esperando = dados?.filter((l) => l.etapa === 'revisao') ?? []
-  const outros = dados?.filter((l) => l.etapa !== 'revisao') ?? []
+  // na fila da noite não está "esperando você": vai sozinho (selo "Na fila da noite")
+  const esperando = dados?.filter((l) => l.etapa === 'revisao' && !l.noite) ?? []
+  const outros = dados?.filter((l) => l.etapa !== 'revisao' || !!l.noite) ?? []
 
   const grade = (lista: LoteResumo[]) => (
     <div className="grid grid-cols-2 gap-4 2xl:grid-cols-3">
       {lista.map((l) => (
         <div key={l.id} className={cx('group relative flex overflow-hidden rounded-card border bg-painel transition-colors hover:border-linha2',
-          l.etapa === 'revisao' ? 'border-primario-borda/40' : 'border-linha', l.etapa === 'erro' && 'border-l-2 border-l-erro')}>
+          l.etapa === 'revisao' && !l.noite ? 'border-primario-borda/40' : 'border-linha', l.etapa === 'erro' && 'border-l-2 border-l-erro')}>
           <Link to={`/lotes/${encodeURIComponent(l.id)}`} className="flex min-w-0 flex-1">
             <div className="relative w-[112px] shrink-0 overflow-hidden bg-painel2">
               <Miniatura src={l.miniatura_url} className="absolute inset-0 h-full w-full" />
@@ -62,14 +63,14 @@ export default function Lotes() {
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
-              <div className="mt-3 flex flex-wrap items-center gap-2"><SeloEtapa etapa={l.etapa} /><SeloNoite noite={l.noite} />{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">{l.noite ? <SeloNoite noite={l.noite} /> : <SeloEtapa etapa={l.etapa} />}{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />
                   <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
-                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : l.etapa === 'agendado' ? (l.noite ? `Vai analisar ${l.noite.comeca}` : l.mensagem) : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : l.etapa === 'agendado' ? (l.noite ? `Vai analisar ${l.noite.comeca}` : l.mensagem) : l.etapa === 'parado' ? 'Ainda não foi analisado' : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
               )}
             </div>
           </Link>

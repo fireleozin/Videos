@@ -54,7 +54,7 @@ def test_sem_confirmacao_nao_instala(windows):
 
 def test_explicacao_em_portugues_simples():
     e = vcredist.EXPLICACAO
-    assert "Microsoft" in e and "25 MB" in e and "C:" in e and "única exceção" in e
+    assert "Microsoft" in e and "25 MB" in e and "C:" in e and "único item fora da pasta do app" in e
     assert "não foi instalado" in vcredist.SEM_ELE
 
 

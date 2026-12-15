@@ -21,7 +21,7 @@ export interface EscolhaAudio {
   escolhidoAMao: boolean
   /** borrar placas de carro (sugerido ligado em vlog e narração) */
   placas: boolean
-  /** 1.6.1: para onde vai (YouTube sem limite, Reels/TikTok/Shorts até 2min59 ou os dois) */
+  /** 1.6.1: para onde vai (YouTube sem limite, Reels/TikTok/Shorts até 2:59 ou os dois) */
   destino: Destino
   /** a pessoa escolheu o destino: a sugestão não troca mais sozinha */
   destinoAMao: boolean
@@ -43,7 +43,7 @@ export function faltaNaEscolha(e: EscolhaAudio): string | null {
 }
 
 export function resumoEscolha(e: EscolhaAudio): string {
-  const d = e.destino && e.destino !== 'youtube' ? ` · ${DESTINOS.find((x) => x.valor === e.destino)?.rotulo}` : ''
+  const d = e.destino === 'os_dois' ? ' · Destino: YouTube + Reels' : e.destino === 'curto' ? ' · Destino: Reels/TikTok/Shorts (até 2:59)' : ''
   return (e.fonte === 'video' ? NOMES_TIPO[e.tipo] : `${NOMES_TIPO[e.tipo]} · ${e.narracao?.nome ?? 'sem narração'}`) + d
 }
 

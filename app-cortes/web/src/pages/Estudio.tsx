@@ -1143,6 +1143,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Privacidade', desfocar && placas ? 'Passageiros e placas desfocados' : desfocar ? 'Passageiros desfocados' : placas ? 'Placas desfocadas' : 'Nada desfocado'],
                 ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
+                ...(aNoite ? [['Quando', `Vai rodar à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>
                   <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel ? 'text-atencao' : 'text-texto')}>

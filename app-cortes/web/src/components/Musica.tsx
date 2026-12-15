@@ -2,7 +2,7 @@
 // selo de risco e a escolha da música do lote e de cada corte.
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, FileAudio, Music2, Pause, Play } from 'lucide-react'
+import { AlertTriangle, ChevronRight, FileAudio, Music2, Pause, Play } from 'lucide-react'
 import type { EscolhaMusicaCorte, EscolhaMusicaLote } from '../api/types'
 import { apiMusica, bibliotecaCompartilhada, rotuloBpm } from '../api/musica'
 import type { BibliotecaMusica, Faixa } from '../api/musica'
@@ -126,6 +126,34 @@ function OpcoesFaixas({ faixas }: { faixas: Faixa[] }) {
   )
 }
 
+/** Ajuste fino do volume da música em % (-50 a +100), recolhido; a barra marca onde fica o 0 (sem ajuste). */
+function AjusteFino({ valor, mudar }: { valor: number; mudar: (v: number) => void }) {
+  const [aberto, setAberto] = useState(valor !== 0)
+  const MIN = -50, MAX = 100
+  const zero = ((0 - MIN) / (MAX - MIN)) * 100
+  return (
+    <div className="mt-1">
+      <button type="button" aria-expanded={aberto} onClick={() => setAberto(!aberto)}
+        className="-mx-1 inline-flex h-8 items-center gap-1 rounded-md px-1 text-[13px] text-texto2 hover:text-texto">
+        <ChevronRight className={cx('h-3.5 w-3.5 transition-transform', aberto && 'rotate-90')} aria-hidden />
+        Ajuste fino{valor !== 0 && <span className="num text-texto">: {valor > 0 ? '+' : ''}{valor}%</span>}
+      </button>
+      {aberto && (
+        <div className="flex items-end gap-2 pb-4">
+          <div className="relative min-w-0 flex-1">
+            <Deslizante rotulo="Volume da música, além do nível" valor={valor} min={MIN} max={MAX} passo={5}
+              sufixo={valor > 0 ? '% a mais' : valor < 0 ? '% (mais baixo)' : '% (sem ajuste)'} mudar={mudar} />
+            {/* marca do 0 na barra */}
+            <span aria-hidden className="pointer-events-none absolute bottom-[9px] h-3.5 w-0.5 -translate-x-1/2 rounded bg-texto2/70" style={{ left: `${zero}%` }} />
+            <span aria-hidden className="pointer-events-none absolute -bottom-3 -translate-x-1/2 text-[11px] text-texto3" style={{ left: `${zero}%` }}>0</span>
+          </div>
+          {valor !== 0 && <Botao tam="sm" variante="fantasma" onClick={() => mudar(0)}>Zerar</Botao>}
+        </div>
+      )}
+    </div>
+  )
+}
+
 /** "Música do lote" (revisão): como nas Configurações, sem música ou uma faixa da biblioteca; ritmo e volume. */
 export function MusicaDoLote({ valor, mudar, canal, edicao }:
   { valor?: EscolhaMusicaLote; mudar: (v: EscolhaMusicaLote) => void; canal?: string; edicao?: boolean }) {
@@ -170,15 +198,8 @@ export function MusicaDoLote({ valor, mudar, canal, edicao }:
                 opcoes={[{ valor: 'baixo', rotulo: 'Baixo' }, { valor: 'medio', rotulo: 'Médio' }, { valor: 'alto', rotulo: 'Alto' }]} />
             </div>
           </div>
-          {/* 1.6.1 (M1): ajuste fino por cima do nível (ex.: "+30%") */}
-          <div className="mt-1 flex items-end gap-2">
-            <div className="min-w-0 flex-1">
-              <Deslizante rotulo="Ajuste fino do volume" valor={v.ajuste ?? 0} min={-50} max={100} passo={5}
-                sufixo={(v.ajuste ?? 0) > 0 ? '% a mais' : (v.ajuste ?? 0) < 0 ? '% (mais baixo)' : '% (sem ajuste)'}
-                mudar={(x) => mudar({ ...v, ajuste: x })} />
-            </div>
-            {!!v.ajuste && <Botao tam="sm" variante="fantasma" onClick={() => mudar({ ...v, ajuste: 0 })}>Zerar</Botao>}
-          </div>
+          {/* 1.6.1 (M1): ajuste fino por cima do nível (ex.: "+30%"), recolhido; abre sozinho se já tem ajuste */}
+          <AjusteFino valor={v.ajuste ?? 0} mudar={(x) => mudar({ ...v, ajuste: x })} />
         </div>
       )}
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">

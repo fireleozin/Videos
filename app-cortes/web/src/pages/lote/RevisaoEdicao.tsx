@@ -19,6 +19,7 @@ import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
 import { VersaoCurta } from './VersaoCurta'
+import type { EstadoCurta } from '../../api/curta'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -64,6 +65,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
   const comIA = (lote.opcoes?.acesso_claude ?? config?.acesso_claude ?? 'offline') !== 'offline' && lote.opcoes?.avaliador !== 'heuristica'
   // com narração por cima, a duração do vídeo é a da narração; "já montado" usa o vídeo como está (sem lista de cenas)
   const [narr, setNarr] = useState<EstadoNarracao | null>(null)
+  const [curta, setCurta] = useState<EstadoCurta | null>(null)
+  const vcBarra = curta && curta.destino !== 'youtube' ? curta.versao_curta : null
   const comNarracao = !!narr && TIPOS_NARRACAO.includes(narr.tipo)
   const durFinal = comNarracao ? (narr!.resumo?.duracao ?? narr!.duracao_narracao ?? e.duracao_estimada) : e.duracao_estimada
   const semCenas = !!(e as Edicao & { narracao?: boolean }).narracao || narr?.tipo === 'montado'
@@ -136,6 +139,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
       {(plano.pedido || plano.aviso_pedido || comIA) && (
         <div className="mb-4"><PedidoDoLote modo="edicao" loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar} /></div>
       )}
+      {/* 1.6.1: destino (YouTube / Reels, TikTok e Shorts / os dois) e o que sai da versão curta até 2:59 */}
+      <VersaoCurta loteId={lote.id} bloqueado={gerando} aoEstado={setCurta} className="mb-6" />
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
           <Cartao className="overflow-hidden">
@@ -223,9 +228,6 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
       <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} aoEstado={setNarr} />
 
-      {/* 1.6.1: destino (YouTube / Reels, TikTok e Shorts / os dois) e o que sai da versão curta até 2:59 */}
-      <VersaoCurta loteId={lote.id} bloqueado={gerando} />
-
       {/* capítulos e cenas */}
       {semCenas && (
         <p className="mt-6 rounded-xl border border-dashed border-linha px-4 py-3 text-[13px] leading-5 text-texto2">
@@ -294,13 +296,18 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         <div className="flex items-center justify-between gap-6">
-          <div className="flex items-center gap-4 whitespace-nowrap text-[14px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[14px]">
             {!semCenas && <><span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>
             <span className="text-texto3">·</span></>}
             {comNarracao && <><span className="font-medium">Narração por cima</span><span className="text-texto3">·</span></>}
-            <span className="num text-texto2" title={comNarracao ? 'A duração é a da narração' : undefined}>~{duracaoLonga(durFinal)}</span>
+            {curta?.destino === 'curto' && vcBarra ? (
+              <span className="num text-texto2" title="Só a versão para Reels, TikTok e Shorts">Versão curta {mmss(vcBarra.total_curto)}</span>
+            ) : <span className="num text-texto2" title={comNarracao ? 'A duração é a da narração' : undefined}>~{duracaoLonga(durFinal)}</span>}
             <span className="text-texto3">·</span>
-            <span className="text-texto2">{horizontal ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
+            <span className="text-texto2">{horizontal && !(curta?.destino === 'curto' && !comNarracao) ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
+            {vcBarra && curta?.destino === 'os_dois' && <>
+              <span className="text-texto3">+</span>
+              <span className="num text-texto2" title="Versão curta para Reels, TikTok e Shorts">curta {mmss(vcBarra.total_curto)}{horizontal && !comNarracao ? ' em pé 9:16' : ''}</span></>}
           </div>
           {aoGerarANoite && <Botao variante="fantasma" tam="lg" icone={Moon} disabled={!!lote.originais_apagados} carregando={gerando} title="Gera sozinho de madrugada, com o app aberto" onClick={aoGerarANoite}>Gerar à noite</Botao>}
           <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>

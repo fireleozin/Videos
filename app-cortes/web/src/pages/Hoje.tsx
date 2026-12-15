@@ -10,6 +10,7 @@ import { api, apiClima } from '../api/client'
 import type { Clima, CorteBiblioteca, HoraClima, IconeClima, LoteResumo } from '../api/types'
 import { useDiscoDoApp, useTrilha } from '../components/Layout'
 import { CartaoFilaNoite } from '../components/FilaNoite'
+import { CartaoVcRedist } from '../components/VcRedist'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
@@ -122,7 +123,7 @@ export default function Hoje() {
   const proximo = horarios.find((h) => h >= agora && (porHorario.get(h) ?? []).some((c) => !completo(c)))
 
   const rodando = (lotes.dados ?? []).filter((l) => andamento(l.etapa))
-  const esperando = (lotes.dados ?? []).filter((l) => l.etapa === 'revisao')
+  const esperando = (lotes.dados ?? []).filter((l) => l.etapa === 'revisao' && !l.noite)   // a fila da noite tem cartão próprio
 
   // 1.4.0: meta do ano (só com a série "Dia N" do canal padrão ligada)
   const canais = useCanais()
@@ -227,6 +228,7 @@ export default function Hoje() {
             )}
           </Cartao>
 
+          <CartaoVcRedist />
           <CartaoFilaNoite />
           {cortes.dados && <CartaoEstoque hoje={relogio.data} agora={relogio.hhmm} aoMudar={cortes.recarregar} />}
           <LembreteResultados />

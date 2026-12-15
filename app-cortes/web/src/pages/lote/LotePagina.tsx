@@ -17,7 +17,7 @@ import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem }
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
-import { AvisoNoite } from '../../components/FilaNoite'
+import { AvisoNoite, SeloNoite } from '../../components/FilaNoite'
 import { apiFila } from '../../api/fila'
 import { AjudaRevisao } from '../../components/AjudaTelas'
 
@@ -200,7 +200,7 @@ export default function LotePagina() {
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
       {lote.etapa === 'pronto' && falhas.length
         ? <Selo cor="amarelo" icone={AlertTriangle} titulo={`${plural(falhas.length, 'corte não foi gerado', 'cortes não foram gerados')}`}>Pronto com falhas</Selo>
-        : <SeloEtapa etapa={lote.etapa} />}
+        : lote.noite ? <SeloNoite noite={lote.noite} /> : <SeloEtapa etapa={lote.etapa} />}
       {lote.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
       {lote.modo === 'cortes' && (() => {
         const hoje = diaISO()
@@ -259,6 +259,12 @@ export default function LotePagina() {
       )}
       <AvisoNoite lote={lote.id} noite={lote.noite} aoMudar={recarregar} className="mb-5" />
       {lote.etapa === 'revisao' && <AvisoCartao lote={lote} fechavel className="mb-4" />}
+      {lote.etapa === 'parado' && (
+        <Aviso icone={Layers} className="mb-5" titulo="Este lote ainda não foi analisado"
+          acao={<Botao tam="sm" variante="primario" carregando={tentando} disabled={!!lote.originais_apagados} onClick={() => reanalisar(false)}>Analisar agora</Botao>}>
+          Saiu da fila da noite. Os vídeos continuam escolhidos: quando quiser, é só analisar.
+        </Aviso>
+      )}
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {/* falha só na geração dos vídeos: "Tentar de novo" gera de novo (não refaz a análise, que trocaria as edições) */}
