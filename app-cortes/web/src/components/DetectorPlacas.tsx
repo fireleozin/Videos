@@ -47,7 +47,8 @@ export function DetectorPlacas() {
       <div className="flex items-start gap-3">
         <Car className="mt-0.5 h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
         <div className="min-w-0 flex-1">
-          <span className="block text-[14px] text-texto">Detector de placas melhor (opcional)</span>
+          <span className="flex flex-wrap items-center gap-2 text-[14px] text-texto">Detector de placas melhor (opcional)
+            <span className="rounded-full bg-primario-fundo px-2 py-0.5 text-[12px] font-medium text-primario-claro">Recomendado para vlogs</span></span>
           <span className="mt-0.5 block text-[12px] leading-[18px] text-texto3">
             Acha placas pequenas e de longe (estacionamento, trânsito) que o detector simples perde. Roda no processador
             e é baixado à parte para a pasta do app.

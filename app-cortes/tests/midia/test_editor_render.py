@@ -154,9 +154,8 @@ def _video_com_placa(tmp_path, dur=3.0):
 def test_detector_de_placas_no_video(app_isolado, tmp_path):
     arq = _video_com_placa(tmp_path)
     tr = placas.placas_do_trecho(str(arq), 0.0, 3.0)
-    assert len(tr) == 1
-    p = tr[0]
-    assert 0.40 < p["x"] < 0.47 and 0.64 < p["y"] < 0.72 and p["w"] < 0.25 and p["n"] >= 2
+    assert {t["trilha"] for t in tr} == {0}            # uma placa só (a caixa vem em pedaços que a seguem)
+    assert all(0.40 < p["x"] < 0.47 and 0.64 < p["y"] < 0.72 and p["w"] < 0.25 and p["n"] >= 2 for p in tr)
     assert placas.placas_do_trecho(str(arq), 0.0, 3.0) == tr        # cache
 
 
