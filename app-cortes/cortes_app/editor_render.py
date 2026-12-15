@@ -387,7 +387,16 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
     if placas_ligadas(corte, cfg):
         try:
             from . import placas   # noqa: PLC0415
-            for p in placas.placas_do_trecho(src, a, b, inf=inf):
+            # 1.6.1 (crítico): procura numa janela MAIOR que o trecho. Trecho dividido (outro plano do mesmo trecho,
+            # a versão curta em pé) começava a busca no meio da placa: as detecções de antes do corte ficavam de
+            # fora (mínimo de 2 seguidas) e a placa aparecia legível ~0,4 s. Com a folga, a placa que já estava na
+            # tela é vista dos dois lados e borrada desde o 1º quadro do trecho.
+            folga = placas.ANTES_DEPOIS + 1.5
+            fim_v = float(getattr(inf, "duracao", 0) or 0) or (b + folga)
+            ja, jb = max(0.0, a - folga), min(fim_v, b + folga)
+            for p in placas.placas_do_trecho(src, round(ja, 2), round(jb, 2), inf=inf):
+                if p["fim"] <= a or p["inicio"] >= b:
+                    continue
                 p = dict(p, video=vid)
                 if _ignorada(p, corte.get("placas_ignoradas")):
                     continue

@@ -46,7 +46,7 @@ PROPORCAO = (1.7, 6.5)
 MAX_LARG, MAX_ALT = 0.45, 0.12
 PASSO_QUADROS = 5         # detecta a cada 5 quadros...
 SEGURA_QUADROS = 14       # ...e segura a caixa 14 quadros para cada lado
-FOLGA = (0.25, 0.35)      # a caixa cresce 25% na horizontal e 35% na vertical (a placa nunca escapa)
+FOLGA = (0.32, 0.35)      # a caixa cresce 32% na horizontal (crítico 1.6.1: a beirada escapava) e 35% na vertical
 NOTA_FORTE = 0.70         # detecção solta só conta se o modelo tiver muita certeza (senão: 2 seguidas)
 
 
@@ -295,7 +295,7 @@ def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
 
 
 def expandir(x: float, y: float, w: float, h: float) -> tuple:
-    """Caixa com a folga (25% para os lados, 35% para cima e para baixo), dentro do quadro (frações)."""
+    """Caixa com a folga (32% para os lados, 35% para cima e para baixo), dentro do quadro (frações)."""
     fx, fy = w * FOLGA[0], h * FOLGA[1]
     x0, y0 = max(0.0, x - fx), max(0.0, y - fy)
     x1, y1 = min(1.0, x + w + fx), min(1.0, y + h + fy)
