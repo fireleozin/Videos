@@ -1234,7 +1234,8 @@ def estilo_branca(W: int, H: int) -> str:
         tam_px, margem_v, margem_l = int(tam * W / 1080), int(round(H * 540 / 1920)), int(80 * W / 1080)
     else:
         tam_px, margem_v, margem_l = int(70 * H / 1080), int(H * 0.09), int(200 * W / 1920)
-    return (f"Style: Narr,{fonte},{tam_px},&H00FFFFFF,&H00FFFFFF,&H50000000,&H96000000,0,0,0,0,100,100,1,0,1,"
+    a_c, a_s = getattr(legendas, "BRANCA_CONTORNO_ALFA", "00"), getattr(legendas, "BRANCA_SOMBRA_ALFA", "70")
+    return (f"Style: Narr,{fonte},{tam_px},&H00FFFFFF,&H00FFFFFF,&H{a_c}000000,&H{a_s}000000,0,0,0,0,100,100,1,0,1,"
             f"{legendas.BRANCA_CONTORNO},{legendas.BRANCA_SOMBRA},2,{margem_l},{margem_l},{margem_v},1")
 
 

@@ -209,6 +209,8 @@ def cfg_do_lote(dados: dict) -> dict:
     # a transcrição que ESTE lote usou (nunca troca, nem se a lista de hotwords do canal mudar depois)
     cfg["transcricao_chaves"] = {v["caminho"]: v["transcricao_chave"] for v in dados.get("videos") or []
                                  if v.get("caminho") and v.get("transcricao_chave")}
+    # lote que já foi analisado (tem "videos"): a transcrição antiga dele vale sempre (nada de gíria por cima)
+    cfg["_lote_existente"] = bool(dados.get("videos"))
     if "desfocar" in op:
         cfg["desfocar_padrao"] = bool(op["desfocar"])
     # "jeito de falar" do canal (ex.: mesmo = memo) entra nas trocas de palavras das legendas
@@ -632,7 +634,7 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
         base, fatia = 0.1 + 0.55 * i / len(caminhos), 0.55 / len(caminhos)
         status(lote, "transcrevendo", base, f"Ouvindo o vídeo {i + 1} de {len(caminhos)}")
         tr = transcrever.transcrever(
-            c, dict(cfg, _transcricao_nova=True), progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
+            c, dict(cfg, _transcricao_nova=not cfg.get("_lote_existente")), progresso=lambda p, aviso=None, b=base, f=fatia, k=i + 1, t=len(caminhos):
             status(lote, "transcrevendo", b + f * p,
                    f"Vídeo {k} de {t}: {aviso}" if aviso else f"Ouvindo o vídeo {k} de {t} ({int(p * 100)}%)"))
         db = pausas.energia(c) if inf.tem_audio else None

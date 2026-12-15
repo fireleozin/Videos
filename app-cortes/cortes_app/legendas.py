@@ -1695,8 +1695,10 @@ _NOVOS = {
     # (15/12, depois do vlog do dia 14: maior e em caixa alta, até 3 palavras, cada uma só quando é dita)
     "branca": ("Montserrat ExtraBold", 92, 3, 17, 1, 1, 920),
 }
-BRANCA_CONTORNO = 2.4           # contorno fino (só para segurar o branco no céu claro)
-BRANCA_SOMBRA = 3               # sombra suave
+BRANCA_CONTORNO = 3.8           # contorno preto opaco: segura o branco no asfalto, na parede clara e no céu
+BRANCA_SOMBRA = 4               # sombra um pouco mais forte (separa a letra do fundo claro)
+BRANCA_CONTORNO_ALFA = "00"     # contorno sem transparência (antes 31%: o branco sumia no fundo claro)
+BRANCA_SOMBRA_ALFA = "70"
 BRANCA_Y_PCT = 71.9             # base da linha a ~72% da altura (MarginV 540 num vídeo de 1920; acima dos botões)
 ESTILOS_NOVOS = tuple(_NOVOS)
 _RAPIDOS = {"explosao", "uma_palavra", "marca_texto", "neon"}     # 1 a 3 palavras (máx. da Aparência)
@@ -2043,8 +2045,8 @@ def _r_branca(est, bl, y, tam, fim_b, bi):
     """Só letra branca, grande, sem caixa nem tarja; contorno fino e sombra suave. Cada palavra aparece só quando é
     dita: as próximas já ocupam o lugar, invisíveis (a linha não anda)."""
     ev = []
-    cab = (f"{{\\an5\\pos({est.W // 2},{y})\\fn{est.fonte}\\fs{tam}\\c&HFFFFFF&\\3c&H000000&\\3a&H50&"
-           f"\\4c&H000000&\\4a&H96&\\bord{BRANCA_CONTORNO}\\shad{BRANCA_SOMBRA}\\fsp1}}")
+    cab = (f"{{\\an5\\pos({est.W // 2},{y})\\fn{est.fonte}\\fs{tam}\\c&HFFFFFF&\\3c&H000000&\\3a&H{BRANCA_CONTORNO_ALFA}&"
+           f"\\4c&H000000&\\4a&H{BRANCA_SOMBRA_ALFA}&\\bord{BRANCA_CONTORNO}\\shad{BRANCA_SOMBRA}\\fsp1}}")
     # cada palavra com a cor dela: branca; valor em reais em verde (guia: verde = dinheiro); outra voz, a do app
     textos = [f"{{\\c&H{est.valor(x) if x.get('dinheiro') else est.base(x)}&}}" + re.sub(r"[,.;:]+$", "", est.texto(x))
               for x in bl]

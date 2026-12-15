@@ -2527,6 +2527,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     outras_final.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
         faixas_som = [(sa, sb) for sa, sb, _ in sensiveis.get(vid, [])]
         for oa, ob, ac in oc_vid:
+            if ac == "bipar" and (oa, ob) in oc_palavrao:
+                # palavrão (1.4.1): só a própria palavra (o Whisper cola as palavras; esticar até as vizinhas comia
+                # o "dia" e o "mano" de "que dia caralho mano")
+                ws_in = [w for w in palavras_vid if oa <= (float(w[0]) + pausas._fim_real(w)) / 2 <= ob]
+                if ws_in:
+                    faixas_som.append((min(float(w[0]) for w in ws_in), max(pausas._fim_real(w) for w in ws_in)))
+                continue
             if ac == "bipar":
                 # o bipe cobre o campo (que já vem com ±250 ms) e 40 ms além de cada palavra dita dentro dele
                 ws_in = [w for w in palavras_vid if w[0] < ob and pausas._fim_real(w) > oa]

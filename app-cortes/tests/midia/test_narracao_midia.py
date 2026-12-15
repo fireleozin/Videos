@@ -93,7 +93,7 @@ def test_montado_som_original_nunca_zerado(lote_narracao, tmp_path):
     assert narr_db > orig_db + 6                              # narração na frente
     assert orig_db > -70                                      # o som do vídeo continua lá (zerado seria < -90)
     txt = (tmp_path / f"trab_{lote}" / "narr.ass").read_text(encoding="utf-8")
-    assert "Style: Narr,Montserrat ExtraBold" in txt and ",1,2.4,3,2," in txt     # só letra branca, sem tarja
+    assert "Style: Narr,Montserrat ExtraBold" in txt and ",1,3.8,4,2," in txt and "&H00000000,&H70000000" in txt  # só letra branca, sem tarja
     rel = item["relatorio_render"]
     assert rel["lufs"] is None or -16.5 <= rel["lufs"] <= -11.5
 

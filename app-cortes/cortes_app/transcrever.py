@@ -678,7 +678,7 @@ def transcrever(caminho: str, cfg: dict, progresso=None) -> dict:
     nome = cfg.get("whisper_modelo", "large-v3-turbo")
     vg = versao_giria(cfg)
     hw = hotwords(cfg) if suporta_hotwords() else ""
-    if vg and cfg.get("_transcricao_nova") and not chave_do_lote(caminho, cfg):
+    if vg and cfg.get("_transcricao_nova") and not cfg.get("_lote_existente") and not chave_do_lote(caminho, cfg):
         # análise de lote NOVO de canal com gíria: só serve a transcrição com gíria (a antiga "corrigida" não volta)
         chave_g = _chave_cache(caminho, nome, vg, _hash_hotwords(hw))
         d = _ler_cache(config.CACHE / f"{chave_g}.json")
