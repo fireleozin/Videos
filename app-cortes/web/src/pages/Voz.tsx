@@ -9,7 +9,7 @@ import { apiVoz } from '../api/voz'
 import type { ContaEleven, EstadoEleven, EstadoVoiceStudio, EstadoVoiceStudioApp, Estimativa, Formato, ModeloVoiceStudio, MotorVoiceStudio, MotorVoz, PerfilVoz, Provedor, TarefaVoz, TelaVoz } from '../api/voz'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
-import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
+import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
 import { copiar, cx, dataHora, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
@@ -288,7 +288,7 @@ function ContaVoiceStudio({ est, app, mudou, motores, setMotores, recarregar }:
   const inst = app.instalacao
   return (
     <div className="space-y-3">
-      <Aviso tipo="erro" icone={AlertTriangle} titulo="Atenção à licença">{est.aviso_padrao}</Aviso>
+      <Aviso tipo="alerta" icone={AlertTriangle} titulo="Atenção à licença">{est.aviso_padrao}</Aviso>
       <div className="rounded-xl border border-linha bg-painel2/60 p-3.5">
         <div className="flex flex-wrap items-center gap-2">
           <Cpu className="h-4 w-4 text-texto2" /><span className="text-[14px] font-medium">VoiceStudio dentro do app</span>
@@ -308,10 +308,8 @@ function ContaVoiceStudio({ est, app, mudou, motores, setMotores, recarregar }:
         {app.erro && <Aviso tipo="erro" className="mt-3">{app.erro}</Aviso>}
         {!app.instalado && !inst.rodando && (
           <div className="mt-3 space-y-2">
-            <label className="flex cursor-pointer items-start gap-2 text-[13px] text-texto2">
-              <input type="checkbox" className="mt-0.5 h-4 w-4 accent-primario" checked={gpu} onChange={(e) => setGpu(e.target.checked)} />
-              <span><b className="text-texto">Usar a placa de vídeo (experimental)</b>: AMD RX 6600 pelo ROCm do VoiceStudio. Se não funcionar, fica no processador.</span>
-            </label>
+            <Interruptor ligado={gpu} mudar={setGpu} compacto rotulo="Usar a placa de vídeo AMD (experimental)"
+              descricao="Se não der certo, o app usa o processador sozinho." />
             <Botao tam="sm" variante="primario" icone={Download} carregando={ocupado === 'instalar'} onClick={instalar}>Instalar VoiceStudio (~{num(app.tamanho_gb)} GB)</Botao>
           </div>
         )}
@@ -346,7 +344,7 @@ function ContaVoiceStudio({ est, app, mudou, motores, setMotores, recarregar }:
         <ConexaoVoiceStudio est={est} mudou={mudou} motores={motores} setMotores={setMotores} soModelo />
       )}
       <button type="button" className="text-[12px] text-texto3 underline underline-offset-2 hover:text-texto2" onClick={() => setAParte((v) => !v)}>
-        {aParte ? 'Esconder' : 'Já uso o VoiceStudio aberto à parte (avançado)'}
+        {aParte ? 'Esconder opções avançadas' : 'Já uso o VoiceStudio aberto à parte (avançado)'}
       </button>
       {aParte && <ConexaoVoiceStudio est={est} mudou={mudou} motores={motores} setMotores={setMotores} />}
     </div>
