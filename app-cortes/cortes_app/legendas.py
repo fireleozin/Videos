@@ -1368,7 +1368,7 @@ def _blocos_por_tempo(blocos: list, ys: list, *args, ext_compacto=None, compacto
     `compactos`, pelo id da 1ª palavra); 2) dividir o bloco em 2 (e de novo, se preciso): o rosto que passa só por
     uma parte dele mexe só naquela parte, e o pedaço menor cabe perto do lugar de sempre. Só então esconde.
     Devolve (blocos, ys) sem os escondidos."""
-    H = args[3] if len(args) > 3 else 1920
+    H = args[2]                  # args: rostos_tempo, W, H, y_padrao, meia, larg_fn, y_max, ocupado
     compactos = compactos if compactos is not None else set()
     ext_normal = kw.pop("ext_fn", None)
     if ext_compacto is not None:
@@ -1377,7 +1377,7 @@ def _blocos_por_tempo(blocos: list, ys: list, *args, ext_compacto=None, compacto
                 return ext_compacto(bl)
             return ext_normal(bl) if ext_normal else None
         kw["ext_fn"] = ext_mix if ext_normal else (lambda bl: ext_compacto(bl) if id(bl[0]) in compactos
-                                                   else (args[6], args[6]))
+                                                   else (args[4], args[4]))
     elif ext_normal is not None:
         kw["ext_fn"] = ext_normal
 
@@ -2093,6 +2093,42 @@ def _r_empilhado(est, bl, y, tam, fim_b, bi):
     return ev
 
 
+def _tam_empilhado_linha(est, bl) -> int:
+    """Letra do empilhado compacto (1 linha, palavra-chave 1,4x maior), cabendo na largura máxima."""
+    fs = int(est.tam * 1.15)
+    for _ in range(40):
+        g = _partes_empilhado(bl)
+        larg = sum(est.largura(x, fs) for x in (g[0], g[2]) if x) + est.largura(g[1], int(fs * 1.4)) + \
+            _largura(est.fonte_pil(fs), " ") * (sum(1 for x in g if x) - 1)
+        if larg <= est.larg_max or fs <= 30:
+            return fs
+        fs = max(30, min(fs - 2, int(fs * est.larg_max / larg)))
+    return fs
+
+
+def _r_empilhado_linha(est, bl, y, tam, fim_b, bi):
+    """Empilhado compacto (no close, quando as 3 linhas não cabem fora do rosto): a frase numa linha só, centrada, a
+    palavra-chave 1,4x maior e colorida, as palavras surgindo quando ditas."""
+    fs = _tam_empilhado_linha(est, bl)
+    grupos = _partes_empilhado(bl)
+    chave = {id(x) for x in grupos[1]}
+    cor_chave = (COR_OUTRA_DESTAQUE if grupos[1] and grupos[1][0].get("outra") else
+                 est.verde if any(q.get("dinheiro") for q in grupos[1]) else est.dest)
+    a = bl[0]["t"]
+    if fim_b <= a:
+        return []
+    partes = []
+    for k, p in enumerate(bl):
+        grande = id(p) in chave
+        tam_p = int(fs * 1.4) if grande else fs
+        c = cor_chave if grande else est.base(p)
+        dt = int((p["t"] - a) * 1000)
+        ap = "" if k == 0 else f"\\alpha&HFF&\\t({dt},{dt + 60},\\alpha&H00&)"
+        partes.append(f"{{\\fs{tam_p}\\c&H{c}&{ap}}}{est.texto(p)}")
+    return [_ev(1, a, fim_b, f"{{\\an5\\pos({est.W // 2},{y})\\fn{est.fonte}\\bord6\\3c&H000000&\\shad4\\4c&H000000&"
+                             f"\\4a&H40&\\fscx85\\fscy85\\t(0,110,\\fscx100\\fscy100)}}" + " ".join(partes))]
+
+
 def _r_neon(est, bl, y, tam, fim_b, bi):
     cx = est.W // 2
     ciano, rosa = _cor_tag("#22E3FF"), _cor_tag("#FF3EA5")
@@ -2326,14 +2362,21 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
         return ev, faixas, []
     blocos = _blocos_novos(pal, est, int(leg.get("max_palavras", 3)))
     ys = ys_de(blocos)
+    compactos = set()              # blocos do empilhado desenhados em 1 linha (id da 1ª palavra)
     try:                   # o rosto que passa pela legenda no meio do plano: sobe, desce ou esconde o bloco
         ext = None
         if estilo == "revelar":            # ancorado pela linha de cima: o texto ocupa só as linhas que tem
             def ext(bl):
                 n = len(_quebra_2(est, bl, _tam_bloco(est, bl)))
                 return est.tam + 8, (n - 1) * est.tam + 8
+        ext_c = None
+        if estilo == "empilhado":          # alto (3 linhas): no close, primeiro a versão compacta, em 1 linha
+            def ext_c(bl):
+                fs = _tam_empilhado_linha(est, bl)
+                return fs * 0.8 + 8, fs * 0.8 + 8
         blocos, ys = _blocos_por_tempo(blocos, ys, rostos_tempo or [], W, H, y_base, meia,
-                                       lambda bl: min(est.largura(bl), est.larg_max), y_max, ocupado, ext)
+                                       lambda bl: min(est.largura(bl), est.larg_max), y_max, ocupado, ext_fn=ext,
+                                       ext_compacto=ext_c, compactos=compactos)
     except Exception:
         pass
     ev, faixas, ancoras = [], [], []
@@ -2343,7 +2386,10 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
         prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
         fim_b = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
         tam = _tam_bloco(est, bl)
-        ev += desenho(est, bl, y, tam, fim_b, bi)
+        if estilo == "empilhado" and id(bl[0]) in compactos:
+            ev += _r_empilhado_linha(est, bl, y, tam, fim_b, bi)
+        else:
+            ev += desenho(est, bl, y, tam, fim_b, bi)
         faixas.append((y - meia, y + meia, bl[0]["t"], bl[-1]["fim"] + 0.4))
         faixa = _faixa_chave(bl)
         if faixa:
