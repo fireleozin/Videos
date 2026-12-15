@@ -193,3 +193,28 @@ def test_lote_apagado_sai_da_fila(app_isolado, monkeypatch):
 def test_arquivo_estragado_nao_derruba(app_isolado):
     (config.DADOS / "fila_noite.json").write_text("{nada", encoding="utf-8")
     assert fila.para_tela()["itens"] == [] and fila.processar(datetime(2026, 12, 16, 1, 0)) is None
+
+
+def test_processo_de_fundo_leva_a_escolha(app_isolado, monkeypatch):
+    """iniciar_em_segundo_plano passa CORTES_PC_LEVE (e, no Windows, a prioridade baixa) ao processo de fundo."""
+    visto = {}
+
+    class Falso:
+        pid = 4321
+
+        def __init__(self, args, **kw):
+            visto.update(kw, args=args)
+    monkeypatch.delenv(leve.ENV, raising=False)
+    monkeypatch.setattr(pipeline.subprocess, "Popen", Falso)
+    lote = _lote("env")
+    cfg = config.carregar()
+    cfg["pc_leve"] = True
+    config.salvar(cfg)
+    assert pipeline.iniciar_em_segundo_plano("renderizar", lote) == 4321
+    assert visto["env"][leve.ENV] == "1" and visto["args"][-2:] == ["renderizar", lote]
+    if os.name == "nt":
+        assert visto["creationflags"] & leve.BELOW_NORMAL
+    cfg["pc_leve"] = False
+    config.salvar(cfg)
+    pipeline.iniciar_em_segundo_plano("analisar", lote)
+    assert visto["env"][leve.ENV] == "0"

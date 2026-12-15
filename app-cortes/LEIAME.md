@@ -242,6 +242,23 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
   (padrão: 3 dias; dá para mudar ou desligar).
 - Nunca apaga os vídeos prontos, as pastas do seu PC nem as cópias do cartão SD.
 
+## PC leve e fila da noite (1.6.1)
+Em **Configurações → Sistema → PC leve e fila da noite**.
+- **Modo PC leve** (vem desligado): para usar o computador enquanto o app trabalha. O app fica mais devagar, mas o PC
+  não trava: trabalha com prioridade baixa, usa só metade do processador e faz **uma tarefa pesada por vez** (a outra
+  espera e aparece como "Na fila (modo PC leve)"). O detector de placas recomendado passa a ser o "Rápido"; dá para
+  escolher outro. Vale para o que começar depois de salvar.
+- **Analisar numa cópia leve (720p)** (vem ligado): para achar rostos e placas, o app faz uma cópia pequena do trecho
+  e lê ela em vez do vídeo 4K. **O vídeo final sempre sai do original**, com a qualidade toda. Vídeo de até 720p não
+  precisa de cópia. As cópias ficam na pasta do app (`dados\tmp\copia_leve`, no D:) e são apagadas quando o lote fica
+  pronto (ou depois de 2 dias sem uso).
+- **Processar à noite**: no Estúdio, ligue "Processar à noite" antes de analisar; na revisão, use **Gerar à noite**.
+  O lote entra na **fila da noite**, que começa sozinha na hora escolhida (padrão **01:00**), um lote por vez.
+  - O app precisa estar aberto: pode fechar a janela, ele fica perto do relógio. Se o PC estiver desligado nessa
+    hora, o lote fica para a noite seguinte (não começa de surpresa de manhã).
+  - A fila aparece na tela **Hoje** e o lote mostra "À noite" em **Meus lotes**. Dá para **Começar agora** ou
+    **Tirar da fila** na tela Hoje ou na página do lote. Gerar ou analisar na hora também tira o lote da fila.
+
 ## Aparência e identidade do canal
 - **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
   Configurações › Sistema e atualizações › Cores do app.

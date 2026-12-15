@@ -640,3 +640,27 @@ Só na **Edição completa** (os cortes já ficam abaixo de 1min30).
 
 ## Erros
 Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
+
+## PC leve, cópia leve e fila da noite (1.6.1, L2-L4) — `leve.py`, `copia_leve.py`, `fila.py`, `fila_api.py`
+- Config: `pc_leve` (false), `copia_leve` (true), `fila_noite_hora` ("01:00"; inválida vira "01:00").
+- PC leve: `pipeline.iniciar_em_segundo_plano` passa `CORTES_PC_LEVE=1` e (Windows) `BELOW_NORMAL_PRIORITY_CLASS`; o
+  processo de fundo baixa a própria prioridade (nice 10 no Linux) e os FFmpeg herdam. `midia.rodar` acrescenta
+  `-threads N` / `-filter_threads N` (N = metade dos núcleos) e o Whisper usa `cpu_threads` = N quando está no automático.
+  Análise e render seguram a "vez" (`dados/pc_leve.vez`, trava do sistema, some se o processo morrer): o segundo espera
+  com o status `na_fila`/`renderizando` e a mensagem "Na fila (modo PC leve)…". Prévias não esperam.
+- Cópia leve: `rostos._quadros` (rostos, trocas de cena e o leitor das placas) lê `copia_leve.para_ler(...)`: cópia
+  H.264 do trecho (lado menor 720, SDR 8 bits pelo `midia.filtro_sdr`, 1 quadro-chave/s, sem áudio) quando o vídeo
+  passa de 720p, o trecho tem 8 s ou mais e a cópia é pelo menos do tamanho pedido (o detector simples de placas em
+  vídeo em pé lê 960 px e por isso lê o original). Frações do quadro iguais às do original; tempo deslocado por `a0`.
+  Render e prévia de cortes preparam uma cópia por vídeo cobrindo os pedaços do corte (até 5 min). Pasta
+  `dados/tmp/copia_leve`, nome `<id>_<a0 ms>_<b0 ms>_<w>x<h>.mp4`; apagada no fim do render e após 48 h sem uso.
+- Fila da noite (`dados/fila_noite.json`): janela da hora escolhida até 6 h depois; um por vez e só com nada pesado
+  rodando; vigia de 20 s no servidor. Com a fila pendente o app não fecha sozinho quando a janela fecha.
+  - `POST /api/lotes` com `quando: "noite"` → `{id, noite}`: o lote fica com a etapa `agendado`.
+  - `POST /api/lotes/{lote}/renderizar` com `quando: "noite"` → `{ok, noite}` (o lote fica como está); sem ele, gera
+    agora e tira o lote da fila. `reanalisar` também tira.
+  - `GET /api/fila` → `{hora, comeca, na_janela, itens: [{lote, nome, etapa, posicao, n_itens}], rodando, pc_leve,
+    pc_leve_ocupado}`. `POST /api/fila/{lote} {etapa: "analisar"|"renderizar", itens?}` (409 se processando; render
+    com as conferências do "Gerar"). `POST /api/fila/{lote}/agora` (202; 404 fora da fila). `DELETE /api/fila/{lote}`
+    (análise que nunca rodou vira `erro` com "tentar de novo"; senão volta ao estado de antes).
+  - `GET /api/lotes` e `GET /api/lotes/{lote}` trazem `noite: {etapa, hora, comeca, posicao} | null`.

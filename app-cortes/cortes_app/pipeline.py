@@ -1389,6 +1389,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
                    f"Vídeo {i + 1} de {len(itens)}: {msg}")
         if not edicao:
+            prog(0.0, "preparando a análise do vídeo")
             _preparar_copia_leve(c, videos)
         try:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
@@ -1596,6 +1597,10 @@ def main():
               else contextlib.nullcontext(False)) as esperou:
             if esperou:
                 log(lote, "Modo PC leve: esperou a outra tarefa terminar")
+                st = ler(lote, "status.json", {}) or {}
+                if st:                       # o tempo esperando não entra na estimativa do que falta
+                    st["inicio"] = st["desde"] = time.time()
+                    gravar(lote, "status.json", st)
                 status(lote, etapa_st, 0.01, "Começando…")
             if etapa == "analisar":
                 analisar(lote)
