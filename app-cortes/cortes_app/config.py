@@ -50,6 +50,7 @@ PADRAO = {
     "usar_tela_final": False,              # tela "gostou do corte? curte/segue": opcional, desligada por padrão
     # Edição
     "desfocar_padrao": False,              # desfoque de rostos de passageiros
+    "desfocar_placas": False,              # 1.6: procura placas de carro e borra (o corte pode ligar/desligar; confira na prévia)
     "tirar_pausas": True,                  # cortes secos nos silêncios (mantém risadas/reações)
     "pausa_max_cortes": 0.6,               # silêncio máximo mantido nos cortes (s)
     "pausa_max_edicao": 0.9,               # silêncio máximo mantido na edição completa (s)

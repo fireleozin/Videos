@@ -163,10 +163,11 @@ def _seta(t0, dur, W, H, k, p) -> list:
     tx, ty = _alvo(p, W, H)
     # vem de cima, inclinada para dentro da tela (a cauda fica do lado com mais espaço)
     ang = math.radians(-32 if tx > W / 2 else 32)
-    ponta = (60 * k, 170 * k)
+    ks = 1.3 * k                                         # seta de ~220 px
+    ponta = (60 * ks, 170 * ks)
     pts = []
     for x, y in _SETA:
-        x, y = x * k - ponta[0], y * k - ponta[1]
+        x, y = x * ks - ponta[0], y * ks - ponta[1]
         xr = x * math.cos(ang) - y * math.sin(ang)
         yr = x * math.sin(ang) + y * math.cos(ang)
         pts.append((xr, yr))
@@ -228,17 +229,15 @@ def _curte_segue(t0, dur, W, H, k, p) -> list:
     c1 = (x0 + w1 / 2, cy)
     c2 = (x0 + w1 + gap + w2 / 2, cy)
     d = 0.15
+    c0, c1 = int(0.85 * cor_w), int(1.05 * cor_w)      # coração (desenho de 100 px) com ~0,85 da fonte; pulsa
     ev = [
         _ev(t0, t1, 22, f"\\an5\\pos({c1[0]:.0f},{c1[1]:.0f})\\c{_cor(BRANCO)}\\bord0\\shad{4 * k:.1f}\\4a&H90&{pop}"
                         f"\\fad(120,180)\\p1", legendas._ret_arredondado(0, 0, w1, bh, raio)),
         _ev(t0, t1, 23, f"\\an4\\pos({x0 + 0.55 * fs + cor_w + 0.2 * fs:.0f},{cy:.0f})\\fs{fs}\\c{_cor('#111111')}"
                         f"\\bord0\\shad0{pop}\\fad(120,180)", "CURTE"),
         _ev(t0, t1, 24, f"\\an5\\pos({x0 + 0.55 * fs + cor_w / 2:.0f},{cy:.0f})\\c{_cor(VERMELHO)}\\bord0\\shad0"
-                        f"\\fscx{int(55 * cor_w / 50)}\\fscy{int(55 * cor_w / 50)}"
-                        f"\\t(500,650,\\fscx{int(75 * cor_w / 50)}\\fscy{int(75 * cor_w / 50)})"
-                        f"\\t(650,800,\\fscx{int(55 * cor_w / 50)}\\fscy{int(55 * cor_w / 50)})"
-                        f"\\t(1300,1450,\\fscx{int(75 * cor_w / 50)}\\fscy{int(75 * cor_w / 50)})"
-                        f"\\t(1450,1600,\\fscx{int(55 * cor_w / 50)}\\fscy{int(55 * cor_w / 50)})"
+                        f"\\fscx{c0}\\fscy{c0}\\t(500,650,\\fscx{c1}\\fscy{c1})\\t(650,800,\\fscx{c0}\\fscy{c0})"
+                        f"\\t(1300,1450,\\fscx{c1}\\fscy{c1})\\t(1450,1600,\\fscx{c0}\\fscy{c0})"
                         f"\\fad(120,180)\\p1", CORACAO),
         _ev(t0 + d, t1, 22, f"\\an5\\pos({c2[0]:.0f},{c2[1]:.0f})\\c{_cor(VERMELHO)}\\bord0\\shad{4 * k:.1f}\\4a&H90&"
                             f"{pop}\\fad(120,180)\\p1", legendas._ret_arredondado(0, 0, w2, bh, raio)),
@@ -292,7 +291,7 @@ def _rec(t0, dur, W, H, k, p) -> list:
     ]
     ev = [_ev(t0, t1, 18, f"\\an7\\pos({x:.0f},{y:.0f})\\c{_cor(BRANCO)}\\alpha&H30&\\bord0\\shad{2 * k:.1f}"
                           f"\\4a&HA0&\\fad(200,200)\\p1", d) for x, y, d in cantos]
-    fs = int(40 * k)
+    fs = int(44 * k)
     ty = y0 + 26 * k + fs / 2
     r = 13 * k
     # bolinha: acesa 0,6 s, apagada 0,4 s

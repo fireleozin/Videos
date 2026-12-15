@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
+from . import config, editor_render, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -112,8 +112,12 @@ def _geo_cinema(ow: int, oh: int, inf: midia.InfoVideo, amp: float = AMP_CINEMA_
 
 
 def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: str, cmd_b: str,
-                   y_a: int, y_b: int, amp: float = AMP_CINEMA_MANUAL, alt: float | None = None) -> str:
-    """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]. amp: largura da imagem no layout cinema."""
+                   y_a: int, y_b: int, amp: float = AMP_CINEMA_MANUAL, alt: float | None = None,
+                   vista: dict | None = None) -> str:
+    """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]. amp: largura da imagem no layout cinema.
+    vista: recorte da GoPro (editor_render.vista_para) no lugar do cinema, quando a cena não tem rosto."""
+    if vista and modo == "cinema" and oh > ow and not inf.vertical:
+        return editor_render.filtro_vista(i, vista, inf, ow, oh)
     if modo == "cinema" and oh > ow and not inf.vertical:
         # horizontal num vídeo vertical: imagem ampliada (amp x a largura) no centro, fundo desfocado
         fw, fh, y = _geo_cinema(ow, oh, inf, amp)
@@ -402,21 +406,22 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         fechados = [p for p in pedacos if not p[2]]
         sdr = midia.filtro_sdr(inf)          # HDR/10 bits -> SDR 8 bits antes de tudo (vazio na GoPro)
         if abertos and fechados:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS,split=2[s{i}][s{i}c]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{editor_render.filtro_borrar(t, i)},split=2[s{i}][s{i}c]")
         else:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS[s{i}]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{editor_render.filtro_borrar(t, i)}[s{i}]")
         rot_layout = {}
         amp_cin = t.get("amp_cinema", AMP_CINEMA_MANUAL)
         # sempre um layout: trecho só com pedaços "abertos" (sem rosto) vai inteiro para o cinema
         if fechados:
             filtros.append(_filtro_layout(i, t["modo"], inf, ow, oh,
-                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"], amp_cin, t.get("alt_rosto")))
+                                          t["cmd_a"], t["cmd_b"], t["y_a"], t["y_b"], amp_cin, t.get("alt_rosto"),
+                                          vista=t.get("vista")))
             rot_layout[False] = f"lay{i}"
         else:
-            filtros.append(_filtro_layout(i, "cinema", inf, ow, oh, "", "", 0, 0, amp_cin))
+            filtros.append(_filtro_layout(i, "cinema", inf, ow, oh, "", "", 0, 0, amp_cin, vista=t.get("vista")))
             rot_layout[True] = f"lay{i}"
         if abertos and fechados:
-            filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0, amp_cin))
+            filtros.append(_filtro_layout(f"{i}c", "cinema", inf, ow, oh, "", "", 0, 0, amp_cin, vista=t.get("vista")))
             rot_layout[True] = f"lay{i}c"
         for aberto, rot in rot_layout.items():
             meus = [j for j, p in enumerate(pedacos) if p[2] == aberto]
@@ -1985,7 +1990,7 @@ def _amostrar(src: str, a: float, b: float, inf):
     return am
 
 
-SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True}
+SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True, "_sem_prontos": True}
 SEM_EXTRAS_CFG = {"sfx_cortes": False, "sfx_edicao": False, "musica_cortes": False, "musica_edicao": False,
                   "usar_tela_final": False}
 
@@ -2418,6 +2423,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 # orçamento: no máximo 1 transição a cada 30 s nos cortes (4 chicotes em 71 s cansam); o resto, seco
                 if any(offset - x["offset"] < TRANSICAO_ESPACO for x in info_trechos if x.get("trans")):
                     tipo = None
+            if tipo and editor_render.transicao_do_usuario(corte, t):
+                tipo = None                  # a pessoa escolheu a transição deste trecho no editor
             if tipo:
                 dur_t = max(round(TRANSICOES[tipo] * fps), 1) / fps
                 d_in_ant = ant["trans"][1] if ant.get("trans") else 0.0
@@ -2442,7 +2449,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                  fim_fala=_fim_fala_rel(palavras_vid, a, b)) if (t.get("_congela") or respiro_extra)
                              else None,
                              "herda": bool(t.get("_herda")),
-                             "punch": amp_punch if usar_punch else None})
+                             "punch": amp_punch if usar_punch else None,
+                             # editor 1.6: áreas borradas (na origem) e recorte da vista da GoPro
+                             **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato)})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
@@ -2792,6 +2801,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     # emoji acima da palavra-chave (modificador da legenda): nunca junto de um emoji de reação nem do meme
     emojis_leg = [e for e in emojis_leg if all(abs(e["t"] - x) >= 1.6 for x in emojis_usados)
                   and (meme_t is None or not (meme_t - 1.0 <= e["t"] <= meme_t + meme["dur"] + 0.4))]
+    # editor 1.6: congelar, zoom, tremor, transição escolhida e efeito pronto, por baixo da legenda
+    atual, n_ent = editor_render.filtros_antes_legenda(corte, info_trechos, atual, entradas, filtros, n_ent,
+                                                       ow, oh, fps, total, pasta_trabalho)
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
     if emojis_leg:
         n_ent = _emojis_da_legenda(emojis_leg, entradas, filtros, n_ent, fps, ow / W)
@@ -2924,6 +2936,12 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             if midia.misturar_audio(str(temp_saida), str(limpo), mist, fade_fim=fade_final):
                 temp_saida.unlink(missing_ok=True)
                 limpo.replace(temp_saida)
+    # editor 1.6: sons prontos e velocidade/replay (mudam a duração) no vídeo já montado
+    novo_total = editor_render.pos_processar(temp_saida, corte, info_trechos, final_total, pasta_trabalho, previa,
+                                             enc, fps)
+    if novo_total:
+        final_total = novo_total
+        fade_final = novo_total if fade_final is not None else None
     # volume final conferido (-14 LUFS ±0,4, pico real ≤ -1,5 dBTP): os 5 cortes do lote ficam iguais
     prog(0.95, "Conferindo o volume")
     volume = _ajustar_loudness(temp_saida, pasta_trabalho, fade_final, final_total)
@@ -2983,5 +3001,6 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if info_trechos and info_trechos[0].get("cold") else None,
         "ocultos": [[round(a, 2), round(b, 2)] for a, b in sorted(mudos)],
         "duvidosas": [[round(a, 2), round(b, 2)] for a, b in duvidosas],
+        "edicoes": corte.pop("_edicoes_aplicadas", None) or [],      # editor 1.6: o que entrou de fato
     }
     return round(final_total, 1)

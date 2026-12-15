@@ -196,6 +196,8 @@ def cfg_do_lote(dados: dict) -> dict:
     from .pedido import limpar_pedido      # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
     cfg["pedido"] = limpar_pedido(op.get("pedido"))
     cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
+    # editor 1.6: recorte de cada vista da GoPro (estrada/interior), escolhido uma vez por lote
+    cfg["vistas_gopro"] = dados.get("vistas_gopro") if isinstance(dados.get("vistas_gopro"), dict) else {}
     # cenas encenadas (novelinhas com conhecidos): nome dito não é bipado; dado pessoal (endereço etc.) continua
     cfg["cenas_encenadas"] = bool(op.get("cenas_encenadas"))
     # a transcrição que ESTE lote usou (nunca troca, nem se a lista de hotwords do canal mudar depois)

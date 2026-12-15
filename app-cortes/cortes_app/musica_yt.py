@@ -181,7 +181,9 @@ def listar() -> list:
         arq = Path(f.get("arquivo") or "")
         if fid in andamento:
             f.update(andamento[fid])
-        elif not arq.is_file():
+        elif f.get("estado") == "erro":
+            pass
+        elif not arq.name or not arq.is_file():
             f.update(estado="erro", erro="O arquivo sumiu da pasta. Baixe de novo ou apague da lista.")
         elif f.get("bpm") is None and f.get("estado") == "pronto" and not ritmo.em_cache(str(arq)):
             f["estado"] = "analisando"

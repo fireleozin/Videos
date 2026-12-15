@@ -479,14 +479,15 @@ def _corte(t0: float, t1: float) -> str:
 
 
 def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas: list, filtros: list, n_ent: int,
-                          ow: int, oh: int, fps: int, total: float, cfg: dict) -> tuple:
+                          ow: int, oh: int, fps: int, total: float, pasta: Path) -> tuple:
     """Congelar, zoom de impacto, tremor, transição escolhida e efeito pronto (imagem), no vídeo montado e antes da
     legenda. Devolve (rótulo novo, n_ent). Guarda em corte["_edicoes_aplicadas"] o que entrou."""
-    aplicadas = corte.setdefault("_edicoes_aplicadas", [])
+    aplicadas = corte["_edicoes_aplicadas"] = []
     eds = normalizar_edicoes(corte.get("edicoes"))
     if not eds:
         return atual, n_ent
-    pasta = Path(str(cfg.get("_pasta_trabalho") or config.CACHE))
+    pasta = Path(pasta)
+    sem_prontos = bool(corte.get("_sem_prontos"))       # refeito depois de um efeito pronto que não abriu
     esc = ow / 1080
     k = 0
     ordem = {"congelar": 0, "zoom": 1, "tremor": 2, "transicao": 3, "pronto": 4}
@@ -554,6 +555,8 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
                        f"y='({H2}-{oh})/2+{A:.1f}*cos(2*PI*t*17)*(1-0.6*t/{d:.3f})'")
                 atual = _ramo(atual, k, t0, t1, cad, filtros)
             elif e["tipo"] == "pronto":
+                if sem_prontos:
+                    continue
                 info = _info_pronto(e, pasta, ow, oh, d)
                 if not info or info["tipo"] == "som":
                     continue          # som: entra depois, na mistura (pos_processar)
@@ -625,7 +628,7 @@ def _atempo(s: float) -> str:
     return "" if abs(s - 1.0) < 1e-3 else f",atempo={s:.4f}"
 
 
-def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, cfg: dict, previa: bool,
+def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, pasta: Path, previa: bool,
                   enc: str, fps: int):
     """Sons prontos e velocidade/replay no vídeo já montado (com a legenda). Troca o arquivo no lugar e devolve a
     duração nova; None quando não há nada a fazer (ou se falhar: o vídeo sem esses efeitos fica valendo)."""
@@ -633,7 +636,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     if not eds:
         return None
     aplicadas = corte.setdefault("_edicoes_aplicadas", [])
-    pasta = Path(str(cfg.get("_pasta_trabalho") or arquivo.parent))
+    pasta = Path(pasta)
     vels, replays, sons = [], [], []
     for e in eds:
         if e["tipo"] not in ("velocidade", "replay", "pronto"):
@@ -647,7 +650,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         elif e["tipo"] == "replay":
             if t1 - t0 >= 0.3:
                 replays.append((t0, t1, e["velocidade"]))
-        else:
+        elif not corte.get("_sem_prontos"):
             info = _info_pronto(e, pasta, 16, 16, t1 - t0)
             if info and info["tipo"] == "som":
                 sons.append((info["caminho"], t0, t1 - t0, e))
@@ -658,7 +661,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     except Exception as ex:  # noqa: BLE001
         _aviso(f"Editor: não deu para ler o vídeo montado ({ex}); sai sem velocidade/replay/sons.")
         return None
-    ent = ["-i", str(arquivo)]
+    ent = ["-i", str(arquivo.resolve())]
     filtros = []
     rot_a = "[0:a]"
     if sons and inf.tem_audio:
@@ -716,9 +719,9 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     base_args = [midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent
 
     def rodar(cv):
-        midia.rodar(base_args + ["-filter_complex_script", str(arq_f.resolve())] + mapa + cv
+        midia.rodar(base_args + midia.args_filtro_arquivo(arq_f.name) + mapa + cv
                     + ["-c:a", "aac", "-b:a", "128k" if previa else "192k", "-ar", "48000", "-movflags", "+faststart",
-                       str(temp)], timeout=max(600.0, novo * 20))
+                       str(temp.resolve())], cwd=str(pasta), timeout=max(600.0, novo * 20), parado=120.0, duracao=novo)
     try:
         try:
             rodar(cod_v)
