@@ -180,8 +180,13 @@ def listar() -> list:
         f = dict(f, id=fid)
         arq = Path(f.get("arquivo") or "")
         if fid in andamento:
-            f.update(andamento[fid])
-        elif f.get("estado") == "erro":
+            f.update(andamento[fid], _ocupada=True)
+        elif f.get("estado") == "baixando":      # o app fechou no meio do download
+            if arq.name and arq.is_file():
+                f.update(estado="pronto", progresso=None)
+            else:
+                f.update(estado="erro", progresso=None, erro="O app foi fechado durante o download. Baixe de novo.")
+        if fid in andamento or f.get("estado") == "erro":
             pass
         elif not arq.name or not arq.is_file():
             f.update(estado="erro", erro="O arquivo sumiu da pasta. Baixe de novo ou apague da lista.")
@@ -195,7 +200,9 @@ def listar() -> list:
                 out.append(_faixa_livre(p))
             except OSError:
                 continue
-    falta = [f for f in out if f.get("estado") == "analisando"]
+    falta = [f for f in out if f.get("estado") == "analisando" and not f.pop("_ocupada", False)]
+    for f in out:
+        f.pop("_ocupada", None)
     if falta:
         _analisar_em_fundo([f["arquivo"] for f in falta])
     out.sort(key=lambda f: -(f.get("criado") or 0))

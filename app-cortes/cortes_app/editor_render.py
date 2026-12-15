@@ -690,7 +690,8 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
             if rep:      # replay: um pouco mais perto e um clarão rápido no começo (fica claro que é repetição)
                 extra = (f",scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2}:flags=bicubic,crop={W}:{H},"
                          f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
-            filtros.append(f"[vs{j}]trim=start={x:.4f}:end={y:.4f},setpts=(PTS-STARTPTS)/{s:.4f}{extra}[pv{j}]")
+            filtros.append(f"[vs{j}]trim=start={x:.4f}:end={y:.4f},setpts=(PTS-STARTPTS)/{s:.4f}{extra},"
+                           f"setsar=1,format=yuv420p[pv{j}]")
             if inf.tem_audio:
                 dd = (y - x) / s
                 fd = min(0.012, dd / 4)

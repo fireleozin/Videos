@@ -1970,6 +1970,12 @@ def _refinar_refazer(r: "_Refazer", meme: dict | None, musica: str | None) -> "_
     if dentro(config.SFX):
         return _Refazer(f"Um efeito sonoro não abriu ({nome}); refazendo o corte sem efeitos sonoros.", {},
                         {"sfx_cortes": False, "sfx_edicao": False}, "sem os efeitos sonoros", r.caminho)
+    if dentro(config.DADOS / "efeitos_prontos") or nome.startswith("efeito_som_"):
+        return _Refazer(f"Um efeito pronto não abriu ({nome}); refazendo o corte sem os efeitos prontos.",
+                        {"_sem_prontos": True}, {}, "sem os efeitos prontos", r.caminho)
+    if dentro(config.MARCA) and nome == "logo.png":
+        return _Refazer(f"A logo não abriu ({nome}); refazendo o corte sem ela.", {"sem_logo": True}, {},
+                        "sem a logo", r.caminho)
     if dentro(config.MARCA) or "tela" in nome.lower():
         return _Refazer(f"A imagem da tela final não abriu ({nome}); refazendo o corte sem ela.", {},
                         {"usar_tela_final": False}, "sem a tela final", r.caminho)
@@ -1990,7 +1996,7 @@ def _amostrar(src: str, a: float, b: float, inf):
     return am
 
 
-SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True, "_sem_prontos": True}
+SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True, "_sem_prontos": True, "sem_logo": True}
 SEM_EXTRAS_CFG = {"sfx_cortes": False, "sfx_edicao": False, "musica_cortes": False, "musica_edicao": False,
                   "usar_tela_final": False}
 
@@ -2777,6 +2783,20 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         except Exception as e:  # noqa: BLE001
             _aviso(f"Meme (imagem) não entrou: {e}")
 
+    # ---------- efeitos prontos, animações do app e logo (1.5.0, extras_corte.py) ----------
+    _extras = None
+    if (corte.get("extras") and not corte.get("_sem_prontos")) or (ap.get("logo") or {}).get("mostrar"):
+        try:
+            from . import extras_corte
+            _extras = extras_corte.aplicar(corte, ap, cfg, total=total, W=W, H=H, ow=ow, oh=oh, fps=fps,
+                                           pasta=pasta_trabalho, info_trechos=info_trechos, popups=popups,
+                                           reacoes=reac_final, tit_ate=tit_ate, entradas=entradas, filtros=filtros,
+                                           atual=atual, n_ent=n_ent, previa=previa)
+            atual, n_ent, popups = _extras.atual, _extras.n_ent, _extras.popups
+        except Exception as e:  # noqa: BLE001  (extra: sem ele, o corte sai como sempre)
+            _aviso(f"Efeitos prontos/logo ignorados: {e}")
+            _extras = None
+
     # ---------- legendas ----------
     meme_rostos = locals().get("meme_rostos") or []
     t_leg = time.monotonic()
@@ -2873,6 +2893,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         alvo = LUFS_ALVO - MEME_LU_ABAIXO
         ganho_m = float(min(max(alvo - lufs_m, -24.0), 6.0)) if lufs_m is not None else -3.0
         mist.extras = [(meme["caminho"], meme_t, meme.get("dur_som", meme["dur"]), ganho_m)]
+    if _extras and _extras.sons:     # sons dos efeitos prontos (já com folga nas pontas e o ganho do guia)
+        mist.extras = list(mist.extras) + list(_extras.sons)
     if usar_musica:
         try:
             efeitos.preparar_musica(mist, cfg, semente_musica, [(w[0], w[1]) for w in palavras], pasta_trabalho)
@@ -2964,7 +2986,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                  "segundos": round(time.monotonic() - t_comeco, 1), "etapas": etapas,
                  "lufs": volume.get("lufs"), "pico_dbtp": volume.get("pico"), "volume_corrigido": volume.get("corrigido")}
     relatorio["linha"] = _linha_relatorio(relatorio)
-    relatorio["avisos"] = []
+    relatorio["avisos"] = list(_extras.avisos) if _extras else []
     if previa and corte.get("desfocar"):
         relatorio["aviso_previa"] = "A prévia sai sem o desfoque; o vídeo final sai com desfoque"
         relatorio["avisos"].append(relatorio["aviso_previa"])
@@ -3002,5 +3024,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         "ocultos": [[round(a, 2), round(b, 2)] for a, b in sorted(mudos)],
         "duvidosas": [[round(a, 2), round(b, 2)] for a, b in duvidosas],
         "edicoes": corte.pop("_edicoes_aplicadas", None) or [],      # editor 1.6: o que entrou de fato
+        "prontos": _extras.usados if _extras else [],                 # 1.5.0: efeitos prontos e animações
+        "logo": bool(_extras and _extras.logo),
     }
     return round(final_total, 1)

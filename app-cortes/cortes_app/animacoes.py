@@ -401,3 +401,39 @@ def _tem_filtro(nome: str) -> bool:
         return f" {nome} " in r.stdout.decode("utf-8", "replace")
     except Exception:  # noqa: BLE001
         return False
+
+
+# ---------------------------------------------------------------- para o editor da 1.6 (editor_render.py)
+def listar() -> list:
+    """[{id, nome, duracao, descricao}] das animações do app."""
+    return [{"id": a["id"], "nome": a["nome"], "duracao": a["dur"] or 4.0, "descricao": a["descricao"]}
+            for a in CATALOGO]
+
+
+def gerar(anim_id: str, destino: str | Path, largura: int = 1080, altura: int = 1920, duracao: float | None = None,
+          fps: int = 30, **params) -> Path | None:
+    """Vídeo com TRANSPARÊNCIA (.mov, codec qtrle) da animação, do tamanho do vídeo, começando em 0. Para quem monta
+    o efeito por fora do ASS (o editor da 1.6). params: valor, x_pct, y_pct, lugar. None se não der (ex.: contador
+    sem valor)."""
+    if anim_id not in POR_ID:
+        return None
+    p = {k_: v for k_, v in params.items() if k_ in ("valor", "x_pct", "y_pct", "lugar") and v is not None}
+    if anim_id == "contador_rs" and not p.get("valor"):
+        return None
+    W, H = (1080, 1920) if altura >= largura else (1920, 1080)
+    dur = float(duracao or dur_padrao(anim_id))
+    destino = Path(destino)
+    trab = destino.parent / f"anim_trab_{anim_id}"
+    shutil.rmtree(trab, ignore_errors=True)
+    trab.mkdir(parents=True)
+    try:
+        shutil.copytree(config.FONTES, trab / "fontes")
+        if not gerar_ass([{"id": anim_id, "t": 0.0, "dur": dur, "params": p}], W, H, trab / "a.ass"):
+            return None
+        midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i",
+                     f"color=c=black@0.0:s={int(largura)}x{int(altura)}:r={int(fps)}:d={dur:.3f},format=rgba",
+                     "-vf", "ass=a.ass:fontsdir=fontes:alpha=1", "-c:v", "qtrle", str(destino.resolve())],
+                    cwd=str(trab), timeout=180)
+        return destino if destino.is_file() else None
+    finally:
+        shutil.rmtree(trab, ignore_errors=True)

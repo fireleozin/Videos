@@ -239,6 +239,28 @@ def usavel(eid: str) -> dict | None:
     return dict(i, caminho=str(p)) if p else None
 
 
+# ---------------------------------------------------------------- para o editor da 1.6 (editor_render.py)
+def caminho_local(eid: str) -> str | None:
+    """Arquivo pronto para usar (baixado/importado, conferido e não "fora"), ou None."""
+    i = usavel(eid)
+    return i["caminho"] if i else None
+
+
+def listar() -> list:
+    """Itens usáveis para o editor: [{id, nome, tipo (som|overlay|transicao|elemento), modo, aplicar, duracao,
+    etiquetas, caminho, status}] (só os baixados e que não estão "fora")."""
+    out = []
+    for i in itens():
+        if not i["baixado"] or i["status"] == "fora":
+            continue
+        p = caminho_arquivo(i["id"])
+        if p:
+            out.append({"id": i["id"], "nome": i["nome"], "tipo": CATEGORIA_PARA_TIPO.get(i["categoria"], "elemento"),
+                        "modo": i["modo"], "aplicar": {"modo": i["modo"]}, "duracao": i["duracao"],
+                        "etiquetas": i["etiquetas"], "caminho": str(p), "status": i["status"]})
+    return out
+
+
 def editar(eid: str, d: dict) -> dict:
     if not isinstance(d, dict):
         raise ValueError("Dados inválidos.")

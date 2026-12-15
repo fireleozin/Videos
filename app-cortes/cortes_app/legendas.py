@@ -1691,7 +1691,12 @@ _NOVOS = {
     "neon": ("TikTok Sans 36pt ExtraBold", 106, 3, 16, 1, 0, 780),
     "editorial": ("Inter", 80, 5, 22, 1, 0, 800),
     "conversa": ("Poppins SemiBold", 116, 9, 40, 2, 0, 740),
+    # 1.4.1: "Só letra branca" (narração gravada à parte e quem não quer tarja): branca, contorno fino e sombra suave
+    "branca": ("Montserrat ExtraBold", 74, 4, 24, 1, 0, 900),
 }
+BRANCA_CONTORNO = 1.6           # contorno fino (só para segurar o branco no céu claro)
+BRANCA_SOMBRA = 2.5             # sombra suave
+BRANCA_Y_PCT = 70.8             # base da linha a ~70% da altura (acima dos botões do TikTok/Reels)
 ESTILOS_NOVOS = tuple(_NOVOS)
 _RAPIDOS = {"explosao", "uma_palavra", "marca_texto", "neon"}     # 1 a 3 palavras (máx. da Aparência)
 Y_MAX_LEGENDA = 1440            # abaixo disso ficam a descrição e os botões do TikTok/Reels (vídeo de 1920)
@@ -1845,7 +1850,7 @@ class _Est:
         self.dest_hex = destaque_hex
         self.dest = _cor_tag(destaque_hex)
         self.verde = _cor_tag(COR_VERDE)
-        self.maiusc = estilo not in ("minimalista", "editorial", "conversa")
+        self.maiusc = estilo not in ("minimalista", "editorial", "conversa", "branca")
 
     def base(self, wd):
         return COR_OUTRA_VOZ if wd.get("outra") else self.branco
@@ -2031,6 +2036,15 @@ def _r_minimalista(est, bl, y, tam, fim_b, bi):
                                f"\\bord5\\3a&H40&\\shad0\\blur9{ent}}}" + linha(True)))
         ev.append(_ev(1, a, b, f"{{\\an5\\pos({cx},{y})\\fn{est.fonte}\\fs{tam}\\bord0\\shad0{ent}}}" + linha(False)))
     return ev
+
+
+def _r_branca(est, bl, y, tam, fim_b, bi):
+    """Só letra branca: o bloco inteiro de uma vez, sem caixa nem tarja; contorno fino e sombra suave."""
+    txt = " ".join(est.texto(x) for x in bl)
+    txt = re.sub(r"[,.;:]+$", "", txt)
+    return [_ev(0, bl[0]["t"], fim_b, f"{{\\an5\\pos({est.W // 2},{y})\\fn{est.fonte}\\fs{tam}\\c&HFFFFFF&"
+                                    f"\\3c&H000000&\\3a&H64&\\4c&H000000&\\4a&H82&\\bord{BRANCA_CONTORNO}"
+                                    f"\\shad{BRANCA_SOMBRA}\\fad(60,0)}}{txt}")]
 
 
 def _r_revelar(est, bl, y, tam, fim_b, bi):
@@ -2245,7 +2259,7 @@ def _r_editorial(est, bl, y, tam, fim_b, bi):
 
 _DESENHOS = {"explosao": _r_explosao, "uma_palavra": _r_uma_palavra, "minimalista": _r_minimalista,
              "revelar": _r_revelar, "marca_texto": _r_marca_texto, "empilhado": _r_empilhado, "neon": _r_neon,
-             "editorial": _r_editorial}
+             "editorial": _r_editorial, "branca": _r_branca}
 
 
 def _meia_altura(est: _Est) -> float:

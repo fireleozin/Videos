@@ -1,0 +1,297 @@
+"""Rotas do editor do corte (1.6.0): onda do áudio para arrastar início/fim, quadro grande para desenhar o desfoque,
+efeitos prontos disponíveis, vistas da GoPro do lote, procura de placas e "Meus trechos" (corte feito à mão).
+
+As edições em si (`edicoes`, `desfoques`, `placas_auto`, `placas_ignoradas`, `passageiro_autorizou`) são campos do
+corte e vão no PUT /api/lotes/{id}/plano de sempre; aqui ficam só as rotas que precisam do motor."""
+from __future__ import annotations
+
+import hashlib
+import os
+import re
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, Body, HTTPException
+from fastapi.responses import FileResponse
+
+from . import config, editor_render, midia, pausas, pipeline, transcrever
+
+router = APIRouter(prefix="/api")
+
+MAX_VIDEOS_MANUAL = 5
+MAX_TRECHOS_MANUAL = 20
+CURTO_MIN = 14.0
+MAX_PROCURA_PLACAS_S = 240.0
+
+
+def _erro(status: int, msg: str):
+    raise HTTPException(status_code=status, detail=msg)
+
+
+def _lote(lote: str) -> Path:
+    if not re.fullmatch(r"[\w\-]+", lote or "") or not (config.LOTES / lote / "lote.json").exists():
+        _erro(404, "Lote não encontrado.")
+    return config.LOTES / lote
+
+
+def _videos(lote: str) -> dict:
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    return {v["id"]: v for v in dados.get("videos", []) if isinstance(v, dict) and v.get("id")}
+
+
+def _caminho(lote: str, video: str) -> str:
+    v = _videos(lote).get(video)
+    if not v or not Path(v.get("caminho") or "").exists():
+        _erro(404, "Vídeo não encontrado (o original pode ter sido apagado pela limpeza do disco).")
+    return v["caminho"]
+
+
+def _ocupado(lote: str) -> None:
+    if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
+        _erro(409, "O lote está sendo processado agora. Espere terminar para editar.")
+
+
+def _transcricao(lote: str, video: str) -> dict:
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    try:
+        return transcrever.em_cache(_caminho(lote, video), pipeline.cfg_do_lote(dados)) or {}
+    except HTTPException:
+        raise
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+# ------------------------------------------------------------------ E1: onda do áudio de uma janela
+@router.get("/lotes/{lote}/onda/{video}")
+def onda(lote: str, video: str, ini: float = 0.0, fim: float = 30.0, barras: int = 300):
+    """Volume (0-1) de [ini, fim] do vídeo de origem, para as alças de início/fim, e as palavras da janela."""
+    _lote(lote)
+    src = _caminho(lote, video)
+    import numpy as np   # noqa: PLC0415
+    dur = midia.info_duracao(src) if hasattr(midia, "info_duracao") else midia.info(src).duracao
+    ini, fim = max(0.0, float(ini)), min(float(fim), float(dur or fim))
+    if fim - ini < 0.5:
+        _erro(400, "Janela de tempo inválida.")
+    barras = max(20, min(int(barras), 1200))
+    db = pausas.energia(src)
+    if len(db):
+        lo, hi = np.percentile(db, 5), np.percentile(db, 99.5)
+        i0, i1 = int(ini / pausas.PASSO), max(int(fim / pausas.PASSO), int(ini / pausas.PASSO) + 1)
+        fatia = db[i0:i1]
+        partes = np.array_split(fatia, barras) if len(fatia) >= barras else [fatia[int(k * len(fatia) / barras):
+                                                                                  int(k * len(fatia) / barras) + 1]
+                                                                            for k in range(barras)]
+        vals = np.array([float(np.max(p)) if len(p) else float(lo) for p in partes])
+        norm = np.clip((vals - lo) / max(hi - lo, 1e-6), 0, 1)
+    else:
+        norm = np.zeros(barras)
+    tr = _transcricao(lote, video)
+    palavras = [[round(float(w[0]), 2), round(float(w[1]), 2), str(w[2]).strip()] for w in tr.get("palavras", [])
+                if ini - 0.5 <= float(w[0]) <= fim + 0.5]
+    return {"ini": round(ini, 2), "fim": round(fim, 2), "duracao_video": round(float(dur or 0), 2),
+            "barras": [round(float(x), 3) for x in norm], "palavras": palavras}
+
+
+# ------------------------------------------------------------------ H5/E4: quadro grande para desenhar
+@router.get("/lotes/{lote}/quadro")
+def quadro(lote: str, video: str, t: float = 1.0, largura: int = 960):
+    _lote(lote)
+    src = _caminho(lote, video)
+    largura = 640 if largura <= 640 else 960 if largura <= 960 else 1280
+    pasta = config.CACHE / "quadros"
+    pasta.mkdir(parents=True, exist_ok=True)
+    chave = hashlib.sha1(f"{src}|{os.path.getmtime(src)}|{float(t):.1f}|{largura}".encode()).hexdigest()[:16]
+    arq = pasta / f"{chave}.jpg"
+    if not arq.exists():
+        inf = midia.info(src)
+        tt = min(max(float(t), 0.0), max(inf.duracao - 0.3, 0.0))
+        try:
+            midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{tt:.2f}", "-i", src, "-frames:v", "1",
+                         "-vf", f"{midia.filtro_sdr(inf)}scale={largura}:-2", "-q:v", "4", str(arq)], timeout=60)
+        except Exception:  # noqa: BLE001
+            _erro(404, "Não deu para tirar o quadro deste momento.")
+    return FileResponse(arq, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
+
+
+# ------------------------------------------------------------------ E2: efeitos prontos que dá para usar
+@router.get("/editor/efeitos")
+def efeitos_disponiveis():
+    itens = editor_render.listar_prontos()
+    return {"efeitos": itens, "baixados": sum(1 for x in itens if x["baixado"])}
+
+
+# ------------------------------------------------------------------ E4: vistas da GoPro do lote
+def _vistas_ui(lote: str, dados: dict) -> dict:
+    vs = dados.get("vistas_gopro") if isinstance(dados.get("vistas_gopro"), dict) else {}
+    out = {}
+    for nome in editor_render.VISTAS:
+        v = vs.get(nome)
+        if isinstance(v, dict):
+            out[nome] = {k: v.get(k) for k in ("video", "tempo", "x", "y", "w", "h")}
+    return out
+
+
+@router.get("/lotes/{lote}/vistas")
+def ver_vistas(lote: str):
+    _lote(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    horizontais = [v["id"] for v in dados.get("videos", []) if not v.get("vertical")]
+    return {"vistas": _vistas_ui(lote, dados), "videos_horizontais": horizontais}
+
+
+@router.put("/lotes/{lote}/vistas")
+def salvar_vistas(lote: str, d: dict = Body(...)):
+    """{estrada?: {video, tempo, x, y, w, h}|null, interior?: ...}: o recorte (fração do quadro) de cada vista."""
+    _lote(lote)
+    _ocupado(lote)
+    vids = _videos(lote)
+    with config.trava(config.LOTES / lote / "lote.json"):
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        atual = dict(dados.get("vistas_gopro") or {})
+        for nome in editor_render.VISTAS:
+            if nome not in d:
+                continue
+            v = d[nome]
+            if v is None:
+                atual.pop(nome, None)
+                continue
+            if not isinstance(v, dict) or v.get("video") not in vids:
+                _erro(400, f"Vista \"{nome}\": escolha um vídeo do lote.")
+            try:
+                x, y, w, h, t = (float(v[k]) for k in ("x", "y", "w", "h", "tempo"))
+            except (KeyError, TypeError, ValueError):
+                _erro(400, f"Vista \"{nome}\": recorte inválido.")
+            if not (0 <= x < 1 and 0 <= y < 1 and 0.02 < w <= 1.0001 and 0.05 < h <= 1.0001 and t >= 0):
+                _erro(400, f"Vista \"{nome}\": recorte fora do quadro.")
+            atual[nome] = {"video": v["video"], "caminho": vids[v["video"]].get("caminho", ""), "tempo": round(t, 2),
+                           "x": round(x, 4), "y": round(y, 4), "w": round(min(w, 1 - x), 4),
+                           "h": round(min(h, 1 - y), 4)}
+        dados["vistas_gopro"] = atual
+        pipeline.gravar(lote, "lote.json", dados)
+    return {"vistas": _vistas_ui(lote, dados)}
+
+
+# ------------------------------------------------------------------ P14: procurar placas no corte
+@router.post("/lotes/{lote}/placas/{item}")
+def procurar_placas(lote: str, item: str):
+    """Placas achadas nos trechos do corte: [{video, inicio, fim, t, x, y, w, h, nota}] (para a pessoa confirmar)."""
+    _lote(lote)
+    plano = pipeline.ler(lote, "plano.json") or {}
+    c = pipeline._item(plano, item)
+    if c is None:
+        _erro(404, "Corte não encontrado.")
+    from . import placas   # noqa: PLC0415
+    achadas, lido = [], 0.0
+    for t in c.get("trechos") or []:
+        if lido >= MAX_PROCURA_PLACAS_S:
+            break
+        try:
+            src = _caminho(lote, t["video"])
+            a, b = float(t["inicio"]), min(float(t["fim"]), float(t["inicio"]) + MAX_PROCURA_PLACAS_S - lido)
+        except (HTTPException, KeyError, TypeError, ValueError):
+            continue
+        lido += b - a
+        try:
+            for p in placas.placas_do_trecho(src, a, b):
+                achadas.append(dict(p, video=t["video"]))
+        except Exception as e:  # noqa: BLE001
+            _erro(500, f"Não deu para procurar placas: {e}")
+    achadas.sort(key=lambda p: (-p["nota"], p["inicio"]))
+    return {"placas": achadas[:12], "segundos_lidos": round(lido, 1)}
+
+
+# ------------------------------------------------------------------ G1: Meus trechos (corte feito à mão)
+def _gancho_sem_ia(texto: str) -> str:
+    from . import textos   # noqa: PLC0415
+    frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", texto) if len(f.strip()) >= 12]
+    for f in frases[:4]:
+        try:
+            g = textos.limpar(f)
+        except Exception:  # noqa: BLE001
+            g = f[:44]
+        if len(g) >= 12:
+            return g
+    return "Meu corte"
+
+
+@router.post("/lotes/{lote}/meus_trechos")
+def criar_corte_manual(lote: str, d: dict = Body(...)):
+    """{trechos: [{video, inicio, fim}], titulo_gancho?, tirar_pausas?, previa?: true} → corte novo no lote, com o
+    mesmo acabamento dos outros (legenda, bipes e "o que esconder", horário, prévia). Até 5 vídeos e 20 trechos."""
+    _lote(lote)
+    _ocupado(lote)
+    vids = _videos(lote)
+    brutos = d.get("trechos")
+    if not isinstance(brutos, list) or not brutos:
+        _erro(400, "Marque pelo menos um trecho.")
+    if len(brutos) > MAX_TRECHOS_MANUAL:
+        _erro(400, f"São no máximo {MAX_TRECHOS_MANUAL} trechos por corte.")
+    trechos = []
+    for t in brutos:
+        try:
+            v, a, b = t["video"], round(float(t["inicio"]), 2), round(float(t["fim"]), 2)
+        except (KeyError, TypeError, ValueError):
+            _erro(400, "Trecho inválido.")
+        if v not in vids:
+            _erro(400, "Um dos trechos é de um vídeo que não está no lote.")
+        dur = float(vids[v].get("duracao") or 0)
+        if a < 0 or b - a < 0.5 or (dur and a >= dur):
+            _erro(400, "Cada trecho precisa ter pelo menos meio segundo, dentro do vídeo.")
+        trechos.append({"video": v, "inicio": a, "fim": min(b, dur) if dur else b})
+    if len({t["video"] for t in trechos}) > MAX_VIDEOS_MANUAL:
+        _erro(400, f"Um corte junta no máximo {MAX_VIDEOS_MANUAL} vídeos.")
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    cfg = pipeline.cfg_do_lote(dados)
+    with config.trava(config.LOTES / lote / "plano.json"):
+        plano = pipeline.ler(lote, "plano.json")
+        if not plano or plano.get("modo") != "cortes":
+            _erro(400, "“Meus trechos” é para lotes de cortes.")
+        maior = max([int(m.group(1)) for c in plano.get("cortes", []) + list(plano.get("sugestoes") or [])
+                     if (m := re.fullmatch(r"C(\d+)", str(c.get("id", ""))))] or [0])
+        cid = f"C{maior + 1}"
+        texto = []
+        for t in trechos:
+            tr = _transcricao(lote, t["video"])
+            texto += [str(w[2]).strip() for w in tr.get("palavras", []) if t["inicio"] <= float(w[0]) < t["fim"]]
+        texto = " ".join(texto)
+        gancho = str(d.get("titulo_gancho") or "").strip()[:120] or _gancho_sem_ia(texto)
+        usados = {c.get("horario") for c in plano.get("cortes", []) if c.get("aprovado")}
+        horario = next((h for h in cfg.get("horarios") or [] if h not in usados), "")
+        encenada = bool(cfg.get("cenas_encenadas"))
+        c = {"id": cid, "aprovado": True, "reserva": False, "titulo_gancho": gancho, "ganchos_alternativos": [],
+             "descricao": str(d.get("descricao") or "").strip()[:2000], "motivo": "Corte feito à mão em “Meus trechos”.",
+             "forca": 70, "nota_gancho": 70, "nota_arco": 70, "nota_emocao": 70, "nota_autonomia": 70,
+             "longo": False, "horario": horario, "modo": "auto",
+             "desfocar": False if encenada else bool(cfg.get("desfocar_padrao", False)),
+             "tirar_pausas": bool(d.get("tirar_pausas", True)), "formato": "vertical", "trechos": trechos,
+             "etiquetas": ["Feito à mão"], "critica": None, "manual": True, "sugerido_por": "manual",
+             "sugestao_original": {"titulo_gancho": gancho, "forca": 70, "trechos": [dict(t) for t in trechos],
+                                   "aprovado": True, "reserva": False}, "criado_em": time.time()}
+        plano.setdefault("cortes", []).append(c)
+        plano = pipeline.recalcular(lote, plano)
+        novo = pipeline._item(plano, cid) or c
+        minimo = float(cfg.get("duracao_longa_min", 66))
+        novo["longo"] = float(novo.get("duracao_estimada") or 0) >= minimo
+        avisos = []
+        if float(novo.get("duracao_estimada") or 0) < CURTO_MIN:
+            avisos.append(f"Ficou com {float(novo.get('duracao_estimada') or 0):.0f} s depois de tirar as pausas: "
+                          f"abaixo de {CURTO_MIN:.0f} s, curto demais para as redes. Marque mais um pedaço.")
+        if not horario:
+            avisos.append("Todos os horários do dia já têm corte: escolha um horário para este (ou troque com outro).")
+        novo["avisos"] = list(novo.get("avisos") or []) + avisos
+        previa = d.get("previa", True) is not False
+        if previa:
+            novo["previa_estado"] = "gerando"
+            novo["previa_desde"] = time.time()
+        pipeline.gravar(lote, "plano.json", plano)
+    if previa:
+        try:
+            pipeline.iniciar_em_segundo_plano("previa", lote, cid)
+        except Exception:  # noqa: BLE001  (sem prévia agora: o botão "Atualizar prévia" continua lá)
+            with config.trava(config.LOTES / lote / "plano.json"):
+                p2 = pipeline.ler(lote, "plano.json") or {}
+                x = pipeline._item(p2, cid)
+                if x:
+                    x["previa_estado"] = None
+                    pipeline.gravar(lote, "plano.json", p2)
+    return {"id": cid, "duracao_estimada": novo.get("duracao_estimada"), "avisos": avisos, "horario": horario}

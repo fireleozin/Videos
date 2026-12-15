@@ -141,7 +141,8 @@ APARENCIA = {
 ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase",
                    # estilos novos (pesquisa e prévias aprovadas em 14/12)
                    "explosao", "uma_palavra", "minimalista", "revelar", "marca_texto", "empilhado", "neon",
-                   "editorial", "conversa"]
+                   "editorial", "conversa",
+                   "branca"]                      # 1.4.1: só letra branca (padrão da legenda da narração)
 # padrão do estilo da legenda por canal (mesma regra do gancho: enquanto a pessoa não escolher um estilo, vale o do
 # canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "revelar".
 ESTILO_LEGENDA_CANAL = {"danilo": "revelar"}

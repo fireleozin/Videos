@@ -1,0 +1,386 @@
+"""Efeitos prontos, animações do app e logo dentro do render de um corte (1.5.0).
+
+O renderizar.py chama `aplicar(...)` uma vez, depois dos memes e antes das legendas: aqui entram as entradas e os
+filtros do FFmpeg (overlays, transições, elementos, animações em ASS e a logo) e os sons (que vão para a Mistura,
+por cima da voz já limpa). Tudo é extra: item que falta, arquivo estragado ou tempo que não cabe vira aviso e o
+corte sai sem ele.
+
+Corte.extras (no plano, por corte):
+    [{uid, tipo: "efeito"|"animacao", id, quando: "auto"|segundos do vídeo final, duracao?: s,
+      lugar?: "alto"|"baixo", alvo?: {x_pct, y_pct}, valor?: número (R$ subindo)}]
+"""
+from __future__ import annotations
+
+import re
+import shutil
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import animacoes, config, efeitos, midia
+
+MAX_EXTRAS = 8                       # por corte (o guia pede 1 efeito pronto a cada 30 s; a tela avisa)
+INICIO_LIVRE, FIM_LIVRE = 2.5, 2.0   # guia: nada além do gancho nos 2,5 s iniciais nem nos 2 s finais
+ESPACO_AUTO = 4.0                    # dois extras automáticos ficam a pelo menos 4 s um do outro
+SOM_LUFS = -28.0                     # efeito sonoro 12–16 LU abaixo da fala (-14 LUFS)
+SOM_DUR_MAX = 6.0
+FOLGA_SOM_INI, FOLGA_SOM_FIM = 0.15, 0.3
+LOGO_LARG = (6, 18)                  # % da largura (guia: logo ≤ 18%)
+LOGO_OPAC = (70, 85)                 # % (guia: 70–85%)
+LOGO_PADRAO = {"mostrar": False, "largura_pct": 12, "posicao": "sup_dir", "opacidade_pct": 80}
+
+
+@dataclass
+class Resultado:
+    atual: str
+    n_ent: int
+    popups: list
+    sons: list = field(default_factory=list)          # para Mistura.extras: (arquivo, tempo, duração, ganho_db)
+    usados: list = field(default_factory=list)
+    avisos: list = field(default_factory=list)
+    logo: bool = False
+
+
+# ---------------------------------------------------------------- logo
+def arquivo_logo() -> Path:
+    return config.MARCA / "logo.png"
+
+
+def logo_cfg(ap: dict) -> dict:
+    lg = ap.get("logo") if isinstance(ap.get("logo"), dict) else {}
+    out = dict(LOGO_PADRAO)
+    out["mostrar"] = config._booleano(lg.get("mostrar"), False)
+    try:
+        out["largura_pct"] = min(max(float(lg.get("largura_pct", 12)), LOGO_LARG[0]), LOGO_LARG[1])
+    except (TypeError, ValueError):
+        pass
+    try:
+        out["opacidade_pct"] = min(max(float(lg.get("opacidade_pct", 80)), LOGO_OPAC[0]), LOGO_OPAC[1])
+    except (TypeError, ValueError):
+        pass
+    if lg.get("posicao") in ("sup_esq", "sup_dir"):
+        out["posicao"] = lg["posicao"]
+    return out
+
+
+def geometria_logo(lg: dict, W: int, H: int) -> tuple:
+    """(x, y, lado_max) em px de W x H. Cantos de cima, dentro da área segura (embaixo ficam a legenda e os botões
+    das redes). Vertical: 60 px das laterais, topo em y 240; 16:9: 50 px das bordas."""
+    vertical = H > W
+    lado = lg["largura_pct"] / 100 * (W if vertical else H)
+    margem_x, y = (60, 240) if vertical else (50, 50)
+    x = margem_x if lg["posicao"] == "sup_esq" else W - margem_x - lado
+    return x, y, lado
+
+
+# ---------------------------------------------------------------- tempos automáticos
+def _livre(t: float, dur: float, total: float, ocupados: list, ini_min: float) -> bool:
+    if t < ini_min or t + dur > total - FIM_LIVRE + 1e-6:
+        return False
+    return all(abs(t - o) >= ESPACO_AUTO for o in ocupados)
+
+
+def _primeiro_livre(cands: list, dur: float, total: float, ocupados: list, ini_min: float) -> float | None:
+    for c in cands:
+        if _livre(c, dur, total, ocupados, ini_min):
+            return round(c, 3)
+    # sem candidato: o primeiro lugar livre entre o começo permitido e o fim
+    t = ini_min
+    while t + dur <= total - FIM_LIVRE:
+        if _livre(t, dur, total, ocupados, ini_min):
+            return round(t, 3)
+        t += 0.5
+    return None
+
+
+def _valor_do_popup(p: dict) -> float | None:
+    txt = str(p.get("texto") or "")
+    m = re.search(r"(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?", txt)
+    if not m:
+        return None
+    v = float(m.group(1).replace(".", "")) + (int(m.group(2)) / (10 ** len(m.group(2))) if m.group(2) else 0)
+    if re.search(r"\bmil\b", txt, re.I) and v < 1000:
+        v *= 1000
+    return v
+
+
+def _quando(x) -> float | None:
+    if x in (None, "", "auto"):
+        return None
+    try:
+        v = float(x)
+    except (TypeError, ValueError):
+        return None
+    return v if v == v and v >= 0 else None
+
+
+# ---------------------------------------------------------------- som
+def _preparar_som(origem: str, pasta: Path, k: int, dur_max: float) -> tuple:
+    """WAV com 0,15 s de silêncio antes e 0,3 s depois (a Mistura faz fade nas pontas: o ataque do som fica
+    inteiro) e o ganho para ~-28 LUFS. Devolve (arquivo, duração, ganho_db)."""
+    saida = pasta / f"efeito_som_{k}.wav"
+    ms = int(FOLGA_SOM_INI * 1000)
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", origem, "-vn", "-t", f"{dur_max:.3f}",
+                 "-af", f"aresample=48000,aformat=channel_layouts=stereo,adelay={ms}|{ms},"
+                        f"apad=pad_dur={FOLGA_SOM_FIM}", "-c:a", "pcm_s16le", str(saida)], timeout=60)
+    dur = midia.info_duracao(str(saida)) if hasattr(midia, "info_duracao") else dur_max
+    lufs = efeitos.loudness(str(saida))
+    if lufs is not None:
+        ganho = SOM_LUFS - lufs
+    else:                                   # curto demais para medir: pelo pico (-12 dBFS)
+        r = subprocess.run([midia.FFMPEG, "-hide_banner", "-nostats", "-i", str(saida), "-af", "volumedetect",
+                            "-f", "null", "-"], capture_output=True, timeout=60)
+        m = re.search(r"max_volume:\s*(-?[\d.]+) dB", r.stderr.decode("utf-8", "replace"))
+        ganho = -12.0 - float(m.group(1)) if m else -10.0
+    return str(saida), float(dur or dur_max), float(min(max(ganho, -30.0), 8.0))
+
+
+# ---------------------------------------------------------------- vídeo/imagem
+_BLEND = {"screen", "screen_rapido", "multiply", "lumakey"}
+
+
+def _modo_render(item: dict) -> str:
+    modo = item.get("modo") or "screen"
+    if modo == "lumakey":
+        return "multiply" if item.get("fundo") == "branco" else "screen"
+    if modo == "screen_rapido":
+        return "screen"
+    return modo
+
+
+def aplicar(corte: dict, ap: dict, cfg: dict, *, total: float, W: int, H: int, ow: int, oh: int, fps: int,
+            pasta: Path, info_trechos: list, popups: list, reacoes: list, tit_ate: float,
+            entradas: list, filtros: list, atual: str, n_ent: int, previa: bool = False) -> Resultado:
+    """Põe os extras do corte e a logo no grafo (entradas/filtros são alterados aqui). Ver o topo do arquivo."""
+    from . import efeitos_prontos
+    res = Resultado(atual=atual, n_ent=n_ent, popups=list(popups))
+    pedidos = [] if corte.get("_sem_prontos") else \
+        [x for x in (corte.get("extras") or []) if isinstance(x, dict)][:MAX_EXTRAS]
+    ini_min = max(INICIO_LIVRE, float(tit_ate or 0) + 0.2)
+    emendas = sorted(x["offset"] for x in info_trechos[1:] if not x.get("cont")) if info_trechos else []
+    reac = sorted(r0 for r0, _ in (reacoes or []))
+    dinheiro = [p for p in popups if p.get("tipo") == "dinheiro"]
+    ocupados_auto: list = []
+    blends, sobrepostos, anims = [], [], []
+
+    # ---------- decidir tempo, duração e o arquivo de cada extra ----------
+    for k, x in enumerate(pedidos):
+        tipo, eid = x.get("tipo"), str(x.get("id") or "")
+        manual = _quando(x.get("quando"))
+        try:
+            if tipo == "animacao":
+                if eid not in animacoes.POR_ID:
+                    res.avisos.append(f"Animação desconhecida ({eid}): ficou de fora.")
+                    continue
+                nome = animacoes.POR_ID[eid]["nome"]
+                params = {"lugar": x.get("lugar") if x.get("lugar") in ("alto", "baixo") else None}
+                alvo = x.get("alvo") if isinstance(x.get("alvo"), dict) else {}
+                for c in ("x_pct", "y_pct"):
+                    if isinstance(alvo.get(c), (int, float)):
+                        params[c] = float(alvo[c])
+                dur = float(x.get("duracao") or animacoes.dur_padrao(eid, total))
+                if eid == "moldura_rec":
+                    t = manual if manual is not None else 0.0
+                    dur = float(x.get("duracao") or (total - t))
+                elif eid == "contador_rs":
+                    valor = x.get("valor")
+                    alvo_p = None
+                    if manual is None:
+                        alvo_p = next((p for p in dinheiro if p["t"] >= 1.0 and p["t"] + dur <= total - 0.5), None)
+                        t = alvo_p["t"] if alvo_p else None
+                    else:
+                        t = manual
+                        alvo_p = min(dinheiro, key=lambda p: abs(p["t"] - t), default=None)
+                        if alvo_p and abs(alvo_p["t"] - t) > 3.0:
+                            alvo_p = None
+                    if not isinstance(valor, (int, float)) or valor <= 0:
+                        valor = _valor_do_popup(alvo_p) if alvo_p else None
+                    if t is None or not valor:
+                        res.avisos.append(f"{nome}: não achei um valor em reais falado no corte (escolha o valor e "
+                                          "o tempo na revisão).")
+                        continue
+                    params["valor"] = float(valor)
+                    if alvo_p is not None:          # o contador substitui o pop-up desse valor
+                        res.popups = [p for p in res.popups if p is not alvo_p]
+                elif eid in ("curte_segue", "sininho"):
+                    t = manual if manual is not None else max(ini_min, total - FIM_LIVRE - dur)
+                else:                                # seta, círculo
+                    t = manual if manual is not None else _primeiro_livre(
+                        [r + 0.2 for r in reac] + [total * 0.4], dur, total, ocupados_auto, ini_min)
+                if t is None:
+                    res.avisos.append(f"{nome}: não coube no corte (curto demais).")
+                    continue
+                t = min(max(float(t), 0.0), max(total - 0.5, 0.0))
+                dur = min(dur, total - t)
+                if dur < 0.5:
+                    res.avisos.append(f"{nome}: não coube no fim do corte.")
+                    continue
+                if manual is None:
+                    ocupados_auto.append(t)
+                anims.append({"id": eid, "t": t, "dur": dur, "params": {k_: v for k_, v in params.items() if v is not None}})
+                res.usados.append({"uid": x.get("uid"), "tipo": "animacao", "id": eid, "nome": nome,
+                                   "t": round(t, 2), "dur": round(dur, 2), "auto": manual is None})
+                continue
+
+            if tipo != "efeito":
+                continue
+            item = efeitos_prontos.usavel(eid)
+            if not item:
+                res.avisos.append(f"Efeito “{eid}” não está pronto neste PC (não baixado ou marcado como fora): "
+                                  "ficou de fora.")
+                continue
+            cat = item["categoria"]
+            dur_arq = float(item.get("duracao") or 0) or 3.0
+            etq = set(item.get("etiquetas") or [])
+            if cat == "sons":
+                dur = min(float(x.get("duracao") or dur_arq), SOM_DUR_MAX, dur_arq + 0.05)
+                if manual is not None:
+                    t = manual
+                else:
+                    cands = []
+                    if etq & {"dinheiro", "cash", "moeda", "ding", "sucesso", "meta", "celebracao", "hype"}:
+                        cands += [p["t"] - 0.05 for p in dinheiro]
+                    if etq & {"transicao", "whoosh"}:
+                        cands += [e - 0.2 for e in emendas]
+                    if etq & {"suspense", "gancho"}:
+                        cands += [0.3]
+                    cands += [r + 0.25 for r in reac] + [total * 0.4]
+                    # som pode cair no começo (não é imagem): só não fica a menos de 4 s de outro extra automático
+                    t = next((c for c in cands if 0.2 <= c <= total - dur - 0.3
+                              and all(abs(c - o) >= ESPACO_AUTO for o in ocupados_auto)), None)
+                if t is None:
+                    res.avisos.append(f"Som “{item['nome']}”: não coube no corte.")
+                    continue
+                t = min(max(float(t), FOLGA_SOM_INI), max(total - 0.3, FOLGA_SOM_INI))
+                arq, dur_w, ganho = _preparar_som(item["caminho"], pasta, k, min(dur, total - t + 0.05))
+                res.sons.append((arq, round(t - FOLGA_SOM_INI, 3), dur_w, ganho))
+                if manual is None:
+                    ocupados_auto.append(t)
+                res.usados.append({"uid": x.get("uid"), "tipo": "efeito", "id": eid, "nome": item["nome"],
+                                   "categoria": cat, "t": round(t, 2), "dur": round(dur, 2), "auto": manual is None})
+                continue
+
+            # vídeo / imagem
+            modo = _modo_render(item)
+            imagem = Path(item["caminho"]).suffix.lower() in (".png", ".jpg", ".jpeg", ".webp")
+            if cat == "transicoes":
+                d_pad = 0.4 if item.get("modo") == "screen_rapido" else 0.9
+                dur = min(float(x.get("duracao") or d_pad), dur_arq, 3.0)
+                if manual is not None:
+                    t = manual
+                else:
+                    cands = [e - dur / 2 for e in emendas] + [total * 0.5 - dur / 2]
+                    t = _primeiro_livre(cands, dur, total, ocupados_auto, ini_min)
+            else:
+                dur = min(float(x.get("duracao") or 3.0), 12.0 if imagem else dur_arq, 12.0)
+                t = manual if manual is not None else _primeiro_livre(
+                    [r + 0.1 for r in reac] + [total * 0.35], dur, total, ocupados_auto, ini_min)
+            if t is None:
+                res.avisos.append(f"“{item['nome']}”: não coube no corte.")
+                continue
+            t = min(max(float(t), 0.0), max(total - 0.4, 0.0))
+            dur = min(dur, total - t)
+            if dur < 0.2:
+                res.avisos.append(f"“{item['nome']}”: não coube no fim do corte.")
+                continue
+            if manual is None:
+                ocupados_auto.append(t)
+            ini_clip = 0.0 if imagem else min(float(x.get("inicio_clip") or 0.0), max(dur_arq - dur, 0.0))
+            alvo = {"item": item, "t": t, "dur": dur, "modo": modo, "imagem": imagem, "ini": ini_clip,
+                    "lugar": x.get("lugar") if x.get("lugar") in ("alto", "baixo") else "alto", "cat": cat}
+            (blends if modo in _BLEND else sobrepostos).append(alvo)
+            res.usados.append({"uid": x.get("uid"), "tipo": "efeito", "id": eid, "nome": item["nome"], "categoria": cat,
+                               "t": round(t, 2), "dur": round(dur, 2), "auto": manual is None, "modo": modo})
+        except Exception as e:  # noqa: BLE001  (um extra com problema não derruba o corte)
+            res.avisos.append(f"Extra {eid or '?'} ficou de fora ({str(e)[:120]}).")
+
+    # ---------- montar o grafo ----------
+    fade_in, fade_out = 0.12, 0.2
+
+    def entrada(a) -> int:
+        if a["imagem"]:
+            entradas.extend(["-loop", "1", "-framerate", str(fps), "-t", f"{a['dur'] + 0.1:.3f}", "-i", a["item"]["caminho"]])
+        else:
+            entradas.extend(["-ss", f"{a['ini']:.3f}", "-t", f"{a['dur'] + 0.1:.3f}", "-i", a["item"]["caminho"]])
+        res.n_ent += 1
+        return res.n_ent - 1
+
+    if blends:
+        filtros.append(f"{res.atual}format=gbrp[xb_base]")
+        cur = "[xb_base]"
+        for j, a in enumerate(blends):
+            n = entrada(a)
+            branco = a["modo"] == "multiply"
+            cor = "white" if branco else "black"
+            fo = max(a["dur"] - fade_out, 0.0)
+            filtros.append(f"[{n}:v]fps={fps},scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=bicubic,"
+                           f"crop={ow}:{oh},setsar=1,format=gbrp,trim=duration={a['dur']:.3f},setpts=PTS-STARTPTS,"
+                           f"fade=t=in:st=0:d={min(fade_in, a['dur'] / 3):.3f}:color={cor},"
+                           f"fade=t=out:st={fo:.3f}:d={min(fade_out, a['dur'] / 3):.3f}:color={cor},"
+                           f"tpad=start_duration={a['t']:.3f}:stop_duration={total + 1:.3f}:color={cor}[xb{j}]")
+            modo_b = "multiply" if branco else "screen"
+            filtros.append(f"{cur}[xb{j}]blend=all_mode={modo_b}:shortest=1:"
+                           f"enable='between(t,{a['t']:.3f},{a['t'] + a['dur']:.3f})'[xbo{j}]")
+            cur = f"[xbo{j}]"
+        filtros.append(f"{cur}format=yuv420p[xb_fim]")
+        res.atual = "[xb_fim]"
+
+    for j, a in enumerate(sobrepostos):
+        n = entrada(a)
+        fo = max(a["dur"] - fade_out, 0.0)
+        modo = a["modo"]
+        fades = (f"fade=t=in:st=0:d={min(fade_in, a['dur'] / 3):.3f}:alpha=1,"
+                 f"fade=t=out:st={fo:.3f}:d={min(fade_out, a['dur'] / 3):.3f}:alpha=1")
+        if modo in ("alfa", "cartao") and (a["imagem"] or a["cat"] == "elementos"):
+            # elemento recortado (PNG com transparência ou imagem com borda): 46% da largura, no lugar escolhido
+            lw = int(ow * 0.46) // 2 * 2
+            lh = int(oh * 0.26) // 2 * 2
+            borda = "" if modo == "alfa" else (f",pad=iw+{max(int(ow * 0.011), 2) * 2}:ih+{max(int(ow * 0.011), 2) * 2}:"
+                                                f"{max(int(ow * 0.011), 2)}:{max(int(ow * 0.011), 2)}:color=white")
+            y_c = int(oh * (0.58 if a["lugar"] == "baixo" else 0.27))
+            filtros.append(f"[{n}:v]fps={fps},format=rgba,scale={lw}:{lh}:force_original_aspect_ratio=decrease:"
+                           f"flags=lanczos{borda},format=rgba,{fades},setpts=PTS-STARTPTS+{a['t']:.3f}/TB[xo{j}]")
+            filtros.append(f"{res.atual}[xo{j}]overlay=(W-w)/2:{y_c}-h/2:eof_action=pass[xov{j}]")
+        else:
+            chave = ""
+            if modo == "colorkey":
+                chave = f",colorkey={a['item'].get('cor') or '0x00FF00'}:0.30:0.10"
+            elif modo == "colorkey_preto":
+                chave = ",colorkey=0x000000:0.15:0.05"
+            elif modo == "colorkey_duplo":
+                chave = ",colorkey=0x00FF00:0.30:0.10,colorkey=0x0000FF:0.30:0.10"
+            filtros.append(f"[{n}:v]fps={fps},scale={ow}:{oh}:force_original_aspect_ratio=increase:flags=bicubic,"
+                           f"crop={ow}:{oh},setsar=1,format=rgba{chave},{fades},"
+                           f"setpts=PTS-STARTPTS+{a['t']:.3f}/TB[xo{j}]")
+            filtros.append(f"{res.atual}[xo{j}]overlay=0:0:eof_action=pass[xov{j}]")
+        res.atual = f"[xov{j}]"
+
+    if anims:
+        ass = pasta / "animacoes.ass"
+        if animacoes.gerar_ass(anims, W, H, ass):
+            if not (pasta / "fontes").exists():
+                shutil.copytree(config.FONTES, pasta / "fontes")
+            filtros.append(f"{res.atual}ass=animacoes.ass:fontsdir=fontes[xanim]")
+            res.atual = "[xanim]"
+
+    # ---------- logo (PNG da pessoa), depois que o gancho sai ----------
+    lg = logo_cfg(ap)
+    if lg["mostrar"] and not corte.get("sem_logo") and arquivo_logo().is_file():
+        try:
+            x, y, lado = geometria_logo(lg, W, H)
+            f = ow / W
+            lado_px = max(int(lado * f) // 2 * 2, 8)
+            entradas.extend(["-loop", "1", "-framerate", str(fps), "-i", str(arquivo_logo())])
+            n = res.n_ent
+            res.n_ent += 1
+            t_in = max(float(tit_ate or 0) + 0.2, 0.0)
+            filtros.append(f"[{n}:v]format=rgba,scale={lado_px}:{lado_px}:force_original_aspect_ratio=decrease:"
+                           f"flags=lanczos,colorchannelmixer=aa={lg['opacidade_pct'] / 100:.2f},"
+                           f"fade=t=in:st={t_in:.3f}:d=0.25:alpha=1[xlogo]")
+            xs = f"{x * f:.0f}" if lg["posicao"] == "sup_esq" else f"{(x + lado) * f:.0f}-w"
+            filtros.append(f"{res.atual}[xlogo]overlay={xs}:{y * f:.0f}:shortest=1[xlogov]")
+            res.atual = "[xlogov]"
+            res.logo = True
+        except Exception as e:  # noqa: BLE001
+            res.avisos.append(f"Logo ficou de fora ({str(e)[:100]}).")
+    return res

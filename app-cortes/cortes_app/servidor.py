@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles  # noqa: E402
 from . import midia, pausas, pipeline, referencias, selecionar, transcrever  # noqa: E402
 
 from . import atualizacao  # noqa: E402
+from . import comentario  # noqa: E402  (H1: comentário para fixar)
 from .janela import abrir_janela  # noqa: E402,F401
 
 VERSAO = atualizacao.instalada().get("versao") or "dev"
@@ -44,6 +45,8 @@ app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
 from .videos_api import router as _videos_router  # noqa: E402
 app.include_router(_videos_router)   # lista de vídeos de uma pasta + miniaturas (Estúdio)
 from .memes_api import router as _memes_router; app.include_router(_memes_router)  # noqa: E402,E702  biblioteca de memes
+from .editor_api import router as _editor_router; app.include_router(_editor_router)  # noqa: E402,E702  editor do corte (1.6)
+from .dia_a_dia_api import router as _dia_router; app.include_router(_dia_router)  # noqa: E402,E702  rotas da 1.4.1
 from .musica_api import router as _musica_router; app.include_router(_musica_router)  # noqa: E402,E702  música (1.5)
 
 from starlette.middleware.trustedhost import TrustedHostMiddleware  # noqa: E402
@@ -516,8 +519,11 @@ async def criar_lote(request: Request):
         erro(400, "Canal desconhecido.")
     refs_canal = {r["id"] for r in referencias.listar() if r.get("canal", "danilo") == canal}
     refs = [r for r in (d.get("referencias") or []) if r in refs_canal] or None   # nunca referência de outro canal
-    lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs,
-                               d.get("opcoes") or {}, canal)
+    opcoes = dict(d.get("opcoes") or {})
+    if "pedido" in opcoes:                     # 1.4.1: "O que você quer neste vídeo?" (limpo e com limite)
+        from .pedido import limpar_pedido
+        opcoes["pedido"] = limpar_pedido(opcoes.get("pedido"))
+    lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs, opcoes, canal)
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
     return {"id": lote}
@@ -553,6 +559,7 @@ def ver_lote(lote: str):
             plano = dict(plano, cortes=[_completar_item_para_ui(lote, c) for c in plano.get("cortes", [])])
     videos = [{"id": v["id"], "nome": v["nome"], "duracao": v.get("duracao", 0), "vertical": v.get("vertical", False),
                "url": f"/api/video?lote={lote}&video={v['id']}", "caminho": v.get("caminho", ""),
+               "gravado_em": v.get("gravado_em"), "hilights": v.get("hilights") or [],   # P7 / H4 (1.4.1)
                "miniatura_url": f"/api/miniatura?lote={lote}&video={v['id']}&t=5.0"} for v in dados.get("videos", [])]
     prontos = []
     for c in _itens(plano):
@@ -572,7 +579,9 @@ def ver_lote(lote: str):
                         "postado": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[1],
                         "postado_em": _postagem(c, _redes(cfg, dados.get("modo", "cortes")))[0],
                         "descartado": bool(c.get("descartado")),
-                        "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None})
+                        "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
+                        "resultado_post": c.get("resultado_post"),
+                        **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
     log_final = None
     if r["etapa"] == "erro":
         linhas = []
@@ -765,7 +774,9 @@ def escolher_pasta(para: str = ""):
         ultima = (cfg_atual.get("pasta_downloads") if para == "downloads" else "") or cfg_atual.get("ultima_pasta") or ""
         if not (ultima and Path(ultima).exists()):       # começa no disco do app (D:), nunca no C:
             ultima = os.path.splitdrive(str(config.BASE.resolve()))[0] + os.sep if os.name == "nt" else ""
-        titulo = "Escolha onde salvar os vídeos baixados" if para == "downloads" else "Escolha a pasta com os vídeos"
+        titulo = ("Escolha onde salvar os vídeos baixados" if para == "downloads" else
+                  "Escolha a pasta ou o pen drive para onde copiar os vídeos" if para == "exportar" else
+                  "Escolha a pasta com os vídeos")
         script = (
             "import json,sys,tkinter\nfrom tkinter import filedialog\n"
             "r=tkinter.Tk();r.geometry('1x1+200+200');r.attributes('-alpha',0.0);r.attributes('-topmost',True)\n"
@@ -790,7 +801,7 @@ def escolher_pasta(para: str = ""):
     cfg = config.carregar()
     cfg["ultima_pasta"] = str(Path(pasta).parent)
     config.salvar(cfg)
-    if para == "downloads":
+    if para in ("downloads", "exportar"):
         return {"caminho": pasta, "videos": 0}
     arquivos = [x for x in Path(pasta).rglob("*") if x.suffix.lower() in pipeline.EXT_VIDEO]
     segundos = 0.0
@@ -1008,11 +1019,15 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "duracao": c.get("duracao_final", 0), "formato": c.get("formato", "vertical"),
                         "criado": arq.stat().st_mtime, "horario": c.get("horario", ""),
                         "postado": _postagem(c, _redes(cfg, modo))[1], "postado_em": _postagem(c, _redes(cfg, modo))[0],
-                        "dia": dados.get("postar_em") or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
+                        # P1 (1.4.1): o item pode ter dia próprio (sobra agendada para outro dia)
+                        "dia": c.get("postar_em") or dados.get("postar_em")
+                        or time.strftime("%Y-%m-%d", time.localtime(dados.get("criado", 0))),
                         "descricao": descricao, "hashtags": hashtags,
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
                         "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador"),
-                        "descartado": bool(c.get("descartado"))})
+                        "descartado": bool(c.get("descartado")),
+                        "resultado_post": c.get("resultado_post"), "canal": dados.get("canal") or "danilo",
+                        **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
     if ordem == "nota":
         out.sort(key=lambda x: -(x["nota_visual"] or 0))
     else:
