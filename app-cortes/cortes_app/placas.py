@@ -30,6 +30,7 @@ MIN_SEGUIDAS = 2              # crítico 1.6: uma detecção solta (n=1) é quas
 NOTA_FORTE = 0.90             # ...a não ser que seja muito forte e longe de rosto (placa de verdade passando rápido)
 PASSO_DENSO_Q = 4             # achou algo: lê de novo a cada 4 quadros...
 JANELA_DENSA = 1.5            # ...1,5 s para cada lado
+FOLGA_CV = (0.25, 0.20)       # a caixa cresce 25% da largura para cada lado (a última letra nunca fica na beirada)
 GAP_MAX = 1.3                 # até 1,3 s entre duas detecções da mesma placa
 SEGURA_BORDA = 3.5            # placa saindo pela borda (meio cortada, o detector perde): segura mais tempo
 
@@ -350,7 +351,7 @@ def _folga(x, y, w, h, folga):
 
 def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15) -> list:
     """Detecções do detector simples -> caixas com tempo (ver montar_trilhas). `passo`/`iou_min`: compatibilidade."""
-    return montar_trilhas(dets, NOTA_FORTE, (0.15, 0.15))
+    return montar_trilhas(dets, NOTA_FORTE, FOLGA_CV)
 
 
 def estender_pontas(trs: list, extra: float = ANTES_DEPOIS) -> list:
@@ -411,7 +412,7 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|v5".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|v6".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"

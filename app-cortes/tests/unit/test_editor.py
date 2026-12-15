@@ -140,7 +140,8 @@ def test_placa_andando_e_solta_forte():
     for d in dets:                                  # todo instante coberto, a caixa acompanhando
         assert any(t["inicio"] <= d["t"] <= t["fim"] and t["x"] <= d["x"] + 0.01 and t["x"] + t["w"] >= d["x"] + d["w"] - 0.01
                    for t in tr)
-    assert placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.98}])      # muito forte
+    um = placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.98}])       # muito forte
+    assert um and all(abs(t["x"] - 0.375) < 1e-6 and abs(t["w"] - 0.15) < 1e-6 for t in um)   # +25% de cada lado
     assert not placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.98, "rosto": True}])
     assert not placas.trilhas([{"t": 5.0, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.03, "nota": 0.93}])  # pisca 1 vez
     perto = [dict(d, rosto=True) for d in dets]
