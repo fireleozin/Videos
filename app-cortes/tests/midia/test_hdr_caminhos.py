@@ -237,7 +237,9 @@ def test_miniaturas_e_capturas_do_hdr(app_isolado, video_sintetico, tmp_path):
     ref = _referencia(v, 1.5)
     # thumbnail do corte (momento_thumbnail) e miniatura da lista
     thumb = tmp_path / "thumb.jpg"
-    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1.0, "fim": 2.0}}, {"V1": str(v)}, thumb)
+    # 1.6.2: sem momento seguro da capa, a miniatura sai do vídeo PRONTO (aqui o próprio HDR, para testar a conversão)
+    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1.0, "fim": 2.0}, "duracao_final": 4.0},
+                        {"V1": str(v)}, thumb, pronto=v)
     _cor_certa(_medidas(_rgb(thumb, 0), (0.5, 0.95, 0.0, 1.0)), ref, "thumbnail do corte")
     mini = tmp_path / "mini.jpg"
     pipeline._miniatura(v, mini, 1.5)
