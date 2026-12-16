@@ -176,6 +176,11 @@ Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo
   dele" (vaga ocupada sem dono conhecido); reiniciar o PC resolveu. Investigar com dados/app.log e tmp/atualizacao.log:
   processo antigo preso segurando o mutex depois da troca, ou dono sem app.pid legível. Melhorar: o próprio aviso
   oferecer "Fechar o Estúdio preso" (procurar pythonw com cortes_app.inicio do mesmo usuário) em vez de só "reinicie o PC".
+- APROVADOS pela dona em 16/12 (seleção clicável): aba "Legenda" (E1), capítulos automáticos (R2), buscar palavra na
+  fala (R3), barra de progresso (R4, ainda conferindo se ela quer depois da explicação), "Analisar e gerar à noite",
+  "Primeiros passos", sugerir PC leve, fila após reinício do Windows, selo "HDR convertido" (1.6.2); aprovar pelo
+  celular (1.8); editor de capa e miniatura (depois da 1.7). Pendentes de explicação: abrir no DaVinci (R1) e os 4 de
+  música (aviso em Short > 60 s, música livre no YouTube, tempo do "Os dois", som original mais baixo).
 - Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
   ElevenLabs num repositório separado.
 
