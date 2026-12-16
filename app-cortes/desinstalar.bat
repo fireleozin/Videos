@@ -47,7 +47,7 @@ if "%GUARDAR%"=="S" (
     exit /b 1
   )
 )
-powershell -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; foreach($p in @($s.SpecialFolders('Desktop'),$s.SpecialFolders('Programs'))){ Get-ChildItem -LiteralPath $p -Filter 'Est*dio de Cortes.lnk' -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue }; Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes' -Recurse -ErrorAction SilentlyContinue"
+powershell -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; foreach($p in @($s.SpecialFolders('Desktop'),$s.SpecialFolders('Programs'),$s.SpecialFolders('Startup'))){ Get-ChildItem -LiteralPath $p -Filter 'Est*dio de Cortes.lnk' -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue }; Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes' -Recurse -ErrorAction SilentlyContinue"
 cd /d "%TEMP%"
 rmdir /s /q "%RAIZ%"
 echo.

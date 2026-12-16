@@ -116,3 +116,24 @@ def test_celular_mostra_o_selo_do_app():
     h = celular.pagina_dia({"dia": "2026-12-17", "itens": [{"titulo": "a", "nome": "a.mp4", "aprovado_pelo_app": True},
                                                            {"titulo": "b", "nome": "b.mp4"}]}, "/v/x")
     assert h.count("Aprovado pelo app — confira antes de postar") == 1
+
+
+def test_componente_nao_muda_com_o_detector_em_uso(cliente, monkeypatch):
+    monkeypatch.setattr(placa_video, "testando", lambda: True)
+    assert cliente.post("/api/placa-video/instalar").status_code == 409
+    assert cliente.delete("/api/placa-video/componente").status_code == 409
+    assert "teste da placa" in pc_api.ocupado_para_atualizar()
+
+
+def test_instalar_marca_antes_do_fio(app_isolado, monkeypatch):
+    monkeypatch.setenv("CORTES_TESTE_DML", "1")
+    import threading
+    monkeypatch.setattr(threading.Thread, "start", lambda self: None)       # o fio nem começa
+    placa_video._inst["rodando"] = False
+    placa_video.instalar_em_segundo_plano()
+    assert placa_video._inst["rodando"] is True
+    import pytest
+    with pytest.raises(ValueError):
+        placa_video.instalar_em_segundo_plano()                              # dois cliques: um só
+    placa_video._inst["rodando"] = False
+    assert "--require-hashes" in placa_video.comando_instalar() and placa_video.PACOTE.endswith("==1.20.1")

@@ -256,11 +256,14 @@ def _cfg():
     return {"cortes_por_lote": 5, "cortes_longos": 2, "duracao_longa_min": 66}
 
 
+SEM_PASSAGEIRO = {"V1": [(t, 1) for t in range(0, 200)]}
+
+
 def test_escolher_respeita_a_regra_e_tira_o_que_pede_confirmacao():
     cortes = [_corte(1, 70), _corte(2, 30, exige_consentimento=True), _corte(3, 30), _corte(4, 30), _corte(5, 30),
               _corte(6, 80, aprovado=False, reserva=True), _corte(7, 25, aprovado=False, reserva=True),
               _corte(8, 30, aprovado=False, reserva=True, titulo="O gol do jogo do Brasileirão no rádio")]
-    r = noite_auto.escolher(cortes, {"videos": []}, _cfg())
+    r = noite_auto.escolher(cortes, {"videos": []}, _cfg(), SEM_PASSAGEIRO)
     assert r["ok"] and len(r["ids"]) == 5
     assert "C2" not in r["ids"] and "C8" not in r["ids"]                  # vida de outra pessoa e transmissão
     assert "C6" in r["ids"]                                               # entra um longo para fechar a regra
@@ -269,24 +272,60 @@ def test_escolher_respeita_a_regra_e_tira_o_que_pede_confirmacao():
 
 def test_escolher_bloqueia_sem_longos():
     cortes = [_corte(i, 30) for i in range(1, 6)]
-    r = noite_auto.escolher(cortes, {"videos": []}, _cfg())
+    r = noite_auto.escolher(cortes, {"videos": []}, _cfg(), SEM_PASSAGEIRO)
     assert not r["ok"] and "2 com mais de 1 minuto" in r["bloqueio"]
 
 
 def test_sugestoes_nunca_entram():
     cortes = [_corte(1, 70), _corte(2, 70), _corte(3, 30), _corte(4, 30),
               _corte(9, 30, aprovado=False, sugestao=True)]
-    r = noite_auto.escolher(cortes, {"videos": []}, _cfg())
+    r = noite_auto.escolher(cortes, {"videos": []}, _cfg(), SEM_PASSAGEIRO)
     assert not r["ok"] and "C9" not in r["ids"]
 
 
-def test_passageiro_sem_autorizacao(monkeypatch):
-    from cortes_app import rostos
-    monkeypatch.setattr(rostos, "presenca", lambda cam, inf=None: [(t, 2) for t in range(0, 60)])
+def test_passageiro_sem_autorizacao():
+    com_dois = {"V1": [(t, 2) for t in range(0, 60)]}
     dados = {"videos": [{"id": "V1", "caminho": "x.mp4"}], "opcoes": {}}
-    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados)
-    assert noite_auto.precisa_conferir(_corte(1, 30, passageiro_autorizou=True), dados) is None
-    assert noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"cenas_encenadas": True})) is None
+    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, com_dois)
+    assert noite_auto.precisa_conferir(_corte(1, 30, passageiro_autorizou=True), dados, com_dois) is None
+    assert noite_auto.precisa_conferir(_corte(1, 30, desfocar=True), dados, com_dois) is None
+    assert noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"cenas_encenadas": True}), com_dois) is None
+    # o desfoque padrão do LOTE não vale: só o do corte
+    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"desfocar": True}), com_dois)
+
+
+def test_sem_medida_de_rostos_precisa_conferir():
+    dados = {"videos": [{"id": "V1", "caminho": "x.mp4"}], "opcoes": {}}
+    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, {})          # nada medido
+    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, {"V1": []})  # medida vazia
+    assert noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"cenas_encenadas": True}), {}) is None
+    assert noite_auto.precisa_conferir(_corte(1, 30), dados, SEM_PASSAGEIRO) is None
+
+
+def test_palavras_de_direitos_sem_falso_positivo():
+    d = {"videos": [], "opcoes": {}}
+    assert noite_auto.precisa_conferir(_corte(1, 30, titulo="Meu Gol novo chegou, olha a Globo de ouro"), d,
+                                       SEM_PASSAGEIRO) is None
+    assert "direitos" in noite_auto.precisa_conferir(_corte(1, 30, titulo="O gol do Flamengo no rádio"), d, SEM_PASSAGEIRO)
+    assert "direitos" in noite_auto.precisa_conferir(_corte(1, 30, titulo="Tocando a Rádio Globo"), d, SEM_PASSAGEIRO)
+
+
+def test_edicao_confere_passageiro_e_direitos(app_isolado, tmp_path):
+    arq = tmp_path / "e.mp4"
+    arq.write_bytes(b"x")
+    pipeline.gravar("ed1", "lote.json", {"id": "ed1", "nome": "Edição", "modo": "edicao", "canal": "danilo",
+                                         "opcoes": {}, "videos": [{"id": "V1", "caminho": str(arq)}]})
+    e = {"id": "E", "trechos": [{"video": "V1", "inicio": 0.0, "fim": 50.0}]}
+    pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": dict(e)})
+    pipeline.gravar("ed1", "rostos.json", {"V1": [(t, 2) for t in range(0, 60)]})       # passageiro o tempo todo
+    r = noite_auto.aprovar("ed1")
+    assert not r["ok"] and "passageiro" in r["bloqueio"]
+    assert not pipeline.ler("ed1", "plano.json")["edicao"].get("aprovado_pelo_app")
+    pipeline.gravar("ed1", "rostos.json", SEM_PASSAGEIRO)
+    pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": dict(e, titulo="Narração do jogo: gol do Brasil")})
+    assert "direitos" in noite_auto.aprovar("ed1")["bloqueio"]
+    pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": dict(e)})
+    assert noite_auto.aprovar("ed1")["ok"] and pipeline.ler("ed1", "plano.json")["edicao"]["aprovado_pelo_app"]
 
 
 def _lote_sem_video(nome, cortes, tmp_path):
@@ -295,6 +334,7 @@ def _lote_sem_video(nome, cortes, tmp_path):
     pipeline.gravar(nome, "lote.json", {"id": nome, "nome": "Lote de teste", "criado": time.time(), "modo": "cortes",
                                         "canal": "danilo", "opcoes": {}, "videos": [{"id": "V1", "caminho": str(arq)}]})
     pipeline.gravar(nome, "plano.json", {"modo": "cortes", "cortes": cortes, "sugestoes": []})
+    pipeline.gravar(nome, "rostos.json", SEM_PASSAGEIRO)
     pipeline.status(nome, "revisao", 1.0, "Pronto para revisar")
 
 
@@ -443,3 +483,28 @@ def test_atalho_do_windows_leva_ao_ligar():
     from cortes_app import abrir_com_windows
     import inspect
     assert "--ao-ligar" in inspect.getsource(abrir_com_windows.ligar)
+
+
+def test_comecar_agora_com_outro_rodando_vai_para_a_frente(app_isolado, monkeypatch, tmp_path):
+    chamadas = _sem_processo(monkeypatch)
+    vivos = {"pid": 1111}
+    monkeypatch.setattr(pipeline, "processo_vivo", lambda pid, criado=None: pid == vivos["pid"])
+    _lote_sem_video("la", [_corte(1, 70)], tmp_path)
+    _lote_sem_video("lb", [_corte(1, 70)], tmp_path)
+    fila.agendar("lb", "analisar")
+    d = fila._ler()
+    d["rodando"] = {"lote": "la", "pid": 1111, "criado": 1.0, "etapa": "analisar", "gerar_depois": True,
+                    "relatar": True, "item": {"lote": "la", "etapa": "analisar", "extra": [], "gerar_depois": True}}
+    fila._gravar(d)
+    assert fila.comecar_agora("lb") is None and not chamadas
+    d = fila._ler()
+    assert d["rodando"]["lote"] == "la" and d["itens"][0]["lote"] == "lb" and d["itens"][0]["agora"] is True
+    # a primeira termina: o "gerar depois" dela é tratado (vai gerar) antes do lb
+    vivos["pid"] = None
+    pipeline.status("la", "revisao", 1.0, "Pronto")
+    manha = datetime(2026, 12, 17, 15, 0)
+    assert fila.processar(manha) == "lb"                               # o lb (agora) começa fora da hora
+    t = fila.para_tela(manha)
+    assert any(a["lote"] == "la" for a in t["avisos"])                  # o fim do "la" foi tratado (só 1 corte)
+    assert t["relatorio"] and any(x["lote"] == "la" for x in t["relatorio"]["lotes"])
+    assert chamadas[-1][0][:2] == ("analisar", "lb")

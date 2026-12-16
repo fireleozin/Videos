@@ -752,7 +752,9 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
 - Config: `usar_placa_video` (false), `pc_leve_sugerido` ("" | "ligar" | "agora_nao"); `pacote_importado_em` é gravado
   ao importar um pacote do canal.
 - Placa de vídeo (DirectML, só Windows; AMD, NVIDIA e Intel): o componente `onnxruntime-directml` é instalado sob pedido
-  em `dados/componentes/onnxruntime_directml` (`uv pip install --target ... --no-deps`), fora do `requirements.txt`.
+  em `dados/componentes/onnxruntime_directml` (`uv pip install --target ... --no-deps --require-hashes`, versão fixada
+  `onnxruntime-directml==1.20.1` com o sha256 do wheel cp312 do Windows), fora do `requirements.txt`. Instalar e apagar
+  recusam (409) com lote rodando ou o teste da placa rodando.
   Com `usar_placa_video` e o componente, `placas_ia._sessao` põe a pasta na frente do `sys.path` antes do primeiro
   `import onnxruntime` e abre a sessão com `DmlExecutionProvider`; qualquer falha (abrir, rodar) volta ao processador e
   fica só no log (`placa_video.registrar_falha`). YuNet (rostos) usa o OpenCV DNN, não o onnxruntime: continua no
@@ -778,12 +780,16 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
 - "Analisar e gerar à noite": `POST /api/lotes` com `quando: "noite_gerar"` (ou `POST /api/fila/{lote} {etapa:
   "analisar", gerar_depois: true}`). Quando a análise termina, `noite_auto.aprovar` parte dos cortes `aprovado` do plano
   (nunca `sugestoes`), tira os que pedem confirmação (`exige_consentimento` sem `consentimento_confirmado`; 2+ rostos em
-  30% do trecho sem `passageiro_autorizou`/desfoque/cena encenada; palavras de transmissão com direitos), completa com
+  30% do trecho, ou sem medida de rostos, sem `passageiro_autorizou`/desfoque do próprio corte/cena encenada; palavras
+  de transmissão com direitos). A presença de rostos vem de `rostos.json` do lote (gravado na análise). Na edição completa
+  vale o mesmo para a edição inteira, completa com
   reservas e exige `cortes_por_lote` cortes com `cortes_longos` ≥ `duracao_longa_min`. Fechou: marca
   `aprovado_pelo_app`, refaz os horários e põe a geração no começo da fila (pode passar 3 h da janela); não fechou ou a
   conferência do "Gerar" bloqueou: não gera, aviso na tela Hoje e evento no sino. `aprovado_pelo_app` aparece em
   Prontos (`GET /api/lotes/{lote}` › `prontos`) e na biblioteca (`GET /api/cortes`); "Gerar agora" depois da revisão
   tira o selo. Itens e `noite` ganham `gerar_depois`.
+- `POST /api/fila/{lote}/agora` → `{ok, esperando}`: com outra tarefa da fila rodando, o lote vai para o começo da fila
+  (com `agora`) em vez de começar junto. Atualizar para a fila (`fila.parar_vigia`) antes de trocar o programa.
 - `GET /api/fila` ganha `relatorio: {quando, lotes: [{lote, nome, etapa: "gerou"|"so_analisou"|"erro", feitos,
   falhas: [{id, titulo, motivo}], conferir: [...], erro}]} | null` ("O que a noite fez"; `DELETE /api/fila/relatorio`),
   `retomar: {desde, lotes} | null` e `agora`.
