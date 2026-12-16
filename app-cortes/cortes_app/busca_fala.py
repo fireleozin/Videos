@@ -3,7 +3,7 @@
 Tolerante como uma pessoa espera: sem acento e sem maiúscula ("mercedes" acha "Mercedes"), número escrito de
 qualquer jeito ("trinta mil" = "30 mil" = "30.000"; "duzentos" = "200") e a última palavra pela metade ("fatur"
 acha "faturei", "faturamento"). Busca um lote, vários ou todos (a rota recebe a lista; a tela usa o lote aberto).
-Também devolve o pedaço sugerido para "Criar corte daqui" (uns 3 s antes até uns 12 s depois, nas pontas das
+Também devolve o pedaço sugerido para "Criar corte daqui" (uns 3 s antes até uns 17 s depois, nas pontas das
 frases quando dá)."""
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 from . import config, numeros
 
-ANTES_S, DEPOIS_S = 3.0, 12.0          # pedaço sugerido para "Criar corte daqui"
+ANTES_S, DEPOIS_S = 3.0, 17.0          # pedaço sugerido para "Criar corte daqui" (~20 s: passa dos 14 s mínimos)
 PAUSA_FRASE = 0.8
 _FIM = re.compile(r"[.?!…]+[\"')\]”’»]*$")
 
@@ -96,7 +96,7 @@ def _fim_de_frase(ws: list, i: int) -> bool:
 
 
 def pedaco_sugerido(ws: list, i0: int, i1: int, duracao: float = 0.0) -> tuple:
-    """(início, fim) para "Criar corte daqui": ~3 s antes até ~12 s depois, encaixado no começo/fim de frase."""
+    """(início, fim) para "Criar corte daqui": ~3 s antes até ~17 s depois, encaixado no começo/fim de frase."""
     t, t_fim = float(ws[i0][0]), float(ws[i1][1])
     ini = max(0.0, t - ANTES_S)
     # começo de frase mais perto do alvo, entre 8 s antes e o próprio achado
@@ -106,7 +106,7 @@ def pedaco_sugerido(ws: list, i0: int, i1: int, duracao: float = 0.0) -> tuple:
         ini = max(0.0, min(comecos, key=lambda x: abs(x - (t - ANTES_S))) - 0.25)
     fim = t + DEPOIS_S
     fins = [float(ws[j][1]) for j in range(i1, len(ws)) if _fim_de_frase(ws, j)
-            and t_fim + 3.0 <= float(ws[j][1]) <= t + 22.0]
+            and t + 14.0 <= float(ws[j][1]) <= t + 27.0]
     if fins:
         fim = min(fins, key=lambda x: abs(x - (t + DEPOIS_S))) + 0.3
     if duracao:

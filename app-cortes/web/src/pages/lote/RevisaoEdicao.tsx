@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Captions, Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
 import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
@@ -19,6 +19,7 @@ import { MODOS } from './CartaoCorte'
 import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
 import { VersaoCurta } from './VersaoCurta'
+import { LegendaEdicao } from './editor/LegendaEdicao'
 import type { EstadoCurta } from '../../api/curta'
 import { CapitulosYoutube } from './CapitulosYoutube'
 import { SeloHdr, usaHdr } from '../../components/SeloHdr'
@@ -68,6 +69,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
   // com narração por cima, a duração do vídeo é a da narração; "já montado" usa o vídeo como está (sem lista de cenas)
   const [narr, setNarr] = useState<EstadoNarracao | null>(null)
   const [curta, setCurta] = useState<EstadoCurta | null>(null)
+  /** 1.6.2 (E1): janela "Corrigir a legenda" */
+  const [legenda, setLegenda] = useState(false)
   const vcBarra = curta && curta.destino !== 'youtube' ? curta.versao_curta : null
   const comNarracao = !!narr && TIPOS_NARRACAO.includes(narr.tipo)
   const durFinal = comNarracao ? (narr!.resumo?.duracao ?? narr!.duracao_narracao ?? e.duracao_estimada) : e.duracao_estimada
@@ -143,6 +146,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
       )}
       {/* 1.6.1: destino (YouTube / Reels, TikTok e Shorts / os dois) e o que sai da versão curta até 2:59 */}
       <VersaoCurta loteId={lote.id} bloqueado={gerando} aoEstado={setCurta} className="mb-6" />
+      {legenda && <LegendaEdicao fechar={() => setLegenda(false)} e={e} loteId={lote.id} videos={lote.videos} mudar={mudar}
+        aoGerar={previa} osDois={curta?.destino === 'os_dois'} semOriginais={!!lote.originais_apagados} />}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <div className="min-w-0 space-y-4">
           <Cartao className="overflow-hidden">
@@ -210,6 +215,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
           </div>
           <div className="mt-4 divide-y divide-linha border-t border-linha">
             <Interruptor ligado={e.legendas} mudar={(v) => mudar((x) => { x.legendas = v })} rotulo="Legendas no vídeo" />
+            {e.legendas && !semCenas && (
+              <div className="flex items-center justify-between gap-3 py-2.5">
+                <span className="text-[13px] text-texto2">{e.legenda_trocas?.length ? `${e.legenda_trocas.length} ${e.legenda_trocas.length === 1 ? 'frase trocada' : 'frases trocadas'} na legenda` : 'Alguma palavra saiu errada na legenda?'}</span>
+                <Botao tam="sm" variante="secundario" icone={Captions} onClick={() => setLegenda(true)}>Corrigir a legenda</Botao>
+              </div>
+            )}
             <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
             <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Desfoca o rosto dos passageiros no vídeo todo." />
           </div>

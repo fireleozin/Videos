@@ -115,6 +115,12 @@ aparece na prévia (**Atualizar prévia**) e no vídeo final.
   impacto, tremor, transição entre trechos (clarão, preto, zoom, desfoque, glitch) ou um **efeito pronto** baixado
   (som, brilho, glitch) e as animações do app. A linha do tempo mostra os trechos, a fala (legenda), os pop-ups,
   memes, selos e bipes, e os seus efeitos (arraste para mudar de lugar; clique para mudar ou apagar).
+- **Legenda (1.6.2):** as frases da legenda, acompanhando o vídeo (clique numa para ouvir). O lápis troca o texto só
+  deste vídeo (uma palavra, a gíria ou a frase inteira; vazio tira a frase); **Gerar de novo** mostra na prévia.
+  Palavrão escrito sai disfarçado (C*RALHO); se o áudio não tiver bipe ali, o app oferece **Pôr o bipe**. Trocar o
+  texto nunca tira um bipe. **Salvar também no jeito de falar do canal** ensina a palavra para os próximos vídeos
+  daquele canal. Na edição completa: **Corrigir a legenda**, perto de "Legendas no vídeo" (com "Os dois", escolha se
+  a troca vale nas duas versões ou numa só).
 - **Desfoque:** arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização (o
   corte todo ou só um trecho). **Borrar placas sozinho** (desligado) procura placas; nunca é perfeito, então confira
   as caixas em "Procurar placas agora" ("Borrar" ou "Não é placa") e na prévia. E o lembrete: o passageiro autorizou?
@@ -122,6 +128,10 @@ aparece na prévia (**Atualizar prévia**) e no vídeo final.
 **Criar um corte à mão (Meus trechos):** no fim da lista da revisão. Toque o vídeo, **Marcar o início** e **Marcar o
 fim**, quantas vezes quiser (até 5 vídeos). O app monta o corte com legenda, bipes, horário e prévia, sem IA. Ótimo para
 as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precisa de pelo menos 14 s.
+
+**Buscar na fala (1.6.2):** no topo da lista da revisão. Escreva uma palavra ou frase ("Mercedes", "faturei", "30 mil")
+e o app mostra cada vez que ela foi dita nos vídeos do lote (sem acento, número de qualquer jeito, sem IA). Clique
+para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em volta, dá para ajustar).
 
 **Vistas da GoPro:** na revisão, botão da câmera (**Vistas**). Escolha uma vez o recorte em pé da **estrada** e do
 **interior**; nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.

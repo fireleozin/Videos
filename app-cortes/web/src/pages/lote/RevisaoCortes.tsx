@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
-import type { Config, Corte, Lote, PlanoCortes } from '../../api/types'
+import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
 import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
@@ -21,6 +21,7 @@ import { IndicadorSalvo } from './IndicadorSalvo'
 import { MusicaDoLote } from '../../components/Musica'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import { MeusTrechos } from './editor/MeusTrechos'
+import { BuscaFala } from './BuscaFala'
 import { VistasGoPro } from './editor/VistasGoPro'
 import type { usePlano } from './usePlano'
 import { PedidoDoLote, VideosPorCamera, cameraDe, horaGravacao } from './Revisao141'
@@ -52,6 +53,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const [extrasAbertos, setExtrasAbertos] = useState(false)
   /** 1.6: "Meus trechos" (corte feito à mão) e as vistas da GoPro do lote */
   const [meusTrechos, setMeusTrechos] = useState(false)
+  /** 1.6.2 (R3): pedaço vindo do "Buscar na fala" ("Criar corte daqui") */
+  const [trechoBusca, setTrechoBusca] = useState<Trecho | null>(null)
   const [vistas, setVistas] = useState(false)
   // só a GoPro tem vistas (estrada e interior); celular deitado não
   const temGoPro = lote.videos.some((v) => cameraDe(v) === 'gopro')
@@ -376,7 +379,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
 
   // Guarda quais cortes mudaram algo que aparece no vídeo (para sugerir "Atualizar prévia").
   function mudarCorte(c: Corte, fn: (c: Corte) => void) {
-    const visual = (x: Corte) => JSON.stringify([x.trechos, x.modo, x.tirar_pausas, x.desfocar, x.extras ?? []])
+    const visual = (x: Corte) => JSON.stringify([x.trechos, x.modo, x.tirar_pausas, x.desfocar, x.extras ?? [], x.legenda_trocas ?? []])
     const depois = structuredClone(c)
     fn(depois)
     edit.mudarCorte(c.id, fn)
@@ -520,6 +523,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
               ]} />
             </div>
           </div>
+          {/* 1.6.2 (R3): achar uma palavra na fala de todos os vídeos e criar um corte dali */}
+          <BuscaFala loteId={lote.id} videos={lote.videos} aoTocar={tocar} className="mb-3"
+            aoCriar={lote.originais_apagados ? undefined : (t) => { setTrechoBusca(t); setMeusTrechos(true) }} />
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
               titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar} e {plural(exigidos, 'longo', 'longos')}</span></span>}>
@@ -640,7 +646,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
       </div>
 
       {desfazer.elemento}
-      {meusTrechos && <MeusTrechos aberto fechar={() => setMeusTrechos(false)} lote={lote} salvarAntes={edit.salvar}
+      {meusTrechos && <MeusTrechos aberto fechar={() => { setMeusTrechos(false); setTrechoBusca(null) }} lote={lote} salvarAntes={edit.salvar} inicial={trechoBusca}
         aoCriar={(id) => { recarregar(); setSelecionado(id) }} />}
       {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} />}
       {/* rodapé fixo */}

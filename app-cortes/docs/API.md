@@ -503,6 +503,36 @@ Rotas:
   vazio = 1ª frase forte da fala (sem IA). `avisos`: abaixo de 14 s líquidos; sem horário livre (a revisão também
   avisa o "curto demais" na hora).
 
+## Aba "Legenda" e "Buscar na fala" (1.6.2: E1, R3) — `legendas.py`, `busca_fala.py`, rotas em `editor_api.py`
+Campo novo do item (corte ou `edicao`), gravado pela tela no `PUT /api/lotes/{id}/plano` como o resto da revisão:
+- `legenda_trocas: [{id, video, inicio, fim, texto, original?, versao?: "ambas"|"longa"|"curta"}]` — frase da legenda
+  reescrita SÓ neste vídeo, no tempo do **vídeo de origem** (como os trechos). Não mexe na transcrição nem no áudio:
+  `legendas.aplicar_trocas` troca as palavras que COMEÇAM em [inicio, fim) pelas do `texto` na hora de montar a
+  legenda (cortes, edição completa, versão curta, prévia, `.srt` e a fala na câmera da narração). Tempo das palavras
+  novas: mesma quantidade = o tempo de cada uma; outra quantidade = a fala da frase (sem as pausas, que o "tirar
+  pausas" corta) dividida pelo tamanho de cada palavra. `texto` vazio tira a frase da legenda. Palavrão escrito sai
+  mascarado (C*RALHO) e a palavra trocada nunca some como "duvidosa". Bipes (`ocultar`) continuam pelo tempo: trocar o
+  texto não tira bipe; palavrão novo sem bipe aparece em `palavroes_sem_bipe` e a tela oferece "Pôr o bipe" (item
+  `ocultar` `{motivo: "palavrao", acao: "bipar"}`). `versao` só conta na edição com destino "os dois": "longa" não
+  entra na versão curta (o item da curta leva `_render_curto: true`, de `versao_curta.item_curto`), "curta" só nela.
+  Até 400 trocas, texto até 300 caracteres. Sem o campo, a legenda sai como antes.
+- `POST /api/lotes/{id}/legenda {trechos, legenda_trocas?, ocultar?, curta?}` → `{linhas, sem_transcricao, canal}`. Só
+  lê (nada é gravado). `linhas: [{id, video, trecho, inicio, fim, t_corte, original, texto|null, troca|null, versao,
+  palavras: [{t, fim, w}], novas: [{t, fim, w}], bipe, palavroes_sem_bipe: [{t, fim, w}], sumiu}]`: uma por frase
+  falada (fim de frase . ! ? …, pausa de 0,6 s ou ~64 letras), com o texto como sai na legenda (jeito de falar e
+  palavrão mascarado); `t_corte` = onde a frase começa no player do editor (trechos em sequência). `canal`: o do lote
+  (o "Salvar também no jeito de falar" da tela grava `config.jeito_de_falar[canal]`, só nele, uma palavra por troca).
+- `GET /api/busca_fala?q=&lote=&limite=200` → `{q, consulta, resultados: [{lote, video, video_n, nome, inicio, fim,
+  antes, achado, depois, frase_ini, frase_fim, cortes: [{id, horario, aprovado}]}], total, mais}`. Procura nas
+  transcrições do cache (sem IA): sem acento e sem maiúscula, número escrito de qualquer jeito ("trinta mil" = "30 mil" =
+  "30.000"; "duzentos" = "200"), a última palavra pode ser só o começo ("fatur"). `lote`: um id, vários separados por
+  vírgula, ou vazio = todos os lotes (a tela usa o lote aberto). `frase_ini`/`frase_fim`: o pedaço sugerido para
+  "Criar corte daqui" (~3 s antes até ~17 s depois, encaixado no começo/fim de frase). 400 com menos de 2 letras; 404
+  lote que não existe.
+- Legenda palavra por palavra (todos os estilos de blocos): o bloco nunca junta o fim de uma frase (. ! ? …, também
+  com aspas depois) com a próxima nem palavras separadas por pausa maior que 0,3 s (`legendas.PAUSA_BLOCO`; antes
+  0,45 s); pontuação solta vinda da transcrição ("você" + ".") cola na palavra de antes.
+
 ## Clonar voz (1.6.0) — `cortes_app/voz_api.py`
 Lógica em `voz_clone.py` (perfis, fila, registro, aviso de IA), `voz_motor.py` (roda DENTRO do ambiente separado do
 modelo, nunca no app) e `voz_elevenlabs.py` (opção paga). Tudo em `dados/voz/` (no D:, fora do git):

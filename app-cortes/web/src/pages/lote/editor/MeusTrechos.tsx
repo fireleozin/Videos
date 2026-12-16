@@ -18,8 +18,10 @@ const CURTO_MIN = 14
 
 /** G1 "Meus trechos": marcar à mão (sem IA) os pedaços de um ou mais vídeos (até 5) e criar um corte com eles.
  *  O corte novo passa pelo mesmo acabamento dos outros (legenda, bipes, horário, prévia). Ótimo para novelinhas. */
-export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
+export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes, inicial }: {
   aberto: boolean
+  /** 1.6.2 (R3): "Criar corte daqui" da busca na fala: já abre com este pedaço marcado */
+  inicial?: Trecho | null
   fechar: () => void
   lote: Lote
   /** grava a revisão antes (o corte novo entra no plano do servidor) */
@@ -28,9 +30,9 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
   aoCriar: (id: string) => void
 }) {
   const toast = useToast()
-  const [videoId, setVideoId] = useState(lote.videos[0]?.id ?? 'V1')
-  const [atual, setAtual] = useState(0)
-  const [trechos, setTrechos] = useState<Trecho[]>([])
+  const [videoId, setVideoId] = useState(inicial?.video ?? lote.videos[0]?.id ?? 'V1')
+  const [atual, setAtual] = useState(inicial?.inicio ?? 0)
+  const [trechos, setTrechos] = useState<Trecho[]>(inicial ? [inicial] : [])
   const [inicioMarcado, setInicioMarcado] = useState<number | null>(null)
   const [gancho, setGancho] = useState('')
   const [tirarPausas, setTirarPausas] = useState(true)
@@ -40,6 +42,8 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
   const video = lote.videos.find((v) => v.id === videoId)
   const tl = useDados(() => (aberto ? api.linhaDoTempo(lote.id, videoId) : Promise.resolve(undefined)), [lote.id, videoId, aberto])
   useEffect(() => { if (!aberto) { setTrechos([]); setInicioMarcado(null); setGancho('') } }, [aberto])
+  // pedaço vindo da busca: o vídeo já começa nele (ao carregar o arquivo)
+  const irInicial = useRef(inicial?.inicio ?? null)
   useEffect(() => {
     const v = player.current
     if (!v) return
@@ -111,6 +115,7 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes }: {
             </div>
           )}
           <Video ref={player} key={videoId} src={video?.url || null} poster={video?.miniatura_url} controls
+            onLoadedMetadata={(e) => { if (irInicial.current != null) { e.currentTarget.currentTime = irInicial.current; irInicial.current = null } }}
             className="mx-auto aspect-video w-full max-w-[min(100%,calc(36vh*16/9))] rounded-xl" textoSem="O vídeo aparece aqui" />
           <div className="flex flex-wrap items-center gap-2">
             <Botao icone={Flag} variante={inicioMarcado !== null ? 'suave' : 'secundario'} disabled={novoVideoBloqueado}

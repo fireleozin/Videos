@@ -418,7 +418,8 @@ def linhas_legenda(lote: str, d: dict = Body(...)):
                 trs[v] = {}
     linhas = legendas.linhas_da_fala(trechos, trs, d.get("legenda_trocas"), cfg, d.get("ocultar"),
                                      curta=bool(d.get("curta")))
-    return {"linhas": linhas, "sem_transcricao": not any((x or {}).get("palavras") for x in trs.values())}
+    return {"linhas": linhas, "sem_transcricao": not any((x or {}).get("palavras") for x in trs.values()),
+            "canal": dados.get("canal") or "danilo"}      # o "jeito de falar" que a aba grava é DESTE canal
 
 
 # ------------------------------------------------------------------ 1.6.2 (R3): buscar uma palavra na fala

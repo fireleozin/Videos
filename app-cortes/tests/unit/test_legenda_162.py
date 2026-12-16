@@ -147,9 +147,9 @@ def test_busca_tolerante(q, esperado):
 
 
 def test_pedaco_sugerido_encaixa_na_frase():
-    ws = [[k * 1.0, k * 1.0 + 0.8, f"p{k}" + ("." if k in (6, 21) else "")] for k in range(30)]
+    ws = [[k * 1.0, k * 1.0 + 0.8, f"p{k}" + ("." if k in (6, 21, 28) else "")] for k in range(40)]
     ini, fim = busca_fala.pedaco_sugerido(ws, 10, 10, 60.0)
     assert ini == pytest.approx(7.0 - 0.25)           # começo da frase depois de "p6."
-    assert fim == pytest.approx(21.8 + 0.3)           # fim da frase "p21."
+    assert fim == pytest.approx(28.8 + 0.3)           # fim da frase "p28." (~20 s: "p21." daria curto demais)
     ini2, fim2 = busca_fala.pedaco_sugerido([[1.0, 1.4, "oi"]], 0, 0, 5.0)
     assert ini2 == pytest.approx(0.75) and fim2 == 5.0       # começo da fala; o fim não passa do vídeo

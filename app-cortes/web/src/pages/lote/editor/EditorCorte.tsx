@@ -1,19 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { EyeOff, RefreshCw, Scissors, Sparkles } from 'lucide-react'
+import { Captions, EyeOff, RefreshCw, Scissors, Sparkles } from 'lucide-react'
 import type { Corte, VideoLote } from '../../../api/types'
 import { Abas, Botao, Modal } from '../../../components/ui'
 import { AjusteTrechos } from './AjusteTrechos'
 import { DesfoqueCorte } from './DesfoqueCorte'
 import { EfeitosCorte } from './EfeitosCorte'
+import { LegendaCorte } from './LegendaCorte'
 import { ExtrasDoCorte } from '../../../components/ExtrasCorte'
 import { Interruptor } from '../../../components/ui'
 import { PlayerCorte } from './PlayerCorte'
 import type { ControlePlayer } from './PlayerCorte'
 import { blocos, resumoEditor, totalDe } from './tempoCorte'
 
-export type AbaEditor = 'tempo' | 'efeitos' | 'desfoque'
+export type AbaEditor = 'tempo' | 'legenda' | 'efeitos' | 'desfoque'
 const ABAS: { id: AbaEditor; nome: string; icone: typeof Scissors }[] = [
   { id: 'tempo', nome: 'Início e fim', icone: Scissors },
+  { id: 'legenda', nome: 'Legenda', icone: Captions },
   { id: 'efeitos', nome: 'Efeitos', icone: Sparkles },
   { id: 'desfoque', nome: 'Desfoque', icone: EyeOff },
 ]
@@ -51,7 +53,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
           <div className="min-w-0 space-y-2 md:sticky md:top-0 md:self-start">
             <PlayerCorte ref={player} loteId={loteId} videos={videos} trechos={c.trechos} tempo={tempo} mudarTempo={setTempo} />
             <p className="text-[12px] leading-[18px] text-texto3">
-              Aqui toca o vídeo original, trecho por trecho, para achar o ponto certo. Os efeitos e o desfoque aparecem na prévia
+              Aqui toca o vídeo original, trecho por trecho, para achar o ponto certo. Os efeitos, o desfoque e a legenda nova aparecem na prévia
               {semOriginais ? '' : ' (“Atualizar prévia”, uns 15 s)'}.
             </p>
           </div>
@@ -60,6 +62,10 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
             <div role="tabpanel" id={`editor-${c.id}-painel-${aba}`} aria-labelledby={`editor-${c.id}-${aba}`}>
               {aba === 'tempo' && <AjusteTrechos c={c} loteId={loteId} videos={videos} mudar={mudar}
                 aoOuvir={(de, ate) => player.current?.tocar(de, ate)} />}
+              {aba === 'legenda' && (
+                <LegendaCorte item={c} loteId={loteId} mudar={(fn) => mudar((x) => fn(x))} tempo={tempo} ir={ir}
+                  tocar={(de, ate) => player.current?.tocar(de, ate)} aoGerar={aoPrevia} gerando={c.previa_estado === 'gerando'} semOriginais={semOriginais} />
+              )}
               {aba === 'efeitos' && (
                 <>
                   {/* o único lugar dos efeitos: os prontos (som, overlay, animação) e os da linha do tempo */}
