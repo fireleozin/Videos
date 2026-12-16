@@ -290,14 +290,15 @@ def _ffmpeg() -> str:
 def gerar_clipe(saida: Path, segundos: float = 8.0, largura: int = 1920, altura: int = 1080) -> Path:
     """Vídeo sintético (lavfi): cena em movimento com 3 "placas" (retângulos claros com letras) andando. Nunca mídia
     real, nunca vai para o git."""
-    placas = []
+    # 1.6.2.1: as placas andam por overlay (x com t). O drawbox com "t" na posição foi recusado pelo FFmpeg novo
+    # ("Position, size or thickness out of range" ao configurar), que é o que o instalador baixa no Windows.
+    partes = [f"testsrc2=s={largura}x{altura}:r=30:d={segundos}[b0]"]
     for i, (x, y) in enumerate(((200, 700), (900, 820), (1400, 600))):
         dx = 60 + 30 * i
-        placas.append(f"drawbox=x='{x}+t*{dx}':y={y}:w=210:h=64:color=0xF0F0F0@1:t=fill")
-        placas.append(f"drawbox=x='{x}+t*{dx}':y={y}:w=210:h=64:color=0x202020@1:t=3")
-    filtro = ",".join(placas)
-    cmd = [_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-f", "lavfi",
-           "-i", f"testsrc2=s={largura}x{altura}:r=30:d={segundos}", "-vf", filtro + ",format=yuv420p",
+        partes.append(f"color=c=0xF0F0F0:s=210x64:r=30:d={segundos},drawbox=x=0:y=0:w=210:h=64:color=0x202020@1:t=3[p{i}]")
+        partes.append(f"[b{i}][p{i}]overlay=x='{x}+t*{dx}':y={y}:shortest=1[b{i + 1}]")
+    partes.append("[b3]format=yuv420p[v]")
+    cmd = [_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-filter_complex", ";".join(partes), "-map", "[v]",
            "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", str(saida)]
     subprocess.run(cmd, check=True, capture_output=True, timeout=180, creationflags=SEM_JANELA)
     return saida

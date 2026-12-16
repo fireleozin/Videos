@@ -99,7 +99,7 @@ export function PlacaVideo() {
 
       <div className="flex flex-wrap items-center gap-2 pl-7">
         <Botao icone={Cpu} carregando={e.testando} disabled={e.instalando} onClick={testar}>{e.ultimo_teste ? 'Testar de novo' : 'Testar minha placa de vídeo'}</Botao>
-        {e.windows && !e.componente && <Botao variante="fantasma" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa de vídeo</Botao>}
+        {e.windows && !e.componente && <Botao variante="secundario" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa de vídeo</Botao>}
         {e.componente && <Botao variante="fantasma" tam="sm" icone={Trash2} className="hover:text-erro" onClick={remover}>Apagar o componente</Botao>}
       </div>
       {e.ultimo_teste && <p className="pl-7 text-[12px] leading-[18px] text-texto3">Os detalhes do teste vão junto no “Copiar diagnóstico” (Configurações › Sistema › Ajuda).</p>}

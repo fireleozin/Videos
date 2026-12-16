@@ -1000,7 +1000,7 @@ export default function Configuracoes() {
 
             <Secao id="ajuda" titulo="Ajuda e primeiros passos" descricao="Para começar do zero num PC novo ou pedir ajuda de longe.">
               <div className="flex flex-wrap items-center gap-2">
-                <Botao variante="fantasma" icone={ListChecks} onClick={() => { reabrirPrimeirosPassos(); nav('/') }}>Ver os primeiros passos de novo</Botao>
+                <Botao variante="secundario" icone={ListChecks} onClick={() => { reabrirPrimeirosPassos(); nav('/') }}>Ver os primeiros passos de novo</Botao>
                 <BotaoCopiarDiagnostico />
               </div>
               <p className="mt-2 text-[12px] leading-[18px] text-texto3">O diagnóstico leva a versão, a ficha do PC, o teste da placa de vídeo e as últimas linhas do registro do app e da atualização. Não leva chaves, senhas, e-mails, nomes nem as pastas do seu usuário. O relatório pode conter nomes de vídeos; mande só para quem cuida do app.</p>

@@ -14,7 +14,7 @@ type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
 const VAR: Record<Variante, string> = {
   primario: 'bg-primario text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado shadow-[0_1px_0_#ffffff26_inset] disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
   secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3',
-  fantasma: 'text-texto2 hover:text-texto hover:bg-painel2',
+  fantasma: 'text-texto2 border border-linha/70 hover:text-texto hover:bg-painel2 hover:border-linha2',
   perigo: 'bg-erro/10 text-erro border border-erro/30 hover:bg-erro/20',
   suave: 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo',
 }
