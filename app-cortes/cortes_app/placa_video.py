@@ -31,7 +31,10 @@ from pathlib import Path
 
 from . import config
 
-PACOTE = "onnxruntime-directml>=1.17,<1.24"
+# versão fixada e conferida pelo sha256 do wheel do Windows (Python 3.12, o do instalar.bat). Trocar só testando.
+VERSAO_DML = "1.20.1"
+SHA256_DML = "4b9a9f8349d68eef947fc692b3572e7a6490cb95effb151ace1a6ffc15884940"     # cp312 win_amd64 (PyPI)
+PACOTE = f"onnxruntime-directml=={VERSAO_DML}"
 SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TOL_NOTA = 0.05          # diferença máxima de nota entre processador e placa na mesma placa achada
 TOL_IOU = 0.7            # a caixa da placa tem de cair no mesmo lugar
@@ -121,22 +124,39 @@ def _uv() -> list | None:
     return [w, "pip"] if w else None
 
 
+def _arq_requisito() -> Path:
+    """requirements com o hash (o pip/uv recusa um arquivo diferente do conferido)."""
+    arq = config.DADOS / "componentes" / "directml_requisito.txt"
+    arq.parent.mkdir(parents=True, exist_ok=True)
+    arq.write_text(f"{PACOTE} --hash=sha256:{SHA256_DML}\n", encoding="utf-8")
+    return arq
+
+
 def comando_instalar() -> list:
-    """uv pip install --target <pasta do app> --no-deps onnxruntime-directml (cache do uv no D:, ver inicio.py)."""
+    """uv pip install --target <pasta do app> --no-deps --require-hashes -r <requisito com hash> (cache do uv no D:)."""
     uv = _uv()
-    alvo = ["install", "--target", str(pasta()), "--no-deps", "--upgrade", PACOTE]
+    alvo = ["install", "--target", str(pasta()), "--no-deps", "--require-hashes", "-r", str(_arq_requisito())]
     if uv:
         return uv + ["--python", sys.executable] + alvo
     return [sys.executable, "-m", "pip"] + alvo + ["--no-cache-dir", "--disable-pip-version-check"]
 
 
-def instalar() -> dict:
+_trava_inst = threading.Lock()
+
+
+def _marcar_instalando() -> None:
+    with _trava_inst:
+        if _inst["rodando"]:
+            raise ValueError("O componente já está sendo instalado.")
+        _inst.update(rodando=True, erro=None, log="")
+
+
+def instalar(_ja_marcado: bool = False) -> dict:
     """Bloqueia até terminar. Só no Windows."""
     if os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
         raise ValueError("A placa de vídeo pelo DirectML só funciona no Windows.")
-    if _inst["rodando"]:
-        raise ValueError("O componente já está sendo instalado.")
-    _inst.update(rodando=True, erro=None, log="")
+    if not _ja_marcado:
+        _marcar_instalando()
     try:
         pasta().parent.mkdir(parents=True, exist_ok=True)
         tmp = pasta().with_name(pasta().name + ".novo")
@@ -149,6 +169,7 @@ def instalar() -> dict:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, creationflags=SEM_JANELA, env=env)
         _inst["log"] = ((r.stdout or "") + (r.stderr or ""))[-3000:]
         if r.returncode != 0 or not (tmp / "onnxruntime").is_dir():
+            print(f"[placa de vídeo] instalação falhou: {_inst['log'][-800:]}", flush=True)
             shutil.rmtree(tmp, ignore_errors=True)
             raise ValueError("Não deu para baixar o componente da placa de vídeo. Confira a internet e tente de novo.")
         shutil.rmtree(pasta(), ignore_errors=True)
@@ -166,16 +187,18 @@ def instalar() -> dict:
 
 
 def instalar_em_segundo_plano() -> None:
-    if _inst["rodando"]:
-        raise ValueError("O componente já está sendo instalado.")
+    _marcar_instalando()                       # "instalando" já antes do fio começar (dois cliques não instalam 2x)
 
     def rodar():
         try:
-            instalar()
+            instalar(_ja_marcado=True)
         except Exception:  # noqa: BLE001  (o erro fica em _inst para a tela)
             pass
     threading.Thread(target=rodar, daemon=True, name="instalar-directml").start()
-    time.sleep(0.05)            # a tela já vê "instalando" na próxima leitura
+
+
+def testando() -> bool:
+    return bool(_teste["rodando"])
 
 
 def remover() -> None:

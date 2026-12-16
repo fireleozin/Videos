@@ -669,6 +669,10 @@ def _preparar_videos(lote: str, dados: dict, cfg: dict) -> list:
                         if v.get(k) is not None or k not in ("transcricao_chave", "hilights")}
                        for v in videos]
     gravar_lote(lote, dados)
+    try:     # 1.6.2: presença de rostos por vídeo, para a fila "Analisar e gerar" (passageiro) sem medir de novo
+        gravar(lote, "rostos.json", {v["id"]: v.get("rostos") or [] for v in videos})
+    except OSError:
+        pass
     return videos
 
 

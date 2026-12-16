@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
+import { Gauge, ListOrdered, Moon, Power, RefreshCw, Search, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -11,7 +12,7 @@ import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -66,6 +67,25 @@ const DESTAQUES: Novidade[] = [
 ]
 
 export const NOVIDADES: Novidade[] = [
+  // 1.6.2 — legenda, busca na fala, capítulos, fila da noite, placa de vídeo
+  { versao: '1.6.2', icone: Captions, titulo: 'Aba “Legenda” no editor', onde: 'revisao',
+    texto: 'No editor do corte, a aba Legenda mostra as frases acompanhando o vídeo. Troque o texto de uma frase ou palavra só daquele vídeo e gere de novo; dá para salvar também no jeito de falar do canal.' },
+  { versao: '1.6.2', icone: Search, titulo: 'Buscar na fala', onde: 'revisao',
+    texto: 'No topo da revisão, escreva uma palavra ou frase (“Mercedes”, “faturei”) e veja onde ela foi dita. Dá para ouvir o trecho e criar um corte com ele em “Meus trechos”.' },
+  { versao: '1.6.2', icone: ListOrdered, titulo: 'Capítulos do YouTube', onde: 'revisao',
+    texto: 'O vídeo longo ganha capítulos sozinho (vem ligado), no fim da descrição. Na revisão, renomeie, tire ou desligue.' },
+  { versao: '1.6.2', icone: Moon, titulo: 'Analisar e gerar à noite', onde: '/estudio',
+    texto: 'No Estúdio, com “Processar à noite”, ligue “E já gerar os vídeos”: de manhã os vídeos estão prontos, com o selo “Aprovado pelo app — confira antes de postar”. Ele nunca aprova sozinho o que pede autorização. A tela Hoje mostra “O que a noite fez”.' },
+  { versao: '1.6.2', icone: Power, titulo: 'Fila da noite depois de reiniciar o PC', onde: '/configuracoes?aba=sistema#desempenho',
+    texto: 'Se o app ficou fechado (ou o PC reiniciou) na hora da fila, ele pergunta se continua. “Abrir o Estúdio quando o Windows ligar” vem desligado: ligue em Configurações › Sistema se quiser.' },
+  { versao: '1.6.2', icone: Gauge, titulo: 'Testar minha placa de vídeo', onde: '/configuracoes?aba=sistema#placa',
+    texto: 'Em cerca de 1 minuto, o app compara o processador com a placa de vídeo (AMD, NVIDIA ou Intel) no desfoque das placas de carro e na exportação, e diz numa frase se vale ligar. Vem desligado.' },
+  { versao: '1.6.2', icone: RefreshCw, titulo: 'Atualizar quando terminar e Estúdio preso', onde: '/configuracoes?aba=sistema#atualizacoes',
+    texto: 'Com vídeo ou fila da noite rodando, “Atualizar” pergunta se pode esperar terminar e atualiza sozinho depois. Se um Estúdio antigo ficar preso, o atalho oferece “Fechar o Estúdio preso e abrir de novo”.' },
+  { versao: '1.6.2', icone: Sparkles, titulo: 'Muda sozinho, não precisa fazer nada',
+    texto: 'Miniatura nova sem legenda por cima; legenda que quebra no fim das frases; a música repete no ritmo da batida; e o selo “Cor do celular corrigida” nos vídeos do celular em HDR.' },
+  { versao: '1.6.2', icone: SlidersHorizontal, titulo: 'Barra de progresso e 2 opções de música (vêm desligadas)', onde: '/aparencia',
+    texto: 'Em Estilo dos vídeos, uma barra de progresso opcional nos cortes de 65 s ou mais. Na narração com música, “Tempo do Os dois” e “Som original mais baixo”. Tudo vem desligado.' },
   // 1.6.1 — destino e versão curta, música na narração
   { versao: '1.6.1', icone: Scissors, titulo: 'O que saiu da versão curta', onde: 'revisao',
     texto: 'Na revisão, “Para onde vai este vídeo” mostra “Versão curta: 2:52 (tirou 1:06)” e a lista do que saiu, com “Devolver”. Se passar de 2:59, o app sugere outro pedaço para tirar. Vídeo deitado vira em pé (9:16) seguindo o rosto.' },

@@ -43,8 +43,21 @@ def ligar_placa(d: dict = Body(default={})):
     return placa_video.estado()
 
 
+def _detector_em_uso() -> str:
+    """Não troca o componente com o detector rodando (lote analisando/gerando ou o teste da placa)."""
+    from .servidor import trabalho_ativo
+    if placa_video.testando():
+        return "Espere o teste da placa de vídeo terminar."
+    if trabalho_ativo():
+        return "Espere terminar o que está sendo processado (o desfoque das placas de carro pode estar usando o componente)."
+    return ""
+
+
 @router.post("/placa-video/instalar", status_code=202)
 def instalar_componente():
+    motivo = _detector_em_uso()
+    if motivo:
+        _erro(409, motivo)
     try:
         placa_video.instalar_em_segundo_plano()
     except ValueError as e:
@@ -54,6 +67,9 @@ def instalar_componente():
 
 @router.delete("/placa-video/componente")
 def remover_componente():
+    motivo = _detector_em_uso()
+    if motivo:
+        _erro(409, motivo)
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         cfg["usar_placa_video"] = False
@@ -146,6 +162,8 @@ def ocupado_para_atualizar(agora: datetime | None = None) -> str:
     from .servidor import trabalho_ativo
     if trabalho_ativo():
         return "Tem coisa sendo processada agora (análise, vídeos ou download)."
+    if placa_video.testando():
+        return "O teste da placa de vídeo está rodando."
     try:
         t = fila.para_tela(agora)
         if t.get("rodando"):

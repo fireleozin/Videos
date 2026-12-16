@@ -19,8 +19,10 @@ import re
 from . import config
 
 SELO = "Aprovado pelo app — confira antes de postar"
-_TRANSMISSAO = re.compile(r"(?i)\b(futebol|jogo d[oe]|narra(dor|ção)|transmiss[aã]o|premiere|sportv|espn|globo"
-                          r"|r[aá]dio|campeonato|brasileir[aã]o|libertadores|copa do|gol+\b|show ao vivo)")
+# palavras de transmissão com direitos (jogo, rádio, TV). Sem "gol" nem "globo" soltos (ex.: "Gol" é carro).
+_TRANSMISSAO = re.compile(r"(?i)\b(futebol|narrador|narração do jogo|transmiss[aã]o|premiere|sportv|espn"
+                          r"|r[aá]dio globo|tv globo|rede globo|campeonato|brasileir[aã]o|libertadores|copa do mundo"
+                          r"|gol d[oe]|show ao vivo)\b")
 FRACAO_PASSAGEIRO = 0.3      # trecho com 2+ rostos em 30% ou mais das amostras: aparece passageiro
 
 
@@ -30,40 +32,37 @@ def _texto(c: dict) -> str:
     return " ".join(str(p) for p in partes if p)
 
 
-def _passageiro(c: dict, dados: dict) -> bool:
-    """Mais de um rosto em boa parte do trecho (lê a presença de rostos do cache da análise)."""
+def _passageiro(c: dict, dados: dict, presenca: dict | None) -> bool:
+    """Mais de um rosto em boa parte do trecho. Lê a presença de rostos que a análise guardou (rostos.json do lote:
+    nada é medido de novo aqui, dentro das travas da fila). Sem a medida de algum vídeo do trecho: conta como
+    "precisa conferir" (o app não sabe), a não ser em cena encenada. Só o desfoque DESTE corte vale (não o do lote)."""
     op = dados.get("opcoes") or {}
-    if c.get("passageiro_autorizou") or c.get("desfocar") or op.get("cenas_encenadas") or op.get("desfocar"):
+    if c.get("passageiro_autorizou") or c.get("desfocar") or op.get("cenas_encenadas"):
         return False
-    caminhos = {v.get("id"): v.get("caminho") for v in dados.get("videos") or []}
-    try:
-        from . import rostos
-    except Exception:  # noqa: BLE001
-        return False
+    presenca = presenca or {}
     total = com_dois = 0
     for t in c.get("trechos") or []:
-        cam = caminhos.get(t.get("video"))
-        if not cam:
-            continue
-        try:
-            pres = rostos.presenca(cam)
-        except Exception:  # noqa: BLE001  (sem a medida: não dá para dizer que tem passageiro)
-            continue
+        pres = presenca.get(t.get("video"))
+        if not pres:
+            return True
         a, b = float(t.get("inicio") or 0), float(t.get("fim") or 0)
         for tt, n in pres:
             if a <= float(tt) <= b:
                 total += 1
                 com_dois += int(n) >= 2
-    return total > 0 and com_dois / total >= FRACAO_PASSAGEIRO
+    if total == 0:
+        return bool(c.get("trechos"))
+    return com_dois / total >= FRACAO_PASSAGEIRO
 
 
-def precisa_conferir(c: dict, dados: dict) -> str | None:
-    """Motivo pelo qual este corte não pode ser aprovado sozinho (ou None)."""
+def precisa_conferir(c: dict, dados: dict, presenca: dict | None = None) -> str | None:
+    """Motivo pelo qual este corte não pode ser aprovado sozinho (ou None). Transmissão: só pelas palavras do texto
+    do corte (o app ainda não grava um alerta de direitos próprio)."""
     if c.get("exige_consentimento") and not c.get("consentimento_confirmado"):
         return "fala da vida de outra pessoa (precisa da autorização dela)"
-    if c.get("alerta_direitos") or _TRANSMISSAO.search(_texto(c)):
+    if _TRANSMISSAO.search(_texto(c)):
         return "pode ter transmissão com direitos (jogo, rádio ou TV)"
-    if _passageiro(c, dados):
+    if _passageiro(c, dados, presenca):
         return "aparece passageiro sem autorização confirmada"
     return None
 
@@ -72,7 +71,7 @@ def _dur(c: dict) -> float:
     return float(c.get("duracao_estimada") or c.get("duracao") or 0)
 
 
-def escolher(cortes: list, dados: dict, cfg: dict) -> dict:
+def escolher(cortes: list, dados: dict, cfg: dict, presenca: dict | None = None) -> dict:
     """Decide (sem gravar) quais cortes vão ser gerados. {ok, ids, fora: {id: motivo}, bloqueio}."""
     n = int(cfg.get("cortes_por_lote") or 5)
     exigidos = int(cfg.get("cortes_longos") or 0)
@@ -82,7 +81,7 @@ def escolher(cortes: list, dados: dict, cfg: dict) -> dict:
     for c in cortes:
         if c.get("sugestao") or c.get("descartado"):
             continue
-        m = precisa_conferir(c, dados)
+        m = precisa_conferir(c, dados, presenca)
         if m:
             fora[c["id"]] = m
             continue
@@ -122,6 +121,7 @@ def aprovar(lote: str) -> dict:
     from . import pipeline, selecionar
     dados = pipeline.ler(lote, "lote.json", {}) or {}
     cfg = pipeline.cfg_do_lote(dados)
+    presenca = pipeline.ler(lote, "rostos.json", {}) or {}        # medido na análise (fora das travas)
     with config.trava(config.LOTES / lote / "plano.json"):
         plano = pipeline.ler(lote, "plano.json") or {}
         if not plano:
@@ -130,14 +130,14 @@ def aprovar(lote: str) -> dict:
             e = plano.get("edicao") or {}
             if not e.get("trechos"):
                 return {"ok": False, "ids": [], "fora": {}, "bloqueio": "A edição não tem trechos."}
-            m = precisa_conferir(e, dados) if e.get("exige_consentimento") else None
+            m = precisa_conferir(e, dados, presenca)            # sempre: passageiro e direitos também
             if m:
                 return {"ok": False, "ids": [], "fora": {"edicao": m}, "bloqueio": f"A edição {m}: confira antes."}
             e["aprovado_pelo_app"] = True
             pipeline.gravar(lote, "plano.json", plano)
             return {"ok": True, "ids": [e.get("id") or "edicao"], "fora": {}, "bloqueio": ""}
         cortes = plano.get("cortes") or []
-        r = escolher(cortes, dados, cfg)
+        r = escolher(cortes, dados, cfg, presenca)
         if not r["ok"]:
             return r
         ids = set(r["ids"])

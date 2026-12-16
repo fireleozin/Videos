@@ -114,8 +114,8 @@ def comecar_agora(lote: str):
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:
         fila.remover(lote)
         _erro(409, "O lote já está sendo processado agora.")
-    fila.comecar_agora(lote)
-    return {"ok": True}
+    pid = fila.comecar_agora(lote)
+    return {"ok": True, "esperando": pid is None and fila.item(lote) is not None}
 
 
 @router.delete("/fila/{lote}")

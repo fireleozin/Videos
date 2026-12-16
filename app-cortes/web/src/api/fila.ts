@@ -63,7 +63,7 @@ export const apiFila = {
     (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', `/api/fila/${id(lote)}`, { etapa, itens: itens ?? [], ...(gerar_depois ? { gerar_depois: true } : {}) })),
   retomar: (quando: 'agora' | 'noite') => (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', '/api/fila/retomar', { quando })),
   fecharRelatorio: () => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', '/api/fila/relatorio')),
-  agora: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('POST', `/api/fila/${id(lote)}/agora`)),
+  agora: (lote: string) => (MOCK ? Promise.resolve({ ok: true, esperando: false }) : pedirAoApp<{ ok: boolean; esperando?: boolean }>('POST', `/api/fila/${id(lote)}/agora`)),
   conferir: (lote: string, itens?: string[], so_fortes?: boolean) =>
     (MOCK ? Promise.resolve({ bloqueios: [], avisos: [] }) : pedirAoApp<{ bloqueios: string[]; avisos: string[] }>('POST', `/api/fila/${id(lote)}/conferir`, { itens: itens ?? [], so_fortes: !!so_fortes })),
   fecharAviso: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', `/api/fila/avisos/${id(lote)}`)),

@@ -135,8 +135,8 @@ def conferir_render(lote: str, itens: list | None = None, so_fortes: bool = Fals
                 [c for c in cortes if c.get("aprovado")]
         if not lista:
             bloqueios.append("Nenhum corte selecionado.")
-        cfg = config.carregar()
-        longo_min = float(cfg.get("duracao_longa_min") or 62)
+        cfg = pipeline.cfg_do_lote(dados)        # 1.6.2: as regras do canal do lote (mesmo limiar da noite)
+        longo_min = float(cfg.get("duracao_longa_min") or 66)
         exigidos = int(cfg.get("cortes_longos") or 0)
         n_longos = sum(1 for c in lista if float(c.get("duracao_estimada") or c.get("duracao") or 0) >= longo_min)
         if lista and n_longos < exigidos:
@@ -246,8 +246,21 @@ def _disparar(it: dict, noturno: bool = True) -> int:
 
 def comecar_agora(lote: str) -> int | None:
     """"Começar agora": tira da fila e dispara já (o modo PC leve ainda faz esperar a outra tarefa, se houver).
-    1.6.2: fica anotado como "rodando" para o "Analisar e gerar" continuar na geração quando a análise terminar."""
+    1.6.2: fica anotado como "rodando" para o "Analisar e gerar" continuar na geração quando a análise terminar.
+    Se outra tarefa da fila está rodando, este vai para o começo da fila (com "agora", fora da hora) e devolve None:
+    não sobrescreve o "rodando" (senão o fim da primeira nunca seria tratado)."""
     from . import pipeline
+    with _Trava():
+        d = _ler()
+        rod = d.get("rodando")
+        if rod and rod.get("lote") != lote and pipeline.processo_vivo(rod.get("pid"), rod.get("criado")):
+            it = next((x for x in d["itens"] if x.get("lote") == lote), None)
+            if it is None:
+                return None
+            d["itens"] = [it] + [x for x in d["itens"] if x is not it]
+            it["agora"] = True
+            _gravar(d)
+            return None
     it = remover(lote)
     if it is None or not _lote_existe(lote):
         return None
@@ -597,7 +610,9 @@ _vigia = {"th": None, "parar": threading.Event()}
 
 def iniciar_vigia(intervalo: float = 20.0) -> None:
     if _vigia["th"] is not None and _vigia["th"].is_alive():
-        return
+        if not _vigia["parar"].is_set():
+            return
+        _vigia["th"].join(timeout=5)              # parado agora há pouco (atualização que não começou)
     _vigia["parar"].clear()
 
     def laco():

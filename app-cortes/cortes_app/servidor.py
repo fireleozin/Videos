@@ -1960,9 +1960,11 @@ async def instalar_atualizacao(request: Request):
 
 
 def _atualizar_agora() -> dict:
+    fila.parar_vigia()                               # 1.6.2: a fila da noite não dispara nada no meio da troca
     try:
         r = atualizacao.iniciar(PORTA)
     except RuntimeError as e:
+        fila.iniciar_vigia()
         erro(400, str(e))
     threading.Timer(1.5, ao_encerrar).start()        # fecha o app; o atualizador troca os arquivos e reabre
     return r

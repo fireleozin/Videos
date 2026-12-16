@@ -1003,7 +1003,7 @@ export default function Configuracoes() {
                 <Botao variante="fantasma" icone={ListChecks} onClick={() => { reabrirPrimeirosPassos(); nav('/') }}>Ver os primeiros passos de novo</Botao>
                 <BotaoCopiarDiagnostico />
               </div>
-              <p className="mt-2 text-[12px] leading-[18px] text-texto3">O diagnóstico leva a versão, a ficha do PC, o teste da placa de vídeo e as últimas linhas do registro do app e da atualização. Não leva chaves, senhas, e-mails, nomes nem as pastas do seu usuário.</p>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto3">O diagnóstico leva a versão, a ficha do PC, o teste da placa de vídeo e as últimas linhas do registro do app e da atualização. Não leva chaves, senhas, e-mails, nomes nem as pastas do seu usuário. O relatório pode conter nomes de vídeos; mande só para quem cuida do app.</p>
             </Secao>
 
             <Secao id="avancado" titulo="Avançado" descricao="Só mexa se souber o que está mudando.">

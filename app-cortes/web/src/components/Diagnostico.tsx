@@ -42,7 +42,7 @@ export function AjudaRodape() {
             <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Relatar problema</span>
               <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu: o app junta o diagnóstico e guarda um arquivo.</span></span>
           </button>
-          <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes.</p>
+          <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes. Pode conter nomes de vídeos: mande só para quem cuida do app.</p>
         </div>
       )}
       <ModalRelatar aberto={aberto} fechar={() => setAberto(false)} />

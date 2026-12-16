@@ -75,8 +75,8 @@ function useAcoesFila(aoMudar: () => void) {
   async function agora(lote: string) {
     setOcupado(`agora:${lote}`)
     try {
-      await apiFila.agora(lote)
-      toast.ok('Começou agora. Dá para acompanhar no topo da tela.')
+      const r = await apiFila.agora(lote)
+      toast.ok(r?.esperando ? 'Vai começar logo depois do lote que está rodando agora.' : 'Começou agora. Dá para acompanhar no topo da tela.')
       aoMudar()
       atualizarAtividade()
     } catch (e) {
