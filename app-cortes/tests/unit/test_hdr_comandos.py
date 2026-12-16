@@ -97,8 +97,9 @@ def test_narracao_converte_cada_pedaco(hdr):
 
 def test_miniaturas_previa_e_mosaico(hdr):
     from cortes_app import pipeline, referencias
-    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1, "fim": 2}}, {"V1": hdr.hdr},
-                        Path(hdr.hdr).with_name("t.jpg"))
+    # 1.6.2: sem momento seguro da capa, a miniatura sai do vídeo PRONTO (nunca do original cru)
+    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1, "fim": 2}, "duracao_final": 2.0},
+                        {"V1": hdr.hdr}, Path(hdr.hdr).with_name("t.jpg"), pronto=Path(hdr.hdr))
     pipeline._miniatura(Path(hdr.hdr), Path(hdr.hdr).with_name("m.jpg"), 1.0)
     pipeline.gerar_previa([{"video": "V1", "inicio": 0, "fim": 2}], {"V1": hdr.hdr}, Path(hdr.hdr).with_name("p.mp4"))
     referencias._mosaico(hdr.hdr, 10.0, Path(hdr.hdr).with_name("mo.jpg"))
@@ -106,8 +107,8 @@ def test_miniaturas_previa_e_mosaico(hdr):
     for c in hdr.cmds:
         assert ZS in _vf(c), c
     hdr.cmds.clear()
-    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1, "fim": 2}}, {"V1": hdr.sdr},
-                        Path(hdr.sdr).with_name("t.jpg"))
+    pipeline._thumbnail({"momento_thumbnail": {"video": "V1", "inicio": 1, "fim": 2}, "duracao_final": 2.0},
+                        {"V1": hdr.sdr}, Path(hdr.sdr).with_name("t.jpg"), pronto=Path(hdr.sdr))
     pipeline._miniatura(Path(hdr.sdr), Path(hdr.sdr).with_name("m.jpg"), 1.0)
     assert all("zscale" not in _vf(c) for c in hdr.cmds)
     assert "-vf" not in hdr.cmds[0]                          # GoPro: o comando de sempre

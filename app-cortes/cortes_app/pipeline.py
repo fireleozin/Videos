@@ -1684,7 +1684,8 @@ def _thumbnail(c: dict, videos: dict, saida: Path, pronto: Path | None = None) -
         try:
             dur = float(c.get("duracao_final") or 0) or midia.info_duracao(str(pronto))
             midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{max(min(dur / 3, dur - 0.5), 0):.2f}",
-                         "-i", str(pronto), "-frames:v", "1", "-q:v", "2", str(saida)], timeout=90)
+                         "-i", str(pronto), "-frames:v", "1", *midia.vf_com_sdr(pronto), "-q:v", "2", str(saida)],
+                        timeout=90)
         except Exception:  # noqa: BLE001
             pass
 
