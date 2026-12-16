@@ -205,6 +205,11 @@ exceção da Regra 0 para o atalho "abrir com o Windows" aguarda resposta da don
   REGRA 0: FilmCraft/PhotoCraft gravam em %APPDATA% e Documentos\ArtCraft\Agents; a pasta de agentes muda em Settings ›
   AI Integrations; para %APPDATA%, abrir com o ambiente redirecionado para a pasta do app (como o app já faz) e CONFERIR
   no PC da dona antes de liberar. Se ainda gravar no C:, fica desligado no PC dela (a dona não quer exceção).
+- 16/12 (dona): manter o plano E ter um EDITOR PROFISSIONAL para quem quiser. Dois níveis no app:
+  "Editor" (nosso, estilo CapCut, padrão) e "Editor profissional" (FilmCraft integrado: o app instala a versão portátil
+  oficial testada, abre o projeto já montado com vídeos, cortes, legenda e música, e o vídeo exportado volta para
+  Prontos passando de novo por volume e conferência de placa). Entra na entrega 2 do editor completo, junto com o
+  PhotoCraft para capa/miniatura. Antes de liberar: medir no PC da dona (AMD) e conferir se algo vai para o C:.
 - Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
   ElevenLabs num repositório separado.
 
