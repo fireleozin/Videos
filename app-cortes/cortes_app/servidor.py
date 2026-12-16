@@ -53,6 +53,7 @@ from .narracao_api import router as _narr_router; app.include_router(_narr_route
 from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
 from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
 from .fila_api import router as _fila_router; app.include_router(_fila_router)  # noqa: E402,E702  fila da noite e PC leve (1.6.1)
+from .capitulos_api import router as _cap_router; app.include_router(_cap_router)  # noqa: E402,E702  capítulos do YouTube (1.6.2)
 from . import fila  # noqa: E402
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402

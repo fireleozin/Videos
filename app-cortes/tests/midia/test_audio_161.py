@@ -25,7 +25,7 @@ def test_musica_em_laco_sem_estalo_na_emenda(tmp_path):
     _ff(["-f", "lavfi", "-i", "sine=f=440:d=4.03:sample_rate=48000", "-af", "volume=0.5", str(mus)])
     total = 11.0
     n = efeitos.voltas_musica(4.03, total)
-    assert n == 4                                                       # 4,03 + 3 x (4,03 - 1,01) >= 11
+    assert n == 3                                   # 1.6.2: transição de 0,4 s -> 4,03 + 2 x (4,03 - 0,4) >= 11
     mist = efeitos.Mistura(total)
     env = efeitos.envelope_ducking([], total, str(tmp_path / "env.wav"))
     mist.musica = (str(mus), 0.0, env)

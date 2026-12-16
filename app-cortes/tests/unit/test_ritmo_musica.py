@@ -20,9 +20,9 @@ def test_na_batida_so_dentro_da_janela():
 
 def test_batidas_no_video_repetem_com_a_musica_em_loop():
     info = {"batidas": [0.2, 1.2, 2.2], "duracao": 3.0}
-    # 1.6.1: cada volta entra na transição do fim da anterior (3 s -> transição de 0,75 s, período de 2,25 s)
+    # cada volta entra na transição do fim da anterior (1.6.2: transição de 0,4 s, período de 2,6 s)
     got = ritmo.batidas_no_video(info, 7.0)
-    assert got == pytest.approx([0.2, 1.2, 2.2, 3.45, 4.45, 5.7, 6.7, 7.95])
+    assert got == pytest.approx([0.2, 1.2, 2.2, 2.8, 3.8, 4.8, 5.4, 6.4, 7.4, 8.0])
     assert ritmo.batidas_no_video({"batidas": [], "duracao": 3}, 10) == []
 
 
@@ -58,7 +58,7 @@ def test_grade_so_com_ritmo_ligado_e_musica(monkeypatch):
                                                       "confianca": 0.9})
     assert ritmo.grade_do_render({"musica_ritmo": False}, "x.mp3") is None
     assert ritmo.grade_do_render({"musica_ritmo": True}, None) is None
-    assert ritmo.grade_do_render({"musica_ritmo": True}, "x.mp3", 3.0)[:6] == [0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+    assert ritmo.grade_do_render({"musica_ritmo": True}, "x.mp3", 3.0)[:6] == pytest.approx([0.5, 1.0, 1.5, 2.1, 2.6, 3.1])
     monkeypatch.setattr(ritmo, "analisar", lambda a: {"bpm": 90.0, "batidas": [0.5], "duracao": 9.0,
                                                       "confianca": 0.05})
     assert ritmo.grade_do_render({"musica_ritmo": True}, "x.mp3") is None      # sem batida clara: nada muda
@@ -107,3 +107,27 @@ def test_ids_e_pastas_dentro_do_app(app_isolado):
     for ruim in ("../x", "yt_", "yt_a/../../b", "lv_..", "", "zz_abcdef"):
         assert not musica_yt.id_valido(ruim)
     assert musica_yt.id_valido("yt_dQw4w9WgXcQ")
+
+
+# ---------------------------------------------------------------- 1.6.2: laço curto e na batida
+def test_laco_162_transicao_curta_e_fallback():
+    from cortes_app import efeitos
+    assert efeitos.XFADE_LOOP == 0.4
+    assert efeitos.periodo_loop(30.0) == 30.0 - 0.4
+    assert efeitos.periodo_loop(30.0, [1.0, 2.0]) == 30.0 - 0.4          # poucas batidas: transição fixa
+    assert efeitos.batidas_para_laco({"bpm": None, "batidas": [1, 2, 3]}) is None
+    assert efeitos.batidas_para_laco({"bpm": 120, "confianca": 0.05, "batidas": list(range(20))}) is None
+    bat = [0.25 + 0.5 * k for k in range(59)]                             # 120 BPM, faixa de 29,9 s
+    assert efeitos.batidas_para_laco({"bpm": 120, "confianca": 0.6, "batidas": bat}) == bat
+    per = efeitos.periodo_loop(29.9, bat)
+    assert abs(per - 29.0) < 1e-6                                          # múltiplo da batida, transição cabe
+    # só batidas no começo (resto sem bateria): alinhar jogaria fora a música -> fixa
+    assert efeitos.periodo_loop(29.9, [0.5 * k for k in range(1, 12)]) == 29.9 - 0.4
+
+
+def test_laco_162_ritmo_usa_o_mesmo_periodo():
+    bat = [0.25 + 0.5 * k for k in range(59)]
+    info = {"bpm": 120, "confianca": 0.6, "batidas": bat, "duracao": 29.9}
+    grade = ritmo.batidas_no_video(info, 100.0)
+    d = np.diff(grade)
+    assert np.all(np.abs(d - 0.5) < 1e-6)                                 # a grade não quebra na emenda

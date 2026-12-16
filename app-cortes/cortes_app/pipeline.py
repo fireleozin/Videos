@@ -1539,14 +1539,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
 
         descricao = c.get("descricao", "")
         if edicao and destino != "curto":   # capítulos para a descrição do YouTube (a versão curta não tem)
-            caps, ult = [], None
-            for t, ini in zip(c["trechos"], c.get("inicios_trechos", [])):
-                if t.get("capitulo") and t["capitulo"] != ult:
-                    caps.append(f"{_tempo(ini)} {t['capitulo']}")
-                    ult = t["capitulo"]
-            if len(caps) >= 3:   # o YouTube só mostra capítulos com 3+ itens, começando em 0:00
-                caps[0] = "0:00 " + caps[0].split(" ", 1)[1]
-                descricao += "\n\n" + "\n".join(caps)
+            descricao = _com_capitulos(c, descricao, trs, cfg, dur)   # 1.6.2 (R2): regras do YouTube
             _thumbnail(c, videos, prontos / f"{nome}_miniatura.jpg")
         from .voz_clone import descricao_com_aviso   # voz clonada no lote: aviso de IA na descrição (1.6)
         c["descricao_final"] = descricao_com_aviso(descricao, lote)
@@ -1555,7 +1548,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             alvo = _item(atual, c["id"])
             if alvo is not None:
                 for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final", "modos_usados",
-                          "inicios_trechos", "relatorio_render", "efeitos_usados", "placas_borradas") + CHAVES_CURTA:
+                          "inicios_trechos", "capitulos_aviso", "relatorio_render", "efeitos_usados", "placas_borradas") + CHAVES_CURTA:
                     if k in c:
                         alvo[k] = c[k]
                     elif k in CHAVES_CURTA or (k == "inicios_trechos" and destino == "curto"):
@@ -1581,6 +1574,17 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     if ok == 0:          # o main() marca o lote com erro e mostra esta mensagem
         raise RuntimeError(f"Nenhum vídeo foi gerado. {detalhe}"[:900])
     status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) e {len(falhas)} com erro ({detalhe})"[:900])
+
+
+def _com_capitulos(c: dict, descricao: str, trs: dict, cfg: dict, dur: float) -> str:
+    """1.6.2 (R2): capítulos automáticos no fim da descrição (0:00 primeiro, 3+, 10 s cada; senão nenhum)."""
+    from . import capitulos
+    try:
+        r = capitulos.montar(c, trs, cfg, duracao=dur)
+        c["capitulos_aviso"] = r["aviso"] if r["ligado"] else None
+        return capitulos.descricao_com_capitulos(descricao, r["validos"])
+    except Exception:  # noqa: BLE001  (capítulo é extra: a descrição sai sem eles)
+        return descricao
 
 
 def _motivo_falha(c: dict, videos: dict, e: Exception) -> str:

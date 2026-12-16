@@ -134,6 +134,9 @@ APARENCIA = {
                 "estilo": "", "emoji": False},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
     "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
+    # 1.6.2 (R4): barra fina que enche durante o vídeo. Desligada por padrão; embaixo ou no topo, na cor escolhida
+    # (padrão: o amarelo do app); "so_longos" = só nos cortes de 65 s ou mais (os que monetizam no TikTok)
+    "barra_progresso": {"mostrar": False, "posicao": "baixo", "cor": "#F5C518", "so_longos": True},
     "memes": {"emojis": False, "zoom": True, "popup_dinheiro": True, "zoom_enfase": True, "emoji_animado": True,
               "estilo_popup": "card", "popup_numeros": True,   # card do app: combina com o pilar da meta
               "comentarios": True,                             # comentários do "narrador" na tela (com o Claude)

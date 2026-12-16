@@ -64,6 +64,7 @@ VISIVEIS = set("""99 uber indrive indriver calculadora mercedes carregador posto
 dinamico painel shopping aeroporto pix extrato nubank faturamento quilometragem km comfort black chuteira perfume
 odometro""".split())
 VOLUME_PADRAO = -8.0
+ORIGINAL_MAIS_BAIXO_DB = -4.0          # 1.6.2: "Som original mais baixo" (só com música de fundo)
 VOLUME_MIN, VOLUME_MAX = -24.0, 0.0    # nunca zera o som original
 DESLOC_MAX = 30.0
 AJUSTE_MAX = 15.0
@@ -966,6 +967,8 @@ def _novo_estado(tipo: str, arquivo: str | None, sugestao: dict | None) -> dict:
             "encurtar_silencios": True,     # silêncio de mais de 3 s na narração vira ~1 s
             "abaixar_fala_antiga": True,    # fala que já estava no som do vídeo fica quase muda (-30 dB)
             "placas": True,                 # borrar placas de carro (sugerido em vlog e narração)
+            # 1.6.2: com música de fundo, o som original do vídeo fica mais ~4 dB abaixo (opção; desligada)
+            "original_mais_baixo": False,
             "visuais_dispensados": []}
 
 
@@ -1454,7 +1457,13 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     if item.get("legendas", True) and p.get("fala_camera"):
         try:
             from . import legendas
-            pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(ctx["pal_video"], p["segmentos"]) if a < total]
+            pal_video = ctx["pal_video"]
+            if item.get("legenda_trocas"):      # 1.6.2 (E1): frases reescritas na aba "Legenda"
+                trs_l = {vid: {"palavras": legendas.aplicar_trocas((ctx["trs"].get(vid) or {}).get("palavras") or [],
+                                                                   item.get("legenda_trocas"), vid, curta=curta, cfg=cfg)}
+                         for vid, _c, _i, _d in ctx["linha"]}
+                pal_video = _palavras_linha(ctx["linha"], trs_l)
+            pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(pal_video, p["segmentos"]) if a < total]
             if pf:
                 legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", _mapa_censura(censura),
                                    str(trabalho / "fala.ass"), largura=W, altura=H)
@@ -1620,6 +1629,10 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     mist, musica_nome = None, ""
     if cfg.get("musica_edicao"):
         mist, musica_nome = _musica_narracao(cfg, item, lote, narr, pecas, p, ctx, total, trabalho, avisos_render)
+    if mist is not None and est.get("original_mais_baixo") is True:
+        # 1.6.2: "Som original mais baixo" com música: o som do vídeo desce mais 4 dB (a voz e o total seguem em
+        # -14 LUFS / -1,5 dBTP: o loudnorm do fim é o mesmo)
+        graf[1] = graf[1].replace("[amb0]", f",volume={ORIGINAL_MAIS_BAIXO_DB:.1f}dB[amb0]")
     if mist is not None:
         # a voz já sai normalizada (a música é medida contra ela); depois da música, normaliza o total de novo para
         # o volume final não subir: -14 LUFS e pico real -1,5 dBTP, como sem música
@@ -1658,7 +1671,9 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     item["inicios_trechos"] = o_por_trecho if len(o_por_trecho) == len(item.get("trechos") or []) else inicios
     n_anc = len([a for a in est.get("ancoras") or [] if a.get("ativa", True)])
     linha = (f"{NOMES[est['tipo']]}: {n_anc} âncora(s), velocidade {p['vel_min']:.2f}x a {p['vel_max']:.2f}x, "
-             f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else ""))
+             f"som original {vol:.0f} dB" + (" (abafado sob a narração)" if est.get("abafar", True) else "")
+             + (f" e mais {abs(ORIGINAL_MAIS_BAIXO_DB):.0f} dB por causa da música"
+                if mist is not None and est.get("original_mais_baixo") is True else ""))
     if musica_nome:
         linha += f" · música {musica_nome}"
     item["placas_borradas"] = len(placas_usadas)
@@ -1708,6 +1723,7 @@ def para_tela(lote: str, cfg: dict) -> dict:
            "esticar": est.get("esticar", False), "estender": est.get("estender", False),
            "bipe_palavrao": est.get("bipe_palavrao", True), "encurtar_silencios": est.get("encurtar_silencios", True),
            "abaixar_fala_antiga": est.get("abaixar_fala_antiga", True), "placas": est.get("placas", True),
+           "original_mais_baixo": est.get("original_mais_baixo", False) is True,
            "candidatos_visuais": [],
            "limites": {"volume_min": VOLUME_MIN, "volume_max": VOLUME_MAX, "desloc_max": DESLOC_MAX,
                        "ajuste_max": AJUSTE_MAX, "vel_min": VEL_MIN, "vel_max": VEL_MAX},
@@ -1821,7 +1837,7 @@ def ajustar(lote: str, mudancas: dict, cfg: dict) -> dict:
         est["volume_original_db"] = round(_limitar(_num(mudancas["volume_original_db"], VOLUME_PADRAO),
                                                    VOLUME_MIN, VOLUME_MAX), 1)
     for k in ("abafar", "legenda_narracao", "esticar", "estender", "bipe_palavrao", "encurtar_silencios",
-              "abaixar_fala_antiga", "placas"):
+              "abaixar_fala_antiga", "placas", "original_mais_baixo"):
         if k in mudancas:
             est[k] = bool(mudancas[k])
     por_id = {a["id"]: a for a in est.get("ancoras") or []}

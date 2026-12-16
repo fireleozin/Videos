@@ -167,6 +167,8 @@ export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: str
             <div className="divide-y divide-linha">
               <Interruptor compacto ligado={!!est.abafar} mudar={(v) => void mexer({ abafar: v })} rotulo="Abaixar mais o som do vídeo quando a narração fala"
                 descricao={tipo === 'hibrido' ? 'Quando você fala na câmera, o som volta ao volume cheio.' : undefined} />
+              <Interruptor compacto ligado={est.original_mais_baixo === true} mudar={(v) => void mexer({ original_mais_baixo: v })} rotulo="Som original mais baixo quando tem música"
+                descricao="Só vale com música de fundo: o barulho do vídeo desce um pouco mais para a música e a narração aparecerem. Para ouvir antes, use “Atualizar prévia” lá em cima." />
               <Interruptor compacto ligado={!!est.legenda_narracao} mudar={(v) => void mexer({ legenda_narracao: v })} rotulo="Legenda da narração (só letra branca, sem tarja)"
                 descricao="Letra grande, em caixa alta, do jeito que foi falado; cada palavra aparece quando é dita." />
               <Interruptor compacto ligado={est.bipe_palavrao !== false} mudar={(v) => void mexer({ bipe_palavrao: v })} rotulo="Bipe no palavrão"

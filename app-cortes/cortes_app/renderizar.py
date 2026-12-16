@@ -2864,6 +2864,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
     if emojis_leg:
         n_ent = _emojis_da_legenda(emojis_leg, entradas, filtros, n_ent, fps, ow / W)
+    try:     # 1.6.2 (R4): barra de progresso opcional (desligada por padrão), por cima de tudo menos da tela final
+        from . import barra_progresso
+        barra_progresso.aplicar(filtros, ap, total, ow, oh, fps, "[vleg]", vertical=formato == "vertical" and not previa)
+    except Exception as e:  # noqa: BLE001  (extra: sem ela, o corte sai como sempre)
+        _aviso(f"Barra de progresso ignorada: {e}")
     # com o DeepFilterNet instalado, a limpeza da voz é feita depois (bem melhor); senão, o filtro do FFmpeg
     usar_dfn = cfg.get("limpar_audio", True) and not previa and midia.deep_filter() is not None
     limpeza = ("highpass=f=70," if usar_dfn else "highpass=f=70,afftdn=nr=14:nf=-30,") \

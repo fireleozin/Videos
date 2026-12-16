@@ -351,7 +351,12 @@ def envelope_ducking(falas: list, total: float, caminho: str, duck_db: float = -
 # O "-stream_loop -1" recomeçava a música seco: um estalo (+31 dB de agudo) a cada volta. Agora cada volta entra por
 # cima do fim da anterior com uma transição de XFADE_LOOP s (as duas em curva de potência constante): sem estalo nem
 # buraco. O período do laço passa a ser duração - transição (ritmo.batidas_no_video usa o mesmo cálculo).
-XFADE_LOOP = 1.5
+# 1.6.2: a transição caiu de 1,5 s para 0,4 s (crítico visual: em música tonal, duas cópias tocando juntas muito tempo
+# se cancelam em parte) e, quando a faixa tem batida clara, a volta seguinte entra NA BATIDA: a 1ª batida da nova
+# volta cai em cima de uma batida da anterior (o período vira um número inteiro de batidas). Sem batida (música sem
+# bateria, análise falhou): a transição curta fixa de sempre, sem erro.
+XFADE_LOOP = 0.4
+CONFIANCA_BATIDA = 0.15        # a mesma do ritmo.grade_do_render: abaixo disso a música "não tem batida clara"
 
 
 def xfade_loop(dur: float) -> float:
@@ -359,16 +364,48 @@ def xfade_loop(dur: float) -> float:
     return round(max(min(XFADE_LOOP, float(dur) / 4), 0.02), 3)
 
 
-def periodo_loop(dur: float) -> float:
+def batidas_para_laco(info: dict | None) -> list | None:
+    """Batidas da faixa (ritmo.analisar) que servem para alinhar o laço; None = sem batida clara."""
+    try:
+        if not info or not info.get("bpm") or float(info.get("confianca") or 0) < CONFIANCA_BATIDA:
+            return None
+        b = [float(x) for x in info.get("batidas") or []]
+        return b if len(b) >= 8 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def ponto_loop_batida(dur: float, batidas: list | None) -> float | None:
+    """Período do laço alinhado à batida (b_j - b_0, o maior que ainda deixa a transição dentro da música), ou None."""
+    if not batidas:
+        return None
+    try:
+        dur = float(dur)
+        b = sorted(float(x) for x in batidas if 0.0 <= float(x) <= dur)
+    except (TypeError, ValueError):
+        return None
+    if len(b) < 8 or dur <= 1.0:
+        return None
+    lim = dur - xfade_loop(dur)
+    cands = [x - b[0] for x in b if x - b[0] <= lim + 1e-6]
+    per = max(cands) if cands else 0.0
+    # alinhar nunca pode jogar fora muito da música (introdução longa, batidas só no começo)
+    if per < max(0.6 * dur, 2.0) or per > lim + 1e-6:
+        return None
+    return round(per, 4)
+
+
+def periodo_loop(dur: float, batidas: list | None = None) -> float:
     """De quanto em quanto tempo a música recomeça no vídeo (a volta seguinte começa durante a transição)."""
-    return float(dur) - xfade_loop(dur)
+    per = ponto_loop_batida(dur, batidas)
+    return per if per is not None else float(dur) - xfade_loop(dur)
 
 
-def voltas_musica(dur: float, total: float) -> int:
+def voltas_musica(dur: float, total: float, batidas: list | None = None) -> int:
     """Quantas cópias da música cobrem `total` s com as transições (1 = não precisa repetir)."""
     if dur <= 0.2 or dur >= total + 0.05:
         return 1
-    return min(int(math.ceil((total - dur) / periodo_loop(dur))) + 1, 80)
+    return min(int(math.ceil((total - dur) / periodo_loop(dur, batidas))) + 1, 80)
 
 
 class Mistura:
@@ -381,6 +418,7 @@ class Mistura:
         self.musica = None     # (arquivo, ganho_db, envelope_wav)
         self.extras = []       # som de meme: [(arquivo, tempo, duração, ganho_db)]
         self.bipes = []        # dado pessoal na fala: [(ini, fim)] com bipe de 1 kHz
+        self.batidas = None    # 1.6.2: batidas da música (laço na batida); None = transição curta fixa
 
     def vazia(self) -> bool:
         return not self.sfx and not self.musica and not self.extras and not self.bipes
@@ -408,7 +446,7 @@ class Mistura:
 
     def _voltas(self) -> int:
         d = self._dur_musica()
-        return voltas_musica(d, self.total) if d > 0 else 1
+        return voltas_musica(d, self.total, self.batidas) if d > 0 else 1
 
     def _nomes_sfx(self) -> list:
         return [n for n in dict.fromkeys(n for _, n in self.sfx) if sfx.caminho(ARQUIVO_SFX.get(n, n))]
@@ -449,9 +487,12 @@ class Mistura:
             if n == 1:
                 linhas.append(f"[{k}:a]{fmt}[musb]")
             else:                       # cada volta entra por cima do fim da anterior (sem estalo na emenda)
-                xf = xfade_loop(self._dur_musica())
+                dm = self._dur_musica()
+                xf = xfade_loop(dm)
+                corte = periodo_loop(dm, self.batidas) + xf      # sem batida: a música inteira (= dm)
                 for j in range(n):
-                    linhas.append(f"[{k + j}:a]{fmt},asetpts=PTS-STARTPTS[mv{j}]")
+                    apara = f",atrim=0:{corte:.4f},asetpts=PTS-STARTPTS" if j < n - 1 and corte < dm - 0.01 else ""
+                    linhas.append(f"[{k + j}:a]{fmt},asetpts=PTS-STARTPTS{apara}[mv{j}]")
                 atual = "[mv0]"
                 for j in range(1, n):
                     linhas.append(f"{atual}[mv{j}]acrossfade=d={xf:.3f}:c1=qsin:c2=qsin[mx{j}]")
@@ -495,6 +536,14 @@ def preparar_musica(mist: Mistura, cfg: dict, semente: str, falas: list, pasta: 
     ganho = float(min(max(ganho, -40.0), 12.0))
     env = envelope_ducking(falas, mist.total, str(pasta / "musica_envelope.wav"), duck_db=-duck)
     mist.musica = (arq, ganho, env)
+    mist.batidas = None
+    try:            # 1.6.2: laço na batida (só quando a música precisa repetir; análise em cache no D:)
+        d = mist._dur_musica()
+        if 0 < d < mist.total:
+            from . import ritmo
+            mist.batidas = batidas_para_laco(ritmo.analisar(arq))
+    except Exception:  # noqa: BLE001  (sem batida: transição curta fixa)
+        mist.batidas = None
     return True
 
 

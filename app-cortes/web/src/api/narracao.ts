@@ -80,6 +80,8 @@ export interface EstadoNarracao {
   encurtar_silencios?: boolean
   abaixar_fala_antiga?: boolean
   placas?: boolean
+  /** 1.6.2: com música de fundo, o som original desce mais ~4 dB (desligado por padrão) */
+  original_mais_baixo?: boolean
   candidatos_visuais?: CandidatoVisual[]
   limites?: { volume_min: number; volume_max: number; desloc_max: number; ajuste_max: number; vel_min: number; vel_max: number }
   ancoras: AncoraNarracao[]
@@ -92,6 +94,7 @@ export interface MudancaNarracao {
   tipo?: TipoVideo
   desloc?: number
   volume_original_db?: number
+  original_mais_baixo?: boolean
   abafar?: boolean
   legenda_narracao?: boolean
   esticar?: boolean
