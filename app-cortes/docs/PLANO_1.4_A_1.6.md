@@ -181,6 +181,13 @@ Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo
   "Primeiros passos", sugerir PC leve, fila após reinício do Windows, selo "HDR convertido" (1.6.2); aprovar pelo
   celular (1.8); editor de capa e miniatura (depois da 1.7). Pendentes de explicação: abrir no DaVinci (R1) e os 4 de
   música (aviso em Short > 60 s, música livre no YouTube, tempo do "Os dois", som original mais baixo).
+- 16/12: aprovados também "Tempo do Os dois" e "Som original mais baixo" na narração com música, como OPÇÕES (1.6.2).
+  Barra de progresso: exemplo enviado; a dona decide depois de ver (opção desligada por padrão).
+- F1 (pedido de 16/12, aguarda OK): "Editar no FilmCraft" (storytold/filmcraft, público, MIT ou Apache-2.0, Rust,
+  alpha). O app baixa a versão portátil do Windows (zip) para a pasta do app, abre o corte/edição já montado
+  (FCPXML/OTIO com vídeos, cortes e legenda .srt) e traz o vídeo exportado de volta para Prontos. Não dá para embutir
+  dentro da tela do app (é programa à parte; a versão web em WebAssembly é opção a avaliar). Riscos: alpha (~56% pronto
+  para trabalho real, segundo o próprio README), Windows menos testado, só exporta H.264 por software.
 - Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
   ElevenLabs num repositório separado.
 
