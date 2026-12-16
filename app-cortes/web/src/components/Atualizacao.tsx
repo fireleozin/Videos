@@ -8,9 +8,10 @@ import { useApp } from '../lib/contexto'
 import { useFora } from '../lib/hooks'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
-import { Botao, useConfirmar } from './ui'
+import { Botao, Modal, useConfirmar } from './ui'
 
 const CHAVE_DISPENSADA = 'atualizacao-dispensada'
+const hoje = () => new Date().toISOString().slice(0, 10)
 
 /** "Atualizar agora": confirma, manda instalar e avisa. Usado no chip do cabeçalho e em Configurações. */
 export function useInstalarAtualizacao() {
@@ -69,15 +70,20 @@ export function ChipAtualizacao() {
   const ref = useFora<HTMLDivElement>(aberto, () => setAberto(false))
   const { instalar, instalando, ocupado } = useInstalarAtualizacao()
 
+  const [destaque, setDestaque] = useState(false)
   useEffect(() => {
     let vivo = true
-    api.atualizacao().then((a) => {
+    let primeira = true
+    // 1.6.2.2: confere logo ao abrir, a cada 2 min e quando a janela volta a ficar ativa (o servidor guarda 2 min)
+    const conferir = () => api.atualizacao().then((a) => {
       if (!vivo) return
       let dispensada = ''
       try { dispensada = localStorage.getItem(CHAVE_DISPENSADA) ?? '' } catch { /* sem armazenamento */ }
-      if (a.ha_nova && a.disponivel && a.disponivel !== dispensada) setInfo(a)
+      const nova = a.ha_nova && a.disponivel ? a : null
+      setInfo(nova)
+      if (nova && dispensada !== `${nova.disponivel}|${hoje()}`) setDestaque(true)   // aviso no meio da tela
       const u = a.ultima
-      if (u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
+      if (primeira && u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
         const chave = `aviso-atualizacao-${u.quando}`
         let visto = false
         try { visto = !!localStorage.getItem(chave); localStorage.setItem(chave, '1') } catch { /* sem armazenamento */ }
@@ -86,20 +92,42 @@ export function ChipAtualizacao() {
           else toast.erro(`A atualização não deu certo: ${u.erro}`)
         }
       }
+      primeira = false
     }).catch(() => {})
-    return () => { vivo = false }
+    conferir()
+    const t = setInterval(conferir, 120000)
+    const aoVoltar = () => { if (document.visibilityState === 'visible') conferir() }
+    window.addEventListener('focus', aoVoltar)
+    document.addEventListener('visibilitychange', aoVoltar)
+    return () => { vivo = false; clearInterval(t); window.removeEventListener('focus', aoVoltar); document.removeEventListener('visibilitychange', aoVoltar) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!info?.disponivel) return null
   const versao = info.disponivel
 
+  /** "Depois": o aviso do meio da tela some até amanhã; o selo do topo continua (a versão nova não fica escondida). */
   function lembrarDepois() {
-    try { localStorage.setItem(CHAVE_DISPENSADA, versao) } catch { /* sem armazenamento */ }
+    try { localStorage.setItem(CHAVE_DISPENSADA, `${versao}|${hoje()}`) } catch { /* sem armazenamento */ }
     setAberto(false)
-    setInfo(null)
+    setDestaque(false)
   }
 
   return (
+    <>
+    <Modal aberto={destaque && !aberto} fechar={lembrarDepois} titulo={`Saiu a versão ${versao} do Estúdio`} largura="max-w-lg">
+      <p className="text-[13px] leading-5 text-texto2">Você está na <span className="num">{info.atual}</span>. Atualizar leva poucos minutos; seus lotes, vídeos e ajustes continuam iguais.</p>
+      {!!info.novidades?.length && (
+        <ul className="mt-3 list-disc space-y-1 pl-5 text-[13px] leading-5 text-texto2">
+          {info.novidades.slice(0, 6).map((n) => <li key={n}>{n}</li>)}
+        </ul>
+      )}
+      {ocupado && <p className="mt-3 text-[12px] leading-[18px] text-texto2">Tem coisa sendo processada agora: o app pergunta se atualiza quando terminar (nada é interrompido).</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <Botao variante="fantasma" onClick={lembrarDepois}>Depois</Botao>
+        <Botao variante="primario" icone={Download} carregando={instalando}
+          onClick={async () => { if (await instalar(versao)) setDestaque(false) }}>Atualizar agora</Botao>
+      </div>
+    </Modal>
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setAberto(!aberto)} aria-expanded={aberto} aria-haspopup="dialog"
         title="Saiu uma versão nova do Estúdio (ainda não instalada). Clique para ver o que mudou."
@@ -140,5 +168,6 @@ export function ChipAtualizacao() {
         </div>
       )}
     </div>
+    </>
   )
 }

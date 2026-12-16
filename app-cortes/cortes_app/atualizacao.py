@@ -101,9 +101,9 @@ def _num(v: str) -> tuple:
 
 
 def verificar(forcar: bool = False) -> dict:
-    """Compara a versão instalada com a do GitHub (guarda a resposta por 30 min)."""
+    """Compara a versão instalada com a do GitHub (guarda a resposta por 2 min)."""
     atual = instalada()
-    if forcar or not _cache["dados"] or time.time() - _cache["quando"] > 1800:
+    if forcar or not _cache["dados"] or time.time() - _cache["quando"] > 120:          # 1.6.2.2: confere a cada 2 min (antes 30)
         tem_chave = bool(chave())
         try:
             # com chave: API do GitHub (funciona com o repositório privado); sem chave: endereço público
