@@ -137,7 +137,7 @@ def comando_instalar() -> list:
     uv = _uv()
     alvo = ["install", "--target", str(pasta()), "--no-deps", "--require-hashes", "-r", str(_arq_requisito())]
     if uv:
-        return uv + ["--python", sys.executable] + alvo
+        return uv + ["install", "--python", sys.executable] + alvo[1:]     # o --python vai DEPOIS do "install"
     return [sys.executable, "-m", "pip"] + alvo + ["--no-cache-dir", "--disable-pip-version-check"]
 
 
@@ -166,12 +166,14 @@ def instalar(_ja_marcado: bool = False) -> dict:
         env = dict(os.environ)
         env.setdefault("UV_CACHE_DIR", str(config.BASE.parent / "cache" / "uv"))
         env.setdefault("PIP_CACHE_DIR", str(config.BASE.parent / "cache" / "pip"))
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, creationflags=SEM_JANELA, env=env)
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=1800,
+                           creationflags=SEM_JANELA, env=env)
         _inst["log"] = ((r.stdout or "") + (r.stderr or ""))[-3000:]
         if r.returncode != 0 or not (tmp / "onnxruntime").is_dir():
             print(f"[placa de vídeo] instalação falhou: {_inst['log'][-800:]}", flush=True)
             shutil.rmtree(tmp, ignore_errors=True)
-            raise ValueError("Não deu para baixar o componente da placa de vídeo. Confira a internet e tente de novo.")
+            raise ValueError("Não deu para instalar o componente da placa de vídeo. Tente de novo; se continuar, "
+                             "mande o \"Copiar diagnóstico\" para quem cuida do app.")
         shutil.rmtree(pasta(), ignore_errors=True)
         os.replace(tmp, pasta())
         print(f"[placa de vídeo] componente instalado ({instalado()})", flush=True)
@@ -550,7 +552,7 @@ def testar_em_segundo_plano() -> None:
             if p.returncode != 0:
                 txt = (saida or b"").decode("utf-8", "replace")[-1500:]
                 print(f"[placa de vídeo] o teste falhou: {txt}", flush=True)
-                _teste["erro"] = "O teste não terminou. Tente de novo; se repetir, use “Copiar relatório”."
+                _teste["erro"] = "O teste não terminou. Tente de novo; se repetir, mande o “Copiar diagnóstico” para quem cuida do app."
         except subprocess.TimeoutExpired:
             try:
                 _teste["proc"].kill()

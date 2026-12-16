@@ -229,8 +229,9 @@ def main() -> None:
         for extra in (([], ["--atalhos"]) if os.name == "nt" else ()):
             try:
                 r = subprocess.run([str(pyv), "-m", "cortes_app.instalador", str(raiz), *extra], cwd=str(app),
-                                   capture_output=True, text=True, creationflags=SEM_JANELA, timeout=1800)
-                log((r.stdout + r.stderr)[-1500:])
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                   creationflags=SEM_JANELA, timeout=1800)
+                log(((r.stdout or "") + (r.stderr or ""))[-1500:])
             except Exception as e:
                 log(f"instalador {extra}: {e}")
 
