@@ -1,10 +1,10 @@
 {
-  "versao": "1.6.2.1",
-  "commit": "be613f0f10a5cf38087a51e745cbb3b204fe7925",
+  "versao": "1.6.2.2",
+  "commit": "5007db647eb0831472f585b721a2c8af37a36821",
   "data": "2026-12-16",
   "novidades": [
-    "Corrigido: \"Instalar o componente da placa de vídeo\" dava erro",
-    "Corrigido: \"Testar minha placa de vídeo\" não terminava (o FFmpeg novo recusava o vídeo de teste)",
-    "Botões com borda em todo o app, para parecerem botão de fato"
+    "Versão nova aparece em destaque no meio da tela (\"Atualizar agora\" ou \"Depois\"; o lembrete volta no dia seguinte)",
+    "O app confere se há versão nova a cada 2 minutos e quando você volta para a janela",
+    "Já inclui as correções da 1.6.2.1 (componente e teste da placa de vídeo, borda nos botões)"
   ]
 }
