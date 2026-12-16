@@ -157,7 +157,7 @@ V2 componente da Microsoft (aviso na tela Hoje), H1d HDR em todos os caminhos, p
 Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo" e relatório para copiar).
 
 ## 1.6.2 — PUBLICADA em 16/12 (críticos: vídeos 92, interface 93, funções 93; 935 rápidos + 203 de mídia)
-Pendências menores para a 1.6.3: barra de progresso x barra do TikTok/Reels (aviso/prévia); capa de GoPro na estrada
+Pedido da dona (16/12) para a 1.6.3: aviso de versão nova em DESTAQUE, no meio da tela (cartão/janela central ao abrir o app, com "Atualizar agora" e "Depois", e o lembrete volta no dia seguinte); hoje fica só o selo pequeno no canto do topo, que ela quase não viu. Pendências menores para a 1.6.3: barra de progresso x barra do TikTok/Reels (aviso/prévia); capa de GoPro na estrada
 quase sempre cai no quadro do vídeo pronto (com legenda); artigo solto no fim do bloco da legenda; título do lote e
 barra de baixo cortados em 1093 px; frase aberta perdida se sair da página do lote; parar_vigia sem esperar o disparo;
 exceção da Regra 0 para o atalho "abrir com o Windows" aguarda resposta da dona (opção desligada por padrão).
