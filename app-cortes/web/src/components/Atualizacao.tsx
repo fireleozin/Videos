@@ -81,7 +81,8 @@ export function ChipAtualizacao() {
       try { dispensada = localStorage.getItem(CHAVE_DISPENSADA) ?? '' } catch { /* sem armazenamento */ }
       const nova = a.ha_nova && a.disponivel ? a : null
       setInfo(nova)
-      if (nova && dispensada !== `${nova.disponivel}|${hoje()}`) setDestaque(true)   // aviso no meio da tela
+      // aviso no meio da tela; se outra janela estiver aberta (ex.: Novidades), espera a próxima conferência
+      if (nova && dispensada !== `${nova.disponivel}|${hoje()}` && !document.querySelector('[role="dialog"]')) setDestaque(true)
       const u = a.ultima
       if (primeira && u && Date.now() / 1000 - u.quando < 3600) {      // acabou de atualizar: avisa uma vez
         const chave = `aviso-atualizacao-${u.quando}`
