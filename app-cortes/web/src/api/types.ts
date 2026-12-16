@@ -74,6 +74,9 @@ export interface Config {
   copia_leve?: boolean
   /** 1.6.1: hora em que a fila da noite começa ("01:00") */
   fila_noite_hora?: string
+  /** 1.6.2: placa de vídeo no detector de placas (DirectML) e a sugestão do PC leve (uma vez só) */
+  usar_placa_video?: boolean
+  pc_leve_sugerido?: '' | 'ligar' | 'agora_nao'
   cortes_por_lote: number
   cortes_longos: number
   duracao_longa_min: number
@@ -388,7 +391,7 @@ export interface NovoLote {
   /** Canal do lote: só as regras e referências dele são usadas. */
   canal?: string
   /** 1.6.1: "noite" = entra na fila da noite em vez de começar agora. */
-  quando?: 'agora' | 'noite'
+  quando?: 'agora' | 'noite' | 'noite_gerar'
 }
 
 export interface Upload {
@@ -655,6 +658,8 @@ export interface QualidadePronto {
 }
 
 export interface Pronto {
+  /** 1.6.2: aprovado sozinho pela fila "Analisar e gerar à noite" (selo "confira antes de postar") */
+  aprovado_pelo_app?: boolean
   item_id: string
   arquivo: string
   url: string
@@ -755,6 +760,8 @@ export interface Transcricao {
 
 // ------------------------------------------------------------------ Biblioteca
 export interface CorteBiblioteca {
+  /** 1.6.2: aprovado sozinho pela fila "Analisar e gerar à noite" */
+  aprovado_pelo_app?: boolean
   lote: string
   item_id: string
   titulo: string

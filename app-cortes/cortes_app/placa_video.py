@@ -1,0 +1,584 @@
+"""1.6.2 (G1) Placa de vídeo para o detector de placas (DirectML) e o "Testar minha placa de vídeo".
+
+- DirectML (onnxruntime-directml, MIT, grátis) roda o modelo ONNX do detector de placas na placa de vídeo do Windows:
+  AMD, NVIDIA ou Intel (qualquer placa com DirectX 12). Só no Windows.
+- Não entra no requirements.txt: é instalado SOB PEDIDO (com confirmação na tela) numa pasta à parte dentro do app
+  (dados/componentes/onnxruntime_directml, no D:), com `--no-deps` (as dependências já estão no venv por causa do
+  onnxruntime comum). Assim o atualizador (que roda o requirements.txt) nunca mistura os dois pacotes.
+- Só é usado com "Usar a placa de vídeo" ligado (config "usar_placa_video", desligado por padrão). Antes do primeiro
+  `import onnxruntime`, a pasta entra na frente do sys.path (`preparar_import`).
+- Qualquer falha da placa (não abre, erro no meio, driver velho) volta sozinha para o processador, sem aviso na tela;
+  fica só no log (`registrar_falha`) e no relatório.
+- O teste roda num processo à parte (`python -m cortes_app.placa_video testar <saida.json>`), com um vídeo sintético
+  gerado na hora pelo FFmpeg (nunca mídia de verdade): compara processador × placa no detector e na exportação
+  (h264_amf / h264_nvenc / h264_qsv), confere se o resultado é igual e mede a velocidade do PC (para sugerir o modo
+  PC leve pelo que foi MEDIDO, não só pela ficha do PC).
+
+Próximo passo (fora desta versão): Whisper com Vulkan (whisper.cpp) na placa; ver docs/PLANO_1.4_A_1.6.md.
+"""
+from __future__ import annotations
+
+import json
+import os
+import platform
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from . import config
+
+PACOTE = "onnxruntime-directml>=1.17,<1.24"
+SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+TOL_NOTA = 0.05          # diferença máxima de nota entre processador e placa na mesma placa achada
+TOL_IOU = 0.7            # a caixa da placa tem de cair no mesmo lugar
+SSIM_MIN = 0.93          # exportação pela placa: qualidade parecida com a do processador
+FPS_LENTO = 20.0         # exportação 1080p pelo processador abaixo disso: PC mais simples (sugere o PC leve)
+DRIVER_VELHO_DIAS = 2 * 365
+
+
+def pasta() -> Path:
+    return config.DADOS / "componentes" / "onnxruntime_directml"
+
+
+def _arq_teste() -> Path:
+    return config.DADOS / "placa_video.json"
+
+
+def instalado() -> str | None:
+    """Versão do onnxruntime-directml instalado na pasta do app, ou None."""
+    p = pasta()
+    if not (p / "onnxruntime").is_dir():
+        return None
+    for d in p.glob("onnxruntime_directml-*.dist-info"):
+        m = re.match(r"onnxruntime_directml-([\w.]+)\.dist-info", d.name)
+        if m:
+            return m.group(1)
+    return "?"
+
+
+def ligado(cfg: dict | None = None) -> bool:
+    """Usar a placa no detector: Windows, componente instalado e a opção ligada (desligada por padrão)."""
+    if os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
+        return False
+    try:
+        cfg = cfg if cfg is not None else config.carregar()
+    except Exception:  # noqa: BLE001
+        return False
+    return bool(cfg.get("usar_placa_video")) and instalado() is not None
+
+
+def preparar_import() -> bool:
+    """Põe o DirectML na frente do sys.path ANTES do primeiro import do onnxruntime. True se o DirectML vai ser usado."""
+    if not ligado():
+        return False
+    if "onnxruntime" in sys.modules:
+        mod = sys.modules["onnxruntime"]
+        return str(pasta()) in str(getattr(mod, "__file__", "") or "")
+    p = str(pasta())
+    if p not in sys.path:
+        sys.path.insert(0, p)
+    return True
+
+
+def desfazer_import() -> None:
+    """O DirectML não abriu (DLL faltando): tira da frente e esquece o módulo, para o onnxruntime comum abrir."""
+    p = str(pasta())
+    while p in sys.path:
+        sys.path.remove(p)
+    for nome in [n for n in sys.modules if n == "onnxruntime" or n.startswith("onnxruntime.")]:
+        sys.modules.pop(nome, None)
+
+
+# ---------------------------------------------------------------- falhas (volta ao processador em silêncio)
+_falhas: list = []
+
+
+def registrar_falha(onde: str, erro: Exception | str) -> None:
+    msg = f"[placa de vídeo] {onde}: {type(erro).__name__ if isinstance(erro, Exception) else ''} {erro}".strip()
+    print(msg + " (seguindo no processador)", flush=True)
+    _falhas.append({"quando": time.time(), "onde": onde, "erro": str(erro)[:300]})
+    del _falhas[:-20]
+
+
+def falhas() -> list:
+    return list(_falhas)
+
+
+# ---------------------------------------------------------------- instalar (sob pedido)
+_inst = {"rodando": False, "erro": None, "log": ""}
+
+
+def _uv() -> list | None:
+    raiz = config.BASE.parent
+    for c in (raiz / "ferramentas" / "uv" / "uv.exe", raiz / "ferramentas" / "uv" / "uv"):
+        if c.exists():
+            return [str(c), "pip"]
+    w = shutil.which("uv")
+    return [w, "pip"] if w else None
+
+
+def comando_instalar() -> list:
+    """uv pip install --target <pasta do app> --no-deps onnxruntime-directml (cache do uv no D:, ver inicio.py)."""
+    uv = _uv()
+    alvo = ["install", "--target", str(pasta()), "--no-deps", "--upgrade", PACOTE]
+    if uv:
+        return uv + ["--python", sys.executable] + alvo
+    return [sys.executable, "-m", "pip"] + alvo + ["--no-cache-dir", "--disable-pip-version-check"]
+
+
+def instalar() -> dict:
+    """Bloqueia até terminar. Só no Windows."""
+    if os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
+        raise ValueError("A placa de vídeo pelo DirectML só funciona no Windows.")
+    if _inst["rodando"]:
+        raise ValueError("O componente já está sendo instalado.")
+    _inst.update(rodando=True, erro=None, log="")
+    try:
+        pasta().parent.mkdir(parents=True, exist_ok=True)
+        tmp = pasta().with_name(pasta().name + ".novo")
+        shutil.rmtree(tmp, ignore_errors=True)
+        cmd = comando_instalar()
+        cmd[cmd.index(str(pasta()))] = str(tmp)
+        env = dict(os.environ)
+        env.setdefault("UV_CACHE_DIR", str(config.BASE.parent / "cache" / "uv"))
+        env.setdefault("PIP_CACHE_DIR", str(config.BASE.parent / "cache" / "pip"))
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, creationflags=SEM_JANELA, env=env)
+        _inst["log"] = ((r.stdout or "") + (r.stderr or ""))[-3000:]
+        if r.returncode != 0 or not (tmp / "onnxruntime").is_dir():
+            shutil.rmtree(tmp, ignore_errors=True)
+            raise ValueError("Não deu para baixar o componente da placa de vídeo. Confira a internet e tente de novo.")
+        shutil.rmtree(pasta(), ignore_errors=True)
+        os.replace(tmp, pasta())
+        print(f"[placa de vídeo] componente instalado ({instalado()})", flush=True)
+        return estado()
+    except subprocess.TimeoutExpired as e:
+        _inst["erro"] = "A instalação demorou demais. Tente de novo mais tarde."
+        raise ValueError(_inst["erro"]) from e
+    except Exception as e:  # noqa: BLE001
+        _inst["erro"] = str(e) if isinstance(e, ValueError) else f"Não deu para instalar ({type(e).__name__})."
+        raise ValueError(_inst["erro"]) from e
+    finally:
+        _inst["rodando"] = False
+
+
+def instalar_em_segundo_plano() -> None:
+    if _inst["rodando"]:
+        raise ValueError("O componente já está sendo instalado.")
+
+    def rodar():
+        try:
+            instalar()
+        except Exception:  # noqa: BLE001  (o erro fica em _inst para a tela)
+            pass
+    threading.Thread(target=rodar, daemon=True, name="instalar-directml").start()
+    time.sleep(0.05)            # a tela já vê "instalando" na próxima leitura
+
+
+def remover() -> None:
+    shutil.rmtree(pasta(), ignore_errors=True)
+
+
+# ---------------------------------------------------------------- informações do PC (sem dados pessoais)
+def _ps(cmd: str, timeout: float = 10) -> str:
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                           timeout=timeout, creationflags=SEM_JANELA)
+        return (r.stdout or "").strip()
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def placas_do_pc() -> list:
+    """[{nome, driver, data_driver(AAAA-MM-DD), fabricante}] no Windows; [] fora."""
+    if os.name != "nt":
+        return []
+    txt = _ps("Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,"
+              "@{n='Data';e={if($_.DriverDate){$_.DriverDate.ToString('yyyy-MM-dd')}}} | ConvertTo-Json -Compress")
+    try:
+        d = json.loads(txt) if txt else []
+    except ValueError:
+        return []
+    d = d if isinstance(d, list) else [d]
+    out = []
+    for x in d:
+        nome = str(x.get("Name") or "").strip()
+        if not nome or "basic display" in nome.lower() or "remote" in nome.lower():
+            continue
+        out.append({"nome": nome, "driver": str(x.get("DriverVersion") or ""), "data_driver": str(x.get("Data") or ""),
+                    "fabricante": fabricante(nome)})
+    return out
+
+
+def fabricante(nome: str) -> str:
+    n = nome.lower()
+    if "nvidia" in n or "geforce" in n or "rtx" in n or "gtx" in n:
+        return "NVIDIA"
+    if "amd" in n or "radeon" in n:
+        return "AMD"
+    if "intel" in n:
+        return "Intel"
+    return ""
+
+
+def driver_velho(data: str, agora: float | None = None) -> bool:
+    try:
+        t = time.mktime(time.strptime(data[:10], "%Y-%m-%d"))
+    except (ValueError, TypeError):
+        return False
+    return ((agora or time.time()) - t) / 86400 > DRIVER_VELHO_DIAS
+
+
+def hardware() -> dict:
+    """Núcleos físicos, lógicos e memória (GB). psutil; sem nada pessoal."""
+    out = {"nucleos": os.cpu_count() or 0, "nucleos_fisicos": 0, "ram_gb": 0.0,
+           "processador": platform.processor() or platform.machine()}
+    try:
+        import psutil
+        out["nucleos_fisicos"] = int(psutil.cpu_count(logical=False) or 0)
+        out["ram_gb"] = round(psutil.virtual_memory().total / 1024 ** 3, 1)
+    except Exception:  # noqa: BLE001
+        pass
+    if os.name == "nt":
+        nome = _ps("(Get-CimInstance Win32_Processor | Select-Object -First 1).Name", 6)
+        if nome:
+            out["processador"] = nome
+    return out
+
+
+def pc_modesto(hw: dict) -> bool:
+    """Pela ficha: até 4 núcleos físicos ou até 8 GB de memória."""
+    f = int(hw.get("nucleos_fisicos") or hw.get("nucleos") or 0)
+    ram = float(hw.get("ram_gb") or 0)
+    return (0 < f <= 4) or (0 < ram <= 8.5)
+
+
+# ---------------------------------------------------------------- o teste (processo à parte)
+def _ffmpeg() -> str:
+    from . import midia
+    return midia.FFMPEG
+
+
+def gerar_clipe(saida: Path, segundos: float = 8.0, largura: int = 1920, altura: int = 1080) -> Path:
+    """Vídeo sintético (lavfi): cena em movimento com 3 "placas" (retângulos claros com letras) andando. Nunca mídia
+    real, nunca vai para o git."""
+    placas = []
+    for i, (x, y) in enumerate(((200, 700), (900, 820), (1400, 600))):
+        dx = 60 + 30 * i
+        placas.append(f"drawbox=x='{x}+t*{dx}':y={y}:w=210:h=64:color=0xF0F0F0@1:t=fill")
+        placas.append(f"drawbox=x='{x}+t*{dx}':y={y}:w=210:h=64:color=0x202020@1:t=3")
+    filtro = ",".join(placas)
+    cmd = [_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-f", "lavfi",
+           "-i", f"testsrc2=s={largura}x{altura}:r=30:d={segundos}", "-vf", filtro + ",format=yuv420p",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", str(saida)]
+    subprocess.run(cmd, check=True, capture_output=True, timeout=180, creationflags=SEM_JANELA)
+    return saida
+
+
+def _quadros(clipe: Path, n: int = 24) -> list:
+    import cv2
+    cap = cv2.VideoCapture(str(clipe))
+    tot = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0) or 240
+    passo = max(1, tot // n)
+    out, i = [], 0
+    while len(out) < n:
+        ok, img = cap.read()
+        if not ok:
+            break
+        if i % passo == 0:
+            out.append(img)
+        i += 1
+    cap.release()
+    return out
+
+
+def comparar_deteccoes(a: list, b: list) -> dict:
+    """Detecções por quadro (processador × placa). Igual = mesma quantidade de placas e cada uma no mesmo lugar
+    (IoU ≥ 0,7) com nota parecida (≤ 0,05)."""
+    from .placas_ia import _iou
+    dif_max, diferentes = 0.0, 0
+    for da, db in zip(a, b):
+        if len(da) != len(db):
+            diferentes += 1
+            continue
+        usadas = set()
+        for ca in da:
+            melhor = max(((j, _iou(ca, cb)) for j, cb in enumerate(db) if j not in usadas), key=lambda x: x[1],
+                         default=(None, 0.0))
+            if melhor[0] is None or melhor[1] < TOL_IOU:
+                diferentes += 1
+                break
+            usadas.add(melhor[0])
+            dif_max = max(dif_max, abs(ca[4] - db[melhor[0]][4]))
+            if abs(ca[4] - db[melhor[0]][4]) > TOL_NOTA:
+                diferentes += 1
+                break
+    return {"igual": diferentes == 0 and len(a) == len(b), "quadros_diferentes": diferentes,
+            "dif_nota_max": round(dif_max, 4), "placas_cpu": sum(len(x) for x in a),
+            "placas_gpu": sum(len(x) for x in b)}
+
+
+def _testar_detector(quadros: list, com_gpu: bool) -> dict:
+    from . import placas_ia
+    v = placas_ia.instalado()
+    if v is None:
+        return {"pulado": "sem_detector"}
+    arq = str(placas_ia._arq(v))
+    import onnxruntime as ort
+    out = {"variante": v, "onnxruntime": getattr(ort, "__version__", "?"),
+           "provedores": list(ort.get_available_providers()), "n_quadros": len(quadros)}
+
+    def medir(sess):
+        placas_ia.detectar_quadro(quadros[0], sess)                # aquece
+        t0 = time.perf_counter()
+        dets = [placas_ia.detectar_quadro(q, sess) for q in quadros]
+        return dets, (time.perf_counter() - t0) / max(len(quadros), 1) * 1000
+    cpu = placas_ia._sessao(arq, novo=True, gpu=False)
+    d_cpu, ms_cpu = medir(cpu)
+    out["cpu_ms"] = round(ms_cpu, 1)
+    if not com_gpu or "DmlExecutionProvider" not in out["provedores"]:
+        out["gpu"] = "indisponivel"
+        return out
+    try:
+        gpu = placas_ia._sessao(arq, novo=True, gpu=True)
+        if "DmlExecutionProvider" not in gpu.get_providers():
+            out["gpu"] = "nao_abriu"
+            return out
+        d_gpu, ms_gpu = medir(gpu)
+    except Exception as e:  # noqa: BLE001
+        out["gpu"] = "erro"
+        out["gpu_erro"] = f"{type(e).__name__}: {str(e)[:300]}"
+        return out
+    out.update(gpu="ok", gpu_ms=round(ms_gpu, 1), comparacao=comparar_deteccoes(d_cpu, d_gpu))
+    return out
+
+
+def _ssim(a: Path, ref: Path) -> float | None:
+    r = subprocess.run([_ffmpeg(), "-hide_banner", "-i", str(a), "-i", str(ref), "-lavfi", "ssim", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=180, creationflags=SEM_JANELA)
+    m = re.search(r"All:([\d.]+)", r.stderr or "")
+    return float(m.group(1)) if m else None
+
+
+def _exportar(clipe: Path, saida: Path, args: list) -> float:
+    t0 = time.perf_counter()
+    subprocess.run([_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-i", str(clipe), "-an", "-pix_fmt", "yuv420p"]
+                   + args + [str(saida)], check=True, capture_output=True, timeout=300, creationflags=SEM_JANELA)
+    return time.perf_counter() - t0
+
+
+def _testar_exportacao(clipe: Path, segundos: float, tmp: Path) -> dict:
+    from . import midia
+    out: dict = {}
+    a_cpu = tmp / "cpu.mp4"
+    t_cpu = _exportar(clipe, a_cpu, midia.args_encoder("libx264"))
+    quadros = segundos * 30
+    out["cpu_s"] = round(t_cpu, 2)
+    out["cpu_fps"] = round(quadros / max(t_cpu, 1e-3), 1)
+    gpu_enc = next((e for e in ("h264_amf", "h264_nvenc", "h264_qsv")
+                    if e in midia.encoders_disponiveis() and midia._encoder_funciona(e)), None)
+    if not gpu_enc:
+        out["gpu"] = "indisponivel"
+        return out
+    a_gpu = tmp / "gpu.mp4"
+    try:
+        t_gpu = _exportar(clipe, a_gpu, midia.args_encoder(gpu_enc))
+    except Exception as e:  # noqa: BLE001
+        out.update(gpu="erro", encoder=gpu_enc, gpu_erro=str(e)[-300:])
+        return out
+    s_cpu, s_gpu = _ssim(a_cpu, clipe), _ssim(a_gpu, clipe)
+    out.update(gpu="ok", encoder=gpu_enc, gpu_s=round(t_gpu, 2), gpu_fps=round(quadros / max(t_gpu, 1e-3), 1),
+               ssim_cpu=s_cpu, ssim_gpu=s_gpu, igual=bool(s_gpu is not None and s_gpu >= SSIM_MIN))
+    return out
+
+
+def testar_aqui(saida: Path, segundos: float = 8.0, largura: int = 1920, altura: int = 1080) -> dict:
+    """O teste em si (chamado no processo à parte). Grava o resultado em `saida` (JSON)."""
+    com_gpu = False
+    if os.name == "nt" or os.environ.get("CORTES_TESTE_DML"):
+        if instalado() and "onnxruntime" not in sys.modules:
+            sys.path.insert(0, str(pasta()))
+            com_gpu = True
+    r: dict = {"quando": time.time(), "versao_app": _versao_app(), "sistema": f"{platform.system()} {platform.release()}",
+               "python": platform.python_version(), "hardware": hardware(), "placas": placas_do_pc(),
+               "directml": instalado()}
+    tmp = config.DADOS / "tmp" / f"teste_placa_{os.getpid()}"
+    tmp.mkdir(parents=True, exist_ok=True)
+    try:
+        clipe = gerar_clipe(tmp / "clipe.mp4", segundos, largura, altura)
+        try:
+            r["detector"] = _testar_detector(_quadros(clipe), com_gpu)
+        except ImportError as e:
+            if com_gpu:                                   # o DirectML não abriu: tenta só o processador
+                registrar_falha("teste", e)
+                desfazer_import()
+                r["detector"] = dict(_testar_detector(_quadros(clipe), False), gpu="nao_abriu",
+                                     gpu_erro=str(e)[:300])
+            else:
+                r["detector"] = {"pulado": "sem_onnxruntime"}
+        except Exception as e:  # noqa: BLE001
+            r["detector"] = {"erro": f"{type(e).__name__}: {str(e)[:300]}"}
+        try:
+            r["exportacao"] = _testar_exportacao(clipe, segundos, tmp)
+        except Exception as e:  # noqa: BLE001
+            r["exportacao"] = {"erro": f"{type(e).__name__}: {str(e)[:300]}"}
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    r["resumo"] = resumo(r)
+    config.gravar_atomico(saida, json.dumps(r, ensure_ascii=False, indent=1))
+    return r
+
+
+def _versao_app() -> str:
+    try:
+        return json.loads((config.BASE / "versao.json").read_text(encoding="utf-8")).get("versao", "?")
+    except (OSError, ValueError):
+        return "?"
+
+
+# ---------------------------------------------------------------- o resultado em português simples
+def _vezes(cpu: float, gpu: float) -> float:
+    return round(cpu / max(gpu, 1e-6), 1)
+
+
+def resumo(r: dict) -> dict:
+    """{frase, recomendado (ligar a placa no detector), detalhe_detector, detalhe_exportacao, pc_lento, driver}.
+    Frases curtas, sem erro em vermelho nem termos técnicos (os detalhes ficam só no relatório)."""
+    det, exp = r.get("detector") or {}, r.get("exportacao") or {}
+    placas = r.get("placas") or []
+    fab = next((p["fabricante"] for p in placas if p.get("fabricante")), "")
+    velho = any(driver_velho(p.get("data_driver", "")) for p in placas)
+    site = {"AMD": "da AMD", "NVIDIA": "da NVIDIA", "Intel": "da Intel"}.get(fab, "da fabricante da placa")
+    recomendado = False
+    if det.get("gpu") == "ok":
+        comp = det.get("comparacao") or {}
+        x = _vezes(det.get("cpu_ms") or 0, det.get("gpu_ms") or 1)
+        if comp.get("igual") and x >= 1.2:
+            recomendado = True
+            frase_det = f"Com a placa: {str(x).replace('.', ',')}x mais rápido, resultado igual. Recomendado ligar."
+        elif comp.get("igual"):
+            frase_det = "Com a placa o resultado é igual, mas não ficou mais rápido. Pode deixar desligado."
+        else:
+            frase_det = "Com a placa o resultado saiu um pouco diferente. Melhor deixar desligado."
+    elif det.get("pulado") == "sem_detector":
+        frase_det = "Para testar as placas de carro, baixe antes o detector de placas melhor (em Privacidade)."
+    elif os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
+        frase_det = "Usar a placa no detector de placas só funciona no Windows."
+    elif not r.get("directml"):
+        frase_det = "Para usar a placa no detector de placas, instale o componente da placa de vídeo."
+    elif det.get("gpu") in ("nao_abriu", "erro", "indisponivel"):
+        frase_det = ("A placa não conseguiu rodar o detector de placas" +
+                     (f"; atualize o driver pelo site {site} e teste de novo." if velho or fab else ".") +
+                     " O app continua no processador.")
+    else:
+        frase_det = "Não deu para medir o detector de placas agora."
+    if exp.get("gpu") == "ok":
+        x = _vezes(exp.get("cpu_s") or 0, exp.get("gpu_s") or 1)
+        frase_exp = (f"Exportar os vídeos pela placa: {str(x).replace('.', ',')}x mais rápido"
+                     + (", qualidade parecida." if exp.get("igual") else ", mas com qualidade um pouco menor."))
+    elif exp.get("gpu") == "erro":
+        frase_exp = f"A placa não conseguiu exportar os vídeos; atualize o driver pelo site {site}. O app usa o processador."
+    elif exp.get("gpu") == "indisponivel":
+        frase_exp = "Este PC exporta os vídeos pelo processador."
+    else:
+        frase_exp = ""
+    lento = bool(exp.get("cpu_fps") and exp["cpu_fps"] < FPS_LENTO) or bool(
+        det.get("cpu_ms") and det["cpu_ms"] > 400)
+    frase = frase_det
+    return {"frase": frase, "recomendado": recomendado, "detalhe_detector": frase_det, "detalhe_exportacao": frase_exp,
+            "pc_lento": lento, "driver_velho": velho,
+            "driver": (f"O driver da placa de vídeo é antigo: atualize pelo site {site}." if velho else "")}
+
+
+# ---------------------------------------------------------------- disparar o teste (servidor)
+_teste = {"rodando": False, "inicio": 0.0, "erro": None, "proc": None}
+
+
+def ultimo_teste() -> dict | None:
+    try:
+        d = json.loads(_arq_teste().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def testar_em_segundo_plano() -> None:
+    if _teste["rodando"]:
+        raise ValueError("O teste já está rodando.")
+    _teste.update(rodando=True, inicio=time.time(), erro=None)
+
+    def rodar():
+        try:
+            env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+            p = subprocess.Popen([sys.executable, "-m", "cortes_app.placa_video", "testar", str(_arq_teste())],
+                                 cwd=str(config.BASE), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 creationflags=SEM_JANELA, env=env)
+            _teste["proc"] = p
+            saida, _ = p.communicate(timeout=300)
+            if p.returncode != 0:
+                txt = (saida or b"").decode("utf-8", "replace")[-1500:]
+                print(f"[placa de vídeo] o teste falhou: {txt}", flush=True)
+                _teste["erro"] = "O teste não terminou. Tente de novo; se repetir, use “Copiar relatório”."
+        except subprocess.TimeoutExpired:
+            try:
+                _teste["proc"].kill()
+            except Exception:  # noqa: BLE001
+                pass
+            _teste["erro"] = "O teste demorou demais e foi parado."
+        except Exception as e:  # noqa: BLE001
+            _teste["erro"] = f"O teste não começou ({type(e).__name__})."
+        finally:
+            _teste["rodando"] = False
+            _teste["proc"] = None
+    threading.Thread(target=rodar, daemon=True, name="teste-placa-video").start()
+
+
+def estado(cfg: dict | None = None) -> dict:
+    cfg = cfg if cfg is not None else config.carregar()
+    t = ultimo_teste()
+    return {"windows": os.name == "nt", "componente": instalado(), "instalando": _inst["rodando"],
+            "erro_instalar": _inst["erro"], "ligado": bool(cfg.get("usar_placa_video")), "em_uso": ligado(cfg),
+            "testando": _teste["rodando"], "teste_desde": _teste["inicio"] if _teste["rodando"] else None,
+            "erro_teste": _teste["erro"], "ultimo_teste": t, "resumo": (t or {}).get("resumo"),
+            "falhas_recentes": len(_falhas)}
+
+
+def relatorio_texto(r: dict | None = None) -> str:
+    """Texto para "Copiar relatório": versões, placa, driver, tempos. Sem nomes, pastas nem chaves."""
+    from . import diagnostico
+    r = r if r is not None else (ultimo_teste() or {})
+    hw = r.get("hardware") or hardware()
+    linhas = ["=== Teste da placa de vídeo (Estúdio de Cortes) ===",
+              f"Quando: {time.strftime('%d/%m/%Y %H:%M', time.localtime(r.get('quando') or time.time()))}",
+              f"App: {r.get('versao_app') or _versao_app()} · {r.get('sistema') or platform.system()} · "
+              f"Python {r.get('python') or platform.python_version()}",
+              f"Processador: {hw.get('processador')} · {hw.get('nucleos_fisicos')} núcleos físicos / "
+              f"{hw.get('nucleos')} lógicos · {hw.get('ram_gb')} GB de memória"]
+    for p in r.get("placas") or []:
+        linhas.append(f"Placa: {p.get('nome')} · driver {p.get('driver')} ({p.get('data_driver') or '?'})")
+    linhas.append(f"Componente DirectML: {r.get('directml') or 'não instalado'}")
+    det, exp = r.get("detector") or {}, r.get("exportacao") or {}
+    linhas.append("Detector de placas: " + json.dumps(det, ensure_ascii=False))
+    linhas.append("Exportação: " + json.dumps(exp, ensure_ascii=False))
+    for f in falhas()[-5:]:
+        linhas.append(f"Falha da placa ({time.strftime('%d/%m %H:%M', time.localtime(f['quando']))}): "
+                      f"{f['onde']}: {f['erro']}")
+    res = r.get("resumo") or {}
+    if res:
+        linhas.append(f"Resultado: {res.get('frase')} {res.get('detalhe_exportacao') or ''}".strip())
+    return diagnostico.redigir("\n".join(linhas))
+
+
+def main(argv: list) -> int:
+    if len(argv) >= 2 and argv[0] == "testar":
+        testar_aqui(Path(argv[1]))
+        return 0
+    print("uso: python -m cortes_app.placa_video testar <saida.json>")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))

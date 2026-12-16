@@ -10,6 +10,20 @@ export interface NaFila {
   /** "hoje à 01:00", "amanhã às 23:00"… */
   comeca: string
   posicao: number
+  /** 1.6.2: "Analisar e gerar à noite" */
+  gerar_depois?: boolean
+}
+
+/** 1.6.2: "O que a noite fez" (tela Hoje) */
+export interface LoteDaNoite {
+  lote: string
+  nome: string
+  /** gerou | so_analisou | erro */
+  etapa?: 'gerou' | 'so_analisou' | 'erro'
+  feitos?: number
+  falhas?: { id: string; titulo: string; motivo: string }[]
+  conferir?: { id: string; titulo: string; motivo: string }[]
+  erro?: string
 }
 
 export interface ItemFila {
@@ -18,6 +32,7 @@ export interface ItemFila {
   etapa: EtapaFila
   posicao: number
   n_itens: number
+  gerar_depois?: boolean
 }
 
 export interface EstadoFila {
@@ -30,6 +45,12 @@ export interface EstadoFila {
   avisos?: { lote: string; nome: string; texto: string; quando: number }[]
   pc_leve: boolean
   pc_leve_ocupado: boolean
+  /** 1.6.2 */
+  relatorio?: { quando: number; lotes: LoteDaNoite[] } | null
+  /** 1.6.2: o app ficou fechado (ou o PC reiniciou) na hora da fila e ela não terminou */
+  retomar?: { desde: number; lotes: string[] } | null
+  /** 1.6.2: "Continuar agora" ligado (a fila roda fora da hora) */
+  agora?: boolean
 }
 
 const VAZIA: EstadoFila = { hora: '01:00', comeca: 'hoje à 01:00', na_janela: false, itens: [], rodando: null, pc_leve: false, pc_leve_ocupado: false }
@@ -38,8 +59,10 @@ const id = (l: string) => encodeURIComponent(l)
 
 export const apiFila = {
   ver: () => (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('GET', '/api/fila')),
-  agendar: (lote: string, etapa: EtapaFila, itens?: string[]) =>
-    (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', `/api/fila/${id(lote)}`, { etapa, itens: itens ?? [] })),
+  agendar: (lote: string, etapa: EtapaFila, itens?: string[], gerar_depois?: boolean) =>
+    (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', `/api/fila/${id(lote)}`, { etapa, itens: itens ?? [], ...(gerar_depois ? { gerar_depois: true } : {}) })),
+  retomar: (quando: 'agora' | 'noite') => (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', '/api/fila/retomar', { quando })),
+  fecharRelatorio: () => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', '/api/fila/relatorio')),
   agora: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('POST', `/api/fila/${id(lote)}/agora`)),
   conferir: (lote: string, itens?: string[], so_fortes?: boolean) =>
     (MOCK ? Promise.resolve({ bloqueios: [], avisos: [] }) : pedirAoApp<{ bloqueios: string[]; avisos: string[] }>('POST', `/api/fila/${id(lote)}/conferir`, { itens: itens ?? [], so_fortes: !!so_fortes })),
@@ -47,4 +70,5 @@ export const apiFila = {
   tirar: (lote: string) => (MOCK ? Promise.resolve({ ok: true }) : pedirAoApp<{ ok: boolean }>('DELETE', `/api/fila/${id(lote)}`)),
 }
 
-export const rotuloEtapaFila = (e: EtapaFila) => (e === 'renderizar' ? 'gerar os vídeos' : 'analisar os vídeos')
+export const rotuloEtapaFila = (e: EtapaFila, gerarDepois?: boolean) =>
+  (e === 'renderizar' ? 'gerar os vídeos' : gerarDepois ? 'analisar e gerar os vídeos' : 'analisar os vídeos')

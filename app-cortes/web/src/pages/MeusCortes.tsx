@@ -16,6 +16,7 @@ import { useDados } from '../lib/hooks'
 import { BotaoCelular } from '../components/EnviarCelular'
 import { ModalExportar } from '../components/ExportarCortes'
 import { ComentarioFixar, ResultadoDoPost } from '../components/PosPostagem'
+import { SeloAprovadoPeloApp } from '../components/FilaNoite'
 
 function Cartao({ c, tocar, selecionando, marcado, marcar }:
   { c: CorteBiblioteca; tocar: () => void; selecionando?: boolean; marcado?: boolean; marcar?: () => void }) {
@@ -69,6 +70,7 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
       <div className="mt-2 px-0.5">
         <div className="line-clamp-2 text-[13px] font-medium leading-[18px]" title={c.titulo}>{c.titulo}</div>
         <div className="mt-1 truncate text-[12px] text-texto3">{relativo(c.criado)}{c.lote_nome ? ` · ${c.lote_nome}` : ''}</div>
+        {c.aprovado_pelo_app && <SeloAprovadoPeloApp className="mt-1.5 max-w-full truncate" />}
         {c.versao && <Selo cor={c.versao === 'curta' ? 'verde' : 'cinza'} className="mt-1.5 max-w-full truncate">
           {c.versao === 'curta' ? 'Curta · Reels/TikTok/Shorts' : 'Longa · YouTube'}</Selo>}
         <Link to={linkPublicar(c)}

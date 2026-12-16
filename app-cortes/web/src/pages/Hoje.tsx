@@ -6,16 +6,21 @@ import {
   Trash2, Umbrella, WifiOff,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { api, apiClima } from '../api/client'
+import { api, apiClima, MOCK } from '../api/client'
 import type { Clima, CorteBiblioteca, HoraClima, IconeClima, LoteResumo } from '../api/types'
 import { useDiscoDoApp, useTrilha } from '../components/Layout'
-import { CartaoFilaNoite } from '../components/FilaNoite'
-import { CartaoVcRedist } from '../components/VcRedist'
+import { CartaoFilaNoite, CartaoNoiteFez } from '../components/FilaNoite'
+import { CartaoVcRedist, garantirVcRedist } from '../components/VcRedist'
+import { SugestaoPcLeve } from '../components/PlacaVideo'
+import { PainelAjuda } from '../components/PainelAjuda'
+import { apiPC } from '../api/pc'
+import { apiVoz } from '../api/voz'
+import { useGuardado } from '../lib/guardado'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo } from '../components/ui'
+import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo, useConfirmar } from '../components/ui'
 import { useApp, useCanais, useHorarios } from '../lib/contexto'
 import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -23,7 +28,7 @@ import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
 import { SeloEtapa } from './lote/LotePagina'
 import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
-import { LinkComoGravar } from '../components/AjudaTelas'
+import { ComoGravar, LinkComoGravar } from '../components/AjudaTelas'
 import { BotaoCelularDia } from '../components/EnviarCelular'
 import { ehProvisorio } from '../components/PreviaCelular'
 import { BotaoAvisoPostagem, CartaoEstoque, EspacoEmDias, LembreteDaHora, LembreteResultados } from '../components/Agendamento'
@@ -78,7 +83,7 @@ function useAgora(intervalo = 30000) {
 export default function Hoje() {
   useTrilha([{ rotulo: 'Hoje' }])
   const nav = useNavigate()
-  const { config } = useApp()
+  const { config, sistema } = useApp()
   const horarios = useHorarios()
   const cortes = useDados(() => api.cortes({ ordem: 'recentes' }), [], 60000)
   const lotes = useDados(api.lotes, [], (d) => (d?.some((l) => andamento(l.etapa)) ? 3000 : 15000))
@@ -132,10 +137,38 @@ export default function Hoje() {
   const mostraMeta = !!serie.dados?.ligado && (serie.dados.tipo ?? 'dia') === 'dia'
 
   // primeiros passos: só depois que tudo carregou (não pisca para quem já fez tudo)
+  // 1.6.2: o caminho de quem acabou de instalar (Danilo): canal → pacote → IA → pasta → componente do Windows →
+  // "Como gravar" → teste do PC → lote de teste curto. Quem já gerou vídeos (experiente) não vê os passos novos.
+  const pcInfo = useDados(() => apiPC.pc().catch(() => undefined), [])
+  const vc = useDados(() => (MOCK ? Promise.resolve(undefined) : apiVoz.vcredist().catch(() => undefined)), [], 120000)
+  const [viuComoGravar, setViuComoGravar] = useGuardado('primeiros-passos-como-gravar', false)
+  const [comoGravar, setComoGravar] = useState(false)
+  const confirmarVc = useConfirmar()
+  const toastVc = useToast()
+  const pp = pcInfo.dados?.primeiros_passos
+  const experiente = !!lotes.dados?.some((l) => l.n_prontos > 0)
   const passos = config && lotes.dados && cortes.dados ? [
-    { id: 'nome', titulo: 'Dar nome ao canal', feito: !ehProvisorio(config.nome_canal, config.arroba), para: '/configuracoes?aba=canal#canal', acao: 'Definir' },
-    { id: 'cidade', titulo: 'Escolher a cidade da previsão do tempo', feito: !!config.cidade_clima, para: '/configuracoes?aba=sistema#clima', acao: 'Escolher' },
-    { id: 'lote', titulo: 'Fazer o primeiro lote', feito: lotes.dados.length > 0, para: '/estudio', acao: 'Novo lote' },
+    { id: 'nome', titulo: 'Conferir o nome e a foto do canal', feito: !ehProvisorio(config.nome_canal, config.arroba) && (!!pp?.tem_foto || experiente),
+      para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },
+    ...(!experiente ? [
+      { id: 'pacote', titulo: 'Importar o pacote do canal', dica: 'Se recebeu um arquivo do canal (regras, estilo, referências).', feito: !!pp?.pacote_importado,
+        para: '/configuracoes?aba=canal#pacote', acao: 'Importar', pulavel: true },
+      { id: 'ia', titulo: 'Escolher como usar a IA', dica: 'Sem IA funciona bem; a chave da API é opcional.', feito: !!sistema?.credencial_ok && config.acesso_claude !== 'assinatura',
+        para: '/configuracoes?aba=ia#claude', acao: 'Escolher', pulavel: true },
+    ] : []),
+    ...(vc.dados?.windows && vc.dados.falta ? [
+      { id: 'vcredist', titulo: 'Instalar o componente do Windows', dica: 'A transcrição e o detector de placas precisam dele.', feito: false, acao: 'Instalar',
+        aoClicar: () => { void garantirVcRedist(confirmarVc, toastVc, 'geral').catch((e) => toastVc.erro(e)).finally(vc.recarregar) } },
+    ] : []),
+    ...(!experiente ? [
+      { id: 'gravar', titulo: 'Ver “Como gravar para o app”', feito: viuComoGravar, acao: 'Ver',
+        aoClicar: () => { setComoGravar(true); setViuComoGravar(true) } },
+      { id: 'teste-pc', titulo: 'Testar o PC (cerca de 1 minuto)', dica: 'Diz se a placa de vídeo ajuda e se vale o modo PC leve.', feito: !!pp?.teste_feito,
+        para: '/configuracoes?aba=sistema#placa', acao: 'Testar', pulavel: true },
+    ] : []),
+    { id: 'cidade', titulo: 'Escolher a cidade da previsão do tempo', feito: !!config.cidade_clima, para: '/configuracoes?aba=sistema#clima', acao: 'Escolher', pulavel: true },
+    { id: 'lote', titulo: experiente ? 'Fazer o primeiro lote' : 'Fazer um lote de teste com um vídeo curto (10 a 20 min)', feito: lotes.dados.length > 0,
+      dica: experiente ? undefined : 'Escolha a pasta dos vídeos no Estúdio. Um vídeo curto mostra o caminho todo em poucos minutos.', para: '/estudio', acao: 'Novo lote' },
     { id: 'gerar', titulo: 'Revisar e gerar os vídeos', feito: lotes.dados.some((l) => l.n_prontos > 0),
       para: esperando[0] ? `/lotes/${encodeURIComponent(esperando[0].id)}` : '/lotes', acao: 'Revisar' },
     { id: 'publicar', titulo: 'Publicar e marcar como postado', feito: cortes.dados.some((c) => c.postado || Object.values(c.postado_em ?? {}).some(Boolean)),
@@ -152,8 +185,11 @@ export default function Hoje() {
     }>
       <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
+          <CartaoNoiteFez />
           <CartaoVcRedist />
+          <SugestaoPcLeve />
           <ChecklistPrimeirosPassos passos={passos} />
+          <PainelAjuda aberto={comoGravar} fechar={() => setComoGravar(false)} titulo="Como gravar para o app"><ComoGravar /></PainelAjuda>
           {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={completo} />}
           {/* ------------------------------------------------ o que postar hoje */}
           <Cartao className="overflow-hidden">

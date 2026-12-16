@@ -18,6 +18,7 @@ import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { AjudaRodape } from './Diagnostico'
+import { PerguntaRetomarFila } from './FilaNoite'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -357,6 +358,7 @@ export function Layout() {
             <Outlet />
           </main>
           <ModalNovidades />
+          <PerguntaRetomarFila />
         </div>
       </div>
     </TrilhaCtx.Provider>

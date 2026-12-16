@@ -131,7 +131,7 @@ def conferir(arq: Path, v: str) -> float:
     if _sha256(arq) != info["sha256"]:
         raise ValueError("O arquivo baixado não é o esperado (sha256 diferente). Foi apagado.")
     try:
-        sess = _sessao(str(arq), novo=True)
+        sess = _sessao(str(arq), novo=True, gpu=False)
         x = np.zeros((1, 3, ENTRADA[1], ENTRADA[0]), np.float32)
         nome = sess.get_inputs()[0].name
         sess.run(None, {nome: x})                       # a 1ª passada aquece
@@ -231,24 +231,84 @@ def remover() -> None:
 _sessoes: dict = {}
 
 
-def _sessao(caminho: str, novo: bool = False):
-    if not novo and caminho in _sessoes:
-        return _sessoes[caminho]
-    import onnxruntime as ort   # noqa: PLC0415  (só quando usa: o app abre sem ele)
+def _sessao(caminho: str, novo: bool = False, gpu: bool | None = None):
+    """Sessão do onnxruntime. 1.6.2 (G1): com "Usar a placa de vídeo" ligado (e o DirectML instalado, só no Windows),
+    tenta a placa (AMD, NVIDIA ou Intel); qualquer falha volta sozinha para o processador (só fica no log)."""
+    from . import placa_video   # noqa: PLC0415
+    if gpu is None:
+        gpu = placa_video.preparar_import()
+    chave = (caminho, bool(gpu))
+    if not novo and chave in _sessoes:
+        return _sessoes[chave]
+    try:
+        import onnxruntime as ort   # noqa: PLC0415  (só quando usa: o app abre sem ele)
+    except ImportError as e:
+        if not gpu:
+            raise
+        placa_video.registrar_falha("abrir o componente", e)
+        placa_video.desfazer_import()
+        import onnxruntime as ort   # noqa: PLC0415
+        gpu = False
     op = ort.SessionOptions()
     op.log_severity_level = 3
     op.intra_op_num_threads = max(1, (os.cpu_count() or 2) - 1)     # deixa um núcleo para a tela e o resto do PC
-    s = ort.InferenceSession(caminho, sess_options=op, providers=["CPUExecutionProvider"])
+    s = None
+    if gpu and "DmlExecutionProvider" in ort.get_available_providers():
+        try:
+            og = ort.SessionOptions()
+            og.log_severity_level = 3
+            og.enable_mem_pattern = False                           # exigido pelo DirectML
+            og.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
+            s = ort.InferenceSession(caminho, sess_options=og,
+                                     providers=["DmlExecutionProvider", "CPUExecutionProvider"])
+        except Exception as e:  # noqa: BLE001
+            placa_video.registrar_falha("abrir o detector na placa", e)
+            s = None
+    elif gpu:
+        placa_video.registrar_falha("abrir o detector na placa", "DirectML indisponível neste PC")
+    if s is None:
+        s = ort.InferenceSession(caminho, sess_options=op, providers=["CPUExecutionProvider"])
     if not novo:
-        _sessoes[caminho] = s
+        _sessoes[chave] = s
     return s
+
+
+def _na_placa(sess) -> bool:
+    try:
+        return "DmlExecutionProvider" in sess.get_providers()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _rodar(sess, x):
+    """sess.run; se a placa falhar no meio, segue no processador (mesmo modelo) sem derrubar o lote."""
+    nome = sess.get_inputs()[0].name
+    try:
+        return sess.run(None, {nome: x})
+    except Exception as e:  # noqa: BLE001
+        if not _na_placa(sess):
+            raise
+        from . import placa_video   # noqa: PLC0415
+        placa_video.registrar_falha("detectar na placa", e)
+        caminho = _caminho_da.get(id(sess))
+        cpu = _sessao(caminho, gpu=False) if caminho else None
+        if cpu is None:
+            raise
+        _substituta[id(sess)] = cpu
+        return cpu.run(None, {cpu.get_inputs()[0].name: x})
+
+
+_caminho_da: dict = {}
+_substituta: dict = {}
 
 
 def sessao_atual():
     v = instalado()
     if v is None:
         raise RuntimeError("O detector de placas melhor não está baixado.")
-    return _sessao(str(_arq(v)))
+    s = _sessao(str(_arq(v)))
+    _caminho_da[id(s)] = str(_arq(v))
+    return s
 
 
 def plausivel(x: float, y: float, w: float, h: float, nota: float, W: int, H: int) -> bool:
@@ -278,6 +338,7 @@ def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
     """Placas num quadro BGR: [(x, y, w, h, nota)] em pixels do quadro, já sem os falsos."""
     import cv2   # noqa: PLC0415
     sess = sess or sessao_atual()
+    sess = _substituta.get(id(sess), sess)          # a placa falhou antes: já segue no processador
     H, W = img.shape[:2]
     ew, eh = (ENTRADA[0], ENTRADA[1]) if W >= H else (ENTRADA[1], ENTRADA[0])
     r = min(ew / W, eh / H)
@@ -285,7 +346,7 @@ def detectar_quadro(img: np.ndarray, sess=None, conf: float = 0.30) -> list:
     tela = np.full((eh, ew, 3), 114, np.uint8)
     tela[:nh, :nw] = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA)
     x = tela[:, :, ::-1].transpose(2, 0, 1)[None].astype(np.float32) / 255.0
-    out = sess.run(None, {sess.get_inputs()[0].name: x})[0][0]       # 5 x N: cx, cy, w, h, nota
+    out = _rodar(sess, x)[0][0]                                       # 5 x N: cx, cy, w, h, nota
     cx, cy, bw, bh, sc = out
     m = sc > conf
     caixas = [((a - c / 2) / r, (b - d / 2) / r, c / r, d / r, float(s))

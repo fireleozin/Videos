@@ -17,7 +17,7 @@ import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem }
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
-import { AvisoNoite, SeloNoite } from '../../components/FilaNoite'
+import { useOferecerAbrirComWindows, AvisoNoite, SeloNoite } from '../../components/FilaNoite'
 import { apiFila } from '../../api/fila'
 import { AjudaRevisao } from '../../components/AjudaTelas'
 
@@ -83,6 +83,7 @@ export default function LotePagina() {
 
   /** 1.6.1 (L4): "Gerar à noite". As mesmas conferências do "Gerar", feitas pelo app agora: bloqueio não entra na
    *  fila; aviso pede a mesma confirmação. O que foi confirmado vai junto e, à noite, o app confere de novo. */
+  const oferecerAbrirComWindows = useOferecerAbrirComWindows()
   async function gerarANoite(itens?: string[], soFortes = false) {
     setGerando(true)
     try {
@@ -95,8 +96,9 @@ export default function LotePagina() {
         confirmar: 'Pôr na fila assim mesmo',
       }))) return
       await api.renderizar(id, itens, 'noite', { avisos_aceitos: r.avisos, so_fortes: soFortes })
-      toast.ok('Na fila da noite. Deixe o app aberto.')
+      toast.ok('Na fila da noite. Deixe o app aberto, com o PC na tomada.')
       recarregar()
+      await oferecerAbrirComWindows()             // 1.6.2: se o PC reiniciar, a fila volta sozinha
     } catch (e) {
       toast.erro(e)
     } finally {

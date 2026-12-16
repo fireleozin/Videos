@@ -13,6 +13,7 @@ import { useApp } from '../../lib/contexto'
 import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario } from '../../lib/formato'
 import { linkPublicar } from '../../lib/publicar'
 import { AvisoCurtaFalhou } from './VersaoCurta'
+import { SeloAprovadoPeloApp } from '../../components/FilaNoite'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -87,6 +88,7 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
             </span>
           )}
           <span className="num">{mmss(p.duracao)}</span>
+          {p.aprovado_pelo_app && <SeloAprovadoPeloApp />}
           {p.versao && <Selo cor={p.versao === 'curta' ? 'verde' : 'cinza'}>{p.versao === 'curta' ? 'Versão curta · Reels, TikTok e Shorts' : 'Versão longa · YouTube'}</Selo>}
           {nota != null && (
             <span className="num flex items-center gap-1 whitespace-nowrap" title={`Qualidade visual ${nota}/100 (o revisor confere os quadros do vídeo final)`}>

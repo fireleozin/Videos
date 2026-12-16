@@ -27,6 +27,7 @@ import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
+import { DICA_TOMADA, useOferecerAbrirComWindows } from '../components/FilaNoite'
 
 interface Fonte {
   chave: string
@@ -339,6 +340,9 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [encenada, setEncenada] = useState(inicial?.encenada ?? false)
   /** 1.6.1 (L4): começa sozinho à noite (fila da noite) em vez de agora */
   const [aNoite, setANoite] = useState(false)
+  /** 1.6.2: "Analisar e gerar à noite": de manhã os vídeos já estão prontos (aprovados pelo app) */
+  const [aNoiteGerar, setANoiteGerar] = useState(false)
+  const oferecerAbrirComWindows = useOferecerAbrirComWindows()
   // placas: o padrão vem do canal (no do Danilo, sempre ligado); null = a pessoa não mexeu
   const [placasEscolha, setPlacasEscolha] = useState<boolean | null>(inicial?.placas ?? null)
   const [placasCanal, setPlacasCanal] = useState<boolean | null>(null)
@@ -676,7 +680,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
         caminhos: usarLista ? [...marcados.map((v) => v.caminho), ...semLista.map((f) => f.caminho!)] : locais.map((f) => f.caminho!),
         referencias: (refsEscolhidas ?? []).filter((id) => refsComGuia.some((r) => r.id === id)),
         canal: canal || undefined,
-        ...(aNoite ? { quando: 'noite' as const } : {}),
+        ...(aNoite ? { quando: aNoiteGerar ? 'noite_gerar' as const : 'noite' as const } : {}),
         opcoes: {
           ...(modo === 'cortes' ? { quantidade, duracao_alvo_s: duracao ?? undefined } : {}),
           qualidade, avaliador, acesso_claude: acesso, whisper, modo: layout, desfocar, cenas_encenadas: encenada,
@@ -690,6 +694,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       // lote criado: o rascunho já cumpriu o papel
       limpo.current = true
       gravarRascunho(null)
+      if (aNoite) await oferecerAbrirComWindows()       // 1.6.2: se o PC reiniciar, a fila volta sozinha
       nav(`/lotes/${encodeURIComponent(id)}`)
     } catch (e) {
       toast.erro(e)
@@ -1082,7 +1087,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
 
               <Bloco titulo="Quando processar">
                 <Interruptor ligado={aNoite} mudar={setANoite} rotulo="Processar à noite"
-                  descricao={`Começa sozinho ${(config?.fila_noite_hora || '01:00').startsWith('01:') ? 'à' : 'às'} ${config?.fila_noite_hora || '01:00'} (com o app aberto; pode fechar a janela). Bom para lote grande: de manhã já está pronto para revisar. A hora muda em Configurações.`} />
+                  descricao={`Começa sozinho ${(config?.fila_noite_hora || '01:00').startsWith('01:') ? 'à' : 'às'} ${config?.fila_noite_hora || '01:00'} (com o app aberto; pode fechar a janela). Bom para lote grande: de manhã já está pronto para revisar. A hora muda em Configurações. ${DICA_TOMADA}`} />
+                {aNoite && (
+                  <Interruptor ligado={aNoiteGerar} mudar={setANoiteGerar} rotulo="E já gerar os vídeos"
+                    descricao="Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto) e gera os vídeos. Nunca aprova o que pede autorização (vida de outra pessoa, passageiro) nem transmissão com direitos. De manhã: confira antes de postar; dá para revisar e gerar de novo." />
+                )}
               </Bloco>
 
               <Bloco titulo="Nome do lote">
@@ -1107,7 +1116,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
             ) : (
               <span className="flex items-center gap-3">
                 {motivoBloqueio && <span className="text-[13px] text-texto3">{motivoBloqueio}</span>}
-                <Botao variante="primario" tam="lg" icone={aNoite ? Moon : Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>{aNoite ? 'Pôr na fila da noite' : 'Analisar e encontrar momentos'}</Botao>
+                <Botao variante="primario" tam="lg" icone={aNoite ? Moon : Sparkles} disabled={!podeAnalisar} carregando={enviando} onClick={analisar}>{aNoite ? (aNoiteGerar ? 'Analisar e gerar à noite' : 'Pôr na fila da noite') : 'Analisar e encontrar momentos'}</Botao>
               </span>
             )}
           </div>
@@ -1149,7 +1158,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Privacidade', desfocar && placas ? 'Passageiros e placas desfocados' : desfocar ? 'Passageiros desfocados' : placas ? 'Placas desfocadas' : 'Nada desfocado'],
                 ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
-                ...(aNoite ? [['Quando', `Vai rodar à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
+                ...(aNoite ? [['Quando', `Vai ${aNoiteGerar ? 'analisar e gerar' : 'rodar'} à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
               ].map(([k, v]) => (
                 <div key={k} className="flex justify-between gap-4"><dt className="text-texto3">{k}</dt>
                   <dd className={cx('text-right', k === 'Avaliação' && claudeIndisponivel ? 'text-atencao' : 'text-texto')}>

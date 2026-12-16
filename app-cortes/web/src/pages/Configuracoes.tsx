@@ -10,7 +10,7 @@ import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useInstalarAtualizacao } from '../components/Atualizacao'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
@@ -26,6 +26,9 @@ import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
 import { PacoteCanal } from '../components/PacoteCanal'
+import { AbrirComWindows, BotaoCopiarDiagnostico, PlacaVideo } from '../components/PlacaVideo'
+import { DICA_TOMADA } from '../components/FilaNoite'
+import { reabrirPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 
 function nomeEncoder(e: string): string {
   const x = e.toLowerCase()
@@ -42,7 +45,7 @@ const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] =
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
   { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'privacidade', 'serie', 'nomes', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
-  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'desempenho', 'limpeza', 'downloads', 'app', 'avancado'] },
+  { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'desempenho', 'placa', 'limpeza', 'downloads', 'app', 'ajuda', 'avancado'] },
 ]
 const abaDaSecao = (id: string) => ABAS.find((a) => a.secoes.includes(id))?.id
 const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
@@ -106,7 +109,7 @@ function Atualizacoes() {
           <div className="num font-placa text-[30px] font-semibold leading-9">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
         </div>
         {a.ha_nova
-          ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} disabled={ocupado} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
+          ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
           : <Botao tam="lg" icone={RotateCcw} carregando={verificando} onClick={verificar}>Verificar atualizações</Botao>}
       </div>
       {a.ha_nova && !!a.novidades?.length && (
@@ -117,7 +120,7 @@ function Atualizacoes() {
           </ul>
         </div>
       )}
-      {a.ha_nova && ocupado && <p className="text-[12px] text-atencao">Tem coisa sendo processada agora (análise, vídeos ou download). Espere terminar para atualizar, senão o trabalho é interrompido.</p>}
+      {a.ha_nova && ocupado && <p className="text-[12px] text-texto2">Tem coisa sendo processada agora (análise, vídeos ou download): o app pergunta se atualiza quando terminar. Nada é interrompido.</p>}
       {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela (ao lado do sino) quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
       <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
@@ -465,6 +468,7 @@ function SeletorCanal({ valor, mudar, pendente }: { valor: string; mudar: (v: st
 }
 
 export default function Configuracoes() {
+  const nav = useNavigate()
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const canaisLista = useCanais()
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null)
@@ -921,7 +925,12 @@ export default function Configuracoes() {
                 <input id="hora-noite" type="time" className="campo num h-9 w-[110px]" value={c.fila_noite_hora || '01:00'}
                   onChange={(e) => set('fila_noite_hora', e.target.value || '01:00')} />
               </div>
-              <p className="mt-2 text-[12px] leading-[18px] text-texto3">Os lotes marcados “Processar à noite” (ou “Gerar à noite”) começam nessa hora, um por vez, se o app estiver aberto. Pode fechar a janela: ele fica perto do relógio. Com o PC desligado, ficam para a noite seguinte.</p>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto3">Os lotes marcados “Processar à noite” (ou “Gerar à noite”) começam nessa hora, um por vez, se o app estiver aberto. Pode fechar a janela: ele fica perto do relógio. Com o PC desligado, ficam para a noite seguinte. {DICA_TOMADA}</p>
+              <AbrirComWindows />
+            </Secao>
+
+            <Secao id="placa" titulo="Placa de vídeo" descricao="Teste se a placa de vídeo deixa o app mais rápido neste PC, com o mesmo resultado.">
+              <PlacaVideo />
             </Secao>
 
             <Secao id="limpeza" titulo="Limpeza automática" descricao="Para o disco não encher. Os vídeos prontos, as pastas do seu PC e as transcrições nunca são apagados.">
@@ -988,6 +997,14 @@ export default function Configuracoes() {
                   )
                 })}
               </div>
+            </Secao>
+
+            <Secao id="ajuda" titulo="Ajuda e primeiros passos" descricao="Para começar do zero num PC novo ou pedir ajuda de longe.">
+              <div className="flex flex-wrap items-center gap-2">
+                <Botao variante="fantasma" icone={ListChecks} onClick={() => { reabrirPrimeirosPassos(); nav('/') }}>Ver os primeiros passos de novo</Botao>
+                <BotaoCopiarDiagnostico />
+              </div>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto3">O diagnóstico leva a versão, a ficha do PC, o teste da placa de vídeo e as últimas linhas do registro do app e da atualização. Não leva chaves, senhas, e-mails, nomes nem as pastas do seu usuário.</p>
             </Secao>
 
             <Secao id="avancado" titulo="Avançado" descricao="Só mexa se souber o que está mudando.">

@@ -171,8 +171,11 @@ def fechar_aviso(lote: str) -> bool:
     return len(d["avisos"]) != antes
 
 
-def agendar(lote: str, etapa: str, extra: list | None = None, conferencia: dict | None = None) -> dict:
-    """Põe (ou atualiza) o lote na fila da noite. Análise: o lote passa a "agendado"."""
+def agendar(lote: str, etapa: str, extra: list | None = None, conferencia: dict | None = None,
+            gerar_depois: bool = False) -> dict:
+    """Põe (ou atualiza) o lote na fila da noite. Análise: o lote passa a "agendado".
+    1.6.2: gerar_depois (só com a análise) = "Analisar e gerar à noite": depois da análise, aprova sozinho os cortes
+    da seleção padrão (noite_auto) e gera os vídeos na mesma noite."""
     from . import pipeline
     if etapa not in ETAPAS:
         raise ValueError("Etapa desconhecida.")
@@ -185,13 +188,14 @@ def agendar(lote: str, etapa: str, extra: list | None = None, conferencia: dict 
         d["itens"] = [it for it in d["itens"] if it.get("lote") != lote]
         st = _status_lote(lote)
         novo = {"lote": lote, "etapa": etapa, "extra": [str(x) for x in (extra or [])], "criado": time.time(),
-                "conferencia": conferencia or None,
+                "conferencia": conferencia or None, "gerar_depois": bool(gerar_depois and etapa == "analisar"),
                 "status_antes": (antes or {}).get("status_antes") or
                                 {k: st.get(k) for k in ("etapa", "progresso", "mensagem", "erro")}}
         d["itens"].append(novo)
         _gravar(d)
     if etapa == "analisar":
-        pipeline.status(lote, "agendado", 0.0, f"Fila da noite: começa {texto_inicio(datetime.now(), h)}")
+        pipeline.status(lote, "agendado", 0.0, f"Fila da noite: {'analisa e gera' if novo['gerar_depois'] else 'começa'} "
+                                               f"{texto_inicio(datetime.now(), h)}")
     pipeline.evento("fila", "Na fila da noite", f"{_nome(lote)}: começa {texto_inicio(datetime.now(), h)}", lote)
     return novo
 
@@ -241,11 +245,21 @@ def _disparar(it: dict, noturno: bool = True) -> int:
 
 
 def comecar_agora(lote: str) -> int | None:
-    """"Começar agora": tira da fila e dispara já (o modo PC leve ainda faz esperar a outra tarefa, se houver)."""
+    """"Começar agora": tira da fila e dispara já (o modo PC leve ainda faz esperar a outra tarefa, se houver).
+    1.6.2: fica anotado como "rodando" para o "Analisar e gerar" continuar na geração quando a análise terminar."""
+    from . import pipeline
     it = remover(lote)
     if it is None or not _lote_existe(lote):
         return None
-    return _disparar(it, noturno=False)
+    pid = _disparar(it, noturno=False)
+    if it.get("gerar_depois") or it.get("relatar"):
+        with _Trava():
+            d = _ler()
+            d["rodando"] = {"lote": lote, "pid": pid, "criado": pipeline._criado(pid), "etapa": it["etapa"],
+                            "gerar_depois": bool(it.get("gerar_depois")), "relatar": True, "item": it, "agora": True}
+            _relatorio(d)
+            _gravar(d)
+    return pid
 
 
 def _algum_ativo() -> bool:
@@ -263,6 +277,111 @@ def _algum_ativo() -> bool:
     return False
 
 
+JANELA_CONTINUAR_H = 3     # "Analisar e gerar": a geração que vem logo depois da análise pode passar 3 h da janela
+
+
+def _janela_aberta(d: dict, agora: datetime, h: str, extra_h: float = 0) -> bool:
+    if time.time() < float(d.get("agora_ate") or 0):        # "Continuar agora" depois de um reinício
+        return True
+    desde = (agora.hour * 60 + agora.minute - _min(h)) % 1440
+    return desde < (JANELA_H + extra_h) * 60
+
+
+def _relatorio(d: dict) -> dict:
+    """"O que a noite fez" (tela Hoje): recomeça a cada noite nova."""
+    r = d.get("relatorio") or {}
+    if time.time() - float(r.get("quando") or 0) > 18 * 3600 or r.get("fechado"):
+        r = {"quando": time.time(), "lotes": {}}
+    d["relatorio"] = r
+    return r
+
+
+def _anotar_relatorio(d: dict, lote: str, **campos) -> None:
+    r = _relatorio(d)
+    it = r["lotes"].setdefault(lote, {"lote": lote, "nome": _nome(lote)})
+    it.update(campos)
+    r["quando"] = time.time()
+
+
+def _resumo_render(lote: str) -> dict:
+    """Depois de gerar: quantos ficaram prontos, os que falharam (e por quê) e os que pedem uma olhada."""
+    from pathlib import Path
+    from . import pipeline
+    plano = pipeline.ler(lote, "plano.json", {}) or {}
+    itens = [plano["edicao"]] if plano.get("modo") == "edicao" and plano.get("edicao") else \
+        [c for c in plano.get("cortes") or [] if c.get("aprovado")]
+    feitos, falhas, conferir = [], [], []
+    for c in itens:
+        nome = c.get("titulo") or c.get("titulo_gancho") or c.get("id") or "vídeo"
+        if c.get("erro_render"):
+            falhas.append({"id": c.get("id"), "titulo": nome, "motivo": str(c["erro_render"])[:200]})
+        elif c.get("arquivo") and Path(c["arquivo"]).exists():
+            feitos.append(c.get("id"))
+            if c.get("aprovado_pelo_app"):
+                conferir.append({"id": c.get("id"), "titulo": nome, "motivo": "aprovado pelo app"})
+    for c in plano.get("cortes") or []:
+        if c.get("fora_da_noite"):
+            conferir.append({"id": c.get("id"), "titulo": c.get("titulo") or c.get("id"),
+                             "motivo": f"ficou de fora: {c['fora_da_noite']}"})
+    return {"feitos": len(feitos), "falhas": falhas, "conferir": conferir[:12]}
+
+
+def _ao_terminar(d: dict, rod: dict) -> None:
+    """O que rodava terminou (ou o processo morreu). Análise com "gerar depois": aprova e põe a geração no começo
+    da fila. Geração: anota no "O que a noite fez"."""
+    from . import pipeline
+    lote = rod.get("lote") or ""
+    if not _lote_existe(lote):
+        return
+    st = pipeline.status_real(lote)
+    if rod.get("etapa") == "renderizar":
+        if not rod.get("relatar"):
+            return
+        r = _resumo_render(lote)
+        _anotar_relatorio(d, lote, etapa="gerou" if st.get("etapa") == "pronto" else "erro", **r,
+                          erro=(st.get("erro") or "")[:240] if st.get("etapa") == "erro" else "")
+        txt = f"{_nome(lote)}: {r['feitos']} {'vídeo pronto' if r['feitos'] == 1 else 'vídeos prontos'}"
+        if r["falhas"]:
+            txt += f", {len(r['falhas'])} com problema"
+        pipeline.evento("fila", "A noite gerou os vídeos", txt + ". Aprovados pelo app: confira antes de postar.",
+                        lote, "erro" if r["falhas"] else "ok")
+        return
+    if not rod.get("gerar_depois"):
+        return
+    if st.get("etapa") != "revisao":
+        texto = ("A análise não terminou: " + (st.get("erro") or st.get("mensagem") or "parou no meio.")).strip()
+        _anotar_relatorio(d, lote, etapa="erro", feitos=0, falhas=[], conferir=[], erro=texto[:240])
+        _anotar_aviso(d, lote, texto + " Os vídeos não foram gerados.")
+        pipeline.evento("fila", "Fila da noite: não gerou", f"{_nome(lote)}: {texto}", lote, "erro")
+        return
+    from . import noite_auto
+    try:
+        esc = noite_auto.aprovar(lote)
+    except Exception as e:  # noqa: BLE001
+        esc = {"ok": False, "bloqueio": f"Não deu para escolher os cortes ({type(e).__name__}).", "fora": {}}
+    bloqueios = [esc["bloqueio"]] if not esc.get("ok") else []
+    if not bloqueios:
+        try:
+            conf = conferir_render(lote, None, False)
+        except Exception as e:  # noqa: BLE001
+            conf = {"bloqueios": [f"Não deu para conferir os cortes ({e})."], "avisos": [], "assinatura": ""}
+        bloqueios = conf["bloqueios"]
+    if bloqueios:
+        texto = "Analisou, mas não gerou: " + " ".join(bloqueios)
+        _anotar_relatorio(d, lote, etapa="so_analisou", feitos=0, falhas=[],
+                          conferir=[{"id": k, "titulo": k, "motivo": f"ficou de fora: {v}"}
+                                    for k, v in (esc.get("fora") or {}).items()], erro=texto[:300])
+        _anotar_aviso(d, lote, texto)
+        pipeline.evento("fila", "Fila da noite: só analisou", f"{_nome(lote)}: {texto}", lote, "erro")
+        return
+    d["itens"].insert(0, {"lote": lote, "etapa": "renderizar", "extra": [], "criado": time.time(),
+                          "conferencia": {"assinatura": conf["assinatura"], "avisos_aceitos": conf["avisos"],
+                                          "so_fortes": False},
+                          "continuacao": True, "relatar": True, "status_antes": None, "agora": bool(rod.get("agora"))})
+    pipeline.evento("fila", "Fila da noite: cortes escolhidos pelo app",
+                    f"{_nome(lote)}: {len(esc.get('ids') or [])} cortes. Gerando os vídeos.", lote)
+
+
 def processar(agora: datetime | None = None) -> str | None:
     """Chamado a cada ~20 s pelo servidor. Na janela da noite, dispara o próximo da fila se nada pesado estiver
     rodando. Devolve o lote disparado (ou None)."""
@@ -273,9 +392,16 @@ def processar(agora: datetime | None = None) -> str | None:
         d = _ler()
         rod = d.get("rodando")
         if rod and pipeline.processo_vivo(rod.get("pid"), rod.get("criado")):
+            if _marcar_visto(d):
+                _gravar(d)
             return None
         mudou = bool(rod)
         d["rodando"] = None
+        if rod:
+            try:
+                _ao_terminar(d, rod)
+            except Exception as e:  # noqa: BLE001
+                print(f"[fila da noite] depois de {rod.get('lote')}: {e}", flush=True)
         validos = []
         for it in d["itens"]:
             if not _lote_existe(it.get("lote", "")) or it.get("etapa") not in ETAPAS:
@@ -283,7 +409,11 @@ def processar(agora: datetime | None = None) -> str | None:
                 continue
             validos.append(it)
         d["itens"] = validos
-        if not validos or not na_janela(agora, h) or _algum_ativo():
+        mudou = _marcar_visto(d) or mudou
+        prox = validos[0] if validos else None
+        aberta = prox is not None and (bool(prox.get("agora")) or
+                                       _janela_aberta(d, agora, h, JANELA_CONTINUAR_H if prox.get("continuacao") else 0))
+        if not validos or not aberta or _algum_ativo():
             if mudou:
                 _gravar(d)
             return None
@@ -297,6 +427,7 @@ def processar(agora: datetime | None = None) -> str | None:
             if r["bloqueios"]:
                 texto = "Não gerou à noite: " + " ".join(r["bloqueios"]) + " Ajuste o lote e gere de novo."
                 _anotar_aviso(d, it["lote"], texto)
+                _anotar_relatorio(d, it["lote"], etapa="erro", feitos=0, falhas=[], conferir=[], erro=texto[:300])
                 _gravar(d)
                 pipeline.evento("fila", "Fila da noite: não gerou", f"{_nome(it['lote'])}: {texto}", it["lote"], "erro")
                 return None
@@ -304,16 +435,102 @@ def processar(agora: datetime | None = None) -> str | None:
             if novos and r["assinatura"] != conf.get("assinatura"):
                 pipeline.evento("fila", "Fila da noite: os cortes mudaram",
                                 f"{_nome(it['lote'])}: gerou mesmo assim. " + " ".join(novos), it["lote"], "info")
+        noturno = not it.get("agora") and not (time.time() < float(d.get("agora_ate") or 0) and not na_janela(agora, h))
         try:
-            pid = _disparar(it)
+            pid = _disparar(it, noturno=noturno)
         except Exception as e:  # noqa: BLE001  (não trava a fila: o lote fica com erro e o próximo segue)
             pipeline.status(it["lote"], "erro", 0.0, "Não deu para começar", str(e)[:300])
             _gravar(d)
             return None
-        d["rodando"] = {"lote": it["lote"], "pid": pid, "criado": pipeline._criado(pid)}
+        d["rodando"] = {"lote": it["lote"], "pid": pid, "criado": pipeline._criado(pid), "etapa": it["etapa"],
+                        "gerar_depois": bool(it.get("gerar_depois")),
+                        "relatar": bool(it.get("relatar") or it.get("gerar_depois")), "item": it,
+                        "agora": not noturno}
+        if it.get("gerar_depois"):
+            _relatorio(d)
         _gravar(d)
     pipeline.evento("fila", "Fila da noite começou", _nome(it["lote"]), it["lote"])
     return it["lote"]
+
+
+# ---------------------------------------------------------------- 1.6.2: o app ficou fechado na hora da fila
+VISTO_S = 300                # o app grava "estava aberto" a cada 5 min (só com coisa na fila)
+
+
+def _marcar_visto(d: dict) -> bool:
+    if not d.get("itens") and not d.get("rodando"):
+        return False
+    if time.time() - float(d.get("visto") or 0) < VISTO_S:
+        return False
+    d["visto"] = time.time()
+    return True
+
+
+def perdeu_janela(desde: float, ate: float, h: str) -> float:
+    """Minutos da janela da noite que passaram com o app fechado entre `desde` e `ate` (timestamps)."""
+    if not desde or ate <= desde:
+        return 0.0
+    ini, fim = datetime.fromtimestamp(desde), datetime.fromtimestamp(ate)
+    total = 0.0
+    dia = (ini - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    while dia <= fim:
+        a = dia.replace(hour=_min(h) // 60, minute=_min(h) % 60)
+        b = a + timedelta(hours=JANELA_H)
+        x, y = max(a, ini), min(b, fim)
+        if y > x:
+            total += (y - x).total_seconds() / 60
+        dia += timedelta(days=1)
+    return total
+
+
+def checar_retomar(agora: datetime | None = None) -> dict | None:
+    """Ao abrir o app: a fila da noite não terminou porque o app ficou fechado (ou o PC reiniciou) na hora dela?
+    O que estava rodando e morreu volta para o começo da fila. Grava d["retomar"] para a tela perguntar
+    "A fila da noite não terminou. Continuar agora?" (Agora / Hoje à noite)."""
+    from . import pipeline
+    agora = agora or datetime.now()
+    h = hora()
+    with _Trava():
+        d = _ler()
+        rod = d.get("rodando")
+        voltou = False
+        if rod and not pipeline.processo_vivo(rod.get("pid"), rod.get("criado")) and _lote_existe(rod.get("lote", "")):
+            st = pipeline.ler(rod["lote"], "status.json", {}) or {}
+            if st.get("etapa") in pipeline.ETAPAS_ATIVAS:          # morreu no meio: refaz desde o começo
+                it = dict(rod.get("item") or {"lote": rod["lote"], "etapa": rod.get("etapa") or "analisar", "extra": []})
+                if it["etapa"] == "analisar":
+                    pipeline.status(rod["lote"], "agendado", 0.0, "Fila da noite: parou no meio (o PC desligou?)")
+                d["itens"].insert(0, it)
+                d["rodando"] = None
+                voltou = True
+        perdidos = perdeu_janela(float(d.get("visto") or 0), agora.timestamp(), h)
+        pendentes = [it for it in d["itens"] if _lote_existe(it.get("lote", ""))]
+        if pendentes and (voltou or perdidos >= 5) and not na_janela(agora, h):
+            d["retomar"] = {"desde": time.time(), "lotes": [_nome(it["lote"]) for it in pendentes][:6]}
+        d["visto"] = time.time()
+        _gravar(d)
+        return d.get("retomar")
+
+
+def retomar(quando: str) -> dict:
+    """"Agora": a fila roda já (como se fosse a hora da noite) por até 6 h. "noite": espera a hora de sempre."""
+    if quando not in ("agora", "noite"):
+        raise ValueError("Escolha agora ou noite.")
+    with _Trava():
+        d = _ler()
+        d.pop("retomar", None)
+        if quando == "agora" and d["itens"]:
+            d["agora_ate"] = time.time() + JANELA_H * 3600
+        _gravar(d)
+    return para_tela()
+
+
+def fechar_relatorio() -> None:
+    with _Trava():
+        d = _ler()
+        if d.get("relatorio"):
+            d["relatorio"]["fechado"] = True
+        _gravar(d)
 
 
 def tem_pendentes() -> bool:
@@ -327,10 +544,16 @@ def para_tela(agora: datetime | None = None) -> dict:
     itens = []
     for n, it in enumerate(it for it in d["itens"] if _lote_existe(it.get("lote", ""))):
         itens.append({"lote": it["lote"], "nome": _nome(it["lote"]), "etapa": it["etapa"], "posicao": n + 1,
-                      "n_itens": len(it.get("extra") or [])})
+                      "n_itens": len(it.get("extra") or []), "gerar_depois": bool(it.get("gerar_depois"))})
     avisos = [a for a in (d.get("avisos") or []) if _lote_existe(a.get("lote", ""))]
+    rel = d.get("relatorio") or {}
+    relatorio = None
+    if rel.get("lotes") and not rel.get("fechado") and time.time() - float(rel.get("quando") or 0) < 30 * 3600:
+        relatorio = {"quando": rel.get("quando"), "lotes": [x for x in rel["lotes"].values()
+                                                            if _lote_existe(x.get("lote", ""))]}
     return {"hora": h, "comeca": texto_inicio(agora, h), "na_janela": na_janela(agora, h), "itens": itens,
-            "rodando": (d.get("rodando") or {}).get("lote"), "avisos": avisos}
+            "rodando": (d.get("rodando") or {}).get("lote"), "avisos": avisos, "relatorio": relatorio,
+            "retomar": d.get("retomar"), "agora": time.time() < float(d.get("agora_ate") or 0)}
 
 
 def resumo_lote(lote: str, agora: datetime | None = None) -> dict | None:
@@ -340,7 +563,7 @@ def resumo_lote(lote: str, agora: datetime | None = None) -> dict | None:
         if it.get("lote") == lote:
             h = hora()
             return {"etapa": it["etapa"], "hora": h, "comeca": texto_inicio(agora or datetime.now(), h),
-                    "posicao": n + 1}
+                    "posicao": n + 1, "gerar_depois": bool(it.get("gerar_depois"))}
     return None
 
 
@@ -358,6 +581,10 @@ def iniciar_vigia(intervalo: float = 20.0) -> None:
         # esta thread pedir (SetThreadExecutionState é por thread) e sai quando a fila esvazia.
         from . import midia
         acordado = False
+        try:
+            checar_retomar()
+        except Exception as e:  # noqa: BLE001
+            print(f"[fila da noite] conferir ao abrir: {e}", flush=True)
         while not _vigia["parar"].wait(intervalo):
             try:
                 processar()

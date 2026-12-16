@@ -19,6 +19,7 @@ APP = Path(__file__).resolve().parent.parent          # <RAIZ>\app
 RAIZ = APP.parent
 PORTA = 8765
 SEM_SINAL_S = 600            # sem sinal da página por 10 min (aba dormindo, janela fechada sem aviso): fecha
+IDADE_MIN_PRESO_S = 150     # 1.6.2: só um Estúdio aberto há mais tempo que isso pode ser tratado como preso
 SEM_SINAL_FECHOU_S = 20      # a página avisou que fechou (pagehide): fecha em ~20 s se ela não voltar
 
 
@@ -146,7 +147,22 @@ def _gravar_pid(fase: str = "abrindo") -> None:
         arq = APP / "dados" / "app.pid"
         arq.parent.mkdir(parents=True, exist_ok=True)
         _gravar_pid.criado = criado
-        arq.write_text(json.dumps({"pid": os.getpid(), "criado": criado, "fase": fase}))
+        # 1.6.2 (B1): atômico e com novas tentativas. Antes, um antivírus segurando o arquivo (logo depois de uma
+        # atualização) fazia a gravação falhar em silêncio: ficava o pid do app ANTIGO e quem abria depois via a vaga
+        # ocupada "sem dono" (o aviso de reiniciar o PC).
+        tmp = arq.with_name(f"app.pid.{os.getpid()}.tmp")
+        for i in range(8):
+            try:
+                tmp.write_text(json.dumps({"pid": os.getpid(), "criado": criado, "fase": fase}))
+                os.replace(tmp, arq)
+                return
+            except OSError:
+                time.sleep(0.25 * (i + 1))
+        print("não consegui gravar o dados/app.pid", flush=True)
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
     except OSError:
         pass
 
@@ -166,7 +182,11 @@ def _dono_atual() -> tuple[list[int], float, str] | None:
         p = psutil.Process(pid)
         if criado and abs(p.create_time() - criado) > 2:           # o Windows reaproveitou o número
             return None
-        if "cortes_app" not in " ".join(p.cmdline()) or p.status() == psutil.STATUS_ZOMBIE:
+        try:
+            linha = " ".join(p.cmdline())
+        except psutil.AccessDenied:          # aberto como administrador: a hora de criação bateu, então é ele
+            linha = "cortes_app" if criado else ""
+        if "cortes_app" not in linha or p.status() == psutil.STATUS_ZOMBIE:
             return None
         grupo = [pid]
         try:                                   # no Windows o venv\\Scripts\\pythonw.exe é um lançador (pai)
@@ -180,6 +200,69 @@ def _dono_atual() -> tuple[list[int], float, str] | None:
         return None
 
 
+def _eh_inicio(cmdline: list) -> bool:
+    """Linha de comando de um Estúdio aberto pelo atalho/.bat: `python[w] -m cortes_app.inicio`. Nunca o pipeline
+    (vídeos/análises em segundo plano), o VoiceStudio nem outro Python do app."""
+    partes = [str(x) for x in (cmdline or [])]
+    for i, x in enumerate(partes[:-1]):
+        if x == "-m" and partes[i + 1] == "cortes_app.inicio":
+            return True
+    return False
+
+
+def _estudios_presos() -> tuple[list[list[int]], bool]:
+    """1.6.2 (B1): outros Estúdios (`-m cortes_app.inicio`) do MESMO usuário, fora este processo, o lançador dele e
+    os filhos dele. ([[python de verdade, lançador do venv?], ...], negado): negado=True quando havia um que o
+    Windows não deixou ler (aberto como administrador)."""
+    try:
+        import psutil
+    except Exception:  # noqa: BLE001
+        return [], False
+    eu = psutil.Process()
+    try:
+        meu_usuario = eu.username()
+    except Exception:  # noqa: BLE001
+        meu_usuario = None
+    meus = {eu.pid}
+    try:
+        meus.add(eu.ppid())
+        meus.update(c.pid for c in eu.children(recursive=True))
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        meu_inicio = eu.create_time()
+    except Exception:  # noqa: BLE001
+        meu_inicio = time.time()
+    achados: dict = {}
+    negado = False
+    for p in psutil.process_iter(["pid", "name"]):
+        try:
+            if p.pid in meus or "python" not in (p.info.get("name") or "").lower():
+                continue
+            if not _eh_inicio(p.cmdline()):
+                continue
+            if meu_usuario is not None and p.username() != meu_usuario:
+                continue
+            if p.status() == psutil.STATUS_ZOMBIE:
+                continue
+            criado = p.create_time()
+            # outro clique no atalho esperando a vez (como este) é novo: nunca é tratado como preso
+            if criado >= meu_inicio - 1 or time.time() - criado < IDADE_MIN_PRESO_S:
+                continue
+            achados[p.pid] = p.ppid()
+        except psutil.AccessDenied:
+            negado = True
+        except Exception:  # noqa: BLE001  (o processo sumiu no meio)
+            continue
+    grupos = []
+    for pid, pai in achados.items():
+        if pai in achados:              # é o filho de um lançador: entra junto com ele
+            continue
+        filhos = [f for f, pp in achados.items() if pp == pid]
+        grupos.append(filhos + [pid])   # o Python de verdade primeiro, depois o lançador
+    return grupos, negado
+
+
 def _vivo(pid: int) -> bool:
     try:
         import psutil
@@ -189,24 +272,35 @@ def _vivo(pid: int) -> bool:
 
 
 def _fechar_presas(instancias: list[list[int]]) -> bool:
+    return _fechar_presas_motivo(instancias)[0]
+
+
+def _fechar_presas_motivo(instancias: list[list[int]]) -> tuple[bool, bool]:
     """Encerra só o Estúdio travado: o Python de verdade e depois o lançador dele, um por um, sem /T (vídeo ou
     análise rodando em segundo plano são processos à parte e continuam)."""
     import subprocess
     pids = [pid for inst in instancias for pid in inst]
+    negado = False
     for pid in pids:
         print(f"encerrando o Estúdio travado (pid {pid})", flush=True)
         try:
             if os.name == "nt":
-                subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=15,
-                               creationflags=0x08000000)
+                r = subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=15,
+                                   creationflags=0x08000000)
+                saida = (r.stdout or b"") + (r.stderr or b"")
+                if r.returncode != 0 and (b"negado" in saida.lower() or b"denied" in saida.lower()):
+                    negado = True
             else:
                 os.kill(pid, 9)
+        except PermissionError:
+            negado = True
         except Exception as e:
             print(f"  não consegui encerrar {pid}: {e}", flush=True)
     fim = time.time() + 10
     while time.time() < fim and any(_vivo(p) for p in pids):
         time.sleep(0.3)
-    return not any(_vivo(p) for p in pids)
+    ok = not any(_vivo(p) for p in pids)
+    return ok, (negado and not ok)
 
 
 def _soltar_mutex(nome: str = "handle") -> None:
@@ -221,6 +315,12 @@ def _soltar_mutex(nome: str = "handle") -> None:
         except OSError:
             pass
     setattr(_mutex_unico, nome, None)
+
+
+_TEXTO_ADMIN = ("O Estúdio de Cortes que está preso foi aberto como administrador, e eu não tenho permissão para "
+               "fechar ele.\n\nAbra o Gerenciador de Tarefas (Ctrl+Shift+Esc), procure “Python” ou “pythonw”, "
+               "clique em Finalizar tarefa e abra o Estúdio de novo. Ou reinicie o PC.\n\nDa próxima vez, abra o "
+               "Estúdio pelo atalho normal (sem “Executar como administrador”).")
 
 
 def _so_eu_recupero() -> bool:
@@ -272,10 +372,34 @@ def _ja_aberto() -> bool:
                 if _SILENCIOSO:                           # reaberto pelo atualizador: quem decide é o atualizador
                     return True
                 if not dono:
-                    if esperou > 60:
-                        print("vaga ocupada sem dono conhecido (app aberto como administrador?)", flush=True)
-                        aviso("O Estúdio de Cortes não responde e não consegui achar o processo dele (se ele foi "
-                              "aberto como administrador, eu não tenho permissão).\n\nReinicie o PC e abra de novo.")
+                    if esperou > 45:
+                        if _saude(timeout=15):            # só estava ocupado (vídeo, fila da noite): abre a janela
+                            abrir_janela(f"http://127.0.0.1:{PORTA}")
+                            return True
+                        presos, negado = _estudios_presos()
+                        print(f"vaga ocupada sem dono conhecido; Estúdios achados: {presos} (negado={negado})",
+                              flush=True)
+                        if presos:
+                            if recupero is None:
+                                recupero = _so_eu_recupero()
+                            if not recupero:
+                                if esperou > 120:
+                                    return True
+                                time.sleep(1.5 + random.random())
+                                continue
+                            if not aviso("O Estúdio de Cortes que estava aberto está preso e não responde.\n\n"
+                                         "Fechar o Estúdio preso e abrir de novo? (Vídeos ou análises rodando em "
+                                         "segundo plano continuam.)", pergunta=True):
+                                return True
+                            ok, sem_permissao = _fechar_presas_motivo(presos)
+                            if not ok:
+                                aviso(_TEXTO_ADMIN if sem_permissao else
+                                      "Não consegui fechar o Estúdio preso. Reinicie o PC e abra de novo.")
+                                return True
+                            continue                      # na próxima volta pega a vaga
+                        aviso(_TEXTO_ADMIN if negado else
+                              "O Estúdio de Cortes não responde e não achei o programa dele aberto.\n\n"
+                              "Reinicie o PC e abra de novo.")
                         return True
                 else:
                     if recupero is None:
@@ -285,8 +409,13 @@ def _ja_aberto() -> bool:
                                      "abrir de novo? (Vídeos ou análises rodando em segundo plano continuam.)",
                                      pergunta=True):
                             return True
-                        if not _fechar_presas([dono[0]]):
-                            aviso("Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
+                        if _saude(timeout=15):            # respondeu na última conferida: não fecha nada
+                            abrir_janela(f"http://127.0.0.1:{PORTA}")
+                            return True
+                        ok, sem_permissao = _fechar_presas_motivo([dono[0]])
+                        if not ok:
+                            aviso(_TEXTO_ADMIN if sem_permissao else
+                                  "Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
                             return True
                         continue                          # na próxima volta pega a vaga
                     if esperou > 120:                     # outro clique está cuidando disso e demorou demais

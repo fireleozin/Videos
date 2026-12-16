@@ -314,6 +314,7 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
                 v = str(ident.get(k) or "").strip()[:60]
                 if v and not (config.nome_provisorio(v) if k == "nome_canal" else config.arroba_provisoria(v)):
                     cfg[k] = v
+        cfg["pacote_importado_em"] = time.time()      # 1.6.2: "Primeiros passos" (importar o pacote do canal)
         config.salvar(cfg)
     if p["regras"] is not None:
         config.gravar_atomico(config.regras_do_canal(cid), p["regras"])

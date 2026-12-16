@@ -56,6 +56,7 @@ from .fila_api import router as _fila_router; app.include_router(_fila_router)  
 from .capitulos_api import router as _cap_router; app.include_router(_cap_router)  # noqa: E402,E702  capítulos do YouTube (1.6.2)
 from .previsao_api import router as _prev_router; app.include_router(_prev_router)  # noqa: E402,E702  fim da fila da noite (1.6.2)
 from . import fila  # noqa: E402
+from .pc_api import router as _pc_router; app.include_router(_pc_router)  # noqa: E402,E702  1.6.2: placa, PC, início
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
@@ -559,8 +560,8 @@ async def criar_lote(request: Request):
         except ValueError as e:
             erro(400, str(e))
     lote = pipeline.criar_lote(links, caminhos, d.get("nome") or "", modo, formato, refs, opcoes, canal)
-    if d.get("quando") == "noite":           # 1.6.1 (L4): "Processar à noite"
-        fila.agendar(lote, "analisar")
+    if d.get("quando") in ("noite", "noite_gerar"):  # 1.6.1 (L4): "Processar à noite"; 1.6.2: "e já gerar"
+        fila.agendar(lote, "analisar", gerar_depois=d.get("quando") == "noite_gerar")
         return {"id": lote, "noite": fila.resumo_lote(lote)}
     pid = pipeline.iniciar_em_segundo_plano("analisar", lote)
     pipeline.status(lote, "na_fila", 0.0, "Começando…", pid=pid)
@@ -630,6 +631,7 @@ def ver_lote(lote: str):
                         "postado": _postagem(c, _redes_item(cfg, dados.get("modo", "cortes"), c))[1],
                         "postado_em": _postagem(c, _redes_item(cfg, dados.get("modo", "cortes"), c))[0],
                         "descartado": bool(c.get("descartado")),
+                        "aprovado_pelo_app": bool(c.get("aprovado_pelo_app")),     # 1.6.2
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "resultado_post": c.get("resultado_post"),
                         **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
@@ -894,9 +896,24 @@ async def renderizar(lote: str, request: Request):
         agendar_render(lote, itens, corpo or {})
         return {"ok": True, "noite": fila.resumo_lote(lote)}
     fila.remover(lote)                             # gerar agora: sai da fila da noite (não gera duas vezes)
+    _tirar_selo_do_app(lote, itens)                # 1.6.2: a pessoa revisou e gerou: deixa de ser "aprovado pelo app"
     pid = pipeline.iniciar_em_segundo_plano("renderizar", lote, *itens)
     pipeline.status(lote, "renderizando", 0.0, "Começando a renderização…", pid=pid)
     return {"ok": True}
+
+
+def _tirar_selo_do_app(lote: str, itens: list) -> None:
+    try:
+        with config.trava(config.LOTES / lote / "plano.json"):
+            plano = pipeline.ler(lote, "plano.json") or {}
+            if plano.get("modo") == "edicao":
+                alvos = [plano.get("edicao") or {}]
+            else:
+                alvos = [c for c in plano.get("cortes") or [] if (c.get("id") in itens if itens else c.get("aprovado"))]
+            if any(a.pop("aprovado_pelo_app", None) for a in alvos):
+                pipeline.gravar(lote, "plano.json", plano)
+    except Exception as e:  # noqa: BLE001
+        print(f"[selo aprovado pelo app] {e}", flush=True)
 
 
 @app.post("/api/lotes/{lote}/reanalisar", status_code=202)
@@ -1128,6 +1145,7 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "legenda_completa": f"{descricao}\n\n{hashtags}".strip(), "nota_visual": visual.get("nota"),
                         "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador"),
                         "descartado": bool(c.get("descartado")),
+                        "aprovado_pelo_app": bool(c.get("aprovado_pelo_app")),     # 1.6.2: à noite, sem revisão
                         "resultado_post": c.get("resultado_post"), "canal": dados.get("canal") or "danilo",
                         **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
             _com_versao_curta(out, c, lote)
@@ -1921,11 +1939,27 @@ def salvar_chave_github(d: dict = Body(...)):
 
 
 @app.post("/api/atualizacao/instalar")
-def instalar_atualizacao():
-    if trabalho_ativo():
-        erro(409, "Espere terminar o que está sendo processado (análise, vídeos, downloads) e tente de novo.")
+async def instalar_atualizacao(request: Request):
+    """1.6.2: nunca troca o programa no meio de um vídeo, análise ou da fila da noite. Ocupado: 409 com
+    pode_esperar; {quando_terminar: true} = "Atualizar quando terminar" (o app espera e atualiza sozinho)."""
+    from . import pc_api
+    try:
+        corpo = await request.json()
+    except Exception:
+        corpo = {}
     if ao_encerrar is None:
         erro(409, "Para atualizar por aqui, abra o app pelo atalho Estúdio de Cortes (ou rode o instalar.bat).")
+    motivo = pc_api.ocupado_para_atualizar()
+    if motivo:
+        if (corpo or {}).get("quando_terminar"):
+            pc_api.esperar_e_atualizar(_atualizar_agora)
+            return {"esperando": True, "motivo": motivo}
+        raise HTTPException(status_code=409, detail={"mensagem": motivo + " Atualizar quando terminar?",
+                                                     "pode_esperar": True})
+    return _atualizar_agora()
+
+
+def _atualizar_agora() -> dict:
     try:
         r = atualizacao.iniciar(PORTA)
     except RuntimeError as e:

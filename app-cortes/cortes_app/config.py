@@ -34,6 +34,10 @@ PADRAO = {
     "pc_leve": False,
     "copia_leve": True,
     "fila_noite_hora": "01:00",            # "Processar à noite": hora em que a fila começa (com o app aberto)
+    # 1.6.2: placa de vídeo no detector de placas (DirectML; desligado até a pessoa testar e ligar) e a sugestão
+    # do modo PC leve (aparece uma vez só: "ligou", "agora_nao" ou "" = ainda não mostrou)
+    "usar_placa_video": False,
+    "pc_leve_sugerido": "",
     # Lote
     "cortes_por_lote": 5,
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)

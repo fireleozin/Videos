@@ -1,0 +1,177 @@
+// 1.6.2 (G1): Configurações › Sistema. "Testar minha placa de vídeo" (processador × placa num vídeo de teste que o
+// app cria na hora), "Usar a placa de vídeo" (desligado até testar), "Copiar relatório"; "Abrir o Estúdio quando o
+// Windows ligar"; "Copiar diagnóstico".
+import { useEffect, useState } from 'react'
+import { ClipboardCopy, Cpu, Download, Gauge, Power, Trash2 } from 'lucide-react'
+import { apiPC, type EstadoPlaca } from '../api/pc'
+import { apiDia } from '../api/diaADia'
+import { copiar } from '../lib/formato'
+import { useToast } from './Toast'
+import { Aviso, Barra, Botao, Interruptor, useConfirmar } from './ui'
+import { useApp } from '../lib/contexto'
+import { DICA_TOMADA } from './FilaNoite'
+
+const SEGUNDOS_TESTE = 75
+
+export function PlacaVideo() {
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [e, setE] = useState<EstadoPlaca | null>(null)
+  const [agora, setAgora] = useState(Date.now())
+  const carregar = () => apiPC.placa().then(setE).catch(() => setE(null))
+  useEffect(() => { void carregar() }, [])
+  const rodando = !!(e?.testando || e?.instalando)
+  useEffect(() => {
+    if (!rodando) return
+    const t = setInterval(() => {
+      setAgora(Date.now())
+      apiPC.placa().then((d) => {
+        setE((antes) => {
+          if (antes?.testando && !d.testando) {
+            if (d.erro_teste) toast.info(d.erro_teste)
+            else toast.ok('Teste da placa de vídeo terminado.')
+          }
+          if (antes?.instalando && !d.instalando) {
+            if (d.componente) toast.ok('Componente da placa de vídeo instalado. Agora clique em Testar.')
+            else if (d.erro_instalar) toast.info(d.erro_instalar)
+          }
+          return d
+        })
+      }).catch(() => {})
+    }, 1500)
+    return () => clearInterval(t)
+  }, [rodando, toast])
+
+  if (!e) return null
+  async function testar() {
+    try { setE(await apiPC.testar()) } catch (x) { toast.erro(x) }
+  }
+  async function instalar() {
+    if (!(await confirmar({
+      titulo: 'Instalar o componente da placa de vídeo?',
+      texto: 'É o DirectML da Microsoft (grátis, ~20 MB), que deixa o detector de placas rodar na placa de vídeo (AMD, NVIDIA ou Intel). Fica na pasta do app, no mesmo disco dele. Dá para apagar depois.',
+      confirmar: 'Instalar',
+    }))) return
+    try { setE(await apiPC.instalarComponente()) } catch (x) { toast.erro(x) }
+  }
+  async function remover() {
+    if (!(await confirmar({ titulo: 'Apagar o componente da placa de vídeo?', texto: 'O detector de placas volta a usar só o processador.', confirmar: 'Apagar', perigo: true }))) return
+    try { setE(await apiPC.removerComponente()) } catch (x) { toast.erro(x) }
+  }
+  async function ligar(v: boolean) {
+    try { setE(await apiPC.ligarPlaca(v)); toast.ok(v ? 'O detector de placas vai usar a placa de vídeo nos próximos vídeos.' : 'O detector de placas volta para o processador.') } catch (x) { toast.erro(x) }
+  }
+  async function copiarRelatorio() {
+    try {
+      const r = await apiPC.relatorio()
+      if (await copiar(r.texto)) toast.ok('Relatório copiado. Cole na conversa de ajuda (Ctrl+V).')
+      else toast.erro('Não consegui copiar.')
+    } catch (x) { toast.erro(x) }
+  }
+  const res = e.resumo
+  const passou = e.teste_desde ? Math.max(0, (agora / 1000) - e.teste_desde) : 0
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-start gap-3">
+        <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
+        <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
+          O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo no detector de placas e na
+          exportação. Leva cerca de 1 minuto; o PC pode ficar lento nesse tempo. Funciona com placas AMD, NVIDIA e Intel.
+        </div>
+      </div>
+
+      {e.testando ? (
+        <div className="pl-7">
+          <p className="text-[13px] text-texto">Testando… ({Math.round(passou)} s)</p>
+          <Barra valor={Math.min(passou / SEGUNDOS_TESTE, 0.95)} className="mt-1.5 max-w-sm" />
+        </div>
+      ) : res ? (
+        <div className="space-y-1 pl-7">
+          <p className="text-[14px] font-medium text-texto">{res.frase}</p>
+          {res.detalhe_exportacao && <p className="text-[13px] text-texto2">{res.detalhe_exportacao}</p>}
+          {res.driver && <p className="text-[13px] text-texto2">{res.driver}</p>}
+        </div>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-2 pl-7">
+        <Botao icone={Cpu} carregando={e.testando} disabled={e.instalando} onClick={testar}>{e.ultimo_teste ? 'Testar de novo' : 'Testar minha placa de vídeo'}</Botao>
+        {e.windows && !e.componente && <Botao variante="fantasma" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa</Botao>}
+        {e.ultimo_teste && <Botao variante="fantasma" icone={ClipboardCopy} onClick={copiarRelatorio}>Copiar relatório</Botao>}
+        {e.componente && <Botao variante="fantasma" tam="sm" icone={Trash2} className="hover:text-erro" onClick={remover}>Apagar o componente</Botao>}
+      </div>
+
+      <div className="border-t border-linha pt-3">
+        <Interruptor ligado={e.ligado} mudar={ligar} desativado={!e.componente}
+          rotulo="Usar a placa de vídeo no detector de placas"
+          descricao={e.componente
+            ? 'Desligado por padrão. Ligue depois de testar e ver “Recomendado ligar”. Se a placa falhar, o app volta sozinho para o processador.'
+            : e.windows ? 'Instale antes o componente da placa (botão acima).' : 'Só no Windows.'} />
+        <p className="mt-1 text-[12px] leading-[18px] text-texto3">A exportação dos vídeos já usa a placa quando dá (Avançado › Exportação).</p>
+      </div>
+    </div>
+  )
+}
+
+export function AbrirComWindows() {
+  const toast = useToast()
+  const [e, setE] = useState<{ suportado: boolean; ligado: boolean } | null>(null)
+  useEffect(() => { apiPC.pc().then((d) => setE(d.abrir_com_windows)).catch(() => setE(null)) }, [])
+  if (!e || !e.suportado) return null
+  async function mudar(v: boolean) {
+    try {
+      setE(await apiPC.abrirComWindows(v))
+      toast.ok(v ? 'O Estúdio vai abrir sozinho quando o Windows ligar.' : 'O Estúdio não abre mais sozinho com o Windows.')
+    } catch (x) { toast.erro(x) }
+  }
+  return (
+    <div className="mt-3 border-t border-linha pt-3">
+      <Interruptor ligado={e.ligado} mudar={mudar} rotulo={<span className="inline-flex items-center gap-1.5"><Power className="h-3.5 w-3.5" aria-hidden />Abrir o Estúdio quando o Windows ligar</span>}
+        descricao={`Se o PC reiniciar de madrugada, a fila da noite volta sozinha. Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho. ${DICA_TOMADA}`} />
+    </div>
+  )
+}
+
+export function BotaoCopiarDiagnostico() {
+  const toast = useToast()
+  const [ocupado, setOcupado] = useState(false)
+  async function ir() {
+    setOcupado(true)
+    try {
+      const d = await apiDia.diagnostico()
+      if (await copiar(d.texto)) toast.ok('Diagnóstico copiado. Cole na conversa de ajuda (Ctrl+V).')
+      else toast.erro('Não consegui copiar.')
+    } catch (x) { toast.erro(x) } finally { setOcupado(false) }
+  }
+  return <Botao variante="fantasma" icone={ClipboardCopy} carregando={ocupado} onClick={ir}>Copiar diagnóstico</Botao>
+}
+
+/** 1.6.2: tela Hoje, uma vez só: "Seu PC é mais simples: ligar o modo PC leve?" (pelo teste do PC quando houver;
+ *  senão pela ficha: até 4 núcleos ou até 8 GB de memória). */
+export function SugestaoPcLeve() {
+  const toast = useToast()
+  const { atualizarConfig } = useApp()
+  const [motivo, setMotivo] = useState<'' | 'medido' | 'ficha'>('')
+  const [ocupado, setOcupado] = useState(false)
+  useEffect(() => { apiPC.pc().then((d) => setMotivo(d.sugerir_pc_leve)).catch(() => {}) }, [])
+  if (!motivo) return null
+  async function responder(r: 'ligar' | 'agora_nao') {
+    setOcupado(true)
+    try {
+      await apiPC.responderPcLeve(r)
+      setMotivo('')
+      atualizarConfig?.()
+      toast.ok(r === 'ligar' ? 'Modo PC leve ligado. Dá para desligar em Configurações › Sistema.' : 'Tudo bem. O modo PC leve fica em Configurações › Sistema.')
+    } catch (x) { toast.erro(x) } finally { setOcupado(false) }
+  }
+  return (
+    <Aviso icone={Gauge} titulo="Seu PC é mais simples: ligar o modo PC leve?"
+      acao={<span className="flex flex-wrap gap-2">
+        <Botao tam="sm" variante="primario" carregando={ocupado} onClick={() => responder('ligar')}>Ligar</Botao>
+        <Botao tam="sm" variante="fantasma" disabled={ocupado} onClick={() => responder('agora_nao')}>Agora não</Botao>
+      </span>}>
+      {motivo === 'medido' ? 'No teste, este PC foi devagar para exportar vídeo.' : 'Este PC tem poucos núcleos ou pouca memória.'} Com o
+      modo PC leve, o app demora um pouco mais, mas o computador não trava enquanto ele trabalha.
+    </Aviso>
+  )
+}

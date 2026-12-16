@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, Check } from 'lucide-react'
 import { cx } from '../lib/formato'
-import { useGuardado } from '../lib/guardado'
+import { gravarGuardado, useGuardado } from '../lib/guardado'
 import { BotaoFecharAjuda } from './Dica'
 import { Barra, Cartao } from './ui'
 
@@ -9,13 +9,31 @@ export interface PassoInicial {
   id: string
   titulo: string
   feito: boolean
-  para: string
+  /** link do botão; ou aoClicar (ex.: abrir o "Como gravar", instalar o componente) */
+  para?: string
+  aoClicar?: () => void
   acao: string
+  /** 1.6.2: dá para pular (conta como feito) */
+  pulavel?: boolean
+  /** linha curta embaixo do título */
+  dica?: string
 }
 
-/** Primeiros passos na tela Hoje: some sozinho quando tudo estiver feito (ou com o X). */
-export function ChecklistPrimeirosPassos({ passos }: { passos: PassoInicial[] }) {
-  const [escondido, setEscondido] = useGuardado('primeiros-passos-escondido', false)
+const CHAVE_ESCONDIDO = 'primeiros-passos-escondido'
+const CHAVE_PULADOS = 'primeiros-passos-pulados'
+
+/** 1.6.2: Configurações › Sistema › "Ver os primeiros passos de novo". */
+export function reabrirPrimeirosPassos() {
+  gravarGuardado(CHAVE_ESCONDIDO, false)
+  gravarGuardado(CHAVE_PULADOS, [])
+}
+
+/** Primeiros passos na tela Hoje: some sozinho quando tudo estiver feito (ou com o X). 1.6.2: cada passo tem o
+ *  botão direto; os opcionais têm "Pular"; reabre em Configurações › Sistema › Ajuda. */
+export function ChecklistPrimeirosPassos({ passos: todos }: { passos: PassoInicial[] }) {
+  const [escondido, setEscondido] = useGuardado(CHAVE_ESCONDIDO, false)
+  const [pulados, setPulados] = useGuardado<string[]>(CHAVE_PULADOS, [])
+  const passos = todos.map((p) => (pulados.includes(p.id) ? { ...p, feito: true } : p))
   const feitos = passos.filter((p) => p.feito).length
   if (escondido || !passos.length || feitos === passos.length) return null
   const proximo = passos.find((p) => !p.feito)
@@ -24,7 +42,7 @@ export function ChecklistPrimeirosPassos({ passos }: { passos: PassoInicial[] })
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 id="primeiros-passos" className="text-[16px] font-semibold">Primeiros passos</h2>
-          <p className="mt-0.5 text-[13px] text-texto2"><span className="num">{feitos} de {passos.length}</span> feitos · este quadro some quando terminar</p>
+          <p className="mt-0.5 text-[13px] text-texto2"><span className="num">{feitos} de {passos.length}</span> feitos · este quadro some quando terminar (e volta em Configurações › Sistema)</p>
         </div>
         <BotaoFecharAjuda fechar={() => setEscondido(true)} rotulo="Esconder os primeiros passos" />
       </div>
@@ -35,11 +53,25 @@ export function ChecklistPrimeirosPassos({ passos }: { passos: PassoInicial[] })
           <li key={p.id} className="flex min-h-[44px] items-center gap-3 py-1.5">
             <span aria-hidden className={cx('num flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
               p === proximo ? 'bg-primario text-primario-texto' : 'border border-linha2 text-texto3')}>{i + 1}</span>
-            <span className="min-w-0 flex-1 text-[14px] text-texto">{p.titulo}</span>
-            <Link to={p.para} className={cx('inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium',
-              p === proximo ? 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>
-              {p.acao}<ArrowRight className="h-3.5 w-3.5" />
-            </Link>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[14px] text-texto">{p.titulo}</span>
+              {p.dica && <span className="block text-[12px] leading-4 text-texto3">{p.dica}</span>}
+            </span>
+            {p.pulavel && (
+              <button type="button" onClick={() => setPulados([...pulados, p.id])}
+                className="inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[13px] text-texto3 hover:bg-painel2 hover:text-texto">Pular</button>
+            )}
+            {p.aoClicar ? (
+              <button type="button" onClick={p.aoClicar} className={cx('inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium',
+                p === proximo ? 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>
+                {p.acao}<ArrowRight className="h-3.5 w-3.5" />
+              </button>
+            ) : (
+              <Link to={p.para ?? '/'} className={cx('inline-flex h-8 shrink-0 items-center gap-1 rounded-lg px-2.5 text-[13px] font-medium',
+                p === proximo ? 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>
+                {p.acao}<ArrowRight className="h-3.5 w-3.5" />
+              </Link>
+            )}
           </li>
         ))}
       </ol>

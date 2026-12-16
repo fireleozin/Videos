@@ -24,6 +24,23 @@ def ver_fila():
     return dict(fila.para_tela(), pc_leve=leve.ligado(), pc_leve_ocupado=leve.ocupado())
 
 
+@router.post("/fila/retomar")
+def retomar(d: dict = Body(default={})):
+    """1.6.2: depois de o app ficar fechado (ou o PC reiniciar) na hora da fila. {quando: "agora"|"noite"}."""
+    d = d if isinstance(d, dict) else {}
+    try:
+        return fila.retomar(str(d.get("quando") or ""))
+    except ValueError as e:
+        _erro(400, str(e))
+
+
+@router.delete("/fila/relatorio")
+def fechar_relatorio():
+    """"Entendi" no cartão "O que a noite fez" da tela Hoje."""
+    fila.fechar_relatorio()
+    return {"ok": True}
+
+
 def validar_render(lote: str) -> None:
     """As mesmas conferências do "Gerar agora" (servidor.renderizar)."""
     dados = pipeline.ler(lote, "lote.json", {}) or {}
@@ -69,7 +86,7 @@ def por_na_fila(lote: str, d: dict = Body(default={})):
     if etapa == "renderizar":
         agendar_render(lote, [str(i) for i in (d.get("itens") or [])], d)
     else:
-        fila.agendar(lote, etapa)
+        fila.agendar(lote, etapa, gerar_depois=bool(d.get("gerar_depois")))
     return dict(fila.para_tela(), lote=fila.resumo_lote(lote))
 
 
@@ -107,3 +124,4 @@ def tirar_da_fila(lote: str):
     if not fila.cancelar(lote):
         _erro(404, "Este lote não está na fila da noite.")
     return {"ok": True}
+

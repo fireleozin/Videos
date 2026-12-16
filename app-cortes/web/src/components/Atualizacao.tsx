@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ArrowUpCircle, Download } from 'lucide-react'
-import { api } from '../api/client'
+import { api, ErroApi } from '../api/client'
+import { apiPC } from '../api/pc'
 import type { Atualizacao } from '../api/types'
 import { useApp } from '../lib/contexto'
 import { useFora } from '../lib/hooks'
@@ -17,6 +18,7 @@ export function useInstalarAtualizacao() {
   const confirmar = useConfirmar()
   const { atividade } = useApp()
   const [instalando, setInstalando] = useState(false)
+  // 1.6.2: com trabalho rodando o botão continua valendo (ele pergunta "Atualizar quando terminar?")
   const ocupado = !!atividade?.trabalhos.length
 
   async function instalar(versao: string | null | undefined): Promise<boolean> {
@@ -33,8 +35,25 @@ export function useInstalarAtualizacao() {
       toast.info('Atualizando… o app vai fechar e abrir de novo sozinho em alguns minutos.')
       return true
     } catch (e) {
-      toast.erro(e)
       setInstalando(false)
+      // 1.6.2: vídeo, análise ou fila da noite no meio: nunca troca o programa agora; oferece esperar
+      if (e instanceof ErroApi && e.status === 409 && /quando terminar/i.test(e.message)) {
+        const esperar = await confirmar({
+          titulo: 'Atualizar quando terminar?',
+          texto: `${e.message.replace(/\s*Atualizar quando terminar\?\s*$/i, '')} O app espera terminar e atualiza sozinho (fecha e abre de novo). Nada que está rodando é interrompido.`,
+          confirmar: 'Atualizar quando terminar', cancelar: 'Agora não',
+        })
+        if (!esperar) return false
+        try {
+          await apiPC.atualizarQuandoTerminar()
+          toast.ok('Combinado: o app atualiza sozinho quando terminar o que está rodando.')
+          return true
+        } catch (e2) {
+          toast.erro(e2)
+          return false
+        }
+      }
+      toast.erro(e)
       return false
     }
   }
@@ -107,14 +126,14 @@ export function ChipAtualizacao() {
             </div>
           )}
           {ocupado && (
-            <p className="mx-4 mb-1 text-[12px] leading-[18px] text-atencao">Tem coisa sendo processada agora. Espere terminar para atualizar, senão o trabalho é interrompido.</p>
+            <p className="mx-4 mb-1 text-[12px] leading-[18px] text-texto2">Tem coisa sendo processada agora: o app pergunta se atualiza quando terminar (nada é interrompido).</p>
           )}
           <div className="flex items-center justify-between gap-2 border-t border-linha px-4 py-3">
             <Link to="/configuracoes?aba=sistema#atualizacoes" onClick={() => setAberto(false)}
               className="inline-flex h-8 items-center whitespace-nowrap rounded-md text-[13px] text-texto2 hover:text-texto hover:underline">Mais detalhes</Link>
             <div className="flex gap-2">
               <Botao tam="sm" variante="fantasma" onClick={lembrarDepois}>Lembrar depois</Botao>
-              <Botao tam="sm" variante="primario" icone={Download} carregando={instalando} disabled={ocupado}
+              <Botao tam="sm" variante="primario" icone={Download} carregando={instalando}
                 onClick={async () => { if (await instalar(versao)) setAberto(false) }}>Atualizar agora</Botao>
             </div>
           </div>

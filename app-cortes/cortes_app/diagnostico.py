@@ -186,6 +186,41 @@ def _gpu() -> str:
         return "-"
 
 
+def _pc() -> str:
+    try:
+        from . import placa_video
+        hw = placa_video.hardware()
+        return (f"{hw.get('processador')} · {hw.get('nucleos_fisicos')} núcleos físicos / {hw.get('nucleos')} lógicos"
+                f" · {hw.get('ram_gb')} GB de memória")
+    except Exception as e:  # noqa: BLE001
+        return f"não deu para ler ({type(e).__name__})"
+
+
+def _extras_162() -> list:
+    """1.6.2: ficha do PC, o teste da placa de vídeo, o fim do app.log e do tmp/atualizacao.log (a dona ajuda o
+    Danilo de longe com isto). Tudo passa pelo redigir() no fim, como o resto."""
+    out = ["--- PC ---", f"Processador e memória: {_pc()}"]
+    try:
+        from . import fila, leve, placa_video
+        t = placa_video.ultimo_teste()
+        out.append(f"Modo PC leve: {'ligado' if leve.ligado() else 'desligado'} · placa no detector: "
+                   f"{'ligada' if placa_video.ligado() else 'desligada'} · componente DirectML: "
+                   f"{placa_video.instalado() or 'não instalado'}")
+        if t:
+            out += ["", "--- Teste da placa de vídeo ---", *placa_video.relatorio_texto(t).splitlines()[1:]]
+        f = fila.para_tela()
+        out += ["", "--- Fila da noite ---", f"Hora {f['hora']} · {len(f['itens'])} na fila · rodando: "
+                f"{'sim' if f.get('rodando') else 'não'}" + (" · não terminou (app fechado na hora)" if f.get('retomar')
+                                                             else "")]
+    except Exception as e:  # noqa: BLE001
+        out.append(f"(extras: {type(e).__name__})")
+    out += ["", "--- Fim do app.log ---", *[ln[:300] for ln in _ultimas_linhas(config.DADOS / "app.log", 40)]]
+    atual = config.BASE.parent / "tmp" / "atualizacao.log"
+    linhas = _ultimas_linhas(atual, 30)
+    out += ["", "--- Fim do tmp/atualizacao.log ---", *([ln[:300] for ln in linhas] or ["(nenhuma atualização)"]), ""]
+    return out
+
+
 def montar(versao: str = "") -> dict:
     """{texto, gerado_em}: o relatório pronto para copiar (já redigido)."""
     from . import midia
@@ -214,6 +249,7 @@ def montar(versao: str = "") -> dict:
         "--- Últimos erros (app.log) ---",
         *(erros_do_log() or ["(nenhum)"]),
         "",
+        *_extras_162(),
         "(Este texto não leva chaves, senhas, e-mails nem nomes: o app tira antes de copiar.)",
     ]
     return {"texto": redigir("\n".join(partes)), "gerado_em": time.time()}

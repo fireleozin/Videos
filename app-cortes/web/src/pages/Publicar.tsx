@@ -16,6 +16,7 @@ import { useDados } from '../lib/hooks'
 import { ComentarioFixar } from '../components/PosPostagem'
 import { BotaoCelular, BotaoCelularDia } from '../components/EnviarCelular'
 import { GuiaAgendar } from '../components/Agendamento'
+import { SeloAprovadoPeloApp } from '../components/FilaNoite'
 
 const separar = (h: string) => h.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean).map((x) => (x.startsWith('#') ? x : `#${x}`))
 const eCurta = (c: CorteBiblioteca, v: string | null) => (c.versao === 'curta') === (v === 'curta')
@@ -237,6 +238,7 @@ export default function Publicar() {
                   ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
                   : <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
                 <Selo>{mmss(atual.duracao)}</Selo>
+                {atual.aprovado_pelo_app && <SeloAprovadoPeloApp />}
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
