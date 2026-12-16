@@ -172,6 +172,10 @@ Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo
 - Críticos da 1.6.1 (menores): legenda sem juntar palavras de frases diferentes (quebra em pontuação/pausa > 0,3 s);
   capa da versão curta com quadro forte e sem legenda; crossfade do loop mais curto ou na batida; cartão "O que saiu"
   fechado por padrão; barra de baixo da revisão mais curta em 1093 px.
+- B1 Depois de atualizar para a 1.6.1 no PC da dona, o atalho mostrou "não responde e não consegui achar o processo
+  dele" (vaga ocupada sem dono conhecido); reiniciar o PC resolveu. Investigar com dados/app.log e tmp/atualizacao.log:
+  processo antigo preso segurando o mutex depois da troca, ou dono sem app.pid legível. Melhorar: o próprio aviso
+  oferecer "Fechar o Estúdio preso" (procurar pythonw com cortes_app.inicio do mesmo usuário) em vez de só "reinicie o PC".
 - Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
   ElevenLabs num repositório separado.
 
