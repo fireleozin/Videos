@@ -112,7 +112,7 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
   function porBipe(l: LinhaLegenda) {
     mudar((x) => {
       const novos: ItemOcultar[] = l.palavroes_sem_bipe.map((p) => ({ video: l.video, inicio: +(p.t - 0.04).toFixed(2), fim: +(p.fim + 0.04).toFixed(2),
-        motivo: 'palavrao', acao: 'bipar', texto: p.w }))
+        motivo: 'palavrao', acao: 'bipar', texto: p.w, manual: true }))
       x.ocultar = [...(x.ocultar ?? []), ...novos]
     })
     setMudouDesdeGerar(true)

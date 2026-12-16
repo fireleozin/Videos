@@ -153,3 +153,22 @@ def test_pedaco_sugerido_encaixa_na_frase():
     assert fim == pytest.approx(28.8 + 0.3)           # fim da frase "p28." (~20 s: "p21." daria curto demais)
     ini2, fim2 = busca_fala.pedaco_sugerido([[1.0, 1.4, "oi"]], 0, 0, 5.0)
     assert ini2 == pytest.approx(0.75) and fim2 == 5.0       # começo da fala; o fim não passa do vídeo
+
+
+def test_bipe_posto_a_mao_fica_quando_o_app_refaz_a_lista():
+    from cortes_app import heuristica, pipeline
+    cfg = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}})
+    tr = {"duracao": 6.0, "palavras": [[0.5, 0.9, "olha", 0.95], [1.0, 1.4, "isso", 0.95]], "segmentos": []}
+    manual = {"video": "V1", "inicio": 0.96, "fim": 1.44, "motivo": "palavrao", "acao": "bipar", "texto": "p*rra",
+              "manual": True}
+    c = {"trechos": [{"video": "V1", "inicio": 0, "fim": 5}], "ocultar": [manual]}
+    heuristica._ocultar(c, {"V1": {"id": "V1", "caminho": "x.mp4", "transcricao": tr}}, cfg)
+    assert any(x.get("manual") and x["inicio"] == 0.96 for x in c["ocultar"])
+    c2 = {"trechos": [{"video": "V2", "inicio": 0, "fim": 5}], "ocultar": [manual]}     # vídeo saiu do corte
+    heuristica._ocultar(c2, {"V2": {"id": "V2", "caminho": "y.mp4", "transcricao": tr}}, cfg)
+    assert not c2["ocultar"]
+
+
+def test_palavra_trocada_vem_marcada():
+    out = legendas.aplicar_trocas(ORIG, [{"video": "V1", "inicio": 1.0, "fim": 2.3, "texto": "a b c"}], "V1")
+    assert all(len(w) == 5 and w[4] == "troca" for w in out)

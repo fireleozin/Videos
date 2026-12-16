@@ -64,6 +64,10 @@ export interface RespostaLinhas { linhas: LinhaLegenda[]; sem_transcricao: boole
 export interface RespostaBusca { q: string; resultados: ResultadoBusca[]; total: number; mais: boolean }
 
 declare module './types' {
+  interface ItemOcultar {
+    /** 1.6.2: bipe posto à mão na aba "Legenda" (fica mesmo quando o app refaz a lista) */
+    manual?: boolean
+  }
   interface Corte {
     /** 1.6.2 (E1): frases da legenda reescritas só neste vídeo */
     legenda_trocas?: TrocaLegenda[]

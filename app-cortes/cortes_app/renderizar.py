@@ -2513,6 +2513,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 palavrao = any(w[0] < ob and pausas._fim_real(w) > oa for oa, ob in oc_palavrao)
                 acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa
                          and not (palavrao and (oa, ob) in oc_palavrao)}
+                if len(w) > 4 and w[4] == "troca":    # 1.6.2: a pessoa escreveu: nada de ••• nem "fora da legenda"
+                    acoes -= {"mascarar", "sem_legenda"}
                 oculta = privacidade.dentro(w[0], sensiveis.get(vid, [])) or bool(acoes & {"bipar", "mascarar"})
                 if oculta and ult_oculta is not None and palavras and palavras[-1][2] == "•••" \
                         and palavras[-1][3] == i and offset + ini - palavras[-1][1] < 0.6:
@@ -2539,6 +2541,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 ws_in = [w for w in palavras_vid if oa <= (float(w[0]) + pausas._fim_real(w)) / 2 <= ob]
                 if ws_in:
                     faixas_som.append((min(float(w[0]) for w in ws_in), max(pausas._fim_real(w) for w in ws_in)))
+                else:          # 1.6.2: bipe posto à mão (aba "Legenda") sem palavra da transcrição ali: a faixa dele
+                    faixas_som.append((oa, ob))
                 continue
             if ac == "bipar":
                 # o bipe cobre o campo (que já vem com ±250 ms) e 40 ms além de cada palavra dita dentro dele

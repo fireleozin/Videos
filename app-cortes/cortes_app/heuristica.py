@@ -2297,6 +2297,14 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                 itens.remove(x)
     for x in itens:
         x.pop("_bloco", None)
+    # 1.6.2 (E1): bipe posto à mão na aba "Legenda" (palavrão escrito numa troca) fica, mesmo refazendo a lista
+    for x in c.get("ocultar") or []:
+        if isinstance(x, dict) and x.get("manual") and isinstance(x.get("video"), str) \
+                and any(t.get("video") == x["video"] for t in c.get("trechos", [])):
+            try:
+                itens.append({**x, "inicio": float(x["inicio"]), "fim": float(x["fim"])})
+            except (KeyError, TypeError, ValueError):
+                continue
     itens.sort(key=lambda x: (x["video"], x["inicio"]))
     vistos, out = set(), []
     for x in itens:

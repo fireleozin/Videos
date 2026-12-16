@@ -3033,7 +3033,7 @@ def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim:
 
 def aplicar_trocas(palavras: list, trocas, video: str, curta: bool = False, cfg: dict | None = None) -> list:
     """Palavras da transcrição do vídeo `video` ([ini, fim, palavra, prob], tempo de origem) com as trocas da aba
-    "Legenda" aplicadas. `curta`: é a versão curta ("os dois" da edição); a troca com versao "longa" não vale nela, e
+    "Legenda" aplicadas (a palavra trocada leva um 5º campo "troca"). `curta`: é a versão curta ("os dois" da edição); a troca com versao "longa" não vale nela, e
     a "curta" só vale nela. Palavrão escrito pela pessoa sai mascarado (C*RALHO); a palavra trocada tem
     probabilidade 1 (nunca some como "duvidosa"). Sem troca para o vídeo, devolve a mesma lista."""
     ts = [t for t in trocas_validas(trocas) if t["video"] == video
@@ -3045,7 +3045,7 @@ def aplicar_trocas(palavras: list, trocas, video: str, curta: bool = False, cfg:
         idx = [i for i, w in enumerate(palavras or []) if i not in usados and _cobre(t, w)]
         usados.update(idx)
         for a, b, p in distribuir_tempo([palavras[i] for i in idx], t["texto"], t["inicio"], t["fim"]):
-            novas.append([a, b, mascarar_palavrao(p, cfg), 1.0])
+            novas.append([a, b, mascarar_palavrao(p, cfg), 1.0, "troca"])
     resto = [w for i, w in enumerate(palavras or []) if i not in usados]
     return sorted(resto + novas, key=lambda w: (_f(w[0]) or 0.0))
 

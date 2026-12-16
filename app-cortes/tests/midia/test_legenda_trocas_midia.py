@@ -49,3 +49,25 @@ def test_troca_so_na_longa_nao_entra_na_curta(app_isolado, video_sintetico, tmp_
     rend.renderizar_corte(dict(item, _render_curto=True), {"V1": str(v)}, {"V1": TR}, cfg, tmp_path / "t2",
                           tmp_path / "c.mp4", previa=True)
     assert "partiu" not in textos[-1] and "bora" in textos[-1]
+
+
+def test_palavra_corrigida_nao_sai_mascarada_nem_escondida(app_isolado, video_sintetico, tmp_path, monkeypatch):
+    """A palavra que o Whisper ouviu mal ("ruchada", prob baixa) é a que a pessoa mais corrige: o texto novo aparece
+    (sem ••• nem "fora da legenda"); o bipe posto à mão toca mesmo sem palavra da transcrição ali."""
+    v = video_sintetico("deitado", dur=6.0)
+    cfg = pipeline.cfg_do_lote({"canal": "danilo", "opcoes": {}})
+    textos = _espiar(monkeypatch)
+    c = {"id": "C1", "titulo_gancho": "", "modo": "auto", "tirar_pausas": False, "legendas": True,
+         "trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}],
+         "ocultar": [{"video": "V1", "inicio": 1.4, "fim": 1.9, "motivo": "baixa_confianca", "acao": "mascarar",
+                      "texto": "dia"},
+                     {"video": "V1", "inicio": 3.0, "fim": 3.4, "motivo": "palavra_duvidosa", "acao": "sem_legenda",
+                      "texto": "mano"},
+                     {"video": "V1", "inicio": 3.52, "fim": 3.7, "motivo": "palavrao", "acao": "bipar",
+                      "texto": "p*rra", "manual": True}],
+         "legenda_trocas": [{"id": "t1", "video": "V1", "inicio": 1.4, "fim": 2.0, "texto": "dia"},
+                            {"id": "t2", "video": "V1", "inicio": 3.0, "fim": 3.45, "texto": "mano"}]}
+    rend.renderizar_corte(c, {"V1": str(v)}, {"V1": TR}, cfg, tmp_path / "t", tmp_path / "s.mp4", previa=True)
+    assert "dia" in textos[-1] and "mano" in textos[-1] and "•••" not in textos[-1]
+    ocultos = c["efeitos_usados"]["ocultos"]
+    assert any(a <= 3.55 and b >= 3.68 for a, b in ocultos), ocultos      # "bora" (meio em 3,75) fica de fora
