@@ -82,17 +82,25 @@ def _par_inseparavel(prev: dict, wd: dict) -> bool:
                 or (re.search(r"\d[\d.,]*\+?$", a) and re.sub(r"[^\wÀ-ú%]", "", b).upper() in _UNIDADES_JUNTAS))
 
 
-def _blocos(palavras: list, max_pal=3, max_chars=16, pausa=0.45) -> list:
+# fim de frase: . ! ? … (também com aspas/parêntese depois: "você." ou "você.\"")
+_FIM_FRASE = re.compile(r"[.?!…]+[\"')\]”’»]*$")
+_SO_PONTUACAO = re.compile(r"[.,;:!?…]+")
+PAUSA_BLOCO = 0.3          # 1.6.2: pausa maior que isso começa outro bloco (antes 0,45 s juntava frases diferentes)
+
+
+def _blocos(palavras: list, max_pal=3, max_chars=16, pausa=PAUSA_BLOCO) -> list:
+    """Blocos da legenda palavra por palavra: nunca juntam o fim de uma frase com o começo da outra (. ! ? …), nem
+    palavras separadas por pausa maior que `pausa` (1.6.2: "por você." + "Obrigado" virava "VOCÊ OBRIGADO")."""
     blocos, cur = [], []
     for wd in palavras:
         if cur:
             prev = cur[-1]
             tam = sum(len(x["w"]) + 1 for x in cur) + len(wd["w"])
-            if _par_inseparavel(prev, wd) and wd["t"] - prev["fim"] <= pausa and wd["seg"] == prev["seg"]:
+            if _par_inseparavel(prev, wd) and wd["t"] - prev["fim"] <= max(pausa, 0.45) and wd["seg"] == prev["seg"]:
                 cur.append(wd)
                 continue
             if (len(cur) >= max_pal or tam > max_chars or wd["t"] - prev["fim"] > pausa
-                    or re.search(r"[.?!]$", prev["raw"]) or (prev["raw"].endswith(",") and len(cur) >= 2)
+                    or _FIM_FRASE.search(str(prev["raw"]).strip()) or (prev["raw"].endswith(",") and len(cur) >= 2)
                     or wd["seg"] != prev["seg"]):
                 blocos.append(cur)
                 cur = []
@@ -602,7 +610,9 @@ def _juntar_hifens(palavras: list) -> list:
         p = p.strip()
         # algarismo depois de "R$" ou de um número que termina em "," / "." ("R$8," + "00"), só se vier colado
         # na fala: "6h47," + "12" (pausa de 0,3 s, outra frase) não vira "6h47,12"
-        colar = p[:1] in ("-", "$", ",", ".", "%") and len(p) > 1 or (
+        # pontuação solta ("." "?" "…" de outro motor de transcrição) vai para a palavra de antes: sem isso a quebra
+        # de frase da legenda não acontecia ("VOCÊ OBRIGADO", 1.6.2)
+        colar = p[:1] in ("-", "$", ",", ".", "%") and len(p) > 1 or bool(out and _SO_PONTUACAO.fullmatch(p)) or (
             out and re.fullmatch(r"\d[\d.,]*", p) and (re.search(r"R\$$", out[-1][2]) or (
                 re.fullmatch(r"(R\$\s?)?\d[\d.]*[.,]", out[-1][2]) and a - out[-1][1] <= 0.12)))
         if out and colar and out[-1][3] == seg:
@@ -2895,3 +2905,239 @@ def gerar_srt(palavras: list, censura: dict, caminho: str) -> None:
         linhas.append(f"{i}\n{_ts_srt(bl[0]['t'])} --> {_ts_srt(fim)}\n{texto}\n")
     with open(caminho, "w", encoding="utf-8") as f:
         f.write("\n".join(linhas))
+
+
+# ---------------------------------------------------------------- 1.6.2 (E1): aba "Legenda" do editor do corte
+# A pessoa troca o texto de uma frase da legenda SÓ daquele vídeo. A troca fica no item do plano
+# (`legenda_trocas`), no tempo do VÍDEO DE ORIGEM (como os trechos e os efeitos), e nunca mexe na transcrição: o
+# render (cortes, edição completa, versão curta e a fala na câmera da narração) aplica na hora de montar a legenda.
+VERSOES_TROCA = ("ambas", "longa", "curta")
+MAX_TROCAS = 400
+MAX_TEXTO_TROCA = 300
+QUEBRA_LINHA_PAUSA = 0.6        # a linha da aba "Legenda" começa outra na pausa de 0,6 s ou no fim de frase
+QUEBRA_LINHA_CHARS = 64
+
+
+def _f(v):
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def trocas_validas(lista) -> list:
+    """`legenda_trocas` limpo: [{id, video, inicio, fim, texto, versao, original}] (o resto é ignorado)."""
+    out = []
+    for t in lista if isinstance(lista, list) else []:
+        if not isinstance(t, dict) or not isinstance(t.get("video"), str) or not t["video"]:
+            continue
+        a, b = _f(t.get("inicio")), _f(t.get("fim"))
+        if a is None or b is None or a < 0 or b <= a:
+            continue
+        texto = texto_tela(str(t.get("texto") or ""))[:MAX_TEXTO_TROCA]
+        versao = t.get("versao") if t.get("versao") in VERSOES_TROCA else "ambas"
+        out.append({"id": str(t.get("id") or f"{t['video']}@{a:.2f}")[:40], "video": t["video"], "inicio": round(a, 3),
+                    "fim": round(b, 3), "texto": texto, "versao": versao,
+                    "original": texto_tela(str(t.get("original") or ""))[:MAX_TEXTO_TROCA]})
+        if len(out) >= MAX_TROCAS:
+            break
+    return out
+
+
+def _mapa_palavroes(cfg: dict | None) -> dict:
+    """Palavrão -> mascarado (a lista da censura do app e as gírias da narração, como "carai")."""
+    mapa = dict(config.PADRAO.get("censura") or {})
+    try:
+        from .narracao import PALAVROES_EXTRA
+        mapa.update(PALAVROES_EXTRA)
+    except Exception:
+        pass
+    cen = (cfg or {}).get("censura")
+    if isinstance(cen, dict):        # só as entradas de palavrão (as trocas do "jeito de falar" não têm "*")
+        mapa.update({str(k).lower(): str(v) for k, v in cen.items() if "*" in str(v)})
+    return mapa
+
+
+def mascarar_palavrao(palavra: str, cfg: dict | None = None) -> str:
+    """"caralho," -> "c*ralho," (como a legenda do app mostra os palavrões)."""
+    return censurar(str(palavra), _mapa_palavroes(cfg))
+
+
+def e_palavrao(palavra: str, cfg: dict | None = None) -> bool:
+    """A palavra é palavrão (a mesma regra do bipe da seleção, quando dá; senão a lista da censura)?"""
+    try:
+        from .narracao import e_palavrao as _e
+        if _e(str(palavra), cfg or {}):
+            return True
+    except Exception:
+        pass
+    nuc = _sem_acento(re.sub(r"[^\wÀ-ú]", "", str(palavra)).lower())
+    return bool(nuc) and nuc in {_sem_acento(k) for k in _mapa_palavroes(cfg)}
+
+
+def _cobre(t: dict, w) -> bool:
+    """A palavra (pelo começo dela) está na faixa da troca?"""
+    w0 = _f(w[0])
+    return w0 is not None and t["inicio"] - 0.005 <= w0 < t["fim"]
+
+
+def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim: float | None = None) -> list:
+    """O tempo de cada palavra nova da frase trocada: [(ini, fim, palavra)].
+    Mesma quantidade de palavras: cada uma fica com o tempo da que ela trocou. Quantidade diferente: o tempo da FALA
+    da frase (só os pedaços em que alguém fala, nunca as pausas, que o "tirar pausas" corta) é dividido pelo tamanho
+    (letras) de cada palavra."""
+    novas = str(texto or "").split()
+    if not novas:
+        return []
+    orig = []
+    for w in originais:
+        a, b = _f(w[0]), _f(w[1])
+        if a is not None:
+            orig.append((a, max(a + 0.05, b if b is not None else a + 0.3)))
+    orig.sort()
+    if len(novas) == len(orig):
+        return [(a, b, p) for (a, b), p in zip(orig, novas)]
+    if not orig:                    # a fala mudou (transcrição refeita): a faixa da troca inteira
+        a = ini if ini is not None else 0.0
+        b = fim if fim is not None and fim > a else a + 0.4 * len(novas)
+        orig = [(a, b)]
+    # a fala da frase: as palavras de origem, sem sobrepor (o Whisper sobrepõe vizinhas)
+    falas = []
+    for a, b in orig:
+        if falas and a < falas[-1][1]:
+            falas[-1] = (falas[-1][0], max(falas[-1][1], b))
+        else:
+            falas.append((a, b))
+    total = sum(b - a for a, b in falas) or 1e-6
+    pesos = [len(re.sub(r"[^\wÀ-ú$%]", "", p)) + 1 for p in novas]
+    soma = float(sum(pesos))
+
+    def no_tempo(x):              # posição 0..total na fala -> segundo do vídeo
+        for a, b in falas:
+            if x <= b - a + 1e-9:
+                return a + x
+            x -= b - a
+        return falas[-1][1]
+    out, acc = [], 0.0
+    for p, peso in zip(novas, pesos):
+        x0, acc = acc, acc + total * peso / soma
+        a = no_tempo(x0 + 1e-6)
+        b = no_tempo(acc)
+        # a palavra começa num pedaço de fala; o fim não passa do fim desse pedaço
+        bloco = next(((fa, fb) for fa, fb in falas if fa - 1e-6 <= a <= fb + 1e-6), (a, b))
+        b = min(b, bloco[1]) if b > a else a + 0.05
+        out.append((round(a, 3), round(max(b, a + 0.05), 3), p))
+    return out
+
+
+def aplicar_trocas(palavras: list, trocas, video: str, curta: bool = False, cfg: dict | None = None) -> list:
+    """Palavras da transcrição do vídeo `video` ([ini, fim, palavra, prob], tempo de origem) com as trocas da aba
+    "Legenda" aplicadas. `curta`: é a versão curta ("os dois" da edição); a troca com versao "longa" não vale nela, e
+    a "curta" só vale nela. Palavrão escrito pela pessoa sai mascarado (C*RALHO); a palavra trocada tem
+    probabilidade 1 (nunca some como "duvidosa"). Sem troca para o vídeo, devolve a mesma lista."""
+    ts = [t for t in trocas_validas(trocas) if t["video"] == video
+          and (t["versao"] == "ambas" or (t["versao"] == "curta") == bool(curta))]
+    if not ts:
+        return palavras
+    usados, novas = set(), []
+    for t in sorted(ts, key=lambda x: x["inicio"]):
+        idx = [i for i, w in enumerate(palavras or []) if i not in usados and _cobre(t, w)]
+        usados.update(idx)
+        for a, b, p in distribuir_tempo([palavras[i] for i in idx], t["texto"], t["inicio"], t["fim"]):
+            novas.append([a, b, mascarar_palavrao(p, cfg), 1.0])
+    resto = [w for i, w in enumerate(palavras or []) if i not in usados]
+    return sorted(resto + novas, key=lambda w: (_f(w[0]) or 0.0))
+
+
+def _texto_legenda(palavra: str, cfg: dict | None) -> str:
+    """Como a palavra sai na legenda (sem a caixa alta): trocas do "jeito de falar" e palavrão mascarado."""
+    cen = (cfg or {}).get("censura")
+    p = censurar(texto_tela(palavra), cen if isinstance(cen, dict) else {})
+    return mascarar_palavrao(p, cfg)
+
+
+def _bipado(ocultar, video: str, a: float, b: float) -> bool:
+    for x in ocultar if isinstance(ocultar, list) else []:
+        try:
+            if isinstance(x, dict) and x.get("acao", "bipar") == "bipar" and x.get("video") in (None, video) \
+                    and float(x["inicio"]) < b and float(x["fim"]) > a:
+                return True
+        except (KeyError, TypeError, ValueError):
+            continue
+    return False
+
+
+def linhas_da_fala(trechos: list, transcricoes: dict, trocas=None, cfg: dict | None = None, ocultar=None,
+                   curta: bool = False) -> list:
+    """As frases da legenda do corte, para a aba "Legenda": uma por frase falada (fim de frase, pausa de 0,6 s ou
+    ~64 letras), no tempo de origem e no tempo do corte (trechos em sequência, como o player do editor).
+    [{id, video, trecho, inicio, fim, t_corte, original, texto|None, troca|None, versao, palavras: [{t, fim, w}],
+      novas: [{t, fim, w}], bipe, palavroes_sem_bipe: [{t, fim, w}]}]"""
+    ts = trocas_validas(trocas)
+    linhas, t0 = [], 0.0
+    for k, tr in enumerate(trechos or []):
+        vid = tr.get("video") if isinstance(tr, dict) else None
+        a, b = (_f(tr.get("inicio")), _f(tr.get("fim"))) if isinstance(tr, dict) else (None, None)
+        if not vid or a is None or b is None or b <= a:
+            continue
+        ws = sorted((w for w in (transcricoes.get(vid) or {}).get("palavras") or []
+                     if _f(w[0]) is not None and a - 0.05 <= float(w[0]) < b and texto_tela(str(w[2]))),
+                    key=lambda w: float(w[0]))
+        ts_v = [t for t in ts if t["video"] == vid and t["inicio"] < b and t["fim"] > a]
+        grupos, cur, cur_troca = [], [], None
+        for i, w in enumerate(ws):
+            dono = next((t for t in ts_v if _cobre(t, w)), None)
+            if cur:
+                prev = cur[-1]
+                quebra = (dono is not cur_troca) or (dono is None and (
+                    float(w[0]) - min(float(prev[1]), float(prev[0]) + 1.5) > QUEBRA_LINHA_PAUSA
+                    or _FIM_FRASE.search(str(prev[2]).strip())
+                    or sum(len(str(x[2])) + 1 for x in cur) + len(str(w[2])) > QUEBRA_LINHA_CHARS))
+                if quebra:
+                    grupos.append((cur, cur_troca))
+                    cur = []
+            cur.append(w)
+            cur_troca = dono
+        if cur:
+            grupos.append((cur, cur_troca))
+        # troca cuja fala sumiu (transcrição refeita): continua na lista, para dar para voltar ao original
+        for t in ts_v:
+            if not any(g[1] is t for g in grupos):
+                grupos.append(([], t))
+        grupos.sort(key=lambda g: g[1]["inicio"] if not g[0] else float(g[0][0][0]))
+        for gi, (ws_g, troca) in enumerate(grupos):
+            if troca:
+                ini, fim = troca["inicio"], troca["fim"]
+            else:
+                ini = float(ws_g[0][0])
+                ult = ws_g[-1]
+                fim = float(ult[1]) if _f(ult[1]) is not None else float(ult[0]) + 0.3
+                prox = next((float(w[0]) for w in ws if float(w[0]) > float(ult[0]) + 1e-6), None)
+                if prox is not None and prox < fim:      # o Whisper estica a palavra por cima da próxima
+                    fim = prox - 0.001
+                fim = max(fim, float(ult[0]) + 0.01)
+            original = " ".join(_texto_legenda(str(w[2]), cfg) for w in ws_g).strip()
+            if troca:
+                novas = [(x, y, mascarar_palavrao(p, cfg)) for x, y, p in distribuir_tempo(ws_g, troca["texto"], ini, fim)]
+            else:
+                novas = [(float(w[0]), float(w[1]), _texto_legenda(str(w[2]), cfg)) for w in ws_g]
+            sem_bipe = []
+            if troca:
+                for (x, y, p), cru in zip(novas, troca["texto"].split()):
+                    if e_palavrao(cru, cfg) and not _bipado(ocultar, vid, x - 0.05, y + 0.05):
+                        sem_bipe.append({"t": round(x, 2), "fim": round(y, 2), "w": p})
+            linhas.append({
+                "id": troca["id"] if troca else f"{vid}@{ini:.2f}", "video": vid, "trecho": k,
+                "inicio": round(ini, 3), "fim": round(fim, 3),
+                "t_corte": round(t0 + min(max(ini - a, 0.0), b - a), 2),
+                "original": original or (troca["original"] if troca else ""),
+                "texto": troca["texto"] if troca else None, "troca": troca["id"] if troca else None,
+                "versao": troca["versao"] if troca else "ambas",
+                "palavras": [{"t": round(float(w[0]), 2), "fim": round(float(w[1]), 2), "w": _texto_legenda(str(w[2]), cfg)}
+                             for w in ws_g],
+                "novas": [{"t": round(x, 2), "fim": round(y, 2), "w": p} for x, y, p in novas],
+                "bipe": _bipado(ocultar, vid, ini, fim), "palavroes_sem_bipe": sem_bipe,
+                "sumiu": bool(troca and not ws_g)})
+        t0 += b - a
+    return linhas

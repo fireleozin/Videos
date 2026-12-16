@@ -2501,7 +2501,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                        if ov in (None, vid) and mot == "palavrao" and acao == "bipar"]
         folga_ini = 0.0 if t.get("_cont") else 0.05      # plano seguinte do mesmo trecho: a palavra é do anterior
         ult_oculta = None
-        for w in palavras_vid:
+        # 1.6.2 (E1): frases que a pessoa reescreveu na aba "Legenda" (só a legenda; o áudio e os bipes ficam)
+        for w in legendas.aplicar_trocas(palavras_vid, corte.get("legenda_trocas"), vid,
+                                         curta=bool(corte.get("_render_curto")), cfg=cfg):
             if abs_ints[0][0] - folga_ini <= w[0] < abs_ints[-1][1]:
                 ini = pausas.mapear(max(w[0], abs_ints[0][0]), abs_ints)
                 if ini is None:

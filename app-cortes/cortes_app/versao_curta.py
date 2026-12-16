@@ -364,6 +364,7 @@ def item_curto(item: dict, est: dict) -> dict:
     fora = {int(r["id"][1:]) for r in est.get("removidos") or [] if not r.get("devolvido") and r["id"].startswith("T")}
     novo = dict(item)
     novo["trechos"] = [t for k, t in enumerate(item.get("trechos") or []) if k not in fora]
+    novo["_render_curto"] = True        # 1.6.2: a troca de legenda "só na longa" não vale aqui
     return novo
 
 

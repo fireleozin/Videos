@@ -387,3 +387,53 @@ def criar_corte_manual(lote: str, d: dict = Body(...)):
                     x["previa_estado"] = None
                     pipeline.gravar(lote, "plano.json", p2)
     return {"id": cid, "duracao_estimada": novo.get("duracao_estimada"), "avisos": avisos, "horario": horario}
+
+
+# ------------------------------------------------------------------ 1.6.2 (E1): aba "Legenda" do editor
+MAX_TRECHOS_LEGENDA = 400
+
+
+@router.post("/lotes/{lote}/legenda")
+def linhas_legenda(lote: str, d: dict = Body(...)):
+    """{trechos: [{video, inicio, fim}], legenda_trocas?: [...], ocultar?: [...], curta?: bool} -> {linhas: [...]}.
+    As frases da legenda com o tempo de cada palavra, a troca (se houver) e os palavrões escritos que ainda não têm
+    bipe. Só lê (não grava nada): as trocas são salvas no item, pelo PUT /plano de sempre. Funciona sem IA."""
+    from . import legendas   # noqa: PLC0415
+    _lote(lote)
+    trechos = d.get("trechos")
+    if not isinstance(trechos, list) or not trechos:
+        _erro(400, "Este corte não tem trechos.")
+    if len(trechos) > MAX_TRECHOS_LEGENDA:
+        _erro(400, "Trechos demais.")
+    vids = _videos(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    cfg = pipeline.cfg_do_lote(dados)
+    trs = {}
+    for t in trechos:
+        v = t.get("video") if isinstance(t, dict) else None
+        if v in vids and v not in trs:
+            try:
+                trs[v] = transcrever.em_cache(vids[v].get("caminho") or "", cfg) or {}
+            except Exception:  # noqa: BLE001  (vídeo apagado ou sem transcrição: fica sem frases)
+                trs[v] = {}
+    linhas = legendas.linhas_da_fala(trechos, trs, d.get("legenda_trocas"), cfg, d.get("ocultar"),
+                                     curta=bool(d.get("curta")))
+    return {"linhas": linhas, "sem_transcricao": not any((x or {}).get("palavras") for x in trs.values())}
+
+
+# ------------------------------------------------------------------ 1.6.2 (R3): buscar uma palavra na fala
+@router.get("/busca_fala")
+def buscar_fala(q: str = "", lote: str = "", limite: int = 200):
+    """Procura a palavra/frase na fala (transcrições do cache), sem acento, sem maiúscula e com número escrito de
+    qualquer jeito ("trinta mil" = "30 mil" = "30.000"). `lote`: um lote, vários separados por vírgula, ou vazio =
+    todos. -> {q, resultados: [{lote, video, video_n, nome, inicio, fim, antes, achado, depois, frase_ini,
+    frase_fim, cortes}], total, mais}"""
+    from . import busca_fala   # noqa: PLC0415
+    if len(q.strip()) < 2:
+        _erro(400, "Escreva pelo menos 2 letras.")
+    if len(q) > 120:
+        _erro(400, "Busca comprida demais.")
+    ids = [x for x in (s.strip() for s in lote.split(",")) if x] if lote else None
+    for x in ids or []:
+        _lote(x)
+    return busca_fala.buscar(q, ids, limite=max(1, min(int(limite), 500)))
