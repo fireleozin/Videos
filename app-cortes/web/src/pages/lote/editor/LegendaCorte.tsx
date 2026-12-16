@@ -120,7 +120,7 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
       x.ocultar = [...(x.ocultar ?? []), ...novos]
     })
     setMudouDesdeGerar(true)
-    toast.ok('Bipe colocado. Ele entra no vídeo no “Gerar de novo”.')
+    toast.ok('Bipe colocado. Ele entra no vídeo no “Atualizar prévia”.')
   }
 
   if (erro) return <Aviso tipo="erro" titulo="Não consegui ler a legenda deste corte">{erro}</Aviso>
@@ -289,7 +289,7 @@ function EditarFrase({ l, loteId, osDois, nomeCanal, fechar, salvar, voltar }: {
   )
 }
 
-/** Só uma ideia de como fica: o quadro do vídeo com o texto por cima (o vídeo de verdade sai no "Gerar de novo"). */
+/** Só uma ideia de como fica: o quadro do vídeo com o texto por cima (o vídeo de verdade sai no "Atualizar prévia"). */
 function PreviaQuadro({ loteId, video, t, texto }: { loteId: string; video: string; t: number; texto: string }) {
   const [falhou, setFalhou] = useState(false)
   const todas = texto.trim().split(/\s+/).filter(Boolean)

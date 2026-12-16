@@ -209,7 +209,7 @@ export default function Publicar() {
                                 {c.descartado ? <span>Não vai ser postado · </span>
                                   : c.horario && (situacaoHorario(diaDe(c), c.horario) === 'futuro'
                                     ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
-                                    : <><History className="h-3 w-3 shrink-0" /><span>{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
+                                    : <><History className="h-3 w-3 shrink-0" /><span className="whitespace-nowrap">{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
                                 <span className="num">{mmss(c.duracao)}</span>
                                 {c.versao && <span>{c.versao === 'curta' ? '· curta (Reels/TikTok)' : '· longa (YouTube)'}</span>}
                                 {c.aprovado_pelo_app && <span className="inline-flex items-center gap-1 text-info" title="Aprovado pelo app — confira antes de postar"><BadgeCheck className="h-3 w-3" aria-hidden /><span className="sr-only">Aprovado pelo app — confira antes de postar</span></span>}
