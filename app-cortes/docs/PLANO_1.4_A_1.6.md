@@ -156,6 +156,12 @@ renormalizada), L2 cópia leve 720p, L3 PC leve, L4 fila da noite (com as mesmas
 V2 componente da Microsoft (aviso na tela Hoje), H1d HDR em todos os caminhos, placa desfocada 2,5 s antes da 1ª detecção.
 Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo" e relatório para copiar).
 
+## 1.6.2 — PUBLICADA em 16/12 (críticos: vídeos 92, interface 93, funções 93; 935 rápidos + 203 de mídia)
+Pendências menores para a 1.6.3: barra de progresso x barra do TikTok/Reels (aviso/prévia); capa de GoPro na estrada
+quase sempre cai no quadro do vídeo pronto (com legenda); artigo solto no fim do bloco da legenda; título do lote e
+barra de baixo cortados em 1093 px; frase aberta perdida se sair da página do lote; parar_vigia sem esperar o disparo;
+exceção da Regra 0 para o atalho "abrir com o Windows" aguarda resposta da dona (opção desligada por padrão).
+
 ## 1.6.2 — fila (itens com * aguardam o OK da dona)
 - G1 Placa de vídeo AMD (L1 da 1.6.1): botão "Testar minha placa de vídeo" (processador × placa num trecho de exemplo,
   resultado simples e "Copiar relatório"), ligado só depois de medido no PC dela e no do Danilo; volta sozinho ao processador.
