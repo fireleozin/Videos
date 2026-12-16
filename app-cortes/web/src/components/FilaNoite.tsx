@@ -2,7 +2,8 @@
 import { PrevisaoFila } from './PrevisaoFila'   // 1.6.2: quando a fila termina
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, BadgeCheck, Check, CheckCircle2, Moon, Play, PlugZap, Sunrise, X } from 'lucide-react'
+import { AlertTriangle, BadgeCheck, Check, CheckCircle2, Moon, Play, PlugZap, Sunrise, Trash2, X } from 'lucide-react'
+import { useLiberarEspaco } from './Limpeza'
 import { apiFila, rotuloEtapaFila, type NaFila } from '../api/fila'
 import { apiPC } from '../api/pc'
 import { MOCK } from '../api/client'
@@ -171,12 +172,17 @@ export function CartaoFilaNoite() {
 export function CartaoNoiteFez() {
   const fila = useDados(apiFila.ver, [], 60000)
   const toast = useToast()
+  const { liberar, limpando } = useLiberarEspaco()
   const rel = fila.dados?.relatorio
   if (!rel || !rel.lotes.length) return null
   async function entendi() {
     try { await apiFila.fecharRelatorio(); fila.recarregar() } catch (e) { toast.erro(e) }
   }
   const total = rel.lotes.reduce((n, l) => n + (l.feitos ?? 0), 0)
+  // o rodapé "aprovados pelo app" só quando algum lote gerou vídeo aprovado pelo app
+  const temAprovados = rel.lotes.some((l) => (l.conferir ?? []).some((c) => c.motivo === 'aprovado pelo app'))
+  const link = (lote: string) => `/lotes/${encodeURIComponent(lote)}`
+  const ehDisco = (m: string) => /espaço|disco|cheio|no space/i.test(m)
   return (
     <Cartao className="overflow-hidden" aria-labelledby="noite-fez">
       <div className="flex items-center gap-2 border-b border-linha px-5 py-3.5">
@@ -185,33 +191,52 @@ export function CartaoNoiteFez() {
         <span className="num ml-auto text-[13px] text-texto2">{total} {total === 1 ? 'vídeo pronto' : 'vídeos prontos'}</span>
       </div>
       <ul className="divide-y divide-linha">
-        {rel.lotes.map((l) => (
-          <li key={l.lote} className="px-5 py-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {l.etapa === 'gerou' && !(l.falhas ?? []).length
-                ? <CheckCircle2 className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
-                : <AlertTriangle className="h-4 w-4 shrink-0 text-atencao" aria-hidden />}
-              <Link to={`/lotes/${encodeURIComponent(l.lote)}`} className="min-w-0 flex-1 truncate text-[14px] font-medium hover:underline">{l.nome}</Link>
-              <span className="text-[13px] text-texto2">
-                {l.etapa === 'gerou' ? `${l.feitos ?? 0} ${(l.feitos ?? 0) === 1 ? 'pronto' : 'prontos'}` : l.etapa === 'so_analisou' ? 'Só analisou' : 'Não terminou'}
-              </span>
-            </div>
-            {l.erro && <p className="mt-1 pl-6 text-[13px] leading-5 text-texto2">{l.erro}</p>}
-            {(l.falhas ?? []).length > 0 && (
-              <ul className="mt-1 space-y-0.5 pl-6 text-[13px] leading-5 text-texto2">
-                {(l.falhas ?? []).map((f) => <li key={f.id}><span className="font-medium text-texto">{f.titulo}</span>: não saiu ({f.motivo})</li>)}
-              </ul>
-            )}
-            {(l.conferir ?? []).length > 0 && (
-              <p className="mt-1 pl-6 text-[13px] leading-5 text-texto3">
-                Para conferir: {(l.conferir ?? []).map((c) => `${c.titulo} (${c.motivo})`).join(' · ')}
-              </p>
-            )}
-          </li>
-        ))}
+        {rel.lotes.map((l) => {
+          const falhas = l.falhas ?? []
+          const conferir = l.conferir ?? []
+          const disco = falhas.some((f) => ehDisco(f.motivo)) || ehDisco(l.erro ?? '')
+          return (
+            <li key={l.lote} className="px-5 py-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {l.etapa === 'gerou' && !falhas.length
+                  ? <CheckCircle2 className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
+                  : <AlertTriangle className="h-4 w-4 shrink-0 text-atencao" aria-hidden />}
+                <Link to={link(l.lote)} className="min-w-0 flex-1 truncate text-[14px] font-medium text-primario-claro underline decoration-primario-claro/40 underline-offset-2 hover:decoration-primario-claro">{l.nome}</Link>
+                <span className="text-[13px] text-texto2">
+                  {l.etapa === 'gerou' ? `${l.feitos ?? 0} ${(l.feitos ?? 0) === 1 ? 'pronto' : 'prontos'}` : l.etapa === 'so_analisou' ? 'Só analisou' : 'Não terminou'}
+                </span>
+              </div>
+              {l.erro && <p className="mt-1 pl-6 text-[13px] leading-5 text-texto2">{l.erro}</p>}
+              {falhas.length > 0 && (
+                <ul className="mt-1 space-y-0.5 pl-6 text-[13px] leading-5 text-texto2">
+                  {falhas.map((f) => <li key={f.id}><span className="font-medium text-texto">{f.titulo}</span>: não saiu ({f.motivo})</li>)}
+                </ul>
+              )}
+              {(falhas.length > 0 || l.etapa !== 'gerou') && (
+                <div className="mt-2 flex flex-wrap gap-2 pl-6">
+                  <Link to={link(l.lote)} className="inline-flex h-8 items-center rounded-lg border border-linha bg-painel2 px-2.5 text-[13px] font-medium hover:border-linha2">
+                    {l.etapa === 'so_analisou' ? 'Revisar e gerar' : 'Ver e gerar de novo'}
+                  </Link>
+                  {disco && <Botao tam="sm" icone={Trash2} carregando={limpando} onClick={liberar}>Liberar espaço</Botao>}
+                </div>
+              )}
+              {conferir.length > 0 && (
+                <p className="mt-1.5 pl-6 text-[13px] leading-5 text-texto3">
+                  Para conferir:{' '}
+                  {conferir.map((c, k) => (
+                    <span key={`${c.id}-${k}`}>{k > 0 && ' · '}
+                      <Link to={link(l.lote)} className="text-texto2 underline underline-offset-2 hover:text-texto">{c.titulo}</Link>
+                      {c.motivo !== 'aprovado pelo app' && <> ({c.motivo})</>}
+                    </span>
+                  ))}
+                </p>
+              )}
+            </li>
+          )
+        })}
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-linha px-5 py-2.5">
-        <span className="text-[12px] text-texto3">Os cortes foram aprovados pelo app: assista antes de postar. Dá para revisar e gerar de novo.</span>
+        <span className="text-[12px] text-texto3">{temAprovados ? 'Os cortes foram aprovados pelo app: assista antes de postar. Dá para revisar e gerar de novo.' : 'Some quando você clicar em Entendi (ou na próxima noite).'}</span>
         <Botao tam="sm" icone={Check} onClick={entendi}>Entendi</Botao>
       </div>
     </Cartao>
@@ -262,6 +287,7 @@ export function PerguntaRetomarFila() {
       <Modal aberto fechar={() => setRet(null)} titulo="A fila da noite não terminou">
         <p className="text-[14px] leading-6 text-texto2">O PC reiniciou na hora da fila. Ainda {ret.lotes.length === 1 ? 'falta' : 'faltam'}: <span className="font-medium text-texto">{ret.lotes.join(', ')}</span>.</p>
         <p className="num mt-2 text-[15px] font-medium text-texto" aria-live="polite">Continuando a fila em {falta} s…</p>
+        <p className="mt-1 text-[13px] leading-5 text-texto3">Fechar esta janela não para a contagem. Para deixar para a próxima noite, clique em “Hoje à noite”.</p>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Botao variante="fantasma" icone={Moon} carregando={ocupado === 'noite'} onClick={() => responder('noite')}>Hoje à noite</Botao>
           <Botao variante="primario" icone={Play} carregando={ocupado === 'agora'} onClick={() => responder('agora')}>Agora</Botao>
@@ -272,7 +298,7 @@ export function PerguntaRetomarFila() {
   return (
     <Modal aberto fechar={() => void responder('noite')} titulo="A fila da noite não terminou">
       <p className="text-[14px] leading-6 text-texto2">O app ficou fechado (ou o PC reiniciou) na hora da fila. Ainda {ret.lotes.length === 1 ? 'falta' : 'faltam'}: <span className="font-medium text-texto">{ret.lotes.join(', ')}</span>.</p>
-      <p className="mt-2 text-[14px] leading-6 text-texto2">Continuar agora? O PC pode ficar mais lento enquanto isso.</p>
+      <p className="mt-2 text-[14px] leading-6 text-texto2">Continuar agora? O PC pode ficar mais lento enquanto isso. Se fechar esta janela, a fila continua hoje à noite.</p>
       <div className="mt-5 flex flex-wrap justify-end gap-2">
         <Botao variante="fantasma" icone={Moon} carregando={ocupado === 'noite'} onClick={() => responder('noite')}>Hoje à noite</Botao>
         <Botao variante="primario" icone={Play} carregando={ocupado === 'agora'} onClick={() => responder('agora')}>Agora</Botao>

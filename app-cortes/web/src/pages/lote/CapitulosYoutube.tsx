@@ -1,12 +1,12 @@
 // 1.6.2 (R2): capítulos automáticos do vídeo longo do YouTube. O app monta a lista (regras do YouTube: 0:00 primeiro,
 // 3 ou mais, 10 s cada); aqui a pessoa renomeia, tira, desliga ou copia. Nunca na versão curta.
 import { useEffect, useRef, useState } from 'react'
-import { Copy, ListOrdered, RotateCcw, Trash2 } from 'lucide-react'
+import { Copy, ListOrdered, Pencil, RotateCcw, Trash2 } from 'lucide-react'
 import { apiCapitulos } from '../../api/capitulos'
 import type { EstadoCapitulos, MudancaCapitulos } from '../../api/capitulos'
 import { Aviso, Botao, BotaoIcone, Cartao, Interruptor } from '../../components/ui'
 import { useToast } from '../../components/Toast'
-import { cx } from '../../lib/formato'
+import { copiar, cx } from '../../lib/formato'
 
 /** mesmo formato do YouTube (e da descrição): segundos inteiros, sem arredondar para cima */
 function tempoYT(s: number): string {
@@ -50,20 +50,16 @@ export function CapitulosYoutube({ loteId, chave, bloqueado, className }:
   const mexido = est.lista.some((c) => c.removido || c.titulo !== c.auto)
   const fora = !!est.aviso && est.lista.length > 0
 
-  async function copiar() {
-    try {
-      await navigator.clipboard.writeText(est!.texto)
-      toast.ok('Capítulos copiados. Eles também entram sozinhos no fim da descrição.')
-    } catch {
-      toast.erro(new Error('Não consegui copiar. Selecione o texto da descrição e copie com Ctrl+C.'))
-    }
+  async function copiarCapitulos() {
+    if (await copiar(est!.texto)) toast.ok('Capítulos copiados. Eles também entram sozinhos no fim da descrição.')
+    else toast.erro(new Error('Não consegui copiar. Selecione o texto da descrição e copie com Ctrl+C.'))
   }
 
   return (
     <Cartao className={cx('p-5', className)}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h3 className="flex items-center gap-2 text-[15px] font-semibold"><ListOrdered className="h-4 w-4 text-texto2" />Capítulos do YouTube</h3>
+          <h3 className="flex items-center gap-2 text-[15px] font-semibold"><ListOrdered className="h-4 w-4 text-texto2" aria-hidden />Capítulos do YouTube</h3>
           <p className="mt-0.5 text-[13px] text-texto2">Entram sozinhos no fim da descrição do vídeo longo. {est.regras}</p>
         </div>
         <div className="w-[260px] shrink-0">
@@ -91,7 +87,8 @@ export function CapitulosYoutube({ loteId, chave, bloqueado, className }:
                     <input aria-label={`Nome do capítulo ${i + 1}`} value={valor} maxLength={40} disabled={c.removido || bloqueado}
                       onChange={(ev) => { const v = ev.target.value; setNomes((n) => ({ ...n, [c.chave]: v })) }}
                       onBlur={salvar} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }}
-                      className={cx('h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[14px] outline-none hover:border-linha focus:border-primario-borda focus:bg-painel2', c.removido && 'line-through')} />
+                      className={cx('peer h-8 min-w-0 flex-1 rounded-md border border-linha/70 bg-transparent px-2 text-[14px] outline-none hover:border-linha2 focus:border-primario-borda focus:bg-painel2', c.removido && 'line-through border-transparent')} />
+                    {!c.removido && <Pencil className="-ml-1.5 h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden />}
                     {c.removido
                       ? <Botao tam="sm" variante="secundario" disabled={bloqueado || !!ocupado} carregando={ocupado === c.chave} onClick={() => mudar({ devolver: c.chave }, c.chave)}>Devolver</Botao>
                       : <BotaoIcone icone={Trash2} rotulo={`Tirar o capítulo “${c.titulo}”`} disabled={bloqueado || !!ocupado} onClick={() => mudar({ remover: c.chave }, c.chave)} />}
@@ -101,10 +98,10 @@ export function CapitulosYoutube({ loteId, chave, bloqueado, className }:
             </ul>
           )}
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] text-texto3">{est.real ? 'Tempos do vídeo pronto.' : 'Tempos aproximados: depois de gerar, ficam os tempos exatos.'} Tirar um capítulo junta ele ao anterior.</p>
+            <p className="text-[12px] text-texto3">Clique no nome para mudar. {est.real ? 'Tempos do vídeo pronto.' : 'Tempos aproximados: depois de gerar, ficam os tempos exatos.'} Tirar um capítulo junta ele ao anterior.</p>
             <div className="flex items-center gap-2">
               {mexido && <Botao tam="sm" variante="fantasma" icone={RotateCcw} disabled={bloqueado || !!ocupado} carregando={ocupado === 'restaurar'} onClick={() => mudar({ restaurar: true }, 'restaurar')}>Voltar ao automático</Botao>}
-              <Botao tam="sm" variante="secundario" icone={Copy} disabled={!est.texto} onClick={copiar}>Copiar capítulos</Botao>
+              <Botao tam="sm" variante="secundario" icone={Copy} disabled={!est.texto} onClick={copiarCapitulos}>Copiar capítulos</Botao>
             </div>
           </div>
         </>

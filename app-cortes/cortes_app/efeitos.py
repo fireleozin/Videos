@@ -378,13 +378,19 @@ def batidas_para_laco(info: dict | None) -> list | None:
 
 MIN_SILENCIO = 0.5             # silêncio de pelo menos 0,5 s no começo/fim da faixa sai antes do laço
 LIMIAR_SILENCIO_DB = -55.0     # quadro de 10 ms abaixo disso (RMS) conta como silêncio
-QUEDA_FIM_DB = 10.0            # o fim da faixa que já caiu 10 dB abaixo do nível típico (fade, rabo) não entra no laço
+QUEDA_FIM_DB = 6.0             # o fim da faixa que já caiu 6 dB abaixo do nível típico (fade, rabo) não entra no laço
 RABO_MIN = 0.25                # e só sai quando passa de 0,25 s
 _LIMITES: dict = {}
 
 
 def limites_som(arquivo: str) -> tuple | None:
     """(começo, fim) do som da faixa, sem o silêncio digital das pontas (só quando passa de 0,5 s). None = não leu."""
+    p = perfil_som(arquivo)
+    return (p[0], p[1]) if p else None
+
+
+def perfil_som(arquivo: str) -> tuple | None:
+    """(começo, fim, nível em dB a cada 10 ms) da faixa; o nível escolhe onde o laço emenda sem degrau."""
     try:
         st = os.stat(str(arquivo))
         chave = (str(arquivo), st.st_size, int(st.st_mtime))
@@ -404,12 +410,12 @@ def limites_som(arquivo: str) -> tuple | None:
     n = len(x) // fr
     dur = len(x) / 8000.0
     if n < 2:
-        res = (0.0, dur)
+        res = (0.0, dur, None)
     else:
         q = 20 * np.log10(np.sqrt(np.mean(x[: n * fr].astype(np.float64).reshape(n, fr) ** 2, axis=1)) + 1e-9)
         vivo = np.flatnonzero(q > LIMIAR_SILENCIO_DB)
         if not len(vivo):
-            res = (0.0, dur)
+            res = (0.0, dur, q)
         else:
             ini = vivo[0] * fr / 8000.0
             # fim: o último pedaço com som de verdade. Além do silêncio digital, o final que já está sumindo (fade,
@@ -418,18 +424,58 @@ def limites_som(arquivo: str) -> tuple | None:
             m = len(q) // w
             jan = 10 * np.log10(np.mean((10 ** (q[: m * w] / 10)).reshape(m, w), axis=1) + 1e-12) if m else q
             tipico = float(np.median(jan[jan > LIMIAR_SILENCIO_DB])) if np.any(jan > LIMIAR_SILENCIO_DB) else -20.0
-            alto = np.flatnonzero(q >= max(LIMIAR_SILENCIO_DB, tipico - QUEDA_FIM_DB))
-            fim = min((alto[-1] + 1) * fr / 8000.0, dur) if len(alto) else min((vivo[-1] + 1) * fr / 8000.0, dur)
+            alto = np.flatnonzero(jan >= max(LIMIAR_SILENCIO_DB, tipico - QUEDA_FIM_DB))
+            fim = min((alto[-1] + 1) * w * fr / 8000.0, dur) if len(alto) else min((vivo[-1] + 1) * fr / 8000.0, dur)
             res = (round(float(ini), 3) if ini >= MIN_SILENCIO else 0.0,
-                   round(float(fim), 3) if dur - fim >= RABO_MIN else round(dur, 3))
+                   round(float(fim), 3) if dur - fim >= RABO_MIN else round(dur, 3), q.astype(np.float32))
     if len(_LIMITES) > 64:
         _LIMITES.clear()
     _LIMITES[chave] = res
     return res
 
 
+NIVEL_JANELA = 2.0             # s de cada lado da emenda comparados
+NIVEL_MAX_DIF = 3.0            # dB: o pedaço que entra não pode ser mais de 3 dB diferente do que sai
+
+
+def _nivel(perfil, a: float, b: float) -> float | None:
+    if perfil is None or b <= a:
+        return None
+    i, j = max(int(a * 100), 0), min(int(b * 100), len(perfil))
+    if j <= i:
+        return None
+    return float(10 * np.log10(np.mean(10 ** (np.asarray(perfil[i:j], np.float64) / 10)) + 1e-12))
+
+
+def _tipico(perfil) -> float | None:
+    """Nível típico da faixa (mediana das janelas de 0,25 s com som)."""
+    if perfil is None or len(perfil) < 25:
+        return None
+    m = len(perfil) // 25
+    jan = 10 * np.log10(np.mean(10 ** (np.asarray(perfil[: m * 25], np.float64).reshape(m, 25) / 10), axis=1) + 1e-12)
+    vivo = jan[jan > LIMIAR_SILENCIO_DB]
+    return float(np.median(vivo)) if len(vivo) else None
+
+
+def _corpo(perfil, a: float, b: float, tipico: float | None) -> bool:
+    """[a, b] é corpo da música: nível perto do típico e sem pausa (nenhum 0,25 s quase mudo)."""
+    if perfil is None or tipico is None:
+        return True
+    n = _nivel(perfil, a, b)
+    if n is None or n < tipico - 6.0:
+        return False
+    return all((_nivel(perfil, t, t + 0.25) or -99) >= tipico - 15.0 for t in np.arange(a, b - 0.2, 0.25))
+
+
+def _dif_nivel(perfil, saida: float, entrada: float) -> float:
+    """dB entre os NIVEL_JANELA s antes de `saida` (o fim de uma volta) e os depois de `entrada` (o começo da outra)."""
+    a = _nivel(perfil, saida - NIVEL_JANELA, saida)
+    b = _nivel(perfil, entrada, entrada + NIVEL_JANELA)
+    return abs(a - b) if a is not None and b is not None else 0.0
+
+
 def plano_laco(dur: float, total: float, batidas: list | None = None, s0: float = 0.0,
-               s1: float | None = None) -> dict:
+               s1: float | None = None, perfil=None) -> dict:
     """Como a música vira laço (a MESMA conta para o render e para ritmo.batidas_no_video).
     - a 1ª volta toca de `a0` (fim do silêncio do começo) até `corte`; as seguintes, de `o` até `corte`;
     - cada volta entra com uma transição de `L` s por cima do fim da anterior (potência constante);
@@ -446,17 +492,45 @@ def plano_laco(dur: float, total: float, batidas: list | None = None, s0: float 
     if util <= 0.2 or util >= total - 1e-6:
         return dict(base, n=1, o=s0, corte=s1, P=None, V=[0.0])
     o, corte, alinhado = s0, s1, False
+    minimo = max(0.6 * util, 2.0)        # alinhar nunca pode jogar fora muito da música
     b = sorted(float(x) for x in (batidas or []) if s0 <= float(x) <= s1)
     if len(b) >= 8 and util > 1.0:
-        b0 = b[0]
-        o_b = max(b0 - L, s0)
-        cands = [x for x in b if x - b0 + o_b + L <= s1 + 1e-6 and x > b0]
-        if cands:
-            bj = max(cands)
-            per = bj - b0
-            # alinhar nunca pode jogar fora muito da música (introdução longa, batidas só no começo)
-            if per >= max(0.6 * util, 2.0):
-                o, corte, alinhado = o_b, bj - b0 + o_b + L, True
+        # par (batida de entrada b_i, batida de saída b_j): a volta nova toca b_i junto com b_j da anterior. Escolhe
+        # o laço mais longo cujo nível dos 2 s depois de b_i combina (até 3 dB) com o dos 2 s antes de b_j; sem par
+        # assim, o de menor diferença. A introdução fica de fora a partir da 2ª volta.
+        melhor, tip = None, _tipico(perfil)
+        for bi in b[: max(1, len(b) // 3)]:
+            o_b = max(bi - L, s0)
+            entra_ok = _corpo(perfil, bi, bi + NIVEL_JANELA, tip)
+            for bj in reversed(b):
+                c = bj - bi + o_b + L
+                if c > s1 + 1e-6:
+                    continue
+                per = bj - bi
+                if per < minimo:
+                    break
+                dif = _dif_nivel(perfil, bj, bi)
+                bom = dif <= NIVEL_MAX_DIF and entra_ok and _corpo(perfil, bj - NIVEL_JANELA, bj, tip)
+                chave = (bom, per if bom else -dif)
+                if melhor is None or chave > melhor[0]:
+                    melhor = (chave, o_b, c)
+                if bom:
+                    break                        # o mais longo para esta entrada
+        if melhor is not None:
+            o, corte, alinhado = melhor[1], melhor[2], True
+    elif perfil is not None and util > 4.0:
+        # sem batida: a volta nova entra num ponto (a cada 0,1 s, no 1º terço) com o nível do fim da faixa
+        melhor = None
+        for g in np.arange(s0, s0 + util / 3, 0.1):
+            if s1 - L - g < minimo:
+                break
+            dif = _dif_nivel(perfil, s1, g + L)
+            if melhor is None or dif < melhor[0] - 0.5:
+                melhor = (dif, float(g))
+            if dif <= 1.0:
+                break
+        if melhor is not None:
+            o = round(melhor[1], 2)
     P = corte - L - o
     if P <= 0.1:
         return dict(base, n=1, o=s0, corte=s1, P=None, V=[0.0])
@@ -527,8 +601,8 @@ class Mistura:
         d = self._dur_musica()
         if d <= 0:
             return None
-        lim = limites_som(self.musica[0]) or (0.0, d)
-        return plano_laco(d, self.total, self.batidas, lim[0], lim[1])
+        pf = perfil_som(self.musica[0]) or (0.0, d, None)
+        return plano_laco(d, self.total, self.batidas, pf[0], pf[1], pf[2])
 
     def _voltas(self) -> int:
         pl = self._plano()

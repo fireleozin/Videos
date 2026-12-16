@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, Check } from 'lucide-react'
+import { ArrowRight, Check, SkipForward } from 'lucide-react'
 import { cx } from '../lib/formato'
 import { gravarGuardado, useGuardado } from '../lib/guardado'
 import { BotaoFecharAjuda } from './Dica'
@@ -63,7 +63,7 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
               {p.dica && <span className="block text-[12px] leading-4 text-texto3">{p.dica}</span>}
             </span>
             {p.pulavel && (
-              <button type="button" onClick={() => setPulados([...pulados, p.id])}
+              <button type="button" onClick={() => setPulados([...pulados, p.id])} aria-label={'Pular: ' + p.titulo}
                 className="inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[13px] text-texto3 hover:bg-painel2 hover:text-texto">Pular</button>
             )}
             {p.aoClicar ? (
@@ -81,12 +81,26 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
         ))}
       </ol>
       {/* "Como gravar para o app" fica fixo em "O que postar hoje" (não repete aqui) */}
-      {feitos > 0 && (
-        <p className="mt-1 flex items-start gap-1.5 border-t border-linha pt-2.5 text-[12px] leading-[18px] text-texto3">
-          <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sucesso" strokeWidth={3} aria-hidden />
-          <span>Feito: {passos.filter((p) => p.feito).map((p) => p.titulo.toLowerCase()).join(' · ')}</span>
-        </p>
-      )}
+      {feitos > 0 && (() => {
+        const feitosDeVerdade = todos.filter((p) => p.feito)
+        const soPulados = todos.filter((p) => !p.feito && pulados.includes(p.id))
+        return (
+          <div className="mt-1 space-y-1 border-t border-linha pt-2.5 text-[12px] leading-[18px] text-texto3">
+            {feitosDeVerdade.length > 0 && (
+              <p className="flex items-start gap-1.5">
+                <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sucesso" strokeWidth={3} aria-hidden />
+                <span>Feito: {feitosDeVerdade.map((p) => p.titulo.toLowerCase()).join(' · ')}</span>
+              </p>
+            )}
+            {soPulados.length > 0 && (
+              <p className="flex items-start gap-1.5">
+                <SkipForward className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
+                <span>Pulado: {soPulados.map((p) => p.titulo.toLowerCase()).join(' · ')}</span>
+              </p>
+            )}
+          </div>
+        )
+      })()}
     </Cartao>
   )
 }

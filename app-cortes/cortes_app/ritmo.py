@@ -238,14 +238,15 @@ def analisar(arquivo: str) -> dict:
 def batidas_no_video(info: dict, total: float, som: tuple | None = None) -> list:
     """Tempos das batidas no vídeo final, com a música em laço exatamente como o render monta (efeitos.plano_laco: a
     1ª volta desde o fim do silêncio do começo, as seguintes pulando a introdução e entrando na batida). Na transição
-    vale a batida da volta que está entrando. som = (começo, fim) do som da faixa (efeitos.limites_som)."""
+    vale a batida da volta que está entrando. som = efeitos.perfil_som (começo, fim, nível) da faixa."""
     from .efeitos import batidas_para_laco, plano_laco     # noqa: PLC0415
     bat = sorted(float(b) for b in info.get("batidas") or [])
     dur = float(info.get("duracao") or 0)
     if not bat or dur <= 1.0:
         return []
-    s0, s1 = som if som else (0.0, dur)
-    pl = plano_laco(dur, total + 1, batidas_para_laco(info), s0, s1)
+    s0, s1 = (som[0], som[1]) if som else (0.0, dur)
+    perfil = som[2] if som and len(som) > 2 else None   # efeitos.perfil_som: a mesma emenda do render
+    pl = plano_laco(dur, total + 1, batidas_para_laco(info), s0, s1, perfil)
     meio, out = pl["L"] / 2, []
     for k, v in enumerate(pl["V"]):
         ini = pl["a0"] if k == 0 else pl["o"]
@@ -267,8 +268,8 @@ def grade_do_render(cfg: dict, arquivo_musica: str | None, total_max: float = 36
     info = analisar(arquivo_musica)
     if not info.get("bpm") or float(info.get("confianca") or 0) < 0.15:
         return None                        # música sem batida clara: nada muda de lugar
-    from .efeitos import limites_som     # noqa: PLC0415
-    grade = batidas_no_video(info, total_max, limites_som(arquivo_musica))
+    from .efeitos import perfil_som     # noqa: PLC0415
+    grade = batidas_no_video(info, total_max, perfil_som(arquivo_musica))
     return grade or None
 
 
