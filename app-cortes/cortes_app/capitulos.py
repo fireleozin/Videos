@@ -161,11 +161,13 @@ def montar(item: dict, trs: dict | None = None, cfg: dict | None = None, duracao
         caps.append({"chave": titulo, "t": round(float(inicios[ids[0]]), 2), "auto": titulo})
     if caps:
         caps[0]["t"] = 0.0
-    # 2) capítulo de menos de 10 s se junta ao anterior (o primeiro, ao seguinte)
+    # 2) capítulo de menos de 10 s se junta ao anterior (o primeiro, ao seguinte, que passa a começar em 0:00)
     juntos = []
     for c in caps:
         if juntos and c["t"] - juntos[-1]["t"] < MIN_DUR:
-            continue                               # o anterior era curto: ele continua até o próximo
+            juntos.pop()                           # o curto some: o anterior continua até este
+            if not juntos:
+                c = dict(c, t=0.0)
         juntos.append(c)
     while len(juntos) > 1 and duracao and duracao - juntos[-1]["t"] < MIN_DUR:
         juntos.pop()                               # o último ficou curto: some no anterior

@@ -582,7 +582,6 @@ def _completar_item_para_ui(lote: str, c: dict) -> dict:
     return c
 
 
-@app.get("/api/lotes/{lote}")
 def _video_hdr(caminho) -> bool:
     """O vídeo original estava em HDR (o app converte para SDR em todo render). Lido do cabeçalho uma vez por
     arquivo (midia.sdr_do_arquivo guarda em cache); original apagado ou ilegível: False."""
@@ -592,6 +591,7 @@ def _video_hdr(caminho) -> bool:
         return False
 
 
+@app.get("/api/lotes/{lote}")
 def ver_lote(lote: str):
     p = _lote_existe(lote)
     r = _resumo_lote(lote)
