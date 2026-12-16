@@ -1966,6 +1966,9 @@ def _atualizar_agora() -> dict:
     except RuntimeError as e:
         fila.iniciar_vigia()
         erro(400, str(e))
+    except Exception:                                # qualquer outra falha: a fila da noite volta a valer
+        fila.iniciar_vigia()
+        raise
     threading.Timer(1.5, ao_encerrar).start()        # fecha o app; o atualizador troca os arquivos e reabre
     return r
 
