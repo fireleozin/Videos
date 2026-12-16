@@ -8,6 +8,12 @@ HDR para SDR com midia.sdr_do_arquivo) e escolhe o melhor:
 - o momento mais animado (volume da fala por perto) e o "momento_thumbnail" do roteiro, quando existe, ganha bônus;
 - nunca um quadro escuro (câmera tapada, túnel).
 Na versão em pé (9:16) de um vídeo deitado, o recorte segue o rosto. Qualquer erro: volta ao quadro de antes.
+
+Privacidade (bloqueio do agente de premissas, 1.6.2): o original NÃO tem os desfoques do render. Por isso um momento só
+vira capa se for SEGURO: fora de qualquer janela de desfoque do próprio render (editor_render.areas_borrar: placas do
+detector com cache, desfoques à mão como a tela do app de corrida), sem placa no próprio quadro (placas.detectar_quadro)
+e, fora das cenas encenadas, com no máximo 1 rosto (passageiro nunca vira capa). Nenhum seguro: devolve None e o
+pipeline usa o quadro do vídeo PRONTO (já borrado), como antes.
 """
 from __future__ import annotations
 
@@ -19,7 +25,48 @@ import numpy as np
 from . import midia
 
 N_CANDIDATOS = 10
-LARG_ANALISE = 480
+LARG_ANALISE = 960          # placa pequena precisa de resolução para o detector achar
+FOLGA_DESFOQUE = 0.6        # s antes e depois de cada janela de desfoque também ficam de fora
+
+
+def _trecho_de(item: dict, vid: str, t: float) -> tuple | None:
+    for tr in item.get("trechos") or []:
+        try:
+            a, b = float(tr["inicio"]), float(tr["fim"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if tr.get("video") == vid and a <= t <= b:
+            return a, b
+    return None
+
+
+def dentro_de_desfoque(item: dict, cfg: dict, vid: str, src: str, t: float) -> bool:
+    """O instante t cai numa área que o render borra (placa, desfoque à mão) ou não dá para saber -> True."""
+    from . import editor_render
+    ab = _trecho_de(item, vid, t)
+    if ab is None:
+        return True
+    a, b = ab
+    try:
+        areas = editor_render.areas_borrar(item, cfg or {}, vid, src, midia.info(str(src)), a, b)
+    except Exception:  # noqa: BLE001  (sem saber o que é borrado: não arrisca)
+        return True
+    rel = t - a
+    for ar in areas:
+        t0, t1 = ar.get("t0"), ar.get("t1")
+        if t0 is None or t1 is None:            # área no trecho todo
+            return True
+        if float(t0) - FOLGA_DESFOQUE <= rel <= float(t1) + FOLGA_DESFOQUE:
+            return True
+    return False
+
+
+def _tem_placa(img) -> bool:
+    try:
+        from . import placas
+        return bool(placas.detectar_quadro(img))
+    except Exception:  # noqa: BLE001  (detector com problema: não arrisca)
+        return True
 
 
 def _candidatos(item: dict, videos: dict, n: int = N_CANDIDATOS) -> list:
@@ -75,8 +122,9 @@ def _energia(src: str, t: float) -> float:
     return float(20 * math.log10(float(np.sqrt(np.mean(x.astype(np.float64) ** 2))) + 1e-6))
 
 
-def nota(img, energia_db: float) -> tuple:
-    """(nota, centro x do maior rosto 0-1 ou None). Pura: dá para testar com uma imagem qualquer."""
+def nota(img, energia_db: float, rostos_max: int | None = None) -> tuple:
+    """(nota, centro x do maior rosto 0-1 ou None). Pura: dá para testar com uma imagem qualquer.
+    rostos_max: com mais rostos que isso, o quadro não serve (nota -10)."""
     import cv2
     from .rostos import _detectar
     g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
@@ -86,6 +134,8 @@ def nota(img, energia_db: float) -> tuple:
     nitidez = float(cv2.Laplacian(g, cv2.CV_64F).var())
     nit = min(math.log10(nitidez + 1.0) / 3.0, 1.0)  # ~1000 = bem nítido
     caixas = _detectar(img)
+    if rostos_max is not None and len(caixas) > rostos_max:
+        return -10.0, None                       # passageiro (ou outra pessoa) na capa: nunca
     rosto, cx = 0.0, None
     if caixas:
         x, _y, w, _h = max(caixas, key=lambda c: c[2] * c[3])
@@ -95,16 +145,22 @@ def nota(img, energia_db: float) -> tuple:
     return 0.45 * (0.4 + 0.6 * rosto if caixas else 0.0) + 0.3 * nit + 0.25 * ener, cx
 
 
-def escolher(item: dict, videos: dict, n: int = N_CANDIDATOS) -> dict | None:
-    """{"video", "t", "cx", "nota"} do melhor quadro, ou None."""
+def escolher(item: dict, videos: dict, n: int = N_CANDIDATOS, cfg: dict | None = None) -> dict | None:
+    """{"video", "t", "cx", "nota"} do melhor quadro SEGURO (sem placa, sem área borrada, sem passageiro), ou None."""
+    cfg = cfg or {}
+    rostos_max = None if cfg.get("cenas_encenadas") else 1
     melhor = None
     for vid, t, bonus in _candidatos(item, videos, n):
         src = videos[vid]
+        if dentro_de_desfoque(item, cfg, vid, src, t):
+            continue
         try:
             img = _quadro(src, t)
         except Exception:  # noqa: BLE001
             continue
-        n_, cx = nota(img, _energia(src, t))
+        if _tem_placa(img):
+            continue
+        n_, cx = nota(img, _energia(src, t), rostos_max)
         n_ += bonus
         if melhor is None or n_ > melhor["nota"]:
             melhor = {"video": vid, "t": round(t, 2), "cx": cx, "nota": round(n_, 3)}
