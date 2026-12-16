@@ -747,3 +747,51 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
     analisar). Nenhuma das duas é "em andamento" (`ETAPAS_ATIVAS`).
   - À noite, no modo PC leve, o processo recebe `CORTES_NOITE=1`: prioridade baixa, mas sem o limite de núcleos.
   - `GET /api/lotes` e `GET /api/lotes/{lote}` trazem `noite: {etapa, hora, comeca, posicao} | null`.
+
+## PC, placa de vídeo e fila da noite (1.6.2) — `pc_api.py`, `placa_video.py`, `abrir_com_windows.py`, `noite_auto.py`, `fila.py`
+- Config: `usar_placa_video` (false), `pc_leve_sugerido` ("" | "ligar" | "agora_nao"); `pacote_importado_em` é gravado
+  ao importar um pacote do canal.
+- Placa de vídeo (DirectML, só Windows; AMD, NVIDIA e Intel): o componente `onnxruntime-directml` é instalado sob pedido
+  em `dados/componentes/onnxruntime_directml` (`uv pip install --target ... --no-deps`), fora do `requirements.txt`.
+  Com `usar_placa_video` e o componente, `placas_ia._sessao` põe a pasta na frente do `sys.path` antes do primeiro
+  `import onnxruntime` e abre a sessão com `DmlExecutionProvider`; qualquer falha (abrir, rodar) volta ao processador e
+  fica só no log (`placa_video.registrar_falha`). YuNet (rostos) usa o OpenCV DNN, não o onnxruntime: continua no
+  processador. Whisper com Vulkan (whisper.cpp) fica para a próxima versão.
+  - `GET /api/placa-video` → `{windows, componente, instalando, erro_instalar, ligado, em_uso, testando, teste_desde,
+    erro_teste, ultimo_teste, resumo: {frase, recomendado, detalhe_detector, detalhe_exportacao, pc_lento, driver_velho,
+    driver}, falhas_recentes}`. `PUT /api/placa-video {ligado}` (400 sem o componente). `POST /api/placa-video/instalar`
+    (202). `DELETE /api/placa-video/componente`. `POST /api/placa-video/testar` (202; 409 com trabalho rodando): processo à
+    parte `python -m cortes_app.placa_video testar dados/placa_video.json` com um vídeo sintético (lavfi, apagado no fim):
+    detector processador × placa (iguais = mesma quantidade de placas por quadro, IoU ≥ 0,7, nota ±0,05) e exportação
+    `libx264` × `h264_amf/nvenc/qsv` (SSIM ≥ 0,93). `GET /api/placa-video/relatorio` → `{texto}` (redigido).
+- `GET /api/pc` → `{hardware: {nucleos, nucleos_fisicos, ram_gb, processador}, modesto, sugerir_pc_leve: ""|"medido"|
+  "ficha", abrir_com_windows: {suportado, ligado}, primeiros_passos: {tem_foto, pacote_importado, teste_feito,
+  pc_lento}}`. Sugere uma vez só; com teste feito vale o MEDIDO (exportação 1080p < 20 q/s ou detector > 400 ms), sem
+  teste vale a ficha (≤ 4 núcleos físicos ou ≤ 8 GB). `POST /api/pc/sugestao-pc-leve {resposta: "ligar"|"agora_nao"}`.
+- `PUT /api/pc/abrir-com-windows {ligado}`: atalho `Estúdio de Cortes.lnk` na pasta Inicializar do APPDATA ORIGINAL
+  (`CORTES_APPDATA_ORIGINAL`); 400 fora do Windows.
+- Atualização: `POST /api/atualizacao/instalar` com vídeo/análise/download rodando, lote da fila rodando ou na hora da
+  fila com lote esperando → 409 `{detail: {mensagem, pode_esperar: true}}`; com `{quando_terminar: true}` → `{esperando}`
+  e o app atualiza sozinho quando ficar livre. `GET|DELETE /api/atualizacao/espera`.
+- "Analisar e gerar à noite": `POST /api/lotes` com `quando: "noite_gerar"` (ou `POST /api/fila/{lote} {etapa:
+  "analisar", gerar_depois: true}`). Quando a análise termina, `noite_auto.aprovar` parte dos cortes `aprovado` do plano
+  (nunca `sugestoes`), tira os que pedem confirmação (`exige_consentimento` sem `consentimento_confirmado`; 2+ rostos em
+  30% do trecho sem `passageiro_autorizou`/desfoque/cena encenada; palavras de transmissão com direitos), completa com
+  reservas e exige `cortes_por_lote` cortes com `cortes_longos` ≥ `duracao_longa_min`. Fechou: marca
+  `aprovado_pelo_app`, refaz os horários e põe a geração no começo da fila (pode passar 3 h da janela); não fechou ou a
+  conferência do "Gerar" bloqueou: não gera, aviso na tela Hoje e evento no sino. `aprovado_pelo_app` aparece em
+  Prontos (`GET /api/lotes/{lote}` › `prontos`) e na biblioteca (`GET /api/cortes`); "Gerar agora" depois da revisão
+  tira o selo. Itens e `noite` ganham `gerar_depois`.
+- `GET /api/fila` ganha `relatorio: {quando, lotes: [{lote, nome, etapa: "gerou"|"so_analisou"|"erro", feitos,
+  falhas: [{id, titulo, motivo}], conferir: [...], erro}]} | null` ("O que a noite fez"; `DELETE /api/fila/relatorio`),
+  `retomar: {desde, lotes} | null` e `agora`.
+- Depois de reinício: o app grava `visto` (a cada 5 min com fila pendente). Ao abrir, se passaram 5 min ou mais da
+  janela com o app fechado (ou o que rodava morreu no meio: volta para o começo da fila), grava `retomar`.
+  `POST /api/fila/retomar {quando: "agora"|"noite"}`: "agora" deixa a fila rodar fora da hora por 6 h (sem
+  `CORTES_NOITE`).
+- `inicio.py` (vaga ocupada): só fecha um Estúdio que não respondeu nem numa última conferida de 15 s. Sem dono no
+  `app.pid`, procura `python[w] -m cortes_app.inicio` do mesmo usuário, aberto há mais de 150 s (nunca o pipeline, o
+  VoiceStudio nem outro clique esperando a vez) e oferece "Fechar o Estúdio preso e abrir de novo"; acesso negado
+  (administrador) explica o Gerenciador de Tarefas. `app.pid` é gravado de forma atômica, com novas tentativas.
+- Diagnóstico (`GET /api/diagnostico`): também ficha do PC, teste da placa, fila da noite e as últimas linhas do
+  `dados/app.log` e do `tmp/atualizacao.log`, tudo redigido.

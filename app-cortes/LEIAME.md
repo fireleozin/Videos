@@ -293,6 +293,31 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   - A fila aparece na tela **Hoje** e o lote mostra "À noite" em **Meus lotes**. Dá para **Começar agora** ou
     **Tirar da fila** na tela Hoje ou na página do lote. Gerar ou analisar na hora também tira o lote da fila.
 
+## Novidades da 1.6.2 no PC e na fila da noite
+- **Analisar e gerar à noite:** no Estúdio, com "Processar à noite" ligado, ligue também **E já gerar os vídeos**.
+  Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto)
+  e gera os vídeos. Nunca aprova sozinho o que pede autorização (vida de outra pessoa, passageiro de verdade) nem
+  transmissão com direitos: esses ficam de reserva. Se a regra do canal não fechar, ele só analisa e avisa. De manhã,
+  a tela **Hoje** mostra **O que a noite fez** e os vídeos têm o selo **Aprovado pelo app — confira antes de postar**.
+- **PC reiniciou de madrugada:** ao abrir o app, ele pergunta **A fila da noite não terminou. Continuar agora?**
+  (Agora / Hoje à noite). Em **Configurações → Sistema → PC leve e fila da noite** dá para ligar **Abrir o Estúdio
+  quando o Windows ligar** (vem desligado; cria só um atalho pequeno na pasta Inicializar do Windows, no C:, como o da
+  Área de Trabalho). Deixe o PC na tomada e, se for notebook, com a tampa aberta.
+- **Testar minha placa de vídeo** (Configurações → Sistema → Placa de vídeo): leva cerca de 1 minuto num vídeo de teste
+  que o app cria na hora e diz, numa frase, se a placa (AMD, NVIDIA ou Intel) deixa o detector de placas e a
+  exportação mais rápidos com o mesmo resultado. Para usar a placa no detector de placas, instale o componente da
+  placa (DirectML, grátis, fica na pasta do app) e ligue **Usar a placa de vídeo** (vem desligado). Se a placa falhar,
+  o app volta sozinho para o processador. **Copiar relatório** leva versões, placa, driver e tempos (sem dados pessoais).
+- **Primeiros passos** (tela Hoje) para quem acabou de instalar: canal, pacote do canal, IA, componente do Windows,
+  "Como gravar", teste do PC e um lote de teste curto. Os opcionais têm **Pular**; dá para ver de novo em
+  Configurações → Sistema → Ajuda. Em PC mais simples, o app sugere **uma vez** ligar o modo PC leve.
+- **Atualizar com coisa rodando:** o app não troca o programa no meio de um vídeo, análise ou da fila da noite; ele
+  pergunta **Atualizar quando terminar?** e atualiza sozinho depois.
+- **"O Estúdio não responde":** se um Estúdio antigo ficou preso (por exemplo, depois de uma atualização), o atalho
+  oferece **Fechar o Estúdio preso e abrir de novo**. Ele só fecha o Estúdio preso do seu usuário: vídeos e análises
+  em segundo plano continuam. Se o preso foi aberto como administrador, o aviso explica como fechar pelo Gerenciador
+  de Tarefas.
+
 ## Aparência e identidade do canal
 - **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
   Configurações › Sistema e atualizações › Cores do app.
@@ -353,7 +378,8 @@ Em **Referências**, cole o link de um canal ou de vídeos que vocês querem usa
 - A **previsão de tempo** de cada etapa aprende com os últimos lotes deste PC.
 
 ## Se algo der errado
-- **Pedir ajuda:** no rodapé do menu, **Ajuda: diagnóstico e problemas** › **Copiar diagnóstico** (cole na conversa) ou
+- **Pedir ajuda:** no rodapé do menu, **Ajuda: diagnóstico e problemas** › **Copiar diagnóstico** (cole na conversa; também
+  em Configurações → Sistema → Ajuda; leva a ficha do PC, o teste da placa e o fim do registro do app e da atualização) ou
   **Relatar problema** (escreva o que houve; o app guarda o relato em `dados\relatos` e copia o texto). Chaves, senhas,
   e-mails e nomes são tirados antes.
 - **"Claude Code não está conectado":** abra `Entrar no Claude.bat` e faça o login de novo.
