@@ -1,14 +1,15 @@
 {
-  "versao": "1.6.1",
-  "commit": "3b0eb61095884adfc65a7f1e0b0dd7f8da154331",
-  "data": "2026-12-15",
+  "versao": "1.6.2",
+  "commit": "b424f1e92007438a40b939b93649e7b7c0568838",
+  "data": "2026-12-16",
   "novidades": [
-    "Versão curta para Reels, TikTok e Shorts (até 2:59): escolha YouTube, Reels ou \"Os dois\"; o app tira os trechos mais fracos, mostra o que saiu (com Devolver) e vira vídeo deitado em pé seguindo o rosto",
-    "Música de fundo também na \"Narração por cima\": repete sem emenda, abaixa quando alguém fala, some no fim e tem ajuste fino em %",
-    "Modo PC leve (o computador fica livre enquanto o app trabalha) e fila da noite (o lote começa sozinho à 01:00)",
-    "Vídeo do celular em HDR sai com a cor do original em tudo, inclusive miniaturas e prévias",
-    "Placa desfocada um pouco antes de aparecer, também na versão curta",
-    "Aviso e instalação (com confirmação) do componente do Windows que a transcrição e as vozes usam",
-    "VoiceStudio dentro do app como terceira opção de clonar voz"
+    "Aba \"Legenda\" no editor: corrija o texto de uma frase só daquele vídeo (palavrão continua disfarçado, com opção de pôr o \"pi\")",
+    "Buscar na fala: digite uma palavra e o app mostra onde foi dito e cria o corte dali",
+    "Capítulos automáticos na descrição do vídeo longo do YouTube (dá para renomear ou desligar)",
+    "À noite: \"E já gerar os vídeos\" (de manhã estão prontos, com o selo \"Confira antes de postar\") e a fila continua depois que o Windows reinicia",
+    "Testar minha placa de vídeo, \"Fechar o Estúdio preso\" sem reiniciar o PC e atualização que espera o trabalho terminar",
+    "Primeiros passos para quem acabou de instalar e \"Copiar diagnóstico\" para pedir ajuda",
+    "Muda sozinho: capa sem legenda e sem placa, legenda em blocos que não juntam frases, palavrão sempre disfarçado e música que repete na batida, sem buraco",
+    "Opcionais (vêm desligados): barra de progresso, som original mais baixo na narração com música"
   ]
 }
