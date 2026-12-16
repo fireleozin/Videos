@@ -12,6 +12,7 @@ export function ComoGravar() {
         <li>Antes de mostrar quanto fez, pergunte “chuta aí quanto eu fiz?”.</li>
         <li>No fim do dia, diga o valor (“fechei com 412 reais”).</li>
         <li>Nos momentos bons, aperte o botão HiLight da GoPro (o do lado).</li>
+        <li>Celular gravando em HDR (Galaxy: “Vídeo HDR10+”) funciona: o app corrige a cor sozinho e mostra o selo “Cor do celular corrigida (HDR)”. Se preferir, desligue o HDR na câmera do celular.</li>
       </ul>
       <p>Com isso o app monta sozinho o arco do dia (meta → corridas → resultado) e a pergunta do resultado.</p>
     </TopicoAjuda>

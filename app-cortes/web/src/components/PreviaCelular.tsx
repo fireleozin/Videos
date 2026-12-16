@@ -320,6 +320,12 @@ export function PreviaCelular({
           </div>
         </div>
       )}
+      {/* 1.6.2 (R4): barra de progresso (a prévia mostra o vídeo em 40%); só nos vídeos em pé */}
+      {aparencia.barra_progresso?.mostrar && !horizontal && (
+        <div aria-hidden className="absolute inset-x-0" style={{ [aparencia.barra_progresso.posicao === 'topo' ? 'top' : 'bottom']: 0, height: Math.max(2, 16 * k), background: 'rgba(0,0,0,.45)' }}>
+          <div className="h-full" style={{ width: '40%', background: aparencia.barra_progresso.cor || '#F5C518' }} />
+        </div>
+      )}
       {zonas && !horizontal && <SobreposicaoZonas plataforma={zonas} />}
     </div>
   )

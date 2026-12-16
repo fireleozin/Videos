@@ -1,16 +1,69 @@
 // 1.6.1 (L4): fila da noite. Selo na lista de lotes, aviso na página do lote e cartão na tela Hoje.
-import { useState } from 'react'
+import { PrevisaoFila } from './PrevisaoFila'   // 1.6.2: quando a fila termina
+import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AlertTriangle, Check, Moon, Play, X } from 'lucide-react'
+import { AlertTriangle, BadgeCheck, Check, CheckCircle2, Moon, Play, PlugZap, Sunrise, X } from 'lucide-react'
 import { apiFila, rotuloEtapaFila, type NaFila } from '../api/fila'
+import { apiPC } from '../api/pc'
+import { MOCK } from '../api/client'
 import { useToast } from './Toast'
-import { Aviso, Botao, Cartao, Selo } from './ui'
+import { Aviso, Botao, Cartao, Modal, Selo, useConfirmar } from './ui'
 import { useApp } from '../lib/contexto'
 import { useDados } from '../lib/hooks'
+import { lerGuardado, gravarGuardado } from '../lib/guardado'
+
+/** 1.6.2: onde a fila é marcada (Estúdio, revisão, Configurações e o cartão da tela Hoje). */
+export const DICA_TOMADA = 'Deixe o PC na tomada e, se for notebook, com a tampa aberta.'
+
+/** 1.6.2: corte aprovado sozinho pela fila "Analisar e gerar à noite" (Prontos, Publicar e Meus cortes). */
+export function SeloAprovadoPeloApp({ className }: { className?: string }) {
+  return <Selo cor="amarelo" icone={BadgeCheck} className={className}
+    titulo="A fila da noite escolheu e gerou este corte sem revisão. Assista antes de postar.">Aprovado pelo app — confira antes de postar</Selo>
+}
+
+const CHAVE_RECUSA = 'abrir-com-windows-recusado-em'
+
+/** 1.6.2: ao pôr um lote na fila da noite, oferece "Abrir o Estúdio quando o Windows ligar" (se estiver desligado).
+ *  Quem disse "Agora não" não é perguntado de novo por 7 dias. */
+export function useOferecerAbrirComWindows() {
+  const confirmar = useConfirmar()
+  const toast = useToast()
+  return async function oferecer() {
+    if (MOCK) return
+    let pc
+    try { pc = await apiPC.pc() } catch { return }
+    const a = pc.abrir_com_windows
+    if (!a.suportado || a.ligado) return
+    const recusou = Number(lerGuardado(CHAVE_RECUSA, 0)) || 0
+    if (Date.now() - recusou < 7 * 24 * 3600 * 1000) return
+    const ok = await confirmar({
+      titulo: 'Abrir o Estúdio quando o Windows ligar?',
+      texto: (
+        <div className="space-y-2">
+          <p>Se o PC reiniciar de madrugada (atualização do Windows, queda de luz), o Estúdio abre sozinho quando você entrar no Windows e pergunta se continua a fila.</p>
+          <p className="text-[13px] text-texto3">O app cria um atalho pequeno na pasta Inicializar do Windows (fica no disco C:, como o atalho da Área de Trabalho). Dá para desligar em Configurações › Sistema.</p>
+          <p className="text-[13px] text-texto3">{DICA_TOMADA}</p>
+        </div>
+      ),
+      confirmar: 'Ligar', cancelar: 'Agora não',
+    })
+    if (!ok) {
+      gravarGuardado(CHAVE_RECUSA, Date.now())
+      toast.info('Tudo bem. Se o PC reiniciar, a fila só volta quando você abrir o app.')
+      return
+    }
+    try {
+      await apiPC.abrirComWindows(true)
+      toast.ok('Pronto: o Estúdio abre sozinho quando o Windows ligar.')
+    } catch (e) {
+      toast.erro(e)
+    }
+  }
+}
 
 export function SeloNoite({ noite }: { noite?: NaFila | null }) {
   if (!noite) return null
-  return <Selo cor="violeta" icone={Moon} titulo={`Fila da noite: vai ${rotuloEtapaFila(noite.etapa)} ${noite.comeca}`}>Na fila da noite · {noite.hora}</Selo>
+  return <Selo cor="violeta" icone={Moon} titulo={`Fila da noite: vai ${rotuloEtapaFila(noite.etapa, noite.gerar_depois)} ${noite.comeca}`}>Na fila da noite · {noite.hora}</Selo>
 }
 
 function useAcoesFila(aoMudar: () => void) {
@@ -50,12 +103,13 @@ export function AvisoNoite({ lote, noite, aoMudar, className }: { lote: string; 
   const { agora, tirar, ocupado } = useAcoesFila(aoMudar)
   if (!noite) return null
   return (
-    <Aviso icone={Moon} className={className} titulo={`Na fila da noite: vai ${rotuloEtapaFila(noite.etapa)} ${noite.comeca}`}
+    <Aviso icone={Moon} className={className} titulo={`Na fila da noite: vai ${rotuloEtapaFila(noite.etapa, noite.gerar_depois)} ${noite.comeca}`}
       acao={<span className="flex flex-wrap gap-2">
         <Botao tam="sm" variante="primario" icone={Play} carregando={ocupado === `agora:${lote}`} onClick={() => agora(lote)}>Começar agora</Botao>
         <Botao tam="sm" icone={X} carregando={ocupado === `tirar:${lote}`} onClick={() => tirar(lote)}>Tirar da fila</Botao>
       </span>}>
-      Deixe o app aberto (pode fechar a janela: ele fica perto do relógio). Um lote por vez; se o PC estiver desligado nessa hora, fica para a noite seguinte.
+      Deixe o app aberto (pode fechar a janela: ele fica perto do relógio). Um lote por vez; se o PC estiver desligado nessa hora, fica para a noite seguinte. {DICA_TOMADA}
+      {noite.gerar_depois && <> De manhã os vídeos estão prontos, com o selo “Aprovado pelo app”: confira antes de postar.</>}
     </Aviso>
   )
 }
@@ -98,14 +152,106 @@ export function CartaoFilaNoite() {
             <span className="num w-5 text-[13px] text-texto3">{it.posicao}º</span>
             <span className="min-w-0 flex-1">
               <Link to={`/lotes/${encodeURIComponent(it.lote)}`} className="block truncate text-[14px] font-medium hover:underline">{it.nome}</Link>
-              <span className="block text-[12px] text-texto3">Vai {rotuloEtapaFila(it.etapa)}</span>
+              <span className="block text-[12px] text-texto3">Vai {rotuloEtapaFila(it.etapa, it.gerar_depois)}</span>
             </span>
             <Botao tam="sm" icone={Play} carregando={ocupado === `agora:${it.lote}`} onClick={() => agora(it.lote)}>Começar agora</Botao>
             <Botao tam="sm" variante="fantasma" icone={X} carregando={ocupado === `tirar:${it.lote}`} onClick={() => tirar(it.lote)}>Tirar</Botao>
           </li>
         ))}
       </ul>
-      {d.itens.length > 0 && <p className="border-t border-linha px-5 py-2.5 text-[12px] text-texto3">Deixe o app aberto. Um lote por vez, das {d.hora} até 6 h depois.</p>}
+      {d.itens.length > 0 && <PrevisaoFila chave={d.itens.map((it) => `${it.lote}:${it.etapa}`).join(',')} className="border-t border-linha px-5 pt-2.5" />}
+      {d.itens.length > 0 && <p className="flex items-center gap-1.5 border-t border-linha px-5 py-2.5 text-[12px] text-texto3"><PlugZap className="h-3.5 w-3.5 shrink-0" aria-hidden />Deixe o app aberto. Um lote por vez, das {d.hora} até 6 h depois. {DICA_TOMADA}</p>}
     </Cartao>
+  )
+}
+
+/** 1.6.2: tela Hoje, "O que a noite fez": vídeos feitos, o que falhou (e por quê) e o que pede uma olhada.
+ *  Some com "Entendi" (ou na noite seguinte). */
+export function CartaoNoiteFez() {
+  const fila = useDados(apiFila.ver, [], 60000)
+  const toast = useToast()
+  const rel = fila.dados?.relatorio
+  if (!rel || !rel.lotes.length) return null
+  async function entendi() {
+    try { await apiFila.fecharRelatorio(); fila.recarregar() } catch (e) { toast.erro(e) }
+  }
+  const total = rel.lotes.reduce((n, l) => n + (l.feitos ?? 0), 0)
+  return (
+    <Cartao className="overflow-hidden" aria-labelledby="noite-fez">
+      <div className="flex items-center gap-2 border-b border-linha px-5 py-3.5">
+        <Sunrise className="h-4 w-4 text-texto2" aria-hidden />
+        <h2 id="noite-fez" className="text-[16px] font-semibold">O que a noite fez</h2>
+        <span className="num ml-auto text-[13px] text-texto2">{total} {total === 1 ? 'vídeo pronto' : 'vídeos prontos'}</span>
+      </div>
+      <ul className="divide-y divide-linha">
+        {rel.lotes.map((l) => (
+          <li key={l.lote} className="px-5 py-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {l.etapa === 'gerou' && !(l.falhas ?? []).length
+                ? <CheckCircle2 className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
+                : <AlertTriangle className="h-4 w-4 shrink-0 text-atencao" aria-hidden />}
+              <Link to={`/lotes/${encodeURIComponent(l.lote)}`} className="min-w-0 flex-1 truncate text-[14px] font-medium hover:underline">{l.nome}</Link>
+              <span className="text-[13px] text-texto2">
+                {l.etapa === 'gerou' ? `${l.feitos ?? 0} ${(l.feitos ?? 0) === 1 ? 'pronto' : 'prontos'}` : l.etapa === 'so_analisou' ? 'Só analisou' : 'Não terminou'}
+              </span>
+            </div>
+            {l.erro && <p className="mt-1 pl-6 text-[13px] leading-5 text-texto2">{l.erro}</p>}
+            {(l.falhas ?? []).length > 0 && (
+              <ul className="mt-1 space-y-0.5 pl-6 text-[13px] leading-5 text-texto2">
+                {(l.falhas ?? []).map((f) => <li key={f.id}><span className="font-medium text-texto">{f.titulo}</span>: não saiu ({f.motivo})</li>)}
+              </ul>
+            )}
+            {(l.conferir ?? []).length > 0 && (
+              <p className="mt-1 pl-6 text-[13px] leading-5 text-texto3">
+                Para conferir: {(l.conferir ?? []).map((c) => `${c.titulo} (${c.motivo})`).join(' · ')}
+              </p>
+            )}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-linha px-5 py-2.5">
+        <span className="text-[12px] text-texto3">Os cortes foram aprovados pelo app: assista antes de postar. Dá para revisar e gerar de novo.</span>
+        <Botao tam="sm" icone={Check} onClick={entendi}>Entendi</Botao>
+      </div>
+    </Cartao>
+  )
+}
+
+/** 1.6.2: ao abrir o app depois de ele ficar fechado (ou o PC reiniciar) na hora da fila: "Continuar agora?". */
+export function PerguntaRetomarFila() {
+  const toast = useToast()
+  const [ret, setRet] = useState<{ desde: number; lotes: string[] } | null>(null)
+  const [ocupado, setOcupado] = useState<'agora' | 'noite' | null>(null)
+  const visto = useRef(false)
+  useEffect(() => {
+    if (MOCK || visto.current) return
+    visto.current = true
+    // o servidor confere ao abrir; pergunta de novo em alguns segundos se a resposta ainda não estava pronta
+    let n = 0
+    const ver = () => apiFila.ver().then((d) => { if (d.retomar) setRet(d.retomar); else if (++n < 3) setTimeout(ver, 8000) }).catch(() => {})
+    ver()
+  }, [])
+  async function responder(quando: 'agora' | 'noite') {
+    setOcupado(quando)
+    try {
+      const d = await apiFila.retomar(quando)
+      toast.ok(quando === 'agora' ? 'A fila continua agora, um lote por vez.' : `Fica para hoje à noite (${d.hora}).`)
+      setRet(null)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setOcupado(null)
+    }
+  }
+  if (!ret) return null
+  return (
+    <Modal aberto fechar={() => void responder('noite')} titulo="A fila da noite não terminou">
+      <p className="text-[14px] leading-6 text-texto2">O app ficou fechado (ou o PC reiniciou) na hora da fila. Ainda {ret.lotes.length === 1 ? 'falta' : 'faltam'}: <span className="font-medium text-texto">{ret.lotes.join(', ')}</span>.</p>
+      <p className="mt-2 text-[14px] leading-6 text-texto2">Continuar agora? O PC pode ficar mais lento enquanto isso.</p>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <Botao variante="fantasma" icone={Moon} carregando={ocupado === 'noite'} onClick={() => responder('noite')}>Hoje à noite</Botao>
+        <Botao variante="primario" icone={Play} carregando={ocupado === 'agora'} onClick={() => responder('agora')}>Agora</Botao>
+      </div>
+    </Modal>
   )
 }

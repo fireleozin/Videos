@@ -20,6 +20,8 @@ import type { usePlano } from './usePlano'
 import { MusicaDoLote } from '../../components/Musica'
 import { VersaoCurta } from './VersaoCurta'
 import type { EstadoCurta } from '../../api/curta'
+import { CapitulosYoutube } from './CapitulosYoutube'
+import { SeloHdr, usaHdr } from '../../components/SeloHdr'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -203,7 +205,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
             <label htmlFor="ed-desc" className="rotulo">Descrição</label>
             <textarea id="ed-desc" rows={6} className="campo resize-y text-[13px] leading-5" value={e.descricao}
               onChange={(ev) => { const v = ev.target.value; mudar((x) => { x.descricao = v }) }} />
-            <p className="mt-1.5 text-[12px] text-texto3">Os capítulos com os tempos entram sozinhos no fim da descrição.</p>
+            <p className="mt-1.5 text-[12px] text-texto3">{curta?.destino === 'curto' ? 'A versão curta não tem capítulos.' : 'Os capítulos com os tempos entram sozinhos no fim da descrição (veja “Capítulos do YouTube” abaixo).'}</p>
+            {usaHdr(lote.videos, semCenas ? lote.videos.map((v) => v.id) : e.trechos.map((t) => t.video)) && <SeloHdr className="mt-2" />}
           </div>
           <div className="mt-4 divide-y divide-linha border-t border-linha">
             <Interruptor ligado={e.legendas} mudar={(v) => mudar((x) => { x.legendas = v })} rotulo="Legendas no vídeo" />
@@ -224,6 +227,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
           </div>
         </Cartao>
       </div>
+
+      {/* 1.6.2 (R2): capítulos do YouTube (renomear, tirar, desligar, copiar); nunca na versão curta */}
+      {curta?.destino !== 'curto' && (
+        <CapitulosYoutube loteId={lote.id} bloqueado={gerando} className="mt-6"
+          chave={JSON.stringify([e.trechos.map((t) => [t.video, t.inicio, t.fim, t.capitulo ?? '']), curta?.destino, lote.etapa, lote.prontos?.length, narr?.resumo?.duracao])} />
+      )}
 
       {/* 1.4.1: tipo do vídeo e narração por cima (com narração, as cenas saem do encaixe e não da lista) */}
       <PainelNarracao loteId={lote.id} aoMudarPlano={recarregar} aoEstado={setNarr} />
@@ -304,10 +313,11 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
               <span className="num text-texto2" title="Só a versão para Reels, TikTok e Shorts">Versão curta {mmss(vcBarra.total_curto)}</span>
             ) : <span className="num text-texto2" title={comNarracao ? 'A duração é a da narração' : undefined}>~{duracaoLonga(durFinal)}</span>}
             <span className="text-texto3">·</span>
-            <span className="text-texto2">{horizontal && !(curta?.destino === 'curto' && !comNarracao) ? 'Deitado 16:9' : 'Em pé 9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
+            {/* 1.6.2: curto para não quebrar a linha em 1093 px ("Deitado"/"Em pé" ficam no title) */}
+            <span className="text-texto2" title={horizontal && !(curta?.destino === 'curto' && !comNarracao) ? 'Deitado (16:9)' : 'Em pé (9:16)'}>{horizontal && !(curta?.destino === 'curto' && !comNarracao) ? '16:9' : '9:16'} {lote.opcoes?.qualidade ?? '1080p'}</span>
             {vcBarra && curta?.destino === 'os_dois' && <>
               <span className="text-texto3">+</span>
-              <span className="num text-texto2" title="Versão curta para Reels, TikTok e Shorts">curta {mmss(vcBarra.total_curto)}{horizontal && !comNarracao ? ' em pé 9:16' : ''}</span></>}
+              <span className="num text-texto2" title="Versão curta para Reels, TikTok e Shorts">curta {mmss(vcBarra.total_curto)}{horizontal && !comNarracao ? ' 9:16' : ''}</span></>}
           </div>
           {aoGerarANoite && <Botao variante="fantasma" tam="lg" icone={Moon} disabled={!!lote.originais_apagados} carregando={gerando} title="Gera sozinho de madrugada, com o app aberto" onClick={aoGerarANoite}>Gerar à noite</Botao>}
           <Botao variante="primario" tam="lg" icone={Clapperboard} disabled={!!lote.originais_apagados} carregando={gerando} title={lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados para liberar espaço.' : undefined} onClick={async () => { if (await edit.salvar()) aoRenderizar() }}>{rotuloRender ?? 'Gerar o vídeo'}</Botao>

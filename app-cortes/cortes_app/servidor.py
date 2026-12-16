@@ -54,6 +54,7 @@ from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_
 from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
 from .fila_api import router as _fila_router; app.include_router(_fila_router)  # noqa: E402,E702  fila da noite e PC leve (1.6.1)
 from .capitulos_api import router as _cap_router; app.include_router(_cap_router)  # noqa: E402,E702  capítulos do YouTube (1.6.2)
+from .previsao_api import router as _prev_router; app.include_router(_prev_router)  # noqa: E402,E702  fim da fila da noite (1.6.2)
 from . import fila  # noqa: E402
 from .voz_api import router as _voz_router; app.include_router(_voz_router)  # noqa: E402,E702  clonar voz (1.6)
 from . import narracao  # noqa: E402
@@ -582,6 +583,15 @@ def _completar_item_para_ui(lote: str, c: dict) -> dict:
 
 
 @app.get("/api/lotes/{lote}")
+def _video_hdr(caminho) -> bool:
+    """O vídeo original estava em HDR (o app converte para SDR em todo render). Lido do cabeçalho uma vez por
+    arquivo (midia.sdr_do_arquivo guarda em cache); original apagado ou ilegível: False."""
+    try:
+        return bool(caminho) and "bt2020" in midia.sdr_do_arquivo(caminho)
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def ver_lote(lote: str):
     p = _lote_existe(lote)
     r = _resumo_lote(lote)
@@ -597,6 +607,7 @@ def ver_lote(lote: str):
     videos = [{"id": v["id"], "nome": v["nome"], "duracao": v.get("duracao", 0), "vertical": v.get("vertical", False),
                "url": f"/api/video?lote={lote}&video={v['id']}", "caminho": v.get("caminho", ""),
                "gravado_em": v.get("gravado_em"), "hilights": v.get("hilights") or [],   # P7 / H4 (1.4.1)
+               "hdr": _video_hdr(v.get("caminho")),          # 1.6.2: selo "Cor do celular corrigida (HDR)"
                "miniatura_url": f"/api/miniatura?lote={lote}&video={v['id']}&t=5.0"} for v in dados.get("videos", [])]
     prontos = []
     for c in _itens(plano):

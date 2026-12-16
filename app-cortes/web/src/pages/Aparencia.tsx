@@ -21,6 +21,7 @@ import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { SeletorCanalEstilo } from '../components/EstiloPorCanal'
 
 type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
+const BARRA_PADRAO = { mostrar: false, posicao: 'baixo' as const, cor: '#F5C518', so_longos: true }
 const PALETA_FUNDO = ['#E5243B', '#FFE14D', '#7C5CFF', '#111111', '#FFFFFF', '#00B37E', '#FF7A00', '#1E88E5']
 
 const ESTILOS_POPUP: [string, string][] = [
@@ -414,6 +415,25 @@ export default function AparenciaPagina() {
                       )
                     })}
                   </div>
+                </div>
+                {/* 1.6.2 (R4): barra de progresso (desligada por padrão; posição e cor) */}
+                <div className="rounded-xl border border-linha p-4">
+                  <Interruptor compacto ligado={!!a.barra_progresso?.mostrar} rotulo="Barra de progresso (opcional)"
+                    mudar={(v) => set((x) => { x.barra_progresso = { ...BARRA_PADRAO, ...x.barra_progresso, mostrar: v } })}
+                    descricao="Uma faixa fina que enche enquanto o vídeo passa: a pessoa vê quanto falta e tende a assistir até o fim. Só nos vídeos em pé." />
+                  {a.barra_progresso?.mostrar && (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <span className="text-[13px] text-texto2" id="rotulo-barra-pos">Posição</span>
+                        <Segmentado tam="sm" valor={a.barra_progresso.posicao ?? 'baixo'} mudar={(v: 'baixo' | 'topo') => set((x) => { x.barra_progresso = { ...BARRA_PADRAO, ...x.barra_progresso, posicao: v } })}
+                          opcoes={[{ valor: 'baixo', rotulo: 'Embaixo' }, { valor: 'topo', rotulo: 'No topo' }]} />
+                      </div>
+                      <div className="max-w-xs"><Cor rotulo="Cor da barra" valor={a.barra_progresso.cor || BARRA_PADRAO.cor} mudar={(v) => set((x) => { x.barra_progresso = { ...BARRA_PADRAO, ...x.barra_progresso, cor: v } })} /></div>
+                      <Interruptor compacto ligado={a.barra_progresso.so_longos !== false} rotulo="Só nos cortes de mais de 1 min"
+                        mudar={(v) => set((x) => { x.barra_progresso = { ...BARRA_PADRAO, ...x.barra_progresso, so_longos: v } })}
+                        descricao="Desligado: em todos os vídeos em pé. Fica colada na borda, longe da legenda e dos botões da rede." />
+                    </div>
+                  )}
                 </div>
                 <div className="rounded-xl border border-linha p-4">
                   <Interruptor compacto ligado={a.marca_dagua.mostrar} mudar={(v) => set((x) => { x.marca_dagua.mostrar = v })} rotulo="Marca d’água (opcional)" descricao="Desligada por padrão. Texto discreto no canto de cima; só faz sentido se alguém estiver repostando os vídeos." />

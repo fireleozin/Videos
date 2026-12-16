@@ -251,12 +251,22 @@ export interface AparenciaLegenda {
   emoji?: boolean
 }
 
+export interface BarraProgresso {
+  mostrar: boolean
+  posicao: 'baixo' | 'topo'
+  cor: string
+  /** só nos cortes de 65 s ou mais (os que monetizam no TikTok) */
+  so_longos: boolean
+}
+
 export interface Aparencia {
   estilo: string
   titulo: AparenciaTitulo
   legenda: AparenciaLegenda
   identidade: { mostrar: boolean; nome: string; arroba: string; avatar_url: string | null }
   marca_dagua: { mostrar: boolean; texto: string }
+  /** 1.6.2 (R4): barra fina que enche durante o vídeo (desligada por padrão; só nos vídeos em pé) */
+  barra_progresso?: BarraProgresso
   /** 1.5: logo própria em PNG (desligada por padrão; o arquivo fica em /api/aparencia/logo) */
   logo?: import('./efeitosProntos').LogoAparencia
   /** só no GET: legenda/gancho salvos vazios (seguem o padrão do canal) */
@@ -400,6 +410,8 @@ export interface VideoLote {
   gravado_em?: string | null
   /** 1.4.1 (H4): marcas HiLight da GoPro (s) */
   hilights?: number[]
+  /** 1.6.2: o original estava em HDR (o app converte para a cor normal em todo render) */
+  hdr?: boolean
 }
 
 export interface Trecho {

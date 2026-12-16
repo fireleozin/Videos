@@ -157,6 +157,7 @@ const aparenciaPadrao: Aparencia = {
   },
   identidade: { mostrar: true, nome: 'SEU CANAL', arroba: '@seucanal', avatar_url: null },
   marca_dagua: { mostrar: false, texto: 'SEU CANAL' },
+  barra_progresso: { mostrar: false, posicao: 'baixo', cor: '#F5C518', so_longos: true },
   memes: { emojis: true, zoom: true, popup_dinheiro: true, zoom_enfase: true, emoji_animado: true, comentarios: true, cor_por_voz: false,
     auto: false, comentarios_auto: false, abertura_forte: false },
 }

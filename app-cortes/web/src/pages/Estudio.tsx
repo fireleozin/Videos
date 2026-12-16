@@ -701,15 +701,21 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const { dados: previsaoPC } = useDados(() => (minutosConhecidos > 0 ? apiDia.previsao(minutosConhecidos, modo) : Promise.resolve(undefined)),
     [Math.round(minutosConhecidos), modo])
   const tempoEstimado = useMemo(() => {
+    // 1.6.2: "Os dois" gera também a versão curta (até 2:59): o render dela cresce com o vídeo pronto, então é a
+    // fração 3 min / duração da longa do render medido; sem histórico, ~1 min por minuto de vídeo pronto (~3 min)
+    const osDois = modo === 'edicao' && audioEd.destino === 'os_dois'
+    const longaMin = ((config?.duracao_edicao_min ?? 8) + (config?.duracao_edicao_max ?? 15)) / 2
+    const extraCurta = osDois ? Math.max(1, Math.round((previsaoPC?.render_s ? previsaoPC.render_s * Math.min(1, 3 / Math.max(longaMin, 3)) : 180) / 60)) : 0
+    const curta = osDois ? ` + ~${extraCurta} min para a versão curta` : ''
     if (previsaoPC?.aprendido && previsaoPC.analise_s) {
       const min = Math.max(1, Math.round(previsaoPC.analise_s / 60))
       const render = previsaoPC.render_s ? ` + ~${Math.max(1, Math.round(previsaoPC.render_s / 60))} min para gerar` : ''
-      return `~${min} min para analisar${render} (medido neste PC)`
+      return `~${min} min para analisar${render}${curta} (medido neste PC)`
     }
     // Estimativa grosseira para a RX 6600: transcrição + escolha + prévias, por hora de vídeo.
     const porHora = (whisper === 'large-v3-turbo' ? 9 : 5) + (acesso === 'offline' ? 0.5 : 2) + (modo === 'cortes' ? quantidade * 0.4 : 2)
-    return `~${Math.round(porHora)} min por hora de vídeo`
-  }, [whisper, avaliador, modo, quantidade, previsaoPC]) // eslint-disable-line react-hooks/exhaustive-deps
+    return `~${Math.round(porHora)} min por hora de vídeo${curta}`
+  }, [whisper, avaliador, modo, quantidade, previsaoPC, audioEd.destino, config?.duracao_edicao_min, config?.duracao_edicao_max]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 1.6.1: a versão curta de um 16:9 sai em pé (9:16, seguindo o rosto); com narração por cima mantém o formato
   const curtaEmPe = formatoEdicao === 'vertical' || audioEd.fonte === 'video'

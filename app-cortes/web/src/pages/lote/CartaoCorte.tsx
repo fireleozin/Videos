@@ -1,3 +1,4 @@
+import { SeloHdr, usaHdr } from '../../components/SeloHdr'
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
@@ -62,6 +63,7 @@ function MaisAjustes({ c, mudar, abrirEditor, placasCanal }: { c: Corte; mudar: 
   const areas = (c.desfoques ?? []).filter((d) => d.ligado !== false).length
   const linhas: { aba: AbaEditor; nome: string; valor: string }[] = [
     { aba: 'tempo', nome: 'Tempo', valor: `${c.trechos.length} ${c.trechos.length === 1 ? 'trecho' : 'trechos'} · ${mmss(dur)}` },
+    { aba: 'legenda', nome: 'Legenda', valor: c.legenda_trocas?.length ? `${c.legenda_trocas.length} ${c.legenda_trocas.length === 1 ? 'frase trocada' : 'frases trocadas'}` : 'como o app ouviu' },
     { aba: 'efeitos', nome: 'Efeitos', valor: ef ? `${ef} ${ef === 1 ? 'efeito' : 'efeitos'}` : 'nenhum' },
     { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'passageiros', (c.placas_auto ?? placasCanal) && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
   ]
@@ -287,6 +289,7 @@ export const CartaoCorte = memo(function CartaoCorte({
     ...(c.manual ? [{ chave: 'mao', nome: 'Feito à mão', no: <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo> }] : []),
     ...(c.desfocar ? [{ chave: 'desf', nome: 'Com desfoque', no: <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem desfocados neste corte">Com desfoque</Selo> }] : []),
     ...(temMusica ? [{ chave: 'mus', nome: 'Música do corte', no: <SeloMusicaCorte valor={c.musica} /> }] : []),
+    ...(usaHdr(videos, c.trechos.map((t) => t.video)) ? [{ chave: 'hdr', nome: 'Cor do celular corrigida (HDR)', no: <SeloHdr /> }] : []),
     ...(c.trechos.length > 1 ? [{ chave: 'tr', nome: `${c.trechos.length} trechos`, no: <span className="whitespace-nowrap text-[12px] text-texto3">{c.trechos.length} trechos</span> }] : []),
   ]
 

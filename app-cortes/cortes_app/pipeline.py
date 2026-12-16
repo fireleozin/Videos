@@ -1472,7 +1472,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
                     lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
                 c["arquivo_curto"] = str(saida_curta)
-                _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
+                if not _capa_edicao(c, videos, saida_curta.with_suffix(".jpg"), curta=True):
+                    _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             if destino == "os_dois":                     # a curta (se chegou a sair) também sai
@@ -1528,7 +1529,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                       f"volume={rel.get('lufs')} LUFS / {rel.get('pico_dbtp')} dBTP")
             for aviso in rel.get("avisos") or []:      # o que precisou ser refeito (meme estragado etc.)
                 log(lote, f"Corte {c['id']}: {aviso}")
-        _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
+        if not (edicao and _capa_edicao(c, videos, saida.with_suffix(".jpg"), curta=destino == "curto")):
+            _miniatura(saida, saida.with_suffix(".jpg"), 1.0)
 
         status(lote, "renderizando", (i + 0.95) / len(itens),
                f"Vídeo {i + 1} de {len(itens)}: conferindo a qualidade")
@@ -1648,7 +1650,33 @@ def _miniatura(video: Path, saida: Path, t: float) -> None:
         pass
 
 
+def _capa_edicao(c: dict, videos: dict, saida: Path, curta: bool = False) -> bool:
+    """1.6.2: capa (.jpg) da edição num quadro forte do ORIGINAL (rosto, nítido, momento animado), sem legenda e com
+    a cor SDR. curta=True: só os trechos que ficam na versão curta, recorte em pé. False = não deu (usa o de antes)."""
+    try:
+        from . import capa, versao_curta
+        alvo = versao_curta.item_curto(c, c.get("versao_curta") or {}) if curta else c
+        esc = capa.escolher(alvo, videos)
+        if not esc:
+            return False
+        if not curta:
+            c["_capa_escolhida"] = esc                 # a miniatura do YouTube usa o mesmo momento
+        vertical = curta or c.get("formato") == "vertical"
+        return capa.gravar(videos[esc["video"]], esc["t"], saida, vertical, esc.get("cx"))
+    except Exception:  # noqa: BLE001  (capa é extra)
+        return False
+
+
 def _thumbnail(c: dict, videos: dict, saida: Path) -> None:
+    esc = c.pop("_capa_escolhida", None)            # 1.6.2: o quadro forte escolhido para a capa, em resolução cheia
+    if esc and esc.get("video") in videos:
+        try:
+            from . import capa
+            if capa.gravar(videos[esc["video"]], esc["t"], saida, c.get("formato") == "vertical", esc.get("cx"),
+                           largura=None):
+                return
+        except Exception:  # noqa: BLE001
+            pass
     m = c.get("momento_thumbnail") or {}
     if m.get("video") in videos:
         t = (float(m["inicio"]) + float(m["fim"])) / 2

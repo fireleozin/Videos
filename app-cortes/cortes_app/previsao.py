@@ -181,3 +181,63 @@ def eta(lote: str, st: dict, ritmo_s: int | None) -> int | None:
         return int(resto)
     except Exception:  # noqa: BLE001
         return ritmo_s
+
+
+# ---------------------------------------------------------------- 1.6.2: "Os dois" e a fila da noite
+CURTA_S = 179.0              # a versão curta tem até 2:59
+RENDER_SEM_HISTORICO_S_POR_MIN_SAIDA = 60.0   # sem histórico: ~1 min de render por minuto de vídeo pronto (RX 6600)
+HORA_LIMITE_FILA = 7         # a fila precisa terminar antes das 7h (o PC volta a ser usado)
+
+
+def extra_os_dois(render_s: float | None, minutos_saida: float) -> int:
+    """Segundos a mais para gerar também a versão curta de "Os dois": o render cresce com o vídeo PRONTO, então é a
+    fração 2:59 / duração da longa do render medido (sem histórico, ~1 min por minuto de vídeo pronto)."""
+    curta_min = CURTA_S / 60.0
+    if render_s and minutos_saida > 0:
+        return int(round(float(render_s) * min(1.0, curta_min / max(minutos_saida, curta_min))))
+    return int(round(RENDER_SEM_HISTORICO_S_POR_MIN_SAIDA * curta_min))
+
+
+def estimar_lote(lote: str, etapa: str, gerar_depois: bool = False) -> dict:
+    """{segundos, aprendido} para a etapa da fila (analisar, + gerar se "Analisar e gerar"; ou renderizar)."""
+    from . import pipeline
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    plano = pipeline.ler(lote, "plano.json") or {}
+    minutos = minutos_do_lote(dados)
+    modo = dados.get("modo", "cortes")
+    est = estimar(minutos, modo, placas=placas_ligadas(dados))
+    seg = 0.0
+    if etapa == "analisar":
+        seg += est["analise_s"] if est["analise_s"] is not None else minutos * 60 * 0.15   # ~9 min por hora de vídeo
+    if etapa == "renderizar" or gerar_depois:
+        if est["render_s"] is not None:
+            seg += est["render_s"]
+        else:
+            saida = minutos if modo == "edicao" else min(minutos, 5 * 1.2)
+            seg += RENDER_SEM_HISTORICO_S_POR_MIN_SAIDA * max(saida, 0.5)
+        ed = plano.get("edicao") if plano.get("modo") == "edicao" else None
+        if ed and ed.get("destino") == "os_dois":
+            seg += extra_os_dois(est["render_s"], float(ed.get("duracao_estimada") or minutos * 60) / 60.0)
+    return {"segundos": int(round(seg)), "aprendido": bool(est["aprendido"])}
+
+
+def fila(itens: list, inicio, limite_h: int = HORA_LIMITE_FILA) -> dict:
+    """Quando a fila da noite termina: {termina: "04:10", segundos, cabe: bool, limite: "07:00", aprendido, por_lote}.
+    `itens` = [{lote, etapa, gerar_depois?}] na ordem; `inicio` = datetime do começo (agora, se já começou)."""
+    from datetime import timedelta
+    total, aprendido, por_lote = 0, True, []
+    for it in itens:
+        try:
+            e = estimar_lote(str(it.get("lote")), str(it.get("etapa")), bool(it.get("gerar_depois")))
+        except Exception:  # noqa: BLE001
+            e = {"segundos": 0, "aprendido": False}
+        total += e["segundos"]
+        aprendido = aprendido and e["aprendido"]
+        por_lote.append({"lote": it.get("lote"), "segundos": e["segundos"],
+                         "termina": (inicio + timedelta(seconds=total)).strftime("%H:%M")})
+    fim = inicio + timedelta(seconds=total)
+    lim = inicio.replace(hour=limite_h, minute=0, second=0, microsecond=0)
+    if lim <= inicio:
+        lim += timedelta(days=1)
+    return {"termina": fim.strftime("%H:%M"), "segundos": total, "cabe": fim <= lim,
+            "limite": f"{limite_h:02d}:00", "aprendido": aprendido and bool(itens), "por_lote": por_lote}
