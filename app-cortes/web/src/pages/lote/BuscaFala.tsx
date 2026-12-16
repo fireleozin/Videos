@@ -57,16 +57,16 @@ export function BuscaFala({ loteId, videos, aoTocar, aoCriar, className }: {
         {!erro && res && res.resultados.length > 0 && (
           <>
             <p className="mb-1.5 text-[12px] text-texto3">
-              {res.total === 1 ? '1 vez' : `${res.total} vezes`}{res.mais ? ` (mostrando ${res.resultados.length})` : ''} · sem acento e com número escrito de qualquer jeito
+              {res.total === 1 ? '1 vez' : `${res.total} vezes`}{res.mais ? ` (mostrando ${res.resultados.length})` : ''} · acha mesmo sem acento
             </p>
             <ol className="max-h-[300px] space-y-1 overflow-y-auto pr-1">
               {res.resultados.map((r, i) => (
-                <li key={`${r.video}-${r.inicio}-${i}`} className="group flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-painel2">
-                  <button type="button" className="min-w-0 flex-1 text-left" onClick={() => aoTocar(r.video, Math.max(0, r.inicio - 1.5), r.fim + 4)}
-                    title="Ouvir este momento no vídeo original">
-                    <span className="num mr-1.5 inline-flex items-center gap-1 text-[12px] text-texto3">
-                      <Play className="h-3 w-3" aria-hidden />{varios ? `Vídeo ${r.video_n} · ` : ''}{mmss(r.inicio)}
-                    </span>
+                <li key={`${r.video}-${r.inicio}-${i}`} className="flex items-start gap-2 rounded-lg px-2 py-1.5 hover:bg-painel2">
+                  <Botao tam="sm" variante="suave" icone={Play} className="shrink-0" title="Ouvir este momento no vídeo original"
+                    aria-label={`Ouvir ${varios ? `o vídeo ${r.video_n} em ` : ''}${mmss(r.inicio)}`}
+                    onClick={() => aoTocar(r.video, Math.max(0, r.inicio - 1.5), r.fim + 4)}>Ouvir</Botao>
+                  <div className="min-w-0 flex-1 pt-1">
+                    <span className="num mr-1.5 text-[12px] text-texto3">{varios ? `Vídeo ${r.video_n} · ` : ''}{mmss(r.inicio)}</span>
                     <span className="text-[13px] leading-5 text-texto2">
                       {r.antes && <>…{r.antes} </>}<mark className="rounded bg-primario-fundo px-0.5 font-semibold text-texto">{r.achado}</mark>{r.depois && <> {r.depois}…</>}
                     </span>
@@ -75,7 +75,7 @@ export function BuscaFala({ loteId, videos, aoTocar, aoCriar, className }: {
                         Já está {r.cortes.length === 1 ? 'no corte' : 'nos cortes'} {r.cortes.map((c) => c.horario || c.id).join(', ')}
                       </span>
                     )}
-                  </button>
+                  </div>
                   {aoCriar && (
                     <Botao tam="sm" variante="secundario" icone={Scissors} className="shrink-0"
                       title={`Abre o “Meus trechos” com ${mmss(r.frase_ini)} a ${mmss(r.frase_fim)} marcado (dá para ajustar)`}

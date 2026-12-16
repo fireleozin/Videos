@@ -64,7 +64,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
                 aoOuvir={(de, ate) => player.current?.tocar(de, ate)} />}
               {aba === 'legenda' && (
                 <LegendaCorte item={c} loteId={loteId} mudar={(fn) => mudar((x) => fn(x))} tempo={tempo} ir={ir}
-                  tocar={(de, ate) => player.current?.tocar(de, ate)} aoGerar={aoPrevia} gerando={c.previa_estado === 'gerando'} semOriginais={semOriginais} />
+                  tocar={(de, ate) => player.current?.tocar(de, ate)} semOriginais={semOriginais} />
               )}
               {aba === 'efeitos' && (
                 <>

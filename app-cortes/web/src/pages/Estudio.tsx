@@ -27,7 +27,7 @@ import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
-import { DICA_TOMADA, useOferecerAbrirComWindows } from '../components/FilaNoite'
+import { useOferecerAbrirComWindows } from '../components/FilaNoite'
 
 interface Fonte {
   chave: string
@@ -1087,10 +1087,14 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
 
               <Bloco titulo="Quando processar">
                 <Interruptor ligado={aNoite} mudar={setANoite} rotulo="Processar à noite"
-                  descricao={`Começa sozinho ${(config?.fila_noite_hora || '01:00').startsWith('01:') ? 'à' : 'às'} ${config?.fila_noite_hora || '01:00'} (com o app aberto; pode fechar a janela). Bom para lote grande: de manhã já está pronto para revisar. A hora muda em Configurações. ${DICA_TOMADA}`} />
+                  descricao={`Começa sozinho ${(config?.fila_noite_hora || '01:00').startsWith('01:') ? 'à' : 'às'} ${config?.fila_noite_hora || '01:00'} (com o app aberto; pode fechar a janela). Bom para lote grande: de manhã já está pronto para revisar. A hora muda em Configurações.`} />
                 {aNoite && (
-                  <Interruptor ligado={aNoiteGerar} mudar={setANoiteGerar} rotulo="E já gerar os vídeos"
-                    descricao="Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto) e gera os vídeos. Nunca aprova o que pede autorização (vida de outra pessoa, passageiro) nem transmissão com direitos. De manhã: confira antes de postar; dá para revisar e gerar de novo." />
+                  <div className="ml-1 border-l-2 border-linha2 pl-4">
+                    <Interruptor ligado={aNoiteGerar} mudar={setANoiteGerar} rotulo={modo === 'edicao' ? 'E já gerar o vídeo' : 'E já gerar os vídeos'}
+                      descricao={modo === 'edicao'
+                        ? 'Depois de analisar, o app gera o vídeo com os trechos que a revisão traria. Se algum trecho falar da vida de outra pessoa, ele só analisa e espera você. De manhã: assista antes de postar; dá para revisar e gerar de novo.'
+                        : 'Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto) e gera os vídeos. Nunca aprova o que pede autorização (vida de outra pessoa, passageiro) nem transmissão com direitos. De manhã: confira antes de postar; dá para revisar e gerar de novo.'} />
+                  </div>
                 )}
               </Bloco>
 

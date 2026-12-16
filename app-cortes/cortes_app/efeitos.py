@@ -378,6 +378,8 @@ def batidas_para_laco(info: dict | None) -> list | None:
 
 MIN_SILENCIO = 0.5             # silêncio de pelo menos 0,5 s no começo/fim da faixa sai antes do laço
 LIMIAR_SILENCIO_DB = -55.0     # quadro de 10 ms abaixo disso (RMS) conta como silêncio
+QUEDA_FIM_DB = 10.0            # o fim da faixa que já caiu 10 dB abaixo do nível típico (fade, rabo) não entra no laço
+RABO_MIN = 0.25                # e só sai quando passa de 0,25 s
 _LIMITES: dict = {}
 
 
@@ -404,14 +406,22 @@ def limites_som(arquivo: str) -> tuple | None:
     if n < 2:
         res = (0.0, dur)
     else:
-        rms = np.sqrt(np.mean(x[: n * fr].astype(np.float64).reshape(n, fr) ** 2, axis=1))
-        vivo = np.flatnonzero(20 * np.log10(rms + 1e-9) > LIMIAR_SILENCIO_DB)
+        q = 20 * np.log10(np.sqrt(np.mean(x[: n * fr].astype(np.float64).reshape(n, fr) ** 2, axis=1)) + 1e-9)
+        vivo = np.flatnonzero(q > LIMIAR_SILENCIO_DB)
         if not len(vivo):
             res = (0.0, dur)
         else:
-            ini, fim = vivo[0] * fr / 8000.0, min((vivo[-1] + 1) * fr / 8000.0, dur)
-            res = (round(ini, 3) if ini >= MIN_SILENCIO else 0.0,
-                   round(fim, 3) if dur - fim >= MIN_SILENCIO else round(dur, 3))
+            ini = vivo[0] * fr / 8000.0
+            # fim: o último pedaço com som de verdade. Além do silêncio digital, o final que já está sumindo (fade,
+            # nota que morre) também sai: o laço emenda no corpo da música, nunca num rabo 10 dB abaixo dela
+            w = 25                                       # janelas de 0,25 s para o nível típico da faixa
+            m = len(q) // w
+            jan = 10 * np.log10(np.mean((10 ** (q[: m * w] / 10)).reshape(m, w), axis=1) + 1e-12) if m else q
+            tipico = float(np.median(jan[jan > LIMIAR_SILENCIO_DB])) if np.any(jan > LIMIAR_SILENCIO_DB) else -20.0
+            alto = np.flatnonzero(q >= max(LIMIAR_SILENCIO_DB, tipico - QUEDA_FIM_DB))
+            fim = min((alto[-1] + 1) * fr / 8000.0, dur) if len(alto) else min((vivo[-1] + 1) * fr / 8000.0, dur)
+            res = (round(float(ini), 3) if ini >= MIN_SILENCIO else 0.0,
+                   round(float(fim), 3) if dur - fim >= RABO_MIN else round(dur, 3))
     if len(_LIMITES) > 64:
         _LIMITES.clear()
     _LIMITES[chave] = res

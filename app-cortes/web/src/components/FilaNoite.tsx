@@ -16,9 +16,10 @@ import { lerGuardado, gravarGuardado } from '../lib/guardado'
 export const DICA_TOMADA = 'Deixe o PC na tomada e, se for notebook, com a tampa aberta.'
 
 /** 1.6.2: corte aprovado sozinho pela fila "Analisar e gerar à noite" (Prontos, Publicar e Meus cortes). */
-export function SeloAprovadoPeloApp({ className }: { className?: string }) {
-  return <Selo cor="amarelo" icone={BadgeCheck} className={className}
-    titulo="A fila da noite escolheu e gerou este corte sem revisão. Assista antes de postar.">Aprovado pelo app — confira antes de postar</Selo>
+export function SeloAprovadoPeloApp({ className, curto }: { className?: string; curto?: boolean }) {
+  // violeta (não amarelo): não vira um segundo aviso amarelo ao lado de "Passou da hora" e afins
+  return <Selo cor="violeta" icone={BadgeCheck} className={className}
+    titulo="Aprovado pelo app — confira antes de postar. A fila da noite escolheu e gerou este corte sem revisão.">{curto ? 'Confira antes de postar' : 'Aprovado pelo app — confira antes de postar'}</Selo>
 }
 
 const CHAVE_RECUSA = 'abrir-com-windows-recusado-em'
@@ -108,7 +109,7 @@ export function AvisoNoite({ lote, noite, aoMudar, className }: { lote: string; 
         <Botao tam="sm" variante="primario" icone={Play} carregando={ocupado === `agora:${lote}`} onClick={() => agora(lote)}>Começar agora</Botao>
         <Botao tam="sm" icone={X} carregando={ocupado === `tirar:${lote}`} onClick={() => tirar(lote)}>Tirar da fila</Botao>
       </span>}>
-      Deixe o app aberto (pode fechar a janela: ele fica perto do relógio). Um lote por vez; se o PC estiver desligado nessa hora, fica para a noite seguinte. {DICA_TOMADA}
+      Deixe o app aberto (pode fechar a janela: ele fica perto do relógio). Um lote por vez; se o PC estiver desligado nessa hora, fica para a noite seguinte.
       {noite.gerar_depois && <> De manhã os vídeos estão prontos, com o selo “Aprovado pelo app”: confira antes de postar.</>}
     </Aviso>
   )

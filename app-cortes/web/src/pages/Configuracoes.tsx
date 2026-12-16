@@ -27,7 +27,6 @@ import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
 import { PacoteCanal } from '../components/PacoteCanal'
 import { AbrirComWindows, BotaoCopiarDiagnostico, PlacaVideo } from '../components/PlacaVideo'
-import { DICA_TOMADA } from '../components/FilaNoite'
 import { reabrirPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 
 function nomeEncoder(e: string): string {
@@ -925,7 +924,7 @@ export default function Configuracoes() {
                 <input id="hora-noite" type="time" className="campo num h-9 w-[110px]" value={c.fila_noite_hora || '01:00'}
                   onChange={(e) => set('fila_noite_hora', e.target.value || '01:00')} />
               </div>
-              <p className="mt-2 text-[12px] leading-[18px] text-texto3">Os lotes marcados “Processar à noite” (ou “Gerar à noite”) começam nessa hora, um por vez, se o app estiver aberto. Pode fechar a janela: ele fica perto do relógio. Com o PC desligado, ficam para a noite seguinte. {DICA_TOMADA}</p>
+              <p className="mt-2 text-[12px] leading-[18px] text-texto3">Os lotes marcados “Processar à noite” (ou “Gerar à noite”) começam nessa hora, um por vez, se o app estiver aberto. Pode fechar a janela: ele fica perto do relógio. Com o PC desligado, ficam para a noite seguinte.</p>
               <AbrirComWindows />
             </Secao>
 

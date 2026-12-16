@@ -458,29 +458,35 @@ def resumo(r: dict) -> dict:
         x = _vezes(det.get("cpu_ms") or 0, det.get("gpu_ms") or 1)
         if comp.get("igual") and x >= 1.2:
             recomendado = True
-            frase_det = f"Com a placa: {str(x).replace('.', ',')}x mais rápido, resultado igual. Recomendado ligar."
+            frase_det = (f"Desfoque das placas de carro com a placa de vídeo: {str(x).replace('.', ',')}x mais rápido, "
+                         "resultado igual. Recomendado ligar.")
         elif comp.get("igual"):
-            frase_det = "Com a placa o resultado é igual, mas não ficou mais rápido. Pode deixar desligado."
+            frase_det = ("Desfoque das placas de carro com a placa de vídeo: resultado igual, mas não ficou mais rápido. "
+                         "Pode deixar desligado.")
         else:
-            frase_det = "Com a placa o resultado saiu um pouco diferente. Melhor deixar desligado."
+            frase_det = ("Desfoque das placas de carro com a placa de vídeo: o resultado saiu um pouco diferente. "
+                         "Melhor deixar desligado.")
     elif det.get("pulado") == "sem_detector":
-        frase_det = "Para testar as placas de carro, baixe antes o detector de placas melhor (em Privacidade)."
+        frase_det = ("Para testar o desfoque das placas de carro, baixe antes o detector de placas de carro melhor "
+                     "(Configurações › Canal › Privacidade).")
     elif os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
-        frase_det = "Usar a placa no detector de placas só funciona no Windows."
+        frase_det = "Usar a placa de vídeo no desfoque das placas de carro só funciona no Windows."
     elif not r.get("directml"):
-        frase_det = "Para usar a placa no detector de placas, instale o componente da placa de vídeo."
+        frase_det = ("Para usar a placa de vídeo no desfoque das placas de carro, instale o componente da placa de "
+                     "vídeo.")
     elif det.get("gpu") in ("nao_abriu", "erro", "indisponivel"):
-        frase_det = ("A placa não conseguiu rodar o detector de placas" +
+        frase_det = ("A placa de vídeo não conseguiu rodar o desfoque das placas de carro" +
                      (f"; atualize o driver pelo site {site} e teste de novo." if velho or fab else ".") +
                      " O app continua no processador.")
     else:
-        frase_det = "Não deu para medir o detector de placas agora."
+        frase_det = "Não deu para medir o desfoque das placas de carro agora."
     if exp.get("gpu") == "ok":
         x = _vezes(exp.get("cpu_s") or 0, exp.get("gpu_s") or 1)
-        frase_exp = (f"Exportar os vídeos pela placa: {str(x).replace('.', ',')}x mais rápido"
+        frase_exp = (f"Exportar os vídeos pela placa de vídeo: {str(x).replace('.', ',')}x mais rápido"
                      + (", qualidade parecida." if exp.get("igual") else ", mas com qualidade um pouco menor."))
     elif exp.get("gpu") == "erro":
-        frase_exp = f"A placa não conseguiu exportar os vídeos; atualize o driver pelo site {site}. O app usa o processador."
+        frase_exp = (f"A placa de vídeo não conseguiu exportar os vídeos; atualize o driver pelo site {site}. "
+                     "O app usa o processador.")
     elif exp.get("gpu") == "indisponivel":
         frase_exp = "Este PC exporta os vídeos pelo processador."
     else:

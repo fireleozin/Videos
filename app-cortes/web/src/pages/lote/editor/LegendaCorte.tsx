@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, Check, Pencil, RefreshCw, RotateCcw, Search, Volume2, X } from 'lucide-react'
+import { AlertTriangle, Check, Eye, Pencil, RefreshCw, RotateCcw, Search, Volume2, X } from 'lucide-react'
 import type { ItemOcultar, Trecho } from '../../../api/types'
 import { apiLegenda } from '../../../api/legendaApi'
 import type { LinhaLegenda, TrocaLegenda } from '../../../api/legendaApi'
@@ -7,6 +7,7 @@ import { urlQuadro } from '../../../api/editorApi'
 import { Aviso, Botao, BotaoIcone, Segmentado, Selo } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
 import { cx, mmss } from '../../../lib/formato'
+import { useCanais } from '../../../lib/contexto'
 import { paresTrocados, salvarNoJeitoDeFalar } from '../../../lib/jeitoDeFalar'
 
 /** O que a aba precisa do item (corte ou vídeo da edição completa). */
@@ -41,7 +42,7 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
   tempo: number
   ir: (tc: number) => void
   tocar: (de: number, ate: number) => void
-  /** "Gerar de novo" (a prévia com a legenda nova) */
+  /** "Atualizar prévia" (a prévia com a legenda nova); sem ele, o botão é o do rodapé do editor */
   aoGerar?: () => void
   gerando?: boolean
   /** edição completa com "os dois" (YouTube + curta): a troca pode valer numa versão só */
@@ -75,6 +76,8 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
     return linhas.map((l, i) => ({ l, i })).filter(({ l }) => !f || semAcento(l.texto ?? l.original).includes(f) || semAcento(l.original).includes(f))
   }, [linhas, filtro])
   const nTrocas = (item.legenda_trocas ?? []).length
+  const canais = useCanais()
+  const emEdicao = editando ? linhas?.find((l) => l.id === editando) ?? null : null
 
   // a frase que está tocando fica à vista (sem pular a página enquanto a pessoa edita)
   const refLista = useRef<HTMLOListElement>(null)
@@ -87,7 +90,8 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
     }
   }, [atual, editando])
 
-  function salvar(l: LinhaLegenda, texto: string, versao: TrocaLegenda['versao'], jeito: boolean) {
+  function salvar(l: LinhaLegenda, texto: string, versao: TrocaLegenda['versao'], jeito: boolean, sozinho = false) {
+    if (sozinho) toast.ok(`A frase de ${mmss(l.t_corte)} que você estava corrigindo foi salva.`)
     const id = l.troca ?? `${l.video}@${l.inicio.toFixed(2)}`
     const volta = igual(texto, l.original) && (versao ?? 'ambas') === 'ambas'
     mudar((x) => {
@@ -145,13 +149,17 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
             className="campo h-9 pl-8 text-[14px]" />
         </label>
       )}
-      <ol ref={refLista} className="relative max-h-[min(52vh,520px)] space-y-1 overflow-y-auto pr-1" aria-label="Frases da legenda">
+      {/* a frase em edição fica FORA da lista que rola: o "Salvar" sempre à vista (telas baixas, 1093x614) */}
+      {emEdicao && (
+        <EditarFrase key={emEdicao.id} l={emEdicao} loteId={loteId} osDois={osDois} nomeCanal={canais.nomeDe(canal) || canal}
+          fechar={() => setEditando(null)} salvar={salvar} voltar={voltar} />
+      )}
+      <ol ref={refLista} className={cx('relative space-y-1 overflow-y-auto pr-1', emEdicao ? 'max-h-[min(24vh,240px)]' : 'max-h-[min(52vh,520px)]')}
+        aria-label="Frases da legenda">
         {lista.slice(0, limite).map(({ l, i }) => (
           <li key={l.id} data-i={i}>
-            {editando === l.id
-              ? <EditarFrase l={l} loteId={loteId} osDois={osDois} canal={canal} fechar={() => setEditando(null)} salvar={salvar} voltar={voltar} />
-              : <Frase l={l} ativa={i === atual} tempo={tempo} aoOuvir={() => tocar(l.t_corte, l.t_corte + (l.fim - l.inicio) + 0.3)}
-                  aoEditar={() => { ir(l.t_corte); setEditando(l.id) }} aoBipe={() => porBipe(l)} />}
+            <Frase l={l} ativa={i === atual} editando={editando === l.id} tempo={tempo} aoOuvir={() => tocar(l.t_corte, l.t_corte + (l.fim - l.inicio) + 0.3)}
+              aoEditar={() => { ir(l.t_corte); setEditando(l.id) }} aoBipe={() => porBipe(l)} />
           </li>
         ))}
         {!lista.length && <li className="py-4 text-center text-[13px] text-texto3">Nenhuma frase com “{filtro}”.</li>}
@@ -159,25 +167,25 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
       {lista.length > limite && (
         <Botao tam="sm" variante="fantasma" onClick={() => setLimite((n) => n + POR_PAGINA)}>Mostrar mais {Math.min(POR_PAGINA, lista.length - limite)} frases</Botao>
       )}
-      {aoGerar && mudouDesdeGerar && (
+      {mudouDesdeGerar && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primario-borda/50 bg-primario-fundo px-3 py-2" role="status">
-          <span className="text-[13px] text-texto2">Salvo. A legenda nova aparece no vídeo depois de gerar de novo.</span>
-          <Botao tam="sm" variante="primario" icone={RefreshCw} disabled={semOriginais} carregando={gerando}
-            onClick={() => { setMudouDesdeGerar(false); aoGerar() }} title="Gera a prévia com a legenda nova">Gerar de novo</Botao>
+          <span className="text-[13px] text-texto2">Salvo. A legenda nova aparece no vídeo depois de “Atualizar prévia”.</span>
+          {aoGerar && <Botao tam="sm" variante="primario" icone={RefreshCw} disabled={semOriginais} carregando={gerando}
+            onClick={() => { setMudouDesdeGerar(false); aoGerar() }} title="Gera a prévia com a legenda nova">Atualizar prévia</Botao>}
         </div>
       )}
     </div>
   )
 }
 
-function Frase({ l, ativa, tempo, aoOuvir, aoEditar, aoBipe }: {
-  l: LinhaLegenda; ativa: boolean; tempo: number; aoOuvir: () => void; aoEditar: () => void; aoBipe: () => void
+function Frase({ l, ativa, editando, tempo, aoOuvir, aoEditar, aoBipe }: {
+  l: LinhaLegenda; ativa: boolean; editando?: boolean; tempo: number; aoOuvir: () => void; aoEditar: () => void; aoBipe: () => void
 }) {
   // palavra que está sendo dita agora (no tempo do vídeo de origem)
   const s = l.inicio + (tempo - l.t_corte)
   const ws = l.troca ? l.novas : l.palavras
   return (
-    <div className={cx('group rounded-lg border px-2.5 py-1.5 transition-colors', ativa ? 'border-primario-borda/60 bg-primario-fundo' : 'border-transparent hover:bg-painel2')}>
+    <div className={cx('group rounded-lg border px-2.5 py-1.5 transition-colors', editando ? 'border-dashed border-primario-borda/70' : ativa ? 'border-primario-borda/60 bg-primario-fundo' : 'border-transparent hover:bg-painel2')}>
       <div className="flex items-start gap-2">
         <button type="button" onClick={aoOuvir} className="min-w-0 flex-1 text-left" title="Ouvir esta frase">
           <span className="num mr-2 text-[12px] text-texto3">{mmss(l.t_corte)}</span>
@@ -188,7 +196,7 @@ function Frase({ l, ativa, tempo, aoOuvir, aoEditar, aoBipe }: {
         <span className="flex shrink-0 items-center gap-1">
           {l.bipe && <Selo icone={Volume2} titulo="O áudio desta frase tem bipe">bipe</Selo>}
           {l.troca && <Selo cor="violeta" titulo={`Antes: ${l.original}`}>trocada{l.versao !== 'ambas' ? (l.versao === 'longa' ? ' · YouTube' : ' · curta') : ''}</Selo>}
-          <BotaoIcone icone={Pencil} rotulo="Corrigir o texto desta frase" onClick={aoEditar} />
+          {editando ? <Selo cor="violeta" icone={Pencil}>corrigindo</Selo> : <BotaoIcone icone={Pencil} rotulo="Corrigir o texto desta frase" onClick={aoEditar} />}
         </span>
       </div>
       {l.troca && l.palavroes_sem_bipe.length > 0 && (
@@ -203,10 +211,10 @@ function Frase({ l, ativa, tempo, aoOuvir, aoEditar, aoBipe }: {
   )
 }
 
-function EditarFrase({ l, loteId, osDois, canal, fechar, salvar, voltar }: {
-  l: LinhaLegenda; loteId: string; osDois?: boolean; canal: string
+function EditarFrase({ l, loteId, osDois, nomeCanal, fechar, salvar, voltar }: {
+  l: LinhaLegenda; loteId: string; osDois?: boolean; nomeCanal: string
   fechar: () => void
-  salvar: (l: LinhaLegenda, texto: string, versao: TrocaLegenda['versao'], jeito: boolean) => void
+  salvar: (l: LinhaLegenda, texto: string, versao: TrocaLegenda['versao'], jeito: boolean, sozinho?: boolean) => void
   voltar: (l: LinhaLegenda) => void
 }) {
   const [texto, setTexto] = useState(l.texto ?? l.original)
@@ -218,20 +226,42 @@ function EditarFrase({ l, loteId, osDois, canal, fechar, salvar, voltar }: {
   const nDepois = texto.split(/\s+/).filter(Boolean).length
   const tirouPalavrao = l.bipe && !/\*/.test(texto) && /\*/.test(l.original)
   const ref = useRef<HTMLTextAreaElement>(null)
-  useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  const caixa = useRef<HTMLDivElement>(null)
+  const [verQuadro, setVerQuadro] = useState(false)
+  useEffect(() => {
+    ref.current?.focus({ preventScroll: true })
+    ref.current?.select()
+    caixa.current?.scrollIntoView({ block: 'nearest' })
+  }, [])
   const mudou = !igual(texto, l.texto ?? l.original) || versao !== (l.versao ?? 'ambas')
-  const ok = () => salvar(l, texto, versao, jeito && podeJeito)
+  // fechou o editor (Pronto, X, outra aba) com a frase mudada e sem salvar: salva sozinho (como o resto do editor)
+  const terminou = useRef(false)
+  const atual = useRef({ mudou, texto, versao, jeito: jeito && podeJeito })
+  atual.current = { mudou, texto, versao, jeito: jeito && podeJeito }
+  useEffect(() => () => {
+    const a = atual.current
+    if (!terminou.current && a.mudou) salvar(l, a.texto, a.versao, a.jeito, true)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const ok = () => { terminou.current = true; salvar(l, texto, versao, jeito && podeJeito) }
+  const cancelar = () => { terminou.current = true; fechar() }
 
   return (
-    <div className="rounded-xl border border-primario-borda/60 bg-painel2/60 p-3">
+    <div ref={caixa} className="scroll-mt-2 rounded-xl border border-primario-borda/60 bg-painel2/60 p-3">
       <div className="mb-1.5 flex items-baseline justify-between gap-2">
         <label htmlFor={`leg-${l.id}`} className="text-[13px] font-medium text-texto">Texto da legenda em {mmss(l.t_corte)}</label>
         <span className="text-[12px] text-texto3">Antes: “{l.original}”</span>
       </div>
       <textarea id={`leg-${l.id}`} ref={ref} value={texto} rows={2} maxLength={300} onChange={(e) => setTexto(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (mudou) ok() } if (e.key === 'Escape') { e.stopPropagation(); fechar() } }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (mudou) ok() } if (e.key === 'Escape') { e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); cancelar() } }}
         className="campo min-h-[60px] resize-y py-2 text-[15px] leading-6" placeholder="Deixe vazio para tirar esta frase da legenda (o áudio fica)" />
-      <PreviaQuadro loteId={loteId} video={l.video} t={l.inicio + Math.min(0.4, (l.fim - l.inicio) / 2)} texto={texto} />
+      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
+        {l.troca && <Botao tam="sm" variante="fantasma" icone={RotateCcw} onClick={() => { terminou.current = true; voltar(l) }} className="mr-auto">Voltar ao original</Botao>}
+        <Botao tam="sm" variante="fantasma" icone={Eye} onClick={() => setVerQuadro((v) => !v)} aria-expanded={verQuadro}
+          className={l.troca ? undefined : 'mr-auto'}>{verQuadro ? 'Esconder a ideia' : 'Ver como fica'}</Botao>
+        <Botao tam="sm" variante="fantasma" icone={X} onClick={cancelar}>Cancelar</Botao>
+        <Botao tam="sm" variante="primario" icone={Check} disabled={!mudou} onClick={ok}>Salvar a frase</Botao>
+      </div>
+      {verQuadro && <PreviaQuadro loteId={loteId} video={l.video} t={l.inicio + Math.min(0.4, (l.fim - l.inicio) / 2)} texto={texto} />}
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
         {nDepois === nAntes ? 'Mesmo número de palavras: cada uma aparece na hora em que é dita.'
           : nDepois ? 'Número de palavras diferente: o app divide o tempo da frase entre elas.' : 'Sem texto, a frase sai da legenda.'}
@@ -248,18 +278,13 @@ function EditarFrase({ l, loteId, osDois, canal, fechar, salvar, voltar }: {
         <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--primario))]" disabled={!podeJeito} checked={jeito && podeJeito}
           onChange={(e) => setJeito(e.target.checked)} />
         <span>
-          Salvar também no jeito de falar do canal <span className="font-medium">“{canal}”</span>
+          Salvar também no jeito de falar do canal <span className="font-medium">{nomeCanal}</span>
           <span className="block text-[12px] text-texto3">
             {podeJeito ? pares!.map((p) => `${p.errada} = ${p.certa}`).join(' · ') + ' (vale nos próximos vídeos só deste canal)'
               : pares === null ? 'Só dá quando a frase tem o mesmo número de palavras (troca palavra por palavra).' : 'Troque uma palavra para ensinar ao canal.'}
           </span>
         </span>
       </label>
-      <div className="mt-2.5 flex flex-wrap items-center justify-end gap-2">
-        {l.troca && <Botao tam="sm" variante="fantasma" icone={RotateCcw} onClick={() => voltar(l)} className="mr-auto">Voltar ao original</Botao>}
-        <Botao tam="sm" variante="fantasma" icone={X} onClick={fechar}>Cancelar</Botao>
-        <Botao tam="sm" variante="primario" icone={Check} disabled={!mudou} onClick={ok}>Salvar a frase</Botao>
-      </div>
     </div>
   )
 }

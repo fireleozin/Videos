@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Loader2, Plus, Send, X } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Loader2, Plus, Send, X, BadgeCheck } from 'lucide-react'
 import { api } from '../api/client'
 import { apiCurta } from '../api/curta'
 import type { CorteBiblioteca } from '../api/types'
@@ -212,6 +212,7 @@ export default function Publicar() {
                                     : <><History className="h-3 w-3 shrink-0" /><span>{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
                                 <span className="num">{mmss(c.duracao)}</span>
                                 {c.versao && <span>{c.versao === 'curta' ? '· curta (Reels/TikTok)' : '· longa (YouTube)'}</span>}
+                                {c.aprovado_pelo_app && <span className="inline-flex items-center gap-1 text-info" title="Aprovado pelo app — confira antes de postar"><BadgeCheck className="h-3 w-3" aria-hidden /><span className="sr-only">Aprovado pelo app — confira antes de postar</span></span>}
                                 {feitas > 0 && <span className={cx('num ml-auto', feitas === redes.length ? 'text-sucesso' : 'text-texto2')} title="Redes em que já postou">{feitas}/{redes.length}</span>}
                               </span>
                             </span>
@@ -238,8 +239,8 @@ export default function Publicar() {
                   ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
                   : <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
                 <Selo>{mmss(atual.duracao)}</Selo>
-                {atual.aprovado_pelo_app && <SeloAprovadoPeloApp />}
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
+                {atual.aprovado_pelo_app && <SeloAprovadoPeloApp />}
               </div>
               <div className="mt-3 flex flex-wrap gap-2">
                 {atual.url && <BotaoAbrirPasta alvo="arquivo" lote={atual.lote} caminho={caminhoNoLote(atual.url)} />}

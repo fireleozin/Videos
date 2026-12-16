@@ -7,9 +7,8 @@ import { apiPC, type EstadoPlaca } from '../api/pc'
 import { apiDia } from '../api/diaADia'
 import { copiar } from '../lib/formato'
 import { useToast } from './Toast'
-import { Aviso, Barra, Botao, Interruptor, useConfirmar } from './ui'
+import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Interruptor, useConfirmar } from './ui'
 import { useApp } from '../lib/contexto'
-import { DICA_TOMADA } from './FilaNoite'
 
 const SEGUNDOS_TESTE = 75
 
@@ -17,8 +16,9 @@ export function PlacaVideo() {
   const toast = useToast()
   const confirmar = useConfirmar()
   const [e, setE] = useState<EstadoPlaca | null>(null)
+  const [erro, setErro] = useState<string | null>(null)
   const [agora, setAgora] = useState(Date.now())
-  const carregar = () => apiPC.placa().then(setE).catch(() => setE(null))
+  const carregar = () => { setErro(null); return apiPC.placa().then(setE).catch((x) => setErro(x instanceof Error ? x.message : String(x))) }
   useEffect(() => { void carregar() }, [])
   const rodando = !!(e?.testando || e?.instalando)
   useEffect(() => {
@@ -42,30 +42,29 @@ export function PlacaVideo() {
     return () => clearInterval(t)
   }, [rodando, toast])
 
-  if (!e) return null
+  if (!e) {
+    if (erro) return <ErroCarregar compacto titulo="Não consegui ler a placa de vídeo" erro={erro} tentar={() => void carregar()} />
+    return <div className="space-y-2"><Esqueleto className="h-5 w-3/4" /><Esqueleto className="h-9 w-56" /><Esqueleto className="h-12 w-full" /></div>
+  }
   async function testar() {
     try { setE(await apiPC.testar()) } catch (x) { toast.erro(x) }
   }
   async function instalar() {
     if (!(await confirmar({
       titulo: 'Instalar o componente da placa de vídeo?',
-      texto: 'É o DirectML da Microsoft (grátis, ~20 MB), que deixa o detector de placas rodar na placa de vídeo (AMD, NVIDIA ou Intel). Fica na pasta do app, no mesmo disco dele. Dá para apagar depois.',
+      texto: 'É o DirectML da Microsoft (grátis, ~20 MB), que deixa o desfoque das placas de carro rodar na placa de vídeo (AMD, NVIDIA ou Intel). Fica na pasta do app, no mesmo disco dele. Dá para apagar depois.',
       confirmar: 'Instalar',
     }))) return
     try { setE(await apiPC.instalarComponente()) } catch (x) { toast.erro(x) }
   }
   async function remover() {
-    if (!(await confirmar({ titulo: 'Apagar o componente da placa de vídeo?', texto: 'O detector de placas volta a usar só o processador.', confirmar: 'Apagar', perigo: true }))) return
+    if (!(await confirmar({ titulo: 'Apagar o componente da placa de vídeo?', texto: 'O desfoque das placas de carro volta a usar só o processador.', confirmar: 'Apagar', perigo: true }))) return
     try { setE(await apiPC.removerComponente()) } catch (x) { toast.erro(x) }
   }
   async function ligar(v: boolean) {
-    try { setE(await apiPC.ligarPlaca(v)); toast.ok(v ? 'O detector de placas vai usar a placa de vídeo nos próximos vídeos.' : 'O detector de placas volta para o processador.') } catch (x) { toast.erro(x) }
-  }
-  async function copiarRelatorio() {
     try {
-      const r = await apiPC.relatorio()
-      if (await copiar(r.texto)) toast.ok('Relatório copiado. Cole na conversa de ajuda (Ctrl+V).')
-      else toast.erro('Não consegui copiar.')
+      setE(await apiPC.ligarPlaca(v))
+      toast.ok(v ? 'O desfoque das placas de carro vai usar a placa de vídeo nos próximos vídeos.' : 'O desfoque das placas de carro volta para o processador.')
     } catch (x) { toast.erro(x) }
   }
   const res = e.resumo
@@ -76,8 +75,9 @@ export function PlacaVideo() {
       <div className="flex items-start gap-3">
         <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
         <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
-          O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo no detector de placas e na
-          exportação. Leva cerca de 1 minuto; o PC pode ficar lento nesse tempo. Funciona com placas AMD, NVIDIA e Intel.
+          O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo em duas coisas: o desfoque das
+          placas de carro e a exportação dos vídeos. Leva cerca de 1 minuto; o PC pode ficar lento nesse tempo. Funciona
+          com placas de vídeo AMD, NVIDIA e Intel.
         </div>
       </div>
 
@@ -88,7 +88,10 @@ export function PlacaVideo() {
         </div>
       ) : res ? (
         <div className="space-y-1 pl-7">
-          <p className="text-[14px] font-medium text-texto">{res.frase}</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <p className="text-[14px] font-medium text-texto">{res.frase}</p>
+            {res.recomendado && e.componente && !e.ligado && <Botao tam="sm" variante="primario" onClick={() => ligar(true)}>Ligar agora</Botao>}
+          </div>
           {res.detalhe_exportacao && <p className="text-[13px] text-texto2">{res.detalhe_exportacao}</p>}
           {res.driver && <p className="text-[13px] text-texto2">{res.driver}</p>}
         </div>
@@ -96,18 +99,18 @@ export function PlacaVideo() {
 
       <div className="flex flex-wrap items-center gap-2 pl-7">
         <Botao icone={Cpu} carregando={e.testando} disabled={e.instalando} onClick={testar}>{e.ultimo_teste ? 'Testar de novo' : 'Testar minha placa de vídeo'}</Botao>
-        {e.windows && !e.componente && <Botao variante="fantasma" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa</Botao>}
-        {e.ultimo_teste && <Botao variante="fantasma" icone={ClipboardCopy} onClick={copiarRelatorio}>Copiar relatório</Botao>}
+        {e.windows && !e.componente && <Botao variante="fantasma" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa de vídeo</Botao>}
         {e.componente && <Botao variante="fantasma" tam="sm" icone={Trash2} className="hover:text-erro" onClick={remover}>Apagar o componente</Botao>}
       </div>
+      {e.ultimo_teste && <p className="pl-7 text-[12px] leading-[18px] text-texto3">Os detalhes do teste vão junto no “Copiar diagnóstico” (Configurações › Sistema › Ajuda).</p>}
 
       <div className="border-t border-linha pt-3">
         <Interruptor ligado={e.ligado} mudar={ligar} desativado={!e.componente}
-          rotulo="Usar a placa de vídeo no detector de placas"
+          rotulo="Usar a placa de vídeo no desfoque das placas de carro"
           descricao={e.componente
-            ? 'Desligado por padrão. Ligue depois de testar e ver “Recomendado ligar”. Se a placa falhar, o app volta sozinho para o processador.'
-            : e.windows ? 'Instale antes o componente da placa (botão acima).' : 'Só no Windows.'} />
-        <p className="mt-1 text-[12px] leading-[18px] text-texto3">A exportação dos vídeos já usa a placa quando dá (Avançado › Exportação).</p>
+            ? 'Desligado por padrão. Ligue depois de testar e ver “Recomendado ligar”. Se a placa de vídeo falhar, o app volta sozinho para o processador.'
+            : e.windows ? 'Instale antes o componente da placa de vídeo (botão acima).' : 'Só no Windows.'} />
+        <p className="mt-1 text-[12px] leading-[18px] text-texto3">A exportação dos vídeos já usa a placa de vídeo quando dá (Avançado › Exportação).</p>
       </div>
     </div>
   )
@@ -127,7 +130,7 @@ export function AbrirComWindows() {
   return (
     <div className="mt-3 border-t border-linha pt-3">
       <Interruptor ligado={e.ligado} mudar={mudar} rotulo={<span className="inline-flex items-center gap-1.5"><Power className="h-3.5 w-3.5" aria-hidden />Abrir o Estúdio quando o Windows ligar</span>}
-        descricao={`Se o PC reiniciar de madrugada, o Estúdio abre quando você entrar no Windows e pergunta se continua a fila (ainda na madrugada, continua sozinho depois de 60 s). Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho. ${DICA_TOMADA}`} />
+        descricao={`Se o PC reiniciar de madrugada, o Estúdio abre quando você entrar no Windows e pergunta se continua a fila (ainda na madrugada, continua sozinho depois de 60 s). Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho.`} />
     </div>
   )
 }

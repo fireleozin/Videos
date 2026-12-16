@@ -169,7 +169,8 @@ def test_resumo_em_portugues_simples(monkeypatch):
          "detector": {"gpu": "ok", "cpu_ms": 90.0, "gpu_ms": 30.0, "comparacao": {"igual": True}},
          "exportacao": {"gpu": "ok", "cpu_s": 6.0, "gpu_s": 2.0, "igual": True, "cpu_fps": 40}}
     res = placa_video.resumo(r)
-    assert res["frase"] == "Com a placa: 3,0x mais rápido, resultado igual. Recomendado ligar." and res["recomendado"]
+    assert res["frase"].endswith("3,0x mais rápido, resultado igual. Recomendado ligar.") and res["recomendado"]
+    assert "placas de carro" in res["frase"] and "placa de vídeo" in res["frase"]
     assert "3,0x" in res["detalhe_exportacao"] and not res["pc_lento"] and not res["driver"]
     r["detector"]["comparacao"]["igual"] = False
     assert not placa_video.resumo(r)["recomendado"]
