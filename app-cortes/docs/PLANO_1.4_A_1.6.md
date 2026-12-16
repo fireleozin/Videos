@@ -188,6 +188,17 @@ Ficou para a 1.6.2: L1 placa de vídeo (com botão "Testar minha placa de vídeo
   (FCPXML/OTIO com vídeos, cortes e legenda .srt) e traz o vídeo exportado de volta para Prontos. Não dá para embutir
   dentro da tela do app (é programa à parte; a versão web em WebAssembly é opção a avaliar). Riscos: alpha (~56% pronto
   para trabalho real, segundo o próprio README), Windows menos testado, só exporta H.264 por software.
+- EDITOR COMPLETO (decisão de 16/12; pesquisa em scratchpad/pesquisa_editor/relatorio.md): caminho híbrido.
+  Editor estilo CapCut NOSSO para o dia a dia (react-konva, linha do tempo própria, wavesurfer.js; render final no nosso
+  FFmpeg com placa, bipe, legenda branca, HDR e volume); ideias/partes do OpenReel Video (MIT). FilmCraft/PhotoCraft
+  como opção avançada desligada por padrão, mas com a ESTRUTURA já no app (instalar a versão portátil oficial no D:,
+  versão fixada e testada no versao.json, SHA-256 + assinatura, pasta por versão com volta à anterior, checar comandos
+  com `filmcraft-cli commands`, comandar pelo canal de controle/MCP sem fork, aviso de atualização deles desligado).
+  Ordem aprovada: 1 exportar (OTIO/FCPXML/EDL/SRT) → 6 capa e miniatura + FilmCraft/PhotoCraft opcionais → 2 base do
+  editor → 3 texto e legenda (inclui E1) → 4 camadas e quadros-chave → 5 áudio, transições, cor, fundo verde.
+  REGRA 0: FilmCraft/PhotoCraft gravam em %APPDATA% e Documentos\ArtCraft\Agents; a pasta de agentes muda em Settings ›
+  AI Integrations; para %APPDATA%, abrir com o ambiente redirecionado para a pasta do app (como o app já faz) e CONFERIR
+  no PC da dona antes de liberar. Se ainda gravar no C:, fica desligado no PC dela (a dona não quer exceção).
 - Repositório privado (quando a dona decidir): chaves de leitura por pessoa e arquivo público só para o login da
   ElevenLabs num repositório separado.
 
