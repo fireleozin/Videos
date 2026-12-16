@@ -1,15 +1,10 @@
 {
-  "versao": "1.6.2",
-  "commit": "b424f1e92007438a40b939b93649e7b7c0568838",
+  "versao": "1.6.2.1",
+  "commit": "be613f0f10a5cf38087a51e745cbb3b204fe7925",
   "data": "2026-12-16",
   "novidades": [
-    "Aba \"Legenda\" no editor: corrija o texto de uma frase só daquele vídeo (palavrão continua disfarçado, com opção de pôr o \"pi\")",
-    "Buscar na fala: digite uma palavra e o app mostra onde foi dito e cria o corte dali",
-    "Capítulos automáticos na descrição do vídeo longo do YouTube (dá para renomear ou desligar)",
-    "À noite: \"E já gerar os vídeos\" (de manhã estão prontos, com o selo \"Confira antes de postar\") e a fila continua depois que o Windows reinicia",
-    "Testar minha placa de vídeo, \"Fechar o Estúdio preso\" sem reiniciar o PC e atualização que espera o trabalho terminar",
-    "Primeiros passos para quem acabou de instalar e \"Copiar diagnóstico\" para pedir ajuda",
-    "Muda sozinho: capa sem legenda e sem placa, legenda em blocos que não juntam frases, palavrão sempre disfarçado e música que repete na batida, sem buraco",
-    "Opcionais (vêm desligados): barra de progresso, som original mais baixo na narração com música"
+    "Corrigido: \"Instalar o componente da placa de vídeo\" dava erro",
+    "Corrigido: \"Testar minha placa de vídeo\" não terminava (o FFmpeg novo recusava o vídeo de teste)",
+    "Botões com borda em todo o app, para parecerem botão de fato"
   ]
 }
