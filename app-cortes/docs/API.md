@@ -656,6 +656,36 @@ Só na **Edição completa** (os cortes já ficam abaixo de 1min30).
   `descartado_curta` (lote antigo sem ele: vale o `descartado` do item).
 - Campos do servidor no item (a tela não grava): `formato_curto` (formato da versão curta gerada) e `descartado_curta`.
 
+## Capítulos, barra de progresso, capa e música (1.6.2: R2, R4) — `capitulos.py`, `capitulos_api.py`, `barra_progresso.py`, `capa.py`
+
+- `GET /api/lotes/{lote}/capitulos` (só edição; cortes → 400, lote inexistente → 404) →
+  `{ligado, real, lista: [{chave, t, titulo, auto, removido}], validos: [{t, titulo}], aviso, texto, duracao, destino,
+  sem_capitulos_no_destino, regras}`. `real` = tempos do vídeo gerado (`inicios_trechos`); senão a estimativa da tela.
+  `validos` é o que vai na descrição: vazio se desligado ou fora das regras do YouTube (0:00 primeiro, 3 ou mais, cada um
+  com 10 s ou mais; capítulo curto se junta ao anterior). `chave` = título automático (estável entre renders).
+  Títulos sem IA: nome do capítulo do roteiro (arco do dia, `textos.capitulo`); sem nomes, um capítulo por vídeo
+  gravado, com título das palavras do criador (palavrão mascarado). Nunca "Trecho N". Destino `curto`: sem capítulos.
+- `PUT /api/lotes/{lote}/capitulos` com `{ligado?: bool, renomear?: {chave, titulo}, remover?: chave, devolver?: chave,
+  restaurar?: true}` (título vazio volta ao automático; tirar um capítulo junta ele ao anterior). Grava em
+  `edicao.capitulos_ajustes = {ligado, nomes, removidos}`. Vídeo já gerado: refaz `descricao_final` e a agenda na hora.
+  Chave desconhecida → 404; tipo errado → 400; lote processando → 409.
+- Render: a descrição final ganha os capítulos (sem duplicar um bloco que já esteja no fim); `capitulos_aviso` no item.
+- Aparência: `barra_progresso = {mostrar: false, posicao: "baixo"|"topo", cor: "#F5C518", so_longos: true}` (por canal,
+  como o resto do estilo). Só vídeos em pé, nunca na prévia; `so_longos` = só com 65 s ou mais. 16 px a 1080 de largura,
+  colada na borda, trilho preto 45% + a cor entrando em `x=-w+W*t/D`, por cima da legenda e antes da tela final.
+- `GET /api/lotes/{lote}` → cada vídeo traz `hdr: bool` (original HDR; o app converte em todo render). A revisão mostra o
+  selo "Cor do celular corrigida (HDR)".
+- Capa: o `.jpg` da edição (longa e `…_reels.jpg`) e a `…_miniatura.jpg` saem de um quadro do ORIGINAL (sem legenda, cor
+  SDR), escolhido entre ~10 momentos: rosto, nitidez, volume da fala por perto e o `momento_thumbnail` do roteiro;
+  quadro escuro nunca. Versão em pé de um 16:9: recorte 9:16 seguindo o rosto. Erro: volta ao quadro de 1 s do pronto.
+- Narração: estado `original_mais_baixo: bool` (padrão false; `PUT /api/lotes/{lote}/narracao`). Com música de fundo, o
+  som original desce mais 4 dB; o total continua em -14 LUFS / -1,5 dBTP.
+- Música em laço: transição de 0,4 s (antes 1,5 s). Faixa com batida clara (`ritmo`, confiança ≥ 0,15 e 8+ batidas): a
+  volta seguinte entra na batida (período = número inteiro de batidas). Sem batida: transição fixa, sem erro.
+- `GET /api/fila/previsao` → `{termina: "04:10"|null, segundos, cabe: bool, limite: "07:00", aprendido, por_lote:
+  [{lote, segundos, termina}]}`: quando a fila da noite termina, pelo tempo medido neste PC (`dados/tempos.jsonl`) ou a
+  estimativa; inclui a versão curta de "Os dois". O Estúdio soma "+ ~N min para a versão curta" no tempo estimado.
+
 ## Rodada 1.4.1 de 15/12 (decisões no CLAUDE.md)
 - `GET/PUT /api/canais/{canal}/opcoes` → `{opcoes: {bipe_palavrao, desfocar_placas, atraso_narracao_s,
   giria_transcricao}, padroes?}`. Padrões: Danilo `true/true/0.3/true`; outros canais `false/false/0.3/false`.

@@ -104,6 +104,16 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
   meta) nem o fechamento, e nunca acelera a fala. Na revisão, o cartão "Para onde vai este vídeo" mostra
   "Versão curta: 2:52 (tirou 1:06)" e a lista do que saiu, com **Devolver**. "Os dois" gera `…_youtube.mp4` e
   `…_reels.mp4`, os dois em Prontos. Vídeo já montado de até 6 min já vem sugerido para Reels/TikTok/Shorts.
+- **Capítulos do YouTube** (1.6.2): o app monta os capítulos do vídeo longo sozinho (com os nomes do arco do dia, como
+  "A meta do dia" e "Fechamento: R$ 412") e põe no fim da descrição. Na revisão, o cartão "Capítulos do YouTube" deixa
+  renomear, tirar, desligar ou copiar. Regras do YouTube: o primeiro em 0:00, pelo menos 3, cada um com 10 s ou mais;
+  se não der, o vídeo vai sem capítulos e o app avisa. A versão curta nunca tem capítulos.
+- **Capa sem legenda** (1.6.2): a imagem do vídeo (longo e `…_reels.jpg`) agora é um quadro forte do original (com
+  rosto, nítido, num momento animado), sem a legenda por cima e com a cor certa.
+- **Som original mais baixo** (1.6.2, narração com música; desligado): o barulho do vídeo desce um pouco mais para a
+  música e a narração aparecerem. Para ouvir antes, use "Atualizar prévia".
+- **Tempo do "Os dois"** (1.6.2): o Estúdio mostra quanto a versão curta soma; a fila da noite mostra "Termina por
+  volta das 4h" (ou avisa se não cabe antes das 7h).
 
 ## Editor do corte (1.6)
 No cartão de cada corte, **Editar** abre o editor. O vídeo original nunca é mexido: tudo fica guardado no corte e
@@ -293,6 +303,10 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   - os comentários na tela (frases curtas de "narrador", escritas pelo Claude; vêm ligados, mas só aparecem
     quando o lote é analisado com o Claude) e a cor por quem fala (em teste e desligada: a fala de outra pessoa,
     como uma passageira, fica rosa; com barulho do carro pode errar, então confira na prévia).
+- **Barra de progresso** (1.6.2, Estilo dos vídeos › Memes e extras; desligada): faixa fina que enche enquanto o vídeo
+  passa, embaixo ou no topo, na cor que quiser (padrão: o amarelo do app). Por padrão só nos cortes de mais de 1 min.
+- **Selo "Cor do celular corrigida (HDR)"** (1.6.2): aparece na revisão quando o vídeo do celular estava em HDR; o app
+  já converte a cor sozinho.
 - **Logo própria** (Estilo dos vídeos › Identidade): envie o PNG da logo (de preferência sem fundo) e escolha o canto
   de cima, o tamanho (até 18% da largura) e a opacidade. Ela entra depois do gancho. Vem desligada.
 - A **tela final** (curte + segue) usa o nome, o @ e a foto do canal. Para usar uma arte própria, salve-a como
