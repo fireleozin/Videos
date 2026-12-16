@@ -769,7 +769,9 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
   pc_lento}}`. Sugere uma vez só; com teste feito vale o MEDIDO (exportação 1080p < 20 q/s ou detector > 400 ms), sem
   teste vale a ficha (≤ 4 núcleos físicos ou ≤ 8 GB). `POST /api/pc/sugestao-pc-leve {resposta: "ligar"|"agora_nao"}`.
 - `PUT /api/pc/abrir-com-windows {ligado}`: atalho `Estúdio de Cortes.lnk` na pasta Inicializar do APPDATA ORIGINAL
-  (`CORTES_APPDATA_ORIGINAL`); 400 fora do Windows.
+  (`CORTES_APPDATA_ORIGINAL`), com `-m cortes_app.inicio --ao-ligar`; 400 fora do Windows. Aberto assim na janela da
+  fila com lote pendente: `retomar` ganha `auto_em` (agora + 60 s); a fila espera a resposta e, sem resposta, continua
+  sozinha (só roda depois que alguém entra no Windows). "noite" nessa contagem pausa a fila até o fim da janela (`pausa_ate`).
 - Atualização: `POST /api/atualizacao/instalar` com vídeo/análise/download rodando, lote da fila rodando ou na hora da
   fila com lote esperando → 409 `{detail: {mensagem, pode_esperar: true}}`; com `{quando_terminar: true}` → `{esperando}`
   e o app atualiza sozinho quando ficar livre. `GET|DELETE /api/atualizacao/espera`.

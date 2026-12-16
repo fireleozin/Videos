@@ -345,7 +345,13 @@ def abrir_dia(itens: list, dia: str) -> dict:
     return {"token": tok, "url": url, "qr_svg": qr_svg(url), "expira": agora + VALIDADE_S,
             "expira_em": agora + VALIDADE_S, "ip": ip, "porta": porta,
             "itens": [{k: x.get(k, "") for k in ("titulo", "descricao", "hashtags", "comentario", "horario")}
+                      | {"aprovado_pelo_app": bool(x.get("aprovado_pelo_app"))}
                       | {"video_url": f"{url}/{k}/arquivo"} for k, x in enumerate(validos)]}
+
+
+# 1.6.2: vídeo que a fila "Analisar e gerar à noite" aprovou sozinha (o Danilo posta por esta página)
+SELO_APP = ("<div style='display:inline-block;margin:0 0 10px;padding:4px 10px;border-radius:999px;background:#3a3016;"
+            "color:#ffd34d;font-size:13px;font-weight:600'>Aprovado pelo app — confira antes de postar</div>")
 
 
 def pagina_dia(ln: dict, base: str) -> str:
@@ -368,6 +374,7 @@ def pagina_dia(ln: dict, base: str) -> str:
             "<div style='background:#1d2027;border-radius:14px;padding:14px;margin:14px 0'>"
             f"<div style='color:#ffd34d;font-weight:700'>{html.escape(str(x.get('horario') or ''))}</div>"
             f"<div style='font-size:17px;font-weight:600;margin:4px 0 10px'>{html.escape(str(x.get('titulo') or ''))}</div>"
+            + (SELO_APP if x.get("aprovado_pelo_app") else "") +
             f"<a href='{base}/{k}/arquivo?baixar=1' download='{html.escape(x['nome'])}' style='display:block;"
             "padding:14px;border-radius:12px;background:#ffd34d;color:#111;text-align:center;font-weight:700;"
             "text-decoration:none'>Baixar o vídeo</a>" + "".join(textos) + "</div>")

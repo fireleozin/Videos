@@ -410,3 +410,35 @@ def test_diagnostico_tem_pc_e_logs_sem_dados_pessoais(app_isolado, monkeypatch):
     t = diagnostico.montar("1.6.2")["texto"]
     assert "--- PC ---" in t and "--- Fim do app.log ---" in t and "atualizacao.log" in t
     assert "Fulana" not in t and "sk-ant-abc" not in t
+
+
+def test_aberto_pelo_windows_na_hora_conta_60s(app_isolado, monkeypatch, tmp_path):
+    chamadas = _sem_processo(monkeypatch)
+    _lote_sem_video("lt6", [_corte(1, 70)], tmp_path)
+    fila.agendar("lt6", "analisar")
+    noite = datetime(2026, 12, 17, 3, 0)
+    ret = fila.checar_retomar(noite, ao_ligar=True)
+    assert ret and ret["auto_em"] > time.time()
+    assert fila.processar(noite) is None and not chamadas            # contagem na tela
+    d = fila._ler()
+    d["retomar"]["auto_em"] = time.time() - 1                          # ninguém respondeu em 60 s
+    fila._gravar(d)
+    assert fila.processar(noite) == "lt6" and fila.para_tela(noite)["retomar"] is None
+
+
+def test_hoje_a_noite_na_contagem_pausa(app_isolado, monkeypatch, tmp_path):
+    chamadas = _sem_processo(monkeypatch)
+    _lote_sem_video("lt7", [_corte(1, 70)], tmp_path)
+    fila.agendar("lt7", "analisar")
+    noite = datetime(2026, 12, 17, 3, 0)
+    fila.checar_retomar(noite, ao_ligar=True)
+    fila.retomar("noite")
+    assert fila.processar(noite) is None and not chamadas
+    fila.retomar("agora")
+    assert fila.processar(noite) == "lt7"
+
+
+def test_atalho_do_windows_leva_ao_ligar():
+    from cortes_app import abrir_com_windows
+    import inspect
+    assert "--ao-ligar" in inspect.getsource(abrir_com_windows.ligar)

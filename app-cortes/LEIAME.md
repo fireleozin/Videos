@@ -302,7 +302,8 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
 - **PC reiniciou de madrugada:** ao abrir o app, ele pergunta **A fila da noite não terminou. Continuar agora?**
   (Agora / Hoje à noite). Em **Configurações → Sistema → PC leve e fila da noite** dá para ligar **Abrir o Estúdio
   quando o Windows ligar** (vem desligado; cria só um atalho pequeno na pasta Inicializar do Windows, no C:, como o da
-  Área de Trabalho). Deixe o PC na tomada e, se for notebook, com a tampa aberta.
+  Área de Trabalho). Ele só abre depois que alguém entra no Windows; se ainda for a hora da fila, mostra "Continuando a
+  fila em 60 s…" e continua sozinho (dá para escolher Agora ou Hoje à noite). Deixe o PC na tomada e, se for notebook, com a tampa aberta.
 - **Testar minha placa de vídeo** (Configurações → Sistema → Placa de vídeo): leva cerca de 1 minuto num vídeo de teste
   que o app cria na hora e diz, numa frase, se a placa (AMD, NVIDIA ou Intel) deixa o detector de placas e a
   exportação mais rápidos com o mesmo resultado. Para usar a placa no detector de placas, instale o componente da

@@ -19,19 +19,24 @@ export interface PassoInicial {
   dica?: string
 }
 
-const CHAVE_ESCONDIDO = 'primeiros-passos-escondido'
+// 1.6.2: chave nova (o quadro mudou). Quem fechou o antigo só deixa de ver se já gerou vídeos (experiente).
+const CHAVE_ESCONDIDO = 'primeiros-passos-escondido-162'
+const CHAVE_ESCONDIDO_ANTIGA = 'primeiros-passos-escondido'
 const CHAVE_PULADOS = 'primeiros-passos-pulados'
 
 /** 1.6.2: Configurações › Sistema › "Ver os primeiros passos de novo". */
 export function reabrirPrimeirosPassos() {
   gravarGuardado(CHAVE_ESCONDIDO, false)
+  gravarGuardado(CHAVE_ESCONDIDO_ANTIGA, false)
   gravarGuardado(CHAVE_PULADOS, [])
 }
 
 /** Primeiros passos na tela Hoje: some sozinho quando tudo estiver feito (ou com o X). 1.6.2: cada passo tem o
  *  botão direto; os opcionais têm "Pular"; reabre em Configurações › Sistema › Ajuda. */
-export function ChecklistPrimeirosPassos({ passos: todos }: { passos: PassoInicial[] }) {
-  const [escondido, setEscondido] = useGuardado(CHAVE_ESCONDIDO, false)
+export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: { passos: PassoInicial[]; experiente?: boolean }) {
+  const [escondidoNovo, setEscondido] = useGuardado(CHAVE_ESCONDIDO, false)
+  const [escondidoAntigo] = useGuardado(CHAVE_ESCONDIDO_ANTIGA, false)
+  const escondido = escondidoNovo || (escondidoAntigo && experiente)
   const [pulados, setPulados] = useGuardado<string[]>(CHAVE_PULADOS, [])
   const passos = todos.map((p) => (pulados.includes(p.id) ? { ...p, feito: true } : p))
   const feitos = passos.filter((p) => p.feito).length

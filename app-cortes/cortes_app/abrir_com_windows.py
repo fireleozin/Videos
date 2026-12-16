@@ -6,6 +6,10 @@ Essa pasta fica no perfil do usuário (disco C:), como o atalho da Área de Trab
 
 O app troca o APPDATA para a pasta dele (Regra 0): aqui usamos o APPDATA ORIGINAL (CORTES_APPDATA_ORIGINAL), que é
 onde o Windows procura o que abrir ao ligar.
+
+O atalho passa `--ao-ligar`: aberto assim na hora da fila da noite, o app continua a fila sozinho depois de uma
+contagem de 60 s na tela ("Continuando a fila em 60 s… Agora / Hoje à noite"). Só roda depois que alguém entra no
+Windows (é a pasta Inicializar do usuário).
 """
 from __future__ import annotations
 
@@ -65,7 +69,7 @@ $s = New-Object -ComObject WScript.Shell
 New-Item -ItemType Directory -Force -Path '{q(a.parent)}' | Out-Null
 $l = $s.CreateShortcut('{q(a)}')
 $l.TargetPath = '{q(alvo)}'
-$l.Arguments = '-m cortes_app.inicio'
+$l.Arguments = '-m cortes_app.inicio --ao-ligar'
 $l.WorkingDirectory = '{q(config.BASE)}'
 $l.IconLocation = '{q(icone)},0'
 $l.Description = 'Estúdio de Cortes'

@@ -446,6 +446,9 @@ def main() -> None:
         raise
 
     config.garantir_pastas()
+    if "--ao-ligar" in sys.argv[1:]:          # 1.6.2: aberto pela pasta Inicializar do Windows (fila da noite)
+        from cortes_app import fila
+        fila.ABERTO_AO_LIGAR = True
     servidor.preparar_inicio()                                         # referências, limpeza, atualizações
     srv = uvicorn.Server(uvicorn.Config(servidor.app, host="127.0.0.1", port=PORTA, log_level="warning",
                                         log_config=None))

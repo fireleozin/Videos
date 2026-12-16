@@ -127,7 +127,7 @@ export function AbrirComWindows() {
   return (
     <div className="mt-3 border-t border-linha pt-3">
       <Interruptor ligado={e.ligado} mudar={mudar} rotulo={<span className="inline-flex items-center gap-1.5"><Power className="h-3.5 w-3.5" aria-hidden />Abrir o Estúdio quando o Windows ligar</span>}
-        descricao={`Se o PC reiniciar de madrugada, a fila da noite volta sozinha. Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho. ${DICA_TOMADA}`} />
+        descricao={`Se o PC reiniciar de madrugada, o Estúdio abre quando você entrar no Windows e pergunta se continua a fila (ainda na madrugada, continua sozinho depois de 60 s). Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho. ${DICA_TOMADA}`} />
     </div>
   )
 }

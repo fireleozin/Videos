@@ -109,3 +109,10 @@ def test_espera_atualiza_quando_livre(app_isolado, monkeypatch):
             break
         time.sleep(0.05)
     assert feito == [1] and not pc_api._espera["ativa"]
+
+
+def test_celular_mostra_o_selo_do_app():
+    from cortes_app import celular
+    h = celular.pagina_dia({"dia": "2026-12-17", "itens": [{"titulo": "a", "nome": "a.mp4", "aprovado_pelo_app": True},
+                                                           {"titulo": "b", "nome": "b.mp4"}]}, "/v/x")
+    assert h.count("Aprovado pelo app — confira antes de postar") == 1

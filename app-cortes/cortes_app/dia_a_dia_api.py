@@ -207,7 +207,8 @@ def celular_dia(d: dict = Body(default={})):
             continue
         itens.append({"arquivo": c["arquivo"], "titulo": x.get("titulo") or "", "descricao": x.get("descricao") or "",
                       "hashtags": x.get("hashtags") or "", "comentario": x.get("comentario_fixar") or "",
-                      "horario": x.get("horario") or ""})
+                      "horario": x.get("horario") or "",
+                      "aprovado_pelo_app": bool(x.get("aprovado_pelo_app"))})     # 1.6.2: selo "confira antes"
     itens.sort(key=lambda i: (i["horario"] or "99:99", i["titulo"]))
     try:
         return celular.abrir_dia(itens, data)

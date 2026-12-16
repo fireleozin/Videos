@@ -410,6 +410,18 @@ def processar(agora: datetime | None = None) -> str | None:
             validos.append(it)
         d["itens"] = validos
         mudou = _marcar_visto(d) or mudou
+        ret = d.get("retomar") or {}
+        if ret.get("auto_em"):
+            if time.time() < float(ret["auto_em"]):          # contagem na tela: espera a resposta
+                if mudou:
+                    _gravar(d)
+                return None
+            d.pop("retomar", None)                           # ninguém respondeu: continua sozinho
+            mudou = True
+        if time.time() < float(d.get("pausa_ate") or 0):
+            if mudou:
+                _gravar(d)
+            return None
         prox = validos[0] if validos else None
         aberta = prox is not None and (bool(prox.get("agora")) or
                                        _janela_aberta(d, agora, h, JANELA_CONTINUAR_H if prox.get("continuacao") else 0))
@@ -418,6 +430,7 @@ def processar(agora: datetime | None = None) -> str | None:
                 _gravar(d)
             return None
         it = d["itens"].pop(0)
+        d.pop("retomar", None)                   # a fila voltou a andar: a pergunta não vale mais
         if it["etapa"] == "renderizar":          # os cortes podem ter mudado depois de entrar na fila: confere de novo
             conf = it.get("conferencia") or {}
             try:
@@ -455,6 +468,8 @@ def processar(agora: datetime | None = None) -> str | None:
 
 # ---------------------------------------------------------------- 1.6.2: o app ficou fechado na hora da fila
 VISTO_S = 300                # o app grava "estava aberto" a cada 5 min (só com coisa na fila)
+CONTAGEM_S = 60              # aberto pelo Windows na hora da fila: continua sozinho depois desta contagem
+ABERTO_AO_LIGAR = False      # inicio.py liga com --ao-ligar (atalho da pasta Inicializar)
 
 
 def _marcar_visto(d: dict) -> bool:
@@ -483,12 +498,13 @@ def perdeu_janela(desde: float, ate: float, h: str) -> float:
     return total
 
 
-def checar_retomar(agora: datetime | None = None) -> dict | None:
+def checar_retomar(agora: datetime | None = None, ao_ligar: bool | None = None) -> dict | None:
     """Ao abrir o app: a fila da noite não terminou porque o app ficou fechado (ou o PC reiniciou) na hora dela?
     O que estava rodando e morreu volta para o começo da fila. Grava d["retomar"] para a tela perguntar
     "A fila da noite não terminou. Continuar agora?" (Agora / Hoje à noite)."""
     from . import pipeline
     agora = agora or datetime.now()
+    ao_ligar = ABERTO_AO_LIGAR if ao_ligar is None else ao_ligar
     h = hora()
     with _Trava():
         d = _ler()
@@ -505,8 +521,12 @@ def checar_retomar(agora: datetime | None = None) -> dict | None:
                 voltou = True
         perdidos = perdeu_janela(float(d.get("visto") or 0), agora.timestamp(), h)
         pendentes = [it for it in d["itens"] if _lote_existe(it.get("lote", ""))]
+        nomes = [_nome(it["lote"]) for it in pendentes][:6]
         if pendentes and (voltou or perdidos >= 5) and not na_janela(agora, h):
-            d["retomar"] = {"desde": time.time(), "lotes": [_nome(it["lote"]) for it in pendentes][:6]}
+            d["retomar"] = {"desde": time.time(), "lotes": nomes}
+        elif pendentes and ao_ligar and na_janela(agora, h):
+            # aberto pelo Windows (PC reiniciou de madrugada) na hora da fila: contagem visível e continua sozinho
+            d["retomar"] = {"desde": time.time(), "lotes": nomes, "auto_em": time.time() + CONTAGEM_S}
         d["visto"] = time.time()
         _gravar(d)
         return d.get("retomar")
@@ -518,9 +538,13 @@ def retomar(quando: str) -> dict:
         raise ValueError("Escolha agora ou noite.")
     with _Trava():
         d = _ler()
-        d.pop("retomar", None)
+        antes = d.pop("retomar", None) or {}
+        if quando == "agora":
+            d.pop("pausa_ate", None)
         if quando == "agora" and d["itens"]:
             d["agora_ate"] = time.time() + JANELA_H * 3600
+        elif quando == "noite" and antes.get("auto_em"):     # "Hoje à noite" na contagem: não roda nesta janela
+            d["pausa_ate"] = time.time() + JANELA_H * 3600
         _gravar(d)
     return para_tela()
 

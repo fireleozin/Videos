@@ -188,7 +188,7 @@ export default function Hoje() {
           <CartaoNoiteFez />
           <CartaoVcRedist />
           <SugestaoPcLeve />
-          <ChecklistPrimeirosPassos passos={passos} />
+          <ChecklistPrimeirosPassos passos={passos} experiente={experiente} />
           <PainelAjuda aberto={comoGravar} fechar={() => setComoGravar(false)} titulo="Como gravar para o app"><ComoGravar /></PainelAjuda>
           {cortes.dados && <LembreteDaHora hoje={relogio.data} agora={relogio.hhmm} horarios={horarios} porHorario={porHorario} completo={completo} />}
           {/* ------------------------------------------------ o que postar hoje */}

@@ -40,7 +40,7 @@ export function useOferecerAbrirComWindows() {
       titulo: 'Abrir o Estúdio quando o Windows ligar?',
       texto: (
         <div className="space-y-2">
-          <p>Se o PC reiniciar de madrugada (atualização do Windows, queda de luz), o Estúdio abre sozinho quando você entrar no Windows e pergunta se continua a fila.</p>
+          <p>Se o PC reiniciar de madrugada (atualização do Windows, queda de luz), o Estúdio abre quando você entrar no Windows e pergunta se continua a fila. Ainda na madrugada, ele continua sozinho depois de 60 segundos.</p>
           <p className="text-[13px] text-texto3">O app cria um atalho pequeno na pasta Inicializar do Windows (fica no disco C:, como o atalho da Área de Trabalho). Dá para desligar em Configurações › Sistema.</p>
           <p className="text-[13px] text-texto3">{DICA_TOMADA}</p>
         </div>
@@ -220,7 +220,18 @@ export function CartaoNoiteFez() {
 /** 1.6.2: ao abrir o app depois de ele ficar fechado (ou o PC reiniciar) na hora da fila: "Continuar agora?". */
 export function PerguntaRetomarFila() {
   const toast = useToast()
-  const [ret, setRet] = useState<{ desde: number; lotes: string[] } | null>(null)
+  const [ret, setRet] = useState<{ desde: number; lotes: string[]; auto_em?: number } | null>(null)
+  const [agoraS, setAgoraS] = useState(Date.now() / 1000)
+  // aberto pelo Windows na hora da fila: contagem de 60 s e o app continua sozinho (o servidor também conta)
+  useEffect(() => {
+    if (!ret?.auto_em) return
+    const t = setInterval(() => {
+      const s = Date.now() / 1000
+      setAgoraS(s)
+      if (s >= (ret.auto_em ?? 0)) { setRet(null); toast.ok('A fila da noite continuou.') }
+    }, 500)
+    return () => clearInterval(t)
+  }, [ret, toast])
   const [ocupado, setOcupado] = useState<'agora' | 'noite' | null>(null)
   const visto = useRef(false)
   useEffect(() => {
@@ -235,7 +246,7 @@ export function PerguntaRetomarFila() {
     setOcupado(quando)
     try {
       const d = await apiFila.retomar(quando)
-      toast.ok(quando === 'agora' ? 'A fila continua agora, um lote por vez.' : `Fica para hoje à noite (${d.hora}).`)
+      toast.ok(quando === 'agora' ? 'A fila continua agora, um lote por vez.' : `Fica para a próxima noite (${d.hora}).`)
       setRet(null)
     } catch (e) {
       toast.erro(e)
@@ -244,6 +255,19 @@ export function PerguntaRetomarFila() {
     }
   }
   if (!ret) return null
+  if (ret.auto_em) {
+    const falta = Math.max(0, Math.ceil(ret.auto_em - agoraS))
+    return (
+      <Modal aberto fechar={() => setRet(null)} titulo="A fila da noite não terminou">
+        <p className="text-[14px] leading-6 text-texto2">O PC reiniciou na hora da fila. Ainda {ret.lotes.length === 1 ? 'falta' : 'faltam'}: <span className="font-medium text-texto">{ret.lotes.join(', ')}</span>.</p>
+        <p className="num mt-2 text-[15px] font-medium text-texto" aria-live="polite">Continuando a fila em {falta} s…</p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <Botao variante="fantasma" icone={Moon} carregando={ocupado === 'noite'} onClick={() => responder('noite')}>Hoje à noite</Botao>
+          <Botao variante="primario" icone={Play} carregando={ocupado === 'agora'} onClick={() => responder('agora')}>Agora</Botao>
+        </div>
+      </Modal>
+    )
+  }
   return (
     <Modal aberto fechar={() => void responder('noite')} titulo="A fila da noite não terminou">
       <p className="text-[14px] leading-6 text-texto2">O app ficou fechado (ou o PC reiniciou) na hora da fila. Ainda {ret.lotes.length === 1 ? 'falta' : 'faltam'}: <span className="font-medium text-texto">{ret.lotes.join(', ')}</span>.</p>

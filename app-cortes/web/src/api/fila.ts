@@ -48,7 +48,7 @@ export interface EstadoFila {
   /** 1.6.2 */
   relatorio?: { quando: number; lotes: LoteDaNoite[] } | null
   /** 1.6.2: o app ficou fechado (ou o PC reiniciou) na hora da fila e ela não terminou */
-  retomar?: { desde: number; lotes: string[] } | null
+  retomar?: { desde: number; lotes: string[]; /** aberto pelo Windows na hora da fila: continua sozinho nesta hora */ auto_em?: number } | null
   /** 1.6.2: "Continuar agora" ligado (a fila roda fora da hora) */
   agora?: boolean
 }
