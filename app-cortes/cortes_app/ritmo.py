@@ -235,20 +235,28 @@ def analisar(arquivo: str) -> dict:
 
 
 # ---------------------------------------------------------------- uso no render
-def batidas_no_video(info: dict, total: float) -> list:
-    """Tempos das batidas no vídeo final: a música começa no 0 e cada volta recomeça durante a transição do fim da
-    anterior (efeitos.periodo_loop: sem estalo na emenda). Na transição vale a batida da volta que está entrando."""
-    from .efeitos import batidas_para_laco, periodo_loop, xfade_loop     # noqa: PLC0415
-    bat = [float(b) for b in info.get("batidas") or []]
+def batidas_no_video(info: dict, total: float, som: tuple | None = None) -> list:
+    """Tempos das batidas no vídeo final, com a música em laço exatamente como o render monta (efeitos.plano_laco: a
+    1ª volta desde o fim do silêncio do começo, as seguintes pulando a introdução e entrando na batida). Na transição
+    vale a batida da volta que está entrando. som = (começo, fim) do som da faixa (efeitos.limites_som)."""
+    from .efeitos import batidas_para_laco, plano_laco     # noqa: PLC0415
+    bat = sorted(float(b) for b in info.get("batidas") or [])
     dur = float(info.get("duracao") or 0)
     if not bat or dur <= 1.0:
         return []
-    per, meio = periodo_loop(dur, batidas_para_laco(info)), xfade_loop(dur) / 2   # 1.6.2: o mesmo laço do render
-    out, k = [], 0
-    while k * per <= total + 1 and k < 500:
-        out += [b + k * per for b in bat if b + k * per <= total + 1
-                and (k == 0 or b >= meio) and b < per + meio]
-        k += 1
+    s0, s1 = som if som else (0.0, dur)
+    pl = plano_laco(dur, total + 1, batidas_para_laco(info), s0, s1)
+    meio, out = pl["L"] / 2, []
+    for k, v in enumerate(pl["V"]):
+        ini = pl["a0"] if k == 0 else pl["o"]
+        fim = pl["corte"] if pl["n"] > 1 else s1
+        ultima = k == pl["n"] - 1
+        for b in bat:
+            if b < ini or (k > 0 and b < ini + meio) or b > fim or (not ultima and b >= fim - meio):
+                continue
+            t = v + (b - ini)
+            if t <= total + 1:
+                out.append(round(t, 4))
     return out
 
 
@@ -259,7 +267,8 @@ def grade_do_render(cfg: dict, arquivo_musica: str | None, total_max: float = 36
     info = analisar(arquivo_musica)
     if not info.get("bpm") or float(info.get("confianca") or 0) < 0.15:
         return None                        # música sem batida clara: nada muda de lugar
-    grade = batidas_no_video(info, total_max)
+    from .efeitos import limites_som     # noqa: PLC0415
+    grade = batidas_no_video(info, total_max, limites_som(arquivo_musica))
     return grade or None
 
 

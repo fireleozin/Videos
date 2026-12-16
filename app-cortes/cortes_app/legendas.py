@@ -61,14 +61,22 @@ def texto_tela(texto) -> str:
 
 
 def censurar(palavra: str, mapa: dict) -> str:
+    """Troca a palavra pela do mapa (censura e "jeito de falar"). Com hífen, cada parte também ("FODA-SE" -> "F*da-se")."""
     m = re.match(r"^([^\wÀ-ú]*)([\wÀ-ú-]+)(.*)$", palavra)
     if not m:
         return palavra
     pre, nucleo, pos = m.groups()
-    rep = (mapa or {}).get(nucleo.lower())
-    if rep:
-        nucleo = rep.capitalize() if nucleo[0].isupper() else rep
-    return pre + nucleo + pos
+    mapa = mapa or {}
+
+    def troca(parte: str) -> str:
+        rep = mapa.get(parte.lower())
+        if not rep or not parte:
+            return parte
+        return rep.capitalize() if parte[0].isupper() else rep
+    novo = troca(nucleo)
+    if novo == nucleo and "-" in nucleo:
+        novo = "-".join(troca(x) for x in nucleo.split("-"))
+    return pre + novo + pos
 
 
 def _limpar(p: str) -> str:
@@ -866,7 +874,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
         p = texto_tela(p)             # "\n", tag ASS ou emoji vindo do Whisper
         if not p:
             continue
-        p = censurar(p, censura)
+        p = mascarar_palavrao(censurar(p, censura), {"censura": censura})   # tudo o que bipa sai disfarçado
         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
         if len(juntas) != n_antes and re.search(r"\d", p) and b - a > 0.6:
@@ -2945,9 +2953,16 @@ def trocas_validas(lista) -> list:
     return out
 
 
+# palavrões que a legenda sempre disfarça, além da censura do app e das gírias da narração (crítico visual, 1.6.2)
+PALAVROES_LEGENDA = {"cacete": "c*cete", "fdp": "f*p", "pqp": "p*p", "vsf": "v*f", "bosta": "b*sta",
+                     "arrombado": "arr*mbado", "arrombada": "arr*mbada", "cuzao": "c*zão", "cuzão": "c*zão",
+                     "putaria": "p*taria", "foda": "f*da", "fodase": "f*dase"}
+
+
 def _mapa_palavroes(cfg: dict | None) -> dict:
-    """Palavrão -> mascarado (a lista da censura do app e as gírias da narração, como "carai")."""
-    mapa = dict(config.PADRAO.get("censura") or {})
+    """Palavrão -> mascarado (a lista da censura do app, as gírias da narração, como "carai", e PALAVROES_LEGENDA)."""
+    mapa = dict(PALAVROES_LEGENDA)
+    mapa.update(config.PADRAO.get("censura") or {})
     try:
         from .narracao import PALAVROES_EXTRA
         mapa.update(PALAVROES_EXTRA)
@@ -2959,9 +2974,30 @@ def _mapa_palavroes(cfg: dict | None) -> dict:
     return mapa
 
 
+def _mascara_generica(palavra: str) -> str:
+    """"Krlh" -> "K*lh": a 2ª letra da palavra (de cada parte com hífen que for palavrão) vira "*"."""
+    m = re.match(r"^([^\wÀ-ú]*)([\wÀ-ú-]+)(.*)$", palavra)
+    if not m:
+        return palavra
+    pre, nucleo, pos = m.groups()
+    partes = nucleo.split("-")
+    alvo = next((i for i, x in enumerate(partes) if len(x) >= 2 and e_palavrao(x)), 0)
+    x = partes[alvo]
+    if len(x) >= 2:
+        partes[alvo] = x[0] + "*" + x[2:]
+    return pre + "-".join(partes) + pos
+
+
 def mascarar_palavrao(palavra: str, cfg: dict | None = None) -> str:
-    """"caralho," -> "c*ralho," (como a legenda do app mostra os palavrões)."""
-    return censurar(str(palavra), _mapa_palavroes(cfg))
+    """"caralho," -> "c*ralho," (como a legenda do app mostra os palavrões). Tudo o que ganha bipe (e_palavrao, a
+    mesma regra do bipe) sai disfarçado: sem máscara na lista, a 2ª letra vira "*". Já mascarada fica como está."""
+    p = str(palavra)
+    if "*" in p:
+        return p
+    out = censurar(p, _mapa_palavroes(cfg))
+    if out != p:
+        return out
+    return _mascara_generica(p) if e_palavrao(p, cfg) else p
 
 
 def e_palavrao(palavra: str, cfg: dict | None = None) -> bool:
@@ -2982,33 +3018,17 @@ def _cobre(t: dict, w) -> bool:
     return w0 is not None and t["inicio"] - 0.005 <= w0 < t["fim"]
 
 
-def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim: float | None = None) -> list:
-    """O tempo de cada palavra nova da frase trocada: [(ini, fim, palavra)].
-    Mesma quantidade de palavras: cada uma fica com o tempo da que ela trocou. Quantidade diferente: o tempo da FALA
-    da frase (só os pedaços em que alguém fala, nunca as pausas, que o "tirar pausas" corta) é dividido pelo tamanho
-    (letras) de cada palavra."""
-    novas = str(texto or "").split()
+DUR_MIN_PALAVRA = 0.12       # palavra trocada nunca pisca na tela (sem passar por cima das vizinhas)
+
+
+def _espalhar(falas: list, novas: list) -> list:
+    """Divide a fala [(ini, fim)] (só os pedaços em que alguém fala) entre as palavras `novas`, pelo tamanho (letras)
+    de cada uma. Nenhuma começa numa pausa."""
+    falas = [(a, b) for a, b in falas if b > a]
     if not novas:
         return []
-    orig = []
-    for w in originais:
-        a, b = _f(w[0]), _f(w[1])
-        if a is not None:
-            orig.append((a, max(a + 0.05, b if b is not None else a + 0.3)))
-    orig.sort()
-    if len(novas) == len(orig):
-        return [(a, b, p) for (a, b), p in zip(orig, novas)]
-    if not orig:                    # a fala mudou (transcrição refeita): a faixa da troca inteira
-        a = ini if ini is not None else 0.0
-        b = fim if fim is not None and fim > a else a + 0.4 * len(novas)
-        orig = [(a, b)]
-    # a fala da frase: as palavras de origem, sem sobrepor (o Whisper sobrepõe vizinhas)
-    falas = []
-    for a, b in orig:
-        if falas and a < falas[-1][1]:
-            falas[-1] = (falas[-1][0], max(falas[-1][1], b))
-        else:
-            falas.append((a, b))
+    if not falas:
+        return []
     total = sum(b - a for a, b in falas) or 1e-6
     pesos = [len(re.sub(r"[^\wÀ-ú$%]", "", p)) + 1 for p in novas]
     soma = float(sum(pesos))
@@ -3024,11 +3044,94 @@ def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim:
         x0, acc = acc, acc + total * peso / soma
         a = no_tempo(x0 + 1e-6)
         b = no_tempo(acc)
-        # a palavra começa num pedaço de fala; o fim não passa do fim desse pedaço
         bloco = next(((fa, fb) for fa, fb in falas if fa - 1e-6 <= a <= fb + 1e-6), (a, b))
-        b = min(b, bloco[1]) if b > a else a + 0.05
-        out.append((round(a, 3), round(max(b, a + 0.05), 3), p))
+        b = min(b, bloco[1]) if b > a else a
+        out.append([a, b, p])
     return out
+
+
+def _juntar_falas(tempos: list) -> list:
+    """[(ini, fim)] das palavras de origem -> pedaços de fala sem sobrepor (o Whisper sobrepõe vizinhas)."""
+    falas = []
+    for a, b in sorted(tempos):
+        if falas and a < falas[-1][1]:
+            falas[-1] = (falas[-1][0], max(falas[-1][1], b))
+        else:
+            falas.append((a, b))
+    return falas
+
+
+def _norm_alinhar(p: str) -> str:
+    return _sem_acento(re.sub(r"[^\wÀ-ú]", "", str(p)).lower())
+
+
+def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim: float | None = None) -> list:
+    """O tempo de cada palavra nova da frase trocada: [(ini, fim, palavra)].
+    As palavras novas são alinhadas às de origem (sem acento nem pontuação, difflib): a que ficou igual mantém o
+    tempo dela; só os pedaços trocados se dividem, DENTRO do tempo das palavras que eles trocaram (pelo tamanho de
+    cada palavra, nunca numa pausa); palavra a mais entra no tempo da vizinha de antes (ou da de depois). Cada
+    palavra fica com pelo menos DUR_MIN_PALAVRA, sem passar por cima das vizinhas."""
+    from difflib import SequenceMatcher
+    novas = str(texto or "").split()
+    if not novas:
+        return []
+    orig = []
+    for w in originais:
+        a, b = _f(w[0]), _f(w[1])
+        if a is not None:
+            orig.append([a, max(a + 0.05, b if b is not None else a + 0.3), str(w[2]) if len(w) > 2 else ""])
+    orig.sort(key=lambda x: x[0])
+    for k, o in enumerate(orig):    # o fim que o Whisper estica por cima da próxima palavra não conta
+        o[1] = min(o[1], o[0] + max(0.6, 0.09 * len(o[2]) + 0.2))
+        if k + 1 < len(orig) and orig[k + 1][0] > o[0]:
+            o[1] = min(o[1], orig[k + 1][0])
+        o[1] = max(o[1], o[0] + 0.05)
+    if not orig:                    # a fala mudou (transcrição refeita): a faixa da troca inteira
+        a = ini if ini is not None else 0.0
+        b = fim if fim is not None and fim > a else a + 0.4 * len(novas)
+        res = _espalhar([(a, b)], novas)
+    else:
+        sm = SequenceMatcher(None, [_norm_alinhar(o[2]) for o in orig], [_norm_alinhar(p) for p in novas],
+                             autojunk=False)
+        # grupos [i1, i2, j1, j2]: palavras de origem orig[i1:i2] -> novas[j1:j2]
+        grupos = []
+        for tag, i1, i2, j1, j2 in sm.get_opcodes():
+            if tag == "equal":
+                grupos += [[i1 + k, i1 + k + 1, j1 + k, j1 + k + 1] for k in range(i2 - i1)]
+            elif tag == "replace":
+                grupos.append([i1, i2, j1, j2])
+            elif tag == "insert":
+                if grupos:                       # divide o tempo da palavra de antes
+                    grupos[-1][3] = j2
+                else:
+                    grupos.append([0, 0, j1, j2])    # junta com a primeira de depois (abaixo)
+            # delete: a palavra tirada some; o tempo dela fica vazio
+        if grupos and grupos[0][0] == grupos[0][1]:     # palavra a mais no começo
+            if len(grupos) > 1:
+                g0 = grupos.pop(0)
+                grupos[0][2] = g0[2]
+            else:
+                grupos[0][1] = len(orig)
+        res = []
+        for i1, i2, j1, j2 in grupos:
+            if j2 <= j1:
+                continue
+            if i2 - i1 == j2 - j1:          # troca palavra por palavra: cada nova no tempo da que ela trocou
+                res += [[orig[i1 + k][0], orig[i1 + k][1], novas[j1 + k]] for k in range(j2 - j1)]
+            else:
+                res += _espalhar(_juntar_falas([(o[0], o[1]) for o in orig[i1:i2]]), novas[j1:j2])
+        if len(res) < len(novas):           # segurança: nada pode sumir
+            res = _espalhar(_juntar_falas([(o[0], o[1]) for o in orig]), novas)
+    # duração mínima, sem passar por cima das vizinhas
+    for k, r in enumerate(res):
+        prox = res[k + 1][0] if k + 1 < len(res) else None
+        ant = res[k - 1][1] if k else None
+        if r[1] - r[0] < DUR_MIN_PALAVRA:
+            r[1] = r[0] + DUR_MIN_PALAVRA if prox is None else max(r[1], min(r[0] + DUR_MIN_PALAVRA, prox))
+        if r[1] - r[0] < DUR_MIN_PALAVRA:
+            r[0] = max(r[1] - DUR_MIN_PALAVRA, ant if ant is not None else r[1] - DUR_MIN_PALAVRA, 0.0)
+        r[1] = max(r[1], r[0] + 0.05)
+    return [(round(a, 3), round(b, 3), p) for a, b, p in res]
 
 
 def aplicar_trocas(palavras: list, trocas, video: str, curta: bool = False, cfg: dict | None = None) -> list:

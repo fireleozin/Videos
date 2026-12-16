@@ -172,3 +172,64 @@ def test_bipe_posto_a_mao_fica_quando_o_app_refaz_a_lista():
 def test_palavra_trocada_vem_marcada():
     out = legendas.aplicar_trocas(ORIG, [{"video": "V1", "inicio": 1.0, "fim": 2.3, "texto": "a b c"}], "V1")
     assert all(len(w) == 5 and w[4] == "troca" for w in out)
+
+
+# ---------------------------------------------------------------- crítico visual (1.6.2): tempo e máscara
+FRASE = [[10.0, 10.4, "tarde", .9], [10.45, 10.7, "pra", .9], [10.75, 11.2, "carai,", .9], [11.6, 11.8, "cê", .9],
+         [11.85, 11.95, "é", .9], [12.0, 12.5, "louco", .9]]
+
+
+def test_palavras_iguais_mantem_o_tempo_e_a_trocada_nao_adianta():
+    novas = legendas.distribuir_tempo(FRASE, "tarde pra caralho, você é louco demais")
+    t = {p: (a, b) for a, b, p in novas}
+    assert t["tarde"] == (10.0, 10.4) and t["pra"] == (10.45, 10.7)
+    assert t["caralho,"][0] == 10.75 and t["você"][0] == 11.6          # nunca antes do "cê" ser dito
+    assert t["louco"][0] == 12.0 and 12.0 < t["demais"][0] < 12.5        # "demais" divide o tempo do "louco"
+    assert all(b - a >= legendas.DUR_MIN_PALAVRA - 1e-6 for a, b, _ in novas)
+    assert [a for a, _, _ in novas] == sorted(a for a, _, _ in novas)
+
+
+def test_trecho_trocado_se_divide_so_no_tempo_dele():
+    novas = legendas.distribuir_tempo(FRASE, "tarde pra caralho mesmo, cê é louco")
+    t = {p: (a, b) for a, b, p in novas}
+    assert 10.75 <= t["caralho"][0] < t["mesmo,"][0] < 11.2 and t["mesmo,"][1] <= 11.2 + 1e-6
+    assert t["cê"] == (11.6, 11.8)
+
+
+def test_duracao_minima_sem_passar_da_vizinha():
+    orig = [[1.0, 1.03, "a", .9], [1.05, 1.5, "b", .9]]
+    novas = legendas.distribuir_tempo(orig, "x y z")
+    for k, (a, b, _) in enumerate(novas):
+        assert b > a
+        if k + 1 < len(novas):
+            assert b <= novas[k + 1][0] + 1e-6
+    assert legendas.distribuir_tempo(orig, "a b")[0][1] - 1.0 >= 0.05
+
+
+@pytest.mark.parametrize("palavra,esperado", [
+    ("FODA-SE", "F*da-SE"), ("foda-se!", "f*da-se!"), ("cacete", "c*cete"), ("fdp", "f*p"), ("Pqp!", "P*p!"),
+    ("vsf", "v*f"), ("bosta", "b*sta"), ("arrombado", "arr*mbado"), ("cuzão", "c*zão"), ("putaria", "p*taria"),
+    ("caralho,", "c*ralho,"), ("C*RALHO", "C*RALHO"), ("bem-vindo", "bem-vindo"), ("casa", "casa"),
+])
+def test_mascara_dos_palavroes(palavra, esperado):
+    assert legendas.mascarar_palavrao(palavra) == esperado
+
+
+def test_censurar_mascara_cada_parte_do_hifen():
+    assert legendas.censurar("FODA-SE", {"foda": "f*da"}) == "F*da-SE"
+    assert legendas.censurar("bem-vindos", {"bem-vindos": "bem-vindos!"}) == "bem-vindos!"
+
+
+def test_sem_mascara_na_lista_a_segunda_letra_vira_asterisco(monkeypatch):
+    monkeypatch.setattr(legendas, "e_palavrao", lambda p, cfg=None: legendas._norm_alinhar(p) == "xablau")
+    assert legendas.mascarar_palavrao("Xablau!") == "X*blau!"
+
+
+def test_tudo_que_bipa_sai_disfarcado_na_legenda():
+    """A legenda bate com o bipe (heuristica.PALAVRAO e a lista da censura), também sem a troca da aba Legenda."""
+    from cortes_app import heuristica
+    ditas = ["porra", "caralho", "puta", "merda", "foda", "fdp", "cacete", "FODA-SE", "Porra!", "carai"]
+    pal = legendas._palavras_prontas([(k, k + 0.4, w, 0) for k, w in enumerate(ditas)], {})
+    for wd, dita in zip(pal, ditas):
+        assert "*" in wd["raw"], (dita, wd["raw"])
+        assert not heuristica.PALAVRAO.search(wd["raw"].replace("*", "")) or "*" in wd["raw"]

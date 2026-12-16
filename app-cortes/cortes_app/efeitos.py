@@ -5,6 +5,7 @@ a GoPro tem um controle automático de ganho forte e o motor nunca deixa o áudi
 """
 import hashlib
 import math
+import os
 import re
 import unicodedata
 import wave
@@ -375,37 +376,104 @@ def batidas_para_laco(info: dict | None) -> list | None:
         return None
 
 
-def ponto_loop_batida(dur: float, batidas: list | None) -> float | None:
-    """Período do laço alinhado à batida (b_j - b_0, o maior que ainda deixa a transição dentro da música), ou None."""
-    if not batidas:
-        return None
+MIN_SILENCIO = 0.5             # silêncio de pelo menos 0,5 s no começo/fim da faixa sai antes do laço
+LIMIAR_SILENCIO_DB = -55.0     # quadro de 10 ms abaixo disso (RMS) conta como silêncio
+_LIMITES: dict = {}
+
+
+def limites_som(arquivo: str) -> tuple | None:
+    """(começo, fim) do som da faixa, sem o silêncio digital das pontas (só quando passa de 0,5 s). None = não leu."""
     try:
-        dur = float(dur)
-        b = sorted(float(x) for x in batidas if 0.0 <= float(x) <= dur)
-    except (TypeError, ValueError):
+        st = os.stat(str(arquivo))
+        chave = (str(arquivo), st.st_size, int(st.st_mtime))
+    except (OSError, TypeError):
         return None
-    if len(b) < 8 or dur <= 1.0:
+    if chave in _LIMITES:
+        return _LIMITES[chave]
+    try:
+        r = midia.rodar([midia.FFMPEG, "-v", "error", "-i", str(arquivo), "-vn", "-ac", "1", "-ar", "8000",
+                         "-f", "f32le", "-"], timeout=180)
+        x = np.frombuffer(r.stdout, np.float32)
+    except Exception:  # noqa: BLE001
         return None
-    lim = dur - xfade_loop(dur)
-    cands = [x - b[0] for x in b if x - b[0] <= lim + 1e-6]
-    per = max(cands) if cands else 0.0
-    # alinhar nunca pode jogar fora muito da música (introdução longa, batidas só no começo)
-    if per < max(0.6 * dur, 2.0) or per > lim + 1e-6:
+    if not len(x):
         return None
-    return round(per, 4)
+    fr = 80                                              # 10 ms a 8 kHz
+    n = len(x) // fr
+    dur = len(x) / 8000.0
+    if n < 2:
+        res = (0.0, dur)
+    else:
+        rms = np.sqrt(np.mean(x[: n * fr].astype(np.float64).reshape(n, fr) ** 2, axis=1))
+        vivo = np.flatnonzero(20 * np.log10(rms + 1e-9) > LIMIAR_SILENCIO_DB)
+        if not len(vivo):
+            res = (0.0, dur)
+        else:
+            ini, fim = vivo[0] * fr / 8000.0, min((vivo[-1] + 1) * fr / 8000.0, dur)
+            res = (round(ini, 3) if ini >= MIN_SILENCIO else 0.0,
+                   round(fim, 3) if dur - fim >= MIN_SILENCIO else round(dur, 3))
+    if len(_LIMITES) > 64:
+        _LIMITES.clear()
+    _LIMITES[chave] = res
+    return res
+
+
+def plano_laco(dur: float, total: float, batidas: list | None = None, s0: float = 0.0,
+               s1: float | None = None) -> dict:
+    """Como a música vira laço (a MESMA conta para o render e para ritmo.batidas_no_video).
+    - a 1ª volta toca de `a0` (fim do silêncio do começo) até `corte`; as seguintes, de `o` até `corte`;
+    - cada volta entra com uma transição de `L` s por cima do fim da anterior (potência constante);
+    - com batida clara: a volta seguinte pula a introdução (começa em b0 - L) e a transição TERMINA na batida b_j da
+      anterior, exatamente quando a 1ª batida (b0) da nova volta toca: a grade de batidas não quebra (período b_j - b0);
+    - sem batida: de s0 a s1 (sem o silêncio das pontas), transição curta fixa.
+    Devolve {n, a0, o, corte, L, P, V: [início de cada volta no vídeo], alinhado}."""
+    dur = float(dur)
+    s1 = min(float(s1), dur) if s1 else dur
+    s0 = max(0.0, min(float(s0 or 0.0), s1 - 0.2))
+    util = s1 - s0
+    L = xfade_loop(util)
+    base = {"a0": s0, "L": L, "alinhado": False}
+    if util <= 0.2 or util >= total - 1e-6:
+        return dict(base, n=1, o=s0, corte=s1, P=None, V=[0.0])
+    o, corte, alinhado = s0, s1, False
+    b = sorted(float(x) for x in (batidas or []) if s0 <= float(x) <= s1)
+    if len(b) >= 8 and util > 1.0:
+        b0 = b[0]
+        o_b = max(b0 - L, s0)
+        cands = [x for x in b if x - b0 + o_b + L <= s1 + 1e-6 and x > b0]
+        if cands:
+            bj = max(cands)
+            per = bj - b0
+            # alinhar nunca pode jogar fora muito da música (introdução longa, batidas só no começo)
+            if per >= max(0.6 * util, 2.0):
+                o, corte, alinhado = o_b, bj - b0 + o_b + L, True
+    P = corte - L - o
+    if P <= 0.1:
+        return dict(base, n=1, o=s0, corte=s1, P=None, V=[0.0])
+    V = [0.0, corte - s0 - L]
+    while V[-1] + (corte - o) < total and len(V) < 80:
+        V.append(V[-1] + P)
+    return dict(base, n=len(V), o=round(o, 4), corte=round(corte, 4), P=round(P, 4), V=[round(v, 4) for v in V],
+                alinhado=alinhado)
+
+
+def ponto_loop_batida(dur: float, batidas: list | None) -> float | None:
+    """Período do laço alinhado à batida (b_j - b_0), ou None (sem batida que sirva)."""
+    pl = plano_laco(dur, float("inf"), batidas)
+    return pl["P"] if pl["alinhado"] else None
 
 
 def periodo_loop(dur: float, batidas: list | None = None) -> float:
     """De quanto em quanto tempo a música recomeça no vídeo (a volta seguinte começa durante a transição)."""
-    per = ponto_loop_batida(dur, batidas)
-    return per if per is not None else float(dur) - xfade_loop(dur)
+    pl = plano_laco(dur, float("inf"), batidas)
+    return pl["P"] if pl["P"] is not None else float(dur) - xfade_loop(dur)
 
 
 def voltas_musica(dur: float, total: float, batidas: list | None = None) -> int:
     """Quantas cópias da música cobrem `total` s com as transições (1 = não precisa repetir)."""
     if dur <= 0.2 or dur >= total + 0.05:
         return 1
-    return min(int(math.ceil((total - dur) / periodo_loop(dur, batidas))) + 1, 80)
+    return plano_laco(dur, total, batidas)["n"]
 
 
 class Mistura:
@@ -444,9 +512,17 @@ class Mistura:
             self._dur_mus = (self.musica[0], d)
         return self._dur_mus[1]
 
-    def _voltas(self) -> int:
+    def _plano(self) -> dict | None:
+        """plano_laco da música (com o silêncio das pontas tirado); None sem duração."""
         d = self._dur_musica()
-        return voltas_musica(d, self.total, self.batidas) if d > 0 else 1
+        if d <= 0:
+            return None
+        lim = limites_som(self.musica[0]) or (0.0, d)
+        return plano_laco(d, self.total, self.batidas, lim[0], lim[1])
+
+    def _voltas(self) -> int:
+        pl = self._plano()
+        return pl["n"] if pl else 1
 
     def _nomes_sfx(self) -> list:
         return [n for n in dict.fromkeys(n for _, n in self.sfx) if sfx.caminho(ARQUIVO_SFX.get(n, n))]
@@ -482,20 +558,20 @@ class Mistura:
         if self.musica:
             _, ganho, _ = self.musica
             fim = max(T - 1.5, 0.0)
-            n = self._voltas()
+            pl = self._plano()
+            n = pl["n"] if pl else 1
             fmt = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
             if n == 1:
-                linhas.append(f"[{k}:a]{fmt}[musb]")
-            else:                       # cada volta entra por cima do fim da anterior (sem estalo na emenda)
-                dm = self._dur_musica()
-                xf = xfade_loop(dm)
-                corte = periodo_loop(dm, self.batidas) + xf      # sem batida: a música inteira (= dm)
+                ini = f",atrim=start={pl['a0']:.4f},asetpts=PTS-STARTPTS" if pl and pl["a0"] > 0 else ""
+                linhas.append(f"[{k}:a]{fmt}{ini}[musb]")
+            else:                       # cada volta entra por cima do fim da anterior (sem estalo, na batida)
                 for j in range(n):
-                    apara = f",atrim=0:{corte:.4f},asetpts=PTS-STARTPTS" if j < n - 1 and corte < dm - 0.01 else ""
-                    linhas.append(f"[{k + j}:a]{fmt},asetpts=PTS-STARTPTS{apara}[mv{j}]")
+                    a = pl["a0"] if j == 0 else pl["o"]
+                    linhas.append(f"[{k + j}:a]{fmt},atrim=start={a:.4f}:end={pl['corte']:.4f},"
+                                  f"asetpts=PTS-STARTPTS[mv{j}]")
                 atual = "[mv0]"
                 for j in range(1, n):
-                    linhas.append(f"{atual}[mv{j}]acrossfade=d={xf:.3f}:c1=qsin:c2=qsin[mx{j}]")
+                    linhas.append(f"{atual}[mv{j}]acrossfade=d={pl['L']:.3f}:c1=qsin:c2=qsin[mx{j}]")
                     atual = f"[mx{j}]"
                 linhas.append(f"{atual}anull[musb]")
             linhas.append(f"[musb]atrim=0:{T:.3f},asetpts=PTS-STARTPTS,volume={ganho:.2f}dB,"
