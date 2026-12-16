@@ -7,7 +7,7 @@ import { apiPC, type EstadoPlaca } from '../api/pc'
 import { apiDia } from '../api/diaADia'
 import { copiar } from '../lib/formato'
 import { useToast } from './Toast'
-import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Interruptor, useConfirmar } from './ui'
+import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Interruptor, Modal, useConfirmar } from './ui'
 import { useApp } from '../lib/contexto'
 
 const SEGUNDOS_TESTE = 75
@@ -138,15 +138,34 @@ export function AbrirComWindows() {
 export function BotaoCopiarDiagnostico() {
   const toast = useToast()
   const [ocupado, setOcupado] = useState(false)
+  const [texto, setTexto] = useState<string | null>(null)
   async function ir() {
     setOcupado(true)
     try {
       const d = await apiDia.diagnostico()
+      // o diagnóstico demora alguns segundos: o Windows pode recusar copiar sem um clique "fresco".
+      // Se recusar, mostra o texto numa janela com um botão de copiar (clique novo, sempre funciona).
       if (await copiar(d.texto)) toast.ok('Diagnóstico copiado. Cole na conversa de ajuda (Ctrl+V).')
-      else toast.erro('Não consegui copiar.')
+      else setTexto(d.texto)
     } catch (x) { toast.erro(x) } finally { setOcupado(false) }
   }
-  return <Botao variante="fantasma" icone={ClipboardCopy} carregando={ocupado} onClick={ir}>Copiar diagnóstico</Botao>
+  return (
+    <>
+      <Botao variante="fantasma" icone={ClipboardCopy} carregando={ocupado} onClick={ir}>Copiar diagnóstico</Botao>
+      <Modal aberto={texto !== null} fechar={() => setTexto(null)} titulo="Diagnóstico pronto" largura="max-w-2xl">
+        <p className="text-[13px] leading-5 text-texto2">Clique em “Copiar” e cole na conversa de ajuda (Ctrl+V).</p>
+        <textarea readOnly value={texto ?? ''} onFocus={(ev) => ev.currentTarget.select()} aria-label="Texto do diagnóstico"
+          className="campo mt-3 h-64 w-full resize-none font-mono text-[12px] leading-[18px]" />
+        <div className="mt-4 flex justify-end gap-2">
+          <Botao variante="fantasma" onClick={() => setTexto(null)}>Fechar</Botao>
+          <Botao variante="primario" icone={ClipboardCopy} onClick={async () => {
+            if (texto && await copiar(texto)) { toast.ok('Diagnóstico copiado. Cole na conversa de ajuda (Ctrl+V).'); setTexto(null) }
+            else toast.erro('Não deu para copiar: selecione o texto (Ctrl+A) e copie (Ctrl+C).')
+          }}>Copiar</Botao>
+        </div>
+      </Modal>
+    </>
+  )
 }
 
 /** 1.6.2: tela Hoje, uma vez só: "Seu PC é mais simples: ligar o modo PC leve?" (pelo teste do PC quando houver;
