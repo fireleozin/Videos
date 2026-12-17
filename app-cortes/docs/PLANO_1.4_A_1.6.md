@@ -297,3 +297,18 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   DaVinci/Premiere (R1) aprovado (é a etapa 1 do editor completo). E-mail de suporte do "Pedir ajuda": a dona cria um
   endereço específico depois. Foco agora: trocar o nome para Destaq, escolher as cores e 2 propostas de interface nova
   (protótipos para a dona avaliar, passando pelos críticos ANTES de entrar no projeto oficial).
+
+## Ideias trazidas pela dona em 17/12 (prints) — avaliação
+- "Estúdio de produto" (e-commerce/afiliado: Mercado Livre, Shopee): a pessoa sobe a foto do produto e sai foto
+  chamativa e vídeo curto do produto. Proposta: módulo próprio depois do editor completo. Parte GRÁTIS e local: tirar o
+  fundo (modelo local MIT), modelos de cena/mockup com texto e preço, vídeo de produto com movimento (zoom, giro,
+  parallax, legenda, música) feito no nosso FFmpeg/HyperFrames. Parte com IA (opcional, chave do próprio usuário, ex.
+  Gemini/Nano Banana para "pessoa segurando o produto" e vídeo por IA): custo por uso mostrado antes, como o CustoIA.
+  Atenção: foto principal de anúncio no Mercado Livre exige fundo branco e sem texto; o afiliado usa mais vídeo para
+  redes. Não usar marca/rosto de terceiros como se fosse real.
+- Skills de vídeo para o Claude (licenças conferidas 17/12): HyperFrames (Apache-2.0) e Herk Edit Kit (MIT, sobre
+  HyperFrames + GSAP) = melhores candidatos para títulos animados, pop-ups e motion dentro do app; OpenCut (MIT) =
+  referência para o editor estilo CapCut; FFmpeg Skill, Bang Motion, Animated Shorts (MIT) = pouco ganho ou fora do
+  nicho; Video Shotcraft (Apache-2.0) = avaliar. NÃO usar: OpenMontage (AGPL), Remotion (licença paga para empresas),
+  Video Talkcraft e Anything2Explainer (PolyForm Noncommercial: proibido em produto vendido).
+  Princípio: a função vai para o código do app (funciona Sem IA); a skill só ajuda quando a pessoa usa o Claude.
