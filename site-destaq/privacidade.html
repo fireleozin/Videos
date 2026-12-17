@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 16.2 29.6 13.1c.7-.1 1.2.5 1.1 1.2l-1 9.2c-.1.6-.5 1-1.1 1.1L2.3 27.6c-.7.1-1.2-.6-1-1.2l2.7-9.4c.2-.4.6-.7 1-.8z' fill='%23ff5a36'/%3E%3Cpath d='M9 6.6c0-1.6 1.7-2.5 3-1.7l12.3 7.9c1.3.8 1.3 2.6 0 3.4L12 24.1c-1.3.8-3-.1-3-1.7z' fill='%23f3f1ea'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0c;--bg2:#111113;--card:#161618;--line:#27272c;--line2:#38383f;--ink:#f3f1ea;--ink2:#b3b0a9;--ink3:#918e88;--acc:#ff5a36;--acc2:#ff7a5c;--acc-ink:#1a0803;--title:'Sora',ui-sans-serif,system-ui,sans-serif;--body:'Inter',ui-sans-serif,system-ui,sans-serif}
+@media (prefers-color-scheme:light){:root:not([data-theme="light"]){color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:88px;-webkit-text-size-adjust:100%;scrollbar-color:#3a3a40 var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--body);-webkit-font-smoothing:antialiased;overflow-x:clip}
+::selection{background:var(--acc);color:var(--acc-ink)}
+a{color:var(--acc2);text-underline-offset:.2em}
+a:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:max(16px,5vw)}
+header{position:sticky;top:0;z-index:10;background:rgba(11,11,12,.95);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px}
+.logo{display:inline-flex;align-items:center;gap:10px;font:800 21px/1 var(--title);letter-spacing:-.04em;text-decoration:none;color:var(--ink)}
+.logo svg{width:30px;height:30px}
+.voltar{color:var(--ink2);text-decoration:none;font-size:15px;padding:8px 14px;border-radius:999px;border:1px solid var(--line2)}
+.voltar:hover{color:var(--ink);border-color:#4a4a52}
+.topo{padding-block:56px 32px;border-bottom:1px solid var(--line)}
+h1{font:800 clamp(36px,5vw,60px)/1.05 var(--title);letter-spacing:-.035em;margin:0 0 16px;text-wrap:balance}
+.sub{color:var(--ink2);max-width:62ch;margin:0}
+.data{color:var(--ink3);font-size:14px;margin-top:14px}
+.aviso{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;margin-top:28px;padding:16px 18px;border-radius:14px;border:1px solid rgba(255,90,54,.45);background:rgba(255,90,54,.08);font-size:15px;color:var(--ink);max-width:76ch}
+.aviso svg{width:22px;height:22px;color:var(--acc);margin-top:2px}
+.corpo{display:grid;grid-template-columns:240px minmax(0,1fr);gap:56px;padding-block:40px 96px}
+.indice{position:sticky;top:96px;align-self:start;font-size:14px}
+.indice p{margin:0 0 10px;color:var(--ink3);font-weight:600}
+.indice ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.indice a{display:block;padding:5px 0;color:var(--ink2);text-decoration:none}
+.indice a:hover{color:var(--ink)}
+article{max-width:70ch}
+article h2{font:700 clamp(22px,2.2vw,27px)/1.25 var(--title);letter-spacing:-.02em;margin:48px 0 12px;text-wrap:balance}
+article h2:first-child{margin-top:0}
+article p,article li{color:var(--ink2);text-wrap:pretty}
+article p{margin:0 0 14px}
+article ul{margin:0 0 14px;padding-left:22px;display:grid;gap:6px}
+article li::marker{color:var(--acc)}
+article strong{color:var(--ink);font-weight:600}
+.ph{color:var(--ink);background:#2a1611;border:1px dashed rgba(255,90,54,.55);border-radius:6px;padding:0 6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tab{width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:15px}
+.tab th,.tab td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+.tab th{color:var(--ink);font-weight:600;background:var(--bg2)}
+.tab td{color:var(--ink2)}
+footer{border-top:1px solid var(--line);padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));color:var(--ink3);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px}
+footer nav{display:flex;flex-wrap:wrap;gap:4px 20px}
+footer a{color:var(--ink2);text-decoration:none}
+footer a:hover{color:var(--ink);text-decoration:underline}
+footer a[aria-current]{color:var(--ink)}
+@media(max-width:860px){.corpo{grid-template-columns:1fr;gap:28px}.indice{position:static;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+  .tab thead{display:none}.tab tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.tab td{border:0;padding:2px 0}.tab td:first-child{color:var(--ink);font-weight:600}}
+.pular{position:absolute;left:16px;top:-60px;z-index:20;padding:10px 16px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font-weight:600;text-decoration:none}
+.pular:focus{top:10px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<title>Privacidade do Destaq</title>
+<meta name="description" content="Como o Destaq trata dados pessoais: os vídeos ficam no seu PC, o site não usa rastreamento e só pede e-mail para a lista de espera.">
+<meta name="robots" content="index,follow">
+</head>
+<body>
+<a href="#conteudo-principal" class="pular">Pular para o conteúdo</a>
+<header><div class="wrap nav">
+  <a class="logo" href="site.html" aria-label="Destaq, página inicial"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16.2 29.6 13.1c.7-.1 1.2.5 1.1 1.2l-1 9.2c-.1.6-.5 1-1.1 1.1L2.3 27.6c-.7.1-1.2-.6-1-1.2l2.7-9.4c.2-.4.6-.7 1-.8z" fill="#ff5a36"/><path d="M9 6.6c0-1.6 1.7-2.5 3-1.7l12.3 7.9c1.3.8 1.3 2.6 0 3.4L12 24.1c-1.3.8-3-.1-3-1.7z" fill="#f3f1ea"/></svg>Destaq</a>
+  <a class="voltar" href="site.html">Voltar ao site</a>
+</div></header>
+<main id="conteudo-principal">
+<div class="wrap topo">
+  <h1>Política de privacidade</h1>
+  <p class="sub">O Destaq foi feito para que os seus vídeos fiquem no seu computador. Esta página explica, em português direto, o que o app e este site fazem com dados pessoais, seguindo a Lei Geral de Proteção de Dados (LGPD, Lei nº 13.709/2018).</p>
+  <p class="data">Versão de rascunho · última atualização: <span class="ph">[data da publicação]</span></p>
+  <div class="aviso" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span><strong>Rascunho para revisar com um advogado.</strong> Este texto é um ponto de partida e não é orientação jurídica. Os trechos marcados assim, <span class="ph">[entre colchetes]</span>, precisam ser preenchidos antes de publicar. Recomendamos abrir um CNPJ (MEI ou outro tipo, conforme orientação de um contador) antes de oferecer o app ao público, e revisar estes textos com um advogado.</span></div>
+</div>
+<div class="wrap corpo">
+  <nav class="indice" aria-label="Nesta página"><p>Nesta página</p><ol>
+    <li><a href="#resumo">Resumo</a></li><li><a href="#quem">Quem cuida dos dados</a></li><li><a href="#app">O app no seu PC</a></li><li><a href="#internet">Quando o app usa a internet</a></li><li><a href="#ia">IA e voz de terceiros</a></li><li><a href="#site">Este site</a></li><li><a href="#lista">Lista de espera</a></li><li><a href="#compartilha">Com quem compartilhamos</a></li><li><a href="#direitos">Seus direitos</a></li><li><a href="#seguranca">Segurança e prazos</a></li><li><a href="#menores">Crianças e adolescentes</a></li><li><a href="#mudancas">Mudanças</a></li>
+  </ol></nav>
+  <article>
+    <h2 id="resumo">Resumo</h2>
+    <ul>
+      <li><strong>Seus vídeos não são enviados para nós.</strong> O app processa tudo no seu computador.</li>
+      <li><strong>Este site não usa cookies de rastreamento nem ferramentas de análise.</strong></li>
+      <li><strong>O único dado que pedimos é o seu e-mail</strong> (e, se quiser, o que você grava), só para a lista de espera.</li>
+      <li>Se você ligar uma IA paga dentro do app, ela é contratada por você, com a sua chave, e segue as regras do provedor que você escolheu.</li>
+    </ul>
+
+    <h2 id="quem">Quem cuida dos dados</h2>
+    <p>O controlador dos dados, no sentido da LGPD, é <span class="ph">[nome completo ou razão social]</span>, <span class="ph">[CPF ou CNPJ]</span>, com endereço em <span class="ph">[endereço]</span>.</p>
+    <p>Para qualquer pedido sobre os seus dados, escreva para <span class="ph">[e-mail de contato]</span>. Esse é também o canal do encarregado (DPO), <span class="ph">[nome do encarregado]</span>.</p>
+
+    <h2 id="app">O app no seu PC</h2>
+    <p>O Destaq é um programa instalado no seu computador. A transcrição da fala, a escolha dos momentos, o enquadramento, as legendas, o desfoque de placas, os bipes e a montagem dos vídeos são feitos <strong>localmente</strong>. Os arquivos que você abre, os cortes gerados e as suas configurações ficam nas pastas do seu computador.</p>
+    <p>Não temos acesso aos seus vídeos, às suas legendas nem às suas contas nas redes. O app não tem cadastro nem login na versão grátis.</p>
+    <h2 id="internet">Quando o app usa a internet</h2>
+    <p>O processamento é local, mas algumas funções precisam se conectar a outros serviços. Em todas elas, o serviço de destino recebe o seu endereço IP e dados técnicos da conexão, como em qualquer acesso à internet. Nenhuma delas envia os seus vídeos para nós.</p>
+    <table class="tab">
+      <thead><tr><th scope="col">Quando</th><th scope="col">Para onde</th><th scope="col">O que vai</th></tr></thead>
+      <tbody>
+        <tr><td>Baixar os modelos (transcrição e extras opcionais)</td><td>Hugging Face e outros repositórios públicos dos modelos</td><td>O pedido do arquivo do modelo</td></tr>
+        <tr><td>Verificar e baixar atualizações do app</td><td>GitHub</td><td>O pedido da versão mais nova</td></tr>
+        <tr><td>Manter o baixador de vídeos em dia (uma vez por dia, automático)</td><td>GitHub (projeto yt-dlp)</td><td>O pedido da versão mais nova da ferramenta</td></tr>
+        <tr><td>Baixar um vídeo por link, quando você pede</td><td>O site de origem (YouTube, Twitch, Google Drive e outros)</td><td>O endereço do vídeo e, se você configurar, os cookies de login do seu navegador para aquele site</td></tr>
+        <tr><td>Usar uma IA paga, se você ligar</td><td>O provedor que você escolheu</td><td>Veja a seção abaixo</td></tr>
+        <tr><td>Clonar ou gerar voz com a ElevenLabs, se você ligar</td><td>ElevenLabs</td><td>Veja a seção abaixo</td></tr>
+        <tr><td>"Copiar diagnóstico", quando você clica</td><td>Nenhum: o texto vai para a sua área de transferência</td><td>Um resumo técnico do app e do PC, que só sai do seu computador se você mesmo colar e enviar para alguém</td></tr>
+      </tbody>
+    </table>
+    <p>Você é responsável pelo conteúdo que grava e publica, inclusive pela imagem e pela voz de outras pessoas que aparecem nos seus vídeos. O app oferece ferramentas como o desfoque de placas e de pessoas, mas não substitui a autorização de quem aparece.</p>
+
+    <h2 id="ia">IA e voz de terceiros (opcionais)</h2>
+    <p>O Destaq funciona sem IA paga. Se você escolher ligar uma IA (por exemplo, com uma chave de API que você mesmo contratou), o app envia ao provedor escolhido <strong>o texto da fala</strong> do vídeo e, em algumas funções, <strong>quadros (imagens) do vídeo</strong>, só o necessário para a tarefa pedida, como sugerir títulos ou avaliar um corte.</p>
+    <p>Nesse caso, o provedor recebe esses dados diretamente do seu computador, sob os termos e a política de privacidade dele, e a cobrança é feita por ele na sua conta. Nós não recebemos esse conteúdo nem a sua chave. A chave fica guardada no seu computador.</p>
+    <p><strong>Clonagem de voz com a ElevenLabs (opcional).</strong> Se você usar essa função, com a sua chave ou entrando na sua conta da ElevenLabs, o app envia a gravação da voz escolhida para a ElevenLabs, que cria a voz e cobra de você conforme o plano dela. A voz é um dado biométrico e, por isso, um <strong>dado pessoal sensível</strong> pela LGPD (art. 5º, II, e art. 11). Você só pode enviar a voz de alguém com o <strong>consentimento específico e destacado</strong> dessa pessoa, para essa finalidade, e é responsável por guardar esse consentimento. Os modelos de voz locais (sem ElevenLabs) processam tudo no seu computador.</p>
+
+    <h2 id="site">Este site</h2>
+    <p>Este site é uma página de apresentação. Ele <strong>não usa cookies de publicidade, pixels de redes sociais nem ferramentas de análise</strong>.</p>
+    <ul>
+      <li><strong>Fontes:</strong> as fontes do site são carregadas do Google Fonts. Para entregar os arquivos, o Google recebe o seu endereço IP e dados técnicos do navegador, conforme a política de privacidade do Google.</li>
+      <li><strong>Hospedagem:</strong> o provedor que hospeda o site, <span class="ph">[nome do provedor de hospedagem]</span>, pode manter registros técnicos de acesso (como IP, data e página) por motivos de segurança. O Marco Civil da Internet (Lei nº 12.965/2014) exige que esses registros sejam guardados por 6 meses.</li>
+    </ul>
+
+    <h2 id="lista">Lista de espera</h2>
+    <p>Se você deixar o seu e-mail na lista de espera, usamos esse e-mail para <strong>uma única finalidade</strong>: avisar quando o download público ou o plano mensal abrir. A base legal é o seu <strong>consentimento</strong> (art. 7º, I, da LGPD), que você pode retirar a qualquer momento.</p>
+    <table class="tab">
+      <thead><tr><th scope="col">Dado</th><th scope="col">Para quê</th><th scope="col">Por quanto tempo</th></tr></thead>
+      <tbody>
+        <tr><td>E-mail</td><td>Avisar que o download ou o plano mensal abriu</td><td>Até o aviso ser enviado, ou até você pedir para sair; no máximo <span class="ph">[prazo, ex.: 12 meses]</span></td></tr>
+        <tr><td>O que você grava (opcional)</td><td>Entender quem quer o app (live, podcast, aula, vlog, igreja ou outro)</td><td>O mesmo prazo do e-mail</td></tr>
+        <tr><td>Data do cadastro</td><td>Provar que você pediu o aviso</td><td>O mesmo prazo do e-mail</td></tr>
+      </tbody>
+    </table>
+    <p>Não vendemos, não alugamos e não usamos o seu e-mail para outros assuntos. Cada mensagem terá um link para sair da lista.</p>
+
+    <h2 id="compartilha">Com quem compartilhamos</h2>
+    <p>Só com quem precisa para o site funcionar: o provedor de hospedagem e, quando houver, o serviço de envio de e-mails <span class="ph">[nome do serviço]</span>. Esses fornecedores podem estar fora do Brasil; nesse caso, a transferência segue o que a LGPD prevê para transferências internacionais. Também podemos fornecer dados se uma lei ou uma ordem judicial exigir.</p>
+
+    <h2 id="direitos">Seus direitos</h2>
+    <p>Pela LGPD (art. 18), você pode pedir, a qualquer momento e de graça:</p>
+    <ul>
+      <li>confirmação de que temos dados seus e acesso a eles;</li>
+      <li>correção de dados errados ou desatualizados;</li>
+      <li>apagamento dos dados tratados com base no seu consentimento;</li>
+      <li>informação sobre com quem compartilhamos;</li>
+      <li>portabilidade e revogação do consentimento.</li>
+    </ul>
+    <p>Escreva para <span class="ph">[e-mail de contato]</span>. Respondemos em até 15 dias. Se não ficar satisfeito, você pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).</p>
+
+    <h2 id="seguranca">Segurança e prazos</h2>
+    <p>Guardamos o mínimo possível e pelo menor tempo possível. O acesso à lista de espera é restrito a quem cuida do projeto. Se acontecer um incidente de segurança que possa trazer risco a você, avisaremos você e a ANPD, como manda a lei.</p>
+
+    <h2 id="menores">Crianças e adolescentes</h2>
+    <p>A lista de espera não é destinada a menores de 18 anos, e o app pede idade mínima de 16 anos, com autorização dos pais ou responsáveis até os 18 (veja os <a href="termos.html">termos de uso</a>). Se você é responsável por um menor que deixou o e-mail, peça a exclusão pelo contato acima.</p>
+
+    <h2 id="mudancas">Mudanças nesta política</h2>
+    <p>Se o Destaq passar a ter conta, login ou plano pago, esta política vai mudar para explicar os novos dados. A data no topo mostra a versão em vigor, e mudanças importantes serão avisadas no site e, para quem está na lista, por e-mail.</p>
+  </article>
+</div>
+</main>
+<footer><div class="wrap"><span>© 2026 Destaq</span><nav aria-label="Páginas legais"><a href="site.html">Início</a><a href="termos.html">Termos de uso</a><a href="privacidade.html" aria-current="page">Privacidade</a></nav></div></footer>
+</body>
+</html>

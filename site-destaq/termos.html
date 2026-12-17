@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0b0c">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5 16.2 29.6 13.1c.7-.1 1.2.5 1.1 1.2l-1 9.2c-.1.6-.5 1-1.1 1.1L2.3 27.6c-.7.1-1.2-.6-1-1.2l2.7-9.4c.2-.4.6-.7 1-.8z' fill='%23ff5a36'/%3E%3Cpath d='M9 6.6c0-1.6 1.7-2.5 3-1.7l12.3 7.9c1.3.8 1.3 2.6 0 3.4L12 24.1c-1.3.8-3-.1-3-1.7z' fill='%23f3f1ea'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0b0b0c;--bg2:#111113;--card:#161618;--line:#27272c;--line2:#38383f;--ink:#f3f1ea;--ink2:#b3b0a9;--ink3:#918e88;--acc:#ff5a36;--acc2:#ff7a5c;--acc-ink:#1a0803;--title:'Sora',ui-sans-serif,system-ui,sans-serif;--body:'Inter',ui-sans-serif,system-ui,sans-serif}
+@media (prefers-color-scheme:light){:root:not([data-theme="light"]){color-scheme:dark}}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:88px;-webkit-text-size-adjust:100%;scrollbar-color:#3a3a40 var(--bg)}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 var(--body);-webkit-font-smoothing:antialiased;overflow-x:clip}
+::selection{background:var(--acc);color:var(--acc-ink)}
+a{color:var(--acc2);text-underline-offset:.2em}
+a:hover{color:var(--ink)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:3px;border-radius:4px}
+.wrap{max-width:1120px;margin:0 auto;padding-inline:max(16px,5vw)}
+header{position:sticky;top:0;z-index:10;background:rgba(11,11,12,.95);border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top,0px)}
+.nav{display:flex;align-items:center;justify-content:space-between;gap:16px;height:64px}
+.logo{display:inline-flex;align-items:center;gap:10px;font:800 21px/1 var(--title);letter-spacing:-.04em;text-decoration:none;color:var(--ink)}
+.logo svg{width:30px;height:30px}
+.voltar{color:var(--ink2);text-decoration:none;font-size:15px;padding:8px 14px;border-radius:999px;border:1px solid var(--line2)}
+.voltar:hover{color:var(--ink);border-color:#4a4a52}
+.topo{padding-block:56px 32px;border-bottom:1px solid var(--line)}
+h1{font:800 clamp(36px,5vw,60px)/1.05 var(--title);letter-spacing:-.035em;margin:0 0 16px;text-wrap:balance}
+.sub{color:var(--ink2);max-width:62ch;margin:0}
+.data{color:var(--ink3);font-size:14px;margin-top:14px}
+.aviso{display:grid;grid-template-columns:24px minmax(0,1fr);gap:12px;margin-top:28px;padding:16px 18px;border-radius:14px;border:1px solid rgba(255,90,54,.45);background:rgba(255,90,54,.08);font-size:15px;color:var(--ink);max-width:76ch}
+.aviso svg{width:22px;height:22px;color:var(--acc);margin-top:2px}
+.corpo{display:grid;grid-template-columns:240px minmax(0,1fr);gap:56px;padding-block:40px 96px}
+.indice{position:sticky;top:96px;align-self:start;font-size:14px}
+.indice p{margin:0 0 10px;color:var(--ink3);font-weight:600}
+.indice ol{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.indice a{display:block;padding:5px 0;color:var(--ink2);text-decoration:none}
+.indice a:hover{color:var(--ink)}
+article{max-width:70ch}
+article h2{font:700 clamp(22px,2.2vw,27px)/1.25 var(--title);letter-spacing:-.02em;margin:48px 0 12px;text-wrap:balance}
+article h2:first-child{margin-top:0}
+article p,article li{color:var(--ink2);text-wrap:pretty}
+article p{margin:0 0 14px}
+article ul{margin:0 0 14px;padding-left:22px;display:grid;gap:6px}
+article li::marker{color:var(--acc)}
+article strong{color:var(--ink);font-weight:600}
+.ph{color:var(--ink);background:#2a1611;border:1px dashed rgba(255,90,54,.55);border-radius:6px;padding:0 6px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.tab{width:100%;border-collapse:collapse;margin:6px 0 18px;font-size:15px}
+.tab th,.tab td{text-align:left;vertical-align:top;padding:12px 14px;border-bottom:1px solid var(--line)}
+.tab th{color:var(--ink);font-weight:600;background:var(--bg2)}
+.tab td{color:var(--ink2)}
+footer{border-top:1px solid var(--line);padding-block:28px calc(28px + env(safe-area-inset-bottom,0px));color:var(--ink3);font-size:14px}
+footer .wrap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 24px}
+footer nav{display:flex;flex-wrap:wrap;gap:4px 20px}
+footer a{color:var(--ink2);text-decoration:none}
+footer a:hover{color:var(--ink);text-decoration:underline}
+footer a[aria-current]{color:var(--ink)}
+@media(max-width:860px){.corpo{grid-template-columns:1fr;gap:28px}.indice{position:static;padding:16px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+  .tab thead{display:none}.tab tr{display:grid;padding:10px 0;border-bottom:1px solid var(--line)}.tab td{border:0;padding:2px 0}.tab td:first-child{color:var(--ink);font-weight:600}}
+.pular{position:absolute;left:16px;top:-60px;z-index:20;padding:10px 16px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font-weight:600;text-decoration:none}
+.pular:focus{top:10px}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+<title>Termos de uso do Destaq</title>
+<meta name="description" content="Termos de uso do Destaq, app grátis para Windows que transforma vídeos longos em cortes verticais no seu computador.">
+<meta name="robots" content="index,follow">
+</head>
+<body>
+<a href="#conteudo-principal" class="pular">Pular para o conteúdo</a>
+<header><div class="wrap nav">
+  <a class="logo" href="site.html" aria-label="Destaq, página inicial"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 16.2 29.6 13.1c.7-.1 1.2.5 1.1 1.2l-1 9.2c-.1.6-.5 1-1.1 1.1L2.3 27.6c-.7.1-1.2-.6-1-1.2l2.7-9.4c.2-.4.6-.7 1-.8z" fill="#ff5a36"/><path d="M9 6.6c0-1.6 1.7-2.5 3-1.7l12.3 7.9c1.3.8 1.3 2.6 0 3.4L12 24.1c-1.3.8-3-.1-3-1.7z" fill="#f3f1ea"/></svg>Destaq</a>
+  <a class="voltar" href="site.html">Voltar ao site</a>
+</div></header>
+<main id="conteudo-principal">
+<div class="wrap topo">
+  <h1>Termos de uso</h1>
+  <p class="sub">As regras para usar o Destaq, o app grátis que transforma vídeos longos em cortes no seu computador, e este site. Escrevemos em linguagem simples; se algo não ficar claro, fale com a gente.</p>
+  <p class="data">Versão de rascunho · última atualização: <span class="ph">[data da publicação]</span></p>
+  <div class="aviso" role="note"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16.5v.01"/></svg><span><strong>Rascunho para revisar com um advogado.</strong> Este texto é um ponto de partida e não é orientação jurídica. Os trechos marcados assim, <span class="ph">[entre colchetes]</span>, precisam ser preenchidos antes de publicar. Recomendamos abrir um CNPJ (MEI ou outro tipo, conforme orientação de um contador) antes de oferecer o app ao público, e revisar estes textos com um advogado.</span></div>
+</div>
+<div class="wrap corpo">
+  <nav class="indice" aria-label="Nesta página"><p>Nesta página</p><ol>
+    <li><a href="#quem">Quem oferece</a></li><li><a href="#aceite">Aceite</a></li><li><a href="#idade">Idade mínima</a></li><li><a href="#app">O que é o Destaq</a></li><li><a href="#licenca">Licença de uso</a></li><li><a href="#conteudo">Seu conteúdo e direitos de terceiros</a></li><li><a href="#ia">IA e serviços de terceiros</a></li><li><a href="#plano">Plano mensal</a></li><li><a href="#garantia">Sem garantia</a></li><li><a href="#responsabilidade">Responsabilidade</a></li><li><a href="#mudancas">Mudanças</a></li><li><a href="#lei">Lei e foro</a></li>
+  </ol></nav>
+  <article>
+    <h2 id="quem">Quem oferece o Destaq</h2>
+    <p>O Destaq é oferecido por <span class="ph">[nome completo ou razão social]</span>, <span class="ph">[CPF ou CNPJ]</span>, com endereço em <span class="ph">[endereço]</span>. Contato: <span class="ph">[e-mail de contato]</span>.</p>
+
+    <h2 id="aceite">Aceite destes termos</h2>
+    <p>Ao instalar ou usar o app, ou ao usar este site, você concorda com estes termos e com a <a href="privacidade.html">política de privacidade</a>. Se não concordar, não instale nem use o app.</p>
+
+    <h2 id="idade">Idade mínima</h2>
+    <p>Para usar o app você precisa ter pelo menos <strong>16 anos</strong>. Entre 16 e 18 anos, use com a autorização dos seus pais ou responsáveis, que respondem pelo uso. As regras de idade de cada rede social continuam valendo para o que você publicar.</p>
+
+    <h2 id="app">O que é o Destaq</h2>
+    <p>O Destaq é um programa para Windows que analisa vídeos que você escolhe, sugere os melhores trechos e gera cortes verticais com legenda, além de outras ferramentas de edição. O processamento é feito no seu computador.</p>
+    <ul>
+      <li>O app sugere cortes, notas, horários de postagem e textos. <strong>São sugestões</strong>: você revisa e decide o que publicar.</li>
+      <li>O desfoque de placas, o bipe em palavrões e outras proteções são automáticos e <strong>podem falhar</strong>. Confira o vídeo antes de publicar.</li>
+      <li>O tempo de processamento depende do seu computador. Algumas funções exigem que o PC fique ligado.</li>
+    </ul>
+
+    <h2 id="licenca">Licença de uso</h2>
+    <p>A versão para o seu PC é grátis. Concedemos a você uma licença pessoal, não exclusiva e revogável para instalar e usar o app, inclusive para criar conteúdo com fins comerciais, como os seus próprios canais.</p>
+    <p>Você não pode vender o app, nem se apresentar como o autor dele, nem usar o nome e a marca Destaq de forma que sugira que somos parceiros ou que endossamos o seu conteúdo. O app inclui componentes de terceiros com licenças próprias, listados em <span class="ph">[página ou arquivo de licenças de terceiros]</span>; essas licenças continuam valendo.</p>
+    <p><strong>Exceção importante:</strong> alguns componentes opcionais, como certos modelos de voz (por exemplo, os do VoiceStudio/OmniVoice), têm licença <strong>somente para uso não comercial</strong>. O app avisa quando um componente tem essa restrição. Se você usar esses componentes, o conteúdo gerado com eles não pode ser usado com fins comerciais, como vídeos monetizados ou publicidade.</p>
+
+    <h2 id="conteudo">Seu conteúdo e direitos de terceiros</h2>
+    <p>Os vídeos, as falas e os cortes são seus. Não reivindicamos nenhum direito sobre eles e não temos acesso a eles.</p>
+    <p>Você é o único responsável pelo que grava, edita e publica, e por ter as autorizações necessárias. Em especial:</p>
+    <ul>
+      <li><strong>Imagem e voz de outras pessoas:</strong> tenha a autorização de quem aparece nos seus vídeos.</li>
+      <li><strong>Clonagem de voz:</strong> só clone a sua própria voz ou a de alguém que deu consentimento específico para isso. A voz é dado pessoal sensível pela LGPD. Marque como feito com IA o conteúdo que as redes pedem para marcar.</li>
+      <li><strong>Músicas, trechos de outros vídeos, memes e transmissões:</strong> podem ter direitos autorais e gerar bloqueio, perda de monetização ou "strike" nas redes. Use apenas o que você tem direito de usar.</li>
+      <li><strong>Vídeos baixados por link:</strong> só baixe conteúdo que é seu ou que você tem permissão para usar, respeitando as regras de cada site.</li>
+      <li><strong>Regras das redes:</strong> TikTok, Instagram, YouTube e Facebook têm regras próprias. O Destaq não é afiliado a essas empresas.</li>
+    </ul>
+    <p>Não use o app para criar conteúdo ilegal, que viole direitos de terceiros ou que engane pessoas, como imitar a voz ou a imagem de alguém sem autorização.</p>
+
+    <h2 id="ia">IA e serviços de terceiros</h2>
+    <p>O app funciona sem IA paga. Se você ligar uma IA de terceiros (por exemplo, para títulos) ou a ElevenLabs (para voz) com a sua própria chave ou conta, esse uso é um contrato entre você e o provedor: os custos, os limites e as regras são dele. Não respondemos por falhas, cobranças ou mudanças desses serviços. O mesmo vale para sites de onde você baixa vídeos.</p>
+
+    <h2 id="plano">Plano mensal</h2>
+    <p>O plano mensal ainda não existe. Quando for lançado, terá termos próprios, com preço, forma de pagamento, cancelamento e o direito de arrependimento de 7 dias previsto no Código de Defesa do Consumidor. Entrar na lista de espera não cria nenhuma obrigação de compra.</p>
+
+    <h2 id="garantia">Sem garantia</h2>
+    <p>O app é oferecido de graça e "no estado em que se encontra". Trabalhamos para que ele funcione bem, mas não garantimos que estará livre de erros, que funcionará em todos os computadores ou que os cortes terão um resultado específico de visualizações, seguidores ou ganhos. Faça cópia dos seus arquivos importantes.</p>
+
+    <h2 id="responsabilidade">Limite de responsabilidade</h2>
+    <p>Na medida permitida pela lei, não respondemos por perdas indiretas, perda de dados, perda de monetização, bloqueios de conta ou danos causados por conteúdo que você publicou. Nada nestes termos limita direitos que a lei brasileira garante ao consumidor e que não podem ser afastados por contrato.</p>
+
+    <h2 id="mudancas">Mudanças e encerramento</h2>
+    <p>Podemos atualizar o app e estes termos. Mudanças importantes serão avisadas no site. Você pode parar de usar e desinstalar o app quando quiser.</p>
+
+    <h2 id="lei">Lei e foro</h2>
+    <p>Estes termos seguem as leis do Brasil. Fica eleito o foro de <span class="ph">[cidade e estado]</span>, sem prejuízo do direito do consumidor de propor ação no foro do próprio domicílio.</p>
+  </article>
+</div>
+</main>
+<footer><div class="wrap"><span>© 2026 Destaq</span><nav aria-label="Páginas legais"><a href="site.html">Início</a><a href="termos.html" aria-current="page">Termos de uso</a><a href="privacidade.html">Privacidade</a></nav></div></footer>
+</body>
+</html>
