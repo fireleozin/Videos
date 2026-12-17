@@ -283,3 +283,13 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - Site: prévia publicada como artifact (marca Destaq, coral #ff5a36 sobre fundo escuro, fonte Sora).
 - A trocar no app quando a dona aprovar: nome na janela, ícone, instalador, atalhos, pasta sugerida e textos
   ("Estúdio de Cortes" vira "Destaq"); a pasta D:\CortesApp continua para quem já instalou.
+
+## Aprovado pela dona em 17/12 (análise do Cortaí + agente de premissas)
+- App, 1.6.3: "Juntar cortes da semana" (vídeo 16:9 ou 9:16 com duração alvo 5/10/15 min, ordem do arco do dia,
+  transição) e "Escolher o trecho antes de analisar" (G9: marcar só o pedaço de um vídeo longo).
+- App, editor completo (etapa texto e legenda): galeria de estilos de legenda com prévia animada e "favorito do canal".
+- App, 1.8: painel de views automático (lê os números pela API depois do login com as redes).
+- Site: galeria de legendas ao vivo (estilos rodando num clipe de exemplo); antes/depois arrastável (cru × pronto com
+  placa borrada, bipe e legenda); página "Requisitos e download"; blog com artigos (depois do domínio, para o Google
+  indexar). Clipe de exemplo: só material livre (Pexels) ou do Danilo com autorização escrita e já borrado.
+- Não fazer: gerar vídeo/imagem com IA na nuvem e cobrança por crédito/minuto (vão contra "grátis e no PC").
