@@ -275,3 +275,11 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   seção explicando uma ferramenta com animação. Paleta própria do app (Faixa), nunca roxo.
 - Login: "Entrar com Google" (OAuth). A dona cria um projeto no Google Cloud com o passo a passo (tela de consentimento
   + ID do cliente para app de computador); o código usa o fluxo para apps instalados (PKCE + loopback 127.0.0.1).
+
+## Nome do app: DESTAQ (decisão da dona, 17/12)
+- Escolhido entre Picote e Destaq (rodada 2 de nomes, sem tema de motorista: o app é para todos os criadores).
+- Pesquisa na web não achou ferramenta de vídeo com esse nome; ANTES de registrar: conferir INPI (classes 9 e 42),
+  registro.br (destaq.com.br) e destaq.app, e os @ (destaq.app / destaqapp).
+- Site: prévia publicada como artifact (marca Destaq, coral #ff5a36 sobre fundo escuro, fonte Sora).
+- A trocar no app quando a dona aprovar: nome na janela, ícone, instalador, atalhos, pasta sugerida e textos
+  ("Estúdio de Cortes" vira "Destaq"); a pasta D:\CortesApp continua para quem já instalou.
