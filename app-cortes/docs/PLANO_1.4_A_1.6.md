@@ -293,3 +293,7 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   placa borrada, bipe e legenda); página "Requisitos e download"; blog com artigos (depois do domínio, para o Google
   indexar). Clipe de exemplo: só material livre (Pexels) ou do Danilo com autorização escrita e já borrado.
 - Não fazer: gerar vídeo/imagem com IA na nuvem e cobrança por crédito/minuto (vão contra "grátis e no PC").
+- 17/12 (dona): barra de progresso nos cortes ENTRA como opção DESLIGADA por padrão (R4). Exportar para
+  DaVinci/Premiere (R1) aprovado (é a etapa 1 do editor completo). E-mail de suporte do "Pedir ajuda": a dona cria um
+  endereço específico depois. Foco agora: trocar o nome para Destaq, escolher as cores e 2 propostas de interface nova
+  (protótipos para a dona avaliar, passando pelos críticos ANTES de entrar no projeto oficial).
