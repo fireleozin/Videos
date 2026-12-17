@@ -13,6 +13,8 @@ pergunta e só instala no C: com confirmação.)
 - O mesmo vale para o Claude Code usado pelo app (binário e configuração no D:, via CLAUDE_CONFIG_DIR).
 - **Exceção aprovada em 15/12:** o "Visual C++ Redistributable" do Windows (~25 MB, exigido pelos modelos de voz e pelo
   VoiceStudio) pode ir para o C: quando faltar, porque não tem como ficar no D:; o app sempre pede confirmação antes.
+- **Exceção aprovada em 17/12:** o atalho "Abrir o Estúdio quando o Windows ligar" (~2 KB, pasta Inicializar do
+  Windows, no C:). A opção vem desligada; o atalho só é criado se a pessoa ligar, e desligar apaga.
 
 ## O app (`app-cortes/`)
 - App local em Python/Streamlit que roda no PC Windows da usuária (AMD Radeon RX 6600). Guia: `app-cortes/LEIAME.md`.
