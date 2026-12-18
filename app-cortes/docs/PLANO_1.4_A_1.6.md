@@ -312,3 +312,6 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   nicho; Video Shotcraft (Apache-2.0) = avaliar. NÃO usar: OpenMontage (AGPL), Remotion (licença paga para empresas),
   Video Talkcraft e Anything2Explainer (PolyForm Noncommercial: proibido em produto vendido).
   Princípio: a função vai para o código do app (funciona Sem IA); a skill só ajuda quando a pessoa usa o Claude.
+- 18/12: protótipos de interface nova. "Grade do dia" (aprovado pelo crítico 92/91): a dona NÃO gostou; o atual é
+  melhor. Fica GUARDADO para um possível projeto futuro (artifact mantido), não entra no app. "Rolo" (crítico 91/90)
+  enviado para ela avaliar. Paletas: Pôr do sol descartada (âmbar confunde com aviso); ficam Brasa e Asfalto e sinal.
