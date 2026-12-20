@@ -350,3 +350,5 @@ aceite.
   Danilo não vai testar). A linha do tempo do Destaque Cut é nossa. Ideias adotadas (do DriftScript, só a ideia):
   "riscar a palavra em vez de apagar" (dá para voltar) e "acelerar a pausa em vez de cortar" (evita corte seco).
   Nova pesquisa de projetos/APIs abertos e grátis tipo CapCut em andamento.
+- (21/12) NOME da aba: **Destaq Cut** (decisão da dona; antes "Destaque Cut", nome provisório). O app passa a se
+  chamar Destaq na 1.7.0. Busca no INPI do nome "Destaq" (classes 9 e 42): fazer antes do site/venda, não trava versões.
