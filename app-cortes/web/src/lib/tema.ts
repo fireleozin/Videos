@@ -14,9 +14,9 @@ export const ehTema = (t: unknown): t is Tema => t === 'faixa' || t === 'painel'
 export function temaSalvo(): Tema {
   try {
     const t = localStorage.getItem(CHAVE)
-    return ehTema(t) ? t : 'faixa'
+    return ehTema(t) ? t : 'brasa'
   } catch {
-    return 'faixa'
+    return 'brasa'
   }
 }
 

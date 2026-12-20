@@ -989,7 +989,7 @@ export default function Configuracoes() {
             <Secao id="app" titulo="Cores do app" descricao="Só muda as cores destas telas. O visual dos vídeos fica em Estilo dos vídeos.">
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="radiogroup" aria-label="Tema da interface">
                 {TEMAS.map((t) => {
-                  const ativo = (c.tema_interface ?? 'faixa') === t.id
+                  const ativo = (c.tema_interface ?? 'brasa') === t.id
                   return (
                     <button key={t.id} type="button" role="radio" aria-checked={ativo}
                       onClick={() => { aplicarTema(t.id); salvarNaHora('tema_interface', t.id) }}

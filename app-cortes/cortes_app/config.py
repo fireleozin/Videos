@@ -80,7 +80,8 @@ PADRAO = {
     "canal_padrao": "danilo",
     "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
-    "tema_interface": "faixa",             # faixa | painel | grafite | brasa (cores da interface)
+    "tema_interface": "brasa",             # faixa | painel | grafite | brasa (cores da interface). 1.7.1: o padrão
+                                           # de instalação nova é o Brasa (coral da marca); quem já usava fica no Faixa
     # efeitos de edição
     "popup_dinheiro": True,                # pop-up "R$ 300!" quando ele fala um valor em reais (+ "ding" se o SFX estiver ligado)
     "zoom_enfase": True,                   # zoom suave de ênfase em valores, "cê é louco", "caraca" e risadas (máx. 1 a cada 5 s)
@@ -362,7 +363,10 @@ def carregar() -> dict:
         lido = False
         for tentativa in range(5):                # no Windows a troca atômica pode prender o arquivo por um instante
             try:
-                cfg.update(json.loads(CONFIG_FILE.read_text(encoding="utf-8")))
+                arq = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+                if isinstance(arq, dict) and "tema_interface" not in arq:
+                    arq["tema_interface"] = "faixa"     # 1.7.1: quem já usava sem ter escolhido continua no Faixa
+                cfg.update(arq)
                 lido = True
                 break
             except (json.JSONDecodeError, OSError):

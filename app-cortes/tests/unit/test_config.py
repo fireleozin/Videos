@@ -184,3 +184,14 @@ def test_regras_do_canal():
     assert C.regras_do_canal("danilo") == C.REGRAS and C.regras_do_canal(None) == C.REGRAS
     assert C.regras_do_canal("outro_canal").parent.name == "outro_canal"
     assert "_invalido" in str(C.regras_do_canal("../../etc"))
+
+
+def test_tema_padrao_brasa_so_em_instalacao_nova(app_isolado):
+    """1.7.1: instalação nova começa no Brasa; quem já tinha config sem ter escolhido tema continua no Faixa."""
+    if C.CONFIG_FILE.exists():
+        C.CONFIG_FILE.unlink()
+    assert C.carregar()["tema_interface"] == "brasa"
+    C.CONFIG_FILE.write_text('{"cortes_por_lote": 5}', encoding="utf-8")
+    assert C.carregar()["tema_interface"] == "faixa"
+    C.CONFIG_FILE.write_text('{"tema_interface": "grafite"}', encoding="utf-8")
+    assert C.carregar()["tema_interface"] == "grafite"

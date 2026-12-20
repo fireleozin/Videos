@@ -1,11 +1,11 @@
 {
-  "versao": "1.7.0",
-  "commit": "7c128084a4d6d9de0f573c54776e749f8d909f92",
+  "versao": "1.7.1",
+  "commit": "",
   "data": "2026-12-21",
   "novidades": [
-    "O Estúdio de Cortes passa a se chamar Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
-    "O atalho da Área de Trabalho e do Menu Iniciar passa a se chamar \"Destaq\" (o antigo sai sozinho).",
-    "Se o ícone antigo estava fixado na barra de tarefas, desafixe e fixe o novo (a janela de novidades mostra qual é).",
-    "Logo nova e o slogan \"Corta, legenda, destaca.\" no menu."
+    "Visual novo, tudo no mesmo lugar: títulos com letra nova e horários grandes (09h, 21h).",
+    "A tela Hoje diz o que fazer agora e tem o botão \"Revisar agora\"; na revisão, o rodapé mostra quantos cortes você já marcou.",
+    "O menu cabe inteiro em telas pequenas; nelas, a versão do app aparece em Ajuda.",
+    "Tema novo \"Brasa\" (coral, a cor da logo) em Configurações › Sistema e atualizações › Cores do app. Quem já usa continua com as cores de antes."
   ]
 }
