@@ -86,11 +86,23 @@ def _vence_em_dias(cabecalho: str | None) -> int | None:
         return None
 
 
+ARQ_VERSAO_LOCAL = config.BASE / "versao.json"     # vem junto com o código (o mesmo do repositório)
+
+
 def instalada() -> dict:
-    try:
-        return json.loads(ARQ_INSTALADA.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {"versao": "0.0.0", "commit": ""}
+    """Versão instalada. Sem o versao_instalada.json (instalação feita sem a versão "pronta", arquivo apagado ou
+    estragado), usa o versao.json que veio com o próprio código; só sem os dois fica 0.0.0. (Bug 8 da 1.6.2.2: o
+    app se achava 0.0.0, oferecia a "atualização" para a mesma versão e mostrava as novidades de novo.)"""
+    for arq in (ARQ_INSTALADA, ARQ_VERSAO_LOCAL):
+        try:
+            dados = json.loads(arq.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(dados, dict) and str(dados.get("versao") or "").strip():
+            if arq is ARQ_VERSAO_LOCAL:
+                dados = {"versao": dados["versao"], "commit": ""}   # o commit do zip não é conhecido aqui
+            return dados
+    return {"versao": "0.0.0", "commit": ""}
 
 
 def _num(v: str) -> tuple:

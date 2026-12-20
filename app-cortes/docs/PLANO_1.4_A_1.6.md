@@ -334,3 +334,8 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - 20/12 (dona aprovou): quem está no FFmpeg "master" passa sozinho para o estável 8.1 na próxima atualização
   (instalador.ffmpeg: baixa ao lado, confere que abre e é versão de lançamento, troca; se falhar, mantém o antigo).
   FEITO no código, sai na 1.6.3 (testes em tests/unit/test_instalador_ffmpeg.py).
+- 1.6.3 onda 1, A3 (20/12): FFmpeg fixado por tag datada + SHA-256 (n8.1.4-43 de 20/12 e reserva permanente
+  n8.1.3-1018 do fim de novembro). O BtbN apaga builds diários após ~2 semanas: DEPOIS DE 31/12, fixar o build do fim
+  de dezembro (permanente) como primeiro da lista. Só o master é trocado automaticamente. PYTHONUTF8 no instalador
+  chamado pelo atualizador; sem versao_instalada.json usa o versao.json local. PROCESSO de publicação: o número novo
+  vai no versao.json no MESMO commit do código; o campo "commit" num commit seguinte.

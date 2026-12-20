@@ -45,6 +45,13 @@ def _processo_vivo(pid: int) -> bool:
         return False
 
 
+def env_instalador() -> dict:
+    """Ambiente do instalador chamado depois da troca do código. 1.6.3: o filho escreve em UTF-8 (sem isso, com a
+    saída redirecionada, o Python do Windows usa a página de código antiga e os acentos chegam trocados no log, ou
+    um caractere fora dela derruba o print no meio da instalação)."""
+    return dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     for a in ("--raiz", "--commit", "--versao", "--de", "--pid", "--porta", "--repo"):
@@ -226,9 +233,10 @@ def main() -> None:
 
         # ferramentas novas e atalho (não impedem a atualização se falharem)
         pyv = raiz / "venv" / "Scripts" / "python.exe"
+        env_filho = env_instalador()
         for extra in (([], ["--atalhos"]) if os.name == "nt" else ()):
             try:
-                r = subprocess.run([str(pyv), "-m", "cortes_app.instalador", str(raiz), *extra], cwd=str(app),
+                r = subprocess.run([str(pyv), "-m", "cortes_app.instalador", str(raiz), *extra], cwd=str(app), env=env_filho,
                                    capture_output=True, text=True, encoding="utf-8", errors="replace",
                                    creationflags=SEM_JANELA, timeout=1800)
                 log(((r.stdout or "") + (r.stderr or ""))[-1500:])

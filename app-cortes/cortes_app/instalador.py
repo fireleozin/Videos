@@ -19,8 +19,20 @@ from pathlib import Path
 
 # 1.6.2.3: ramo ESTÁVEL 8.1 (só recebe correções), não o "master" de desenvolvimento, que muda todo dia e já
 # quebrou o app duas vezes (drawbox com t na 1.6.2.1; -vsync removido e grafo de placas lento em 12/2026).
-FFMPEG_ZIP = ("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-              "ffmpeg-n8.1-latest-win64-gpl-8.1.zip")
+# 1.6.3: pacote EXATO (tag datada do BtbN + SHA-256), não o "latest", que muda todo dia sem aviso. Tenta na ordem:
+#  1) o build de 20/12/2026 (n8.1.4-43, o mesmo testado no Linux para a 1.6.3). O BtbN só guarda os builds diários
+#     por ~2 semanas, então este endereço deve sair do ar no começo de 01/2027;
+#  2) o build do fim de novembro (n8.1.3-1018): o BtbN guarda o build do último dia de cada mês por tempo
+#     indeterminado (tags mensais desde 01/2025 ainda existem), então este continua valendo depois.
+# Ao trocar: baixar o .zip, conferir bin/ffmpeg.exe e bin/ffprobe.exe e colar aqui o SHA-256 (sha256sum).
+_BTBN = "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
+FFMPEG_PACOTES = (
+    (_BTBN + "autobuild-2026-12-20-12-53/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip",
+     "2508c6a64519c9727c8d27765e7fa0ca2c7644f0cf93c70726b0f7ce51bdceab"),
+    (_BTBN + "autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-gpl-8.1.zip",
+     "69f58130894c67902d03a475cc3faec8ed621118f803b32a954d430035762264"),
+)
+FFMPEG_ZIP = FFMPEG_PACOTES[0][0]   # nome antigo, mantido para quem só quer ler o endereço principal
 DEEPFILTER_EXE = ("https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/"
                   "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe")   # MIT/Apache-2.0
 CLAUDE_PACOTE = "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/latest"
@@ -91,50 +103,97 @@ def _ffmpeg_eh_estavel(exe: Path) -> bool:
     return re.match(r"ffmpeg version n?\d", _linha_versao(exe)) is not None
 
 
+def _sha256(arq: Path) -> str:
+    import hashlib
+    h = hashlib.sha256()
+    with open(arq, "rb") as f:
+        for bloco in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def _baixar_ffmpeg(raiz: Path) -> Path:
+    """Baixa o pacote exato do FFmpeg e confere o SHA-256. Pacote que não bate (download corrompido ou arquivo
+    trocado no site) é apagado na hora e nunca é aberto; aí tenta o próximo endereço da lista."""
+    import urllib.error
+    destino = raiz / "tmp" / "ffmpeg.zip"
+    problemas = []
+    for url, sha in FFMPEG_PACOTES:
+        try:
+            zipp = _baixar(url, destino, "FFmpeg")
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410):          # build antigo que o site já apagou: tenta o próximo
+                problemas.append("saiu do ar")
+                continue
+            raise
+        if _sha256(zipp) == sha.lower():
+            return zipp
+        zipp.unlink(missing_ok=True)
+        problemas.append("veio diferente do esperado")
+        print("   O arquivo do FFmpeg veio diferente do esperado e foi apagado. Tentando outro endereço...",
+              flush=True)
+    if "veio diferente do esperado" in problemas:
+        raise RuntimeError("o arquivo do FFmpeg veio diferente do esperado (pode ser internet instável) e foi "
+                           "apagado por segurança. Tente de novo mais tarde; se continuar, peça ajuda")
+    raise RuntimeError("o FFmpeg desta versão saiu do site. Atualize o app (botão Atualizar) e tente de novo")
+
+
+_FFMPEG_EXES = ("ffmpeg.exe", "ffprobe.exe")   # o ffplay.exe (~170 MB) vem no pacote, mas o app não usa
+
+
 def _extrair_ffmpeg(zipp: Path, bin_destino: Path) -> None:
+    achados = set()
     with zipfile.ZipFile(zipp) as z:
         for info in z.infolist():
             partes = Path(info.filename).parts
-            if len(partes) >= 3 and partes[1] == "bin" and partes[2].endswith(".exe"):
+            if len(partes) >= 3 and partes[1] == "bin" and partes[2].lower() in _FFMPEG_EXES:
                 bin_destino.mkdir(parents=True, exist_ok=True)
                 with z.open(info) as src, open(bin_destino / partes[2], "wb") as dst:
                     shutil.copyfileobj(src, dst)
                 if os.name != "nt":                       # testes no Linux: o .exe falso é um script
                     (bin_destino / partes[2]).chmod(0o755)
+                achados.add(partes[2].lower())
+    faltando = [n for n in _FFMPEG_EXES if n not in achados]
+    if faltando:
+        raise RuntimeError(f"o pacote do FFmpeg veio sem {', '.join(faltando)}")
 
 
 def ffmpeg(raiz: Path) -> None:
+    """Instala o FFmpeg estável 8.1 ou troca o "master" pelo estável.
+    Quem já está num 8.1 (ou outra versão de lançamento) NÃO é trocado, mesmo que seja um build diferente do fixado
+    aqui: o ramo 8.1 só recebe correções, então qualquer 8.1 serve, e baixar ~200 MB de novo a cada atualização do
+    app pesaria na internet do Danilo sem ganho. Só o master (N-xxxxx) é trocado, porque ele já quebrou o app."""
     pasta = raiz / "ferramentas" / "ffmpeg"
     alvo = pasta / "bin" / "ffmpeg.exe"
-    if alvo.exists():
+    troca = alvo.exists()
+    if troca:
         if not _ffmpeg_eh_master(alvo):
             print("   FFmpeg já instalado.")
             return
-        # 1.6.3 (aprovado pela dona em 20/12): quem ficou com o "master" passa para o ramo estável 8.1. O novo é
-        # montado ao lado e só troca de lugar no fim; se algo falhar, o antigo continua como estava.
+        # 1.6.3 (aprovado pela dona em 20/12): quem ficou com o "master" passa para o ramo estável 8.1.
         print("   Trocando o FFmpeg de desenvolvimento pela versão estável (uns 200 MB)...", flush=True)
-        novo, velho = raiz / "ferramentas" / "ffmpeg_novo", raiz / "ferramentas" / "ffmpeg_antigo"
-        shutil.rmtree(novo, ignore_errors=True)
-        shutil.rmtree(velho, ignore_errors=True)
-        zipp = _baixar(FFMPEG_ZIP, raiz / "tmp" / "ffmpeg.zip", "FFmpeg")
-        try:
-            _extrair_ffmpeg(zipp, novo / "bin")
-            if not _ffmpeg_eh_estavel(novo / "bin" / "ffmpeg.exe"):
-                raise RuntimeError("o pacote baixado não tem o FFmpeg estável")
+    # O novo é montado ao lado e só troca de lugar no fim; se algo falhar, o antigo (ou nada) continua como estava,
+    # e uma instalação interrompida no meio não deixa um ffmpeg.exe pela metade que pareceria "já instalado".
+    novo, velho = raiz / "ferramentas" / "ffmpeg_novo", raiz / "ferramentas" / "ffmpeg_antigo"
+    shutil.rmtree(novo, ignore_errors=True)
+    shutil.rmtree(velho, ignore_errors=True)
+    zipp = _baixar_ffmpeg(raiz)
+    try:
+        _extrair_ffmpeg(zipp, novo / "bin")
+        # O SHA-256 já garante o pacote; esta conferência só pega um endereço fixado errado (um master). Se o
+        # ffmpeg.exe não abrir agora (antivírus examinando o arquivo novo, por exemplo), não barra a instalação.
+        if _linha_versao(novo / "bin" / "ffmpeg.exe") and not _ffmpeg_eh_estavel(novo / "bin" / "ffmpeg.exe"):
+            raise RuntimeError("o pacote baixado não tem o FFmpeg estável")
+        if pasta.exists():
             pasta.replace(velho)
-            novo.replace(pasta)
-            shutil.rmtree(velho, ignore_errors=True)
-        finally:
-            zipp.unlink(missing_ok=True)
-            shutil.rmtree(novo, ignore_errors=True)
-            if not alvo.exists() and velho.exists():      # deu errado no meio da troca: volta o antigo
-                velho.replace(pasta)
-        print("   FFmpeg estável pronto.")
-        return
-    zipp = _baixar(FFMPEG_ZIP, raiz / "tmp" / "ffmpeg.zip", "FFmpeg")
-    _extrair_ffmpeg(zipp, alvo.parent)
-    zipp.unlink(missing_ok=True)
-    print("   FFmpeg pronto.")
+        novo.replace(pasta)
+        shutil.rmtree(velho, ignore_errors=True)
+    finally:
+        zipp.unlink(missing_ok=True)
+        shutil.rmtree(novo, ignore_errors=True)
+        if not alvo.exists() and velho.exists():      # deu errado no meio da troca: volta o antigo
+            velho.replace(pasta)
+    print("   FFmpeg estável pronto." if troca else "   FFmpeg pronto.")
 
 
 def claude_code(raiz: Path) -> None:
