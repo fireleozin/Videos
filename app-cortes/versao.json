@@ -1,6 +1,6 @@
 {
   "versao": "1.6.3",
-  "commit": "",
+  "commit": "8e1a0ccc66fd1d29a18fff16757cee8e400d1f71",
   "data": "2026-12-21",
   "novidades": [
     "Vídeos com placa de carro desfocada não travam mais na montagem (o desfoque usa bem menos memória)",
