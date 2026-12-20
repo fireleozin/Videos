@@ -6,7 +6,7 @@ import { useApp } from '../../lib/contexto'
 import { cx, faltam } from '../../lib/formato'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
-  { id: 'baixando', nome: 'Baixando', texto: 'Trazendo os vídeos dos links para o PC' },
+  { id: 'baixando', nome: 'Preparando os vídeos', texto: 'Conferindo e organizando os arquivos' },
   { id: 'transcrevendo', nome: 'Ouvindo os vídeos', texto: 'Anotando tudo o que foi falado' },
   { id: 'escolhendo', nome: 'Escolhendo momentos', texto: 'Procurando as melhores histórias' },
   { id: 'criticando', nome: 'Revisor conferindo', texto: 'Segunda opinião sobre cada sugestão' },
@@ -98,6 +98,10 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
     )
   }
   const idx = ETAPAS.findIndex((e) => e.id === lote.etapa)
+  // 1.6.3: "Baixando" só quando o lote tem links; só com arquivos do PC (ou do cartão) o 1º passo é preparar os vídeos
+  const etapas = (lote.n_links ?? 0) > 0
+    ? ETAPAS.map((e) => (e.id === 'baixando' ? { ...e, nome: 'Baixando', texto: 'Trazendo os vídeos dos links para o PC' } : e))
+    : ETAPAS
   return (
     <div className="mx-auto max-w-4xl animate-entra">
     <AvisoCartao lote={lote} className="mb-4" />
@@ -108,7 +112,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
           {lote.etapa === 'na_fila' ? 'Começa assim que o trabalho anterior terminar.' : 'Leva alguns minutos. Pode usar o PC. Quando terminar, o Windows avisa.'}
         </p>
         <ol className="mt-6 space-y-1">
-          {ETAPAS.map((e, i) => {
+          {etapas.map((e, i) => {
             const feito = idx > i
             const agora = idx === i
             return (

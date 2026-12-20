@@ -164,6 +164,8 @@ const aparenciaPadrao: Aparencia = {
 aparenciaPadrao.titulo.estilo = 'palavra_destaque'
 aparenciaPadrao.titulo.rotulo_noticia = 'URGENTE'
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
+// ?popup=card (exemplo): outro estilo do pop-up de dinheiro (o "card" é o mais alto e o que mais encostava no gancho)
+try { const pp = new URLSearchParams(window.location.search).get('popup'); if (pp) aparencia.memes.estilo_popup = pp } catch { /* sem janela */ }
 
 function estilo(id: string, nome: string, cores: [string, string], mudar: (a: Aparencia) => void): EstiloPronto {
   const a = structuredClone(aparenciaPadrao)
@@ -558,6 +560,25 @@ const lotes: LoteMock[] = [
   )
 }
 
+// ?cenario=novato: app recém-instalado, sem nenhum lote (primeiros passos, novidades).
+// ?cenario=curto: um lote de um vídeo curto (2:10) que rendeu só 1 corte, sem reservas nem outras sugestões.
+try {
+  const cenario = new URLSearchParams(window.location.search).get('cenario')
+  if (cenario === 'novato') lotes.splice(0)
+  if (cenario === 'curto') {
+    lotes.push({
+      id: '2026-12-20_121500_curto', nome: 'Dom 20/12 · Corte · 1 vídeo', criado: AGORA - 0.05 * H, modo: 'cortes',
+      formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '1 sugestão pronta para revisar', erro: null, log_final: null,
+      videos: [{ id: 'V1', nome: 'teste_curto.mp4', duracao: 130.0, vertical: false, url: '', miniatura_url: miniatura(4, false), caminho: 'D:\\Videos\\teste_curto.mp4' }],
+      plano: { modo: 'cortes', cortes: [corte({
+        id: 'C1', forca: 95, longo: true, horario: '21:00', titulo_gancho: 'Quanto eu gasto de combustível por dia',
+        trechos: [tr('V1', 35, 114)], critica: { veredito: 'aprovar', nota: 95, problemas: [] },
+      })], sugestoes: [] },
+      prontos: [], opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'heuristica', canal: 'danilo', postar_em: diaLocal(AGORA), n_links: 0,
+    })
+  }
+} catch { /* sem janela */ }
+
 const ANDAMENTO = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
 
 function atualizarSimulacao() {
@@ -723,6 +744,8 @@ function videosDaPasta(caminho: string): VideoPasta[] {
   const item = (c: string, i: number): VideoPasta => ({
     caminho: c, nome: c.split(/[\\/]/).pop() || c, tamanho: Math.round((0.15 + ((i * 37) % 23) / 50) * 1024 ** 3),
     duracao: 45 + ((i * 53) % 280), miniatura_url: null,
+    // pasta com "celular" ou "em pé" no nome: vídeos gravados com o celular em pé
+    vertical: /celular|em[ _-]?p[ée]/i.test(caminho),
   })
   if (/\.(mp4|mov|mkv|webm|m4v|avi|3gp)$/i.test(caminho)) return [item(caminho, 3)]
   // a pasta de downloads do app tem os arquivos dos downloads de exemplo (os nomes batem com Download.arquivo)
@@ -1048,6 +1071,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
       videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
       postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)), canal: n.canal ?? 'danilo',
+      n_links: n.links.length,
     })
     return { id }
   }

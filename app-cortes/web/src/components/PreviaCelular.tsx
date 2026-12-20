@@ -1,4 +1,5 @@
 import type React from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import type { Aparencia, AparenciaTitulo, Config, Enquadramento } from '../api/types'
 import { cx } from '../lib/formato'
 import { SobreposicaoZonas } from './SobreposicaoZonas'
@@ -233,6 +234,30 @@ export function PreviaCelular({
   const { titulo: t, legenda: l, identidade: id, marca_dagua: md } = aparencia
   const palavras = legenda.slice(0, Math.max(1, l.max_palavras))
   const estiloLeg = estiloLegenda || l.estilo || 'padrao'
+  // 1.6.3: o pop-up de dinheiro fica a 30% da altura, mas, como no motor (legendas._popup), nunca em cima do gancho:
+  // com o gancho em 2 linhas (ou maior), ele desce para logo abaixo dele (o "card" encostava no "EX DELA")
+  const refGancho = useRef<HTMLDivElement>(null)
+  const refPopup = useRef<HTMLDivElement>(null)
+  const [topoPopup, setTopoPopup] = useState<number | null>(null)
+  const temPopup = aparencia.memes.popup_dinheiro && !horizontal
+  useLayoutEffect(() => {
+    const g = refGancho.current
+    const pp = refPopup.current?.firstElementChild as HTMLElement | null | undefined
+    if (!temPopup || !g || !pp) { setTopoPopup(null); return }
+    const medir = () => {
+      const base = 0.3 * h
+      const fimGancho = g.offsetTop + g.offsetHeight
+      const meia = pp.offsetHeight / 2
+      // centro do pop-up: 30% da altura ou logo abaixo do gancho (respiro de ~20 px do vídeo), no máximo na metade
+      const alvo = Math.min(0.5 * h, Math.max(base, fimGancho + 20 * k + meia))
+      setTopoPopup(alvo > base + 0.5 ? alvo : null)
+    }
+    medir()
+    const ro = new ResizeObserver(medir)
+    ro.observe(g)
+    ro.observe(pp)
+    return () => ro.disconnect()
+  }, [temPopup, h, k, titulo, t.mostrar, t.pos_y_pct, t.tamanho_pct, t.largura_max_pct, aparencia.memes.estilo_popup, estiloGancho, t.estilo])
   const contorno = l.contorno
     ? { WebkitTextStroke: `${Math.max(1, 7 * k)}px #000`, paintOrder: 'stroke fill' as const, textShadow: `0 ${4 * k}px ${10 * k}px rgba(0,0,0,.45)` }
     : { textShadow: `0 ${4 * k}px ${14 * k}px rgba(0,0,0,.7)` }
@@ -260,7 +285,7 @@ export function PreviaCelular({
         )
       })()}
       {t.mostrar && titulo && (
-        <div className="absolute flex justify-center" style={{ top: `${t.pos_y_pct}%`, left: `${t.pos_x_pct}%`, transform: 'translateX(-50%)', width: `${t.largura_max_pct}%` }}>
+        <div ref={refGancho} className="absolute flex justify-center" style={{ top: `${t.pos_y_pct}%`, left: `${t.pos_x_pct}%`, transform: 'translateX(-50%)', width: `${t.largura_max_pct}%` }}>
           <TituloGancho t={t} titulo={titulo} k={k} estilo={horizontal ? 'atual' : (estiloGancho ?? t.estilo ?? 'atual') || 'atual'} />
         </div>
       )}
@@ -304,8 +329,10 @@ export function PreviaCelular({
         })}
       </div>
       )}
-      {aparencia.memes.popup_dinheiro && !horizontal && (
-        <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top="30%" />
+      {temPopup && (
+        <div ref={refPopup} className="pointer-events-none absolute inset-0">
+          <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top={topoPopup != null ? `${topoPopup}px` : '30%'} />
+        </div>
       )}
       {id.mostrar && !horizontal && (
         <div className="absolute flex items-center" style={{ left: 40 * k, bottom: 150 * k, gap: 18 * k }}>

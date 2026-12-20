@@ -146,7 +146,14 @@ export default function Hoje() {
   const confirmarVc = useConfirmar()
   const toastVc = useToast()
   const pp = pcInfo.dados?.primeiros_passos
-  const experiente = !!lotes.dados?.some((l) => l.n_prontos > 0)
+  // 1.6.3: "experiente" é decidido uma vez só (na primeira vez que a lista de lotes chega) e fica lembrado; senão o
+  // quadro encolhia de 9 para 5 passos logo depois do primeiro vídeo, no meio do caminho de quem está começando
+  const [experienteLembrado, setExperienteLembrado] = useGuardado<boolean | null>('primeiros-passos-experiente', null)
+  const experienteAgora = !!lotes.dados?.some((l) => l.n_prontos > 0)
+  useEffect(() => {
+    if (experienteLembrado === null && lotes.dados) setExperienteLembrado(experienteAgora)
+  }, [lotes.dados]) // eslint-disable-line react-hooks/exhaustive-deps
+  const experiente = experienteLembrado ?? experienteAgora
   const passos = config && lotes.dados && cortes.dados ? [
     { id: 'nome', titulo: 'Conferir o nome e a foto do canal', feito: !ehProvisorio(config.nome_canal, config.arroba) && (!!pp?.tem_foto || experiente),
       para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },

@@ -43,8 +43,11 @@ const PLACA_MOCK: EstadoPlaca = {
   windows: true, componente: null, instalando: false, erro_instalar: null, ligado: false, em_uso: false, testando: false,
   teste_desde: null, erro_teste: null, ultimo_teste: null, resumo: null, falhas_recentes: 0,
 }
+// ?pc=fraco (exemplo): PC com poucos núcleos e pouca memória
+const PC_FRACO = (() => { try { return new URLSearchParams(window.location.search).get('pc') === 'fraco' } catch { return false } })()
 const PC_MOCK: EstadoPC = {
-  hardware: { nucleos: 12, nucleos_fisicos: 6, ram_gb: 32, processador: 'Processador de exemplo' }, modesto: false,
+  hardware: PC_FRACO ? { nucleos: 4, nucleos_fisicos: 2, ram_gb: 8, processador: 'Processador de exemplo' }
+    : { nucleos: 12, nucleos_fisicos: 6, ram_gb: 32, processador: 'Processador de exemplo' }, modesto: PC_FRACO,
   sugerir_pc_leve: '', abrir_com_windows: { suportado: true, ligado: false },
   primeiros_passos: { tem_foto: false, pacote_importado: false, teste_feito: false, pc_lento: false },
 }

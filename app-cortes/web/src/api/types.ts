@@ -723,6 +723,8 @@ export interface Lote {
   videos: VideoLote[]
   /** Quantos vídeos entraram no lote (vale também antes de eles serem preparados, quando `videos` ainda vem vazio). */
   n_videos?: number
+  /** 1.6.3: quantos links o lote tem para baixar (0 = só arquivos do PC; ausente no motor antigo). */
+  n_links?: number
   plano: Plano | null
   prontos: Pronto[]
   /** EXTRA: opções usadas na criação (rodapé "Vertical 1080p", duração alvo). */
@@ -854,6 +856,8 @@ export interface VideoPasta {
   /** segundos; null quando não deu para ler */
   duracao: number | null
   miniatura_url: string | null
+  /** 1.6.3: o vídeo já é em pé (celular em pé; considera a rotação). Ausente no motor antigo: o Estúdio tenta pela miniatura. */
+  vertical?: boolean
 }
 
 // ------------------------------------------------------------------ Referências

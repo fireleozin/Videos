@@ -109,7 +109,9 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
       { video: 'V5', tempo: 830.1, t_no_corte: 55.0, ouvido: 'R$ 30 mil', texto: 'R$ 30 mil', frase: 'a meta do ano é trinta mil reais', acao: 'manter' }],
   }
   if (/\/valor_ouvido$/.test(rota)) return { ouvido: { valor: 412, texto: 'R$ 412', lote: 'l1', data: iso(HOJE), frase: 'fechei o dia com quatrocentos e doze reais' } }
-  if (rota === '/api/disco') return { livre_gb: 612, gb_por_dia: 21.4, dias_medidos: 9, dias_restantes: 27, copias_gb: 58.2,
+  if (rota === '/api/disco') return { livre_gb: 612, gb_por_dia: 21.4, dias_medidos: 9, copias_gb: 58.2,
+    // ?disco=cheio (exemplo): sem espaço para um dia novo
+    dias_restantes: (() => { try { return new URLSearchParams(window.location.search).get('disco') === 'cheio' ? 0 : 27 } catch { return 27 } })(),
     copias: [{ lote: '2026-12-05_090000_semana_passada', nome: 'Semana passada', bytes: 41.6e9, gb: 41.6, tem_cartao: true }, { lote: 'l_04', nome: 'Quinta 04/12', bytes: 16.6e9, gb: 16.6, tem_cartao: false }] }
   if (rota === '/api/disco/apagar_copias') return { gb: 58.2, lotes: c.lotes }
   if (/\/refazer_pedido$/.test(rota)) return { ok: true, pedido: String(c.pedido || '') }

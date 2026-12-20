@@ -142,10 +142,11 @@ export const apiDia = {
   refazerPedido: (lote: string, pedido: string) => pedir<{ ok: boolean; pedido: string }>('POST', `/api/lotes/${e(lote)}/refazer_pedido`, { pedido }),
 }
 
-/** "D: 120 GB" → "~12 dias". */
-export function textoDias(n: number | null | undefined) {
+/** Quantos dias de gravação ainda cabem no disco, numa frase inteira: { destaque, resto } para pôr o destaque em
+ *  negrito. 12 → "Dá para **mais ~12 dias** de gravação."; 0 → "**Quase sem espaço** para mais um dia de gravação." */
+export function textoDias(n: number | null | undefined): { antes: string; destaque: string; depois: string } | null {
   if (n == null) return null
-  if (n <= 0) return 'quase sem espaço para um dia novo'
-  if (n > 60) return 'mais de 2 meses de gravação'
-  return `mais ~${n} ${n === 1 ? 'dia' : 'dias'} de gravação`
+  if (n <= 0) return { antes: '', destaque: 'Quase sem espaço', depois: ' para mais um dia de gravação.' }
+  if (n > 60) return { antes: 'Dá para ', destaque: 'mais de 2 meses', depois: ' de gravação.' }
+  return { antes: 'Dá para ', destaque: `mais ~${n} ${n === 1 ? 'dia' : 'dias'}`, depois: ' de gravação.' }
 }

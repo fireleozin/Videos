@@ -196,10 +196,17 @@ export function ModalNovidades() {
   }, [])
 
   // primeira abertura numa versão nova: só para quem já tinha lotes (quem acabou de instalar vê os Primeiros passos)
+  // 1.6.3: quem acabou de instalar (sem lotes) já fica com a versão atual como vista; senão, as novidades de todas
+  // as versões antigas abriam sozinhas logo depois do primeiro lote, cobrindo a revisão
   useEffect(() => {
     if (!sistema?.versao || novidadesJaVistas(sistema.versao)) return
+    const atual = versaoDasNovidades(sistema.versao)
     let vivo = true
-    api.lotes().then((l) => { if (vivo && l.length) { setDesde(ultimaVista()); setAberto(true) } }).catch(() => {})
+    api.lotes().then((l) => {
+      if (!vivo) return
+      if (l.length) { setDesde(ultimaVista()); setAberto(true) }
+      else gravarGuardado(CHAVE, atual)
+    }).catch(() => {})
     return () => { vivo = false }
   }, [sistema?.versao])
 

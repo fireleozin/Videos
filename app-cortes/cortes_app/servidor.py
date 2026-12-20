@@ -514,6 +514,7 @@ def _resumo_lote(lote: str) -> dict:
             "etapa_desde": st.get("inicio"), "canal": dados.get("canal") or "danilo",
             # vídeos do lote: os já preparados ou, logo após criar, os arquivos e links escolhidos
             "n_videos": len(dados.get("videos") or []) or len(dados.get("arquivos") or []) + len(dados.get("links") or []),
+            "n_links": len(dados.get("links") or []),       # 1.6.3: a etapa "Baixando" só aparece com links
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),

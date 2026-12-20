@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   AlertTriangle, ArrowLeft, ArrowRight, Check, ChevronDown, Clapperboard, Download as IconeDownload, FastForward, FileVideo, FolderOpen, FolderPlus, Gauge,
-  EyeOff, History, Layers, Loader2, MonitorPlay, Moon, Plus, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
+  EyeOff, History, Info, Layers, Loader2, MonitorPlay, Moon, Plus, RotateCcw, ScanFace, ShieldCheck, Smartphone, Sparkles, Trash2, Upload as IconeUpload, Users, X,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { ErroApi, api } from '../api/client'
@@ -18,7 +18,7 @@ import { PreviaCelular, aparenciaDaPrevia } from '../components/PreviaCelular'
 import { useToast } from '../components/Toast'
 import { Aviso, Botao, Cartao, Contador, ErroCarregar, Esqueleto, Ficha, Interruptor, Modal, Pagina, Segmentado, Selecao, Selo, useConfirmar } from '../components/ui'
 import { Miniatura } from '../components/Midia'
-import { bytes, cx, mmss, nomeLote, plural, relativo } from '../lib/formato'
+import { bytes, cx, duracaoLonga, mmss, nomeLote, plural, relativo } from '../lib/formato'
 import { paraOEstudio } from './Baixar'
 import { ESCOLHA_PADRAO, EscolhaAudioEdicao, faltaNaEscolha, opcoesDaEscolha, resumoEscolha } from '../components/NarracaoEstudio'
 import type { EscolhaAudio } from '../components/NarracaoEstudio'
@@ -27,6 +27,7 @@ import { useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
+import { apiPC } from '../api/pc'
 import { useOferecerAbrirComWindows } from '../components/FilaNoite'
 
 interface Fonte {
@@ -118,6 +119,29 @@ function duracaoDoArquivo(arq: File): Promise<number | undefined> {
   })
 }
 
+/** 1.6.3: o vídeo já é em pé? O motor novo diz em `vertical`; no antigo, a miniatura (o FFmpeg já gira o quadro de
+ *  quem gravou com o celular em pé) mostra: mais alta que larga = em pé. undefined = ainda não se sabe. */
+const emPeDaMiniatura = new Map<string, boolean | null>()
+function useVideosEmPe(videos: VideoOrdem[]): Record<string, boolean | undefined> {
+  const [, setVersao] = useState(0)
+  useEffect(() => {
+    let vivo = true
+    for (const v of videos) {
+      if (v.vertical != null || !v.miniatura_url || emPeDaMiniatura.has(v.miniatura_url)) continue
+      const url = v.miniatura_url
+      emPeDaMiniatura.set(url, null)
+      const img = new Image()
+      img.onload = () => { emPeDaMiniatura.set(url, img.naturalHeight > img.naturalWidth * 1.1); if (vivo) setVersao((n) => n + 1) }
+      img.onerror = () => { emPeDaMiniatura.delete(url) }
+      img.src = url
+    }
+    return () => { vivo = false }
+  }, [videos])
+  const out: Record<string, boolean | undefined> = {}
+  for (const v of videos) out[v.caminho] = v.vertical ?? (v.miniatura_url ? emPeDaMiniatura.get(v.miniatura_url) ?? undefined : undefined)
+  return out
+}
+
 /** Para comparar caminhos do Windows (D:\\a\\B.MP4 = d:/a/b.mp4). */
 const normal = (c: string) => c.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
 
@@ -174,13 +198,20 @@ function Bloco({ titulo, descricao, children }: { titulo: string; descricao?: st
   )
 }
 
-function AvisoQualidade({ cortes }: { cortes?: boolean }) {
+function AvisoQualidade({ cortes, pcFraco }: { cortes?: boolean; pcFraco?: boolean }) {
   return (
+    <>
+    {pcFraco && (
+      <p className="mt-3 flex max-w-[70ch] items-start gap-1.5 text-[13px] leading-5 text-atencao">
+        <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />Este PC é mais simples: em 1440p, gerar pode levar horas. O 1080p sai bem mais rápido e fica bom no YouTube.
+      </p>
+    )}
     <p className="mt-3 max-w-[70ch] text-[12px] leading-[18px] text-texto3">
       1440p deixa o vídeo mais nítido no <span className="text-texto2">YouTube</span> (ele usa uma compressão melhor, mesmo para quem assiste em 1080p).
       {cortes ? ' TikTok, Reels e Facebook reduzem para 1080p, então para eles não muda nada.' : ''} Gerar leva uns 75% a mais de tempo e o arquivo fica maior.
       Se o vídeo original for menor que 1440p, ele sai em 1080p.
     </p>
+    </>
   )
 }
 
@@ -326,13 +357,17 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const [duracao, setDuracao] = useState<number | null>(inicial?.duracao ?? null)
   const [quantidade, setQuantidade] = useState(inicial?.quantidade ?? 5)
   const [qualidade, setQualidade] = useState<Qualidade>(inicial?.qualidade ?? '1080p')
+  // 1.6.3: PC mais simples (poucos núcleos/memória, teste lento ou modo PC leve): a edição completa começa em 1080p
+  // (1440p leva uns 75% a mais para gerar, o que num PC fraco vira horas)
+  const { dados: infoPC } = useDados(() => apiPC.pc().catch(() => undefined))
+  const pcFraco = !!config?.pc_leve || !!infoPC && (infoPC.modesto || !!infoPC.sugerir_pc_leve || infoPC.primeiros_passos.pc_lento)
   // trocar o modo muda a qualidade padrão (só quando a pessoa troca; o rascunho volta como estava)
   const modoAntes = useRef(modo)
   useEffect(() => {
     if (modoAntes.current === modo) return
     modoAntes.current = modo
-    setQualidade(modo === 'edicao' ? '1440p' : '1080p')
-  }, [modo])
+    setQualidade(modo === 'edicao' && !pcFraco ? '1440p' : '1080p')
+  }, [modo]) // eslint-disable-line react-hooks/exhaustive-deps
   const [acesso, setAcesso] = useState<AcessoClaude>(inicial?.acesso ?? 'assinatura')
   const [whisper, setWhisper] = useState<ModeloWhisper>(inicial?.whisper ?? 'large-v3-turbo')
   const [refsEscolhidas, setRefsEscolhidas] = useState<string[] | null>(inicial?.refsEscolhidas ?? null)
@@ -627,11 +662,18 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const usarLista = locais.length > 0 && videos.length > 0
   const marcados = videos.filter((v) => v.marcado)
   const nadaMarcado = usarLista && !lendoLista && !marcados.length && !semLista.length && !linksProntos.length
+  // 1.6.3: vídeos já em pé (celular em pé) vão inteiros; o enquadramento só vale para os deitados
+  const emPe = useVideosEmPe(videos)
+  const comLista = usarLista && !lendoLista && marcados.length > 0 && !linksProntos.length && !semLista.length
+  const todosEmPe = comLista && marcados.every((v) => emPe[v.caminho] === true)
+  const algunsEmPe = !todosEmPe && marcados.some((v) => emPe[v.caminho] === true)
   // custo estimado da IA: só quando a duração de todos os vídeos escolhidos é conhecida
   const minutosConhecidos = usarLista
     ? (!linksProntos.length && !semLista.length && !lendoLista && marcados.length && marcados.every((v) => v.duracao != null)
       ? marcados.reduce((t, v) => t + (v.duracao ?? 0), 0) / 60 : 0)
     : prontas.length && prontas.every((f) => f.duracao) ? prontas.reduce((t, f) => t + (f.duracao ?? 0), 0) / 60 : 0
+  // 1.6.3: pouco vídeo rende poucos cortes (um teste de 2 min saiu com 1 corte só); avisa antes de analisar
+  const videoCurto = modo === 'cortes' && quantidade > 1 && minutosConhecidos > 0 && minutosConhecidos < 10
   const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline' ? api.custoIA(minutosConhecidos) : Promise.resolve(undefined)),
     [Math.round(minutosConhecidos), acesso])
   const modeloEscolhido = custo?.modelos.find((m) => m.modelo === config?.modelo_claude) ?? custo?.modelos.find((m) => m.modelo === custo.modelo_atual)
@@ -926,6 +968,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   <p className="mt-3 flex items-center gap-2 text-[13px] text-texto3"><Loader2 className="h-4 w-4 animate-spin text-primario-claro" />Lendo os vídeos da pasta…</p>
                 )}
                 {nadaMarcado && <p className="mt-2 flex items-center gap-1.5 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Marque pelo menos um vídeo para continuar.</p>}
+                {videoCurto && (
+                  <Aviso tipo="info" icone={Info} className="mt-3" titulo={`Pouco vídeo: ${duracaoLonga(minutosConhecidos * 60)} no total`}>
+                    Devem sair poucos cortes, às vezes só 1. Para os {quantidade} do dia, junte mais vídeos (uns 20 minutos no total).
+                  </Aviso>
+                )}
               </Bloco>
             </div>
           )}
@@ -944,7 +991,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     <CartaoOpcao ativo={formatoEdicao === 'vertical'} onClick={() => setFormatoEdicao('vertical')}>
                       <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6"><span className="block font-medium">Em pé 9:16</span>
-                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. Escolha o enquadramento abaixo.</span></span>
+                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. {todosEmPe ? 'Os vídeos já estão em pé.' : 'Escolha o enquadramento abaixo.'}</span></span>
                     </CartaoOpcao>
                   </div>
                 </Bloco>
@@ -955,8 +1002,17 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     caminhos={usarLista ? [...marcados.map((v) => v.caminho), ...semLista.map((f) => f.caminho!)] : locais.map((f) => f.caminho!)} />
                 </Bloco>
               )}
-              {formato === 'vertical' ? (
-                <Bloco titulo="Enquadramento" descricao="Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.">
+              {formato === 'vertical' && todosEmPe ? (
+                <Bloco titulo="Enquadramento">
+                  <p className="flex items-center gap-2 rounded-xl bg-painel2/50 px-4 py-3 text-[13px] text-texto2">
+                    <Smartphone className="h-4 w-4 shrink-0 text-primario-claro" />
+                    {marcados.length === 1 ? 'O vídeo já está em pé: vai inteiro, sem recorte.' : 'Os vídeos já estão em pé: vão inteiros, sem recorte.'}
+                  </p>
+                </Bloco>
+              ) : formato === 'vertical' ? (
+                <Bloco titulo="Enquadramento" descricao={algunsEmPe
+                  ? 'Como transformar os vídeos deitados em vídeo em pé (os que já estão em pé vão inteiros). Dá para trocar em cada corte depois.'
+                  : 'Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.'}>
                   <div className="grid grid-cols-2 gap-3">
                     {LAYOUTS.map((l) => (
                       <CartaoOpcao key={l.id} ativo={layout === l.id} onClick={() => setLayout(l.id)}>
@@ -986,7 +1042,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       <div><div className="rotulo">Qualidade</div><Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} /></div>
                     </div>
                     {quantidade !== 5 && <p className="mt-3 text-[12px] text-texto3">O canal publica 5 por dia (09h, 12h, 15h, 18h e 21h).</p>}
-                    {qualidade === '1440p' && <AvisoQualidade cortes />}
+                    {qualidade === '1440p' && <AvisoQualidade cortes pcFraco={pcFraco} />}
                   </Bloco>
                 </>
               ) : (
@@ -997,7 +1053,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       ? `O vídeo longo fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos; a versão curta, até 2:59${formatoEdicao === 'horizontal' && curtaEmPe ? ', em pé (9:16)' : ''}.`
                       : `O vídeo final fica entre ${config?.duracao_edicao_min ?? 8} e ${config?.duracao_edicao_max ?? 15} minutos (muda em Configurações).`}</p>
                   <Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} />
-                  {qualidade === '1440p' && <AvisoQualidade />}
+                  {qualidade === '1440p' && <AvisoQualidade pcFraco={pcFraco} />}
                 </Bloco>
               )}
             </div>

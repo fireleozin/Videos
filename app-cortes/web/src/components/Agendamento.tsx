@@ -252,7 +252,7 @@ export function EspacoEmDias() {
     <div className="mt-3 space-y-2 border-t border-linha pt-3 text-[12px] leading-[18px]">
       {dias && (
         <p className="flex items-center gap-1.5 text-texto2" title={d.gb_por_dia ? `Cada dia de gravação ocupou ~${gb(d.gb_por_dia)} (média de ${d.dias_medidos} dias), guardando 20 GB de folga.` : undefined}>
-          <HardDrive className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden /><span>Dá para <span className="font-medium text-texto">{dias}</span>.</span>
+          <HardDrive className="h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden /><span>{dias.antes}<span className={cx('font-medium', (d.dias_restantes ?? 1) <= 0 ? 'text-erro' : 'text-texto')}>{dias.destaque}</span>{dias.depois}</span>
         </p>
       )}
       {d.copias.length > 0 && (

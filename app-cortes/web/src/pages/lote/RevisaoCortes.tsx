@@ -169,6 +169,16 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const rotuloSoFortes = `Gerar só os fortes (${fortes.length}${fortesReserva.length ? `, inclui ${plural(fortesReserva.length, 'reserva', 'reservas')}` : ''})`
   /** Escolheu gerar só os fortes: menos que a meta do dia, mas nenhum forte ficou de fora. */
   const soFortes = falta > 0 && aprovados.length > 0 && !fracosMarcados.length && fortes.length === aprovados.length
+  // 1.6.3: "1 corte, com mais de 1 min" / "3 cortes, nenhum com mais de 1 min" (nada de "só os 1 corte", "0 com…")
+  const comLongos = (n: number, l: number) => n === 1 ? (l ? ', com mais de 1 min' : ', com menos de 1 min')
+    : l === 0 ? ', nenhum com mais de 1 min' : l === n ? ', todos com mais de 1 min' : `, ${l} com mais de 1 min`
+  // vídeo curto (menos de 10 min no total): rende poucos cortes; o aviso diz isso em vez de prometer reservas
+  const duracaoVideos = lote.videos.reduce((t, v) => t + (v.duracao || 0), 0)
+  const videoCurto = duracaoVideos > 0 && duracaoVideos < 600
+  const oQueSobra = reservas.length ? ' Os outros ficam nas reservas, caso queira usar algum.'
+    : sugestoes.length ? ' Há outras ideias em “Mais sugestões”, no fim da lista.'
+    : videoCurto ? ` ${lote.videos.length > 1 ? 'Os vídeos têm' : 'O vídeo tem'} só ${duracaoLonga(duracaoVideos)} e não ${fortes.length === 1 ? 'rendeu outro trecho bom' : 'renderam mais trechos bons'}. Para fechar os ${metaPostar} do dia, junte outro vídeo.`
+    : ` Não sobrou outro trecho bom. Para fechar os ${metaPostar} do dia, junte outro vídeo.`
   const reservasOrdenadas = [...reservas].sort((a, b) => Number(ehForte(b)) - Number(ehForte(a)) || b.forca - a.forca)
   const algumaAutomacao = plano.cortes.some((c) => resumoAutomacao(c, padroes).length > 0)
   const pendencias = [
@@ -530,8 +540,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
               titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar} e {plural(exigidos, 'longo', 'longos')}</span></span>}>
               {poucosFortes
-                ? <>Gerando só os fortes saem {plural(fortes.length, 'corte', 'cortes')}, {longosFortes} com mais de 1 min. Os outros têm nota baixa ou o revisor sugere descartar.</>
-                : <>Vão ser gerados só os {plural(fortes.length, 'corte forte', 'cortes fortes')}, {longosFortes} com mais de 1 min. Os outros ficam nas reservas, caso queira usar algum.</>}
+                ? (fortes.length
+                  ? <>Gerando só os fortes, {fortes.length === 1 ? 'sai 1 corte' : `saem ${fortes.length} cortes`}{comLongos(fortes.length, longosFortes)}. Os outros têm nota baixa ou o revisor sugere descartar.</>
+                  : <>Nenhum corte forte: os marcados têm nota baixa ou o revisor sugere descartar.{oQueSobra}</>)
+                : <>{fortes.length === 1 ? 'Vai ser gerado só o corte forte' : `Vão ser gerados só os ${fortes.length} cortes fortes`}{comLongos(fortes.length, longosFortes)}.{oQueSobra}</>}
               {/* as escolhas: mesmo estilo, mesma linha (o texto quebra dentro do botão quando falta largura) */}
               <div className={cx('mt-2.5 grid gap-2', [poucosFortes, reservas.length > 0, true].filter(Boolean).length === 3 ? 'grid-cols-3' : 'grid-cols-2')}>
                 {poucosFortes && (
@@ -658,10 +670,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
               ? <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-atencao" />
               : <CircleCheck className="h-[18px] w-[18px] shrink-0 text-sucesso" />}
             <span className="truncate">{poucosFortes
-              ? `Prefira só os fortes: ${plural(fortes.length, 'corte', 'cortes')}, ${longosFortes} com mais de 1 min${longosFortes < exigidos ? ` (a regra pede ${exigidos})` : ''}`
+              ? `Prefira só os fortes: ${plural(fortes.length, 'corte', 'cortes')}${comLongos(fortes.length, longosFortes)}${longosFortes < exigidos ? ` (a regra pede ${exigidos})` : ''}`
               : pendencias[0] ?? (soFortes
-              ? `Só os fortes: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min (${plural(falta, 'horário fica', 'horários ficam')} vazio${falta === 1 ? '' : 's'})`
-              : `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}, ${longos} com mais de 1 min`)}</span>
+              ? `Só os fortes: ${plural(aprovados.length, 'corte', 'cortes')}${comLongos(aprovados.length, longos)} (${plural(falta, 'horário fica', 'horários ficam')} vazio${falta === 1 ? '' : 's'})`
+              : `Tudo certo: ${plural(aprovados.length, 'corte', 'cortes')}${comLongos(aprovados.length, longos)}`)}</span>
             {!poucosFortes && falta > 0 && !soFortes && reservas.length + sugestoes.length > 0 && (
               <button type="button" className="shrink-0 rounded-md px-1 text-[13px] font-medium text-primario-claro hover:underline"
                 onClick={() => { setExtrasAbertos(true); setTimeout(() => refExtras.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60) }}>

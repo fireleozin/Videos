@@ -14,7 +14,7 @@ from . import config, midia, pipeline
 router = APIRouter(prefix="/api")
 
 LIMITE = 500
-_duracoes: dict = {}                      # (caminho, tamanho, mtime) -> duração (ou None se o ffprobe falhou)
+_duracoes: dict = {}                      # (caminho, tamanho, mtime) -> (duração, em pé?) (None se o ffprobe falhou)
 _trava_dur = threading.Lock()
 _vagas_miniatura = threading.Semaphore(3)  # no máximo 3 ffmpeg de miniatura ao mesmo tempo
 
@@ -43,18 +43,25 @@ def _caminho_valido(caminho: str) -> Path:
     return p
 
 
-def _duracao(p: Path, st: os.stat_result):
+def _medidas(p: Path, st: os.stat_result) -> tuple:
+    """(duração, em pé?) do vídeo, com cache. Em pé = mais alto que largo depois da rotação (1.6.3: o Estúdio esconde
+    o enquadramento quando todos os vídeos já são em pé)."""
     chave = (str(p), st.st_size, int(st.st_mtime))
     with _trava_dur:
         if chave in _duracoes:
             return _duracoes[chave]
     try:
-        d = round(midia.info(str(p)).duracao, 1) or None
+        inf = midia.info(str(p))
+        m = (round(inf.duracao, 1) or None, bool(getattr(inf, "vertical", False)))
     except Exception:
-        d = None
+        m = (None, None)
     with _trava_dur:
-        _duracoes[chave] = d
-    return d
+        _duracoes[chave] = m
+    return m
+
+
+def _duracao(p: Path, st: os.stat_result):
+    return _medidas(p, st)[0]
 
 
 @router.get("/pasta_videos")
@@ -76,7 +83,8 @@ def pasta_videos(caminho: str = ""):
             st = x.stat()
         except OSError:
             return None
-        return {"caminho": str(x), "nome": x.name, "tamanho": st.st_size, "duracao": _duracao(x, st),
+        dur, vertical = _medidas(x, st)
+        return {"caminho": str(x), "nome": x.name, "tamanho": st.st_size, "duracao": dur, "vertical": vertical,
                 "miniatura_url": f"/api/miniatura_video?caminho={quote(str(x), safe='')}&v={int(st.st_mtime)}"}
 
     with cf.ThreadPoolExecutor(8) as ex:          # ffprobe em paralelo: 25 vídeos em ~1 s
