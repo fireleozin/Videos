@@ -57,7 +57,7 @@ def _vf(cmd):
 
 def test_filtro_sdr_e_vf_com_sdr(hdr):
     f = midia.filtro_sdr(hdr.info(hdr.hdr))
-    assert f.startswith(ZS) and "tonemap=tonemap=mobius" in f and "zscale=t=bt709:m=bt709" in f
+    assert f.startswith(ZS) and "tonemap=tonemap=hable:desat=0" in f and "mobius" not in f and "zscale=t=bt709:m=bt709" in f
     assert f.endswith("format=yuv420p,")
     assert midia.filtro_sdr(hdr.info(hdr.sdr)) == ""
     assert midia.vf_com_sdr(hdr.sdr) == [] and midia.vf_com_sdr(hdr.sdr, "scale=480:-2") == ["-vf", "scale=480:-2"]

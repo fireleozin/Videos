@@ -194,17 +194,19 @@ def tem_zscale() -> bool:
 
 def filtro_sdr(inf) -> str:
     """Filtros (com vírgula no fim, ou "") que deixam o quadro em SDR BT.709 8 bits.
-    HDR: zscale para luz linear (npl=203) + tonemap mobius (tons médios como no SDR, altas luzes comprimidas) e volta para BT.709;
+    HDR (HLG e PQ): zscale para luz linear (npl=203) + tonemap hable (desat=0) e volta para BT.709;
     sem zscale, o colorspace (aproximado, mas sem o cinza lavado). Só 10 bits SDR: só a conversão para 8 bits."""
     if inf is None:
         return ""
     hdr, bits = getattr(inf, "hdr", ""), getattr(inf, "bits", 8)
     if hdr:
         if tem_zscale():
-            # npl=203 (branco de referência do BT.2408, o que os celulares usam) + mobius (preserva os tons médios):
-            # medido contra o SDR do mesmo vídeo, brilho médio 61 vs 63 (hable/npl=100 saía 57; hable/203, 47)
+            # npl=203 (branco de referência do BT.2408, o que os celulares usam) + hable. 1.6.3: medido contra a
+            # exportação SDR feita pelo próprio celular (vídeo HLG 4K, 4 quadros), diferença de brilho médio de
+            # -0,9 a +0,6 (0-255) nos quadros alinhados; o mobius saía 15 a 35 mais claro (~27% a mais). Igual no
+            # FFmpeg 6.1, 8.1 e master. PQ (HDR10) com a mesma cena convertida dá o mesmo brilho do HLG.
             return (f"zscale=tin={hdr}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=203,format=gbrpf32le,"
-                    "zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:d=error_diffusion,"
+                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv:d=error_diffusion,"
                     "format=yuv420p,")
         return ("colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:fast=1:format=yuv420p,"
                 "eq=contrast=1.12:saturation=1.15:gamma=0.92,")
@@ -314,9 +316,23 @@ def _encoder_funciona(nome: str) -> bool:
         return False
 
 
+def _encoder_pelo_teste() -> str | None:
+    """O que o "Testar minha placa de vídeo" mediu neste PC (placa_video.encoder_pelo_teste): "libx264" quando o
+    processador exportou mais rápido (ou a placa falhou no teste), None sem teste válido. Nunca derruba a escolha."""
+    try:
+        from . import placa_video
+        return placa_video.encoder_pelo_teste()
+    except Exception:  # noqa: BLE001  (resultado ilegível: segue como antes)
+        return None
+
+
 def escolher_encoder(preferencia: str = "auto") -> str:
+    """Escolha manual é respeitada. No "auto": a placa de vídeo que funciona (AMD, NVIDIA, Intel), a não ser que o
+    teste da placa deste PC tenha mostrado que o processador exporta mais rápido (1.6.3): aí libx264."""
     if preferencia not in ("auto", ""):
         return preferencia
+    if _encoder_pelo_teste() == "libx264":
+        return "libx264"
     for enc in ("h264_amf", "h264_nvenc", "h264_qsv"):   # AMD (RX 6600), NVIDIA, Intel
         if enc in encoders_disponiveis() and _encoder_funciona(enc):
             return enc

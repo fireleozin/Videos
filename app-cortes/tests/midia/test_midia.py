@@ -64,6 +64,8 @@ def test_audio_16k_trecho(video_sintetico):
 def test_encoder_sem_placa_cai_para_libx264(monkeypatch):
     """No PC dela o AMF (RX 6600) é testado de verdade; aqui, compilado mas sem placa -> libx264."""
     testados = []
+    from cortes_app import placa_video
+    monkeypatch.setattr(placa_video, "ultimo_teste", lambda: None)   # sem teste da placa (1.6.3: o "auto" segue o teste)
     monkeypatch.setattr(midia, "encoders_disponiveis", lambda: {"h264_amf", "h264_nvenc", "libx264"})
     monkeypatch.setattr(midia, "_encoder_funciona", lambda nome: testados.append(nome) or False)
     assert midia.escolher_encoder("auto") == "libx264"

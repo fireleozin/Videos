@@ -13,6 +13,10 @@
   gerado na hora pelo FFmpeg (nunca mídia de verdade): compara processador × placa no detector e na exportação
   (h264_amf / h264_nvenc / h264_qsv), confere se o resultado é igual e mede a velocidade do PC (para sugerir o modo
   PC leve pelo que foi MEDIDO, não só pela ficha do PC).
+- 1.6.3: a exportação do teste é de 60 s com o MESMO filtro do render dos cortes (layout "cinema": fundo desfocado,
+  imagem ampliada com lanczos, overlay) e as mesmas opções de saída; o encoder "auto" (midia.escolher_encoder) passa
+  a seguir o resultado (`encoder_pelo_teste`): se o processador ganhou, exporta pelo processador. O teste respeita o
+  modo PC leve (prioridade baixa, metade dos núcleos e espera a outra tarefa pesada terminar).
 
 Próximo passo (fora desta versão): Whisper com Vulkan (whisper.cpp) na placa; ver docs/PLANO_1.4_A_1.6.md.
 """
@@ -39,6 +43,12 @@ SEM_JANELA = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 TOL_NOTA = 0.05          # diferença máxima de nota entre processador e placa na mesma placa achada
 TOL_IOU = 0.7            # a caixa da placa tem de cair no mesmo lugar
 SSIM_MIN = 0.93          # exportação pela placa: qualidade parecida com a do processador
+SEGUNDOS_TESTE = 60.0    # 1.6.3: clipe de 60 s (8 s não mostrava a placa esquentando nem o custo do filtro real)
+SEGUNDOS_SSIM = 10.0     # a qualidade é comparada nos primeiros 10 s (o SSIM de 60 s em 1080x1920 pesa demais)
+TETO_TESTE = 1800.0      # o processo do teste é parado se passar disto (sem contar a espera do modo PC leve)
+PARADO_S = 120.0         # um FFmpeg do teste sem avançar por 120 s é encerrado (driver travado)
+MARCA_ESPERA = "[placa de vídeo] esperando a outra tarefa"      # linhas que o processo do teste manda para o servidor
+MARCA_COMECOU = "[placa de vídeo] teste começou"
 FPS_LENTO = 20.0         # exportação 1080p pelo processador abaixo disso: PC mais simples (sugere o PC leve)
 DRIVER_VELHO_DIAS = 2 * 365
 
@@ -287,20 +297,31 @@ def _ffmpeg() -> str:
     return midia.FFMPEG
 
 
-def gerar_clipe(saida: Path, segundos: float = 8.0, largura: int = 1920, altura: int = 1080) -> Path:
+def _rodar(cmd: list, segundos: float):
+    """FFmpeg do teste pelo midia.rodar: vigia de travamento (PARADO_S sem avançar) e, no modo PC leve, metade dos
+    núcleos (leve.args_ffmpeg). O teto cresce com a duração (PC fraco exportando 60 s em 1080x1920)."""
+    from . import midia
+    return midia.rodar(cmd, timeout=300.0 + 20.0 * segundos, parado=PARADO_S, duracao=segundos)
+
+
+def gerar_clipe(saida: Path, segundos: float = SEGUNDOS_TESTE, largura: int = 1920, altura: int = 1080) -> Path:
     """Vídeo sintético (lavfi): cena em movimento com 3 "placas" (retângulos claros com letras) andando. Nunca mídia
     real, nunca vai para o git."""
     # 1.6.2.1: as placas andam por overlay (x com t). O drawbox com "t" na posição foi recusado pelo FFmpeg novo
     # ("Position, size or thickness out of range" ao configurar), que é o que o instalador baixa no Windows.
-    partes = [f"testsrc2=s={largura}x{altura}:r=30:d={segundos}[b0]"]
+    # 1.6.3: a cena entra por -f lavfi -i (e não só no -filter_complex) para o modo PC leve limitar os núcleos.
+    partes = []
     for i, (x, y) in enumerate(((200, 700), (900, 820), (1400, 600))):
         dx = 60 + 30 * i
+        x, y = int(x * largura / 1920), int(y * altura / 1080)
         partes.append(f"color=c=0xF0F0F0:s=210x64:r=30:d={segundos},drawbox=x=0:y=0:w=210:h=64:color=0x202020@1:t=3[p{i}]")
         partes.append(f"[b{i}][p{i}]overlay=x='{x}+t*{dx}':y={y}:shortest=1[b{i + 1}]")
+    partes[1] = partes[1].replace("[b0]", "[0:v]", 1)
     partes.append("[b3]format=yuv420p[v]")
-    cmd = [_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-filter_complex", ";".join(partes), "-map", "[v]",
-           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", str(saida)]
-    subprocess.run(cmd, check=True, capture_output=True, timeout=180, creationflags=SEM_JANELA)
+    cmd = [_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-f", "lavfi", "-i",
+           f"testsrc2=s={largura}x{altura}:r=30:d={segundos}", "-filter_complex", ";".join(partes), "-map", "[v]",
+           "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", str(saida)]
+    _rodar(cmd, segundos)
     return saida
 
 
@@ -382,26 +403,57 @@ def _testar_detector(quadros: list, com_gpu: bool) -> dict:
     return out
 
 
-def _ssim(a: Path, ref: Path) -> float | None:
-    r = subprocess.run([_ffmpeg(), "-hide_banner", "-i", str(a), "-i", str(ref), "-lavfi", "ssim", "-f", "null", "-"],
-                       capture_output=True, text=True, timeout=180, creationflags=SEM_JANELA)
-    m = re.search(r"All:([\d.]+)", r.stderr or "")
+OW, OH, FPS_RENDER = 1080, 1920, 30      # o corte vertical que o app mais exporta
+
+
+def filtro_render(largura: int, altura: int) -> str:
+    """O grafo do render dos cortes para um vídeo deitado (renderizar._filtro_layout, modo "cinema": imagem ampliada
+    com lanczos sobre o fundo desfocado), de [0:v] até [v] (1080x1920, yuv420p). Mesmo código do render real."""
+    from . import midia, renderizar
+    inf = midia.InfoVideo("teste", 0.0, largura, altura, float(FPS_RENDER), False, "", 8)
+    return (f"[0:v]fps={FPS_RENDER},setpts=PTS-STARTPTS[s0];"
+            + renderizar._filtro_layout(0, "cinema", inf, OW, OH, "", "", 0, 0)
+            + ";[lay0]setsar=1,format=yuv420p[v]")
+
+
+def _ssim(a: Path, clipe: Path, largura: int, altura: int, segundos: float) -> float | None:
+    """SSIM do vídeo exportado contra o mesmo filtro aplicado ao clipe sem compressão (nos primeiros segundos)."""
+    ref = filtro_render(largura, altura).replace("[0:v]", "[1:v]").replace("[v]", "[ref]")
+    t = f"{min(segundos, SEGUNDOS_SSIM):.3f}"
+    try:
+        r = _rodar([_ffmpeg(), "-hide_banner", "-t", t, "-i", str(a), "-t", t, "-i", str(clipe), "-filter_complex",
+                    f"{ref};[0:v]setsar=1,format=yuv420p[sai];[sai][ref]ssim", "-f", "null", "-"], float(t))
+    except Exception as e:  # noqa: BLE001
+        print(f"[placa de vídeo] SSIM falhou: {str(e)[-300:]}", flush=True)
+        return None
+    m = re.search(r"All:([\d.]+)", (r.stderr or b"").decode("utf-8", "replace"))
     return float(m.group(1)) if m else None
 
 
-def _exportar(clipe: Path, saida: Path, args: list) -> float:
+def comando_exportar(clipe: Path, saida: Path, args_enc: list, largura: int, altura: int) -> list:
+    """O comando do render real (renderizar.renderizar_corte) sem áudio: decodificação (-hwaccel auto), grafo,
+    encoder e as mesmas marcações de saída."""
+    from . import midia
+    return ([_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y"] + list(midia.HWACCEL) + ["-i", str(clipe),
+            "-filter_complex", filtro_render(largura, altura), "-map", "[v]", "-an"] + list(args_enc)
+            + ["-pix_fmt", "yuv420p", *midia.TAGS_BT709, "-r", str(FPS_RENDER), "-movflags", "+faststart",
+               str(saida)])
+
+
+def _exportar(clipe: Path, saida: Path, args: list, largura: int = 1920, altura: int = 1080,
+              segundos: float = SEGUNDOS_TESTE) -> float:
     t0 = time.perf_counter()
-    subprocess.run([_ffmpeg(), "-hide_banner", "-v", "error", "-y", "-i", str(clipe), "-an", "-pix_fmt", "yuv420p"]
-                   + args + [str(saida)], check=True, capture_output=True, timeout=300, creationflags=SEM_JANELA)
+    _rodar(comando_exportar(clipe, saida, args, largura, altura), segundos)
     return time.perf_counter() - t0
 
 
-def _testar_exportacao(clipe: Path, segundos: float, tmp: Path) -> dict:
-    from . import midia
-    out: dict = {}
+def _testar_exportacao(clipe: Path, segundos: float, tmp: Path, largura: int = 1920, altura: int = 1080) -> dict:
+    from . import leve, midia
+    out: dict = {"segundos": segundos, "filtro": "render_cinema_1080x1920", "ffmpeg": midia.versao_ffmpeg(),
+                 "pc_leve": leve.limitar_nucleos()}
     a_cpu = tmp / "cpu.mp4"
-    t_cpu = _exportar(clipe, a_cpu, midia.args_encoder("libx264"))
-    quadros = segundos * 30
+    t_cpu = _exportar(clipe, a_cpu, midia.args_encoder("libx264"), largura, altura, segundos)
+    quadros = segundos * FPS_RENDER
     out["cpu_s"] = round(t_cpu, 2)
     out["cpu_fps"] = round(quadros / max(t_cpu, 1e-3), 1)
     gpu_enc = next((e for e in ("h264_amf", "h264_nvenc", "h264_qsv")
@@ -411,18 +463,31 @@ def _testar_exportacao(clipe: Path, segundos: float, tmp: Path) -> dict:
         return out
     a_gpu = tmp / "gpu.mp4"
     try:
-        t_gpu = _exportar(clipe, a_gpu, midia.args_encoder(gpu_enc))
+        t_gpu = _exportar(clipe, a_gpu, midia.args_encoder(gpu_enc), largura, altura, segundos)
     except Exception as e:  # noqa: BLE001
         out.update(gpu="erro", encoder=gpu_enc, gpu_erro=str(e)[-300:])
         return out
-    s_cpu, s_gpu = _ssim(a_cpu, clipe), _ssim(a_gpu, clipe)
+    s_cpu = _ssim(a_cpu, clipe, largura, altura, segundos)
+    s_gpu = _ssim(a_gpu, clipe, largura, altura, segundos)
     out.update(gpu="ok", encoder=gpu_enc, gpu_s=round(t_gpu, 2), gpu_fps=round(quadros / max(t_gpu, 1e-3), 1),
                ssim_cpu=s_cpu, ssim_gpu=s_gpu, igual=bool(s_gpu is not None and s_gpu >= SSIM_MIN))
     return out
 
 
-def testar_aqui(saida: Path, segundos: float = 8.0, largura: int = 1920, altura: int = 1080) -> dict:
-    """O teste em si (chamado no processo à parte). Grava o resultado em `saida` (JSON)."""
+def testar_aqui(saida: Path, segundos: float = SEGUNDOS_TESTE, largura: int = 1920, altura: int = 1080) -> dict:
+    """O teste em si (chamado no processo à parte). Grava o resultado em `saida` (JSON).
+    Modo PC leve: prioridade baixa, metade dos núcleos e espera a vez (uma tarefa pesada por vez, leve.vez)."""
+    from . import leve
+    leve.baixar_prioridade()
+
+    def esperando():
+        print(MARCA_ESPERA, flush=True)
+    with leve.vez(esperando=esperando):
+        print(MARCA_COMECOU, flush=True)
+        return _testar_aqui(saida, segundos, largura, altura)
+
+
+def _testar_aqui(saida: Path, segundos: float, largura: int, altura: int) -> dict:
     com_gpu = False
     if os.name == "nt" or os.environ.get("CORTES_TESTE_DML"):
         if instalado() and "onnxruntime" not in sys.modules:
@@ -448,7 +513,7 @@ def testar_aqui(saida: Path, segundos: float = 8.0, largura: int = 1920, altura:
         except Exception as e:  # noqa: BLE001
             r["detector"] = {"erro": f"{type(e).__name__}: {str(e)[:300]}"}
         try:
-            r["exportacao"] = _testar_exportacao(clipe, segundos, tmp)
+            r["exportacao"] = _testar_exportacao(clipe, segundos, tmp, largura, altura)
         except Exception as e:  # noqa: BLE001
             r["exportacao"] = {"erro": f"{type(e).__name__}: {str(e)[:300]}"}
     finally:
@@ -459,10 +524,17 @@ def testar_aqui(saida: Path, segundos: float = 8.0, largura: int = 1920, altura:
 
 
 def _versao_app() -> str:
-    try:
-        return json.loads((config.BASE / "versao.json").read_text(encoding="utf-8")).get("versao", "?")
-    except (OSError, ValueError):
-        return "?"
+    """Versão INSTALADA (versao_instalada.json, gravado pelo instalador/atualizador, ao lado da pasta do app); sem
+    ele, o versao.json que veio com o código. (Bug 7 da 1.6.2.2: o relatório usava só o versao.json do código.)"""
+    for arq in (config.BASE.parent / "versao_instalada.json", config.BASE / "versao.json"):
+        try:
+            d = json.loads(arq.read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        v = str(d.get("versao") or "").strip() if isinstance(d, dict) else ""
+        if v:
+            return v
+    return "?"
 
 
 # ---------------------------------------------------------------- o resultado em português simples
@@ -506,9 +578,13 @@ def resumo(r: dict) -> dict:
                      " O app continua no processador.")
     else:
         frase_det = "Não deu para medir o desfoque das placas de carro agora."
-    if exp.get("gpu") == "ok":
+    if exp.get("gpu") == "ok" and _processador_ganhou(exp):
+        frase_exp = ("Exportar os vídeos pela placa de vídeo: mais lenta que o processador. "
+                     "No automático, o app exporta pelo processador.")
+    elif exp.get("gpu") == "ok":
         x = _vezes(exp.get("cpu_s") or 0, exp.get("gpu_s") or 1)
-        frase_exp = (f"Exportar os vídeos pela placa de vídeo: {str(x).replace('.', ',')}x mais rápido"
+        frase_exp = ((f"Exportar os vídeos pela placa de vídeo: {str(x).replace('.', ',')}x mais rápido" if x >= 1.1
+                      else "Exportar os vídeos pela placa de vídeo: quase o mesmo tempo do processador")
                      + (", qualidade parecida." if exp.get("igual") else ", mas com qualidade um pouco menor."))
     elif exp.get("gpu") == "erro":
         frase_exp = (f"A placa de vídeo não conseguiu exportar os vídeos; atualize o driver pelo site {site}. "
@@ -525,8 +601,36 @@ def resumo(r: dict) -> dict:
             "driver": (f"O driver da placa de vídeo é antigo: atualize pelo site {site}." if velho else "")}
 
 
+def _processador_ganhou(exp: dict) -> bool:
+    """A placa exportou mais devagar que o processador (mesmo clipe, mesmo filtro)."""
+    try:
+        return float(exp["gpu_s"]) > float(exp["cpu_s"]) > 0
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def encoder_pelo_teste(teste: dict | None = None) -> str | None:
+    """Para o encoder "auto" (midia.escolher_encoder): "libx264" se o último teste mostrou o processador mais rápido
+    que a placa, ou a placa falhando ao exportar; None se não há teste que valha (sem teste, teste antigo de 8 s ou
+    feito com outra versão do FFmpeg, placa indisponível ou mais rápida): aí segue a escolha de sempre."""
+    t = teste if teste is not None else ultimo_teste()
+    exp = (t or {}).get("exportacao") or {}
+    if not isinstance(exp, dict) or float(exp.get("segundos") or 0) < 30:
+        return None                     # teste antigo (8 s, sem o filtro do render): não decide nada
+    try:
+        from . import midia
+        v = int(exp.get("ffmpeg") or 0)
+        if v and midia.versao_ffmpeg() and v != midia.versao_ffmpeg():
+            return None                 # o FFmpeg mudou desde o teste (atualização): vale testar de novo
+    except Exception:  # noqa: BLE001
+        pass
+    if exp.get("gpu") == "erro" or (exp.get("gpu") == "ok" and _processador_ganhou(exp)):
+        return "libx264"
+    return None
+
+
 # ---------------------------------------------------------------- disparar o teste (servidor)
-_teste = {"rodando": False, "inicio": 0.0, "erro": None, "proc": None}
+_teste = {"rodando": False, "inicio": 0.0, "erro": None, "proc": None, "esperando": False}
 
 
 def ultimo_teste() -> dict | None:
@@ -540,32 +644,66 @@ def ultimo_teste() -> dict | None:
 def testar_em_segundo_plano() -> None:
     if _teste["rodando"]:
         raise ValueError("O teste já está rodando.")
-    _teste.update(rodando=True, inicio=time.time(), erro=None)
+    _teste.update(rodando=True, inicio=time.time(), erro=None, esperando=False)
 
     def rodar():
         try:
-            env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+            from . import leve
+            # leva a escolha do modo PC leve (CORTES_PC_LEVE) e, no Windows, já nasce com prioridade baixa
+            env = leve.env_filho(dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8"))
             p = subprocess.Popen([sys.executable, "-m", "cortes_app.placa_video", "testar", str(_arq_teste())],
                                  cwd=str(config.BASE), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                 creationflags=SEM_JANELA, env=env)
+                                 creationflags=SEM_JANELA | leve.flags_criacao(), env=env)
             _teste["proc"] = p
-            saida, _ = p.communicate(timeout=300)
-            if p.returncode != 0:
-                txt = (saida or b"").decode("utf-8", "replace")[-1500:]
-                print(f"[placa de vídeo] o teste falhou: {txt}", flush=True)
+            if not _acompanhar(p):
+                _teste["erro"] = "O teste demorou demais e foi parado."
+            elif p.returncode != 0:
+                print(f"[placa de vídeo] o teste falhou: {''.join(_teste.get('saida') or [])[-1500:]}", flush=True)
                 _teste["erro"] = "O teste não terminou. Tente de novo; se repetir, mande o “Copiar diagnóstico” para quem cuida do app."
-        except subprocess.TimeoutExpired:
-            try:
-                _teste["proc"].kill()
-            except Exception:  # noqa: BLE001
-                pass
-            _teste["erro"] = "O teste demorou demais e foi parado."
         except Exception as e:  # noqa: BLE001
             _teste["erro"] = f"O teste não começou ({type(e).__name__})."
         finally:
-            _teste["rodando"] = False
-            _teste["proc"] = None
+            _teste.update(rodando=False, proc=None, esperando=False)
     threading.Thread(target=rodar, daemon=True, name="teste-placa-video").start()
+
+
+def _acompanhar(p, teto: float = TETO_TESTE, passo: float = 1.0) -> bool:
+    """Lê a saída do processo do teste (as marcas de espera do modo PC leve) e espera ele terminar. O teto só conta
+    depois que o teste começou de verdade: esperar a vez no modo PC leve (um render longo) não é travamento.
+    False se passou do teto (o processo é encerrado)."""
+    linhas: list = []
+    _teste["saida"] = linhas
+    comecou = {"t": time.monotonic()}
+
+    def ler():
+        for b in iter(p.stdout.readline, b""):
+            ln = b.decode("utf-8", "replace")
+            linhas.append(ln)
+            del linhas[:-200]
+            if ln.startswith(MARCA_ESPERA):
+                _teste["esperando"] = True
+            elif ln.startswith(MARCA_COMECOU):
+                _teste["esperando"] = False
+                comecou["t"] = time.monotonic()
+    th = threading.Thread(target=ler, daemon=True, name="teste-placa-saida")
+    th.start()
+    while True:
+        try:
+            p.wait(timeout=passo)
+            break
+        except subprocess.TimeoutExpired:
+            if _teste.get("esperando"):
+                comecou["t"] = time.monotonic()
+            elif time.monotonic() - comecou["t"] > teto:
+                try:
+                    p.kill()
+                    p.wait(10)
+                except Exception:  # noqa: BLE001
+                    pass
+                th.join(5)
+                return False
+    th.join(5)
+    return True
 
 
 def estado(cfg: dict | None = None) -> dict:
@@ -574,6 +712,8 @@ def estado(cfg: dict | None = None) -> dict:
     return {"windows": os.name == "nt", "componente": instalado(), "instalando": _inst["rodando"],
             "erro_instalar": _inst["erro"], "ligado": bool(cfg.get("usar_placa_video")), "em_uso": ligado(cfg),
             "testando": _teste["rodando"], "teste_desde": _teste["inicio"] if _teste["rodando"] else None,
+            # 1.6.3: modo PC leve, o teste esperando outra tarefa pesada terminar (a tela pode dizer "na fila")
+            "teste_esperando": bool(_teste["rodando"] and _teste.get("esperando")),
             "erro_teste": _teste["erro"], "ultimo_teste": t, "resumo": (t or {}).get("resumo"),
             "falhas_recentes": len(_falhas)}
 
