@@ -29,7 +29,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 URL = "https://drive.usercontent.google.com/download"
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
-EXT_AUDIO = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wma"}
+EXT_AUDIO = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wma",
+             ".3ga", ".amr", ".awb"}     # 1.6.3: gravadores do Android (.3gp, vídeo ou só voz, está em EXT_VIDEO)
 LIMITE_VIDEO = 30 * 1024 ** 3
 LIMITE_AUDIO = 2 * 1024 ** 3
 FOLGA_DISCO = 2 * 1024 ** 3
@@ -101,6 +102,8 @@ def tipo_pelos_bytes(cab: bytes) -> str | None:
     if cab[:3] == b"ID3" or (cab[0] == 0xFF and (cab[1] & 0xE0) == 0xE0):   # MP3 / AAC (ADTS)
         return "audio"
     if cab[:4] in (b"OggS", b"fLaC"):
+        return "audio"
+    if cab[:6] == b"#!AMR\n" or cab[:9] == b"#!AMR-WB\n":                # 1.6.3: gravador de voz do Android
         return "audio"
     if cab[:16] == bytes.fromhex("3026b2758e66cf11a6d900aa0062ce6c"):     # WMA/WMV (ASF)
         return "midia"

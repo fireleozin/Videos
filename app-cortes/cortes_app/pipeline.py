@@ -22,7 +22,8 @@ from pathlib import Path
 from . import config, gopro, midia, pausas, referencias, selecionar, transcrever
 
 EXT_VIDEO = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".avi", ".3gp"}
-EXT_AUDIO_DRIVE = {".m4a", ".mp3", ".wav", ".opus", ".ogg", ".aac", ".flac"}   # áudio baixado do Drive (narração)
+EXT_AUDIO_DRIVE = {".m4a", ".mp3", ".wav", ".opus", ".ogg", ".aac", ".flac",   # áudio baixado do Drive (narração)
+                   ".3ga", ".amr", ".awb"}           # 1.6.3: gravadores do Android (o .3gp já está em EXT_VIDEO)
 # 2 (1.4.0): cortes com ocultar, abrir_com/abrir_com_ligado, selos/selos_ligado, podas/trechos_antes_da_poda,
 # sugerido_por, sugestao_original e o plano com "sugestoes". Plano sem "versao" (= 1) abre igual, sem esses campos.
 PLANO_VERSAO = 2
@@ -74,7 +75,7 @@ def gravar_lote(lote: str, dados: dict) -> None:
     """Grava o lote.json preservando o que a usuária mudou pela interface enquanto o processo rodava."""
     with config.trava(pasta(lote) / "lote.json"):
         no_disco = ler(lote, "lote.json", {}) or {}
-        for k in ("nome", "postar_em"):
+        for k in ("nome", "postar_em", "modo_seguro"):    # 1.6.3: modo_seguro é do render (_marcar_modo_seguro)
             if k in no_disco:
                 dados[k] = no_disco[k]
         gravar(lote, "lote.json", dados)
@@ -161,8 +162,11 @@ def status_real(lote: str) -> dict:
     if st.get("etapa") in ETAPAS_ATIVAS:
         folga = 60 if st.get("etapa") == "na_fila" else 20
         if not processo_vivo(st.get("pid"), st.get("pid_criado")) and time.time() - float(st.get("atualizado", 0)) > folga:
-            st = dict(st, etapa="erro", erro="O processamento parou no meio (o PC desligou ou o programa foi fechado). "
-                                            "Clique em tentar de novo.")
+            if st.get("etapa") == "renderizando":
+                st = _render_interrompido(lote, st)
+            else:
+                st = dict(st, etapa="erro", erro="O processamento parou no meio (o PC desligou ou o programa foi "
+                                                 "fechado). Clique em tentar de novo.")
     # tempo que falta (estimado pelo ritmo até agora)
     st["eta_s"] = None
     p, ini = float(st.get("progresso") or 0), st.get("inicio")
@@ -172,6 +176,43 @@ def status_real(lote: str) -> dict:
         from . import previsao
         st["eta_s"] = previsao.eta(lote, st, st["eta_s"])
     return st
+
+
+def _render_interrompido(lote: str, st: dict) -> dict:
+    """1.6.3: a geração dos vídeos parou no meio (PC desligou, app fechado, falta de energia). Grava de vez (para a
+    barra não ficar parada para sempre): o lote vira erro com "X de Y prontos" e cada item marcado que ficou sem
+    vídeo ganha erro_render, para a tela oferecer "Tentar de novo" só nos que faltaram (os prontos ficam)."""
+    msg = "O processamento parou no meio (o PC desligou ou o app fechou no meio da geração)."
+    try:
+        with config.trava(pasta(lote) / "plano.json"):
+            plano = ler(lote, "plano.json") or {}
+            edicao = plano.get("modo") == "edicao"
+            itens = [plano.get("edicao") or {}] if edicao else [c for c in plano.get("cortes") or [] if c.get("aprovado")]
+            itens = [c for c in itens if c]
+            prontos = [c for c in itens if c.get("arquivo") and Path(c["arquivo"]).exists()]
+            mudou = False
+            for c in itens:
+                if c in prontos or c.get("erro_render"):
+                    continue
+                c["erro_render"] = ("O PC desligou ou o app fechou no meio da geração deste vídeo. "
+                                    "Tente de novo só este.")
+                mudou = True
+            if mudou:
+                gravar(lote, "plano.json", plano)
+        if itens:
+            msg = (f"O processamento parou no meio (o PC desligou ou o app fechou no meio: {len(prontos)} de "
+                   f"{len(itens)} {'vídeo pronto' if len(itens) == 1 else 'vídeos prontos'}). "
+                   + ("Os prontos ficaram salvos; gere de novo só o que faltou." if prontos else
+                      "Gere de novo para continuar."))
+        log(lote, f"Geração interrompida (processo {st.get('pid')} não existe mais): {len(prontos) if itens else 0} "
+                  f"de {len(itens)} prontos")
+        status(lote, "erro", float(st.get("progresso") or 0), st.get("mensagem") or "", erro=msg)
+        novo = ler(lote, "status.json", {}) or {}
+        if novo.get("etapa") == "erro":
+            return novo
+    except Exception:  # noqa: BLE001  (é só a conferência ao abrir: no pior caso, mostra o erro sem gravar)
+        pass
+    return dict(st, etapa="erro", erro=msg)
 
 
 def log(lote: str, msg: str) -> None:
@@ -1088,7 +1129,7 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
         return saida
     except Exception as e:   # prévia é só conveniência; tenta a versão simples
         log(lote, f"Prévia {item['id']} falhou ({e}); usando prévia simples")
-        item["_previa_falha"] = {"motivo": (str(e).strip().splitlines() or [type(e).__name__])[0][:300],
+        item["_previa_falha"] = {"motivo": texto_falha(e)[:300],
                                  "travou": _foi_trava(e)}
         try:
             gerar_previa(alvo["trechos"], videos, saida)
@@ -1098,6 +1139,43 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
             return None
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
+
+
+def nome_item(c: dict, edicao: bool = False) -> str:
+    """1.6.3: como a tela chama um item, sem id interno (C1, E1): "o vídeo" na Edição completa, "o corte das 18:00"
+    nos Cortes (pelo horário de publicação) ou, sem horário, pelo título."""
+    if edicao:
+        return "o vídeo"
+    h = str(c.get("horario") or "").strip()
+    if h:
+        return f"o corte das {h}"
+    titulo = str(c.get("titulo_gancho") or c.get("titulo") or "").strip()
+    return f"o corte “{titulo[:40]}”" if titulo else "o corte sem horário"
+
+
+def nomes_itens(itens: list, edicao: bool = False) -> str:
+    """"o corte das 12:00", "os cortes das 12:00 e 18:00" ou "o vídeo"."""
+    nomes = [nome_item(c, edicao) for c in itens]
+    if not nomes:
+        return ""
+    if len(nomes) == 1:
+        return nomes[0]
+    horarios = [str(c.get("horario") or "").strip() for c in itens]
+    if all(horarios) and not edicao:
+        return f"os cortes das {', '.join(horarios[:-1])} e {horarios[-1]}"
+    return f"{', '.join(nomes[:-1])} e {nomes[-1]}"
+
+
+def texto_falha(e: BaseException) -> str:
+    """1.6.3: primeira linha da falha em linguagem de leigo. A trava/lentidão do ffmpeg vinda direto do vigia
+    ("Tempo esgotado: ffmpeg estava lento demais (0.031x …)") vira a frase simples; os números ficam no log."""
+    from . import midia
+    texto = (str(e).strip().splitlines() or [type(e).__name__])[0]
+    if isinstance(e, midia.Lento) or (isinstance(e, midia.Travou) and "lento demais" in texto):
+        return "A montagem do vídeo travou: andava devagar demais e ia levar horas, então foi interrompida."
+    if isinstance(e, midia.Travou) or texto.lower().startswith("tempo esgotado"):
+        return "A montagem do vídeo travou (parou de avançar) e foi interrompida."
+    return texto
 
 
 def _foi_trava(e: BaseException) -> bool:
@@ -1378,7 +1456,7 @@ def _apagar_pronto(prontos: Path, arq: Path, manter=()) -> None:
 
 
 def renderizar(lote: str, ids: list | None = None) -> None:
-    from . import critico
+    from . import critico, placa_video
     from . import renderizar as rend
     dados = ler(lote, "lote.json")
     cfg = cfg_do_lote(dados)
@@ -1400,11 +1478,16 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         registrar_decisoes(lote, plano, "gerar", dados)
     # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada
     so_curta = bool(ids) and "+curta" in ids
-    # 1.6.3 (A2): "+seguro" = modo seguro (tudo no processador, blocos menores, sem meme/emoji/música/efeitos)
+    # 1.6.3 (A2): "+seguro" = modo seguro (tudo no processador, blocos menores, sem meme, emoji e efeitos de
+    # imagem; a música, o bipe, a legenda e o desfoque de placas continuam)
     seguro = bool(ids) and "+seguro" in ids
     ids = [x for x in (ids or []) if x not in ("+curta", "+seguro")] or None
     if seguro:
         cfg["render_seguro"] = True
+        os.environ[placa_video.ENV_SEGURO] = "1"   # o detector de placas (DirectML) também fica no processador
+    else:
+        os.environ.pop(placa_video.ENV_SEGURO, None)
+    _marcar_modo_seguro(lote, seguro)        # a tela mostra "gerado no modo seguro" (lote.modo_seguro)
     todos = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
     itens = [c for c in todos if not ids or c["id"] in ids]
     if not itens:
@@ -1412,12 +1495,15 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     usar_tela = cfg.get("usar_tela_final", True) and not edicao
     # 1.6.3 (A2): a prévia já travou = avisa antes de começar; a placa nem é tentada (vai direto ao processador)
     # e a primeira trava da montagem já para o vídeo (em minutos, não em horas)
-    travadas = [c["id"] for c in itens if c.get("previa_travou")]
-    rend.zerar_travas(placa_travou=bool(travadas))
+    # 1.6.3: a prévia travada vale só para o item dela (ele vai direto ao processador); a placa continua valendo
+    # para os outros vídeos do lote (rend._travas_do_item lê o _previa_travou de cada um)
+    travadas = [c for c in itens if c.get("previa_travou")]
+    rend.zerar_travas()
     if seguro:
-        log(lote, "Modo seguro: tudo no processador, blocos menores e sem meme, emoji, música e efeitos")
+        log(lote, "Modo seguro: tudo no processador, blocos menores e sem meme, emoji e efeitos de imagem "
+                  "(música, bipe, legenda e desfoque de placas continuam)")
     elif travadas:
-        txt = (f"A prévia {'do' if len(travadas) == 1 else 'dos'} {', '.join(travadas)} travou. Se a montagem "
+        txt = (f"A prévia {'deste vídeo' if edicao else 'd' + nomes_itens(travadas)} travou. Se a montagem "
                f"travar também, ela para em poucos minutos; aí use “Gerar no modo seguro”.")
         log(lote, txt)
         evento("render", "A prévia travou", txt, lote, "erro")
@@ -1630,18 +1716,45 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     except Exception:  # noqa: BLE001
         pass
     ok = len(itens) - len(falhas)
-    aviso_curta = "; ".join(f"A versão curta não saiu: {m}" for _cid, m in sem_curta)
+    aviso_curta = " ".join(f"A versão curta não saiu: {_frase(m)}" for _cid, m in sem_curta)
     if not falhas:
-        status(lote, "pronto", 1.0, (aviso_curta + ". O vídeo longo continua pronto.")[:900] if aviso_curta
+        status(lote, "pronto", 1.0, (aviso_curta + " O vídeo longo continua pronto.")[:900] if aviso_curta
                else f"{ok} vídeo(s) pronto(s) em {prontos}")
         return
-    detalhe = "; ".join(f"{cid}: {m}" for cid, m in falhas)
+    # 1.6.3: sem id interno (C1, E1) na tela: o corte pelo horário ("o corte das 18:00") ou "o vídeo"
+    por_id = {c["id"]: c for c in itens}
+    detalhe = " ".join(f"Faltou {nome_item(por_id.get(cid, {'id': cid}), edicao)}: {_frase(m, minuscula=True)}"
+                       for cid, m in falhas)
     if ok == 0:          # o main() marca o lote com erro e mostra esta mensagem
-        raise RuntimeError(f"Nenhum vídeo foi gerado. {detalhe}"[:900])
-    # 1.6.3 (A2): os que saíram ficam em Prontos; a mensagem diz quais ficaram prontos e quais faltaram
-    prontos_txt = f"{ok} de {len(itens)} vídeos prontos ({', '.join(feitos)})" if feitos else \
-        f"{ok} de {len(itens)} vídeos prontos"
-    status(lote, "pronto", 1.0, (f"{prontos_txt}. Faltaram: {detalhe}" + (f". {aviso_curta}" if aviso_curta else ""))[:900])
+        raise RuntimeError((f"O vídeo não foi gerado: {_frase(falhas[0][1])}" if edicao and len(falhas) == 1
+                            else f"Nenhum vídeo foi gerado. {detalhe}")[:900])
+    # 1.6.3 (A2): os que saíram ficam em Prontos; a mensagem diz quantos ficaram prontos e quais faltaram
+    prontos_txt = f"{ok} de {len(itens)} vídeos prontos"
+    status(lote, "pronto", 1.0, (f"{prontos_txt}. {detalhe}" + (f" {aviso_curta}" if aviso_curta else ""))[:900])
+
+
+def _frase(motivo: str, minuscula: bool = False) -> str:
+    """Motivo da falha para a mensagem do lote: sem a parte técnica entre parênteses e com ponto final."""
+    import re as _re
+    t = str(motivo or "").strip()
+    m = _re.match(r"^(.+?)\s*\((.+)\)\s*$", t, _re.S)
+    if m and len(m.group(1)) > 6:
+        t = m.group(1).strip()
+    t = (t[:1].lower() if minuscula else t[:1].upper()) + t[1:]
+    return t if t.endswith((".", "!", "?", "…")) else t + "."
+
+
+def _marcar_modo_seguro(lote: str, seguro: bool) -> None:
+    """1.6.3: grava no lote.json se a geração atual (ou a última) foi no modo seguro. A API devolve como
+    `modo_seguro` (boolean) no resumo e no detalhe do lote. Nunca derruba o render."""
+    try:
+        with config.trava(pasta(lote) / "lote.json"):
+            dados = ler(lote, "lote.json", {}) or {}
+            if bool(dados.get("modo_seguro")) != bool(seguro):
+                dados["modo_seguro"] = bool(seguro)
+                gravar(lote, "lote.json", dados)
+    except OSError:
+        pass
 
 
 def _com_capitulos(c: dict, descricao: str, trs: dict, cfg: dict, dur: float) -> str:
@@ -1671,8 +1784,8 @@ def _motivo_falha(c: dict, videos: dict, e: Exception) -> str:
         if min(fim, dur or fim) - ini < 0.3:
             curto = f"{max(min(fim, dur or fim) - ini, 0):.2f}".replace(".", ",")
             return f"trecho {n} do {vid} fica fora do vídeo ou tem só {curto} s"
-    texto = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-    if "trav" in texto.lower() or "tempo esgotado" in texto.lower():
+    texto = texto_falha(e)
+    if "trav" in texto.lower():
         return texto
     return f"erro na montagem do vídeo ({texto[:160]})"
 

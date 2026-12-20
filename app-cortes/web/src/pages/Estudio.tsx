@@ -991,7 +991,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     <CartaoOpcao ativo={formatoEdicao === 'vertical'} onClick={() => setFormatoEdicao('vertical')}>
                       <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-primario-claro" />
                       <span className="pr-6"><span className="block font-medium">Em pé 9:16</span>
-                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. {todosEmPe ? 'Os vídeos já estão em pé.' : 'Escolha o enquadramento abaixo.'}</span></span>
+                        <span className="mt-0.5 block text-[13px] leading-5 text-texto2">Vídeo longo para ver no celular. {todosEmPe ? (marcados.length === 1 ? 'O vídeo já está em pé.' : 'Os vídeos já estão em pé.') : 'Escolha o enquadramento abaixo.'}</span></span>
                     </CartaoOpcao>
                   </div>
                 </Bloco>

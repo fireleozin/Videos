@@ -23,8 +23,7 @@ import { LegendaEdicao } from './editor/LegendaEdicao'
 import type { EstadoCurta } from '../../api/curta'
 import { CapitulosYoutube } from './CapitulosYoutube'
 import { SeloHdr, usaHdr } from '../../components/SeloHdr'
-import { avisoPrevia } from './modoSeguro'
-import { AvisoGerar } from './modoSeguroUi'
+import { AvisoGerar, AvisoPesado, ultimaGeracaoTravou } from './modoSeguroUi'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -173,10 +172,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
             ) : (
               <Video ref={player} key={videoId} src={original?.url || null} poster={original?.miniatura_url} controls className="aspect-video w-full" textoSem="O vídeo original aparece aqui" />
             )}
-            {/* 1.6.3: a prévia travou (ou deu erro) neste PC: a montagem pode travar também */}
-            {avisoPrevia(e, true) && e.previa_estado !== 'gerando' && (
-              <p className="flex items-start gap-2 border-t border-atencao/25 bg-atencao/[0.06] px-4 py-2 text-[13px] leading-5 text-texto" title={avisoPrevia(e, true)!.titulo}>
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />{avisoPrevia(e, true)!.texto}
+            {/* 1.6.3: a prévia travou (ou deu erro) neste PC. O aviso completo, com o botão do modo seguro, fica no
+                rodapé (ao lado do Gerar): aqui só uma linha curta para não repetir na mesma tela */}
+            {(e.previa_travou || e.previa_falha) && e.previa_estado !== 'gerando' && (
+              <p className="flex items-center gap-2 border-t border-atencao/25 bg-atencao/[0.06] px-4 py-1.5 text-[13px] leading-5 text-texto2" title={e.previa_falha}>
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />
+                {e.previa_travou ? 'A prévia travou neste PC (veja o aviso ao lado do Gerar).' : 'A prévia completa deu erro; esta é uma prévia simples.'}
               </p>
             )}
           </Cartao>
@@ -325,7 +326,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       )}
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
-        <AvisoGerar itens={[e]} edicao gerando={gerando} desligado={!!lote.originais_apagados}
+        <AvisoPesado lote={lote} />
+        <AvisoGerar itens={[e]} edicao travouAntes={ultimaGeracaoTravou(lote)} gerando={gerando} desligado={!!lote.originais_apagados}
           aoSeguro={aoGerarSeguro ? async () => { if (await edit.salvar()) aoGerarSeguro() } : undefined} />
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[14px]">

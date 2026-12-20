@@ -348,3 +348,28 @@ def test_musica_de_fundo_na_narracao_em_loop_e_abaixando(lote_narracao, tmp_path
     rel = item["relatorio_render"]
     assert rel["lufs"] is not None and -15.0 <= rel["lufs"] <= -13.0, rel["lufs"]
     assert rel["pico_dbtp"] is None or rel["pico_dbtp"] <= -1.0, rel["pico_dbtp"]
+
+
+def test_modo_seguro_na_narracao_processador_com_musica_e_bipe(lote_narracao, tmp_path, monkeypatch):
+    """1.6.3: "Gerar no modo seguro" na narração por cima: tudo no processador (libx264, nunca a placa), teto maior;
+    a música e o bipe do palavrão continuam (o modo seguro só tira camadas de imagem, e a narração não tem)."""
+    from cortes_app import midia
+    narr = NARR[:-4] + pal(13.5, 16.0, "chegamos caralho estacionamento enfim")
+    lote, item = lote_narracao("montado", VIDEO_FALA, narr, nome="seguro_narr")
+    mus = tmp_path / "faixa_s.m4a"
+    _ff(["-f", "lavfi", "-i", "sine=f=3000:d=5", "-c:a", "aac", str(mus)])
+    cfg = dict(pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json")), musica_edicao=True, musica_arquivo=str(mus),
+               musica_pasta="", render_seguro=True, encoder="auto")
+    monkeypatch.setattr(midia, "escolher_encoder", lambda *a, **k: "h264_amf")   # o "auto" escolheria a placa
+    tetos = []
+    real = midia.rodar
+    monkeypatch.setattr(midia, "rodar", lambda args, **kw: tetos.append((list(args), kw.get("timeout"),
+                                                                           kw.get("duracao"))) or real(args, **kw))
+    saida, trab = tmp_path / "seguro.mp4", tmp_path / "trab_seguro"
+    narracao.renderizar(lote, item, cfg, trab, saida)
+    rel = item["relatorio_render"]
+    assert rel["encoder"] == "libx264" and rel["seguro"] is True and "modo seguro" in rel["linha"]
+    assert rel.get("musica") == "faixa_s.m4a"
+    assert not any("h264_amf" in a for a, _t, _d in tetos)
+    assert all(t == pytest.approx(300.0 + 60.0 * max(d, 1.0)) for _a, t, d in tetos if t and d)
+    assert "sin(2*PI*1000*t)" in (trab / "narr.txt").read_text(encoding="utf-8"), "o bipe continua"

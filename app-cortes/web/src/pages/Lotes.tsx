@@ -7,7 +7,7 @@ import { Miniatura } from '../components/Midia'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, BotaoIcone, ErroCarregar, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
-import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, relativo, rotuloDia } from '../lib/formato'
+import { andamento, cx, diaDePostar, diaISO, faltam, nomeLote, linhaMensagem, relativo, rotuloDia } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { SeloEtapa } from './lote/LotePagina'
 import { SeloNoite } from '../components/FilaNoite'
@@ -67,10 +67,10 @@ export default function Lotes() {
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />
-                  <div className="mt-1.5 truncate text-[12px] text-texto3">{l.mensagem.split("\n")[0]}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
+                  <div className="mt-1.5 truncate text-[12px] text-texto3">{linhaMensagem(l.mensagem, l.modo)}{faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ""}</div>
                 </div>
               ) : (
-                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${l.mensagem.split('\n')[0]}` : l.etapa === 'agendado' ? (l.noite ? `Vai analisar ${l.noite.comeca}` : l.mensagem) : l.etapa === 'parado' ? 'Ainda não foi analisado' : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
+                <div className="mt-3 truncate text-[13px] text-texto2">{l.etapa === 'erro' ? `Parou em: ${linhaMensagem(l.mensagem, l.modo)}` : l.etapa === 'agendado' ? (l.noite ? `Vai analisar ${l.noite.comeca}` : l.mensagem) : l.etapa === 'parado' ? 'Ainda não foi analisado' : contagem(l, config?.cortes_por_lote ?? 5) || '—'}</div>
               )}
             </div>
           </Link>

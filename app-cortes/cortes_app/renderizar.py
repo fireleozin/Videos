@@ -617,6 +617,12 @@ def _tempo_limite(dur: float) -> float:
     return 120.0 + 20.0 * max(float(dur or 0.0), 0.0)
 
 
+def _tempo_limite_seguro(dur: float) -> float:
+    """1.6.3: teto do modo seguro (tudo no processador, num PC que já travou): o dobro de folga (120 s + 40x a
+    duração). Lá não há detector de lentidão (devagar é o esperado); só o vigia de parado (PARADO_MAX)."""
+    return 120.0 + 40.0 * max(float(dur or 0.0), 0.0)
+
+
 def _motivo_curto(e: Exception) -> str:
     """Motivo curto (para a tela e o log) de uma falha do ffmpeg."""
     if isinstance(e, midia.Lento):
@@ -648,20 +654,24 @@ def _entrada_que_falhou(erro: Exception) -> str | None:
 TRAVAS_MAX = 2
 DICA_SEGURO = "Feche outros programas e tente de novo, ou use “Gerar no modo seguro”."
 DICA_JA_SEGURO = "Já estava no modo seguro: reinicie o PC e tente de novo."
-_TRAVAS = {"placa": 0, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False, "lento": False}
+_TRAVAS = {"placa": 0, "placa_item": False, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False, "lento": False}
 
 
 def zerar_travas(placa_travou: bool = False) -> None:
-    """Começo de um lote (pipeline.renderizar). placa_travou=True: a prévia já travou na placa, então nem tenta."""
-    _TRAVAS.update(placa=1 if placa_travou else 0, por_tipo={}, max=TRAVAS_MAX, seguro=False, lento=False)
+    """Começo de um lote (pipeline.renderizar). placa_travou=True: a placa já travou neste lote, então nem tenta.
+    (1.6.3: a prévia travada NÃO usa isto; ela vale só para o item dela, em _travas_do_item.)"""
+    _TRAVAS.update(placa=1 if placa_travou else 0, placa_item=False, por_tipo={}, max=TRAVAS_MAX, seguro=False,
+                   lento=False)
 
 
 def _travas_do_item(cfg: dict) -> None:
     """Começo de um vídeo: a contagem por tipo é deste vídeo; a da placa vale para o lote todo. Prévia que já
-    travou: a primeira trava da montagem basta para parar (repetir não ajuda)."""
+    travou: este vídeo vai direto ao processador e a primeira trava da montagem basta para parar (repetir não
+    ajuda); os outros vídeos do lote seguem usando a placa."""
     _TRAVAS["por_tipo"] = {}
     _TRAVAS["lento"] = False
     _TRAVAS["max"] = 1 if cfg.get("_previa_travou") else TRAVAS_MAX
+    _TRAVAS["placa_item"] = bool(cfg.get("_previa_travou"))
     _TRAVAS["seguro"] = bool(cfg.get("render_seguro"))
 
 
@@ -700,7 +710,11 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
     está nelas (meme, emoji, música, efeito), não adianta repetir o mesmo comando: _Refazer monta o corte de novo
     sem esses extras.
     Devolve {"queda": motivo ou None, "encoder": o encoder que gerou o arquivo, "sem_loudnorm": bool}."""
-    limite = _tempo_limite(dur) if dur else None
+    seguro = _TRAVAS["seguro"]
+    # 1.6.3: no modo seguro, teto maior e sem detector de lentidão (tudo no processador é devagar mesmo; o
+    # vigia de parado continua)
+    limite = (_tempo_limite_seguro(dur) if seguro else _tempo_limite(dur)) if dur else None
+    vel_min = None if seguro else VELOCIDADE_MIN
     tipo = _tipo_cmd(enc)
     ja = _TRAVAS["por_tipo"].get(tipo, 0)
     if ja >= _TRAVAS["max"]:
@@ -712,7 +726,7 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
     def rodar(cmd, na_placa: bool):
         try:
             midia.rodar(cmd, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur,
-                        velocidade_min=VELOCIDADE_MIN)
+                        velocidade_min=vel_min)
         except midia.Travou as e:
             _TRAVAS["lento"] = isinstance(e, midia.Lento)
             _TRAVAS["por_tipo"][tipo] = _TRAVAS["por_tipo"].get(tipo, 0) + 1
@@ -728,11 +742,12 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
             raise _Refazer(f"Um extra do vídeo não abriu ({Path(caminho).name}: {_motivo_curto(e)}); refazendo o "
                            f"corte sem meme, emoji, música e efeitos.", SEM_EXTRAS_CORTE, SEM_EXTRAS_CFG,
                            "sem efeitos", caminho) from e
-    if tem_placa and (_TRAVAS["placa"] > 0 or _TRAVAS["seguro"]):
-        # a placa já travou antes neste lote (ou modo seguro): direto no processador, sem esperar 120 s de novo
-        motivo = None if _TRAVAS["seguro"] else "travou antes neste lote"
+    if tem_placa and (_TRAVAS["placa"] > 0 or _TRAVAS["placa_item"] or seguro):
+        # a placa já travou antes neste lote, a prévia deste vídeo travou (ou modo seguro): direto no processador,
+        # sem esperar 120 s de novo
+        motivo = None if seguro else "travou antes neste lote" if _TRAVAS["placa"] > 0 else "a prévia travou"
         if motivo:
-            _aviso(f"A placa de vídeo já travou neste lote; montando {tipo} direto no processador (libx264).")
+            _aviso(f"Montando {tipo} direto no processador (libx264): {motivo}.")
     else:
         try:
             rodar(args, tem_placa)
@@ -2013,7 +2028,7 @@ def _linha_relatorio(rel: dict) -> str:
     if rel.get("previa"):
         return f"Prévia feita no processador · {dur}"
     if rel.get("seguro"):
-        return f"Feito no modo seguro (processador, sem efeitos extras) · {dur}"
+        return f"Feito no modo seguro (processador, sem memes, emojis e efeitos de imagem) · {dur}"
     if marca and not rel.get("queda"):
         return f"Feito com a placa de vídeo ({marca}) · {dur}"
     if rel.get("queda"):
@@ -2092,6 +2107,10 @@ def _amostrar(src: str, a: float, b: float, inf):
 SEM_EXTRAS_CORTE = {"memes_auto": False, "sem_emojis": True, "_sem_prontos": True, "sem_logo": True}
 SEM_EXTRAS_CFG = {"sfx_cortes": False, "sfx_edicao": False, "musica_cortes": False, "musica_edicao": False,
                   "usar_tela_final": False}
+# 1.6.3: o modo seguro tira só as camadas de IMAGEM (meme, emoji, efeitos prontos, logo, tela final). Som é leve:
+# música, efeitos sonoros e o bipe do palavrão continuam; desfoque de placas, de passageiros e legenda também.
+SEGURO_CORTE = SEM_EXTRAS_CORTE
+SEGURO_CFG = {"usar_tela_final": False}
 
 
 def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
@@ -2102,10 +2121,11 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     global _CACHE_AMOSTRAS
     c_uso, cfg_uso, avisos, rotulos = corte, cfg, [], []
     if cfg.get("render_seguro") and not previa:
-        # 1.6.3 (A2) modo seguro: tudo no processador, blocos menores e sem os extras (meme, emoji, música, efeitos,
-        # tela final). O desfoque de placas e de passageiros e a legenda continuam.
-        c_uso = dict(corte, **SEM_EXTRAS_CORTE)
-        cfg_uso = dict(cfg, **SEM_EXTRAS_CFG, encoder="libx264")
+        # 1.6.3 (A2) modo seguro: tudo no processador, blocos menores e sem as camadas de imagem (meme, emoji,
+        # efeitos prontos, logo, tela final). Música, efeitos sonoros, bipe, legenda e desfoque de placas e de
+        # passageiros continuam.
+        c_uso = dict(corte, **SEGURO_CORTE)
+        cfg_uso = dict(cfg, **SEGURO_CFG, encoder="libx264")
     _travas_do_item(cfg_uso)
     t0 = time.monotonic()
     _CACHE_AMOSTRAS = {}

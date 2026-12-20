@@ -41,12 +41,14 @@ export interface EstadoPC {
   primeiros_passos: { tem_foto: boolean; pacote_importado: boolean; teste_feito: boolean; pc_lento: boolean }
 }
 
-const PLACA_MOCK: EstadoPlaca = {
-  windows: true, componente: null, instalando: false, erro_instalar: null, ligado: false, em_uso: false, testando: false,
-  teste_desde: null, erro_teste: null, ultimo_teste: null, resumo: null, falhas_recentes: 0,
-}
-// ?pc=fraco (exemplo): PC com poucos núcleos e pouca memória
+// ?pc=fraco (exemplo): PC com poucos núcleos e pouca memória; o teste da placa espera o lote que está rodando
+// (modo PC leve, teste_esperando)
 const PC_FRACO = (() => { try { return new URLSearchParams(window.location.search).get('pc') === 'fraco' } catch { return false } })()
+const PLACA_MOCK: EstadoPlaca = {
+  windows: true, componente: null, instalando: false, erro_instalar: null, ligado: false, em_uso: false, testando: PC_FRACO,
+  teste_esperando: PC_FRACO, teste_desde: PC_FRACO ? Date.now() / 1000 - 40 : null, erro_teste: null, ultimo_teste: null, resumo: null,
+  falhas_recentes: 0,
+}
 const PC_MOCK: EstadoPC = {
   hardware: PC_FRACO ? { nucleos: 4, nucleos_fisicos: 2, ram_gb: 8, processador: 'Processador de exemplo' }
     : { nucleos: 12, nucleos_fisicos: 6, ram_gb: 32, processador: 'Processador de exemplo' }, modesto: PC_FRACO,

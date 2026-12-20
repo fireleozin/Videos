@@ -99,7 +99,7 @@ def audios_baixados():
     out = []
     for x in lista if isinstance(lista, list) else []:
         a = x.get("arquivo") if isinstance(x, dict) else None
-        if x.get("estado") == "pronto" and a and Path(a).suffix.lower() in narracao.EXT_AUDIO and Path(a).exists():
+        if x.get("estado") == "pronto" and a and Path(a).exists() and narracao.e_audio(a):
             out.append({"caminho": a, "nome": Path(a).name, "duracao": x.get("duracao"), "criado": x.get("criado")})
     return sorted(out, key=lambda x: -(x.get("criado") or 0))[:20]
 
@@ -119,7 +119,7 @@ def escolher_arquivo():
             "r=tkinter.Tk();r.geometry('1x1+200+200');r.attributes('-alpha',0.0);r.attributes('-topmost',True)\n"
             "r.update();r.lift();r.focus_force()\n"
             "p=filedialog.askopenfilename(parent=r,title=sys.argv[1],initialdir=sys.argv[2] or None,"
-            "filetypes=[('Áudio da narração','*.m4a *.mp3 *.wav *.aac *.ogg *.opus *.flac *.wma *.mp4 *.mov'),"
+            "filetypes=[('Áudio da narração','*.m4a *.mp3 *.wav *.aac *.ogg *.opus *.flac *.wma *.3ga *.3gp *.amr *.awb *.mp4 *.mov'),"
             "('Todos os arquivos','*.*')])\n"
             "r.destroy();sys.stdout.write(json.dumps({'p':p or ''}))\n")
         py = Path(sys.executable)

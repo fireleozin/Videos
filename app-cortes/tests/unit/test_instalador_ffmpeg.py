@@ -1,6 +1,6 @@
 """FFmpeg do instalador.
 1.6.3: quem tem o "master" (N-xxxxx) passa para o estável 8.1; um 8.1 (qualquer build) não é baixado de novo; o
-pacote é EXATO (tag datada do BtbN + SHA-256) e o que não bate é apagado sem ser aberto."""
+pacote é EXATO (tag datada do FFmpeg-Builds + SHA-256) e o que não bate é apagado sem ser aberto."""
 import hashlib
 import io
 import os
@@ -174,8 +174,73 @@ def test_pacotes_fixados_sao_exatos():
     """Tag datada (nunca "latest"), ramo 8.1 e SHA-256 completo em cada endereço."""
     assert len(instalador.FFMPEG_PACOTES) >= 1
     for url, sha in instalador.FFMPEG_PACOTES:
-        assert re.fullmatch(r"https://github\.com/BtbN/FFmpeg-Builds/releases/download/"
+        assert re.fullmatch(r"https://github\.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
                             r"autobuild-\d{4}-\d\d-\d\d-\d\d-\d\d/ffmpeg-n8\.1\.\d+-\d+-g[0-9a-f]+-win64-gpl-8\.1\.zip",
                             url), url
         assert re.fullmatch(r"[0-9a-f]{64}", sha)
     assert "latest" not in instalador.FFMPEG_ZIP
+
+
+# ---------------------------------------------------------------- 1.6.3: antivírus segurando a pasta
+def _antivirus(monkeypatch, falhas: int, erro=PermissionError):
+    """As `falhas` primeiras renomeações de pasta levantam `erro` (o Defender examinando o ffmpeg.exe novo)."""
+    from pathlib import Path
+    real = Path.replace
+    conta = {"n": 0}
+
+    def replace(self, alvo):
+        conta["n"] += 1
+        if conta["n"] <= falhas:
+            raise erro(13, "Acesso negado", str(self))
+        return real(self, alvo)
+    monkeypatch.setattr(Path, "replace", replace)
+    monkeypatch.setattr(instalador, "MOVER_ESPERA", 0.0)
+    return conta
+
+
+def test_antivirus_segurando_por_uns_segundos_a_troca_espera_e_funciona(tmp_path, monkeypatch):
+    exe = tmp_path / "ferramentas" / "ffmpeg" / "bin" / "ffmpeg.exe"
+    _exe(exe, "N-130073-g2a475454f8")
+    z = _zip_bytes("n8.1.4-43-gfc652537fd")
+    _fixar(monkeypatch, ("u1", z))
+    _site(monkeypatch, {"u1": z})
+    conta = _antivirus(monkeypatch, 4)
+    instalador.ffmpeg(tmp_path)
+    assert "n8.1.4" in _versao(exe)
+    assert conta["n"] >= 6
+    assert not (tmp_path / "ferramentas" / "ffmpeg_antigo").exists()
+    assert not (tmp_path / "ferramentas" / "ffmpeg_novo").exists()
+
+
+def test_antivirus_que_nao_solta_mantem_o_antigo(tmp_path, monkeypatch):
+    exe = tmp_path / "ferramentas" / "ffmpeg" / "bin" / "ffmpeg.exe"
+    _exe(exe, "N-130073-g2a475454f8")
+    z = _zip_bytes("n8.1.4-43-gfc652537fd")
+    _fixar(monkeypatch, ("u1", z))
+    _site(monkeypatch, {"u1": z})
+    _antivirus(monkeypatch, 10, OSError)          # as 10 tentativas da primeira troca falham
+    with pytest.raises(OSError):
+        instalador.ffmpeg(tmp_path)
+    assert "N-130073" in _versao(exe), "o antigo continua no lugar"
+
+
+def test_troca_interrompida_restaura_o_antigo_em_vez_de_apagar(tmp_path, monkeypatch):
+    """PC desligou entre "ffmpeg -> ffmpeg_antigo" e "ffmpeg_novo -> ffmpeg": a pasta alvo ficou sem ffmpeg.exe."""
+    velho = tmp_path / "ferramentas" / "ffmpeg_antigo" / "bin" / "ffmpeg.exe"
+    _exe(velho, "n8.1.3-1018-g945159fc5b")
+    (tmp_path / "ferramentas" / "ffmpeg").mkdir(parents=True)
+    pedidas = _site(monkeypatch, {})
+    instalador.ffmpeg(tmp_path)
+    exe = tmp_path / "ferramentas" / "ffmpeg" / "bin" / "ffmpeg.exe"
+    assert "n8.1.3" in _versao(exe) and pedidas == [], "restaurou o 8.1 sem baixar nada"
+    assert not (tmp_path / "ferramentas" / "ffmpeg_antigo").exists()
+
+
+def test_troca_interrompida_com_master_restaura_e_troca(tmp_path, monkeypatch):
+    velho = tmp_path / "ferramentas" / "ffmpeg_antigo" / "bin" / "ffmpeg.exe"
+    _exe(velho, "N-130073-g2a475454f8")
+    z = _zip_bytes("n8.1.4-43-gfc652537fd")
+    _fixar(monkeypatch, ("u1", z))
+    _site(monkeypatch, {"u1": z})
+    instalador.ffmpeg(tmp_path)
+    assert "n8.1.4" in _versao(tmp_path / "ferramentas" / "ffmpeg" / "bin" / "ffmpeg.exe")

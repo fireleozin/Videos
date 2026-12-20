@@ -1,9 +1,10 @@
 """1.6.3 (A5) Detector de lentidão do FFmpeg.
 
 Caso real (Danilo): a montagem andava tão devagar que o vigia de "120 s parado" nunca disparava; só o teto
-(120 s + 20x a duração) encerrava, depois de ~2 h, duas vezes. Agora, depois de 5 min de aquecimento, o ffmpeg que
-anda abaixo de renderizar.VELOCIDADE_MIN (x do tempo real) é encerrado como trava (midia.Lento) e entra na memória
-de travas do render. Tudo com relógio falso."""
+(120 s + 20x a duração) encerrava, depois de ~2 h, duas vezes. Agora, depois de 5 min de aquecimento, o vigia projeta
+quando o ffmpeg termina no ritmo atual (a melhor entre a janela de 5 min e a do último minuto) e só encerra (como trava,
+midia.Lento, que entra na memória de travas do render) se a projeção passar do teto. Um começo lento que volta ao
+normal não é encerrado. Tudo com relógio falso, conferindo a cada 2 s como a thread de verdade."""
 import os
 import stat
 import sys
@@ -30,76 +31,115 @@ def relogio(monkeypatch):
     return r
 
 
-def _vigia(relogio, vmin=0.05, aquec=300.0, parado=120.0, teto=None):
-    return midia.Vigia([], parado=parado, teto=teto, velocidade_min=vmin, aquecimento=aquec, iniciar=False)
+def _vigia(relogio, vmin=rend.VELOCIDADE_MIN, aquec=300.0, parado=120.0, dur=None, teto="auto"):
+    if teto == "auto":
+        teto = rend._tempo_limite(dur) if dur else None
+    return midia.Vigia([], parado=parado, teto=teto, velocidade_min=vmin, aquecimento=aquec, iniciar=False,
+                       duracao=dur)
 
 
-def _andar(v, relogio, segundos: float, vel: float, passo: float = 1.0):
-    """Avança o relógio `segundos`, com o ffmpeg informando progresso a `vel` x do tempo real a cada `passo` s."""
-    for _ in range(int(segundos / passo)):
+def _andar(v, relogio, segundos: float, vel: float, passo: float = 0.5, checar: float = 2.0) -> str:
+    """Avança o relógio `segundos`, com o ffmpeg informando progresso a `vel` x do tempo real a cada `passo` s e o
+    vigia conferindo a cada `checar` s (como a thread real). Devolve o primeiro motivo de encerrar ("" = seguiu)."""
+    prox = relogio.t + checar
+    fim = relogio.t + segundos
+    while relogio.t < fim - 1e-9:
         relogio.t += passo
         v.progresso(v.processado + vel * passo)
+        if relogio.t >= prox - 1e-9:
+            prox += checar
+            motivo = v.checar()
+            if motivo:
+                return motivo
+    return ""
 
 
-# ---------------------------------------------------------------- o vigia
-def test_lento_so_depois_do_aquecimento(relogio):
-    v = _vigia(relogio)
-    _andar(v, relogio, 299, 0.01)
-    assert v.checar() == "" and not v.lento, "antes de 5 min não mede a velocidade"
-    _andar(v, relogio, 2, 0.01)
-    motivo = v.checar()
+def _decorrido(v, relogio) -> float:
+    return relogio.t - v._t0
+
+
+# ---------------------------------------------------------------- o vigia (com duração e teto)
+def test_caso_do_danilo_para_logo_depois_do_aquecimento(relogio):
+    """Edição completa de 5 min a 0,01x: antes só o teto (120 + 20x300 = 6120 s, 1h42) parava."""
+    v = _vigia(relogio, dur=300.0)
+    motivo = _andar(v, relogio, 7000, 0.01)
     assert "lento demais" in motivo and v.lento
+    assert midia.AQUECIMENTO_LENTO <= _decorrido(v, relogio) <= midia.AQUECIMENTO_LENTO + 2.5
+    assert "0.010x" in v.detalhe, "os números ficam no detalhe (log), não na tela"
+
+
+def test_comeco_lento_seguido_de_normal_nao_encerra(relogio):
+    """Antivírus/HD acordando/outra análise: 4 min quase parado, depois o ritmo normal de um PC fraco (0,15x).
+    Aos 300 s a janela de 5 min ainda é quase toda o começo lento; a do último minuto já mostra o ritmo bom."""
+    dur = 300.0
+    v = _vigia(relogio, dur=dur)
+    assert _andar(v, relogio, 240, 0.002) == ""
+    motivo = _andar(v, relogio, 3000, 0.15)
+    assert motivo == "", motivo
+    assert v.processado >= dur - 1
+
+
+def test_comeco_quase_parado_por_5_min_inteiros_seguido_de_normal(relogio):
+    """O pior começo que ainda deve passar: 280 s a 0,001x e depois 0,2x (o teto dá folga de sobra)."""
+    v = _vigia(relogio, dur=300.0)
+    assert _andar(v, relogio, 280, 0.001) == ""
+    assert _andar(v, relogio, 1600, 0.2) == ""
 
 
 def test_rapido_o_bastante_segue(relogio):
-    v = _vigia(relogio)
-    _andar(v, relogio, 3600, 0.06)                # uma hora a 0,06x (mínimo 0,05x): segue
-    assert v.checar() == ""
+    v = _vigia(relogio, dur=1800.0)               # meia hora de vídeo a 0,06x: termina em ~8h20 < teto (10h)
+    assert _andar(v, relogio, 3600, 0.06) == ""
 
 
-def test_comeco_lento_e_depois_normal_nao_e_lento(relogio):
-    """Abrir o 4K e pular até o trecho pode levar minutos sem quase nada sair: a média geral fica baixa, mas os
-    últimos 5 min já andam bem. Só encerra se as duas estiverem abaixo."""
-    v = _vigia(relogio)
-    _andar(v, relogio, 280, 0.001)
-    _andar(v, relogio, 300, 0.08)
-    geral, janela = v.velocidade(relogio.t)
-    assert geral < 0.05 < janela
-    assert v.checar() == ""
+def test_queda_duradoura_no_meio_encerra_bem_antes_do_teto(relogio):
+    dur = 600.0
+    teto = rend._tempo_limite(dur)                 # 12120 s
+    v = _vigia(relogio, dur=dur)
+    assert _andar(v, relogio, 600, 0.3) == ""     # 10 min bem (180 s de vídeo feitos)
+    motivo = _andar(v, relogio, teto, 0.005)      # e de repente quase parado (mas ainda andando)
+    assert "lento demais" in motivo and v.lento
+    assert _decorrido(v, relogio) < 600 + midia.AQUECIMENTO_LENTO + 10, "pega em ~5 min depois da queda"
+    assert _decorrido(v, relogio) < teto / 5
 
 
-def test_queda_no_meio_pega_quando_a_media_tambem_cai(relogio):
-    v = _vigia(relogio)
-    _andar(v, relogio, 600, 0.2)                  # 10 min bem
-    _andar(v, relogio, 600, 0.001)                # e de repente quase parado (mas ainda andando)
-    assert v.checar() == "", "a média geral ainda está acima: espera"
-    _andar(v, relogio, 1800, 0.001)
-    assert "lento demais" in v.checar()
+def test_queda_curta_no_meio_nao_encerra(relogio):
+    """Um trecho pesado (ou o PC ocupado) por 2 min no meio: a janela do último minuto volta logo."""
+    v = _vigia(relogio, dur=600.0)
+    assert _andar(v, relogio, 400, 0.3) == ""
+    assert _andar(v, relogio, 120, 0.01) == ""
+    assert _andar(v, relogio, 3000, 0.3) == ""
+
+
+def test_lento_mas_dentro_do_teto_segue(relogio):
+    """0,05x num vídeo de 60 s: termina em ~20 min, abaixo do teto (120 + 1200 s): não há o que economizar."""
+    v = _vigia(relogio, dur=60.0)
+    assert _andar(v, relogio, 1250, 0.05) == ""
 
 
 def test_parado_continua_valendo(relogio):
-    v = _vigia(relogio)
+    v = _vigia(relogio, dur=300.0)
     _andar(v, relogio, 60, 1.0)
     relogio.t += 121
     assert "sem avançar" in v.checar() and not v.lento
 
 
 def test_sem_velocidade_min_nunca_acusa_lentidao(relogio):
-    v = _vigia(relogio, vmin=None)
-    _andar(v, relogio, 7200, 0.0001)
-    assert v.checar() == ""
+    v = _vigia(relogio, vmin=None, dur=300.0, teto=None)
+    assert _andar(v, relogio, 7200, 0.0001) == ""
 
 
-def test_caso_do_danilo_para_em_minutos_e_nao_em_horas(relogio):
-    """Edição completa de 5 min a 0,01x: antes só o teto (120 + 20x300 = 6120 s, 1h42) parava; agora para logo
-    depois do aquecimento."""
-    dur = 300.0
-    v = _vigia(relogio, vmin=rend.VELOCIDADE_MIN, teto=rend._tempo_limite(dur))
-    gasto = 0
-    while not v.checar():
-        _andar(v, relogio, 2, 0.01, passo=2)
-        gasto += 2
-    assert v.lento and gasto <= midia.AQUECIMENTO_LENTO + 4 and gasto < rend._tempo_limite(dur) / 10
+# ---------------------------------------------------------------- sem duração: só a janela, depois de 2x aquecimento
+def test_sem_duracao_so_julga_depois_de_2x_aquecimento(relogio):
+    v = _vigia(relogio, vmin=0.05)
+    motivo = _andar(v, relogio, 3000, 0.01)
+    assert "lento demais" in motivo
+    assert 2 * midia.AQUECIMENTO_LENTO <= _decorrido(v, relogio) <= 2 * midia.AQUECIMENTO_LENTO + 2.5
+
+
+def test_sem_duracao_comeco_lento_e_depois_normal_nao_e_lento(relogio):
+    v = _vigia(relogio, vmin=0.05)
+    assert _andar(v, relogio, 500, 0.001) == ""
+    assert _andar(v, relogio, 3000, 0.08) == ""
 
 
 # ---------------------------------------------------------------- midia.rodar com um "ffmpeg" de mentira
@@ -225,3 +265,27 @@ def test_pipeline_reconhece_lentidao_como_trava():
             raise RuntimeError("A montagem do vídeo travou: andava devagar demais") from e
     except RuntimeError as e:
         assert pipeline._foi_trava(e)
+
+
+# ---------------------------------------------------------------- 1.6.3: na tela, linguagem de leigo
+def test_lentidao_na_tela_sem_numeros_tecnicos():
+    from cortes_app import pipeline
+    e = midia.Lento("Tempo esgotado: ffmpeg.exe estava lento demais (0.031x do tempo real; 9 de 300 s em 300 s; "
+                    "terminaria em ~9800 s, teto 6120 s) (ffmpeg.exe)")
+    txt = pipeline.texto_falha(e)
+    assert "travou" in txt and "devagar demais" in txt                  # o front reconhece "trav"
+    assert "0.031" not in txt and "x do tempo real" not in txt and "Tempo esgotado" not in txt
+    assert pipeline._foi_trava(e)
+    parado = pipeline.texto_falha(midia.Travou("Tempo esgotado: ffmpeg ficou 120 s sem avançar (ffmpeg)"))
+    assert "travou" in parado and "120 s" not in parado
+    assert pipeline.texto_falha(RuntimeError("Falha qualquer\ndetalhe")) == "Falha qualquer"
+    motivo = pipeline._motivo_falha({"trechos": []}, {}, e)
+    assert "travou" in motivo and "0.031" not in motivo
+
+
+def test_nome_do_item_na_tela():
+    from cortes_app import pipeline
+    assert pipeline.nome_item({"id": "C3", "horario": "18:00"}) == "o corte das 18:00"
+    assert pipeline.nome_item({"id": "E1"}, edicao=True) == "o vídeo"
+    assert pipeline.nome_item({"id": "C2", "titulo_gancho": "Passageiro sumiu"}) == "o corte “Passageiro sumiu”"
+    assert pipeline.nomes_itens([{"horario": "12:00"}, {"horario": "21:00"}]) == "os cortes das 12:00 e 21:00"

@@ -20,7 +20,7 @@ import { usePlano } from './usePlano'
 import { useOferecerAbrirComWindows, AvisoNoite, SeloNoite } from '../../components/FilaNoite'
 import { apiFila } from '../../api/fila'
 import { AjudaRevisao } from '../../components/AjudaTelas'
-import { seguroAjuda } from './modoSeguro'
+import { falhaDeTrava, seguroAjuda } from './modoSeguro'
 
 const temPreviaGerando = (l?: Lote) =>
   !!l?.plano && (l.plano.modo === 'cortes' ? l.plano.cortes.some((c) => c.previa_estado === 'gerando') : l.plano.edicao.previa_estado === 'gerando')
@@ -108,11 +108,11 @@ export default function LotePagina() {
   }
 
   /** Gera de novo só um corte que falhou (os prontos continuam como estão: sem a pergunta de substituir). */
-  async function tentarUm(item: string) {
+  async function tentarUm(item: string, aviso?: string) {
     setTentandoUm(item)
     try {
       await api.renderizar(id, [item])
-      toast.ok('Gerando este corte de novo. Dá para acompanhar no topo da tela.')
+      toast.ok(aviso ?? `Gerando ${lote?.modo === 'edicao' ? 'o vídeo' : 'este corte'} de novo. Dá para acompanhar no topo da tela.`)
       recarregar()
       atualizarAtividade()
     } catch (e) {
@@ -128,7 +128,7 @@ export default function LotePagina() {
     else setGerando(true)
     try {
       await api.renderizar(id, [...itens, '+seguro'])
-      toast.ok('Gerando no modo seguro: demora mais e sai sem efeitos extras. Dá para acompanhar no topo da tela.')
+      toast.ok('Gerando no modo seguro: demora mais e sai sem memes e efeitos (música e legenda ficam). Dá para acompanhar no topo da tela.')
       setAjustar(false)
       recarregar()
       atualizarAtividade()
@@ -289,11 +289,16 @@ export default function LotePagina() {
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {/* falha só na geração dos vídeos: "Tentar de novo" gera de novo (não refaz a análise, que trocaria as edições) */}
-      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => (falhas.length ? renderizar() : reanalisar(false))} tentando={tentando || gerando}
-        seguro={!lote.originais_apagados && falhas.some((f) => seguroAjuda(f.motivo)) ? () => gerarSeguro(falhas.map((f) => f.id)) : undefined} />}
+      {/* 1.6.3: um lugar só com o texto e os botões. Na Edição completa (1 vídeo) é o painel de erro; nos cortes, o
+          painel resume e cada corte que falhou tem o seu cartão (motivo e botões só dele) */}
+      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => (falhas.length ? renderizar(falhas.map((f) => f.id)) : reanalisar(false))} tentando={tentando || gerando}
+        seguro={!lote.originais_apagados && falhas.some((f) => seguroAjuda(f.motivo)) ? () => gerarSeguro(falhas.map((f) => f.id)) : undefined}
+        travou={falhas.some((f) => falhaDeTrava(f.motivo))}
+        resumo={lote.modo === 'cortes' && falhas.length
+          ? `Nenhum vídeo foi gerado. Abaixo, o que aconteceu com ${falhas.length === 1 ? 'o corte' : `cada um dos ${falhas.length} cortes`}.` : undefined} />}
       {lote.etapa === 'erro' && falhas.length > 0 && (
         <div className="mx-auto mt-5 max-w-2xl">
-          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} />
+          {lote.modo === 'cortes' && <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} />}
           {!lote.originais_apagados && ajustarEGerar}
         </div>
       )}
@@ -309,7 +314,8 @@ export default function LotePagina() {
             )}
           </Aviso>
           <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} className="mb-3" />
-          {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
+          {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} refazendo={tentandoUm}
+              aoRefazer={(item) => tentarUm(item, `Gerando de novo com memes e efeitos${lote.modo === 'edicao' ? '' : ' só este corte'}. Dá para acompanhar no topo da tela.`)} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}
           {lote.originais_apagados ? (
             <p className="mt-8 flex items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] text-texto2">

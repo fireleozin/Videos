@@ -8,7 +8,7 @@ import {
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
 import { useAtalho, useFora } from '../lib/hooks'
-import { cx, faltam, gb } from '../lib/formato'
+import { cx, faltam, gb, semIdsInternos } from '../lib/formato'
 import { MOCK, api } from '../api/client'
 import { useToast } from './Toast'
 import { useLiberarEspaco } from './Limpeza'
@@ -242,7 +242,7 @@ function ChipAtividade() {
                 <Barra valor={t.progresso} className="mt-1.5 h-1" />
                 {(t.mensagem || faltam(t.eta_s)) && (
                   <div className="mt-1 flex justify-between gap-3 text-[12px] text-texto3">
-                    <span className="truncate">{t.mensagem}</span>
+                    <span className="truncate">{semIdsInternos(t.mensagem)}</span>
                     {faltam(t.eta_s) && <span className="num shrink-0">{faltam(t.eta_s)}</span>}
                   </div>
                 )}

@@ -40,7 +40,17 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
       '(Este texto não leva chaves, senhas, e-mails nem nomes: o app tira antes de copiar.)',
     ].join('\n'),
   }
-  if (rota === '/api/diagnostico/relato') return { nome: 'relato_20261215_104012.txt', pasta: 'dados\\relatos', texto: `=== Relato de problema ===\n${c.descricao || '(sem descrição)'}` }
+  if (rota === '/api/diagnostico/relato') {
+    const anexos = ((c.anexos as { nome: string; bytes: number; tipo: string }[] | undefined) ?? [])
+      .map((a) => ({ nome: a.nome, bytes: a.bytes, tipo: /^image\//.test(a.tipo) ? 'imagem' : 'arquivo' }))
+    const id = 'relato_20261215_104012'
+    const lista = anexos.length ? anexos.map((a) => `- anexos/${a.nome}`).join('\n') : '(nenhum)'
+    return {
+      id, nome: id, zip: `${id}.zip`, pasta: `dados\\relatos\\${id}`, anexos,
+      texto: `=== Relato de problema ===\n${c.descricao || '(sem descrição)'}\n\n--- Anexos${anexos.length ? ` (${anexos.length})` : ''} ---\n${lista}`,
+    }
+  }
+  if (/^\/api\/diagnostico\/relato\/[\w-]+\/abrir$/.test(rota)) return { ok: true, caminho: 'D:\\CortesApp\\dados\\relatos\\relato_20261215_104012' }
   if (rota === '/api/escolher_pasta') return { caminho: 'E:\\Cortes do Danilo', videos: 0 }
   if (rota === '/api/exportar' && metodo === 'POST') {
     const id = Math.random().toString(16).slice(2, 12)

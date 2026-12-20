@@ -1,10 +1,10 @@
 import { AlertOctagon, AlertTriangle, Check, CheckCircle2, Clapperboard, Loader2, RotateCcw, ShieldCheck, X } from 'lucide-react'
 import type { Etapa, Lote } from '../../api/types'
-import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao } from '../../components/ui'
+import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao, Selo } from '../../components/ui'
 import { useState } from 'react'
 import { useApp } from '../../lib/contexto'
-import { cx, faltam } from '../../lib/formato'
-import { DICA_MODO_SEGURO } from './modoSeguro'
+import { cx, faltam, linhaMensagem, semIdsInternos } from '../../lib/formato'
+import { DICA_MODO_SEGURO, LINHA_MODO_SEGURO } from './modoSeguro'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Preparando os vídeos', texto: 'Conferindo e organizando os arquivos' },
@@ -77,8 +77,11 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
   const { sistema } = useApp()
   const pct = Math.round(lote.progresso * 100)
   const falta = faltam(lote.eta_s)
-  const placa = sistema?.encoder && sistema.encoder !== 'libx264'
-  const { texto: agora, pct: sub } = separarPct(lote.mensagem)
+  // 1.6.3: no modo seguro tudo vai pelo processador (a placa não entra) e demora mais
+  const seguro = !!lote.modo_seguro
+  const placa = sistema?.encoder && sistema.encoder !== 'libx264' && !seguro
+  const { texto: agoraBruto, pct: sub } = separarPct(lote.mensagem)
+  const agora = semIdsInternos(agoraBruto)
   // tempo desde o começo da fase atual (análise ou geração); sem essa informação, não mostra
   const minutos = lote.etapa_desde ? Math.max(0, Math.floor((Date.now() / 1000 - lote.etapa_desde) / 60)) : null
   const rodando = minutos == null ? '' : `rodando há ${minutos < 1 ? 'menos de 1' : minutos} min`
@@ -87,12 +90,22 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
       <Cartao className="mx-auto max-w-2xl animate-entra p-8 text-center">
         <AvisoCartao lote={lote} className="mb-5 text-left" />
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primario-fundo text-primario-claro"><Clapperboard className="h-7 w-7" /></div>
-        <h2 className="text-[18px] font-semibold">Gerando os vídeos</h2>
+        <h2 className="flex items-center justify-center gap-2 text-[18px] font-semibold">
+          {lote.modo === 'edicao' ? 'Gerando o vídeo' : 'Gerando os vídeos'}
+          {seguro && <Selo cor="amarelo" icone={ShieldCheck} titulo={DICA_MODO_SEGURO}>Modo seguro</Selo>}
+        </h2>
         <p className="mt-1 text-[14px] text-texto2">{agora || 'Preparando…'}</p>
         <div className="mx-auto mt-6 max-w-md"><BarraPct valor={lote.progresso} grossa /></div>
-        {(falta || rodando) && <p className="num mt-2 text-[13px] text-texto2">{[falta, rodando].filter(Boolean).join(' · ')}</p>}
+        {(falta || rodando || seguro) && (
+          <p className="num mt-2 text-[13px] text-texto2">
+            {[falta, rodando].filter(Boolean).join(' · ')}
+            {seguro && <span className="text-atencao">{falta || rodando ? ' · ' : ''}pode demorar mais que o normal</span>}
+          </p>
+        )}
         <p className="mt-5 text-[13px] text-texto3">
-          Pode usar o PC. Quando terminar, o Windows avisa.{placa ? ' A placa de vídeo faz a maior parte.' : ''} Os vídeos aparecem abaixo conforme ficam prontos.
+          Pode usar o PC. Quando terminar, o Windows avisa.{placa ? ' A placa de vídeo faz a maior parte.' : ''}
+          {seguro ? ' No modo seguro o vídeo sai sem memes e efeitos; música e legenda continuam.' : ''}
+          {lote.modo === 'edicao' ? '' : ' Os vídeos aparecem abaixo conforme ficam prontos.'}
         </p>
         <DetalhesTecnicos texto={lote.mensagem} />
       </Cartao>
@@ -154,31 +167,43 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
   )
 }
 
-/** seguro (1.6.3): gera de novo no modo seguro o que falhou (só quando a falha foi na montagem e o modo seguro ajuda). */
-export function PainelErro({ lote, tentar, tentando, seguro }: { lote: Lote; tentar: () => void; tentando: boolean; seguro?: () => void }) {
+/** seguro (1.6.3): gera de novo no modo seguro o que falhou (só quando a falha foi na montagem e o modo seguro ajuda).
+ *  travou: a falha foi trava/lentidão: o modo seguro vira o botão principal (tentar igual tende a travar de novo).
+ *  resumo: texto que troca o erro do motor quando cada item tem o seu cartão abaixo (cortes), para não repetir. */
+export function PainelErro({ lote, tentar, tentando, seguro, travou, resumo }: {
+  lote: Lote; tentar: () => void; tentando: boolean; seguro?: () => void; travou?: boolean; resumo?: string
+}) {
   const { sistema } = useApp()
   // o título já diz "O processamento parou no meio": tira essa frase do começo do erro para não repetir
-  const corpoErro = (() => {
-    let t = (lote.erro ?? '').trim().replace(/^O processamento parou no meio\.?\s*/i, '')
+  const corpoErro = resumo ?? (() => {
+    let t = semIdsInternos((lote.erro ?? '').trim()).replace(/^O processamento parou no meio\.?\s*/i, '')
     const m = t.match(/^\((.+?)\)\.?\s*(.*)$/)
     if (m) t = `${m[1][0].toUpperCase()}${m[1].slice(1)}. ${m[2]}`.trim()
     return t
   })()
+  // "Erro na etapa renderizar" (nome interno da etapa) → em palavras simples
+  const parouEm = linhaMensagem(lote.mensagem, lote.modo)
   const relatorio = `Estúdio de Cortes v${sistema?.versao ?? '?'}\nLote: ${lote.id}\nParou em: ${lote.mensagem}\nErro: ${lote.erro ?? ''}\n\n${lote.log_final ?? ''}`.trim()
+  const seguroPrincipal = !!seguro && !!travou
+  const botaoSeguro = seguro && (
+    <span className="flex flex-col items-start">
+      <Botao variante={seguroPrincipal ? 'primario' : 'secundario'} icone={ShieldCheck} title={DICA_MODO_SEGURO} disabled={tentando} onClick={seguro}>Gerar no modo seguro</Botao>
+      <span className="mt-1 pl-1 text-[12px] leading-4 text-texto3">{LINHA_MODO_SEGURO}</span>
+    </span>
+  )
+  const botaoTentar = <Botao variante={seguroPrincipal ? 'secundario' : 'primario'} icone={RotateCcw} carregando={tentando} onClick={tentar}>Tentar de novo</Botao>
   return (
     <Cartao className="mx-auto max-w-2xl border-erro/30 p-7">
       <div className="flex gap-4">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-erro/10 text-erro"><AlertOctagon className="h-6 w-6" /></div>
         <div className="min-w-0 flex-1">
           <h2 className="text-[17px] font-semibold">O processamento parou no meio</h2>
-          {lote.mensagem && <p className="mt-1 text-[13px] text-texto2">Parou em: {lote.mensagem.split('\n')[0]}</p>}
+          {parouEm && <p className="mt-1 text-[13px] text-texto2">Parou em: {parouEm}</p>}
           {corpoErro && <p className="mt-2 text-[14px] leading-6 text-texto">{corpoErro}</p>}
-          <div className="mt-5 flex gap-2">
-            <Botao variante="primario" icone={RotateCcw} carregando={tentando} onClick={tentar}>Tentar de novo</Botao>
-            {seguro && <Botao icone={ShieldCheck} title={DICA_MODO_SEGURO} disabled={tentando} onClick={seguro}>Gerar no modo seguro</Botao>}
+          <div className="mt-5 flex flex-wrap items-start gap-2">
+            {seguroPrincipal ? <>{botaoSeguro}{botaoTentar}</> : <>{botaoTentar}{botaoSeguro}</>}
             <BotaoCopiar tam="md" texto={relatorio} rotulo="Copiar detalhes" />
           </div>
-          {seguro && <p className="mt-2 text-[13px] leading-5 text-texto2">Modo seguro: {DICA_MODO_SEGURO.charAt(0).toLowerCase() + DICA_MODO_SEGURO.slice(1)}</p>}
           {lote.log_final && (
             <details className="mt-5">
               <summary className="cursor-pointer text-[13px] text-texto3 hover:text-texto2">Detalhes técnicos (para quem for ajudar)</summary>

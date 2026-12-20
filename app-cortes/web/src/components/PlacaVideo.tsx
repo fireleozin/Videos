@@ -84,9 +84,10 @@ export function PlacaVideo() {
       {e.testando ? (
         <div className="pl-7">
           <p className="text-[13px] text-texto">{e.teste_esperando
-            ? 'Esperando a outra tarefa terminar (modo PC leve)…'
+            ? 'Esperando o lote que está rodando terminar (modo PC leve)…'
             : `Testando… (${Math.round(passou)} s)`}</p>
-          <Barra valor={Math.min(passou / SEGUNDOS_TESTE, 0.95)} className="mt-1.5 max-w-sm" />
+          {/* esperando a vez: a barra só aparece quando o teste começa de fato */}
+          {!e.teste_esperando && <Barra valor={Math.min(passou / SEGUNDOS_TESTE, 0.95)} className="mt-1.5 max-w-sm" />}
         </div>
       ) : res ? (
         <div className="space-y-1 pl-7">

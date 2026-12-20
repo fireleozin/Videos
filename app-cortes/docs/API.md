@@ -372,8 +372,13 @@ Lógica em `cortes_app/efeitos_prontos.py` (biblioteca e packs), `seguranca_midi
 
 ## Rotas da 1.4.1 (uso do dia a dia) — `cortes_app/dia_a_dia_api.py`
 - **G6 diagnóstico:** `GET /api/diagnostico` → `{texto, gerado_em}` (versão, sistema, placa/encoder, disco do app, lotes
-  recentes, últimos erros de `eventos.jsonl` e `app.log`). `POST /api/diagnostico/relato {descricao}` → `{nome, texto,
-  pasta}` (grava `dados/relatos/relato_AAAAMMDD_HHMMSS.txt`, guarda os 30 últimos). Tudo passa por
+  recentes, últimos erros de `eventos.jsonl` e `app.log`). `POST /api/diagnostico/relato` (JSON `{descricao}`
+  ou multipart `descricao` + `anexos` até 6 arquivos: imagem ≤ 10 MB, outros ≤ 25 MB, total ≤ 60 MB; png/jpg/webp/gif,
+  vídeo/áudio curto, txt/log, pdf, zip; 400/413/415 em português) → `{id, nome, texto, pasta, zip, anexos:[{nome,
+  bytes, tipo}]}`: grava a pasta `dados/relatos/relato_AAAAMMDD_HHMMSS/` com `relato.txt` (lista os anexos), `anexos/`
+  (nomes saneados para o Windows) e `relato_….zip` com tudo; guarda os 30 últimos (pastas, .zip e .txt antigos
+  contam juntos). `POST /api/diagnostico/relato/{id}/abrir` abre a pasta do relato no Explorador (404 fora de
+  `dados/relatos`). Tudo passa por
   `diagnostico.redigir()`: sem chaves (sk-ant, github_pat, tokens, `?key=`), e-mails, telefones/CPF, nome do usuário do
   Windows, nome/@ do canal, nomes liberados e caminhos com a pasta do usuário (`C:\Users\[usuario]`).
 - **G3 exportar:** `POST /api/exportar {itens: [{lote, item}], destino, com_legenda?}` → estado da cópia (400 sem itens,

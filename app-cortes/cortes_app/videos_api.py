@@ -43,21 +43,37 @@ def _caminho_valido(caminho: str) -> Path:
     return p
 
 
-def _medidas(p: Path, st: os.stat_result) -> tuple:
-    """(duração, em pé?) do vídeo, com cache. Em pé = mais alto que largo depois da rotação (1.6.3: o Estúdio esconde
-    o enquadramento quando todos os vídeos já são em pé)."""
+def _medidas_px(p: Path, st: os.stat_result) -> tuple:
+    """(duração, em pé?, largura, altura) do vídeo, com cache (ffprobe uma vez por arquivo/tamanho/data). Largura e
+    altura já consideram a rotação (como aparece na tela)."""
     chave = (str(p), st.st_size, int(st.st_mtime))
     with _trava_dur:
         if chave in _duracoes:
             return _duracoes[chave]
     try:
         inf = midia.info(str(p))
-        m = (round(inf.duracao, 1) or None, bool(getattr(inf, "vertical", False)))
+        m = (round(inf.duracao, 1) or None, bool(getattr(inf, "vertical", False)),
+             int(inf.largura or 0) or None, int(inf.altura or 0) or None)
     except Exception:
-        m = (None, None)
+        m = (None, None, None, None)
     with _trava_dur:
         _duracoes[chave] = m
     return m
+
+
+def _medidas(p: Path, st: os.stat_result) -> tuple:
+    """(duração, em pé?) do vídeo, com cache. Em pé = mais alto que largo depois da rotação (1.6.3: o Estúdio esconde
+    o enquadramento quando todos os vídeos já são em pé)."""
+    return _medidas_px(p, st)[:2]
+
+
+def medidas_px(caminho: str) -> tuple:
+    """1.6.3: (largura, altura) em pixels de um vídeo do PC, pelo mesmo cache; (None, None) se não abrir."""
+    try:
+        p = Path(caminho)
+        return _medidas_px(p, p.stat())[2:]
+    except (OSError, TypeError, ValueError):
+        return None, None
 
 
 def _duracao(p: Path, st: os.stat_result):

@@ -142,7 +142,9 @@ def test_previa_travou_a_primeira_trava_da_montagem_ja_para(relogio, tmp_path):
     assert len(r.chamadas) == 1 and not _na_placa(r.chamadas[0]) and r.gasto == PARADO
 
 
-def test_modo_seguro_tudo_no_processador_e_sem_extras(monkeypatch, tmp_path):
+def test_modo_seguro_tudo_no_processador_sem_camadas_de_imagem_e_com_musica(monkeypatch, tmp_path):
+    """1.6.3 (premissas): o modo seguro tira só meme, emoji, efeitos prontos, logo e tela final. Música, efeitos
+    sonoros, bipe e o desfoque das placas continuam."""
     visto = {}
 
     def falso(corte, videos, trs, cfg, trab, saida, progresso=None, previa=False):
@@ -151,9 +153,15 @@ def test_modo_seguro_tudo_no_processador_e_sem_extras(monkeypatch, tmp_path):
         return 10.0
     monkeypatch.setattr(rend, "_renderizar_corte", falso)
     corte = {"id": "E1", "trechos": []}
-    rend.renderizar_corte(corte, {}, {}, {"render_seguro": True, "musica_edicao": True}, tmp_path, tmp_path / "s.mp4")
-    assert visto["cfg"]["encoder"] == "libx264" and visto["cfg"]["musica_edicao"] is False
+    cfg = {"render_seguro": True, "musica_edicao": True, "musica_cortes": True, "sfx_cortes": True,
+           "bipe_palavrao": True, "desfocar_placas": True, "usar_tela_final": True}
+    rend.renderizar_corte(corte, {}, {}, cfg, tmp_path, tmp_path / "s.mp4")
+    assert visto["cfg"]["encoder"] == "libx264"
+    assert visto["cfg"]["musica_edicao"] is True and visto["cfg"]["musica_cortes"] is True
+    assert visto["cfg"]["sfx_cortes"] is True and visto["cfg"]["bipe_palavrao"] is True
+    assert visto["cfg"]["desfocar_placas"] is True and visto["cfg"]["usar_tela_final"] is False
     assert visto["corte"]["sem_emojis"] and visto["corte"]["memes_auto"] is False and visto["seguro"]
+    assert visto["corte"]["_sem_prontos"] and visto["corte"]["sem_logo"]
     assert "refeito" not in corte["relatorio_render"]["linha"], "sem '(refeito )' quando nada foi refeito"
     assert rend._linha_relatorio({"seguro": True, "segundos": 200}).startswith("Feito no modo seguro")
     rend.zerar_travas()
@@ -165,6 +173,36 @@ def test_modo_seguro_nem_tenta_a_placa(relogio, tmp_path):
     res = rend._executar(_final(), tmp_path, "h264_nvenc", 10.0)
     assert len(r.chamadas) == 1 and not _na_placa(r.chamadas[0])
     assert res["encoder"] == "libx264" and res["queda"] is None
+
+
+def test_modo_seguro_teto_maior_e_sem_detector_de_lentidao(monkeypatch, tmp_path):
+    """1.6.3: no modo seguro (processador, PC que já travou) devagar é o esperado: sem velocidade_min, teto
+    120 + 40x a duração; o vigia de parado (120 s) continua."""
+    monkeypatch.setattr(rend, "_aviso", lambda msg: None)
+    vistos = []
+    monkeypatch.setattr(midia, "rodar", lambda args, **kw: vistos.append(kw))
+    rend.zerar_travas()
+    rend._travas_do_item({"render_seguro": True})
+    rend._executar(_bloco(0), tmp_path, "intermediario", 300.0)
+    rend._travas_do_item({})
+    rend._executar(_bloco(1), tmp_path, "intermediario", 300.0)
+    rend.zerar_travas()
+    seguro, normal = vistos
+    assert seguro["velocidade_min"] is None and seguro["parado"] == rend.PARADO_MAX
+    assert seguro["timeout"] == 120.0 + 40.0 * 300.0
+    assert normal["velocidade_min"] == rend.VELOCIDADE_MIN and normal["timeout"] == rend._tempo_limite(300.0)
+
+
+def test_previa_travada_so_tira_a_placa_do_proprio_item(relogio, tmp_path):
+    """1.6.3: a prévia do corte das 12:00 travou: ele vai direto ao processador, mas os outros cortes do lote
+    continuam tentando a placa."""
+    r = relogio(lambda a: False)
+    rend._travas_do_item({"_previa_travou": True})
+    rend._executar(_bloco(0), tmp_path, "intermediario", 60.0)
+    assert not _na_placa(r.chamadas[-1])
+    rend._travas_do_item({})
+    rend._executar(_bloco(1), tmp_path, "intermediario", 60.0)
+    assert _na_placa(r.chamadas[-1]) and rend._TRAVAS["placa"] == 0
 
 
 def test_mensagem_no_modo_seguro_nao_manda_usar_o_modo_seguro(relogio, tmp_path):
@@ -231,17 +269,20 @@ def test_render_avisa_antes_quando_a_previa_travou(sem_render, monkeypatch, tmp_
     visto = {}
 
     def falso(c, videos, trs, cfg, trab, saida, prog=None, **k):
-        visto.update(cfg=cfg, placa=rend._TRAVAS["placa"],
+        rend._travas_do_item(cfg)
+        visto.update(cfg=cfg, placa=rend._TRAVAS["placa"], placa_item=rend._TRAVAS["placa_item"],
                      status=(pipeline.ler("p2", "status.json") or {}).get("mensagem", ""))
         raise RuntimeError(rend._msg_travou(1))
     monkeypatch.setattr(rend, "renderizar_corte", falso)
-    with pytest.raises(RuntimeError, match="Nenhum vídeo foi gerado"):
+    with pytest.raises(RuntimeError, match="O vídeo não foi gerado: A montagem do vídeo travou"):
         pipeline.renderizar("p2")
-    assert visto["cfg"]["_previa_travou"] is True and visto["placa"] == 1
+    # 1.6.3: a placa não é desligada para o lote inteiro; só este item vai direto ao processador
+    assert visto["cfg"]["_previa_travou"] is True and visto["placa"] == 0 and visto["placa_item"] is True
     log = (config.LOTES / "p2" / "log.txt").read_text(encoding="utf-8")
     evs = [e for e in pipeline.eventos() if e.get("lote") == "p2" and e.get("tipo") == "render"]
-    assert evs and "modo seguro" in evs[0]["texto"] and "A prévia do E1 travou" in log
-    assert "A prévia do E1 travou" in visto["status"]        # avisado ANTES de começar a montar
+    assert evs and "modo seguro" in evs[0]["texto"] and "A prévia deste vídeo travou" in log
+    assert "A prévia deste vídeo travou" in visto["status"]        # avisado ANTES de começar a montar
+    assert "E1" not in visto["status"] and "E1" not in evs[0]["texto"], "sem id interno na tela"
     it = pipeline.ler("p2", "plano.json")["edicao"]
     assert "travou" in it["erro_render"] and "modo seguro" in it["erro_render"]
 
@@ -257,6 +298,12 @@ def test_render_modo_seguro_pelo_extra(sem_render, monkeypatch, tmp_path):
     monkeypatch.setattr(rend, "renderizar_corte", falso)
     pipeline.renderizar("p3", ["E1", "+seguro"])
     assert visto["cfg"]["render_seguro"] is True and visto["cfg"]["_previa_travou"] is False
+    assert pipeline.ler("p3", "lote.json")["modo_seguro"] is True, "a tela mostra que foi no modo seguro"
+    pipeline.renderizar("p3", ["E1"])
+    assert pipeline.ler("p3", "lote.json")["modo_seguro"] is False, "geração normal desmarca"
+    import os as _os
+    from cortes_app import placa_video
+    assert not _os.environ.get(placa_video.ENV_SEGURO)
     assert not [e for e in pipeline.eventos() if e.get("lote") == "p3" and e.get("tipo") == "render"]
     it = pipeline.ler("p3", "plano.json")["edicao"]
     assert Path(it["arquivo"]).exists() and "previa_travou" not in it, "saiu: o aviso da prévia some"
@@ -264,7 +311,8 @@ def test_render_modo_seguro_pelo_extra(sem_render, monkeypatch, tmp_path):
 
 def test_os_que_deram_certo_ficam_e_a_mensagem_diz_quais_faltaram(sem_render, monkeypatch, tmp_path):
     _lote("p4", {"modo": "cortes", "cortes": [
-        {"id": f"C{k}", "aprovado": True, "titulo_gancho": f"t{k}", "trechos": []} for k in range(1, 4)]}, tmp_path)
+        {"id": f"C{k}", "aprovado": True, "titulo_gancho": f"t{k}", "trechos": [], "horario": h}
+        for k, h in ((1, "09:00"), (2, "18:00"), (3, "21:00"))]}, tmp_path)
 
     def falso(c, videos, trs, cfg, trab, saida, prog=None, **k):
         if c["id"] == "C2":
@@ -275,7 +323,9 @@ def test_os_que_deram_certo_ficam_e_a_mensagem_diz_quais_faltaram(sem_render, mo
     pipeline.renderizar("p4")
     st = pipeline.ler("p4", "status.json")
     assert st["etapa"] == "pronto"
-    assert st["mensagem"].startswith("2 de 3 vídeos prontos (C1, C3). Faltaram: C2: A montagem do vídeo travou")
+    # 1.6.3: o corte pelo horário de publicação, sem id interno (C1, C2…)
+    assert st["mensagem"].startswith("2 de 3 vídeos prontos. Faltou o corte das 18:00: a montagem do vídeo travou")
+    assert not any(f"C{k}" in st["mensagem"] for k in range(1, 4))
     cortes = {c["id"]: c for c in pipeline.ler("p4", "plano.json")["cortes"]}
     assert Path(cortes["C1"]["arquivo"]).exists() and Path(cortes["C3"]["arquivo"]).exists()
     assert "arquivo" not in cortes["C2"] and cortes["C2"]["erro_render"]
@@ -299,7 +349,7 @@ def test_os_dois_a_curta_falha_e_a_longa_fica_pronta(sem_render, monkeypatch, tm
     st = pipeline.ler("p5", "status.json")
     assert Path(it["arquivo"]).exists() and it["duracao_final"] == 600.0 and "erro_render" not in it
     assert "travou" in it["erro_curta"] and "arquivo_curto" not in it
-    assert st["etapa"] == "pronto" and "versão curta não saiu" in st["mensagem"]
+    assert st["etapa"] == "pronto" and "versão curta não saiu" in st["mensagem"] and "E1" not in st["mensagem"]
 
 
 # ---------------------------------------------------------------- fila

@@ -518,7 +518,9 @@ def _resumo_lote(lote: str) -> dict:
             "n_sugestoes": len(itens),
             "n_aprovados": sum(1 for c in itens if c.get("aprovado")), "n_prontos": len(prontos),
             "n_reservas": sum(1 for c in itens if c.get("reserva") and not c.get("aprovado")),
-            "miniatura_url": mini, "noite": fila.resumo_lote(lote)}    # 1.6.1 (L4): na fila da noite
+            "miniatura_url": mini, "noite": fila.resumo_lote(lote),    # 1.6.1 (L4): na fila da noite
+            # 1.6.3: a geração atual (ou a última) foi no modo seguro ("+seguro"); falso numa geração normal
+            "modo_seguro": bool(dados.get("modo_seguro"))}
 
 
 @app.get("/api/lotes")
@@ -606,7 +608,19 @@ def ver_lote(lote: str):
             plano = dict(plano, edicao=_completar_item_para_ui(lote, plano["edicao"]))
         else:
             plano = dict(plano, cortes=[_completar_item_para_ui(lote, c) for c in plano.get("cortes", [])])
+    # 1.6.3: largura/altura (pixels, já com a rotação) para o aviso de 4K pesado em PC modesto. Pelo cache de
+    # medidas (ffprobe uma vez por arquivo), em paralelo: a rota não fica lenta nas próximas aberturas
+    from . import videos_api
+    caminhos = [str(v.get("caminho") or "") for v in dados.get("videos", [])]
+    if caminhos:
+        import concurrent.futures as _cf
+        with _cf.ThreadPoolExecutor(min(len(caminhos), 8)) as ex:
+            px = dict(zip(caminhos, ex.map(videos_api.medidas_px, caminhos)))
+    else:
+        px = {}
     videos = [{"id": v["id"], "nome": v["nome"], "duracao": v.get("duracao", 0), "vertical": v.get("vertical", False),
+               "largura": px.get(str(v.get("caminho") or ""), (None, None))[0],
+               "altura": px.get(str(v.get("caminho") or ""), (None, None))[1],
                "url": f"/api/video?lote={lote}&video={v['id']}", "caminho": v.get("caminho", ""),
                "gravado_em": v.get("gravado_em"), "hilights": v.get("hilights") or [],   # P7 / H4 (1.4.1)
                "hdr": _video_hdr(v.get("caminho")),          # 1.6.2: selo "Cor do celular corrigida (HDR)"
@@ -1343,8 +1357,9 @@ def _dl_trabalhar(did: str, qualidade: str, depois: str, modo: str):
             _dl_salvar()
         arqs = pipeline.baixar_link(d["url"], destino, qualidade, prog, cancelar=lambda: did in _dl_cancelar)
         # 1.4.1: áudio do Drive (narração) vem separado dos vídeos; 1 vídeo + 1 áudio = sugestão de narração
-        so_videos = [a for a in arqs if Path(a).suffix.lower() not in narracao.EXT_AUDIO]
-        audios = [a for a in arqs if Path(a).suffix.lower() in narracao.EXT_AUDIO]
+        # 1.6.3: o .3gp só de voz (gravador do Android) é áudio; o .3gp com imagem continua vídeo (narracao.e_audio)
+        audios = [a for a in arqs if narracao.e_audio(a)]
+        so_videos = [a for a in arqs if a not in audios]
         arq = (so_videos or audios)[0]
         e_audio = not so_videos
         inf = SimpleNamespace(duracao=narracao.duracao(arq)) if e_audio else midia.info(arq)
@@ -1959,12 +1974,21 @@ async def instalar_atualizacao(request: Request):
             return {"esperando": True, "motivo": motivo}
         raise HTTPException(status_code=409, detail={"mensagem": motivo + " Atualizar quando terminar?",
                                                      "pode_esperar": True})
-    return _atualizar_agora()
+    # 1.6.3: _atualizar_agora espera a volta da fila da noite terminar (até 60 s): fora do laço do servidor, para
+    # a tela (e as outras requisições) não congelarem nesse tempo
+    from starlette.concurrency import run_in_threadpool
+    return await run_in_threadpool(_atualizar_agora)
 
 
 def _atualizar_agora() -> dict:
     from . import pc_api
-    fila.parar_vigia()                               # 1.6.2: a fila da noite não dispara nada no meio da troca
+    if not fila.parar_vigia():                       # 1.6.2: a fila da noite não dispara nada no meio da troca
+        # 1.6.3: a volta da fila em andamento não terminou em 60 s (abrindo um render, por exemplo): é trabalho
+        # rodando. Ela volta a valer (a mesma thread; nada de criar uma segunda) e a troca fica para depois.
+        fila.iniciar_vigia()
+        raise HTTPException(status_code=409, detail={
+            "mensagem": "A fila da noite está começando um trabalho agora. Atualizar quando terminar?",
+            "pode_esperar": True})
     # 1.6.3: confere de novo depois de parar a fila: um disparo dela (ou um render pedido na tela) pode ter começado
     # entre a primeira conferência e a parada; trocar o programa agora quebraria esse trabalho
     motivo = pc_api.ocupado_para_atualizar()

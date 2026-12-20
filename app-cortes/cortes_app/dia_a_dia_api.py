@@ -52,11 +52,90 @@ def diagnostico():
     return dg.montar(_versao())
 
 
-@router.post("/diagnostico/relato")
-def relatar(d: dict = Body(...)):
+_FOLGA_RELATO = 512 * 1024          # cabeçalhos do multipart e o texto do relato
+
+
+class _RelatoGrandeDemais(Exception):
+    pass
+
+
+async def _form_relato(request: Request):
+    """Lê o multipart do relato contando os bytes que CHEGAM (passou do total, para na hora: nada de encher o TEMP)."""
+    from starlette.formparsers import MultiPartException, MultiPartParser
     from . import diagnostico as dg
-    r = dg.salvar_relato(str(d.get("descricao") or ""), _versao())
-    return {"nome": r["nome"], "texto": r["texto"], "pasta": "dados\\relatos"}
+    teto = dg.LIMITE_TOTAL + _FOLGA_RELATO
+    msg = f"Os anexos passaram de {dg.LIMITE_TOTAL // (1024 * 1024)} MB por relato. Tire algum e tente de novo."
+    cl = request.headers.get("content-length", "")
+    if cl.isdigit() and int(cl) > teto:
+        _erro(413, msg)
+    recebido = 0
+
+    async def corpo():
+        nonlocal recebido
+        async for bloco in request.stream():
+            recebido += len(bloco)
+            if recebido > teto:
+                raise _RelatoGrandeDemais
+            yield bloco
+
+    try:
+        return await MultiPartParser(request.headers, corpo(), max_files=dg.MAX_ANEXOS + 1, max_fields=10,
+                                     max_part_size=64 * 1024).parse()
+    except _RelatoGrandeDemais:
+        _erro(413, msg)
+    except MultiPartException as e:
+        if "files" in e.message:
+            _erro(400, f"No máximo {dg.MAX_ANEXOS} anexos por relato.")
+        _erro(400, f"O envio veio estragado ({e.message}). Tente de novo.")
+
+
+@router.post("/diagnostico/relato")
+async def relatar(request: Request):
+    """JSON {descricao} (sem anexos, como antes) ou multipart: `descricao` + `anexos` (até 6 arquivos).
+    Grava a pasta dados/relatos/relato_AAAAMMDD_HHMMSS/ com relato.txt, anexos/ e o .zip com tudo."""
+    from starlette.concurrency import run_in_threadpool
+    from . import diagnostico as dg
+    tipo = (request.headers.get("content-type") or "").split(";")[0].strip().lower()
+    arquivos: list = []
+    if tipo == "multipart/form-data":
+        form = await _form_relato(request)
+        desc = form.get("descricao", "")
+        desc = desc if isinstance(desc, str) else ""
+        arquivos = [a for a in form.getlist("anexos") if not isinstance(a, str)]
+    else:
+        try:
+            d = await request.json()
+        except Exception:  # noqa: BLE001
+            d = {}
+        desc = str((d or {}).get("descricao") or "") if isinstance(d, dict) else ""
+    try:
+        r = await run_in_threadpool(dg.salvar_relato, desc, _versao(),
+                                    [(a.filename or "anexo", a.file) for a in arquivos])
+    except dg.ErroRelato as e:
+        _erro(e.status, str(e))
+    finally:
+        for a in arquivos:
+            await a.close()
+    return {"id": r["id"], "nome": r["nome"], "texto": r["texto"], "pasta": f"dados\\relatos\\{r['id']}",
+            "zip": r["zip"], "anexos": r["anexos"]}
+
+
+@router.post("/diagnostico/relato/{rid}/abrir")
+def abrir_relato(rid: str):
+    """Abre no Explorador a pasta de UM relato (só dentro de dados/relatos), já com o .zip selecionado."""
+    import os
+    from . import diagnostico as dg
+    pasta = dg.pasta_do_relato(rid)
+    if not pasta:
+        _erro(404, "Relato não encontrado (foi apagado?).")
+    alvo = pasta / f"{pasta.name}.zip"
+    if os.name == "nt":
+        import subprocess
+        if alvo.is_file():
+            subprocess.Popen(["explorer", "/select,", str(alvo)])   # noqa: S603,S607 (pasta do próprio app)
+        else:
+            os.startfile(str(pasta))   # noqa: S606
+    return {"ok": True, "caminho": str(pasta)}
 
 
 # ---------------------------------------------------------------- G3 exportar

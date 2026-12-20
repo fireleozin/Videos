@@ -255,20 +255,208 @@ def montar(versao: str = "") -> dict:
     return {"texto": redigir("\n".join(partes)), "gerado_em": time.time()}
 
 
-def salvar_relato(descricao: str, versao: str = "") -> dict:
-    """"Relatar problema": grava dados/relatos/relato_AAAAMMDD_HHMMSS.txt com o que a pessoa escreveu + o diagnóstico
-    (tudo redigido). Devolve {arquivo, nome, texto}. O arquivo fica no D: (pasta do app), nunca no C:."""
+# ---------------------------------------------------------------- anexos do relato (prints, áudio, vídeo curto...)
+MAX_ANEXOS = 6
+LIMITE_IMAGEM = 10 * 1024 * 1024
+LIMITE_OUTRO = 25 * 1024 * 1024
+LIMITE_TOTAL = 60 * 1024 * 1024
+MANTER_RELATOS = 30
+EXT_IMAGEM = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"}
+EXT_OUTROS = {
+    # vídeo curto e áudio (celular, GoPro, gravador do Windows, WhatsApp)
+    ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".3gp", ".m4a", ".mp3", ".wav", ".opus", ".ogg", ".oga", ".3ga",
+    ".amr", ".aac", ".flac", ".weba", ".wma",
+    # texto, registro, documento e pacote
+    ".txt", ".log", ".json", ".csv", ".srt", ".pdf", ".zip",
+}
+EXT_PERMITIDAS = EXT_IMAGEM | EXT_OUTROS
+_RESERVADOS = {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", *(f"COM{i}" for i in range(10)),
+               *(f"LPT{i}" for i in range(10)), "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"}
+_RE_ID_RELATO = re.compile(r"relato_\d{8}_\d{6}(?:_\d{1,3})?")
+
+
+class ErroRelato(Exception):
+    """Anexo recusado (tipo, tamanho, quantidade): a mensagem vai como está para a tela."""
+
+    def __init__(self, msg: str, status: int = 400):
+        super().__init__(msg)
+        self.status = status
+
+
+def _mb(n: int) -> str:
+    return f"{n / (1024 * 1024):.0f} MB" if n >= 1024 * 1024 else f"{max(1, round(n / 1024))} KB"
+
+
+def nome_seguro(nome: str, padrao: str = "anexo") -> str:
+    """Nome de arquivo que o Windows aceita e que não sai da pasta: sem caminho (/ ou \\), sem <>:"|?* nem
+    caracteres de controle, sem ponto/espaço no fim, sem nomes reservados (CON, NUL, COM1...) e com no máximo 80
+    caracteres (a extensão é mantida)."""
+    n = re.split(r"[\\/]", str(nome or ""))[-1]
+    n = re.sub(r'[\x00-\x1f\x7f<>:"|?*]', "_", n)
+    n = n.strip().strip(". ")
+    n = re.sub(r"\s+", " ", n)
+    if not n or set(n) <= {"_", "."}:
+        n = padrao
+    base, ext = os.path.splitext(n)
+    base = base.rstrip(". ")
+    if not base or set(base) <= {"_", ".", " "}:        # ".png" sozinho, só caracteres inválidos
+        base = padrao
+    ext = ext.lower()[:10]
+    if base.split(".")[0].strip().upper() in _RESERVADOS:
+        base = "_" + base
+    base = base[: max(1, 80 - len(ext))].rstrip(". ")
+    return (base or padrao) + ext
+
+
+def tipo_anexo(nome: str) -> str:
+    """'imagem' ou 'arquivo'; ErroRelato se a extensão não for aceita."""
+    ext = os.path.splitext(nome)[1].lower()
+    if ext in EXT_IMAGEM:
+        return "imagem"
+    if ext in EXT_OUTROS:
+        return "arquivo"
+    raise ErroRelato(f"“{nome}” não pode ir junto: tipo {ext or 'sem extensão'} não aceito. Mande print (PNG, JPG), "
+                     "vídeo ou áudio curto, TXT, LOG, PDF ou ZIP.", 415)
+
+
+def limite_de(nome: str) -> int:
+    return LIMITE_IMAGEM if tipo_anexo(nome) == "imagem" else LIMITE_OUTRO
+
+
+def validar_anexos(itens: list) -> None:
+    """itens: [(nome, tamanho_ou_None)]. Confere quantidade, tipo e tamanho ANTES de gravar qualquer coisa."""
+    if len(itens) > MAX_ANEXOS:
+        raise ErroRelato(f"No máximo {MAX_ANEXOS} anexos por relato (vieram {len(itens)}).")
+    total = 0
+    for nome, tam in itens:
+        lim = limite_de(nome)
+        if isinstance(tam, int):
+            if tam > lim:
+                raise ErroRelato(f"“{nome}” tem {_mb(tam)}: o máximo é {_mb(lim)} "
+                                 f"({'imagem' if lim == LIMITE_IMAGEM else 'vídeo, áudio ou outro arquivo'}).", 413)
+            total += tam
+    if total > LIMITE_TOTAL:
+        raise ErroRelato(f"Os anexos somam {_mb(total)}: o máximo é {_mb(LIMITE_TOTAL)} por relato.", 413)
+
+
+def pasta_relatos() -> Path:
+    return config.DADOS / "relatos"
+
+
+def pasta_do_relato(rid: str) -> Path | None:
+    """Pasta de um relato pelo id (relato_AAAAMMDD_HHMMSS), só dentro de dados/relatos; None se não existir."""
+    if not _RE_ID_RELATO.fullmatch(str(rid or "")):
+        return None
+    base = pasta_relatos().resolve()
+    p = (base / rid).resolve()
+    return p if p.parent == base and p.is_dir() else None
+
+
+def _limpar_relatos(pasta: Path, manter: int = MANTER_RELATOS) -> None:
+    """Guarda os `manter` relatos mais novos: pastas novas (com relato.txt e .zip), .zip e .txt soltos do formato
+    antigo contam juntos. O nome tem a data, então a ordem alfabética é a ordem de criação."""
+    import shutil
+    grupos: dict[str, list[Path]] = {}
+    for p in pasta.glob("relato_*"):
+        chave = p.stem if p.is_file() else p.name
+        if not _RE_ID_RELATO.fullmatch(chave) or (p.is_file() and p.suffix.lower() not in (".txt", ".zip")):
+            continue
+        grupos.setdefault(chave, []).append(p)
+    def ordem(k: str):
+        partes = k.split("_")
+        return (partes[1], partes[2], int(partes[3]) if len(partes) > 3 else 1)
+    for chave in sorted(grupos, key=ordem)[:-manter] if manter > 0 else []:
+        for p in grupos[chave]:
+            try:
+                shutil.rmtree(p) if p.is_dir() else p.unlink()
+            except OSError:
+                pass
+
+
+def salvar_relato(descricao: str, versao: str = "", anexos: list | None = None) -> dict:
+    """"Relatar problema": grava dados/relatos/relato_AAAAMMDD_HHMMSS/ com relato.txt (o que a pessoa escreveu + o
+    diagnóstico, tudo redigido), anexos/ (prints e arquivos que ela mandou, como vieram) e relato_….zip com tudo,
+    fácil de mandar por WhatsApp ou e-mail. anexos: [(nome_original, arquivo_aberto_em_binario)].
+    Devolve {id, arquivo, nome, texto, pasta, zip, anexos}. Fica no D: (pasta do app), nunca no C:."""
+    import shutil
+    import zipfile
+    anexos = list(anexos or [])
+    nomes = [nome_seguro(n) for n, _ in anexos]
+    validar_anexos([(n, _tamanho(f)) for n, (_, f) in zip(nomes, anexos)])
     desc = redigir(str(descricao or "").strip()[:4000])
     diag = montar(versao)["texto"]
-    texto = ("=== Relato de problema ===\n" + (desc or "(sem descrição)") + "\n\n" + diag)
-    pasta = config.DADOS / "relatos"
-    pasta.mkdir(parents=True, exist_ok=True)
-    nome = time.strftime("relato_%Y%m%d_%H%M%S.txt")
-    config.gravar_atomico(pasta / nome, texto)
-    antigos = sorted(pasta.glob("relato_*.txt"))[:-30]      # guarda só os 30 últimos
-    for a in antigos:
-        try:
-            a.unlink()
-        except OSError:
-            pass
-    return {"arquivo": str(pasta / nome), "nome": nome, "texto": texto}
+    base = pasta_relatos()
+    base.mkdir(parents=True, exist_ok=True)
+    rid = time.strftime("relato_%Y%m%d_%H%M%S")
+    n = 2
+    while (base / rid).exists() or (base / f"{rid}.txt").exists():   # dois relatos no mesmo segundo
+        rid = time.strftime("relato_%Y%m%d_%H%M%S") + f"_{n}"
+        n += 1
+    pasta = base / rid
+    gravados: list[dict] = []
+    try:
+        (pasta / "anexos").mkdir(parents=True)
+        usados: set[str] = set()
+        total = 0
+        for nome, (_, arq) in zip(nomes, anexos):
+            final, k = nome, 2
+            while final.lower() in usados:
+                b, e = os.path.splitext(nome)
+                final, k = f"{b}_{k}{e}", k + 1
+            usados.add(final.lower())
+            lim, tam = limite_de(final), 0
+            with open(pasta / "anexos" / final, "wb") as out:
+                while True:
+                    bloco = arq.read(1024 * 1024)
+                    if not bloco:
+                        break
+                    tam += len(bloco)
+                    total += len(bloco)
+                    if tam > lim:
+                        raise ErroRelato(f"“{final}” passou de {_mb(lim)}.", 413)
+                    if total > LIMITE_TOTAL:
+                        raise ErroRelato(f"Os anexos passaram de {_mb(LIMITE_TOTAL)} por relato.", 413)
+                    out.write(bloco)
+            if tam == 0:
+                raise ErroRelato(f"“{final}” veio vazio. Anexe de novo.")
+            gravados.append({"nome": final, "bytes": tam, "tipo": tipo_anexo(final)})
+        if gravados:
+            lista = "\n".join(f"- anexos/{a['nome']} ({_mb(a['bytes'])})" for a in gravados)
+            bloco_anexos = f"\n\n--- Anexos ({len(gravados)}) ---\n{lista}\n(Os anexos estão na pasta {rid} e no {rid}.zip.)"
+        else:
+            bloco_anexos = "\n\n--- Anexos ---\n(nenhum)"
+        texto = ("=== Relato de problema ===\n" + (desc or "(sem descrição)") + bloco_anexos + "\n\n" + diag)
+        if not gravados:
+            (pasta / "anexos").rmdir()
+        config.gravar_atomico(pasta / "relato.txt", texto)
+        tmp_zip = pasta / f"{rid}.zip.tmp"
+        with zipfile.ZipFile(tmp_zip, "w") as z:
+            z.write(pasta / "relato.txt", f"{rid}/relato.txt", compress_type=zipfile.ZIP_DEFLATED)
+            for a in gravados:                     # prints e mídia já vêm comprimidos: só guarda
+                comp = zipfile.ZIP_DEFLATED if a["nome"].lower().endswith((".txt", ".log", ".json", ".csv", ".srt",
+                                                                            ".bmp", ".wav")) else zipfile.ZIP_STORED
+                z.write(pasta / "anexos" / a["nome"], f"{rid}/anexos/{a['nome']}", compress_type=comp)
+        os.replace(tmp_zip, pasta / f"{rid}.zip")
+    except ErroRelato:
+        shutil.rmtree(pasta, ignore_errors=True)
+        raise
+    except OSError as e:
+        shutil.rmtree(pasta, ignore_errors=True)
+        if getattr(e, "errno", None) == 28:
+            raise ErroRelato("Não consegui salvar o relato: o disco do app está cheio.", 507) from e
+        raise ErroRelato(f"Não consegui salvar o relato ({type(e).__name__}). Tente de novo.", 500) from e
+    _limpar_relatos(base)
+    return {"id": rid, "arquivo": str(pasta / "relato.txt"), "nome": rid, "texto": texto, "pasta": str(pasta),
+            "zip": f"{rid}.zip", "anexos": gravados}
+
+
+def _tamanho(f) -> int | None:
+    """Tamanho de um arquivo aberto (sem ler): None se não der para saber (aí a cópia confere bloco a bloco)."""
+    try:
+        pos = f.tell()
+        f.seek(0, os.SEEK_END)
+        fim = f.tell()
+        f.seek(pos)
+        return fim - pos
+    except (AttributeError, OSError, ValueError):
+        return None

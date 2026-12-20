@@ -25,7 +25,10 @@ from pathlib import Path
 #  2) o build do fim de novembro (n8.1.3-1018): o BtbN guarda o build do último dia de cada mês por tempo
 #     indeterminado (tags mensais desde 01/2025 ainda existem), então este continua valendo depois.
 # Ao trocar: baixar o .zip, conferir bin/ffmpeg.exe e bin/ffprobe.exe e colar aqui o SHA-256 (sha256sum).
-_BTBN = "https://github.com/BtbN/FFmpeg-Builds/releases/download/"
+# 1.6.3: o repositório mudou de BtbN/FFmpeg-Builds para FFmpeg-Builds/FFmpeg-Builds (o antigo só redireciona).
+# Conferido em 20/12 (curl -sIL): os dois pacotes respondem no endereço novo com o mesmo arquivo (mesmo id de
+# anexo e tamanho), então os SHA-256 não mudam.
+_BTBN = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/"
 FFMPEG_PACOTES = (
     (_BTBN + "autobuild-2026-12-20-12-53/ffmpeg-n8.1.4-43-gfc652537fd-win64-gpl-8.1.zip",
      "2508c6a64519c9727c8d27765e7fa0ca2c7644f0cf93c70726b0f7ce51bdceab"),
@@ -158,6 +161,24 @@ def _extrair_ffmpeg(zipp: Path, bin_destino: Path) -> None:
         raise RuntimeError(f"o pacote do FFmpeg veio sem {', '.join(faltando)}")
 
 
+MOVER_TENTATIVAS = 10      # 1.6.3: antivírus (Defender) examinando o ffmpeg.exe novo segura a pasta por segundos
+MOVER_ESPERA = 1.0
+
+
+def _mover(de: Path, para: Path) -> None:
+    """Renomeia uma pasta, com até MOVER_TENTATIVAS tentativas (1 s entre elas) se o Windows recusar
+    (PermissionError/OSError: antivírus ou o indexador com um arquivo aberto lá dentro)."""
+    import time
+    for n in range(MOVER_TENTATIVAS):
+        try:
+            de.replace(para)
+            return
+        except OSError:                                # PermissionError é um OSError
+            if n == MOVER_TENTATIVAS - 1:
+                raise
+            time.sleep(MOVER_ESPERA)
+
+
 def ffmpeg(raiz: Path) -> None:
     """Instala o FFmpeg estável 8.1 ou troca o "master" pelo estável.
     Quem já está num 8.1 (ou outra versão de lançamento) NÃO é trocado, mesmo que seja um build diferente do fixado
@@ -176,6 +197,16 @@ def ffmpeg(raiz: Path) -> None:
     # e uma instalação interrompida no meio não deixa um ffmpeg.exe pela metade que pareceria "já instalado".
     novo, velho = raiz / "ferramentas" / "ffmpeg_novo", raiz / "ferramentas" / "ffmpeg_antigo"
     shutil.rmtree(novo, ignore_errors=True)
+    if not alvo.exists() and (velho / "bin" / "ffmpeg.exe").exists():
+        # 1.6.3: uma troca anterior parou no meio (PC desligou, antivírus segurando a pasta): o FFmpeg que
+        # funcionava ficou em ffmpeg_antigo. Volta ele para o lugar em vez de apagar (o app continua abrindo).
+        print("   Restaurando o FFmpeg anterior (a última troca parou no meio)...", flush=True)
+        shutil.rmtree(pasta, ignore_errors=True)
+        _mover(velho, pasta)
+        if not _ffmpeg_eh_master(alvo):
+            print("   FFmpeg já instalado.")
+            return
+        troca = True
     shutil.rmtree(velho, ignore_errors=True)
     zipp = _baixar_ffmpeg(raiz)
     try:
@@ -185,14 +216,20 @@ def ffmpeg(raiz: Path) -> None:
         if _linha_versao(novo / "bin" / "ffmpeg.exe") and not _ffmpeg_eh_estavel(novo / "bin" / "ffmpeg.exe"):
             raise RuntimeError("o pacote baixado não tem o FFmpeg estável")
         if pasta.exists():
-            pasta.replace(velho)
-        novo.replace(pasta)
+            _mover(pasta, velho)
+        _mover(novo, pasta)
         shutil.rmtree(velho, ignore_errors=True)
     finally:
         zipp.unlink(missing_ok=True)
         shutil.rmtree(novo, ignore_errors=True)
         if not alvo.exists() and velho.exists():      # deu errado no meio da troca: volta o antigo
-            velho.replace(pasta)
+            try:
+                if pasta.exists():
+                    shutil.rmtree(pasta, ignore_errors=True)
+                _mover(velho, pasta)
+            except OSError as e:                      # fica em ffmpeg_antigo; a próxima instalação restaura
+                print(f"   Não deu para voltar o FFmpeg anterior agora ({e}); ele volta na próxima instalação.",
+                      flush=True)
     print("   FFmpeg estável pronto." if troca else "   FFmpeg pronto.")
 
 

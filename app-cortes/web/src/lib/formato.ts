@@ -166,3 +166,18 @@ export function textoHorario(dia: string, horario: string): string {
   if (s === 'atrasado') return `Era para ${rotuloDia(dia)}${horario ? ` às ${horario}` : ''}`
   return horario ? `Postar às ${horario}` : 'Sem horário'
 }
+
+/** 1.6.3: tira os ids internos do motor das mensagens ("E1: A montagem…", "C2: …", "(C1, C2 e C5)"). O motor novo já
+ *  manda o texto sem eles; isto é só por garantia (motor antigo ou mensagem que escapou). */
+export function semIdsInternos(t: string): string {
+  return t
+    .replace(/\s*\((?:[CE]\d+(?:\s*,\s*|\s+e\s+))*[CE]\d+\)/g, '')
+    .replace(/(^|[\s(—–-])[CE]\d+:\s*/g, '$1')
+    .replace(/ {2,}/g, ' ')
+}
+
+/** 1ª linha da mensagem do lote, sem ids internos e sem o nome técnico da etapa ("Erro na etapa renderizar"). */
+export function linhaMensagem(m: string, modo?: string): string {
+  return semIdsInternos(m.split('\n')[0] ?? '')
+    .replace(/^Erro na etapa renderizar\.?$/i, modo === 'edicao' ? 'gerando o vídeo' : 'gerando os vídeos')
+}

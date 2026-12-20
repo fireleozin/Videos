@@ -241,3 +241,55 @@ def test_versao_app_usa_a_instalada(monkeypatch, tmp_path):
     assert placa_video._versao_app() == "1.6.2.2"                                 # a instalada manda
     (tmp_path / "versao_instalada.json").write_text("{estragado", encoding="utf-8")
     assert placa_video._versao_app() == "1.6.3"
+
+
+# ---------------------------------------------------------------- 1.6.3 (crítico de funções)
+def test_processador_so_ganha_com_mais_de_10_por_cento(monkeypatch):
+    monkeypatch.setattr(midia, "versao_ffmpeg", lambda: 8)
+    assert placa_video.encoder_pelo_teste(_teste(30.0, 32.0)) is None, "placa 7% mais lenta: ruído, segue a placa"
+    assert placa_video.encoder_pelo_teste(_teste(30.0, 33.0)) is None, "exatamente 10%: ainda não"
+    assert placa_video.encoder_pelo_teste(_teste(30.0, 33.5)) == "libx264"
+
+
+def test_teste_com_mais_de_60_dias_nao_decide(monkeypatch):
+    import time
+    monkeypatch.setattr(midia, "versao_ffmpeg", lambda: 8)
+    t = dict(_teste(20, 50), quando=time.time() - 61 * 86400)
+    assert placa_video.encoder_pelo_teste(t) is None
+    t["quando"] = time.time() - 10 * 86400
+    assert placa_video.encoder_pelo_teste(t) == "libx264"
+
+
+def test_placa_ou_driver_mudou_desde_o_teste(monkeypatch):
+    monkeypatch.setattr(midia, "versao_ffmpeg", lambda: 8)
+    placas = [{"nome": "AMD Radeon RX 6600", "driver": "31.0.24027.1012"}]
+    t = dict(_teste(20, 50), placas=placas)
+    monkeypatch.setattr(placa_video, "_assinatura_cache", {"agora": placa_video._assinatura_placas(placas)})
+    assert placa_video.encoder_pelo_teste(t) == "libx264"
+    novo = [{"nome": "AMD Radeon RX 6600", "driver": "32.0.12011.1036"}]          # driver atualizado
+    monkeypatch.setattr(placa_video, "_assinatura_cache", {"agora": placa_video._assinatura_placas(novo)})
+    assert placa_video.encoder_pelo_teste(t) is None
+    monkeypatch.setattr(placa_video, "_assinatura_cache", {"agora": ()})           # não deu para ler agora
+    assert placa_video.encoder_pelo_teste(t) == "libx264"
+
+
+def test_erro_da_placa_no_teste_nao_fixa_o_processador_depois_de_atualizar(monkeypatch):
+    monkeypatch.setattr(midia, "versao_ffmpeg", lambda: 8)
+    t = dict(_teste(gpu="erro"), versao_app="1.6.2")
+    monkeypatch.setattr(placa_video, "_versao_app", lambda: "1.6.2")
+    assert placa_video.encoder_pelo_teste(t) == "libx264"
+    monkeypatch.setattr(placa_video, "_versao_app", lambda: "1.6.3")
+    assert placa_video.encoder_pelo_teste(t) is None, "atualizou o app: a placa volta a ser tentada"
+    # o processador que GANHOU (medido) continua valendo depois da atualização
+    monkeypatch.setattr(placa_video, "_versao_app", lambda: "1.6.3")
+    assert placa_video.encoder_pelo_teste(dict(_teste(20, 50), versao_app="1.6.2")) == "libx264"
+
+
+def test_detector_na_placa_obedece_o_modo_seguro(monkeypatch):
+    monkeypatch.setenv("CORTES_TESTE_DML", "1")
+    monkeypatch.setattr(placa_video, "instalado", lambda: "1.20")
+    monkeypatch.delenv(placa_video.ENV_SEGURO, raising=False)
+    assert placa_video.ligado({"usar_placa_video": True}) is True
+    assert placa_video.ligado({"usar_placa_video": True, "render_seguro": True}) is False
+    monkeypatch.setenv(placa_video.ENV_SEGURO, "1")
+    assert placa_video.ligado({"usar_placa_video": True}) is False

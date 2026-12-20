@@ -479,7 +479,8 @@ const lotes: LoteMock[] = [
     id: '2026-12-11_200000_vlog_semana', nome: 'Vlog: um dia inteiro rodando', criado: AGORA - 46 * H, modo: 'edicao',
     formato: 'horizontal', etapa: 'revisao', progresso: 1, mensagem: 'Roteiro pronto para revisar', erro: null,
     log_final: null,
-    videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
+    // 1.6.3: original em 4K (com ?pc=fraco aparece "Vídeo pesado para este PC" antes de gerar)
+    videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false), largura: 3840, altura: 2160 }],
     plano: { modo: 'edicao', edicao: edicaoVlog() }, prontos: [], opcoes: { qualidade: '1080p' },
   },
   {
@@ -580,18 +581,21 @@ try {
     const pronto = cortesSexta()
     const c3 = pronto.find((c) => c.id === 'C3')
     if (c3) c3.erro_render = `A montagem do vídeo travou: andava devagar demais e ia levar horas, então foi interrompida. ${dica}`
+    // um corte que já saiu no modo seguro (sem memes e efeitos): oferece "Gerar de novo com tudo"
+    const c2 = pronto.find((c) => c.id === 'C2')
+    if (c2) c2.relatorio_render = { linha: 'Feito no modo seguro (processador, sem efeitos extras) · 9 min', seguro: true, placa: false, encoder: 'libx264' }
     lotes.push(
       {
         id: '2026-12-20_020400_travou_edicao', nome: 'Sex 18/12 · Edição completa', criado: AGORA - 2 * H, modo: 'edicao',
         formato: 'horizontal', etapa: 'erro', progresso: 0.4, mensagem: 'Erro na etapa renderizar',
-        erro: `Nenhum vídeo foi gerado. E1: ${msgEd}`,
+        erro: `Nenhum vídeo foi gerado. ${msgEd}`,
         log_final: '[02:04:09] Iniciando etapa renderizar\n[02:08:15] Vigia encerrou ffmpeg.exe: ffmpeg.exe ficou 120 s sem avançar\n[02:10:20] Vigia encerrou ffmpeg.exe: ffmpeg.exe ficou 120 s sem avançar',
         videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
         plano: { modo: 'edicao', edicao: ed }, prontos: [], opcoes: { qualidade: '1080p' }, canal: 'danilo',
       },
       {
         id: '2026-12-20_011500_travou_cortes', nome: 'Sáb 19/12 · 4 cortes', criado: AGORA - 3 * H, modo: 'cortes',
-        formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '3 vídeo(s) pronto(s) e 1 com erro', erro: null,
+        formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '3 de 4 vídeos prontos. Faltou o corte das 15:00: a montagem travou.', erro: null,
         log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: pronto },
         prontos: pronto.filter((c) => c.aprovado && !c.erro_render).map((c, i) => prontoDe(c, i + 3)),
         opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
@@ -660,6 +664,10 @@ function atualizarSimulacao() {
         l.progresso = 1
         l.mensagem = 'Vídeos prontos'
         l.eta_s = null
+        // 1.6.3: o que saiu no modo seguro fica marcado no relatório (selo "Feito no modo seguro" e "Gerar de novo com tudo")
+        const rel = { linha: l.modo_seguro ? 'Feito no modo seguro (processador, sem efeitos extras) · 6 min' : 'Feito com a placa de vídeo (AMD) · 3 min', seguro: !!l.modo_seguro }
+        if (l.plano?.modo === 'cortes') l.plano.cortes.filter((c) => c.aprovado).forEach((c) => { c.relatorio_render = { ...c.relatorio_render, ...rel }; delete c.erro_render })
+        else if (l.plano?.modo === 'edicao') { l.plano.edicao.relatorio_render = { ...l.plano.edicao.relatorio_render, ...rel }; delete l.plano.edicao.erro_render }
         if (l.plano?.modo === 'cortes') l.prontos = l.plano.cortes.filter((c) => c.aprovado).map((c, i) => prontoDe(c, i))
         else if (l.plano?.modo === 'edicao') {
           const e = l.plano.edicao
@@ -1165,6 +1173,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     // 1.6.3: o último pedido (os testes conferem o "+seguro")
     try { (window as unknown as { __ultimoRender?: unknown }).__ultimoRender = { lote: l.id, ...(corpo as object ?? {}) } } catch { /* sem janela */ }
     l.etapa = 'renderizando'
+    l.modo_seguro = !!(corpo as { itens?: string[] } | null)?.itens?.includes('+seguro')
     l.etapa_desde = Date.now() / 1000
     l.progresso = 0
     l._renderAte = segundos() + 12

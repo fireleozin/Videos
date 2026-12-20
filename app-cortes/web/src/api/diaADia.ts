@@ -1,6 +1,6 @@
 // Rotas da 1.4.1 (uso do dia a dia). Contrato em docs/API.md › "Rotas da 1.4.1".
 // Com ?mock=1 respondem dados de exemplo daqui mesmo (mockDiaADia.ts), sem passar pelo mock geral.
-import { MOCK, enviarArquivo, pedirAoApp } from './client'
+import { ErroApi, MOCK, MSG_SEM_CONEXAO, enviarArquivo, pedirAoApp } from './client'
 import type { ResultadoPost } from './types'
 
 async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promise<T> {
@@ -11,6 +11,34 @@ async function pedir<T>(metodo: string, caminho: string, corpo?: unknown): Promi
   return pedirAoApp<T>(metodo, caminho, corpo)
 }
 const e = encodeURIComponent
+
+export interface AnexoSalvo { nome: string; bytes: number; tipo: 'imagem' | 'arquivo' }
+export interface RelatoSalvo { id: string; nome: string; texto: string; pasta: string; zip: string; anexos: AnexoSalvo[] }
+
+async function relatarComAnexos(descricao: string, anexos: { arquivo: File; nome: string }[]): Promise<RelatoSalvo> {
+  if (MOCK) {
+    const { responderDia } = await import('./mockDiaADia')
+    return responderDia('POST', '/api/diagnostico/relato', {
+      descricao, anexos: anexos.map((a) => ({ nome: a.nome, bytes: a.arquivo.size, tipo: a.arquivo.type })),
+    }) as Promise<RelatoSalvo>
+  }
+  const form = new FormData()
+  form.append('descricao', descricao)
+  for (const a of anexos) form.append('anexos', a.arquivo, a.nome)
+  let r: Response
+  try {
+    r = await fetch('/api/diagnostico/relato', { method: 'POST', body: form })
+  } catch {
+    throw new ErroApi(0, MSG_SEM_CONEXAO)
+  }
+  if (!r.ok) {
+    let msg = r.status === 413 ? 'Os anexos ficaram grandes demais. Tire algum e tente de novo.' : `Erro ${r.status}`
+    try { const j = await r.json(); if (typeof j?.detail === 'string') msg = j.detail } catch { /* sem corpo JSON */ }
+    if ([502, 503, 504].includes(r.status)) throw new ErroApi(0, MSG_SEM_CONEXAO)
+    throw new ErroApi(r.status, msg)
+  }
+  return r.json() as Promise<RelatoSalvo>
+}
 
 // ------------------------------------------------------------------ tipos
 export interface EstadoExportar {
@@ -98,7 +126,9 @@ export interface PendenteResultado { lote: string; item_id: string; titulo: stri
 // ------------------------------------------------------------------ rotas
 export const apiDia = {
   diagnostico: () => pedir<{ texto: string; gerado_em: number }>('GET', '/api/diagnostico'),
-  relatar: (descricao: string) => pedir<{ nome: string; texto: string; pasta: string }>('POST', '/api/diagnostico/relato', { descricao }),
+  /** "Relatar problema": texto + anexos (prints colados, arquivos) num multipart. Grava a pasta do relato e o .zip. */
+  relatar: (descricao: string, anexos: { arquivo: File; nome: string }[] = []) => relatarComAnexos(descricao, anexos),
+  abrirRelato: (id: string) => pedir<{ ok: boolean; caminho: string }>('POST', `/api/diagnostico/relato/${e(id)}/abrir`),
 
   exportar: (itens: { lote: string; item: string }[], destino: string, com_legenda = true) =>
     pedir<EstadoExportar>('POST', '/api/exportar', { itens, destino, com_legenda }),

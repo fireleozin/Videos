@@ -21,11 +21,13 @@ class Travou(RuntimeError):
 
 
 class Lento(Travou):
-    """1.6.3: o ffmpeg andava, mas devagar demais (tempo processado ÷ tempo gasto abaixo do mínimo depois do
-    aquecimento). É uma trava para a memória de travas do render: não adianta esperar horas até o teto."""
+    """1.6.3: o ffmpeg andava, mas devagar demais: no ritmo dos últimos minutos ele só terminaria depois do tempo
+    máximo (o teto), então encerrar agora economiza horas. É uma trava para a memória de travas do render."""
 
 
 AQUECIMENTO_LENTO = 300.0   # s: antes disso não se mede a velocidade (abrir 4K, pular até o trecho, etc.)
+JANELA_CURTA = 60.0         # s: ritmo dos últimos 60 s (um começo lento que já voltou ao normal não é lentidão)
+_VEL_EPS = 1e-4             # x do tempo real: piso da velocidade na projeção (evita dividir por zero)
 
 
 def _agora() -> float:
@@ -37,21 +39,28 @@ def _agora() -> float:
 class Vigia:
     """Vigia de travamento: encerra os processos se ninguém chamar batida() por `parado` segundos, ou se passar do
     teto absoluto. Para leituras/gravações em laço (desfoque, análise) e para o ffmpeg com -progress.
-    velocidade_min (1.6.3): com o ffmpeg informando o tempo processado (progresso()), depois de `aquecimento` s
-    encerra se ele estiver andando devagar demais: tanto a média desde o começo quanto a dos últimos `aquecimento` s
-    abaixo de velocidade_min (segundos de vídeo por segundo de relógio). Só a média geral podia esconder uma queda
-    no meio; só a janela podia acusar um trecho pesado passageiro: as duas abaixo = lento de verdade."""
+    velocidade_min (1.6.3) liga o detector de lentidão (o ffmpeg informa o tempo processado com progresso()):
+    - com `duracao` e `teto`: depois de `aquecimento` s, projeta quando ele termina no ritmo atual,
+      decorrido + (duracao - processado) / velocidade, e só encerra se a projeção passar do teto (ele ia ser
+      encerrado mesmo, só que horas depois). A velocidade é a MELHOR entre a janela de `aquecimento` s e a dos
+      últimos JANELA_CURTA s: um começo lento (antivírus, HD acordando, outro programa pesado) que já voltou ao
+      normal não é encerrado; uma queda duradoura é, bem antes do teto;
+    - sem duração (ou sem teto): só depois de 2 x aquecimento, e só se as duas janelas estiverem abaixo de
+      velocidade_min."""
 
     def __init__(self, procs: list, parado: float = 120.0, teto: float | None = None, nome: str = "ffmpeg",
-                 velocidade_min: float | None = None, aquecimento: float = AQUECIMENTO_LENTO, iniciar: bool = True):
+                 velocidade_min: float | None = None, aquecimento: float = AQUECIMENTO_LENTO, iniciar: bool = True,
+                 duracao: float | None = None):
         import threading
         self.procs, self.parado, self.teto, self.nome = list(procs), parado, teto, nome
         self.velocidade_min, self.aquecimento = velocidade_min, max(float(aquecimento), 1.0)
+        self.duracao = float(duracao) if duracao and float(duracao) > 0 else None
         self._t0 = self._ultima = _agora()
         self._amostras = [(self._t0, 0.0)]     # (relógio, tempo processado) para a média da janela
         self.processado = 0.0
         self.lento = False
         self.motivo = ""
+        self.detalhe = ""                      # números da lentidão (só para o log/diagnóstico)
         self._fim = threading.Event()
         self._th = threading.Thread(target=self._rodar, daemon=True)
         if iniciar:
@@ -70,19 +79,28 @@ class Vigia:
         while len(self._amostras) > 2 and self._amostras[1][0] <= corte:
             del self._amostras[0]                    # guarda uma amostra de antes da janela (a referência)
 
-    def velocidade(self, agora: float) -> tuple:
-        """(média desde o começo, média na janela dos últimos `aquecimento` s), em x do tempo real."""
-        gasto = max(agora - self._t0, 1e-6)
-        geral = self.processado / gasto
-        corte = agora - self.aquecimento
+    def _vel_janela(self, agora: float, janela: float) -> float:
+        """Velocidade (x do tempo real) nos últimos `janela` s (ou desde o começo, se ainda não deu esse tanto)."""
+        corte = agora - janela
         ref = self._amostras[0]
         for amostra in self._amostras:
             if amostra[0] <= corte:
                 ref = amostra
             else:
                 break
-        janela = (self.processado - ref[1]) / max(agora - ref[0], 1e-6)
-        return geral, janela
+        return (self.processado - ref[1]) / max(agora - ref[0], 1e-6)
+
+    def velocidade(self, agora: float) -> tuple:
+        """(média desde o começo, média na janela dos últimos `aquecimento` s), em x do tempo real."""
+        gasto = max(agora - self._t0, 1e-6)
+        return self.processado / gasto, self._vel_janela(agora, self.aquecimento)
+
+    def projecao(self, agora: float) -> float | None:
+        """Quando (s desde o começo) o ffmpeg termina no ritmo atual; None sem a duração esperada."""
+        if not self.duracao:
+            return None
+        vel = max(self._vel_janela(agora, self.aquecimento), self._vel_janela(agora, JANELA_CURTA), _VEL_EPS)
+        return (agora - self._t0) + max(self.duracao - self.processado, 0.0) / vel
 
     def checar(self, agora: float | None = None) -> str:
         """Motivo para encerrar agora ("" = segue). Não encerra nada; só decide."""
@@ -91,13 +109,28 @@ class Vigia:
             return f"{self.nome} ficou {self.parado:.0f} s sem avançar"
         if self.teto and agora - self._t0 > self.teto:
             return f"{self.nome} passou do tempo máximo ({self.teto:.0f} s)"
-        if self.velocidade_min and agora - self._t0 >= self.aquecimento:
-            geral, janela = self.velocidade(agora)
-            if max(geral, janela) < self.velocidade_min:
-                self.lento = True
-                return (f"{self.nome} estava lento demais ({max(geral, janela):.3f}x do tempo real; mínimo "
-                        f"{self.velocidade_min:.3f}x; {self.processado:.0f} s feitos em {agora - self._t0:.0f} s)")
-        return ""
+        if not self.velocidade_min:
+            return ""
+        decorrido = agora - self._t0
+        if self.duracao and self.teto:
+            if decorrido < self.aquecimento:
+                return ""
+            fim = self.projecao(agora)
+            if fim is None or fim <= self.teto:
+                return ""
+            vel = (self.duracao - self.processado) / max(fim - decorrido, 1e-6)
+            self.detalhe = (f"{vel:.3f}x do tempo real; {self.processado:.0f} de {self.duracao:.0f} s em "
+                            f"{decorrido:.0f} s; terminaria em ~{fim:.0f} s, teto {self.teto:.0f} s")
+        else:
+            if decorrido < 2 * self.aquecimento:
+                return ""
+            vel = max(self._vel_janela(agora, self.aquecimento), self._vel_janela(agora, JANELA_CURTA))
+            if vel >= self.velocidade_min:
+                return ""
+            self.detalhe = (f"{vel:.3f}x do tempo real; mínimo {self.velocidade_min:.3f}x; "
+                            f"{self.processado:.0f} s feitos em {decorrido:.0f} s")
+        self.lento = True
+        return f"{self.nome} estava lento demais ({self.detalhe})"
 
     def _rodar(self) -> None:
         while not self._fim.wait(2.0):
@@ -130,8 +163,9 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
     Estouro de qualquer um dos dois vira Travou (RuntimeError).
     duracao (s): duração esperada da saída. Perto do fim o ffmpeg para de informar progresso enquanto grava o
     final do arquivo (+faststart reescreve tudo; num HD comum leva minutos): aí só vale o teto absoluto.
-    velocidade_min (x do tempo real; só com parado): depois de AQUECIMENTO_LENTO s, encerra se o ffmpeg estiver
-    andando mais devagar que isso (o caso que o "parado" não pega: avança um pouquinho e leva horas). Vira Lento."""
+    velocidade_min (x do tempo real; só com parado) liga o detector de lentidão (ver Vigia): com duracao e timeout,
+    depois de AQUECIMENTO_LENTO s encerra se, no ritmo atual, o ffmpeg só terminaria depois do timeout (o caso que o
+    "parado" não pega: avança um pouquinho e leva horas). Vira Lento."""
     import threading
     from . import leve
     args = leve.args_ffmpeg(args)            # 1.6.1 (L3): modo PC leve = metade dos núcleos
@@ -143,7 +177,7 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
     else:
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_FLAGS, **kw)
         vigia = Vigia([proc], parado=parado or float("inf"), teto=timeout, nome=os_path_base(args[0]),
-                      velocidade_min=velocidade_min if eh_ffmpeg else None)
+                      velocidade_min=velocidade_min if eh_ffmpeg else None, duracao=duracao)
         saida, erro = [], []
 
         def ler_out():

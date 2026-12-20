@@ -154,9 +154,10 @@ def conferir_render(lote: str, itens: list | None = None, so_fortes: bool = Fals
         chave = sorted(([c.get("id"), c.get("horario"), c.get("trechos"), c.get("duracao_estimada")] for c in lista),
                        key=lambda x: str(x[0]))
     # 1.6.3 (A2): a prévia de verdade travou: a montagem pode travar também (aviso antes, com o caminho seguro)
-    travadas = [str(c.get("id")) for c in lista if c.get("previa_travou")]
+    travadas = [c for c in lista if c.get("previa_travou")]
     if travadas and "+seguro" not in [str(i) for i in (itens or [])]:
-        avisos.append(f"A prévia {'do' if len(travadas) == 1 else 'dos'} {', '.join(travadas)} travou. A montagem "
+        quem = "deste vídeo" if plano.get("modo") == "edicao" else "d" + pipeline.nomes_itens(travadas)
+        avisos.append(f"A prévia {quem} travou. A montagem "
                       f"pode travar também (se travar, ela para em poucos minutos). Para evitar, use “Gerar no "
                       f"modo seguro”.")
     assinatura = hashlib.sha1(json.dumps(chave, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -622,6 +623,11 @@ def iniciar_vigia(intervalo: float = 20.0) -> None:
         if not _vigia["parar"].is_set():
             return
         _vigia["th"].join(timeout=5)              # parado agora há pouco (atualização que não começou)
+        if _vigia["th"].is_alive():
+            # 1.6.3: a volta em andamento ainda não terminou: a mesma thread continua (desmarca o "parar"); criar
+            # outra deixaria duas filas disparando ao mesmo tempo
+            _vigia["parar"].clear()
+            return
     _vigia["parar"].clear()
 
     def laco():

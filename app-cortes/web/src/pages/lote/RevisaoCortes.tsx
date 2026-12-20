@@ -26,7 +26,7 @@ import { VistasGoPro } from './editor/VistasGoPro'
 import type { usePlano } from './usePlano'
 import { PedidoDoLote, VideosPorCamera, cameraDe, horaGravacao } from './Revisao141'
 import { MenuMais } from '../../components/MenuMais'
-import { AvisoGerar } from './modoSeguroUi'
+import { AvisoGerar, ultimaGeracaoTravou } from './modoSeguroUi'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -227,9 +227,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     // horários acabaram de ser redistribuídos: não há repetidos
     if (!horariosNovos) for (const h of repetidos) if (lista.filter((c) => c.horario === h).length > 1) problemas.push(`Dois cortes estão às ${h}.`)
     if (problemas.length && !(await confirmar({
-      titulo: 'Gerar os vídeos assim mesmo?',
+      titulo: seguro ? 'Gerar no modo seguro assim mesmo?' : 'Gerar os vídeos assim mesmo?',
       texto: <ul className="list-disc space-y-1 pl-5">{problemas.map((p) => <li key={p}>{p}</li>)}</ul>,
-      confirmar: 'Gerar assim mesmo',
+      confirmar: seguro ? 'Gerar no modo seguro assim mesmo' : 'Gerar assim mesmo',
     }))) return false
     if (await edit.salvar()) { (seguro && aoGerarSeguro ? aoGerarSeguro : aoRenderizar)(lista.map((c) => c.id)); return true }
     return false
@@ -667,7 +667,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         {/* 1.6.3: a prévia de algum marcado travou (ou deu erro) neste PC: avisa antes de gerar e oferece o modo seguro */}
-        <AvisoGerar itens={aprovados} gerando={gerando} desligado={!aprovados.length || !!lote.originais_apagados}
+        <AvisoGerar itens={aprovados} travouAntes={ultimaGeracaoTravou(lote)} gerando={gerando} desligado={!aprovados.length || !!lote.originais_apagados}
           aoSeguro={aoGerarSeguro ? () => gerar(aprovados, soFortes, false, true) : undefined} />
         <div className="flex items-center justify-between gap-6">
           {/* uma frase só: o que falta para fechar o dia (o resto fica na dica) */}

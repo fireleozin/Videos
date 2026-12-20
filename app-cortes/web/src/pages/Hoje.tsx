@@ -22,7 +22,7 @@ import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo, useConfirmar } from '../components/ui'
 import { useApp, useCanais, useHorarios } from '../lib/contexto'
-import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural } from '../lib/formato'
+import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural, linhaMensagem } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
 import { SeloEtapa } from './lote/LotePagina'
@@ -384,7 +384,7 @@ function LinhaLote({ l }: { l: LoteResumo }) {
             </span>
           ) : null}
           <span className="mt-1 block truncate text-[12px] text-texto3">
-            {l.mensagem.split('\n')[0]}{rodando && faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ''}
+            {linhaMensagem(l.mensagem, l.modo)}{rodando && faltam(l.eta_s) ? ` · ${faltam(l.eta_s)}` : ''}
           </span>
         </span>
         {l.etapa === 'revisao' && (

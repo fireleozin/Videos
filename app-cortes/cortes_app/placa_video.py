@@ -51,6 +51,11 @@ MARCA_ESPERA = "[placa de vídeo] esperando a outra tarefa"      # linhas que o 
 MARCA_COMECOU = "[placa de vídeo] teste começou"
 FPS_LENTO = 20.0         # exportação 1080p pelo processador abaixo disso: PC mais simples (sugere o PC leve)
 DRIVER_VELHO_DIAS = 2 * 365
+# 1.6.3: o processador só "ganha" do teste se a placa for mais de 10% mais lenta (uma diferença pequena é ruído:
+# outro programa abrindo, a placa esquentando) e o resultado vale por TESTE_VALIDADE_DIAS ou até a placa ou o
+# driver mudarem.
+MARGEM_PROCESSADOR = 1.10
+TESTE_VALIDADE_DIAS = 60
 
 
 def pasta() -> Path:
@@ -73,9 +78,16 @@ def instalado() -> str | None:
     return "?"
 
 
+ENV_SEGURO = "CORTES_RENDER_SEGURO"   # 1.6.3: o processo do render está no modo seguro (pipeline.renderizar)
+
+
 def ligado(cfg: dict | None = None) -> bool:
-    """Usar a placa no detector: Windows, componente instalado e a opção ligada (desligada por padrão)."""
+    """Usar a placa no detector: Windows, componente instalado e a opção ligada (desligada por padrão).
+    1.6.3: nunca no modo seguro (cfg["render_seguro"] ou o processo do render marcado com CORTES_RENDER_SEGURO):
+    lá tudo roda no processador."""
     if os.name != "nt" and not os.environ.get("CORTES_TESTE_DML"):
+        return False
+    if os.environ.get(ENV_SEGURO) or (cfg or {}).get("render_seguro"):
         return False
     try:
         cfg = cfg if cfg is not None else config.carregar()
@@ -602,17 +614,50 @@ def resumo(r: dict) -> dict:
 
 
 def _processador_ganhou(exp: dict) -> bool:
-    """A placa exportou mais devagar que o processador (mesmo clipe, mesmo filtro)."""
+    """A placa exportou mais de 10% mais devagar que o processador (mesmo clipe, mesmo filtro)."""
     try:
-        return float(exp["gpu_s"]) > float(exp["cpu_s"]) > 0
+        cpu = float(exp["cpu_s"])
+        return cpu > 0 and float(exp["gpu_s"]) > cpu * MARGEM_PROCESSADOR
     except (KeyError, TypeError, ValueError):
         return False
 
 
+_assinatura_cache: dict = {}
+
+
+def _assinatura_placas(placas: list | None = None) -> tuple:
+    """(nome, versão do driver) de cada placa, para saber se a placa ou o driver mudaram desde o teste. Sem
+    argumento: as placas deste PC agora (lidas uma vez por processo; trocar driver pede reiniciar)."""
+    if placas is None:
+        if "agora" not in _assinatura_cache:
+            try:
+                _assinatura_cache["agora"] = _assinatura_placas(placas_do_pc())
+            except Exception:  # noqa: BLE001
+                _assinatura_cache["agora"] = ()
+        return _assinatura_cache["agora"]
+    return tuple(sorted((str(p.get("nome") or ""), str(p.get("driver") or "")) for p in placas
+                        if isinstance(p, dict)))
+
+
+def teste_vale(t: dict, agora: float | None = None) -> bool:
+    """O resultado do teste ainda vale para decidir o encoder: tem menos de TESTE_VALIDADE_DIAS e a placa/o driver
+    são os mesmos de quando ele foi feito (testes sem essas informações não são barrados por elas)."""
+    quando = t.get("quando")
+    if isinstance(quando, (int, float)) and quando > 0:
+        if ((agora or time.time()) - float(quando)) / 86400 > TESTE_VALIDADE_DIAS:
+            return False
+    if isinstance(t.get("placas"), list):
+        atual = _assinatura_placas()
+        if atual and atual != _assinatura_placas(t["placas"]):
+            return False
+    return True
+
+
 def encoder_pelo_teste(teste: dict | None = None) -> str | None:
     """Para o encoder "auto" (midia.escolher_encoder): "libx264" se o último teste mostrou o processador mais rápido
-    que a placa, ou a placa falhando ao exportar; None se não há teste que valha (sem teste, teste antigo de 8 s ou
-    feito com outra versão do FFmpeg, placa indisponível ou mais rápida): aí segue a escolha de sempre."""
+    que a placa (por mais de 10%), ou a placa falhando ao exportar (nesta versão do app); None se não há teste que
+    valha (sem teste, teste antigo de 8 s, com mais de 60 dias, feito com outra versão do FFmpeg, outra placa ou outro
+    driver, placa indisponível ou mais rápida): aí segue a escolha de sempre."""
     t = teste if teste is not None else ultimo_teste()
     exp = (t or {}).get("exportacao") or {}
     if not isinstance(exp, dict) or float(exp.get("segundos") or 0) < 30:
@@ -624,7 +669,16 @@ def encoder_pelo_teste(teste: dict | None = None) -> str | None:
             return None                 # o FFmpeg mudou desde o teste (atualização): vale testar de novo
     except Exception:  # noqa: BLE001
         pass
-    if exp.get("gpu") == "erro" or (exp.get("gpu") == "ok" and _processador_ganhou(exp)):
+    if not teste_vale(t or {}):
+        return None                     # teste velho (60 dias) ou outra placa/driver: segue a escolha de sempre
+    if exp.get("gpu") == "erro":
+        # um erro da placa no teste não fixa o processador para sempre: depois de atualizar o app (driver e FFmpeg
+        # costumam vir junto), a placa volta a ser tentada (o render cai sozinho no processador se falhar)
+        feito_em = str((t or {}).get("versao_app") or "")
+        if feito_em and feito_em != "?" and _versao_app() not in ("?", feito_em):
+            return None
+        return "libx264"
+    if exp.get("gpu") == "ok" and _processador_ganhou(exp):
         return "libx264"
     return None
 

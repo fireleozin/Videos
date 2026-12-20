@@ -415,6 +415,10 @@ export interface VideoLote {
   hilights?: number[]
   /** 1.6.2: o original estava em HDR (o app converte para a cor normal em todo render) */
   hdr?: boolean
+  /** 1.6.3 (opcional; motor antigo não manda): tamanho da imagem do original em pixels, já considerando a rotação.
+   *  Usado no aviso "vídeo pesado para este PC" (fonte 4K na Edição completa). */
+  largura?: number
+  altura?: number
 }
 
 export interface Trecho {
@@ -574,6 +578,8 @@ export interface RelatorioRender {
   segundos?: number
   lufs?: number | null
   previa?: boolean
+  /** 1.6.3: feito no modo seguro (sem memes e efeitos) */
+  seguro?: boolean
 }
 export interface EfeitosUsados {
   /** [t, nome, tipo, duração] */
@@ -755,6 +761,8 @@ export interface Lote {
   serie_faturamento_pendente?: { data: string; canal: string; pergunta: string } | null
   /** selo da série congelado neste lote (calculado pelo dia da gravação) */
   selo_serie?: { texto: string; data: string; fixado_em: number } | null
+  /** 1.6.3: a geração atual (ou a última) foi pedida no modo seguro (processador, sem memes e efeitos) */
+  modo_seguro?: boolean
 }
 
 export interface LinhaDoTempo {

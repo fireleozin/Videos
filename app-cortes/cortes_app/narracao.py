@@ -71,7 +71,10 @@ AJUSTE_MAX = 15.0
 BROLL_MIN, BROLL_MAX = 2.0, 4.0        # cena sem fala no vlog
 BROLL_FRACAO = 0.35                    # no máximo 35% do vídeo final sem fala (vlog)
 BROLL_SEGUIDOS = 6.0                   # nunca mais que ~6 s seguidos sem fala (sem música/narração por cima)
-EXT_AUDIO = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wma"}
+# 1.6.3: + gravadores de Android: .3ga (AAC num contêiner 3GP), .amr (AMR-NB) e .awb (AMR-WB). O .3gp pode ser
+# vídeo OU só áudio: fica fora daqui e é decidido pelo conteúdo (e_audio)
+EXT_AUDIO = {".m4a", ".mp3", ".wav", ".aac", ".ogg", ".oga", ".opus", ".flac", ".wma", ".3ga", ".amr", ".awb"}
+EXT_VIDEO_COM_SOM = {".mp4", ".mov", ".mkv", ".webm", ".m4v", ".3gp"}   # a narração usa só o som deles
 ARQ = "narracao.json"
 VERSAO = 1
 # palavrões que a censura padrão do app não tem (só na legenda; o áudio fica como foi falado)
@@ -119,6 +122,15 @@ def _tem_imagem(caminho: str) -> bool:
         return False
 
 
+def e_audio(caminho: str) -> bool:
+    """O arquivo é só áudio? Pela extensão; o .3gp (vídeo ou gravação de voz do Android) pelo conteúdo: sem imagem
+    = áudio."""
+    suf = Path(str(caminho)).suffix.lower()
+    if suf in EXT_AUDIO:
+        return True
+    return suf == ".3gp" and not _tem_imagem(str(caminho))
+
+
 def validar_arquivo(caminho: str) -> str:
     """Caminho da narração conferido (existe, é áudio ou vídeo com som). Levanta ValueError com a explicação."""
     caminho = str(caminho or "").strip().strip('"')
@@ -129,8 +141,9 @@ def validar_arquivo(caminho: str) -> str:
         raise ValueError("Use o caminho completo da narração (ex.: D:\\Videos\\narracao.m4a).")
     if not p.is_file():
         raise ValueError(f"Não encontrei a narração no PC: {caminho}")
-    if p.suffix.lower() not in EXT_AUDIO and p.suffix.lower() not in {".mp4", ".mov", ".mkv", ".webm", ".m4v"}:
-        raise ValueError("A narração precisa ser um áudio (M4A, MP3, WAV, AAC, OGG, OPUS, FLAC) ou um vídeo com som.")
+    if p.suffix.lower() not in EXT_AUDIO | EXT_VIDEO_COM_SOM:
+        raise ValueError("A narração precisa ser um áudio (M4A, MP3, WAV, AAC, OGG, OPUS, FLAC, 3GA, 3GP, AMR) ou um "
+                         "vídeo com som.")
     if not tem_audio(str(p)):
         raise ValueError("Esse arquivo não tem som. Escolha o áudio da narração.")
     return str(p)
@@ -1391,8 +1404,9 @@ def _filtro_imagem(inf, W: int, H: int, fator: float, fps: int, depois: str = ""
             f"flags=lanczos[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1{fim}")
 
 
-def _executar(args: list, dur: float, cwd: Path | None = None) -> None:
-    midia.rodar(args, timeout=300.0 + 30.0 * max(dur, 1.0), parado=180.0, duracao=dur,
+def _executar(args: list, dur: float, cwd: Path | None = None, seguro: bool = False) -> None:
+    """seguro (1.6.3, modo seguro): o dobro de folga no teto (tudo no processador num PC que já travou)."""
+    midia.rodar(args, timeout=300.0 + (60.0 if seguro else 30.0) * max(dur, 1.0), parado=180.0, duracao=dur,
                 cwd=str(cwd) if cwd else None)
 
 
@@ -1476,7 +1490,14 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             legs.append("narr.ass")
 
     # 3) cada pedaço vira um arquivo, um de cada vez (memória baixa), já com o encoder final
-    enc = "libx264" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
+    # 1.6.3: modo seguro ("Gerar no modo seguro"): tudo no processador (libx264, a decodificação já é no processador
+    # aqui) e teto maior. A narração não tem meme, emoji nem efeito de imagem; a legenda, o desfoque de placas, a
+    # música e o bipe continuam iguais.
+    seguro = bool(cfg.get("render_seguro")) and not previa
+
+    def _exe(args_, dur_, cwd_=None):
+        _executar(args_, dur_, cwd_, seguro=seguro)
+    enc = "libx264" if previa or seguro else midia.escolher_encoder(cfg.get("encoder", "auto"))
     queda = None
 
     def venc():
@@ -1527,7 +1548,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
                 entradas += ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]
                 filtro += ";[1:a]anull[a]"
             (trabalho / f"seg_{k:04d}.txt").write_text(filtro, encoding="utf-8")
-            _executar(entradas + midia.args_filtro_arquivo(f"seg_{k:04d}.txt") +
+            _exe(entradas + midia.args_filtro_arquivo(f"seg_{k:04d}.txt") +
                       ["-map", "[v]", "-map", "[a]", "-t", f"{dur_o:.3f}", *venc(), "-g", str(fps * 2),
                        "-pix_fmt", "yuv420p", *midia.TAGS_BT709, "-c:a", "pcm_s16le", "-ar", "48000", "-ac", "2", arq.name],
                       dur_o, trabalho)
@@ -1544,7 +1565,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         lista, soma = gravar_pedacos()
     (trabalho / "lista.txt").write_text("\n".join(lista) + "\n", encoding="utf-8")
     prog(0.82, "Juntando as cenas")
-    _executar([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "lista.txt", "-c", "copy",
+    _exe([midia.FFMPEG, "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", "lista.txt", "-c", "copy",
                "base.mkv"], soma, trabalho)
     for k in range(len(pedacos)):            # os pedaços já estão no base.mkv: libera o disco logo
         (trabalho / f"seg_{k:04d}.mkv").unlink(missing_ok=True)
@@ -1587,10 +1608,10 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         else:
             partes.append(f"{cola},aformat=sample_rates=48000:channel_layouts=stereo[n]")
         (trabalho / "narr.txt").write_text(";\n".join(partes), encoding="utf-8")
-        _executar([midia.FFMPEG, "-v", "error", "-y", "-i", arquivo] + midia.args_filtro_arquivo("narr.txt") +
+        _exe([midia.FFMPEG, "-v", "error", "-y", "-i", arquivo] + midia.args_filtro_arquivo("narr.txt") +
                   ["-map", "[n]", "-c:a", "pcm_s16le", "narr.wav"], total, trabalho)
     else:
-        _executar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
+        _exe([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo",
                    "-t", f"{total:.3f}", "-c:a", "pcm_s16le", "narr.wav"], total, trabalho)
 
     # 5) mistura final (o vídeo não é gravado de novo): narração na frente, som original baixo (nunca zerado) e
@@ -1641,7 +1662,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         graf.append("[mix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
     temp = trabalho / ("final" + saida.suffix)
-    _executar([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
+    _exe([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]
               + (mist.entradas() if mist is not None else [])
               + midia.args_filtro_arquivo("final.txt")
               + ["-map", "0:v", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-ar", "48000",
@@ -1677,7 +1698,10 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     if musica_nome:
         linha += f" · música {musica_nome}"
     item["placas_borradas"] = len(placas_usadas)
-    item["relatorio_render"] = {"placas_borradas": len(placas_usadas), "linha": linha, "encoder": enc, "queda": queda, "etapas": {
+    if seguro:
+        linha += " · modo seguro (processador)"
+    item["relatorio_render"] = {"placas_borradas": len(placas_usadas), "linha": linha, "encoder": enc, "queda": queda,
+        "seguro": seguro, "etapas": {
         "total_s": round(time.time() - t0, 1)}, "avisos": list(p.get("avisos") or []) + avisos_render,
         "lufs": lufs, "pico_dbtp": pico, **({"musica": musica_nome} if musica_nome else {})}
     if not previa:

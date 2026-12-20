@@ -10,11 +10,11 @@ import { Botao, BotaoCopiar, Cartao, Interruptor, Selo, corNota } from '../../co
 import { Video } from '../../components/Midia'
 import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../components/Postagem'
 import { useApp } from '../../lib/contexto'
-import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario } from '../../lib/formato'
+import { agoraHHMM, cx, diaDePostar, diaISO, mmss, semIdsInternos, situacaoHorario, textoHorario } from '../../lib/formato'
 import { linkPublicar } from '../../lib/publicar'
 import { AvisoCurtaFalhou } from './VersaoCurta'
 import { SeloAprovadoPeloApp } from '../../components/FilaNoite'
-import { DICA_MODO_SEGURO, seguroAjuda } from './modoSeguro'
+import { DICA_MODO_SEGURO, FORA_NO_SEGURO, LINHA_MODO_SEGURO, falhaDeTrava, seguroAjuda } from './modoSeguro'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -39,7 +39,12 @@ export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]
   return { lista, proximo, pendentes }
 }
 
-function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; proximo: boolean; aoMudar: (p: Pronto) => void }) {
+function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo }: {
+  lote: Lote; p: Pronto; proximo: boolean; aoMudar: (p: Pronto) => void
+  /** 1.6.3: gera de novo só este item, do jeito normal (com memes e efeitos) */
+  aoRefazer?: (id: string) => void
+  refazendo?: string | null
+}) {
   const { config } = useApp()
   const toast = useToast()
   const [descartando, setDescartando] = useState(false)
@@ -70,6 +75,8 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   // 1.4.0: "Feito com a placa de vídeo (AMD) · 4 min" (o motor guarda no corte do plano)
   const item = lote.plano?.modo === 'cortes' ? lote.plano.cortes.find((c) => c.id === p.item_id) : lote.plano?.modo === 'edicao' ? lote.plano.edicao : undefined
   const linhaRender = item?.relatorio_render?.linha
+  // 1.6.3: feito no modo seguro: diz o que ficou de fora e oferece refazer com tudo (a versão curta é do mesmo item)
+  const feitoSeguro = !!item?.relatorio_render?.seguro && p.versao !== 'curta'
 
   return (
     <Cartao id={p.versao === 'curta' ? `pronto-${p.item_id}-curta` : `pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
@@ -99,7 +106,8 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
           {item && 'parte' in item && item.parte && (
             <Selo cor="violeta" icone={Split} titulo={`O vídeo mostra “PARTE ${item.parte.n}” no começo. Poste a Parte 1 antes da Parte 2.`}>Parte {item.parte.n}/{item.parte.de}</Selo>
           )}
-          {linhaRender && (
+          {/* no modo seguro a faixa abaixo já diz como foi feito */}
+          {linhaRender && !feitoSeguro && (
             <span className="flex items-center gap-1 whitespace-nowrap text-texto3" title="Como o vídeo foi feito neste PC">
               <Cpu className="h-3.5 w-3.5" aria-hidden />{linhaRender}
             </span>
@@ -119,6 +127,21 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
                 <Link to={linkPublicar({ lote: lote.id, item_id: p.item_id, versao: p.versao })} className="-my-1.5 inline-flex h-8 items-center rounded-md px-1 text-primario-claro hover:bg-painel3 hover:underline">Escrever em Publicar</Link></p>}
           {tags && <p className="mt-1 truncate text-texto2">{tags}</p>}
         </div>
+
+        {feitoSeguro && (
+          <div className="mt-2 flex max-w-[720px] flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-info/25 bg-info/[0.06] py-1 pl-2.5 pr-1 text-[13px] leading-5">
+            <span className="flex min-w-0 flex-1 items-center gap-1.5 text-texto">
+              <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-info" aria-hidden />
+              Feito no modo seguro: {FORA_NO_SEGURO}.
+            </span>
+            {aoRefazer && !lote.originais_apagados && (
+              <Botao tam="sm" variante="fantasma" icone={RotateCcw} className="shrink-0 text-texto" carregando={refazendo === p.item_id}
+                disabled={!!refazendo && refazendo !== p.item_id}
+                title="Gera este vídeo de novo do jeito normal, com memes e efeitos."
+                onClick={() => aoRefazer(p.item_id)}>Gerar de novo com tudo</Botao>
+            )}
+          </div>
+        )}
 
         {avisos.length > 0 && (
           <ul className="mt-2 max-w-[720px] space-y-1.5">
@@ -162,7 +185,12 @@ function LinhaPronto({ lote, p, proximo, aoMudar }: { lote: Lote; p: Pronto; pro
   )
 }
 
-export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto[]) => void }) {
+export function Prontos({ lote, aoMudar, aoRefazer, refazendo }: {
+  lote: Lote; aoMudar: (lista: Pronto[]) => void
+  /** 1.6.3: "Gerar de novo com tudo" nos vídeos feitos no modo seguro (gera só aquele item, do jeito normal) */
+  aoRefazer?: (id: string) => void
+  refazendo?: string | null
+}) {
   const { config } = useApp()
   const { lista, proximo } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
   const [verDescartados, setVerDescartados] = useState(false)
@@ -188,6 +216,7 @@ export function Prontos({ lote, aoMudar }: { lote: Lote; aoMudar: (lista: Pronto
       )}
       {visiveis.map((p) => (
         <LinhaPronto key={`${p.item_id}${p.versao ?? ''}`} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
+          aoRefazer={aoRefazer} refazendo={refazendo}
           aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id && x.versao === novo.versao ? novo : x)))} />
       ))}
     </div>
@@ -237,7 +266,7 @@ export function falhasDeRender(lote: Lote): FalhaRender[] {
 
 /** "trecho 2 do V1 começa depois do fim do vídeo" → frase simples (com "vídeo 1") e, à parte, o texto técnico. */
 function explicar(motivo: string): { frase: string; tecnico?: string; dica: string } {
-  let t = motivo.trim()
+  let t = semIdsInternos(motivo.trim())
   let tecnico: string | undefined
   const m = t.match(/^(.+?)\s*\(([\s\S]+)\)\s*$/)
   if (m && m[1].trim().length > 6) { t = m[1].trim(); tecnico = m[2].trim() }
@@ -292,16 +321,29 @@ export function NaoGerados({ lote, falhas, aoTentar, aoSeguro, tentando, aoAjust
                   <p className="mt-1 break-words rounded-lg border border-linha bg-fundo/60 px-2.5 py-1.5 font-mono text-[12px] leading-[18px] text-texto3">{tecnico}</p>
                 </details>
               )}
-              {(podeTentar || aoAjustar) && (
-                <div className="mt-3 flex flex-wrap gap-2">
-                  {podeTentar && <Botao icone={RotateCcw} carregando={tentando === f.id} disabled={!!tentando && tentando !== f.id} onClick={() => aoTentar!(f.id)}>Tentar de novo só este {lote.modo === 'edicao' ? 'vídeo' : 'corte'}</Botao>}
-                  {podeTentar && aoSeguro && seguroAjuda(f.motivo) && (
-                    <Botao icone={ShieldCheck} title={DICA_MODO_SEGURO} carregando={tentando === `seguro:${f.id}`}
-                      disabled={!!tentando && tentando !== `seguro:${f.id}`} onClick={() => aoSeguro(f.id)}>Gerar no modo seguro</Botao>
-                  )}
-                  {aoAjustar && !lote.originais_apagados && <Botao variante="fantasma" icone={SlidersHorizontal} onClick={aoAjustar}>Ajustar na revisão</Botao>}
-                </div>
-              )}
+              {(podeTentar || aoAjustar) && (() => {
+                const oQue = lote.modo === 'edicao' ? 'vídeo' : 'corte'
+                const comSeguro = podeTentar && !!aoSeguro && seguroAjuda(f.motivo)
+                // travou ou ficou lento: tentar igual tende a travar de novo; o modo seguro vira o botão principal
+                const seguroPrincipal = comSeguro && falhaDeTrava(f.motivo)
+                const tentar = podeTentar && (
+                  <Botao key="tentar" icone={RotateCcw} carregando={tentando === f.id}
+                    disabled={!!tentando && tentando !== f.id} onClick={() => aoTentar!(f.id)}>Tentar de novo só este {oQue}</Botao>
+                )
+                const seguro = comSeguro && (
+                  <span key="seguro" className="flex flex-col items-start">
+                    <Botao variante={seguroPrincipal ? 'primario' : 'secundario'} icone={ShieldCheck} title={DICA_MODO_SEGURO} carregando={tentando === `seguro:${f.id}`}
+                      disabled={!!tentando && tentando !== `seguro:${f.id}`} onClick={() => aoSeguro!(f.id)}>Gerar no modo seguro</Botao>
+                    <span className="mt-1 pl-1 text-[12px] leading-4 text-texto3">{LINHA_MODO_SEGURO}</span>
+                  </span>
+                )
+                return (
+                  <div className="mt-3 flex flex-wrap items-start gap-2">
+                    {seguroPrincipal ? [seguro, tentar] : [tentar, seguro]}
+                    {aoAjustar && !lote.originais_apagados && <Botao variante="fantasma" icone={SlidersHorizontal} onClick={aoAjustar}>Ajustar na revisão</Botao>}
+                  </div>
+                )
+              })()}
             </div>
           </Cartao>
         )
