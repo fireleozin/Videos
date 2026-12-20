@@ -56,7 +56,7 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
         <span className="num rounded-md bg-painel3 px-1.5 text-[12px] font-semibold leading-[22px] text-texto2">Dia {diaDaSerie(serie)}</span>
       </div>
       <div className="mt-2 flex items-baseline gap-1.5">
-        <span className="num font-placa text-[34px] font-semibold leading-none text-texto">R$ {dinheiro(feito)}</span>
+        <span className="num font-titulo text-[32px] font-extrabold leading-none tracking-[-0.045em] text-texto">R$ {dinheiro(feito)}</span>
         {total > 0 && <span className="num text-[13px] text-texto2">de R$ {dinheiro(total)}</span>}
       </div>
       {total > 0 ? (

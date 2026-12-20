@@ -9,7 +9,7 @@ import { Miniatura, Video } from '../components/Midia'
 import { BotaoAbrirPasta, caminhoNoLote } from '../components/AbrirPasta'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Aviso, Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, Pagina, Selo, Vazio } from '../components/ui'
+import { Aviso, Botao, BotaoCopiar, Cartao, ErroCarregar, Esqueleto, HoraPlacar, Pagina, Selo, Vazio } from '../components/ui'
 import { useApp } from '../lib/contexto'
 import { agoraHHMM, cx, diaDeEpoch, diaISO, diaMaiusculo, mmss, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -208,7 +208,7 @@ export default function Publicar() {
                               <span className="mt-0.5 flex items-center gap-1.5 text-[12px] text-texto3">
                                 {c.descartado ? <span>Não vai ser postado · </span>
                                   : c.horario && (situacaoHorario(diaDe(c), c.horario) === 'futuro'
-                                    ? <><Clock className="h-3 w-3" /><span className="num">{c.horario}</span> · </>
+                                    ? <><Clock className="h-3 w-3" /><span className="num font-titulo font-bold tracking-[-0.02em] text-texto2">{c.horario}</span> · </>
                                     : <><History className="h-3 w-3 shrink-0" /><span className="whitespace-nowrap">{situacaoHorario(diaDe(c), c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${rotuloDia(diaDe(c))}`}</span> · </>)}
                                 <span className="num">{mmss(c.duracao)}</span>
                                 {c.versao && <span>{c.versao === 'curta' ? '· curta (Reels/TikTok)' : '· longa (YouTube)'}</span>}
@@ -234,10 +234,15 @@ export default function Publicar() {
                 <Video src={atual.url} poster={atual.miniatura_url} controls className={atual.formato === 'horizontal' ? 'aspect-video w-full' : 'aspect-[9/16] w-full'} textoSem="Vídeo pronto" />
               </div>
               <div className="min-w-[200px] flex-1">
+              {/* horário grande, de placar (estilo Rolo) */}
+              {atual.horario && situacaoHorario(diaDe(atual), atual.horario) === 'futuro' && (
+                <div className="mb-3 2xl:mt-4">
+                  <p className="text-olho uppercase text-texto2">Postar às</p>
+                  <HoraPlacar hora={atual.horario} className="mt-1 text-[64px] text-texto" />
+                </div>
+              )}
               <div className="flex flex-wrap gap-1.5 2xl:mt-3">
-                {atual.horario && (situacaoHorario(diaDe(atual), atual.horario) === 'futuro'
-                  ? <Selo icone={Clock}>Postar às {atual.horario}</Selo>
-                  : <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>)}
+                {atual.horario && situacaoHorario(diaDe(atual), atual.horario) !== 'futuro' && <Selo icone={History}>{textoHorario(diaDe(atual), atual.horario)}</Selo>}
                 <Selo>{mmss(atual.duracao)}</Selo>
                 <Selo>{atual.formato === 'horizontal' ? '16:9' : '9:16'}</Selo>
                 {atual.aprovado_pelo_app && <SeloAprovadoPeloApp />}

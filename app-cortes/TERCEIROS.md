@@ -49,6 +49,19 @@ as fontes por essa pasta (`fontsdir`), sem instalar nada no Windows.
 | TikTok Sans | TikTokSans-ExtraBold, TikTokSans-SemiBold (instâncias estáticas "36pt" da fonte variável oficial) | legendas "minimalista" e "neon" | tiktok/TikTokSans |
 | Instrument Serif | InstrumentSerif-Italic | legenda "editorial" (palavra-chave) | Instrument/instrument-serif |
 
+### Fontes da interface (telas do app)
+
+As telas usam duas fontes, servidas pelo próprio app (instaladas pelo `npm` em `web/node_modules/@fontsource*` e
+copiadas para `web/dist/assets/` no build). Nada é baixado do Google Fonts em tempo de execução: o app funciona offline.
+
+| Fonte | Pacote npm | Usada em | Licença | Origem |
+|---|---|---|---|---|
+| Inter (variável) | `@fontsource-variable/inter` | texto das telas | SIL OFL 1.1 | rsms/inter (Rasmus Andersson) |
+| Sora (pesos 600, 700 e 800, latim) | `@fontsource/sora` 5.x | títulos, horários e números grandes (1.7.1, visual do protótipo "Rolo") | SIL OFL 1.1 (Copyright 2019 The Sora Project Authors) | sora-xor/sora-font |
+
+O texto da licença vai junto de cada pacote (`LICENSE`). Até a 1.7.0 os títulos usavam a Barlow Condensed (também
+OFL 1.1), que saiu na 1.7.1.
+
 Os emojis das legendas (`emojis/`) são do Noto Emoji (Apache 2.0, licença em `emojis/LICENCA-Noto-Emoji.txt`).
 
 ## wordfreq (código Apache 2.0; dados CC BY-SA 4.0)

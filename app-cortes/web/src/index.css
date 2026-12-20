@@ -4,7 +4,7 @@
 @tailwind utilities;
 
 /* Temas da interface (Configurações › Sistema e atualizações › Cores do app). Cores em "R G B" para o Tailwind aplicar opacidade.
-   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite.
+   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite. D · Brasa (coral, do Rolo).
    Disciplina de cor: o primário só aparece no botão principal, no item escolhido, no interruptor ligado,
    nas caixas de marcar e nas barras de progresso. "atencao" é âmbar-avermelhado (nunca o amarelo da marca)
    e vem sempre com ícone. "contorno" = borda de campos e controles, com contraste >= 3:1 contra o fundo. */
@@ -47,6 +47,7 @@
   --capitulo-5: 232 159 92;
   --capitulo-6: 157 191 94;
   --primario-fundo-a: 0.08;
+  --apoio: 184 181 170;
   --selecao: #FFC72C4D;
 }
 :root[data-tema="painel"] {
@@ -88,6 +89,7 @@
   --capitulo-5: 143 209 106;
   --capitulo-6: 181 162 245;
   --primario-fundo-a: 0.12;
+  --apoio: 162 181 185;
   --selecao: #2DD4BF4D;
 }
 :root[data-tema="grafite"] {
@@ -129,7 +131,53 @@
   --capitulo-5: 230 193 79;
   --capitulo-6: 165 139 240;
   --primario-fundo-a: 0.12;
+  --apoio: 181 181 181;
   --selecao: #4D9BFF4D;
+}
+
+:root[data-tema="brasa"] {
+  /* D · Brasa (do protótipo Rolo): grafite quente e coral só nas ações; o texto sobre o coral é quase preto */
+  --fundo: 15 15 17;
+  --painel: 24 24 27;
+  --painel2: 34 34 39;
+  --painel3: 43 43 49;
+  --linha: 46 46 51;
+  --linha2: 69 69 76;
+  --texto: 243 241 236;
+  --texto2: 179 176 169;
+  --texto3: 165 162 155;
+  --sucesso: 79 208 138;
+  --atencao: 245 184 61;
+  --contorno: 110 109 114;
+  --erro: 255 107 111;
+  --info: 94 173 247;
+  --marca: 255 90 54;
+  --foco: 243 241 236;
+  --primario: 255 90 54;
+  --primario-hover: 255 115 80;
+  --primario-pressionado: 232 72 42;
+  --primario-texto: 26 10 5;
+  --primario-claro: 255 122 92;
+  /* item escolhido e foco dos campos em bege (o coral fica só nos botões cheios, chaves e marcações) */
+  --primario-borda: 217 200 169;
+  --primario-fundo: 217 200 169;
+  --tl-fundo: 13 13 15;
+  --tl-corte: 255 90 54;
+  --tl-corte-texto: 26 10 5;
+  --tl-fala: 76 76 82;
+  --tl-fala-corte: 201 98 72;
+  --tl-fala-escolhido: 255 140 110;
+  --tl-risada: 64 211 195;
+  --tl-grade: 69 69 76;
+  --capitulo-1: 99 169 232;
+  --capitulo-2: 231 132 166;
+  --capitulo-3: 92 201 180;
+  --capitulo-4: 183 156 240;
+  --capitulo-5: 217 200 169;
+  --capitulo-6: 157 191 94;
+  --apoio: 217 200 169;
+  --primario-fundo-a: 0.07;
+  --selecao: #FF5A364D;
 }
 
 @layer base {
@@ -143,6 +191,9 @@
   :focus-visible { outline: 2px solid rgb(var(--foco)); outline-offset: 2px; border-radius: 6px; }
   ::selection { background: var(--selecao); }
   input, textarea, select, button { font: inherit; color: inherit; }
+  /* tipografia do Rolo: Sora nos títulos (o corpo continua em Inter) */
+  h1, h2, h3 { font-family: theme('fontFamily.titulo'); letter-spacing: -0.015em; }
+  h1 { letter-spacing: -0.035em; }
   * { scrollbar-width: thin; scrollbar-color: rgb(var(--linha2)) transparent; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }

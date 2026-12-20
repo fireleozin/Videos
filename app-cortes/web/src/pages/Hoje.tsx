@@ -20,7 +20,7 @@ import { useLiberarEspaco } from '../components/Limpeza'
 import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
-import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo, useConfirmar } from '../components/ui'
+import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, HoraPlacar, Pagina, Segmentado, Selo, useConfirmar } from '../components/ui'
 import { useApp, useCanais, useHorarios } from '../lib/contexto'
 import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural, linhaMensagem } from '../lib/formato'
 import { useDados } from '../lib/hooks'
@@ -182,15 +182,33 @@ export default function Hoje() {
       para: '/publicar', acao: 'Publicar' },
   ] : []
 
+  // título-chamada (estilo Rolo): diz em uma frase o que fazer agora; a 2ª linha vem na cor de apoio
+  const nCortesRevisar = esperando.filter((l) => l.modo === 'cortes').reduce((s, l) => s + (l.n_aprovados || l.n_sugestoes), 0)
+  const nLongosRevisar = esperando.filter((l) => l.modo !== 'cortes').length
+  const faltaPostar = totalHoje - postadosHoje
+  const chamada: { l1: string; l2: string } | null = !lotes.dados || !cortes.dados ? null
+    : esperando.length
+      ? { l1: nCortesRevisar && nLongosRevisar
+          ? `${plural(nCortesRevisar, 'corte', 'cortes')} e ${plural(nLongosRevisar, 'vídeo longo', 'vídeos longos')} prontos.`
+          : nCortesRevisar ? `${plural(nCortesRevisar, 'corte pronto', 'cortes prontos')}.` : `${plural(nLongosRevisar, 'vídeo longo pronto', 'vídeos longos prontos')}.`,
+        l2: 'Bora aprovar?' }
+      : faltaPostar > 0
+        ? { l1: `${plural(faltaPostar, 'vídeo', 'vídeos')} para postar hoje.`, l2: proximo ? `O próximo sai às ${proximo.endsWith(':00') ? `${proximo.slice(0, 2)}h` : proximo}.` : 'Bora postar?' }
+        : rodando.length
+          ? { l1: `${plural(rodando.length, 'lote rodando', 'lotes rodando')}.`, l2: 'Já já tem corte novo.' }
+          : { l1: totalHoje ? 'Tudo postado hoje.' : 'Dia livre.', l2: 'Bora gravar?' }
+
   return (
-    <Pagina titulo="Hoje" descricao={
-      <>
-        <span className="font-medium text-texto">{relogio.extenso} · <time className="num">{relogio.hhmm}</time></span>
-        {outroFuso && <span> ({nomeDoFuso(fuso, offset)})</span>}
-        <span> · o que postar, o que está rodando e o tempo para rodar.</span>
-      </>
-    }>
-      <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
+    <Pagina titulo="Hoje"
+      olho={<>Hoje · {relogio.extenso} · <time className="num">{relogio.hhmm}</time>{outroFuso && <span> ({nomeDoFuso(fuso, offset)})</span>}</>}
+      chamada={chamada ? <>{chamada.l1}<br /><span className="text-apoio">{chamada.l2}</span></> : undefined}
+      descricao="O que postar, o que está rodando e o tempo para rodar."
+      acoes={esperando[0] ? (
+        <Botao variante="primario" tam="lg" icone={Layers} onClick={() => nav(`/lotes/${encodeURIComponent(esperando[0].id)}`)}>
+          {esperando.length > 1 ? 'Revisar o primeiro lote' : 'Revisar agora'}
+        </Botao>
+      ) : undefined}>
+      <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_326px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-5">
           <CartaoNoiteFez />
           <CartaoVcRedist />
@@ -202,7 +220,7 @@ export default function Hoje() {
           <Cartao className="overflow-hidden">
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b border-linha px-5 py-3.5">
               <div className="flex items-baseline gap-3">
-                <h2 className="text-[16px] font-semibold">O que postar hoje</h2>
+                <h2 className="text-[18px] font-bold tracking-[-0.025em]">O que postar hoje</h2>
                 {cortes.dados && totalHoje > 0 && (
                   <span className="num text-[13px] text-texto2">{postadosHoje} de {totalHoje} {totalHoje === 1 ? 'postado' : 'postados'}</span>
                 )}
@@ -244,8 +262,10 @@ export default function Hoje() {
                       {/* horário em "placa": número grande */}
                       <div className={cx('flex w-[88px] shrink-0 flex-col items-center justify-center border-r border-linha py-3',
                         h === proximo && 'shadow-[inset_3px_0_0_rgb(var(--info))]')}>
-                        <span className={cx('num font-placa text-[26px] font-semibold leading-none', passou && !itens.length ? 'text-texto3' : 'text-texto')}>{h}</span>
-                        {h === proximo && <span className="mt-1 text-[12px] font-medium text-info">Próximo</span>}
+                        <HoraPlacar hora={h} className={cx('text-[32px]', passou && !itens.length ? 'text-texto3' : 'text-texto')} />
+                        {h === proximo
+                          ? <span className="mt-1 text-[12px] font-medium text-info">Próximo</span>
+                          : horarios.length >= 4 && horarios.indexOf(h) >= horarios.length - 2 && <span className="mt-1 text-olho uppercase text-texto3" title="Horário nobre: os cortes mais fortes e os longos vão aqui">nobre</span>}
                       </div>
                       <div className="min-w-0 flex-1 py-1">
                         {itens.length === 0
@@ -279,7 +299,7 @@ export default function Hoje() {
           {/* ------------------------------------------------ lotes */}
           <Cartao className="overflow-hidden">
             <div className="flex items-center justify-between gap-4 border-b border-linha px-5 py-3.5">
-              <h2 className="text-[16px] font-semibold">Lotes em andamento</h2>
+              <h2 className="text-[18px] font-bold tracking-[-0.025em]">Lotes em andamento</h2>
               <Link to="/lotes" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
                 Meus lotes <ArrowRight className="h-3.5 w-3.5" />
               </Link>
@@ -304,21 +324,25 @@ export default function Hoje() {
         </div>
 
         {/* ------------------------------------------------ atalhos e disco (estreito: embaixo, em 2 colunas) */}
-        <div className="grid min-w-0 content-start gap-4 max-[1179px]:grid-cols-2">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-4 max-[1179px]:grid-cols-2">
+          {/* uma ação de destaque por vez (estilo Rolo): com lote esperando revisão, o "Revisar" da chamada é o botão cheio
+              e o "Novo lote" fica como os outros atalhos */}
           <button type="button" onClick={() => nav('/estudio')}
-            className="group flex w-full items-center gap-4 rounded-card bg-primario px-5 py-4 text-left text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.98] active:bg-primario-pressionado">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-black/10"><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
+            className={cx('group flex w-full items-center gap-4 rounded-card px-5 py-4 text-left transition-[background-color,border-color,transform] duration-150 active:scale-[.98]',
+              esperando.length ? 'border border-linha bg-painel hover:border-linha2 hover:bg-painel2'
+                : 'bg-primario text-primario-texto shadow-[inset_0_1px_0_#ffffff33] hover:bg-primario-hover active:bg-primario-pressionado')}>
+            <span className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', esperando.length ? 'bg-painel3 text-texto2' : 'bg-black/10')}><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[17px] font-semibold leading-6">Novo lote</span>
-              <span className="block text-[13px] leading-5 opacity-80">Escolher os vídeos do dia e cortar</span>
+              <span className="block font-titulo text-[17px] font-bold leading-6 tracking-[-0.02em]">Novo lote</span>
+              <span className={cx('block text-[13px] leading-5', esperando.length ? 'text-texto2' : 'opacity-80')}>Escolher os vídeos do dia e cortar</span>
             </span>
-            <ArrowRight className="h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5" />
+            <ArrowRight className={cx('h-5 w-5 shrink-0 transition-transform group-hover:translate-x-0.5', esperando.length > 0 && 'text-texto3')} />
           </button>
           <button type="button" onClick={() => nav('/baixar')}
             className="group flex w-full items-center gap-4 rounded-card border border-linha bg-painel px-5 py-4 text-left transition-[background-color,border-color,transform] duration-150 hover:border-linha2 hover:bg-painel2 active:scale-[.98]">
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-texto2"><Download className="h-5 w-5" /></span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[16px] font-semibold leading-6">Baixar vídeos</span>
+              <span className="block font-titulo text-[16px] font-bold leading-6 tracking-[-0.02em]">Baixar vídeos</span>
               <span className="block text-[13px] leading-5 text-texto2">De um link do Drive, YouTube ou Instagram</span>
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
@@ -409,7 +433,7 @@ function CartaoDisco() {
       {principal && (
         <>
           <div className="mt-3 flex items-baseline gap-2">
-            <span className={cx('num font-placa text-[40px] font-bold leading-none', situacao === 'critico' ? 'text-erro' : situacao === 'pouco' ? 'text-atencao' : 'text-texto')}>
+            <span className={cx('num font-titulo text-[36px] font-extrabold leading-none tracking-[-0.045em]', situacao === 'critico' ? 'text-erro' : situacao === 'pouco' ? 'text-atencao' : 'text-texto')}>
               {gb(principal.livre_gb).replace(' GB', '')}
             </span>
             <span className="text-[14px] text-texto2">GB livres {letraDisco(principal.nome) === 'Disco' ? 'no disco do app' : `no disco ${letraDisco(principal.nome)}`}</span>
@@ -534,7 +558,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
       {/* agora */}
       {atual ? (
         <div className="mt-3 flex items-center gap-3">
-          <span className="num font-placa text-[44px] font-bold leading-none text-texto">{graus(atual.temperatura)}</span>
+          <span className="num font-titulo text-[40px] font-extrabold leading-none tracking-[-0.05em] text-texto">{graus(atual.temperatura)}</span>
           <IconeAtual className="h-9 w-9 shrink-0 text-texto2" strokeWidth={1.75} aria-hidden />
           <span className="min-w-0">
             <span className="block text-[14px] font-medium leading-5 text-texto">{atual.descricao}</span>
@@ -575,9 +599,9 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
                 <li key={d.data} title={`${d.descricao}${d.mm ? ` · ${milimetros(d.mm)}` : ''}`} className="min-w-0">
                   <span className="block text-[12px] font-medium text-texto2">{i === 0 ? 'Hoje' : d.dia_semana}</span>
                   <Icone className="mx-auto my-1.5 h-5 w-5 text-texto2" strokeWidth={1.75} aria-label={d.descricao} />
-                  <span className="num block font-placa text-[17px] font-semibold leading-5 text-texto">{graus(d.max)}</span>
-                  <span className="num block font-placa text-[15px] font-semibold leading-5 text-texto3">{graus(d.min)}</span>
-                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px font-placa text-[14px] font-semibold leading-4', muita ? 'text-info' : 'text-texto3')}
+                  <span className="num block font-titulo text-[15px] font-bold leading-5 tracking-[-0.03em] text-texto">{graus(d.max)}</span>
+                  <span className="num block font-titulo text-[13px] font-semibold leading-5 tracking-[-0.02em] text-texto3">{graus(d.min)}</span>
+                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px font-titulo text-[12px] font-semibold leading-4', muita ? 'text-info' : 'text-texto3')}
                     aria-label={d.chance == null ? 'chance de chuva desconhecida' : `${d.chance}% de chance de chuva`}>
                     <Droplet className="h-2.5 w-2.5 shrink-0" aria-hidden />{d.chance == null ? '–' : `${d.chance}%`}
                   </span>
@@ -608,7 +632,7 @@ function AmanhaCedo({ horas, chuva }: { horas: HoraClima[]; chuva: ChuvaJanela |
       <div className="flex items-center gap-2 text-[13px] font-semibold text-texto"><AlarmClock className="h-4 w-4 text-texto2" aria-hidden />Amanhã cedo · 6–9 h</div>
       <div className="mt-1.5 flex items-center gap-2.5">
         <Icone className="h-6 w-6 shrink-0 text-texto2" strokeWidth={1.75} aria-hidden />
-        {temps.length > 0 && <span className="num font-placa text-[22px] font-semibold leading-none">{graus(Math.min(...temps))}–{graus(Math.max(...temps))}</span>}
+        {temps.length > 0 && <span className="num font-titulo text-[20px] font-bold leading-none tracking-[-0.03em]">{graus(Math.min(...temps))}–{graus(Math.max(...temps))}</span>}
         <span className={cx('num inline-flex items-center gap-1 text-[13px]', chuva ? 'font-medium text-info' : 'text-texto2')}>
           <Droplet className="h-3.5 w-3.5" aria-hidden />{chance}%{mm >= 0.1 ? ` · ${milimetros(mm)}` : ''}
         </span>

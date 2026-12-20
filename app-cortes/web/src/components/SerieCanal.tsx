@@ -57,7 +57,7 @@ export function textoDoSelo(s: SeloSerie): string {
 /** Pílula do selo como aparece no topo do vídeo. */
 export function AmostraSelo({ texto, className }: { texto: string; className?: string }) {
   return (
-    <span className={cx('num inline-flex h-8 max-w-full items-center truncate rounded-full bg-[#111] px-3.5 font-placa text-[16px] font-semibold tracking-[0.03em] text-white shadow-[inset_0_0_0_2px_#FFC72C]', className)}>
+    <span className={cx('num inline-flex h-8 max-w-full items-center truncate rounded-full bg-[#111] px-3.5 font-titulo text-[15px] font-bold tracking-[0.01em] text-white shadow-[inset_0_0_0_2px_#FFC72C]', className)}>
       {texto || 'SEM TEXTO'}
     </span>
   )

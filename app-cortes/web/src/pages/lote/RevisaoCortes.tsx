@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
-import { Aviso, Botao, Cartao, NotaPalavra, Segmentado, useConfirmar } from '../../components/ui'
+import { Aviso, Botao, Cartao, NotaPalavra, Placar, Segmentado, useConfirmar } from '../../components/ui'
 import { useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { CartaoCorteCompacto } from '../../components/CartaoCorteCompacto'
@@ -599,7 +599,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
           {lote.selo_serie?.texto && (
             <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
               <span>Selo da série neste lote:</span>
-              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-placa text-[14px] font-semibold tracking-[0.03em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie.texto}</span>
+              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-titulo text-[13px] font-bold tracking-[0.01em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie.texto}</span>
               <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>
               <span className="w-full text-[12px] leading-4 text-texto3">“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.</span>
             </p>
@@ -669,13 +669,20 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
         {/* 1.6.3: a prévia de algum marcado travou (ou deu erro) neste PC: avisa antes de gerar e oferece o modo seguro */}
         <AvisoGerar itens={aprovados} travouAntes={ultimaGeracaoTravou(lote)} gerando={gerando} desligado={!aprovados.length || !!lote.originais_apagados}
           aoSeguro={aoGerarSeguro ? () => gerar(aprovados, soFortes, false, true) : undefined} />
-        <div className="flex items-center justify-between gap-6">
+        <div className="flex items-center justify-between gap-6 max-[1279px]:gap-3">
+          {/* placar do lote (estilo Rolo): quantos cortes marcados de quantos o dia pede */}
+          <div className="flex shrink-0 items-center gap-2.5 border-r border-linha pr-4 max-[1279px]:pr-3" title={`${aprovados.length} de ${metaPostar} cortes marcados para postar`}>
+            <Placar n={aprovados.length} de={metaPostar} className="text-[38px] max-[1279px]:text-[30px]" />
+            {/* a duração total sai da frase e fica aqui, ao lado do placar (sobra espaço para a frase); abaixo de 1440 px some, como antes */}
+            <span className="num text-[12px] leading-4 text-texto3 max-[1439px]:hidden">{duracaoLonga(total)}<br />no total</span>
+          </div>
           {/* uma frase só: o que falta para fechar o dia (o resto fica na dica) */}
-          <p className="flex min-w-0 items-center gap-2.5 text-[15px] font-medium" title={(poucosFortes ? pendencias : pendencias.slice(1)).join('\n') || undefined} aria-live="polite">
+          {/* tela estreita (1366 com escala 125%): a frase fica inteira na 1ª linha e os links descem para a 2ª */}
+          <p className="flex min-w-0 flex-1 items-center gap-2.5 text-[15px] font-medium max-[1279px]:flex-wrap max-[1279px]:gap-x-2 max-[1279px]:gap-y-0 max-[1279px]:text-[14px]" title={(poucosFortes ? pendencias : pendencias.slice(1)).join('\n') || undefined} aria-live="polite">
             {pendencias.length || poucosFortes
               ? <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-atencao" />
               : <CircleCheck className="h-[18px] w-[18px] shrink-0 text-sucesso" />}
-            <span className="truncate">{poucosFortes
+            <span className="truncate max-[1279px]:basis-[calc(100%-28px)]">{poucosFortes
               ? `Prefira só os fortes: ${plural(fortes.length, 'corte', 'cortes')}${comLongos(fortes.length, longosFortes)}${longosFortes < exigidos ? ` (a regra pede ${exigidos})` : ''}`
               : pendencias[0] ?? (soFortes
               ? `Só os fortes: ${plural(aprovados.length, 'corte', 'cortes')}${comLongos(aprovados.length, longos)} (${plural(falta, 'horário fica', 'horários ficam')} vazio${falta === 1 ? '' : 's'})`
@@ -687,7 +694,6 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
               </button>
             )}
             {!poucosFortes && pendencias.length > 1 && <span className="shrink-0 text-[13px] font-normal text-texto3">e mais {plural(pendencias.length - 1, 'ajuste', 'ajustes')}</span>}
-            <span className="num shrink-0 text-[13px] font-normal text-texto3 max-[1439px]:hidden">· {duracaoLonga(total)} no total</span>
           </p>
           {poucosFortes ? (
             // o aviso aconselha gerar só os fortes: essa vira a ação principal; gerar todos fica como alternativa

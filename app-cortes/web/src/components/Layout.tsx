@@ -42,7 +42,7 @@ function Item({ para, icone: Icone, rotulo, contador, alerta, fim, titulo }:
       end={fim}
       title={titulo}
       className={({ isActive }) => cx(
-        'group flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors [@media(max-height:800px)]:h-8',
+        'group flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] transition-colors baixa:h-[30px] mini:h-7',
         isActive ? 'bg-painel3 text-texto shadow-[inset_0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:bg-painel2 hover:text-texto',
       )}
     >
@@ -62,8 +62,9 @@ function Item({ para, icone: Icone, rotulo, contador, alerta, fim, titulo }:
 
 function Secao({ titulo, children }: { titulo: string; children: ReactNode }) {
   return (
-    <div className="mt-4 [@media(max-height:800px)]:mt-2.5">
-      <div className="mb-1 px-2.5 text-[12px] font-semibold text-texto3">{titulo}</div>
+    <div className="mt-4 baixa:mt-2 mini:mt-1.5 mini:border-t mini:border-linha mini:pt-1.5" role="group" aria-label={titulo}>
+      {/* tela bem baixa (1366×768 com escala 125%): o título vira só uma linha, para o menu caber inteiro sem rolar */}
+      <div className="mb-1 px-2.5 text-olho uppercase text-texto3 mini:hidden">{titulo}</div>
       <div className="space-y-0.5">{children}</div>
     </div>
   )
@@ -95,7 +96,7 @@ function Armazenamento() {
       'Tudo é processado no seu PC.'].join('\n')
     : undefined
   return (
-    <div className="flex h-9 items-center gap-1 pl-2" title={dica}>
+    <div className="flex h-9 items-center gap-1 pl-2 baixa:h-8" title={dica}>
       {!sistema && (semConexao ? <span className="text-[12px] text-texto3">Disco: sem dados agora</span> : <div className="esqueleto h-3 flex-1" />)}
       {principal && (
         <>
@@ -137,23 +138,23 @@ function BarraLateral() {
   const nav = useNavigate()
   useAtalho('n', () => nav('/estudio'))
   return (
-    <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] [@media(max-height:800px)]:pt-3">
+    <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] baixa:pt-3 curta:pb-2">
       {/* px-2.5: o "D" começa na mesma linha dos ícones do menu (o nav tem -mx-1 px-1, que se anulam) */}
       <Link to="/" className="block rounded-lg px-2.5 py-0.5" aria-label="Destaq: ir para Hoje" title="Destaq: ir para Hoje">
         <LogoDestaq className="block h-[26px] w-auto min-[1400px]:h-[28px]" titulo={false} />
-        <span className="mt-1 block truncate text-[12px] text-texto3">{SLOGAN}</span>
+        <span className="mt-1 block truncate text-[12px] text-texto3 curta:hidden">{SLOGAN}</span>
       </Link>
 
       <button
         onClick={() => nav('/estudio')}
-        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado [@media(max-height:800px)]:mt-3 [@media(max-height:800px)]:h-10"
+        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado baixa:mt-3 baixa:h-10 curta:mt-2.5 curta:h-9"
       >
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
         <span className="flex-1 text-left">Novo lote</span>
         <kbd className="rounded-md bg-white/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
       </button>
 
-      <nav className="-mx-1 mt-3 flex-1 overflow-y-auto px-1 [@media(max-height:800px)]:mt-2" aria-label="Navegação principal">
+      <nav className="-mx-1 mt-3 flex-1 overflow-y-auto px-1 baixa:mt-2" aria-label="Navegação principal">
         <Item para="/" icone={Sun} rotulo="Hoje" fim />
         <Secao titulo="Criar">
           <Item para="/estudio" icone={Clapperboard} rotulo="Estúdio" />
@@ -178,12 +179,16 @@ function BarraLateral() {
         </Secao>
       </nav>
 
-      <div className="mt-2 shrink-0 border-t border-linha pt-2"><Armazenamento /></div>
-      <AjudaRodape />
-      <div className="flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
-        <BotaoAbrirDados />
-        {sistema && <span className="num truncate" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}
-        <BotaoFechar />
+      <div className="mt-2 shrink-0 border-t border-linha pt-2 baixa:mt-1.5 baixa:pt-1.5"><Armazenamento /></div>
+      {/* tela baixa (1366×768 ou menos): Ajuda, Abrir pasta e Fechar numa linha só; a versão vai para o menu da Ajuda
+          (e continua em Configurações › Sistema), para "Configurações" caber no menu sem rolar */}
+      <div className="flex shrink-0 flex-col baixa:flex-row baixa:items-center baixa:justify-between baixa:gap-1">
+        <AjudaRodape />
+        <div className="flex shrink-0 items-center justify-between gap-1 text-[12px] text-texto3">
+          <BotaoAbrirDados />
+          {sistema && <span className="num truncate baixa:hidden" title="Versão instalada · tudo é processado no seu PC">v{sistema.versao}</span>}
+          <BotaoFechar />
+        </div>
       </div>
     </aside>
   )
@@ -301,7 +306,7 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Destaq"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Destaq" aria-label="Fechar o Destaq"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
@@ -313,7 +318,7 @@ function BotaoFechar() {
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)
       }}>
-      <Power className="h-3.5 w-3.5" />Fechar
+      <Power className="h-3.5 w-3.5" /><span className="baixa:hidden">Fechar</span>
     </button>
   )
 }

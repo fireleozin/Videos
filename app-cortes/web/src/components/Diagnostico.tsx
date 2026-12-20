@@ -5,12 +5,14 @@ import { apiDia } from '../api/diaADia'
 import type { RelatoSalvo } from '../api/diaADia'
 import { bytes, copiar, cx, plural } from '../lib/formato'
 import { useFora } from '../lib/hooks'
+import { useApp } from '../lib/contexto'
 import { useToast } from './Toast'
 import { Botao, Modal } from './ui'
 
 /** G6: "Copiar diagnóstico" e "Relatar problema" no rodapé da barra lateral (menu "Ajuda"). */
 export function AjudaRodape() {
   const toast = useToast()
+  const { sistema } = useApp()
   const [menu, setMenu] = useState(false)
   const [copiando, setCopiando] = useState(false)
   const [aberto, setAberto] = useState(false)
@@ -28,8 +30,9 @@ export function AjudaRodape() {
   return (
     <div ref={ref} className="relative shrink-0">
       <button type="button" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-haspopup="menu"
-        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto">
-        <LifeBuoy className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 text-left">Ajuda: diagnóstico e problemas</span>
+        title="Copiar diagnóstico ou relatar problema" aria-label="Ajuda: diagnóstico e problemas"
+        className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-[12px] text-texto2 transition-colors hover:bg-painel2 hover:text-texto baixa:w-auto">
+        <LifeBuoy className="h-3.5 w-3.5 shrink-0" /><span className="flex-1 truncate text-left baixa:hidden">Ajuda: diagnóstico e problemas</span><span className="hidden baixa:inline">Ajuda</span>
       </button>
       {menu && (
         <div role="menu" className="absolute bottom-9 left-0 z-40 w-[272px] animate-entra rounded-xl border border-linha2 bg-painel p-1.5 shadow-flutua">
@@ -44,6 +47,7 @@ export function AjudaRodape() {
               <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu e cole um print; o app junta tudo num .zip.</span></span>
           </button>
           <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes. Pode conter nomes de vídeos: mande só para quem cuida do app.</p>
+          {sistema && <p className="num border-t border-linha px-2.5 pb-1 pt-1.5 text-[12px] text-texto3">Versão instalada: {sistema.versao}</p>}
         </div>
       )}
       <ModalRelatar aberto={aberto} fechar={() => setAberto(false)} />

@@ -61,7 +61,7 @@ export default function Lotes() {
               </span>
             </div>
             <div className="min-w-0 flex-1 p-4 pr-12">
-              <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
+              <div className="truncate font-titulo text-[16px] font-bold tracking-[-0.02em]">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
               <div className="mt-3 flex flex-wrap items-center gap-2">{l.noite ? <SeloNoite noite={l.noite} /> : <SeloEtapa etapa={l.etapa} modo={l.modo} />}{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
               {andamento(l.etapa) ? (
@@ -94,13 +94,13 @@ export default function Lotes() {
       )}
       {esperando.length > 0 && (
         <section className="mb-8">
-          <h2 className="mb-3 text-[15px] font-semibold">Esperando sua revisão <span className="num ml-1 text-texto3">{esperando.length}</span></h2>
+          <h2 className="mb-3 text-[18px] font-bold tracking-[-0.025em]">Esperando sua revisão <span className="num ml-1 text-texto3">{esperando.length}</span></h2>
           {grade(esperando)}
         </section>
       )}
       {outros.length > 0 && (
         <section>
-          {esperando.length > 0 && <h2 className="mb-3 text-[15px] font-semibold">Todos os outros</h2>}
+          {esperando.length > 0 && <h2 className="mb-3 text-[18px] font-bold tracking-[-0.025em]">Todos os outros</h2>}
           {grade(outros)}
         </section>
       )}

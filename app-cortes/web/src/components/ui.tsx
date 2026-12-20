@@ -94,7 +94,7 @@ export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
   return (
     <div className="mb-4 flex items-start justify-between gap-4">
       <div className="min-w-0">
-        <h2 className="flex items-center gap-2 text-[16px] font-semibold text-texto">
+        <h2 className="flex items-center gap-2 font-titulo text-[17px] font-bold tracking-[-0.02em] text-texto">
           {Icone && <Icone className="h-[18px] w-[18px] text-texto2" />}
           {titulo}
         </h2>
@@ -105,8 +105,12 @@ export function TituloSecao({ titulo, descricao, acao, icone: Icone }:
   )
 }
 
-export function Pagina({ titulo, descricao, acoes, children, larga, compacta }:
+export function Pagina({ titulo, descricao, acoes, children, larga, compacta, chamada, olho }:
   { titulo: string; descricao?: ReactNode; acoes?: ReactNode; children: ReactNode; larga?: boolean
+    /** título-chamada grande (estilo Rolo, ex.: "5 cortes prontos. Bora aprovar?"): o `titulo` vira a etiqueta de cima */
+    chamada?: ReactNode
+    /** etiqueta em caixa alta acima do título (padrão: nada; com `chamada`, o próprio `titulo`) */
+    olho?: ReactNode
     /** cabeçalho baixo: ações na linha do título e a descrição (chips) logo abaixo, na largura toda */
     compacta?: boolean }) {
   if (compacta) {
@@ -114,7 +118,7 @@ export function Pagina({ titulo, descricao, acoes, children, larga, compacta }:
       <div className={cx('mx-auto w-full px-8 pb-16 pt-5', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
         <div className="mb-4">
           <div className="flex items-center justify-between gap-6">
-            <h1 className="min-w-0 truncate font-placa text-[30px] font-semibold leading-[34px] tracking-[0.005em] text-texto">{titulo}</h1>
+            <h1 className="min-w-0 truncate font-titulo text-[30px] font-extrabold leading-[36px] tracking-[-0.035em] text-texto max-[1279px]:text-[25px]" title={titulo}>{titulo}</h1>
             {acoes && <div className="flex shrink-0 items-center gap-1">{acoes}</div>}
           </div>
           {descricao && <div className="mt-1.5 text-[14px] leading-6 text-texto2">{descricao}</div>}
@@ -127,14 +131,39 @@ export function Pagina({ titulo, descricao, acoes, children, larga, compacta }:
     <div className={cx('mx-auto w-full px-8 pb-16 pt-6', larga ? 'max-w-[1560px]' : 'max-w-[1240px]')}>
       <div className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 xl:mb-6">
         <div className="min-w-0">
-          {/* título no estilo "placa de estrada" (Barlow Condensed) */}
-          <h1 className="font-placa text-[30px] font-semibold leading-[34px] tracking-[0.005em] text-texto">{titulo}</h1>
+          {/* títulos em Sora, como no protótipo Rolo: peso 800 e letras mais juntas */}
+          {(olho || chamada) && <p className="mb-2 text-olho uppercase text-texto2">{olho ?? titulo}</p>}
+          {chamada
+            ? <h1 className="max-w-[820px] text-balance font-titulo text-[clamp(36px,3.4vw,50px)] font-extrabold leading-[1.04] tracking-[-0.045em] text-texto mini:text-[32px]">{chamada}</h1>
+            : <h1 className="font-titulo text-[32px] font-extrabold leading-[38px] tracking-[-0.035em] text-texto">{titulo}</h1>}
           {descricao && <div className="mt-1.5 max-w-[72ch] text-[14px] leading-6 text-texto2">{descricao}</div>}
         </div>
         {acoes && <div className="flex shrink-0 items-center gap-2">{acoes}</div>}
       </div>
       {children}
     </div>
+  )
+}
+
+/** Horário "de placar" (estilo Rolo): "09:00" vira 09 grande com um "h" pequeno; "09:30" fica inteiro. Sora 800. */
+export function HoraPlacar({ hora, className, tamH = '.42em' }: { hora: string; className?: string; tamH?: string }) {
+  const [hh, mm] = hora.split(':')
+  return (
+    <span className={cx('num inline-flex items-baseline font-titulo font-extrabold leading-none tracking-[-0.05em]', className)} aria-label={hora}>
+      {mm === '00' || mm === undefined
+        ? <>{hh}<span aria-hidden className="ml-[0.04em] tracking-normal" style={{ fontSize: tamH }}>h</span></>
+        : <>{hh}:{mm}</>}
+    </span>
+  )
+}
+
+/** Contador grande de placar (estilo Rolo): "04" grande e "/05" menor, em Sora 800. */
+export function Placar({ n, de, className }: { n: number; de: number; className?: string }) {
+  const dd = (x: number) => String(x).padStart(2, '0')
+  return (
+    <span className={cx('num inline-flex items-baseline font-titulo font-extrabold leading-none tracking-[-0.06em]', className)} aria-label={`${n} de ${de}`}>
+      <span aria-hidden>{dd(n)}</span><span aria-hidden className="ml-0.5 text-[.42em] tracking-[-0.02em] text-texto2">/{dd(de)}</span>
+    </span>
   )
 }
 

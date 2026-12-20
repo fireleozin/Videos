@@ -106,7 +106,7 @@ function Atualizacoes() {
       <div className="flex flex-wrap items-center gap-4">
         <div className="min-w-[200px] flex-1">
           <div className="text-[13px] text-texto3">Versão instalada</div>
-          <div className="num font-placa text-[30px] font-semibold leading-9">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
+          <div className="num font-titulo text-[28px] font-extrabold leading-9 tracking-[-0.04em]">{a.atual === '0.0.0' ? 'versão antiga' : a.atual}</div>
         </div>
         {a.ha_nova
           ? <Botao variante="primario" tam="lg" icone={Download} carregando={instalando} onClick={instalar}>Atualizar para a {a.disponivel}</Botao>
@@ -987,7 +987,7 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="app" titulo="Cores do app" descricao="Só muda as cores destas telas. O visual dos vídeos fica em Estilo dos vídeos.">
-              <div className="grid grid-cols-3 gap-3" role="radiogroup" aria-label="Tema da interface">
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="radiogroup" aria-label="Tema da interface">
                 {TEMAS.map((t) => {
                   const ativo = (c.tema_interface ?? 'faixa') === t.id
                   return (

@@ -8,7 +8,7 @@ import {
 import type { Corte, Enquadramento, VideoLote } from '../../api/types'
 import { urlMiniatura } from '../../api/client'
 import { MusicaDoCorte, SeloMusicaCorte } from '../../components/Musica'
-import { Botao, Interruptor, NotaPalavra, Selecao, Selo, corNota } from '../../components/ui'
+import { Botao, HoraPlacar, Interruptor, NotaPalavra, Selecao, Selo, corNota } from '../../components/ui'
 import { Miniatura } from '../../components/Midia'
 import { useHorarios } from '../../lib/contexto'
 import { cx, mmss, mmss2 } from '../../lib/formato'
@@ -409,6 +409,10 @@ export const CartaoCorte = memo(function CartaoCorte({
                 </label>
               )}
             </div>
+            {/* horário do corte em "placar" (estilo Rolo); muda no seletor de horário mais abaixo */}
+            {c.horario && !c.reserva && !c.sugestao && (
+              <HoraPlacar hora={c.horario} className={cx('mt-0.5 shrink-0 text-[26px]', c.aprovado ? 'text-texto' : 'text-texto3', conflitoHorario && 'text-atencao')} />
+            )}
             <NotaPalavra nota={c.forca} className="shrink-0" titulo={`Nota geral do revisor (serve para ordenar, não garante visualizações). ${notas}`} />
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px]">

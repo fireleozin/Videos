@@ -1,8 +1,9 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-// fonte de "placa de estrada" (títulos de página e números grandes), instalada pelo npm: o app roda offline
-import '@fontsource/barlow-condensed/latin-600.css'
-import '@fontsource/barlow-condensed/latin-700.css'
+// Sora (títulos, números grandes e horários, como no protótipo Rolo), instalada pelo npm: o app roda offline
+import '@fontsource/sora/latin-600.css'
+import '@fontsource/sora/latin-700.css'
+import '@fontsource/sora/latin-800.css'
 import './index.css'
 import App from './App'
 import { aplicarTema, temaSalvo } from './lib/tema'

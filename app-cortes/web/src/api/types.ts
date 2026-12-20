@@ -112,7 +112,7 @@ export interface Config {
   /** onde a aba Baixar mídia salva ("" = pasta do app, com limpeza automática) */
   pasta_downloads?: string
   /** Tema de cores da interface. */
-  tema_interface?: 'faixa' | 'painel' | 'grafite'
+  tema_interface?: 'faixa' | 'painel' | 'grafite' | 'brasa'
   /** Teto de gasto com IA por mês, em US$ (0 = sem teto). Ao chegar nele, o app usa o modo Sem IA. */
   limite_mensal_usd?: number
   /** Esconde endereço e nome de passageiro ditos na fala (••• na legenda e sem som). */

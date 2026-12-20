@@ -80,7 +80,7 @@ PADRAO = {
     "canal_padrao": "danilo",
     "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
-    "tema_interface": "faixa",             # faixa | painel | grafite (cores da interface)
+    "tema_interface": "faixa",             # faixa | painel | grafite | brasa (cores da interface)
     # efeitos de edição
     "popup_dinheiro": True,                # pop-up "R$ 300!" quando ele fala um valor em reais (+ "ding" se o SFX estiver ligado)
     "zoom_enfase": True,                   # zoom suave de ênfase em valores, "cê é louco", "caraca" e risadas (máx. 1 a cada 5 s)

@@ -49,7 +49,7 @@ export function miniatura(seed: number, vertical = true): string {
 // que mostra as novidades do versao.json remoto e não conhece o aviso do nome novo.
 const NOME_NOVO = new URLSearchParams(window.location.search).get('cenario') === 'nome-novo'
 const sistema: Sistema = {
-  versao: NOME_NOVO ? '1.6.3' : '1.7.0',
+  versao: NOME_NOVO ? '1.6.3' : '1.7.1',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -128,7 +128,7 @@ let config: Config = {
   jeito_de_falar: { danilo: 'mesmo = memo' },
   cold_open: true,
 }
-if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa') config.tema_interface = temaInicial
+if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa' || temaInicial === 'brasa') config.tema_interface = temaInicial
 // ?clima=sem (nenhuma cidade escolhida), ?clima=erro (sem internet e sem cache) ou ?clima=velho (sem internet, cache antigo)
 let modoClima: string | null = null
 try { modoClima = new URLSearchParams(window.location.search).get('clima') } catch { /* sem janela */ }
@@ -1299,10 +1299,10 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/atualizacao') {
     if (NOME_NOVO) return { atual: '1.6.3', disponivel: '1.7.0', ha_nova: true, data: '2026-12-21', erro: null, ultima: null,
       novidades: ['O Estúdio de Cortes agora se chama Destaq (logo e ícone novos)', 'Seus lotes, canais e ajustes continuam iguais'] }
-    return { atual: '1.7.0', disponivel: '1.7.1', ha_nova: true, data: '2026-12-28', erro: null, ultima: null,
-      novidades: ['Exemplo: correções pequenas depois da troca do nome', 'Atualiza por aqui, com um clique'] }
+    return { atual: '1.7.1', disponivel: '1.7.2', ha_nova: true, data: '2026-12-28', erro: null, ultima: null,
+      novidades: ['Exemplo: correções pequenas depois do visual novo', 'Atualiza por aqui, com um clique'] }
   }
-  if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: NOME_NOVO ? '1.7.0' : '1.7.1' } }
+  if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: NOME_NOVO ? '1.7.0' : '1.7.2' } }
   if (rota === '/api/claude/entrar') {
     setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
     return { ok: true }
