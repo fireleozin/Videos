@@ -236,7 +236,7 @@ def test_so_extensao_vira_anexo_e_ponto_no_fim_continua_recusado():
 def test_requirements_pede_starlette_com_max_part_size():
     req = (Path(pipeline.__file__).parent.parent / "requirements.txt").read_text(encoding="utf-8")
     linhas = [ln.split("#")[0].strip().replace(" ", "") for ln in req.splitlines()]
-    assert "starlette>=0.40" in linhas
+    assert "starlette>=0.44" in linhas
     assert any(ln.startswith("fastapi>=0.115") for ln in linhas)
 
 

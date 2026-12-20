@@ -1,11 +1,13 @@
 {
-  "versao": "1.6.2.3",
-  "commit": "cd9261fc994dec0f32c6e5651243ca6e5c041fdd",
-  "data": "2026-12-20",
+  "versao": "1.6.3",
+  "commit": "",
+  "data": "2026-12-21",
   "novidades": [
-    "Corrige a montagem que travava (\"travou duas vezes\") em vídeos com placa desfocada, com o FFmpeg novo",
-    "Enquadramento no rosto volta a funcionar com o FFmpeg novo",
-    "Instalações novas usam a versão estável do FFmpeg",
-    "Quando o Windows não deixa copiar o diagnóstico, ele aparece numa janela com o botão Copiar"
+    "Vídeos com placa de carro desfocada não travam mais na montagem (o desfoque usa bem menos memória)",
+    "O desfoque agora cobre a placa inteira, desde o primeiro momento em que ela aparece",
+    "Legenda com hora e números em algarismo (\"às 11:30\", \"3 corridas\"). Ligado no canal do Danilo; dá para desligar em Configurações › Canal",
+    "Se um vídeo travar ou demorar demais, o app oferece \"Gerar no modo seguro\": mais leve, mantém música, legenda e bipe, mas sem memes e efeitos",
+    "Se o PC desligar no meio, o app gera só o que faltou; e se uma nova tentativa falhar, o vídeo anterior continua valendo",
+    "Cor dos vídeos HDR mais parecida com a do celular; \"Relatar problema\" aceita prints (Ctrl+V) e anexos; a narração aceita áudios do gravador do Android"
   ]
 }

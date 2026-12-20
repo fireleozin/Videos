@@ -1,5 +1,5 @@
-fastapi>=0.115.3       # 1.6.3: primeira que aceita starlette 0.40+
-starlette>=0.40        # 1.6.3: MultiPartParser(max_part_size=...) dos envios (Dia a dia, memes, relato)
+fastapi>=0.115.7       # 1.6.3: primeira que aceita starlette 0.44+
+starlette>=0.44        # 1.6.3: MultiPartParser(max_part_size=...) dos envios (Dia a dia, memes, relato)
 uvicorn>=0.29
 python-multipart>=0.0.9
 psutil>=5.9

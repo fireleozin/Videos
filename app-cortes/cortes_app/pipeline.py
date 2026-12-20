@@ -265,7 +265,13 @@ def _render_interrompido(lote: str, st: dict) -> dict:
                 mudou = True
             if mudou:
                 gravar(lote, "plano.json", plano)
-        for t in (pasta(lote) / "prontos").glob("*.gerando.*"):    # 1.6.3: temporário da geração que parou
+        # 1.6.3: temporário da geração que parou. Nunca apaga um .gerando que virou o arquivo do item (último recurso
+        # quando o vídeo antigo estava preso no player)
+        em_uso = {str(Path(str(c.get(k))).resolve()) for c in ([plano.get("edicao") or {}] + list(plano.get("cortes") or []))
+                  for k in ("arquivo", "arquivo_curto") if c.get(k)}
+        for t in (pasta(lote) / "prontos").glob("*.gerando*"):
+            if str(t.resolve()) in em_uso or str(t.with_suffix(".mp4").resolve()) in em_uso:
+                continue
             try:
                 t.unlink()
             except OSError:
@@ -1554,7 +1560,8 @@ def _tmp_de(saida: Path) -> Path:
 
 def _apagar_tmp(saida: Path) -> None:
     t = _tmp_de(saida)
-    for x in (t, t.with_suffix(".srt")):
+    # 1.6.3 (crítico): também os parciais do FFmpeg (….gerando.parcial*.mp4), que num 4K podem ter vários GB
+    for x in (t, t.with_suffix(".srt"), *t.parent.glob(f"{t.stem}.parcial*")):
         try:
             x.unlink(missing_ok=True)
         except OSError:

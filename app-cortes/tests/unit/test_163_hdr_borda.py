@@ -15,7 +15,7 @@ def test_peak_por_pico():
     assert midia.peak_por_pico(4.9) == midia.PEAK_PADRAO             # HLG com altas luzes (celular): o calibrado
     assert midia.peak_por_pico(midia.PICO_CALIBRADO) == midia.PEAK_PADRAO
     assert midia.peak_por_pico(1.0) == pytest.approx(1.2)            # BT.2408: branco de referência quase branco
-    assert midia.peak_por_pico(0.4) == pytest.approx(1.2)            # cena escura: não clareia além disso
+    assert midia.peak_por_pico(0.4) == midia.PEAK_PADRAO             # cena escura (noite sem farol): o calibrado, sem salto
     # sem salto entre vídeos parecidos: cresce sempre, devagar
     vals = [midia.peak_por_pico(1.0 + k * 0.05) for k in range(0, 31)]
     assert all(b >= a for a, b in zip(vals, vals[1:]))

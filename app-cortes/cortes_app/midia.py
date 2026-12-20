@@ -314,10 +314,15 @@ _PICO_MEM: dict = {}
 _PICO_TRAVA = None
 
 
+PICO_ESCURO = 0.6     # abaixo disso a cena é escura: mantém o tonemap calibrado
+
+
 def peak_por_pico(pico) -> float:
     """O 'peak' do tonemap hable para um vídeo cujo pico medido (x branco de referência) é `pico`.
     None (sem medida) ou pico >= PICO_CALIBRADO: PEAK_PADRAO (o calibrado com o celular)."""
-    if pico is None or pico >= PICO_CALIBRADO:
+    # 1.6.3 (crítico visual): cena escura (noite sem farol) não tem "branco que virou cinza" para consertar: fica como
+    # antes (calibrado), para não dar salto de brilho entre arquivos da mesma corrida à noite
+    if pico is None or pico >= PICO_CALIBRADO or pico < PICO_ESCURO:
         return PEAK_PADRAO
     if pico <= PICO_SEM_ALTAS:
         return round(FOLGA_PEAK * max(float(pico), 1.0), 2)
@@ -376,7 +381,9 @@ def pico_hdr(inf) -> float | None:
             disco = {}
         if chave in disco:
             v = disco[chave]
-            v = float(v) if isinstance(v, (int, float)) else None
+            import math as _m
+            v = (float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and _m.isfinite(v) and v > 0
+                 else None)
             _PICO_MEM[chave] = v
             return v
         try:
