@@ -315,3 +315,8 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - 18/12: protótipos de interface nova. "Grade do dia" (aprovado pelo crítico 92/91): a dona NÃO gostou; o atual é
   melhor. Fica GUARDADO para um possível projeto futuro (artifact mantido), não entra no app. "Rolo" (crítico 91/90)
   enviado para ela avaliar. Paletas: Pôr do sol descartada (âmbar confunde com aviso); ficam Brasa e Asfalto e sinal.
+- 1.6.2.3 PUBLICADA em 20/12 (hotfix do relato do Danilo, lote 2026-12-18_111713): o FFmpeg "master" do instalador
+  (N-130073) e o estável 8.1 deixam o desfoque de placa encadeado (split=2 por área) exponencialmente lento: 17+
+  áreas nunca terminam e o vigia encerrava a montagem ("travou duas vezes"). Agora split=N+1 uma vez e fila de
+  overlays. -vsync removido no master: rostos.py usa -fps_mode. Instalador passa para o ramo estável 8.1.
+  169 testes de mídia passaram no FFmpeg master e no 6.1; 936 rápidos. Danilo: atualizar e mandar o lote de novo.

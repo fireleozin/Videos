@@ -1,10 +1,11 @@
 {
-  "versao": "1.6.2.2",
-  "commit": "5007db647eb0831472f585b721a2c8af37a36821",
-  "data": "2026-12-16",
+  "versao": "1.6.2.3",
+  "commit": "cd9261fc994dec0f32c6e5651243ca6e5c041fdd",
+  "data": "2026-12-20",
   "novidades": [
-    "Versão nova aparece em destaque no meio da tela (\"Atualizar agora\" ou \"Depois\"; o lembrete volta no dia seguinte)",
-    "O app confere se há versão nova a cada 2 minutos e quando você volta para a janela",
-    "Já inclui as correções da 1.6.2.1 (componente e teste da placa de vídeo, borda nos botões)"
+    "Corrige a montagem que travava (\"travou duas vezes\") em vídeos com placa desfocada, com o FFmpeg novo",
+    "Enquadramento no rosto volta a funcionar com o FFmpeg novo",
+    "Instalações novas usam a versão estável do FFmpeg",
+    "Quando o Windows não deixa copiar o diagnóstico, ele aparece numa janela com o botão Copiar"
   ]
 }
