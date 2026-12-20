@@ -128,7 +128,7 @@ function BotaoAbrirDados() {
           toast.erro(e)
         }
       }}>
-      <FolderOpen className="h-3.5 w-3.5" />Abrir pasta
+      <FolderOpen className="h-3.5 w-3.5" /><span className="baixa:hidden">Abrir pasta</span><span className="hidden baixa:inline">Pasta</span>
     </button>
   )
 }
@@ -306,7 +306,7 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Destaq" aria-label="Fechar o Destaq"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fechar o Destaq (não desliga o PC)" aria-label="Fechar o Destaq (não desliga o PC)"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
@@ -318,7 +318,7 @@ function BotaoFechar() {
         setFechado(true)
         setTimeout(() => { try { window.close() } catch { /* janela do navegador */ } }, 600)
       }}>
-      <Power className="h-3.5 w-3.5" /><span className="baixa:hidden">Fechar</span>
+      <Power className="h-3.5 w-3.5 baixa:text-texto2" /><span className="baixa:hidden">Fechar</span>
     </button>
   )
 }

@@ -75,9 +75,9 @@ const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 export const NOVIDADES: Novidade[] = [
   // 1.7.1 — visual novo (letra Sora nos títulos, horários grandes), com as mesmas funções nos mesmos lugares
   { versao: '1.7.1', icone: Palette, titulo: 'Visual novo, tudo no mesmo lugar', onde: '/configuracoes?aba=sistema#app',
-    texto: 'Títulos com letra nova e horários grandes (09h, 21h). O menu, os botões e as funções continuam nos mesmos lugares. Quer coral nos botões? Escolha o tema “Brasa” em Configurações › Sistema › Cores do app.' },
+    texto: 'Títulos com letra nova e horários grandes (09h, 21h). O menu, os botões e as funções continuam nos mesmos lugares. Quer coral nos botões? Escolha o tema “Brasa” em Configurações › Sistema e atualizações › Cores do app. Em tela pequena o menu fica mais compacto e a versão do app aparece em Ajuda.' },
   { versao: '1.7.1', icone: Layers, titulo: 'Revisar direto do Hoje', onde: '/',
-    texto: 'Com lote esperando, o botão “Revisar agora” aparece ao lado do título do Hoje (o “Novo lote” continua no menu e no cartão ao lado). Na revisão, o rodapé mostra quantos cortes estão marcados: 04/05.' },
+    texto: 'Com lote esperando, o botão “Revisar agora” aparece ao lado do título do Hoje (o “Novo lote” continua no menu e no cartão ao lado). Na revisão, o rodapé mostra quantos cortes você já marcou (ex.: 04/05).' },
   // 1.7.0 — o Estúdio de Cortes agora se chama Destaq (logo e ícone novos)
   { versao: '1.7.0', icone: Sparkles, titulo: 'Atalho com o nome novo',
     texto: 'O atalho da Área de Trabalho e do Menu Iniciar agora se chama “Destaq”, com o ícone novo. O antigo “Estúdio de Cortes” sai sozinho. Na pasta do app, o “Abrir Estudio de Cortes.bat” virou “Abrir Destaq.bat”.' },

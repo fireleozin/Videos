@@ -183,14 +183,14 @@ export default function Hoje() {
   ] : []
 
   // título-chamada (estilo Rolo): diz em uma frase o que fazer agora; a 2ª linha vem na cor de apoio
-  const nCortesRevisar = esperando.filter((l) => l.modo === 'cortes').reduce((s, l) => s + (l.n_aprovados || l.n_sugestoes), 0)
+  const nCortesRevisar = esperando.filter((l) => l.modo === 'cortes').reduce((s, l) => s + (l.n_aprovados || Math.max(0, l.n_sugestoes - (l.n_reservas ?? 0))), 0)
   const nLongosRevisar = esperando.filter((l) => l.modo !== 'cortes').length
   const faltaPostar = totalHoje - postadosHoje
   const chamada: { l1: string; l2: string } | null = !lotes.dados || !cortes.dados ? null
     : esperando.length
       ? { l1: nCortesRevisar && nLongosRevisar
-          ? `${plural(nCortesRevisar, 'corte', 'cortes')} e ${plural(nLongosRevisar, 'vídeo longo', 'vídeos longos')} prontos.`
-          : nCortesRevisar ? `${plural(nCortesRevisar, 'corte pronto', 'cortes prontos')}.` : `${plural(nLongosRevisar, 'vídeo longo pronto', 'vídeos longos prontos')}.`,
+          ? `${plural(nCortesRevisar, 'corte', 'cortes')} e ${plural(nLongosRevisar, 'vídeo longo', 'vídeos longos')} para revisar.`
+          : nCortesRevisar ? `${plural(nCortesRevisar, 'corte', 'cortes')} para revisar.` : `${plural(nLongosRevisar, 'vídeo longo', 'vídeos longos')} para revisar.`,
         l2: 'Bora aprovar?' }
       : faltaPostar > 0
         ? { l1: `${plural(faltaPostar, 'vídeo', 'vídeos')} para postar hoje.`, l2: proximo ? `O próximo sai às ${proximo.endsWith(':00') ? `${proximo.slice(0, 2)}h` : proximo}.` : 'Bora postar?' }
@@ -204,8 +204,9 @@ export default function Hoje() {
       chamada={chamada ? <>{chamada.l1}<br /><span className="text-apoio">{chamada.l2}</span></> : undefined}
       descricao="O que postar, o que está rodando e o tempo para rodar."
       acoes={esperando[0] ? (
-        <Botao variante="primario" tam="lg" icone={Layers} onClick={() => nav(`/lotes/${encodeURIComponent(esperando[0].id)}`)}>
-          {esperando.length > 1 ? 'Revisar o primeiro lote' : 'Revisar agora'}
+        <Botao variante="primario" tam="lg" icone={Layers}
+          onClick={() => nav(esperando.length > 1 ? '/lotes' : `/lotes/${encodeURIComponent(esperando[0].id)}`)}>
+          {esperando.length > 1 ? `Revisar ${esperando.length} lotes` : 'Revisar agora'}
         </Botao>
       ) : undefined}>
       <div className="grid grid-cols-1 items-start gap-5 min-[1180px]:grid-cols-[minmax(0,1fr)_326px] xl:gap-6 min-[1400px]:grid-cols-[minmax(0,1fr)_340px]">
@@ -249,7 +250,7 @@ export default function Hoje() {
                 <p className="mt-1 max-w-[46ch] text-[13px] leading-5 text-texto2">
                   Quando os vídeos de um lote ficam prontos, eles aparecem aqui nos horários do dia ({horarios.join(', ')}).
                 </p>
-                <Botao className="mt-4" variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>
+                <Botao className="mt-4" variante={esperando.length ? 'secundario' : 'primario'} icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>
               </div>
             )}
             {cortes.dados && totalHoje > 0 && (
@@ -601,7 +602,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
                   <Icone className="mx-auto my-1.5 h-5 w-5 text-texto2" strokeWidth={1.75} aria-label={d.descricao} />
                   <span className="num block font-titulo text-[15px] font-bold leading-5 tracking-[-0.03em] text-texto">{graus(d.max)}</span>
                   <span className="num block font-titulo text-[13px] font-semibold leading-5 tracking-[-0.02em] text-texto3">{graus(d.min)}</span>
-                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px font-titulo text-[12px] font-semibold leading-4', muita ? 'text-info' : 'text-texto3')}
+                  <span className={cx('num mt-0.5 flex items-center justify-center gap-px font-sans text-[11px] font-semibold leading-4', muita ? 'text-info' : 'text-texto3')}
                     aria-label={d.chance == null ? 'chance de chuva desconhecida' : `${d.chance}% de chance de chuva`}>
                     <Droplet className="h-2.5 w-2.5 shrink-0" aria-hidden />{d.chance == null ? '–' : `${d.chance}%`}
                   </span>

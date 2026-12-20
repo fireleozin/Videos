@@ -411,7 +411,7 @@ export const CartaoCorte = memo(function CartaoCorte({
             </div>
             {/* horário do corte em "placar" (estilo Rolo); muda no seletor de horário mais abaixo */}
             {c.horario && !c.reserva && !c.sugestao && (
-              <HoraPlacar hora={c.horario} className={cx('mt-0.5 shrink-0 text-[26px]', c.aprovado ? 'text-texto' : 'text-texto3', conflitoHorario && 'text-atencao')} />
+              <HoraPlacar hora={c.horario} className={cx('mt-0.5 shrink-0 text-[26px]', conflitoHorario ? 'text-atencao' : c.aprovado ? 'text-texto' : 'text-texto3')} />
             )}
             <NotaPalavra nota={c.forca} className="shrink-0" titulo={`Nota geral do revisor (serve para ordenar, não garante visualizações). ${notas}`} />
           </div>
