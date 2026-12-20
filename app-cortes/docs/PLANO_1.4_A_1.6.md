@@ -331,3 +331,6 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   app se acha 0.0.0: cair no versao.json; (9) textos: vídeo de 2 min rende 1 corte (avisar), "transformar deitado em
   pé" com vídeo já em pé, etapa "Baixando" sem links, estimativa no começo, Edição completa com 1440p num PC fraco,
   rodapé do menu cortado em 1366×768.
+- 20/12 (dona aprovou): quem está no FFmpeg "master" passa sozinho para o estável 8.1 na próxima atualização
+  (instalador.ffmpeg: baixa ao lado, confere que abre e é versão de lançamento, troca; se falhar, mantém o antigo).
+  FEITO no código, sai na 1.6.3 (testes em tests/unit/test_instalador_ffmpeg.py).

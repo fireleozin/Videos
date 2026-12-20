@@ -68,19 +68,71 @@ def _baixar(url: str, destino: Path, nome: str, mostrar: bool = True) -> Path:
     return destino
 
 
-def ffmpeg(raiz: Path) -> None:
-    alvo = raiz / "ferramentas" / "ffmpeg" / "bin" / "ffmpeg.exe"
-    if alvo.exists():
-        print("   FFmpeg já instalado.")
-        return
-    zipp = _baixar(FFMPEG_ZIP, raiz / "tmp" / "ffmpeg.zip", "FFmpeg")
+def _linha_versao(exe: Path) -> str:
+    """Primeira linha do "ffmpeg -version" ("" se não abrir)."""
+    try:
+        import subprocess
+        r = subprocess.run([str(exe), "-hide_banner", "-version"], capture_output=True, timeout=30,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return (r.stdout or b"").decode("utf-8", "replace").splitlines()[0] if r.stdout else ""
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _ffmpeg_eh_master(exe: Path) -> bool:
+    """O FFmpeg instalado é o "master" de desenvolvimento (versão "N-xxxxx")? Instalações até a 1.6.2.2 baixavam ele.
+    Sem conseguir ler a versão, responde não (nada é trocado)."""
+    return _linha_versao(exe).startswith("ffmpeg version N-")
+
+
+def _ffmpeg_eh_estavel(exe: Path) -> bool:
+    """Abre e é uma versão de lançamento ("ffmpeg version n8.1.4..." ou "8.1...")."""
+    import re
+    return re.match(r"ffmpeg version n?\d", _linha_versao(exe)) is not None
+
+
+def _extrair_ffmpeg(zipp: Path, bin_destino: Path) -> None:
     with zipfile.ZipFile(zipp) as z:
         for info in z.infolist():
             partes = Path(info.filename).parts
             if len(partes) >= 3 and partes[1] == "bin" and partes[2].endswith(".exe"):
-                (alvo.parent).mkdir(parents=True, exist_ok=True)
-                with z.open(info) as src, open(alvo.parent / partes[2], "wb") as dst:
+                bin_destino.mkdir(parents=True, exist_ok=True)
+                with z.open(info) as src, open(bin_destino / partes[2], "wb") as dst:
                     shutil.copyfileobj(src, dst)
+                if os.name != "nt":                       # testes no Linux: o .exe falso é um script
+                    (bin_destino / partes[2]).chmod(0o755)
+
+
+def ffmpeg(raiz: Path) -> None:
+    pasta = raiz / "ferramentas" / "ffmpeg"
+    alvo = pasta / "bin" / "ffmpeg.exe"
+    if alvo.exists():
+        if not _ffmpeg_eh_master(alvo):
+            print("   FFmpeg já instalado.")
+            return
+        # 1.6.3 (aprovado pela dona em 20/12): quem ficou com o "master" passa para o ramo estável 8.1. O novo é
+        # montado ao lado e só troca de lugar no fim; se algo falhar, o antigo continua como estava.
+        print("   Trocando o FFmpeg de desenvolvimento pela versão estável (uns 200 MB)...", flush=True)
+        novo, velho = raiz / "ferramentas" / "ffmpeg_novo", raiz / "ferramentas" / "ffmpeg_antigo"
+        shutil.rmtree(novo, ignore_errors=True)
+        shutil.rmtree(velho, ignore_errors=True)
+        zipp = _baixar(FFMPEG_ZIP, raiz / "tmp" / "ffmpeg.zip", "FFmpeg")
+        try:
+            _extrair_ffmpeg(zipp, novo / "bin")
+            if not _ffmpeg_eh_estavel(novo / "bin" / "ffmpeg.exe"):
+                raise RuntimeError("o pacote baixado não tem o FFmpeg estável")
+            pasta.replace(velho)
+            novo.replace(pasta)
+            shutil.rmtree(velho, ignore_errors=True)
+        finally:
+            zipp.unlink(missing_ok=True)
+            shutil.rmtree(novo, ignore_errors=True)
+            if not alvo.exists() and velho.exists():      # deu errado no meio da troca: volta o antigo
+                velho.replace(pasta)
+        print("   FFmpeg estável pronto.")
+        return
+    zipp = _baixar(FFMPEG_ZIP, raiz / "tmp" / "ffmpeg.zip", "FFmpeg")
+    _extrair_ffmpeg(zipp, alvo.parent)
     zipp.unlink(missing_ok=True)
     print("   FFmpeg pronto.")
 
