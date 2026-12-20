@@ -128,6 +128,7 @@ def conferir_render(lote: str, itens: list | None = None, so_fortes: bool = Fals
         chave = [e.get("trechos"), e.get("destino")]
         if not e.get("trechos"):
             bloqueios.append("A edição não tem trechos.")
+        lista = [e] if e else []
     else:
         cortes = plano.get("cortes") or []
         ids = [str(i) for i in (itens or [])]
@@ -152,6 +153,12 @@ def conferir_render(lote: str, itens: list | None = None, so_fortes: bool = Fals
                 avisos.append(f"Dois cortes estão às {h}.")
         chave = sorted(([c.get("id"), c.get("horario"), c.get("trechos"), c.get("duracao_estimada")] for c in lista),
                        key=lambda x: str(x[0]))
+    # 1.6.3 (A2): a prévia de verdade travou: a montagem pode travar também (aviso antes, com o caminho seguro)
+    travadas = [str(c.get("id")) for c in lista if c.get("previa_travou")]
+    if travadas and "+seguro" not in [str(i) for i in (itens or [])]:
+        avisos.append(f"A prévia {'do' if len(travadas) == 1 else 'dos'} {', '.join(travadas)} travou. A montagem "
+                      f"pode travar também (se travar, ela para em poucos minutos). Para evitar, use “Gerar no "
+                      f"modo seguro”.")
     assinatura = hashlib.sha1(json.dumps(chave, sort_keys=True, default=str).encode()).hexdigest()[:16]
     return {"bloqueios": bloqueios, "avisos": avisos, "assinatura": assinatura}
 
@@ -462,6 +469,8 @@ def processar(agora: datetime | None = None) -> str | None:
                 pipeline.evento("fila", "Fila da noite: os cortes mudaram",
                                 f"{_nome(it['lote'])}: gerou mesmo assim. " + " ".join(novos), it["lote"], "info")
         noturno = not it.get("agora") and not (time.time() < float(d.get("agora_ate") or 0) and not na_janela(agora, h))
+        if _vigia["parar"].is_set() and threading.current_thread() is _vigia["th"]:
+            return None                          # 1.6.3: a fila foi parada (atualização): não dispara (nem grava)
         try:
             pid = _disparar(it, noturno=noturno)
         except Exception as e:  # noqa: BLE001  (não trava a fila: o lote fica com erro e o próximo segue)
@@ -639,5 +648,12 @@ def iniciar_vigia(intervalo: float = 20.0) -> None:
     _vigia["th"].start()
 
 
-def parar_vigia() -> None:
+def parar_vigia(espera: float = 60.0) -> bool:
+    """Para a fila da noite e ESPERA a volta em andamento terminar (1.6.3): sem isso, um disparo que já tinha
+    começado podia abrir um render no meio da atualização. Devolve True se a thread parou dentro da espera."""
     _vigia["parar"].set()
+    th = _vigia["th"]
+    if th is None or th is threading.current_thread():
+        return True
+    th.join(timeout=espera)
+    return not th.is_alive()

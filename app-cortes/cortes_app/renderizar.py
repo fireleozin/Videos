@@ -24,6 +24,7 @@ FADE_TELA_FINAL = 0.25
 ZOOM = 1.10               # zoom dos pedaços alternados nos cortes secos
 TAMANHOS = {"vertical": (1080, 1920), "horizontal": (1920, 1080)}
 TRECHOS_POR_BLOCO = 10
+TRECHOS_POR_BLOCO_SEGURO = 4    # modo seguro (1.6.3): comandos menores; uma trava perde menos
 EMOJIS_MAX = 4
 # transições (só nas pontas: os últimos D s de uma cena e os primeiros D s da seguinte viram um pedaço só)
 TRANSICOES = {"chicote": 0.2, "preto": 0.4, "jcut": 0.3}
@@ -630,15 +631,77 @@ def _entrada_que_falhou(erro: Exception) -> str | None:
     return None
 
 
+# 1.6.3 (A2): uma trava custa minutos, não horas. O que já travou neste processo (um lote gerando):
+# - a placa de vídeo travou uma vez: os próximos comandos vão direto para o processador (sem esperar 120 s de novo);
+# - o mesmo tipo de comando (bloco, montagem final, prévia) travou TRAVAS_MAX vezes no mesmo vídeo: não roda de novo
+#   nos blocos seguintes (o vídeo para na hora com a mensagem clara; os outros vídeos do lote seguem).
+TRAVAS_MAX = 2
+DICA_SEGURO = "Feche outros programas e tente de novo, ou use “Gerar no modo seguro”."
+DICA_JA_SEGURO = "Já estava no modo seguro: reinicie o PC e tente de novo."
+_TRAVAS = {"placa": 0, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False}
+
+
+def zerar_travas(placa_travou: bool = False) -> None:
+    """Começo de um lote (pipeline.renderizar). placa_travou=True: a prévia já travou na placa, então nem tenta."""
+    _TRAVAS.update(placa=1 if placa_travou else 0, por_tipo={}, max=TRAVAS_MAX, seguro=False)
+
+
+def _travas_do_item(cfg: dict) -> None:
+    """Começo de um vídeo: a contagem por tipo é deste vídeo; a da placa vale para o lote todo. Prévia que já
+    travou: a primeira trava da montagem basta para parar (repetir não ajuda)."""
+    _TRAVAS["por_tipo"] = {}
+    _TRAVAS["max"] = 1 if cfg.get("_previa_travou") else TRAVAS_MAX
+    _TRAVAS["seguro"] = bool(cfg.get("render_seguro"))
+
+
+def _tipo_cmd(enc: str) -> str:
+    return enc if enc in ("previa", "intermediario") else "final"
+
+
+def _msg_travou(vezes: int) -> str:
+    dica = DICA_JA_SEGURO if _TRAVAS["seguro"] else DICA_SEGURO
+    if vezes >= 2:
+        return f"A montagem do vídeo travou {vezes} vezes e foi interrompida para não perder mais tempo. {dica}"
+    return f"A montagem do vídeo travou (parou de avançar) e foi interrompida. {dica}"
+
+
+def _no_processador(args: list, enc: str) -> tuple:
+    """O mesmo comando sem decodificar na placa e, se o encoder for de placa, com libx264."""
+    novo = _sem_hwaccel(args)
+    if enc not in ("libx264", "previa", "intermediario") and "-c:v" in novo and "-pix_fmt" in novo:
+        i0, i1 = novo.index("-c:v"), novo.index("-pix_fmt")
+        novo[i0:i1] = midia.args_encoder("libx264")
+        return novo, "libx264"
+    return novo, enc
+
+
 def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, principais: set | None = None) -> dict:
     """Roda o ffmpeg; se falhar ou travar (ex.: driver AMF), tenta de novo tudo no processador (sem decodificar
     na placa e com libx264). Se travar num comando que já era esse, falha com mensagem clara (repetir não ajuda).
+    1.6.3: a placa já travou neste lote (ou modo seguro) = vai direto para o processador; o mesmo tipo de comando
+    já travou TRAVAS_MAX vezes neste vídeo = nem roda (falha na hora).
     Se ainda falhar e o filtro tiver loudnorm, tenta sem ele (o volume é corrigido depois, na conferência final).
     principais: caminhos das entradas obrigatórias (os vídeos do corte). Se o erro for ao abrir uma entrada que NÃO
     está nelas (meme, emoji, música, efeito), não adianta repetir o mesmo comando: _Refazer monta o corte de novo
     sem esses extras.
     Devolve {"queda": motivo ou None, "encoder": o encoder que gerou o arquivo, "sem_loudnorm": bool}."""
     limite = _tempo_limite(dur) if dur else None
+    tipo = _tipo_cmd(enc)
+    ja = _TRAVAS["por_tipo"].get(tipo, 0)
+    if ja >= _TRAVAS["max"]:
+        _aviso(f"Pulando {tipo}: este tipo de comando já travou {ja} vez(es) neste vídeo")
+        raise RuntimeError(_msg_travou(ja))
+    novo, enc_cpu = _no_processador(args, enc)
+    tem_placa = novo != list(args)
+
+    def rodar(cmd, na_placa: bool):
+        try:
+            midia.rodar(cmd, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
+        except midia.Travou:
+            _TRAVAS["por_tipo"][tipo] = _TRAVAS["por_tipo"].get(tipo, 0) + 1
+            if na_placa:
+                _TRAVAS["placa"] += 1
+            raise
 
     def opcional_quebrada(e):
         if principais is None or isinstance(e, midia.Travou):
@@ -648,32 +711,30 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
             raise _Refazer(f"Um extra do vídeo não abriu ({Path(caminho).name}: {_motivo_curto(e)}); refazendo o "
                            f"corte sem meme, emoji, música e efeitos.", SEM_EXTRAS_CORTE, SEM_EXTRAS_CFG,
                            "sem efeitos", caminho) from e
+    if tem_placa and (_TRAVAS["placa"] > 0 or _TRAVAS["seguro"]):
+        # a placa já travou antes neste lote (ou modo seguro): direto no processador, sem esperar 120 s de novo
+        motivo = None if _TRAVAS["seguro"] else "travou antes neste lote"
+        if motivo:
+            _aviso(f"A placa de vídeo já travou neste lote; montando {tipo} direto no processador (libx264).")
+    else:
+        try:
+            rodar(args, tem_placa)
+            return {"queda": None, "encoder": enc, "sem_loudnorm": False}
+        except midia.Travou as e:
+            travou, primeiro = e, e
+        except RuntimeError as e:
+            travou, primeiro = None, e
+        opcional_quebrada(primeiro)
+        motivo = _motivo_curto(primeiro)
+        if travou is not None and (not tem_placa or _TRAVAS["por_tipo"].get(tipo, 0) >= _TRAVAS["max"]):
+            raise RuntimeError(_msg_travou(_TRAVAS["por_tipo"].get(tipo, 0))) from travou
+        _aviso(f"FFmpeg falhou ({enc}, {motivo}); tentando de novo só no processador (libx264). "
+               f"Detalhe: {str(primeiro)[-300:]}")
     try:
-        midia.rodar(args, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
-        return {"queda": None, "encoder": enc, "sem_loudnorm": False}
+        rodar(novo, False)
+        return {"queda": motivo, "encoder": enc_cpu, "sem_loudnorm": False}
     except midia.Travou as e:
-        travou, primeiro = e, e
-    except RuntimeError as e:
-        travou, primeiro = None, e
-    opcional_quebrada(primeiro)
-    motivo = _motivo_curto(primeiro)
-    novo = _sem_hwaccel(args)
-    enc_final = enc
-    if enc not in ("libx264", "previa", "intermediario"):
-        i0, i1 = novo.index("-c:v"), novo.index("-pix_fmt")
-        novo[i0:i1] = midia.args_encoder("libx264")
-        enc_final = "libx264"
-    _aviso(f"FFmpeg falhou ({enc}, {motivo}); tentando de novo só no processador (libx264). "
-           f"Detalhe: {str(primeiro)[-300:]}")
-    if travou is not None and novo == list(args):
-        raise RuntimeError("A montagem do vídeo travou (o FFmpeg parou de avançar) e foi interrompida. "
-                           "Feche outros programas pesados e tente de novo; se repetir, reinicie o PC.") from travou
-    try:
-        midia.rodar(novo, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
-        return {"queda": motivo, "encoder": enc_final, "sem_loudnorm": False}
-    except midia.Travou as e:
-        raise RuntimeError("A montagem do vídeo travou duas vezes (com a placa de vídeo e só no processador) e foi "
-                           "interrompida. Tente de novo com menos programas abertos.") from e
+        raise RuntimeError(_msg_travou(_TRAVAS["por_tipo"].get(tipo, 0))) from e
     except RuntimeError as e:
         segundo = e
     opcional_quebrada(segundo)
@@ -688,8 +749,11 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
     arq.write_text(re.sub(r"loudnorm=I=[^,\[;]*,", "", texto), encoding="utf-8")
     _aviso(f"FFmpeg falhou de novo ({_motivo_curto(segundo)}); seguindo sem o loudnorm (o volume é corrigido "
            f"na conferência final).")
-    midia.rodar(novo, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
-    return {"queda": motivo, "encoder": enc_final, "sem_loudnorm": True}
+    try:
+        rodar(novo, False)
+    except midia.Travou as e:
+        raise RuntimeError(_msg_travou(_TRAVAS["por_tipo"].get(tipo, 0))) from e
+    return {"queda": motivo, "encoder": enc_cpu, "sem_loudnorm": True}
 
 
 def _emojis_no_tempo(corte: dict, trechos_info: list, inicios: list) -> list:
@@ -1931,6 +1995,8 @@ def _linha_relatorio(rel: dict) -> str:
     marca = {"h264_amf": "AMD", "h264_nvenc": "NVIDIA", "h264_qsv": "Intel"}.get(enc)
     if rel.get("previa"):
         return f"Prévia feita no processador · {dur}"
+    if rel.get("seguro"):
+        return f"Feito no modo seguro (processador, sem efeitos extras) · {dur}"
     if marca and not rel.get("queda"):
         return f"Feito com a placa de vídeo ({marca}) · {dur}"
     if rel.get("queda"):
@@ -2018,6 +2084,12 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     extras (no máximo 2 vezes), com aviso no log e no relatório, em vez de perder o corte inteiro."""
     global _CACHE_AMOSTRAS
     c_uso, cfg_uso, avisos, rotulos = corte, cfg, [], []
+    if cfg.get("render_seguro") and not previa:
+        # 1.6.3 (A2) modo seguro: tudo no processador, blocos menores e sem os extras (meme, emoji, música, efeitos,
+        # tela final). O desfoque de placas e de passageiros e a legenda continuam.
+        c_uso = dict(corte, **SEM_EXTRAS_CORTE)
+        cfg_uso = dict(cfg, **SEM_EXTRAS_CFG, encoder="libx264")
+    _travas_do_item(cfg_uso)
     t0 = time.monotonic()
     _CACHE_AMOSTRAS = {}
     try:
@@ -2044,7 +2116,7 @@ def renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             rel["avisos"] = list(rel.get("avisos") or []) + avisos
             rel["refeito"] = list(dict.fromkeys(rotulos))
             rel["segundos"] = round(time.monotonic() - t0, 1)      # as passadas descartadas contam
-            rel["linha"] = _linha_relatorio(rel) + f" (refeito {', '.join(rel['refeito'])})"
+            rel["linha"] = _linha_relatorio(rel) + (f" (refeito {', '.join(rel['refeito'])})" if rotulos else "")
     return dur
 
 
@@ -2060,6 +2132,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             except Exception:
                 pass
 
+    seguro = bool(cfg.get("render_seguro")) and not previa
+    por_bloco = TRECHOS_POR_BLOCO_SEGURO if seguro else TRECHOS_POR_BLOCO
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
     if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
@@ -2434,7 +2508,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
         # 4) transição com a cena anterior (só dentro do mesmo bloco; entre blocos fica o corte seco)
         trans = None
-        if info_trechos and len(info_trechos) % TRECHOS_POR_BLOCO != 0:
+        if info_trechos and len(info_trechos) % por_bloco != 0:
             ant = info_trechos[-1]
             primeira = next((r for r in (pausas.mapear(w[0], abs_ints) for w in palavras_vid
                                          if abs_ints[0][0] - 0.05 <= w[0] < abs_ints[-1][1]) if r is not None), None)
@@ -2714,11 +2788,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     enc = "previa" if previa else midia.escolher_encoder(cfg.get("encoder", "auto"))
     queda_blocos = None
     t_etapa = time.monotonic()
-    if len(info_trechos) <= TRECHOS_POR_BLOCO:
+    if len(info_trechos) <= por_bloco:
         entradas, filtros, _ = _grafo(info_trechos, ow, oh, fps, zoom, 0, amp_enfase)
     else:
         blocos, n_pedaco = [], 0
-        grupos = [info_trechos[k:k + TRECHOS_POR_BLOCO] for k in range(0, len(info_trechos), TRECHOS_POR_BLOCO)]
+        grupos = [info_trechos[k:k + por_bloco] for k in range(0, len(info_trechos), por_bloco)]
         for bi, grupo in enumerate(grupos):
             prog(0.4 + 0.3 * bi / len(grupos), f"Juntando as cenas (parte {bi + 1} de {len(grupos)})")
             ent, filt, n_pedaco = _grafo(grupo, ow, oh, fps, zoom, n_pedaco, amp_enfase)
@@ -3036,7 +3110,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                  "placa": (not previa) and res_exec.get("encoder") in ("h264_amf", "h264_nvenc", "h264_qsv")
                  and not res_exec.get("queda"),
                  "queda": queda, "sem_loudnorm": bool(res_exec.get("sem_loudnorm")), "previa": previa,
-                 "decodificacao": "placa" if midia.HWACCEL and not queda else "processador",
+                 "decodificacao": "placa" if midia.HWACCEL and not queda and not seguro else "processador",
+                 "seguro": seguro,
                  "segundos": round(time.monotonic() - t_comeco, 1), "etapas": etapas,
                  "lufs": volume.get("lufs"), "pico_dbtp": volume.get("pico"), "volume_corrigido": volume.get("corrigido")}
     relatorio["linha"] = _linha_relatorio(relatorio)

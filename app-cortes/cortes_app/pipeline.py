@@ -1026,6 +1026,14 @@ def _previa_e_marcar(lote: str, item_id: str, cfg: dict | None = None) -> None:
         if alvo is not None:
             alvo["previa_estado"] = "pronta" if ok else "erro"
             alvo["previa_versao"] = int(time.time())
+            # 1.6.3 (A2): a prévia de verdade falhou (mesmo que a simples tenha saído): o render avisa antes
+            falha = item.get("_previa_falha")
+            if falha:
+                alvo["previa_falha"] = falha["motivo"]
+                alvo["previa_travou"] = bool(falha["travou"])
+            else:
+                alvo.pop("previa_falha", None)
+                alvo.pop("previa_travou", None)
             if ok:
                 alvo["previa_arquivo"] = ok.name
             gravar(lote, "plano.json", plano)
@@ -1080,6 +1088,8 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
         return saida
     except Exception as e:   # prévia é só conveniência; tenta a versão simples
         log(lote, f"Prévia {item['id']} falhou ({e}); usando prévia simples")
+        item["_previa_falha"] = {"motivo": (str(e).strip().splitlines() or [type(e).__name__])[0][:300],
+                                 "travou": _foi_trava(e)}
         try:
             gerar_previa(alvo["trechos"], videos, saida)
             return saida
@@ -1088,6 +1098,16 @@ def previa_real(lote: str, item: dict, cfg: dict | None = None, limite: float | 
             return None
     finally:
         shutil.rmtree(trabalho, ignore_errors=True)
+
+
+def _foi_trava(e: BaseException) -> bool:
+    """A falha foi uma trava (o FFmpeg parou de avançar), e não um erro comum?"""
+    from . import midia
+    while e is not None:
+        if isinstance(e, midia.Travou) or "travou" in str(e).lower() or "tempo esgotado" in str(e).lower():
+            return True
+        e = e.__cause__
+    return False
 
 
 def _analisar_edicao(lote: str, dados: dict, videos: list, cfg: dict, regras: str) -> None:
@@ -1380,13 +1400,30 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         registrar_decisoes(lote, plano, "gerar", dados)
     # 1.6.1: "+curta" = só a versão curta ("Gerar versão curta" do Publicar); a longa pronta é reaproveitada
     so_curta = bool(ids) and "+curta" in ids
-    ids = [x for x in (ids or []) if x != "+curta"] or None
+    # 1.6.3 (A2): "+seguro" = modo seguro (tudo no processador, blocos menores, sem meme/emoji/música/efeitos)
+    seguro = bool(ids) and "+seguro" in ids
+    ids = [x for x in (ids or []) if x not in ("+curta", "+seguro")] or None
+    if seguro:
+        cfg["render_seguro"] = True
     todos = [plano["edicao"]] if edicao else [c for c in plano["cortes"] if c.get("aprovado")]
     itens = [c for c in todos if not ids or c["id"] in ids]
     if not itens:
         raise RuntimeError("Nenhum corte aprovado para renderizar.")
     usar_tela = cfg.get("usar_tela_final", True) and not edicao
+    # 1.6.3 (A2): a prévia já travou = avisa antes de começar; a placa nem é tentada (vai direto ao processador)
+    # e a primeira trava da montagem já para o vídeo (em minutos, não em horas)
+    travadas = [c["id"] for c in itens if c.get("previa_travou")]
+    rend.zerar_travas(placa_travou=bool(travadas))
+    if seguro:
+        log(lote, "Modo seguro: tudo no processador, blocos menores e sem meme, emoji, música e efeitos")
+    elif travadas:
+        txt = (f"A prévia {'do' if len(travadas) == 1 else 'dos'} {', '.join(travadas)} travou. Se a montagem "
+               f"travar também, ela para em poucos minutos; aí use “Gerar no modo seguro”.")
+        log(lote, txt)
+        evento("render", "A prévia travou", txt, lote, "erro")
+        status(lote, "renderizando", 0.0, txt)
     falhas = []          # (id, motivo) dos cortes que não saíram
+    feitos = []          # ids dos que saíram (a mensagem final diz quais ficaram prontos e quais faltaram)
     sem_curta = []       # 1.6.1: (id, motivo) quando só a versão curta ("+curta") não saiu
     for i, c in enumerate(itens):
         nome = (f"{rend.slug(c.get('titulo', 'video'))}_{c['id']}" if edicao else
@@ -1449,6 +1486,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         if not edicao:
             prog(0.0, "preparando a análise do vídeo")
             _preparar_copia_leve(c, videos)
+        cfg_i = dict(cfg, _previa_travou=bool(c.get("previa_travou")) and not seguro)
         try:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
             from . import narracao   # 1.4.1: narração por cima (render próprio, memória baixa)
@@ -1458,13 +1496,13 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 from . import versao_curta
                 if edicao and narracao.ativa(lote):
                     alvo_ = dict(c) if curta and destino == "os_dois" else c
-                    return narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg, alvo_, plano),
+                    return narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
                                                pasta(lote) / "trabalho" / c["id"], saida_, prog_, curta=curta)
                 alvo_ = versao_curta.para_vertical(versao_curta.item_curto(c, c.get("versao_curta") or {})) \
                     if curta else c
                 if curta:                            # 16:9 vira 9:16 na versão curta (Prontos mostra no formato certo)
                     c["formato_curto"] = alvo_.get("formato") or c.get("formato")
-                d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg, alvo_, plano),
+                d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
                                            pasta(lote) / "trabalho" / c["id"], saida_, prog_)
                 if curta and destino == "curto":     # o que o render anotou vale para o item (menos os capítulos)
                     for k_ in ("relatorio_render", "efeitos_usados", "placas_borradas", "modos_usados", "arquivo_gerado"):
@@ -1473,11 +1511,24 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 return d_
             dur = c["duracao_final"] if so_esta else _um(destino == "curto", saida, prog)
             if destino == "os_dois":
-                c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
-                    lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
-                c["arquivo_curto"] = str(saida_curta)
-                if not _capa_edicao(c, videos, saida_curta.with_suffix(".jpg"), curta=True, cfg=cfg):
-                    _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
+                try:
+                    c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
+                        lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
+                    c["arquivo_curto"] = str(saida_curta)
+                    if not _capa_edicao(c, videos, saida_curta.with_suffix(".jpg"), curta=True, cfg=cfg):
+                        _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
+                except Exception as e_c:   # noqa: BLE001
+                    if so_esta:
+                        raise              # só a curta foi pedida: o tratamento de baixo cuida
+                    # 1.6.3 (A2): a longa já saiu (talvez depois de horas): fica pronta; só a curta fica com erro
+                    _apagar_pronto(prontos, saida_curta)
+                    for k_ in CHAVES_CURTA:
+                        c.pop(k_, None)
+                    motivo_c = _motivo_falha(c, videos, e_c)
+                    c["erro_curta"] = motivo_c
+                    sem_curta.append((c["id"], motivo_c))
+                    log(lote, f"Versão curta de {c['id']} não foi gerada (a longa ficou pronta): {motivo_c} "
+                              f"({type(e_c).__name__}: {str(e_c)[-300:]})")
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
             if destino == "os_dois":                     # a curta (se chegou a sair) também sai
@@ -1494,6 +1545,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                             alvo.pop(k, None)
                         alvo["erro_curta"] = motivo      # o cartão da versão curta mostra e oferece tentar de novo
                         gravar(lote, "plano.json", atual)
+                feitos.append(c["id"])
                 continue
             falhas.append((c["id"], motivo))
             for arq in (saida, saida.with_suffix(".jpg"), saida.with_suffix(".srt")):   # versão velha: sai da pasta
@@ -1523,6 +1575,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                     alvo.pop("erro_render", None)
                     alvo.pop("erro_curta", None)
                     gravar(lote, "plano.json", atual)
+            feitos.append(c["id"])
             continue
         saida = Path(c.pop("arquivo_gerado", str(saida)))
         c["arquivo"], c["duracao_final"] = str(saida), dur
@@ -1559,9 +1612,15 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         alvo[k] = c[k]
                     elif k in CHAVES_CURTA or (k == "inicios_trechos" and destino == "curto"):
                         alvo.pop(k, None)     # 1.6.1: sem "os dois" não fica versão curta velha no plano
-                alvo.pop("erro_curta", None)
+                if c.get("erro_curta"):
+                    alvo["erro_curta"] = c["erro_curta"]      # 1.6.3: a longa saiu, a curta não
+                else:
+                    alvo.pop("erro_curta", None)
                 alvo.pop("erro_render", None)
+                alvo.pop("previa_travou", None)       # 1.6.3: saiu; o aviso da prévia não vale mais
+                alvo.pop("previa_falha", None)
                 gravar(lote, "plano.json", atual)
+        feitos.append(c["id"])
 
     _agenda(lote, cfg)
     shutil.rmtree(pasta(lote) / "trabalho", ignore_errors=True)
@@ -1579,7 +1638,10 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     detalhe = "; ".join(f"{cid}: {m}" for cid, m in falhas)
     if ok == 0:          # o main() marca o lote com erro e mostra esta mensagem
         raise RuntimeError(f"Nenhum vídeo foi gerado. {detalhe}"[:900])
-    status(lote, "pronto", 1.0, f"{ok} vídeo(s) pronto(s) e {len(falhas)} com erro ({detalhe})"[:900])
+    # 1.6.3 (A2): os que saíram ficam em Prontos; a mensagem diz quais ficaram prontos e quais faltaram
+    prontos_txt = f"{ok} de {len(itens)} vídeos prontos ({', '.join(feitos)})" if feitos else \
+        f"{ok} de {len(itens)} vídeos prontos"
+    status(lote, "pronto", 1.0, (f"{prontos_txt}. Faltaram: {detalhe}" + (f". {aviso_curta}" if aviso_curta else ""))[:900])
 
 
 def _com_capitulos(c: dict, descricao: str, trs: dict, cfg: dict, dur: float) -> str:
