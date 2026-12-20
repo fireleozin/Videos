@@ -10,7 +10,7 @@ import { useToast } from './Toast'
 import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Interruptor, Modal, useConfirmar } from './ui'
 import { useApp } from '../lib/contexto'
 
-const SEGUNDOS_TESTE = 75
+const SEGUNDOS_TESTE = 240     // 1.6.3: exportação de 60 s pela placa e pelo processador
 
 export function PlacaVideo() {
   const toast = useToast()
@@ -76,14 +76,16 @@ export function PlacaVideo() {
         <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
         <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
           O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo em duas coisas: o desfoque das
-          placas de carro e a exportação dos vídeos. Leva cerca de 1 minuto; o PC pode ficar lento nesse tempo. Funciona
+          placas de carro e a exportação dos vídeos. Leva alguns minutos; o PC pode ficar lento nesse tempo. Funciona
           com placas de vídeo AMD, NVIDIA e Intel.
         </div>
       </div>
 
       {e.testando ? (
         <div className="pl-7">
-          <p className="text-[13px] text-texto">Testando… ({Math.round(passou)} s)</p>
+          <p className="text-[13px] text-texto">{e.teste_esperando
+            ? 'Esperando a outra tarefa terminar (modo PC leve)…'
+            : `Testando… (${Math.round(passou)} s)`}</p>
           <Barra valor={Math.min(passou / SEGUNDOS_TESTE, 0.95)} className="mt-1.5 max-w-sm" />
         </div>
       ) : res ? (

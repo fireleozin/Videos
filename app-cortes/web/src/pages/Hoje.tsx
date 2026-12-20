@@ -170,7 +170,7 @@ export default function Hoje() {
     ...(!experiente ? [
       { id: 'gravar', titulo: 'Ver “Como gravar para o app”', feito: viuComoGravar, acao: 'Ver',
         aoClicar: () => { setComoGravar(true); setViuComoGravar(true) } },
-      { id: 'teste-pc', titulo: 'Testar o PC (cerca de 1 minuto)', dica: 'Diz se a placa de vídeo ajuda e se vale o modo PC leve.', feito: !!pp?.teste_feito,
+      { id: 'teste-pc', titulo: 'Testar o PC (alguns minutos)', dica: 'Diz se a placa de vídeo ajuda e se vale o modo PC leve.', feito: !!pp?.teste_feito,
         para: '/configuracoes?aba=sistema#placa', acao: 'Testar', pulavel: true },
     ] : []),
     { id: 'cidade', titulo: 'Escolher a cidade da previsão do tempo', feito: !!config.cidade_clima, para: '/configuracoes?aba=sistema#clima', acao: 'Escolher', pulavel: true },

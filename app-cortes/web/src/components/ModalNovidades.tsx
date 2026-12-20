@@ -79,7 +79,7 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.6.2', icone: Power, titulo: 'Fila da noite depois de reiniciar o PC', onde: '/configuracoes?aba=sistema#desempenho',
     texto: 'Se o app ficou fechado (ou o PC reiniciou) na hora da fila, ele pergunta se continua. “Abrir o Estúdio quando o Windows ligar” vem desligado: ligue em Configurações › Sistema se quiser.' },
   { versao: '1.6.2', icone: Gauge, titulo: 'Testar minha placa de vídeo', onde: '/configuracoes?aba=sistema#placa',
-    texto: 'Em cerca de 1 minuto, o app compara o processador com a placa de vídeo (AMD, NVIDIA ou Intel) no desfoque das placas de carro e na exportação, e diz numa frase se vale ligar. Vem desligado.' },
+    texto: 'Em alguns minutos, o app compara o processador com a placa de vídeo (AMD, NVIDIA ou Intel) no desfoque das placas de carro e na exportação, e diz numa frase se vale ligar. Vem desligado.' },
   { versao: '1.6.2', icone: RefreshCw, titulo: 'Atualizar quando terminar e Estúdio preso', onde: '/configuracoes?aba=sistema#atualizacoes',
     texto: 'Com vídeo ou fila da noite rodando, “Atualizar” pergunta se pode esperar terminar e atualiza sozinho depois. Se um Estúdio antigo ficar preso, o atalho oferece “Fechar o Estúdio preso e abrir de novo”.' },
   { versao: '1.6.2', icone: Sparkles, titulo: 'Muda sozinho, não precisa fazer nada',

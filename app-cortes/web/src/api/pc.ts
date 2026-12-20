@@ -23,6 +23,8 @@ export interface EstadoPlaca {
   /** ligado e com o componente: o detector usa a placa */
   em_uso: boolean
   testando: boolean
+  /** 1.6.3: modo PC leve, esperando outra tarefa pesada terminar para começar o teste */
+  teste_esperando?: boolean
   teste_desde: number | null
   erro_teste: string | null
   ultimo_teste: { quando: number } | null
