@@ -291,7 +291,7 @@ export function ModalNovidades() {
           <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-texto">O Estúdio de Cortes agora se chama <strong className="font-semibold">Destaq</strong>. É o mesmo app, com os seus lotes e canais.</p>
           {!resto.some((n) => n.icones) && (   // o cartão com "antigo → novo" ficou atrás de "Ver tudo": mostra o ícone aqui
             <p className="mt-3 flex items-center gap-2.5 text-[13px] text-texto2">
-              <IconeDestaq className="h-10 w-10 shrink-0 rounded-[8px] ring-1 ring-linha2" />Este é o ícone novo
+              <IconeDestaq className="h-10 w-10 shrink-0 rounded-[8px] ring-1 ring-linha2" />Este é o ícone novo. Se o antigo estava fixado na barra de tarefas, desafixe e fixe este
             </p>
           )}
         </section>

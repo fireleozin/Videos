@@ -1,13 +1,11 @@
 {
-  "versao": "1.6.3",
-  "commit": "8e1a0ccc66fd1d29a18fff16757cee8e400d1f71",
+  "versao": "1.7.0",
+  "commit": "",
   "data": "2026-12-21",
   "novidades": [
-    "Vídeos com placa de carro desfocada não travam mais na montagem (o desfoque usa bem menos memória)",
-    "O desfoque agora cobre a placa inteira, desde o primeiro momento em que ela aparece",
-    "Legenda com hora e números em algarismo (\"às 11:30\", \"3 corridas\"). Ligado no canal do Danilo; dá para desligar em Configurações › Canal",
-    "Se um vídeo travar ou demorar demais, o app oferece \"Gerar no modo seguro\": mais leve, mantém música, legenda e bipe, mas sem memes e efeitos",
-    "Se o PC desligar no meio, o app gera só o que faltou; e se uma nova tentativa falhar, o vídeo anterior continua valendo",
-    "Cor dos vídeos HDR mais parecida com a do celular; \"Relatar problema\" aceita prints (Ctrl+V) e anexos; a narração aceita áudios do gravador do Android"
+    "O Estúdio de Cortes passa a se chamar Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
+    "O atalho da Área de Trabalho e do Menu Iniciar passa a se chamar \"Destaq\" (o antigo sai sozinho).",
+    "Se o ícone antigo estava fixado na barra de tarefas, desafixe e fixe o novo (a janela de novidades mostra qual é).",
+    "Logo nova e o slogan \"Corta, legenda, destaca.\" no menu."
   ]
 }
