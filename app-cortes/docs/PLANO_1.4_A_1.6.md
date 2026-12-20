@@ -339,3 +339,15 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   de dezembro (permanente) como primeiro da lista. Só o master é trocado automaticamente. PYTHONUTF8 no instalador
   chamado pelo atualizador; sem versao_instalada.json usa o versao.json local. PROCESSO de publicação: o número novo
   vai no versao.json no MESMO commit do código; o campo "commit" num commit seguinte.
+
+## DESTAQUE CUT (decisão de 20/12, prioridade logo depois da 1.6.3)
+- Nome provisório da aba: **Destaque Cut**. Aba própria, à parte da edição automática (Cortes / Edição completa):
+  é o lugar de editar "mais à mão", bem parecido com o CapCut.
+- Pedido do Danilo (relato de 20/12): ele juntou os vídeos no editor do celular, subiu no CapCut e, seguindo a
+  narração, foi PEDINDO no chat da IA o que queria em cada momento. Exemplos dele: quando falar de grana, o valor em
+  VERDE com "R$"; hora e números escritos em algarismos, não por extenso; "em tal momento coloca isso".
+- Ideia central: soltar os vídeos (já juntos ou vários) + CHAT com IA que vai montando a edição conforme o gosto dele,
+  com a linha do tempo para conferir e ajustar à mão. Substitui a ordem antiga do editor completo (base + texto e
+  legenda vêm primeiro; exportar DaVinci/Premiere e FilmCraft depois). IA local (1.7) e postar automático (1.8) descem.
+- Regras do projeto valem: IA paga é "plus" (o chat precisa funcionar sem Claude para os pedidos comuns), render final
+  no nosso motor (placa desfocada, bipe, legenda branca, HDR), nada no C:.
