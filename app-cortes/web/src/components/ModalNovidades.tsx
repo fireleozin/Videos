@@ -12,7 +12,7 @@ import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -67,6 +67,19 @@ const DESTAQUES: Novidade[] = [
 ]
 
 export const NOVIDADES: Novidade[] = [
+  // 1.6.3 — vídeo que não trava, modo seguro, legenda com hora em algarismo, relato com print
+  { versao: '1.6.3', icone: ShieldCheck, titulo: 'Vídeo com placa não trava mais', onde: 'revisao',
+    texto: 'O desfoque das placas usa bem menos memória e agora cobre a placa inteira, desde o primeiro momento em que ela aparece. A cor dos vídeos HDR ficou mais parecida com a do celular.' },
+  { versao: '1.6.3', icone: Type, titulo: 'Hora e números em algarismo', onde: '/configuracoes?aba=canal#legenda-canal',
+    texto: 'A legenda escreve “às 11:30” e “3 corridas” em vez de por extenso. Já vem ligado no canal do Danilo e vale também para vídeos gerados de novo; desligue em Configurações › Canal › Legenda do canal.' },
+  { versao: '1.6.3', icone: LifeBuoy, titulo: 'Gerar no modo seguro', onde: 'revisao',
+    texto: 'Se a montagem travar ou ficar lenta demais, o app avisa e oferece “Gerar no modo seguro”: mais devagar, só no processador, mantém música, legenda e bipe, mas sai sem memes e efeitos.' },
+  { versao: '1.6.3', icone: RefreshCw, titulo: 'Nada se perde no meio do caminho', onde: 'revisao',
+    texto: 'Se o PC desligar no meio, o app gera só o que faltou. Se uma nova tentativa não der certo, o vídeo anterior continua valendo.' },
+  { versao: '1.6.3', icone: MessageSquarePlus, titulo: 'Relatar problema com print',
+    texto: 'Tire o print com Win+Shift+S e cole com Ctrl+V na janela “Relatar problema”; dá para anexar arquivos também. O app junta tudo num .zip para mandar. A narração aceita os áudios do gravador do Android (.3ga, .amr).' },
+  { versao: '1.6.3', icone: Gauge, titulo: 'Teste a placa de vídeo de novo', onde: '/configuracoes?aba=sistema#placa',
+    texto: 'O app trocou o FFmpeg por uma versão estável. Com nada rodando, faça de novo o teste da placa em Configurações › Sistema (leva alguns minutos).' },
   // 1.6.2 — legenda, busca na fala, capítulos, fila da noite, placa de vídeo
   { versao: '1.6.2', icone: Captions, titulo: 'Aba “Legenda” no editor', onde: 'revisao',
     texto: 'No editor do corte, a aba Legenda mostra as frases acompanhando o vídeo. Troque o texto de uma frase ou palavra só daquele vídeo e gere de novo; dá para salvar também no jeito de falar do canal.' },

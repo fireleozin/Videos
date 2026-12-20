@@ -334,3 +334,11 @@ da API.
   [Suporte](https://support.google.com/android-developer-console/answer/16561738) ·
   [Distribuição limitada](https://developer.android.com/developer-verification/guides/limited-distribution) ·
   [Blog, mar/2026](https://android-developers.googleblog.com/2026/03/android-developer-verification-rolling-out-to-all-developers.html?hl=pt_BR)
+
+## Decisões da dona (20/12)
+- GoPro: TAMBÉM editada no celular (fora de casa). Precisa caber no plano: passar o vídeo da GoPro para o celular
+  (GoPro Quik por Wi-Fi ou leitor de cartão USB-C), arquivos de ~4 GB, calor e bateria; prévia por cópia leve.
+- Começar o celular pela LEGENDA AUTOMÁTICA (legenda branca, placa, bipe no aparelho); o chat vem depois.
+- Instalar FORA da Play Store (APK com o aviso do Android ou conta grátis de até 20 aparelhos).
+- O projeto começado no celular deve APARECER SOZINHO no PC (sincronização automática; exige login com a conta do
+  Google no app do celular e do PC — planejar Google Drive/appDataFolder ou similar, grátis, sem servidor próprio).
