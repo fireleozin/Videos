@@ -1,4 +1,4 @@
-# Estúdio de Cortes no celular — premissas, opções e plano (20/12/2026)
+# Destaq (antes Estúdio de Cortes) no celular — premissas, opções e plano (20/12/2026)
 
 Agente de premissas + pesquisador. O repositório não foi mexido. Li: `CLAUDE.md`, `app-cortes/LEIAME.md`,
 `docs/DESTAQUE_CUT.md`, `servidor.py` (segurança), `celular.py`, `drive.py`, `ditado.py`, `midia.py`, `placas.py`,

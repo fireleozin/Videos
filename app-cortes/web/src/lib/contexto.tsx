@@ -60,7 +60,7 @@ export function useHorarios(): string[] {
   return config?.horarios?.length ? [...config.horarios].sort() : HORARIOS_PADRAO
 }
 
-const TITULO = 'Estúdio de Cortes'
+const TITULO = 'Destaq'
 
 /** Avisa pelo Windows quando uma análise ou geração termina, e mostra o andamento no título da aba. */
 function useAvisosDeFim(atividade?: Atividade) {

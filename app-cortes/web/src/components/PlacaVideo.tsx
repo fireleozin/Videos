@@ -1,5 +1,5 @@
 // 1.6.2 (G1): Configurações › Sistema. "Testar minha placa de vídeo" (processador × placa num vídeo de teste que o
-// app cria na hora), "Usar a placa de vídeo" (desligado até testar), "Copiar relatório"; "Abrir o Estúdio quando o
+// app cria na hora), "Usar a placa de vídeo" (desligado até testar), "Copiar relatório"; "Abrir o Destaq quando o
 // Windows ligar"; "Copiar diagnóstico".
 import { useEffect, useState } from 'react'
 import { ClipboardCopy, Cpu, Download, Gauge, Power, Trash2 } from 'lucide-react'
@@ -127,13 +127,13 @@ export function AbrirComWindows() {
   async function mudar(v: boolean) {
     try {
       setE(await apiPC.abrirComWindows(v))
-      toast.ok(v ? 'O Estúdio vai abrir sozinho quando o Windows ligar.' : 'O Estúdio não abre mais sozinho com o Windows.')
+      toast.ok(v ? 'O Destaq vai abrir sozinho quando o Windows ligar.' : 'O Destaq não abre mais sozinho com o Windows.')
     } catch (x) { toast.erro(x) }
   }
   return (
     <div className="mt-3 border-t border-linha pt-3">
-      <Interruptor ligado={e.ligado} mudar={mudar} rotulo={<span className="inline-flex items-center gap-1.5"><Power className="h-3.5 w-3.5" aria-hidden />Abrir o Estúdio quando o Windows ligar</span>}
-        descricao={`Se o PC reiniciar de madrugada, o Estúdio abre quando você entrar no Windows e pergunta se continua a fila (ainda na madrugada, continua sozinho depois de 60 s). Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho.`} />
+      <Interruptor ligado={e.ligado} mudar={mudar} rotulo={<span className="inline-flex items-center gap-1.5"><Power className="h-3.5 w-3.5" aria-hidden />Abrir o Destaq quando o Windows ligar</span>}
+        descricao={`Se o PC reiniciar de madrugada, o Destaq abre quando você entrar no Windows e pergunta se continua a fila (ainda na madrugada, continua sozinho depois de 60 s). Cria um atalho pequeno na pasta Inicializar do Windows (no disco C:, como o atalho da Área de Trabalho); desligar apaga o atalho.`} />
     </div>
   )
 }

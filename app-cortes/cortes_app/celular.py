@@ -164,7 +164,7 @@ class _Pedido(BaseHTTPRequestHandler):
             corpo = (
                 "<!doctype html><html lang=pt-BR><meta charset=utf-8>"
                 "<meta name=viewport content='width=device-width,initial-scale=1'>"
-                "<title>Vídeo do Estúdio de Cortes</title>"
+                "<title>Vídeo do Destaq</title>"
                 "<body style='margin:0;font-family:system-ui,sans-serif;background:#16181d;color:#f2f2f2'>"
                 "<div style='padding:18px;max-width:520px;margin:auto'>"
                 f"<h2 style='font-size:18px;margin:6px 0 12px'>{nome}</h2>"

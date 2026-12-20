@@ -320,43 +320,86 @@ def _env_original() -> dict:
     return env
 
 
-def atalhos(raiz: Path) -> None:
-    """Atalho "Estúdio de Cortes" na Área de Trabalho e no Menu Iniciar (pythonw: sem janela preta) e a entrada em
-    Configurações > Aplicativos instalados (só para este usuário, sem pedir administrador). Os atalhos são os
-    únicos arquivos fora da pasta do app (~2 KB cada, onde o Windows guarda a Área de Trabalho)."""
-    import subprocess
-    if os.name != "nt":
-        print("   (só no Windows)")
-        return
+NOME_APP = "Destaq"
+ATALHO = "Destaq.lnk"
+ATALHO_ANTIGO = "Estúdio de Cortes.lnk"           # até a 1.6.3: apagado só depois que o novo existe
+BAT = "Abrir Destaq.bat"
+BAT_ANTIGO = "Abrir Estudio de Cortes.bat"
+CHAVE_REGISTRO = "EstudioDeCortes"                # fica com o nome antigo: é só a identidade interna da entrada
+ICONE = "destaq.ico"                              # nome novo para o Windows não usar o ícone antigo do cache
+
+
+def icone(raiz: Path) -> Path:
+    return raiz / "app" / "cortes_app" / "recursos" / ICONE
+
+
+def trocar_bat(raiz: Path) -> bool:
+    """1.7.0: "Abrir Destaq.bat" na pasta do app (cópia do iniciar.bat) e, só depois que ele existe, apaga o antigo
+    "Abrir Estudio de Cortes.bat". Devolve True se o novo existe no fim."""
+    novo, antigo, origem = raiz / BAT, raiz / BAT_ANTIGO, raiz / "app" / "iniciar.bat"
+    if origem.is_file():
+        try:
+            shutil.copy2(origem, novo)
+        except OSError as e:
+            print(f"   Não consegui criar o {BAT} ({e}).")
+    if not novo.is_file():
+        return False
+    try:
+        antigo.unlink(missing_ok=True)
+    except OSError:
+        pass   # em uso: fica para a próxima
+    return True
+
+
+def script_atalhos(raiz: Path) -> str:
+    """PowerShell dos atalhos: cria "Destaq.lnk" (Área de Trabalho e Menu Iniciar) e só DEPOIS de salvo apaga o
+    "Estúdio de Cortes.lnk" da mesma pasta; a entrada em Aplicativos instalados mantém a chave EstudioDeCortes e
+    troca o nome, o publicador e o ícone."""
     alvo = raiz / "venv" / "Scripts" / "pythonw.exe"
-    icone = raiz / "app" / "cortes_app" / "recursos" / "icone.ico"
+    ico = icone(raiz)
     q = lambda p: str(p).replace("'", "''")     # noqa: E731 (aspas no PowerShell)
-    ps = rf"""
+    return rf"""
 $s = New-Object -ComObject WScript.Shell
 foreach ($pasta in @($s.SpecialFolders('Desktop'), $s.SpecialFolders('Programs'))) {{
-  $l = $s.CreateShortcut((Join-Path $pasta 'Estúdio de Cortes.lnk'))
+  $novo = Join-Path $pasta '{ATALHO}'
+  $l = $s.CreateShortcut($novo)
   $l.TargetPath = '{q(alvo)}'
   $l.Arguments = '-m cortes_app.inicio'
   $l.WorkingDirectory = '{q(raiz / "app")}'
-  $l.IconLocation = '{q(icone)},0'
-  $l.Description = 'Estúdio de Cortes'
+  $l.IconLocation = '{q(ico)},0'
+  $l.Description = '{NOME_APP}'
   $l.Save()
+  if (Test-Path -LiteralPath $novo) {{
+    Remove-Item -LiteralPath (Join-Path $pasta '{ATALHO_ANTIGO}') -ErrorAction SilentlyContinue
+  }}
 }}
-$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes'
+$k = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{CHAVE_REGISTRO}'
 New-Item -Path $k -Force | Out-Null
-Set-ItemProperty -Path $k -Name DisplayName -Value 'Estúdio de Cortes'
-Set-ItemProperty -Path $k -Name DisplayIcon -Value '{q(icone)}'
+Set-ItemProperty -Path $k -Name DisplayName -Value '{NOME_APP}'
+Set-ItemProperty -Path $k -Name DisplayIcon -Value '{q(ico)}'
 Set-ItemProperty -Path $k -Name InstallLocation -Value '{q(raiz)}'
-Set-ItemProperty -Path $k -Name Publisher -Value 'Estúdio de Cortes'
+Set-ItemProperty -Path $k -Name Publisher -Value '{NOME_APP}'
 Set-ItemProperty -Path $k -Name UninstallString -Value '"{q(raiz / "desinstalar.bat")}"'
 Set-ItemProperty -Path $k -Name NoModify -Value 1 -Type DWord
 Set-ItemProperty -Path $k -Name NoRepair -Value 1 -Type DWord
 """
-    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
+
+
+def atalhos(raiz: Path) -> None:
+    """Atalho "Destaq" na Área de Trabalho e no Menu Iniciar (pythonw: sem janela preta) e a entrada em
+    Configurações > Aplicativos instalados (só para este usuário, sem pedir administrador). Os atalhos são os
+    únicos arquivos fora da pasta do app (~2 KB cada, onde o Windows guarda a Área de Trabalho). 1.7.0: troca o
+    "Abrir Estudio de Cortes.bat" pelo "Abrir Destaq.bat" e o atalho antigo pelo novo (o antigo só sai depois)."""
+    import subprocess
+    trocar_bat(raiz)
+    if os.name != "nt":
+        print("   (só no Windows)")
+        return
+    r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script_atalhos(raiz)],
                        env=_env_original(), capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
-    print("   Atalho criado na Área de Trabalho e no Menu Iniciar.")
+    print("   Atalho Destaq criado na Área de Trabalho e no Menu Iniciar.")
 
 
 def main():

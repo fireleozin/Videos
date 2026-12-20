@@ -1,4 +1,8 @@
-# Estúdio de Cortes — guia rápido
+# Destaq — guia rápido
+
+*Corta, legenda, destaca.* Até a versão 1.6.3 o app se chamava **Estúdio de Cortes**; desde a 1.7.0 se chama
+**Destaq**. É o mesmo app: a pasta (`D:\CortesApp`), os lotes, os canais e as configurações continuam onde estavam.
+Se o ícone antigo ficou fixado na barra de tarefas, desafixe e fixe de novo.
 
 App que roda no seu PC e transforma os vídeos do Danilo (GoPro HERO8 e celular) em:
 - **Cortes**: 5 vídeos curtos verticais por lote (TikTok, Reels, Shorts, Facebook), pelo menos 2 com mais de 1 minuto;
@@ -18,11 +22,11 @@ o app. O instalador se recusa a rodar se a pasta estiver no C:.
 3. Quando ele pedir, cole a chave (começa com `github_pat_`) e aperte Enter. Não tire print dessa tela.
 4. Espere terminar. O instalador baixa o programa, o Python, as bibliotecas, o FFmpeg, o Claude Code, os emojis
    animados e o modelo de transcrição (uns 2,5 GB no total), tudo dentro da pasta.
-5. No fim ele cria o atalho **Estúdio de Cortes** (Área de Trabalho e Menu Iniciar), pergunta se quer entrar no
+5. No fim ele cria o atalho **Destaq** (Área de Trabalho e Menu Iniciar), pergunta se quer entrar no
    Claude e abre o app. Quem responde **N** começa no modo **Sem IA** (grátis, tudo no PC); dá para ligar o Claude
    depois em Configurações › Inteligência.
 
-**Para abrir o app:** atalho **Estúdio de Cortes**. Não tem janela preta. Para fechar: botão **Fechar** no rodapé do
+**Para abrir o app:** atalho **Destaq** (ou o **Abrir Destaq.bat** da pasta do app). Não tem janela preta. Para fechar: botão **Fechar** no rodapé do
 menu lateral (ou o ícone perto do relógio › Sair).
 
 **Para atualizar:** quando sai versão nova aparece o aviso "Versão x.y" no topo, ao lado do sino: clique nele e em
@@ -300,7 +304,7 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   transmissão com direitos: esses ficam de reserva. Se a regra do canal não fechar, ele só analisa e avisa. De manhã,
   a tela **Hoje** mostra **O que a noite fez** e os vídeos têm o selo **Aprovado pelo app — confira antes de postar**.
 - **PC reiniciou de madrugada:** ao abrir o app, ele pergunta **A fila da noite não terminou. Continuar agora?**
-  (Agora / Hoje à noite). Em **Configurações → Sistema → PC leve e fila da noite** dá para ligar **Abrir o Estúdio
+  (Agora / Hoje à noite). Em **Configurações → Sistema → PC leve e fila da noite** dá para ligar **Abrir o Destaq
   quando o Windows ligar** (vem desligado; cria só um atalho pequeno na pasta Inicializar do Windows, no C:, como o da
   Área de Trabalho). Ele só abre depois que alguém entra no Windows; se ainda for a hora da fila, mostra "Continuando a
   fila em 60 s…" e continua sozinho (dá para escolher Agora ou Hoje à noite). Deixe o PC na tomada e, se for notebook, com a tampa aberta.
@@ -314,8 +318,8 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   Configurações → Sistema → Ajuda. Em PC mais simples, o app sugere **uma vez** ligar o modo PC leve.
 - **Atualizar com coisa rodando:** o app não troca o programa no meio de um vídeo, análise ou da fila da noite; ele
   pergunta **Atualizar quando terminar?** e atualiza sozinho depois.
-- **"O Estúdio não responde":** se um Estúdio antigo ficou preso (por exemplo, depois de uma atualização), o atalho
-  oferece **Fechar o Estúdio preso e abrir de novo**. Ele só fecha o Estúdio preso do seu usuário: vídeos e análises
+- **"O Destaq não responde":** se um Destaq antigo ficou preso (por exemplo, depois de uma atualização), o atalho
+  oferece **Fechar o Destaq preso e abrir de novo**. Ele só fecha o Destaq preso do seu usuário: vídeos e análises
   em segundo plano continuam. Se o preso foi aberto como administrador, o aviso explica como fechar pelo Gerenciador
   de Tarefas.
 

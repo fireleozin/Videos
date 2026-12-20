@@ -339,7 +339,7 @@ async def conferir_login():
 
 
 _PAGINA = """<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Estúdio de Cortes</title><body style="font-family:system-ui,sans-serif;background:#111;color:#eee;display:grid;
+<title>Destaq</title><body style="font-family:system-ui,sans-serif;background:#111;color:#eee;display:grid;
 place-items:center;min-height:90vh;margin:0"><div style="max-width:420px;padding:24px;text-align:center">
 <h1 style="font-size:20px">{titulo}</h1><p style="color:#bbb;line-height:1.5">{texto}</p>
 <p style="color:#888;font-size:13px">Pode fechar esta janela e voltar para o app.</p></div>

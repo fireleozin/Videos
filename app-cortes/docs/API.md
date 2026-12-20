@@ -1,4 +1,4 @@
-# API local do Estúdio de Cortes (contrato entre o motor Python e a interface web)
+# API local do Destaq, antes Estúdio de Cortes (contrato entre o motor Python e a interface web)
 
 Servidor: FastAPI em `http://localhost:8765`, servindo também a interface (arquivos de `web/dist`).
 Todas as rotas JSON ficam sob `/api`. Textos em português. Tempos em segundos (float). Datas em epoch (s).
@@ -775,7 +775,7 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
   "ficha", abrir_com_windows: {suportado, ligado}, primeiros_passos: {tem_foto, pacote_importado, teste_feito,
   pc_lento}}`. Sugere uma vez só; com teste feito vale o MEDIDO (exportação 1080p < 20 q/s ou detector > 400 ms), sem
   teste vale a ficha (≤ 4 núcleos físicos ou ≤ 8 GB). `POST /api/pc/sugestao-pc-leve {resposta: "ligar"|"agora_nao"}`.
-- `PUT /api/pc/abrir-com-windows {ligado}`: atalho `Estúdio de Cortes.lnk` na pasta Inicializar do APPDATA ORIGINAL
+- `PUT /api/pc/abrir-com-windows {ligado}`: atalho `Destaq.lnk` (1.7.0; antes `Estúdio de Cortes.lnk`, que conta como ligado e é trocado ao abrir o app; desligar apaga os dois) na pasta Inicializar do APPDATA ORIGINAL
   (`CORTES_APPDATA_ORIGINAL`), com `-m cortes_app.inicio --ao-ligar`; 400 fora do Windows. Aberto assim na janela da
   fila com lote pendente: `retomar` ganha `auto_em` (agora + 60 s); a fila espera a resposta e, sem resposta, continua
   sozinha (só roda depois que alguém entra no Windows). "noite" nessa contagem pausa a fila até o fim da janela (`pausa_ate`).

@@ -183,7 +183,7 @@ export function PainelErro({ lote, tentar, tentando, seguro, travou, resumo }: {
   })()
   // "Erro na etapa renderizar" (nome interno da etapa) → em palavras simples
   const parouEm = linhaMensagem(lote.mensagem, lote.modo)
-  const relatorio = `Estúdio de Cortes v${sistema?.versao ?? '?'}\nLote: ${lote.id}\nParou em: ${lote.mensagem}\nErro: ${lote.erro ?? ''}\n\n${lote.log_final ?? ''}`.trim()
+  const relatorio = `Destaq v${sistema?.versao ?? '?'}\nLote: ${lote.id}\nParou em: ${lote.mensagem}\nErro: ${lote.erro ?? ''}\n\n${lote.log_final ?? ''}`.trim()
   const seguroPrincipal = !!seguro && !!travou
   const botaoSeguro = seguro && (
     <span className="flex flex-col items-start">

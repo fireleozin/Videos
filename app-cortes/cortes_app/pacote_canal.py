@@ -143,7 +143,7 @@ def _ler(conteudo: bytes) -> dict:
     try:
         z = zipfile.ZipFile(io.BytesIO(conteudo))
     except zipfile.BadZipFile:
-        raise ErroPacote("Esse arquivo não é um pacote do canal (.zip do Estúdio de Cortes).")
+        raise ErroPacote("Esse arquivo não é um pacote do canal (.zip do Destaq ou do Estúdio de Cortes).")
     with z:
         nomes = [i.filename for i in z.infolist() if not i.is_dir()]
         pastas = [i.filename for i in z.infolist() if i.is_dir()]
@@ -161,7 +161,7 @@ def _ler(conteudo: bytes) -> dict:
         except (ValueError, UnicodeDecodeError):
             raise ErroPacote("pacote.json estragado.")
         if not isinstance(dados, dict) or dados.get("formato") != FORMATO:
-            raise ErroPacote("Esse .zip não é um pacote do canal do Estúdio de Cortes.")
+            raise ErroPacote("Esse .zip não é um pacote do canal do Destaq.")
         if int(dados.get("versao") or 0) > VERSAO:
             raise ErroPacote("Pacote feito numa versão mais nova do app. Atualize este PC antes de importar.")
         regras = None

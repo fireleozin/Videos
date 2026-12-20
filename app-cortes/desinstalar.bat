@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Desinstalar o Estudio de Cortes
+title Desinstalar o Destaq
 rem roda a partir de uma copia fora da pasta do app (senao o Windows nao deixa apagar a pasta)
 set "RAIZ=%~dp0"
 if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
@@ -11,9 +11,9 @@ if /I not "%~1"=="--copia" (
   exit /b 0
 )
 set "RAIZ=%~2"
-if not exist "%RAIZ%\app\cortes_app" (echo Nao achei o Estudio de Cortes em %RAIZ%. & pause & exit /b 1)
+if not exist "%RAIZ%\app\cortes_app" (echo Nao achei o Destaq em %RAIZ%. & pause & exit /b 1)
 echo.
-echo  Desinstalar o Estudio de Cortes de %RAIZ%
+echo  Desinstalar o Destaq de %RAIZ%
 echo.
 choice /C SN /M "Tem certeza"
 if errorlevel 2 exit /b 0
@@ -47,11 +47,11 @@ if "%GUARDAR%"=="S" (
     exit /b 1
   )
 )
-powershell -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; foreach($p in @($s.SpecialFolders('Desktop'),$s.SpecialFolders('Programs'),$s.SpecialFolders('Startup'))){ Get-ChildItem -LiteralPath $p -Filter 'Est*dio de Cortes.lnk' -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue }; Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes' -Recurse -ErrorAction SilentlyContinue"
+powershell -NoProfile -Command "$s=New-Object -ComObject WScript.Shell; foreach($p in @($s.SpecialFolders('Desktop'),$s.SpecialFolders('Programs'),$s.SpecialFolders('Startup'))){ foreach($f in @('Destaq.lnk','Est*dio de Cortes.lnk')){ Get-ChildItem -LiteralPath $p -Filter $f -ErrorAction SilentlyContinue | Remove-Item -ErrorAction SilentlyContinue } }; Remove-Item -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\EstudioDeCortes' -Recurse -ErrorAction SilentlyContinue"
 cd /d "%TEMP%"
 rmdir /s /q "%RAIZ%"
 echo.
-if exist "%RAIZ%" (echo  Alguns arquivos estavam em uso e ficaram em %RAIZ%. Reinicie o PC e apague a pasta.) else (echo  Estudio de Cortes desinstalado.)
+if exist "%RAIZ%" (echo  Alguns arquivos estavam em uso e ficaram em %RAIZ%. Reinicie o PC e apague a pasta.) else (echo  Destaq desinstalado.)
 echo.
 pause
 (goto) 2>nul & del "%~f0"

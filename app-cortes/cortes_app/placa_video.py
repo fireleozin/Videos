@@ -777,7 +777,7 @@ def relatorio_texto(r: dict | None = None) -> str:
     from . import diagnostico
     r = r if r is not None else (ultimo_teste() or {})
     hw = r.get("hardware") or hardware()
-    linhas = ["=== Teste da placa de vídeo (Estúdio de Cortes) ===",
+    linhas = ["=== Teste da placa de vídeo (Destaq) ===",
               f"Quando: {time.strftime('%d/%m/%Y %H:%M', time.localtime(r.get('quando') or time.time()))}",
               f"App: {r.get('versao_app') or _versao_app()} · {r.get('sistema') or platform.system()} · "
               f"Python {r.get('python') or platform.python_version()}",

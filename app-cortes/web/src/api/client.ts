@@ -29,7 +29,7 @@ export class ErroApi extends Error {
 }
 
 /** Mensagem de "app fechado": a mesma em todo lugar, para a interface reconhecer (ehErroDeRede). */
-export const MSG_SEM_CONEXAO = 'Sem conexão com o app. Confira se a janela do Estúdio de Cortes está aberta.'
+export const MSG_SEM_CONEXAO = 'Sem conexão com o app. Confira se a janela do Destaq está aberta.'
 /** O pedido nem chegou ao app (app fechado, rede, proxy de desenvolvimento sem o motor). */
 export const ehErroDeRede = (e?: unknown) => {
   if (e instanceof ErroApi) return e.status === 0
@@ -135,7 +135,7 @@ export function enviarArquivo(
       if (xhr.status >= 200 && xhr.status < 300) res(j)
       else rej(new ErroApi(xhr.status, j?.detail || `Erro ${xhr.status} ao enviar o arquivo.`))
     }
-    xhr.onerror = () => rej(new ErroApi(0, 'Sem conexão com o app durante o envio. Confira se a janela do Estúdio de Cortes está aberta.'))
+    xhr.onerror = () => rej(new ErroApi(0, 'Sem conexão com o app durante o envio. Confira se a janela do Destaq está aberta.'))
     xhr.onabort = () => rej(new ErroApi(0, 'Envio cancelado.'))
     const fd = new FormData()
     fd.append('arquivo', arquivo)

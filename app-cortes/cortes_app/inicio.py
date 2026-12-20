@@ -1,4 +1,4 @@
-"""Abre o Estúdio de Cortes como um programa normal: sem janela preta, com ícone perto do relógio do Windows.
+"""Abre o Destaq (antes "Estúdio de Cortes") como um programa normal: sem janela preta, com ícone perto do relógio do Windows.
 
 Atalho da Área de Trabalho / Menu Iniciar:  <RAIZ>\\venv\\Scripts\\pythonw.exe -m cortes_app.inicio
 (pasta de trabalho <RAIZ>\\app). Também funciona com python.exe (útil para ver erros).
@@ -71,7 +71,7 @@ def preparar_log() -> Path:
     if sys.stdout is None or sys.stderr is None or "pythonw" in Path(sys.executable).name.lower():
         f = open(log, "a", encoding="utf-8", buffering=1)          # noqa: SIM115 (fica aberto até o fim)
         sys.stdout = sys.stderr = f
-    print(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} abrindo o Estúdio de Cortes =====", flush=True)
+    print(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')} abrindo o Destaq =====", flush=True)
     return log
 
 
@@ -80,7 +80,7 @@ def preparar_log() -> Path:
 _SILENCIOSO = False
 
 
-def aviso(texto: str, titulo: str = "Estúdio de Cortes", pergunta: bool = False) -> bool:
+def aviso(texto: str, titulo: str = "Destaq", pergunta: bool = False) -> bool:
     """Caixa de mensagem do Windows (sem depender de nada instalado). Devolve True se clicou Sim/OK."""
     print(f"[aviso] {texto}", flush=True)
     if os.name != "nt" or _SILENCIOSO:                              # o atualizador está conferindo: sem caixas
@@ -317,10 +317,10 @@ def _soltar_mutex(nome: str = "handle") -> None:
     setattr(_mutex_unico, nome, None)
 
 
-_TEXTO_ADMIN = ("O Estúdio de Cortes que está preso foi aberto como administrador, e eu não tenho permissão para "
+_TEXTO_ADMIN = ("O Destaq que está preso foi aberto como administrador, e eu não tenho permissão para "
                "fechar ele.\n\nAbra o Gerenciador de Tarefas (Ctrl+Shift+Esc), procure “Python” ou “pythonw”, "
-               "clique em Finalizar tarefa e abra o Estúdio de novo. Ou reinicie o PC.\n\nDa próxima vez, abra o "
-               "Estúdio pelo atalho normal (sem “Executar como administrador”).")
+               "clique em Finalizar tarefa e abra o Destaq de novo. Ou reinicie o PC.\n\nDa próxima vez, abra o "
+               "Destaq pelo atalho normal (sem “Executar como administrador”).")
 
 
 def _so_eu_recupero() -> bool:
@@ -356,8 +356,8 @@ def _ja_aberto() -> bool:
                         return False
                     time.sleep(0.5)
                 _soltar_mutex()
-                aviso(f"Outro programa está usando a porta {PORTA}, que o Estúdio de Cortes precisa.\n\n"
-                      "Feche esse programa (ou reinicie o PC) e abra o Estúdio de novo.")
+                aviso(f"Outro programa está usando a porta {PORTA}, que o Destaq precisa.\n\n"
+                      "Feche esse programa (ou reinicie o PC) e abra o Destaq de novo.")
                 return True
             _soltar_mutex()
             dono = _dono_atual()
@@ -365,7 +365,7 @@ def _ja_aberto() -> bool:
             # o dono ainda está abrindo (outro clique, ou o PC lento logo depois de ligar): não é travamento
             if dono and (dono[1] < 45 or (dono[2] == "abrindo" and dono[1] < 180)):
                 if esperou > 180:
-                    aviso("O Estúdio de Cortes está demorando para abrir. Espere mais um pouco; se não abrir, "
+                    aviso("O Destaq está demorando para abrir. Espere mais um pouco; se não abrir, "
                           "reinicie o PC.")
                     return True
             elif esperou >= 12 and falhas >= 3:
@@ -387,25 +387,25 @@ def _ja_aberto() -> bool:
                                     return True
                                 time.sleep(1.5 + random.random())
                                 continue
-                            if not aviso("O Estúdio de Cortes que estava aberto está preso e não responde.\n\n"
-                                         "Fechar o Estúdio preso e abrir de novo? (Vídeos ou análises rodando em "
+                            if not aviso("O Destaq que estava aberto está preso e não responde.\n\n"
+                                         "Fechar o Destaq preso e abrir de novo? (Vídeos ou análises rodando em "
                                          "segundo plano continuam.)", pergunta=True):
                                 return True
                             ok, sem_permissao = _fechar_presas_motivo(presos)
                             if not ok:
                                 aviso(_TEXTO_ADMIN if sem_permissao else
-                                      "Não consegui fechar o Estúdio preso. Reinicie o PC e abra de novo.")
+                                      "Não consegui fechar o Destaq preso. Reinicie o PC e abra de novo.")
                                 return True
                             continue                      # na próxima volta pega a vaga
                         aviso(_TEXTO_ADMIN if negado else
-                              "O Estúdio de Cortes não responde e não achei o programa dele aberto.\n\n"
+                              "O Destaq não responde e não achei o programa dele aberto.\n\n"
                               "Reinicie o PC e abra de novo.")
                         return True
                 else:
                     if recupero is None:
                         recupero = _so_eu_recupero()
                     if recupero:
-                        if not aviso("O Estúdio de Cortes que estava aberto travou e não responde.\n\nFechar ele e "
+                        if not aviso("O Destaq que estava aberto travou e não responde.\n\nFechar ele e "
                                      "abrir de novo? (Vídeos ou análises rodando em segundo plano continuam.)",
                                      pergunta=True):
                             return True
@@ -415,7 +415,7 @@ def _ja_aberto() -> bool:
                         ok, sem_permissao = _fechar_presas_motivo([dono[0]])
                         if not ok:
                             aviso(_TEXTO_ADMIN if sem_permissao else
-                                  "Não consegui fechar o Estúdio travado. Reinicie o PC e abra de novo.")
+                                  "Não consegui fechar o Destaq travado. Reinicie o PC e abra de novo.")
                             return True
                         continue                          # na próxima volta pega a vaga
                     if esperou > 120:                     # outro clique está cuidando disso e demorou demais
@@ -423,6 +423,24 @@ def _ja_aberto() -> bool:
             time.sleep(1.5 + random.random())             # desencontra dois cliques tentando a vaga juntos
     finally:
         _soltar_mutex("recuperando")
+
+
+def _trocar_nome_antigo() -> None:
+    """1.7.0 (Estúdio de Cortes → Destaq), a cada abertura e sem atrasar a janela: troca o atalho da Inicializar
+    (se a opção estava ligada) e o "Abrir Estudio de Cortes.bat" pelo "Abrir Destaq.bat". O antigo só sai depois que
+    o novo existe. Os atalhos da Área de Trabalho e do Menu Iniciar são trocados pelo instalador (--atalhos)."""
+    try:
+        from cortes_app import abrir_com_windows
+        if abrir_com_windows.migrar():
+            print("atalho da Inicializar trocado para Destaq", flush=True)
+    except Exception as e:
+        print(f"[nome novo] atalho da Inicializar: {e}", flush=True)
+    try:
+        from cortes_app import instalador
+        if (RAIZ / instalador.BAT_ANTIGO).exists():
+            instalador.trocar_bat(RAIZ)
+    except Exception as e:
+        print(f"[nome novo] .bat: {e}", flush=True)
 
 
 def main() -> None:
@@ -441,11 +459,12 @@ def main() -> None:
         import uvicorn
         from cortes_app import config, servidor
     except Exception as e:      # instalação quebrada: avisa em vez de sumir em silêncio
-        aviso(f"O Estúdio de Cortes não conseguiu abrir.\n\n{e}\n\nRode o instalar.bat da pasta {RAIZ} para "
+        aviso(f"O Destaq não conseguiu abrir.\n\n{e}\n\nRode o instalar.bat da pasta {RAIZ} para "
               f"consertar. Detalhes no arquivo {log}.")
         raise
 
     config.garantir_pastas()
+    threading.Thread(target=_trocar_nome_antigo, name="nome-novo", daemon=True).start()
     if "--ao-ligar" in sys.argv[1:]:          # 1.6.2: aberto pela pasta Inicializar do Windows (fila da noite)
         from cortes_app import fila
         fila.ABERTO_AO_LIGAR = True
@@ -460,7 +479,7 @@ def main() -> None:
             break
         time.sleep(0.25)
     if not srv.started:
-        aviso(f"O Estúdio de Cortes não conseguiu abrir (o servidor interno não subiu).\n\nDetalhes em {log}.")
+        aviso(f"O Destaq não conseguiu abrir (o servidor interno não subiu).\n\nDetalhes em {log}.")
         return
     url = f"http://127.0.0.1:{PORTA}"
     _gravar_pid("pronto")                                               # quem abrir depois sabe que este subiu
@@ -480,7 +499,7 @@ def main() -> None:
         try:
             srv.should_exit = True
             fio.join(timeout=15)
-            print("Estúdio de Cortes fechado.", flush=True)
+            print("Destaq fechado.", flush=True)
             if servidor.depois_de_fechar:
                 servidor.depois_de_fechar()                            # ex.: abrir o atualizador
             _soltar_mutex()
@@ -533,7 +552,7 @@ def main() -> None:
                         icone.notify("A janela foi fechada, mas ainda tem vídeo sendo processado. O app fecha "
                                      "sozinho quando terminar." if servidor.trabalho_ativo() else
                                      "A janela foi fechada. O app continua aberto (perto do relógio) para a fila "
-                                     "da noite.", "Estúdio de Cortes")
+                                     "da noite.", "Destaq")
                     except Exception:
                         pass
                     avisou = True
@@ -547,14 +566,14 @@ def main() -> None:
     try:
         import pystray
         from PIL import Image
-        imagem = Image.open(Path(__file__).with_name("recursos") / "icone.png")
+        imagem = Image.open(Path(__file__).with_name("recursos") / "destaq.png")
         menu = pystray.Menu(
-            pystray.MenuItem("Abrir o Estúdio de Cortes", lambda *_: servidor.abrir_janela(url), default=True),
+            pystray.MenuItem("Abrir o Destaq", lambda *_: servidor.abrir_janela(url), default=True),
             pystray.MenuItem("Verificar atualizações", lambda *_: servidor.abrir_janela(url + "/configuracoes#atualizacoes")),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Sair", sair),
         )
-        icone = pystray.Icon("EstudioDeCortes", imagem, "Estúdio de Cortes", menu)
+        icone = pystray.Icon("EstudioDeCortes", imagem, "Destaq", menu)   # o 1º nome é interno
         icone.run()                                                    # bloqueia até "Sair"
     except Exception as e:                                             # sem bandeja: espera o servidor terminar
         print(f"sem ícone na bandeja ({e})", flush=True)

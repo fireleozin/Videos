@@ -234,7 +234,7 @@ def test_exportar_importar_e_zip_malicioso(cliente, tmp_path, monkeypatch, app_i
     cliente.put(f"/api/memes/{lista_ids[1]}", json={"status": "fora"})
     r = cliente.get("/api/memes/exportar")
     assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
-    assert "memes_estudio_" in r.headers.get("content-disposition", "")
+    assert "memes_destaq_" in r.headers.get("content-disposition", "")
     nomes = zipfile.ZipFile(io.BytesIO(r.content)).namelist()
     assert "estado.json" in nomes and [n for n in nomes if n.startswith("arquivos/")] == [f"arquivos/{m['id']}.m4a"]
     assert not list((memes.pasta() / "tmp").glob("exportar_*"))

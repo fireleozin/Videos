@@ -1,4 +1,4 @@
-"""Servidor local do Estúdio de Cortes: API (docs/API.md) + interface web (web/dist).
+"""Servidor local do Destaq (antes "Estúdio de Cortes"): API (docs/API.md) + interface web (web/dist).
 
   python -m cortes_app.servidor            abre em http://127.0.0.1:8765 (só neste PC)
 
@@ -41,7 +41,7 @@ depois_de_fechar = None       # algo a fazer depois que o servidor fechou
 _ultimo_sinal = time.time()
 WEB = config.BASE / "web" / "dist"
 PORTA = int(os.environ.get("CORTES_PORTA", "8765"))
-app = FastAPI(title="Estúdio de Cortes", docs_url=None, redoc_url=None)
+app = FastAPI(title="Destaq", docs_url=None, redoc_url=None)
 from .videos_api import router as _videos_router  # noqa: E402
 app.include_router(_videos_router)   # lista de vídeos de uma pasta + miniaturas (Estúdio)
 from .memes_api import router as _memes_router; app.include_router(_memes_router)  # noqa: E402,E702  biblioteca de memes
@@ -1965,7 +1965,7 @@ async def instalar_atualizacao(request: Request):
     except Exception:
         corpo = {}
     if ao_encerrar is None:
-        erro(409, "Para atualizar por aqui, abra o app pelo atalho Estúdio de Cortes (ou rode o instalar.bat).")
+        erro(409, "Para atualizar por aqui, abra o app pelo atalho Destaq (ou rode o instalar.bat).")
     motivo = pc_api.ocupado_para_atualizar()
     if motivo:
         if (corpo or {}).get("quando_terminar"):
@@ -2093,7 +2093,7 @@ def main():
     url = f"http://127.0.0.1:{PORTA}"
     if "--sem-janela" not in sys.argv:
         threading.Timer(1.5, abrir_janela, args=(url,)).start()
-    print(f"Estúdio de Cortes rodando em {url} (deixe esta janela aberta)", flush=True)
+    print(f"Destaq rodando em {url} (deixe esta janela aberta)", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=PORTA, log_level="warning")
 
 

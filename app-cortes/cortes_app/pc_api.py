@@ -1,4 +1,4 @@
-"""1.6.2 Rotas do PC: placa de vídeo (teste e DirectML), ficha do PC e sugestão do modo PC leve, "Abrir o Estúdio
+"""1.6.2 Rotas do PC: placa de vídeo (teste e DirectML), ficha do PC e sugestão do modo PC leve, "Abrir o Destaq
 quando o Windows ligar", primeiros passos e "Atualizar quando terminar". Lógica em placa_video.py,
 abrir_com_windows.py e fila.py."""
 from __future__ import annotations

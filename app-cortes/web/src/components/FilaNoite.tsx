@@ -25,7 +25,7 @@ export function SeloAprovadoPeloApp({ className, curto }: { className?: string; 
 
 const CHAVE_RECUSA = 'abrir-com-windows-recusado-em'
 
-/** 1.6.2: ao pôr um lote na fila da noite, oferece "Abrir o Estúdio quando o Windows ligar" (se estiver desligado).
+/** 1.6.2: ao pôr um lote na fila da noite, oferece "Abrir o Destaq quando o Windows ligar" (se estiver desligado).
  *  Quem disse "Agora não" não é perguntado de novo por 7 dias. */
 export function useOferecerAbrirComWindows() {
   const confirmar = useConfirmar()
@@ -39,10 +39,10 @@ export function useOferecerAbrirComWindows() {
     const recusou = Number(lerGuardado(CHAVE_RECUSA, 0)) || 0
     if (Date.now() - recusou < 7 * 24 * 3600 * 1000) return
     const ok = await confirmar({
-      titulo: 'Abrir o Estúdio quando o Windows ligar?',
+      titulo: 'Abrir o Destaq quando o Windows ligar?',
       texto: (
         <div className="space-y-2">
-          <p>Se o PC reiniciar de madrugada (atualização do Windows, queda de luz), o Estúdio abre quando você entrar no Windows e pergunta se continua a fila. Ainda na madrugada, ele continua sozinho depois de 60 segundos.</p>
+          <p>Se o PC reiniciar de madrugada (atualização do Windows, queda de luz), o Destaq abre quando você entrar no Windows e pergunta se continua a fila. Ainda na madrugada, ele continua sozinho depois de 60 segundos.</p>
           <p className="text-[13px] text-texto3">O app cria um atalho pequeno na pasta Inicializar do Windows (fica no disco C:, como o atalho da Área de Trabalho). Dá para desligar em Configurações › Sistema.</p>
           <p className="text-[13px] text-texto3">{DICA_TOMADA}</p>
         </div>
@@ -56,7 +56,7 @@ export function useOferecerAbrirComWindows() {
     }
     try {
       await apiPC.abrirComWindows(true)
-      toast.ok('Pronto: o Estúdio abre sozinho quando o Windows ligar.')
+      toast.ok('Pronto: o Destaq abre sozinho quando o Windows ligar.')
     } catch (e) {
       toast.erro(e)
     }

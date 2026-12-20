@@ -3,16 +3,17 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
-import { Gauge, ListOrdered, Moon, Power, RefreshCw, Search, SlidersHorizontal } from 'lucide-react'
+import { Gauge, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
 import { gravarGuardado, lerGuardado } from '../lib/guardado'
 import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
+import { LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -66,7 +67,15 @@ const DESTAQUES: Novidade[] = [
     texto: 'Busque música no YouTube ou use as livres, corte no ritmo, e ponha efeitos prontos e animações (“R$ subindo”, sininho…) no editor de cada corte.' },
 ]
 
+/** 1.7.0: a troca de nome aparece como um destaque à parte, com a logo grande. */
+const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
+
 export const NOVIDADES: Novidade[] = [
+  // 1.7.0 — o Estúdio de Cortes agora se chama Destaq (logo e ícone novos)
+  { versao: '1.7.0', icone: Sparkles, titulo: 'Atalho com o nome novo',
+    texto: 'O atalho da Área de Trabalho e do Menu Iniciar agora se chama “Destaq”, com o ícone novo. O antigo “Estúdio de Cortes” sai sozinho. Na pasta do app, o “Abrir Estudio de Cortes.bat” virou “Abrir Destaq.bat”.' },
+  { versao: '1.7.0', icone: Pin, titulo: 'Ícone fixado na barra de tarefas',
+    texto: 'Se o ícone antigo ficou fixado na barra de tarefas, desafixe e fixe de novo: clique com o botão direito no ícone antigo › Desafixar da barra de tarefas; abra o Destaq, clique com o botão direito no ícone novo › Fixar na barra de tarefas.' },
   // 1.6.3 — vídeo que não trava, modo seguro, legenda com hora em algarismo, relato com print
   { versao: '1.6.3', icone: ShieldCheck, titulo: 'Vídeo com placa não trava mais', onde: 'revisao',
     texto: 'O desfoque das placas usa bem menos memória e agora cobre a placa inteira, desde o primeiro momento em que ela aparece. A cor dos vídeos HDR ficou mais parecida com a do celular.' },
@@ -90,11 +99,11 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.6.2', icone: Moon, titulo: 'Analisar e gerar à noite', onde: '/estudio',
     texto: 'No Estúdio, com “Processar à noite”, ligue “E já gerar os vídeos”: de manhã os vídeos estão prontos, com o selo “Aprovado pelo app — confira antes de postar”. Ele nunca aprova sozinho o que pede autorização. A tela Hoje mostra “O que a noite fez”.' },
   { versao: '1.6.2', icone: Power, titulo: 'Fila da noite depois de reiniciar o PC', onde: '/configuracoes?aba=sistema#desempenho',
-    texto: 'Se o app ficou fechado (ou o PC reiniciou) na hora da fila, ele pergunta se continua. “Abrir o Estúdio quando o Windows ligar” vem desligado: ligue em Configurações › Sistema se quiser.' },
+    texto: 'Se o app ficou fechado (ou o PC reiniciou) na hora da fila, ele pergunta se continua. “Abrir o Destaq quando o Windows ligar” vem desligado: ligue em Configurações › Sistema se quiser.' },
   { versao: '1.6.2', icone: Gauge, titulo: 'Testar minha placa de vídeo', onde: '/configuracoes?aba=sistema#placa',
     texto: 'Em alguns minutos, o app compara o processador com a placa de vídeo (AMD, NVIDIA ou Intel) no desfoque das placas de carro e na exportação, e diz numa frase se vale ligar. Vem desligado.' },
-  { versao: '1.6.2', icone: RefreshCw, titulo: 'Atualizar quando terminar e Estúdio preso', onde: '/configuracoes?aba=sistema#atualizacoes',
-    texto: 'Com vídeo ou fila da noite rodando, “Atualizar” pergunta se pode esperar terminar e atualiza sozinho depois. Se um Estúdio antigo ficar preso, o atalho oferece “Fechar o Estúdio preso e abrir de novo”.' },
+  { versao: '1.6.2', icone: RefreshCw, titulo: 'Atualizar quando terminar e app preso', onde: '/configuracoes?aba=sistema#atualizacoes',
+    texto: 'Com vídeo ou fila da noite rodando, “Atualizar” pergunta se pode esperar terminar e atualiza sozinho depois. Se o app antigo ficar preso, o atalho oferece “Fechar o Destaq preso e abrir de novo”.' },
   { versao: '1.6.2', icone: Sparkles, titulo: 'Muda sozinho, não precisa fazer nada',
     texto: 'Miniatura nova sem legenda por cima; legenda que quebra no fim das frases; a música repete no ritmo da batida; e o selo “Cor do celular corrigida” nos vídeos do celular em HDR.' },
   { versao: '1.6.2', icone: SlidersHorizontal, titulo: 'Barra de progresso e 2 opções de música (vêm desligadas)', onde: '/aparencia',
@@ -211,16 +220,20 @@ export function ModalNovidades() {
   // primeira abertura numa versão nova: só para quem já tinha lotes (quem acabou de instalar vê os Primeiros passos)
   // 1.6.3: quem acabou de instalar (sem lotes) já fica com a versão atual como vista; senão, as novidades de todas
   // as versões antigas abriam sozinhas logo depois do primeiro lote, cobrindo a revisão
+  // 1.7.0: se a lista de lotes falhar (app ainda subindo), tenta de novo em vez de deixar para a próxima abertura;
+  // sem isso, quem acabou de instalar e já fez o 1º lote via as novidades de todas as versões na abertura seguinte
   useEffect(() => {
     if (!sistema?.versao || novidadesJaVistas(sistema.versao)) return
     const atual = versaoDasNovidades(sistema.versao)
     let vivo = true
-    api.lotes().then((l) => {
+    let espera: ReturnType<typeof setTimeout> | undefined
+    const conferir = (tentativa: number) => api.lotes().then((l) => {
       if (!vivo) return
       if (l.length) { setDesde(ultimaVista()); setAberto(true) }
       else gravarGuardado(CHAVE, atual)
-    }).catch(() => {})
-    return () => { vivo = false }
+    }).catch(() => { if (vivo && tentativa < 5) espera = setTimeout(() => conferir(tentativa + 1), 3000) })
+    conferir(1)
+    return () => { vivo = false; if (espera) clearTimeout(espera) }
   }, [sistema?.versao])
 
   function fechar() {
@@ -252,6 +265,9 @@ export function ModalNovidades() {
   const versoes = [...new Set([...DESTAQUES, ...NOVIDADES].filter(nova).map((n) => n.versao))].sort(compararVersao)
   const titulo = !jaViuTudo && versoes.length > 1 ? `Novidades das versões ${versoes[0]} a ${versoes[versoes.length - 1]}` : `Novidades da versão ${versao}`
   const nTodas = todasNovas.length
+  // 1.7.0: nome novo com a logo grande (quando a 1.7.0 é novidade, ou aberta pelo sino na própria 1.7.0)
+  const nomeNovo = dentro({ versao: VERSAO_NOME_NOVO } as Novidade) &&
+    (jaViuTudo ? versao === VERSAO_NOME_NOVO : !desde || compararVersao(VERSAO_NOME_NOVO, desde) > 0)
 
   const botaoOnde = (n: Novidade) => n.onde && (
     <button type="button" onClick={() => mostrar(n.onde!)}
@@ -262,6 +278,13 @@ export function ModalNovidades() {
 
   return (
     <Modal aberto={aberto} fechar={fechar} largura="max-w-[760px]" titulo={<span className="flex items-center gap-2"><PartyPopper className="h-4 w-4 text-primario-claro" />{titulo}</span>}>
+      {nomeNovo && (
+        <section aria-label="Nome novo: Destaq" className="-mt-1 mb-5 flex flex-col items-center rounded-2xl border border-linha2 bg-painel2/60 px-6 py-7 text-center">
+          <LogoDestaq className="h-14 w-auto max-w-full" />
+          <p className="mt-2 text-[13px] font-medium text-texto3">{SLOGAN}</p>
+          <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-texto">O Estúdio de Cortes agora se chama <strong className="font-semibold">Destaq</strong>. É o mesmo app, com os seus lotes e canais.</p>
+        </section>
+      )}
       {destaques.length > 0 && (
         <>
           <h3 className="-mt-1 mb-2.5 text-[14px] font-semibold text-texto">O que muda no seu dia</h3>

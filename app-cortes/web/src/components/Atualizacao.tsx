@@ -9,6 +9,16 @@ import { useFora } from '../lib/hooks'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 import { Botao, Modal, useConfirmar } from './ui'
+import { compararVersao } from './ModalNovidades'
+
+/** 1.7.0: a versão que troca o nome do app (Estúdio de Cortes → Destaq) e o ícone. */
+const VERSAO_NOME_NOVO = '1.7.0'
+/** Aviso para quem vai passar de antes da 1.7.0 para a 1.7.0 ou depois ("versão antiga" = 0.0.0 também conta). */
+export function avisoNomeNovo(atual?: string | null, nova?: string | null): string | null {
+  if (!nova || compararVersao(nova, VERSAO_NOME_NOVO) < 0) return null
+  if (atual && compararVersao(atual, VERSAO_NOME_NOVO) >= 0) return null
+  return 'Na próxima abertura o nome e o ícone mudam para Destaq.'
+}
 
 const CHAVE_DISPENSADA = 'atualizacao-dispensada'
 const hoje = () => new Date().toISOString().slice(0, 10)
@@ -22,11 +32,12 @@ export function useInstalarAtualizacao() {
   // 1.6.2: com trabalho rodando o botão continua valendo (ele pergunta "Atualizar quando terminar?")
   const ocupado = !!atividade?.trabalhos.length
 
-  async function instalar(versao: string | null | undefined): Promise<boolean> {
+  async function instalar(versao: string | null | undefined, atual?: string | null): Promise<boolean> {
     if (!versao) return false
+    const nome = avisoNomeNovo(atual, versao)
     const ok = await confirmar({
       titulo: `Atualizar para a versão ${versao}?`,
-      texto: 'O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. Se algo der errado, ele volta para a versão atual.',
+      texto: `O app fecha, baixa a versão nova, instala e abre de novo sozinho (leva de 1 a 5 minutos). Seus lotes, vídeos, regras e configurações continuam como estão. Se algo der errado, ele volta para a versão atual.${nome ? ` ${nome}` : ''}`,
       confirmar: 'Atualizar agora',
     })
     if (!ok) return false
@@ -89,7 +100,7 @@ export function ChipAtualizacao() {
         let visto = false
         try { visto = !!localStorage.getItem(chave); localStorage.setItem(chave, '1') } catch { /* sem armazenamento */ }
         if (!visto) {
-          if (u.ok) toast.ok(`Estúdio atualizado para a versão ${u.para}.`)
+          if (u.ok) toast.ok(`Destaq atualizado para a versão ${u.para}.`)
           else toast.erro(`A atualização não deu certo: ${u.erro}`)
         }
       }
@@ -105,6 +116,7 @@ export function ChipAtualizacao() {
 
   if (!info?.disponivel) return null
   const versao = info.disponivel
+  const nomeNovo = avisoNomeNovo(info.atual, versao)
 
   /** "Depois": o aviso do meio da tela some até amanhã; o selo do topo continua (a versão nova não fica escondida). */
   function lembrarDepois() {
@@ -115,8 +127,9 @@ export function ChipAtualizacao() {
 
   return (
     <>
-    <Modal aberto={destaque && !aberto} fechar={lembrarDepois} titulo={`Saiu a versão ${versao} do Estúdio`} largura="max-w-lg">
+    <Modal aberto={destaque && !aberto} fechar={lembrarDepois} titulo={`Saiu a versão ${versao} do Destaq`} largura="max-w-lg">
       <p className="text-[13px] leading-5 text-texto2">Você está na <span className="num">{info.atual}</span>. Atualizar leva poucos minutos; seus lotes, vídeos e ajustes continuam iguais.</p>
+      {nomeNovo && <p className="mt-3 rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[13px] font-medium leading-5 text-texto">{nomeNovo}</p>}
       {!!info.novidades?.length && (
         <ul className="mt-3 list-disc space-y-1 pl-5 text-[13px] leading-5 text-texto2">
           {info.novidades.slice(0, 6).map((n) => <li key={n}>{n}</li>)}
@@ -126,12 +139,12 @@ export function ChipAtualizacao() {
       <div className="mt-5 flex justify-end gap-2">
         <Botao variante="fantasma" onClick={lembrarDepois}>Depois</Botao>
         <Botao variante="primario" icone={Download} carregando={instalando}
-          onClick={async () => { if (await instalar(versao)) setDestaque(false) }}>Atualizar agora</Botao>
+          onClick={async () => { if (await instalar(versao, info.atual)) setDestaque(false) }}>Atualizar agora</Botao>
       </div>
     </Modal>
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setAberto(!aberto)} aria-expanded={aberto} aria-haspopup="dialog"
-        title="Saiu uma versão nova do Estúdio (ainda não instalada). Clique para ver o que mudou."
+        title="Saiu uma versão nova do Destaq (ainda não instalada). Clique para ver o que mudou."
         className={cx('flex h-8 items-center gap-1.5 rounded-full border px-3 text-[13px] font-medium transition-colors',
           aberto ? 'border-info/50 bg-info/15 text-texto' : 'border-info/30 bg-info/10 text-texto2 hover:border-info/50 hover:text-texto')}>
         <ArrowUpCircle className="h-4 w-4 text-info" />
@@ -145,6 +158,7 @@ export function ChipAtualizacao() {
             <div className="mt-0.5 text-[12px] text-texto3">
               Você está na <span className="num">{info.atual}</span>{info.data ? ` · lançada em ${info.data.split('-').reverse().join('/')}` : ''}
             </div>
+            {nomeNovo && <div className="mt-1.5 text-[12px] font-medium leading-[18px] text-texto">{nomeNovo}</div>}
           </div>
           {!!info.novidades?.length && (
             <div className="px-4 py-3">
@@ -163,7 +177,7 @@ export function ChipAtualizacao() {
             <div className="flex gap-2">
               <Botao tam="sm" variante="fantasma" onClick={lembrarDepois}>Lembrar depois</Botao>
               <Botao tam="sm" variante="primario" icone={Download} carregando={instalando}
-                onClick={async () => { if (await instalar(versao)) setAberto(false) }}>Atualizar agora</Botao>
+                onClick={async () => { if (await instalar(versao, info.atual)) setAberto(false) }}>Atualizar agora</Botao>
             </div>
           </div>
         </div>

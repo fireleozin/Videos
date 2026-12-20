@@ -1,4 +1,4 @@
-"""Atualizador do Estúdio de Cortes (roda sozinho, fora do app, só com a biblioteca padrão do Python).
+"""Atualizador do Destaq (antes "Estúdio de Cortes") (roda sozinho, fora do app, só com a biblioteca padrão do Python).
 
 Passos (registro em <RAIZ>/tmp/atualizacao.log):
  1. espera o processo do app terminar de verdade (não só a porta fechar);
@@ -220,13 +220,18 @@ def main() -> None:
                 mover(guardado / sub, atual / sub)
         if not (app / "regras.md").exists() and (nova / "regras.md").exists():
             shutil.copy2(nova / "regras.md", app / "regras.md")
-        for bat, nome in (("instalar.bat", "instalar.bat"), ("iniciar.bat", "Abrir Estudio de Cortes.bat"),
+        for bat, nome in (("instalar.bat", "instalar.bat"), ("iniciar.bat", "Abrir Destaq.bat"),
                           ("entrar_claude.bat", "Entrar no Claude.bat"), ("desinstalar.bat", "desinstalar.bat")):
             if (app / bat).exists():
                 try:
                     shutil.copy2(app / bat, raiz / nome)
                 except OSError:
                     pass
+        if (raiz / "Abrir Destaq.bat").exists():                  # 1.7.0: o .bat com o nome antigo sai
+            try:
+                (raiz / "Abrir Estudio de Cortes.bat").unlink(missing_ok=True)
+            except OSError:
+                pass
         (raiz / "versao_instalada.json").write_text(
             json.dumps({"versao": a.versao, "commit": a.commit, "quando": time.time()}), encoding="utf-8")
         log(f"código trocado ({', '.join(trocados)}); ferramentas e atalhos")

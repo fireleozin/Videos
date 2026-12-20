@@ -30,7 +30,7 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
   if (rota === '/api/diagnostico') return {
     gerado_em: Date.now() / 1000,
     texto: [
-      '=== Diagnóstico do Estúdio de Cortes ===', 'Gerado em: 15/12/2026 10:40', 'Versão: 1.4.1',
+      '=== Diagnóstico do Destaq ===', 'Gerado em: 15/12/2026 10:40', 'Versão: 1.4.1',
       'Sistema: Windows 11 (AMD64) · Python 3.12.7', 'Placa de vídeo: AMD Radeon RX 6600 · encoder: h264_amf',
       'Disco do app: D: 612.0 GB livres de 931.5 GB', 'Acesso ao Claude: offline · transcrição: large-v3-turbo', 'Canais: 2', '',
       '--- Lotes recentes ---', '2026-12-14_201500 · cortes · pronto (100%) · avaliador heuristica · 6 vídeo(s)',

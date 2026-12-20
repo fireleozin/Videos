@@ -235,7 +235,7 @@ def exportar():
               else f"Não consegui montar o arquivo ({e}).")
     except Exception as e:  # noqa: BLE001
         _erro(500, f"Não consegui montar o arquivo ({e}).")
-    nome = f"memes_estudio_{time.strftime('%Y-%m-%d')}.zip"
+    nome = f"memes_destaq_{time.strftime('%Y-%m-%d')}.zip"
     return FileResponse(destino, media_type="application/zip", filename=nome,
                         background=BackgroundTask(_apagar_depois(destino)))
 

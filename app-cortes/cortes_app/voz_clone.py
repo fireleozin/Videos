@@ -538,7 +538,7 @@ def clonar_na_elevenlabs(pid: str) -> dict:
     if not (p.get("consentimento") or {}).get("marcado"):
         raise ErroVoz("Esse perfil não tem o consentimento marcado.", 403)
     est = el.estado()
-    nome = f"{p['nome']} (Estúdio de Cortes)"
+    nome = f"{p['nome']} (Destaq)"
     if est["tem_chave"]:
         vid, via = el.clonar_com_chave(nome, referencia(pid)), "chave"
     elif est["logado"]:
@@ -849,7 +849,7 @@ def _gerar_uma(t: dict) -> None:
             vid = p.get("voicestudio_voice_id")
             if not vid:                            # 1ª vez: cria a voz no VoiceStudio (fica no mesmo PC)
                 t.update(mensagem="Criando a voz no VoiceStudio", progresso=0.1)
-                vid = vs.clonar(f"{p['nome']} (Estúdio de Cortes)", referencia(p["id"]))
+                vid = vs.clonar(f"{p['nome']} (Destaq)", referencia(p["id"]))
                 with _trava:
                     pp = _ler_perfil(p["id"])
                     pp["voicestudio_voice_id"] = vid
@@ -860,7 +860,7 @@ def _gerar_uma(t: dict) -> None:
             except vs.ErroVS as e:
                 if e.status != 404:
                     raise
-                vid = vs.clonar(f"{p['nome']} (Estúdio de Cortes)", referencia(p["id"]))   # voz apagada lá: refaz
+                vid = vs.clonar(f"{p['nome']} (Destaq)", referencia(p["id"]))   # voz apagada lá: refaz
                 with _trava:
                     pp = _ler_perfil(p["id"])
                     pp["voicestudio_voice_id"] = vid

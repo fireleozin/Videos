@@ -1172,7 +1172,7 @@ def importar(zip_caminho: Path) -> dict:
     try:
         z = zipfile.ZipFile(zip_caminho)
     except zipfile.BadZipFile:
-        raise ValueError("Esse arquivo não é um .zip de memes do Estúdio.")
+        raise ValueError("Esse arquivo não é um .zip de memes do Destaq.")
     with z:
         nomes = {i.filename: i for i in z.infolist() if not i.is_dir()}
         if "estado.json" not in nomes:

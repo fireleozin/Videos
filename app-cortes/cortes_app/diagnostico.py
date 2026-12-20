@@ -232,7 +232,7 @@ def montar(versao: str = "") -> dict:
         enc = "?"
     modo = cfg.get("acesso_claude", "assinatura")
     partes = [
-        "=== Diagnóstico do Estúdio de Cortes ===",
+        "=== Diagnóstico do Destaq ===",
         f"Gerado em: {time.strftime('%d/%m/%Y %H:%M')}",
         f"Versão: {versao or '?'}",
         f"Sistema: {platform.system()} {platform.release()} ({platform.machine()}) · Python {platform.python_version()}",

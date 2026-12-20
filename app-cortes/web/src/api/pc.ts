@@ -1,4 +1,4 @@
-// 1.6.2: placa de vídeo (teste e DirectML), ficha do PC, sugestão do modo PC leve, "Abrir o Estúdio quando o Windows
+// 1.6.2: placa de vídeo (teste e DirectML), ficha do PC, sugestão do modo PC leve, "Abrir o Destaq quando o Windows
 // ligar" e "Atualizar quando terminar". Contrato em docs/API.md ("PC e placa de vídeo").
 import { MOCK, pedirAoApp } from './client'
 

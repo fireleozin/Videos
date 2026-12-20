@@ -1,4 +1,4 @@
-# Ferramentas e arquitetura do Estúdio de Cortes
+# Ferramentas e arquitetura do Destaq (antes Estúdio de Cortes)
 
 Tudo é gratuito e de código aberto. A única exceção é o Claude, que usa a assinatura da usuária ou, se ela
 quiser, uma chave da API.

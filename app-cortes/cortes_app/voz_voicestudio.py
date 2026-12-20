@@ -1,5 +1,5 @@
 """VoiceStudio (terceira opção da tela "Voz"): um app GRÁTIS à parte, instalado pela própria pessoa, que roda modelos
-de voz no PC dela. O Estúdio de Cortes NÃO traz o VoiceStudio nem copia o código dele (AGPL-3.0): só conversa com
+de voz no PC dela. O Destaq NÃO traz o VoiceStudio nem copia o código dele (AGPL-3.0): só conversa com
 ele pela API local, no endereço que a pessoa informar (padrão http://127.0.0.1:3900).
 
 API usada (a "compatível com ElevenLabs" do VoiceStudio, docs/elevenlabs-api.md no repositório dele):
@@ -242,7 +242,7 @@ def testar() -> dict:
 
 
 def clonar(nome: str, referencia: Path) -> str:
-    corpo, tipo = el._multipart({"name": nome[:100], "description": "Voz própria criada no Estúdio de Cortes"},
+    corpo, tipo = el._multipart({"name": nome[:100], "description": "Voz própria criada no Destaq"},
                                 [("files", referencia.name, referencia.read_bytes(), "audio/wav")])
     _, dados = _pedir("POST", "/v1/voices/add", corpo, tipo, acao="criar a voz", timeout=600)
     vid = (_json(dados) or {}).get("voice_id")

@@ -302,7 +302,7 @@ def _multipart(campos: dict, arquivos: list[tuple[str, str, bytes, str]]) -> tup
 def clonar_com_chave(nome: str, referencia: Path, descricao: str = "") -> str:
     """Clonagem instantânea (IVC) pela chave: manda a gravação de referência e devolve o voice_id."""
     corpo, tipo = _multipart(
-        {"name": nome[:100], "description": (descricao or "Voz própria criada no Estúdio de Cortes")[:500],
+        {"name": nome[:100], "description": (descricao or "Voz própria criada no Destaq")[:500],
          "remove_background_noise": "true"},
         [("files", referencia.name, referencia.read_bytes(), "audio/wav")])
     _, dados = _rest("POST", "/v1/voices/add", corpo, tipo, acao="clonar a voz", timeout=180)

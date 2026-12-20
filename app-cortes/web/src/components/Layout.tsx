@@ -19,6 +19,7 @@ import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
 import { AjudaRodape } from './Diagnostico'
 import { PerguntaRetomarFila } from './FilaNoite'
+import { LogoDestaq, SLOGAN } from './LogoDestaq'
 
 // ------------------------------------------------------------------ trilha (breadcrumb)
 type Migalha = { rotulo: string; para?: string }
@@ -137,19 +138,9 @@ function BarraLateral() {
   useAtalho('n', () => nav('/estudio'))
   return (
     <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] [@media(max-height:800px)]:pt-3">
-      <Link to="/" className="flex items-center gap-2.5 px-1.5" aria-label="Estúdio de Cortes: ir para Hoje">
-        {/* logo: traço inclinado de faixa sobre o asfalto (nada de quadrado amarelo com número) */}
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-linha2 bg-painel3">
-          <svg viewBox="0 0 32 32" className="h-9 w-9" aria-hidden>
-            <path d="M9 34 L13 -2" stroke="rgb(var(--texto3) / .35)" strokeWidth="1.5" />
-            <path d="M23 34 L27 -2" stroke="rgb(var(--texto3) / .35)" strokeWidth="1.5" />
-            <path d="M14.5 27 L16.4 18.5 M17.4 14 L19.3 5.5" stroke="rgb(var(--marca))" strokeWidth="3.6" strokeLinecap="round" />
-          </svg>
-        </span>
-        <span className="min-w-0 leading-tight">
-          <span className="block truncate text-[15px] font-semibold tracking-[-0.01em]">Estúdio de Cortes</span>
-          <span className="block truncate text-[12px] text-texto3">Editor local do canal</span>
-        </span>
+      <Link to="/" className="block rounded-lg px-1.5 py-0.5" aria-label="Destaq: ir para Hoje" title="Destaq: ir para Hoje">
+        <LogoDestaq className="block h-[26px] w-auto" titulo={false} />
+        <span className="mt-1 block truncate text-[12px] text-texto3">{SLOGAN}</span>
       </Link>
 
       <button
@@ -293,7 +284,7 @@ function FaixaAppFechado() {
     <div role="alert" className="flex shrink-0 items-center gap-3 border-b border-erro/30 bg-erro/[0.08] px-6 py-2 xl:px-8">
       <PlugZap className="h-4 w-4 shrink-0 text-erro" />
       <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
-        <span className="font-semibold text-texto">O app está fechado.</span> Abra pelo atalho <span className="font-medium text-texto">Estúdio de Cortes</span> na área de trabalho; as telas voltam sozinhas.
+        <span className="font-semibold text-texto">O app está fechado.</span> Abra pelo atalho <span className="font-medium text-texto">Destaq</span> na área de trabalho; as telas voltam sozinhas.
       </p>
       <Botao tam="sm" icone={RotateCcw} carregando={tentando}
         onClick={() => { setTentando(true); tentarConectar(); setTimeout(() => setTentando(false), 800) }}>Tentar de novo</Botao>
@@ -309,12 +300,12 @@ function BotaoFechar() {
   if (MOCK || semConexao) return null
   if (fechado) return <span className="px-2 text-texto3">Fechado</span>
   return (
-    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Estúdio de Cortes"
+    <button type="button" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-texto3 transition-colors hover:bg-painel2 hover:text-erro" title="Fecha o Destaq"
       onClick={async () => {
         const ocupado = !!atividade?.trabalhos.length
         if (!(await confirmar({
-          titulo: 'Fechar o Estúdio de Cortes?',
-          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Estúdio de Cortes.',
+          titulo: 'Fechar o Destaq?',
+          texto: ocupado ? 'Ainda tem coisa sendo processada. Ela para agora e continua (ou recomeça) quando você abrir o app de novo.' : 'Para abrir de novo, use o atalho Destaq.',
           confirmar: 'Fechar o app', perigo: ocupado,
         }))) return
         try { await api.sair() } catch { /* já fechando */ }

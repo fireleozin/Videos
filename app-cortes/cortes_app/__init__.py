@@ -1,4 +1,4 @@
-"""Estúdio de Cortes.
+"""Destaq (antes "Estúdio de Cortes").
 
 No Windows o app roda sem console (pythonw). Sem isto, cada programa de linha de comando que ele chama (FFmpeg,
 Claude Code, yt-dlp, deno, DeepFilterNet) abriria uma janela preta piscando. Aqui todo subprocesso ganha

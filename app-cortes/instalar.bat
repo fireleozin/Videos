@@ -1,7 +1,7 @@
 @echo off
 setlocal EnableExtensions
 chcp 65001 >nul
-title Estudio de Cortes - instalar / atualizar
+title Destaq - instalar / atualizar
 set "RAIZ=%~dp0"
 if "%RAIZ:~-1%"=="\" set "RAIZ=%RAIZ:~0,-1%"
 if "%RAIZ:~2%"=="" (
@@ -113,16 +113,16 @@ set "CODIGO=https://codeload.github.com/fireleozin/Videos/zip/%COMMIT%"
 if defined GHTOKEN set "CODIGO=https://api.github.com/repos/fireleozin/Videos/zipball/%COMMIT%"
 
 echo.
-echo ===== Estudio de Cortes: instalando em %RAIZ% =====
+echo ===== Destaq: instalando em %RAIZ% =====
 echo (tudo fica nesta pasta; nada vai para o disco C:)
 echo.
 
 curl -s -m 5 http://127.0.0.1:8765/api/sistema 2>nul | findstr /C:"credencial_ok" >nul && (
   echo.
-  echo  O Estudio de Cortes ainda esta rodando ^(as vezes escondido, terminando uma analise, um video ou as referencias^).
+  echo  O Destaq ^(antigo Estudio de Cortes^) ainda esta rodando ^(as vezes escondido, terminando uma analise, um video ou as referencias^).
   echo  Se o app ja estiver instalado, atualize por dentro dele: Configuracoes ^> Atualizacoes.
   echo  Para fechar e usar este instalador:
-  echo   - clique na setinha ao lado do relogio do Windows, no icone do Estudio de Cortes, e escolha Sair;
+  echo   - clique na setinha ao lado do relogio do Windows, no icone do Destaq, e escolha Sair;
   echo   - se ele abriu com uma janela preta, feche essa janela.
   echo  Depois abra este arquivo de novo.
   echo.
@@ -146,7 +146,8 @@ robocopy "%ORIGEM%" "%RAIZ%\app" /E /XD dados marca node_modules /XF regras.md /
 if not exist "%RAIZ%\app\regras.md" copy /y "%ORIGEM%\regras.md" "%RAIZ%\app\regras.md" >nul
 rem o instalar.bat novo so troca no fim (o Windows le o .bat enquanto ele roda)
 copy /y "%ORIGEM%\instalar.bat" "%RAIZ%\instalar.novo" >nul 2>nul
-copy /y "%ORIGEM%\iniciar.bat" "%RAIZ%\Abrir Estudio de Cortes.bat" >nul
+copy /y "%ORIGEM%\iniciar.bat" "%RAIZ%\Abrir Destaq.bat" >nul
+if exist "%RAIZ%\Abrir Destaq.bat" del /q "%RAIZ%\Abrir Estudio de Cortes.bat" 2>nul
 copy /y "%ORIGEM%\entrar_claude.bat" "%RAIZ%\Entrar no Claude.bat" >nul
 copy /y "%ORIGEM%\desinstalar.bat" "%RAIZ%\desinstalar.bat" >nul
 rmdir /s /q "%RAIZ%\tmp\codigo"
@@ -170,9 +171,9 @@ pushd "%RAIZ%\app"
 "%RAIZ%\venv\Scripts\python.exe" -m cortes_app.instalador "%RAIZ%" || (popd & echo Falha nas ferramentas. & pause & exit /b 1)
 popd
 
-echo [5/6] Criando o atalho "Estudio de Cortes" (Area de Trabalho e Menu Iniciar)...
+echo [5/6] Criando o atalho "Destaq" (Area de Trabalho e Menu Iniciar)...
 pushd "%RAIZ%\app"
-"%RAIZ%\venv\Scripts\python.exe" -m cortes_app.instalador "%RAIZ%" --atalhos || echo    Nao consegui criar o atalho agora. O app abre pelo "Abrir Estudio de Cortes.bat".
+"%RAIZ%\venv\Scripts\python.exe" -m cortes_app.instalador "%RAIZ%" --atalhos || echo    Nao consegui criar o atalho agora. O app abre pelo "Abrir Destaq.bat".
 popd
 if defined COMMIT (> "%RAIZ%\versao_instalada.json" echo {"versao":"%VERSAO%","commit":"%COMMIT%"})
 
@@ -201,8 +202,8 @@ if exist "%RAIZ%\claude-config\.credentials.json" (
 )
 
 echo.
-echo  Pronto! O Estudio de Cortes vai abrir agora.
-echo  Das proximas vezes, abra pelo atalho "Estudio de Cortes" na Area de Trabalho ou no Menu Iniciar.
+echo  Pronto! O Destaq vai abrir agora.
+echo  Das proximas vezes, abra pelo atalho "Destaq" na Area de Trabalho ou no Menu Iniciar.
 echo  Atualizacoes: o proprio app avisa e atualiza (Configuracoes ^> Atualizacoes).
 echo.
 pushd "%RAIZ%\app"

@@ -371,7 +371,7 @@ function ConexaoVoiceStudio({ est, mudou, motores, setMotores, soModelo }:
     <div className="space-y-3">
       <p className="text-[13px] leading-5 text-texto2">
         O VoiceStudio é um app grátis à parte (código aberto, AGPL-3.0) que roda vários modelos de voz no seu PC, inclusive
-        na placa AMD. Instale e deixe aberto: o Estúdio conversa com ele pelo endereço abaixo. A sua voz fica no seu PC.
+        na placa AMD. Instale e deixe aberto: o Destaq conversa com ele pelo endereço abaixo. A sua voz fica no seu PC.
       </p>
       <a href={est.pagina_download} target="_blank" rel="noreferrer" className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3">
         <ExternalLink className="h-4 w-4" />Baixar o VoiceStudio

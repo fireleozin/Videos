@@ -126,7 +126,7 @@ def test_preso_sem_dono_oferece_fechar(monkeypatch):
     # na 2ª pergunta recusada)
     r, ch = _rodar_ja_aberto(monkeypatch, saude_seq=[], presos=([[11, 10]], False), resposta=[True, False])
     assert r is True and ch["fechar"] == [[[11, 10]]]
-    assert "Fechar o Estúdio preso" in ch["avisos"][0]
+    assert "Fechar o Destaq preso" in ch["avisos"][0]
 
 
 def test_ocupado_mas_respondendo_nunca_fecha(monkeypatch):

@@ -11,7 +11,7 @@ import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
 import { useApp, useCanais } from '../lib/contexto'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { useInstalarAtualizacao } from '../components/Atualizacao'
+import { avisoNomeNovo, useInstalarAtualizacao } from '../components/Atualizacao'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { MedidorUso, SeletorModelo } from '../components/CustoIA'
@@ -97,7 +97,7 @@ function Atualizacoes() {
 
   async function instalar() {
     if (!a?.disponivel) return
-    await instalarVersao(a.disponivel)
+    await instalarVersao(a.disponivel, a.atual)
   }
 
   if (!a) return <Esqueleto className="h-24" />
@@ -119,6 +119,9 @@ function Atualizacoes() {
             {a.novidades.map((n) => <li key={n}>{n}</li>)}
           </ul>
         </div>
+      )}
+      {a.ha_nova && avisoNomeNovo(a.atual, a.disponivel) && (
+        <p className="rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[13px] font-medium leading-5 text-texto">{avisoNomeNovo(a.atual, a.disponivel)}</p>
       )}
       {a.ha_nova && ocupado && <p className="text-[12px] text-texto2">Tem coisa sendo processada agora (análise, vídeos ou download): o app pergunta se atualiza quando terminar. Nada é interrompido.</p>}
       {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
@@ -912,7 +915,7 @@ export default function Configuracoes() {
         )}
         {aba === 'sistema' && (
           <>
-            <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Estúdio de Cortes, instaladas por aqui com um clique.">
+            <Secao id="atualizacoes" titulo="Atualizações" descricao="Novas versões do Destaq, instaladas por aqui com um clique.">
               <Atualizacoes />
             </Secao>
 
