@@ -181,7 +181,7 @@ function ChaveGithub({ tem, ok, venceEm, aoSalvar }: { tem: boolean; ok: boolean
         <div className="mt-3">
           <ol className="mb-3 list-decimal space-y-1 pl-5 text-[12px] leading-[18px] text-texto2">
             <li>No GitHub (logado na conta do projeto), abra <span className="font-medium text-texto">Settings › Developer settings › Personal access tokens › Fine-grained tokens</span> e clique em <span className="font-medium text-texto">Generate new token</span>.</li>
-            <li>Nome: o nome de quem vai usar (ex.: "PC da Leticia", "PC do Danilo"). Validade: 1 ano.</li>
+            <li>Nome: o nome de quem vai usar (ex.: "PC do escritório", "PC de casa"). Validade: 1 ano.</li>
             <li>Repository access: <span className="font-medium text-texto">Only select repositories</span> › Videos. Permissions: <span className="font-medium text-texto">Contents: Read-only</span>. Nada mais.</li>
             <li>Gere, copie a chave (começa com <span className="num">github_pat_</span>) e cole aqui. Não mande print dela.</li>
           </ol>
