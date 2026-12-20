@@ -63,7 +63,7 @@ export default function Lotes() {
             <div className="min-w-0 flex-1 p-4 pr-12">
               <div className="truncate text-[15px] font-semibold">{nomeLote(l)}</div>
               <div className="mt-0.5 text-[12px] text-texto3">{l.modo === 'edicao' ? 'Edição completa' : 'Cortes'} · {relativo(l.criado)}{l.modo === 'cortes' ? ` · ${diaDePostar(l) < diaISO() ? 'era para' : 'postar'} ${rotuloDia(diaDePostar(l))}` : ''}</div>
-              <div className="mt-3 flex flex-wrap items-center gap-2">{l.noite ? <SeloNoite noite={l.noite} /> : <SeloEtapa etapa={l.etapa} />}{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">{l.noite ? <SeloNoite noite={l.noite} /> : <SeloEtapa etapa={l.etapa} modo={l.modo} />}{l.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv}>{nomeCanal(l.canal)}</Selo>}</div>
               {andamento(l.etapa) ? (
                 <div className="mt-3">
                   <Barra valor={l.progresso} className="h-1" />

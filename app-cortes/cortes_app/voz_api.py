@@ -207,9 +207,8 @@ def arquivo(caminho: str):
 def mostrar(d: dict = Body(...)):
     """Mostra a fala gerada no Explorador do Windows (só arquivos que o app gerou)."""
     p = _rodar(vc.caminho_permitido, str(d.get("arquivo") or ""))
-    if os.name == "nt":
-        import subprocess
-        subprocess.Popen(["explorer", "/select,", str(p)])
+    from . import explorador
+    explorador.mostrar(p)                  # só no Windows; vírgula no caminho: ver explorador.py
     return {"ok": True, "caminho": str(p)}
 
 

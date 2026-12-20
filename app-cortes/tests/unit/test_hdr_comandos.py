@@ -19,6 +19,9 @@ ZS = "zscale=tin=arib-std-b67"
 def hdr(monkeypatch, tmp_path):
     """Arquivos falsos: 'hdr*.mp4' é HLG 10 bits, o resto é SDR 8 bits. O FFmpeg não roda: os comandos são guardados."""
     monkeypatch.setattr(midia, "tem_zscale", lambda: True)
+    # 1.6.3: a medida do pico do HDR (um FFmpeg por arquivo, com cache) fica fora da contagem de comandos daqui; ela
+    # tem os testes próprios (tests/unit/test_163_hdr_borda.py e tests/midia/test_hdr_brilho_bt2408.py)
+    monkeypatch.setattr(midia, "AUTO_BRILHO_HDR", False)
 
     def info(c):
         e_hdr = Path(str(c)).name.startswith("hdr")

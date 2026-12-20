@@ -22,6 +22,7 @@ import { SerieCanal } from '../components/SerieCanal'
 import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
 import { NomesLiberados } from '../components/NomesLiberados'
 import { PrivacidadeCanal } from '../components/PrivacidadeCanal'
+import { LegendaCanal } from '../components/LegendaCanal'
 import { PadroesAutomaticos } from '../components/PadroesAutomaticos'
 import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
@@ -42,7 +43,7 @@ type IdAba = 'ia' | 'canal' | 'lote' | 'sistema'
 /** As seções ficam em 4 abas; a aba ativa vai na URL (?aba=…) para dar para mandar link direto. */
 const ABAS: { id: IdAba; nome: string; icone: LucideIcon; secoes: string[] }[] = [
   { id: 'ia', nome: 'Inteligência (Claude)', icone: Bot, secoes: ['claude'] },
-  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'privacidade', 'serie', 'nomes', 'canais'] },
+  { id: 'canal', nome: 'Canal', icone: Tv, secoes: ['canal', 'privacidade', 'legenda-canal', 'serie', 'nomes', 'canais'] },
   { id: 'lote', nome: 'Lote e regras', icone: ListChecks, secoes: ['lote', 'regras', 'edicao', 'efeitos'] },
   { id: 'sistema', nome: 'Sistema e atualizações', icone: MonitorCog, secoes: ['atualizacoes', 'clima', 'desempenho', 'placa', 'limpeza', 'downloads', 'app', 'ajuda', 'avancado'] },
 ]
@@ -779,6 +780,12 @@ export default function Configuracoes() {
                 <PrivacidadeCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
                 <DetectorPlacas />
               </div>
+            </Secao>
+
+            {/* 1.6.3: como hora e números aparecem na legenda (por canal; no do Danilo, ligado) */}
+            <Secao id="legenda-canal" titulo="Legenda do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>Como a hora e os números aparecem na legenda de {nomeConteudo}: nos cortes, na edição completa e na narração. Grava na hora.</>}>
+              <LegendaCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
             </Secao>
 
             <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}

@@ -21,7 +21,7 @@ def lote_ed(app_isolado, monkeypatch, tmp_path):
     chamadas = []
 
     def falso(c, videos, trs, cfg, trab, saida, prog=None, **k):
-        chamadas.append((Path(saida).name, c.get("formato"), len(c.get("trechos") or [])))
+        chamadas.append((Path(saida).name.replace(".gerando", ""), c.get("formato"), len(c.get("trechos") or [])))
         Path(saida).write_bytes(b"novo")
         c["inicios_trechos"] = [0.0, 10.0, 20.0][:len(c.get("trechos") or [])]
         return 100.0 if "reels" in Path(saida).name else 300.0
@@ -154,3 +154,48 @@ def test_so_a_curta_falhou_lote_continua_pronto(lote_ed, cliente, monkeypatch):
     pipeline.renderizar("ed1", ["E1", "+curta"])
     it = _item()
     assert [c[0] for c in lote_ed.chamadas] == [Path(it["arquivo_curto"]).name] and "erro_curta" not in it
+
+
+def test_os_dois_falhou_de_novo_mantem_longa_e_curta_antigas(lote_ed, monkeypatch):
+    """1.6.3: gerar de novo "os dois" e a longa falhar: o _youtube.mp4 e o _reels.mp4 de antes continuam (arquivo e
+    plano), com erro_render + erro_render_mantido; nada de ….gerando.mp4 sobrando."""
+    from cortes_app import renderizar as rend
+    lote_ed.plano("os_dois")
+    pipeline.renderizar("ed1")
+    antes = _item()
+    longa, reels = Path(antes["arquivo"]), Path(antes["arquivo_curto"])
+    assert longa.read_bytes() == b"novo" and reels.exists()
+
+    def falha(c, videos, trs, cfg, trab, saida, prog=None, **k):
+        Path(saida).write_bytes(b"pela metade")               # o temporário chegou a ser escrito
+        raise RuntimeError("ffmpeg caiu")
+    monkeypatch.setattr(rend, "renderizar_corte", falha)
+    pipeline.renderizar("ed1")              # 1.6.3: o vídeo de antes continua valendo: lote pronto, não erro
+    assert pipeline.ler("ed1", "status.json")["etapa"] == "pronto"
+    it = _item()
+    assert it["erro_render"] and it["erro_render_mantido"] is True
+    assert it["arquivo"] == str(longa) and longa.read_bytes() == b"novo"
+    assert it["arquivo_curto"] == str(reels) and reels.exists()
+    assert it.get("relatorio_render") == antes.get("relatorio_render") and it["duracao_final"] == antes["duracao_final"]
+    assert not list(lote_ed.P.glob("*.gerando*"))
+
+
+def test_os_dois_so_a_curta_falhou_mantem_a_curta_antiga(lote_ed, monkeypatch):
+    from cortes_app import renderizar as rend
+    lote_ed.plano("os_dois")
+    pipeline.renderizar("ed1")
+    reels = Path(_item()["arquivo_curto"])
+    bom = rend.renderizar_corte
+
+    def curta_falha(c, videos, trs, cfg, trab, saida, prog=None, **k):
+        if "reels" in Path(saida).name:
+            raise RuntimeError("ffmpeg caiu na curta")
+        return bom(c, videos, trs, cfg, trab, saida, prog, **k)
+    monkeypatch.setattr(rend, "renderizar_corte", curta_falha)
+    pipeline.renderizar("ed1")                                  # a longa saiu: o lote não falha
+    it = _item()
+    assert it["erro_curta"] and "erro_render" not in it
+    assert it["arquivo_curto"] == str(reels) and reels.exists(), "a curta de antes continua"
+    pipeline.renderizar("ed1", ["E1", "+curta"])               # "+curta" falhando de novo: idem
+    it = _item()
+    assert it["erro_curta"] and it["arquivo_curto"] == str(reels) and reels.exists()

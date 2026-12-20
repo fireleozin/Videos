@@ -5,6 +5,8 @@
 - `desfocar_placas`: placas de carro borradas desde o 1º quadro, em todos os modos. Padrão: ligado no Danilo,
   desligado nos outros. Migração: quem tinha ligado o antigo `desfocar_placas` geral (Configurações) continua ligado
   nos canais que ainda não têm o valor próprio.
+- `hora_algarismo` (1.6.3): "Hora e números em algarismo" na legenda ("às onze e meia" → "às 11:30", "três corridas"
+  → "3 corridas"). Padrão: ligado no Danilo (foi o pedido dele), desligado nos canais novos.
 - `atraso_narracao_s`: a narração entra um pouco DEPOIS do começo da cena (padrão +0,3 s), aplicado depois das
   âncoras; aparece no controle ±0,5 s da revisão.
 
@@ -23,6 +25,9 @@ PADROES = {
     "desfocar_placas": (True, False),
     "atraso_narracao_s": (0.3, 0.3),
     "giria_transcricao": (True, False),   # transcrição com gíria (prompt próprio; só lotes novos)
+    # 1.6.3 (aprovada em 20/12): legenda com hora e números pequenos em algarismo ("às 11:30", "3 corridas");
+    # vale nos cortes, na edição completa e na narração (numeros.converter_palavras)
+    "hora_algarismo": (True, False),
 }
 ATRASO_MAX = 3.0
 
@@ -77,7 +82,8 @@ def ver(canal: str):
 
 @router.put("/canais/{canal}/opcoes")
 def salvar(canal: str, d: dict = Body(...)):
-    """{bipe_palavrao?, desfocar_placas?, atraso_narracao_s?} -> canais[i]. Valores estranhos: 400."""
+    """{bipe_palavrao?, desfocar_placas?, atraso_narracao_s?, giria_transcricao?, hora_algarismo?} -> canais[i].
+    Valores estranhos: 400."""
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         cfg["canais"] = copy.deepcopy(cfg.get("canais") or [])    # nunca mexe na lista padrão (config.PADRAO)

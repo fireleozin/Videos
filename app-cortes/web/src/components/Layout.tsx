@@ -203,6 +203,7 @@ const NOME_TRABALHO: Record<Trabalho['tipo'], string> = {
 }
 
 function rotuloTrabalho(t: Trabalho) {
+  if (t.tipo === 'renderizacao' && t.total === 1) return 'Gerando o vídeo'
   if (t.tipo === 'renderizacao' && t.total) return `Gerando vídeo ${t.atual ?? 1} de ${t.total}`
   return NOME_TRABALHO[t.tipo]
 }

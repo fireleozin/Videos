@@ -21,7 +21,8 @@ export interface LoteDaNoite {
   /** gerou | so_analisou | erro */
   etapa?: 'gerou' | 'so_analisou' | 'erro'
   feitos?: number
-  falhas?: { id: string; titulo: string; motivo: string }[]
+  /** `mantido`: 1.6.3, a nova tentativa falhou mas o vídeo de antes continua pronto (não é falha de verdade) */
+  falhas?: { id: string; titulo: string; motivo: string; mantido?: boolean }[]
   conferir?: { id: string; titulo: string; motivo: string }[]
   erro?: string
 }
@@ -57,8 +58,28 @@ const VAZIA: EstadoFila = { hora: '01:00', comeca: 'hoje à 01:00', na_janela: f
 
 const id = (l: string) => encodeURIComponent(l)
 
+/** ?mock=1&cenario=travou (1.6.3): "O que a noite fez" com uma falha de verdade e um vídeo de antes mantido. */
+function vaziaMock(): EstadoFila {
+  try {
+    if (new URLSearchParams(window.location.search).get('cenario') !== 'travou') return VAZIA
+  } catch { return VAZIA }
+  return {
+    ...VAZIA,
+    relatorio: {
+      quando: Date.now() / 1000 - 4 * 3600,
+      lotes: [{
+        lote: '2026-12-20_011500_travou_cortes', nome: 'Sáb 19/12 · 4 cortes', etapa: 'gerou', feitos: 2,
+        falhas: [
+          { id: 'C3', titulo: 'A corrida mais curta da minha vida: 200 metros', motivo: 'a montagem do vídeo travou' },
+          { id: 'C1', titulo: 'Ela jurou que eu era o ex dela 😳', motivo: 'a montagem do vídeo travou', mantido: true },
+        ],
+      }],
+    },
+  }
+}
+
 export const apiFila = {
-  ver: () => (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('GET', '/api/fila')),
+  ver: () => (MOCK ? Promise.resolve(vaziaMock()) : pedirAoApp<EstadoFila>('GET', '/api/fila')),
   agendar: (lote: string, etapa: EtapaFila, itens?: string[], gerar_depois?: boolean) =>
     (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', `/api/fila/${id(lote)}`, { etapa, itens: itens ?? [], ...(gerar_depois ? { gerar_depois: true } : {}) })),
   retomar: (quando: 'agora' | 'noite') => (MOCK ? Promise.resolve(VAZIA) : pedirAoApp<EstadoFila>('POST', '/api/fila/retomar', { quando })),

@@ -346,3 +346,7 @@ aceite.
 - Base do editor: adaptar o OpenCut (MIT, "CapCut de graça") ao nosso modelo, em vez de fazer do zero.
 - Danilo usava o CapCut PAGO; ele vai gravar um vídeo mostrando como usa (referência para o chat e a tela).
 - O diagnóstico de 16/12 (RX 6600, D: 1 TB) era da dona, não do Danilo; o PC dele ainda é desconhecido.
+- (20/12, mais tarde) OpenCut, Concat e Drift: ABANDONADOS pela dona (nenhum vira base, nada instalado no PC dela, o
+  Danilo não vai testar). A linha do tempo do Destaque Cut é nossa. Ideias adotadas (do DriftScript, só a ideia):
+  "riscar a palavra em vez de apagar" (dá para voltar) e "acelerar a pausa em vez de cortar" (evita corte seco).
+  Nova pesquisa de projetos/APIs abertos e grátis tipo CapCut em andamento.

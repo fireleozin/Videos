@@ -9,8 +9,20 @@ import { useToast } from '../../components/Toast'
 import { cx, mmss } from '../../lib/formato'
 
 /** 1.6.1: só a versão curta não saiu. A longa continua pronta; "Tentar de novo" gera só a curta. */
-export function AvisoCurtaFalhou({ loteId, motivo, className, aoTentar }:
-  { loteId: string; motivo: string; className?: string; aoTentar?: () => void }) {
+export function AvisoCurtaFalhou({ loteId, motivo, className, aoTentar, mantida }:
+  { loteId: string; motivo: string; className?: string; aoTentar?: () => void
+    /** 1.6.3: já havia uma versão curta, e ela continua valendo (só a nova tentativa falhou) */
+    mantida?: boolean }) {
+  return (
+    <Aviso tipo={mantida ? 'info' : 'alerta'} className={className} titulo={mantida ? 'A nova versão curta não saiu' : 'A versão curta não saiu'}
+      acao={<BotaoTentarCurta loteId={loteId} aoTentar={aoTentar} />}>
+      {motivo.replace(/[.!?…]+\s*$/, '')}. {mantida ? 'A versão curta anterior continua valendo, e o vídeo longo também.' : 'O vídeo longo continua pronto.'}
+    </Aviso>
+  )
+}
+
+/** "Tentar de novo a versão curta" (gera só a curta; o vídeo longo fica como está). */
+export function BotaoTentarCurta({ loteId, aoTentar }: { loteId: string; aoTentar?: () => void }) {
   const toast = useToast()
   const [estado, setEstado] = useState<'parado' | 'pedindo' | 'pedido'>('parado')
   async function tentar() {
@@ -25,13 +37,8 @@ export function AvisoCurtaFalhou({ loteId, motivo, className, aoTentar }:
       toast.erro(err)
     }
   }
-  return (
-    <Aviso tipo="alerta" className={className} titulo="A versão curta não saiu"
-      acao={estado === 'pedido' ? <span className="text-[13px] text-texto2">Gerando…</span>
-        : <Botao tam="sm" icone={RotateCcw} carregando={estado === 'pedindo'} onClick={tentar}>Tentar de novo a versão curta</Botao>}>
-      {motivo}. O vídeo longo continua pronto.
-    </Aviso>
-  )
+  return estado === 'pedido' ? <span className="px-1 text-[13px] text-texto2">Gerando…</span>
+    : <Botao tam="sm" icone={RotateCcw} carregando={estado === 'pedindo'} onClick={tentar}>Tentar de novo a versão curta</Botao>
 }
 
 export function VersaoCurta({ loteId, bloqueado, aoEstado, className }:
@@ -79,7 +86,7 @@ export function VersaoCurta({ loteId, bloqueado, aoEstado, className }:
         </div>
       </div>
 
-      {est.erro_curta && est.destino === 'os_dois' && <AvisoCurtaFalhou loteId={loteId} motivo={est.erro_curta} className="mt-4" />}
+      {est.erro_curta && est.destino === 'os_dois' && <AvisoCurtaFalhou loteId={loteId} motivo={est.erro_curta} mantida={est.arquivo_curto} className="mt-4" />}
       {vc && (
         <div className="mt-4 border-t border-linha pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">

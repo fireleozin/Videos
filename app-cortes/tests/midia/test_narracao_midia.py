@@ -373,3 +373,21 @@ def test_modo_seguro_na_narracao_processador_com_musica_e_bipe(lote_narracao, tm
     assert not any("h264_amf" in a for a, _t, _d in tetos)
     assert all(t == pytest.approx(300.0 + 60.0 * max(d, 1.0)) for _a, t, d in tetos if t and d)
     assert "sin(2*PI*1000*t)" in (trab / "narr.txt").read_text(encoding="utf-8"), "o bipe continua"
+
+
+def test_previa_travada_na_narracao_vai_direto_ao_processador(lote_narracao, tmp_path, monkeypatch):
+    """1.6.3: a prévia DESTE vídeo travou (cfg["_previa_travou"], posto por pipeline.renderizar só para o item):
+    a narração grava direto no processador (libx264), como o placa_item dos cortes/edição; sem o modo seguro."""
+    from cortes_app import midia
+    lote, item = lote_narracao("montado", VIDEO_FALA, NARR, nome="travada_narr")
+    cfg = dict(pipeline.cfg_do_lote(pipeline.ler(lote, "lote.json")), _previa_travou=True, encoder="auto")
+    monkeypatch.setattr(midia, "escolher_encoder", lambda *a, **k: "h264_amf")   # o "auto" escolheria a placa
+    vistos = []
+    real = midia.rodar
+    monkeypatch.setattr(midia, "rodar", lambda args, **kw: vistos.append(list(args)) or real(args, **kw))
+    saida = tmp_path / "travada.mp4"
+    narracao.renderizar(lote, item, cfg, tmp_path / "trab_travada", saida)
+    rel = item["relatorio_render"]
+    assert saida.is_file() and rel["encoder"] == "libx264" and "prévia travou" in (rel["queda"] or "")
+    assert not rel.get("seguro")
+    assert not any("h264_amf" in a for a in vistos)

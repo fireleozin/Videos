@@ -192,7 +192,9 @@ export function CartaoNoiteFez() {
       </div>
       <ul className="divide-y divide-linha">
         {rel.lotes.map((l) => {
-          const falhas = l.falhas ?? []
+          // 1.6.3: "mantido" = a nova tentativa falhou, mas o vídeo de antes continua pronto: não é falha
+          const falhas = (l.falhas ?? []).filter((f) => !f.mantido)
+          const mantidos = (l.falhas ?? []).filter((f) => f.mantido)
           const conferir = l.conferir ?? []
           const disco = falhas.some((f) => ehDisco(f.motivo)) || ehDisco(l.erro ?? '')
           return (
@@ -210,6 +212,11 @@ export function CartaoNoiteFez() {
               {falhas.length > 0 && (
                 <ul className="mt-1 space-y-0.5 pl-6 text-[13px] leading-5 text-texto2">
                   {falhas.map((f) => <li key={f.id}><span className="font-medium text-texto">{f.titulo}</span>: não saiu ({f.motivo})</li>)}
+                </ul>
+              )}
+              {mantidos.length > 0 && (
+                <ul className="mt-1 space-y-0.5 pl-6 text-[13px] leading-5 text-texto3">
+                  {mantidos.map((f) => <li key={f.id}><span className="text-texto2">{f.titulo}</span>: a nova tentativa não deu certo; o vídeo anterior continua valendo</li>)}
                 </ul>
               )}
               {(falhas.length > 0 || l.etapa !== 'gerou') && (

@@ -130,9 +130,9 @@ def abrir_relato(rid: str):
         _erro(404, "Relato não encontrado (foi apagado?).")
     alvo = pasta / f"{pasta.name}.zip"
     if os.name == "nt":
-        import subprocess
         if alvo.is_file():
-            subprocess.Popen(["explorer", "/select,", str(alvo)])   # noqa: S603,S607 (pasta do próprio app)
+            from . import explorador
+            explorador.mostrar(alvo)       # pasta do próprio app (vírgula no caminho: ver explorador.py)
         else:
             os.startfile(str(pasta))   # noqa: S606
     return {"ok": True, "caminho": str(pasta)}

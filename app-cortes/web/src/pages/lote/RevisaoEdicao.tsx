@@ -23,7 +23,7 @@ import { LegendaEdicao } from './editor/LegendaEdicao'
 import type { EstadoCurta } from '../../api/curta'
 import { CapitulosYoutube } from './CapitulosYoutube'
 import { SeloHdr, usaHdr } from '../../components/SeloHdr'
-import { AvisoGerar, AvisoPesado, ultimaGeracaoTravou } from './modoSeguroUi'
+import { AvisoGerar, ultimaGeracaoTravou, useVideoPesado } from './modoSeguroUi'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -58,6 +58,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
   gerando?: boolean
 }) {
   const toast = useToast()
+  const pesado = useVideoPesado(lote)
   const e = plano.edicao
   const [videoId, setVideoId] = useState(e.trechos[0]?.video ?? lote.videos[0]?.id ?? 'V1')
   const [atual, setAtual] = useState(0)
@@ -326,8 +327,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
       )}
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
-        <AvisoPesado lote={lote} />
         <AvisoGerar itens={[e]} edicao travouAntes={ultimaGeracaoTravou(lote)} gerando={gerando} desligado={!!lote.originais_apagados}
+          pesado={pesado} temNoite={!!aoGerarANoite}
           aoSeguro={aoGerarSeguro ? async () => { if (await edit.salvar()) aoGerarSeguro() } : undefined} />
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[14px]">

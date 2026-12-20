@@ -13,6 +13,7 @@ import os
 import platform
 import re
 import time
+import unicodedata
 from pathlib import Path
 
 from . import config
@@ -288,17 +289,22 @@ def _mb(n: int) -> str:
 
 
 def nome_seguro(nome: str, padrao: str = "anexo") -> str:
-    """Nome de arquivo que o Windows aceita e que não sai da pasta: sem caminho (/ ou \\), sem <>:"|?* nem
-    caracteres de controle, sem ponto/espaço no fim, sem nomes reservados (CON, NUL, COM1...) e com no máximo 80
-    caracteres (a extensão é mantida)."""
+    """Nome de arquivo que o Windows aceita e que não sai da pasta: sem caminho (/ ou \\), sem <>:"|?*, caracteres
+    de controle nem de formatação invisíveis (categoria Unicode Cf, ex.: U+202E, que inverte o texto e disfarça
+    "gpj.exe" como "exe.jpg"), sem ponto/espaço no começo ou no fim, sem nomes reservados (CON, NUL, COM1...) e com
+    no máximo 80 caracteres (a extensão é mantida). Só extensão (".png") vira "anexo.png"; "foto." fica "foto",
+    sem extensão (e tipo_anexo recusa)."""
     n = re.split(r"[\\/]", str(nome or ""))[-1]
+    n = "".join(ch for ch in n if unicodedata.category(ch) != "Cf")
     n = re.sub(r'[\x00-\x1f\x7f<>:"|?*]', "_", n)
-    n = n.strip().strip(". ")
-    n = re.sub(r"\s+", " ", n)
-    if not n or set(n) <= {"_", "."}:
-        n = padrao
-    base, ext = os.path.splitext(n)
-    base = base.rstrip(". ")
+    n = re.sub(r"\s+", " ", n).strip().rstrip(". ")
+    # a extensão é procurada ANTES de tirar os pontos do começo (".png" = só extensão, não um nome "png")
+    ponto = n.rfind(".")
+    ext = n[ponto:] if ponto >= 0 else ""
+    if ext and (" " in ext or len(ext) < 2):
+        ext = ""
+    base = n[: len(n) - len(ext)] if ext else n
+    base = base.strip(". ")
     if not base or set(base) <= {"_", ".", " "}:        # ".png" sozinho, só caracteres inválidos
         base = padrao
     ext = ext.lower()[:10]
@@ -387,15 +393,29 @@ def salvar_relato(descricao: str, versao: str = "", anexos: list | None = None) 
     diag = montar(versao)["texto"]
     base = pasta_relatos()
     base.mkdir(parents=True, exist_ok=True)
-    rid = time.strftime("relato_%Y%m%d_%H%M%S")
-    n = 2
-    while (base / rid).exists() or (base / f"{rid}.txt").exists():   # dois relatos no mesmo segundo
-        rid = time.strftime("relato_%Y%m%d_%H%M%S") + f"_{n}"
-        n += 1
-    pasta = base / rid
+    # 1.6.3: o id é reservado criando a pasta (mkdir sem exist_ok é atômico): dois relatos no mesmo segundo nunca
+    # ficam com a mesma pasta, e cada pedido só apaga (em caso de erro) a pasta que ELE criou
+    carimbo = time.strftime("relato_%Y%m%d_%H%M%S")
+    pasta = None
+    for n in range(1, 1000):                       # _RE_ID_RELATO aceita sufixo de até 3 dígitos
+        rid = carimbo if n == 1 else f"{carimbo}_{n}"
+        if (base / f"{rid}.txt").exists() or (base / f"{rid}.zip").exists():   # relato antigo (arquivo solto)
+            continue
+        try:
+            (base / rid).mkdir(exist_ok=False)
+        except FileExistsError:
+            continue
+        except OSError as e:
+            if getattr(e, "errno", None) == 28:
+                raise ErroRelato("Não consegui salvar o relato: o disco do app está cheio.", 507) from e
+            raise ErroRelato(f"Não consegui salvar o relato ({type(e).__name__}). Tente de novo.", 500) from e
+        pasta = base / rid
+        break
+    if pasta is None:
+        raise ErroRelato("Muitos relatos no mesmo segundo. Espere um instante e tente de novo.", 503)
     gravados: list[dict] = []
     try:
-        (pasta / "anexos").mkdir(parents=True)
+        (pasta / "anexos").mkdir()
         usados: set[str] = set()
         total = 0
         for nome, (_, arq) in zip(nomes, anexos):

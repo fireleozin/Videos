@@ -147,7 +147,7 @@ export function enviarArquivo(
 
 // ------------------------------------------------------------------ rotas
 /** GET /api/canais/{canal}/opcoes */
-export interface OpcoesCanal { bipe_palavrao: boolean; desfocar_placas: boolean; atraso_narracao_s: number; giria_transcricao?: boolean }
+export interface OpcoesCanal { bipe_palavrao: boolean; desfocar_placas: boolean; atraso_narracao_s: number; giria_transcricao?: boolean; hora_algarismo?: boolean }
 
 export const api = {
   sistema: () => pedir<Sistema>('GET', '/api/sistema'),

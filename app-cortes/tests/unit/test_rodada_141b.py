@@ -22,7 +22,8 @@ def pal(ini, fim, txt):
 def test_opcoes_do_canal_padrao_e_migracao():
     cfg = {"canais": [{"id": "danilo"}, {"id": "outro"}]}
     assert canal_opcoes.todas(cfg, "danilo") == {"bipe_palavrao": True, "desfocar_placas": True,
-                                                 "atraso_narracao_s": 0.3, "giria_transcricao": True}
+                                                 "atraso_narracao_s": 0.3, "giria_transcricao": True,
+                                                 "hora_algarismo": True}
     assert canal_opcoes.valor(cfg, "outro", "bipe_palavrao") is False
     assert canal_opcoes.valor(cfg, "outro", "desfocar_placas") is False
     assert canal_opcoes.valor(dict(cfg, desfocar_placas=True), "outro", "desfocar_placas") is True   # migração

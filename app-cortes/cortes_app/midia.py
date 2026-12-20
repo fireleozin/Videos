@@ -289,10 +289,122 @@ def tem_zscale() -> bool:
         return False
 
 
+# ---------- HDR: proteção contra o vídeo apagado (1.6.3) ----------
+# O hable com o pico padrão do FFmpeg (10 x o branco de referência, ~2000 nits) foi calibrado contra a exportação
+# SDR do próprio celular (S26 Ultra, HLG): bate. Mas um HDR "comportado" (BT.2408: tudo até o branco de referência, 203
+# nits, sem altas luzes acima dele; ex.: SDR convertido para HDR, alguns editores e câmeras) sai ~30% mais escuro com
+# esse pico, porque o branco dele vira cinza-claro (239 -> 149). Antes de escolher o filtro, o app mede o pico REAL do
+# vídeo (percentil 99,9 da luz linear, npl=203, em 4 quadros espalhados) e:
+#   - pico >= PICO_CALIBRADO (altas luzes de verdade: céu, janela, farol; o caso do celular): hable como sempre;
+#   - pico <= PICO_SEM_ALTAS: hable com peak = 1,2 x o pico (o branco do vídeo volta a ser branco);
+#   - entre os dois, peak sobe aos poucos até 10 (sem salto entre vídeos parecidos).
+# Falha na medição (arquivo de teste, FFmpeg sem zscale, quadro ilegível) = comportamento de antes (peak 10).
+# A decisão é por ARQUIVO (cache por caminho/tamanho/data, na memória e em dados/cache/hdr_pico.json): prévia,
+# render, miniaturas, narração, editor e análise usam o mesmo filtro_sdr, então todos recebem a mesma decisão.
+PEAK_PADRAO = 10.0          # o que o tonemap do FFmpeg usa sem metadados (luz linear com npl=203): o caso calibrado
+PICO_CALIBRADO = 2.5        # x branco de referência (~510 nits; HLG ~90%): acima disso, nada muda
+PICO_SEM_ALTAS = 1.25       # x branco de referência (~250 nits; HLG ~78%): vídeo sem altas luzes
+FOLGA_PEAK = 1.2            # peak = 1,2 x o pico medido (o branco de referência sai em ~230 de 255, como no SDR)
+PERCENTIL_PICO = 99.9       # ignora pixels soltos (ruído), mas não uma janela, um céu ou um farol
+POSICOES_PICO = (0.12, 0.37, 0.62, 0.87)
+LARG_PICO = 480
+AUTO_BRILHO_HDR = True      # False = sempre o hable calibrado (para testes e para comparar)
+
+_PICO_MEM: dict = {}
+_PICO_TRAVA = None
+
+
+def peak_por_pico(pico) -> float:
+    """O 'peak' do tonemap hable para um vídeo cujo pico medido (x branco de referência) é `pico`.
+    None (sem medida) ou pico >= PICO_CALIBRADO: PEAK_PADRAO (o calibrado com o celular)."""
+    if pico is None or pico >= PICO_CALIBRADO:
+        return PEAK_PADRAO
+    if pico <= PICO_SEM_ALTAS:
+        return round(FOLGA_PEAK * max(float(pico), 1.0), 2)
+    import math
+    a, b = math.log(FOLGA_PEAK * PICO_SEM_ALTAS), math.log(PEAK_PADRAO)
+    f = (math.log(pico) - math.log(PICO_SEM_ALTAS)) / (math.log(PICO_CALIBRADO) - math.log(PICO_SEM_ALTAS))
+    return round(math.exp(a + (b - a) * f), 2)
+
+
+def _medir_pico(caminho: str, hdr: str, duracao: float) -> float | None:
+    """Percentil 99,9 da luz linear (maior canal, BT.2020, 1,0 = 203 nits) no quadro mais claro de 4 espalhados."""
+    picos = []
+    for frac in POSICOES_PICO:
+        t = max(0.0, float(duracao or 0) * frac) if (duracao or 0) > 1.0 else 0.0
+        r = rodar([FFMPEG, "-hide_banner", "-v", "error", "-ss", f"{t:.3f}", "-i", str(caminho), "-frames:v", "1",
+                   "-an", "-vf", f"scale={LARG_PICO}:-2:flags=area,zscale=tin={hdr}:min=bt2020nc:pin=bt2020:rin=tv:"
+                   "t=linear:npl=203,format=gbrpf32le", "-f", "rawvideo", "-pix_fmt", "gbrpf32le", "-"], timeout=60)
+        a = np.frombuffer(r.stdout or b"", np.float32)
+        if a.size < 3 * LARG_PICO:
+            continue
+        a = a[: a.size - a.size % 3].reshape(3, -1)          # planar: G, B, R
+        a = np.nan_to_num(a.max(0), nan=0.0, posinf=0.0, neginf=0.0)
+        picos.append(float(np.percentile(a, PERCENTIL_PICO)))
+    return round(max(picos), 3) if picos else None
+
+
+def _arq_cache_pico():
+    from . import config
+    return config.CACHE / "hdr_pico.json"
+
+
+def pico_hdr(inf) -> float | None:
+    """Pico medido do vídeo HDR (x branco de referência), com cache por arquivo. None = não deu para medir."""
+    global _PICO_TRAVA
+    hdr = getattr(inf, "hdr", "")
+    caminho = getattr(inf, "caminho", "")
+    if not hdr or not caminho or not AUTO_BRILHO_HDR:
+        return None
+    try:
+        st = _os.stat(str(caminho))
+        chave = f"{_os.path.abspath(str(caminho))}|{st.st_size}|{int(st.st_mtime)}|{hdr}"
+    except (OSError, TypeError, ValueError):
+        return None
+    if _PICO_TRAVA is None:
+        import threading
+        _PICO_TRAVA = threading.Lock()
+    with _PICO_TRAVA:
+        if chave in _PICO_MEM:
+            return _PICO_MEM[chave]
+        disco: dict = {}
+        try:
+            disco = json.loads(_arq_cache_pico().read_text(encoding="utf-8"))
+            if not isinstance(disco, dict):
+                disco = {}
+        except Exception:  # noqa: BLE001  (sem cache ainda, ou ilegível)
+            disco = {}
+        if chave in disco:
+            v = disco[chave]
+            v = float(v) if isinstance(v, (int, float)) else None
+            _PICO_MEM[chave] = v
+            return v
+        try:
+            v = _medir_pico(str(caminho), hdr, getattr(inf, "duracao", 0.0))
+        except Exception:  # noqa: BLE001  (medição falhou: comportamento de antes; não tenta de novo neste processo)
+            _PICO_MEM[chave] = None
+            return None
+        _PICO_MEM[chave] = v
+        if v is not None:
+            try:
+                arq = _arq_cache_pico()
+                arq.parent.mkdir(parents=True, exist_ok=True)
+                if len(disco) > 2000:
+                    disco = {}
+                disco[chave] = v
+                tmp = arq.with_name(f"{arq.name}.{_os.getpid()}.tmp")
+                tmp.write_text(json.dumps(disco), encoding="utf-8")
+                _os.replace(tmp, arq)
+            except Exception:  # noqa: BLE001  (disco cheio/sem permissão: fica só na memória)
+                pass
+        return v
+
+
 def filtro_sdr(inf) -> str:
     """Filtros (com vírgula no fim, ou "") que deixam o quadro em SDR BT.709 8 bits.
-    HDR (HLG e PQ): zscale para luz linear (npl=203) + tonemap hable (desat=0) e volta para BT.709;
-    sem zscale, o colorspace (aproximado, mas sem o cinza lavado). Só 10 bits SDR: só a conversão para 8 bits."""
+    HDR (HLG e PQ): zscale para luz linear (npl=203) + tonemap hable (desat=0) e volta para BT.709; o peak do hable
+    vem do pico medido do vídeo (pico_hdr/peak_por_pico; sem medida = o calibrado). Sem zscale, o colorspace
+    (aproximado, mas sem o cinza lavado). Só 10 bits SDR: só a conversão para 8 bits."""
     if inf is None:
         return ""
     hdr, bits = getattr(inf, "hdr", ""), getattr(inf, "bits", 8)
@@ -302,8 +414,12 @@ def filtro_sdr(inf) -> str:
             # exportação SDR feita pelo próprio celular (vídeo HLG 4K, 4 quadros), diferença de brilho médio de
             # -0,9 a +0,6 (0-255) nos quadros alinhados; o mobius saía 15 a 35 mais claro (~27% a mais). Igual no
             # FFmpeg 6.1, 8.1 e master. PQ (HDR10) com a mesma cena convertida dá o mesmo brilho do HLG.
+            # Vídeo sem altas luzes (pico medido baixo): peak menor, senão o branco vira cinza (ver pico_hdr).
+            peak = peak_por_pico(pico_hdr(inf))
+            extra = "" if peak >= PEAK_PADRAO else f":peak={peak:g}"
             return (f"zscale=tin={hdr}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=203,format=gbrpf32le,"
-                    "zscale=p=bt709,tonemap=tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv:d=error_diffusion,"
+                    f"zscale=p=bt709,tonemap=tonemap=hable:desat=0{extra},"
+                    "zscale=t=bt709:m=bt709:r=tv:d=error_diffusion,"
                     "format=yuv420p,")
         return ("colorspace=all=bt709:iall=bt2020:itrc=bt2020-10:fast=1:format=yuv420p,"
                 "eq=contrast=1.12:saturation=1.15:gamma=0.92,")

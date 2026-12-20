@@ -502,8 +502,10 @@ export function ErroCarregar({ erro, tentar, titulo = 'Não consegui carregar', 
 }
 
 // ------------------------------------------------------------------ janela modal e confirmação
-export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding }:
-  { aberto: boolean; fechar: () => void; titulo?: ReactNode; children: ReactNode; largura?: string; semPadding?: boolean }) {
+export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', semPadding, rodape }:
+  { aberto: boolean; fechar: () => void; titulo?: ReactNode; children: ReactNode; largura?: string; semPadding?: boolean
+    /** 1.6.3: botões fixos no pé da janela (não rolam junto com o conteúdo) */
+    rodape?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null)
   // quem abriu a janela recebe o foco de volta ao fechar (teclado e leitor de tela não se perdem)
   const origem = useRef<HTMLElement | null>(null)
@@ -532,6 +534,9 @@ export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', 
           </div>
         )}
         <div className={cx('min-h-0 overflow-auto', !semPadding && 'p-5')}>{children}</div>
+        {rodape && (
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-linha bg-painel px-5 py-3.5">{rodape}</div>
+        )}
       </div>
     </div>,
     document.body,

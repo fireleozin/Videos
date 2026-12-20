@@ -335,7 +335,10 @@ def _resumo_render(lote: str) -> dict:
     for c in itens:
         nome = c.get("titulo") or c.get("titulo_gancho") or c.get("id") or "vídeo"
         if c.get("erro_render"):
-            falhas.append({"id": c.get("id"), "titulo": nome, "motivo": str(c["erro_render"])[:200]})
+            falhas.append({"id": c.get("id"), "titulo": nome, "motivo": str(c["erro_render"])[:200],
+                           # 1.6.3: o vídeo de antes continua pronto (só a nova tentativa falhou)
+                           "mantido": bool(c.get("erro_render_mantido") and c.get("arquivo")
+                                           and Path(c["arquivo"]).exists())})
         elif c.get("arquivo") and Path(c["arquivo"]).exists():
             feitos.append(c.get("id"))
             if c.get("aprovado_pelo_app"):
@@ -627,7 +630,11 @@ def iniciar_vigia(intervalo: float = 20.0) -> None:
             # 1.6.3: a volta em andamento ainda não terminou: a mesma thread continua (desmarca o "parar"); criar
             # outra deixaria duas filas disparando ao mesmo tempo
             _vigia["parar"].clear()
-            return
+            # ...mas ela pode ter visto o "parar" um instante antes do clear() e estar saindo: se morrer em até
+            # ~1 s, cria outra (senão a fila da noite ficaria sem vigia até reabrir o app)
+            _vigia["th"].join(timeout=1.0)
+            if _vigia["th"].is_alive():
+                return
     _vigia["parar"].clear()
 
     def laco():

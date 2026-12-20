@@ -67,6 +67,8 @@ export const ETAPA_ROTULO: Record<Etapa, string> = {
   criticando: 'Revisor conferindo', previas: 'Gerando prévias', revisao: 'Esperando você', renderizando: 'Gerando vídeos',
   pronto: 'Pronto', erro: 'Erro',
 }
+/** 1.6.3: na Edição completa sai um vídeo só ("Gerando o vídeo", não "Gerando vídeos") */
+export const rotuloEtapa = (e: Etapa, modo?: string) => (e === 'renderizando' && modo === 'edicao' ? 'Gerando o vídeo' : ETAPA_ROTULO[e])
 export const EM_ANDAMENTO: Etapa[] = ['na_fila', 'baixando', 'transcrevendo', 'escolhendo', 'criticando', 'previas', 'renderizando']
 export const andamento = (e: Etapa) => EM_ANDAMENTO.includes(e)
 

@@ -7,13 +7,13 @@ import { useTrilha } from '../../components/Layout'
 import { useToast } from '../../components/Toast'
 import { Aviso, Botao, ErroCarregar, Esqueleto, Pagina, Segmentado, Selo, Vazio, useConfirmar } from '../../components/ui'
 import { useApp, useCanais } from '../../lib/contexto'
-import { ETAPA_ROTULO, andamento, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
+import { andamento, rotuloEtapa, cx, diaDePostar, diaISO, nomeLote, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../../lib/formato'
 import { BotaoAbrirPasta } from '../../components/AbrirPasta'
 import { redesDe } from '../../components/Postagem'
 import { AVISO_ORIGINAIS_APAGADOS } from '../../components/Limpeza'
 import { useDados } from '../../lib/hooks'
 import { AvisoCartao, PainelErro, PainelProgresso } from './Progresso'
-import { NaoGerados, Prontos, ProntosChegando, falhasDeRender, ordemDePostagem } from './Prontos'
+import { NaoGerados, Prontos, ProntosChegando, comVideosMantidos, falhasDeRender, mantidosDeRender, ordemDePostagem } from './Prontos'
 import { RevisaoCortes } from './RevisaoCortes'
 import { RevisaoEdicao } from './RevisaoEdicao'
 import { usePlano } from './usePlano'
@@ -25,9 +25,9 @@ import { falhaDeTrava, seguroAjuda } from './modoSeguro'
 const temPreviaGerando = (l?: Lote) =>
   !!l?.plano && (l.plano.modo === 'cortes' ? l.plano.cortes.some((c) => c.previa_estado === 'gerando') : l.plano.edicao.previa_estado === 'gerando')
 
-export function SeloEtapa({ etapa }: { etapa: Lote['etapa'] }) {
+export function SeloEtapa({ etapa, modo }: { etapa: Lote['etapa']; modo?: Lote['modo'] }) {
   const cor = etapa === 'revisao' || andamento(etapa) ? 'violeta' : etapa === 'pronto' ? 'verde' : etapa === 'erro' ? 'vermelho' : 'cinza'
-  return <Selo cor={cor}>{andamento(etapa) && <span className="mr-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}{ETAPA_ROTULO[etapa]}</Selo>
+  return <Selo cor={cor}>{andamento(etapa) && <span className="mr-0.5 h-1.5 w-1.5 animate-pulse rounded-full bg-current" />}{rotuloEtapa(etapa, modo)}</Selo>
 }
 
 export default function LotePagina() {
@@ -39,7 +39,8 @@ export default function LotePagina() {
   const canais = useCanais()
   const nomeCanal = canais.nomeDe
   const { dados: lote, setDados, erro, erroCodigo, carregando, recarregar } = useDados(
-    () => api.lote(id), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
+    // 1.6.3: nova tentativa que falhou em tudo, mas com os vídeos de antes mantidos, aparece como pronto
+    () => api.lote(id).then(comVideosMantidos), [id], (d) => (d && (andamento(d.etapa) || temPreviaGerando(d)) ? 2000 : 15000),
   )
   const edit = usePlano(id, lote?.plano, `${lote?.etapa === 'pronto' ? 'p' : ''}${lote?.etapa && andamento(lote.etapa) ? 'a' : 'r'}`)
   const [tentando, setTentando] = useState(false)
@@ -54,7 +55,11 @@ export default function LotePagina() {
   useEffect(() => {
     if (!lote) return
     if (etapaAntes.current === 'renderizando' && lote.etapa === 'pronto') {
-      toast.ok(`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}! Já dá para postar.`)
+      // 1.6.3: a nova tentativa acabou de falhar e o vídeo de antes ficou: não comemora
+      const agora = Date.now() / 1000
+      const mantidoAgora = mantidosDeRender(lote).some((m) => !m.em || agora - m.em < 600)
+      if (mantidoAgora && !falhasDeRender(lote).length) toast.info('A nova tentativa não deu certo. O vídeo anterior continua valendo (veja o aviso no cartão).')
+      else toast.ok(`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}! Já dá para postar.`)
     }
     etapaAntes.current = lote.etapa
   }, [lote?.etapa]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,9 +68,9 @@ export default function LotePagina() {
     if (lote?.etapa === 'pronto') {
       const ok = await confirmar(tudo ? {
         titulo: 'Gerar tudo de novo?',
-        texto: `Todos os vídeos deste lote são refeitos, inclusive os ${plural(tudo.prontos, 'que já ficou pronto', 'que já ficaram prontos')} (os arquivos são substituídos). Para refazer só o que falhou, use “Tentar de novo só este corte”.`,
+        texto: `Todos os vídeos deste lote são refeitos, inclusive os ${plural(tudo.prontos, 'que já ficou pronto', 'que já ficaram prontos')}. Cada um só é trocado quando o novo fica pronto; se algum não sair, o de antes continua valendo. Para refazer só o que falhou, use “Tentar de novo só este corte”.`,
         confirmar: 'Gerar tudo de novo',
-      } : { titulo: 'Gerar de novo?', texto: 'Os vídeos prontos deste lote serão substituídos pelos novos. Os que você já postou continuam nas redes.', confirmar: 'Gerar de novo' })
+      } : { titulo: 'Gerar de novo?', texto: 'Cada vídeo pronto só é trocado quando o novo fica pronto. Se algum não sair, o de antes continua valendo. Os que você já postou continuam nas redes.', confirmar: 'Gerar de novo' })
       if (!ok) return
     }
     setGerando(true)
@@ -128,7 +133,7 @@ export default function LotePagina() {
     else setGerando(true)
     try {
       await api.renderizar(id, [...itens, '+seguro'])
-      toast.ok('Gerando no modo seguro: demora mais e sai sem memes e efeitos (música e legenda ficam). Dá para acompanhar no topo da tela.')
+      toast.ok('Gerando no modo seguro: demora mais e sai sem memes e efeitos, com algumas transições em corte seco (música e legenda ficam). Dá para acompanhar no topo da tela.')
       setAjustar(false)
       recarregar()
       atualizarAtividade()
@@ -206,6 +211,8 @@ export default function LotePagina() {
   const plano = edit.plano
   // cortes marcados que não saíram na última geração (só depois de terminar: durante a geração eles podem estar sendo refeitos)
   const falhas = lote.etapa === 'pronto' || lote.etapa === 'erro' ? falhasDeRender(lote) : []
+  // 1.6.3: vídeos de antes que continuam valendo (a nova tentativa falhou): ficam em Prontos, não contam como falha
+  const mantidos = lote.etapa === 'pronto' ? mantidosDeRender(lote) : []
   // logo depois de criar, "videos" ainda vem vazio (são preparados na análise): usa a contagem do motor
   const nVideos = lote.videos.length || lote.n_videos || 0
   const { proximo, pendentes } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
@@ -221,7 +228,7 @@ export default function LotePagina() {
       <Selo icone={lote.modo === 'edicao' ? Clapperboard : Scissors}>{lote.modo === 'edicao' ? 'Edição completa' : 'Cortes'}</Selo>
       {lote.etapa === 'pronto' && falhas.length
         ? <Selo cor="amarelo" icone={AlertTriangle} titulo={`${plural(falhas.length, 'corte não foi gerado', 'cortes não foram gerados')}`}>Pronto com falhas</Selo>
-        : lote.noite ? <SeloNoite noite={lote.noite} /> : <SeloEtapa etapa={lote.etapa} />}
+        : lote.noite ? <SeloNoite noite={lote.noite} /> : <SeloEtapa etapa={lote.etapa} modo={lote.modo} />}
       {lote.canal && (canais.dados?.canais.length ?? 0) > 1 && <Selo icone={Tv} titulo="Canal: as regras e referências deste canal guiaram o lote">{nomeCanal(lote.canal)}</Selo>}
       {lote.modo === 'cortes' && (() => {
         const hoje = diaISO()
@@ -309,13 +316,35 @@ export default function LotePagina() {
             titulo={`${plural(lote.prontos.length, 'vídeo pronto', 'vídeos prontos')}${falhas.length ? ` · ${plural(falhas.length, 'não foi gerado', 'não foram gerados')}` : ''}`}
             acao={<span className="flex gap-2"><BotaoAbrirPasta alvo="prontos" lote={lote.id} />{!lote.originais_apagados && !falhas.length && <Botao tam="sm" icone={RotateCcw} carregando={gerando} onClick={() => renderizar()}>Gerar de novo</Botao>}</span>}>
             {textoPronto}
+            {mantidos.length > 0 && (
+              <span className="mt-1.5 block text-texto2">
+                {mantidos.length === 1 && mantidos[0].curta
+                  ? 'A nova versão curta não saiu e a anterior continua valendo (veja o aviso no cartão dela).'
+                  : mantidos.length === 1
+                  ? `${lote.modo === 'edicao' ? 'A nova tentativa' : 'Num dos vídeos, a nova tentativa'} não deu certo e o vídeo anterior continua valendo (veja o aviso no cartão).`
+                  : `Em ${mantidos.length} vídeos, a nova tentativa não deu certo e o vídeo anterior continua valendo (veja o aviso em cada cartão).`}
+              </span>
+            )}
             {lote.avaliador === 'heuristica' && lote.modo === 'cortes' && (
               <span className="mt-1.5 flex items-center gap-1.5 text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Gerado sem IA: revise os títulos e as descrições antes de postar.</span>
             )}
           </Aviso>
           <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} className="mb-3" />
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} refazendo={tentandoUm}
-              aoRefazer={(item) => tentarUm(item, `Gerando de novo com memes e efeitos${lote.modo === 'edicao' ? '' : ' só este corte'}. Dá para acompanhar no topo da tela.`)} />
+              aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)}
+              aoRefazer={async (item) => {
+                // 1.6.3: o modo seguro foi usado porque a geração normal não deu certo neste PC. O motor guarda o vídeo
+                // do modo seguro até o novo ficar pronto (erro_render_mantido): se travar de novo, ele continua valendo
+                if (!(await confirmar({
+                  titulo: 'Gerar de novo com memes e efeitos?',
+                  texto: <>
+                    <p>Este vídeo saiu no modo seguro porque a geração normal não deu certo neste PC.</p>
+                    <p className="mt-2"><span className="font-medium text-texto">O vídeo do modo seguro continua guardado até o novo ficar pronto.</span> Se a montagem travar de novo, ele continua valendo.</p>
+                  </>,
+                  confirmar: 'Gerar com memes e efeitos', cancelar: 'Agora não',
+                }))) return
+                tentarUm(item, `Gerando de novo com memes e efeitos${lote.modo === 'edicao' ? '' : ' só este corte'}. Dá para acompanhar no topo da tela.`)
+              }} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}
           {lote.originais_apagados ? (
             <p className="mt-8 flex items-center gap-2 rounded-xl border border-linha bg-painel px-4 py-3 text-[13px] text-texto2">

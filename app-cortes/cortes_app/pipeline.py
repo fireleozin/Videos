@@ -134,25 +134,48 @@ def status(lote: str, etapa: str, progresso: float, mensagem: str, erro: str = "
             from . import previsao
             previsao.registrar_troca(lote, antes, etapa)
         desde = antes.get("desde") if antes.get("etapa") == etapa and antes.get("desde") else time.time()
-        gravar(lote, "status.json", {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
-                                     "erro": erro, "atualizado": time.time(), "pid": pid or os.getpid(),
-                                     "pid_criado": _criado(pid or os.getpid()), "grupo": grupo, "inicio": inicio,
-                                     "desde": desde})
+        novo = {"etapa": etapa, "progresso": round(progresso, 3), "mensagem": mensagem,
+                "erro": erro, "atualizado": time.time(), "pid": pid or os.getpid(),
+                "pid_criado": _criado(pid or os.getpid()), "grupo": grupo, "inicio": inicio,
+                "desde": desde}
+        # 1.6.3: o que ESTA geração pediu (ids, "+curta") continua no status enquanto o MESMO processo grava
+        # (a conferência de interrupção usa); status gravado por outro processo (outra geração, o servidor) sai sem
+        if antes.get("pid") in (None, pid or os.getpid()):
+            if isinstance(antes.get("render_pedido"), dict):
+                novo["render_pedido"] = antes["render_pedido"]
+        gravar(lote, "status.json", novo)
     except OSError:
         pass   # status é só informativo: nunca derruba o trabalho
 
 
 def processo_vivo(pid, criado=None) -> bool:
-    """O processo ainda existe? Confere também a hora de criação (o Windows reaproveita números de processo)."""
+    """O processo ainda existe? Confere também a hora de criação (o Windows reaproveita números de processo).
+
+    1.6.3: sem permissão para ler o processo (psutil.AccessDenied: processo de outro usuário/elevado) ele EXISTE,
+    então conta como vivo (não marca como "parou no meio" um render que está rodando). NoSuchProcess = morreu.
+    Qualquer outro erro (psutil ausente, pid inválido) = False, como antes: quem chama só conclui "parou" depois
+    de 20 a 60 s sem atualização do status, então um falso "morto" nunca interrompe um render que avança."""
     try:
         import psutil
+    except ImportError:
+        return False
+    try:
         if not pid or not psutil.pid_exists(int(pid)):
             return False
         proc = psutil.Process(int(pid))
         if proc.status() == psutil.STATUS_ZOMBIE:
             return False
-        return criado is None or abs(proc.create_time() - float(criado)) < 2
-    except Exception:
+        if criado is None:
+            return True
+        try:
+            return abs(proc.create_time() - float(criado)) < 2
+        except psutil.AccessDenied:
+            return True       # existe; sem permissão para conferir a hora de criação
+    except psutil.NoSuchProcess:     # (ZombieProcess herda dela: zumbi também conta como morto)
+        return False
+    except psutil.AccessDenied:
+        return True
+    except Exception:  # noqa: BLE001
         return False
 
 
@@ -178,34 +201,85 @@ def status_real(lote: str) -> dict:
     return st
 
 
+def _gravar_pedido_render(lote: str, ids: list, curta: bool, seguro: bool) -> None:
+    """1.6.3: guarda no status.json o que ESTA geração pediu (ids dos itens, "+curta", "+seguro"). Se o PC desligar
+    no meio, _render_interrompido marca só esses (e não outros aprovados que a pessoa nem mandou gerar agora)."""
+    try:
+        st = ler(lote, "status.json", {}) or {}
+        st["render_pedido"] = {"ids": [str(x) for x in ids], "curta": bool(curta), "seguro": bool(seguro)}
+        gravar(lote, "status.json", st)
+    except OSError:
+        pass   # é só para a conferência de interrupção: sem ele, vale o comportamento antigo (todos os aprovados)
+
+
 def _render_interrompido(lote: str, st: dict) -> dict:
     """1.6.3: a geração dos vídeos parou no meio (PC desligou, app fechado, falta de energia). Grava de vez (para a
-    barra não ficar parada para sempre): o lote vira erro com "X de Y prontos" e cada item marcado que ficou sem
-    vídeo ganha erro_render, para a tela oferecer "Tentar de novo" só nos que faltaram (os prontos ficam)."""
+    barra não ficar parada para sempre): o lote vira erro com "X de N prontos" e cada item pedido NESTA geração que
+    ficou sem vídeo ganha erro_render, para a tela oferecer "Tentar de novo" só nos que faltaram (os prontos ficam).
+    Os itens pedidos vêm de status.render_pedido; status antigo (sem ele) = todos os aprovados, como antes.
+    "+curta" interrompido: o que faltou é a versão curta (erro_curta), a longa continua pronta."""
     msg = "O processamento parou no meio (o PC desligou ou o app fechou no meio da geração)."
+    pedido = st.get("render_pedido") if isinstance(st.get("render_pedido"), dict) else {}
+    ids_pedidos = [str(x) for x in pedido.get("ids") or [] if x]
+    so_curta = bool(pedido.get("curta"))
     try:
         with config.trava(pasta(lote) / "plano.json"):
             plano = ler(lote, "plano.json") or {}
             edicao = plano.get("modo") == "edicao"
             itens = [plano.get("edicao") or {}] if edicao else [c for c in plano.get("cortes") or [] if c.get("aprovado")]
             itens = [c for c in itens if c]
-            prontos = [c for c in itens if c.get("arquivo") and Path(c["arquivo"]).exists()]
+            if ids_pedidos:
+                itens = [c for c in itens if str(c.get("id")) in ids_pedidos]
+            chave_arq, chave_erro = ("arquivo_curto", "erro_curta") if so_curta else ("arquivo", "erro_render")
+            inicio = float(st.get("inicio") or 0)
+
+            def existe(c):
+                return bool(c.get(chave_arq)) and Path(c[chave_arq]).is_file()
+
+            def desta_geracao(c):
+                # 1.6.3: o vídeo de antes continua no plano até o novo dar certo: só conta como pronto o arquivo
+                # gravado DEPOIS do começo desta geração (status sem "inicio" = qualquer arquivo, como antes)
+                try:
+                    return existe(c) and (not inicio or Path(c[chave_arq]).stat().st_mtime >= inicio - 2)
+                except OSError:
+                    return False
+            prontos = [c for c in itens if desta_geracao(c)]
             mudou = False
             for c in itens:
-                if c in prontos or c.get("erro_render"):
+                if c in prontos or c.get(chave_erro):
                     continue
-                c["erro_render"] = ("O PC desligou ou o app fechou no meio da geração deste vídeo. "
-                                    "Tente de novo só este.")
+                c[chave_erro] = ("O PC desligou ou o app fechou no meio da geração da versão curta. "
+                                 "Tente de novo." if so_curta else
+                                 "O PC desligou ou o app fechou no meio da geração deste vídeo. "
+                                 "Tente de novo só este.")
+                if so_curta:
+                    if not existe(c):
+                        for k in CHAVES_CURTA:
+                            c.pop(k, None)
+                elif existe(c):                  # o vídeo de antes continua pronto (só a nova tentativa parou)
+                    c["erro_render_mantido"] = True
+                    c["erro_render_em"] = time.time()
+                else:
+                    for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final"):
+                        c.pop(k, None)
                 mudou = True
             if mudou:
                 gravar(lote, "plano.json", plano)
-        if itens:
+        for t in (pasta(lote) / "prontos").glob("*.gerando.*"):    # 1.6.3: temporário da geração que parou
+            try:
+                t.unlink()
+            except OSError:
+                pass
+        if itens and so_curta:
+            msg = ("O processamento parou no meio (o PC desligou ou o app fechou no meio da versão curta). "
+                   "O vídeo longo continua pronto; gere a versão curta de novo.")
+        elif itens:
             msg = (f"O processamento parou no meio (o PC desligou ou o app fechou no meio: {len(prontos)} de "
                    f"{len(itens)} {'vídeo pronto' if len(itens) == 1 else 'vídeos prontos'}). "
                    + ("Os prontos ficaram salvos; gere de novo só o que faltou." if prontos else
                       "Gere de novo para continuar."))
         log(lote, f"Geração interrompida (processo {st.get('pid')} não existe mais): {len(prontos) if itens else 0} "
-                  f"de {len(itens)} prontos")
+                  f"de {len(itens)} prontos" + (" (versão curta)" if so_curta else ""))
         status(lote, "erro", float(st.get("progresso") or 0), st.get("mensagem") or "", erro=msg)
         novo = ler(lote, "status.json", {}) or {}
         if novo.get("etapa") == "erro":
@@ -1154,16 +1228,34 @@ def nome_item(c: dict, edicao: bool = False) -> str:
 
 
 def nomes_itens(itens: list, edicao: bool = False) -> str:
-    """"o corte das 12:00", "os cortes das 12:00 e 18:00" ou "o vídeo"."""
+    """"o corte das 12:00", "os cortes das 12:00 e 18:00", "os 2 cortes (12:00 e sem horário)" ou "o vídeo".
+    Sempre começa com "o"/"os" (quem chama faz "d" + nomes_itens(...) = "do corte…"/"dos cortes…")."""
     nomes = [nome_item(c, edicao) for c in itens]
     if not nomes:
         return ""
     if len(nomes) == 1:
         return nomes[0]
+    if edicao:
+        return "o vídeo"
     horarios = [str(c.get("horario") or "").strip() for c in itens]
-    if all(horarios) and not edicao:
+    if all(horarios):
         return f"os cortes das {', '.join(horarios[:-1])} e {horarios[-1]}"
-    return f"{', '.join(nomes[:-1])} e {nomes[-1]}"
+    # 1.6.3: misturado (horário, sem horário, título) = contagem com os rótulos curtos entre parênteses:
+    # "os 3 cortes (12:00, sem horário e “Corrida”)"; com mais de 4, só a contagem ("os 6 cortes")
+    if len(itens) > 4:
+        return f"os {len(itens)} cortes"
+    rotulos, sem = [], 0
+    for c, h in zip(itens, horarios):
+        titulo = str(c.get("titulo_gancho") or c.get("titulo") or "").strip()
+        if h or titulo:
+            rotulos.append(h or f"“{titulo[:40]}”")
+        else:
+            sem += 1
+    if not rotulos:
+        return f"os {len(itens)} cortes sem horário"
+    if sem:
+        rotulos.append("sem horário" if sem == 1 else f"{sem} sem horário")
+    return f"os {len(itens)} cortes ({', '.join(rotulos[:-1])} e {rotulos[-1]})"
 
 
 def texto_falha(e: BaseException) -> str:
@@ -1455,6 +1547,75 @@ def _apagar_pronto(prontos: Path, arq: Path, manter=()) -> None:
             pass
 
 
+def _tmp_de(saida: Path) -> Path:
+    """1.6.3: nome temporário de um vídeo sendo gerado (….gerando.mp4, na mesma pasta: a troca é um rename)."""
+    return saida.with_name(f"{saida.stem}.gerando{saida.suffix}")
+
+
+def _apagar_tmp(saida: Path) -> None:
+    t = _tmp_de(saida)
+    for x in (t, t.with_suffix(".srt")):
+        try:
+            x.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def _instalar_pronto(gerado: Path, destino: Path, tentativas: int = 10, espera: float = 0.3) -> tuple:
+    """1.6.3: põe o vídeo recém-gerado (nome temporário) no lugar do pronto, com a legenda .srt dele. Só é chamado
+    quando a geração DEU CERTO, então o vídeo antigo só some se houver um novo. No Windows, o antigo aberto no
+    player dá PermissionError: tenta de novo algumas vezes; se não der, salva como …_v2.mp4 (e, no último caso,
+    deixa o temporário) e avisa. Devolve (caminho final, aviso ou None)."""
+    gerado, destino = Path(gerado), Path(destino)
+    if gerado == destino:
+        return destino, None
+    srt_novo = gerado.with_suffix(".srt")
+
+    def mover(alvo: Path) -> None:
+        os.replace(gerado, alvo)
+        try:
+            if srt_novo.is_file():
+                os.replace(srt_novo, alvo.with_suffix(".srt"))
+            else:
+                alvo.with_suffix(".srt").unlink(missing_ok=True)    # legenda da versão antiga não vale mais
+        except OSError:
+            pass
+    for k in range(max(1, tentativas)):
+        try:
+            mover(destino)
+            return destino, None
+        except PermissionError:
+            if k + 1 < tentativas:
+                time.sleep(espera)
+    for n in range(2, 50):
+        alt = destino.with_name(f"{destino.stem}_v{n}{destino.suffix}")
+        if alt.exists():
+            continue
+        try:
+            mover(alt)
+            return alt, (f"O vídeo antigo estava aberto em outro programa: o novo foi salvo como {alt.name}.")
+        except PermissionError:
+            continue
+    return gerado, (f"Não consegui trocar o vídeo antigo (aberto em outro programa): o novo ficou salvo como "
+                    f"{gerado.name}.")
+
+
+def _apagar_versao_anterior(prontos: Path, velho: Path, saida: Path) -> None:
+    """Versão anterior DESTE item com outro nome (título ou horário mudou): sai da pasta. 1.6.3: só depois que a
+    nova deu certo (se a nova falhar, a antiga continua pronta)."""
+    try:
+        dentro = velho.resolve().parent == prontos.resolve()
+    except OSError:
+        dentro = False
+    if dentro and velho.suffix.lower() == ".mp4" and velho.resolve() != saida.resolve():
+        for arq in (velho, velho.with_suffix(".jpg"), velho.with_suffix(".srt"),
+                    velho.with_name(f"{velho.stem}_miniatura.jpg")):
+            try:
+                arq.unlink(missing_ok=True)
+            except OSError:   # aberto no player: fica (o plano passa a apontar para o novo)
+                pass
+
+
 def renderizar(lote: str, ids: list | None = None) -> None:
     from . import critico, placa_video
     from . import renderizar as rend
@@ -1492,6 +1653,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
     itens = [c for c in todos if not ids or c["id"] in ids]
     if not itens:
         raise RuntimeError("Nenhum corte aprovado para renderizar.")
+    _gravar_pedido_render(lote, [c["id"] for c in itens], so_curta, seguro)
     usar_tela = cfg.get("usar_tela_final", True) and not edicao
     # 1.6.3 (A2): a prévia já travou = avisa antes de começar; a placa nem é tentada (vai direto ao processador)
     # e a primeira trava da montagem já para o vídeo (em minutos, não em horas)
@@ -1509,6 +1671,7 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         evento("render", "A prévia travou", txt, lote, "erro")
         status(lote, "renderizando", 0.0, txt)
     falhas = []          # (id, motivo) dos cortes que não saíram
+    mantidos: set = set()  # 1.6.3: falhou de novo, mas o vídeo de antes continua valendo (não conta como falha)
     feitos = []          # ids dos que saíram (a mensagem final diz quais ficaram prontos e quais faltaram)
     sem_curta = []       # 1.6.1: (id, motivo) quando só a versão curta ("+curta") não saiu
     for i, c in enumerate(itens):
@@ -1525,13 +1688,15 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         saida_curta = prontos / f"{nome_base}_reels.mp4"
         # 1.6.1: a versão curta de antes sai do item (e da pasta, se não for a que vai ser gerada agora): trocar
         # "os dois" por YouTube/curto não pode deixar um _reels.mp4 velho aparecendo em Prontos
+        # 1.6.3: só depois que a nova der certo (falhou = a curta antiga continua no item e na pasta)
         velho_curto = str(c.get("arquivo_curto") or "").strip()
+        curta_antiga = {k_: c[k_] for k_ in CHAVES_CURTA if k_ in c}
         for k_ in CHAVES_CURTA + ("erro_curta",):
             c.pop(k_, None)
         if destino == "curto":
             c.pop("inicios_trechos", None)        # capítulos são do vídeo longo (a curta não tem)
-        if velho_curto:
-            _apagar_pronto(prontos, Path(velho_curto), manter={saida, saida_curta if destino == "os_dois" else saida})
+        manter_curta = {saida, saida_curta if destino == "os_dois" else saida}
+        avisos_troca: list = []                   # 1.6.3: vídeo antigo aberto no player na hora da troca
         # só a curta: a longa pronta fica (com o nome …_youtube.mp4, renomeando a de antes se precisar)
         so_esta = so_curta and destino == "os_dois" and Path(str(c.get("arquivo") or "")).is_file() \
             and c.get("duracao_final")
@@ -1551,20 +1716,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         else:
             anterior = str(c.get("arquivo") or "").strip()
         # versão anterior DESTE corte (título ou horário mudou): exatamente o arquivo gravado no plano, nunca por
-        # glob (o nome sem horário não tem "_" antes do id e, no Windows, o glob ignora maiúsculas e pegaria outro corte)
-        if anterior:
-            velho = Path(anterior)
-            try:
-                dentro = velho.resolve().parent == prontos.resolve()
-            except OSError:
-                dentro = False
-            if dentro and velho.suffix.lower() == ".mp4" and velho.resolve() != saida.resolve():
-                for arq in (velho, velho.with_suffix(".jpg"), velho.with_suffix(".srt"),
-                            velho.with_name(f"{velho.stem}_miniatura.jpg")):
-                    try:
-                        arq.unlink(missing_ok=True)
-                    except OSError:   # aberto no player: fica (o plano passa a apontar para o novo)
-                        pass
+        # glob (o nome sem horário não tem "_" antes do id e, no Windows, o glob ignora maiúsculas e pegaria outro
+        # corte). 1.6.3: apagada só depois que a nova deu certo (_apagar_versao_anterior, mais abaixo)
 
         def prog(p, msg, i=i):
             status(lote, "renderizando", (i + p * 0.9) / len(itens),
@@ -1577,39 +1730,60 @@ def renderizar(lote: str, ids: list | None = None) -> None:
             from . import musica_yt  # música escolhida na revisão (lote/corte) e "Cortar no ritmo" (1.5)
             from . import narracao   # 1.4.1: narração por cima (render próprio, memória baixa)
 
+            finais: dict = {}
+
             def _um(curta: bool, saida_: Path, prog_) -> float:
-                """Um render: a versão longa (o item) ou a curta (sem os pedaços que saem). Pedaço por pedaço."""
+                """Um render: a versão longa (o item) ou a curta (sem os pedaços que saem). Pedaço por pedaço.
+                1.6.3: gera num nome temporário (….gerando.mp4) e só troca o pronto quando der certo."""
                 from . import versao_curta
+                tmp_ = _tmp_de(saida_)
+                _apagar_tmp(saida_)
                 if edicao and narracao.ativa(lote):
                     alvo_ = dict(c) if curta and destino == "os_dois" else c
-                    return narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
-                                               pasta(lote) / "trabalho" / c["id"], saida_, prog_, curta=curta)
-                alvo_ = versao_curta.para_vertical(versao_curta.item_curto(c, c.get("versao_curta") or {})) \
-                    if curta else c
-                if curta:                            # 16:9 vira 9:16 na versão curta (Prontos mostra no formato certo)
-                    c["formato_curto"] = alvo_.get("formato") or c.get("formato")
-                d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
-                                           pasta(lote) / "trabalho" / c["id"], saida_, prog_)
-                if curta and destino == "curto":     # o que o render anotou vale para o item (menos os capítulos)
-                    for k_ in ("relatorio_render", "efeitos_usados", "placas_borradas", "modos_usados", "arquivo_gerado"):
-                        if k_ in alvo_:
-                            c[k_] = alvo_[k_]
+                    d_ = narracao.renderizar(lote, alvo_, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
+                                             pasta(lote) / "trabalho" / c["id"], tmp_, prog_, curta=curta)
+                    gerado_ = tmp_
+                else:
+                    alvo_ = versao_curta.para_vertical(versao_curta.item_curto(c, c.get("versao_curta") or {})) \
+                        if curta else c
+                    if curta:                        # 16:9 vira 9:16 na versão curta (Prontos mostra no formato certo)
+                        c["formato_curto"] = alvo_.get("formato") or c.get("formato")
+                    alvo_.pop("arquivo_gerado", None)  # o da longa (copiado para a curta) não é o desta geração
+                    d_ = rend.renderizar_corte(alvo_, videos, trs, musica_yt.cfg_do_corte(cfg_i, alvo_, plano),
+                                               pasta(lote) / "trabalho" / c["id"], tmp_, prog_)
+                    gerado_ = Path(alvo_.pop("arquivo_gerado", None) or tmp_)
+                    if curta and destino == "curto":  # o que o render anotou vale para o item (menos os capítulos)
+                        for k_ in ("relatorio_render", "efeitos_usados", "placas_borradas", "modos_usados"):
+                            if k_ in alvo_:
+                                c[k_] = alvo_[k_]
+                final_, aviso_ = _instalar_pronto(gerado_, saida_)
+                if aviso_:
+                    avisos_troca.append(aviso_)
+                    log(lote, f"{c['id']}: {aviso_}")
+                finais[saida_] = final_
+                if not (curta and destino == "os_dois"):
+                    c["arquivo_gerado"] = str(final_)
                 return d_
             dur = c["duracao_final"] if so_esta else _um(destino == "curto", saida, prog)
             if destino == "os_dois":
                 try:
                     c["duracao_curta"] = _um(True, saida_curta, lambda p_, m_, i=i: status(
                         lote, "renderizando", (i + 0.9 + p_ * 0.05) / len(itens), f"Versão curta: {m_}"))
-                    c["arquivo_curto"] = str(saida_curta)
-                    if not _capa_edicao(c, videos, saida_curta.with_suffix(".jpg"), curta=True, cfg=cfg):
-                        _miniatura(saida_curta, saida_curta.with_suffix(".jpg"), 1.0)
+                    curta_final = finais.get(saida_curta, saida_curta)
+                    c["arquivo_curto"] = str(curta_final)
+                    if not _capa_edicao(c, videos, curta_final.with_suffix(".jpg"), curta=True, cfg=cfg):
+                        _miniatura(curta_final, curta_final.with_suffix(".jpg"), 1.0)
                 except Exception as e_c:   # noqa: BLE001
                     if so_esta:
                         raise              # só a curta foi pedida: o tratamento de baixo cuida
-                    # 1.6.3 (A2): a longa já saiu (talvez depois de horas): fica pronta; só a curta fica com erro
-                    _apagar_pronto(prontos, saida_curta)
+                    # 1.6.3 (A2): a longa já saiu (talvez depois de horas): fica pronta; só a curta fica com erro.
+                    # A curta de antes (se existe) continua no item e na pasta
+                    _apagar_tmp(saida_curta)
                     for k_ in CHAVES_CURTA:
                         c.pop(k_, None)
+                    if curta_antiga.get("arquivo_curto") and Path(curta_antiga["arquivo_curto"]).is_file():
+                        c.update(curta_antiga)
+                        velho_curto = ""
                     motivo_c = _motivo_falha(c, videos, e_c)
                     c["erro_curta"] = motivo_c
                     sem_curta.append((c["id"], motivo_c))
@@ -1617,8 +1791,11 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                               f"({type(e_c).__name__}: {str(e_c)[-300:]})")
         except Exception as e:   # noqa: BLE001  (um corte com problema não impede os outros)
             motivo = _motivo_falha(c, videos, e)
-            if destino == "os_dois":                     # a curta (se chegou a sair) também sai
-                _apagar_pronto(prontos, saida_curta)
+            # 1.6.3: o que falhou fica só no temporário; o pronto de antes (longa e curta) continua como estava
+            _apagar_tmp(saida)
+            if destino == "os_dois":
+                _apagar_tmp(saida_curta)
+            curta_ok = bool(curta_antiga.get("arquivo_curto")) and Path(curta_antiga["arquivo_curto"]).is_file()
             if so_esta:      # só a curta falhou: a longa continua pronta e o lote também (não conta como vídeo perdido)
                 sem_curta.append((c["id"], motivo))
                 log(lote, f"Versão curta de {c['id']} não foi gerada: {motivo} ({type(e).__name__}: {str(e)[-300:]})")
@@ -1628,27 +1805,47 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                     if alvo is not None:
                         alvo["arquivo"] = c["arquivo"]
                         for k in CHAVES_CURTA:
-                            alvo.pop(k, None)
+                            if curta_ok and k in curta_antiga:
+                                alvo[k] = curta_antiga[k]      # 1.6.3: a curta de antes continua pronta
+                            else:
+                                alvo.pop(k, None)
                         alvo["erro_curta"] = motivo      # o cartão da versão curta mostra e oferece tentar de novo
                         gravar(lote, "plano.json", atual)
                 feitos.append(c["id"])
                 continue
             falhas.append((c["id"], motivo))
-            for arq in (saida, saida.with_suffix(".jpg"), saida.with_suffix(".srt")):   # versão velha: sai da pasta
-                try:
-                    arq.unlink(missing_ok=True)
-                except OSError:
-                    pass
             log(lote, f"Corte {c['id']} não foi gerado: {motivo} ({type(e).__name__}: {str(e)[-300:]})")
-            with config.trava(pasta(lote) / "plano.json"):   # falho nunca aparece como pronto
+            with config.trava(pasta(lote) / "plano.json"):
                 atual = ler(lote, "plano.json")
                 alvo = _item(atual, c["id"])
                 if alvo is not None:
-                    for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final") + CHAVES_CURTA:
-                        alvo.pop(k, None)
+                    # 1.6.3: havia um vídeo pronto (de uma geração anterior, talvez no modo seguro)? Ele continua:
+                    # arquivo, duração, qualidade, descrição, relatorio_render e a curta ficam como estavam, e o
+                    # erro_render vem com erro_render_mantido=True ("o vídeo de antes continua; a nova tentativa
+                    # falhou"). Sem vídeo de antes: o item fica sem arquivo, como sempre (falho nunca parece pronto)
+                    antigo = str(alvo.get("arquivo") or "").strip()
+                    if antigo and Path(antigo).is_file():
+                        mantidos.add(c["id"])
+                        alvo["erro_render_mantido"] = True
+                        alvo["erro_render_em"] = time.time()
+                    else:
+                        for k in ("arquivo", "duracao_final", "qualidade_final", "descricao_final") + CHAVES_CURTA:
+                            alvo.pop(k, None)
+                        alvo.pop("erro_render_mantido", None)
+                        alvo.pop("erro_render_em", None)
                     alvo["erro_render"] = motivo
                     gravar(lote, "plano.json", atual)
             continue
+        # 1.6.3: a nova versão deu certo: agora sim sai a de antes com outro nome (e a curta que não vale mais)
+        if anterior:
+            _apagar_versao_anterior(prontos, Path(anterior), Path(c.get("arquivo_gerado") or saida))
+        if velho_curto:
+            _apagar_pronto(prontos, Path(velho_curto),
+                           manter=manter_curta | {Path(c.get("arquivo_curto") or saida)})
+        if avisos_troca and isinstance(c.get("relatorio_render"), dict):
+            rel_ = c["relatorio_render"]
+            rel_["avisos"] = list(rel_.get("avisos") or []) + [a for a in avisos_troca
+                                                                 if a not in (rel_.get("avisos") or [])]
         if so_esta:              # só a curta: a longa (e a qualidade, a descrição e os capítulos dela) ficam como estão
             with config.trava(pasta(lote) / "plano.json"):
                 atual = ler(lote, "plano.json")
@@ -1659,6 +1856,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                         if k in c:
                             alvo[k] = c[k]
                     alvo.pop("erro_render", None)
+                    alvo.pop("erro_render_mantido", None)
+                    alvo.pop("erro_render_em", None)
                     alvo.pop("erro_curta", None)
                     gravar(lote, "plano.json", atual)
             feitos.append(c["id"])
@@ -1703,6 +1902,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                 else:
                     alvo.pop("erro_curta", None)
                 alvo.pop("erro_render", None)
+                alvo.pop("erro_render_mantido", None)
+                alvo.pop("erro_render_em", None)
                 alvo.pop("previa_travou", None)       # 1.6.3: saiu; o aviso da prévia não vale mais
                 alvo.pop("previa_falha", None)
                 gravar(lote, "plano.json", atual)
@@ -1715,11 +1916,24 @@ def renderizar(lote: str, ids: list | None = None) -> None:
         copia_leve.limpar(list(videos.values()))
     except Exception:  # noqa: BLE001
         pass
+    # 1.6.3: a nova tentativa que falhou num item com vídeo de antes não deixa o lote em erro: ele continua pronto
+    aviso_mantido = ""
+    if mantidos:
+        aviso_mantido = (" A nova tentativa não deu certo em " + ("1 vídeo" if len(mantidos) == 1 else
+                         f"{len(mantidos)} vídeos") + "; o de antes continua valendo.")
+        falhas = [f for f in falhas if f[0] not in mantidos]
     ok = len(itens) - len(falhas)
     aviso_curta = " ".join(f"A versão curta não saiu: {_frase(m)}" for _cid, m in sem_curta)
     if not falhas:
-        status(lote, "pronto", 1.0, (aviso_curta + " O vídeo longo continua pronto.")[:900] if aviso_curta
-               else f"{ok} vídeo(s) pronto(s) em {prontos}")
+        if mantidos and ok == len(mantidos):
+            msg = (("O vídeo anterior continua valendo: a nova tentativa não deu certo." if len(mantidos) == 1 else
+                    f"Os {len(mantidos)} vídeos anteriores continuam valendo: a nova tentativa não deu certo.")
+                   + (f" {aviso_curta}" if aviso_curta else ""))
+        elif aviso_curta:
+            msg = aviso_curta + " O vídeo longo continua pronto." + aviso_mantido
+        else:
+            msg = f"{ok} vídeo(s) pronto(s) em {prontos}" + (f".{aviso_mantido}" if aviso_mantido else "")
+        status(lote, "pronto", 1.0, msg[:900])
         return
     # 1.6.3: sem id interno (C1, E1) na tela: o corte pelo horário ("o corte das 18:00") ou "o vídeo"
     por_id = {c["id"]: c for c in itens}
@@ -1730,7 +1944,8 @@ def renderizar(lote: str, ids: list | None = None) -> None:
                             else f"Nenhum vídeo foi gerado. {detalhe}")[:900])
     # 1.6.3 (A2): os que saíram ficam em Prontos; a mensagem diz quantos ficaram prontos e quais faltaram
     prontos_txt = f"{ok} de {len(itens)} vídeos prontos"
-    status(lote, "pronto", 1.0, (f"{prontos_txt}. {detalhe}" + (f" {aviso_curta}" if aviso_curta else ""))[:900])
+    status(lote, "pronto", 1.0, (f"{prontos_txt}. {detalhe}" + (f" {aviso_curta}" if aviso_curta else "")
+                                 + aviso_mantido)[:900])
 
 
 def _frase(motivo: str, minuscula: bool = False) -> str:

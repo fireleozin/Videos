@@ -1282,9 +1282,8 @@ async def abrir_pasta(request: Request):
         arq = (base / str(d.get("caminho", ""))).resolve()
         if base not in arq.parents or not arq.is_file():
             erro(404, "Arquivo não encontrado.")
-        if os.name == "nt":
-            import subprocess
-            subprocess.Popen(["explorer", "/select,", str(arq)])
+        from . import explorador
+        explorador.mostrar(arq)            # só no Windows; vírgula no nome do vídeo: ver explorador.py
         return {"ok": True, "caminho": str(arq)}
     if alvo == "prontos":
         pasta = _lote_existe(d.get("lote", "")) / "prontos"

@@ -471,8 +471,13 @@ export interface Corte {
   alerta_longo?: boolean
   /** Emojis de reação: momento no vídeo original e nome do emoji (ex.: "risada"). */
   emojis?: { video: string; tempo: number; emoji: string }[]
-  /** O vídeo deste corte não saiu na última geração: motivo em português simples (o corte fica sem arquivo). */
+  /** O vídeo deste corte não saiu na última geração: motivo em português simples. Sem `erro_render_mantido`, o
+   *  corte fica sem arquivo; com ele, o vídeo de antes continua valendo. */
   erro_render?: string
+  /** 1.6.3: a nova tentativa falhou, mas o vídeo de antes continua (arquivo, duração e relatório inalterados). */
+  erro_render_mantido?: boolean
+  /** 1.6.3: quando a nova tentativa falhou (timestamp em segundos). */
+  erro_render_em?: number
   /** 1.6.3: a prévia deste corte travou (o FFmpeg parou ou ficou lento demais) neste PC: a montagem pode travar também. */
   previa_travou?: boolean
   /** 1.6.3: a prévia completa não saiu (o app mostrou uma prévia simples): o motivo técnico. */
@@ -608,7 +613,8 @@ export interface PlanoCortes {
 
 export interface Edicao {
   id: string
-  /** 1.6.1: só a versão curta não saiu ("Gerar versão curta"); a longa está pronta */
+  /** 1.6.1: só a versão curta não saiu ("Gerar versão curta"); a longa está pronta. 1.6.3: se já havia uma versão
+   *  curta (`arquivo_curto`, que aparece em Prontos com versao "curta"), ela continua valendo. */
   erro_curta?: string
   /** 1.5: música deste vídeo (ausente = a do lote) */
   musica?: EscolhaMusicaCorte
@@ -628,6 +634,10 @@ export interface Edicao {
   momento_thumbnail: { video: string; inicio: number; fim: number } | null
   /** O vídeo não saiu na última geração: motivo em português simples. */
   erro_render?: string
+  /** 1.6.3: a nova tentativa falhou, mas o vídeo de antes continua (arquivo, duração, relatório e curta inalterados). */
+  erro_render_mantido?: boolean
+  /** 1.6.3: quando a nova tentativa falhou (timestamp em segundos). */
+  erro_render_em?: number
   /** 1.6.3: a prévia travou neste PC (a montagem pode travar também). */
   previa_travou?: boolean
   /** 1.6.3: a prévia completa não saiu (o app mostrou uma prévia simples): o motivo técnico. */

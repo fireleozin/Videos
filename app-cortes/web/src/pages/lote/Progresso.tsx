@@ -4,7 +4,7 @@ import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao, Selo } from '../.
 import { useState } from 'react'
 import { useApp } from '../../lib/contexto'
 import { cx, faltam, linhaMensagem, semIdsInternos } from '../../lib/formato'
-import { DICA_MODO_SEGURO, LINHA_MODO_SEGURO } from './modoSeguro'
+import { DICA_MODO_SEGURO, FORA_NO_SEGURO, LINHA_MODO_SEGURO } from './modoSeguro'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Preparando os vídeos', texto: 'Conferindo e organizando os arquivos' },
@@ -92,7 +92,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
         <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-primario-fundo text-primario-claro"><Clapperboard className="h-7 w-7" /></div>
         <h2 className="flex items-center justify-center gap-2 text-[18px] font-semibold">
           {lote.modo === 'edicao' ? 'Gerando o vídeo' : 'Gerando os vídeos'}
-          {seguro && <Selo cor="amarelo" icone={ShieldCheck} titulo={DICA_MODO_SEGURO}>Modo seguro</Selo>}
+          {seguro && <Selo cor="violeta" icone={ShieldCheck} titulo={DICA_MODO_SEGURO}>Modo seguro</Selo>}
         </h2>
         <p className="mt-1 text-[14px] text-texto2">{agora || 'Preparando…'}</p>
         <div className="mx-auto mt-6 max-w-md"><BarraPct valor={lote.progresso} grossa /></div>
@@ -104,7 +104,7 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
         )}
         <p className="mt-5 text-[13px] text-texto3">
           Pode usar o PC. Quando terminar, o Windows avisa.{placa ? ' A placa de vídeo faz a maior parte.' : ''}
-          {seguro ? ' No modo seguro o vídeo sai sem memes e efeitos; música e legenda continuam.' : ''}
+          {seguro ? ` No modo seguro o vídeo sai ${FORA_NO_SEGURO}.` : ''}
           {lote.modo === 'edicao' ? '' : ' Os vídeos aparecem abaixo conforme ficam prontos.'}
         </p>
         <DetalhesTecnicos texto={lote.mensagem} />

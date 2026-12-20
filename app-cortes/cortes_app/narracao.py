@@ -1266,15 +1266,38 @@ def texto_legenda(palavra: str, censura: dict) -> str:
     return legendas.censurar(str(palavra).strip(), _mapa_censura(censura)).upper()
 
 
-def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: Path, fim: float) -> int:
+def _numeros_narracao(palavras_saida: list) -> list:
+    """Opção do canal "Hora e números em algarismo" (1.6.3) na legenda da narração: "às onze e meia" vira "às 11:30"
+    (uma palavra com o tempo das três), "três corridas" vira "3 corridas" e "trezentos reais" vira "300 reais", com o
+    valor em reais marcado para sair verde, como nas outras legendas. [(ini, fim, palavra)] → [(ini, fim, palavra,
+    verde)]."""
+    from . import legendas
+    juntas = legendas._numeros_por_extenso([(a, b, w, 0) for a, b, w in palavras_saida], hora_algarismo=True)
+    nuc = [legendas._sem_acento(re.sub(r"[^\wÀ-ú$]", "", str(w)).lower()) for _a, _b, w, _s in juntas]
+    out = []
+    for k, (a, b, w, _s) in enumerate(juntas):
+        tem_num = bool(re.search(r"\d", str(w)))
+        moeda_depois = k + 1 < len(juntas) and nuc[k + 1] in legendas._MOEDA_LEG
+        num_antes = k > 0 and bool(re.search(r"\d", str(juntas[k - 1][2])))
+        verde = bool(re.match(r"R\$", str(w))) or (tem_num and moeda_depois) or (nuc[k] in legendas._MOEDA_LEG and num_antes)
+        out.append((a, b, w, verde))
+    return out
+
+
+def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: Path, fim: float,
+                 hora_algarismo: bool = False) -> int:
     """Legenda da narração (só letra branca, grande e em caixa alta). Cada palavra só aparece quando é dita: as
-    próximas já ocupam o lugar, invisíveis, para a linha não andar. palavras_saida: [(ini, fim, palavra)]."""
+    próximas já ocupam o lugar, invisíveis, para a linha não andar. palavras_saida: [(ini, fim, palavra)].
+    hora_algarismo: opção do canal (1.6.3): hora e números em algarismo e o valor em reais verde."""
     from . import legendas
     pal = []
-    for a, b, w in sorted(palavras_saida):
+    saida = _numeros_narracao(sorted(palavras_saida)) if hora_algarismo else \
+        [(a, b, w, False) for a, b, w in sorted(palavras_saida)]
+    for a, b, w, verde in saida:
         t = texto_legenda(w, censura)
         if t and a < fim - 0.1:
-            pal.append((a, min(b, fim - 0.1), legendas._esc(t)))
+            pal.append((a, min(b, fim - 0.1), legendas._esc(t), verde))
+    cor_verde = legendas._cor_tag(legendas.COR_VERDE)
     linhas = ["[Script Info]", "ScriptType: v4.00+", f"PlayResX: {W}", f"PlayResY: {H}", "WrapStyle: 0",
               "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
               "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, "
@@ -1282,8 +1305,9 @@ def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: P
               "MarginL, MarginR, MarginV, Encoding", estilo_branca(W, H), "", "[Events]",
               "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text"]
 
-    def limpa(t):
-        return re.sub(r"[,.;:]+$", "", t)
+    def limpa(x):
+        t = re.sub(r"[,.;:]+$", "", x[2])
+        return f"{{\\1c&H{cor_verde}&}}{t}{{\\1c&HFFFFFF&}}" if x[3] else t
     blocos = _blocos_legenda(pal)
     for i, bl in enumerate(blocos):
         fim_b = bl[-1][1] + 0.30
@@ -1295,8 +1319,8 @@ def ass_narracao(palavras_saida: list, W: int, H: int, censura: dict, caminho: P
             ate = bl[k + 1][0] if k + 1 < len(bl) else fim_b
             if ate - ini < 0.04:
                 continue
-            vistas = " ".join(limpa(x[2]) for x in bl[:k + 1])
-            futuras = " ".join(limpa(x[2]) for x in bl[k + 1:])
+            vistas = " ".join(limpa(x) for x in bl[:k + 1])
+            futuras = " ".join(limpa(x) for x in bl[k + 1:])
             txt = vistas + (" {\\alpha&HFF&}" + futuras if futuras else "")
             linhas.append(f"Dialogue: 0,{_ts(ini)},{_ts(ate)},Narr,,0,0,0,,{txt}")
     caminho.write_text("\n".join(linhas) + "\n", encoding="utf-8")
@@ -1480,13 +1504,15 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             pf = [(a, b, w, 0) for a, b, w in palavras_fala_na_saida(pal_video, p["segmentos"]) if a < total]
             if pf:
                 legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", _mapa_censura(censura),
-                                   str(trabalho / "fala.ass"), largura=W, altura=H)
+                                   str(trabalho / "fala.ass"), largura=W, altura=H,
+                                   hora_algarismo=bool(cfg.get("hora_algarismo")))
                 legs.append("fala.ass")
         except Exception as e:  # noqa: BLE001  (a legenda da fala é extra: o vídeo sai sem ela)
             avisos_render.append(f"Legenda da fala da câmera não entrou ({str(e)[:120]}).")
     if est.get("legenda_narracao", True):
         pal_saida = palavras_narracao_na_saida(narr.get("palavras") or [], pecas)
-        if ass_narracao(pal_saida, W, H, censura, trabalho / "narr.ass", total):
+        if ass_narracao(pal_saida, W, H, censura, trabalho / "narr.ass", total,
+                        hora_algarismo=bool(cfg.get("hora_algarismo"))):      # opção do canal (1.6.3)
             legs.append("narr.ass")
 
     # 3) cada pedaço vira um arquivo, um de cada vez (memória baixa), já com o encoder final
@@ -1497,8 +1523,12 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
 
     def _exe(args_, dur_, cwd_=None):
         _executar(args_, dur_, cwd_, seguro=seguro)
-    enc = "libx264" if previa or seguro else midia.escolher_encoder(cfg.get("encoder", "auto"))
-    queda = None
+    # 1.6.3: a prévia DESTE vídeo travou (cfg["_previa_travou"], posto por pipeline.renderizar só para este item):
+    # vai direto ao processador, como o placa_item dos cortes/edição (renderizar._TRAVAS); os outros vídeos seguem
+    # na placa
+    previa_travou = bool(cfg.get("_previa_travou")) and not previa and not seguro
+    enc = "libx264" if previa or seguro or previa_travou else midia.escolher_encoder(cfg.get("encoder", "auto"))
+    queda = "a prévia travou; gravado direto pelo processador" if previa_travou else None
 
     def venc():
         return (["-c:v", "libx264", "-preset", "veryfast", "-crf", "27"] if previa else midia.args_encoder(enc))

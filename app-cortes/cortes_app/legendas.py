@@ -738,13 +738,14 @@ def _nao_dinheiro_depois(palavras: list, i1: int, unidades: set) -> bool:
     return prox in unidades or bool(_HORA_DEPOIS.match(seguinte))
 
 
-def _numeros_por_extenso(palavras: list) -> list:
+def _numeros_por_extenso(palavras: list, hora_algarismo: bool = False) -> list:
     """"mil e oito e sessenta e nove reais" vira uma palavra só, "1.008,69", com o início da 1ª palavra e o fim da
     última (numeros.converter_palavras decide o que é número e o que é dinheiro). Só junta palavras do mesmo trecho.
-    Entrada e saída: [(ini, fim, palavra, trecho)]."""
+    Entrada e saída: [(ini, fim, palavra, trecho)]. hora_algarismo: opção do canal (1.6.3) "Hora e números em
+    algarismo": "onze e meia" vira "11:30" com o tempo das três palavras, "três corridas" vira "3 corridas"."""
     try:
         from . import numeros
-        trocas = numeros.converter_palavras(palavras)
+        trocas = numeros.converter_palavras(palavras, hora_algarismo=hora_algarismo)
     except Exception:          # o módulo de números é um extra: sem ele, a legenda fica por extenso
         return palavras
     # numeros.py é a fonte única ("é dinheiro?" e a lista de unidades); getattr: versão antiga sem o helper
@@ -864,11 +865,12 @@ def _marcar_enfase(pal: list) -> None:
         wd["enfase"] = nivel
 
 
-def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False) -> list:
+def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False,
+                      hora_algarismo: bool = False) -> list:
     pal = []
     juntas = _juntar_hifens(palavras)
     n_antes = len(juntas)
-    juntas = _numeros_por_extenso(juntas)
+    juntas = _numeros_por_extenso(juntas, hora_algarismo=hora_algarismo)
     unidas = set()                    # índices (em pal) dos números que juntaram várias palavras faladas
     for a, b, p, seg in juntas:
         p = texto_tela(p)             # "\n", tag ASS ou emoji vindo do Whisper
@@ -902,7 +904,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
               fim_legendas: float | None = None, popups: list | None = None, comentarios: list | None = None,
               outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None,
               selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
-              evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "") -> list:
+              evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "",
+              hora_algarismo: bool = False) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -913,6 +916,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     evitar: [t] inícios de outros elementos (meme): selo e comentário não entram no mesmo segundo.
     emojis_legenda: lista que recebe os emojis da palavra-chave (modificador "emoji" da legenda, desenhados pelo
     renderizar com o overlay do FFmpeg): [{t, fim, nome, x, y, lado}] em px deste vídeo (largura x altura).
+    hora_algarismo: opção do canal "Hora e números em algarismo" (1.6.3): "às 11:30", "3 corridas".
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -922,7 +926,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     fim_legendas = total if fim_legendas is None else fim_legendas
     if total > 1.0:          # a legenda sai ~0,15 s antes do último quadro (não "congela" no fim do vídeo)
         fim_legendas = min(fim_legendas, total - 0.15)
-    pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura)
+    pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura,
+                                        hora_algarismo=hora_algarismo)
            if w["t"] < fim_legendas]
     _marcar_enfase(pal)
     for wd in pal:                       # fala de outra voz (passageira): legenda rosa
@@ -2900,9 +2905,9 @@ def _legenda_cede(ev: list, t0: float, t1: float, y0: float, y1: float, margem: 
     return out
 
 
-def gerar_srt(palavras: list, censura: dict, caminho: str) -> None:
+def gerar_srt(palavras: list, censura: dict, caminho: str, hora_algarismo: bool = False) -> None:
     """Legenda .srt (frases) para enviar ao YouTube: ajuda na busca e na acessibilidade."""
-    pal = _palavras_prontas(palavras, censura)
+    pal = _palavras_prontas(palavras, censura, hora_algarismo=hora_algarismo)
     frases = _frases(pal)
     linhas = []
     for i, bl in enumerate(frases, 1):

@@ -41,7 +41,7 @@ export function AjudaRodape() {
           <button type="button" role="menuitem" className={item} onClick={() => { setMenu(false); setAberto(true) }}>
             <Bug className="mt-0.5 h-4 w-4 shrink-0 text-texto2" />
             <span className="text-[13px] leading-5"><span className="block font-medium text-texto">Relatar problema</span>
-              <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu: o app junta o diagnóstico e guarda um arquivo.</span></span>
+              <span className="text-[12px] leading-4 text-texto3">Conte o que aconteceu e cole um print; o app junta tudo num .zip.</span></span>
           </button>
           <p className="flex items-start gap-1.5 px-2.5 pb-1.5 pt-1 text-[12px] leading-4 text-texto3"><ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />Sem chaves, senhas, e-mails nem nomes. Pode conter nomes de vídeos: mande só para quem cuida do app.</p>
         </div>
@@ -82,7 +82,7 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
   const [salvando, setSalvando] = useState(false)
   const [salvo, setSalvo] = useState<RelatoSalvo | null>(null)
   const [anexos, setAnexos] = useState<Anexo[]>([])
-  const [avisoAnexo, setAvisoAnexo] = useState<string | null>(null)
+  const [avisoAnexo, setAvisoAnexo] = useState<string[]>([])
   const [arrastando, setArrastando] = useState(false)
   const contaArraste = useRef(0)
   const seq = useRef(0)
@@ -91,6 +91,10 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
   anexosRef.current = anexos
   const cardSalvo = useRef<HTMLDivElement>(null)
   useEffect(() => { if (salvo) cardSalvo.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [salvo])
+  // o que foi salvo (texto + anexos): se mudar depois, o botão vira "Salvar de novo"
+  const assinatura = `${texto}\u0000${anexos.map((a) => a.id).join(',')}`
+  const [assinaturaSalva, setAssinaturaSalva] = useState<string | null>(null)
+  const mudouDepois = !!salvo && assinaturaSalva !== assinatura
 
   // as miniaturas usam endereços temporários do navegador: libera ao sair da tela
   useEffect(() => () => anexosRef.current.forEach((a) => a.url && URL.revokeObjectURL(a.url)), [])
@@ -131,9 +135,9 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
       total += f.size
       novos.push({ id: ++seq.current, arquivo: f, nome: final, imagem, url: imagem ? URL.createObjectURL(f) : null })
     }
-    if (novos.length) { setAnexos([...atuais, ...novos]); setSalvo(null) }
-    setAvisoAnexo(avisos.length ? avisos.join(' ') : null)
-    if (novos.length && colado) toast.ok(novos.length === 1 ? `Print colado (${novos[0].nome}).` : `${novos.length} imagens coladas.`)
+    if (novos.length) setAnexos([...atuais, ...novos])
+    // uma linha por arquivo recusado; o print colado aparece na miniatura (sem aviso a mais)
+    setAvisoAnexo(avisos)
   }
   const adicionarRef = useRef(adicionar)
   adicionarRef.current = adicionar
@@ -142,12 +146,12 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
     const a = anexos.find((x) => x.id === id)
     if (a?.url) URL.revokeObjectURL(a.url)
     setAnexos(anexos.filter((x) => x.id !== id))
-    setAvisoAnexo(null)
+    setAvisoAnexo([])
   }
   function limparAnexos() {
     anexosRef.current.forEach((a) => a.url && URL.revokeObjectURL(a.url))
     setAnexos([])
-    setAvisoAnexo(null)
+    setAvisoAnexo([])
   }
 
   // Ctrl+V em qualquer lugar da janela (inclusive no campo de texto): imagem vira anexo; texto segue para o campo
@@ -179,7 +183,11 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
     try {
       const r = await apiDia.relatar(texto, anexos.map((a) => ({ arquivo: a.arquivo, nome: a.nome })))
       setSalvo(r)
+      setAssinaturaSalva(assinatura)
+      setAvisoAnexo([])
       const ok = await copiar(r.texto)
+      // copiar pode usar um campo escondido (tira o foco): o foco vai para o botão novo, "Abrir a pasta do relato"
+      setTimeout(() => document.getElementById('relato-abrir')?.focus({ preventScroll: true }), 0)
       const n = r.anexos.length
       toast.ok(ok ? `Relato salvo${n ? ` com ${plural(n, 'anexo', 'anexos')}` : ''} e texto copiado. Envie o .zip da pasta do relato.`
         : 'Relato salvo na pasta do app.')
@@ -188,7 +196,7 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
   const sair = () => {
     const limpar = !!salvo
     fechar()
-    setTimeout(() => { setSalvo(null); setDiag(null); if (limpar) { limparAnexos(); setTexto('') } setAvisoAnexo(null) }, 200)
+    setTimeout(() => { setSalvo(null); setDiag(null); if (limpar) { limparAnexos(); setTexto('') } setAvisoAnexo([]); setAssinaturaSalva(null) }, 200)
   }
 
   const temArquivos = (e: DragEvent) => Array.from(e.dataTransfer?.types ?? []).includes('Files')
@@ -204,9 +212,21 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
   }
   const total = anexos.reduce((t, a) => t + a.arquivo.size, 0)
   const cheio = anexos.length >= MAX_ANEXOS
+  const abrirPasta = async () => { if (!salvo) return; try { await apiDia.abrirRelato(salvo.id) } catch (e) { toast.erro(e) } }
+  const rodape = salvo && !mudouDepois ? (
+    <>
+      <Botao variante="fantasma" onClick={sair}>Fechar</Botao>
+      <Botao key="abrir" id="relato-abrir" variante="primario" icone={FolderOpen} onClick={abrirPasta}>Abrir a pasta do relato</Botao>
+    </>
+  ) : (
+    <>
+      <Botao variante="fantasma" onClick={sair}>{salvo ? 'Fechar' : 'Cancelar'}</Botao>
+      <Botao key="salvar" variante="primario" icone={ClipboardCopy} carregando={salvando} onClick={salvarECopiar}>{salvo ? 'Salvar de novo' : 'Salvar e copiar o relato'}</Botao>
+    </>
+  )
 
   return (
-    <Modal aberto={aberto} fechar={sair} titulo="Relatar problema" largura="max-w-lg">
+    <Modal aberto={aberto} fechar={sair} titulo="Relatar problema" largura="max-w-lg" rodape={rodape}>
       <div {...arraste}>
         <label className="rotulo" htmlFor="relato">O que aconteceu?</label>
         <textarea id="relato" className="campo min-h-[110px] py-2 leading-5" maxLength={4000} value={texto} onChange={(e) => setTexto(e.target.value)}
@@ -216,12 +236,14 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
         <div className="mt-4">
           <div className="mb-1.5 flex items-baseline justify-between gap-3">
             <span className="text-[13px] font-medium text-texto2">Prints e arquivos <span className="font-normal text-texto3">(opcional)</span></span>
-            {anexos.length > 0 && <span className="text-[12px] tabular-nums text-texto3">{anexos.length} de {MAX_ANEXOS} · {bytes(total)}</span>}
+            <span role="status" className="text-[12px] tabular-nums text-texto3">{anexos.length > 0 && `${anexos.length} de ${MAX_ANEXOS} · ${bytes(total)}`}</span>
           </div>
           <div data-zona-anexos className={cx('rounded-xl border border-dashed px-3.5 py-3 transition-colors',
-            arrastando ? 'border-primario bg-primario-fundo' : 'border-linha2 bg-painel2')}>
+            arrastando ? (cheio ? 'border-atencao/60 bg-atencao/[0.06]' : 'border-primario bg-primario-fundo') : 'border-linha2 bg-painel2')}>
             {arrastando ? (
-              <p className="flex items-center justify-center gap-2 py-3 text-[13px] font-medium text-primario-claro"><ImagePlus className="h-4 w-4" />Solte aqui para anexar</p>
+              cheio
+                ? <p className="flex items-center justify-center gap-2 py-3 text-[13px] font-medium text-atencao"><TriangleAlert className="h-4 w-4" />Limite de {MAX_ANEXOS} anexos: tire um para colocar outro</p>
+                : <p className="flex items-center justify-center gap-2 py-3 text-[13px] font-medium text-primario-claro"><ImagePlus className="h-4 w-4" />Solte aqui para anexar</p>
             ) : (
               <>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -237,10 +259,14 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
               onChange={(e) => { adicionar(Array.from(e.target.files ?? [])); e.target.value = '' }} />
           </div>
 
-          {avisoAnexo && (
-            <p role="alert" className="mt-2 flex items-start gap-1.5 text-[12px] leading-4 text-erro">
-              <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />{avisoAnexo}
-            </p>
+          {avisoAnexo.length > 0 && (
+            <ul role="alert" className="mt-2 space-y-1">
+              {avisoAnexo.map((a, i) => (
+                <li key={i} className="flex items-start gap-1.5 text-[12px] leading-4 text-erro">
+                  <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />{a}
+                </li>
+              ))}
+            </ul>
           )}
 
           {anexos.length > 0 && (
@@ -284,16 +310,9 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
             <p><span className="font-medium text-texto">Salvo {salvo.anexos.length ? `com ${plural(salvo.anexos.length, 'anexo', 'anexos')}` : 'sem anexos'}</span> e o texto foi copiado.</p>
             <p className="mt-0.5">Na pasta do relato está o <span className="whitespace-nowrap font-mono text-[12px] text-texto" title={salvo.pasta}>{salvo.zip}</span> com
               tudo junto, pronto para mandar por WhatsApp ou e-mail.</p>
-            <button type="button" className="mt-1.5 inline-flex items-center gap-1 font-medium text-primario-claro hover:underline"
-              onClick={async () => { try { await apiDia.abrirRelato(salvo.id) } catch (e) { toast.erro(e) } }}>
-              <FolderOpen className="h-3.5 w-3.5" />Abrir a pasta
-            </button>
+            {mudouDepois && <p className="mt-1.5 text-texto">Você mudou o relato depois de salvar: clique em <span className="font-medium">Salvar de novo</span> para o .zip levar a mudança.</p>}
           </div>
         )}
-      </div>
-      <div className="mt-5 flex justify-end gap-2">
-        <Botao variante="fantasma" onClick={sair}>{salvo ? 'Fechar' : 'Cancelar'}</Botao>
-        <Botao variante="primario" icone={ClipboardCopy} carregando={salvando} onClick={salvarECopiar}>Salvar e copiar o relato</Botao>
       </div>
     </Modal>
   )

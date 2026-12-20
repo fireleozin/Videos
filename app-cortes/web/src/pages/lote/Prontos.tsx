@@ -12,7 +12,7 @@ import { ChecksRedes, redesDe, resumoPostagem, useMarcarRede } from '../../compo
 import { useApp } from '../../lib/contexto'
 import { agoraHHMM, cx, diaDePostar, diaISO, mmss, semIdsInternos, situacaoHorario, textoHorario } from '../../lib/formato'
 import { linkPublicar } from '../../lib/publicar'
-import { AvisoCurtaFalhou } from './VersaoCurta'
+import { AvisoCurtaFalhou, BotaoTentarCurta } from './VersaoCurta'
 import { SeloAprovadoPeloApp } from '../../components/FilaNoite'
 import { DICA_MODO_SEGURO, FORA_NO_SEGURO, LINHA_MODO_SEGURO, falhaDeTrava, seguroAjuda } from './modoSeguro'
 
@@ -39,11 +39,15 @@ export function ordemDePostagem(lote: Lote, redesPadrao: (p: Pronto) => string[]
   return { lista, proximo, pendentes }
 }
 
-function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo }: {
+function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo, aoTentar, aoSeguro }: {
   lote: Lote; p: Pronto; proximo: boolean; aoMudar: (p: Pronto) => void
   /** 1.6.3: gera de novo só este item, do jeito normal (com memes e efeitos) */
   aoRefazer?: (id: string) => void
+  /** id do item sendo pedido agora ("seguro:<id>" no modo seguro) */
   refazendo?: string | null
+  /** 1.6.3: a nova tentativa falhou e o vídeo de antes ficou: "Tentar de novo" e "Gerar no modo seguro" só deste item */
+  aoTentar?: (id: string) => void
+  aoSeguro?: (id: string) => void
 }) {
   const { config } = useApp()
   const toast = useToast()
@@ -77,6 +81,10 @@ function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo }: {
   const linhaRender = item?.relatorio_render?.linha
   // 1.6.3: feito no modo seguro: diz o que ficou de fora e oferece refazer com tudo (a versão curta é do mesmo item)
   const feitoSeguro = !!item?.relatorio_render?.seguro && p.versao !== 'curta'
+  // 1.6.3: a nova tentativa não deu certo e este é o vídeo de antes (continua valendo). A curta tem o seu próprio erro.
+  const motivoMantido = p.versao === 'curta'
+    ? (item && 'erro_curta' in item ? item.erro_curta : undefined)
+    : item?.erro_render_mantido ? item.erro_render : undefined
 
   return (
     <Cartao id={p.versao === 'curta' ? `pronto-${p.item_id}-curta` : `pronto-${p.item_id}`} className={cx('flex scroll-mt-20 items-start gap-5 p-4', proximo && 'border-primario-borda/70 shadow-[0_0_0_1px_rgb(var(--primario-borda)/.35)]')}>
@@ -143,6 +151,12 @@ function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo }: {
           </div>
         )}
 
+        {motivoMantido && (
+          <AvisoMantido lote={lote} id={p.item_id} motivo={motivoMantido} curta={p.versao === 'curta'}
+            // no modo seguro a faixa de cima já oferece "Gerar de novo com tudo": aqui não repete botões
+            semAcoes={feitoSeguro && !!aoRefazer} aoTentar={aoTentar} aoSeguro={aoSeguro} tentando={refazendo} />
+        )}
+
         {avisos.length > 0 && (
           <ul className="mt-2 max-w-[720px] space-y-1.5">
             {avisos.map((a) => (
@@ -185,11 +199,14 @@ function LinhaPronto({ lote, p, proximo, aoMudar, aoRefazer, refazendo }: {
   )
 }
 
-export function Prontos({ lote, aoMudar, aoRefazer, refazendo }: {
+export function Prontos({ lote, aoMudar, aoRefazer, refazendo, aoTentar, aoSeguro }: {
   lote: Lote; aoMudar: (lista: Pronto[]) => void
   /** 1.6.3: "Gerar de novo com tudo" nos vídeos feitos no modo seguro (gera só aquele item, do jeito normal) */
   aoRefazer?: (id: string) => void
   refazendo?: string | null
+  /** 1.6.3: vídeo de antes mantido (a nova tentativa falhou): tentar de novo / modo seguro só deste item */
+  aoTentar?: (id: string) => void
+  aoSeguro?: (id: string) => void
 }) {
   const { config } = useApp()
   const { lista, proximo } = ordemDePostagem(lote, (p) => redesDe(p.postado_em, lote.modo, config))
@@ -203,7 +220,8 @@ export function Prontos({ lote, aoMudar, aoRefazer, refazendo }: {
     rolou.current = true
     setTimeout(() => document.getElementById(`pronto-${proximo.item_id}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300)
   }, [proximo?.item_id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const erroCurta = lote.plano?.modo === 'edicao' ? lote.plano.edicao.erro_curta : undefined
+  // 1.6.3: com uma versão curta de antes em Prontos, o aviso vai no cartão dela ("continua valendo"), não aqui em cima
+  const erroCurta = lote.plano?.modo === 'edicao' && !curtaMantida(lote) ? lote.plano.edicao.erro_curta : undefined
   return (
     <div className="space-y-3">
       {erroCurta && <AvisoCurtaFalhou loteId={lote.id} motivo={erroCurta} />}
@@ -216,7 +234,7 @@ export function Prontos({ lote, aoMudar, aoRefazer, refazendo }: {
       )}
       {visiveis.map((p) => (
         <LinhaPronto key={`${p.item_id}${p.versao ?? ''}`} lote={lote} p={p} proximo={!!proximo && p.item_id === proximo.item_id && lote.modo === 'cortes'}
-          aoRefazer={aoRefazer} refazendo={refazendo}
+          aoRefazer={aoRefazer} refazendo={refazendo} aoTentar={aoTentar} aoSeguro={aoSeguro}
           aoMudar={(novo) => aoMudar(lote.prontos.map((x) => (x.item_id === novo.item_id && x.versao === novo.versao ? novo : x)))} />
       ))}
     </div>
@@ -252,16 +270,83 @@ export function ProntosChegando({ lote }: { lote: Lote }) {
 // ------------------------------------------------------------------ cortes que falharam ao gerar
 export interface FalhaRender { id: string; titulo: string; horario: string; motivo: string }
 
-/** Itens marcados que a última geração não conseguiu fazer (o motor grava `erro_render` e o corte fica sem arquivo). */
+/** Itens marcados que a última geração não conseguiu fazer (o motor grava `erro_render` e o corte fica sem arquivo).
+ *  1.6.3: não entra o que ficou com o vídeo de antes (`erro_render_mantido`): ele continua em Prontos, com um aviso. */
 export function falhasDeRender(lote: Lote): FalhaRender[] {
   const p = lote.plano
   if (!p) return []
   const feitos = new Set(lote.prontos.map((x) => x.item_id))
   const itens = p.modo === 'cortes'
-    ? p.cortes.filter((c) => c.aprovado).map((c) => ({ id: c.id, titulo: c.titulo_gancho, horario: c.horario, motivo: c.erro_render }))
-    : [{ id: p.edicao.id, titulo: p.edicao.titulo, horario: '', motivo: p.edicao.erro_render }]
+    ? p.cortes.filter((c) => c.aprovado && !c.erro_render_mantido).map((c) => ({ id: c.id, titulo: c.titulo_gancho, horario: c.horario, motivo: c.erro_render }))
+    : p.edicao.erro_render_mantido ? [] : [{ id: p.edicao.id, titulo: p.edicao.titulo, horario: '', motivo: p.edicao.erro_render }]
   return itens.filter((i): i is FalhaRender => !!i.motivo && !feitos.has(i.id))
     .sort((a, b) => (a.horario || '99').localeCompare(b.horario || '99'))
+}
+
+/** 1.6.3: a versão curta nova não saiu, mas a de antes está em Prontos (continua valendo). */
+export function curtaMantida(lote: Lote): boolean {
+  const p = lote.plano
+  return p?.modo === 'edicao' && !!p.edicao.erro_curta && lote.prontos.some((x) => x.item_id === p.edicao.id && x.versao === 'curta')
+}
+
+/** 1.6.3: itens em que a nova tentativa falhou e o vídeo de antes ficou (em Prontos). Contam como prontos, não como falha. */
+export function mantidosDeRender(lote: Lote): { id: string; motivo: string; em?: number; curta?: boolean }[] {
+  const p = lote.plano
+  if (!p) return []
+  const feitos = new Set(lote.prontos.map((x) => x.item_id))
+  const itens = p.modo === 'cortes' ? p.cortes.filter((c) => c.aprovado) : [p.edicao]
+  const r: { id: string; motivo: string; em?: number; curta?: boolean }[] = itens.filter((c) => c.erro_render_mantido && c.erro_render && feitos.has(c.id))
+    .map((c) => ({ id: c.id, motivo: c.erro_render as string, em: c.erro_render_em }))
+  if (p.modo === 'edicao' && curtaMantida(lote) && !r.length) r.push({ id: p.edicao.id, motivo: p.edicao.erro_curta as string, curta: true })
+  return r
+}
+
+/** 1.6.3: uma nova tentativa que falhou em todos os itens pedidos deixa o lote "com erro" no motor, mas os vídeos de
+ *  antes continuam: a tela mostra o lote como pronto (com o aviso no cartão), não o painel de erro. */
+export function comVideosMantidos(lote: Lote): Lote {
+  return lote.etapa === 'erro' && lote.prontos.length > 0 && mantidosDeRender(lote).length > 0 ? { ...lote, etapa: 'pronto' } : lote
+}
+
+/** Motivo da falha numa frase curta, para caber entre parênteses ("a montagem do vídeo travou"). */
+export function motivoCurto(motivo: string): string {
+  const { frase } = explicar(motivo)
+  let t = (frase.split(/(?<=[.!?…])\s+/)[0] ?? frase).replace(/\s*\([^()]*\)/g, '').replace(/[.!?…]+$/, '').trim()
+  if (t.length > 90) t = `${t.slice(0, 88).replace(/[\s,;:]+\S*$/, '')}…`
+  // "A montagem…" → "a montagem…" (cabe no meio da frase); sigla no começo ("FFmpeg", "GPU") fica como está
+  return /^[A-ZÀ-Ú](?![A-ZÀ-Ú0-9])/.test(t) ? t[0].toLowerCase() + t.slice(1) : t
+}
+
+/** 1.6.3: faixa discreta no cartão de um vídeo que continua valendo porque a nova tentativa não deu certo. */
+function AvisoMantido({ lote, id, motivo, curta, semAcoes, aoTentar, aoSeguro, tentando }: {
+  lote: Lote; id: string; motivo: string; curta?: boolean; semAcoes?: boolean
+  aoTentar?: (id: string) => void; aoSeguro?: (id: string) => void; tentando?: string | null
+}) {
+  const podeTentar = !semAcoes && !lote.originais_apagados
+  const comSeguro = podeTentar && !curta && !!aoSeguro && seguroAjuda(motivo)
+  const seguroPrincipal = comSeguro && falhaDeTrava(motivo)
+  const tentar = podeTentar && !curta && aoTentar && (
+    <Botao key="tentar" tam="sm" variante={seguroPrincipal ? 'fantasma' : 'secundario'} icone={RotateCcw} carregando={tentando === id}
+      disabled={!!tentando && tentando !== id} onClick={() => aoTentar(id)}>Tentar de novo</Botao>
+  )
+  const seguro = comSeguro && (
+    <Botao key="seguro" tam="sm" variante={seguroPrincipal ? 'secundario' : 'fantasma'} icone={ShieldCheck} title={DICA_MODO_SEGURO}
+      carregando={tentando === `seguro:${id}`} disabled={!!tentando && tentando !== `seguro:${id}`} onClick={() => aoSeguro!(id)}>Gerar no modo seguro</Botao>
+  )
+  const acoes = (curta ? [podeTentar && <BotaoTentarCurta key="curta" loteId={lote.id} />] : seguroPrincipal ? [seguro, tentar] : [tentar, seguro]).filter(Boolean)
+  return (
+    <div className="mt-2 flex max-w-[720px] flex-wrap items-center gap-x-3 gap-y-1.5 rounded-lg border border-atencao/25 bg-atencao/[0.06] py-1.5 pl-2.5 pr-1.5 text-[13px] leading-5"
+      title={semIdsInternos(motivo)}>
+      <span className="flex min-w-[260px] flex-1 items-start gap-1.5 text-texto">
+        <History className="mt-[3px] h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />
+        <span>
+          {curta
+            ? <>A nova tentativa da versão curta não deu certo ({motivoCurto(motivo)}). Esta é a versão curta anterior, que continua valendo.</>
+            : <>A nova tentativa não deu certo ({motivoCurto(motivo)}). Este é o vídeo anterior, que continua valendo.</>}
+        </span>
+      </span>
+      {acoes.length > 0 && <span className="flex shrink-0 flex-wrap items-center gap-1.5">{acoes}</span>}
+    </div>
+  )
 }
 
 /** "trecho 2 do V1 começa depois do fim do vídeo" → frase simples (com "vídeo 1") e, à parte, o texto técnico. */
@@ -275,7 +360,7 @@ function explicar(motivo: string): { frase: string; tecnico?: string; dica: stri
   // 1.6.3: a mensagem de trava do motor já traz o que fazer ("…ou use “Gerar no modo seguro”"): não repete
   const dica = /modo seguro|reinicie/i.test(t) ? ''
     : /trecho/i.test(t) ? 'Ajuste o trecho na revisão e gere de novo.'
-    : /trav|tempo esgotado/i.test(t) ? 'Feche programas pesados e tente de novo, ou use “Gerar no modo seguro”.'
+    : /trav|tempo esgotado/i.test(t) ? 'Use “Gerar no modo seguro” ou feche programas pesados e tente de novo.'
     : 'Tente de novo. Se falhar outra vez, use “Gerar no modo seguro” ou ajuste o trecho na revisão.'
   return { frase, tecnico, dica }
 }

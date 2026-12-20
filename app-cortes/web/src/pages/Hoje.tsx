@@ -375,7 +375,7 @@ function LinhaLote({ l }: { l: LoteResumo }) {
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-[14px] font-medium">{nomeLote(l)}</span>
-            <span className="shrink-0"><SeloEtapa etapa={l.etapa} /></span>
+            <span className="shrink-0"><SeloEtapa etapa={l.etapa} modo={l.modo} /></span>
           </span>
           {rodando ? (
             <span className="mt-1.5 flex items-center gap-3">

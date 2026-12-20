@@ -1,11 +1,11 @@
 /** 1.6.3: modo seguro do render e avisos da prévia que travou. Textos simples, num lugar só. */
 
 /** O que fica de fora no modo seguro (linha curta, visível sem passar o mouse). */
-export const FORA_NO_SEGURO = 'sem memes e efeitos; música e legenda mantidas'
+export const FORA_NO_SEGURO = 'sem memes e efeitos, algumas transições viram corte seco; música e legenda mantidas'
 
 /** O que o modo seguro faz (title dos botões). */
 export const DICA_MODO_SEGURO =
-  `Mais devagar, só no processador e ${FORA_NO_SEGURO}. Serve quando a montagem trava.`
+  `Mais devagar e só no processador: ${FORA_NO_SEGURO}. Serve quando a montagem trava.`
 
 /** Linha curta embaixo do botão "Gerar no modo seguro" (sem depender de hover). */
 export const LINHA_MODO_SEGURO = 'Mais devagar, sem memes e efeitos'

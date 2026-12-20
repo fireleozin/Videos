@@ -565,7 +565,8 @@ const lotes: LoteMock[] = [
 // Edição completa parada em erro; lote de cortes pronto com um corte que ficou lento demais).
 try {
   if (new URLSearchParams(window.location.search).get('cenario') === 'travou') {
-    const dica = 'Feche outros programas e tente de novo, ou use “Gerar no modo seguro”.'
+    // frase do motor (renderizar.DICA_SEGURO) na ordem nova: o modo seguro primeiro (tentar igual tende a travar de novo)
+    const dica = 'Use “Gerar no modo seguro” ou feche outros programas e tente de novo.'
     const rev = cortesSexta().map((c) => c.id === 'C2'
       ? { ...c, previa_travou: true, previa_falha: 'Tempo esgotado: ffmpeg.exe ficou 120 s sem avançar (ffmpeg.exe)' }
       : c.id === 'C4' ? { ...c, previa_falha: 'Falha ao executar ffmpeg: Error while filtering: Cannot allocate memory' } : c)
@@ -584,6 +585,26 @@ try {
     // um corte que já saiu no modo seguro (sem memes e efeitos): oferece "Gerar de novo com tudo"
     const c2 = pronto.find((c) => c.id === 'C2')
     if (c2) c2.relatorio_render = { linha: 'Feito no modo seguro (processador, sem efeitos extras) · 9 min', seguro: true, placa: false, encoder: 'libx264' }
+    // 1.6.3: "Tentar de novo" no corte das 21:00 travou, mas o vídeo de antes continua (erro_render_mantido)
+    const c1 = pronto.find((c) => c.id === 'C1')
+    if (c1) {
+      c1.erro_render = `A montagem do vídeo travou (parou de avançar) e foi interrompida. ${dica}`
+      c1.erro_render_mantido = true
+      c1.erro_render_em = Date.now() / 1000 - 40 * 60
+    }
+    // Edição completa feita no modo seguro; "Gerar de novo com tudo" travou de novo: o motor deixa o lote "com erro",
+    // mas o vídeo do modo seguro continua (a tela mostra o lote como pronto, com o aviso no cartão)
+    const edMantida = { ...edicaoVlog(), erro_render: `A montagem do vídeo travou 2 vezes e foi interrompida para não perder mais tempo. ${dica}`,
+      erro_render_mantido: true, erro_render_em: Date.now() / 1000 - 15 * 60,
+      relatorio_render: { linha: 'Feito no modo seguro (processador, sem efeitos extras) · 31 min', seguro: true, placa: false, encoder: 'libx264' } }
+    // Edição completa com "Os dois": a nova versão curta não saiu, mas a de antes continua em Prontos
+    const edCurta = { ...edicaoVlog(), erro_curta: 'A montagem da versão curta travou e foi interrompida' }
+    const prontoEd = (e: Edicao, extra: Partial<Pronto> = {}): Pronto => ({
+      item_id: e.id, arquivo: 'edicao_completa.mp4', url: '', duracao: e.duracao_estimada, titulo: e.titulo,
+      horario: '', descricao: e.descricao, hashtags: config.hashtags, legenda_completa: `${e.titulo}\n\n${e.descricao}`,
+      postado: false, miniatura_url: miniatura(5, false), postado_em: semPostar(config.redes_edicao),
+      qualidade: { tecnico: [], visual: { nota: 84, aprovado: true, problemas: [] } }, ...extra,
+    })
     lotes.push(
       {
         id: '2026-12-20_020400_travou_edicao', nome: 'Sex 18/12 · Edição completa', criado: AGORA - 2 * H, modo: 'edicao',
@@ -597,8 +618,23 @@ try {
         id: '2026-12-20_011500_travou_cortes', nome: 'Sáb 19/12 · 4 cortes', criado: AGORA - 3 * H, modo: 'cortes',
         formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '3 de 4 vídeos prontos. Faltou o corte das 15:00: a montagem travou.', erro: null,
         log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: pronto },
-        prontos: pronto.filter((c) => c.aprovado && !c.erro_render).map((c, i) => prontoDe(c, i + 3)),
+        prontos: pronto.filter((c) => c.aprovado && (!c.erro_render || c.erro_render_mantido)).map((c, i) => prontoDe(c, i + 3)),
         opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
+      },
+      {
+        id: '2026-12-20_030000_mantido_edicao', nome: 'Qui 17/12 · Edição completa', criado: AGORA - 5 * H, modo: 'edicao',
+        formato: 'horizontal', etapa: 'erro', progresso: 1, mensagem: 'Erro na etapa renderizar',
+        erro: `O vídeo não foi gerado: ${edMantida.erro_render}`, log_final: null,
+        videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
+        plano: { modo: 'edicao', edicao: edMantida }, prontos: [prontoEd(edMantida)], opcoes: { qualidade: '1080p' }, canal: 'danilo',
+      },
+      {
+        id: '2026-12-20_033000_mantida_curta', nome: 'Qua 16/12 · Edição completa + curta', criado: AGORA - 6 * H, modo: 'edicao',
+        formato: 'horizontal', etapa: 'pronto', progresso: 1, mensagem: 'A versão curta não saiu. O vídeo longo continua pronto.', erro: null, log_final: null,
+        videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
+        plano: { modo: 'edicao', edicao: edCurta },
+        prontos: [prontoEd(edCurta, { versao: 'longa' }), prontoEd(edCurta, { versao: 'curta', arquivo: 'edicao_completa_curta.mp4', duracao: 176, formato: 'vertical', miniatura_url: miniatura(6), postado_em: semPostar(REDES_C()) })],
+        opcoes: { qualidade: '1080p' }, canal: 'danilo',
       },
       {
         id: '2026-12-20_010000_travou_revisao', nome: 'Sáb 19/12 · prévia travou', criado: AGORA - 1 * H, modo: 'cortes',
@@ -666,8 +702,8 @@ function atualizarSimulacao() {
         l.eta_s = null
         // 1.6.3: o que saiu no modo seguro fica marcado no relatório (selo "Feito no modo seguro" e "Gerar de novo com tudo")
         const rel = { linha: l.modo_seguro ? 'Feito no modo seguro (processador, sem efeitos extras) · 6 min' : 'Feito com a placa de vídeo (AMD) · 3 min', seguro: !!l.modo_seguro }
-        if (l.plano?.modo === 'cortes') l.plano.cortes.filter((c) => c.aprovado).forEach((c) => { c.relatorio_render = { ...c.relatorio_render, ...rel }; delete c.erro_render })
-        else if (l.plano?.modo === 'edicao') { l.plano.edicao.relatorio_render = { ...l.plano.edicao.relatorio_render, ...rel }; delete l.plano.edicao.erro_render }
+        if (l.plano?.modo === 'cortes') l.plano.cortes.filter((c) => c.aprovado).forEach((c) => { c.relatorio_render = { ...c.relatorio_render, ...rel }; delete c.erro_render; delete c.erro_render_mantido; delete c.erro_render_em })
+        else if (l.plano?.modo === 'edicao') { l.plano.edicao.relatorio_render = { ...l.plano.edicao.relatorio_render, ...rel }; delete l.plano.edicao.erro_render; delete l.plano.edicao.erro_render_mantido; delete l.plano.edicao.erro_render_em }
         if (l.plano?.modo === 'cortes') l.prontos = l.plano.cortes.filter((c) => c.aprovado).map((c, i) => prontoDe(c, i))
         else if (l.plano?.modo === 'edicao') {
           const e = l.plano.edicao
@@ -770,7 +806,7 @@ function biblioteca(): CorteBiblioteca[] {
     for (const p of l.prontos)
       lista.push({
         lote: l.id, item_id: p.item_id, titulo: p.titulo, url: p.url, miniatura_url: p.miniatura_url ?? null,
-        duracao: p.duracao, formato: l.formato, criado: l.criado, horario: p.horario, postado: p.postado,
+        duracao: p.duracao, formato: p.formato ?? l.formato, criado: l.criado, horario: p.horario, postado: p.postado, versao: p.versao,
         postado_em: p.postado_em, dia: l.postar_em || diaLocal(l.criado), descartado: p.descartado,
         descricao: p.descricao, hashtags: p.hashtags, legenda_completa: p.legenda_completa,
         nota_visual: p.qualidade.visual?.nota ?? null, modo: l.modo, lote_nome: l.nome, avaliador: l.avaliador,
@@ -1036,7 +1072,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const mOp = rota.match(/^\/api\/canais\/([^/]+)\/opcoes$/)
     if (mOp) {
       const id = decodeURIComponent(mOp[1])
-      const padroes = { bipe_palavrao: id === 'danilo', desfocar_placas: id === 'danilo', atraso_narracao_s: 0.3, giria_transcricao: id === 'danilo' }
+      const padroes = { bipe_palavrao: id === 'danilo', desfocar_placas: id === 'danilo', atraso_narracao_s: 0.3, giria_transcricao: id === 'danilo', hora_algarismo: id === 'danilo' }
       if (metodo === 'PUT') opcoesPorCanal[id] = { ...(opcoesPorCanal[id] ?? padroes), ...(corpo as object) }
       return { opcoes: { ...padroes, ...(opcoesPorCanal[id] ?? {}) }, padroes }
     }

@@ -652,7 +652,7 @@ def _entrada_que_falhou(erro: Exception) -> str | None:
 # - o mesmo tipo de comando (bloco, montagem final, prévia) travou TRAVAS_MAX vezes no mesmo vídeo: não roda de novo
 #   nos blocos seguintes (o vídeo para na hora com a mensagem clara; os outros vídeos do lote seguem).
 TRAVAS_MAX = 2
-DICA_SEGURO = "Feche outros programas e tente de novo, ou use “Gerar no modo seguro”."
+DICA_SEGURO = "Use “Gerar no modo seguro” ou feche outros programas e tente de novo."
 DICA_JA_SEGURO = "Já estava no modo seguro: reinicie o PC e tente de novo."
 _TRAVAS = {"placa": 0, "placa_item": False, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False, "lento": False}
 
@@ -2965,7 +2965,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                        selo_parte=_texto_parte(corte) if formato == "vertical" else "",
                                        duvidosas=duvidosas,
                                        evitar=[meme_t] if meme_t is not None else [],
-                                       emojis_legenda=emojis_leg) or []
+                                       emojis_legenda=emojis_leg,
+                                       hora_algarismo=bool(cfg.get("hora_algarismo"))) or []   # opção do canal
     if _extras is not None and _extras.anims:   # animação nunca em cima da legenda (que desvia do rosto e sobe)
         try:
             extras_corte.conferir_legenda(_extras, pasta_trabalho / "legendas.ass", total)
@@ -3136,7 +3137,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     saida = _trocar_arquivo(temp_saida, saida)
 
     if formato == "horizontal" and not previa and corte.get("legendas", True):
-        legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")))
+        legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
+                           hora_algarismo=bool(cfg.get("hora_algarismo")))
     if meme and meme_t is not None:
         _gravar_auto(pasta_trabalho, corte.get("id", ""), "memes", meme.get("id"))
     if coment_auto and any(c[1] == coment_auto["texto"] for c in comentarios):

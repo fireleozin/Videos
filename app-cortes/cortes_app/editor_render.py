@@ -407,6 +407,27 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
     return out
 
 
+MARGEM_ALFA = 2      # px da imagem média: a ampliação bicúbica lê 2 vizinhos de cada lado
+
+
+def _rampas_alfa(ini: int, fim: int, tam: int, med: int, eixo: str, tot: str) -> list:
+    """Rampas do alfa num eixo, na imagem média (`med` px para `tam` px da caixa com folga). `ini`/`fim`: 1º e último
+    pixel da caixa (sem folga) dentro do recorte. Devolve [(variável, distância)] para a = variável/distância: 0 na
+    borda externa da folga e 1 a partir de MARGEM_ALFA px antes da caixa (no pixel médio que ainda influencia o 1º
+    pixel da caixa na ampliação). Lado sem folga (borda do quadro) ou folga curta demais: sem rampa."""
+    s = med / tam
+    out = []
+    # ampliação: o pixel p da caixa lê a posição (p + 0,5) * s - 0,5 da imagem média e os vizinhos piso-1 a piso+2
+    u0 = int((ini + 0.5) * s - 0.5 + 1e-9) - MARGEM_ALFA          # pixel médio que tem de ser 1 (lado de cima/esq.)
+    if u0 >= 1:
+        out.append((eixo, u0))
+    u1 = int((fim + 0.5) * s - 0.5 + 1e-9) + 1 + MARGEM_ALFA      # idem, lado de baixo/dir.
+    d = (med - 1) - u1
+    if d >= 1:
+        out.append((f"({tot}-1-{eixo})", d))
+    return out
+
+
 def filtro_borrar(t: dict, i) -> str:
     """Trecho de filtro (começa com vírgula) que borra as áreas do trecho, inserido logo depois do setpts da fonte
     no _grafo. Vazio quando não há área."""
@@ -435,9 +456,14 @@ def filtro_borrar(t: dict, i) -> str:
         # tamanho reduzido sempre PAR (yuv420p) e nunca menor que 20x12: o gblur num quadro minúsculo (ex.: 13x5 de
         # uma placa pequena) estragava a cor e a placa saía como um bloco VERDE. Nesse caso o borrão compensa
         # (sigma 2,5): a placa pequena continua ilegível
-        # crítico visual da 1.6: borda MACIA. A caixa cresce F para cada lado e o borrão vai sumindo nessa folga
-        # (alfa em rampa, feito na imagem reduzida: barato); o miolo (a placa, a tela) continua 100% coberto.
+        # crítico visual da 1.6: borda MACIA. A caixa cresce F para cada lado e o borrão vai sumindo nessa folga.
         # Na borda do quadro não há rampa (nada pode escapar ali).
+        # 1.6.3 (crítico visual): o alfa é 1 na caixa INTEIRA; a rampa fica só na folga F, do lado de fora. Antes a
+        # rampa terminava exatamente na borda da caixa e, com a ampliação, a 1ª linha da placa ficava só ~80%
+        # coberta (sobrava ~20% do contraste). O alfa é feito numa imagem média (1/4 da caixa, barato até numa área
+        # grande; caixa de até 160 px, no tamanho cheio) e chega a 1 MARGEM_ALFA px antes da caixa, para a ampliação
+        # bicúbica (4 vizinhos) não puxar o 1 para baixo dentro dela; folga curta demais = lado sem rampa (borda
+        # firme, fora da caixa).
         F = max(int(min(w, h) * 0.35), 6) // 2 * 2
         x0, y0 = max(x - F, 0) // 2 * 2, max(y - F, 0) // 2 * 2
         w2 = (min(x + w + F, W) - x0) // 2 * 2
@@ -447,16 +473,20 @@ def filtro_borrar(t: dict, i) -> str:
         if pw < 20 or ph < 12:
             pw, ph, sigma = min(w2, 20) // 2 * 2, min(h2, 12) // 2 * 2, 2.5
         gb = f"gblur=sigma={sigma}," if pw >= 20 and ph >= 12 else ""
-        sx, sy = pw / w2, ph / h2
-        lados = [("X", (x - x0) * sx), ("(W-1-X)", (x0 + w2 - x - w) * sx),
-                 ("Y", (y - y0) * sy), ("(H-1-Y)", (y0 + h2 - y - h) * sy)]
-        termos = [f"{v}/{f:.2f}" for v, f in lados if f >= 0.8]
+        # caixa pequena (placa longe): alfa no tamanho cheio, senão a folga curta não comporta rampa nenhuma
+        mw = w2 if w2 <= 160 else max((w2 // 4) // 2 * 2, pw, 2)
+        mh = h2 if h2 <= 160 else max((h2 // 4) // 2 * 2, ph, 2)
+        termos = []
+        for var, dist in _rampas_alfa(x - x0, x + w - 1 - x0, w2, mw, "X", "W") + \
+                _rampas_alfa(y - y0, y + h - 1 - y0, h2, mh, "Y", "H"):
+            termos.append(f"{var}/{dist}")
         macio = ""
         if termos:
             expr = termos[0]
             for tt in termos[1:]:
                 expr = f"min({expr},{tt})"
-            macio = f"format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',"
+            macio = (f"scale={mw}:{mh}:flags=bicubic,format=yuva420p,"
+                     f"geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',")
         partes.append((f"{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
                        f"{gb}{macio}scale={w2}:{h2}:flags=bicubic{pad}",
                        f"overlay={x0}:{y0}{':eof_action=pass' if corte else ''}{en}"))

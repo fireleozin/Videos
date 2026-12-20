@@ -261,16 +261,26 @@ def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) ->
     return bool(CONTEXTO_DINHEIRO.search(ctx))
 
 
-def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso: bool = True) -> list:
+def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso: bool = True,
+                       hora_algarismo: bool = False) -> list:
     """Para a legenda: [(i0, i1, texto)] — trocar as palavras i0..i1 (índices em `palavras` [[ini, fim, palavra...]])
     pelo número em algarismos. Só onde havia número por extenso (so_extenso) e com 2+ palavras, ou valor >= 10.
     dinheiro None = decide por `eh_dinheiro`. "cem por cento" → "100%"; ano → "2026" (sem ponto); hora ("onze e
-    meia", "às dez") fica por extenso."""
+    meia", "às dez") fica por extenso.
+    hora_algarismo (opção do canal, 1.6.3): a hora vira "11:30"/"10h" e 2 a 9 viram algarismo quando contam alguma
+    coisa ("três corridas" → "3 corridas"); veja `_horas_algarismo` e `_pequeno_conta`."""
     toks = _toks(palavras)
-    sem_centavos = numeros_no_texto(toks, dinheiro=False)
     out, usados = [], set()
-    for n in numeros_no_texto(toks, dinheiro=True if dinheiro is None else dinheiro):
-        if n.i0 in usados:
+    leitura = toks
+    if hora_algarismo:
+        for i0, i1, txt in _horas_algarismo(palavras, toks):
+            out.append((i0, i1, txt))
+            usados.update(range(i0, i1 + 1))
+        # a hora já trocada não entra na leitura dos números ("às dez. Três corridas" não vira "13")
+        leitura = ["" if k in usados else t for k, t in enumerate(toks)]
+    sem_centavos = numeros_no_texto(leitura, dinheiro=False)
+    for n in numeros_no_texto(leitura, dinheiro=True if dinheiro is None else dinheiro):
+        if usados & set(range(n.i0, n.i1 + 1)):
             continue
         prox = toks[n.i1 + 1] if n.i1 + 1 < len(toks) else ""
         # "cem por cento" / "50 porcento" → "100%"
@@ -280,8 +290,9 @@ def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso:
             out.append((n.i0, fim, formatar(base.valor) + "%"))
             usados.update(range(n.i0, fim + 1))
             continue
-        if _contexto_hora(toks, n.i0, n.i1):
-            continue                             # hora: fica por extenso ("onze e meia")
+        if _contexto_hora(toks, n.i0, n.i1) and not (hora_algarismo and (prox in _HORA_PALAVRA or _contavel(prox))):
+            continue                             # hora: fica por extenso ("onze e meia"); com a opção, "doze horas"
+            #                                      sem relógio é duração e vira "12 horas"; "as duas corridas", 2
         eh_d = eh_dinheiro(palavras, n.i0, n.i1, n.valor) if dinheiro is None else dinheiro
         partes = [n] if (eh_d or not n.centavos) else \
             [x for x in sem_centavos if x.i0 >= n.i0 and x.i1 <= n.i1]      # sem dinheiro: "1.008" e "69"
@@ -289,11 +300,218 @@ def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso:
             ws = palavras[x.i0:x.i1 + 1]
             if so_extenso and all(re.fullmatch(r"(r\$)?\d+", _n(w[2]) or "") for w in ws):
                 continue
-            if x.i1 == x.i0 and x.valor < 10:
-                continue                     # "dois", "três": fica por extenso
+            if x.i1 == x.i0 and x.valor < 10 and not (hora_algarismo and _pequeno_conta(palavras, toks, x.i0)):
+                continue                     # "dois", "três": fica por extenso (com a opção, "três corridas": 3)
             if not eh_d and _eh_ano(toks, x.i0, x.valor, x.i1):
                 out.append((x.i0, x.i1, str(int(x.valor))))          # "dois mil e vinte e seis" → "2026"
                 continue
             ja_tem_rs = x.i0 > 0 and toks[x.i0 - 1] == "r$"            # "R$ 50 e vinte e cinco": o "R$" já está lá
             out.append((x.i0, x.i1, formatar(x.valor, eh_d and not MOEDA.match(prox) and not ja_tem_rs, x.aprox)))
+    if hora_algarismo:
+        # "dois ou três corridas" / "duas a três horas": o primeiro acompanha o segundo ("2 ou 3 corridas")
+        inicios = {a for a, b, _ in out}
+        for k, t in enumerate(toks):
+            if t in _PEQUENOS and t != "zero" and k not in inicios and k not in usados and k + 2 < len(toks) \
+                    and toks[k + 1] in ("ou", "a") and k + 2 in inicios and toks[k + 2] in _PEQUENOS \
+                    and not _tem_pont(palavras, k) and not re.fullmatch(r"\d+", t):
+                out.append((k, k, str(UNID[t])))
+        out.sort()
     return out
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# 1.6.3: opção do canal "Hora e números em algarismo" (`hora_algarismo`, aprovada em 20/12). Desligada, nada aqui
+# roda e a legenda sai como antes. Ligada:
+#   - hora vira algarismo: "às onze e meia" → "às 11:30", "às dez" → "às 10h", "dez e quinze" → "10:15",
+#     "são dez horas" → "são 10h", "duas da manhã" → "2h da manhã", "meio-dia e meia" → "12:30";
+#     "meio-dia" e "meia-noite" sozinhos ficam por extenso (é como se escreve);
+#   - hora sem nada que diga que é relógio é DURAÇÃO: "rodei dez horas" → "10 horas", "duas horas" → "2 horas";
+#   - 2 a 9 viram algarismo quando contam alguma coisa ("três corridas" → "3 corridas", "dois cara" → "2 cara");
+#     "um/uma" (artigo), número solto ("foram dois"), "nós dois", "de dois em dois" e expressões ("aos quatro
+#     ventos") ficam por extenso. Na dúvida, fica por extenso.
+# ---------------------------------------------------------------------------------------------------------------
+
+_PONT_FIM = re.compile(r"[.,;:!?…]+[\"')\]”’»]*$")
+# "pelas dez" e "às dez" são relógio; "as"/"são" (sem crase) precisam de mais uma pista ("horas", "e meia");
+# "das" precisa de pista forte ("das dez da manhã", "das dez às duas")
+_MARCA_FORTE = {"às", "à", "pelas", "pras"}
+_MARCA_MEDIA = {"as", "sao"}
+_MARCA_FRACA = {"das"}
+_PERIODO = {"manha", "tarde", "noite", "madrugada"}
+_HORA_PALAVRA = {"hora", "horas", "h"}
+# conta alguma coisa (singular de gíria incluído: "três corrida", "dois cara", "duas vez")
+_CONTAVEIS = (UNIDADES_NAO_DINHEIRO - {"por", "porcento", "h", "mil/h"}) | {
+    "cara", "caras", "mina", "minas", "mano", "manos", "carro", "carros", "moto", "motos", "app", "apps", "pneu",
+    "pneus", "multa", "multas", "pedido", "pedidos", "cliente", "clientes", "amigo", "amigos", "amiga", "amigas",
+    "filho", "filhos", "filha", "filhas", "irmao", "irmaos", "video", "videos", "corte", "cortes", "parada",
+    "paradas", "noite", "noites", "real", "conto", "pila", "pau", "mes", "km", "hora", "horas", "kg"}
+# termina em "s" mas não é coisa contada (artigo, pronome, advérbio) ou é expressão feita ("aos quatro ventos")
+_NAO_PLURAL = {"os", "as", "dos", "das", "nos", "nas", "pelos", "pelas", "aos", "mas", "mais", "menos", "depois",
+               "antes", "pois", "apenas", "jamais", "demais", "atras", "tras", "ambos", "ambas", "todos", "todas",
+               "alguns", "algumas", "outros", "outras", "eles", "elas", "esses", "essas", "estes", "estas", "aqueles",
+               "aquelas", "nossos", "nossas", "meus", "minhas", "seus", "suas", "teus", "tuas", "voces", "vcs",
+               "deles", "delas", "quais", "tais", "mesmos", "mesmas", "proprios", "proprias", "dedos", "palmos",
+               "cantos", "ventos", "patas", "pes", "simples", "lapis", "onibus", "gas", "tres", "seis", "dois",
+               "duas"}
+_PEQUENOS = {"zero", "dois", "duas", "tres", "quatro", "cinco", "seis", "sete", "oito", "nove"}
+
+
+def _crus(palavras: list) -> list:
+    """Palavra como foi escrita (minúscula, com acento, sem pontuação): "Às," → "às"."""
+    out = []
+    for w in palavras:
+        p = str(w[2] if isinstance(w, (list, tuple)) else w).lower()
+        out.append(re.sub(r"[^\wà-ú$]", "", p))
+    return out
+
+
+def _tem_pont(palavras: list, i: int) -> bool:
+    w = palavras[i]
+    return bool(_PONT_FIM.search(str(w[2] if isinstance(w, (list, tuple)) else w).strip()))
+
+
+def _contavel(t: str) -> bool:
+    """A palavra depois do número é o que está sendo contado? ("corridas", "horas", "reais", "caras")"""
+    if not t or t in _NAO_PLURAL or _valor_token(t) is not None or t in MULT:
+        return False
+    if t in _CONTAVEIS or MOEDA.match(t):
+        return True
+    # plural de substantivo/adjetivo ("passageiras", "novas"); "-mos" é verbo ("vamos", "fomos")
+    return len(t) >= 4 and t.endswith("s") and not t.endswith("mos")
+
+
+def _ler_hora(toks: list, i: int):
+    """(hora 0–23, último índice) de "dez", "vinte e duas", "10"; ou None."""
+    t = toks[i] if i < len(toks) else ""
+    if t == "vinte":
+        if toks[i + 1:i + 2] == ["e"] and i + 2 < len(toks) and toks[i + 2] in ("um", "uma", "dois", "duas", "tres"):
+            return 20 + UNID[toks[i + 2]], i + 2
+        return 20, i
+    if t in UNID and UNID[t] <= 19:
+        return UNID[t], i
+    if re.fullmatch(r"\d{1,2}", t) and int(t) <= 23:
+        return int(t), i
+    return None
+
+
+def _ler_minuto(toks: list, k: int):
+    """(minuto 1–59, último índice) de "meia", "quinze", "quarenta e cinco", "05"; ou None."""
+    t = toks[k] if k < len(toks) else ""
+    if t == "meia":
+        return 30, k
+    if t in ("vinte", "trinta", "quarenta", "cinquenta"):
+        if toks[k + 1:k + 2] == ["e"] and k + 2 < len(toks) and toks[k + 2] in UNID and 1 <= UNID[toks[k + 2]] <= 9:
+            return DEZ[t] + UNID[toks[k + 2]], k + 2
+        return DEZ[t], k
+    if t in UNID and 2 <= UNID[t] <= 19:
+        return UNID[t], k
+    if re.fullmatch(r"\d{1,2}", t) and 1 <= int(t) <= 59:
+        return int(t), k
+    return None
+
+
+def _horas_algarismo(palavras: list, toks: list) -> list:
+    """[(i0, i1, "11:30")] das horas do relógio (as palavras de depois, "da manhã", "em ponto", ficam)."""
+    crus = _crus(palavras)
+    n = len(toks)
+    out, i = [], 0
+
+    def pont(k):                     # não atravessa fim de frase/vírgula
+        return _tem_pont(palavras, k)
+
+    while i < n:
+        t = toks[i]
+        # "meio-dia e meia" / "meia-noite e quinze" → "12:30" / "00:15"; sozinhos ficam por extenso
+        base = {"meiodia": 12, "meianoite": 0}.get(t)
+        fim_base = i
+        if base is None and t in ("meio", "meia") and i + 1 < n and toks[i + 1] in ("dia", "noite") and not pont(i):
+            base, fim_base = (12 if toks[i + 1] == "dia" else 0), i + 1
+        if base is not None:
+            if fim_base + 2 < n and toks[fim_base + 1] == "e" and not pont(fim_base) and not pont(fim_base + 1):
+                m = _ler_minuto(toks, fim_base + 2)
+                if m and not (m[1] + 1 < n and _contavel(toks[m[1] + 1])):
+                    out.append((i, m[1], f"{base:02d}:{m[0]:02d}" if base == 0 else f"{base}:{m[0]:02d}"))
+                    i = m[1] + 1
+                    continue
+            i = fim_base + 1
+            continue
+        h = _ler_hora(toks, i)
+        antes = toks[i - 1] if i > 0 else ""
+        antes_cru = crus[i - 1] if i > 0 else ""
+        # parte de um número maior ("cento e duas", "mil e dez"): não é hora
+        if h is None or (i > 0 and (_valor_token(antes) is not None or antes in MULT)) or \
+                (antes == "e" and i > 1 and (_valor_token(toks[i - 2]) is not None or toks[i - 2] in MULT)):
+            i += 1
+            continue
+        if i > 0 and pont(i - 1):
+            antes, antes_cru = "", ""
+        hv, j = h
+        if antes in ("pra", "pras", "para") and i > 1 and _valor_token(toks[i - 2]) is not None:
+            i += 1                       # "quinze pras dez" (9h45): fica como sempre ficou
+            continue
+        forte = antes_cru in _MARCA_FORTE
+        media = antes in _MARCA_MEDIA and not forte
+        fraca = antes in _MARCA_FRACA
+        marca = forte or media or fraca
+        fim = j
+        horas_idx = None
+        if not pont(fim) and fim + 1 < n and toks[fim + 1] in _HORA_PALAVRA:
+            horas_idx = fim = fim + 1
+        minuto, e_pouco = None, False
+        if not pont(fim) and fim + 2 < n and toks[fim + 1] == "e" and not pont(fim + 1):
+            if toks[fim + 2] == "pouco":
+                e_pouco = True
+            else:
+                m = _ler_minuto(toks, fim + 2)
+                if m:
+                    minuto, fim = m[0], m[1]
+                    if horas_idx is not None and fim + 1 < n and toks[fim + 1] in ("minuto", "minutos") \
+                            and not pont(fim):
+                        fim += 1
+        prox = toks[fim + 1] if fim + 1 < n and not pont(fim) else ""
+        prox2 = toks[fim + 2] if fim + 2 < n and prox and not pont(fim + 1) else ""
+        periodo_da = prox in ("da",) and prox2 in _PERIODO
+        periodo_de = prox == "de" and prox2 in ("manha", "tarde", "noite")
+        em_ponto = prox == "em" and prox2 == "ponto"
+        ate_outra = prox in ("as",) and crus[fim + 1] == "às" and fim + 2 < n and _ler_hora(toks, fim + 2) is not None
+        conta = _contavel(prox) and horas_idx is None and not periodo_da
+        relogio = False
+        if conta or MOEDA.match(prox or "-") or hv > 23:
+            relogio = False
+        elif minuto is not None:
+            if minuto == 30 and toks[fim] == "meia":
+                relogio = horas_idx is None or marca               # "duas horas e meia" sem marca: duração
+            elif horas_idx is not None:
+                relogio = marca                                     # "às dez horas e trinta (minutos)"
+            else:
+                # "dez e quinze" não é número nenhum (25 seria "vinte e cinco"): é hora mesmo sem marca;
+                # "vinte e cinco" e "dois e cinco" só com marca
+                cardinal_possivel = toks[i] == "vinte" or minuto < 10
+                relogio = marca or periodo_da or not cardinal_possivel
+        elif horas_idx is not None:
+            relogio = forte or media or periodo_da or (fraca and (periodo_da or em_ponto))
+        else:
+            relogio = forte or periodo_da or em_ponto or (media and (periodo_de or e_pouco or ate_outra)) or \
+                (fraca and ate_outra)
+        if not relogio:
+            i += 1
+            continue
+        txt = f"{hv}:{minuto:02d}" if minuto is not None else f"{hv}h"
+        out.append((i, fim, txt))
+        i = fim + 1
+    return out
+
+
+def _pequeno_conta(palavras: list, toks: list, i: int) -> bool:
+    """O número 0–9 de uma palavra só (toks[i]) conta alguma coisa ("três corridas", "duas horas", "cinco reais")?
+    "zero" só com unidade/moeda ("zero km"). "nós dois", "de dois em dois", número solto: não."""
+    t = toks[i]
+    if t not in _PEQUENOS or _tem_pont(palavras, i) or i + 1 >= len(toks):
+        return False
+    prox = toks[i + 1]
+    if i > 0 and _crus(palavras[i - 1:i]) == ["nós"]:
+        return False
+    if t == "zero":
+        return prox in UNIDADES_NAO_DINHEIRO or bool(MOEDA.match(prox))
+    return _contavel(prox)
+
