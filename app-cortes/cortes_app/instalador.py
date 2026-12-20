@@ -17,6 +17,9 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+# Saída do PowerShell num pipe vem na página de código do console (OEM, ex.: cp850): "oem" só existe no Windows.
+_ENCODING_PS = "oem" if os.name == "nt" else None
+
 # 1.6.2.3: ramo ESTÁVEL 8.1 (só recebe correções), não o "master" de desenvolvimento, que muda todo dia e já
 # quebrou o app duas vezes (drawbox com t na 1.6.2.1; -vsync removido e grafo de placas lento em 12/2026).
 # 1.6.3: pacote EXATO (tag datada do BtbN + SHA-256), não o "latest", que muda todo dia sem aviso. Tenta na ordem:
@@ -396,7 +399,8 @@ def atalhos(raiz: Path) -> None:
         print("   (só no Windows)")
         return
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", script_atalhos(raiz)],
-                       env=_env_original(), capture_output=True, text=True, timeout=120)
+                       env=_env_original(), capture_output=True, text=True, timeout=120,
+                       encoding=_ENCODING_PS, errors="replace")     # erro com acento não derruba a leitura
     if r.returncode != 0:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
     print("   Atalho Destaq criado na Área de Trabalho e no Menu Iniciar.")

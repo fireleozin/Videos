@@ -1,6 +1,6 @@
 {
   "client_id": "https://raw.githubusercontent.com/fireleozin/Videos/claude/viral-shorts-cuts-y1hbv5/app-cortes/docs/elevenlabs-client.json",
-  "client_name": "Estúdio de Cortes",
+  "client_name": "Destaq",
   "client_uri": "https://github.com/fireleozin/Videos",
   "redirect_uris": [
     "http://127.0.0.1:8765/api/voz/elevenlabs/retorno",

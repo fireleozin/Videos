@@ -3,6 +3,7 @@
 
 export const NOME_APP = 'Destaq'
 export const SLOGAN = 'Corta, legenda, destaca.'
+// Cor SÓ da marca (logo, ícone e símbolo). Não usar na interface: botões, links e destaques seguem o tema (primario).
 const CORAL = '#ff5a36'
 
 const D = 'M40 780H318Q417 780 491.5 749.5Q566 719 616 667.5Q666 616 691 551.5Q716 487 716 420V398Q716 325 691 260Q666 195 616 145.5Q566 96 491.5 68Q417 40 318 40H40ZM310.1 555.5Q290.1 566.8 280 560.9Q270 555 270 532V288Q270 265 280 259.1Q290.1 253.2 310.1 264.5L529.9 387.5Q549.9 398.8 549.9 410Q549.9 421.2 529.9 432.5Z'
@@ -15,6 +16,27 @@ export function LogoDestaq({ className, titulo = true }: { className?: string; t
       aria-hidden={titulo ? undefined : true}>
       <path fill={CORAL} d={D} />
       <path fill="rgb(var(--texto))" d={ESTAQ} />
+    </svg>
+  )
+}
+
+/** Ícone do app (o mesmo do destaq.svg, do .ico e dos atalhos): quadrado escuro com o "D" coral. */
+export function IconeDestaq({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 1024 1024" className={className} aria-hidden>
+      <rect width="1024" height="1024" rx="195" fill="#151517" />
+      <path fill={CORAL} d="M192 896H480.5Q583.3 896 660.6 864.3Q737.9 832.7 789.8 779.2Q841.7 725.8 867.6 658.9Q893.6 591.9 893.6 522.4V499.5Q893.6 423.8 867.6 356.3Q841.7 288.9 789.8 237.5Q737.9 186.1 660.6 157.1Q583.3 128 480.5 128H192ZM472.4 663Q451.5 674.7 441.1 668.6Q430.7 662.5 430.7 638.6V385.4Q430.7 361.5 441.1 355.4Q451.5 349.3 472.4 361L700.4 488.7Q721.2 500.3 721.2 512Q721.2 523.7 700.4 535.3Z" />
+    </svg>
+  )
+}
+
+/** Ícone de antes da 1.7.0 ("Estúdio de Cortes": estrada com faixa amarela), só para mostrar "antigo → novo". */
+export function IconeAntigo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 32 32" className={className} aria-hidden>
+      <rect width="32" height="32" rx="7" fill="#242522" />
+      <path d="M9.4 33 L13.4 -1.2 M23.4 33 L27.5 -1.2" stroke="#fff" strokeOpacity=".28" strokeWidth="1.25" />
+      <path d="M14.6 26.9 L16.5 18.8 M17.5 14 L19.4 5.9" stroke="#FFC72C" strokeWidth="3.75" strokeLinecap="round" />
     </svg>
   )
 }

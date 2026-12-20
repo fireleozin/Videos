@@ -10,7 +10,7 @@ import { useApp } from '../lib/contexto'
 import { gravarGuardado, lerGuardado } from '../lib/guardado'
 import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
-import { LogoDestaq, SLOGAN } from './LogoDestaq'
+import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
 export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0'] as const
@@ -49,6 +49,8 @@ interface Novidade {
   texto: string
   /** para onde "Mostrar onde fica" leva ("revisao" = o lote esperando revisão) */
   onde?: string
+  /** 1.7.0: mostra o ícone antigo → o novo (para achar o que desafixar e o que fixar) */
+  icones?: boolean
 }
 
 /** Os 5 cartões grandes do topo: o que muda no dia de vocês. */
@@ -74,7 +76,7 @@ export const NOVIDADES: Novidade[] = [
   // 1.7.0 — o Estúdio de Cortes agora se chama Destaq (logo e ícone novos)
   { versao: '1.7.0', icone: Sparkles, titulo: 'Atalho com o nome novo',
     texto: 'O atalho da Área de Trabalho e do Menu Iniciar agora se chama “Destaq”, com o ícone novo. O antigo “Estúdio de Cortes” sai sozinho. Na pasta do app, o “Abrir Estudio de Cortes.bat” virou “Abrir Destaq.bat”.' },
-  { versao: '1.7.0', icone: Pin, titulo: 'Ícone fixado na barra de tarefas',
+  { versao: '1.7.0', icone: Pin, titulo: 'Ícone fixado na barra de tarefas', icones: true,
     texto: 'Se o ícone antigo ficou fixado na barra de tarefas, desafixe e fixe de novo: clique com o botão direito no ícone antigo › Desafixar da barra de tarefas; abra o Destaq, clique com o botão direito no ícone novo › Fixar na barra de tarefas.' },
   // 1.6.3 — vídeo que não trava, modo seguro, legenda com hora em algarismo, relato com print
   { versao: '1.6.3', icone: ShieldCheck, titulo: 'Vídeo com placa não trava mais', onde: 'revisao',
@@ -222,6 +224,8 @@ export function ModalNovidades() {
   // as versões antigas abriam sozinhas logo depois do primeiro lote, cobrindo a revisão
   // 1.7.0: se a lista de lotes falhar (app ainda subindo), tenta de novo em vez de deixar para a próxima abertura;
   // sem isso, quem acabou de instalar e já fez o 1º lote via as novidades de todas as versões na abertura seguinte
+  // 1.7.0: quem já usava o app (tem uma versão vista, ex.: 1.6.3) e está sem lotes também vê a troca do nome; quem
+  // acabou de instalar (nenhuma versão vista) continua sem a janela
   useEffect(() => {
     if (!sistema?.versao || novidadesJaVistas(sistema.versao)) return
     const atual = versaoDasNovidades(sistema.versao)
@@ -229,7 +233,9 @@ export function ModalNovidades() {
     let espera: ReturnType<typeof setTimeout> | undefined
     const conferir = (tentativa: number) => api.lotes().then((l) => {
       if (!vivo) return
-      if (l.length) { setDesde(ultimaVista()); setAberto(true) }
+      const vista = ultimaVista()
+      const perdeNomeNovo = !!vista && compararVersao(vista, VERSAO_NOME_NOVO) < 0 && compararVersao(atual, VERSAO_NOME_NOVO) >= 0
+      if (l.length || perdeNomeNovo) { setDesde(vista); setAberto(true) }
       else gravarGuardado(CHAVE, atual)
     }).catch(() => { if (vivo && tentativa < 5) espera = setTimeout(() => conferir(tentativa + 1), 3000) })
     conferir(1)
@@ -283,6 +289,11 @@ export function ModalNovidades() {
           <LogoDestaq className="h-14 w-auto max-w-full" />
           <p className="mt-2 text-[13px] font-medium text-texto3">{SLOGAN}</p>
           <p className="mt-4 max-w-[520px] text-[15px] leading-6 text-texto">O Estúdio de Cortes agora se chama <strong className="font-semibold">Destaq</strong>. É o mesmo app, com os seus lotes e canais.</p>
+          {!resto.some((n) => n.icones) && (   // o cartão com "antigo → novo" ficou atrás de "Ver tudo": mostra o ícone aqui
+            <p className="mt-3 flex items-center gap-2.5 text-[13px] text-texto2">
+              <IconeDestaq className="h-10 w-10 shrink-0 rounded-[8px] ring-1 ring-linha2" />Este é o ícone novo
+            </p>
+          )}
         </section>
       )}
       {destaques.length > 0 && (
@@ -311,6 +322,20 @@ export function ModalNovidades() {
                 <span className="flex items-center gap-2 text-[14px] font-semibold text-texto"><n.icone className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />{n.titulo}
                   {tudo && <span className="num ml-auto shrink-0 text-[11px] font-normal text-texto3">{n.versao}</span>}</span>
                 <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{n.texto}</span>
+                {n.icones && (
+                  <span className="mt-3 flex items-center gap-2.5 rounded-lg bg-painel px-3 py-2.5">
+                    <span className="flex flex-col items-center gap-1">
+                      <IconeAntigo className="h-8 w-8 rounded-[7px] ring-1 ring-linha2" />
+                      <span className="text-[11px] leading-4 text-texto3">Antigo</span>
+                    </span>
+                    <ArrowRight className="mb-5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
+                    <span className="flex flex-col items-center gap-1">
+                      <IconeDestaq className="h-10 w-10 rounded-[8px] ring-1 ring-linha2" />
+                      <span className="text-[11px] leading-4 text-texto2">Novo</span>
+                    </span>
+                    <span className="ml-1 text-[13px] font-medium leading-5 text-texto">Este é o ícone novo: fixe este na barra de tarefas</span>
+                  </span>
+                )}
                 {botaoOnde(n)}
               </li>
             ))}

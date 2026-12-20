@@ -425,16 +425,24 @@ def _ja_aberto() -> bool:
         _soltar_mutex("recuperando")
 
 
-def _trocar_nome_antigo() -> None:
+def _trocar_nome_antigo(silencioso: bool = False) -> None:
     """1.7.0 (Estúdio de Cortes → Destaq), a cada abertura e sem atrasar a janela: troca o atalho da Inicializar
     (se a opção estava ligada) e o "Abrir Estudio de Cortes.bat" pelo "Abrir Destaq.bat". O antigo só sai depois que
-    o novo existe. Os atalhos da Área de Trabalho e do Menu Iniciar são trocados pelo instalador (--atalhos)."""
-    try:
-        from cortes_app import abrir_com_windows
-        if abrir_com_windows.migrar():
-            print("atalho da Inicializar trocado para Destaq", flush=True)
-    except Exception as e:
-        print(f"[nome novo] atalho da Inicializar: {e}", flush=True)
+    o novo existe. Os atalhos da Área de Trabalho e do Menu Iniciar são trocados pelo instalador (--atalhos).
+
+    `silencioso` (aberto pelo atualizador, CORTES_ATUALIZANDO): o atalho da Inicializar NÃO é trocado agora. Se esta
+    versão não responder, o atualizador volta para a anterior (1.6.3), que só conhece o "Estúdio de Cortes.lnk": a
+    opção apareceria desligada e o app abriria com o Windows sem a pessoa saber desligar. Fica para a próxima
+    abertura normal. O .bat troca já: o "Abrir Destaq.bat" só chama o app da pasta, seja qual for a versão."""
+    if silencioso:
+        print("[nome novo] aberto pelo atualizador: atalho da Inicializar fica para a próxima abertura", flush=True)
+    else:
+        try:
+            from cortes_app import abrir_com_windows
+            if abrir_com_windows.migrar():
+                print("atalho da Inicializar trocado para Destaq", flush=True)
+        except Exception as e:
+            print(f"[nome novo] atalho da Inicializar: {e}", flush=True)
     try:
         from cortes_app import instalador
         if (RAIZ / instalador.BAT_ANTIGO).exists():
@@ -464,7 +472,7 @@ def main() -> None:
         raise
 
     config.garantir_pastas()
-    threading.Thread(target=_trocar_nome_antigo, name="nome-novo", daemon=True).start()
+    threading.Thread(target=_trocar_nome_antigo, args=(_SILENCIOSO,), name="nome-novo", daemon=True).start()
     if "--ao-ligar" in sys.argv[1:]:          # 1.6.2: aberto pela pasta Inicializar do Windows (fila da noite)
         from cortes_app import fila
         fila.ABERTO_AO_LIGAR = True

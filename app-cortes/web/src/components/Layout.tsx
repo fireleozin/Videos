@@ -138,8 +138,9 @@ function BarraLateral() {
   useAtalho('n', () => nav('/estudio'))
   return (
     <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] [@media(max-height:800px)]:pt-3">
-      <Link to="/" className="block rounded-lg px-1.5 py-0.5" aria-label="Destaq: ir para Hoje" title="Destaq: ir para Hoje">
-        <LogoDestaq className="block h-[26px] w-auto" titulo={false} />
+      {/* px-2.5: o "D" começa na mesma linha dos ícones do menu (o nav tem -mx-1 px-1, que se anulam) */}
+      <Link to="/" className="block rounded-lg px-2.5 py-0.5" aria-label="Destaq: ir para Hoje" title="Destaq: ir para Hoje">
+        <LogoDestaq className="block h-[26px] w-auto min-[1400px]:h-[28px]" titulo={false} />
         <span className="mt-1 block truncate text-[12px] text-texto3">{SLOGAN}</span>
       </Link>
 

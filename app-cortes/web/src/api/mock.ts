@@ -44,7 +44,9 @@ export function miniatura(seed: number, vertical = true): string {
 }
 
 // ------------------------------------------------------------------ sistema e config
-// ?cenario=nome-novo (1.7.0): app na 1.6.3 com a 1.7.0 (troca do nome para Destaq) para atualizar
+// ?cenario=nome-novo (1.7.0): app na 1.6.3 com a 1.7.0 (troca do nome para Destaq) para atualizar.
+// Testa só a LÓGICA da 1.7.0 (avisoNomeNovo, novidades): na vida real quem está na 1.6.3 roda a interface da 1.6.3,
+// que mostra as novidades do versao.json remoto e não conhece o aviso do nome novo.
 const NOME_NOVO = new URLSearchParams(window.location.search).get('cenario') === 'nome-novo'
 const sistema: Sistema = {
   versao: NOME_NOVO ? '1.6.3' : '1.7.0',
@@ -1297,10 +1299,10 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/atualizacao') {
     if (NOME_NOVO) return { atual: '1.6.3', disponivel: '1.7.0', ha_nova: true, data: '2026-12-21', erro: null, ultima: null,
       novidades: ['O Estúdio de Cortes agora se chama Destaq (logo e ícone novos)', 'Seus lotes, canais e ajustes continuam iguais'] }
-    return { atual: '1.0.0', disponivel: '1.1.0', ha_nova: true, data: '2026-12-13', erro: null, ultima: null,
-      novidades: ['Abre como um programa normal, com ícone perto do relógio', 'Atualiza por aqui, com um clique', 'Escolher a pasta dos downloads'] }
+    return { atual: '1.7.0', disponivel: '1.7.1', ha_nova: true, data: '2026-12-28', erro: null, ultima: null,
+      novidades: ['Exemplo: correções pequenas depois da troca do nome', 'Atualiza por aqui, com um clique'] }
   }
-  if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: '1.1.0' } }
+  if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: NOME_NOVO ? '1.7.0' : '1.7.1' } }
   if (rota === '/api/claude/entrar') {
     setTimeout(() => { sistema.claude = { ...sistema.claude, claude_code_instalado: true, claude_code_logado: true } }, 6000)
     return { ok: true }

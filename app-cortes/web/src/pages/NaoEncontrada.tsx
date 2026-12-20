@@ -9,7 +9,7 @@ export default function NaoEncontrada() {
     <Pagina titulo="Página não encontrada">
       <Vazio icone={Compass} titulo="Esse endereço não existe no app"
         texto="Talvez o lote tenha sido apagado ou o link esteja incompleto."
-        acao={<Link to="/estudio" className="text-primario-claro hover:underline">Voltar para o Estúdio</Link>} />
+        acao={<Link to="/" className="text-primario-claro hover:underline">Voltar para Hoje</Link>} />
     </Pagina>
   )
 }

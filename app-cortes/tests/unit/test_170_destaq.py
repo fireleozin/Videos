@@ -183,3 +183,119 @@ def test_identidades_internas_nao_mudam():
     assert '"Local\\\\EstudioDeCortes"' in src                                # mutex (dois apps abertos na troca)
     assert pacote_canal.FORMATO == "estudio-de-cortes/pacote-canal"           # pacotes antigos continuam importando
     assert "PORTA = 8765" in src
+
+
+# ---------------------------------------------------------------- correções da 1.7.0 (críticos)
+def _troca_falsa(monkeypatch, tmp_path):
+    from cortes_app import inicio
+    chamadas = []
+    monkeypatch.setattr(inicio, "RAIZ", tmp_path)
+    monkeypatch.setattr(acw, "migrar", lambda: chamadas.append("migrar") or True)
+    monkeypatch.setattr(instalador, "trocar_bat", lambda raiz: chamadas.append(("bat", raiz)) or True)
+    (tmp_path / instalador.BAT_ANTIGO).write_text("velho", encoding="utf-8")
+    return inicio, chamadas
+
+
+def test_aberto_pelo_atualizador_nao_troca_o_atalho_da_inicializar(monkeypatch, tmp_path):
+    """Se a 1.7.0 não responder, o atualizador volta para a 1.6.3, que só conhece o "Estúdio de Cortes.lnk".
+    Aberto pelo atualizador (CORTES_ATUALIZANDO), o atalho fica para a próxima abertura normal; o .bat troca já."""
+    inicio, chamadas = _troca_falsa(monkeypatch, tmp_path)
+    inicio._trocar_nome_antigo(True)
+    assert chamadas == [("bat", tmp_path)]
+
+
+def test_abertura_normal_troca_o_atalho_e_o_bat(monkeypatch, tmp_path):
+    inicio, chamadas = _troca_falsa(monkeypatch, tmp_path)
+    inicio._trocar_nome_antigo(False)
+    assert chamadas == ["migrar", ("bat", tmp_path)]
+
+
+def test_main_passa_o_silencioso_para_a_troca():
+    from cortes_app import inicio
+    import inspect
+    src = inspect.getsource(inicio.main)
+    assert "target=_trocar_nome_antigo, args=(_SILENCIOSO,)" in src
+    # a troca começa ANTES de o _SILENCIOSO voltar a False (servidor no ar)
+    assert src.index("target=_trocar_nome_antigo") < src.index("_SILENCIOSO = False")
+
+
+def test_bats_em_crlf_puro_e_ascii():
+    """O cmd.exe lê .bat com fim de linha só LF errado (pula ou junta linhas, principalmente com rótulos e goto)."""
+    raiz = Path(instalador.__file__).resolve().parents[1]
+    bats = sorted(raiz.glob("*.bat"))
+    assert {b.name for b in bats} >= {"instalar.bat", "iniciar.bat", "desinstalar.bat", "entrar_claude.bat"}
+    for b in bats:
+        dados = b.read_bytes()
+        assert dados.count(b"\n") == dados.count(b"\r\n"), f"{b.name}: linha só com LF"
+        assert dados.count(b"\r") == dados.count(b"\r\n"), f"{b.name}: CR solto"
+        assert all(c < 128 for c in dados), f"{b.name}: caractere fora do ASCII"
+
+
+def test_powershell_dos_atalhos_le_a_saida_sem_quebrar():
+    """Mensagem de erro do PowerShell com acento (página OEM) não pode derrubar a leitura (UnicodeDecodeError)."""
+    import inspect
+    for fonte in (inspect.getsource(instalador.atalhos), inspect.getsource(acw.ligar)):
+        assert 'errors="replace"' in fonte and "encoding=_ENCODING_PS" in fonte
+    import os
+    esperado = "oem" if os.name == "nt" else None
+    assert instalador._ENCODING_PS == esperado and acw._ENCODING_PS == esperado
+
+
+def test_icones_antigos_continuam_existindo():
+    """Atalhos fixados na barra de tarefas/Início antes da 1.7.0 apontam para icone.ico (e a bandeja antiga para
+    icone.png). Apagar deixaria esses atalhos com ícone em branco."""
+    rec = Path(instalador.__file__).with_name("recursos")
+    assert (rec / "icone.ico").read_bytes()[:4] == b"\x00\x00\x01\x00"
+    assert (rec / "icone.png").read_bytes()[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_destaq_ico_tamanhos_e_bmp_nos_pequenos():
+    """Até 48 px em BMP (o Explorer antigo e alguns atalhos não leem PNG dentro do .ico); 20 e 40 px para 125%."""
+    import io
+    import struct
+    from PIL import Image
+    rec = Path(instalador.__file__).with_name("recursos")
+    b = (rec / "destaq.ico").read_bytes()
+    n = struct.unpack("<H", b[4:6])[0]
+    tamanhos = {}
+    for i in range(n):
+        e = b[6 + 16 * i:22 + 16 * i]
+        lado = e[0] or 256
+        sz, off = struct.unpack("<II", e[8:16])
+        tamanhos[lado] = b[off:off + sz]
+    assert set(tamanhos) >= {16, 20, 24, 32, 40, 48, 256}
+    for lado, dados in tamanhos.items():
+        if lado <= 48:
+            assert dados[:4] == struct.pack("<I", 40), f"{lado}px devia ser BMP"
+        assert not dados.startswith(b"\x89PNG") or lado > 48
+    im = Image.open(io.BytesIO(b))
+    for lado in tamanhos:
+        im.size = (lado, lado)
+        im.load()
+        assert im.mode == "RGBA" and im.getpixel((lado // 2, 2))[3] == 255           # opaco no meio de cima
+        assert im.getpixel((0, 0))[3] < 128                                             # canto arredondado
+
+
+def test_cimd_da_elevenlabs_com_nome_novo_e_mesmo_client_id():
+    """client_name é só o nome exibido na tela de consentimento; o client_id (o endereço) não muda, então
+    o login já feito continua valendo."""
+    import json
+    from cortes_app import voz_elevenlabs as el
+    raiz = Path(instalador.__file__).resolve().parents[1]
+    j = json.loads((raiz / "docs" / "elevenlabs-client.json").read_text(encoding="utf-8"))
+    assert j["client_name"] == "Destaq"
+    assert j["client_id"].endswith("/app-cortes/docs/elevenlabs-client.json")
+    assert el._client_id_padrao().endswith("/app-cortes/docs/elevenlabs-client.json")
+
+
+def test_versao_publicada_170_anuncia_o_nome_novo():
+    """A 1.6.3 mostra as novidades do versao.json remoto ao oferecer a atualização: a partir da 1.7.0 a primeira
+    novidade tem que contar que o app virou Destaq (senão a pessoa só descobre depois de atualizar). Hoje o
+    versao.json ainda é da 1.6.3, então o teste só passa a valer quando a 1.7.0 for publicada."""
+    import json
+    raiz = Path(instalador.__file__).resolve().parents[1]
+    v = json.loads((raiz / "versao.json").read_text(encoding="utf-8"))
+    numero = tuple(int(x) for x in v["versao"].split(".")[:3])
+    if numero >= (1, 7, 0):
+        assert v.get("novidades"), "versao.json da 1.7.0 sem novidades"
+        assert "Destaq" in v["novidades"][0], "a primeira novidade da 1.7.0 tem que falar do nome Destaq"

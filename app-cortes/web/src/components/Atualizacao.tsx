@@ -13,7 +13,11 @@ import { compararVersao } from './ModalNovidades'
 
 /** 1.7.0: a versão que troca o nome do app (Estúdio de Cortes → Destaq) e o ícone. */
 const VERSAO_NOME_NOVO = '1.7.0'
-/** Aviso para quem vai passar de antes da 1.7.0 para a 1.7.0 ou depois ("versão antiga" = 0.0.0 também conta). */
+/** Aviso para quem vai passar de antes da 1.7.0 para a 1.7.0 ou depois ("versão antiga" = 0.0.0 também conta).
+ *  RESERVA: quem está na 1.6.3 (ou antes) roda o código da 1.6.3, que não tem esta função; o que essa pessoa vê ao
+ *  atualizar são as "novidades" do versao.json REMOTO (por isso a primeira novidade da 1.7.0 tem que falar do nome
+ *  Destaq; tests/unit/test_170_destaq.py confere). Isto só vale para quem sair da 1.7.0+ para uma versão futura
+ *  que volte a trocar nome/ícone, ou para testar a lógica no ?cenario=nome-novo. */
 export function avisoNomeNovo(atual?: string | null, nova?: string | null): string | null {
   if (!nova || compararVersao(nova, VERSAO_NOME_NOVO) < 0) return null
   if (atual && compararVersao(atual, VERSAO_NOME_NOVO) >= 0) return null

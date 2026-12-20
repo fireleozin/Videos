@@ -22,6 +22,9 @@ from pathlib import Path
 
 from . import config
 
+# Saída do PowerShell num pipe vem na página de código do console (OEM, ex.: cp850): "oem" só existe no Windows.
+_ENCODING_PS = "oem" if os.name == "nt" else None
+
 NOME = "Destaq.lnk"
 NOME_ANTIGO = "Estúdio de Cortes.lnk"     # até a 1.6.3
 
@@ -87,6 +90,7 @@ $l.Save()
 """
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps],
                        env=_env_original(), capture_output=True, text=True, timeout=60,
+                       encoding=_ENCODING_PS, errors="replace",       # erro com acento não derruba a leitura
                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if r.returncode != 0 or not a.exists():
         print(f"[abrir com o Windows] {(r.stderr or r.stdout).strip()[-300:]}", flush=True)

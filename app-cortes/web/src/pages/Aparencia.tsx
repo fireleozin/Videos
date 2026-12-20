@@ -171,7 +171,7 @@ export default function AparenciaPagina() {
   }
 
   return (
-    <Pagina larga titulo="Estilo dos vídeos" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para o Estúdio, as prévias e os vídeos gerados."
+    <Pagina larga titulo="Estilo dos vídeos" descricao="Como o gancho, a legenda e a identidade do canal aparecem nos vídeos. Vale para a aba Estúdio, as prévias e os vídeos gerados."
       acoes={<>
         {(canais.dados?.canais.length ?? 0) > 1 && (
           <SeletorCanalEstilo canais={canais.dados!.canais} valor={canalAtivo} proprio={!!salva?.estilo_proprio} geral={!!salva?.estilo_geral} pendente={mudou}
