@@ -601,6 +601,14 @@ def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: f
 
 
 PARADO_MAX = 120.0        # ffmpeg sem avançar (-progress) por esse tanto: travou
+# 1.6.3: ffmpeg andando, mas devagar demais (x do tempo real, medido depois de midia.AQUECIMENTO_LENTO = 5 min):
+# também é trava. Caso do Danilo: a montagem andava tão devagar que o "parado" nunca disparava e só o teto
+# (120 s + 20x a duração) encerrava, depois de ~2 h.
+# Calibração (A5, 20/12; Edição completa de 10 trechos de um 4K HEVC HLG 10 bits com legenda e placas, libx264 1080p,
+# FFmpeg 8.1): 4 núcleos ~0,20-0,29x; 1 núcleo só ~0,08x (pior janela de 60 s: 0,06x). O teto já mata, no fim, tudo
+# abaixo de ~0,05x (20x a duração): 0,04x fica abaixo dele (não encerra nada que o teto deixaria terminar) e 2x abaixo
+# do PC de 1 núcleo; a diferença é que encerra em ~5 min, e não em horas.
+VELOCIDADE_MIN = 0.04
 
 
 def _tempo_limite(dur: float) -> float:
@@ -611,6 +619,8 @@ def _tempo_limite(dur: float) -> float:
 
 def _motivo_curto(e: Exception) -> str:
     """Motivo curto (para a tela e o log) de uma falha do ffmpeg."""
+    if isinstance(e, midia.Lento):
+        return "lento demais"
     if isinstance(e, midia.Travou):
         return "travou sem avançar"
     linhas = [ln.strip() for ln in str(e).splitlines() if ln.strip() and not ln.startswith("Falha ao executar")]
@@ -638,18 +648,19 @@ def _entrada_que_falhou(erro: Exception) -> str | None:
 TRAVAS_MAX = 2
 DICA_SEGURO = "Feche outros programas e tente de novo, ou use “Gerar no modo seguro”."
 DICA_JA_SEGURO = "Já estava no modo seguro: reinicie o PC e tente de novo."
-_TRAVAS = {"placa": 0, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False}
+_TRAVAS = {"placa": 0, "por_tipo": {}, "max": TRAVAS_MAX, "seguro": False, "lento": False}
 
 
 def zerar_travas(placa_travou: bool = False) -> None:
     """Começo de um lote (pipeline.renderizar). placa_travou=True: a prévia já travou na placa, então nem tenta."""
-    _TRAVAS.update(placa=1 if placa_travou else 0, por_tipo={}, max=TRAVAS_MAX, seguro=False)
+    _TRAVAS.update(placa=1 if placa_travou else 0, por_tipo={}, max=TRAVAS_MAX, seguro=False, lento=False)
 
 
 def _travas_do_item(cfg: dict) -> None:
     """Começo de um vídeo: a contagem por tipo é deste vídeo; a da placa vale para o lote todo. Prévia que já
     travou: a primeira trava da montagem basta para parar (repetir não ajuda)."""
     _TRAVAS["por_tipo"] = {}
+    _TRAVAS["lento"] = False
     _TRAVAS["max"] = 1 if cfg.get("_previa_travou") else TRAVAS_MAX
     _TRAVAS["seguro"] = bool(cfg.get("render_seguro"))
 
@@ -660,6 +671,10 @@ def _tipo_cmd(enc: str) -> str:
 
 def _msg_travou(vezes: int) -> str:
     dica = DICA_JA_SEGURO if _TRAVAS["seguro"] else DICA_SEGURO
+    if _TRAVAS.get("lento"):
+        # a última trava foi lentidão: o PC estava levando horas (o vídeo andava, mas muito devagar)
+        return ("A montagem do vídeo travou: andava devagar demais e ia levar horas, então foi interrompida. "
+                f"{dica}")
     if vezes >= 2:
         return f"A montagem do vídeo travou {vezes} vezes e foi interrompida para não perder mais tempo. {dica}"
     return f"A montagem do vídeo travou (parou de avançar) e foi interrompida. {dica}"
@@ -696,8 +711,10 @@ def _executar(args: list, pasta: Path, enc: str, dur: float | None = None, princ
 
     def rodar(cmd, na_placa: bool):
         try:
-            midia.rodar(cmd, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur)
-        except midia.Travou:
+            midia.rodar(cmd, cwd=str(pasta), timeout=limite, parado=PARADO_MAX, duracao=dur,
+                        velocidade_min=VELOCIDADE_MIN)
+        except midia.Travou as e:
+            _TRAVAS["lento"] = isinstance(e, midia.Lento)
             _TRAVAS["por_tipo"][tipo] = _TRAVAS["por_tipo"].get(tipo, 0) + 1
             if na_placa:
                 _TRAVAS["placa"] += 1

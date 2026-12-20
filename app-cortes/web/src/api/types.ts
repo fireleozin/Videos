@@ -469,6 +469,10 @@ export interface Corte {
   emojis?: { video: string; tempo: number; emoji: string }[]
   /** O vídeo deste corte não saiu na última geração: motivo em português simples (o corte fica sem arquivo). */
   erro_render?: string
+  /** 1.6.3: a prévia deste corte travou (o FFmpeg parou ou ficou lento demais) neste PC: a montagem pode travar também. */
+  previa_travou?: boolean
+  /** 1.6.3: a prévia completa não saiu (o app mostrou uma prévia simples): o motivo técnico. */
+  previa_falha?: string
 
   // ---------------------------------------------------------------- 1.4.0 (plano.versao 2); ausentes em lotes antigos
   /** o que o vídeo esconde (bipe, ••• na legenda, palavra fora da legenda) */
@@ -618,6 +622,10 @@ export interface Edicao {
   momento_thumbnail: { video: string; inicio: number; fim: number } | null
   /** O vídeo não saiu na última geração: motivo em português simples. */
   erro_render?: string
+  /** 1.6.3: a prévia travou neste PC (a montagem pode travar também). */
+  previa_travou?: boolean
+  /** 1.6.3: a prévia completa não saiu (o app mostrou uma prévia simples): o motivo técnico. */
+  previa_falha?: string
   /** como o vídeo foi feito (só depois de gerar) */
   relatorio_render?: RelatorioRender
 }

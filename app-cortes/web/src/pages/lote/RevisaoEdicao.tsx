@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Captions, Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Captions, Check, Clapperboard, Loader2, Moon, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Edicao, Enquadramento, Lote, PlanoEdicao, Transcricao, Trecho } from '../../api/types'
 import { Botao, BotaoIcone, Cartao, Interruptor, Segmentado, Selecao } from '../../components/ui'
@@ -23,6 +23,8 @@ import { LegendaEdicao } from './editor/LegendaEdicao'
 import type { EstadoCurta } from '../../api/curta'
 import { CapitulosYoutube } from './CapitulosYoutube'
 import { SeloHdr, usaHdr } from '../../components/SeloHdr'
+import { avisoPrevia } from './modoSeguro'
+import { AvisoGerar } from './modoSeguroUi'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -43,11 +45,13 @@ function agrupar(trechos: Trecho[]): Capitulo[] {
   return caps
 }
 
-export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, rotuloRender, recarregar, gerando }: {
+export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, aoGerarANoite, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoEdicao
   edit: Edit
   aoRenderizar: () => void
+  /** 1.6.3: gera no modo seguro (oferecido no rodapé quando a prévia travou ou deu erro) */
+  aoGerarSeguro?: () => void
   /** 1.6.1 (L4): "Gerar à noite" (só na revisão) */
   aoGerarANoite?: () => void
   rotuloRender?: string
@@ -168,6 +172,12 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
               </div>
             ) : (
               <Video ref={player} key={videoId} src={original?.url || null} poster={original?.miniatura_url} controls className="aspect-video w-full" textoSem="O vídeo original aparece aqui" />
+            )}
+            {/* 1.6.3: a prévia travou (ou deu erro) neste PC: a montagem pode travar também */}
+            {avisoPrevia(e, true) && e.previa_estado !== 'gerando' && (
+              <p className="flex items-start gap-2 border-t border-atencao/25 bg-atencao/[0.06] px-4 py-2 text-[13px] leading-5 text-texto" title={avisoPrevia(e, true)!.titulo}>
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />{avisoPrevia(e, true)!.texto}
+              </p>
             )}
           </Cartao>
           <Cartao className="p-4">
@@ -315,6 +325,8 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarANoite, 
       )}
 
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+        <AvisoGerar itens={[e]} edicao gerando={gerando} desligado={!!lote.originais_apagados}
+          aoSeguro={aoGerarSeguro ? async () => { if (await edit.salvar()) aoGerarSeguro() } : undefined} />
         <div className="flex items-center justify-between gap-6">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap text-[14px]">
             {!semCenas && <><span className="font-medium">{e.trechos.length} cenas em {caps.length} capítulos</span>

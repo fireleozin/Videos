@@ -422,11 +422,15 @@ def filtro_borrar(t: dict, i) -> str:
         w, h = min(w, W), min(h, H)
         x = min(max(int(ar["x"] * W) // 2 * 2, 0), W - w)
         y = min(max(int(ar["y"] * H) // 2 * 2, 0), H - h)
-        en, corte = "", ""
+        en, corte, pad = "", "", ""
         if ar.get("t0") is not None:
             en = f":enable='between(t,{float(ar['t0']):.3f},{float(ar['t1']):.3f})'"
             # o pedaço borrado só é calculado no tempo dele (com dezenas de placas, o resto do vídeo não paga)
-            corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},"
+            corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},setpts=PTS-STARTPTS,"
+            # 1.6.3: o pedaço volta ao tempo certo com quadros vazios (tpad) no começo. Sem isso o overlay só soltava
+            # o vídeo principal depois de receber o 1º quadro borrado e o FFmpeg guardava t0 segundos de 4K na
+            # memória (uma Edição completa com placas passava de 11 GB e o PC do Danilo ia para o disco: "lento")
+            pad = f",tpad=start_duration={float(ar['t0']):.3f}:color=black@0"
         # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
         # tamanho reduzido sempre PAR (yuv420p) e nunca menor que 20x12: o gblur num quadro minúsculo (ex.: 13x5 de
         # uma placa pequena) estragava a cor e a placa saía como um bloco VERDE. Nesse caso o borrão compensa
@@ -454,7 +458,7 @@ def filtro_borrar(t: dict, i) -> str:
                 expr = f"min({expr},{tt})"
             macio = f"format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',"
         partes.append((f"{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
-                       f"{gb}{macio}scale={w2}:{h2}:flags=bicubic",
+                       f"{gb}{macio}scale={w2}:{h2}:flags=bicubic{pad}",
                        f"overlay={x0}:{y0}{':eof_action=pass' if corte else ''}{en}"))
     if not partes:
         return ""

@@ -666,7 +666,9 @@ _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "
              "placas_borradas",           # 1.4.1: quantas placas o render borrou
              # 1.6.1: destino e versão curta têm rota própria (a tela salva o plano inteiro e não pode desfazer)
              "destino", "versao_curta", "arquivo_curto", "duracao_curta", "formato_curto", "descartado_curta",
-             "erro_curta"}
+             "erro_curta",
+             # 1.6.3: a prévia travou/deu erro (escritos pelo motor; a tela salvando o plano não pode apagar o aviso)
+             "previa_travou", "previa_falha"}
 
 
 def _aplicar_liberados(c: dict) -> None:
@@ -1953,7 +1955,7 @@ async def instalar_atualizacao(request: Request):
     motivo = pc_api.ocupado_para_atualizar()
     if motivo:
         if (corpo or {}).get("quando_terminar"):
-            pc_api.esperar_e_atualizar(_atualizar_agora)
+            pc_api.esperar_e_atualizar(_atualizar_quando_livre)
             return {"esperando": True, "motivo": motivo}
         raise HTTPException(status_code=409, detail={"mensagem": motivo + " Atualizar quando terminar?",
                                                      "pode_esperar": True})
@@ -1961,7 +1963,15 @@ async def instalar_atualizacao(request: Request):
 
 
 def _atualizar_agora() -> dict:
+    from . import pc_api
     fila.parar_vigia()                               # 1.6.2: a fila da noite não dispara nada no meio da troca
+    # 1.6.3: confere de novo depois de parar a fila: um disparo dela (ou um render pedido na tela) pode ter começado
+    # entre a primeira conferência e a parada; trocar o programa agora quebraria esse trabalho
+    motivo = pc_api.ocupado_para_atualizar()
+    if motivo:
+        fila.iniciar_vigia()
+        raise HTTPException(status_code=409, detail={"mensagem": motivo + " Atualizar quando terminar?",
+                                                     "pode_esperar": True})
     try:
         r = atualizacao.iniciar(PORTA)
     except RuntimeError as e:
@@ -1972,6 +1982,18 @@ def _atualizar_agora() -> dict:
         raise
     threading.Timer(1.5, ao_encerrar).start()        # fecha o app; o atualizador troca os arquivos e reabre
     return r
+
+
+def _atualizar_quando_livre() -> dict:
+    """"Atualizar quando terminar": se, na hora de trocar, algo começou de novo (a conferência depois de parar a
+    fila), volta a esperar em vez de desistir. O Timer deixa a espera anterior terminar antes de armar a nova."""
+    from . import pc_api
+    try:
+        return _atualizar_agora()
+    except HTTPException as e:
+        if e.status_code == 409 and isinstance(e.detail, dict) and e.detail.get("pode_esperar"):
+            threading.Timer(2.0, pc_api.esperar_e_atualizar, args=(_atualizar_quando_livre,)).start()
+        raise
 
 
 # ---------------------------------------------------------------- previsão do tempo (tela Hoje)

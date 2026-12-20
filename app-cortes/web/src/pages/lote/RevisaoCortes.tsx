@@ -26,6 +26,7 @@ import { VistasGoPro } from './editor/VistasGoPro'
 import type { usePlano } from './usePlano'
 import { PedidoDoLote, VideosPorCamera, cameraDe, horaGravacao } from './Revisao141'
 import { MenuMais } from '../../components/MenuMais'
+import { AvisoGerar } from './modoSeguroUi'
 
 type Edit = ReturnType<typeof usePlano>
 
@@ -33,12 +34,14 @@ type Edit = ReturnType<typeof usePlano>
 const ESCOLHA = '!h-auto min-h-9 w-full !whitespace-normal py-1.5 text-center leading-[18px]'
 
 
-export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerarANoite, rotuloRender, recarregar, gerando }: {
+export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerarSeguro, aoGerarANoite, rotuloRender, recarregar, gerando }: {
   lote: Lote
   plano: PlanoCortes
   edit: Edit
   config?: Config
   aoRenderizar: (ids: string[]) => void
+  /** 1.6.3: gera estes no modo seguro (oferecido no rodapé quando a prévia de algum travou ou deu erro) */
+  aoGerarSeguro?: (ids: string[]) => void
   /** 1.6.1 (L4): "Gerar à noite" (só na revisão; a página confere no app e pede a mesma confirmação do Gerar) */
   aoGerarANoite?: (ids: string[], soFortes: boolean) => void
   rotuloRender?: (n: number) => string
@@ -215,7 +218,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     await redistribuir('Trocado. Os horários foram redistribuídos.')
   }
 
-  async function gerar(lista: Corte[] = aprovados, soOsFortes = soFortes, horariosNovos = false) {
+  async function gerar(lista: Corte[] = aprovados, soOsFortes = soFortes, horariosNovos = false, seguro = false) {
     const problemas: string[] = []
     const nLongos = lista.filter((c) => c.duracao_estimada >= longoMin).length
     if (nLongos < exigidos) problemas.push(`Só ${nLongos} dos ${exigidos} cortes longos ${nLongos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
@@ -228,7 +231,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
       texto: <ul className="list-disc space-y-1 pl-5">{problemas.map((p) => <li key={p}>{p}</li>)}</ul>,
       confirmar: 'Gerar assim mesmo',
     }))) return false
-    if (await edit.salvar()) { aoRenderizar(lista.map((c) => c.id)); return true }
+    if (await edit.salvar()) { (seguro && aoGerarSeguro ? aoGerarSeguro : aoRenderizar)(lista.map((c) => c.id)); return true }
     return false
   }
 
@@ -663,6 +666,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
       {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} />}
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+        {/* 1.6.3: a prévia de algum marcado travou (ou deu erro) neste PC: avisa antes de gerar e oferece o modo seguro */}
+        <AvisoGerar itens={aprovados} gerando={gerando} desligado={!aprovados.length || !!lote.originais_apagados}
+          aoSeguro={aoGerarSeguro ? () => gerar(aprovados, soFortes, false, true) : undefined} />
         <div className="flex items-center justify-between gap-6">
           {/* uma frase só: o que falta para fechar o dia (o resto fica na dica) */}
           <p className="flex min-w-0 items-center gap-2.5 text-[15px] font-medium" title={(poucosFortes ? pendencias : pendencias.slice(1)).join('\n') || undefined} aria-live="polite">

@@ -20,34 +20,91 @@ class Travou(RuntimeError):
     """O processo ficou parado (sem avançar) tempo demais, ou passou do teto absoluto, e foi encerrado."""
 
 
+class Lento(Travou):
+    """1.6.3: o ffmpeg andava, mas devagar demais (tempo processado ÷ tempo gasto abaixo do mínimo depois do
+    aquecimento). É uma trava para a memória de travas do render: não adianta esperar horas até o teto."""
+
+
+AQUECIMENTO_LENTO = 300.0   # s: antes disso não se mede a velocidade (abrir 4K, pular até o trecho, etc.)
+
+
+def _agora() -> float:
+    """Relógio do vigia (os testes trocam por um relógio falso)."""
+    import time
+    return time.monotonic()
+
+
 class Vigia:
     """Vigia de travamento: encerra os processos se ninguém chamar batida() por `parado` segundos, ou se passar do
-    teto absoluto. Para leituras/gravações em laço (desfoque, análise) e para o ffmpeg com -progress."""
+    teto absoluto. Para leituras/gravações em laço (desfoque, análise) e para o ffmpeg com -progress.
+    velocidade_min (1.6.3): com o ffmpeg informando o tempo processado (progresso()), depois de `aquecimento` s
+    encerra se ele estiver andando devagar demais: tanto a média desde o começo quanto a dos últimos `aquecimento` s
+    abaixo de velocidade_min (segundos de vídeo por segundo de relógio). Só a média geral podia esconder uma queda
+    no meio; só a janela podia acusar um trecho pesado passageiro: as duas abaixo = lento de verdade."""
 
-    def __init__(self, procs: list, parado: float = 120.0, teto: float | None = None, nome: str = "ffmpeg"):
+    def __init__(self, procs: list, parado: float = 120.0, teto: float | None = None, nome: str = "ffmpeg",
+                 velocidade_min: float | None = None, aquecimento: float = AQUECIMENTO_LENTO, iniciar: bool = True):
         import threading
-        import time
         self.procs, self.parado, self.teto, self.nome = list(procs), parado, teto, nome
-        self._t0 = self._ultima = time.monotonic()
+        self.velocidade_min, self.aquecimento = velocidade_min, max(float(aquecimento), 1.0)
+        self._t0 = self._ultima = _agora()
+        self._amostras = [(self._t0, 0.0)]     # (relógio, tempo processado) para a média da janela
+        self.processado = 0.0
+        self.lento = False
         self.motivo = ""
         self._fim = threading.Event()
         self._th = threading.Thread(target=self._rodar, daemon=True)
-        self._th.start()
+        if iniciar:
+            self._th.start()
 
     def batida(self) -> None:
-        import time
-        self._ultima = time.monotonic()
+        self._ultima = _agora()
+
+    def progresso(self, t: float) -> None:
+        """O ffmpeg informou o tempo processado `t` (s) e ele andou."""
+        agora = _agora()
+        self._ultima = agora
+        self.processado = max(float(t), self.processado)
+        self._amostras.append((agora, self.processado))
+        corte = agora - self.aquecimento
+        while len(self._amostras) > 2 and self._amostras[1][0] <= corte:
+            del self._amostras[0]                    # guarda uma amostra de antes da janela (a referência)
+
+    def velocidade(self, agora: float) -> tuple:
+        """(média desde o começo, média na janela dos últimos `aquecimento` s), em x do tempo real."""
+        gasto = max(agora - self._t0, 1e-6)
+        geral = self.processado / gasto
+        corte = agora - self.aquecimento
+        ref = self._amostras[0]
+        for amostra in self._amostras:
+            if amostra[0] <= corte:
+                ref = amostra
+            else:
+                break
+        janela = (self.processado - ref[1]) / max(agora - ref[0], 1e-6)
+        return geral, janela
+
+    def checar(self, agora: float | None = None) -> str:
+        """Motivo para encerrar agora ("" = segue). Não encerra nada; só decide."""
+        agora = _agora() if agora is None else agora
+        if agora - self._ultima > self.parado:
+            return f"{self.nome} ficou {self.parado:.0f} s sem avançar"
+        if self.teto and agora - self._t0 > self.teto:
+            return f"{self.nome} passou do tempo máximo ({self.teto:.0f} s)"
+        if self.velocidade_min and agora - self._t0 >= self.aquecimento:
+            geral, janela = self.velocidade(agora)
+            if max(geral, janela) < self.velocidade_min:
+                self.lento = True
+                return (f"{self.nome} estava lento demais ({max(geral, janela):.3f}x do tempo real; mínimo "
+                        f"{self.velocidade_min:.3f}x; {self.processado:.0f} s feitos em {agora - self._t0:.0f} s)")
+        return ""
 
     def _rodar(self) -> None:
-        import time
         while not self._fim.wait(2.0):
-            agora = time.monotonic()
-            if agora - self._ultima > self.parado:
-                self.motivo = f"{self.nome} ficou {self.parado:.0f} s sem avançar"
-            elif self.teto and agora - self._t0 > self.teto:
-                self.motivo = f"{self.nome} passou do tempo máximo ({self.teto:.0f} s)"
-            else:
+            motivo = self.checar()
+            if not motivo:
                 continue
+            self.motivo = motivo
             for pr in self.procs:
                 try:
                     if pr.poll() is None:
@@ -65,13 +122,16 @@ class Vigia:
         self._fim.set()
 
 
-def rodar(args, timeout: float | None = None, parado: float | None = None, duracao: float | None = None, **kw):
+def rodar(args, timeout: float | None = None, parado: float | None = None, duracao: float | None = None,
+          velocidade_min: float | None = None, **kw):
     """Executa um comando e levanta erro com a saída do ffmpeg se falhar.
     timeout (s): teto absoluto. parado (s): só para o ffmpeg; encerra se o tempo processado (-progress) não
     avançar por esse tanto (um 4K lento num PC fraco continua; um ffmpeg travado num driver não segura o app).
     Estouro de qualquer um dos dois vira Travou (RuntimeError).
     duracao (s): duração esperada da saída. Perto do fim o ffmpeg para de informar progresso enquanto grava o
-    final do arquivo (+faststart reescreve tudo; num HD comum leva minutos): aí só vale o teto absoluto."""
+    final do arquivo (+faststart reescreve tudo; num HD comum leva minutos): aí só vale o teto absoluto.
+    velocidade_min (x do tempo real; só com parado): depois de AQUECIMENTO_LENTO s, encerra se o ffmpeg estiver
+    andando mais devagar que isso (o caso que o "parado" não pega: avança um pouquinho e leva horas). Vira Lento."""
     import threading
     from . import leve
     args = leve.args_ffmpeg(args)            # 1.6.1 (L3): modo PC leve = metade dos núcleos
@@ -82,7 +142,8 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
         r = subprocess.run(args, capture_output=True, creationflags=_FLAGS, **kw)
     else:
         proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=_FLAGS, **kw)
-        vigia = Vigia([proc], parado=parado or float("inf"), teto=timeout, nome=os_path_base(args[0]))
+        vigia = Vigia([proc], parado=parado or float("inf"), teto=timeout, nome=os_path_base(args[0]),
+                      velocidade_min=velocidade_min if eh_ffmpeg else None)
         saida, erro = [], []
 
         def ler_out():
@@ -96,15 +157,16 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
             for linha in proc.stdout:    # -progress: "out_time_us=..." a cada ~0,5 s
                 if linha.startswith(b"out_time_us=") or linha.startswith(b"out_time_ms="):
                     if linha != ultimo:      # o tempo processado andou
-                        vigia.batida()
                         ultimo = linha
-                        if duracao:
-                            try:
-                                t = int(linha.split(b"=", 1)[1]) / 1e6       # os dois campos vêm em microssegundos
-                            except ValueError:
-                                t = 0.0
-                            if t >= float(duracao) - 1.5:
-                                vigia.parado = float("inf")                 # gravando o final: não é travamento
+                        try:
+                            t = int(linha.split(b"=", 1)[1]) / 1e6           # os dois campos vêm em microssegundos
+                        except ValueError:
+                            vigia.batida()
+                            continue
+                        vigia.progresso(t)
+                        if duracao and t >= float(duracao) - 1.5:
+                            vigia.parado = float("inf")                     # gravando o final: não é travamento
+                            vigia.velocidade_min = None                     # (nem lentidão)
 
         def ler_err():
             for linha in proc.stderr:
@@ -119,7 +181,8 @@ def rodar(args, timeout: float | None = None, parado: float | None = None, durac
             t.join(5)
         vigia.parar()
         if vigia.motivo:
-            raise Travou(f"Tempo esgotado: {vigia.motivo} ({' '.join(map(str, args[:1]))})")
+            classe = Lento if vigia.lento else Travou
+            raise classe(f"Tempo esgotado: {vigia.motivo} ({' '.join(map(str, args[:1]))})")
         r = subprocess.CompletedProcess(args, proc.returncode, b"".join(saida), b"".join(erro))
     if r.returncode != 0:
         err = r.stderr.decode("utf-8", "replace")[-3000:]

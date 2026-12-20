@@ -560,6 +560,52 @@ const lotes: LoteMock[] = [
   )
 }
 
+// ?cenario=travou (1.6.3): prévia que travou (revisão de cortes e da edição) e montagem que travou (o caso do Danilo:
+// Edição completa parada em erro; lote de cortes pronto com um corte que ficou lento demais).
+try {
+  if (new URLSearchParams(window.location.search).get('cenario') === 'travou') {
+    const dica = 'Feche outros programas e tente de novo, ou use “Gerar no modo seguro”.'
+    const rev = cortesSexta().map((c) => c.id === 'C2'
+      ? { ...c, previa_travou: true, previa_falha: 'Tempo esgotado: ffmpeg.exe ficou 120 s sem avançar (ffmpeg.exe)' }
+      : c.id === 'C4' ? { ...c, previa_falha: 'Falha ao executar ffmpeg: Error while filtering: Cannot allocate memory' } : c)
+    const vlog = lotes.find((l) => l.id === '2026-12-11_200000_vlog_semana')
+    if (vlog?.plano?.modo === 'edicao') {
+      vlog.plano.edicao.previa_travou = true
+      vlog.plano.edicao.previa_falha = 'A montagem do vídeo travou (parou de avançar) e foi interrompida.'
+    }
+    const ed = edicaoVlog()
+    const msgEd = `A montagem do vídeo travou 2 vezes e foi interrompida para não perder mais tempo. ${dica}`
+    ed.erro_render = msgEd
+    ed.previa_travou = true
+    const pronto = cortesSexta()
+    const c3 = pronto.find((c) => c.id === 'C3')
+    if (c3) c3.erro_render = `A montagem do vídeo travou: andava devagar demais e ia levar horas, então foi interrompida. ${dica}`
+    lotes.push(
+      {
+        id: '2026-12-20_020400_travou_edicao', nome: 'Sex 18/12 · Edição completa', criado: AGORA - 2 * H, modo: 'edicao',
+        formato: 'horizontal', etapa: 'erro', progresso: 0.4, mensagem: 'Erro na etapa renderizar',
+        erro: `Nenhum vídeo foi gerado. E1: ${msgEd}`,
+        log_final: '[02:04:09] Iniciando etapa renderizar\n[02:08:15] Vigia encerrou ffmpeg.exe: ffmpeg.exe ficou 120 s sem avançar\n[02:10:20] Vigia encerrou ffmpeg.exe: ffmpeg.exe ficou 120 s sem avançar',
+        videos: [{ id: 'V1', nome: 'dia_completo_celular.mp4', duracao: 2280, vertical: false, url: '', miniatura_url: miniatura(5, false) }],
+        plano: { modo: 'edicao', edicao: ed }, prontos: [], opcoes: { qualidade: '1080p' }, canal: 'danilo',
+      },
+      {
+        id: '2026-12-20_011500_travou_cortes', nome: 'Sáb 19/12 · 4 cortes', criado: AGORA - 3 * H, modo: 'cortes',
+        formato: 'vertical', etapa: 'pronto', progresso: 1, mensagem: '3 vídeo(s) pronto(s) e 1 com erro', erro: null,
+        log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: pronto },
+        prontos: pronto.filter((c) => c.aprovado && !c.erro_render).map((c, i) => prontoDe(c, i + 3)),
+        opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
+      },
+      {
+        id: '2026-12-20_010000_travou_revisao', nome: 'Sáb 19/12 · prévia travou', criado: AGORA - 1 * H, modo: 'cortes',
+        formato: 'vertical', etapa: 'revisao', progresso: 1, mensagem: '5 sugestões prontas para revisar', erro: null,
+        log_final: null, videos: videosSexta, plano: { modo: 'cortes', cortes: rev }, prontos: [],
+        opcoes: { quantidade: 5, qualidade: '1080p' }, avaliador: 'claude', canal: 'danilo', postar_em: diaLocal(AGORA),
+      },
+    )
+  }
+} catch { /* sem janela */ }
+
 // ?cenario=novato: app recém-instalado, sem nenhum lote (primeiros passos, novidades).
 // ?cenario=curto: um lote de um vídeo curto (2:10) que rendeu só 1 corte, sem reservas nem outras sugestões.
 try {
@@ -1116,6 +1162,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if ((r = m(/^\/api\/lotes\/([^/]+)\/renderizar$/))) {
     const l = achar(r[1])
     if (l.originais_apagados) throw new ErroApi(409, 'Os vídeos originais deste lote já foram apagados para liberar espaço.')
+    // 1.6.3: o último pedido (os testes conferem o "+seguro")
+    try { (window as unknown as { __ultimoRender?: unknown }).__ultimoRender = { lote: l.id, ...(corpo as object ?? {}) } } catch { /* sem janela */ }
     l.etapa = 'renderizando'
     l.etapa_desde = Date.now() / 1000
     l.progresso = 0

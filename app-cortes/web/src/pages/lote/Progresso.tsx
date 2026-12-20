@@ -1,9 +1,10 @@
-import { AlertOctagon, AlertTriangle, Check, CheckCircle2, Clapperboard, Loader2, RotateCcw, X } from 'lucide-react'
+import { AlertOctagon, AlertTriangle, Check, CheckCircle2, Clapperboard, Loader2, RotateCcw, ShieldCheck, X } from 'lucide-react'
 import type { Etapa, Lote } from '../../api/types'
 import { Aviso, Barra, Botao, BotaoCopiar, BotaoIcone, Cartao } from '../../components/ui'
 import { useState } from 'react'
 import { useApp } from '../../lib/contexto'
 import { cx, faltam } from '../../lib/formato'
+import { DICA_MODO_SEGURO } from './modoSeguro'
 
 const ETAPAS: { id: Etapa; nome: string; texto: string }[] = [
   { id: 'baixando', nome: 'Preparando os vídeos', texto: 'Conferindo e organizando os arquivos' },
@@ -153,7 +154,8 @@ export function PainelProgresso({ lote }: { lote: Lote }) {
   )
 }
 
-export function PainelErro({ lote, tentar, tentando }: { lote: Lote; tentar: () => void; tentando: boolean }) {
+/** seguro (1.6.3): gera de novo no modo seguro o que falhou (só quando a falha foi na montagem e o modo seguro ajuda). */
+export function PainelErro({ lote, tentar, tentando, seguro }: { lote: Lote; tentar: () => void; tentando: boolean; seguro?: () => void }) {
   const { sistema } = useApp()
   // o título já diz "O processamento parou no meio": tira essa frase do começo do erro para não repetir
   const corpoErro = (() => {
@@ -173,8 +175,10 @@ export function PainelErro({ lote, tentar, tentando }: { lote: Lote; tentar: () 
           {corpoErro && <p className="mt-2 text-[14px] leading-6 text-texto">{corpoErro}</p>}
           <div className="mt-5 flex gap-2">
             <Botao variante="primario" icone={RotateCcw} carregando={tentando} onClick={tentar}>Tentar de novo</Botao>
+            {seguro && <Botao icone={ShieldCheck} title={DICA_MODO_SEGURO} disabled={tentando} onClick={seguro}>Gerar no modo seguro</Botao>}
             <BotaoCopiar tam="md" texto={relatorio} rotulo="Copiar detalhes" />
           </div>
+          {seguro && <p className="mt-2 text-[13px] leading-5 text-texto2">Modo seguro: {DICA_MODO_SEGURO.charAt(0).toLowerCase() + DICA_MODO_SEGURO.slice(1)}</p>}
           {lote.log_final && (
             <details className="mt-5">
               <summary className="cursor-pointer text-[13px] text-texto3 hover:text-texto2">Detalhes técnicos (para quem for ajudar)</summary>

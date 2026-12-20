@@ -21,6 +21,7 @@ import type { PadroesAuto } from './automacao'
 import { PainelOQueFez, ResumoAutomacao, TEXTO_SELOS_DESLIGADOS } from './OQueOAppFez'
 import { AjustesExtras, SeloPergunta, SeloValores } from './Revisao141'
 import { SeloMarcado } from '../../components/CartaoCorteCompacto'
+import { avisoPrevia } from './modoSeguro'
 
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
@@ -248,6 +249,9 @@ export const CartaoCorte = memo(function CartaoCorte({
   const notas = NOTAS.map(([r, k]) => `${r} ${c[k]}`).join(' · ')
   // avisos viram frases com ação (o que fazer), não etiquetas soltas
   const avisos: { chave: string; texto: string; acao?: { rotulo: string; fazer: () => void }; titulo?: string }[] = []
+  // 1.6.3: a prévia travou (ou deu erro) neste PC: a montagem pode travar também. Fica em primeiro, à vista.
+  const prev = avisoPrevia(c)
+  if (prev) avisos.push({ chave: 'previa', texto: prev.texto, titulo: prev.titulo })
   if (longoCurto) avisos.push({
     chave: 'longo', texto: `Tem ${mmss(c.duracao_estimada)}; precisa de ${mmss(longoMin)} para monetizar no TikTok.`,
     titulo: 'Conta depois de tirar as pausas. Aumente o fim do trecho (sem encher linguiça) ou use outro corte longo.',

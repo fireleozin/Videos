@@ -20,6 +20,7 @@ import { usePlano } from './usePlano'
 import { useOferecerAbrirComWindows, AvisoNoite, SeloNoite } from '../../components/FilaNoite'
 import { apiFila } from '../../api/fila'
 import { AjudaRevisao } from '../../components/AjudaTelas'
+import { seguroAjuda } from './modoSeguro'
 
 const temPreviaGerando = (l?: Lote) =>
   !!l?.plano && (l.plano.modo === 'cortes' ? l.plano.cortes.some((c) => c.previa_estado === 'gerando') : l.plano.edicao.previa_estado === 'gerando')
@@ -118,6 +119,24 @@ export default function LotePagina() {
       toast.erro(e)
     } finally {
       setTentandoUm(null)
+    }
+  }
+  /** 1.6.3: gera no modo seguro (tudo no processador, blocos menores, sem os extras). `um`: só um item que falhou
+   *  (o botão do cartão mostra que está carregando); sem `um`, os itens da lista (os prontos não são refeitos). */
+  async function gerarSeguro(itens: string[], um = false) {
+    if (um) setTentandoUm(`seguro:${itens[0]}`)
+    else setGerando(true)
+    try {
+      await api.renderizar(id, [...itens, '+seguro'])
+      toast.ok('Gerando no modo seguro: demora mais e sai sem efeitos extras. Dá para acompanhar no topo da tela.')
+      setAjustar(false)
+      recarregar()
+      atualizarAtividade()
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      if (um) setTentandoUm(null)
+      else setGerando(false)
     }
   }
   function abrirAjustes() {
@@ -237,9 +256,9 @@ export default function LotePagina() {
 
   const noite = lote.etapa === 'revisao' && !lote.noite   // 1.6.1: "Gerar à noite" só na revisão
   const revisao = plano && (plano.modo === 'cortes'
-    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} aoGerarANoite={noite ? gerarANoite : undefined} recarregar={recarregar} gerando={gerando}
+    ? <RevisaoCortes lote={lote} plano={plano} edit={edit} config={config} aoRenderizar={renderizar} aoGerarSeguro={(ids) => gerarSeguro(ids)} aoGerarANoite={noite ? gerarANoite : undefined} recarregar={recarregar} gerando={gerando}
         rotuloRender={lote.etapa === 'pronto' ? (n) => `Gerar ${n} de novo` : undefined} />
-    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} aoGerarANoite={noite ? () => gerarANoite() : undefined} recarregar={recarregar} gerando={gerando}
+    : <RevisaoEdicao lote={lote} plano={plano} edit={edit} aoRenderizar={() => renderizar()} aoGerarSeguro={() => gerarSeguro([plano.edicao.id])} aoGerarANoite={noite ? () => gerarANoite() : undefined} recarregar={recarregar} gerando={gerando}
         rotuloRender={lote.etapa === 'pronto' ? 'Gerar de novo' : undefined} />)
 
   const ajustarEGerar = plano && (
@@ -270,10 +289,11 @@ export default function LotePagina() {
       {andamento(lote.etapa) && <PainelProgresso lote={lote} />}
       {lote.etapa === 'renderizando' && <ProntosChegando lote={lote} />}
       {/* falha só na geração dos vídeos: "Tentar de novo" gera de novo (não refaz a análise, que trocaria as edições) */}
-      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => (falhas.length ? renderizar() : reanalisar(false))} tentando={tentando || gerando} />}
+      {lote.etapa === 'erro' && <PainelErro lote={lote} tentar={() => (falhas.length ? renderizar() : reanalisar(false))} tentando={tentando || gerando}
+        seguro={!lote.originais_apagados && falhas.some((f) => seguroAjuda(f.motivo)) ? () => gerarSeguro(falhas.map((f) => f.id)) : undefined} />}
       {lote.etapa === 'erro' && falhas.length > 0 && (
         <div className="mx-auto mt-5 max-w-2xl">
-          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} tentando={tentandoUm} aoAjustar={abrirAjustes} />
+          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} />
           {!lote.originais_apagados && ajustarEGerar}
         </div>
       )}
@@ -288,7 +308,7 @@ export default function LotePagina() {
               <span className="mt-1.5 flex items-center gap-1.5 text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Gerado sem IA: revise os títulos e as descrições antes de postar.</span>
             )}
           </Aviso>
-          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} tentando={tentandoUm} aoAjustar={abrirAjustes} className="mb-3" />
+          <NaoGerados lote={lote} falhas={falhas} aoTentar={tentarUm} aoSeguro={(f) => gerarSeguro([f], true)} tentando={tentandoUm} aoAjustar={abrirAjustes} className="mb-3" />
           {lote.prontos.length ? <Prontos lote={lote} aoMudar={(prontos) => setDados({ ...lote, prontos })} />
             : <Vazio icone={Clapperboard} titulo="Nenhum vídeo pronto" texto="A geração terminou sem vídeos. Ajuste abaixo e gere de novo." />}
           {lote.originais_apagados ? (

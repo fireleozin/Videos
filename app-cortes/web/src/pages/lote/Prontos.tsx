@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ChevronRight, Clock, Cpu, EyeOff, Split, History, RotateCcw, Send, SlidersHorizontal, Undo2 } from 'lucide-react'
+import { AlertTriangle, ChevronRight, Clock, Cpu, EyeOff, Split, History, RotateCcw, Send, ShieldCheck, SlidersHorizontal, Undo2 } from 'lucide-react'
 import { api } from '../../api/client'
 import { useToast } from '../../components/Toast'
 import { BotaoAbrirPasta, caminhoNoLote } from '../../components/AbrirPasta'
@@ -14,6 +14,7 @@ import { agoraHHMM, cx, diaDePostar, diaISO, mmss, situacaoHorario, textoHorario
 import { linkPublicar } from '../../lib/publicar'
 import { AvisoCurtaFalhou } from './VersaoCurta'
 import { SeloAprovadoPeloApp } from '../../components/FilaNoite'
+import { DICA_MODO_SEGURO, seguroAjuda } from './modoSeguro'
 
 const DICA: [string, string][] = [
   ['Tela preta', 'Confira o trecho; se for transição da câmera, encurte o fim.'],
@@ -242,18 +243,22 @@ function explicar(motivo: string): { frase: string; tecnico?: string; dica: stri
   if (m && m[1].trim().length > 6) { t = m[1].trim(); tecnico = m[2].trim() }
   t = t.replace(/v[ií]deo V(\d+)/g, 'vídeo $1').replace(/\bV(\d+)\b/g, 'vídeo $1')
   const frase = `${t[0]?.toUpperCase() ?? ''}${t.slice(1)}${/[.!?…]$/.test(t) ? '' : '.'}`
-  const dica = /trecho/i.test(t) ? 'Ajuste o trecho na revisão e gere de novo.'
-    : /trav|tempo esgotado/i.test(t) ? 'Feche programas pesados e tente de novo.'
-    : 'Tente de novo. Se falhar outra vez, ajuste o trecho na revisão.'
+  // 1.6.3: a mensagem de trava do motor já traz o que fazer ("…ou use “Gerar no modo seguro”"): não repete
+  const dica = /modo seguro|reinicie/i.test(t) ? ''
+    : /trecho/i.test(t) ? 'Ajuste o trecho na revisão e gere de novo.'
+    : /trav|tempo esgotado/i.test(t) ? 'Feche programas pesados e tente de novo, ou use “Gerar no modo seguro”.'
+    : 'Tente de novo. Se falhar outra vez, use “Gerar no modo seguro” ou ajuste o trecho na revisão.'
   return { frase, tecnico, dica }
 }
 
-export function NaoGerados({ lote, falhas, aoTentar, tentando, aoAjustar, className }: {
+export function NaoGerados({ lote, falhas, aoTentar, aoSeguro, tentando, aoAjustar, className }: {
   lote: Lote
   falhas: FalhaRender[]
   /** Gera de novo só este corte (POST /renderizar com o id). */
   aoTentar?: (id: string) => void
-  /** id do corte que está sendo pedido agora */
+  /** 1.6.3: gera de novo só este corte no modo seguro (POST /renderizar com o id e "+seguro"). */
+  aoSeguro?: (id: string) => void
+  /** id do corte que está sendo pedido agora ("seguro:<id>" quando for no modo seguro) */
   tentando?: string | null
   /** Abre a revisão para ajustar os trechos. */
   aoAjustar?: () => void
@@ -278,7 +283,7 @@ export function NaoGerados({ lote, falhas, aoTentar, tentando, aoAjustar, classN
               </div>
               <h3 className="mt-1.5 truncate text-[15px] font-semibold leading-6" title={f.titulo}>{f.titulo || 'Sem título'}</h3>
               <p className="mt-1 text-[13px] leading-5 text-texto">{frase}</p>
-              <p className="text-[13px] leading-5 text-texto2">{lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados: para refazer, crie um lote novo com os vídeos.' : dica}</p>
+              {(lote.originais_apagados || dica) && <p className="text-[13px] leading-5 text-texto2">{lote.originais_apagados ? 'Os vídeos originais deste lote já foram apagados: para refazer, crie um lote novo com os vídeos.' : dica}</p>}
               {tecnico && (
                 <details className="group mt-0.5">
                   <summary className="-ml-1.5 flex h-8 w-fit cursor-pointer list-none items-center gap-1 rounded-md px-1.5 text-[12px] text-texto3 hover:bg-painel2 hover:text-texto2 [&::-webkit-details-marker]:hidden">
@@ -289,7 +294,11 @@ export function NaoGerados({ lote, falhas, aoTentar, tentando, aoAjustar, classN
               )}
               {(podeTentar || aoAjustar) && (
                 <div className="mt-3 flex flex-wrap gap-2">
-                  {podeTentar && <Botao icone={RotateCcw} carregando={tentando === f.id} disabled={!!tentando && tentando !== f.id} onClick={() => aoTentar!(f.id)}>Tentar de novo só este corte</Botao>}
+                  {podeTentar && <Botao icone={RotateCcw} carregando={tentando === f.id} disabled={!!tentando && tentando !== f.id} onClick={() => aoTentar!(f.id)}>Tentar de novo só este {lote.modo === 'edicao' ? 'vídeo' : 'corte'}</Botao>}
+                  {podeTentar && aoSeguro && seguroAjuda(f.motivo) && (
+                    <Botao icone={ShieldCheck} title={DICA_MODO_SEGURO} carregando={tentando === `seguro:${f.id}`}
+                      disabled={!!tentando && tentando !== `seguro:${f.id}`} onClick={() => aoSeguro(f.id)}>Gerar no modo seguro</Botao>
+                  )}
                   {aoAjustar && !lote.originais_apagados && <Botao variante="fantasma" icone={SlidersHorizontal} onClick={aoAjustar}>Ajustar na revisão</Botao>}
                 </div>
               )}
