@@ -351,3 +351,12 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   legenda vêm primeiro; exportar DaVinci/Premiere e FilmCraft depois). IA local (1.7) e postar automático (1.8) descem.
 - Regras do projeto valem: IA paga é "plus" (o chat precisa funcionar sem Claude para os pedidos comuns), render final
   no nosso motor (placa desfocada, bipe, legenda branca, HDR), nada no C:.
+
+## 1.6.3 publicada (21/12) e decisões de marca (20/12)
+- 1.6.3 publicada: críticos finais funções 90, interface 91, visual 92; premissas ok. Depois da publicação, ajustes
+  pedidos pelos críticos que ficaram para a 1.6.4: trava por arquivo na medição do HDR (midia.pico_hdr), medir 8
+  posições, "R$" separado do número na narração, alfa do desfoque calculado uma vez (alphamerge), selo/aviso do teste
+  da placa com FFmpeg antigo, M1 da interface (Meus lotes/Hoje com lote em erro e vídeo mantido), textos B1–B7.
+- Marca (dona): logo = opção 2 "D com play vazado"; slogan = "Corta, legenda, destaca."; mescla com o protótipo de
+  rolo APROVADA (aplicar numa versão própria, com críticos); site = o ATUAL; trocar o nome do app para Destaq JÁ, na
+  próxima versão, junto com a logo. Lembrete da página da marca: conferir no INPI nome e símbolo antes de registrar.
