@@ -17,8 +17,10 @@ import urllib.request
 import zipfile
 from pathlib import Path
 
+# 1.6.2.3: ramo ESTÁVEL 8.1 (só recebe correções), não o "master" de desenvolvimento, que muda todo dia e já
+# quebrou o app duas vezes (drawbox com t na 1.6.2.1; -vsync removido e grafo de placas lento em 12/2026).
 FFMPEG_ZIP = ("https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/"
-              "ffmpeg-master-latest-win64-gpl.zip")
+              "ffmpeg-n8.1-latest-win64-gpl-8.1.zip")
 DEEPFILTER_EXE = ("https://github.com/Rikorose/DeepFilterNet/releases/download/v0.5.6/"
                   "deep-filter-0.5.6-x86_64-pc-windows-msvc.exe")   # MIT/Apache-2.0
 CLAUDE_PACOTE = "https://registry.npmjs.org/@anthropic-ai/claude-code-win32-x64/latest"

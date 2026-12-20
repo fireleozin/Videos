@@ -77,7 +77,10 @@ def test_desfoques_por_video_e_por_tempo():
     assert areas[1]["x"] + areas[1]["w"] <= 1.0 and areas[1]["y"] + areas[1]["h"] <= 1.0   # cortada na borda
     inf = SimpleNamespace(largura=1920, altura=1080)
     f = er.filtro_borrar({"borrar": areas, "inf": inf}, 3)
-    assert f.startswith(",split=2[bz3_0a]") and "enable='between(t,2.000,4.000)'" in f
+    # 1.6.2.3: a fonte é dividida UMA vez (2 áreas = split=3) e não um split=2 encadeado por área (no FFmpeg 8 a
+    # corrente ficava exponencialmente lenta e a montagem "travava duas vezes")
+    assert f.startswith(",split=3[bz3m][bz3b0][bz3b1]") and f.count("split=") == 1
+    assert "enable='between(t,2.000,4.000)'" in f
     # a caixa cresce 36 px para cada lado (35% do lado menor) e o borrão some aos poucos nessa folga (borda macia)
     assert "crop=456:180:156:72" in f and "overlay=156:72" in f and "geq=" in f and "a='255*clip(" in f
     assert er.filtro_borrar({"borrar": [], "inf": inf}, 0) == ""
@@ -207,7 +210,8 @@ def test_quadro_de_fora_leva_as_areas_do_instante():
                                                  {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1, "t0": 4.0, "t1": 6.0}]}
     f = er.filtro_borrar_quadro(t, "2g1", 1.0)
     assert f.count("split=2") == 1 and "enable" not in f       # só a do corte todo; imagem parada = sem tempo
-    assert er.filtro_borrar_quadro(t, "2g1", 5.0).count("split=2") == 2
+    f5 = er.filtro_borrar_quadro(t, "2g1", 5.0)
+    assert f5.count("split=3") == 1 and f5.count("overlay=") == 2      # as duas áreas valem às 5 s
     assert er.filtro_borrar_quadro({"inf": inf, "borrar": []}, "x", 1.0) == ""
 
 
@@ -258,3 +262,13 @@ def test_animacao_pode_durar_o_corte_todo():
                                   "efeito": "x"}])
     assert eds[0]["fim"] == 20.5 and eds[0]["inteiro"] is True
     assert eds[1]["fim"] == 0.5 + er.DUR_FAIXA["pronto"][1]                   # efeito pronto comum: até 8 s
+
+
+def test_muitas_placas_nao_encadeiam_split():
+    """Placa seguida quadro a quadro gera dezenas de áreas: o grafo divide a fonte uma vez só e encadeia só os
+    overlays, que terminam sem rótulo (o _grafo continua a cadeia com vírgula)."""
+    inf = SimpleNamespace(largura=1280, altura=720)
+    areas = [{"x": 0.3, "y": 0.4, "w": 0.2, "h": 0.06, "t0": k * 0.13, "t1": k * 0.13 + 0.2} for k in range(40)]
+    f = er.filtro_borrar({"borrar": areas, "inf": inf}, 0)
+    assert f.count("split=") == 1 and f.count("overlay=") == len(areas[:er.MAX_AREAS_TRECHO])
+    assert not f.rstrip().endswith("]")

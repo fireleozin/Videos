@@ -444,7 +444,7 @@ def presenca(caminho: str, inf: midia.InfoVideo | None = None) -> list:
         return json.loads(arq.read_text(encoding="utf-8"))
     alt = int(round(LARG_ANALISE * inf.altura / max(inf.largura, 1) / 2) * 2)
     proc = subprocess.Popen(
-        [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey"] + midia.HWACCEL + ["-i", caminho, "-vsync", "0",
+        [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey"] + midia.HWACCEL + ["-i", caminho] + midia.args_sem_repetir_quadro() + [
          "-vf", f"scale={LARG_ANALISE}:{alt},{sdr}format=bgr24", "-f", "rawvideo", "-"],
         stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     tam = LARG_ANALISE * alt * 3
@@ -457,7 +457,7 @@ def presenca(caminho: str, inf: midia.InfoVideo | None = None) -> list:
     proc.wait()
     if not quadros and midia.HWACCEL:   # a placa recusou: lê de novo pelo processador
         proc = subprocess.Popen(
-            [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", caminho, "-vsync", "0",
+            [midia.FFMPEG, "-v", "error", "-skip_frame", "nokey", "-i", caminho] + midia.args_sem_repetir_quadro() + [
              "-vf", f"scale={LARG_ANALISE}:{alt},{sdr}format=bgr24", "-f", "rawvideo", "-"],
             stdout=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         while True:

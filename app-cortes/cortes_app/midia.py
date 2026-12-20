@@ -362,6 +362,12 @@ def versao_ffmpeg() -> int:
         return 0
 
 
+def args_sem_repetir_quadro() -> list:
+    """Saída sem duplicar nem descartar quadros. O FFmpeg 5+ usa -fps_mode passthrough; o -vsync antigo foi
+    removido no FFmpeg 8/master ("Unrecognized option 'vsync'"). A versão "N-xxxxx" (master) conta como nova."""
+    return ["-fps_mode", "passthrough"] if versao_ffmpeg() >= 5 else ["-vsync", "0"]
+
+
 def args_filtro_arquivo(nome: str) -> list:
     """Lê o filtro de um arquivo (evita o limite de tamanho da linha de comando do Windows).
     O FFmpeg 7+ trocou -filter_complex_script por -/filter_complex."""

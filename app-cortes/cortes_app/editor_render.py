@@ -427,7 +427,6 @@ def filtro_borrar(t: dict, i) -> str:
             en = f":enable='between(t,{float(ar['t0']):.3f},{float(ar['t1']):.3f})'"
             # o pedaço borrado só é calculado no tempo dele (com dezenas de placas, o resto do vídeo não paga)
             corte = f"trim=start={float(ar['t0']):.3f}:end={float(ar['t1']) + 0.05:.3f},"
-        r = f"bz{i}_{k}"
         # reduz ~12x e amplia de volta: borrão forte e barato, que não deixa ler letra nem número
         # tamanho reduzido sempre PAR (yuv420p) e nunca menor que 20x12: o gblur num quadro minúsculo (ex.: 13x5 de
         # uma placa pequena) estragava a cor e a placa saía como um bloco VERDE. Nesse caso o borrão compensa
@@ -454,10 +453,26 @@ def filtro_borrar(t: dict, i) -> str:
             for tt in termos[1:]:
                 expr = f"min({expr},{tt})"
             macio = f"format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':a='255*clip({expr},0,1)',"
-        partes.append(f",split=2[{r}a][{r}b];[{r}b]{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
-                      f"{gb}{macio}scale={w2}:{h2}:flags=bicubic[{r}c];[{r}a][{r}c]overlay={x0}:{y0}"
-                      f"{':eof_action=pass' if corte else ''}{en}")
-    return "".join(partes)
+        partes.append((f"{corte}crop={w2}:{h2}:{x0}:{y0},scale={pw}:{ph}:flags=area,"
+                       f"{gb}{macio}scale={w2}:{h2}:flags=bicubic",
+                       f"overlay={x0}:{y0}{':eof_action=pass' if corte else ''}{en}"))
+    if not partes:
+        return ""
+    # 1.6.2.3: a fonte é dividida UMA vez (split=N+1) e os pedaços borrados entram numa fila de overlays.
+    # Antes era um split=2 por área, encadeado: no FFmpeg novo (8.x/master) cada elo a mais deixava o grafo
+    # exponencialmente mais lento (17+ áreas, comum numa placa seguida quadro a quadro, nunca terminava e o
+    # vigia encerrava a montagem: "travou duas vezes").
+    r = f"bz{i}"
+    n = len(partes)
+    txt = f",split={n + 1}[{r}m]" + "".join(f"[{r}b{k}]" for k in range(n))
+    txt += "".join(f";[{r}b{k}]{cadeia}[{r}c{k}]" for k, (cadeia, _) in enumerate(partes))
+    ant = f"{r}m"
+    for k, (_, ov) in enumerate(partes):
+        txt += f";[{ant}][{r}c{k}]{ov}"
+        if k < n - 1:
+            ant = f"{r}o{k}"
+            txt += f"[{ant}]"
+    return txt
 
 
 def filtro_borrar_quadro(t: dict, rot, parado: float) -> str:
