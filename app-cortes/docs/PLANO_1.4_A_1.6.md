@@ -320,3 +320,14 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   áreas nunca terminam e o vigia encerrava a montagem ("travou duas vezes"). Agora split=N+1 uma vez e fila de
   overlays. -vsync removido no master: rostos.py usa -fps_mode. Instalador passa para o ramo estável 8.1.
   169 testes de mídia passaram no FFmpeg master e no 6.1; 936 rápidos. Danilo: atualizar e mandar o lote de novo.
+- 20/12 agente de bugs LEVE (1.6.2.3, caminho do Danilo, FFmpeg master): NADA bloqueia. Edição completa com placa
+  gerou em 3 min; atualização 1.6.2.2→1.6.2.3 simulada funcionou. Para a 1.6.3: (1) Novidades 1.4–1.6.2 abre em cima
+  de quem acabou de instalar (ModalNovidades.tsx:200; gravar a versão atual se não há lotes na 1ª abertura);
+  (2) Primeiros passos encolhem de 9 para 5 depois do 1º vídeo (Hoje.tsx:149 "experiente"); (3) quem está no FFmpeg
+  master continua nele ao atualizar (instalador pula se ffmpeg.exe existe): trocar para o 8.1 quando a versão começa
+  com "N-" (decidir com a dona); (4) frase "Dá para quase sem espaço" (Agendamento.tsx:255 + diaADia.ts:148);
+  (5) "só os 1 corte… reservas" sem reservas; (6) selo de ganho sobre o gancho na prévia do Estúdio; (7) teste do PC
+  mostra a versão do versao.json do código (uma atrás): usar versao_instalada.json; (8) sem versao_instalada.json o
+  app se acha 0.0.0: cair no versao.json; (9) textos: vídeo de 2 min rende 1 corte (avisar), "transformar deitado em
+  pé" com vídeo já em pé, etapa "Baixando" sem links, estimativa no começo, Edição completa com 1440p num PC fraco,
+  rodapé do menu cortado em 1366×768.
