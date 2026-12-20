@@ -336,3 +336,13 @@ aceite.
    ênfase, memes e pop-ups automáticos) para ele ajustar?
 5. **Quando ele diz "sempre"** (ex.: "dinheiro sempre verde"), a regra vale só para o Destaque Cut ou também para os
    Cortes e a Edição completa automáticos do canal?
+
+## Decisões da dona (20/12, depois do plano)
+- Danilo edita no PC E no celular, inclusive fora de casa com o PC desligado (plano do celular: docs/CELULAR.md).
+- Projeto do Destaque Cut começa LIMPO (só as regras fixas do canal: placa, bipe, dinheiro verde, legenda branca);
+  sugestões automáticas só com o botão "Sugerir pra mim".
+- "Sempre" no chat vale no Destaque Cut. O app PERGUNTA uma vez ("Guardei. Quer que valha também nos cortes
+  automáticos?"); se ele disser sim, a regra passa a valer também nos cortes automáticos do canal.
+- Base do editor: adaptar o OpenCut (MIT, "CapCut de graça") ao nosso modelo, em vez de fazer do zero.
+- Danilo usava o CapCut PAGO; ele vai gravar um vídeo mostrando como usa (referência para o chat e a tela).
+- O diagnóstico de 16/12 (RX 6600, D: 1 TB) era da dona, não do Danilo; o PC dele ainda é desconhecido.
