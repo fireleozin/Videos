@@ -57,6 +57,8 @@ def aparencia(ap: dict, corte: dict) -> dict:
             leg[k] = config._booleano(v, k == "ligada")
     out = config._conforme_padrao(config.mesclar(ap, dict(extra, legenda=leg)), config.APARENCIA)
     out["legenda"]["_projeto"] = frozenset(leg)
+    if corte.get("manter_tudo"):         # dinheiro verde é regra fixa do canal: vale em todo estilo de legenda
+        out["legenda"].setdefault("cor_dinheiro", legendas.COR_VERDE)
     return out
 
 

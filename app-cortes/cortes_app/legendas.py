@@ -825,7 +825,7 @@ def _numeros_do_projeto(juntas: list, hora_algarismo: bool, regras: dict) -> tup
         if not prefixo:
             grana.update((w[0], w[1]) for w in juntas[i0:i1 + 1 + bool(moeda)])
         return prefixo
-    out = _numeros_por_extenso(juntas, h_alg, bool(num) or h_alg, aceita)
+    out = _numeros_por_extenso(juntas, h_alg, bool(num) or hora_algarismo, aceita)
     if prefixo:
         out = numeros.prefixar_dinheiro(out)
     if hora == "extenso" or num == "extenso":
@@ -1028,6 +1028,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
         if proj and "pos_y_pct" in proj:                    # altura pedida no projeto: nunca embaixo dos botões do app
             y_leg = int(min(max(y_leg, (Y_MIN_LEGENDA + 55) * H / 1920), (Y_MAX_LEGENDA - 55) * H / 1920))
         tam_leg, tam_tit = int(88 * escala_leg), int(72 * escala_tit)
+        if proj and "max_palavras" in proj:                 # mais palavras por vez: letra um pouco menor
+            tam_leg = int(tam_leg * _menor_por_palavras(int(leg.get("max_palavras", 3))))
     else:
         y_titulo = 150
         tam_leg, tam_tit = int(46 * escala_leg), int(60 * escala_tit)
@@ -1158,8 +1160,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             estilo_leg = "padrao"
     if mostrar_legendas and vertical and estilo_leg not in ESTILOS_NOVOS:
         n_pal, letras = int(leg.get("max_palavras", 3)), 16 if escala_leg >= 0.95 else 20
-        if proj and "max_palavras" in proj and n_pal > 3:       # mais palavras por vez: letra um pouco menor
-            tam_leg, letras = int(tam_leg * _menor_por_palavras(n_pal)), 7 * n_pal
+        if proj and "max_palavras" in proj and n_pal > 3:       # mais palavras por vez (a letra já diminuiu)
+            letras = 7 * n_pal
         if proj and leg.get("caixa_alta") is False:
             _caixa_de_frase(pal_leg)
             for wd in pal_leg:
@@ -1197,7 +1199,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                 ancoras_emoji = []
     n_depois_leg = len(ocupado)
     if mostrar_legendas and not vertical and proj is not None:
-        ev_l, faixas = _legenda_deitada(pal, leg, W, H, tam_leg, fim_legendas, ceder)
+        ev_l, faixas = _legenda_deitada(pal, leg, W, H, tam_leg, fim_legendas, ceder, [t for x in livres for t in x[4:]])
         ev += ev_l
         ocupado += faixas
         n_depois_leg = len(ocupado)
@@ -1332,9 +1334,10 @@ def _em_linhas(ps: list, larg_max: float, medir) -> list:
     return [ps[:c], ps[c:]]
 
 
-def _legenda_deitada(pal: list, leg: dict, W: int, H: int, tam: int, fim_legendas: float, ceder) -> tuple:
+def _legenda_deitada(pal: list, leg: dict, W: int, H: int, tam: int, fim_legendas: float, ceder, trocas: list) -> tuple:
     """A legenda de frase do 16:9 num projeto do Destaq Cut: obedece cor, tamanho, altura, fundo, caixa alta, palavras por
-    vez, destaque (só se o projeto escolheu a cor dele) e o verde do dinheiro. (eventos, faixas ocupadas)."""
+    vez, destaque (só se o projeto escolheu a cor dele) e o verde do dinheiro. trocas = instantes em que um texto posto à mão entra ou sai:
+    a frase pode mudar de altura ali. Devolve (eventos, faixas ocupadas)."""
     proj = leg.get("_projeto") or ()
     maiusc, fundo = leg.get("caixa_alta") is True, leg.get("fundo") is not False
     por_vez = int(leg.get("max_palavras", 3)) if "max_palavras" in proj else 0
@@ -1364,14 +1367,23 @@ def _legenda_deitada(pal: list, leg: dict, W: int, H: int, tam: int, fim_legenda
     linhas = [_em_linhas(fr, larg_max, medir) for fr in frases]
     meia = {id(fr): alt * len(li) / 2 + 0.22 * tam for fr, li in zip(frases, linhas)}
     larg = {id(fr): max(medir(x) for x in li) + 0.8 * tam for fr, li in zip(frases, linhas)}
-    ys = []
-    for fr in frases:
+    vezes, ys = [], []           # [(frase, linhas, ini, fim)]: a frase dividida pela entrada ou saída de um texto repete
+    for bi, (fr, li) in enumerate(zip(frases, linhas)):
+        ini, fim = fr[0]["t"], min(fr[-1]["fim"] + 0.6, fim_legendas)
+        if bi + 1 < len(frases):
+            fim = min(fim, frases[bi + 1][0]["t"])
+        if fim <= ini:
+            continue
         m = meia[id(fr)]
         # sem altura escolhida, o pé da legenda fica no lugar de sempre (60 px da borda de baixo)
         y = H * leg.get("pos_y_pct", 90) / 100 if "pos_y_pct" in proj else H - 60 - m
-        ys.append(int(min(max(y, 30 + m), H - 30 - m)))
+        pontos = [ini] + sorted(t for t in set(trocas) if ini + 0.3 < t < fim - 0.3) + [fim]
+        for a, b in zip(pontos, pontos[1:]):
+            vezes.append((fr, li, a, b))
+            ys.append(int(min(max(y, 30 + m), H - 30 - m)))
     if ceder:
-        ys = ceder(frases, ys, lambda fr: meia[id(fr)], lambda fr: larg[id(fr)])
+        blocos = [[{"t": a, "fim": b - 0.6, "de": id(fr)}] for fr, _, a, b in vezes]
+        ys = ceder(blocos, ys, lambda bl: meia[bl[0]["de"]], lambda bl: larg[bl[0]["de"]])
     verde, branco = _cor_tag(leg.get("cor_dinheiro") or COR_VERDE), _cor_tag(leg.get("cor", "#FFFFFF"))
     dest = _cor_tag(leg.get("cor_destaque", "#FFE14D"))
     borda = "\\bord0\\shad0" if fundo else f"\\bord{tam * 0.075:.1f}\\3c&H000000&\\shad{tam * 0.05:.1f}\\4c&H000000&\\4a&H70&"
@@ -1379,13 +1391,8 @@ def _legenda_deitada(pal: list, leg: dict, W: int, H: int, tam: int, fim_legenda
     def cor(x):
         return verde if x.get("dinheiro") else dest if destaca and x.get("chave") else branco
     ev, faixas = [], []
-    for bi, (fr, li) in enumerate(zip(frases, linhas)):
-        ini, fim = fr[0]["t"], min(fr[-1]["fim"] + 0.6, fim_legendas)
-        if bi + 1 < len(frases):
-            fim = min(fim, frases[bi + 1][0]["t"])
-        if fim <= ini:
-            continue
-        m, y = meia[id(fr)], ys[bi]
+    for (fr, li, ini, fim), y in zip(vezes, ys):
+        m = meia[id(fr)]
         if fundo:
             ev.append(_fundo(ini, fim, W / 2, y, larg[id(fr)], 2 * m))
         partes, atual = [], None
@@ -2792,7 +2799,7 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
         ys = ceder(blocos, ys, lambda bl: meia, lambda bl: min(est.largura(bl), est.larg_max))
     ev, faixas, ancoras = [], [], []
     if est.fundo:
-        ev += _fundos(blocos, ys, lambda bl: max(est.largura(x, _tam_bloco(est, bl)) for x in (
+        ev += _fundos(blocos, ys, lambda bl: (1.12 if estilo == "uma_palavra" else 1.0) * max(est.largura(x, _tam_bloco(est, bl)) for x in (
             _quebra_2(est, bl, _tam_bloco(est, bl)) if est.linhas == 2 else [bl])), meia, W, fim_legendas)
     desenho = _DESENHOS[estilo]
     for bi, bl in enumerate(blocos):
@@ -3266,18 +3273,28 @@ PALAVROES_LEGENDA = {"cacete": "c*cete", "fdp": "f*p", "pqp": "p*p", "vsf": "v*f
 
 
 def _mapa_palavroes(cfg: dict | None) -> dict:
-    """Palavrão -> mascarado (a lista da censura do app, as gírias da narração, como "carai", e PALAVROES_LEGENDA)."""
+    """Palavrão -> mascarado (a lista da censura do app, as gírias da narração, como "carai", e PALAVROES_LEGENDA). Só
+    leitura: o mesmo mapa é reaproveitado enquanto a censura não mudar."""
+    return _mapa_guardado(_chave_censura(cfg), tuple((config.PADRAO.get("censura") or {}).items()))[0]
+
+
+def _chave_censura(cfg: dict | None) -> tuple:
+    cen = (cfg or {}).get("censura")   # só as entradas de palavrão (as trocas do "jeito de falar" não têm "*")
+    return tuple((str(k).lower(), str(v)) for k, v in cen.items() if "*" in str(v)) if isinstance(cen, dict) else ()
+
+
+@lru_cache(maxsize=16)
+def _mapa_guardado(censura: tuple, padrao: tuple) -> tuple:
+    """(mapa, palavrões sem acento)"""
     mapa = dict(PALAVROES_LEGENDA)
-    mapa.update(config.PADRAO.get("censura") or {})
+    mapa.update(padrao)
     try:
         from .narracao import PALAVROES_EXTRA
         mapa.update(PALAVROES_EXTRA)
     except Exception:
         pass
-    cen = (cfg or {}).get("censura")
-    if isinstance(cen, dict):        # só as entradas de palavrão (as trocas do "jeito de falar" não têm "*")
-        mapa.update({str(k).lower(): str(v) for k, v in cen.items() if "*" in str(v)})
-    return mapa
+    mapa.update(censura)
+    return mapa, frozenset(_sem_acento(k) for k in mapa)
 
 
 def _mascara_generica(palavra: str) -> str:
@@ -3315,7 +3332,7 @@ def e_palavrao(palavra: str, cfg: dict | None = None) -> bool:
     except Exception:
         pass
     nuc = _sem_acento(re.sub(r"[^\wÀ-ú]", "", str(palavra)).lower())
-    return bool(nuc) and nuc in {_sem_acento(k) for k in _mapa_palavroes(cfg)}
+    return bool(nuc) and nuc in _mapa_guardado(_chave_censura(cfg), tuple((config.PADRAO.get("censura") or {}).items()))[1]
 
 
 def _cobre(t: dict, w) -> bool:

@@ -1,10 +1,12 @@
 """Textos na tela do Destaq Cut: os itens tipo "texto" de corte["edicoes"] desenhados no mesmo .ass da legenda.
 
 Item (docs/destaq_cut/CONTRATO.md, seções 4 e 8):
-  {"id","tipo":"texto","video","inicio","fim","trecho"?, "texto","estilo": contorno|dinheiro|tarja,
+  {"id","tipo":"texto","video","inicio","fim","trecho"?,"inteiro"?, "texto","estilo": contorno|dinheiro|tarja,
    "pos": {"modo": alta|media|baixa|livre|auto, "x_pct","y_pct"}, "tamanho": 40 a 250, "cor": "#RRGGBB" ou None,
    "animacao": pop|aparecer|nenhuma, "ligado"}
 
+- "inteiro": true = do começo ao fim do vídeo pronto (video, inicio e fim não contam); "trecho": "-" = o pedaço dele foi
+  cortado, não aparece.
 - Tempo: a mesma conta do projeto (tempo.py). Pedaço cortado do meio não divide o texto; quadro parado também não.
 - alta/media/baixa/auto: vai para a altura livre mais perto da pedida (rosto, legenda e outros textos ocupam lugar).
 - livre: x_pct e y_pct são o CENTRO, a posição é da pessoa (só não deixa sair do quadro) e a legenda é que desvia; se
@@ -42,7 +44,7 @@ MAX_TEXTOS = 200
 MAX_LETRAS = 300
 DUR_MIN = 0.1                # s: menos que isso só pisca
 CAMADA = 12                  # acima de legenda, selo e pop-up; todos na mesma, para o texto de cima cobrir o de baixo
-COR_CANAL = "#FFE14D"
+DESVIO_MIN = 0.3             # s: a legenda só muda de lugar se dividir a tela com o texto por mais que isso
 
 
 def _cor(v, padrao=None):
@@ -98,12 +100,16 @@ def preparar(corte: dict, calc: dict) -> tuple:
         if len(texto) > MAX_LETRAS:
             avisos.append(f"O texto “{_curto(texto)}” é longo demais: só as primeiras {MAX_LETRAS} letras aparecem.")
             texto = texto[:MAX_LETRAS].rsplit(" ", 1)[0]
+        inteiro = e.get("inteiro") is True
         ini, fim = tempo._f(e.get("inicio")), tempo._f(e.get("fim"))
-        if ini is None or not isinstance(e.get("video"), str):
+        if inteiro:
+            ini, fim = 0.0, 0.0
+        elif ini is None or not isinstance(e.get("video"), str):
             avisos.append(f"O texto “{_curto(texto)}” ficou de fora: falta dizer em que momento ele entra.")
             continue
         fim = fim if fim is not None and fim > ini else ini + 2.5
-        fx = [(x, y) for x, y in _faixas(calc, e, ini, fim) if (y - x) / fps >= DUR_MIN]
+        todas = [(0, calc["total"])] if inteiro else _faixas(calc, e, ini, fim)
+        fx = [(x, y) for x, y in todas if (y - x) / fps >= DUR_MIN]
         if not fx:
             avisos.append(f"O texto “{_curto(texto)}” não aparece: o pedaço do vídeo em que ele estava foi cortado.")
             continue
@@ -211,7 +217,7 @@ def caixa(item: dict, W: int = 1080, H: int = 1920) -> dict | None:
     """A caixa de um item "texto" para as alças da tela, em % do quadro (centro e tamanho): {"x_pct","y_pct","larg_pct",
     "alt_pct"}. Não olha o resto do vídeo: nos modos automáticos é a altura preferida; onde o texto ficou de verdade vem em
     legenda_projeto.ass_do_projeto()["textos"]. None = não há nada para desenhar."""
-    fala = {"fps": 30, "linha": [({"id": "t", "video": "V", "a": 0.0}, "video", 0, 300, 0)]}
+    fala = {"fps": 30, "total": 300, "linha": [({"id": "t", "video": "V", "a": 0.0}, "video", 0, 300, 0)]}
     ts, _ = preparar({"edicoes": [dict(item, tipo="texto", ligado=True, video="V", trecho=None, inicio=0, fim=5)]}, fala)
     return _em_pct(*_retangulo(ts[0], W, H), W, H) if ts else None
 
@@ -350,6 +356,9 @@ def desviar_legenda(blocos: list, ys: list, meia, larg_fn, y_faixa: tuple, livre
         def ret(y, m=m, larg=larg):
             return W / 2 - larg / 2, y - m, W / 2 + larg / 2, y + m
         bate = [x for x in perto if _cruza(ret(ys[bi]), x, 6)]
+        # encostou só na pontinha do bloco: some nesse instante, sem tirar o bloco inteiro do lugar
+        sair += [(max(x[4], t0), min(x[5], t1)) for x in bate if min(x[5], t1) - max(x[4], t0) < DESVIO_MIN]
+        bate = [x for x in bate if min(x[5], t1) - max(x[4], t0) >= DESVIO_MIN]
         if not bate:
             ant = None
             continue
