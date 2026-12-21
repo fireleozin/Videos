@@ -56,4 +56,24 @@ def responder(schema_req: list, pedido) -> dict:
                 "resumo": "Guia simulado."}
     if "aprovado" in req:
         return {"nota": 80, "aprovado": True, "problemas": []}
+    if "ops" in req:
+        return _chat(pedido)
+    if req == {"frase"}:                                  # teste de conexão
+        return {"frase": "F2"}
     raise ValueError("schema desconhecido na simulação")
+
+
+def _chat(pedido) -> dict:
+    """Chat do Destaq Cut: um texto na primeira fala que foi junto (ou na agulha), citando o começo do pedido."""
+    import json
+    try:
+        d = json.loads(pedido)
+    except (TypeError, ValueError):
+        d = {}
+    nada = {"em": "nenhum", "frase": "", "palavras": "", "tempo": ""}
+    cod, fala = next(iter((d.get("falas") or {}).items()), ("", ""))
+    quando = dict(nada, em="fala", frase=cod, palavras=" ".join(fala.split()[:3])) if cod else dict(nada, em="agulha")
+    citado = " ".join(str(d.get("pedido") or "").split()[:4])
+    op = {"op": "texto.inserir", "quando": quando, "ate": nada, "todas": False, "alvo": "", "texto": "TESTE", "de": "",
+          "opcao": "branco", "etiqueta": "", "do_pedido": citado}
+    return {"ops": [op], "pergunta": "", "nao_deu": "", "resumo": "(simulação)"}

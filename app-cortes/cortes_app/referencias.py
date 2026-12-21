@@ -367,6 +367,8 @@ def analisar(rid: str) -> None:
     if not urls:
         raise RuntimeError("Nenhum vídeo encontrado nos links.")
 
+    from .ia.filtro import Filtro
+    filtro = Filtro()
     blocos, resumo_videos = [], []
     bloqueados: dict = {}          # site -> motivo (o Instagram pode pedir login e o YouTube continuar funcionando)
     assistidos = 0
@@ -400,7 +402,9 @@ def analisar(rid: str) -> None:
                  "descricao": (info.get("description") or "")[:400]}
         resumo_videos.append(dados)
         assistidos += 1
-        blocos.append({"type": "text", "text": f"VÍDEO {i + 1}: " + json.dumps(dados, ensure_ascii=False)})
+        # o que sai para o Claude vai sem telefone, e-mail e link de ninguém; o que fica guardado no PC é o original
+        limpos = dict(dados, primeiros_15s=filtro.esconder(inicio), descricao=filtro.esconder(dados["descricao"]))
+        blocos.append({"type": "text", "text": f"VÍDEO {i + 1}: " + json.dumps(limpos, ensure_ascii=False)})
         blocos.append({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
                                                    "data": base64.standard_b64encode(mosaico.read_bytes()).decode()}})
     if not blocos:
@@ -431,7 +435,7 @@ def analisar(rid: str) -> None:
     from .selecionar import SemIA
     try:
         try:
-            res = chamar_claude(cfg, analista(cfg, rid), blocos, SCHEMA_GUIA)
+            res = filtro.devolver(chamar_claude(cfg, analista(cfg, rid), blocos, SCHEMA_GUIA))
         except SemIA:
             raise
         except Exception as e:

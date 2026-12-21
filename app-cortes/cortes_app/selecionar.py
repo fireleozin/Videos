@@ -1,15 +1,13 @@
 """Escolha dos momentos (cortes) e roteiro de edição (vídeo longo) com o Claude, e o crítico editorial."""
 import json
 import re
-import os
-import shutil
-import subprocess
-import tempfile
-from pathlib import Path
+from contextvars import ContextVar
 
-import anthropic
-
-from . import config
+from . import ia
+from .ia import SemIA, filtro as _filtro  # noqa: F401  (SemIA: usada por pipeline, referencias e testes)
+from .ia.claude import caminho_claude_code, status_claude_code  # noqa: F401  (nomes antigos, usados pelo servidor)
+from .ia.uso import (NOMES_MODELOS, PRECOS, estimar_custo, registrar_uso,  # noqa: F401
+                     uso_do_mes)
 
 EMOJIS = ["risada", "chorando_de_rir", "susto", "fogo", "caveira", "choro", "vergonha", "pensando",
           "palmas", "carro", "dinheiro", "coracao", "raiva", "olhos", "cem", "pare"]
@@ -146,241 +144,30 @@ Se aprovar ou rejeitar, "trechos_corrigidos" fica vazio.
 """
 
 
-def _cliente(cfg: dict):
-    chave = (cfg.get("anthropic_api_key") or "").strip()
-    # sem internet: desiste de conectar em 30 s (e o lote segue no modo sem IA); a resposta em si pode demorar
-    try:
-        tempo = anthropic.Timeout(900.0, connect=30.0)       # o mesmo httpx que o SDK usa (httpx ou httpx2)
-    except Exception:  # noqa: BLE001
-        tempo = 900.0
-    return anthropic.Anthropic(api_key=chave, timeout=tempo) if chave else anthropic.Anthropic(timeout=tempo)
-
-
-# Preço por milhão de tokens (entrada, saída) em US$ — tabela pública da Anthropic (dez/2026)
-PRECOS = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
-NOMES_MODELOS = {"claude-opus-5-5": "Opus 5.5 (melhor)", "claude-sonnet-5-5": "Sonnet 5.5 (equilíbrio)",
-                 "claude-haiku-5-5": "Haiku 5.5 (econômico)"}
-
-
-def _arquivo_uso() -> Path:
-    return config.DADOS / "uso_ia.json"
-
-
-def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via: str) -> None:
-    """Guarda o gasto de cada chamada (para o medidor de gastos e o limite mensal)."""
-    import time as _t
-    if usd is None:
-        pe, ps = PRECOS.get(modelo, PRECOS["claude-opus-5-5"])
-        usd = entrada / 1e6 * pe + saida / 1e6 * ps
-    with config.trava(_arquivo_uso()):
-        dados = []
-        if _arquivo_uso().exists():
-            for _ in range(5):
-                try:
-                    dados = json.loads(_arquivo_uso().read_text(encoding="utf-8"))
-                    break
-                except (json.JSONDecodeError, OSError):
-                    _t.sleep(0.1)
-            else:
-                return      # não consegui ler: melhor perder este registro do que apagar o histórico do mês
-        dados.append({"quando": _t.time(), "mes": _t.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
-                      "saida": int(saida), "usd": round(float(usd), 5), "via": via})
-        try:
-            config.gravar_atomico(_arquivo_uso(), json.dumps(dados[-5000:], ensure_ascii=False))
-        except OSError:
-            pass
-
-
-def uso_do_mes(mes: str | None = None) -> dict:
-    import time as _t
-    mes = mes or _t.strftime("%Y-%m")
-    try:
-        dados = json.loads(_arquivo_uso().read_text(encoding="utf-8")) if _arquivo_uso().exists() else []
-    except (json.JSONDecodeError, OSError):
-        dados = []
-    do_mes = [d for d in dados if d.get("mes") == mes]
-    return {"mes": mes, "chamadas": len(do_mes),
-            "usd_api": round(sum(d["usd"] for d in do_mes if d.get("via") == "api"), 4),
-            "usd_assinatura_equivalente": round(sum(d["usd"] for d in do_mes if d.get("via") == "assinatura"), 4)}
-
-
-def estimar_custo(minutos_video: float, critico: bool = True, n_cortes: int = 7) -> list:
-    """Estimativa de tokens e custo (US$) de um lote, por modelo. Base: ~260 tokens de transcrição por minuto de
-    vídeo falado, ~2,5 mil de instruções, ~600 tokens de resposta por corte + o raciocínio do modelo."""
-    transcricao = 260 * minutos_video
-    entrada = 2500 + transcricao
-    saida = 600 * n_cortes + 4000                    # resposta + raciocínio (thinking é cobrado como saída)
-    if critico:
-        entrada += 2500 + transcricao + 300 * n_cortes
-        saida += 250 * n_cortes + 2500
-    out = []
-    for modelo, (pe, ps) in PRECOS.items():
-        usd = entrada / 1e6 * pe + saida / 1e6 * ps
-        out.append({"modelo": modelo, "nome": NOMES_MODELOS[modelo], "tokens_entrada": int(entrada),
-                    "tokens_saida": int(saida), "usd": round(usd, 4), "lotes_com_10_usd": int(10 / usd) if usd else None})
-    return out
-
-
-class SemIA(RuntimeError):
-    """O app está no modo offline (sem Claude): quem chamou usa a heurística."""
-
-
-def caminho_claude_code(cfg: dict | None = None) -> str | None:
-    """Onde está o Claude Code: configuração, pasta do app no D: ou o PATH."""
-    cfg = cfg or {}
-    raiz = config.BASE.parent
-    proprio = cfg.get("claude_code_caminho") or ""
-    # só aceita um caminho configurado se estiver dentro da pasta do app (segurança)
-    if proprio and raiz.resolve() not in Path(proprio).resolve().parents:
-        proprio = ""
-    candidatos = [proprio, os.environ.get("CORTES_CLAUDE", ""),
-                  str(raiz / "ferramentas" / "claude" / "claude.exe"), str(raiz / "ferramentas" / "claude" / "claude")]
-    for c in candidatos:
-        if c and Path(c).is_file():
-            return c
-    return shutil.which("claude")
-
-
-def status_claude_code(cfg: dict) -> dict:
-    """{instalado, logado, versao}. 'logado' é uma estimativa (existe credencial na pasta de configuração)."""
-    exe = caminho_claude_code(cfg)
-    if not exe:
-        return {"instalado": False, "logado": False, "versao": ""}
-    versao = ""
-    try:
-        r = subprocess.run([exe, "--version"], capture_output=True, timeout=20,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        versao = r.stdout.decode("utf-8", "replace").strip()
-    except Exception:
-        pass
-    pasta = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    logado = (pasta / ".credentials.json").exists() or bool(os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"))
-    return {"instalado": True, "logado": logado, "versao": versao}
-
-
-def _via_claude_code(cfg: dict, sistema: str, pedido, schema: dict, timeout: int = 1800) -> dict:
-    """Usa o Claude Code instalado no PC (assinatura do Claude da usuária, sem custo de API)."""
-    exe = caminho_claude_code(cfg)
-    if not exe:
-        raise RuntimeError("Claude Code não encontrado. Rode o instalador de novo ou veja o guia (Acesso ao Claude).")
-    trabalho = config.DADOS / "claude_trabalho"           # pasta vazia: sem CLAUDE.md nem arquivos do projeto
-    trabalho.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=trabalho) as tmp:
-        tmp = Path(tmp)
-        partes, usa_imagem = [], False
-        for i, bloco in enumerate(pedido if isinstance(pedido, list) else [{"type": "text", "text": pedido}]):
-            if bloco.get("type") == "image":
-                import base64
-                arq = tmp / f"imagem_{i}.jpg"
-                arq.write_bytes(base64.standard_b64decode(bloco["source"]["data"]))
-                partes.append(f"[Imagem para analisar: leia o arquivo {arq.name} nesta pasta com a ferramenta Read.]")
-                usa_imagem = True
-            else:
-                partes.append(bloco.get("text", ""))
-        (tmp / "sistema.txt").write_text(sistema, encoding="utf-8")
-        args = [exe, "-p", "--output-format", "json", "--json-schema", json.dumps(schema, ensure_ascii=False),
-                "--system-prompt-file", str(tmp / "sistema.txt"), "--no-session-persistence",
-                "--effort", cfg.get("esforco", "medium"),
-                "--tools", "Read" if usa_imagem else "", "--permission-mode", "dontAsk"]
-        if usa_imagem:
-            args += ["--allowedTools", "Read"]
-        modelo = cfg.get("modelo_claude_code") or cfg.get("modelo_claude") or ""
-        if modelo:   # mesma escolha de modelo da configuração (opus/sonnet/haiku), usando o limite da assinatura
-            args += ["--model", modelo]
-        env = dict(os.environ)
-        env.setdefault("PYTHONUTF8", "1")
-        try:
-            r = subprocess.run(args, input="\n\n".join(partes).encode("utf-8"), capture_output=True, cwd=str(tmp),
-                               timeout=timeout, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
-            raise RuntimeError("O Claude demorou demais para responder. Tente de novo com menos vídeos no lote.")
-    saida = r.stdout.decode("utf-8", "replace").strip()
-    erro = r.stderr.decode("utf-8", "replace").strip()
-    try:
-        dados = json.loads(saida.splitlines()[-1] if saida else "{}")
-    except json.JSONDecodeError:
-        dados = {}
-    texto = " ".join([saida[-600:], erro[-600:]]).lower()
-    if r.returncode != 0 or dados.get("is_error"):
-        if any(k in texto for k in ("login", "not logged", "authenticat", "unauthorized", "401")):
-            raise RuntimeError("O Claude Code não está conectado à sua conta. Abra 'Entrar no Claude' no menu do app.")
-        if any(k in texto for k in ("usage limit", "rate limit", "limit reached", "5-hour", "weekly")):
-            raise RuntimeError("O limite de uso da sua assinatura do Claude acabou por agora. "
-                               "Tente mais tarde (ou use o modo sem IA).")
-        raise RuntimeError(f"O Claude Code falhou: {(dados.get('result') or erro or saida)[-500:]}")
-    try:
-        u = dados.get("usage") or {}
-        registrar_uso(cfg.get("modelo_claude", "claude-opus-5-5"),
-                      int(u.get("input_tokens", 0)) + int(u.get("cache_read_input_tokens", 0))
-                      + int(u.get("cache_creation_input_tokens", 0)), int(u.get("output_tokens", 0)),
-                      dados.get("total_cost_usd"), "assinatura")
-    except Exception:
-        pass
-    if isinstance(dados.get("structured_output"), dict):
-        return dados["structured_output"]
-    resultado = (dados.get("result") or "").strip()
-    if resultado.startswith("```"):
-        resultado = resultado.strip("`")
-        resultado = resultado[resultado.find("{"):]
-    try:
-        return json.loads(resultado[resultado.find("{"): resultado.rfind("}") + 1])
-    except (json.JSONDecodeError, ValueError):
-        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo.")
-
-
 def chamar_claude(cfg: dict, sistema: str, pedido, schema: dict, max_tokens: int = 16000) -> dict:
     """Uma chamada com saída JSON garantida pelo schema. 'pedido' pode ser texto ou lista de blocos.
-    Acesso (cfg['acesso_claude']): 'assinatura' (Claude Code no PC, padrão), 'api' (chave) ou 'offline'."""
-    if os.environ.get("CORTES_SIMULAR"):          # só para testes, sem chave
-        from . import simulador
-        return simulador.responder(schema.get("required", []), pedido)
-    acesso = cfg.get("acesso_claude", "assinatura")
-    if acesso == "offline":
-        raise SemIA("Modo sem IA")
-    if acesso == "assinatura":
-        return _via_claude_code(cfg, sistema, pedido, schema)
-    limite = float(cfg.get("limite_mensal_usd") or 0)
-    if limite > 0 and uso_do_mes()["usd_api"] >= limite:
-        raise RuntimeError(f"O limite de gasto do mês com a IA (US$ {limite:.2f}) foi atingido")
+    Acesso (cfg['acesso_claude']): 'assinatura' (Claude Code no PC, padrão), 'api' (chave) ou 'offline'.
+    (O trabalho mora em cortes_app/ia; aqui fica o nome que os lotes, o crítico e as referências usam.)"""
+    return ia.chamar(cfg, sistema, pedido, schema, max_tokens=max_tokens).dados
+
+
+# Dado pessoal não sai do PC: o filtro da chamada em andamento. As fichas (DADO1) têm que ser as mesmas na
+# transcrição, no pedido e na volta, e `montar_transcricoes(videos)` é chamada com um argumento só.
+_FILTRO: ContextVar = ContextVar("filtro_ia", default=None)
+
+
+def _pedir_filtrado(cfg: dict, sistema: str, montar, schema: dict, max_tokens: int = 16000) -> dict:
+    """Monta o texto com `montar(filtro)`, passa a última barreira, pergunta e põe os dados de volta na resposta.
+    `sistema` também pode ser função do filtro (o pedido da pessoa vai dentro dele)."""
+    f = _filtro.Filtro()
+    marca = _FILTRO.set(f)
     try:
-        # streaming: obrigatório para respostas grandes e evita tempo limite em análises longas
-        with _cliente(cfg).beta.messages.stream(
-            model=cfg.get("modelo_claude", "claude-opus-5-5"),
-            max_tokens=max_tokens,
-            betas=["server-side-fallback-2026-07-01"],
-            fallbacks="default",          # se o modelo recusar, o próprio servidor tenta outro
-            output_config={"effort": cfg.get("esforco", "medium"),
-                           "format": {"type": "json_schema", "schema": schema}},
-            system=[{"type": "text", "text": sistema, "cache_control": {"type": "ephemeral"}}],
-            messages=[{"role": "user", "content": pedido}],
-        ) as fluxo:
-            resp = fluxo.get_final_message()
-    except anthropic.AuthenticationError:
-        raise RuntimeError("Chave da API da Anthropic inválida ou ausente. Configure em ⚙️ Configurações.")
-    except anthropic.PermissionDeniedError:
-        raise RuntimeError("A chave da API não tem permissão (confira créditos e plano no console da Anthropic).")
-    except anthropic.RateLimitError:
-        raise RuntimeError("Limite de uso da API atingido. Tente de novo em alguns minutos.")
-    except anthropic.APIConnectionError:
-        raise RuntimeError("Sem conexão com a API da Anthropic. Verifique a internet.")
-    except anthropic.APIStatusError as e:
-        raise RuntimeError(f"Erro da API da Anthropic ({e.status_code}): {e.message}")
-    try:
-        u = resp.usage
-        registrar_uso(cfg.get("modelo_claude", "claude-opus-5-5"),
-                      (u.input_tokens or 0) + (getattr(u, "cache_read_input_tokens", 0) or 0)
-                      + (getattr(u, "cache_creation_input_tokens", 0) or 0), u.output_tokens or 0, None, "api")
-    except Exception:
-        pass
-    if resp.stop_reason == "refusal":
-        raise RuntimeError("O Claude se recusou a analisar este material.")
-    if resp.stop_reason == "max_tokens":
-        raise RuntimeError("A resposta do Claude foi cortada (limite de tamanho). Tente com menos vídeos por lote.")
-    texto = "".join(b.text for b in resp.content if b.type == "text")
-    try:
-        return json.loads(texto or "{}")
-    except json.JSONDecodeError:
-        raise RuntimeError("O Claude devolveu uma resposta fora do formato esperado. Tente analisar de novo.")
+        # linha a linha: um dado nunca se forma juntando duas linhas. O "### V1 — GH010001.MP4" é escrito pelo app
+        texto = "\n".join(ln if ln.startswith("### V") else f.esconder(ln) for ln in montar(f).split("\n"))
+        sistema = sistema(f) if callable(sistema) else sistema
+    finally:
+        _FILTRO.reset(marca)
+    return f.devolver(chamar_claude(cfg, sistema, texto, schema, max_tokens=max_tokens))
 
 
 _MARCA_LIXO = {"gps": "[GPS/APP] ", "oracao": "[ORAÇÃO] ", "cortesia": "[CORTESIA] "}
@@ -393,10 +180,19 @@ def _linhas_frases(tr: dict) -> list:
         fs = frases(tr)
     except Exception:  # noqa: BLE001
         fs = []
-    if not fs:
-        return [(s["ini"], f"[{s['ini']:.1f}-{s['fim']:.1f}] {s['texto']}") for s in tr["segmentos"]]
-    return [(f["ini"], f"[{f['ini']:.1f}-{f['fim']:.1f}] {_MARCA_LIXO.get(f.get('lixo') or '', '')}{f['texto']}")
-            for f in fs]
+    fs = fs or tr["segmentos"]
+    textos = (_FILTRO.get() or _filtro.Filtro()).frases([(f["ini"], f["fim"], f["texto"]) for f in fs],
+                                                        tr.get("palavras") or [])
+    return [(f["ini"], f"[{f['ini']:.1f}-{f['fim']:.1f}] {_MARCA_LIXO.get(f.get('lixo') or '', '')}{t}")
+            for f, t in zip(fs, textos)]
+
+
+# nome que a câmera ou o celular deu ("GH010001.MP4", "20251220_180311.mp4"): não conta nada da pessoa
+_NOME_DE_CAMERA = re.compile(r"(?:(?:GH|GX|GP|GOPR|IMG|VID|DSC|DSCN|MVI|MOV|PXL|DJI)[_-]?)?[\d_-]+\.\w{2,4}", re.I)
+
+
+def _nome_para_ia(nome) -> str:
+    return f" — {nome}" if _NOME_DE_CAMERA.fullmatch(str(nome or "")) else ""
 
 
 # 1.7.2 (P10): os textos acima são os do tipo de canal "Motorista de app" (iguais aos da 1.7.1, para o canal do
@@ -443,7 +239,7 @@ def montar_transcricoes(videos: list) -> str:
         tr = v["transcricao"]
         orient = "vertical (celular em pé)" if v["vertical"] else "horizontal"
         hora = f" — gravado às {str(v['gravado_em'])[11:16]}" if v.get("gravado_em") else ""
-        partes.append(f"### {v['id']} — {v['nome']} — {tr['duracao']:.0f} s — {orient}{hora}")
+        partes.append(f"### {v['id']}{_nome_para_ia(v.get('nome'))} — {tr['duracao']:.0f} s — {orient}{hora}")
         linhas = _linhas_frases(tr)
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (som alto sem fala)") for a, b in v.get("reacoes", [])]
         from . import privacidade
@@ -486,15 +282,15 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
                    f"a todas, sem repetir momentos). ")
     else:
         quantos = f"Escolha até {n + reservas} cortes ({n} para postar e {reservas} de reserva, caso a revisão descarte algum). "
-    pedido = (quantos +
+    ordem = (quantos +
               f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
-              f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
-              + montar_transcricoes(videos))
+              f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n")
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_cortes(cfg) + extra, pedido,
-                        _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
-                        max_tokens=min(32000, 16000 + 1000 * extras))
+    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + regras + tarefa_cortes(cfg) + f.esconder(extra),
+                          lambda f: ordem + montar_transcricoes(videos),
+                          _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
+                          max_tokens=min(32000, 16000 + 1000 * extras))
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
     cortes = _cortes_validos(res, videos)
@@ -676,11 +472,12 @@ def _comentarios_validos(lista) -> list:
 
 def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
     alvo = f"{cfg.get('duracao_edicao_min', 8)} a {cfg.get('duracao_edicao_max', 15)} minutos"
-    pedido = f"Duração alvo do vídeo final: {alvo} (se o material permitir).\n\n" + montar_transcricoes(videos)
+    ordem = f"Duração alvo do vídeo final: {alvo} (se o material permitir).\n\n"
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_edicao(cfg) + extra, pedido,
-                        _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
+    res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + regras + tarefa_edicao(cfg) + f.esconder(extra),
+                          lambda f: ordem + montar_transcricoes(videos),
+                          _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
     return res
@@ -690,12 +487,22 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     """Crítico editorial: devolve {id: {veredito, nota, problemas, trechos_corrigidos}}."""
     propostas = [{k: c[k] for k in ("id", "titulo_gancho", "descricao", "trechos")} |
                  {"duracao_s": c.get("duracao"), "fala_chave": c.get("fala_chave", "")} for c in cortes]
-    pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
-              + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos))
     from . import pedido as _pedido
-    res = chamar_claude(cfg, prompt_critico(cfg) + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
-                        SCHEMA_CRITICA)
-    return {a["id"]: a for a in res["avaliacoes"]}
+    extra = _pedido.bloco(cfg.get("pedido", ""), critico=True)
+    res = _pedir_filtrado(cfg, lambda f: prompt_critico(cfg) + regras + f.esconder(extra),
+                          lambda f: ("PROPOSTAS DE CORTE:\n" + json.dumps(_esconder_textos(propostas, f),
+                                                                          ensure_ascii=False, indent=1)
+                                     + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos)), SCHEMA_CRITICA)
+    return {a["id"]: a for a in res["avaliacoes"] if isinstance(a, dict) and a.get("id")}
+
+
+def _esconder_textos(v, f):
+    """Os textos de uma estrutura (título, descrição, fala) sem dado pessoal; número de tempo não é tocado."""
+    if isinstance(v, list):
+        return [_esconder_textos(x, f) for x in v]
+    if isinstance(v, dict):
+        return {k: _esconder_textos(x, f) for k, x in v.items()}
+    return f.esconder(v) if isinstance(v, str) else v
 
 
 # palavras que não fecham uma ideia: um corte não termina nelas ("…o comfort, aqui e…")
