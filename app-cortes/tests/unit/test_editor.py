@@ -81,8 +81,11 @@ def test_desfoques_por_video_e_por_tempo():
     # corrente ficava exponencialmente lenta e a montagem "travava duas vezes")
     assert f.startswith(",split=3[bz3m][bz3b0][bz3b1]") and f.count("split=") == 1
     assert "enable='between(t,2.000,4.000)'" in f
-    # a caixa cresce 36 px para cada lado (35% do lado menor) e o borrão some aos poucos nessa folga (borda macia)
-    assert "crop=456:180:156:72" in f and "overlay=156:72" in f and "geq=" in f and "a='255*clip(" in f
+    # 1.7.3 (V2): a parte 100% coberta cresce 18 px para cima e 4 px nos outros lados (384x108 -> 392x130); a folga
+    # macia é 35% do lado menor (44 px) e o borrão some aos poucos nela (borda macia)
+    assert "crop=480:218:144:46" in f and "overlay=144:46" in f and "geq=" in f and "a='255*clip(" in f
+    # 1.7.3 (crítico): redução absoluta (a caixa de 108 px de altura vira ~5 px: piso 20x12, sigma 2,5)
+    assert "scale=20:12:flags=area,gblur=sigma=2.5" in f
     assert er.filtro_borrar({"borrar": [], "inf": inf}, 0) == ""
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import threading
 
 import numpy as np
 
@@ -43,7 +44,10 @@ SEGUIR_REFAZ = 0.85           # acima disso o modelo da aparência é renovado (
 SEGUIR_FALHAS = 2             # leituras seguidas sem achar a placa antes de desistir (mão, reflexo passando)
 SEGUIR_BLOCO = 4.0            # s lidos por vez para trás/para frente...
 SEGUIR_1O_BLOCO = 1.0         # ...menos na 1ª leitura: a placa que entrou normal (não estava lá antes) sai barato
-SEGUIR_MAX = 90.0             # s no máximo para cada lado (custo); o detector costuma reencontrar a placa antes disso
+SEGUIR_MAX = 20.0             # s no máximo para cada lado (custo; era 90); o detector costuma reencontrar a placa antes
+SEGUIR_PERTO = 8.0            # trilha que começa até 8 s depois do início do trecho (ou na borda do quadro): para trás
+                              # sem limite, até o início da janela (a placa que já estava lá no 1º quadro)
+SEGUIR_PULO = 2               # depois do 1º bloco cada lado usa 1 de cada 2 quadros (~3,75 por s a 30 fps)
 INICIO_PERTO = 4.0            # trilha que começa até 4 s depois do início do trecho: o borrão vai até o início
 
 
@@ -202,8 +206,11 @@ def _ler(caminho: str, inicio: float, dur: float, fps_leitura: float, inf, achar
     from . import rostos   # noqa: PLC0415  (leitor de quadros já girado como aparece na tela)
     lw, lh = reduzir or (LARGURA, int(LARGURA * inf.altura / max(inf.largura, 1)) // 2 * 2)
     out = []
+    guardar = reduzir is None and getattr(_GUARDA, "q", None) is not None
     for t, img in rostos._quadros(caminho, float(inicio), dur, fps_leitura, lw, lh, midia.filtro_sdr(inf)):
         _avisar_leitura(t, dur)
+        if guardar:
+            _guardar(caminho, float(inicio) + float(t), img)
         try:
             caixas = achar(img)
             marcas = perto_do_rosto(caixas, img)
@@ -267,14 +274,59 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
 
 
 # ---------------------------------------------------------------- 1.7.3: seguir a placa pela aparência
+# 1.7.3 (crítico, F1): os quadros que o detector já leu (a 2ª leitura, a cada 4 quadros, em volta de toda candidata)
+# ficam guardados (cinza, JPEG, ~50 KB cada) durante o placas_do_trecho: o 1º bloco do seguimento de cada placa (1 s
+# antes da 1ª detecção e depois da última) quase sempre já está ali e não abre o vídeo de novo.
+_GUARDA = threading.local()
+GUARDA_MAX = 3000             # quadros guardados no máximo (~150 MB no pior caso); passou disso, lê do vídeo
+
+
+def _guardar(caminho: str, t: float, img) -> None:
+    g = getattr(_GUARDA, "q", None)
+    if g is None or g["caminho"] != caminho or len(g["t"]) >= GUARDA_MAX:
+        return
+    cv2 = _cv()
+    cinza = img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    ok, buf = cv2.imencode(".jpg", cinza, [cv2.IMWRITE_JPEG_QUALITY, 92])
+    if ok:
+        g["t"][round(float(t), 3)] = buf.tobytes()
+
+
+def _guardados(caminho: str, x0: float, x1: float, fps: float):
+    """Os quadros guardados de [x0, x1] se cobrem o intervalo na densidade `fps` (senão None)."""
+    g = getattr(_GUARDA, "q", None)
+    if not g or g["caminho"] != caminho or not g["t"]:
+        return None
+    ts = sorted(t for t in g["t"] if x0 - 1e-3 <= t <= x1 + 1e-3)
+    passo = 1.0 / fps
+    if not ts or ts[0] > x0 + 1.01 * passo or ts[-1] < x1 - 1.01 * passo:
+        return None
+    if any(b - a > 1.51 * passo for a, b in zip(ts, ts[1:])):
+        return None
+    cv2 = _cv()
+    out, ultimo = [], None
+    for t in ts:
+        if ultimo is not None and t - ultimo < 0.75 * passo:     # mais denso que o pedido: pula
+            continue
+        img = cv2.imdecode(np.frombuffer(g["t"][t], np.uint8), cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return None
+        out.append((t, img))
+        ultimo = t
+    return out
+
+
 def _cinza_quadros(caminho: str, inf, x0: float, x1: float, fps: float) -> list:
-    """[(t no vídeo, quadro cinza 960 px)] de [x0, x1]."""
+    """[(t no vídeo, quadro cinza 960 px)] de [x0, x1] (dos quadros já lidos pelo detector, quando cobrem)."""
     from . import rostos   # noqa: PLC0415
     cv2 = _cv()
     lw, lh = LARGURA, int(LARGURA * inf.altura / max(inf.largura, 1)) // 2 * 2
     out = []
     if x1 - x0 <= 0.01:
         return out
+    ja = _guardados(caminho, float(x0), float(x1), fps)
+    if ja is not None:
+        return ja
     for t, img in rostos._quadros(caminho, float(x0), float(x1 - x0), fps, lw, lh, midia.filtro_sdr(inf)):
         out.append((round(float(x0) + float(t), 3), cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
     return out
@@ -313,72 +365,138 @@ def _achar_de_novo(img, modelo, caixa: tuple) -> tuple:
     return melhor
 
 
+class _Lado:
+    """Um lado (para trás ou para frente) de uma trilha sendo seguida pela aparência."""
+    __slots__ = ("t_ref", "caixa", "limite", "modelo", "falhas", "out", "nota", "ultimo", "fim")
+
+    def __init__(self, d: dict, limite: float, nota: float):
+        self.t_ref = float(d["t"])
+        self.caixa = (d["x"], d["y"], d["w"], d["h"])
+        self.limite, self.nota = float(limite), nota
+        self.modelo, self.falhas, self.out, self.ultimo, self.fim = None, 0, [], None, False
+
+
 def _seguir_lado(caminho: str, inf, d: dict, para_tras: bool, a: float, b: float, nota: float) -> list:
-    """Segue a placa da detecção `d` para trás (ou para frente) enquanto a aparência bate. Detecções novas."""
+    """Segue a placa da detecção `d` para trás (ou para frente) enquanto a aparência bate. Detecções novas.
+    (Compatibilidade: um lado só; o render usa _varrer com todos os lados de todas as trilhas de uma vez.)"""
+    limite = max(a, float(d["t"]) - SEGUIR_MAX) if para_tras else min(b, float(d["t"]) + SEGUIR_MAX)
+    lado = _Lado(d, limite, nota)
+    _varrer(caminho, inf, [lado], para_tras)
+    return lado.out
+
+
+def _passo_lado(lado: _Lado, t: float, img, para_tras: bool, fps: float) -> None:
+    """Procura a placa do `lado` no quadro (t, img)."""
+    if lado.fim or (t >= lado.t_ref - 1e-3 if para_tras else t <= lado.t_ref + 1e-3):
+        return
+    if (t < lado.limite - 0.02) if para_tras else (t > lado.limite + 0.02):
+        lado.fim = True
+        return
+    # depois do 1º bloco, 1 de cada SEGUIR_PULO quadros (custo): a placa já está sendo seguida
+    if abs(t - lado.t_ref) > SEGUIR_1O_BLOCO and lado.ultimo is not None and \
+            abs(t - lado.ultimo) < SEGUIR_PULO / fps - 0.25 / fps:
+        return
+    lado.ultimo = t
+    nt, nova = _achar_de_novo(img, lado.modelo, lado.caixa)
+    if nt >= SEGUIR_LIMIAR:
+        lado.falhas = 0
+        lado.caixa = nova
+        lado.out.append({"t": round(t, 3), "x": round(nova[0], 4), "y": round(nova[1], 4), "w": round(nova[2], 4),
+                         "h": round(nova[3], 4), "nota": lado.nota, "rosto": False, "seguida": True})
+        if nt >= SEGUIR_REFAZ:
+            novo = _recorte(img, lado.caixa)
+            if novo is not None and float(novo.std()) >= 12.0:
+                lado.modelo = novo
+    else:
+        lado.falhas += 1
+        if lado.falhas > SEGUIR_FALHAS:
+            lado.fim = True
+
+
+def _varrer(caminho: str, inf, lados: list, para_tras: bool) -> int:
+    """1.7.3 (crítico, F1 desempenho): segue TODOS os `lados` (de todas as trilhas) numa varredura só, no mesmo
+    sentido: cada janela de tempo é lida UMA vez e serve a todas as placas que estão sendo seguidas nela (antes cada
+    trilha lia os seus blocos: a análise de 60 s de estrada ficava +85% mais lenta). Devolve quantos blocos leu."""
     fps = (inf.fps or 30.0) / PASSO_DENSO_Q
-    caixa = (d["x"], d["y"], d["w"], d["h"])
-    modelo, out, falhas = None, [], 0
-    t_ref = float(d["t"])
-    limite = max(a, t_ref - SEGUIR_MAX) if para_tras else min(b, t_ref + SEGUIR_MAX)
-    cur = t_ref
-    bloco = SEGUIR_1O_BLOCO
-    while (cur > limite + 0.02) if para_tras else (cur < limite - 0.02):
+    meio = 0.5 / fps
+    pend = sorted(lados, key=lambda l: l.t_ref, reverse=para_tras)
+    ativos: list = []
+    cur, lidos = None, 0
+    while pend or ativos:
+        if not ativos:
+            cur = pend[0].t_ref
+        velhos = any(abs(cur - l.t_ref) > SEGUIR_1O_BLOCO for l in ativos)
+        bloco = SEGUIR_BLOCO if velhos else SEGUIR_1O_BLOCO
         if para_tras:
-            x0, x1 = max(limite, cur - bloco), cur + 0.5 / fps
+            x1 = cur + meio
+            novos = [l for l in pend if l.t_ref >= cur - bloco]
+            x0 = max(cur - bloco, min(l.limite for l in ativos + novos))
         else:
-            x0, x1 = cur - 0.5 / fps, min(limite, cur + bloco)
-        bloco = SEGUIR_BLOCO
-        qs = _cinza_quadros(caminho, inf, x0, x1, fps)
+            x0 = cur - meio
+            novos = [l for l in pend if l.t_ref <= cur + bloco]
+            x1 = min(cur + bloco, max(l.limite for l in ativos + novos))
+        pend = [l for l in pend if l not in novos]
+        if x1 - x0 <= 0.02:
+            break
+        # lados novos/no 1º bloco: todos os quadros; os outros pulam (ver _passo_lado) e, se só há desses, o bloco
+        # já é lido com menos quadros (menos para converter e comparar; 4K sem cópia leve)
+        jovens = novos or any(abs(cur - l.t_ref) <= SEGUIR_1O_BLOCO for l in ativos)
+        qs = _cinza_quadros(caminho, inf, x0, x1, fps if jovens else fps / SEGUIR_PULO)
+        lidos += 1
         if not qs:
             break
-        if modelo is None:     # a aparência vem do quadro da própria detecção
-            _, img = min(qs, key=lambda q: abs(q[0] - t_ref))
-            modelo = _recorte(img, caixa)
-            if modelo is None or float(modelo.std()) < 12.0:     # liso demais: casaria com qualquer coisa
-                return []
-        seq = [q for q in qs if (q[0] < t_ref - 1e-3 if para_tras else q[0] > t_ref + 1e-3)]
-        seq = seq[::-1] if para_tras else seq
-        parou = False
-        for t, img in seq:
-            nt, nova = _achar_de_novo(img, modelo, caixa)
-            if nt >= SEGUIR_LIMIAR:
-                falhas = 0
-                caixa = nova
-                out.append({"t": round(t, 3), "x": round(nova[0], 4), "y": round(nova[1], 4),
-                            "w": round(nova[2], 4), "h": round(nova[3], 4), "nota": nota, "rosto": False,
-                            "seguida": True})
-                if nt >= SEGUIR_REFAZ:
-                    novo = _recorte(img, caixa)
-                    if novo is not None and float(novo.std()) >= 12.0:
-                        modelo = novo
-            else:
-                falhas += 1
-                if falhas > SEGUIR_FALHAS:
-                    parou = True
-                    break
-        if parou:
-            break
+        for l in novos:     # a aparência vem do quadro da própria detecção
+            _, img = min(qs, key=lambda q: abs(q[0] - l.t_ref))
+            l.modelo = _recorte(img, l.caixa)
+            if l.modelo is not None and float(l.modelo.std()) >= 12.0:     # liso demais: casaria com qualquer coisa
+                ativos.append(l)
+        for t, img in (qs[::-1] if para_tras else qs):
+            for l in ativos:
+                _passo_lado(l, t, img, para_tras, fps)
+        ativos = [l for l in ativos if not l.fim and ((x0 > l.limite + 0.02) if para_tras else (x1 < l.limite - 0.02))]
         cur = x0 if para_tras else x1
-    return out
+    return lidos
 
 
-def seguir_trilha(caminho: str, inf, tr: list, a: float, b: float) -> list:
-    """1.7.3 (crítico, ALTA): a trilha confirmada (detecções da mesma placa) é estendida PARA TRÁS e PARA FRENTE
+def _perto_do_inicio(d: dict, a: float, cortes=()) -> bool:
+    """A trilha começa logo depois do início da janela ou de um trecho de verdade, ou na borda do quadro."""
+    t = float(d["t"])
+    return _encosta_na_borda(d) or any(float(c) - 0.05 <= t <= float(c) + SEGUIR_PERTO for c in (a, *(cortes or ())))
+
+
+def seguir_trilhas(caminho: str, inf, trs: list, a: float, b: float, cortes=()) -> list:
+    """1.7.3 (crítico, ALTA): cada trilha confirmada (detecções da mesma placa) é estendida PARA TRÁS e PARA FRENTE
     enquanto a mesma placa (aparência e posição, quadro a quadro) continua na tela, dentro de [a, b]: a placa que já
-    estava na tela no 1º quadro é borrada desde ele, mesmo que o detector só a confirme segundos depois. Também
-    o seguimento para antes de SEGUIR_FALHAS+1 leituras sem a placa (ela saiu, foi tapada, a cena mudou)."""
+    estava na tela no 1º quadro é borrada desde ele, mesmo que o detector só a confirme segundos depois. O seguimento
+    para depois de SEGUIR_FALHAS+1 leituras sem a placa (ela saiu, foi tapada, a cena mudou).
+    Custo (F1): todas as trilhas numa varredura por sentido (_varrer); para trás sem limite só quando a trilha começa
+    perto do início da janela/de um trecho ou na borda do quadro; senão no máximo SEGUIR_MAX s para cada lado."""
     try:
         _cv()
     except ImportError:
-        return tr
-    nota = round(float(np.mean([d["nota"] for d in tr])), 3)
+        return trs
+    if not trs:
+        return trs
+    tras, frente = [], []
+    for tr in trs:
+        nota = round(float(np.mean([d["nota"] for d in tr])), 3)
+        d0, d1 = tr[0], tr[-1]
+        lim0 = a if _perto_do_inicio(d0, a, cortes) else max(a, float(d0["t"]) - SEGUIR_MAX)
+        tras.append(_Lado(d0, lim0, nota))
+        frente.append(_Lado(d1, min(b, float(d1["t"]) + SEGUIR_MAX), nota))
     try:
-        antes = _seguir_lado(caminho, inf, tr[0], True, a, b, nota)
-        depois = _seguir_lado(caminho, inf, tr[-1], False, a, b, nota)
+        _varrer(caminho, inf, tras, True)
+        _varrer(caminho, inf, frente, False)
     except Exception as e:  # noqa: BLE001  (seguir é extra: sem ele, as pontas seguram como antes)
-        print(f"[placas] não consegui seguir uma placa ({e})", flush=True)
-        return tr
-    return sorted(antes, key=lambda d: d["t"]) + list(tr) + depois
+        print(f"[placas] não consegui seguir as placas ({e})", flush=True)
+        return trs
+    return [sorted(lt.out, key=lambda d: d["t"]) + list(tr) + sorted(lf.out, key=lambda d: d["t"])
+            for tr, lt, lf in zip(trs, tras, frente)]
+
+
+def seguir_trilha(caminho: str, inf, tr: list, a: float, b: float, cortes=()) -> list:
+    """Uma trilha só (ver seguir_trilhas)."""
+    return seguir_trilhas(caminho, inf, [tr], a, b, cortes)[0]
 
 
 def _centro(d) -> tuple:
@@ -439,14 +557,20 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
       de onde a placa vinha / para onde ia (sem "lasca" nítida na beirada quando ela se mexe)."""
     boas = [d for d in dets if not (d.get("rosto") and d["nota"] < forte)]
     out = []
+    confirmadas = []
     for k, tr in enumerate(_associar(boas)):
         maior = max(d["nota"] for d in tr)
         longe = not all(d.get("rosto") for d in tr)
         if not (len(tr) >= min_n or (len(tr) >= min_n_forte and maior >= forte and longe)
                 or (maior >= solo and longe)):
             continue
-        if seguir is not None:
-            tr = seguir(tr)
+        confirmadas.append((k, tr))
+    if seguir is not None and confirmadas:
+        # 1.7.3 (F1): seguir.lote segue todas as trilhas de uma vez (uma leitura por janela de tempo)
+        lote = getattr(seguir, "lote", None)
+        seguidas = lote([tr for _, tr in confirmadas]) if lote else [seguir(tr) for _, tr in confirmadas]
+        confirmadas = [(k, tr) for (k, _), tr in zip(confirmadas, seguidas)]
+    for k, tr in confirmadas:
         caixa = expandir or (lambda x, y, w, h: _folga(x, y, w, h, folga))
         cx = _tamanho_da_placa([caixa(d["x"], d["y"], d["w"], d["h"]) for d in tr], [d["t"] for d in tr])
         media = round(float(np.mean([d["nota"] for d in tr])), 3)
@@ -631,7 +755,7 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|{cortes}|v8".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|{cortes}|v9".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
@@ -642,12 +766,32 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
         pass
     lido = {"inf": inf}
 
-    def seguir(tr):
+    def seguir_lote(trs):
         if lido["inf"] is None:
             lido["inf"] = midia.info(caminho)
         i_ = lido["inf"]
-        return seguir_trilha(caminho, i_, tr, float(inicio), min(float(fim), i_.duracao or float(fim)))
+        return seguir_trilhas(caminho, i_, trs, float(inicio), min(float(fim), i_.duracao or float(fim)), cortes)
 
+    def seguir(tr):
+        return seguir_lote([tr])[0]
+    seguir.lote = seguir_lote
+
+    _GUARDA.q = {"caminho": caminho, "t": {}}
+    try:
+        res, caiu = _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir)
+    finally:
+        _GUARDA.q = None
+    if caiu:
+        return res              # caiu no simples: não guarda no cache do detector melhor
+    try:
+        pasta.mkdir(parents=True, exist_ok=True)
+        config.gravar_atomico(arq, json.dumps(res))
+    except OSError:
+        pass
+    return res
+
+
+def _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir):
     res = None
     if detector != "cv":
         try:
@@ -661,11 +805,5 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
             res = None
     if res is None:
         res = trilhas(detectar(caminho, inicio, fim, passo, inf, densos=cortes), passo, seguir=seguir, cortes=cortes)
-        if detector != "cv":           # caiu no simples: não guarda no cache do detector melhor
-            return res
-    try:
-        pasta.mkdir(parents=True, exist_ok=True)
-        config.gravar_atomico(arq, json.dumps(res))
-    except OSError:
-        pass
-    return res
+        return res, detector != "cv"
+    return res, False

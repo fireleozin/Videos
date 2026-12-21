@@ -98,7 +98,7 @@ def test_meta_com_unidade_vira_texto_fixo_no_espelho():
     d = desafio.normalizar({"ligado": True, "tipo": "meta", "unidade": "seguidores", "unidade_lado": "depois",
                             "texto": "{feito}/{alvo_curto} {unidade}", "alvo": 10000, "feito": 4200})
     esp = desafio.espelho_legado(d)
-    assert esp["texto"] == "{acumulado}/{total_curto} seguidores"
+    assert esp["texto"] == "{acumulado}/{total_curto} SEGUIDORES"      # 1.7.3 (F5): como no vídeo da 1.7.3
     assert desafio.texto_do_selo(d) == "4.200/10K SEGUIDORES"
 
 
@@ -350,7 +350,7 @@ def test_pacote_exporta_desafio_e_selo_serie(app_isolado):
     with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
         pac = json.loads(z.read("pacote.json"))["canal"]
     assert pac["desafio"]["unidade"] == "livros" and "espelho_selo" not in pac["desafio"]
-    assert pac["selo_serie"]["texto"] == "{acumulado}/{total} livros" and pac["selo_serie"]["acumulado"] == 7
+    assert pac["selo_serie"]["texto"] == "{acumulado}/{total} LIVROS" and pac["selo_serie"]["acumulado"] == 7
 
 
 def test_pacote_novo_junta_dias(app_isolado):

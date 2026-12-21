@@ -406,10 +406,11 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         abertos = [p for p in pedacos if p[2]]
         fechados = [p for p in pedacos if not p[2]]
         sdr = midia.filtro_sdr(inf)          # HDR/10 bits -> SDR 8 bits antes de tudo (vazio na GoPro)
+        borrar = editor_render.filtro_borrar(dict(t, fps_saida=fps), i)   # 1.7.3 (F7): máscara no fps do grafo
         if abertos and fechados:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{editor_render.filtro_borrar(t, i)},split=2[s{i}][s{i}c]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{borrar},split=2[s{i}][s{i}c]")
         else:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{editor_render.filtro_borrar(t, i)}[s{i}]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{borrar}[s{i}]")
         rot_layout = {}
         amp_cin = t.get("amp_cinema", AMP_CINEMA_MANUAL)
         # sempre um layout: trecho só com pedaços "abertos" (sem rosto) vai inteiro para o cinema

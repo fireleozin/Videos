@@ -84,6 +84,7 @@ def exportar(cid: str) -> tuple:
         "canal": canal,
         "por_canal": {k: (cfg.get(k) or {}).get(cid) for k in POR_CANAL if (cfg.get(k) or {}).get(cid) is not None},
         "aparencia": config.aparencia_salva(cfg, cid) or None,
+        "estilo_podcast_novo": True,   # 1.7.3: "podcast" aqui é o coral novo (num pacote da 1.7.2 era o roxo)
         "referencias": [{k: v for k, v in r.items() if k in ("id", "nome", "links", "ativa", "guia", "resumo", "tema",
                                                                "canal")}
                         for r in referencias.listar() if canais.canal_da_ref(r, cfg) == cid],
@@ -420,6 +421,11 @@ def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = F
                 cfg.setdefault(k, {})[cid] = v[:4000]
         if isinstance(d.get("aparencia"), dict) and d["aparencia"]:
             ap = config._conforme_padrao(d["aparencia"], config.APARENCIA)
+            # 1.7.3 (crítico, F6): pacote de um PC na 1.7.2 com o estilo "podcast" (lá era o roxo) entra como
+            # "podcast_roxo", como a migração da config faz (as cores vêm gravadas na aparência)
+            if ap.get("estilo") == "podcast" and not d.get("estilo_podcast_novo") and \
+                    not isinstance(pac.get("desafio"), dict):
+                ap["estilo"] = "podcast_roxo"
             ap["identidade"].pop("avatar_url", None)
             if not isinstance(cfg.get("aparencia_canais"), dict):
                 cfg["aparencia_canais"] = {}

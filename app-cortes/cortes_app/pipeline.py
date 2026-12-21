@@ -959,22 +959,52 @@ def serie_do_lote(lote: str, congelar: bool = True, cfg: dict | None = None) -> 
         pendente = s["pendente"]
         texto = s["texto"]
         if congelar and texto and not s["congelado"] and not pendente and not s["terminou"]:
-            atual = ler(lote, "lote.json")
-            fixo = {"texto": texto, "data": data, "fixado_em": int(time.time())}
-            if s["ep"] is not None:
-                fixo["ep"] = int(s["ep"])
-            atual["selo_serie"] = fixo
-            gravar_lote(lote, atual)
             if s["ep"] is not None and d["avancar"] == "por_lote":
+                # 1.7.3 (crítico, F4): dois lotes gerados juntos (ou com o cfg lido antes do outro congelar) pegavam
+                # o MESMO número. Agora o número é reservado dentro da trava da config: lê o n de novo, congela e
+                # avança na mesma trava
                 try:
-                    avancar_episodio(canal, int(s["ep"]))
+                    texto = _congelar_episodio(lote, cfg, canal, data) or texto
                 except Exception as e:  # noqa: BLE001  (o vídeo sai; o próximo lote pode repetir o número)
-                    log(lote, f"Desafio: não deu para avançar o episódio ({e})")
+                    log(lote, f"Desafio: não deu para reservar o episódio ({e})")
+            else:
+                atual = ler(lote, "lote.json")
+                atual["selo_serie"] = {"texto": texto, "data": data, "fixado_em": int(time.time())}
+                gravar_lote(lote, atual)
     atual = ler(lote, "lote.json")
     if "serie_faturamento_pendente" not in atual or atual.get("serie_faturamento_pendente") != pendente:
         atual["serie_faturamento_pendente"] = pendente
         gravar_lote(lote, atual)
     return texto
+
+
+def _congelar_episodio(lote: str, cfg: dict, canal: str, data: str) -> str | None:
+    """Congela o selo de episódio do lote com o número ATUAL da config e avança o número, tudo na trava da config.
+    Devolve o texto congelado (None = nada a congelar: outro render deste lote já congelou, ou o desafio mudou)."""
+    import copy
+    from . import desafio
+    with config.trava(config.CONFIG_FILE):
+        dados = ler(lote, "lote.json")
+        fresco = config.carregar()
+        c_f = desafio._canal(fresco, desafio._canal_id(fresco, canal))
+        d_f = desafio.do_canal(fresco, canal)
+        cfg2 = copy.deepcopy(cfg)
+        c2 = desafio._canal(cfg2, desafio._canal_id(cfg2, canal))
+        if c2 is not None and d_f["tipo"] == "episodio":
+            desafio.gravar(c2, dict(desafio.do_canal(cfg2, canal), n=d_f["n"]))
+        s = desafio.selo_do_lote(cfg2, dict(dados, modo=dados.get("modo") or cfg2.get("modo_lote")), canal, data)
+        if not s["texto"] or s["congelado"] or s["pendente"] or s["terminou"]:
+            return s["texto"] if s["congelado"] else None
+        fixo = {"texto": s["texto"], "data": data, "fixado_em": int(time.time())}
+        if s["ep"] is not None:
+            fixo["ep"] = int(s["ep"])
+        dados["selo_serie"] = fixo
+        gravar_lote(lote, dados)
+        if s["ep"] is not None and c_f is not None and d_f["tipo"] == "episodio" and d_f["n"] <= int(s["ep"]):
+            d_f["n"] = int(s["ep"]) + 1
+            desafio.gravar(c_f, d_f)
+            config.salvar(fresco)
+        return s["texto"]
 
 
 def avancar_episodio(canal: str, ep_usado: int) -> None:

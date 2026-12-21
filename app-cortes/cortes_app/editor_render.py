@@ -46,7 +46,13 @@ JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão en
 JUNTAR_PEDACO = 1.2          # s: tamanho alvo de um pedaço juntado (caixa = união das áreas dele)
 JANELA_LIMITE = 60.0         # 1.7.3: o limite de pedaços vale por janela de 60 s (não pelo trecho inteiro); um trecho
                              # com mais que MAX_AREAS_TRECHO pedaços é borrado por máscara (ver _borrar_mascara)
+SEM_LIMITE = 10 ** 9         # juntar_areas sem aumentar os pedaços (quando a máscara vai ser usada)
 MASCARA_LADO = 480           # px: lado maior da máscara (vídeo cinza pequeno, ampliado no FFmpeg)
+REDUZ_MIN = 12               # o borrão reduz a caixa pelo menos 12x...
+REDUZ_ALVO_PX = 5.0          # ...e, 1.7.3 (crítico, CRÍTICO): o bastante para a CAIXA reduzida ter no máximo ~5 px
+                             # de altura (a placa, ~3 px). Antes era sempre 12x: placa perto da câmera (400-640 px de
+                             # largura em 1080p) saía com 17+ px de altura reduzida e as letras dava para ler
+REDUZ_PISO = (20, 12)        # imagem reduzida nunca menor que isso (gblur num quadro minúsculo deixava a placa VERDE)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
 SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
@@ -598,8 +604,11 @@ def filtro_borrar(t: dict, i) -> str:
         return ""
     # 1.7.2 (V1): antes era areas[:MAX_AREAS_TRECHO] e o que passava disso ficava NÍTIDO. Agora junta (nunca corta);
     # quem chama sem ter juntado antes (narração, quadro parado) também passa por aqui
+    # 1.7.3 (crítico, F2): com a pasta de trabalho (máscara, sem limite de pedaços) os pedaços NÃO aumentam: 490
+    # placas em 60 s viravam 29 pedaços enormes antes de chegar à máscara
+    mascara = bool(t.get("pasta_borrar"))
     if len(areas) > MAX_AREAS_TRECHO or any(a.get("trilha") is not None for a in areas):
-        areas, _ = juntar_areas(areas)
+        areas, _ = juntar_areas(areas, limite=SEM_LIMITE if mascara else MAX_AREAS_TRECHO)
     else:
         areas = [a if a.get("t0") is None else _normalizar_tempo(a) for a in areas]
         areas = [a for a in areas if a is not None]
@@ -607,9 +616,12 @@ def filtro_borrar(t: dict, i) -> str:
     r = f"bz{i}"
     if len(areas) <= MAX_AREAS_TRECHO:
         return _cadeia_borrar(areas, inf, r)
-    if t.get("pasta_borrar"):        # 1.7.3: muitos pedaços: máscara (o FFmpeg roda da pasta de trabalho)
+    if mascara:        # 1.7.3: muitos pedaços: máscara (o FFmpeg roda da pasta de trabalho)
         try:
-            return _borrar_mascara(areas, inf, r, t["pasta_borrar"], inf.fps)
+            # 1.7.3 (F7): a máscara no fps de SAÍDA do grafo (o fps= antes deste filtro), no máximo 120: o fps do
+            # arquivo (GoPro 240, celular com fps variável que o ffprobe lê como 1000) gravava máscaras enormes
+            fps = _f(t.get("fps_saida")) or _f(getattr(inf, "fps", None)) or 30.0
+            return _borrar_mascara(areas, inf, r, t["pasta_borrar"], min(max(fps, 1.0), 120.0))
         except Exception as ex:  # noqa: BLE001  (sem a máscara: a fila de overlays, com pedaços maiores)
             _aviso(f"Desfoque: a máscara das placas não foi gravada ({ex}); usando pedaços maiores.")
     # sem pasta de trabalho (narração, quadro parado): o limite volta a valer pelo trecho inteiro (pedaços maiores)
@@ -622,22 +634,49 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
     centenas de placas). Uma fila de overlays por pedaço não escala: o FFmpeg procura o próximo filtro a rodar
     entre TODOS os filtros do grafo (~11 por pedaço), então o tempo cresce com o quadrado (medido em 640x360: 160
     pedaços em 60 s = 14 s; 1280 pedaços em 600 s passou de 10 min e 2,2 GB, mesmo dividindo o grafo em partes).
-    Aqui o grafo tem tamanho fixo: a região das placas é borrada inteira uma vez (o mesmo borrão de cada pedaço:
-    reduz 12x, gblur, amplia) e entra por cima com uma MÁSCARA (vídeo cinza pequeno gravado na pasta de trabalho,
-    lido com movie=) que vale 255 nas caixas ativas em cada quadro e tem a borda macia do lado de fora. Cada caixa
-    fica do tamanho dela (nada de juntar placas diferentes num pedaço enorme)."""
-    sp = subprocess
+    Aqui o grafo tem tamanho fixo: a região das placas é borrada inteira uma vez (reduz, gblur, amplia) e entra por
+    cima com uma MÁSCARA (vídeo cinza pequeno gravado na pasta de trabalho, lido com movie=) que vale 255 nas caixas
+    ativas em cada quadro e tem a borda macia do lado de fora. Cada caixa fica do tamanho dela (nada de juntar
+    placas diferentes num pedaço enorme).
+    1.7.3 (crítico, CRÍTICO): a redução era sempre 12x a região e a placa perto da câmera continuava legível. Agora
+    as caixas são separadas em FAIXAS de tamanho (fator 12, 24, 48, 96... ver _fator_reducao): cada faixa tem o seu
+    borrão e a sua máscara (normalmente 1 a 3 faixas; o grafo continua de tamanho fixo)."""
     W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
     fixas = [a for a in areas if a.get("t0") is None]
     tempo = sorted((a for a in areas if a.get("t0") is not None), key=lambda a: float(a["t0"]))
-    caixas = []
+    faixas: dict = {}
     for ar in fixas + tempo:
         w = min(max(int(ar["w"] * W) // 2 * 2, 8), W)
         h = min(max(int(ar["h"] * H) // 2 * 2, 8), H)
         x = min(max(int(ar["x"] * W) // 2 * 2, 0), W - w)
         y = min(max(int(ar["y"] * H) // 2 * 2, 0), H - h)
+        k = max(0, int(math.ceil(math.log2(_fator_reducao(h) / REDUZ_MIN) - 1e-9)))
+        x, y, w, h = _crescer_caixa(x, y, w, h, W, H)
         F = max(int(min(w, h) * 0.35), 6) // 2 * 2
-        caixas.append((x, y, w, h, F, ar.get("t0"), ar.get("t1")))
+        faixas.setdefault(k, []).append((x, y, w, h, F, ar.get("t0"), ar.get("t1")))
+    fps = min(float(fps or 30.0), 120.0)
+    ks = sorted(faixas)
+    n = len(ks)
+    txt = f",split={n + 1}[{r}m]" + "".join(f"[{r}b{k}]" for k in ks)
+    ant = f"{r}m"
+    for i, k in enumerate(ks):
+        nome, (cx0, cy0, cw, ch) = _gravar_mascara(faixas[k], W, H, fps, f"{r}f{k}", pasta)
+        pw, ph, sigma = _reducao(cw, ch, 0, REDUZ_MIN * 2 ** k)
+        gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
+        txt += (f";[{r}b{k}]crop={cw}:{ch}:{cx0}:{cy0},scale={pw}:{ph}:flags=area,{gb}"
+                f"scale={cw}:{ch}:flags=bicubic[{r}z{k}];"
+                f"movie={nome},setpts=PTS-STARTPTS,format=gray,scale={cw}:{ch}:flags=bilinear[{r}k{k}];"
+                f"[{r}z{k}][{r}k{k}]alphamerge[{r}a{k}];"
+                f"[{ant}][{r}a{k}]overlay={cx0}:{cy0}:eof_action=pass")
+        if i < n - 1:
+            ant = f"{r}o{k}"
+            txt += f"[{ant}]"
+    return txt
+
+
+def _gravar_mascara(caixas: list, W: int, H: int, fps: float, r: str, pasta: str) -> tuple:
+    """Grava a máscara (ffv1 cinza) das `caixas` [(x, y, w, h, F, t0, t1)] em px. (nome do arquivo, região)."""
+    sp = subprocess
     # região que contém todas as caixas com a folga (o borrão só é calculado nela)
     cx0 = max(min(c[0] - c[4] for c in caixas), 0) // 2 * 2
     cy0 = max(min(c[1] - c[4] for c in caixas), 0) // 2 * 2
@@ -659,15 +698,16 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
             a0, b0 = max(int(math.floor((x - cx0) * sx)) - 1, 0), max(int(math.floor((y - cy0) * sy)) - 1, 0)
             a1, b1 = min(int(math.ceil((x + w - cx0) * sx)) + 1, mw), min(int(math.ceil((y + h - cy0) * sy)) + 1, mh)
             duro[b0:b1, a0:a1] = 255
-            fm = max(int(round(F * min(sx, sy))), 1)
+            # 1.7.3: meia folga aqui e o desfoque (largura = a folga) faz a rampa terminar DENTRO da folga (antes ela
+            # passava da região e era cortada: uma beirada reta, visível com o borrão forte)
+            fm = max(int(round(F * min(sx, sy) / 2)), 1)
             macio[max(b0 - fm, 0):b1 + fm, max(a0 - fm, 0):a1 + fm] = 255
         if cv2 is not None and macio.any():
-            fm = max(int(round(min(c[4] for c in ativas) * min(sx, sy))), 1)
+            fm = max(int(round(min(c[4] for c in ativas) * min(sx, sy) / 2)), 1)
             macio = cv2.blur(macio, (2 * fm + 1, 2 * fm + 1))
             return np.maximum(duro, macio).tobytes()
         return duro.tobytes()
 
-    fps = float(fps or 30.0)
     fim = max([float(c[6]) for c in caixas if c[6] is not None] or [0.0]) + 0.1
     n_q = max(int(math.ceil(fim * fps)), 1)
     chave = hashlib.sha1(repr((W, H, fps, [c for c in caixas])).encode()).hexdigest()[:12]
@@ -705,13 +745,37 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
             temp.unlink(missing_ok=True)
             raise
         os.replace(temp, destino)
-    pw, ph = max((cw // 12) // 2 * 2, 2), max((ch // 12) // 2 * 2, 2)
-    return (f",split=2[{r}m][{r}b];"
-            f"[{r}b]crop={cw}:{ch}:{cx0}:{cy0},scale={pw}:{ph}:flags=area,gblur=sigma=1.2,"
-            f"scale={cw}:{ch}:flags=bicubic[{r}z];"
-            f"movie={nome},setpts=PTS-STARTPTS,format=gray,scale={cw}:{ch}:flags=bilinear[{r}k];"
-            f"[{r}z][{r}k]alphamerge[{r}a];"
-            f"[{r}m][{r}a]overlay={cx0}:{cy0}:eof_action=pass")
+    return nome, (cx0, cy0, cw, ch)
+
+
+def _fator_reducao(h_caixa: float) -> float:
+    """Quantas vezes o borrão reduz uma caixa de `h_caixa` px de altura (sem a folga macia): pelo menos REDUZ_MIN e
+    o bastante para ela ficar com REDUZ_ALVO_PX px. Placa de 640 px em 1080p (caixa ~350 px): ~70x."""
+    return max(float(REDUZ_MIN), float(h_caixa) / REDUZ_ALVO_PX)
+
+
+def _reducao(w2: int, h2: int, h_caixa: float, fator: float | None = None) -> tuple:
+    """(largura, altura, sigma) da imagem reduzida de um recorte w2 x h2 (caixa com folga). Tamanho sempre PAR
+    (yuv420p) e nunca menor que REDUZ_PISO (sem passar do próprio recorte): aí o borrão compensa (sigma 2,5)."""
+    f = fator or _fator_reducao(h_caixa)
+    pw, ph = max(int(w2 / f) // 2 * 2, 2), max(int(h2 / f) // 2 * 2, 2)
+    sigma = 1.2
+    if pw < REDUZ_PISO[0] or ph < REDUZ_PISO[1]:
+        pw = max(pw, min(w2, REDUZ_PISO[0]) // 2 * 2, 2)
+        ph = max(ph, min(h2, REDUZ_PISO[1]) // 2 * 2, 2)
+        sigma = 2.5
+    return pw, ph, sigma
+
+
+def _crescer_caixa(x: int, y: int, w: int, h: int, W: int, H: int) -> tuple:
+    """1.7.3 (crítico visual, V2): a parte 100% coberta cresce um pouco (mais para cima: a beirada de cima da placa no
+    sol ficava como uma linha fina nítida de 2-4 px logo acima da caixa). Valores pares, dentro do quadro."""
+    cima = (max(4, int(round(h * 0.12))) + 5) // 2 * 2    # a caixa do detector pega as LETRAS: a faixa clara de cima
+                                                          # da placa fica ~0,15 da altura acima dela
+    lado = max(2, int(round(h * 0.04))) // 2 * 2
+    x0, y0 = max(x - lado, 0), max(y - cima, 0)
+    x1, y1 = min(x + w + lado, W), min(y + h + lado, H)
+    return x0, y0, (x1 - x0) // 2 * 2, (y1 - y0) // 2 * 2
 
 
 def _cadeia_borrar(areas: list, inf, r: str) -> str:
@@ -745,15 +809,14 @@ def _cadeia_borrar(areas: list, inf, r: str) -> str:
         # grande; caixa de até 160 px, no tamanho cheio) e chega a 1 MARGEM_ALFA px antes da caixa, para a ampliação
         # bicúbica (4 vizinhos) não puxar o 1 para baixo dentro dela; folga curta demais = lado sem rampa (borda
         # firme, fora da caixa).
+        x, y, w, h = _crescer_caixa(x, y, w, h, W, H)
         F = max(int(min(w, h) * 0.35), 6) // 2 * 2
         x0, y0 = max(x - F, 0) // 2 * 2, max(y - F, 0) // 2 * 2
         w2 = (min(x + w + F, W) - x0) // 2 * 2
         h2 = (min(y + h + F, H) - y0) // 2 * 2
-        pw, ph = max((w2 // 12) // 2 * 2, 2), max((h2 // 12) // 2 * 2, 2)
-        sigma = 1.2
-        if pw < 20 or ph < 12:
-            pw, ph, sigma = min(w2, 20) // 2 * 2, min(h2, 12) // 2 * 2, 2.5
-        gb = f"gblur=sigma={sigma}," if pw >= 20 and ph >= 12 else ""
+        # 1.7.3 (crítico): redução ABSOLUTA pela altura da caixa (ver _reducao), não mais sempre 12x
+        pw, ph, sigma = _reducao(w2, h2, h)
+        gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
         # caixa pequena (placa longe): alfa no tamanho cheio, senão a folga curta não comporta rampa nenhuma
         mw = w2 if w2 <= 160 else max((w2 // 4) // 2 * 2, pw, 2)
         mh = h2 if h2 <= 160 else max((h2 // 4) // 2 * 2, ph, 2)
@@ -873,7 +936,9 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
         areas = areas_borrar(corte, cfg, vid, src, inf, a, b)
         if areas:
             # 1.7.2 (V1): áreas seguidas da mesma placa viram pedaços (ver juntar_areas); nenhuma fica de fora
-            juntas, forcou = juntar_areas(areas)
+            # 1.7.3 (crítico, F2): com pasta de trabalho, passou do limite = máscara (sem limite de pedaços): os
+            # pedaços ficam do tamanho da placa (antes aumentavam até caber em 160 por janela e depois iam à máscara)
+            juntas, forcou = juntar_areas(areas, limite=SEM_LIMITE if pasta is not None else MAX_AREAS_TRECHO)
             out["borrar"] = juntas
             if pasta is not None and len(juntas) > MAX_AREAS_TRECHO:
                 out["pasta_borrar"] = str(pasta)     # 1.7.3: muitos pedaços = máscara gravada na pasta de trabalho

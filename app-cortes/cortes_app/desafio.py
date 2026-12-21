@@ -278,7 +278,7 @@ def migrar_legado(cfg: dict, cid: str | None) -> dict:
 def _texto_legado(d: dict) -> str:
     """Texto do selo com os marcadores que a 1.7.2 conhece (unidade e total de dias viram texto fixo)."""
     trocas = {"feito": "{acumulado}", "alvo": "{total}", "alvo_curto": "{total_curto}",
-              "unidade": d.get("unidade") or "", "de": fmt_num(d.get("total_dias")) if d.get("total_dias") else ""}
+              "unidade": str(d.get("unidade") or "").upper(), "de": fmt_num(d.get("total_dias")) if d.get("total_dias") else ""}
     return re.sub(r"\{(\w+)\}", lambda m: trocas.get(m.group(1), m.group(0)), str(d.get("texto") or ""))
 
 
