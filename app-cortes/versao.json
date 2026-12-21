@@ -1,13 +1,12 @@
 {
-  "versao": "1.7.2",
-  "commit": "a9d6b177dd3f1933de764dff04565c720fa0ab05",
+  "versao": "1.7.3",
+  "commit": "",
   "data": "2026-12-21",
   "novidades": [
     "O Estúdio de Cortes agora se chama Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
-    "O app agora serve para qualquer canal: cada canal tem um tipo (Vlog, Motorista de app, Podcast/entrevista). No canal do Danilo nada muda.",
-    "Seus canais: criar, renomear, escolher o padrão e apagar sem perder lotes. Nome, @ e regras do lote agora são de cada canal.",
-    "Placa que fica muito tempo na tela (trânsito, semáforo) agora fica borrada do começo ao fim.",
-    "As chaves da API ficam protegidas pelo Windows, e o app só instala atualização com a assinatura do Destaq.",
-    "Opcional: mais sugestões por lote (até 20), em Lote e regras."
+    "Placa borrada desde o primeiro quadro em que aparece, inclusive placa grande perto da câmera e trechos longos de estrada.",
+    "Desafio do canal (antes \"Meta do ano\"): selo DIA, EP ou meta, com prévia no celular. O do Danilo continua igual e continua contando.",
+    "Estilo Podcast novo (coral); quem usava o roxo continua com ele como \"Podcast roxo\".",
+    "A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas)."
   ]
 }
