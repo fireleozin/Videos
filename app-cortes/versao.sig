@@ -1,11 +1,11 @@
 {
  "formato": "destaq-versao-sig",
  "v": 1,
- "versao": "1.7.2",
- "commit": "a9d6b177dd3f1933de764dff04565c720fa0ab05",
- "manifesto": "16c014db8116dc33ed0c2bb521ec5806e00819ced8a51a6013a2973c288a43c0",
- "versao_json": "ebac3099d472c5b92ce61f22504aaaff40191e0c1f34c6dd83dff955b4ca182c",
+ "versao": "1.7.3",
+ "commit": "a88d1b10b880f648f12b788665d9fff3da89f0fb",
+ "manifesto": "6bc59d8e012bf295b20aab032301a483f7ce615c6830303801bbe4bda234a360",
+ "versao_json": "50907f516cbe4d703a8bc044727284ddbb4a5e3b70d12c67f053cfeea0c78173",
  "chave": "principal",
  "publica": "1RJOnydr8n74bNcWc+kAb0cgltPrdnSDX9qgd9BRl1k=",
- "assinatura": "Qaa3Cd14iI7y5JE//XmyAojqaB49w974bnaLzi56ebjIgmfpyQS/2jmLtq0rGEAe7oU0gcCZaBZIsskUi7k8Bw=="
+ "assinatura": "FoMzClrwlkfKND9k+uuEhmEdagvRwIV971aT2uBKNtZhmREyZc+UmRb8a2jEWzbd7WR8YY454iyoXXYVIxlUCQ=="
 }
