@@ -25,6 +25,7 @@ ESPACO_AUTO = 4.0                    # dois extras automáticos ficam a pelo men
 SOM_LUFS = -28.0                     # efeito sonoro 12–16 LU abaixo da fala (-14 LUFS)
 SOM_DUR_MAX = 6.0
 FOLGA_SOM_INI, FOLGA_SOM_FIM = 0.15, 0.3
+SAI_SOM_CORTADO = 0.08               # saída suave do som que a duração pedida corta no meio
 LOGO_LARG = (6, 18)                  # % da largura (guia: logo ≤ 18%)
 LOGO_OPAC = (70, 85)                 # % (guia: 70–85%)
 LOGO_PADRAO = {"mostrar": False, "largura_pct": 12, "posicao": "sup_dir", "opacidade_pct": 80}
@@ -122,13 +123,18 @@ def _quando(x) -> float | None:
 # ---------------------------------------------------------------- som
 def _preparar_som(origem: str, pasta: Path, k: int, dur_max: float) -> tuple:
     """WAV com 0,15 s de silêncio antes e 0,3 s depois (a Mistura faz fade nas pontas: o ataque do som fica
-    inteiro) e o ganho para ~-28 LUFS. Devolve (arquivo, duração, ganho_db)."""
+    inteiro) e o ganho para ~-28 LUFS. Devolve (arquivo, duração com as folgas, ganho_db).
+    O limite de duração vale para o SOM (antes contava o silêncio da frente: perdia os últimos 0,15 s e um som
+    menor que isso saía mudo); som parado no meio some em 80 ms, em vez de parar seco."""
     saida = pasta / f"efeito_som_{k}.wav"
     ms = int(FOLGA_SOM_INI * 1000)
-    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-i", origem, "-vn", "-t", f"{dur_max:.3f}",
-                 "-af", f"aresample=48000,aformat=channel_layouts=stereo,adelay={ms}|{ms},"
+    inteiro = efeitos.duracao_som(origem)
+    fecha = (f"afade=t=out:st={max(dur_max - SAI_SOM_CORTADO, 0):.3f}:d={SAI_SOM_CORTADO},"
+             if inteiro > dur_max + 0.02 else "")
+    midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-t", f"{dur_max:.3f}", "-i", origem, "-vn",
+                 "-af", f"aresample=48000,aformat=channel_layouts=stereo,{fecha}adelay={ms}|{ms},"
                         f"apad=pad_dur={FOLGA_SOM_FIM}", "-c:a", "pcm_s16le", str(saida)], timeout=60)
-    dur = midia.info_duracao(str(saida)) if hasattr(midia, "info_duracao") else dur_max
+    dur = efeitos.duracao_som(str(saida)) or dur_max + FOLGA_SOM_INI + FOLGA_SOM_FIM
     lufs = efeitos.loudness(str(saida))
     if lufs is not None:
         ganho = SOM_LUFS - lufs
@@ -137,7 +143,7 @@ def _preparar_som(origem: str, pasta: Path, k: int, dur_max: float) -> tuple:
                             "-f", "null", "-"], capture_output=True, timeout=60)
         m = re.search(r"max_volume:\s*(-?[\d.]+) dB", r.stderr.decode("utf-8", "replace"))
         ganho = -12.0 - float(m.group(1)) if m else -10.0
-    return str(saida), float(dur or dur_max), float(min(max(ganho, -30.0), 8.0))
+    return str(saida), float(dur), float(min(max(ganho, -30.0), 8.0))
 
 
 # ---------------------------------------------------------------- vídeo/imagem

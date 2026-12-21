@@ -7,6 +7,8 @@ import hashlib
 import math
 import os
 import re
+import subprocess
+import tempfile
 import unicodedata
 import wave
 from pathlib import Path
@@ -325,6 +327,16 @@ def loudness(arquivo: str, limite: float = 120.0) -> float | None:
         return None
 
 
+def duracao_som(arquivo: str) -> float:
+    """Duração (s) de qualquer arquivo com som, com ou sem imagem (midia.info exige imagem). 0.0 = não deu para ler."""
+    try:
+        r = midia.rodar([midia.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of",
+                         "default=nw=1:nk=1", str(arquivo)], timeout=60)
+        return float(r.stdout.decode("utf-8", "replace").strip() or 0.0)
+    except Exception:  # noqa: BLE001
+        return 0.0
+
+
 def envelope_ducking(falas: list, total: float, caminho: str, duck_db: float = -8.0, ataque: float = 0.15,
                      soltura: float = 0.4, junta: float = 0.35, sr: int = 1000) -> str:
     """WAV de ganho (1 kHz) para a música: desce `duck_db` 0,12 s antes de cada fala e sobe em 0,45 s.
@@ -389,6 +401,24 @@ LIMIAR_SILENCIO_DB = -55.0     # quadro de 10 ms abaixo disso (RMS) conta como s
 QUEDA_FIM_DB = 6.0             # o fim da faixa que já caiu 6 dB abaixo do nível típico (fade, rabo) não entra no laço
 RABO_MIN = 0.25                # e só sai quando passa de 0,25 s
 _LIMITES: dict = {}
+
+
+def envelope_original(faixas: list, total: float, caminho: str, antes: float = 0.15, depois: float = 0.3,
+                      sr: int = 1000) -> str:
+    """WAV estéreo de ganho para o som do vídeo: em cada faixa (ini, fim, dB) ele desce antes de a narração começar e
+    volta depois que ela acaba, em rampa. Faixas sobrepostas: vale a que abaixa mais."""
+    x = np.arange(int((total + 1.0) * sr)) / sr
+    db = np.zeros(len(x))
+    for a, b, quanto in faixas:
+        rampa = np.minimum(np.clip((x - (a - antes)) / antes, 0, 1), np.clip((b + depois - x) / depois, 0, 1))
+        db = np.minimum(db, min(float(quanto), 0.0) * rampa)
+    g = np.round(10 ** (db / 20) * 32767).astype("<i2")
+    with wave.open(str(caminho), "wb") as w:
+        w.setnchannels(2)
+        w.setsampwidth(2)
+        w.setframerate(sr)
+        w.writeframes(np.stack([g, g], 1).tobytes())
+    return str(caminho)
 
 
 def limites_som(arquivo: str) -> tuple | None:
@@ -568,20 +598,306 @@ def voltas_musica(dur: float, total: float, batidas: list | None = None) -> int:
     return plano_laco(dur, total, batidas)["n"]
 
 
+# ---------- sons e músicas que a pessoa pôs (Destaq Cut) ----------
+# Tudo é lido aos poucos (um ffmpeg por som, só enquanto ele toca), somado em blocos e gravado num FLAC só. A memória
+# não depende da quantidade nem da duração, e o ffmpeg final recebe uma entrada em vez de dezenas.
+SR_JUNTAR = 48000
+BLOCO_JUNTAR = SR_JUNTAR * 2                # quadros por vez (2 s)
+FOLGA_JUNTAR_DB = 12.0                      # gravado 12 dB mais baixo e devolvido no filtro: a soma nunca satura
+ENTRA_ITEM, SAI_ITEM = 0.005, 0.08          # curto na entrada: o ataque do som não pode sumir
+ENTRA_PEDACO, SAI_PEDACO = 0.4, 0.8         # pontas da música por pedaço
+ENTRA_GERAL, SAI_GERAL = 0.8, 1.5           # as mesmas pontas de sempre da música do vídeo todo
+# O filtro de sempre passa a curva (mono) para estéreo e a música perde 3 dB; aqui também, para "médio" soar igual no
+# vídeo todo e num pedaço.
+CURVA_DB = -10 * math.log10(2)
+
+
+class _Fonte:
+    """Um som lido aos poucos (48 kHz, estéreo), com o ganho e as pontas suaves aplicados. `em` e `dur` em s."""
+
+    def __init__(self, arquivo, em: float, comeco: float, dur: float, ganho: float = 1.0, entra: float = 0.0,
+                 sai: float = 0.0, com_imagem: bool = False):
+        self.arquivo, self.comeco, self.dur, self.ganho = str(arquivo), max(float(comeco), 0.0), float(dur), ganho
+        self.ini = int(round(max(float(em), 0.0) * SR_JUNTAR))
+        self.n_entra, self.n_sai = int(entra * SR_JUNTAR), int(sai * SR_JUNTAR)
+        self.com_imagem = com_imagem
+        self.proc, self.buf, self.pos, self.lido, self.acabou = None, np.zeros((0, 2), np.float32), 0, False, False
+
+    def _abrir(self, vigia) -> None:
+        # som de clipe que começa depois da imagem mantém o atraso (first_pts): a boca e o som ficam juntos
+        ritmo_ok = ":async=1:first_pts=0" if self.com_imagem else ""
+        af = (f"aresample=48000{ritmo_ok},aformat=sample_fmts=flt:channel_layouts=stereo,"
+              f"atrim=start={self.comeco:.4f}:end={self.comeco + self.dur:.4f}")
+        self.proc = subprocess.Popen([midia.FFMPEG, "-v", "error", "-nostdin", "-threads", "1", "-i", self.arquivo,
+                                      "-map", "0:a:0", "-af", af, "-f", "f32le", "-"], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, creationflags=midia._FLAGS)
+        vigia.procs.append(self.proc)
+
+    def ler(self, n: int, vigia) -> np.ndarray:
+        """Próximos `n` quadros (menos no fim). Olha a saída suave adiante para saber onde o som acaba."""
+        if self.proc is None:
+            self._abrir(vigia)
+        falta = n + self.n_sai - len(self.buf)
+        if falta > 0 and not self.lido:
+            dados = self.proc.stdout.read(falta * 8)
+            vigia.batida()
+            self.lido = len(dados) < falta * 8
+            novo = np.frombuffer(dados[: len(dados) // 8 * 8], "<f4").reshape(-1, 2)
+            self.buf = np.concatenate([self.buf, novo]) if len(self.buf) else novo
+        y = self.buf[:n] * self.ganho
+        i = self.pos + np.arange(len(y))
+        if self.n_entra and self.pos < self.n_entra:
+            y = y * np.sin(np.pi / 2 * np.minimum(i / self.n_entra, 1.0))[:, None]
+        if self.n_sai and self.lido:
+            total = self.pos + len(self.buf)
+            sai = max(min(self.n_sai, total // 3), 1)
+            y = y * np.sin(np.pi / 2 * np.clip((total - i) / sai, 0.0, 1.0))[:, None]
+        self.buf = self.buf[n:].copy()          # copy: não segura o bloco anterior na memória
+        self.pos += len(y)
+        self.acabou = self.lido and not len(self.buf)
+        return y
+
+    def fechar(self) -> None:
+        self.acabou, self.buf = True, np.zeros((0, 2), np.float32)
+        if self.proc is not None:
+            if self.proc.poll() is None:
+                self.proc.kill()
+            self.proc.stdout.close()
+            self.proc.wait()
+
+
+def _voltas_do_pedaco(arquivo: str, ini: float, fim: float, comeco: float = 0.0, batidas: list | None = None) -> list:
+    """Fontes que cobrem [ini, fim] com a música a partir de `comeco`: a 1ª volta sai de lá; as seguintes seguem o
+    plano_laco da faixa inteira (na batida quando há), para não repetir só o restinho do fim."""
+    total, dur = fim - ini, duracao_som(arquivo)
+    if dur <= 0:
+        raise ValueError("a faixa não abriu")
+    s0, s1, perfil = perfil_som(arquivo) or (0.0, dur, None)
+    a = comeco if s0 < comeco < s1 - 0.5 else s0
+    if s1 - a >= total:
+        return [_Fonte(arquivo, ini, a, total)]
+    if batidas is None:
+        try:
+            from . import ritmo
+            batidas = batidas_para_laco(ritmo.analisar(arquivo))
+        except Exception:  # noqa: BLE001  (sem batida: transição curta fixa)
+            batidas = None
+    pl = plano_laco(dur, float("inf"), batidas, s0, s1, perfil)
+    if pl["P"] is None:
+        return [_Fonte(arquivo, ini, a, min(s1 - a, total))]
+    L, fontes, em = pl["L"], [], ini
+    corte = pl["corte"] if a < pl["corte"] - 1.0 else s1
+    while em < fim - 0.02:
+        ultima = em + (corte - a) >= fim
+        fontes.append(_Fonte(arquivo, em, a, min(corte - a, fim - em), entra=L if fontes else 0.0,
+                             sai=0.0 if ultima else L))
+        em += corte - a - L
+        a, corte = pl["o"], pl["corte"]
+    return fontes
+
+
+class _Pedaco:
+    """Uma música entre `ini` e `fim`, com as pontas suaves e o quanto ela faz as de baixo saírem."""
+
+    def __init__(self, fontes: list, ini: float, fim: float, ganho_db: float, entra: float, sai: float,
+                 reta: bool = False):
+        self.fontes, self.ganho, self.reta = fontes, 10 ** (ganho_db / 20), reta
+        self.a, self.b = int(round(ini * SR_JUNTAR)), int(round(fim * SR_JUNTAR))
+        self.n_e = max(min(int(entra * SR_JUNTAR), (self.b - self.a) // 3), 1)
+        self.n_s = max(min(int(sai * SR_JUNTAR), (self.b - self.a) // 3), 1)
+
+    def curva(self, i: np.ndarray) -> np.ndarray:
+        """0 a 1, potência constante: enquanto esta sobe, a de baixo desce por raiz(1 - curva²). reta: pontas em linha
+        reta, como as da música do vídeo todo sempre foram."""
+        e, s = np.clip((i - self.a) / self.n_e, 0.0, 1.0), np.clip((self.b - i) / self.n_s, 0.0, 1.0)
+        return e * s if self.reta else np.sin(np.pi / 2 * e) * np.sin(np.pi / 2 * s)
+
+
+def _ler_envelope(caminho: str | None):
+    """(ganho por amostra, amostras por s) do WAV de envelope_ducking; None sem ele."""
+    if not caminho:
+        return None
+    with wave.open(str(caminho), "rb") as w:
+        curva = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float32) / 32768
+        return curva * 10 ** (CURVA_DB / 20), w.getframerate()
+
+
+def _curva_do_bloco(env: tuple, i: np.ndarray) -> np.ndarray:
+    """A curva que abaixa a música, nos quadros `i` (seguidos)."""
+    curva, sr = env
+    x = i * (sr / SR_JUNTAR)
+    k = min(int(x[0]), len(curva) - 1)
+    parte = curva[k:int(x[-1]) + 3]
+    return np.interp(x, np.arange(k, k + len(parte)), parte).astype(np.float32)
+
+
+def _somar(alvo: np.ndarray, b: int, fontes: list, vigia) -> bool:
+    """Soma em `alvo` (que começa no quadro `b`) o que cada fonte toca neste bloco. True se alguma tocou."""
+    tocou = False
+    for f in fontes:
+        if f.acabou or f.ini >= b + len(alvo):
+            continue
+        p = max(f.ini - b, 0)
+        y = f.ler(len(alvo) - p, vigia)
+        alvo[p:p + len(y)] += y
+        tocou = tocou or bool(len(y))
+        if f.acabou:
+            f.fechar()
+    return tocou
+
+
+def juntar_sons(saida: Path, total: float, itens: list, musicas: list, envelope: str | None = None,
+                geral: tuple | None = None, avisos: list | None = None, fundos: list = ()) -> Path:
+    """Mistura `itens` [(arquivo, t, dur, ganho_db, começo)] e `musicas` [(arquivo, ganho_db, ini, fim, começo)] num
+    FLAC de `total` s, FOLGA_JUNTAR_DB mais baixo. geral = (arquivo, ganho_db, batidas): a música do vídeo todo, que sai
+    enquanto um pedaço toca e volta depois. UMA curva só (envelope) abaixa a soma das músicas nas falas; os itens não.
+    Pedaço em cima de pedaço: o último da lista fica no lugar. fundos [(arquivo, ganho_db, ini, fim)]: som que se repete
+    e não abaixa na fala. Som que não abre fica de fora, com aviso."""
+    avisos = avisos if avisos is not None else []
+    sons, pedacos = [], []
+    for arq, t, dur, ganho_db, comeco in itens:
+        t, dur = max(float(t), 0.0), min(float(dur), total - max(float(t), 0.0))
+        if dur > 0.01:
+            sons.append(_Fonte(arq, t, comeco, dur, 10 ** (float(ganho_db) / 20), ENTRA_ITEM, SAI_ITEM, True))
+    if geral:
+        try:
+            fontes = _voltas_do_pedaco(geral[0], 0.0, total, 0.0, geral[2] or [])
+        except Exception:  # noqa: BLE001  (sem a duração: uma volta só, como no filtro de sempre)
+            fontes = [_Fonte(geral[0], 0.0, 0.0, total)]
+        pedacos.append(_Pedaco(fontes, 0.0, total, geral[1], ENTRA_GERAL, SAI_GERAL, reta=True))
+    for arq, ganho_db, ini, fim, comeco in musicas:
+        ini, fim = max(float(ini), 0.0), min(float(fim), total)
+        if fim - ini < 0.1:
+            continue
+        try:
+            fontes = _voltas_do_pedaco(str(arq), ini, fim, float(comeco or 0.0))
+        except Exception:  # noqa: BLE001
+            avisos.append("Uma das músicas não abriu neste PC e ficou de fora.")
+            continue
+        pedacos.append(_Pedaco(fontes, ini, fim, float(ganho_db), ENTRA_PEDACO, SAI_PEDACO))
+    env = _ler_envelope(envelope) if pedacos else None
+    voltas = []
+    for arq, ganho_db, ini, fim in fundos:
+        ini, fim = max(float(ini), 0.0), min(float(fim), total)
+        try:
+            fontes = _voltas_do_pedaco(str(arq), ini, fim, 0.0, []) if fim - ini >= 0.1 else []
+        except Exception:  # noqa: BLE001
+            avisos.append("Um dos sons não abriu neste PC e ficou de fora.")
+            continue
+        for f in fontes:
+            f.ganho = 10 ** (float(ganho_db) / 20)
+        if fontes:
+            fontes[0].n_entra = fontes[0].n_entra or int(ENTRA_ITEM * SR_JUNTAR)
+            fontes[-1].n_sai = fontes[-1].n_sai or int(SAI_ITEM * SR_JUNTAR)
+        voltas += fontes
+    fim_som = max([f.ini + int(f.dur * SR_JUNTAR) for f in sons + voltas] + [p.b for p in pedacos] + [SR_JUNTAR // 10])
+    n_total = min(fim_som, int(math.ceil(total * SR_JUNTAR)))
+    saida = Path(saida)
+    saida.parent.mkdir(parents=True, exist_ok=True)
+    parcial = saida.with_name(saida.stem + ".parcial" + saida.suffix)
+    baixa = 10 ** (-FOLGA_JUNTAR_DB / 20)
+    enc = subprocess.Popen([midia.FFMPEG, "-v", "error", "-y", "-f", "f32le", "-ar", str(SR_JUNTAR), "-ac", "2", "-i",
+                            "pipe:0", "-c:a", "flac", "-sample_fmt", "s32", "-compression_level", "0", str(parcial)],
+                           stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           creationflags=midia._FLAGS)
+    vigia = midia.Vigia([enc], parado=120.0)
+    ok = False
+    try:
+        for b in range(0, n_total, BLOCO_JUNTAR):
+            n = min(BLOCO_JUNTAR, n_total - b)
+            soma = np.zeros((n, 2), np.float32)
+            _somar(soma, b, sons + voltas, vigia)
+            vivos = [p for p in pedacos if p.a < b + n and p.b > b]
+            if vivos:
+                i = b + np.arange(n)
+                curvas = [p.curva(i) for p in vivos]
+                mus = np.zeros((n, 2), np.float32)
+                for k, p in enumerate(vivos):
+                    uma = np.zeros((n, 2), np.float32)
+                    if not _somar(uma, b, p.fontes, vigia):
+                        continue
+                    g = curvas[k] * p.ganho
+                    for c in curvas[k + 1:]:                # quem está por cima faz esta sair e voltar
+                        g = g * np.sqrt(np.maximum(1.0 - c * c, 0.0))
+                    mus += uma * g[:, None].astype(np.float32)
+                if env is not None:
+                    mus *= _curva_do_bloco(env, i)[:, None]
+                soma += mus
+            enc.stdin.write(np.clip(soma * baixa, -1.0, 1.0).astype("<f4").tobytes())
+            vigia.batida()
+        enc.stdin.close()
+        ok = enc.wait() == 0 and not vigia.motivo
+    finally:
+        vigia.parar()
+        for f in sons + voltas + [f for p in pedacos for f in p.fontes]:
+            f.fechar()
+        if enc.poll() is None:
+            enc.kill()
+            enc.wait()
+        if not ok:
+            parcial.unlink(missing_ok=True)
+    if not ok:
+        raise RuntimeError(vigia.motivo or "não deu para gravar os sons juntos")
+    mudos = sum(1 for f in sons if f.proc is not None and not f.pos)
+    if mudos:
+        avisos.append("Um dos sons não abriu neste PC e ficou de fora." if mudos == 1
+                      else f"{mudos} sons não abriram neste PC e ficaram de fora.")
+    os.replace(parcial, saida)
+    return saida
+
+
 class Mistura:
     """Efeitos sonoros e música que entram por cima da voz já limpa e normalizada.
-    Vai no último ffmpeg (depois do DeepFilterNet, que apagaria tudo isso)."""
+    Vai no último ffmpeg (depois do DeepFilterNet, que apagaria tudo isso).
+    `itens` e `musicas` (Destaq Cut) viram UM arquivo pronto antes (ver juntar_sons): 40 sons e 8 músicas custam uma
+    entrada só, sem estourar a memória nem o limite da linha de comando do Windows. Sem eles, nada muda."""
 
-    def __init__(self, total: float):
+    def __init__(self, total: float, pasta=None):
         self.total = total
         self.sfx = []          # [(tempo, nome)]
         self.musica = None     # (arquivo, ganho_db, envelope_wav)
         self.extras = []       # som de meme: [(arquivo, tempo, duração, ganho_db)]
         self.bipes = []        # dado pessoal na fala: [(ini, fim)] com bipe de 1 kHz
         self.batidas = None    # 1.6.2: batidas da música (laço na batida); None = transição curta fixa
+        self.itens = []        # sons que a pessoa pôs: [(arquivo, tempo, duração, ganho_db, começo no arquivo)]
+        self.musicas = []      # música por pedaço: [(arquivo, ganho_db, início, fim, começo na faixa)]
+        self.fundos = []       # som que se repete ("o vídeo todo"): [(arquivo, ganho_db, início, fim)]
+        self.baixar_voz = None  # WAV de envelope_original: abaixa o som do vídeo por baixo da narração gravada
+        self.envelope = None   # WAV de envelope_ducking para `musicas` quando não há `musica` (que já traz o dela)
+        self.pasta = pasta     # onde fica o arquivo pronto; None = pasta temporária que some sozinha
+        self.avisos = []       # sons que ficaram de fora (texto para a pessoa)
+        self._pronto = None    # (o que foi juntado, arquivo ou None)
 
     def vazia(self) -> bool:
-        return not self.sfx and not self.musica and not self.extras and not self.bipes
+        return not (self.sfx or self.musica or self.extras or self.bipes or self.itens or self.musicas
+                    or self.fundos or self.baixar_voz)
+
+    def _por_cima(self) -> str | None:
+        """Arquivo com `itens`, `fundos` e `musicas` já misturados (feito uma vez); None sem eles ou se não deu."""
+        if not self.itens and not self.musicas and not self.fundos:
+            return None
+        chave = repr((self.total, self.itens, self.fundos, self.musicas, self.envelope, self.musica, self.batidas))
+        if self._pronto and self._pronto[0] == chave:
+            return self._pronto[1]
+        if self.pasta is None:
+            from . import config
+            (config.DADOS / "tmp").mkdir(parents=True, exist_ok=True)      # Regra 0: nunca no TEMP do Windows
+            self._tmp = tempfile.TemporaryDirectory(dir=config.DADOS / "tmp", prefix="som_", ignore_cleanup_errors=True)
+            self.pasta = self._tmp.name
+        saida = None
+        try:
+            env = self.envelope or (self.musica[2] if self.musica else None)
+            geral = (self.musica[0], self.musica[1], self.batidas) if self.musica and self.musicas else None
+            saida = str(juntar_sons(Path(self.pasta) / "som_por_cima.flac", self.total, self.itens, self.musicas, env,
+                                    geral, self.avisos, self.fundos))
+        except Exception:  # noqa: BLE001  (som com problema não impede o vídeo)
+            self.avisos.append("Os sons e as músicas que você colocou não entraram neste vídeo. Tente gerar de novo.")
+        self._pronto = (chave, saida)
+        return saida
+
+    def _musica_na_receita(self) -> bool:
+        """A música do vídeo todo entra pelo filtro de sempre? (com `musicas`, ela já vai no arquivo pronto)."""
+        return bool(self.musica) and not (self.musicas and self._por_cima())
 
     def entradas(self) -> list:
         args = []
@@ -589,19 +905,17 @@ class Mistura:
             args += ["-i", str(sfx.caminho(ARQUIVO_SFX.get(nome, nome)))]
         for arq, _, dur, _ in self.extras:
             args += ["-t", f"{dur + 0.05:.3f}", "-i", str(arq)]
-        if self.musica:
+        if self._por_cima():
+            args += ["-i", self._por_cima()]
+        if self.baixar_voz:
+            args += ["-i", str(self.baixar_voz)]
+        if self._musica_na_receita():
             args += ["-i", self.musica[0]] * self._voltas() + ["-i", self.musica[2]]
         return args
 
     def _dur_musica(self) -> float:
         if getattr(self, "_dur_mus", None) is None or self._dur_mus[0] != self.musica[0]:
-            try:      # arquivo só de som (midia.info pede imagem): a duração do contêiner
-                r = midia.rodar([midia.FFPROBE, "-v", "error", "-show_entries", "format=duration", "-of",
-                                 "default=nw=1:nk=1", str(self.musica[0])], timeout=60)
-                d = float(r.stdout.decode("utf-8", "replace").strip() or 0.0)
-            except Exception:  # noqa: BLE001  (sem a duração: uma volta só, sem repetir)
-                d = 0.0
-            self._dur_mus = (self.musica[0], d)
+            self._dur_mus = (self.musica[0], duracao_som(self.musica[0]))   # 0 = uma volta só, sem repetir
         return self._dur_mus[1]
 
     def _plano(self) -> dict | None:
@@ -642,12 +956,23 @@ class Mistura:
                           f"afade=t=out:st={max(dur - 0.15, 0):.3f}:d=0.15,adelay={ms}|{ms}[sm{j}]")
             rot.append(f"[sm{j}]")
             k += 1
+        if self._por_cima():
+            linhas.append(f"[{k}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+                          f"volume={FOLGA_JUNTAR_DB:.2f}dB[cima]")
+            rot.append("[cima]")
+            k += 1
+        if self.baixar_voz:                 # curva estéreo (sem perda) e mais longa que o vídeo (não corta o fim)
+            linhas.append(f"{base}aformat=sample_fmts=fltp:channel_layouts=stereo,aresample=48000[voz0];"
+                          f"[{k}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[vozenv];"
+                          "[voz0][vozenv]amultiply[voz1]")
+            rot[0] = "[voz1]"
+            k += 1
         if self.bipes:          # 1 kHz a -20 dBFS, com rampa de 10 ms nas pontas (sem estalo)
             env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in self.bipes)
             linhas.append(f"aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={T:.3f},"
                           f"aformat=sample_fmts=fltp:channel_layouts=stereo[bipe]")
             rot.append("[bipe]")
-        if self.musica:
+        if self._musica_na_receita():
             _, ganho, _ = self.musica
             fim = max(T - 1.5, 0.0)
             pl = self._plano()
@@ -678,6 +1003,16 @@ class Mistura:
         return ";".join(linhas)
 
 
+DUCK_MUSICA_DB = 8.0           # quanto a música desce enquanto ele fala
+
+
+def ganho_musica(lufs: float, abaixo: float, cfg: dict, voz_lufs: float = -14.0) -> float:
+    """Ganho (dB) da música nas pausas, para ela ficar `abaixo` LU da voz durante a fala. cfg: "musica_ajuste_pct"."""
+    ganho = (voz_lufs - abaixo + DUCK_MUSICA_DB) - lufs
+    ganho += ajuste_musica_db(cfg)                     # 1.6.1 (M1): ajuste fino do lote em % (+30% = +2,3 dB)
+    return float(min(max(ganho, -40.0), 12.0))
+
+
 def ajuste_musica_db(cfg: dict) -> float:
     """"Ajuste fino" do volume da música em % (-50 a +100; 0 = como o nível escolhido) em dB de amplitude."""
     try:
@@ -698,11 +1033,8 @@ def preparar_musica(mist: Mistura, cfg: dict, semente: str, falas: list, pasta: 
     if lufs is None:
         return False
     abaixo = float(cfg.get("musica_lu_abaixo_voz", 18) or 18)
-    duck = 8.0
-    ganho = (voz_lufs - abaixo + duck) - lufs           # nível da música nas pausas
-    ganho += ajuste_musica_db(cfg)                     # 1.6.1 (M1): ajuste fino do lote em % (+30% = +2,3 dB)
-    ganho = float(min(max(ganho, -40.0), 12.0))
-    env = envelope_ducking(falas, mist.total, str(pasta / "musica_envelope.wav"), duck_db=-duck)
+    ganho = ganho_musica(lufs, abaixo, cfg, voz_lufs)   # nível da música nas pausas
+    env = envelope_ducking(falas, mist.total, str(pasta / "musica_envelope.wav"), duck_db=-DUCK_MUSICA_DB)
     mist.musica = (arq, ganho, env)
     mist.batidas = None
     try:            # 1.6.2: laço na batida (só quando a música precisa repetir; análise em cache no D:)
