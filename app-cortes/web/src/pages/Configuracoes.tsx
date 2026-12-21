@@ -371,7 +371,8 @@ function Regras({ canalFixo }: { canalFixo?: string }) {
   const toast = useToast()
   const canais = useCanais()
   const [canalEscolhido, setCanal] = useState<string | null>(null)
-  const canal = canalFixo ?? canalEscolhido ?? canais.dados?.padrao ?? ''
+  const escolhidoExiste = !canalEscolhido || !canais.dados || canais.dados.canais.some((c) => c.id === canalEscolhido)
+  const canal = canalFixo ?? (escolhidoExiste ? canalEscolhido : null) ?? canais.dados?.padrao ?? ''
   const { dados } = useDados(() => (canal ? api.regras(canal) : Promise.resolve(undefined)), [canal])
   const [texto, setTexto] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
@@ -425,7 +426,9 @@ export default function Configuracoes() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const canaisLista = useCanais()
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null)
-  const canalConteudo = canalEscolhido ?? canaisLista.dados?.padrao ?? ''
+  // canal escolhido que foi apagado: volta para o padrão
+  const existeEscolhido = !canalEscolhido || !canaisLista.dados || canaisLista.dados.canais.some((c) => c.id === canalEscolhido)
+  const canalConteudo = (existeEscolhido ? canalEscolhido : null) ?? canaisLista.dados?.padrao ?? ''
   const nomeConteudo = canaisLista.nomeDe(canalConteudo) || canalConteudo
   // 1.7.2: o que é de motorista (placas, passageiros, pico de corrida) só aparece no tipo Motorista de app
   const motoristaConteudo = recursosDo(canaisLista.canalDe(canalConteudo)).motorista

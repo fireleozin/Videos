@@ -86,9 +86,9 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.7.2', icone: Clapperboard, titulo: 'Confira o tipo dos outros canais', onde: '/configuracoes?aba=canal', soPcAntigo: true,
     texto: 'Canais que você já tinha começaram como Vlog. Cortes de live ou de podcast de outra pessoa? Troque para Podcast/entrevista: nomes de convidado sem bipe e o layout de duas pessoas.' },
   { versao: '1.7.2', icone: KeyRound, titulo: 'Chaves protegidas e atualização conferida', onde: '/configuracoes?aba=ia#claude',
-    texto: 'As chaves da API (Claude e ElevenLabs) saíram do arquivo de texto e ficam protegidas pelo Windows, no D:. E o app só instala uma atualização que tenha a assinatura do Destaq.' },
+    texto: 'As chaves da API (Claude e ElevenLabs) ficam protegidas pelo Windows, no D:. E o app só instala uma atualização que tenha a assinatura do Destaq.' },
   { versao: '1.7.2', icone: Layers, titulo: 'Mais sugestões por lote (opcional)', onde: '/configuracoes?aba=lote',
-    texto: 'Em Lote e regras, “Mais sugestões por lote” guarda até 20 ideias com nota e motivo, recolhidas no fim da revisão. Vem desligado; bom para podcast e live.' },
+    texto: 'Em Lote e regras, “Mais sugestões por lote” guarda até 20 ideias com nota e motivo, recolhidas no fim da revisão. Vem desligado (no tipo Podcast/entrevista já vem ligado).' },
   // 1.7.1 — visual novo (letra Sora nos títulos, horários grandes), com as mesmas funções nos mesmos lugares
   { versao: '1.7.1', icone: Palette, titulo: 'Visual novo, tudo no mesmo lugar', onde: '/configuracoes?aba=sistema#app',
     texto: 'Títulos com letra nova e horários grandes (09h, 21h). O menu, os botões e as funções continuam nos mesmos lugares. Quer coral nos botões? Escolha o tema “Brasa” em Configurações › Sistema e atualizações › Cores do app. Em tela pequena o menu fica mais compacto e a versão do app aparece em Ajuda.' },

@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { api, MOCK } from '../api/client'
 import { apiDia } from '../api/diaADia'
 import type { Canal, IdentidadeCanal, LoteCanal, TipoCanal } from '../api/types'
-import { useCanais } from '../lib/contexto'
+import { avisarCanaisMudaram, useCanais } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 import type { ControleSalvar } from './HashtagsCanal'
@@ -57,7 +57,7 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
   const navegar = useNavigate()
   const lista = canais.dados?.canais ?? []
 
-  function recarregar() { canais.recarregar(); aoMudar?.() }
+  function recarregar() { canais.recarregar(); avisarCanaisMudaram(); aoMudar?.() }
   async function renomear(c: Canal) {
     const nome = nomeEdit.trim()
     if (!nome || nome === c.nome) { setEditando(null); return }
