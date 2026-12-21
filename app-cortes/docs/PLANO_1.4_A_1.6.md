@@ -360,3 +360,13 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - Marca (dona): logo = opção 2 "D com play vazado"; slogan = "Corta, legenda, destaca."; mescla com o protótipo de
   rolo APROVADA (aplicar numa versão própria, com críticos); site = o ATUAL; trocar o nome do app para Destaq JÁ, na
   próxima versão, junto com a logo. Lembrete da página da marca: conferir no INPI nome e símbolo antes de registrar.
+
+## 1.7.2 — decisões de 21/12 (comparação com o Serial ClipPRO 3.6.0: docs/COMPARACAO_SERIAL_CLIPPRO.md)
+- Chaves de API (Claude, ElevenLabs, token): sair do texto puro para ARQUIVO PROTEGIDO NO D: (DPAPI do Windows, por
+  usuário), com migração automática. Cofre do Windows (C:) NÃO (regra 0).
+- Entram também na 1.7.2: atualização com ASSINATURA digital (Ed25519 sobre versão + arquivo + SHA-256, chave principal
+  e reserva; a chave privada NUNCA vai para o repositório público — definir com a dona onde fica guardada) e mais
+  sugestões por lote (até ~20, opção do canal).
+- Depois: IA local/outros provedores junto do Destaq Cut (sem Ollama no C:), efeitos que faltam (rampa, Raiva, título
+  temporário, To Be Continued) no Destaq Cut, tema claro, prévia ao passar o mouse, modos de streamer e lives sob
+  demanda na fase "monitor de lives". Não agora: interface em inglês, 50 cortes por execução.
