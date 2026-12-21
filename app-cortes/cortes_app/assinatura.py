@@ -42,8 +42,8 @@ from pathlib import Path
 # diz "sem verificação"): isso evita que um esquecimento deixe todo mundo preso numa versão. O scripts/assinar_versao.py
 # se recusa a assinar um commit cujo app não traga a chave pública que confere a assinatura.
 CHAVES_PUBLICAS: tuple = (
-    # "AAAA...=",  # principal
-    # "BBBB...=",  # reserva (a privada fica guardada fora do PC)
+    "1RJOnydr8n74bNcWc+kAb0cgltPrdnSDX9qgd9BRl1k=",  # principal (21/12/2026)
+    "/xDj8fH3cntgnV7G//cW0gTeHDW/eJmP59FmxTkv0k4=",  # reserva (a privada fica guardada fora do PC)
 )
 NOMES_CHAVES = ("principal", "reserva")
 CABECALHO = "Destaq-atualizacao-v1"
