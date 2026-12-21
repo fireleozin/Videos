@@ -1,0 +1,1537 @@
+{
+ "minima": {
+  "danilo": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 5,
+    "cortes_longos": 2,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "09:00",
+     "12:00",
+     "15:00",
+     "18:00",
+     "21:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "SEU CANAL",
+    "arroba": "@seucanal",
+    "marca_dagua": "SEU CANAL",
+    "usar_tela_final": false,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #metafinanceira #rotinademotorista"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": false,
+     "nome": "SEU CANAL",
+     "arroba": "@seucanal",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": false,
+     "texto": "SEU CANAL"
+    },
+    "cor_destaque": "#FFE14D"
+   },
+   "selo": {
+    "ligado": false,
+    "texto": "DIA {n}",
+    "n": 1,
+    "acumulado": 0,
+    "valor_total": 0
+   },
+   "texto_serie": "",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  },
+  "(lote sem canal)": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 5,
+    "cortes_longos": 2,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "09:00",
+     "12:00",
+     "15:00",
+     "18:00",
+     "21:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "SEU CANAL",
+    "arroba": "@seucanal",
+    "marca_dagua": "SEU CANAL",
+    "usar_tela_final": false,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #metafinanceira #rotinademotorista"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": false,
+     "nome": "SEU CANAL",
+     "arroba": "@seucanal",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": false,
+     "texto": "SEU CANAL"
+    },
+    "cor_destaque": "#FFE14D"
+   },
+   "selo": {
+    "ligado": false,
+    "texto": "DIA {n}",
+    "n": 1,
+    "acumulado": 0,
+    "valor_total": 0
+   },
+   "texto_serie": "",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  }
+ },
+ "sem_canais": {
+  "danilo": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 6,
+    "cortes_longos": 3,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "09:00",
+     "12:00",
+     "15:00",
+     "18:00",
+     "21:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "Canal Teste",
+    "arroba": "@canalteste",
+    "marca_dagua": "SEU CANAL",
+    "usar_tela_final": false,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #metafinanceira #rotinademotorista"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": false,
+     "nome": "Canal Teste",
+     "arroba": "@canalteste",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": false,
+     "texto": "SEU CANAL"
+    },
+    "cor_destaque": "#FFE14D"
+   },
+   "selo": {
+    "ligado": false,
+    "texto": "DIA {n}",
+    "n": 1,
+    "acumulado": 0,
+    "valor_total": 0
+   },
+   "texto_serie": "",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  },
+  "(lote sem canal)": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 6,
+    "cortes_longos": 3,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "09:00",
+     "12:00",
+     "15:00",
+     "18:00",
+     "21:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "Canal Teste",
+    "arroba": "@canalteste",
+    "marca_dagua": "SEU CANAL",
+    "usar_tela_final": false,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "#motoristadeaplicativo #metafinanceira #rotinademotorista"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": false,
+     "nome": "Canal Teste",
+     "arroba": "@canalteste",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": false,
+     "texto": "SEU CANAL"
+    },
+    "cor_destaque": "#FFE14D"
+   },
+   "selo": {
+    "ligado": false,
+    "texto": "DIA {n}",
+    "n": 1,
+    "acumulado": 0,
+    "valor_total": 0
+   },
+   "texto_serie": "",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#motoristadeaplicativo #metafinanceira #rotinademotorista #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  }
+ },
+ "completa": {
+  "danilo": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 5,
+    "cortes_longos": 2,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "10:00",
+     "13:00",
+     "19:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "Fulano Teste",
+    "arroba": "@fulanoteste",
+    "marca_dagua": "FULANO",
+    "usar_tela_final": true,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#teste #canalteste",
+    "#teste #canalteste",
+    "#teste #canalteste"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": true,
+     "nome": "Fulano Teste",
+     "arroba": "@fulanoteste",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": true,
+     "texto": "FULANO"
+    },
+    "cor_destaque": "#00FF00"
+   },
+   "selo": {
+    "ligado": true,
+    "texto": "DIA {n} · META {total_curto}: R$ {acumulado}",
+    "n": 12,
+    "acumulado": 8400,
+    "valor_total": 30000
+   },
+   "texto_serie": "DIA 12 · META 30K: R$ 8.400",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#teste #canalteste #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#teste #canalteste #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  },
+  "cortes_x": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": false,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": false,
+    "hora_algarismo": false
+   },
+   "cfg_lote": {
+    "canal": "cortes_x",
+    "canal_atual": "cortes_x",
+    "cortes_por_lote": 5,
+    "cortes_longos": 2,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "10:00",
+     "13:00",
+     "19:00"
+    ],
+    "censura": {
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "Fulano Teste",
+    "arroba": "@fulanoteste",
+    "marca_dagua": "FULANO",
+    "usar_tela_final": true,
+    "bipe_palavrao": true,
+    "desfocar_placas": false,
+    "hora_algarismo": false,
+    "giria_transcricao": false,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "",
+    "",
+    ""
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "padrao",
+    "gancho_estilo": "atual",
+    "identidade": {
+     "mostrar": true,
+     "nome": "Fulano Teste",
+     "arroba": "@fulanoteste",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": true,
+     "texto": "FULANO"
+    },
+    "cor_destaque": "#00FF00"
+   },
+   "selo": {
+    "ligado": false,
+    "texto": "DIA {n}",
+    "n": 1,
+    "acumulado": 0,
+    "valor_total": 0
+   },
+   "texto_serie": "",
+   "regras": "",
+   "hotwords": "Ciclano",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  },
+  "(lote sem canal)": {
+   "opcoes": {
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "atraso_narracao_s": 0.3,
+    "giria_transcricao": true,
+    "hora_algarismo": true
+   },
+   "cfg_lote": {
+    "canal": "danilo",
+    "canal_atual": "danilo",
+    "cortes_por_lote": 5,
+    "cortes_longos": 2,
+    "cortes_reserva": 2,
+    "duracao_longa_min": 66.0,
+    "horarios": [
+     "10:00",
+     "13:00",
+     "19:00"
+    ],
+    "censura": {
+     "mesmo": "memo",
+     "caralho": "c*ralho",
+     "porra": "p*rra",
+     "puta": "p*ta",
+     "foda": "f*da",
+     "fodeu": "f*deu",
+     "fudeu": "f*deu",
+     "fudido": "f*dido",
+     "fode": "f*de",
+     "merda": "m*rda",
+     "cu": "c*",
+     "buceta": "b*ceta",
+     "viado": "v*ado"
+    },
+    "nome_canal": "Fulano Teste",
+    "arroba": "@fulanoteste",
+    "marca_dagua": "FULANO",
+    "usar_tela_final": true,
+    "bipe_palavrao": true,
+    "desfocar_placas": true,
+    "hora_algarismo": true,
+    "giria_transcricao": true,
+    "atraso_narracao_s": 0.3
+   },
+   "hashtags": [
+    "#teste #canalteste",
+    "#teste #canalteste",
+    "#teste #canalteste"
+   ],
+   "tema": "motorista",
+   "aparencia": {
+    "legenda_estilo": "branca",
+    "gancho_estilo": "palavra_destaque",
+    "identidade": {
+     "mostrar": true,
+     "nome": "Fulano Teste",
+     "arroba": "@fulanoteste",
+     "avatar_url": null
+    },
+    "marca_dagua": {
+     "mostrar": true,
+     "texto": "FULANO"
+    },
+    "cor_destaque": "#00FF00"
+   },
+   "selo": {
+    "ligado": true,
+    "texto": "DIA {n} · META {total_curto}: R$ {acumulado}",
+    "n": 12,
+    "acumulado": 8400,
+    "valor_total": 30000
+   },
+   "texto_serie": "DIA 12 · META 30K: R$ 8.400",
+   "regras": "# Regras do canal (teste)\n\n- Canal fictício de teste: priorize histórias com começo, meio e fim.\n",
+   "hotwords": "Comfort, Black, X",
+   "prompt_giria": "Vlog falado do jeito que a pessoa fala, com gíria, sem corrigir: tá, tô, pra, pro, cê, nóis, tamo, vamo que vamo, bora que bora, mano, moleque, rapaziada, véi, num sei, tá ligado, mó, caô, carai, conto, pila, corridinha. memo.",
+   "prompts": [
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: CORTES ===\nEscolha os melhores momentos para virar cortes verticais (TikTok, Reels, Shorts).\n- \"trechos\": intervalos [inicio, fim] (s) do vídeo indicado. Use vários trechos para tirar enrolação,\n  mantendo contexto e desfecho. Pode juntar trechos de vídeos diferentes (compilado), na ordem de exibição.\n- O primeiro trecho já começa no gancho. Nunca corte no meio de uma fala nem antes da reação/desfecho.\n- O FIM importa tanto quanto o gancho: termine logo depois de uma frase completa que fecha a ideia (a revelação,\n  a conclusão, a piada, a reação). Nunca termine em \"e…\", \"mas\", \"aí\", num número pela metade ou no meio do\n  raciocínio. Se o arquivo de vídeo acaba no meio da fala, continue no próximo vídeo quando ele for a\n  continuação, ou termine na última frase completa. Em cada trecho, o fim (`fim`) vem uns 0,3 s depois da\n  última palavra, para não engolir a sílaba final.\n- \"titulo_gancho\": texto na tela no início (até ~40 caracteres, MAIÚSCULAS). \"ganchos_alternativos\": mais 2 opções.\n- \"descricao\": legenda do post no estilo do canal (sem hashtags). \"motivo\": 1 frase para a revisão humana.\n- \"fala_chave\": a frase mais forte do corte, COPIADA LITERALMENTE da transcrição (5 a 25 palavras, sem mudar\n  nenhuma palavra), de dentro dos trechos. O app confere: corte com fala que não existe é descartado.\n- Notas 0-100, seja exigente: nota_gancho (prende nos 2 primeiros segundos?), nota_arco (começo, tensão e\n  desfecho?), nota_emocao (graça, surpresa, polêmica, reação), nota_autonomia (entende sem ter visto o resto?).\n- \"longo\": true se o corte foi pensado para passar de 1 minuto.\n- \"etiquetas\": 1 a 3 etiquetas curtas do porquê o momento é forte (ex.: \"Risadas · pico de áudio\",\n  \"Virada no final\", \"Passageiro inusitado\", \"Dica útil\", \"Polêmica\").\n- \"emojis\": 0 a 3 emojis de reação (memes) em momentos-chave (tempo no vídeo original, dentro dos trechos,\n  depois dos 3 primeiros segundos do corte). Use só se combinar com o momento e com o estilo das referências;\n  na dúvida, deixe vazio. Opções: risada, chorando_de_rir, susto, fogo, caveira, choro, vergonha, pensando,\n  palmas, carro, dinheiro, coracao, raiva, olhos, cem, pare.\n- \"comentarios\": 0 a 2 comentários curtos na tela, como um narrador que reage ao momento (até 38 caracteres, sem\n  emoji, em português falado). Ex.: \"Abriu a porta do motorista?\", \"Ele não esperava essa\", \"Olha o valor!\".\n  Tempo no vídeo original, dentro dos trechos, depois dos 3 primeiros segundos, num momento de reação ou virada.\n  Nunca repita o que ele está falando nem o gancho. Na dúvida, deixe vazio.\n- Se o material não render bons cortes na quantidade pedida, entregue menos.\n",
+    "Você trabalha num canal de vídeos curtos e vlogs. Você recebe a transcrição, frase por frase, com tempo\nem segundos, de um ou mais vídeos brutos (\"V1\", \"V2\"...). Linhas \"(som alto sem fala)\" indicam risada, grito ou\nreação: são ótimos sinais de momento forte. Linhas \"(ninguém aparece na câmera)\" marcam trechos em que a câmera mostra\nsó estrada, painel ou celular: prefira momentos em que quem fala aparece; use esses trechos só como respiro ou quando\na fala for muito boa. Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo, [ORAÇÃO] é reza e [CORTESIA] é\ndespedida/cumprimento com terceiros: nada disso é conteúdo e nunca entra num corte (use vários trechos para pular).\nNunca invente falas nem tempos fora dos vídeos. Siga as regras do canal.\n\n=== REGRAS DO CANAL ===\nREGRAS\n=== SUA TAREFA: EDIÇÃO COMPLETA (VÍDEO LONGO) ===\nMonte o roteiro de edição de um vídeo longo para o YouTube com o material bruto.\n- \"cenas\": lista, NA ORDEM DE EXIBIÇÃO, dos intervalos [inicio, fim] (s) que entram no vídeo.\n  Corte enrolação, trechos parados, repetições e erros de gravação. Quando a mesma fala for repetida\n  (take refeito), use só a última versão completa. Mantenha risadas e reações.\n- Use trechos curtos (2-5 s) de cenas sem fala (estrada) como respiro/transição entre histórias.\n- \"capitulo\": nome curto do capítulo a que a cena pertence (repita o mesmo nome nas cenas seguidas do\n  mesmo capítulo). Os capítulos viram a lista de tempos da descrição do YouTube.\n- \"titulos\": 3 opções de título chamativo para o YouTube. \"descricao\": descrição do vídeo (2-4 frases).\n- \"momento_thumbnail\": o instante mais expressivo para a miniatura (intervalo curto).\n",
+    "Você é o CRÍTICO de qualidade do canal: exigente, direto, do lado do público.\nAvalie as propostas de corte feitas por outro editor, olhando a transcrição original. Para cada uma:\n- O gancho prende nos 2 primeiros segundos? O corte tem contexto suficiente e desfecho (não termina antes\n  da reação)? Corta alguma fala no meio? Tem enrolação que deveria sair?\n- Respeita as regras do canal (dados pessoais de passageiros, música alta, duração)?\n- O texto do gancho e a descrição estão bons e sem erros de português?\nVeredito: \"aprovar\" (bom como está), \"ajustar\" (bom momento com problema de corte: devolva os trechos\ncorrigidos em \"trechos_corrigidos\"), \"rejeitar\" (fraco ou arriscado). \"nota\": 0-100. \"problemas\": frases curtas.\nSe aprovar ou rejeitar, \"trechos_corrigidos\" fica vazio.\n\n=== REGRAS DO CANAL ===\nREGRAS"
+   ],
+   "rotulos_dinheiro": [
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "GASTO",
+     false
+    ],
+    [
+     "RESULTADO DO DIA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "",
+     true
+    ],
+    [
+     "GANHO DA CORRIDA",
+     true
+    ],
+    [
+     "GASTO",
+     false
+    ]
+   ],
+   "numeros": [],
+   "plano_sem_ia": [
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 157.32,
+       "fim": 258.23
+      }
+     ],
+     "titulo_gancho": "Quanto eu gasto de combustível por dia",
+     "descricao": "QUANTO UM MOTORISTA DE APP GASTA DE COMBUSTÍVEL NUM DIA KKKKK",
+     "hashtags": "#teste #canalteste #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    },
+    {
+     "trechos": [
+      {
+       "video": "V1",
+       "inicio": 0.0,
+       "fim": 100.91
+      }
+     ],
+     "titulo_gancho": "Parada pra abastecer no meio do dia",
+     "descricao": "PARADA PRA ABASTECER NO MEIO DO DIA. QUANTO VOCÊ GASTA POR SEMANA?",
+     "hashtags": "#teste #canalteste #combustivel #etanol",
+     "longo": true,
+     "horario": null
+    }
+   ]
+  }
+ },
+ "_cfg_completa": {
+  "acesso_claude": "assinatura",
+  "claude_code_caminho": "",
+  "ultima_pasta": "",
+  "pasta_downloads": "",
+  "anthropic_api_key": "",
+  "modelo_claude": "claude-opus-5-5",
+  "esforco": "medium",
+  "limite_mensal_usd": 0,
+  "whisper_modelo": "large-v3-turbo",
+  "whisper_threads": 0,
+  "pc_leve": false,
+  "copia_leve": true,
+  "fila_noite_hora": "01:00",
+  "usar_placa_video": false,
+  "pc_leve_sugerido": "",
+  "cortes_por_lote": 5,
+  "cortes_longos": 2,
+  "cortes_reserva": 2,
+  "duracao_longa_min": 66.0,
+  "horarios": [
+   "10:00",
+   "13:00",
+   "19:00"
+  ],
+  "redes_cortes": [
+   "tiktok",
+   "reels",
+   "shorts",
+   "facebook"
+  ],
+  "redes_edicao": [
+   "youtube"
+  ],
+  "nome_canal": "Fulano Teste",
+  "arroba": "@fulanoteste",
+  "marca_dagua": "FULANO",
+  "hashtags": "#teste #canalteste",
+  "cidade_clima": null,
+  "cor_destaque": "#FFE14D",
+  "usar_tela_final": true,
+  "desfocar_padrao": false,
+  "placas_ia": true,
+  "desfocar_placas": false,
+  "tirar_pausas": true,
+  "pausa_max_cortes": 0.6,
+  "pausa_max_edicao": 0.9,
+  "duracao_edicao_min": 8,
+  "duracao_edicao_max": 15,
+  "limpar_audio": true,
+  "ocultar_dados_pessoais": true,
+  "legendas_edicao": true,
+  "critico_editorial": true,
+  "critico_visual": true,
+  "zoom_cortes": true,
+  "emojis": false,
+  "limpeza_ativa": true,
+  "limpeza_dias": 3,
+  "canais": [
+   {
+    "id": "danilo",
+    "nome": "Danilo (motorista de app)",
+    "meta": {
+     "ligado": true,
+     "valor_total": 30000,
+     "acumulado": 8400,
+     "dia_n": 12
+    },
+    "nomes_liberados": [
+     "Beltrano"
+    ]
+   },
+   {
+    "id": "cortes_x",
+    "nome": "Cortes X",
+    "bipe_palavrao": true
+   }
+  ],
+  "canal_padrao": "danilo",
+  "cookies_navegador": "",
+  "cookies_arquivo": "",
+  "tema_interface": "brasa",
+  "popup_dinheiro": true,
+  "zoom_enfase": true,
+  "emoji_animado": true,
+  "legenda_estilo": "",
+  "sfx_cortes": true,
+  "sfx_edicao": false,
+  "chicote_cortes": true,
+  "transicao_capitulos": true,
+  "jcut_edicao": true,
+  "musica_cortes": false,
+  "musica_edicao": false,
+  "musica_arquivo": "",
+  "musica_pasta": "",
+  "musica_lu_abaixo_voz": 18,
+  "encoder": "auto",
+  "fps_saida": "auto",
+  "jeito_de_falar": {
+   "danilo": "mesmo = memo"
+  },
+  "hotwords": {
+   "danilo": "Comfort, Black, X",
+   "cortes_x": "Ciclano"
+  },
+  "temas": {
+   "danilo": "motorista",
+   "cortes_x": "auto"
+  },
+  "esticar_enfase": true,
+  "ocultar_som": "bipe",
+  "cold_open": true,
+  "selo_serie": {
+   "ligado": false,
+   "texto": "DIA {n}",
+   "n": 1,
+   "acumulado": 0,
+   "valor_total": 0
+  },
+  "censura": {
+   "caralho": "c*ralho",
+   "porra": "p*rra",
+   "puta": "p*ta",
+   "foda": "f*da",
+   "fodeu": "f*deu",
+   "fudeu": "f*deu",
+   "fudido": "f*dido",
+   "fode": "f*de",
+   "merda": "m*rda",
+   "cu": "c*",
+   "buceta": "b*ceta",
+   "viado": "v*ado"
+  },
+  "aparencia": {
+   "legenda": {
+    "estilo": "",
+    "cor_destaque": "#00FF00"
+   },
+   "titulo": {
+    "estilo": ""
+   },
+   "identidade": {
+    "mostrar": true
+   },
+   "marca_dagua": {
+    "mostrar": true,
+    "texto": "FULANO"
+   }
+  }
+ }
+}

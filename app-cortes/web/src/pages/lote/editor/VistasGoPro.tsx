@@ -13,15 +13,21 @@ const VISTA: Record<NomeVista, { nome: string; dica: string; icone: typeof Car }
   estrada: { nome: 'Estrada', dica: 'GoPro virada para a frente: a rua, o painel.', icone: Car },
   interior: { nome: 'Interior', dica: 'GoPro virada para dentro: os bancos, o passageiro.', icone: Users },
 }
+// 1.7.4: canal que não é de motorista (GoPro no capacete, na bancada, no tripé…): as mesmas duas vistas, sem o carro
+const VISTA_NEUTRA: typeof VISTA = {
+  estrada: { nome: 'Vista da frente', dica: 'Câmera virada para a frente.', icone: Camera },
+  interior: { nome: 'Vista de trás', dica: 'Câmera virada para você ou para trás.', icone: Users },
+}
 
-function EditorVista({ nome, lote, v, mudar, horizontais }: {
+function EditorVista({ nome, lote, v, mudar, horizontais, motorista }: {
   nome: NomeVista
+  motorista: boolean
   lote: Lote
   v: VistaGoPro | null
   mudar: (v: VistaGoPro | null) => void
   horizontais: string[]
 }) {
-  const info = VISTA[nome]
+  const info = (motorista ? VISTA : VISTA_NEUTRA)[nome]
   const vids = lote.videos.filter((x) => horizontais.includes(x.id))
   const caixa = useRef<HTMLDivElement>(null)
   const [arr, setArr] = useState<null | { x0: number; base: number }>(null)
@@ -119,7 +125,7 @@ function EditorVista({ nome, lote, v, mudar, horizontais }: {
 
 /** E4: vista da GoPro por quadro de referência. Uma vez por lote, a pessoa escolhe o recorte em pé de cada vista;
  *  nas cenas sem rosto o app usa o recorte da vista parecida, no lugar do vídeo inteiro com fundo desfocado. */
-export function VistasGoPro({ aberto, fechar, lote }: { aberto: boolean; fechar: () => void; lote: Lote }) {
+export function VistasGoPro({ aberto, fechar, lote, motorista = false }: { aberto: boolean; fechar: () => void; lote: Lote; motorista?: boolean }) {
   const toast = useToast()
   const [vistas, setVistas] = useState<Partial<Record<NomeVista, VistaGoPro | null>>>({})
   const [horizontais, setHorizontais] = useState<string[] | null>(null)
@@ -154,7 +160,7 @@ export function VistasGoPro({ aberto, fechar, lote }: { aberto: boolean; fechar:
       {origem?.de === 'ultima_vez' && !!horizontais?.length && (
         <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-sucesso/30 bg-sucesso/[0.06] px-3.5 py-2.5 text-[13px] leading-5">
           <History className="h-4 w-4 shrink-0 text-sucesso" aria-hidden />
-          <span className="min-w-0 flex-1 text-texto">Usando as vistas da última vez{origem.camera ? ` (mesma câmera: ${origem.camera})` : ''}. Se a GoPro mudou de lugar no carro, ajuste e salve.</span>
+          <span className="min-w-0 flex-1 text-texto">Usando as vistas da última vez{origem.camera ? ` (mesma câmera: ${origem.camera})` : ''}. Se a GoPro mudou de lugar{motorista ? ' no carro' : ''}, ajuste e salve.</span>
           <Botao tam="sm" variante="fantasma" onClick={() => { setVistas({}); setOrigem(null) }}>Escolher do zero</Botao>
         </div>
       )}
@@ -163,7 +169,7 @@ export function VistasGoPro({ aberto, fechar, lote }: { aberto: boolean; fechar:
       ) : (
         <div className={cx('grid gap-3', 'grid-cols-1 lg:grid-cols-2')}>
           {(['estrada', 'interior'] as NomeVista[]).map((n) => (
-            <EditorVista key={n} nome={n} lote={lote} v={vistas[n] ?? null} horizontais={horizontais}
+            <EditorVista key={n} nome={n} motorista={motorista} lote={lote} v={vistas[n] ?? null} horizontais={horizontais}
               mudar={(v) => setVistas((x) => ({ ...x, [n]: v }))} />
           ))}
         </div>

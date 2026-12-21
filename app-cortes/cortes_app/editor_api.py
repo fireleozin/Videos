@@ -158,13 +158,13 @@ def salvar_vistas(lote: str, d: dict = Body(...)):
                 atual.pop(nome, None)
                 continue
             if not isinstance(v, dict) or v.get("video") not in vids:
-                _erro(400, f"Vista \"{nome}\": escolha um vídeo do lote.")
+                _erro(400, "Vistas da GoPro: escolha um vídeo do lote.")
             try:
                 x, y, w, h, t = (float(v[k]) for k in ("x", "y", "w", "h", "tempo"))
             except (KeyError, TypeError, ValueError):
-                _erro(400, f"Vista \"{nome}\": recorte inválido.")
+                _erro(400, "Vistas da GoPro: recorte inválido.")
             if not (0 <= x < 1 and 0 <= y < 1 and 0.02 < w <= 1.0001 and 0.05 < h <= 1.0001 and t >= 0):
-                _erro(400, f"Vista \"{nome}\": recorte fora do quadro.")
+                _erro(400, "Vistas da GoPro: recorte fora do quadro.")
             atual[nome] = {"video": v["video"], "caminho": vids[v["video"]].get("caminho", ""), "tempo": round(t, 2),
                            "x": round(x, 4), "y": round(y, 4), "w": round(min(w, 1 - x), 4),
                            "h": round(min(h, 1 - y), 4)}
@@ -293,12 +293,15 @@ def apagar_placas_ia():
 
 
 # ------------------------------------------------------------------ G1: Meus trechos (corte feito à mão)
-def _gancho_sem_ia(texto: str) -> str:
-    from . import textos   # noqa: PLC0415
+def _gancho_sem_ia(texto: str, cfg: dict) -> str:
+    from . import canais, heuristica, textos   # noqa: PLC0415
     frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", texto) if len(f.strip()) >= 12]
+    neutro = not canais.eh_motorista(cfg, cfg.get("canal"))
+    if neutro:                                  # 1.7.4: endereço, telefone e nome de outra pessoa não viram título
+        frases = [f for f in frases if heuristica.frase_publica(f, cfg, palavrao=True)]
     for f in frases[:4]:
         try:
-            g = textos.limpar(f)
+            g = textos.limpar(f, neutro=neutro)
         except Exception:  # noqa: BLE001
             g = f[:44]
         if len(g) >= 12:
@@ -346,7 +349,7 @@ def criar_corte_manual(lote: str, d: dict = Body(...)):
             tr = _transcricao(lote, t["video"])
             texto += [str(w[2]).strip() for w in tr.get("palavras", []) if t["inicio"] <= float(w[0]) < t["fim"]]
         texto = " ".join(texto)
-        gancho = str(d.get("titulo_gancho") or "").strip()[:120] or _gancho_sem_ia(texto)
+        gancho = str(d.get("titulo_gancho") or "").strip()[:120] or _gancho_sem_ia(texto, cfg)
         usados = {c.get("horario") for c in plano.get("cortes", []) if c.get("aprovado")}
         horario = next((h for h in cfg.get("horarios") or [] if h not in usados), "")
         encenada = bool(cfg.get("cenas_encenadas"))

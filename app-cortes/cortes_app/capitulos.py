@@ -123,7 +123,16 @@ def montar(item: dict, trs: dict | None = None, cfg: dict | None = None, duracao
            tema: str | None = None) -> dict:
     """{"ligado", "real", "lista": [{chave, t, titulo, auto, removido, curto}], "validos": [{t, titulo}],
     "aviso"}. validos = o que vai na descrição (vazio quando desligado ou fora das regras do YouTube)."""
-    from . import textos
+    from . import canais, heuristica, textos
+    if tema is None and (cfg or {}).get("canal"):       # 1.7.4: "Quanto faturei?", "Errei o caminho" são do motorista
+        tema = canais.tema(cfg, cfg["canal"])
+    neutro = tema != "motorista" and bool((cfg or {}).get("canal"))
+
+    def da_fala(texto):
+        """1.7.4: fora do canal de motorista, a parte mais forte do que pode ser público (sem endereço, telefone, nome…)."""
+        if not neutro:
+            return _da_fala(texto)
+        return heuristica.nome_de_capitulo([f for f in re.split(r"(?<=[.!?…])\s+", texto) if heuristica.frase_publica(f, cfg)])
     trechos = item.get("trechos") or []
     reais = item.get("inicios_trechos")
     real = isinstance(reais, list) and len(reais) == len(trechos) and bool(trechos)
@@ -148,10 +157,11 @@ def montar(item: dict, trs: dict | None = None, cfg: dict | None = None, duracao
         if not titulo:
             pos = "primeiro" if gi == 0 else ("ultimo" if gi == len(grupos) - 1 else "")
             try:
-                titulo = textos.capitulo(texto, pos, tema=tema) if texto else ""
+                titulo = textos.capitulo(texto, pos, tema=tema, solto=True) if texto else ""
             except Exception:  # noqa: BLE001
                 titulo = ""
-            titulo = limpar_titulo(titulo or _da_fala(texto)) or ("Começo" if gi == 0 else "Sem fala")
+            titulo = limpar_titulo(titulo or da_fala(texto)) or ("Começo" if gi == 0 else (
+                f"Parte {gi + 1}" if neutro and texto else "Sem fala"))
         titulo = limpar_titulo(_mascarar(titulo, cfg))
         base, k = titulo, 2
         while titulo.lower() in usados:           # dois iguais: "Na estrada (2)" (o YouTube aceita, a pessoa entende)

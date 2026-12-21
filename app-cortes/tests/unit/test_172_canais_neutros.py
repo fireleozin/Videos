@@ -137,7 +137,7 @@ def test_popups_sem_rotulo_de_corrida_fora_do_tipo_motorista():
     from cortes_app import efeitos
     pal = [[0, .3, "a", .9], [.4, .7, "corrida", .9], [.8, 1.0, "veio", .9], [1.1, 1.4, "300", .9], [1.5, 1.8, "reais", .9]]
     assert efeitos.rotulo_dinheiro(pal, 1.1)[0] == "GANHO DA CORRIDA"
-    assert efeitos.rotulo_dinheiro(pal, 1.1, motorista=False) == ("", True)
+    assert efeitos.rotulo_dinheiro(pal, 1.1, motorista=False) == ("", False)       # 1.7.4: nem rótulo nem "+" de ganho
     pal2 = [[0, .3, "fiz", .9], [.4, .7, "12", .9], [.8, 1.0, "corridas", .9]]
     assert efeitos.achar_numeros(pal2) and not efeitos.achar_numeros(pal2, motorista=False)
 

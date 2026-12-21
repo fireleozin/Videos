@@ -4,8 +4,9 @@
 **Destaq**. É o mesmo app: a pasta (`D:\CortesApp`), os lotes, os canais e as configurações continuam onde estavam.
 Se o ícone antigo ficou fixado na barra de tarefas, desafixe e fixe de novo.
 
-App que roda no seu PC e transforma os vídeos do Danilo (GoPro HERO8 e celular) em:
-- **Cortes**: 5 vídeos curtos verticais por lote (TikTok, Reels, Shorts, Facebook), pelo menos 2 com mais de 1 minuto;
+App que roda no seu PC e transforma os seus vídeos (celular, câmera ou GoPro) em:
+- **Cortes**: 5 vídeos curtos verticais por lote (TikTok, Reels, Shorts, Facebook); cada canal escolhe quantos e quantos
+  passam de 1 minuto;
 - **Edição completa**: um vídeo longo para o YouTube (deitado ou em pé), com capítulos e legenda.
 
 Tudo é processado no seu computador. A tela abre como um site, numa janela própria.
@@ -16,7 +17,7 @@ o Claude Code, os modelos de transcrição, os caches, os arquivos temporários 
 o app. O instalador se recusa a rodar se a pasta estiver no C:.
 
 ## Instalar (uma vez, uns 15 minutos)
-1. Crie a pasta **`D:\CortesApp`** (no PC do Danilo pode ser outro disco).
+1. Crie a pasta **`D:\CortesApp`** (sem D:, pode ser outro disco).
 2. Coloque nela o arquivo **`instalar.bat`** que você recebeu e a **chave do GitHub** (o código do app fica num
    repositório privado; cada pessoa tem a sua chave, só de leitura). Dê dois cliques no `instalar.bat`.
 3. Quando ele pedir, cole a chave (começa com `github_pat_`) e aperte Enter. Não tire print dessa tela.
@@ -40,7 +41,7 @@ os atalhos **Novo lote** e **Baixar vídeos** e o espaço livre no disco D:.
 Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Abrir Publicar", no cartão
 "O que postar hoje"; também na ajuda do Estúdio e mais abaixo neste guia): umas frases ditas na hora certa fazem o app montar o dia sozinho, mesmo sem IA.
 
-1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Danilo\2026-12-14`.
+1. **Estúdio → Origem**: indique a **pasta** com os vídeos do dia, por exemplo `D:\Videos\Meu canal\2026-12-14`.
    Dá também para arrastar arquivos ou colar links (YouTube, TikTok, Instagram, Google Drive).
    - Celular no cabo USB não aparece como pasta: copie os vídeos do celular para uma pasta do D: antes.
    - A GoPro divide gravações longas em vários arquivos (GH01…, GH02…). O app junta sozinho.
@@ -50,8 +51,8 @@ Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Ab
      do dia, junta histórias em Parte 1/2, tira repetições e escreve os ganchos e as descrições;
    - **Assinatura do Claude** (extra): entende melhor as histórias e capricha nos ganchos; gasta o limite da assinatura;
    - **Chave da API** (extra, cobrado à parte).
-   Ligue o **desfoque de passageiros** quando for corrida real. Nas cenas encenadas, deixe desligado e ligue
-   **"Cena encenada / gente conhecida"** (os nomes ditos ficam sem bipe).
+   Ligue **"Desfocar rostos de outras pessoas"** quando aparece alguém que não autorizou. Com amigos ou convidados, deixe
+   desligado e ligue **"Gente conhecida: não bipar nomes"** (os nomes ditos ficam sem bipe).
 4. **Revisão**: o app mostra os cortes com nota, motivo, prévia e horário de postagem.
    - Desmarque o que não gostar e ajuste o texto do gancho.
    - **O que o app fez** (a linha com a varinha): repetições tiradas, bipes, enfeites. Dá para ouvir e desfazer.
@@ -59,7 +60,7 @@ Antes de gravar, veja **"Como gravar para o app"** (na tela Hoje, ao lado de "Ab
      aposentadoria, aluguel) só aparece ali e pede a confirmação de que a pessoa autorizou.
    - **Parte 1/2**: história que não cabe num corte vira duas partes. O vídeo mostra "PARTE 1" e o app avisa se uma
      parte ficar de fora ou se a Parte 2 estiver marcada antes da 1.
-   - **Arco do dia**: um corte pode contar o dia todo (meta → corridas → resultado), com selos de horário quando o
+   - **Arco do dia**: um corte pode contar o dia todo (a meta, o caminho e o resultado), com selos de horário quando o
      app tem certeza da hora (diga a hora em voz alta pelo menos 2 vezes no dia).
    - Para mexer nos tempos, nos efeitos ou no desfoque, use **Editar** (o editor do corte: Início e fim, Efeitos e Desfoque). "Mais ajustes" fica com o enquadramento, as pausas e a música. Depois clique em **Gerar**.
 5. Os vídeos prontos aparecem com a legenda do post para copiar, o horário e o botão **"Já postei"**.
@@ -77,7 +78,7 @@ No passo **Formato** da Edição completa, escolha de onde vem o som e o **tipo 
 o motivo numa linha ("parece um vídeo já montado: tem narração separada e pouca fala no vídeo"), mas quem confirma
 é você; dá para trocar depois, na revisão, sem o app ouvir tudo de novo.
 - **Áudio do próprio vídeo**
-  - **Conversa** (padrão, o de sempre): só as falas, sem as pausas. GoPro com passageiros, desabafos.
+  - **Conversa** (padrão, o de sempre): só as falas, sem as pausas. Entrevista, podcast, desabafo.
   - **Vlog**: as falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou
     repetida fica de fora; no máximo 35% do vídeo sem fala e nunca mais que ~6 s seguidos sem fala.
 - **Narração por cima** (o áudio que você gravou à parte, ex.: `.m4a` do celular assistindo o vídeo). Escolha o
@@ -98,10 +99,10 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
   Misto) mantém a legenda do canal.
 - Palavrão da narração ganha **bipe** (a legenda mostra C*RALHO); silêncio de mais de 3 s vira ~1 s; se o vídeo já
   tinha alguém falando (uma narração antiga), essa fala fica quase muda. Tudo ligado por padrão, com chave na revisão.
-- **Falas que citam algo na tela** ("e agora na 99", calculadora, Mercedes, carregador): a revisão mostra uma tira de
+- **Falas que citam algo na tela** ("olha a calculadora", "o preço aqui"): a revisão mostra uma tira de
   quadros; clique no quadro certo e a fala passa a cair ali.
-- **Placas de carro**: em vlog e narração o app sugere borrar as placas (ligado). Confira na prévia: o detector é
-  simples (sem IA) e pode deixar passar alguma.
+- **Placas de carro**: o padrão é o do canal (Configurações › Canal › Privacidade) e dá para ligar ou desligar em cada lote,
+  no Estúdio. Confira na prévia: o detector é simples (sem IA) e pode deixar passar alguma.
 - **Para onde vai** (1.6.1): **YouTube** (sem limite, o padrão), **Reels, TikTok e Shorts** (até 2:59) ou **Os dois**.
   O Instagram só recomenda para quem não segue vídeos de até 3 min. Na versão curta o app tira frases inteiras, das
   mais fracas para as mais fortes (bordões repetidos, silêncios, desvios); nunca tira a abertura, valores (R$, km,
@@ -135,15 +136,15 @@ aparece na prévia (**Atualizar prévia**) e no vídeo final.
   texto nunca tira um bipe. **Salvar também no jeito de falar do canal** ensina a palavra para os próximos vídeos
   daquele canal. Na edição completa: **Corrigir a legenda**, perto de "Legendas no vídeo" (com "Os dois", escolha se
   a troca vale nas duas versões ou numa só).
-- **Desfoque:** arraste no quadro para borrar a tela do app de corrida, uma placa ou um rosto sem autorização (o
+- **Desfoque:** arraste no quadro para borrar uma tela, um documento, uma placa ou um rosto sem autorização (o
   corte todo ou só um trecho). **Borrar placas sozinho** (desligado) procura placas; nunca é perfeito, então confira
-  as caixas em "Procurar placas agora" ("Borrar" ou "Não é placa") e na prévia. E o lembrete: o passageiro autorizou?
+  as caixas em "Procurar placas agora" ("Borrar" ou "Não é placa") e na prévia. E o lembrete: quem aparece autorizou?
 
 **Criar um corte à mão (Meus trechos):** no fim da lista da revisão. Toque o vídeo, **Marcar o início** e **Marcar o
 fim**, quantas vezes quiser (até 5 vídeos). O app monta o corte com legenda, bipes, horário e prévia, sem IA. Ótimo para
-as novelinhas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precisa de pelo menos 14 s.
+cenas encenadas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precisa de pelo menos 14 s.
 
-**Buscar na fala (1.6.2):** no topo da lista da revisão. Escreva uma palavra ou frase ("Mercedes", "faturei", "30 mil")
+**Buscar na fala (1.6.2):** no topo da lista da revisão. Escreva uma palavra ou frase ("bolo", "não acredito", "30 mil")
 e o app mostra cada vez que ela foi dita nos vídeos do lote (sem acento, número de qualquer jeito, sem IA). Clique
 para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em volta, dá para ajustar).
 
@@ -153,9 +154,10 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
 ## Canais (cada um com suas regras e referências)
 - 1.7.2: o app é **neutro**. Instalação nova começa com um canal "Meu canal" (na primeira abertura o app pergunta o
   nome do canal e como você se chama; dá para pular) e no modo **Sem IA**.
-- 1.7.4 (decisão da dona): **não há mais escolha de "tipo de canal" na tela**. Todo canal novo começa simples (sem
-  bipe, sem placas desfocadas); cada um liga o que quiser em Configurações › Canal › **Privacidade** (placas, bipe,
-  nomes, rostos), em **Lote e regras** ("Mais sugestões", cortes longos) e no Estúdio ("Duas pessoas"). Por dentro
+- 1.7.4 (decisão da dona): **não há mais escolha de "tipo de canal" na tela**. Todo canal novo começa simples (só o
+  nome de outras pessoas sai com bipe; sem bipe no palavrão, sem placas nem rostos desfocados); cada um liga o que
+  quiser em Configurações › Canal › **Privacidade** (placas, bipe, nomes, rostos), em **Lote e regras** ("Mais
+  sugestões", cortes longos) e no Estúdio ("Duas pessoas"). Por dentro
   o canal do Danilo continua "motorista" (`cortes_app/canais.py`, TIPOS): o que é só de motorista (layout motorista e
   passageiro, rótulos de corrida, pico de corrida no clima, roteiro de gravação de motorista) só aparece nele. A API
   ainda aceita `tipo` (telas e pacotes antigos) e o pacote do canal continua levando o tipo.
@@ -267,23 +269,25 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
 - **Sem IA:** funciona sem internet e não gasta nada. Corta, legenda, monta o arco do dia, as partes 1/2, os
   ganchos e as descrições. O Claude é um extra: entende melhor as histórias, mas o app não depende dele.
 
-## Dicas de gravação (GoPro HERO8 Black)
-- Use a lente **Linear**: o carro distorce menos e o recorte vertical do rosto fica melhor.
+## Dicas de gravação
 - **4K a 30 fps** está ótimo. O app reduz para 1080p no final.
-- Evite música alta tocando no carro: dá problema de direitos autorais (strike).
+- Na GoPro, use a lente **Linear**: a imagem distorce menos e o recorte vertical do rosto fica melhor.
+- Evite música alta tocando ao fundo: dá problema de direitos autorais (strike).
 
-**Como gravar para o app (funciona até sem IA):** ao sair, fale a meta do dia; diga a hora pelo menos 2 vezes
-("agora são 8h40"); antes de mostrar quanto fez, pergunte "chuta aí quanto eu fiz?"; no fim do dia, diga o valor
-("fechei com 412 reais"); nos momentos bons, aperte o botão **HiLight** da GoPro.
+**Como gravar para o app (funciona até sem IA):** comece direto no assunto e diga do que é o vídeo numa frase inteira
+("hoje eu vou ensinar a fazer um bolo de cenoura": sem IA, ela vira o título do vídeo longo); diga a hora de vez em quando
+("agora são 8h40"); nos momentos bons, fale "marca essa" (ou aperte o botão **HiLight**, se usar GoPro); feche cada
+história com a reação ou o resultado. No canal de motorista a ajuda do app mostra o roteiro próprio (meta, hora, "chuta aí
+quanto eu fiz?" e o valor do dia).
 
 ## Privacidade
 - Endereço, telefone, CPF, placa e nomes de outras pessoas ditos na fala (o app detecta pela fala, inclusive a voz
-  do app de corrida) viram ••• na legenda e levam bipe. Na revisão, em "O que o app fez", dá para ouvir e tirar o
+  de um GPS) viram ••• na legenda e levam bipe. Na revisão, em "O que o app fez", dá para ouvir e tirar o
   bipe de um item, ou liberar para sempre o nome de alguém do canal.
-- Nas novelinhas com amigos, ligue **"Cena encenada / gente conhecida"** no Estúdio: os nomes ficam sem bipe;
+- Em vídeos com amigos ou convidados, ligue **"Gente conhecida: não bipar nomes"** no Estúdio: os nomes ficam sem bipe;
   endereço, telefone, CPF e placa continuam escondidos.
 - Dá para desligar tudo em Configurações → Edição.
-- O desfoque de rostos de passageiros liga e desliga em cada corte.
+- O desfoque de rostos de outras pessoas liga e desliga em cada corte.
 
 ### Chaves protegidas (1.7.2)
 - A chave da API da Anthropic, a chave/login da ElevenLabs, a chave do VoiceStudio e a chave do GitHub ficam num
@@ -329,7 +333,7 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
 ## Novidades da 1.6.2 no PC e na fila da noite
 - **Analisar e gerar à noite:** no Estúdio, com "Processar à noite" ligado, ligue também **E já gerar os vídeos**.
   Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto)
-  e gera os vídeos. Nunca aprova sozinho o que pede autorização (vida de outra pessoa, passageiro de verdade) nem
+  e gera os vídeos. Nunca aprova sozinho o que pede autorização (vida de outra pessoa) nem
   transmissão com direitos: esses ficam de reserva. Se a regra do canal não fechar, ele só analisa e avisa. De manhã,
   a tela **Hoje** mostra **O que a noite fez** e os vídeos têm o selo **Aprovado pelo app — confira antes de postar**.
 - **PC reiniciou de madrugada:** ao abrir o app, ele pergunta **A fila da noite não terminou. Continuar agora?**
@@ -353,15 +357,15 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   de Tarefas.
 
 ## Aparência e identidade do canal
-- **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
+- **Tema da interface** (cores do app): Brasa (o padrão), Faixa, Painel noturno ou Grafite, em
   Configurações › Sistema e atualizações › Cores do app.
 - Em **Estilo dos vídeos** você escolhe:
   - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
   - o selo do canal (foto e a chave de mostrar; o **nome e o @ ficam em Configurações › Canal**), a marca-d'água e
     os efeitos (emojis de reação e zoom nos cortes);
   - os comentários na tela (frases curtas de "narrador", escritas pelo Claude; vêm ligados, mas só aparecem
-    quando o lote é analisado com o Claude) e a cor por quem fala (em teste e desligada: a fala de outra pessoa,
-    como uma passageira, fica rosa; com barulho do carro pode errar, então confira na prévia).
+    quando o lote é analisado com o Claude) e a cor por quem fala (em teste e desligada: a fala de outra pessoa
+    fica rosa; com barulho de fundo pode errar, então confira na prévia).
 - **Barra de progresso** (1.6.2, Estilo dos vídeos › Memes e extras; desligada): faixa fina que enche enquanto o vídeo
   passa, embaixo ou no topo, na cor que quiser (padrão: o amarelo do app). Por padrão só nos cortes de mais de 1 min.
 - **Selo "Cor do celular corrigida (HDR)"** (1.6.2): aparece na revisão quando o vídeo do celular estava em HDR; o app
@@ -379,7 +383,7 @@ Em **Referências**, cole o link de um canal ou de vídeos que vocês querem usa
 
 ## Dia a dia (1.4.1)
 - **Pedido para este vídeo** (com o Claude ligado): no Estúdio › Análise, escreva ou **fale** (botão do microfone) o que
-  quer, por exemplo “foque nas corridas da noite” ou “quero um corte só da história do brinco”. O áudio é transcrito no
+  quer, por exemplo “foque nas partes engraçadas” ou “quero um corte só da história do violão”. O áudio é transcrito no
   seu PC (sem internet) e vira texto para você conferir. O Claude segue o pedido antes das regras do canal; privacidade,
   os 5 cortes com 2 longos e “nada de encher linguiça” continuam valendo, e se não der ele avisa na revisão
   (“Não deu para…”). Na revisão, **Refazer com outro pedido** refaz só a escolha (aproveita a transcrição).
