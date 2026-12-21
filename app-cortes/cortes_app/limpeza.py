@@ -109,11 +109,13 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
             if _dentro(p, config.DADOS / "uploads") or _dentro(p, config.DADOS / "downloads"):
                 if str(p.resolve()) not in usados_ativos:
                     liberado += _apagar(p, simular)
+        originais = liberado                    # 1.7.4: só prévia apagada não é "originais apagados"
         liberado += _apagar(pasta / "previas", simular)
         if liberado:
-            itens.append(f"{dados.get('nome') or lote}: originais e prévias ({liberado / 1e9:.1f} GB)")
+            itens.append(f"{dados.get('nome') or lote}: {'originais e prévias' if originais else 'prévias'} "
+                         f"({liberado / 1e9:.1f} GB)")
             total += liberado
-            if not simular:
+            if originais and not simular:
                 dados["originais_apagados"] = True
                 pipeline.gravar_lote(lote, dados)
 
