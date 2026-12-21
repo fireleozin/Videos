@@ -1,4 +1,4 @@
-# Destaq Cut — contrato de construção (versão 0, 21/12/2026)
+# Destaq Cut — contrato de construção (versão 0.2, 21/12/2026)
 
 Este arquivo é a combinação entre as equipes que constroem o Destaq Cut ao mesmo tempo. **Os nomes, campos e formatos
 daqui já estão em uso por mais de uma equipe: não troque sem avisar o coordenador.** O que ainda não está aqui, cada
@@ -178,7 +178,47 @@ def validar(op: dict, proj: dict) -> tuple[dict | None, str | None]      # (norm
 def aplicar(proj: dict, ops: list, por: str) -> tuple[dict, list, list]  # (projeto novo, inversas, recusadas [{"i","motivo"}])
 def confirma(ops: list, proj: dict) -> str | None                        # frase de confirmação, ou None
 ```
-Casos compartilhados entre Python e TypeScript: `tests/dados/destaq/ops.json`, `[{"nome","antes","ops","depois"}]` (dono: núcleo).
+Casos compartilhados entre Python e TypeScript: `tests/dados/destaq/ops.json`,
+`[{"nome","antes","ops","recusadas":[índices],"depois":{só as chaves do projeto que mudam}}]` (dono: núcleo; refeito por
+`gerar_ops.py`, ao lado). `depois` se compara chave por chave, na ordem das listas.
+
+### 6.1 O que a tabela pronta fixou (versão 0.2)
+
+Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado, menos onde diz **mudou**.
+
+- **Tabela para a IA:** cada entrada de `OPS` é `{"rotulo","campos":{nome:{"tipo","min","max","valores","nulo","lista"}},"exige":[],"ia":bool}`.
+  Tipos: `video, seg, num, int, bool, cor, texto, opcao, pos, ancora, id, tmp, chave, ref, params, regra, valor_regra`.
+  Número fora do limite vai para a ponta; valor sem sentido é recusado com frase em português.
+- **Também existem:** `executar(proj, ops, por)` → `{projeto, inversas, recusadas, avisos:[{"i","texto"}], feitas, alvos}`;
+  `registrar(proj, ops, por, frase_pedida, resumo, uid, quando, grupo, estado)`, `desfazer(proj, n=None)` e
+  `refazer(proj, n=None)` → `{projeto, pedido, recusadas, avisos}`; `frase(op, proj, quando)` e `resumir(ops, proj, quando)` para
+  "O que eu pedi" (`quando(video, s)` = segundos do vídeo final); `publico(proj)`; `novo_projeto(...)`;
+  `trecho_do_item(proj, item)`; `confirma(ops, proj, por="chat", pausas_s=None)`: na mão só placa e formato perguntam.
+  `avisos` também vem na resposta de `/ops`: efeito esticado além do limite para no limite e avisa.
+- **Pedaço mínimo: 0,1 s.** Sobra menor que isso sai junto com o corte.
+- **Dividir e devolver:** o pedaço da direita de uma divisão feita pela pessoa leva `"dividido": true` e não se junta sozinho.
+  Os dois lados de um corte voltam a ser um pedaço só (fica o id da esquerda).
+- **Pedaço repetido** (`trecho.copiar`): leva `"copia": 1, 2…` e respeita os cortes que já existiam (pode virar mais de um
+  pedaço). O item posto nele também leva `copia`, e o servidor preenche `item.trecho` sempre que o vídeo tem pedaço
+  repetido; `"-"` = o pedaço dele foi cortado. Sem repetição, `trecho` não existe (só na transição). Para pôr ou mover um
+  item na cópia, mande `trecho`. `trecho.cortar` sem `trecho` corta o original; com `trecho`, só aquele pedaço.
+- **O pedido novo vale por cima:** `volume.definir`, `legenda.esconder`, `pausa.mudar`, `fala.devolver` e velocidade ou replay
+  por cima de outro **aparam ou dividem** o antigo (não apagam inteiro). Volume 0 dB = volta ao normal. Mudar a regra geral
+  das pausas não apaga as exceções. `legenda.esconder` e `pausas.excecoes` também têm `id` (`s…`, `e…`).
+- **Transição:** item com `trecho` = o pedaço que começa nela. Sem `trecho`, vai para a emenda a até 1,5 s; longe de emenda,
+  divide ali. Uma por emenda. Não se move: apaga e põe outra.
+- **Durações padrão:** texto 2,5; zoom 1,7; tremor 0,6; imagem parada 1; velocidade 3; replay 2; transição 0,5; raiva 1,5;
+  continua 3; meme, som e imagem 2 s. Máximos em `EFEITOS`. **Zoom esticado além de 4 s passa a segurar** (`fica: true`).
+- **`inteiro: true`** em texto, mídia e música = do começo ao fim do vídeo pronto. No item, `video/inicio/fim` ficam só de
+  referência; na música não existem. `musica` que termina em outro vídeo traz `video_fim`. Música sem `video` nasce inteira.
+- **Narração** é mídia `som` com `papel:"narracao"` e `linha` (segundos no **montado**, com `dur`): não segue nenhuma cena.
+  `abaixar_original_db` abaixa o som do vídeo por baixo dela. `item.mover` nela usa `linha`.
+- **`item.ligar`** vale para item, música e palavra riscada.
+- **Desfoque e placa:** `x, y, w, h` são **fração de 0 a 1** do quadro de origem (igual ao motor), não %.
+- **`legenda.trocar`:** `de` guarda sempre o que a fala transcreveu, mesmo na correção da correção.
+- **`regra.definir` de `legenda.dinheiro`** soma ao que já havia ("deixa azul" não desliga o "R$"). `nos_cortes` pode vir junto.
+- **`id` provisório:** mande `tmp:"tmp-…"` na operação que cria; depois disso o servidor aceita o `tmp-…` no lugar do id.
+- O projeto que a tela recebe vem sem `ops` nem `inversas` dentro de `pedidos` (só o que a lista mostra) e sem `prox`.
 
 ## 7. Resposta do chat
 
@@ -265,7 +305,7 @@ def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=
 | `POST /api/destaq` | `{"arquivos":[],"links":[],"nome":"","formato":"vertical","canal":""}` → `{"id"}` |
 | `GET /api/destaq/{id}` | → `{"projeto":{…},"preparo":{…},"protecoes":[{"id":"placa","ligada":true}],"ia":{"pode":true,"modelo":"…"}}` |
 | `GET /api/destaq/{id}/estado?rev=41` | → `{"rev","projeto"|null,"preparo","render","janela"}` (de 1 em 1 s só enquanto algo trabalha) |
-| `POST /api/destaq/{id}/ops` | `{"uid","rev_base","por":"mao","grupo":null,"ops":[]}` → `{"rev","projeto","pedido","recusadas":[]}` |
+| `POST /api/destaq/{id}/ops` | `{"uid","rev_base","por":"mao","grupo":null,"ops":[]}` → `{"rev","projeto","pedido","recusadas":[],"avisos":[]}` |
 | `POST /api/destaq/{id}/desfazer` · `/refazer` | `{"n":null}` → igual a `/ops` |
 | `POST /api/destaq/{id}/chat` | `{"uid","frase","agulha":{"video","s"},"selecionado":null}` → `{"rev","projeto","resposta","pendencia":"p3"|null}` |
 | `POST /api/destaq/{id}/chat/{p}` | `{"opcao":"o1"|"todas"|"aplicar"|"nao","texto":""}` → igual a `/chat` |
