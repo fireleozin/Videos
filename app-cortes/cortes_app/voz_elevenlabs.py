@@ -10,7 +10,7 @@ Duas formas de ligar, e as duas podem ficar ligadas ao mesmo tempo:
   a tela pede a chave para clonar e continua gerando pelo login.
 
 Privacidade e segurança:
-- A chave e os tokens ficam SÓ neste PC, em dados/voz/segredos.json (a pasta dados nunca vai para o GitHub), fora do
+- A chave e os tokens ficam SÓ neste PC, no arquivo protegido dados/segredos.protegido (1.7.2; antes dados/voz/segredos.json, em texto puro; a pasta dados nunca vai para o GitHub), fora do
   config.json: nada de chave em /api/config, no diagnóstico, no app.log ou em mensagens de erro.
 - Toda mensagem de erro passa por `_sem_segredos` antes de sair daqui.
 - O app NUNCA usa a conta de outra pessoa: cada cliente usa a própria chave/login.
@@ -72,23 +72,30 @@ class ErroEleven(Exception):
 
 # ---------------------------------------------------------------- segredos (só neste PC)
 def _arq() -> Path:
+    """Arquivo ANTIGO, em texto puro (até a 1.7.1). 1.7.2: só é lido enquanto a migração não rodou."""
     return config.DADOS / "voz" / "segredos.json"
 
 
 def _ler() -> dict:
+    """Chave, login e VoiceStudio. 1.7.2: no arquivo protegido (segredos.py); o texto puro antigo vale enquanto não
+    migrou. Arquivo protegido que o Windows não abre: {} (a tela pede para colar a chave de novo)."""
     try:
         d = json.loads(_arq().read_text(encoding="utf-8"))
-        return d if isinstance(d, dict) else {}
+        if isinstance(d, dict) and d:
+            return d
     except (OSError, ValueError):
-        return {}
+        pass
+    from . import segredos
+    d = segredos.ler_ou_vazio(segredos.VOZ, {})
+    return dict(d) if isinstance(d, dict) else {}
 
 
 def _gravar(d: dict) -> None:
-    config.gravar_atomico(_arq(), json.dumps(d, ensure_ascii=False, indent=1))
-    try:
-        os.chmod(_arq(), 0o600)            # Linux/macOS: só o dono lê (no Windows a pasta do app já é do usuário)
-    except OSError:
-        pass
+    """Grava no arquivo protegido e só então apaga o texto puro antigo (se ainda existir)."""
+    from . import segredos
+    segredos.definir(segredos.VOZ, dict(d) or None)
+    if _arq().exists():
+        segredos._apagar_texto_puro(_arq())
 
 
 def _chave() -> str:

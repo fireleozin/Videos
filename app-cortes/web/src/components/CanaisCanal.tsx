@@ -305,6 +305,50 @@ export const LoteDoCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal
           </div>
         </div>
         <div className="mt-5"><Horarios valor={v.horarios} mudar={(h) => setV({ ...v, horarios: h })} /></div>
+        <MaisSugestoes canal={canal} v={v} mudar={setV} />
       </div>
     )
   })
+
+/** 1.7.2 (G8): "Mais sugestões por lote" — até 20 no total, recolhidas no fim da revisão. Desligado = como sempre. */
+function MaisSugestoes({ canal, v, mudar }: { canal: string; v: LoteCanal; mudar: (v: LoteCanal) => void }) {
+  const base = v.cortes + v.reserva
+  const minimo = Math.min(20, Math.max(8, base + 1))
+  const total = Math.min(20, Math.max(minimo, v.sugestoes_total ?? 20))
+  const ligado = !!v.mais_sugestoes
+  const [custo, setCusto] = useState<{ sem: number; com: number; extras: number; modelo: string } | null>(null)
+  useEffect(() => {
+    if (!ligado) { setCusto(null); return }
+    let vivo = true
+    Promise.all([
+      api.custoIA(36, { canal, cortes: v.cortes, maisSugestoes: false }),
+      api.custoIA(36, { canal, cortes: v.cortes, maisSugestoes: true, total }),
+    ]).then(([sem, com]) => {
+      if (!vivo) return
+      const m = (c: typeof sem) => c.modelos.find((x) => x.modelo === c.modelo_atual) ?? c.modelos[0]
+      const a = m(sem), b = m(com)
+      if (a && b) setCusto({ sem: a.usd, com: b.usd, extras: com.extras_ia ?? 0, modelo: b.nome.split(' (')[0] })
+    }).catch(() => vivo && setCusto(null))
+    return () => { vivo = false }
+  }, [canal, ligado, total, v.cortes]) // eslint-disable-line react-hooks/exhaustive-deps
+  const us = (x: number) => `US$ ${x.toFixed(2).replace('.', ',')}`
+  return (
+    <div className="mt-5 border-t border-linha pt-5">
+      <Interruptor ligado={ligado} mudar={(x) => mudar({ ...v, mais_sugestoes: x, sugestoes_total: total })} rotulo="Mais sugestões por lote"
+        descricao={`Além dos ${v.cortes} cortes e ${v.reserva === 1 ? '1 reserva' : `${v.reserva} reservas`}, a revisão guarda outras ideias com nota e motivo, recolhidas no fim (“Mais sugestões”). Bom para podcast e live, que rendem mais cortes.`} />
+      {ligado && (
+        <div className="mt-1 space-y-1.5 text-[13px] text-texto2">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>Até quantas sugestões no total</span>
+            <Contador valor={total} mudar={(n) => mudar({ ...v, sugestoes_total: n })} min={minimo} max={20} />
+          </div>
+          <p className="text-[12px] leading-[18px] text-texto3">
+            {custo && custo.extras > 0
+              ? `Com o Claude pela chave da API, ele escreve mais ${custo.extras} cortes por lote: um dia de ~36 min sai de ${us(custo.sem)} para ${us(custo.com)} no ${custo.modelo}. Na assinatura, conta no limite do plano. Sem IA, não muda nada no custo.`
+              : 'Sem IA, as ideias extras vêm de graça do próprio app. Com o Claude, ele escreve as extras e o custo estimado do lote sobe um pouco.'}
+          </p>
+        </div>
+      )}
+    </div>
+  )
+}

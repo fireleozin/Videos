@@ -996,6 +996,22 @@ def _sobrepoe(c: dict, outros: list, folga: float = 5.0) -> bool:
     return False
 
 
+def _extras_do_claude(cortes: list, cfg: dict) -> list:
+    """1.7.2 "Mais sugestões" (canal com a opção ligada): o Claude sugeriu além de cortes + reservas. As reservas de
+    sempre ficam no lote (com prévia); o resto sai de `cortes` (in-place) e volta como "Outras ideias" (sem prévia,
+    recolhidas no fim da revisão), as mais fortes primeiro. Desligado: nada muda."""
+    if int(cfg.get("sugestoes_extras_ia") or 0) <= 0:
+        return []
+    extras: list = []
+    reservas = sorted([c for c in cortes if c.get("reserva")], key=lambda c: -c.get("forca", 0))
+    for c in reservas[int(cfg.get("cortes_reserva", 2)):]:
+        cortes[:] = [x for x in cortes if x is not c]
+        c.update(id=f"S{len(extras) + 1}", aprovado=False, reserva=False, sugestao=True, horario="")
+        c["sugestao_original"] = _foto_sugestao(c)
+        extras.append(c)
+    return extras
+
+
 def _foto_sugestao(c: dict) -> dict:
     """Como o corte saiu da análise (para registrar depois o que a revisão mudou: gancho, trechos, decisão)."""
     return {"titulo_gancho": c.get("titulo_gancho", ""), "forca": c.get("forca"),
@@ -1108,9 +1124,10 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
     for c in cortes:
         c["sugestao_original"] = _foto_sugestao(c)
     # outras sugestões (tela "Outras sugestões"): mesmo formato do corte, fora da fila (aprovado false)
-    extras = []
-    for c in selecionar.ajustar_cortes([s for s in sugestoes if not _sobrepoe(s, cortes, 0.0)], videos):
-        if len(cortes) + len(extras) >= 15:
+    total_sug = max(int(cfg.get("sugestoes_total") or 15), n_total)
+    extras = _extras_do_claude(cortes, cfg)
+    for c in selecionar.ajustar_cortes([s for s in sugestoes if not _sobrepoe(s, cortes + extras, 0.0)], videos):
+        if len(cortes) + len(extras) >= total_sug:
             break
         if any(e["trechos"] == c["trechos"] for e in extras):
             continue

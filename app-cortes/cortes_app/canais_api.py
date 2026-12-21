@@ -50,6 +50,10 @@ def _lote(v: dict, atual: dict) -> dict:
         out["longos"] = inteiro("longos", 0, 20)
     if "reserva" in v:
         out["reserva"] = inteiro("reserva", 0, 10)
+    if "mais_sugestoes" in v:
+        out["mais_sugestoes"] = config._booleano(v["mais_sugestoes"], False)
+    if "sugestoes_total" in v:
+        out["sugestoes_total"] = inteiro("sugestoes_total", 8, canais.SUGESTOES_MAX)
     if "duracao_longa_min" in v:
         try:
             x = float(v["duracao_longa_min"])

@@ -15,7 +15,7 @@ Cada motor tem a sua licença; quando a API não informa, o app usa a tabela LIC
 trata como "desconhecida". Motor não comercial ou desconhecido só gera com a confirmação "não vou usar em vídeo
 monetizado", e o registro guarda o aviso.
 
-A chave fica em dados/voz/segredos.json (como a da ElevenLabs): nunca no git, no log ou no diagnóstico.
+A chave fica no arquivo protegido dados/segredos.protegido (como a da ElevenLabs; 1.7.2): nunca no git, no log ou no diagnóstico.
 """
 from __future__ import annotations
 

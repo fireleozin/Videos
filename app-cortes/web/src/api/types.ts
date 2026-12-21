@@ -60,6 +60,12 @@ export type ModeloWhisper = 'large-v3-turbo' | 'small'
 
 export interface Config {
   tem_chave: boolean
+  /** 1.7.2: só os 4 últimos caracteres da chave guardada (a chave inteira nunca vem) */
+  chave_final?: string
+  /** 1.7.2: o Windows não abriu o arquivo protegido das chaves: pedir para colar a chave de novo */
+  chave_erro?: string | null
+  /** 1.7.2: true = chaves protegidas pelo Windows (DPAPI); false = modo de teste (fora do Windows) */
+  chaves_protegidas?: boolean
   /** Como o app usa o Claude: assinatura (Claude Code no PC), chave da API ou sem IA. */
   acesso_claude: AcessoClaude
   /** Só no PUT: vazio = mantém, "-" = apaga. Nunca vem no GET. */
@@ -156,7 +162,13 @@ export interface RecursosCanal {
   /** roteiro "Como gravar para o app": "motorista", "vlog" ou "" (sem roteiro: quem só corta vídeo de outra pessoa) */
   gravacao: '' | 'vlog' | 'motorista'
 }
-export interface LoteCanal { cortes: number; longos: number; duracao_longa_min: number; horarios: string[]; reserva: number }
+export interface LoteCanal {
+  cortes: number; longos: number; duracao_longa_min: number; horarios: string[]; reserva: number
+  /** 1.7.2: "Mais sugestões por lote" (desligado = cortes + reservas, como sempre) */
+  mais_sugestoes?: boolean
+  /** total de sugestões com a opção ligada (até 20) */
+  sugestoes_total?: number
+}
 /** Nome e @ que aparecem no vídeo, marca d'água e tela final (1.7.2: de cada canal). */
 export interface IdentidadeCanal { nome: string; arroba: string; marca_dagua: string; tela_final: boolean }
 
@@ -214,6 +226,9 @@ export interface CustoModelo {
 export interface CustoIA {
   minutos: number
   modelo_atual: string
+  /** 1.7.2: quantos cortes o Claude escreve no lote (cortes + reservas + extras) */
+  n_cortes?: number
+  extras_ia?: number
   modelos: CustoModelo[]
 }
 export interface UsoIA {
@@ -965,6 +980,10 @@ export interface Atualizacao {
   /** true = funcionando; false = o GitHub recusou; null = não deu para testar agora */
   chave_ok?: boolean | null
   chave_vence_em_dias?: number | null
+  /** 1.7.2: conferência da assinatura (Ed25519) da versão nova; null = não há versão nova */
+  assinatura?: { estado: 'ok' | 'ausente' | 'invalida' | 'desligada'; chave: string | null; motivo: string } | null
+  /** versão nova que apareceu mas NÃO passou na conferência (não é oferecida) */
+  bloqueada?: string | null
 }
 
 // ------------------------------------------------------------------ Novidades (sininho)

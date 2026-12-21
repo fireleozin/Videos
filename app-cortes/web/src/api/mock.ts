@@ -51,6 +51,10 @@ const NOME_NOVO = new URLSearchParams(window.location.search).get('cenario') ===
 // ?cenario=novo-cliente (1.7.2): instalação nova NEUTRA — um canal "Meu canal" (Vlog), sem lotes, sem referências,
 // sem hashtags/hotwords de ninguém (como um cliente que acabou de comprar o app).
 const NOVO_CLIENTE = new URLSearchParams(window.location.search).get('cenario') === 'novo-cliente'
+/** 1.7.2: ?cenario=sem-assinatura mostra uma versão nova que não passou na conferência da assinatura */
+const SEM_ASSINATURA = new URLSearchParams(window.location.search).get('cenario') === 'sem-assinatura'
+/** 1.7.2: ?cenario=chave-ilegivel simula o Windows recusando o arquivo protegido das chaves */
+const CHAVE_ILEGIVEL = new URLSearchParams(window.location.search).get('cenario') === 'chave-ilegivel'
 const sistema: Sistema = {
   versao: NOME_NOVO ? '1.6.3' : NOVO_CLIENTE ? '1.7.2' : '1.7.1',
   simulacao: false,
@@ -80,7 +84,10 @@ try {
 
 let config: Config = {
   tem_chave: false,
-  acesso_claude: 'assinatura',
+  chave_final: '',
+  chave_erro: CHAVE_ILEGIVEL ? 'Não consegui abrir as chaves guardadas neste PC (o Windows recusou: o usuário do Windows mudou, o perfil foi recriado ou o arquivo estragou). Cole a chave de novo; o resto do app continua igual.' : null,
+  chaves_protegidas: true,
+  acesso_claude: CHAVE_ILEGIVEL ? 'api' : 'assinatura',
   modelo_claude: 'claude-opus-5-5',
   esforco: 'medium',
   whisper_modelo: 'large-v3-turbo',
@@ -1011,7 +1018,7 @@ const canaisApagados = new Set<string>()
 function canalUi(c: CanalMock): Canal {
   const t = tipoMock(c.tipo)
   return { id: c.id, nome: c.nome, tipo: t.id, tipo_nome: t.nome, recursos: { ...t.recursos }, selo_serie: c.selo_serie, hashtags: c.hashtags,
-    lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, ...(c.lote ?? {}) },
+    lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, mais_sugestoes: false, sugestoes_total: 20, ...(c.lote ?? {}) },
     identidade: { ...IDENT_VAZIA, ...(c.identidade ?? {}) }, estilo_legenda: c.estilo_legenda ?? 'padrao', estilo_gancho: c.estilo_gancho ?? 'atual',
     padrao: c.id === canalPadraoMock }
 }
@@ -1089,8 +1096,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       const c = corpo as Partial<Config>
       const { anthropic_api_key, ...resto } = c
       config = { ...config, ...resto }
-      if (anthropic_api_key === '-') config.tem_chave = false
-      else if (anthropic_api_key) config.tem_chave = true
+      if (anthropic_api_key === '-') { config.tem_chave = false; config.chave_final = '' }
+      else if (anthropic_api_key) { config.tem_chave = true; config.chave_final = anthropic_api_key.slice(-4); config.chave_erro = null }
       sistema.claude = { ...sistema.claude, modo: config.acesso_claude, tem_chave: config.tem_chave }
       sistema.credencial_ok = config.acesso_claude === 'api' ? config.tem_chave : config.acesso_claude === 'assinatura' ? sistema.claude.claude_code_logado : true
     }
@@ -1373,7 +1380,11 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (NOME_NOVO) return { atual: '1.6.3', disponivel: '1.7.0', ha_nova: true, data: '2026-12-21', erro: null, ultima: null,
       novidades: ['O Estúdio de Cortes agora se chama Destaq (logo e ícone novos)', 'Seus lotes, canais e ajustes continuam iguais'] }
     if (NOVO_CLIENTE) return { atual: '1.7.2', disponivel: '1.7.2', ha_nova: false, data: '2026-12-28', erro: null, ultima: null, novidades: [] }
+    if (SEM_ASSINATURA) return { atual: '1.7.2', disponivel: '1.7.3', ha_nova: false, data: '2027-01-05', ultima: null, novidades: [], bloqueada: '1.7.3',
+      assinatura: { estado: 'invalida', chave: null, motivo: 'a assinatura não confere com nenhuma chave do Destaq' },
+      erro: 'A versão 1.7.3 apareceu, mas não passou na conferência de segurança (a assinatura não confere com nenhuma chave do Destaq). Por segurança, o app não instala. Avise quem te passou o app; se precisar instalar mesmo assim, use o modo de recuperação (instalar.bat), sabendo de onde ele veio.' }
     return { atual: '1.7.1', disponivel: '1.7.2', ha_nova: true, data: '2026-12-28', erro: null, ultima: null,
+      assinatura: { estado: 'ok', chave: 'principal', motivo: '' },
       novidades: ['Exemplo: correções pequenas depois do visual novo', 'Atualiza por aqui, com um clique'] }
   }
   if (rota === '/api/atualizacao/instalar') { await espera(800); return { ok: true, versao: NOME_NOVO ? '1.7.0' : '1.7.2' } }
@@ -1387,12 +1398,19 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   }
   if (rota === '/api/custo_ia') {
     const min = Number(params.get('minutos') || 36)
-    const ent = Math.round(9000 + min * 465), sai = Math.round(4200 + min * 229)
+    // 1.7.2: "Mais sugestões" do canal pede mais cortes ao Claude (≈ 850 tokens de saída e 300 de entrada a mais por corte)
+    const canalC = canais.find((c) => c.id === params.get('canal'))
+    const lt = canalC ? canalUi(canalC).lote : undefined
+    const cortesQ = Number(params.get('cortes')) || lt?.cortes || 5
+    const ligado = params.has('mais_sugestoes') ? params.get('mais_sugestoes') === '1' : !!lt?.mais_sugestoes
+    const base = cortesQ + (lt?.reserva ?? 2)
+    const extras = ligado ? Math.max(0, Math.min(20, Number(params.get('total')) || lt?.sugestoes_total || 20) - base) : 0
+    const ent = Math.round(9000 + min * 465 + 300 * extras), sai = Math.round(4200 + min * 229 + 850 * extras)
     const precos: [string, string, number, number][] = [
       ['claude-opus-5-5', 'Opus 5.5 (melhor)', 5, 25], ['claude-sonnet-5-5', 'Sonnet 5.5 (equilíbrio)', 2.5, 12.5], ['claude-haiku-5-5', 'Haiku 5.5 (econômico)', 0.125, 0.625],
     ]
     return {
-      minutos: min, modelo_atual: config.modelo_claude,
+      minutos: min, modelo_atual: config.modelo_claude, n_cortes: base + extras, extras_ia: extras,
       modelos: precos.map(([modelo, nome, pe, ps]) => {
         const usd = +((ent * pe + sai * ps) / 1e6).toFixed(4)
         return { modelo, nome, tokens_entrada: ent, tokens_saida: sai, usd, lotes_com_10_usd: Math.floor(10 / usd) }

@@ -2,7 +2,9 @@
 
 Passos (registro em <RAIZ>/tmp/atualizacao.log):
  1. espera o processo do app terminar de verdade (não só a porta fechar);
- 2. baixa o zip do commit marcado como pronto e confere se está inteiro;
+ 2. baixa o zip do commit marcado como pronto e confere se está inteiro; 1.7.2: com --manifesto (o app conferiu a
+    assinatura Ed25519 do versao.sig), confere também que o conteúdo do app-cortes/ baixado é EXATAMENTE o assinado
+    (mesmo cálculo de assinatura.manifesto_de_pasta); se não for, nada é trocado;
  3. se as bibliotecas mudaram, instala ANTES de trocar qualquer coisa (se falhar, nada é trocado);
  4. troca SÓ o código, item por item (cortes_app, web, sfx...). Os dados da usuária (dados/, marca/,
     regras.md, emojis/animados, modelos/) nunca saem do lugar. O código antigo vai para
@@ -45,6 +47,23 @@ def _processo_vivo(pid: int) -> bool:
         return False
 
 
+def manifesto_de_pasta(pasta: Path) -> str:
+    """Cópia de assinatura.manifesto_de_pasta (este arquivo roda sozinho, só com a biblioteca padrão; um teste garante
+    que os dois dão o mesmo resultado)."""
+    import hashlib
+    itens = []
+    for raiz, _dirs, arquivos in os.walk(pasta):
+        for nome in arquivos:
+            arq = Path(raiz) / nome
+            h = hashlib.sha256()
+            with open(arq, "rb") as f:
+                for bloco in iter(lambda: f.read(1024 * 1024), b""):
+                    h.update(bloco)
+            itens.append((arq.relative_to(pasta).as_posix(), h.hexdigest()))
+    texto = "".join(f"{sha}  {cam}\n" for cam, sha in sorted(itens, key=lambda x: x[0].encode("utf-8")))
+    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
+
+
 def env_instalador() -> dict:
     """Ambiente do instalador chamado depois da troca do código. 1.6.3: o filho escreve em UTF-8 (sem isso, com a
     saída redirecionada, o Python do Windows usa a página de código antiga e os acentos chegam trocados no log, ou
@@ -56,6 +75,7 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     for a in ("--raiz", "--commit", "--versao", "--de", "--pid", "--porta", "--repo"):
         ap.add_argument(a, required=True)
+    ap.add_argument("--manifesto", default="")              # 1.7.2: SHA-256 do manifesto assinado (vazio = sem conferir)
     a = ap.parse_args()
     raiz = Path(a.raiz)
     app = raiz / "app"
@@ -188,6 +208,13 @@ def main() -> None:
         nova = next((p / "app-cortes" for p in extr.iterdir() if (p / "app-cortes" / "cortes_app").is_dir()), None)
         if nova is None:
             raise RuntimeError("O pacote da atualização veio incompleto.")
+        if a.manifesto:
+            obtido = manifesto_de_pasta(nova)
+            if obtido != a.manifesto.strip().lower():
+                log(f"manifesto não confere: esperado {a.manifesto[:16]}…, baixado {obtido[:16]}…")
+                raise RuntimeError("O pacote baixado não é o que foi assinado (pode ter sido alterado no caminho). "
+                                   "Nada foi trocado. Tente de novo mais tarde; se continuar, avise quem te passou o app.")
+            log("assinatura conferida: o pacote é exatamente o assinado")
         log("pacote baixado e conferido")
 
         # 3) bibliotecas novas, antes de trocar qualquer coisa

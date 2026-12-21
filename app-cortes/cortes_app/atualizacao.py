@@ -3,7 +3,13 @@
 O repositório tem um `versao.json` com a versão "pronta para usar" e o COMMIT exato dela:
     {"versao": "1.1.0", "commit": "<sha completo>", "data": "2026-12-13", "novidades": ["...", "..."]}
 O app só oferece o que está nesse arquivo (nunca a ponta do branch, que pode ter trabalho pela metade) e baixa o
-zip daquele commit. Quem troca os arquivos é o `atualizador.py`, rodando fora do app (com o Python base, não o do
+zip daquele commit.
+
+1.7.2: ao lado do versao.json fica o `versao.sig` (assinatura Ed25519; desenho em assinatura.py). Com as chaves
+públicas preenchidas em assinatura.CHAVES_PUBLICAS, versão nova sem assinatura válida NÃO é oferecida para instalar
+(mensagem clara na tela); o manifesto assinado vai para o atualizador, que confere o zip baixado antes de trocar
+qualquer arquivo. Modo de recuperação (alguém preso numa versão): rodar o instalar.bat à mão (LEIAME › "Atualização
+assinada"), que baixa a versão do versao.json sem esta conferência. Quem troca os arquivos é o `atualizador.py`, rodando fora do app (com o Python base, não o do
 venv), depois que o app fecha; se algo der errado, ele volta para a versão anterior sozinho.
 """
 import json
@@ -16,7 +22,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from . import config
+from . import assinatura, config
 
 REPO = "fireleozin/Videos"
 RAMO = "claude/viral-shorts-cuts-y1hbv5"
@@ -24,16 +30,24 @@ URL_VERSAO = f"https://raw.githubusercontent.com/{REPO}/{RAMO}/app-cortes/versao
 RAIZ = config.BASE.parent
 ARQ_INSTALADA = RAIZ / "versao_instalada.json"
 ARQ_RESULTADO = config.DADOS / "ultima_atualizacao.json"
-ARQ_CHAVE = RAIZ / "github_token.txt"        # chave de leitura do GitHub (repositório privado); nunca vai para log
+ARQ_CHAVE = RAIZ / "github_token.txt"        # ANTIGO (texto puro; o instalar.bat ainda grava): migra para segredos.py
 URL_API_VERSAO = f"https://api.github.com/repos/{REPO}/contents/app-cortes/versao.json?ref={RAMO}"
-_cache: dict = {"quando": 0.0, "dados": None, "vence_em_dias": None}
+URL_SIG = f"https://raw.githubusercontent.com/{REPO}/{RAMO}/app-cortes/versao.sig"
+URL_API_SIG = f"https://api.github.com/repos/{REPO}/contents/app-cortes/versao.sig?ref={RAMO}"
+_cache: dict = {"quando": 0.0, "dados": None, "vence_em_dias": None, "sig": None}
 
 
 def chave() -> str:
+    """Chave de leitura do GitHub. 1.7.2: fica no arquivo protegido (segredos.py); o github_token.txt em texto puro
+    (instalar.bat ou versão antiga) vale até a migração levá-lo para lá."""
     try:
-        return ARQ_CHAVE.read_text(encoding="utf-8-sig").strip()     # -sig: arquivo salvo pelo Bloco de Notas
+        legado = ARQ_CHAVE.read_text(encoding="utf-8-sig").strip()     # -sig: arquivo salvo pelo Bloco de Notas
     except OSError:
-        return ""
+        legado = ""
+    if legado:
+        return legado
+    from . import segredos
+    return str(segredos.ler_ou_vazio(segredos.GITHUB, "") or "").strip()
 
 
 def testar_chave(valor: str) -> tuple:
@@ -57,11 +71,11 @@ def testar_chave(valor: str) -> tuple:
 
 
 def salvar_chave(valor: str) -> None:
+    from . import segredos
     valor = (valor or "").strip()
-    if valor:
-        config.gravar_atomico(ARQ_CHAVE, valor)
-    else:
-        ARQ_CHAVE.unlink(missing_ok=True)
+    segredos.definir(segredos.GITHUB, valor or None)       # levanta ErroSegredos se o Windows recusar
+    if ARQ_CHAVE.exists():
+        segredos._apagar_texto_puro(ARQ_CHAVE)
     _cache.update(quando=0.0, dados=None, vence_em_dias=None)
 
 
@@ -124,6 +138,7 @@ def verificar(forcar: bool = False) -> dict:
                 _cache["dados"] = json.loads(r.read().decode("utf-8"))
                 _cache["quando"] = time.time()
                 _cache["vence_em_dias"] = _vence_em_dias(r.headers.get("github-authentication-token-expiration"))
+            _cache["sig"] = _baixar_sig(tem_chave)
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 msg = "A chave do GitHub está errada ou venceu. Crie outra e cole em Configurações › Atualizações."
@@ -140,6 +155,11 @@ def verificar(forcar: bool = False) -> dict:
                     "chave_ok": None, "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
     remoto = _cache["dados"] or {}
     ha_nova = bool(remoto.get("commit")) and _num(remoto.get("versao", "0")) > _num(atual.get("versao", "0"))
+    conf = assinatura.conferir(remoto, _cache.get("sig")) if ha_nova else None
+    bloqueada = None
+    if conf is not None and not conf["ok"]:
+        bloqueada = remoto.get("versao")
+        ha_nova = False
     resultado = None
     try:
         resultado = json.loads(ARQ_RESULTADO.read_text(encoding="utf-8"))
@@ -147,8 +167,29 @@ def verificar(forcar: bool = False) -> dict:
         pass
     return {"atual": atual.get("versao"), "disponivel": remoto.get("versao"), "ha_nova": ha_nova,
             "novidades": remoto.get("novidades", []) if ha_nova else [], "data": remoto.get("data"),
-            "ultima": resultado, "erro": None, "tem_chave": bool(chave()), "chave_ok": True if chave() else None,
-            "chave_vence_em_dias": _cache.get("vence_em_dias")}
+            "ultima": resultado, "erro": _msg_bloqueada(bloqueada, conf) if bloqueada else None,
+            "tem_chave": bool(chave()), "chave_ok": True if chave() else None,
+            "chave_vence_em_dias": _cache.get("vence_em_dias"),
+            "assinatura": None if conf is None else {"estado": conf["estado"], "chave": conf["chave"],
+                                                      "motivo": conf["motivo"]},
+            "bloqueada": bloqueada}
+
+
+def _msg_bloqueada(versao, conf: dict) -> str:
+    return (f"A versão {versao} apareceu, mas não passou na conferência de segurança ({conf['motivo']}). "
+            "Por segurança, o app não instala. Avise quem te passou o app; se precisar instalar mesmo assim, "
+            "use o modo de recuperação (instalar.bat), sabendo de onde ele veio.")
+
+
+def _baixar_sig(tem_chave: bool):
+    """versao.sig ao lado do versao.json (None se não existir ou não abrir: a conferência diz "ausente")."""
+    try:
+        req = _pedido(URL_API_SIG) if tem_chave else _pedido(URL_SIG + f"?t={int(time.time())}")
+        with urllib.request.urlopen(req, timeout=15) as r:
+            d = json.loads(r.read(64 * 1024).decode("utf-8"))
+        return d if isinstance(d, dict) else None
+    except Exception:  # noqa: BLE001 - 404 (versão sem assinatura), rede, JSON estragado
+        return None
 
 
 def python_base() -> str:
@@ -164,6 +205,9 @@ def iniciar(porta: int) -> dict:
     if not info.get("ha_nova"):
         raise RuntimeError(info.get("erro") or "Você já está na versão mais nova.")
     remoto = _cache["dados"]
+    conf = assinatura.conferir(remoto, _cache.get("sig"))
+    if not conf["ok"]:                     # (verificar já esconde; conferido de novo aqui por segurança)
+        raise RuntimeError(_msg_bloqueada(remoto.get("versao"), conf))
     tmp = RAIZ / "tmp"
     tmp.mkdir(parents=True, exist_ok=True)
     script = tmp / "atualizador.py"
@@ -171,6 +215,8 @@ def iniciar(porta: int) -> dict:
     args = [python_base(), "-I", str(script), "--raiz", str(RAIZ), "--commit", remoto["commit"],
             "--versao", remoto["versao"], "--de", instalada().get("versao", "?"), "--pid", str(os.getpid()),
             "--porta", str(porta), "--repo", REPO]
+    if conf.get("manifesto"):              # 1.7.2: o atualizador confere o zip baixado contra o manifesto assinado
+        args += ["--manifesto", conf["manifesto"]]
     flags = 0x00000008 | 0x00000200 | 0x08000000 if os.name == "nt" else 0   # DETACHED | NEW_GROUP | NO_WINDOW
     env = dict(os.environ)
     if chave():

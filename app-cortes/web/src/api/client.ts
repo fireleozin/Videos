@@ -231,7 +231,10 @@ export const api = {
   reagendar: (id: string) => pedir<{ ok: boolean; plano: Plano }>('POST', `/api/lotes/${encodeURIComponent(id)}/reagendar`),
   editarLote: (id: string, d: { nome?: string; postar_em?: string }) =>
     pedir<LoteResumo>('PUT', `/api/lotes/${encodeURIComponent(id)}`, d),
-  custoIA: (minutos: number) => pedir<CustoIA>('GET', `/api/custo_ia?minutos=${Math.max(1, Math.round(minutos))}`),
+  /** 1.7.2: com o canal, a estimativa usa as regras do lote dele (cortes, reservas, "Mais sugestões") */
+  custoIA: (minutos: number, o?: { canal?: string; cortes?: number; maisSugestoes?: boolean; total?: number }) => pedir<CustoIA>('GET',
+    `/api/custo_ia?minutos=${Math.max(1, Math.round(minutos))}${o?.canal ? `&canal=${encodeURIComponent(o.canal)}` : ''}`
+    + `${o?.cortes ? `&cortes=${o.cortes}` : ''}${o?.maisSugestoes !== undefined ? `&mais_sugestoes=${o.maisSugestoes ? 1 : 0}` : ''}${o?.total ? `&total=${o.total}` : ''}`),
   usoIA: () => pedir<UsoIA>('GET', '/api/uso_ia'),
   /** incluirCartao: também as cópias do cartão de memória de lotes prontos (normalmente guardadas para sempre). */
   limpeza: (incluirCartao = false) => pedir<PreviaLimpeza>('GET', `/api/limpeza${incluirCartao ? '?incluir_cartao=true' : ''}`),

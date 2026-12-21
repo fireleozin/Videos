@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { DetectorPlacas } from '../components/DetectorPlacas'
 import type { ReactNode } from 'react'
-import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api, apiClima } from '../api/client'
 import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
@@ -125,7 +125,11 @@ function Atualizacoes() {
         <p className="rounded-lg border border-info/30 bg-info/10 px-3 py-2 text-[13px] font-medium leading-5 text-texto">{avisoNomeNovo(a.atual, a.disponivel)}</p>
       )}
       {a.ha_nova && ocupado && <p className="text-[12px] text-texto2">Tem coisa sendo processada agora (análise, vídeos ou download): o app pergunta se atualiza quando terminar. Nada é interrompido.</p>}
-      {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
+      {a.ha_nova && a.assinatura?.estado === 'ok' && (
+        <p className="flex items-center gap-1.5 text-[12px] text-sucesso"><ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden />Versão conferida: assinada pelo Destaq. O pacote baixado é conferido de novo antes de instalar.</p>
+      )}
+      {a.bloqueada && <Aviso tipo="erro" icone={ShieldAlert} titulo={`Versão ${a.bloqueada} bloqueada por segurança`}>{a.erro}</Aviso>}
+      {a.erro && !a.bloqueada && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela (ao lado do sino) quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
       {(a.tem_chave || modoDono()) && <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />}
     </div>
@@ -510,8 +514,8 @@ export default function Configuracoes() {
       if (!mudouConfig) return
       // os canais (e a série de cada um) têm rotas próprias: mandar a cópia antiga desfaria o que foi salvo nelas
       // 1.7.2: regras do lote, identidade e tema são do canal (rotas próprias): a cópia antiga da tela não volta
-      const { tem_chave, canais, cortes_por_lote, cortes_longos, duracao_longa_min, horarios, nome_canal, arroba, marca_dagua, usar_tela_final, temas, ...resto } = c
-      void tem_chave; void canais; void cortes_por_lote; void cortes_longos; void duracao_longa_min; void horarios
+      const { tem_chave, chave_final, chave_erro, chaves_protegidas, canais, cortes_por_lote, cortes_longos, duracao_longa_min, horarios, nome_canal, arroba, marca_dagua, usar_tela_final, temas, ...resto } = c
+      void tem_chave; void chave_final; void chave_erro; void chaves_protegidas; void canais; void cortes_por_lote; void cortes_longos; void duracao_longa_min; void horarios
       void nome_canal; void arroba; void marca_dagua; void usar_tela_final; void temas
       const r = await api.salvarConfig(resto)
       const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
@@ -578,8 +582,9 @@ export default function Configuracoes() {
     try {
       const r = await api.salvarConfig({ anthropic_api_key: valor })
       const tem = r?.tem_chave ?? valor !== '-'
-      setSalva((s) => (s ? { ...s, tem_chave: tem } : s))
-      setC((s) => (s ? { ...s, tem_chave: tem } : s))
+      const extra = { tem_chave: tem, chave_final: r?.chave_final ?? '', chave_erro: r?.chave_erro ?? null }
+      setSalva((s) => (s ? { ...s, ...extra } : s))
+      setC((s) => (s ? { ...s, ...extra } : s))
       setChave('')
       atualizarSistema()
       toast.ok(valor === '-' ? 'Chave removida.' : 'Chave salva.')
@@ -657,7 +662,12 @@ export default function Configuracoes() {
                       <input id="chave" type="password" autoComplete="off" className="campo" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="sk-ant-…" />
                       <Botao variante="primario" disabled={!chave.trim()} carregando={salvandoChave} onClick={() => gravarChave(chave.trim())}>Salvar chave</Botao>
                     </div>
-                    <p className="mt-1.5 text-[12px] text-texto3">A chave fica só neste PC e nunca aparece de novo na tela.</p>
+                    <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{c.tem_chave && c.chave_final
+                      ? `Chave guardada (termina em ${c.chave_final}), ${c.chaves_protegidas === false ? 'só neste PC' : 'protegida pelo Windows só para este usuário, neste PC'}. Ela nunca aparece inteira na tela.`
+                      : 'A chave fica só neste PC, protegida pelo Windows, e nunca aparece de novo na tela.'}</p>
+                    {!c.tem_chave && c.chave_erro && (
+                      <Aviso tipo="alerta" icone={KeyRound} titulo="Cole a chave de novo" className="mt-3">{c.chave_erro}</Aviso>
+                    )}
                   </div>
                   <Aviso icone={KeyRound} titulo="Como conseguir a chave">
                     <ol className="mt-1 list-decimal space-y-1 pl-4">

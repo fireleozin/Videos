@@ -15,6 +15,7 @@ from . import voz_elevenlabs as el
 from . import voz_voicestudio as vs
 from . import vcredist
 from . import voz_voicestudio_local as vsl
+from . import segredos
 
 router = APIRouter(prefix="/api/voz")
 
@@ -37,6 +38,8 @@ def _rodar(fn, *a, **kw):
         _erro(e.status if 400 <= e.status < 600 else 400, el._sem_segredos(str(e)))
     except (TypeError, ValueError) as e:
         _erro(400, el._sem_segredos(str(e)) or "Confira os dados.")
+    except segredos.ErroSegredos as e:          # 1.7.2: o Windows não deixou gravar/abrir as chaves protegidas
+        _erro(500, str(e))
 
 
 async def _rodar_fundo(fn, *a, **kw):

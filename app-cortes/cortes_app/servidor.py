@@ -248,9 +248,14 @@ def atividade():
 @app.get("/api/config")
 def ler_config():
     cfg = config.carregar()
-    tem = bool((cfg.pop("anthropic_api_key", "") or "").strip())
+    chave = (cfg.pop("anthropic_api_key", "") or "").strip()
     cfg.pop("aparencia", None)
-    return dict(cfg, tem_chave=tem)
+    from . import segredos
+    # 1.7.2: a chave nunca sai inteira: só "configurada" e os 4 últimos caracteres; chave_erro = o Windows não abriu
+    # o arquivo protegido (a tela pede para colar de novo)
+    st = segredos.estado()
+    return dict(cfg, tem_chave=bool(chave), chave_final=segredos.final(chave),
+                chave_erro=None if chave else st["erro"], chaves_protegidas=st["protegido"])
 
 
 @app.put("/api/config")
@@ -258,7 +263,8 @@ async def salvar_config(request: Request):
     novo = await request.json()
     cfg = config.carregar()
     chave = novo.pop("anthropic_api_key", None)
-    novo.pop("tem_chave", None)
+    for k in ("tem_chave", "chave_final", "chave_erro", "chaves_protegidas"):
+        novo.pop(k, None)
     novo.pop("aparencia", None)
     novo.pop("canais", None)       # canais e a série de cada um têm rotas próprias (cópia antiga da tela desfaria)
     for k in ("canal_padrao", "canal_legado", "canais_apagados", "versao_canais"):   # 1.7.2: só pelas rotas dos canais
@@ -266,13 +272,18 @@ async def salvar_config(request: Request):
     for k, v in novo.items():
         if k in config.PADRAO:
             cfg[k] = v
-    if chave == "-":
-        cfg["anthropic_api_key"] = ""
-    elif chave and chave.strip():
-        cfg["anthropic_api_key"] = chave.strip()
+    from . import segredos
     if cfg.get("acesso_claude") not in ("assinatura", "api", "offline"):
         cfg["acesso_claude"] = "assinatura"
-    config.salvar(cfg)
+    try:
+        if chave == "-":
+            config.remover_chave()
+            cfg["anthropic_api_key"] = ""
+        elif isinstance(chave, str) and chave.strip():
+            cfg["anthropic_api_key"] = chave.strip()       # config.salvar leva para o arquivo protegido
+        config.salvar(cfg)
+    except segredos.ErroSegredos as e:
+        erro(500, str(e))
     return ler_config()
 
 
@@ -1246,12 +1257,23 @@ def _editar_corte_travado(lote: str, item: str, d: dict):
 
 
 @app.get("/api/custo_ia")
-def custo_ia(minutos: float = 36.0):
-    """Quanto um lote custaria com a chave da API, por modelo (estimativa)."""
+def custo_ia(minutos: float = 36.0, canal: str = "", cortes: int = 0, mais_sugestoes: str = "", total: int = 0):
+    """Quanto um lote custaria com a chave da API, por modelo (estimativa). 1.7.2: com `canal`, usa as regras do lote
+    DELE (cortes, reservas e "Mais sugestões", que pede mais cortes ao Claude); `cortes` = a quantidade escolhida na
+    tela do lote; `mais_sugestoes` = "1"/"0" simula a opção ligada/desligada (a tela do canal mostra antes de salvar)."""
     cfg = config.carregar()
-    return {"minutos": minutos, "modelo_atual": cfg.get("modelo_claude"),
-            "modelos": selecionar.estimar_custo(minutos, bool(cfg.get("critico_editorial", True)),
-                                                int(cfg.get("cortes_por_lote", 5)) + int(cfg.get("cortes_reserva", 2)))}
+    lt = dict(canais_mod.lote(cfg, _canal_valido(canal)) if canal else
+              {"cortes": cfg.get("cortes_por_lote", 5), "reserva": cfg.get("cortes_reserva", 2)})
+    if cortes > 0:
+        lt["cortes"] = min(int(cortes), 20)
+    if mais_sugestoes in ("0", "1"):
+        lt["mais_sugestoes"] = mais_sugestoes == "1"
+    if total > 0:
+        lt["sugestoes_total"] = int(total)
+    _total, extras = canais_mod.sugestoes(lt)
+    n = int(lt.get("cortes") or 5) + int(lt.get("reserva") or 0) + extras
+    return {"minutos": minutos, "modelo_atual": cfg.get("modelo_claude"), "n_cortes": n, "extras_ia": extras,
+            "modelos": selecionar.estimar_custo(minutos, bool(cfg.get("critico_editorial", True)), n)}
 
 
 @app.get("/api/uso_ia")
@@ -1953,12 +1975,18 @@ def salvar_chave_github(d: dict = Body(...)):
         ok, msg, da_chave = atualizacao.testar_chave(valor)
         if not ok and da_chave:
             erro(400, msg)                       # a chave que já estava guardada continua como estava
-        atualizacao.salvar_chave(valor)          # funcionou (ou não deu para testar agora, sem internet)
+        try:
+            atualizacao.salvar_chave(valor)      # funcionou (ou não deu para testar agora, sem internet)
+        except RuntimeError as e:                # 1.7.2: ErroSegredos (o Windows não deixou guardar protegido)
+            erro(500, str(e))
         r = atualizacao.verificar(forcar=True)
         if not ok:
             r["erro"] = msg + " A chave foi guardada; o app testa de novo depois."
         return r
-    atualizacao.salvar_chave("")
+    try:
+        atualizacao.salvar_chave("")
+    except RuntimeError as e:
+        erro(500, str(e))
     return atualizacao.verificar(forcar=True)
 
 
@@ -2068,8 +2096,25 @@ if WEB.exists():
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+def _migrar_segredos():
+    from . import segredos
+    r = segredos.migrar()
+    if r.get("migrados") or r.get("erro"):
+        # só os NOMES do que migrou, nunca o valor (stdout vai para dados/app.log)
+        print(f"Chaves protegidas: migrou {r.get('migrados')}"
+              f"{'; erro: ' + str(r['erro']) if r.get('erro') else ''}", flush=True)
+
+
 def preparar_inicio():
     """O que roda ao abrir o app (por main() ou pelo inicio.py)."""
+    # 1.7.2: chaves em texto puro -> arquivo protegido. Logo depois de uma atualização espera 3 min: se a versão nova
+    # não abrir, o atualizador volta para a anterior, que ainda lê o texto puro (a chave não some na volta).
+    if os.environ.get("CORTES_ATUALIZANDO"):
+        tm = threading.Timer(180, lambda: threading.Thread(target=_migrar_segredos, daemon=True).start())
+        tm.daemon = True
+        tm.start()
+    else:
+        threading.Thread(target=_migrar_segredos, daemon=True).start()
     try:
         referencias.semear()
         referencias.retomar_fila()

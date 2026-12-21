@@ -479,14 +479,22 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
     n, longos = int(cfg.get("cortes_por_lote", 5)), int(cfg.get("cortes_longos", 2))
     minimo = float(cfg.get("duracao_longa_min", 62))
     reservas = int(cfg.get("cortes_reserva", 2))
-    pedido = (f"Escolha até {n + reservas} cortes ({n} para postar e {reservas} de reserva, caso a revisão descarte algum). "
+    extras = max(0, int(cfg.get("sugestoes_extras_ia") or 0))     # 1.7.2: "Mais sugestões" ligado no canal
+    if extras:
+        quantos = (f"Escolha até {n + reservas + extras} cortes ({n} para postar, {reservas} de reserva, caso a revisão "
+                   f"descarte algum, e mais {extras} sugestões extras para a pessoa escolher se quiser; dê nota e motivo "
+                   f"a todas, sem repetir momentos). ")
+    else:
+        quantos = f"Escolha até {n + reservas} cortes ({n} para postar e {reservas} de reserva, caso a revisão descarte algum). "
+    pedido = (quantos +
               f"Pelo menos {longos} devem ter mais de {minimo:.0f} s de conteúdo somando os trechos depois de tirar as "
               f"pausas (se o material permitir, sem encher linguiça); os demais entre 20 e 60 s.\n\n"
               + montar_transcricoes(videos))
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
     res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_cortes(cfg) + extra, pedido,
-                        _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES)
+                        _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
+                        max_tokens=min(32000, 16000 + 1000 * extras))
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
     cortes = _cortes_validos(res, videos)

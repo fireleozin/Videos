@@ -23,7 +23,7 @@ PADRAO = {
     "claude_code_caminho": "",             # vazio = procura em <pasta do app>\\ferramentas\\claude e no PATH
     "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre
     "pasta_downloads": "",                 # onde a aba "Baixar mídia" salva ("" = pasta do app, com limpeza)
-    "anthropic_api_key": "",
+    "anthropic_api_key": "",               # 1.7.2: só na memória; no disco fica no arquivo protegido (segredos.py)
     "modelo_claude": "claude-opus-5-5",   # melhor qualidade; "claude-sonnet-5-5" equilíbrio; "claude-haiku-5-5" econômico
     "esforco": "medium",
     "limite_mensal_usd": 0,                # chave da API: teto de gasto por mês (0 = sem teto); ao bater, usa o modo sem IA
@@ -384,10 +384,49 @@ def carregar() -> dict:
                 time.sleep(0.05 * (tentativa + 1))
         if lido and (_migrar_identidade(cfg) | migrou):     # nunca grava por cima se a leitura falhou
             try:
-                salvar(cfg)
+                salvar(dict(cfg, anthropic_api_key=_chave_atual(cfg.get("anthropic_api_key"))))
             except OSError:
                 pass                      # tenta de novo na próxima leitura; a aparência já usa como reserva
+    # 1.7.2: a chave da API fica no arquivo protegido (segredos.py). Enquanto a migração não rodou (ou falhou),
+    # a do config.json em texto puro continua valendo.
+    cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
     return cfg
+
+
+def _chave_atual(legado) -> str:
+    """A chave da API que vale agora: a antiga em texto puro (migração pendente) ou a do arquivo protegido."""
+    legado = str(legado or "").strip()
+    if legado:
+        return legado
+    from . import segredos
+    return str(segredos.ler_ou_vazio(segredos.ANTHROPIC, "") or "").strip()
+
+
+def _chave_legada_no_disco() -> str:
+    try:
+        bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    return str(bruto.get("anthropic_api_key") or "").strip() if isinstance(bruto, dict) else ""
+
+
+def remover_chave() -> None:
+    """Apaga a chave da API (arquivo protegido e qualquer resto em texto puro)."""
+    from . import segredos
+    segredos.definir(segredos.ANTHROPIC, None)
+    remover_chave_legada()
+
+
+def remover_chave_legada() -> None:
+    """Tira a chave em texto puro do config.json (depois que ela foi conferida no arquivo protegido)."""
+    with trava(CONFIG_FILE):
+        try:
+            bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(bruto, dict) and "anthropic_api_key" in bruto:
+            bruto.pop("anthropic_api_key", None)
+            gravar_atomico(CONFIG_FILE, json.dumps(bruto, ensure_ascii=False, indent=2))
 
 
 def _migrar_identidade(cfg: dict) -> bool:
@@ -483,7 +522,21 @@ class trava:
 
 
 def salvar(cfg: dict) -> None:
-    gravar_atomico(CONFIG_FILE, json.dumps(cfg, ensure_ascii=False, indent=2))
+    """Grava a configuração. 1.7.2: a chave da API NUNCA vai para o config.json: se mudou, vai para o arquivo
+    protegido (segredos.py); enquanto a migração estiver pendente, a antiga em texto puro fica como estava."""
+    d = dict(cfg)
+    nova = d.pop("anthropic_api_key", None)
+    legado = _chave_legada_no_disco()
+    nova = str(nova or "").strip()
+    # vazio aqui NUNCA apaga a chave guardada (um cfg montado sem ela não pode sumir com a chave da pessoa);
+    # remover é com remover_chave()
+    if nova and nova != _chave_atual(legado):
+        from . import segredos
+        segredos.definir(segredos.ANTHROPIC, nova)                 # levanta ErroSegredos se o Windows recusar
+        legado = ""                                                # a chave antiga em texto puro sai junto
+    if legado:
+        d["anthropic_api_key"] = legado
+    gravar_atomico(CONFIG_FILE, json.dumps(d, ensure_ascii=False, indent=2))
 
 
 def garantir_pastas() -> None:

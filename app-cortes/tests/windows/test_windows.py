@@ -105,3 +105,24 @@ def test_timeout_do_ytdlp_mata_a_arvore_com_taskkill(app_isolado, yt_falso, tmp_
     time.sleep(1.0)
     pid = int(marca.read_text()) if marca.exists() else 0
     assert txt == "tempo esgotado" and pid and not psutil.pid_exists(pid)
+
+
+def test_segredos_dpapi_de_verdade(app_isolado):
+    """1.7.2: o arquivo protegido usa a DPAPI do usuário (com a entropia do app) e lê de volta."""
+    import json as _json
+
+    from cortes_app import segredos
+    segredos.definir(segredos.ANTHROPIC, "sk-" + "ant-teste-dpapi-1234567890")
+    env = _json.loads(segredos.arquivo().read_text(encoding="utf-8"))
+    assert env["modo"] == segredos.MODO_DPAPI and "teste-dpapi" not in segredos.arquivo().read_text(encoding="utf-8")
+    segredos._cache.update(chave=None, dados=None)
+    assert segredos.ler(segredos.ANTHROPIC).endswith("1234567890")
+    # sem a entropia do app, a DPAPI não abre
+    blob = __import__("base64").b64decode(env["dados"])
+    original = segredos.ENTROPIA
+    try:
+        segredos.ENTROPIA = b"outra"
+        with pytest.raises(segredos.ErroSegredos):
+            segredos._dpapi("CryptUnprotectData", blob)
+    finally:
+        segredos.ENTROPIA = original

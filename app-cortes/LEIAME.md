@@ -268,6 +268,18 @@ narração, dizer de novo uma frase ou narrar um vlog sem gravar.
 - Dá para desligar tudo em Configurações → Edição.
 - O desfoque de rostos de passageiros liga e desliga em cada corte.
 
+### Chaves protegidas (1.7.2)
+- A chave da API da Anthropic, a chave/login da ElevenLabs, a chave do VoiceStudio e a chave do GitHub ficam num
+  arquivo protegido em `dados\segredos.protegido` (no D:), cifrado pelo Windows (DPAPI) só para o seu usuário, neste
+  PC. Copiar a pasta `dados` (backup, pen drive) não leva as chaves legíveis.
+- Na primeira abertura da 1.7.2 o app leva sozinho as chaves que estavam em texto puro (`dados\config.json`,
+  `dados\voz\segredos.json`, `github_token.txt`) para o arquivo protegido, confere e só então apaga as antigas.
+  (Logo depois de uma atualização ele espera 3 minutos, para a volta automática à versão anterior não perder nada.)
+- Se trocar o usuário do Windows ou formatar o PC, o arquivo não abre mais: o app pede para **colar a chave de novo**
+  (Configurações › IA); lotes, canais e o resto continuam iguais.
+- A chave nunca aparece inteira na tela (só os 4 últimos caracteres) e nunca vai para o diagnóstico, o relato ou o
+  pacote do canal.
+
 ## Limpeza automática do disco
 - O app apaga sozinho os vídeos originais que ele mesmo baixou ou juntou, alguns dias depois do lote ficar pronto
   (padrão: 3 dias; dá para mudar ou desligar).
@@ -381,6 +393,32 @@ Em **Referências**, cole o link de um canal ou de vídeos que vocês querem usa
 - **Estilo dos vídeos por canal:** em Estilo dos vídeos, escolha o canal no alto. Canal sem estilo próprio usa o geral.
 - **Chave da API:** ao escolher a chave, o app já põe o modelo mais barato e um teto de US$ 10 por mês (dá para mudar).
 - A **previsão de tempo** de cada etapa aprende com os últimos lotes deste PC.
+
+## Atualização assinada (1.7.2)
+Cada versão publicada leva um `versao.sig` (ao lado do `versao.json`) com uma assinatura **Ed25519**. O app confere
+antes de oferecer a atualização e o atualizador confere de novo o pacote baixado, arquivo por arquivo, antes de trocar
+qualquer coisa. Versão sem assinatura válida **não instala** (a tela explica). Detalhes técnicos em
+`cortes_app/assinatura.py`.
+
+**Para quem publica (a dona):**
+1. Uma vez só: `python scripts\gerar_chaves.py --privada E:\cofre\destaq-principal.chave` e
+   `python scripts\gerar_chaves.py --privada E:\cofre\destaq-reserva.chave --nome reserva` (FORA da pasta do
+   repositório; o script recusa dentro). Cole as duas chaves PÚBLICAS impressas em `cortes_app/assinatura.py`
+   (`CHAVES_PUBLICAS`, principal e depois reserva). Guarde a reserva fora do PC e faça cópia das duas privadas.
+2. Em cada versão: commit do código → `versao.json` com a versão e esse commit →
+   `python scripts\assinar_versao.py --chave-privada E:\cofre\destaq-principal.chave --conferir-github fireleozin/Videos`
+   (com o commit já no GitHub) → commit do `versao.json` + `versao.sig` juntos e push.
+3. Chave principal perdida ou vazada: a próxima versão sai assinada pela **reserva** e já traz um par novo em
+   `CHAVES_PUBLICAS` (o script confere que a versão anterior conhece a chave usada).
+
+**Transição:** quem está na 1.7.1 ou antes atualiza para a 1.7.2 normalmente (essas versões não conferem). A partir da
+1.7.2, só versões assinadas. Enquanto `CHAVES_PUBLICAS` estiver vazio, a conferência fica desligada (ninguém fica preso
+por esquecimento), por isso preencha ANTES de publicar a 1.7.2.
+
+**Modo de recuperação** (alguém preso, por exemplo numa versão que não aceita mais a assinatura): feche o app, baixe o
+`instalar.bat` do repositório oficial e rode na pasta do app (ex.: `D:\CortesApp`). Ele instala a versão do
+`versao.json` sem conferir a assinatura, mantendo `dados\` (lotes, canais, chaves protegidas). Use só sabendo de onde
+o arquivo veio.
 
 ## Se algo der errado
 - **Pedir ajuda:** no rodapé do menu, **Ajuda: diagnóstico e problemas** › **Copiar diagnóstico** (cole na conversa; também

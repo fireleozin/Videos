@@ -685,8 +685,10 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     : prontas.length && prontas.every((f) => f.duracao) ? prontas.reduce((t, f) => t + (f.duracao ?? 0), 0) / 60 : 0
   // 1.6.3: pouco vídeo rende poucos cortes (um teste de 2 min saiu com 1 corte só); avisa antes de analisar
   const videoCurto = modo === 'cortes' && quantidade > 1 && minutosConhecidos > 0 && minutosConhecidos < 10
-  const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline' ? api.custoIA(minutosConhecidos) : Promise.resolve(undefined)),
-    [Math.round(minutosConhecidos), acesso])
+  // 1.7.2: a estimativa segue o lote do canal escolhido (inclusive "Mais sugestões", que pede mais cortes ao Claude)
+  const { dados: custo } = useDados(() => (minutosConhecidos && acesso !== 'offline'
+    ? api.custoIA(minutosConhecidos, { canal: canal || undefined, cortes: modo === 'cortes' ? quantidade : undefined }) : Promise.resolve(undefined)),
+    [Math.round(minutosConhecidos), acesso, canal, quantidade, modo])
   const modeloEscolhido = custo?.modelos.find((m) => m.modelo === config?.modelo_claude) ?? custo?.modelos.find((m) => m.modelo === custo.modelo_atual)
   // "Outras origens" fica aberto até a primeira pasta; depois recolhe (a não ser que a pessoa abra)
   const outrasVisiveis = outrasAbertas ?? !temPasta
@@ -1102,7 +1104,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   <p className="mt-3 flex flex-wrap items-center gap-x-2 text-[13px] text-texto2">
                     <span>Modelo: <span className="font-medium text-texto">{partesModelo(modeloEscolhido.nome).nome}</span></span>
                     <span className="text-texto3">·</span>
-                    <span className="num">{acesso === 'assinatura' ? 'na assinatura, o uso conta no limite do seu plano' : `custo estimado ${textoCusto(modeloEscolhido.usd)} para ${Math.round(minutosConhecidos)} min de vídeo`}</span>
+                    <span className="num">{acesso === 'assinatura' ? 'na assinatura, o uso conta no limite do seu plano' : `custo estimado ${textoCusto(modeloEscolhido.usd)} para ${Math.round(minutosConhecidos)} min de vídeo${modo === 'cortes' && custo?.extras_ia ? `, com ${custo.extras_ia} sugestões extras` : ''}`}</span>
                     <Link to="/configuracoes?aba=ia#claude" className="text-primario-claro hover:underline">Trocar modelo</Link>
                   </p>
                 )}

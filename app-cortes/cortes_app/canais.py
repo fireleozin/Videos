@@ -6,7 +6,7 @@ Agora tudo isso mora DENTRO do canal (config.json › canais[i]) e o código só
     canais[i] = {
       id, nome, tipo,                          # tipo: vlog | motorista | podcast (games/receitas/fitness: depois)
       bipe_palavrao, desfocar_placas, hora_algarismo, giria_transcricao, atraso_narracao_s, ocultar_nomes,
-      lote: {cortes, longos, duracao_longa_min, horarios, reserva},
+      lote: {cortes, longos, duracao_longa_min, horarios, reserva, mais_sugestoes, sugestoes_total},
       identidade: {nome, arroba, marca_dagua, tela_final},
       estilo_legenda, estilo_gancho,           # padrão da legenda e do gancho enquanto a pessoa não escolhe
       hashtags, hashtags_filtrar_plataformas, nomes_liberados, selo_serie / meta,
@@ -69,7 +69,13 @@ RECURSOS_PADRAO = {"motorista": False, "duas_pessoas": False, "gravacao": "vlog"
 # Opções do canal (antes: (Danilo, outros) por id). Padrão neutro; cada canal liga o seu.
 OPCOES_PADRAO = {"bipe_palavrao": False, "desfocar_placas": False, "atraso_narracao_s": 0.3,
                  "giria_transcricao": False, "hora_algarismo": False, "ocultar_nomes": True}
-LOTE_PADRAO = {"cortes": 5, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO, "reserva": 2}
+LOTE_PADRAO = {"cortes": 5, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO, "reserva": 2,
+               "mais_sugestoes": False, "sugestoes_total": 20}
+# 1.7.2 (G8) "Mais sugestões por lote": desligado = como sempre foi (cortes + reservas; as "Outras ideias" da revisão
+# vêm do modo sem IA até 15 no total). Ligado = até `sugestoes_total` (máx. 20) no total; com o Claude, ele mesmo
+# sugere as extras (com notas e motivo), e o custo estimado do lote sobe junto. Revisar mais de 20 ninguém revisa.
+SUGESTOES_MAX = 20
+SUGESTOES_DESLIGADO = 15
 IDENTIDADE_PADRAO = {"nome": "", "arroba": "", "marca_dagua": "", "tela_final": False}
 
 MODELO_REGRAS = """# Regras do canal {nome}
@@ -187,6 +193,19 @@ def lote(cfg: dict, cid) -> dict:
     return base
 
 
+def sugestoes(lt: dict) -> tuple:
+    """(total de sugestões do lote, quantas extras o Claude sugere além de cortes + reservas)."""
+    base = int(lt.get("cortes") or 5) + int(lt.get("reserva") or 0)
+    if not lt.get("mais_sugestoes"):
+        return max(SUGESTOES_DESLIGADO, base), 0
+    try:
+        total = int(lt.get("sugestoes_total") or SUGESTOES_MAX)
+    except (TypeError, ValueError):
+        total = SUGESTOES_MAX
+    total = max(base, min(total, SUGESTOES_MAX))
+    return total, max(0, total - base)
+
+
 def identidade(cfg: dict, cid) -> dict:
     """Nome e @ que aparecem no vídeo, marca d'água e tela final DO CANAL (P6)."""
     c = canal(cfg, cid) or {}
@@ -215,6 +234,7 @@ def aplicar(cfg: dict, cid) -> dict:
     cfg["duracao_longa_min"] = float(lt["duracao_longa_min"])
     cfg["horarios"] = list(lt["horarios"])
     cfg["cortes_reserva"] = int(lt["reserva"])
+    cfg["sugestoes_total"], cfg["sugestoes_extras_ia"] = sugestoes(lt)
     ident = identidade(cfg, cid)
     cfg["nome_canal"], cfg["arroba"] = ident["nome"], ident["arroba"]
     cfg["marca_dagua"], cfg["usar_tela_final"] = ident["marca_dagua"], bool(ident["tela_final"])

@@ -1345,7 +1345,8 @@ def _parecido(c: dict, e: dict) -> float:
 
 # ---------------------------------------------------------------- escolha
 def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
-    """Os n + reservas cortes do lote. Se `sugestoes` (lista) for passada, recebe até ~15 - n candidatos a mais, em
+    """Os n + reservas cortes do lote. Se `sugestoes` (lista) for passada, recebe até sugestoes_total - n (15, ou até 20 com
+    "Mais sugestões" ligado no canal) candidatos a mais, em
     ordem, para a tela "Outras sugestões"."""
     n_post = int(cfg.get("cortes_por_lote", 5))
     n = n_post + int(cfg.get("cortes_reserva", 2))
@@ -1515,7 +1516,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             break
     extras = []
     if sugestoes is not None:
-        alvo_total = max(15, n)
+        alvo_total = max(int(cfg.get("sugestoes_total") or 15), n)     # 1.7.2: "Mais sugestões" do canal (até 20)
         while len(escolhidos) + len(extras) < alvo_total:
             opc = [c for c in cands if c not in escolhidos and c not in extras and
                    (pode(c, escolhidos + extras, 1) or (c.get("_privado") and livre(c, escolhidos + extras)))]

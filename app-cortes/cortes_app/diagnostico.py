@@ -75,7 +75,12 @@ def redigir(texto: str, extras: list | None = None) -> str:
         chave = str(config.carregar().get("anthropic_api_key") or "").strip()
     except Exception:  # noqa: BLE001
         chave = ""
-    for segredo in [chave, os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("GITHUB_TOKEN", "")]:
+    try:                                   # 1.7.2: tudo o que está no arquivo protegido (voz, GitHub...)
+        from . import segredos
+        guardados = segredos.valores_para_redigir()
+    except Exception:  # noqa: BLE001
+        guardados = []
+    for segredo in [chave, os.environ.get("ANTHROPIC_API_KEY", ""), os.environ.get("GITHUB_TOKEN", ""), *guardados]:
         if segredo and len(segredo) >= 8:
             t = t.replace(segredo, "[chave]")
     for rx, troca in _PADROES:

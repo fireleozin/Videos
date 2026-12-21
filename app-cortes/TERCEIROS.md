@@ -9,6 +9,13 @@ A divisão do vídeo em **planos** para o enquadramento (`cortes_app/renderizar.
 foi escrito do zero para o Destaq, antes Estúdio de Cortes (a detecção de rostos já existia e é a do app); os números (limiar 10,
 320 px, 0,6 s) vêm de lá.
 
+1.7.2: o desenho das **chaves protegidas** (`cortes_app/segredos.py`: DPAPI do Windows via ctypes, sem biblioteca a
+mais, com migração do arquivo antigo) e da **atualização assinada** (`cortes_app/assinatura.py`: a assinatura cobre a
+versão e o resumo SHA-256 do que se instala; o app conhece duas chaves públicas, principal e reserva) seguem as ideias
+de `core/cofre.py` e `core/atualizacao.py` do Serial ClipPRO. O código daqui foi escrito do zero (arquivo no D: em vez
+do Gerenciador de Credenciais; manifesto por arquivo em vez do instalador; Ed25519 em Python puro a partir da RFC 8032
+em vez da biblioteca `cryptography`).
+
 ```
 MIT License
 
@@ -110,7 +117,7 @@ quem distribui ou oferece o programa pela rede, e o próprio VoiceStudio vende u
 
 **ElevenLabs** (opção paga, desligada por padrão): API oficial `api.elevenlabs.io` e o servidor MCP hospedado deles,
 usados com a chave ou o login da PRÓPRIA pessoa, nos termos de uso da ElevenLabs (a conta e os créditos são dela).
-O app não guarda nada da ElevenLabs além da chave/tokens em `dados/voz/segredos.json`.
+O app não guarda nada da ElevenLabs além da chave/tokens no arquivo protegido `dados/segredos.protegido` (1.7.2; antes `dados/voz/segredos.json`).
 
 ## Detector de placas melhor (opcional, baixado à parte)
 Usado só se a pessoa baixar em Configurações › Canal › "Detector de placas melhor (opcional)". Não vem no
