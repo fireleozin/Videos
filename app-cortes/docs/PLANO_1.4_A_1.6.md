@@ -391,4 +391,4 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   Podcast, teste sem IA do Podcast.
 - Dona: o desafio do Danilo CONTINUA CONTANDO na virada do ano (sem prazo, sem novo ciclo automático).
 - Dona: há interessados em games E em receitas/fitness. 1.7.4: Fitness, Receitas, crédito da fonte, teste sem IA nos
-  4 tipos; Games com o layout câmera + jogo (decidir se entra na 1.7.4 ou logo depois do Destaq Cut).
+  4 tipos; Games com o layout câmera + jogo LOGO DEPOIS do Destaq Cut (decisão da dona 21/12).
