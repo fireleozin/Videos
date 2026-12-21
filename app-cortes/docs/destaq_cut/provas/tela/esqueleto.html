@@ -1,0 +1,45 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>esqueleto</title>
+<style>
+:root{--fundo:#0f0f11;--painel:#18181b;--painel2:#222227;--painel3:#2b2b31;--linha:#2e2e33;--linha2:#45454c;--texto:#f3f1ec;--texto2:#b3b0a9;--prim:#ff5a36;--ptxt:#1a0a05;--bege:#d9c8a9;--cont:#6e6d72;--c1:#63a9e8;--c3:#5cc9b4;--c5:#d9c8a9;--c6:#9dbf5e;--ok:#4fd08a}
+*{box-sizing:border-box}html,body{height:100%;margin:0}body{background:var(--fundo);color:var(--texto);font:14px/20px Inter,system-ui,sans-serif;overflow:hidden}
+.app{display:grid;height:100dvh;grid-template-columns:56px clamp(300px,19vw,360px) minmax(0,1fr) clamp(340px,24vw,440px);grid-template-rows:44px minmax(0,1fr) var(--tl);--tl:clamp(196px,31vh,300px);grid-template-areas:"t t t t" "r p v c" "r l l c"}
+.topo{grid-area:t;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--linha);background:var(--painel);min-width:0}
+.trilho{grid-area:r;border-right:1px solid var(--linha);background:var(--painel);display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 0}
+.trilho i{width:40px;height:36px;border-radius:10px}.trilho i.on{background:var(--painel3)}
+.painel{grid-area:p;border-right:1px solid var(--linha);display:flex;flex-direction:column;min-height:0;background:var(--painel)}
+.video{grid-area:v;display:flex;flex-direction:column;min-height:0;min-width:0}
+.tela{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:8px;container-type:size}
+.quadro{background:linear-gradient(#24384e,#26262b);border-radius:8px;position:relative;aspect-ratio:var(--ar);width:min(100cqw,calc(100cqh*var(--arn)));max-height:100cqh}
+.leg{position:absolute;left:0;right:0;bottom:18%;text-align:center;font-weight:800;font-size:clamp(13px,4cqh,26px)}
+.ctl{height:40px;display:flex;align-items:center;gap:8px;padding:0 12px;border-top:1px solid var(--linha);flex:none}
+.chat{grid-area:c;border-left:1px solid var(--linha);display:flex;flex-direction:column;min-height:0;background:var(--painel)}
+.lista{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.lista>*{flex:none}
+.cartao{border:1px solid var(--linha2);border-radius:14px;padding:10px 12px;background:var(--painel2)}.eu{align-self:flex-end;background:var(--painel3);border-radius:14px;padding:8px 12px;max-width:85%}
+.campo{flex:none;padding:8px 12px 12px;border-top:1px solid var(--linha);display:flex;gap:8px;align-items:flex-end}.campo textarea{flex:1;min-width:0;height:56px;border:1px solid var(--cont);border-radius:10px;background:var(--fundo);color:var(--texto);padding:8px;font:inherit;resize:none}
+.b{height:32px;border-radius:10px;border:1px solid var(--linha2);background:var(--painel2);color:var(--texto);padding:0 12px;font:500 13px Inter;white-space:nowrap;flex:none}.b.p{background:var(--prim);color:var(--ptxt);border-color:transparent}.b.q{width:36px;padding:0}
+.abas{display:flex;height:40px;flex:none;border-bottom:1px solid var(--linha);align-items:center;gap:4px;padding:0 8px}.abas b{font-weight:500;padding:6px 10px;border-radius:8px;font-size:13px}.abas b.on{background:var(--painel3)}
+.linha{grid-area:l;border-top:1px solid var(--linha);display:flex;flex-direction:column;min-height:0;background:#0d0d0f}
+.fer{height:36px;flex:none;display:flex;align-items:center;gap:6px;padding:0 8px;border-bottom:1px solid var(--linha)}
+.fx{flex:1;min-height:0;overflow:auto;font-size:12px}.fx div{position:relative;border-top:1px solid var(--linha);padding-left:96px}.fx div>span{position:absolute;left:8px;top:50%;transform:translateY(-50%);color:var(--texto2)}
+.pc{position:absolute;top:2px;bottom:2px;border-radius:6px;overflow:hidden;color:#111;font-size:11px;padding:0 6px;display:flex;align-items:center}
+.selo{display:inline-flex;gap:6px;align-items:center;height:24px;padding:0 8px;border-radius:8px;border:1px solid var(--linha2);font-size:12px;white-space:nowrap}.selo::before{content:"";width:8px;height:8px;border-radius:9px;background:var(--ok)}
+.esp{flex:1}.nome{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}.abmob,.mini,.abasfina{display:none}
+.sm{color:var(--texto2);font-size:12px}
+@media (max-width:1279px){.app{grid-template-columns:56px minmax(0,1fr) 360px;grid-template-areas:"t t t" "r v c" "r l c"}.painel{display:none}.abasfina{display:flex}.fino{display:none}}
+@media (max-width:999px){.app{grid-template-columns:minmax(0,1fr);grid-template-rows:48px auto 72px minmax(0,1fr) calc(56px + env(safe-area-inset-bottom));grid-template-areas:"t" "v" "l" "c" "a"}.trilho,.painel,.abasfina{display:none}.linha .fer,.linha .fx{display:none}.mini{display:block;position:relative;height:72px}.chat{border:0}.tela{padding:0;flex:none;height:var(--pv)}.video{--pv:min(56.25vw,38dvh)}.vert .video{--pv:36dvh}.quadro{border-radius:0}
+.ctl{height:44px}.b{height:44px}.b.q{width:44px}.abmob{grid-area:a;display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--linha);background:var(--painel);padding-bottom:env(safe-area-inset-bottom)}.abmob b{display:flex;flex-direction:column;align-items:center;justify-content:center;font:500 12px Inter;color:var(--texto2)}.abmob b.on{color:var(--texto)}.fino{display:none}.topo{height:48px;padding:0 8px}.campo textarea{height:44px}}
+</style></head><body><div class="app" id="app" style="--ar:16/9;--arn:1.7778">
+<header class="topo"><button class="b">‹ Projetos</button><span class="nome">Corre de sexta</span><span class="sm fino">Salvo</span><button class="b q" aria-label="Desfazer">↶</button><button class="b q" aria-label="Refazer">↷</button><span class="esp"></span><span class="selo fino">Proteções ligadas</span><button class="b fino">Ver este momento</button><button class="b p">Gerar vídeo</button></header>
+<nav class="trilho"><i class="on"></i><i></i><i></i><i></i><i></i></nav>
+<section class="painel"><div class="abas"><b class="on">Pedidos 8</b><b>Fala</b><b>Ajustar</b></div><div class="lista" id="ped"></div></section>
+<section class="video"><div class="tela"><div class="quadro"><div class="leg">FIZ R$ 300 HOJE</div></div></div><div class="ctl"><button class="b q">▶</button><span class="sm">1:23,4 / 9:58</span><span class="esp"></span><button class="b">Tela cheia</button></div></section>
+<section class="chat"><div class="abas abasfina"><b class="on">Chat</b><b>Pedidos 8</b><b>Fala</b><b>Ajustar</b></div><div class="lista" id="msg"></div><div class="campo"><textarea>Diga o que quer nesta edição</textarea><button class="b q">mic</button><button class="b p q">➤</button></div></section>
+<section class="linha"><div class="fer"><button class="b">+ Colocar</button><button class="b">Dividir</button><button class="b">Apagar</button><span class="esp"></span><button class="b q">−</button><button class="b q">+</button></div><div class="fx" id="fx"></div><div class="mini"><div class="pc" style="left:8px;right:8px;top:20px;bottom:20px;background:#4c4c52"></div><div class="pc" style="left:120px;width:20px;top:6px;height:10px;background:var(--c1)"></div></div></section>
+<nav class="abmob"><b class="on">Chat</b><b>Pedidos 8</b><b>Fala</b><b>Ajustar</b></nav></div>
+<script>
+const v=new URLSearchParams(location.search).get('v');if(v){app.style.setProperty('--ar','9/16');app.style.setProperty('--arn','0.5625');app.classList.add('vert')}
+ped.innerHTML=Array.from({length:8},(_,i)=>`<div class="cartao"><b>${['R$ 300 em verde','Zoom em “300”','Risada','22h no lugar de “dez da noite”'][i%4]}</b><div class="sm">1:2${i} · você pediu no chat</div></div>`).join('');
+msg.innerHTML=Array.from({length:4},()=>`<div class="eu">quando eu falar trezentos conto coloca R$ 300 no bolso em verde</div><div class="cartao">Coloquei <b>R$ 300</b> em verde em 1:23.<div style="margin-top:8px;display:flex;gap:8px"><button class="b">Ver</button><button class="b">Desfazer</button></div></div>`).join('');
+fx.innerHTML=[['',20],['Vídeo',40,'#4c4c52'],['Legenda',22,'#6a6a70'],['Textos',24,'var(--c1)'],['Efeitos',24,'var(--c5)'],['Memes e sons',24,'var(--c3)'],['Música',20,'var(--c6)']].map(([n,h,c],k)=>`<div style="height:${h}px"><span>${n}</span>${c?`<i class="pc" style="left:${100+k*40}px;width:${k<3?600:110}px;background:${c}">${n}</i>`:''}</div>`).join('');
+</script></body></html>

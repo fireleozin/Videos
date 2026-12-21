@@ -1005,7 +1005,10 @@ def filtro_vista(i, vista: dict, inf, ow: int, oh: int) -> str:
 def _ramo(atual: str, k: int, t0: float, t1: float, cadeia: str, filtros: list) -> str:
     """Aplica `cadeia` só em [t0, t1]: o pedaço é recortado, transformado e volta por cima do vídeo."""
     filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
-    filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS+{t0:.4f}/TB[edr{k}]")
+    # tpad (como nas placas, 1.6.3): sem os quadros vazios antes do efeito, o overlay segurava na memória o vídeo inteiro
+    # até t0 (~92 MB por segundo em 1080p) e o ffmpeg ficava "parado" para o vigia
+    filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS-STARTPTS,"
+                   f"tpad=start_duration={t0:.4f}:color=black[edr{k}]")
     filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
     return f"[ed{k}]"
 
@@ -1130,7 +1133,7 @@ def _pronto_imagem(atual, k, t0, t1, info, entradas, filtros, n_ent, ow, oh, fps
         filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
         filtros.append(f"[edf{k}]{_corte(t0, t1)},format=gbrp[pm{k}]")
         filtros.append(f"[pm{k}][pz{k}]blend=all_mode={mistura}:shortest=1,format=yuv420p,"
-                       f"setpts=PTS+{t0:.4f}/TB[edr{k}]")
+                       f"setpts=PTS-STARTPTS,tpad=start_duration={t0:.4f}:color=black[edr{k}]")     # tpad: ver _ramo
         filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
     else:
         branco = info.get("fundo") == "branco"

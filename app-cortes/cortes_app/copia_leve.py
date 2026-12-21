@@ -25,7 +25,7 @@ from . import config, midia
 
 LADO = 720                 # lado menor da cópia
 MIN_TRECHO = 8.0           # s: trecho curto lê o original direto (fazer a cópia não compensa)
-MARGEM = 2.0               # s antes e depois (a leitura densa das placas sai ±1,5 s do trecho)
+MARGEM = 3.5               # s antes e depois: a busca das placas lê ±3,25 s (placas.ANTES_DEPOIS + 1,5); com 2,0 ela fazia outra cópia do 4K
 MAX_TRECHO = 1800.0        # s: acima disso, cópia por pedaços seria melhor; lê o original
 IDADE_MAX_H = 48.0
 _infos: dict = {}

@@ -1,0 +1,1291 @@
+diff --git a/app-cortes/TERCEIROS.md b/app-cortes/TERCEIROS.md
+index 62b551b..aced2e1 100644
+--- a/app-cortes/TERCEIROS.md
++++ b/app-cortes/TERCEIROS.md
+@@ -71,6 +71,29 @@ OFL 1.1), que saiu na 1.7.1.
+ 
+ Os emojis das legendas (`emojis/`) são do Noto Emoji (Apache 2.0, licença em `emojis/LICENCA-Noto-Emoji.txt`).
+ 
++## Legenda ao vivo no player: libass em WebAssembly (pacote `jassub` 2.5.38)
++
++A prévia do Destaq Cut desenha no navegador o mesmo `.ass` que o FFmpeg queima no vídeo final
++(`web/src/lib/libass.ts`, `web/src/components/AssAoVivo.tsx`), com a libass compilada para WebAssembly pelo
++[JASSUB](https://github.com/ThaUnknown/jassub). Tudo é servido pelo próprio app, sem internet. O que vai para
++`web/dist/assets/`:
++
++| Arquivo | O que tem dentro | Licença |
++|---|---|---|
++| `worker-*.js` | worker do JASSUB e abslink 1.3.1 | MIT (Copyright (c) 2021-2022 JASSUB contributors; (c) 2017-2021 JavascriptSubtitlesOctopus contributors); abslink: Apache-2.0 |
++| `jassub-worker-modern-*.wasm` e a cola `jassub-worker-modern-*.js` | libass 0.17.5, FriBidi, FreeType, HarfBuzz, Brotli, mimalloc e o ambiente do Emscripten | libass: ISC; **FriBidi: LGPL-2.1 ou posterior**; FreeType: FTL; HarfBuzz, Brotli, mimalloc e Emscripten: MIT; trechos menores em NTP, Zlib e BSL-1.0 |
++
++- O arquivo LICENSE do pacote diz MIT, mas isso vale só para o código do JASSUB. O campo `license` do `package.json`
++  dele lista as licenças do que vem compilado no `.wasm`.
++- **LGPL (FriBidi):** o `.wasm` fica num arquivo separado, que qualquer pessoa pode trocar por outro compilado por ela
++  (código-fonte e receita no repositório do JASSUB: `git clone --recursive` e `./run-docker-build.sh`). O texto da
++  licença vai junto do app em `licencas/LGPL-2.1.txt` (`web/public/licencas`). Não juntar o `.wasm` dentro de outro
++  arquivo nem proibir a troca dele.
++- **Nunca importar `jassub` direto:** a entrada principal do pacote traz o `rvfc-polyfill`, que é **GPL-3.0**. O app usa
++  só o worker e o `.wasm`; o `vite.config.ts` troca o `rvfc-polyfill` e o `lfa-ponyfill` (que procura fontes no Google)
++  por um módulo vazio, então nenhum dos dois chega ao `dist`.
++- Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
++
+ ## wordfreq (código Apache 2.0; dados CC BY-SA 4.0)
+ 
+ A legenda esconde a palavra que o Whisper transcreveu sem certeza e que não existe no português ("ruchada")
+diff --git a/app-cortes/web/package.json b/app-cortes/web/package.json
+index 303aa24..216d967 100644
+--- a/app-cortes/web/package.json
++++ b/app-cortes/web/package.json
+@@ -8,11 +8,14 @@
+     "dev:mock": "vite --mode mock",
+     "build": "tsc --noEmit && vite build",
+     "typecheck": "tsc --noEmit",
+-    "preview": "vite preview"
++    "preview": "vite preview",
++    "teste:player": "node testes/player.mjs"
+   },
+   "dependencies": {
+     "@fontsource-variable/inter": "^5.1.0",
+     "@fontsource/sora": "^5.3.1",
++    "abslink": "1.3.1",
++    "jassub": "2.5.38",
+     "lucide-react": "^0.460.0",
+     "react": "^18.3.1",
+     "react-dom": "^18.3.1",
+diff --git a/app-cortes/web/src/components/AssAoVivo.tsx b/app-cortes/web/src/components/AssAoVivo.tsx
+new file mode 100644
+index 0000000..341cfb1
+--- /dev/null
++++ b/app-cortes/web/src/components/AssAoVivo.tsx
+@@ -0,0 +1,206 @@
++import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
++import type React from 'react'
++import { Libass } from '../lib/libass'
++
++// A legenda e os textos do vídeo final, ao vivo por cima do player: desenha o MESMO .ass que o motor queima, com a mesma
++// libass. O tempo é o do vídeo MONTADO (já sem os cortes; antes da velocidade e do replay, que é onde o motor queima),
++// dado por quem usa. Se a libass não abrir neste PC, entra uma legenda simples em HTML (mesmo texto, mesma hora, mesmo
++// lugar, cor e fonte parecidas) e `aoFalhar` avisa.
++
++export interface PropsAssAoVivo {
++  /** conteúdo do .ass */
++  ass: string
++  /** segundo do .ass (= do vídeo montado). Com `aoQuadro`, quem manda é o relógio e este campo só vale no começo */
++  tempo: number
++  /** tamanho na tela (px de CSS), igual ao do vídeo embaixo */
++  largura: number
++  altura: number
++  /** endereços das fontes citadas no .ass, ex.: ['/api/fontes/Montserrat-ExtraBold.ttf'] */
++  fontes: string[]
++  /** relógio quadro a quadro (usePlayerBase().aoQuadro): a legenda anda sem redesenhar o React */
++  aoQuadro?: (f: (tempo: number, montado: number) => void) => () => void
++  /** a libass não abriu e entrou a legenda simples (motivo em português) */
++  aoFalhar?: (motivo: string) => void
++  /** a legenda de verdade está pronta */
++  aoAbrir?: () => void
++  className?: string
++}
++
++export interface ControleAss {
++  /** desenha o instante na hora, sem esperar o React */
++  desenhar: (tempo: number) => void
++  /** quanto o último desenho demorou (ms); 0 com a legenda simples */
++  ultimoMs: () => number
++}
++
++/** Pixels de verdade do desenho: nítido em tela com zoom do Windows, sem passar do tamanho do vídeo final (1080). */
++function pixels(largura: number, altura: number) {
++  const menor = Math.max(1, Math.min(largura, altura))
++  const escala = Math.min(window.devicePixelRatio || 1, Math.max(1, 1080 / menor))
++  return { l: Math.max(2, Math.round(largura * escala)), a: Math.max(2, Math.round(altura * escala)) }
++}
++
++export const AssAoVivo = forwardRef<ControleAss, PropsAssAoVivo>(function AssAoVivo(
++  { ass, tempo, largura, altura, fontes, aoQuadro, aoFalhar, aoAbrir, className }, ref) {
++  const caixa = useRef<HTMLDivElement>(null)
++  const motor = useRef<Libass | null>(null)
++  const [simples, setSimples] = useState(false)
++  const chaveFontes = fontes.join('|')
++  // o que estiver valendo na hora em que a libass terminar de abrir (abrir leva ~0,2 a 0,8 s)
++  const agora = useRef({ ass, fontes, largura, altura, tempo, aoFalhar, aoAbrir })
++  agora.current = { ass, fontes, largura, altura, tempo: aoQuadro ? agora.current.tempo : tempo, aoFalhar, aoAbrir }
++  const feito = useRef({ ass: '', l: 0, a: 0 })
++
++  const cair = useRef((e: unknown) => {
++    motor.current?.fechar()
++    motor.current = null
++    setSimples(true)
++    agora.current.aoFalhar?.(e instanceof Error ? e.message : String(e))
++  }).current
++
++  useImperativeHandle(ref, () => ({
++    desenhar: (t: number) => { agora.current.tempo = t; motor.current?.desenhar(t).catch(cair) },
++    ultimoMs: () => motor.current?.ultimoMs ?? 0,
++  }), [cair])
++
++  // abre uma vez. O canvas nasce aqui (e não no JSX) porque o controle dele vai para o worker e não volta: se o React
++  // montar de novo, precisa ser outro
++  useEffect(() => {
++    if (simples) return
++    let vivo = true
++    const tela = document.createElement('canvas')
++    tela.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none'
++    caixa.current?.append(tela)
++    const { l, a } = pixels(agora.current.largura, agora.current.altura)
++    const primeiro = agora.current.ass
++    Libass.abrir({ canvas: tela, ass: primeiro, fontes: agora.current.fontes, largura: l, altura: a }).then((m) => {
++      if (!vivo) { m.fechar(); return }
++      motor.current = m
++      feito.current = { ass: primeiro, l, a }
++      atualizar()
++      agora.current.aoAbrir?.()
++    }).catch((e) => { if (vivo) cair(e) })
++    return () => {
++      vivo = false
++      motor.current?.fechar()
++      motor.current = null
++      tela.remove()
++    }
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [simples])
++
++  // leva para o worker só o que mudou: tamanho, legenda, tempo
++  const atualizar = () => {
++    const m = motor.current
++    if (!m) return
++    const x = agora.current, f = feito.current
++    const { l, a } = pixels(x.largura, x.altura)
++    const mudouTamanho = l !== f.l || a !== f.a
++    const mudouAss = x.ass !== f.ass
++    feito.current = { ass: x.ass, l, a }
++    const passos = async () => {
++      if (mudouTamanho) await m.tamanho(l, a, x.tempo)
++      if (mudouAss) await m.trocar(x.ass, x.fontes, x.tempo)
++      if (!mudouTamanho && !mudouAss) await m.desenhar(x.tempo)
++    }
++    passos().catch((e) => { if (motor.current === m) cair(e) })
++  }
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  useEffect(atualizar, [ass, chaveFontes, largura, altura, aoQuadro ? 0 : tempo])
++
++  useEffect(() => aoQuadro?.((_tempo, montado) => {
++    agora.current.tempo = montado
++    motor.current?.desenhar(montado).catch(cair)
++  }), [aoQuadro, cair])
++
++  return (
++    <div ref={caixa} aria-hidden className={className}
++      style={{ position: 'absolute', inset: 0, zIndex: 2, overflow: 'hidden', pointerEvents: 'none' }}>
++      {simples && <LegendaSimples ass={ass} tempo={tempo} altura={altura} aoQuadro={aoQuadro} />}
++    </div>
++  )
++})
++
++// ------------------------------------------------------------------ queda: legenda simples em HTML
++interface Pedaco { texto: string; cor: string; some: boolean; tam: number; fonte: string }
++interface Fala { ini: number; fim: number; x: number; y: number; an: number; partes: Pedaco[] }
++
++const segundos = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x), 0)
++const corCss = (c: string) => { const h = c.replace(/[&H]/gi, '').padStart(6, '0').slice(-6); return `#${h.slice(4)}${h.slice(2, 4)}${h.slice(0, 2)}` }
++
++/** "Montserrat ExtraBold" -> família e peso das @font-face do app (index.css). */
++function fonteCss(nome: string): React.CSSProperties {
++  const m = /^(.*?)(?: 36pt)?(?: (Black|ExtraBold|SemiBold))?$/.exec(nome.trim())
++  const peso = { Black: 900, ExtraBold: 800, SemiBold: 600 }[m?.[2] ?? ''] ?? 700
++  const familia = m?.[1] === 'Inter' ? 'Inter Variable' : m?.[1]
++  return { fontFamily: `"${familia}", "Inter Variable", Inter, sans-serif`, fontWeight: peso }
++}
++
++/** Só o necessário do .ass para ler a legenda: hora, lugar, texto, cor, tamanho e palavra ainda escondida. */
++export function lerAss(ass: string): { W: number; H: number; falas: Fala[] } {
++  const num = (r: RegExp, padrao: number) => Number(r.exec(ass)?.[1] ?? padrao)
++  const W = num(/^PlayResX:\s*(\d+)/m, 1080), H = num(/^PlayResY:\s*(\d+)/m, 1920)
++  const estilos = new Map<string, { fonte: string; tam: number; cor: string; an: number; mv: number }>()
++  for (const m of ass.matchAll(/^Style:\s*(.+)$/gm)) {
++    const c = m[1].split(',')
++    estilos.set(c[0].trim(), { fonte: c[1], tam: Number(c[2]), cor: corCss(c[3]), an: Number(c[18]) || 2, mv: Number(c[21]) || 0 })
++  }
++  const falas: Fala[] = []
++  for (const m of ass.matchAll(/^Dialogue:\s*\d+,([^,]+),([^,]+),([^,]*),[^,]*,[^,]*,[^,]*,[^,]*,[^,]*,(.*)$/gm)) {
++    const e = estilos.get(m[3].trim()) ?? { fonte: 'Inter', tam: 88, cor: '#FFFFFF', an: 2, mv: 70 }
++    const texto = m[4].replace(/\\t\((?:[\d.,\s-]*,)?((?:[^()]|\([^()]*\))*)\)/g, '$1')   // animação: vale o estado final
++    if (/\\p[1-9]/.test(texto)) continue                                                 // desenho, não é texto
++    const pos = /\\pos\(([-\d.]+),([-\d.]+)\)/.exec(texto)
++    const an = Number(/\\an(\d)/.exec(texto)?.[1] ?? e.an)
++    let cor = e.cor, some = false, tam = e.tam, fonte = e.fonte
++    const partes: Pedaco[] = []
++    for (const p of texto.split(/(\{[^}]*\})/)) {
++      if (p.startsWith('{')) {
++        for (const t of p.matchAll(/\\(1?c|alpha|1a|fs(?=\d)|fn|r)(&H[0-9A-F]+&?|[^\\}]*)/gi)) {
++          const [, tag, v] = t
++          if (tag === 'c' || tag === '1c') cor = corCss(v)
++          else if (tag === 'alpha' || tag === '1a') some = parseInt(v.replace(/[&H]/gi, ''), 16) > 200
++          else if (tag === 'fs') tam = Number(v) || tam
++          else if (tag === 'fn') fonte = v || fonte
++          else if (tag === 'r') { cor = e.cor; some = false; tam = e.tam; fonte = e.fonte }
++        }
++      } else if (p) {
++        partes.push({ texto: p.replace(/\\N/g, '\n').replace(/\\h/g, '\u00a0'), cor, some, tam, fonte })
++      }
++    }
++    if (!partes.some((p) => !p.some && p.texto.trim())) continue
++    falas.push({
++      ini: segundos(m[1]), fim: segundos(m[2]), an, partes,
++      x: pos ? Number(pos[1]) : W / 2, y: pos ? Number(pos[2]) : an <= 3 ? H - e.mv : an <= 6 ? H / 2 : e.mv,
++    })
++  }
++  return { W, H, falas }
++}
++
++function LegendaSimples({ ass, tempo, altura, aoQuadro }: Pick<PropsAssAoVivo, 'ass' | 'tempo' | 'altura' | 'aoQuadro'>) {
++  const { W, H, falas } = useMemo(() => lerAss(ass), [ass])
++  const naHora = (t: number) => falas.flatMap((f, i) => (t >= f.ini && t < f.fim ? [i] : [])).join(',')
++  const [vivas, setVivas] = useState(() => naHora(tempo))
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  useEffect(() => (aoQuadro ? aoQuadro((_t, montado) => setVivas(naHora(montado))) : setVivas(naHora(tempo))), [falas, aoQuadro, aoQuadro ? 0 : tempo])
++  const k = altura / H
++  return (
++    <>
++      {vivas.split(',').filter(Boolean).map((i) => falas[Number(i)]).filter(Boolean).map((f, i) => {
++        const h = (f.an - 1) % 3, v = Math.floor((f.an - 1) / 3)      // 0 esquerda/baixo, 1 meio, 2 direita/topo
++        return (
++          <div key={i} data-legenda-simples style={{
++            position: 'absolute', left: `${(f.x / W) * 100}%`, top: `${(f.y / H) * 100}%`, whiteSpace: 'pre', lineHeight: 1.2,
++            textAlign: h === 0 ? 'left' : h === 1 ? 'center' : 'right', transform: `translate(${-50 * h}%, ${v === 0 ? -100 : v === 1 ? -50 : 0}%)`,
++            fontFeatureSettings: 'normal', textShadow: `0 ${2 * k}px ${8 * k}px rgba(0,0,0,.8)`, paintOrder: 'stroke fill', WebkitTextStroke: `${Math.max(1, 6 * k)}px rgba(0,0,0,.85)`,
++          }}>
++            {f.partes.map((p, j) => (
++              // a libass mede a fonte pela altura total da letra (ascendente + descendente): ~0,72 do que o CSS chama de tamanho
++              <span key={j} style={{ color: p.cor, opacity: p.some ? 0 : 1, fontSize: p.tam * 0.72 * k, ...fonteCss(p.fonte) }}>{p.texto}</span>
++            ))}
++          </div>
++        )
++      })}
++    </>
++  )
++}
+diff --git a/app-cortes/web/src/lib/libass.ts b/app-cortes/web/src/lib/libass.ts
+new file mode 100644
+index 0000000..090961f
+--- /dev/null
++++ b/app-cortes/web/src/lib/libass.ts
+@@ -0,0 +1,173 @@
++// A libass (a mesma biblioteca que o FFmpeg do motor usa para queimar a legenda) compilada para WebAssembly, rodando
++// num worker: a prévia ao vivo desenha o MESMO .ass do vídeo final, sem gerar nada.
++//
++// Licença: NUNCA importar 'jassub' direto. A entrada principal do pacote traz o rvfc-polyfill, que é GPL-3.0. Aqui
++// entram só o worker (MIT) e o .wasm com a cola em JS (libass ISC, FriBidi LGPL-2.1+, FreeType FTL, HarfBuzz MIT),
++// que ficam em arquivos separados no dist e podem ser trocados (o que a LGPL pede). Ver TERCEIROS.md.
++//
++// Quem manda no tempo é quem chama: desenhar(t) recebe o segundo do .ass (= do vídeo montado: sem os cortes, antes da
++// velocidade e do replay). Não há ligação com nenhum <video>.
++import { proxy, releaseProxy, transfer } from 'abslink'
++import { wrap } from 'abslink/w3c'
++import WorkerLibass from 'jassub/dist/worker/worker.js?worker'
++import urlWasm from 'jassub/dist/wasm/jassub-worker-modern.wasm?url'
++import urlCola from 'jassub/dist/wasm/jassub-worker-modern.js?url'
++
++export interface OpcoesLibass {
++  /** canvas novo, nunca usado (o controle dele passa para o worker e não volta) */
++  canvas: HTMLCanvasElement
++  /** conteúdo do .ass */
++  ass: string
++  /** endereços das fontes citadas no .ass, ex.: /api/fontes/Montserrat-ExtraBold.ttf */
++  fontes: string[]
++  /** tamanho do desenho em pixels de verdade (já multiplicado pelo devicePixelRatio) */
++  largura: number
++  altura: number
++  /** desiste depois disso (padrão 15 s) */
++  limiteMs?: number
++}
++
++/** O pedaço do worker do jassub que a gente usa. */
++interface Remoto {
++  _draw: (tempo: number, forcar?: boolean) => Promise<void>
++  _drawCapture: (tempo: number) => Promise<{ data: Uint8ClampedArray; width: number; height: number } | undefined>
++  _resizeCanvas: (l: number, a: number, videoL: number, videoA: number) => Promise<void>
++  _setColorSpace: (matriz: string, faixaCheia: boolean) => Promise<void>
++  setTrack: (ass: string) => Promise<void>
++  addFonts: (fontes: string[]) => Promise<boolean>
++  [releaseProxy]: () => void
++}
++
++/** A build "modern" usa SIMD relaxado (Chrome/Edge 114 ou mais novo). Sem ele, a prévia cai para a legenda simples. */
++export function libassFunciona(): boolean {
++  try {
++    if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return false
++    if (!('transferControlToOffscreen' in HTMLCanvasElement.prototype)) return false
++    // módulo mínimo com uma instrução i8x16.relaxed_swizzle
++    return WebAssembly.validate(Uint8Array.of(
++      0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7b, 0x03, 0x02, 0x01, 0x00,
++      0x0a, 0x2b, 0x01, 0x29, 0x00, 0xfd, 0x0c, ...new Array<number>(16).fill(0), 0xfd, 0x0c, ...new Array<number>(16).fill(0),
++      0xfd, 0x80, 0x02, 0x0b))
++  } catch {
++    return false
++  }
++}
++
++const absoluto = (u: string) => new URL(u, location.href).href
++
++/** Sem a fonte a libass abre do mesmo jeito e não desenha NADA, calada. Melhor falhar aqui e mostrar a legenda simples.
++ *  (O worker baixa de novo, mas do cache: o motor manda guardar as fontes por 7 dias.) */
++async function conferirFontes(fontes: string[]): Promise<void> {
++  await Promise.all(fontes.map(async (f) => {
++    const r = await fetch(f)
++    if (!r.ok) throw new Error(`não achei a fonte da legenda: ${f.split('/').pop()}`)
++    await r.arrayBuffer()
++  }))
++}
++
++/** O FFmpeg corta o tempo do quadro no milissegundo; a libass do navegador arredonda. Sem isto, 1 quadro em cada 3 de
++ *  uma animação (\t, \fad) sai 1 ms adiante do vídeo final. */
++const noMilissegundo = (t: number) => Math.floor(Math.max(0, t) * 1000 + 1e-3) / 1000
++
++export class Libass {
++  private remoto!: Remoto
++  private readonly worker: Worker
++  private readonly fontes: Set<string>
++  private ocupado = false
++  private pendente: { t: number; forcar: boolean } | null = null
++  private morto = false
++  /** ms do último desenho, da ordem até o quadro pronto (para medir) */
++  ultimoMs = 0
++
++  private constructor(worker: Worker, fontes: string[]) {
++    this.worker = worker
++    this.fontes = new Set(fontes)
++  }
++
++  static async abrir(o: OpcoesLibass): Promise<Libass> {
++    if (!libassFunciona()) throw new Error('este navegador não abre a legenda ao vivo')
++    const fontes = [...new Set(o.fontes.map(absoluto))]
++    await conferirFontes(fontes)
++    const worker = new WorkerLibass({ name: 'jassub-worker' })
++    const eu = new Libass(worker, fontes)
++    let relogio: ReturnType<typeof setTimeout> | undefined
++    try {
++      const falhou = new Promise<never>((_, recusa) => {
++        worker.addEventListener('error', (e) => recusa(new Error(e.message || 'o worker da legenda não abriu')))
++        relogio = setTimeout(() => recusa(new Error('a legenda ao vivo demorou demais para abrir')), o.limiteMs ?? 15000)
++      })
++      const desenho = o.canvas.transferControlToOffscreen()
++      desenho.width = o.largura
++      desenho.height = o.altura
++      const Desenhista = wrap(worker) as unknown as new (...a: unknown[]) => Promise<Remoto>
++      eu.remoto = await Promise.race([new Desenhista({
++        wasmUrl: absoluto(urlWasm), wasmWorkerUrl: absoluto(urlCola),
++        width: o.largura, height: o.altura, subUrl: undefined, subContent: o.ass,
++        fonts: fontes, availableFonts: {}, defaultFont: 'inter', debug: false,
++        libassMemoryLimit: 128, libassGlyphLimit: 3000, queryFonts: false,
++      }, proxy(async () => undefined), transfer(desenho, [desenho])), falhou])
++      // 0,0 = "sem tamanho de vídeo": sombra e desfoque na escala do roteiro (PlayRes), como no vídeo final em 1080p
++      await Promise.race([eu.remoto._resizeCanvas(o.largura, o.altura, 0, 0), falhou])
++      // o vídeo final é sempre BT.709: sem "YCbCr Matrix" no .ass o FFmpeg pinta as cores em BT.601 (o verde #3EE58A sai
++      // #2FCE88); com isto a prévia mostra a cor que sai de verdade, com ou sem esse cabeçalho
++      await eu.remoto._setColorSpace('bt709', false)
++      return eu
++    } catch (e) {
++      eu.fechar()
++      throw e instanceof Error ? e : new Error(String(e))
++    } finally {
++      clearTimeout(relogio)
++    }
++  }
++
++  /** Desenha o instante `tempo` (segundos do .ass). Pedidos que chegam durante um desenho viram um só: o último. */
++  async desenhar(tempo: number, forcar = false): Promise<void> {
++    if (this.morto) return
++    if (this.ocupado) {
++      this.pendente = { t: tempo, forcar: forcar || !!this.pendente?.forcar }
++      return
++    }
++    this.ocupado = true
++    const t0 = performance.now()
++    try {
++      await this.remoto._draw(noMilissegundo(tempo), forcar)
++    } finally {
++      this.ultimoMs = performance.now() - t0
++      this.ocupado = false
++    }
++    const p = this.pendente
++    this.pendente = null
++    if (p) await this.desenhar(p.t, p.forcar)
++  }
++
++  /** Troca o .ass inteiro (editou um texto, mudou o estilo) e redesenha o instante. */
++  async trocar(ass: string, fontes: string[], tempo: number): Promise<void> {
++    if (this.morto) return
++    const novas = fontes.map(absoluto).filter((f) => !this.fontes.has(f))
++    if (novas.length) {
++      await conferirFontes(novas)
++      novas.forEach((f) => this.fontes.add(f))
++      await this.remoto.addFonts(novas)
++    }
++    await this.remoto.setTrack(ass)
++    await this.desenhar(tempo, true)
++  }
++
++  async tamanho(largura: number, altura: number, tempo: number): Promise<void> {
++    if (this.morto) return
++    await this.remoto._resizeCanvas(largura, altura, 0, 0)
++    await this.desenhar(tempo, true)
++  }
++
++  /** O quadro em pixels (só para teste e comparação). */
++  capturar(tempo: number) {
++    return this.remoto._drawCapture(noMilissegundo(tempo))
++  }
++
++  fechar(): void {
++    if (this.morto) return
++    this.morto = true
++    try { this.remoto?.[releaseProxy]() } catch { /* o worker já foi */ }
++    this.worker.terminate()
++  }
++}
+diff --git a/app-cortes/web/src/lib/moduloVazio.ts b/app-cortes/web/src/lib/moduloVazio.ts
+new file mode 100644
+index 0000000..e3fbfe6
+--- /dev/null
++++ b/app-cortes/web/src/lib/moduloVazio.ts
+@@ -0,0 +1,4 @@
++// Módulo vazio no lugar de dois pacotes que o jassub traz e o app não pode ou não precisa levar (ver resolve.alias no
++// vite.config.ts): rvfc-polyfill (licença GPL-3.0) e lfa-ponyfill (procura fontes no Google; aqui tudo é local).
++export const queryRemoteFonts = async (): Promise<never[]> => []
++export default undefined
+diff --git a/app-cortes/web/src/lib/playerBase.ts b/app-cortes/web/src/lib/playerBase.ts
+new file mode 100644
+index 0000000..f6a3661
+--- /dev/null
++++ b/app-cortes/web/src/lib/playerBase.ts
+@@ -0,0 +1,399 @@
++// Player da base leve do Destaq Cut: toca os pedaços que ficaram, em sequência, e dá os relógios de quem desenha por cima.
++//
++// A base é um vídeo leve por arquivo de origem (540p, já no formato do projeto, placa borrada e bipe aplicados), SEM
++// cortes. O vídeo final é uma lista de pedaços dela. São três relógios, os mesmos do motor:
++//   base     o do <video>, igual ao do vídeo de origem;
++//   montado  os pedaços emendados, sem contar velocidade nem replay. É o do .ass: o motor queima a legenda ANTES de
++//            acelerar e repetir (renderizar.py, filtro ass; editor_render.pos_processar vem depois);
++//   final    o do vídeo pronto: agulha, régua, música.
++//     montado = começo do pedaço no montado + (base - início do pedaço)
++//     final   = começo do pedaço no final   + (base - início do pedaço) / velocidade
++//
++// Emenda sem engasgo: dois <video> se revezam. Enquanto um toca, o outro já espera parado no primeiro quadro do próximo
++// pedaço, atrás dele. Na emenda, um passa para trás e o outro sai andando. Os dois tocam pelo mesmo AudioContext, então a
++// saída de som nunca para e a troca tem uma rampa de 8 ms (sem estalo). Com um <video> só e um salto (currentTime = x) a
++// imagem para e o som some por ~0,1 s a cada corte.
++import { useCallback, useEffect, useRef, useState } from 'react'
++
++export interface PedacoBase {
++  /** endereço da base leve */
++  url: string
++  /** começo e fim na base, em segundos (o mesmo tempo do vídeo de origem) */
++  inicio: number
++  fim: number
++  /** 1 = normal; 2 = pausa acelerada; 0.5 = câmera lenta (padrão 1) */
++  velocidade?: number
++  /** sem som neste pedaço */
++  mudo?: boolean
++  /** segundo do vídeo montado (o do .ass) no começo do pedaço. Só o replay informa, porque ele volta; os outros
++   *  continuam de onde o anterior parou */
++  montado?: number
++}
++
++export interface PedacoNoFinal extends Required<PedacoBase> {
++  /** começo e duração no vídeo final */
++  t0: number
++  dur: number
++}
++
++/** Coloca os pedaços no tempo do vídeo final. Vizinhos que continuam um no outro viram um só (não há o que pular). */
++export function montarPedacos(lista: PedacoBase[]): PedacoNoFinal[] {
++  const saida: PedacoNoFinal[] = []
++  let t0 = 0, m0 = 0
++  for (const x of lista) {
++    const velocidade = x.velocidade && x.velocidade > 0 ? x.velocidade : 1
++    const mudo = !!x.mudo
++    if (!(x.fim - x.inicio > 0.01)) continue
++    const montado = x.montado ?? m0
++    const ant = saida[saida.length - 1]
++    if (ant && ant.url === x.url && ant.velocidade === velocidade && ant.mudo === mudo && Math.abs(ant.fim - x.inicio) < 0.002
++      && Math.abs(montado - m0) < 0.002) {
++      ant.fim = x.fim
++      ant.dur = (ant.fim - ant.inicio) / velocidade
++    } else {
++      saida.push({ url: x.url, inicio: x.inicio, fim: x.fim, velocidade, mudo, montado, t0, dur: (x.fim - x.inicio) / velocidade })
++    }
++    const u = saida[saida.length - 1]
++    t0 = u.t0 + u.dur
++    m0 = u.montado + u.fim - u.inicio
++  }
++  return saida
++}
++
++export const duracaoFinal = (ps: PedacoNoFinal[]) => (ps.length ? ps[ps.length - 1].t0 + ps[ps.length - 1].dur : 0)
++
++/** Segundo do vídeo final -> pedaço e segundo na base. */
++export function naBase(ps: PedacoNoFinal[], t: number): { k: number; s: number } | null {
++  if (!ps.length) return null
++  let k = ps.findIndex((p) => t < p.t0 + p.dur)
++  if (k < 0) k = ps.length - 1
++  const p = ps[k]
++  return { k, s: p.inicio + Math.min(Math.max(t - p.t0, 0), p.dur) * p.velocidade }
++}
++
++const dentro = (p: PedacoNoFinal, s: number) => Math.min(Math.max(s - p.inicio, 0), p.fim - p.inicio)
++/** Segundo na base, dentro do pedaço -> segundo do vídeo final. */
++export const noFinal = (p: PedacoNoFinal, s: number) => p.t0 + dentro(p, s) / p.velocidade
++/** Segundo na base, dentro do pedaço -> segundo do vídeo montado (o do .ass). */
++export const noMontado = (p: PedacoNoFinal, s: number) => p.montado + dentro(p, s)
++
++export interface EstadoPlayer {
++  tocando: boolean
++  /** esperando o arquivo (disco lento, base ainda abrindo) */
++  esperando: boolean
++  duracao: number
++  /** qual dos dois <video> aparece */
++  ativo: 0 | 1
++  erro: string | null
++}
++
++/** `tempo` = segundo do vídeo final (agulha); `montado` = segundo do .ass (legenda e textos) */
++export type Ouvinte = (tempo: number, montado: number) => void
++
++/** Rampa do som na emenda (s), igual à do motor. */
++const RAMPA = 0.008
++
++/** Um <video> só pode ser ligado a um AudioContext uma vez na vida: guarda para quando a tela montar de novo. */
++const ligados = new WeakMap<HTMLVideoElement, { ctx: AudioContext; ganho: GainNode }>()
++
++export class PlayerBase {
++  private ps: PedacoNoFinal[] = []
++  private a: 0 | 1 = 0
++  private k = 0
++  private t = 0
++  private quer = false
++  /** pedaço em que o <video> de trás já está parado no começo, com a imagem pronta (-1 = ainda não) */
++  private pronto = -1
++  /** hora em que a imagem ficou segura esperando o próximo pedaço (0 = não está) */
++  private segurando = 0
++  private raf = 0
++  /** hora do último passo e de quanto em quanto tempo eles vêm (s): 60 Hz, 144 Hz ou PC engasgando */
++  private antes = 0
++  private ritmo = 1 / 60
++  private vivo = true
++  private ctx: AudioContext | null = null
++  private ouvintes = new Set<Ouvinte>()
++  private desligar: (() => void)[] = []
++  private estado: EstadoPlayer = { tocando: false, esperando: false, duracao: 0, ativo: 0, erro: null }
++  /** para medir: quantos ms cada emenda esperou o próximo pedaço (0 = ele já estava pronto) */
++  readonly emendas: number[] = []
++
++  constructor(private readonly videos: [HTMLVideoElement, HTMLVideoElement], private readonly aoMudar: (e: EstadoPlayer) => void) {
++    videos.forEach((v, i) => {
++      v.preload = 'auto'
++      v.playsInline = true
++      const ouvir = (nome: string, f: () => void) => {
++        v.addEventListener(nome, f)
++        this.desligar.push(() => v.removeEventListener(nome, f))
++      }
++      ouvir('seeked', () => this.chegou(i as 0 | 1))
++      ouvir('loadeddata', () => this.chegou(i as 0 | 1))
++      ouvir('waiting', () => { if (i === this.a && this.quer) this.mudar({ esperando: true }) })
++      ouvir('playing', () => { if (i === this.a) this.mudar({ esperando: false }) })
++      ouvir('error', () => {
++        if (!v.getAttribute('src')) return
++        this.pausar()
++        this.mudar({ erro: 'Não consegui abrir a prévia deste vídeo.' })
++      })
++      this.vigiarQuadros(v, i as 0 | 1)
++    })
++    // janela minimizada ou coberta: o navegador para de chamar o `passo`, e o som seguiria por dentro do que foi cortado
++    const sumiu = () => { if (document.hidden) this.pausar() }
++    document.addEventListener('visibilitychange', sumiu)
++    this.desligar.push(() => document.removeEventListener('visibilitychange', sumiu))
++    this.mostrar()
++  }
++
++  // ---------------------------------------------------------------- o que a tela usa
++  get tempo() { return this.t }
++  get montado() {
++    const p = this.ps[this.k]
++    return p ? p.montado + Math.min(Math.max(this.t - p.t0, 0), p.dur) * p.velocidade : 0
++  }
++  get duracao() { return duracaoFinal(this.ps) }
++  get pedacos(): readonly PedacoNoFinal[] { return this.ps }
++
++  /** Recebe os relógios a cada quadro que aparece (e a cada salto com o player parado). */
++  aoQuadro(f: Ouvinte): () => void {
++    this.ouvintes.add(f)
++    f(this.t, this.montado)
++    return () => { this.ouvintes.delete(f) }
++  }
++
++  /** Troca a lista de pedaços (cortou, voltou, acelerou). Fica no mesmo ponto da ORIGEM se ele ainda existe. */
++  definir(lista: PedacoBase[]) {
++    const p = this.ps[this.k]
++    const s = p ? p.inicio + (this.t - p.t0) * p.velocidade : 0
++    this.ps = montarPedacos(lista)
++    const j = p ? this.ps.findIndex((x) => x.url === p.url && s >= x.inicio - 1e-3 && s < x.fim) : -1
++    this.mudar({ duracao: this.duracao, erro: null })
++    if (p && j >= 0 && this.ps[j].velocidade === p.velocidade && !this.videos[this.a].seeking && !this.segurando) {
++      // o ponto continua valendo: não mexe em quem está tocando (um salto daria um engasgo), só no que vem depois
++      this.k = j
++      this.t = noFinal(this.ps[j], s)
++      this.som(this.a, this.ps[j].mudo ? 0 : 1)
++      this.preparar()
++      this.avisar()
++    } else {
++      this.ir(j >= 0 ? noFinal(this.ps[j], s) : this.t)
++    }
++  }
++
++  ir(tempo: number) {
++    const t = Math.min(Math.max(tempo, 0), Math.max(this.duracao - 0.001, 0))
++    const alvo = naBase(this.ps, t)
++    this.t = t
++    if (!alvo) { this.avisar(); return }
++    this.k = alvo.k
++    this.segurando = 0
++    const v = this.videos[this.a], p = this.ps[alvo.k]
++    this.levar(v, p, alvo.s)
++    this.som(this.a, p.mudo ? 0 : 1)
++    this.preparar()
++    this.avisar()
++    if (this.quer) this.andar(v)
++  }
++
++  /** Chamar a partir de um clique ou tecla: é o gesto que libera o som no navegador. */
++  tocar() {
++    if (!this.ps.length || this.quer) return
++    this.quer = true
++    this.ligarSom()
++    if (this.t >= this.duracao - 0.05) this.ir(0)
++    else this.som(this.a, this.ps[this.k].mudo ? 0 : 1)
++    this.andar(this.videos[this.a])
++    this.mudar({ tocando: true })
++    cancelAnimationFrame(this.raf)
++    this.antes = 0
++    this.raf = requestAnimationFrame(this.passo)
++  }
++
++  pausar() {
++    this.quer = false
++    this.segurando = 0
++    cancelAnimationFrame(this.raf)
++    this.videos.forEach((v) => v.pause())
++    this.mudar({ tocando: false, esperando: false })
++  }
++
++  volume(v: number) { this.videos.forEach((x) => { x.volume = Math.min(Math.max(v, 0), 1) }) }
++
++  destruir() {
++    this.pausar()
++    this.vivo = false
++    this.desligar.forEach((f) => f())
++    this.ouvintes.clear()
++    this.videos.forEach((v) => { v.removeAttribute('src'); v.load() })
++    this.ctx?.suspend().catch(() => undefined)
++  }
++
++  // ---------------------------------------------------------------- por dentro
++  private get outro() { return (1 - this.a) as 0 | 1 }
++
++  private mudar(e: Partial<EstadoPlayer>) {
++    const novo = { ...this.estado, ...e }
++    if ((Object.keys(novo) as (keyof EstadoPlayer)[]).every((c) => novo[c] === this.estado[c])) return
++    this.estado = novo
++    this.aoMudar(novo)
++  }
++
++  private avisar() { const m = this.montado; this.ouvintes.forEach((f) => f(this.t, m)) }
++
++  private mostrar() {
++    // os dois ficam desenhados (um atrás do outro): escondido com display/visibility, o navegador não prepara a imagem
++    this.videos.forEach((v, i) => { v.style.zIndex = i === this.a ? '1' : '0' })
++    this.mudar({ ativo: this.a })
++  }
++
++  private ligarSom() {
++    try {
++      const ctx = ligados.get(this.videos[0])?.ctx ?? new AudioContext({ latencyHint: 'interactive' })
++      for (const v of this.videos) {
++        if (ligados.has(v)) continue
++        const ganho = ctx.createGain()
++        ctx.createMediaElementSource(v).connect(ganho).connect(ctx.destination)
++        ligados.set(v, { ctx, ganho })
++        v.muted = false      // daqui em diante quem cala é o ganho
++      }
++      this.ctx = ctx
++      this.som(this.outro, 0)
++      ctx.resume().catch(() => undefined)
++    } catch { /* sem AudioContext o som sai direto dos <video> (ver `som`) */ }
++  }
++
++  private som(i: 0 | 1, nivel: 0 | 1) {
++    const x = ligados.get(this.videos[i])
++    if (!x) { this.videos[i].muted = !nivel; return }
++    const g = x.ganho.gain, t = x.ctx.currentTime
++    g.cancelScheduledValues(t)
++    g.setValueAtTime(g.value, t)
++    g.linearRampToValueAtTime(nivel, t + RAMPA)
++  }
++
++  /** Leva um <video> parado ao segundo `s` do pedaço (abre o arquivo se for outro). */
++  private levar(v: HTMLVideoElement, p: PedacoNoFinal, s: number) {
++    if (v.getAttribute('src') !== p.url) { v.src = p.url; v.load() }
++    v.defaultPlaybackRate = p.velocidade
++    v.playbackRate = p.velocidade
++    // 1 ms para dentro do quadro: no limite exato, alguns arquivos mostram o quadro de antes
++    const alvo = Math.max(0, s) + 0.001
++    if (Math.abs(v.currentTime - alvo) > 0.004 || v.seeking) v.currentTime = alvo
++    else this.chegou(v === this.videos[0] ? 0 : 1)
++  }
++
++  /** Deixa o <video> de trás parado no primeiro quadro do próximo pedaço. */
++  private preparar() {
++    this.pronto = -1
++    const prox = this.ps[this.k + 1], v = this.videos[this.outro]
++    v.pause()
++    this.som(this.outro, 0)
++    if (prox) this.levar(v, prox, prox.inicio)
++  }
++
++  /** O <video> está no ponto pedido e já tem a imagem (o aviso de um salto antigo cai fora em `seeking`). */
++  private chegou(i: 0 | 1) {
++    const v = this.videos[i]
++    if (v.seeking || v.readyState < 2) return
++    if (i !== this.a) { this.pronto = this.k + 1 } else if (!this.quer) this.avisar()
++  }
++
++  private andar(v: HTMLVideoElement) {
++    v.play().catch((e: unknown) => {
++      if (this.vivo && this.quer && !(e instanceof DOMException && e.name === 'AbortError')) this.pausar()
++    })
++  }
++
++  /** Relógio fino: o tempo do quadro que acabou de aparecer (e não o do áudio, que pode estar uns ms à frente). */
++  private vigiarQuadros(v: HTMLVideoElement, i: 0 | 1) {
++    const quadro = (_agora: number, m: VideoFrameCallbackMetadata) => {
++      if (!this.vivo) return
++      const p = this.ps[this.k]
++      if (this.quer && i === this.a && p && !v.seeking) {
++        this.t = noFinal(p, m.mediaTime)
++        this.avisar()
++      }
++      v.requestVideoFrameCallback(quadro)
++    }
++    v.requestVideoFrameCallback(quadro)
++  }
++
++  private passo = (agora: number) => {
++    if (!this.quer) return
++    this.raf = requestAnimationFrame(this.passo)
++    if (this.antes) this.ritmo += 0.2 * (Math.min(Math.max((agora - this.antes) / 1000, 0.004), 0.06) - this.ritmo)
++    this.antes = agora
++    const v = this.videos[this.a], p = this.ps[this.k]
++    if (!p || v.seeking) return
++    // a troca só aparece na tela uma a duas atualizações depois: pede um pouco antes, para não mostrar o que foi cortado
++    if ((p.fim - v.currentTime) / p.velocidade > this.ritmo * 1.5 && !v.ended) return
++    if (this.k + 1 >= this.ps.length) {
++      this.pausar()
++      this.t = this.duracao
++      this.avisar()
++    } else if (this.pronto === this.k + 1) {
++      this.trocar()
++    } else if (!this.segurando) {      // o próximo ainda não abriu: segura a última imagem do pedaço
++      this.segurando = agora
++      this.som(this.a, 0)
++      v.pause()
++    }
++  }
++
++  private trocar() {
++    const velho = this.videos[this.a]
++    this.emendas.push(this.segurando ? Math.round(performance.now() - this.segurando) : 0)
++    if (this.emendas.length > 500) this.emendas.shift()
++    this.segurando = 0
++    this.a = this.outro
++    this.k += 1
++    const p = this.ps[this.k]
++    this.andar(this.videos[this.a])
++    this.mostrar()
++    this.som(this.outro, 0)
++    this.som(this.a, p.mudo ? 0 : 1)
++    this.t = p.t0
++    this.avisar()
++    // o de trás só salta para o pedaço seguinte depois da rampa do som
++    setTimeout(() => { if (this.vivo && this.videos[this.outro] === velho && this.pronto !== this.k + 1) this.preparar() }, RAMPA * 1000 + 4)
++  }
++}
++
++/** Gancho: ligue `refA` e `refB` em dois <video> empilhados do mesmo tamanho. `aoQuadro` dá os relógios a cada quadro
++ *  para a legenda e a agulha, sem passar pelo React; `tempo` e `montado` são os mesmos, 10 vezes por segundo. */
++export function usePlayerBase(pedacos: PedacoBase[]) {
++  const refA = useRef<HTMLVideoElement>(null)
++  const refB = useRef<HTMLVideoElement>(null)
++  const player = useRef<PlayerBase | null>(null)
++  const espera = useRef(new Set<Ouvinte>())
++  const [estado, setEstado] = useState<EstadoPlayer>({ tocando: false, esperando: false, duracao: 0, ativo: 0, erro: null })
++  const [relogios, setRelogios] = useState({ tempo: 0, montado: 0 })
++  const chave = JSON.stringify(pedacos)
++
++  useEffect(() => {
++    if (!refA.current || !refB.current) return
++    const p = new PlayerBase([refA.current, refB.current], setEstado)
++    player.current = p
++    let ultimo = 0
++    const soltar = [p.aoQuadro((tempo, montado) => {
++      const agora = performance.now()
++      if (agora - ultimo > 95 || tempo === 0) { ultimo = agora; setRelogios({ tempo, montado }) }
++    }), ...[...espera.current].map((f) => p.aoQuadro(f))]
++    return () => { soltar.forEach((f) => f()); p.destruir(); player.current = null }
++  }, [])
++
++  useEffect(() => { player.current?.definir(JSON.parse(chave) as PedacoBase[]) }, [chave])
++  const acertar = useCallback(() => {
++    if (player.current) setRelogios({ tempo: player.current.tempo, montado: player.current.montado })
++  }, [])
++  useEffect(() => { if (!estado.tocando) acertar() }, [estado.tocando, acertar])
++
++  const aoQuadro = useCallback((f: Ouvinte) => {
++    espera.current.add(f)
++    const soltar = player.current?.aoQuadro(f)
++    return () => { espera.current.delete(f); soltar?.() }
++  }, [])
++  const ir = useCallback((t: number) => { player.current?.ir(t); acertar() }, [acertar])
++  const tocar = useCallback(() => player.current?.tocar(), [])
++  const pausar = useCallback(() => player.current?.pausar(), [])
++  return { refA, refB, player, ...estado, ...relogios, aoQuadro, ir, tocar, pausar }
++}
+diff --git a/app-cortes/web/testes/bancada.html b/app-cortes/web/testes/bancada.html
+new file mode 100644
+index 0000000..f29defe
+--- /dev/null
++++ b/app-cortes/web/testes/bancada.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="pt-BR"><head><meta charset="UTF-8"><title>bancada</title>
++<style>html,body{margin:0;background:#000}#palco{position:relative;overflow:hidden}#palco>*{position:absolute;left:0;top:0;width:100%;height:100%;display:block}</style></head>
++<body><div id="palco"></div><script type="module" src="./bancada.ts"></script></body></html>
+diff --git a/app-cortes/web/testes/bancada.ts b/app-cortes/web/testes/bancada.ts
+new file mode 100644
+index 0000000..7fd4540
+--- /dev/null
++++ b/app-cortes/web/testes/bancada.ts
+@@ -0,0 +1,42 @@
++import { Libass, libassFunciona } from '../src/lib/libass'
++
++let motor: Libass | null = null
++const palco = document.getElementById('palco')!
++const prova = {
++  funciona: libassFunciona,
++  isolado: () => ({ isolado: globalThis.crossOriginIsolated, sab: typeof SharedArrayBuffer }),
++  async abrir(o: { ass: string; fontes: string[]; W: number; H: number; fundo?: string }) {
++    motor?.fechar()
++    palco.innerHTML = ''
++    palco.style.width = o.W + 'px'; palco.style.height = o.H + 'px'
++    if (o.fundo) {
++      const im = new Image(); im.src = o.fundo; await im.decode(); palco.append(im)
++    }
++    const c = document.createElement('canvas'); palco.append(c)
++    const t0 = performance.now()
++    motor = await Libass.abrir({ canvas: c, ass: o.ass, fontes: o.fontes, largura: o.W, altura: o.H })
++    return performance.now() - t0
++  },
++  async desenhar(t: number, forcar = true) {
++    await motor!.desenhar(t, forcar)
++    const ms = motor!.ultimoMs
++    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
++    return ms
++  },
++  async trocar(ass: string, fontes: string[], t: number) {
++    const t0 = performance.now(); await motor!.trocar(ass, fontes, t); return performance.now() - t0
++  },
++  async tamanho(W: number, H: number, t: number) {
++    palco.style.width = W + 'px'; palco.style.height = H + 'px'
++    await motor!.tamanho(W, H, t)
++  },
++  /** desenha a sequência inteira a `fps` o mais rápido que der e devolve os ms de cada quadro */
++  async corrida(de: number, ate: number, fps: number) {
++    const ms: number[] = []
++    for (let t = de; t < ate; t += 1 / fps) { await motor!.desenhar(t, false); ms.push(motor!.ultimoMs) }
++    return ms
++  },
++}
++declare global { interface Window { prova: typeof prova } }
++window.prova = prova
++document.title = 'pronta'
+diff --git a/app-cortes/web/testes/emendas.html b/app-cortes/web/testes/emendas.html
+new file mode 100644
+index 0000000..f65a703
+--- /dev/null
++++ b/app-cortes/web/testes/emendas.html
+@@ -0,0 +1,4 @@
++<!doctype html>
++<html lang="pt-BR"><head><meta charset="UTF-8"><title>emendas</title>
++<style>html,body{margin:0;background:#000}#palco{position:relative;width:540px;height:960px;overflow:hidden}video{position:absolute;inset:0;width:100%;height:100%}</style></head>
++<body><div id="palco"><video id="a"></video><video id="b"></video></div><script type="module" src="./emendas.ts"></script></body></html>
+diff --git a/app-cortes/web/testes/emendas.ts b/app-cortes/web/testes/emendas.ts
+new file mode 100644
+index 0000000..9500256
+--- /dev/null
++++ b/app-cortes/web/testes/emendas.ts
+@@ -0,0 +1,113 @@
++import { PlayerBase, montarPedacos, type PedacoBase } from '../src/lib/playerBase'
++
++type Reg = { v: number; agora: number; exp: number; mt: number }
++const vs = [document.getElementById('a') as HTMLVideoElement, document.getElementById('b') as HTMLVideoElement]
++const quadros: Reg[] = []
++const trocas: { agora: number; v: number }[] = []
++let visivel = 0
++vs.forEach((v, i) => { const f = (_n: number, m: VideoFrameCallbackMetadata) => { quadros.push({ v: i, agora: performance.now(), exp: m.expectedDisplayTime, mt: m.mediaTime }); v.requestVideoFrameCallback(f) }; v.requestVideoFrameCallback(f) })
++const marcar = (i: number) => { if (visivel !== i || !trocas.length) { visivel = i; trocas.push({ agora: performance.now(), v: i }) } }
++const quando = (v: HTMLVideoElement, e: string) => new Promise((r) => v.addEventListener(e, r, { once: true }))
++const abre = async (v: HTMLVideoElement, url: string, s: number) => { v.muted = false; v.preload = 'auto'; v.src = url; await quando(v, 'loadeddata'); const p = quando(v, 'seeked'); v.currentTime = s; await p }
++
++// medidor de som: tudo o que alguém ligar na saída passa por uma soma, e um worklet anota o nível a cada 128 amostras
++let som: { t: number; r: number }[] = []
++const somas = new Map<BaseAudioContext, GainNode>()
++const ligar = AudioNode.prototype.connect as (this: AudioNode, d: AudioNode, ...r: number[]) => AudioNode
++AudioNode.prototype.connect = function (this: AudioNode, d: AudioNode, ...r: number[]) {
++  if (!(d instanceof AudioDestinationNode) || [...somas.values()].includes(this as GainNode)) return ligar.call(this, d, ...r)
++  let s = somas.get(d.context)
++  if (!s) { s = d.context.createGain(); somas.set(d.context, s); ligar.call(s, d); void medidor(d.context as AudioContext, s) }
++  return ligar.call(this, s)
++} as typeof AudioNode.prototype.connect
++async function medidor(ac: AudioContext, s: GainNode) {
++  const cod = `registerProcessor('medidor', class extends AudioWorkletProcessor { process(e){ const x=e[0][0]; let s=0; if(x) for(const a of x) s+=a*a; this.port.postMessage([currentTime, x?Math.sqrt(s/x.length):0]); return true } })`
++  await ac.audioWorklet.addModule(URL.createObjectURL(new Blob([cod], { type: 'text/javascript' })))
++  const med = new AudioWorkletNode(ac, 'medidor')
++  med.port.onmessage = (e) => som.push({ t: e.data[0], r: e.data[1] })
++  ligar.call(s, med)
++}
++async function ligarSom() {
++  const ac = new AudioContext({ latencyHint: 'interactive' })
++  vs.forEach((v) => ac.createMediaElementSource(v).connect(ac.destination))
++  await ac.resume()
++}
++
++const metodos = {
++  /** um <video> só: chegou no fim do pedaço, salta (é o que o PlayerCorte de hoje faz) */
++  async um(ps: PedacoBase[]) {
++    const v = vs[0]; await abre(v, ps[0].url, ps[0].inicio); marcar(0); await v.play()
++    for (let k = 0; k < ps.length; k++) {
++      await new Promise<void>((r) => { const f = () => (!v.seeking && v.currentTime >= ps[k].fim - 0.008 && v.currentTime < ps[k].fim + 3 ? r() : requestAnimationFrame(f)); f() })
++      if (k + 1 < ps.length) v.currentTime = ps[k + 1].inicio
++    }
++    v.pause()
++  },
++  /** dois <video>: o próximo espera parado no 1º quadro e só recebe o play() na emenda */
++  async dois(ps: PedacoBase[]) {
++    await Promise.all([abre(vs[0], ps[0].url, ps[0].inicio), abre(vs[1], ps[1].url, ps[1].inicio)])
++    vs[1].style.zIndex = '0'; vs[0].style.zIndex = '1'; marcar(0); await vs[0].play()
++    for (let k = 0; k < ps.length; k++) {
++      const v = vs[k % 2], o = vs[1 - (k % 2)]
++      await new Promise<void>((r) => { const f = () => (v.currentTime >= ps[k].fim - 0.008 ? r() : requestAnimationFrame(f)); f() })
++      if (k + 1 < ps.length) {
++        void o.play(); o.style.zIndex = '1'; v.style.zIndex = '0'; marcar(1 - (k % 2)); v.pause()
++        if (k + 2 < ps.length) v.currentTime = ps[k + 2].inicio
++      } else v.pause()
++    }
++  },
++  /** PlayerBase: o próximo entra andando ("embalo") e a emenda só troca quem aparece */
++  async player(ps: PedacoBase[]) {
++    const fim = new Promise<void>((r) => {
++      let tocou = false
++      const p = new PlayerBase([vs[0], vs[1]], (e) => { marcar(e.ativo); if (e.tocando) tocou = true; else if (tocou) r() })
++      ;(window as unknown as { p: PlayerBase }).p = p
++      p.definir(ps)
++      setTimeout(() => p.tocar(), 1500)
++    })
++    await fim
++  },
++}
++
++async function medir(metodo: keyof typeof metodos, ps: PedacoBase[], comSom: boolean) {
++  if (comSom && metodo !== 'player') await ligarSom()      // o PlayerBase liga o dele
++  await metodos[metodo](ps)
++  const pecas = montarPedacos(ps)
++  // linha do que aparece na tela: quadro do elemento visível em cada momento
++  const vistos: { t: number; mt: number }[] = []
++  const quem = (t: number) => { let v = trocas[0]?.v ?? 0; for (const x of trocas) if (x.agora <= t) v = x.v; return v }
++  for (const q of quadros) if (quem(q.agora) === q.v) vistos.push({ t: q.agora, mt: q.mt })
++  for (const x of trocas.slice(1)) {       // na troca, aparece o último quadro que o outro já tinha
++    const ult = [...quadros].reverse().find((q) => q.v === x.v && q.agora <= x.agora)
++    if (ult) vistos.push({ t: x.agora, mt: ult.mt })
++  }
++  vistos.sort((a, b) => a.t - b.t)
++  const Q = 1 / 30, res: { buraco: number; fora: number; comeu: number }[] = []
++  let i0 = 0
++  for (let k = 0; k + 1 < pecas.length; k++) {
++    const p = pecas[k], n = pecas[k + 1]
++    // último quadro do pedaço k
++    let ult = -1
++    for (let i = i0; i < vistos.length; i++) { const m = vistos[i].mt; if (m >= p.inicio - Q && m < p.fim - 0.001) ult = i; else if (ult >= 0 && m >= n.inicio - Q / 2 && m < n.fim) break }
++    let pri = -1
++    for (let i = ult + 1; i < vistos.length; i++) if (vistos[i].mt >= n.inicio - Q / 2 && vistos[i].mt < n.fim) { pri = i; break }
++    if (ult < 0 || pri < 0) { res.push({ buraco: NaN, fora: -1, comeu: NaN }); continue }
++    res.push({ buraco: vistos[pri].t - vistos[ult].t - Q * 1000, fora: pri - ult - 1, comeu: (vistos[pri].mt - n.inicio) * 1000 })
++    i0 = pri
++  }
++  let silencio: number[] | null = null
++  if (som.length) {
++    const nivel = som.map((x) => x.r).sort((a, b) => a - b)[Math.floor(som.length * 0.8)] || 0
++    silencio = []; let ini = -1
++    for (let i = 0; i < som.length; i++) {
++      const mudo = som[i].r < nivel * 0.2
++      if (mudo && ini < 0) ini = i
++      if (!mudo && ini >= 0) { if (ini > 0) silencio.push((som[i].t - som[ini].t) * 1000); ini = -1 }
++    }
++  }
++  const p = (window as unknown as { p?: PlayerBase }).p
++  return { res, silencio, emendas: p?.emendas ?? null, quadros: quadros.length, amostrasSom: som.length }
++}
++declare global { interface Window { medir: typeof medir } }
++window.medir = medir
++document.title = 'pronta'
+diff --git a/app-cortes/web/testes/player.html b/app-cortes/web/testes/player.html
+new file mode 100644
+index 0000000..b5da0ee
+--- /dev/null
++++ b/app-cortes/web/testes/player.html
+@@ -0,0 +1,5 @@
++<!doctype html>
++<html lang="pt-BR">
++  <head><meta charset="UTF-8" /><title>Prova do player ao vivo</title></head>
++  <body style="margin: 0; background: #111"><div id="raiz"></div><script type="module" src="./player.tsx"></script></body>
++</html>
+diff --git a/app-cortes/web/testes/player.mjs b/app-cortes/web/testes/player.mjs
+new file mode 100644
+index 0000000..122465b
+--- /dev/null
++++ b/app-cortes/web/testes/player.mjs
+@@ -0,0 +1,123 @@
++// Teste do player ao vivo no navegador, com vídeo e legenda inventados. Uso: npm run teste:player
++// Precisa do FFmpeg no PATH e do Playwright (global, ou o caminho em PLAYWRIGHT). Não usa o motor nem a internet.
++//
++// Cada quadro da base traz o próprio número em blocos (tempo da ORIGEM) e cada evento do .ass desenha o número do quadro
++// do vídeo MONTADO. Um print pega os dois juntos: dá para saber se a legenda está no tempo certo e se apareceu algum
++// pedaço cortado.
++import { execFileSync, execSync } from 'node:child_process'
++import fs from 'node:fs'
++import { createRequire } from 'node:module'
++import os from 'node:os'
++import path from 'node:path'
++import { fileURLToPath } from 'node:url'
++import { createServer } from 'vite'
++
++const raiz = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
++const FPS = 30, L = 270, A = 480, BITS = 9
++const CORTES = [[0.5, 2.0], [3.0, 4.2], [4.9, 6.4], [2.2, 3.1], [9.0, 10.5]]      // o quarto volta no tempo
++let falhas = 0
++const conferir = (nome, certo, detalhe = '') => { if (!certo) falhas++; console.log(`${certo ? 'ok   ' : 'FALHA'} ${nome}${detalhe ? ' | ' + detalhe : ''}`) }
++
++function playwright() {
++  const lugares = [process.env.PLAYWRIGHT, raiz + '/', execSync('npm root -g').toString().trim() + '/'].filter(Boolean)
++  for (const x of lugares) { try { return createRequire(x)('playwright') } catch { /* tenta o próximo */ } }
++  console.error('Playwright não encontrado. Instale com: npm i -g playwright'); process.exit(2)
++}
++
++// ------------------------------------------------------------------ mídia e legenda inventadas
++const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'player-'))
++const base = path.join(pasta, 'base.mp4')
++const bloco = (b) => 9 + b * 28
++const caixas = Array.from({ length: BITS }, (_, b) => `drawbox=x=${bloco(b)}:y=8:w=22:h=24:color=white:t=fill:enable='gt(bitand(n,${1 << b}),0)'`)
++execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=${L}x${A}:r=${FPS}:d=12`, '-f', 'lavfi', '-i', 'sine=frequency=440:duration=12',
++  '-vf', [`drawbox=x=0:y=0:w=${L}:h=40:color=black:t=fill`, ...caixas].join(','), '-c:v', 'libx264', '-preset', 'veryfast', '-g', '15',
++  '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', base])
++const hora = (n) => { const c = Math.floor((n * 100) / FPS); return `0:${String(Math.floor(c / 6000)).padStart(2, '0')}:${String(Math.floor(c / 100) % 60).padStart(2, '0')}.${String(c % 100).padStart(2, '0')}` }
++const total = CORTES.reduce((s, [i, f]) => s + f - i, 0)
++const quadros = Array.from({ length: Math.ceil(total * FPS) + 1 }, (_, n) => n)
++const cabeca = `[Script Info]\nScriptType: v4.00+\nPlayResX: ${L}\nPlayResY: ${A}\n\n[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\nStyle: D,Inter Black,30,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n`
++const ass = cabeca + [`Dialogue: 0,0:00:00.00,0:01:00.00,D,,0,0,0,,{\\pos(0,0)\\p1\\1c&H000000&}m 0 60 l ${L} 60 ${L} 100 0 100`,
++  ...quadros.map((n) => [n, Array.from({ length: BITS }, (_, b) => ((n >> b) & 1 ? `m ${bloco(b)} 68 l ${bloco(b) + 22} 68 ${bloco(b) + 22} 92 ${bloco(b)} 92` : '')).filter(Boolean).join(' ')])
++    .filter(([, d]) => d).map(([n, d]) => `Dialogue: 1,${hora(n)},${hora(n + 1)},D,,0,0,0,,{\\pos(0,0)\\p1}${d}`),
++  'Dialogue: 2,0:00:01.00,0:00:02.00,D,,0,0,0,,{\\an5\\pos(135,300)\\c&H8AE53E&}R$ 300 {\\alpha&HFF&}escondida'].join('\n') + '\n'
++
++// ------------------------------------------------------------------ servidor (o vite de desenvolvimento) e navegador
++const servidor = await createServer({
++  root: raiz, configFile: path.join(raiz, 'vite.config.ts'), logLevel: 'error', server: { port: 5199 },
++  plugins: [{
++    name: 'base-do-teste',
++    configureServer: (s) => { s.middlewares.use('/teste-base.mp4', (req, res) => {
++      const tam = fs.statSync(base).size, m = /bytes=(\d+)-(\d*)/.exec(req.headers.range ?? '')
++      const de = m ? Number(m[1]) : 0, ate = m && m[2] ? Number(m[2]) : tam - 1
++      res.writeHead(m ? 206 : 200, { 'content-type': 'video/mp4', 'accept-ranges': 'bytes', 'content-length': ate - de + 1, ...(m ? { 'content-range': `bytes ${de}-${ate}/${tam}` } : {}) })
++      fs.createReadStream(base, { start: de, end: ate }).pipe(res)
++    }) },
++  }],
++})
++await servidor.listen()
++const URL_PAGINA = servidor.resolvedUrls.local[0] + 'testes/player.html'
++const navegador = await playwright().chromium.launch({ channel: process.env.CANAL || 'chromium', args: ['--autoplay-policy=no-user-gesture-required'] })
++
++async function abrir(antes) {
++  const p = await navegador.newPage({ viewport: { width: L, height: A } })
++  await antes?.(p)
++  await p.goto(URL_PAGINA)
++  await p.waitForFunction(() => document.title === 'pronta', null, { timeout: 60000 })
++  await p.evaluate((x) => window.prova.montar(x), { ass, fontes: ['/api/fontes/Inter-Black.otf'], largura: L, altura: A, pedacos: CORTES.map(([inicio, fim]) => ({ url: '/teste-base.mp4', inicio, fim })) })
++  await p.waitForFunction(() => window.prova.avisos.length > 0, null, { timeout: 60000 })
++  return p
++}
++/** lê os dois números de um print: { origem, montado } em quadros */
++async function numeros(p) {
++  const png = (await p.screenshot({ clip: { x: 0, y: 0, width: L, height: 100 } })).toString('base64')
++  return p.evaluate(async ([png, BITS]) => {
++    const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob())
++    const c = new OffscreenCanvas(im.width, im.height).getContext('2d'); c.drawImage(im, 0, 0)
++    const ler = (y) => { let n = 0; for (let b = 0; b < BITS; b++) if (c.getImageData(9 + b * 28 + 11, y, 1, 1).data[1] > 125) n |= 1 << b; return n }
++    return { origem: ler(20), montado: ler(80) }
++  }, [png, BITS])
++}
++const pedacos = CORTES.reduce((l, [i, f]) => [...l, { i, f, m: l.length ? l[l.length - 1].m + l[l.length - 1].f - l[l.length - 1].i : 0 }], [])
++
++try {
++  let p = await abrir()
++  conferir('a libass abriu', (await p.evaluate(() => window.prova.avisos))[0] === 'abriu')
++
++  for (const t of [0, 1.2, 1.55, 3.0, 4.5, 5.5]) {
++    await p.evaluate((x) => window.prova.ir(x), t)
++    await p.waitForTimeout(700)
++    const n = await numeros(p), k = pedacos.findIndex((x) => t < x.m + x.f - x.i), esperado = (pedacos[k].i + t - pedacos[k].m) * FPS
++    conferir(`parado em ${t} s`, Math.abs(n.origem - esperado) <= 1.01 && Math.abs(n.montado - t * FPS) <= 1.01, `imagem ${n.origem} (${esperado.toFixed(1)}), legenda ${n.montado} (${(t * FPS).toFixed(1)})`)
++  }
++
++  await p.evaluate(() => window.prova.ir(0)); await p.waitForTimeout(700)
++  await p.evaluate(() => window.prova.tocar())
++  const atrasos = []; let passou = 0      // passou: quantos quadros além de um corte algum print mostrou
++  for (;;) {
++    const n = await numeros(p), s = n.origem / FPS
++    if (!(await p.evaluate(() => window.prova.estado().tocando))) break
++    const k = pedacos.map((x, j) => (s >= x.i - 1 / FPS - 0.001 && s < x.f ? j : -1)).filter((j) => j >= 0)
++    if (!k.length) { passou = Math.max(passou, Math.min(...pedacos.map((x) => (s < x.i ? x.i - s : s - x.f) * FPS + 1))); continue }
++    atrasos.push(Math.min(...k.map((j) => Math.abs(n.montado - (pedacos[j].m + s - pedacos[j].i) * FPS))))
++  }
++  const e = await p.evaluate(() => window.prova.estado())
++  atrasos.sort((a, b) => a - b)
++  conferir('tocou até o fim', !e.erro && Math.abs(e.tempo - total) < 0.05, `${e.tempo.toFixed(2)} de ${total.toFixed(2)} s`)
++  conferir('passou por todas as emendas', e.emendas.length === CORTES.length - 1, JSON.stringify(e.emendas))
++  // com o PC livre dá 0; com o processador cheio o navegador atrasa a troca em 1 ou 2 quadros
++  conferir('nada do que foi cortado aparece', passou <= 2.01, `até ${passou.toFixed(1)} quadro(s) além do corte em ${atrasos.length} prints`)
++  conferir('legenda junto da imagem', atrasos[atrasos.length >> 1] <= 2, `diferença mediana ${atrasos[atrasos.length >> 1]?.toFixed(1)} quadro(s), pior ${atrasos[atrasos.length - 1]?.toFixed(1)}`)
++  await p.close()
++
++  // (com ?url é só o módulo do vite que diz o endereço; o arquivo mesmo é pedido sem nada depois do nome)
++  p = await abrir((x) => x.route((u) => u.pathname.endsWith('.wasm') && !u.search, (r) => r.fulfill({ status: 404, body: '' })))
++  await p.evaluate(() => window.prova.ir(1.5)); await p.waitForTimeout(500)
++  const queda = await p.evaluate(() => ({ aviso: window.prova.avisos[0], textos: [...document.querySelectorAll('[data-legenda-simples]')].map((x) => x.textContent) }))
++  conferir('sem o wasm entra a legenda simples', queda.aviso.startsWith('falhou') && queda.textos.some((x) => x.includes('R$ 300')), JSON.stringify(queda))
++} finally {
++  await navegador.close()
++  await servidor.close()
++  fs.rmSync(pasta, { recursive: true, force: true })
++}
++console.log(falhas ? `${falhas} falha(s)` : 'tudo certo')
++process.exit(falhas ? 1 : 0)
+diff --git a/app-cortes/web/testes/player.tsx b/app-cortes/web/testes/player.tsx
+new file mode 100644
+index 0000000..80a1599
+--- /dev/null
++++ b/app-cortes/web/testes/player.tsx
+@@ -0,0 +1,60 @@
++// Página de teste do player ao vivo (não entra no app): dois <video> da base, a legenda por cima e os controles expostos
++// em window.prova para o Playwright. Quem roda: testes/player.mjs.
++import { StrictMode, useEffect, useRef, useState } from 'react'
++import { createRoot } from 'react-dom/client'
++import '../src/index.css'
++import { AssAoVivo, type ControleAss } from '../src/components/AssAoVivo'
++import { usePlayerBase, type PedacoBase } from '../src/lib/playerBase'
++
++interface Montagem { pedacos: PedacoBase[]; ass: string; fontes: string[]; largura: number; altura: number }
++
++const VAZIO: Montagem = { pedacos: [], ass: '', fontes: [], largura: 270, altura: 480 }
++const avisos: string[] = []
++
++function Palco() {
++  const [m, setM] = useState<Montagem>(VAZIO)
++  const legenda = useRef<ControleAss>(null)
++  const p = usePlayerBase(m.pedacos)
++  const estado = useRef(p)
++  estado.current = p
++  useEffect(() => {
++    window.prova = {
++      montar: (x) => setM((antes) => ({ ...antes, ...x })),
++      ir: p.ir, tocar: p.tocar, pausar: p.pausar,
++      estado: () => {
++        const e = estado.current
++        return {
++          tempo: e.player.current?.tempo ?? -1, montado: e.player.current?.montado ?? -1, tempoTela: e.tempo, duracao: e.duracao, tocando: e.tocando, esperando: e.esperando,
++          ativo: e.ativo, erro: e.erro, emendas: [...(e.player.current?.emendas ?? [])], desenhoMs: legenda.current?.ultimoMs() ?? 0,
++          videos: [...document.querySelectorAll('video')].map((v) => ({ t: v.currentTime, parado: v.paused, mudo: v.muted, taxa: v.playbackRate, z: v.style.zIndex })),
++        }
++      },
++      avisos,
++    }
++    document.title = 'pronta'
++  }, [p.ir, p.tocar, p.pausar])
++  const video = { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill' } as const
++  return (
++    <div id="palco" style={{ position: 'relative', width: m.largura, height: m.altura, overflow: 'hidden', background: '#000' }}>
++      <video ref={p.refA} style={video} />
++      <video ref={p.refB} style={video} />
++      {m.ass && (
++        <AssAoVivo ref={legenda} ass={m.ass} tempo={p.montado} largura={m.largura} altura={m.altura} fontes={m.fontes} aoQuadro={p.aoQuadro}
++          aoAbrir={() => avisos.push('abriu')} aoFalhar={(motivo) => avisos.push('falhou: ' + motivo)} />
++      )}
++    </div>
++  )
++}
++
++export interface Prova {
++  montar: (x: Partial<Montagem>) => void
++  ir: (t: number) => void
++  tocar: () => void
++  pausar: () => void
++  estado: () => { tempo: number; montado: number; tempoTela: number; duracao: number; tocando: boolean; esperando: boolean; ativo: number; erro: string | null
++    emendas: number[]; desenhoMs: number; videos: { t: number; parado: boolean; mudo: boolean; taxa: number; z: string }[] }
++  avisos: string[]
++}
++declare global { interface Window { prova: Prova } }
++
++createRoot(document.getElementById('raiz')!).render(<StrictMode><Palco /></StrictMode>)
+diff --git a/app-cortes/web/testes/vite.bancada.config.ts b/app-cortes/web/testes/vite.bancada.config.ts
+new file mode 100644
+index 0000000..b6e4a75
+--- /dev/null
++++ b/app-cortes/web/testes/vite.bancada.config.ts
+@@ -0,0 +1,3 @@
++import { mergeConfig } from 'vite'
++import base from '../vite.config'
++export default mergeConfig(base, { build: { outDir: '/home/user/wt/rascunho/prova-player/dist', emptyOutDir: false, rollupOptions: { input: { bancada: 'testes/bancada.html', emendas: 'testes/emendas.html', player: 'testes/player.html' } } } })
+diff --git a/app-cortes/web/tsconfig.json b/app-cortes/web/tsconfig.json
+index 1f6da20..83c8af1 100644
+--- a/app-cortes/web/tsconfig.json
++++ b/app-cortes/web/tsconfig.json
+@@ -2,7 +2,7 @@
+   "compilerOptions": {
+     "target": "ES2020",
+     "useDefineForClassFields": true,
+-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
++    "lib": ["ES2020", "ES2021.WeakRef", "DOM", "DOM.Iterable"],
+     "module": "ESNext",
+     "skipLibCheck": true,
+     "moduleResolution": "bundler",
+diff --git a/app-cortes/web/vite.config.ts b/app-cortes/web/vite.config.ts
+index efabb19..49d4bc9 100644
+--- a/app-cortes/web/vite.config.ts
++++ b/app-cortes/web/vite.config.ts
+@@ -8,6 +8,11 @@ import { fontesNoDev } from './vite.fontes.js'
+ export default defineConfig({
+   base: '/',
+   plugins: [react(), fontesNoDev()],
++  // Legenda ao vivo (src/lib/libass.ts): do pacote jassub só entram o worker e o .wasm. O rvfc-polyfill é GPL-3.0 e o
++  // lfa-ponyfill procura fontes no Google; os dois viram um módulo vazio e nunca chegam ao dist.
++  resolve: { alias: { 'rvfc-polyfill': '/src/lib/moduloVazio.ts', 'lfa-ponyfill': '/src/lib/moduloVazio.ts' } },
++  worker: { format: 'es' },
++  optimizeDeps: { exclude: ['jassub'] },
+   server: {
+     port: 5173,
+     proxy: {
