@@ -392,3 +392,10 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - Dona: o desafio do Danilo CONTINUA CONTANDO na virada do ano (sem prazo, sem novo ciclo automático).
 - Dona: há interessados em games E em receitas/fitness. 1.7.4: Fitness, Receitas, crédito da fonte, teste sem IA nos
   4 tipos; Games com o layout câmera + jogo LOGO DEPOIS do Destaq Cut (decisão da dona 21/12).
+
+## 1.7.3 publicada e assinada (21/12) — funções 92, visual 92, interface 92
+- Para a 1.7.4 (além de Fitness, Receitas, crédito da fonte e teste sem IA nos 4 tipos): rostos de terceiros com
+  redução própria (~10–12 px, hoje usam a de placa e rosto grande vira bloco chapado); máscara calculando a faixa com a
+  altura já crescida (fica ~25% mais fraca que a fila); comentário de memória dos quadros guardados (150–330 MB);
+  caches v8 órfãos; _varrer descarta lados pendentes quando a leitura volta vazia; selo longo pode estourar a largura
+  do vídeo no motor (encolher como a prévia); classe num na prévia do selo; prazo herdado no novo ciclo.
