@@ -413,7 +413,7 @@ function SeletorCanal({ valor, mudar, pendente }: { valor: string; mudar: (v: st
   return (
     <Selecao value={valor} className="w-[240px]" aria-label="Canal" onChange={async (e) => {
       const v = e.target.value
-      if (pendente && !(await confirmar({ titulo: 'Trocar de canal sem salvar?', texto: 'A série ou as hashtags deste canal têm mudanças não salvas. Elas se perdem se você trocar agora.', confirmar: 'Trocar sem salvar', perigo: true }))) return
+      if (pendente && !(await confirmar({ titulo: 'Trocar de canal sem salvar?', texto: 'O desafio ou as hashtags deste canal têm mudanças não salvas. Elas se perdem se você trocar agora.', confirmar: 'Trocar sem salvar', perigo: true }))) return
       mudar(v)
     }}>
       {canais.dados!.canais.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
@@ -425,7 +425,7 @@ export default function Configuracoes() {
   const nav = useNavigate()
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const canaisLista = useCanais()
-  const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null)
+  const [canalEscolhido, setCanalEscolhido] = useState<string | null>(() => { try { return new URLSearchParams(window.location.search).get('canal') } catch { return null } })
   // canal escolhido que foi apagado: volta para o padrão
   const existeEscolhido = !canalEscolhido || !canaisLista.dados || canaisLista.dados.canais.some((c) => c.id === canalEscolhido)
   const canalConteudo = (existeEscolhido ? canalEscolhido : null) ?? canaisLista.dados?.padrao ?? ''

@@ -620,14 +620,14 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
           )}
           {seloLote?.terminou && !lote.selo_serie?.texto && (
             <Aviso tipo="alerta" className="mb-3" titulo={`${seloLote.terminou.nome} terminou em ${dataCurta(seloLote.terminou.fim)}`}
-              acao={<Link to="/configuracoes?aba=canal#serie" className="text-[13px] font-semibold text-primario-claro hover:underline">Começar novo ciclo</Link>}>
+              acao={<Link to={`/configuracoes?aba=canal${lote.canal ? `&canal=${encodeURIComponent(lote.canal)}` : ''}&novo_ciclo=1#serie`} className="text-[13px] font-semibold text-primario-claro hover:underline">Começar novo ciclo</Link>}>
               Este lote foi gravado depois do fim: o selo mostra o último dia{seloLote.texto ? ` (“${seloLote.texto}”)` : ''}. Comece um novo ciclo ou deixe o selo como está.
             </Aviso>
           )}
           {(lote.selo_serie?.texto || (seloLote?.mostrar && seloLote.tipo === 'episodio')) && (
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
               <span>{lote.selo_serie?.texto ? 'Selo do desafio neste lote:' : 'Selo deste lote (fica fixo ao gerar):'}</span>
-              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-titulo text-[13px] font-bold tracking-[0.01em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie?.texto || seloLote?.texto}</span>
+              <span className="num rounded-full bg-black/60 px-2.5 py-0.5 font-sans text-[13px] font-bold text-white ring-1 ring-inset ring-white/10">{lote.selo_serie?.texto || seloLote?.texto}</span>
               {seloLote?.tipo === 'episodio' && !editandoEp && <Botao tam="sm" variante="fantasma" onClick={() => { setEpNovo(seloLote.ep ?? lote.selo_serie?.ep ?? 1); setEditandoEp(true) }}>Trocar número</Botao>}
               {editandoEp && (
                 <span className="flex items-center gap-1.5">

@@ -37,6 +37,7 @@ export function CartaoMeta({ desafio: d, aoMudar, varios = false }: { desafio: D
   const igual = jaSalvo != null && valor === jaSalvo
   const fmt = (v: number) => comUnidade(d, v)
   const titulo = d.nome || (d.tipo === 'meta' ? 'Meta' : 'Desafio')
+  const config = `/configuracoes?aba=canal&canal=${encodeURIComponent(canal)}`
 
   async function salvar(v: number | null = valor) {
     if (v == null) return
@@ -63,7 +64,10 @@ export function CartaoMeta({ desafio: d, aoMudar, varios = false }: { desafio: D
           <span className="truncate">{titulo}</span>
           {varios && d.nome_canal && <span className="truncate text-[12px] font-normal text-texto3">· {d.nome_canal}</span>}
         </h2>
-        <span className="num shrink-0 rounded-md bg-painel3 px-1.5 text-[12px] font-semibold leading-[22px] text-texto2">Dia {e.n}{d.tipo === 'dias' && d.total_dias ? `/${d.total_dias}` : ''}</span>
+        <span className="flex shrink-0 items-center gap-2">
+          <span className="num rounded-md bg-painel3 px-1.5 text-[12px] font-semibold leading-[22px] text-texto2">Dia {e.n}{d.tipo === 'dias' && d.total_dias ? `/${d.total_dias}` : ''}</span>
+          <Link to={`${config}#serie`} className="rounded px-1 text-[12px] font-medium text-texto3 hover:text-texto" aria-label={`Editar ${titulo}`}>Editar</Link>
+        </span>
       </div>
 
       {e.terminou ? (
@@ -72,7 +76,7 @@ export function CartaoMeta({ desafio: d, aoMudar, varios = false }: { desafio: D
           <p className="num mt-1 text-[13px] leading-5 text-texto2">
             {d.tipo === 'meta' ? <>Resultado: <span className="font-semibold text-texto">{fmt(e.atual)}</span>{d.alvo ? ` de ${fmt(d.alvo)}` : ''}{e.batida ? ' · meta batida!' : ''}.</> : <>Foram {e.n} dias.</>} O selo parou de contar.
           </p>
-          <Link to="/configuracoes?aba=canal#serie" className="mt-2 inline-flex h-8 items-center rounded-lg bg-primario px-3 text-[13px] font-semibold text-primario-texto hover:bg-primario-hover">Começar novo ciclo</Link>
+          <Link to={`${config}&novo_ciclo=1#serie`} className="mt-2 inline-flex h-8 items-center rounded-lg bg-primario px-3 text-[13px] font-semibold text-primario-texto hover:bg-primario-hover">Começar novo ciclo</Link>
         </div>
       ) : d.tipo === 'dias' ? (
         <>
@@ -92,7 +96,7 @@ export function CartaoMeta({ desafio: d, aoMudar, varios = false }: { desafio: D
               <p className="num mt-1.5 text-[12px] text-texto2">{Math.round(e.pct ?? 0)}% · {e.batida ? 'meta batida!' : falta}{e.dias_restantes != null ? ` · até ${dataCurta(e.fim).slice(0, 5)}` : ''}</p>
             </>
           ) : (
-            <p className="mt-2 text-[12px] text-texto3">Sem valor da meta. <Link to="/configuracoes?aba=canal#serie" className="text-primario-claro hover:underline">Definir</Link></p>
+            <p className="mt-2 text-[12px] text-texto3">Sem valor da meta. <Link to={`${config}#serie`} className="text-primario-claro hover:underline">Definir</Link></p>
           )}
         </>
       )}

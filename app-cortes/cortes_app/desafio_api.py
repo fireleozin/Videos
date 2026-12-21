@@ -59,15 +59,22 @@ def salvar(cid: str, d: dict = Body(...)):
         if novo.get("registro") == "valor_atual" and atual["registro"] != "valor_atual" and "feito" not in d:
             novo["feito"] = novo.get("inicial") or 0
         # meta trocou de unidade ou de jeito de anotar (R$ somado -> seguidores atuais): os valores anotados não valem
-        # para a meta nova. Ficam guardados em "Ciclos anteriores" e a meta nova começa do zero (a tela avisa antes)
-        if (atual["tipo"] == "meta" and atual["dias"] and desafio.normalizar(novo)["tipo"] == "meta"
-                and (desafio.normalizar(novo)["unidade"] != atual["unidade"]
-                     or desafio.normalizar(novo)["registro"] != atual["registro"])):
-            fechado = desafio.novo_ciclo(atual, {"comeco": desafio.hoje().isoformat()})
-            novo["ciclos_anteriores"] = fechado["ciclos_anteriores"]
-            novo["dias"], novo["dias_em"] = {}, {}
-            if "feito" not in d:
-                novo["feito"] = (novo.get("inicial") or 0) if desafio.normalizar(novo)["registro"] == "valor_atual" else 0
+        # para a meta nova (8.400 R$ não vira 8.400 seguidores). Com dias anotados, ficam guardados em "Ciclos
+        # anteriores"; o feito volta para o valor no começo (valor atual) ou 0 (soma). A tela manda o objeto inteiro,
+        # então um "feito" igual ao de antes é o valor velho que veio junto, não um número digitado para a meta nova
+        n = desafio.normalizar(novo)
+        if (atual["tipo"] == "meta" and n["tipo"] == "meta"
+                and (n["unidade"] != atual["unidade"] or n["registro"] != atual["registro"])):
+            if atual["dias"]:
+                fechado = desafio.novo_ciclo(atual, {"comeco": desafio.hoje().isoformat()})
+                novo["ciclos_anteriores"] = fechado["ciclos_anteriores"]
+                novo["dias"], novo["dias_em"] = {}, {}
+            try:
+                veio_velho = "feito" not in d or float(d["feito"] or 0) == float(atual.get("feito") or 0)
+            except (TypeError, ValueError):
+                veio_velho = True
+            if veio_velho:
+                novo["feito"] = (n.get("inicial") or 0) if n["registro"] == "valor_atual" else 0
         desafio.gravar(c, novo)
         config.salvar(cfg)
     return _ui(config.carregar(), cid)

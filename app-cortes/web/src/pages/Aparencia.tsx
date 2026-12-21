@@ -194,28 +194,33 @@ export default function AparenciaPagina() {
           <Cartao className="p-5">
             <h3 className="mb-3 text-[14px] font-semibold">Estilos prontos</h3>
             <div className="grid grid-cols-[repeat(auto-fill,minmax(88px,1fr))] gap-3">
-              {(estilos ?? []).map((e) => {
+              {(estilos ?? []).filter((e) => e.id !== 'podcast_roxo' || a.estilo === 'podcast_roxo' || salva?.estilo === 'podcast_roxo').map((e) => {
                 const ativo = a.estilo === e.id
+                const sugerido = e.id === 'podcast' && canalObj?.tipo === 'podcast'
                 return (
                   <button key={e.id} type="button" aria-pressed={ativo}
                     onClick={() => setA(structuredClone({ ...e.aparencia, identidade: a.identidade, marca_dagua: a.marca_dagua, logo: a.logo }))}
-                    className={cx('rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
+                    aria-description={sugerido ? 'sugerido para podcast' : undefined}
+                    className={cx('relative rounded-xl border p-2.5 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
                     {/* amostra: nunca quebra linha; o ✓ fica fora dela, ao lado do nome */}
+                    {sugerido && <span className="absolute -top-2 left-1/2 z-[1] -translate-x-1/2 whitespace-nowrap rounded-full bg-primario px-1.5 text-[10px] font-semibold uppercase leading-4 tracking-wide text-primario-texto" title="Sugerido para podcast">sugerido</span>}
                     <div aria-hidden className="flex h-14 flex-col items-center justify-center gap-1.5 overflow-hidden whitespace-nowrap rounded-lg bg-[#0b0c12] px-1">
                       <span className="rounded px-1.5 text-[12px] font-black leading-4" style={{ background: e.aparencia.titulo.fundo.mostrar ? e.aparencia.titulo.fundo.cor : 'transparent', color: e.aparencia.titulo.cor }}>GANCHO</span>
                       <span className="text-[12px] font-black leading-none text-white" style={{ WebkitTextStroke: '0.5px #000' }}>
                         É <span style={{ color: e.aparencia.legenda.cor_destaque }}>ISSO</span>
                       </span>
                     </div>
-                    <div className="mt-2 flex items-center justify-between gap-1.5">
-                      <span className="truncate text-[13px] font-medium">{e.nome}</span>
+                    <div className="mt-2 flex items-start justify-between gap-1.5">
+                      <span className="line-clamp-2 text-[13px] font-medium leading-4">{e.nome}</span>
                       {ativo && <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
                     </div>
+
                   </button>
                 )
               })}
               {!estilos && [0, 1, 2, 3, 4].map((i) => <Esqueleto key={i} className="h-[104px]" />)}
             </div>
+            {canalObj?.tipo === 'podcast' && <p className="mt-3 text-[12px] leading-[18px] text-texto3">O “Podcast” é o sugerido para canal de podcast: coral, com a prévia de duas pessoas.</p>}
           </Cartao>
 
           {/* controles */}

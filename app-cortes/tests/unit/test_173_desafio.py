@@ -305,6 +305,34 @@ def test_api_desafio_salvar_ciclo_e_lista(cliente, monkeypatch):
     assert cliente.get("/api/desafios").json()["desafios"] == []
 
 
+def test_api_desafio_trocar_unidade_zera_feito(cliente, monkeypatch):
+    """Modelo "Meta de seguidores" em cima da meta de R$: a tela manda o objeto inteiro, com o feito velho (8.400).
+    8.400 R$ não pode virar 8.400 seguidores: o feito volta ao valor no começo (valor atual) ou 0 (soma)."""
+    monkeypatch.setattr(desafio, "hoje", lambda: dt.date(2026, 12, 20))
+    base = {"ligado": True, "tipo": "meta", "unidade": "R$", "unidade_lado": "antes", "registro": "somar",
+            "alvo": 30000, "comeco": "2026-12-01", "feito": 8400}
+    assert cliente.put("/api/canais/danilo/desafio", json=base).json()["feito"] == 8400
+    # sem dias anotados, com o feito velho no pedido
+    j = cliente.put("/api/canais/danilo/desafio", json=dict(base, unidade="seguidores", unidade_lado="depois",
+                                                            registro="valor_atual", inicial=1200)).json()
+    assert j["unidade"] == "seguidores" and j["feito"] == 1200 and j["estado"]["atual"] == 1200
+    # volta para R$ somando: zera (não herda os 1.200 seguidores)
+    j = cliente.put("/api/canais/danilo/desafio", json=dict(j, unidade="R$", unidade_lado="antes", registro="somar")).json()
+    assert j["feito"] == 0
+    # com dias anotados: guarda em "Ciclos anteriores" e zera, mesmo com o feito velho no pedido
+    cliente.post("/api/canais/danilo/faturamento", json={"valor": 300, "data": "2026-12-19"})
+    j = cliente.get("/api/canais/danilo/desafio").json()
+    assert j["feito"] == 300
+    j = cliente.put("/api/canais/danilo/desafio", json=dict(j, unidade="km", unidade_lado="depois")).json()
+    assert j["feito"] == 0 and j["dias"] == {} and j["ciclos_anteriores"][-1]["feito"] == 300
+    # número digitado de propósito para a meta nova (diferente do velho) fica
+    j = cliente.put("/api/canais/danilo/desafio", json=dict(j, unidade="livros", feito=7)).json()
+    assert j["unidade"] == "livros" and j["feito"] == 7
+    # mesma unidade e mesmo jeito: o feito do pedido vale como sempre
+    j = cliente.put("/api/canais/danilo/desafio", json=dict(j, feito=9)).json()
+    assert j["feito"] == 9
+
+
 # ---------------------------------------------------------------- pacote do canal
 def _zip(pac_canal: dict) -> bytes:
     buf = io.BytesIO()

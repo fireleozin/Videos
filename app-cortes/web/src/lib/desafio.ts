@@ -137,16 +137,18 @@ export function doCampo(texto: string): string {
 export type Modelo = { id: string; titulo: string; exemplo: string; aplicar: (d: Desafio, hoje: string) => Desafio }
 const fimDoAno = (hoje: string) => `${hoje.slice(0, 4)}-12-31`
 const MOD: Record<string, Modelo> = {
-  dinheiro: { id: 'dinheiro', titulo: 'Meta de dinheiro', exemplo: 'DIA 12 · META 30K: R$ 8.400', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta do ano', unidade: 'R$', unidade_lado: 'antes', casas: 0, registro: 'somar', sentido: 'subir', alvo: d.alvo || 30000, comeco: d.comeco || h, prazo: '', texto: textoPadrao('meta', 'antes'), pedir_na_revisao: true }) },
+  dinheiro: { id: 'dinheiro', titulo: 'Meta de dinheiro', exemplo: 'DIA 12 · META 30K: R$ 8.400', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta do ano', unidade: 'R$', unidade_lado: 'antes', casas: 0, registro: 'somar', sentido: 'subir', alvo: d.tipo === 'meta' && d.unidade === 'R$' && d.alvo ? d.alvo : 30000, comeco: d.comeco || h, prazo: '', texto: textoPadrao('meta', 'antes'), pedir_na_revisao: true }) },
   dias: { id: 'dias', titulo: '100 dias de…', exemplo: 'DIA 12/100', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'dias', nome: d.nome && d.tipo === 'dias' ? d.nome : '100 dias', comeco: d.comeco || h, total_dias: 100, prazo: '', texto: 'DIA {n}/{de}' }) },
   episodio: { id: 'episodio', titulo: 'Episódio', exemplo: 'EP 5', aplicar: (d) => ({ ...d, ligado: true, tipo: 'episodio', nome: 'Episódios', n: d.tipo === 'episodio' ? d.n : 1, avancar: 'por_lote', texto: 'EP {n}' }) },
   seguidores: { id: 'seguidores', titulo: 'Meta de seguidores', exemplo: 'DIA 12 · 4.200/10K SEGUIDORES', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta de seguidores', unidade: 'seguidores', unidade_lado: 'depois', casas: 0, registro: 'valor_atual', sentido: 'subir', alvo: 10000, inicial: d.tipo === 'meta' && d.registro === 'valor_atual' ? d.inicial : 0, comeco: d.comeco || h, prazo: fimDoAno(h), texto: textoPadrao('meta', 'depois'), pedir_na_revisao: false }) },
   peso: { id: 'peso', titulo: 'Meta de peso', exemplo: '89 KG · FALTAM 9', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta de peso', unidade: 'kg', unidade_lado: 'depois', casas: 1, registro: 'valor_atual', sentido: 'descer', inicial: 92, alvo: 80, feito: 92, comeco: d.comeco || h, prazo: '', texto: '{feito} {unidade} · FALTAM {falta}', pedir_na_revisao: false }) },
 }
+/** Episódio num canal de cortes de podcast: o número é o do EP do podcast original, então não avança sozinho. */
+const EPISODIO_PODCAST: Modelo = { ...MOD.episodio, aplicar: (d, h) => ({ ...MOD.episodio.aplicar(d, h), avancar: 'manual' }) }
 /** 4 modelos, o primeiro é o sugerido para o tipo do canal. */
 export function modelosDo(tipo?: TipoCanal | string): Modelo[] {
   if (tipo === 'motorista') return [MOD.dinheiro, MOD.dias, MOD.episodio, MOD.seguidores]
-  if (tipo === 'podcast') return [MOD.episodio, MOD.dias, MOD.seguidores, MOD.dinheiro]
+  if (tipo === 'podcast') return [EPISODIO_PODCAST, MOD.dias, MOD.seguidores, MOD.dinheiro]
   if (tipo === 'vlog') return [MOD.dias, MOD.episodio, MOD.seguidores, MOD.dinheiro]
   return [MOD.seguidores, MOD.dias, MOD.episodio, MOD.peso]
 }

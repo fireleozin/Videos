@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -55,6 +55,8 @@ interface Novidade {
   textoDanilo?: string
   /** 1.7.2: só para quem já usava o app antes desta versão (em instalação nova não há canais antigos) */
   soPcAntigo?: boolean
+  /** 1.7.3: frase a mais só para quem atualizou de uma versão anterior (não aparece em instalação nova desta versão) */
+  textoPcAntigo?: string
 }
 
 /** Os 5 cartões grandes do topo: o que muda no dia de vocês. */
@@ -77,6 +79,16 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
+  { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',
+    textoPcAntigo: 'A primeira geração de cada lote depois de atualizar pode demorar um pouco mais (o app refaz a busca de placas).' },
+  { versao: '1.7.3', icone: Target, titulo: 'Desafio do canal (antes “Meta do ano”)', onde: '/configuracoes?aba=canal#serie',
+    texto: 'Cada canal pode ter o seu: dias seguidos (DIA 12/100), episódio (EP 5), meta com número (R$, seguidores, kg…) ou texto fixo. Com prazo, no fim o app guarda o resultado e pergunta se começa um novo ciclo.',
+    textoDanilo: 'O do Danilo continua igual e continua contando.' },
+  { versao: '1.7.3', icone: Palette, titulo: 'Estilo Podcast novo', onde: '/aparencia',
+    texto: 'O estilo pronto “Podcast” agora é coral, e a prévia mostra duas pessoas no podcast.',
+    textoPcAntigo: 'Quem usava o roxo continua com ele, agora com o nome “Podcast roxo”.' },
   // 1.7.2 — app para qualquer canal (cada canal com o seu tipo); o canal do Danilo continua igual
   { versao: '1.7.2', icone: Tv, titulo: 'Seus canais, cada um com o seu tipo', onde: '/configuracoes?aba=canal',
     texto: 'O app agora serve para qualquer canal: Vlog, Motorista de app ou Podcast/entrevista. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar.',
@@ -237,7 +249,9 @@ export function ModalNovidades() {
   const instalada = sistema?.versao_instalada || ''
   const canais = useCanais()
   const temDanilo = !!canais.dados?.canais.some((c) => c.id === 'danilo')
-  const texto = (n: Novidade) => n.textoDanilo && temDanilo ? `${n.texto} ${n.textoDanilo}` : n.texto
+  // atualizou de antes desta novidade (instalação nova desta versão não tem o que refazer nem estilo antigo)
+  const pcAntigo = (n: Novidade) => !instalada || compararVersao(instalada, n.versao) < 0
+  const texto = (n: Novidade) => [n.texto, n.textoDanilo && temDanilo ? n.textoDanilo : '', n.textoPcAntigo && pcAntigo(n) ? n.textoPcAntigo : ''].filter(Boolean).join(' ')
 
   useEffect(() => {
     const f = () => { setDesde(ultimaVista()); setTudo(false); setAberto(true) }
@@ -342,7 +356,7 @@ export function ModalNovidades() {
       )}
       {resto.length > 0 && (
         <>
-          <h3 className="mb-2.5 mt-5 text-[14px] font-semibold text-texto">{destaques.length ? 'Tudo o que mudou' : 'Novidades'}</h3>
+          <h3 className={cx('mb-2.5 text-[14px] font-semibold text-texto', destaques.length || nomeNovo ? 'mt-5' : '-mt-1')}>{destaques.length ? 'Tudo o que mudou' : 'Novidades'}</h3>
           <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {resto.map((n) => (
               <li key={n.titulo} className="flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5">

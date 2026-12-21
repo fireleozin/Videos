@@ -1258,11 +1258,15 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (metodo === 'PUT') {
       const novo = corpo as Partial<Desafio>
       const cid = decodeURIComponent(r[1])
-      if (d.tipo === 'meta' && Object.keys(d.dias).length && ((novo.unidade && novo.unidade !== d.unidade) || (novo.registro && novo.registro !== d.registro))) {
+      // igual ao servidor (desafio_api.salvar): unidade ou jeito de anotar trocado não herda o feito velho
+      const trocou = d.tipo === 'meta' && (novo.tipo ?? d.tipo) === 'meta' && ((novo.unidade && novo.unidade !== d.unidade) || (novo.registro && novo.registro !== d.registro))
+      const feitoVelho = novo.feito === undefined || novo.feito === d.feito
+      if (trocou && Object.keys(d.dias).length) {
         const fechado = novoCicloDesafio(d, { comeco: diaLocal(Date.now() / 1000) })
         Object.assign(d, { ciclos_anteriores: fechado.ciclos_anteriores, dias: {} })
       }
       Object.assign(d, novo)
+      if (trocou && feitoVelho) d.feito = d.registro === 'valor_atual' ? d.inicial : 0
       desafiosMock[cid] = d
     }
     return desafioUiMock(decodeURIComponent(r[1]))
