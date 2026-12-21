@@ -126,8 +126,9 @@ def test_rosto_tem_reducao_mais_suave_que_placa():
     assert er._fator_reducao(400, forte=False) == pytest.approx(400 / er.REDUZ_ALVO_ROSTO_PX)
     assert 10 <= er.REDUZ_ALVO_ROSTO_PX <= 12
     assert er._fator_reducao(60, forte=False) == er.REDUZ_MIN        # rosto pequeno: igual a antes (12x)
-    assert er._so_rosto({"rosto": True}) and not er._so_rosto({"rosto": True, "placa": True})
-    assert not er._so_rosto({})                                       # sem marca (tela do app, outro): o forte
+    assert er._so_rosto({"rosto": True}, 100, 120) and not er._so_rosto({"rosto": True, "placa": True}, 100, 120)
+    assert not er._so_rosto({"rosto": True}, 200, 100)               # caixa larga (duas pessoas, para-brisa): o forte
+    assert not er._so_rosto({}, 100, 120)                                       # sem marca (tela do app, outro): o forte
 
 
 def test_desfoque_a_mao_so_vira_rosto_com_motivo_rosto():

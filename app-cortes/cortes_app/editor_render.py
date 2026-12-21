@@ -56,6 +56,7 @@ REDUZ_ALVO_ROSTO_PX = 11.0   # 1.7.4 (crítico visual da 1.7.3): área de ROSTO 
                              # "rosto") usa uma redução mais suave: ~10-12 px de altura reduzida. Continua
                              # irreconhecível e o rosto grande deixa de virar um bloco chapado (com 5 px sobravam 2-3
                              # tons). Placa, tela do app e "outro" continuam com a forte (texto tem de sumir)
+ROSTO_LARGURA_MAX = 1.2     # largura/altura até onde a área conta como rosto; mais larga que isso, borrão forte
 REDUZ_PISO = (20, 12)        # imagem reduzida nunca menor que isso (gblur num quadro minúsculo deixava a placa VERDE)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
@@ -662,7 +663,7 @@ def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
         # 1.7.4 (crítico): a faixa é escolhida com a altura JÁ crescida, como na fila de overlays (_cadeia_borrar).
         # Antes usava a altura de antes de crescer e a máscara saía ~25% mais fraca que a fila
         x, y, w, h = _crescer_caixa(x, y, w, h, W, H)
-        k = max(0, int(math.ceil(math.log2(_fator_reducao(h, not _so_rosto(ar)) / REDUZ_MIN) - 1e-9)))
+        k = max(0, int(math.ceil(math.log2(_fator_reducao(h, not _so_rosto(ar, w, h)) / REDUZ_MIN) - 1e-9)))
         F = max(int(min(w, h) * 0.35), 6) // 2 * 2
         faixas.setdefault(k, []).append((x, y, w, h, F, ar.get("t0"), ar.get("t1")))
     fps = min(float(fps or 30.0), 120.0)
@@ -759,9 +760,12 @@ def _gravar_mascara(caixas: list, W: int, H: int, fps: float, r: str, pasta: str
     return nome, (cx0, cy0, cw, ch)
 
 
-def _so_rosto(ar: dict) -> bool:
-    """1.7.4: área que é só rosto de outra pessoa (borrão suave). Placa junto (ou sem marca) = borrão forte."""
-    return bool(ar.get("rosto")) and not ar.get("placa")
+def _so_rosto(ar: dict, w: float, h: float) -> bool:
+    """1.7.4: área que é só rosto de outra pessoa (borrão suave). Placa junto (ou sem marca) = borrão forte.
+    `w` e `h` em PIXELS (as frações enganam num quadro 16:9). Só vale para caixa com formato de rosto: o borrão suave
+    mira ~11 px de ALTURA, então numa caixa larga (duas pessoas, o para-brisa) sobrava resolução na horizontal e uma
+    placa dentro dela ficava legível (crítico visual). Até 1,2 de largura/altura o texto sai ilegível."""
+    return bool(ar.get("rosto")) and not ar.get("placa") and w <= ROSTO_LARGURA_MAX * h
 
 
 def _fator_reducao(h_caixa: float, forte: bool = True) -> float:
@@ -833,7 +837,7 @@ def _cadeia_borrar(areas: list, inf, r: str) -> str:
         h2 = (min(y + h + F, H) - y0) // 2 * 2
         # 1.7.3 (crítico): redução ABSOLUTA pela altura da caixa (ver _reducao), não mais sempre 12x
         # 1.7.4: rosto com redução própria, mais suave (ver REDUZ_ALVO_ROSTO_PX); o resto, a forte
-        pw, ph, sigma = _reducao(w2, h2, h, forte=not _so_rosto(ar))
+        pw, ph, sigma = _reducao(w2, h2, h, forte=not _so_rosto(ar, w, h))
         gb = f"gblur=sigma={sigma}," if pw >= REDUZ_PISO[0] and ph >= REDUZ_PISO[1] else ""
         # caixa pequena (placa longe): alfa no tamanho cheio, senão a folga curta não comporta rampa nenhuma
         mw = w2 if w2 <= 160 else max((w2 // 4) // 2 * 2, pw, 2)

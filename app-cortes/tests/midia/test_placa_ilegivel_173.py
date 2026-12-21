@@ -171,3 +171,35 @@ def test_reducao_absoluta_pela_altura():
     assert (pw, ph) == (er.REDUZ_PISO[0], er.REDUZ_PISO[1]) and sigma == 2.5
     pw, ph, _ = er._reducao(10, 6, 4)       # recorte menor que o piso: nunca maior que ele mesmo
     assert pw <= 10 and ph <= 6 and pw % 2 == 0 and ph % 2 == 0
+
+
+def _placa_em_area_de_rosto(img_wh, larg_caixa: int, prop: float):
+    """Área desenhada à mão com motivo "Rosto", `prop` vezes mais larga que alta, com uma placa ocupando a largura."""
+    W, H = img_wh
+    pw = int(larg_caixa * 0.94)
+    img, _, placas = _cena(W, H, (pw,), folga=(0.0, 0.0))
+    x, y, w, h = placas[0]
+    alt = int(larg_caixa / prop)
+    ar = {"x": (x - (larg_caixa - w) / 2) / W, "y": (y + h / 2 - alt / 2) / H, "w": larg_caixa / W, "h": alt / H,
+          "t0": 0.0, "t1": 3.0, "rosto": True}
+    return img, ar, placas[0]
+
+
+@pytest.mark.parametrize("caminho", ["cadeia", "mascara"])
+def test_placa_dentro_de_area_marcada_como_rosto_fica_ilegivel(tmp_path, monkeypatch, caminho):
+    """1.7.4 (crítico visual): o borrão suave de rosto numa caixa larga (duas pessoas, para-brisa) deixava ler a placa."""
+    W, H = 1920, 1080
+    notas, antigas = {}, {}
+    for larg in (300, 700):
+        for prop in (0.8, 1.0, 1.2, 1.6, 2.3, 2.8):
+            img, ar, p = _placa_em_area_de_rosto((W, H), larg, prop)
+            notas[larg, prop] = legibilidade(img, _rodar(img, _filtro(caminho, [ar], _Inf(W, H), tmp_path), tmp_path), p)
+            if prop > 2:                    # calibração: sem o limite de formato, a medida acusa a placa legível
+                with monkeypatch.context() as m:
+                    m.setattr(er, "ROSTO_LARGURA_MAX", 99.0)
+                    antigas[larg, prop] = legibilidade(
+                        img, _rodar(img, _filtro(caminho, [ar], _Inf(W, H), tmp_path), tmp_path), p)
+    print(f"\n[rosto com placa, {caminho}] agora={ {k: round(v, 2) for k, v in notas.items()} } "
+          f"sem o limite={ {k: round(v, 2) for k, v in antigas.items()} }")
+    assert all(v < LIMIAR for v in notas.values()), notas
+    assert max(antigas.values()) >= LIMIAR, antigas
