@@ -2116,12 +2116,17 @@ def _migrar_segredos():
               f"{'; erro: ' + str(r['erro']) if r.get('erro') else ''}", flush=True)
 
 
-def preparar_inicio():
-    """O que roda ao abrir o app (por main() ou pelo inicio.py)."""
+ESPERA_MIGRAR_ATUALIZANDO = 180     # s: depois de uma atualização, só migra as chaves quando a versão nova firmou
+
+
+def preparar_inicio(atualizando: bool = False):
+    """O que roda ao abrir o app (por main() ou pelo inicio.py). `atualizando`: aberto pelo atualizador (o
+    inicio.py tira CORTES_ATUALIZANDO do ambiente logo no começo, então avisa por aqui)."""
     # 1.7.2: chaves em texto puro -> arquivo protegido. Logo depois de uma atualização espera 3 min: se a versão nova
     # não abrir, o atualizador volta para a anterior, que ainda lê o texto puro (a chave não some na volta).
-    if os.environ.get("CORTES_ATUALIZANDO"):
-        tm = threading.Timer(180, lambda: threading.Thread(target=_migrar_segredos, daemon=True).start())
+    if atualizando or os.environ.get("CORTES_ATUALIZANDO"):
+        tm = threading.Timer(ESPERA_MIGRAR_ATUALIZANDO,
+                             lambda: threading.Thread(target=_migrar_segredos, daemon=True).start())
         tm.daemon = True
         tm.start()
     else:

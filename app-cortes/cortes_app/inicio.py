@@ -476,7 +476,9 @@ def main() -> None:
     if "--ao-ligar" in sys.argv[1:]:          # 1.6.2: aberto pela pasta Inicializar do Windows (fila da noite)
         from cortes_app import fila
         fila.ABERTO_AO_LIGAR = True
-    servidor.preparar_inicio()                                         # referências, limpeza, atualizações
+    # 1.7.2 (A1): CORTES_ATUALIZANDO já saiu do ambiente (pop acima): passa o que foi lido antes, senão a espera
+    # de 3 min para migrar as chaves (volta segura para a versão anterior) nunca acontecia
+    servidor.preparar_inicio(atualizando=_SILENCIOSO)                  # referências, limpeza, atualizações
     srv = uvicorn.Server(uvicorn.Config(servidor.app, host="127.0.0.1", port=PORTA, log_level="warning",
                                         log_config=None))
     srv.install_signal_handlers = lambda: None                         # roda fora da thread principal

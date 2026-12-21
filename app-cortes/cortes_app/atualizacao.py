@@ -155,11 +155,16 @@ def verificar(forcar: bool = False) -> dict:
                     "chave_ok": None, "erro": "Não consegui verificar agora. Confira a internet e tente de novo."}
     remoto = _cache["dados"] or {}
     ha_nova = bool(remoto.get("commit")) and _num(remoto.get("versao", "0")) > _num(atual.get("versao", "0"))
-    conf = assinatura.conferir(remoto, _cache.get("sig")) if ha_nova else None
-    bloqueada = None
+    conf = _conferir_sig(remoto) if ha_nova else None
+    bloqueada = erro_sig = None
     if conf is not None and not conf["ok"]:
-        bloqueada = remoto.get("versao")
         ha_nova = False
+        if conf["estado"] == "sem_rede":
+            # 1.7.2 (B2): não deu para baixar a assinatura: não é "bloqueada por segurança", é "tente mais tarde"
+            erro_sig = _msg_bloqueada(remoto.get("versao"), conf)
+        else:
+            bloqueada = remoto.get("versao")
+            erro_sig = _msg_bloqueada(bloqueada, conf)
     resultado = None
     try:
         resultado = json.loads(ARQ_RESULTADO.read_text(encoding="utf-8"))
@@ -167,7 +172,7 @@ def verificar(forcar: bool = False) -> dict:
         pass
     return {"atual": atual.get("versao"), "disponivel": remoto.get("versao"), "ha_nova": ha_nova,
             "novidades": remoto.get("novidades", []) if ha_nova else [], "data": remoto.get("data"),
-            "ultima": resultado, "erro": _msg_bloqueada(bloqueada, conf) if bloqueada else None,
+            "ultima": resultado, "erro": erro_sig,
             "tem_chave": bool(chave()), "chave_ok": True if chave() else None,
             "chave_vence_em_dias": _cache.get("vence_em_dias"),
             "assinatura": None if conf is None else {"estado": conf["estado"], "chave": conf["chave"],
@@ -176,20 +181,48 @@ def verificar(forcar: bool = False) -> dict:
 
 
 def _msg_bloqueada(versao, conf: dict) -> str:
+    if conf.get("estado") == "sem_rede":
+        return (f"A versão {versao} apareceu, mas não consegui verificar a assinatura dela agora (internet ou GitHub "
+                "fora do ar). Nada foi instalado; tente mais tarde.")
     return (f"A versão {versao} apareceu, mas não passou na conferência de segurança ({conf['motivo']}). "
             "Por segurança, o app não instala. Avise quem te passou o app; se precisar instalar mesmo assim, "
             "use o modo de recuperação (instalar.bat), sabendo de onde ele veio.")
 
 
+#: 1.7.2 (B2): o versao.sig não pôde ser BAIXADO (rede, GitHub fora, 5xx, 401/403): não dá para dizer que a versão
+#: está sem assinatura. Nada é instalado e a tela diz "não consegui verificar agora", não "não passou na segurança".
+SIG_SEM_REDE = {"_sem_rede": True}
+
+
 def _baixar_sig(tem_chave: bool):
-    """versao.sig ao lado do versao.json (None se não existir ou não abrir: a conferência diz "ausente")."""
+    """versao.sig ao lado do versao.json. None = não existe (404: a conferência diz "ausente"); SIG_SEM_REDE = não
+    consegui baixar agora; arquivo que não é JSON = {"_estragado": True} (a conferência diz "invalida")."""
     try:
         req = _pedido(URL_API_SIG) if tem_chave else _pedido(URL_SIG + f"?t={int(time.time())}")
         with urllib.request.urlopen(req, timeout=15) as r:
-            d = json.loads(r.read(64 * 1024).decode("utf-8"))
-        return d if isinstance(d, dict) else None
-    except Exception:  # noqa: BLE001 - 404 (versão sem assinatura), rede, JSON estragado
-        return None
+            bruto = r.read(64 * 1024)
+    except urllib.error.HTTPError as e:
+        return None if e.code == 404 else SIG_SEM_REDE
+    except Exception:  # noqa: BLE001 - rede, tempo esgotado, conexão cortada
+        return SIG_SEM_REDE
+    try:
+        d = json.loads(bruto.decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        return {"_estragado": True}
+    return d if isinstance(d, dict) and d else None
+
+
+def _conferir_sig(remoto: dict) -> dict:
+    """assinatura.conferir com o versao.sig guardado; sig que não deu para baixar vira o estado "sem_rede" (não ok)
+    quando a conferência está ligada."""
+    sig = _cache.get("sig")
+    if sig is SIG_SEM_REDE:
+        conf = assinatura.conferir(remoto, None)
+        if not conf["ok"]:
+            return dict(conf, estado="sem_rede",
+                        motivo="não consegui baixar o arquivo de assinatura (internet ou GitHub fora do ar)")
+        return conf
+    return assinatura.conferir(remoto, sig)
 
 
 def python_base() -> str:
@@ -205,7 +238,7 @@ def iniciar(porta: int) -> dict:
     if not info.get("ha_nova"):
         raise RuntimeError(info.get("erro") or "Você já está na versão mais nova.")
     remoto = _cache["dados"]
-    conf = assinatura.conferir(remoto, _cache.get("sig"))
+    conf = _conferir_sig(remoto)
     if not conf["ok"]:                     # (verificar já esconde; conferido de novo aqui por segurança)
         raise RuntimeError(_msg_bloqueada(remoto.get("versao"), conf))
     tmp = RAIZ / "tmp"

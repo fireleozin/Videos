@@ -3164,7 +3164,14 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     relatorio["avisos"] = list(_extras.avisos) if _extras else []
     relatorio["avisos"] += [x for x in editor_render.avisos() if x not in relatorio["avisos"]]   # editor 1.6
     # 1.4.1: quantas placas o app borrou (selo "N placas desfocadas · conferir" na revisão)
-    relatorio["placas_borradas"] = sum(1 for t in info_trechos for ar in t.get("borrar") or [] if ar.get("placa"))
+    # 1.7.2 (V1): uma por placa (trilha) em cada trecho, não uma por pedaço/área (uma placa que se mexe por 80 s
+    # eram ~720 áreas); quantas áreas viraram quantos pedaços vai junto, para conferência
+    relatorio["placas_borradas"] = sum(editor_render.contar_placas(t.get("borrar") or []) for t in info_trechos)
+    _res = [t.get("borrar_resumo") or {} for t in info_trechos]
+    if any(_res):
+        relatorio["desfoque_areas"] = {"areas": sum(r.get("areas", 0) for r in _res),
+                                       "areas_placa": sum(r.get("areas_placa", 0) for r in _res),
+                                       "pedacos": sum(r.get("pedacos", 0) for r in _res)}
     corte["placas_borradas"] = relatorio["placas_borradas"]
     if previa and corte.get("desfocar"):
         relatorio["aviso_previa"] = "A prévia sai sem o desfoque; o vídeo final sai com desfoque"

@@ -1555,7 +1555,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
                 depois = (f",setpts=PTS+{o_ini:.4f}/TB," + ",".join(f"ass={x}:fontsdir=fontes" for x in legs)
                           + ",setpts=PTS-STARTPTS")
             areas = [{"x": q["x"], "y": q["y"], "w": q["w"], "h": q["h"], "t0": max(q["inicio"] - a, 0.0),
-                      "t1": min(q["fim"] - a, b - a)} for q in placas_v.get(vid) or []
+                      "t1": min(q["fim"] - a, b - a), "placa": True, "trilha": q.get("trilha")}
+                     for q in placas_v.get(vid) or []
                      if q["inicio"] < b and q["fim"] > a]
             placas_usadas.update((vid, q["inicio"], q["x"], q["y"]) for q in placas_v.get(vid) or []
                                  if q["inicio"] < b and q["fim"] > a)

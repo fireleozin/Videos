@@ -46,6 +46,12 @@ MSG_ILEGIVEL = ("Não consegui abrir as chaves guardadas neste PC (o Windows rec
 MSG_GRAVAR = ("Não consegui guardar a chave de forma protegida neste PC (o Windows recusou). Nada foi trocado. "
               "Tente de novo; se continuar, reinicie o Windows.")
 
+MSG_PRESO = ("Não consegui abrir o arquivo das chaves agora: outro programa está usando (antivírus, backup ou "
+             "sincronização da pasta). Nada foi trocado. Tente de novo em alguns segundos.")
+#: 1.7.2 (B1): arquivo preso (antivírus, backup, OneDrive) não é arquivo estragado: tenta de novo antes de desistir
+TENTATIVAS_LER = 5
+ESPERA_LER = 0.3
+
 _trava = threading.Lock()
 _cache: dict = {"chave": None, "dados": None}
 _estado: dict = {"erro": None, "migracao": None}
@@ -53,6 +59,11 @@ _estado: dict = {"erro": None, "migracao": None}
 
 class ErroSegredos(RuntimeError):
     """O Windows não deixou abrir ou gravar o arquivo protegido. O texto NUNCA leva o segredo."""
+
+
+class ErroArquivoPreso(ErroSegredos):
+    """O arquivo existe mas não deu para LER agora (preso por outro programa, sem permissão momentânea). Ele NÃO é
+    posto de lado: o conteúdo pode estar perfeito."""
 
 
 def arquivo() -> Path:
@@ -127,8 +138,21 @@ def _ler_disco(usar_cache: bool = True) -> dict:
         return {}
     if usar_cache and _cache["chave"] == (str(arq), marca) and isinstance(_cache["dados"], dict):
         return dict(_cache["dados"])
+    texto = None
+    for k in range(TENTATIVAS_LER):
+        try:
+            texto = arq.read_text(encoding="utf-8")
+            break
+        except FileNotFoundError:
+            return {}                                     # sumiu entre o stat e a leitura: nada guardado
+        except UnicodeDecodeError:
+            raise ErroSegredos("arquivo de chaves ilegível (UnicodeDecodeError)") from None
+        except OSError:
+            if k == TENTATIVAS_LER - 1:
+                raise ErroArquivoPreso(MSG_PRESO) from None
+            time.sleep(ESPERA_LER)
     try:
-        env = json.loads(arq.read_text(encoding="utf-8"))
+        env = json.loads(texto)
         if not isinstance(env, dict) or env.get("formato") != FORMATO:
             raise ValueError("formato")
         claro = _decifrar(str(env.get("modo") or ""), base64.b64decode(str(env.get("dados") or ""), validate=True))
@@ -137,7 +161,7 @@ def _ler_disco(usar_cache: bool = True) -> dict:
             raise ValueError("conteúdo")
     except ErroSegredos:
         raise
-    except (OSError, ValueError, UnicodeDecodeError) as e:
+    except (ValueError, UnicodeDecodeError) as e:      # formato estragado (a DPAPI que recusa já é ErroSegredos)
         raise ErroSegredos(f"arquivo de chaves ilegível ({type(e).__name__})") from None
     _cache.update(chave=(str(arq), marca), dados=dict(dados))
     return dict(dados)
@@ -172,6 +196,22 @@ def _tirar_ilegivel() -> None:
             arq.unlink(missing_ok=True)
 
 
+def _ler_para_gravar() -> dict:
+    """Leitura antes de gravar. Só o arquivo que a DPAPI recusa ou que está fora do formato sai do caminho; o arquivo
+    PRESO (OSError, mesmo depois de tentar de novo) faz a gravação falhar sem mexer em nada."""
+    try:
+        return _ler_disco(usar_cache=False)
+    except ErroArquivoPreso:
+        raise
+    except ErroSegredos:
+        _tirar_ilegivel()
+        return {}
+
+
+def _msg_erro(e: ErroSegredos) -> str:
+    return MSG_PRESO if isinstance(e, ErroArquivoPreso) else MSG_ILEGIVEL
+
+
 def ler(nome: str, padrao=None):
     """Um segredo (ou `padrao`). Levanta ErroSegredos se o arquivo não abre."""
     v = _ler_disco().get(nome)
@@ -184,8 +224,8 @@ def ler_ou_vazio(nome: str, padrao=None):
         v = ler(nome, padrao)
         _estado["erro"] = None
         return v
-    except ErroSegredos:
-        _estado["erro"] = MSG_ILEGIVEL
+    except ErroSegredos as e:
+        _estado["erro"] = _msg_erro(e)
         return padrao
 
 
@@ -193,11 +233,7 @@ def definir(nome: str, valor) -> None:
     """Grava (ou apaga, com valor vazio/None) um segredo, conferindo que lê de volta. Arquivo ilegível: é posto de
     lado e começa um novo (a pessoa está colando a chave de novo)."""
     with _trava, config.trava(arquivo()):
-        try:
-            dados = _ler_disco(usar_cache=False)
-        except ErroSegredos:
-            _tirar_ilegivel()
-            dados = {}
+        dados = _ler_para_gravar()     # preso: levanta ErroArquivoPreso sem tirar o arquivo do caminho
         if valor in (None, "", {}):
             dados.pop(nome, None)
         else:
@@ -211,11 +247,7 @@ def definir(nome: str, valor) -> None:
 def atualizar(nome: str, funcao) -> None:
     """Ler-alterar-gravar sob a trava: valor = funcao(valor_atual)."""
     with _trava, config.trava(arquivo()):
-        try:
-            dados = _ler_disco(usar_cache=False)
-        except ErroSegredos:
-            _tirar_ilegivel()
-            dados = {}
+        dados = _ler_para_gravar()     # preso: levanta ErroArquivoPreso sem tirar o arquivo do caminho
         novo = funcao(dados.get(nome))
         if novo in (None, "", {}):
             dados.pop(nome, None)
@@ -260,8 +292,8 @@ def estado() -> dict:
     try:
         _ler_disco()
         _estado["erro"] = None
-    except ErroSegredos:
-        _estado["erro"] = MSG_ILEGIVEL
+    except ErroSegredos as e:
+        _estado["erro"] = _msg_erro(e)
     return {"modo": modo(), "protegido": os.name == "nt", "erro": _estado["erro"], "migracao": _estado["migracao"]}
 
 
@@ -322,11 +354,9 @@ def migrar() -> dict:
             _estado["migracao"] = res
             return res
         with _trava, config.trava(arquivo()):
-            try:
-                dados = _ler_disco(usar_cache=False)
-            except ErroSegredos:
-                _tirar_ilegivel()                     # o texto puro é a cópia boa: recomeça a partir dele
-                dados = {}
+            # ilegível: o texto puro é a cópia boa, recomeça a partir dele; preso: desiste sem apagar nada (o texto
+            # puro continua valendo e a migração tenta de novo na próxima abertura)
+            dados = _ler_para_gravar()
             for nome, (valor, _) in fontes.items():
                 if nome == VOZ and isinstance(dados.get(VOZ), dict):
                     dados[VOZ] = dict(dados[VOZ], **valor)   # o texto puro é o mais novo (só existe antes de migrar)

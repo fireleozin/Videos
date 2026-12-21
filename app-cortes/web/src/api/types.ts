@@ -983,7 +983,7 @@ export interface Atualizacao {
   chave_ok?: boolean | null
   chave_vence_em_dias?: number | null
   /** 1.7.2: conferência da assinatura (Ed25519) da versão nova; null = não há versão nova */
-  assinatura?: { estado: 'ok' | 'ausente' | 'invalida' | 'desligada'; chave: string | null; motivo: string } | null
+  assinatura?: { estado: 'ok' | 'ausente' | 'invalida' | 'desligada' | 'sem_rede'; chave: string | null; motivo: string } | null
   /** versão nova que apareceu mas NÃO passou na conferência (não é oferecida) */
   bloqueada?: string | null
 }

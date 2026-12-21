@@ -40,7 +40,9 @@ DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 
 DUR_ANIMACAO_MAX = 600.0   # animação do app pode durar o corte todo (moldura REC)
 MAX_EDICOES = 40
 MAX_DESFOQUES = 12
-MAX_AREAS_TRECHO = 160       # desfoques à mão + placas achadas num trecho (o detector melhor acha muitas)
+MAX_AREAS_TRECHO = 160       # pedaços borrados num trecho (o grafo do FFmpeg pesa com mais); ver juntar_areas
+JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão entre elas são "contíguas"
+JUNTAR_PEDACO = 1.2          # s: tamanho alvo de um pedaço juntado (caixa = união das áreas dele)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
 SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
@@ -367,6 +369,93 @@ def _ignorada(p: dict, ignoradas) -> bool:
     return False
 
 
+def _sobrepoe(a: dict, b: dict, folga: float = 0.02) -> bool:
+    """As caixas (frações do quadro) se tocam, com uma folga pequena."""
+    return (a["x"] - folga < b["x"] + b["w"] and b["x"] - folga < a["x"] + a["w"]
+            and a["y"] - folga < b["y"] + b["h"] and b["y"] - folga < a["y"] + a["h"])
+
+
+def _uniao(p: dict, ar: dict) -> None:
+    x0, y0 = min(p["x"], ar["x"]), min(p["y"], ar["y"])
+    x1, y1 = max(p["x"] + p["w"], ar["x"] + ar["w"]), max(p["y"] + p["h"], ar["y"] + ar["h"])
+    p.update(x=x0, y=y0, w=x1 - x0, h=y1 - y0, t0=min(p["t0"], ar["t0"]), t1=max(p["t1"], ar["t1"]))
+    p["n"] = p.get("n", 1) + ar.get("n", 1)
+    p["placa"] = bool(p.get("placa") or ar.get("placa"))
+    p["trilhas"] = sorted(set(p.get("trilhas") or []) | set(ar.get("trilhas") or []))
+
+
+def _juntar(areas: list, pedaco: float, folga: float, modo: str) -> list:
+    """Uma passada: dentro de cada grupo, as áreas seguidas no tempo (vão ≤ folga) viram pedaços de até `pedaco` s
+    com a caixa que cobre todas. Grupos (`modo`): "trilha" = a mesma placa (áreas sem trilha: as caixas que se
+    tocam); "toque" = as caixas que se tocam; "tudo" = qualquer área. Nada é descartado: toda área entra num pedaço
+    cujo tempo e caixa a contêm."""
+    grupos: dict = {}
+    for ar in sorted(areas, key=lambda a: (a["t0"], a["t1"])):
+        tr = ar.get("trilhas") or []
+        chave = ("t", tuple(tr)) if modo == "trilha" and tr else (("s",) if modo != "tudo" else ("*",))
+        grupos.setdefault(chave, []).append(ar)
+    out = []
+    for chave, lista in grupos.items():
+        abertos: list = []
+        for ar in lista:
+            alvo = None
+            for p in abertos:
+                if ar["t0"] > p["t1"] + folga:
+                    continue
+                if max(p["t1"], ar["t1"]) - min(p["t0"], ar["t0"]) > pedaco:
+                    continue
+                if chave[0] == "s" and not _sobrepoe(p, ar):
+                    continue
+                alvo = p
+                break
+            if alvo is None:
+                alvo = dict(ar)
+                alvo.setdefault("n", 1)
+                abertos.append(alvo)
+                out.append(alvo)
+            else:
+                _uniao(alvo, ar)
+            # pedaço que já ficou para trás no tempo não recebe mais ninguém (a lista está em ordem de t0)
+            abertos = [p for p in abertos if p["t1"] + folga >= ar["t0"]]
+    out.sort(key=lambda a: (a["t0"], a["t1"]))
+    return out
+
+
+def juntar_areas(areas: list, limite: int = MAX_AREAS_TRECHO) -> tuple:
+    """1.7.2 (V1, crítico): placa que se mexe é seguida em pedaços curtos (~0,17 s, um por par de detecções): 80 s
+    de placa davam ~720 áreas e o filtro borrava só as 160 primeiras (a placa voltava NÍTIDA no resto). Agora as
+    áreas seguidas da mesma placa viram pedaços de ~1,2 s com a caixa que cobre todas (a placa nunca sai dela) e,
+    se ainda passar do limite, pedaços maiores (caixas maiores), até caber. NUNCA descarta área.
+    Devolve (áreas para o filtro, precisou_aumentar: bool). Áreas sem tempo (o trecho todo) ficam como estão."""
+    fixas = [dict(a) for a in areas if a.get("t0") is None]
+    tempo = []
+    for a in areas:
+        if a.get("t0") is None:
+            continue
+        b = dict(a)
+        b["t0"] = float(a["t0"])
+        b["t1"] = float(a["t1"]) if a.get("t1") is not None else b["t0"]
+        if "trilhas" not in b:
+            b["trilhas"] = [a["trilha"]] if a.get("trilha") is not None else []
+        b.pop("trilha", None)
+        tempo.append(b)
+    if not tempo:
+        return fixas, False
+    pedaco, folga, forcou = JUNTAR_PEDACO, JUNTAR_FOLGA, False
+    juntas = _juntar(tempo, pedaco, folga, "trilha")
+    passos = [("trilha", 2), ("trilha", 4), ("trilha", 8), ("trilha", 16), ("trilha", 64), ("toque", 64),
+              ("tudo", 64), ("tudo", 1e9)]
+    for modo, mult in passos:
+        if len(juntas) + len(fixas) <= limite:
+            break
+        forcou = True
+        # pedaços mais longos e vão maior entre áreas também borrado (borra a mais, nunca a menos)
+        juntas = _juntar(juntas, pedaco * mult, min(folga * mult, 1e9 if mult >= 1e9 else 2.0), modo)
+    if len(juntas) + len(fixas) > limite:   # só com > limite desfoques fixos, o que a interface não deixa
+        _aviso(f"Desfoque: {len(juntas) + len(fixas)} pedaços num trecho (acima de {limite}); render mais lento.")
+    return fixas + juntas, forcou
+
+
 def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float) -> list:
     """Retângulos a borrar no trecho [a, b] do vídeo `vid`: [{x, y, w, h, t0, t1}] (fração do quadro; tempos
     relativos ao começo do trecho, None = o trecho todo)."""
@@ -401,7 +490,8 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
                 if _ignorada(p, corte.get("placas_ignoradas")):
                     continue
                 out.append({"x": p["x"], "y": p["y"], "w": p["w"], "h": p["h"],
-                            "t0": max(p["inicio"] - a, 0.0), "t1": min(p["fim"] - a, b - a), "placa": True})
+                            "t0": max(p["inicio"] - a, 0.0), "t1": min(p["fim"] - a, b - a), "placa": True,
+                            "trilha": p.get("trilha")})
         except Exception as ex:  # noqa: BLE001  (detector é extra: sem ele, o vídeo sai sem o desfoque automático)
             _avisar(f"As placas não foram procuradas num trecho ({ex}); confira a prévia.")
     return out
@@ -428,16 +518,36 @@ def _rampas_alfa(ini: int, fim: int, tam: int, med: int, eixo: str, tot: str) ->
     return out
 
 
+def contar_placas(areas: list) -> int:
+    """Quantas placas há nas áreas: uma por trilha (a placa seguida em vários pedaços conta uma vez); área de placa
+    sem trilha conta uma cada."""
+    trs, soltas = set(), 0
+    for ar in areas or []:
+        if not ar.get("placa"):
+            continue
+        tr = ar.get("trilhas") if ar.get("trilhas") is not None else (
+            [ar["trilha"]] if ar.get("trilha") is not None else [])
+        if tr:
+            trs.update(tr)
+        else:
+            soltas += 1
+    return len(trs) + soltas
+
+
 def filtro_borrar(t: dict, i) -> str:
     """Trecho de filtro (começa com vírgula) que borra as áreas do trecho, inserido logo depois do setpts da fonte
     no _grafo. Vazio quando não há área."""
     areas = t.get("borrar") or []
     if not areas:
         return ""
+    # 1.7.2 (V1): antes era areas[:MAX_AREAS_TRECHO] e o que passava disso ficava NÍTIDO. Agora junta (nunca corta);
+    # quem chama sem ter juntado antes (narração, quadro parado) também passa por aqui
+    if len(areas) > MAX_AREAS_TRECHO or any(a.get("trilha") is not None for a in areas):
+        areas, _ = juntar_areas(areas)
     inf = t["inf"]
     W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
     partes = []
-    for k, ar in enumerate(areas[:MAX_AREAS_TRECHO]):
+    for k, ar in enumerate(areas):
         w = max(int(ar["w"] * W) // 2 * 2, 8)
         h = max(int(ar["h"] * H) // 2 * 2, 8)
         w, h = min(w, W), min(h, H)
@@ -592,7 +702,18 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
     try:
         areas = areas_borrar(corte, cfg, vid, src, inf, a, b)
         if areas:
-            out["borrar"] = areas
+            # 1.7.2 (V1): áreas seguidas da mesma placa viram pedaços (ver juntar_areas); nenhuma fica de fora
+            juntas, forcou = juntar_areas(areas)
+            out["borrar"] = juntas
+            n_pl = sum(1 for x in areas if x.get("placa"))
+            out["borrar_resumo"] = {"areas": len(areas), "pedacos": len(juntas), "areas_placa": n_pl,
+                                    "placas": contar_placas(areas)}
+            if len(juntas) < len(areas):
+                _aviso(f"Desfoque: {len(areas)} áreas ({n_pl} de placa) viraram {len(juntas)} pedaços num trecho "
+                       f"de {b - a:.1f} s{' (pedaços maiores para caber no limite)' if forcou else ''}.")
+            if forcou:
+                _avisar("Muitas placas num trecho: o desfoque foi feito em pedaços maiores (caixas um pouco maiores "
+                        "que a placa). Nenhuma placa ficou sem desfoque; confira a prévia.")
     except Exception as ex:  # noqa: BLE001
         _avisar(f"Um desfoque à mão ficou de fora num trecho ({ex}).")
     if usa_cinema and formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
