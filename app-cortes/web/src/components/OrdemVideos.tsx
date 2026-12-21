@@ -121,7 +121,7 @@ export function OrdemVideos({ videos, mudar, carregando }:
                 <input type="checkbox" className="h-4 w-4 shrink-0 cursor-pointer accent-primario" checked={v.marcado}
                   onChange={(e) => { const m = e.target.checked; mudar((l) => l.map((x) => (x.caminho === v.caminho ? { ...x, marcado: m } : x))) }} />
                 <span className="relative h-9 w-16 shrink-0 overflow-hidden rounded-md bg-painel2">
-                  <Miniatura src={v.miniatura_url} className={cx('h-full w-full', !v.marcado && 'opacity-50')} vertical />
+                  <Miniatura src={v.miniatura_url} className={cx('h-full w-full', !v.marcado && 'opacity-[var(--apagado-icone-a)]')} vertical />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className={cx('block truncate text-[14px]', v.marcado ? 'text-texto' : 'text-texto3')} title={v.caminho}>{v.nome}</span>

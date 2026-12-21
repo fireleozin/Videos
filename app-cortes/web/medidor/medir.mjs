@@ -83,6 +83,7 @@ const navegador = await chromium.launch({ args: ['--disable-background-networkin
 if (PRINTS) fs.mkdirSync(PRINTS, { recursive: true })
 const total = { letras: 0, icones: 0, campos: 0 }, fora = {}, falhas = new Map(), quebradas = []
 const fila = [...lista]
+let feitas = 0
 async function trabalhar() {
   for (let cena = fila.shift(); cena; cena = fila.shift()) {
     // para medir basta abrir uma vez e trocar os dois atributos; para o print, cada combinação abre do zero
@@ -104,6 +105,7 @@ async function trabalhar() {
       }
       await ctx.close()
     }
+    feitas++; if (process.stderr.isTTY || !(feitas % 20)) process.stderr.write(`${feitas} de ${lista.length} cenas${process.stderr.isTTY ? '\r' : '\n'}`)
   }
 }
 await Promise.all(Array.from({ length: Number(op('paralelo', 4)) }, trabalhar))

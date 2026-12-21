@@ -192,7 +192,7 @@ export function AmostraLegenda({ estilo, l, altura = 52, motorista = false }: { 
     return () => ro?.disconnect()
   }, [estilo, altura, motorista, l.cor, l.cor_destaque, l.contorno])
   return (
-    <div ref={caixa} aria-hidden className="flex items-center justify-center overflow-hidden rounded-lg bg-[linear-gradient(160deg,#3a3f52,#14161f_75%)]"
+    <div ref={caixa} aria-hidden data-desenho="video" className="flex items-center justify-center overflow-hidden rounded-lg bg-[linear-gradient(160deg,#3a3f52,#14161f_75%)]"
       style={{ height: altura }}>
       <div ref={dentro} className="shrink-0" style={{ transform: `scale(${escala})` }}>
         <Conteudo estilo={estilo} l={l} k={k} t={estilo === 'enfase' ? (motorista ? AMOSTRA_ENFASE : AMOSTRA_ENFASE_NEUTRA) : AMOSTRA} amostra />

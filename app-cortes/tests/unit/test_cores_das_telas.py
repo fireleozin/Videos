@@ -252,6 +252,8 @@ def _pares(v, fundo):
         yield t, "painel3", contraste(v[t], v["painel3"]), 4.5
         for b, c in escolhido.items():
             yield t, f"item marcado no {b}", contraste(v[t], c), 4.5
+    for b in ("painel", "painel2"):
+        yield "primario-claro", f"selo (bg-primario/15) no {b}", contraste(v["primario-claro"], sobre(v["primario"], .15, v[b])), 4.5
     for t in AVISOS:
         for b in ("painel", "painel2", "fundo"):
             for alfa in (.07, .10, .15):
@@ -272,7 +274,6 @@ def _pares(v, fundo):
             yield f"rede-{n}", b, contraste(v[f"rede-{n}"], v[b]), 3
         if fundo == "claro":        # no escuro são discretas de propósito
             yield "contorno-fino", b, contraste(v["contorno-fino"], v[b]), 3
-            yield "contorno-leve", b, contraste(v["contorno-leve"], v[b]), 3
     for b in ("fundo", "painel", "painel2", "painel3"):
         yield "primario-contorno", b, contraste(v["primario-contorno"], v[b]), 3
     for b, c in (("painel", v["painel"]), ("painel com tinta de info", sobre(v["info-tinta"], .05, v["painel"]))):

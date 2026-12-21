@@ -11,8 +11,6 @@ export default {
           DEFAULT: 'rgb(var(--contorno) / <alpha-value>)',
           /** amostra de cor, campo tracejado e lugar de soltar arquivo: discreta no escuro, 3:1 no claro */
           fino: 'rgb(var(--contorno-fino) / <alpha-value>)',
-          /** campo que quase não mostra a borda no escuro (nome do capítulo) */
-          leve: 'rgb(var(--contorno-leve) / var(--contorno-leve-a))',
         },
         texto: 'rgb(var(--texto) / <alpha-value>)', texto2: 'rgb(var(--texto2) / <alpha-value>)', texto3: 'rgb(var(--texto3) / <alpha-value>)',
         primario: {

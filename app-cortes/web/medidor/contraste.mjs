@@ -1,7 +1,8 @@
 // Roda DENTRO da página (page.evaluate): mede cada letra, ícone e campo que dá para ver e devolve o que está abaixo do mínimo.
 // Letra 4,5:1 (grande, 3:1); ícone e borda de campo 3:1; nada roxo. O fundo é o que está pintado de verdade embaixo daquele
 // ponto (elementsFromPoint), somando as transparências. Fica fora: o que está em cima de vídeo ou miniatura, dentro da prévia
-// do celular (os "palcos", com data-fundo próprio), desligado, coberto por uma janela ou fora da tela.
+// do celular (os "palcos", com data-fundo próprio), nos desenhos de como o vídeo sai (data-desenho="video": amostra de legenda
+// e de animação, com as cores do vídeo), desligado, coberto por uma janela ou fora da tela.
 export function medirNaPagina() {
   const conta = { letras: 0, icones: 0, campos: 0 }, fora = {}, falhas = new Map(), raiz = document.documentElement
   const pula = (motivo) => { fora[motivo] = (fora[motivo] || 0) + 1 }
@@ -16,7 +17,7 @@ export function medirNaPagina() {
   const estilo = (e) => { let s = estilos.get(e); if (!s) estilos.set(e, s = getComputedStyle(e)); return s }
   const forca = (e) => { if (!e || e === raiz) return 1; let f = forcas.get(e); if (f === undefined) forcas.set(e, f = Number(estilo(e).opacity) * forca(e.parentElement)); return f }
   const desligado = (e) => !!e.closest('[disabled],[aria-disabled="true"],fieldset[disabled],[inert]') || !!e.closest('label')?.querySelector(':disabled')
-  const noPalco = (e) => e.closest('[data-fundo]') !== raiz
+  const noPalco = (e) => e.closest('[data-fundo]') !== raiz || !!e.closest('[data-desenho]')
   const IMAGEM = /^(IMG|VIDEO|CANVAS|IFRAME|EMBED|OBJECT)$/
 
   /** O que está pintado no ponto: { fundos: [uma ou mais cores possíveis] } ou { motivo } quando não dá para medir. `de` = quem está em cima. */
@@ -110,7 +111,7 @@ export function medirNaPagina() {
   }
   // roxo: em qualquer cor pintada, menos nas que são do vídeo (style com cor própria)
   for (const e of document.querySelectorAll('body *')) {
-    if (noPalco(e) || e.closest('svg:not(.lucide)')?.closest('[data-marca]')) continue
+    if (noPalco(e)) continue
     const r = e.getBoundingClientRect(); if (r.width < 2 || r.height < 2 || forca(e) < .05) continue
     const s = estilo(e), feita = e.getAttribute('style') || ''
     if (/#|rgb\(\d/.test(feita)) continue

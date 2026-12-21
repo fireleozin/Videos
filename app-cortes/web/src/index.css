@@ -42,13 +42,11 @@
   /* em cima do botão cheio: a tecla de atalho e a chapinha do ícone */
   --primario-tecla: 255 255 255;
   --primario-chapa: 0 0 0;
-  /* cartão escolhido na revisão; bordas de amostra de cor, de campo tracejado e de campo discreto (no claro passam de 3:1) */
+  /* cartão escolhido na revisão; bordas de amostra de cor e de campo tracejado (no claro passam de 3:1) */
   --selecionado: 255 255 255;
   --selecionado-a: 0.35;
   --selecionado-fio-a: 0.133;
   --contorno-fino: var(--linha2);
-  --contorno-leve: var(--linha);
-  --contorno-leve-a: 0.7;
   /* fundo dos avisos (bg-sucesso, bg-info/10...): no escuro é a mesma cor da letra */
   --sucesso-tinta: var(--sucesso);
   --atencao-tinta: var(--atencao);
@@ -323,8 +321,6 @@
   --selecionado-a: 1;
   --selecionado-fio-a: 1;
   --contorno-fino: var(--contorno);
-  --contorno-leve: var(--contorno);
-  --contorno-leve-a: 1;
   --veu: 22 24 30;
   --veu-a: 0.32;
   --veu-leve-a: 0.18;
@@ -406,7 +402,7 @@
   --primario-texto: 255 255 255;
   --primario-chapa: 255 255 255;
   --primario-contorno: var(--primario);
-  --primario-claro: 22 96 184;
+  --primario-claro: 20 90 176;
   --primario-borda: 34 108 200;
   --primario-fundo: 231 240 252;
   --tl-fala-corte: 104 156 220;

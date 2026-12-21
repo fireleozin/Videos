@@ -37,7 +37,7 @@ Fontes e imagens: **Inter** (fonte das legendas, OFL) e **Noto Color Emoji** (em
 |---|---|
 | **React 18 + TypeScript** | As telas do app |
 | **Vite** | Monta a interface (`npm run build` gera `web/dist`, que vai junto no app) |
-| **Tailwind CSS** | Visual (tema escuro, roxo, no estilo da referência Cortes Studio PRO) |
+| **Tailwind CSS** | Visual (fundo claro ou escuro e 4 cores; o guia das cores está no topo de `web/src/index.css`) |
 | **React Router** | Navegação entre as páginas |
 | **lucide-react** | Ícones |
 

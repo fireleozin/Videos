@@ -105,7 +105,7 @@ export const cenas = [
   { n: 'janela-anotar', r: '/', alt: JANELA, a: botao('Anotar') },
   { n: 'hoje-atrasados', r: '/', a: clicar('link', /1 vídeo de dias anteriores/) },
   { n: 'janela-assistir', r: '/cortes', alt: JANELA, a: botao(/Assistir Ela jurou/) },
-  { n: 'cortes-marcando', r: '/cortes', a: seguido(botao('Selecionar para exportar'), async (p, andar) => { await p.locator('main [role=checkbox]').first().click(); await andar(3) }) },
+  { n: 'cortes-marcando', r: '/cortes', a: seguido(botao('Selecionar para exportar'), async (p, andar) => { await p.getByRole('button', { name: /^Marcar / }).first().click(); await andar(3) }) },
   { n: 'cortes-edicao', r: '/cortes', a: clicar('radio', 'Edição') },
   { n: 'publicar-editar', r: '/publicar', a: botao('Editar') },
   { n: 'publicar-guia', r: '/publicar', a: botao(/Agendar o dia inteiro/) },

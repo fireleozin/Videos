@@ -8,7 +8,7 @@ export function ArteAnimacao({ id, className, valor = 'R$ 340', animar = true, a
   const ax = ((alvo?.x_pct ?? 50) / 100) * 90
   const ay = ((alvo?.y_pct ?? 55) / 100) * 160
   return (
-    <svg viewBox="0 0 90 160" preserveAspectRatio={cortar ? 'xMidYMid slice' : 'xMidYMid meet'} className={cx('block', className)} aria-hidden>
+    <svg viewBox="0 0 90 160" preserveAspectRatio={cortar ? 'xMidYMid slice' : 'xMidYMid meet'} className={cx('block', className)} aria-hidden data-desenho="video">
       <defs>
         <linearGradient id={`fundo-${id}`} x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#27314f" /><stop offset="1" stopColor="#0b0c12" />
