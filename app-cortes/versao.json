@@ -1,12 +1,13 @@
 {
-  "versao": "1.7.1",
-  "commit": "a57fe4b3fb37563ccb4a83c231d41efd64b0388d",
+  "versao": "1.7.2",
+  "commit": "",
   "data": "2026-12-21",
   "novidades": [
     "O Estúdio de Cortes agora se chama Destaq: na próxima abertura o nome e o ícone mudam. É o mesmo app, com os seus lotes e canais.",
-    "Visual novo, tudo no mesmo lugar: títulos com letra nova e horários grandes (09h, 21h).",
-    "A tela Hoje diz o que fazer agora e tem o botão \"Revisar agora\"; na revisão, o rodapé mostra quantos cortes você já marcou.",
-    "O menu cabe inteiro em telas pequenas; nelas, a versão do app aparece em Ajuda.",
-    "Tema novo \"Brasa\" (coral, a cor da logo) em Configurações › Sistema e atualizações › Cores do app. Quem já usa continua com as cores de antes."
+    "O app agora serve para qualquer canal: cada canal tem um tipo (Vlog, Motorista de app, Podcast/entrevista). No canal do Danilo nada muda.",
+    "Seus canais: criar, renomear, escolher o padrão e apagar sem perder lotes. Nome, @ e regras do lote agora são de cada canal.",
+    "Placa que fica muito tempo na tela (trânsito, semáforo) agora fica borrada do começo ao fim.",
+    "As chaves da API ficam protegidas pelo Windows, e o app só instala atualização com a assinatura do Destaq.",
+    "Opcional: mais sugestões por lote (até 20), em Lote e regras."
   ]
 }
