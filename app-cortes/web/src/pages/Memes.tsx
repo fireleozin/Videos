@@ -511,7 +511,7 @@ export default function Memes() {
         <>
           <input ref={inputZip} type="file" accept=".zip,application/zip" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) importar(f); e.target.value = '' }} />
           <Botao variante="fantasma" icone={Upload} carregando={importando} disabled={!dados} title="Abrir o .zip de memes que alguém mandou" onClick={() => inputZip.current?.click()}>Receber memes</Botao>
-          <Botao icone={Send} disabled={!n.aprovado} title="Gera um .zip com os aprovados para mandar a outro PC (ex.: o do Danilo)" onClick={exportar}>Mandar aprovados</Botao>
+          <Botao icone={Send} disabled={!n.aprovado} title="Gera um .zip com os aprovados para mandar a outro PC" onClick={exportar}>Mandar aprovados</Botao>
           <Botao variante="primario" icone={Plus} disabled={!dados} onClick={() => setAdicionando(true)}>Adicionar meme</Botao>
         </>
       )}>

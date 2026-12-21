@@ -181,7 +181,9 @@ def test_gravar_atomico_preso_nao_deixa_tmp(tmp_path, monkeypatch):
 
 
 def test_regras_do_canal():
-    assert C.regras_do_canal("danilo") == C.REGRAS and C.regras_do_canal(None) == C.REGRAS
+    # 1.7.2: nenhum canal usa o regras.md do app (o do Danilo foi copiado para a pasta dele na migração)
+    assert C.regras_do_canal("danilo") == C.DADOS / "canais" / "danilo" / "regras.md"
+    assert C.regras_do_canal(None).parent.parent == C.DADOS / "canais"
     assert C.regras_do_canal("outro_canal").parent.name == "outro_canal"
     assert "_invalido" in str(C.regras_do_canal("../../etc"))
 

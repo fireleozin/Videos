@@ -438,8 +438,9 @@ function useGravador(max: number) {
   return { gravando, seg, comecar, parar }
 }
 
-const ROTEIRO = 'Fala, rapaziada! Hoje eu vou contar como foi o meu dia rodando de aplicativo. Saí cedo, peguei trânsito, ' +
-  'mas fiz umas corridas boas. A meta era duzentos reais, e no fim do dia eu passei da meta. Bora que bora, que amanhã tem mais!'
+// 1.7.2: roteiro neutro (rico em sons do português, sem tema de nenhum canal)
+const ROTEIRO = 'Olá! Hoje eu vou contar uma história que aconteceu comigo. Saí cedo de casa, peguei chuva no caminho, ' +
+  'mas no fim deu tudo certo. Foram vinte minutos de risada e uma surpresa no final. Se gostou, fica por aqui que amanhã tem mais!'
 
 function NovaVoz({ consentimento, limites, criada, fechar }:
   { consentimento: string; limites: TelaVoz['limites']; criada: (p: PerfilVoz) => void; fechar?: () => void }) {
@@ -464,7 +465,7 @@ function NovaVoz({ consentimento, limites, criada, fechar }:
   return (
     <div className="space-y-4">
       <Campo rotulo="Nome da voz" htmlFor="voz-nome">
-        <input id="voz-nome" className="campo" maxLength={60} placeholder="Ex.: Danilo" value={nome} onChange={(e) => setNome(e.target.value)} />
+        <input id="voz-nome" className="campo" maxLength={60} placeholder="Ex.: Minha voz" value={nome} onChange={(e) => setNome(e.target.value)} />
       </Campo>
       <div>
         <div className="rotulo">Gravação de referência</div>

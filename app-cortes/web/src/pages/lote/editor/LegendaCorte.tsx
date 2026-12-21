@@ -52,7 +52,7 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
   const toast = useToast()
   const [linhas, setLinhas] = useState<LinhaLegenda[] | null>(null)
   const [semFala, setSemFala] = useState(false)
-  const [canal, setCanal] = useState('danilo')
+  const [canal, setCanal] = useState('')
   const [erro, setErro] = useState<string | null>(null)
   const [editando, setEditando] = useState<string | null>(null)
   const [filtro, setFiltro] = useState('')
@@ -63,7 +63,7 @@ export function LegendaCorte({ item, loteId, mudar, tempo, ir, tocar, aoGerar, g
     let vivo = true
     const t = setTimeout(() => {
       apiLegenda.linhas(loteId, { trechos: item.trechos, legenda_trocas: item.legenda_trocas ?? [], ocultar: item.ocultar ?? [] })
-        .then((r) => { if (vivo) { setLinhas(r.linhas); setSemFala(r.sem_transcricao); setCanal(r.canal || 'danilo'); setErro(null) } })
+        .then((r) => { if (vivo) { setLinhas(r.linhas); setSemFala(r.sem_transcricao); setCanal(r.canal || ''); setErro(null) } })
         .catch((e) => { if (vivo) setErro(e instanceof Error ? e.message : String(e)) })
     }, 250)
     return () => { vivo = false; clearTimeout(t) }

@@ -42,7 +42,7 @@ export function LegendaCanal({ canal, nomeCanal }: { canal: string; nomeCanal: s
     <Interruptor ligado={ligado} desativado={salvando} mudar={(v) => void mudar(v)}
       rotulo={`Hora e números em algarismo${padrao}`}
       descricao={<>
-        <span className="block font-medium text-texto2">às onze e meia → às 11:30 · três corridas → 3 corridas</span>
+        <span className="block font-medium text-texto2">às onze e meia → às 11:30 · três vezes → 3 vezes</span>
         <span className="block">“Um cara”, “uma vez” e “meio-dia” ficam por extenso. Valor em reais continua verde, com R$.</span>
       </>} />
   )

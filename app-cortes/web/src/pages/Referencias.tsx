@@ -6,7 +6,7 @@ import type { Referencia, TemaReferencia } from '../api/types'
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { ErroCarregar, Aviso, Barra, Botao, Cartao, Esqueleto, Interruptor, Pagina, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
-import { ROTULO_TEMA, useApp, useCanais } from '../lib/contexto'
+import { ROTULO_TEMA, recursosDo, useApp, useCanais } from '../lib/contexto'
 import { cx, mmss } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { ehLink } from '../lib/plataforma'
@@ -240,6 +240,8 @@ export default function Referencias() {
   const semIA = config?.acesso_claude === 'offline'
   const canal = q.get('canal') || canais.dados?.padrao || ''
   const nomeCanal = canais.nomeDe(canal)
+  // 1.7.2: os temas "Meta financeira / Vlog pessoal / Carros" eram os pilares de um canal de motorista: só nesse tipo
+  const temasMotorista = recursosDo(canais.canalDe(canal)).motorista
   const { dados, carregando, erro: erroRefs, setDados, recarregar } = useDados(
     () => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal], (d) => (d?.some(analisando) ? 4000 : 0))
   const [nome, setNome] = useState('')
@@ -313,7 +315,8 @@ export default function Referencias() {
         <Cartao className="h-fit p-5">
           <TituloSecao titulo="Nova referência" descricao={nomeCanal ? `Para o canal ${nomeCanal}.` : undefined} />
           <label className="rotulo" htmlFor="ref-nome">Nome</label>
-          <input id="ref-nome" className="campo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: canal de motorista com humor" />
+          <input id="ref-nome" className="campo" value={nome} onChange={(e) => setNome(e.target.value)} placeholder={temasMotorista ? 'Ex.: canal de motorista com humor' : 'Ex.: canal que eu gosto de assistir'} />
+          {temasMotorista && <>
           <label className="rotulo mt-4" htmlFor="ref-tema">Tema</label>
           <Selecao id="ref-tema" value={tema} onChange={(e) => setTema(e.target.value as TemaReferencia)}>
             <option value="">Outro</option>
@@ -321,6 +324,7 @@ export default function Referencias() {
             <option value="vlog_pessoal">Vlog pessoal</option>
             <option value="carros">Carros</option>
           </Selecao>
+          </>}
           <label className="rotulo mt-4" htmlFor="ref-links">Links (um por linha)</label>
           <textarea id="ref-links" rows={5} className="campo resize-y text-[13px]" value={links} onChange={(e) => setLinks(e.target.value)} spellCheck={false}
             placeholder={'https://www.youtube.com/@canal\nhttps://www.tiktok.com/@perfil'} />

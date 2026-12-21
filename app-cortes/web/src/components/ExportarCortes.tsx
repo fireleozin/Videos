@@ -55,11 +55,11 @@ export function ModalExportar({ itens, aberto, fechar, aoTerminar }:
     <Modal aberto={aberto} fechar={copiando ? () => {} : fechar} titulo={`Exportar ${plural(itens.length, 'vídeo', 'vídeos')}`} largura="max-w-lg">
       {!estado && (
         <>
-          <p className="-mt-1 text-[13px] leading-5 text-texto2">Copia os vídeos prontos para uma pasta ou um pen drive (para levar ao PC do Danilo ou guardar). Os originais continuam no app.</p>
+          <p className="-mt-1 text-[13px] leading-5 text-texto2">Copia os vídeos prontos para uma pasta ou um pen drive (para levar a outro PC ou guardar). Os originais continuam no app.</p>
           <label className="rotulo mt-4" htmlFor="destino-exp">Para onde copiar</label>
           <div className="flex gap-2">
             <input id="destino-exp" className="campo min-w-0 flex-1 font-mono text-[13px]" value={destino} onChange={(e) => setDestino(e.target.value)}
-              placeholder="E:\Cortes do Danilo" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter' && destino.trim()) void comecar() }} />
+              placeholder="E:\Cortes prontos" spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter' && destino.trim()) void comecar() }} />
             <Botao icone={FolderSearch} carregando={escolhendo} onClick={escolher}>Escolher…</Botao>
           </div>
           <p className="mt-1.5 flex items-center gap-1.5 text-[12px] leading-4 text-texto3"><Usb className="h-3.5 w-3.5 shrink-0" aria-hidden />Pen drive: conecte antes e escolha a letra dele (ex.: E:). O disco C: não é usado.</p>

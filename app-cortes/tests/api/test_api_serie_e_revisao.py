@@ -73,8 +73,9 @@ def test_fontes_so_da_lista(cliente):
 
 def test_hashtags_por_canal(cliente):
     cliente.post("/api/canais", json={"nome": "Cortes Alanzoka"})
-    # antes de migrar: a lista antiga vale só para o canal padrão
-    antiga = config.carregar()["hashtags"]
+    # a lista antiga (global) foi gravada só no canal padrão na migração da 1.7.2
+    antiga = next(c for c in config.carregar()["canais"] if c["id"] == "danilo")["hashtags"]
+    assert antiga.startswith("#motoristadeaplicativo") and config.carregar()["hashtags"] == ""
     assert cliente.get("/api/canais/danilo/hashtags").json()["hashtags"] == antiga
     assert cliente.get("/api/canais/cortes_alanzoka/hashtags").json()["hashtags"] == ""
     # salvar o outro canal não tira as do padrão; "#" automático, sem espaço, sem repetir

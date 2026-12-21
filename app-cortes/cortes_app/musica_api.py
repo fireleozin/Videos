@@ -9,7 +9,7 @@ from fastapi import APIRouter, Body
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
 
-from . import config, musica_yt
+from . import canais, config, musica_yt
 
 router = APIRouter(prefix="/api/musica")
 
@@ -24,7 +24,7 @@ def _erro(status: int, msg: str):
 
 def _canal(canal: str) -> str:
     cfg = config.carregar()
-    canal = (canal or cfg.get("canal_padrao") or "danilo").strip()
+    canal = (canal or canais.canal_padrao(cfg)).strip()
     if canal not in {c.get("id") for c in cfg.get("canais") or []}:
         _erro(404, "Canal não encontrado.")
     return canal

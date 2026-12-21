@@ -82,7 +82,7 @@ export const HashtagsCanal = forwardRef<ControleSalvar, { canal: string; nomeCan
         </span>
       </div>
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
-        Vão no fim da descrição de cada corte deste canal. Use de 3 a 5. Aperte Enter ou vírgula para cada uma; os espaços somem (motorista de app vira #motoristadeapp).
+        Vão no fim da descrição de cada corte deste canal. Use de 3 a 5. Aperte Enter ou vírgula para cada uma; os espaços somem (receita de bolo vira #receitadebolo).
         {n > 5 && <span className="text-atencao"> Agora são {n}: muitas parecem propaganda e não ajudam.</span>}
       </p>
     </div>

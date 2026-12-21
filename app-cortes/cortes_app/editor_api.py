@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import FileResponse
 
-from . import config, editor_render, midia, pausas, pipeline, transcrever
+from . import canais, config, editor_render, midia, pausas, pipeline, transcrever
 
 router = APIRouter(prefix="/api")
 
@@ -173,7 +173,7 @@ def salvar_vistas(lote: str, d: dict = Body(...)):
         pipeline.gravar(lote, "lote.json", dados)
     try:                      # 1.4.1: lembradas para os próximos lotes do mesmo canal e da mesma câmera
         from . import vistas_canal
-        vistas_canal.lembrar(dados.get("canal") or "danilo", dados, atual)
+        vistas_canal.lembrar(canais.canal_do_lote(dados, config.carregar()), dados, atual)
     except Exception:  # noqa: BLE001
         pass
     return {"vistas": _vistas_ui(lote, dados)}
@@ -419,7 +419,7 @@ def linhas_legenda(lote: str, d: dict = Body(...)):
     linhas = legendas.linhas_da_fala(trechos, trs, d.get("legenda_trocas"), cfg, d.get("ocultar"),
                                      curta=bool(d.get("curta")))
     return {"linhas": linhas, "sem_transcricao": not any((x or {}).get("palavras") for x in trs.values()),
-            "canal": dados.get("canal") or "danilo"}      # o "jeito de falar" que a aba grava é DESTE canal
+            "canal": canais.canal_do_lote(dados, config.carregar())}   # o "jeito de falar" que a aba grava é DESTE canal
 
 
 # ------------------------------------------------------------------ 1.6.2 (R3): buscar uma palavra na fala

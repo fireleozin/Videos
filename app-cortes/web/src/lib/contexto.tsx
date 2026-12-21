@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
-import type { Atividade, Config, Sistema } from '../api/types'
+import type { Atividade, Canal, Config, RecursosCanal, Sistema } from '../api/types'
 import { useDados } from './hooks'
 import { aplicarTema, ehTema } from './tema'
 
@@ -105,7 +105,21 @@ function useAvisosDeFim(atividade?: Atividade) {
 export function useCanais() {
   const r = useDados(api.canais, [])
   const nomeDe = (id?: string) => r.dados?.canais.find((c) => c.id === id)?.nome ?? id ?? ''
-  return { ...r, nomeDe }
+  /** 1.7.2: o canal (com tipo, regras do lote e identidade); sem id, o canal padrão */
+  const canalDe = (id?: string | null) => r.dados?.canais.find((c) => c.id === (id || r.dados?.padrao))
+  return { ...r, nomeDe, canalDe }
+}
+
+/** 1.7.2: o que o tipo do canal mostra (sem o canal carregado: nada de motorista). */
+export function recursosDo(c?: Canal | null): RecursosCanal {
+  return c?.recursos ?? { motorista: false, duas_pessoas: false, gravacao: 'vlog' }
+}
+
+/** "5 cortes, 2 com mais de 1 minuto" com os números do canal (regras do lote). */
+export function textoLote(c?: Canal | null, padrao = { cortes: 5, longos: 0 }): string {
+  const n = c?.lote?.cortes ?? padrao.cortes
+  const l = c?.lote?.longos ?? padrao.longos
+  return `${n} ${n === 1 ? 'corte' : 'cortes'}${l > 0 ? `, ${l} com mais de 1 minuto` : ''}`
 }
 
 export const ROTULO_TEMA: Record<string, string> = {

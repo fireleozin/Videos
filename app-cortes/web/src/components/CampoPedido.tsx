@@ -4,9 +4,9 @@ import { MOCK, enviarArquivo } from '../api/client'
 import { cx } from '../lib/formato'
 
 const MAX_S = 60
-export const EXEMPLOS_PEDIDO = 'Ex.: foque nas corridas da noite · quero um corte só da história do brinco · mais engraçado, menos números · edição completa com ritmo rápido'
+export const EXEMPLOS_PEDIDO = 'Ex.: foque na parte da tarde · quero um corte só da história do brinco · mais engraçado, menos números · edição completa com ritmo rápido'
 /** exemplo da revisão da Edição completa (um vídeo só, montado) */
-export const EXEMPLOS_PEDIDO_EDICAO = 'Ex.: deixe mais rápido no começo e foque no fechamento do dia'
+export const EXEMPLOS_PEDIDO_EDICAO = 'Ex.: deixe mais rápido no começo e foque no final'
 
 /** Campo "O que você quer neste vídeo?" com o botão de microfone (gravação no navegador, transcrição NO PC). */
 export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, linhas = 3, exemplo = EXEMPLOS_PEDIDO }:

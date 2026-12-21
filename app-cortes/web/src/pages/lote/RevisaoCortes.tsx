@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapp
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Placar, Segmentado, useConfirmar } from '../../components/ui'
-import { useHorarios } from '../../lib/contexto'
+import { useCanais, useHorarios } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { CartaoCorteCompacto } from '../../components/CartaoCorteCompacto'
 import { Dica } from '../../components/Dica'
@@ -61,11 +61,11 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const [vistas, setVistas] = useState(false)
   // só a GoPro tem vistas (estrada e interior); celular deitado não
   const temGoPro = lote.videos.some((v) => cameraDe(v) === 'gopro')
-  // placas: padrão do canal do lote (no do Danilo, ligado desde o 1º quadro)
+  // placas: padrão do canal do lote (desde o 1º quadro, quando o canal liga)
   const [placasCanal, setPlacasCanal] = useState<boolean | undefined>(undefined)
   useEffect(() => {
     let vivo = true
-    api.opcoesCanal(lote.canal || 'danilo').then((r) => vivo && setPlacasCanal(!!r.opcoes.desfocar_placas)).catch(() => {})
+    api.opcoesCanal(lote.canal || '').then((r) => vivo && setPlacasCanal(!!r.opcoes.desfocar_placas)).catch(() => {})
     return () => { vivo = false }
   }, [lote.canal])
   const desfazer = useToastDesfazer()
@@ -136,8 +136,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   /** Prévia de um corte tocando grande no lugar do vídeo original. */
   const [assistindo, setAssistindo] = useState<string | null>(null)
   const player = useRef<HTMLVideoElement>(null)
-  const longoMin = config?.duracao_longa_min ?? 62
-  const exigidos = config?.cortes_longos ?? 2
+  // 1.7.2: as regras do lote são do CANAL do lote (5 cortes e 2 longos no do Danilo; neutro nos novos)
+  const canalLote = useCanais().canalDe(lote.canal)
+  const longoMin = canalLote?.lote?.duracao_longa_min ?? config?.duracao_longa_min ?? 62
+  const exigidos = canalLote?.lote?.longos ?? config?.cortes_longos ?? 2
 
   const tl = useDados(() => api.linhaDoTempo(lote.id, videoId), [lote.id, videoId])
   const video = lote.videos.find((v) => v.id === videoId)
@@ -151,7 +153,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   }, [plano.cortes, ordem])
 
   const aprovados = plano.cortes.filter((c) => c.aprovado)
-  const metaPostar = config?.cortes_por_lote ?? 5
+  const metaPostar = canalLote?.lote?.cortes ?? config?.cortes_por_lote ?? 5
   const paraPostar = lista.filter((c) => !c.reserva || c.aprovado)
   const reservas = lista.filter((c) => c.reserva && !c.aprovado)
   const rotuloDe = (c: Corte) => `${rotuloCorte(c, numero[c.id])} · ${c.titulo_gancho.length > 34 ? c.titulo_gancho.slice(0, 33) + '…' : c.titulo_gancho}`
@@ -180,12 +182,12 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const videoCurto = duracaoVideos > 0 && duracaoVideos < 600
   const oQueSobra = reservas.length ? ' Os outros ficam nas reservas, caso queira usar algum.'
     : sugestoes.length ? ' Há outras ideias em “Mais sugestões”, no fim da lista.'
-    : videoCurto ? ` ${lote.videos.length > 1 ? 'Os vídeos têm' : 'O vídeo tem'} só ${duracaoLonga(duracaoVideos)} e não ${fortes.length === 1 ? 'rendeu outro trecho bom' : 'renderam mais trechos bons'}. Para fechar os ${metaPostar} do dia, junte outro vídeo.`
-    : ` Não sobrou outro trecho bom. Para fechar os ${metaPostar} do dia, junte outro vídeo.`
+    : videoCurto ? ` ${lote.videos.length > 1 ? 'Os vídeos têm' : 'O vídeo tem'} só ${duracaoLonga(duracaoVideos)} e não ${fortes.length === 1 ? 'rendeu outro trecho bom' : 'renderam mais trechos bons'}. Para fechar os ${metaPostar} do lote, junte outro vídeo.`
+    : ` Não sobrou outro trecho bom. Para fechar os ${metaPostar} do lote, junte outro vídeo.`
   const reservasOrdenadas = [...reservas].sort((a, b) => Number(ehForte(b)) - Number(ehForte(a)) || b.forca - a.forca)
   const algumaAutomacao = plano.cortes.some((c) => resumoAutomacao(c, padroes).length > 0)
   const pendencias = [
-    falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do dia`,
+    falta > 0 && !soFortes && `Falta ${plural(falta, 'corte', 'cortes')} para fechar os ${metaPostar} do lote`,
     longos < exigidos && `Falta ${plural(exigidos - longos, 'corte', 'cortes')} com mais de 1 min (a regra pede ${exigidos} para monetizar)`,
     ...repetidos.map((h) => `Dois cortes estão às ${h}: troque o horário de um deles`),
   ].filter(Boolean) as string[]
@@ -314,7 +316,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     if (!de || /\s/.test(de)) { toast.erro('Dá para corrigir uma palavra por vez.'); return false }
     try {
       const cfg = await api.config()
-      const canal = lote.canal || 'danilo'
+      const canal = lote.canal || ''
       const linhas = (cfg.jeito_de_falar?.[canal] ?? '').split('\n').filter((l) => l.trim() && l.split('=')[0].trim().toLowerCase() !== de)
       await api.salvarConfig({ jeito_de_falar: { ...(cfg.jeito_de_falar ?? {}), [canal]: [...linhas, `${de} = ${certa}`].join('\n') } })
       toast.ok(`“${certa}” vai sair certo nas legendas deste canal (Configurações › Lote e regras › Jeito de falar).`)
@@ -327,7 +329,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
 
   /** "Liberar sempre este nome neste canal" (o app para de bipar o nome nos próximos lotes do canal). */
   async function liberarNome(nome: string) {
-    const canal = lote.canal || 'danilo'
+    const canal = lote.canal || ''
     try {
       await api.liberarNome(canal, nome)          // o aviso com "Desfazer" vem do painel
       return true
@@ -338,7 +340,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   }
 
   async function desfazerNome(nome: string) {
-    try { await api.tirarNomeLiberado(lote.canal || 'danilo', nome) } catch (e) { toast.erro(e) }
+    try { await api.tirarNomeLiberado(lote.canal || '', nome) } catch (e) { toast.erro(e) }
   }
 
   /** Parte 1/2: a outra parte fora dos cortes do dia, ou a Parte 2 marcada antes da 1 (conferido a cada mudança). */

@@ -66,7 +66,7 @@ function MaisAjustes({ c, mudar, abrirEditor, placasCanal }: { c: Corte; mudar: 
     { aba: 'tempo', nome: 'Tempo', valor: `${c.trechos.length} ${c.trechos.length === 1 ? 'trecho' : 'trechos'} · ${mmss(dur)}` },
     { aba: 'legenda', nome: 'Legenda', valor: c.legenda_trocas?.length ? `${c.legenda_trocas.length} ${c.legenda_trocas.length === 1 ? 'frase trocada' : 'frases trocadas'}` : 'como o app ouviu' },
     { aba: 'efeitos', nome: 'Efeitos', valor: ef ? `${ef} ${ef === 1 ? 'efeito' : 'efeitos'}` : 'nenhum' },
-    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'passageiros', (c.placas_auto ?? placasCanal) && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
+    { aba: 'desfoque', nome: 'Desfoque', valor: [c.desfocar && 'rostos', (c.placas_auto ?? placasCanal) && 'placas', areas && `${areas} ${areas === 1 ? 'área' : 'áreas'}`].filter(Boolean).join(' · ') || 'nada desfocado' },
   ]
   return (
     <div id={`ajustes-${c.id}`} className="mt-3 animate-entra rounded-xl border border-linha bg-painel2/40 p-4">
@@ -169,7 +169,7 @@ export function avisoSimples(t: string): string {
   if (/fala-chave/i.test(t) && /não existe/i.test(t)) return 'O Claude citou uma frase que não está no vídeo, por isso este corte ficou de fora.'
   if (/lista do que esconder.*não foi refeita/i.test(t)) return 'Você mudou o trecho, mas falta a transcrição de um vídeo: o app não refez os bipes. Confira o corte antes de gerar.'
   if (/^Rebaixado para a reserva: /i.test(t)) return t.replace(/^Rebaixado para a reserva: /i, 'Foi para as reservas: ')
-  if (/sem ninguém na câmera/i.test(t)) return 'Começa sem ninguém na câmera (só o painel ou a estrada nos primeiros segundos).'
+  if (/sem ninguém na câmera/i.test(t)) return 'Começa sem ninguém na câmera (só a paisagem ou objetos nos primeiros segundos).'
   return t
 }
 
@@ -291,7 +291,7 @@ export const CartaoCorte = memo(function CartaoCorte({
     ...(resumoEd ? [{ chave: 'ed', nome: resumoEd, no: <button type="button" onClick={(e) => { e.stopPropagation(); setEditor('efeitos') }} className="rounded-full" title="Abrir o editor"><Selo icone={Film}>{resumoEd}</Selo></button> }] : []),
     ...(c.pergunta_resultado ? [{ chave: 'perg', nome: 'Pergunta do resultado', no: <SeloPergunta c={c} /> }] : []),
     ...(c.manual ? [{ chave: 'mao', nome: 'Feito à mão', no: <Selo icone={Scissors} titulo="Corte feito à mão em “Meus trechos”">Feito à mão</Selo> }] : []),
-    ...(c.desfocar ? [{ chave: 'desf', nome: 'Com desfoque', no: <Selo icone={EyeOff} titulo="Os rostos dos passageiros saem desfocados neste corte">Com desfoque</Selo> }] : []),
+    ...(c.desfocar ? [{ chave: 'desf', nome: 'Com desfoque', no: <Selo icone={EyeOff} titulo="Os rostos das outras pessoas saem desfocados neste corte">Com desfoque</Selo> }] : []),
     ...(temMusica ? [{ chave: 'mus', nome: 'Música do corte', no: <SeloMusicaCorte valor={c.musica} /> }] : []),
     ...(usaHdr(videos, c.trechos.map((t) => t.video)) ? [{ chave: 'hdr', nome: 'Cor do celular corrigida (HDR)', no: <SeloHdr /> }] : []),
     ...(c.trechos.length > 1 ? [{ chave: 'tr', nome: `${c.trechos.length} trechos`, no: <span className="whitespace-nowrap text-[12px] text-texto3">{c.trechos.length} trechos</span> }] : []),

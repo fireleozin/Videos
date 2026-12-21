@@ -251,7 +251,7 @@ export default function LotePagina() {
   )
   const acoes = (
     <>
-      {lote.etapa === 'revisao' && lote.modo === 'cortes' && <AjudaRevisao />}
+      {lote.etapa === 'revisao' && lote.modo === 'cortes' && <AjudaRevisao canal={lote.canal} />}
       {/* com falhas, "Gerar tudo de novo" fica aqui, longe de "Tentar de novo só este corte" */}
       {lote.etapa === 'pronto' && falhas.length > 0 && !lote.originais_apagados && (
         <Botao variante="fantasma" icone={RotateCcw} carregando={gerando} onClick={() => renderizar(undefined, { prontos: lote.prontos.length, falhas: falhas.length })}>Gerar tudo de novo</Botao>

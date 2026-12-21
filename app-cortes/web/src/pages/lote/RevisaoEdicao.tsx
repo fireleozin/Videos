@@ -234,7 +234,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
               </div>
             )}
             <Interruptor ligado={e.tirar_pausas} mudar={(v) => mudar((x) => { x.tirar_pausas = v })} rotulo="Tirar pausas" descricao="Cortes secos nos silêncios; risadas e reações ficam." />
-            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar passageiros" descricao="Desfoca o rosto dos passageiros no vídeo todo." />
+            <Interruptor ligado={e.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas" descricao="Desfoca o rosto de quem não é você no vídeo todo." />
           </div>
           {!horizontal && (
             <div className="mt-3">

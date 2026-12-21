@@ -10,15 +10,16 @@ import type { ElementoTela, Plataforma } from './SobreposicaoZonas'
 export const ehProvisorio = (nome?: string, arroba?: string) =>
   !nome?.trim() || /^seu canal$/i.test(nome.trim()) || !arroba?.trim() || /^@?seucanal$/i.test(arroba.trim())
 
-/** A aparência como a prévia deve mostrar: nome e @ de Configurações › Canal (o lugar único deles) e,
+/** A aparência como a prévia deve mostrar: nome e @ do canal (Configurações › Canal; 1.7.2: de cada canal) e,
  *  com o nome ainda provisório, sem a identidade (para não parecer definitiva). */
-export function aparenciaDaPrevia(a: Aparencia, config?: Config): Aparencia {
-  const nome = config?.nome_canal ?? a.identidade.nome
-  const arroba = config?.arroba ?? a.identidade.arroba
+export function aparenciaDaPrevia(a: Aparencia, ident?: { nome?: string; arroba?: string } | null, config?: Config): Aparencia {
+  const nome = ident?.nome ?? config?.nome_canal ?? a.identidade.nome
+  const arroba = ident?.arroba ?? config?.arroba ?? a.identidade.arroba
   return { ...a, identidade: { ...a.identidade, nome, arroba, mostrar: a.identidade.mostrar && !ehProvisorio(nome, arroba) } }
 }
 
-// Prévia ao vivo: o estilo da Aparência desenhado em CSS sobre uma cena de exemplo (motorista no carro, à noite).
+// Prévia ao vivo: o estilo da Aparência desenhado em CSS sobre uma cena de exemplo. 1.7.2: cena neutra (pessoa falando
+// para a câmera num cômodo); a do carro à noite só no tipo de canal Motorista de app.
 // Medidas pensadas num quadro de 1080 px de largura e reduzidas para o tamanho do celular na tela.
 
 function Pessoa({ x, escala = 1, cor = '#2d2f3d' }: { x: number; escala?: number; cor?: string }) {
@@ -31,9 +32,33 @@ function Pessoa({ x, escala = 1, cor = '#2d2f3d' }: { x: number; escala?: number
   )
 }
 
-function Cena({ modo }: { modo: Enquadramento }) {
-  // Interior do carro: para-brisa com estrada noturna em cima, painel e pessoa(s).
-  const fundo = (
+function Cena({ modo, carro }: { modo: Enquadramento; carro: boolean }) {
+  // carro: para-brisa com estrada noturna em cima, painel e pessoa(s); senão: parede, janela e luminária
+  const fundo = !carro ? (
+    <>
+      <defs>
+        <linearGradient id="pc-parede" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#2a2633" />
+          <stop offset="1" stopColor="#14131a" />
+        </linearGradient>
+        <linearGradient id="pc-ceu" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#7fa6c9" />
+          <stop offset="1" stopColor="#e9c49a" />
+        </linearGradient>
+        <radialGradient id="pc-luz" cx=".28" cy=".3" r=".55">
+          <stop offset="0" stopColor="#ffd9a0" stopOpacity=".32" />
+          <stop offset="1" stopColor="#ffd9a0" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="360" height="640" fill="url(#pc-parede)" />
+      <rect x="214" y="70" width="112" height="150" rx="6" fill="url(#pc-ceu)" opacity=".75" />
+      <path d="M270 70 L270 220 M214 145 L326 145" stroke="#2a2633" strokeWidth="6" />
+      <path d="M36 96 L84 96 L74 132 L46 132 Z" fill="#e8b66a" opacity=".8" />
+      <rect x="58" y="132" width="4" height="120" fill="#3a3544" />
+      <rect x="0" y="470" width="360" height="170" fill="#1c1a22" />
+      <rect width="360" height="640" fill="url(#pc-luz)" />
+    </>
+  ) : (
     <>
       <defs>
         <linearGradient id="pc-ceu" x1="0" y1="0" x2="0" y2="1">
@@ -73,7 +98,7 @@ function Cena({ modo }: { modo: Enquadramento }) {
         <rect y="218" width="360" height="203" fill="#0d0e14" />
         <svg x="0" y="218" width="360" height="203" viewBox="0 0 360 203" preserveAspectRatio="xMidYMid slice">
           <rect width="360" height="203" fill="#141622" />
-          <path d="M10 6 L350 6 L360 110 L0 110 Z" fill="url(#pc-ceu)" />
+          {carro ? <path d="M10 6 L350 6 L360 110 L0 110 Z" fill="url(#pc-ceu)" /> : <rect x="230" y="14" width="90" height="80" rx="4" fill="url(#pc-ceu)" opacity=".7" />}
           <g transform="translate(0 203)"><Pessoa x={110} escala={1.1} /><Pessoa x={262} escala={0.95} cor="#3b3446" /></g>
         </svg>
       </svg>
@@ -207,8 +232,8 @@ export function elementosDaPrevia(a: Aparencia, estiloGancho: string): (Elemento
 }
 
 export function PreviaCelular({
-  aparencia, largura = 260, titulo = 'Ela jurou que eu era o ex dela 😳', legenda = ['EU', 'NUNCA', 'VI'],
-  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho, estiloLegenda, logoUrl,
+  aparencia, largura = 260, titulo, legenda = ['EU', 'NÃO', 'ACREDITEI'],
+  destaque = 1, modo = 'auto', horizontal, moldura = true, className, zonas, estiloGancho, estiloLegenda, logoUrl, motorista = false,
 }: {
   aparencia: Aparencia
   largura?: number
@@ -227,7 +252,10 @@ export function PreviaCelular({
   estiloLegenda?: string
   /** 1.5: imagem da logo própria (só aparece com aparencia.logo.mostrar) */
   logoUrl?: string | null
+  /** 1.7.2: canal do tipo Motorista de app: cena do carro e rótulo de corrida no pop-up */
+  motorista?: boolean
 }) {
+  titulo ??= motorista ? 'Ela jurou que eu era o ex dela 😳' : 'Ninguém esperava esse final 😳'
   const w = horizontal ? largura : largura
   const h = horizontal ? (largura * 9) / 16 : (largura * 16) / 9
   const k = (horizontal ? h : w) / 1080 // escala de "px do vídeo" para px da tela
@@ -264,7 +292,7 @@ export function PreviaCelular({
 
   const tela = (
     <div className="relative overflow-hidden bg-black" style={{ width: w, height: h, borderRadius: moldura ? (horizontal ? 14 : 26) : 8 }}>
-      <Cena modo={horizontal ? 'cinema' : modo} />
+      <Cena modo={horizontal ? 'cinema' : modo} carro={motorista} />
       {md.mostrar && md.texto && (
         <div className="absolute font-bold uppercase text-white/40" style={{ top: 34 * k * 2, right: 36 * k, fontSize: 30 * k, letterSpacing: '0.04em' }}>
           {md.texto}
@@ -296,7 +324,7 @@ export function PreviaCelular({
             maxWidth: '72%', fontSize: 46 * k * (l.tamanho_pct / 100), fontWeight: 600, lineHeight: 1.3,
             background: 'rgba(0,0,0,.4)', padding: `${6 * k}px ${18 * k}px`, borderRadius: 8 * k,
             boxDecorationBreak: 'clone', WebkitBoxDecorationBreak: 'clone',
-          }}>{legenda.length > 3 ? legenda.join(' ') : 'Eu nunca vi uma corrida dessas, mano. Ela entrou já falando do ex'}</span>
+          }}>{legenda.length > 3 ? legenda.join(' ') : motorista ? 'Eu nunca vi uma corrida dessas, mano. Ela entrou já falando do ex' : 'Eu não acreditei no que aconteceu. Ela chegou já contando a história'}</span>
         </div>
       ) : ESTILOS_LEGENDA_NOVOS.has(estiloLeg) ? (
         <LegendaNova estilo={estiloLeg} l={l} k={k} emoji={!!l.emoji} />
@@ -331,7 +359,7 @@ export function PreviaCelular({
       )}
       {temPopup && (
         <div ref={refPopup} className="pointer-events-none absolute inset-0">
-          <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top={topoPopup != null ? `${topoPopup}px` : '30%'} />
+          <PopupPrevia estilo={aparencia.memes.estilo_popup ?? 'classico'} k={k} top={topoPopup != null ? `${topoPopup}px` : '30%'} motorista={motorista} />
         </div>
       )}
       {id.mostrar && !horizontal && (
@@ -367,7 +395,7 @@ export function PreviaCelular({
 
 
 /** Pop-up de dinheiro na prévia, no estilo escolhido (imita o que legendas._desenho_popup desenha no vídeo). */
-function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: string }) {
+function PopupPrevia({ estilo, k, top, motorista = false }: { estilo: string; k: number; top: string; motorista?: boolean }) {
   // como o motor (legendas._popup): no meio, a 30% da altura (acima da cabeça, longe da legenda e dos botões)
   const base: React.CSSProperties = { position: 'absolute', left: '50%', top, translate: '-50% -50%', fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
   const f = 64 * k
@@ -380,7 +408,7 @@ function PopupPrevia({ estilo, k, top }: { estilo: string; k: number; top: strin
       return (
         <div style={{ ...base, right: 50 * k, background: '#141615', border: `${2 * k}px solid rgba(62,229,138,.6)`, borderRadius: 22 * k,
           padding: `${14 * k}px ${30 * k}px`, boxShadow: `0 ${8 * k}px ${26 * k}px rgba(0,0,0,.6)`, textAlign: 'center' }}>
-          <div style={{ fontSize: f * 0.4, color: '#C4CAC7', fontWeight: 700, letterSpacing: f * 0.04 }}>GANHO DA CORRIDA</div>
+          {motorista && <div style={{ fontSize: f * 0.4, color: '#C4CAC7', fontWeight: 700, letterSpacing: f * 0.04 }}>GANHO DA CORRIDA</div>}
           <div style={{ fontSize: f * 1.15, color: '#3EE58A' }}>R$ 300,00</div>
         </div>
       )

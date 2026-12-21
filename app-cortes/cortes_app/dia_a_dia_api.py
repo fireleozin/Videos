@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, HTTPException, Request
 from fastapi.responses import Response
 
-from . import config
+from . import canais, config
 
 router = APIRouter(prefix="/api")
 
@@ -193,7 +193,7 @@ def previsao(minutos: float = 30.0, modo: str = "cortes", canal: str = ""):
         modo = "cortes"
     cfg = config.carregar()
     canal = canal if any(isinstance(c, dict) and c.get("id") == canal for c in cfg.get("canais") or []) else \
-        (cfg.get("canal_padrao") or "danilo")
+        canais.canal_padrao(cfg)
     return pv.estimar(max(0.1, min(float(minutos), 24 * 60)), modo,
                       placas=bool(canal_opcoes.valor(cfg, canal, "desfocar_placas")))
 
@@ -226,7 +226,8 @@ def salvar_comentario(lote: str, item: str, d: dict = Body(...)):
             c.pop("comentario_fixar", None)
     alvo = _editar_item(lote, item, mudar)
     dados = pipeline.ler(lote, "lote.json", {}) or {}
-    return comentario.do_item(alvo, config.carregar(), dados.get("canal") or "danilo", lote)
+    cfg = config.carregar()
+    return comentario.do_item(alvo, cfg, canais.canal_do_lote(dados, cfg), lote)
 
 
 @router.put("/cortes/{lote}/{item}/resultado")
@@ -358,7 +359,8 @@ async def pacote_importar(request: Request):
     from . import pacote_canal
     conteudo, form = await _zip_do_form(request)
     try:
-        return pacote_canal.importar(conteudo, trocar_logo=str(form.get("trocar_logo") or "") in ("1", "true", "sim"))
+        return pacote_canal.importar(conteudo, trocar_logo=str(form.get("trocar_logo") or "") in ("1", "true", "sim"),
+                                     tornar_padrao=str(form.get("tornar_padrao") or "") in ("1", "true", "sim"))
     except pacote_canal.ErroPacote as e:
         _erro(400, str(e))
 
@@ -377,7 +379,8 @@ def estoque(hoje: str = "", agora: str = ""):
     from . import agenda_dia
     from .servidor import biblioteca
     hoje, agora = _hoje_agora(hoje, agora)
-    return agenda_dia.planejar(biblioteca(), config.carregar().get("horarios") or [], hoje, agora)
+    cfg = config.carregar()             # 1.7.2: os horários são do canal (o padrão)
+    return agenda_dia.planejar(biblioteca(), canais.lote(cfg, canais.canal_padrao(cfg))["horarios"], hoje, agora)
 
 
 @router.post("/agenda/estoque")

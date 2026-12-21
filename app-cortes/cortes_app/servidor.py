@@ -33,6 +33,7 @@ from . import midia, pausas, pipeline, referencias, selecionar, transcrever  # n
 
 from . import atualizacao  # noqa: E402
 from . import comentario  # noqa: E402  (H1: comentário para fixar)
+from . import canais as canais_mod  # noqa: E402  (1.7.2: canais neutros)
 from .janela import abrir_janela  # noqa: E402,F401
 
 VERSAO = atualizacao.instalada().get("versao") or "dev"
@@ -51,6 +52,7 @@ from .musica_api import router as _musica_router; app.include_router(_musica_rou
 from .efeitos_prontos_api import router as _prontos_router; app.include_router(_prontos_router)  # noqa: E402,E702  efeitos prontos, animações e logo (1.5)
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
 from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
+from .canais_api import router as _canais_router; app.include_router(_canais_router)  # noqa: E402,E702  canais (1.7.2)
 from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
 from .fila_api import router as _fila_router; app.include_router(_fila_router)  # noqa: E402,E702  fila da noite e PC leve (1.6.1)
 from .capitulos_api import router as _cap_router; app.include_router(_cap_router)  # noqa: E402,E702  capítulos do YouTube (1.6.2)
@@ -259,6 +261,8 @@ async def salvar_config(request: Request):
     novo.pop("tem_chave", None)
     novo.pop("aparencia", None)
     novo.pop("canais", None)       # canais e a série de cada um têm rotas próprias (cópia antiga da tela desfaria)
+    for k in ("canal_padrao", "canal_legado", "canais_apagados", "versao_canais"):   # 1.7.2: só pelas rotas dos canais
+        novo.pop(k, None)
     for k, v in novo.items():
         if k in config.PADRAO:
             cfg[k] = v
@@ -272,6 +276,20 @@ async def salvar_config(request: Request):
     return ler_config()
 
 
+_LEGADO_CACHE: dict = {}
+
+
+def _canal_legado() -> str:
+    """Dono dos lotes e referências antigos (sem o campo "canal"): uma leitura da config enquanto ela não muda."""
+    try:
+        mtime = config.CONFIG_FILE.stat().st_mtime if config.CONFIG_FILE.exists() else 0
+    except OSError:
+        mtime = 0
+    if _LEGADO_CACHE.get("mtime") != mtime or "valor" not in _LEGADO_CACHE:
+        _LEGADO_CACHE.update(mtime=mtime, valor=canais_mod.canal_legado(config.carregar()))
+    return _LEGADO_CACHE["valor"]
+
+
 def _canal_valido(canal: str) -> str:
     if not canal:
         return ""
@@ -283,16 +301,19 @@ def _canal_valido(canal: str) -> str:
 @app.get("/api/regras")
 def ler_regras(canal: str = ""):
     canal = _canal_valido(canal)
-    arq = config.regras_do_canal(canal or None)
-    return {"texto": arq.read_text(encoding="utf-8") if arq.exists() else "", "canal": canal or "danilo"}
+    cfg = config.carregar()
+    canal = canal or canais_mod.canal_padrao(cfg)
+    nome = (canais_mod.canal(cfg, canal) or {}).get("nome") or canal
+    return {"texto": canais_mod.regras_texto(canal, nome), "canal": canal}
 
 
 @app.put("/api/regras")
 def salvar_regras(d: dict = Body(...), canal: str = ""):
     canal = _canal_valido(canal)
     texto = d.get("texto", "")
-    config.gravar_atomico(config.regras_do_canal(canal or None), texto)
-    return {"texto": texto, "canal": canal or "danilo"}
+    canal = canal or canais_mod.canal_padrao(config.carregar())
+    config.gravar_atomico(config.regras_do_canal(canal), texto)
+    return {"texto": texto, "canal": canal}
 
 
 # ---------------------------------------------------------------- aparência
@@ -324,7 +345,7 @@ def _cfg_do_canal_aparencia(canal: str) -> tuple:
     cfg = config.carregar()
     if canal:
         cfg["canal_atual"] = canal
-    return cfg, canal or cfg.get("canal_padrao") or "danilo"
+    return cfg, canal or canais_mod.canal_padrao(cfg)
 
 
 @app.get("/api/aparencia")
@@ -332,7 +353,7 @@ def ler_aparencia(canal: str = ""):
     cfg, canal = _cfg_do_canal_aparencia(canal)
     proprio = isinstance((cfg.get("aparencia_canais") or {}).get(canal), dict)
     return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg), canal=canal,
-                estilo_proprio=proprio, estilo_geral=canal == cfg.get("canal_padrao", "danilo"))
+                estilo_proprio=proprio, estilo_geral=canal == canais_mod.canal_padrao(cfg))
 
 
 @app.delete("/api/aparencia")
@@ -361,7 +382,7 @@ async def salvar_aparencia(request: Request, canal: str = ""):
     canal = _canal_valido(canal) if canal else ""
     cfg = config.carregar()                       # (já migra nome/@ antigos da aparência para Configurações)
     nova = config.mesclar(config.APARENCIA, ap)
-    padrao_canal = cfg.get("canal_padrao", "danilo")
+    padrao_canal = canais_mod.canal_padrao(cfg)
     if canal and canal != padrao_canal:           # P12: estilo só deste canal (os outros ficam como estavam)
         if not isinstance(cfg.get("aparencia_canais"), dict):
             cfg["aparencia_canais"] = {}
@@ -370,10 +391,13 @@ async def salvar_aparencia(request: Request, canal: str = ""):
         cfg["aparencia"] = nova
         if isinstance(cfg.get("aparencia_canais"), dict):
             cfg["aparencia_canais"].pop(padrao_canal, None)
-    if not canal or canal == cfg.get("canal_padrao", "danilo"):
+    if not canal or canal == padrao_canal:
         # campos antigos acompanham (usados na tela final e na descrição)
         cfg["cor_destaque"] = nova["legenda"]["cor_destaque"]
         cfg["marca_dagua"] = nova["marca_dagua"]["texto"]
+    dono = canais_mod.canal(cfg, canal or padrao_canal)     # 1.7.2: a marca d'água é do canal
+    if dono is not None and isinstance(dono.get("identidade"), dict):
+        dono["identidade"]["marca_dagua"] = nova["marca_dagua"]["texto"]
     # nome e @ moram em Configurações › Canal. Um cliente antigo que ainda mande o nome aqui só preenche
     # Configurações se lá estiver vazio/provisório (nunca troca um nome real definido em Configurações)
     ident = nova["identidade"]
@@ -381,6 +405,13 @@ async def salvar_aparencia(request: Request, canal: str = ""):
         cfg["nome_canal"] = str(ident["nome"]).strip()
     if not config.arroba_provisoria(ident.get("arroba")) and config.arroba_provisoria(cfg.get("arroba")):
         cfg["arroba"] = str(ident["arroba"]).strip()
+    if dono is not None:                        # 1.7.2: e na identidade do canal (o lugar dela agora)
+        di = dono["identidade"] if isinstance(dono.get("identidade"), dict) else canais_mod.identidade(cfg, dono["id"])
+        if not config.nome_provisorio(ident.get("nome")) and config.nome_provisorio(di.get("nome")):
+            di["nome"] = str(ident["nome"]).strip()
+        if not config.arroba_provisoria(ident.get("arroba")) and config.arroba_provisoria(di.get("arroba")):
+            di["arroba"] = str(ident["arroba"]).strip()
+        dono["identidade"] = di
     ident["nome"], ident["arroba"] = "", ""
     config.salvar(cfg)
     (config.DADOS / "tela_final_sobreposicao.png").unlink(missing_ok=True)   # refaz com o nome/@ novos
@@ -396,10 +427,11 @@ def estilos():
 def opcoes_aparencia():
     """Listas que a tela monta sozinha (estilos de legenda e do gancho que o motor conhece agora), para um estilo
     novo no motor aparecer na tela sem mudar a interface."""
+    cfg = config.carregar()
     return {"estilos_legenda": list(getattr(config, "ESTILOS_LEGENDA", ["padrao"])),
             "estilos_gancho": list(getattr(config, "ESTILOS_GANCHO", ["atual"])),
-            "gancho_padrao_canal": dict(getattr(config, "ESTILO_GANCHO_CANAL", {})),
-            "legenda_padrao_canal": dict(getattr(config, "ESTILO_LEGENDA_CANAL", {}))}
+            "gancho_padrao_canal": {c["id"]: canais_mod.estilo_padrao(cfg, c["id"])[1] for c in canais_mod.lista(cfg)},
+            "legenda_padrao_canal": {c["id"]: canais_mod.estilo_padrao(cfg, c["id"])[0] for c in canais_mod.lista(cfg)}}
 
 
 # ---------------------------------------------------------------- fontes dos estilos (prévia ao vivo)
@@ -511,7 +543,7 @@ def _resumo_lote(lote: str) -> dict:
             "modo": dados.get("modo", "cortes"), "formato": dados.get("formato", "vertical"),
             "etapa": st.get("etapa", "na_fila"), "progresso": st.get("progresso", 0),
             "mensagem": st.get("mensagem", ""), "eta_s": st.get("eta_s"), "postar_em": dados.get("postar_em"),
-            "etapa_desde": st.get("inicio"), "canal": dados.get("canal") or "danilo",
+            "etapa_desde": st.get("inicio"), "canal": dados.get("canal") or _canal_legado(),
             # vídeos do lote: os já preparados ou, logo após criar, os arquivos e links escolhidos
             "n_videos": len(dados.get("videos") or []) or len(dados.get("arquivos") or []) + len(dados.get("links") or []),
             "n_links": len(dados.get("links") or []),       # 1.6.3: a etapa "Baixando" só aparece com links
@@ -543,10 +575,10 @@ async def criar_lote(request: Request):
     modo = d.get("modo", "cortes")
     formato = d.get("formato") or ("vertical" if modo == "cortes" else "horizontal")
     cfg = config.carregar()
-    canal = d.get("canal") or cfg.get("canal_padrao") or "danilo"
+    canal = d.get("canal") or canais_mod.canal_padrao(cfg)
     if canal not in {c["id"] for c in cfg.get("canais", [])}:
         erro(400, "Canal desconhecido.")
-    refs_canal = {r["id"] for r in referencias.listar() if r.get("canal", "danilo") == canal}
+    refs_canal = {r["id"] for r in referencias.listar() if canais_mod.canal_da_ref(r, cfg) == canal}
     refs = [r for r in (d.get("referencias") or []) if r in refs_canal] or None   # nunca referência de outro canal
     opcoes = dict(d.get("opcoes") or {})
     if "pedido" in opcoes:                     # 1.4.1: "O que você quer neste vídeo?" (limpo e com limite)
@@ -649,7 +681,7 @@ def ver_lote(lote: str):
                         "aprovado_pelo_app": bool(c.get("aprovado_pelo_app")),     # 1.6.2
                         "miniatura_url": _url_arquivo_lote(lote, jpg) if jpg.exists() else None,
                         "resultado_post": c.get("resultado_post"),
-                        **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
+                        **comentario.do_item(c, cfg, canais_mod.canal_do_lote(dados, cfg), lote)})
         _com_versao_curta(prontos, c, lote)
     log_final = None
     if r["etapa"] == "erro":
@@ -1163,8 +1195,8 @@ def biblioteca(busca: str = "", filtro: str = "todos", ordem: str = "recentes"):
                         "modo": modo, "lote_nome": dados.get("nome") or lote, "avaliador": dados.get("avaliador"),
                         "descartado": bool(c.get("descartado")),
                         "aprovado_pelo_app": bool(c.get("aprovado_pelo_app")),     # 1.6.2: à noite, sem revisão
-                        "resultado_post": c.get("resultado_post"), "canal": dados.get("canal") or "danilo",
-                        **comentario.do_item(c, cfg, dados.get("canal") or "danilo", lote)})
+                        "resultado_post": c.get("resultado_post"), "canal": canais_mod.canal_do_lote(dados, cfg),
+                        **comentario.do_item(c, cfg, canais_mod.canal_do_lote(dados, cfg), lote)})
             _com_versao_curta(out, c, lote)
     if ordem == "nota":
         out.sort(key=lambda x: -(x["nota_visual"] or 0))
@@ -1497,7 +1529,7 @@ def _ref_para_ui(r: dict, fila: list | None = None, vivo: bool | None = None) ->
         etapa, erro_st = "erro", "A análise parou no meio (o app ou o PC foi fechado). Clique em Tentar de novo."
     anterior = r.get("guia_anterior") or None
     return {"id": r["id"], "nome": r.get("nome", ""), "links": r.get("links", []), "ativa": bool(r.get("ativa")),
-            "canal": r.get("canal", "danilo"), "tema": r.get("tema", ""),
+            "canal": r.get("canal") or _canal_legado(), "tema": r.get("tema", ""),
             "analise_leve": bool(r.get("analise_leve")), "observacao": r.get("observacao", ""),
             "guia": r.get("guia", ""), "resumo": r.get("resumo", ""),
             "videos": [{"titulo": v.get("titulo", ""), "url": v.get("url"),
@@ -1525,14 +1557,14 @@ def _precisa_claude():
 @app.get("/api/referencias")
 def listar_referencias(canal: str = ""):
     fila, vivo = referencias.na_fila(), referencias._trabalhador_vivo()
-    return [_ref_para_ui(r, fila, vivo) for r in referencias.listar() if not canal or r.get("canal", "danilo") == canal]
+    return [_ref_para_ui(r, fila, vivo) for r in referencias.listar() if not canal or (r.get("canal") or _canal_legado()) == canal]
 
 
 @app.post("/api/referencias/completar", status_code=202)
 def completar_referencias(canal: str = ""):
     """Põe na fila todas as referências do canal com guia incompleto (só títulos), uma por vez."""
     _precisa_claude()
-    ids = [r["id"] for r in referencias.listar() if (not canal or r.get("canal", "danilo") == canal)
+    ids = [r["id"] for r in referencias.listar() if (not canal or (r.get("canal") or _canal_legado()) == canal)
            and not _ref_para_ui(r)["completo"]]
     for rid in ids:
         referencias._status(rid, "na_fila", "Na fila para assistir aos vídeos")
@@ -1543,7 +1575,10 @@ def completar_referencias(canal: str = ""):
 @app.get("/api/canais")
 def canais():
     cfg = config.carregar()
-    return {"canais": cfg.get("canais", []), "padrao": cfg.get("canal_padrao", "danilo")}
+    return {"canais": [canais_mod.para_ui(cfg, c["id"]) for c in canais_mod.lista(cfg)],
+            "padrao": canais_mod.canal_padrao(cfg),
+            "tipos": [{"id": k, "nome": t["nome"], "descricao": t["descricao"]} for k, t in canais_mod.TIPOS.items()
+                      if t.get("disponivel")]}
 
 
 # ---------------------------------------------------------------- série do canal (selo "DIA N · META") e faturamento
@@ -1625,7 +1660,7 @@ def _hashtags_efetivas(cfg: dict, canal: str) -> str:
 
 @app.get("/api/canais/{canal}/hashtags")
 def ver_hashtags(canal: str):
-    """Hashtags que valem para o canal agora (com a migração da lista antiga: só o canal padrão herda)."""
+    """Hashtags que valem para o canal agora."""
     cfg = config.carregar()
     _canal_da_serie(cfg, canal)
     return {"hashtags": _hashtags_efetivas(cfg, canal)}
@@ -1633,18 +1668,12 @@ def ver_hashtags(canal: str):
 
 @app.put("/api/canais/{canal}/hashtags")
 def salvar_hashtags(canal: str, d: dict = Body(...)):
-    """{hashtags: "#a #b"} -> canais[i].hashtags. No 1º canal salvo, o canal padrão guarda a lista antiga (global)
-    para não ficar sem hashtags (depois da migração, canal sem o campo = sem hashtags fixas)."""
+    """{hashtags: "#a #b"} -> canais[i].hashtags (1.7.2: a lista global antiga já foi gravada no canal padrão)."""
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         c = _canal_da_serie(cfg, canal)
-        canais = [x for x in cfg.get("canais", []) if isinstance(x, dict)]
-        if not any("hashtags" in x for x in canais):
-            padrao = cfg.get("canal_padrao") or "danilo"
-            for x in canais:
-                if x.get("id") == padrao and x is not c:      # (a lista antiga padrão vira a nova padrão)
-                    x["hashtags"] = _limpar_hashtags(_hashtags_efetivas(cfg, padrao))
         c["hashtags"] = _limpar_hashtags(d.get("hashtags", ""))
+        c.pop("hashtags_filtrar_plataformas", None)     # editada pela pessoa: fica exatamente como ela escreveu
         config.salvar(cfg)
     return {"hashtags": c["hashtags"]}
 
@@ -1779,28 +1808,6 @@ def _atualizar_pendencias_serie(canal: str, data: str) -> None:
             continue
 
 
-@app.post("/api/canais")
-def criar_canal(d: dict = Body(...)):
-    """Novo canal (ex.: cortes de outro criador): começa com regras próprias e sem referências."""
-    nome = str(d.get("nome") or "").strip()
-    if not nome:
-        erro(400, "Dê um nome ao canal.")
-    cfg = config.carregar()
-    cid = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:30] or "canal"
-    ids = {c["id"] for c in cfg.get("canais", [])}
-    base, n = cid, 2
-    while cid in ids:
-        cid, n = f"{base}_{n}", n + 1
-    cfg.setdefault("canais", []).append({"id": cid, "nome": nome})
-    config.salvar(cfg)
-    arq = config.regras_do_canal(cid)
-    arq.parent.mkdir(parents=True, exist_ok=True)
-    if not arq.exists():
-        config.gravar_atomico(arq, f"# Regras do canal {nome}\n\n(Escreva aqui o que priorizar e o que evitar nos cortes "
-                                   "deste canal. As regras e referências do canal do Danilo NÃO valem aqui.)\n")
-    return {"id": cid, "nome": nome}
-
-
 @app.post("/api/referencias")
 async def criar_referencia(request: Request):
     d = await request.json()
@@ -1811,7 +1818,7 @@ async def criar_referencia(request: Request):
     links = limpar_links(brutos)
     if len(links) != len(dict.fromkeys(brutos)):
         erro(400, "Cada link precisa começar com http:// ou https:// (ex.: https://youtube.com/@canal).")
-    canal = d.get("canal") or config.carregar().get("canal_padrao") or "danilo"
+    canal = d.get("canal") or canais_mod.canal_padrao(config.carregar())
     rid = referencias.criar((d.get("nome") or "Referência").strip(), links, canal, str(d.get("tema") or ""))
     referencias.iniciar_em_segundo_plano(rid)
     return {"id": rid}

@@ -99,7 +99,9 @@ def placas_ligadas(dados: dict) -> bool:
     """O lote vai procurar placas (opção do canal, ou o vídeo com narração/vlog com placas ligadas)?"""
     try:
         from . import canal_opcoes
-        return bool(canal_opcoes.valor(config.carregar(), dados.get("canal") or "danilo", "desfocar_placas")
+        from . import canais
+        cfg = config.carregar()
+        return bool(canal_opcoes.valor(cfg, canais.canal_do_lote(dados, cfg), "desfocar_placas")
                     or (dados.get("opcoes") or {}).get("desfocar_placas"))
     except Exception:  # noqa: BLE001
         return False

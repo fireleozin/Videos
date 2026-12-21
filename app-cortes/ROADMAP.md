@@ -98,6 +98,16 @@ recalibrar as notas.
 ## Pendências antes de vender o app
 - **Previsão do tempo (tela Hoje, 1.3.1):** Open-Meteo grátis é só para uso não comercial; antes de vender o app,
   trocar por plano pago ou MET Norway (grátis com atribuição). O código fica todo em `cortes_app/clima.py`.
+  (1.7.2: confirmado de novo. O cartão já é neutro fora do tipo Motorista — sem "pico de corrida" —, mas o
+  serviço continua o mesmo: **não pode ir num produto vendido** sem a troca.)
+- **App neutro (1.7.2, auditoria `docs/AUDITORIA_GENERICO.md`):** feito — canais com tipo (Vlog, Motorista de app,
+  Podcast/entrevista), renomear/apagar/canal padrão, regras do lote e identidade por canal, migração do canal do
+  Danilo com teste de ouro, regras.md e referências iniciais neutras, prompts e textos neutros fora do tipo
+  Motorista, chave do GitHub só no modo da dona. Falta: **Desafio do canal** (seção 4 da auditoria: a "Série" ainda
+  fala em "Meta do ano", "R$" e "Quanto o {nome} fez"), tipos Games/Receitas/Fitness (desenho pronto em
+  `cortes_app/canais.py`, `disponivel: False`), P9 (testar o modo sem IA em 1 vídeo de cada tipo; "Mercedes/estágio"
+  ainda no léxico do tema motorista em `heuristica.py`), crédito da fonte, layout câmera + jogo, `VISIVEIS` da
+  narração por tipo, histórico de novidades (`ModalNovidades.tsx`) e os mocks da interface ainda citam o Danilo.
 
 ## Ideias avaliadas (decisões da usuária)
 - **Remotion (legendas/textos animados):** avaliado em 13/12. Funciona local, sem nuvem. É bem mais lento que o

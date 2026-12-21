@@ -33,8 +33,9 @@ interface Texto {
   /** frase em minúsculas (conversa, minimalista, editorial) */
   frase: [string, string, string]
 }
-const PREVIA: Texto = { antes: 'EU', ativa: 'NUNCA', depois: 'VI', resto: 'UMA CORRIDA DESSAS', frase: ['eu nunca vi', 'R$ 340', 'numa corrida'] }
-const AMOSTRA: Texto = { antes: 'BOA', ativa: 'CORRIDA', depois: '', resto: 'MANO', frase: ['boa', 'corrida', 'mano'] }
+// 1.7.2: frases neutras (servem para qualquer canal: vlog, podcast, receita...)
+const PREVIA: Texto = { antes: 'EU', ativa: 'NÃO', depois: 'ACREDITEI', resto: 'NO QUE ACONTECEU', frase: ['eu não acreditei', 'R$ 340', 'no resultado'] }
+const AMOSTRA: Texto = { antes: 'OLHA', ativa: 'ISSO', depois: '', resto: 'AQUI', frase: ['olha', 'isso', 'aqui'] }
 // Clássico, Pulo e Ênfase: exemplos diferentes, para dar para ver a diferença no cartão
 const AMOSTRA_ENFASE: Texto = { ...AMOSTRA, antes: 'GANHEI', ativa: 'R$ 300' }
 
@@ -53,7 +54,7 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
       return (
         <span className="relative inline-block" style={{ background: '#fff', color: '#141414', fontFamily: F.poppins, fontWeight: 600, fontSize: fs, lineHeight: 1.3,
           padding: `${14 * k}px ${26 * k}px`, borderRadius: 30 * k, maxWidth: amostra ? undefined : '80%', boxShadow: sombra, whiteSpace: amostra ? 'nowrap' : undefined }}>
-          {amostra ? t.frase.join(' ') : 'eu nunca vi uma corrida dessas, mano'}
+          {amostra ? t.frase.join(' ') : 'eu não acreditei no que aconteceu'}
           <span aria-hidden style={{ position: 'absolute', right: 26 * k, bottom: -18 * k, borderLeft: `${22 * k}px solid transparent`, borderTop: `${20 * k}px solid #fff` }} />
         </span>
       )
@@ -87,7 +88,7 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
       // só letra branca, grande e em caixa alta: contorno fino e sombra, sem tarja; a próxima palavra ainda invisível
       return (
         <span style={{ fontFamily: F.montserrat, fontWeight: 800, fontSize: fs, color: '#fff', lineHeight: 1.2, whiteSpace: 'nowrap', letterSpacing: '0.01em', textShadow: `0 ${3 * k}px ${5 * k}px rgba(0,0,0,.6)`, WebkitTextStroke: `${Math.max(0.8, 2.4 * k)}px rgba(0,0,0,.7)`, paintOrder: 'stroke fill' }}>
-          {E}{amostra ? 'BOA CORRIDA' : 'EU NUNCA VI'} <span style={{ opacity: 0 }}>{amostra ? 'MANO' : 'ISSO'}</span>
+          {E}{amostra ? 'OLHA ISSO' : 'EU NÃO ACREDITEI'} <span style={{ opacity: 0 }}>{amostra ? 'AQUI' : 'NISSO'}</span>
         </span>
       )
     case 'revelar':
@@ -95,7 +96,7 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
       return (
         <span style={{ fontFamily: F.poppins, fontWeight: 800, fontSize: fs, lineHeight: 1.25, whiteSpace: amostra ? 'nowrap' : undefined, textShadow: sombra, ...contorno(5) }}>
           <span style={{ color: W }}>{t.antes} </span>{E}<span style={{ color: AMARELO }}>{t.ativa}</span>
-          <span style={{ color: W, opacity: 0.42 }}>{amostra ? esp(t.resto) : <> VI UMA<br />CORRIDA DESSAS</>}</span>
+          <span style={{ color: W, opacity: 0.42 }}>{amostra ? esp(t.resto) : <> ACREDITEI<br />NO QUE ACONTECEU</>}</span>
         </span>
       )
     case 'marca_texto':
@@ -146,7 +147,7 @@ function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: Apar
 export function LegendaNova({ estilo, l, k, emoji }: { estilo: string; l: AparenciaLegenda; k: number; emoji?: boolean }) {
   const pos: React.CSSProperties = { top: `${l.pos_y_pct}%`, transform: 'translateY(-50%)' }
   if (estilo === 'conversa') {
-    // balão branco do Danilo (à direita) com o rabinho; a outra voz viria num balão rosa à esquerda
+    // balão branco de quem grava (à direita) com o rabinho; a outra voz viria num balão rosa à esquerda
     return <div className="absolute inset-x-0 flex justify-end px-[9%]" style={pos}><Conteudo estilo={estilo} l={l} k={k} t={PREVIA} /></div>
   }
   if (estilo === 'empilhado') {
@@ -164,7 +165,7 @@ export function LegendaNova({ estilo, l, k, emoji }: { estilo: string; l: Aparen
   )
 }
 
-/** Amostra pequena do estilo (cartões da escolha da legenda): "BOA CORRIDA" no estilo, num quadro escuro. Encolhe para
+/** Amostra pequena do estilo (cartões da escolha da legenda): "OLHA ISSO" no estilo, num quadro escuro. Encolhe para
  *  caber na largura do cartão (nunca corta). */
 export function AmostraLegenda({ estilo, l, altura = 52 }: { estilo: string; l: AparenciaLegenda; altura?: number }) {
   // letra com ~35% da altura do quadro (o empilhado e a explosão já crescem sozinhos)

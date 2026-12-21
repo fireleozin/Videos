@@ -38,7 +38,8 @@ PADRAO = {
     # do modo PC leve (aparece uma vez só: "ligou", "agora_nao" ou "" = ainda não mostrou)
     "usar_placa_video": False,
     "pc_leve_sugerido": "",
-    # Lote
+    # Lote. 1.7.2: as regras do lote são POR CANAL (canais[i].lote, padrão pelo tipo do canal); estes globais só
+    # valem como reserva (canal desconhecido) e para migrar a config antiga
     "cortes_por_lote": 5,
     "cortes_longos": 2,                    # quantos devem passar de 1 min (monetização)
     "cortes_reserva": 2,                   # sugestões extras que ficam de reserva na revisão
@@ -46,18 +47,18 @@ PADRAO = {
     "horarios": ["09:00", "12:00", "15:00", "18:00", "21:00"],
     "redes_cortes": ["tiktok", "reels", "shorts", "facebook"],   # onde cada corte é postado
     "redes_edicao": ["youtube"],
-    # Identidade do canal (provisória até o Danilo definir)
+    # Identidade: 1.7.2 é POR CANAL (canais[i].identidade). Estes globais só valem como reserva/migração.
     "nome_canal": "SEU CANAL",
     "arroba": "@seucanal",
     "marca_dagua": "SEU CANAL",
-    "hashtags": "#motoristadeaplicativo #uber #metafinanceira #rotinademotorista",
+    "hashtags": "",                        # 1.7.2: hashtags são por canal (canais[i].hashtags); o global ficou vazio
     # Cidade da previsão do tempo e do relógio da tela Hoje: {nome, admin1, latitude, longitude, timezone}.
     # SEM padrão de propósito: o repositório é público e uma cidade aqui diria onde o motorista mora.
     "cidade_clima": None,
     "cor_destaque": "#FFE14D",            # cor da palavra ativa na legenda
-    "usar_tela_final": False,              # tela "gostou do corte? curte/segue": opcional, desligada por padrão
+    "usar_tela_final": False,              # tela "gostou do corte? curte/segue": 1.7.2 por canal (identidade.tela_final)
     # Edição
-    "desfocar_padrao": False,              # desfoque de rostos de passageiros
+    "desfocar_padrao": False,              # desfoque dos rostos de outras pessoas (passageiros, convidados)
     "placas_ia": True,                     # usar o detector de placas melhor quando ele estiver baixado (opcional, AGPL)
     "desfocar_placas": False,              # 1.6: procura placas de carro e borra (o corte pode ligar/desligar; confira na prévia)
     "tirar_pausas": True,                  # cortes secos nos silêncios (mantém risadas/reações)
@@ -66,7 +67,8 @@ PADRAO = {
     "duracao_edicao_min": 8,               # edição completa: alvo em minutos
     "duracao_edicao_max": 15,
     "limpar_audio": True,
-    "ocultar_dados_pessoais": True,        # endereço/nome de passageiro ditos na fala: ••• na legenda e sem som                  # reduz ronco do motor e chiado do carro
+    "ocultar_dados_pessoais": True,        # endereço/telefone/nome de outras pessoas ditos na fala: ••• e sem som
+                                           # (os nomes, por canal: canais[i].ocultar_nomes)
     "legendas_edicao": True,               # legendas também no vídeo longo
     "critico_editorial": True,             # Claude revisa as sugestões antes da revisão humana
     "critico_visual": True,                # Claude confere os quadros do vídeo final
@@ -74,10 +76,12 @@ PADRAO = {
     "emojis": False,                       # memes: emojis de reação (só se fizer sentido / referência usar)
     "limpeza_ativa": True,                 # apaga sozinho os originais baixados/juntados de lotes prontos
     "limpeza_dias": 3,                     # ... depois de tantos dias (os vídeos prontos nunca são apagados)
-    # Canais: cada um tem as SUAS regras e referências. Referência de um canal nunca vale para outro
-    # (ex.: as do Danilo não podem influenciar cortes de outro criador).
-    "canais": [{"id": "danilo", "nome": "Danilo (motorista de app)"}],
-    "canal_padrao": "danilo",
+    # Canais: cada um tem as SUAS regras, referências e opções. Referência de um canal nunca vale para outro.
+    # 1.7.2: instalação nova começa NEUTRA, com um canal "Meu canal" (o tipo e o nome a pessoa escolhe). O canal de
+    # um PC antigo é migrado com tudo o que tinha (canais.migrar). Ver cortes_app/canais.py.
+    "canais": [{"id": "meu_canal", "nome": "Meu canal", "tipo": "vlog"}],
+    "canal_padrao": "meu_canal",
+    "versao_canais": 1,                    # 1.7.2: config já migrada para os canais neutros
     "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
     "tema_interface": "brasa",             # faixa | painel | grafite | brasa (cores da interface). 1.7.1: o padrão
@@ -101,13 +105,13 @@ PADRAO = {
     "fps_saida": "auto",                   # auto | 30 | 60
     # "Jeito de falar" de cada canal: trocas aplicadas nas legendas para ficarem como a pessoa fala
     # (a transcrição tende a escrever no português padrão). Uma por linha: "mesmo = memo".
-    "jeito_de_falar": {"danilo": "mesmo = memo"},
+    "jeito_de_falar": {},
     # Hotwords do Whisper por canal: lista CURTA (até ~20) de palavras que a transcrição costuma errar. Só valem em
     # vídeos transcritos depois de mudar (os já transcritos não mudam). Uma lista por canal, nunca misturada.
-    "hotwords": {"danilo": "Comfort, Black, X, dinâmico, 99, Uber, Mercedes"},   # sem cidades: o repositório é público
-    # Tema de cada canal para a seleção sem IA: "auto" (detecta pela fala), "motorista" ou "generico".
-    # O léxico de um tema (corrida, dinâmico, km...) só pesa no canal desse tema.
-    "temas": {"danilo": "motorista"},
+    "hotwords": {},                        # sem cidades nem nomes: o repositório é público
+    # Tema de cada canal para a seleção sem IA: "auto" (detecta pela fala), "motorista" ou "generico". Sem valor
+    # aqui, vale o do TIPO do canal (canais.tema). O léxico de um tema só pesa no canal desse tema.
+    "temas": {},
     "esticar_enfase": True,                # "Chama!" gritado e arrastado vira "CHAAAMA!" na legenda
     # 1.4.0 (valem para qualquer canal)
     "ocultar_som": "bipe",                 # dado pessoal marcado no corte (campo "ocultar"): "bipe" (1 kHz suave) ou "silencio"
@@ -130,15 +134,15 @@ APARENCIA = {
                "largura_max_pct": 86, "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100},
                "espacamento_pct": 100, "pos_x_pct": 50, "pos_y_pct": 19,
                # estilo do gancho: atual | palavra_destaque | fita | pergunta | contorno_gigante | noticia.
-               # "" = o padrão do canal (ESTILO_GANCHO_CANAL; sem padrão próprio, "atual")
+               # "" = o padrão do canal (canais.estilo_padrao; sem padrão próprio, "atual")
                "estilo": "", "rotulo_noticia": "URGENTE"},
     "legenda": {"fonte": "Inter Black", "cor": "#FFFFFF", "cor_destaque": "#FFE14D", "tamanho_pct": 100,
                 "contorno": True, "pos_y_pct": 68, "max_palavras": 3,
-                # estilo da legenda (ESTILOS_LEGENDA). "" = o padrão do canal (ESTILO_LEGENDA_CANAL; sem padrão
+                # estilo da legenda (ESTILOS_LEGENDA). "" = o padrão do canal (canais.estilo_padrao; sem padrão
                 # próprio, "padrao"). emoji: PNG acima da palavra-chave (no máximo 1 a cada 4 s), em qualquer estilo
                 "estilo": "", "emoji": False},
     "identidade": {"mostrar": False, "nome": "", "arroba": "", "avatar_url": None},
-    "marca_dagua": {"mostrar": False, "texto": ""},   # opcional: o canal é do próprio Danilo
+    "marca_dagua": {"mostrar": False, "texto": ""},   # opcional (desligada por padrão)
     # 1.6.2 (R4): barra fina que enche durante o vídeo. Desligada por padrão; embaixo ou no topo, na cor escolhida
     # (padrão: o amarelo do app); "so_longos" = só nos cortes de 65 s ou mais (os que monetizam no TikTok)
     "barra_progresso": {"mostrar": False, "posicao": "baixo", "cor": "#F5C518", "so_longos": True},
@@ -156,13 +160,9 @@ ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase",
                    "explosao", "uma_palavra", "minimalista", "revelar", "marca_texto", "empilhado", "neon",
                    "editorial", "conversa",
                    "branca"]                      # 1.4.1: só letra branca (padrão da legenda da narração)
-# padrão do estilo da legenda por canal (mesma regra do gancho: enquanto a pessoa não escolher um estilo, vale o do
-# canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "revelar".
-ESTILO_LEGENDA_CANAL = {"danilo": "branca"}   # 15/12: "só letra branca" (caixa alta, palavra por palavra) em tudo
+# 1.7.2: o padrão do estilo da legenda e do gancho é do CANAL (canais[i].estilo_legenda / estilo_gancho, ver
+# canais.estilo_padrao). O canal do Danilo foi migrado com "branca" e "palavra_destaque".
 ESTILOS_GANCHO = ["atual", "palavra_destaque", "fita", "pergunta", "contorno_gigante", "noticia"]
-# padrão do estilo do gancho por canal (a aparência ainda é uma só para o app; enquanto a pessoa não escolher um
-# estilo, vale o do canal do lote). Escolha da usuária em 14/12: no canal do Danilo, "palavra em destaque".
-ESTILO_GANCHO_CANAL = {"danilo": "palavra_destaque"}
 
 ESTILOS = [
     {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},
@@ -271,21 +271,24 @@ def aparencia(cfg: dict) -> dict:
     salva = aparencia_salva(cfg)
     ap = _conforme_padrao(salva if isinstance(salva, dict) else {}, APARENCIA)   # cópia ajustada aos tipos do padrão
     # campos antigos da configuração continuam valendo enquanto a aparência não for salva
+    canal = cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+    from . import canais as _canais
     if not salva:
         ap["legenda"]["cor_destaque"] = cfg.get("cor_destaque", ap["legenda"]["cor_destaque"])
-        ap["marca_dagua"]["texto"] = cfg.get("marca_dagua", "")
+        ap["marca_dagua"]["texto"] = _canais.identidade(cfg, canal)["marca_dagua"]
         ap["memes"].update({"emojis": _booleano(cfg.get("emojis"), False),
                             "zoom": _booleano(cfg.get("zoom_cortes", True), True),
                             "popup_dinheiro": _booleano(cfg.get("popup_dinheiro", True), True),
                             "zoom_enfase": _booleano(cfg.get("zoom_enfase", True), True),
                             "emoji_animado": _booleano(cfg.get("emoji_animado", True), True)})
         ap["legenda"]["estilo"] = cfg.get("legenda_estilo", "")
-    canal = cfg.get("canal_atual") or cfg.get("canal_padrao") or ""
+    leg_padrao, gancho_padrao = _canais.estilo_padrao(cfg, canal)
     if ap["legenda"].get("estilo") not in ESTILOS_LEGENDA:   # "" ou desconhecido: o padrão do canal do lote
-        ap["legenda"]["estilo"] = ESTILO_LEGENDA_CANAL.get(canal, "padrao")
+        ap["legenda"]["estilo"] = leg_padrao
     if ap["titulo"].get("estilo") not in ESTILOS_GANCHO:     # "" ou desconhecido: o padrão do canal do lote
-        ap["titulo"]["estilo"] = ESTILO_GANCHO_CANAL.get(canal, "atual")
-    _identidade_do_canal(ap["identidade"], cfg)
+        ap["titulo"]["estilo"] = gancho_padrao
+    ident = _canais.identidade(cfg, canal)
+    _identidade_do_canal(ap["identidade"], dict(cfg, nome_canal=ident["nome"], arroba=ident["arroba"]))
     return ap
 
 
@@ -350,28 +353,36 @@ def selo_serie(cfg: dict, canal: str | None = None) -> dict:
 
 
 def regras_do_canal(canal: str | None) -> Path:
-    """Arquivo de regras do canal. O canal do Danilo usa o regras.md principal; outros canais têm o próprio."""
+    """Arquivo de regras do canal: sempre dados/canais/<id>/regras.md (1.7.2: nenhum canal usa mais o regras.md do
+    app; o do Danilo foi copiado para a pasta dele na migração). Sem canal: o do canal padrão."""
     import re as _re
-    if not canal or canal == "danilo" or not _re.fullmatch(r"[a-z0-9_]{1,40}", str(canal)):
-        return REGRAS if not canal or canal == "danilo" else DADOS / "canais" / "_invalido" / "regras.md"
+    if not canal:
+        from . import canais as _canais
+        canal = _canais.canal_padrao(carregar())
+    if not canal or not _re.fullmatch(r"[a-z0-9_]{1,40}", str(canal)):
+        return DADOS / "canais" / "_invalido" / "regras.md"
     return DADOS / "canais" / canal / "regras.md"
 
 
 def carregar() -> dict:
     cfg = dict(PADRAO)
     if CONFIG_FILE.exists():
-        lido = False
+        lido = migrou = False
         for tentativa in range(5):                # no Windows a troca atômica pode prender o arquivo por um instante
             try:
                 arq = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
                 if isinstance(arq, dict) and "tema_interface" not in arq:
                     arq["tema_interface"] = "faixa"     # 1.7.1: quem já usava sem ter escolhido continua no Faixa
-                cfg.update(arq)
+                from . import canais as _canais
+                if isinstance(arq, dict) and int(arq.get("versao_canais") or 0) < _canais.VERSAO_CANAIS:
+                    _migrar_identidade(arq)     # nome/@ da aparência (1.2.2) antes de ir para dentro dos canais
+                migrou = isinstance(arq, dict) and _canais.migrar(arq)   # 1.7.2: o canal guarda o que era do código
+                cfg.update(arq if isinstance(arq, dict) else {})
                 lido = True
                 break
             except (json.JSONDecodeError, OSError):
                 time.sleep(0.05 * (tentativa + 1))
-        if lido and _migrar_identidade(cfg):     # nunca grava por cima se a leitura falhou
+        if lido and (_migrar_identidade(cfg) | migrou):     # nunca grava por cima se a leitura falhou
             try:
                 salvar(cfg)
             except OSError:

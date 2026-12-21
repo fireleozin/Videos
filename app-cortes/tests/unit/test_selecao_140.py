@@ -84,17 +84,17 @@ def test_longo_rebaixado_so_entra_por_falta_e_com_aviso_certo():
 
 
 def test_hashtags_por_canal_e_padrao_antigo():
+    from cortes_app import canais
     cfg = {"canal": "danilo", "canal_padrao": "danilo", "canais": [{"id": "danilo"}, {"id": "jogos"}],
            "hashtags": "#motoristadeaplicativo #uber #99pop #humor #fyp"}
+    canais.migrar(cfg)              # 1.7.2: a lista global antiga foi para o canal padrão na migração
     novo = H.hashtags_do_canal(cfg)
     assert "#99pop" not in novo and "#humor" not in novo and "#uber" in novo     # padrão antigo → padrão novo
     assert H.hashtags_do_canal(dict(cfg, canal="jogos")) == ""                   # outro canal: sem as de motorista
-    editado = dict(cfg, hashtags="#minha #lista #99pop")
+    assert "#uber" not in H.hashtags_do_canal(dict(cfg, _texto_lote="hoje eu rodei na 99"))   # padrão: não dita sai
+    editado = {"canal": "danilo", "canais": [{"id": "danilo", "hashtags": "#minha #lista #99pop"}]}
     assert H.hashtags_do_canal(editado) == "#minha #lista #99pop"                # lista editada nunca é trocada
     assert H.hashtags_do_canal(dict(editado, _texto_lote="hoje só Uber")) == "#minha #lista #99pop"   # editada: intacta
-    from cortes_app import config
-    padrao = dict(cfg, hashtags=config.PADRAO["hashtags"], _texto_lote="hoje eu rodei na 99")
-    assert "#uber" not in H.hashtags_do_canal(padrao)          # na lista padrão, plataforma não dita sai
     migrado = dict(cfg, canais=[{"id": "danilo", "hashtags": "#a"}, {"id": "jogos"}])
     assert H.hashtags_do_canal(migrado) == "#a" and H.hashtags_do_canal(dict(migrado, canal="jogos")) == ""
 

@@ -174,7 +174,7 @@ export default function Baixar() {
           </Botao>
         </div>
         <Aviso tipo="alerta" icone={ShieldAlert} className="mt-5">
-          Baixe apenas conteúdo que você pode usar: vídeos do próprio canal, gravações do Danilo ou com autorização. Vídeos de outros canais servem como referência, não para repostar.
+          Baixe apenas conteúdo que você pode usar: vídeos do próprio canal, suas gravações ou com autorização. Vídeos de outros canais servem como referência, não para repostar.
         </Aviso>
       </Cartao>
 

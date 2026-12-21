@@ -134,6 +134,9 @@ def rede_bloqueada(request, monkeypatch):
 
 
 # ---------------------------------------------------------------- app isolado
+CONFIG_PC_ANTIGO = {"canais": [{"id": "danilo", "nome": "Danilo (motorista de app)"}], "canal_padrao": "danilo"}
+
+
 @pytest.fixture
 def app_isolado(tmp_path, monkeypatch):
     """Pastas do app (dados, lotes, cache, marca, config.json, memes, clima, referências) num tmp só deste teste.
@@ -173,6 +176,10 @@ def app_isolado(tmp_path, monkeypatch):
                            "ou use os testes lentos")
     monkeypatch.setattr(transcrever, "_carregar_modelo", sem_whisper)
     config.garantir_pastas()
+    # 1.7.2: a bateria antiga roda como o PC da dona/do Danilo depois da atualização (config antiga com o canal
+    # "danilo", migrada na 1ª leitura), para provar que nada mudou para eles. Instalação nova (neutra): os testes
+    # apagam este config.json (ver test_172_canais_neutros.py, fixture "limpo").
+    ns.config_file.write_text(json.dumps(CONFIG_PC_ANTIGO, ensure_ascii=False), encoding="utf-8")
     yield ns
     memes.parar_fila()
     memes._acordar.set()

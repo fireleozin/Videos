@@ -329,6 +329,10 @@ def test_edicao_confere_passageiro_e_direitos(app_isolado, tmp_path):
 
 
 def _lote_sem_video(nome, cortes, tmp_path):
+    from cortes_app import config
+    if not config.CONFIG_FILE.exists():   # 1.7.2: PC antigo (o canal do Danilo migrado pede 2 longos)
+        config.CONFIG_FILE.write_text(json.dumps({"canais": [{"id": "danilo", "nome": "Danilo"}],
+                                                  "canal_padrao": "danilo"}), encoding="utf-8")
     arq = tmp_path / f"{nome}.mp4"
     arq.write_bytes(b"x")
     pipeline.gravar(nome, "lote.json", {"id": nome, "nome": "Lote de teste", "criado": time.time(), "modo": "cortes",

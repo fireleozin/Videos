@@ -29,15 +29,26 @@ SCHEMA_GUIA = {
 ANALISTA = """Você é um analista de estilo de vídeos para redes sociais. Você recebe dados de alguns vídeos de
 um canal de referência: título, duração, ritmo de cortes medido, velocidade da fala, a transcrição do começo
 e quadros do vídeo (mosaico). Escreva um GUIA DE ESTILO prático, em português, para um editor replicar esse
-estilo no canal do Danilo (motorista de aplicativo que grava vlogs no carro). Seções (markdown, curto e concreto):
+estilo no canal {canal}. Seções (markdown, curto e concreto):
 ## Gancho (como os vídeos começam nos primeiros segundos)
 ## Ritmo e cortes (duração média de plano, pausas, uso de zoom/jump cut)
 ## Duração e estrutura (como a história é contada, onde fica o clímax, como termina)
 ## Texto na tela e legendas (estilo, posição, cores, emojis), pelo que dá para ver nos quadros
 ## Enquadramento (rosto, tela dividida, câmera, B-roll)
 ## Títulos e descrições (padrões)
-## O que copiar no canal do Danilo (5 a 8 regras objetivas que o editor deve seguir)
+## O que copiar neste canal (5 a 8 regras objetivas que o editor deve seguir)
 Baseie-se só no que os dados mostram; quando algo não der para saber, diga. "resumo": 1 frase."""
+
+
+def analista(cfg: dict, rid: str) -> str:
+    """Prompt do analista com o canal DONO da referência (nome e tipo), nunca um canal fixo."""
+    from . import canais
+    ref = next((r for r in listar() if r.get("id") == rid), {})
+    cid = canais.canal_da_ref(ref, cfg)
+    c = canais.canal(cfg, cid) or {}
+    tipo = canais.TIPOS[canais.tipo(cfg, cid)]
+    descr = f"“{c.get('nome') or cid}” ({tipo['nome'].lower()}: {tipo['descricao'][:1].lower()}{tipo['descricao'][1:].rstrip('.')})"
+    return ANALISTA.replace("{canal}", descr)
 
 
 def _status(rid: str, etapa: str, msg: str, erro: str = "", atual: int = 0, total: int = 0):
@@ -68,7 +79,7 @@ def salvar(ref: dict) -> None:
     config.gravar_atomico(PASTA / ref["id"] / "ref.json", json.dumps(dados, ensure_ascii=False, indent=2))
 
 
-def criar(nome: str, links: list, canal: str = "danilo", tema: str = "") -> str:
+def criar(nome: str, links: list, canal: str = "", tema: str = "") -> str:
     base = re.sub(r"[^a-z0-9]+", "_", nome.lower()).strip("_")[:30] or f"ref{int(time.time())}"
     rid, n = base, 2
     while (PASTA / rid).exists():
@@ -76,6 +87,9 @@ def criar(nome: str, links: list, canal: str = "danilo", tema: str = "") -> str:
     links = limpar_links(links)
     if not links:
         raise ValueError("Cole links começando com http:// ou https://.")
+    if not canal:
+        from . import canais
+        canal = canais.canal_padrao(config.carregar())
     salvar({"id": rid, "nome": nome, "links": links, "ativa": True, "guia": "", "resumo": "", "canal": canal,
             "tema": tema, "videos": [], "criado": time.time()})
     _status(rid, "na_fila", "Aguardando análise")
@@ -219,8 +233,10 @@ def semear() -> int:
 
 def guias_ativos(ids: list | None = None, canal: str | None = None) -> str:
     """Texto dos guias para incluir nas regras do Claude — SÓ referências do mesmo canal do lote."""
-    canal = canal or "danilo"
-    refs = [r for r in listar() if r.get("guia") and r.get("canal", "danilo") == canal
+    from . import canais
+    cfg = config.carregar()
+    canal = canal or canais.canal_legado(cfg)
+    refs = [r for r in listar() if r.get("guia") and canais.canal_da_ref(r, cfg) == canal
             and (r["id"] in ids if ids else r.get("ativa"))]
     if not refs:
         return ""
@@ -407,7 +423,7 @@ def analisar(rid: str) -> None:
     from .selecionar import SemIA
     try:
         try:
-            res = chamar_claude(cfg, ANALISTA, blocos, SCHEMA_GUIA)
+            res = chamar_claude(cfg, analista(cfg, rid), blocos, SCHEMA_GUIA)
         except SemIA:
             raise
         except Exception as e:

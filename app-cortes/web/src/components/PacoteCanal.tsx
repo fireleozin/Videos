@@ -7,7 +7,7 @@ import { plural } from '../lib/formato'
 import { useToast } from './Toast'
 import { Aviso, Botao, Modal } from './ui'
 
-/** H6 (+P13): levar o canal para outro PC (ex.: o do Danilo) e trazer de volta, com a série e a meta juntas. */
+/** H6 (+P13): levar o canal para outro PC e trazer de volta, com a série e a meta juntas. */
 export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; nomeCanal: string; aoImportar?: () => void }) {
   const toast = useToast()
   const entrada = useRef<HTMLInputElement>(null)

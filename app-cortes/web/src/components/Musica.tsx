@@ -84,7 +84,7 @@ export function AvisoRiscoMusica({ nomeCanal, aoAceitar, aceitando }: { nomeCana
           <p className="mt-1 max-w-[75ch] text-[13px] leading-5 text-texto2">{TEXTO_RISCO}</p>
           <ul className="mt-2 list-disc space-y-0.5 pl-5 text-[13px] leading-5 text-texto2">
             <li>TikTok e Reels costumam só tirar o som; no YouTube vem a reivindicação e, às vezes, o strike.</li>
-            <li>O arquivo fica só neste PC (pasta do app no D:), nunca no GitHub.</li>
+            <li>O arquivo fica só neste PC, na pasta do app.</li>
             <li>O aviso aparece uma vez por canal. Cada música do YouTube continua marcada com o selo “Risco”.</li>
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -271,7 +271,7 @@ export function BotaoMp3({ lote, item, video, tam = 'md' }: { lote: string; item
   }
   return (
     <Botao variante="fantasma" tam={tam} icone={FileAudio} carregando={fazendo} onClick={extrair}
-      title="Salva só o som deste vídeo em MP3 na pasta de áudios do app (no D:) e abre a pasta">
+      title="Salva só o som deste vídeo em MP3 na pasta de áudios do app e abre a pasta">
       Áudio MP3
     </Botao>
   )

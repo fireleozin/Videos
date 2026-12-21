@@ -23,7 +23,7 @@ import { paraOEstudio } from './Baixar'
 import { ESCOLHA_PADRAO, EscolhaAudioEdicao, faltaNaEscolha, opcoesDaEscolha, resumoEscolha } from '../components/NarracaoEstudio'
 import type { EscolhaAudio } from '../components/NarracaoEstudio'
 import { useDados } from '../lib/hooks'
-import { useApp, useCanais } from '../lib/contexto'
+import { recursosDo, textoLote, useApp, useCanais } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
@@ -156,7 +156,7 @@ const PASSOS = [
 const LAYOUTS: { id: Enquadramento; nome: string; texto: string; icone: LucideIcon; recomendado?: boolean }[] = [
   { id: 'auto', nome: 'Automático', texto: 'Segue os rostos e escolhe o melhor jeito em cada cena.', icone: Sparkles, recomendado: true },
   { id: 'rosto', nome: 'Rosto', texto: 'Recorte 9:16 acompanhando o rosto de quem fala.', icone: ScanFace },
-  { id: 'duplo', nome: 'Dois rostos', texto: 'Motorista em cima, passageiro embaixo.', icone: Users },
+  { id: 'duplo', nome: 'Duas pessoas', texto: 'Quem fala mais em cima, a outra pessoa embaixo.', icone: Users },
   { id: 'cinema', nome: 'Vertical com fundo desfocado', texto: 'Mostra a cena inteira, com o fundo desfocado.', icone: MonitorPlay },
 ]
 
@@ -330,11 +330,14 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   const canais = useCanais()
   const [canalEscolhido, setCanal] = useState<string | null>(inicial?.canal || null)
   const canal = canalEscolhido ?? canais.dados?.padrao ?? ''
+  // 1.7.2: o que o tipo do canal mostra (privacidade de passageiro e placas, rótulos dos layouts) e as regras do lote
+  const canalObj = canais.canalDe(canal)
+  const recursos = recursosDo(canalObj)
   // canal lembrado que não existe mais: volta para o padrão
   useEffect(() => {
     if (canalEscolhido && canais.dados && !canais.dados.canais.some((c) => c.id === canalEscolhido)) setCanal(null)
   }, [canais.dados, canalEscolhido])
-  // só as referências DESTE canal (as do Danilo nunca entram nos cortes de outro criador)
+  // só as referências DESTE canal (as de um canal nunca entram nos cortes de outro)
   const { dados: refs } = useDados(() => (canal ? api.referencias(canal) : Promise.resolve(undefined)), [canal])
 
   const [passo, setPasso] = useState(() => (inicial?.fontes.some((f) => f.estado === 'pronto') ? Math.min(2, Math.max(0, inicial.passo | 0)) : 0))
@@ -378,7 +381,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   /** 1.6.2: "Analisar e gerar à noite": de manhã os vídeos já estão prontos (aprovados pelo app) */
   const [aNoiteGerar, setANoiteGerar] = useState(false)
   const oferecerAbrirComWindows = useOferecerAbrirComWindows()
-  // placas: o padrão vem do canal (no do Danilo, sempre ligado); null = a pessoa não mexeu
+  // placas: o padrão vem do canal; null = a pessoa não mexeu
   const [placasEscolha, setPlacasEscolha] = useState<boolean | null>(inicial?.placas ?? null)
   const [placasCanal, setPlacasCanal] = useState<boolean | null>(null)
   useEffect(() => {
@@ -423,11 +426,19 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     if (!config) return
     const base = inicial?.cfgBase
     const mudou = <K extends keyof BaseConfig>(k: K) => !inicial || (!!base && base[k] !== config[k])
-    if (mudou('cortes_por_lote')) setQuantidade(config.cortes_por_lote)
+    // (a quantidade segue as regras do lote do CANAL: efeito abaixo)
     if (mudou('whisper_modelo')) setWhisper(config.whisper_modelo)
     if (mudou('desfocar_padrao')) setDesfocar(config.desfocar_padrao)
     if (mudou('acesso_claude')) setAcesso(config.acesso_claude ?? 'assinatura')
   }, [config]) // eslint-disable-line react-hooks/exhaustive-deps
+  // 1.7.2: a quantidade segue as regras do lote do canal escolhido (o rascunho guardado vale na 1ª vez)
+  const cortesDoCanal = canalObj?.lote?.cortes
+  const quantidadeInicial = useRef(inicial?.quantidade != null)
+  useEffect(() => {
+    if (cortesDoCanal == null) return
+    if (quantidadeInicial.current) { quantidadeInicial.current = false; return }
+    setQuantidade(cortesDoCanal)
+  }, [canal, cortesDoCanal]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (refs && refsEscolhidas === null) setRefsEscolhidas(refs.filter((r) => r.ativa && r.guia && (!r.canal || r.canal === canal)).map((r) => r.id))
   }, [refs, refsEscolhidas]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -593,7 +604,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     const caminho = c.trim().replace(/^"|"$/g, '')
     if (!caminho) return
     if (!/^([a-zA-Z]:[\\/]|\\\\|\/)/.test(caminho)) {
-      toast.erro('Cole o caminho completo, começando pela letra do disco. Ex.: D:\\Videos\\Danilo\\gopro_hoje')
+      toast.erro('Cole o caminho completo, começando pela letra do disco. Ex.: D:\\Videos\\gravacao_hoje')
       return
     }
     const nomeFinal = caminho.split(/[\\/]/).filter(Boolean).pop() || caminho
@@ -729,7 +740,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
           ...(acesso !== 'offline' && pedido.trim() ? { pedido: pedido.trim() } : {}),
           ...(usarLista ? { ordem_manual: true } : {}),
           ...(modo === 'edicao' ? opcoesDaEscolha(audioEd) : {}),
-          // placas valem em todos os modos (o padrão é do canal; no do Danilo, sempre ligado)
+          // placas valem em todos os modos (o padrão é do canal)
           desfocar_placas: placas,
         },
       })
@@ -916,7 +927,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                         <div className="flex flex-col">
                           <label className="rotulo" htmlFor="pasta">Ou cole o caminho da pasta</label>
                           <input id="pasta" className="campo" value={pasta} onChange={(e) => setPasta(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\Danilo\gopro_hoje" spellCheck={false} />
+                            onKeyDown={(e) => e.key === 'Enter' && adicionarCaminho(pasta)} placeholder="D:\Videos\gravacao_hoje" spellCheck={false} />
                           <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Copie da barra de endereço do Explorador. Vídeos do celular no cabo USB não aparecem como pasta: copie os vídeos do celular para uma pasta do D: antes.</p>
                           <div className="mt-auto flex justify-end pt-2">
                             <Botao tam="sm" icone={FolderOpen} disabled={!pasta.trim()} onClick={() => adicionarCaminho(pasta)}>Adicionar pasta</Botao>
@@ -970,7 +981,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 {nadaMarcado && <p className="mt-2 flex items-center gap-1.5 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Marque pelo menos um vídeo para continuar.</p>}
                 {videoCurto && (
                   <Aviso tipo="info" icone={Info} className="mt-3" titulo={`Pouco vídeo: ${duracaoLonga(minutosConhecidos * 60)} no total`}>
-                    Devem sair poucos cortes, às vezes só 1. Para os {quantidade} do dia, junte mais vídeos (uns 20 minutos no total).
+                    Devem sair poucos cortes, às vezes só 1. Para os {quantidade} do lote, junte mais vídeos (uns 20 minutos no total).
                   </Aviso>
                 )}
               </Bloco>
@@ -1012,9 +1023,13 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               ) : formato === 'vertical' ? (
                 <Bloco titulo="Enquadramento" descricao={algunsEmPe
                   ? 'Como transformar os vídeos deitados em vídeo em pé (os que já estão em pé vão inteiros). Dá para trocar em cada corte depois.'
-                  : 'Como transformar o vídeo deitado da GoPro em vídeo em pé. Dá para trocar em cada corte depois.'}>
+                  : `Como transformar o vídeo deitado${recursos.motorista ? ' da GoPro' : ''} em vídeo em pé. Dá para trocar em cada corte depois.`}>
                   <div className="grid grid-cols-2 gap-3">
-                    {LAYOUTS.map((l) => (
+                    {LAYOUTS.map((l0) => {
+                      // 1.7.2: rótulos do tipo do canal (motorista: "Motorista em cima, passageiro embaixo")
+                      const l = l0.id === 'duplo' && recursos.motorista ? { ...l0, nome: 'Dois rostos', texto: 'Motorista em cima, passageiro embaixo.' }
+                        : l0.id === 'duplo' && recursos.duas_pessoas ? { ...l0, texto: `${l0.texto} Bom para conversa e entrevista.` } : l0
+                      return (
                       <CartaoOpcao key={l.id} ativo={layout === l.id} onClick={() => setLayout(l.id)}>
                         <MiniLayout id={l.id} />
                         <span className="min-w-0 pr-6">
@@ -1023,14 +1038,16 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                           <span className="mt-1 block text-[13px] leading-5 text-texto2">{l.texto}</span>
                         </span>
                       </CartaoOpcao>
-                    ))}
+                    )})}
                   </div>
                 </Bloco>
               ) : null}
 
               {modo === 'cortes' ? (
                 <>
-                  <Bloco titulo="Duração de cada corte" descricao={`Em "Conforme as regras", ${config?.cortes_longos ?? 2} dos cortes passam de 1 minuto (monetização do TikTok) e os outros ficam no tamanho que a história pedir.`}>
+                  <Bloco titulo="Duração de cada corte" descricao={(canalObj?.lote?.longos ?? config?.cortes_longos ?? 0) > 0
+                    ? `Em "Conforme as regras", ${canalObj?.lote?.longos ?? config?.cortes_longos} dos cortes passam de 1 minuto (monetização do TikTok) e os outros ficam no tamanho que a história pedir.`
+                    : 'Em "Conforme as regras", cada corte fica no tamanho que a história pedir (sem corte longo obrigatório neste canal).'}>
                     <div className="flex flex-wrap gap-2">
                       <Ficha ativo={duracao === null} onClick={() => setDuracao(null)}>Conforme as regras</Ficha>
                       {[20, 30, 45, 60, 75, 90].map((s) => <Ficha key={s} ativo={duracao === s} onClick={() => setDuracao(s)}><span className="num">{s} s</span></Ficha>)}
@@ -1041,7 +1058,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                       <div><div className="rotulo">Quantos cortes</div><Contador valor={quantidade} mudar={setQuantidade} min={1} max={15} sufixo={quantidade === 1 ? 'corte' : 'cortes'} /></div>
                       <div><div className="rotulo">Qualidade</div><Segmentado valor={qualidade} mudar={setQualidade} opcoes={[{ valor: '720p', rotulo: '720p' }, { valor: '1080p', rotulo: '1080p' }, { valor: '1440p', rotulo: '1440p' }]} /></div>
                     </div>
-                    {quantidade !== 5 && <p className="mt-3 text-[12px] text-texto3">O canal publica 5 por dia (09h, 12h, 15h, 18h e 21h).</p>}
+                    {canalObj?.lote && quantidade !== canalObj.lote.cortes && <p className="mt-3 text-[12px] text-texto3">
+                      As regras de {canalObj.nome} pedem {canalObj.lote.cortes} por lote{canalObj.lote.horarios.length ? ` (${canalObj.lote.horarios.map((h) => (h.endsWith(':00') ? `${h.slice(0, 2)}h` : h)).join(', ')})` : ''}.</p>}
                     {qualidade === '1440p' && <AvisoQualidade cortes pcFraco={pcFraco} />}
                   </Bloco>
                 </>
@@ -1126,16 +1144,20 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               </Bloco>
 
               <Bloco titulo="Privacidade">
-                <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo="Desfocar passageiros"
-                  descricao="Desfoca todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois." />
-                <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
+                <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo={recursos.motorista ? 'Desfocar passageiros' : 'Desfocar rostos de outras pessoas'}
+                  descricao={recursos.motorista ? 'Desfoca todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois.'
+                    : 'Desfoca todos os rostos menos o de quem fala mais. Dá para ligar ou desligar em cada corte depois.'} />
+                {(recursos.motorista || placas) && <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
                   rotulo={<>Desfocar placas de carro{placasCanal && placasEscolha == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
-                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />
-                <Interruptor ligado={encenada} mudar={setEncenada} rotulo="Cena encenada / gente conhecida: não bipar nomes"
-                  descricao="Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe." />
+                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />}
+                <Interruptor ligado={encenada} mudar={setEncenada} rotulo={recursos.motorista ? 'Cena encenada / gente conhecida: não bipar nomes' : 'Gente conhecida: não bipar nomes'}
+                  descricao={recursos.motorista ? 'Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'
+                    : 'Para vídeos com amigos ou convidados: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'} />
                 <ul className="mt-2 space-y-1.5 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5 text-[13px] leading-5 text-texto2">
                   <li className="flex gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
-                    <span>Passageiro de verdade (que não é conhecido) só aparece com o rosto à vista se ele autorizou. Na revisão, o app avisa os cortes que pedem autorização.</span></li>
+                    <span>{recursos.motorista
+                      ? 'Passageiro de verdade (que não é conhecido) só aparece com o rosto à vista se ele autorizou. Na revisão, o app avisa os cortes que pedem autorização.'
+                      : 'Quem aparece sem ser do canal só fica com o rosto à vista se autorizou. Na revisão, o app avisa os cortes que falam da vida de outra pessoa.'}</span></li>
                   <li className="flex gap-2"><EyeOff className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
                     <span>Precisa desfocar outra coisa (um documento, uma tela)? Na revisão, abra o corte em <span className="font-medium text-texto">Editar › Desfoque</span> e arraste no quadro.</span></li>
                 </ul>
@@ -1149,7 +1171,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                     <Interruptor ligado={aNoiteGerar} mudar={setANoiteGerar} rotulo={modo === 'edicao' ? 'E já gerar o vídeo' : 'E já gerar os vídeos'}
                       descricao={modo === 'edicao'
                         ? 'Depois de analisar, o app gera o vídeo com os trechos que a revisão traria. Se algum trecho falar da vida de outra pessoa, ele só analisa e espera você. De manhã: assista antes de postar; dá para revisar e gerar de novo.'
-                        : 'Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (5 cortes, 2 com mais de 1 minuto) e gera os vídeos. Nunca aprova o que pede autorização (vida de outra pessoa, passageiro) nem transmissão com direitos. De manhã: confira antes de postar; dá para revisar e gerar de novo.'} />
+                        : `Depois de analisar, o app aprova sozinho os cortes que a revisão traria marcados (${textoLote(canalObj)}) e gera os vídeos. Nunca aprova o que pede autorização (vida de outra pessoa${recursos.motorista ? ', passageiro' : ''}) nem transmissão com direitos. De manhã: confira antes de postar; dá para revisar e gerar de novo.`} />
                   </div>
                 )}
               </Bloco>
@@ -1157,7 +1179,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               <Bloco titulo="Nome do lote">
                 <div>
                   <label className="rotulo" htmlFor="nome">Nome (opcional)</label>
-                  <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: corridas de sexta" maxLength={40} />
+                  <input id="nome" className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder={recursos.motorista ? 'Ex.: corridas de sexta' : 'Ex.: gravação de sexta'} maxLength={40} />
                 </div>
               </Bloco>
             </div>
@@ -1200,8 +1222,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
             {(!estreita || previaAberta) && (
             <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
               {aparencia ? (
-                <PreviaCelular aparencia={aparenciaDaPrevia(aparencia, config)} modo={layout} horizontal={formato === 'horizontal'}
-                  largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} />
+                <PreviaCelular aparencia={aparenciaDaPrevia(aparencia, canalObj?.identidade, config)} modo={layout} horizontal={formato === 'horizontal'}
+                  largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} motorista={recursos.motorista} />
               ) : erroAparencia ? (
                 <ErroCarregar className="w-full border-0 bg-transparent py-8" titulo="Não consegui carregar a prévia" erro={erroAparencia} tentar={recarregarAparencia} />
               ) : <Esqueleto className="h-[320px] w-[186px] rounded-[30px]" />}

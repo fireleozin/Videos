@@ -315,13 +315,17 @@ def cfg_do_lote(dados: dict) -> dict:
         cfg["acesso_claude"] = op["acesso_claude"]
     if op.get("avaliador") == "heuristica":
         cfg["acesso_claude"] = "offline"
+    from . import canais
+    # hotwords, tema, "jeito de falar", regras do lote e identidade são do canal do lote (lote antigo sem o campo:
+    # o canal dono dos lotes antigos, canais.canal_legado)
+    cfg["canal"] = canais.canal_do_lote(dados, cfg)
+    canais.aplicar(cfg, cfg["canal"])      # 1.7.2: regras do lote (5 cortes, 2 longos, horários) e identidade
+    from . import canal_opcoes             # 1.4.1: bipe no palavrão, placas e atraso da narração são do canal
+    canal_opcoes.aplicar(cfg, cfg["canal"])
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
     from .pedido import limpar_pedido      # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
     cfg["pedido"] = limpar_pedido(op.get("pedido"))
-    cfg["canal"] = dados.get("canal") or "danilo"   # hotwords, tema e "jeito de falar" são do canal do lote
-    from . import canal_opcoes             # 1.4.1: bipe no palavrão, placas e atraso da narração são do canal
-    canal_opcoes.aplicar(cfg, cfg["canal"])
     for k in ("desfocar_placas", "bipe_palavrao"):     # a escolha feita no lote (Estúdio) vale mais que a do canal
         if isinstance(op.get(k), bool):
             cfg[k] = op[k]
@@ -338,13 +342,13 @@ def cfg_do_lote(dados: dict) -> dict:
         cfg["desfocar_padrao"] = bool(op["desfocar"])
     # "jeito de falar" do canal (ex.: mesmo = memo) entra nas trocas de palavras das legendas
     trocas = {}
-    for linha in str((cfg.get("jeito_de_falar") or {}).get(dados.get("canal") or "danilo", "")).splitlines():
+    for linha in str((cfg.get("jeito_de_falar") or {}).get(cfg["canal"], "")).splitlines():
         de, sep, para = linha.partition("=")
         if sep and de.strip() and para.strip() and " " not in de.strip():
             trocas[de.strip().lower()] = para.strip()
     if trocas:
         cfg["censura"] = {**trocas, **(cfg.get("censura") or {})}
-    cfg["canal_atual"] = dados.get("canal") or cfg.get("canal_padrao") or "danilo"   # selo da série, estilo por canal
+    cfg["canal_atual"] = cfg["canal"]      # selo da série, estilo por canal
     # selo da série: dia da GRAVAÇÃO do lote e o texto congelado no 1º render (ver serie_do_lote)
     data = dados.get("dia") or dados.get("data_gravacao")
     if isinstance(data, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
@@ -355,9 +359,14 @@ def cfg_do_lote(dados: dict) -> dict:
     return cfg
 
 
+def _canal_padrao() -> str:
+    from . import canais
+    return canais.canal_padrao(config.carregar())
+
+
 def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes",
                formato: str = "horizontal", refs: list | None = None, opcoes: dict | None = None,
-               canal: str = "danilo") -> str:
+               canal: str = "") -> str:
     """arquivos: caminhos no PC (usados no lugar, sem copiar)."""
     config.garantir_pastas()
     base = datetime.now().strftime("%Y-%m-%d_%H%M%S")
@@ -380,7 +389,7 @@ def criar_lote(links: list, arquivos: list, nome: str = "", modo: str = "cortes"
     agora = datetime.now()
     postar_em = (agora + __import__("datetime").timedelta(days=1 if agora.hour >= 18 else 0)).strftime("%Y-%m-%d")
     gravar(lote, "lote.json", {"id": lote, "nome": (nome or "").strip(), "criado": time.time(), "modo": modo,
-                               "postar_em": postar_em, "canal": canal or "danilo",
+                               "postar_em": postar_em, "canal": canal or _canal_padrao(),
                                "formato": formato, "referencias": refs or [], "opcoes": opcoes or {},
                                "links": [l.strip() for l in links if l.strip()], "links_baixados": {},
                                "arquivos": usados, "videos": []})
@@ -850,10 +859,11 @@ def _copiar_de_cartao(lote: str, caminhos: list, entrada: Path, dados: dict) -> 
 
 def _regras(dados: dict) -> str:
     """Regras + guias de referência DO CANAL do lote (nunca de outro canal)."""
-    canal = dados.get("canal") or "danilo"
-    arq = config.regras_do_canal(canal)
-    base = arq.read_text(encoding="utf-8") if arq.exists() else ""
-    return base + referencias.guias_ativos(dados.get("referencias") or None, canal)
+    from . import canais
+    cfg = config.carregar()
+    canal = canais.canal_do_lote(dados, cfg)
+    nome = (canais.canal(cfg, canal) or {}).get("nome") or canal
+    return canais.regras_texto(canal, nome) + referencias.guias_ativos(dados.get("referencias") or None, canal)
 
 
 def _completar(c: dict, videos_cam: dict, trs: dict, cfg: dict, rapido: bool = False) -> dict:
@@ -926,7 +936,7 @@ def serie_do_lote(lote: str, congelar: bool = True, cfg: dict | None = None) -> 
     from . import renderizar as rend
     dados = ler(lote, "lote.json")
     cfg = cfg or cfg_do_lote(dados)
-    canal = dados.get("canal") or cfg.get("canal_padrao") or "danilo"
+    canal = cfg.get("canal") or dados.get("canal") or cfg.get("canal_padrao") or ""
     sel = config.selo_serie(cfg, canal)
     pendente = None
     texto = None

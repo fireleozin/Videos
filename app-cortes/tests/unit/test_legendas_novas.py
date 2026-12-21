@@ -100,11 +100,15 @@ def test_conversa_no_maximo_dois_baloes(tmp_path):
 
 
 def test_padrao_por_canal():
-    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "branca"     # 15/12
-    assert config.aparencia({"canal_atual": "outro"})["legenda"]["estilo"] == "padrao"
-    assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "neon"}}})["legenda"][
+    from cortes_app import canais
+    m = {"canais": [{"id": "danilo"}, {"id": "outro"}]}
+    canais.migrar(m)                # 1.7.2: o "branca" do Danilo está gravado no canal dele (PC antigo migrado)
+    assert config.aparencia(dict(m, canal_atual="danilo"))["legenda"]["estilo"] == "branca"     # 15/12
+    assert config.aparencia(dict(m, canal_atual="outro"))["legenda"]["estilo"] == "padrao"
+    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "padrao"       # nada pelo id
+    assert config.aparencia(dict(m, canal_atual="danilo", aparencia={"legenda": {"estilo": "neon"}}))["legenda"][
         "estilo"] == "neon"
-    assert config.aparencia({"canal_atual": "danilo", "aparencia": {"legenda": {"estilo": "xyz"}}})["legenda"][
+    assert config.aparencia(dict(m, canal_atual="danilo", aparencia={"legenda": {"estilo": "xyz"}}))["legenda"][
         "estilo"] == "branca"
 
 

@@ -34,8 +34,10 @@ def test_regras_ficam_no_tmp(cliente, app_isolado):
     r = cliente.put("/api/regras", json={"texto": "# regras de teste"})
     assert r.status_code == 200
     assert cliente.get("/api/regras").json()["texto"] == "# regras de teste"
-    assert config.REGRAS.read_text(encoding="utf-8") == "# regras de teste"
-    assert str(config.REGRAS).startswith(str(app_isolado.raiz)), "nunca grava no regras.md de verdade"
+    arq = config.regras_do_canal("danilo")             # 1.7.2: as regras são do canal padrão, na pasta dele
+    assert arq.read_text(encoding="utf-8") == "# regras de teste"
+    assert config.REGRAS.read_text(encoding="utf-8") != "# regras de teste"
+    assert str(arq).startswith(str(app_isolado.raiz)), "nunca grava no regras.md de verdade"
     assert cliente.put("/api/regras?canal=inexistente", json={"texto": "x"}).status_code == 400
 
 

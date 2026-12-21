@@ -86,7 +86,7 @@ function Resultado({ r, podeBaixar, aoBaixar, baixando }: { r: ResultadoBusca; p
       </div>
       {r.baixada ? <Selo cor="verde">Na biblioteca</Selo> : (
         <Botao tam="sm" icone={Download} disabled={!podeBaixar || !!bloqueio} carregando={baixando} onClick={aoBaixar}
-          title={!podeBaixar ? 'Leia o aviso de risco acima e clique em “Entendi”' : 'Baixa só o áudio para a pasta de músicas do app (D:)'}>
+          title={!podeBaixar ? 'Leia o aviso de risco acima e clique em “Entendi”' : 'Baixa só o áudio para a pasta de músicas do app'}>
           Baixar áudio
         </Botao>
       )}

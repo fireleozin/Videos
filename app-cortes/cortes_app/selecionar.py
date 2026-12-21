@@ -399,6 +399,44 @@ def _linhas_frases(tr: dict) -> list:
             for f in fs]
 
 
+# 1.7.2 (P10): os textos acima são os do tipo de canal "Motorista de app" (iguais aos da 1.7.1, para o canal do
+# Danilo sair igual). Nos outros tipos, os mesmos textos sem exemplos de carro, estrada e passageiro.
+_NEUTRO = [
+    ("só estrada, painel ou celular: prefira", "só paisagem, objetos ou uma tela: prefira"),
+    ("Frases marcadas [GPS/APP] são a voz do GPS ou do aplicativo,", "Frases marcadas [GPS/APP] são a voz de um GPS ou aplicativo,"),
+    ('"Passageiro inusitado", ', '"Reação inesperada", '),
+    ('Ex.: "Abriu a porta do motorista?", "Ele não esperava essa"', 'Ex.: "Ninguém esperava essa", "Ele não esperava essa"'),
+    ("palmas, carro, dinheiro,", "palmas, dinheiro,"),
+    ("cenas sem fala (estrada) como respiro", "cenas sem fala (ambiente) como respiro"),
+    ("(dados pessoais de passageiros, música alta, duração)", "(dados pessoais de outras pessoas, música alta, duração)"),
+]
+
+
+def _texto_do_tipo(cfg: dict, texto: str) -> str:
+    from . import canais
+    if canais.eh_motorista(cfg or {}, (cfg or {}).get("canal")):
+        return texto
+    for a, b in _NEUTRO:
+        texto = texto.replace(a, b)
+    return texto
+
+
+def prompt_base(cfg: dict) -> str:
+    return _texto_do_tipo(cfg, BASE)
+
+
+def tarefa_cortes(cfg: dict) -> str:
+    return _texto_do_tipo(cfg, TAREFA_CORTES)
+
+
+def tarefa_edicao(cfg: dict) -> str:
+    return _texto_do_tipo(cfg, TAREFA_EDICAO)
+
+
+def prompt_critico(cfg: dict) -> str:
+    return _texto_do_tipo(cfg, CRITICO)
+
+
 def montar_transcricoes(videos: list) -> str:
     partes = []
     for v in videos:
@@ -447,7 +485,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
               + montar_transcricoes(videos))
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = chamar_claude(cfg, BASE + regras + TAREFA_CORTES + extra, pedido,
+    res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_cortes(cfg) + extra, pedido,
                         _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES)
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
@@ -633,7 +671,7 @@ def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
     pedido = f"Duração alvo do vídeo final: {alvo} (se o material permitir).\n\n" + montar_transcricoes(videos)
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
-    res = chamar_claude(cfg, BASE + regras + TAREFA_EDICAO + extra, pedido,
+    res = chamar_claude(cfg, prompt_base(cfg) + regras + tarefa_edicao(cfg) + extra, pedido,
                         _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
@@ -647,7 +685,7 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     pedido = ("PROPOSTAS DE CORTE:\n" + json.dumps(propostas, ensure_ascii=False, indent=1)
               + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos))
     from . import pedido as _pedido
-    res = chamar_claude(cfg, CRITICO + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
+    res = chamar_claude(cfg, prompt_critico(cfg) + regras + _pedido.bloco(cfg.get("pedido", ""), critico=True), pedido,
                         SCHEMA_CRITICA)
     return {a["id"]: a for a in res["avaliacoes"]}
 

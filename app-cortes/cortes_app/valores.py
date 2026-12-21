@@ -151,10 +151,12 @@ def ouvido_no_fechamento(canal: str, data: str | None = None) -> dict | None:
     from . import efeitos, pipeline
     if not config.LOTES.exists():
         return None
+    from . import canais
+    cfg = config.carregar()
     lotes = []
     for p in config.LOTES.glob("*/lote.json"):
         dados = pipeline.ler(p.parent.name, "lote.json", {}) or {}
-        if (dados.get("canal") or "danilo") != canal:
+        if canais.canal_do_lote(dados, cfg) != canal:
             continue
         dia = dados.get("dia") or dados.get("data_gravacao") or time.strftime(
             "%Y-%m-%d", time.localtime(dados.get("criado", 0)))

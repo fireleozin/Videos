@@ -1809,7 +1809,7 @@ def _lugar_meme(ass: Path, t: float, dur: float, zonas_rosto: list, ow: int, oh:
 
 
 def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: dict, usados: set,
-                     evitar: list | None = None) -> dict | None:
+                     evitar: list | None = None, motorista: bool = True) -> dict | None:
     """Comentário do narrador sem IA: o gatilho mais claro (dinheiro, km, choque...) vira um molde curto ainda não
     usado no lote. evitar: [(video, tempo)] (o meme): nada a menos de 4 s. {video, tempo, texto, molde} (tempo de
     origem) ou None."""
@@ -1832,7 +1832,7 @@ def _comentario_auto(corte: dict, trechos: list, transcricoes: dict, energias: d
         except Exception:  # noqa: BLE001
             reac = []
         primeiro = k == next((j for j, x in enumerate(trechos) if not x.get("_cold")), 0)
-        for tg, tipo in efeitos.gatilhos_comentario(ws, reac):
+        for tg, tipo in efeitos.gatilhos_comentario(ws, reac, motorista):
             if tg - a < (6.5 if primeiro else 2.0):      # no primeiro trecho, só depois do gancho
                 continue
             if any(v == vid and abs(tg - te_) < 4.0 for v, te_ in evitar):
@@ -2285,7 +2285,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                            if float(t_["inicio"]) <= float(w[0]) < float(t_["fim"])]
                     popups_orig += [(t_["video"], tp) for tp, _ in efeitos.achar_dinheiro(ws_, espaco=15.0)]
                     if memes.get("popup_numeros", True):
-                        popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(ws_, 15.0)]
+                        popups_orig += [(t_["video"], tp) for tp, _, _ in efeitos.achar_numeros(
+                            ws_, 15.0, __import__("cortes_app.canais", fromlist=["x"]).eh_motorista(
+                                cfg, cfg.get("canal") or corte.get("canal")))]
             coment_orig = []
             if memes.get("comentarios", True):
                 for c_ in corte.get("comentarios") or []:      # o automático vem depois e desvia do meme
@@ -2337,7 +2339,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         try:
             usados_c = {v for k, v in (auto_lote.get("comentarios") or {}).items() if k != str(corte.get("id"))}
             coment_auto = _comentario_auto(corte, trechos, transcricoes, energias, usados_c,
-                                           [(plano_meme["video"], plano_meme["g0"])] if plano_meme else [])
+                                           [(plano_meme["video"], plano_meme["g0"])] if plano_meme else [],
+                                           __import__("cortes_app.canais", fromlist=["x"]).eh_motorista(
+                                               cfg, cfg.get("canal") or corte.get("canal")))
         except Exception as e:  # noqa: BLE001
             _aviso(f"Comentário automático ignorado: {e}")
             coment_auto = None
@@ -2719,10 +2723,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     popups = []
     if usar_popup:
         visiveis = [w for w in palavras if "•" not in w[2]]
-        achados = [(tp, texto, *efeitos.rotulo_dinheiro(visiveis, tp), "dinheiro")
+        from . import canais as _canais        # 1.7.2 (P7): rótulos de corrida só no tipo Motorista de app
+        _mot = _canais.eh_motorista(cfg, cfg.get("canal") or corte.get("canal"))
+        achados = [(tp, texto, *efeitos.rotulo_dinheiro(visiveis, tp, _mot), "dinheiro")
                    for tp, texto in efeitos.achar_dinheiro(visiveis, espaco=15.0)]
         if memes.get("popup_numeros", True):          # km, horas, corridas (longe dos pop-ups de dinheiro)
-            achados += [(tp, texto, rot, False, "numero") for tp, texto, rot in efeitos.achar_numeros(visiveis, 15.0)
+            achados += [(tp, texto, rot, False, "numero")
+                        for tp, texto, rot in efeitos.achar_numeros(visiveis, 15.0, _mot)
                         if all(abs(tp - x[0]) >= 6 for x in achados)]
         from . import valores        # P2 (1.4.1): "Corrigir"/"Tirar" da revisão nos pop-ups de R$
         achados = valores.aplicar_render(achados, corte, info_trechos)

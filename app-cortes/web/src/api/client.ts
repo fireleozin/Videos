@@ -2,7 +2,7 @@ import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima, OpcoesAparencia, SeloSerie,
+  CidadeClima, Clima, OpcoesAparencia, SeloSerie, TipoCanal, LoteCanal, IdentidadeCanal,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -147,7 +147,7 @@ export function enviarArquivo(
 
 // ------------------------------------------------------------------ rotas
 /** GET /api/canais/{canal}/opcoes */
-export interface OpcoesCanal { bipe_palavrao: boolean; desfocar_placas: boolean; atraso_narracao_s: number; giria_transcricao?: boolean; hora_algarismo?: boolean }
+export interface OpcoesCanal { bipe_palavrao: boolean; desfocar_placas: boolean; atraso_narracao_s: number; giria_transcricao?: boolean; hora_algarismo?: boolean; ocultar_nomes?: boolean }
 
 export const api = {
   sistema: () => pedir<Sistema>('GET', '/api/sistema'),
@@ -157,7 +157,15 @@ export const api = {
   regras: (canal?: string) => pedir<Regras>('GET', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
   salvarRegras: (texto: string, canal?: string) => pedir<Regras>('PUT', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`, { texto }),
   canais: () => pedir<ListaCanais>('GET', '/api/canais'),
-  criarCanal: (nome: string) => pedir<Canal>('POST', '/api/canais', { nome }),
+  criarCanal: (nome: string, tipo: TipoCanal = 'vlog', padrao = false) => pedir<Canal>('POST', '/api/canais', { nome, tipo, ...(padrao ? { padrao } : {}) }),
+  /** 1.7.2: renomear, trocar o tipo, regras do lote e identidade do canal */
+  editarCanal: (canal: string, d: { nome?: string; tipo?: TipoCanal; lote?: Partial<LoteCanal>; identidade?: Partial<IdentidadeCanal> }) =>
+    pedir<Canal>('PUT', `/api/canais/${encodeURIComponent(canal)}`, d),
+  /** apaga o canal; os lotes dele passam para `destino` (nada de vídeo é apagado) */
+  apagarCanal: (canal: string, destino: string) =>
+    pedir<ListaCanais & { lotes_movidos: number; destino: string }>('DELETE', `/api/canais/${encodeURIComponent(canal)}?${q({ destino })}`),
+  canalPadrao: (canal: string) => pedir<ListaCanais>('PUT', '/api/canais/padrao', { id: canal }),
+  detalhesCanal: (canal: string) => pedir<Canal & { n_lotes: number }>('GET', `/api/canais/${encodeURIComponent(canal)}/detalhes`),
 
   /** P12 (1.4.1): `canal` = o estilo daquele canal (sem estilo próprio, vem o geral); sem canal = o geral/padrão */
   aparencia: (canal?: string) => pedir<Aparencia>('GET', `/api/aparencia${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),

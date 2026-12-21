@@ -199,7 +199,9 @@ def test_narracao_respeita_a_opcao(tmp_path):
 
 # ------------------------------------------------------------------ opção do canal
 def test_opcao_do_canal_padrao():
+    from cortes_app import canais
     cfg = {"canais": [{"id": "danilo"}, {"id": "novo"}]}
+    canais.migrar(cfg)              # 1.7.2: PC antigo migrado (o canal do Danilo guarda o que era dele)
     assert canal_opcoes.valor(cfg, "danilo", "hora_algarismo") is True
     assert canal_opcoes.valor(cfg, "novo", "hora_algarismo") is False
     cfg["canais"][0]["hora_algarismo"] = False

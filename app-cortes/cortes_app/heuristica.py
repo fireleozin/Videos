@@ -181,8 +181,8 @@ def tema_do_lote(videos: list, cfg: dict) -> str | None:
     "auto": liga o tema só com palavras exclusivas dele (TEMA_EXCLUSIVO), 6+ vezes e em 0,4%+ das palavras.
     None = canal genérico (títulos, descrições e hashtags nunca falam de motorista)."""
     canal = cfg.get("canal") or ""
-    temas = cfg.get("temas") if isinstance(cfg.get("temas"), dict) else {}
-    escolhido = str(temas.get(canal) or "generico")
+    from . import canais
+    escolhido = str(canais.tema(cfg, canal) if canal else "generico")   # 1.7.2: sem escolha, o do tipo do canal
     if escolhido in TEMAS:
         return escolhido
     if escolhido != "auto":
@@ -206,26 +206,16 @@ HASHTAGS_PADRAO_ANTIGOS = {"#motoristadeaplicativo #uber #99pop #humor #fyp"}
 
 
 def hashtags_do_canal(cfg: dict) -> str:
-    """Hashtags do canal do lote: `canais[i].hashtags` (por canal). Migração: enquanto nenhum canal tem o campo, a
-    lista antiga global (config "hashtags") vale só para o canal padrão (o original, `canal_padrao`); os outros
-    canais ficam sem hashtags fixas (o gerador põe só as do conteúdo, ex.: o lugar)."""
-    canal = cfg.get("canal") or cfg.get("canal_padrao") or ""
-    canais = [c for c in cfg.get("canais") or [] if isinstance(c, dict)]
-    for c in canais:
-        if c.get("id") == canal and isinstance(c.get("hashtags"), str):
-            return c["hashtags"].strip()
-    if any("hashtags" in c for c in canais):
-        return ""                                  # já migrado: canal sem o campo = sem hashtags fixas
-    if canal != (cfg.get("canal_padrao") or "danilo"):
-        return ""
-    tags = str(cfg.get("hashtags") or "").strip()
-    if " ".join(tags.lower().split()) in HASHTAGS_PADRAO_ANTIGOS:   # a lista padrão antiga (nunca editada): a nova
-        from . import config as _config
-        tags = _config.PADRAO.get("hashtags", tags)
+    """Hashtags do canal do lote: `canais[i].hashtags` (por canal; canal sem o campo = sem hashtags fixas, o gerador
+    põe só as do conteúdo). 1.7.2: a lista global antiga foi gravada no canal padrão na migração (canais.migrar);
+    `hashtags_filtrar_plataformas` (só na lista que o app trazia) tira "#uber"/"#99pop" quando ninguém falou."""
+    from . import canais
+    canal = cfg.get("canal") or canais.canal_padrao(cfg)
+    c = canais.canal(cfg, canal) or {}
+    tags = str(c.get("hashtags") or "").strip() if isinstance(c.get("hashtags"), str) else ""
     texto = cfg.get("_texto_lote")
-    from . import config as _cfgmod
-    padroes = HASHTAGS_PADRAO_ANTIGOS | {" ".join(str(_cfgmod.PADRAO.get("hashtags", "")).lower().split())}
-    if texto is not None and " ".join(tags.lower().split()) in padroes:   # só na lista padrão; editada não muda
+    if texto is not None and c.get("hashtags_filtrar_plataformas") is True \
+            and canais._norm_tags(tags) in {canais._norm_tags(x) for x in canais.HASHTAGS_ANTIGAS}:
         tags = " ".join(t for t in tags.split() if not (t.lower() in PLATAFORMAS
                                                         and not re.search(PLATAFORMAS[t.lower()], texto, re.I)))
     return tags
@@ -2250,7 +2240,8 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                               "texto": " ".join(str(w[2]) for w in P if w[0] >= x - 0.01 and w[1] <= y + 0.01)})
         # cena encenada (opção do lote): os "personagens" são conhecidos e o nome não é bipado. Endereço, telefone,
         # CPF e placa continuam sempre bipados (vêm de privacidade.trechos_sensiveis, acima)
-        nomes = set() if cfg.get("cenas_encenadas") else _nomes_terceiros(v, cfg)
+        # cena encenada ou canal que não esconde nomes (ex.: podcast, o nome do convidado): só endereço e telefone
+        nomes = set() if cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False else _nomes_terceiros(v, cfg)
         fs = _fs_video(v)
         liberadas = _frases_liberadas(cfg)
         bipe_palavrao = bool(cfg.get("bipe_palavrao"))

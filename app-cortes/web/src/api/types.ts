@@ -145,10 +145,34 @@ export interface Config {
   cold_open?: boolean
 }
 
+/** 1.7.2: tipo do canal (só define PADRÕES editáveis). games/receitas/fitness: desenho pronto, ainda fora da tela. */
+export type TipoCanal = 'vlog' | 'motorista' | 'podcast'
+/** O que o tipo mostra na interface. */
+export interface RecursosCanal {
+  /** privacidade de passageiro e placas, layout motorista/passageiro, pop-ups de corrida, pico de corrida no clima */
+  motorista: boolean
+  /** layout de duas pessoas recomendado */
+  duas_pessoas: boolean
+  /** roteiro "Como gravar para o app": "motorista", "vlog" ou "" (sem roteiro: quem só corta vídeo de outra pessoa) */
+  gravacao: '' | 'vlog' | 'motorista'
+}
+export interface LoteCanal { cortes: number; longos: number; duracao_longa_min: number; horarios: string[]; reserva: number }
+/** Nome e @ que aparecem no vídeo, marca d'água e tela final (1.7.2: de cada canal). */
+export interface IdentidadeCanal { nome: string; arroba: string; marca_dagua: string; tela_final: boolean }
+
 /** Canal: cada um tem as próprias regras e referências (as de um nunca valem para outro). */
 export interface Canal {
   id: string
   nome: string
+  /** 1.7.2 */
+  tipo?: TipoCanal
+  tipo_nome?: string
+  recursos?: RecursosCanal
+  lote?: LoteCanal
+  identidade?: IdentidadeCanal
+  estilo_legenda?: string
+  estilo_gancho?: string
+  padrao?: boolean
   /** 1.4.0: selo da série do canal ("DIA 12 · META 30K: R$ 8.400"); desligado por padrão. */
   selo_serie?: SeloSerie
   /** hashtags fixas do canal ("#a #b"); sem o campo: ver GET /api/canais/{id}/hashtags */
@@ -174,6 +198,8 @@ export interface SeloSerie {
 export interface ListaCanais {
   canais: Canal[]
   padrao: string
+  /** 1.7.2: tipos que a pessoa pode escolher */
+  tipos?: { id: TipoCanal; nome: string; descricao: string }[]
 }
 export type TemaReferencia = 'meta_financeira' | 'vlog_pessoal' | 'carros' | ''
 

@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import { DetectorPlacas } from '../components/DetectorPlacas'
 import type { ReactNode } from 'react'
-import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, Plus, RotateCcw, Save, Search, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api, apiClima } from '../api/client'
 import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
@@ -9,8 +9,8 @@ import { BotaoEntrarClaude, OPCOES_ACESSO, StatusClaude } from '../components/Ac
 import { useTrilha } from '../components/Layout'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, useConfirmar } from '../components/ui'
-import { useApp, useCanais } from '../lib/contexto'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { recursosDo, useApp, useCanais } from '../lib/contexto'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { avisoNomeNovo, useInstalarAtualizacao } from '../components/Atualizacao'
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
@@ -19,7 +19,8 @@ import { TEMAS, aplicarTema } from '../lib/tema'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { SerieCanal } from '../components/SerieCanal'
-import { NomesDoCanal, TemaDoCanal } from '../components/PalavrasCanal'
+import { NomesDoCanal } from '../components/PalavrasCanal'
+import { IdentidadeDoCanal, ListaDeCanais, LoteDoCanal } from '../components/CanaisCanal'
 import { NomesLiberados } from '../components/NomesLiberados'
 import { PrivacidadeCanal } from '../components/PrivacidadeCanal'
 import { LegendaCanal } from '../components/LegendaCanal'
@@ -54,7 +55,7 @@ const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
 function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: (v: Record<string, string>) => void }) {
   const canais = useCanais()
   const [canal, setCanal] = useState<string | null>(null)
-  const atual = canal ?? canais.dados?.padrao ?? 'danilo'
+  const atual = canal ?? canais.dados?.padrao ?? ''
   return (
     <div className="mt-4 border-t border-linha pt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -126,9 +127,18 @@ function Atualizacoes() {
       {a.ha_nova && ocupado && <p className="text-[12px] text-texto2">Tem coisa sendo processada agora (análise, vídeos ou download): o app pergunta se atualiza quando terminar. Nada é interrompido.</p>}
       {a.erro && !(a.tem_chave && a.chave_ok === false) && <p className="text-[12px] text-erro">{a.erro}</p>}
       <p className="text-[12px] leading-[18px] text-texto3">O app avisa no topo da tela (ao lado do sino) quando sai uma versão nova. Só chegam versões testadas e marcadas como prontas.</p>
-      <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />
+      {(a.tem_chave || modoDono()) && <ChaveGithub tem={!!a.tem_chave} ok={a.chave_ok ?? null} venceEm={a.chave_vence_em_dias ?? null} aoSalvar={setDados} />}
     </div>
   )
+}
+
+/** 1.7.2 (P13): a chave do GitHub é coisa de quem desenvolve o app (a dona), nunca do cliente. Aparece só se este PC
+ *  já tem uma chave guardada, ou abrindo Configurações com ?dono=1 uma vez (fica lembrado neste navegador). */
+function modoDono(): boolean {
+  try {
+    if (new URLSearchParams(window.location.search).get('dono') === '1') localStorage.setItem('destaq-dono', '1')
+    return localStorage.getItem('destaq-dono') === '1'
+  } catch { return false }
 }
 
 /** Chave de leitura do GitHub: o código do app fica num repositório privado; sem ela, não chegam atualizações. */
@@ -247,29 +257,6 @@ function Numero({ rotulo, valor, mudar, min, max, passo = 1, sufixo, ajuda }:
   )
 }
 
-function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[]) => void }) {
-  const [novo, setNovo] = useState('')
-  return (
-    <div>
-      <div className="rotulo" id="rotulo-horarios">Horários de publicação</div>
-      <div className="flex flex-wrap items-center gap-2">
-        {[...valor].sort().map((h) => (
-          <span key={h} className="num flex h-8 items-center gap-0.5 rounded-full border border-linha bg-painel2 pl-3 text-[13px]">
-            {h}<button type="button" aria-label={`Tirar ${h}`} title={`Tirar ${h}`} onClick={() => mudar(valor.filter((x) => x !== h))}
-              className="flex h-8 w-8 items-center justify-center rounded-full text-texto3 hover:bg-painel3 hover:text-texto"><X className="h-3.5 w-3.5" /></button>
-          </span>
-        ))}
-        <span className="flex items-center gap-1">
-          <input type="time" value={novo} onChange={(e) => setNovo(e.target.value)} aria-label="Novo horário"
-            className="h-8 rounded-full border border-dashed border-linha2 bg-transparent px-3 text-[13px] [color-scheme:dark]" />
-          <Botao tam="sm" variante="fantasma" icone={Plus} disabled={!novo || valor.includes(novo)} onClick={() => { mudar([...valor, novo]); setNovo('') }}>Adicionar</Botao>
-        </span>
-      </div>
-      <p className="mt-1.5 text-[12px] text-texto3">Os cortes mais fortes e os longos vão para os últimos horários do dia.</p>
-    </div>
-  )
-}
-
 /** Busca de cidade com sugestões (geocodificação do Open-Meteo, pelo app). Grava na hora ao escolher. */
 function CampoCidade({ valor, mudar }: { valor?: CidadeClima | null; mudar: (c: CidadeClima | null) => void }) {
   const id = useId()
@@ -376,59 +363,18 @@ function CampoCidade({ valor, mudar }: { valor?: CidadeClima | null; mudar: (c: 
   )
 }
 
-function Canais() {
-  const toast = useToast()
-  const canais = useCanais()
-  const [nome, setNome] = useState('')
-  const [criando, setCriando] = useState(false)
-  async function criar() {
-    if (!nome.trim()) return
-    setCriando(true)
-    try {
-      const c = await api.criarCanal(nome.trim())
-      setNome('')
-      canais.recarregar()
-      toast.ok(`Canal “${c.nome}” criado, com regras próprias e sem referências.`)
-    } catch (e) {
-      toast.erro(e)
-    } finally {
-      setCriando(false)
-    }
-  }
-  return (
-    <div>
-      {!canais.dados ? <Esqueleto className="h-16" /> : (
-        <ul className="divide-y divide-linha overflow-hidden rounded-xl border border-linha">
-          {canais.dados.canais.map((c) => (
-            <li key={c.id} className="flex items-center justify-between gap-3 bg-painel2/40 px-4 py-2.5 text-[14px]">
-              <span className="font-medium">{c.nome}{c.id === canais.dados?.padrao && <span className="ml-2 text-[12px] font-normal text-texto3">padrão</span>}</span>
-              <Link to={`/referencias?canal=${encodeURIComponent(c.id)}`} className="-my-1 inline-flex h-8 items-center rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel3 hover:underline">Ver referências</Link>
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="mt-3 flex items-center gap-2">
-        <input className="campo max-w-sm" value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Cortes Alanzoka" aria-label="Nome do novo canal"
-          onKeyDown={(e) => { if (e.key === 'Enter') criar() }} />
-        <Botao icone={Plus} disabled={!nome.trim()} carregando={criando} onClick={criar}>Novo canal</Botao>
-      </div>
-      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cada canal tem as próprias regras e referências. As do Danilo nunca entram nos cortes de outro criador.</p>
-    </div>
-  )
-}
-
-function Regras() {
+function Regras({ canalFixo }: { canalFixo?: string }) {
   const toast = useToast()
   const canais = useCanais()
   const [canalEscolhido, setCanal] = useState<string | null>(null)
-  const canal = canalEscolhido ?? canais.dados?.padrao ?? ''
+  const canal = canalFixo ?? canalEscolhido ?? canais.dados?.padrao ?? ''
   const { dados } = useDados(() => (canal ? api.regras(canal) : Promise.resolve(undefined)), [canal])
   const [texto, setTexto] = useState<string | null>(null)
   const [salvando, setSalvando] = useState(false)
   useEffect(() => { setTexto(null) }, [canal])
   useEffect(() => { if (dados && texto === null) setTexto(dados.texto) }, [dados, texto])
   const mudou = texto !== null && texto !== dados?.texto
-  const seletor = canais.dados && canais.dados.canais.length > 0 && (
+  const seletor = !canalFixo && canais.dados && canais.dados.canais.length > 0 && (
     <div className="mb-3 flex items-center gap-3">
       <label htmlFor="regras-canal" className="text-[13px] text-texto2">Regras do canal</label>
       <Selecao id="regras-canal" value={canal} className="w-[300px]"
@@ -475,8 +421,11 @@ export default function Configuracoes() {
   useTrilha([{ rotulo: 'Ajustes' }, { rotulo: 'Configurações' }])
   const canaisLista = useCanais()
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null)
-  const canalConteudo = canalEscolhido ?? canaisLista.dados?.padrao ?? 'danilo'
+  const canalConteudo = canalEscolhido ?? canaisLista.dados?.padrao ?? ''
   const nomeConteudo = canaisLista.nomeDe(canalConteudo) || canalConteudo
+  // 1.7.2: o que é de motorista (placas, passageiros, pico de corrida) só aparece no tipo Motorista de app
+  const motoristaConteudo = recursosDo(canaisLista.canalDe(canalConteudo)).motorista
+  const motoristaPadrao = recursosDo(canaisLista.canalDe()).motorista
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -506,9 +455,13 @@ export default function Configuracoes() {
   // série e hashtags do canal salvam junto, no mesmo botão (rotas próprias, mas um botão só para quem usa)
   const refSerie = useRef<ControleSalvar>(null)
   const refHashtags = useRef<ControleSalvar>(null)
+  const refIdentidade = useRef<ControleSalvar>(null)
+  const refLote = useRef<ControleSalvar>(null)
   const [serieMudou, setSerieMudou] = useState(false)
   const [hashtagsMudou, setHashtagsMudou] = useState(false)
-  const mudouCanal = serieMudou || hashtagsMudou
+  const [identidadeMudou, setIdentidadeMudou] = useState(false)
+  const [loteMudou, setLoteMudou] = useState(false)
+  const mudouCanal = serieMudou || hashtagsMudou || identidadeMudou || loteMudou
   const mudou = mudouConfig || mudouCanal
   useAvisoSairSemSalvar(mudou)
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
@@ -551,10 +504,15 @@ export default function Configuracoes() {
     try {
       if (serieMudou && !(await refSerie.current?.salvar())) return
       if (hashtagsMudou && !(await refHashtags.current?.salvar())) return
+      if (identidadeMudou && !(await refIdentidade.current?.salvar())) return
+      if (loteMudou && !(await refLote.current?.salvar())) return
+      if (loteMudou || identidadeMudou) atualizarConfig()     // horários do canal padrão (tela Hoje)
       if (!mudouConfig) return
       // os canais (e a série de cada um) têm rotas próprias: mandar a cópia antiga desfaria o que foi salvo nelas
-      const { tem_chave, canais, ...resto } = c
-      void tem_chave; void canais
+      // 1.7.2: regras do lote, identidade e tema são do canal (rotas próprias): a cópia antiga da tela não volta
+      const { tem_chave, canais, cortes_por_lote, cortes_longos, duracao_longa_min, horarios, nome_canal, arroba, marca_dagua, usar_tela_final, temas, ...resto } = c
+      void tem_chave; void canais; void cortes_por_lote; void cortes_longos; void duracao_longa_min; void horarios
+      void nome_canal; void arroba; void marca_dagua; void usar_tela_final; void temas
       const r = await api.salvarConfig(resto)
       const nova = r && typeof r === 'object' && 'tem_chave' in r ? r : c
       setSalva(structuredClone(nova))
@@ -751,41 +709,27 @@ export default function Configuracoes() {
         )}
         {aba === 'canal' && (
           <>
-            <Secao id="canal" titulo="Canal" descricao="O nome e o @ ficam só aqui: são os que aparecem no vídeo quando a identidade está ligada em Estilo dos vídeos › Identidade. Enquanto o Danilo não definir, fica o provisório.">
-              <div className="grid grid-cols-2 gap-x-6 gap-y-4">
-                <div><label className="rotulo" htmlFor="nome-canal">Nome do canal</label><input id="nome-canal" className="campo" value={c.nome_canal} onChange={(e) => set('nome_canal', e.target.value)} /></div>
-                <div><label className="rotulo" htmlFor="arroba">@ nas redes</label><input id="arroba" className="campo" value={c.arroba} onChange={(e) => set('arroba', e.target.value)} /></div>
-                <p className="col-span-2 text-[13px] text-texto2">A cor da palavra em destaque fica em <Link to="/aparencia?aba=legenda" className="font-medium text-primario-claro hover:underline">Estilo dos vídeos › Legenda</Link>.</p>
-              </div>
-              <details className="mt-3 rounded-xl border border-linha px-4 py-1.5">
-                <summary className="flex min-h-8 cursor-pointer items-center gap-1 text-[13px] text-texto2 hover:text-texto">Extras opcionais <span className="text-texto3">· tela final e marca d’água{c.usar_tela_final ? ' · tela final ligada' : ''}</span></summary>
-                <div className="mt-1 divide-y divide-linha">
-                  <Interruptor ligado={c.usar_tela_final} mudar={(v) => set('usar_tela_final', v)} rotulo="Tela final (curte + segue)"
-                    descricao="Opcional. Desligada por padrão. Uns 2 segundos no fim de cada corte; não conta para o mínimo de 65 s." />
-                  <div className="py-3">
-                    <label className="rotulo" htmlFor="marca">Texto da marca d’água</label>
-                    <input id="marca" className="campo max-w-xs" value={c.marca_dagua} placeholder="Vazio = sem marca d’água" onChange={(e) => set('marca_dagua', e.target.value)} />
-                    <p className="mt-1.5 text-[12px] text-texto3">Opcional. Para aparecer no vídeo, ligue também em Estilo dos vídeos › Memes e extras.</p>
-                  </div>
-                </div>
-              </details>
-              <SubSecao id="canais" titulo="Seus canais" descricao="Para editar cortes de outro criador sem misturar o estilo do Danilo.">
-                <Canais />
-              </SubSecao>
+            <Secao id="canais" titulo="Seus canais" descricao="Um canal para cada criador ou assunto. O canal padrão é o que abre no Estúdio e nas telas por canal.">
+              <ListaDeCanais />
             </Secao>
 
-            {/* placas e bipe são POR CANAL (no do Danilo, ligados); o antigo "placas por padrão" geral só serve de migração */}
+            <Secao id="canal" titulo="Tipo e nome no vídeo" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>O tipo de {nomeConteudo} escolhe os padrões (privacidade, pop-ups, layouts e quantos cortes por lote). O nome e o @ são os que aparecem no vídeo.</>}>
+              <IdentidadeDoCanal ref={refIdentidade} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setIdentidadeMudou} />
+            </Secao>
+
+            {/* placas e bipe são POR CANAL (padrão neutro: desligados; cada canal liga o seu) */}
             <Secao id="privacidade" titulo="Privacidade" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Passageiros, placas e palavrão. As placas e o bipe são de {nomeConteudo} e gravam na hora; os outros canais têm os seus.</>}>
+              descricao={<>{motoristaConteudo ? 'Passageiros, placas e palavrão.' : 'Rostos de outras pessoas, nomes e palavrão.'} O que é de {nomeConteudo} grava na hora; os outros canais têm o seu.</>}>
               <div className="divide-y divide-linha">
-                <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar passageiros por padrão (todos os canais)"
-                  descricao="Dá para ligar ou desligar em cada lote e em cada corte. Passageiro de verdade só aparece com o rosto à vista se autorizou." />
-                <PrivacidadeCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
-                <DetectorPlacas />
+                <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar o rosto de outras pessoas por padrão (todos os canais)"
+                  descricao={motoristaConteudo ? 'Dá para ligar ou desligar em cada lote e em cada corte. Passageiro de verdade só aparece com o rosto à vista se autorizou.' : 'Dá para ligar ou desligar em cada lote e em cada corte. Quem fala mais fica sem desfoque.'} />
+                <PrivacidadeCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} motorista={motoristaConteudo} />
+                {motoristaConteudo && <DetectorPlacas />}
               </div>
             </Secao>
 
-            {/* 1.6.3: como hora e números aparecem na legenda (por canal; no do Danilo, ligado) */}
+            {/* 1.6.3: como hora e números aparecem na legenda (por canal) */}
             <Secao id="legenda-canal" titulo="Legenda do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
               descricao={<>Como a hora e os números aparecem na legenda de {nomeConteudo}: nos cortes, na edição completa e na narração. Grava na hora.</>}>
               <LegendaCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
@@ -796,7 +740,7 @@ export default function Configuracoes() {
               <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} />
             </Secao>
 
-            <Secao id="nomes" titulo="Nomes, hashtags e assunto do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
               descricao={<>Ajudam o app a escrever certo e a escolher bem os momentos de {nomeConteudo}.</>}>
               <div className="space-y-5">
                 <div>
@@ -811,30 +755,22 @@ export default function Configuracoes() {
                   <div className="rotulo">Hashtags deste canal</div>
                   <HashtagsCanal ref={refHashtags} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setHashtagsMudou} />
                 </div>
-                <div>
-                  <div className="rotulo">Assunto do canal</div>
-                  <TemaDoCanal valor={c.temas?.[canalConteudo] ?? 'generico'} mudar={(v) => set('temas', { ...(c.temas ?? {}), [canalConteudo]: v })} />
-                </div>
               </div>
             </Secao>
 
             <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Para usar {nomeConteudo} no PC do Danilo (ou trazer de volta) sem configurar tudo de novo. A meta e a série vão juntas, então os dois PCs continuam com o mesmo número.</>}>
+              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos o tipo, as regras, as opções, o nome no vídeo e a série, então os dois PCs continuam com o mesmo número.</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
           </>
         )}
         {aba === 'lote' && (
           <>
-            <Secao id="lote" titulo="Regras do lote e do canal" descricao="O que o app procura em cada lote de cortes e as regras que o Claude segue.">
-              <div className="grid grid-cols-3 gap-6">
-                <Numero rotulo="Cortes por lote" valor={c.cortes_por_lote} mudar={(v) => set('cortes_por_lote', v)} min={1} max={20} />
-                <Numero rotulo="Quantos com mais de 1 min" valor={c.cortes_longos} mudar={(v) => set('cortes_longos', v)} min={0} max={20} ajuda="Monetização do TikTok." />
-                <Numero rotulo="Conteúdo mínimo do corte longo" valor={c.duracao_longa_min} mudar={(v) => set('duracao_longa_min', v)} min={60} max={180} sufixo="s" ajuda="Só a história, sem tela final. Precisa passar de 65 s." />
-              </div>
-              <div className="mt-5"><Horarios valor={c.horarios} mudar={(v) => set('horarios', v)} /></div>
+            <Secao id="lote" titulo="Regras do lote e do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>O que o app procura em cada lote de cortes de {nomeConteudo} e as regras que o Claude segue. Cada canal tem as suas.</>}>
+              <LoteDoCanal ref={refLote} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setLoteMudou} />
               <SubSecao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
-                <Regras />
+                <Regras key={canalConteudo} canalFixo={canalConteudo || undefined} />
               </SubSecao>
             </Secao>
 
@@ -848,14 +784,14 @@ export default function Configuracoes() {
               <div className="mt-4 grid grid-cols-2 gap-x-8 border-t border-linha pt-2">
                 <Interruptor ligado={c.tirar_pausas} mudar={(v) => set('tirar_pausas', v)} rotulo="Tirar pausas" descricao="Cortes secos; risadas e reações ficam." />
                 <div>
-                  <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio do carro" descricao="Reduz o ronco do motor e o chiado." />
+                  <Interruptor ligado={c.limpar_audio} mudar={(v) => set('limpar_audio', v)} rotulo="Limpar o áudio" descricao="Reduz ronco, chiado e vento." />
                   {c.limpar_audio && sistema && (sistema.limpeza_voz
                     ? <p className="-mt-1 pb-2 text-[12px] text-sucesso">Limpeza caprichada da voz: funcionando</p>
                     : <p className="-mt-1 pb-2 text-[12px] leading-[18px] text-texto3">Usando a limpeza simples. Para a caprichada, rode o instalar.bat de novo.</p>)}
                 </div>
                 <Interruptor ligado={c.legendas_edicao} mudar={(v) => set('legendas_edicao', v)} rotulo="Legendas no vídeo longo" />
                 <Interruptor ligado={c.ocultar_dados_pessoais ?? true} mudar={(v) => set('ocultar_dados_pessoais', v)} rotulo="Esconder dados pessoais ditos na fala"
-                  descricao="Endereço e nome de passageiro viram ••• na legenda e ficam sem som." />
+                  descricao="Endereço, telefone e nome de outras pessoas viram ••• na legenda e ficam sem som (os nomes, conforme o canal)." />
                 <Interruptor ligado={c.critico_editorial} mudar={(v) => set('critico_editorial', v)} rotulo="Revisor confere as sugestões" descricao="Segunda opinião antes de você revisar." />
                 <Interruptor ligado={c.critico_visual} mudar={(v) => set('critico_visual', v)} rotulo="Revisor confere o vídeo final" descricao="Olha os quadros procurando tela preta e rosto cortado." />
               </div>
@@ -919,7 +855,7 @@ export default function Configuracoes() {
               <Atualizacoes />
             </Secao>
 
-            <Secao id="clima" titulo="Previsão do tempo" descricao="Vale para todos os canais deste PC. Aparece na tela Hoje: a chuva hora a hora (com os horários de pico de corrida), os próximos 7 dias e o relógio no fuso da cidade.">
+            <Secao id="clima" titulo="Previsão do tempo" descricao={`Vale para todos os canais deste PC. Aparece na tela Hoje: a chuva hora a hora${motoristaPadrao ? ' (com os horários de pico de corrida)' : ''}, os próximos 7 dias e o relógio no fuso da cidade.`}>
               <CampoCidade valor={c.cidade_clima} mudar={(v) => salvarNaHora('cidade_clima', v, () =>
                 toast.ok(v ? `Previsão do tempo de ${v.nome}${v.admin1 ? `, ${v.admin1}` : ''}.` : 'Cidade tirada: a tela Hoje fica sem a previsão do tempo.'))} />
             </Secao>
@@ -1054,7 +990,7 @@ export default function Configuracoes() {
       </div>
 
       <BarraSalvar mudou={mudou} salvando={salvando} salvar={salvar} rotulo="Salvar configurações"
-        desfazer={() => { if (salva) setC(structuredClone(salva)); refSerie.current?.desfazer(); refHashtags.current?.desfazer() }} />
+        desfazer={() => { if (salva) setC(structuredClone(salva)); refSerie.current?.desfazer(); refHashtags.current?.desfazer(); refIdentidade.current?.desfazer(); refLote.current?.desfazer() }} />
     </Pagina>
   )
 }

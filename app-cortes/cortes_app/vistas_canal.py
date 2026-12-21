@@ -74,14 +74,19 @@ def lembrar(canal: str, dados: dict, vistas: dict) -> int:
     with config.trava(_arq()):
         mem = _ler()
         for cam, vs in grupos.items():
-            mem[f"{canal or 'danilo'}|{cam}"] = {"vistas": vs, "quando": time.time()}
+            mem[f"{canal or _padrao()}|{cam}"] = {"vistas": vs, "quando": time.time()}
         config.gravar_atomico(_arq(), json.dumps(mem, ensure_ascii=False, indent=1))
     return len(grupos)
 
 
+def _padrao() -> str:
+    from . import canais
+    return canais.canal_legado(config.carregar())
+
+
 def ultimas(canal: str, cam: str) -> dict | None:
     """As vistas guardadas para (canal, câmera), só as que ainda têm o vídeo de referência no PC."""
-    item = _ler().get(f"{canal or 'danilo'}|{cam}")
+    item = _ler().get(f"{canal or _padrao()}|{cam}")
     if not isinstance(item, dict):
         return None
     out = {nome: v for nome, v in (item.get("vistas") or {}).items()
@@ -96,7 +101,8 @@ def aplicar_no_lote(dados: dict) -> bool:
         return False
     if (dados.get("opcoes") or {}).get("vistas_ultima_vez") is False:
         return False
-    canal = dados.get("canal") or "danilo"
+    from . import canais
+    canal = canais.canal_do_lote(dados, config.carregar())
     for v in dados.get("videos") or []:
         if v.get("vertical") or not v.get("caminho"):
             continue

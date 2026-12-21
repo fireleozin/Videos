@@ -74,5 +74,7 @@ def do_item(c: dict, cfg: dict, canal: str, lote: str = "") -> dict:
     salvo = c.get("comentario_fixar")
     if isinstance(salvo, str) and salvo.strip():
         return {"comentario_fixar": salvo.strip(), "comentario_editado": True}
-    tema = ((cfg.get("temas") or {}).get(canal) or "")
+    from . import canais
+    tema = canais.tema(cfg, canal) if canal else ""
+    tema = "" if tema == "generico" else tema
     return {"comentario_fixar": sugerir(c, tema, f"{lote}/{c.get('id', '')}"), "comentario_editado": False}

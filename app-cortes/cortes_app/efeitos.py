@@ -101,9 +101,11 @@ _NAO_MINUTO = {"reais", "real", "conto", "contos", "corridas", "corrida", "viage
                "quilometro", "mil", "pila", "pilas"}
 
 
-def _rotulo_horas(pal: list, i: int) -> str:
+def _rotulo_horas(pal: list, i: int, motorista: bool = True) -> str:
     """Rótulo do card de horas pelo que ele falou perto (6 palavras antes e depois). Sem contexto claro, o
     genérico "HORAS" (um rótulo fixo "TEMPO NA RUA" contradizia "11h27 de carro ligado")."""
+    if not motorista:                     # 1.7.2: "TEMPO NA RUA"/"CARRO LIGADO" só no tipo Motorista de app
+        return "HORAS"
     perto = " ".join(_norm(x[2]) for x in pal[max(i - 6, 0):i + 8])
     if "narua" in perto.replace(" ", "") or " rua" in f" {perto}":
         return "TEMPO NA RUA"
@@ -114,8 +116,9 @@ def _rotulo_horas(pal: list, i: int) -> str:
     return "HORAS"
 
 
-def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
-    """"143 quilômetros", "14 horas", "12 corridas". Devolve [(tempo, texto, rótulo)] (o dinheiro é à parte)."""
+def achar_numeros(palavras: list, espaco: float = 4.0, motorista: bool = True) -> list:
+    """"143 quilômetros", "14 horas", "12 corridas". Devolve [(tempo, texto, rótulo)] (o dinheiro é à parte).
+    1.7.2: fora do tipo Motorista de app, sem a unidade "corridas" e sem os rótulos de carro nas horas."""
     from .legendas import _juntar_hifens
     pal = _juntar_hifens([(w[0], w[1], str(w[2]), w[3] if len(w) > 3 else 0) for w in palavras])
     achados = []
@@ -125,13 +128,15 @@ def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
             antes = " ".join(_norm(x[2]) for x in pal[max(0, i - 2):i])
             if not re.search(r"(agora|sao|as)$", antes):        # "agora são 14h" é a hora do relógio, não duração
                 txt = f"{int(mh.group(1))}h{mh.group(2) or ''}"
-                achados.append((a, txt, _rotulo_horas(pal, i)))
+                achados.append((a, txt, _rotulo_horas(pal, i, motorista)))
             continue
         m = re.match(r"^(\d{1,4})(?:,(\d))?[,.!?;:]*$", p.strip())
         if not m or i + 1 >= len(pal):
             continue
         prox = pal[i + 1][2]
         for rx, un, rot in _UNIDADES:
+            if un == "corridas" and not motorista:
+                continue
             if rx.match(prox):
                 n = int(m.group(1))
                 if (un == "h" and not 1 <= n <= 24) or (un == "corridas" and not 2 <= n <= 80) or (un == "km" and n < 2):
@@ -143,7 +148,7 @@ def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
                     if (not m.group(2) and len(seg) >= 2 and seg[0] == "e" and re.fullmatch(r"\d{1,2}", seg[1])
                             and int(seg[1]) < 60 and (len(seg) < 3 or seg[2] not in _NAO_MINUTO)):
                         txt = f"{m.group(1)}h{int(seg[1]):02d}"
-                    rot = _rotulo_horas(pal, i)
+                    rot = _rotulo_horas(pal, i, motorista)
                 achados.append((a, txt, rot))
                 break
     out = []
@@ -155,8 +160,11 @@ def achar_numeros(palavras: list, espaco: float = 4.0) -> list:
     return out
 
 
-def rotulo_dinheiro(palavras: list, t: float) -> tuple:
-    """Pelo que ele falou perto do valor: ("GANHO DA CORRIDA" | "GASTO" | "RESULTADO DO DIA" | "", ganho?)."""
+def rotulo_dinheiro(palavras: list, t: float, motorista: bool = True) -> tuple:
+    """Pelo que ele falou perto do valor: ("GANHO DA CORRIDA" | "GASTO" | "RESULTADO DO DIA" | "", ganho?).
+    1.7.2 (P7): os rótulos são do tipo Motorista de app; nos outros canais o pop-up sai sem rótulo ("R$ 300")."""
+    if not motorista:
+        return "", True
     perto = " ".join(_norm(w[2]) for w in palavras if t - 6 <= w[0] <= t + 2)
     if any(k in perto for k in ("gast", "combust", "gasolin", "etanol", "paguei", "pedagio", "custo", "abastec")):
         return "GASTO", False
@@ -762,10 +770,11 @@ MOLDES_COMENTARIO = {
 }
 
 
-def gatilhos_comentario(palavras: list, reacoes: list | None = None) -> list:
-    """[(tempo, tipo)] para os moldes: os do meme + "km" (distância dita)."""
+def gatilhos_comentario(palavras: list, reacoes: list | None = None, motorista: bool = True) -> list:
+    """[(tempo, tipo)] para os moldes: os do meme + "km" (distância dita; só no tipo Motorista de app)."""
     out = [(t, tipo) for t, tipo in gatilhos_meme(palavras, reacoes)]
-    out += [(t, "km") for t, _, rot in achar_numeros(palavras) if rot == "DISTÂNCIA"]
+    if motorista:
+        out += [(t, "km") for t, _, rot in achar_numeros(palavras) if rot == "DISTÂNCIA"]
     return sorted(out)
 
 

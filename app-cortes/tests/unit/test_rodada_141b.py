@@ -20,13 +20,18 @@ def pal(ini, fim, txt):
 
 # ---------------------------------------------------------------- opções por canal
 def test_opcoes_do_canal_padrao_e_migracao():
+    from cortes_app import canais
+    assert canal_opcoes.todas({"canais": [{"id": "danilo"}]}, "danilo")["bipe_palavrao"] is False   # nada pelo id
+    antigo = {"canais": [{"id": "danilo"}, {"id": "outro"}], "desfocar_placas": True}
+    canais.migrar(antigo)
+    assert canal_opcoes.valor(antigo, "outro", "desfocar_placas") is True    # migração do antigo geral
     cfg = {"canais": [{"id": "danilo"}, {"id": "outro"}]}
+    canais.migrar(cfg)              # 1.7.2: PC antigo migrado
     assert canal_opcoes.todas(cfg, "danilo") == {"bipe_palavrao": True, "desfocar_placas": True,
                                                  "atraso_narracao_s": 0.3, "giria_transcricao": True,
-                                                 "hora_algarismo": True}
+                                                 "hora_algarismo": True, "ocultar_nomes": True}
     assert canal_opcoes.valor(cfg, "outro", "bipe_palavrao") is False
     assert canal_opcoes.valor(cfg, "outro", "desfocar_placas") is False
-    assert canal_opcoes.valor(dict(cfg, desfocar_placas=True), "outro", "desfocar_placas") is True   # migração
     cfg["canais"][0]["bipe_palavrao"] = False
     assert canal_opcoes.aplicar({**cfg}, "danilo")["bipe_palavrao"] is False
 
@@ -245,8 +250,11 @@ def test_celular_pagina_do_dia_tem_baixar_e_copiar(tmp_path):
 # ---------------------------------------------------------------- legenda "branca" e gíria
 def test_branca_e_o_padrao_do_danilo_e_pinta_dinheiro():
     from cortes_app import legendas as L
-    assert config.aparencia({"canal_atual": "danilo"})["legenda"]["estilo"] == "branca"
-    ap = config.aparencia({"canal_atual": "danilo"})
+    from cortes_app import canais
+    m = {"canais": [{"id": "danilo"}], "canal_atual": "danilo"}
+    canais.migrar(m)
+    assert config.aparencia(m)["legenda"]["estilo"] == "branca"
+    ap = config.aparencia(m)
     ap["titulo"]["mostrar"] = False
     import tempfile
     with tempfile.TemporaryDirectory(dir=str(config.DADOS)) as d:

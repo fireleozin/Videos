@@ -1,7 +1,10 @@
-"""H6 (+ P13): pacote do canal para levar de um PC para outro (ex.: o da dona → o do Danilo).
+"""H6 (+ P13): pacote do canal para levar de um PC para outro.
 
 Leva: regras, referências (o guia escrito, sem os vídeos), nome do canal, hashtags, nomes liberados, hotwords, tema,
 "jeito de falar", estilo dos vídeos (P12), foto/logo e a série com a meta (dias anotados e totais: P13).
+1.7.2: leva também o TIPO do canal, as opções (bipe, placas, hora em algarismo, gíria, atraso, nomes), as regras do
+lote, a identidade (nome, @, marca d'água, tela final) e o estilo padrão da legenda e do gancho. O FORMATO é o mesmo
+(versão 1): um PC antigo ignora o que não conhece, e um pacote antigo continua entrando aqui.
 NUNCA leva: chave da API, chave do GitHub, senhas, cookies, caminhos de pastas do PC, lotes ou vídeos.
 
 O pacote é um .zip com `pacote.json` (+ `regras.md` e `logo/avatar.png|jpg`). A importação confere tudo antes de
@@ -17,7 +20,7 @@ import time
 import zipfile
 from pathlib import Path
 
-from . import config
+from . import canais, config
 
 FORMATO = "estudio-de-cortes/pacote-canal"
 VERSAO = 1
@@ -30,7 +33,10 @@ _NOME_VISTA = re.compile(r"^vistas/[a-z0-9_]{1,60}\.jpg$")
 MAX_VISTAS = 12
 
 # chaves do canal que podem viajar (o resto fica no PC)
-CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie")
+CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie",
+                # 1.7.2
+                "tipo", "bipe_palavrao", "desfocar_placas", "hora_algarismo", "giria_transcricao", "atraso_narracao_s",
+                "ocultar_nomes", "lote", "identidade", "estilo_legenda", "estilo_gancho", "hashtags_filtrar_plataformas")
 # dicionários da configuração geral indexados pelo canal
 POR_CANAL = ("hotwords", "temas", "jeito_de_falar")
 _SEGREDO = re.compile(r"(?i)api[_-]?key|token|senha|password|secret|cookie|github|anthropic|pat_|credenc")
@@ -80,10 +86,13 @@ def exportar(cid: str) -> tuple:
         "aparencia": config.aparencia_salva(cfg, cid) or None,
         "referencias": [{k: v for k, v in r.items() if k in ("id", "nome", "links", "ativa", "guia", "resumo", "tema",
                                                                "canal")}
-                        for r in referencias.listar() if (r.get("canal") or "danilo") == cid],
+                        for r in referencias.listar() if canais.canal_da_ref(r, cfg) == cid],
     }
-    if cid == cfg.get("canal_padrao", "danilo"):
-        dados["identidade"] = {"nome_canal": cfg.get("nome_canal", ""), "arroba": cfg.get("arroba", "")}
+    ident = canais.identidade(cfg, cid)
+    canal["identidade"] = ident
+    canal.setdefault("tipo", canais.tipo(cfg, cid))
+    # formato antigo (PCs na 1.7.1 só aplicam no canal padrão deles)
+    dados["identidade"] = {"nome_canal": ident["nome"], "arroba": ident["arroba"]}
     # 1.4.1: a lista de palavrões/trocas da legenda (censura) e as vistas da GoPro (recorte + quadro de referência)
     if isinstance(cfg.get("censura"), dict):
         dados["censura"] = {str(k)[:40]: str(v)[:40] for k, v in cfg["censura"].items()}
@@ -97,6 +106,8 @@ def exportar(cid: str) -> tuple:
         regras = config.regras_do_canal(cid)
         if regras.exists():
             z.writestr("regras.md", regras.read_text(encoding="utf-8"))
+        else:                                       # canal que nunca salvou: o modelo que ele está usando
+            z.writestr("regras.md", canais.regras_texto(cid, c.get("nome") or cid))
         av = _avatar()
         if av and av.stat().st_size <= MAX_IMG:
             z.write(av, f"logo/{av.name}")
@@ -253,25 +264,65 @@ def resumo(conteudo: bytes) -> dict:
     novo = _dias((d.get("canal") or {}).get("selo_serie") or {})
     diferentes = sorted(k for k in novo if k in local and abs(local[k] - novo[k]) > 0.004)
     return {"canal": cid, "nome": (d.get("canal") or {}).get("nome") or cid, "existe": existe,
+            "padrao_atual": canais.canal_padrao(cfg) == cid,
+            "tipo": (d.get("canal") or {}).get("tipo") if (d.get("canal") or {}).get("tipo") in canais.TIPOS else None,
             "regras": p["regras"] is not None, "referencias": len(d.get("referencias") or []),
             "estilo": bool(d.get("aparencia")), "logo": p["logo"] is not None,
             "dias_serie": len(novo), "dias_novos": len([k for k in novo if k not in local]),
             "dias_diferentes": diferentes, "exportado_em": d.get("exportado_em")}
 
 
-def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
+_OPCOES_BOOL = ("bipe_palavrao", "desfocar_placas", "hora_algarismo", "giria_transcricao", "ocultar_nomes",
+                "hashtags_filtrar_plataformas")
+
+
+def _campos_novos(c: dict, pac: dict, cfg: dict) -> None:
+    """1.7.2: tipo, opções, regras do lote, identidade e estilo padrão do pacote, conferidos um a um."""
+    if pac.get("tipo") in canais.TIPOS:
+        c["tipo"] = pac["tipo"]
+    for k in _OPCOES_BOOL:
+        if isinstance(pac.get(k), bool):
+            c[k] = pac[k]
+    try:
+        if pac.get("atraso_narracao_s") is not None:
+            x = float(pac["atraso_narracao_s"])
+            if x == x:
+                c["atraso_narracao_s"] = round(max(-3.0, min(3.0, x)), 2)
+    except (TypeError, ValueError):
+        pass
+    if isinstance(pac.get("lote"), dict):
+        from .canais_api import _lote
+        try:
+            c["lote"] = _lote(pac["lote"], canais.lote(cfg, c["id"]))
+        except Exception:  # noqa: BLE001  (valor estranho: fica o deste PC)
+            pass
+    if isinstance(pac.get("identidade"), dict):
+        from .canais_api import _identidade
+        try:
+            c["identidade"] = _identidade(pac["identidade"], canais.identidade(cfg, c["id"]))
+        except Exception:  # noqa: BLE001
+            pass
+    if pac.get("estilo_legenda") in config.ESTILOS_LEGENDA:
+        c["estilo_legenda"] = pac["estilo_legenda"]
+    if pac.get("estilo_gancho") in config.ESTILOS_GANCHO:
+        c["estilo_gancho"] = pac["estilo_gancho"]
+
+
+def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = False) -> dict:
     from . import referencias
     p = _ler(conteudo)
     d, cid = p["dados"], p["cid"]
     pac = d.get("canal") or {}
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
-        canais = cfg.setdefault("canais", [])
-        c = next((x for x in canais if isinstance(x, dict) and x.get("id") == cid), None)
+        lista = cfg.setdefault("canais", [])
+        c = next((x for x in lista if isinstance(x, dict) and x.get("id") == cid), None)
         criado = c is None
         if criado:
             c = {"id": cid, "nome": str(pac.get("nome") or cid)[:80]}
-            canais.append(c)
+            lista.append(c)
+            if cid in (cfg.get("canais_apagados") or []):    # o canal volta: o id deixa de estar "apagado"
+                cfg["canais_apagados"] = [x for x in cfg["canais_apagados"] if x != cid]
         if pac.get("nome"):
             c["nome"] = str(pac["nome"])[:80]
         if isinstance(pac.get("hashtags"), str):
@@ -308,12 +359,31 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
             if not isinstance(cfg.get("aparencia_canais"), dict):
                 cfg["aparencia_canais"] = {}
             cfg["aparencia_canais"][cid] = config.mesclar(config.APARENCIA, ap)
+        antigo = "tipo" not in pac                     # pacote da 1.7.1 ou anterior
+        if antigo and criado:
+            # o pacote antigo não diz o que o canal tinha "de fábrica" (vinha do código do PC que exportou): grava
+            # o que ele tinha lá, como a migração faz num PC antigo
+            mini = {"canais": [c], "canal_padrao": cid,
+                    **{k: {cid: v} for k, v in (d.get("por_canal") or {}).items() if k in POR_CANAL}}
+            for k in POR_CANAL:
+                mini.setdefault(k, {})
+            ok_hashtags = "hashtags" in c
+            canais.migrar(mini)
+            if not ok_hashtags:
+                c.pop("hashtags", None)
+                c.pop("hashtags_filtrar_plataformas", None)
+        _campos_novos(c, pac, cfg)
         ident = d.get("identidade") if isinstance(d.get("identidade"), dict) else None
-        if ident and cid == cfg.get("canal_padrao", "danilo"):
-            for k in ("nome_canal", "arroba"):
+        if ident and antigo:                         # formato antigo: nome/@ (só os de verdade, nunca o provisório)
+            atual = canais.identidade(cfg, cid)
+            for k, dest in (("nome_canal", "nome"), ("arroba", "arroba")):
                 v = str(ident.get(k) or "").strip()[:60]
                 if v and not (config.nome_provisorio(v) if k == "nome_canal" else config.arroba_provisoria(v)):
-                    cfg[k] = v
+                    atual[dest] = v
+            c["identidade"] = atual
+        if tornar_padrao:
+            from .canais_api import _trocar_padrao
+            _trocar_padrao(cfg, cid)
         cfg["pacote_importado_em"] = time.time()      # 1.6.2: "Primeiros passos" (importar o pacote do canal)
         config.salvar(cfg)
     if p["regras"] is not None:
@@ -324,7 +394,7 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
         if not isinstance(r, dict) or not r.get("nome"):
             continue
         rid = re.sub(r"[^a-z0-9_]+", "_", str(r.get("id") or r["nome"]).lower()).strip("_")[:40] or "ref"
-        if rid in existentes and (existentes[rid].get("canal") or "danilo") != cid:
+        if rid in existentes and canais.canal_da_ref(existentes[rid], cfg) != cid:
             rid = f"{rid}_{cid}"[:48]
         ref = dict(existentes.get(rid) or {})
         ref.update({k: r[k] for k in ("nome", "links", "ativa", "guia", "resumo", "tema") if k in r})
@@ -355,7 +425,7 @@ def importar(conteudo: bytes, trocar_logo: bool = False) -> dict:
                 velho.unlink(missing_ok=True)
             (config.MARCA / f"avatar.{ext}").write_bytes(limpa)
             logo = True
-    return {"canal": cid, "criado": criado, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
+    return {"canal": cid, "criado": criado, "padrao": tornar_padrao, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
             "regras": p["regras"] is not None, "logo_png": logo_png, "vistas": n_vistas}
 
 

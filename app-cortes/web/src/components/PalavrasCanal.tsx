@@ -28,7 +28,7 @@ export function NomesDoCanal({ valor, mudar }: { valor: string; mudar: (v: strin
         ))}
         <span className="flex items-center gap-1">
           <input className="campo h-8 w-[200px] rounded-full py-1 text-[13px]" value={novo} disabled={cheio} aria-label="Nova palavra"
-            placeholder={cheio ? 'Lista cheia' : 'Ex.: Comfort'} onChange={(e) => setNovo(e.target.value)}
+            placeholder={cheio ? 'Lista cheia' : 'Ex.: um nome ou marca'} onChange={(e) => setNovo(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); adicionar() } }} />
           <Botao tam="sm" variante="fantasma" icone={Plus} disabled={!novo.trim() || cheio} onClick={adicionar}>Adicionar</Botao>
         </span>

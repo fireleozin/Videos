@@ -21,7 +21,7 @@ import { Miniatura } from '../components/Midia'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useToast } from '../components/Toast'
 import { Barra, Botao, Cartao, ErroCarregar, Esqueleto, HoraPlacar, Pagina, Segmentado, Selo, useConfirmar } from '../components/ui'
-import { useApp, useCanais, useHorarios } from '../lib/contexto'
+import { recursosDo, useApp, useCanais, useHorarios } from '../lib/contexto'
 import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural, linhaMensagem } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
@@ -133,11 +133,14 @@ export default function Hoje() {
   // 1.4.0: meta do ano (só com a série "Dia N" do canal padrão ligada)
   const canais = useCanais()
   const canalPadrao = canais.dados?.padrao ?? ''
+  // 1.7.2: o que é de motorista (roteiro de gravação, pico de corrida no clima) só no tipo Motorista de app
+  const recursosPadrao = recursosDo(canais.canalDe())
+  const identPadrao = canais.canalDe()?.identidade
   const serie = useDados(() => (canalPadrao ? api.serie(canalPadrao) : Promise.resolve(undefined)), [canalPadrao])
   const mostraMeta = !!serie.dados?.ligado && (serie.dados.tipo ?? 'dia') === 'dia'
 
   // primeiros passos: só depois que tudo carregou (não pisca para quem já fez tudo)
-  // 1.6.2: o caminho de quem acabou de instalar (Danilo): canal → pacote → IA → pasta → componente do Windows →
+  // 1.6.2: o caminho de quem acabou de instalar: canal → pacote → IA → pasta → componente do Windows →
   // "Como gravar" → teste do PC → lote de teste curto. Quem já gerou vídeos (experiente) não vê os passos novos.
   const pcInfo = useDados(() => apiPC.pc().catch(() => undefined), [])
   const vc = useDados(() => (MOCK ? Promise.resolve(undefined) : apiVoz.vcredist().catch(() => undefined)), [], 120000)
@@ -155,7 +158,7 @@ export default function Hoje() {
   }, [lotes.dados]) // eslint-disable-line react-hooks/exhaustive-deps
   const experiente = experienteLembrado ?? experienteAgora
   const passos = config && lotes.dados && cortes.dados ? [
-    { id: 'nome', titulo: 'Conferir o nome e a foto do canal', feito: !ehProvisorio(config.nome_canal, config.arroba) && (!!pp?.tem_foto || experiente),
+    { id: 'nome', titulo: 'Conferir o nome, o tipo e a foto do canal', feito: !ehProvisorio(identPadrao?.nome ?? config.nome_canal, identPadrao?.arroba ?? config.arroba) && (!!pp?.tem_foto || experiente),
       para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },
     ...(!experiente ? [
       { id: 'pacote', titulo: 'Importar o pacote do canal', dica: 'Se recebeu um arquivo do canal (regras, estilo, referências).', feito: !!pp?.pacote_importado,
@@ -167,9 +170,11 @@ export default function Hoje() {
       { id: 'vcredist', titulo: 'Instalar o componente do Windows', dica: 'A transcrição e o detector de placas precisam dele.', feito: false, acao: 'Instalar',
         aoClicar: () => { void garantirVcRedist(confirmarVc, toastVc, 'geral').catch((e) => toastVc.erro(e)).finally(vc.recarregar) } },
     ] : []),
-    ...(!experiente ? [
+    ...(!experiente && recursosPadrao.gravacao ? [
       { id: 'gravar', titulo: 'Ver “Como gravar para o app”', feito: viuComoGravar, acao: 'Ver',
         aoClicar: () => { setComoGravar(true); setViuComoGravar(true) } },
+    ] : []),
+    ...(!experiente ? [
       { id: 'teste-pc', titulo: 'Testar o PC (alguns minutos)', dica: 'Diz se a placa de vídeo ajuda e se vale o modo PC leve.', feito: !!pp?.teste_feito,
         para: '/configuracoes?aba=sistema#placa', acao: 'Testar', pulavel: true },
     ] : []),
@@ -230,7 +235,7 @@ export default function Hoje() {
                 {cortes.dados && totalHoje > 0 && <BotaoCelularDia data={relogio.data} variante="fantasma" />}
                 {/* fica sempre aqui (os Primeiros passos somem): discreto, ao lado de Abrir Publicar */}
                 <BotaoAvisoPostagem />
-                <LinkComoGravar className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto" />
+                {recursosPadrao.gravacao && <LinkComoGravar className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto" />}
                 <Link to="/publicar" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-texto2 hover:bg-painel2 hover:text-texto">
                   Abrir Publicar <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
@@ -349,7 +354,7 @@ export default function Hoje() {
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
           </button>
           {mostraMeta && serie.dados && <CartaoMeta canal={canalPadrao} serie={serie.dados} aoMudar={serie.setDados} />}
-          <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} />
+          <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} motorista={recursosPadrao.motorista} />
           <CartaoDisco />
         </div>
       </div>
@@ -478,6 +483,8 @@ const iconeClima = (i?: string | null): LucideIcon => ICONES_CLIMA[i as IconeCli
 
 /** Horários de pico de corrida (hora de início inclusa, fim não): 6–9 h e 17–20 h. */
 const PICOS = [{ de: 6, ate: 9 }, { de: 17, ate: 20 }]
+/** 1.7.2: fora do tipo Motorista de app não há pico de corrida: a frase olha o dia (das 6 h à meia-noite). */
+const DIA_TODO = [{ de: 6, ate: 24 }]
 const ehPico = (h: number) => PICOS.some((p) => h >= p.de && h < p.ate)
 /** Chuva que muda o dia de quem roda: chance alta com chuva de verdade, ou muita chuva. Garoa (pouco mm) não conta. */
 const chuvaQueConta = (x: HoraClima) => (x.mm ?? 0) >= 2 || ((x.chance ?? 0) >= 60 && (x.mm ?? 0) >= 0.5)
@@ -491,8 +498,8 @@ function chuvaNaJanela(horas: HoraClima[], dia: 'hoje' | 'amanha', de: number, a
   if (!hs.length) return null
   return { de: hs[0].hora, ate: hs[hs.length - 1].hora + 1, forte: hs.some((x) => (x.mm ?? 0) >= 2) }
 }
-const fraseChuva = (j: ChuvaJanela, amanha = false) =>
-  `${j.forte ? 'Chuva forte' : 'Chuva'} prevista ${amanha ? 'amanhã ' : ''}${j.de}h–${j.ate}h: horário bom para rodar (costuma ter dinâmica)`
+const fraseChuva = (j: ChuvaJanela, amanha = false, motorista = false) =>
+  `${j.forte ? 'Chuva forte' : 'Chuva'} prevista ${amanha ? 'amanhã ' : ''}${j.de}h–${j.ate}h${motorista ? ': horário bom para rodar (costuma ter dinâmica)' : ': bom para planejar a gravação'}`
 
 const LINK_CIDADE = '/configuracoes?aba=sistema#clima'
 
@@ -500,8 +507,8 @@ function CabecalhoClima({ titulo }: { titulo: string }) {
   return <h2 className="flex min-w-0 items-center gap-2 text-[14px] font-semibold"><Umbrella className="h-4 w-4 shrink-0 text-texto3" /><span className="truncate">{titulo}</span></h2>
 }
 
-function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
-  { clima?: Clima; erro: string | null; carregando: boolean; tentar: () => void; agora: Hora; fuso: string; offset: number | null }) {
+function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset, motorista = false }:
+  { clima?: Clima; erro: string | null; carregando: boolean; tentar: () => void; agora: Hora; fuso: string; offset: number | null; motorista?: boolean }) {
   const nav = useNavigate()
   const noite = agora.hora >= 18
   const [escolhido, setEscolhido] = useState<'hoje' | 'amanha' | null>(null)
@@ -529,7 +536,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
     return (
       <Cartao className="p-5">
         <CabecalhoClima titulo="Previsão do tempo" />
-        <p className="mt-2 text-[13px] leading-5 text-texto2">Escolha a cidade onde você roda para ver a chance de chuva hora a hora, com os horários de pico de corrida.</p>
+        <p className="mt-2 text-[13px] leading-5 text-texto2">{motorista ? 'Escolha a cidade onde você roda para ver a chance de chuva hora a hora, com os horários de pico de corrida.' : 'Escolha a sua cidade para ver a chance de chuva hora a hora e os próximos 7 dias.'}</p>
         <Botao tam="sm" className="mt-3" icone={MapPin} onClick={() => nav(LINK_CIDADE)}>Escolher cidade</Botao>
       </Cartao>
     )
@@ -542,7 +549,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
   const IconeAtual = iconeClima(atual?.icone)
   const quando = clima.atualizado_em ? horaNoFuso(clima.atualizado_em * 1000, fuso, offset).hhmm : null
   // frase útil só com chuva que conta num pico que ainda não passou
-  const frases = PICOS.map((p) => chuvaNaJanela(horas, 'hoje', p.de, p.ate, agora.hora)).filter((j): j is ChuvaJanela => !!j).map((j) => fraseChuva(j))
+  const frases = (motorista ? PICOS : DIA_TODO).map((p) => chuvaNaJanela(horas, 'hoje', p.de, p.ate, agora.hora)).filter((j): j is ChuvaJanela => !!j).map((j) => fraseChuva(j, false, motorista))
   // à noite: amanhã cedo é quando ele decide se acorda cedo
   const cedo = horas.filter((x) => x.dia === 'amanha' && x.hora >= 6 && x.hora < 9)
   const chuvaCedo = chuvaNaJanela(horas, 'amanha', 6, 9)
@@ -577,7 +584,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
         </div>
       )}
 
-      {noite && cedo.length > 0 && <AmanhaCedo horas={cedo} chuva={chuvaCedo} />}
+      {noite && cedo.length > 0 && <AmanhaCedo horas={cedo} chuva={chuvaCedo} motorista={motorista} />}
 
       {/* chuva hora a hora */}
       <div className="mt-4 border-t border-linha pt-3.5">
@@ -585,7 +592,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
           <h3 className="text-[13px] font-semibold text-texto">Chuva hora a hora</h3>
           <Segmentado tam="sm" valor={dia} mudar={setEscolhido} opcoes={[{ valor: 'hoje', rotulo: 'Hoje' }, { valor: 'amanha', rotulo: 'Amanhã' }]} />
         </div>
-        <FaixaChuva horas={horas.filter((x) => x.dia === dia)} agora={dia === 'hoje' ? agora.hora : -1} dia={dia} />
+        <FaixaChuva horas={horas.filter((x) => x.dia === dia)} agora={dia === 'hoje' ? agora.hora : -1} dia={dia} motorista={motorista} />
       </div>
 
       {/* 7 dias */}
@@ -622,7 +629,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset }:
 }
 
 /** À noite: a previsão de amanhã das 6 às 9 h. */
-function AmanhaCedo({ horas, chuva }: { horas: HoraClima[]; chuva: ChuvaJanela | null }) {
+function AmanhaCedo({ horas, chuva, motorista = false }: { horas: HoraClima[]; chuva: ChuvaJanela | null; motorista?: boolean }) {
   const temps = horas.map((x) => x.temperatura).filter((t): t is number => t != null)
   const chance = Math.max(0, ...horas.map((x) => x.chance ?? 0))
   const mm = horas.reduce((s, x) => s + (x.mm ?? 0), 0)
@@ -638,14 +645,14 @@ function AmanhaCedo({ horas, chuva }: { horas: HoraClima[]; chuva: ChuvaJanela |
           <Droplet className="h-3.5 w-3.5" aria-hidden />{chance}%{mm >= 0.1 ? ` · ${milimetros(mm)}` : ''}
         </span>
       </div>
-      <p className="mt-1.5 text-[13px] leading-5 text-texto2">{chuva ? fraseChuva(chuva, true) : 'Sem chuva prevista nesse horário.'}</p>
+      <p className="mt-1.5 text-[13px] leading-5 text-texto2">{chuva ? fraseChuva(chuva, true, motorista) : 'Sem chuva prevista nesse horário.'}</p>
     </div>
   )
 }
 
 /** Barras da chance de chuva por hora. Os horários de pico de CORRIDA (não de chuva) são faixas pintadas atrás das
  *  barras, com legenda; marcas fixas no eixo (0h, 6h, 12h, 18h, 23h). Grade de 24 colunas para tudo ficar alinhado. */
-function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; dia: 'hoje' | 'amanha' }) {
+function FaixaChuva({ horas, agora, dia, motorista = false }: { horas: HoraClima[]; agora: number; dia: 'hoje' | 'amanha'; motorista?: boolean }) {
   const porHora = new Map(horas.map((x) => [x.hora, x]))
   if (!horas.length) return <p className="mt-3 text-[13px] text-texto2">Sem a previsão por hora {dia === 'hoje' ? 'de hoje' : 'de amanhã'}.</p>
   const maior = [...horas].sort((a, b) => (b.chance ?? 0) - (a.chance ?? 0) || (b.mm ?? 0) - (a.mm ?? 0))[0]
@@ -658,14 +665,14 @@ function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; 
   return (
     <div className="mt-3">
       <div className="relative">
-        {/* faixas de pico de corrida, atrás das barras */}
+        {/* faixas de pico de corrida, atrás das barras (só no tipo Motorista de app) */}
         <div className="absolute -inset-y-1 inset-x-0 grid gap-[2px]" style={grade} aria-hidden>
-          {PICOS.map((p) => (
+          {motorista && PICOS.map((p) => (
             <span key={p.de} className="rounded-[4px] bg-texto/[0.09] shadow-[inset_0_0_0_1px_rgb(var(--texto3)/0.35)]"
               style={{ gridColumn: `${p.de + 1} / ${p.ate + 1}`, gridRow: 1 }} />
           ))}
         </div>
-        <div role="img" aria-label={`Chance de chuva ${dia === 'hoje' ? 'hoje' : 'amanhã'}, hora a hora. ${resumo}. Pico de corrida: 6 às 9 h e 17 às 20 h.`}
+        <div role="img" aria-label={`Chance de chuva ${dia === 'hoje' ? 'hoje' : 'amanhã'}, hora a hora. ${resumo}.${motorista ? ' Pico de corrida: 6 às 9 h e 17 às 20 h.' : ''}`}
           className="relative grid h-12 gap-[2px]" style={grade}>
           {Array.from({ length: 24 }, (_, h) => {
             const x = porHora.get(h)
@@ -673,7 +680,7 @@ function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; 
             const passou = agora >= 0 && h < agora
             const cor = x && chuvaQueConta(x) ? 'bg-info' : chance >= 30 ? 'bg-info/50' : 'bg-texto3/40'
             return (
-              <div key={h} title={`${h === agora ? 'Agora · ' : ''}${x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}${ehPico(h) ? ' · pico de corrida' : ''}`}
+              <div key={h} title={`${h === agora ? 'Agora · ' : ''}${x ? `${h}h: ${chance}% de chuva${x.mm ? ` · ${milimetros(x.mm)}` : ''} · ${graus(x.temperatura)}` : `${h}h: sem dado`}${motorista && ehPico(h) ? ' · pico de corrida' : ''}`}
                 className={cx('flex items-end', passou && 'opacity-40')}>
                 <div className={cx('w-full rounded-[2px]', cor)} style={{ height: `${Math.max(6, chance)}%` }} />
               </div>
@@ -693,9 +700,9 @@ function FaixaChuva({ horas, agora, dia }: { horas: HoraClima[]; agora: number; 
       </div>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12px] leading-4">
         <span className="text-texto2">{resumo}</span>
-        <span className="inline-flex items-center gap-1.5 text-texto3">
+        {motorista && <span className="inline-flex items-center gap-1.5 text-texto3">
           <span className="h-2.5 w-4 rounded-[3px] bg-texto/[0.09] shadow-[inset_0_0_0_1px_rgb(var(--texto3)/0.35)]" aria-hidden />pico de corrida
-        </span>
+        </span>}
       </div>
     </div>
   )

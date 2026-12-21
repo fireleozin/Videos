@@ -4,7 +4,7 @@ import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima, HoraClima, IconeClima, SeloSerie,
+  CidadeClima, Clima, HoraClima, IconeClima, SeloSerie, Canal, ListaCanais, TipoCanal, LoteCanal, IdentidadeCanal, RecursosCanal,
 } from './types'
 import { ErroApi } from './client'
 import { responderMockEditor } from './mockEditor'
@@ -48,8 +48,11 @@ export function miniatura(seed: number, vertical = true): string {
 // Testa só a LÓGICA da 1.7.0 (avisoNomeNovo, novidades): na vida real quem está na 1.6.3 roda a interface da 1.6.3,
 // que mostra as novidades do versao.json remoto e não conhece o aviso do nome novo.
 const NOME_NOVO = new URLSearchParams(window.location.search).get('cenario') === 'nome-novo'
+// ?cenario=novo-cliente (1.7.2): instalação nova NEUTRA — um canal "Meu canal" (Vlog), sem lotes, sem referências,
+// sem hashtags/hotwords de ninguém (como um cliente que acabou de comprar o app).
+const NOVO_CLIENTE = new URLSearchParams(window.location.search).get('cenario') === 'novo-cliente'
 const sistema: Sistema = {
-  versao: NOME_NOVO ? '1.6.3' : '1.7.1',
+  versao: NOME_NOVO ? '1.6.3' : NOVO_CLIENTE ? '1.7.2' : '1.7.1',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -123,11 +126,12 @@ let config: Config = {
   tema_interface: 'faixa',
   limite_mensal_usd: 10,
   ocultar_dados_pessoais: true,
-  hotwords: { danilo: 'Comfort, Black, X, dinâmico, 99, Uber, Mercedes, Sorocaba, Taboão' },
+  hotwords: { danilo: 'Comfort, Black, X, dinâmico, 99, Uber' },
   temas: { danilo: 'motorista' },
   jeito_de_falar: { danilo: 'mesmo = memo' },
   cold_open: true,
 }
+if (NOVO_CLIENTE) config = { ...config, hashtags: '', hotwords: {}, temas: {}, jeito_de_falar: {}, cortes_longos: 0, tema_interface: 'brasa' }
 if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa' || temaInicial === 'brasa') config.tema_interface = temaInicial
 // ?clima=sem (nenhuma cidade escolhida), ?clima=erro (sem internet e sem cache) ou ?clima=velho (sem internet, cache antigo)
 let modoClima: string | null = null
@@ -168,6 +172,7 @@ const aparenciaPadrao: Aparencia = {
 aparenciaPadrao.titulo.estilo = 'palavra_destaque'
 aparenciaPadrao.titulo.rotulo_noticia = 'URGENTE'
 let aparencia: Aparencia = structuredClone(aparenciaPadrao)
+if (NOVO_CLIENTE) { aparencia.titulo.estilo = ''; aparencia.legenda.estilo = '' }   // 1.7.2: instalação nova segue o padrão do canal
 // ?popup=card (exemplo): outro estilo do pop-up de dinheiro (o "card" é o mais alto e o que mais encostava no gancho)
 try { const pp = new URLSearchParams(window.location.search).get('popup'); if (pp) aparencia.memes.estilo_popup = pp } catch { /* sem janela */ }
 
@@ -654,7 +659,7 @@ try {
 // ?cenario=curto: um lote de um vídeo curto (2:10) que rendeu só 1 corte, sem reservas nem outras sugestões.
 try {
   const cenario = new URLSearchParams(window.location.search).get('cenario')
-  if (cenario === 'novato') lotes.splice(0)
+  if (cenario === 'novato' || cenario === 'novo-cliente') lotes.splice(0)
   if (cenario === 'curto') {
     lotes.push({
       id: '2026-12-20_121500_curto', nome: 'Dom 20/12 · Corte · 1 vídeo', criado: AGORA - 0.05 * H, modo: 'cortes',
@@ -850,7 +855,7 @@ function videosDaPasta(caminho: string): VideoPasta[] {
   return naturais.map((n, i) => item(`${caminho.replace(/[\\/]+$/, '')}${sep}${n}`, i))
 }
 
-const downloads: (Download & { _inicio?: number })[] = [
+const downloads: (Download & { _inicio?: number })[] = NOVO_CLIENTE ? [] : [
   {
     id: 'd1', url: 'https://www.youtube.com/watch?v=x8Kq2mZt0aQ', plataforma: 'youtube', titulo: 'Corrida inteira — madrugada em SP',
     progresso: 0.42, velocidade: '8,4 MB/s', eta: '1 min 12 s', estado: 'baixando', erro: null, arquivo: null, duracao: 1520,
@@ -980,12 +985,40 @@ const referencias: Referencia[] = [
   },
 ]
 referencias.forEach((r) => { r.canal ??= 'danilo'; r.tema ??= '' })
-const canais: { id: string; nome: string; selo_serie?: SeloSerie; hashtags?: string }[] = [
-  { id: 'danilo', nome: 'Danilo (motorista de app)', selo_serie: {
+if (NOVO_CLIENTE) referencias.splice(0)
+// 1.7.2: canais com tipo, regras do lote e identidade (como o motor depois da migração)
+type CanalMock = { id: string; nome: string; tipo: TipoCanal; selo_serie?: SeloSerie; hashtags?: string; lote?: Partial<LoteCanal>; identidade?: IdentidadeCanal; estilo_legenda?: string; estilo_gancho?: string }
+const HORARIOS_PADRAO = ['09:00', '12:00', '15:00', '18:00', '21:00']
+const TIPOS_MOCK: { id: TipoCanal; nome: string; descricao: string; recursos: RecursosCanal; lote: { cortes: number; longos: number }; ocultar_nomes: boolean }[] = [
+  { id: 'vlog', nome: 'Vlog / dia a dia', descricao: 'Você grava o seu dia, conta histórias e fala para a câmera.', recursos: { motorista: false, duas_pessoas: false, gravacao: 'vlog' }, lote: { cortes: 5, longos: 0 }, ocultar_nomes: true },
+  { id: 'motorista', nome: 'Motorista de app', descricao: 'Vlog dentro do carro: corridas, passageiros, estrada, quanto rendeu o dia.', recursos: { motorista: true, duas_pessoas: true, gravacao: 'motorista' }, lote: { cortes: 5, longos: 0 }, ocultar_nomes: true },
+  { id: 'podcast', nome: 'Podcast / entrevista', descricao: 'Cortes de conversa entre duas ou mais pessoas (o seu podcast ou o de outra pessoa).', recursos: { motorista: false, duas_pessoas: true, gravacao: '' }, lote: { cortes: 8, longos: 0 }, ocultar_nomes: false },
+]
+const tipoMock = (t?: string) => TIPOS_MOCK.find((x) => x.id === t) ?? TIPOS_MOCK[0]
+const IDENT_VAZIA: IdentidadeCanal = { nome: '', arroba: '', marca_dagua: '', tela_final: false }
+const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal', tipo: 'vlog' }] : [
+  { id: 'danilo', nome: 'Danilo (motorista de app)', tipo: 'motorista', estilo_legenda: 'revelar', estilo_gancho: 'palavra_destaque',
+    lote: { cortes: 5, longos: 2, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2 },
+    identidade: { nome: 'SEU CANAL', arroba: '@seucanal', marca_dagua: 'SEU CANAL', tela_final: false },
+    selo_serie: {
     ligado: true, tipo: 'dia', texto: 'DIA {n} · META {total_curto}: R$ {acumulado}', n: 25, acumulado: 8400, valor_total: 30000,
     comeco: diaLocal(AGORA - 24 * 86400), dias: { [diaLocal(AGORA - 86400)]: 312.5 } } },
-  { id: 'alanzoka', nome: 'Cortes Alanzoka' },
+  { id: 'alanzoka', nome: 'Cortes de games', tipo: 'vlog', identidade: { nome: 'SEU CANAL', arroba: '@seucanal', marca_dagua: 'SEU CANAL', tela_final: false },
+    lote: { cortes: 5, longos: 2, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2 } },
 ]
+let canalPadraoMock = canais[0].id
+const canaisApagados = new Set<string>()
+function canalUi(c: CanalMock): Canal {
+  const t = tipoMock(c.tipo)
+  return { id: c.id, nome: c.nome, tipo: t.id, tipo_nome: t.nome, recursos: { ...t.recursos }, selo_serie: c.selo_serie, hashtags: c.hashtags,
+    lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, ...(c.lote ?? {}) },
+    identidade: { ...IDENT_VAZIA, ...(c.identidade ?? {}) }, estilo_legenda: c.estilo_legenda ?? 'padrao', estilo_gancho: c.estilo_gancho ?? 'atual',
+    padrao: c.id === canalPadraoMock }
+}
+function listaCanaisMock(): ListaCanais {
+  return { canais: canais.map(canalUi), padrao: canalPadraoMock, tipos: TIPOS_MOCK.map(({ id, nome, descricao }) => ({ id, nome, descricao })) }
+}
+const MODELO_REGRAS = (nome: string) => `# Regras do canal ${nome}\n\n(O Claude segue isto ao escolher e editar os cortes deste canal. Escreva como se explicasse para um editor novo.)\n\n## Sobre o canal\n- Quem fala, sobre o quê, para que público.\n\n## O que vale corte\n- Ex.: histórias com começo, meio e fim; reações; opiniões fortes; dicas úteis.\n\n## O que evitar\n- Ex.: dados pessoais de outras pessoas; trechos parados; cortar antes do desfecho.\n`
 // ?serie=0: série do Danilo desligada (a tela Hoje fica sem a meta)
 try { if (new URLSearchParams(window.location.search).get('serie') === '0') canais[0].selo_serie!.ligado = false } catch { /* sem janela */ }
 
@@ -1064,49 +1097,91 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     return structuredClone(config)
   }
   if (rota === '/api/regras') {
-    const canal = params.get('canal') || 'danilo'
+    const canal = params.get('canal') || canalPadraoMock
     if (canal === 'danilo') {
       if (metodo === 'PUT') regras = (corpo as { texto: string }).texto
-      return { texto: regras }
+      return { texto: regras, canal }
     }
     if (metodo === 'PUT') regrasPorCanal[canal] = (corpo as { texto: string }).texto
-    return { texto: regrasPorCanal[canal] ?? '' }
+    return { texto: regrasPorCanal[canal] ?? MODELO_REGRAS(canais.find((c) => c.id === canal)?.nome ?? canal), canal }
   }
   {
     const mOp = rota.match(/^\/api\/canais\/([^/]+)\/opcoes$/)
     if (mOp) {
       const id = decodeURIComponent(mOp[1])
-      const padroes = { bipe_palavrao: id === 'danilo', desfocar_placas: id === 'danilo', atraso_narracao_s: 0.3, giria_transcricao: id === 'danilo', hora_algarismo: id === 'danilo' }
+      // 1.7.2: padrão neutro (pelo tipo); o canal do Danilo tem os dele GRAVADOS (migração)
+      const padroes = { bipe_palavrao: false, desfocar_placas: false, atraso_narracao_s: 0.3, giria_transcricao: false, hora_algarismo: false,
+        ocultar_nomes: tipoMock(canais.find((c) => c.id === id)?.tipo).ocultar_nomes }
+      if (id === 'danilo') opcoesPorCanal[id] ??= { bipe_palavrao: true, desfocar_placas: true, giria_transcricao: true, hora_algarismo: true }
       if (metodo === 'PUT') opcoesPorCanal[id] = { ...(opcoesPorCanal[id] ?? padroes), ...(corpo as object) }
       return { opcoes: { ...padroes, ...(opcoesPorCanal[id] ?? {}) }, padroes }
     }
   }
-  if (rota === '/api/canais' && metodo === 'GET') return { canais: structuredClone(canais), padrao: 'danilo' }
+  if (rota === '/api/canais' && metodo === 'GET') return listaCanaisMock()
   if (rota === '/api/canais' && metodo === 'POST') {
-    const nome = (corpo as { nome: string }).nome.trim()
-    const id = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || `canal${canais.length + 1}`
-    if (canais.some((c) => c.id === id)) throw new ErroApi(409, 'Já existe um canal com esse nome.')
-    canais.push({ id, nome })
-    regrasPorCanal[id] = ''
-    return { id, nome }
+    const { nome: n0, tipo, padrao } = corpo as { nome: string; tipo?: TipoCanal; padrao?: boolean }
+    const nome = n0.trim()
+    if (!nome) throw new ErroApi(400, 'Dê um nome ao canal.')
+    const base = nome.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '') || 'canal'
+    let id = base
+    for (let k = 2; canais.some((c) => c.id === id) || canaisApagados.has(id); k++) id = `${base}_${k}`   // nunca herda nada
+    canais.push({ id, nome, tipo: tipoMock(tipo).id, identidade: { ...IDENT_VAZIA } })
+    regrasPorCanal[id] = MODELO_REGRAS(nome)
+    if (padrao) canalPadraoMock = id
+    return canalUi(canais[canais.length - 1])
+  }
+  if (rota === '/api/canais/padrao' && metodo === 'PUT') {
+    const id = (corpo as { id: string }).id
+    if (!canais.some((c) => c.id === id)) throw new ErroApi(404, 'Canal não encontrado.')
+    canalPadraoMock = id
+    return listaCanaisMock()
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/detalhes$/))) {
+    const c = canais.find((x) => x.id === decodeURIComponent(r![1]))
+    if (!c) throw new ErroApi(404, 'Canal não encontrado.')
+    return { ...canalUi(c), n_lotes: lotes.filter((l) => (l.canal ?? 'danilo') === c.id).length }
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)$/)) && (metodo === 'PUT' || metodo === 'DELETE')) {
+    const id = decodeURIComponent(r[1])
+    const c = canais.find((x) => x.id === id)
+    if (!c) throw new ErroApi(404, 'Canal não encontrado.')
+    if (metodo === 'PUT') {
+      const d = corpo as { nome?: string; tipo?: TipoCanal; lote?: Partial<LoteCanal>; identidade?: Partial<IdentidadeCanal> }
+      if (d.nome !== undefined) { if (!d.nome.trim()) throw new ErroApi(400, 'Dê um nome ao canal.'); c.nome = d.nome.trim().slice(0, 60) }
+      if (d.tipo) c.tipo = tipoMock(d.tipo).id
+      if (d.lote) { const atual = canalUi(c).lote!; c.lote = { ...atual, ...d.lote }; c.lote.longos = Math.min(c.lote.longos ?? 0, c.lote.cortes ?? 5) }
+      if (d.identidade) c.identidade = { ...IDENT_VAZIA, ...(c.identidade ?? {}), ...d.identidade }
+      return canalUi(c)
+    }
+    if (canais.length <= 1) throw new ErroApi(409, 'Este é o único canal: crie outro antes de apagar este.')
+    const destino = params.get('destino') || (canalPadraoMock !== id ? canalPadraoMock : canais.find((x) => x.id !== id)!.id)
+    if (destino === id || !canais.some((x) => x.id === destino)) throw new ErroApi(400, 'Escolha para qual canal vão os lotes deste canal.')
+    let movidos = 0
+    for (const l of lotes) if ((l.canal ?? 'danilo') === id) { l.canal = destino; movidos++ }
+    canais.splice(canais.indexOf(c), 1)
+    canaisApagados.add(id)
+    if (canalPadraoMock === id) canalPadraoMock = destino
+    return { ...listaCanaisMock(), lotes_movidos: movidos, destino }
   }
   if (rota === '/api/aparencia') {
     // P12 (1.4.1): estilo por canal (canal sem o próprio usa o geral)
     const cn = params.get('canal') || ''
     if (metodo === 'PUT') {
       const { segue_canal, canal: _c, estilo_proprio: _p, ...resto } = corpo as Aparencia; void segue_canal; void _c; void _p
-      if (cn && cn !== 'danilo') aparenciaCanais[cn] = structuredClone(resto)
+      if (cn && cn !== canalPadraoMock) aparenciaCanais[cn] = structuredClone(resto)
       else aparencia = structuredClone(resto)
     }
     if (metodo === 'DELETE') delete aparenciaCanais[cn]
     // como o motor: estilo salvo vazio = o padrão do canal (Danilo: legenda "revelar", gancho "palavra_destaque")
     const r = structuredClone(aparenciaCanais[cn] ?? aparencia)
-    r.canal = cn || 'danilo'
+    const dono = canais.find((x) => x.id === (cn || canalPadraoMock))
+    r.canal = cn || canalPadraoMock
     r.estilo_proprio = !!aparenciaCanais[cn]
-    r.estilo_geral = !cn || cn === 'danilo'
+    r.estilo_geral = !cn || cn === canalPadraoMock
     r.segue_canal = { legenda: !r.legenda.estilo, gancho: !r.titulo.estilo }
-    r.legenda.estilo ||= 'revelar'
-    r.titulo.estilo ||= 'palavra_destaque'
+    r.legenda.estilo ||= dono?.estilo_legenda ?? 'padrao'
+    r.titulo.estilo ||= dono?.estilo_gancho ?? 'atual'
+    if (dono) { r.identidade.nome = dono.identidade?.nome ?? ''; r.identidade.arroba = dono.identidade?.arroba ?? '' }
     return r
   }
   if (rota === '/api/aparencia/estilos') return structuredClone(estilos)
@@ -1114,8 +1189,8 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     // o motor pode trazer mais estilos: a tela monta a lista a partir daqui
     estilos_legenda: ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'revelar', 'explosao', 'uma_palavra', 'minimalista', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa', 'branca'],
     estilos_gancho: ['atual', 'palavra_destaque', 'fita', 'pergunta', 'contorno_gigante', 'noticia'],
-    gancho_padrao_canal: { danilo: 'palavra_destaque' },
-    legenda_padrao_canal: { danilo: 'revelar' },
+    gancho_padrao_canal: Object.fromEntries(canais.map((c) => [c.id, c.estilo_gancho ?? 'atual'])),
+    legenda_padrao_canal: Object.fromEntries(canais.map((c) => [c.id, c.estilo_legenda ?? 'padrao'])),
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/serie$/))) {
     const sel = serieDo(r[1])
@@ -1137,11 +1212,9 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       const vistas = new Set<string>()
       const tags = String((corpo as { hashtags?: string }).hashtags ?? '').split(/[\s,;]+/)
         .map((t) => t.replace(/^#+/, '').replace(/[^\p{L}\p{N}_]/gu, '')).filter((t) => t && !vistas.has(t.toLowerCase()) && vistas.add(t.toLowerCase()))
-      if (!canais.some((x) => x.hashtags !== undefined)) { const p = canais.find((x) => x.id === 'danilo'); if (p && p !== c) p.hashtags = config.hashtags }
       c.hashtags = tags.slice(0, 30).map((t) => `#${t}`).join(' ')
     }
-    const migrado = canais.some((x) => x.hashtags !== undefined)
-    return { hashtags: c.hashtags ?? (migrado ? '' : c.id === 'danilo' ? config.hashtags : '') }
+    return { hashtags: c.hashtags ?? (c.id === 'danilo' ? config.hashtags : '') }
   }
   if ((r = m(/^\/api\/canais\/([^/]+)\/faturamento$/))) {
     const sel = serieDo(r[1])
@@ -1164,7 +1237,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       id, nome: n.nome || `${['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'][agora.getDay()]} ${agora.toLocaleDateString('pt-BR').slice(0, 5)} · ${n.modo === 'edicao' ? 'Edição' : 'Corte'} · ${n.caminhos.length + n.links.length} vídeos`, criado: Date.now() / 1000, modo: n.modo,
       formato: n.formato, etapa: 'na_fila', progresso: 0, mensagem: 'Na fila', erro: null, log_final: null,
       videos: [], plano: null, prontos: [], _inicio: segundos() - 30, _fimAnalise: segundos() + 40, opcoes: n.opcoes,
-      postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)), canal: n.canal ?? 'danilo',
+      postar_em: diaLocal(Date.now() / 1000 + (agora.getHours() >= 18 ? 86400 : 0)), canal: n.canal ?? canalPadraoMock,
       n_links: n.links.length,
     })
     return { id }
@@ -1299,6 +1372,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/atualizacao') {
     if (NOME_NOVO) return { atual: '1.6.3', disponivel: '1.7.0', ha_nova: true, data: '2026-12-21', erro: null, ultima: null,
       novidades: ['O Estúdio de Cortes agora se chama Destaq (logo e ícone novos)', 'Seus lotes, canais e ajustes continuam iguais'] }
+    if (NOVO_CLIENTE) return { atual: '1.7.2', disponivel: '1.7.2', ha_nova: false, data: '2026-12-28', erro: null, ultima: null, novidades: [] }
     return { atual: '1.7.1', disponivel: '1.7.2', ha_nova: true, data: '2026-12-28', erro: null, ultima: null,
       novidades: ['Exemplo: correções pequenas depois do visual novo', 'Atualiza por aqui, com um clique'] }
   }
@@ -1378,12 +1452,12 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/referencias' && metodo === 'POST') {
     const b = corpo as { nome: string; links: string[]; canal?: string; tema?: Referencia['tema'] }
     const id = `r${referencias.length + 1}${Math.round(Math.random() * 99)}`
-    referencias.push({ id, nome: b.nome, links: b.links, canal: b.canal ?? 'danilo', tema: b.tema ?? '', ativa: true, guia: '', resumo: '', videos: [],
+    referencias.push({ id, nome: b.nome, links: b.links, canal: b.canal ?? canalPadraoMock, tema: b.tema ?? '', ativa: true, guia: '', resumo: '', videos: [],
       status: { etapa: 'analisando', mensagem: 'Na fila para análise', erro: null } })
     return { id }
   }
   if (rota === '/api/referencias/completar') {
-    const alvo = referencias.filter((x) => x.canal === (params.get('canal') || 'danilo') && !x.completo)
+    const alvo = referencias.filter((x) => x.canal === (params.get('canal') || canalPadraoMock) && !x.completo)
     alvo.forEach((x, k) => {
       x.status = k === 0
         ? { etapa: 'analisando', mensagem: `Assistindo vídeo 2 de 6 · ${x.links[0]?.split('/').pop() ?? ''}`, erro: null, atual: 2, total: 6, posicao_fila: 0 }

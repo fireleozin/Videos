@@ -12,7 +12,7 @@ import { GANCHOS_PADRAO, LEGENDAS_PADRAO, MAX_PALAVRAS_ESTILO, nomeGancho, nomeL
 import { setasRadio } from '../lib/teclado'
 import { useToast } from '../components/Toast'
 import { Abas, Aviso, BarraSalvar, Botao, Cartao, Cor, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado } from '../components/ui'
-import { useApp, useCanais } from '../lib/contexto'
+import { recursosDo, useApp, useCanais } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { apiEfeitos } from '../api/efeitosProntos'
@@ -76,7 +76,7 @@ export default function AparenciaPagina() {
   const toast = useToast()
   const { config } = useApp()
   const canais = useCanais()
-  const canalPadrao = canais.dados?.padrao ?? 'danilo'
+  const canalPadrao = canais.dados?.padrao ?? ''
   const [q] = useSearchParams()
   // P12 (1.4.1): estilo por canal (canal sem estilo próprio usa o geral, o de antes)
   const [canalEstilo, setCanalEstilo] = useState(() => q.get('canal') || '')
@@ -98,12 +98,15 @@ export default function AparenciaPagina() {
   const mudou = !!a && !!salva && JSON.stringify(a) !== JSON.stringify(salva)
   useAvisoSairSemSalvar(mudou)
   // nome e @ vêm só de Configurações › Canal (um lugar só); a aparência guarda a foto e a chave de mostrar
-  const nomeCanal = config?.nome_canal ?? a?.identidade.nome ?? ''
-  const arrobaCanal = config?.arroba ?? a?.identidade.arroba ?? ''
+  // 1.7.2: nome e @ são do canal escolhido aqui
+  const canalObj = canais.canalDe(canalAtivo)
+  const motorista = recursosDo(canalObj).motorista
+  const nomeCanal = canalObj?.identidade?.nome ?? config?.nome_canal ?? a?.identidade.nome ?? ''
+  const arrobaCanal = canalObj?.identidade?.arroba ?? config?.arroba ?? a?.identidade.arroba ?? ''
   const identidadeProvisoria = ehProvisorio(nomeCanal, arrobaCanal)
   const marcaProvisoria = !!a && a.marca_dagua.mostrar && /^seu canal$/i.test(a.marca_dagua.texto.trim())
   /** o que a prévia mostra: o nome definido; com o provisório, a prévia não mostra a identidade como se fosse a final */
-  const previa = a && aparenciaDaPrevia(a, config)
+  const previa = a && aparenciaDaPrevia(a, { nome: nomeCanal, arroba: arrobaCanal }, config)
   // Celular da prévia cabe na altura da janela (em 1280×800 o de 290 px cortava embaixo).
   const [alturaJanela, setAlturaJanela] = useState(() => window.innerHeight)
   useEffect(() => {
@@ -339,7 +342,7 @@ export default function AparenciaPagina() {
                 )}
                 <div className="border-t border-linha pt-2 lg:col-span-2">
                   <Interruptor rotulo="Cor por quem fala (teste)" ligado={a.memes.cor_por_voz ?? false} mudar={(v) => set((x) => { x.memes.cor_por_voz = v })}
-                    descricao="Em teste: quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Com barulho do carro ou o Danilo empolgado, pode pintar a fala dele de rosa; confira na prévia antes de usar." />
+                    descricao={motorista ? 'Em teste: quando outra pessoa fala (uma passageira, por exemplo), a legenda dela fica rosa. Com barulho do carro ou a voz de quem grava empolgada, pode pintar a fala errada de rosa; confira na prévia antes de usar.' : 'Em teste: quando outra pessoa fala (um convidado, por exemplo), a legenda dela fica rosa. Com barulho ou a voz empolgada, pode pintar a fala errada de rosa; confira na prévia antes de usar.'} />
                 </div>
               </div>
             )}
@@ -349,7 +352,7 @@ export default function AparenciaPagina() {
                 {identidadeProvisoria && (
                   <Aviso tipo="alerta" icone={AlertTriangle} titulo="O nome do canal ainda é o provisório"
                     acao={<Link to="/configuracoes?aba=canal#canal" className="inline-flex h-8 items-center gap-1.5 rounded-[10px] border border-linha bg-painel2 px-2.5 text-[13px] font-medium text-texto hover:border-linha2 hover:bg-painel3"><Pencil className="h-3.5 w-3.5" />Definir agora</Link>}>
-                    Defina o nome e o @ do Danilo para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
+                    Defina o nome e o @ deste canal (Configurações › Canal) para poder ligar a identidade no vídeo. Até lá, a prévia não mostra a identidade.
                   </Aviso>
                 )}
                 {/* com o nome provisório a chave fica desligada (e travada): nada de "SEU CANAL" num vídeo de verdade */}
@@ -398,10 +401,10 @@ export default function AparenciaPagina() {
                 </div>
                 <div className="rounded-xl border border-linha p-4">
                   <div className="mb-1 text-[14px] font-medium">Pop-ups</div>
-                  <p className="mb-2 text-[12px] text-texto3">Aparecem na hora em que ele fala um número, longe do rosto. O estilo vale para todos.</p>
+                  <p className="mb-2 text-[12px] text-texto3">Aparecem na hora em que alguém fala um número, longe do rosto. O estilo vale para todos.</p>
                   <div className="divide-y divide-linha">
-                    <Interruptor compacto ligado={a.memes.popup_dinheiro ?? false} mudar={(v) => set((x) => { x.memes.popup_dinheiro = v })} rotulo="Dinheiro" descricao="“R$ 340” quando ele fala um valor." />
-                    <Interruptor compacto ligado={a.memes.popup_numeros ?? true} desativado={!(a.memes.popup_dinheiro ?? false)} mudar={(v) => set((x) => { x.memes.popup_numeros = v })} rotulo="Distância, horas e corridas" descricao="“143 km”, “14 h”, “12 corridas”." />
+                    <Interruptor compacto ligado={a.memes.popup_dinheiro ?? false} mudar={(v) => set((x) => { x.memes.popup_dinheiro = v })} rotulo="Dinheiro" descricao="“R$ 340” quando alguém fala um valor." />
+                    <Interruptor compacto ligado={a.memes.popup_numeros ?? true} desativado={!(a.memes.popup_dinheiro ?? false)} mudar={(v) => set((x) => { x.memes.popup_numeros = v })} rotulo={motorista ? 'Distância, horas e corridas' : 'Distância e horas'} descricao={motorista ? '“143 km”, “14 h”, “12 corridas”.' : '“5 km”, “3 h”.'} />
                   </div>
                   <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4" role="radiogroup" aria-label="Estilo dos pop-ups">
                     {ESTILOS_POPUP.map(([id, nome]) => {
@@ -473,7 +476,7 @@ export default function AparenciaPagina() {
           <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
             <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
               estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null}
-              logoUrl={infoLogo?.url} {...(logoNaPrevia ? { titulo: '' } : {})} />
+              logoUrl={infoLogo?.url} motorista={motorista} {...(logoNaPrevia ? { titulo: '' } : {})} />
           </div>
         </Cartao>
       </div>
