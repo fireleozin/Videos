@@ -1,6 +1,6 @@
 <title>Site do Destaq</title>
 <meta name="description" content="Destaq: corta, legenda, destaca. App grátis para Windows que transforma o vídeo que você gravou (vlog, podcast, câmera no carro) em cortes em pé com legenda palavra por palavra, com privacidade automática e horário de postar. Roda no seu PC e funciona bem sem IA.">
-<meta name="claude:search" content="Landing page do Destaq (slogan: Corta, legenda, destaca.), app grátis para Windows que transforma vídeos gravados pelo próprio criador (vlog, motorista de app, podcast e entrevista; games, receitas e fitness em breve) em cortes verticais legendados palavra por palavra, no próprio PC e sem depender de IA. Tema escuro com coral, logo do D com play vazado, abertura com partículas que fluem para um celular tocando um corte de podcast, faixa de redes, cena do vídeo deitado virando corte em pé com placa desfocada e bipe, tela do app por dentro, ferramentas, diferenciais (sem IA, privacidade automática, vídeo longo e narração, feito para quem grava, do corte à postagem, canais separados, caixa criativa, atualização assinada), comparação, privacidade, para quem, planos em breve, lista de espera, dúvidas e rodapé.">
+<meta name="claude:search" content="Landing page do Destaq (slogan: Corta, legenda, destaca.), app grátis para Windows que transforma vídeos gravados pelo próprio criador (vlog, motorista de app, podcast e entrevista; games, receitas e fitness em breve) em cortes verticais legendados palavra por palavra, no próprio PC e sem depender de IA. Tema escuro com coral, logo do D com play vazado, abertura com partículas que fluem para um celular tocando um corte de podcast, faixa de redes, cena do vídeo deitado virando corte em pé com placa desfocada e bipe, para quem, tela do app por dentro, ferramentas, diferenciais (celular e GoPro, do corte à postagem, canais separados, teste do PC e volta automática), comparação, privacidade, planos em breve, lista de espera, dúvidas e rodapé.">
 <meta name="claude:viewport-fit-sides" content="cover">
 <meta name="theme-color" content="#0b0b0c">
 <meta property="og:type" content="website">
@@ -326,13 +326,20 @@ h1 .ac{color:var(--acc)}
 @media(max-width:640px){.bento{grid-template-columns:1fr}.ferr,.ferr.g3,.ferr.g4{grid-column:auto}.slots div{font-size:11px;padding:6px}}
 
 /* diferenciais */
-.difs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-top:48px;padding:0;list-style:none}
+.difs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:48px;padding:0;list-style:none}
+@media(min-width:1400px){.difs{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .dif{padding:24px;border-radius:20px;background:var(--card);border:1px solid var(--line);display:flex;flex-direction:column;gap:10px}
 .dif svg{width:26px;height:26px;color:var(--acc);flex:none}
 .dif h3{font-size:19px;font-weight:700;line-height:1.2}
 .dif p{color:var(--ink2);font-size:15px}
 .dif .cr{font:800 14px var(--title);letter-spacing:.02em;color:var(--ink);white-space:nowrap}
-@media(max-width:1100px){.difs{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.dif-amostra{margin-top:auto;padding-top:14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;font:600 13px/1 var(--body);color:var(--ink2)}
+.dif-amostra .pl{display:inline-flex;align-items:center;gap:6px;padding:7px 10px;border-radius:999px;border:1px solid var(--line2);background:var(--card2);color:var(--ink);white-space:nowrap}
+.dif-amostra .pl.on{border-color:var(--acc);background:var(--acc-dim);color:var(--acc2)}
+.dif-amostra .pl.off{color:var(--ink3);text-decoration:line-through;text-decoration-color:var(--ink3)}
+.dif-amostra .pl i{width:8px;height:8px;border-radius:50%;flex:none}
+.dif-amostra .se{color:var(--ink3);font-weight:500}
+.dif-amostra .num{font-variant-numeric:tabular-nums}
 @media(max-width:600px){.difs{grid-template-columns:1fr}.dif{padding:20px}}
 
 /* comparação */
@@ -493,6 +500,7 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
     <symbol id="i-canais" viewBox="0 0 24 24"><rect x="3" y="4" width="8" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="4" width="8" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="3" y="13" width="8" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><rect x="13" y="13" width="8" height="7" rx="2" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
     <symbol id="i-brilho" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
     <symbol id="i-escudo" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="m8.5 12 2.5 2.5 4.5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-teste" viewBox="0 0 24 24"><path d="M4 16a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="m12 16 4-5M7 19h10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
     <symbol id="i-lua" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
     <linearGradient id="g-ceu" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2140"/><stop offset=".55" stop-color="#5a3550"/><stop offset=".85" stop-color="#e0784d"/><stop offset="1" stop-color="#f3a35f"/></linearGradient>
     <radialGradient id="g-lamp" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#ffd49a" stop-opacity=".95"/><stop offset=".35" stop-color="#ffb066" stop-opacity=".35"/><stop offset="1" stop-color="#ffb066" stop-opacity="0"/></radialGradient>
@@ -514,11 +522,11 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
   <canvas id="fluxo" aria-hidden="true"></canvas>
   <div class="wrap">
     <div>
-      <p class="olho"><i aria-hidden="true"></i>Para vlog, podcast e quem grava no carro</p>
+      <p class="olho"><i aria-hidden="true"></i>Para quem grava vlog, podcast e o dia a dia</p>
       <h1 id="titulo">Corta, legenda, <span class="ac">destaca.</span></h1>
       <p class="lead">Um vídeo longo entra, os cortes saem: o Destaq assiste ao que você gravou, acha os melhores momentos e entrega cortes em pé com legenda palavra por palavra, prontos para TikTok, Reels e Shorts. Tudo no seu computador, com ou sem IA.</p>
       <div class="acoes">
-        <a class="btn pri" href="#lista"><svg aria-hidden="true"><use href="#i-lista"/></svg>Quero baixar primeiro</a>
+        <a class="btn pri" href="#lista"><svg aria-hidden="true"><use href="#i-lista"/></svg>Entrar na lista</a>
         <a class="btn" href="#como">Ver como funciona</a>
       </div>
       <ul class="garantias">
@@ -577,6 +585,19 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
         </div>
       </div>
     </div>
+  </div>
+</section>
+
+<section class="band" id="para-quem" aria-labelledby="quem-tit" style="padding-top:24px">
+  <div class="wrap">
+    <h2 id="quem-tit">Feito para quem grava muito e edita pouco.</h2>
+    <p class="lead" style="margin-top:18px">Ao criar o canal, você escolhe o tipo dele e o app ajusta os padrões: quantos cortes por lote, o que esconder e como montar a tela.</p>
+    <div class="usos">
+      <div class="uso"><h3>Vlog e dia a dia</h3><p>Você grava o seu dia e fala para a câmera. O app acha as histórias que se sustentam sozinhas e, se você ligar no canal, esconde endereço, telefone e CPF ditos na fala.</p></div>
+      <div class="uso"><h3>Motorista de app</h3><p>Câmera no carro e celular na mão: corridas, estrada e quanto rendeu o dia, com desfoque de placas e passageiros e o layout motorista e passageiro.</p></div>
+      <div class="uso"><h3>Podcast e entrevista</h3><p>Uma conversa de uma hora e meia vira 8 cortes com as melhores respostas, no layout de duas pessoas, cada um começando e terminando numa pausa da fala.</p></div>
+    </div>
+    <p class="usos-nota"><b>Em breve:</b> games, receitas e fitness. Até lá, esses canais funcionam como vlog.</p>
   </div>
 </section>
 
@@ -675,7 +696,7 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
       </article>
       <article class="ferr">
         <h3>Esconde o que não pode</h3>
-        <p>Ligue no canal e o app cuida: placa borrada desde o primeiro quadro, rostos de quem não autorizou desfocados e "pi" no palavrão, com a legenda disfarçada (C*RALHO).</p>
+        <p>Ligue no canal e o app cuida: placa borrada desde o primeiro quadro, rostos das outras pessoas desfocados (só você fica nítido) e "pi" no palavrão, com a legenda disfarçada (C*RALHO).</p>
         <div class="amostra esconde" aria-hidden="true"><div class="placa-esp"><i></i><b>ABC1D23</b></div><div class="rosto-esp"></div><span class="pi-esp">PI!</span></div>
       </article>
       <article class="ferr">
@@ -714,17 +735,17 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
 
 <section class="band" id="diferenciais" aria-labelledby="dif-tit" style="padding-top:0">
   <div class="wrap">
-    <h2 id="dif-tit">O que outro app grátis não faz por você.</h2>
-    <p class="lead" style="margin-top:18px">O Destaq foi feito para quem grava o próprio conteúdo e quer o vídeo pronto para postar, com cuidado de quem aparece nele.</p>
+    <h2 id="dif-tit">Além de cortar.</h2>
+    <p class="lead" style="margin-top:18px">O Destaq foi feito para quem grava o próprio conteúdo e quer o vídeo pronto para postar, do arquivo da câmera até o celular.</p>
     <ul class="difs">
-      <li class="dif"><svg aria-hidden="true"><use href="#i-cerebro"/></svg><h3>Funciona bem sem IA</h3><p>Escolhe os cortes e escreve gancho, descrição e hashtags no próprio PC. A IA é um extra: use a sua chave do Claude ou siga sem IA.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-olho"/></svg><h3>Privacidade automática</h3><p>Endereço, telefone e CPF somem da fala. Ligue no canal: placa borrada desde o 1º quadro, rostos de terceiros e bipe com legenda <span class="cr">C*RALHO</span>.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-filme"/></svg><h3>Vídeo longo e narração</h3><p>Não é só corte: edita o vídeo completo do YouTube, em 16:9 ou 9:16, e encaixa a sua narração nas cenas.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-camera"/></svg><h3>Feito para quem grava</h3><p>Acerta o HDR do celular, junta os capítulos da GoPro, lê as marcas HiLight e limpa a voz de ronco, vento e chiado.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-cal"/></svg><h3>Do corte à postagem</h3><p>Horários do dia, agenda, tela Hoje, texto pronto com comentário para fixar, envio para o celular por QR no Wi-Fi e versão de até 2:59.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-canais"/></svg><h3>Canais separados</h3><p>Cada canal com as suas regras, estilo, @ e logo. Um não mistura com o outro, e dá para levar o canal para outro PC.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-brilho"/></svg><h3>Caixa criativa pronta</h3><p>15 estilos de legenda, pop-ups de valores, música no ritmo da batida, biblioteca de memes e efeitos e sons prontos.</p></li>
-      <li class="dif"><svg aria-hidden="true"><use href="#i-escudo"/></svg><h3>Atualização segura</h3><p>Cada atualização é conferida por assinatura digital e, se der errado, o app volta sozinho. Suas chaves ficam protegidas pelo Windows.</p></li>
+      <li class="dif"><svg aria-hidden="true"><use href="#i-camera"/></svg><h3>Celular e GoPro sem dor de cabeça</h3><p>Acerta as cores do vídeo HDR do celular, junta os capítulos da GoPro, lê as marcas HiLight e limpa a voz de ronco, vento e chiado.</p>
+        <div class="dif-amostra" aria-hidden="true"><span class="pl">HDR</span><span class="se">→</span><span class="pl on">SDR</span><span class="pl num">GH01 + GH02</span></div></li>
+      <li class="dif"><svg aria-hidden="true"><use href="#i-cal"/></svg><h3>Do corte à postagem</h3><p>Horários do dia, agenda, tela Hoje, texto pronto com comentário para fixar, envio para o celular por QR no Wi-Fi e versão de até 2:59.</p>
+        <div class="dif-amostra num" aria-hidden="true"><span class="pl">09h</span><span class="pl">12h</span><span class="pl">15h</span><span class="pl on">18h</span><span class="pl on">21h</span></div></li>
+      <li class="dif"><svg aria-hidden="true"><use href="#i-canais"/></svg><h3>Canais separados</h3><p>Cada canal com as suas regras, estilo, @ e logo. Um não mistura com o outro, e um pacote leva o canal inteiro para outro PC.</p>
+        <div class="dif-amostra" aria-hidden="true"><span class="pl"><i style="background:#ff5a36"></i>@vlog</span><span class="pl"><i style="background:#f3a35f"></i>@podcast</span><span class="pl"><i style="background:#8a8a93"></i>@estrada</span></div></li>
+      <li class="dif"><svg aria-hidden="true"><use href="#i-teste"/></svg><h3>Testa o seu PC e volta sozinho</h3><p>"Testar minha placa de vídeo" escolhe placa ou processador pelo que for mais rápido, e se uma atualização der errado o app volta sozinho para a versão anterior.</p>
+        <div class="dif-amostra num" aria-hidden="true"><span class="pl on">Placa ✓</span><span class="pl off">Processador</span><span class="pl">1.7.1 → 1.7.2 ↩</span></div></li>
     </ul>
   </div>
 </section>
@@ -740,7 +761,7 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
           <tr><th scope="row">Achar os momentos</th><td data-col="Na mão">Horas assistindo ao vídeo inteiro</td><td data-col="Na nuvem">Automático</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>Automático, com nota para cada corte, mesmo sem IA</span></td></tr>
           <tr><th scope="row">Legenda</th><td data-col="Na mão">Digitada ou corrigida à mão</td><td data-col="Na nuvem">Automática</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>Palavra por palavra, do jeito que você fala</span></td></tr>
           <tr><th scope="row">Quanto custa</th><td data-col="Na mão">Seu tempo ou um editor pago</td><td data-col="Na nuvem">Em geral, por minuto ou por créditos</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>Grátis, sem créditos e sem limite de horas</span></td></tr>
-          <tr><th scope="row">Quem aparece sem querer</th><td data-col="Na mão">Desfoque quadro a quadro, à mão</td><td data-col="Na nuvem">Costuma ficar por sua conta</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>Placa, rostos, palavrão e dados pessoais escondidos pelo app</span></td></tr>
+          <tr><th scope="row">Quem aparece sem querer</th><td data-col="Na mão">Desfoque quadro a quadro, à mão</td><td data-col="Na nuvem">Palavrão às vezes; placa, rosto e dados, em geral, à mão</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>Placa, rostos, palavrão e dados pessoais escondidos pelo app</span></td></tr>
           <tr><th scope="row">Onde fica o vídeo</th><td data-col="Na mão">No seu computador</td><td data-col="Na nuvem">Sobe para o servidor da empresa</td><td class="nos" data-col="Destaq"><span class="sim"><svg aria-hidden="true"><use href="#i-ok"/></svg>No seu computador, sempre</span></td></tr>
           <tr><th scope="row">O que você precisa</th><td data-col="Na mão">Saber editar</td><td data-col="Na nuvem">Internet boa para enviar o arquivo</td><td class="nos" data-col="Destaq">Um PC com Windows, ligado enquanto ele trabalha</td></tr>
         </tbody>
@@ -762,19 +783,6 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
       <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="15" r="4"/><path d="m11 12 8-8m-3 3 2 2m-4 0 1.5 1.5"/></svg><span>IA só se você quiser<small>Com a sua própria chave do Claude. Sem ela, o app faz tudo sozinho.</small></span></li>
       <li><svg aria-hidden="true"><use href="#i-escudo"/></svg><span>Chaves e atualizações protegidas<small>A chave fica guardada protegida pelo Windows, e cada atualização é conferida por assinatura digital.</small></span></li>
     </ul>
-  </div>
-</section>
-
-<section class="band" aria-labelledby="quem-tit">
-  <div class="wrap">
-    <h2 id="quem-tit">Feito para quem grava muito e edita pouco.</h2>
-    <p class="lead" style="margin-top:18px">Ao criar o canal, você escolhe o tipo dele e o app ajusta os padrões: quantos cortes por lote, o que esconder e como montar a tela.</p>
-    <div class="usos">
-      <div class="uso"><h3>Vlog e dia a dia</h3><p>Você grava o seu dia e fala para a câmera. O app acha as histórias que se sustentam sozinhas e esconde endereço e telefone ditos na fala.</p></div>
-      <div class="uso"><h3>Motorista de app</h3><p>Câmera no carro e celular na mão: corridas, estrada e quanto rendeu o dia, com desfoque de placas e passageiros e o layout motorista e passageiro.</p></div>
-      <div class="uso"><h3>Podcast e entrevista</h3><p>Uma conversa de uma hora e meia vira 8 cortes com as melhores respostas, no layout de duas pessoas, cada um começando e terminando numa pausa da fala.</p></div>
-    </div>
-    <p class="usos-nota"><b>Em breve:</b> games, receitas e fitness. Até lá, esses canais funcionam como vlog.</p>
   </div>
 </section>
 
