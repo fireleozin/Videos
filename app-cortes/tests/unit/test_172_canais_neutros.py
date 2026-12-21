@@ -202,6 +202,8 @@ def test_padrao_e_apagar(limpo, cliente):
     d = pipeline.ler(velho, "lote.json")
     d.pop("canal")
     pipeline.gravar(velho, "lote.json", d)                  # lote antigo, sem o campo
+    for x in (lote, velho):                                 # parados na revisão (lote rodando: ver test_apagar_ocupado)
+        pipeline.status(x, "revisao", 1, "Pronto para você revisar")
     r = cliente.put("/api/canais/padrao", json={"id": a})
     assert r.status_code == 200 and r.json()["padrao"] == a
     assert cliente.put("/api/canais/padrao", json={"id": "nao_existe"}).status_code == 404

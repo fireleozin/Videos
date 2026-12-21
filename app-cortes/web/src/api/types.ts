@@ -19,6 +19,8 @@ export interface EstadoClaude {
 
 export interface Sistema {
   versao: string
+  /** 1.7.2: versão em que o app foi instalado neste PC ("" = instalado antes da 1.7.2). Novidades só daí em diante. */
+  versao_instalada?: string
   simulacao: boolean
   credencial_ok: boolean
   encoder: string

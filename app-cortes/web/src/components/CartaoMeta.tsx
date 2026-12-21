@@ -12,7 +12,7 @@ import { useToast } from './Toast'
 import { Barra, Botao, Cartao } from './ui'
 
 /** Tela Hoje: a meta do ano (só com a série "Dia N" ligada) e "Quanto você fez hoje?". */
-export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: SeloSerie; aoMudar: (s: SeloSerie) => void }) {
+export function CartaoMeta({ canal, serie, aoMudar, motorista = false }: { canal: string; serie: SeloSerie; aoMudar: (s: SeloSerie) => void; motorista?: boolean }) {
   const toast = useToast()
   const hoje = diaISO()
   const jaSalvo = serie.dias?.[hoje]
@@ -52,7 +52,7 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
   return (
     <Cartao className="p-5" aria-labelledby="meta-ano">
       <div className="flex items-center justify-between gap-2">
-        <h2 id="meta-ano" className="flex items-center gap-2 text-[14px] font-semibold"><Target className="h-4 w-4 text-texto2" aria-hidden />Meta do ano</h2>
+        <h2 id="meta-ano" className="flex items-center gap-2 text-[14px] font-semibold"><Target className="h-4 w-4 text-texto2" aria-hidden />{motorista ? 'Meta do ano' : 'Meta'}</h2>
         <span className="num rounded-md bg-painel3 px-1.5 text-[12px] font-semibold leading-[22px] text-texto2">Dia {diaDaSerie(serie)}</span>
       </div>
       <div className="mt-2 flex items-baseline gap-1.5">
@@ -77,7 +77,7 @@ export function CartaoMeta({ canal, serie, aoMudar }: { canal: string; serie: Se
           </div>
         ) : (
           <>
-            <label className="rotulo" htmlFor="fez-hoje">Quanto você fez hoje?</label>
+            <label className="rotulo" htmlFor="fez-hoje">{motorista ? 'Quanto você fez hoje?' : 'Quanto avançou hoje?'}</label>
             <div className="flex gap-2">
               <CampoDinheiro id="fez-hoje" className="min-w-0 flex-1" valor={valor} mudar={setValor} aoEnter={() => salvar()} placeholder="0,00" />
               <Botao icone={igual ? Check : undefined} disabled={valor == null || igual} carregando={salvando} onClick={() => salvar()}>{igual ? 'Salvo' : jaSalvo != null ? 'Corrigir' : 'Salvar'}</Botao>

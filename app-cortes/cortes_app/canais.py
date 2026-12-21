@@ -123,8 +123,24 @@ def _norm_tags(t) -> str:
 
 
 # ---------------------------------------------------------------- leitura
+_ID = re.compile(r"[a-z0-9_]{1,40}")
+_HORA = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
+
+
 def lista(cfg: dict) -> list:
-    return [c for c in cfg.get("canais") or [] if isinstance(c, dict) and c.get("id")]
+    """Canais válidos (id texto). Um id numérico ou estranho num config.json mexido à mão é ignorado."""
+    canais_ = cfg.get("canais")
+    if not isinstance(canais_, list):
+        return []
+    return [c for c in canais_ if isinstance(c, dict) and isinstance(c.get("id"), str) and c.get("id")]
+
+
+def horarios_validos(v) -> list | None:
+    """Lista de "HH:MM" válida (sem repetir, em ordem), ou None se `v` não for isso (ex.: "18:00" solto, que
+    viraria a lista de caracteres)."""
+    if not isinstance(v, list) or any(not isinstance(h, str) or not _HORA.fullmatch(h.strip()) for h in v):
+        return None
+    return sorted(dict.fromkeys(h.strip() for h in v))
 
 
 def canal(cfg: dict, cid) -> dict | None:
@@ -148,10 +164,15 @@ def canal_legado(cfg: dict) -> str:
 
 
 def canal_do_lote(dados: dict | None, cfg: dict) -> str:
-    return str((dados or {}).get("canal") or "") or canal_legado(cfg)
+    """Canal do lote. Lote sem canal (antigo) ou de um canal que não existe mais (apagado enquanto o lote rodava):
+    o canal legado (no PC novo, o padrão). Nunca devolve um id que não está na lista."""
+    cid = str((dados or {}).get("canal") or "")
+    return cid if cid and canal(cfg, cid) is not None else canal_legado(cfg)
 
 
 def canal_da_ref(ref: dict | None, cfg: dict) -> str:
+    """Canal da referência. Sem canal (antiga): o legado. De um canal APAGADO: continua desse canal de propósito
+    (referência de um canal nunca vale para outro; ela só fica guardada)."""
     return str((ref or {}).get("canal") or "") or canal_legado(cfg)
 
 
@@ -189,7 +210,8 @@ def lote(cfg: dict, cid) -> dict:
         for k, v in proprio.items():
             if k in base and v is not None:
                 base[k] = v
-    base["horarios"] = [h for h in base.get("horarios") or [] if isinstance(h, str)]
+    hs = horarios_validos(base.get("horarios"))
+    base["horarios"] = hs if hs is not None else list(HORARIOS_PADRAO)
     return base
 
 
@@ -242,11 +264,19 @@ def aplicar(cfg: dict, cid) -> dict:
     return cfg
 
 
-def regras_texto(cid: str, nome: str = "") -> str:
-    """Regras do canal (arquivo dele); canal que nunca salvou: o modelo neutro."""
+def regras_texto(cid: str, nome: str = "", cfg: dict | None = None) -> str:
+    """Regras do canal (arquivo dele); canal que nunca salvou: o modelo neutro. Reforço da migração: o canal
+    legado (no PC antigo, o do Danilo) cuja cópia do regras.md ainda não deu certo continua lendo o regras.md do
+    app, que era o dele na 1.7.1 (nunca o modelo vazio)."""
     arq = config.regras_do_canal(cid)
     if arq.exists():
-        return arq.read_text(encoding="utf-8")
+        return arq.read_text(encoding="utf-8-sig")
+    try:
+        cfg = cfg if cfg is not None else config.carregar()
+        if cfg.get("canal_legado") == cid and config.REGRAS.exists():
+            return config.REGRAS.read_text(encoding="utf-8-sig")
+    except OSError:
+        pass
     return MODELO_REGRAS.format(nome=nome or cid)
 
 
@@ -297,7 +327,7 @@ def _opcao_antiga(arq: dict, cid: str, chave: str):
 def migrar(arq: dict) -> bool:
     """Grava no canal o que antes vinha do código. `arq` = o config.json lido do disco (sem o PADRAO por cima).
     Só roda em config que já existia e ainda não migrou. Nunca troca o que já está gravado. True = mudou."""
-    if not isinstance(arq, dict) or int(arq.get("versao_canais") or 0) >= VERSAO_CANAIS:
+    if not isinstance(arq, dict) or config._versao_canais(arq) >= VERSAO_CANAIS:
         return False
     if not isinstance(arq.get("canais"), list) or not lista(arq):
         arq["canais"] = copy.deepcopy(LEGADO["canais"])          # PC antigo: a lista vinha do código
@@ -323,20 +353,22 @@ def migrar(arq: dict) -> bool:
             if _norm_tags(tags) in {_norm_tags(x) for x in HASHTAGS_ANTIGAS}:
                 dono["hashtags_filtrar_plataformas"] = True
     global_selo = arq.get("selo_serie") if isinstance(arq.get("selo_serie"), dict) else None
+    falhou = False
     for c in lista(arq):
         cid = c["id"]
         if c.get("tipo") not in TIPOS:
-            c["tipo"] = "motorista" if temas.get(cid) == "motorista" else TIPO_PADRAO
+            c["tipo"] = _tipo_migrado(cid, temas.get(cid))
         for k in LEGADO["opcoes"]:
             if k not in c or (k != "atraso_narracao_s" and not isinstance(c.get(k), bool)):
                 c[k] = _opcao_antiga(arq, cid, k)
         if not isinstance(c.get("lote"), dict):
             lg = LEGADO["lote"]
-            c["lote"] = {"cortes": arq.get("cortes_por_lote", lg["cortes_por_lote"]),
-                         "longos": arq.get("cortes_longos", lg["cortes_longos"]),
-                         "duracao_longa_min": arq.get("duracao_longa_min", lg["duracao_longa_min"]),
-                         "horarios": list(arq.get("horarios", lg["horarios"]) or []),
-                         "reserva": arq.get("cortes_reserva", lg["cortes_reserva"])}
+            hs = horarios_validos(arq.get("horarios", lg["horarios"]))
+            c["lote"] = {"cortes": _int_ou(arq.get("cortes_por_lote"), lg["cortes_por_lote"], 1, 20),
+                         "longos": _int_ou(arq.get("cortes_longos"), lg["cortes_longos"], 0, 20),
+                         "duracao_longa_min": _float_ou(arq.get("duracao_longa_min"), lg["duracao_longa_min"]),
+                         "horarios": hs if hs is not None else list(lg["horarios"]),
+                         "reserva": _int_ou(arq.get("cortes_reserva"), lg["cortes_reserva"], 0, 10)}
         if not isinstance(c.get("identidade"), dict):
             li = LEGADO["identidade"]
             c["identidade"] = {"nome": str(arq.get("nome_canal", li["nome_canal"]) or ""),
@@ -362,9 +394,39 @@ def migrar(arq: dict) -> bool:
                 else:
                     config.gravar_atomico(destino, "")
         except OSError:
-            return False                       # sem gravar a versão: tenta de novo na próxima leitura
+            falhou = True                      # segue com os outros canais; a versão NÃO é gravada
+    if falhou:
+        # migração pela metade: o que já mudou fica no `arq` (em memória e, se alguma tela salvar, no disco), mas
+        # sem "versao_canais" a próxima leitura tenta copiar as regras de novo (tudo aqui é idempotente)
+        return False
     arq["versao_canais"] = VERSAO_CANAIS
     return True
+
+
+def _tipo_migrado(cid: str, tema_antigo) -> str:
+    """Tipo do canal de um PC antigo. O canal "danilo" é sempre Motorista (era o canal de motorista do app, qualquer
+    que fosse o tema escolhido). Tema "motorista" = Motorista. Tema "auto" (detectar pela fala) só conta como
+    Motorista no canal "danilo": num outro canal ele não diz nada sobre o conteúdo (podia ser cortes de live), e o
+    tema "auto" continua valendo na seleção sem IA de qualquer jeito (temas[id] não muda). O resto: Vlog."""
+    if cid == "danilo" or tema_antigo == "motorista":
+        return "motorista"
+    return TIPO_PADRAO
+
+
+def _int_ou(v, padrao: int, a: int, b: int) -> int:
+    try:
+        n = int(float(v))
+    except (TypeError, ValueError):
+        return padrao
+    return min(max(n, a), b)
+
+
+def _float_ou(v, padrao: float) -> float:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return padrao
+    return x if x == x and 30.0 <= x <= 600.0 else padrao
 
 
 def para_ui(cfg: dict, cid: str) -> dict:

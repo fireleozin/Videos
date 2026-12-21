@@ -1,14 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { Car, Check, Mic2, Pencil, Plus, Star, Trash2, Video, X } from 'lucide-react'
+import { BookMarked, Car, Check, Download, Mic2, Pencil, Plus, Star, Trash2, Video, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { Link } from 'react-router-dom'
-import { api } from '../api/client'
+import { Link, useNavigate } from 'react-router-dom'
+import { api, MOCK } from '../api/client'
+import { apiDia } from '../api/diaADia'
 import type { Canal, IdentidadeCanal, LoteCanal, TipoCanal } from '../api/types'
 import { useCanais } from '../lib/contexto'
 import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 import type { ControleSalvar } from './HashtagsCanal'
-import { Botao, Contador, Esqueleto, Interruptor, Modal, Selecao } from './ui'
+import { Aviso, Botao, Contador, Esqueleto, Interruptor, Modal, Selecao } from './ui'
 
 /** 1.7.2: os tipos que a pessoa escolhe (o motor manda a lista; esta é a reserva com os ícones). */
 export const TIPOS_CANAL: { id: TipoCanal; nome: string; descricao: string; icone: LucideIcon }[] = [
@@ -18,7 +19,7 @@ export const TIPOS_CANAL: { id: TipoCanal; nome: string; descricao: string; icon
 ]
 /** O que muda com cada tipo (texto curto embaixo da escolha). */
 const MUDA_COM_TIPO: Record<TipoCanal, string> = {
-  vlog: 'Padrões neutros: sem bipe, sem placas, pop-up de dinheiro sem rótulo e 5 cortes por lote.',
+  vlog: 'Padrões neutros: palavrão sem bipe (endereço e telefone continuam escondidos), sem desfoque de placas, pop-up de dinheiro sem rótulo e 5 cortes por lote.',
   motorista: 'Mostra placas, passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
   podcast: 'Layout de duas pessoas recomendado, nomes de convidados sem bipe e 8 cortes por lote.',
 }
@@ -53,6 +54,7 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
   const [nomeEdit, setNomeEdit] = useState('')
   const [apagando, setApagando] = useState<Canal | null>(null)
   const [ocupado, setOcupado] = useState<string | null>(null)
+  const navegar = useNavigate()
   const lista = canais.dados?.canais ?? []
 
   function recarregar() { canais.recarregar(); aoMudar?.() }
@@ -90,7 +92,7 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
                 <span className="flex flex-wrap items-center gap-1">
                   {!c.padrao && <Botao tam="sm" variante="fantasma" icone={Star} carregando={ocupado === c.id} onClick={() => tornarPadrao(c)}>Tornar padrão</Botao>}
                   <Botao tam="sm" variante="fantasma" icone={Pencil} onClick={() => { setEditando(c.id); setNomeEdit(c.nome) }}>Renomear</Botao>
-                  <Link to={`/referencias?canal=${encodeURIComponent(c.id)}`} className="inline-flex h-8 items-center rounded-lg px-2 text-[13px] text-primario-claro hover:bg-painel3 hover:underline">Referências</Link>
+                  <Botao tam="sm" variante="fantasma" icone={BookMarked} onClick={() => navegar(`/referencias?canal=${encodeURIComponent(c.id)}`)}>Referências</Botao>
                   <Botao tam="sm" variante="fantasma" icone={Trash2} disabled={lista.length <= 1}
                     title={lista.length <= 1 ? 'É o único canal: crie outro antes de apagar este.' : `Apagar ${c.nome}`}
                     onClick={() => setApagando(c)}>Apagar</Botao>
@@ -146,29 +148,46 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
   const outros = lista.filter((c) => c.id !== canal?.id)
   const [destino, setDestino] = useState('')
   const [nLotes, setNLotes] = useState<number | null>(null)
+  const [serie, setSerie] = useState(false)
+  const [erro, setErro] = useState('')
+  const [confirmacao, setConfirmacao] = useState('')
   const [apagando, setApagando] = useState(false)
   useEffect(() => {
     if (!canal) return
     setDestino((outros.find((c) => c.padrao) ?? outros[0])?.id ?? '')
-    setNLotes(null)
-    api.detalhesCanal(canal.id).then((d) => setNLotes(d.n_lotes)).catch(() => setNLotes(null))
+    setNLotes(null); setSerie(!!canal.selo_serie?.ligado); setErro(''); setConfirmacao('')
+    api.detalhesCanal(canal.id).then((d) => { setNLotes(d.n_lotes); setSerie(!!d.serie_ligada); setErro(d.ocupado ?? '') }).catch(() => setNLotes(null))
   }, [canal?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  // canal padrão ou com a série ligada: digitar o nome para confirmar (é fácil perder a meta do ano num clique)
+  const pedeNome = !!canal && (canal.padrao || serie)
+  const nomeOk = !pedeNome || confirmacao.trim().toLocaleLowerCase('pt-BR') === (canal?.nome ?? '').trim().toLocaleLowerCase('pt-BR')
   async function apagar() {
-    if (!canal || !destino) return
+    if (!canal || !destino || !nomeOk) return
     setApagando(true)
+    setErro('')
     try {
       const r = await api.apagarCanal(canal.id, destino)
       const nomeDest = outros.find((c) => c.id === r.destino)?.nome ?? r.destino
       toast.ok(r.lotes_movidos ? `Canal “${canal.nome}” apagado. ${r.lotes_movidos} ${r.lotes_movidos === 1 ? 'lote foi' : 'lotes foram'} para “${nomeDest}”.` : `Canal “${canal.nome}” apagado.`)
       aoApagar()
       fechar()
-    } catch (e) { toast.erro(e) } finally { setApagando(false) }
+    } catch (e) { setErro(e instanceof Error ? e.message : String(e)) } finally { setApagando(false) }
   }
   return (
     <Modal aberto={!!canal} fechar={fechar} titulo={canal ? `Apagar o canal “${canal.nome}”?` : ''} largura="max-w-lg"
-      rodape={<><Botao variante="fantasma" onClick={fechar} autoFocus>Cancelar</Botao><Botao variante="perigo" icone={Trash2} carregando={apagando} disabled={!destino} onClick={apagar}>Apagar canal</Botao></>}>
+      rodape={<><Botao variante="fantasma" onClick={fechar} autoFocus>Cancelar</Botao><Botao variante="perigo" icone={Trash2} carregando={apagando} disabled={!destino || !nomeOk} onClick={apagar}>Apagar canal</Botao></>}>
       <div className="space-y-3 text-[14px] leading-[21px] text-texto2">
-        <p>Somem da lista: o tipo, as hashtags, o nome no vídeo e as opções deste canal. Nenhum vídeo é apagado.</p>
+        {erro && <Aviso tipo="erro" titulo="Ainda não dá para apagar">{erro}</Aviso>}
+        <p>Somem da lista: o tipo, as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e a série com a meta' : ''}. Nenhum vídeo é apagado.</p>
+        {canal && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5">
+            <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências, estilo e a série.</span>
+            <a href={MOCK ? undefined : apiDia.urlPacote(canal.id)} download onClick={MOCK ? () => toast.info('Exemplo: o pacote seria baixado agora.') : undefined}
+              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border border-linha/70 px-2.5 text-[13px] font-medium text-texto2 hover:border-linha2 hover:bg-painel2 hover:text-texto">
+              <Download className="h-4 w-4" aria-hidden />Exportar antes de apagar
+            </a>
+          </div>
+        )}
         <div>
           <label className="rotulo" htmlFor="apagar-destino">
             {nLotes === null ? 'Os lotes deste canal vão para' : nLotes === 0 ? 'Este canal não tem lotes. Se aparecer algum, vai para' : `${nLotes} ${nLotes === 1 ? 'lote vai' : 'lotes vão'} para`}
@@ -178,6 +197,14 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
           </Selecao>
         </div>
         <p className="text-[12px] leading-[18px] text-texto3">As regras e as referências dele ficam guardadas no PC, mas não valem para outro canal. Um canal novo com o mesmo nome começa do zero.</p>
+        {pedeNome && canal && (
+          <div>
+            <label className="rotulo" htmlFor="apagar-confirma">
+              {canal.padrao ? 'É o canal padrão' : 'Ele tem a série ligada'}. Para confirmar, digite o nome: <span className="font-semibold text-texto">{canal.nome}</span>
+            </label>
+            <input id="apagar-confirma" className="campo" value={confirmacao} autoComplete="off" onChange={(e) => setConfirmacao(e.target.value)} />
+          </div>
+        )}
       </div>
     </Modal>
   )

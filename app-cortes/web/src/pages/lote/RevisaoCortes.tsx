@@ -619,7 +619,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
                 padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
-                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} placasCanal={placasCanal} />
+                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} placasCanal={placasCanal} motorista={!!canalLote?.recursos?.motorista} />
               {/* a dica explica a linha da varinha do cartão logo acima */}
               {i === 0 && algumaAutomacao && (
                 <Dica id="revisao-o-que-o-app-fez">

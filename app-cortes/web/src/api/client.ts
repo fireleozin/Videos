@@ -165,7 +165,11 @@ export const api = {
   apagarCanal: (canal: string, destino: string) =>
     pedir<ListaCanais & { lotes_movidos: number; destino: string }>('DELETE', `/api/canais/${encodeURIComponent(canal)}?${q({ destino })}`),
   canalPadrao: (canal: string) => pedir<ListaCanais>('PUT', '/api/canais/padrao', { id: canal }),
-  detalhesCanal: (canal: string) => pedir<Canal & { n_lotes: number }>('GET', `/api/canais/${encodeURIComponent(canal)}/detalhes`),
+  /** 1.7.2: boas-vindas na primeira abertura de uma instalação nova */
+  boasVindas: () => pedir<{ mostrar: boolean; canal: string }>('GET', '/api/boas-vindas'),
+  responderBoasVindas: (d: { nome_canal: string; tipo: TipoCanal; seu_nome?: string } | { pular: true }) =>
+    pedir<unknown>('POST', '/api/boas-vindas', d),
+  detalhesCanal: (canal: string) => pedir<Canal & { n_lotes: number; serie_ligada?: boolean; ocupado?: string }>('GET', `/api/canais/${encodeURIComponent(canal)}/detalhes`),
 
   /** P12 (1.4.1): `canal` = o estilo daquele canal (sem estilo próprio, vem o geral); sem canal = o geral/padrão */
   aparencia: (canal?: string) => pedir<Aparencia>('GET', `/api/aparencia${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),

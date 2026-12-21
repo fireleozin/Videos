@@ -144,6 +144,8 @@ if not exist "%ORIGEM%\cortes_app" (echo Pacote do programa incompleto. & pause 
 rem dados, marca e regras.md da usuaria nunca sao sobrescritos
 robocopy "%ORIGEM%" "%RAIZ%\app" /E /XD dados marca node_modules /XF regras.md /NFL /NDL /NJH /NJS /NP >nul
 if not exist "%RAIZ%\app\regras.md" copy /y "%ORIGEM%\regras.md" "%RAIZ%\app\regras.md" >nul
+rem 1.7.2: as referencias do Danilo sairam do app (vao no pacote do canal); o robocopy nao apaga as antigas
+del /q "%RAIZ%\app\referencias_iniciais\danilo_*.json" >nul 2>nul
 rem o instalar.bat novo so troca no fim (o Windows le o .bat enquanto ele roda)
 copy /y "%ORIGEM%\instalar.bat" "%RAIZ%\instalar.novo" >nul 2>nul
 copy /y "%ORIGEM%\iniciar.bat" "%RAIZ%\Abrir Destaq.bat" >nul

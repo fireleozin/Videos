@@ -34,7 +34,7 @@ type Zonas = 'nenhuma' | Plataforma
 const ehZonas = (v: string | null): v is Zonas => v === 'nenhuma' || v === 'tiktok' || v === 'reels' || v === 'shorts'
 
 /** Amostra pequena de um estilo do gancho (o mesmo desenho da prévia, num quadro escuro). */
-function AmostraGancho({ a, estilo }: { a: Aparencia; estilo: string }) {
+function AmostraGancho({ a, estilo, motorista = false }: { a: Aparencia; estilo: string; motorista?: boolean }) {
   // escala pela largura do cartão (nunca corta): o desenho é de um vídeo de 1080 px
   const caixa = useRef<HTMLDivElement>(null)
   const [larg, setLarg] = useState(160)
@@ -51,7 +51,7 @@ function AmostraGancho({ a, estilo }: { a: Aparencia; estilo: string }) {
   return (
     <div ref={caixa} aria-hidden className="flex h-[84px] items-center justify-center overflow-hidden rounded-lg bg-[linear-gradient(160deg,#27314f,#0b0c12_70%)] px-1.5">
       <div className="flex w-full justify-center">
-        <TituloGancho t={{ ...a.titulo, tamanho_pct: 100 }} titulo="Faturei R$ 340 hoje" k={k} estilo={estilo} />
+        <TituloGancho t={{ ...a.titulo, tamanho_pct: 100 }} titulo={motorista ? 'Faturei R$ 340 hoje' : 'Ninguém esperava isso'} k={k} estilo={estilo} />
       </div>
     </div>
   )
@@ -238,7 +238,7 @@ export default function AparenciaPagina() {
                           onKeyDown={(e) => setasRadio(e, ['', ...ganchos], a.titulo.estilo ?? '', (v) => set((x) => { x.titulo.estilo = v }))}
                           onClick={() => set((x) => { x.titulo.estilo = g })}
                           className={cx('rounded-xl border p-2 text-left transition-colors', ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                          <AmostraGancho a={a} estilo={g || ganchoDoCanal} />
+                          <AmostraGancho a={a} estilo={g || ganchoDoCanal} motorista={motorista} />
                           <span className="mt-1.5 flex items-start justify-between gap-1 text-[13px] font-medium leading-[18px]">
                             <span>{n.nome}</span>
                             {ativo && <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}
@@ -455,7 +455,7 @@ export default function AparenciaPagina() {
             {mudou && <span className="flex items-center gap-1.5 text-[12px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />Não salvo</span>}
           </div>
           <Segmentado tam="sm" valor={vista} mudar={setVista} className={cx('mb-2 w-full', !larga && '!grid grid-cols-2')} opcoes={[
-            { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Dois rostos' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
+            { valor: 'auto', rotulo: 'Rosto' }, { valor: 'duplo', rotulo: 'Duas pessoas' }, { valor: 'cinema', rotulo: 'Desfocado' }, { valor: 'horizontal', rotulo: '16:9' },
           ]} />
           {vertical && (
             <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1">

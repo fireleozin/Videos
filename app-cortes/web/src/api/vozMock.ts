@@ -38,6 +38,8 @@ const motores: EstadoMotores = {
   uv: true,
   pasta: 'D:\\CortesApp\\app\\dados\\voz\\motor',
 }
+const NOVO_CLIENTE = (() => { try { return new URLSearchParams(window.location.search).get('cenario') === 'novo-cliente' } catch { return false } })()
+
 const perfis: PerfilVoz[] = [
   { id: 'a1b2c3d4e5f6', nome: 'Danilo', criado: AGORA - 86400 * 2, duracao: 18.4, transcrevendo: false, elevenlabs: false, voicestudio: false, aviso: null,
     ref_texto: 'Precisava vir pra casa, e aí, será que ia chover ou não chover? Eu pensei que ia chover, mas não foi não.',
@@ -74,6 +76,8 @@ const registro: ItemRegistro[] = [
     texto: tarefas[0].texto, arquivo: tarefas[0].arquivo ?? '', duracao: 9.8 },
   { em: '2026-12-13 21:04:11', acao: 'perfil_criado', nome: 'Danilo' },
 ]
+// 1.7.2: instalação nova não tem a voz de ninguém
+if (NOVO_CLIENTE) { perfis.splice(0); tarefas.splice(0); registro.splice(0) }
 
 function avancar() {
   for (const t of tarefas) {

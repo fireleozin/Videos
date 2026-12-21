@@ -186,7 +186,12 @@ def test_gancho_sai_de_cima_dos_olhos(tmp_path):
 
 
 def test_palavra_duvidosa_some_giria_fica():
-    cfg = dict(config.PADRAO, canal="danilo")
+    # 1.7.2: o canal do Danilo com o que a migração grava nele (antes este teste só passava porque outro teste
+    # importava o pacote do Danilo e deixava o canal dentro do config.PADRAO da memória)
+    from cortes_app import canais
+    cfg = dict(config.PADRAO, canal="danilo", canais=[{"id": "danilo", "nome": "Danilo", "tipo": "motorista"}],
+               hotwords=dict(canais.LEGADO["hotwords"]), jeito_de_falar=dict(canais.LEGADO["jeito_de_falar"]),
+               temas=dict(canais.LEGADO["temas"]))
     for palavra, prob in (("ruchada", 0.79), ("Moiado", 0.56), ("binele", 0.35)):
         assert L.palavra_duvidosa((0, 1, palavra, prob), cfg), palavra
     for palavra, prob in (("milão", 0.71), ("parça.", 0.93), ("voltita", 0.91), ("Comfort", 0.39),

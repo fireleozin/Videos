@@ -1,4 +1,5 @@
 """Configurações do app de cortes (salvas em dados/config.json)."""
+import copy
 import json
 import time
 from pathlib import Path
@@ -19,7 +20,9 @@ CONFIG_FILE = DADOS / "config.json"
 PADRAO = {
     # Claude (escolha dos momentos). Sem chave aqui, o SDK usa ANTHROPIC_API_KEY
     # ou o login feito com `ant auth login`.
-    "acesso_claude": "assinatura",         # assinatura (Claude Code no PC) | api (chave) | offline (sem IA)
+    # 1.7.2: instalação nova começa "Sem IA" (IA paga é um plus); quem já usava sem ter escolhido continua na
+    # assinatura (carregar() põe "assinatura" na config existente que não tem a chave)
+    "acesso_claude": "offline",            # assinatura (Claude Code no PC) | api (chave) | offline (sem IA)
     "claude_code_caminho": "",             # vazio = procura em <pasta do app>\\ferramentas\\claude e no PATH
     "ultima_pasta": "",                    # onde a janela "Escolher pasta" abre
     "pasta_downloads": "",                 # onde a aba "Baixar mídia" salva ("" = pasta do app, com limpeza)
@@ -81,7 +84,9 @@ PADRAO = {
     # um PC antigo é migrado com tudo o que tinha (canais.migrar). Ver cortes_app/canais.py.
     "canais": [{"id": "meu_canal", "nome": "Meu canal", "tipo": "vlog"}],
     "canal_padrao": "meu_canal",
-    "versao_canais": 1,                    # 1.7.2: config já migrada para os canais neutros
+    # "versao_canais" NÃO fica no PADRAO de propósito: só é gravado ao criar a config nova (carregar) ou quando a
+    # migração termina inteira (canais.migrar). Senão uma leitura que falhou ou uma migração pela metade seria
+    # salva como "já migrada" e o canal antigo se perderia.
     "cookies_navegador": "",               # "", "edge", "chrome" ou "firefox": login usado quando o site pede (YouTube/Instagram)
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
     "tema_interface": "brasa",             # faixa | painel | grafite | brasa (cores da interface). 1.7.1: o padrão
@@ -364,33 +369,105 @@ def regras_do_canal(canal: str | None) -> Path:
     return DADOS / "canais" / canal / "regras.md"
 
 
-def carregar() -> dict:
-    cfg = dict(PADRAO)
-    if CONFIG_FILE.exists():
-        lido = migrou = False
-        for tentativa in range(5):                # no Windows a troca atômica pode prender o arquivo por um instante
-            try:
-                arq = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
-                if isinstance(arq, dict) and "tema_interface" not in arq:
-                    arq["tema_interface"] = "faixa"     # 1.7.1: quem já usava sem ter escolhido continua no Faixa
-                from . import canais as _canais
-                if isinstance(arq, dict) and int(arq.get("versao_canais") or 0) < _canais.VERSAO_CANAIS:
-                    _migrar_identidade(arq)     # nome/@ da aparência (1.2.2) antes de ir para dentro dos canais
-                migrou = isinstance(arq, dict) and _canais.migrar(arq)   # 1.7.2: o canal guarda o que era do código
-                cfg.update(arq if isinstance(arq, dict) else {})
-                lido = True
+class ConfigIlegivel(OSError):
+    """O config.json existe mas não pôde ser lido (arquivo preso pelo antivírus, JSON quebrado). Gravar agora
+    trocaria as configurações e os canais da pessoa pelos padrões: salvar() recusa."""
+
+
+MSG_ILEGIVEL = ("Não consegui ler o arquivo de configurações (dados\\config.json) e, para não apagar os seus canais, "
+                "nada foi salvo. Feche e abra o Destaq; se continuar, o antivírus pode estar segurando o arquivo.")
+
+
+def _log_erro(msg: str) -> None:
+    import sys
+    print(f"[ERRO config] {msg}", file=sys.stderr, flush=True)
+
+
+def _versao_canais(arq: dict) -> int:
+    try:
+        return int(arq.get("versao_canais") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _ler_arquivo_config():
+    """(dict lido, motivo do erro). Espera mais quando o arquivo está preso (OSError, ~2 s) do que quando o JSON
+    está quebrado (não melhora esperando). Lê com utf-8-sig: um BOM (Bloco de Notas) não pode virar "ilegível"."""
+    erro = ""
+    for tentativa in range(9):
+        try:
+            arq = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
+            if not isinstance(arq, dict):
+                return None, "o conteúdo não é uma configuração"
+            return arq, ""
+        except json.JSONDecodeError as e:
+            erro = f"JSON inválido ({e})"
+            if tentativa >= 2:
                 break
-            except (json.JSONDecodeError, OSError):
-                time.sleep(0.05 * (tentativa + 1))
-        if lido and (_migrar_identidade(cfg) | migrou):     # nunca grava por cima se a leitura falhou
-            try:
-                salvar(dict(cfg, anthropic_api_key=_chave_atual(cfg.get("anthropic_api_key"))))
-            except OSError:
-                pass                      # tenta de novo na próxima leitura; a aparência já usa como reserva
+        except (OSError, UnicodeDecodeError) as e:
+            erro = f"{type(e).__name__}: {e}"
+            if isinstance(e, FileNotFoundError):
+                return {}, "sumiu"
+        time.sleep(min(0.05 * (tentativa + 1), 0.4))
+    return None, erro
+
+
+def carregar() -> dict:
+    # cópia funda: quem mexe na lista de canais (ex.: importar pacote num PC novo) nunca pode mudar o PADRAO
+    cfg = copy.deepcopy(PADRAO)
+    arq, motivo = (_ler_arquivo_config() if CONFIG_FILE.exists() else ({}, "sumiu"))
+    if motivo == "sumiu":
+        cfg["versao_canais"] = _versao_canais_atual()        # instalação nova: já nasce no formato novo
+        cfg["versao_instalada"] = _versao_app()              # 1.7.2: Novidades só desta versão em diante
+        cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
+        return cfg
+    if arq is None:
+        # nunca devolve os padrões como se fossem a config da pessoa: marca e o salvar() recusa gravar
+        _log_erro(f"config.json ilegível ({motivo}); nada será gravado até ele ser lido")
+        cfg["_config_ilegivel"] = True
+        cfg["anthropic_api_key"] = _chave_atual("")
+        return cfg
+    if "tema_interface" not in arq:
+        arq["tema_interface"] = "faixa"         # 1.7.1: quem já usava sem ter escolhido continua no Faixa
+    if "acesso_claude" not in arq:
+        arq["acesso_claude"] = "assinatura"     # 1.7.2: só instalação NOVA começa "Sem IA"
+    from . import canais as _canais
+    migrou = False
+    if _versao_canais(arq) < _canais.VERSAO_CANAIS:
+        original = copy.deepcopy(arq)
+        try:
+            _migrar_identidade(arq)         # nome/@ da aparência (1.2.2) antes de ir para dentro dos canais
+            migrou = _canais.migrar(arq)    # 1.7.2: o canal guarda o que era do código
+        except Exception as e:  # noqa: BLE001 — config estranha nunca derruba o app
+            _log_erro(f"migração dos canais falhou ({type(e).__name__}: {e}); config mantida como estava")
+            arq = original
+            cfg.update(arq)
+            cfg["_config_ilegivel"] = True  # sem migrar, gravar por cima poderia perder o canal antigo
+            cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
+            return cfg
+    cfg.update(arq)
+    if _migrar_identidade(cfg) | migrou:
+        try:
+            salvar(dict(cfg, anthropic_api_key=_chave_atual(cfg.get("anthropic_api_key"))))
+        except OSError:
+            pass                      # tenta de novo na próxima leitura; a aparência já usa como reserva
     # 1.7.2: a chave da API fica no arquivo protegido (segredos.py). Enquanto a migração não rodou (ou falhou),
     # a do config.json em texto puro continua valendo.
     cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
     return cfg
+
+
+def _versao_app() -> str:
+    try:
+        from . import atualizacao
+        return str(atualizacao.instalada().get("versao") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _versao_canais_atual() -> int:
+    from . import canais as _canais
+    return _canais.VERSAO_CANAIS
 
 
 def _chave_atual(legado) -> str:
@@ -404,7 +481,7 @@ def _chave_atual(legado) -> str:
 
 def _chave_legada_no_disco() -> str:
     try:
-        bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+        bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
         return ""
     return str(bruto.get("anthropic_api_key") or "").strip() if isinstance(bruto, dict) else ""
@@ -421,7 +498,7 @@ def remover_chave_legada() -> None:
     """Tira a chave em texto puro do config.json (depois que ela foi conferida no arquivo protegido)."""
     with trava(CONFIG_FILE):
         try:
-            bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            bruto = json.loads(CONFIG_FILE.read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return
         if isinstance(bruto, dict) and "anthropic_api_key" in bruto:
@@ -525,6 +602,9 @@ def salvar(cfg: dict) -> None:
     """Grava a configuração. 1.7.2: a chave da API NUNCA vai para o config.json: se mudou, vai para o arquivo
     protegido (segredos.py); enquanto a migração estiver pendente, a antiga em texto puro fica como estava."""
     d = dict(cfg)
+    if d.pop("_config_ilegivel", False):
+        _log_erro("salvar recusado: a config do disco não foi lida (gravar agora apagaria os canais)")
+        raise ConfigIlegivel(MSG_ILEGIVEL)
     nova = d.pop("anthropic_api_key", None)
     legado = _chave_legada_no_disco()
     nova = str(nova or "").strip()

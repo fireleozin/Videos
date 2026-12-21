@@ -102,8 +102,17 @@ function useAvisosDeFim(atividade?: Atividade) {
 }
 
 /** Canais (cada um com regras e referências próprias). */
+/** 1.7.2: avisa todas as telas que a lista de canais mudou (ex.: boas-vindas deu nome e tipo ao canal). */
+export const EVENTO_CANAIS = 'destaq:canais-mudaram'
+export const avisarCanaisMudaram = () => window.dispatchEvent(new Event(EVENTO_CANAIS))
+
 export function useCanais() {
   const r = useDados(api.canais, [])
+  const { recarregar } = r
+  useEffect(() => {
+    window.addEventListener(EVENTO_CANAIS, recarregar)
+    return () => window.removeEventListener(EVENTO_CANAIS, recarregar)
+  }, [recarregar])
   const nomeDe = (id?: string) => r.dados?.canais.find((c) => c.id === id)?.nome ?? id ?? ''
   /** 1.7.2: o canal (com tipo, regras do lote e identidade); sem id, o canal padrão */
   const canalDe = (id?: string | null) => r.dados?.canais.find((c) => c.id === (id || r.dados?.padrao))

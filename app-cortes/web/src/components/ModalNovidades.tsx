@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { ArrowRight, AudioWaveform, Captions, Clapperboard, FileAudio, Link2, Mic, Music2, EyeOff, Images, Layers, PartyPopper, ShieldCheck, Split, SpellCheck2, Target, Type, Wand2, Smartphone } from 'lucide-react'
 import { Camera, Film, ImagePlus, Scissors, Sparkles } from 'lucide-react'
 import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSquarePlus, MessageSquareText, Package, Palette, QrCode } from 'lucide-react'
-import { Gauge, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal } from 'lucide-react'
+import { Gauge, KeyRound, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
 import { useApp } from '../lib/contexto'
@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -73,6 +73,17 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.2 — app para qualquer canal (cada canal com o seu tipo); o canal do Danilo continua igual
+  { versao: '1.7.2', icone: Tv, titulo: 'Seus canais, cada um com o seu tipo', onde: '/configuracoes?aba=canal',
+    texto: 'O app agora serve para qualquer canal: Vlog, Motorista de app ou Podcast/entrevista. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar. No canal do Danilo nada muda.' },
+  { versao: '1.7.2', icone: Type, titulo: 'Nome, @ e regras do lote por canal', onde: '/configuracoes?aba=canal',
+    texto: 'Nome e @ no vídeo, tela final e marca d’água agora são de cada canal, assim como os cortes por lote, os longos e os horários (Configurações › Lote e regras).' },
+  { versao: '1.7.2', icone: Clapperboard, titulo: 'Confira o tipo dos outros canais', onde: '/configuracoes?aba=canal',
+    texto: 'Canais que você já tinha começaram como Vlog. Cortes de live ou de podcast de outra pessoa? Troque para Podcast/entrevista: nomes de convidado sem bipe e o layout de duas pessoas.' },
+  { versao: '1.7.2', icone: KeyRound, titulo: 'Chaves protegidas e atualização conferida', onde: '/configuracoes?aba=ia#claude',
+    texto: 'As chaves da API (Claude e ElevenLabs) saíram do arquivo de texto e ficam protegidas pelo Windows, no D:. E o app só instala uma atualização que tenha a assinatura do Destaq.' },
+  { versao: '1.7.2', icone: Layers, titulo: 'Mais sugestões por lote (opcional)', onde: '/configuracoes?aba=lote',
+    texto: 'Em Lote e regras, “Mais sugestões por lote” guarda até 20 ideias com nota e motivo, recolhidas no fim da revisão. Vem desligado; bom para podcast e live.' },
   // 1.7.1 — visual novo (letra Sora nos títulos, horários grandes), com as mesmas funções nos mesmos lugares
   { versao: '1.7.1', icone: Palette, titulo: 'Visual novo, tudo no mesmo lugar', onde: '/configuracoes?aba=sistema#app',
     texto: 'Títulos com letra nova e horários grandes (09h, 21h). O menu, os botões e as funções continuam nos mesmos lugares. Quer coral nos botões? Escolha o tema “Brasa” em Configurações › Sistema e atualizações › Cores do app. Em tela pequena o menu fica mais compacto e a versão do app aparece em Ajuda.' },
@@ -217,6 +228,8 @@ export function ModalNovidades() {
   // a última vista é lida ao abrir (não muda enquanto a janela está aberta)
   const [desde, setDesde] = useState(ultimaVista)
   const versao = versaoDasNovidades(sistema?.versao)
+  // 1.7.2: instalação nova não vê o histórico de antes (era do app do Danilo): só da versão instalada em diante
+  const instalada = sistema?.versao_instalada || ''
 
   useEffect(() => {
     const f = () => { setDesde(ultimaVista()); setTudo(false); setAberto(true) }
@@ -264,7 +277,7 @@ export function ModalNovidades() {
   }
 
   // o que é novo desde a última versão vista (nunca viu nenhuma: tudo até a versão atual)
-  const dentro = (n: Novidade) => compararVersao(n.versao, versao) <= 0
+  const dentro = (n: Novidade) => compararVersao(n.versao, versao) <= 0 && (!instalada || compararVersao(n.versao, instalada) >= 0)
   const nova = (n: Novidade) => dentro(n) && (!desde || compararVersao(n.versao, desde) > 0)
   const jaViuTudo = !!desde && compararVersao(desde, versao) >= 0
   // já viu tudo (aberta pelo sino): os destaques e o que veio na versão atual

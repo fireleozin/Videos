@@ -25,10 +25,12 @@ const ativaEm = (a: AreaDesfoque, video: string, s: number) => a.video === video
 
 /** H5 + P14: desenhar retângulos para borrar (tela do app, placa, rosto sem autorização), placas achadas sozinhas
  *  para conferir e o lembrete "passageiro autorizou?". */
-export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal }: {
+export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal, motorista = false }: {
   c: Corte
   /** padrão do canal para as placas; vale quando o corte não escolheu */
   placasCanal?: boolean
+  /** 1.7.2: passageiro e cena encenada só no canal Motorista de app */
+  motorista?: boolean
   loteId: string
   videos: VideoLote[]
   tempo: number
@@ -154,9 +156,10 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
       ) : (
         <div className="rounded-xl border border-atencao/25 bg-atencao/[0.06] px-3 py-2.5">
           <p className="flex items-start gap-1.5 text-[13px] font-medium leading-5 text-texto"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-atencao" aria-hidden />
-            Aparece alguém que não é do canal (um passageiro, um desconhecido)? Só poste se a pessoa autorizou. Cena encenada com conhecidos: tudo certo.</p>
+            {motorista ? 'Aparece alguém que não é do canal (um passageiro, um desconhecido)? Só poste se a pessoa autorizou. Cena encenada com conhecidos: tudo certo.'
+              : 'Aparece alguém que não é do canal (um desconhecido, alguém na rua)? Só poste se a pessoa autorizou. Gente conhecida que topou: tudo certo.'}</p>
           <div className="mt-2 flex flex-wrap gap-2 pl-[22px]">
-            <Botao tam="sm" icone={Check} onClick={() => mudar((x) => { x.passageiro_autorizou = true })}>Autorizou (ou é encenada)</Botao>
+            <Botao tam="sm" icone={Check} onClick={() => mudar((x) => { x.passageiro_autorizou = true })}>{motorista ? 'Autorizou (ou é encenada)' : 'Autorizou'}</Botao>
             {!c.desfocar && <Botao tam="sm" variante="fantasma" onClick={() => mudar((x) => { x.desfocar = true })}
               title="Desfoca os rostos de quem não é você no vídeo final (a prévia sai sem esse desfoque)">Desfocar as outras pessoas</Botao>}
           </div>

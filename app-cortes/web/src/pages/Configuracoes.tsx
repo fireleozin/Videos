@@ -746,8 +746,8 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Um selo fixo nos vídeos, como “DIA 12 · META 30K: R$ 8.400” ou “EP 5”. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
-              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} />
+              descricao={<>Um selo fixo nos vídeos, como {motoristaConteudo ? '“DIA 12 · META 30K: R$ 8.400”' : '“DIA 12 · META 10K”'} ou “EP 5”. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
+              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} motorista={motoristaConteudo} />
             </Secao>
 
             <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}

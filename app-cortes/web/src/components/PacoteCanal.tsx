@@ -16,13 +16,16 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
   const [conferindo, setConferindo] = useState(false)
   const [importando, setImportando] = useState(false)
   const [trocarLogo, setTrocarLogo] = useState(false)
+  const [tornarPadrao, setTornarPadrao] = useState(false)
 
   async function escolher(f: File | undefined) {
     if (!f) return
     setConferindo(true)
     try {
       setArquivo(f)
-      setResumo(await apiDia.conferirPacote(f))
+      const r = await apiDia.conferirPacote(f)
+      setTornarPadrao(!!(r.sugerir_padrao || r.substitui_meu_canal))
+      setResumo(r)
     } catch (e) { toast.erro(e); setArquivo(null) } finally {
       setConferindo(false)
       if (entrada.current) entrada.current.value = ''
@@ -32,8 +35,8 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
     if (!arquivo) return
     setImportando(true)
     try {
-      const r = await apiDia.importarPacote(arquivo, trocarLogo)
-      toast.ok(`Canal ${resumo?.nome ?? r.canal} ${r.criado ? 'criado' : 'atualizado'}${r.dias_atualizados ? ` · ${plural(r.dias_atualizados, 'dia da meta juntado', 'dias da meta juntados')}` : ''}.`)
+      const r = await apiDia.importarPacote(arquivo, trocarLogo, tornarPadrao && !resumo?.padrao_atual)
+      toast.ok(`Canal ${resumo?.nome ?? r.canal} ${r.criado ? 'criado' : 'atualizado'}${r.padrao ? ' e agora é o padrão' : ''}${r.dias_atualizados ? ` · ${plural(r.dias_atualizados, 'dia da meta juntado', 'dias da meta juntados')}` : ''}.`)
       setResumo(null)
       setArquivo(null)
       aoImportar?.()
@@ -77,6 +80,16 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
               <Aviso tipo="alerta" className="mt-3" titulo="Dias com valor diferente">
                 {resumo.dias_diferentes.map((d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`).join(', ')}: vale o do pacote (o mais novo). A meta é corrigida só pela diferença.
               </Aviso>
+            )}
+            {resumo.substitui_meu_canal ? (
+              <Aviso tipo="info" className="mt-3" titulo="Este passa a ser o canal do app">
+                O “Meu canal” que veio com o app ainda está vazio: ele sai e {resumo.nome} vira o canal padrão.
+              </Aviso>
+            ) : !resumo.padrao_atual && (
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[13px] leading-5 text-texto2">
+                <input type="checkbox" className="mt-0.5 h-4 w-4 accent-[rgb(var(--primario))]" checked={tornarPadrao} onChange={(e) => setTornarPadrao(e.target.checked)} />
+                <span>Usar como canal padrão (o Estúdio abre nele)</span>
+              </label>
             )}
             {resumo.logo && (
               <label className="mt-3 flex cursor-pointer items-start gap-2.5 text-[13px] leading-5 text-texto2">

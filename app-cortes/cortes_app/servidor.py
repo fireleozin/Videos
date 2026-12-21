@@ -117,11 +117,21 @@ from .memes import ArquivoPreso as _ArquivoPreso  # noqa: E402
 app.add_exception_handler(_ArquivoPreso, _arquivo_preso)   # qualquer rota: arquivo preso no Windows -> 409
 
 
+def _config_ilegivel(request: Request, exc: Exception):
+    """1.7.2: o config.json não foi lido e o salvar() recusou gravar por cima (os canais da pessoa sumiriam)."""
+    return JSONResponse(status_code=503, content={"detail": str(exc) or config.MSG_ILEGIVEL})
+
+
+app.add_exception_handler(config.ConfigIlegivel, _config_ilegivel)
+
+
 @app.exception_handler(Exception)
 async def _erro_geral(request: Request, exc: Exception):
     from .memes import ArquivoPreso
     if isinstance(exc, ArquivoPreso):
         return _arquivo_preso(request, exc)
+    if isinstance(exc, config.ConfigIlegivel):
+        return _config_ilegivel(request, exc)
     return JSONResponse(status_code=500, content={"detail": f"Erro interno: {exc}"})
 
 
@@ -200,7 +210,8 @@ def sistema():
         enc = midia.escolher_encoder(cfg.get("encoder", "auto"))
     except Exception:
         enc = "libx264"
-    return {"versao": VERSAO, "simulacao": bool(os.environ.get("CORTES_SIMULAR")), "credencial_ok": ok,
+    return {"versao": VERSAO, "versao_instalada": str(cfg.get("versao_instalada") or ""),
+            "simulacao": bool(os.environ.get("CORTES_SIMULAR")), "credencial_ok": ok,
             "encoder": enc, "armazenamento": discos, "ocupado_gb_dados": _ocupado_gb(),
             "claude": {"modo": modo, "claude_code_instalado": st["instalado"],
                        "claude_code_logado": st["logado"], "tem_chave": tem_chave},

@@ -207,7 +207,7 @@ export default function Hoje() {
     <Pagina titulo="Hoje"
       olho={<>Hoje · {relogio.extenso} · <time className="num">{relogio.hhmm}</time>{outroFuso && <span> ({nomeDoFuso(fuso, offset)})</span>}</>}
       chamada={chamada ? <>{chamada.l1}<br /><span className="text-apoio">{chamada.l2}</span></> : undefined}
-      descricao="O que postar, o que está rodando e o tempo para rodar."
+      descricao={recursosPadrao.motorista ? 'O que postar, o que está rodando e o tempo para rodar.' : 'O que postar, o que está rodando e a previsão do tempo.'}
       acoes={esperando[0] ? (
         <Botao variante="primario" tam="lg" icone={Layers}
           onClick={() => nav(esperando.length > 1 ? '/lotes' : `/lotes/${encodeURIComponent(esperando[0].id)}`)}>
@@ -353,7 +353,7 @@ export default function Hoje() {
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
           </button>
-          {mostraMeta && serie.dados && <CartaoMeta canal={canalPadrao} serie={serie.dados} aoMudar={serie.setDados} />}
+          {mostraMeta && serie.dados && <CartaoMeta canal={canalPadrao} serie={serie.dados} aoMudar={serie.setDados} motorista={recursosPadrao.motorista} />}
           <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} motorista={recursosPadrao.motorista} />
           <CartaoDisco />
         </div>
@@ -584,7 +584,7 @@ function CartaoClima({ clima, erro, carregando, tentar, agora, fuso, offset, mot
         </div>
       )}
 
-      {noite && cedo.length > 0 && <AmanhaCedo horas={cedo} chuva={chuvaCedo} motorista={motorista} />}
+      {noite && motorista && cedo.length > 0 && <AmanhaCedo horas={cedo} chuva={chuvaCedo} motorista={motorista} />}
 
       {/* chuva hora a hora */}
       <div className="mt-4 border-t border-linha pt-3.5">

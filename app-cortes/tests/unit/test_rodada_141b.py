@@ -145,7 +145,10 @@ def test_hilight_sempre_vira_sugestao():
 
 # ---------------------------------------------------------------- vistas da GoPro por canal e câmera
 def test_vistas_da_ultima_vez(app_isolado, monkeypatch, tmp_path):
-    from cortes_app import vistas_canal
+    from cortes_app import config, vistas_canal
+    cfg = config.carregar()                    # 1.7.2: canal de lote que não existe vira o legado; os dois existem
+    cfg["canais"] = [{"id": "danilo", "nome": "Danilo"}, {"id": "outro", "nome": "Outro"}]
+    config.salvar(cfg)
     ref = tmp_path / "GH010580.MP4"
     ref.write_bytes(b"x")
     monkeypatch.setattr(vistas_canal, "camera", lambda c: "GoPro HD8")

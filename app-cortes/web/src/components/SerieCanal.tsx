@@ -11,20 +11,21 @@ import type { ControleSalvar } from './HashtagsCanal'
 type Tipo = NonNullable<SeloSerie['tipo']>
 export const TEXTO_PADRAO: Record<Tipo, string> = { dia: 'DIA {n} · META {total_curto}: R$ {acumulado}', episodio: 'EP {n}', livre: '' }
 
-const FICHAS: Record<Tipo, [string, string][]> = {
-  dia: [['Dia', '{n}'], ['Meta', '{total_curto}'], ['Faturado', '{acumulado}'], ['%', '{pct}']],
-  episodio: [['Episódio', '{n}']],
-  livre: [],
+/** 1.7.2: "Faturado" só no canal Motorista de app; nos outros, "Já feito" (a série serve para qualquer meta). */
+const nomeAcumulado = (motorista: boolean) => (motorista ? 'Faturado' : 'Já feito')
+function fichas(tipo: Tipo, motorista: boolean): [string, string][] {
+  if (tipo === 'dia') return [['Dia', '{n}'], ['Meta', '{total_curto}'], [nomeAcumulado(motorista), '{acumulado}'], ['%', '{pct}']]
+  return tipo === 'episodio' ? [['Episódio', '{n}']] : []
 }
 
 /** O campo mostra "[Dia]" em vez de "{n}" (o motor guarda as marcas entre chaves). */
-function paraTela(texto: string, tipo: Tipo): string {
-  const nomes: Record<string, string> = { n: tipo === 'episodio' ? 'Episódio' : 'Dia', total_curto: 'Meta', acumulado: 'Faturado', pct: '%' }
+function paraTela(texto: string, tipo: Tipo, motorista = false): string {
+  const nomes: Record<string, string> = { n: tipo === 'episodio' ? 'Episódio' : 'Dia', total_curto: 'Meta', acumulado: nomeAcumulado(motorista), pct: '%' }
   return texto.replace(/\{(n|total_curto|acumulado|pct)\}/g, (_, k: string) => `[${nomes[k]}]`)
 }
 function doCampo(texto: string): string {
-  const marcas: Record<string, string> = { dia: '{n}', 'episódio': '{n}', episodio: '{n}', meta: '{total_curto}', faturado: '{acumulado}', '%': '{pct}' }
-  return texto.replace(/\[(dia|episódio|episodio|meta|faturado|%)\]/gi, (m, k: string) => marcas[k.toLowerCase()] ?? m)
+  const marcas: Record<string, string> = { dia: '{n}', 'episódio': '{n}', episodio: '{n}', meta: '{total_curto}', faturado: '{acumulado}', 'já feito': '{acumulado}', 'ja feito': '{acumulado}', '%': '{pct}' }
+  return texto.replace(/\[(dia|episódio|episodio|meta|faturado|já feito|ja feito|%)\]/gi, (m, k: string) => marcas[k.toLowerCase()] ?? m)
 }
 
 const fmtNum = (v: number) => (Number.isFinite(v) ? Math.round(Math.abs(v)).toLocaleString('pt-BR') : '')
@@ -66,7 +67,7 @@ export function AmostraSelo({ texto, className }: { texto: string; className?: s
 const BASE: SeloSerie = { ligado: false, tipo: 'dia', texto: TEXTO_PADRAO.dia, n: 1, acumulado: 0, valor_total: 0, comeco: '' }
 
 /** Configurações › Canal › Série do canal: o selo "DIA 12 · META 30K" (desligado por padrão). Salva junto com a página. */
-export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (mudou: boolean) => void }>(function SerieCanal({ canal, nomeCanal, aoMudar }, ref) {
+export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (mudou: boolean) => void; motorista?: boolean }>(function SerieCanal({ canal, nomeCanal, aoMudar, motorista = false }, ref) {
   const toast = useToast()
   const id = useId()
   const { dados, setDados, carregando } = useDados(() => api.serie(canal), [canal])
@@ -104,7 +105,7 @@ export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal:
   }
   function inserir(nome: string) {
     const el = campoTexto.current
-    const t = paraTela(f!.texto, tipo)
+    const t = paraTela(f!.texto, tipo, motorista)
     const a = el?.selectionStart ?? t.length
     const b = el?.selectionEnd ?? t.length
     const marca = `[${nome}]`
@@ -121,7 +122,7 @@ export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal:
         <div>
           <div className="rotulo">Tipo de série</div>
           <Segmentado valor={tipo} mudar={trocarTipo} opcoes={[
-            { valor: 'dia', rotulo: 'Dia N da meta' }, { valor: 'episodio', rotulo: 'Episódio N' }, { valor: 'livre', rotulo: 'Texto livre' },
+            { valor: 'dia', rotulo: motorista ? 'Dia N da meta' : 'Dia N' }, { valor: 'episodio', rotulo: 'Episódio N' }, { valor: 'livre', rotulo: 'Texto livre' },
           ]} />
         </div>
         {tipo === 'dia' && (
@@ -133,13 +134,13 @@ export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal:
               <p id={`${id}-comeco-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">{f.comeco ? `Hoje é o dia ${diaDaSerie(f)}.` : 'Esse dia é o “Dia 1”.'}</p>
             </div>
             <div>
-              <label className="rotulo" htmlFor={`${id}-meta`}>Meta do ano</label>
-              <CampoDinheiro id={`${id}-meta`} valor={f.valor_total || null} mudar={(v) => set({ valor_total: v ?? 0 })} placeholder="30.000" />
+              <label className="rotulo" htmlFor={`${id}-meta`}>{motorista ? 'Meta do ano' : 'Meta'}</label>
+              <CampoDinheiro id={`${id}-meta`} valor={f.valor_total || null} mudar={(v) => set({ valor_total: v ?? 0 })} placeholder={motorista ? '30.000' : '10.000'} />
             </div>
             <div>
-              <label className="rotulo" htmlFor={`${id}-acc`}>Já faturou</label>
+              <label className="rotulo" htmlFor={`${id}-acc`}>{motorista ? 'Já faturou' : 'Já feito'}</label>
               <CampoDinheiro id={`${id}-acc`} valor={f.acumulado || null} mudar={(v) => set({ acumulado: v ?? 0 })} descrito={`${id}-acc-ajuda`} />
-              <p id={`${id}-acc-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">Soma sozinha com o “Quanto você fez hoje?” da tela Hoje.</p>
+              <p id={`${id}-acc-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">Soma sozinha com o “{motorista ? 'Quanto você fez hoje?' : 'Quanto avançou hoje?'}” da tela Hoje.</p>
             </div>
           </div>
         )}
@@ -153,17 +154,17 @@ export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal:
         <div>
           <label className="rotulo" htmlFor={`${id}-texto`}>Texto do selo</label>
           <div className="flex flex-wrap items-center gap-2">
-            <input ref={campoTexto} id={`${id}-texto`} className="campo num max-w-md flex-1" value={paraTela(f.texto, tipo)} maxLength={60} spellCheck={false}
-              placeholder={tipo === 'livre' ? 'Ex.: RUMO AOS 30 MIL' : paraTela(TEXTO_PADRAO[tipo], tipo)} onChange={(e) => set({ texto: doCampo(e.target.value) })}
+            <input ref={campoTexto} id={`${id}-texto`} className="campo num max-w-md flex-1" value={paraTela(f.texto, tipo, motorista)} maxLength={60} spellCheck={false}
+              placeholder={tipo === 'livre' ? (motorista ? 'Ex.: RUMO AOS 30 MIL' : 'Ex.: TEMPORADA 2') : paraTela(TEXTO_PADRAO[tipo], tipo, motorista)} onChange={(e) => set({ texto: doCampo(e.target.value) })}
               aria-describedby={`${id}-texto-ajuda`} />
-            {FICHAS[tipo].map(([nome, marca]) => (
+            {fichas(tipo, motorista).map(([nome, marca]) => (
               <button key={marca} type="button" onClick={() => inserir(nome)} title={`Põe [${nome}] no texto: no vídeo vira o número de verdade`}
                 className="inline-flex h-8 items-center rounded-full border border-dashed border-linha2 px-3 text-[13px] text-texto2 hover:border-primario-borda hover:bg-primario-fundo hover:text-texto">
                 + {nome}
               </button>
             ))}
           </div>
-          {FICHAS[tipo].length > 0 && <p id={`${id}-texto-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">O que está entre colchetes vira o número de verdade no vídeo.</p>}
+          {fichas(tipo, motorista).length > 0 && <p id={`${id}-texto-ajuda`} className="mt-1.5 text-[12px] leading-[18px] text-texto3">O que está entre colchetes vira o número de verdade no vídeo.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-linha bg-[#0b0c12] px-4 py-3">
           <span className="text-[12px] text-[#9aa0ad]">Exemplo de hoje:</span>

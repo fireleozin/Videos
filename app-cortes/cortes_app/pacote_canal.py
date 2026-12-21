@@ -254,6 +254,29 @@ def _dias(sel) -> dict:
     return out
 
 
+def _so_meu_canal_vazio(cfg: dict, cid_pacote: str) -> tuple:
+    """(sugerir_padrao, substituir) para importar `cid_pacote` como canal NOVO.
+    sugerir_padrao: o PC só tem um canal e ele não tem lotes (instalação nova): o importado deve virar o padrão,
+    senão o Estúdio abriria no canal vazio (e as placas do Danilo sairiam sem desfoque).
+    substituir: esse canal é o "Meu canal" de fábrica, intocado (nome, sem lotes, sem referências): ele sai."""
+    from .canais_api import _lotes_do_canal
+    from . import referencias
+    ls = [c for c in canais.lista(cfg) if c["id"] != cid_pacote]
+    if len(ls) != 1 or canais.canal(cfg, cid_pacote) is not None:
+        return False, False
+    unico = ls[0]
+    if _lotes_do_canal(cfg, unico["id"]):
+        return False, False
+    try:
+        refs = [r for r in referencias.listar() if canais.canal_da_ref(r, cfg) == unico["id"]]
+    except Exception:  # noqa: BLE001
+        refs = [None]
+    padrao_fabrica = config.PADRAO["canais"][0]
+    intocado = (unico["id"] == padrao_fabrica["id"] and str(unico.get("nome") or "") == padrao_fabrica["nome"]
+                and not refs)
+    return True, intocado
+
+
 def resumo(conteudo: bytes) -> dict:
     """O que a importação vai fazer (para a tela confirmar antes)."""
     p = _ler(conteudo)
@@ -263,7 +286,8 @@ def resumo(conteudo: bytes) -> dict:
     local = _dias((_canal(cfg, cid).get("selo_serie") if existe else None) or {})
     novo = _dias((d.get("canal") or {}).get("selo_serie") or {})
     diferentes = sorted(k for k in novo if k in local and abs(local[k] - novo[k]) > 0.004)
-    return {"canal": cid, "nome": (d.get("canal") or {}).get("nome") or cid, "existe": existe,
+    sugerir, substitui = _so_meu_canal_vazio(cfg, cid)
+    return {"sugerir_padrao": sugerir, "substitui_meu_canal": substitui,"canal": cid, "nome": (d.get("canal") or {}).get("nome") or cid, "existe": existe,
             "padrao_atual": canais.canal_padrao(cfg) == cid,
             "tipo": (d.get("canal") or {}).get("tipo") if (d.get("canal") or {}).get("tipo") in canais.TIPOS else None,
             "regras": p["regras"] is not None, "referencias": len(d.get("referencias") or []),
@@ -315,6 +339,7 @@ def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = F
     pac = d.get("canal") or {}
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
+        _, substituir = _so_meu_canal_vazio(cfg, cid)
         lista = cfg.setdefault("canais", [])
         c = next((x for x in lista if isinstance(x, dict) and x.get("id") == cid), None)
         criado = c is None
@@ -381,9 +406,23 @@ def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = F
                 if v and not (config.nome_provisorio(v) if k == "nome_canal" else config.arroba_provisoria(v)):
                     atual[dest] = v
             c["identidade"] = atual
+        if substituir:
+            # instalação nova com só o "Meu canal" de fábrica, vazio: o canal importado toma o lugar dele
+            tornar_padrao = True
         if tornar_padrao:
             from .canais_api import _trocar_padrao
             _trocar_padrao(cfg, cid)
+        removido = ""
+        if substituir:
+            velho = next((x["id"] for x in canais.lista(cfg) if x["id"] != cid), "")
+            if velho:
+                cfg["canais"] = [x for x in cfg["canais"] if not (isinstance(x, dict) and x.get("id") == velho)]
+                for k in ("hotwords", "temas", "jeito_de_falar", "aparencia_canais"):
+                    if isinstance(cfg.get(k), dict) and velho in cfg[k]:
+                        cfg[k] = {a: b for a, b in cfg[k].items() if a != velho}
+                if cfg.get("canal_legado") == velho:
+                    cfg["canal_legado"] = cid
+                removido = velho
         cfg["pacote_importado_em"] = time.time()      # 1.6.2: "Primeiros passos" (importar o pacote do canal)
         config.salvar(cfg)
     if p["regras"] is not None:
@@ -425,7 +464,7 @@ def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = F
                 velho.unlink(missing_ok=True)
             (config.MARCA / f"avatar.{ext}").write_bytes(limpa)
             logo = True
-    return {"canal": cid, "criado": criado, "padrao": tornar_padrao, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
+    return {"canal": cid, "criado": criado, "padrao": tornar_padrao, "removido": removido, "referencias": n_refs, "dias_atualizados": juntos, "logo": logo,
             "regras": p["regras"] is not None, "logo_png": logo_png, "vistas": n_vistas}
 
 

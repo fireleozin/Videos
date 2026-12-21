@@ -99,8 +99,12 @@ export async function responderDia(metodo: string, caminho: string, corpo?: unkn
   if (rota === '/api/celular') return { token: 'exemplo', url: 'http://192.168.0.12:8767/v/Xk3p9…', qr_svg: qrFalso(), expira_em: Date.now() / 1000 + 900, ip: '192.168.0.12', porta: 8767 }
   if (/^\/api\/celular\/[^/]+\/manter$/.test(rota)) return { ativo: true, expira_em: Date.now() / 1000 + 900, baixou: false }
   if (/^\/api\/celular\//.test(rota)) return { ok: true }
-  if (rota === '/api/canais/pacote/conferir') return { canal: 'danilo', nome: 'Danilo (motorista de app)', existe: true, regras: true, referencias: 3, estilo: true, logo: true, dias_serie: 12, dias_novos: 2, dias_diferentes: ['2026-12-10'], exportado_em: Date.now() / 1000 - 3600 }
-  if (rota === '/api/canais/pacote/importar') return { canal: 'danilo', criado: false, referencias: 3, dias_atualizados: 3, logo: false, regras: true }
+  // 1.7.2: no PC novo (?cenario=novo-cliente) o canal do pacote é novo e toma o lugar do "Meu canal" vazio
+  const novoPc = (() => { try { return new URLSearchParams(window.location.search).get('cenario') === 'novo-cliente' } catch { return false } })()
+  if (rota === '/api/canais/pacote/conferir') return { canal: 'danilo', nome: 'Danilo (motorista de app)', existe: !novoPc, padrao_atual: !novoPc,
+    sugerir_padrao: novoPc, substitui_meu_canal: novoPc, regras: true, referencias: 3, estilo: true, logo: true, dias_serie: 12,
+    dias_novos: novoPc ? 12 : 2, dias_diferentes: novoPc ? [] : ['2026-12-10'], exportado_em: Date.now() / 1000 - 3600 }
+  if (rota === '/api/canais/pacote/importar') return { canal: 'danilo', criado: novoPc, padrao: novoPc, removido: novoPc ? 'meu_canal' : '', referencias: 3, dias_atualizados: 3, logo: false, regras: true }
   if (rota === '/api/agenda/estoque' && metodo === 'GET') return {
     sobras: [{ lote: 'l_ontem', item_id: 'C3', titulo: 'A corrida de 4 km que virou 40', dia: ontem, horario: '21:00' },
       { lote: 'l_ontem', item_id: 'C5', titulo: 'Quanto gasto de combustível por semana', dia: ontem, horario: '12:00' }],

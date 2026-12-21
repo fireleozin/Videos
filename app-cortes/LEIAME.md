@@ -151,11 +151,23 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
 **interior**; nas cenas sem ninguém na câmera, o app usa o seu recorte no lugar do vídeo inteiro com fundo desfocado.
 
 ## Canais (cada um com suas regras e referências)
-- O app vem com o canal **"Danilo (motorista de app)"**, já com as regras e 3 guias de referência dele:
-  meta financeira, vlog pessoal e carros.
-- Para cortar vídeos de outro criador, crie um canal novo em Configurações → Canais. As regras e as referências do
-  Danilo **nunca** valem para outro canal.
+- 1.7.2: o app é **neutro**. Instalação nova começa com um canal "Meu canal" (na primeira abertura o app pergunta o
+  nome, o tipo e como você se chama; dá para pular) e no modo **Sem IA**. Cada canal tem um **tipo** (Vlog, Motorista
+  de app, Podcast/entrevista) que só define os padrões: bipe, placas, layout de duas pessoas, rótulos de corrida.
+- Em PC que já usava o app (o da dona e o do Danilo), o canal do Danilo foi migrado com tudo o que tinha (regras,
+  bipe, placas, legenda branca, 5 cortes com 2 longos, horários). Os outros canais começaram como Vlog: confira o tipo.
+- O canal do Danilo vai para outro PC pelo **pacote do canal** (Configurações › Canal). Num PC novo, com só o
+  "Meu canal" vazio, o canal importado vira o padrão e o "Meu canal" sai.
+- Em Configurações → Canal → **Seus canais**: criar, renomear, escolher o padrão e apagar (o apagar oferece exportar
+  antes e, no canal padrão ou com a série ligada, pede o nome; com lote rodando ou na fila da noite, espera terminar).
+  Regras, referências, nome e @ no vídeo e regras do lote são **por canal** e nunca valem para outro.
 - No Estúdio, escolha o canal antes de analisar.
+- **Voltar da 1.7.2 para a 1.7.1** (volta automática depois de atualização com erro, ou instalar a 1.7.1 à mão): a
+  1.7.1 volta a ler o `regras.md` do app e o nome/@ gerais. O que foi editado na 1.7.2 (regras de cada canal em
+  `dados\canais\<canal>\regras.md`, nome e @ por canal, tipo) não aparece lá; ao voltar para a 1.7.2 tudo reaparece.
+- Se o `dados\config.json` não puder ser lido (antivírus segurando, arquivo estragado), o app **não grava nada** por
+  cima (senão os canais sumiriam): as telas avisam que não salvou. Feche e abra o app; se continuar, restaure o
+  arquivo de um backup.
 
 ## Baixar vídeo pelo link
 - Cole o link em **Baixar mídia** (ou no Estúdio). Funciona com YouTube, TikTok, Instagram, Twitch, Kick e Google Drive.

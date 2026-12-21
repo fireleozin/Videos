@@ -26,7 +26,7 @@ import { avisoPrevia } from './modoSeguro'
 export const MODOS: { id: Enquadramento; nome: string }[] = [
   { id: 'auto', nome: 'Automático (segue os rostos)' },
   { id: 'rosto', nome: 'Rosto (recorte seguindo o rosto)' },
-  { id: 'duplo', nome: 'Dois rostos (empilhado)' },
+  { id: 'duplo', nome: 'Duas pessoas (empilhado)' },
   { id: 'cinema', nome: 'Vídeo inteiro com fundo desfocado' },
 ]
 
@@ -182,7 +182,7 @@ const PADROES_DESLIGADOS: PadroesAuto = { memes: false, comentarios: false }
 
 export const CartaoCorte = memo(function CartaoCorte({
   c, numero, loteId, videos, selecionado, longoMin, aoSelecionar, mudar, aoPrevia, aoAssistir, semOriginais, trocarPor, aoTrocar, conflitoHorario, mudouDesdePrevia,
-  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte, placasCanal,
+  padroes = PADROES_DESLIGADOS, versao2, aoOuvir, avisarDesfazer, aoCorrigir, aoLiberarNome, aoDesfazerNome, semMemesAprovados, avisosParte, placasCanal, motorista = false,
 }: {
   c: Corte
   numero: number
@@ -217,6 +217,8 @@ export const CartaoCorte = memo(function CartaoCorte({
   avisosParte?: AvisoParte[]
   /** placas desfocadas no canal do lote (padrão de cada corte) */
   placasCanal?: boolean
+  /** 1.7.2: canal do lote é Motorista de app (textos de passageiro/cena encenada) */
+  motorista?: boolean
 }) {
   const horarios = useHorarios()
   const [fez, setFez] = useState(false)
@@ -550,7 +552,7 @@ export const CartaoCorte = memo(function CartaoCorte({
           aoLiberarNome={aoLiberarNome} aoDesfazerNome={aoDesfazerNome} semMemesAprovados={semMemesAprovados} aoAbrirEditor={() => setEditor('efeitos')} />}
         {ajustes && <MaisAjustes c={c} mudar={mudar} abrirEditor={setEditor} placasCanal={placasCanal} />}
         {editor && <EditorCorte aberto fechar={() => setEditor(null)} aba={editor} c={c} rotulo={rotuloCorte(c, numero)} loteId={loteId}
-          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} placasCanal={placasCanal} />}
+          videos={videos} mudar={mudar} aoPrevia={aoPrevia} semOriginais={semOriginais} placasCanal={placasCanal} motorista={motorista} />}
         {ajustes && <AjustesExtras c={c} mudar={mudar} />}
       </div>
     </article>

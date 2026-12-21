@@ -57,6 +57,7 @@ const SEM_ASSINATURA = new URLSearchParams(window.location.search).get('cenario'
 const CHAVE_ILEGIVEL = new URLSearchParams(window.location.search).get('cenario') === 'chave-ilegivel'
 const sistema: Sistema = {
   versao: NOME_NOVO ? '1.6.3' : NOVO_CLIENTE ? '1.7.2' : '1.7.1',
+  versao_instalada: NOVO_CLIENTE ? '1.7.2' : '',
   simulacao: false,
   credencial_ok: true,
   encoder: 'h264_amf',
@@ -65,7 +66,7 @@ const sistema: Sistema = {
     { nome: 'C:', livre_gb: 86.4, total_gb: 465.6 },
   ],
   ocupado_gb_dados: 38.7,
-  claude: { modo: 'assinatura', claude_code_instalado: true, claude_code_logado: true, tem_chave: false },
+  claude: { modo: NOVO_CLIENTE ? 'offline' : 'assinatura', claude_code_instalado: true, claude_code_logado: true, tem_chave: false },
   disco_app: 'D:',
   pasta_dados: 'D:\\CortesApp\\dados',
   limpeza_voz: true,
@@ -87,7 +88,7 @@ let config: Config = {
   chave_final: '',
   chave_erro: CHAVE_ILEGIVEL ? 'Não consegui abrir as chaves guardadas neste PC (o Windows recusou: o usuário do Windows mudou, o perfil foi recriado ou o arquivo estragou). Cole a chave de novo; o resto do app continua igual.' : null,
   chaves_protegidas: true,
-  acesso_claude: CHAVE_ILEGIVEL ? 'api' : 'assinatura',
+  acesso_claude: CHAVE_ILEGIVEL ? 'api' : NOVO_CLIENTE ? 'offline' : 'assinatura',   // 1.7.2: instalação nova começa Sem IA
   modelo_claude: 'claude-opus-5-5',
   esforco: 'medium',
   whisper_modelo: 'large-v3-turbo',
@@ -810,6 +811,7 @@ const antigos: CorteBiblioteca[] = [
   legenda_completa: `${titulo}\n\nMais uma do dia a dia de motorista 🚗\n\n${config.hashtags}`, nota_visual: 70 + i * 4,
   modo: 'cortes' as const, lote_nome: 'Semana passada',
 }))
+if (NOVO_CLIENTE) antigos.splice(0)   // 1.7.2: instalação nova não tem cortes de ninguém
 
 function diaLocal(epoch: number) {
   const d = new Date(epoch * 1000)
@@ -830,7 +832,7 @@ function biblioteca(): CorteBiblioteca[] {
         comentario_fixar: p.comentario_fixar ?? (/R\$|fiz|meta/i.test(p.titulo) ? 'Chuta aí: quanto eu fiz hoje? O resultado sai no próximo vídeo 👇' : 'Motorista de app, já passou por isso? Conta aqui 👇'),
         comentario_editado: !!p.comentario_editado, resultado_post: p.resultado_post ?? null,
       })
-  lista.push({
+  if (!NOVO_CLIENTE) lista.push({
     lote: '2026-12-01_080000_vlog_novembro', item_id: 'E1', titulo: 'Rodei 300 km num dia só: valeu a pena?',
     url: '', miniatura_url: miniatura(9, false), duracao: 742, formato: 'horizontal', criado: AGORA - 12 * 24 * H, horario: '',
     postado: true, postado_em: { youtube: true }, dia: diaLocal(AGORA - 12 * 24 * H), descricao: 'Um dia inteiro na estrada.', hashtags: config.hashtags, legenda_completa: 'Rodei 300 km num dia só',
@@ -1014,6 +1016,13 @@ const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal'
     lote: { cortes: 5, longos: 2, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2 } },
 ]
 let canalPadraoMock = canais[0].id
+/** ?cenario=novo-cliente: boas-vindas na primeira abertura (some depois de responder ou pular; ?boasvindas=0 esconde) */
+function boasVindasMock() {
+  try {
+    if (new URLSearchParams(window.location.search).get('boasvindas') === '0' || sessionStorage.getItem('mock-boas-vindas')) return false
+  } catch { /* sem armazenamento */ }
+  return NOVO_CLIENTE && canais.length === 1 && canais[0].nome === 'Meu canal'
+}
 const canaisApagados = new Set<string>()
 function canalUi(c: CanalMock): Canal {
   const t = tipoMock(c.tipo)
@@ -1143,10 +1152,22 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     canalPadraoMock = id
     return listaCanaisMock()
   }
+  if (rota === '/api/boas-vindas') {
+    if (metodo === 'GET') return { mostrar: boasVindasMock(), canal: canalPadraoMock }
+    const d = corpo as { nome_canal?: string; tipo?: TipoCanal; seu_nome?: string; pular?: boolean }
+    if (!d.pular) {
+      if (!d.nome_canal?.trim()) throw new ErroApi(400, 'Dê um nome ao canal.')
+      const c = canais.find((x) => x.id === canalPadraoMock)!
+      c.nome = d.nome_canal.trim().slice(0, 60)
+      c.tipo = tipoMock(d.tipo).id
+    }
+    try { sessionStorage.setItem('mock-boas-vindas', '1') } catch { /* sem armazenamento */ }
+    return { ok: true }
+  }
   if ((r = m(/^\/api\/canais\/([^/]+)\/detalhes$/))) {
     const c = canais.find((x) => x.id === decodeURIComponent(r![1]))
     if (!c) throw new ErroApi(404, 'Canal não encontrado.')
-    return { ...canalUi(c), n_lotes: lotes.filter((l) => (l.canal ?? 'danilo') === c.id).length }
+    return { ...canalUi(c), n_lotes: lotes.filter((l) => (l.canal ?? 'danilo') === c.id).length, serie_ligada: !!c.selo_serie?.ligado, ocupado: '' }
   }
   if ((r = m(/^\/api\/canais\/([^/]+)$/)) && (metodo === 'PUT' || metodo === 'DELETE')) {
     const id = decodeURIComponent(r[1])
@@ -1368,6 +1389,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
   if (rota === '/api/sinal') return { ok: true }
   if (rota === '/api/eventos') {
     const agora = Date.now() / 1000
+    if (NOVO_CLIENTE) return []           // 1.7.2: instalação nova sem histórico de ninguém
     return [
       { quando: agora - 40, tipo: 'etapa', titulo: 'Revisor conferindo', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
       { quando: agora - 300, tipo: 'etapa', titulo: 'Escolhendo os momentos', texto: 'Sáb 13/12 · Corte · 25 vídeos', lote: lotes[0]?.id ?? '', nivel: 'info' },
@@ -1506,7 +1528,7 @@ const memeBase = (m: Partial<Meme> & Pick<Meme, 'id' | 'nome' | 'tipo' | 'tags'>
   url_original: null, ...m,
 })
 const memes: Meme[] = [
-  memeBase({ id: 'p_buzina01', nome: 'Buzina do Danilo', tipo: 'som', tags: ['risada', 'tchau'], status: 'aprovado', proprio: true,
+  memeBase({ id: 'p_buzina01', nome: NOVO_CLIENTE ? 'Buzina' : 'Buzina do Danilo', tipo: 'som', tags: ['risada', 'tchau'], status: 'aprovado', proprio: true,
     origem: 'arquivo', url: null, baixado: true, duracao: 1.8, fim: 2.1, baixado_em: AGORA - 2 * H, duracao_original: 6 }),
   memeBase({ id: 'yt_VP6eZu3SAak', nome: 'Fahh', tipo: 'som', tags: ['choque', 'fail'], status: 'aprovado', em_alta: true,
     baixado: true, duracao: 2.4, baixado_em: AGORA - 26 * H, visualizacoes: 2400000 }),

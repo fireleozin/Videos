@@ -82,8 +82,14 @@ export interface ResumoPacote {
   dias_novos: number
   dias_diferentes: string[]
   exportado_em?: number
+  /** 1.7.2: canal já é o padrão deste PC */
+  padrao_atual?: boolean
+  /** 1.7.2: o PC só tem um canal, sem lotes: o importado deve virar o padrão */
+  sugerir_padrao?: boolean
+  /** 1.7.2: esse canal é o "Meu canal" de fábrica, vazio: sai e o importado toma o lugar */
+  substitui_meu_canal?: boolean
 }
-export interface ResultadoImportar { canal: string; criado: boolean; referencias: number; dias_atualizados: number; logo: boolean; regras: boolean }
+export interface ResultadoImportar { canal: string; criado: boolean; referencias: number; dias_atualizados: number; logo: boolean; regras: boolean; padrao?: boolean; removido?: string }
 
 export interface MudancaAgenda {
   lote: string
@@ -155,9 +161,9 @@ export const apiDia = {
   conferirPacote: (f: File) => MOCK
     ? pedir<ResumoPacote>('POST', '/api/canais/pacote/conferir', { nome: f.name })
     : (enviarArquivo('/api/canais/pacote/conferir', f).promessa as Promise<ResumoPacote>),
-  importarPacote: (f: File, trocarLogo: boolean) => MOCK
-    ? pedir<ResultadoImportar>('POST', '/api/canais/pacote/importar', { nome: f.name })
-    : (enviarArquivo('/api/canais/pacote/importar', f, undefined, { trocar_logo: trocarLogo ? '1' : '0' }).promessa as Promise<ResultadoImportar>),
+  importarPacote: (f: File, trocarLogo: boolean, tornarPadrao = false) => MOCK
+    ? pedir<ResultadoImportar>('POST', '/api/canais/pacote/importar', { nome: f.name, tornar_padrao: tornarPadrao })
+    : (enviarArquivo('/api/canais/pacote/importar', f, undefined, { trocar_logo: trocarLogo ? '1' : '0', tornar_padrao: tornarPadrao ? '1' : '0' }).promessa as Promise<ResultadoImportar>),
 
   estoque: (hoje: string, agora: string) => pedir<Estoque>('GET', `/api/agenda/estoque?hoje=${e(hoje)}&agora=${e(agora)}`),
   aplicarEstoque: (mudancas: MudancaAgenda[]) => pedir<{ movidos: number }>('POST', '/api/agenda/estoque', { mudancas }),

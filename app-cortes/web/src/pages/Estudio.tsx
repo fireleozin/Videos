@@ -1029,8 +1029,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   <div className="grid grid-cols-2 gap-3">
                     {LAYOUTS.map((l0) => {
                       // 1.7.2: rótulos do tipo do canal (motorista: "Motorista em cima, passageiro embaixo")
-                      const l = l0.id === 'duplo' && recursos.motorista ? { ...l0, nome: 'Dois rostos', texto: 'Motorista em cima, passageiro embaixo.' }
-                        : l0.id === 'duplo' && recursos.duas_pessoas ? { ...l0, texto: `${l0.texto} Bom para conversa e entrevista.` } : l0
+                      // podcast/entrevista: o recomendado passa a ser "Duas pessoas" (o que a escolha do tipo promete)
+                      const podcast = canalObj?.tipo === 'podcast'
+                      const l1 = podcast ? { ...l0, recomendado: l0.id === 'duplo' } : l0
+                      const l = l1.id === 'duplo' && recursos.motorista ? { ...l1, texto: 'Motorista em cima, passageiro embaixo.' }
+                        : l1.id === 'duplo' && recursos.duas_pessoas ? { ...l1, texto: `${l1.texto} Bom para conversa e entrevista.` } : l1
                       return (
                       <CartaoOpcao key={l.id} ativo={layout === l.id} onClick={() => setLayout(l.id)}>
                         <MiniLayout id={l.id} />
@@ -1110,7 +1113,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 )}
               </Bloco>
 
-              <Bloco titulo="O que você quer neste vídeo? (opcional)" descricao="Um pedido só para este lote. O Claude segue isto antes das regras do canal; privacidade, os 5 cortes com 2 longos e nada de encher linguiça continuam valendo.">
+              <Bloco titulo="O que você quer neste vídeo? (opcional)" descricao={`Um pedido só para este lote. O Claude segue isto antes das regras do canal; privacidade, a regra do lote (${textoLote(canalObj)}) e nada de encher linguiça continuam valendo.`}>
                 <CampoPedido id="pedido-lote" valor={pedido} mudar={setPedido} desativado={acesso === 'offline'}
                   motivoDesativado="Disponível com o Claude ligado (Configurações › Inteligência)." />
               </Bloco>
@@ -1239,7 +1242,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Legendas', `${whisper === 'small' ? 'Rápida' : 'Precisa'} · PT-BR`],
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
-                ['Privacidade', desfocar && placas ? 'Passageiros e placas desfocados' : desfocar ? 'Passageiros desfocados' : placas ? 'Placas desfocadas' : 'Nada desfocado'],
+                ['Privacidade', desfocar && placas ? `${recursos.motorista ? 'Passageiros' : 'Rostos'} e placas desfocados` : desfocar ? (recursos.motorista ? 'Passageiros desfocados' : 'Rostos desfocados') : placas ? 'Placas desfocadas' : 'Nada desfocado'],
                 ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
                 ...(aNoite ? [['Quando', `Vai ${aNoiteGerar ? 'analisar e gerar' : 'rodar'} à noite (${config?.fila_noite_hora || '01:00'})`]] : []),

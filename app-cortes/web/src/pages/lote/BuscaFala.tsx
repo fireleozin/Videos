@@ -43,7 +43,7 @@ export function BuscaFala({ loteId, videos, aoTocar, aoCriar, className }: {
       <div className="relative min-w-[220px] flex-1">
         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-texto3" aria-hidden />
         <input id={`busca-fala-${loteId}`} value={q} onChange={(e) => setQ(e.target.value)} maxLength={120} autoComplete="off"
-          placeholder="Uma palavra ou frase: Mercedes, faturei, 30 mil…" className="campo h-9 pl-8 pr-9 text-[14px]"
+          placeholder="Uma palavra ou frase: “não acredito”, um nome, um valor…" className="campo h-9 pl-8 pr-9 text-[14px]"
           onKeyDown={(e) => { if (e.key === 'Escape') setQ('') }} />
         {q && <BotaoIcone icone={X} rotulo="Limpar a busca" onClick={() => setQ('')} className="absolute right-0.5 top-1/2 h-8 w-8 -translate-y-1/2" />}
       </div>

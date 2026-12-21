@@ -75,9 +75,20 @@ def gravar_lote(lote: str, dados: dict) -> None:
     """Grava o lote.json preservando o que a usuária mudou pela interface enquanto o processo rodava."""
     with config.trava(pasta(lote) / "lote.json"):
         no_disco = ler(lote, "lote.json", {}) or {}
-        for k in ("nome", "postar_em", "modo_seguro"):    # 1.6.3: modo_seguro é do render (_marcar_modo_seguro)
+        # 1.6.3: modo_seguro é do render (_marcar_modo_seguro). 1.7.2: "canal" também é do disco: se o canal foi
+        # apagado com o lote rodando, os lotes dele foram passados para outro canal e o processo não pode desfazer
+        # isso com a cópia antiga que tinha na memória (só canais_api.apagar muda o canal de um lote)
+        for k in ("nome", "postar_em", "modo_seguro", "canal"):
             if k in no_disco:
                 dados[k] = no_disco[k]
+        gravar(lote, "lote.json", dados)
+
+
+def trocar_canal_do_lote(lote: str, canal: str) -> None:
+    """Muda o canal do lote (só ao apagar um canal). gravar_lote preserva o canal do disco, por isso é à parte."""
+    with config.trava(pasta(lote) / "lote.json"):
+        dados = ler(lote, "lote.json", {}) or {}
+        dados["canal"] = canal
         gravar(lote, "lote.json", dados)
 
 

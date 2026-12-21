@@ -118,7 +118,7 @@ export const NOMES_TIPO: Record<TipoVideo, string> = {
 }
 
 export const TEXTO_TIPO: Record<TipoVideo, string> = {
-  conversa: 'Só as falas, sem as pausas. Para a GoPro com passageiros e desabafos. É o jeito de sempre.',
+  conversa: 'Só as falas, sem as pausas. Para conversa, desabafo e quem fala para a câmera. É o jeito de sempre.',
   vlog: 'As falas e, entre elas, cenas curtas sem fala (2 a 4 s) com imagem boa. Imagem parada, escura ou repetida fica de fora.',
   montado: 'O vídeo já vem editado. Nada é cortado: o app só encaixa a narração nas cenas (acelera ou desacelera um pouco) e põe a legenda.',
   bruto: 'Gravação crua. Para cada frase da narração, o app escolhe o pedaço da gravação na ordem certa, pulando imagem ruim.',

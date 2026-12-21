@@ -156,7 +156,8 @@ def detalhes(cid: str):
         _erro(404, "Canal não encontrado.")
     from . import canal_opcoes
     return dict(canais.para_ui(cfg, cid), opcoes=canal_opcoes.todas(cfg, cid),
-                n_lotes=len(_lotes_do_canal(cfg, cid)))
+                n_lotes=len(_lotes_do_canal(cfg, cid)), serie_ligada=bool(config.selo_serie(cfg, cid).get("ligado")),
+                ocupado=_lotes_ocupados(cfg, cid))
 
 
 @router.put("/canais/{cid}")
@@ -203,6 +204,27 @@ def _lotes_do_canal(cfg: dict, cid: str) -> list:
     return out
 
 
+def _lotes_ocupados(cfg: dict, cid: str) -> str:
+    """Mensagem (para o 409) se o canal tem lote analisando/gerando agora ou esperando na fila da noite; "" se não.
+    Apagar no meio faria o lote terminar com as regras e o estilo de um canal que não existe mais."""
+    from . import fila, pipeline
+    rodando, na_fila = [], []
+    nomes_fila = {str(it.get("lote")) for it in fila._ler().get("itens") or [] if isinstance(it, dict)}
+    for lote in _lotes_do_canal(cfg, cid):
+        st = pipeline.ler(lote, "status.json", {}) or {}
+        if st.get("etapa") in pipeline.ETAPAS_ATIVAS and pipeline.processo_vivo(st.get("pid"), st.get("pid_criado")):
+            rodando.append(lote)
+        elif lote in nomes_fila:
+            na_fila.append(lote)
+    if rodando:
+        return (f"Este canal tem {len(rodando)} lote(s) sendo processado(s) agora. Espere terminar (ou pare o lote) "
+                "e apague depois.")
+    if na_fila:
+        return (f"Este canal tem {len(na_fila)} lote(s) na fila da noite. Tire da fila (tela Hoje ou Lotes) e "
+                "apague depois.")
+    return ""
+
+
 @router.delete("/canais/{cid}")
 def apagar(cid: str, destino: str = ""):
     """Apaga o canal da lista. Os lotes dele passam para `destino` (padrão: o canal padrão, ou outro se o apagado
@@ -221,13 +243,14 @@ def apagar(cid: str, destino: str = ""):
         destino = destino or (padrao if padrao != cid else outros[0])
         if destino == cid or destino not in outros:
             _erro(400, "Escolha para qual canal vão os lotes deste canal.")
+        ocupados = _lotes_ocupados(cfg, cid)
+        if ocupados:
+            _erro(409, ocupados)
         legado = canais.canal_legado(cfg)
         movidos = 0
         for lote in _lotes_do_canal(cfg, cid):
             try:
-                dados = pipeline.ler(lote, "lote.json", {}) or {}
-                dados["canal"] = destino
-                pipeline.gravar_lote(lote, dados)
+                pipeline.trocar_canal_do_lote(lote, destino)
                 movidos += 1
             except Exception:  # noqa: BLE001
                 continue
@@ -249,3 +272,57 @@ def apagar(cid: str, destino: str = ""):
         cfg.setdefault("canais_apagados_em", {})[cid] = int(time.time())
         config.salvar(cfg)
         return dict(_resposta(cfg), lotes_movidos=movidos, destino=destino)
+
+
+# ---------------------------------------------------------------- boas-vindas (1.7.2, premissa f)
+def _primeira_abertura(cfg: dict) -> bool:
+    """Instalação nova, ainda sem lote nenhum e só com o "Meu canal" de fábrica, intocado. PC antigo (sem
+    versao_instalada), quem já respondeu/pulou ou quem importou um pacote nunca vê."""
+    if cfg.get("boas_vindas") or not cfg.get("versao_instalada") or cfg.get("_config_ilegivel"):
+        return False
+    ls = canais.lista(cfg)
+    fab = config.PADRAO["canais"][0]
+    if len(ls) != 1 or ls[0]["id"] != fab["id"] or str(ls[0].get("nome") or "") != fab["nome"]:
+        return False
+    return not (config.LOTES.exists() and any(config.LOTES.glob("*/lote.json")))
+
+
+@router.get("/boas-vindas")
+def boas_vindas():
+    cfg = config.carregar()
+    return {"mostrar": _primeira_abertura(cfg), "canal": canais.canal_padrao(cfg),
+            "tipos": [{"id": k, "nome": t["nome"], "descricao": t["descricao"]} for k, t in canais.TIPOS.items()
+                      if t.get("disponivel")]}
+
+
+@router.post("/boas-vindas")
+def responder_boas_vindas(d: dict = Body(...)):
+    """{nome_canal, tipo, seu_nome?} -> dá nome e tipo ao canal de fábrica e libera o nome da pessoa no bipe de
+    nomes (senão o próprio nome sai com bipe). {pular: true} -> não pergunta mais."""
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        if d.get("pular") is True:
+            cfg["boas_vindas"] = "pulada"
+            config.salvar(cfg)
+            return {"ok": True}
+        nome = _nome(d.get("nome_canal"))
+        t = _tipo(d.get("tipo"))
+        seu = " ".join(str(d.get("seu_nome") or "").split())[:60]
+        cfg["canais"] = copy.deepcopy(canais.lista(cfg))
+        cid = canais.canal_padrao(cfg)
+        c = canais.canal(cfg, cid)
+        if c is None:
+            _erro(409, "Não achei o canal para configurar. Use Configurações › Canal.")
+        c["nome"] = nome
+        if t != c.get("tipo"):
+            c["tipo"] = t
+            temas = dict(cfg.get("temas") or {})
+            temas.pop(cid, None)
+            cfg["temas"] = temas
+        if seu:
+            nomes = [n for n in c.get("nomes_liberados") or [] if isinstance(n, str)]
+            novos = [seu] + ([seu.split()[0]] if len(seu.split()) > 1 else [])
+            c["nomes_liberados"] = list(dict.fromkeys([*nomes, *novos]))[:300]
+        cfg["boas_vindas"] = "feita"
+        config.salvar(cfg)
+        return canais.para_ui(cfg, cid)

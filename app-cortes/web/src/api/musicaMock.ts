@@ -35,10 +35,12 @@ const faixa = (f: Partial<Faixa> & Pick<Faixa, 'id' | 'titulo' | 'origem'>): Fai
   miniatura_url: null, ...f,
 })
 
+const NOVO_CLIENTE = (() => { try { return new URLSearchParams(window.location.search).get('cenario') === 'novo-cliente' } catch { return false } })()
+
 const estado = {
   aviso: new Set<string>(),
   faixas: [
-    faixa({ id: 'yt_Q8n3kd9Pq1A', origem: 'youtube', titulo: 'Funk do motorista (instrumental)', autor: 'Batidas BR', bpm: 130, duracao: 196, criado: AGORA - 600 }),
+    faixa({ id: 'yt_Q8n3kd9Pq1A', origem: 'youtube', titulo: NOVO_CLIENTE ? 'Funk animado (instrumental)' : 'Funk do motorista (instrumental)', autor: 'Batidas BR', bpm: 130, duracao: 196, criado: AGORA - 600 }),
     faixa({ id: 'lv_9f2c1d0a7b3e', origem: 'livre', titulo: 'Pixabay - Lofi Estrada', autor: '', bpm: 84, duracao: 142, criado: AGORA - 86400 }),
     faixa({ id: 'lv_1a2b3c4d5e6f', origem: 'livre', titulo: 'Biblioteca YouTube - Morning Drive', bpm: 118, duracao: 165, criado: AGORA - 2 * 86400 }),
     faixa({ id: 'lv_77aa88bb99cc', origem: 'livre', titulo: 'Piano calmo (ambiente)', bpm: 71, confianca: 0.12, duracao: 210, criado: AGORA - 3 * 86400 }),

@@ -214,6 +214,14 @@ def semear() -> int:
     origem = config.BASE / "referencias_iniciais"
     n = 0
     for arq in sorted(origem.glob("*.json")) if origem.exists() else []:
+        if arq.name.startswith("danilo_"):
+            # 1.7.2: as referências do Danilo saíram do app (vão no pacote do canal dele). A atualização copia por
+            # cima e não apaga arquivo velho: as que sobraram de uma instalação antiga nunca são semeadas
+            try:
+                arq.unlink()
+            except OSError:
+                pass
+            continue
         try:
             ref = json.loads(arq.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):

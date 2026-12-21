@@ -17,6 +17,7 @@ import { Barra, Botao, useConfirmar } from './ui'
 import { Notificacoes } from './Notificacoes'
 import { ChipAtualizacao } from './Atualizacao'
 import { ModalNovidades } from './ModalNovidades'
+import { BoasVindas } from './BoasVindas'
 import { AjudaRodape } from './Diagnostico'
 import { PerguntaRetomarFila } from './FilaNoite'
 import { LogoDestaq, SLOGAN } from './LogoDestaq'
@@ -356,6 +357,7 @@ export function Layout() {
             <Outlet />
           </main>
           <ModalNovidades />
+          <BoasVindas />
           <PerguntaRetomarFila />
         </div>
       </div>
