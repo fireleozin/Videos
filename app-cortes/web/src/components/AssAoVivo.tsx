@@ -31,6 +31,8 @@ export interface ControleAss {
   desenhar: (tempo: number) => void
   /** quanto o último desenho demorou (ms); 0 com a legenda simples */
   ultimoMs: () => number
+  /** mostra outro .ass por enquanto (arrastando um texto); null volta ao de verdade */
+  provisorio: (ass: string | null) => void
 }
 
 /** Pixels de verdade do desenho: nítido em tela com zoom do Windows, sem passar do tamanho do vídeo final (1080). */
@@ -41,7 +43,9 @@ function pixels(largura: number, altura: number) {
 }
 
 export const AssAoVivo = forwardRef<ControleAss, PropsAssAoVivo>(function AssAoVivo(
-  { ass, tempo, largura, altura, fontes, aoQuadro, aoFalhar, aoAbrir, className }, ref) {
+  { ass: assDeVerdade, tempo, largura, altura, fontes, aoQuadro, aoFalhar, aoAbrir, className }, ref) {
+  const [outro, setOutro] = useState<string | null>(null)
+  const ass = outro ?? assDeVerdade
   const caixa = useRef<HTMLDivElement>(null)
   const motor = useRef<Libass | null>(null)
   const [simples, setSimples] = useState(false)
@@ -61,6 +65,7 @@ export const AssAoVivo = forwardRef<ControleAss, PropsAssAoVivo>(function AssAoV
   useImperativeHandle(ref, () => ({
     desenhar: (t: number) => { agora.current.tempo = t; motor.current?.desenhar(t).catch(cair) },
     ultimoMs: () => motor.current?.ultimoMs ?? 0,
+    provisorio: setOutro,
   }), [cair])
 
   // abre uma vez. O canvas nasce aqui (e não no JSX) porque o controle dele vai para o worker e não volta: se o React
@@ -89,10 +94,13 @@ export const AssAoVivo = forwardRef<ControleAss, PropsAssAoVivo>(function AssAoV
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [simples])
 
-  // leva para o worker só o que mudou: tamanho, legenda, tempo
+  // leva para o worker só o que mudou: tamanho, legenda, tempo. Um por vez: arrastando um texto chega um .ass por quadro, e
+  // o que ainda não foi desenhado dá lugar ao mais novo
+  const andando = useRef(false), denovo = useRef(false)
   const atualizar = () => {
     const m = motor.current
     if (!m) return
+    if (andando.current) { denovo.current = true; return }
     const x = agora.current, f = feito.current
     const { l, a } = pixels(x.largura, x.altura)
     const mudouTamanho = l !== f.l || a !== f.a
@@ -103,7 +111,11 @@ export const AssAoVivo = forwardRef<ControleAss, PropsAssAoVivo>(function AssAoV
       if (mudouAss) await m.trocar(x.ass, x.fontes, x.tempo)
       if (!mudouTamanho && !mudouAss) await m.desenhar(x.tempo)
     }
-    passos().catch((e) => { if (motor.current === m) cair(e) })
+    andando.current = true
+    passos().catch((e) => { if (motor.current === m) cair(e) }).finally(() => {
+      andando.current = false
+      if (denovo.current) { denovo.current = false; atualizar() }
+    })
   }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(atualizar, [ass, chaveFontes, largura, altura, aoQuadro ? 0 : tempo])
@@ -129,7 +141,7 @@ const segundos = (t: string) => t.split(':').reduce((s, x) => s * 60 + Number(x)
 const corCss = (c: string) => { const h = c.replace(/[&H]/gi, '').padStart(6, '0').slice(-6); return `#${h.slice(4)}${h.slice(2, 4)}${h.slice(0, 2)}` }
 
 /** "Montserrat ExtraBold" -> família e peso das @font-face do app (index.css). */
-function fonteCss(nome: string): React.CSSProperties {
+export function fonteCss(nome: string): React.CSSProperties {
   const m = /^(.*?)(?: 36pt)?(?: (Black|ExtraBold|SemiBold))?$/.exec(nome.trim())
   const peso = { Black: 900, ExtraBold: 800, SemiBold: 600 }[m?.[2] ?? ''] ?? 700
   const familia = m?.[1] === 'Inter' ? 'Inter Variable' : m?.[1]

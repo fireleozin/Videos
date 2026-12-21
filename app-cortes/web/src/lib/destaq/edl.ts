@@ -3,7 +3,7 @@
 //   origem   {video, s}: como tudo é guardado
 //   montado  o vídeo já cortado, antes de velocidade e replay: é o relógio do .ass
 //   final    o do vídeo pronto: agulha, régua e música
-import type { Fala, Item, Palavra, Passada, PecaMontagem, Projeto, Tempo } from '../../api/tiposDestaq.ts'
+import type { Fala, Item, MusicaProj, Palavra, Passada, PecaMontagem, Projeto, Tempo } from '../../api/tiposDestaq.ts'
 
 /** Arredonda com o meio para o par, como o round() do Python (0,5 → 0; 1,5 → 2; 2,5 → 2). */
 export function meioPar(x: number): number {
@@ -197,12 +197,28 @@ export function finalMaisPerto(e: Tempo, video: string, s: number): number {
   return melhor
 }
 
-/** Começo e fim de algo da origem no montado. null = nada dele aparece. */
-export function janelaMontada(e: Tempo, x: { video: string; inicio: number; fim: number; trecho?: string | null }): Faixa | null {
+/** Um lugar do projeto: item, música, pedaço ou intervalo. */
+export interface Lugar {
+  video?: string; inicio?: number; fim?: number; trecho?: string | null; video_fim?: string; inteiro?: boolean; linha?: number | null; dur?: number; tipo?: string
+}
+/** Preso a um intervalo de um vídeo só: dá para arrastar e aparar. "O vídeo todo", narração e música de um vídeo a outro não. */
+export const temLugar = <T extends Lugar>(x: T): x is T & { video: string; inicio: number; fim: number } =>
+  !x.inteiro && (x.linha ?? null) === null && !x.video_fim && x.video !== undefined && x.inicio !== undefined && x.fim !== undefined
+/** Começo e fim de alguma coisa no montado. null = nada dela aparece (o pedaço foi cortado). */
+export function janelaMontada(e: Tempo, x: Lugar): Faixa | null {
+  if (x.inteiro) return e.total_montado > 0 ? [0, e.total_montado] : null
+  if (x.linha !== undefined && x.linha !== null) return janelaDaNarracao(e, x)
+  const { video, inicio, fim } = x
+  if (video === undefined || inicio === undefined || fim === undefined) return null
+  if (x.video_fim && x.video_fim !== video) return ateOutroVideo(e, video, inicio, x.video_fim, fim)
+  if (x.tipo === 'transicao' && x.trecho) {            // fica onde o pedaço começa, mesmo que ele tenha sido aparado depois
+    const m = e.montagem.find((k) => k.trecho === x.trecho)
+    return m ? [m.em, Math.min(m.em + fim - inicio, e.total_montado)] : null
+  }
   let a: number | null = null, b = 0
   for (const m of e.montagem) {
-    if (m.video !== x.video || m.parado || (x.trecho && m.trecho !== x.trecho)) continue
-    const i = Math.max(m.ini, x.inicio), f = Math.min(m.fim, x.fim)
+    if (m.video !== video || m.parado || (x.trecho && m.trecho !== x.trecho)) continue
+    const i = Math.max(m.ini, inicio), f = Math.min(m.fim, fim)
     if (f - i <= 0.001) { if (a !== null && !x.trecho) break; continue }
     const de = m.em + i - m.ini
     // cópia do mesmo pedaço mais à frente: o item fica na primeira
@@ -212,14 +228,31 @@ export function janelaMontada(e: Tempo, x: { video: string; inicio: number; fim:
   }
   return a === null || b - a < 0.02 ? null : [a, b]
 }
-/** Começo e fim de algo da origem no vídeo final. */
-export function janelaFinal(e: Tempo, x: { video: string; inicio: number; fim: number; trecho?: string | null }): Faixa | null {
+/** Música que começa num vídeo e acaba em outro: da primeira cena que ficou depois do começo à última antes do fim. */
+function ateOutroVideo(e: Tempo, video: string, inicio: number, videoFim: string, fim: number): Faixa | null {
+  let a: number | null = null, b: number | null = null, s0 = Infinity, s1 = -Infinity
+  for (const m of e.montagem) {
+    if (m.parado) continue
+    if (m.video === video && m.fim > inicio + 0.001 && Math.max(m.ini, inicio) < s0) { s0 = Math.max(m.ini, inicio); a = m.em + s0 - m.ini }
+    if (m.video === videoFim && m.ini < fim - 0.001 && Math.min(m.fim, fim) > s1) { s1 = Math.min(m.fim, fim); b = m.em + s1 - m.ini }
+  }
+  return a === null || b === null || b - a < 0.02 ? null : [a, b]
+}
+/** Narração: `linha` já é um ponto do montado; não segue nenhuma cena. */
+export function janelaDaNarracao(e: Tempo, i: Lugar): Faixa | null {
+  const a = i.linha ?? 0, b = Math.min(a + (i.dur ?? (i.fim ?? 0) - (i.inicio ?? 0)), e.total_montado)
+  return b - a < 0.02 ? null : [a, b]
+}
+/** Começo e fim de alguma coisa no vídeo final. */
+export function janelaFinal(e: Tempo, x: Lugar): Faixa | null {
+  if (x.inteiro) return e.total_final > 0 ? [0, e.total_final] : null
   const j = janelaMontada(e, x)
   if (!j) return null
   const a = montadoParaFinal(e, j[0])
   return [a, Math.max(a + 0.02, montadoParaFinal(e, j[1] - 0.001))]
 }
-export const janelaDoItem = (e: Tempo, i: Item) => janelaFinal(e, i)
+export const janelaDoItem = (e: Tempo, i: Item): Faixa | null => janelaFinal(e, i)
+export const janelaDaMusica = (e: Tempo, m: MusicaProj): Faixa | null => janelaFinal(e, m)
 
 /** O vídeo final em pedaços seguidos de um arquivo só: o que o player toca. */
 export interface PedacoFinal { video: string; trecho: string; ini: number; fim: number; vel: number; montado: number; em: number; dur: number; parado: boolean }

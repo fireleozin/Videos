@@ -11,6 +11,7 @@
     "preview": "vite preview",
     "teste:player": "node testes/player.mjs",
     "teste:tempo": "node testes/destaq/tempo.mjs",
+    "teste:previa": "node testes/destaq/previa.mjs",
     "teste:casca": "node testes/destaq/casca.mjs"
   },
   "dependencies": {

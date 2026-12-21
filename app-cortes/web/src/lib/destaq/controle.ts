@@ -5,7 +5,7 @@ import type {
 } from '../../api/tiposDestaq'
 import type { CorpoChat, CorpoOps } from '../../api/destaq'
 import { ErroApi } from '../../api/client'
-import { aplicar, casarIds, trocarIds } from './ops'
+import { aplicar, casarIds, comTmp, trocarIds } from './ops'
 
 type EstadoSalvar = 'salvo' | 'salvando' | 'esperando_app' | 'erro'
 export interface Mensagem {
@@ -15,6 +15,10 @@ export interface Mensagem {
   estado?: 'mandando' | 'erro'
   /** `n` dos pedidos que esta resposta criou */
   pedidos?: number[]
+  /** respostas das partes de uma frase com dois ou mais pedidos (posição da parte → opção) */
+  partesRespondidas?: Record<number, string>
+  /** onde a agulha estava e o que estava escolhido quando a pessoa pediu (para tentar de novo e para a IA) */
+  agulha?: CorpoChat['agulha']; selecionado?: string | null
 }
 export interface Retrato {
   carregando: boolean; erro: string | null; erroCodigo: number | null
@@ -129,14 +133,17 @@ export class ControleProjeto {
   /** Muda o projeto já na tela e manda para o app. `grupo` igual em mudanças seguidas = um desfazer só. */
   mandar(ops: Op[], o: { grupo?: string | null; por?: QuemFez } = {}) {
     if (!this.retrato.projeto || !ops.length) return
-    const teste = aplicar(this.retrato.projeto, ops, o.por ?? 'mao', { provisorio: true })
+    // o id provisório vai junto: o servidor aceita "tmp-…" nas mudanças seguintes mesmo antes de a tela saber o de verdade
+    const uid = novoUid()
+    ops = comTmp(ops, uid)
+    const teste = aplicar(this.retrato.projeto, ops, o.por ?? 'mao', { provisorio: true, semente: uid })
     if (teste.recusadas.length === ops.length) { this.avisar(teste.recusadas[0].motivo, 'erro'); return }
     const ult = this.fila[this.fila.length - 1]
     // setas seguidas: junta com a que ainda não saiu (só mover e mudar o mesmo item)
     if (o.grupo && ult?.tipo === 'ops' && ult.grupo === o.grupo && !(this.andando && this.fila.length === 1) && ops.length === 1 && ult.ops.length === 1
       && ops[0].op === ult.ops[0].op && ops[0].id !== undefined && ops[0].id === ult.ops[0].id) {
       ult.ops = [{ ...ult.ops[0], ...ops[0] }]
-    } else this.fila.push({ tipo: 'ops', uid: novoUid(), ops, por: o.por ?? 'mao', grupo: o.grupo ?? null })
+    } else this.fila.push({ tipo: 'ops', uid, ops, por: o.por ?? 'mao', grupo: o.grupo ?? null })
     this.refazerTela()
     this.guardar()
     void this.andar()
@@ -161,7 +168,7 @@ export class ControleProjeto {
 
   // ---------------------------------------------------------------- chat
   pedir(frase: string, agulha: CorpoChat['agulha'], selecionado: string | null): Promise<RespostaPedido | null> {
-    const eu: Mensagem = { id: novoUid(), de: 'eu', texto: frase, estado: 'mandando' }
+    const eu: Mensagem = { id: novoUid(), de: 'eu', texto: frase, estado: 'mandando', agulha, selecionado }
     this.mudar({ conversa: [...this.retrato.conversa, eu].slice(-MAX_CONVERSA) })
     const uid = novoUid()
     return new Promise((ok) => {
@@ -173,13 +180,20 @@ export class ControleProjeto {
     })
   }
   /** clique num cartão: `opcao` = id da opção, "todas", "aplicar" ou "nao" */
-  responder(mensagem: string, pendencia: string, opcao: string, txt = ''): Promise<RespostaPedido | null> {
+  responder(mensagem: string, pendencia: string, opcao: string, txt = '', parte?: number): Promise<RespostaPedido | null> {
     const m = this.retrato.conversa.find((x) => x.id === mensagem)
-    if (m?.respondida) return Promise.resolve(null)
-    this.marcar(mensagem, { respondida: opcao })
+    if (parte === undefined ? m?.respondida : m?.partesRespondidas?.[parte]) return Promise.resolve(null)
+    const marcar = (v: string | null) => {
+      if (parte === undefined) return this.marcar(mensagem, { respondida: v })
+      const { [parte]: _antes, ...resto } = this.retrato.conversa.find((x) => x.id === mensagem)?.partesRespondidas ?? {}
+      this.marcar(mensagem, { partesRespondidas: v ? { ...resto, [parte]: v } : resto })
+    }
+    marcar(opcao)
+    const eu: Mensagem | null = txt ? { id: novoUid(), de: 'eu', texto: txt, estado: 'mandando' } : null
+    if (eu) this.mudar({ conversa: [...this.retrato.conversa, eu].slice(-MAX_CONVERSA) })
     return new Promise((ok) => {
-      this.enfileirar(() => this.api.responder(this.id, pendencia, opcao, txt), (r) => { this.falar(r.resposta, r.pendencia); ok(r) },
-        (e) => { this.marcar(mensagem, { respondida: null }); this.avisar(texto(e), 'erro'); ok(null) })
+      this.enfileirar(() => this.api.responder(this.id, pendencia, opcao, txt), (r) => { if (eu) this.marcar(eu.id, { estado: undefined }); this.falar(r.resposta, r.pendencia); ok(r) },
+        (e) => { marcar(null); if (eu) this.marcar(eu.id, { estado: 'erro' }); this.avisar(texto(e), 'erro'); ok(null) })
     })
   }
   /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela) */
@@ -215,8 +229,11 @@ export class ControleProjeto {
           const antes = this.confirmado
           if (t.tipo === 'ops') this.casar(antes, t, r as RespostaOps)
           this.confirmar(r.projeto)
-          if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas, antes.rev)
-          else t.pronto(r as RespostaOps & RespostaPedido)
+          if (t.tipo === 'ops') {
+            const { recusadas, avisos } = r as RespostaOps
+            this.contarRecusadas(recusadas, antes.rev)
+            for (const x of new Set((avisos ?? []).map((a) => a.texto))) this.avisar(x, 'info')
+          } else t.pronto(r as RespostaOps & RespostaPedido)
           this.guardar()
           try { this.canal?.postMessage(this.confirmado.rev) } catch { /* canal fechado */ }
         } catch (e) {
@@ -241,9 +258,10 @@ export class ControleProjeto {
       if (g === this.geracao) { this.andando = false; this.agendar() }
     }
   }
-  /** Os itens que nasceram na tela ganham o id do servidor, também nas mudanças que ainda estão na fila. */
+  /** Os itens que nasceram na tela ganham o id do servidor, também nas mudanças que ainda estão na fila (é o que mantém a
+   *  seleção). Se não der para casar, a fila segue valendo: o servidor conhece o `tmp` de cada um. */
   private casar(antes: Projeto, t: Extract<Tarefa, { tipo: 'ops' }>, r: RespostaOps) {
-    const mapa = casarIds(antes, this.naTela(antes, t), r.projeto)
+    const mapa = casarIds(antes, this.naTela(antes, t), r.projeto, r.pedido?.alvos)
     if (!Object.keys(mapa).length) return
     for (const x of this.fila) if (x.tipo === 'ops') x.ops = trocarIds(x.ops, mapa)
     this.feitas.delete(t.uid)
@@ -260,16 +278,12 @@ export class ControleProjeto {
     this.avisar(`${outra ? 'O projeto mudou em outra janela. ' : ''}${n} ${n === 1 ? 'mudança sua não coube' : 'mudanças suas não couberam'}: ${rs[0].motivo.charAt(0).toLowerCase()}${rs[0].motivo.slice(1)}`, 'erro')
   }
 
-  // o mesmo id provisório tem de continuar valendo enquanto a mudança espera na fila
+  // enquanto espera na fila, a mudança é refeita sobre cada base nova; o uid como semente mantém os mesmos ids provisórios
   private feitas = new Map<string, { base: Projeto; ops: Op[]; saida: Projeto }>()
   private naTela(base: Projeto, t: Extract<Tarefa, { tipo: 'ops' }>): Projeto {
     const ja = this.feitas.get(t.uid)
     if (ja && ja.base === base && ja.ops === t.ops) return ja.saida
-    let saida = aplicar(base, t.ops, t.por, { provisorio: true, grupo: t.grupo }).projeto
-    if (ja) {
-      const mapa = casarProvisorios(ja.base, ja.saida, base, saida)
-      if (mapa) saida = JSON.parse(JSON.stringify(saida, (_k, v) => (typeof v === 'string' && mapa[v] ? mapa[v] : v))) as Projeto
-    }
+    const saida = aplicar(base, t.ops, t.por, { provisorio: true, semente: t.uid }).projeto
     this.feitas.set(t.uid, { base, ops: t.ops, saida })
     return saida
   }
@@ -291,7 +305,7 @@ export class ControleProjeto {
   private agendar() {
     clearTimeout(this.relogio)
     const r = this.retrato
-    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela)) this.relogio = setTimeout(() => void this.consultar(), 1000)
+    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela, this.confirmado.itens.some((i) => i.estado === 'esperando'))) this.relogio = setTimeout(() => void this.consultar(), 1000)
   }
   /** Busca o que mudou agora (também depois de "Gerar" e "Ver este momento"). */
   async consultar() {
@@ -338,16 +352,6 @@ export class ControleProjeto {
 }
 
 const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
-
-/** Refez a mesma mudança sobre outra base: os itens novos ficam com os ids provisórios de antes. */
-function casarProvisorios(baseA: Projeto, a: Projeto, baseB: Projeto, b: Projeto): Record<string, string> | null {
-  const so = (base: Projeto, p: Projeto) => {
-    const tinha = new Set([...base.itens, ...base.trechos, ...base.riscos, ...base.musicas, ...base.volumes].map((x) => x.id))
-    return [...p.itens, ...p.trechos, ...p.riscos, ...p.musicas, ...p.volumes].map((x) => x.id).filter((x) => x.startsWith('tmp-') && !tinha.has(x))
-  }
-  const x = so(baseA, a), y = so(baseB, b)
-  return x.length && x.length === y.length ? Object.fromEntries(y.map((k, i) => [k, x[i]])) : null
-}
 
 /** Ao abrir, a conversa mostra os últimos pedidos feitos no chat. */
 function conversaDe(p: Projeto): Mensagem[] {

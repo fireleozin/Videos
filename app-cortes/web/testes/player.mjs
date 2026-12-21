@@ -43,7 +43,9 @@ const ass = cabeca + [`Dialogue: 0,0:00:00.00,0:01:00.00,D,,0,0,0,,{\\pos(0,0)\\
 
 // ------------------------------------------------------------------ servidor (o vite de desenvolvimento) e navegador
 const servidor = await createServer({
-  root: raiz, configFile: path.join(raiz, 'vite.config.ts'), logLevel: 'error', server: { port: 5199 },
+  root: raiz, configFile: path.join(raiz, 'vite.config.ts'), logLevel: 'error',
+  // sem vigiar arquivos: alguém salvando um arquivo no meio recarregaria a página do teste
+  cacheDir: path.join(raiz, 'node_modules', '.vite-testes', 'player'), server: { port: 5199, hmr: false, watch: null },
   plugins: [{
     name: 'base-do-teste',
     configureServer: (s) => { s.middlewares.use('/teste-base.mp4', (req, res) => {

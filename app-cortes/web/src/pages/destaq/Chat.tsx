@@ -1,1 +1,157 @@
-export function Chat() { return <p className="p-3 text-[13px] text-texto2">Chat</p> }
+// A conversa do Destaq Cut: o que a pessoa pediu, os cartões de resposta e o campo.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, CloudOff, Loader2, RotateCcw } from 'lucide-react'
+import { Botao } from '../../components/ui'
+import { cx } from '../../lib/formato'
+import type { Mensagem } from '../../lib/destaq/controle'
+import type { RespostaChat } from '../../api/tiposDestaq'
+import { useEditor } from './editor'
+import { CampoChat } from './chat/CampoChat'
+import { Cartao, Exemplo } from './chat/Cartao'
+import { exemplosDaFala } from './chat/exemplos'
+
+export function Chat() {
+  const { conversa, controle, projeto } = useEditor()
+  const caixa = useRef<HTMLDivElement>(null)
+  const miolo = useRef<HTMLDivElement>(null)
+  const noFim = useRef(true)
+  const altura = useRef(0)
+  const [novas, setNovas] = useState(false)
+  // "Tentar de novo" repete a frase: a que falhou sai da conversa
+  const [trocadas, setTrocadas] = useState<string[]>([])
+  const visiveis = conversa.filter((m) => !trocadas.includes(m.id))
+
+  const descer = useCallback(() => { const c = caixa.current; if (c) { c.scrollTop = c.scrollHeight; noFim.current = true; setNovas(false) } }, [])
+  const ult = visiveis[visiveis.length - 1]
+  const antes = useRef(ult?.id)
+  useLayoutEffect(() => {
+    if (antes.current === ult?.id) return
+    antes.current = ult?.id
+    if (noFim.current || ult?.de === 'eu') descer(); else if (ult) setNovas(true)
+  }, [ult, descer])
+  // cartão que abriu, campo que cresceu, aba que voltou: quem estava no fim continua no fim
+  useEffect(() => {
+    const c = caixa.current, m = miolo.current
+    if (!c || !m) return
+    const o = new ResizeObserver(() => {
+      if (!c.clientHeight) return
+      if (!antes.current) c.scrollTop = 0        // convite: começa pelo título
+      else if (noFim.current) c.scrollTop = c.scrollHeight
+      else if (c.scrollTop === 0 && altura.current > 0) c.scrollTop = altura.current
+    })
+    o.observe(c); o.observe(m)
+    return () => o.disconnect()
+  }, [])
+
+  const responder = useCallback((m: string, pend: string, opcao: string, texto = '', parte?: number) => { noFim.current = true; void controle.responder(m, pend, opcao, texto, parte) }, [controle])
+
+  // a pergunta pela metade que ainda espera resposta: a próxima frase completa
+  const completar = useMemo(() => {
+    const viva = (r?: RespostaChat, p?: string | null, ja?: string | null) => r?.tipo === 'completar' && !!p && !ja && projeto.pendencias.some((x) => x.id === p)
+    for (const m of [...visiveis].reverse()) {
+      if (viva(m.resposta, m.pendencia, m.respondida)) return { m: m.id, pend: m.pendencia!, parte: undefined, pergunta: m.resposta!.pergunta || m.texto }
+      const k = (m.resposta?.partes ?? []).findIndex((x, i) => viva(x, pendDaParte(x), m.partesRespondidas?.[i]))
+      if (k >= 0) { const x = m.resposta!.partes![k]; return { m: m.id, pend: pendDaParte(x)!, parte: k, pergunta: x.pergunta || x.resumo } }
+    }
+    return null
+  }, [visiveis, projeto.pendencias])
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <div ref={caixa} data-rolagem tabIndex={0} role="log" aria-label="Conversa" aria-live="polite" aria-relevant="additions"
+          onScroll={(e) => {
+            const c = e.currentTarget
+            if (!c.clientHeight) return
+            altura.current = c.scrollTop
+            noFim.current = c.scrollHeight - c.scrollTop - c.clientHeight < 48
+            if (noFim.current && novas) setNovas(false)
+          }}
+          className="h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-offset-[-2px]">
+          <div ref={miolo} className="flex min-h-full flex-col justify-end gap-2.5 py-3">
+            {visiveis.length ? visiveis.map((m, k) => (m.de === 'eu'
+              ? <Minha key={m.id} m={m} deNovo={() => { setTrocadas((x) => [...x, m.id]); void controle.pedir(m.texto, m.agulha ?? null, m.selecionado ?? null) }} />
+              : <DoApp key={m.id} m={m} pergunta={[...visiveis.slice(0, k)].reverse().find((x) => x.de === 'eu')} responder={responder} />)) : <Convite />}
+          </div>
+        </div>
+        {novas && <Botao tam="sm" icone={ArrowDown} onClick={descer} className="!absolute bottom-2 left-1/2 -translate-x-1/2 border-linha2 !bg-painel3 shadow-flutua">Novas respostas</Botao>}
+      </div>
+      <CampoChat completar={completar && { pergunta: completar.pergunta, desistir: () => responder(completar.m, completar.pend, 'nao', '', completar.parte) }}
+        mandar={(frase, agulha, selecionado) => {
+          if (completar) responder(completar.m, completar.pend, 'texto', frase, completar.parte)
+          else void controle.pedir(frase, agulha, selecionado)
+        }} />
+    </div>
+  )
+}
+
+const pendDaParte = (r: RespostaChat) => (r as RespostaChat & { pendencia?: string | null }).pendencia ?? null
+
+/** Leva a conversa até um cartão (botão "Responder no chat" da aba Pedidos). */
+export function mostrarCartao(id: string) {
+  const el = document.getElementById(`dc-msg-${id}`)
+  if (!el) return
+  el.scrollIntoView({ block: 'nearest' })
+  el.focus({ preventScroll: true })
+}
+
+function Minha({ m, deNovo }: { m: Mensagem; deNovo: () => void }) {
+  const { salvar } = useEditor()
+  const esperando = m.estado === 'mandando' && salvar === 'esperando_app'
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-card rounded-br-[4px] border border-linha2 bg-painel3 px-3 py-2 text-[14px] leading-5 text-texto">{m.texto}</p>
+      {esperando ? <span role="status" className="flex items-center gap-1.5 text-[12px] text-atencao"><CloudOff className="h-3.5 w-3.5" aria-hidden />Guardado. Entra quando o app abrir.</span>
+        : m.estado === 'mandando' ? <Demora />
+          : m.estado === 'erro' && <span className="flex items-center gap-2 text-[13px] text-texto2">Não foi.<Botao tam="sm" icone={RotateCcw} onClick={deNovo}>Tentar de novo</Botao></span>}
+    </div>
+  )
+}
+/** Só aparece quando a resposta demora: a maioria chega antes de dar para ler. */
+function Demora() {
+  const [v, setV] = useState(false)
+  useEffect(() => { const t = setTimeout(() => setV(true), 500); return () => clearTimeout(t) }, [])
+  return v ? <span className="flex items-center gap-1.5 text-[12px] text-texto2"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />Fazendo…</span> : null
+}
+
+function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; responder: (m: string, pend: string, opcao: string, texto?: string, parte?: number) => void }) {
+  const { controle } = useEditor()
+  const r = m.resposta ?? { tipo: 'info' as const, resumo: m.texto }
+  const base = { frase: pergunta?.texto ?? '', agulha: pergunta?.agulha, selecionado: pergunta?.selecionado }
+  const alvo = { id: `dc-msg-${m.id}`, tabIndex: -1, className: 'rounded-card outline-none focus:ring-2 focus:ring-primario-borda' }
+  if (r.tipo !== 'varios') {
+    return <div {...alvo}><Cartao {...base} resposta={r} pendencia={m.pendencia} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })}
+      responder={(o) => { if (m.pendencia) responder(m.id, m.pendencia, o) }} /></div>
+  }
+  const partes = r.partes ?? []
+  const marcarParte = (k: number, o: string) => controle.marcar(m.id, { partesRespondidas: { ...controle.ler().conversa.find((x) => x.id === m.id)?.partesRespondidas, [k]: o } })
+  return (
+    <div {...alvo} className={`flex flex-col gap-1.5 ${alvo.className}`} role="group" aria-label={`${partes.length} pedidos`}>
+      {r.resumo && <p className="text-[14px] leading-5 text-texto2">{r.resumo}</p>}
+      {partes.map((p, k) => {
+        const pend = pendDaParte(p)
+        return <Cartao key={k} {...base} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o) => { if (pend) responder(m.id, pend, o, '', k) }} />
+      })}
+    </div>
+  )
+}
+
+function Convite() {
+  const { fala, projeto, escreverNoChat, largura } = useEditor()
+  const celular = largura === 'celular'
+  const exemplos = useMemo(() => exemplosDaFala(fala), [fala])
+  const ouvindo = Object.values(fala ?? {}).some((f) => f.estado === 'ouvindo')
+  return (
+    <div className={cx('flex flex-col', celular ? 'gap-2' : 'my-auto gap-3 py-2')}>
+      <h2 className="font-titulo text-[18px] font-bold tracking-[-0.02em] text-texto">Diga o que quer</h2>
+      <div className={celular ? 'order-last' : '-mt-2'}>
+        <p className="text-[14px] leading-[21px] text-texto2">Fale ou escreva do seu jeito. O app acha o ponto {projeto.videos.length > 1 ? 'nos vídeos' : 'no vídeo'} e faz na hora. Tudo tem Desfazer.</p>
+      </div>
+      <div className="dc-toque flex flex-col gap-1.5">
+        {!celular && <p className="text-[13px] text-texto2">Por exemplo:</p>}
+        {exemplos.map((e) => <Exemplo key={e} frase={e} largo usar={() => escreverNoChat(e)} />)}
+      </div>
+      {ouvindo && <p className="text-[13px] leading-[19px] text-texto2">Ainda estou ouvindo o vídeo. Já dá para pedir: o que depender da fala entra sozinho.</p>}
+    </div>
+  )
+}

@@ -1,0 +1,98 @@
+// As peças que se clicam na linha do tempo. Sem função por propriedade: quem ouve o clique é a linha inteira (data-chave e
+// data-alca), então uma peça só é redesenhada quando ela mesma muda.
+import { memo } from 'react'
+import {
+  Clapperboard, EyeOff, FastForward, Flame, Gauge, Hourglass, Image, Laugh, Music, Repeat, Scissors, Shuffle, Snowflake, Type, Vibrate, Volume2, ZoomIn,
+} from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import type { Item } from '../../../api/tiposDestaq'
+import { cx } from '../../../lib/formato'
+import { duracao, plural } from '../nomes'
+
+export type FaixaPeca = 'texto' | 'efeito' | 'midia' | 'musica'
+export const ICONE_ITEM: Record<string, LucideIcon> = {
+  texto: Type, zoom: ZoomIn, tremor: Vibrate, congelar: Snowflake, velocidade: Gauge, acelerado: FastForward, replay: Repeat, transicao: Shuffle, raiva: Flame,
+  continua: Clapperboard, video: Laugh, imagem: Image, som: Volume2, musica: Music,
+}
+export const iconeDe = (i: Item) => (i.tipo === 'midia' ? i.midia ?? 'video' : i.tipo === 'velocidade' && (i.velocidade ?? 0.5) > 1 ? 'acelerado' : i.tipo)
+const COR: Record<FaixaPeca, string> = {
+  texto: 'border-tl-texto/60 bg-tl-texto/25 [&_svg]:text-tl-texto', efeito: 'border-tl-efeito/60 bg-tl-efeito/25 [&_svg]:text-tl-efeito',
+  midia: 'border-tl-meme/60 bg-tl-meme/25 [&_svg]:text-tl-meme', musica: 'border-tl-musica/60 bg-tl-musica/25 [&_svg]:text-tl-musica',
+}
+
+/** Alça de aparar. Numa peça estreita ela vai para fora, senão não sobraria onde pegar para arrastar. */
+function Alca({ lado, fora, dedo, forte }: { lado: 'ini' | 'fim'; fora: boolean; dedo: boolean; forte: boolean }) {
+  const larg = dedo ? 24 : 9, ini = lado === 'ini'
+  return (
+    <span data-alca={lado} aria-hidden className={cx('absolute inset-y-0 z-[1] flex cursor-ew-resize', ini === fora ? 'justify-end' : 'justify-start', !forte && 'opacity-0 group-hover:opacity-100')}
+      style={{ width: larg, [ini ? 'left' : 'right']: fora ? -larg : 0 }}>
+      <span className={cx('flex h-full items-center justify-center', dedo ? 'w-3' : 'w-[9px]', forte && 'bg-primario-borda', ini ? 'rounded-l-[5px]' : 'rounded-r-[5px]')}>
+        <span className={cx('h-1/2 max-h-4 w-0.5 rounded-full', forte ? 'bg-fundo' : 'bg-texto2')} />
+      </span>
+    </span>
+  )
+}
+
+export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, dedo, lado, rot }: {
+  /** largura da coluna de nomes: o nome da peça comprida para ao lado dela enquanto rola */
+  rot: number
+  /** px livres até a próxima peça da mesma fila */
+  lado: number
+  chave: string; faixa: FaixaPeca; icone: string; nome: string; aria: string; x: number; w: number; y: number; h: number
+  escolhido: boolean; tab: boolean; desligado: boolean; esperando: boolean; dedo: boolean
+}) {
+  const Icone = desligado ? EyeOff : ICONE_ITEM[icone] ?? Type
+  const fora = w < (dedo ? 76 : 32)
+  return (
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : nome}
+      className={cx('group absolute flex cursor-grab select-none items-center rounded-md border text-[12px] font-medium leading-none text-texto', COR[faixa],
+        escolhido ? 'z-[6] !border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'hover:brightness-110',
+        desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao')}
+      style={{ left: x, width: w, top: y, height: h, touchAction: escolhido ? 'none' : undefined }}>
+      <span className={cx('pointer-events-none flex min-w-0 items-center gap-1 overflow-hidden', w > 240 ? 'sticky max-w-[220px]' : 'flex-1')} style={{ left: w > 240 ? rot : undefined, paddingLeft: escolhido && !fora ? (dedo ? 17 : 13) : w < 26 ? 2 : 6, paddingRight: escolhido && !fora ? (dedo ? 15 : 11) : 2 }}>
+        {w >= 18 && (esperando ? <Hourglass className="h-3.5 w-3.5 shrink-0 !text-atencao" aria-hidden /> : <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />)}
+        {(w >= 64 || (w >= 40 && lado <= 44)) && <span className="truncate leading-4">{nome}</span>}
+      </span>
+      {w < 64 && lado > 44 && <span aria-hidden className="pointer-events-none absolute left-full truncate leading-4 text-texto2" style={{ marginLeft: escolhido && fora ? (dedo ? 18 : 14) : 5, maxWidth: lado - (escolhido && fora ? (dedo ? 24 : 20) : 10) }}>{nome}</span>}
+      {(escolhido || (!dedo && !fora)) && <><Alca lado="ini" fora={fora} dedo={dedo} forte={escolhido} /><Alca lado="fim" fora={fora} dedo={dedo} forte={escolhido} /></>}
+    </div>
+  )
+})
+
+/** Moldura do pedaço de vídeo: as miniaturas ficam no canvas de baixo. */
+export const PecaVideo = memo(function PecaVideo({ chave, nome, aria, x, w, h, escolhido, tab, sumiu, dedo, rot }: {
+  rot: number
+  chave: string; nome: string; aria: string; x: number; w: number; h: number; escolhido: boolean; tab: boolean; sumiu: boolean; dedo: boolean
+}) {
+  const fora = w < (dedo ? 76 : 32)
+  return (
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : nome}
+      className={cx('group absolute top-0 flex cursor-pointer items-start select-none overflow-visible rounded-md border data-[arrastando]:z-[8] data-[arrastando]:bg-painel3 data-[arrastando]:opacity-90',
+        escolhido ? 'z-[6] border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha2 hover:border-contorno')}
+      style={{ left: x, width: Math.max(w, 3), height: h, touchAction: escolhido ? 'none' : undefined }}>
+      {w > 34 && (
+        <span className={cx('pointer-events-none sticky mt-[3px] flex items-center rounded bg-fundo/80 px-1 text-[12px] font-medium leading-4', sumiu ? 'text-atencao' : 'text-texto')}
+          style={{ left: rot + 3, marginLeft: escolhido && !fora ? (dedo ? 15 : 12) : 3, maxWidth: `calc(100% - ${escolhido && !fora ? (dedo ? 30 : 24) : 6}px)` }}>
+          <span className="truncate">{sumiu ? `${nome} (não achei o arquivo)` : nome}</span>
+        </span>
+      )}
+      {(escolhido || (!dedo && !fora)) && <><Alca lado="ini" fora={fora} dedo={dedo} forte={escolhido} /><Alca lado="fim" fora={fora} dedo={dedo} forte={escolhido} /></>}
+    </div>
+  )
+})
+
+/** "Cortado 12 s", na emenda. */
+export const PecaCorte = memo(function PecaCorte({ chave, x, w, y, h, curta, n, segundos, escolhido, tab }: {
+  chave: string; x: number; w: number; y: number; h: number; curta: boolean; n: number; segundos: number; escolhido: boolean; tab: boolean
+}) {
+  const texto = n > 1 ? plural(n, 'corte', 'cortes') : `Cortado ${duracao(segundos)}`
+  return (
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={n > 1 ? `${texto} bem perto, ${duracao(segundos)} no total` : texto} title={`${texto}. Clique para devolver`}
+      className={cx('absolute z-[5] flex cursor-pointer select-none items-center justify-center gap-1 whitespace-nowrap rounded-full border bg-painel text-[12px] font-medium leading-none text-texto before:absolute before:-inset-x-1 before:-inset-y-1 before:content-[""]',
+        escolhido ? 'z-[7] border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-contorno hover:bg-painel3')}
+      style={{ left: x, width: w, top: y, height: h }}>
+      {n > 1 ? <span className="num">{n}</span> : <Scissors className="h-3 w-3 shrink-0 text-texto2" aria-hidden />}
+      {!curta && <span className="num">{texto}</span>}
+    </div>
+  )
+})

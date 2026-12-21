@@ -77,7 +77,10 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   const toast = useToast()
   const { projeto, fala } = retrato
   const largura = useLargura()
-  const [selecao, setSelecao] = useState<Selecao | null>(null)
+  const [selecaoCrua, setSelecao] = useState<Selecao | null>(null)
+  // o item que nasceu na tela troca de id quando o app responde: a escolha acompanha no mesmo desenho
+  const trocados = useRef<Record<string, string>>({})
+  const selecao = useMemo(() => (selecaoCrua && trocados.current[selecaoCrua.id] ? { ...selecaoCrua, id: trocados.current[selecaoCrua.id] } : selecaoCrua), [selecaoCrua, projeto]) // eslint-disable-line react-hooks/exhaustive-deps
   const [aba, setAbaCrua] = useState<AbaEditor>(largura === 'pc' ? 'pedidos' : 'chat')
   const abaAntes = useRef<AbaEditor>(aba)
   const [foco, setFoco] = useState(false)
@@ -101,7 +104,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   }, [edl, relogio])
   useEffect(() => () => relogio.pausar(), [relogio])
 
-  useEffect(() => controle.aoTrocarIds((m) => setSelecao((s) => (s && m[s.id] ? { ...s, id: m[s.id] } : s))), [controle])
+  useEffect(() => controle.aoTrocarIds((m) => { Object.assign(trocados.current, m) }), [controle])
   useEffect(() => controle.aoAvisar((t, tipo) => (tipo === 'erro' ? toast.erro(t) : toast.info(t))), [controle, toast])
 
   const setAba = useCallback((a: AbaEditor) => { if (a !== 'ajustar') abaAntes.current = a; setAbaCrua(a) }, [])

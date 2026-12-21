@@ -17,7 +17,13 @@ export interface VideoProj {
   id: string; nome: string; dur: number; fps: number; w: number; h: number; tem_audio: boolean
   gravado_em?: string | null; sumiu?: boolean
 }
-export interface Trecho { id: string; video: string; inicio: number; fim: number }
+export interface Trecho {
+  id: string; video: string; inicio: number; fim: number
+  /** pedaço repetido: 1, 2… (sem o campo = o original) */
+  copia?: number
+  /** a pessoa dividiu aqui: não se junta sozinho ao de antes */
+  dividido?: boolean
+}
 /** centro do item em % do quadro (0 a 100) quando `modo` é "livre"; `larg_pct` só em mídia */
 export interface Pos { modo: 'alta' | 'media' | 'baixa' | 'livre' | 'auto'; x_pct?: number; y_pct?: number; larg_pct?: number }
 
@@ -32,8 +38,15 @@ export type Ancora =
 export interface Item {
   id: string; faixa: FaixaItem; tipo: TipoItem; video: string; inicio: number; fim: number
   ligado: boolean; por: QuemFez; pedido?: number | null; grupo?: string | null; ancora?: Ancora | null
-  /** pedaço copiado: diz em qual das cópias o item está */
+  /** em qual pedaço o item aparece, quando o vídeo tem pedaço repetido ("-" = o pedaço dele foi cortado); na transição, o
+   *  pedaço que começa nela */
   trecho?: string | null
+  /** número do pedaço repetido em que foi posto (sem o campo = o original) */
+  copia?: number
+  /** do começo ao fim do vídeo pronto: `video`, `inicio` e `fim` ficam só de referência */
+  inteiro?: boolean
+  /** nasceu da divisão deste outro item */
+  parte_de?: string
   /** a sugestão explica por que foi posta */
   motivo?: string
   // texto
@@ -43,21 +56,30 @@ export interface Item {
   // mídia
   origem?: OrigemMidia; ref?: string; nome?: string; midia?: TipoMidia; comeco?: number; volume_db?: number; mudo?: boolean
   borda?: boolean; params?: Record<string, unknown>; estado?: 'pronto' | 'esperando'
+  /** narração gravada à parte: presa à posição `linha` (segundos no MONTADO), por `dur` segundos, e não a uma cena */
+  papel?: 'narracao'; linha?: number | null; dur?: number; abaixar_original_db?: number
 }
 
-export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean }
+export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean; parte_de?: string }
 export interface RegraPausas {
   jeito: JeitoPausa; velocidade: number; minimo_s: number
-  excecoes: { video: string; inicio: number; fim: number; jeito: JeitoPausa }[]
+  excecoes: { id?: string; video: string; inicio: number; fim: number; jeito: JeitoPausa; parte_de?: string }[]
 }
-export interface Volume { id: string; video: string; inicio: number; fim: number; ganho_db: number }
+export interface Volume { id: string; video: string; inicio: number; fim: number; ganho_db: number; parte_de?: string }
 export interface MusicaProj {
-  id: string; faixa: string; nome: string; video: string; inicio: number; fim: number; comeco: number
+  id: string; faixa: string; nome: string; comeco: number
   volume: 'baixo' | 'medio' | 'alto'; ajuste: number; ligado: boolean
+  /** do começo ao fim do vídeo pronto: aí `video`, `inicio` e `fim` não existem */
+  inteiro?: boolean
+  video?: string; inicio?: number; fim?: number
+  /** termina em outro vídeo: `fim` é o segundo dele */
+  video_fim?: string
 }
 export interface TrocaLegenda { id: string; video?: string; inicio?: number; fim?: number; de: string; para: string; todas: boolean }
-export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number }
+export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number; parte_de?: string }
+/** x, y, w, h: fração de 0 a 1 do quadro de origem */
 export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string }
+export type PlacaIgnorada = Omit<Desfoque, 'motivo'>
 export type ChaveRegra =
   | 'legenda.ligada' | 'legenda.tamanho' | 'legenda.altura' | 'legenda.cor' | 'legenda.cor_destaque' | 'legenda.estilo'
   | 'legenda.caixa_alta' | 'legenda.fundo' | 'legenda.palavras_por_vez' | 'legenda.dinheiro' | 'legenda.hora' | 'legenda.numeros'
@@ -66,16 +88,21 @@ export interface Regra { id: string; chave: ChaveRegra | string; valor: unknown;
 export interface Pedido {
   n: number; uid?: string; quando: string; por: QuemFez; frase: string; resumo: string
   estado: 'aplicado' | 'esperando' | 'pendente' | 'desfeito'; ligado: boolean; alvos: string[]
-  ops?: Op[]; inversas?: Op[]; motivo?: string
+  /** o servidor não manda estes dois para a tela */
+  ops?: Op[]; inversas?: Op[]
+  motivo?: string; grupo?: string | null
 }
 
 export type ModoEnquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
 export interface Projeto {
   versao: number; rev: number; id: string; nome: string; canal: string; formato: Formato
-  prox: Record<string, number>
+  /** próximo id de cada letra: só o servidor (e o exemplo) tem */
+  prox?: Record<string, number>
+  /** id provisório da tela → id de verdade (também só por dentro) */
+  tmps?: Record<string, string>
   videos: VideoProj[]; trechos: Trecho[]; itens: Item[]; riscos: Risco[]; pausas: RegraPausas; volumes: Volume[]
   musicas: MusicaProj[]; legenda: { trocas: TrocaLegenda[]; esconder: EsconderLegenda[] }
-  desfoques: Desfoque[]; placas_ignoradas: unknown[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
+  desfoques: Desfoque[]; placas_ignoradas: PlacaIgnorada[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
   regras: Regra[]; pedidos: Pedido[]; pendencias: { id: string; n: number; resposta: RespostaChat }[]
   rev_gerada: number | null
 }
@@ -112,6 +139,8 @@ export interface RespostaChat {
 export interface ResumoProjeto {
   id: string; nome: string; quando: string; dur: number; miniatura: string | null
   estado: 'editando' | 'preparando' | 'gerando' | 'pronto' | 'erro' | string; pronto: boolean
+  /** 0 a 1, enquanto prepara ou gera (opcional) */
+  progresso?: number
 }
 export interface ParteBase { de: number; ate: number; url: string }
 export interface PreparoVideo {
@@ -132,7 +161,8 @@ export interface EstadoJanela { geracao: number; estado: 'fazendo' | 'pronta' | 
 export interface AbrirProjeto { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
 export interface EstadoProjeto { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
 export interface OpRecusada { i: number; motivo: string }
-export interface RespostaOps { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[] }
+export interface OpAviso { i: number; texto: string }
+export interface RespostaOps { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[]; avisos?: OpAviso[] }
 export interface RespostaPedido { rev: number; projeto: Projeto; resposta: RespostaChat; pendencia: string | null }
 
 /** [início, fim, "palavra", certeza] em segundos do vídeo de origem */
@@ -145,6 +175,8 @@ export interface OpcaoAcervo { origem: OrigemMidia; ref: string; nome: string; m
 export interface BuscaAcervo { q: string; etiqueta?: string; opcoes: OpcaoAcervo[]; para_baixar: OpcaoAcervo[]; reserva: OpcaoAcervo[]; enviar?: boolean }
 export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; modelo?: string; envio?: string }
 export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 'cancelado'; resposta?: RespostaChat; pendencia?: string | null; mensagem?: string }
+/** POST /api/escolher_videos: o que a pessoa marcou na janela do Windows (nada é copiado). Os três últimos são opcionais. */
+export interface ArquivoEscolhido { caminho: string; nome: string; tamanho: number; gravado_em?: string | null; dur?: number | null; vertical?: boolean; miniatura_url?: string | null }
 export interface NovoProjeto { arquivos: string[]; links: string[]; nome: string; formato: Formato; canal: string }
 
 // ------------------------------------------------------------------ tempo (seção 3)

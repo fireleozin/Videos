@@ -347,17 +347,19 @@ export function Contador({ valor, mudar, min = 1, max = 20, sufixo }:
   )
 }
 
-export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', rotulo }:
-  { valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; rotulo: string }) {
+export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', rotulo, mostrar }:
+  { valor: number; mudar: (v: number) => void; min: number; max: number; passo?: number; sufixo?: string; rotulo: string
+    /** texto do valor quando o número da barra não diz nada à pessoa (ex.: "0,5x") */
+    mostrar?: string }) {
   const pct = ((valor - min) / (max - min)) * 100
   return (
     <div>
       <div className="-mb-1 flex items-center justify-between text-[13px]">
         <span className="text-texto2">{rotulo}</span>
-        <span className="num text-texto">{valor}{sufixo}</span>
+        <span className="num text-texto">{mostrar ?? <>{valor}{sufixo}</>}</span>
       </div>
       <input
-        type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
+        type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo} aria-valuetext={mostrar}
         onChange={(e) => mudar(Number(e.target.value))}
         className="h-8 w-full cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario"
         style={{ backgroundImage: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' }}

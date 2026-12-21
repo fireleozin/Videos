@@ -2,7 +2,7 @@
 // na memória.
 import { ErroApi, MOCK, MSG_SEM_CONEXAO, pedirAoApp } from './client'
 import type {
-  AbrirProjeto, BuscaAcervo, EstadoProjeto, EstimativaIA, Fala, NovoProjeto, Op, OrigemMidia, PedidoIA, QuemFez, ResumoProjeto, RespostaOps, RespostaPedido, TipoMidia,
+  AbrirProjeto, ArquivoEscolhido, BuscaAcervo, EstadoProjeto, EstimativaIA, Fala, NovoProjeto, Op, OrigemMidia, PedidoIA, QuemFez, ResumoProjeto, RespostaOps, RespostaPedido, TipoMidia,
 } from './tiposDestaq'
 
 const chamar = <T,>(m: string, c: string, corpo?: unknown): Promise<T> =>
@@ -46,6 +46,9 @@ export const apiDestaq = {
   iaVer: (pedido: string) => chamar<PedidoIA>('GET', `/api/destaq/ia/${e(pedido)}`),
   iaCancelar: (pedido: string) => chamar<unknown>('DELETE', `/api/destaq/ia/${e(pedido)}`),
   religar: (id: string, video: string, caminho: string) => chamar<{ ok: boolean }>('POST', `${p(id)}/religar`, { video, caminho }),
+  /** abre a janela do Windows; `um` = só um arquivo (procurar o vídeo que mudou de lugar). 404 = app sem essa janela */
+  escolherVideos: (um = false) => chamar<{ arquivos: ArquivoEscolhido[] }>('POST', '/api/escolher_videos', { um }),
+  prepararDeNovo: (id: string, video: string) => chamar<{ ok: boolean }>('POST', `${p(id)}/preparar`, { video }),
   apagar: (id: string) => chamar<{ ok: boolean }>('DELETE', p(id)),
   restaurar: (id: string) => chamar<{ ok: boolean }>('POST', `${p(id)}/restaurar`),
 }

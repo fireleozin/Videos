@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, Mic, Square } from 'lucide-react'
+import { Loader2, Mic, Square, X } from 'lucide-react'
 import { MOCK, enviarArquivo } from '../api/client'
 import { cx } from '../lib/formato'
 
@@ -34,13 +34,22 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
 
 type Estado = { fase: 'parado' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
-  { aoTexto: (t: string) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void }) {
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, aoComecar, aoTerminar }:
+  { aoTexto: (t: string) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
+    /** o que o modo de exemplo "ouve" */
+    exemploMock?: string
+    rotulo?: string
+    /** botão largo, de 44 px, com o nome escrito (chat do Destaq Cut) */
+    grande?: boolean
+    aoComecar?: () => void
+    /** acabou: true = o texto chegou; false = desistiu ou deu erro */
+    aoTerminar?: (ouviu: boolean) => void }) {
   const [estado, setEstado] = useState<Estado>({ fase: 'parado' })
   const [agora, setAgora] = useState(Date.now())
   const rec = useRef<MediaRecorder | null>(null)
   const partes = useRef<Blob[]>([])
   const fluxo = useRef<MediaStream | null>(null)
+  const descartar = useRef(false)
   useEffect(() => {
     aoAviso?.(estado.fase === 'erro' ? { tipo: 'erro', texto: estado.msg }
       : estado.fase === 'gravando' ? { tipo: 'info', texto: `Gravando… fale o pedido e clique de novo para parar (até ${MAX_S} s).` }
@@ -64,7 +73,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       let texto: string
       if (MOCK) {
         await new Promise((r) => setTimeout(r, 900))
-        texto = 'quero um corte só da história do brinco, mais engraçado'
+        texto = exemploMock ?? 'quero um corte só da história do brinco, mais engraçado'
       } else {
         const tipo = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'm4a' : 'webm'
         const r = await enviarArquivo('/api/transcrever_pedido', new File([blob], `pedido.${tipo}`, { type: blob.type || 'audio/webm' })).promessa as { texto: string }
@@ -72,19 +81,24 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       }
       aoTexto(texto)
       setEstado({ fase: 'parado' })
+      aoTerminar?.(true)
     } catch (e) {
       setEstado({ fase: 'erro', msg: String((e as Error)?.message ?? e) })
+      aoTerminar?.(false)
     }
   }
 
   async function gravar() {
+    aoComecar?.()
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       setEstado({ fase: 'erro', msg: 'Este navegador não grava áudio. Digite o pedido.' })
+      aoTerminar?.(false)
       return
     }
     try {
       const s = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } })
       fluxo.current = s
+      descartar.current = false
       const tipo = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/webm'].find((t) => MediaRecorder.isTypeSupported(t))
       const r = new MediaRecorder(s, tipo ? { mimeType: tipo, audioBitsPerSecond: 32000 } : undefined)
       partes.current = []
@@ -92,7 +106,8 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       r.onstop = () => {
         soltarMicrofone()
         const blob = new Blob(partes.current, { type: r.mimeType || 'audio/webm' })
-        if (blob.size < 800) setEstado({ fase: 'erro', msg: 'A gravação ficou curta demais. Clique para gravar, fale e clique de novo para parar.' })
+        if (descartar.current) { setEstado({ fase: 'parado' }); aoTerminar?.(false) }
+        else if (blob.size < 800) { setEstado({ fase: 'erro', msg: 'A gravação ficou curta demais. Clique para gravar, fale e clique de novo para parar.' }); aoTerminar?.(false) }
         else void enviar(blob)
       }
       rec.current = r
@@ -105,10 +120,35 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
       setEstado({ fase: 'erro', msg: nome === 'NotFoundError' || nome === 'OverconstrainedError'
         ? 'Não achei nenhum microfone neste PC. Conecte um (o do fone serve) e tente de novo.'
         : 'Libere o microfone no navegador: clique no cadeado ao lado do endereço e permita o Microfone.' })
+      aoTerminar?.(false)
     }
   }
   function parar() {
     try { if (rec.current && rec.current.state !== 'inactive') rec.current.stop() } catch { soltarMicrofone() }
+  }
+
+  if (grande) {
+    const s = estado.fase === 'gravando' ? Math.min(MAX_S, Math.floor((agora - estado.inicio) / 1000)) : 0
+    if (estado.fase === 'gravando') {
+      return (
+        <div className="flex min-w-0 flex-1 gap-2">
+          <button type="button" onClick={parar} aria-label="Pronto, parar de gravar"
+            className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-[10px] border border-erro bg-erro/15 px-3 text-[14px] font-semibold text-texto">
+            <span className="h-2.5 w-2.5 shrink-0 animate-pulse rounded-full bg-erro" aria-hidden />Ouvindo <span className="num">0:{String(s).padStart(2, '0')}</span>
+            <span className="ml-1 inline-flex items-center gap-1.5 border-l border-erro/40 pl-2.5"><Square className="h-3 w-3" fill="currentColor" aria-hidden />Pronto</span>
+          </button>
+          <button type="button" onClick={() => { descartar.current = true; parar() }} aria-label="Descartar a gravação" title="Descartar a gravação"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-linha text-texto2 transition-colors hover:border-linha2 hover:bg-painel2 hover:text-texto"><X className="h-4 w-4" /></button>
+        </div>
+      )
+    }
+    const ouvindo = estado.fase === 'ouvindo'
+    return (
+      <button type="button" onClick={gravar} disabled={desativado || ouvindo} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
+        className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-primario-borda bg-painel3 px-3 text-[15px] font-semibold text-texto transition-[background-color,transform] duration-150 hover:bg-primario-fundo active:scale-[.98] disabled:cursor-not-allowed disabled:border-linha2 disabled:text-texto2">
+        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className="h-[18px] w-[18px]" aria-hidden />}{ouvindo ? 'Escrevendo…' : rotulo ?? 'Falar'}
+      </button>
+    )
   }
 
   const seg = estado.fase === 'gravando' ? Math.min(MAX_S, Math.floor((agora - estado.inicio) / 1000)) : 0
@@ -122,7 +162,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
         </button>
       ) : (
         <button type="button" onClick={gravar} disabled={desativado || estado.fase === 'ouvindo'}
-          aria-label={estado.fase === 'ouvindo' ? 'Ouvindo a gravação…' : 'Falar o pedido (microfone)'}
+          aria-label={estado.fase === 'ouvindo' ? 'Ouvindo a gravação…' : rotulo ?? 'Falar o pedido (microfone)'}
           title={estado.fase === 'ouvindo' ? 'Transcrevendo no seu PC…' : `Clique para gravar e clique de novo para parar (até ${MAX_S} s)`}
           className={cx('inline-flex h-9 w-9 items-center justify-center rounded-[10px] border transition-colors disabled:cursor-not-allowed disabled:opacity-50',
             'border-linha2 bg-painel2 text-texto2 hover:border-texto3 hover:text-texto')}>

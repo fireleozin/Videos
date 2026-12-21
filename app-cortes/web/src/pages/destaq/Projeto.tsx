@@ -1,10 +1,10 @@
 // O editor do Destaq Cut: monta a grade e põe cada parte no lugar. Quem faz cada parte são os arquivos ao lado.
 import { useEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
-import { ChevronDown, ListChecks, MessageCircle, Mic, SlidersHorizontal } from 'lucide-react'
+import { ListChecks, MessageCircle, Mic, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTrilha } from '../../components/Layout'
-import { Botao, ErroCarregar, Esqueleto } from '../../components/ui'
+import { ErroCarregar, Esqueleto } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useGuardado } from '../../lib/guardado'
 import { setasRadio } from '../../lib/teclado'
@@ -12,6 +12,7 @@ import { ProvedorEditor, useControle, useEditor } from './editor'
 import type { AbaEditor } from './editor'
 import { BarraTopo } from './BarraTopo'
 import { Chat } from './Chat'
+import { contarPedidos } from './chat/pedidos'
 import { FaixaEstado, TelaSumiu } from './EstadosEditor'
 import { LinhaFaixas } from './LinhaFaixas'
 import { MiniLinha } from './MiniLinha'
@@ -50,7 +51,7 @@ const ABAS: { id: AbaEditor; nome: string; icone: LucideIcon }[] = [
 function AbasEditor({ comChat, embaixo, aoTrocar }: { comChat: boolean; embaixo?: boolean; aoTrocar?: () => void }) {
   const { aba, setAba, projeto } = useEditor()
   const lista = comChat ? ABAS : ABAS.slice(1)
-  const n = projeto.pedidos.filter((p) => p.estado !== 'desfeito').length
+  const n = contarPedidos(projeto)
   const trocar = (a: AbaEditor) => { setAba(a); aoTrocar?.() }
   return (
     <div role="tablist" aria-label="Partes do editor" className={embaixo ? 'grid h-14 grid-cols-4' : 'flex h-10 shrink-0 items-center gap-1 border-b border-linha px-2'}>
@@ -111,7 +112,6 @@ function Grade() {
       {(!celular || linhaAberta) && (
         <section aria-label="Linha do tempo" className="dc-linha relative flex flex-col border-t border-linha bg-tl-fundo">
           {!celular && <Divisoria valor={altura} mudar={setAltura} />}
-          {celular && <div className="flex shrink-0 justify-end border-b border-linha px-2 py-1"><Botao variante="fantasma" icone={ChevronDown} className="h-11" onClick={() => setLinhaAberta(false)}>Voltar ao chat</Botao></div>}
           <LinhaFaixas />
         </section>
       )}

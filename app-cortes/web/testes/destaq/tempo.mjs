@@ -3,8 +3,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { finalParaMontado, janelaFinal, meioPar, montarEdl, naGrade, paraFinal, paraMontado, paraOrigem, pedacosFinais, cortados } from '../../src/lib/destaq/edl.ts'
-import { aplicar, casarIds } from '../../src/lib/destaq/ops.ts'
+import { finalParaMontado, janelaDaMusica, janelaDaNarracao, janelaDoItem, meioPar, montarEdl, naGrade, paraFinal, paraMontado, paraOrigem, pedacosFinais, cortados } from '../../src/lib/destaq/edl.ts'
+import { aplicar, aplicarNaTela, casarIds, comTmp, trocarIds } from '../../src/lib/destaq/ops.ts'
 
 let falhas = 0
 const conferir = (nome, certo, detalhe = '') => { if (!certo) falhas++; console.log(`${certo ? 'ok   ' : 'FALHA'} ${nome}${detalhe !== '' ? ' | ' + detalhe : ''}`) }
@@ -58,6 +58,33 @@ conferir('uma recusada não derruba a outra', r.recusadas.length === 1 && r.proj
 const tela = aplicar(projeto(), [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'OI' }], 'mao', { provisorio: true }).projeto
 conferir('id provisório vira o de verdade', igual(casarIds(projeto(), tela, r.projeto), { [tela.itens[0].id]: 'i1' }))
 
+// id provisório, avisos e projeto como o servidor manda (sem `prox`)
+const { prox: _prox, ...semProx } = projeto()
+const criar = comTmp([{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'OI' }, { op: 'fala.riscar', video: 'V1', inicio: 6, fim: 7 }], 'm-1')
+const t1 = aplicar(semProx, criar, 'mao', { provisorio: true, semente: 'm-1' }).projeto
+conferir('sem prox: o id da tela é o tmp mandado', t1.itens[0].id === criar[0].tmp && t1.riscos[0].id.startsWith('tmp-') && criar[1].tmp === undefined, t1.itens[0].id)
+conferir('refeita sobre outra base, os mesmos ids', igual(aplicar({ ...semProx, nome: 'y' }, criar, 'mao', { provisorio: true, semente: 'm-1' }).projeto.riscos, t1.riscos))
+conferir('mudar pelo tmp na tela', aplicarNaTela(t1, [{ op: 'item.mover', id: criar[0].tmp, inicio: 9 }]).projeto.itens[0].inicio === 9)
+const s1 = aplicar(projeto(), criar, 'mao')
+conferir('mudar pelo tmp depois que virou i1', aplicar(s1.projeto, [{ op: 'item.mover', id: criar[0].tmp, inicio: 9 }], 'mao').projeto.itens[0].inicio === 9)
+const outra = aplicar(s1.projeto, [{ op: 'texto.inserir', video: 'V1', inicio: 12, texto: 'DE OUTRA JANELA' }], 'mao').projeto
+conferir('casar ids com outra janela no meio', igual(casarIds(semProx, t1, outra, s1.alvos), { [criar[0].tmp]: 'i1', [t1.riscos[0].id]: 'r1' }))
+conferir('trocar ids não mexe no tmp', igual(trocarIds([{ op: 'item.copiar', id: 'tmp-a', tmp: 'tmp-a' }], { 'tmp-a': 'i1' }), [{ op: 'item.copiar', id: 'i1', tmp: 'tmp-a' }]))
+r = aplicar(projeto(), [{ op: 'efeito.inserir', tipo: 'tremor', video: 'V1', inicio: 2, fim: 12 }], 'mao')
+conferir('passou do máximo: fica nele e avisa', r.projeto.itens[0].fim === 5 && igual(r.avisos, [{ i: 0, texto: 'Tremor vai até 3 segundos.' }]))
+{ const p = projeto(), q = aplicarNaTela(p, [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'A' }]).projeto; conferir('o que não mudou continua o mesmo objeto', q.trechos === p.trechos && q.musicas === p.musicas && q.legenda === p.legenda && q.pausas === p.pausas && !p.itens.length) }
+
+// onde cada coisa aparece
+e = montarEdl(projeto({ trechos: [{ id: 't1', video: 'V1', inicio: 0, fim: 20 }, { id: 't2', video: 'V2', inicio: 2, fim: 10 }, { id: 't3', video: 'V1', inicio: 0, fim: 5, copia: 1 }] }))
+const jan = (a, b) => (a === null || b === null ? a === b : perto(a[0], b[0], 0.01) && perto(a[1], b[1], 0.01))
+const musica = { id: 'm1', faixa: 'x', nome: '', comeco: 0, volume: 'medio', ajuste: 0, ligado: true }
+conferir('inteiro: do começo ao fim', jan(janelaDaMusica(e, { ...musica, inteiro: true }), [0, 33]) && jan(janelaDoItem(e, { ...vel({ tipo: 'texto' }), inteiro: true }), [0, 33]))
+conferir('pedaço do item cortado não aparece', janelaDoItem(e, vel({ tipo: 'texto', trecho: '-' })) === null)
+conferir('item na cópia', jan(janelaDoItem(e, vel({ tipo: 'texto', inicio: 1, fim: 3, trecho: 't3' })), [29, 31]))
+conferir('música que passa para outro vídeo', jan(janelaDaMusica(e, { ...musica, video: 'V1', inicio: 15, video_fim: 'V2', fim: 6 }), [15, 24]))
+conferir('música sem lugar não quebra', janelaDaMusica(e, musica) === null)
+conferir('narração fica na posição do montado', jan(janelaDaNarracao(e, { linha: 18, dur: 4 }), [18, 22]) && jan(janelaDoItem(e, vel({ tipo: 'midia', linha: 31, dur: 9 })), [31, 33]))
+
 // os mesmos casos do Python
 const dados = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/dados/destaq')
 const ler = (n) => (fs.existsSync(path.join(dados, n)) ? JSON.parse(fs.readFileSync(path.join(dados, n), 'utf8')) : null)
@@ -75,14 +102,26 @@ for (const c of casos ?? []) {
 }
 const deOps = ler('ops.json')
 if (!deOps) console.log('--    ops.json ainda não chegou (núcleo)')
+// chave por chave, na ordem das listas; some só o que é nulo. O que o caso não diz que mudou tem de estar como antes.
+const semNulos = (x) => (Array.isArray(x) ? x.map(semNulos) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).filter(([, y]) => y !== null && y !== undefined).map(([k, y]) => [k, semNulos(y)])) : x)
+const INTERNOS = new Set(['prox', 'tmps', 'rev', 'pedidos'])
+let certos = 0
 for (const c of deOps ?? []) {
-  const s = aplicar(projeto(c.antes), c.ops, c.por ?? 'mao').projeto
-  const limpo = (x) => JSON.parse(JSON.stringify(x, (q, y) => (['pedido', 'grupo', 'por', 'pedidos', 'rev', 'prox', 'inversas'].includes(q) || y === null ? undefined : y)))
-  const a = limpo(s), b = limpo(c.depois)
-  const dif = Object.keys(b).filter((q) => !igual(ordenar(a[q]), ordenar(b[q])))
-  conferir(`mudança: ${c.nome}`, !dif.length, dif.map((q) => `${q}: ${JSON.stringify(a[q])} / ${JSON.stringify(b[q])}`).join(' ').slice(0, 400))
+  const antes = JSON.stringify(c.antes)
+  const s = aplicar(c.antes, c.ops, 'mao')
+  const dif = [...new Set([...Object.keys(c.antes), ...Object.keys(c.depois), ...Object.keys(s.projeto)])].filter((q) => !INTERNOS.has(q))
+    .filter((q) => !igual(ordenar(semNulos(s.projeto[q])), ordenar(semNulos(q in c.depois ? c.depois[q] : c.antes[q]))))
+  const rec = igual(s.recusadas.map((x) => x.i), c.recusadas), intacto = JSON.stringify(c.antes) === antes
+  if (!dif.length && rec && intacto) certos++
+  conferir(`mudança: ${c.nome}`, !dif.length && rec && intacto, `${rec ? '' : `recusadas ${JSON.stringify(s.recusadas)} / ${JSON.stringify(c.recusadas)} `}${intacto ? '' : 'mexeu no projeto de entrada '}`
+    + dif.map((q) => `${q}: ${JSON.stringify(s.projeto[q])} / ${JSON.stringify(c.depois[q] ?? c.antes[q])}`).join(' ').slice(0, 400))
 }
+if (deOps) console.log(`--    mudanças iguais às do Python: ${certos} de ${deOps.length}`)
 function ordenar(x) { return Array.isArray(x) ? x.map(ordenar) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, y]) => [k, ordenar(y)])) : x }
-void janelaFinal
+{ // peso: uma mudança num projeto de 200 itens
+  const cheio = aplicar(projeto(), Array.from({ length: 200 }, (_, k) => ({ op: 'texto.inserir', video: 'V1', inicio: (k % 170) / 10, texto: `T${k}` })), 'mao').projeto
+  const ts = Array.from({ length: 200 }, () => { const a = performance.now(); aplicarNaTela(cheio, [{ op: 'item.mover', id: 'i50', inicio: 3 }]); return performance.now() - a }).sort((a, b) => a - b)
+  conferir('200 itens: uma mudança em menos de 5 ms', cheio.itens.length === 200 && ts[100] < 5, `${ts[100].toFixed(2)} ms`)
+}
 console.log(falhas ? `${falhas} falha(s)` : 'tudo certo')
 process.exit(falhas ? 1 : 0)
