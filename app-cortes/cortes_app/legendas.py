@@ -869,7 +869,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
                       hora_algarismo: bool = False) -> list:
     pal = []
     juntas = _juntar_hifens(palavras)
-    n_antes = len(juntas)
+    antes = {(x[0], x[1]) for x in juntas}
     juntas = _numeros_por_extenso(juntas, hora_algarismo=hora_algarismo)
     unidas = set()                    # índices (em pal) dos números que juntaram várias palavras faladas
     for a, b, p, seg in juntas:
@@ -879,7 +879,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
         p = mascarar_palavrao(censurar(p, censura), {"censura": censura})   # tudo o que bipa sai disfarçado
         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
-        if len(juntas) != n_antes and re.search(r"\d", p) and b - a > 0.6:
+        if (a, b) not in antes and re.search(r"\d", p) and b - a > 0.6:
             unidas.add(len(pal))
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
     for i, wd in enumerate(pal):

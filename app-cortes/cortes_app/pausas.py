@@ -246,3 +246,76 @@ def eventos_som(palavras: list, db: np.ndarray | None, reacoes: list | None = No
             ini = None
     ordem = np.argsort(out["t"])
     return {k: [out[k][i] for i in ordem] for k in out}
+
+
+# ---------------------------------------------------------------- palavra riscada (Destaq Cut)
+EMENDA_JANELA = 0.034    # s: o corte cai na grade de quadros (±17 ms), então o som em volta também tem de ser quieto
+
+
+def ponto_quieto(som: np.ndarray, t0: float, antes: float, depois: float, taxa: int = 16000) -> float:
+    """Instante (relativo a `som`) mais quieto entre antes e depois, na média de uma janela de um quadro."""
+    n = max(int(EMENDA_JANELA * taxa), 1)
+    i0, i1 = max(int((t0 - antes) * taxa), 0), min(int((t0 + depois) * taxa), len(som))
+    trecho = som[max(i0 - n // 2, 0): i1 + n // 2]
+    if i1 - i0 < 2 or len(trecho) < n + 2:
+        return t0
+    soma = np.concatenate([[0.0], np.cumsum(trecho.astype(np.float64) ** 2)])
+    media = soma[n:] - soma[:-n]
+    return (max(i0 - n // 2, 0) + int(np.argmin(media)) + n / 2) / taxa
+
+
+def gravar_emendas(corte: dict, videos: dict, transcricoes: dict) -> int:
+    """Grava em cada risco ligado `emenda` = [ini, fim]: as bordas encostadas no ponto mais quieto ali perto, sem passar
+    de 0,1 s (nem da metade) para dentro da palavra vizinha. Palavras riscadas seguidas viram um corte só. Chame quando
+    os riscos mudarem, ANTES de tempo.montar_tempo: a tela e o render leem o mesmo número. Refaz só o que mudou e, se o
+    som não abrir, deixa a borda da palavra. Devolve quantos cortes calculou."""
+    por_video: dict = {}
+    for r in corte.get("riscos") or []:
+        try:
+            ok = isinstance(r, dict) and r.get("ligado") is not False and float(r["fim"]) > float(r["inicio"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if ok:
+            por_video.setdefault(r.get("video"), []).append(r)
+    feitos = 0
+    for vid, riscos in por_video.items():
+        if vid not in videos:
+            continue
+        ws = sorted((w for w in (transcricoes.get(vid) or {}).get("palavras") or []), key=lambda w: w[0])
+        grupos: list = []
+        for r in sorted(riscos, key=lambda r: float(r["inicio"])):
+            fim = max(float(x["fim"]) for x in grupos[-1]) if grupos else None
+            if fim is not None and float(r["inicio"]) - fim <= 0.3 and not any(
+                    fim <= (float(w[0]) + _fim_real(w)) / 2 < float(r["inicio"]) for w in ws):
+                grupos[-1].append(r)
+            else:
+                grupos.append([r])
+        for g in grupos:
+            a, b = float(g[0]["inicio"]), max(float(r["fim"]) for r in g)
+            marca = f"{a:.3f}-{b:.3f}/{len(g)}"
+            if all(r.get("_emenda_de") == marca and r.get("emenda") for r in g):
+                continue
+            for r in g:
+                r.pop("emenda", None)
+                r.pop("_emenda_de", None)
+            ant = next((w for w in reversed(ws) if (float(w[0]) + _fim_real(w)) / 2 < a), None)
+            prox = next((w for w in ws if (float(w[0]) + _fim_real(w)) / 2 >= b), None)
+            fa, ia = (_fim_real(ant), float(ant[0])) if ant else (0.0, 0.0)
+            ip, fp = (float(prox[0]), _fim_real(prox)) if prox else (b + 0.3, b + 0.6)
+            antes = max(min(0.1, max(fa - ia, 0.0) / 2), min(max(a - fa, 0.0), 0.3))
+            depois = max(min(0.1, max(fp - ip, 0.0) / 2), min(max(ip - b, 0.0), 0.3))
+            dentro = min(0.06, (b - a) / 4)
+            t0 = max(a - 0.5, 0.0)
+            try:
+                som = midia.audio_16k(str(videos[vid]), t0, b + 0.5 - t0)
+            except Exception:  # noqa: BLE001  (vídeo sem som ou ilegível: fica a borda da palavra)
+                continue
+            if len(som) < 1600:
+                continue
+            qa = t0 + ponto_quieto(som, a - t0, min(antes, a), dentro)
+            qb = t0 + ponto_quieto(som, b - t0, dentro, depois)
+            bordas = [qa] + [(float(x["fim"]) + float(y["inicio"])) / 2 for x, y in zip(g, g[1:])] + [qb]
+            for r, x, y in zip(g, bordas, bordas[1:]):
+                r["emenda"], r["_emenda_de"] = [round(x, 4), round(y, 4)], marca
+            feitos += 1
+    return feitos

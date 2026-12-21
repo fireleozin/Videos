@@ -28,6 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, efeitos, midia, pausas
+from .destaq import tempo
 
 TIPOS = ("velocidade", "replay", "congelar", "zoom", "tremor", "transicao", "pronto")
 TIPOS_TEMPO = ("velocidade", "replay")          # mudam a duração: feitos depois do vídeo montado
@@ -111,6 +112,8 @@ def normalizar_edicoes(lista) -> list:
         if ini is None or ini < 0 or not isinstance(e.get("video"), str):
             continue
         tipo = e["tipo"]
+        if tipo == "congelar" and e.get("acrescenta") is True:
+            continue                   # Destaq Cut: já entrou na montagem, com tempo a mais (destaq/tempo.py)
         x = {"id": str(e.get("id") or f"e{len(out) + 1}"), "tipo": tipo, "video": e["video"], "inicio": ini}
         if tipo == "transicao":
             k = e.get("trecho")
@@ -1182,13 +1185,61 @@ def _atempo(s: float) -> str:
     return "" if abs(s - 1.0) < 1e-3 else f",atempo={s:.4f}"
 
 
+def pecas_do_projeto(corte: dict, fps: int):
+    """Passadas do projeto do Destaq Cut como peças (x, y, velocidade, é_replay), com a velocidade EXATA (quadros que
+    entram / quadros que saem), para todo tempo bater com destaq/tempo.py. None = não é projeto do Destaq Cut."""
+    ps = corte.get("_passadas")
+    return None if ps is None else [(x / fps, y / fps, (y - x) / n, que == "replay") for x, y, _, n, que in ps]
+
+
+def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: bool) -> list:
+    """Filtros de uma passada do projeto: número exato de quadros na imagem e no som."""
+    x, y, v, n, que = passada
+    m, dd = y - x, n / fps
+    imagem = f"[vs{j}]trim=start_frame={x}:end_frame={y},setpts=PTS-STARTPTS"
+    if m != n or que == "replay":
+        if que == "replay":
+            imagem += (f",scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2}:flags=bicubic,crop={W}:{H},"
+                       f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
+        if m >= 3 * n and que == "pausa":
+            imagem += f",tmix=frames={min(int(m / n), 8)}"        # rastro do movimento: não pisca
+        imagem += (f",setpts=PTS*{n}/{m},fps={fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
+                   f"setpts=PTS-STARTPTS")
+    out = [f"{imagem},setsar=1,format=yuv420p[pv{j}]"]
+    if not com_som:
+        return out
+    justo = f"atrim=end={dd:.6f},apad=whole_dur={dd:.6f},asetpts=N/SR/TB"
+    fd = min(0.012, dd / 4)
+    fades = f"afade=t=in:st=0:d={fd:.4f},afade=t=out:st={max(dd - fd, 0):.4f}:d={fd:.4f}"
+    corta = f"[as{j}]atrim=start={x / fps:.6f}:end={y / fps:.6f},asetpts=PTS-STARTPTS"
+    if m == n and que != "replay":
+        out.append(f"{corta}[pa{j}]")            # velocidade normal: som intocado, sem mexer na emenda
+    elif que == "pausa" and dd >= 0.1:
+        # som ambiente da própria pausa em velocidade normal (o começo e o fim dela): atempo borbulha no ruído
+        q = dd / 2 + 0.02
+        out += [f"[as{j}]asplit=2[aa{j}][ab{j}]",
+                f"[aa{j}]atrim=start={x / fps:.6f}:end={x / fps + q:.6f},asetpts=PTS-STARTPTS[ac{j}]",
+                f"[ab{j}]atrim=start={y / fps - q:.6f}:end={y / fps:.6f},asetpts=PTS-STARTPTS[ad{j}]",
+                f"[ac{j}][ad{j}]acrossfade=d=0.04:c1=qsin:c2=qsin,{justo}[pa{j}]"]
+    elif v > tempo.VEL_COM_SOM + 1e-6 or que == "pausa":
+        out.append(f"{corta},volume=0,atrim=end={min(dd, m / fps):.6f},{justo}[pa{j}]")
+    else:
+        s, etapas = m / n, []
+        while s < 0.5:                             # atempo só vai até 0,5: a câmera lenta de 0,25x são duas etapas
+            etapas.append(0.5)
+            s /= 0.5
+        out.append(corta + "".join(f",atempo={k:.6f}" for k in etapas + [s]) + f",{justo},{fades}[pa{j}]")
+    return out
+
+
 def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, pasta: Path, previa: bool,
                   enc: str, fps: int):
     """Sons prontos e velocidade/replay no vídeo já montado (com a legenda). Troca o arquivo no lugar e devolve a
     duração nova; None quando não há nada a fazer (ou se falhar: o vídeo sem esses efeitos fica valendo)."""
     corte.pop("_pecas_tempo", None)
     eds = normalizar_edicoes(corte.get("edicoes"))
-    if not eds:
+    do_projeto = pecas_do_projeto(corte, fps) if tem_efeito_de_tempo(corte) else None
+    if not eds and not do_projeto:
         return None
     aplicadas = corte.setdefault("_edicoes_aplicadas", [])
     pasta = Path(pasta)
@@ -1196,6 +1247,8 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     for e in eds:
         if e["tipo"] not in ("velocidade", "replay", "pronto"):
             continue
+        if corte.get("_passadas") is not None and e["tipo"] != "pronto":
+            continue                      # projeto do Destaq Cut: a conta já vem pronta de destaq/tempo.py
         jan = _janela(info_trechos, e, total)
         if not jan:
             continue
@@ -1209,7 +1262,8 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
             info = _info_pronto(e, pasta, 16, 16, t1 - t0)
             if info and info["tipo"] == "som":
                 sons.append((info["caminho"], t0, t1 - t0, e))
-    if not (vels or replays or sons):
+    muda_tempo = bool(vels or replays or do_projeto)
+    if not (muda_tempo or sons):
         return None
     try:
         inf = midia.info(str(arquivo))
@@ -1218,7 +1272,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         return None
     if not inf.tem_audio:
         sons = []                     # vídeo sem faixa de som (não acontece no render, que sempre põe uma)
-        if not (vels or replays):
+        if not muda_tempo:
             return None
     ent = ["-i", str(arquivo.resolve())]
     filtros = []
@@ -1236,15 +1290,19 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         filtros.append(f"[0:a]{''.join(mix)}amix=inputs={len(mix) + 1}:normalize=0:duration=first,"
                        f"alimiter=limit=0.94:level=disabled[amx]")
         rot_a = "[amx]"
-    pecas = _pecas(total, vels, replays) if (vels or replays) else [(0.0, total, 1.0, False)]
+    pecas = do_projeto or (_pecas(total, vels, replays) if (vels or replays) else [(0.0, total, 1.0, False)])
     n = len(pecas)
-    if vels or replays:
+    if muda_tempo:
         filtros.append(f"[0:v]split={n}" + "".join(f"[vs{j}]" for j in range(n)) if n > 1 else "[0:v]null[vs0]")
         if inf.tem_audio:
             filtros.append(f"{rot_a}asplit={n}" + "".join(f"[as{j}]" for j in range(n)) if n > 1 else f"{rot_a}anull[as0]")
         cat = []
         W, H = inf.largura, inf.altura
         for j, (x, y, s, rep) in enumerate(pecas):
+            if do_projeto:
+                filtros += _filtro_passada(j, corte["_passadas"][j], fps, W, H, inf.tem_audio)
+                cat.append(f"[pv{j}][pa{j}]" if inf.tem_audio else f"[pv{j}]")
+                continue
             extra = ""
             if rep:      # replay: um pouco mais perto e um clarão rápido no começo (fica claro que é repetição)
                 extra = (f",scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2}:flags=bicubic,crop={W}:{H},"
@@ -1295,8 +1353,11 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         _aviso(f"Editor: velocidade/replay/sons não entraram ({str(ex)[-300:]})")
         _avisar("A velocidade, o replay e os sons prontos do editor não entraram neste vídeo (erro ao montar).")
         return None
-    if vels or replays:
+    if muda_tempo:
         corte["_pecas_tempo"] = pecas      # para levar os outros tempos (capítulos, tela, música) ao vídeo novo
+    for x, y, v, _, que in corte["_passadas"] if do_projeto else []:
+        if que != "normal":
+            aplicadas.append({"tipo": que, "t": round(x / fps, 2), "dur": round((y - x) / fps, 2), "velocidade": v})
     for t0, t1, s in vels:
         aplicadas.append({"tipo": "velocidade", "t": round(t0, 2), "dur": round(t1 - t0, 2), "velocidade": s})
     for t0, t1, s in replays:
@@ -1355,6 +1416,8 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
 
 def tem_efeito_de_tempo(corte: dict) -> bool:
     """O corte tem velocidade ou replay (o vídeo muda de duração depois de montado)."""
+    if corte.get("_passadas") is not None:             # projeto do Destaq Cut (conta pronta)
+        return any(que != "normal" for *_, que in corte["_passadas"])
     return any(e["tipo"] in TIPOS_TEMPO for e in normalizar_edicoes(corte.get("edicoes")))
 
 
