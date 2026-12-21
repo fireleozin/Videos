@@ -54,7 +54,7 @@ function PilulaVideo({ texto, vazio }: { texto: string; vazio?: boolean }) {
   return (
     <span ref={ref} className={cx('num absolute flex items-center whitespace-nowrap bg-black/60 font-sans font-bold leading-none text-white', vazio && 'opacity-45')}
       style={{ left: cqw(SELO.x), top: cqw(SELO.y - alt / 2), height: cqw(alt), paddingInline: cqw(0.6 * SELO.tam), borderRadius: cqw(SELO.raio),
-        fontSize: cqw(SELO.tam), transform: escala < 1 ? `scale(${escala})` : undefined, transformOrigin: 'left center' }}>
+        fontSize: cqw(SELO.tam / 1.21) /* 46 = Fontsize do libass (1,21 em) */, transform: escala < 1 ? `scale(${escala})` : undefined, transformOrigin: 'left center' }}>
       {texto}
     </span>
   )
@@ -239,7 +239,9 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
   }
   function trocarTipo(t: TipoDesafio) {
     const padraoAntes = TEXTOS_PADRAO.has(f!.texto) || f!.texto === 'DIA {n}/{de}'
-    setAjustando({ tipo: t, ...(padraoAntes ? { texto: textoPadrao(t, f!.unidade_lado) } : {}) })
+    // Texto fixo não usa marcas: sai o texto com marcas e fica vazio para a pessoa escrever
+    const temMarca = /\{[a-z_]+\}/.test(f!.texto)
+    setAjustando({ tipo: t, ...(padraoAntes || (t === 'texto' && temMarca) ? { texto: textoPadrao(t, f!.unidade_lado) } : {}) })
   }
   function trocarUnidade(u: string) {
     const novoLado = u === 'R$' ? 'antes' : 'depois'
@@ -481,7 +483,7 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
       </div>
 
       <Modal aberto={!!ciclo} fechar={() => setCiclo(null)} titulo="Começar novo ciclo"
-        rodape={<><Botao variante="fantasma" onClick={() => setCiclo(null)}>Cancelar</Botao><Botao carregando={fechando} onClick={confirmarCiclo}>Começar</Botao></>}>
+        rodape={<><Botao variante="fantasma" onClick={() => setCiclo(null)}>Cancelar</Botao><Botao variante="primario" carregando={fechando} onClick={confirmarCiclo}>Começar</Botao></>}>
         {ciclo && (
           <div className="space-y-4">
             <p className="text-[13px] leading-5 text-texto2">O ciclo que terminou fica guardado em “Ciclos anteriores”. O novo começa no “DIA 1”{f.tipo === 'meta' ? ` com ${f.registro === 'somar' ? 'o feito zerado' : 'o valor atual como valor no começo'}` : ''}.</p>

@@ -8,7 +8,9 @@ export function textoPadrao(tipo: TipoDesafio, lado: 'antes' | 'depois' = 'antes
   if (tipo === 'meta') return lado === 'depois' ? 'DIA {n} · {feito}/{alvo_curto} {unidade}' : 'DIA {n} · META {alvo_curto}: {unidade} {feito}'
   return { dias: 'DIA {n}', episodio: 'EP {n}', texto: '' }[tipo]
 }
-export const TEXTOS_PADRAO = new Set(['DIA {n}', 'EP {n}', '', textoPadrao('meta'), textoPadrao('meta', 'depois')])
+// 1.7.3: inclui os textos antigos (migrados do selo_serie / meta de 13/12), para trocar unidade/tipo também trocar o texto
+export const TEXTOS_PADRAO = new Set(['DIA {n}', 'EP {n}', '', textoPadrao('meta'), textoPadrao('meta', 'depois'),
+  'DIA {n} · META {total_curto}: R$ {acumulado}', 'DIA {n} · META {alvo_curto}: R$ {feito}'])
 
 export const PADRAO: Desafio = {
   versao: 1, ligado: false, tipo: 'dias', nome: '', texto: 'DIA {n}', vale_para: 'os_dois', comeco: '', total_dias: 0,
