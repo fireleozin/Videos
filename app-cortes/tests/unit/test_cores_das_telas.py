@@ -96,7 +96,7 @@ def _resolvido(linha: str, cor: str) -> bool:
     if re.match(r"(?:from|via|to)-black", cor):
         return True
     if cor.startswith("bg-primario"):       # tinta fraca (até 25%) não precisa: some, mas não apaga nada
-        return _forca(cor) <= 25 or bool(re.search(r"shadow-(?:botao|fio)|border-primario-(?:contorno|borda)|text-primario-texto|\bcor ?=", linha))
+        return _forca(cor) <= 25 or bool(re.search(r"shadow-(?:botao|fio|puxador)|border-primario-(?:contorno|borda)|text-primario-texto|\bcor ?=", linha))
     return False
 
 
