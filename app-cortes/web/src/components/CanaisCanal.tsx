@@ -20,7 +20,7 @@ export const TIPOS_CANAL: { id: TipoCanal; nome: string; descricao: string; icon
 /** O que muda com cada tipo (texto curto embaixo da escolha). */
 const MUDA_COM_TIPO: Record<TipoCanal, string> = {
   vlog: 'Padrões neutros: palavrão sem bipe (endereço e telefone continuam escondidos), sem desfoque de placas, pop-up de dinheiro sem rótulo e 5 cortes por lote.',
-  motorista: 'Mostra placas, passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
+  motorista: 'Placas de carro desfocadas desde o primeiro quadro (dá para desligar). Mostra passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
   podcast: 'Layout de duas pessoas recomendado, nomes de convidados sem bipe e 8 cortes por lote.',
 }
 

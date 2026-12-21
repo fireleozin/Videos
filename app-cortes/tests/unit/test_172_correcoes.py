@@ -335,3 +335,29 @@ def test_boas_vindas_so_na_primeira_abertura(limpo, cliente, app_isolado):
     # PC antigo (o do Danilo): nunca
     _gravar_cfg(ouro_canal.CFG_MINIMA)
     assert cliente.get("/api/boas-vindas").json()["mostrar"] is False
+
+
+# ---------------------------------------------------------------- tipo Motorista: placas desfocadas por padrão
+def test_canal_motorista_novo_nasce_com_placas_desfocadas(limpo, cliente):
+    from cortes_app import canal_opcoes, pipeline
+    ids = {t: cliente.post("/api/canais", json={"nome": f"Canal {t}", "tipo": t}).json()["id"]
+           for t in ("motorista", "vlog", "podcast")}
+    cfg = config.carregar()
+    assert canal_opcoes.valor(cfg, ids["motorista"], "desfocar_placas") is True
+    assert canal_opcoes.valor(cfg, ids["vlog"], "desfocar_placas") is False
+    assert canal_opcoes.valor(cfg, ids["podcast"], "desfocar_placas") is False
+    assert pipeline.cfg_do_lote({"canal": ids["motorista"]})["desfocar_placas"] is True
+    # rostos de passageiros continuam escolha por vídeo (como no canal do Danilo): nada liga sozinho
+    assert pipeline.cfg_do_lote({"canal": ids["motorista"]})["desfocar_padrao"] is False
+    # quem desliga à mão fica desligado
+    cliente.put(f"/api/canais/{ids['motorista']}/opcoes", json={"desfocar_placas": False})
+    assert canal_opcoes.valor(config.carregar(), ids["motorista"], "desfocar_placas") is False
+
+
+def test_danilo_migrado_continua_igual_com_o_padrao_novo(limpo):
+    from cortes_app import canal_opcoes
+    _gravar_cfg(dict(DANILO, canais=[{"id": "danilo", "nome": "D", "desfocar_placas": False}]))
+    cfg = config.carregar()
+    assert canal_opcoes.valor(cfg, "danilo", "desfocar_placas") is False     # o que ele escolheu fica
+    _gravar_cfg(DANILO)
+    assert canal_opcoes.valor(config.carregar(), "danilo", "desfocar_placas") is True

@@ -44,7 +44,10 @@ TIPOS = {
     "motorista": {
         "nome": "Motorista de app", "disponivel": True,
         "descricao": "Vlog dentro do carro: corridas, passageiros, estrada, quanto rendeu o dia.",
-        "padroes": {"tema": "motorista", "ocultar_nomes": True,
+        # placa de carro sempre desfocada no canal de motorista (regra do projeto, como no canal do Danilo). O
+        # desfoque de rostos de passageiros NÃO vem ligado: no Danilo ele é escolhido por vídeo (as novelinhas
+        # encenadas ficam sem desfoque), e continua sendo a opção geral "desfocar_padrao" + a escolha no Estúdio
+        "padroes": {"tema": "motorista", "ocultar_nomes": True, "desfocar_placas": True,
                     "lote": {"cortes": 5, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO}},
         "recursos": {"motorista": True, "duas_pessoas": True, "gravacao": "motorista"},
     },

@@ -1126,7 +1126,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (mOp) {
       const id = decodeURIComponent(mOp[1])
       // 1.7.2: padrão neutro (pelo tipo); o canal do Danilo tem os dele GRAVADOS (migração)
-      const padroes = { bipe_palavrao: false, desfocar_placas: false, atraso_narracao_s: 0.3, giria_transcricao: false, hora_algarismo: false,
+      const padroes = { bipe_palavrao: false, desfocar_placas: tipoMock(canais.find((c) => c.id === id)?.tipo).id === 'motorista', atraso_narracao_s: 0.3, giria_transcricao: false, hora_algarismo: false,
         ocultar_nomes: tipoMock(canais.find((c) => c.id === id)?.tipo).ocultar_nomes }
       if (id === 'danilo') opcoesPorCanal[id] ??= { bipe_palavrao: true, desfocar_placas: true, giria_transcricao: true, hora_algarismo: true }
       if (metodo === 'PUT') opcoesPorCanal[id] = { ...(opcoesPorCanal[id] ?? padroes), ...(corpo as object) }
