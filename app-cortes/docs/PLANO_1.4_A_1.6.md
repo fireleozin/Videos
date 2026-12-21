@@ -370,3 +370,16 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
 - Depois: IA local/outros provedores junto do Destaq Cut (sem Ollama no C:), efeitos que faltam (rampa, Raiva, título
   temporário, To Be Continued) no Destaq Cut, tema claro, prévia ao passar o mouse, modos de streamer e lives sob
   demanda na fase "monitor de lives". Não agora: interface em inglês, 50 cortes por execução.
+
+## 1.7.2 publicada e ASSINADA (21/12) — notas finais: funções 92, visual 91, interface 91
+- Publicação assinada: chave principal no Drive da dona (pasta "Destaq - chaves de assinatura (não apagar)"); fluxo:
+  commit do código com a versão → commit no versao.json → scripts/assinar_versao.py --conferir-github → commit
+  versao.json + versao.sig juntos.
+- Para a 1.7.3 (prioridade, achados da passada final):
+  1. ALTA (desde a 1.6.1): placa que já está na tela no 1º quadro só é confirmada pelo detector simples segundos depois
+     (sintético: "ABC1D23" nítida ~3–4 s no começo). Procurar placas desde o começo do trecho e estender o borrão
+     para trás até o início do trecho.
+  2. MÉDIA: limite de 160 pedaços por TRECHO — em trechos longos da Edição completa (5–10 min de estrada) os pedaços
+     ficam enormes (até 42% da tela). Limitar por janela de tempo (ex.: 160 por 60 s) e nunca usar o modo "tudo" antes.
+  3. Desafio do canal (auditoria §4), tipos Games/Receitas/Fitness, teste do modo sem IA em outros tipos de vídeo,
+     estilos prontos "Podcast"/"Gamer" do motor são roxos (rever cores), prévia do Estilo em "Duas pessoas" no Podcast.
