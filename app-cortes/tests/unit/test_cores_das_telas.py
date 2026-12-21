@@ -46,6 +46,12 @@ CONFERIDO = {
     "pages/lote/editor/VistasGoPro.tsx": ("border-primario", "recorte em cima do quadro do vídeo"),
     "components/ui.tsx": ("text-primario", "o visto dentro da bolinha escura da chave ligada"),
     "../tailwind.config.js": ("#ffffff26 #ffffff33", "brilho de 1 px no alto do botão cheio"),
+    # chegam com as outras funções da mesma leva (lidas no código delas: tudo desenhado em cima do quadro do vídeo)
+    "components/BarraDoVideo.tsx": ("rgb(0 rgb(2", "a barra de progresso como sai no vídeo"),
+    "components/CamadaPrevia.tsx": ("text-white rgb(0", "o crédito da fonte como sai no vídeo"),
+    "lib/barra.ts": ("#FFE14D #F5C518", "cores da barra que vão no vídeo"),
+    "components/GaleriaLegendas.tsx": ("#3c4d57 bg-black/55 text-white", "amostra da legenda em cima de uma cena"),
+    "components/pedaco/Tocador.tsx": ("text-white/70 text-white/70", "aviso em cima do quadro preto do vídeo"),
 }
 
 _UTIL = r"(?:bg|text|border(?:-[trblxyse])?|ring|ring-offset|fill|stroke|from|via|to|shadow|outline|divide|decoration|accent|caret|placeholder)"
