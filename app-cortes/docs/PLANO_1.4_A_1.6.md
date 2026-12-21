@@ -383,3 +383,12 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
      ficam enormes (até 42% da tela). Limitar por janela de tempo (ex.: 160 por 60 s) e nunca usar o modo "tudo" antes.
   3. Desafio do canal (auditoria §4), tipos Games/Receitas/Fitness, teste do modo sem IA em outros tipos de vídeo,
      estilos prontos "Podcast"/"Gamer" do motor são roxos (rever cores), prévia do Estilo em "Duas pessoas" no Podcast.
+
+## 1.7.3 — plano (21/12, premissas em scratchpad v173/PREMISSAS.md) e decisões da dona
+- 1.7.3: placas (1º quadro e limite por janela de tempo), Desafio do canal completo (prazo/novo ciclo opcionais,
+  valor inicial, {de}, EP avança no 1º render, "vale para", tela que se explica, função única do selo), estilo
+  "Podcast" sem roxo (quem já usa vira "Podcast roxo", sem mudar de cor), mock do Gamer, prévia em Duas pessoas no
+  Podcast, teste sem IA do Podcast.
+- Dona: o desafio do Danilo CONTINUA CONTANDO na virada do ano (sem prazo, sem novo ciclo automático).
+- Dona: há interessados em games E em receitas/fitness. 1.7.4: Fitness, Receitas, crédito da fonte, teste sem IA nos
+  4 tipos; Games com o layout câmera + jogo (decidir se entra na 1.7.4 ou logo depois do Destaq Cut).
