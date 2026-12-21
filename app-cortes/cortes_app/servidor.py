@@ -2200,6 +2200,11 @@ def preparar_inicio(atualizando: bool = False):
         efeitos_prontos.limpar_sobras()
     except Exception:
         pass
+    try:                                    # 1.7.4: cache de placas de versões antigas (ex.: v8) e sobras sem uso
+        from . import placas as _placas
+        threading.Thread(target=_placas.limpar_caches_antigos, daemon=True).start()
+    except Exception:
+        pass
     try:
         fila.iniciar_vigia()                # 1.6.1 (L4): fila da noite (confere a cada 20 s)
     except Exception:

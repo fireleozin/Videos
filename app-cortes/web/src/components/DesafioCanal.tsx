@@ -52,7 +52,7 @@ function PilulaVideo({ texto, vazio }: { texto: string; vazio?: boolean }) {
   }, [texto])
   const alt = 1.5 * SELO.tam
   return (
-    <span ref={ref} className={cx('num absolute flex items-center whitespace-nowrap bg-black/60 font-sans font-bold leading-none text-white', vazio && 'opacity-45')}
+    <span ref={ref} className={cx('absolute flex items-center whitespace-nowrap bg-black/60 font-sans font-bold leading-none text-white', vazio && 'opacity-45')}
       style={{ left: cqw(SELO.x), top: cqw(SELO.y - alt / 2), height: cqw(alt), paddingInline: cqw(0.6 * SELO.tam), borderRadius: cqw(SELO.raio),
         fontSize: cqw(SELO.tam / 1.21) /* 46 = Fontsize do libass (1,21 em) */, transform: escala < 1 ? `scale(${escala})` : undefined, transformOrigin: 'left center' }}>
       {texto}

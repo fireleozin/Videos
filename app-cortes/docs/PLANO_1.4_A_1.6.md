@@ -403,3 +403,22 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   O canal do Danilo continua "motorista" por dentro, sem mudança. Fitness/Receitas/Games como tipos: CANCELADOS
   (o enquadramento câmera + jogo vira opção comum de enquadramento, depois do Destaq Cut). 1.7.4 = essa simplificação
   + rosto com borrão próprio mais suave + pendências pequenas da 1.7.3. Depois: Destaq Cut.
+
+## 1.7.4 — decisões de 21/12 (feito no código; falta críticos, premissas e publicar)
+- Dona: os "tipos de canal" são "meio nada a ver"; o app de fábrica não pode ter cara de app para motorista. A escolha
+  de tipo SAIU da tela (boas-vindas, Novo canal, "Tipo e nome no vídeo" virou "Nome no vídeo", Novidades antigas sem
+  "tipo"). Canal novo = neutro (vlog por dentro). Placa borrada aparece em Privacidade de qualquer canal (desligada no
+  novo; o detector melhor aparece quando liga), "Duas pessoas" no Estúdio para todos, "Mais sugestões" em Lote e
+  regras. Desafio: modelos neutros (dias, episódio, meta com número, texto fixo); só o canal motorista (Danilo)
+  continua com a meta em R$ sugerida. Por dentro nada muda: TIPOS, API aceita `tipo`, pacote leva o tipo, canal que
+  virou "podcast" na 1.7.2 continua (Duas pessoas recomendado, 8 cortes). Testes: tests/unit/test_174_canal_simples.py.
+- Críticos da 1.7.3 resolvidos: rosto (desfoque com motivo "rosto") com redução própria ~11 px
+  (editor_render.REDUZ_ALVO_ROSTO_PX; placa/tela/outro continuam com ~5 px; rosto junto de placa = forte; teste
+  tests/midia/test_rosto_borrao_174.py com rosto desenhado); faixa da máscara com a altura já crescida; comentário de
+  memória dos quadros guardados (150-330 MB); _varrer não descarta pendentes numa leitura vazia; cache de placas com
+  versão no nome (<chave>.v9.json; o da 1.7.3 passa para o nome novo quando é usado) e limpeza segura na abertura
+  (placas.limpar_caches_antigos: versão antiga apaga; sem versão só depois de 7 dias sem uso); selo longo encolhe no
+  motor como na prévia (legendas._tam_que_cabe); sem classe `num` na pílula da prévia.
+- Ficou para depois: "prazo herdado no novo ciclo" (nota dos críticos da 1.7.3), Fitness/Receitas/crédito da fonte e o
+  teste sem IA nos tipos (a dona tirou os tipos da tela: repensar como "receitas/fitness" entram sem escolha de tipo).
+

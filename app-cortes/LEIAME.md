@@ -152,10 +152,15 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
 
 ## Canais (cada um com suas regras e referências)
 - 1.7.2: o app é **neutro**. Instalação nova começa com um canal "Meu canal" (na primeira abertura o app pergunta o
-  nome, o tipo e como você se chama; dá para pular) e no modo **Sem IA**. Cada canal tem um **tipo** (Vlog, Motorista
-  de app, Podcast/entrevista) que só define os padrões: bipe, placas, layout de duas pessoas, rótulos de corrida.
+  nome do canal e como você se chama; dá para pular) e no modo **Sem IA**.
+- 1.7.4 (decisão da dona): **não há mais escolha de "tipo de canal" na tela**. Todo canal novo começa simples (sem
+  bipe, sem placas desfocadas); cada um liga o que quiser em Configurações › Canal › **Privacidade** (placas, bipe,
+  nomes, rostos), em **Lote e regras** ("Mais sugestões", cortes longos) e no Estúdio ("Duas pessoas"). Por dentro
+  o canal do Danilo continua "motorista" (`cortes_app/canais.py`, TIPOS): o que é só de motorista (layout motorista e
+  passageiro, rótulos de corrida, pico de corrida no clima, roteiro de gravação de motorista) só aparece nele. A API
+  ainda aceita `tipo` (telas e pacotes antigos) e o pacote do canal continua levando o tipo.
 - Em PC que já usava o app (o da dona e o do Danilo), o canal do Danilo foi migrado com tudo o que tinha (regras,
-  bipe, placas, legenda branca, 5 cortes com 2 longos, horários). Os outros canais começaram como Vlog: confira o tipo.
+  bipe, placas, legenda branca, 5 cortes com 2 longos, horários). Os outros canais começaram como Vlog (neutro).
 - O canal do Danilo vai para outro PC pelo **pacote do canal** (Configurações › Canal). Num PC novo, com só o
   "Meu canal" vazio, o canal importado vira o padrão e o "Meu canal" sai.
 - Em Configurações → Canal → **Seus canais**: criar, renomear, escolher o padrão e apagar (o apagar oferece exportar

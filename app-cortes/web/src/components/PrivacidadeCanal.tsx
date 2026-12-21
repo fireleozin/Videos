@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { OpcoesCanal } from '../api/client'
 import { avisarOpcoesCanal } from '../lib/contexto'
+import { DetectorPlacas } from './DetectorPlacas'
 import { useToast } from './Toast'
 import { ErroCarregar, Esqueleto, Interruptor } from './ui'
 
@@ -9,7 +10,8 @@ type Chave = 'desfocar_placas' | 'bipe_palavrao' | 'ocultar_nomes'
 const NOME_OPCAO: Record<Chave, string> = { desfocar_placas: 'Placas desfocadas', bipe_palavrao: 'Bipe no palavrão', ocultar_nomes: 'Esconder nomes de outras pessoas' }
 
 /** Configurações › Privacidade: o que vale por canal (placas desfocadas, bipe no palavrão, nomes). Grava na hora.
- *  1.7.2: placas só aparecem no tipo Motorista de app (ou quando o canal já ligou). */
+ *  1.7.4: tudo aparece em qualquer canal (placas desligadas no canal novo). O detector de placas melhor aparece quando
+ *  o canal liga as placas (ou no canal de motorista, o do Danilo). */
 export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { canal: string; nomeCanal: string; motorista?: boolean }) {
   const toast = useToast()
   const [op, setOp] = useState<OpcoesCanal | null>(null)
@@ -45,9 +47,9 @@ export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { cana
   const padrao = (k: Chave) => padroes && padroes[k] === op[k] ? ' (padrão do canal)' : ''
   return (
     <div className="divide-y divide-linha">
-      {(motorista || op.desfocar_placas) && <Interruptor ligado={op.desfocar_placas} desativado={salvando === 'desfocar_placas'} mudar={(v) => void mudar('desfocar_placas', v)}
+      <Interruptor ligado={op.desfocar_placas} desativado={salvando === 'desfocar_placas'} mudar={(v) => void mudar('desfocar_placas', v)}
         rotulo={`Desfocar placas de carro${padrao('desfocar_placas')}`}
-        descricao="Desde o primeiro quadro, em cortes e na edição completa. Cada lote pode mudar no Estúdio e cada corte em Editar › Desfoque." />}
+        descricao="Desde o primeiro quadro, em cortes e na edição completa. Cada lote pode mudar no Estúdio e cada corte em Editar › Desfoque." />
       <Interruptor ligado={op.bipe_palavrao} desativado={salvando === 'bipe_palavrao'} mudar={(v) => void mudar('bipe_palavrao', v)}
         rotulo={`Bipe no palavrão${padrao('bipe_palavrao')}`}
         descricao="A voz some na palavra e entra o bipe; a legenda mostra a palavra com asterisco (C*RALHO)." />
@@ -55,6 +57,7 @@ export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { cana
         rotulo={`Esconder nomes de outras pessoas${padrao('ocultar_nomes')}`}
         descricao={motorista ? 'Nome de passageiro dito na fala ganha bipe e ••• na legenda. Endereço e telefone são sempre escondidos.'
           : 'Nome de outra pessoa dito na fala ganha bipe e ••• na legenda (desligue para cortes de entrevista, em que o nome do convidado importa). Endereço e telefone são sempre escondidos.'} />
+      {(motorista || op.desfocar_placas) && <DetectorPlacas />}
     </div>
   )
 }

@@ -158,7 +158,7 @@ export default function Hoje() {
   }, [lotes.dados]) // eslint-disable-line react-hooks/exhaustive-deps
   const experiente = experienteLembrado ?? experienteAgora
   const passos = config && lotes.dados && cortes.dados ? [
-    { id: 'nome', titulo: 'Conferir o nome, o tipo e a foto do canal', feito: !ehProvisorio(identPadrao?.nome ?? config.nome_canal, identPadrao?.arroba ?? config.arroba) && (!!pp?.tem_foto || experiente),
+    { id: 'nome', titulo: 'Conferir o nome e a foto do canal', feito: !ehProvisorio(identPadrao?.nome ?? config.nome_canal, identPadrao?.arroba ?? config.arroba) && (!!pp?.tem_foto || experiente),
       para: '/configuracoes?aba=canal#canal', acao: 'Conferir' },
     ...(!experiente ? [
       { id: 'pacote', titulo: 'Importar o pacote do canal', dica: 'Se recebeu um arquivo do canal (regras, estilo, referências).', feito: !!pp?.pacote_importado,

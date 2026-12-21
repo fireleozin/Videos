@@ -1192,7 +1192,7 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       if (!d.nome_canal?.trim()) throw new ErroApi(400, 'Dê um nome ao canal.')
       const c = canais.find((x) => x.id === canalPadraoMock)!
       c.nome = d.nome_canal.trim().slice(0, 60)
-      c.tipo = tipoMock(d.tipo).id
+      if (d.tipo) c.tipo = tipoMock(d.tipo).id     // 1.7.4: a tela não manda mais o tipo
     }
     try { sessionStorage.setItem('mock-boas-vindas', '1') } catch { /* sem armazenamento */ }
     return { ok: true }

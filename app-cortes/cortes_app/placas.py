@@ -275,10 +275,13 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
 
 # ---------------------------------------------------------------- 1.7.3: seguir a placa pela aparência
 # 1.7.3 (crítico, F1): os quadros que o detector já leu (a 2ª leitura, a cada 4 quadros, em volta de toda candidata)
-# ficam guardados (cinza, JPEG, ~50 KB cada) durante o placas_do_trecho: o 1º bloco do seguimento de cada placa (1 s
-# antes da 1ª detecção e depois da última) quase sempre já está ali e não abre o vídeo de novo.
+# ficam guardados (cinza 960 px, JPEG qualidade 92) durante o placas_do_trecho: o 1º bloco do seguimento de cada placa
+# (1 s antes da 1ª detecção e depois da última) quase sempre já está ali e não abre o vídeo de novo.
+# 1.7.4 (crítico): memória medida de verdade: ~50 KB por quadro numa cena lisa e até ~110 KB numa cena cheia de
+# detalhe (estrada, folhas, chuva). Com o teto de 3000 quadros: ~150 a ~330 MB no pior caso, só enquanto o trecho é
+# lido (some no fim do placas_do_trecho; um trecho por vez).
 _GUARDA = threading.local()
-GUARDA_MAX = 3000             # quadros guardados no máximo (~150 MB no pior caso); passou disso, lê do vídeo
+GUARDA_MAX = 3000             # quadros guardados no máximo (~150-330 MB no pior caso); passou disso, lê do vídeo
 
 
 def _guardar(caminho: str, t: float, img) -> None:
@@ -436,15 +439,21 @@ def _varrer(caminho: str, inf, lados: list, para_tras: bool) -> int:
             novos = [l for l in pend if l.t_ref <= cur + bloco]
             x1 = min(cur + bloco, max(l.limite for l in ativos + novos))
         pend = [l for l in pend if l not in novos]
-        if x1 - x0 <= 0.02:
-            break
         # lados novos/no 1º bloco: todos os quadros; os outros pulam (ver _passo_lado) e, se só há desses, o bloco
         # já é lido com menos quadros (menos para converter e comparar; 4K sem cópia leve)
         jovens = novos or any(abs(cur - l.t_ref) <= SEGUIR_1O_BLOCO for l in ativos)
-        qs = _cinza_quadros(caminho, inf, x0, x1, fps if jovens else fps / SEGUIR_PULO)
-        lidos += 1
+        qs = []
+        if x1 - x0 > 0.02:
+            qs = _cinza_quadros(caminho, inf, x0, x1, fps if jovens else fps / SEGUIR_PULO)
+            lidos += 1
         if not qs:
-            break
+            # 1.7.4 (crítico): leitura vazia (trecho ilegível do arquivo, janela curta demais) para só os lados DESTA
+            # janela; os lados pendentes (outras placas, mais longe) continuam sendo seguidos. Antes era `break` e
+            # todos os pendentes ficavam sem seguimento (as pontas seguravam como antes do 1.7.3)
+            for l in ativos + novos:
+                l.fim = True
+            ativos = []
+            continue
         for l in novos:     # a aparência vem do quadro da própria detecção
             _, img = min(qs, key=lambda q: abs(q[0] - l.t_ref))
             l.modelo = _recorte(img, l.caixa)
@@ -741,6 +750,54 @@ def detector_em_uso() -> str:
     return "cv"
 
 
+# 1.7.4: versão do cache de placas (CACHE/placas/<chave>.v<N>.json). Subir quando a busca muda (o cache antigo vira
+# sobra e é apagado por limpar_caches_antigos).
+VERSAO_CACHE = 9
+SOBRA_DIAS = 7.0              # cache SEM versão no nome (1.7.3 e antes): apagado se ninguém usou há 7 dias
+_NOME_CACHE = None
+
+
+def limpar_caches_antigos(agora: float | None = None, maximo: int = 5000) -> int:
+    """1.7.4 (crítico): apaga com segurança o cache de placas que não vale mais (versões antigas, ex.: o v8 da 1.7.2,
+    que ficava no disco para sempre). Só mexe em CACHE/placas, só em arquivo comum com o nome exato do cache
+    (<20 hex>[.v<N>].json; nada de pasta, atalho ou outro arquivo), e:
+    - com versão no nome diferente da atual: apaga;
+    - sem versão no nome (1.7.3 e antes; o da 1.7.3 ainda vale e passa para o nome novo quando é usado): apaga só se
+      ninguém usou há SOBRA_DIAS dias (no pior caso a placa é procurada de novo).
+    Nunca falha (erro = deixa o arquivo). Devolve quantos apagou."""
+    import re   # noqa: PLC0415
+    import stat as st_   # noqa: PLC0415
+    import time   # noqa: PLC0415
+    global _NOME_CACHE
+    if _NOME_CACHE is None:
+        _NOME_CACHE = re.compile(r"[0-9a-f]{20}(?:\.v(\d{1,4}))?\.json")
+    agora = time.time() if agora is None else float(agora)
+    pasta = config.CACHE / "placas"
+    n = 0
+    try:
+        itens = list(os.scandir(pasta))
+    except OSError:
+        return 0
+    for e in itens[: max(int(maximo), 0)]:
+        m = _NOME_CACHE.fullmatch(e.name)
+        if not m:
+            continue
+        try:
+            info = os.lstat(e.path)
+            if not st_.S_ISREG(info.st_mode):           # atalho, pasta ou outra coisa: nunca
+                continue
+            if m.group(1) is not None:
+                velho = int(m.group(1)) != VERSAO_CACHE
+            else:
+                velho = agora - max(info.st_mtime, info.st_atime) > SOBRA_DIAS * 86400
+            if velho:
+                os.unlink(e.path)
+                n += 1
+        except OSError:
+            continue
+    return n
+
+
 def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | None = None, inf=None,
                      cortes=()) -> list:
     """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final).
@@ -755,13 +812,24 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|{cortes}|v9".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|{cortes}|v{VERSAO_CACHE}".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
-    arq = pasta / f"{chave}.json"
+    arq = pasta / f"{chave}.v{VERSAO_CACHE}.json"
     try:
         return json.loads(arq.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    # 1.7.4: cache da 1.7.3 (mesma versão, nome sem a versão): passa para o nome novo e vale igual
+    antigo = pasta / f"{chave}.json"
+    try:
+        res_ant = json.loads(antigo.read_text(encoding="utf-8"))
+        try:
+            os.replace(antigo, arq)
+        except OSError:
+            pass
+        return res_ant
     except (OSError, ValueError):
         pass
     lido = {"inf": inf}

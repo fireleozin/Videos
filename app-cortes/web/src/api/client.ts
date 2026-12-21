@@ -157,7 +157,8 @@ export const api = {
   regras: (canal?: string) => pedir<Regras>('GET', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`),
   salvarRegras: (texto: string, canal?: string) => pedir<Regras>('PUT', `/api/regras${canal ? `?canal=${encodeURIComponent(canal)}` : ''}`, { texto }),
   canais: () => pedir<ListaCanais>('GET', '/api/canais'),
-  criarCanal: (nome: string, tipo: TipoCanal = 'vlog', padrao = false) => pedir<Canal>('POST', '/api/canais', { nome, tipo, ...(padrao ? { padrao } : {}) }),
+  // 1.7.4: a tela não escolhe mais o tipo: canal novo nasce neutro (o servidor ainda aceita `tipo` de telas antigas)
+  criarCanal: (nome: string, padrao = false) => pedir<Canal>('POST', '/api/canais', { nome, ...(padrao ? { padrao } : {}) }),
   /** 1.7.2: renomear, trocar o tipo, regras do lote e identidade do canal */
   editarCanal: (canal: string, d: { nome?: string; tipo?: TipoCanal; lote?: Partial<LoteCanal>; identidade?: Partial<IdentidadeCanal> }) =>
     pedir<Canal>('PUT', `/api/canais/${encodeURIComponent(canal)}`, d),
@@ -167,7 +168,7 @@ export const api = {
   canalPadrao: (canal: string) => pedir<ListaCanais>('PUT', '/api/canais/padrao', { id: canal }),
   /** 1.7.2: boas-vindas na primeira abertura de uma instalação nova */
   boasVindas: () => pedir<{ mostrar: boolean; canal: string }>('GET', '/api/boas-vindas'),
-  responderBoasVindas: (d: { nome_canal: string; tipo: TipoCanal; seu_nome?: string } | { pular: true }) =>
+  responderBoasVindas: (d: { nome_canal: string; tipo?: TipoCanal; seu_nome?: string } | { pular: true }) =>
     pedir<unknown>('POST', '/api/boas-vindas', d),
   detalhesCanal: (canal: string) => pedir<Canal & { n_lotes: number; serie_ligada?: boolean; ocupado?: string }>('GET', `/api/canais/${encodeURIComponent(canal)}/detalhes`),
 

@@ -135,7 +135,8 @@ export function doCampo(texto: string): string {
   return texto.replace(/\[([^\]]{1,12})\]/g, (x, k: string) => m[k.toLowerCase()] ?? x)
 }
 
-// ------------------------------------------------------------ modelos prontos (mudam com o tipo do canal)
+// ------------------------------------------------------------ modelos prontos (1.7.4: neutros para todos; o canal de
+// motorista, o do Danilo, continua com a meta em R$ como sugerida)
 export type Modelo = { id: string; titulo: string; exemplo: string; aplicar: (d: Desafio, hoje: string) => Desafio }
 const fimDoAno = (hoje: string) => `${hoje.slice(0, 4)}-12-31`
 const MOD: Record<string, Modelo> = {
@@ -143,16 +144,17 @@ const MOD: Record<string, Modelo> = {
   dias: { id: 'dias', titulo: '100 dias de…', exemplo: 'DIA 12/100', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'dias', nome: d.nome && d.tipo === 'dias' ? d.nome : '100 dias', comeco: d.comeco || h, total_dias: 100, prazo: '', texto: 'DIA {n}/{de}' }) },
   episodio: { id: 'episodio', titulo: 'Episódio', exemplo: 'EP 5', aplicar: (d) => ({ ...d, ligado: true, tipo: 'episodio', nome: 'Episódios', n: d.tipo === 'episodio' ? d.n : 1, avancar: 'por_lote', texto: 'EP {n}' }) },
   seguidores: { id: 'seguidores', titulo: 'Meta de seguidores', exemplo: 'DIA 12 · 4.200/10K SEGUIDORES', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta de seguidores', unidade: 'seguidores', unidade_lado: 'depois', casas: 0, registro: 'valor_atual', sentido: 'subir', alvo: 10000, inicial: d.tipo === 'meta' && d.registro === 'valor_atual' ? d.inicial : 0, comeco: d.comeco || h, prazo: fimDoAno(h), texto: textoPadrao('meta', 'depois'), pedir_na_revisao: false }) },
-  peso: { id: 'peso', titulo: 'Meta de peso', exemplo: '89 KG · FALTAM 9', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: 'Meta de peso', unidade: 'kg', unidade_lado: 'depois', casas: 1, registro: 'valor_atual', sentido: 'descer', inicial: 92, alvo: 80, feito: 92, comeco: d.comeco || h, prazo: '', texto: '{feito} {unidade} · FALTAM {falta}', pedir_na_revisao: false }) },
 }
-/** Episódio num canal de cortes de podcast: o número é o do EP do podcast original, então não avança sozinho. */
-const EPISODIO_PODCAST: Modelo = { ...MOD.episodio, aplicar: (d, h) => ({ ...MOD.episodio.aplicar(d, h), avancar: 'manual' }) }
-/** 4 modelos, o primeiro é o sugerido para o tipo do canal. */
+/** 1.7.4: meta com número, sem assunto (a pessoa escolhe a unidade depois: R$, kg, seguidores…). */
+const META_LIVRE: Modelo = { id: 'meta', titulo: 'Meta com número', exemplo: 'DIA 12 · 40/100 LIVROS', aplicar: (d, h) => ({ ...d, ligado: true, tipo: 'meta', nome: d.tipo === 'meta' && d.nome ? d.nome : 'Minha meta', unidade: d.tipo === 'meta' ? d.unidade : 'livros', unidade_lado: d.tipo === 'meta' ? d.unidade_lado : 'depois', casas: d.tipo === 'meta' ? d.casas : 0, registro: d.tipo === 'meta' ? d.registro : 'somar', sentido: 'subir', alvo: d.tipo === 'meta' && d.alvo ? d.alvo : 100, comeco: d.comeco || h, prazo: '', texto: textoPadrao('meta', d.tipo === 'meta' ? d.unidade_lado : 'depois'), pedir_na_revisao: true }) }
+/** 1.7.4: texto fixo (sai igual em todos os vídeos). */
+const TEXTO_FIXO: Modelo = { id: 'texto', titulo: 'Texto fixo', exemplo: 'TEMPORADA 2', aplicar: (d) => ({ ...d, ligado: true, tipo: 'texto', nome: d.tipo === 'texto' && d.nome ? d.nome : 'Selo', texto: d.tipo === 'texto' && d.texto ? d.texto : 'TEMPORADA 2' }) }
+/** 4 modelos, o primeiro é o sugerido. 1.7.4 (decisão da dona): não dependem de um tipo escolhido na tela; neutros
+ *  para todos (dias, episódio, meta com número, texto fixo). Só o canal interno de motorista (o do Danilo) continua
+ *  sugerindo a meta em R$. */
 export function modelosDo(tipo?: TipoCanal | string): Modelo[] {
   if (tipo === 'motorista') return [MOD.dinheiro, MOD.dias, MOD.episodio, MOD.seguidores]
-  if (tipo === 'podcast') return [EPISODIO_PODCAST, MOD.dias, MOD.seguidores, MOD.dinheiro]
-  if (tipo === 'vlog') return [MOD.dias, MOD.episodio, MOD.seguidores, MOD.dinheiro]
-  return [MOD.seguidores, MOD.dias, MOD.episodio, MOD.peso]
+  return [MOD.dias, MOD.episodio, META_LIVRE, TEXTO_FIXO]
 }
 
 /** Como o servidor devolve (modo ?mock=1). */

@@ -157,7 +157,7 @@ const PASSOS = [
 const LAYOUTS: { id: Enquadramento; nome: string; texto: string; icone: LucideIcon; recomendado?: boolean }[] = [
   { id: 'auto', nome: 'Automático', texto: 'Segue os rostos e escolhe o melhor jeito em cada cena.', icone: Sparkles, recomendado: true },
   { id: 'rosto', nome: 'Rosto', texto: 'Recorte 9:16 acompanhando o rosto de quem fala.', icone: ScanFace },
-  { id: 'duplo', nome: 'Duas pessoas', texto: 'Quem fala mais em cima, a outra pessoa embaixo.', icone: Users },
+  { id: 'duplo', nome: 'Duas pessoas', texto: 'Quem fala mais em cima, a outra pessoa embaixo. Bom para conversa e entrevista.', icone: Users },
   { id: 'cinema', nome: 'Vertical com fundo desfocado', texto: 'Mostra a cena inteira, com o fundo desfocado.', icone: MonitorPlay },
 ]
 
@@ -1033,12 +1033,11 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   : `Como transformar o vídeo deitado${recursos.motorista ? ' da GoPro' : ''} em vídeo em pé. Dá para trocar em cada corte depois.`}>
                   <div className="grid grid-cols-2 gap-3">
                     {LAYOUTS.map((l0) => {
-                      // 1.7.2: rótulos do tipo do canal (motorista: "Motorista em cima, passageiro embaixo")
-                      // podcast/entrevista: o recomendado passa a ser "Duas pessoas" (o que a escolha do tipo promete)
+                      // "Duas pessoas" vale para qualquer canal. Só o canal interno de motorista (o do Danilo) troca o
+                      // texto; canal antigo que ficou "podcast" na 1.7.2 continua com "Duas pessoas" recomendado.
                       const podcast = canalObj?.tipo === 'podcast'
                       const l1 = podcast ? { ...l0, recomendado: l0.id === 'duplo' } : l0
-                      const l = l1.id === 'duplo' && recursos.motorista ? { ...l1, texto: 'Motorista em cima, passageiro embaixo.' }
-                        : l1.id === 'duplo' && recursos.duas_pessoas ? { ...l1, texto: `${l1.texto} Bom para conversa e entrevista.` } : l1
+                      const l = l1.id === 'duplo' && recursos.motorista ? { ...l1, texto: 'Motorista em cima, passageiro embaixo.' } : l1
                       return (
                       <CartaoOpcao key={l.id} ativo={layout === l.id} onClick={() => setLayout(l.id)}>
                         <MiniLayout id={l.id} />

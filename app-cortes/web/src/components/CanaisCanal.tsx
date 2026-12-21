@@ -1,51 +1,15 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from 'react'
-import { BookMarked, Car, Check, Download, Mic2, Pencil, Plus, Star, Trash2, Video, X } from 'lucide-react'
-import type { LucideIcon } from 'lucide-react'
+import { BookMarked, Download, Pencil, Plus, Star, Trash2, X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import { api, MOCK } from '../api/client'
 import { apiDia } from '../api/diaADia'
-import type { Canal, IdentidadeCanal, LoteCanal, TipoCanal } from '../api/types'
+import type { Canal, IdentidadeCanal, LoteCanal } from '../api/types'
 import { avisarCanaisMudaram, useCanais } from '../lib/contexto'
-import { cx } from '../lib/formato'
 import { useToast } from './Toast'
 import type { ControleSalvar } from './HashtagsCanal'
 import { Aviso, Botao, Contador, Esqueleto, Interruptor, Modal, Selecao } from './ui'
 
-/** 1.7.2: os tipos que a pessoa escolhe (o motor manda a lista; esta é a reserva com os ícones). */
-export const TIPOS_CANAL: { id: TipoCanal; nome: string; descricao: string; icone: LucideIcon }[] = [
-  { id: 'vlog', nome: 'Vlog / dia a dia', descricao: 'Você grava o seu dia, conta histórias e fala para a câmera.', icone: Video },
-  { id: 'motorista', nome: 'Motorista de app', descricao: 'Vlog dentro do carro: corridas, passageiros, estrada, quanto rendeu o dia.', icone: Car },
-  { id: 'podcast', nome: 'Podcast / entrevista', descricao: 'Cortes de conversa entre duas ou mais pessoas (o seu podcast ou o de outra pessoa).', icone: Mic2 },
-]
-/** O que muda com cada tipo (texto curto embaixo da escolha). */
-const MUDA_COM_TIPO: Record<TipoCanal, string> = {
-  vlog: 'Padrões neutros: palavrão sem bipe (endereço e telefone continuam escondidos), sem desfoque de placas, valores em R$ sem rótulo e 5 cortes por lote.',
-  motorista: 'Placas de carro desfocadas desde o primeiro quadro (dá para desligar) e 2 dos 5 cortes com mais de 1 minuto (monetização do TikTok). Mostra passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
-  podcast: 'Enquadramento “Duas pessoas” como padrão, nomes de convidados sem bipe, 8 cortes por lote e “Mais sugestões por lote” ligado (até 20 ideias para revisar).',
-}
-
-export function EscolhaTipo({ valor, mudar, compacto, idBase = 'tipo' }: { valor: TipoCanal; mudar: (t: TipoCanal) => void; compacto?: boolean; idBase?: string }) {
-  return (
-    <div role="radiogroup" aria-label="Tipo do canal" className={cx('grid gap-2', compacto ? 'grid-cols-1' : 'grid-cols-3')}>
-      {TIPOS_CANAL.map((t) => {
-        const ativo = t.id === valor
-        return (
-          <button key={t.id} id={`${idBase}-${t.id}`} type="button" role="radio" aria-checked={ativo} onClick={() => mudar(t.id)}
-            className={cx('flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors',
-              ativo ? 'border-primario bg-primario/10' : 'border-linha bg-painel2/40 hover:border-linha2 hover:bg-painel2')}>
-            <t.icone className={cx('mt-0.5 h-4 w-4 shrink-0', ativo ? 'text-primario-claro' : 'text-texto3')} aria-hidden />
-            <span className="min-w-0">
-              <span className="flex items-center gap-1.5 text-[14px] font-medium text-texto">{t.nome}{ativo && <Check className="h-3.5 w-3.5 text-primario-claro" aria-hidden />}</span>
-              <span className="mt-0.5 block text-[12px] leading-[17px] text-texto2">{t.descricao}</span>
-            </span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-/** Configurações › Canal › Seus canais: criar (com o tipo), renomear, escolher o padrão e apagar. */
+/** Configurações › Canal › Seus canais: criar, renomear, escolher o padrão e apagar. */
 export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
   const toast = useToast()
   const canais = useCanais()
@@ -87,7 +51,6 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
                 <span className="min-w-0 flex-1">
                   <span className="text-[14px] font-medium text-texto">{c.nome}</span>
                   {c.padrao && <span className="ml-2 inline-flex h-5 items-center rounded-full bg-primario/15 px-2 text-[11px] font-semibold text-primario-claro">padrão</span>}
-                  <span className="block text-[12px] text-texto3">{c.tipo_nome ?? 'Vlog / dia a dia'}</span>
                 </span>
                 <span className="flex flex-wrap items-center gap-1">
                   {!c.padrao && <Botao tam="sm" variante="fantasma" icone={Star} carregando={ocupado === c.id} onClick={() => tornarPadrao(c)}>Tornar padrão</Botao>}
@@ -113,15 +76,14 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
 function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () => void; aoCriar: () => void }) {
   const toast = useToast()
   const [nome, setNome] = useState('')
-  const [tipo, setTipo] = useState<TipoCanal>('vlog')
   const [padrao, setPadrao] = useState(false)
   const [salvando, setSalvando] = useState(false)
-  useEffect(() => { if (aberto) { setNome(''); setTipo('vlog'); setPadrao(false) } }, [aberto])
+  useEffect(() => { if (aberto) { setNome(''); setPadrao(false) } }, [aberto])
   async function criar() {
     if (!nome.trim()) return
     setSalvando(true)
     try {
-      const c = await api.criarCanal(nome.trim(), tipo, padrao)
+      const c = await api.criarCanal(nome.trim(), padrao)
       toast.ok(`Canal “${c.nome}” criado, com regras próprias e sem referências.`)
       aoCriar()
       fechar()
@@ -131,12 +93,10 @@ function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () =>
     <Modal aberto={aberto} fechar={fechar} titulo="Novo canal" largura="max-w-lg"
       rodape={<><Botao variante="fantasma" onClick={fechar}>Cancelar</Botao><Botao variante="primario" icone={Plus} carregando={salvando} disabled={!nome.trim()} onClick={criar}>Criar canal</Botao></>}>
       <label className="rotulo" htmlFor="novo-canal-nome">Nome do canal</label>
-      <input id="novo-canal-nome" className="campo" value={nome} maxLength={60} autoFocus placeholder="Ex.: Meu podcast"
+      <input id="novo-canal-nome" className="campo" value={nome} maxLength={60} autoFocus placeholder="Ex.: Meu canal de viagens"
         onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void criar() }} />
-      <div className="rotulo mt-4">Tipo do canal</div>
-      <EscolhaTipo valor={tipo} mudar={setTipo} compacto idBase="novo-tipo" />
-      <p className="mt-2 text-[12px] leading-[18px] text-texto3">{MUDA_COM_TIPO[tipo]} Tudo dá para mudar depois, no canal.</p>
-      <div className="mt-2 border-t border-linha pt-1">
+      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Começa simples: sem bipe no palavrão e sem desfoque de placas. Ligue o que quiser depois, em Privacidade.</p>
+      <div className="mt-3 border-t border-linha pt-1">
         <Interruptor ligado={padrao} mudar={setPadrao} rotulo="Usar como canal padrão" descricao="É o que abre no Estúdio e nas telas por canal." />
       </div>
     </Modal>
@@ -179,7 +139,7 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
       rodape={<><Botao variante="fantasma" onClick={fechar} autoFocus>Cancelar</Botao><Botao variante="perigo" icone={Trash2} carregando={apagando} disabled={!destino || !nomeOk} onClick={apagar}>Apagar canal</Botao></>}>
       <div className="space-y-3 text-[14px] leading-[21px] text-texto2">
         {erro && <Aviso tipo="erro" titulo="Ainda não dá para apagar">{erro}</Aviso>}
-        <p>Somem da lista: o tipo, as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e a série com a meta' : ''}. Nenhum vídeo é apagado.</p>
+        <p>Somem da lista: as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e a série com a meta' : ''}. Nenhum vídeo é apagado.</p>
         {canal && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5">
             <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências{serie ? ', estilo e a série' : ' e estilo'}.</span>
@@ -217,14 +177,15 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
   )
 }
 
-/** Configurações › Canal: tipo, nome e @ no vídeo, tela final e marca d'água DO CANAL. Salva com a página. */
+/** Configurações › Canal: nome e @ no vídeo, tela final e marca d'água DO CANAL. Salva com a página. */
 export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (m: boolean) => void; aoSalvar?: () => void }>(
   function IdentidadeDoCanal({ canal, nomeCanal, aoMudar, aoSalvar }, ref) {
     const toast = useToast()
     const canais = useCanais()
     const c = canais.canalDe(canal)
-    const original = { tipo: (c?.tipo ?? 'vlog') as TipoCanal, ...(c?.identidade ?? { nome: '', arroba: '', marca_dagua: '', tela_final: false }) }
-    const [v, setV] = useState<(IdentidadeCanal & { tipo: TipoCanal }) | null>(null)
+    // 1.7.4: sem escolha de tipo na tela (decisão da dona); o tipo interno do canal não muda daqui
+    const original: IdentidadeCanal = { ...(c?.identidade ?? { nome: '', arroba: '', marca_dagua: '', tela_final: false }) }
+    const [v, setV] = useState<IdentidadeCanal | null>(null)
     useEffect(() => { setV(null) }, [canal])
     useEffect(() => { if (c && v === null) setV(original) }, [c, v]) // eslint-disable-line react-hooks/exhaustive-deps
     const mudou = !!v && JSON.stringify(v) !== JSON.stringify(original)
@@ -233,8 +194,7 @@ export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nom
       salvar: async () => {
         if (!v || !mudou) return true
         try {
-          const { tipo, ...identidade } = v
-          await api.editarCanal(canal, { tipo, identidade })
+          await api.editarCanal(canal, { identidade: v })
           toast.ok(`“${nomeCanal}” salvo.`)
           canais.recarregar()
           aoSalvar?.()
@@ -245,13 +205,10 @@ export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nom
       desfazer: () => setV(original),
     }))
     if (!v) return <Esqueleto className="h-40" />
-    const set = (k: keyof IdentidadeCanal | 'tipo', x: unknown) => setV({ ...v, [k]: x })
+    const set = (k: keyof IdentidadeCanal, x: unknown) => setV({ ...v, [k]: x })
     return (
       <div>
-        <div className="rotulo">Tipo do canal</div>
-        <EscolhaTipo valor={v.tipo} mudar={(t) => set('tipo', t)} idBase={`tipo-${canal}`} />
-        <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{MUDA_COM_TIPO[v.tipo]} O tipo só muda os padrões: o que você já escolheu no canal continua.</p>
-        <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-4">
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4">
           <div><label className="rotulo" htmlFor={`ident-nome-${canal}`}>Nome que aparece no vídeo</label>
             <input id={`ident-nome-${canal}`} className="campo" value={v.nome} maxLength={40} placeholder="Ex.: Meu Canal" onChange={(e) => set('nome', e.target.value)} /></div>
           <div><label className="rotulo" htmlFor={`ident-arroba-${canal}`}>@ nas redes</label>

@@ -1519,6 +1519,17 @@ def _pilula(t0: float, t1: float, texto: str, W: int, H: int, x: float, y: float
 SELO_PARTE_INI, SELO_PARTE_FIM = 0.2, 2.7
 
 
+def _tam_que_cabe(texto: str, tam: int, largura_max: float) -> int:
+    """1.7.4 (crítico): tamanho da letra para a pílula (texto + folga 0,6 da letra de cada lado) caber em
+    `largura_max`. Igual à prévia do Desafio (PilulaVideo encolhe a pílula inteira): selo longo (até 40 letras)
+    passava da largura do vídeo de 1080 px. Nunca aumenta; piso de 40% (o texto já vem limitado a 40 letras)."""
+    f = _fonte_pil(tam, "Inter-Bold.otf")
+    bw = _largura(f, texto) + 1.2 * tam
+    if bw <= largura_max or bw <= 0:
+        return tam
+    return max(int(tam * largura_max / bw), int(tam * 0.4), 1)
+
+
 def _selo_parte(texto: str, tit_ate: float, W: int, H: int, fim: float, ocupado: list, rostos_tempo: list) -> list:
     """Selo "PARTE 1" da história em 2 partes: a mesma pílula do selo de horário (46 px), de 0,2 a 2,7 s. O gancho está
     na tela nesse tempo: o selo fica logo ABAIXO da caixa dele (nunca por cima), à esquerda; se ali cobrir os olhos de
@@ -1576,7 +1587,9 @@ def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, 
         t = achar(tit_ate + 0.05 if tit_ate > 0 else 0.6, SELO_SERIE_DUR)
         if t is not None:
             tam_s = SELO_TAM if vertical else 34     # mesmo tamanho, fonte e alinhamento do selo de horário
-            ev += _pilula(t, t + SELO_SERIE_DUR, serie, W, H, SELO_X if vertical else 40, y, tam_s, False)
+            x_s = SELO_X if vertical else 40
+            tam_s = _tam_que_cabe(serie, tam_s, W - 2 * x_s)     # 1.7.4: selo longo encolhe (como a prévia)
+            ev += _pilula(t, t + SELO_SERIE_DUR, serie, W, H, x_s, y, tam_s, False)
             usados.append((t, t + SELO_SERIE_DUR))
             ocupado.append((y - 1.5 * tam_s / 2, y + 1.5 * tam_s / 2, t, t + SELO_SERIE_DUR))
     for tm, texto in sorted(selos, key=lambda x: x[0]):
@@ -1586,9 +1599,11 @@ def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, 
         t = achar(float(tm), SELO_DUR)
         if t is None:
             continue
-        ev += _pilula(t, t + SELO_DUR, texto, W, H, SELO_X if vertical else 40, y, tam, False)
+        x_h = SELO_X if vertical else 40
+        tam_h = _tam_que_cabe(texto, tam, W - 2 * x_h)
+        ev += _pilula(t, t + SELO_DUR, texto, W, H, x_h, y, tam_h, False)
         usados.append((t, t + SELO_DUR))
-        ocupado.append((y - alt / 2, y + alt / 2, t, t + SELO_DUR))
+        ocupado.append((y - 1.5 * tam_h / 2, y + 1.5 * tam_h / 2, t, t + SELO_DUR))
     return ev
 
 

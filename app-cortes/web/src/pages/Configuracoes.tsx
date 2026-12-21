@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { DetectorPlacas } from '../components/DetectorPlacas'
 import type { ReactNode } from 'react'
 import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -726,19 +725,18 @@ export default function Configuracoes() {
               <ListaDeCanais />
             </Secao>
 
-            <Secao id="canal" titulo="Tipo e nome no vídeo" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>O tipo de {nomeConteudo} escolhe os padrões (privacidade, pop-ups, layouts e quantos cortes por lote). O nome e o @ são os que aparecem no vídeo.</>}>
+            <Secao id="canal" titulo="Nome no vídeo" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>O nome e o @ de {nomeConteudo} que aparecem no vídeo, e os extras opcionais (tela final e marca d’água).</>}>
               <IdentidadeDoCanal ref={refIdentidade} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setIdentidadeMudou} />
             </Secao>
 
             {/* placas e bipe são POR CANAL (padrão neutro: desligados; cada canal liga o seu) */}
             <Secao id="privacidade" titulo="Privacidade" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>{motoristaConteudo ? 'Passageiros, placas e palavrão.' : 'Rostos de outras pessoas, nomes e palavrão.'} O que é de {nomeConteudo} grava na hora; os outros canais têm o seu.</>}>
+              descricao={<>{motoristaConteudo ? 'Passageiros, placas e palavrão.' : 'Rostos de outras pessoas, placas de carro, nomes e palavrão. Ligue só o que o canal precisa.'} O que é de {nomeConteudo} grava na hora; os outros canais têm o seu.</>}>
               <div className="divide-y divide-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar o rosto de outras pessoas por padrão (todos os canais)"
                   descricao={motoristaConteudo ? 'Dá para ligar ou desligar em cada lote e em cada corte. Passageiro de verdade só aparece com o rosto à vista se autorizou.' : 'Dá para ligar ou desligar em cada lote e em cada corte. Quem fala mais fica sem desfoque.'} />
                 <PrivacidadeCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} motorista={motoristaConteudo} />
-                {motoristaConteudo && <DetectorPlacas />}
               </div>
             </Secao>
 
@@ -772,7 +770,7 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos o tipo, as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
+              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
           </>

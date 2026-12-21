@@ -278,7 +278,9 @@ def test_trecho_longo_com_300_placas(tmp_path):
     assert pr.wait(timeout=600) == 0
 
     filtro = er.filtro_borrar({"borrar": juntas, "inf": inf, "pasta_borrar": str(tmp_path)}, 0)
-    assert "movie=" in filtro and filtro.count("overlay=") == 1     # grafo de tamanho fixo
+    # grafo de tamanho fixo: uma máscara por FAIXA de tamanho (1.7.4: a faixa usa a altura já crescida, como a fila
+    # de overlays; as placas deste teste ficam na divisa e podem cair em 2 faixas), nunca um overlay por placa
+    assert "movie=" in filtro and filtro.count("overlay=") == filtro.count("movie=") <= 3
     (tmp_path / "g.txt").write_text(f"[0:v]fps={LFPS},setpts=PTS-STARTPTS{filtro},format=bgr24[v]", encoding="utf-8")
     medir = ("import resource, subprocess, sys\n"
              "r = subprocess.run(sys.argv[1:], stdout=open('saida.raw', 'wb'), stderr=subprocess.PIPE)\n"

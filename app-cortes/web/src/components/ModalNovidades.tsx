@@ -13,7 +13,7 @@ import { cx } from '../lib/formato'
 import { IconeAntigo, IconeDestaq, LogoDestaq, SLOGAN } from './LogoDestaq'
 
 /** Versões com novidades, em ordem. A janela abre sozinha quando o app passa para uma versão mais nova que a última vista. */
-export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3'] as const
+export const VERSOES_NOVIDADES = ['1.4.0', '1.4.1', '1.5.0', '1.6.0', '1.6.1', '1.6.2', '1.6.3', '1.7.0', '1.7.1', '1.7.2', '1.7.3', '1.7.4'] as const
 type VersaoNovidade = (typeof VERSOES_NOVIDADES)[number]
 /** A versão mais nova com novidades. */
 export const VERSAO_NOVIDADES: VersaoNovidade = VERSOES_NOVIDADES[VERSOES_NOVIDADES.length - 1]
@@ -79,6 +79,12 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
+  // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); rostos com borrão próprio
+  { versao: '1.7.4', icone: ShieldCheck, titulo: 'Canal novo começa simples', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'Canal novo começa simples: escolha o que ligar em Privacidade (placa, bipe, rostos).',
+    textoDanilo: 'No canal do Danilo nada muda.' },
+  { versao: '1.7.4', icone: EyeOff, titulo: 'Rostos com borrão mais natural', onde: '/configuracoes?aba=canal#privacidade',
+    texto: 'Rostos de outras pessoas com um borrão mais natural.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',
@@ -89,18 +95,16 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.7.3', icone: Palette, titulo: 'Estilo Podcast novo', onde: '/aparencia',
     texto: 'O estilo pronto “Podcast” agora é coral, e a prévia mostra duas pessoas no podcast.',
     textoPcAntigo: 'Quem usava o roxo continua com ele, agora com o nome “Podcast roxo”.' },
-  // 1.7.2 — app para qualquer canal (cada canal com o seu tipo); o canal do Danilo continua igual
-  { versao: '1.7.2', icone: Tv, titulo: 'Seus canais, cada um com o seu tipo', onde: '/configuracoes?aba=canal',
-    texto: 'O app agora serve para qualquer canal: Vlog, Motorista de app ou Podcast/entrevista. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar.',
+  // 1.7.2 — app para qualquer canal; o canal do Danilo continua igual (1.7.4: textos sem "tipo de canal")
+  { versao: '1.7.2', icone: Tv, titulo: 'Seus canais, cada um com o seu jeito', onde: '/configuracoes?aba=canal',
+    texto: 'O app agora serve para qualquer canal. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar.',
     textoDanilo: 'No canal do Danilo nada muda.' },
   { versao: '1.7.2', icone: Type, titulo: 'Nome, @ e regras do lote por canal', onde: '/configuracoes?aba=canal',
     texto: 'Nome e @ no vídeo, tela final e marca d’água agora são de cada canal, assim como os cortes por lote, os longos e os horários (Configurações › Lote e regras).' },
-  { versao: '1.7.2', icone: Clapperboard, titulo: 'Confira o tipo dos outros canais', onde: '/configuracoes?aba=canal', soPcAntigo: true,
-    texto: 'Canais que você já tinha começaram como Vlog. Cortes de live ou de podcast de outra pessoa? Troque para Podcast/entrevista: nomes de convidado sem bipe e o layout de duas pessoas.' },
   { versao: '1.7.2', icone: KeyRound, titulo: 'Chaves protegidas e atualização conferida', onde: '/configuracoes?aba=ia#claude',
     texto: 'As chaves da API (Claude e ElevenLabs) ficam protegidas pelo Windows, no D:. E o app só instala uma atualização que tenha a assinatura do Destaq.' },
   { versao: '1.7.2', icone: Layers, titulo: 'Mais sugestões por lote (opcional)', onde: '/configuracoes?aba=lote',
-    texto: 'Em Lote e regras, “Mais sugestões por lote” guarda até 20 ideias com nota e motivo, recolhidas no fim da revisão. Vem desligado (no tipo Podcast/entrevista já vem ligado).' },
+    texto: 'Em Lote e regras, “Mais sugestões por lote” guarda até 20 ideias com nota e motivo, recolhidas no fim da revisão. Vem desligado.' },
   // 1.7.1 — visual novo (letra Sora nos títulos, horários grandes), com as mesmas funções nos mesmos lugares
   { versao: '1.7.1', icone: Palette, titulo: 'Visual novo, tudo no mesmo lugar', onde: '/configuracoes?aba=sistema#app',
     texto: 'Títulos com letra nova e horários grandes (09h, 21h). O menu, os botões e as funções continuam nos mesmos lugares. Quer coral nos botões? Escolha o tema “Brasa” em Configurações › Sistema e atualizações › Cores do app. Em tela pequena o menu fica mais compacto e a versão do app aparece em Ajuda.' },
