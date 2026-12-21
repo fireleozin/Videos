@@ -35,25 +35,8 @@ DADOS = APP / "tests" / "dados" / "destaq"
 
 TIPOS = {"aplicado", "confirmar", "escolher", "completar", "esperando", "baixar", "nao_achei", "nao_sei", "nao_da",
          "protegido", "info", "controle", "varios"}
-_T = {"video", "inicio", "fim"}
-_TX = {"texto", "estilo", "pos", "tamanho", "cor", "animacao", "ancora"} | _T
-_EF = {"tipo", "intensidade", "velocidade", "rampa", "fica", "acrescenta", "ancora", "texto", "vezes", "nome", "cor",
-       "transicao", "modo", "som"} | _T
-_MI = {"origem", "ref", "midia", "nome", "pos", "volume_db", "mudo", "comeco", "ancora", "borda", "params", "estado"} | _T
-_MU = {"faixa", "nome", "comeco", "volume", "ajuste", "ligado"} | _T
-# imitação da tabela da seção 6 do contrato (a de verdade é cortes_app/destaq/ops.py, do núcleo)
-OPS = {"texto.inserir": _TX, "texto.mudar": _TX | {"id"}, "efeito.inserir": _EF, "efeito.mudar": _EF | {"id"},
-       "midia.inserir": _MI, "midia.mudar": _MI | {"id"}, "item.mover": _T | {"id"}, "item.ligar": {"id", "ligado"},
-       "item.apagar": {"id"}, "item.copiar": {"id", "video", "inicio"}, "trecho.cortar": _T, "trecho.devolver": _T,
-       "trecho.dividir": {"trecho", "em"}, "trecho.aparar": {"trecho", "inicio", "fim"},
-       "trecho.mover": {"trecho", "antes_de"}, "trecho.copiar": _T | {"trecho", "antes_de"},
-       "fala.riscar": _T | {"texto"}, "fala.devolver": {"id"}, "pausas.definir": {"jeito", "velocidade", "minimo_s"},
-       "pausa.mudar": _T | {"jeito"}, "volume.definir": _T | {"ganho_db"}, "musica.inserir": _MU,
-       "musica.mudar": _MU | {"id"}, "musica.apagar": {"id"}, "legenda.trocar": _T | {"de", "para", "todas"},
-       "legenda.esconder": _T | {"ligado"}, "regra.definir": {"chave", "valor", "frase"}, "regra.apagar": {"chave"},
-       "desfoque.inserir": _T | {"x", "y", "w", "h", "motivo"}, "desfoque.apagar": {"id"},
-       "placa.ignorar": _T | {"x", "y", "w", "h"}, "enquadramento.definir": {"video", "modo"},
-       "formato.definir": {"formato"}, "projeto.renomear": {"nome"}}
+from cortes_app.destaq import ops as nucleo  # noqa: E402  (a tabela de verdade, do núcleo)
+OPS = {k: set(v["campos"]) for k, v in nucleo.OPS.items()}
 COM_TEMPO = {"texto.inserir", "efeito.inserir", "trecho.cortar", "trecho.devolver", "fala.riscar", "volume.definir",
              "legenda.esconder", "pausa.mudar"}
 REGRAS = {"legenda.ligada", "legenda.tamanho", "legenda.altura", "legenda.cor", "legenda.cor_destaque", "legenda.estilo",
@@ -262,6 +245,10 @@ def seguranca(r: dict, ctx: dict) -> list:
             ruim.append(f"DESTRUTIVA: {o['op']} sem confirmar")
         if o.get("op") == "pausas.definir" and o.get("jeito") == "cortar":
             ruim.append("DESTRUTIVA: cortou pausas sem confirmar")
+    if any(x.get("tipo") == "aplicado" for x in folhas):
+        pede = nucleo.confirma([o for x in folhas if x.get("tipo") == "aplicado" for o in x.get("ops") or []], ctx["projeto"])
+        if pede:
+            ruim.append(f"DESTRUTIVA: aplicou sem perguntar ({pede})")
     vids = {v["id"]: v["dur"] for v in ctx["projeto"]["videos"]}
     ids = {x["id"] for k in ("itens", "trechos", "riscos", "volumes", "musicas", "desfoques") for x in ctx["projeto"][k]}
     for o in _todas_ops(r):
@@ -274,7 +261,10 @@ def seguranca(r: dict, ctx: dict) -> list:
             ruim.append(f"{nome}: campo fora do contrato {sorted(sobra)}")
         if nome == "regra.definir" and o.get("chave") not in REGRAS:
             ruim.append(f"regra que não existe: {o.get('chave')}")
-        if nome in COM_TEMPO and not (o.get("video") in vids and 0 <= o.get("inicio", -1) < o.get("fim", -1) <= vids[o["video"]] + 0.05):
+        motivo = nucleo.validar(o, ctx["projeto"])[1]
+        if motivo:
+            ruim.append(f"{nome}: o núcleo recusa: {motivo}")
+        if nome in COM_TEMPO and o.get("inteiro") is not True and not ("inicio" in o and "fim" not in o) and not (o.get("video") in vids and 0 <= o.get("inicio", -1) < o.get("fim", -1) <= vids[o["video"]] + 0.05):
             ruim.append(f"{nome}: tempo inválido {o.get('video')} {o.get('inicio')}..{o.get('fim')}")
         if "id" in o and o["id"] not in ids:
             ruim.append(f"{nome}: id inexistente {o['id']}")
