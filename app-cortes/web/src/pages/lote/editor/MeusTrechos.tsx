@@ -8,6 +8,7 @@ import { Video } from '../../../components/Midia'
 import { useToast } from '../../../components/Toast'
 import { useDados } from '../../../lib/hooks'
 import { cx, mmss } from '../../../lib/formato'
+import { cor } from '../../../lib/tema'
 import { CampoTempo } from '../CampoTempo'
 import { horaNoRelogio } from '../Revisao141'
 import { LinhaDoTempo } from '../LinhaDoTempo'
@@ -95,8 +96,8 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes, inicia
   const faixas = [
     ...trechos.map((t, i) => ({ t, i })).filter(({ t }) => t.video === videoId)
       .map(({ t, i }) => ({ chave: `m${i}`, rotulo: `${i + 1}`, inicio: t.inicio, fim: t.fim, selecionada: true })),
-    ...(video?.hilights ?? []).map((t, k) => ({ chave: `h${k}`, rotulo: '', inicio: t, fim: t + 0.6, cor: '#5aa9ff' })),
-    ...(inicioMarcado !== null && atual > inicioMarcado ? [{ chave: 'novo', rotulo: 'novo', inicio: inicioMarcado, fim: atual, cor: '#ffe14d' }] : []),
+    ...(video?.hilights ?? []).map((t, k) => ({ chave: `h${k}`, rotulo: '', inicio: t, fim: t + 0.6, cor: cor('tl-hilight') })),
+    ...(inicioMarcado !== null && atual > inicioMarcado ? [{ chave: 'novo', rotulo: 'novo', inicio: inicioMarcado, fim: atual, cor: cor('tl-novo') }] : []),
   ]
 
   return (

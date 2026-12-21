@@ -14,7 +14,8 @@ import { avisoNomeNovo, useInstalarAtualizacao } from '../components/Atualizacao
 import { cx, gb } from '../lib/formato'
 import { useLiberarEspaco } from '../components/Limpeza'
 import { MedidorUso, SeletorModelo } from '../components/CustoIA'
-import { TEMAS, aplicarTema } from '../lib/tema'
+import { CoresDoApp } from '../components/CoresDoApp'
+import { rolarAte } from '../lib/rolarAte'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
 import { DesafioCanal } from '../components/DesafioCanal'
@@ -449,7 +450,7 @@ export default function Configuracoes() {
   const temForm = !!c
   useEffect(() => {
     const id = window.location.hash.slice(1)
-    if (temForm && id && abaDaSecao(id) === aba) setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80)
+    if (temForm && id && abaDaSecao(id) === aba) return rolarAte(id)
   }, [temForm, aba])
   function trocarAba(nova: IdAba) {
     setQ((x) => { const n = new URLSearchParams(x); n.set('aba', nova); return n }, { replace: true })
@@ -536,7 +537,7 @@ export default function Configuracoes() {
   // A escolha do acesso grava na hora (não espera o botão "Salvar configurações").
   /** Grava um campo na hora (sem esperar "Salvar configurações"), desfazendo se o motor recusar. */
   async function salvarNaHora<K extends keyof Config>(k: K, v: Config[K], depois?: () => void) {
-    if (!c) return
+    if (!c) return false
     const antes = c[k]
     setC((x) => (x ? { ...x, [k]: v } : x))
     setSalva((x) => (x ? { ...x, [k]: v } : x))
@@ -544,10 +545,12 @@ export default function Configuracoes() {
       await api.salvarConfig({ [k]: v } as Partial<Config>)
       atualizarConfig()
       depois?.()
+      return true
     } catch (e) {
       setC((x) => (x ? { ...x, [k]: antes } : x))
       setSalva((x) => (x ? { ...x, [k]: antes } : x))
       toast.erro(e)
+      return false
     }
   }
 
@@ -934,25 +937,7 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="app" titulo="Cores do app" descricao="Só muda as cores destas telas. O visual dos vídeos fica em Estilo dos vídeos.">
-              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4" role="radiogroup" aria-label="Tema da interface">
-                {TEMAS.map((t) => {
-                  const ativo = (c.tema_interface ?? 'brasa') === t.id
-                  return (
-                    <button key={t.id} type="button" role="radio" aria-checked={ativo}
-                      onClick={() => { aplicarTema(t.id); salvarNaHora('tema_interface', t.id) }}
-                      className={cx('relative rounded-xl border p-3 text-left transition-colors',
-                        ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                      <span className="flex h-14 items-end gap-1.5 overflow-hidden rounded-lg p-2" style={{ background: t.amostra[0] }}>
-                        <span className="h-6 flex-1 rounded-md" style={{ background: t.amostra[1] }} />
-                        <span className="h-6 w-12 rounded-md" style={{ background: t.amostra[2] }} />
-                      </span>
-                      <span className="mt-2 block text-[14px] font-medium">{t.nome}{t.id === 'faixa' && <span className="ml-1.5 text-[12px] font-normal text-texto3">padrão</span>}</span>
-                      <span className="block text-[12px] text-texto3">{t.texto}</span>
-                      {ativo && <span className="absolute right-2.5 top-2.5 flex h-5 w-5 items-center justify-center rounded-full bg-primario"><Check className="h-3 w-3 text-primario-texto" strokeWidth={3} /></span>}
-                    </button>
-                  )
-                })}
-              </div>
+              <CoresDoApp salvar={salvarNaHora} />
             </Secao>
 
             <Secao id="ajuda" titulo="Ajuda e primeiros passos" descricao="Para começar do zero num PC novo ou pedir ajuda de longe.">

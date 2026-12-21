@@ -325,7 +325,7 @@ export const CartaoCorte = memo(function CartaoCorte({
     <article aria-label={`Corte ${numero}${c.horario ? `, ${c.horario}` : ""}`}
       onClick={aoSelecionar}
       className={cx('relative rounded-card border bg-painel p-3.5 transition-colors',
-        selecionado ? 'border-white/35 shadow-[0_0_0_1px_#ffffff22]' : 'border-linha hover:border-linha2')}
+        selecionado ? 'border-selecionado shadow-selecao' : 'border-linha hover:border-linha2')}
     >
       <div className="flex gap-3.5">
         {/* prévia 9:16 (fora do lote: só a imagem fica apagada; o texto continua legível) */}
@@ -356,11 +356,11 @@ export const CartaoCorte = memo(function CartaoCorte({
             )}
             {c.previa_estado === 'gerando' && (
               <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/70 text-[12px] text-white">
-                <Loader2 className="h-5 w-5 animate-spin text-primario-claro" />Gerando prévia…
+                <Loader2 className="h-5 w-5 animate-spin text-video-destaque" />Gerando prévia…
               </div>
             )}
             {ehLongo && (
-              <span className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-black/80 px-1.5 text-[12px] font-medium leading-[18px] text-[#7CE3A8]" title="Passa de 1 minuto (monetização do TikTok)">
+              <span className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-1 rounded bg-black/80 px-1.5 text-[12px] font-medium leading-[18px] text-video-ok" title="Passa de 1 minuto (monetização do TikTok)">
                 <Timer className="h-3 w-3" />mais de 1 min
               </span>
             )}

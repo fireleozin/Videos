@@ -8,12 +8,13 @@ import { useToast } from './Toast'
 import { useApp } from '../lib/contexto'
 import { ehErroDeRede } from '../api/client'
 import { setasRadio } from '../lib/teclado'
+import { useCores } from '../lib/tema'
 
 // ------------------------------------------------------------------ botão
 type Variante = 'primario' | 'secundario' | 'fantasma' | 'perigo' | 'suave'
 const VAR: Record<Variante, string> = {
-  primario: 'bg-primario text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado shadow-[0_1px_0_#ffffff26_inset] disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
-  secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3',
+  primario: 'bg-primario text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado shadow-botao disabled:bg-painel3 disabled:text-texto3 disabled:shadow-none',
+  secundario: 'bg-painel2 text-texto border border-linha hover:border-linha2 hover:bg-painel3 disabled:bg-desligado',
   fantasma: 'text-texto2 border border-linha/70 hover:text-texto hover:bg-painel2 hover:border-linha2',
   perigo: 'bg-erro/10 text-erro border border-erro/30 hover:bg-erro/20',
   suave: 'bg-primario-fundo text-primario-claro hover:bg-primario-fundo',
@@ -210,7 +211,7 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
       className="group/int -my-1 inline-flex h-8 w-[46px] shrink-0 items-center justify-center rounded-full disabled:cursor-not-allowed disabled:opacity-50"
     >
       <span className={cx('relative inline-flex h-[24px] w-[42px] items-center rounded-full border transition-colors',
-        ligado ? 'border-primario bg-primario' : 'border-contorno bg-painel3 group-hover/int:border-texto3')}>
+        ligado ? 'border-primario-contorno bg-primario' : 'border-contorno bg-painel3 group-hover/int:border-texto3')}>
         <span className={cx('flex h-[18px] w-[18px] items-center justify-center rounded-full shadow transition-transform',
           ligado ? 'translate-x-[20px] bg-primario-texto' : 'translate-x-[2px] bg-texto3')}>
           {ligado && <Check className="h-3 w-3 text-primario" strokeWidth={3.5} aria-hidden />}
@@ -254,7 +255,7 @@ export function Abas<T extends string>({ abas, valor, mudar, rotulo, fixa, class
   }
   return (
     <div role="tablist" aria-label={rotulo}
-      className={cx('flex gap-1 overflow-x-auto border-b border-linha', fixa && 'sticky top-0 z-20 -mx-8 bg-fundo/90 px-8 backdrop-blur', className)}>
+      className={cx('flex gap-1 overflow-x-auto border-b border-linha', fixa && 'sticky top-0 z-20 -mx-8 bg-barra px-8 backdrop-blur', className)}>
       {abas.map((x, i) => {
         const ativa = x.id === valor
         return (
@@ -265,7 +266,7 @@ export function Abas<T extends string>({ abas, valor, mudar, rotulo, fixa, class
               ativa ? 'font-semibold text-texto' : 'text-texto2 hover:bg-painel2/60 hover:text-texto')}>
             {x.icone && <x.icone className={cx('h-4 w-4', ativa ? 'text-primario-claro' : 'text-texto3')} />}
             {x.nome}
-            {ativa && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primario" aria-hidden />}
+            {ativa && <span className="absolute inset-x-2 -bottom-px h-[3px] rounded-full bg-primario-contorno" aria-hidden />}
           </button>
         )
       })}
@@ -278,7 +279,7 @@ export function BarraSalvar({ mudou, salvando, salvar, desfazer, rotulo = 'Salva
   { mudou: boolean; salvando?: boolean; salvar: () => void; desfazer: () => void; rotulo?: string; texto?: string }) {
   if (!mudou) return null
   return (
-    <div className="sticky bottom-0 z-20 -mx-8 mt-6 flex animate-entra items-center justify-between border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+    <div className="sticky bottom-0 z-20 -mx-8 mt-6 flex animate-entra items-center justify-between border-t border-linha bg-barra px-8 py-3.5 backdrop-blur">
       <span className="flex items-center gap-2 text-[14px] text-texto2"><span className="h-2 w-2 rounded-full bg-atencao" aria-hidden />{texto}</span>
       <div className="flex gap-2">
         <Botao variante="fantasma" icone={Undo2} onClick={desfazer}>Desfazer</Botao>
@@ -304,7 +305,7 @@ export function Segmentado<T extends string>({ opcoes, valor, mudar, tam = 'md',
           className={cx(
             'inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-[background-color,color,transform] duration-150 active:scale-[.97]',
             tam === 'sm' ? 'h-8 px-2.5 text-[13px]' : 'h-9 px-3 text-[13px]',
-            valor === o.valor ? 'bg-painel3 text-texto shadow-[0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:text-texto',
+            valor === o.valor ? 'bg-escolhido text-texto shadow-marcado' : 'text-texto2 hover:text-texto',
           )}
         >
           {o.icone && <o.icone className="h-3.5 w-3.5" />}
@@ -337,7 +338,7 @@ export function Ficha({ ativo, onClick, children, className, titulo }:
 export function Contador({ valor, mudar, min = 1, max = 20, sufixo }:
   { valor: number; mudar: (v: number) => void; min?: number; max?: number; sufixo?: string }) {
   return (
-    <div className="inline-flex h-9 items-center rounded-[10px] border border-contorno bg-painel2">
+    <div className="inline-flex h-9 items-center rounded-[10px] border border-contorno bg-campo">
       <button type="button" aria-label="Menos" disabled={valor <= min} onClick={() => mudar(Math.max(min, valor - 1))}
         className="flex h-full w-9 items-center justify-center text-texto2 hover:text-texto disabled:opacity-30"><Minus className="h-4 w-4" /></button>
       <span className="num min-w-[76px] text-center text-[14px] font-medium">{valor}{sufixo && <span className="font-normal text-texto2"> {sufixo}</span>}</span>
@@ -360,7 +361,7 @@ export function Deslizante({ valor, mudar, min, max, passo = 1, sufixo = '%', ro
         type="range" min={min} max={max} step={passo} value={valor} aria-label={rotulo}
         onChange={(e) => mudar(Number(e.target.value))}
         className="h-8 w-full cursor-pointer appearance-none rounded-full bg-transparent bg-center bg-no-repeat accent-primario"
-        style={{ backgroundImage: `linear-gradient(90deg,rgb(var(--primario)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' }}
+        style={{ backgroundImage: `linear-gradient(90deg,rgb(var(--primario-contorno)) ${pct}%,rgb(var(--painel3)) ${pct}%)`, backgroundSize: '100% 6px' }}
       />
     </div>
   )
@@ -372,7 +373,7 @@ export function Cor({ valor, mudar, rotulo }: { valor: string; mudar: (v: string
       <span className="text-[13px] text-texto2">{rotulo}</span>
       <span className="flex items-center gap-2">
         <span className="num text-[12px] uppercase text-texto3">{valor}</span>
-        <span className="relative h-[34px] w-[34px] overflow-hidden rounded-md border border-linha2" style={{ background: valor }}>
+        <span className="relative h-[34px] w-[34px] overflow-hidden rounded-md border border-contorno-fino" style={{ background: valor }}>
           <input type="color" value={valor} onChange={(e) => mudar(e.target.value.toUpperCase())} aria-label={rotulo}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
         </span>
@@ -382,9 +383,13 @@ export function Cor({ valor, mudar, rotulo }: { valor: string; mudar: (v: string
 }
 
 // ------------------------------------------------------------------ indicadores
-export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo }:
-  { cor?: 'cinza' | 'violeta' | 'verde' | 'amarelo' | 'vermelho'; children: ReactNode; icone?: LucideIcon; className?: string; titulo?: string }) {
-  const c = {
+export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo, sobreVideo }:
+  { cor?: 'cinza' | 'violeta' | 'verde' | 'amarelo' | 'vermelho'; children: ReactNode; icone?: LucideIcon; className?: string; titulo?: string
+    /** em cima de vídeo ou miniatura: chapa cheia e as cores do escuro, iguais nos dois fundos do app */
+    sobreVideo?: boolean }) {
+  const { tema } = useCores()
+  const c = sobreVideo && cor !== 'cinza' ? cx('border-video-texto/20 bg-video-fundo/75',
+    { violeta: 'text-video-texto', verde: 'text-video-ok', amarelo: 'text-video-atencao', vermelho: 'text-video-erro' }[cor]) : {
     cinza: 'bg-painel3 text-texto2 border-linha2',
     // "violeta" (nome antigo): destaque neutro-azulado; o primário fica só para botão principal e item escolhido
     violeta: 'bg-info/10 text-info border-info/30',
@@ -393,7 +398,8 @@ export function Selo({ cor = 'cinza', children, icone: Icone, className, titulo 
     vermelho: 'bg-erro/10 text-erro border-erro/30',
   }[cor]
   return (
-    <span title={titulo} className={cx('inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[12px] font-medium', c, className)}>
+    <span title={titulo} data-tema={sobreVideo ? tema : undefined} data-fundo={sobreVideo ? 'escuro' : undefined}
+      className={cx('inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md border px-1.5 text-[12px] font-medium', c, className)}>
       {/* atenção nunca vem só pela cor: sem ícone próprio, usa o triângulo */}
       {Icone ? <Icone className="h-3 w-3 shrink-0" strokeWidth={2.4} /> : cor === 'amarelo' || cor === 'vermelho' ? <AlertTriangle className="h-3 w-3 shrink-0" strokeWidth={2.4} /> : null}
       {children}
@@ -405,7 +411,7 @@ export function Barra({ valor, className, cor = 'bg-primario', indeterminada }:
   { valor: number; className?: string; cor?: string; indeterminada?: boolean }) {
   return (
     <div className={cx('h-1.5 overflow-hidden rounded-full bg-painel3', className)} role="progressbar" aria-valuenow={Math.round(valor * 100)} aria-valuemin={0} aria-valuemax={100}>
-      <div className={cx('h-full rounded-full transition-[width] duration-500', cor, indeterminada && 'animate-pulse')}
+      <div className={cx('h-full rounded-full transition-[width] duration-500', cor, cor === 'bg-primario' && 'shadow-fio', indeterminada && 'animate-pulse')}
         style={{ width: `${Math.max(2, Math.min(100, valor * 100))}%` }} />
     </div>
   )
@@ -427,7 +433,7 @@ export function NotaPalavra({ nota, titulo, className }: { nota: number; titulo?
   return (
     <span title={titulo} aria-label={`Nota ${palavra}, ${nota} de 100`}
       className={cx('inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-lg border px-2.5 text-[13px] font-semibold', classe, className)}>
-      {palavra}<span className="num font-medium opacity-80">· {nota}</span>
+      {palavra}<span className="num font-medium opacity-[var(--apagado-a)]">· {nota}</span>
     </span>
   )
 }
@@ -553,7 +559,7 @@ export function Modal({ aberto, fechar, titulo, children, largura = 'max-w-md', 
   }, [aberto, fechar])
   if (!aberto) return null
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-[2px]" onMouseDown={fechar}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-veu p-6 backdrop-blur-[2px]" onMouseDown={fechar}>
       <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}
         className={cx('flex max-h-[calc(100dvh-48px)] w-full animate-entra flex-col rounded-2xl border border-linha2 bg-painel shadow-flutua outline-none', largura)}>
         {titulo && (

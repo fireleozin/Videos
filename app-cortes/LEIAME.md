@@ -353,8 +353,10 @@ Em **Configurações → Sistema → PC leve e fila da noite**.
   de Tarefas.
 
 ## Aparência e identidade do canal
-- **Tema da interface** (cores do app): Faixa (padrão, amarelo sobre asfalto), Painel noturno ou Grafite, em
-  Configurações › Sistema e atualizações › Cores do app.
+- **Cores do app**, em Configurações › Sistema e atualizações (muda na hora, sem precisar salvar):
+  - **Fundo:** Escuro (padrão), Claro ou Igual ao Windows (acompanha quando o Windows troca de claro para escuro);
+  - **Cor dos botões:** Brasa (coral, padrão), Mel (amarelo), Menta (verde-água) ou Grafite (sem cor).
+  Só mudam as telas do app: os vídeos saem iguais em qualquer cor.
 - Em **Estilo dos vídeos** você escolhe:
   - o estilo pronto (Padrão, Neon, Minimal, Podcast, Gamer), as cores e a posição do gancho e da legenda;
   - o selo do canal (foto e a chave de mostrar; o **nome e o @ ficam em Configurações › Canal**), a marca-d'água e

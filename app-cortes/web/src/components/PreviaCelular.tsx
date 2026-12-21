@@ -2,6 +2,7 @@ import type React from 'react'
 import { useLayoutEffect, useRef, useState } from 'react'
 import type { Aparencia, AparenciaTitulo, Config, Enquadramento } from '../api/types'
 import { cx } from '../lib/formato'
+import { usePalco } from '../lib/tema'
 import { SobreposicaoZonas } from './SobreposicaoZonas'
 import { ESTILOS_LEGENDA_NOVOS, LegendaNova } from './LegendaPrevia'
 import type { ElementoTela, Plataforma } from './SobreposicaoZonas'
@@ -256,6 +257,7 @@ export function PreviaCelular({
   motorista?: boolean
 }) {
   titulo ??= motorista ? 'Ela jurou que eu era o ex dela 😳' : 'Ninguém esperava esse final 😳'
+  const palco = usePalco()
   const w = horizontal ? largura : largura
   const h = horizontal ? (largura * 9) / 16 : (largura * 16) / 9
   const k = (horizontal ? h : w) / 1080 // escala de "px do vídeo" para px da tela
@@ -291,7 +293,8 @@ export function PreviaCelular({
     : { textShadow: `0 ${4 * k}px ${14 * k}px rgba(0,0,0,.7)` }
 
   const tela = (
-    <div className="relative overflow-hidden bg-black" style={{ width: w, height: h, borderRadius: moldura ? (horizontal ? 14 : 26) : 8 }}>
+    // ilha escura: o vídeo é o mesmo com o app no claro ou no escuro
+    <div {...palco} className="relative overflow-hidden bg-black" style={{ width: w, height: h, borderRadius: moldura ? (horizontal ? 14 : 26) : 8 }}>
       <Cena modo={horizontal ? 'cinema' : modo} carro={motorista} />
       {md.mostrar && md.texto && (
         <div className="absolute font-bold uppercase text-white/40" style={{ top: 34 * k * 2, right: 36 * k, fontSize: 30 * k, letterSpacing: '0.04em' }}>
@@ -386,7 +389,7 @@ export function PreviaCelular({
   )
   if (!moldura) return <div className={className}>{tela}</div>
   return (
-    <div className={cx('relative inline-block rounded-[34px] border border-linha2 bg-[#05060a] p-[7px] shadow-[0_30px_80px_-30px_rgb(var(--primario)/.25)]', horizontal && 'rounded-[22px]', className)}>
+    <div className={cx('relative inline-block rounded-[34px] border border-linha2 bg-[#05060a] p-[7px] shadow-celular', horizontal && 'rounded-[22px]', className)}>
       {tela}
       {!horizontal && <div className="absolute left-1/2 top-[13px] h-[5px] w-[54px] -translate-x-1/2 rounded-full bg-black/80" />}
     </div>

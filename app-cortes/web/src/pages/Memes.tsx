@@ -528,7 +528,7 @@ export default function Memes() {
               titulo="Ouça e decida: Aprovar ou Fora" onClick={() => setStatus(status === 'a_conferir' ? 'todos' : 'a_conferir')} />
             <Contador rotulo="Fora" valor={n.fora} cor="bg-texto3" ativo={status === 'fora'}
               titulo="Fora dos vídeos" onClick={() => setStatus(status === 'fora' ? 'todos' : 'fora')} />
-            <Contador rotulo="Baixados" valor={n.baixados} total={n.usaveis} cor="bg-primario" titulo="Com o arquivo pronto neste PC" />
+            <Contador rotulo="Baixados" valor={n.baixados} total={n.usaveis} cor="bg-primario-contorno" titulo="Com o arquivo pronto neste PC" />
           </div>
 
           <PainelDownload bib={dados} pedindo={pedindo} baixarTodos={() => baixar({ todos: true })} parar={parar} />

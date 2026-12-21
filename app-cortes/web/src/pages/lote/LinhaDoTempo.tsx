@@ -81,7 +81,7 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
             <>
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-1 rounded-sm bg-texto3" />Volume da fala</span>
               <span className="flex items-center gap-1.5"><span className="h-1 w-3 rounded-full bg-tl-risada" />Risadas e reações</span>
-              <span className="flex items-center gap-1.5"><span className="h-2.5 w-3 rounded-sm bg-tl-corte" />Cortes</span>
+              <span className="flex items-center gap-1.5"><span className="h-2.5 w-3 rounded-sm bg-tl-corte shadow-fio" />Cortes</span>
             </>
           )}
         </div>
@@ -125,8 +125,8 @@ export function LinhaDoTempo({ dados, faixas, atual, aoBuscar, aoEscolher, carre
           {faixas.filter((f, i) => (!f.apagada || f.selecionada) && faixas.findIndex((g) => g.chave === f.chave) === i).map((f) => (
             <g key={`lb-${f.chave}-${f.inicio}`} className="cursor-pointer" onClick={(e) => { e.stopPropagation(); aoEscolher?.(f.chave); aoBuscar(f.inicio) }}>
               <rect x={x(f.inicio)} y={3} width={Math.max(10 + f.rotulo.length * 6.4, x(f.fim) - x(f.inicio))} height={15} rx={4}
-                fill={f.cor ?? cor('tl-corte')} opacity={f.cor || f.selecionada ? 1 : 0.8} />
-              <text x={x(f.inicio) + 5} y={14} fill={f.cor ? cor('fundo') : cor('tl-corte-texto')} fontSize={10} fontWeight={700}>{f.rotulo}</text>
+                fill={f.cor ?? cor('tl-corte')} style={{ opacity: f.cor || f.selecionada ? 1 : 'var(--tl-apagado-a)' }} />
+              <text x={x(f.inicio) + 5} y={14} fill={f.cor ? cor('capitulo-texto') : cor('tl-corte-texto')} fontSize={10} fontWeight={700}>{f.rotulo}</text>
               <rect x={x(f.inicio)} y={20} width={Math.max(4, x(f.fim) - x(f.inicio))} height={ALTURA_BARRAS + 8} fill="transparent" />
             </g>
           ))}

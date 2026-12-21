@@ -243,7 +243,7 @@ function ModalRelatar({ aberto, fechar }: { aberto: boolean; fechar: () => void 
             <span role="status" className="text-[12px] tabular-nums text-texto3">{anexos.length > 0 && `${anexos.length} de ${MAX_ANEXOS} · ${bytes(total)}`}</span>
           </div>
           <div data-zona-anexos className={cx('rounded-xl border border-dashed px-3.5 py-3 transition-colors',
-            arrastando ? (cheio ? 'border-atencao/60 bg-atencao/[0.06]' : 'border-primario bg-primario-fundo') : 'border-linha2 bg-painel2')}>
+            arrastando ? (cheio ? 'border-atencao/60 bg-atencao/[0.06]' : 'border-primario-contorno bg-primario-fundo') : 'border-contorno-fino bg-painel2')}>
             {arrastando ? (
               cheio
                 ? <p className="flex items-center justify-center gap-2 py-3 text-[13px] font-medium text-atencao"><TriangleAlert className="h-4 w-4" />Limite de {MAX_ANEXOS} anexos: tire um para colocar outro</p>

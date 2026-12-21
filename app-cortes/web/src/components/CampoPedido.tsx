@@ -116,8 +116,8 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso }:
     <div className="flex flex-col items-end gap-1">
       {estado.fase === 'gravando' ? (
         <button type="button" onClick={parar} aria-label="Parar a gravação"
-          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-erro px-2.5 text-[13px] font-semibold text-white shadow-flutua">
-          <span className="h-2 w-2 animate-pulse rounded-full bg-white" aria-hidden /><Square className="h-3.5 w-3.5" fill="currentColor" />
+          className="inline-flex h-9 items-center gap-1.5 rounded-[10px] bg-erro px-2.5 text-[13px] font-semibold text-fundo shadow-flutua">
+          <span className="h-2 w-2 animate-pulse rounded-full bg-fundo" aria-hidden /><Square className="h-3.5 w-3.5" fill="currentColor" />
           <span className="num">0:{String(seg).padStart(2, '0')}</span>
         </button>
       ) : (

@@ -6,6 +6,7 @@ import { apiEditor, urlQuadro } from '../../../api/editorApi'
 import { Botao, Deslizante, Modal, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
 import { cx, mmss } from '../../../lib/formato'
+import { usePalco } from '../../../lib/tema'
 
 /** largura do recorte 9:16 num quadro 16:9, em fração da largura, para uma altura `h` (fração da altura) */
 const largura = (h: number) => h * (9 / 16) * (9 / 16)
@@ -22,6 +23,7 @@ function EditorVista({ nome, lote, v, mudar, horizontais }: {
   horizontais: string[]
 }) {
   const info = VISTA[nome]
+  const palco = usePalco()
   const vids = lote.videos.filter((x) => horizontais.includes(x.id))
   const caixa = useRef<HTMLDivElement>(null)
   const [arr, setArr] = useState<null | { x0: number; base: number }>(null)
@@ -64,7 +66,7 @@ function EditorVista({ nome, lote, v, mudar, horizontais }: {
       </div>
       <div className="grid grid-cols-[minmax(0,1fr)_92px] gap-3">
         <div className="min-w-0 space-y-2">
-          <div ref={caixa} className="relative aspect-video w-full touch-none select-none overflow-hidden rounded-lg bg-black"
+          <div ref={caixa} {...palco} className="relative aspect-video w-full touch-none select-none overflow-hidden rounded-lg bg-black"
             onPointerMove={mover} onPointerUp={() => setArr(null)} onPointerCancel={() => setArr(null)}>
             <img src={urlQuadro(lote.id, v.video, tImg)} alt="" draggable={false} className="pointer-events-none h-full w-full object-cover" />
             <div className="pointer-events-none absolute inset-0 bg-black/50" style={{ clipPath: `polygon(0 0, ${pctX(v.x)} 0, ${pctX(v.x)} 100%, 0 100%, 0 0, 100% 0, 100% 100%, ${pctX(v.x + v.w)} 100%, ${pctX(v.x + v.w)} 0, 100% 0)` }} />

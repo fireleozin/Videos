@@ -148,11 +148,11 @@ function BarraLateral() {
 
       <button
         onClick={() => nav('/estudio')}
-        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado baixa:mt-3 baixa:h-10 curta:mt-2.5 curta:h-9"
+        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-botao-forte transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado baixa:mt-3 baixa:h-10 curta:mt-2.5 curta:h-9"
       >
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
         <span className="flex-1 text-left">Novo lote</span>
-        <kbd className="rounded-md bg-white/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
+        <kbd className="rounded-md bg-primario-tecla/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
       </button>
 
       <nav className="-mx-1 mt-3 flex-1 overflow-y-auto px-1 baixa:mt-2" aria-label="Navegação principal">
@@ -260,7 +260,7 @@ function ChipAtividade() {
 function Cabecalho({ trilha }: { trilha: Migalha[] }) {
   const { sistema } = useApp()
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
+    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-barra-topo px-6 backdrop-blur xl:px-8">
       <nav aria-label="Trilha" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[13px]">
         {trilha.map((m, i) => (
           <span key={i} className={cx('flex items-center gap-1.5', i < trilha.length - 1 ? 'shrink-0' : 'min-w-0')}>
@@ -351,7 +351,7 @@ export function Layout() {
   return (
     <TrilhaCtx.Provider value={setTrilha}>
       <a href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById('conteudo')?.focus() }}
-        className="fixed left-3 top-3 z-[60] inline-flex h-10 -translate-y-[calc(100%+24px)] items-center rounded-lg bg-primario px-3 text-[14px] font-semibold text-primario-texto shadow-flutua transition-transform focus:translate-y-0">
+        className="fixed left-3 top-3 z-[60] inline-flex h-10 -translate-y-[calc(100%+24px)] items-center rounded-lg bg-primario px-3 text-[14px] font-semibold text-primario-texto transition-transform focus:translate-y-0 focus:shadow-flutua">
         Pular para o conteúdo
       </a>
       <div className="flex h-full min-w-[1000px] overflow-clip">

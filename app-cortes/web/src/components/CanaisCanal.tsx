@@ -246,7 +246,7 @@ export function Horarios({ valor, mudar }: { valor: string[]; mudar: (v: string[
         ))}
         <span className="flex items-center gap-1">
           <input type="time" value={novo} onChange={(e) => setNovo(e.target.value)} aria-label="Novo horário"
-            className="h-8 rounded-full border border-dashed border-linha2 bg-transparent px-3 text-[13px] [color-scheme:dark]" />
+            className="h-8 rounded-full border border-dashed border-contorno-fino bg-transparent px-3 text-[13px]" />
           <Botao tam="sm" variante="fantasma" icone={Plus} disabled={!novo || valor.includes(novo)} onClick={() => { mudar([...valor, novo]); setNovo('') }}>Adicionar</Botao>
         </span>
       </div>

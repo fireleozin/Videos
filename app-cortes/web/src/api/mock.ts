@@ -78,6 +78,9 @@ const sistema: Sistema = {
 // ?tema=painel|grafite (exemplo): começa com outro tema da interface.
 let temaInicial: string | null = null
 try { temaInicial = new URLSearchParams(window.location.search).get('tema') } catch { /* sem janela */ }
+// ?fundo=claro|escuro|windows (exemplo): começa com outro fundo; sem ele, fica o último escolhido neste navegador.
+let fundoInicial: string | null = null
+try { fundoInicial = new URLSearchParams(window.location.search).get('fundo') ?? localStorage.getItem('fundo_interface') } catch { /* sem janela */ }
 
 // ?claude=sem (Claude Code não instalado) ou ?claude=sem_login, para ver os avisos da tela.
 try {
@@ -135,6 +138,7 @@ let config: Config = {
   limpeza_ativa: true,
   limpeza_dias: 3,
   tema_interface: 'faixa',
+  fundo_interface: 'escuro',
   limite_mensal_usd: 10,
   ocultar_dados_pessoais: true,
   hotwords: { danilo: 'Comfort, Black, X, dinâmico, 99, Uber' },
@@ -144,6 +148,7 @@ let config: Config = {
 }
 if (NOVO_CLIENTE) config = { ...config, hashtags: '', hotwords: {}, temas: {}, jeito_de_falar: {}, cortes_longos: 0, tema_interface: 'brasa' }
 if (temaInicial === 'painel' || temaInicial === 'grafite' || temaInicial === 'faixa' || temaInicial === 'brasa') config.tema_interface = temaInicial
+if (fundoInicial === 'claro' || fundoInicial === 'escuro' || fundoInicial === 'windows') config.fundo_interface = fundoInicial
 // ?clima=sem (nenhuma cidade escolhida), ?clima=erro (sem internet e sem cache) ou ?clima=velho (sem internet, cache antigo)
 let modoClima: string | null = null
 try { modoClima = new URLSearchParams(window.location.search).get('clima') } catch { /* sem janela */ }

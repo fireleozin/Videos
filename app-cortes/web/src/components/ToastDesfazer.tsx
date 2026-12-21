@@ -36,7 +36,7 @@ export function ToastDesfazer({ texto, aoDesfazer, aoFechar, duracaoMs = 6000 }:
         <X className="h-4 w-4" />
       </button>
       {/* tempo que falta para o "Desfazer" sumir */}
-      <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-primario/60"
+      <span aria-hidden className="absolute inset-x-0 bottom-0 h-[2px] origin-left bg-primario-contorno/60"
         style={{ animation: `encolher ${duracaoMs}ms linear forwards` }} />
     </div>,
     document.body,

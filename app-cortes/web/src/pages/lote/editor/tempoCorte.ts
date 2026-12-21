@@ -2,6 +2,7 @@
 // A linha do tempo do editor mostra o corte assim; os efeitos são guardados no tempo de origem.
 import type { Corte, Trecho } from '../../../api/types'
 import type { EdicaoEfeito, TipoEfeito } from '../../../api/tiposEditor'
+import { cor } from '../../../lib/tema'
 
 export interface Bloco { k: number; video: string; inicio: number; fim: number; t0: number; dur: number }
 
@@ -51,7 +52,8 @@ export const DUR_FAIXA: Record<Exclude<TipoEfeito, 'transicao'>, [number, number
 }
 /** cor de cada tipo na linha do tempo (camada de efeitos) */
 export const COR_EFEITO: Record<TipoEfeito, string> = {
-  velocidade: '#5aa9ff', replay: '#b48cff', congelar: '#7fe0ff', zoom: '#ffb547', tremor: '#ff7a59', transicao: '#ffffff', pronto: '#3ee58a',
+  velocidade: cor('ef-velocidade'), replay: cor('ef-replay'), congelar: cor('ef-congelar'), zoom: cor('ef-zoom'), tremor: cor('ef-tremor'),
+  transicao: cor('tl-marca'), pronto: cor('ef-pronto'),
 }
 
 export function novoId(lista: { id: string }[] | undefined, prefixo = 'e'): string {

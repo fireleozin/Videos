@@ -11,6 +11,7 @@ import { useToast } from '../components/Toast'
 import { Botao, BotaoCopiar, ErroCarregar, Esqueleto, Modal, Pagina, Segmentado, Selecao, Selo, Vazio } from '../components/ui'
 import { copiar, cx, diaDeEpoch, mmss, plural, relativo, rotuloDia, situacaoHorario, textoHorario } from '../lib/formato'
 import { useApp } from '../lib/contexto'
+import { usePalco } from '../lib/tema'
 import { infoRede, redesDe } from '../components/Postagem'
 import { useDados } from '../lib/hooks'
 import { BotaoCelular } from '../components/EnviarCelular'
@@ -22,6 +23,7 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
   { c: CorteBiblioteca; tocar: () => void; selecionando?: boolean; marcado?: boolean; marcar?: () => void }) {
   const toast = useToast()
   const { config } = useApp()
+  const palco = usePalco()
   const horizontal = c.formato === 'horizontal'
   const acao = 'flex h-8 w-8 items-center justify-center rounded-lg bg-black/60 text-white backdrop-blur transition-[background-color,transform] duration-150 hover:bg-primario hover:text-primario-texto active:scale-[.97]'
   const redes = redesDe(c.postado_em, c.modo, config)
@@ -32,21 +34,21 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
   return (
     <div className="group">
       <div className="relative aspect-[9/16] overflow-hidden rounded-xl border border-linha bg-painel2">
-        {horizontal && <Miniatura src={c.miniatura_url} className="absolute inset-0 h-full w-full scale-125 blur-xl opacity-60" />}
+        {horizontal && <div {...palco} className="absolute inset-0 bg-painel2"><Miniatura src={c.miniatura_url} className="h-full w-full scale-125 blur-xl opacity-60" /></div>}
         <Miniatura src={c.miniatura_url} vertical className={cx('absolute inset-0 h-full w-full', horizontal && '!object-contain')} />
         <div className="pointer-events-none absolute inset-x-0 top-0 flex justify-between p-2">
-          {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo cor="verde" icone={CheckCircle2} className="bg-fundo/90">Postado</Selo>
-            : feitas > 0 ? <Selo icone={Send} className="bg-fundo/90" titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
-            : c.descartado ? <Selo className="bg-fundo/90">Não vai ser postado</Selo>
+          {c.postado || (redes.length > 0 && feitas === redes.length) ? <Selo sobreVideo cor="verde" icone={CheckCircle2}>Postado</Selo>
+            : feitas > 0 ? <Selo sobreVideo icone={Send} titulo={`Postado em ${redes.filter((r) => em[r]).map((r) => infoRede(r).curto).join(', ')}`}>Postado em {feitas} de {redes.length}</Selo>
+            : c.descartado ? <Selo sobreVideo>Não vai ser postado</Selo>
             : c.horario ? (situacaoHorario(diaC, c.horario) === 'futuro'
-              ? <Selo icone={Clock} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={`Postar às ${c.horario}${dia ? `, ${dia}` : ''} (horário sugerido; nada é agendado automaticamente)`}>{c.horario}{dia ? ` · ${dia}` : ''}</Selo>
-              : <Selo icone={History} className="max-w-[calc(100%-16px)] truncate bg-fundo/90" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
+              ? <Selo sobreVideo icone={Clock} className="max-w-[calc(100%-16px)] truncate" titulo={`Postar às ${c.horario}${dia ? `, ${dia}` : ''} (horário sugerido; nada é agendado automaticamente)`}>{c.horario}{dia ? ` · ${dia}` : ''}</Selo>
+              : <Selo sobreVideo icone={History} className="max-w-[calc(100%-16px)] truncate" titulo={textoHorario(diaC, c.horario)}>{situacaoHorario(diaC, c.horario) === 'passou' ? `Passou das ${c.horario}` : `Era para ${dia}`}</Selo>)
             : <span />}
         </div>
         <span className="num pointer-events-none absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] font-medium leading-[18px] text-white transition-opacity group-hover:opacity-0">{mmss(c.duracao)}</span>
         {selecionando && (
-          <button type="button" onClick={marcar} aria-pressed={marcado} aria-label={`${marcado ? 'Desmarcar' : 'Marcar'} ${c.titulo}`}
-            className={cx('absolute inset-0 z-10 flex items-start justify-end p-2 transition-colors', marcado ? 'bg-primario/20 shadow-[inset_0_0_0_3px_rgb(var(--primario))]' : 'bg-black/10 hover:bg-black/25')}>
+          <button type="button" {...palco} onClick={marcar} aria-pressed={marcado} aria-label={`${marcado ? 'Desmarcar' : 'Marcar'} ${c.titulo}`}
+            className={cx('absolute inset-0 z-10 flex items-start justify-end p-2 transition-colors', marcado ? 'bg-primario/20 shadow-[inset_0_0_0_3px_rgb(var(--primario-contorno))]' : 'bg-black/10 hover:bg-black/25')}>
             <span className={cx('flex h-7 w-7 items-center justify-center rounded-lg border-2', marcado ? 'border-primario bg-primario text-primario-texto' : 'border-white/90 bg-black/40')}>
               {marcado && <Check className="h-4 w-4" strokeWidth={3} />}
             </span>
@@ -54,7 +56,7 @@ function Cartao({ c, tocar, selecionando, marcado, marcar }:
         )}
         {horizontal && <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">16:9</span>}
         {/* ações ao passar o mouse */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+        <div {...palco} className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
           <button onClick={tocar} aria-label={`Assistir ${c.titulo}`} title="Assistir"
             className="absolute left-1/2 top-1/2 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-white/95 text-black transition-transform hover:scale-105 active:scale-[.97]"><Play className="ml-0.5 h-5 w-5" fill="currentColor" /></button>
           <div className="absolute inset-x-0 bottom-2 flex justify-center gap-1.5">

@@ -103,7 +103,7 @@ export function OrdemVideos({ videos, mudar, carregando }:
               onDragOver={(e) => sobre(e, v)} onDrop={soltar}
               className={cx('flex items-center gap-3 bg-painel2/40 py-2 pl-1.5 pr-2 transition-opacity',
                 !v.marcado && 'bg-transparent', arrastado === v.caminho && 'opacity-40',
-                linhaAlvo && (alvo!.depois ? 'shadow-[inset_0_-2px_0_rgb(var(--primario))]' : 'shadow-[inset_0_2px_0_rgb(var(--primario))]'))}>
+                linhaAlvo && (alvo!.depois ? 'shadow-[inset_0_-2px_0_rgb(var(--primario-contorno))]' : 'shadow-[inset_0_2px_0_rgb(var(--primario-contorno))]'))}>
               <span draggable aria-hidden title="Arraste para mudar a ordem"
                 onDragStart={(e) => {
                   e.dataTransfer.effectAllowed = 'move'

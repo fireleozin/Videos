@@ -808,3 +808,15 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
   (administrador) explica o Gerenciador de Tarefas. `app.pid` é gravado de forma atômica, com novas tentativas.
 - Diagnóstico (`GET /api/diagnostico`): também ficha do PC, teste da placa, fila da noite e as últimas linhas do
   `dados/app.log` e do `tmp/atualizacao.log`, tudo redigido.
+
+## Cores do app (fundo claro, escuro ou igual ao Windows)
+- `GET|PUT /api/config` › `fundo_interface: "escuro"|"claro"|"windows"` (padrão "escuro", também para quem atualiza; valor
+  estranho vira "escuro"), junto com `tema_interface: "brasa"|"faixa"|"painel"|"grafite"` (na tela: Brasa, Mel, Menta,
+  Grafite; os ids não mudam). A tela grava só estas duas chaves, na hora da escolha, sem mexer no resto do formulário.
+- `GET /` (e qualquer endereço de tela) já sai com `<html data-tema="..." data-fundo-escolhido="...">`, escrito por
+  `pagina_tela.py` a partir do `config.json`, com `Cache-Control: no-cache`. O `<script>` do começo do `index.html` lê isso
+  antes do CSS e põe `data-fundo="claro"|"escuro"` ("windows" = `prefers-color-scheme`), para o primeiro desenho já sair na
+  cor certa. Config ilegível ou valor estranho: não escreve nada (vale o que o navegador lembra, ou Brasa no escuro).
+- Modo de exemplo: `?mock=1&tema=faixa|painel|grafite|brasa&fundo=claro|escuro|windows`.
+- Tela nova: o guia das cores está no topo de `web/src/index.css`. `tests/unit/test_cores_das_telas.py` reprova cor fixa e par
+  ilegível; `node web/medidor/medir.mjs --dist web/dist` mede o contraste em todas as telas, nas 4 cores e nos 2 fundos.

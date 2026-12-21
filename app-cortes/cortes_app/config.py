@@ -91,6 +91,7 @@ PADRAO = {
     "cookies_arquivo": "",                 # alternativa: arquivo cookies.txt exportado do navegador
     "tema_interface": "brasa",             # faixa | painel | grafite | brasa (cores da interface). 1.7.1: o padrão
                                            # de instalação nova é o Brasa (coral da marca); quem já usava fica no Faixa
+    "fundo_interface": "escuro",           # escuro | claro | windows (acompanha o Windows). Todo mundo começa no escuro
     # efeitos de edição
     "popup_dinheiro": True,                # pop-up "R$ 300!" quando ele fala um valor em reais (+ "ding" se o SFX estiver ligado)
     "zoom_enfase": True,                   # zoom suave de ênfase em valores, "cê é louco", "caraca" e risadas (máx. 1 a cada 5 s)

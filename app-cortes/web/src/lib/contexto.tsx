@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import type { OpcoesCanal } from '../api/client'
 import type { Atividade, Canal, Config, RecursosCanal, Sistema } from '../api/types'
 import { useDados } from './hooks'
-import { aplicarTema, ehTema } from './tema'
+import { coresDaConfig } from './tema'
 
 interface Ctx {
   atividade?: Atividade
@@ -40,8 +40,8 @@ export function ProvedorApp({ children }: { children: ReactNode }) {
     if (antes.current && !semConexao) { si.recarregar(); cf.recarregar() }
     antes.current = semConexao
   }, [semConexao]) // eslint-disable-line react-hooks/exhaustive-deps
-  // o tema salvo na configuração vale mais que o do navegador (outra janela pode ter trocado)
-  useEffect(() => { if (ehTema(cf.dados?.tema_interface)) aplicarTema(cf.dados.tema_interface) }, [cf.dados?.tema_interface])
+  // a cor e o fundo salvos na configuração valem mais que os do navegador (outra janela pode ter trocado)
+  useEffect(() => coresDaConfig(cf.dados?.tema_interface, cf.dados?.fundo_interface), [cf.dados?.tema_interface, cf.dados?.fundo_interface])
   return (
     <AppCtx.Provider value={{
       atividade: at.dados, sistema: si.dados, config: cf.dados,

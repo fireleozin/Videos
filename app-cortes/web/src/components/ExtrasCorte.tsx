@@ -150,7 +150,7 @@ export function EscolherEfeito({ fechar, abaInicial, editar, duracao, itens, ani
             <div className="grid grid-cols-3 gap-2.5">
               {animacoes.map((a) => (
                 <button key={a.id} type="button" onClick={() => setSel(a.id)} aria-pressed={sel === a.id}
-                  className={cx('overflow-hidden rounded-xl border text-left transition-colors', sel === a.id ? 'border-primario ring-2 ring-primario/40' : 'border-linha hover:border-linha2')}>
+                  className={cx('overflow-hidden rounded-xl border text-left transition-colors', sel === a.id ? 'border-primario-contorno ring-2 ring-primario-contorno/40' : 'border-linha hover:border-linha2')}>
                   <ArteAnimacao id={a.id as IdAnimacao} cortar className="aspect-[4/5] w-full" animar={sel === a.id} alvo={a.alvo && sel === a.id ? alvo : undefined} />
                   <span className="block px-2 py-1.5 text-[13px] font-medium">{a.nome}</span>
                 </button>
@@ -170,7 +170,7 @@ export function EscolherEfeito({ fechar, abaInicial, editar, duracao, itens, ani
                   <li key={i.id}>
                     <button type="button" onClick={() => { setSel(i.id); setDur(null) }} aria-pressed={sel === i.id}
                       className={cx('flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors',
-                        sel === i.id ? 'border-primario bg-primario-fundo' : 'border-linha hover:border-linha2 hover:bg-painel2')}>
+                        sel === i.id ? 'border-primario-contorno bg-primario-fundo' : 'border-linha hover:border-linha2 hover:bg-painel2')}>
                       <Icone className="h-4 w-4 shrink-0 text-texto2" />
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-[14px] font-medium">{i.nome}</span>

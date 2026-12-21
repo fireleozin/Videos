@@ -115,7 +115,7 @@ export const PlayerCorte = forwardRef<ControlePlayer, {
   const nVideo = o ? videos.findIndex((v) => v.id === o.video) + 1 : 0
 
   return (
-    <div className={cx('overflow-hidden rounded-xl border border-linha bg-black', className)}>
+    <div className={cx('overflow-hidden rounded-xl border border-linha bg-painel', className)}>
       <div className="relative aspect-video w-full bg-black">
         {srcAtual ? (
           <video ref={video} key={srcAtual} src={srcAtual} preload="auto" playsInline poster={poster ?? undefined}

@@ -60,7 +60,7 @@ export function BotaoTocar({ url, rotulo, carregando, onClick, className }:
       disabled={!url && !onClick}
       onClick={(e) => { e.stopPropagation(); if (onClick) onClick(); else if (url) alternarAudio(url) }}
       className={cx('inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border transition-[background-color,border-color,transform] duration-150 active:scale-[.95] disabled:opacity-40',
-        ativo ? 'border-primario bg-primario text-primario-texto' : 'border-linha2 bg-painel2 text-texto hover:border-texto3', className)}>
+        ativo ? 'border-primario-contorno bg-primario text-primario-texto' : 'border-linha2 bg-painel2 text-texto hover:border-texto3', className)}>
       {carregando ? <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" aria-hidden />
         : ativo ? <Pause className="h-4 w-4" fill="currentColor" /> : <Play className="ml-0.5 h-4 w-4" fill="currentColor" />}
     </button>

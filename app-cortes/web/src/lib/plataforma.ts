@@ -1,6 +1,7 @@
 import { Cloud, Instagram, Link2, Music2, Radio, Twitch, Youtube } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Plataforma } from '../api/types'
+import { cor } from './tema'
 
 export function detectarPlataforma(url: string): Plataforma | null {
   const u = url.trim().toLowerCase()
@@ -16,13 +17,13 @@ export function detectarPlataforma(url: string): Plataforma | null {
 }
 
 export const PLATAFORMA: Record<Plataforma, { nome: string; icone: LucideIcon; cor: string }> = {
-  youtube: { nome: 'YouTube', icone: Youtube, cor: '#FF4E45' },
-  tiktok: { nome: 'TikTok', icone: Music2, cor: '#25F4EE' },
-  instagram: { nome: 'Instagram', icone: Instagram, cor: '#E1306C' },
-  twitch: { nome: 'Twitch', icone: Twitch, cor: '#A970FF' },
-  kick: { nome: 'Kick', icone: Radio, cor: '#53FC18' },
-  drive: { nome: 'Google Drive', icone: Cloud, cor: '#4C8BF5' },
-  outro: { nome: 'Link', icone: Link2, cor: '#A3A5B8' },
+  youtube: { nome: 'YouTube', icone: Youtube, cor: cor('rede-youtube') },
+  tiktok: { nome: 'TikTok', icone: Music2, cor: cor('rede-tiktok') },
+  instagram: { nome: 'Instagram', icone: Instagram, cor: cor('rede-instagram') },
+  twitch: { nome: 'Twitch', icone: Twitch, cor: cor('rede-twitch') },
+  kick: { nome: 'Kick', icone: Radio, cor: cor('rede-kick') },
+  drive: { nome: 'Google Drive', icone: Cloud, cor: cor('rede-drive') },
+  outro: { nome: 'Link', icone: Link2, cor: cor('rede-outro') },
 }
 
 export const ehLink = (s: string) => /^https?:\/\//i.test(s.trim())

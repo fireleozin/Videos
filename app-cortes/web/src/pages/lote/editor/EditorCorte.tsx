@@ -87,7 +87,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
             </div>
           </div>
         </div>
-        <div className="sticky bottom-0 z-40 flex flex-wrap items-center justify-between gap-3 border-t border-linha bg-painel px-4 py-3">
+        <div className="sticky bottom-0 z-40 flex flex-wrap items-center justify-between gap-3 rounded-b-2xl border-t border-linha bg-painel px-4 py-3">
           <span className="text-[13px] text-texto2">{resumo ? `${resumo} · ` : ''}<span className="text-texto3">Salvo sozinho. O original nunca é mexido.</span></span>
           <span className="flex gap-2">
             <Botao icone={RefreshCw} disabled={c.previa_estado === 'gerando' || semOriginais} carregando={c.previa_estado === 'gerando'}

@@ -76,7 +76,7 @@ export function CartaoMeta({ desafio: d, aoMudar, varios = false }: { desafio: D
           <p className="num mt-1 text-[13px] leading-5 text-texto2">
             {d.tipo === 'meta' ? <>Resultado: <span className="font-semibold text-texto">{fmt(e.atual)}</span>{d.alvo ? ` de ${fmt(d.alvo)}` : ''}{e.batida ? ' · meta batida!' : ''}.</> : <>Foram {e.n} dias.</>} O selo parou de contar.
           </p>
-          <Link to={`${config}&novo_ciclo=1#serie`} className="mt-2 inline-flex h-8 items-center rounded-lg bg-primario px-3 text-[13px] font-semibold text-primario-texto hover:bg-primario-hover">Começar novo ciclo</Link>
+          <Link to={`${config}&novo_ciclo=1#serie`} className="mt-2 inline-flex h-8 items-center rounded-lg bg-primario px-3 text-[13px] font-semibold text-primario-texto shadow-fio hover:bg-primario-hover">Começar novo ciclo</Link>
         </div>
       ) : d.tipo === 'dias' ? (
         <>

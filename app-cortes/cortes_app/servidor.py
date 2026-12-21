@@ -287,6 +287,8 @@ async def salvar_config(request: Request):
     from . import segredos
     if cfg.get("acesso_claude") not in ("assinatura", "api", "offline"):
         cfg["acesso_claude"] = "assinatura"
+    if cfg.get("fundo_interface") not in ("escuro", "claro", "windows"):
+        cfg["fundo_interface"] = "escuro"
     try:
         if chave == "-":
             config.remover_chave()
@@ -2160,7 +2162,8 @@ if WEB.exists():
         alvo = (WEB / resto).resolve()
         if resto and WEB.resolve() in alvo.parents and alvo.is_file():
             return FileResponse(alvo)
-        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
+        from . import pagina_tela
+        return pagina_tela.responder(WEB / "index.html")      # já com a cor e o fundo escolhidos (sem piscar ao abrir)
 
 
 def _migrar_segredos():

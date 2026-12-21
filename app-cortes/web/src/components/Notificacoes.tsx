@@ -101,7 +101,7 @@ export function Notificacoes() {
                 const Icone = e.nivel === 'erro' ? AlertTriangle : e.nivel === 'ok' ? CheckCircle2 : e.tipo === 'download' ? Download : ArrowRightCircle
                 const conteudo = (
                   <div className="relative flex gap-3 px-4 py-3">
-                    {e.quando > visto && <span aria-label="nova" className="absolute left-1.5 top-[18px] h-1.5 w-1.5 rounded-full bg-primario" />}
+                    {e.quando > visto && <span aria-label="nova" className="absolute left-1.5 top-[18px] h-1.5 w-1.5 rounded-full bg-primario-contorno" />}
                     <Icone className={cx('mt-0.5 h-4 w-4 shrink-0',
                       e.nivel === 'erro' ? 'text-erro' : e.nivel === 'ok' ? 'text-sucesso' : 'text-primario-claro')} />
                     <div className="min-w-0 flex-1">

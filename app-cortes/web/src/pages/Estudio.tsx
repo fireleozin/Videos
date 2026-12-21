@@ -903,7 +903,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                         onDragLeave={() => { contaArraste.current = Math.max(0, contaArraste.current - 1); if (!contaArraste.current) setArrastando(false) }}
                         onDrop={(e) => { e.preventDefault(); e.stopPropagation(); contaArraste.current = 0; setArrastando(false); enviar(e.dataTransfer.files) }}
                         className={cx('flex items-center gap-4 rounded-xl border border-dashed p-4 transition-colors',
-                          arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel2/40')}
+                          arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-contorno-fino bg-painel2/40')}
                       >
                         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-primario-claro"><IconeUpload className="h-5 w-5" /></div>
                         <div className="min-w-0 flex-1">
@@ -960,7 +960,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                             <div className="truncate text-[14px]">{f.rotulo}</div>
                             {f.estado === 'enviando' ? (
                               <div className="mt-1 flex items-center gap-2">
-                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-painel3"><div className="h-full bg-primario transition-[width]" style={{ width: `${(f.progresso ?? 0) * 100}%` }} /></div>
+                                <div className="h-1 flex-1 overflow-hidden rounded-full bg-painel3"><div className="h-full bg-primario shadow-fio transition-[width]" style={{ width: `${(f.progresso ?? 0) * 100}%` }} /></div>
                                 <span className="num text-[12px] text-texto2">{Math.round((f.progresso ?? 0) * 100)}%</span>
                               </div>
                             ) : f.estado === 'erro' ? (
@@ -1234,7 +1234,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
               </button>
             )}
             {(!estreita || previaAberta) && (
-            <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
+            <div className="flex justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/var(--brilho-a)),transparent_70%)] py-2">
               {aparencia ? (
                 <PreviaCelular aparencia={aparenciaDaPrevia(aparencia, canalObj?.identidade, config)} modo={layout} horizontal={formato === 'horizontal'}
                   largura={formato === 'horizontal' ? 300 : 240} titulo={modo === 'edicao' ? '' : undefined} motorista={recursos.motorista} />

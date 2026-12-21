@@ -279,9 +279,9 @@ export default function AparenciaPagina() {
                           {PALETA_FUNDO.map((c) => (
                             <button key={c} type="button" aria-label={`Cor ${c}`} onClick={() => set((x) => { x.titulo.fundo.cor = c })}
                               aria-pressed={a.titulo.fundo.cor.toUpperCase() === c}
-                              className={cx('h-8 w-8 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-texto shadow-[0_0_0_2px_rgb(var(--painel))_inset]' : 'border-linha2')} style={{ background: c }} />
+                              className={cx('h-8 w-8 rounded-full border-2', a.titulo.fundo.cor.toUpperCase() === c ? 'border-texto shadow-[0_0_0_2px_rgb(var(--painel))_inset]' : 'border-contorno-fino')} style={{ background: c }} />
                           ))}
-                          <label className="relative h-[34px] w-[34px] cursor-pointer overflow-hidden rounded-full border border-dashed border-linha2" title="Outra cor"
+                          <label className="relative h-[34px] w-[34px] cursor-pointer overflow-hidden rounded-full border border-dashed border-contorno-fino" title="Outra cor"
                             style={{ background: PALETA_FUNDO.includes(a.titulo.fundo.cor.toUpperCase()) ? undefined : a.titulo.fundo.cor }}>
                             <input type="color" className="absolute inset-0 h-full w-full cursor-pointer opacity-0" value={a.titulo.fundo.cor} onChange={(e) => set((x) => { x.titulo.fundo.cor = e.target.value.toUpperCase() })} aria-label="Outra cor" />
                             <span aria-hidden className="pointer-events-none flex h-full w-full items-center justify-center text-[16px] text-texto2">+</span>
@@ -420,7 +420,7 @@ export default function AparenciaPagina() {
                       const ativo = (a.memes.estilo_popup ?? 'classico') === id
                       return (
                         <button key={id} type="button" role="radio" aria-checked={ativo} onClick={() => set((x) => { x.memes.estilo_popup = id })}
-                          className={cx('overflow-hidden rounded-lg border text-left transition-colors', ativo ? 'border-primario ring-2 ring-primario/40' : 'border-linha hover:border-linha2')}>
+                          className={cx('overflow-hidden rounded-lg border text-left transition-colors', ativo ? 'border-primario-contorno ring-2 ring-primario-contorno/40' : 'border-linha hover:border-linha2')}>
                           <img src={`/popups/${id}.jpg`} alt="" className="aspect-[13/6] w-full object-cover" />
                           <span className={cx('block px-2 py-1.5 text-[12px] font-medium', ativo ? 'text-primario-claro' : 'text-texto2')}>{nome}</span>
                         </button>
@@ -482,7 +482,7 @@ export default function AparenciaPagina() {
             <p className="mb-3 text-[12px] leading-[18px] text-sucesso">Nada importante embaixo dos botões do {zonas === 'tiktok' ? 'TikTok' : zonas === 'reels' ? 'Reels' : 'Shorts'}.</p>
           ))}
           {logoNaPrevia && <p className="mb-2 text-[12px] text-texto3">Mostrando depois do gancho: é quando a logo aparece.</p>}
-          <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/.08),transparent_70%)] py-2">
+          <div className="flex items-center justify-center rounded-xl bg-[radial-gradient(circle_at_50%_30%,rgb(var(--primario)/var(--brilho-a)),transparent_70%)] py-2">
             <PreviaCelular aparencia={previa ?? a} modo={vista === 'horizontal' ? 'cinema' : vista} horizontal={vista === 'horizontal'} largura={vista === 'horizontal' ? 350 : larguraCelular}
               estiloGancho={estiloGancho} estiloLegenda={estiloLegenda} zonas={vertical && zonas !== 'nenhuma' ? zonas : null}
               logoUrl={infoLogo?.url} motorista={motorista} {...(logoNaPrevia ? { titulo: '' } : {})} />

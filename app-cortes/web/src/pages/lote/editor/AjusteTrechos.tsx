@@ -107,8 +107,8 @@ function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nV
         onPointerUp={soltar} onPointerCancel={soltar}
         className="group absolute top-0 z-10 flex h-full w-5 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center outline-none"
         style={{ left: pct(s) }}>
-        <span className="h-full w-[3px] rounded-full bg-primario group-focus-visible:ring-2 group-focus-visible:ring-foco" />
-        <span className="absolute top-1/2 flex h-7 w-3.5 -translate-y-1/2 items-center justify-center rounded-[4px] bg-primario shadow">
+        <span className="h-full w-[3px] rounded-full bg-primario-contorno group-focus-visible:ring-2 group-focus-visible:ring-foco" />
+        <span className="absolute top-1/2 flex h-7 w-3.5 -translate-y-1/2 items-center justify-center rounded-[4px] border border-primario-contorno bg-primario shadow">
           <span className="h-3.5 w-[3px] rounded-full border-x border-primario-texto/60" />
         </span>
         <span className={cx('num pointer-events-none absolute -top-5 whitespace-nowrap rounded bg-painel3 px-1 text-[11px] text-texto',

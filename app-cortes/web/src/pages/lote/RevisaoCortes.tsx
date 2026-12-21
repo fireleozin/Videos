@@ -705,7 +705,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
         aoCriar={(id) => { recarregar(); setSelecionado(id) }} />}
       {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} />}
       {/* rodapé fixo */}
-      <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
+      <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-barra px-8 py-3.5 backdrop-blur">
         {/* 1.6.3: a prévia de algum marcado travou (ou deu erro) neste PC: avisa antes de gerar e oferece o modo seguro */}
         <AvisoGerar itens={aprovados} travouAntes={ultimaGeracaoTravou(lote)} gerando={gerando} desligado={!aprovados.length || !!lote.originais_apagados}
           aoSeguro={aoGerarSeguro ? () => gerar(aprovados, soFortes, false, true) : undefined} />

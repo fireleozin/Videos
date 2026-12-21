@@ -14,7 +14,7 @@ export function Miniatura({ src, alt = '', className, vertical }: { src?: string
 export function SemMidia({ className, texto, vertical }: { className?: string; texto?: string; vertical?: boolean }) {
   return (
     <div className={cx('flex flex-col items-center justify-center gap-2 bg-painel2 text-texto3', className)}
-      style={{ backgroundImage: 'repeating-linear-gradient(135deg,#ffffff05 0 10px,transparent 10px 20px)' }}>
+      style={{ backgroundImage: 'repeating-linear-gradient(135deg,rgb(var(--trama) / var(--trama-a)) 0 10px,transparent 10px 20px)' }}>
       <Film className={vertical ? 'h-6 w-6' : 'h-7 w-7'} strokeWidth={1.5} />
       {texto && <span className="px-3 text-center text-[12px] leading-4">{texto}</span>}
     </div>

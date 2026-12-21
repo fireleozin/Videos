@@ -3,12 +3,108 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Temas da interface (Configurações › Sistema e atualizações › Cores do app). Cores em "R G B" para o Tailwind aplicar opacidade.
-   A · Faixa (padrão): amarelo de faixa sobre asfalto. B · Painel noturno. C · Grafite. D · Brasa (coral, do Rolo).
+/* CORES DAS TELAS: leia antes de criar tela nova.
+   O app tem 4 cores (data-tema: faixa, painel, grafite, brasa) e 2 fundos (data-fundo: escuro, claro), escolhidos em
+   Configurações › Sistema e atualizações › Cores do app. Cada cor é uma variável "R G B" (o Tailwind aplica a opacidade).
+   Componente nenhum escreve cor fixa (#hex, text-white, bg-black...): usa os nomes abaixo e fica certo nos dois fundos.
+   - superfícies: bg-fundo (página), bg-painel (cartão), bg-painel2 (bloco dentro do cartão), bg-painel3 (item sob o mouse, trilho)
+   - linhas: border-linha (divisória), border-linha2 (mais forte), border-contorno (borda de campo e de controle, 3:1)
+   - letras: text-texto, text-texto2 (apoio), text-texto3 (miudezas). Aviso: sucesso, atencao, erro, info, sempre com ícone
+   - cor do tema: bg-primario + text-primario-texto só no botão principal, na chave ligada e na barra de progresso;
+     como LETRA ou ÍCONE é text-primario-claro (no claro ela escurece; text-primario some no branco)
+     cheio sem letra dentro (barra, bolinha) leva shadow-fio: amarelo no branco some, e esse é o contorno dele
+   - campo de digitar: classe "campo" (ou bg-campo); item marcado num cartão: border-primario-borda + bg-primario-fundo;
+     marcado num grupo de botões: bg-escolhido + shadow-marcado; botão desligado: disabled:bg-desligado
+   - tinta de aviso: bg-sucesso/10, bg-info/[0.07]... (o tom já sai diferente da letra no claro); borda tracejada: border-contorno-fino
+   - EM CIMA DE VÍDEO OU MINIATURA nada muda com o fundo: bg-video-fundo/75 com text-video-texto (ou video-ok, video-atencao,
+     video-erro; ícone: video-destaque). A prévia do celular e a legenda simulada também não mudam: o vídeo sai igual nos dois fundos.
+     Um pedaço inteiro desenhado em cima da imagem: <div {...usePalco()} className="text-texto"> (lib/tema.ts) fica sempre no escuro
+   - janela: bg-veu atrás e shadow-flutua nela; em SVG e style: cor('tl-corte') de lib/tema.ts
+   Quem confere: tests/unit/test_cores_das_telas.py (reprova cor fixa e par de cores ilegível) e web/medidor/ (contraste nas telas). */
+
+/* ---- base dos dois fundos: o que não depende do tema (no escuro). Todo nome criado aqui precisa do par no claro. */
+:root, [data-fundo="escuro"] {
+  color-scheme: dark;
+  /* em cima de vídeo e miniatura: iguais nos dois fundos */
+  --video-fundo: 0 0 0;
+  --video-texto: 255 255 255;
+  --video-ok: 124 227 168;
+  --video-atencao: 255 178 107;
+  --video-erro: 255 150 150;
+  /* campos, item marcado e desligado */
+  --campo: var(--painel2);
+  --desligado: var(--painel2);
+  --escolhido: var(--painel3);
+  --escolhido-borda: var(--linha2);
+  /* contorno do que é cheio na cor do tema (chave, barra, botão): invisível no escuro */
+  --primario-contorno: var(--primario);
+  --primario-contorno-a: 0;
+  /* em cima do botão cheio: a tecla de atalho e a chapinha do ícone */
+  --primario-tecla: 255 255 255;
+  --primario-chapa: 0 0 0;
+  /* cartão escolhido na revisão; bordas de amostra de cor, de campo tracejado e de campo discreto (no claro passam de 3:1) */
+  --selecionado: 255 255 255;
+  --selecionado-a: 0.35;
+  --selecionado-fio-a: 0.133;
+  --contorno-fino: var(--linha2);
+  --contorno-leve: var(--linha);
+  --contorno-leve-a: 0.7;
+  /* fundo dos avisos (bg-sucesso, bg-info/10...): no escuro é a mesma cor da letra */
+  --sucesso-tinta: var(--sucesso);
+  --atencao-tinta: var(--atencao);
+  --erro-tinta: var(--erro);
+  --info-tinta: var(--info);
+  /* janelas e coisas que flutuam */
+  --veu: 0 0 0;
+  --veu-a: 0.65;
+  --veu-leve-a: 0.4;
+  --sombra: 0 0 0;
+  --sombra-a: 0.6;
+  --brilho-a: 0.08;
+  --sombra-celular: var(--primario);
+  --sombra-celular-a: 0.25;
+  --sombra-celular-forma: 0 30px 80px -30px;
+  /* barras que grudam no alto e no pé da tela (deixam ver o que passa por baixo) */
+  --barra-topo-a: 0.8;
+  --barra-a: 0.9;
+  --apagado-a: 0.8;
+  --apagado-icone-a: 0.6;
+  --trama: 255 255 255;
+  --trama-a: 0.02;
+  --rolagem: var(--linha2);
+  /* linha do tempo e editor de efeitos */
+  --capitulo-texto: var(--fundo);
+  --tl-marca: 255 255 255;
+  --tl-hilight: 90 169 255;
+  --tl-novo: 255 225 77;
+  --tl-musica: 90 169 255;
+  --tl-popup: 62 229 138;
+  --tl-meme: 255 111 216;
+  --tl-selo: 255 225 77;
+  --tl-emoji: 255 181 71;
+  --tl-bipe: 255 93 93;
+  --ef-texto: 0 0 0;
+  --ef-velocidade: 90 169 255;
+  --ef-replay: 255 143 196;
+  --ef-congelar: 127 224 255;
+  --ef-zoom: 255 181 71;
+  --ef-tremor: 255 122 89;
+  --ef-pronto: 62 229 138;
+  /* redes e sites (ícone ao lado do link) */
+  --rede-youtube: 255 78 69;
+  --rede-tiktok: 37 244 238;
+  --rede-instagram: 225 48 108;
+  --rede-twitch: 169 112 255;
+  --rede-kick: 83 252 24;
+  --rede-drive: 76 139 245;
+  --rede-outro: 163 165 184;
+}
+
+/* ---- as 4 cores no fundo escuro. A · Faixa: amarelo. B · Painel: verde-água. C · Grafite: neutro. D · Brasa: coral (a padrão).
    Disciplina de cor: o primário só aparece no botão principal, no item escolhido, no interruptor ligado,
    nas caixas de marcar e nas barras de progresso. "atencao" é âmbar-avermelhado (nunca o amarelo da marca)
-   e vem sempre com ícone. "contorno" = borda de campos e controles, com contraste >= 3:1 contra o fundo. */
-:root, :root[data-tema="faixa"] {
+   e vem sempre com ícone. "contorno" = borda de campos e controles, com contraste >= 3:1 contra o fundo. Nada de roxo. */
+:root, [data-tema="faixa"] {
   --fundo: 19 20 18;
   --painel: 27 28 26;
   --painel2: 35 36 33;
@@ -35,6 +131,8 @@
   --tl-fundo: 17 18 16;
   --tl-corte: 255 199 44;
   --tl-corte-texto: 26 22 8;
+  --tl-apagado-a: 0.8;
+  --tl-par-a: 0.7;
   --tl-fala: 76 77 72;
   --tl-fala-corte: 201 166 64;
   --tl-fala-escolhido: 255 212 87;
@@ -43,14 +141,15 @@
   --capitulo-1: 99 169 232;
   --capitulo-2: 231 132 166;
   --capitulo-3: 92 201 180;
-  --capitulo-4: 183 156 240;
+  --capitulo-4: 236 229 200;
   --capitulo-5: 232 159 92;
   --capitulo-6: 157 191 94;
   --primario-fundo-a: 0.08;
   --apoio: 184 181 170;
   --selecao: #FFC72C4D;
+  --video-destaque: 255 212 87;
 }
-:root[data-tema="painel"] {
+[data-tema="painel"] {
   --fundo: 12 19 21;
   --painel: 18 27 30;
   --painel2: 25 36 40;
@@ -77,6 +176,8 @@
   --tl-fundo: 14 22 24;
   --tl-corte: 45 212 191;
   --tl-corte-texto: 3 32 28;
+  --tl-apagado-a: 0.8;
+  --tl-par-a: 0.7;
   --tl-fala: 61 79 86;
   --tl-fala-corte: 43 165 149;
   --tl-fala-escolhido: 95 227 209;
@@ -87,12 +188,13 @@
   --capitulo-3: 229 138 196;
   --capitulo-4: 232 193 90;
   --capitulo-5: 143 209 106;
-  --capitulo-6: 181 162 245;
+  --capitulo-6: 110 208 224;
   --primario-fundo-a: 0.12;
   --apoio: 162 181 185;
   --selecao: #2DD4BF4D;
+  --video-destaque: 95 227 209;
 }
-:root[data-tema="grafite"] {
+[data-tema="grafite"] {
   --fundo: 21 21 21;
   --painel: 29 29 29;
   --painel2: 37 37 37;
@@ -119,6 +221,8 @@
   --tl-fundo: 18 18 18;
   --tl-corte: 77 155 255;
   --tl-corte-texto: 21 21 21;
+  --tl-apagado-a: 0.8;
+  --tl-par-a: 0.82;
   --tl-fala: 74 74 74;
   --tl-fala-corte: 92 143 214;
   --tl-fala-escolhido: 140 194 255;
@@ -129,13 +233,13 @@
   --capitulo-3: 69 199 165;
   --capitulo-4: 231 127 179;
   --capitulo-5: 230 193 79;
-  --capitulo-6: 165 139 240;
+  --capitulo-6: 156 204 101;
   --primario-fundo-a: 0.12;
   --apoio: 181 181 181;
   --selecao: #4D9BFF4D;
+  --video-destaque: 125 183 255;
 }
-
-:root[data-tema="brasa"] {
+[data-tema="brasa"] {
   /* D · Brasa (do protótipo Rolo): grafite quente e coral só nas ações; o texto sobre o coral é quase preto */
   --fundo: 15 15 17;
   --painel: 24 24 27;
@@ -164,6 +268,8 @@
   --tl-fundo: 13 13 15;
   --tl-corte: 255 90 54;
   --tl-corte-texto: 26 10 5;
+  --tl-apagado-a: 0.84;
+  --tl-par-a: 0.84;
   --tl-fala: 76 76 82;
   --tl-fala-corte: 201 98 72;
   --tl-fala-escolhido: 255 140 110;
@@ -172,12 +278,150 @@
   --capitulo-1: 99 169 232;
   --capitulo-2: 231 132 166;
   --capitulo-3: 92 201 180;
-  --capitulo-4: 183 156 240;
+  --capitulo-4: 244 208 63;
   --capitulo-5: 217 200 169;
   --capitulo-6: 157 191 94;
   --apoio: 217 200 169;
   --primario-fundo-a: 0.07;
   --selecao: #FF5A364D;
+  --video-destaque: 255 122 92;
+}
+
+/* ---- fundo claro: UMA base para as 4 cores (papel quente, cartão branco, letra quase preta). Letras e avisos passam de
+   4,5:1 até em cima da própria tinta clarinha deles; bordas de campo, 3:1. */
+[data-fundo="claro"] {
+  color-scheme: light;
+  --fundo: 245 244 241;
+  --painel: 255 255 255;
+  --painel2: 247 246 243;
+  --painel3: 235 233 228;
+  --linha: 226 223 216;
+  --linha2: 202 198 189;
+  --contorno: 138 134 124;
+  --texto: 28 27 24;
+  --texto2: 82 79 71;
+  --texto3: 102 98 89;
+  --sucesso: 12 108 58;
+  --atencao: 170 54 0;
+  --erro: 184 28 36;
+  --info: 20 94 174;
+  /* a tinta dos avisos é mais viva que a letra: clarinha em cima do papel, a cor da letra ficaria com cara de encardida */
+  --sucesso-tinta: 0 152 78;
+  --atencao-tinta: 228 88 0;
+  --erro-tinta: 212 34 44;
+  --info-tinta: 0 122 236;
+  --foco: 28 27 24;
+  --apoio: 102 98 89;
+  --campo: 255 255 255;
+  --desligado: 224 221 214;
+  --escolhido: 255 255 255;
+  --escolhido-borda: var(--primario-borda);
+  --primario-contorno: var(--primario-borda);
+  --primario-contorno-a: 1;
+  --primario-fundo-a: 1;
+  --selecionado: var(--primario-borda);
+  --selecionado-a: 1;
+  --selecionado-fio-a: 1;
+  --contorno-fino: var(--contorno);
+  --contorno-leve: var(--contorno);
+  --contorno-leve-a: 1;
+  --veu: 22 24 30;
+  --veu-a: 0.32;
+  --veu-leve-a: 0.18;
+  --sombra: 60 52 40;
+  --sombra-a: 0.3;
+  --brilho-a: 0;
+  --sombra-celular: 40 38 34;
+  --sombra-celular-a: 0.4;
+  --sombra-celular-forma: 0 14px 30px -16px;
+  --barra-topo-a: 0.92;
+  --barra-a: 1;
+  --apagado-a: 1;
+  --apagado-icone-a: 0.75;
+  --trama: 28 27 24;
+  --trama-a: 0.035;
+  --rolagem: 178 174 164;
+  --tl-fundo: 250 249 247;
+  --tl-corte: var(--primario);
+  --tl-corte-texto: var(--primario-texto);
+  --tl-apagado-a: 0.8;
+  --tl-par-a: 0.7;
+  --tl-fala: 178 175 166;
+  --tl-fala-escolhido: var(--primario-borda);
+  --tl-risada: 0 134 119;
+  --tl-grade: 178 174 164;
+  /* capítulos: letra branca em cima; tons trocados (e não só escurecidos) para nada virar roxo ou marrom */
+  --capitulo-texto: 255 255 255;
+  --capitulo-1: 22 104 184;
+  --capitulo-2: 194 42 104;
+  --capitulo-3: 0 124 110;
+  --capitulo-4: 92 98 108;
+  --capitulo-5: 192 72 0;
+  --capitulo-6: 58 122 30;
+  --tl-marca: 28 27 24;
+  --tl-hilight: 22 104 184;
+  --tl-novo: 192 72 0;
+  --tl-musica: 22 104 184;
+  --tl-popup: 16 138 76;
+  --tl-meme: 206 42 128;
+  --tl-selo: 158 116 0;
+  --tl-emoji: 206 90 0;
+  --tl-bipe: 200 32 40;
+  --ef-velocidade: 52 134 224;
+  --ef-replay: 226 78 142;
+  --ef-congelar: 0 146 176;
+  --ef-zoom: 204 118 0;
+  --ef-tremor: 230 78 46;
+  --ef-pronto: 24 152 86;
+  --rede-youtube: 214 32 24;
+  --rede-tiktok: 28 27 24;
+  --rede-instagram: 206 34 96;
+  --rede-twitch: 82 79 71;
+  --rede-kick: 28 126 20;
+  --rede-drive: 34 108 200;
+  --rede-outro: 102 98 89;
+}
+/* por tema, só o que é a cor dele: o botão continua com a cor de sempre; letra, ícone e borda ganham um tom mais escuro */
+[data-fundo="claro"][data-tema="faixa"] {
+  --primario-hover: 246 187 22;
+  --primario-pressionado: 230 172 10;
+  --primario-claro: 134 99 0;
+  --primario-borda: 170 123 0;
+  --primario-fundo: 255 245 217;
+  --tl-fala-corte: 206 158 36;
+}
+[data-fundo="claro"][data-tema="painel"] {
+  --primario-hover: 34 198 177;
+  --primario-pressionado: 24 180 160;
+  --primario-claro: 0 108 96;
+  --primario-borda: 0 134 119;
+  --primario-fundo: 224 248 244;
+  --tl-fala-corte: 64 172 158;
+  --tl-risada: 192 72 0;
+}
+[data-fundo="claro"][data-tema="grafite"] {
+  --primario: 34 34 34;
+  --primario-hover: 58 58 58;
+  --primario-pressionado: 10 10 10;
+  --primario-texto: 255 255 255;
+  --primario-chapa: 255 255 255;
+  --primario-contorno: var(--primario);
+  --primario-claro: 22 96 184;
+  --primario-borda: 34 108 200;
+  --primario-fundo: 231 240 252;
+  --tl-fala-corte: 104 156 220;
+  --tl-corte: 22 96 184;
+  --tl-corte-texto: 255 255 255;
+  --tl-apagado-a: 0.86;
+  --tl-par-a: 0.86;
+}
+[data-fundo="claro"][data-tema="brasa"] {
+  --primario-hover: 242 76 40;
+  --primario-pressionado: 226 66 32;
+  --primario-claro: 184 44 8;
+  --primario-borda: 204 62 28;
+  --primario-fundo: 255 240 235;
+  --tl-fala-corte: 228 116 88;
 }
 
 @layer base {
@@ -191,10 +435,14 @@
   :focus-visible { outline: 2px solid rgb(var(--foco)); outline-offset: 2px; border-radius: 6px; }
   ::selection { background: var(--selecao); }
   input, textarea, select, button { font: inherit; color: inherit; }
+  /* caixinhas e barras de arrastar do próprio navegador: com a cor clara do tema ele pinta o trilho de PRETO no fundo claro */
+  [data-fundo="claro"] :is(input[type="range"], input[type="checkbox"], input[type="radio"], progress) { accent-color: rgb(var(--primario-borda)); }
   /* tipografia do Rolo: Sora nos títulos (o corpo continua em Inter) */
   h1, h2, h3 { font-family: theme('fontFamily.titulo'); letter-spacing: -0.015em; }
   h1 { letter-spacing: -0.035em; }
-  * { scrollbar-width: thin; scrollbar-color: rgb(var(--linha2)) transparent; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(var(--rolagem)) transparent; }
+  /* troca de fundo ou de cor: tudo muda no mesmo quadro (sem cada botão clarear no seu tempo). lib/tema.ts liga e desliga */
+  .trocando-cores, .trocando-cores * { transition: none !important; }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
   }
@@ -202,8 +450,9 @@
 
 @layer components {
   .campo {
-    @apply w-full rounded-[10px] border border-contorno bg-painel2 px-3 py-2 text-[14px] text-texto placeholder:text-texto3
-      outline-none transition-colors hover:border-texto3 focus:border-primario-borda focus:ring-2 focus:ring-primario-borda/25;
+    @apply w-full rounded-[10px] border border-contorno bg-campo px-3 py-2 text-[14px] text-texto placeholder:text-texto3
+      outline-none transition-colors hover:border-texto3 focus:border-primario-borda focus:ring-2 focus:ring-primario-borda/25
+      disabled:bg-desligado;
   }
   .rotulo { @apply mb-1.5 block text-[13px] font-medium text-texto2; }
   .cartao { @apply rounded-card border border-linha bg-painel; }

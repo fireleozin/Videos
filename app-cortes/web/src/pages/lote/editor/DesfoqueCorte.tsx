@@ -7,6 +7,7 @@ import { ErroApi } from '../../../api/client'
 import { Botao, BotaoIcone, Interruptor, Segmentado, Selecao } from '../../../components/ui'
 import { useToast } from '../../../components/Toast'
 import { cx, mmss } from '../../../lib/formato'
+import { usePalco } from '../../../lib/tema'
 import { blocos, novoId, paraCorte, paraOrigem } from './tempoCorte'
 
 export const MOTIVOS: { valor: MotivoDesfoque; rotulo: string }[] = [
@@ -38,6 +39,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
   mudar: (fn: (c: Corte) => void) => void
 }) {
   const toast = useToast()
+  const palco = usePalco()
   const bs = blocos(c.trechos)
   const o = paraOrigem(bs, tempo)
   const [sel, setSel] = useState<string | null>(null)
@@ -172,7 +174,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
           <span className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><SquareDashedMousePointer className="h-4 w-4 text-primario-claro" aria-hidden />Arraste no quadro para desfocar uma área</span>
           <span className="num text-[12px] text-texto3">{o ? `${mmss(tempo)} do corte` : ''}</span>
         </div>
-        <div ref={quadro} className={cx('relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl border border-linha bg-black',
+        <div ref={quadro} {...palco} className={cx('relative cursor-crosshair touch-none select-none overflow-hidden rounded-xl border border-linha bg-black',
           vertical ? 'mx-auto aspect-[9/16] h-[320px]' : 'aspect-video w-full')}
           onPointerDown={baixar} onPointerMove={mover} onPointerUp={soltar} onPointerCancel={soltar}
           role="application" aria-label="Quadro do vídeo: arraste para marcar a área que vai ficar desfocada">
@@ -245,7 +247,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
           {progresso !== null && (
             <span className="flex items-center gap-2 text-[12px] text-texto2" role="status">
               <span className="num">Procurando… {Math.round(progresso * 100)}%</span>
-              <span className="h-1.5 w-24 overflow-hidden rounded-full bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width]" style={{ width: `${Math.round(progresso * 100)}%` }} /></span>
+              <span className="h-1.5 w-24 overflow-hidden rounded-full bg-painel3" aria-hidden><span className="block h-full bg-primario shadow-fio transition-[width]" style={{ width: `${Math.round(progresso * 100)}%` }} /></span>
               <span className="text-texto3">dá para fechar a janela: continua no app</span>
             </span>
           )}

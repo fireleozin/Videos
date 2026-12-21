@@ -7,6 +7,7 @@ import { api } from '../../../api/client'
 import { apiEditor } from '../../../api/editorApi'
 import { Botao, BotaoIcone, Deslizante, Interruptor, Segmentado } from '../../../components/ui'
 import { cx, mmss } from '../../../lib/formato'
+import { cor } from '../../../lib/tema'
 import { CampoTempo } from '../CampoTempo'
 import { COR_EFEITO, DICA_EFEITO, DUR_FAIXA, NOME_EFEITO, blocos, novaEdicao, paraCorte, paraOrigem, totalDe } from './tempoCorte'
 
@@ -165,11 +166,11 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
   const fator = c.duracao_estimada > 0 ? total / c.duracao_estimada : 1
   const ef = (c.efeitos_usados ?? {}) as Record<string, unknown>
   const extras: { t: number; rotulo: string; cor: string }[] = [
-    ...((ef.popups as [number, string][] | undefined) ?? []).map(([t, txt]) => ({ t: t * fator, rotulo: txt, cor: '#3ee58a' })),
-    ...(ef.meme ? [{ t: (ef.meme as [number, string])[0] * fator, rotulo: `Meme: ${(ef.meme as [number, string])[1]}`, cor: '#ff6fd8' }] : []),
-    ...(c.selos ?? []).map((s) => ({ t: s.t, rotulo: s.texto, cor: '#ffe14d' })),
-    ...(c.emojis ?? []).map((e) => ({ t: paraCorte(bs, e.video, e.tempo) ?? -1, rotulo: `Emoji ${e.emoji}`, cor: '#ffb547' })),
-    ...(c.ocultar ?? []).filter((o) => o.acao === 'bipar').map((o) => ({ t: paraCorte(bs, o.video, o.inicio) ?? -1, rotulo: `Bipe: ${o.motivo}`, cor: '#ff5d5d' })),
+    ...((ef.popups as [number, string][] | undefined) ?? []).map(([t, txt]) => ({ t: t * fator, rotulo: txt, cor: cor('tl-popup') })),
+    ...(ef.meme ? [{ t: (ef.meme as [number, string])[0] * fator, rotulo: `Meme: ${(ef.meme as [number, string])[1]}`, cor: cor('tl-meme') }] : []),
+    ...(c.selos ?? []).map((s) => ({ t: s.t, rotulo: s.texto, cor: cor('tl-selo') })),
+    ...(c.emojis ?? []).map((e) => ({ t: paraCorte(bs, e.video, e.tempo) ?? -1, rotulo: `Emoji ${e.emoji}`, cor: cor('tl-emoji') })),
+    ...(c.ocultar ?? []).filter((o) => o.acao === 'bipar').map((o) => ({ t: paraCorte(bs, o.video, o.inicio) ?? -1, rotulo: `Bipe: ${o.motivo}`, cor: cor('tl-bipe') })),
   ].filter((x) => x.t >= 0 && x.t <= total)
   const musica = typeof ef.musica === 'string' && ef.musica ? ef.musica : null
   const falasCorte = bs.flatMap((b) => (falas[b.video]?.segmentos ?? [])
@@ -207,7 +208,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                 aria-expanded={t === 'pronto' ? escolhendoPronto : undefined}
                 className={cx('flex h-10 items-center justify-center gap-1.5 rounded-lg border px-1.5 text-[13px] leading-4 transition-colors disabled:opacity-40',
                   t === 'pronto' && escolhendoPronto ? 'border-primario-borda bg-primario-fundo text-texto' : 'border-linha bg-painel2 text-texto2 hover:border-linha2 hover:text-texto')}>
-                <Ic className="h-4 w-4" style={{ color: COR_EFEITO[t] === '#ffffff' ? undefined : COR_EFEITO[t] }} aria-hidden />
+                <Ic className="h-4 w-4" style={{ color: t === 'transicao' ? undefined : COR_EFEITO[t] }} aria-hidden />
                 <span className="truncate">{t === 'zoom' ? 'Zoom' : t === 'pronto' ? 'Efeito pronto' : NOME_EFEITO[t]}</span>
               </button>
             )
@@ -272,7 +273,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
             <Pista nome="Trechos">
               <div className="absolute inset-0 cursor-pointer" onClick={clicarFundo}>
                 {bs.map((b) => (
-                  <span key={b.k} className={cx('absolute inset-y-1 flex items-center overflow-hidden rounded-[5px] pr-1.5 text-[11px] font-semibold', b.k ? 'pl-4' : 'pl-1.5', b.k % 2 ? 'bg-tl-corte/70' : 'bg-tl-corte')}
+                  <span key={b.k} className={cx('absolute inset-y-1 flex items-center overflow-hidden rounded-[5px] pr-1.5 text-[11px] font-semibold', b.k ? 'pl-4' : 'pl-1.5', b.k % 2 ? 'bg-tl-corte-par' : 'bg-tl-corte')}
                     style={{ left: px(b.t0) + 1, width: Math.max(px(b.dur) - 2, 2) }} title={`Trecho ${b.k + 1}: ${mmss(b.inicio)}–${mmss(b.fim)} do vídeo ${videos.findIndex((v) => v.id === b.video) + 1}`}>
                     <span className="truncate text-tl-corte-texto">{b.k + 1}</span>
                   </span>
@@ -288,7 +289,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                     style={{ left: px(b.t0) }}>
                     {/* alvo de 24 px; o losango é só o desenho */}
                     <span aria-hidden className={cx('h-3 w-3 rotate-45 rounded-[2px] border',
-                      tem ? 'border-white bg-white' : 'border-texto2 bg-painel group-hover/em:border-white', sel === tem?.id && 'ring-2 ring-primario')} />
+                      tem ? 'border-tl-marca bg-tl-marca' : 'border-texto2 bg-painel group-hover/em:border-tl-marca', sel === tem?.id && 'ring-2 ring-primario-contorno')} />
                   </button>
                 )
               })}
@@ -301,7 +302,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
             </Pista>
             <Pista nome="Enfeites" altura={22}>
               <div className="absolute inset-0 cursor-pointer" onClick={clicarFundo}>
-                {musica && <span className="absolute inset-x-0 bottom-0.5 h-1 rounded-full bg-[#5aa9ff]/50" title={`Música: ${musica}`} />}
+                {musica && <span className="absolute inset-x-0 bottom-0.5 h-1 rounded-full bg-tl-musica/50" title={`Música: ${musica}`} />}
                 {extras.map((x, i) => <span key={i} className="absolute top-1 h-3 w-1.5 -translate-x-1/2 rounded-sm" style={{ left: px(x.t), background: x.cor }} title={x.rotulo} />)}
               </div>
             </Pista>
@@ -315,8 +316,8 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
                     <div key={f.id} role="button" tabIndex={0} aria-label={`${textoEfeito(f.e)} em ${mmss(a)}`}
                       onClick={(e) => { e.stopPropagation(); setSel(f.id) }} onKeyDown={(e) => e.key === 'Enter' && setSel(f.id)}
                       onPointerDown={(e) => comecar(e, f, 'mover')}
-                      className={cx('absolute top-1 flex h-[26px] touch-none items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-semibold text-black',
-                        f.e.ligado === false && 'opacity-40', sel === f.id ? 'ring-2 ring-white' : '')}
+                      className={cx('absolute top-1 flex h-[26px] touch-none items-center gap-1 overflow-hidden rounded-md px-1 text-[11px] font-semibold text-ef-texto',
+                        f.e.ligado === false && 'opacity-40', sel === f.id ? 'ring-2 ring-tl-marca' : '')}
                       style={{ left: px(a), width: Math.max(px(b - a), 16), background: COR_EFEITO[f.e.tipo] }} title={`${textoEfeito(f.e)} · ${mmss(a)}`}>
                       <Ic className="h-3 w-3 shrink-0" aria-hidden /><span className="truncate">{textoEfeito(f.e)}</span>
                       <span className="absolute inset-y-0 right-0 w-2 cursor-ew-resize" onPointerDown={(e) => comecar(e, f, 'fim')} aria-hidden />
@@ -328,10 +329,10 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
           </div>
         </div>
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px] text-texto3">
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#3ee58a]" />Pop-up de R$</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#ffe14d]" />Selo</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#ff6fd8]" />Meme</span>
-          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-[#ff5d5d]" />Bipe</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-tl-popup" />Pop-up de R$</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-tl-selo" />Selo</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-tl-meme" />Meme</span>
+          <span className="flex items-center gap-1"><span className="h-2 w-2 rounded-sm bg-tl-bipe" />Bipe</span>
           {!c.efeitos_usados && <span>· pop-ups e memes aparecem aqui depois da primeira prévia</span>}
         </div>
       </div>
@@ -401,7 +402,7 @@ export function EfeitosCorte({ c, loteId, videos, tempo, ir, mudar }: {
             {fino && selecionada.e.tipo === 'pronto' && selecionada.e.efeito === 'contador_rs' && (
               <label className="flex items-center gap-2 text-[12px] text-texto2">Valor em R$
                 <input type="number" min={0} step={1} value={selecionada.e.valor ?? ''} onChange={(ev) => mudarSel((e) => { e.valor = ev.target.value === '' ? undefined : Number(ev.target.value) })}
-                  className="num h-8 w-24 rounded-lg border border-contorno bg-painel2 px-2 text-[13px]" />
+                  className="num h-8 w-24 rounded-lg border border-contorno bg-campo px-2 text-[13px]" />
               </label>
             )}
           </div>

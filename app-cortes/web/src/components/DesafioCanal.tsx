@@ -327,7 +327,7 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="rotulo" htmlFor={`${id}-comeco`}>Começou em</label>
-                  <input id={`${id}-comeco`} type="date" className="campo num [color-scheme:dark]" value={f.comeco} max={hoje} onChange={(ev) => set({ comeco: ev.target.value })} />
+                  <input id={`${id}-comeco`} type="date" className="campo num" value={f.comeco} max={hoje} onChange={(ev) => set({ comeco: ev.target.value })} />
                   <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{!f.comeco ? 'Esse dia é o “DIA 1”.' : e.terminou ? `Terminou no dia ${e.n}.` : `Hoje é o dia ${e.n}: é o número que sai no selo.`} Conta todos os dias, com ou sem vídeo.</p>
                 </div>
                 <div>
@@ -406,13 +406,13 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="rotulo" htmlFor={`${id}-mcomeco`}>Começou em</label>
-                    <input id={`${id}-mcomeco`} type="date" className="campo num [color-scheme:dark]" value={f.comeco} max={hoje} onChange={(ev) => set({ comeco: ev.target.value })} />
+                    <input id={`${id}-mcomeco`} type="date" className="campo num" value={f.comeco} max={hoje} onChange={(ev) => set({ comeco: ev.target.value })} />
                     <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{!f.comeco ? 'Esse dia é o “DIA 1” do selo.' : e.terminou ? `Terminou no dia ${e.n}.` : `Hoje é o dia ${e.n}: é o número que sai no selo.`}</p>
                   </div>
                   <div>
                     <label className="rotulo" htmlFor={`${id}-prazo`}>Prazo (opcional)</label>
                     <div className="flex gap-2">
-                      <input id={`${id}-prazo`} type="date" className="campo num min-w-0 flex-1 [color-scheme:dark]" value={f.prazo} onChange={(ev) => set({ prazo: ev.target.value })} />
+                      <input id={`${id}-prazo`} type="date" className="campo num min-w-0 flex-1" value={f.prazo} onChange={(ev) => set({ prazo: ev.target.value })} />
                       {f.prazo ? <Botao tam="sm" variante="fantasma" onClick={() => set({ prazo: '' })}>Sem prazo</Botao> : <Botao tam="sm" variante="fantasma" onClick={() => set({ prazo: `${hoje.slice(0, 4)}-12-31` })}>Até 31/12</Botao>}
                     </div>
                     <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{f.prazo ? 'No fim do prazo o selo para de contar e o app pergunta se você quer começar um novo ciclo.' : 'Sem prazo, o desafio continua contando até você mudar.'}</p>
@@ -496,11 +496,11 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="rotulo" htmlFor={`${id}-ccomeco`}>Começa em</label>
-                <input id={`${id}-ccomeco`} type="date" className="campo num [color-scheme:dark]" value={ciclo.comeco} onChange={(ev) => setCiclo({ ...ciclo, comeco: ev.target.value })} />
+                <input id={`${id}-ccomeco`} type="date" className="campo num" value={ciclo.comeco} onChange={(ev) => setCiclo({ ...ciclo, comeco: ev.target.value })} />
               </div>
               <div>
                 <label className="rotulo" htmlFor={`${id}-cprazo`}>Prazo</label>
-                <input id={`${id}-cprazo`} type="date" className="campo num [color-scheme:dark]" value={ciclo.prazo} onChange={(ev) => setCiclo({ ...ciclo, prazo: ev.target.value })} />
+                <input id={`${id}-cprazo`} type="date" className="campo num" value={ciclo.prazo} onChange={(ev) => setCiclo({ ...ciclo, prazo: ev.target.value })} />
               </div>
             </div>
             {f.tipo === 'meta' && (

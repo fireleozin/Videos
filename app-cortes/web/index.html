@@ -1,10 +1,34 @@
 <!doctype html>
-<html lang="pt-BR" class="dark">
+<html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/destaq.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
+    <script>
+      // Cor e fundo do app ANTES do primeiro desenho e do CSS (senão a janela pisca com a cor errada ao abrir).
+      // Ordem: o que o motor escreveu na página (cortes_app/pagina_tela.py) > o que este navegador lembra > coral no escuro.
+      // Só no modo de exemplo, ?tema= e ?fundo= no endereço mandam mais. Mesmos nomes de src/lib/tema.ts (um teste compara).
+      ;(function () {
+        var d = document.documentElement.dataset, tema = d.tema, fundo = d.fundoEscolhido, claro
+        try {
+          tema = tema || localStorage.getItem('tema_interface')
+          fundo = fundo || localStorage.getItem('fundo_interface')
+        } catch (e) { /* sem armazenamento */ }
+        try {
+          var q = new URLSearchParams(location.search)
+          if (q.get('mock') === '1' || sessionStorage.getItem('mock') === '1') { tema = q.get('tema') || tema; fundo = q.get('fundo') || fundo }
+        } catch (e) { /* endereço estranho */ }
+        if (!/^(faixa|painel|grafite|brasa)$/.test(tema)) tema = 'brasa'
+        if (!/^(escuro|claro|windows)$/.test(fundo)) fundo = 'escuro'
+        claro = fundo === 'claro'
+        try { if (fundo === 'windows') claro = matchMedia('(prefers-color-scheme: light)').matches } catch (e) { /* sem consulta */ }
+        d.tema = tema
+        d.fundoEscolhido = fundo
+        d.fundo = claro ? 'claro' : 'escuro'
+        document.querySelector('meta[name="color-scheme"]').content = claro ? 'light' : 'dark'
+      })()
+    </script>
     <title>Destaq</title>
   </head>
   <body>

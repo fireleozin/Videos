@@ -87,7 +87,7 @@ export function CapitulosYoutube({ loteId, chave, bloqueado, className }:
                     <input aria-label={`Nome do capítulo ${i + 1}`} value={valor} maxLength={40} disabled={c.removido || bloqueado}
                       onChange={(ev) => { const v = ev.target.value; setNomes((n) => ({ ...n, [c.chave]: v })) }}
                       onBlur={salvar} onKeyDown={(ev) => { if (ev.key === 'Enter') (ev.target as HTMLInputElement).blur() }}
-                      className={cx('peer h-8 min-w-0 flex-1 rounded-md border border-linha/70 bg-transparent px-2 text-[14px] outline-none hover:border-linha2 focus:border-primario-borda focus:bg-painel2', c.removido && 'line-through border-transparent')} />
+                      className={cx('peer h-8 min-w-0 flex-1 rounded-md border border-contorno-leve bg-transparent px-2 text-[14px] outline-none hover:border-contorno-fino focus:border-primario-borda focus:bg-campo', c.removido && 'line-through border-transparent')} />
                     {!c.removido && <Pencil className="-ml-1.5 h-3.5 w-3.5 shrink-0 text-texto3" aria-hidden />}
                     {c.removido
                       ? <Botao tam="sm" variante="secundario" disabled={bloqueado || !!ocupado} carregando={ocupado === c.chave} onClick={() => mudar({ devolver: c.chave }, c.chave)}>Devolver</Botao>

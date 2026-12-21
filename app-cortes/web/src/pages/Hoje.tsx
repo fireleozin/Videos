@@ -336,8 +336,8 @@ export default function Hoje() {
           <button type="button" onClick={() => nav('/estudio')}
             className={cx('group flex w-full items-center gap-4 rounded-card px-5 py-4 text-left transition-[background-color,border-color,transform] duration-150 active:scale-[.98]',
               esperando.length ? 'border border-linha bg-painel hover:border-linha2 hover:bg-painel2'
-                : 'bg-primario text-primario-texto shadow-[inset_0_1px_0_#ffffff33] hover:bg-primario-hover active:bg-primario-pressionado')}>
-            <span className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', esperando.length ? 'bg-painel3 text-texto2' : 'bg-black/10')}><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
+                : 'bg-primario text-primario-texto shadow-botao-forte hover:bg-primario-hover active:bg-primario-pressionado')}>
+            <span className={cx('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl', esperando.length ? 'bg-painel3 text-texto2' : 'bg-primario-chapa/10')}><Plus className="h-6 w-6" strokeWidth={2.4} /></span>
             <span className="min-w-0 flex-1">
               <span className="block font-titulo text-[17px] font-bold leading-6 tracking-[-0.02em]">Novo lote</span>
               <span className={cx('block text-[13px] leading-5', esperando.length ? 'text-texto2' : 'opacity-80')}>Escolher os vídeos do dia e cortar</span>
@@ -379,7 +379,7 @@ function LinhaCorte({ c, f, passou }: { c: CorteBiblioteca; f: { redes: string[]
           <span className="flex items-center gap-1" aria-label={`Postado em ${f.n} de ${f.redes.length} redes`}>
             {f.redes.map((r) => {
               const Icone = infoRede(r).icone
-              return <Icone key={r} className={cx('h-3.5 w-3.5', f.em[r] ? 'text-sucesso' : 'text-texto3/60')} aria-hidden />
+              return <Icone key={r} className={cx('h-3.5 w-3.5', f.em[r] ? 'text-sucesso' : 'text-apagado')} aria-hidden />
             })}
             <span className="num ml-0.5">{f.n}/{f.redes.length}</span>
           </span>

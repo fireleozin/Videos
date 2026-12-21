@@ -286,7 +286,7 @@ export default function Publicar() {
                   {!descricao.trim() && <span className="flex items-center gap-1 text-[13px] text-atencao"><AlertTriangle className="h-3.5 w-3.5" />Falta a descrição</span>}</div>
                 <textarea id="pub-desc" rows={4} className="campo resize-y leading-5" placeholder="Escreva a descrição do post" value={descricao} onChange={(e) => setDescricao(e.target.value)} onBlur={salvarTextos} />
                 <div className="rotulo mt-4">Hashtags</div>
-                <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-contorno bg-painel2 p-2 focus-within:border-primario-borda">
+                <div className="flex flex-wrap items-center gap-1.5 rounded-[10px] border border-contorno bg-campo p-2 focus-within:border-primario-borda">
                   {tags.map((t) => (
                     <span key={t} className="flex h-8 items-center gap-0.5 rounded-full bg-painel3 pl-2.5 text-[13px] text-texto2">
                       {t}<button type="button" aria-label={`Tirar ${t}`} title={`Tirar ${t}`} onClick={() => setTags(tags.filter((x) => x !== t))}

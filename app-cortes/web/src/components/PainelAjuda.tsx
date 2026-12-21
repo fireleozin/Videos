@@ -21,7 +21,7 @@ export function PainelAjuda({ aberto, fechar, titulo, children }: { aberto: bool
   }, [aberto, fechar])
   if (!aberto) return null
   return createPortal(
-    <div className="fixed inset-0 z-50 bg-black/40" onMouseDown={fechar}>
+    <div className="fixed inset-0 z-50 bg-veu-leve" onMouseDown={fechar}>
       <aside ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={titulo} onMouseDown={(e) => e.stopPropagation()}
         className="absolute inset-y-0 right-0 flex w-[380px] max-w-full animate-entra flex-col border-l border-linha2 bg-painel shadow-flutua outline-none">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-linha px-5 py-3.5">
