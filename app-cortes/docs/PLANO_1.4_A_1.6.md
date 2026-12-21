@@ -399,3 +399,7 @@ exceção da Regra 0 para o atalho "abrir com o Windows" APROVADA em 17/12 (regi
   altura já crescida (fica ~25% mais fraca que a fila); comentário de memória dos quadros guardados (150–330 MB);
   caches v8 órfãos; _varrer descarta lados pendentes quando a leitura volta vazia; selo longo pode estourar a largura
   do vídeo no motor (encolher como a prévia); classe num na prévia do selo; prazo herdado no novo ciclo.
+- (21/12, dona) "Tipos de canal" saem da tela: canal novo começa neutro e cada um liga o que quiser em Privacidade.
+  O canal do Danilo continua "motorista" por dentro, sem mudança. Fitness/Receitas/Games como tipos: CANCELADOS
+  (o enquadramento câmera + jogo vira opção comum de enquadramento, depois do Destaq Cut). 1.7.4 = essa simplificação
+  + rosto com borrão próprio mais suave + pendências pequenas da 1.7.3. Depois: Destaq Cut.
