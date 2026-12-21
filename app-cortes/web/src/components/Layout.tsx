@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, NavLink, Outlet, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
   Sun, Target, Music2, Sparkles, Mic,
@@ -342,6 +342,12 @@ function useSinalDaJanela() {
 export function Layout() {
   const [trilha, setTrilha] = useState<Migalha[]>([])
   useSinalDaJanela()
+  // 1.7.2: trocou de tela: a página nova começa do topo (o <main> rola, não a janela). Com âncora (#secao), quem rola
+  // é a própria tela, até a seção.
+  const { pathname, hash } = useLocation()
+  useEffect(() => {
+    if (!hash) document.getElementById('conteudo')?.scrollTo({ top: 0 })
+  }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <TrilhaCtx.Provider value={setTrilha}>
       <a href="#conteudo" onClick={(e) => { e.preventDefault(); document.getElementById('conteudo')?.focus() }}

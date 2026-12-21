@@ -430,6 +430,7 @@ export default function Configuracoes() {
   // 1.7.2: o que é de motorista (placas, passageiros, pico de corrida) só aparece no tipo Motorista de app
   const motoristaConteudo = recursosDo(canaisLista.canalDe(canalConteudo)).motorista
   const motoristaPadrao = recursosDo(canaisLista.canalDe()).motorista
+  const podcastConteudo = canaisLista.canalDe(canalConteudo)?.tipo === 'podcast'
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -746,8 +747,8 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Um selo fixo nos vídeos, como {motoristaConteudo ? '“DIA 12 · META 30K: R$ 8.400”' : '“DIA 12 · META 10K”'} ou “EP 5”. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
-              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} motorista={motoristaConteudo} />
+              descricao={<>Um selo fixo nos vídeos, como {motoristaConteudo ? '“DIA 12 · META 30K: R$ 8.400” ou “EP 5”' : '“EP 5” ou “DIA 12”'}. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
+              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} motorista={motoristaConteudo} podcast={podcastConteudo} />
             </Secao>
 
             <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
@@ -769,7 +770,7 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos o tipo, as regras, as opções, o nome no vídeo e a série, então os dois PCs continuam com o mesmo número.</>}>
+              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos o tipo, as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
           </>

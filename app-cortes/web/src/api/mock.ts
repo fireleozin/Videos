@@ -55,8 +55,10 @@ const NOVO_CLIENTE = new URLSearchParams(window.location.search).get('cenario') 
 const SEM_ASSINATURA = new URLSearchParams(window.location.search).get('cenario') === 'sem-assinatura'
 /** 1.7.2: ?cenario=chave-ilegivel simula o Windows recusando o arquivo protegido das chaves */
 const CHAVE_ILEGIVEL = new URLSearchParams(window.location.search).get('cenario') === 'chave-ilegivel'
+/** ?versao=1.7.2: PC antigo (com o canal do Danilo) já atualizado para outra versão (testa as Novidades dela) */
+const VERSAO_URL = new URLSearchParams(window.location.search).get('versao')
 const sistema: Sistema = {
-  versao: NOME_NOVO ? '1.6.3' : NOVO_CLIENTE ? '1.7.2' : '1.7.1',
+  versao: VERSAO_URL && /^\d+\.\d+\.\d+$/.test(VERSAO_URL) ? VERSAO_URL : NOME_NOVO ? '1.6.3' : NOVO_CLIENTE ? '1.7.2' : '1.7.1',
   versao_instalada: NOVO_CLIENTE ? '1.7.2' : '',
   simulacao: false,
   credencial_ok: true,
@@ -998,10 +1000,10 @@ if (NOVO_CLIENTE) referencias.splice(0)
 // 1.7.2: canais com tipo, regras do lote e identidade (como o motor depois da migração)
 type CanalMock = { id: string; nome: string; tipo: TipoCanal; selo_serie?: SeloSerie; hashtags?: string; lote?: Partial<LoteCanal>; identidade?: IdentidadeCanal; estilo_legenda?: string; estilo_gancho?: string }
 const HORARIOS_PADRAO = ['09:00', '12:00', '15:00', '18:00', '21:00']
-const TIPOS_MOCK: { id: TipoCanal; nome: string; descricao: string; recursos: RecursosCanal; lote: { cortes: number; longos: number }; ocultar_nomes: boolean }[] = [
+const TIPOS_MOCK: { id: TipoCanal; nome: string; descricao: string; recursos: RecursosCanal; lote: { cortes: number; longos: number; mais_sugestoes?: boolean }; ocultar_nomes: boolean }[] = [
   { id: 'vlog', nome: 'Vlog / dia a dia', descricao: 'Você grava o seu dia, conta histórias e fala para a câmera.', recursos: { motorista: false, duas_pessoas: false, gravacao: 'vlog' }, lote: { cortes: 5, longos: 0 }, ocultar_nomes: true },
-  { id: 'motorista', nome: 'Motorista de app', descricao: 'Vlog dentro do carro: corridas, passageiros, estrada, quanto rendeu o dia.', recursos: { motorista: true, duas_pessoas: true, gravacao: 'motorista' }, lote: { cortes: 5, longos: 0 }, ocultar_nomes: true },
-  { id: 'podcast', nome: 'Podcast / entrevista', descricao: 'Cortes de conversa entre duas ou mais pessoas (o seu podcast ou o de outra pessoa).', recursos: { motorista: false, duas_pessoas: true, gravacao: '' }, lote: { cortes: 8, longos: 0 }, ocultar_nomes: false },
+  { id: 'motorista', nome: 'Motorista de app', descricao: 'Vlog dentro do carro: corridas, passageiros, estrada, quanto rendeu o dia.', recursos: { motorista: true, duas_pessoas: true, gravacao: 'motorista' }, lote: { cortes: 5, longos: 2 }, ocultar_nomes: true },
+  { id: 'podcast', nome: 'Podcast / entrevista', descricao: 'Cortes de conversa entre duas ou mais pessoas (o seu podcast ou o de outra pessoa).', recursos: { motorista: false, duas_pessoas: true, gravacao: '' }, lote: { cortes: 8, longos: 0, mais_sugestoes: true }, ocultar_nomes: false },
 ]
 const tipoMock = (t?: string) => TIPOS_MOCK.find((x) => x.id === t) ?? TIPOS_MOCK[0]
 const IDENT_VAZIA: IdentidadeCanal = { nome: '', arroba: '', marca_dagua: '', tela_final: false }
@@ -1027,7 +1029,7 @@ const canaisApagados = new Set<string>()
 function canalUi(c: CanalMock): Canal {
   const t = tipoMock(c.tipo)
   return { id: c.id, nome: c.nome, tipo: t.id, tipo_nome: t.nome, recursos: { ...t.recursos }, selo_serie: c.selo_serie, hashtags: c.hashtags,
-    lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, mais_sugestoes: false, sugestoes_total: 20, ...(c.lote ?? {}) },
+    lote: { cortes: t.lote.cortes, longos: t.lote.longos, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2, mais_sugestoes: !!t.lote.mais_sugestoes, sugestoes_total: 20, ...(c.lote ?? {}) },
     identidade: { ...IDENT_VAZIA, ...(c.identidade ?? {}) }, estilo_legenda: c.estilo_legenda ?? 'padrao', estilo_gancho: c.estilo_gancho ?? 'atual',
     padrao: c.id === canalPadraoMock }
 }
@@ -1038,7 +1040,7 @@ const MODELO_REGRAS = (nome: string) => `# Regras do canal ${nome}\n\n(O Claude 
 // ?serie=0: série do Danilo desligada (a tela Hoje fica sem a meta)
 try { if (new URLSearchParams(window.location.search).get('serie') === '0') canais[0].selo_serie!.ligado = false } catch { /* sem janela */ }
 
-const BASE_SERIE: SeloSerie = { ligado: false, tipo: 'dia', texto: 'DIA {n}', n: 1, acumulado: 0, valor_total: 0, comeco: '', dias: {} }
+const BASE_SERIE: SeloSerie = { ligado: false, texto: 'DIA {n}', n: 1, acumulado: 0, valor_total: 0, comeco: '', dias: {} }
 function nDaSerie(s: SeloSerie) {
   if ((s.tipo ?? 'dia') !== 'dia' || !s.comeco) return
   const [a, m, d] = s.comeco.split('-').map(Number)

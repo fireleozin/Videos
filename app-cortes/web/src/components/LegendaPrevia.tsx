@@ -38,6 +38,8 @@ const PREVIA: Texto = { antes: 'EU', ativa: 'NÃO', depois: 'ACREDITEI', resto: 
 const AMOSTRA: Texto = { antes: 'OLHA', ativa: 'ISSO', depois: '', resto: 'AQUI', frase: ['olha', 'isso', 'aqui'] }
 // Clássico, Pulo e Ênfase: exemplos diferentes, para dar para ver a diferença no cartão
 const AMOSTRA_ENFASE: Texto = { ...AMOSTRA, antes: 'GANHEI', ativa: 'R$ 300' }
+// 1.7.2: fora do tipo Motorista, a ênfase mostra um número neutro (sem ganho em dinheiro)
+const AMOSTRA_ENFASE_NEUTRA: Texto = { ...AMOSTRA, antes: 'NOTA', ativa: '10' }
 
 function Conteudo({ estilo, l, k, t, amostra, emoji }: { estilo: string; l: AparenciaLegenda; k: number; t: Texto; amostra?: boolean; emoji?: boolean }) {
   const fs = (TAM[estilo] ?? TAM_ANTIGOS) * 0.62 * k * (amostra ? 1 : l.tamanho_pct / 100)
@@ -167,7 +169,7 @@ export function LegendaNova({ estilo, l, k, emoji }: { estilo: string; l: Aparen
 
 /** Amostra pequena do estilo (cartões da escolha da legenda): "OLHA ISSO" no estilo, num quadro escuro. Encolhe para
  *  caber na largura do cartão (nunca corta). */
-export function AmostraLegenda({ estilo, l, altura = 52 }: { estilo: string; l: AparenciaLegenda; altura?: number }) {
+export function AmostraLegenda({ estilo, l, altura = 52, motorista = false }: { estilo: string; l: AparenciaLegenda; altura?: number; motorista?: boolean }) {
   // letra com ~35% da altura do quadro (o empilhado e a explosão já crescem sozinhos)
   const alvo = altura * (estilo === 'empilhado' ? 0.22 : estilo === 'explosao' ? 0.36 : estilo === 'conversa' || estilo === 'minimalista' || estilo === 'editorial' ? 0.28 : 0.34)
   const k = alvo / ((TAM[estilo] ?? TAM_ANTIGOS) * 0.62)
@@ -188,12 +190,12 @@ export function AmostraLegenda({ estilo, l, altura = 52 }: { estilo: string; l: 
     ro?.observe(c)
     document.fonts?.ready.then(medir).catch(() => {})
     return () => ro?.disconnect()
-  }, [estilo, altura, l.cor, l.cor_destaque, l.contorno])
+  }, [estilo, altura, motorista, l.cor, l.cor_destaque, l.contorno])
   return (
     <div ref={caixa} aria-hidden className="flex items-center justify-center overflow-hidden rounded-lg bg-[linear-gradient(160deg,#3a3f52,#14161f_75%)]"
       style={{ height: altura }}>
       <div ref={dentro} className="shrink-0" style={{ transform: `scale(${escala})` }}>
-        <Conteudo estilo={estilo} l={l} k={k} t={estilo === 'enfase' ? AMOSTRA_ENFASE : AMOSTRA} amostra />
+        <Conteudo estilo={estilo} l={l} k={k} t={estilo === 'enfase' ? (motorista ? AMOSTRA_ENFASE : AMOSTRA_ENFASE_NEUTRA) : AMOSTRA} amostra />
       </div>
     </div>
   )

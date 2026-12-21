@@ -47,15 +47,20 @@ TIPOS = {
         # placa de carro sempre desfocada no canal de motorista (regra do projeto, como no canal do Danilo). O
         # desfoque de rostos de passageiros NÃO vem ligado: no Danilo ele é escolhido por vídeo (as novelinhas
         # encenadas ficam sem desfoque), e continua sendo a opção geral "desfocar_padrao" + a escolha no Estúdio
+        # 1.7.2: regra do canal de motorista (como no Danilo): pelo menos 2 cortes com mais de 1 minuto (>= 66 s, a
+        # monetização do TikTok). Só vale para canal sem regras do lote gravadas (o Danilo migrado tem as dele).
         "padroes": {"tema": "motorista", "ocultar_nomes": True, "desfocar_placas": True,
-                    "lote": {"cortes": 5, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO}},
+                    "lote": {"cortes": 5, "longos": 2, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO}},
         "recursos": {"motorista": True, "duas_pessoas": True, "gravacao": "motorista"},
     },
     "podcast": {
         "nome": "Podcast / entrevista", "disponivel": True,
         "descricao": "Cortes de conversa entre duas ou mais pessoas (o seu podcast ou o de outra pessoa).",
+        # 1.7.2: "Mais sugestões por lote" já ligado (conversa longa rende muita ideia; o texto da tela diz "bom para
+        # podcast e live"). O enquadramento "Duas pessoas" é o padrão do Estúdio para este tipo.
         "padroes": {"tema": "generico", "ocultar_nomes": False,
-                    "lote": {"cortes": 8, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO}},
+                    "lote": {"cortes": 8, "longos": 0, "duracao_longa_min": 66.0, "horarios": HORARIOS_PADRAO,
+                             "mais_sugestoes": True}},
         "recursos": {"motorista": False, "duas_pessoas": True, "gravacao": ""},
     },
     # desenho preparado (ainda não aparecem na tela)

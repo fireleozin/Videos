@@ -303,7 +303,7 @@ export default function AparenciaPagina() {
                           onClick={() => set((x) => { x.legenda.estilo = id })}
                           className={cx('relative rounded-xl border p-2 text-left transition-colors',
                             ativo ? 'border-primario-borda bg-primario-fundo' : 'border-linha bg-painel2/50 hover:border-linha2')}>
-                          <AmostraLegenda estilo={id || legendaDoCanal} l={a.legenda} />
+                          <AmostraLegenda estilo={id || legendaDoCanal} l={a.legenda} motorista={motorista} />
                           <span className="mt-1.5 flex items-start justify-between gap-1.5 px-1 text-[13px] font-medium leading-[18px] text-texto">
                             <span>{n.nome}</span>
                             {ativo && <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primario" aria-hidden><Check className="h-2.5 w-2.5 text-primario-texto" strokeWidth={3.5} /></span>}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api/client'
 import type { OpcoesCanal } from '../api/client'
+import { avisarOpcoesCanal } from '../lib/contexto'
 import { useToast } from './Toast'
 import { ErroCarregar, Esqueleto, Interruptor } from './ui'
 
@@ -29,6 +30,7 @@ export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { cana
     try {
       const r = await api.salvarOpcoesCanal(canal, { [chave]: v })
       setOp(r.opcoes)
+      avisarOpcoesCanal(canal, r.opcoes)
       toast.ok(`${NOME_OPCAO[chave]}: ${v ? 'ligado' : 'desligado'} em ${nomeCanal}. Vale para os próximos lotes.`)
     } catch (e) {
       setOp(antes)

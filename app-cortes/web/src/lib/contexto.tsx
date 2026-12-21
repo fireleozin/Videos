@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useRef } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ReactNode } from 'react'
 import { api } from '../api/client'
+import type { OpcoesCanal } from '../api/client'
 import type { Atividade, Canal, Config, RecursosCanal, Sistema } from '../api/types'
 import { useDados } from './hooks'
 import { aplicarTema, ehTema } from './tema'
@@ -117,6 +118,29 @@ export function useCanais() {
   /** 1.7.2: o canal (com tipo, regras do lote e identidade); sem id, o canal padrão */
   const canalDe = (id?: string | null) => r.dados?.canais.find((c) => c.id === (id || r.dados?.padrao))
   return { ...r, nomeDe, canalDe }
+}
+
+/** 1.7.2: avisa as telas que as opções de privacidade de um canal mudaram (ex.: "Esconder nomes" desligado). */
+export const EVENTO_OPCOES_CANAL = 'destaq:opcoes-canal-mudaram'
+export const avisarOpcoesCanal = (canal: string, opcoes: OpcoesCanal) =>
+  window.dispatchEvent(new CustomEvent(EVENTO_OPCOES_CANAL, { detail: { canal, opcoes } }))
+
+/** 1.7.2: as opções de privacidade do canal (null enquanto carrega ou se falhar); acompanha as mudanças na hora. */
+export function useOpcoesCanal(canal?: string | null): OpcoesCanal | null {
+  const [op, setOp] = useState<OpcoesCanal | null>(null)
+  useEffect(() => {
+    setOp(null)
+    if (!canal) return
+    let vivo = true
+    api.opcoesCanal(canal).then((r) => vivo && setOp(r.opcoes)).catch(() => vivo && setOp(null))
+    const f = (e: Event) => {
+      const d = (e as CustomEvent<{ canal: string; opcoes: OpcoesCanal }>).detail
+      if (d?.canal === canal) setOp(d.opcoes)
+    }
+    window.addEventListener(EVENTO_OPCOES_CANAL, f)
+    return () => { vivo = false; window.removeEventListener(EVENTO_OPCOES_CANAL, f) }
+  }, [canal])
+  return op
 }
 
 /** 1.7.2: o que o tipo do canal mostra (sem o canal carregado: nada de motorista). */

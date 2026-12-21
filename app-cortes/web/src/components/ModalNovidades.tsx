@@ -6,7 +6,7 @@ import { CalendarClock, CircleDollarSign, HardDriveDownload, LifeBuoy, MessageSq
 import { Gauge, KeyRound, ListOrdered, Moon, Pin, Power, RefreshCw, Search, SlidersHorizontal, Tv } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api } from '../api/client'
-import { useApp } from '../lib/contexto'
+import { useApp, useCanais } from '../lib/contexto'
 import { gravarGuardado, lerGuardado } from '../lib/guardado'
 import { Botao, Modal } from './ui'
 import { cx } from '../lib/formato'
@@ -51,6 +51,10 @@ interface Novidade {
   onde?: string
   /** 1.7.0: mostra o ícone antigo → o novo (para achar o que desafixar e o que fixar) */
   icones?: boolean
+  /** 1.7.2: frase a mais só quando o PC tem o canal antigo "danilo" */
+  textoDanilo?: string
+  /** 1.7.2: só para quem já usava o app antes desta versão (em instalação nova não há canais antigos) */
+  soPcAntigo?: boolean
 }
 
 /** Os 5 cartões grandes do topo: o que muda no dia de vocês. */
@@ -75,10 +79,11 @@ const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 export const NOVIDADES: Novidade[] = [
   // 1.7.2 — app para qualquer canal (cada canal com o seu tipo); o canal do Danilo continua igual
   { versao: '1.7.2', icone: Tv, titulo: 'Seus canais, cada um com o seu tipo', onde: '/configuracoes?aba=canal',
-    texto: 'O app agora serve para qualquer canal: Vlog, Motorista de app ou Podcast/entrevista. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar. No canal do Danilo nada muda.' },
+    texto: 'O app agora serve para qualquer canal: Vlog, Motorista de app ou Podcast/entrevista. Em Configurações › Canal › Seus canais dá para criar, renomear, escolher o padrão e apagar.',
+    textoDanilo: 'No canal do Danilo nada muda.' },
   { versao: '1.7.2', icone: Type, titulo: 'Nome, @ e regras do lote por canal', onde: '/configuracoes?aba=canal',
     texto: 'Nome e @ no vídeo, tela final e marca d’água agora são de cada canal, assim como os cortes por lote, os longos e os horários (Configurações › Lote e regras).' },
-  { versao: '1.7.2', icone: Clapperboard, titulo: 'Confira o tipo dos outros canais', onde: '/configuracoes?aba=canal',
+  { versao: '1.7.2', icone: Clapperboard, titulo: 'Confira o tipo dos outros canais', onde: '/configuracoes?aba=canal', soPcAntigo: true,
     texto: 'Canais que você já tinha começaram como Vlog. Cortes de live ou de podcast de outra pessoa? Troque para Podcast/entrevista: nomes de convidado sem bipe e o layout de duas pessoas.' },
   { versao: '1.7.2', icone: KeyRound, titulo: 'Chaves protegidas e atualização conferida', onde: '/configuracoes?aba=ia#claude',
     texto: 'As chaves da API (Claude e ElevenLabs) saíram do arquivo de texto e ficam protegidas pelo Windows, no D:. E o app só instala uma atualização que tenha a assinatura do Destaq.' },
@@ -230,6 +235,9 @@ export function ModalNovidades() {
   const versao = versaoDasNovidades(sistema?.versao)
   // 1.7.2: instalação nova não vê o histórico de antes (era do app do Danilo): só da versão instalada em diante
   const instalada = sistema?.versao_instalada || ''
+  const canais = useCanais()
+  const temDanilo = !!canais.dados?.canais.some((c) => c.id === 'danilo')
+  const texto = (n: Novidade) => n.textoDanilo && temDanilo ? `${n.texto} ${n.textoDanilo}` : n.texto
 
   useEffect(() => {
     const f = () => { setDesde(ultimaVista()); setTudo(false); setAberto(true) }
@@ -277,7 +285,8 @@ export function ModalNovidades() {
   }
 
   // o que é novo desde a última versão vista (nunca viu nenhuma: tudo até a versão atual)
-  const dentro = (n: Novidade) => compararVersao(n.versao, versao) <= 0 && (!instalada || compararVersao(n.versao, instalada) >= 0)
+  const dentro = (n: Novidade) => compararVersao(n.versao, versao) <= 0 && (!instalada || compararVersao(n.versao, instalada) >= 0) &&
+    !(n.soPcAntigo && instalada)   // instalação nova (versão instalada conhecida): não há canais antigos para conferir
   const nova = (n: Novidade) => dentro(n) && (!desde || compararVersao(n.versao, desde) > 0)
   const jaViuTudo = !!desde && compararVersao(desde, versao) >= 0
   // já viu tudo (aberta pelo sino): os destaques e o que veio na versão atual
@@ -323,7 +332,7 @@ export function ModalNovidades() {
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-painel text-primario-claro"><n.icone className="h-5 w-5" aria-hidden /></span>
                 <span className="flex min-w-0 flex-col">
                   <span className="text-[15px] font-semibold text-texto">{n.titulo}</span>
-                  <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{n.texto}</span>
+                  <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{texto(n)}</span>
                   {botaoOnde(n)}
                 </span>
               </li>
@@ -339,7 +348,7 @@ export function ModalNovidades() {
               <li key={n.titulo} className="flex flex-col rounded-xl border border-linha bg-painel2/50 p-3.5">
                 <span className="flex items-center gap-2 text-[14px] font-semibold text-texto"><n.icone className="h-4 w-4 shrink-0 text-primario-claro" aria-hidden />{n.titulo}
                   {tudo && <span className="num ml-auto shrink-0 text-[11px] font-normal text-texto3">{n.versao}</span>}</span>
-                <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{n.texto}</span>
+                <span className="mt-1 flex-1 text-[13px] leading-5 text-texto2">{texto(n)}</span>
                 {n.icones && (
                   <span className="mt-3 flex items-center gap-2.5 rounded-lg bg-painel px-3 py-2.5">
                     <span className="flex flex-col items-center gap-1">

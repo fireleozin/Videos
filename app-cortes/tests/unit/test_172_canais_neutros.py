@@ -316,3 +316,32 @@ def test_pacote_do_danilo_migrado_leva_tudo_para_uma_instalacao_nova(limpo):
     assert config.aparencia(depois)["legenda"]["estilo"] == "branca"
     assert config.regras_do_canal("danilo").read_text(encoding="utf-8") == "regras do canal antigo"
     assert depois["hotwords"]["danilo"] == antes["hotwords"]["danilo"]
+
+
+# ---------------------------------------------------------------- padrões por tipo (premissas 1.7.2): só canal NOVO
+def test_motorista_novo_nasce_com_2_longos_e_podcast_com_mais_sugestoes(limpo, cliente):
+    from cortes_app import pipeline
+    mot = cliente.post("/api/canais", json={"nome": "Corridas", "tipo": "motorista"}).json()
+    assert mot["lote"]["longos"] == 2 and mot["lote"]["duracao_longa_min"] >= 65 and mot["lote"]["mais_sugestoes"] is False
+    c = pipeline.cfg_do_lote({"canal": mot["id"]})
+    assert c["cortes_longos"] == 2 and c["duracao_longa_min"] >= 65
+    pod = cliente.post("/api/canais", json={"nome": "Papo", "tipo": "podcast"}).json()
+    assert pod["lote"]["mais_sugestoes"] is True and pod["lote"]["longos"] == 0 and pod["lote"]["cortes"] == 8
+    total, extras = canais.sugestoes(pod["lote"])
+    assert total == canais.SUGESTOES_MAX and extras > 0
+    vlog = cliente.post("/api/canais", json={"nome": "Dia a dia", "tipo": "vlog"}).json()
+    assert vlog["lote"]["longos"] == 0 and vlog["lote"]["mais_sugestoes"] is False
+    # a pessoa desliga: fica desligado (o que ela grava vale mais que o padrão do tipo)
+    r = cliente.put(f"/api/canais/{pod['id']}", json={"lote": {"mais_sugestoes": False}}).json()
+    assert r["lote"]["mais_sugestoes"] is False
+
+
+def test_danilo_migrado_nao_muda_com_os_padroes_novos_do_tipo(limpo):
+    arq = copy.deepcopy(ouro_canal.CFG_MINIMA)
+    arq["cortes_longos"] = 1                                   # o que o PC antigo tinha gravado continua valendo
+    config.CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    config.CONFIG_FILE.write_text(json.dumps(arq), encoding="utf-8")
+    cfg = config.carregar()
+    lt = canais.lote(cfg, "danilo")
+    assert canais.tipo(cfg, "danilo") == "motorista"
+    assert lt["longos"] == 1 and lt["mais_sugestoes"] is False and lt["cortes"] == 5

@@ -19,9 +19,9 @@ export const TIPOS_CANAL: { id: TipoCanal; nome: string; descricao: string; icon
 ]
 /** O que muda com cada tipo (texto curto embaixo da escolha). */
 const MUDA_COM_TIPO: Record<TipoCanal, string> = {
-  vlog: 'Padrões neutros: palavrão sem bipe (endereço e telefone continuam escondidos), sem desfoque de placas, pop-up de dinheiro sem rótulo e 5 cortes por lote.',
-  motorista: 'Placas de carro desfocadas desde o primeiro quadro (dá para desligar). Mostra passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
-  podcast: 'Layout de duas pessoas recomendado, nomes de convidados sem bipe e 8 cortes por lote.',
+  vlog: 'Padrões neutros: palavrão sem bipe (endereço e telefone continuam escondidos), sem desfoque de placas, valores em R$ sem rótulo e 5 cortes por lote.',
+  motorista: 'Placas de carro desfocadas desde o primeiro quadro (dá para desligar) e 2 dos 5 cortes com mais de 1 minuto (monetização do TikTok). Mostra passageiros e cenas encenadas na privacidade, o layout motorista e passageiro, os rótulos de corrida nos pop-ups e os horários de pico no clima.',
+  podcast: 'Enquadramento “Duas pessoas” como padrão, nomes de convidados sem bipe, 8 cortes por lote e “Mais sugestões por lote” ligado (até 20 ideias para revisar).',
 }
 
 export function EscolhaTipo({ valor, mudar, compacto, idBase = 'tipo' }: { valor: TipoCanal; mudar: (t: TipoCanal) => void; compacto?: boolean; idBase?: string }) {
@@ -168,7 +168,8 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
     try {
       const r = await api.apagarCanal(canal.id, destino)
       const nomeDest = outros.find((c) => c.id === r.destino)?.nome ?? r.destino
-      toast.ok(r.lotes_movidos ? `Canal “${canal.nome}” apagado. ${r.lotes_movidos} ${r.lotes_movidos === 1 ? 'lote foi' : 'lotes foram'} para “${nomeDest}”.` : `Canal “${canal.nome}” apagado.`)
+      toast.ok((r.lotes_movidos ? `Canal “${canal.nome}” apagado. ${r.lotes_movidos} ${r.lotes_movidos === 1 ? 'lote foi' : 'lotes foram'} para “${nomeDest}”.` : `Canal “${canal.nome}” apagado.`)
+        + (canal.padrao ? ` “${nomeDest}” agora é o canal padrão.` : ''))
       aoApagar()
       fechar()
     } catch (e) { setErro(e instanceof Error ? e.message : String(e)) } finally { setApagando(false) }
@@ -181,7 +182,7 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
         <p>Somem da lista: o tipo, as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e a série com a meta' : ''}. Nenhum vídeo é apagado.</p>
         {canal && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5">
-            <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências, estilo e a série.</span>
+            <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências{serie ? ', estilo e a série' : ' e estilo'}.</span>
             <a href={MOCK ? undefined : apiDia.urlPacote(canal.id)} download onClick={MOCK ? () => toast.info('Exemplo: o pacote seria baixado agora.') : undefined}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border border-linha/70 px-2.5 text-[13px] font-medium text-texto2 hover:border-linha2 hover:bg-painel2 hover:text-texto">
               <Download className="h-4 w-4" aria-hidden />Exportar antes de apagar
@@ -195,6 +196,12 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
           <Selecao id="apagar-destino" value={destino} onChange={(e) => setDestino(e.target.value)}>
             {outros.map((c) => <option key={c.id} value={c.id}>{c.nome}{c.padrao ? ' (padrão)' : ''}</option>)}
           </Selecao>
+          {canal?.padrao && destino && (
+            <p className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-[19px] text-texto2">
+              <Star className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primario-claro" aria-hidden />
+              <span>“{outros.find((c) => c.id === destino)?.nome ?? destino}” vira o canal padrão (é o que abre no Estúdio e nas telas por canal).</span>
+            </p>
+          )}
         </div>
         <p className="text-[12px] leading-[18px] text-texto3">As regras e as referências dele ficam guardadas no PC, mas não valem para outro canal. Um canal novo com o mesmo nome começa do zero.</p>
         {pedeNome && canal && (
@@ -228,7 +235,7 @@ export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nom
         try {
           const { tipo, ...identidade } = v
           await api.editarCanal(canal, { tipo, identidade })
-          toast.ok(`Canal ${nomeCanal} salvo.`)
+          toast.ok(`“${nomeCanal}” salvo.`)
           canais.recarregar()
           aoSalvar?.()
           setV(null)

@@ -6,7 +6,8 @@ import { Barra, Esqueleto } from './ui'
 /** Câmbio aproximado só para dar noção do valor em reais. */
 export const REAIS_POR_DOLAR = 5.5
 
-const usd = (v: number) => `US$ ${v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`.replace('.', ',')
+// 1.7.2: zero (ou quase) sai "US$ 0,00", nunca "US$ 0,000"
+const usd = (v: number) => `US$ ${v > 0.0005 && v < 0.1 ? v.toFixed(3) : v.toFixed(2)}`.replace('.', ',')
 const brl = (v: number) => `R$ ${(v * REAIS_POR_DOLAR).toFixed(2)}`.replace('.', ',')
 export const textoCusto = (v: number) => `${usd(v)} (≈ ${brl(v)}, aprox.)`
 
@@ -83,7 +84,9 @@ export function MedidorUso({ uso, acesso }: { uso?: UsoIA; acesso: AcessoClaude 
           <span className="text-texto3"> · {uso.chamadas} {uso.chamadas === 1 ? 'chamada' : 'chamadas'}</span>
         </span>
       </div>
-      {teto > 0 && <Barra valor={fracao} className="mt-2 h-1.5" cor={fracao >= 1 ? 'bg-erro' : fracao >= 0.8 ? 'bg-atencao' : 'bg-primario'} />}
+      {teto > 0 && (gasto > 0.0005
+        ? <Barra valor={fracao} className="mt-2 h-1.5" cor={fracao >= 1 ? 'bg-erro' : fracao >= 0.8 ? 'bg-atencao' : 'bg-primario'} />
+        : <div className="mt-2 h-1.5 rounded-full bg-painel3" role="progressbar" aria-valuenow={0} aria-valuemin={0} aria-valuemax={100} />)}
       {acesso === 'assinatura' && <p className="mt-1.5 text-[12px] text-texto3">Valor equivalente: na assinatura nada é cobrado à parte.</p>}
     </div>
   )

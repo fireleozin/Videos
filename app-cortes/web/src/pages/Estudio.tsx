@@ -23,7 +23,7 @@ import { paraOEstudio } from './Baixar'
 import { ESCOLHA_PADRAO, EscolhaAudioEdicao, faltaNaEscolha, opcoesDaEscolha, resumoEscolha } from '../components/NarracaoEstudio'
 import type { EscolhaAudio } from '../components/NarracaoEstudio'
 import { useDados } from '../lib/hooks'
-import { recursosDo, textoLote, useApp, useCanais } from '../lib/contexto'
+import { recursosDo, textoLote, useApp, useCanais, useOpcoesCanal } from '../lib/contexto'
 import { PLATAFORMA, detectarPlataforma, ehLink } from '../lib/plataforma'
 import { CampoPedido } from '../components/CampoPedido'
 import { apiDia } from '../api/diaADia'
@@ -62,7 +62,8 @@ interface Rascunho {
   fontes: Fonte[]
   textoLinks: string
   pasta: string
-  layout: Enquadramento
+  /** null/sem valor = o padrão do canal (Podcast: Duas pessoas; os outros: Rosto) */
+  layout?: Enquadramento | null
   duracao: number | null
   quantidade: number
   qualidade: Qualidade
@@ -356,7 +357,9 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
   fontesRef.current = fontes
   const [textoLinks, setTextoLinks] = useState(inicial?.textoLinks ?? '')
   const [pasta, setPasta] = useState(inicial?.pasta ?? '')
-  const [layout, setLayout] = useState<Enquadramento>(inicial?.layout ?? 'auto')
+  // 1.7.2: sem escolha, o enquadramento é o padrão do tipo do canal (Podcast/entrevista: Duas pessoas)
+  const [layoutEscolha, setLayout] = useState<Enquadramento | null>(inicial?.layout ?? null)
+  const layout: Enquadramento = layoutEscolha ?? (canalObj?.tipo === 'podcast' ? 'duplo' : 'auto')
   const [duracao, setDuracao] = useState<number | null>(inicial?.duracao ?? null)
   const [quantidade, setQuantidade] = useState(inicial?.quantidade ?? 5)
   const [qualidade, setQualidade] = useState<Qualidade>(inicial?.qualidade ?? '1080p')
@@ -391,6 +394,8 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
     return () => { vivo = false }
   }, [canal])
   const placas = placasEscolha ?? placasCanal ?? false
+  // 1.7.2: canal com "Esconder nomes" desligado: nenhum nome leva bipe (o interruptor de gente conhecida não muda nada)
+  const nomesSemBipeCanal = useOpcoesCanal(canal)?.ocultar_nomes === false
   const [pedido, setPedido] = useState(inicial?.pedido ?? '')
   // abaixo de 1366 px de largura, o celular da prévia fica recolhido num resumo
   const [estreita, setEstreita] = useState(() => window.matchMedia('(max-width: 1365px)').matches)
@@ -462,12 +467,12 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
       ? { cortes_por_lote: config.cortes_por_lote, whisper_modelo: config.whisper_modelo, desfocar_padrao: config.desfocar_padrao, acesso_claude: config.acesso_claude }
       : inicial?.cfgBase
     rascunho.current = {
-      v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper,
+      v: 1, canal, passo, modo, formatoEdicao, fontes: guardar, textoLinks, pasta, layout: layoutEscolha, duracao, quantidade, qualidade, acesso, whisper,
       refsEscolhidas, desfocar, encenada, placas: placasEscolha, pedido, nome, videos, outrasAbertas, cfgBase,
     }
     const t = setTimeout(() => { if (!limpo.current) gravarRascunho(rascunho.current) }, 250)
     return () => clearTimeout(t)
-  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layout, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, placasEscolha, pedido, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [canal, passo, modo, formatoEdicao, fontes, textoLinks, pasta, layoutEscolha, duracao, quantidade, qualidade, acesso, whisper, refsEscolhidas, desfocar, encenada, placasEscolha, pedido, nome, videos, outrasAbertas, config]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { if (!limpo.current && rascunho.current) gravarRascunho(rascunho.current) }, [])
 
   async function comecarDoZero() {
@@ -1155,9 +1160,14 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 {(recursos.motorista || placas) && <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
                   rotulo={<>Desfocar placas de carro{placasCanal && placasEscolha == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
                   descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />}
-                <Interruptor ligado={encenada} mudar={setEncenada} rotulo={recursos.motorista ? 'Cena encenada / gente conhecida: não bipar nomes' : 'Gente conhecida: não bipar nomes'}
-                  descricao={recursos.motorista ? 'Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'
-                    : 'Para vídeos com amigos ou convidados: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'} />
+                {nomesSemBipeCanal && !recursos.motorista ? (
+                  <p className="py-3 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">Nomes sem bipe (padrão do canal).</span> Em {canais.nomeDe(canal)}, “Esconder nomes” está desligado em Configurações › Canal › Privacidade. Endereço, telefone e CPF continuam sempre com bipe.</p>
+                ) : (
+                  <Interruptor ligado={encenada} mudar={setEncenada} rotulo={recursos.motorista ? (nomesSemBipeCanal ? 'Cena encenada (novelinha com conhecidos)' : 'Cena encenada / gente conhecida: não bipar nomes') : 'Gente conhecida: não bipar nomes'}
+                    descricao={nomesSemBipeCanal ? 'Os nomes já saem sem bipe neste canal (padrão do canal). Marque nas novelinhas com amigos: o app não cobra autorização de passageiro. Endereço, telefone e CPF continuam sempre com bipe.'
+                      : recursos.motorista ? 'Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'
+                      : 'Para vídeos com amigos ou convidados: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'} />
+                )}
                 <ul className="mt-2 space-y-1.5 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5 text-[13px] leading-5 text-texto2">
                   <li className="flex gap-2"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-texto3" aria-hidden />
                     <span>{recursos.motorista
@@ -1243,7 +1253,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
                 ['Privacidade', desfocar && placas ? `${recursos.motorista ? 'Passageiros' : 'Rostos'} e placas desfocados` : desfocar ? (recursos.motorista ? 'Passageiros desfocados' : 'Rostos desfocados') : placas ? 'Placas desfocadas' : 'Nada desfocado'],
-                ...(encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
+                ...(nomesSemBipeCanal ? [['Nomes', 'Sem bipe (padrão do canal)']] : encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
                 ['Tempo estimado', tempoEstimado],
                 ...(aNoite ? [['Quando', `Vai ${aNoiteGerar ? 'analisar e gerar' : 'rodar'} à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
               ].map(([k, v]) => (

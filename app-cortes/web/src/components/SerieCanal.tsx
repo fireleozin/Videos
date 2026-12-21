@@ -66,16 +66,23 @@ export function AmostraSelo({ texto, className }: { texto: string; className?: s
 
 const BASE: SeloSerie = { ligado: false, tipo: 'dia', texto: TEXTO_PADRAO.dia, n: 1, acumulado: 0, valor_total: 0, comeco: '' }
 
+/** O que a tela mostra ao abrir. 1.7.2: série nunca configurada num canal Podcast/entrevista começa em "Episódio N". */
+function inicial(d: SeloSerie, podcast: boolean): SeloSerie {
+  const nunca = !d.tipo && !d.ligado && (!d.texto || d.texto === 'DIA {n}' || d.texto === TEXTO_PADRAO.dia)
+  if (podcast && nunca) return { ...BASE, ...d, tipo: 'episodio', texto: TEXTO_PADRAO.episodio }
+  return { ...BASE, ...d, tipo: d.tipo ?? 'dia' }
+}
+
 /** Configurações › Canal › Série do canal: o selo "DIA 12 · META 30K" (desligado por padrão). Salva junto com a página. */
-export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (mudou: boolean) => void; motorista?: boolean }>(function SerieCanal({ canal, nomeCanal, aoMudar, motorista = false }, ref) {
+export const SerieCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal: string; aoMudar: (mudou: boolean) => void; motorista?: boolean; podcast?: boolean }>(function SerieCanal({ canal, nomeCanal, aoMudar, motorista = false, podcast = false }, ref) {
   const toast = useToast()
   const id = useId()
   const { dados, setDados, carregando } = useDados(() => api.serie(canal), [canal])
   const [f, setF] = useState<SeloSerie | null>(null)
   const campoTexto = useRef<HTMLInputElement>(null)
   useEffect(() => { setF(null) }, [canal])
-  useEffect(() => { if (dados && !f) setF({ ...BASE, ...dados, tipo: dados.tipo ?? 'dia' }) }, [dados, f])
-  const original = dados ? { ...BASE, ...dados, tipo: dados.tipo ?? 'dia' } : null
+  useEffect(() => { if (dados && !f) setF(inicial(dados, podcast)) }, [dados, f]) // eslint-disable-line react-hooks/exhaustive-deps
+  const original = dados ? inicial(dados, podcast) : null
   const campos = (x: SeloSerie) => JSON.stringify([x.ligado, x.tipo, x.texto, x.n, x.comeco, x.valor_total, x.acumulado])
   const mudou = !!f && !!original && campos(f) !== campos(original)
   useEffect(() => { aoMudar(mudou) }, [mudou]) // eslint-disable-line react-hooks/exhaustive-deps

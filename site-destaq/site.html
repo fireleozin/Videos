@@ -102,6 +102,8 @@ h1 .ac{color:var(--acc)}
 .tela .topo-tela b{color:#fff}
 .acoes-tela{position:absolute;right:10px;bottom:24%;z-index:2;display:grid;gap:16px;color:#fff}
 .acoes-tela svg{width:26px;height:26px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+/* celular: o vídeo traz a legenda queimada no meio-baixo; os ícones descem e encolhem para não encostar nela */
+@media(max-width:600px){.acoes-tela{right:7px;bottom:13%;gap:11px}.acoes-tela svg{width:21px;height:21px}}
 .rodape-tela{position:absolute;left:14px;right:56px;bottom:24px;z-index:2;color:#fff;font-size:12px;line-height:1.4;text-shadow:0 1px 2px rgba(0,0,0,.7)}
 .rodape-tela b{display:block;font-size:13px}
 .tela .pausa-video{position:absolute;z-index:3;top:96px;right:10px;width:44px;height:44px;background:rgba(0,0,0,.45);border-color:rgba(255,255,255,.35);color:#fff}
@@ -605,7 +607,7 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
   <div class="wrap">
     <div class="dentro-cab">
       <h2 id="dentro-tit">O Destaq por dentro.</h2>
-      <p class="lead">Você confere os 5 cortes antes de gerar: a nota de cada um, o horário de postar e o estilo da legenda. Toque num corte para ver onde ele está no vídeo.</p>
+      <p class="lead">Você confere os cortes antes de gerar: a nota de cada um, o horário de postar e o estilo da legenda. Toque num corte para ver onde ele está no vídeo.</p>
     </div>
 
     <div class="janela" role="group" aria-label="Tela de revisão do lote no app Destaq (exemplo)">
@@ -663,10 +665,10 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
               </div>
             </div>
           </div>
-          <div class="cortes-cab">5 cortes sugeridos <small>em ordem de horário · os mais fortes às 18h e 21h</small></div>
+          <div class="cortes-cab">8 cortes sugeridos <small>os 5 de hoje, em ordem de horário · os mais fortes às 18h e 21h · os outros 3 ficam para amanhã</small></div>
           <div class="cortes" id="cortes" role="group" aria-label="Cortes sugeridos"></div>
           <div class="rodape-app">
-            <p id="resumo-app" role="status"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#i-ok"/></svg><span id="resumo-txt">5 de 5 cortes prontos para gerar · 2 com mais de 1 minuto</span></p>
+            <p id="resumo-app" role="status"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#i-ok"/></svg><span id="resumo-txt">5 de 5 cortes de hoje prontos para gerar · 2 com mais de 1 minuto</span></p>
             <button class="btn" type="button" id="noite" aria-pressed="false"><svg aria-hidden="true"><use href="#i-lua"/></svg><span>Gerar à noite</span></button>
             <button class="btn pri" type="button" id="gerar">Gerar 5 vídeos</button>
           </div>
@@ -786,7 +788,7 @@ footer .base{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-
   </div>
 </section>
 
-<section class="band" id="planos" aria-labelledby="planos-tit" style="padding-top:0">
+<section class="band" id="planos" aria-labelledby="planos-tit">
   <div class="wrap">
     <h2 id="planos-tit">O que roda no seu PC é grátis.</h2>
     <p class="lead" style="margin-top:18px">O plano mensal vai cobrar só pelo que dá trabalho do nosso lado: postar por você, buscar as estatísticas e dar suporte.</p>
@@ -942,10 +944,15 @@ addEventListener('scroll',agenda,{passive:true});addEventListener('resize',agend
 const topo=$('#topo');
 addEventListener('scroll',()=>topo.classList.toggle('rolou',scrollY>8),{passive:true});
 const links=[...document.querySelectorAll('.nav nav a')];
-const obs=new IntersectionObserver(es=>{for(const e of es)if(e.isIntersecting){links.forEach(a=>a.removeAttribute('aria-current'));const a=links.find(a=>a.hash==='#'+e.target.id);if(a)a.setAttribute('aria-current','true')}},{rootMargin:'-45% 0px -50% 0px'});
-['como','por-dentro','ferramentas','planos','duvidas'].forEach(id=>obs.observe(document.getElementById(id)));
+/* link ativo: a última seção cujo topo já passou do meio da tela; no hero (antes de "Como funciona"), nenhum */
+const secoesNav=['como','por-dentro','ferramentas','planos','duvidas'].map(id=>document.getElementById(id));
+let navAtual;
+const marcaNav=()=>{const meio=innerHeight*.5;let a=null;for(const s of secoesNav)if(s.getBoundingClientRect().top<=meio)a=s;
+  const id=a?a.id:'';if(id===navAtual)return;navAtual=id;
+  links.forEach(l=>{if(id&&l.hash==='#'+id)l.setAttribute('aria-current','true');else l.removeAttribute('aria-current')})};
+addEventListener('scroll',()=>requestAnimationFrame(marcaNav),{passive:true});addEventListener('resize',marcaNav);marcaNav();
 
-/* por dentro: os 5 cortes de exemplo (fictícios), com quadros reais do vídeo de demonstração */
+/* por dentro: os 5 cortes de hoje do lote de exemplo (8 no podcast; fictícios), com quadros reais do vídeo de demonstração */
 const CORTES=[
   {h:'09h',d:'0:29',n:74,t:'Rindo até agora',w:['RINDO','ATÉ','AGORA'],ac:0,ini:.12,fim:.135,img:'media/corte1.jpg'},
   {h:'12h',d:'0:38',n:79,t:'A pergunta que mudou tudo',w:['A','PERGUNTA','QUE','MUDOU','TUDO'],ac:3,ini:.27,fim:.29,img:'media/corte2.jpg'},
@@ -997,7 +1004,7 @@ gerar.onclick=()=>{
   };
   proximo();
 };
-noite.onclick=()=>{const on=noite.getAttribute('aria-pressed')!=='true';noite.setAttribute('aria-pressed',on);noite.querySelector('span').textContent=on?'Na fila: começa às 23:40':'Gerar à noite';resumo.textContent=on?'Fila da noite: os 5 cortes começam às 23:40 (exemplo)':'5 de 5 cortes prontos para gerar · 2 com mais de 1 minuto'};
+noite.onclick=()=>{const on=noite.getAttribute('aria-pressed')!=='true';noite.setAttribute('aria-pressed',on);noite.querySelector('span').textContent=on?'Na fila: começa às 23:40':'Gerar à noite';resumo.textContent=on?'Fila da noite: os 5 cortes de hoje começam às 23:40 (exemplo)':'5 de 5 cortes de hoje prontos para gerar · 2 com mais de 1 minuto'};
 
 /* amostra da legenda na ferramenta */
 const espl=$('#esp-leg');const ESP={w:['DO','JEITO','QUE','VOCÊ','FALA'],ac:3};let ep=calmo?99:0;

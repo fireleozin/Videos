@@ -400,10 +400,14 @@ function PopupPrevia({ estilo, k, top, motorista = false }: { estilo: string; k:
   const base: React.CSSProperties = { position: 'absolute', left: '50%', top, translate: '-50% -50%', fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
   const f = 64 * k
   const sombra = `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)`
+  // 1.7.2: fora do tipo Motorista, só o valor (sem “+” nem “!” de ganho)
+  const valor = 'R$ 300'
+  const ganho = motorista ? '+ R$ 300' : valor
+  const viva = motorista ? 'R$ 300!' : valor
   switch (estilo) {
     case 'etiqueta':
       return <div style={{ ...base, transform: 'rotate(3deg)', fontSize: f * 0.95, color: '#05301A', background: '#2BE07A',
-        padding: `${6 * k}px ${26 * k}px`, borderRadius: 999, boxShadow: sombra }}>+ R$ 300</div>
+        padding: `${6 * k}px ${26 * k}px`, borderRadius: 999, boxShadow: sombra }}>{ganho}</div>
     case 'card':
       return (
         <div style={{ ...base, right: 50 * k, background: '#141615', border: `${2 * k}px solid rgba(62,229,138,.6)`, borderRadius: 22 * k,
@@ -417,7 +421,7 @@ function PopupPrevia({ estilo, k, top, motorista = false }: { estilo: string; k:
         textShadow: `0 0 ${6 * k}px #3BFF8C, 0 0 ${16 * k}px #3BFF8C, 0 0 ${30 * k}px #3BFF8C, 0 0 ${52 * k}px rgba(59,255,140,.8)` }}>R$ 300</div>
     case 'adesivo':
       return <div style={{ ...base, transform: 'rotate(6deg)', fontSize: f, color: '#000', background: '#FFC72C',
-        border: `${4 * k}px solid #000`, padding: `${4 * k}px ${20 * k}px`, borderRadius: 18 * k, boxShadow: `${6 * k}px ${8 * k}px 0 #000` }}>R$ 300!</div>
+        border: `${4 * k}px solid #000`, padding: `${4 * k}px ${20 * k}px`, borderRadius: 18 * k, boxShadow: `${6 * k}px ${8 * k}px 0 #000` }}>{viva}</div>
     case 'balao':
       return (
         <div style={{ ...base, fontSize: f * 0.95, color: '#141414', background: '#fff', padding: `${8 * k}px ${26 * k}px`, borderRadius: 26 * k, boxShadow: sombra }}>
@@ -434,6 +438,6 @@ function PopupPrevia({ estilo, k, top, motorista = false }: { estilo: string; k:
         padding: `${8 * k}px ${28 * k}px`, borderRadius: 999, backdropFilter: 'blur(6px)' }}>R$ 300</div>
     default:   // clássico
       return <div style={{ ...base, transform: 'rotate(4deg)', fontSize: f, color: '#0b2a12', background: '#5CF08B',
-        padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: sombra }}>R$ 300!</div>
+        padding: `${4 * k}px ${18 * k}px`, borderRadius: 14 * k, boxShadow: sombra }}>{viva}</div>
   }
 }

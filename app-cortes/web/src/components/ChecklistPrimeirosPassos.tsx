@@ -42,6 +42,8 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
   const feitos = passos.filter((p) => p.feito).length
   if (escondido || !passos.length || feitos === passos.length) return null
   const proximo = passos.find((p) => !p.feito)
+  // 1.7.2: só a primeira letra vira minúscula ("Configurar a IA" → "configurar a IA", sem estragar siglas)
+  const minusc = (t: string) => t.charAt(0).toLocaleLowerCase('pt-BR') + t.slice(1)
   return (
     <Cartao className="p-5" aria-labelledby="primeiros-passos">
       <div className="flex items-start justify-between gap-3">
@@ -54,7 +56,7 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
       <Barra valor={feitos / passos.length} className="mt-3" cor="bg-sucesso" />
       {/* só o que falta, em ordem; o que já foi feito fica numa linha */}
       <ol className="mt-3 divide-y divide-linha">
-        {passos.map((p, i) => !p.feito && (
+        {passos.filter((p) => !p.feito).map((p, i) => (
           <li key={p.id} className="flex min-h-[44px] items-center gap-3 py-1.5">
             <span aria-hidden className={cx('num flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
               p === proximo ? 'bg-primario text-primario-texto' : 'border border-linha2 text-texto3')}>{i + 1}</span>
@@ -89,13 +91,13 @@ export function ChecklistPrimeirosPassos({ passos: todos, experiente = false }: 
             {feitosDeVerdade.length > 0 && (
               <p className="flex items-start gap-1.5">
                 <Check className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sucesso" strokeWidth={3} aria-hidden />
-                <span>Feito: {feitosDeVerdade.map((p) => p.titulo.toLowerCase()).join(' · ')}</span>
+                <span>Feito: {feitosDeVerdade.map((p) => minusc(p.titulo)).join(' · ')}</span>
               </p>
             )}
             {soPulados.length > 0 && (
               <p className="flex items-start gap-1.5">
                 <SkipForward className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
-                <span>Pulado: {soPulados.map((p) => p.titulo.toLowerCase()).join(' · ')}</span>
+                <span>Pulado: {soPulados.map((p) => minusc(p.titulo)).join(' · ')}</span>
               </p>
             )}
           </div>

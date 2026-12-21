@@ -1,9 +1,10 @@
 import { useRef, useState } from 'react'
 import { Download, PackageOpen, ShieldCheck, Upload } from 'lucide-react'
-import { MOCK } from '../api/client'
+import { api, MOCK } from '../api/client'
 import { apiDia } from '../api/diaADia'
 import type { ResumoPacote } from '../api/diaADia'
 import { plural } from '../lib/formato'
+import { useDados } from '../lib/hooks'
 import { useToast } from './Toast'
 import { Aviso, Botao, Modal } from './ui'
 
@@ -17,6 +18,8 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
   const [importando, setImportando] = useState(false)
   const [trocarLogo, setTrocarLogo] = useState(false)
   const [tornarPadrao, setTornarPadrao] = useState(false)
+  // 1.7.2: só fala da série quando o canal tem uma ligada
+  const serie = !!useDados(() => api.serie(canal), [canal]).dados?.ligado
 
   async function escolher(f: File | undefined) {
     if (!f) return
@@ -62,7 +65,7 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
       </div>
       <p className="mt-2.5 flex items-start gap-1.5 text-[12px] leading-4 text-texto2">
         <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
-        Vai junto: regras, referências, nomes, hashtags, estilo dos vídeos, foto e a série com a meta. Nunca vão senhas, chaves da API, lotes nem vídeos.
+        Vai junto: regras, referências, nomes, hashtags, estilo dos vídeos{serie ? ', foto e a série com a meta' : ' e foto'}. Nunca vão senhas, chaves da API, lotes nem vídeos.
       </p>
 
       <Modal aberto={!!resumo} fechar={() => setResumo(null)} titulo="Importar o pacote do canal" largura="max-w-md">
