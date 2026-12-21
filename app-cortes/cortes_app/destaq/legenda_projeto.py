@@ -1,0 +1,293 @@
+"""A legenda e os textos do projeto do Destaq Cut num .ass, sem abrir vídeo: é o que a tela mostra na hora.
+
+`ass_do_projeto` e o render (renderizar._renderizar_corte, com corte["manter_tudo"]) passam pelas MESMAS funções daqui
+(`contar`, `montar_palavras`, `planos_e_rostos` e `escrever`): por isso o arquivo sai igual, byte a byte.
+
+O que a tela precisa passar igual ao render: `infos[v]["dur"]` sem arredondar (midia.info), `fps` (60 se o primeiro vídeo
+tiver 50 ou mais e a saída for "auto"; senão 30; a prévia do render nunca passa de 30) e os riscos já com a `emenda`
+gravada (pausas.gravar_emendas).
+
+Campos opcionais lidos de corte["base"][video]["enquadramento"] (quem grava é o destaq/base.py), tudo no tempo do vídeo
+de ORIGEM:
+  "formato": "vertical" | "horizontal"  para qual quadro foi gravado (sem ele, o do projeto; outro formato é ignorado)
+  "modo":    "auto"|"rosto"|"duplo"|"cinema"  escolha deste vídeo (sem ele, corte["modo"])
+  "planos":  [[s, "rosto"|"duplo"|"cinema"|"vertical"], ...]  onde o enquadramento muda (o primeiro vale desde o começo)
+  "rostos":  [[s, [[cx, cy, meia_altura], ...]], ...]  rostos no QUADRO FINAL, de 0 a 1 (cx e meia_altura como em
+             renderizar._rostos_finais); amostra vazia = ninguém ali
+Com um trecho só cobrindo o vídeo inteiro, são os mesmos dados de renderizar._inicios_planos e _rostos_no_tempo.
+corte["base"][video]["outras_vozes"] = [[ini, fim], ...] (opcional): falas de outra pessoa, para a cor por voz.
+
+Só o 9:16 de vídeo deitado em modo auto, rosto ou duplo SEM "planos" gravados depende da imagem: aí `ass_do_projeto`
+devolve "exato": False (a altura da legenda pode mudar no vídeo final).
+"""
+from __future__ import annotations
+
+import re
+import time
+from bisect import bisect_left
+from pathlib import Path
+
+from .. import config, legendas, pausas, privacidade
+from . import tempo, textos as textos_na_tela
+
+APELIDOS = {"tamanho": "tamanho_pct", "altura": "pos_y_pct", "palavras_por_vez": "max_palavras"}
+ESCRITAS = ("algarismo", "extenso")
+
+
+# ------------------------------------------------------------------ aparência
+def aparencia(ap: dict, corte: dict) -> dict:
+    """A aparência pronta do canal com a do projeto por cima (corte["aparencia"]). Aceita as chaves da aparência e os nomes
+    das regras do contrato (tamanho, altura, palavras_por_vez, dinheiro {cor, prefixo}); valor inválido fica de fora.
+    Sem "aparencia" e sem "manter_tudo", devolve a mesma."""
+    extra = corte.get("aparencia") if isinstance(corte.get("aparencia"), dict) else {}
+    if not extra and not corte.get("manter_tudo"):
+        return ap
+    leg = {}
+    for k, v in (extra.get("legenda") if isinstance(extra.get("legenda"), dict) else {}).items():
+        if k == "dinheiro" and isinstance(v, dict):
+            leg.update({"cor_dinheiro": v.get("cor"), "prefixo_dinheiro": v.get("prefixo")})
+        else:
+            leg[APELIDOS.get(k, k)] = v
+    for k in list(leg):
+        v = leg[k]
+        if v is None or (k in ("cor", "cor_destaque", "cor_dinheiro") and not re.fullmatch(r"#[0-9A-Fa-f]{6}", str(v))) \
+                or (k in ("hora", "numeros") and v not in ESCRITAS) or (k == "estilo" and v not in config.ESTILOS_LEGENDA):
+            del leg[k]
+        elif k in ("caixa_alta", "fundo", "ligada", "prefixo_dinheiro"):
+            leg[k] = config._booleano(v, k == "ligada")
+    out = config._conforme_padrao(config.mesclar(ap, dict(extra, legenda=leg)), config.APARENCIA)
+    out["legenda"]["_projeto"] = frozenset(leg)
+    return out
+
+
+def mostrar(corte: dict, ap: dict) -> bool:
+    return bool(corte.get("legendas", True)) and ap["legenda"].get("ligada") is not False
+
+
+# ------------------------------------------------------------------ palavras
+def palavras_do_trecho(palavras: list, duvidosas: list, outras: list, ws: list, *, video: str, i: int, offset: float,
+                       ints: list, itens_ocultar: list, cfg: dict, riscos: list | None = None, continua: bool = False,
+                       sensiveis: list = (), plano_v2: bool = True, liberados: list = (), outras_vozes: list = ()) -> None:
+    """Põe em `palavras` [(ini, fim, texto, i)] as palavras do trecho `i` no tempo do vídeo montado, com o que é escondido e
+    os palavrões disfarçados; `duvidosas` e `outras` recebem as faixas de tempo delas. ws = as palavras do vídeo, já com as
+    trocas da pessoa. ints = [(ini, fim)] que ficou, na origem. riscos != None: projeto do Destaq Cut (a palavra é de quem
+    tem o meio dela). É a única montagem de palavras do app: o render e a prévia da tela passam por aqui."""
+    from .. import renderizar as R
+    oc_vid = [(oa, ob, acao) for oa, ob, _mot, ov, acao in itens_ocultar if ov in (None, video)]
+    # palavrão (1.4.1): bipe no áudio, mas a legenda mostra a palavra mascarada (C*RALHO), não "•••"
+    oc_palavrao = [(oa, ob) for oa, ob, mot, ov, acao in itens_ocultar
+                   if ov in (None, video) and mot == "palavrao" and acao == "bipar"]
+    folga_ini = 0.0 if continua else 0.05                # plano seguinte do mesmo trecho: a palavra é do anterior
+    comeco, final = ints[0][0], ints[-1][1]
+    ult_oculta = None
+    for w in ws:
+        if riscos is not None:
+            if w[0] >= final or max(w[0], w[1]) < comeco:         # longe do trecho: nem faz a conta
+                continue
+            faixa = tempo.palavra_no_trecho(w, ints, riscos)
+            if not faixa:
+                continue
+            ini, fim = faixa
+        else:
+            if not comeco - folga_ini <= w[0] < final:
+                continue
+            ini = pausas.mapear(max(w[0], comeco), ints)
+            if ini is None:
+                continue
+            fim = pausas.mapear(min(w[1], final) - 0.001, ints)
+            fim = ini + 0.1 if fim is None or fim <= ini else fim
+        palavrao = any(w[0] < ob and pausas._fim_real(w) > oa for oa, ob in oc_palavrao)
+        acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa
+                 and not (palavrao and (oa, ob) in oc_palavrao)}
+        if len(w) > 4 and w[4] == "troca":    # 1.6.2: a pessoa escreveu: nada de ••• nem "fora da legenda"
+            acoes -= {"mascarar", "sem_legenda"}
+        oculta = privacidade.dentro(w[0], sensiveis) or bool(acoes & {"bipar", "mascarar"})
+        if oculta and ult_oculta is not None and palavras and palavras[-1][2] == "•••" \
+                and palavras[-1][3] == i and offset + ini - palavras[-1][1] < 0.6:
+            # endereço de várias palavras: um "•••" só, do começo ao fim
+            palavras[-1] = (palavras[-1][0], offset + max(fim, ini + 0.1), "•••", i)
+            continue
+        # palavra duvidosa do Whisper ("ruchada"): no plano 2 quem decide é a seleção (item "sem_legenda" do
+        # "ocultar", que a revisão mostra e pode liberar); só o plano antigo decide aqui, e respeita o liberado
+        if not oculta and not plano_v2 and legendas.palavra_duvidosa(w, cfg) and not R._liberado(
+                {"video": video, "inicio": float(w[0]), "acao": "sem_legenda"}, liberados):
+            continue
+        texto = "•••" if oculta else (R._mascarar_palavrao(w[2], cfg) if palavrao else w[2])
+        palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
+        ult_oculta = True if oculta else None
+        if "sem_legenda" in acoes and not oculta:    # áudio normal; a palavra fica fora da legenda
+            duvidosas.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
+        if any(va <= w[0] < vb for va, vb in outras_vozes):
+            outras.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
+
+
+def contar(corte: dict, trechos: list, falas: dict, duracoes: dict, fps: int) -> dict:
+    """tempo.calcular do projeto, com o nome que cada trecho tem na tela."""
+    return tempo.calcular(dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos]), falas,
+                          {v: {"dur": d} for v, d in duracoes.items()}, fps)
+
+
+def _pecas(calc: dict, trechos: list) -> list:
+    """Os pedaços como o render monta: [{i, video, ints (na origem), offset (no montado), cont}]."""
+    fps, em, out = calc["fps"], 0, []
+    for i, p in enumerate(tempo.trechos_do_render(calc)):
+        out.append({"i": i, "video": trechos[p["k"]]["video"], "offset": em / fps, "cont": p["cont"],
+                    "ints": [(p["a"] + x / fps, p["a"] + y / fps) for x, y in p["rel"]]})
+        em += sum(y - x for x, y in p["rel"]) + p["congela"]
+    return out
+
+
+def montar_palavras(corte: dict, pecas: list, falas: dict, cfg: dict, outras_vozes: dict) -> tuple:
+    """(palavras, duvidosas, outras) do projeto inteiro. As trocas de câmera não dividem os blocos da legenda."""
+    from .. import renderizar as R
+    palavras, duvidosas, outras, prontas = [], [], [], {}
+    itens = R._itens_ocultar(corte)
+    for p in pecas:
+        v = p["video"]
+        if v not in prontas:
+            prontas[v] = (legendas.aplicar_trocas(falas.get(v) or [], corte.get("legenda_trocas"), v, cfg=cfg),
+                          tempo.riscos_do_video(corte, v))
+        ws, riscos = prontas[v]
+        palavras_do_trecho(palavras, duvidosas, outras, ws, video=v, i=p["i"], offset=p["offset"], ints=p["ints"],
+                           itens_ocultar=itens, cfg=cfg, riscos=riscos, continua=p["cont"],
+                           outras_vozes=outras_vozes.get(v) or ())
+    return palavras, duvidosas, outras
+
+
+# ------------------------------------------------------------------ enquadramento gravado
+def _da_base(corte: dict, video: str) -> dict:
+    b = (corte.get("base") if isinstance(corte.get("base"), dict) else {}).get(video)
+    return b if isinstance(b, dict) else {}
+
+
+def _gravado(corte: dict, video: str) -> dict:
+    enq = _da_base(corte, video).get("enquadramento")
+    formato = corte.get("formato", "vertical")
+    return enq if isinstance(enq, dict) and enq.get("formato", formato) == formato else {}
+
+
+def vozes_gravadas(corte: dict, video: str) -> list | None:
+    v = _da_base(corte, video).get("outras_vozes")
+    return [(float(a), float(b)) for a, b in v] if isinstance(v, list) else None
+
+
+def planos_e_rostos(corte: dict, pecas: list, em_pe: dict) -> tuple:
+    """(planos [(t, layout)], rostos [(t, [(cx, cy, meia_altura)])], exato) no tempo montado, só com o que está gravado.
+    em_pe = {video: True se a imagem é em pé}. exato False: falta gravar um vídeo cujo enquadramento depende da imagem."""
+    planos, rostos, exato, ultimo, feitos = [], [], True, None, {}
+    vertical = corte.get("formato", "vertical") == "vertical"
+    for p in pecas:
+        v = p["video"]
+        if v not in feitos:
+            enq = _gravado(corte, v)
+            ps = [(float(s), str(lay)) for s, lay in enq.get("planos") or []] if vertical else []
+            if not ps:
+                modo = enq.get("modo") or corte.get("modo") or "auto"
+                if vertical and not em_pe.get(v) and modo in ("auto", "rosto", "duplo"):
+                    exato = False
+                ps = [(0.0, "vertical" if vertical and em_pe.get(v) else "cinema")]
+            rs = sorted((float(s), [tuple(r) for r in lst]) for s, lst in enq.get("rostos") or [])
+            feitos[v] = (sorted(ps, key=lambda x: x[0]), rs, [r[0] for r in rs])
+        ps, rs, ts = feitos[v]
+        ints, a = p["ints"], p["ints"][0][0]
+        atual = [x for x in ps if x[0] <= a + 1e-6]
+        trocas = [(a, (atual[-1] if atual else ps[0])[1], True)]
+        trocas += [(s, lay, False) for s, lay in ps if a + 1e-6 < s < ints[-1][1]]
+        for s, lay, comeco in trocas:
+            if lay == ultimo and not (comeco and not p["cont"]):
+                continue
+            t = round(p["offset"] + sum(min(max(s - x, 0.0), y - x) for x, y in ints), 3)
+            if planos and abs(planos[-1][0] - t) < 1e-3:
+                planos[-1] = (t, lay)
+            else:
+                planos.append((t, lay))
+            ultimo = lay
+        acc = p["offset"]
+        for x, y in ints:
+            rostos += [(acc + s - x, lst) for s, lst in rs[bisect_left(ts, x):bisect_left(ts, y)]]
+            acc += y - x
+    return planos, rostos, exato
+
+
+# ------------------------------------------------------------------ o arquivo
+def escrever(corte: dict, trechos: list, calc: dict, falas: dict, cfg: dict, ap: dict, em_pe: dict, destino,
+             outras_vozes: dict | None = None, analisado=None) -> dict:
+    """Grava o .ass do projeto. analisado() -> (planos, rostos) medidos na imagem, usado só quando falta enquadramento
+    gravado. Devolve {"palavras", "textos", "avisos", "exato"}."""
+    from .. import renderizar as R
+    W, H = R.TAMANHOS[corte.get("formato", "vertical")]
+    fps = calc["fps"]
+    pecas = _pecas(calc, trechos)
+    palavras, duvidosas, outras = montar_palavras(corte, pecas, falas, cfg, outras_vozes or {})
+    planos, rostos, exato = planos_e_rostos(corte, pecas, em_pe)
+    if not exato and analisado:
+        planos, rostos = analisado()
+    esconder = [(x / fps, y / fps) for a, b, e in tempo._ligados(corte.get("legenda_esconder"))
+                for x, y in tempo._faixas_no_montado(calc["linha"], e.get("video"), a, b, fps, e.get("trecho"), todas=True)]
+    ts, avisos = textos_na_tela.preparar(corte, calc)
+    total = calc["total"] / fps
+
+    def gerar(textos):
+        legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap, planos[0][1] if planos else "",
+                           cfg.get("censura", {}), str(destino), largura=W, altura=H, mostrar_legendas=mostrar(corte, ap),
+                           outras_vozes=outras, rostos_tempo=rostos, planos=planos,
+                           selo_parte=R._texto_parte(corte) if H > W else "", duvidosas=duvidosas,
+                           hora_algarismo=bool(cfg.get("hora_algarismo")), textos=textos, esconder=esconder,
+                           esticar=bool(cfg.get("esticar_enfase", True)))
+    try:
+        gerar(ts)
+    except Exception as e:  # noqa: BLE001  (um texto com problema não pode custar o vídeo nem a legenda)
+        if not ts:
+            raise
+        avisos.append(f"Os textos na tela ficaram de fora por um erro ({type(e).__name__}).")
+        ts = []
+        gerar(ts)
+    return {"palavras": palavras, "textos": ts, "avisos": avisos, "exato": exato}
+
+
+def _so_palavroes(falas: dict, cfg: dict) -> dict:
+    """Só as palavras que são palavrão: editor_render.garantir_palavroes ignora as outras, e olhar cada palavra diferente
+    uma vez só é bem mais rápido que olhar o dia inteiro."""
+    if not cfg.get("bipe_palavrao"):
+        return {}
+    from ..narracao import e_palavrao
+    sujas = {p for p in {str(w[2]) for ws in falas.values() for w in ws} if e_palavrao(p, cfg)}
+    return {v: {"palavras": [w for w in ws if str(w[2]) in sujas]} for v, ws in falas.items()}
+
+
+def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fps: int = 30) -> dict:
+    """O .ass do projeto inteiro (legenda e textos) sem ler vídeo, igual ao do vídeo final. falas = {"V1": [[ini, fim,
+    "palavra", prob]]}; infos = {"V1": {"dur", "w", "h"}}; cfg = a do lote. Não muda `corte`.
+    {"ass": caminho, "eventos": quantos, "segundos": quanto levou, "textos": onde cada texto ficou (textos.para_a_tela),
+     "avisos": frases para a pessoa, "exato": False se a imagem ainda não foi analisada (ver o topo)}."""
+    from .. import editor_render, renderizar as R
+    t0 = time.perf_counter()
+    corte = dict(corte, **R.MANTER_CORTE, manter_tudo=True, _plano_versao=2)
+    cfg = dict(cfg, **R.MANTER_CFG)
+    falas = {v: ws or [] for v, ws in (falas or {}).items()}
+    editor_render.garantir_palavroes(corte, _so_palavroes(falas, cfg), cfg)
+    trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos") or [])
+               if t.get("video") in infos and float(t["fim"]) > float(t["inicio"])]
+    calc = contar(corte, trechos, {v: falas.get(v) or [] for v in infos}, {v: i.get("dur") for v, i in infos.items()}, fps)
+    ap = aparencia_final(config.aparencia(cfg), corte)
+    vozes, sem_voz = {}, False
+    if ap["memes"].get("cor_por_voz", False):
+        for v in {t["video"] for t in trechos}:
+            vozes[v] = vozes_gravadas(corte, v)
+            sem_voz = sem_voz or vozes[v] is None
+    em_pe = {v: float(i.get("h") or 0) > float(i.get("w") or 0) for v, i in infos.items()}
+    r = escrever(corte, trechos, calc, falas, cfg, ap, em_pe, destino, vozes)
+    n = sum(1 for ln in Path(destino).read_text(encoding="utf-8").splitlines() if ln.startswith("Dialogue:"))
+    return {"ass": str(destino), "eventos": n, "segundos": round(time.perf_counter() - t0, 3),
+            "textos": textos_na_tela.para_a_tela(r["textos"]), "avisos": r["avisos"], "exato": r["exato"] and not sem_voz}
+
+
+def aparencia_final(ap: dict, corte: dict) -> dict:
+    """A aparência da legenda do projeto: a do canal, a do projeto por cima, nada automático, e sem a marca d'água quando a
+    identidade do canal (desenhada pelo render) está ligada."""
+    from .. import renderizar as R
+    ap = config.mesclar(aparencia(ap, corte), R.MANTER_APARENCIA)
+    ident = ap.get("identidade") or {}
+    if ident.get("mostrar") and (ident.get("nome") or ident.get("arroba")):
+        ap = config.mesclar(ap, {"marca_dagua": {"mostrar": False}})
+    return ap
