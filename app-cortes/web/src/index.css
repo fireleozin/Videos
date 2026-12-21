@@ -40,6 +40,11 @@
   --tl-fala-escolhido: 255 212 87;
   --tl-risada: 64 211 195;
   --tl-grade: 69 70 65;
+  /* faixas do Destaq Cut: texto, efeito, meme e música (nunca roxo) */
+  --tl-texto: 99 169 232;
+  --tl-efeito: 157 191 94;
+  --tl-meme: 92 201 180;
+  --tl-musica: 231 132 166;
   --capitulo-1: 99 169 232;
   --capitulo-2: 231 132 166;
   --capitulo-3: 92 201 180;
@@ -82,6 +87,11 @@
   --tl-fala-escolhido: 95 227 209;
   --tl-risada: 255 201 74;
   --tl-grade: 54 71 79;
+  /* faixas do Destaq Cut: texto, efeito, meme e música (nunca roxo) */
+  --tl-texto: 99 169 232;
+  --tl-efeito: 157 191 94;
+  --tl-meme: 92 201 180;
+  --tl-musica: 231 132 166;
   --capitulo-1: 242 139 107;
   --capitulo-2: 106 169 255;
   --capitulo-3: 229 138 196;
@@ -124,6 +134,11 @@
   --tl-fala-escolhido: 140 194 255;
   --tl-risada: 255 212 59;
   --tl-grade: 71 71 71;
+  /* faixas do Destaq Cut: texto, efeito, meme e música (nunca roxo) */
+  --tl-texto: 99 169 232;
+  --tl-efeito: 157 191 94;
+  --tl-meme: 92 201 180;
+  --tl-musica: 231 132 166;
   --capitulo-1: 77 155 255;
   --capitulo-2: 255 138 92;
   --capitulo-3: 69 199 165;
@@ -169,6 +184,11 @@
   --tl-fala-escolhido: 255 140 110;
   --tl-risada: 64 211 195;
   --tl-grade: 69 69 76;
+  /* faixas do Destaq Cut: texto, efeito, meme e música (nunca roxo) */
+  --tl-texto: 99 169 232;
+  --tl-efeito: 157 191 94;
+  --tl-meme: 92 201 180;
+  --tl-musica: 231 132 166;
   --capitulo-1: 99 169 232;
   --capitulo-2: 231 132 166;
   --capitulo-3: 92 201 180;

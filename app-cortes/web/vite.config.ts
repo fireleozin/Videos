@@ -8,6 +8,11 @@ import { fontesNoDev } from './vite.fontes.js'
 export default defineConfig({
   base: '/',
   plugins: [react(), fontesNoDev()],
+  // Legenda ao vivo (src/lib/libass.ts): do pacote jassub só entram o worker e o .wasm. O rvfc-polyfill é GPL-3.0 e o
+  // lfa-ponyfill procura fontes no Google; os dois viram um módulo vazio e nunca chegam ao dist.
+  resolve: { alias: { 'rvfc-polyfill': '/src/lib/moduloVazio.ts', 'lfa-ponyfill': '/src/lib/moduloVazio.ts' } },
+  worker: { format: 'es' },
+  optimizeDeps: { exclude: ['jassub'] },
   server: {
     port: 5173,
     proxy: {

@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react'
 import { Navigate, Outlet, Route, RouterProvider, createBrowserRouter, createRoutesFromElements } from 'react-router-dom'
 import { Layout } from './components/Layout'
 import { ProvedorToast } from './components/Toast'
@@ -19,6 +20,11 @@ import AparenciaPagina from './pages/Aparencia'
 import Configuracoes from './pages/Configuracoes'
 import NaoEncontrada from './pages/NaoEncontrada'
 
+// Destaq Cut: só baixa quando a pessoa abre (o editor é grande e as outras telas não precisam dele)
+const DestaqCut = lazy(() => import('./pages/DestaqCut'))
+const ProjetoDestaq = lazy(() => import('./pages/destaq/Projeto'))
+const abrindo = <p role="status" className="p-6 text-[14px] text-texto2">Abrindo…</p>
+
 // Roteador "de dados": permite avisar antes de sair de uma página com mudanças não salvas (useBlocker).
 function Provedores() {
   return (
@@ -38,6 +44,8 @@ const roteador = createBrowserRouter(createRoutesFromElements(
       <Route index element={<Hoje />} />
       <Route path="hoje" element={<Navigate to="/" replace />} />
       <Route path="estudio" element={<Estudio />} />
+      <Route path="destaq-cut" element={<Suspense fallback={abrindo}><DestaqCut /></Suspense>} />
+      <Route path="destaq-cut/:id" element={<Suspense fallback={abrindo}><ProjetoDestaq /></Suspense>} />
       <Route path="baixar" element={<Baixar />} />
       <Route path="lotes" element={<Lotes />} />
       <Route path="lotes/:id" element={<LotePagina />} />

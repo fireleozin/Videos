@@ -1,0 +1,153 @@
+// Tipos do Destaq Cut, iguais aos do contrato (docs/destaq_cut/CONTRATO.md, seções 3 a 9). Os nomes dos campos são os do
+// servidor: não trocar aqui sem trocar lá.
+
+export type Formato = 'vertical' | 'horizontal'
+export type FaixaItem = 'texto' | 'efeito' | 'midia'
+export type TipoEfeitoCut = 'zoom' | 'tremor' | 'congelar' | 'velocidade' | 'replay' | 'transicao' | 'raiva' | 'continua'
+export type TipoItem = 'texto' | 'midia' | TipoEfeitoCut
+export type QuemFez = 'chat' | 'ia' | 'mao' | 'sugestao'
+export type OrigemMidia = 'meme' | 'som' | 'pronto' | 'animacao' | 'emoji' | 'arquivo'
+export type TipoMidia = 'video' | 'imagem' | 'som'
+export type JeitoPausa = 'manter' | 'acelerar' | 'cortar'
+export type EstiloTexto = 'contorno' | 'dinheiro' | 'tarja'
+export type AnimacaoTexto = 'pop' | 'aparecer' | 'nenhuma'
+export type Intensidade = 'suave' | 'leve' | 'media' | 'forte'
+
+export interface VideoProj {
+  id: string; nome: string; dur: number; fps: number; w: number; h: number; tem_audio: boolean
+  gravado_em?: string | null; sumiu?: boolean
+}
+export interface Trecho { id: string; video: string; inicio: number; fim: number }
+/** centro do item em % do quadro (0 a 100) quando `modo` é "livre"; `larg_pct` só em mídia */
+export interface Pos { modo: 'alta' | 'media' | 'baixa' | 'livre' | 'auto'; x_pct?: number; y_pct?: number; larg_pct?: number }
+
+export type Ancora =
+  | { em: 'fala'; texto: string; ocorrencia?: number | 'todas' }
+  | { em: 'tempo'; t: number }
+  | { em: 'agulha' } | { em: 'inicio' } | { em: 'fim' } | { em: 'selecao' }
+  | { em: 'item'; id: string; borda: 'inicio' | 'fim' }
+  | { em: 'origem'; video: string; s: number }
+
+/** Um item do projeto. Os campos de cada tipo são opcionais aqui: a tela lê o que o tipo usa. Tempos em segundos do vídeo de origem. */
+export interface Item {
+  id: string; faixa: FaixaItem; tipo: TipoItem; video: string; inicio: number; fim: number
+  ligado: boolean; por: QuemFez; pedido?: number | null; grupo?: string | null; ancora?: Ancora | null
+  /** pedaço copiado: diz em qual das cópias o item está */
+  trecho?: string | null
+  /** a sugestão explica por que foi posta */
+  motivo?: string
+  // texto
+  texto?: string; estilo?: EstiloTexto | string; pos?: Pos; tamanho?: number; cor?: string | null; animacao?: AnimacaoTexto
+  // efeitos
+  intensidade?: Intensidade; fica?: boolean; velocidade?: number; rampa?: boolean; acrescenta?: boolean; zoom_lento?: boolean
+  // mídia
+  origem?: OrigemMidia; ref?: string; nome?: string; midia?: TipoMidia; comeco?: number; volume_db?: number; mudo?: boolean
+  borda?: boolean; params?: Record<string, unknown>; estado?: 'pronto' | 'esperando'
+}
+
+export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean }
+export interface RegraPausas {
+  jeito: JeitoPausa; velocidade: number; minimo_s: number
+  excecoes: { video: string; inicio: number; fim: number; jeito: JeitoPausa }[]
+}
+export interface Volume { id: string; video: string; inicio: number; fim: number; ganho_db: number }
+export interface MusicaProj {
+  id: string; faixa: string; nome: string; video: string; inicio: number; fim: number; comeco: number
+  volume: 'baixo' | 'medio' | 'alto'; ajuste: number; ligado: boolean
+}
+export interface TrocaLegenda { id: string; video?: string; inicio?: number; fim?: number; de: string; para: string; todas: boolean }
+export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number }
+export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string }
+export type ChaveRegra =
+  | 'legenda.ligada' | 'legenda.tamanho' | 'legenda.altura' | 'legenda.cor' | 'legenda.cor_destaque' | 'legenda.estilo'
+  | 'legenda.caixa_alta' | 'legenda.fundo' | 'legenda.palavras_por_vez' | 'legenda.dinheiro' | 'legenda.hora' | 'legenda.numeros'
+export interface Regra { id: string; chave: ChaveRegra | string; valor: unknown; frase?: string; nos_cortes?: boolean | null }
+
+export interface Pedido {
+  n: number; uid?: string; quando: string; por: QuemFez; frase: string; resumo: string
+  estado: 'aplicado' | 'esperando' | 'pendente' | 'desfeito'; ligado: boolean; alvos: string[]
+  ops?: Op[]; inversas?: Op[]; motivo?: string
+}
+
+export type ModoEnquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
+export interface Projeto {
+  versao: number; rev: number; id: string; nome: string; canal: string; formato: Formato
+  prox: Record<string, number>
+  videos: VideoProj[]; trechos: Trecho[]; itens: Item[]; riscos: Risco[]; pausas: RegraPausas; volumes: Volume[]
+  musicas: MusicaProj[]; legenda: { trocas: TrocaLegenda[]; esconder: EsconderLegenda[] }
+  desfoques: Desfoque[]; placas_ignoradas: unknown[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
+  regras: Regra[]; pedidos: Pedido[]; pendencias: { id: string; n: number; resposta: RespostaChat }[]
+  rev_gerada: number | null
+}
+
+/** Uma mudança do projeto (seção 6 do contrato). A tabela de campos é do servidor; aqui só o nome é fixo. */
+export type NomeOp =
+  | 'texto.inserir' | 'texto.mudar' | 'efeito.inserir' | 'efeito.mudar' | 'midia.inserir' | 'midia.mudar'
+  | 'item.mover' | 'item.ligar' | 'item.apagar' | 'item.copiar'
+  | 'trecho.cortar' | 'trecho.devolver' | 'trecho.dividir' | 'trecho.aparar' | 'trecho.mover' | 'trecho.copiar'
+  | 'fala.riscar' | 'fala.devolver' | 'pausas.definir' | 'pausa.mudar' | 'volume.definir'
+  | 'musica.inserir' | 'musica.mudar' | 'musica.apagar' | 'legenda.trocar' | 'legenda.esconder'
+  | 'regra.definir' | 'regra.apagar' | 'desfoque.inserir' | 'desfoque.apagar' | 'placa.ignorar'
+  | 'enquadramento.definir' | 'formato.definir' | 'projeto.renomear'
+export interface Op { op: NomeOp; [campo: string]: unknown }
+
+// ------------------------------------------------------------------ resposta do chat (seção 7)
+export type TipoResposta =
+  | 'aplicado' | 'confirmar' | 'escolher' | 'completar' | 'esperando' | 'baixar' | 'nao_achei' | 'nao_sei' | 'nao_da'
+  | 'protegido' | 'info' | 'controle' | 'varios'
+export interface OpcaoChat {
+  id: string; rotulo?: string; ops?: Op[]; video?: string; inicio?: number; fim?: number; final?: number
+  antes?: string; achado?: string; depois?: string; url?: string; midia?: TipoMidia
+}
+export interface BotaoChat { id: string; rotulo?: string }
+export interface RespostaChat {
+  tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
+  opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: unknown; botoes?: BotaoChat[]
+  regra?: { chave: string; pergunta_cortes?: boolean } | null; partes?: RespostaChat[]
+  /** `n` do pedido que esta resposta criou (para o [Desfazer] do cartão) */
+  pedido?: number | null
+}
+
+// ------------------------------------------------------------------ rotas (seção 9)
+export interface ResumoProjeto {
+  id: string; nome: string; quando: string; dur: number; miniatura: string | null
+  estado: 'editando' | 'preparando' | 'gerando' | 'pronto' | 'erro' | string; pronto: boolean
+}
+export interface ParteBase { de: number; ate: number; url: string }
+export interface PreparoVideo {
+  arquivo: 'ok' | 'sumiu' | 'fazendo' | 'erro'
+  onda?: 'ok' | 'fazendo' | 'erro'
+  fala: { estado: 'ok' | 'fazendo' | 'sem_fala' | 'erro' | 'fila'; ate_s?: number }
+  placas?: { estado: 'ok' | 'fazendo' | 'erro' | 'fila' | 'desligada'; ate_s?: number }
+  base: { estado: 'ok' | 'fazendo' | 'erro' | 'fila'; partes?: ParteBase[]; url: string | null; ate_s?: number; erro?: string }
+  original?: { url: string | null }
+  som?: { url: string | null }
+  tira?: TiraMiniaturas | null
+}
+export type Preparo = Record<string, PreparoVideo>
+export interface TiraMiniaturas { url: string; passo_s: number; w: number; h: number; n: number }
+export interface Protecao { id: 'placa' | 'bipe' | 'dados' | string; ligada: boolean }
+export interface EstadoRender { estado: 'parado' | 'fila' | 'gerando' | 'pronto' | 'erro'; progresso?: number; eta_s?: number | null; mensagem?: string; rev?: number | null }
+export interface EstadoJanela { geracao: number; estado: 'fazendo' | 'pronta' | 'erro'; progresso?: number; url?: string | null; de?: number; ate?: number; mensagem?: string }
+export interface AbrirProjeto { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
+export interface EstadoProjeto { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
+export interface OpRecusada { i: number; motivo: string }
+export interface RespostaOps { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[] }
+export interface RespostaPedido { rev: number; projeto: Projeto; resposta: RespostaChat; pendencia: string | null }
+
+/** [início, fim, "palavra", certeza] em segundos do vídeo de origem */
+export type Palavra = [number, number, string, number]
+export interface FraseFala { ini: number; fim: number; palavras: Palavra[] }
+export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[] }
+export type Fala = Record<string, FalaVideo>
+
+export interface OpcaoAcervo { origem: OrigemMidia; ref: string; nome: string; midia: TipoMidia; dur?: number; url?: string; ganho_db?: number; miniatura?: string }
+export interface BuscaAcervo { q: string; etiqueta?: string; opcoes: OpcaoAcervo[]; para_baixar: OpcaoAcervo[]; reserva: OpcaoAcervo[]; enviar?: boolean }
+export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; modelo?: string; envio?: string }
+export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 'cancelado'; resposta?: RespostaChat; pendencia?: string | null; mensagem?: string }
+export interface NovoProjeto { arquivos: string[]; links: string[]; nome: string; formato: Formato; canal: string }
+
+// ------------------------------------------------------------------ tempo (seção 3)
+export interface PecaMontagem { trecho: string; video: string; ini: number; fim: number; em: number; parado?: number }
+export interface Passada { de: number; ate: number; vel: number; em: number }
+export interface Tempo { fps: number; montagem: PecaMontagem[]; passadas: Passada[]; total_montado: number; total_final: number }

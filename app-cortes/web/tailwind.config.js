@@ -20,7 +20,7 @@ export default {
         marca: 'rgb(var(--marca) / <alpha-value>)',
         /** cor de apoio (2ª linha da chamada do Hoje); no tema Brasa é o bege do Rolo */
         apoio: 'rgb(var(--apoio) / <alpha-value>)',
-        tl: { fundo: 'rgb(var(--tl-fundo) / <alpha-value>)', corte: 'rgb(var(--tl-corte) / <alpha-value>)', 'corte-texto': 'rgb(var(--tl-corte-texto) / <alpha-value>)', fala: 'rgb(var(--tl-fala) / <alpha-value>)', 'fala-corte': 'rgb(var(--tl-fala-corte) / <alpha-value>)', 'fala-escolhido': 'rgb(var(--tl-fala-escolhido) / <alpha-value>)', risada: 'rgb(var(--tl-risada) / <alpha-value>)', grade: 'rgb(var(--tl-grade) / <alpha-value>)' },
+        tl: { fundo: 'rgb(var(--tl-fundo) / <alpha-value>)', corte: 'rgb(var(--tl-corte) / <alpha-value>)', 'corte-texto': 'rgb(var(--tl-corte-texto) / <alpha-value>)', fala: 'rgb(var(--tl-fala) / <alpha-value>)', 'fala-corte': 'rgb(var(--tl-fala-corte) / <alpha-value>)', 'fala-escolhido': 'rgb(var(--tl-fala-escolhido) / <alpha-value>)', risada: 'rgb(var(--tl-risada) / <alpha-value>)', grade: 'rgb(var(--tl-grade) / <alpha-value>)', texto: 'rgb(var(--tl-texto) / <alpha-value>)', efeito: 'rgb(var(--tl-efeito) / <alpha-value>)', meme: 'rgb(var(--tl-meme) / <alpha-value>)', musica: 'rgb(var(--tl-musica) / <alpha-value>)' },
         capitulo: { 1: 'rgb(var(--capitulo-1) / <alpha-value>)', 2: 'rgb(var(--capitulo-2) / <alpha-value>)', 3: 'rgb(var(--capitulo-3) / <alpha-value>)', 4: 'rgb(var(--capitulo-4) / <alpha-value>)', 5: 'rgb(var(--capitulo-5) / <alpha-value>)', 6: 'rgb(var(--capitulo-6) / <alpha-value>)' },
       },
       fontFamily: {

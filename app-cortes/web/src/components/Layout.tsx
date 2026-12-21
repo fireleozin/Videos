@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom'
 import {
   AlertTriangle, ChevronRight, Clapperboard, Download, Film, FolderOpen, Laugh, Layers, Loader2, Palette, PlugZap, Plus, Power, RotateCcw, Send, Settings,
-  Sun, Target, Music2, Sparkles, Mic,
+  Sun, Target, Music2, Sparkles, Mic, Menu, Wand2,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useApp } from '../lib/contexto'
@@ -159,6 +159,7 @@ function BarraLateral() {
         <Item para="/" icone={Sun} rotulo="Hoje" fim />
         <Secao titulo="Criar">
           <Item para="/estudio" icone={Clapperboard} rotulo="Estúdio" />
+          <Item para="/destaq-cut" icone={Wand2} rotulo="Destaq Cut" />
           <Item para="/baixar" icone={Download} rotulo="Baixar mídia" />
         </Secao>
         <Secao titulo="Acervo">
@@ -195,6 +196,29 @@ function BarraLateral() {
   )
 }
 
+/** Destaq Cut com um projeto aberto: o menu vira uma coluna de ícones de 56 px, para sobrar tela para a edição. */
+const ICONES: { para: string; icone: LucideIcon; nome: string }[] = [
+  { para: '/', icone: Sun, nome: 'Hoje' }, { para: '/estudio', icone: Clapperboard, nome: 'Estúdio' }, { para: '/destaq-cut', icone: Wand2, nome: 'Destaq Cut' },
+  { para: '/lotes', icone: Layers, nome: 'Meus lotes' }, { para: '/memes', icone: Laugh, nome: 'Memes' }, { para: '/musica', icone: Music2, nome: 'Música' },
+  { para: '/efeitos', icone: Sparkles, nome: 'Efeitos prontos' }, { para: '/publicar', icone: Send, nome: 'Publicar' }, { para: '/configuracoes', icone: Settings, nome: 'Configurações' },
+]
+function BarraIcones() {
+  return (
+    <aside className="hidden h-full w-14 shrink-0 flex-col items-center border-r border-linha bg-painel py-2 min-[1000px]:flex">
+      <nav aria-label="Navegação principal" className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        {ICONES.map((x) => (
+          <NavLink key={x.para} to={x.para} end={x.para === '/'} title={x.nome} aria-label={x.nome}
+            className={({ isActive }) => cx('flex h-9 w-10 shrink-0 items-center justify-center rounded-[10px] transition-colors',
+              isActive ? 'bg-painel3 text-texto shadow-[inset_0_0_0_1px_rgb(var(--linha2))]' : 'text-texto2 hover:bg-painel2 hover:text-texto')}>
+            <x.icone className="h-[18px] w-[18px]" strokeWidth={1.9} />
+          </NavLink>
+        ))}
+      </nav>
+      <div className="flex shrink-0 flex-col items-center gap-1 [&_span]:hidden"><AjudaRodape /><BotaoFechar /></div>
+    </aside>
+  )
+}
+
 // ------------------------------------------------------------------ cabeçalho
 const NOME_TRABALHO: Record<Trabalho['tipo'], string> = {
   analise: 'Analisando', renderizacao: 'Gerando vídeos', previa: 'Gerando prévia', download: 'Baixando', referencia: 'Estudando referência',
@@ -206,7 +230,7 @@ function rotuloTrabalho(t: Trabalho) {
   return NOME_TRABALHO[t.tipo]
 }
 
-function ChipAtividade() {
+export function ChipAtividade() {
   const { atividade } = useApp()
   const [aberto, setAberto] = useState(false)
   const ref = useFora<HTMLDivElement>(aberto, () => setAberto(false))
@@ -257,10 +281,15 @@ function ChipAtividade() {
   )
 }
 
-function Cabecalho({ trilha }: { trilha: Migalha[] }) {
+function Cabecalho({ trilha, abrirMenu }: { trilha: Migalha[]; abrirMenu?: () => void }) {
   const { sistema } = useApp()
   return (
-    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur xl:px-8">
+    <header className="relative z-30 flex h-12 shrink-0 items-center justify-between gap-4 border-b border-linha bg-fundo/80 px-6 backdrop-blur max-[999px]:gap-2 max-[999px]:px-3 xl:px-8">
+      {abrirMenu && (
+        <button type="button" onClick={abrirMenu} aria-label="Abrir o menu" className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-texto2 hover:bg-painel2 hover:text-texto min-[1000px]:hidden">
+          <Menu className="h-5 w-5" />
+        </button>
+      )}
       <nav aria-label="Trilha" className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden text-[13px]">
         {trilha.map((m, i) => (
           <span key={i} className={cx('flex items-center gap-1.5', i < trilha.length - 1 ? 'shrink-0' : 'min-w-0')}>
@@ -274,8 +303,7 @@ function Cabecalho({ trilha }: { trilha: Migalha[] }) {
       <div className="flex shrink-0 items-center gap-2.5">
         {MOCK && <span className="whitespace-nowrap rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="Dados de exemplo">Exemplo</span>}
         {sistema?.simulacao && <span className="rounded-full border border-atencao/30 bg-atencao/10 px-2.5 py-1 text-[12px] font-medium text-atencao" title="O app está em modo de simulação: nenhum vídeo é gerado de verdade.">Simulação</span>}
-        <ChipAtividade />
-        <ChipAtualizacao />
+        <span className="contents max-[699px]:hidden"><ChipAtividade /><ChipAtualizacao /></span>
         <Notificacoes />
       </div>
     </header>
@@ -345,6 +373,17 @@ export function Layout() {
   // 1.7.2: trocou de tela: a página nova começa do topo (o <main> rola, não a janela). Com âncora (#secao), quem rola
   // é a própria tela, até a seção.
   const { pathname, hash } = useLocation()
+  // Destaq Cut: funciona também em janela estreita e no celular (as outras telas pedem 1000 px)
+  const noDestaq = !!useMatch('/destaq-cut/*')
+  const noEditor = !!useMatch('/destaq-cut/:id')
+  const [gaveta, setGaveta] = useState(false)
+  useEffect(() => { setGaveta(false) }, [pathname])
+  useEffect(() => {
+    if (!gaveta) return
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setGaveta(false)
+    document.addEventListener('keydown', esc)
+    return () => document.removeEventListener('keydown', esc)
+  }, [gaveta])
   useEffect(() => {
     if (!hash) document.getElementById('conteudo')?.scrollTo({ top: 0 })
   }, [pathname]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -354,12 +393,21 @@ export function Layout() {
         className="fixed left-3 top-3 z-[60] inline-flex h-10 -translate-y-[calc(100%+24px)] items-center rounded-lg bg-primario px-3 text-[14px] font-semibold text-primario-texto shadow-flutua transition-transform focus:translate-y-0">
         Pular para o conteúdo
       </a>
-      <div className="flex h-full min-w-[1000px] overflow-clip">
-        <BarraLateral />
+      <div className={cx('flex h-full overflow-clip', !noDestaq && 'min-w-[1000px]')}>
+        {noEditor ? <BarraIcones /> : noDestaq ? (
+          <>
+            <div className="h-full shrink-0 max-[999px]:hidden"><BarraLateral /></div>
+            {gaveta && (
+              <div className="fixed inset-0 z-50 flex bg-black/60 min-[1000px]:hidden" onMouseDown={() => setGaveta(false)}>
+                <div role="dialog" aria-modal="true" aria-label="Menu" className="h-full bg-painel shadow-flutua" onMouseDown={(e) => e.stopPropagation()}><BarraLateral /></div>
+              </div>
+            )}
+          </>
+        ) : <BarraLateral />}
         <div className="flex min-w-0 flex-1 flex-col">
-          <Cabecalho trilha={trilha} />
+          {!noEditor && <Cabecalho trilha={trilha} abrirMenu={noDestaq ? () => setGaveta(true) : undefined} />}
           <FaixaAppFechado />
-          <main id="conteudo" tabIndex={-1} className="relative min-h-0 flex-1 overflow-y-auto outline-none">
+          <main id="conteudo" tabIndex={-1} className={cx('relative min-h-0 flex-1 outline-none', noEditor ? 'overflow-hidden' : 'overflow-y-auto')}>
             <Outlet />
           </main>
           <ModalNovidades />

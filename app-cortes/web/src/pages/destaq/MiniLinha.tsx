@@ -1,0 +1,1 @@
+export function MiniLinha({ aberta, alternar }: { aberta: boolean; alternar: () => void }) { return <button type="button" className="h-[72px] w-full border-t border-linha text-[13px] text-texto2" aria-expanded={aberta} onClick={alternar}>Abrir a linha do tempo</button> }

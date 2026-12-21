@@ -1,0 +1,32 @@
+/* Grade do editor do Destaq Cut (medidas de docs/destaq_cut/mapas/tela.md (b)). O menu em ícones é do Layout. */
+.dc-grade {
+  display: grid; height: 100%; min-height: 0;
+  grid-template-columns: clamp(300px, 19vw, 360px) minmax(0, 1fr) clamp(340px, 24vw, 440px);
+  grid-template-rows: 44px minmax(0, 1fr) var(--dc-linha, clamp(196px, 31vh, 300px));
+  grid-template-areas: 'topo topo topo' 'painel video chat' 'linha linha chat';
+}
+.dc-topo { grid-area: topo; min-width: 0; }
+.dc-painel { grid-area: painel; min-width: 0; min-height: 0; }
+.dc-video { grid-area: video; min-width: 0; min-height: 0; }
+.dc-chat { grid-area: chat; min-width: 0; min-height: 0; }
+.dc-linha { grid-area: linha; min-width: 0; min-height: 0; }
+.dc-abas { grid-area: abas; }
+.dc-grade[data-largura='medio'] { grid-template-columns: minmax(0, 1fr) 360px; grid-template-areas: 'topo topo' 'video chat' 'linha chat'; }
+.dc-grade[data-foco] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'topo' 'video' 'linha'; }
+.dc-grade[data-largura='celular'] {
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 48px auto minmax(0, 1fr) calc(56px + env(safe-area-inset-bottom));
+  grid-template-areas: 'topo' 'video' 'chat' 'abas';
+}
+.dc-grade[data-largura='celular'] .dc-linha { grid-area: chat; }
+/* linha do tempo aberta no celular: ocupa o lugar da conversa */
+.dc-grade[data-largura='celular']:not([data-linha-aberta]) .dc-linha { display: none; }
+.dc-grade[data-largura='celular'][data-linha-aberta] .dc-chat { display: none; }
+.dc-tela { container-type: size; }
+/* celular: a prévia usa a largura toda, até 36% da altura; com o teclado aberto encolhe junto */
+.dc-grade[data-largura='celular'] .dc-tela { height: min(56.25vw, 36dvh); }
+.dc-grade[data-largura='celular'][data-formato='vertical'] .dc-tela { height: 36dvh; }
+.dc-quadro { aspect-ratio: var(--dc-ar); width: min(100cqw, calc(100cqh * var(--dc-arn))); max-height: 100cqh; }
+@media (pointer: coarse) {
+  .dc-toque button, .dc-toque [role='button'] { min-height: 44px; }
+}

@@ -71,6 +71,29 @@ OFL 1.1), que saiu na 1.7.1.
 
 Os emojis das legendas (`emojis/`) são do Noto Emoji (Apache 2.0, licença em `emojis/LICENCA-Noto-Emoji.txt`).
 
+## Legenda ao vivo no player: libass em WebAssembly (pacote `jassub` 2.5.38)
+
+A prévia do Destaq Cut desenha no navegador o mesmo `.ass` que o FFmpeg queima no vídeo final
+(`web/src/lib/libass.ts`, `web/src/components/AssAoVivo.tsx`), com a libass compilada para WebAssembly pelo
+[JASSUB](https://github.com/ThaUnknown/jassub). Tudo é servido pelo próprio app, sem internet. O que vai para
+`web/dist/assets/`:
+
+| Arquivo | O que tem dentro | Licença |
+|---|---|---|
+| `worker-*.js` | worker do JASSUB e abslink 1.3.1 | MIT (Copyright (c) 2021-2022 JASSUB contributors; (c) 2017-2021 JavascriptSubtitlesOctopus contributors); abslink: Apache-2.0 |
+| `jassub-worker-modern-*.wasm` e a cola `jassub-worker-modern-*.js` | libass 0.17.5, FriBidi, FreeType, HarfBuzz, Brotli, mimalloc e o ambiente do Emscripten | libass: ISC; **FriBidi: LGPL-2.1 ou posterior**; FreeType: FTL; HarfBuzz, Brotli, mimalloc e Emscripten: MIT; trechos menores em NTP, Zlib e BSL-1.0 |
+
+- O arquivo LICENSE do pacote diz MIT, mas isso vale só para o código do JASSUB. O campo `license` do `package.json`
+  dele lista as licenças do que vem compilado no `.wasm`.
+- **LGPL (FriBidi):** o `.wasm` fica num arquivo separado, que qualquer pessoa pode trocar por outro compilado por ela
+  (código-fonte e receita no repositório do JASSUB: `git clone --recursive` e `./run-docker-build.sh`). O texto da
+  licença vai junto do app em `licencas/LGPL-2.1.txt` (`web/public/licencas`). Não juntar o `.wasm` dentro de outro
+  arquivo nem proibir a troca dele.
+- **Nunca importar `jassub` direto:** a entrada principal do pacote traz o `rvfc-polyfill`, que é **GPL-3.0**. O app usa
+  só o worker e o `.wasm`; o `vite.config.ts` troca o `rvfc-polyfill` e o `lfa-ponyfill` (que procura fontes no Google)
+  por um módulo vazio, então nenhum dos dois chega ao `dist`.
+- Portions of this software are copyright (c) The FreeType Project (www.freetype.org). All rights reserved.
+
 ## wordfreq (código Apache 2.0; dados CC BY-SA 4.0)
 
 A legenda esconde a palavra que o Whisper transcreveu sem certeza e que não existe no português ("ruchada")
