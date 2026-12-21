@@ -136,8 +136,8 @@ export default function Hoje() {
   // 1.7.2: o que é de motorista (roteiro de gravação, pico de corrida no clima) só no tipo Motorista de app
   const recursosPadrao = recursosDo(canais.canalDe())
   const identPadrao = canais.canalDe()?.identidade
-  const serie = useDados(() => (canalPadrao ? api.serie(canalPadrao) : Promise.resolve(undefined)), [canalPadrao])
-  const mostraMeta = !!serie.dados?.ligado && (serie.dados.tipo ?? 'dia') === 'dia'
+  // 1.7.3: Desafio do canal: um cartão por canal com o selo ligado (dias ou meta); desligado, nada aparece
+  const desafios = useDados(() => api.desafios().then((r) => r.desafios).catch(() => []), [canalPadrao])
 
   // primeiros passos: só depois que tudo carregou (não pisca para quem já fez tudo)
   // 1.6.2: o caminho de quem acabou de instalar: canal → pacote → IA → pasta → componente do Windows →
@@ -353,7 +353,10 @@ export default function Hoje() {
             </span>
             <ArrowRight className="h-5 w-5 shrink-0 text-texto3 transition-transform group-hover:translate-x-0.5" />
           </button>
-          {mostraMeta && serie.dados && <CartaoMeta canal={canalPadrao} serie={serie.dados} aoMudar={serie.setDados} motorista={recursosPadrao.motorista} />}
+          {(desafios.dados ?? []).map((d) => (
+            <CartaoMeta key={d.canal} desafio={d} varios={(desafios.dados ?? []).length > 1}
+              aoMudar={(novo) => desafios.setDados((desafios.dados ?? []).map((x) => (x.canal === novo.canal ? novo : x)))} />
+          ))}
           <CartaoClima clima={clima.dados} erro={clima.erro} carregando={clima.carregando} tentar={clima.recarregar} agora={relogio} fuso={fuso} offset={offset} motorista={recursosPadrao.motorista} />
           <CartaoDisco />
         </div>

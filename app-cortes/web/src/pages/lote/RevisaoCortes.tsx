@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapperboard, Clock, Info, ListOrdered, Moon, Scissors, Trophy } from 'lucide-react'
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
@@ -16,6 +16,7 @@ import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
 import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
+import { comUnidade, dataCurta } from '../../lib/desafio'
 import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
 import { MusicaDoLote } from '../../components/Musica'
@@ -101,11 +102,27 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     try {
       await api.salvarFaturamento(pend.canal, fatValor, pend.data)
       setFatSalvo(true)
-      toast.ok(`R$ ${dinheiro(fatValor)} anotados em ${pend.data.slice(8, 10)}/${pend.data.slice(5, 7)}. O selo da série usa esse valor.`)
+      const v = (pend.unidade ?? 'R$') === 'R$' ? `R$ ${dinheiro(fatValor)}` : comUnidade({ unidade: pend.unidade ?? '', unidade_lado: pend.unidade_lado ?? 'depois', casas: pend.casas ?? 0 }, fatValor)
+      toast.ok(`${v} anotados em ${pend.data.slice(8, 10)}/${pend.data.slice(5, 7)}. O selo do desafio usa esse valor.`)
+      recarregar()
     } catch (e) {
       toast.erro(e)
     } finally {
       setFatSalvando(false)
+    }
+  }
+  const seloLote = lote.selo_desafio
+  const [editandoEp, setEditandoEp] = useState(false)
+  const [epNovo, setEpNovo] = useState<number | null>(null)
+  async function salvarEp() {
+    if (epNovo == null || epNovo < 1) return
+    try {
+      await api.editarSeloLote(lote.id, { n: Math.round(epNovo) })
+      setEditandoEp(false)
+      recarregar()
+      toast.ok(`Este lote fica como EP ${Math.round(epNovo)}.`)
+    } catch (e) {
+      toast.erro(e)
     }
   }
   const [atualizandoSelo, setAtualizandoSelo] = useState(false)
@@ -589,22 +606,43 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
           )}
           {pend && !fatSalvo && (
             <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-info/25 bg-info/[0.06] px-3.5 py-2" role="group" aria-labelledby="fat-pend"
-              title="O selo da série (“DIA N · META…”) usa o valor do dia da gravação. Sem ele, o selo fica para depois.">
+              title="O selo do desafio (“DIA N · META…”) usa o valor do dia da gravação. Sem ele, o selo fica para depois.">
               <label id="fat-pend" htmlFor="fat-pend-valor" className="text-[14px] font-medium text-texto">{pend.pergunta}</label>
               <span className="flex min-w-[220px] flex-1 gap-2">
-                <CampoDinheiro id="fat-pend-valor" className="min-w-0 flex-1" valor={fatValor} mudar={setFatValor} aoEnter={salvarFaturamentoDoDia} descrito="fat-pend-ajuda" />
+                {(pend.unidade ?? 'R$') === 'R$'
+                  ? <CampoDinheiro id="fat-pend-valor" className="min-w-0 flex-1" valor={fatValor} mudar={setFatValor} aoEnter={salvarFaturamentoDoDia} descrito="fat-pend-ajuda" />
+                  : <span className="flex min-w-0 flex-1 items-center gap-2"><input id="fat-pend-valor" type="number" inputMode="decimal" className="campo num min-w-0 flex-1" value={fatValor ?? ''} aria-describedby="fat-pend-ajuda"
+                      onChange={(e) => setFatValor(e.target.value === '' ? null : Number(e.target.value))} onKeyDown={(e) => { if (e.key === 'Enter') void salvarFaturamentoDoDia() }} /><span className="text-[13px] text-texto2">{pend.unidade}</span></span>}
                 <Botao disabled={fatValor == null} carregando={fatSalvando} onClick={salvarFaturamentoDoDia}>Anotar</Botao>
               </span>
-              <span id="fat-pend-ajuda" className="w-full text-[12px] leading-4 text-texto2">Para o selo da série do vídeo (“DIA N · META…”).</span>
+              <span id="fat-pend-ajuda" className="w-full text-[12px] leading-4 text-texto2">Para o selo do desafio no vídeo (“DIA N · META…”).</span>
             </div>
           )}
-          {lote.selo_serie?.texto && (
-            <p className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
-              <span>Selo da série neste lote:</span>
-              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-titulo text-[13px] font-bold tracking-[0.01em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie.texto}</span>
-              <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>
-              <span className="w-full text-[12px] leading-4 text-texto3">“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.</span>
-            </p>
+          {seloLote?.terminou && !lote.selo_serie?.texto && (
+            <Aviso tipo="alerta" className="mb-3" titulo={`${seloLote.terminou.nome} terminou em ${dataCurta(seloLote.terminou.fim)}`}
+              acao={<Link to="/configuracoes?aba=canal#serie" className="text-[13px] font-semibold text-primario-claro hover:underline">Começar novo ciclo</Link>}>
+              Este lote foi gravado depois do fim: o selo mostra o último dia{seloLote.texto ? ` (“${seloLote.texto}”)` : ''}. Comece um novo ciclo ou deixe o selo como está.
+            </Aviso>
+          )}
+          {(lote.selo_serie?.texto || (seloLote?.mostrar && seloLote.tipo === 'episodio')) && (
+            <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-texto2">
+              <span>{lote.selo_serie?.texto ? 'Selo do desafio neste lote:' : 'Selo deste lote (fica fixo ao gerar):'}</span>
+              <span className="num rounded-full bg-[#111] px-2.5 py-0.5 font-titulo text-[13px] font-bold tracking-[0.01em] text-white shadow-[inset_0_0_0_1.5px_#FFC72C]">{lote.selo_serie?.texto || seloLote?.texto}</span>
+              {seloLote?.tipo === 'episodio' && !editandoEp && <Botao tam="sm" variante="fantasma" onClick={() => { setEpNovo(seloLote.ep ?? lote.selo_serie?.ep ?? 1); setEditandoEp(true) }}>Trocar número</Botao>}
+              {editandoEp && (
+                <span className="flex items-center gap-1.5">
+                  <label htmlFor="ep-lote" className="sr-only">Número do episódio</label>
+                  <input id="ep-lote" type="number" min={1} className="campo num h-8 w-20" value={epNovo ?? ''} onChange={(e) => setEpNovo(e.target.value === '' ? null : Number(e.target.value))}
+                    onKeyDown={(e) => { if (e.key === 'Enter') void salvarEp() }} />
+                  <Botao tam="sm" disabled={epNovo == null || epNovo < 1} onClick={salvarEp}>Usar</Botao>
+                  <Botao tam="sm" variante="fantasma" onClick={() => setEditandoEp(false)}>Cancelar</Botao>
+                </span>
+              )}
+              {lote.selo_serie?.texto && seloLote?.tipo !== 'episodio' && <Botao tam="sm" variante="fantasma" carregando={atualizandoSelo} onClick={atualizarSelo}>Atualizar</Botao>}
+              <span className="w-full text-[12px] leading-4 text-texto3">{seloLote?.tipo === 'episodio'
+                ? (lote.selo_serie?.texto ? 'Gerar de novo mantém este número.' : 'O número só é gasto quando o lote é gerado pela 1ª vez.')
+                : '“Atualizar” recalcula com os valores anotados para o dia da gravação, ao gerar os vídeos.'}</span>
+            </div>
           )}
           <MusicaDoLote valor={plano.musica} canal={lote.canal}
             mudar={(m) => edit.mudar((p) => { if (p.modo === 'cortes') p.musica = m; return p })} />

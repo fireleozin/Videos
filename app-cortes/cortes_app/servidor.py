@@ -53,6 +53,7 @@ from .efeitos_prontos_api import router as _prontos_router; app.include_router(_
 from .narracao_api import router as _narr_router; app.include_router(_narr_router)  # noqa: E402,E702  narração e tipo do vídeo (1.4.1)
 from .canal_opcoes import router as _canal_op_router; app.include_router(_canal_op_router)  # noqa: E402,E702  opções por canal (1.4.1)
 from .canais_api import router as _canais_router; app.include_router(_canais_router)  # noqa: E402,E702  canais (1.7.2)
+from .desafio_api import router as _desafio_router; app.include_router(_desafio_router)  # noqa: E402,E702  desafio do canal (1.7.3)
 from .curta_api import router as _curta_router; app.include_router(_curta_router)  # noqa: E402,E702  destino e versão curta (1.6.1)
 from .fila_api import router as _fila_router; app.include_router(_fila_router)  # noqa: E402,E702  fila da noite e PC leve (1.6.1)
 from .capitulos_api import router as _cap_router; app.include_router(_cap_router)  # noqa: E402,E702  capítulos do YouTube (1.6.2)
@@ -718,10 +719,39 @@ def ver_lote(lote: str):
     return dict(r, erro=st.get("erro") or None, log_final=log_final, videos=videos, plano=plano, prontos=prontos,
                 opcoes=dados.get("opcoes") or {}, avaliador=dados.get("avaliador"), aviso=aviso,
                 postar_em=dados.get("postar_em"), copiado_do_cartao=bool(dados.get("copiado_do_cartao")),
-                serie_faturamento_pendente=dados.get("serie_faturamento_pendente"),
+                serie_faturamento_pendente=_pendente_atual(dados),
+                selo_desafio=_selo_desafio(dados),
                 selo_serie=dados.get("selo_serie") if isinstance(dados.get("selo_serie"), dict) else None,
                 originais_apagados=bool(dados.get("originais_apagados")) or
                 any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
+
+
+def _pendente_atual(dados: dict):
+    """1.7.3: a pergunta do lote ("Quanto você fez em 13/12?") é refeita com a pergunta e a unidade de hoje do desafio
+    (lotes antigos guardavam "Quanto o Danilo fez…"). Desafio desligado ou que não pede mais: sem pergunta."""
+    pend = dados.get("serie_faturamento_pendente")
+    if not isinstance(pend, dict) or not isinstance(pend.get("data"), str):
+        return None
+    try:
+        from . import desafio
+        cfg = config.carregar()
+        d = desafio.do_canal(cfg, pend.get("canal") or dados.get("canal"))
+        if not desafio.pede_valor(d) or desafio.estado(d, pend["data"])["valor_do_dia"] is not None:
+            return None
+        return dict(pend, pergunta=desafio.pergunta_do_dia(d, pend["data"]), unidade=d["unidade"],
+                    unidade_lado=d["unidade_lado"], casas=d["casas"])
+    except Exception:  # noqa: BLE001
+        return pend
+
+
+def _selo_desafio(dados: dict):
+    """O selo do desafio deste lote (o mesmo cálculo do render): texto, se já está congelado, EP, se o desafio terminou."""
+    try:
+        from . import desafio
+        s = desafio.selo_do_lote(config.carregar(), dados)
+        return {k: s[k] for k in ("mostrar", "texto", "congelado", "ep", "terminou", "tipo", "data")}
+    except Exception:  # noqa: BLE001
+        return None
 
 
 _SERVIDOR = {"previa_url", "previa_estado", "previa_versao", "previa_arquivo", "duracao", "duracao_estimada",
@@ -787,6 +817,39 @@ def _salvar_plano_travado(lote: str, novo: dict):
         _aplicar_liberados(c)
     pipeline.gravar(lote, "plano.json", plano)
     return {"ok": True, "plano": ver_lote(lote)["plano"]}
+
+
+@app.put("/api/lotes/{lote}/selo_serie")
+def editar_selo_serie(lote: str, d: dict = Body(...)):
+    """1.7.3: "este é o EP 7" (n) ou um texto próprio (texto) para o selo deste lote: fica congelado no lote. Com
+    episódio que avança sozinho, o próximo lote passa a usar o número seguinte."""
+    from . import desafio
+    _lote_existe(lote)
+    dados = pipeline.ler(lote, "lote.json", {}) or {}
+    cfg = config.carregar()
+    canal = dados.get("canal") or canais_mod.canal_padrao(cfg)
+    des = desafio.do_canal(cfg, canal)
+    data = dados.get("dia") or dados.get("data_gravacao") or time.strftime("%Y-%m-%d")
+    fixo = {"data": data, "fixado_em": int(time.time()), "editado": True}
+    if d.get("n") is not None:
+        n = int(_numero(d.get("n"), 0, 0, 1000000))
+        if n < 1:
+            erro(400, "Número inválido.")
+        fixo["texto"] = desafio.texto_do_selo(dict(des, ligado=True), data, n)
+        if des["tipo"] == "episodio":
+            fixo["ep"] = n
+    elif isinstance(d.get("texto"), str):
+        from . import legendas
+        fixo["texto"] = desafio.caber(legendas.texto_tela(d["texto"]))
+    else:
+        erro(400, "Mande o número (n) ou o texto do selo.")
+    with config.trava(config.LOTES / lote / "lote.json"):
+        dados = pipeline.ler(lote, "lote.json", {}) or {}
+        dados["selo_serie"] = fixo
+        pipeline.gravar_lote(lote, dados)
+    if fixo.get("ep") and des["avancar"] == "por_lote":
+        pipeline.avancar_episodio(canal, int(fixo["ep"]))
+    return {"ok": True, "selo_serie": fixo}
 
 
 @app.delete("/api/lotes/{lote}/selo_serie")
@@ -1793,27 +1856,20 @@ def salvar_faturamento(canal: str, d: dict = Body(...)):
     import datetime as _dt
     if not isinstance(d.get("valor"), (int, float, str)) or _numero(d.get("valor"), -1, -1) < 0:
         erro(400, "Valor inválido.")
-    valor = round(_numero(d.get("valor"), 0, 0, 1e7), 2)
+    valor = round(_numero(d.get("valor"), 0, 0, 1e9), 2)
     data = str(d.get("data") or _dt.date.today().isoformat())
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
         erro(400, "Data inválida.")
+    from . import desafio
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         c = _canal_da_serie(cfg, canal)
-        sel = dict(c.get("selo_serie") or {})
-        dias = dict(sel.get("dias") or {}) if isinstance(sel.get("dias"), dict) else {}
-        antes = _numero(dias.get(data), 0)
-        dias[data] = valor
-        sel["dias"] = dict(sorted(dias.items())[-400:])         # pouco mais de um ano
-        em = dict(sel.get("dias_em") or {}) if isinstance(sel.get("dias_em"), dict) else {}
-        em[data] = time.time()                                  # 1.4.1: no pacote entre PCs vale o anotado por último
-        sel["dias_em"] = {k: em[k] for k in sel["dias"] if k in em}
-        sel["acumulado"] = round(_numero(sel.get("acumulado"), 0, -1e9) - antes + valor, 2)
-        _n_da_serie(sel)
-        c["selo_serie"] = sel
+        # 1.7.3: o valor vai para o desafio do canal (que grava o selo_serie equivalente junto)
+        desafio.gravar(c, desafio.anotar(desafio.do_canal(cfg, canal), valor, data, time.time()))
         config.salvar(cfg)
     _atualizar_pendencias_serie(canal, data)
-    return _serie_para_ui(config.carregar(), canal)
+    cfg = config.carregar()
+    return dict(_serie_para_ui(cfg, canal), desafio=desafio.para_ui(desafio.do_canal(cfg, canal)))
 
 
 def _atualizar_pendencias_serie(canal: str, data: str) -> None:

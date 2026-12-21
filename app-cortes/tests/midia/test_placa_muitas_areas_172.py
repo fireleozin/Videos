@@ -113,8 +113,9 @@ def test_placa_longa_borrada_do_comeco_ao_fim(video, monkeypatch):
 
 
 def test_juntar_nunca_descarta_mesmo_com_muitas_placas():
-    """400 placas diferentes, curtas e espalhadas: cabe no limite com pedaços maiores e toda área continua coberta."""
-    areas = [{"x": (k % 20) / 20, "y": (k // 20) / 20, "w": 0.04, "h": 0.04, "t0": k * 0.5, "t1": k * 0.5 + 0.2,
+    """400 placas diferentes, curtas e espalhadas numa janela de 40 s: cabe no limite com pedaços maiores e toda área
+    continua coberta. (1.7.3: o limite vale por janela de 60 s; ver tests/unit/test_placas_173.py)"""
+    areas = [{"x": (k % 20) / 20, "y": (k // 20) / 20, "w": 0.04, "h": 0.04, "t0": k * 0.1, "t1": k * 0.1 + 0.05,
               "placa": True, "trilha": k} for k in range(400)]
     juntas, forcou = editor_render.juntar_areas(areas)
     assert forcou and len(juntas) <= editor_render.MAX_AREAS_TRECHO

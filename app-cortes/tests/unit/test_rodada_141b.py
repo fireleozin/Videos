@@ -97,7 +97,7 @@ def test_detector_simples_le_2_quadros_por_segundo(app_isolado, monkeypatch, tmp
     from cortes_app import placas
     vistos = []
     monkeypatch.setattr(placas, "detector_em_uso", lambda: "cv")
-    monkeypatch.setattr(placas, "detectar", lambda c, a, b, passo, inf=None: vistos.append(passo) or [])
+    monkeypatch.setattr(placas, "detectar", lambda c, a, b, passo, inf=None, **k: vistos.append(passo) or [])
     arq = tmp_path / "v.mp4"
     arq.write_bytes(b"x")
     placas.placas_do_trecho(str(arq), 0, 10)

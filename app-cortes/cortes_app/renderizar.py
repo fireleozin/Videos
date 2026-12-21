@@ -1443,43 +1443,29 @@ def serie_no_dia(sel: dict, data: str | None) -> dict:
 
 
 def texto_serie(cfg: dict, canal: str | None = None, data: str | None = None) -> str:
-    """Texto do selo da série do canal (vazio se desligado). Marcadores: {n}, {acumulado}, {total}, {total_curto},
-    {falta}, {pct}. Marcador desconhecido fica como está (nunca quebra o render). data: dia da GRAVAÇÃO do lote
-    (AAAA-MM-DD): N e acumulado daquele dia (serie_no_dia), não de hoje."""
+    """Texto do selo do desafio do canal (vazio se desligado), no dia da GRAVAÇÃO (data = AAAA-MM-DD; sem data, o
+    cfg["data_gravacao"] ou hoje). 1.7.3: o cálculo é do desafio.py (marcadores novos e antigos, corte por palavra)."""
+    from . import desafio
     try:
-        sel = config.selo_serie(cfg, canal)
-    except Exception:  # noqa: BLE001
+        d = desafio.do_canal(cfg, canal)
+        return desafio.texto_do_selo(d, data or cfg.get("data_gravacao"), d["n"] if d["tipo"] == "episodio" else None)
+    except Exception:  # noqa: BLE001  (o selo é extra: nunca quebra o render)
         return ""
-    if not sel.get("ligado"):
-        return ""
-    sel = serie_no_dia(sel, data or cfg.get("data_gravacao"))
-    try:
-        falta = max(float(sel.get("valor_total") or 0) - float(sel.get("acumulado") or 0), 0)
-    except (TypeError, ValueError):
-        falta = 0
-    valores = {"n": _fmt_num(sel.get("n")), "dia_n": _fmt_num(sel.get("n")), "acumulado": _fmt_num(sel.get("acumulado")),
-               "total": _fmt_num(sel.get("valor_total")), "valor_total": _fmt_num(sel.get("valor_total")),
-               "total_curto": _fmt_curto(sel.get("valor_total")), "falta": _fmt_num(falta)}
-    try:                 # {pct}: quanto da meta já foi feito ("28%"), marcador da tela Configurações › Canal
-        tot = float(sel.get("valor_total") or 0)
-        valores["pct"] = f"{min(max(float(sel.get('acumulado') or 0) / tot * 100, 0), 999):.0f}%" if tot > 0 else ""
-    except (TypeError, ValueError):
-        valores["pct"] = ""
-    texto = re.sub(r"\{(\w+)\}", lambda m: valores.get(m.group(1), m.group(0)), str(sel.get("texto") or ""))
-    return legendas.texto_tela(texto)[:40].strip()
 
 
 def _serie_do_lote(cfg: dict, corte: dict) -> str:
-    """Selo da série deste corte. Congelado por lote: a pipeline grava o texto no lote no 1º render e passa em
+    """Selo do desafio deste corte. Congelado por lote: a pipeline grava o texto no lote no 1º render e passa em
     cfg["selo_serie_lote"] (gerar de novo, depois da meia-noite ou com o acumulado já maior, não muda um vídeo já
     postado). Sem ele, calcula pelo dia da gravação (cfg["data_gravacao"])."""
+    from . import desafio
     try:
-        if not config.selo_serie(cfg, corte.get("canal"))["ligado"]:      # a pessoa desligou a série: sem selo
+        d = desafio.do_canal(cfg, corte.get("canal"))
+        if not d["ligado"] or not desafio.vale(d, cfg.get("modo_lote")):    # desligado, ou não vale neste modo
             return ""
     except Exception:  # noqa: BLE001
         return ""
     if isinstance(cfg.get("selo_serie_lote"), str):
-        return legendas.texto_tela(cfg["selo_serie_lote"])[:40].strip()
+        return desafio.caber(legendas.texto_tela(cfg["selo_serie_lote"]))
     return texto_serie(cfg, corte.get("canal"), cfg.get("data_gravacao"))
 
 
@@ -2592,7 +2578,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "punch": amp_punch if usar_punch else None,
                              # editor 1.6: áreas borradas (na origem) e recorte da vista da GoPro
                              **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato,
-                                                           modo == "cinema" or any(p[2] for p in pedacos))})
+                                                           modo == "cinema" or any(p[2] for p in pedacos),
+                                                           pasta=pasta_trabalho)})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final

@@ -173,8 +173,11 @@ ESTILOS = [
     {"id": "padrao", "nome": "Padrão", "cores": ["#FFE14D", "#111111"]},
     {"id": "neon", "nome": "Neon", "cores": ["#FF3C78", "#00E5FF"]},
     {"id": "minimal", "nome": "Minimal", "cores": ["#FFFFFF", "#1A1A1A"]},
-    {"id": "podcast", "nome": "Podcast", "cores": ["#7C5CFF", "#FFFFFF"]},
+    # 1.7.3 (decisão da dona em 21/12): o "Podcast" saiu do roxo e usa o coral da marca. Quem já usava o roxo foi
+    # migrado para "Podcast roxo" (mesmas cores de antes; ver _migrar_podcast_roxo)
+    {"id": "podcast", "nome": "Podcast", "cores": ["#FF5A36", "#FFFFFF"]},
     {"id": "gamer", "nome": "Gamer", "cores": ["#39FF14", "#0B0B0B"]},
+    {"id": "podcast_roxo", "nome": "Podcast roxo", "cores": ["#7C5CFF", "#FFFFFF"]},
 ]
 _ESTILO_DADOS = {
     "padrao": {"titulo": {"cor": "#111111", "fundo": {"mostrar": True, "cor": "#FFE14D", "opacidade_pct": 100}},
@@ -183,8 +186,10 @@ _ESTILO_DADOS = {
              "legenda": {"cor": "#FFFFFF", "cor_destaque": "#00E5FF", "contorno": True}},
     "minimal": {"titulo": {"cor": "#111111", "fundo": {"mostrar": True, "cor": "#FFFFFF", "opacidade_pct": 92}},
                 "legenda": {"cor": "#FFFFFF", "cor_destaque": "#FFFFFF", "contorno": True, "max_palavras": 4}},
-    "podcast": {"titulo": {"cor": "#FFFFFF", "fundo": {"mostrar": True, "cor": "#7C5CFF", "opacidade_pct": 100}},
-                "legenda": {"cor": "#FFFFFF", "cor_destaque": "#B9A8FF", "contorno": True, "max_palavras": 4}},
+    "podcast": {"titulo": {"cor": "#1A0A05", "fundo": {"mostrar": True, "cor": "#FF5A36", "opacidade_pct": 100}},
+                "legenda": {"cor": "#FFFFFF", "cor_destaque": "#FFB547", "contorno": True, "max_palavras": 4}},
+    "podcast_roxo": {"titulo": {"cor": "#FFFFFF", "fundo": {"mostrar": True, "cor": "#7C5CFF", "opacidade_pct": 100}},
+                     "legenda": {"cor": "#FFFFFF", "cor_destaque": "#B9A8FF", "contorno": True, "max_palavras": 4}},
     "gamer": {"titulo": {"cor": "#0B0B0B", "fundo": {"mostrar": True, "cor": "#39FF14", "opacidade_pct": 100}},
               "legenda": {"cor": "#FFFFFF", "cor_destaque": "#39FF14", "contorno": True}},
 }
@@ -196,6 +201,21 @@ def mesclar(base: dict, extra: dict) -> dict:
     for k, v in (extra or {}).items():
         out[k] = mesclar(base[k], v) if isinstance(v, dict) and isinstance(base.get(k), dict) else v
     return out
+
+
+def _migrar_podcast_roxo(cfg: dict) -> bool:
+    """1.7.3: aparência salva com o estilo pronto "podcast" (que era roxo) passa a se chamar "podcast_roxo". As cores
+    ficam gravadas na própria aparência, então o vídeo continua idêntico; só o nome do estilo marcado muda (o
+    "Podcast" novo é coral). True = mudou."""
+    mudou = False
+    salvas = [cfg.get("aparencia")]
+    if isinstance(cfg.get("aparencia_canais"), dict):
+        salvas += list(cfg["aparencia_canais"].values())
+    for ap in salvas:
+        if isinstance(ap, dict) and ap.get("estilo") == "podcast":
+            ap["estilo"] = "podcast_roxo"
+            mudou = True
+    return mudou
 
 
 def estilo(id_estilo: str) -> dict:
@@ -418,6 +438,7 @@ def carregar() -> dict:
     arq, motivo = (_ler_arquivo_config() if CONFIG_FILE.exists() else ({}, "sumiu"))
     if motivo == "sumiu":
         cfg["versao_canais"] = _versao_canais_atual()        # instalação nova: já nasce no formato novo
+        cfg["estilo_podcast_migrado"] = True                 # 1.7.3: "podcast" aqui já é o coral
         cfg["versao_instalada"] = _versao_app()              # 1.7.2: Novidades só desta versão em diante
         cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
         return cfg
@@ -446,6 +467,18 @@ def carregar() -> dict:
             cfg["anthropic_api_key"] = _chave_atual(cfg.get("anthropic_api_key"))
             return cfg
     cfg.update(arq)
+    try:                                    # 1.7.3: selo_serie/meta antigo vira o "Desafio do canal" (uma vez)
+        from . import desafio as _desafio
+        migrou = _desafio.migrar_cfg(cfg) | migrou
+    except Exception as e:  # noqa: BLE001 — sem migrar, o desafio é lido do formato antigo na hora
+        _log_erro(f"migração do desafio falhou ({type(e).__name__}: {e})")
+    try:
+        if not arq.get("estilo_podcast_migrado"):        # uma vez só: depois, "podcast" salvo é o coral novo
+            _migrar_podcast_roxo(cfg)
+            cfg["estilo_podcast_migrado"] = True
+            migrou = True
+    except Exception as e:  # noqa: BLE001
+        _log_erro(f"migração do estilo Podcast falhou ({type(e).__name__}: {e})")
     if _migrar_identidade(cfg) | migrou:
         try:
             salvar(dict(cfg, anthropic_api_key=_chave_atual(cfg.get("anthropic_api_key"))))

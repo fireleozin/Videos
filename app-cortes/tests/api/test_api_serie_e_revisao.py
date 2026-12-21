@@ -90,12 +90,14 @@ def test_hashtags_por_canal(cliente):
 def test_lote_mostra_serie_pendente_e_atualiza_selo(cliente, lote_sintetico):
     from cortes_app import pipeline
     lote = lote_sintetico()
+    cliente.put("/api/canais/danilo/serie", json={"ligado": True, "tipo": "dia", "valor_total": 30000})
     dados = pipeline.ler(lote.id, "lote.json")
     dados["serie_faturamento_pendente"] = {"data": "2026-12-13", "canal": "danilo", "pergunta": "Quanto o Danilo fez em 13/12?"}
     dados["selo_serie"] = {"texto": "DIA 12", "data": "2026-12-13", "fixado_em": 1}
     pipeline.gravar(lote.id, "lote.json", dados)
     d = cliente.get(f"/api/lotes/{lote.id}").json()
-    assert d["serie_faturamento_pendente"]["pergunta"].startswith("Quanto") and d["selo_serie"]["texto"] == "DIA 12"
+    # 1.7.3: a pergunta do lote antigo é refeita com a pergunta do desafio (sem "o Danilo")
+    assert d["serie_faturamento_pendente"]["pergunta"] == "Quanto você fez em 13/12?" and d["selo_serie"]["texto"] == "DIA 12"
     assert cliente.delete(f"/api/lotes/{lote.id}/selo_serie").status_code == 200
     assert cliente.get(f"/api/lotes/{lote.id}").json()["selo_serie"] is None
 

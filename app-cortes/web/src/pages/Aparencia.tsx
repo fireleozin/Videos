@@ -89,7 +89,11 @@ export default function AparenciaPagina() {
   const [a, setA] = useState<Aparencia | null>(null)
   const [aba, setAba] = useState<Aba>(() => (ehAba(q.get('aba')) ? (q.get('aba') as Aba) : 'titulo'))
   const [zonas, setZonas] = useState<Zonas>(() => (ehZonas(q.get('zonas')) ? (q.get('zonas') as Zonas) : 'nenhuma'))
-  const [vista, setVista] = useState<Enquadramento | 'horizontal'>('auto')
+  // 1.7.3: a prévia começa pelo enquadramento padrão do tipo do canal (Podcast: Duas pessoas), como o Estúdio
+  const padraoDoTipo: Enquadramento = canais.canalDe(canalAtivo)?.tipo === 'podcast' ? 'duplo' : 'auto'
+  const [vistaEscolha, setVista] = useState<Enquadramento | 'horizontal' | null>(null)
+  const vista: Enquadramento | 'horizontal' = vistaEscolha ?? padraoDoTipo
+  useEffect(() => { setVista(null) }, [canalAtivo])
   const [salvando, setSalvando] = useState(false)
   const [enviandoAvatar, setEnviandoAvatar] = useState(false)
   const inputAvatar = useRef<HTMLInputElement>(null)

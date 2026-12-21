@@ -209,6 +209,60 @@ export interface SeloSerie {
   /** faturamento por dia ("Quanto você fez hoje?") */
   dias?: Record<string, number>
 }
+/** 1.7.3: Desafio do canal (canais[i].desafio). Marcadores no texto: {n} {de} {feito} {alvo} {alvo_curto} {falta}
+ * {pct} {unidade} (e os antigos {acumulado} {total} {total_curto}). Ver cortes_app/desafio.py. */
+export type TipoDesafio = 'dias' | 'episodio' | 'meta' | 'texto'
+export interface CicloDesafio {
+  nome: string; tipo: TipoDesafio; comeco: string; fim: string; alvo: number; inicial: number; feito: number
+  unidade: string; unidade_lado: 'antes' | 'depois'; registro: 'somar' | 'valor_atual'; sentido: 'subir' | 'descer'
+  casas: number; dias_total: number; selo_final: string; batida: boolean; fechado_em: number
+}
+export interface Desafio {
+  versao?: number
+  ligado: boolean
+  tipo: TipoDesafio
+  nome: string
+  texto: string
+  vale_para: 'os_dois' | 'cortes' | 'edicao'
+  comeco: string
+  total_dias: number
+  n: number
+  avancar: 'por_lote' | 'manual'
+  alvo: number
+  inicial: number
+  unidade: string
+  unidade_lado: 'antes' | 'depois'
+  casas: number
+  registro: 'somar' | 'valor_atual'
+  sentido: 'subir' | 'descer'
+  prazo: string
+  pergunta: string
+  pedir_na_revisao: boolean
+  ouvir_no_video: boolean
+  feito: number
+  dias: Record<string, number>
+  dias_em?: Record<string, number>
+  ciclos_anteriores: CicloDesafio[]
+}
+export interface EstadoDesafio {
+  data: string; n: number; atual: number; falta: number; pct: number | null; batida: boolean
+  fim: string; terminou: boolean; dias_restantes: number | null; valor_do_dia: number | null | undefined
+}
+export interface DesafioUI extends Desafio {
+  estado: EstadoDesafio
+  selo_hoje: string
+  selo_tamanho: number
+  selo_cortado: boolean
+  sugestao_novo_ciclo: { comeco: string; prazo: string; alvo: number; inicial: number; nome: string } | null
+  canal?: string
+  nome_canal?: string
+  tipo_canal?: TipoCanal
+}
+export interface SeloDesafioLote {
+  mostrar: boolean; texto: string; congelado: boolean; ep: number | null; tipo: TipoDesafio; data: string | null
+  terminou: { fim: string; nome: string } | null
+}
+
 export interface ListaCanais {
   canais: Canal[]
   padrao: string
@@ -811,9 +865,11 @@ export interface Lote {
   etapa_desde?: number | null
   canal?: string
   /** série ligada e o dia gravado sem faturamento: a revisão pergunta ("Quanto o Danilo fez em 13/12?") */
-  serie_faturamento_pendente?: { data: string; canal: string; pergunta: string } | null
+  serie_faturamento_pendente?: { data: string; canal: string; pergunta: string; unidade?: string; unidade_lado?: 'antes' | 'depois'; casas?: number } | null
+  /** 1.7.3: o selo do desafio deste lote (mesmo cálculo do render) */
+  selo_desafio?: SeloDesafioLote | null
   /** selo da série congelado neste lote (calculado pelo dia da gravação) */
-  selo_serie?: { texto: string; data: string; fixado_em: number } | null
+  selo_serie?: { texto: string; data: string; fixado_em: number; ep?: number; editado?: boolean } | null
   /** 1.6.3: a geração atual (ou a última) foi pedida no modo seguro (processador, sem memes e efeitos) */
   modo_seguro?: boolean
 }

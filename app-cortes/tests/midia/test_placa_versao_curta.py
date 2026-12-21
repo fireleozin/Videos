@@ -108,7 +108,7 @@ def test_janela_do_detector_passa_das_pontas_do_trecho(monkeypatch):
     from types import SimpleNamespace
     pedidos = []
 
-    def falso(src, a, b, inf=None):
+    def falso(src, a, b, inf=None, **k):
         pedidos.append((a, b))
         return [{"inicio": 9.0, "fim": 13.5, "x": 0.4, "y": 0.6, "w": 0.1, "h": 0.05},
                 {"inicio": 1.0, "fim": 3.0, "x": 0.1, "y": 0.1, "w": 0.1, "h": 0.05}]     # antes do trecho: sai

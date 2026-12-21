@@ -33,7 +33,7 @@ _NOME_VISTA = re.compile(r"^vistas/[a-z0-9_]{1,60}\.jpg$")
 MAX_VISTAS = 12
 
 # chaves do canal que podem viajar (o resto fica no PC)
-CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie",
+CAMPOS_CANAL = ("id", "nome", "hashtags", "nomes_liberados", "selo_serie", "desafio",
                 # 1.7.2
                 "tipo", "bipe_palavrao", "desfocar_placas", "hora_algarismo", "giria_transcricao", "atraso_narracao_s",
                 "ocultar_nomes", "lote", "identidade", "estilo_legenda", "estilo_gancho", "hashtags_filtrar_plataformas")
@@ -90,6 +90,13 @@ def exportar(cid: str) -> tuple:
     }
     ident = canais.identidade(cfg, cid)
     canal["identidade"] = ident
+    # 1.7.3: o desafio (lido já com as mudanças de uma versão antiga) e o selo_serie equivalente (PCs na 1.7.2)
+    from . import desafio
+    des = desafio.do_canal(cfg, cid)
+    canal["selo_serie"] = desafio.espelho_legado(des)
+    des.pop("espelho_selo", None)
+    canal["desafio"] = des
+    canal.pop("meta", None)
     canal.setdefault("tipo", canais.tipo(cfg, cid))
     # formato antigo (PCs na 1.7.1 só aplicam no canal padrão deles)
     dados["identidade"] = {"nome_canal": ident["nome"], "arroba": ident["arroba"]}
@@ -254,6 +261,48 @@ def _dias(sel) -> dict:
     return out
 
 
+def _importar_desafio(cfg: dict, c: dict, cid: str, pac: dict) -> int:
+    """Junta o desafio do pacote com o deste PC: a configuração vem do pacote, os valores por dia se juntam (no mesmo
+    dia vale o anotado por último), os ciclos anteriores se somam. Grava o desafio e o selo_serie equivalente.
+    Devolve quantos dias mudaram."""
+    from . import desafio
+    des_p = pac.get("desafio") if isinstance(pac.get("desafio"), dict) else None
+    sel_p = pac.get("selo_serie") if isinstance(pac.get("selo_serie"), dict) else None
+    if not des_p and not sel_p:
+        return 0
+    tinha = isinstance(c.get("desafio"), dict) or isinstance(c.get("selo_serie"), dict) or isinstance(c.get("meta"), dict)
+    local = desafio.do_canal(cfg, cid)
+    if des_p:
+        vindo = desafio.normalizar(des_p)
+    else:                                   # pacote de um PC na 1.7.2: o selo_serie vira desafio do mesmo jeito
+        vindo = desafio.migrar_legado({"canais": [{"id": cid, "tipo": c.get("tipo"), "selo_serie": sel_p}],
+                                       "canal_padrao": cid}, cid)
+        if tinha:                           # o que só a 1.7.3 sabe (unidade, prazo, ciclos…) fica o deste PC
+            for k in ("nome", "unidade", "unidade_lado", "casas", "registro", "sentido", "prazo", "pergunta",
+                      "pedir_na_revisao", "ouvir_no_video", "inicial", "total_dias", "vale_para", "avancar"):
+                vindo[k] = local[k]
+            if vindo["tipo"] == "dias" and local["tipo"] == "meta":
+                vindo["tipo"] = "meta"
+    sel_local = {"dias": local["dias"], "dias_em": local["dias_em"], "acumulado": local["feito"]} if tinha else {}
+    sel_vindo = {"dias": vindo["dias"], "dias_em": vindo["dias_em"], "acumulado": vindo["feito"]}
+    dias, dias_em, acumulado, juntos = juntar_dias(sel_local, sel_vindo)
+    novo = dict(vindo)
+    novo["dias"] = dict(sorted(dias.items())[-800:])
+    novo["dias_em"] = {k: dias_em[k] for k in novo["dias"] if k in dias_em}
+    if novo["registro"] == "valor_atual":
+        novo["feito"] = novo["dias"][max(novo["dias"])] if novo["dias"] else vindo["feito"]
+    else:
+        novo["feito"] = acumulado
+    if tinha and vindo["tipo"] == "episodio" and local["tipo"] == "episodio":
+        novo["n"] = max(local["n"], vindo["n"])            # nunca volta um número de episódio já usado aqui
+    vistos = {(x["comeco"], x["fim"]) for x in vindo["ciclos_anteriores"]}
+    novo["ciclos_anteriores"] = sorted(vindo["ciclos_anteriores"] + [x for x in local["ciclos_anteriores"]
+                                                                     if (x["comeco"], x["fim"]) not in vistos],
+                                       key=lambda x: (x["fim"], x["comeco"]))
+    desafio.gravar(c, novo)
+    return juntos
+
+
 def _so_meu_canal_vazio(cfg: dict, cid_pacote: str) -> tuple:
     """(sugerir_padrao, substituir) para importar `cid_pacote` como canal NOVO.
     sugerir_padrao: o PC só tem um canal e ele não tem lotes (instalação nova): o importado deve virar o padrão,
@@ -283,8 +332,10 @@ def resumo(conteudo: bytes) -> dict:
     d, cid = p["dados"], p["cid"]
     cfg = config.carregar()
     existe = any(isinstance(c, dict) and c.get("id") == cid for c in cfg.get("canais") or [])
-    local = _dias((_canal(cfg, cid).get("selo_serie") if existe else None) or {})
-    novo = _dias((d.get("canal") or {}).get("selo_serie") or {})
+    from . import desafio
+    local = _dias(desafio.do_canal(cfg, cid) if existe else {})
+    pac = d.get("canal") or {}
+    novo = _dias(pac.get("desafio") if isinstance(pac.get("desafio"), dict) else pac.get("selo_serie") or {})
     diferentes = sorted(k for k in novo if k in local and abs(local[k] - novo[k]) > 0.004)
     sugerir, substitui = _so_meu_canal_vazio(cfg, cid)
     return {"sugerir_padrao": sugerir, "substitui_meu_canal": substitui,"canal": cid, "nome": (d.get("canal") or {}).get("nome") or cid, "existe": existe,
@@ -356,19 +407,8 @@ def importar(conteudo: bytes, trocar_logo: bool = False, tornar_padrao: bool = F
             nomes = list(dict.fromkeys([*(c.get("nomes_liberados") or []),
                                         *[str(n)[:60] for n in pac["nomes_liberados"] if isinstance(n, str)]]))
             c["nomes_liberados"] = nomes[:300]
-        # série e meta (P13)
-        sel_p = pac.get("selo_serie") if isinstance(pac.get("selo_serie"), dict) else None
-        juntos = 0
-        if sel_p:
-            sel = dict(c.get("selo_serie") or {})
-            dias, dias_em, acumulado, juntos = juntar_dias(sel, sel_p)
-            for k in ("ligado", "tipo", "texto", "valor_total", "comeco"):
-                if k in sel_p:
-                    sel[k] = sel_p[k]
-            sel["dias"] = dict(sorted(dias.items())[-400:])
-            sel["dias_em"] = {k: dias_em[k] for k in sel["dias"] if k in dias_em}
-            sel["acumulado"] = acumulado
-            c["selo_serie"] = sel
+        # série e meta (P13); 1.7.3: Desafio do canal. Pacote novo traz `desafio`; pacote da 1.7.2, só selo_serie
+        juntos = _importar_desafio(cfg, c, cid, pac)
         # 1.4.1: palavrões/trocas da legenda: entram as que faltam (as deste PC ficam)
         if isinstance(d.get("censura"), dict):
             cens = cfg.setdefault("censura", dict(config.PADRAO.get("censura") or {}))

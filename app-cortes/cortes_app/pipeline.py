@@ -360,6 +360,7 @@ def cfg_do_lote(dados: dict) -> dict:
     if trocas:
         cfg["censura"] = {**trocas, **(cfg.get("censura") or {})}
     cfg["canal_atual"] = cfg["canal"]      # selo da série, estilo por canal
+    cfg["modo_lote"] = dados.get("modo") or "cortes"     # 1.7.3: o desafio pode valer só para cortes ou só edição
     # selo da série: dia da GRAVAÇÃO do lote e o texto congelado no 1º render (ver serie_do_lote)
     data = dados.get("dia") or dados.get("data_gravacao")
     if isinstance(data, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", data):
@@ -937,44 +938,59 @@ def data_gravacao(lote: str, dados: dict) -> str:
 
 
 def serie_do_lote(lote: str, congelar: bool = True, cfg: dict | None = None) -> str | None:
-    """Selo da série deste lote ("DIA 12 · META 30K: R$ 8.400"), CONGELADO por lote: calculado pelo dia da gravação
-    (N e acumulado daquele dia, com os dias{} anotados) e gravado no lote.json (selo_serie = {texto, data,
-    fixado_em}) no 1º render. Gerar de novo depois da meia-noite, mais tarde ou com o acumulado já maior não muda o
-    vídeo já postado; a pessoa troca pela tela (apagar/editar selo_serie). Só congela quando o faturamento do dia
-    gravado já está anotado (ou a série não anota dia a dia). Também mantém serie_faturamento_pendente =
-    {data, canal, pergunta} quando a série está ligada e falta o valor do dia gravado (a revisão pergunta "Quanto o
-    Danilo fez em 13/12?"); None quando não falta. Devolve o texto em uso (None = série desligada)."""
-    from . import renderizar as rend
+    """Selo do desafio deste lote ("DIA 12 · META 30K: R$ 8.400", "EP 5"), CONGELADO por lote: calculado pelo dia
+    da gravação (desafio.selo_do_lote, a mesma função da revisão e do Destaq Cut) e gravado no lote.json
+    (selo_serie = {texto, data, fixado_em, ep?}) no 1º render. Gerar de novo depois não muda o vídeo já postado; a
+    pessoa troca pela tela (apagar/editar selo_serie). Só congela quando o valor do dia gravado já está anotado (ou o
+    desafio não pede) e o desafio não terminou. Episódio: o número é gasto no 1º render (o próximo lote usa N+1);
+    lote que nunca foi gerado não gasta número.
+    Também mantém serie_faturamento_pendente = {data, canal, pergunta, unidade…} quando falta o valor do dia gravado.
+    Devolve o texto em uso (None = desafio desligado; "" = não vale para este modo de lote)."""
+    from . import desafio
     dados = ler(lote, "lote.json")
     cfg = cfg or cfg_do_lote(dados)
     canal = cfg.get("canal") or dados.get("canal") or cfg.get("canal_padrao") or ""
-    sel = config.selo_serie(cfg, canal)
+    d = desafio.do_canal(cfg, canal)
     pendente = None
     texto = None
-    if sel.get("ligado"):
+    if d["ligado"]:
         data = data_gravacao(lote, dados)
-        no_dia = rend.serie_no_dia(sel, data)
-        controla_dias = str(sel.get("tipo") or "dia") == "dia" or isinstance(sel.get("dias"), dict)
-        if controla_dias and not no_dia.get("faturamento_do_dia"):
-            nome = next((str(c.get("nome") or "") for c in cfg.get("canais") or []
-                         if isinstance(c, dict) and c.get("id") == canal), "") or canal
-            nome = nome.split(" (")[0].strip() or canal
-            pendente = {"data": data, "canal": canal,
-                        "pergunta": f"Quanto o {nome} fez em {data[8:10]}/{data[5:7]}?"}
-        fixo = dados.get("selo_serie")
-        if isinstance(fixo, dict) and isinstance(fixo.get("texto"), str):
-            texto = fixo["texto"]
-        else:
-            texto = rend.texto_serie(dict(cfg, data_gravacao=data), canal, data)
-            if congelar and texto and not pendente:
-                atual = ler(lote, "lote.json")
-                atual["selo_serie"] = {"texto": texto, "data": data, "fixado_em": int(time.time())}
-                gravar_lote(lote, atual)
+        s = desafio.selo_do_lote(cfg, dict(dados, modo=dados.get("modo") or cfg.get("modo_lote")), canal, data)
+        pendente = s["pendente"]
+        texto = s["texto"]
+        if congelar and texto and not s["congelado"] and not pendente and not s["terminou"]:
+            atual = ler(lote, "lote.json")
+            fixo = {"texto": texto, "data": data, "fixado_em": int(time.time())}
+            if s["ep"] is not None:
+                fixo["ep"] = int(s["ep"])
+            atual["selo_serie"] = fixo
+            gravar_lote(lote, atual)
+            if s["ep"] is not None and d["avancar"] == "por_lote":
+                try:
+                    avancar_episodio(canal, int(s["ep"]))
+                except Exception as e:  # noqa: BLE001  (o vídeo sai; o próximo lote pode repetir o número)
+                    log(lote, f"Desafio: não deu para avançar o episódio ({e})")
     atual = ler(lote, "lote.json")
     if "serie_faturamento_pendente" not in atual or atual.get("serie_faturamento_pendente") != pendente:
         atual["serie_faturamento_pendente"] = pendente
         gravar_lote(lote, atual)
     return texto
+
+
+def avancar_episodio(canal: str, ep_usado: int) -> None:
+    """Episódio gasto no 1º render: o próximo lote usa ep_usado + 1 (nunca volta para trás)."""
+    from . import desafio
+    with config.trava(config.CONFIG_FILE):
+        cfg = config.carregar()
+        c = next((x for x in cfg.get("canais") or [] if isinstance(x, dict) and x.get("id") == canal), None)
+        if c is None:
+            return
+        d = desafio.do_canal(cfg, canal)
+        if d["tipo"] != "episodio" or d["n"] > ep_usado:
+            return
+        d["n"] = ep_usado + 1
+        desafio.gravar(c, d)
+        config.salvar(cfg)
 
 
 def _escolher_com_reserva(lote: str, dados: dict, func_ia, func_offline):

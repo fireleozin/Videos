@@ -35,6 +35,16 @@ GAP_MAX = 1.3                 # até 1,3 s entre duas detecções da mesma placa
 ANTES = 2.5                   # crítico 1.6.1: para TRÁS a caixa segura mais (a placa entrando, a mão na frente: o
                               # detector só confirma ~2 s depois de ela ficar legível)
 SEGURA_BORDA = 3.5            # placa saindo pela borda (meio cortada, o detector perde): segura mais tempo
+# 1.7.3 (crítico, ALTA desde a 1.6.1): placa que JÁ está na tela no 1º quadro do trecho só era confirmada segundos
+# depois (o detector simples falha com fundo poluído, sombra, letra suja) e ficava nítida ~3-4 s. Agora:
+DENSO_INICIO = 2.0            # os primeiros 2 s de cada trecho são lidos a cada 4 quadros (não só a cada 0,5 s)
+SEGUIR_LIMIAR = 0.62          # correlação mínima (aparência) para dizer "é a mesma placa" num quadro sem detecção
+SEGUIR_REFAZ = 0.85           # acima disso o modelo da aparência é renovado (placa chegando perto, mudando de tamanho)
+SEGUIR_FALHAS = 2             # leituras seguidas sem achar a placa antes de desistir (mão, reflexo passando)
+SEGUIR_BLOCO = 4.0            # s lidos por vez para trás/para frente...
+SEGUIR_1O_BLOCO = 1.0         # ...menos na 1ª leitura: a placa que entrou normal (não estava lá antes) sai barato
+SEGUIR_MAX = 90.0             # s no máximo para cada lado (custo); o detector costuma reencontrar a placa antes disso
+INICIO_PERTO = 4.0            # trilha que começa até 4 s depois do início do trecho: o borrão vai até o início
 
 
 def perto_do_rosto(caixas: list, img) -> list:
@@ -218,10 +228,21 @@ def _janelas(dets: list, folga: float, a: float, b: float) -> list:
     return js
 
 
-def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None) -> list:
+def _juntar_janelas(js: list) -> list:
+    out = []
+    for x0, x1 in sorted(js):
+        if out and x0 <= out[-1][1] + 0.05:
+            out[-1][1] = max(out[-1][1], x1)
+        else:
+            out.append([x0, x1])
+    return out
+
+
+def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None, densos=()) -> list:
     """Detecções [{t, x, y, w, h, nota, rosto}] (t no vídeo de origem; caixa em fração do quadro).
     1ª leitura a cada `passo` s; onde aparece qualquer candidata, lê de novo ±1,5 s a cada 4 quadros (acompanha a
-    placa enquanto a câmera mexe e preenche os buracos entre as leituras)."""
+    placa enquanto a câmera mexe e preenche os buracos entre as leituras). 1.7.3: os primeiros DENSO_INICIO s da
+    janela e de cada instante em `densos` (o começo de cada trecho de verdade) também são lidos a cada 4 quadros."""
     inf = inf or midia.info(caminho)
     a = float(inicio)
     b = min(float(fim), inf.duracao or float(fim))
@@ -229,13 +250,135 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
         return []
     out = _ler(caminho, a, b - a, 1.0 / max(passo, 0.2), inf, detectar_quadro)
     fps_denso = (inf.fps or 30.0) / PASSO_DENSO_Q
-    if out and fps_denso > 1.0 / max(passo, 0.2):
+    if fps_denso > 1.0 / max(passo, 0.2):
         vistos = {round(d["t"], 2) for d in out}
-        for x0, x1 in _janelas(out, JANELA_DENSA, a, b):
+        js = _janelas(out, JANELA_DENSA, a, b) if out else []
+        for c in [a, *[float(x) for x in densos or ()]]:
+            if a <= c < b:
+                js.append([c, min(b, c + DENSO_INICIO)])
+        for x0, x1 in _juntar_janelas(js):
+            if x1 - x0 <= 0.02:
+                continue
             for d in _ler(caminho, x0, x1 - x0, fps_denso, inf, detectar_quadro):
                 if round(d["t"], 2) not in vistos:
+                    vistos.add(round(d["t"], 2))
                     out.append(d)
     return sorted(out, key=lambda d: d["t"])
+
+
+# ---------------------------------------------------------------- 1.7.3: seguir a placa pela aparência
+def _cinza_quadros(caminho: str, inf, x0: float, x1: float, fps: float) -> list:
+    """[(t no vídeo, quadro cinza 960 px)] de [x0, x1]."""
+    from . import rostos   # noqa: PLC0415
+    cv2 = _cv()
+    lw, lh = LARGURA, int(LARGURA * inf.altura / max(inf.largura, 1)) // 2 * 2
+    out = []
+    if x1 - x0 <= 0.01:
+        return out
+    for t, img in rostos._quadros(caminho, float(x0), float(x1 - x0), fps, lw, lh, midia.filtro_sdr(inf)):
+        out.append((round(float(x0) + float(t), 3), cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)))
+    return out
+
+
+def _recorte(img, caixa: tuple):
+    H, W = img.shape[:2]
+    x, y, w, h = caixa
+    x0, y0 = int(round(x * W)), int(round(y * H))
+    x1, y1 = int(round((x + w) * W)), int(round((y + h) * H))
+    x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, W), min(y1, H)
+    if x1 - x0 < 12 or y1 - y0 < 6:
+        return None
+    return img[y0:y1, x0:x1]
+
+
+def _achar_de_novo(img, modelo, caixa: tuple) -> tuple:
+    """Procura `modelo` (recorte cinza da placa) perto de `caixa` (frações) em `img`. (nota, caixa nova)."""
+    cv2 = _cv()
+    H, W = img.shape[:2]
+    x, y, w, h = caixa
+    mx, my = max(0.7 * w, 14 / W), max(0.9 * h, 10 / H)
+    sx0, sy0 = max(int((x - mx) * W), 0), max(int((y - my) * H), 0)
+    sx1, sy1 = min(int((x + w + mx) * W) + 1, W), min(int((y + h + my) * H) + 1, H)
+    regiao = img[sy0:sy1, sx0:sx1]
+    melhor = (-1.0, caixa)
+    for esc in (1.0, 0.92, 1.08):
+        m = modelo if esc == 1.0 else cv2.resize(modelo, None, fx=esc, fy=esc, interpolation=cv2.INTER_AREA)
+        mh, mw = m.shape[:2]
+        if mh < 6 or mw < 12 or mh > regiao.shape[0] or mw > regiao.shape[1]:
+            continue
+        r = cv2.matchTemplate(regiao, m, cv2.TM_CCOEFF_NORMED)
+        _, nota, _, (px, py) = cv2.minMaxLoc(r)
+        if nota > melhor[0]:
+            melhor = (float(nota), ((sx0 + px) / W, (sy0 + py) / H, mw / W, mh / H))
+    return melhor
+
+
+def _seguir_lado(caminho: str, inf, d: dict, para_tras: bool, a: float, b: float, nota: float) -> list:
+    """Segue a placa da detecção `d` para trás (ou para frente) enquanto a aparência bate. Detecções novas."""
+    fps = (inf.fps or 30.0) / PASSO_DENSO_Q
+    caixa = (d["x"], d["y"], d["w"], d["h"])
+    modelo, out, falhas = None, [], 0
+    t_ref = float(d["t"])
+    limite = max(a, t_ref - SEGUIR_MAX) if para_tras else min(b, t_ref + SEGUIR_MAX)
+    cur = t_ref
+    bloco = SEGUIR_1O_BLOCO
+    while (cur > limite + 0.02) if para_tras else (cur < limite - 0.02):
+        if para_tras:
+            x0, x1 = max(limite, cur - bloco), cur + 0.5 / fps
+        else:
+            x0, x1 = cur - 0.5 / fps, min(limite, cur + bloco)
+        bloco = SEGUIR_BLOCO
+        qs = _cinza_quadros(caminho, inf, x0, x1, fps)
+        if not qs:
+            break
+        if modelo is None:     # a aparência vem do quadro da própria detecção
+            _, img = min(qs, key=lambda q: abs(q[0] - t_ref))
+            modelo = _recorte(img, caixa)
+            if modelo is None or float(modelo.std()) < 12.0:     # liso demais: casaria com qualquer coisa
+                return []
+        seq = [q for q in qs if (q[0] < t_ref - 1e-3 if para_tras else q[0] > t_ref + 1e-3)]
+        seq = seq[::-1] if para_tras else seq
+        parou = False
+        for t, img in seq:
+            nt, nova = _achar_de_novo(img, modelo, caixa)
+            if nt >= SEGUIR_LIMIAR:
+                falhas = 0
+                caixa = nova
+                out.append({"t": round(t, 3), "x": round(nova[0], 4), "y": round(nova[1], 4),
+                            "w": round(nova[2], 4), "h": round(nova[3], 4), "nota": nota, "rosto": False,
+                            "seguida": True})
+                if nt >= SEGUIR_REFAZ:
+                    novo = _recorte(img, caixa)
+                    if novo is not None and float(novo.std()) >= 12.0:
+                        modelo = novo
+            else:
+                falhas += 1
+                if falhas > SEGUIR_FALHAS:
+                    parou = True
+                    break
+        if parou:
+            break
+        cur = x0 if para_tras else x1
+    return out
+
+
+def seguir_trilha(caminho: str, inf, tr: list, a: float, b: float) -> list:
+    """1.7.3 (crítico, ALTA): a trilha confirmada (detecções da mesma placa) é estendida PARA TRÁS e PARA FRENTE
+    enquanto a mesma placa (aparência e posição, quadro a quadro) continua na tela, dentro de [a, b]: a placa que já
+    estava na tela no 1º quadro é borrada desde ele, mesmo que o detector só a confirme segundos depois. Também
+    o seguimento para antes de SEGUIR_FALHAS+1 leituras sem a placa (ela saiu, foi tapada, a cena mudou)."""
+    try:
+        _cv()
+    except ImportError:
+        return tr
+    nota = round(float(np.mean([d["nota"] for d in tr])), 3)
+    try:
+        antes = _seguir_lado(caminho, inf, tr[0], True, a, b, nota)
+        depois = _seguir_lado(caminho, inf, tr[-1], False, a, b, nota)
+    except Exception as e:  # noqa: BLE001  (seguir é extra: sem ele, as pontas seguram como antes)
+        print(f"[placas] não consegui seguir uma placa ({e})", flush=True)
+        return tr
+    return sorted(antes, key=lambda d: d["t"]) + list(tr) + depois
 
 
 def _centro(d) -> tuple:
@@ -279,7 +422,7 @@ def _encosta_na_borda(d: dict) -> bool:
 
 def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 0.15), segura: float = 0.0,
                    expandir=None, fonte: str | None = None, min_n: int = 3, min_n_forte: int = 2,
-                   solo: float = 0.97) -> list:
+                   solo: float = 0.97, seguir=None, cortes=()) -> list:
     """Detecções -> caixas com tempo [{inicio, fim, x, y, w, h, nota, n, n_placa, t, trilha}].
     Regra da dona: placa de verdade é SEMPRE borrada (um falso é ruim, uma placa perdida é pior).
     - Detecção fraca (nota < forte) em cima de um rosto sai (bochecha, óculos); a forte fica.
@@ -289,7 +432,11 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
       pisca uma vez só, mesmo com nota alta.
     - A caixa acompanha o movimento: um pedaço por par de detecções seguidas (sem faixa parada larga); antes da 1ª e
       depois da última, a caixa fica parada mais ANTES_DEPOIS s (SEGURA_BORDA s se a placa está saindo pela borda,
-      meio cortada: aí o detector não acha, mas ela continua legível)."""
+      meio cortada: aí o detector não acha, mas ela continua legível).
+    - 1.7.3: `seguir(trilha) -> trilha` (seguir_trilha) estende a placa confirmada pela aparência, para trás e para
+      frente; `cortes` = instantes de início de trecho: a trilha que começa até INICIO_PERTO s depois de um deles
+      é borrada desde ele (a placa já estava lá e o detector demorou). A caixa parada das pontas cresce para o lado
+      de onde a placa vinha / para onde ia (sem "lasca" nítida na beirada quando ela se mexe)."""
     boas = [d for d in dets if not (d.get("rosto") and d["nota"] < forte)]
     out = []
     for k, tr in enumerate(_associar(boas)):
@@ -298,8 +445,10 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
         if not (len(tr) >= min_n or (len(tr) >= min_n_forte and maior >= forte and longe)
                 or (maior >= solo and longe)):
             continue
+        if seguir is not None:
+            tr = seguir(tr)
         caixa = expandir or (lambda x, y, w, h: _folga(x, y, w, h, folga))
-        cx = [caixa(d["x"], d["y"], d["w"], d["h"]) for d in tr]
+        cx = _tamanho_da_placa([caixa(d["x"], d["y"], d["w"], d["h"]) for d in tr], [d["t"] for d in tr])
         media = round(float(np.mean([d["nota"] for d in tr])), 3)
         pedacos = []
         if len(tr) == 1:
@@ -316,13 +465,18 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
             # lado de onde ela entrou (o mesmo cálculo da saída, com a trilha ao contrário)
             pedacos.insert(0, (tr[0]["t"] - SEGURA_BORDA, tr[0]["t"], _caixa_saindo(tr[::-1], cx[0]), tr[0]))
         else:
-            pedacos.insert(0, (tr[0]["t"] - ANTES, tr[0]["t"], cx[0], tr[0]))
+            ini = tr[0]["t"] - ANTES
+            for c in cortes or ():
+                if float(c) <= tr[0]["t"] <= float(c) + INICIO_PERTO:
+                    ini = min(ini, float(c))
+            pedacos.insert(0, (ini, tr[0]["t"], _caixa_rumo(tr, cx, False, tr[0]["t"] - ini), tr[0]))
         if _encosta_na_borda(tr[-1]):
             # saindo pela borda (meio cortada, o detector perde): segura mais tempo, numa caixa maior que segue o
             # rumo que a placa levava (a câmera continua mexendo)
             pedacos.append((tr[-1]["t"], tr[-1]["t"] + SEGURA_BORDA, _caixa_saindo(tr, cx[-1]), tr[-1]))
         else:
-            pedacos.append((tr[-1]["t"], tr[-1]["t"] + ANTES_DEPOIS, cx[-1], tr[-1]))
+            pedacos.append((tr[-1]["t"], tr[-1]["t"] + ANTES_DEPOIS, _caixa_rumo(tr, cx, True, ANTES_DEPOIS),
+                            tr[-1]))
         for a_, b_, (x, y, w, h), d in pedacos:
             item = {"inicio": round(max(float(a_), 0.0), 3), "fim": round(float(b_) + 0.05, 3), "x": round(float(x), 4),
                     "y": round(float(y), 4), "w": round(float(w), 4), "h": round(float(h), 4), "nota": media, "n": len(tr), "n_placa": len(tr),
@@ -331,6 +485,59 @@ def montar_trilhas(dets: list, forte: float = NOTA_FORTE, folga: tuple = (0.15, 
                 item["fonte"] = fonte
             out.append(item)
     return out
+
+
+def _tamanho_da_placa(cx: list, ts: list, raio: float = 1.5) -> list:
+    """1.7.3: o detector às vezes acha só parte das letras (caixa curta: "BRA2" sem o "E19") e o resto da placa
+    ficava nítido. A placa não muda de tamanho de repente: cada caixa menor que o tamanho típico da placa nos
+    `raio` s em volta (a MAIOR caixa vista ali: no sintético o detector acha a placa inteira só em ~1 de cada 6
+    leituras) cresce a diferença INTEIRA para cada lado (não se sabe que lado faltou). Borra um pouco a mais, nunca
+    a menos; a associação da trilha já não junta caixas com mais que o dobro da largura."""
+    if len(cx) < 3:
+        return cx
+    out = []
+    j0 = 0
+    for i, (x, y, w, h) in enumerate(cx):
+        while ts[j0] < ts[i] - raio:
+            j0 += 1
+        j1 = i
+        while j1 + 1 < len(ts) and ts[j1 + 1] <= ts[i] + raio:
+            j1 += 1
+        ws = [c[2] for c in cx[j0:j1 + 1]]
+        hs = [c[3] for c in cx[j0:j1 + 1]]
+        pw, ph = max(ws), max(hs)
+        dw = pw - w if w < 0.9 * pw else 0.0
+        dh = ph - h if h < 0.9 * ph else 0.0
+        if dw or dh:
+            x0, y0 = max(0.0, x - dw), max(0.0, y - dh)
+            x1, y1 = min(1.0, x + w + dw), min(1.0, y + h + dh)
+            x, y, w, h = x0, y0, x1 - x0, y1 - y0
+        out.append((x, y, w, h))
+    return out
+
+
+def _caixa_rumo(tr: list, cx: list, fim: bool, dur: float) -> tuple:
+    """1.7.3: caixa parada da ponta (antes da 1ª / depois da última detecção) somada à mesma caixa deslocada pelo
+    rumo que a placa levava (velocidade das detecções da ponta, ~0,6 s), por até `dur` s e no máximo 1 caixa: se ela
+    continua se mexendo sem ser vista, a beirada não escapa."""
+    x, y, w, h = (cx[-1] if fim else cx[0])
+    if len(tr) < 2 or dur <= 0:
+        return x, y, w, h
+    if fim:
+        b_ = tr[-1]
+        a_ = next((d for d in reversed(tr[:-1]) if b_["t"] - d["t"] >= 0.3), tr[-2])
+    else:
+        a_ = tr[0]
+        b_ = next((d for d in tr[1:] if d["t"] - a_["t"] >= 0.3), tr[1])
+    dt = max(b_["t"] - a_["t"], 1e-3)
+    vx, vy = (_centro(b_)[0] - _centro(a_)[0]) / dt, (_centro(b_)[1] - _centro(a_)[1]) / dt
+    if not fim:
+        vx, vy = -vx, -vy               # para trás no tempo: a placa estava do lado de onde veio
+    dx = max(-w, min(w, vx * dur))
+    dy = max(-h, min(h, vy * dur))
+    x0, y0 = max(0.0, x + min(dx, 0.0)), max(0.0, y + min(dy, 0.0))
+    x1, y1 = min(1.0, x + w + max(dx, 0.0)), min(1.0, y + h + max(dy, 0.0))
+    return x0, y0, x1 - x0, y1 - y0
 
 
 def _caixa_saindo(tr: list, ult: tuple) -> tuple:
@@ -356,9 +563,9 @@ def _folga(x, y, w, h, folga):
     return x0, y0, min(1.0, x + w + fx) - x0, min(1.0, y + h + fy) - y0
 
 
-def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15) -> list:
+def trilhas(dets: list, passo: float = 1.0, iou_min: float = 0.15, seguir=None, cortes=()) -> list:
     """Detecções do detector simples -> caixas com tempo (ver montar_trilhas). `passo`/`iou_min`: compatibilidade."""
-    return montar_trilhas(dets, NOTA_FORTE, FOLGA_CV)
+    return montar_trilhas(dets, NOTA_FORTE, FOLGA_CV, seguir=seguir, cortes=cortes)
 
 
 def estender_pontas(trs: list, extra: float = ANTES_DEPOIS) -> list:
@@ -410,16 +617,21 @@ def detector_em_uso() -> str:
     return "cv"
 
 
-def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | None = None, inf=None) -> list:
+def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | None = None, inf=None,
+                     cortes=()) -> list:
     """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final).
-    Com o detector melhor baixado e ligado (placas_ia), usa ele; se ele falhar, cai no simples."""
+    Com o detector melhor baixado e ligado (placas_ia), usa ele; se ele falhar, cai no simples.
+    1.7.3: `cortes` = instantes onde começa um trecho de verdade dentro de [inicio, fim] (lidos com mais cuidado; a
+    placa confirmada perto deles é borrada desde eles). Toda placa confirmada é seguida pela aparência para trás e
+    para frente (seguir_trilha)."""
     detector = detector_em_uso()
     if passo is None:
         passo = PASSO_CV if detector == "cv" else 1.0
+    cortes = tuple(sorted({round(float(c), 2) for c in cortes or ()}))
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|v7".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|{cortes}|v8".encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
@@ -428,21 +640,29 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
         return json.loads(arq.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
+    lido = {"inf": inf}
+
+    def seguir(tr):
+        if lido["inf"] is None:
+            lido["inf"] = midia.info(caminho)
+        i_ = lido["inf"]
+        return seguir_trilha(caminho, i_, tr, float(inicio), min(float(fim), i_.duracao or float(fim)))
+
     res = None
     if detector != "cv":
         try:
             from . import placas_ia   # noqa: PLC0415
             dets, fps = detectar_ia(caminho, inicio, fim, inf)
-            res = placas_ia.trilhas(dets, fps)
+            res = placas_ia.trilhas(dets, fps, seguir=seguir, cortes=cortes)
         except Exception as e:  # noqa: BLE001  (modelo com problema: o simples resolve, e o próximo uso tenta de novo)
             from . import vcredist   # noqa: PLC0415  (1.6.1: DLL do Visual C++ faltando)
             dica = vcredist.mensagem_dll(e, "o detector de placas melhor")
             print(f"[placas] detector melhor falhou ({dica or e}); usando o simples", flush=True)
             res = None
     if res is None:
+        res = trilhas(detectar(caminho, inicio, fim, passo, inf, densos=cortes), passo, seguir=seguir, cortes=cortes)
         if detector != "cv":           # caiu no simples: não guarda no cache do detector melhor
-            return trilhas(detectar(caminho, inicio, fim, passo, inf), passo)
-        res = trilhas(detectar(caminho, inicio, fim, passo, inf), passo)
+            return res
     try:
         pasta.mkdir(parents=True, exist_ok=True)
         config.gravar_atomico(arq, json.dumps(res))

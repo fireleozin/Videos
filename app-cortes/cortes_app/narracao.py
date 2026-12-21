@@ -1563,7 +1563,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             antes = ""
             if areas:
                 from .editor_render import filtro_borrar
-                antes = filtro_borrar({"borrar": areas, "inf": inf}, k)
+                # 1.7.3: com muitas placas o borrão usa uma máscara gravada aqui (o FFmpeg roda nesta pasta)
+                antes = filtro_borrar({"borrar": areas, "inf": inf, "pasta_borrar": str(trabalho)}, k)
             filtro = _filtro_imagem(inf, W, H, f, fps, depois, antes)
             ganho = 0.0 if fala else vol
             mudo = [] if fala else [(max(x - g, 0.0) - 0.2, min(y - g, b - a) + 0.25) for x, y in falas_antigas

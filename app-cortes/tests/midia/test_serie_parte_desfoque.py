@@ -62,7 +62,8 @@ def test_selo_congelado_por_lote_e_pergunta_pendente(lote_sintetico):
     pipeline.serie_do_lote(lt2.id, congelar=True)
     salvo2 = pipeline.ler(lt2.id, "lote.json")
     assert salvo2["serie_faturamento_pendente"]["data"] == "2026-12-12"
-    assert salvo2["serie_faturamento_pendente"]["pergunta"] == "Quanto o Danilo fez em 12/12?"
+    # 1.7.3: a pergunta é a do desafio do canal ("Quanto você fez hoje?" no dia da gravação), sem nome no código
+    assert salvo2["serie_faturamento_pendente"]["pergunta"] == "Quanto você fez em 12/12?"
     assert "selo_serie" not in salvo2
 
 

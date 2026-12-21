@@ -364,10 +364,10 @@ def expandir(x: float, y: float, w: float, h: float) -> tuple:
 
 
 def trilhas(dets: list, fps: float, passo_q: int = PASSO_QUADROS, segura_q: int = SEGURA_QUADROS,
-            max_seguidas: int = 4) -> list:
+            max_seguidas: int = 4, seguir=None, cortes=()) -> list:
     """Detecções [{t, x, y, w, h, nota, rosto?}] (frações, sem folga) -> caixas com tempo (placas.montar_trilhas,
     com a folga deste detector e "forte" = NOTA_FORTE). A caixa acompanha a placa de uma detecção à seguinte."""
     from .placas import montar_trilhas   # noqa: PLC0415
     # o modelo é bem mais confiável: 2 seguidas, ou 1 forte (≥ 0,70) longe de rosto
     return montar_trilhas(dets, NOTA_FORTE, segura=segura_q / max(fps, 1.0), expandir=expandir, fonte="ia",
-                          min_n=2, min_n_forte=1, solo=NOTA_FORTE)
+                          min_n=2, min_n_forte=1, solo=NOTA_FORTE, seguir=seguir, cortes=cortes)

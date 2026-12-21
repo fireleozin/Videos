@@ -4,9 +4,10 @@ import type {
   Aparencia, Atividade, Config, Corte, CorteBiblioteca, Download, Edicao, EstiloPronto, Lote, LoteResumo,
   LinhaDoTempo, NovoLote, Plano, Plataforma, Pronto, Referencia, Sistema, Trabalho, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima, HoraClima, IconeClima, SeloSerie, Canal, ListaCanais, TipoCanal, LoteCanal, IdentidadeCanal, RecursosCanal,
+  CidadeClima, Clima, HoraClima, IconeClima, SeloSerie, Desafio, Canal, ListaCanais, TipoCanal, LoteCanal, IdentidadeCanal, RecursosCanal,
 } from './types'
 import { ErroApi } from './client'
+import { PADRAO as PADRAO_DESAFIO, novoCiclo as novoCicloDesafio, paraUi as paraUiDesafio, textoDoSelo as textoDoSeloDesafio } from '../lib/desafio'
 import { responderMockEditor } from './mockEditor'
 
 const AGORA = Date.now() / 1000
@@ -207,17 +208,24 @@ const estilos: EstiloPronto[] = [
     a.legenda.fonte = 'Inter Bold'
     a.memes = { emojis: false, zoom: false }
   }),
-  estilo('podcast', 'Podcast', ['#1C1C1C', '#FFB020'], (a) => {
-    a.titulo.fundo = { mostrar: true, cor: '#1C1C1C', opacidade_pct: 90 }
-    a.titulo.cor = '#FFB020'
-    a.legenda.cor_destaque = '#FFB020'
-    a.legenda.pos_y_pct = 80
-    a.legenda.max_palavras = 5
+  // 1.7.3 (decisão de 21/12): o Podcast saiu do roxo (coral da marca); quem usava o roxo ficou com o "Podcast roxo"
+  estilo('podcast', 'Podcast', ['#FF5A36', '#FFFFFF'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#FF5A36', opacidade_pct: 100 }
+    a.titulo.cor = '#1A0A05'
+    a.legenda.cor_destaque = '#FFB547'
+    a.legenda.max_palavras = 4
   }),
-  estilo('gamer', 'Gamer', ['#7CFF4D', '#7C5CFF'], (a) => {
+  // 1.7.3: as mesmas cores do motor (config._ESTILO_DADOS["gamer"]): verde neon com letra quase preta
+  estilo('gamer', 'Gamer', ['#39FF14', '#0B0B0B'], (a) => {
+    a.titulo.fundo = { mostrar: true, cor: '#39FF14', opacidade_pct: 100 }
+    a.titulo.cor = '#0B0B0B'
+    a.legenda.cor_destaque = '#39FF14'
+  }),
+  estilo('podcast_roxo', 'Podcast roxo', ['#7C5CFF', '#FFFFFF'], (a) => {
     a.titulo.fundo = { mostrar: true, cor: '#7C5CFF', opacidade_pct: 100 }
-    a.legenda.cor_destaque = '#7CFF4D'
-    a.legenda.tamanho_pct = 115
+    a.titulo.cor = '#FFFFFF'
+    a.legenda.cor_destaque = '#B9A8FF'
+    a.legenda.max_palavras = 4
   }),
 ]
 
@@ -475,7 +483,7 @@ const lotes: LoteMock[] = [
       horas_camera: { confiavel: false, ajuste_min: 0, n_horas_faladas: 1, aviso: 'A hora da câmera não foi confirmada por 2 horas ditas na fala: os selos de horário ficaram desligados.' } }, prontos: [],
     opcoes: { quantidade: 5, qualidade: '1080p', duracao_alvo_s: 45, avaliador: 'claude', whisper: 'large-v3-turbo' },
     copiado_do_cartao: 3, postar_em: diaLocal(AGORA), avaliador: 'claude', canal: 'danilo',
-    serie_faturamento_pendente: { data: diaLocal(AGORA - 86400), canal: 'danilo', pergunta: `Quanto o Danilo fez em ${diaLocal(AGORA - 86400).slice(8, 10)}/${diaLocal(AGORA - 86400).slice(5, 7)}?` },
+    serie_faturamento_pendente: { data: diaLocal(AGORA - 86400), canal: 'danilo', pergunta: `Quanto você fez em ${diaLocal(AGORA - 86400).slice(8, 10)}/${diaLocal(AGORA - 86400).slice(5, 7)}?` },
   },
   {
     id: '2026-12-13_143000_sabado_aeroporto', nome: 'Sábado no aeroporto', criado: AGORA - 0.3 * H, modo: 'cortes',
@@ -1007,7 +1015,9 @@ const TIPOS_MOCK: { id: TipoCanal; nome: string; descricao: string; recursos: Re
 ]
 const tipoMock = (t?: string) => TIPOS_MOCK.find((x) => x.id === t) ?? TIPOS_MOCK[0]
 const IDENT_VAZIA: IdentidadeCanal = { nome: '', arroba: '', marca_dagua: '', tela_final: false }
-const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal', tipo: 'vlog' }] : [
+// ?tipo_canal=podcast|motorista (com ?cenario=novo-cliente): o "Meu canal" nasce com esse tipo
+const TIPO_NOVO = ((): TipoCanal => { try { const t = new URLSearchParams(window.location.search).get('tipo_canal'); return (t === 'podcast' || t === 'motorista' ? t : 'vlog') as TipoCanal } catch { return 'vlog' as TipoCanal } })()
+const canais: CanalMock[] = NOVO_CLIENTE ? [{ id: 'meu_canal', nome: 'Meu canal', tipo: TIPO_NOVO }] : [
   { id: 'danilo', nome: 'Danilo (motorista de app)', tipo: 'motorista', estilo_legenda: 'revelar', estilo_gancho: 'palavra_destaque',
     lote: { cortes: 5, longos: 2, duracao_longa_min: 66, horarios: HORARIOS_PADRAO, reserva: 2 },
     identidade: { nome: 'SEU CANAL', arroba: '@seucanal', marca_dagua: 'SEU CANAL', tela_final: false },
@@ -1053,6 +1063,27 @@ function serieDo(id: string): SeloSerie {
   c.selo_serie = { ...BASE_SERIE, ...(c.selo_serie ?? {}) }
   nDaSerie(c.selo_serie)
   return c.selo_serie
+}
+// 1.7.3: Desafio do canal (o do Danilo migrado da série: mesmo texto do selo)
+const desafiosMock: Record<string, Desafio> = {}
+function desafioDo(id: string): Desafio {
+  const cid = decodeURIComponent(id)
+  const c = canais.find((x) => x.id === cid)
+  if (!c) throw new ErroApi(404, 'Canal não encontrado.')
+  if (!desafiosMock[cid]) {
+    const s = c.selo_serie
+    desafiosMock[cid] = s
+      ? { ...PADRAO_DESAFIO, ligado: s.ligado, tipo: 'meta', nome: 'Meta do ano', texto: s.texto, comeco: s.comeco ?? '', alvo: s.valor_total, feito: s.acumulado,
+          dias: { ...(s.dias ?? {}) }, pergunta: 'Quanto você fez hoje?', pedir_na_revisao: true, ouvir_no_video: true }
+      : structuredClone(PADRAO_DESAFIO)
+    // ?desafio=fim: o prazo do Danilo já passou (cartão "terminou" e "Começar novo ciclo")
+    try { if (cid === 'danilo' && new URLSearchParams(window.location.search).get('desafio') === 'fim') desafiosMock[cid].prazo = diaLocal(AGORA - 2 * 86400) } catch { /* sem janela */ }
+  }
+  return desafiosMock[cid]
+}
+const desafioUiMock = (cid: string) => {
+  const c = canais.find((x) => x.id === cid)!
+  return { ...paraUiDesafio(desafioDo(cid)), canal: cid, nome_canal: c.nome, tipo_canal: c.tipo }
 }
 const opcoesPorCanal: Record<string, Record<string, unknown>> = {}
 const regrasPorCanal: Record<string, string> = { alanzoka: '# Regras do canal Cortes Alanzoka\n\n- Cortes de 30 a 60 s das lives.\n' }
@@ -1222,6 +1253,28 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     gancho_padrao_canal: Object.fromEntries(canais.map((c) => [c.id, c.estilo_gancho ?? 'atual'])),
     legenda_padrao_canal: Object.fromEntries(canais.map((c) => [c.id, c.estilo_legenda ?? 'padrao'])),
   }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/desafio$/))) {
+    const d = desafioDo(r[1])
+    if (metodo === 'PUT') {
+      const novo = corpo as Partial<Desafio>
+      const cid = decodeURIComponent(r[1])
+      if (d.tipo === 'meta' && Object.keys(d.dias).length && ((novo.unidade && novo.unidade !== d.unidade) || (novo.registro && novo.registro !== d.registro))) {
+        const fechado = novoCicloDesafio(d, { comeco: diaLocal(Date.now() / 1000) })
+        Object.assign(d, { ciclos_anteriores: fechado.ciclos_anteriores, dias: {} })
+      }
+      Object.assign(d, novo)
+      desafiosMock[cid] = d
+    }
+    return desafioUiMock(decodeURIComponent(r[1]))
+  }
+  if ((r = m(/^\/api\/canais\/([^/]+)\/desafio\/novo_ciclo$/))) {
+    const cid = decodeURIComponent(r[1])
+    desafiosMock[cid] = novoCicloDesafio(desafioDo(cid), corpo as { comeco?: string; prazo?: string; alvo?: number; nome?: string })
+    return desafioUiMock(cid)
+  }
+  if (rota === '/api/desafios') {
+    return { desafios: canais.filter((c) => { const d = desafioDo(c.id); return d.ligado && (d.tipo === 'dias' || d.tipo === 'meta') }).map((c) => desafioUiMock(c.id)) }
+  }
   if ((r = m(/^\/api\/canais\/([^/]+)\/serie$/))) {
     const sel = serieDo(r[1])
     if (metodo === 'PUT') Object.assign(sel, corpo as Partial<SeloSerie>)
@@ -1233,6 +1286,13 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     if (metodo === 'POST') { const n = String((corpo as { nome?: string })?.nome ?? '').trim(); if (n && !lista.includes(n)) lista.push(n) }
     if (metodo === 'DELETE') { const n = params.get('nome') ?? ''; nomesLiberados[r[1]] = lista.filter((x) => x.toLowerCase() !== n.toLowerCase()) }
     return { nomes: [...nomesLiberados[r[1]]] }
+  }
+  if ((r = m(/^\/api\/lotes\/([^/]+)\/selo_serie$/)) && metodo === 'PUT') {
+    const l = achar(r[1]) as Lote
+    const n = Number((corpo as { n?: number }).n)
+    if (!(n >= 1)) throw new ErroApi(400, 'Número inválido.')
+    l.selo_serie = { texto: `EP ${n}`, data: diaLocal(l.criado), fixado_em: Date.now() / 1000, ep: n, editado: true }
+    return { ok: true }
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/selo_serie$/))) { delete (achar(r[1]) as Lote & { selo_serie?: unknown }).selo_serie; return { ok: true } }
   if ((r = m(/^\/api\/canais\/([^/]+)\/hashtags$/))) {
@@ -1254,7 +1314,11 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
     const antes = sel.dias?.[dia] ?? 0
     sel.dias = { ...(sel.dias ?? {}), [dia]: valor }
     sel.acumulado = Math.round((sel.acumulado - antes + valor) * 100) / 100
-    return structuredClone(sel)
+    const d = desafioDo(r[1])
+    const antesD = d.dias[dia] ?? 0
+    d.dias = { ...d.dias, [dia]: valor }
+    d.feito = d.registro === 'valor_atual' ? d.dias[Object.keys(d.dias).sort().pop()!] : Math.round((d.feito - antesD + valor) * 100) / 100
+    return { ...structuredClone(sel), desafio: desafioUiMock(decodeURIComponent(r[1])) }
   }
 
   if (rota === '/api/lotes' && metodo === 'GET') return [...lotes].sort((a, b) => b.criado - a.criado).map(resumo)
@@ -1284,7 +1348,17 @@ export async function responderMock(metodo: string, caminho: string, corpo?: unk
       lotes.splice(lotes.indexOf(l), 1)
       return null
     }
-    return publico(l)
+    const pub = publico(l)
+    try {   // 1.7.3: o selo do desafio deste lote (no app vem do motor: desafio.selo_do_lote)
+      const d = desafioDo(l.canal ?? 'danilo')
+      const dia = diaLocal(l.criado)
+      const fixo = (l as Lote).selo_serie
+      const ep = d.tipo === 'episodio' ? (fixo?.ep ?? d.n) : null
+      const ui = paraUiDesafio(d, dia)
+      pub.selo_desafio = d.ligado ? { mostrar: true, texto: fixo?.texto ?? textoDoSeloDesafio(d, dia), congelado: !!fixo, ep, tipo: d.tipo, data: dia,
+        terminou: ui.estado.terminou ? { fim: ui.estado.fim, nome: d.nome || 'O desafio' } : null } : null
+    } catch { /* lote de canal apagado */ }
+    return pub
   }
   if ((r = m(/^\/api\/lotes\/([^/]+)\/plano$/))) {
     const l = achar(r[1])

@@ -18,7 +18,7 @@ import { MedidorUso, SeletorModelo } from '../components/CustoIA'
 import { TEMAS, aplicarTema } from '../lib/tema'
 import { useDados } from '../lib/hooks'
 import { useAvisoSairSemSalvar } from '../lib/sairSemSalvar'
-import { SerieCanal } from '../components/SerieCanal'
+import { DesafioCanal } from '../components/DesafioCanal'
 import { NomesDoCanal } from '../components/PalavrasCanal'
 import { IdentidadeDoCanal, ListaDeCanais, LoteDoCanal } from '../components/CanaisCanal'
 import { NomesLiberados } from '../components/NomesLiberados'
@@ -433,7 +433,6 @@ export default function Configuracoes() {
   // 1.7.2: o que é de motorista (placas, passageiros, pico de corrida) só aparece no tipo Motorista de app
   const motoristaConteudo = recursosDo(canaisLista.canalDe(canalConteudo)).motorista
   const motoristaPadrao = recursosDo(canaisLista.canalDe()).motorista
-  const podcastConteudo = canaisLista.canalDe(canalConteudo)?.tipo === 'podcast'
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -749,9 +748,9 @@ export default function Configuracoes() {
               <LegendaCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
             </Secao>
 
-            <Secao id="serie" titulo="Série do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
-              descricao={<>Um selo fixo nos vídeos, como {motoristaConteudo ? '“DIA 12 · META 30K: R$ 8.400” ou “EP 5”' : '“EP 5” ou “DIA 12”'}. É de {nomeConteudo}: os outros canais têm o seu. Grava à parte, no botão “Salvar série”.</>}>
-              <SerieCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} motorista={motoristaConteudo} podcast={podcastConteudo} />
+            <Secao id="serie" titulo="Desafio do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+              descricao={<>É de {nomeConteudo}: os outros canais têm o seu. Grava junto com “Salvar”.</>}>
+              <DesafioCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} tipoCanal={canaisLista.canalDe(canalConteudo)?.tipo} />
             </Secao>
 
             <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}

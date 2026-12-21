@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 import subprocess
 from pathlib import Path
 
@@ -43,6 +44,9 @@ MAX_DESFOQUES = 12
 MAX_AREAS_TRECHO = 160       # pedaços borrados num trecho (o grafo do FFmpeg pesa com mais); ver juntar_areas
 JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão entre elas são "contíguas"
 JUNTAR_PEDACO = 1.2          # s: tamanho alvo de um pedaço juntado (caixa = união das áreas dele)
+JANELA_LIMITE = 60.0         # 1.7.3: o limite de pedaços vale por janela de 60 s (não pelo trecho inteiro); um trecho
+                             # com mais que MAX_AREAS_TRECHO pedaços é borrado por máscara (ver _borrar_mascara)
+MASCARA_LADO = 480           # px: lado maior da máscara (vídeo cinza pequeno, ampliado no FFmpeg)
 VISTAS = ("estrada", "interior")
 LIMIAR_VISTA = 0.45          # correlação mínima com o quadro de referência para usar o recorte da vista
 SOM_PRONTO_LUFS = -20.0      # som pronto um pouco abaixo da fala (-14 LUFS)
@@ -421,39 +425,89 @@ def _juntar(areas: list, pedaco: float, folga: float, modo: str) -> list:
     return out
 
 
-def juntar_areas(areas: list, limite: int = MAX_AREAS_TRECHO) -> tuple:
+def _normalizar_tempo(a: dict):
+    """Área com tempo -> cópia com t0/t1 float e t0 <= t1 (1.7.3: t1 < t0 era aceito calado e a área sumia do
+    filtro). Tempo inválido (não número): None, com aviso."""
+    b = dict(a)
+    t0 = _f(a.get("t0"))
+    t1 = _f(a.get("t1"), t0) if a.get("t1") is not None else t0
+    if t0 is None or t1 is None:
+        _aviso(f"Desfoque: área com tempo inválido ignorada ({a.get('t0')!r}, {a.get('t1')!r}).")
+        return None
+    if t1 < t0:
+        _aviso(f"Desfoque: área com fim antes do início ({t0:.2f} > {t1:.2f}); tempos trocados.")
+        t0, t1 = t1, t0
+    b["t0"], b["t1"] = t0, t1
+    return b
+
+
+def _escalar(juntas: list, limite: int) -> tuple:
+    """Pedaços maiores até caber em `limite` (borra a mais, nunca a menos). (pedaços, forçou)."""
+    pedaco, folga, forcou = JUNTAR_PEDACO, JUNTAR_FOLGA, False
+    passos = [("trilha", 2), ("trilha", 4), ("trilha", 8), ("trilha", 16), ("trilha", 64), ("toque", 64),
+              ("tudo", 64), ("tudo", 1e9)]
+    for modo, mult in passos:
+        if len(juntas) <= limite:
+            break
+        forcou = True
+        # pedaços mais longos e vão maior entre áreas também borrado (borra a mais, nunca a menos)
+        juntas = _juntar(juntas, pedaco * mult, min(folga * mult, 1e9 if mult >= 1e9 else 2.0), modo)
+    return juntas, forcou
+
+
+def juntar_areas(areas: list, limite: int = MAX_AREAS_TRECHO, janela: float = JANELA_LIMITE) -> tuple:
     """1.7.2 (V1, crítico): placa que se mexe é seguida em pedaços curtos (~0,17 s, um por par de detecções): 80 s
     de placa davam ~720 áreas e o filtro borrava só as 160 primeiras (a placa voltava NÍTIDA no resto). Agora as
     áreas seguidas da mesma placa viram pedaços de ~1,2 s com a caixa que cobre todas (a placa nunca sai dela) e,
     se ainda passar do limite, pedaços maiores (caixas maiores), até caber. NUNCA descarta área.
+    1.7.3 (crítico, MÉDIA): o limite vale por JANELA de `janela` s, não pelo trecho: numa Edição completa com 5-10
+    min de estrada os pedaços chegavam a 42% da tela (modo "tudo" forçado). Cada janela só aumenta os pedaços se
+    ELA passar do limite; o filtro_borrar divide o trecho em partes de `janela` s quando o total passa do limite.
     Devolve (áreas para o filtro, precisou_aumentar: bool). Áreas sem tempo (o trecho todo) ficam como estão."""
     fixas = [dict(a) for a in areas if a.get("t0") is None]
     tempo = []
     for a in areas:
         if a.get("t0") is None:
             continue
-        b = dict(a)
-        b["t0"] = float(a["t0"])
-        b["t1"] = float(a["t1"]) if a.get("t1") is not None else b["t0"]
+        b = _normalizar_tempo(a)
+        if b is None:
+            continue
         if "trilhas" not in b:
             b["trilhas"] = [a["trilha"]] if a.get("trilha") is not None else []
         b.pop("trilha", None)
         tempo.append(b)
     if not tempo:
         return fixas, False
-    pedaco, folga, forcou = JUNTAR_PEDACO, JUNTAR_FOLGA, False
-    juntas = _juntar(tempo, pedaco, folga, "trilha")
-    passos = [("trilha", 2), ("trilha", 4), ("trilha", 8), ("trilha", 16), ("trilha", 64), ("toque", 64),
-              ("tudo", 64), ("tudo", 1e9)]
-    for modo, mult in passos:
-        if len(juntas) + len(fixas) <= limite:
-            break
-        forcou = True
-        # pedaços mais longos e vão maior entre áreas também borrado (borra a mais, nunca a menos)
-        juntas = _juntar(juntas, pedaco * mult, min(folga * mult, 1e9 if mult >= 1e9 else 2.0), modo)
-    if len(juntas) + len(fixas) > limite:   # só com > limite desfoques fixos, o que a interface não deixa
-        _aviso(f"Desfoque: {len(juntas) + len(fixas)} pedaços num trecho (acima de {limite}); render mais lento.")
-    return fixas + juntas, forcou
+    juntas = _juntar(tempo, JUNTAR_PEDACO, JUNTAR_FOLGA, "trilha")
+    cabe = max(limite - len(fixas), 1)
+    if len(juntas) + len(fixas) <= limite:
+        return fixas + juntas, False
+    grupos: dict = {}
+    for p in juntas:          # janela de cada pedaço = a do começo dele (um pedaço tem no máximo ~1,2 s aqui)
+        grupos.setdefault(int(max(p["t0"], 0.0) // max(janela, 1.0)), []).append(p)
+    out, forcou = [], False
+    for k in sorted(grupos):
+        g, f = _escalar(grupos[k], cabe)
+        forcou = forcou or f
+        if len(g) > cabe:    # só com > limite desfoques fixos, o que a interface não deixa
+            _aviso(f"Desfoque: {len(g) + len(fixas)} pedaços numa janela de {janela:.0f} s (acima de {limite}); "
+                   "render mais lento.")
+        out.extend(g)
+    out.sort(key=lambda a: (a["t0"], a["t1"]))
+    return fixas + out, forcou
+
+
+def _por_janela(areas: list, janela: float) -> dict:
+    """{índice da janela: [áreas que tocam a janela]} (uma área que passa da divisa conta nas duas)."""
+    out: dict = {}
+    for a in areas:
+        if a.get("t0") is None:
+            continue
+        k0 = int(max(float(a["t0"]), 0.0) // janela)
+        k1 = int(max(float(a["t1"]), 0.0) // janela)
+        for k in range(k0, k1 + 1):
+            out.setdefault(k, []).append(a)
+    return out
 
 
 def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float) -> list:
@@ -483,7 +537,9 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
             folga = placas.ANTES_DEPOIS + 1.5
             fim_v = float(getattr(inf, "duracao", 0) or 0) or (b + folga)
             ja, jb = max(0.0, a - folga), min(fim_v, b + folga)
-            for p in placas.placas_do_trecho(src, round(ja, 2), round(jb, 2), inf=inf):
+            # 1.7.3: o começo do trecho é lido com mais cuidado e a placa confirmada é seguida pela aparência para
+            # trás até onde ela já existia (antes ficava nítida ~3 s quando o detector demorava a confirmar)
+            for p in placas.placas_do_trecho(src, round(ja, 2), round(jb, 2), inf=inf, cortes=(round(a, 2),)):
                 if p["fim"] <= a or p["inicio"] >= b:
                     continue
                 p = dict(p, video=vid)
@@ -544,7 +600,122 @@ def filtro_borrar(t: dict, i) -> str:
     # quem chama sem ter juntado antes (narração, quadro parado) também passa por aqui
     if len(areas) > MAX_AREAS_TRECHO or any(a.get("trilha") is not None for a in areas):
         areas, _ = juntar_areas(areas)
+    else:
+        areas = [a if a.get("t0") is None else _normalizar_tempo(a) for a in areas]
+        areas = [a for a in areas if a is not None]
     inf = t["inf"]
+    r = f"bz{i}"
+    if len(areas) <= MAX_AREAS_TRECHO:
+        return _cadeia_borrar(areas, inf, r)
+    if t.get("pasta_borrar"):        # 1.7.3: muitos pedaços: máscara (o FFmpeg roda da pasta de trabalho)
+        try:
+            return _borrar_mascara(areas, inf, r, t["pasta_borrar"], inf.fps)
+        except Exception as ex:  # noqa: BLE001  (sem a máscara: a fila de overlays, com pedaços maiores)
+            _aviso(f"Desfoque: a máscara das placas não foi gravada ({ex}); usando pedaços maiores.")
+    # sem pasta de trabalho (narração, quadro parado): o limite volta a valer pelo trecho inteiro (pedaços maiores)
+    areas, _ = juntar_areas(areas, janela=1e12)
+    return _cadeia_borrar(areas, inf, r)
+
+
+def _borrar_mascara(areas: list, inf, r: str, pasta: str, fps: float) -> str:
+    """1.7.3 (crítico, MÉDIA): trecho com mais pedaços que MAX_AREAS_TRECHO (Edição completa com minutos de estrada,
+    centenas de placas). Uma fila de overlays por pedaço não escala: o FFmpeg procura o próximo filtro a rodar
+    entre TODOS os filtros do grafo (~11 por pedaço), então o tempo cresce com o quadrado (medido em 640x360: 160
+    pedaços em 60 s = 14 s; 1280 pedaços em 600 s passou de 10 min e 2,2 GB, mesmo dividindo o grafo em partes).
+    Aqui o grafo tem tamanho fixo: a região das placas é borrada inteira uma vez (o mesmo borrão de cada pedaço:
+    reduz 12x, gblur, amplia) e entra por cima com uma MÁSCARA (vídeo cinza pequeno gravado na pasta de trabalho,
+    lido com movie=) que vale 255 nas caixas ativas em cada quadro e tem a borda macia do lado de fora. Cada caixa
+    fica do tamanho dela (nada de juntar placas diferentes num pedaço enorme)."""
+    sp = subprocess
+    W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
+    fixas = [a for a in areas if a.get("t0") is None]
+    tempo = sorted((a for a in areas if a.get("t0") is not None), key=lambda a: float(a["t0"]))
+    caixas = []
+    for ar in fixas + tempo:
+        w = min(max(int(ar["w"] * W) // 2 * 2, 8), W)
+        h = min(max(int(ar["h"] * H) // 2 * 2, 8), H)
+        x = min(max(int(ar["x"] * W) // 2 * 2, 0), W - w)
+        y = min(max(int(ar["y"] * H) // 2 * 2, 0), H - h)
+        F = max(int(min(w, h) * 0.35), 6) // 2 * 2
+        caixas.append((x, y, w, h, F, ar.get("t0"), ar.get("t1")))
+    # região que contém todas as caixas com a folga (o borrão só é calculado nela)
+    cx0 = max(min(c[0] - c[4] for c in caixas), 0) // 2 * 2
+    cy0 = max(min(c[1] - c[4] for c in caixas), 0) // 2 * 2
+    cw = (min(max(c[0] + c[2] + c[4] for c in caixas), W) - cx0) // 2 * 2
+    ch = (min(max(c[1] + c[3] + c[4] for c in caixas), H) - cy0) // 2 * 2
+    esc = min(1.0, MASCARA_LADO / max(cw, ch))
+    mw, mh = max(int(cw * esc) // 2 * 2, 2), max(int(ch * esc) // 2 * 2, 2)
+    sx, sy = mw / cw, mh / ch
+    try:
+        import cv2   # noqa: PLC0415
+    except ImportError:
+        cv2 = None
+
+    def desenhar(ativas) -> bytes:
+        duro = np.zeros((mh, mw), np.uint8)
+        macio = np.zeros((mh, mw), np.uint8)
+        for x, y, w, h, F, _, _ in ativas:
+            # 1 px da máscara a mais para cada lado: a ampliação bilinear não deixa o alfa cair dentro da caixa
+            a0, b0 = max(int(math.floor((x - cx0) * sx)) - 1, 0), max(int(math.floor((y - cy0) * sy)) - 1, 0)
+            a1, b1 = min(int(math.ceil((x + w - cx0) * sx)) + 1, mw), min(int(math.ceil((y + h - cy0) * sy)) + 1, mh)
+            duro[b0:b1, a0:a1] = 255
+            fm = max(int(round(F * min(sx, sy))), 1)
+            macio[max(b0 - fm, 0):b1 + fm, max(a0 - fm, 0):a1 + fm] = 255
+        if cv2 is not None and macio.any():
+            fm = max(int(round(min(c[4] for c in ativas) * min(sx, sy))), 1)
+            macio = cv2.blur(macio, (2 * fm + 1, 2 * fm + 1))
+            return np.maximum(duro, macio).tobytes()
+        return duro.tobytes()
+
+    fps = float(fps or 30.0)
+    fim = max([float(c[6]) for c in caixas if c[6] is not None] or [0.0]) + 0.1
+    n_q = max(int(math.ceil(fim * fps)), 1)
+    chave = hashlib.sha1(repr((W, H, fps, [c for c in caixas])).encode()).hexdigest()[:12]
+    nome = f"borrar_{r}_{chave}.mkv"
+    destino = Path(pasta) / nome
+    if not destino.exists():
+        temp = destino.with_name(destino.stem + ".parcial.mkv")
+        proc = sp.Popen([midia.FFMPEG, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray", "-s", f"{mw}x{mh}",
+                         "-r", f"{fps:g}", "-i", "-", "-c:v", "ffv1", "-pix_fmt", "gray", str(temp)],
+                        stdin=sp.PIPE, stderr=sp.PIPE, creationflags=getattr(sp, "CREATE_NO_WINDOW", 0))
+        fixas_c = [c for c in caixas if c[5] is None]
+        tempo_c = [c for c in caixas if c[5] is not None]
+        j, abertas, ultima, quadro = 0, [], None, b""
+        try:
+            for k in range(n_q):
+                q0, q1 = k / fps, (k + 1) / fps
+                # vale para o quadro k toda caixa ativa em algum instante de [q0, q1): o quadro do vídeo que usa
+                # esta máscara (a mais recente) nunca fica sem a caixa que começou entre duas máscaras
+                while j < len(tempo_c) and float(tempo_c[j][5]) < q1:
+                    abertas.append(tempo_c[j])
+                    j += 1
+                abertas = [c for c in abertas if float(c[6]) >= q0]
+                ativas = fixas_c + abertas
+                chave_q = tuple(id(c) for c in ativas)
+                if chave_q != ultima:
+                    quadro = desenhar(ativas) if ativas else bytes(mw * mh)
+                    ultima = chave_q
+                proc.stdin.write(quadro)
+            proc.stdin.close()
+            err = proc.stderr.read()
+            if proc.wait(timeout=600) != 0:
+                raise RuntimeError(err.decode("utf-8", "replace")[-300:])
+        except Exception:
+            proc.kill()
+            temp.unlink(missing_ok=True)
+            raise
+        os.replace(temp, destino)
+    pw, ph = max((cw // 12) // 2 * 2, 2), max((ch // 12) // 2 * 2, 2)
+    return (f",split=2[{r}m][{r}b];"
+            f"[{r}b]crop={cw}:{ch}:{cx0}:{cy0},scale={pw}:{ph}:flags=area,gblur=sigma=1.2,"
+            f"scale={cw}:{ch}:flags=bicubic[{r}z];"
+            f"movie={nome},setpts=PTS-STARTPTS,format=gray,scale={cw}:{ch}:flags=bilinear[{r}k];"
+            f"[{r}z][{r}k]alphamerge[{r}a];"
+            f"[{r}m][{r}a]overlay={cx0}:{cy0}:eof_action=pass")
+
+
+def _cadeia_borrar(areas: list, inf, r: str) -> str:
+    """Os pedaços borrados de `areas` numa fila de overlays (começa com vírgula; vazio sem área)."""
     W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
     partes = []
     for k, ar in enumerate(areas):
@@ -606,7 +777,6 @@ def filtro_borrar(t: dict, i) -> str:
     # Antes era um split=2 por área, encadeado: no FFmpeg novo (8.x/master) cada elo a mais deixava o grafo
     # exponencialmente mais lento (17+ áreas, comum numa placa seguida quadro a quadro, nunca terminava e o
     # vigia encerrava a montagem: "travou duas vezes").
-    r = f"bz{i}"
     n = len(partes)
     txt = f",split={n + 1}[{r}m]" + "".join(f"[{r}b{k}]" for k in range(n))
     txt += "".join(f";[{r}b{k}]{cadeia}[{r}c{k}]" for k, (cadeia, _) in enumerate(partes))
@@ -695,7 +865,7 @@ def vista_para(cfg: dict, src: str, inf, a: float, b: float):
 
 
 def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float, modo_pedido: str,
-                  formato: str, usa_cinema: bool = True) -> dict:
+                  formato: str, usa_cinema: bool = True, pasta=None) -> dict:
     """Campos a mais do trecho no info_trechos do render: "borrar" (áreas) e "vista" (recorte da GoPro). usa_cinema:
     o trecho tem algum pedaço sem rosto (só aí a vista importa; senão nem lê o quadro)."""
     out = {}
@@ -705,6 +875,8 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
             # 1.7.2 (V1): áreas seguidas da mesma placa viram pedaços (ver juntar_areas); nenhuma fica de fora
             juntas, forcou = juntar_areas(areas)
             out["borrar"] = juntas
+            if pasta is not None and len(juntas) > MAX_AREAS_TRECHO:
+                out["pasta_borrar"] = str(pasta)     # 1.7.3: muitos pedaços = máscara gravada na pasta de trabalho
             n_pl = sum(1 for x in areas if x.get("placa"))
             out["borrar_resumo"] = {"areas": len(areas), "pedacos": len(juntas), "areas_placa": n_pl,
                                     "placas": contar_placas(areas)}

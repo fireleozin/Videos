@@ -2,7 +2,7 @@ import type {
   Aparencia, Atividade, Canal, Config, CustoIA, ListaCanais, TemaReferencia, UsoIA, CorteBiblioteca, Download, EdicaoBiblioteca, EstiloPronto, Lote, LoteResumo,
   Atualizacao, Evento, LinhaDoTempo, NovoDownload, NovoLote, Plano, PreviaLimpeza, Referencia, ResultadoLimpeza, Regras, Sistema, Transcricao, Upload, VideoPasta,
   BibliotecaMemes, EdicaoMeme, FilaMemes, Meme, NovoMemeLink,
-  CidadeClima, Clima, OpcoesAparencia, SeloSerie, TipoCanal, LoteCanal, IdentidadeCanal,
+  CidadeClima, Clima, OpcoesAparencia, SeloSerie, Desafio, DesafioUI, TipoCanal, LoteCanal, IdentidadeCanal,
 } from './types'
 
 // ------------------------------------------------------------------ modo de demonstração
@@ -182,6 +182,12 @@ export const api = {
   opcoesCanal: (canal: string) => pedir<{ opcoes: OpcoesCanal; padroes: OpcoesCanal }>('GET', `/api/canais/${encodeURIComponent(canal)}/opcoes`),
   salvarOpcoesCanal: (canal: string, d: Partial<OpcoesCanal>) => pedir<{ opcoes: OpcoesCanal; padroes: OpcoesCanal }>('PUT', `/api/canais/${encodeURIComponent(canal)}/opcoes`, d),
   /** Série do canal (selo "DIA N · META") e faturamento do dia. */
+  desafio: (canal: string) => pedir<DesafioUI>('GET', `/api/canais/${encodeURIComponent(canal)}/desafio`),
+  salvarDesafio: (canal: string, d: Partial<Desafio>) => pedir<DesafioUI>('PUT', `/api/canais/${encodeURIComponent(canal)}/desafio`, d),
+  novoCicloDesafio: (canal: string, d: { comeco?: string; prazo?: string; alvo?: number; nome?: string; inicial?: number }) =>
+    pedir<DesafioUI>('POST', `/api/canais/${encodeURIComponent(canal)}/desafio/novo_ciclo`, d),
+  desafios: () => pedir<{ desafios: DesafioUI[] }>('GET', '/api/desafios'),
+  editarSeloLote: (id: string, d: { n?: number; texto?: string }) => pedir<{ ok: boolean }>('PUT', `/api/lotes/${encodeURIComponent(id)}/selo_serie`, d),
   serie: (canal: string) => pedir<SeloSerie>('GET', `/api/canais/${encodeURIComponent(canal)}/serie`),
   salvarSerie: (canal: string, d: Partial<SeloSerie>) => pedir<SeloSerie>('PUT', `/api/canais/${encodeURIComponent(canal)}/serie`, d),
   /** Hashtags fixas do canal (vão no fim da descrição de cada corte dele). */
@@ -196,7 +202,7 @@ export const api = {
   /** Apaga o selo da série guardado no lote (o próximo render calcula de novo). */
   apagarSeloLote: (id: string) => pedir<{ ok: boolean }>('DELETE', `/api/lotes/${encodeURIComponent(id)}/selo_serie`),
   salvarFaturamento: (canal: string, valor: number, data?: string) =>
-    pedir<SeloSerie>('POST', `/api/canais/${encodeURIComponent(canal)}/faturamento`, { valor, ...(data ? { data } : {}) }),
+    pedir<SeloSerie & { desafio?: DesafioUI }>('POST', `/api/canais/${encodeURIComponent(canal)}/faturamento`, { valor, ...(data ? { data } : {}) }),
   enviarAvatar: (f: File, p?: (x: number) => void) =>
     enviarArquivo('/api/aparencia/avatar', f, p) as { promessa: Promise<{ avatar_url: string }>; cancelar: () => void },
 
