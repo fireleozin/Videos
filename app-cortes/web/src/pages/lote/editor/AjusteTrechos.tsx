@@ -108,7 +108,7 @@ function Onda1({ loteId, t, k, original, duracaoVideo, mudar, gruda, aoOuvir, nV
         className="group absolute top-0 z-10 flex h-full w-5 -translate-x-1/2 cursor-ew-resize touch-none items-center justify-center outline-none"
         style={{ left: pct(s) }}>
         <span className="h-full w-[3px] rounded-full bg-primario-contorno group-focus-visible:ring-2 group-focus-visible:ring-foco" />
-        <span className="absolute top-1/2 flex h-7 w-3.5 -translate-y-1/2 items-center justify-center rounded-[4px] border border-primario-contorno bg-primario shadow">
+        <span className="absolute top-1/2 flex h-7 w-3.5 -translate-y-1/2 items-center justify-center rounded-[4px] bg-primario shadow-puxador">
           <span className="h-3.5 w-[3px] rounded-full border-x border-primario-texto/60" />
         </span>
         <span className={cx('num pointer-events-none absolute -top-5 whitespace-nowrap rounded bg-painel3 px-1 text-[11px] text-texto',
@@ -209,7 +209,7 @@ export function AjusteTrechos({ c, loteId, videos, mudar, aoOuvir }: {
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[13px] leading-5 text-texto2">Arraste as alças amarelas para começar antes ou terminar depois (até {MARGEM} s além do trecho original). A legenda acompanha sozinha.</p>
+        <p className="text-[13px] leading-5 text-texto2">Arraste as alças das pontas para começar antes ou terminar depois (até {MARGEM} s além do trecho original). A legenda acompanha sozinha.</p>
         {diferente && (
           <Botao tam="sm" icone={RotateCcw} onClick={() => mudar((x) => { x.trechos = orig!.map((t) => ({ ...t })) })}>Voltar ao original</Botao>
         )}

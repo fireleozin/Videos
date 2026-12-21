@@ -370,9 +370,9 @@ def test_nomes_iguais_na_pagina_na_tela_e_no_motor():
     html, tema = _pagina(), (SRC / "lib" / "tema.ts").read_text(encoding="utf-8")
     na_pagina = [set(x.split("|")) for x in re.findall(r"/\^\(([\w|]+)\)\$/\.test", html)]
     assert na_pagina == [set(CORES), {"escuro", "claro", "windows"}]
-    assert set(pagina_tela.TEMAS) == set(CORES) and set(pagina_tela.FUNDOS) == {"escuro", "claro", "windows"}
+    assert set(pagina_tela.TEMAS) == set(CORES) and set(pagina_tela.ESQUEMA) == {"escuro", "claro", "windows"}
     assert set(re.findall(r"id: '(\w+)'", tema)) == set(CORES)
-    assert set(re.search(r"type Fundo = (.+)", tema)[1].replace("'", "").replace(" ", "").split("|")) == set(pagina_tela.FUNDOS)
+    assert set(re.search(r"type Fundo = (.+)", tema)[1].replace("'", "").replace(" ", "").split("|")) == set(pagina_tela.ESQUEMA)
     for constante, chave in (("TEMA_PADRAO", "tema_interface"), ("FUNDO_PADRAO", "fundo_interface")):
         padrao = re.search(rf"{constante}: \w+ = '(\w+)'", tema)[1]
         assert padrao == config.PADRAO[chave] and f"= '{padrao}'" in html, chave
@@ -390,6 +390,8 @@ def test_cor_entra_antes_do_primeiro_desenho():
         assert "src=" not in html[html.rindex("<script", 0, script):script], "tem de ser script escrito na página, sem baixar nada"
         for depois in ('rel="stylesheet"', 'type="module"', "<body"):
             assert depois not in html or html.index(depois) > script, depois
+        # filmado: com um "dark" fixo na página, o fundo claro abria preto por 0,2 s (é este <meta> que pinta enquanto o CSS não chega)
+        assert not re.search(r'<meta\s[^>]*name="color-scheme"', html), "quem escreve o color-scheme é o motor ou o script, nunca a página"
 
 
 def test_janela_nao_forca_o_escuro_do_navegador():

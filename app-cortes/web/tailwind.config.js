@@ -69,6 +69,8 @@ export default {
         'botao-forte': 'inset 0 1px 0 #ffffff33, inset 0 0 0 1px rgb(var(--primario-contorno) / var(--primario-contorno-a))',
         /** só o fio de contorno (barra de progresso, bolinha de marcado) */
         fio: 'inset 0 0 0 1px rgb(var(--primario-contorno) / var(--primario-contorno-a))',
+        /** alça de arrastar: a sombra pequena de sempre mais o fio */
+        puxador: '0 1px 3px 0 rgb(0 0 0 / .1), 0 1px 2px -1px rgb(0 0 0 / .1), inset 0 0 0 1px rgb(var(--primario-contorno) / var(--primario-contorno-a))',
         /** item marcado num grupo de botões */
         marcado: '0 0 0 1px rgb(var(--escolhido-borda))',
         /** cartão escolhido na revisão (com border-selecionado) */

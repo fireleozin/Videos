@@ -54,6 +54,15 @@ def test_escolha_grava_e_a_proxima_abertura_ja_sai_certa(tela, fundo):
     assert _html(tela, "/configuracoes?aba=sistema") == _html(tela), "abrir direto em outra tela é igual"
 
 
+@pytest.mark.parametrize("fundo,esquema", [("claro", "light"), ("escuro", "dark"), ("windows", "light dark")])
+def test_janela_ja_e_pintada_da_cor_certa_enquanto_o_resto_nao_chega(tela, fundo, esquema):
+    """O primeiro <meta> do <head> diz ao navegador a cor da janela vazia; "light dark" = ele segue o Windows sozinho."""
+    tela.put("/api/config", json={"fundo_interface": fundo})
+    html = tela.get("/").text
+    assert re.findall(r'<meta name="color-scheme" content="([^"]*)"', html) == [esquema]
+    assert re.search(r"<head>\s*(<[^>]+>)", html)[1] == f'<meta name="color-scheme" content="{esquema}" />'
+
+
 def test_trocar_so_o_fundo_nao_mexe_no_resto(tela):
     antes = tela.get("/api/config").json()
     tela.put("/api/config", json={"fundo_interface": "claro"})
@@ -93,5 +102,5 @@ def test_so_o_primeiro_html_e_escrito():
     """Pacote de versão antiga (sem os atributos, com class no <html>) continua valendo."""
     velha = '<!doctype html><html lang="pt-BR" class="dark"><body><!-- <html lang="pt-BR"> --></body></html>'
     nova = pagina_tela.com_cores(velha, {"tema_interface": "painel", "fundo_interface": "claro"})
-    assert nova.count("data-tema") == 1
+    assert nova.count("data-tema") == 1 and nova.count("color-scheme") == 0, "sem <head>, só os atributos"
     assert '<html lang="pt-BR" data-tema="painel" data-fundo-escolhido="claro" class="dark">' in nova

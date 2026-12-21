@@ -4,11 +4,12 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/destaq.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="dark" />
     <script>
       // Cor e fundo do app ANTES do primeiro desenho e do CSS (senão a janela pisca com a cor errada ao abrir).
       // Ordem: o que o motor escreveu na página (cortes_app/pagina_tela.py) > o que este navegador lembra > coral no escuro.
       // Só no modo de exemplo, ?tema= e ?fundo= no endereço mandam mais. Mesmos nomes de src/lib/tema.ts (um teste compara).
+      // O <meta color-scheme> não fica fixo aqui: é ele que pinta a janela enquanto o CSS não chega, e um "dark" fixo deixava
+      // a página escura por um instante no fundo claro. O motor já escreve o certo; sem ele, quem cria é este script.
       ;(function () {
         var d = document.documentElement.dataset, tema = d.tema, fundo = d.fundoEscolhido, claro
         try {
@@ -26,7 +27,10 @@
         d.tema = tema
         d.fundoEscolhido = fundo
         d.fundo = claro ? 'claro' : 'escuro'
-        document.querySelector('meta[name="color-scheme"]').content = claro ? 'light' : 'dark'
+        var m = document.querySelector('meta[name="color-scheme"]') || document.createElement('meta')
+        m.name = 'color-scheme'
+        m.content = claro ? 'light' : 'dark'
+        if (!m.parentNode) document.head.appendChild(m)
       })()
     </script>
     <title>Destaq</title>
