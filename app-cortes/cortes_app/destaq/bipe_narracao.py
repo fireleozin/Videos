@@ -1,9 +1,9 @@
-"""Bipe nos palavrões da narração que a pessoa grava no projeto (mídia com papel "narracao").
+"""Bipe nos palavrões e nos dados pessoais da narração que a pessoa grava no projeto (mídia com papel "narracao").
 
 O bipe vai DENTRO do arquivo, assim que a fala dela é ouvida: a prévia da tela, a janela e o vídeo final tocam o mesmo som
 protegido, sem mais nenhuma conta. O núcleo chama, com a transcrição da gravação (tempo do próprio arquivo):
 
-    faixas = bipe_narracao.faixas(palavras, cfg)                 # vazia = nada a fazer (ou bipe desligado no canal)
+    faixas = bipe_narracao.faixas(palavras, cfg)                 # vazia = nada a fazer
     if faixas: bipe_narracao.bipar(gravacao, faixas, protegida)  # e o item passa a apontar para o arquivo protegido
 """
 from __future__ import annotations
@@ -18,15 +18,16 @@ FREQ, NIVEL = 1000, 0.1          # o mesmo bipe do vídeo (efeitos.Mistura): 1 k
 
 
 def faixas(palavras: list, cfg: dict) -> list:
-    """[(ini, fim)] dos palavrões, juntando os colados. Só com o bipe do canal ligado, a mesma regra da fala do vídeo."""
-    if not cfg.get("bipe_palavrao"):
-        return []
+    """[(ini, fim)] a cobrir, juntando as coladas: palavrão, se o bipe do canal está ligado (a mesma regra da fala do vídeo), e
+    telefone, endereço, CEP, CPF e placa, SEMPRE (contrato 8.4)."""
+    from .. import privacidade
     from ..narracao import e_palavrao
+    ws = sorted(palavras or [], key=lambda w: float(w[0]))
+    cobrir = [(float(a) - 0.04, float(b) + 0.04) for a, b, _ in privacidade.trechos_sensiveis(ws)]
+    if cfg.get("bipe_palavrao"):
+        cobrir += [(float(w[0]) - 0.02, float(pausas._fim_real(w)) + 0.02) for w in ws if e_palavrao(str(w[2]), cfg)]
     out: list = []
-    for w in sorted(palavras or [], key=lambda w: float(w[0])):
-        if not e_palavrao(str(w[2]), cfg):
-            continue
-        a, b = max(float(w[0]) - 0.02, 0.0), float(pausas._fim_real(w)) + 0.02
+    for a, b in sorted((max(a, 0.0), b) for a, b in cobrir):
         if out and a <= out[-1][1]:
             out[-1] = (out[-1][0], max(out[-1][1], b))
         else:

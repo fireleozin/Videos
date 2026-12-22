@@ -161,7 +161,7 @@ def _montar(corte: dict, falas: dict, infos: dict, fps: int) -> tuple:
     quadros contados do começo do trecho."""
     minimo = quadros_minimos(fps)
     pausas = _pausas_por_jeito(corte, falas, infos)
-    trechos = []
+    trechos, cortados = [], {}
     for k, t in enumerate(corte.get("trechos") or []):
         if not isinstance(t, dict) or t.get("video") not in infos:
             continue
@@ -175,9 +175,10 @@ def _montar(corte: dict, falas: dict, infos: dict, fps: int) -> tuple:
         if b <= a or n < minimo:
             continue
         rel = [(0, n)]
-        fora = [faixa_do_risco(r) for _, _, r in _ligados(corte.get("riscos"), t["video"])]
-        fora += pausas["cortar"].get(t["video"], [])
-        for x, y in fora:
+        if t["video"] not in cortados:                 # os mesmos em todo trecho do vídeo
+            cortados[t["video"]] = [faixa_do_risco(r) for _, _, r in _ligados(corte.get("riscos"), t["video"])] \
+                + pausas["cortar"].get(t["video"], [])
+        for x, y in cortados[t["video"]]:
             if y > a and x < b:
                 rel = _subtrair(rel, quadro(max(x - a, 0.0), fps), quadro(min(y - a, b - a), fps), minimo)
         if rel:
@@ -241,6 +242,8 @@ def _faixas_no_montado(linha: list, video: str, ini: float, fim: float, fps: int
     out, coberto = [], []
     for t, que, x, y, em in linha:
         if que != "video" or t["video"] != video or trecho not in (None, t["id"]):
+            continue
+        if t["a"] + (y + 1) / fps < ini or t["a"] + (x - 1) / fps > fim:           # longe: nem arredonda
             continue
         q0, q1 = max(x, quadro(ini - t["a"], fps)), min(y, quadro(fim - t["a"], fps))
         if q1 <= q0:

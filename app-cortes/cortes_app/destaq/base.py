@@ -258,6 +258,12 @@ class _Tarefa:
         return feito
 
 
+def _borra_placas(corte: dict, cfg: dict | None) -> bool:
+    """A chave do canal (a mesma do vídeo final). Sem configuração, procura: na dúvida, protege."""
+    from .. import editor_render as E   # noqa: PLC0415
+    return cfg is None or E.placas_ligadas(corte, cfg)
+
+
 def _lado_copia(inf) -> int:
     """O celular em pé precisa de 960 px de largura: é o tamanho em que as placas são procuradas."""
     return 960 if inf.altura > inf.largura else 720
@@ -701,8 +707,12 @@ def _y_recorte(R, gravado: dict, lado: str | None, inf, alt) -> int:
 # ------------------------------------------------------------------ placas
 def achar_placas(caminho, video: str, de: float, ate: float, cfg: dict | None = None, cancelar=None) -> list:
     """Placas de [de, ate] (procuradas com folga nas pontas e seguidas para dentro dos vizinhos: a placa que atravessa a
-    divisa fica coberta dos dois lados). O 1º item diz até onde a procura foi. Junte os pedaços com juntar_placas."""
+    divisa fica coberta dos dois lados). O 1º item diz até onde a procura foi. Junte os pedaços com juntar_placas.
+    Canal com o desfoque de placas desligado: não procura (lista vazia); ligando depois, a falta da cobertura faz procurar."""
     from .. import placas   # noqa: PLC0415
+    if not _borra_placas({}, cfg):
+        with _tarefa(caminho, cancelar):
+            return []
     with _tarefa(caminho, cancelar) as tar:
         inf = tar.abrir()
         dur = float(inf.duracao or ate)
@@ -856,9 +866,11 @@ def _trilhas_ignoradas(lista: list, video: str, ignoradas) -> tuple:
     return fora, soltas
 
 
-def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict, formato: str) -> tuple | None:
+def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict, formato: str, fora: bool = False,
+                   metade: float | None = None) -> tuple | None:
     """Ponto do quadro do projeto (fração) -> ponto do quadro de origem (fração) no instante `s`. None = o ponto está no
-    fundo desfocado, ou o enquadramento deste instante não está gravado."""
+    fundo desfocado, ou o enquadramento deste instante não está gravado. fora=True: devolve também o ponto de fora da
+    imagem. metade = o y que diz em qual metade do "duplo" a conta é feita (sem ele, o do próprio ponto)."""
     from .. import renderizar as R   # noqa: PLC0415
     enq = base_do_video.get("enquadramento") or {}
     inf = SimpleNamespace(largura=int(info["w"]), altura=int(info["h"]), vertical=info["h"] > info["w"])
@@ -877,7 +889,7 @@ def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict
         g = {"plano": p, "amostras": [], "a": s}
         alt = p.get("alt") if lay == "rosto" else None
         cw, ch = R._dims(lay, inf, alt)
-        lado, topo, alto = (None, 0.0, 1.0) if lay == "rosto" else ("esq", 0.0, 0.5) if y < 0.5 else ("dir", 0.5, 0.5)
+        lado, topo, alto = (None, 0.0, 1.0) if lay == "rosto" else ("esq", 0.0, 0.5) if (y if metade is None else metade) < 0.5 else ("dir", 0.5, 0.5)
         x0 = min(max(centros(g, lado, [0.0])[0] * inf.largura - cw / 2, 0), inf.largura - cw)
         px, py = x0 + x * cw, _y_recorte(R, g, lado, inf, alt) + (y - topo) / alto * ch
     elif lay == "cinema" and oh > ow and not inf.vertical:
@@ -889,7 +901,25 @@ def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict
         e = min(ow / inf.largura, oh / inf.altura)
         px, py = (x * ow - (ow - inf.largura * e) / 2) / e, (y * oh - (oh - inf.altura * e) / 2) / e
     px, py = px / inf.largura, py / inf.altura
-    return (px, py) if -0.001 <= px <= 1.001 and -0.001 <= py <= 1.001 else None
+    return (px, py) if fora or (-0.001 <= px <= 1.001 and -0.001 <= py <= 1.001) else None
+
+
+def area_na_origem(base_do_video: dict, s: float, area: dict, info: dict, formato: str) -> dict | None:
+    """A caixa que a pessoa arrastou na prévia ({"x","y","w","h"}, canto e tamanho, em fração do quadro do PROJETO) no quadro
+    de ORIGEM, também em fração, no instante `s`: pronta para desfoque.inserir. No "duplo", vale a metade em que está o meio
+    da caixa. O que cai no fundo desfocado fica de fora; None = nada dela está na imagem, ou falta o enquadramento."""
+    x, y, w, h = (tempo._f(area.get(k)) for k in "xywh")
+    if None in (x, y, w, h) or w <= 0 or h <= 0:
+        return None
+    meio = y + h / 2
+    a = _para_a_origem(base_do_video or {}, float(s), x, y, info, formato, True, meio)
+    b = _para_a_origem(base_do_video or {}, float(s), x + w, y + h, info, formato, True, meio)
+    if a is None or b is None:
+        return None
+    (x0, y0), (x1, y1) = ((min(max(v, 0.0), 1.0) for v in p) for p in (a, b))
+    if x1 - x0 < 0.004 or y1 - y0 < 0.004:
+        return None
+    return {"x": round(x0, 5), "y": round(y0, 5), "w": round(x1 - x0, 5), "h": round(y1 - y0, 5)}
 
 
 def placa_no_ponto(base_do_video: dict, video: str, s: float, x: float, y: float, info: dict, formato: str,
@@ -938,6 +968,8 @@ def assinatura(video: str, de: float, ate: float, corte: dict, cfg: dict) -> str
         pl = None if ar is None else [[round(a[k], 4) for k in ("t0", "t1", "x", "y", "w", "h")] for a in ar]
     except (KeyError, TypeError, ValueError, AttributeError):
         pl = None
+    if not _borra_placas(corte, cfg):
+        pl = "desligado"
     return _chave(VERSAO_IMAGEM, q0, q1, formato, modo, partes, pl, cfg.get("vistas_gopro") or None,
                   enq.get("tam") if isinstance(enq, dict) else None)
 
@@ -958,14 +990,40 @@ def assinatura_som(video: str, corte: dict, cfg: dict) -> str:
     palavras = _palavras(corte, video, None)
     faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, 1e9))
     return _chave("som", VERSAO_SOM, faixas, str(cfg.get("ocultar_som", "bipe")).lower() != "silencio",
-                  bool(cfg.get("limpar_audio", True)), palavras is None and bool(cfg.get("bipe_palavrao")))
+                  bool(cfg.get("limpar_audio", True)), palavras is None, bool(cfg.get("bipe_palavrao")))
+
+
+def pedaco_valido(caminho, video: str, de: float, ate: float, corte: dict, cfg: dict, arquivo) -> bool:
+    """O arquivo da base ainda é o que fazer_pedaco faria agora? Lê a chave gravada dentro dele: pedaço feito antes de a
+    pessoa ligar o desfoque de placas (ou de outro vídeo, ou de outro enquadramento) não serve."""
+    q0, q1 = quadros_do_pedaco(float(de), float(ate), float(_info(caminho).duracao))
+    assina = assinatura(video, de, ate, corte, cfg)
+    try:
+        return any(_ja_pronto(Path(arquivo), _chave(_id_arquivo(caminho), c, q0, q1, assina)) for c in (True, False))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _chave_som(caminho, corte: dict, video: str, palavras, cfg: dict, dur: float) -> tuple:
+    faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, dur))
+    bipe = str(cfg.get("ocultar_som", "bipe")).lower() != "silencio"
+    return faixas, bipe, _chave("som", VERSAO_SOM, _id_arquivo(caminho), faixas, bipe, bool(cfg.get("limpar_audio", True)))
+
+
+def som_valido(caminho, video: str, corte: dict, cfg: dict, arquivo, falas: dict | None = None) -> bool:
+    """O .m4a ainda tem os bipes certos (palavrão novo na fala, chave do canal ligada depois)?"""
+    try:
+        dur = tempo.quadro(float(_info(caminho).duracao), FPS) / FPS
+        return _ja_pronto(Path(arquivo), _chave_som(caminho, corte, video, _palavras(corte, video, falas), cfg, dur)[2])
+    except (OSError, RuntimeError, ValueError):
+        return False
 
 
 def base_completa(corte: dict, caminho, video: str, cfg: dict, dur: float, de: float = 0.0) -> bool:
     """corte["base"] já tem tudo o que a imagem deste vídeo precisa, de `de` até `dur`?"""
     inf, formato, modo = _info(caminho), corte.get("formato", "vertical"), modo_do_video(corte, video)
     try:
-        tem_placas = areas_gravadas(corte, video, caminho, de, dur) is not None
+        tem_placas = not _borra_placas(corte, cfg) or areas_gravadas(corte, video, caminho, de, dur) is not None
     except (KeyError, TypeError, ValueError, AttributeError):
         tem_placas = False
     return tem_placas and (_sem_rosto(formato, modo, inf.largura, inf.altura) is not None
@@ -1013,7 +1071,7 @@ def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: d
         copia = tar.copia(max(0.0, a - 0.2), b) if min(inf.largura, inf.altura) > 1088 or inf.hdr else None
         fonte = _info(copia[0]) if copia else inf
         # placa entra sempre; o desfoque à mão fica de fora: a tela desenha por cima, sem refazer a base
-        areas = E.extras_trecho(dict(corte, _pedaco_base=True, placas_auto=True, desfoques=corte.get("desfoques") or [] if janela else []), cfg, video, str(caminho), inf, a, b, "auto", formato, False,
+        areas = E.extras_trecho(dict(corte, _pedaco_base=True, desfoques=corte.get("desfoques") or [] if janela else []), cfg, video, str(caminho), inf, a, b, "auto", formato, False,
                                 pasta=destino.parent)
         segs = _segmentos(corte, cfg, caminho, video, inf, q0, q1, formato)
         assina = assinatura(video, de, ate, corte, cfg)
@@ -1149,13 +1207,11 @@ def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=Non
         inf = tar.abrir()
         dur = tempo.quadro(float(inf.duracao), FPS) / FPS
         palavras = _palavras(corte, video, falas)
-        faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, dur))
-        bipe = str(cfg.get("ocultar_som", "bipe")).lower() != "silencio"
+        faixas, bipe, chave = _chave_som(caminho, corte, video, palavras, cfg, dur)
         limpar = bool(cfg.get("limpar_audio", True))
-        chave = _chave("som", VERSAO_SOM, _id_arquivo(caminho), faixas, bipe, limpar)
         out = {"arquivo": str(destino), "segundos": round(dur, 3), "faixas": [[round(x, 3), round(y, 3)] for x, y in faixas],
                "bipe": bipe, "tem_som": bool(inf.tem_audio), "chave": chave, "reaproveitado": True,
-               "falta_fala": palavras is None and bool(inf.tem_audio) and bool(cfg.get("bipe_palavrao"))}
+               "falta_fala": palavras is None and bool(inf.tem_audio)}
         if _ja_pronto(destino, chave):
             return out
         out["reaproveitado"] = False

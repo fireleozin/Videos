@@ -272,3 +272,16 @@ def test_srt_do_projeto_esconde_e_segue_a_velocidade():
     assert LP.palavras_do_srt(leg, None) == [(0.0, 0.4, "oi", 0), (4.0, 4.4, "tchau", 0)]
     pecas = [(0.0, 1.0, 1.0, False), (1.0, 5.0, 2.0, False)]
     assert [round(w[0], 3) for w in LP.palavras_do_srt(leg, pecas)] == [0.0, 2.5]
+
+
+def test_rs_na_frente_no_corte_automatico_so_com_o_sempre(tmp_path):
+    from cortes_app import config
+    ws = [(0.2, 0.5, "ganhei", 0), (0.5, 1.0, "trezentos", 0), (1.0, 1.4, "reais", 0)]
+
+    def ass(**leg):
+        p = tmp_path / "x.ass"
+        L.gerar_ass(ws, 3.0, "", config.aparencia({"aparencia": {"legenda": {"estilo": "branca", **leg}}}), "cinema", {}, str(p))
+        return p.read_text(encoding="utf-8")
+    assert "YCbCr" not in ass() and "R$" not in ass() and ass() == ass(prefixo_dinheiro=False)
+    com = ass(prefixo_dinheiro=True)
+    assert "R$" in com and "REAIS" not in com and "YCbCr" not in com

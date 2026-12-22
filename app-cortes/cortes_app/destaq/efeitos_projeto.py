@@ -193,7 +193,8 @@ def preparar(corte: dict, calc: dict, base: dict, falas: dict, infos: dict) -> N
         for j, (q0, q1) in enumerate(fx):
             proj["efeitos"].append({"id": str(e.get("id") or f"e{k + 1}"), "tipo": tipo, "q0": q0, "q1": q1, "fica": fica,
                                     "intensidade": inten, "parou": parou, "som": j == 0 and e.get("mudo") is not True,
-                                    "zoom_lento": e.get("zoom_lento") is not False})
+                                    "zoom_lento": e.get("zoom_lento") is not False,
+                                    **({"texto": _letras(e.get("texto"))} if tipo == "continua" else {})})
     for tipo, ts in cortados.items():
         _avisar(f"{NOMES[tipo]} ({_quando(ts)}): ficou de fora, porque esse pedaço do vídeo foi cortado.")
     for tipo, ts in ruins.items():
@@ -334,10 +335,10 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
 def _placa_continua(efs, atual, entradas, filtros, n_ent, ow, oh, fps, pasta) -> tuple:
     em_pe = oh > ow
     lw = int(ow * (0.80 if em_pe else 0.44)) // 2 * 2
-    png = letreiro(pasta / "continua.png", lw)
     x0, cy = int(ow * (0.045 if em_pe else 0.04)), 0.665 if em_pe else 0.80      # longe dos botões do TikTok
     for k, x in enumerate(efs):
         t0, d = x["q0"] / fps, (x["q1"] - x["q0"]) / fps
+        png = letreiro(pasta / f"continua_{k}.png", lw, x.get("texto") or LETREIRO)
         ent = min(0.35, d / 3)
         entradas += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", str(png)]
         filtros.append(f"[{n_ent}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.4f}/TB[pjc{k}]")
@@ -347,8 +348,18 @@ def _placa_continua(efs, atual, entradas, filtros, n_ent, ow, oh, fps, pasta) ->
     return atual, n_ent
 
 
-def letreiro(destino: Path, largura: int) -> Path:
-    """Seta para a esquerda com "To be continued", desenhada pelo app (fonte Inter, que já vem nele)."""
+LETREIRO = "To be continued"
+
+
+def _letras(texto) -> str:
+    """O que a pessoa escreveu no letreiro, numa linha só, sem emoji (a fonte não tem); vazio = "To be continued"."""
+    from .. import legendas   # noqa: PLC0415
+    t = " ".join(legendas.texto_tela(str(texto or "")).split())
+    return (t[:39].rstrip() + "…" if len(t) > 40 else t) or LETREIRO
+
+
+def letreiro(destino: Path, largura: int, texto: str = LETREIRO) -> Path:
+    """Seta para a esquerda com o texto, desenhada pelo app (fonte Inter, que já vem nele)."""
     from PIL import Image, ImageDraw, ImageFont   # noqa: PLC0415
     f = 3                                              # desenha 3x maior e reduz: borda lisa
     W = largura * f
@@ -361,7 +372,7 @@ def letreiro(destino: Path, largura: int) -> Path:
             (ponta, meio + corpo), (ponta, H - b)]
     d.polygon(seta, fill=(22, 17, 13, 255))
     d.line(seta + seta[:2], fill=(244, 230, 200, 255), width=b, joint="curve")
-    texto, livre = "To be continued", W - b * 3 - ponta - H * 0.02
+    livre = W - b * 3 - ponta - H * 0.02
     tam = int(corpo * 2)
     while tam > 8:
         fonte = ImageFont.truetype(str(config.FONTES / "Inter-BlackItalic.otf"), tam)

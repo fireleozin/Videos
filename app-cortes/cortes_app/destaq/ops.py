@@ -28,6 +28,7 @@ import unicodedata
 
 VERSAO = 1
 MIN_PEDACO = 0.1          # s: sobra menor que isso vira um piscar; sai junto com o corte
+MENOR_NARRACAO = 0.2        # s: aparar a narração para aqui
 CORTE_GRANDE = 20.0       # s: tirar mais que isso de uma vez pergunta antes
 APAGAR_MUITOS = 3         # apagar mais itens que isso de uma vez pergunta antes
 MAX_ITENS = 400           # textos, efeitos, memes e sons de um projeto (passou, avisa; nunca corta calado)
@@ -102,7 +103,8 @@ OPS = {
                           ("tipo",), True),
     "efeito.mudar": _op("mudar o efeito", {"id": _c("id", lista="itens"), **_TEMPO, **_EFEITO}, ("id",), True),
     "midia.inserir": _op("pôr meme, som ou imagem", {**_TEMPO, **_MIDIA, **_LIGACAO}, ("origem", "ref", "midia"), True),
-    "midia.mudar": _op("mudar o meme, som ou imagem", {"id": _c("id", lista="itens"), **_TEMPO, **_MIDIA}, ("id",), True),
+    "midia.mudar": _op("mudar o meme, som ou imagem", {"id": _c("id", lista="itens"), **_TEMPO, **_MIDIA,
+                                                       "dur": _c("num", min=0, max=7200)}, ("id",), True),    # dur: só na narração
     "item.mover": _op("mudar de lugar", {"id": _c("id", lista="itens"), **_TEMPO, "copia": _LIGACAO["copia"],
                                          "trecho": _LIGACAO["trecho"], "linha": _c("seg")}, ("id",)),
     "item.ligar": _op("ligar ou desligar", {"id": _c("id", lista="itens|musicas|riscos"), "ligado": _c("bool")}, ("id", "ligado")),
@@ -110,6 +112,8 @@ OPS = {
     "item.copiar": _op("copiar", {"id": _c("id", lista="itens"), "video": _c("video"), "inicio": _c("seg"),
                                   "copia": _LIGACAO["copia"], "trecho": _LIGACAO["trecho"], "tmp": _c("tmp")},
                        ("id", "video", "inicio")),
+    "video.inserir": _op("pôr o vídeo na linha do tempo", {"video": _c("video"), "antes_de": _c("id", lista="trechos", nulo=True)},
+                         ("video",)),
     "trecho.cortar": _op("cortar", {**_TEMPO, "trecho": _LIGACAO["trecho"], "copia": _LIGACAO["copia"]},
                          ("video", "inicio", "fim"), True),
     "trecho.devolver": _op("devolver o que foi cortado", {**_TEMPO, "copia": _LIGACAO["copia"]},
@@ -389,6 +393,33 @@ def acrescentar_videos(proj: dict, videos, antes_de: str | None = None) -> dict:
             if isinstance(n.get("base"), list):          # vídeo que chega depois também é do começo
                 n["base"].insert(_lugar(n["base"], antes_de, None) if antes_de else len(n["base"]), dict(t))
     return n
+
+
+def trazer_videos(proj: dict, videos, antes_de: str | None = None, por: str = "mao", quando: str = "", uid: str = "") -> dict:
+    """Mais vídeos num projeto que já está aberto: entram como um pedido ("Trouxe 2 vídeos"), que dá para desfazer. O vídeo
+    que já estava na lista só ganha o que faltava (o link que terminou de baixar). Mesmo `uid`: não traz duas vezes.
+    -> como registrar(): {"projeto", "pedido": None se nenhum entrou na linha do tempo, "recusadas", "avisos"}"""
+    if repetido(proj, uid) is not None:
+        return _de_novo(completar(copiar(proj)), uid)
+    n = completar(copiar(proj))
+    if "base" not in n and not n["pedidos"]:
+        n["base"] = copy.deepcopy(n["trechos"])
+    chegaram = []
+    for v in videos:
+        if not isinstance(v, dict) or not v.get("id"):
+            continue
+        velho = video(n, v["id"])
+        if velho:
+            velho.update({k: copy.deepcopy(x) for k, x in v.items() if x is not None})
+        else:
+            n["videos"].append(copy.deepcopy(v))
+        chegaram.append({"op": "video.inserir", "video": v["id"], "antes_de": antes_de})
+    prontos = [o for o in chegaram if _dur(n, o["video"]) >= MIN_PEDACO and not familia(n, o["video"])]
+    if not prontos:
+        if n["videos"] != (proj.get("videos") or []):
+            n["rev"] = int(n.get("rev") or 0) + 1
+        return {"projeto": n, "pedido": None, "recusadas": [], "avisos": []}
+    return registrar(n, prontos, por, "", "" if len(prontos) == 1 else f"Trouxe {len(prontos)} vídeos", uid, quando)
 
 
 def video(proj: dict, vid: str) -> dict | None:
@@ -700,7 +731,7 @@ def _conf_midia_inserir(x, proj):
     if x.get("linha") is not None:          # narração: presa à posição no vídeo montado
         if x["midia"] != "som":
             raise Recusa("Só som pode ficar solto da cena.")
-        x["dur"] = round(max(0.2, (x.get("fim") or 0) - (x.get("inicio") or 0)) or 0.2, 3)
+        x["dur"] = round(max(MENOR_NARRACAO, (x.get("fim") or 0) - (x.get("inicio") or 0)), 3)
         t = proj["trechos"][0] if proj["trechos"] else None
         if not t:
             raise Recusa("O projeto está sem vídeo.")
@@ -720,6 +751,21 @@ def _conf_midia_inserir(x, proj):
 
 def _conf_midia_mudar(x, proj):
     it = _item_do_tipo(x, proj, "midia", "um meme, som ou imagem")
+    if it.get("linha") is not None:         # narração: `linha`, `comeco` e `dur` (aparar); não tem lugar numa cena
+        for k in ("video", "inicio", "fim", "inteiro"):
+            x.pop(k, None)
+        if x.get("linha") is None:
+            x.pop("linha", None)
+        if "dur" in x:
+            x["dur"] = round(max(MENOR_NARRACAO, x["dur"]), 3)
+            x["fim"] = round(it["inicio"] + x["dur"], 3)
+        if len(x) <= 2:
+            raise Recusa("Faltou dizer o que mudar.")
+        return
+    x.pop("linha", None)
+    x.pop("dur", None)
+    if len(x) <= 2:
+        raise Recusa("Faltou dizer o que mudar.")
     if x.get("inteiro"):
         _inteiro(x, proj)
     else:
@@ -807,6 +853,14 @@ def _conf_devolver(x, proj):
     _conf_faixa(x, proj)
     if not _faltas(proj, x["video"], x.get("copia") or 0, x["inicio"], x["fim"]):
         raise Recusa("Essa parte já está no vídeo.")
+
+
+def _conf_video(x, proj):
+    if _dur(proj, x["video"]) < MIN_PEDACO:
+        raise Recusa("Esse vídeo ainda não está pronto para entrar.")
+    if familia(proj, x["video"]):
+        raise Recusa("Esse vídeo já está na linha do tempo.")
+    x.setdefault("antes_de", None)
 
 
 def _conf_dividir(x, proj):
@@ -987,7 +1041,7 @@ def _conf_formato(x, proj):
 _CONFERIR = {
     "texto.inserir": _conf_texto_inserir, "texto.mudar": _conf_texto_mudar, "efeito.inserir": _conf_efeito_inserir,
     "efeito.mudar": _conf_efeito_mudar, "midia.inserir": _conf_midia_inserir, "midia.mudar": _conf_midia_mudar,
-    "item.mover": _conf_item_mover, "item.copiar": _conf_item_copiar, "trecho.cortar": _conf_cortar,
+    "item.mover": _conf_item_mover, "item.copiar": _conf_item_copiar, "video.inserir": _conf_video, "trecho.cortar": _conf_cortar,
     "trecho.devolver": _conf_devolver, "trecho.dividir": _conf_dividir, "trecho.aparar": _conf_aparar,
     "trecho.mover": _conf_mover_trecho, "trecho.copiar": _conf_copiar_trecho, "fala.riscar": _conf_riscar,
     "fala.devolver": _conf_devolver_fala, "pausa.mudar": _conf_intervalo, "volume.definir": _conf_intervalo,
@@ -1279,6 +1333,13 @@ def _ap_copiar(n, x, c):
         it["copia"] = x["copia"]
     n["itens"].append(it)
     _tmp(n, x, it["id"])
+
+
+def _ap_video(n, x, c):
+    T, vid, dur = n["trechos"], x["video"], round(_dur(n, x["video"]), 3)
+    T.insert(_lugar(T, x["antes_de"], None) if x["antes_de"] else len(T), {"id": _id(n, "t"), "video": vid, "inicio": 0.0, "fim": dur})
+    c["inv"].append({"op": "_trecho.tirar_faixa", "video": vid, "copia": 0, "inicio": 0.0, "fim": dur})
+    c["cob"].append([vid, 0, 1, 0.0, dur])
 
 
 def _ap_cortar(n, x, c):
@@ -1691,12 +1752,12 @@ def _cob_valendo(n: dict, num, ligar: bool) -> list | None:
     velhas = [(k, c) for k, c in n.get("cob_velha") or []]
     com = sorted((p for p in n["pedidos"] if p.get("cob")), key=_vez)
     vale = {p["n"]: ligar if p["n"] == num else bool(p.get("ligado")) for p in com}
-    # sem o pedido que fez a cópia, o que os outros mexeram nela não conta: desfazer "Repetiu" leva a cópia inteira
-    copias = {k: True for k in [_copia(t) for t in n["base"]] + [c[1] for _, cob in velhas for c in cob]}
+    # sem o pedido que fez a cópia (ou trouxe o vídeo), o que os outros mexeram ali não conta: desfazer leva tudo junto
+    conta = {k: True for k in [(t["video"], _copia(t)) for t in n["base"]] + [(c[0], c[1]) for _, cob in velhas for c in cob]}
     for p in com:
         for c in p["cob"]:
-            copias.setdefault(c[1], vale[p["n"]] or not c[1])
-    linhas = velhas + [(_vez(p), [c for c in p["cob"] if copias[c[1]]]) for p in com if vale[p["n"]]]
+            conta.setdefault((c[0], c[1]), vale[p["n"]])
+    linhas = velhas + [(_vez(p), [c for c in p["cob"] if conta[(c[0], c[1])]]) for p in com if vale[p["n"]]]
     return sorted(linhas, key=lambda x: x[0])
 
 
@@ -1718,13 +1779,17 @@ def _valendo(n: dict, menos=None) -> int:
     return soma
 
 
+def _nada_vale(n: dict, num: int, ligar: bool) -> bool:
+    return not n.get("podado") and not any(ligar if p["n"] == num else p.get("ligado") for p in n["pedidos"])
+
+
 def _acertar(n: dict, c: dict, num: int, ligar: bool) -> None:
     """Deixa aparecendo só o que os pedidos que valem mandam. Quase sempre não há nada a acertar."""
     linhas = _cob_valendo(n, num, ligar)
     if linhas is None:
         return
-    if not n.get("podado") and not any(ligar if p["n"] == num else p.get("ligado") for p in n["pedidos"]):
-        n["trechos"] = copy.deepcopy(n["base"])          # nada vale mais: o vídeo é o do começo
+    if _nada_vale(n, num, ligar):
+        n["trechos"] = copy.deepcopy(n["base"])          # o vídeo é o do começo
         return
     quer = {}
     for t in n["base"]:
@@ -1756,7 +1821,8 @@ def _acertar(n: dict, c: dict, num: int, ligar: bool) -> None:
 _APLICAR = {
     "texto.inserir": _ap_texto, "texto.mudar": _ap_item_mudar, "efeito.inserir": _ap_efeito, "efeito.mudar": _ap_item_mudar,
     "midia.inserir": _ap_midia, "midia.mudar": _ap_item_mudar, "item.mover": _ap_item_mudar, "item.ligar": _ap_ligar,
-    "item.apagar": _ap_apagar, "item.copiar": _ap_copiar, "trecho.cortar": _ap_cortar, "trecho.devolver": _ap_devolver,
+    "item.apagar": _ap_apagar, "item.copiar": _ap_copiar, "video.inserir": _ap_video, "trecho.cortar": _ap_cortar,
+    "trecho.devolver": _ap_devolver,
     "trecho.dividir": _ap_dividir, "trecho.aparar": _ap_aparar, "trecho.mover": _ap_mover, "trecho.copiar": _ap_copiar_trecho,
     "fala.riscar": _ap_riscar, "fala.devolver": _ap_devolver_fala, "pausas.definir": _ap_pausas, "pausa.mudar": _ap_pausa,
     "volume.definir": _ap_volume, "musica.inserir": _ap_musica, "musica.mudar": _ap_musica_mudar,
@@ -1840,7 +1906,7 @@ def executar(proj: dict, ops: list, por: str = "mao", pedido: int | None = None,
             _APLICAR[nome](n, x, c)
         pilha.append(c["inv"])
         exato = exato and c.get("exato", True)
-    if ligar is not None and not (mesmos and exato):
+    if ligar is not None and (not (mesmos and exato) or _nada_vale(n, pedido, ligar)):
         c = {"inv": []}
         _acertar(n, c, pedido, ligar)
         pilha.append(c["inv"])
@@ -1954,6 +2020,8 @@ def frase(op: dict, proj: dict, quando=None) -> str:
         return f"Apagou {qual(it)}"
     if nome == "item.copiar":
         return f"Copiou {qual(it)}{em()}"
+    if nome == "video.inserir":
+        return f"Trouxe o vídeo “{_curto((video(proj, op['video']) or {}).get('nome'))}”"
     if nome == "trecho.cortar":
         return f"Cortou {seg()}{em()}"
     if nome == "trecho.devolver":
@@ -2193,7 +2261,7 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
            "com": _valendo(base, n)}
     if r["cob"]:
         ped["cob"] = r["cob"]
-    if any(p["n"] > n for p in novo["pedidos"]):         # entrou depois dos que vieram na frente
+    if any(_vez(p) > n for p in novo["pedidos"] if p["n"] != n):     # entrou depois dos que vieram na frente
         ped["vez"] = int(novo["prox"]["n"])
         novo["prox"]["n"] = ped["vez"] + 1
     if k is None:

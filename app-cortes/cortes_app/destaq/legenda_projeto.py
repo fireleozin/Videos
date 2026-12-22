@@ -202,6 +202,7 @@ def por_narracao(corte: dict, calc: dict, falas: dict, cfg: dict, palavras: list
             tocam.append((t0, k, min(t0 + dur, t0 - comeco + max(float(tempo.fim_real(w)) for w in ws)), e, ws, comeco, dur))
     for t0, k, _, e, ws, comeco, dur in tocam:
         base = t0 - comeco
+        sensiveis = privacidade.trechos_sensiveis(ws)       # telefone, endereço, CPF e placa ditos na gravação (contrato 8.4)
         por_cima = [(a, b) for a, j, b, *_ in tocam if (a, j) > (t0, k)]      # duas falando: vale a que começou por último
         for w in legendas.aplicar_trocas(ws, corte.get("legenda_trocas"), str(e["id"]), cfg=cfg):
             a, b = float(w[0]), max(float(w[1]), float(w[0]) + 0.05)
@@ -213,7 +214,13 @@ def por_narracao(corte: dict, calc: dict, falas: dict, cfg: dict, palavras: list
             if m0 is None:                                     # caiu no replay: a imagem ali é repetida
                 continue
             m1, mf = m1 if m1 and m1 > m0 else m0 + 0.1, mf if mf and mf > m0 else m0 + 0.1
-            novas.append((m0, m1, legendas.mascarar_palavrao(str(w[2]), cfg), 1_000_000 + k))
+            if privacidade.dentro(meio, sensiveis):            # um "•••" só, do começo ao fim
+                if novas and novas[-1][2] == "•••" and novas[-1][3] == 1_000_000 + k and m0 - novas[-1][1] < 0.6:
+                    novas[-1] = (novas[-1][0], m1, "•••", 1_000_000 + k)
+                else:
+                    novas.append((m0, m1, "•••", 1_000_000 + k))
+            else:
+                novas.append((m0, m1, legendas.mascarar_palavrao(str(w[2]), cfg), 1_000_000 + k))
             blocos.append((m0, mf))
     if not novas:
         return palavras, duvidosas, outras
@@ -344,9 +351,10 @@ def _so_palavroes(falas: dict, cfg: dict) -> dict:
     return {v: {"palavras": [w for w in ws if str(w[2]) in sujas]} for v, ws in falas.items()}
 
 
-def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fps: int = 30) -> dict:
+def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fps: int = 30, animacoes: bool = False) -> dict:
     """O .ass do projeto inteiro (legenda e textos) sem ler vídeo, igual ao do vídeo final. falas = {"V1": [[ini, fim,
     "palavra", prob]]}; infos = {"V1": {"dur", "w", "h"}}; cfg = a do lote. Não muda `corte`.
+    animacoes=True: põe também as animações do app (seta, contador), só para a prévia da tela: no vídeo elas são imagem.
     {"ass": caminho, "eventos": quantos, "segundos": quanto levou, "textos": onde cada texto ficou (textos.para_a_tela),
      "avisos": frases para a pessoa, "exato": False se a imagem ainda não foi analisada (ver o topo)}."""
     from .. import editor_render, renderizar as R
@@ -366,9 +374,36 @@ def ass_do_projeto(corte: dict, falas: dict, infos: dict, cfg: dict, destino, fp
             sem_voz = sem_voz or vozes[v] is None
     em_pe = {v: float(i.get("h") or 0) > float(i.get("w") or 0) for v, i in infos.items()}
     r = escrever(corte, trechos, calc, falas, cfg, ap, em_pe, destino, vozes)
+    if animacoes:
+        _por_animacoes(corte, calc, trechos, destino)
     n = sum(1 for ln in Path(destino).read_text(encoding="utf-8").splitlines() if ln.startswith("Dialogue:"))
     return {"ass": str(destino), "eventos": n, "segundos": round(time.perf_counter() - t0, 3),
             "textos": textos_na_tela.para_a_tela(r["textos"]), "avisos": r["avisos"], "exato": r["exato"] and not sem_voz}
+
+
+def _por_animacoes(corte: dict, calc: dict, trechos: list, destino) -> None:
+    """Desenha no .ass as mídias de origem "animacao", no mesmo instante e lugar do vídeo pronto, por baixo da legenda."""
+    from .. import animacoes, renderizar as R
+    from . import janela, midia_imagem
+    W, H = R.TAMANHOS[corte.get("formato", "vertical")]
+    infos_t, novas = janela._info_trechos(calc, trechos), []
+    for e in corte.get("edicoes") or []:
+        if not isinstance(e, dict) or e.get("tipo") != "midia" or e.get("origem") != "animacao" or e.get("ligado") is False:
+            continue
+        jan = midia_imagem._momento(e, infos_t, calc["total"] / calc["fps"], calc["fps"])
+        if not jan:
+            continue
+        p = e.get("params") if isinstance(e.get("params"), dict) else {}
+        try:
+            ev = animacoes.eventos(str(e.get("ref")), jan[0], jan[1] - jan[0], W, H, {k: v for k, v in p.items() if v is not None})
+        except Exception:  # noqa: BLE001  (a prévia continua com a legenda; o vídeo avisa do que não deu)
+            continue
+        novas += [re.sub(r"^Dialogue: \d+,", "Dialogue: 0,", ln) for ln in ev]
+    if novas:
+        texto = Path(destino).read_text(encoding="utf-8")
+        estilo = next(ln for ln in animacoes.cabecalho(W, H).splitlines() if ln.startswith("Style:"))
+        texto = texto.replace("\n[Events]", f"{estilo}\n\n[Events]", 1)
+        Path(destino).write_text(texto.rstrip("\n") + "\n" + "\n".join(novas) + "\n", encoding="utf-8")
 
 
 def aparencia_final(ap: dict, corte: dict) -> dict:

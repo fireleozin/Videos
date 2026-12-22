@@ -98,3 +98,30 @@ def test_tela_e_video_iguais(app_isolado, tmp_path, monkeypatch, formato):
     r = LP.ass_do_projeto(corte, {"V1": seco.PALAVRAS, "i7": NARRA}, {"V1": {"dur": midia.info(str(video)).duracao, "w": 320, "h": 180}},
                           cfg, tmp_path / "tela.ass")
     assert Path(r["ass"]).read_text(encoding="utf-8") == res["legendas.ass"] and "fechei" in res["legendas.ass"].lower()
+
+
+def test_telefone_na_narracao_vira_pontinhos(app_isolado, tmp_path):
+    ws = [[k * 0.5, k * 0.5 + 0.4, p, .9] for k, p in enumerate("me liga no 11 98765-4321 mano".split())]
+    ass, linhas, _, _ = gerar([narracao()], tmp_path, ws)
+    tudo = " ".join(x[2] for x in linhas)
+    assert "98765" not in ass and "4321" not in ass and "•••" in tudo and "liga" in tudo
+
+
+@pytest.mark.parametrize("formato", ["horizontal", "vertical"])
+def test_animacao_do_app_so_na_previa(app_isolado, tmp_path, formato):
+    seta = {"id": "i3", "tipo": "midia", "midia": "video", "origem": "animacao", "ref": "seta", "nome": "Seta", "video": "V1", "inicio": 2,
+            "fim": 4, "ligado": True, "params": {"x_pct": 40, "y_pct": 50}}
+    cfg = config.carregar()
+    cfg.update({"canal": "x", "canal_atual": "x", "desfocar_placas": False})
+    corte = projeto([seta, dict(seta, id="i4", ligado=False)], formato=formato, modo="cinema")
+    args = (corte, {"V1": seco.PALAVRAS}, {"V1": {"dur": 20.0, "w": 320, "h": 180}}, cfg)
+    sem = Path(LP.ass_do_projeto(*args, tmp_path / "a.ass")["ass"]).read_text(encoding="utf-8")
+    r = LP.ass_do_projeto(*args, tmp_path / "b.ass", animacoes=True)
+    com = Path(r["ass"]).read_text(encoding="utf-8")
+    novas = [ln for ln in com.splitlines() if ",Anim," in ln and ln.startswith("Dialogue: 0,0:00:0")]
+    assert ",Anim," not in sem and "Style: Anim," in com and novas and all("0:00:02" <= ln.split(",")[1] < "0:00:04.1" for ln in novas)
+    assert [ln for ln in com.splitlines() if "Anim," not in ln] == sem.splitlines()
+    assert "YCbCr Matrix: TV.709" in sem
+    quadro = subprocess.run([midia.FFMPEG, "-v", "error", "-f", "lavfi", "-i", "color=gray:s=320x320:d=4:r=10", "-vf", "ass=b.ass", "-ss", "3",
+                             "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True, cwd=tmp_path).stdout
+    assert max(quadro) - min(quadro) > 60

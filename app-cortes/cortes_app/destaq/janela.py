@@ -91,7 +91,13 @@ class _Fontes:
 
     def __init__(self, corte, videos, falas, cfg, infos, pasta, cancelar):
         self.corte, self.videos, self.falas, self.cfg = corte, videos, falas, cfg
-        self.infos, self.pasta, self.cancelar, self.novas = infos, pasta, cancelar, {}
+        self.infos, self.pasta, self.cancelar, self.novas, self.vale = infos, pasta, cancelar, {}, {}
+
+    def _confere(self, chave, conta) -> bool:
+        """Arquivo da base feito com outra escolha (placa ou bipe ligados depois) não entra: aquele pedaço é feito na hora."""
+        if chave not in self.vale:
+            self.vale[chave] = conta()
+        return self.vale[chave]
 
     def _partes(self, video: str) -> list:
         b = (self.corte.get("base") or {}).get(video) or {}
@@ -125,7 +131,8 @@ class _Fontes:
             out, t = [], a
             fim = min(b, float(self.infos[video].duracao)) - 1.5 / base.FPS       # o último quadro pode ser repetido
             for de, ate, arq in partes:
-                if de <= t + 1e-3 and ate > t + 1e-3:
+                if de <= t + 1e-3 and ate > t + 1e-3 and (partes is self.novas.get(video) or self._confere(arq, lambda: (
+                        base.pedaco_valido(self.videos[video], video, de, ate, self.corte, self.cfg, arq)))):
                     out.append((arq, de, t, min(ate, b)))
                     t = ate
                     if t >= fim:
@@ -146,11 +153,12 @@ class _Fontes:
         fmt = "aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
         if not inf.tem_audio:
             return ["-f", "lavfi", "-t", f"{d + 0.1:.3f}", "-i", "anullsrc=r=48000:cl=stereo"], f"{fmt},{fim}"
-        if pronto and Path(str(pronto)).is_file():
+        if pronto and Path(str(pronto)).is_file() and self._confere(str(pronto), lambda: (
+                base.som_valido(self.videos[video], video, self.corte, self.cfg, pronto, self.falas))):
             return ["-ss", f"{a:.6f}", "-t", f"{d + 0.1:.3f}", "-i", str(pronto)], f"{fmt},{fim}"
         palavras = self.falas.get(video)
-        if palavras is None and self.cfg.get("bipe_palavrao"):
-            raise RuntimeError("Ainda estou ouvindo este vídeo: o momento sai assim que o bipe dos palavrões puder entrar.")
+        if palavras is None:            # palavrão e dado pessoal (telefone, endereço) só se acham na fala
+            raise RuntimeError("Ainda estou ouvindo este vídeo: o momento sai assim que os bipes puderem entrar.")
         fx = [(x - a, y - a) for x, y in base._unir_exato(base.faixas_do_som(self.corte, video, palavras or [], self.cfg,
                                                                              float(inf.duracao))) if x < a + d and y > a]
         env, bipe = base._rampas(fx), "0"
@@ -304,7 +312,7 @@ def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: flo
             editor_render._AVISOS, cfg.get("_projeto"), recorte=(m0 / fps, m1 / fps))
         shutil.copyfile(ass, pasta / "legendas.ass")
         shutil.copytree(config.FONTES, pasta / "fontes")
-        filtros.append(f"{atual}setpts=PTS+{m0}/{fps}/TB,ass=legendas.ass:fontsdir=fontes,setpts=PTS-STARTPTS[jl]")
+        filtros.append(f"{atual}setpts=PTS+{m0}/{fps}/TB,ass=legendas.ass:original_size={W}x{H}:fontsdir=fontes,setpts=PTS-STARTPTS[jl]")
 
         # 3) volumes e sons dos efeitos (no montado)
         som = "[ja]"

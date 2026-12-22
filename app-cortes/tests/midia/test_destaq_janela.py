@@ -132,3 +132,43 @@ def test_protecao_e_limites(pronto, tmp_path):
         t = x[int(a * 16000):int(b * 16000)]
         return 2 * abs(np.mean(t * np.exp(-2j * np.pi * f * np.arange(len(t)) / 16000)))
     assert tom(0.35, 0.65, 1000) > 0.07 and tom(0.35, 0.65, 300) < 0.01 and tom(1.1, 1.8, 1000) < 0.005
+
+
+def test_base_feita_com_a_chave_desligada_nao_serve(pronto, tmp_path):
+    corte, cfg, videos, _, _ = pronto("horizontal")
+    v, b = videos["V1"], corte["base"]["V1"]
+    sem = dict(cfg, desfocar_placas=False, bipe_palavrao=False)
+    p = b["partes"][0]
+    assert B.pedaco_valido(v, "V1", p["de"], p["ate"], corte, cfg, p["arquivo"])
+    assert not B.pedaco_valido(v, "V1", p["de"], p["ate"], corte, sem, p["arquivo"])
+    assert B.assinatura("V1", 0, 10, corte, cfg) != B.assinatura("V1", 0, 10, corte, sem)
+    assert B.assinatura_som("V1", corte, cfg) != B.assinatura_som("V1", corte, sem)
+    assert B.achar_placas(v, "V1", 0, 5, sem) == [] and B.base_completa(dict(corte, base={}), v, "V1", sem, 20.0)
+    assert B.som_valido(v, "V1", corte, cfg, b["som"], {"V1": seco.PALAVRAS})
+    sujo = [list(w) for w in seco.PALAVRAS]
+    sujo[2][2] = "caralho"
+    assert not B.som_valido(v, "V1", corte, cfg, b["som"], {"V1": sujo})
+
+
+def test_narracao_nao_estica_com_a_cena(pronto, tmp_path, cena, monkeypatch):
+    """Cena a 2x com narração por cima: a duração e o tom da gravação são os mesmos no vídeo final e na janela."""
+    voz = tmp_path / "voz.wav"
+    ff("-f", "lavfi", "-i", "sine=f=700:r=48000:d=3", voz)
+    monkeypatch.setattr(acervo, "caminho", lambda o, r, projeto=None: voz)
+    corte, cfg, videos, _, _ = pronto("horizontal", com_base=False)
+    corte.update(trechos=[{"id": "t1", "video": "V1", "inicio": 0, "fim": 12}], riscos=[], pausas_regra=None, edicoes=[
+        e("v", "velocidade", 0, 10, velocidade=2),
+        e("n", "midia", 0, 3, origem="arquivo", ref="voz.wav", midia="som", nome="Narração", papel="narracao", linha=2.0, comeco=0.0,
+          dur=3.0, volume_db=0)])
+    final = tmp_path / "f.mp4"
+    renderizar.renderizar_corte(dict(corte), videos, {"V1": {"palavras": [], "segmentos": []}}, cfg, tmp_path / "trab", final, previa=True)
+    janela = J.renderizar_janela(corte, videos, {"V1": []}, cfg, 0.0, 6.0, None, tmp_path / "j.mp4")
+
+    def toca(arq, f):
+        x = som(arq, 0, 6.0)
+        x = x[: len(x) // 800 * 800].reshape(-1, 800)              # blocos de 50 ms
+        return 2 * np.abs((x * np.exp(-2j * np.pi * f * np.arange(800) / 16000)).mean(axis=1))
+    for arq in (final, janela):
+        t = np.nonzero(toca(arq, 700) > 0.05)[0] * 0.05            # linha 2,0 a 2x = 1,0 s no final; 3 s de gravação
+        assert t[0] == pytest.approx(1.0, abs=0.1) and t[-1] == pytest.approx(3.95, abs=0.1), (arq.name, t[0], t[-1])
+        assert toca(arq, 1400).max() < 0.03                          # (350 Hz é a cena: o tom dela passa por 340)

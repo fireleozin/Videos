@@ -42,3 +42,9 @@ def test_sem_faixa_ou_arquivo_ruim_da_erro_sem_deixar_sobra(app_isolado, tmp_pat
     with pytest.raises(Exception):
         B.bipar(tmp_path / "ruim.wav", [(0, 1)], tmp_path / "y.wav")
     assert [p.name for p in tmp_path.glob("y*")] == []
+
+
+def test_dado_pessoal_sai_com_bipe_mesmo_com_o_bipe_de_palavrao_desligado():
+    ws = [[k * 0.5, k * 0.5 + 0.4, p, 1] for k, p in enumerate("me liga no 11 98765-4321 mano".split())]
+    fx = B.faixas(ws, {"bipe_palavrao": False})
+    assert len(fx) == 1 and fx[0][0] <= 1.5 and fx[0][1] >= 2.4 and fx[0][1] < 2.6

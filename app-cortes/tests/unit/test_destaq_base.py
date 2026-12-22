@@ -267,7 +267,7 @@ def test_assinaturas_so_mudam_quando_precisa_refazer():
     pl = [marca(0, 180), placa(10, 20, trilha=1), placa(55, 70, x=70, trilha=2), placa(150, 160, x=20, trilha=3)]
     c = {"formato": "vertical", "manter_tudo": True, "trechos": [{"id": "t1", "video": "V1", "inicio": 0, "fim": 180}],
          "falas": {"V1": [[1.0, 1.4, "caralho", 1], [90.0, 90.4, "mano", 1]]}, "base": {"V1": {"enquadramento": e, "placas": pl}}}
-    cfg = {"bipe_palavrao": True}
+    cfg = {"bipe_palavrao": True, "desfocar_placas": True}
 
     def todas(c, cfg=cfg):
         return [B.assinatura("V1", a, b, c, cfg) for a, b in B.dividir(180)] + [B.assinatura_som("V1", c, cfg)]
@@ -290,3 +290,37 @@ def test_assinaturas_so_mudam_quando_precisa_refazer():
     assert mudou(falas={"V1": [[1.0, 1.4, "caramba", 1]]}) == [3] == mudou(ocultar_liberado=[{"video": "V1", "inicio": 0.96}])
     assert todas(c, dict(cfg, limpar_audio=False))[3] != todas(c)[3]
     assert len(set(todas({}))) == 4                                                       # sem base ainda: não falha
+
+
+def test_chave_de_placa_do_canal_vale_na_base():
+    corte = {"formato": "vertical", "trechos": []}
+    lig, des = {"desfocar_placas": True}, {"desfocar_placas": False}
+    assert B.assinatura("V1", 0, 60, corte, lig) != B.assinatura("V1", 0, 60, corte, des)
+    assert B._borra_placas({}, None) and B._borra_placas({}, lig) and not B._borra_placas({}, des)      # sem configuração, protege
+    assert B.assinatura_som("V1", corte, {"bipe_palavrao": True}) != B.assinatura_som("V1", corte, {"bipe_palavrao": False})
+
+
+def test_area_na_origem_e_a_volta_da_caixa():
+    deitado, em_pe = dict(DEITADO, dur=20), {"dur": 20, "fps": 30, "w": 1080, "h": 1920}
+    cinema = {"enquadramento": {"formato": "vertical", "modo": "cinema"}, "placas": []}
+    # sem recorte (mesma proporção): a caixa é a mesma
+    igual = B.area_na_origem({"enquadramento": {}}, 5, {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}, deitado, "horizontal")
+    assert igual == {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}
+    assert B.area_na_origem({}, 5, {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}, em_pe, "vertical") == igual
+    # cinema: uma área da origem levada ao quadro do projeto volta a ela; a que passa da imagem é aparada; no fundo, nada
+    from types import SimpleNamespace
+    from cortes_app import renderizar as R
+    fw, fh, yb = R._geo_cinema(1080, 1920, SimpleNamespace(largura=1920, altura=1080, vertical=False), R.AMP_CINEMA_MANUAL)
+    ida = {"x": (0.4 * fw - (fw - 1080) / 2) / 1080, "y": (yb + 0.3 * fh) / 1920, "w": 0.2 * fw / 1080, "h": 0.25 * fh / 1920}
+    c = B.area_na_origem(cinema, 5, ida, deitado, "vertical")
+    assert all(abs(c[k] - v) < 0.002 for k, v in {"x": 0.4, "y": 0.3, "w": 0.2, "h": 0.25}.items())
+    tudo = B.area_na_origem(cinema, 5, {"x": 0.0, "y": 0.0, "w": 1.0, "h": 1.0}, deitado, "vertical")
+    assert tudo["y"] == 0.0 and tudo["h"] == 1.0
+    assert B.area_na_origem(cinema, 5, {"x": 0.4, "y": 0.0, "w": 0.2, "h": 0.05}, deitado, "vertical") is None
+    # a ida (placa_no_ponto usa a mesma conta) e a volta batem, também no recorte do rosto
+    e = enq([[0, 20]], am(0, 20, 0.3), [], dur=20)
+    r = B.area_na_origem({"enquadramento": e}, 5, {"x": 0.25, "y": 0.4, "w": 0.5, "h": 0.2}, deitado, "vertical")
+    p0 = B._para_a_origem({"enquadramento": e}, 5, 0.25, 0.4, deitado, "vertical")
+    assert abs(r["x"] - p0[0]) < 1e-4 and abs(r["y"] - p0[1]) < 1e-4 and 0 < r["w"] < 0.5
+    for ruim in ({}, {"x": 0.1, "y": 0.1, "w": 0, "h": 1}, {"x": "a", "y": 0, "w": 1, "h": 1}):
+        assert B.area_na_origem(cinema, 5, ruim, deitado, "vertical") is None

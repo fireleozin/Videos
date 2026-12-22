@@ -3089,7 +3089,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             lambda t0, t1: [r for t, rs in rostos_t if t0 - 0.2 <= t <= t1 + 0.2 for r in rs],
             editor_render._AVISOS, cfg.get("_projeto"))
         corte.setdefault("_edicoes_aplicadas", []).extend(postas)
-    filtros.append(f"{atual}ass=legendas.ass:fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
+    filtros.append(f"{atual}ass=legendas.ass:{f'original_size={W}x{H}:' if manter else ''}fontsdir=fontes{'[vass]' if emojis_leg else '[vleg]'}")
     if emojis_leg:
         n_ent = _emojis_da_legenda(emojis_leg, entradas, filtros, n_ent, fps, ow / W)
     try:     # 1.6.2 (R4): barra de progresso opcional (desligada por padrão), por cima de tudo menos da tela final

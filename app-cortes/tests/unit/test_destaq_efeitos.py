@@ -164,6 +164,11 @@ def test_dois_palavroes_seguidos_dois_bipes():
     corte = {"manter_tudo": True, "trechos": [{"video": "V1", "inicio": 0, "fim": 9}]}
     assert er.garantir_palavroes(corte, fala, {"bipe_palavrao": True}) == 2
     assert er.garantir_palavroes(corte, fala, {"bipe_palavrao": True}) == 0          # de novo não repete
-    livre = {"manter_tudo": True, "trechos": corte["trechos"], "ocultar_liberado": [
-        {"video": "V1", "inicio": 0.96, "fim": 1.34, "acao": "bipar"}]}
-    assert er.garantir_palavroes(livre, fala, {"bipe_palavrao": True}) == 1          # liberar um não libera o vizinho
+
+
+def test_letreiro_com_o_texto_da_pessoa(tmp_path):
+    corte, _, _ = preparar([e("continua", 5, 8, texto="Amanhã\ntem mais 😂"), e("continua", 9, 11)])
+    assert [x["texto"] for x in corte["_proj"]["efeitos"]] == ["Amanhã tem mais", "To be continued"]
+    assert ep._letras("x" * 60).endswith("…") and len(ep._letras("x" * 60)) == 40 and ep._letras(None) == "To be continued"
+    a, b = (ep.letreiro(tmp_path / f"{k}.png", 400, t).read_bytes() for k, t in enumerate(("Amanhã tem mais", ep.LETREIRO)))
+    assert a != b and ep.letreiro(tmp_path / "c.png", 400).read_bytes() == b

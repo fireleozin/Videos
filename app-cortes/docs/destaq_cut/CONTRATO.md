@@ -1,4 +1,4 @@
-# Destaq Cut — contrato de construção (versão 0.5, 22/12/2026)
+# Destaq Cut — contrato de construção (versão 0.6, 22/12/2026)
 
 Este arquivo é a combinação entre as equipes que constroem o Destaq Cut ao mesmo tempo. **Os nomes, campos e formatos
 daqui já estão em uso por mais de uma equipe: não troque sem avisar o coordenador.** O que ainda não está aqui, cada
@@ -33,9 +33,9 @@ linha), ou faça a mudança mínima, marcada com `# destaq:`, e avise.
 
 | Equipe | Onde | É dona de |
 |---|---|---|
-| **núcleo** (sessão coordenadora) | branch principal | `cortes_app/destaq/{__init__,projeto,ops,preparo,destaq_api}.py`, `pipeline.py`, `servidor.py`, `limpeza.py`, `disco.py`, `fila.py`, `config.py`, `docs/API.md`, este contrato |
+| **núcleo** (sessão coordenadora) | branch principal | `cortes_app/destaq/{__init__,projeto,ops,preparo,conversa,destaq_api,celular_api}.py`, `origem.py`, `pipeline.py`, `servidor.py`, `limpeza.py`, `disco.py`, `fila.py`, `config.py`, `docs/API.md`, este contrato |
 | **motor** (imagem, tempo e legenda) | `claude/destaq-cut-motor` | `renderizar.py`, `editor_render.py`, `legendas.py`, `numeros.py`, `valores.py`, `pausas.py`, `copia_leve.py`, `placas.py`, `rostos.py`, `cenas.py`, `animacoes.py`; novos `cortes_app/destaq/{tempo,textos,base,janela,legenda_projeto}.py` |
-| **chat** (chat, IA e som) | `claude/destaq-cut-chat` | novos `cortes_app/ia/*` e `cortes_app/destaq/{interprete,vocabulario,ancoras,acervo,sugerir,ia,midia_item}.py`; `selecionar.py`, `critico.py`, `referencias.py`, `simulador.py`, `pedido.py`, `ditado.py`, `busca_fala.py`, `efeitos.py`, `extras_corte.py`, `musica_yt.py`, `memes.py`, `sfx.py`, `efeitos_prontos.py` |
+| **chat** (chat, IA e som) | `claude/destaq-cut-chat` | novos `cortes_app/ia/*` e `cortes_app/destaq/{interprete,modo,resposta,vocabulario,ancoras,acervo,sugerir,ia,midia_item,bipe_narracao}.py`; `selecionar.py`, `critico.py`, `referencias.py`, `simulador.py`, `pedido.py`, `ditado.py`, `busca_fala.py`, `efeitos.py`, `extras_corte.py`, `musica_yt.py`, `memes.py`, `sfx.py`, `efeitos_prontos.py` |
 | **tela** | `claude/destaq-cut-tela` | tudo em `web/src` para o Destaq Cut: `pages/DestaqCut.tsx`, `pages/destaq/*`, `lib/destaq/*`, `api/{destaq,tiposDestaq,destaqMock}.ts`, `components/AssAoVivo.tsx`, `lib/{libass,playerBase,moduloVazio}.ts`, e as mudanças de `Layout.tsx`, `App.tsx`, `index.css`, `index.html`, `vite.config.ts` |
 
 `web/dist`, `versao.json`, `versao.sig` e `CLAUDE.md`: só o coordenador. `requirements.txt` e `web/package.json`: pode
@@ -257,6 +257,16 @@ Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado,
 - **O lugar de um item volta inteiro ou não volta:** desfazer um "mudou de lugar" antigo devolve vídeo, começo e fim juntos, mesmo que
   outro pedido tenha aparado o item depois; se outro pedido já o levou para outro lugar, ele fica onde está.
 
+**Mudou na 0.6** (só acrescenta):
+
+- **Aparar a narração:** `midia.mudar` num item de narração aceita `linha`, `comeco` e `dur` (o menor é 0,2 s; `fim = inicio + dur`), além
+  do volume. `video`, `inicio`, `fim` e `inteiro` são ignorados ali. Caso no fim do `ops.json`.
+- **Vídeo que chega num projeto aberto é um pedido** ("Trouxe 2 vídeos"), que dá para desfazer: `trazer_videos(proj, videos, antes_de, por, quando,
+  uid)` → como `registrar`. Por dentro é a operação `video.inserir {video, antes_de}`, que só o servidor cria (a tela não precisa portar).
+  Link e cartão entram quando ficam prontos, como pedido do app. Os vídeos com que o projeto nasceu não são pedido.
+- **Desfazer quem criou leva tudo junto:** sem o pedido que fez a cópia ou trouxe o vídeo, os cortes e aparos feitos ali não contam (antes
+  sobrava um pedaço solto). Refazer devolve tudo. Dois pedidos que esperavam a fala valem na ordem em que entraram no vídeo.
+
 ## 7. Resposta do chat
 
 ```python
@@ -304,6 +314,14 @@ onde. Vale tocar no botão (a tela manda a opção `aqui:<vídeo>:<segundo>`) ou
 casos é `interprete.completar(guardado, texto, ctx)` com a agulha daquele ponto, e o **mesmo pedido** entra ali. Um pedido que esperava a fala
 e não achou a palavra vira `nao_achei` no mesmo cartão, em vez de esperar para sempre.
 
+**Certeza** (0.6). O pior erro é fazer a coisa errada com cara de certo: vale mais uma pergunta. Se sobrou palavra da frase sem uso, se a mesma
+palavra serviu para duas coisas ou se falta um detalhe que a pessoa não disse, a resposta é `confirmar` com o que foi entendido e o que
+ficou de fora ("Entendi: legenda amarela. Não entendi "xablau". Faço só isso?"). Nada que mude o vídeo sai de negação, pergunta,
+hipótese ou citação. Pedido educado ("pode pôr um zoom aqui?") é ordem; para tirar, **uma** coisa por cima do vídeo sai direto, e pedaço do
+vídeo ou mais de uma coisa vira `confirmar`. Resposta digitada a uma pergunta aberta: `interprete.responder_pendencia(resposta, texto, ctx)` →
+`{"opcao"}` ou None. "Desfaz tudo" com mais de 3 pedidos vem como `confirmar` **sem** `ops`: ao receber `aplicar`, o núcleo executa o botão
+`desfazer` que veio junto, com `n` (um pedido) ou `quantos` (os últimos N).
+
 Duas regras valem para tudo: **"isso", "essa parte"** = item escolhido, senão a frase da agulha, senão 3 s a partir dela;
 **"mais", "maior", "outra cor"** = último item mexido.
 
@@ -333,6 +351,10 @@ curta saem idênticos** (teste de igualdade obrigatório).
 - `aparencia`: mesclada sobre a aparência pronta do canal. Chaves novas: `legenda.cor_dinheiro`, `legenda.prefixo_dinheiro`,
   `legenda.caixa_alta`, `legenda.fundo`. Em 16:9 a legenda também obedece cor, tamanho, altura e verde.
 - `base`: enquadramento e trilhas de placa **gravados por vídeo**; a base leve, a janela e o vídeo final usam os mesmos.
+  Na 0.6 ganhou `"partes":[{"de","ate","arquivo"}]` e `"som"` (caminho do `.m4a`): com eles a janela lê a base, e não o original.
+- **A proteção é a do canal, igual em todo lugar** (0.6): `cfg["desfocar_placas"]` e `cfg["bipe_palavrao"]` valem na base, na janela e no vídeo
+  final. Ligada, aparece já no primeiro quadro; desligada, a base não procura nem borra placa (a prévia mostra o que o vídeo vai ter). Mudou
+  a chave do canal, a base daquele projeto é refeita. O botão "Placa e bipe" da tela diz o que está ligado; nenhum pedido do chat desliga.
 
 ```python
 # cortes_app/destaq/legenda_projeto.py (motor)
@@ -342,7 +364,10 @@ def fazer_pedaco(caminho, video, de, ate, corte, cfg, destino, cancelar=None) ->
 def fazer_som(caminho, video, corte, cfg, destino, cancelar=None) -> dict               # .m4a do vídeo inteiro, voz limpa, bipe
 def achar_placas(caminho, video, de, ate, cfg, cancelar=None) -> list                   # trilhas em % do quadro de origem
 def enquadrar(caminho, video, de, ate, formato, modo, cfg, cancelar=None) -> dict
-def tira_de_miniaturas(caminho, destino, passo_s=2.0, altura=54) -> dict                # {"url","passo_s","w","h","n"}
+def tira_de_miniaturas(caminho, destino, passo_s=2.0, altura=54) -> dict                # {"url","passo_s","w","h","n","colunas"}
+# 0.6: for de, ate in dividir(dur): enquadrar(...), achar_placas(...); juntar_enquadramento(lista) e juntar_placas(lista) ANTES de gravar em
+#      corte["base"][V] (a 1ª entrada das placas é {"tipo":"cobertura"}: não apagar nem mostrar; placas em %). fazer_som sem a fala devolve
+#      falta_fala: true e tem de ser refeito quando ela chegar. placa_no_ponto devolve fração de 0 a 1.
 # cortes_app/destaq/janela.py (motor)
 def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=None) -> Path  # t0/t1 no FINAL; lê a base quando existe
 ```
@@ -359,6 +384,8 @@ A pessoa pode trazer a gravação dela (`papel:"narracao"`, com `linha`, `comeco
   canal está ligado; não conseguiu ouvir = erro claro, nunca sai sem proteção.
 - **Legenda:** onde a narração fala, a legenda é a dela, com as mesmas regras (dinheiro, hora, número, troca, esconder). Num buraco de mais de
   1 s entre as frases dela, volta a legenda da cena. Sem narração, nada muda.
+- **Som:** a narração entra na mistura **depois** do passo que muda a velocidade do vídeo montado; se passasse por ele, sairia esticada e
+  diferente da prévia (0.6).
 - **Chat:** "quando eu falar X" procura também na narração; o item vai para a cena que está passando naquele instante.
 - Fora da 1ª versão: riscar palavra da narração e casar cena com narração.
 - **Ordem:** a proteção é obrigatória na 1ª versão. Legenda e chat da narração são a última onda e não seguram a entrega.
@@ -418,12 +445,20 @@ O que a 0.5 fixou:
   `ganho_db + volume_db` (`volume_db` −60 = mudo; `ganho_db` null = ainda não medido, use −6). `musicas[].ganho_previa` já tem o volume e o
   ajuste, no nível das **pausas** da fala: tire 8 dB enquanto alguém fala. Som mono não ganha nem perde nada.
 
+O que a 0.6 fixou:
+
+- `POST /videos` repetido (mesmo `uid`) não traz duas vezes e devolve o pedido daquela vez.
+- `ref` com pasta vai codificado (`%2F`) em `/arquivo/{ref}` e em `/acervo/{origem}/{ref}/arquivo`; o servidor aceita os dois jeitos.
+- **428** de `/ia`: `{"detail":{"mensagem":"frase","estimativa":{…}}}`.
+- Enquanto a base não chega, a prévia toca o **original com o som dele**, com um aviso só, que cobre as duas proteções ligadas no canal:
+  "Prévia provisória: a placa e o palavrão ainda aparecem aqui; no vídeo pronto saem protegidos". É só na tela de quem edita.
+- `borrar` por um toque na imagem (`ponto_no_quadro`) fica para depois da 1ª versão: o botão continua escondido.
+
 `preparo`: `{"V1":{"arquivo":"ok","onda":"ok","fala":{"estado":"fazendo","ate_s":620},"placas":{…},"base":{"estado":"fazendo","partes":[{"de":0,"ate":60,"url":"…"}],"url":null},"original":{"url":"…"}}}`.
 **A base vem só em partes** de ~60 s (`url` fica sempre null; `estado:"ok"` quando `partes` cobre o vídeo inteiro) e o som num
 arquivo só. Refazer uma parte ("Não é placa") cria um arquivo com **outro nome**: a `url` da parte muda e a antiga continua
 abrindo por alguns minutos.
-Enquanto a base não chega, o player toca o **original**, com o aviso "Aqui a placa ainda aparece; no vídeo pronto sai
-borrada" (chave `previa_original`, ligada). Se o navegador não tocar o original (HEVC), toca os pedaços da base que houver.
+Enquanto a base não chega, o player toca o **original**, com o aviso (chave `previa_original`, ligada). Se o navegador não tocar o original (HEVC), toca os pedaços da base que houver.
 
 Erros: `{"detail":"frase em português que a pessoa entende"}`. Mudança que chega com `rev_base` velha **não** é erro: aplica
 o que ainda tem alvo e devolve o resto em `recusadas`.

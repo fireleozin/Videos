@@ -1040,12 +1040,14 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     cor_leg = _cor_ass(leg.get("cor", "#FFFFFF"))
     destaque = _cor_tag(leg.get("cor_destaque", "#FFE14D"))
     branco = _cor_tag(leg.get("cor", "#FFFFFF"))
+    # Destaq Cut: a legenda ao vivo da tela mostra as mesmas cores do vídeo pronto (BT.709)
+    matriz = "\nYCbCr Matrix: TV.709" if leg.get("_projeto") is not None else ""
     cab = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
 PlayResY: {H}
 WrapStyle: 2
-ScaledBorderAndShadow: yes
+ScaledBorderAndShadow: yes{matriz}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
@@ -1288,8 +1290,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 # ---------------------------------------------------------------- legenda por projeto (Destaq Cut)
 def _regras_numeros(leg: dict) -> dict | None:
     """As regras de número do projeto para _palavras_prontas; None = nenhuma (a legenda de sempre)."""
-    if leg.get("_projeto") is None:
-        return None
+    if leg.get("_projeto") is None:       # corte automático: só o "R$" na frente, se a pessoa disse "sempre" (contrato 7.3)
+        return {"hora": None, "numeros": None, "prefixo": True} if leg.get("prefixo_dinheiro") is True else None
     r = {"hora": leg.get("hora"), "numeros": leg.get("numeros"), "prefixo": leg.get("prefixo_dinheiro") is True}
     return r if any(r.values()) else None
 
