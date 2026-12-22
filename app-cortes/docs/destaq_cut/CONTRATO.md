@@ -541,8 +541,8 @@ os botões `aqui` e `ouvir_de_novo`. Nunca "ouvi tudo e não achei". O pedido qu
 - **(1.1)** o pedido cita um lugar da imagem ("no painel", "na minha cara"): faz no meio, avisa e traz o botão `mirar`.
 
 Quem confere isso é `conferencia.py` (chat), um **segundo leitor** que parte das operações e risca da frase o que elas explicam. `interpretar` já o chama no fim (`conferencia.conferir(frase, resposta, ctx)`): o que era
-`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `conferencia.alternativas(frase, resposta, ctx)` e, se vier
-algo, mostra até 3 opções prontas no **mesmo** cartão (vira `escolher`); vazio = fecha e convida a dizer de outro jeito. Nada
+`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `interprete.nao_era_isso(frase, resposta, ctx)` (1.1; usa `conferencia.alternativas` por dentro) e mostra o que vier no
+**mesmo** cartão: um `nao_sei` com até 3 opções, o botão da IA e a frase original em `guardado`. Não muda nada sozinho. Todo `confirmar` traz [Aplicar] e [Não era isso]. Nada
 que mude o vídeo sai de negação, pergunta, hipótese ou citação. Pedido educado ("pode pôr um zoom aqui?") é ordem; para tirar, **uma** coisa por cima do vídeo sai direto, e pedaço do
 vídeo ou mais de uma coisa vira `confirmar`. Resposta digitada a uma pergunta aberta: `interprete.responder_pendencia(resposta, texto, ctx)` → `{"opcao"}` ou None.
 
@@ -604,7 +604,7 @@ Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo es
 
 **Três proteções na tela (1.1, depois da prova curta do chat).** Donos: chat e T2.
 
-- **Depois de um "Pronto", o vídeo vai para `ir_para`** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
+- **Depois de um "Pronto", e também ao abrir um cartão que pergunta (`confirmar` traz `ir_para`), o vídeo vai para lá** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
 - **Antes de gerar, "O que vai no vídeo":** os textos que vão aparecer (com o momento), legenda ligada ou não, músicas, quantos pedaços saíram e o que ficou sem resposta. Sai do `projeto`, sem rota nova. Tocar numa linha leva ao lugar.
 - **"Não entendi" nunca é beco sem saída:** `nao_sei` e `nao_achei` trazem até 3 caminhos prontos, os mais perto do que foi dito (opções com `ops`, ou o botão do painel certo), mais [Escrever de outro jeito] e, com a IA paga ligada, [Perguntar à IA] com o preço.
 
@@ -715,7 +715,7 @@ def tira_de_miniaturas(caminho, destino, passo_s=2.0, altura=54, cancelar=None) 
 def placa_no_ponto(base_do_video, video, s, x, y, info, formato, copia=0) -> dict | None      # x, y do quadro do projeto; volta em fração da filmagem
 def area_na_origem(base_do_video, s, area, info, formato) -> dict | None                # {"x","y","w","h"}; None = fora da imagem, ou enquadramento por olhar
 def quadros_do_desfoque(base_do_video, desfoque, info, formato) -> list                 # (1.1) [[s,x,y,w,h]] em fração do quadro do projeto
-def seguir_area(caminho, video, s, area, de, ate, cfg, cancelar=None) -> dict           # (1.1) {"trilha":[[s,x,y,w,h]],"inicio","fim","perdeu":bool}
+def seguir_area(caminho, video, s, area, de, ate, cfg, cancelar=None) -> dict           # (1.1) {"trilha":[[s,x,y,w,h]],"inicio","fim","perdeu":bool,"perdeu_em":[s],"saiu_em":[s],"paradas":[{"s","motivo"}]}
 class Cancelado(RuntimeError)
 # cortes_app/destaq/janela.py (motor)
 def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=None) -> Path  # videos = {"V1": caminho}; t0/t1 no FINAL; lê a base quando existe
@@ -826,6 +826,9 @@ Placa que o app não achou e rosto de passageiro andam: caixa parada deixa o alv
 - **Seguir (N‑B agenda, M1 faz):** o item entra na hora com `estado:"seguindo"` e a caixa parada; sem `inicio` e `fim`, ele nasce de `s` a `s` + 3 s; `base.seguir_area` anda para trás e para a frente até perder o alvo, a câmera trocar ou 30 s de cada lado, e N‑B grava `trilha`, `inicio`, `fim` e `estado` por `projeto.mudar`. Passa na frente dos
   pedaços da prévia. O motor já segue placa **achada por ele** pela aparência (`placas.seguir_trilhas`); seguir uma caixa marcada à mão, e um rosto, **não foi provado**: M1 prova primeiro, em vídeo sintético e filmagem local. Se rosto não der, a caixa fica parada e a tela diz.
 - **Perdeu o alvo:** `estado:"perdeu"`; a tela leva a agulha ao ponto e pede "Perdi o alvo aqui. Marque de novo." A marca nova continua a proteção dali.
+- **Coberto ou avisado (1.1).** `desfoques[].paradas` = `[{"s","motivo"}]`: todo lugar em que o borrão acaba e o vídeo pedido continua (`perdeu`, `saiu`, `troca` de câmera, `limite` dos 30 s). N‑B grava, `projeto.publico`
+  manda, a tela marca na linha do tempo e em "O que vai no vídeo", e `GET P/gerar` põe em `avisos`. Textos: `perdeu`, `limite` e `troca`: "Perdi o alvo aqui. Marque de novo."; `saiu`: "Saiu da imagem aqui. Se voltar, marque de novo."
+  Quem sai é procurado por uns 3 s; voltou, continua coberto. N‑B pede com `de=0` e `ate`=duração, e apara no `inicio` e no `fim` que a pessoa escolheu.
 - **Vídeo final e janela** esperam as trilhas (`preparo.seguidos(lote, esperar=True)`), como esperam a narração. `editor_render.areas_borrar` usa `trilha` quando há.
 - **Tela:** desenha `desfoques[].quadros`, que vêm prontos do servidor com o recorte do momento: a caixa da prévia é a do vídeo pronto.
 - **Não entra na base**, de propósito: mexer no borrão não refaz a prévia.
@@ -924,7 +927,8 @@ interface ParteEnquadro { id: string; inicio: number; fim: number; modo: ModoEnq
 interface Item { modo?: 'cartao' | 'alfa' | 'screen' | 'multiply' | 'lumakey' | 'colorkey' | null; tela_cheia?: boolean; x_pct?: number; y_pct?: number }
 interface Risco { emenda?: [number, number] }
 interface MusicaProj { ganho_previa?: number | null }
-interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][] }
+interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][]
+  paradas?: { s: number; motivo: 'perdeu' | 'saiu' | 'troca' | 'limite' }[] }
 interface Regra { sempre?: boolean }
 type NomeOp = … | 'dado.ignorar' | 'video.inserir' | 'desfoque.mudar' | 'placa.voltar' | 'dado.voltar'
 interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
@@ -1307,7 +1311,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **Núcleo, N‑C**
 - (1.1) **`sempre._por_nos_cortes` no canal padrão grava em `cfg["aparencia"]`**; o estilo próprio que nasceu ali sai quando a regra sai; `so_cortes`; `destaq_regras` em `canais_api.py`, `canais.py` e `pacote_canal.py` (§7.3).
 - (1.1) `area_no_quadro` guarda `s` e `segue` e deixa de gravar `quadro`; caixa que já vem em `x, y, w, h` (§8.6).
-- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `conferencia.alternativas`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
+- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `interprete.nao_era_isso`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
 - (1.1) Rotas: `lixeira`, `como`, `em`, `seguro`, `ditado/aquecer` (§9); os passos novos do roteiro (§12.1).
 
 **Núcleo, N‑D**
