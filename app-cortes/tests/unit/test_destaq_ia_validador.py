@@ -904,3 +904,11 @@ def test_video_pelo_nome_do_arquivo(proj, pedido, sai):
     proj[0]["videos"][0]["nome"] = "cozinha.mp4"
     e = D.montar(proj[0], pedido, None, falas=proj[1])
     assert json.loads(e.texto)["pedido"].partition(" (T")[0] == sai and "GH010002" not in e.texto.upper()
+
+
+def test_frase_da_ordem_conta_pela_ordem_de_agora():
+    """Depois de mudar a ordem, "vídeo 1" é o primeiro da montagem de agora, como o chat sem IA conta."""
+    p = {"videos": [{"id": v} for v in ("V1", "V2", "V3")], "trechos": [{"video": v} for v in ("V3", "V1", "V2")]}
+    assert D._frase_da_ordem("V2 antes de V3", p) == "põe o vídeo 3 antes do vídeo 1"
+    p["trechos"] = [{"video": "V3"}, {"video": "V1"}]                          # V2 foi todo cortado: não tem lugar
+    assert D._frase_da_ordem("V2 antes de V3", p) == ""

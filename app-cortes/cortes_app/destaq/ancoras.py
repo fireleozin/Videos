@@ -373,6 +373,12 @@ def limpo(ctx) -> dict:
             **{c: ctx.get(c) if isinstance(ctx.get(c), str) else None for c in ("selecionado", "ultimo")}}
 
 
+def ordem_dos_videos(proj: dict) -> list:
+    """Os vídeos na ordem em que aparecem agora: "o segundo" é o segundo da montagem de agora."""
+    return list(dict.fromkeys(t["video"] for t in proj.get("trechos") or [] if t.get("video"))) or [
+        v["id"] for v in proj.get("videos") or []]
+
+
 def resolver(ancora: dict, ctx: dict) -> list:
     """[{"video","inicio","fim","final","antes","achado","depois"}] em segundos de origem; vazia = não achou.
 
@@ -666,7 +672,7 @@ class Leitor:
 
     def video(self, i: int):
         """(id, próximo) de "[do] vídeo 2", "[do] segundo vídeo"."""
-        ids = [v["id"] for v in (self.ctx.get("projeto") or {}).get("videos") or []]
+        ids = ordem_dos_videos(self.ctx.get("projeto") or {})
         j = i
         while self.c(j) in ("de", "do", "no", "o", "da", "em", "pro", "ao"):
             j += 1

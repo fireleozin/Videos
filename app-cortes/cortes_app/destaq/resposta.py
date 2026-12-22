@@ -231,6 +231,7 @@ _DE_RECUSAR = _SEM_COISA | set(V.OBJETO) | set(V.ACAO) | set(
             "verdade "
     "obrigado obrigada valeu dispenso questao faz ja tem mais mim acho carece nenhum nenhuma quieto pra bom otimo "
             "hoje texto "
+    "ideia historia botei coloquei pus fiz escrevi "
     "mexer mexe disso nisso dessa desse titulos textos frase titulo lado paz mao larga cima enquanto tava gostei "
             "hum faz falta".split())
 
@@ -238,7 +239,50 @@ _DE_RECUSAR = _SEM_COISA | set(V.OBJETO) | set(V.ACAO) | set(
 def pede_texto(resposta) -> bool:
     """A pergunta aberta é "O que eu escrevo?"?"""
     g = resposta.get("guardado") if isinstance(resposta, dict) else None
-    return bool(re.match(r"(escreve|titulo) …", str((g or {}).get("frase") or "")))
+    return bool(re.match(r"(escreve|titulo) (meu @ )?…|troca o texto pra …", str((g or {}).get("frase") or "")))
+
+
+# recusa clara em qualquer pergunta ou cartão: deixar a coisa como está, mudar de ideia ou pular
+_RABO_FICA = (r"( (ai|aqui|la|assim|quieto|quieta|mesmo|sim|sem|inteiro|inteira|todo|toda|em paz|entao|ficar|no "
+        "video|onde (ta|esta)|no lugar|por enquanto|"
+              r"(como|do jeito que) (ta|esta|tava|estava)))*")
+_COISA_FICA = r"(el[ea]s?|iss?[oa]|tudo|(o|a|os|as|ess[ea]s?|est[ea]s?|aquel[ea]) \w+( d[aeo]l[ea]| d[eoa] (la|\w+))?)"
+_CLARA = re.compile(
+    r"(e |eu |entao |melhor |acho |que |bem |ainda |mas |prefiro |vou |pode |quero |vamos |so )*"
+    r"((deix(a|ar|e|o)|mant(em|er|enha|enho)|segura|conserva)( " + _COISA_FICA + r")?" + _RABO_FICA + r"|"
+    r"(" + _COISA_FICA + r" )?(tem que |vai |pode |precisa |deve |ainda )?(fica\w*|fique\w*|continu\w+|permanece)( "
+            "" + _COISA_FICA
+    + r")?" + _RABO_FICA + r"|"
+    r"(eu )?(mudei|mudo|troquei) de ideia.*|repensei.*|me arrependi.*|(pula|pular|passa|passo|proxima)( "
+            "(essa|esse|isso|essa (parte|"
+    r"pergunta)))?|(depois|outra hora|mais tarde)( (eu )?(vejo|penso|decido|resolvo|faco|escolho|digo))?|"
+    r"(ainda |eu )*(vou|deixa eu|preciso|quero|to|estou|tenho que) (pensa\w*|ver|decidi\w*|resolver)( "
+            "(melhor|depois|nisso|isso|um pouco|"
+    r"ainda|com calma|antes))*|(nao|nem) (decidi|resolvi|pensei|escolhi)( (ainda|nisso|direito))*|"
+    r"fica pra (depois|proxima|outra hora)|deixa (pra depois|sem)( \w+)?|"
+    r"nao "
+            "(corta|tira|apaga|mexe|muda|troca|bota|poe|coloca|baixa|escreve|remove|aplica|faz|faca|acelera|muta|precisa|quero|tire|corte)"
+    r"( (nao|mais|nada|ainda|" + _COISA_FICA + r"))*)")
+
+
+def recusa_clara(texto: str) -> bool:
+    """"não, essa parte fica", "deixa ele", "mudei de ideia", "pula", "vou pensar": fecha qualquer pergunta."""
+    if not _e_fala(texto) or re.search(r"\d", texto) or ordem_depois(texto):
+        return False
+    clara, nao = False, bool(re.match(r"(?i)\s*n[aã]o\b", texto))
+    for p in _partes(re.sub(
+                r"(?i)^\s*(n[aã]o|ah|hum|pensando bem|na verdade|ali[aá]s|opa|pera|calma|bom|olha)\s*[,.]\s*", "",
+                        texto)):
+        p = re.sub(r"^((ah|hum|olha|mano|cara|pensando bem|na verdade|eh|nao nao) )+", "", p)
+        if any(w in V.ORDINAIS or w in V.CORES for w in p.split()) or _tem_ordem(p):
+            return False
+        if _CLARA.fullmatch(p) or _e_recusa(p):
+            clara = True
+        elif _TA_BOM.match("ah " + p):
+            clara = clara or nao                           # "não, tá bom assim"
+        elif not _SO_ENCHE.fullmatch(p):
+            return False
+    return clara
 
 
 def recusa_o_texto(texto: str) -> bool:
@@ -247,6 +291,15 @@ def recusa_o_texto(texto: str) -> bool:
     ps = _partes(texto)
     if not _e_fala(texto) or not ps or re.match(r"nao para\b", ps[0]):
         return False
+    if any(_CLARA.fullmatch(p) and not re.match(r"nao |(quero|vou|eu quero) ver", p) for p in ps):
+        return True                                        # "mudei de ideia", "pula", "deixa ele"
+    if ps[0] in ("nao", "nao nao") and len(ps) > 1 and _TA_BOM.match("ah " + ps[1]):
+        return True                                        # "não, tá bom assim"
+    if any(_JA.fullmatch(p) and (re.match(r"nao |nem |deixa |esquece ", p) or set(p.split()) & set(
+                V.OBJETO)) for p in ps):
+        return True                                        # "deixa já tem o do sítio", "opa, já tinha texto"
+    if any(_e_recusa(p) and all(w in _DE_RECUSAR for w in p.split()) for p in ps):
+        return True
     return ps[0] in ("deixa", "esquece", "desisti", "cancela", "melhor nao", "nao precisa", "nem precisa",
                 "nao quero") or all(
         w in _DE_RECUSAR for p in ps for w in p.split())
@@ -294,6 +347,11 @@ def _responder(resposta: dict, texto: str) -> dict | None:
     if pede_texto(resposta) and not _e_fala(texto):        # "O que eu escrevo?" "\"não quero\"": é o texto
         return None
     escreve = pede_texto(resposta)
+    fica = str((resposta.get("guardado") or {}).get("frase") or "") if isinstance(resposta.get("guardado"),
+                dict) else ""
+    # "O que fica no vídeo?" "essa parte fica": aí é a resposta
+    if recusa_clara(texto) and not fica.startswith("deixa só") and (not escreve or recusa_o_texto(texto)):
+        return {"opcao": "nao"}
     if (larga(texto) or recusa(texto)) and (not escreve or recusa_o_texto(
                 texto)) or tipo == "completar" and nega_a_pergunta(texto) or " ".join(V.norma_frase(
                 texto)) == "pode deixar":

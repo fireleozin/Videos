@@ -1806,8 +1806,8 @@ def test_ainda_ouvindo():
     ("tira o começo", "0:10", "aplicado", "trecho.cortar @V1:0"),
     ("acelera o trânsito", "de 1:10 a 1:20", "aplicado", "efeito.inserir tipo=velocidade @V1:70"),
     ("escreve quando eu falar patrão", "CHEGOU", "aplicado", "texto.inserir texto=CHEGOU"),
-    ("bota um título", "Dia de corre", "aplicado", "texto.inserir texto=Dia_de_corre @V1:0"),
-    ("nome do convidado qnd eu falar patrão", "Zeca", "aplicado", "texto.inserir texto=Zeca"),
+    ("bota um título", "Dia de corre", "confirmar", "texto.inserir texto=Dia_de_corre @V1:0"),
+    ("nome do convidado qnd eu falar patrão", "Zeca", "confirmar", "texto.inserir texto=Zeca"),
     ("câmera lenta quando ele tropeça na calçada", "aqui", "aplicado", "efeito.inserir tipo=velocidade @V1:285.9"),
     ("bota um som", "risada", "escolher", "midia.inserir"),
     ("corta", "de 1:10 a 1:20", "aplicado", "trecho.cortar @V1:70"),
@@ -2656,7 +2656,7 @@ def _cartao(tipo, *nomes, todas=False):
     ("sim", None, None, "aplicar"), ("pode baixar", None, None, None), ("baixa", None, None, None),
     ("baixa a primeira", None, "o1", None), ("a segunda", "o2", "o2", None), ("manda bala", None, None, "aplicar"),
     ("tá", None, None, "aplicar"), ("acho que sim", None, None, "aplicar"), ("👍🏽", None, None, "aplicar"),
-    ("👎", "nao", "nao", "nao"), ("ok mas menos", None, None, None), ("não corta", None, None, None)])
+    ("👎", "nao", "nao", "nao"), ("ok mas menos", None, None, None), ("não corta", "nao", "nao", "nao")])
 def test_resposta_ao_cartao(texto, escolher, baixar, confirmar):
     cartoes = (_cartao("escolher", "Risada fina", "Risada grossa", "Plateia", todas=True),
                _cartao("baixar", "Risada fina", "Risada grossa"),
@@ -3588,16 +3588,81 @@ def test_nao_respondeu_deixa_como_estava_e_da_para_responder_de_novo(com_confere
     assert r["botoes"] == [{"id": "responder", "rotulo": "Responder de novo"}]
 
 
-@pytest.mark.parametrize("texto, tipo", [
-    ('"não quero"', "aplicado"), ("NÃO PARA", "aplicado"), ("bora trabalhar", "aplicado"), ("não para", "completar"),
-    ("sem medo", "completar"), ("aqui tá lindo", "confirmar"), ("legenda maior", "confirmar")])
-def test_o_que_eu_escrevo(texto, tipo, com_conferencia):
+@pytest.mark.parametrize("texto, tipo, no_cartao", [
+    ('"não quero"', "aplicado", "aplicado"), ("NÃO PARA", "aplicado", "aplicado"), ("bora trabalhar", "confirmar", "aplicado"),
+    ("não para", "confirmar", "aplicado"), ("sem medo", "confirmar", "aplicado"), ("aqui tá lindo", "confirmar", "aplicado")])
+def test_o_que_eu_escrevo(texto, tipo, no_cartao, com_conferencia):
     g = _q("escreve")["guardado"]
     assert K.responder_pendencia(_q("escreve"), texto) is None
     r = I.completar(g, texto, CTX["reforma"])
-    assert r["tipo"] == tipo, r
-    if tipo == "completar":
-        assert r["pergunta"] == "Escrevo isso ou deixo sem texto?" and [b["id"] for b in r["botoes"]][:2] == ["exemplo", "nao"]
+    assert r["tipo"] == tipo and r["ops"][0]["texto"] == texto.strip('"'), r
+    if tipo == "confirmar":
+        assert r["resumo"] == f"Vai aparecer: “{texto}”. Escrevo?" and r["ir_para"]
+        assert r["botoes"] == [{"id": "aplicar", "rotulo": "Escrever"}, {"id": "nao", "rotulo": "Deixa pra lá"}]
+        assert K.responder_pendencia(r, "sim") == {"opcao": "aplicar"}
+    r = I.completar(g, texto, {**CTX["reforma"], "do_cartao": True})
+    assert r["tipo"] == no_cartao and r["ops"][0]["texto"] == texto.strip('"'), r
+
+
+LIVRES = """mudei de ideia|pula|vou pensar|vou deixar sem|meta batida|bora trabalhar|bom dia|obra pronta|não para|sem medo|ficou lindo|
+aqui tá lindo|tanto faz|sei lá|pode ser|o que você quiser|qualquer coisa|obrigado|valeu|legal|hum|deixa eu ver|espera|peraí|não sei|
+tira ela|corta o cabelo|chegamos|a vida é dura|quarenta e cinco|reforma da cozinha|olha isso|que legal|minha casa|hoje tem|
+segunda feira|antes e depois|esse aí|igual o outro|o nome da obra|casa nova|muito bom|já era|acabou|kkk|parabéns|isso"""
+
+
+@pytest.mark.parametrize("pergunta", ["escreve", "escreve no final", "bota um texto", "quero um título"])
+def test_texto_do_campo_livre_nunca_e_escrito_direto(pergunta, com_conferencia):
+    r, frases = _q(pergunta), [x.strip() for x in LIVRES.split("|")]
+    assert len(frases) >= 40
+    for f in frases:
+        op = K.responder_pendencia(r, f)
+        assert op in (None, {"opcao": "nao"}), (f, op)
+        x = I.completar(r["guardado"], f, CTX["reforma"])
+        assert not [y for y in x["partes"] or [x] if y["tipo"] == "aplicado"], (f, x)
+
+
+FECHA = """não, essa parte fica|não, melhor deixar ele|não corta|não, esse vídeo fica|pensando bem, deixa ele aí|deixa ele|ele fica|
+quero que fique|mudei de ideia|pula|vou pensar|deixa|deixa pra lá|não quero|não precisa|esquece|melhor não|não, deixa|
+não, deixa os textos|deixa ela|ela fica|deixa isso aí|deixa assim|essa parte fica|não, fica assim|a música fica|deixa a música|
+não tira|não mexe|não apaga|não, não corta|quero que ele fique|quero que ela continue|prefiro que fique|melhor deixar|
+melhor deixar como tá|acho melhor deixar ele|vou deixar sem|vou deixar assim|vou deixar ele|deixa sem|pula essa|passa|
+depois eu vejo|mais tarde|outra hora|vou ver depois|deixa eu pensar|preciso pensar|ainda não decidi|mudei de ideia, deixa|
+na verdade deixa ele|não, pode deixar ele|fica pra depois|não, já tem|não, tá bom assim|cancela|desisti|não, obrigado|
+não, quero que fique|deixa ele quieto|deixa o vídeo inteiro|repensei|agora não"""
+
+
+@pytest.mark.parametrize("ctx, pergunta, tipo", [
+    ("reforma", "corta o segundo vídeo", "confirmar"), ("reforma", "tira os textos", "confirmar"), ("reforma", "bota música", "completar"),
+    ("reforma", "escreve", "completar"), ("reforma", "tira o texto", "escolher"), ("reforma", "muda a cor da legenda", "escolher"),
+    ("reforma", "bota um zoom quando eu falar abacaxi", "nao_achei"), ("podcast", "põe um suspense aqui", "baixar")])
+def test_recusa_clara_fecha_qualquer_cartao(ctx, pergunta, tipo, com_conferencia):
+    r, frases = _q(pergunta, ctx), [x.strip() for x in FECHA.split("|")]
+    assert r["tipo"] == tipo and len(frases) >= 60
+    assert not [f for f in frases if K.responder_pendencia(r, f) != {"opcao": "nao"}]
+
+
+def test_resposta_com_conteudo_nao_e_recusa(com_conferencia):
+    corte, qual, cor = _q("corta o segundo vídeo"), _q("tira o texto"), _q("muda a cor da legenda")
+    for f in ("não, em 1:20", "não, bota um zoom em 1:20", "não, corta o primeiro vídeo", "deixa a legenda amarela", "deixa ele em 1:00",
+              "essa parte fica mais lenta", "deixa ele maior"):
+        assert K.responder_pendencia(corte, f) is None, f
+    assert K.responder_pendencia(qual, "não, o segundo") == {"opcao": "o2"}
+    assert K.responder_pendencia(cor, "deixa verde") == {"opcao": "o1"}
+
+
+@pytest.mark.parametrize("antes, video", [("bota o segundo vídeo primeiro", "V2"), ("passa o primeiro vídeo pro final", "V1"),
+                                          ("tira de 5:00 a 5:10", "V2")])
+@pytest.mark.parametrize("depois, op", [("tira o som dele", "volume.definir"), ("acelera ele também", "efeito.inserir")])
+def test_dele_depois_de_mover_ou_cortar_e_aquele_video(antes, video, depois, op, com_conferencia):
+    r, _c = _conversa("reforma", antes, depois)
+    assert r["tipo"] == "confirmar" and [(o["op"], o["video"], o["inicio"]) for o in r["ops"]] == [(op, video, 0.0)], r
+
+
+def test_nome_e_numero_do_video_depois_de_mudar_a_ordem(com_conferencia):
+    r, _c = _conversa("reforma", "bota o segundo vídeo primeiro", "acelera o casa1")
+    assert [o["video"] for o in r["ops"]] == ["V1"]
+    r, _c = _conversa("reforma", "bota o segundo vídeo primeiro", "acelera o primeiro vídeo")
+    assert r["tipo"] == "confirmar" and [o["video"] for o in r["ops"]] == ["V2"]
 
 
 def test_pedido_novo_depois_da_recusa_vai_com_cartao(com_conferencia):
@@ -3625,6 +3690,7 @@ def test_ela_e_a_coisa_do_ultimo_pedido_e_nunca_corta(antes, familia, com_confer
 
 
 @pytest.mark.parametrize("tira, fica", [("tira a legenda", "não, deixa a legenda"), ("tira a música", "não, deixa a música"),
+                                        ("tira a música", "não, pode deixar a música"),
                                         ("tira a legenda do segundo vídeo", "não, volta a legenda")])
 def test_nao_deixa_a_coisa_desfaz_o_que_tirou(tira, fica, com_conferencia):
     r, _c = _conversa("reforma", tira, fica)
@@ -3645,3 +3711,12 @@ def test_musica_que_so_toca_num_video(com_conferencia):
     assert r["tipo"] == "info" and "não toca música" in r["resumo"]
     r, _c = _conversa("reforma", "abaixa a música", "tira ela do primeiro vídeo")
     assert r["tipo"] == "confirmar" and [o["op"] for o in r["ops"]] == ["musica.apagar"]
+
+
+@pytest.mark.parametrize("frase, comeca", [
+    ("não gostei, volta como tava", "Desfaço o último? Zoom em 1:20."), ("não gostei do resultado", "Desfaço o último? Zoom"),
+    ("tira isso, não gostei", "Desfaço o último? Zoom"), ("não gostei do zoom", "Desfaço este pedido"),
+    ("não gostei do foguete", "Não achei esse pedido"), ("desfaz o foguete", "Não achei esse pedido")])
+def test_nao_gostei_so_diz_que_nao_achou_se_a_pessoa_citou(frase, comeca, com_conferencia):
+    r, _c = _conversa("reforma", "bota um zoom em 1:20", frase)
+    assert r["tipo"] == "controle" and r["resumo"].startswith(comeca) and r["botoes"][0]["n"] == 90, r

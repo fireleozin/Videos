@@ -1545,8 +1545,9 @@ def validar(resp, envio: Envio, proj: dict, buscar_acervo=None) -> Resultado:
 
 def _frase_da_ordem(v, proj: dict) -> str:
     """"V2 antes de V1" -> a frase que o chat sem IA faz. A tabela não deixa a IA mudar a ordem: a pessoa manda."""
+    from .ancoras import ordem_dos_videos
     m = re.fullmatch(r"(v\d{1,3}) (antes|depois) d[eoa] (v\d{1,3})", _norm(v))
-    ids = [x["id"] for x in proj.get("videos") or []]
+    ids = ordem_dos_videos(proj)                          # "vídeo 2" é o segundo de agora, não o segundo que chegou
     if not m or m.group(1) == m.group(3) or not {m.group(1).upper(), m.group(3).upper()} <= set(ids):
         return ""
     a, b = (ids.index(m.group(k).upper()) + 1 for k in (1, 3))
