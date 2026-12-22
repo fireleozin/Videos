@@ -290,7 +290,7 @@ def test_pergunta_que_ja_recebeu_outra_fala_so_responde_pelo_botao():
 
 def test_resumo_diz_qual_cor():
     nomes = {"#FFFFFF": "branca", "#fff": "branca", "#FFD400": "amarela", "#3EE58A": "verde", "#FF4040": "vermelha", "#3FA9FF": "azul", "#000000": "preta",
-             "#FF8A1F": "laranja", "#FF6EC7": "rosa"}
+             "#FF8A1F": "laranja", "#FF6EC7": "rosa", "#B8BDC4": "cinza", "#C8A2F0": "lilás"}
     for cor, nome in nomes.items():
         assert ops.nome_da_cor(cor).split("-")[0] == nome, (cor, ops.nome_da_cor(cor))
     r = ops.registrar(proj(), [{"op": "regra.definir", "chave": "legenda.cor", "valor": "#FFD400"}])

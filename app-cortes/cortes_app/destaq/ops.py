@@ -2135,7 +2135,7 @@ def _curto(s, n: int = 28) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
-_CORES = {"branca": (255, 255, 255), "preta": (0, 0, 0), "cinza": (128, 128, 128), "vermelha": (230, 40, 40), "laranja": (255, 140, 30),
+_CORES = {"branca": (255, 255, 255), "preta": (0, 0, 0), "cinza": (128, 128, 128), "cinza-clara": (186, 190, 196), "vermelha": (230, 40, 40), "laranja": (255, 140, 30),
           "amarela": (255, 212, 0), "verde": (62, 229, 138), "verde-escura": (20, 110, 50), "azul-clara": (120, 210, 255), "azul": (40, 110, 240),
           "rosa": (255, 110, 190), "roxa": (155, 93, 229), "lilás": (200, 162, 240), "marrom": (120, 70, 35), "bege": (235, 215, 180)}
 
