@@ -9,6 +9,7 @@ import type { CorpoChat } from '../../../api/destaq'
 import type { OpcaoChat, RespostaChat, RespostaPedido, TipoResposta } from '../../../api/tiposDestaq'
 import { Botao } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
+import { DEIXAR } from '../../../lib/destaq/controle'
 import { finalMaisPerto } from '../../../lib/destaq/edl.ts'
 import { dentroDe, useEditor } from '../editor'
 import { apiDestaq } from '../../../api/destaq'
@@ -40,6 +41,8 @@ export interface PropsCartao {
   naoFoi?: boolean
   /** a pessoa já pediu outra coisa e o app já respondeu: o "não entendi" de antes não fica com botões abertos */
   velho?: boolean
+  /** "Responder de novo": a pergunta que a pessoa largou volta a esperar resposta */
+  reabrir?: () => void
   /** dentro da aba Pedidos: sem moldura própria */
   solto?: boolean
 }
@@ -74,8 +77,9 @@ export function Cartao(x: PropsCartao) {
   // não deu para ouvir é outra coisa que "ouvi tudo e não achei"
   const surdos = semOuvir(projeto, preparo)
   const naoVeio: RespostaChat = surdos.length ? { tipo: 'nao_achei', resumo: naoOuvi(surdos.map((v) => v.nome)), guardado: pend?.resposta.guardado, botoes: [{ id: 'ouvir_de_novo', rotulo: 'Ouvir de novo' }] } : NAO_ACHEI
-  if (pend) {
-    n.current = pend.n
+  if (pend) n.current = pend.n
+  // já respondida: fica a pergunta que a pessoa respondeu, e não a que o app trocou no caminho
+  if (pend && !x.respondida) {
     viva.current = !pend.resposta?.tipo ? null : pend.resposta.tipo === 'esperando' && acabou ? naoVeio : pend.resposta
   }
   const r = (pendencia && viva.current) || x.resposta
@@ -106,16 +110,13 @@ function Miolo(x: PropsCartao) {
     case 'escolher': return (
       <>
         <Texto>{r.pergunta || r.resumo || 'Qual delas?'}</Texto>
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : !r.opcoes?.length ? <>{x.pendencia && <Meios resposta={r} pendencia={x.pendencia} responder={responder} />}{mais}</> : (
+        {respondida ? <Resposta resposta={r} opcao={respondida} /> : !r.opcoes?.length ? <>{x.pendencia && <Meios resposta={r} pendencia={x.pendencia} responder={responder} />}{mais}<Largar {...x} /></> : (
           <>
             {semInternet && r.opcoes.some((o) => o.midia) && nota('Sem internet. Aqui estão os que já estão neste PC.')}
             <Opcoes opcoes={r.opcoes ?? []} escolher={(o) => void responder(o)} acao="Escolher" />
-            <Botoes>
-              {r.todas && <Botao tam="sm" icone={CheckCheck} onMouseDown={semFoco} onClick={() => responder('todas')}>Em todas</Botao>}
-              <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>{(r.opcoes?.length ?? 0) > 1 ? 'Nenhuma destas' : 'Não é isso'}</Botao>
-            </Botoes>
             {x.naoFoi && <Botoes><IrPara para={ondeDa(r)} /></Botoes>}
             {mais}
+            <Largar {...x} antes={r.todas && <Botao tam="sm" icone={CheckCheck} onMouseDown={semFoco} onClick={() => responder('todas')}>Em todas</Botao>} />
           </>
         )}
       </>
@@ -130,8 +131,7 @@ function Miolo(x: PropsCartao) {
     case 'esperando': return (
       <>
         <Texto>{r.resumo}</Texto>
-        {respondida ? <Resposta resposta={r} opcao={respondida} /> : x.pendencia && <Botoes><Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => void responder('nao')}>Desistir</Botao></Botoes>}
-        {mais}
+        {respondida ? <><Resposta resposta={r} opcao={respondida} />{mais}</> : <>{mais}<Largar {...x} /></>}
       </>
     )
     case 'baixar': {
@@ -142,13 +142,10 @@ function Miolo(x: PropsCartao) {
           {respondida ? <Resposta resposta={r} opcao={respondida} /> : (
             <>
               {os.length > 1 && <Opcoes opcoes={os} escolher={(o) => void responder(o)} acao="Baixar e pôr" />}
-              <Botoes>
-                {os.length <= 1 && <Botao tam="sm" icone={Download} onMouseDown={semFoco} onClick={() => responder(os[0]?.id ?? 'aplicar')}>Baixar e pôr</Botao>}
-                <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Agora não</Botao>
-              </Botoes>
               {semInternet && nota('Sem internet agora. Baixe quando ela voltar, ou escolha um que já está neste PC em Colocar.')}
               {os.length === 1 && os[0].rotulo && <p className="mt-1.5 text-[13px] text-texto2">Vai baixar: {os[0].rotulo}</p>}
               {mais}
+              <Largar {...x} antes={os.length <= 1 && <Botao tam="sm" icone={Download} onMouseDown={semFoco} onClick={() => responder(os[0]?.id ?? 'aplicar')}>Baixar e pôr</Botao>} />
             </>
           )}
         </>
@@ -182,7 +179,21 @@ function Entendido({ resposta: r, confirma }: { resposta: RespostaChat; confirma
   )
 }
 
-/** "Faço assim?": os dois botões que fecham o cartão. Ficam sempre à vista, no pé do cartão, mesmo que a proposta seja mais
+/** O pé do cartão: gruda embaixo quando o cartão é mais alto que a conversa, e por isso está sempre à vista. */
+const classePe = (solto: boolean | undefined) => cx('sticky bottom-0 z-[1] border-t border-linha', solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : '-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2 px-2')
+/** "Deixa pra lá" existe em toda pergunta aberta. Sem pergunta guardada no app, só fecha o cartão. */
+const deixar = (x: PropsCartao) => { if (x.pendencia) void x.responder(DEIXAR); else x.marcar('nao') }
+function Largar({ antes, depois, ...x }: PropsCartao & { antes?: ReactNode; depois?: ReactNode }) {
+  return (
+    <div data-largar className={cx(classePe(x.solto), 'mt-2 flex flex-wrap gap-1.5 py-1.5')}>
+      {antes}
+      <Botao tam="sm" variante={antes ? 'fantasma' : 'secundario'} onMouseDown={semFoco} onClick={() => deixar(x)}>Deixa pra lá</Botao>
+      {depois}
+    </div>
+  )
+}
+
+/** "Faço assim?": os botões que fecham o cartão. Ficam sempre à vista, no pé do cartão, mesmo que a proposta seja mais
  *  alta que a conversa; fora do PC são largos. "Não era isso" traz outras leituras neste mesmo cartão; se o app não tiver o que
  *  perguntar, a frase volta ao campo, para a pessoa corrigir. */
 function Decidir(x: PropsCartao) {
@@ -200,15 +211,17 @@ function Decidir(x: PropsCartao) {
     escreverNoChat('')
     devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null })
   }
-  const alto = barra ? '!h-12 !px-2 !text-[15px]' : '!h-9 !px-2.5 !text-[14px]'
+  const alto = barra ? '!h-12 flex-1 !px-2 !text-[15px]' : '!h-9 !px-2 !text-[13px]'
   const pe = useRef<HTMLDivElement>(null), [escondidas, descer] = useEscondidas(pe)
   return (
-    <div ref={pe} data-decidir className={cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : cx('-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2', barra ? 'px-2.5' : 'pl-[38px] pr-3'))}>
-      <div className={barra ? 'flex gap-1 [&>button:not([data-mais])]:flex-1' : 'flex gap-1.5'}>
+    <div ref={pe} data-decidir className={cx(classePe(x.solto), 'mt-2.5 py-2')}>
+      <div className={barra ? 'flex gap-1' : 'flex gap-1 [&>button:not([data-mais])]:flex-1'}>
         <Botao variante="primario" icone={desfaz ? Undo2 : Check} className={alto} onMouseDown={semFoco} onClick={() => responder('aplicar')}>{desfaz ? desfaz.rotulo || 'Desfazer' : 'Aplicar'}</Botao>
         <Botao className={alto} onMouseDown={semFoco} onClick={() => void naoEra()}>Não era isso</Botao>
+        {/* no celular, em duas linhas: os dois de decidir continuam largos */}
+        <Botao variante="fantasma" className={barra ? '!h-12 w-12 !whitespace-normal !px-1 !text-[12px] !leading-4' : alto} onMouseDown={semFoco} onClick={() => deixar(x)}>Deixa pra lá</Botao>
         {escondidas > 0 && <button type="button" data-mais aria-label={`Ver mais ${escondidas}`} title="Ver o resto" onMouseDown={semFoco} onClick={descer}
-          className={cx('flex shrink-0 flex-col items-center justify-center whitespace-nowrap rounded-[10px] border border-atencao/50 bg-painel3 text-[12px] font-medium text-texto', barra ? 'h-12 w-11 leading-4' : 'h-9 w-[52px] leading-3')}><ChevronDown className="h-4 w-4 text-atencao" aria-hidden />Mais {escondidas}</button>}
+          className={cx('flex shrink-0 items-center justify-center whitespace-nowrap rounded-[10px] border border-atencao/50 bg-painel3 text-[12px] font-medium text-texto', barra ? 'h-12 w-11 flex-col leading-4 max-[399px]:absolute max-[399px]:bottom-full max-[399px]:right-1.5 max-[399px]:mb-1 max-[399px]:shadow-flutua' : 'absolute bottom-full right-2 mb-1.5 h-7 gap-1 px-2 shadow-flutua')}><ChevronDown className="h-4 w-4 text-atencao" aria-hidden />Mais {escondidas}</button>}
       </div>
     </div>
   )
@@ -334,6 +347,7 @@ function SemBeco(x: PropsCartao) {
   const { resposta: r, respondida, responder, pendencia } = x
   const caminhos = (r.opcoes ?? []).filter((o) => pendencia || o.ops?.length).slice(0, 3)
   // escolheu aqui: o cartão mostra o que entrou, com Desfazer. Se o app não aceitou, os caminhos voltam
+  const [pedindo, setPedindo] = useState(false)
   const [feito, setFeito] = useState<{ id: string; depoisDe: number; naoFoi: boolean } | null>(null)
   const dela = feito ? projeto.pedidos.find((p) => p.n > feito.depoisDe && p.por === 'chat') : undefined
   const indo = !!feito && !dela && pendentes > 0
@@ -353,7 +367,7 @@ function SemBeco(x: PropsCartao) {
     const frase = x.frase || r.guardado?.frase
     if (frase) devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null })
   }
-  if (respondida && pendencia) return <><Entendido resposta={r} /><Resposta resposta={r} opcao={respondida} /></>
+  if (respondida && (pendencia || respondida === 'nao')) return <><Entendido resposta={r} /><Resposta resposta={r} opcao={respondida} /></>
   if (feito && dela) return <><Texto>{r.resumo}</Texto><Resposta resposta={r} opcao={feito.id} /><div className="mt-2"><Aplicado resposta={{ tipo: 'aplicado', resumo: dela.resumo, pedido: dela.n, ops: caminhos.find((o) => o.id === feito.id)?.ops }} momento={feito.naoFoi} /></div></>
   return (
     <>
@@ -361,10 +375,8 @@ function SemBeco(x: PropsCartao) {
       {indo ? <Resposta resposta={r} opcao={feito.id} /> : <>
         {caminhos.length > 0 && !respondida && (pendencia || !x.velho) && <Opcoes opcoes={caminhos} escolher={escolher} acao="Fazer" />}
         {pendencia && r.tipo === 'nao_achei' && <Meios resposta={r} pendencia={pendencia} responder={responder} />}
-        <Extras {...x} exemplosAte={caminhos.length ? 1 : undefined} fim={<>
-          {pendencia && r.tipo === 'nao_sei' && <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => void responder('nao')}>Deixa pra lá</Botao>}
-          <Botao tam="sm" variante="fantasma" icone={PenLine} onMouseDown={semFoco} onClick={() => void deOutroJeito()}>Escrever de outro jeito</Botao>
-        </>} />
+        <Extras {...x} exemplosAte={caminhos.length ? 1 : undefined} aoPedirIA={setPedindo} />
+        {!respondida && (pendencia || !x.velho) && <Largar {...x} depois={!pedindo && <Botao tam="sm" variante="fantasma" icone={PenLine} onMouseDown={semFoco} onClick={() => void deOutroJeito()}>Escrever de outro jeito</Botao>} />}
       </>}
     </>
   )
@@ -379,17 +391,19 @@ function Completar(x: PropsCartao) {
       {respondida ? <Resposta resposta={r} opcao={respondida} /> : <>
         {pendencia && <Meios resposta={r} pendencia={pendencia} responder={responder} />}
         <Extras {...x} />
+        <Largar {...x} />
       </>}
     </>
   )
 }
 
 /** Os botões que o app mandou junto com a resposta, na ordem dele. O que a tela não sabe fazer agora não aparece. */
-export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim?: ReactNode; exemplosAte?: number }) {
+export function Extras(x: PropsCartao & { exemplosAte?: number; /** o cartão do custo abriu ou fechou */ aoPedirIA?: (aberto: boolean) => void }) {
   const { ia, escreverNoChat, relogio, largura, projeto, fala, id, controle, salvar } = useEditor()
   const { resposta: r, pendencia, respondida, responder, marcar } = x
-  const acaoDe = useAcoes({ responderAqui: pendencia ? (o) => void responder(o) : undefined, pedido: r.pedido })
-  const [pedindo, setPedindo] = useState(false)
+  const acaoDe = useAcoes({ responderAqui: pendencia ? (o) => void responder(o) : undefined, pedido: r.pedido, reabrir: x.reabrir })
+  const [pedindo, setPedindoIA] = useState(false)
+  const setPedindo = (v: boolean) => { setPedindoIA(v); x.aoPedirIA?.(v) }
   const [explicou, setExplicou] = useState(false)
   const botoes = (r.botoes ?? []).filter((b, k, l) => l.findIndex((y) => y.id === b.id && y.rotulo === b.rotulo) === k)
   // mudança feita por um botão daqui: o cartão mostra o que entrou, com Desfazer
@@ -420,13 +434,13 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
   const [marca = '', quais = ''] = respondida && !pendencia ? respondida.split(':') : []
   const bFeito = botoes.find((b) => b.id === marca), feito = bFeito ? feitoDo(bFeito, quais, projeto, salvar) : FEITO[marca]
   const soltos = comuns.length > 0 || (placa && !explicou) || dado || (pedeIa && !pedindo) || (maisExemplos && !verExemplos)
-  const ultimo = x.fim && !pedindo && !respondida ? x.fim : null, embaixo = exemplos.length > 0 && !pedindo && !respondida
+  const embaixo = exemplos.length > 0 && !pedindo && !respondida
   // superado: só continua o que a pessoa já tinha começado neste cartão
   if (x.velho && !pendencia && (r.tipo === 'nao_sei' || r.tipo === 'nao_achei') && !pedindo && !pedindoFala && !posto && !feito) return null
   if (posto && dela) return <div className="mt-2"><Aplicado resposta={{ tipo: 'aplicado', resumo: posto.resumo, pedido: dela.n }} /></div>
   return (
     <>
-      {feito ? <p role="status" className="mt-1.5 text-[13px] text-texto2">{feito}</p> : (soltos || (ultimo && !embaixo)) && (
+      {feito ? <p role="status" className="mt-1.5 text-[13px] text-texto2">{feito}</p> : soltos && (
         <Botoes>
           {comuns.map(({ b, a }, k) => <Botao key={`${b.id}${k}`} tam="sm" icone={a.icone} disabled={a.pode === false} onMouseDown={semFoco} onClick={() => {
             if (b.id === 'ouvir_de_novo') setPedindoFala(true)
@@ -439,7 +453,6 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
           {dado && <Botao tam="sm" onMouseDown={semFoco} onClick={() => void naoEDado.pedir()}>{dado.rotulo || 'Não é dado pessoal'}</Botao>}
           {pedeIa && !pedindo && <Botao tam="sm" icone={Sparkles} onMouseDown={semFoco} onClick={() => setPedindo(true)}>{pedeIa.rotulo || 'Pedir à IA'}</Botao>}
           {maisExemplos && !verExemplos && <Botao tam="sm" icone={Lightbulb} onMouseDown={semFoco} onClick={() => setVerExemplos(true)}>{maisExemplos.rotulo || 'Ver exemplos'}</Botao>}
-          {!embaixo && ultimo}
         </Botoes>
       )}
       {explicou && <p role="status" className="mt-1.5 text-texto2">Vá até o momento em que o borrão aparece no vídeo, {largura === 'celular' ? 'toque' : 'clique'} nele e confirme "Não é placa".</p>}
@@ -457,7 +470,6 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
         <div className="mt-2.5"><p className="mb-1 text-[13px] text-texto2">{pedeIa ? 'Ou tente assim:' : 'Tente assim:'}</p>
           <div className="flex flex-col items-start gap-1">{exemplos.map((f) => <Exemplo key={f} frase={f} usar={() => escreverNoChat(f)} />)}</div></div>
       )}
-      {embaixo && ultimo && <Botoes>{ultimo}</Botoes>}
     </>
   )
 }

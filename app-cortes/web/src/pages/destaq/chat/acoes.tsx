@@ -2,7 +2,7 @@
 // agora não teria o que fazer, simplesmente não aparece.
 import { useNavigate } from 'react-router-dom'
 import {
-  CalendarClock, Check, CopyPlus, Crosshair, Ear, Eraser, Eye, FileVideo, Film, FolderOpen, Grid2x2X, MapPin, Mic, Move, Music2, Pause, Redo2, Strikethrough, TextSelect, Trash2, Type, Undo2, Volume2, WandSparkles, X, ZoomIn,
+  CalendarClock, Check, CopyPlus, Crosshair, Ear, Eraser, Eye, FileVideo, Film, FolderOpen, Grid2x2X, MapPin, MessageCircle, Mic, Move, Music2, Pause, Redo2, Strikethrough, TextSelect, Trash2, Type, Undo2, Volume2, WandSparkles, X, ZoomIn,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { apiDestaq } from '../../../api/destaq'
@@ -46,7 +46,7 @@ export function opsVozAlta(p: Projeto): Op[] {
 
 /** O que aparece no lugar dos botões depois do clique (mesmo que a ação já não tenha mais o que fazer). */
 export const FEITO: Record<string, string> = {
-  desfazer: 'Desfeito.', refazer: 'Refeito.', gerar: 'Abri o Gerar vídeo.', ver: 'Preparando os 10 segundos.', sugerir: 'As ideias estão logo abaixo.', publicar: 'Abri o Publicar.', voz_alta: 'Aumentei o som da fala.',
+  desfazer: 'Desfeito.', refazer: 'Refeito.', gerar: 'Abri o Gerar vídeo.', ver: 'Preparando os 10 segundos.', sugerir: 'As ideias estão logo abaixo.', publicar: 'Abri o Publicar.', voz_alta: 'Aumentei o som da fala.', responder: 'Abrindo a pergunta…',
 }
 /** Pede ao app para ouvir de novo os vídeos em que a fala deu erro. */
 export const semOuvir = (p: Projeto, preparo: Preparo) => p.videos.filter((v) => !v.sumiu && preparo[v.id]?.fala.estado === 'erro')
@@ -70,7 +70,8 @@ export function feitoDo(b: BotaoChat, quais: string, p: Projeto, salvar: string)
 const quantosDe = (b: BotaoChat) => Math.min(50, Math.max(1, Math.floor(Number(b.quantos) || 1)))
 
 /** `pedido`: o que este cartão pôs no vídeo (o zoom que "Escolher o ponto" mira) */
-export function useAcoes({ responderAqui, pedido }: { responderAqui?: (opcao: string) => void; pedido?: number | null }): (b: BotaoChat) => Acao | null {
+/** `reabrir`: a pergunta que a pessoa deixou de lado volta a esperar resposta */
+export function useAcoes({ responderAqui, pedido, reabrir }: { responderAqui?: (opcao: string) => void; pedido?: number | null; reabrir?: () => void }): (b: BotaoChat) => Acao | null {
   const ed = useEditor()
   const { projeto, controle, podeDesfazer, podeRefazer, verMomento, relogio, edl, largura, itemEscolhido, fala, render, preparo } = ed
   const nav = useNavigate()
@@ -137,6 +138,7 @@ export function useAcoes({ responderAqui, pedido }: { responderAqui?: (opcao: st
       // só vale num pedido que está esperando resposta
       case 'aplicar': return responderAqui ? { rotulo: 'Aplicar', icone: Check, fazer: () => responderAqui('aplicar') } : null
       case 'nao': return responderAqui ? { rotulo: 'Deixa pra lá', icone: X, fazer: () => responderAqui('nao') } : null
+      case 'responder': return reabrir ? { rotulo: 'Responder de novo', icone: MessageCircle, fazer: reabrir } : null
       case 'aqui': return responderAqui && temVideo ? { rotulo: 'Usar onde o vídeo está parado', icone: MapPin, fazer: () => { const a = ed.agulha(); if (a) responderAqui(`aqui:${a.video}:${a.s.toFixed(3)}`) } } : null
       case 'musica': return temVideo ? { rotulo: 'Escolher uma música', icone: Music2, fazer: () => colocar('musica') } : null
       case 'enviar': return temVideo ? { rotulo: 'Escolher do computador', icone: FolderOpen, fazer: pedirArquivo } : null

@@ -9,7 +9,7 @@ import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import { useSemInternet } from './internet'
-import { cancelarEspera, esperar, useFimIA, useTropecando } from './esperaIA'
+import { cancelarEspera, mandarPedido, naoSeSabe, semNumero, useFimIA, useTropecando } from './esperaIA'
 
 type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
 
@@ -33,7 +33,9 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
 
   // a espera e a resposta ficam com o Chat: continuam mesmo se este cartão sair da tela
   const pedido = fase.f === 'lendo' ? fase.pedido : null
-  const fim = useFimIA(pedido)
+  /** mandei e o app não disse se recebeu: continua sendo deste cartão até a pessoa tentar de novo ou desistir */
+  const [preso, setPreso] = useState<string | null>(null)
+  const fim = useFimIA(pedido ?? preso)
   useEffect(() => {
     if (!fim) return
     setFase(fim)
@@ -47,15 +49,16 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   async function pedir() {
     const eu = ++vez.current, gestos = controle.gestos?.()
     setFase({ f: 'lendo', pedido: null })
+    setPreso(semNumero(uid.current))
     try {
-      const { pedido } = await apiDestaq.iaPedir(id, { uid: uid.current, frase, agulha, selecionado })
+      const pedido = await mandarPedido(id, { uid: uid.current, frase, agulha, selecionado }, vivo.current, { controle, gestos })
       uid.current = novoUid()
-      // cancelou antes de o app responder
-      if (eu !== vez.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
-      esperar(id, { pedido, frase, agulha, selecionado }, vivo.current, { controle, gestos })
-      if (vivo.current) setFase({ f: 'lendo', pedido })
+      if (pedido === null || eu !== vez.current || !vivo.current) return
+      setPreso(null)
+      setFase({ f: 'lendo', pedido })
     } catch (e) {
       if (!vivo.current || eu !== vez.current) return
+      if (!naoSeSabe(e)) setPreso(null)
       // o custo que a pessoa viu já não vale (passou muito tempo, a frase mudou): mostra o de agora e espera outro clique
       if (e instanceof FaltaVerCusto) setFase({ f: 'preco', e: e.estimativa, deNovo: true })
       else if (e instanceof ErroApi && e.status === 428) void estimar()
@@ -64,9 +67,13 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   }
   function cancelar() {
     vez.current++
-    if (pedido) cancelarEspera(id, pedido)
+    const qual = pedido ?? preso
+    if (qual) cancelarEspera(id, qual)
     setFase({ f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })
   }
+
+  /** a pessoa largou este pedido: não vai de novo sozinho */
+  const largar = () => { if (preso) cancelarEspera(id, preso); fechar() }
 
   const envio = fase.f === 'preco' ? fase.e.envio : undefined
   return (
@@ -84,14 +91,14 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
           <div className="mt-2 flex flex-wrap gap-1.5">
             <Botao tam="sm" variante="primario" icone={Sparkles} disabled={semInternet} onClick={() => void pedir()}>Pedir</Botao>
             <Botao tam="sm" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder' : 'Ver o que vai'}</Botao>
-            <Botao tam="sm" variante="fantasma" onClick={() => { fechar(); escreverNoChat(frase) }}>Escrever de outro jeito</Botao>
+            <Botao tam="sm" variante="fantasma" onClick={() => { largar(); escreverNoChat(frase) }}>Escrever de outro jeito</Botao>
           </div>
         </>
       )}
       {fase.f === 'fim' && <p className="text-[14px] leading-5 text-texto2">{fase.texto}</p>}
       {fase.f === 'erro' && (
-        <div className="flex flex-wrap items-center gap-2"><p role="alert" className="min-w-0 flex-1 basis-[160px] text-[14px] leading-5 text-texto">{fase.texto}</p>
-          <Botao tam="sm" onClick={() => void estimar()}>Tentar de novo</Botao><Botao tam="sm" variante="fantasma" onClick={fechar}>Desistir</Botao></div>
+        <div className="flex flex-wrap items-center gap-2"><p role="alert" className="min-w-0 flex-1 basis-[160px] text-[14px] leading-5 text-texto">{fase.texto}{preso && <span className="block text-[13px] text-texto2">Se o pedido já chegou à IA, tentar de novo não cobra outra vez.</span>}</p>
+          <Botao tam="sm" onClick={() => void estimar()}>Tentar de novo</Botao><Botao tam="sm" variante="fantasma" onClick={largar}>Desistir</Botao></div>
       )}
     </div>
   )

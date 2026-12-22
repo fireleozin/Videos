@@ -703,7 +703,7 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
   const cortadoEscolhido = selecao?.tipo === 'cortado' ? cortes.find((c) => c.cortes.some((x) => idCortado(x) === selecao.id)) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraLinha dica={!dedo && !faixas.length && !dicaEmbaixo && larg > 545 /* mais estreita, só caberia cortada */ ? DICA_BARRA : ''} janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
+      <BarraLinha dica={!dedo && !faixas.length && !dicaEmbaixo ? DICA_BARRA : ''} janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
       {naoVeio && (
         <div role="alert" data-nao-baixou onClickCapture={(e) => { if (performance.now() - avisoEm.current < 400) { e.stopPropagation(); e.preventDefault() } }} className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-erro/30 bg-erro/[0.08] px-3 py-1.5">
           <CloudOff className="h-4 w-4 shrink-0 text-erro" aria-hidden />

@@ -444,8 +444,12 @@ function caminhos(g: Guardado, frase: string, ag: Agulha): OpcaoChat[] {
     { id: 'o3', rotulo: 'Acelerar as pausas', ops: [{ op: 'pausas.definir', jeito: 'acelerar', velocidade: 3 }] },
   ]
 }
+/** "Responder de novo" manda a mesma frase: volta a mesma pergunta */
+const deixadas = new Map<string, RespostaChat>()
 function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string | null): RespostaChat {
   if (teste.resposta) { const r = teste.resposta; teste.resposta = undefined; return r }
+  const largada = deixadas.get(frase)
+  if (largada) { deixadas.delete(frase); return largada }
   const f = norm(frase), p = g.projeto
   const a = ag ?? { video: p.trechos[0].video, s: p.trechos[0].inicio }
   const e = montarEdl(p, { fala: g.fala })
@@ -681,11 +685,16 @@ function responderCartao(g: Guardado, id: string, opcao: string, texto: string):
     const agulha = r.guardado?.agulha ?? r.ir_para ?? null, opcoes = (teste.alternativas ?? caminhos(g, frase, agulha)).slice(0, 3)
     teste.alternativas = undefined
     const outra: RespostaChat = { tipo: 'nao_sei', resumo: opcoes.length ? 'Certo, não mexi em nada. Era uma destas?' : 'Certo, não mexi em nada.', opcoes, guardado: { frase, agulha, selecionado: r.guardado?.selecionado ?? null, ultimo: null }, botoes: BOTAO_IA }
+    deixadas.set(frase, r)
     trocarPendencia(g, pend, outra)
     return fim({ resposta: outra, pendencia: pend.id })
   }
-  if (opcao === 'nao') tirarPendencia(g, pend)
-  if (opcao === 'nao') return fim({ resposta: { tipo: 'info', resumo: 'Certo, não mexi em nada. Diga de outro jeito.' }, pendencia: null })
+  if (opcao === 'nao') {
+    tirarPendencia(g, pend)
+    if (!deixadas.has(frase)) deixadas.set(frase, r)
+    const guardado = r.guardado ?? { frase, agulha: r.ir_para ?? null, selecionado: null, ultimo: null }
+    return fim({ resposta: { tipo: 'info', resumo: 'Deixei como estava.', guardado: { ...guardado, frase }, botoes: [{ id: 'responder', rotulo: 'Responder de novo' }] }, pendencia: null })
+  }
   const aqui = /^aqui:([^:]+):([\d.]+)$/.exec(opcao)
   if (aqui) {
     const f = `${frase.replace(/^.*?(?=\b(?:coloca|bota|p[õo]e|escreve|d[áa] um|treme|congela)\b)/i, '')} aqui`
@@ -807,6 +816,12 @@ function andarTrabalhos(g: Guardado) {
 const pedidosIA = new Map<string, { g: string; frase: string; agulha: Agulha; desde: number; uid?: string; cancelado?: boolean; feito?: RespostaPedido }>()
 const CUSTO: EstimativaIA = { usd: 0.0006, usd_max: 0.0012, texto: 'menos de 1 centavo', modelo: 'IA paga', envio: 'O seu pedido e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.' }
 const custosVistos = new Map<string, number>()
+/** ?guardar=1: os pedidos à IA também sobrevivem a recarregar a página, como no app (cada um da lista foi cobrado uma vez) */
+const CHAVE_IA = 'destaq-mock-ia'
+if (GUARDAR) try {
+  const [a, b] = JSON.parse(localStorage.getItem(CHAVE_IA) ?? '[[],[]]') as [[string, never][], [string, number][]]
+  a.forEach(([k, v]) => pedidosIA.set(k, v)); b.forEach(([k, v]) => custosVistos.set(k, v))
+} catch { /* recomeça */ }
 
 // recebimento pelo celular: dois vídeos que chegam em uns 6 s
 const celulares = new Map<string, { desde: number; fechado: boolean }>()
@@ -841,6 +856,9 @@ export async function responderDestaq(metodo: string, caminho: string, corpo?: u
     const mapa = todos()
     const r = await tratar(mapa, metodo, caminho, corpo as Record<string, never>)
     gravar(mapa)
+    if (GUARDAR && /\/ia(\/|$)/.test(caminho)) try { localStorage.setItem(CHAVE_IA, JSON.stringify([[...pedidosIA], [...custosVistos]])) } catch { /* cheio */ }
+    // o que esta janela gravou chega à outra um instante depois: só então a vez passa, senão ela mudaria o projeto de antes
+    if (GUARDAR && metodo !== 'GET') await new Promise((ok) => setTimeout(ok, 30))
     return structuredClone(paraTela(r, mapa))
   }
   // duas janelas com ?guardar=1: ler, mudar e gravar é uma vez de cada, senão uma apaga o que a outra acabou de pôr

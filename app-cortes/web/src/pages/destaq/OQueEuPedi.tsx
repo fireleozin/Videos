@@ -3,6 +3,7 @@ import { Fragment, useMemo, useState } from 'react'
 import { apiDestaq } from '../../api/destaq'
 import { Download, ListChecks, Redo2, Trash2, Undo2 } from 'lucide-react'
 import type { Op, Pedido, QuemFez, Regra } from '../../api/tiposDestaq'
+import { DEIXAR } from '../../lib/destaq/controle'
 import { useToast } from '../../components/Toast'
 import { Botao, BotaoIcone, Ficha, Interruptor, Selo, Vazio } from '../../components/ui'
 import { cx } from '../../lib/formato'
@@ -135,7 +136,7 @@ function Pendentes() {
   const naConversa = (id: string) => conversa.find((x) => x.pendencia === id || parte(x, id) >= 0)
   const responder = (id: string, opcao: string, texto = '') => {
     if (mandadas[id]) return Promise.resolve(null)
-    setMandadas((m) => ({ ...m, [id]: opcao }))
+    setMandadas((m) => ({ ...m, [id]: opcao === DEIXAR ? 'nao' : opcao }))
     // o mesmo cartão na conversa fica marcado junto
     const m = naConversa(id)
     const k = m && m.pendencia !== id ? parte(m, id) : undefined
@@ -157,7 +158,7 @@ function Pendentes() {
             {x.pedido?.frase && <p className="mb-1 line-clamp-2 break-words text-[13px] leading-[18px] text-texto2">"{x.pedido.frase}"</p>}
             {m ? <>
               <p className="line-clamp-3 break-words text-[14px] leading-5 text-texto">{coisas > 1 ? `Entendi ${coisas} coisas.` : x.resposta.resumo || x.resposta.pergunta}</p>
-              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>{(x.resposta.opcoes?.length ?? 0) > 1 ? 'Escolher no chat' : 'Ver no chat'}</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => void responder(x.id, 'nao')}>Deixa pra lá</Botao></div>
+              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>{(x.resposta.opcoes?.length ?? 0) > 1 ? 'Escolher no chat' : 'Ver no chat'}</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => void responder(x.id, DEIXAR)}>Deixa pra lá</Botao></div>
             </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase || x.resposta.guardado?.frase || ''} responder={(o, txt) => responder(x.id, o, txt)} marcar={() => {}} />}
           </li>
         })}

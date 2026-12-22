@@ -3,7 +3,7 @@
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
+import { AlertTriangle, Check, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
@@ -27,9 +27,9 @@ import { Balao } from './Balao'
 import { mostrarCartao } from './Chat'
 import { dentroDe, useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
-import { duracao, ehNarracao, fraseNaoBaixou, mmssCurto, nomeDesfoque, nomeItem, plural } from './nomes'
+import { duracao, efeitoContado, ehNarracao, fraseNaoBaixou, mmssCurto, nomeDesfoque, nomeItem, plural } from './nomes'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
-import { estaCerto, fraseDa, semBorrao, temSaida, useParadas } from './previa/alvo'
+import { estaCerto, fraseDa, semBorrao, temSaida, useConferidas, useParadas } from './previa/alvo'
 import type { Parada } from './previa/alvo'
 import { marcarDeNovo } from './previa/marcarDeNovo'
 
@@ -331,7 +331,7 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
   const falharam = projeto.itens.filter((i) => i.ligado && i.estado === 'erro')
   // o que não baixou já está na lista, com os botões: o aviso do app sobre isso seria o mesmo recado duas vezes
   // o borrão sem o alvo também já está na lista, com o lugar e os botões
-  const paradas = useParadas(projeto, edl), cortadas = oQueVai(projeto, edl, paradas).cortadas, comSaida = temSaida(projeto), comPerda = paradas.some((x) => x.motivo !== 'saiu')
+  const paradas = useParadas(projeto, edl), cortadas = oQueVai(projeto, edl, paradas, []).cortadas, comSaida = temSaida(projeto), comPerda = paradas.some((x) => x.motivo !== 'saiu')
   const avisos = doApp.filter((x) => !(falharam.length && /n[ãa]o (baix|veio|chegou)/i.test(x)) && !(comPerda && /perd(i|eu|eram) o alvo/i.test(x)) && !(comSaida && /sa(iu|[íi]ram) da imagem/i.test(x)))
   const usados = new Set(projeto.trechos.map((t) => t.video))
   const sumidos = projeto.videos.filter((v) => usados.has(v.id) && (v.sumiu || preparo[v.id]?.arquivo === 'sumiu'))
@@ -371,23 +371,24 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
     </>
   )
 }
-interface Vai { chave: string; nome: string; texto: string; em?: number; /** onde a agulha para, se não é em `em` */ ir?: number }
+interface Vai { chave: string; nome: string; texto: string; em?: number; /** onde a agulha para, se não é em `em` */ ir?: number; /** o texto não é cortado: desce para a linha de baixo */ inteiro?: boolean; conferido?: boolean }
 /** Quantas linhas aparecem antes de "Ver mais": o resumo é para bater o olho. */
 const CABEM = 6
 /** O que entra no vídeo e em que momento, e o que a pessoa pôs num pedaço que depois saiu. */
-function oQueVai(p: Projeto, edl: Edl, paradas: Parada[]): { textos: Vai[]; memes: Vai[]; efeitos: Vai[]; musicas: Vai[]; saiu: Vai[]; legenda: Vai; cortadas: Vai[] } {
-  const textos: Vai[] = [], memes: Vai[] = [], efeitos: Vai[] = [], musicas: Vai[] = [], cortadas: Vai[] = []
+function oQueVai(p: Projeto, edl: Edl, paradas: Parada[], conferidas: Parada[]): { textos: Vai[]; memes: Vai[]; efeitos: Vai[]; borroes: Vai[]; conferidos: Vai[]; musicas: Vai[]; saiu: Vai[]; legenda: Vai; cortadas: Vai[] } {
+  const textos: Vai[] = [], memes: Vai[] = [], efeitos: (Vai & { conta: [string, string] })[] = [], borroes: Vai[] = [], musicas: Vai[] = [], cortadas: Vai[] = []
   for (const i of p.itens) {
     // baixando ou não baixou: está em "O que não vai entrar"
     if (!i.ligado || i.estado === 'esperando' || i.estado === 'erro') continue
     const texto = i.tipo === 'texto' ? `“${(i.texto ?? '').replace(/\s+/g, ' ')}”` : nomeItem(i), j = janelaFinal(edl, i)
     const x = { chave: i.id, nome: i.tipo === 'texto' ? 'Texto' : i.tipo !== 'midia' ? 'Efeito' : ehNarracao(i) ? 'Narração' : i.midia === 'som' ? 'Som' : 'Meme', texto }
-    if (j) (i.tipo === 'texto' ? textos : i.tipo === 'midia' ? memes : efeitos).push({ ...x, em: j[0], ir: j[0] + dentroDe(j) }); else cortadas.push({ ...x, em: finalMaisPerto(edl, i.video, i.inicio) })
+    const la = j && { ...x, em: j[0], ir: j[0] + dentroDe(j) }
+    if (la) { if (i.tipo === 'texto') textos.push(la); else if (i.tipo === 'midia') memes.push(la); else efeitos.push({ ...la, conta: efeitoContado(i) }) } else cortadas.push({ ...x, em: finalMaisPerto(edl, i.video, i.inicio) })
   }
-  // borrão posto à mão; o que ficou sem o alvo já está no aviso, com o lugar e os botões
+  // borrão posto à mão; o que ficou sem o alvo já está no aviso, com o lugar e os botões, e o que a pessoa conferiu tem linha própria
   for (const d of p.desfoques) {
-    const j = paradas.some((x) => x.d.id === d.id) ? null : janelaFinal(edl, d)
-    if (j) efeitos.push({ chave: d.id, nome: 'Efeito', texto: nomeDesfoque(d), em: j[0], ir: j[0] + dentroDe(j) })
+    const j = [...paradas, ...conferidas].some((x) => x.d.id === d.id) ? null : janelaFinal(edl, d)
+    if (j) borroes.push({ chave: d.id, nome: 'Proteção', texto: nomeDesfoque(d), em: j[0], ir: j[0] + dentroDe(j) })
   }
   for (const m of p.musicas) {
     if (!m.ligado) continue
@@ -402,27 +403,32 @@ function oQueVai(p: Projeto, edl: Edl, paradas: Parada[]): { textos: Vai[]; meme
   }
   const ordem = (l: Vai[]) => l.sort((a, b) => a.em! - b.em!)
   return {
-    textos: ordem(textos), memes: ordem(memes), efeitos: juntarIguais(ordem(efeitos)), musicas: ordem(musicas), cortadas,
+    textos: ordem(textos), memes: ordem(memes), efeitos: contarEfeitos(efeitos.sort((a, b) => a.em! - b.em!)), borroes: ordem(borroes), musicas: ordem(musicas), cortadas,
+    conferidos: conferidas.map((x) => ({ chave: x.chave, nome: 'Proteção', texto: `${nomeDesfoque(x.d)}, até sair da imagem. Já conferido`, em: x.t, inteiro: true, conferido: true })),
     saiu: fora.length ? [{ chave: 'cortes', nome: 'Saiu', texto: `${plural(fora.length, 'pedaço', 'pedaços')}, ${duracao(fora.reduce((s, c) => s + c.fim - c.inicio, 0))}`, em: Math.min(...fora.map((c) => finalMaisPerto(edl, c.video, c.inicio))) }] : [],
     legenda: { chave: 'legenda', nome: 'Legenda', texto: p.regras.find((r) => r.chave === 'legenda.ligada')?.valor !== false ? 'ligada' : 'desligada' },
   }
 }
-/** Três zooms ou mais: uma linha só, que leva ao primeiro. */
-function juntarIguais(l: Vai[]): Vai[] {
-  const vezes = (x: Vai) => l.filter((y) => y.texto === x.texto).length
-  return l.filter((x, k) => vezes(x) < 3 || l.findIndex((y) => y.texto === x.texto) === k).map((x) => (vezes(x) < 3 ? x : { ...x, texto: `${x.texto}, ${vezes(x)} vezes` }))
+/** Todos os efeitos numa linha, "3 zooms, 1 câmera lenta", que leva ao primeiro. `l` já vem na ordem do vídeo. O número não se separa do nome na quebra. */
+function contarEfeitos(l: (Vai & { conta: [string, string] })[]): Vai[] {
+  if (!l.length) return []
+  const vezes = new Map<string, { n: number; conta: [string, string] }>()
+  for (const { conta } of l) vezes.set(conta[0], { n: (vezes.get(conta[0])?.n ?? 0) + 1, conta })
+  const { em, ir } = l[0]
+  return [{ chave: 'efeitos', nome: l.length > 1 ? 'Efeitos' : 'Efeito', texto: [...vezes.values()].map(({ n, conta }) => plural(n, ...conta).replace(' ', '\u00a0')).join(', '), em, ir, inteiro: true }]
 }
 /** Tocar numa linha fecha a janela e leva ao lugar. */
 function OQueVai({ fechar, paradas }: { fechar: () => void; paradas: Parada[] }) {
   const { projeto, edl, relogio, largura } = useEditor()
   const [tudo, setTudo] = useState(false)
-  const v = useMemo(() => oQueVai(projeto, edl, paradas), [projeto, edl, paradas])
-  const grupos = [v.textos, v.memes, v.efeitos, v.musicas], total = grupos.reduce((n, g) => n + g.length, 0)
+  const conferidas = useConferidas(projeto, edl)
+  const v = useMemo(() => oQueVai(projeto, edl, paradas, conferidas), [projeto, edl, paradas, conferidas])
+  const grupos = [v.textos, v.memes, v.efeitos, v.borroes, v.musicas], total = grupos.reduce((n, g) => n + g.length, 0)
   // fechado: um de cada por vez, para cinquenta textos não esconderem a música
-  let vagas = tudo ? total : CABEM - 1 - v.saiu.length
+  let vagas = tudo ? total : Math.max(grupos.filter((g) => g.length).length, CABEM - 1 - v.saiu.length - v.conferidos.length)
   const quantos = grupos.map(() => 0)
   while (vagas > 0 && quantos.some((q, k) => q < grupos[k].length)) for (let k = 0; k < grupos.length && vagas > 0; k++) if (quantos[k] < grupos[k].length) { quantos[k]++; vagas-- }
-  const linhas = [v.legenda, ...v.saiu, ...grupos.flatMap((g, k) => g.slice(0, quantos[k]))], restam = total - quantos.reduce((a, b) => a + b)
+  const linhas = [v.legenda, ...v.saiu, ...v.conferidos, ...grupos.flatMap((g, k) => g.slice(0, quantos[k]))], restam = total - quantos.reduce((a, b) => a + b)
   const alto = largura === 'celular' ? 'min-h-11' : 'min-h-8'
   return (
     <section className="mt-4" aria-label="O que vai no vídeo">
@@ -430,7 +436,7 @@ function OQueVai({ fechar, paradas }: { fechar: () => void; paradas: Parada[] })
       {paradas.length > 0 && <ul aria-label="Fica sem borrão" className="mt-1.5 space-y-2">{paradas.map((x) => <SemBorrao key={x.chave} x={x} fechar={fechar} />)}</ul>}
       <ul className="mt-1">
         {linhas.map((x) => {
-          const miolo = <><span className="w-[60px] shrink-0 text-texto2">{x.nome}</span><span className="min-w-0 flex-1 truncate text-texto">{x.texto}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
+          const miolo = <><span className="w-[60px] shrink-0 text-texto2">{x.nome}</span><span className={cx('min-w-0 flex-1 text-texto', x.inteiro ? 'break-words py-1 leading-[18px]' : 'truncate')}>{x.texto}{x.conferido && <Check className="ml-1 inline h-3.5 w-3.5 align-[-2px] text-sucesso" aria-hidden />}</span>{x.em !== undefined && <span className="num shrink-0 text-texto2">{mmssCurto(x.em)}</span>}</>
           return <li key={x.chave}>{x.em === undefined ? <span className="flex min-h-8 items-center gap-2 text-[13px]">{miolo}</span>
             : <button type="button" title="Ir para este ponto" onClick={() => { relogio.pausar(); relogio.ir(x.ir ?? x.em!); fechar() }} className={cx('-mx-2 flex w-[calc(100%+16px)] items-center gap-2 rounded-lg px-2 text-left text-[13px] hover:bg-painel2', alto)}>{miolo}</button>}</li>
         })}

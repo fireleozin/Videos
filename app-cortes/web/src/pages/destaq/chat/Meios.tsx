@@ -1,4 +1,4 @@
-// Os meios de responder uma pergunta: aqui (onde o vídeo está), digitar o momento, escolher a cor, escrever ou desistir.
+// Os meios de responder uma pergunta: aqui (onde o vídeo está), digitar o momento, escolher a cor ou escrever. Deixar pra lá fica no pé do cartão.
 import { useState } from 'react'
 import { Clock, MapPin, MessageCircle } from 'lucide-react'
 import type { RespostaChat } from '../../../api/tiposDestaq'
@@ -41,7 +41,6 @@ export function Meios({ resposta: r, pendencia, responder }: { resposta: Respost
           {pedeAqui && <Botao tam="sm" icone={MapPin} onMouseDown={semFoco} onClick={aqui}>{mandouAqui?.rotulo || AQUI}</Botao>}
           {(pedeAqui || espera === 'faixa') && <Botao tam="sm" icone={Clock} onMouseDown={semFoco} onClick={() => setDigitando(true)}>{espera === 'faixa' ? 'Digitar os tempos' : 'Digitar o momento'}</Botao>}
           {(espera === 'texto' || espera === 'cor') && <Botao tam="sm" icone={MessageCircle} onMouseDown={semFoco} onClick={() => { responderEscrevendo(pendencia); escreverNoChat('') }}>Escrever a resposta</Botao>}
-          <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={() => responder('nao')}>Deixa pra lá</Botao>
         </div>
       )}
     </div>

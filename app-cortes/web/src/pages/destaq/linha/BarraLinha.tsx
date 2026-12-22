@@ -1,9 +1,11 @@
 // A barra em cima da linha do tempo: colocar, dividir, apagar, copiar e o zoom.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CopyPlus, Maximize2, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Op } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
 import { Botao, BotaoIcone } from '../../../components/ui'
+import { cx } from '../../../lib/formato'
 import { finalMaisPerto, paraOrigem } from '../../../lib/destaq/edl.ts'
 import type { Edl } from '../../../lib/destaq/edl.ts'
 import { opsDeApagar, useEditor } from '../editor'
@@ -75,7 +77,7 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
         ? <Botao tam="sm" className={celular ? '!h-11' : undefined} icone={Undo2} onMouseDown={semFoco} onClick={apagar}>{s.tipo === 'cortado' ? `Devolver ${duracao(s.fim - s.inicio)}` : 'Devolver a palavra'}</Botao>
         : acao(Trash2, s?.tipo !== 'trecho' ? 'Apagar' : celular ? 'Tirar' : 'Tirar pedaço', s?.tipo === 'trecho' ? 'Este pedaço sai do vídeo (Delete)' : podeApagar ? 'Apaga o que está escolhido (Delete)' : 'Escolha algo na linha do tempo para apagar', apagar, !podeApagar)}
       {!devolver && !(celular && !s) && acao(CopyPlus, 'Copiar', podeCopiar ? `${nomeCopiar} escolhido` : inteiro ? `Já ${musica || item?.midia === 'som' ? 'toca' : 'aparece'} no vídeo todo` : 'Escolha algo na linha do tempo para copiar', copiar, !podeCopiar)}
-      <div className="min-w-0 flex-1">{dica && <p className="line-clamp-2 pl-2 text-[12px] leading-[14px] text-texto3 [text-wrap:balance]">{dica}</p>}</div>
+      <div className="min-w-0 flex-1">{dica && <Dica texto={dica} />}</div>
       {(!celular || !s) && <div className={`flex items-center ${celular ? 'gap-[3px]' : 'ml-1.5 gap-1'}`}>
         <BotaoIcone icone={ZoomOut} rotulo="Afastar (tecla −)" className={lupa} disabled={pertoDoFim.menos} onMouseDown={semFoco} onClick={() => zoom(1 / 1.6)} />
         <BotaoIcone icone={ZoomIn} rotulo="Aproximar (tecla +)" className={lupa} disabled={pertoDoFim.mais} onMouseDown={semFoco} onClick={() => zoom(1.6)} />
@@ -84,4 +86,13 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
       </div>}
     </div>
   )
+}
+/** O texto de ajuda no espaço que sobra: inteiro, em até duas linhas, ou nenhum. Nunca com reticências. */
+function Dica({ texto }: { texto: string }) {
+  const p = useRef<HTMLParagraphElement>(null)
+  const [cabe, setCabe] = useState(true)
+  const olhar = () => { const e = p.current; if (e) setCabe(e.scrollHeight <= 28 + 1 && e.scrollWidth <= e.clientWidth + 1) }
+  useLayoutEffect(olhar)
+  useEffect(() => { const o = new ResizeObserver(olhar); o.observe(p.current!.parentElement!); return () => o.disconnect() }, [])
+  return <div className="h-7 overflow-hidden"><p ref={p} data-dica className={cx('flex min-h-7 items-center pl-2 text-[12px] leading-[14px] text-texto3', !cabe && 'invisible')}><span className="min-w-0 [text-wrap:balance]">{texto}</span></p></div>
 }

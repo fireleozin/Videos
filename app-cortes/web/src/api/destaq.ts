@@ -28,6 +28,8 @@ async function pedirIA(id: string, corpo: CorpoChat): Promise<{ pedido: string }
   let r: Response
   try { r = await fetch(rota, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) }) } catch { throw new ErroApi(0, MSG_SEM_CONEXAO) }
   const j = await r.json().catch(() => null)
+  // a conexão caiu no meio da resposta: o pedido pode ter entrado, então vale como "não sei", e não como resposta vazia
+  if (r.ok && typeof j?.pedido !== 'string') throw new ErroApi(0, MSG_SEM_CONEXAO)
   if (r.ok) return j
   const d = j?.detail, e = [j?.estimativa, d?.estimativa, d, j].find((x) => typeof x?.usd === 'number') as EstimativaIA | undefined
   const frase = [d, d?.mensagem, j?.mensagem].find((x) => typeof x === 'string') as string | undefined

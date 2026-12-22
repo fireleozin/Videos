@@ -698,7 +698,10 @@ const paradas = [[1366, 688], [390, 844], [360, 640]].map(([largura, altura]) =>
   // "Está certo": o alvo saiu e não volta
   const q = await t.editor({ largura, altura, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao-paradas' }), r = q.locator('[data-recado="saiu"]'); await r.waitFor()
   if (dedo) { await r.getByRole('button').tap(); await t.foto(q, `paradas-balao-${largura}`); await q.getByRole('dialog').getByRole('button', { name: 'Está certo' }).tap() } else await r.getByRole('button', { name: 'Está certo' }).click()
-  await r.waitFor({ state: 'detached' }); await q.reload(); await q.waitForSelector('.dc-grade'); await q.locator('[data-recado="perdeu"]').waitFor(); await q.waitForTimeout(300); t.conferir(`${nome}: "Está certo" some, e fica lembrado`, !(await r.count())); await fechar(q)
+  await r.waitFor({ state: 'detached' }); await q.reload(); await q.waitForSelector('.dc-grade'); await q.locator('[data-recado="perdeu"]').waitFor(); await q.waitForTimeout(300); t.conferir(`${nome}: "Está certo" some, e fica lembrado`, !(await r.count()))
+  // em Gerar ele continua, como conferido, sem alarme; o toque leva ao ponto
+  await tocar(q.locator('[data-gerar] > button')); const g = q.getByRole('region', { name: 'O que vai no vídeo' }), certa = g.getByRole('button', { name: /Já conferido/ }); await certa.waitFor({ timeout: 4000 }).catch(() => {}); t.conferir(`${nome}: conferida: continua em "O que vai no vídeo", sem alarme`, await certa.count() === 1 && /^ProteçãoBorrão na placa, até sair da imagem\. Já conferido0:08$/.test(await certa.textContent()) && !(await g.locator('[data-sem-borrao="saiu"]').count()) && await g.locator('[data-sem-borrao]').count() === 3, await g.textContent())
+  await certa.scrollIntoViewIfNeeded(); await t.foto(q, `paradas-conferida-${largura}`); if (dedo) t.conferir(`${nome}: conferida: 44 px`, (await certa.boundingBox()).height >= 43.5); await tocar(certa); await q.waitForTimeout(300); t.conferir(`${nome}: conferida: o toque leva ao ponto`, perto1((await eu(q)).o, 8), (await eu(q)).o); await fechar(q)
 })
 
 const perdeuAlvo = [[1366, 688, ''], [390, 844, ''], [360, 640, ''], [844, 390, ''], [1093, 534, '']].map(([largura, altura]) => async () => {      // o alvo sumiu: a tela diz, leva ao ponto e marca de novo dali

@@ -386,6 +386,17 @@ const blocos = {
       await p.locator('[data-chave^="musica:"]').waitFor(); await p.waitForTimeout(300); const a1 = await alt(), f1 = await faixas(); t.conferir(`${largura}: cresce até caber, no máximo 40% da janela${largura === 1093 ? ' (aqui o vídeo vem primeiro: falta rolar menos de uma faixa)' : ''}`, a1 >= a0 && a1 <= altura * 0.4 + 1 && f1.f.length === 5 && f1.f[4][1] <= f1.alt + (largura === 1093 ? 21 : 0) && f1.f[2][1] <= f1.alt, JSON.stringify([a0, a1, f1])); await t.foto(p, `cresce-${largura}`); await p.context().close()
     }
   },
+  async dicaInteira() {      // o texto ao lado de Copiar: inteiro ou nenhum, nunca com reticências, com e sem item escolhido
+    for (const [largura, altura] of [[1366, 688], [1280, 720], [1093, 534], [1920, 700], [1920, 1000]]) {
+      const p = await t.editor({ largura, altura, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+      const ler = () => p.evaluate(() => { const e = document.querySelector('.dc-linha [data-dica]'); if (!e) return null; const s = e.querySelector('span'), r = s.getBoundingClientRect(), c = e.parentElement.parentElement.getBoundingClientRect(), css = [e, s].map((x) => getComputedStyle(x)); return { vista: css[0].visibility === 'visible', texto: s.textContent, cabe: r.top >= c.top - 1 && r.bottom <= c.bottom + 1 && r.right <= c.right + 1 && s.scrollWidth <= s.clientWidth + 1, pontos: css.some((x) => x.textOverflow === 'ellipsis' || x.webkitLineClamp !== 'none') } })
+      for (const com of [false, true]) {
+        if (com) { await p.locator('.dc-linha [data-chave^="trecho:"]').first().click({ position: { x: 60, y: 8 } }); await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Tirar pedaço' }).waitFor() }
+        await p.waitForTimeout(250); const d = await ler(); t.conferir(`${largura}x${altura}, ${com ? 'com' : 'sem'} item: a dica nunca é cortada`, !d ? altura === 1000 : !d.pontos && (d.vista ? d.cabe && d.texto === 'O que você colocar aparece aqui.' : largura === 1093 && com), JSON.stringify(d)); await t.foto(p, `dica-${largura}-${altura}-${com ? 'com' : 'sem'}`)
+      }
+      await p.context().close()
+    }
+  },
   async desempenho() {
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' })
     await p.waitForTimeout(1200); await t.foto(p, 'longo')

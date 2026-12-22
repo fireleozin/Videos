@@ -155,7 +155,7 @@ function DoApp({ m, pergunta, velho, responder }: { m: Mensagem; pergunta?: Mens
   const base = { frase: pergunta?.texto ?? '', agulha: pergunta?.agulha, selecionado: pergunta?.selecionado, velho }
   const alvo = { id: `dc-msg-${m.id}`, tabIndex: -1, className: 'rounded-card outline-none focus:ring-2 focus:ring-primario-borda' }
   if (r.tipo !== 'varios') {
-    return <div {...alvo}><Cartao {...base} naoFoi={m.naoFoi} resposta={r} pendencia={m.pendencia} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })}
+    return <div {...alvo}><Cartao key={m.pendencia ?? ''} {...base} reabrir={r.guardado ? () => controle.responderDeNovo(m.id) : undefined} naoFoi={m.naoFoi} resposta={r} pendencia={m.pendencia} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })}
       responder={(o, txt) => (m.pendencia ? responder(m.id, m.pendencia, o, txt) : undefined)} /></div>
   }
   const partes = r.partes ?? []
@@ -165,7 +165,7 @@ function DoApp({ m, pergunta, velho, responder }: { m: Mensagem; pergunta?: Mens
       {r.resumo && <p className="text-[14px] leading-5 text-texto2">{r.resumo}</p>}
       {partes.map((p, k) => {
         const pend = p.pendencia ?? null
-        return <Cartao key={k} {...base} naoFoi={m.naoFoi} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o, txt) => (pend ? responder(m.id, pend, o, txt, k) : undefined)} />
+        return <Cartao key={`${k}:${pend ?? ''}`} {...base} naoFoi={m.naoFoi} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o, txt) => (pend ? responder(m.id, pend, o, txt, k) : undefined)} />
       })}
       {!!r.botoes?.length && <Extras {...base} velho={false} resposta={r} respondida={m.respondida} marcar={(o) => controle.marcar(m.id, { respondida: o })} responder={() => {}} />}
     </div>

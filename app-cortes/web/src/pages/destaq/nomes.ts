@@ -13,6 +13,11 @@ export function nomeItem(i: Item): string {
   if (i.tipo === 'velocidade') return (i.velocidade ?? 0.5) < 1 ? `Câmera lenta ${vel(i.velocidade)}` : `Acelerado ${vel(i.velocidade)}`
   return NOME_TIPO[i.tipo] ?? 'Item'
 }
+const CONTADOS: Partial<Record<TipoItem, [string, string]>> = {
+  zoom: ['zoom', 'zooms'], tremor: ['tremor', 'tremores'], congelar: ['imagem congelada', 'imagens congeladas'], replay: ['replay', 'replays'], transicao: ['transição', 'transições'], raiva: ['efeito de raiva', 'efeitos de raiva'], continua: ['to be continued', 'to be continued'],
+}
+/** o efeito em conta de gente: ["câmera lenta", "câmeras lentas"] */
+export const efeitoContado = (i: Item): [string, string] => (i.tipo === 'velocidade' ? ((i.velocidade ?? 0.5) < 1 ? ['câmera lenta', 'câmeras lentas'] : ['trecho acelerado', 'trechos acelerados']) : CONTADOS[i.tipo] ?? ['efeito', 'efeitos'])
 /** borrão posto à mão */
 export const nomeDesfoque = (d: Pick<Desfoque, 'motivo'>) => ({ rosto: 'Borrão no rosto', placa: 'Borrão na placa', tela: 'Borrão na tela', documento: 'Borrão no documento' } as Record<string, string>)[d.motivo] ?? 'Borrão'
 /** 83.42 → "1:23,4" (com `h` quando passa de uma hora) */

@@ -24,7 +24,10 @@ export interface Mensagem {
   partesRespondidas?: Record<number, string>
   /** onde a agulha estava e o que estava escolhido quando a pessoa pediu (para tentar de novo e para a IA) */
   agulha?: CorpoChat['agulha']; selecionado?: string | null
+  /** "Deixei como estava.": o cartão da pergunta que a pessoa largou, para "Responder de novo" reabrir ali */
+  larguei?: Onde
 }
+interface Onde { mensagem: string; parte?: number }
 export interface Retrato {
   carregando: boolean; erro: string | null; erroCodigo: number | null
   projeto: Projeto | null; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previaOriginal: boolean
@@ -57,8 +60,8 @@ export interface ApiProjeto {
 /** vídeos que entram num projeto aberto; `antes_de` null = no fim */
 export interface MaisVideos { arquivos: string[]; links: string[]; antes_de: string | null }
 type Acao =
-  | { acao: 'chat'; frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; eu: string }
-  | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string; /** a pergunta era de um pedido já desfeito: a resposta não aparece. Quantas outras perguntas dele ainda se fecham */ calado?: number }
+  | { acao: 'chat'; frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; eu?: string; /** "Responder de novo": a pergunta volta no cartão dela, e o recado `info` sai */ reabre?: Onde & { info: string } }
+  | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string; /** fecha de vez: se o "não" trouxer outra pergunta, ela também é fechada, sem aparecer (quantas) */ fecha?: number; /** a pergunta era de um pedido já desfeito: a resposta não aparece. Quantas outras perguntas dele ainda se fecham */ calado?: number }
   /** `da`: o que ainda estava na fila e este desfazer tira (ou este refazer devolve); a tela mostra na hora. São várias quando
    *  o app junta as mudanças num pedido só (`grupo`) */
   | { acao: 'desfazer' | 'refazer'; n: number | null; da?: string[] }
@@ -88,6 +91,8 @@ const semVez = (e: unknown) => e instanceof ErroApi && [408, 429, 502, 503, 504,
 const semEspaco = (e: unknown) => e instanceof ErroApi && e.status === 507
 /** o app tropeçou (ou a resposta veio quebrada): não é culpa do pedido. Só o 4xx de verdade diz que ele não serve */
 const tropecou = (e: unknown) => !(e instanceof ErroApi) || e.status >= 500
+/** "Deixa pra lá", em qualquer pergunta */
+export const DEIXAR = 'deixar'
 export const OCUPADO = 'O app está ocupado. Suas mudanças estão guardadas.'
 /** A frase do app só entra se diz algo que a pessoa pode resolver (disco cheio): "tente de novo" não serve, já é sozinho. */
 function fraseOcupado(e: unknown): string {
@@ -316,7 +321,7 @@ export class ControleProjeto {
   /** o pedido do chat que saiu (ou voltou) antes de chegar ao app diz isso na conversa */
   private marcarDesfeitas() {
     const fora = escondidas(this.fila)
-    for (const t of this.fila) if (t.tipo === 'pedido' && t.acao === 'chat') this.marcar(t.eu, { estado: fora.has(t.uid) ? 'desfeita' : 'mandando' })
+    for (const t of this.fila) if (t.tipo === 'pedido' && t.acao === 'chat' && t.eu) this.marcar(t.eu, { estado: fora.has(t.uid) ? 'desfeita' : 'mandando' })
   }
   sugerir(): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'sugerir' }, { ok, falhou })) }
   /** Mais vídeos no projeto. Entra na mesma fila das mudanças; quem pediu mostra o erro. */
@@ -333,13 +338,36 @@ export class ControleProjeto {
     this.mudar({ conversa: [...this.retrato.conversa, { de: 'eu' as const, texto, estado: 'mandando' as const, ...m, id }].slice(-MAX_CONVERSA) })
     return id
   }
-  /** clique num cartão: `opcao` = id da opção, "todas", "aplicar" ou "nao" */
+  /** clique num cartão: `opcao` = id da opção, "todas", "aplicar", "nao" ou DEIXAR ("Deixa pra lá": vai como "nao" e fecha de vez) */
   responder(mensagem: string, pendencia: string, opcao: string, txt = '', parte?: number): Promise<RespostaPedido | null> {
     const m = this.retrato.conversa.find((x) => x.id === mensagem)
     if (parte === undefined ? m?.respondida : m?.partesRespondidas?.[parte]) return Promise.resolve(null)
+    const fecha = opcao === DEIXAR ? 3 : undefined
+    if (fecha) opcao = 'nao'
     this.marcarCartao(mensagem, opcao, parte)
     const eu = txt ? this.eu(txt) : undefined
-    return new Promise((ok) => this.enfileirar({ acao: 'responder', mensagem, pendencia, opcao, texto: txt, parte, eu }, { ok, falhou: () => ok(null) }))
+    return new Promise((ok) => this.enfileirar({ acao: 'responder', mensagem, pendencia, opcao, texto: txt, parte, eu, fecha }, { ok, falhou: () => ok(null) }))
+  }
+  /** O recado "Deixei como estava." guarda o pedido: ele vai de novo, do mesmo ponto, e a pergunta reabre no cartão em que estava. */
+  responderDeNovo(info: string) {
+    const m = this.retrato.conversa.find((x) => x.id === info), g = m?.resposta?.guardado
+    if (!m || !g || m.respondida) return
+    this.marcar(info, { respondida: 'responder' })
+    this.enfileirar({ acao: 'chat', frase: g.frase, agulha: g.agulha ?? null, selecionado: g.selecionado ?? null, reabre: { mensagem: '', ...m.larguei, info } })
+  }
+  private reabrir({ info, mensagem, parte }: Onde & { info: string }, { resposta, pendencia }: RespostaPedido): boolean {
+    const c = this.retrato.conversa, dona = c.find((x) => x.id === mensagem), recado = c.find((x) => x.id === info)
+    if (!recado) return false
+    if (dona && parte !== undefined && resposta.tipo !== 'varios') {
+      const { [parte]: _antes, ...resto } = dona.partesRespondidas ?? {}
+      const nova = { ...dona, partesRespondidas: resto, resposta: { ...dona.resposta!, partes: (dona.resposta?.partes ?? []).map((p, k) => (k === parte ? { ...resposta, pendencia } : p)) } }
+      this.mudar({ conversa: c.filter((x) => x !== recado).map((x) => (x === dona ? nova : x)) })
+      return true
+    }
+    // o cartão desce para onde a pessoa tocou: longe dali ela não veria a pergunta
+    const nova: Mensagem = { ...(dona && parte === undefined ? dona : recado), texto: resposta.resumo, resposta, pendencia, respondida: null, naoFoi: undefined, larguei: undefined }
+    this.mudar({ conversa: c.filter((x) => x.id !== nova.id || x === recado).map((x) => (x === recado ? nova : x)) })
+    return true
   }
   private marcarCartao(mensagem: string, v: string | null, parte?: number) {
     if (parte === undefined) return this.marcar(mensagem, { respondida: v })
@@ -348,10 +376,10 @@ export class ControleProjeto {
   }
   /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela). `pergunta`: a frase ainda não está na conversa */
   /** `gestos`: a conta de quando a pessoa pediu (só quando a resposta é de um pedido feito nesta tela) */
-  falar(resposta: RespostaChat, pendencia: string | null = null, pergunta?: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null }, gestos?: number) {
+  falar(resposta: RespostaChat, pendencia: string | null = null, pergunta?: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null }, gestos?: number, larguei?: Onde) {
     if (pergunta && pendencia && this.retrato.conversa.some((x) => x.pendencia === pendencia)) return      // já veio com o projeto
     if (pergunta) this.eu(pergunta.frase, { agulha: pergunta.agulha, selecionado: pergunta.selecionado, estado: undefined })
-    const m: Mensagem = { id: novoUid(), de: 'app', texto: resposta.resumo, resposta, pendencia }
+    const m: Mensagem = { id: novoUid(), de: 'app', texto: resposta.resumo, resposta, pendencia, larguei }
     this.mudar({ conversa: [...this.retrato.conversa, m].slice(-MAX_CONVERSA) })
     if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(resposta, m.id, gestos))
   }
@@ -392,8 +420,19 @@ export class ControleProjeto {
       default: return this.api[t.acao](this.id, t.n, t.uid)
     }
   }
+  /** "Deixa pra lá" num "Faço assim?": o "não" traz outras leituras da frase, que a pessoa também não quer. Vai outro "não". */
+  private aindaPergunta(t: TarefaPedido, r: Resposta): boolean {
+    if (t.acao !== 'responder' || !t.fecha || !r.pendencia || r.pendencia !== t.pendencia) return false
+    const uid = novoUid(), quem = this.esperando.get(t.uid), gestos = this.gestosNoPedido.get(t.uid)
+    if (quem) this.esperando.set(uid, quem)
+    if (gestos !== undefined) this.gestosNoPedido.set(uid, gestos)
+    this.esperando.delete(t.uid); this.gestosNoPedido.delete(t.uid)
+    this.fila.unshift({ ...t, uid, falhas: undefined, fecha: t.fecha - 1 })
+    return true
+  }
   /** `tirado`: a pessoa já desfez este pedido */
   private pronto(t: TarefaPedido, r: Resposta, tirado: boolean) {
+    if (this.aindaPergunta(t, r)) return
     const calado = t.acao === 'responder' ? t.calado : undefined
     if (calado !== undefined || (tirado && !criados(r.resposta).length && !r.resposta.botoes?.some((b) => b.agora))) {
       // não entrou nada: a pergunta que ele faria também não aparece (e o "não" pode trazer outra leitura da frase)
@@ -402,7 +441,8 @@ export class ControleProjeto {
       this.fila.unshift(...perguntas.map((pendencia): Tarefa => ({ tipo: 'pedido', uid: novoUid(), acao: 'responder', mensagem: '', pendencia, opcao: 'nao', texto: '', calado: resta - 1 })))
     } else if (t.acao === 'chat' || t.acao === 'responder') {
       if (t.eu) this.marcar(t.eu, { estado: undefined })
-      if (t.acao !== 'responder' || !r.pendencia || r.pendencia !== t.pendencia || !this.mesmoCartao(t, r.resposta)) this.falar(r.resposta, r.pendencia)
+      const noCartao = t.acao === 'chat' ? !!t.reabre && this.reabrir(t.reabre, r) : !!r.pendencia && r.pendencia === t.pendencia && this.mesmoCartao(t, r.resposta)
+      if (!noCartao) this.falar(r.resposta, r.pendencia, undefined, undefined, t.acao === 'responder' && r.resposta.botoes?.some((b) => b.id === 'responder') ? { mensagem: t.mensagem, parte: t.parte } : undefined)
       const gestos = this.gestosNoPedido.get(t.uid), dela = this.retrato.conversa.find((x) => x.resposta === r.resposta)
       this.gestosNoPedido.delete(t.uid)
       if (gestos !== undefined && !tirado) this.ouvintesResposta.forEach((f) => f(r.resposta, dela?.id ?? null, gestos))
@@ -425,6 +465,7 @@ export class ControleProjeto {
     this.gestosNoPedido.delete(t.uid)
     if (t.acao === 'responder') { if (t.calado !== undefined) return; this.marcarCartao(t.mensagem, null, t.parte) }
     if ((t.acao === 'chat' || t.acao === 'responder') && t.eu) this.marcar(t.eu, { estado: 'erro' })
+    if (t.acao === 'chat' && t.reabre) this.marcar(t.reabre.info, { respondida: null })
     const quem = this.esperando.get(t.uid)
     // quem pediu "Sugerir" ou pôs mais vídeos mostra o próprio erro
     if ((t.acao !== 'sugerir' && t.acao !== 'acrescentar') || !quem) this.avisar(texto(e), 'erro')
@@ -693,7 +734,7 @@ export class ControleProjeto {
       const m = this.retrato.conversa.find((x) => x.id === t.mensagem) ?? this.retrato.conversa.find((x) => x.pendencia === t.pendencia)
       if (m) { t.mensagem = m.id; this.marcarCartao(m.id, t.opcao, t.parte) }
       if (t.eu) this.eu(t.texto, { id: t.eu })
-    } else if (t.acao === 'chat') this.eu(t.frase, { id: t.eu, agulha: t.agulha, selecionado: t.selecionado })
+    } else if (t.acao === 'chat') t.eu = this.eu(t.frase, { id: t.eu, agulha: t.agulha, selecionado: t.selecionado })
   }
   private avisar(t: string, tipo: 'info' | 'erro', chave?: 'desfazer') { this.avisos.forEach((f) => f(t, tipo, chave)) }
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }

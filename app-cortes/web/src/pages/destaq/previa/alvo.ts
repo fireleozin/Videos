@@ -37,13 +37,18 @@ const volta = (d: Desfoque, x: ParadaBorrao, s: number) => s > x.s - 0.05 && !pa
 /** Outro borrão do mesmo tipo assumiu: colado neste ponto ou, se o alvo tinha saído, de onde ele voltou. */
 const assumido = (p: Projeto, d: Desfoque, x: ParadaBorrao) => p.desfoques.some((o) => o.id !== d.id && o.video === d.video && o.motivo === d.motivo
   && (x.motivo === 'saiu' ? volta(d, x, o.s ?? o.inicio) : o.inicio <= x.s + 0.5 && o.fim > x.s + 0.05))
+const valem = (p: Projeto, e: Edl): Parada[] => p.desfoques.flatMap((d) => paradasDe(d).map((x): Parada => ({ ...x, d, t: finalMaisPerto(e, d.video, x.s), chave: `${d.id}:${x.s.toFixed(2)}` })))
+  .filter((x) => aparece(e, x.d, x.s) && !assumido(p, x.d, x) && (x.motivo !== 'saiu' || p.trechos.some((t) => t.video === x.d.video && t.fim > x.s + 0.05)))
+const conferida = (x: Parada, ok: string[]) => x.motivo === 'saiu' && ok.includes(x.chave)
 /** As que esperam a pessoa: primeiro onde o alvo se perdeu, depois onde ele saiu da imagem, cada grupo na ordem do vídeo. */
-export function paradasAVer(p: Projeto, e: Edl, ok: string[]): Parada[] {
-  return p.desfoques.flatMap((d) => paradasDe(d).map((x): Parada => ({ ...x, d, t: finalMaisPerto(e, d.video, x.s), chave: `${d.id}:${x.s.toFixed(2)}` })))
-    .filter((x) => aparece(e, x.d, x.s) && !assumido(p, x.d, x) && (x.motivo !== 'saiu' || (!ok.includes(x.chave) && p.trechos.some((t) => t.video === x.d.video && t.fim > x.s + 0.05))))
-    .sort((a, b) => Number(a.motivo === 'saiu') - Number(b.motivo === 'saiu') || a.t - b.t)
-}
+export const paradasAVer = (p: Projeto, e: Edl, ok: string[]): Parada[] => valem(p, e).filter((x) => !conferida(x, ok)).sort((a, b) => Number(a.motivo === 'saiu') - Number(b.motivo === 'saiu') || a.t - b.t)
+const useCertos = (p: Projeto) => useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }, () => certos(p.id))
 export function useParadas(p: Projeto, e: Edl): Parada[] {
-  const ok = useSyncExternalStore((f) => { ouvintes.add(f); return () => { ouvintes.delete(f) } }, () => certos(p.id))
+  const ok = useCertos(p)
   return useMemo(() => paradasAVer(p, e, ok), [p, e, ok])
+}
+/** As que a pessoa marcou com "Está certo": não avisam mais nada, mas Gerar continua mostrando. */
+export function useConferidas(p: Projeto, e: Edl): Parada[] {
+  const ok = useCertos(p)
+  return useMemo(() => valem(p, e).filter((x) => conferida(x, ok)).sort((a, b) => a.t - b.t), [p, e, ok])
 }
