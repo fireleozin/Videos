@@ -313,6 +313,13 @@ def test_item_do_video_todo():
     assert p["itens"][0]["inteiro"] is True and "trecho" not in p["itens"][0]
 
 
+def test_ref_com_dois_pontos_no_nome_vale():
+    for ref in ("a..b.wav", "sons/a..b.wav", "..som.mp3"):
+        faz(proj(), {"op": "midia.inserir", "video": "V1", "inicio": 5, "origem": "arquivo", "ref": ref, "midia": "som"})
+    for ref in ("../a.wav", "a/../b.wav", "a/..", "./a.wav", "a//b.wav", "a/"):
+        recusa(proj(), {"op": "midia.inserir", "video": "V1", "inicio": 5, "origem": "arquivo", "ref": ref, "midia": "som"})
+
+
 def test_midia_ref_nunca_sai_da_pasta():
     m = {"op": "midia.inserir", "origem": "arquivo", "midia": "som", "video": "V1", "inicio": 3}
     for ruim in ("../config.json", "C:\\Users\\x\\a.mp3", "/etc/passwd", "a/../../b", "", " a", "a\x00b", "\\\\pc\\x"):
@@ -505,6 +512,92 @@ def test_sugestao_guarda_o_motivo_e_o_grupo():
     assert not {"motivo", "grupo"} & set(copia)
 
 
+# ------------------------------------------------------------------------------------------------ pedidos que esperam
+PERGUNTA = {"tipo": "escolher", "pergunta": "\"Grana\" aparece 2 vezes. Em qual?", "opcoes": [{"id": "a", "rotulo": "0:12"}]}
+ESPERA = {"tipo": "esperando", "resumo": "Faço assim que ouvir o vídeo 2.", "guardado": {"frase": "quando eu falar grana põe um pop"}}
+
+
+def test_pedido_que_espera_entra_com_o_mesmo_numero():
+    r = ops.pendurar(proj(), ESPERA, frase_pedida="quando eu falar grana põe um pop", uid="c-1", quando="09:00")
+    p = r["projeto"]
+    assert r["pendencia"] == "p1" and r["pedido"]["n"] == 1 and p["rev"] == 1
+    assert (r["pedido"]["estado"], r["pedido"]["ligado"], r["pedido"]["resumo"]) == ("esperando", False, "Faço assim que ouvir o vídeo 2.")
+    assert p["pendencias"] == [{"id": "p1", "n": 1, "resposta": ESPERA}]
+    de_novo = ops.pendurar(p, ESPERA, uid="c-1")                      # a mesma mensagem mandada duas vezes
+    assert de_novo["pendencia"] == "p1" and len(de_novo["projeto"]["pedidos"]) == 1 and de_novo["projeto"]["rev"] == 1
+    p = ops.registrar(p, [texto("A MÃO")])["projeto"]
+    p = ops.trocar_pendencia(p, "p1", PERGUNTA)                       # ouviu: agora é uma pergunta, no mesmo cartão
+    assert p["pedidos"][0]["estado"] == "pendente" and p["pendencias"][0] == {"id": "p1", "n": 1, "resposta": PERGUNTA}
+    assert p["pedidos"][0]["resumo"] == PERGUNTA["pergunta"] and p["rev"] == 3
+    f = ops.atender(p, "p1", [texto("DO CHAT", a=40)], resumo="Texto aos 0:40.")
+    p = f["projeto"]
+    assert (f["pedido"]["n"], f["pedido"]["estado"], f["pedido"]["ligado"], f["pedido"]["resumo"]) == (1, "aplicado", True, "Texto aos 0:40.")
+    assert f["pedido"]["frase"] == "quando eu falar grana põe um pop" and f["pedido"]["quando"] == "09:00" and f["pedido"]["uid"] == "c-1"
+    assert not p["pendencias"] and [x["n"] for x in p["pedidos"]] == [1, 2] and [i["pedido"] for i in p["itens"]] == [2, 1]
+    assert [i["texto"] for i in ops.desfazer(p)["projeto"]["itens"]] == ["A MÃO"]      # Ctrl+Z tira o que entrou por último
+    with pytest.raises(ops.Recusa):
+        ops.atender(p, "p1", [texto()])                               # o segundo toque no mesmo botão
+    assert "vez" not in ops.publico(p)["pedidos"][0]
+
+
+def test_pedido_que_espera_e_dispensado_ou_nao_cabe():
+    p = ops.pendurar(proj(), PERGUNTA)["projeto"]
+    p = ops.pendurar(p, PERGUNTA)["projeto"]
+    q = ops.dispensar(p, "p1")
+    assert [x["n"] for x in q["pedidos"]] == [2] and [x["id"] for x in q["pendencias"]] == ["p2"] and q["rev"] == 3
+    r = ops.atender(q, "p2", [texto(v="V9")])
+    assert r["pedido"] is None and r["recusadas"] and not r["projeto"]["pedidos"] and not r["projeto"]["pendencias"]
+    assert r["projeto"]["trechos"] == proj()["trechos"] and r["projeto"]["rev"] == 4
+    for f in (ops.dispensar, lambda a, b: ops.trocar_pendencia(a, b, PERGUNTA)):
+        with pytest.raises(ops.Recusa):
+            f(q, "p1")
+    with pytest.raises(ops.Recusa):
+        ops.desfazer(p)                                               # o que ainda espera não se desfaz
+
+
+def test_corte_que_esperou_vale_por_cima_do_que_veio_antes_dele():
+    p = ops.pendurar(proj(), ESPERA)["projeto"]
+    p = ops.registrar(p, [cortar("V1", 30, 50)])["projeto"]
+    p = ops.registrar(p, [{**cortar("V1", 30, 50), "op": "trecho.devolver"}])["projeto"]
+    p = ops.atender(p, "p1", [cortar("V1", 35, 40)])["projeto"]        # nº 1, mas entrou depois do nº 3
+    assert pedacos(p)[:2] == [("V1", 0.0, 35.0), ("V1", 40.0, 120.0)]
+    volta = ops.refazer(ops.desfazer(p, 2)["projeto"], 2)["projeto"]
+    assert pedacos(volta) == pedacos(p)
+    p = ops.registrar(p, [texto()])["projeto"]
+    assert [x["n"] for x in p["pedidos"]] == [1, 2, 3, 5]              # o 4 ficou para a ordem do que esperou
+
+
+def test_o_que_espera_resposta_nunca_sai_da_lista(monkeypatch):
+    monkeypatch.setattr(ops, "MAX_PEDIDOS", 60)
+    p = ops.pendurar(proj(), PERGUNTA)["projeto"]
+    for k in range(70):
+        p = ops.registrar(p, [texto(a=k)])["projeto"]
+    assert len(p["pedidos"]) == 60 and p["pedidos"][0]["n"] == 1 and p["pedidos"][0]["estado"] == "pendente"
+    assert ops.atender(p, "p1", [texto("OI")])["pedido"]["n"] == 1
+
+
+def test_meme_que_baixou_muda_sozinho():
+    meme = {"op": "midia.inserir", "video": "V1", "inicio": 5, "origem": "meme", "ref": "p_x", "midia": "video", "estado": "esperando"}
+    p = ops.registrar(proj(), [meme])["projeto"]
+    assert ops.acertar_midias(p, lambda o, r: "esperando") is None and ops.acertar_midias(p, lambda o, r: None) is None
+    q = ops.acertar_midias(p, lambda o, r: "pronto" if (o, r) == ("meme", "p_x") else None)
+    assert q["itens"][0]["estado"] == "pronto" and q["rev"] == p["rev"] + 1 and len(q["pedidos"]) == 1
+    assert p["itens"][0]["estado"] == "esperando" and ops.acertar_midias(q, lambda o, r: "erro") is None
+
+
+def test_o_que_o_chat_pediu_na_tabela():
+    p = faz(proj(), {"op": "efeito.inserir", "tipo": "replay", "video": "V1", "inicio": 10, "fim": 12, "vezes": 9})
+    assert p["itens"][0]["vezes"] == 4
+    p = faz(p, {"op": "efeito.mudar", "id": "i1", "vezes": 2})
+    assert p["itens"][0]["vezes"] == 2
+    z = faz(proj(), {"op": "efeito.inserir", "tipo": "zoom", "video": "V1", "inicio": 10, "vezes": 2})
+    assert "vezes" not in z["itens"][0]
+    recusa(proj(), {"op": "regra.definir", "chave": "legenda.estilo", "valor": "estilo_que_nao_existe"})
+    faz(proj(), {"op": "regra.definir", "chave": "legenda.estilo", "valor": "branca"})
+    from cortes_app import config
+    assert ops.ESTILOS_LEGENDA == config.ESTILOS_LEGENDA
+
+
 # ------------------------------------------------------------------------------------------------ acaso
 def _sorteia(rng, p):
     v = rng.choice(VIDEOS)
@@ -588,9 +681,17 @@ def test_acaso_desfazer_em_qualquer_ordem(semente):
     rng = random.Random(1000 + semente)
     p = proj()
     for _ in range(30):
-        r = ops.registrar(p, [_sorteia(rng, p) for _ in range(rng.choice([1, 2]))])
-        p = r["projeto"] if r["pedido"] else p
-    ns = [x["n"] for x in p["pedidos"]]
+        if rng.random() < 0.2:
+            p = ops.pendurar(p, rng.choice([PERGUNTA, ESPERA]))["projeto"]
+        lista = [_sorteia(rng, p) for _ in range(rng.choice([1, 2]))]
+        if p["pendencias"] and rng.random() < 0.3:
+            pid = rng.choice(p["pendencias"])["id"]
+            p = ops.atender(p, pid, lista)["projeto"] if rng.random() < 0.8 else ops.dispensar(p, pid)
+        else:
+            r = ops.registrar(p, lista)
+            p = r["projeto"] if r["pedido"] else p
+        _confere(p)
+    ns = [x["n"] for x in p["pedidos"] if x["estado"] == "aplicado"]
     for _ in range(80):
         n = rng.choice(ns)
         ligado = next(x for x in p["pedidos"] if x["n"] == n)["ligado"]
@@ -641,9 +742,13 @@ def test_acaso_desfazer_e_como_se_nunca_tivesse_existido(semente):
         v = rng.choice(VIDEOS[:2])                                   # o V3 fica inteiro: nunca falta pedaço
         a = round(rng.uniform(0, v["dur"] - 1), 3)
         op = {**cortar(v["id"], a, round(a + rng.choice([0.4, 2, 7, 20]), 3)), "op": rng.choice(["trecho.cortar"] * 3 + ["trecho.devolver"])}
-        r = ops.registrar(p, [op])
-        if r["pedido"]:
+        if rng.random() < 0.25:
+            p = ops.pendurar(p, ESPERA)["projeto"]
+        espera = p["pendencias"] and rng.random() < 0.4             # o que esperou entra agora, por cima do que veio antes
+        r = ops.atender(p, rng.choice(p["pendencias"])["id"], [op]) if espera else ops.registrar(p, [op])
+        if r["pedido"] or espera:
             p = r["projeto"]
+        if r["pedido"]:
             feitas[r["pedido"]["n"]] = op
     for _ in range(40):
         n = rng.choice(list(feitas))
@@ -651,7 +756,7 @@ def test_acaso_desfazer_e_como_se_nunca_tivesse_existido(semente):
         p = (ops.desfazer if x["ligado"] else ops.refazer)(p, n)["projeto"]
         _confere(p)
         limpo_ = proj()
-        for x in p["pedidos"]:
+        for x in sorted(p["pedidos"], key=ops._vez):
             if x["ligado"]:
                 limpo_ = ops.registrar(limpo_, [feitas[x["n"]]])["projeto"]
         for v in VIDEOS:
