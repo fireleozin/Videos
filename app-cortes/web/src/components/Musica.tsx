@@ -154,6 +154,12 @@ function AjusteFino({ valor, mudar }: { valor: number; mudar: (v: number) => voi
   )
 }
 
+/** A faixa escolhida para o lote foi apagada da biblioteca (o vídeo sairia sem música)? */
+export function useMusicaSumiu(valor?: EscolhaMusicaLote, canal?: string) {
+  const { dados } = useBiblioteca(canal)
+  return valor?.modo === 'faixa' && !!dados && !dados.faixas.some((f) => f.id === valor.faixa)
+}
+
 /** "Música do lote" (revisão): como nas Configurações, sem música ou uma faixa da biblioteca; ritmo e volume. */
 export function MusicaDoLote({ valor, mudar, canal, edicao }:
   { valor?: EscolhaMusicaLote; mudar: (v: EscolhaMusicaLote) => void; canal?: string; edicao?: boolean }) {

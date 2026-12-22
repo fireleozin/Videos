@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -85,13 +85,17 @@ function Extras() {
   const aqui = EXTRAS.some((x) => pathname.startsWith(x.para))
   const [aberto, setAberto] = useState(() => { try { return localStorage.getItem('menu-extras') === '1' } catch { return false } })
   const mostra = aberto || aqui
+  const ref = useRef<HTMLDivElement>(null)
+  // tela baixa: o grupo abre para baixo da dobra; rola o menu até o fim dele
+  useEffect(() => { if (mostra) ref.current?.scrollIntoView({ block: 'end' }) }, [mostra])
   const trocar = () => {
+    if (aqui) return
     setAberto(!mostra)
     try { localStorage.setItem('menu-extras', mostra ? '0' : '1') } catch { /* só lembrança */ }
   }
   return (
-    <div className="mt-3 baixa:mt-2 mini:mt-1.5">
-      <button type="button" onClick={trocar} aria-expanded={mostra} aria-controls="menu-extras" title="Memes, Música, Efeitos prontos, Clonar voz e Referências"
+    <div ref={ref} className="mt-3 baixa:mt-2 mini:mt-1.5">
+      <button type="button" onClick={trocar} disabled={aqui} aria-expanded={mostra} aria-controls={mostra ? 'menu-extras' : undefined} title="Memes, Música, Efeitos prontos, Clonar voz e Referências"
         className="flex h-9 w-full items-center gap-2.5 rounded-[10px] px-2.5 text-left text-[14px] text-texto2 hover:bg-painel2 hover:text-texto baixa:h-[30px] mini:h-7">
         <ChevronRight className={cx('h-[17px] w-[17px] shrink-0 text-texto3 transition-transform', mostra && 'rotate-90')} />Extras
       </button>

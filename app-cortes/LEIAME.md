@@ -144,7 +144,7 @@ aparece na prévia (**Atualizar prévia**) e no vídeo final.
 fim**, quantas vezes quiser (até 5 vídeos). O app monta o corte com legenda, bipes, horário e prévia, sem IA. Ótimo para
 cenas encenadas (desligue "Tirar pausas" se as pausas fazem parte da cena). Precisa de pelo menos 14 s.
 
-**Buscar na fala (1.6.2):** no topo da lista da revisão. Escreva uma palavra ou frase ("bolo", "não acredito", "30 mil")
+**Buscar na fala (1.6.2):** na revisão, em **Opções do lote**. Escreva uma palavra ou frase ("bolo", "não acredito", "30 mil")
 e o app mostra cada vez que ela foi dita nos vídeos do lote (sem acento, número de qualquer jeito, sem IA). Clique
 para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em volta, dá para ajustar).
 
@@ -206,7 +206,7 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
 - Separar a voz do rádio do carro (Demucs) fica para uma versão futura: é pesado (uns 2 GB) e lento sem placa NVIDIA.
 
 ## Efeitos prontos e animações
-- Em **Efeitos prontos** (menu Acervo) ficam sons, overlays (fumaça, fogo, brilho), transições e elementos grátis com
+- Em **Efeitos prontos** (menu Extras) ficam sons, overlays (fumaça, fogo, brilho), transições e elementos grátis com
   licença para canal monetizado (Mixkit Free e Freesound CC0). Cada item mostra a licença, o crédito (botão para copiar)
   e o link da página. Itens novos vêm "A conferir": olhe a licença na página e clique em **Aprovar**.
 - O app baixa **só o que você pedir** (um item, uma categoria ou todos), direto do site oficial, para
@@ -222,7 +222,7 @@ para ouvir; **Criar corte daqui** abre o "Meus trechos" já marcado (uns 20 s em
   (do vídeo pronto). Depois clique em **Atualizar prévia**. O guia pede no máximo 1 efeito na tela a cada 30 s.
 
 ## Clonar voz (1.6)
-Na tela **Clonar voz** (menu Acervo) o app fala um texto com a **sua** voz: para consertar uma palavra errada na
+Na tela **Clonar voz** (menu Extras) o app fala um texto com a **sua** voz: para consertar uma palavra errada na
 narração, dizer de novo uma frase ou narrar um vlog sem gravar.
 1. **Sua voz:** clique em **Nova voz**, grave 10 a 30 s falando normal (botão **Gravar agora**, com um texto para ler)
    ou envie um áudio, e marque **"Esta voz é minha ou tenho autorização por escrito da pessoa"**. Sem essa marca o app

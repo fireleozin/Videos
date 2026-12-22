@@ -20,7 +20,7 @@ import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
 import { comUnidade, dataCurta } from '../../lib/desafio'
 import { CartaoCorte, ehForte, motivoCurto, motivoSemConsentimento, rotuloCorte } from './CartaoCorte'
 import { IndicadorSalvo } from './IndicadorSalvo'
-import { MusicaDoLote } from '../../components/Musica'
+import { MusicaDoLote, useMusicaSumiu } from '../../components/Musica'
 import { LinhaDoTempo } from './LinhaDoTempo'
 import { MeusTrechos } from './editor/MeusTrechos'
 import { BuscaFala } from './BuscaFala'
@@ -59,6 +59,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   /** 1.6: "Meus trechos" (corte feito à mão) e as vistas da GoPro do lote */
   const [meusTrechos, setMeusTrechos] = useState(false)
   const [opcoesAbertas, setOpcoesAbertas] = useState(false)
+  const refOpcoes = useRef<HTMLElement>(null)
+  const abrirOpcoes = () => { setOpcoesAbertas(true); setTimeout(() => refOpcoes.current?.focus(), 0) }
+  const musicaSumiu = useMusicaSumiu(plano.musica, lote.canal)
   /** 1.6.2 (R3): pedaço vindo do "Buscar na fala" ("Criar corte daqui") */
   const [trechoBusca, setTrechoBusca] = useState<Trecho | null>(null)
   const [vistas, setVistas] = useState(false)
@@ -110,6 +113,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     }
   }
   const seloLote = lote.selo_desafio
+  /** Selo por episódio: o número é gasto ao gerar, então fica à vista mesmo com as opções fechadas. */
+  const seloCurto = seloLote?.tipo === 'episodio' ? (lote.selo_serie?.texto || (seloLote.mostrar ? seloLote.texto : '')) : ''
   const [editandoEp, setEditandoEp] = useState(false)
   const [epNovo, setEpNovo] = useState<number | null>(null)
   async function salvarEp() {
@@ -240,6 +245,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     const problemas: string[] = []
     const nLongos = lista.filter((c) => c.duracao_estimada >= longoMin).length
     if (nLongos < exigidos) problemas.push(`Só ${nLongos} dos ${exigidos} cortes longos ${nLongos === 1 ? 'passa' : 'passam'} de 1 minuto (a regra do canal pede ${exigidos}).`)
+    if (musicaSumiu) problemas.push('A música escolhida foi apagada da biblioteca: os vídeos saem sem música. Troque em “Opções do lote”.')
     // só os fortes foi escolha: os horários sem corte ficam vazios de propósito
     if (!soOsFortes) for (const h of horarios) if (!lista.some((c) => c.horario === h)) problemas.push(`O horário das ${h} ficou vazio. Use uma reserva.`)
     // horários acabaram de ser redistribuídos: não há repetidos
@@ -539,7 +545,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
               <Botao tam="sm" variante={opcoesAbertas ? 'suave' : 'secundario'} icone={SlidersHorizontal} aria-expanded={opcoesAbertas} aria-controls="opcoes-lote"
                 title="Música, busca na fala, corte à mão, pedido e selo deste lote" onClick={() => setOpcoesAbertas((v) => !v)}>
-                Opções do lote<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', opcoesAbertas && 'rotate-180')} />
+                Opções do lote{seloCurto && <span className="num font-normal text-texto2" title="Selo deste lote"> · {seloCurto}</span>}<ChevronDown className={cx('h-3.5 w-3.5 transition-transform', opcoesAbertas && 'rotate-180')} />
               </Botao>
               <MenuMais itens={[
                 { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar. As reservas ficam como estão.',
@@ -550,8 +556,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             </div>
           </div>
           {/* tudo o que vale para o lote inteiro mora aqui, recolhido: a revisão começa pelos cortes */}
-          {opcoesAbertas && (
-            <section id="opcoes-lote" aria-label="Opções do lote" className="mb-4 rounded-card border border-linha bg-painel2/30 p-3.5">
+          <section id="opcoes-lote" ref={refOpcoes} tabIndex={-1} hidden={!opcoesAbertas} aria-label="Opções do lote" className="mb-4 rounded-card border border-linha bg-painel2/30 p-3.5">
       {(plano.pedido || plano.aviso_pedido || comIA) && (
         <div className="mb-3"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar}
           regraLote={`${plural(metaPostar, 'corte', 'cortes')}${exigidos > 0 ? ` com ${plural(exigidos, 'longo', 'longos')}` : ''}`} /></div>
@@ -589,11 +594,14 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
                   title={canalLote?.recursos?.motorista ? 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera' : 'Escolha o recorte em pé de cada vista da câmera, para as cenas sem ninguém na tela'}>Vistas da GoPro</Botao>
               )}
               </div>
-            </section>
+          </section>
+          {!opcoesAbertas && musicaSumiu && (
+            <Aviso tipo="alerta" className="mb-3" titulo="Os vídeos vão sair sem música"
+              acao={<Botao tam="sm" onClick={abrirOpcoes}>Escolher outra</Botao>}>A faixa escolhida para este lote foi apagada da biblioteca.</Aviso>
           )}
           {!opcoesAbertas && plano.aviso_pedido && (
             <Aviso tipo="alerta" className="mb-3" titulo="Sobre o seu pedido"
-              acao={<Botao tam="sm" onClick={() => setOpcoesAbertas(true)}>Ver o pedido</Botao>}>{plano.aviso_pedido}</Aviso>
+              acao={<Botao tam="sm" onClick={abrirOpcoes}>Ver o pedido</Botao>}>{plano.aviso_pedido}</Aviso>
           )}
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"

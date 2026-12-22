@@ -343,6 +343,7 @@ def test_revisao_comeca_pelos_cortes_e_menu_curto():
     f = _fonte("pages/lote/RevisaoCortes.tsx")
     assert "const [opcoesAbertas, setOpcoesAbertas] = useState(false)" in f
     bloco = re.search(r'<section id="opcoes-lote".*?</section>', f, re.S).group(0)
+    assert "hidden={!opcoesAbertas}" in bloco and "!opcoesAbertas && musicaSumiu" in f and "if (musicaSumiu) problemas.push" in f
     assert all(x in bloco for x in ("<PedidoDoLote", "<MusicaDoLote", "<BuscaFala", "Selo do desafio neste lote", "Meus trechos", "Vistas da GoPro"))
     assert f.index("<PedidoDoLote") > f.index("aviso_pedido && (") or "!opcoesAbertas && plano.aviso_pedido" in f
     menu = _fonte("components/Layout.tsx")

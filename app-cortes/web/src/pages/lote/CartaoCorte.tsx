@@ -492,7 +492,8 @@ export const CartaoCorte = memo(function CartaoCorte({
               </button>
             ) : <div>
               <label className="rotulo mb-1" htmlFor={`desc-${c.id}`}>Descrição do post</label>
-              <textarea id={`desc-${c.id}`} autoFocus rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
+              <button type="button" onClick={() => setDescAberta(false)} className="float-right rounded px-1 text-[12px] text-texto3 hover:text-texto">recolher</button>
+              <textarea id={`desc-${c.id}`} autoFocus onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)} rows={3} value={c.descricao} placeholder="Escreva a descrição do post" onChange={(e) => { const v = e.target.value; mudar((x) => { x.descricao = v }) }}
                 className="campo min-h-[76px] max-h-[136px] resize-y py-1.5 text-[13px] leading-5 [field-sizing:content]" />
             </div>}
             <div>

@@ -148,7 +148,7 @@ export const NOVIDADES: Novidade[] = [
   { versao: '1.6.2', icone: Captions, titulo: 'Aba “Legenda” no editor', onde: 'revisao',
     texto: 'No editor do corte, a aba Legenda mostra as frases acompanhando o vídeo. Troque o texto de uma frase ou palavra só daquele vídeo e gere de novo; dá para salvar também no jeito de falar do canal.' },
   { versao: '1.6.2', icone: Search, titulo: 'Buscar na fala', onde: 'revisao',
-    texto: 'No topo da revisão, escreva uma palavra ou frase (“Mercedes”, “faturei”) e veja onde ela foi dita. Dá para ouvir o trecho e criar um corte com ele em “Meus trechos”.' },
+    texto: 'Na revisão, em “Opções do lote”, escreva uma palavra ou frase (“Mercedes”, “faturei”) e veja onde ela foi dita. Dá para ouvir o trecho e criar um corte com ele em “Meus trechos”.' },
   { versao: '1.6.2', icone: ListOrdered, titulo: 'Capítulos do YouTube', onde: 'revisao',
     texto: 'O vídeo longo ganha capítulos sozinho (vem ligado), no fim da descrição. Na revisão, renomeie, tire ou desligue.' },
   { versao: '1.6.2', icone: Moon, titulo: 'Analisar e gerar à noite', onde: '/estudio',
