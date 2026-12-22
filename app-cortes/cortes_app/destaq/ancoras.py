@@ -381,6 +381,10 @@ _LIGA = set("a ao aos as ate".split())
 _PREP = set("de do da dos das desde entre no na nos nas em aos ao as pelos pra pro para com a o os la tipo".split())
 
 
+# verbos que também contam o que aparece na imagem
+_DE_CENA = {"aparece", "aparecer", "entra", "entrar", "sobe", "desce", "surge", "some", "volta", "passa", "sai"}
+
+
 class Leitor:
     """Lê o "quando" nos pedaços da frase. Cada achado é {"i","j","q"}: posições e o quando, ainda sem segundos."""
 
@@ -808,6 +812,9 @@ class Leitor:
 
     def _quando(self, i: int):
         """"quando eu falar X", "na hora que ele diz X", "toda vez que…", "antes de eu falar X", "quando ele cai"."""
+        if self.c(i) in ("hora", "minuto", "segundo") and self.c(i - 1) in ("uma", "meia", "um", "meio") or \
+                self.c(i) == "enquanto" and self.c(i - 1) == "por":
+            return None                                    # "descansar uma hora quando eu falar X", "por enquanto não"
         j, oc, desloca, lado = i, None, None, ""
         while self.c(j) in ("bem", "logo", "assim", "so", "somente", "exatamente", "ate", "um", "pouco",
                             "pouquinho") and j < i + 4:
@@ -922,17 +929,47 @@ class Leitor:
                 return {"tipo": "ponto", "ancora": a[0]}, a[1]
         return self._cena(k, oc)
 
+    def _verbo_da_cena(self, k: int) -> int:
+        """"quando [ela] tira o celular": o primeiro verbo depois de quem faz é da cena, nunca uma ordem."""
+        b = k
+        if self.c(b) in V.PRONOME or self.c(b) == "a" and self.c(b + 1) == "gente":
+            b += 1 + (self.c(b) == "a")
+        elif self.c(b) in V.ARTIGO | {"meu", "minha", "esse", "essa", "aquele", "aquela"}:
+            b += 1
+            while self.k(b) == "pal" and self.c(b) not in V.ACAO and b < k + 5:
+                b += 1
+            if self.c(b) not in V.ACAO or self._alvo_do_app(b):
+                return k
+        # sem dizer quem: "quando tira o cinto", "quando corta a fila"
+        else:
+            return k + 1 if self.c(k) in V.ACAO and self.k(k + 1) == "pal" and not self._alvo_do_app(k) else k
+        while self.c(b) in ("me", "nao", "se", "ta", "so", "vai", "te", "ja", "nos", "lhe"):
+            b += 1
+        return b + 1 if self.c(b) in V.ACAO else k
+
+    def _alvo_do_app(self, k: int) -> bool:
+        for x in range(k + 1, min(self.n, k + 5)):
+            if self.c(x) in V.OBJETO or self.c(x) in V.REACAO or self.k(x) in ("tempo", "aspas", "grana"):
+                return True
+            if self.c(x) in V.ACAO or self.k(x) == "pont":
+                break
+        return False
+
     def _cena(self, k: int, oc):
         """Cena descrita ("quando ele cai"): guarda a descrição; o resto da frase começa no próximo verbo de comando."""
-        b = k
-        while b < self.n and b - k < 10 and self.k(b) not in ("pont", "aspas", "emoji", "tempo") and not (b > k
-                                                                      and self.c(b) in ("aqui", "agora")):
-            if self.c(b) in V.ACAO and b > k and self.c(b) not in ("aparece", "aparecer", "entra", "entrar", "sobe",
-                                                                   "desce",
-                                                                     "surge", "some", "volta", "passa", "sai"):
+        b = b0 = self._verbo_da_cena(k)
+        pediu = any(self.c(x) in V.ACAO or self.c(x) in V.OBJETO or self.c(x) in V.REACAO for x in range(k - 1))
+        while b < self.n and b - k < 10 and self.k(b) not in ("pont", "aspas", "emoji", "tempo") and not (
+                b > k and self.c(b) in ("aqui", "agora")):
+            if self.c(b) in V.ACAO and b > k and (b0 > k or self.c(b) not in _DE_CENA):
                 break
             if self.c(b) in ("e", "depois") and self._para_aqui(b):
-                break
+                # "zoom quando ele entra e tira o celular": celular não é do app, então ainda é a cena
+                outra = any(self.c(x) in V.ACAO for x in range(b + 2, self.n))
+                if not (pediu or outra) or V.ACAO.get(self.c(b + 1)) not in ("tirar", "cortar", "deixar", "mover") or \
+                        self._alvo_do_app(b + 1) or any(self.c(x) in ("isso", "tudo", "de") for x in (b + 2, b + 3)):
+                    break
+                b += 1
             b += 1
         if b == k:
             return {"tipo": "ponto", "ancora": {"em": "fala", "texto": ""}}, k

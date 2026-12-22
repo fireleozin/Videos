@@ -25,7 +25,7 @@ def _formas(inf: str) -> tuple:
     r = inf[:-2]
     m = r[:-1] + {"c": "qu", "g": "gu"}.get(r[-1], r[-1])
     pede = [r + x for x in ("a", "ar", "asse", "aria", "am")] + [m + x for x in ("e", "em", "es")]
-    return pede, [r + x for x in ("ou", "ei", "aram", "ado", "ada", "ados", "adas", "ava", "amos", "ando")]
+    return pede, [m + "ei"] + [r + x for x in ("ou", "ei", "aram", "ado", "ada", "ados", "adas", "ava", "amos", "ando")]
 
 
 _REGULARES = {
@@ -144,7 +144,7 @@ _OBJ = {
     "formato": "formato proporcao vertical horizontal deitado deitada",
     "zoom": "zoom zooms close closes zoomzinho aproximacao",
     "tremor": "tremor terremoto tremida tremidinha shake tremedeira tremendo chacoalhando balancando",
-    "congelar": "congelamento freeze congelada",
+    "congelar": "congelamento freeze congelada congelado",
     "replay": "replay replays",
     "transicao": "transicao transicoes",
     "raiva": "raiva odio",
@@ -231,7 +231,8 @@ _ABREV = {
     "escreve": "iscreve escrev", "tira": "tirra", "volta": "vorta", "cima": "sima", "aumenta": "omenta almenta",
     "congela": "conjela", "acelera": "asselera", "risada": "rizada", "hoje": "hj", "slow": "islow isloul",
     "meme": "mene memi", "replay": "ripley riplay replei", "emoji": "emogi imoji", "whoosh": "wush uosh",
-    "velocidade": "veloc", "minha": "mha mnh", "falar": "flar falr faalr falra", "falo": "flo", "efeito": "efeitu",
+    "velocidade": "veloc", "pequena": "miuda miudinha", "pequeno": "miudo miudinho", "minha": "mha mnh",
+          "falar": "flar falr faalr falra", "falo": "flo", "efeito": "efeitu",
     "horario": "orario", "hora": "hr hrs", "todavez": "tdvez", "mais": "maiss +", "sempre": "smp smpr",
           "ninguem": "ngm nguem ngem", "alguem": "alg algm", "falando": "fln", "vermelho": "vermeio vermeho",
 }
@@ -239,6 +240,9 @@ ABREV = {w: c for c, l in _ABREV.items() for w in l.split()}
 
 # palavras comuns que NÃO são erro de digitação de um comando (senão "conta" viraria "corta")
 COMUNS = set("""
+repente gostar gostaria gostava gostou miuda miudo miudas miudos miudinha miudinho prefiro prefere preferia preferir
+enxergo enxerga enxergar custa custaria caras cadeira cadeiras quintal fogao morte mortes morto morta pobre pobres mole
+soube lendo parando seguindo lavar lavando lavou cinto cintos mirar mirando brinco brincos prego pregos ferro ferros
 conta contas porta portas certa certo torta carta curta curto corda corre correr corrida corridas corro carro carros
 caro casa casas caso coisa coisas cola colar copo corpo cone rota nota notas bola bolo boca bode voto volto coro cota
 gente gosto gosta gostei posto postos ponto pontos pronto pronta porto prato peso pesa pedra pedro perto parto parte

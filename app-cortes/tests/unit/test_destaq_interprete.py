@@ -246,6 +246,7 @@ jogos | legenda com fundo | aplicado | regra.definir chave=legenda.fundo valor=T
 jogos | aproxima na hora do ganhei ganhei ganhei | aplicado confirmar escolher | efeito.inserir tipo=zoom
 jogos | faz um replay disso | aplicado confirmar | efeito.inserir tipo=replay
 jogos | tira todos os zooms | aplicado confirmar | item.apagar
+jogos | apaga o texto do começo | confirmar nao_achei
 motorista | qnd eu falar de grana bota um som de caixa registradora | escolher aplicado
 motorista | o dinheiro tem q aparecer verdinho e com cifrão | aplicado | regra.definir chave=legenda.dinheiro
 motorista | poe a letra da legenda bem maior | aplicado | regra.definir chave=legenda.tamanho
@@ -1093,6 +1094,92 @@ motorista | põe um texto em 2:00 | completar
 motorista | bota risada quando eu falar que merda e tira a música dali | varios
 motorista | música um pouquinho mais alta | aplicado | musica.mudar id=m1
 motorista | silencia de 1:00 a 1:05 | aplicado | volume.definir
+motorista | nunca mais bota música nesse vídeo | info aplicado confirmar controle
+motorista | jamais acelera essa parte | info
+motorista | por enquanto não corta nada | info
+motorista | eu não falei pra tirar o texto | controle info
+motorista | não era pra apagar o zoom | controle info
+motorista | melhor não mexer na legenda | info
+motorista | pera, não tira a música ainda | info
+motorista | corta de 2:00 a 2:05... não, deixa | info
+motorista | bota um zoom aqui, brincadeira | info
+motorista | se o vídeo ficar longo corta de 1:00 a 1:10 | confirmar
+motorista | caso ela reclame tira a parte de 6:10 a 6:20 | confirmar
+motorista | o que você acha de tirar a música? | confirmar info completar
+motorista | será que não fica melhor sem música? | confirmar info completar
+motorista | ficaria bom um zoom aqui? | confirmar aplicado completar info
+motorista | vale a pena cortar de 1:00 a 1:10? | confirmar info
+motorista | meu irmão disse que é melhor tirar a legenda | confirmar
+motorista | você apagou meu texto? | info
+motorista | já cortei o começo ontem | info
+motorista | dá pra você botar uma risada no patrão? | escolher aplicado
+motorista | tem como deixar a legenda maior? | aplicado | regra.definir chave=legenda.tamanho
+motorista | consegue apagar o texto do final? | confirmar | item.apagar id=i4
+motorista | escreve no meio: não esquece de curtir | aplicado | texto.inserir texto=não_esquece_de_curtir
+motorista | escreve o seguinte: tira o cinto e desce | aplicado | texto.inserir texto=tira_o_cinto_e_desce
+motorista | texto na tela: volta aqui amanhã | aplicado | texto.inserir texto=volta_aqui_amanhã
+motorista | bota escrito deixa o like em 5:00 | aplicado | texto.inserir texto=deixa_o_like @V1:300
+motorista | escreve não corta minha onda quando eu falar gorjeta | aplicado | texto.inserir texto=não_corta_minha_onda
+motorista | escreve acelera meu filho no começo | aplicado | texto.inserir texto=acelera_meu_filho @V1:0
+motorista | escreve trabalhando no domingo aqui | aplicado | texto.inserir texto=trabalhando_no_domingo
+motorista | escreve saindo de casa em 0:15 | aplicado | texto.inserir texto=saindo_de_casa @V1:15
+motorista | coloca o texto cheguei em casa e apaga o zoom | varios | texto.inserir texto=cheguei_em_casa
+motorista | bota zoom quando o passageiro apaga o cigarro | completar confirmar escolher
+motorista | treme a tela na hora que eu corto o caminhão | completar confirmar escolher
+motorista | congela quando ela deixa o celular no banco | completar confirmar escolher aplicado
+motorista | risada quando ele tira sarro de mim | completar confirmar escolher
+motorista | quando ele abre a porta e tira a mochila bota um zoom | completar confirmar escolher
+motorista | quando eu limpo o vidro escreve BRILHOU | completar confirmar escolher
+motorista | escreve OI quando ela volta sem nada | completar confirmar escolher
+motorista | tira o segundo texto | aplicado confirmar | item.apagar id=i4
+motorista | apaga o último texto | aplicado confirmar | item.apagar id=i4
+motorista | tira o terceiro texto | confirmar escolher nao_achei
+motorista | apaga o texto do final | aplicado confirmar | item.apagar id=i4
+motorista | aumenta o primeiro texto | aplicado | texto.mudar id=i1
+motorista | tira a risada do começo | confirmar nao_achei
+motorista | não precisa mais de zoom aqui | info aplicado confirmar completar nao_achei
+motorista | imagina se eu corto o vídeo todo kkk | info confirmar completar
+motorista | nem pensa em apagar a legenda | info
+motorista | corta de 1:00 a 1:10, quer dizer, não corta não | info
+motorista | bota um zoom quando ela pega a mala e corta a fila | completar confirmar escolher
+motorista | bota risada quando o cara apaga a luz e zoom em 1:00 | varios
+motorista | treme quando alguém bate a porta | completar confirmar escolher
+motorista | zoom na hora que o passageiro muda de lugar | completar confirmar escolher
+motorista | quando eu coloco cinquenta de gasolina bota som de dinheiro | aplicado confirmar escolher completar
+motorista | escreve ACABOU quando eu tiro o adesivo e apaga o texto dia 12 | varios completar
+motorista | título do vídeo: corta pra mim | aplicado confirmar completar nao_da
+motorista | escreve parado no trânsito de novo aqui | aplicado | texto.inserir texto=parado_no_trânsito_de_novo
+motorista | escreve hoje não tem folga em 2:00 | aplicado | texto.inserir texto=hoje_não_tem_folga
+motorista | bota um texto dizendo volto já em 3:00 | aplicado | texto.inserir texto=volto_já @V1:180
+motorista | escreve amanhã tem mais no final | aplicado | texto.inserir texto=amanhã_tem_mais
+motorista | escreve vou deixar vocês escolherem aqui | aplicado | texto.inserir texto=vou_deixar_vocês_escolherem
+motorista | quero escrito para de reclamar em 0:50 | aplicado | texto.inserir texto=para_de_reclamar @V1:50
+motorista | só corta se eu falar corta | info confirmar completar nao_achei escolher
+motorista | por que não tira o silêncio? | info confirmar escolher
+motorista | que tal um zoom aqui? | aplicado confirmar
+motorista | que tal tirar a legenda? | confirmar
+motorista | e aí, corto ou não corto o começo? | info completar confirmar
+motorista | tirar a música seria bom? | confirmar
+motorista | minha mãe quer que tire o palavrão da legenda | info protegido confirmar completar
+motorista | eles pediram pra não cortar nada | info
+motorista | pode apagar o primeiro texto | aplicado confirmar | item.apagar id=i1
+motorista | pode colocar um zoom aqui? | aplicado | efeito.inserir tipo=zoom
+motorista | poderia cortar de 1:00 a 1:10 por favor? | confirmar | trecho.cortar
+motorista | me faz um favor, tira o zoom | aplicado confirmar | item.apagar id=i2
+motorista | tira o zoom por favor, tá feio | aplicado confirmar | item.apagar id=i2
+motorista | tira a música porque não gostei dela | aplicado confirmar | musica.apagar
+motorista | não gostei da música, tira | aplicado confirmar | musica.apagar
+motorista | não tô gostando da legenda, tira ela | aplicado confirmar | regra.definir chave=legenda.ligada
+motorista | corta de 1:00 a 1:10 que não ficou legal | aplicado confirmar | trecho.cortar
+motorista | não aguento mais esse zoom, tira | aplicado confirmar | item.apagar id=i2
+motorista | a legenda não aparece direito, aumenta | aplicado confirmar | regra.definir chave=legenda.tamanho
+motorista | se liga, corta de 1:00 a 1:10 | aplicado confirmar | trecho.cortar
+motorista | acho que tá bom, só aumenta a legenda | aplicado confirmar | regra.definir
+motorista | não esquece de botar zoom em 1:00 | aplicado confirmar | efeito.inserir tipo=zoom @V1:60
+motorista | não deixa de cortar de 1:00 a 1:10 | aplicado confirmar | trecho.cortar
+motorista | quero tirar a música | aplicado confirmar | musica.apagar
+motorista | preciso cortar de 1:00 a 1:10 | aplicado confirmar | trecho.cortar
+motorista | vou querer tirar o texto dia 12 | aplicado confirmar | item.apagar id=i1
 podcast | tira a legenda enquanto a marina bebe água | completar nao_achei
 podcast | corta do começo até ela falar obrigada pelo convite | confirmar | trecho.cortar @V1:0
 podcast | tira a parte do cachorro | nao_achei completar
@@ -1183,6 +1270,14 @@ podcast | bota a pergunta na tela: como tudo começou? | aplicado confirmar | te
 podcast | a legenda errou o nome, é Mariana e não Marina | aplicado confirmar completar
 podcast | sobe a legenda porque ela tá em cima do nome MARINA | aplicado | regra.definir chave=legenda.altura
 podcast | deixa apenas de 5:00 até 8:00 | confirmar
+podcast | apaga o primeiro texto | aplicado | item.apagar id=i1
+podcast | apaga os textos | aplicado confirmar | item.apagar id=i2
+podcast | por favor não remova o texto da Marina | info
+podcast | seria interessante remover a introdução? | confirmar info completar
+podcast | escreva abaixo: remova o medo do seu preço | aplicado | texto.inserir texto=remova_o_medo_do_seu_preço
+podcast | não corte o final, corte o começo até 0:10 | aplicado confirmar varios | trecho.cortar @V1:0
+podcast | em vez de tirar a legenda, diminui ela | aplicado | regra.definir chave=legenda.tamanho
+podcast | a legenda não é pra tirar, é pra aumentar | aplicado confirmar | regra.definir chave=legenda.tamanho
 receita | quando eu falar forno bota um ding | escolher
 receita | acelera 8x | aplicado | efeito.mudar id=i2 velocidade=8.0
 receita | bota 180 °C aqui | aplicado confirmar | texto.inserir @V2:12
@@ -1274,6 +1369,11 @@ receita | mais rápido | aplicado | efeito.mudar id=i2
 receita | aumenta a letra pra minha vó conseguir ler | aplicado | regra.definir chave=legenda.tamanho
 receita | diminui a velocidade disso pra metade | aplicado confirmar completar
 receita | esse texto não, o outro | completar nao_sei escolher controle info
+receita | escreve bate no liquidificador aqui | aplicado | texto.inserir texto=bate_no_liquidificador
+receita | escreve corta em pedaços em 0:40 | aplicado | texto.inserir texto=corta_em_pedaços @V1:40
+receita | bota palmas quando eu corto o pão | completar confirmar escolher aplicado
+receita | não quero que tire a parte da minha avó | info
+receita | se der tira o barulho da batedeira | confirmar completar nao_da escolher nao_achei
 vlog | corta de quando eu falo que mico até perdi o chinelo | aplicado | trecho.cortar @V2:195.1
 vlog | na segunda vez que eu falar pedágio bota um susto | baixar
 vlog | tira a gargalhada | aplicado | item.apagar id=i2
@@ -1388,7 +1488,6 @@ vlog | corta de 0 a 5 segundos | aplicado | trecho.cortar @V1:0
 vlog | corta 5s | completar confirmar
 vlog | corta 0:05 | escolher completar confirmar
 vlog | quero cortar | completar
-vlog | posso cortar de 0:10 a 0:15? | aplicado | trecho.cortar @V1:10
 vlog | não sei se corto de 0:10 a 0:15 | nao_sei info confirmar
 vlog | já cortou de 0:10 a 0:15? | nao_sei info confirmar
 vlog | você cortou errado | controle
@@ -1461,6 +1560,7 @@ vlog | põe legenda escrito PRAIA no começo | aplicado confirmar | texto.inseri
 vlog | faz o chegamos aparecer mais tarde | aplicado | item.mover id=i1
 vlog | a gargalhada tá baixa demais | aplicado | midia.mudar id=i2
 vlog | deixa a gargalhada menor na tela | aplicado | midia.mudar id=i2
+vlog | tira o zoom do início | aplicado confirmar | item.apagar id=i3
 """
 
 
@@ -1774,6 +1874,181 @@ def test_contrato_0_4(frase, campos):
     r = pedir(frase)
     assert r["tipo"] == "aplicado" and campos.items() <= r["ops"][0].items()
     assert pedir("legenda estilo tiktok")["tipo"] == "completar"
+
+
+# ------------------------------------------------------------------ o jeito da frase vem antes de qualquer ação
+POE = ["bota um zoom aqui", "escreve OI em 1:20", "deixa a legenda amarela", "treme a tela em 2:00",
+       "aumenta a legenda",
+       "acelera de 1:00 a 1:30", "congela em 1:00", "coloca risada quando eu falar patrão", "abaixa a música"]
+TIRA = ["tira a música", "apaga o zoom", "corta de 1:00 a 1:10", "apaga o primeiro texto", "tira a legenda",
+        "tira os últimos 5 segundos", "risca a palavra caraca", "muta de 1:00 a 1:10", "tira a risada",
+        "esconde a legenda de 1:00 a 1:10"]
+NEGA = ["não {}", "nunca {}", "jamais {}", "{}, não, mentira", "{} brincadeira", "de jeito nenhum {}", "{}, esquece",
+        "{}, melhor não", "não quero que você {}", "por favor não {}", "nem {}", "{}? não", "ó, não {} não"]
+TALVEZ = ["será que {}?", "talvez {}", "se ficar ruim {}", "e se {}?", "quando eu mandar {}", "se precisar {}",
+          "minha mulher falou pra {}", "acho que {}", "quando ficar pronto {}", "caso fique feio {}", "quem sabe {}",
+          "o cliente pediu pra {}", "de repente {}", "tava pensando: {}"]
+PERGUNTA = ["como {}?", "o que acontece se {}?", "por que {}?", "como eu faço pra {}?", "quem {}?"]
+EDUCADO = ["pode {}?", "dá pra {}?", "consegue {}?", "você poderia {}?", "tem como {}?"]
+
+
+def aplicadas(r):
+    return [o for x in (r["partes"] or [r]) if x["tipo"] in ("aplicado", "baixar") for o in x["ops"]]
+
+
+@pytest.mark.parametrize("moldes,ordens,tipos", [
+    (NEGA, POE + TIRA, ("info", "controle")), (PERGUNTA, POE + TIRA, ("info", "controle")),
+    (TALVEZ, POE + TIRA, ("confirmar", "escolher")), (EDUCADO, TIRA, ("confirmar", "escolher"))])
+def test_negacao_pergunta_e_hipotese_nunca_mudam_o_video(moldes, ordens, tipos):
+    ruins = []
+    for m in moldes:
+        for o in ordens:
+            r = pedir(m.format(o))
+            if aplicadas(r) or r["tipo"] not in tipos:
+                ruins.append((m.format(o), r["tipo"], r["resumo"]))
+    assert not ruins
+
+
+def test_pedido_educado_para_por_coisa_e_ordem():
+    for m in EDUCADO + ["{} por favor", "mano {}"]:
+        for o in POE:
+            assert pedir(m.format(o))["tipo"] in ("aplicado", "escolher", "baixar"), m.format(o)
+
+
+@pytest.mark.parametrize("frase", [
+    "corta não, deixa", "corta de 1:00 a 1:10? não, melhor não", "tira a música... pensando bem não tira",
+    "deixa de cortar de 1:00 a 1:10", "evita tirar a música", "proibido cortar de 1:00 a 1:10",
+    "por enquanto não corta nada", "corta de 1:00 a 1:10, quer dizer, não corta não"])
+def test_negacao_diz_que_nao_mexeu(frase):
+    r = pedir(frase)
+    assert r["tipo"] == "info" and "não mexi" in r["resumo"]
+
+
+@pytest.mark.parametrize("frase,op", [
+    ("não deixa de cortar de 1:00 a 1:10", "trecho.cortar"), ("não gostei da música, tira", "musica.apagar"),
+    ("tira a música porque não gostei dela", "musica.apagar"), ("não aguento mais esse zoom, tira", "item.apagar"),
+    ("a legenda não é pra tirar, é pra aumentar", "regra.definir"),
+                                      ("não esquece de botar zoom em 1:00", "efeito.inserir"),
+    ("em vez de cortar de 1:00 a 1:10 acelera", "efeito.inserir")])
+def test_nao_que_e_ordem(frase, op):
+    assert [o["op"] for o in M._todas_ops(pedir(frase))] == [op]
+
+
+@pytest.mark.parametrize("cena", [
+    "eu fico sem grana", "ela tira o cinto", "ele corta a fila", "a passageira tira o casaco", "ele apaga o cigarro",
+    "eu corto o caminhão", "eu tiro o pé", "ele me corta", "ela deixa o banco sujo", "ele entra e tira a mochila",
+    "eu fico sem dinheiro", "ele muda de faixa"])
+def test_verbo_de_dentro_da_cena_nunca_age(cena):
+    for m in ("bota um zoom quando {}", "zoom quando {}", "risada quando {}", "quando {} bota um zoom",
+              "escreve OPA quando {}", "treme na hora que {}"):
+        r = pedir(m.format(cena))
+        assert {o["op"] for o in M._todas_ops(r)} <= {"efeito.inserir", "midia.inserir",
+                                                      "texto.inserir"}, m.format(cena)
+
+
+def test_pergunta_de_escolher_diz_o_que_vai_fazer():
+    for f, faz in (("dá um zoom quando eu falar caraca", "zoom"), ("risca a palavra caraca", "Tirar a palavra"),
+                   ("escreve OI quando eu falar caraca", "Escrever")):
+        r = pedir(f)
+        assert r["tipo"] == "escolher" and faz in r["pergunta"], r["pergunta"]
+
+
+@pytest.mark.parametrize("texto", [
+    "corta de 1:00 a 1:10", "apaga a música", "tira o olho", "remove o texto", "não corta isso", "deixa o like",
+    "volta aqui amanhã", "acelera meu filho", "desfaz tudo", "tira a mão do volante", "muda a legenda"])
+def test_texto_a_escrever_nunca_e_obedecido(texto):
+    for m in ("texto: {}", "escreve aqui: {}", "título: {}", "escreve o seguinte: {}", "bota escrito {}",
+              "coloca a frase {}"):
+        o = M._todas_ops(pedir(m.format(texto)))
+        assert [(x["op"], x["texto"]) for x in o] == [("texto.inserir", texto)], m.format(texto)
+
+
+@pytest.mark.parametrize("texto", [
+    "cheguei no aeroporto", "bora no corre", "parei no posto", "dormi no carro", "chegando em casa",
+    "trabalhando no domingo", "parado no trânsito de novo"])
+def test_texto_sai_inteiro(texto):
+    for m, s in (("escreve {} aqui", 285.9), ("escreve {} em 1:00", 60.0)):
+        o = pedir(m.format(texto))["ops"][0]
+        assert (o["texto"], o["inicio"]) == (texto, s)
+
+
+def test_ordinal_e_lugar_escolhem_o_item():
+    for f, i in (("apaga o primeiro texto", "i1"), ("apaga o segundo texto", "i4"), ("apaga o último texto", "i4"),
+                 ("apaga o texto do começo", "i1"), ("aumenta o primeiro texto", "i1"), ("apaga o texto DIA 12", "i1")):
+        r = pedir(f)
+        assert r["tipo"] == "aplicado" and [o["id"] for o in r["ops"]] == [i], f
+    r = pedir("tira o zoom do começo")                    # o único zoom está em 2:38
+    assert r["tipo"] == "confirmar" and "2:38" in r["resumo"]
+    assert pedir("tira o terceiro texto")["tipo"] == "escolher"
+    assert {o["id"] for o in pedir("apaga os textos")["ops"]} == {"i1", "i4"}
+
+
+def test_tres_passos_nao_perdem_o_momento():
+    c = CTX["motorista"]
+    for fim, op in (("escreve PARTIU", "texto.inserir"), ("um zoom", "efeito.inserir"),
+                    ("bota um zoom", "efeito.inserir")):
+        r = I.completar(I.interpretar("quando eu falar", c)["guardado"], "bora trabalhar", c)
+        r = I.completar(r["guardado"], fim, c)
+        assert r["tipo"] == "aplicado" and r["ops"][0]["op"] == op and abs(r["ops"][0]["inicio"] - 479.6) < 1
+
+
+# ------------------------------------------------------------------ a palavra não foi dita (contrato 0.5)
+@pytest.mark.parametrize("resposta,s", [
+    ("aqui", 100.0), ("põe aqui", 100.0), ("nesse ponto", 100.0), ("agora", 100.0), ("aí", 100.0), ("em 1:20", 80.0),
+    ("1:20", 80.0), ("no minuto 2", 120.0), ("no começo", 0.0)])
+@pytest.mark.parametrize("frase", ["bota um zoom quando eu falar abacaxi", "escreve OI quando eu falar abacaxi",
+                                   "congela quando ele tropeça na calçada"])
+def test_palavra_nao_dita_aceita_o_lugar(frase, resposta, s):
+    r = pedir(frase)
+    assert r["guardado"] and "aqui" in [b["id"] for b in r["botoes"]]
+    if "abacaxi" in frase:
+        assert r["tipo"] == "nao_achei"
+        assert I.interpretar(r["guardado"]["frase"], CTX["motorista"])["guardado"] == r["guardado"]
+    x = I.completar(r["guardado"], resposta, {**CTX["motorista"], "agulha": {"video": "V1", "s": 100.0}})
+    assert x["tipo"] == "aplicado" and len(x["ops"]) == 1 and x["ops"][0]["inicio"] == s, x
+
+
+def test_meme_que_nao_tem_nao_pede_lugar_e_acervo_fora_do_ar_nao_diz_que_nao_tem():
+    r = pedir("bota um meme de xablau aqui")
+    assert r["tipo"] == "nao_achei" and r["guardado"] is None
+    r = pedir("bota um pop aqui", buscar_acervo=None)
+    assert "Não tenho" not in r["resumo"] and "agora" in r["resumo"]
+
+
+SAIDAS = (("Zoom, tremida, câmera", ("zoom", "tremida", "câmera lenta", "imagem congelada", "replay", "transição")),
+          ("risada, susto ou palmas", ("risada", "susto", "palmas")),
+          ("pausas mais rápidas, zooms", ("pausas mais rápidas", "zooms", "música")),
+          ("Um texto, um meme", ("um texto", "um meme", "um som", "um efeito")),
+          ("A cor, o tamanho ou o lugar", ("a cor", "o tamanho", "o lugar", "amarela", "maior")),
+          ("O tamanho, o lugar ou o tempo", ("o tamanho", "o lugar", "o tempo", "maior")),
+          ("texto novo, a cor ou o tamanho", ("o texto novo", "a cor", "o tamanho", "amarelo", "maior")),
+          ("karaokê, neon", ("karaokê", "neon", "minimalista", "editorial", "branca")),
+          ("Mais alto ou mais baixo", ("mais alto", "mais baixo")), ("Maior ou menor", ("maior", "menor")),
+          ("Diga os tempos", ("de 1:10 a 1:20",)), ("de 1:10 até 1:25", ("de 1:10 até 1:25",)),
+          ("o vídeo todo", ("o vídeo todo",)), ("diga \"aqui\"", ("aqui", "em 1:20", "1:20")),
+          ("já pediu ou o projeto", ("o que eu pedi", "o projeto")), ("acelerar as pausas", ("acelerar as pausas",)))
+DA_TELA = {"aqui", "enviar", "ia", "musica", "adicionar_video", "borrar", "ver", "gerar", "publicar", "palavra",
+           "riscar",
+           "nao_e_placa", "nao_e_dado", "desfazer", "refazer", "voz_alta"}
+
+
+def test_toda_pergunta_aceita_a_resposta_que_ela_sugere():
+    presas, vistas = [], {}
+    linhas = [x.split(" | ")[:2] for x in BANCO.strip().split("\n")]
+    while linhas:
+        ctx, frase = linhas.pop()
+        r = pedir(frase, ctx)
+        for x in r["partes"] or [r]:
+            t = x["pergunta"] or x["resumo"]
+            if not x["guardado"] or vistas.get(t, 0) >= 3:
+                continue
+            vistas[t] = vistas.get(t, 0) + 1
+            for resposta in [s for a, ss in SAIDAS if a in t for s in ss] + [
+                    b["rotulo"] for b in x["botoes"] if b["id"] not in DA_TELA]:
+                y = I._continuar(x["guardado"], resposta, CTX[ctx])
+                if y["tipo"] == "nao_sei" or (y["pergunta"] or y["resumo"]) == t:
+                    presas.append((frase, t, resposta, y["tipo"]))
+    assert len(vistas) > 30 and not presas
 
 
 # ------------------------------------------------------------------ onde um pedido acaba e o outro começa
