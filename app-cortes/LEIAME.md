@@ -123,7 +123,7 @@ o motivo numa linha ("parece um vídeo já montado: tem narração separada e po
 ## Editor do corte (1.6)
 No cartão de cada corte, **Editar** abre o editor. O vídeo original nunca é mexido: tudo fica guardado no corte e
 aparece na prévia (**Atualizar prévia**) e no vídeo final.
-- **Início e fim:** arraste as alças amarelas sobre a onda do som (até 15 s para cada lado do trecho), com "Grudar
+- **Início e fim:** arraste as alças das pontas sobre a onda do som (até 15 s para cada lado do trecho), com "Grudar
   nas palavras" para não cortar a fala no meio. Embaixo aparece a fala do começo e do fim (a legenda acompanha).
   **Voltar ao original** desfaz.
 - **Efeitos:** pare o vídeo no ponto e escolha: câmera lenta/acelerado (0,5× a 2×), replay, congelar, zoom de

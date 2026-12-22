@@ -821,4 +821,5 @@ Respostas de erro: status 4xx/5xx com `{detail: "mensagem em português"}`.
   pinta a janela enquanto o CSS não chega, e a página piscaria.
 - Modo de exemplo: `?mock=1&tema=faixa|painel|grafite|brasa&fundo=claro|escuro|windows`.
 - Tela nova: o guia das cores está no topo de `web/src/index.css`. `tests/unit/test_cores_das_telas.py` reprova cor fixa e par
-  ilegível; `node web/medidor/medir.mjs --dist web/dist` mede o contraste em todas as telas, nas 4 cores e nos 2 fundos.
+  ilegível; `node web/medidor/medir.mjs --dist web/dist` mede o contraste em todas as telas, nas 4 cores e nos 2 fundos
+  (com `--mouse`, como fica com o mouse em cima dos botões).
