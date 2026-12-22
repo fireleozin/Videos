@@ -172,7 +172,7 @@ OBJETO = {w: o for o, l in _OBJ.items() for w in l.split()}
 REACAO = {w: e for e, l in {
     "risada": "risada risadas risadinha riso risos gargalhada gargalhadas",
     "choque": "susto sustos choque impacto boom vineboom surpresa espanto explosao tcham tchan",
-    "palmas": "palmas palma aplauso aplausos", "vitoria": "vitoria torcida comemoracao fogos",
+    "palmas": "palmas palma aplauso aplausos", "vitoria": "vitoria torcida comemoracao fogos confete",
     "fail": "fail buzina buzinada derrota falha", "suspense": "suspense tensao misterio",
     "vergonha": "vergonha grilo grilos cringe", "confusao": "confusao duvida interrogacao",
     "dinheiro": "caixa registradora moeda moedas cash plim caching", "tambor": "tambor tambores bateria",

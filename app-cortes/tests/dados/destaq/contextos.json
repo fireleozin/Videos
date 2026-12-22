@@ -2494,5 +2494,746 @@
   "selecionado": null,
   "ultimo": null,
   "acervo": "cheio"
+ },
+ "treino": {
+  "canal": "",
+  "sobre": "Rapaz mostra treino e dieta",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "treino1.mp4",
+    "dur": 200.0
+   },
+   {
+    "id": "V2",
+    "nome": "treino2.mp4",
+    "dur": 100.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 2,
+    "texto": "Bom dia hoje é treino de perna"
+   },
+   {
+    "video": "V1",
+    "ini": 15,
+    "texto": "Acordei morrendo de sono"
+   },
+   {
+    "video": "V1",
+    "ini": 40,
+    "texto": "Comecei com oitenta quilos no agachamento"
+   },
+   {
+    "video": "V1",
+    "ini": 70,
+    "texto": "Agora vou subir pra cem quilos"
+   },
+   {
+    "video": "V1",
+    "ini": 95,
+    "texto": "Quase caí com a barra nas costas"
+   },
+   {
+    "video": "V1",
+    "ini": 130,
+    "texto": "Tô suando igual tampa de panela"
+   },
+   {
+    "video": "V1",
+    "ini": 170,
+    "texto": "Esse suplemento custou cento e trinta reais"
+   },
+   {
+    "video": "V2",
+    "ini": 3,
+    "texto": "Almoço é frango com batata doce"
+   },
+   {
+    "video": "V2",
+    "ini": 30,
+    "texto": "Minha mãe acha que eu sou maluco"
+   },
+   {
+    "video": "V2",
+    "ini": 60,
+    "texto": "Trinta dias sem faltar nenhum"
+   },
+   {
+    "video": "V2",
+    "ini": 90,
+    "texto": "Tamo junto até amanhã"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 2.0,
+    "fim": 4.5,
+    "texto": "DIA 30",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V1",
+    "inicio": 95.0,
+    "fim": 97.0,
+    "origem": "meme",
+    "ref": "tst_cho1",
+    "nome": "Susto",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Rock leve",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 200.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 96.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "pesca": {
+  "canal": "",
+  "sobre": "Pescaria no rio",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "rio1.mp4",
+    "dur": 150.0
+   },
+   {
+    "id": "V2",
+    "nome": "rio2.mp4",
+    "dur": 180.0
+   },
+   {
+    "id": "V3",
+    "nome": "rio3.mp4",
+    "dur": 60.0
+   }
+  ],
+  "sem_fala": [
+   "V3"
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Chegamos no rio são cinco e meia da manhã"
+   },
+   {
+    "video": "V1",
+    "ini": 20,
+    "texto": "Meu cunhado esqueceu a isca"
+   },
+   {
+    "video": "V1",
+    "ini": 45,
+    "texto": "Joguei a primeira linha"
+   },
+   {
+    "video": "V1",
+    "ini": 80,
+    "texto": "Nada ainda só mosquito"
+   },
+   {
+    "video": "V1",
+    "ini": 120,
+    "texto": "Opa puxou puxou"
+   },
+   {
+    "video": "V2",
+    "ini": 2,
+    "texto": "Olha o tamanho desse dourado"
+   },
+   {
+    "video": "V2",
+    "ini": 30,
+    "texto": "Deve ter uns oito quilos"
+   },
+   {
+    "video": "V2",
+    "ini": 60,
+    "texto": "Vou soltar ele de volta"
+   },
+   {
+    "video": "V2",
+    "ini": 100,
+    "texto": "O barco começou a fazer água"
+   },
+   {
+    "video": "V2",
+    "ini": 150,
+    "texto": "Voltamos inteiros graças a Deus"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V2",
+    "inicio": 2.0,
+    "fim": 4.5,
+    "texto": "QUE PEIXE",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V2",
+    "inicio": 30.0,
+    "fim": 31.7,
+    "intensidade": "media",
+    "fica": false
+   },
+   {
+    "id": "i3",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V1",
+    "inicio": 80.0,
+    "fim": 83.0,
+    "origem": "meme",
+    "ref": "tst_ver1",
+    "nome": "Grilo",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Moda de viola",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 150.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V3",
+   "s": 20.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "gato": {
+  "canal": "",
+  "sobre": "Adolescente filma os gatos",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "gato.mp4",
+    "dur": 120.0
+   },
+   {
+    "id": "V2",
+    "nome": "gato2.mp4",
+    "dur": 80.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Gente esse é o Farofa"
+   },
+   {
+    "video": "V1",
+    "ini": 12,
+    "texto": "Ele tem três anos e pesa sete quilos"
+   },
+   {
+    "video": "V1",
+    "ini": 30,
+    "texto": "Olha a cara de deboche dele"
+   },
+   {
+    "video": "V1",
+    "ini": 50,
+    "texto": "Farofa desce daí agora"
+   },
+   {
+    "video": "V1",
+    "ini": 72,
+    "texto": "Derrubou meu copo todinho"
+   },
+   {
+    "video": "V1",
+    "ini": 100,
+    "texto": "Eu desisto desse gato"
+   },
+   {
+    "video": "V2",
+    "ini": 2,
+    "texto": "Essa é a Paçoca a irmã dele"
+   },
+   {
+    "video": "V2",
+    "ini": 25,
+    "texto": "Ela só dorme o dia inteiro"
+   },
+   {
+    "video": "V2",
+    "ini": 50,
+    "texto": "Os dois brigando por ração"
+   },
+   {
+    "video": "V2",
+    "ini": 74,
+    "texto": "Comenta o nome do seu bicho"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "FAROFA",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V2",
+    "inicio": 2.0,
+    "fim": 4.5,
+    "texto": "PAÇOCA",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i3",
+    "faixa": "efeito",
+    "tipo": "tremor",
+    "video": "V1",
+    "inicio": 72.0,
+    "fim": 72.6,
+    "intensidade": "media"
+   }
+  ],
+  "musicas": [],
+  "agulha": {
+   "video": "V1",
+   "s": 31.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "reforma": {
+  "canal": "",
+  "sobre": "Casal reforma a casa",
+  "formato": "horizontal",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "casa1.mov",
+    "dur": 240.0
+   },
+   {
+    "id": "V2",
+    "nome": "casa2.mov",
+    "dur": 200.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 2,
+    "texto": "Compramos a casa mais velha da rua"
+   },
+   {
+    "video": "V1",
+    "ini": 25,
+    "texto": "O banheiro tava assim todo mofado"
+   },
+   {
+    "video": "V1",
+    "ini": 60,
+    "texto": "O pedreiro cobrou dois mil reais"
+   },
+   {
+    "video": "V1",
+    "ini": 90,
+    "texto": "Quebramos essa parede inteira"
+   },
+   {
+    "video": "V1",
+    "ini": 140,
+    "texto": "Achamos um cano furado aqui atrás"
+   },
+   {
+    "video": "V1",
+    "ini": 200,
+    "texto": "Gastamos o dobro do previsto"
+   },
+   {
+    "video": "V2",
+    "ini": 3,
+    "texto": "Três meses depois olha isso"
+   },
+   {
+    "video": "V2",
+    "ini": 40,
+    "texto": "A cozinha ficou desse jeito"
+   },
+   {
+    "video": "V2",
+    "ini": 85,
+    "texto": "Escolhi azulejo verde e não me arrependo"
+   },
+   {
+    "video": "V2",
+    "ini": 130,
+    "texto": "Falta só pintar a fachada"
+   },
+   {
+    "video": "V2",
+    "ini": 185,
+    "texto": "Segue a gente pra ver o final"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 25.0,
+    "fim": 27.5,
+    "texto": "ANTES",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V2",
+    "inicio": 3.0,
+    "fim": 5.5,
+    "texto": "DEPOIS",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i3",
+    "faixa": "midia",
+    "tipo": "midia",
+    "video": "V2",
+    "inicio": 40.0,
+    "fim": 43.0,
+    "origem": "meme",
+    "ref": "tst_pal1",
+    "nome": "Palmas",
+    "midia": "som",
+    "comeco": 0.0,
+    "pos": {
+     "modo": "auto"
+    },
+    "volume_db": 0,
+    "mudo": false,
+    "estado": "pronto"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Piano",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 240.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 141.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "curso": {
+  "canal": "",
+  "sobre": "Professora de inglês dá dicas",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "aula.mp4",
+    "dur": 300.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Olá pessoal eu sou a professora Lívia"
+   },
+   {
+    "video": "V1",
+    "ini": 14,
+    "texto": "Hoje são cinco erros que todo brasileiro comete"
+   },
+   {
+    "video": "V1",
+    "ini": 40,
+    "texto": "Erro número um falar tudo ao pé da letra"
+   },
+   {
+    "video": "V1",
+    "ini": 85,
+    "texto": "Desculpa engasguei deixa eu beber água"
+   },
+   {
+    "video": "V1",
+    "ini": 110,
+    "texto": "Erro número dois ter medo de errar"
+   },
+   {
+    "video": "V1",
+    "ini": 160,
+    "texto": "Meu aluno travou na entrevista de emprego"
+   },
+   {
+    "video": "V1",
+    "ini": 205,
+    "texto": "A aula experimental custa trinta reais"
+   },
+   {
+    "video": "V1",
+    "ini": 250,
+    "texto": "Me chama no zap que eu explico"
+   },
+   {
+    "video": "V1",
+    "ini": 285,
+    "texto": "Até a próxima aula"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 14.0,
+    "fim": 16.5,
+    "texto": "5 ERROS",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   },
+   {
+    "id": "i2",
+    "faixa": "efeito",
+    "tipo": "zoom",
+    "video": "V1",
+    "inicio": 160.0,
+    "fim": 161.7,
+    "intensidade": "media",
+    "fica": false
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Lofi",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 300.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V1",
+   "s": 112.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
+ },
+ "festa": {
+  "canal": "",
+  "sobre": "Mãe filma aniversário",
+  "videos": [
+   {
+    "id": "V1",
+    "nome": "f1.mp4",
+    "dur": 90.0
+   },
+   {
+    "id": "V2",
+    "nome": "f2.mp4",
+    "dur": 140.0
+   }
+  ],
+  "falas": [
+   {
+    "video": "V1",
+    "ini": 1,
+    "texto": "Hoje a Laurinha faz seis anos"
+   },
+   {
+    "video": "V1",
+    "ini": 20,
+    "texto": "O bolo é de morango com chantilly"
+   },
+   {
+    "video": "V1",
+    "ini": 50,
+    "texto": "Tio Beto já tá dançando"
+   },
+   {
+    "video": "V2",
+    "ini": 4,
+    "texto": "Parabéns pra você nessa data querida"
+   },
+   {
+    "video": "V2",
+    "ini": 40,
+    "texto": "Apagou a velinha de primeira"
+   },
+   {
+    "video": "V2",
+    "ini": 70,
+    "texto": "Quem vai querer brigadeiro"
+   },
+   {
+    "video": "V2",
+    "ini": 115,
+    "texto": "Obrigada a todo mundo que veio"
+   }
+  ],
+  "itens": [
+   {
+    "id": "i1",
+    "faixa": "texto",
+    "tipo": "texto",
+    "video": "V1",
+    "inicio": 1.0,
+    "fim": 3.5,
+    "texto": "6 ANOS",
+    "estilo": "contorno",
+    "pos": {
+     "modo": "alta"
+    },
+    "tamanho": 100,
+    "cor": null,
+    "animacao": "pop"
+   }
+  ],
+  "musicas": [
+   {
+    "id": "m1",
+    "faixa": "yt_p3",
+    "nome": "Infantil",
+    "video": "V1",
+    "inicio": 0.0,
+    "fim": 90.0,
+    "comeco": 0.0,
+    "volume": "medio",
+    "ajuste": 0,
+    "ligado": true
+   }
+  ],
+  "agulha": {
+   "video": "V2",
+   "s": 42.0
+  },
+  "selecionado": null,
+  "ultimo": null,
+  "acervo": "cheio"
  }
 }

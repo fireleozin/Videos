@@ -125,6 +125,9 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
     if nega and not re.match(r"\s*\w+\s*[,.;!]", texto):  # "não todas", "não o segundo": não diz o que quer
         return None
     contido = ws[1:] if nega else ws                       # "não, o segundo": o que vale é o segundo
+    if tipo in ("nao_sei", "nao_achei") and resposta["opcoes"] and contido is ws and _tempo(texto) is None:
+        op = _qual_opcao(ws, texto, resposta)              # "a primeira" das saídas prontas
+        return {"opcao": op} if op else None
     if tipo == "escolher" or tipo == "baixar" and len(resposta.get("opcoes") or []) > 1:
         op = _qual_opcao(contido, texto, resposta)
         return {"opcao": op} if op else None

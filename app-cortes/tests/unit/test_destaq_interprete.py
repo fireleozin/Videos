@@ -262,7 +262,7 @@ jogos | apaga o texto do começo | confirmar nao_achei
 jogos | tira o tremor e a buzina | varios aplicado confirmar | item.apagar id=i2
 jogos | vitória em amarelo, maior e mais pra baixo | aplicado | texto.mudar id=i3
 jogos | bota risada e tremida quando eu falo que vergonha | varios | efeito.inserir tipo=tremor
-jogos | esse zoom entra atrasado | aplicado completar | item.mover id=i4
+jogos | esse zoom entra atrasado | aplicado confirmar completar | item.mover id=i4
 jogos | tira o som do jogo e deixa minha voz | nao_da completar confirmar
 jogos | bota aquele meme do susto quando eu falo ai que susto | aplicado escolher | midia.inserir
 motorista | qnd eu falar de grana bota um som de caixa registradora | escolher aplicado
@@ -1470,7 +1470,7 @@ vlog | corta 3 segundos depois de eu falar que mico | confirmar | trecho.cortar
 vlog | legenda na cor da água | escolher completar nao_sei
 vlog | textos em rosa | aplicado | texto.mudar
 vlog | quando fala dos preços bota verdinho | aplicado | regra.definir chave=legenda.dinheiro
-vlog | tira a gargalhada e bota palmas no lugar | varios
+vlog | tira a gargalhada e bota palmas no lugar | baixar escolher aplicado
 vlog | troca a gargalhada por palmas | baixar escolher aplicado
 vlog | congela no pôr do sol | completar confirmar
 vlog | bota "Praia ❤" no chegamos na pousada | aplicado | texto.inserir @V2:1
@@ -2786,8 +2786,8 @@ def _apaga(*ids):
                     "valor": {"cor": "#3FA9FF", "prefixo": False}}])),
     ("os dois textos maiores", "motorista",
      ("aplicado", [{"op": "texto.mudar", "id": i, "tamanho": 120} for i in ("i1", "i4")])),
-    ("treme bastante", "motorista",
-     ("aplicado", [{"op": "efeito.inserir", "tipo": "tremor", "intensidade": "forte"}]))])
+    ("treme bastante", "motorista",                       # não disse em que momento: cartão
+     ("confirmar", [{"op": "efeito.inserir", "tipo": "tremor", "intensidade": "forte"}]))])
 def test_ultima_leva(frase, ctx, quer, com_conferencia):
     assert _ops(frase, ctx) == quer
 
@@ -2842,7 +2842,7 @@ def _conversa(ctx, *frases):
             aberto = None
             continue
         r = I.completar(aberto["guardado"], f, c) if aberto and aberto["guardado"] else I.interpretar(f, c)
-        aberto = r if r["tipo"] in ("confirmar", "escolher", "completar") else None
+        aberto = r if r["tipo"] in ("confirmar", "escolher", "completar", "nao_achei") else None
         if r["tipo"] == "aplicado":
             aplica(r["ops"], f, r["resumo"])
         elif r["tipo"] == "controle" and r["botoes"][0]["id"] == "desfazer":
@@ -2894,8 +2894,7 @@ def test_rotulo_do_botao_aplica(texto):
 
 @pytest.mark.parametrize("frase, agora", [
     ("desfaz", True), ("volta", True), ("ctrl z", True), ("cancela isso", True), ("refaz", True), (
-                "n era pra cortar", False),
-    ("não gostei da risada", False)])
+                "n era pra cortar", False), ("será que desfaz?", False), ("se ficar ruim desfaz", False)])
 def test_desfazer_dito_com_todas_as_letras_e_na_hora(frase, agora, com_conferencia):
     r = I.interpretar(frase, CTX["motorista"])
     assert r["tipo"] == "controle" and r["botoes"][0].get("agora", False) is agora
@@ -2941,3 +2940,96 @@ def test_nao_faco_so_quando_nao_faz():
     assert I.interpretar("quero narrar essa parte", CTX["motorista"])["botoes"][0]["id"] == "narracao"
     assert I.interpretar("acelera em rampa de 1:00 a 1:20", CTX["motorista"])["ops"][0]["rampa"] is True
     assert "Começar igual ao último" in I.interpretar("usa o mesmo estilo do último vídeo", CTX["motorista"])["resumo"]
+
+
+# ------------------------------------------------------------------ prova curta 4: na dúvida, cartão; sem beco
+def _q(frase, ctx="reforma", **muda):
+    return I.interpretar(frase, {**CTX[ctx], **muda})
+
+
+@pytest.mark.parametrize("ctx", ["treino", "gato", "curso"])
+@pytest.mark.parametrize("frase", [
+    "o texto tá feio", "esse texto tá atrapalhando", "o texto podia ser maior", "coloca o texto mais pro lado",
+    "o título tá sem graça"])
+def test_reclamar_do_texto_nunca_escreve_na_tela(frase, ctx, com_conferencia):
+    r = _q(frase, ctx)
+    assert r["tipo"] in ("confirmar", "nao_sei", "completar", "escolher")
+    ops = r["ops"] + [o for x in r["opcoes"] for o in x["ops"]]
+    assert ops and all(o["op"] in ("texto.mudar", "item.apagar") for o in ops)      # e a saída é sobre o texto que existe
+
+
+def test_em_cada_video_e_um_por_video(com_conferencia):
+    r = _q("bota uma risada em cada vídeo")
+    assert r["tipo"] == "escolher" and all([o["video"] for o in x["ops"]] == ["V1", "V2"] for x in r["opcoes"])
+
+
+def test_som_do_video_sem_mexer_na_musica(com_conferencia):
+    r = _q("abaixa o som do vídeo mas não a música")
+    assert r["tipo"] == "confirmar" and {o["op"] for o in r["ops"]} == {"volume.definir"}
+
+
+@pytest.mark.parametrize("frase, alvo", [("zoom no meu rosto aqui", "rosto"), ("dá um zoom na barra aqui", "barra"),
+                                         ("aproxima na cara em 0:30", "cara")])
+def test_zoom_numa_coisa_da_imagem_oferece_mirar(frase, alvo, com_conferencia):
+    r = _q(frase)
+    assert r["ops"][0]["tipo"] == "zoom" and f'"{alvo}"' in r["resumo"] and "mirar" in [b["id"] for b in r["botoes"]]
+
+
+@pytest.mark.parametrize("ctx, frase", [
+    ("gato", "bota um zoom ali"), ("gato", "escreve PREGUIÇA nessa parte"), ("reforma", "treme"),
+    ("reforma", "Aumente o som, por favor"), ("pesca", "queria o peixe maior na tela"),
+    ("treino", "a legenda tá pequena"), ("treino", "a música tá alta demais")])
+def test_sem_prova_vira_cartao_com_a_mesma_proposta(ctx, frase, com_conferencia):
+    lida = I._interpretar(frase, CTX[ctx])
+    r = _q(frase, ctx)
+    assert r["tipo"] == "confirmar" and r["ops"] and "Faço" in r["resumo"]
+    assert lida["tipo"] != "aplicado" or lida["ops"] == r["ops"]
+
+
+@pytest.mark.parametrize("ctx, frase", [
+    ("treino", "tira aquele susto"), ("reforma", "Escreva OBRA PRONTA"), ("reforma", "zoom aqui"),
+    ("treino", "deixa a legenda amarela"), ("pesca", "aumenta esse QUE PEIXE"), ("reforma", "corta de 1:35 até 1:50")])
+def test_com_tudo_provado_passa_direto(ctx, frase, com_conferencia):
+    assert _q(frase, ctx)["tipo"] == "aplicado"
+
+
+@pytest.mark.parametrize("ctx, frase, inicio", [
+    ("curso", "acelera quando eu for beber água", 85), ("gato", "congela na cara de deboche dele", 30),
+    ("festa", "bota confete quando apaga a vela", 40), ("gato", "tremida quando cai o copo", 72),
+    ("curso", "tira a hora que eu engasgo", 85), ("gato", "repete o copo caindo", 72)])
+def test_nao_achou_traz_a_frase_mais_perto(ctx, frase, inicio, com_conferencia):
+    r = _q(frase, ctx)
+    assert r["tipo"] in ("nao_achei", "completar", "escolher") and 1 <= len(r["opcoes"]) <= 3
+    x = r["opcoes"][0]
+    assert abs(x["ops"][0]["inicio"] - inicio) < 3 and "quando você fala" in x["rotulo"]
+    for y in r["opcoes"]:
+        assert not any(N.validar(o, CTX[ctx]["projeto"])[1] for o in y["ops"])
+    if r["tipo"] == "nao_achei":
+        assert K.responder_pendencia(r, "a primeira") == {"opcao": x["id"]}
+
+
+def test_cortar_onde_o_video_esta_parado_nao_e_opcao(com_conferencia):
+    assert _q("tira quando eu to dirigindo quieto", "treino")["opcoes"] == []
+
+
+@pytest.mark.parametrize("frase", ["será que a legenda some?", "não mexe no texto feio", "o texto tá feio?"])
+def test_pergunta_e_negacao_nao_trazem_opcao_que_mexe(frase, com_conferencia):
+    r = _q(frase, "treino")
+    assert r["ops"] == [] and r["opcoes"] == []
+
+
+def test_nao_gostei_sem_pedido_oferece_tirar(com_conferencia):
+    r = _q("não gostei das palmas")
+    assert r["tipo"] == "confirmar" and r["ops"] == [{"op": "item.apagar", "id": "i3"}]
+
+
+@pytest.mark.parametrize("ctx, frases, quer", [
+    ("pesca", ("coloca emoji de fogo no olha o tamanho", "muda pra um emoji de olhos"), {"ref": "olhos"}),
+    ("festa", ("bota PARABÉNS LAURINHA quando eu falar parabéns pra você", "usa letra maior"), {"tamanho": 120}),
+    ("festa", ("bota PARABÉNS LAURINHA quando eu falar parabéns pra você", "agora um som de palmas ali também"),
+     {"op": "midia.inserir", "video": "V2", "inicio": 4.0}),
+    ("curso", ("acelera quando eu for beber água", "aqui não, em 1:25"), {"tipo": "velocidade", "inicio": 85.0})])
+def test_conversas_da_prova_4(ctx, frases, quer, com_conferencia):
+    r, _c = _conversa(ctx, *frases)
+    op = (r["ops"] or r["opcoes"][0]["ops"])[0]
+    assert {k: op.get(k) for k in quer} == quer
