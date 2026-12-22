@@ -453,7 +453,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   return (
     <div>
       {(plano.pedido || plano.aviso_pedido || comIA) && (
-        <div className="mb-4"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar} /></div>
+        <div className="mb-4"><PedidoDoLote loteId={lote.id} pedido={plano.pedido ?? lote.opcoes?.pedido} aviso={plano.aviso_pedido} comIA={comIA} aoRefazer={recarregar}
+          regraLote={`${plural(metaPostar, 'corte', 'cortes')}${exigidos > 0 ? ` com ${plural(exigidos, 'longo', 'longos')}` : ''}`} /></div>
       )}
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] 2xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         {/* esquerda: vídeo original e linha do tempo */}
@@ -542,10 +543,10 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             {/* as ações novas ficam com nome à vista; as de sempre vão para "Mais" (a barra quebra a linha se faltar espaço) */}
             <div className="ml-auto flex flex-wrap items-center justify-end gap-1">
               <Botao tam="sm" variante="secundario" icone={Scissors} onClick={() => setMeusTrechos(true)}
-                title="Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA). Bom para as novelinhas">Meus trechos</Botao>
+                title={`Marque à mão os pedaços de um ou mais vídeos e crie um corte (sem IA)${canalLote?.recursos?.motorista ? '. Bom para as novelinhas' : ''}`}>Meus trechos</Botao>
               {temGoPro && (
                 <Botao tam="sm" variante="secundario" icone={Camera} onClick={() => setVistas(true)}
-                  title="Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera">Vistas da GoPro</Botao>
+                  title={canalLote?.recursos?.motorista ? 'Escolha o recorte em pé da estrada e do interior, para as cenas sem ninguém na câmera' : 'Escolha o recorte em pé de cada vista da câmera, para as cenas sem ninguém na tela'}>Vistas da GoPro</Botao>
               )}
               <MenuMais itens={[
                 { icone: CircleCheck, rotulo: 'Só os aprovados pelo revisor', dica: 'Deixa de fora os que o revisor sugeriu descartar. As reservas ficam como estão.',
@@ -560,7 +561,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             aoCriar={lote.originais_apagados ? undefined : (t) => { setTrechoBusca(t); setMeusTrechos(true) }} />
           {(poucosFortes || (soFortes && fortes.length < metaPostar)) && (
             <Aviso tipo={poucosFortes ? 'alerta' : 'info'} icone={poucosFortes ? AlertTriangle : Info} className="mb-3"
-              titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar} e {plural(exigidos, 'longo', 'longos')}</span></span>}>
+              titulo={<span className="num">{textoFortes} <span className="font-normal text-texto2">— a regra pede {metaPostar}{exigidos > 0 && ` e ${plural(exigidos, 'longo', 'longos')}`}</span></span>}>
               {poucosFortes
                 ? (fortes.length
                   ? <>Gerando só os fortes, {fortes.length === 1 ? 'sai 1 corte' : `saem ${fortes.length} cortes`}{comLongos(fortes.length, longosFortes)}. Os outros têm nota baixa ou o revisor sugere descartar.</>
@@ -673,7 +674,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
             <Scissors className="h-5 w-5 shrink-0 text-primario-claro" aria-hidden />
             <span className="min-w-0">
               <span className="block text-[14px] font-medium text-texto">Criar um corte à mão</span>
-              <span className="block text-[12px] leading-[18px] text-texto3">Marque os pedaços que você quer, de até 5 vídeos, sem IA. Ótimo para as novelinhas.</span>
+              <span className="block text-[12px] leading-[18px] text-texto3">Marque os pedaços que você quer, de até 5 vídeos, sem IA.{canalLote?.recursos?.motorista ? ' Ótimo para as novelinhas.' : ' Ótimo quando você já sabe o que quer.'}</span>
             </span>
           </button>
           {/* "Mais sugestões": reservas e outras ideias, recolhido no fim (o placar só conta os cortes de cima) */}
@@ -701,9 +702,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
       </div>
 
       {desfazer.elemento}
-      {meusTrechos && <MeusTrechos aberto fechar={() => { setMeusTrechos(false); setTrechoBusca(null) }} lote={lote} salvarAntes={edit.salvar} inicial={trechoBusca}
+      {meusTrechos && <MeusTrechos aberto fechar={() => { setMeusTrechos(false); setTrechoBusca(null) }} lote={lote} motorista={!!canalLote?.recursos?.motorista} salvarAntes={edit.salvar} inicial={trechoBusca}
         aoCriar={(id) => { recarregar(); setSelecionado(id) }} />}
-      {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} />}
+      {vistas && <VistasGoPro aberto fechar={() => setVistas(false)} lote={lote} motorista={!!canalLote?.recursos?.motorista} />}
       {/* rodapé fixo */}
       <div className="sticky bottom-0 z-20 -mx-8 mt-6 border-t border-linha bg-fundo/90 px-8 py-3.5 backdrop-blur">
         {/* 1.6.3: a prévia de algum marcado travou (ou deu erro) neste PC: avisa antes de gerar e oferece o modo seguro */}

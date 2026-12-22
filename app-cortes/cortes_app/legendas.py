@@ -983,7 +983,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
               selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
               evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "",
               hora_algarismo: bool = False, textos: list | None = None, esconder: list | None = None,
-              esticar: bool | None = None) -> list:
+              esticar: bool | None = None, motorista: bool = True) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -998,6 +998,7 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     Destaq Cut: textos = textos na tela (destaq/textos.preparar; cada um recebe "caixa", onde ficou); esconder =
     [(t0, t1)] sem legenda; esticar = a opção do ESTICAR_ENFASE só desta vez; ap["legenda"]["_projeto"] = as chaves que o
     projeto escolheu (liga as regras de hora, números, dinheiro, caixa alta, fundo e a legenda colorida em 16:9).
+    motorista: canal de motorista (1.7.4: nos outros, "5 km" e "corrida" não ganham o emoji de carro).
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -1273,7 +1274,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             # nunca junto do pop-up (que já mostra o valor) nem começando no mesmo segundo que ele
             bloqueios = [(float(t) - 1.0, float(t) + d_pop + 0.4) for t, _ in usados]
             emojis_legenda += _emojis_chave(ancoras_emoji, W, H, rostos_tempo or [], outros, tit_ate, fim_legendas,
-                                            inicios, bloqueios)
+                                            inicios, bloqueios, motorista)
         except Exception:     # enfeite nunca derruba o vídeo
             pass
 
@@ -2097,13 +2098,21 @@ def _marcar_chave(pal: list) -> None:
             fr[j]["chave"] = True
 
 
-def _emoji_da_chave(grupo: list, vizinhas: list) -> str | None:
+# 1.7.4: "5 km" de trilha e "corrida de rua" só ganham o emoji de carro no canal de motorista; "carro", "estrada" e
+# "gasolina" ganham em qualquer canal
+_SO_DE_CARRO_NO_MOTORISTA = re.compile(r"corrida|corridas|corridona|km|quilometros|dinamico")
+
+
+def _emoji_da_chave(grupo: list, vizinhas: list, motorista: bool = True) -> str | None:
     """Nome do emoji (arquivo em emojis/) para a palavra-chave, ou None se nenhuma regra casar (melhor sem emoji
     do que um emoji sem motivo). Número sem unidade conhecida: só com R$/reais/mil por perto vira dinheiro."""
     if any(x.get("dinheiro") for x in grupo):
         return "dinheiro"
     palavras = [_nucleo(x["raw"]) for x in grupo]
     perto = [_nucleo(x["raw"]) for x in vizinhas]
+    if not motorista:
+        palavras = [p for p in palavras if not _SO_DE_CARRO_NO_MOTORISTA.fullmatch(p)]
+        perto = [p for p in perto if not _SO_DE_CARRO_NO_MOTORISTA.fullmatch(p)]
     for rx, nome in _EMOJI_REGRAS:
         if any(re.fullmatch(rx, p) for p in palavras if p):
             return nome
@@ -2855,7 +2864,8 @@ def _ancoras_classicas(pal, blocos, ys, W, y_leg, tam, fim_legendas) -> list:
 
 
 def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_outros: list, tit_ate: float,
-                  fim_legendas: float, inicios_outros: list, bloqueios: list | None = None) -> list:
+                  fim_legendas: float, inicios_outros: list, bloqueios: list | None = None,
+                  motorista: bool = True) -> list:
     """Emoji acima da palavra-chave (modificador "emoji" da legenda): no máximo 1 a cada EMOJI_INTERVALO s, nunca
     com o gancho na tela nem nos 2 s finais, nunca no mesmo segundo de outro elemento novo (pop-up, comentário,
     meme), nunca cobrindo o rosto (testa até a boca) nem fora da área segura. [{t, fim, nome, x, y, lado}] em px."""
@@ -2863,7 +2873,7 @@ def _emojis_chave(ancoras: list, W: int, H: int, rostos_tempo: list, ocupado_out
     zonas_t = [(t, zonas_rosto(lst, W, H)) for t, lst in rostos_tempo or []]
     out, ult = [], -1e9
     for t, fim_b, x, y_topo, grupo, viz, lados in sorted(ancoras, key=lambda a: a[0]):
-        nome = _emoji_da_chave(grupo, viz)
+        nome = _emoji_da_chave(grupo, viz, motorista)
         if not nome or not (config.EMOJIS / f"{nome}.png").is_file():
             continue
         if t < max(2.5, tit_ate) or t - ult < EMOJI_INTERVALO:

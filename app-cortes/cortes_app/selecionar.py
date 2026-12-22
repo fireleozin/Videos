@@ -200,11 +200,11 @@ def _devolver(v, f, campo: str = ""):
 _MARCA_LIXO = {"gps": "[GPS/APP] ", "oracao": "[ORAÇÃO] ", "cortesia": "[CORTESIA] "}
 
 
-def _linhas_frases(tr: dict) -> list:
+def _linhas_frases(tr: dict, neutro: bool = False) -> list:
     """Uma linha por FRASE (o segmento do Whisper às vezes junta 28 s numa linha), com o lixo marcado."""
     try:
         from .heuristica import frases
-        fs = frases(tr)
+        fs = frases(tr, neutro=neutro)
     except Exception:  # noqa: BLE001
         fs = []
     fs = fs or tr["segmentos"]
@@ -264,6 +264,15 @@ def prompt_critico(cfg: dict) -> str:
     return _texto_do_tipo(cfg, CRITICO)
 
 
+def _transcricoes(videos: list, cfg: dict) -> str:
+    """O que vai para o Claude: a transcrição dos vídeos; "cenas de estrada" só no canal de motorista (1.7.4)."""
+    from . import canais
+    t = montar_transcricoes(videos)
+    if not canais.eh_motorista(cfg or {}, (cfg or {}).get("canal")):
+        t = t.replace("(sem fala: cenas de estrada/ambiente)", "(sem fala: só cenas do ambiente)")
+    return t
+
+
 def montar_transcricoes(videos: list) -> str:
     partes = []
     for v in videos:
@@ -271,7 +280,7 @@ def montar_transcricoes(videos: list) -> str:
         orient = "vertical (celular em pé)" if v["vertical"] else "horizontal"
         hora = f" — gravado às {str(v['gravado_em'])[11:16]}" if v.get("gravado_em") else ""
         partes.append(f"### {v['id']}{_nome_para_ia(v.get('nome'))} — {tr['duracao']:.0f} s — {orient}{hora}")
-        linhas = _linhas_frases(tr)
+        linhas = _linhas_frases(tr, bool(v.get("_neutro")))
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (som alto sem fala)") for a, b in v.get("reacoes", [])]
         from . import privacidade
         linhas += [(a, f"[{a:.1f}-{b:.1f}] (DADO PESSOAL: {t} — evite este trecho)")
@@ -319,7 +328,7 @@ def escolher(videos: list, cfg: dict, regras: str) -> list:
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
     res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + _limpar(regras, f) + tarefa_cortes(cfg) + _limpar(extra, f),
-                          lambda f: ordem + montar_transcricoes(videos),
+                          lambda f: ordem + _transcricoes(videos, cfg),
                           _pedido.com_aviso(SCHEMA_CORTES) if extra else SCHEMA_CORTES,
                           max_tokens=min(32000, 16000 + 1000 * extras))
     if extra:
@@ -504,7 +513,7 @@ def escolher_edicao(videos: list, cfg: dict, regras: str) -> dict:
     from . import pedido as _pedido          # 1.4.1: "O que você quer neste vídeo?" (prioridade de conteúdo)
     extra = _pedido.bloco(cfg.get("pedido", ""))
     res = _pedir_filtrado(cfg, lambda f: prompt_base(cfg) + _limpar(regras, f) + tarefa_edicao(cfg) + _limpar(extra, f),
-                          lambda f: ordem + montar_transcricoes(videos),
+                          lambda f: ordem + _transcricoes(videos, cfg),
                           _pedido.com_aviso(SCHEMA_EDICAO) if extra else SCHEMA_EDICAO, max_tokens=32000)
     if extra:
         cfg["_aviso_pedido"] = _pedido.ler_aviso(res)
@@ -520,7 +529,7 @@ def criticar(cortes: list, videos: list, cfg: dict, regras: str) -> dict:
     res = _pedir_filtrado(cfg, lambda f: prompt_critico(cfg) + _limpar(regras, f) + _limpar(extra, f),
                           lambda f: ("PROPOSTAS DE CORTE:\n" + json.dumps(_esconder_textos(propostas, f),
                                                                           ensure_ascii=False, indent=1)
-                                     + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + montar_transcricoes(videos)), SCHEMA_CRITICA)
+                                     + "\n\nTRANSCRIÇÃO ORIGINAL:\n" + _transcricoes(videos, cfg)), SCHEMA_CRITICA)
     return {a["id"]: a for a in res["avaliacoes"] if isinstance(a, dict) and a.get("id")}
 
 
@@ -554,8 +563,10 @@ def _palavras_gps(v: dict) -> set:
     """Índices das palavras ditas pela voz do GPS/app (o segmento inteiro é voz de navegação)."""
     if "_gps_idx" in v:
         return v["_gps_idx"]
-    from .heuristica import GPS
-    segs = [(float(s["ini"]), float(s["fim"])) for s in v["transcricao"].get("segmentos", []) if GPS.search(s["texto"])]
+    from .heuristica import GPS, GPS_NEUTRO
+    voz_gps = GPS_NEUTRO if v.get("_neutro") else GPS
+    segs = [(float(s["ini"]), float(s["fim"])) for s in v["transcricao"].get("segmentos", [])
+            if voz_gps.search(s["texto"])]
     idx = {k for k, w in enumerate(v["transcricao"].get("palavras") or [])
            if any(x - 0.05 <= float(w[0]) < y for x, y in segs)}
     v["_gps_idx"] = idx

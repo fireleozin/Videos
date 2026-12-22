@@ -1521,6 +1521,12 @@ def texto_serie(cfg: dict, canal: str | None = None, data: str | None = None) ->
         return ""
 
 
+def _canal_de_motorista(cfg: dict, corte: dict) -> bool:
+    """O canal do lote é do tipo "Motorista de app"? (rótulos e emojis de corrida só nele)"""
+    from . import canais
+    return canais.eh_motorista(cfg, cfg.get("canal") or corte.get("canal"))
+
+
 def _serie_do_lote(cfg: dict, corte: dict) -> str:
     """Selo do desafio deste corte. Congelado por lote: a pipeline grava o texto no lote no 1º render e passa em
     cfg["selo_serie_lote"] (gerar de novo, depois da meia-noite ou com o acumulado já maior, não muda um vídeo já
@@ -2601,7 +2607,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # 3) desfoque de passageiros (gera uma cópia do trecho)
         src_uso, a_uso, inf_uso = src, a, inf
         if corte.get("desfocar") and not previa:
-            prog(0.03 + 0.35 * (i + 0.5) / len(trechos), f"Desfocando passageiros (cena {i + 1})")
+            prog(0.03 + 0.35 * (i + 0.5) / len(trechos), f"Desfocando rostos de outras pessoas (cena {i + 1})")
             tmp = pasta_trabalho / f"desfocado_{i}.mkv"
             rostos.desfocar_passageiros(src, a, b, inf, str(tmp), fps, larg_max=2560 if max(ow, oh) > 1920 else 1920)
             # a cópia desfocada pode ter outra resolução (4K vira 1080p): o enquadramento usa as medidas dela
@@ -2777,8 +2783,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     popups = []
     if usar_popup:
         visiveis = [w for w in palavras if "•" not in w[2]]
-        from . import canais as _canais        # 1.7.2 (P7): rótulos de corrida só no tipo Motorista de app
-        _mot = _canais.eh_motorista(cfg, cfg.get("canal") or corte.get("canal"))
+        _mot = _canal_de_motorista(cfg, corte)     # 1.7.2 (P7): rótulos de corrida só no tipo Motorista de app
         achados = [(tp, texto, *efeitos.rotulo_dinheiro(visiveis, tp, _mot), "dinheiro")
                    for tp, texto in efeitos.achar_dinheiro(visiveis, espaco=15.0)]
         if memes.get("popup_numeros", True):          # km, horas, corridas (longe dos pop-ups de dinheiro)
@@ -3039,7 +3044,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                                            duvidosas=duvidosas,
                                            evitar=[meme_t] if meme_t is not None else [],
                                            emojis_legenda=emojis_leg,
-                                           hora_algarismo=bool(cfg.get("hora_algarismo"))) or []   # opção do canal
+                                           hora_algarismo=bool(cfg.get("hora_algarismo")),   # opção do canal
+                                           motorista=_canal_de_motorista(cfg, corte)) or []
     if _extras is not None and _extras.anims:   # animação nunca em cima da legenda (que desvia do rosto e sobe)
         try:
             extras_corte.conferir_legenda(_extras, pasta_trabalho / "legendas.ass", total)
@@ -3197,7 +3203,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     etapas["render"] = round(time.monotonic() - t_etapa, 1)
     t_etapa = time.monotonic()
     if usar_dfn:
-        prog(0.9, "Limpando o barulho do carro no áudio")
+        prog(0.9, "Limpando o ruído de fundo do áudio")
         limpo = temp_saida.with_name(temp_saida.stem + "_voz" + temp_saida.suffix)
         if midia.limpar_voz(str(temp_saida), str(limpo), str(pasta_trabalho),
                             manter_desde=total if usar_tela else None, mistura=None if mist.vazia() else mist,

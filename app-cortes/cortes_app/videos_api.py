@@ -37,7 +37,7 @@ def _caminho_valido(caminho: str) -> Path:
         _erro(400, "Caminho de rede não é aceito. Copie os vídeos para uma pasta deste PC (no D:).")
     p = Path(caminho)
     if not p.is_absolute():
-        _erro(400, "Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Danilo).")
+        _erro(400, "Use o caminho completo, começando pela letra do disco (ex.: D:\\Videos\\Meu canal).")
     if not p.exists():
         _erro(400, f"Não encontrei no PC: {caminho}")
     return p

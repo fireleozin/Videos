@@ -204,8 +204,8 @@ export function MusicaDoLote({ valor, mudar, canal, edicao }:
       )}
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
         {temMusica ? (edicao
-          ? 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala (também na narração por cima), repete até o fim e some devagar no final. '
-          : 'A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala. Cada corte pode trocar em “Mais ajustes”. ') : ''}
+          ? 'A voz fica sempre por cima: a música abaixa sozinha enquanto alguém fala (também na narração por cima), repete até o fim e some devagar no final. '
+          : 'A voz fica sempre por cima: a música abaixa sozinha enquanto alguém fala. Cada corte pode trocar em “Mais ajustes”. ') : ''}
         <Link to="/musica" className="text-primario-claro underline-offset-2 hover:underline">Buscar ou baixar músicas</Link>
       </p>
     </section>

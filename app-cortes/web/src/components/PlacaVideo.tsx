@@ -8,7 +8,9 @@ import { apiDia } from '../api/diaADia'
 import { copiar } from '../lib/formato'
 import { useToast } from './Toast'
 import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Interruptor, Modal, useConfirmar } from './ui'
-import { useApp } from '../lib/contexto'
+import { apiEditor } from '../api/editorApi'
+import { recursosDo, useApp, useCanais } from '../lib/contexto'
+import { useDados } from '../lib/hooks'
 
 const SEGUNDOS_TESTE = 240     // 1.6.3: exportação de 60 s pela placa e pelo processador
 
@@ -20,6 +22,11 @@ export function PlacaVideo() {
   const [agora, setAgora] = useState(Date.now())
   const carregar = () => { setErro(null); return apiPC.placa().then(setE).catch((x) => setErro(x instanceof Error ? x.message : String(x))) }
   useEffect(() => { void carregar() }, [])
+  // 1.7.4: o componente só acelera o detector de placas à parte (oferecido no canal de motorista). Sem canal assim e sem
+  // o detector baixado, aqui é só o teste da exportação
+  const canais = useCanais()
+  const detector = useDados(() => apiEditor.placasIA().catch(() => undefined), [])
+  const comPlacas = !!canais.dados?.canais.some((c) => recursosDo(c).motorista) || !!detector.dados?.instalado || !!e?.componente
   const rodando = !!(e?.testando || e?.instalando)
   useEffect(() => {
     if (!rodando) return
@@ -75,9 +82,9 @@ export function PlacaVideo() {
       <div className="flex items-start gap-3">
         <Gauge className="mt-0.5 h-4 w-4 shrink-0 text-primario-claro" aria-hidden />
         <div className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">
-          O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo em duas coisas: o desfoque das
-          placas de carro e a exportação dos vídeos. Leva alguns minutos; o PC pode ficar lento nesse tempo. Funciona
-          com placas de vídeo AMD, NVIDIA e Intel.
+          O app cria um vídeo de teste na hora e compara o processador com a placa de vídeo {comPlacas
+            ? 'em duas coisas: o desfoque das placas de carro e a exportação dos vídeos' : 'na exportação dos vídeos'}. Leva alguns
+          minutos; o PC pode ficar lento nesse tempo. Funciona com placas de vídeo AMD, NVIDIA e Intel.
         </div>
       </div>
 
@@ -102,17 +109,17 @@ export function PlacaVideo() {
 
       <div className="flex flex-wrap items-center gap-2 pl-7">
         <Botao icone={Cpu} carregando={e.testando} disabled={e.instalando} onClick={testar}>{e.ultimo_teste ? 'Testar de novo' : 'Testar minha placa de vídeo'}</Botao>
-        {e.windows && !e.componente && <Botao variante="secundario" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa de vídeo</Botao>}
+        {comPlacas && e.windows && !e.componente && <Botao variante="secundario" icone={Download} carregando={e.instalando} disabled={e.testando} onClick={instalar}>Instalar o componente da placa de vídeo</Botao>}
         {e.componente && <Botao variante="fantasma" tam="sm" icone={Trash2} className="hover:text-erro" onClick={remover}>Apagar o componente</Botao>}
       </div>
       {e.ultimo_teste && <p className="pl-7 text-[12px] leading-[18px] text-texto3">Os detalhes do teste vão junto no “Copiar diagnóstico” (Configurações › Sistema › Ajuda).</p>}
 
       <div className="border-t border-linha pt-3">
-        <Interruptor ligado={e.ligado} mudar={ligar} desativado={!e.componente}
+        {comPlacas && <Interruptor ligado={e.ligado} mudar={ligar} desativado={!e.componente}
           rotulo="Usar a placa de vídeo no desfoque das placas de carro"
           descricao={e.componente
             ? 'Desligado por padrão. Ligue depois de testar e ver “Recomendado ligar”. Se a placa de vídeo falhar, o app volta sozinho para o processador.'
-            : e.windows ? 'Instale antes o componente da placa de vídeo (botão acima).' : 'Só no Windows.'} />
+            : e.windows ? 'Instale antes o componente da placa de vídeo (botão acima).' : 'Só no Windows.'} />}
         <p className="mt-1 text-[12px] leading-[18px] text-texto3">A exportação dos vídeos já usa a placa de vídeo quando dá (Avançado › Exportação).</p>
       </div>
     </div>

@@ -410,7 +410,7 @@ def criar_perfil(nome: str, arquivo_tmp: Path, consentimento: bool, inicio: floa
                           "autorização é proibido (e pode ser crime).", 403)
         nome = re.sub(r"\s+", " ", str(nome or "")).strip()[:60]
         if not nome:
-            raise ErroVoz("Dê um nome para a voz (ex.: \"Danilo\").")
+            raise ErroVoz("Dê um nome para a voz (ex.: \"Minha voz\").")
         try:
             dur_total = duracao(arquivo_tmp)
         except RuntimeError:

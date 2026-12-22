@@ -310,7 +310,7 @@ def escrever(corte: dict, trechos: list, calc: dict, falas: dict, cfg: dict, ap:
                            outras_vozes=outras, rostos_tempo=rostos, planos=planos,
                            selo_parte=R._texto_parte(corte) if H > W else "", duvidosas=duvidosas,
                            hora_algarismo=bool(cfg.get("hora_algarismo")), textos=textos, esconder=esconder,
-                           esticar=bool(cfg.get("esticar_enfase", True)))
+                           esticar=bool(cfg.get("esticar_enfase", True)), motorista=R._canal_de_motorista(cfg, corte))
     try:
         gerar(ts)
     except Exception as e:  # noqa: BLE001  (um texto com problema não pode custar o vídeo nem a legenda)

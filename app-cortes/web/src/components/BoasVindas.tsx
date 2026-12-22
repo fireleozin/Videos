@@ -6,6 +6,9 @@ import { LogoDestaq } from './LogoDestaq'
 import { useToast } from './Toast'
 import { Botao, Modal } from './ui'
 
+/** 1.7.4 (M5): o que já vem ligado num canal novo (boas-vindas e Novo canal). */
+export const AVISO_NOMES = 'Só o nome de outras pessoas já sai com bipe (desligue se você faz entrevista).'
+
 /** 1.7.2: primeira abertura de uma instalação nova (sem lotes, só o "Meu canal" de fábrica). Duas perguntas e pronto
  *  (1.7.4: sem a escolha de tipo; o canal começa neutro): o nome do canal e o nome da pessoa (fica liberado no bipe de nomes, senão o próprio nome sai com bipe).
  *  Dá para pular: tudo isso continua em Configurações › Canal. */
@@ -55,8 +58,12 @@ export function BoasVindas() {
       <label className="rotulo mt-4" htmlFor="bv-seu-nome">Como você se chama? <span className="font-normal text-texto3">(opcional)</span></label>
       <input id="bv-seu-nome" className="campo max-w-xs" value={seu} maxLength={60} placeholder="Ex.: Ana" autoComplete="given-name"
         onChange={(e) => setSeu(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void salvar() }} />
-      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">O app esconde com bipe o nome de outras pessoas ditos no vídeo. O seu fica liberado.</p>
-      <p className="mt-4 rounded-xl bg-painel2/60 px-3.5 py-2.5 text-[13px] leading-[19px] text-texto2">O canal começa simples. Bipe no palavrão, placas de carro desfocadas e rostos de outras pessoas: ligue o que quiser em Configurações › Canal › Privacidade.</p>
+      <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Escreva o seu nome para ele nunca sair com bipe.</p>
+      {/* 1.7.4 (M5): é a única coisa que já vem ligada; quem faz entrevista precisa saber */}
+      <div className="mt-4 rounded-xl bg-painel2/60 px-3.5 py-2.5 text-[13px] leading-[19px] text-texto2">
+        <p className="font-medium text-texto">{AVISO_NOMES}</p>
+        <p className="mt-1">Bipe no palavrão, placas de carro e rostos de outras pessoas começam desligados. Tudo isso fica em Configurações › Canal › Privacidade.</p>
+      </div>
     </Modal>
   )
 }

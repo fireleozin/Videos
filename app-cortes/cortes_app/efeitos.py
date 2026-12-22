@@ -168,8 +168,8 @@ def achar_numeros(palavras: list, espaco: float = 4.0, motorista: bool = True) -
 def rotulo_dinheiro(palavras: list, t: float, motorista: bool = True) -> tuple:
     """Pelo que ele falou perto do valor: ("GANHO DA CORRIDA" | "GASTO" | "RESULTADO DO DIA" | "", ganho?).
     1.7.2 (P7): os rótulos são do tipo Motorista de app; nos outros canais o pop-up sai sem rótulo ("R$ 300")."""
-    if not motorista:
-        return "", True
+    if not motorista:          # 1.7.4: nem como "ganho" (a Etiqueta punha "+" num valor que podia ser gasto)
+        return "", False
     perto = " ".join(_norm(w[2]) for w in palavras if t - 6 <= w[0] <= t + 2)
     if any(k in perto for k in ("gast", "combust", "gasolin", "etanol", "paguei", "pedagio", "custo", "abastec")):
         return "GASTO", False

@@ -10,8 +10,8 @@ type Chave = 'desfocar_placas' | 'bipe_palavrao' | 'ocultar_nomes'
 const NOME_OPCAO: Record<Chave, string> = { desfocar_placas: 'Placas desfocadas', bipe_palavrao: 'Bipe no palavrão', ocultar_nomes: 'Esconder nomes de outras pessoas' }
 
 /** Configurações › Privacidade: o que vale por canal (placas desfocadas, bipe no palavrão, nomes). Grava na hora.
- *  1.7.4: tudo aparece em qualquer canal (placas desligadas no canal novo). O detector de placas melhor aparece quando
- *  o canal liga as placas (ou no canal de motorista, o do Danilo). */
+ *  1.7.4: tudo aparece em qualquer canal (placas desligadas no canal novo). O detector de placas à parte (licença AGPL)
+ *  só é oferecido no canal de motorista, o do Danilo; nos outros aparece só para quem já baixou (para desligar ou apagar). */
 export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { canal: string; nomeCanal: string; motorista?: boolean }) {
   const toast = useToast()
   const [op, setOp] = useState<OpcoesCanal | null>(null)
@@ -57,7 +57,7 @@ export function PrivacidadeCanal({ canal, nomeCanal, motorista = false }: { cana
         rotulo={`Esconder nomes de outras pessoas${padrao('ocultar_nomes')}`}
         descricao={motorista ? 'Nome de passageiro dito na fala ganha bipe e ••• na legenda. Endereço e telefone são sempre escondidos.'
           : 'Nome de outra pessoa dito na fala ganha bipe e ••• na legenda (desligue para cortes de entrevista, em que o nome do convidado importa). Endereço e telefone são sempre escondidos.'} />
-      {(motorista || op.desfocar_placas) && <DetectorPlacas />}
+      <DetectorPlacas soSeInstalado={!motorista} />
     </div>
   )
 }

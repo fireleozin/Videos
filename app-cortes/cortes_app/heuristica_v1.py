@@ -8,7 +8,7 @@ import re
 
 import numpy as np
 
-from . import pausas
+from . import pausas, textos
 
 FORTES = ["kkk", "haha", "caramba", "nossa", "meu deus", "mano", "olha", "acredita", "sério", "doido", "maluco",
           "rapaz", "socorro", "pelo amor", "que isso", "o que é isso", "cara", "velho", "absurdo", "inacreditável",
@@ -28,8 +28,12 @@ def _pontos_palavras(texto: str) -> int:
     return sum(t.count(k) for k in FORTES) + texto.count("?") + texto.count("!")
 
 
-def _segmentos_uteis(tr: dict) -> list:
-    return [s for s in tr["segmentos"] if s["texto"].strip() and not GPS.search(s["texto"])]
+def _segmentos_uteis(tr: dict, neutro: bool = False) -> list:
+    """Segmentos com fala, sem a voz do GPS (neutro: canal que não é de motorista, heuristica.GPS_NEUTRO)."""
+    voz_gps = GPS
+    if neutro:
+        from .heuristica import GPS_NEUTRO as voz_gps
+    return [s for s in tr["segmentos"] if s["texto"].strip() and not voz_gps.search(s["texto"])]
 
 
 def _janelas(segs: list, dur_min: float, dur_max: float) -> list:
@@ -235,18 +239,20 @@ def _nome_capitulo(segs: list) -> str:
     return melhor[:1].upper() + melhor[1:]
 
 
-def escolher_edicao(videos: list, cfg: dict) -> dict:
-    """Roteiro simples em ordem: todas as falas (sem GPS), com respiros de estrada entre os vídeos."""
+def escolher_edicao(videos: list, cfg: dict, nome=None) -> dict:
+    """Roteiro simples em ordem: todas as falas (sem GPS), com respiros de cenas sem fala entre os vídeos. Títulos e
+    descrição: a reserva neutra (heuristica.escolher_edicao põe os do canal: os de motorista ou os tirados da fala).
+    `nome(vídeo, segmentos)`: nome do capítulo nos canais que não são de motorista (heuristica.nome_de_capitulo)."""
     cenas = []
     for n, v in enumerate(videos, 1):
-        segs = _segmentos_uteis(v["transcricao"])
+        segs = _segmentos_uteis(v["transcricao"], bool(v.get("_neutro")))
         cap = f"Parte {n}"
-        if not segs:          # vídeo sem fala: só um respiro de estrada
+        if not segs:          # vídeo sem fala: só um respiro
             dur = float(v["transcricao"].get("duracao") or v.get("duracao") or 0)
             if dur > 4:
                 cenas.append({"video": v["id"], "inicio": round(dur / 2 - 1.5, 2), "fim": round(dur / 2 + 1.5, 2), "capitulo": cap})
             continue
-        cap = _nome_capitulo(segs) or cap
+        cap = (nome(v, segs) if nome else _nome_capitulo(segs)) or cap
         ini, fim = segs[0]["ini"], segs[0]["fim"]
         for s in segs[1:]:
             if s["ini"] - fim <= 2.5:
@@ -288,8 +294,6 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
     while cenas and sum(c["fim"] - c["inicio"] for c in cenas) > alvo * 1.1 and len(cenas) > 3:
         cenas.remove(min(cenas, key=interesse))
     meio = cenas[len(cenas) // 2] if cenas else None
-    return {"titulos": ["Um dia inteiro como motorista de aplicativo", "O que acontece dentro do meu carro",
-                        "Mais um dia rodando de aplicativo"],
-            "descricao": "Mais um dia na rotina de motorista de aplicativo: corridas, histórias e perrengues.",
+    return {"titulos": list(textos.EDICAO_RESERVA["titulos"]), "descricao": textos.EDICAO_RESERVA["descricao"],
             "momento_thumbnail": {"video": meio["video"], "inicio": meio["inicio"], "fim": meio["inicio"] + 1} if meio else None,
             "cenas": cenas}

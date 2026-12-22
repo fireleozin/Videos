@@ -286,18 +286,18 @@ def test_sugestoes_nunca_entram():
 def test_passageiro_sem_autorizacao():
     com_dois = {"V1": [(t, 2) for t in range(0, 60)]}
     dados = {"videos": [{"id": "V1", "caminho": "x.mp4"}], "opcoes": {}}
-    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, com_dois)
+    assert "outra pessoa" in noite_auto.precisa_conferir(_corte(1, 30), dados, com_dois)
     assert noite_auto.precisa_conferir(_corte(1, 30, passageiro_autorizou=True), dados, com_dois) is None
     assert noite_auto.precisa_conferir(_corte(1, 30, desfocar=True), dados, com_dois) is None
     assert noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"cenas_encenadas": True}), com_dois) is None
     # o desfoque padrão do LOTE não vale: só o do corte
-    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"desfocar": True}), com_dois)
+    assert "outra pessoa" in noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"desfocar": True}), com_dois)
 
 
 def test_sem_medida_de_rostos_precisa_conferir():
     dados = {"videos": [{"id": "V1", "caminho": "x.mp4"}], "opcoes": {}}
-    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, {})          # nada medido
-    assert "passageiro" in noite_auto.precisa_conferir(_corte(1, 30), dados, {"V1": []})  # medida vazia
+    assert "outra pessoa" in noite_auto.precisa_conferir(_corte(1, 30), dados, {})          # nada medido
+    assert "outra pessoa" in noite_auto.precisa_conferir(_corte(1, 30), dados, {"V1": []})  # medida vazia
     assert noite_auto.precisa_conferir(_corte(1, 30), dict(dados, opcoes={"cenas_encenadas": True}), {}) is None
     assert noite_auto.precisa_conferir(_corte(1, 30), dados, SEM_PASSAGEIRO) is None
 
@@ -319,7 +319,7 @@ def test_edicao_confere_passageiro_e_direitos(app_isolado, tmp_path):
     pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": dict(e)})
     pipeline.gravar("ed1", "rostos.json", {"V1": [(t, 2) for t in range(0, 60)]})       # passageiro o tempo todo
     r = noite_auto.aprovar("ed1")
-    assert not r["ok"] and "passageiro" in r["bloqueio"]
+    assert not r["ok"] and "outra pessoa" in r["bloqueio"]
     assert not pipeline.ler("ed1", "plano.json")["edicao"].get("aprovado_pelo_app")
     pipeline.gravar("ed1", "rostos.json", SEM_PASSAGEIRO)
     pipeline.gravar("ed1", "plano.json", {"modo": "edicao", "edicao": dict(e, titulo="Narração do jogo: gol do Brasil")})

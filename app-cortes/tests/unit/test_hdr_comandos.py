@@ -161,6 +161,7 @@ LIBERADAS = {
     ("critico.py", "blackdetect"): "lê o vídeo PRONTO (já SDR BT.709)",
     ("critico.py", "tile=4x2"): "lê o vídeo PRONTO (já SDR BT.709)",
     ("editor_render.py", "base_args"): "velocidade/replay sobre o vídeo PRONTO (já SDR BT.709)",
+    ("editor_render.py", "+ ent"): "velocidade, câmera lenta e replay em blocos, sobre o vídeo PRONTO (já SDR BT.709)",
     ("editor_render.py", '"-pix_fmt", "gray", "-s"'): "1.7.3: grava a máscara do desfoque (cinza, feita no Python)",
     ("renderizar.py", "res_bloco"): "blocos montados pelo _grafo (a conversão está no _grafo)",
     ("renderizar.py", "args = ([midia.FFMPEG"): "montagem final: entradas do _grafo (a conversão está nele)",
