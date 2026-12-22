@@ -592,6 +592,26 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
         raise
 
 
+def trocar_cache(novo: Path, destino: Path, esperar_s: float = 3.0) -> None:
+    """Põe no lugar um arquivo de cache recém-feito. No Windows a troca dá "acesso negado" enquanto alguém lê o que já está lá
+    (a tela tocando a prévia, outro pedido igual que terminou antes): tenta por uns segundos e, se o de lá serve (mesmo nome =
+    mesmo conteúdo), fica com ele."""
+    import os
+    import time
+    fim = time.monotonic() + esperar_s
+    while True:
+        try:
+            os.replace(novo, destino)
+            return
+        except PermissionError:
+            if time.monotonic() >= fim:
+                if destino.is_file() and destino.stat().st_size > 0:
+                    novo.unlink(missing_ok=True)
+                    return
+                raise
+            time.sleep(0.1)
+
+
 _TRAVAS = threading.local()       # .donas: {arquivo .trava: quantas vezes ESTA linha de execução já entrou nela}
 
 
