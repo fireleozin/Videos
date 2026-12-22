@@ -79,8 +79,9 @@ const sistema: Sistema = {
 let temaInicial: string | null = null
 try { temaInicial = new URLSearchParams(window.location.search).get('tema') } catch { /* sem janela */ }
 // ?fundo=claro|escuro|windows (exemplo): começa com outro fundo; sem ele, fica o último escolhido neste navegador.
-let fundoInicial: string | null = null
-try { fundoInicial = new URLSearchParams(window.location.search).get('fundo') ?? localStorage.getItem('fundo_interface') } catch { /* sem janela */ }
+// Quem lê o endereço e a lembrança é o <script> do index.html; aqui é só repetir o que ele escreveu na página.
+let fundoInicial: string | undefined
+try { fundoInicial = document.documentElement.dataset.fundoEscolhido } catch { /* sem janela */ }
 
 // ?claude=sem (Claude Code não instalado) ou ?claude=sem_login, para ver os avisos da tela.
 try {

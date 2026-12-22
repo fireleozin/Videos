@@ -432,7 +432,7 @@
   ::selection { background: var(--selecao); }
   input, textarea, select, button { font: inherit; color: inherit; }
   /* caixinhas e barras de arrastar do próprio navegador: com a cor clara do tema ele pinta o trilho de PRETO no fundo claro */
-  [data-fundo="claro"] :is(input[type="range"], input[type="checkbox"], input[type="radio"], progress) { accent-color: rgb(var(--primario-borda)); }
+  [data-fundo="claro"] :is(input[type="range"], input[type="checkbox"], input[type="radio"], progress) { accent-color: rgb(var(--primario-contorno)); }
   /* tipografia do Rolo: Sora nos títulos (o corpo continua em Inter) */
   h1, h2, h3 { font-family: theme('fontFamily.titulo'); letter-spacing: -0.015em; }
   h1 { letter-spacing: -0.035em; }
