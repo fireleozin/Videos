@@ -6,6 +6,7 @@ para a linha não "dançar"). Horizontal (edição completa): legenda comum de f
 import math
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from functools import lru_cache
 
 from PIL import ImageFont
@@ -220,7 +221,33 @@ def _fonte_pil(tam: int, arquivo: str = "Inter-Black.otf"):
 
 def _largura(f, texto: str, espaco_letra: float = 0.0) -> float:
     """Largura do texto como o libass desenha (Spacing soma pixels depois de cada letra)."""
-    return f.getlength(texto) + espaco_letra * len(texto)
+    return _comprimento(f, texto) + espaco_letra * len(texto)
+
+
+@lru_cache(maxsize=32768)
+def _comprimento(f, texto: str) -> float:      # as fontes vêm de _fonte_pil (guardadas), então a chave é estável
+    return f.getlength(texto)
+
+
+class _Amostras(list):
+    """Rostos no tempo, em ordem, com a lista dos tempos para achar um pedaço sem percorrer o vídeo inteiro."""
+
+    def __init__(self, lista):
+        super().__init__(lista)
+        self.tempos = [x[0] for x in self]
+
+
+def _amostras(rostos_tempo) -> list:
+    lista = rostos_tempo or []
+    return _Amostras(lista) if all(a[0] <= b[0] for a, b in zip(lista, lista[1:])) else lista
+
+
+def _no_tempo(rostos_tempo: list, t0: float, t1: float) -> list:
+    """As amostras com t0 <= t <= t1."""
+    ts = getattr(rostos_tempo, "tempos", None)
+    if ts is None:
+        return [x for x in rostos_tempo or [] if t0 <= x[0] <= t1]
+    return rostos_tempo[bisect_left(ts, t0):bisect_right(ts, t1)]
 
 
 def _claro(hex_rgb: str) -> bool:
@@ -738,14 +765,15 @@ def _nao_dinheiro_depois(palavras: list, i1: int, unidades: set) -> bool:
     return prox in unidades or bool(_HORA_DEPOIS.match(seguinte))
 
 
-def _numeros_por_extenso(palavras: list, hora_algarismo: bool = False) -> list:
+def _numeros_por_extenso(palavras: list, hora_algarismo: bool = False, pequenos: bool | None = None, aceita=None) -> list:
     """"mil e oito e sessenta e nove reais" vira uma palavra só, "1.008,69", com o início da 1ª palavra e o fim da
     última (numeros.converter_palavras decide o que é número e o que é dinheiro). Só junta palavras do mesmo trecho.
     Entrada e saída: [(ini, fim, palavra, trecho)]. hora_algarismo: opção do canal (1.6.3) "Hora e números em
-    algarismo": "onze e meia" vira "11:30" com o tempo das três palavras, "três corridas" vira "3 corridas"."""
+    algarismo": "onze e meia" vira "11:30" com o tempo das três palavras, "três corridas" vira "3 corridas".
+    pequenos e aceita(txt, i0, i1): regras da legenda por projeto (ver _numeros_do_projeto)."""
     try:
         from . import numeros
-        trocas = numeros.converter_palavras(palavras, hora_algarismo=hora_algarismo)
+        trocas = numeros.converter_palavras(palavras, hora_algarismo=hora_algarismo, pequenos=pequenos)
     except Exception:          # o módulo de números é um extra: sem ele, a legenda fica por extenso
         return palavras
     # numeros.py é a fonte única ("é dinheiro?" e a lista de unidades); getattr: versão antiga sem o helper
@@ -766,6 +794,10 @@ def _numeros_por_extenso(palavras: list, hora_algarismo: bool = False) -> list:
                         pass
                 if tirar:
                     txt = txt[3:]
+            if aceita and not aceita(txt, i, i1):
+                out += palavras[i:i1 + 1]
+                i = i1 + 1
+                continue
             pont = re.search(r"[.,;:!?…]+$", str(palavras[i1][2]).strip())
             out.append((palavras[i][0], palavras[i1][1], txt + (pont.group(0) if pont else ""), palavras[i][3]))
             i = i1 + 1
@@ -773,6 +805,44 @@ def _numeros_por_extenso(palavras: list, hora_algarismo: bool = False) -> list:
             out.append(palavras[i])
             i += 1
     return out
+
+
+def _numeros_do_projeto(juntas: list, hora_algarismo: bool, regras: dict) -> tuple:
+    """Hora, números e dinheiro como o projeto do Destaq Cut pediu: regras = {"hora", "numeros": "algarismo"|"extenso"|
+    None (o do canal), "prefixo": True = "trezentos reais" e "300 reais" saem "R$ 300"}.
+    Devolve (palavras, {(ini, fim)} das que são dinheiro mesmo escritas por extenso)."""
+    from . import numeros
+    hora, num, prefixo = regras.get("hora"), regras.get("numeros"), bool(regras.get("prefixo"))
+    h_alg = hora_algarismo if hora is None else hora == "algarismo"
+    grana = set()
+
+    def aceita(txt, i0, i1):
+        if num != "extenso" or re.fullmatch(r"\d{1,2}(h|:\d\d)", txt):
+            return True
+        moeda = i1 + 1 < len(juntas) and numeros._n(juntas[i1 + 1][2]) in _MOEDA_LEG
+        if not (moeda or txt.startswith("R$ ")):
+            return False
+        if not prefixo:
+            grana.update((w[0], w[1]) for w in juntas[i0:i1 + 1 + bool(moeda)])
+        return prefixo
+    out = _numeros_por_extenso(juntas, h_alg, bool(num) or hora_algarismo, aceita)
+    if prefixo:
+        out = numeros.prefixar_dinheiro(out)
+    if hora == "extenso" or num == "extenso":
+        novas = []
+        for k, (a, b, p, seg) in enumerate(out):
+            if prefixo and p.startswith("R$ "):
+                novas.append((a, b, p, seg))
+                continue
+            prox = str(out[k + 1][2]) if k + 1 < len(out) else ""
+            q = numeros.palavra_por_extenso(p, prox, hora == "extenso", num == "extenso")
+            partes = [(x, y, w, seg) for x, y, w in _espalhar([(a, b)], q.split())] if q != p else [(a, b, p, seg)]
+            if q != p and (p.startswith("R$") or numeros._n(prox) in _MOEDA_LEG):
+                grana.update((x[0], x[1]) for x in partes)
+                grana.update((w[0], w[1]) for w in out[k + 1:k + 2] if numeros._n(w[2]) in _MOEDA_LEG)
+            novas += partes
+        out = novas
+    return out, grana
 
 
 ESTICAR_ENFASE = True      # renderizar.py liga/desliga conforme a configuração
@@ -866,29 +936,36 @@ def _marcar_enfase(pal: list) -> None:
 
 
 def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = False,
-                      hora_algarismo: bool = False) -> list:
-    pal = []
+                      hora_algarismo: bool = False, regras: dict | None = None) -> list:
+    pal, disfarce, grana = [], {}, set()
     juntas = _juntar_hifens(palavras)
     antes = {(x[0], x[1]) for x in juntas}
-    juntas = _numeros_por_extenso(juntas, hora_algarismo=hora_algarismo)
+    if regras:
+        juntas, grana = _numeros_do_projeto(juntas, hora_algarismo, regras)
+    else:
+        juntas = _numeros_por_extenso(juntas, hora_algarismo=hora_algarismo)
     unidas = set()                    # índices (em pal) dos números que juntaram várias palavras faladas
     for a, b, p, seg in juntas:
         p = texto_tela(p)             # "\n", tag ASS ou emoji vindo do Whisper
         if not p:
             continue
-        p = mascarar_palavrao(censurar(p, censura), {"censura": censura})   # tudo o que bipa sai disfarçado
+        if p not in disfarce:         # a mesma palavra se repete muito: a conta é feita uma vez
+            disfarce[p] = mascarar_palavrao(censurar(p, censura), {"censura": censura})   # tudo o que bipa sai disfarçado
+        p = disfarce[p]
         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
         if (a, b) not in antes and re.search(r"\d", p) and b - a > 0.6:
             unidas.add(len(pal))
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
+        if (a, b) in grana:
+            pal[-1]["grana"] = True
     for i, wd in enumerate(pal):
         # valor em reais: "R$ 340", "340 reais" (o número e a moeda) — fica verde nos estilos com destaque
         nuc = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", wd["raw"]).lower())
         prox = _sem_acento(re.sub(r"[^\wÀ-ú$]", "", pal[i + 1]["raw"]).lower()) if i + 1 < len(pal) else ""
         ant = pal[i - 1] if i else None
         wd["dinheiro"] = bool(re.match(r"R\$", wd["raw"]) or (re.search(r"\d", wd["raw"]) and prox in _MOEDA_LEG)
-                              or (nuc in _MOEDA_LEG and ant is not None and re.search(r"\d", ant["raw"])))
+                              or (nuc in _MOEDA_LEG and ant is not None and re.search(r"\d", ant["raw"])) or wd.get("grana"))
     for i, wd in enumerate(pal):
         # o Whisper às vezes "estica" a palavra por cima do silêncio (até 8 s): limita ao tamanho plausível
         # (o número por extenso que virou algarismo dura o tempo de ser dito: "mil e oito e sessenta e nove")
@@ -905,7 +982,8 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
               outras_vozes: list | None = None, rostos_tempo: list | None = None, planos: list | None = None,
               selos: list | None = None, selo_serie: str = "", duvidosas: list | None = None,
               evitar: list | None = None, emojis_legenda: list | None = None, selo_parte: str = "",
-              hora_algarismo: bool = False) -> list:
+              hora_algarismo: bool = False, textos: list | None = None, esconder: list | None = None,
+              esticar: bool | None = None) -> list:
     """palavras: [(inicio, fim, palavra, indice_do_trecho)] já no tempo do vídeo final.
     ap: aparência (config.aparencia). fim_legendas: nada de legenda depois disso (tela final).
     popups: [{"t", "texto", "rostos": [(cx, cy, meia_altura)] normalizados no quadro final}] (pop-up "R$ 300!").
@@ -917,6 +995,9 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     emojis_legenda: lista que recebe os emojis da palavra-chave (modificador "emoji" da legenda, desenhados pelo
     renderizar com o overlay do FFmpeg): [{t, fim, nome, x, y, lado}] em px deste vídeo (largura x altura).
     hora_algarismo: opção do canal "Hora e números em algarismo" (1.6.3): "às 11:30", "3 corridas".
+    Destaq Cut: textos = textos na tela (destaq/textos.preparar; cada um recebe "caixa", onde ficou); esconder =
+    [(t0, t1)] sem legenda; esticar = a opção do ESTICAR_ENFASE só desta vez; ap["legenda"]["_projeto"] = as chaves que o
+    projeto escolheu (liga as regras de hora, números, dinheiro, caixa alta, fundo e a legenda colorida em 16:9).
     Devolve os pop-ups que entraram: [(tempo, texto)]."""
     W, H = largura, altura
     vertical = H > W
@@ -926,9 +1007,14 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     fim_legendas = total if fim_legendas is None else fim_legendas
     if total > 1.0:          # a legenda sai ~0,15 s antes do último quadro (não "congela" no fim do vídeo)
         fim_legendas = min(fim_legendas, total - 0.15)
-    pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=ESTICAR_ENFASE and altura > largura,
-                                        hora_algarismo=hora_algarismo)
+    proj = leg.get("_projeto")
+    rostos_tempo = _amostras(rostos_tempo)
+    esticar = ESTICAR_ENFASE if esticar is None else esticar
+    pal = [w for w in _palavras_prontas(palavras, censura, esticar_enfase=esticar and altura > largura,
+                                        hora_algarismo=hora_algarismo, regras=_regras_numeros(leg))
            if w["t"] < fim_legendas]
+    if esconder:
+        pal = _sem_as_escondidas(pal, esconder)
     _marcar_enfase(pal)
     for wd in pal:                       # fala de outra voz (passageira): legenda rosa
         wd["outra"] = any(a <= wd["t"] < b for a, b in outras_vozes or [])
@@ -939,7 +1025,11 @@ def gerar_ass(palavras: list, total: float, titulo: str, ap: dict, modo: str, ce
     if vertical:
         y_titulo = 960 if modo == "duplo" else int(H * tit.get("pos_y_pct", 17) / 100)
         y_leg = int(H * leg.get("pos_y_pct", 68) / 100)     # tela dividida: a altura é decidida por plano
+        if proj and "pos_y_pct" in proj:                    # altura pedida no projeto: nunca embaixo dos botões do app
+            y_leg = int(min(max(y_leg, (Y_MIN_LEGENDA + 55) * H / 1920), (Y_MAX_LEGENDA - 55) * H / 1920))
         tam_leg, tam_tit = int(88 * escala_leg), int(72 * escala_tit)
+        if proj and "max_palavras" in proj:                 # mais palavras por vez: letra um pouco menor
+            tam_leg = int(tam_leg * _menor_por_palavras(int(leg.get("max_palavras", 3))))
     else:
         y_titulo = 150
         tam_leg, tam_tit = int(46 * escala_leg), int(60 * escala_tit)
@@ -973,6 +1063,18 @@ Style: Nova,{FONTE},{tam_leg},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     ev = []
+    livres, ceder = [], None             # textos postos à mão: a legenda é que desvia deles
+    if textos:
+        from .destaq import textos as _tx
+        livres = _tx.por_livres(textos, W, H)
+    sair = list(esconder or [])          # [(t0, t1)] em que a legenda some
+    if livres:
+        def ceder(blocos, ys, meia, larg_fn):
+            faixa = (Y_MIN_LEGENDA * H / 1920, Y_MAX_LEGENDA * H / 1920) if vertical else (30, H - 30)
+            ys, some = _tx.desviar_legenda(blocos, ys, meia, larg_fn, faixa, livres, ocupado, rostos_tempo, W, H,
+                                           fim_legendas)
+            sair.extend(some)
+            return ys
     ocupado = []          # (y0, y1, t0, t1) em pixels: onde o pop-up de dinheiro não pode entrar
     marca = ap.get("marca_dagua", {})
     if marca.get("mostrar") and marca.get("texto"):
@@ -1039,20 +1141,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     estilo_leg = leg.get("estilo") or "padrao"
     ancoras_emoji = []                   # (t, fim, x, y_topo, grupo, vizinhas) da palavra-chave de cada bloco
     n_antes_leg = len(ocupado)
+    ini_ev_leg = len(ev)
     pal_leg = [w for w in pal if w["t"] >= legenda_depois_de - 1e-6] if legenda_depois_de else pal
+    if proj is not None and leg.get("fundo") is False and estilo_leg == "caixa":
+        estilo_leg = "padrao"            # "sem fundo": a caixa é o próprio estilo
     if mostrar_legendas and vertical and estilo_leg in ESTILOS_NOVOS:
         try:
             ev_l, faixas, ancoras_emoji = _legenda_nova(estilo_leg, pal_leg, leg, W, H, y_leg, escala_leg, branco,
                                                         leg.get("cor_destaque", "#FFE14D"), fim_legendas,
-                                                        rostos_tempo, ocupado, planos, modo)
+                                                        rostos_tempo, ocupado, planos, modo, ceder)
             ev += ev_l
             ocupado += faixas
+            if estilo_leg == "conversa":     # os balões sobem e descem sozinhos: não desviam do texto, saem da frente
+                sair += [(max(a, x[4]), min(b, x[5])) for y0, y1, a, b in faixas for x in livres
+                         if a < x[5] and x[4] < b and y0 < x[3] and x[1] < y1]
         except Exception:      # estilo novo com problema: a legenda de sempre (nunca um vídeo sem legenda)
             ancoras_emoji = []
             estilo_leg = "padrao"
     if mostrar_legendas and vertical and estilo_leg not in ESTILOS_NOVOS:
-        blocos = _blocos(pal_leg, max_pal=int(leg.get("max_palavras", 3)),
-                         max_chars=16 if escala_leg >= 0.95 else 20)
+        n_pal, letras = int(leg.get("max_palavras", 3)), 16 if escala_leg >= 0.95 else 20
+        if proj and "max_palavras" in proj and n_pal > 3:       # mais palavras por vez (a letra já diminuiu)
+            letras = 7 * n_pal
+        if proj and leg.get("caixa_alta") is False:
+            _caixa_de_frase(pal_leg)
+            for wd in pal_leg:
+                wd["w"] = _txt_palavra(wd, False)
+        blocos = _blocos(pal_leg, max_pal=n_pal, max_chars=letras)
         blocos = _sem_duvidosas(blocos)
         blocos = _caber_largura(blocos, tam_leg, LARG_MAX_BLOCO * W / 1080)
         try:
@@ -1066,8 +1180,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
                                            Y_MAX_LEGENDA * H / 1920 - tam_leg * 0.62, ocupado)
         except Exception:
             pass
+        f_leg = _fonte_pil(tam_leg)
+        larg_bl = lambda bl: _largura(f_leg, " ".join(x["w"] for x in bl), 1)       # noqa: E731
+        if ceder:
+            ys = ceder(blocos, ys or [y_leg] * len(blocos), lambda bl: tam_leg * 0.62, larg_bl)
+        if proj and leg.get("fundo") and estilo_leg != "caixa":
+            ev += _fundos(blocos, ys or [y_leg] * len(blocos), larg_bl, tam_leg * 0.62, W, fim_legendas)
         ev += _legenda_palavras(blocos, estilo_leg, W, y_leg, tam_leg, contorno, destaque, branco,
-                                leg.get("cor_destaque", "#FFE14D"), fim_legendas, ys)
+                                leg.get("cor_destaque", "#FFE14D"), fim_legendas, ys, leg.get("cor_dinheiro"))
         meia = tam_leg * 0.75
         for bi, bl in enumerate(blocos):              # a faixa de cada bloco (na altura do plano dele)
             yb = ys[bi] if ys and bi < len(ys) else y_leg
@@ -1078,15 +1198,27 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             except Exception:
                 ancoras_emoji = []
     n_depois_leg = len(ocupado)
-    if mostrar_legendas and not vertical:
-        for bi, bl in enumerate(_frases([w for w in pal if not w["duvidosa"]])):
+    if mostrar_legendas and not vertical and proj is not None:
+        ev_l, faixas = _legenda_deitada(pal, leg, W, H, tam_leg, fim_legendas, ceder, [t for x in livres for t in x[4:]])
+        ev += ev_l
+        ocupado += faixas
+        n_depois_leg = len(ocupado)
+    elif mostrar_legendas and not vertical:
+        frases = _frases([w for w in pal if not w["duvidosa"]])
+        for bi, bl in enumerate(frases):
             ini, fim = bl[0]["t"], bl[-1]["fim"] + 0.6
-            frases = _frases([w for w in pal if not w["duvidosa"]])
             if bi + 1 < len(frases):
                 fim = min(fim, frases[bi + 1][0]["t"])
             texto = _esc(" ".join(x["raw"] for x in bl))
             ev.append(f"Dialogue: 1,{_ts(ini)},{_ts(fim)},Frase,,0,0,0,,{_duas_linhas(texto)}")
         ocupado.append((H - 70 - 2.6 * tam_leg, H, 0.0, fim_legendas))
+    if textos:
+        sair += _tx.por_automaticos(textos, W, H, ocupado, rostos_tempo)
+    if sair and len(ev) > ini_ev_leg:
+        from .destaq.textos import esconder as _esconder
+        ev[ini_ev_leg:] = _esconder(ev[ini_ev_leg:], sair)
+    if textos:
+        ocupado += [(t["_ret"][1], t["_ret"][3], t["t0"], t["t1"]) for t in textos if t.get("_ret")]
 
     # comentários na tela (narrador reagindo: "Abriu a porta do motorista?"): entram ANTES dos pop-ups e ficam
     # no "ocupado", para o pop-up nunca cair em cima deles
@@ -1123,7 +1255,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
             ocupado.append((H * 0.765 - 45, H * 0.765 + 45, 0.0, total))
         for p in pops:
             try:
-                desenho = _popup(p, W, H, tam_pop, ocupado, estilo_pop, ocupado[n_antes_leg:n_depois_leg])
+                desenho = _popup(p, W, H, tam_pop, ocupado, estilo_pop, ocupado[n_antes_leg:n_depois_leg],
+                                 leg.get("cor_dinheiro") or COR_VERDE)
                 if desenho:                   # sem lugar livre (rosto, selo, gancho): o pop-up não entra
                     if p.get("_legenda_cede"):     # dinheiro: a legenda sai do lugar enquanto ele está na tela
                         ev = _legenda_cede(ev, *p["_legenda_cede"])
@@ -1144,9 +1277,138 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         except Exception:     # enfeite nunca derruba o vídeo
             pass
 
+    if textos:                    # por cima de tudo
+        ev += _tx.eventos(textos, W, H, leg.get("cor_dinheiro") or COR_VERDE, leg.get("cor_destaque", "#FFE14D"))
     with open(caminho, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(ev) + "\n")
     return usados
+
+
+# ---------------------------------------------------------------- legenda por projeto (Destaq Cut)
+def _regras_numeros(leg: dict) -> dict | None:
+    """As regras de número do projeto para _palavras_prontas; None = nenhuma (a legenda de sempre)."""
+    if leg.get("_projeto") is None:
+        return None
+    r = {"hora": leg.get("hora"), "numeros": leg.get("numeros"), "prefixo": leg.get("prefixo_dinheiro") is True}
+    return r if any(r.values()) else None
+
+
+def _menor_por_palavras(n: int) -> float:
+    return {4: 0.88, 5: 0.8, 6: 0.72}.get(min(n, 6), 1.0)
+
+
+def _sem_as_escondidas(pal: list, esconder: list) -> list:
+    """Tira as palavras ditas dentro das faixas escondidas; a legenda não junta o antes com o depois delas."""
+    out, corte = [], 0
+    for wd in pal:
+        meio = (wd["t"] + wd["fim"]) / 2
+        if any(a <= meio < b for a, b in esconder):
+            corte += 1
+            continue
+        out.append(dict(wd, seg=(wd["seg"], corte)))
+    return out
+
+
+def _fundos(blocos: list, ys: list, larg_fn, meia: float, W: int, fim_legendas: float) -> list:
+    """Caixa escura atrás de cada bloco da legenda (regra "fundo")."""
+    ev = []
+    for bi, bl in enumerate(blocos):
+        prox = blocos[bi + 1][0]["t"] if bi + 1 < len(blocos) else fim_legendas
+        fim = prox if prox - bl[-1]["fim"] < 0.6 else min(bl[-1]["fim"] + 0.35, prox)
+        if fim > bl[0]["t"]:
+            ev.append(_fundo(bl[0]["t"], fim, W / 2, ys[bi], larg_fn(bl) + 0.7 * meia, 2.15 * meia))
+    return ev
+
+
+def _fundo(t0: float, t1: float, cx: float, cy: float, bw: float, bh: float) -> str:
+    return (f"Dialogue: 0,{_ts(t0)},{_ts(t1)},Caixa,,0,0,0,,{{\\an5\\pos({cx:.0f},{cy:.0f})\\c&H000000&\\1a&H59&\\bord0\\shad0"
+            f"\\p1}}{_ret_arredondado(0, 0, bw, bh, min(bh * 0.22, 26))}")
+
+
+def _em_linhas(ps: list, larg_max: float, medir) -> list:
+    """As palavras numa linha ou, se não couber, em duas de largura parecida."""
+    if medir(ps) <= larg_max or len(ps) < 2:
+        return [ps]
+    cortes = [c for c in range(1, len(ps)) if not _par_inseparavel(ps[c - 1], ps[c])] or [len(ps) // 2]
+    c = min(cortes, key=lambda c: max(medir(ps[:c]), medir(ps[c:])))
+    return [ps[:c], ps[c:]]
+
+
+def _legenda_deitada(pal: list, leg: dict, W: int, H: int, tam: int, fim_legendas: float, ceder, trocas: list) -> tuple:
+    """A legenda de frase do 16:9 num projeto do Destaq Cut: obedece cor, tamanho, altura, fundo, caixa alta, palavras por
+    vez, destaque (só se o projeto escolheu a cor dele) e o verde do dinheiro. trocas = instantes em que um texto posto à mão entra ou sai:
+    a frase pode mudar de altura ali. Devolve (eventos, faixas ocupadas)."""
+    proj = leg.get("_projeto") or ()
+    maiusc, fundo = leg.get("caixa_alta") is True, leg.get("fundo") is not False
+    por_vez = int(leg.get("max_palavras", 3)) if "max_palavras" in proj else 0
+    destaca = "cor_destaque" in proj
+    pal = [w for w in pal if not w["duvidosa"]]
+    if destaca:
+        _marcar_chave(pal)
+    for wd in pal:
+        wd["tela"] = _esc(wd["raw"].upper() if maiusc else wd["raw"])
+    f, esp = _fonte_pil(tam, "Inter-Bold.otf"), 0.0
+    larg_max = 0.62 * W if tam <= 46 else 0.84 * W
+    alt = tam * 1.12
+
+    def medir(ps):
+        return _largura(f, " ".join(x["tela"] for x in ps), esp)
+    frases = []
+    for fr in _frases(pal, max_chars=84 if por_vez == 0 else 10 ** 6):
+        cur = []
+        for wd in fr:
+            cheio = por_vez and len(cur) >= por_vez and not _par_inseparavel(cur[-1], wd)
+            if cur and (cheio or any(medir(x) > larg_max for x in _em_linhas(cur + [wd], larg_max, medir))):
+                frases.append(cur)
+                cur = []
+            cur.append(wd)
+        if cur:
+            frases.append(cur)
+    linhas = [_em_linhas(fr, larg_max, medir) for fr in frases]
+    meia = {id(fr): alt * len(li) / 2 + 0.22 * tam for fr, li in zip(frases, linhas)}
+    larg = {id(fr): max(medir(x) for x in li) + 0.8 * tam for fr, li in zip(frases, linhas)}
+    vezes, ys = [], []           # [(frase, linhas, ini, fim)]: a frase dividida pela entrada ou saída de um texto repete
+    for bi, (fr, li) in enumerate(zip(frases, linhas)):
+        ini, fim = fr[0]["t"], min(fr[-1]["fim"] + 0.6, fim_legendas)
+        if bi + 1 < len(frases):
+            fim = min(fim, frases[bi + 1][0]["t"])
+        if fim <= ini:
+            continue
+        m = meia[id(fr)]
+        # sem altura escolhida, o pé da legenda fica no lugar de sempre (60 px da borda de baixo)
+        y = H * leg.get("pos_y_pct", 90) / 100 if "pos_y_pct" in proj else H - 60 - m
+        pontos = [ini] + sorted(t for t in set(trocas) if ini + 0.3 < t < fim - 0.3) + [fim]
+        for a, b in zip(pontos, pontos[1:]):
+            vezes.append((fr, li, a, b))
+            ys.append(int(min(max(y, 30 + m), H - 30 - m)))
+    if ceder:
+        blocos = [[{"t": a, "fim": b - 0.6, "de": id(fr)}] for fr, _, a, b in vezes]
+        ys = ceder(blocos, ys, lambda bl: meia[bl[0]["de"]], lambda bl: larg[bl[0]["de"]])
+    verde, branco = _cor_tag(leg.get("cor_dinheiro") or COR_VERDE), _cor_tag(leg.get("cor", "#FFFFFF"))
+    dest = _cor_tag(leg.get("cor_destaque", "#FFE14D"))
+    borda = "\\bord0\\shad0" if fundo else f"\\bord{tam * 0.075:.1f}\\3c&H000000&\\shad{tam * 0.05:.1f}\\4c&H000000&\\4a&H70&"
+
+    def cor(x):
+        return verde if x.get("dinheiro") else dest if destaca and x.get("chave") else branco
+    ev, faixas = [], []
+    for (fr, li, ini, fim), y in zip(vezes, ys):
+        m = meia[id(fr)]
+        if fundo:
+            ev.append(_fundo(ini, fim, W / 2, y, larg[id(fr)], 2 * m))
+        partes, atual = [], None
+        for n, x in enumerate(li):
+            palavras_l = []
+            for wd in x:
+                c = cor(wd)
+                palavras_l.append((f"{{\\c&H{c}&}}" if c != atual else "") + wd["tela"])
+                atual = c
+            partes.append(" ".join(palavras_l))
+        for n, x in enumerate(partes):          # uma linha por evento: a distância entre elas é a daqui, não a da fonte
+            yl = y + alt * (n - (len(partes) - 1) / 2)
+            inicio = "" if x.startswith("{\\c") else f"\\c&H{cor(li[n][0])}&"
+            ev.append(_ev(1, ini, fim, f"{{\\an5\\pos({W // 2},{yl:.0f})\\fn{FONTE_FRASE}\\b1\\fs{tam}{borda}{inicio}}}{x}"))
+        faixas.append((y - m, y + m, ini, fim))
+    return ev, faixas
 
 
 def _num_ok(v) -> bool:
@@ -1241,7 +1503,7 @@ def _y_blocos(blocos: list, rostos_tempo: list, W: int, H: int, y_leg: int, tam:
         t1 = cortes[k + 1] if k + 1 < len(cortes) else float("inf")
         t0 = min(t0, blocos[idx[0]][0]["t"])
         t1 = max(min(t1, blocos[idx[-1]][-1]["fim"] + 0.3), blocos[idx[-1]][-1]["fim"])
-        amostras = [(t, lst) for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
+        amostras = _no_tempo(rostos_tempo, t0 - 0.1, t1 + 0.1)
         y_plano = y_leg
         if layouts[k] == "duplo":
             seam = H / 2
@@ -1319,7 +1581,7 @@ def _y_por_tempo(blocos: list, ys: list, rostos_tempo: list, W: int, H: int, y_p
         t0 = bl[0]["t"]
         larg = larg_fn(bl)
         bx0, bx1 = W / 2 - larg / 2 - 10, W / 2 + larg / 2 + 10
-        amostras = [(t, lst) for t, lst in rostos_tempo if t0 - 0.1 <= t <= t1 + 0.1]
+        amostras = _no_tempo(rostos_tempo, t0 - 0.1, t1 + 0.1)
         fx = [(t,) + _faixa_rosto(r, H, TESTA_ACIMA, BOCA_ABAIXO) for t, lst in amostras for r in lst
               if _x_rosto(r, W, H)[0] < bx1 and bx0 < _x_rosto(r, W, H)[1]]
         return [lst for _, lst in amostras], fx
@@ -1608,7 +1870,8 @@ def _selos(selos: list, serie: str, tit_ate: float, W: int, H: int, fim: float, 
 
 
 def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, contorno: int, destaque: str,
-                      branco: str, destaque_hex: str, fim_legendas: float, ys: list | None = None) -> list:
+                      branco: str, destaque_hex: str, fim_legendas: float, ys: list | None = None,
+                      cor_dinheiro: str | None = None) -> list:
     """Legenda palavra a palavra (vertical). Estilos:
     padrao  - a palavra falada muda de cor (a linha não "dança")
     caixa   - caixa arredondada colorida atrás da palavra falada (estilo Submagic)
@@ -1624,10 +1887,19 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, c
     texto_caixa = "111111" if _claro(destaque_hex) else "FFFFFF"
     bord_rosa = f"\\3c&H000000&\\bord{max(contorno, 6)}"     # rosa sem contorno some no escuro do carro
 
+    verde = _cor_tag(cor_dinheiro or COR_VERDE)
+
+    def grana(x_):         # o projeto escolheu a cor do dinheiro: vale em todos os estilos
+        return bool(cor_dinheiro and x_.get("dinheiro") and not x_.get("outra"))
+
     def cor(x_):           # cor normal da palavra (sem destaque)
+        if grana(x_):
+            return f"\\c&H{verde}&\\bord{contorno}"
         return f"\\c&H{COR_OUTRA_VOZ}&{bord_rosa}" if x_.get("outra") else f"\\c&H{branco}&\\bord{contorno}"
 
     def cor_dest(x_):      # cor da palavra em destaque
+        if grana(x_):
+            return f"\\c&H{verde}&\\bord{contorno}"
         return (f"\\c&H{COR_OUTRA_DESTAQUE}&{bord_rosa}" if x_.get("outra")
                 else f"\\c&H{destaque}&\\bord{contorno}")
 
@@ -1646,7 +1918,7 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, c
                 if wd.get("outra"):
                     tags = f"\\2c&H{COR_OUTRA_VOZ}&\\1c&H{COR_OUTRA_DESTAQUE}&{bord_rosa}"
                 else:
-                    tags = f"\\2c&H{branco}&\\1c&H{destaque}&\\bord{contorno}"
+                    tags = f"\\2c&H{verde if grana(wd) else branco}&\\1c&H{verde if grana(wd) else destaque}&\\bord{contorno}"
                 partes.append(f"{{{tags}\\kf{max(int(round((fim_w - wd['t']) * 100)), 1)}}}{wd['w']} ")
                 t0 = max(fim_w, wd["t"])
             if fim_bloco > bl[0]["t"]:
@@ -1693,7 +1965,7 @@ def _legenda_palavras(blocos: list, estilo: str, W: int, y_leg: int, tam: int, c
                 for j, x_ in enumerate(bl):
                     if j == forte:
                         # valor em reais: verde (guia de estilo: verde = dinheiro/resultado)
-                        cd = (f"\\c&H{_cor_tag(COR_VERDE)}&\\bord{contorno}"
+                        cd = (f"\\c&H{verde}&\\bord{contorno}"
                               if x_.get("dinheiro") and not x_.get("outra") else cor_dest(x_))
                         if j == k:     # cresce ao ser dita e volta à escala da linha (sem matar o "pulinho")
                             volta = pop or "\\fscx100\\fscy100"
@@ -1880,7 +2152,7 @@ def _caixa_de_frase(pal: list) -> None:
 class _Est:
     """O que os desenhos dos estilos novos precisam saber (cores, tamanho, fonte)."""
 
-    def __init__(self, estilo, W, H, escala, branco, destaque_hex):
+    def __init__(self, estilo, W, H, escala, branco, destaque_hex, leg=None):
         self.estilo = estilo
         fonte, tam, self.max_pal, self.max_chars, self.linhas, self.esp, larg = _NOVOS[estilo]
         self.fonte, self.arq = fonte, FONTES_ARQ[fonte]
@@ -1890,10 +2162,25 @@ class _Est:
         self.branco = branco                                   # tag BGR (cor da legenda)
         self.dest_hex = destaque_hex
         self.dest = _cor_tag(destaque_hex)
-        self.verde = _cor_tag(COR_VERDE)
+        cor_d, proj = (leg or {}).get("cor_dinheiro"), (leg or {}).get("_projeto") or ()
+        self.verde = _cor_tag(cor_d or COR_VERDE)
+        self.grana = bool(cor_d)                               # o projeto escolheu a cor: vale também na palavra comum
         self.maiusc = estilo not in ("minimalista", "editorial", "conversa")
+        if proj and isinstance(leg.get("caixa_alta"), bool):
+            self.maiusc = leg["caixa_alta"]
+        # editorial já tem caixa, conversa é balão e o empilhado é alinhado à esquerda, com 3 tamanhos
+        self.fundo = bool(proj and leg.get("fundo") is True) and estilo not in ("editorial", "conversa", "empilhado")
+        self.por_vez = int(leg.get("max_palavras", 3)) if "max_palavras" in proj else 0      # 0 = o do estilo
+        if self.por_vez > self.max_pal and self.linhas == 1:
+            if self.por_vez > 3 and self.max_pal <= 3:         # mais palavras numa linha só: letra um pouco menor
+                self.tam = max(20, int(self.tam * _menor_por_palavras(self.por_vez)))
+            self.max_pal, self.max_chars = self.por_vez, max(self.max_chars, 7 * self.por_vez)
+        elif self.por_vez:
+            self.max_pal = min(self.max_pal, self.por_vez)
 
     def base(self, wd):
+        if self.grana and wd.get("dinheiro") and not wd.get("outra"):
+            return self.verde
         return COR_OUTRA_VOZ if wd.get("outra") else self.branco
 
     def destaque(self, wd):
@@ -1944,7 +2231,7 @@ def _blocos_novos(pal: list, est: _Est, max_pal_ap: int) -> list:
     """Blocos do estilo: o mesmo corte por pausa/pontuação/trecho de sempre, com o tamanho do estilo, sem palavras
     duvidosas e sem passar da largura máxima (em 2 linhas, no "revelar")."""
     max_pal = min(est.max_pal, max(1, max_pal_ap)) if est.estilo in _RAPIDOS else est.max_pal
-    if est.estilo == "uma_palavra":       # uma palavra por vez, mas "R$" fica junto do número
+    if est.estilo == "uma_palavra" and est.por_vez < 2:       # uma palavra por vez, mas "R$" fica junto do número
         bls = []
         for wd in pal:
             if bls and bls[-1][-1]["w"] == "R$" and len(bls[-1]) == 1 and re.match(r"\d", wd["w"]):
@@ -2259,7 +2546,7 @@ def _r_neon(est, bl, y, tam, fim_b, bi):
             ps = []
             for j, x in enumerate(bl):
                 c3 = (rosa if j == k else ciano) if cor_borda else "000000"
-                c1 = f"\\c&H{COR_OUTRA_DESTAQUE if x.get('outra') else 'FFFFFF'}&" if cor_fill else ""
+                c1 = f"\\c&H{COR_OUTRA_DESTAQUE if x.get('outra') else est.verde if est.grana and x.get('dinheiro') else 'FFFFFF'}&" if cor_fill else ""
                 ps.append(f"{{\\3c&H{c3}&{c1}}}{est.texto(x)}")
             return " ".join(ps)
         ent = "\\fad(60,0)" if k == 0 else ""
@@ -2284,7 +2571,7 @@ def _r_editorial(est, bl, y, tam, fim_b, bi):
         for x in bl:
             if x.get("chave"):
                 c = "000000" if sombra else (COR_OUTRA_DESTAQUE if x.get("outra") else
-                                             _cor_tag(COR_VERDE) if x.get("dinheiro") else creme)
+                                             est.verde if x.get("dinheiro") else creme)
                 dt = int((x["t"] - a) * 1000)
                 ps.append(f"{{\\fn{fn_s}\\i1\\fs{fs_s}\\c&H{c}&\\alpha&HFF&\\t({dt},{dt + 160},"
                           f"\\alpha&H{'40' if sombra else '00'}&)}}{est.texto(x)}{{\\fn{est.fonte}\\i0\\fs{tam}}}")
@@ -2467,10 +2754,10 @@ def _conversa(pal, est, ys_fn, rostos_tempo, fim_legendas, ocupado):
 
 
 def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, fim_legendas, rostos_tempo,
-                  ocupado, planos, modo):
+                  ocupado, planos, modo, ceder=None):
     """Legenda dos estilos novos. Devolve (eventos, faixas ocupadas [(y0, y1, t0, t1)], âncoras do emoji
     [(t, fim, x, y_topo, grupo, vizinhas)])."""
-    est = _Est(estilo, W, H, escala, branco, destaque_hex)
+    est = _Est(estilo, W, H, escala, branco, destaque_hex, leg)
     _marcar_chave(pal)
     _caixa_de_frase(pal)
     meia = _meia_altura(est)
@@ -2508,7 +2795,12 @@ def _legenda_nova(estilo, pal, leg, W, H, y_leg, escala, branco, destaque_hex, f
                                        ext_compacto=ext_c, compactos=compactos)
     except Exception:
         pass
+    if ceder:
+        ys = ceder(blocos, ys, lambda bl: meia, lambda bl: min(est.largura(bl), est.larg_max))
     ev, faixas, ancoras = [], [], []
+    if est.fundo:
+        ev += _fundos(blocos, ys, lambda bl: (1.12 if estilo == "uma_palavra" else 1.0) * max(est.largura(x, _tam_bloco(est, bl)) for x in (
+            _quebra_2(est, bl, _tam_bloco(est, bl)) if est.linhas == 2 else [bl])), meia, W, fim_legendas)
     desenho = _DESENHOS[estilo]
     for bi, bl in enumerate(blocos):
         y = ys[bi]
@@ -2741,7 +3033,7 @@ def _medidas_popup(estilo: str, texto: str, rotulo: str, tam: int) -> tuple:
 
 
 def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, bw: float, bh: float,
-                   tam: int, t: float, t1: float, excl: str = "!") -> list:
+                   tam: int, t: float, t1: float, excl: str = "!", verde: str = COR_VERDE) -> list:
     """Eventos ASS do pop-up no estilo escolhido (todos entram com estouro e saem em fade)."""
     T = f"{_ts(t)},{_ts(t1)}"
     pos = f"\\an5\\pos({cx:.0f},{cy:.0f})"
@@ -2759,11 +3051,11 @@ def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, b
     if estilo == "card":
         # sombra forte + borda verde (60%): o card escuro não some no fundo escuro do carro à noite
         ev = [caixa(4, "\\c&H000000&\\alpha&H30&\\blur16\\bord0\\shad0", bw, bh, tam * 0.36, tam * 0.05, tam * 0.14),
-              caixa(6, f"\\c{cor('#141615')}\\bord2\\3c{cor('#3EE58A')}\\3a&H66&\\shad0", bw, bh, tam * 0.36)]
+              caixa(6, f"\\c{cor('#141615')}\\bord2\\3c{cor(verde)}\\3a&H66&\\shad0", bw, bh, tam * 0.36)]
         if rotulo:
             ev.append(txt(7, f"\\fn{FONTE_BOLD}\\b1\\fs{_TAM_ROTULO_CARD(tam)}\\fsp{tam * 0.04:.1f}\\c{cor('#C4CAC7')}"
                              f"\\bord0\\shad0", rotulo, dy=-bh * 0.235))
-        ev.append(txt(7, f"\\fs{int(tam * 1.15)}\\c{cor('#3EE58A')}\\bord0\\shad0", texto, dy=bh * 0.15 if rotulo else 0))
+        ev.append(txt(7, f"\\fs{int(tam * 1.15)}\\c{cor(verde)}\\bord0\\shad0", texto, dy=bh * 0.15 if rotulo else 0))
         return ev
     if estilo == "neon":
         f = int(tam * 1.55)
@@ -2790,7 +3082,7 @@ def _desenho_popup(estilo: str, texto: str, rotulo: str, cx: float, cy: float, b
 
 
 def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "classico",
-           legenda: list | None = None) -> list:
+           legenda: list | None = None, verde: str = COR_VERDE) -> list:
     """Pop-up de um número falado ("R$ 300", "143 km") no estilo escolhido em Aparência. Entra com estouro e
     sai em fade. A posição evita o rosto (não cobre os olhos), o gancho, a legenda e o selo do canal.
     Sem lugar livre: 1) a versão menor (80%), também logo acima da cabeça e logo abaixo do queixo; 2) só para
@@ -2880,7 +3172,7 @@ def _popup(p: dict, W: int, H: int, tam: int, ocupado: list, estilo: str = "clas
     if cede:
         p["_legenda_cede"] = (t, t1, cy - bh / 2, cy + bh / 2)
     ocupado.append((cy - bh / 2, cy + bh / 2, t, t1))
-    return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam_usado, t, t1, excl)
+    return _desenho_popup(estilo, texto, rotulo, cx, cy, bw, bh, tam_usado, t, t1, excl, verde)
 
 
 ESTILOS_LINHA_LEGENDA = ("Leg", "Kar", "Nova")
@@ -2920,9 +3212,9 @@ def _legenda_cede(ev: list, t0: float, t1: float, y0: float, y1: float, margem: 
     return out
 
 
-def gerar_srt(palavras: list, censura: dict, caminho: str, hora_algarismo: bool = False) -> None:
+def gerar_srt(palavras: list, censura: dict, caminho: str, hora_algarismo: bool = False, regras: dict | None = None) -> None:
     """Legenda .srt (frases) para enviar ao YouTube: ajuda na busca e na acessibilidade."""
-    pal = _palavras_prontas(palavras, censura, hora_algarismo=hora_algarismo)
+    pal = _palavras_prontas(palavras, censura, hora_algarismo=hora_algarismo, regras=regras)
     frases = _frases(pal)
     linhas = []
     for i, bl in enumerate(frases, 1):
@@ -2963,7 +3255,8 @@ def trocas_validas(lista) -> list:
         a, b = _f(t.get("inicio")), _f(t.get("fim"))
         if a is None or b is None or a < 0 or b <= a:
             continue
-        texto = texto_tela(str(t.get("texto") or ""))[:MAX_TEXTO_TROCA]
+        texto = t["texto"] if "texto" in t else t.get("para")         # o projeto do Destaq Cut guarda "de" e "para"
+        texto = texto_tela(str(texto or ""))[:MAX_TEXTO_TROCA]
         versao = t.get("versao") if t.get("versao") in VERSOES_TROCA else "ambas"
         out.append({"id": str(t.get("id") or f"{t['video']}@{a:.2f}")[:40], "video": t["video"], "inicio": round(a, 3),
                     "fim": round(b, 3), "texto": texto, "versao": versao,
@@ -2980,18 +3273,28 @@ PALAVROES_LEGENDA = {"cacete": "c*cete", "fdp": "f*p", "pqp": "p*p", "vsf": "v*f
 
 
 def _mapa_palavroes(cfg: dict | None) -> dict:
-    """Palavrão -> mascarado (a lista da censura do app, as gírias da narração, como "carai", e PALAVROES_LEGENDA)."""
+    """Palavrão -> mascarado (a lista da censura do app, as gírias da narração, como "carai", e PALAVROES_LEGENDA). Só
+    leitura: o mesmo mapa é reaproveitado enquanto a censura não mudar."""
+    return _mapa_guardado(_chave_censura(cfg), tuple((config.PADRAO.get("censura") or {}).items()))[0]
+
+
+def _chave_censura(cfg: dict | None) -> tuple:
+    cen = (cfg or {}).get("censura")   # só as entradas de palavrão (as trocas do "jeito de falar" não têm "*")
+    return tuple((str(k).lower(), str(v)) for k, v in cen.items() if "*" in str(v)) if isinstance(cen, dict) else ()
+
+
+@lru_cache(maxsize=16)
+def _mapa_guardado(censura: tuple, padrao: tuple) -> tuple:
+    """(mapa, palavrões sem acento)"""
     mapa = dict(PALAVROES_LEGENDA)
-    mapa.update(config.PADRAO.get("censura") or {})
+    mapa.update(padrao)
     try:
         from .narracao import PALAVROES_EXTRA
         mapa.update(PALAVROES_EXTRA)
     except Exception:
         pass
-    cen = (cfg or {}).get("censura")
-    if isinstance(cen, dict):        # só as entradas de palavrão (as trocas do "jeito de falar" não têm "*")
-        mapa.update({str(k).lower(): str(v) for k, v in cen.items() if "*" in str(v)})
-    return mapa
+    mapa.update(censura)
+    return mapa, frozenset(_sem_acento(k) for k in mapa)
 
 
 def _mascara_generica(palavra: str) -> str:
@@ -3029,7 +3332,7 @@ def e_palavrao(palavra: str, cfg: dict | None = None) -> bool:
     except Exception:
         pass
     nuc = _sem_acento(re.sub(r"[^\wÀ-ú]", "", str(palavra)).lower())
-    return bool(nuc) and nuc in {_sem_acento(k) for k in _mapa_palavroes(cfg)}
+    return bool(nuc) and nuc in _mapa_guardado(_chave_censura(cfg), tuple((config.PADRAO.get("censura") or {}).items()))[1]
 
 
 def _cobre(t: dict, w) -> bool:
@@ -3154,11 +3457,62 @@ def distribuir_tempo(originais: list, texto: str, ini: float | None = None, fim:
     return [(round(a, 3), round(b, 3), p) for a, b, p in res]
 
 
+def trocas_em_todas(trocas) -> list:
+    """As trocas "em todas" do projeto ({"de", "para", "todas": true}, em qualquer vídeo): [([palavras], para)], as mais
+    compridas primeiro."""
+    out = []
+    for t in trocas if isinstance(trocas, list) else []:
+        if not isinstance(t, dict) or t.get("todas") is not True or t.get("ligado") is False:
+            continue
+        de = [x for x in (_norm_alinhar(p) for p in str(t.get("de") or t.get("original") or "").split()) if x]
+        para = texto_tela(str(t.get("para") if t.get("para") is not None else t.get("texto") or ""))[:MAX_TEXTO_TROCA]
+        if de:
+            out.append((de, para))
+    return sorted(out, key=lambda x: -len(x[0]))
+
+
+def _trocar_todas(palavras: list, todas: list, cfg: dict | None) -> list:
+    """Troca cada vez que a pessoa fala aquilo (sem olhar acento, maiúscula nem pontuação). A pontuação do fim e a
+    maiúscula do começo ficam. O que está escondido (•••) ou com bipe continua assim: é decidido pelo tempo da fala."""
+    normas = [_norm_alinhar(w[2]) for w in palavras]
+    por_primeira: dict = {}
+    for de, para in todas:
+        por_primeira.setdefault(de[0], []).append((de, para))
+    out, i = [], 0
+    while i < len(palavras):
+        achou = next(((de, para) for de, para in por_primeira.get(normas[i], ()) if normas[i:i + len(de)] == de
+                      and not any(_FIM_FRASE.search(str(w[2])) for w in palavras[i:i + len(de) - 1])), None)
+        if not achou:
+            out.append(palavras[i])
+            i += 1
+            continue
+        de, para = achou
+        ws = palavras[i:i + len(de)]
+        i += len(de)
+        if not para:
+            continue
+        pont = re.search(r"[.,;:!?…]*$", str(ws[-1][2]).strip()).group(0)
+        if pont and not re.search(r"[.,;:!?…]$", para):
+            para += pont
+        if str(ws[0][2]).strip()[:1].isupper():
+            para = para[:1].upper() + para[1:]
+        out += [[a, b, mascarar_palavrao(p, cfg), 1.0] for a, b, p in distribuir_tempo(ws, para)]
+    return out
+
+
 def aplicar_trocas(palavras: list, trocas, video: str, curta: bool = False, cfg: dict | None = None) -> list:
     """Palavras da transcrição do vídeo `video` ([ini, fim, palavra, prob], tempo de origem) com as trocas da aba
     "Legenda" aplicadas (a palavra trocada leva um 5º campo "troca"). `curta`: é a versão curta ("os dois" da edição); a troca com versao "longa" não vale nela, e
     a "curta" só vale nela. Palavrão escrito pela pessoa sai mascarado (C*RALHO); a palavra trocada tem
     probabilidade 1 (nunca some como "duvidosa"). Sem troca para o vídeo, devolve a mesma lista."""
+    todas = trocas_em_todas(trocas)
+    if todas:                    # Destaq Cut; a troca de um lugar só (abaixo) manda na de todos
+        trocas = [t for t in trocas if not (isinstance(t, dict) and t.get("todas") is True)]
+        locais = [t for t in trocas_validas(trocas) if t["video"] == video]
+        livres, presas = [], []
+        for w in palavras or []:
+            (presas if any(_cobre(t, w) for t in locais) else livres).append(w)
+        palavras = sorted(_trocar_todas(livres, todas, cfg) + presas, key=lambda w: (_f(w[0]) or 0.0))
     ts = [t for t in trocas_validas(trocas) if t["video"] == video
           and (t["versao"] == "ambas" or (t["versao"] == "curta") == bool(curta))]
     if not ts:

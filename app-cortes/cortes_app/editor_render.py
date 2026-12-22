@@ -378,6 +378,9 @@ def _ignorada(p: dict, ignoradas) -> bool:
         try:
             if g.get("video") not in (None, p.get("video")):
                 continue
+            if g.get("inicio") is not None and g.get("fim") is not None and (       # destaq: "não é placa" tem hora
+                    p["fim"] < float(g["inicio"]) - 0.1 or p["inicio"] > float(g["fim"]) + 0.1):
+                continue
             a = (p["x"], p["y"], p["w"], p["h"])
             b = (float(g["x"]), float(g["y"]), float(g["w"]), float(g["h"]))
             if _iou(a, b) >= 0.3 and (g.get("t") is None or (p["inicio"] - 2 <= float(g["t"]) <= p["fim"] + 2)):

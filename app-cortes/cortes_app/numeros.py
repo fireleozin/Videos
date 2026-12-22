@@ -12,6 +12,7 @@ Uso:
 import re
 import unicodedata
 from dataclasses import dataclass
+from functools import lru_cache
 
 UNID = {"zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7,
         "oito": 8, "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "catorze": 14, "quatorze": 14,
@@ -51,6 +52,11 @@ VERBO_VALOR = {"chegamos", "fechamos", "fechei", "deu", "fiz", "faturei", "ganhe
 
 
 def _n(t: str) -> str:
+    return _n_guardado(str(t))
+
+
+@lru_cache(maxsize=16384)
+def _n_guardado(t: str) -> str:            # a fala repete muito as mesmas palavras
     t = unicodedata.normalize("NFKD", str(t).lower())
     t = "".join(c for c in t if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9$]", "", t)
@@ -262,13 +268,15 @@ def eh_dinheiro(palavras: list, i0: int, i1: int, valor: float | None = None) ->
 
 
 def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso: bool = True,
-                       hora_algarismo: bool = False) -> list:
+                       hora_algarismo: bool = False, pequenos: bool | None = None) -> list:
     """Para a legenda: [(i0, i1, texto)] — trocar as palavras i0..i1 (índices em `palavras` [[ini, fim, palavra...]])
     pelo número em algarismos. Só onde havia número por extenso (so_extenso) e com 2+ palavras, ou valor >= 10.
     dinheiro None = decide por `eh_dinheiro`. "cem por cento" → "100%"; ano → "2026" (sem ponto); hora ("onze e
     meia", "às dez") fica por extenso.
     hora_algarismo (opção do canal, 1.6.3): a hora vira "11:30"/"10h" e 2 a 9 viram algarismo quando contam alguma
-    coisa ("três corridas" → "3 corridas"); veja `_horas_algarismo` e `_pequeno_conta`."""
+    coisa ("três corridas" → "3 corridas"); veja `_horas_algarismo` e `_pequeno_conta`.
+    pequenos (Destaq Cut, regra "números"): só a parte do "3 corridas", separada da hora. None = junto com a hora."""
+    pequenos = hora_algarismo if pequenos is None else pequenos
     toks = _toks(palavras)
     out, usados = [], set()
     leitura = toks
@@ -290,7 +298,8 @@ def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso:
             out.append((n.i0, fim, formatar(base.valor) + "%"))
             usados.update(range(n.i0, fim + 1))
             continue
-        if _contexto_hora(toks, n.i0, n.i1) and not (hora_algarismo and (prox in _HORA_PALAVRA or _contavel(prox))):
+        if _contexto_hora(toks, n.i0, n.i1) and not (
+                hora_algarismo if prox in _HORA_PALAVRA else pequenos and _contavel(prox)):
             continue                             # hora: fica por extenso ("onze e meia"); com a opção, "doze horas"
             #                                      sem relógio é duração e vira "12 horas"; "as duas corridas", 2
         eh_d = eh_dinheiro(palavras, n.i0, n.i1, n.valor) if dinheiro is None else dinheiro
@@ -300,14 +309,14 @@ def converter_palavras(palavras: list, dinheiro: bool | None = None, so_extenso:
             ws = palavras[x.i0:x.i1 + 1]
             if so_extenso and all(re.fullmatch(r"(r\$)?\d+", _n(w[2]) or "") for w in ws):
                 continue
-            if x.i1 == x.i0 and x.valor < 10 and not (hora_algarismo and _pequeno_conta(palavras, toks, x.i0)):
+            if x.i1 == x.i0 and x.valor < 10 and not (pequenos and _pequeno_conta(palavras, toks, x.i0)):
                 continue                     # "dois", "três": fica por extenso (com a opção, "três corridas": 3)
             if not eh_d and _eh_ano(toks, x.i0, x.valor, x.i1):
                 out.append((x.i0, x.i1, str(int(x.valor))))          # "dois mil e vinte e seis" → "2026"
                 continue
             ja_tem_rs = x.i0 > 0 and toks[x.i0 - 1] == "r$"            # "R$ 50 e vinte e cinco": o "R$" já está lá
             out.append((x.i0, x.i1, formatar(x.valor, eh_d and not MOEDA.match(prox) and not ja_tem_rs, x.aprox)))
-    if hora_algarismo:
+    if pequenos:
         # "dois ou três corridas" / "duas a três horas": o primeiro acompanha o segundo ("2 ou 3 corridas")
         inicios = {a for a, b, _ in out}
         for k, t in enumerate(toks):
@@ -515,3 +524,127 @@ def _pequeno_conta(palavras: list, toks: list, i: int) -> bool:
         return prox in UNIDADES_NAO_DINHEIRO or bool(MOEDA.match(prox))
     return _contavel(prox)
 
+
+# ---------------------------------------------------------------------------------------------------------------
+# Destaq Cut: regras da legenda por projeto. "R$" sempre na frente e números por extenso. Sem as regras, nada daqui roda.
+# ---------------------------------------------------------------------------------------------------------------
+# "pau" fica de fora: "dois paus" costuma ser dois mil, e o app não adivinha
+MOEDA_PREFIXO = {"reais", "real", "conto", "contos", "pila", "pilas", "mango", "mangos", "mangote", "mangotes"}
+_RE_ALGARISMO = re.compile(r"^(?:R\$\s?)?(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d{1,2}))?(\+?)$")
+_RE_PONTAS = re.compile(r"^([\"'(\[“‘«]*)(.*?)([.,;:!?…\"')\]”’»]*)$", re.S)
+
+
+def _valor_escrito(p: str):
+    """(valor, tem "+") de "300", "R$ 1.500,50", "cinco", "mil"; ou None."""
+    m = _RE_ALGARISMO.match(p)
+    if m:
+        return int(m.group(1).replace(".", "")) + int((m.group(2) or "0").ljust(2, "0")) / 100, bool(m.group(3))
+    t = _n(p)
+    return (UNID[t], False) if t in UNID else (1000, False) if t == "mil" else None
+
+
+def prefixar_dinheiro(palavras: list) -> list:
+    """"300 reais", "cinco conto" e "2.000.000 de reais" -> uma palavra só, "R$ 300", com o tempo das que ela juntou.
+    "10 reais e 50 centavos" -> "R$ 10,50". Entrada e saída: [(ini, fim, palavra, trecho)]."""
+    out, i, n = [], 0, len(palavras)
+
+    def nucleo(k):            # palavra que emenda na seguinte (sem pontuação no fim)
+        return "" if k >= n or palavras[k][3] != palavras[i][3] or _tem_pont(palavras, k) else str(palavras[k][2]).strip()
+
+    while i < n:
+        v = _valor_escrito(nucleo(i))
+        j = i + 1
+        if v and _n(nucleo(j)) == "de" and v[0] >= 1_000_000:
+            j += 1
+        moeda = _n(palavras[j][2]) if v and j < n and palavras[j][3] == palavras[i][3] else ""
+        if moeda not in MOEDA_PREFIXO or (_n(palavras[i][2]) in ("um", "uma") and moeda != "real"):
+            c = str(palavras[i][2])
+            if c.startswith("R$ ") and i + 1 < n and _n(palavras[i + 1][2]) in ("centavo", "centavos"):
+                out.append((palavras[i][0], palavras[i][1], c[3:], palavras[i][3]))        # "50 centavos", nunca "R$ 50 centavos"
+            else:
+                out.append(palavras[i])
+            i += 1
+            continue
+        valor, mais = v
+        if nucleo(j) and _n(nucleo(j + 1)) == "e" and valor == int(valor) and not mais and j + 3 < n \
+                and palavras[j + 3][3] == palavras[i][3] and _n(palavras[j + 3][2]) in ("centavo", "centavos"):
+            cent = _valor_escrito(nucleo(j + 2))
+            if cent and 0 < cent[0] < 100 and cent[0] == int(cent[0]):
+                valor, j = valor + cent[0] / 100, j + 3
+        pont = _RE_PONTAS.match(str(palavras[j][2]).strip()).group(3)
+        out.append((palavras[i][0], palavras[j][1], formatar(valor, True, mais) + pont, palavras[i][3]))
+        i = j + 1
+    return out
+
+
+_NOME_UNID = ["zero", "um", "dois", "três", "quatro", "cinco", "seis", "sete", "oito", "nove", "dez", "onze", "doze",
+              "treze", "quatorze", "quinze", "dezesseis", "dezessete", "dezoito", "dezenove"]
+_NOME_DEZ = ["", "", "vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]
+_NOME_CEM = ["", "cento", "duzentos", "trezentos", "quatrocentos", "quinhentos", "seiscentos", "setecentos", "oitocentos",
+             "novecentos"]
+
+
+def por_extenso(v: int, feminino: bool = False) -> str:
+    """1250 -> "mil duzentos e cinquenta"; 2 (feminino) -> "duas"."""
+    v = int(v)
+    if v < 20:
+        nome = _NOME_UNID[v]
+        return {"um": "uma", "dois": "duas"}.get(nome, nome) if feminino else nome
+    if v < 100:
+        return _NOME_DEZ[v // 10] + (f" e {por_extenso(v % 10, feminino)}" if v % 10 else "")
+    if v == 100:
+        return "cem"
+    if v < 1000:
+        cem = _NOME_CEM[v // 100]
+        cem = cem[:-2] + "as" if feminino and v >= 200 else cem
+        return cem + (f" e {por_extenso(v % 100, feminino)}" if v % 100 else "")
+    for base, um, varios in ((1_000_000_000, "um bilhão", "bilhões"), (1_000_000, "um milhão", "milhões"), (1000, "mil", "mil")):
+        if v >= base:
+            q, r = divmod(v, base)
+            nome = um if q == 1 else f"{por_extenso(q, feminino and base == 1000)} {varios}"
+            return nome + (f"{' e ' if r < 100 or (r < 1000 and r % 100 == 0) else ' '}{por_extenso(r, feminino)}" if r else "")
+    return str(v)
+
+
+_FEMININAS = {"viagem", "viagens", "vez", "vezes", "noite", "noites", "mulher", "mulheres", "mao", "maos", "moto", "motos",
+              "paradinha", "gente"}
+_MASC_EM_A = {"dia", "dias", "quilometrinhos", "programa", "programas", "problema", "problemas", "cara", "caras", "motorista",
+              "motoristas", "mapa", "mapas", "pila", "pilas"}
+
+
+def _feminina(prox: str) -> bool:
+    t = _n(prox)
+    return t in _FEMININAS or (t.endswith(("a", "as")) and t not in _MASC_EM_A)
+
+
+def palavra_por_extenso(p: str, prox: str = "", hora: bool = True, numero: bool = True) -> str:
+    """"300" -> "trezentos"; "R$ 10,50" -> "dez reais e cinquenta centavos"; "11:30" -> "onze e meia"; "100%" -> "cem
+    por cento". O que não é número (ou é sigla, "S26") volta como veio."""
+    pre, meio, pos = _RE_PONTAS.match(str(p)).groups()
+    m = re.fullmatch(r"(\d{1,2})(?:h|:(?=\d))(\d{2})?h?", meio, re.I)
+    if m and int(m.group(1)) <= 24 and int(m.group(2) or 0) < 60:
+        if not hora:
+            return p
+        h, minuto = int(m.group(1)), int(m.group(2) or 0)
+        txt = por_extenso(h, True)
+        txt += (" e meia" if minuto == 30 else f" e {por_extenso(minuto)}") if minuto else " horas" if h != 1 else " hora"
+        return pre + txt + pos
+    if not numero:
+        return p
+    m = re.fullmatch(r"(R\$\s?)?(\d{1,3}(?:\.\d{3})+|\d{1,12})(?:,(\d{1,2}))?(%|\+)?", meio)
+    if not m or (len(m.group(2)) > 1 and m.group(2)[0] == "0"):
+        return p
+    n, cent, fim = int(m.group(2).replace(".", "")), m.group(3), m.group(4)
+    if m.group(1):
+        c = int((cent or "0").ljust(2, "0"))
+        partes = []
+        if n or not c:
+            de = "de " if n >= 1_000_000 and n % 1_000_000 == 0 else ""
+            partes.append(f"{por_extenso(n)}{' e pouco' if fim == '+' else ''} {de}{'real' if n == 1 else 'reais'}")
+        if c:
+            partes.append(f"{por_extenso(c)} {'centavo' if c == 1 else 'centavos'}")
+        return pre + " e ".join(partes) + pos
+    txt = por_extenso(n, not fim and not cent and _feminina(prox))
+    if cent:
+        txt += " vírgula " + ("zero " if cent[0] == "0" and len(cent) > 1 else "") + por_extenso(int(cent))
+    return pre + txt + (" por cento" if fim == "%" else " e pouco" if fim == "+" else "") + pos

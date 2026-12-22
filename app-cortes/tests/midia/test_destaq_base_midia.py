@@ -5,9 +5,10 @@ do original aquela coluna está, então dá para ler o recorte em qualquer quadr
 rosto (o detector é trocado por um que acha verde); e a placa "ABC1D23" sob uma barra magenta. Os pedaços aqui têm 10 s."""
 import json
 import os
+import shutil
 import subprocess
-import threading
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -145,11 +146,11 @@ def letras(q):
     return int(((q[y0:y1, x + 2:x + w - 2].max(axis=2) < 80).sum(axis=0) >= 2).sum())
 
 
-def analisado(video, cfg, c):
+def analisado(video, cfg, c, modo="auto"):
     """A base como o preparo faz: pedaço a pedaço, junta e grava em JSON."""
     pcs = B.dividir(midia.info(video).duracao)
     assert len(pcs) >= 2
-    e = [B.enquadrar(video, "V1", a, b, c["formato"], "auto", cfg) for a, b in pcs]
+    e = [B.enquadrar(video, "V1", a, b, c["formato"], modo, cfg) for a, b in pcs]
     p = [B.achar_placas(video, "V1", a, b, cfg) for a, b in pcs]
     return json.loads(json.dumps({"V1": {"enquadramento": B.juntar_enquadramento(e), "placas": B.juntar_placas(p)}}))
 
@@ -234,8 +235,8 @@ def test_final_usa_a_base_mesmo_cortado_copiado_e_riscado(pronto, video, tmp_pat
     c = corte()
     c["base"] = analisado(video, pronto, c)
     enq = c["base"]["V1"]["enquadramento"]
-    assert [p["layout"] for p in enq["planos"]] == ["rosto", "rosto"] and enq["planos"][1]["de"] == TROCA
-    assert enq["planos"][1]["abertos"] == [[19.0, 22.0]]
+    assert [p["layout"] for p in enq["decisoes"]] == ["rosto", "rosto"] and enq["decisoes"][1]["de"] == TROCA
+    assert enq["decisoes"][1]["abertos"] == [[19.0, 22.0]]
     todos, _ = base_inteira(video, pronto, c, tmp_path)
     assert len(todos) == 720
     vivo = midia.info(video)
@@ -286,32 +287,54 @@ def test_base_que_nao_serve_faz_o_render_analisar(pronto, video, tmp_path, monke
     for nome, mexe in {
         "outro arquivo": lambda x: x["enquadramento"].update(tam=1), "outro formato": lambda x: x["enquadramento"].update(formato="horizontal"),
         "outro modo": lambda x: x["enquadramento"].update(modo="duplo"), "vazio": lambda x: x.update(enquadramento={}),
-        "meio coberto": lambda x: x["enquadramento"].update(cobre=[[0, 4]]), "sem centros": lambda x: x["enquadramento"]["planos"][0].pop("centros"),
+        "meio coberto": lambda x: x["enquadramento"].update(cobre=[[0, 4]]), "sem centros": lambda x: x["enquadramento"]["decisoes"][0].pop("centros"),
     }.items():
         assert areas(mexe)[1] is None, nome
 
 
 # ---------------------------------------------------------------- legenda
-def test_tempos_da_legenda_iguais_aos_do_render(pronto, video, tmp_path, monkeypatch):
-    sys.path.insert(0, str(Path(__file__).parents[1]))
-    import ensaio_seco as seco
-    c = corte(legendas=True)
-    c["base"] = analisado(video, pronto, c)
-    c.update(trechos=[{"id": "t1", "video": "V1", "inicio": 2.317, "fim": 11.5}, {"id": "t2", "video": "V1", "inicio": 12.0, "fim": 21.5}],
-             riscos=[{"id": "r1", "video": "V1", "inicio": 9.8, "fim": 10.3, "texto": "porra", "ligado": True}],
-             edicoes=[{"id": "i1", "tipo": "congelar", "video": "V1", "inicio": 15.0, "fim": 16.0, "acrescenta": True, "ligado": True}])
-    passou = {}
-    real = renderizar.legendas.gerar_ass
-    monkeypatch.setattr(renderizar.legendas, "gerar_ass", lambda *a, **k: passou.update(k) or real(*a, **k))
-    res = seco.ensaio((config, midia, renderizar, editor_render), c, {"V1": video}, PALAVRAS, tmp_path, {"desfocar_placas": False})
-    c["riscos"] = res["_corte"]["riscos"]                          # com a emenda no ponto quieto
-    t = T.montar_tempo(c, {"V1": PALAVRAS}, {"V1": {"dur": midia.info(video).duracao}}, 30)
-    leg = B.tempos_da_legenda(c, t)
-    assert [m for _, m in leg["planos"]] == [m for _, m in passou["planos"]] and len(leg["planos"]) >= 4
-    assert [x for x, _ in leg["planos"]] == pytest.approx([x for x, _ in passou["planos"]], abs=0.002)
-    assert len(leg["rostos_tempo"]) == len(passou["rostos_tempo"]) > 50
-    for (ta, fa), (tb, fb) in zip(leg["rostos_tempo"], passou["rostos_tempo"]):
-        assert ta == pytest.approx(tb, abs=0.002) and np.allclose(fa, fb, atol=0.004)
+@pytest.mark.parametrize("modo", ["auto", "rosto"])
+def test_legenda_do_projeto_igual_a_do_render_com_base_de_verdade(modo, pronto, video, tmp_path, monkeypatch):
+    """9:16 de vídeo deitado: ass_do_projeto (o que a tela mostra, sem abrir o vídeo) = legendas.ass do render, byte a byte;
+    e "planos"/"rostos" gravados são o que o render mede com o vídeo inteiro num trecho só."""
+    from cortes_app.destaq import legenda_projeto
+    falas = [[round(0.4 * k, 2), round(0.4 * k + 0.35, 2), w, 0.9] for k, w in enumerate(
+        ("hoje eu rodei muito mano caralho ganhei trezentos reais no dia e ainda sobrou tempo pra tomar um café " * 3).split()[:58])]
+    c = corte(legendas=True, modo=modo)
+    c["base"] = analisado(video, pronto, c, modo)
+    enq, cfg, medido, real = c["base"]["V1"]["enquadramento"], dict(pronto, encoder="libx264"), {}, legenda_projeto.escrever
+
+    def escrever(*a, **k):
+        medido.update(zip(("planos", "rostos"), a[9]()), gravados=a[0]["base"]["V1"]["enquadramento"].get("planos"))
+        return real(*a, **k)
+    monkeypatch.setattr(legenda_projeto, "escrever", escrever)
+    monkeypatch.setattr(renderizar, "_executar", lambda args, *a, **k: shutil.copyfile(video, args[-1]) and {"encoder": "x"})
+    monkeypatch.setattr(renderizar, "_ajustar_loudness", lambda *a, **k: {})
+
+    def render(c_):
+        shutil.rmtree(tmp_path / "t", ignore_errors=True)
+        renderizar.renderizar_corte(c_, {"V1": video}, {"V1": {"palavras": falas, "segmentos": []}}, dict(cfg), tmp_path / "t",
+                                    tmp_path / "s.mp4")
+        return (tmp_path / "t" / "legendas.ass").read_bytes()
+    render(json.loads(json.dumps(dict(c, base={"V1": {"enquadramento": {}, "placas": c["base"]["V1"]["placas"]}}))))
+    assert not medido["gravados"] and [m for _, m in enq["planos"]] == [m for _, m in medido["planos"]] and len(enq["planos"]) == 4
+    assert [t for t, _ in enq["planos"]] == pytest.approx([t for t, _ in medido["planos"]], abs=0.034)
+    assert len(enq["rostos"]) == len(medido["rostos"]) > 90
+    for (ta, fa), (tb, fb) in zip(enq["rostos"], medido["rostos"]):
+        assert ta == pytest.approx(tb, abs=0.002) and np.allclose(fa, fb, atol=0.006), (ta, fa, fb)
+    proibir_analise(monkeypatch)
+    infos = {"V1": {"dur": midia.info(video).duracao, "w": W, "h": H}}
+    for nome, mexe in {"inteiro": {}, "cortado": {
+            "trechos": [{"id": "t1", "video": "V1", "inicio": 2.317, "fim": 11.5}, {"id": "t9", "video": "V1", "inicio": 4.0, "fim": 6.0},
+                        {"id": "t2", "video": "V1", "inicio": 12.0, "fim": 21.5}],
+            "riscos": [{"id": "r1", "video": "V1", "inicio": 9.8, "fim": 10.3, "texto": "x", "ligado": True}],
+            "edicoes": [{"id": "i1", "tipo": "congelar", "video": "V1", "inicio": 15.0, "fim": 16.0, "acrescenta": True, "ligado": True}]}}.items():
+        c_ = json.loads(json.dumps(dict(c, **mexe)))
+        do_render = render(c_)
+        assert medido["gravados"]
+        r = legenda_projeto.ass_do_projeto(json.loads(json.dumps({k: v for k, v in c_.items() if not k.startswith("_")})),
+                                           {"V1": falas}, infos, cfg, tmp_path / "tela.ass")
+        assert r["exato"] and r["eventos"] > 20 and (tmp_path / "tela.ass").read_bytes() == do_render, nome
 
 
 # ---------------------------------------------------------------- som
@@ -377,13 +400,20 @@ def quadros_ref(v):
     return [sum(int(f[:, 32 * k + 10:32 * k + 22].mean() > lim) << k for k in range(10)) for f in q]
 
 
-def test_tira_de_miniaturas(pronto, video, tmp_path):
+def test_tira_de_miniaturas(pronto, video, tmp_path, monkeypatch):
     r = B.tira_de_miniaturas(video, tmp_path / "tira é.jpg")
     img = cv2.imdecode(np.fromfile(tmp_path / "tira é.jpg", np.uint8), cv2.IMREAD_COLOR)
-    assert (r["w"], r["h"], r["n"], r["passo_s"]) == (96, 54, 12, 2.0) and img.shape == (54, 96 * 12, 3)
+    assert (r["w"], r["h"], r["n"], r["passo_s"], r["colunas"]) == (96, 54, 12, 2.0, 12) and img.shape == (54, 96 * 12, 3)
     claro = [img[:, 96 * k:96 * (k + 1)].mean() for k in range(12)]
     assert min(claro[:7]) > max(claro[7:]) + 15                      # troca de câmera em 13 s: a 8ª (14 s) já é a outra
     assert B.tira_de_miniaturas(video, tmp_path / "tira é.jpg") == r
+    monkeypatch.setattr(B, "LARG_TIRA_MAX", 500)                     # vídeo longo: várias linhas
+    r = B.tira_de_miniaturas(video, tmp_path / "linhas.jpg")
+    img2 = cv2.imread(str(tmp_path / "linhas.jpg"))
+    assert (r["colunas"], r["n"]) == (5, 12) and img2.shape == (54 * 3, 96 * 5, 3)
+    for k in range(12):
+        li, co = k // 5 * 54, k % 5 * 96
+        assert np.abs(img2[li:li + 54, co:co + 96].astype(int) - img[:, 96 * k:96 * (k + 1)]).mean() < 6
 
 
 # ---------------------------------------------------------------- cancelar, morrer, arquivo preso

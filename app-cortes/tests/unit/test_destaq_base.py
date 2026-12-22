@@ -99,10 +99,10 @@ def am(a, b, x=0.4):
 
 def test_juntar_enquadramento_decide_pelo_video_inteiro():
     um, dois = enq([[0, 20]], am(0, 20)), enq([[20, 40]], [[t, []] for t, _ in am(20, 40)])
-    assert dois["planos"][0]["layout"] == "cinema"
+    assert dois["decisoes"][0]["layout"] == "cinema"
     j = B.juntar_enquadramento([dois, um])
-    assert [p["layout"] for p in j["planos"]] == ["rosto"] and j["planos"][0]["abertos"] == [[20.0, 40.0]] and j["cobre"] == [[0, 40]]
-    assert j["planos"][0]["centros"]["meio"][0] == [0.0, 0.4]
+    assert [p["layout"] for p in j["decisoes"]] == ["rosto"] and j["decisoes"][0]["abertos"] == [[20.0, 40.0]] and j["cobre"] == [[0, 40]]
+    assert j["decisoes"][0]["centros"]["meio"][0] == [0.0, 0.4]
     with pytest.raises(ValueError):
         B.juntar_enquadramento([um, dict(dois, tam=1)])
     assert B.juntar_enquadramento([]) == {}
@@ -188,3 +188,75 @@ def test_args_limitados():
     a = B._args_limitados(["ffmpeg", "-hwaccel", "auto", "-i", "x", "-filter_complex_script", "f", "s.mp4"], 2)
     assert a[-3:] == ["-threads", "2", "s.mp4"] and a[a.index("-i") - 2:a.index("-i")] == ["-threads", "2"] and "-filter_complex_threads" in a
     assert B._sem_placa_de_video(a).count("-hwaccel") == 0 and math.isfinite(len(a))
+
+
+# ---------------------------------------------------------------- "não é placa": do toque na tela para a trilha
+DEITADO, EM_PE = {"dur": 60, "fps": 30, "w": 3840, "h": 2160}, {"dur": 60, "fps": 30, "w": 2160, "h": 3840}
+
+
+def na_tela(px, py, layout, inf, alt=None, x0=0.0, y0=0.0, amp=1.8):
+    """Conta direta, escrita à parte: ponto da origem (fração) -> ponto do quadro pronto (fração)."""
+    w, h = inf["w"], inf["h"]
+    if layout == "rosto":
+        ch = int(h * alt) // 2 * 2
+        cw = int(ch * 9 / 16) // 2 * 2
+        return (px * w - x0) / cw, (py * h - y0) / ch
+    if layout == "cinema":                       # 1080x1920, imagem ampliada no meio
+        fw = int(1080 * amp) // 2 * 2
+        fh = int(fw * h / w) // 2 * 2
+        return (px * fw - (fw - 1080) / 2) / 1080, (py * fh + max(min(1920 * 0.45 - fh / 2, 1920 - fh), 0)) / 1920
+    return px, py
+
+
+def com_placas(enquadramento=None):
+    """Uma placa andando (trilha 1), outra parada dentro da caixa da trilha 1 (trilha 2) e uma 3ª em outra hora."""
+    pl = [marca(0, 60)] + [placa(10 + k * 0.2, 10.25 + k * 0.2, x=35 + k * 0.4, trilha=1) for k in range(50)]
+    pl += [placa(10, 20, x=48, y=50.5, w=6.0, h=4.0, trilha=2), placa(30, 35, x=40, trilha=3)]
+    return {"placas": pl, "enquadramento": enquadramento or {}}
+
+
+@pytest.mark.parametrize("modo", ["rosto", "aberto", "cinema", "duplo", "vertical", "horizontal", "em_pe_no_horizontal"])
+def test_placa_no_ponto_em_cada_modo(modo, arquivo):
+    px, py, formato, inf = 0.44, 0.525, "vertical", DEITADO        # aos 12 s: centro da trilha 1 (x 0,39 a 0,49; y 0,50 a 0,55)
+    if modo in ("rosto", "aberto"):
+        b = com_placas(enq([[0, 60]], am(0, 60, 0.45) if modo == "rosto" else am(0, 5, 0.45) + [[t, []] for t, _ in am(5, 25)] + am(25, 60, 0.45)))
+        d = b["enquadramento"]["decisoes"][0]
+        assert d["layout"] == "rosto" and bool(d["abertos"]) == (modo == "aberto")
+        ch = int(2160 * d["alt"]) // 2 * 2
+        x, y = na_tela(px, py, "rosto" if modo == "rosto" else "cinema", inf, d["alt"], 0.45 * 3840 - int(ch * 9 / 16) // 2 * 2 / 2,
+                       min(max(0.4 * 2160 - 0.4 * ch, 0), 2160 - ch))
+    elif modo == "cinema":
+        b = com_placas(enq([[0, 60]], [], modo="cinema"))
+        x, y = na_tela(px, py, "cinema", inf, amp=1.2)
+    elif modo == "duplo":
+        dois = [[t, [[0.25, 0.4, 0.1], [0.75, 0.4, 0.1]]] for t, _ in am(0, 60)]
+        b = com_placas(enq([[0, 60]], dois, modo="duplo"))
+        assert b["enquadramento"]["decisoes"][0]["layout"] == "duplo"
+        cw = int(2160 * 9 / 8) // 2 * 2
+        x, y = (px * 3840 - max(0.25 * 3840 - cw / 2, 0)) / cw, py / 2                                # a pessoa da esquerda, em cima
+        xd, yd = (px * 3840 - min(0.75 * 3840 - cw / 2, 3840 - cw)) / cw, 0.5 + py / 2                # e a da direita, embaixo
+        if 0 <= xd <= 1:
+            assert B.placa_no_ponto(b, "V1", 12.0, xd, yd, inf, formato) == B.placa_no_ponto(b, "V1", 12.0, x, y, inf, formato)
+    else:
+        b, x, y = com_placas(), px, py
+        inf = DEITADO if modo == "horizontal" else EM_PE
+        formato = "vertical" if modo == "vertical" else "horizontal"
+        if modo == "em_pe_no_horizontal":
+            x = 0.5 + (px - 0.5) * (1080 * 9 / 16) / 1920
+            assert B.placa_no_ponto(b, "V1", 12.0, 0.05, y, inf, formato) is None                    # fundo desfocado
+    r = B.placa_no_ponto(b, "V1", 12.0, x, y, inf, formato)
+    assert r == {"video": "V1", "inicio": 10.0, "fim": pytest.approx(20.05), "x": 0.35, "y": 0.5, "w": pytest.approx(0.296), "h": 0.05}
+    assert r == B.placa_no_ponto(b, "V1", 12.0, x, y, inf, formato, copia=1)
+    assert B.placa_no_ponto(b, "V1", 25.0, x, y, inf, formato) is None and B.placa_no_ponto(b, "V1", 12.0, x, 0.02, inf, formato) is None
+    # ignorar tira a trilha inteira, e só ela: a vizinha dentro da caixa e a de outra hora continuam borradas
+    c = {"base": {"V1": b}, "placas_ignoradas": [r]}
+    antes = {t for a in B.areas_gravadas(dict(c, placas_ignoradas=[]), "V1", arquivo, 0.0, 60.0) for t in a["trilhas"]}
+    assert antes == {1, 2, 3} and {t for a in B.areas_gravadas(c, "V1", arquivo, 0.0, 60.0) for t in a["trilhas"]} == {2, 3}
+    # sem a base (o render procura de novo), a ignorada com hora não solta placa de outra hora
+    livre = {"video": "V1", "x": 0.35, "y": 0.5, "w": 0.3, "h": 0.05}
+    assert not editor_render._ignorada(dict(livre, inicio=30, fim=35), [r]) and editor_render._ignorada(dict(livre, inicio=12, fim=13), [r])
+
+
+def test_placa_no_ponto_sem_enquadramento_gravado():
+    assert B.placa_no_ponto(com_placas(), "V1", 12.0, 0.5, 0.5, DEITADO, "vertical") is None
+    assert B.placa_no_ponto({}, "V1", 12.0, 0.44, 0.525, DEITADO, "horizontal") is None

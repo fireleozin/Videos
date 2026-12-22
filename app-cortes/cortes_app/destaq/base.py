@@ -16,9 +16,10 @@ enquadramento (posições em fração, 0 a 1):
   cobre     [[de, ate]]: o que já foi analisado
   amostras  [[t, [[cx, cy, largura], ...]], ...]: rostos no tempo, 5 por segundo (vazio quando o layout não depende deles)
   trocas    [t, ...]: trocas de câmera
-  planos    [{de, ate, layout: vertical|cinema|rosto|duplo, fixo, alt (altura do recorte), rosto_min,
+  decisoes  [{de, ate, layout: vertical|cinema|rosto|duplo, fixo, alt (altura do recorte), rosto_min,
               olhos: {meio|esq|dir: cy}, centros: {meio|esq|dir: [[t, cx], ...]} (centro do recorte, em linha reta entre os
               pontos), abertos: [[t0, t1]] (sem rosto na câmera: mostra a cena toda)}]
+  planos, rostos: só para a legenda, no quadro FINAL (ver destaq/legenda_projeto.py)
 placas (posições em %, 0 a 100): lista de
   {"tipo": "cobertura", video, inicio, fim, tam, busca, detector, unidade: "%", x: 0, y: 0, w: 0, h: 0}: "aqui já procurei" (é o que
   separa "não tem placa" de "ninguém olhou"; sem ela o vídeo final procura de novo);
@@ -54,7 +55,7 @@ FOLGA_PLACA = 3.5            # s: cada pedaço procura placa um pouco além das 
 SEGUIR_ALEM = 30.0           # s: a placa achada num pedaço é seguida pela aparência até isso dentro dos vizinhos
 FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
 EPS_PTS = 0.0015             # s: vídeo de 60 fps cai no meio exato do quadro de 30; sem isso a cópia arredonda diferente
-LARG_TIRA_MAX = 32000        # px: imagem mais larga que isso não abre em todo navegador
+LARG_TIRA_MAX = 4800         # px: vídeo longo quebra em linhas (imagem muito larga não abre em todo navegador)
 ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
 LUFS = "loudnorm=I=-14:TP=-2.0:LRA=11"
 
@@ -499,7 +500,7 @@ def juntar_enquadramento(partes: list) -> dict:
     k = ("versao", "tam", "formato", "modo", "w", "h")
     if any([p.get(x) for x in k] != [partes[0].get(x) for x in k] for p in partes):
         raise ValueError("Os pedaços do enquadramento são de vídeos ou pedidos diferentes.")
-    out = {x: v for x, v in partes[0].items() if x != "planos"}
+    out = {x: v for x, v in partes[0].items() if x not in ("decisoes", "planos", "rostos")}
     out["cobre"] = _unir(f for p in partes for f in p["cobre"])
     out["amostras"] = [v for _, v in sorted({a[0]: a for p in partes for a in p["amostras"]}.items())]
     out["trocas"] = sorted({t for p in partes for t in p["trocas"]})
@@ -512,7 +513,7 @@ def _amostras(lista, a: float = 0.0, rosto_min: float = 0.0):
 
 
 def _decidir(enq: dict) -> dict:
-    """Preenche `planos` com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
+    """Preenche `decisoes` (e `planos` e `rostos`, da legenda) com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
     from .. import renderizar as R   # noqa: PLC0415
     inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], vertical=enq["h"] > enq["w"])
     fixo = _sem_rosto(enq["formato"], enq["modo"], enq["w"], enq["h"])
@@ -530,7 +531,8 @@ def _decidir(enq: dict) -> dict:
             filtrado = layout == "rosto" and sum(len(f) for _, f in am_p) < sum(
                 len(f) for t, f in am if r0 - 1e-6 <= t < r1 - 1e-6)
             planos.append(_plano(c0 + r0, c0 + r1, layout, am_p, inf, R.TAM_ROSTO if filtrado else 0.0))
-    enq["planos"] = planos
+    enq["decisoes"] = planos
+    _para_a_legenda(enq)
     return enq
 
 
@@ -572,7 +574,7 @@ def planos_gravados(corte: dict, video: str, src, a: float, b: float, modo: str)
         if modo not in ("auto", "rosto", "duplo") or enq["versao"] != VERSAO or enq["formato"] != "vertical" \
                 or enq["modo"] != modo or (src is not None and enq["tam"] != _tam(src)) or not _cobre(enq["cobre"], a, b):
             return None
-        meus = [p for p in enq["planos"] if p["ate"] > a + 1e-3 and p["de"] < b - 1e-3]
+        meus = [p for p in enq["decisoes"] if p["ate"] > a + 1e-3 and p["de"] < b - 1e-3]
         if len(meus) > 1:             # lasca de um plano na ponta do corte: fica com o vizinho
             meus = [p for p in meus if min(p["ate"], b) - max(p["de"], a) > 0.06] or meus[:1]
         if not meus or any(p["layout"] not in ("rosto", "duplo", "cinema") for p in meus):
@@ -643,55 +645,41 @@ def pedacos(gravado: dict, rel: list) -> list:
     return out
 
 
-def tempos_da_legenda(corte: dict, montado: dict) -> dict:
-    """O que a legenda precisa da imagem, no relógio MONTADO, só com corte["base"] e a montagem (tempo.montar_tempo):
-    {"rostos_tempo": [(t, [(cx, cy, meia altura)])], "planos": [(t, layout)]}, os mesmos valores que o render passa para
-    legendas.gerar_ass. Vídeo sem base: rostos vazios e um plano "cinema" por trecho."""
+def _para_a_legenda(enq: dict) -> None:
+    """Grava "planos" e "rostos" no formato que o destaq/legenda_projeto.py lê (e converte para o montado): as saídas de
+    renderizar._inicios_planos e _rostos_no_tempo com o vídeo inteiro num trecho só."""
     from .. import renderizar as R   # noqa: PLC0415
-    fps, formato = montado["fps"], corte.get("formato", "vertical")
-    ow, oh = R.TAMANHOS[formato]
-    trechos = {str(t.get("id") or f"t{k + 1}"): t for k, t in enumerate(corte.get("trechos") or []) if isinstance(t, dict)}
-    infos, k, m = [], 0, montado["montagem"]
-    while k < len(m):
-        j = k                             # um grupo = o trecho até o próximo quadro parado, como no render
-        while j < len(m) and m[j]["trecho"] == m[k]["trecho"] and not m[j].get("parado"):
-            j += 1
-        grupo = m[k:j]
-        herda = k > 0 and m[k - 1]["trecho"] == m[k]["trecho"]
-        if grupo:
-            t = trechos.get(grupo[0]["trecho"]) or {}
-            a = max(float(t.get("inicio") or 0.0), 0.0) if not herda else grupo[0]["ini"]
-            infos += _infos_da_legenda(R, corte, grupo, a, herda, fps, formato)
-        k = max(j, k + 1)
-    return {"rostos_tempo": R._rostos_no_tempo(infos, ow, oh), "planos": R._inicios_planos(infos)}
+    inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], vertical=enq["h"] > enq["w"])
+    infos = []
+    for p in enq["decisoes"]:
+        d, lay = p["ate"] - p["de"], p["layout"]
+        info = {"offset": p["de"], "ints": [(0.0, d)], "pedacos": [(0.0, d, False)], "modo": lay, "amostras": [], "inf": inf}
+        if lay in ("rosto", "duplo"):
+            am = no_trecho({"plano": p, "amostras": enq["amostras"]}, p["de"], p["ate"])
+            info.update(amostras=am, pedacos=pedacos(am.gravado, [(0.0, d)]), alt_rosto=p["alt"], fixo=p["fixo"],
+                        y_a=_y_recorte(R, am.gravado, None, inf, p["alt"]))
+        infos.append(info)
+    enq["planos"] = [[t, lay] for t, lay in R._inicios_planos(infos)]
+    enq["rostos"] = [[round(t, 3), [[round(float(v), 4) for v in r] for r in lst]]
+                     for t, lst in R._rostos_no_tempo(infos, *R.TAMANHOS[enq["formato"]])]
 
 
-def _infos_da_legenda(R, corte, grupo, a, herda, fps, formato) -> list:
-    v = grupo[0]["video"]
-    modo = modo_do_video(corte, v)
-    enq = ((corte.get("base") or {}).get(v) or {}).get("enquadramento") or {}
-    rel = [((p["ini"] - a), (p["fim"] - a)) for p in grupo]
-    b, w, h = a + rel[-1][1], enq.get("w") or 1920, enq.get("h") or 1080
-    fixo = _sem_rosto(formato, modo, w, h) if enq else "cinema"
-    planos = None if fixo else planos_gravados(corte, v, None, a, b, modo)
-    if not planos:
-        return [{"offset": grupo[0]["em"], "ints": rel, "pedacos": [(x, y, False) for x, y in rel], "modo": fixo or "cinema",
-                 "amostras": [], "herda": herda}]
-    inf = SimpleNamespace(largura=w, altura=h, vertical=h > w)
-    t = {"inicio": a, "fim": b, "_rel": rel, "_n": 1}
-    subs = R._planos_manter(t, planos, a, fps) if len(planos) > 1 else [dict(t, _amostras=planos[0][3], _modo=planos[0][2])]
-    out, em = [], grupo[0]["em"]
-    for s in subs:
-        am = no_trecho(s["_amostras"].gravado, s["inicio"], s["fim"])
-        lay, peds = s["_modo"], pedacos(am.gravado, s["_rel"])
-        if lay in ("rosto", "duplo") and all(p[2] for p in peds):
-            lay, peds = "cinema", [(x, y, False, seca) for x, y, _, seca in peds]
-        alt = R._alt_rosto(am) if lay == "rosto" else None
-        out.append({"offset": em, "ints": s["_rel"], "pedacos": peds, "modo": lay, "amostras": am, "herda": herda,
-                    "inf": inf, "alt_rosto": alt, "fixo": False, "y_a": _y_recorte(R, am.gravado, None, inf, alt),
-                    "amp_cinema": R.AMP_CINEMA_AUTO})
-        em += sum(y - x for x, y in s["_rel"])
-    return out
+def recusou(corte: dict, video: str, modo: str, usou: bool) -> bool:
+    """O render montou este trecho sem o enquadramento gravado, ou com outro pedido de layout?"""
+    b = corte["base"].get(video) if isinstance(corte.get("base"), dict) else None
+    e = b.get("enquadramento") if isinstance(b, dict) else None
+    return bool(e) and not usou and (not isinstance(e, dict) or e.get("modo", modo) != modo or modo in ("auto", "rosto", "duplo"))
+
+
+def sem_recusados(corte: dict, recusados: dict) -> dict:
+    """O corte sem o enquadramento gravado dos vídeos em que o render não pôde usá-lo ({video: modo pedido}): a legenda
+    tem de seguir a imagem que saiu."""
+    if not recusados:
+        return corte
+    base = dict(corte.get("base") or {})
+    for v, modo in recusados.items():
+        base[v] = dict(base.get(v) if isinstance(base.get(v), dict) else {}, enquadramento={"modo": modo})
+    return dict(corte, base=base)
 
 
 def _y_recorte(R, gravado: dict, lado: str | None, inf, alt) -> int:
@@ -805,6 +793,7 @@ def areas_gravadas(corte: dict, video: str, src, a: float, b: float) -> list | N
     if not _cobre(marcas, a, b):
         return None
     areas, primeira = [], {}
+    fora, soltas = _trilhas_ignoradas(lista, video, corte.get("placas_ignoradas"))
     for p in lista:
         if p.get("tipo") == "cobertura":
             continue
@@ -812,7 +801,7 @@ def areas_gravadas(corte: dict, video: str, src, a: float, b: float) -> list | N
         vals = [tempo._f(p[k]) for k in ("inicio", "fim", "x", "y", "w", "h")]
         if None in vals or vals[4] <= 0 or vals[5] <= 0:
             return None                                   # item estragado: na dúvida, procura de novo
-        if E._ignorada(dict(p, video=video), corte.get("placas_ignoradas")):
+        if p.get("trilha") in fora or E._ignorada(dict(p, video=video), soltas):
             continue
         ar = {"x": vals[2], "y": vals[3], "w": vals[4], "h": vals[5], "t0": vals[0], "t1": vals[1], "placa": True,
               "trilhas": [p["trilha"]]}
@@ -828,9 +817,105 @@ def areas_gravadas(corte: dict, video: str, src, a: float, b: float) -> list | N
             for p in juntas if p["t1"] > a and p["t0"] < b]
 
 
+def _trilhas(lista: list) -> dict:
+    """{trilha: {"inicio","fim","x","y","w","h"}} da placa inteira, em fração do quadro de origem."""
+    out: dict = {}
+    for p in lista:
+        if p.get("tipo") == "cobertura":
+            continue
+        q, k = _em_fracao(p), p["trilha"]
+        x0, y0, x1, y1 = q["x"], q["y"], q["x"] + q["w"], q["y"] + q["h"]
+        a = out.setdefault(k, [p["inicio"], p["fim"], x0, y0, x1, y1])
+        out[k] = [min(a[0], p["inicio"]), max(a[1], p["fim"]), min(a[2], x0), min(a[3], y0), max(a[4], x1), max(a[5], y1)]
+    return {k: {"inicio": a[0], "fim": a[1], "x": a[2], "y": a[3], "w": a[4] - a[2], "h": a[5] - a[3]} for k, a in out.items()}
+
+
+def _trilhas_ignoradas(lista: list, video: str, ignoradas) -> tuple:
+    """(trilhas que saem inteiras, as ignoradas que não são de trilha nenhuma). "Não é placa" (placa_no_ponto) guarda a caixa
+    e o tempo da trilha inteira: tira só a trilha que bate com os dois, e nunca a placa vizinha que está dentro da caixa."""
+    fora, soltas, ts = set(), [], None
+    for g in ignoradas if isinstance(ignoradas, list) else []:
+        try:
+            if g.get("inicio") is None or g.get("fim") is None or g.get("video") not in (None, video):
+                raise ValueError
+            ts = _trilhas(lista) if ts is None else ts
+            a, b, melhor = float(g["inicio"]), float(g["fim"]), (0.8, None)
+            cx = {k: float(g[k]) for k in ("x", "y", "w", "h")}
+            for k, t in ts.items():
+                junto = min(b, t["fim"]) - max(a, t["inicio"])
+                nota = min(_iou(cx, t), junto / max(max(b, t["fim"]) - min(a, t["inicio"]), 1e-6))
+                if nota > melhor[0]:
+                    melhor = (nota, k)
+            if melhor[1] is None:
+                raise ValueError
+            fora.add(melhor[1])
+        except (KeyError, TypeError, ValueError, AttributeError):
+            soltas.append(g)
+    return fora, soltas
+
+
+def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict, formato: str) -> tuple | None:
+    """Ponto do quadro do projeto (fração) -> ponto do quadro de origem (fração) no instante `s`. None = o ponto está no
+    fundo desfocado, ou o enquadramento deste instante não está gravado."""
+    from .. import renderizar as R   # noqa: PLC0415
+    enq = base_do_video.get("enquadramento") or {}
+    inf = SimpleNamespace(largura=int(info["w"]), altura=int(info["h"]), vertical=info["h"] > info["w"])
+    ow, oh = R.TAMANHOS[formato]
+    lay = _sem_rosto(formato, str(enq.get("modo") or "auto"), inf.largura, inf.altura)
+    p = None
+    if lay is None:
+        if enq.get("formato", formato) != formato:
+            return None
+        ds = enq.get("decisoes") or []
+        p = next((d for d in ds if d["de"] <= s < d["ate"]), ds[-1] if ds and abs(s - ds[-1]["ate"]) < 0.5 else None)
+        if p is None:
+            return None
+        lay = "cinema" if any(a <= s < b for a, b in p.get("abertos") or []) else p["layout"]
+    if lay in ("rosto", "duplo"):
+        g = {"plano": p, "amostras": [], "a": s}
+        alt = p.get("alt") if lay == "rosto" else None
+        cw, ch = R._dims(lay, inf, alt)
+        lado, topo, alto = (None, 0.0, 1.0) if lay == "rosto" else ("esq", 0.0, 0.5) if y < 0.5 else ("dir", 0.5, 0.5)
+        x0 = min(max(centros(g, lado, [0.0])[0] * inf.largura - cw / 2, 0), inf.largura - cw)
+        px, py = x0 + x * cw, _y_recorte(R, g, lado, inf, alt) + (y - topo) / alto * ch
+    elif lay == "cinema" and oh > ow and not inf.vertical:
+        fw, fh, yb = R._geo_cinema(ow, oh, inf, R.AMP_CINEMA_MANUAL if enq.get("modo") == "cinema" else R.AMP_CINEMA_AUTO)
+        px, py = (x * ow + (fw - ow) / 2) / fw * inf.largura, (y * oh - yb) / fh * inf.altura
+    elif abs(inf.largura / inf.altura - ow / oh) < 0.02:
+        px, py = x * inf.largura, y * inf.altura
+    else:                                 # o vídeo inteiro no meio, com o fundo desfocado em volta
+        e = min(ow / inf.largura, oh / inf.altura)
+        px, py = (x * ow - (ow - inf.largura * e) / 2) / e, (y * oh - (oh - inf.altura * e) / 2) / e
+    px, py = px / inf.largura, py / inf.altura
+    return (px, py) if -0.001 <= px <= 1.001 and -0.001 <= py <= 1.001 else None
+
+
+def placa_no_ponto(base_do_video: dict, video: str, s: float, x: float, y: float, info: dict, formato: str,
+                   copia: int = 0) -> dict | None:
+    """A placa borrada em que a pessoa tocou. s = instante na origem; x, y = fração do quadro do PROJETO (já enquadrado).
+    {"video","inicio","fim","x","y","w","h"} em fração do quadro de ORIGEM, da trilha inteira, pronto para placa.ignorar; None =
+    não há placa ali. `copia` não muda a resposta: o pedaço repetido mostra a mesma imagem de origem."""
+    ponto = _para_a_origem(base_do_video or {}, float(s), float(x), float(y), info, formato)
+    if ponto is None:
+        return None
+    lista, melhor = [p for p in (base_do_video.get("placas") or []) if p.get("tipo") != "cobertura"], None
+    for p in lista:
+        if not p["inicio"] - 0.05 <= s <= p["fim"] + 0.05 or p.get("video") not in (None, video):
+            continue
+        q = _em_fracao(p)
+        # o borrão passa um pouco da caixa; e no toque a mais perto do centro ganha
+        dx, dy = (abs(ponto[0] - q["x"] - q["w"] / 2) / max(q["w"], 1e-6), abs(ponto[1] - q["y"] - q["h"] / 2) / max(q["h"], 1e-6))
+        if dx <= 0.65 and dy <= 0.85 and (melhor is None or max(dx, dy) < melhor[0]):
+            melhor = (max(dx, dy), p["trilha"])
+    if melhor is None:
+        return None
+    t = _trilhas([p for p in lista if p["trilha"] == melhor[1]])[melhor[1]]
+    return {"video": video, "inicio": round(t["inicio"], 3), "fim": round(t["fim"], 3), **{k: round(t[k], 5) for k in "xywh"}}
+
+
 def _troca_de_plano(base: dict, a: float) -> bool:
     e = base.get("enquadramento")
-    return any(abs(float(p.get("de", -1)) - a) < 0.05 for p in (e.get("planos") if isinstance(e, dict) else None) or [])
+    return any(abs(float(p.get("de", -1)) - a) < 0.05 for p in (e.get("decisoes") if isinstance(e, dict) else None) or [])
 
 
 # ------------------------------------------------------------------ o vídeo inteiro
@@ -908,7 +993,7 @@ def _segmentos(corte, cfg, caminho, video, inf, q0: int, q1: int, formato: str) 
     if layout:
         return [{"q0": q0, "q1": q1, "layout": layout, "plano": None, "vista": None, "manual": modo == "cinema"}]
     enq, out = corte["base"][video]["enquadramento"], []
-    planos = [p for p in enq["planos"] if p["ate"] > p["de"]]
+    planos = [p for p in enq["decisoes"] if p["ate"] > p["de"]]
     pontos = [0] + [tempo.quadro(p["de"], FPS) for p in planos[1:]] + [tempo.quadro(dur, FPS)]
     for p, x, y in zip(planos, pontos, pontos[1:]):
         abertos = p.get("abertos") or []
@@ -1063,21 +1148,20 @@ def _unir_exato(faixas: list) -> list:
 
 # ------------------------------------------------------------------ miniaturas
 def tira_de_miniaturas(caminho, destino, passo_s: float = 2.0, altura: int = 54, cancelar=None) -> dict:
-    """Uma imagem só, com uma linha de miniaturas: a de número k mostra o vídeo em k * passo_s. Lê só os quadros-chave.
-    {"url" (nome do arquivo), "passo_s", "w", "h", "n"}. Vídeo longo demais para uma linha: o passo aumenta (use o que veio)."""
+    """Uma imagem só com as miniaturas em linhas, da esquerda para a direita: a de número k mostra o vídeo em k * passo_s e
+    está na coluna k % colunas, linha k // colunas. Lê só os quadros-chave.
+    {"url" (nome do arquivo), "passo_s", "w", "h", "n" (total), "colunas"}"""
     from .. import midia   # noqa: PLC0415
     destino = Path(destino).resolve()
     with _tarefa(caminho, cancelar) as tar:
         inf = tar.abrir()
         dur, h = float(inf.duracao), int(altura) // 2 * 2
         w = max(int(round(h * inf.largura / max(inf.altura, 1) / 2)) * 2, 2)
-        cabe = LARG_TIRA_MAX // w
         passo = max(float(passo_s), 0.1)
-        if math.ceil(dur / passo - 1e-6) > cabe:
-            passo = math.ceil(dur / cabe * 10) / 10
         n = max(1, math.ceil(dur / passo - 1e-6))
-        chave = _chave("tira", 1, _id_arquivo(caminho), passo, w, h, n)
-        out = {"url": destino.name, "passo_s": passo, "w": w, "h": h, "n": n}
+        colunas = min(n, max(LARG_TIRA_MAX // w, 1))
+        chave = _chave("tira", 2, _id_arquivo(caminho), passo, w, h, n, colunas)
+        out = {"url": destino.name, "passo_s": passo, "w": w, "h": h, "n": n, "colunas": colunas}
         if _marca_da_tira(destino) == chave:
             return out
         with _gravando(destino, tar) as parcial:
@@ -1087,7 +1171,7 @@ def tira_de_miniaturas(caminho, destino, passo_s: float = 2.0, altura: int = 54,
                     + midia.HWACCEL + ["-i", str(caminho), "-map", "0:v:0", "-an", "-sn", "-vf",
                                        f"scale={w}:{h}:flags=area,{midia.filtro_sdr(inf)}showinfo=checksum=0,"
                                        f"fps=1000/{round(passo * 1000)}:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
-                                       f"tile={n}x1,format=yuvj420p", "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", str(parcial)],
+                                       f"tile={colunas}x{math.ceil(n / colunas)}:nb_frames={n},format=yuvj420p", "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", str(parcial)],
                     timeout=300.0 + 5.0 * dur, original_s=0.0 if so_chave else dur)
                 # quadro-chave raro (menos de um por miniatura): as miniaturas sairiam repetidas; lê o vídeo todo
                 if tar.instantes >= 0.6 * n or not so_chave:
