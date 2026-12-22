@@ -161,8 +161,8 @@ def test_narracao_nao_estica_com_a_cena(pronto, tmp_path, cena, monkeypatch):
         e("n", "midia", 0, 3, origem="arquivo", ref="voz.wav", midia="som", nome="Narração", papel="narracao", linha=2.0, comeco=0.0,
           dur=3.0, volume_db=0)])
     final = tmp_path / "f.mp4"
-    renderizar.renderizar_corte(dict(corte), videos, {"V1": {"palavras": [], "segmentos": []}}, cfg, tmp_path / "trab", final, previa=True)
-    janela = J.renderizar_janela(corte, videos, {"V1": []}, cfg, 0.0, 6.0, None, tmp_path / "j.mp4")
+    renderizar.renderizar_corte(dict(corte), videos, {v: {"palavras": [], "segmentos": []} for v in ("V1", "n")}, cfg, tmp_path / "trab", final, previa=True)
+    janela = J.renderizar_janela(corte, videos, {"V1": [], "n": []}, cfg, 0.0, 6.0, None, tmp_path / "j.mp4")
 
     def toca(arq, f):
         x = som(arq, 0, 6.0)

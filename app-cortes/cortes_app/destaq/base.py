@@ -431,7 +431,10 @@ def _atrasos_do(ident: str, caminho: str) -> tuple:
 def atrasos(caminho) -> tuple:
     """(s até a imagem começar, s até o som começar) no relógio do arquivo; 0 no arquivo comum. Um clipe baixado pode ter um
     dos dois começando depois, e quem só zera o começo de cada um tira o som da boca e o bipe do palavrão."""
-    return _atrasos_do(_id_arquivo(caminho), str(caminho))
+    try:
+        return _atrasos_do(_id_arquivo(caminho), str(caminho))
+    except OSError:                      # o arquivo sumiu: quem for abrir reclama
+        return 0.0, 0.0
 
 
 def falas_no_relogio(caminho, falas):
