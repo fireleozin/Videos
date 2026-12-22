@@ -1,4 +1,4 @@
-# Destaq Cut — contrato de construção (versão 0.3, 22/12/2026)
+# Destaq Cut — contrato de construção (versão 0.4, 22/12/2026)
 
 Este arquivo é a combinação entre as equipes que constroem o Destaq Cut ao mesmo tempo. **Os nomes, campos e formatos
 daqui já estão em uso por mais de uma equipe: não troque sem avisar o coordenador.** O que ainda não está aqui, cada
@@ -236,6 +236,19 @@ Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado,
 - `*.mudar` para um momento cortado é recusado, igual ao `item.mover`. `trecho` manda mais que `copia` quando vêm os dois.
 - `itens[].estado` da mídia ganhou `erro` (não deu para baixar: o vídeo sai sem ele, com aviso).
 
+**Mudou na 0.4** (só acrescenta; casos novos no fim do `ops.json`):
+
+- `efeito.inserir`/`efeito.mudar` de **replay** aceitam `vezes` (1 a 4; sem o campo, 1 vez).
+- `legenda.estilo` só aceita os estilos que existem (`ESTILOS_LEGENDA`, os mesmos de `config.py`).
+- `ref` recusa pasta `..`, `.` ou vazia, mas "a..b.wav" é um nome válido.
+- **Ctrl+Z** (`desfazer` sem número) desfaz o que **entrou por último** no vídeo, mesmo que tenha sido pedido antes de outros.
+- **Pedido que espera** (pergunta aberta ou fala que não terminou): o pedido e a pendência nascem juntos e, quando ele entra no
+  vídeo, **continua com o mesmo `n`**. Funções em `ops.py`, todas devolvem projeto novo com `rev` + 1:
+  `pendurar(proj, resposta, por, frase_pedida, resumo, uid, quando)` → `{projeto, pedido, pendencia}`;
+  `trocar_pendencia(proj, pid, resposta)` (a fala chegou e virou pergunta: mesmo cartão);
+  `atender(proj, pid, ops, resumo, quando)` → como `registrar`; `dispensar(proj, pid)`;
+  `acertar_midias(proj, estado_de)` (o meme baixou, ou não veio: só o `estado` do item muda).
+
 ## 7. Resposta do chat
 
 ```python
@@ -269,6 +282,14 @@ função ou null, "ia": {"pode":bool}}`.
 
 `regra`: `{"chave":"legenda.dinheiro","pergunta_cortes":true}` quando a frase diz "sempre" (o app pergunta UMA vez se vale
 também nos cortes automáticos). `botoes`: `{"id","rotulo"}`. Texto do chat é puro, curto, sem link e sem termo técnico.
+
+**Pergunta e resposta.** `escolher`, `confirmar`, `completar`, `baixar` e `esperando` viram uma pendência (`projeto.pendencias`:
+`{"id":"p3","n":11,"resposta":{…}}`); os outros tipos, não. `guardado` é sempre
+`{"frase","agulha","selecionado","ultimo"}`. Resposta por texto a um `completar`: `interprete.completar(guardado, texto, ctx)`.
+Fala que chegou: `interpretar(guardado["frase"], {**ctx, "agulha": guardado["agulha"], "selecionado": guardado["selecionado"]})`.
+`varios`: cada parte que pergunta tem a própria pendência (`partes[i].pendencia`) e cada parte aplicada o próprio pedido
+(`partes[i].pedido`). Quando a pendência continua viva com outra `resposta`, a tela mostra a resposta **nova**, no mesmo cartão.
+A tela mostra **todas** as `linhas` e `avisos` de uma resposta da IA antes de "Aplicar".
 
 Duas regras valem para tudo: **"isso", "essa parte"** = item escolhido, senão a frase da agulha, senão 3 s a partir dela;
 **"mais", "maior", "outra cor"** = último item mexido.
@@ -336,8 +357,30 @@ def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=
 | `POST /api/destaq/{id}/ia/estimar` · `POST /api/destaq/{id}/ia` · `GET|DELETE /api/destaq/ia/{pedido}` | `mapas/ia.md` §2 |
 | `POST /api/destaq/{id}/religar` | `{"video","caminho"}` ("o vídeo mudou de lugar") |
 | `DELETE /api/destaq/{id}` · `POST /api/destaq/{id}/restaurar` | vai para a lixeira por 30 dias |
+| `DELETE /api/destaq/{id}/gerar` | cancela a geração ou tira da fila → `{"ok":true}` |
+| `POST /api/destaq/{id}/preparar` | `{"video":"V1"}`: refaz o preparo que deu erro |
+| `POST /api/escolher_videos` | `{"um":false}` → `{"arquivos":[{"caminho","nome","tamanho"}]}` (cancelou = lista vazia; sem janela do Windows = 404) |
+| `POST /api/destaq/ditado` | o som gravado no campo do chat → `{"texto","aviso"}` |
+| `POST /api/destaq/celular` | abre o recebimento pelo QR → `{"id","url","qr":"data:image/…","expira_em":900}` |
+| `GET /api/destaq/celular/{id}` | → `{"estado":"esperando|recebendo|parado","arquivos":[{"nome","tamanho","recebido","caminho":null|"…","erro":null|"…"}]}` |
+| `DELETE /api/destaq/celular/{id}` | fecha; o que já chegou inteiro continua valendo |
+
+Os formatos exatos são os de `web/src/api/tiposDestaq.ts` (a tela já roda com eles). O que a 0.4 fixou:
+
+- `/ia/estimar` recebe `{"frase","agulha","selecionado"}` e `/ia`, os mesmos mais `uid` → `{"pedido"}`. Pedir sem ter visto o custo
+  daquela frase há pouco devolve **428** com a estimativa: a tela mostra o cartão do custo.
+- Estado do projeto na lista: `preparando | editando | fila | gerando | pronto | erro`, com `progresso` (0 a 1) quando anda.
+- `/gerar` com vídeo da linha do tempo sumido → **409** com a frase; vídeo que não aparece no vídeo final não atrapalha.
+- `/religar` com arquivo de outro tamanho e outra duração → **409**; dando certo, sobe o `rev`.
+- `placa.ignorar` pela rota pode vir como `{"video","s","ponto_no_quadro":{"x","y"}}` (0 a 1 do quadro do **projeto**): o app acha a
+  placa que está ali e troca pela área certa; não achou = recusada.
+- `janela`: `de` e `ate` no relógio **final**; arquivo com faixa (206).
+- Mudança do próprio app (a fala trouxe um item que esperava, um meme baixou) também sobe o `rev` e chega pelo `/estado`.
 
 `preparo`: `{"V1":{"arquivo":"ok","onda":"ok","fala":{"estado":"fazendo","ate_s":620},"placas":{…},"base":{"estado":"fazendo","partes":[{"de":0,"ate":60,"url":"…"}],"url":null},"original":{"url":"…"}}}`.
+**A base vem só em partes** de ~60 s (`url` fica sempre null; `estado:"ok"` quando `partes` cobre o vídeo inteiro) e o som num
+arquivo só. Refazer uma parte ("Não é placa") cria um arquivo com **outro nome**: a `url` da parte muda e a antiga continua
+abrindo por alguns minutos.
 Enquanto a base não chega, o player toca o **original**, com o aviso "Aqui a placa ainda aparece; no vídeo pronto sai
 borrada" (chave `previa_original`, ligada). Se o navegador não tocar o original (HEVC), toca os pedaços da base que houver.
 
@@ -353,7 +396,8 @@ def buscar(texto: str, midia: str | None = None, usados=(), limite: int = 3) -> 
 # cortes_app/destaq/midia_item.py   (o editor_render e o Mistura chamam; a imagem entra por UM gancho no editor_render)
 def info_midia(item, pasta, ow, oh, dur, fps) -> dict | None     # {"caminho","tipo","modo","fundo","tem_audio"}
 def lugar(item, ow, oh, rostos, ocupado) -> dict                 # {"x_pct","y_pct","larg_pct"}: resolve o "auto" e grava no item
-def ganho_item(item) -> float                                    # dB; a prévia da tela usa o MESMO número
+def ganho_item(item) -> float                                    # dB; a prévia da tela usa o MESMO número (já serve para som
+                                                                 # mono e para música por pedaço: não some nem tire nada; -120 = mudo)
 # efeitos.Mistura ganha: itens=[(arquivo, t, dur, ganho_db, comeco)] e musicas=[(arquivo, ganho_db, ini, fim, comeco)]
 # cortes_app/destaq/sugerir.py
 def sugerir(ctx: dict, cfg: dict) -> list[dict]                  # operações prontas, "por":"sugestao", com "motivo"

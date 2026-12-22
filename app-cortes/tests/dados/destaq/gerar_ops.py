@@ -111,6 +111,10 @@ CASOS = [
     ("o pedaço indicado manda mais que o número da cópia", [COPIA], [texto(10, trecho="t1", copia=1), texto(20, trecho="t4", copia=0)]),
     ("sugestão guarda o motivo e o grupo", [], [texto(10, motivo="Falou quanto  ganhou", grupo="sg1", por="sugestao")]),
     ("meme que não baixou", [V("midia.inserir", 50, 53, origem="meme", ref="p_x", midia="video", estado="esperando")], [{"op": "midia.mudar", "id": "i1", "estado": "erro"}]),
+    # acrescentados na 0.4 (pedidos da equipe do chat)
+    ("replay que repete", [], [V("efeito.inserir", 10, 12, tipo="replay", vezes=2), V("efeito.inserir", 20, 22, tipo="replay", vezes=9), V("efeito.inserir", 30, 31, tipo="zoom", vezes=3), {"op": "efeito.mudar", "id": "i1", "vezes": 3}]),
+    ("estilo da legenda só da lista", [], [{"op": "regra.definir", "chave": "legenda.estilo", "valor": "branca"}, {"op": "regra.definir", "chave": "legenda.estilo", "valor": "inventado"}]),
+    ("nome de arquivo com dois pontos no meio", [], [{**MEME, "origem": "arquivo", "ref": "sons/a..b.mp4"}, {**MEME, "origem": "arquivo", "ref": "sons/../b.mp4"}, {**MEME, "origem": "arquivo", "ref": "./b.mp4"}]),
 ]
 
 
