@@ -4,7 +4,8 @@ Quem sabe do acervo é o destaq/midia_item.py (arquivo, lugar na tela e momento)
 mesmos itens entra por midia_item.por_som. Item que não dá para usar sai com aviso; o vídeo sai do mesmo jeito.
 
 O que a pessoa trouxe (origem "arquivo") tem a mesma proteção da filmagem: a placa é procurada e borrada numa cópia, e o vídeo
-entra sem som, porque ninguém ouviu a fala dele (palavrão, telefone, endereço). Item com "protegido": true já vem tratado.
+entra sem som, porque ninguém ouviu a fala dele (palavrão, telefone, endereço). "som_protegido": true = o núcleo já ouviu e o arquivo é a cópia com bipe; a placa é procurada
+sempre.
 """
 from __future__ import annotations
 
@@ -42,7 +43,7 @@ def _momento(e: dict, info_trechos: list, total: float, fps: int):
 
 # ------------------------------------------------------------------ proteção do que a pessoa trouxe
 def _da_pessoa(e: dict) -> bool:
-    return e.get("origem") == "arquivo" and e.get("protegido") is not True
+    return e.get("origem") == "arquivo"
 
 
 def som_protegido(corte: dict, cfg: dict, avisos: list) -> dict:
@@ -50,7 +51,7 @@ def som_protegido(corte: dict, cfg: dict, avisos: list) -> dict:
     from . import acervo, midia_item
     calados = []
     for e in midia_item._com_som(corte):
-        if e.get("midia") != "video" or not _da_pessoa(e):
+        if e.get("midia") != "video" or not _da_pessoa(e) or e.get("som_protegido") is True:
             continue
         cam = acervo.caminho("arquivo", str(e.get("ref") or ""), cfg.get("_projeto"))
         if cam is not None and midia_item._tem_audio(cam):

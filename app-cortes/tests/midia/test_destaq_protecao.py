@@ -68,11 +68,12 @@ def test_video_da_pessoa_sai_com_a_placa_borrada_e_sem_som(pronto, video, tmp_pa
     assert abs(M.numero(qj[15]) - (60 + comeco * 30)) <= 1
 
 
-def test_chave_desligada_ou_item_ja_tratado_nao_mexe(pronto, video, tmp_path, monkeypatch):  # noqa: F811
+def test_som_ja_ouvido_entra_e_a_placa_continua_borrada(pronto, video, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(acervo, "caminho", lambda *a, **k: M.Path(video))
-    c = cena(item(protegido=True))
+    c = cena(item(som_protegido=True))
     s = M.final(video, dict(pronto, limpar_audio=False), c, tmp_path)
-    assert (M.letras(M.quadros(s, 960, 540)[60]) or 0) > 40 and "sem som" not in avisos(c)
+    vistos = [M.letras(q) for q in M.quadros(s, 960, 540)[10:110:10]]
+    assert vistos == [0] * 10 and "sem som" not in avisos(c), vistos
     c = cena(item())
     s = M.final(video, dict(pronto, limpar_audio=False, desfocar_placas=False), c, tmp_path, "desligada")
     assert (M.letras(M.quadros(s, 960, 540)[60]) or 0) > 40 and "sem som" in avisos(c)      # o dado pessoal vale sempre

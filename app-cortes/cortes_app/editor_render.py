@@ -42,7 +42,6 @@ DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 
 DUR_ANIMACAO_MAX = 600.0   # animação do app pode durar o corte todo (moldura REC)
 MAX_EDICOES = 40
 PASSADAS_POR_BLOCO = 10     # projeto do Destaq Cut: velocidade, pausa acelerada e replay (ver _blocos)
-MAX_DESFOQUES = 12
 MAX_AREAS_TRECHO = 160       # pedaços borrados num trecho (o grafo do FFmpeg pesa com mais); ver juntar_areas
 JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão entre elas são "contíguas"
 JUNTAR_PEDACO = 1.2          # s: tamanho alvo de um pedaço juntado (caixa = união das áreas dele)
@@ -171,7 +170,7 @@ def _edicoes_do_render(corte: dict) -> list:
 
 def normalizar_desfoques(lista) -> list:
     out = []
-    for d in (lista if isinstance(lista, list) else [])[:MAX_DESFOQUES]:
+    for d in lista if isinstance(lista, list) else []:       # sem limite: borrão que some calado é placa à mostra
         if not isinstance(d, dict) or d.get("ligado") is False:
             continue
         x, y, w, h = (_f(d.get(k)) for k in ("x", "y", "w", "h"))
@@ -1528,9 +1527,9 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
                 w0, w1 = float(w[0]), float(w[1])
             except (TypeError, ValueError, IndexError):
                 continue
-            # destaq: no projeto, também o palavrão que o corte partiu ao meio (o resto dele ainda se ouve)
-            comeca = a - 0.05 <= w0 < b or corte.get("manter_tudo") and w0 < b and min(w1, pausas._fim_real(w)) > a
-            if not comeca or not e_palavrao(str(w[2]), cfg):
+            # o trecho também pode começar no meio do palavrão: o resto dele (0,1 s ou mais) ainda se ouve
+            dentro = a - 0.05 <= w0 < b or (w0 < a and pausas._fim_real((w0, w1, w[2])) - a >= 0.1)
+            if not dentro or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
             if coberto(vid, ini) or liberado(vid, ini):

@@ -117,3 +117,15 @@ def test_avisos_da_janela_sao_so_dela(monkeypatch):
 def test_frase_do_modo_seguro_num_projeto():
     from cortes_app.renderizar import _linha_relatorio
     assert "memes" in _linha_relatorio({"seguro": True, "segundos": 9}) and "sem" not in _linha_relatorio({"seguro": True, "projeto": True})
+
+
+def test_nenhum_desfoque_a_mao_some(tmp_path):
+    """Eram só os 12 primeiros, e o 13º ficava de fora sem aviso: numa placa marcada à mão, ela aparecia."""
+    from cortes_app import editor_render as E
+    d = [{"id": f"d{k}", "video": "V1", "inicio": k, "fim": k + 1, "x": 0.1, "y": 0.1, "w": 0.2, "h": 0.1, "motivo": "placa"} for k in range(300)]
+    assert [x["id"] for x in E.normalizar_desfoques(d)] == [f"d{k}" for k in range(300)]
+    ar = E.areas_borrar({"desfoques": d, "placas_auto": False}, {}, "V1", "x.mp4", None, 250.0, 252.0)
+    assert len(ar) == 2
+    juntos = [dict(x, inicio=0, fim=2, x=0.003 * k) for k, x in enumerate(d)]
+    t = E.extras_trecho({"desfoques": juntos, "placas_auto": False}, {}, "V1", "x.mp4", None, 0.0, 2.0, "cinema", "horizontal", False, pasta=tmp_path)
+    assert t["borrar"] and max(a["x"] + a["w"] for a in t["borrar"]) > 0.99
