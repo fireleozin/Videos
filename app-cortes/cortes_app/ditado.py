@@ -36,6 +36,19 @@ def transcrever_arquivo(caminho: Path, cfg: dict | None = None) -> str:
 
 
 def transcrever_bytes(dados: bytes, sufixo: str = ".webm") -> str:
+    """O pedido ditado de um lote (até 600 caracteres)."""
+    from .pedido import limpar_pedido
+    return limpar_pedido(_ouvir(dados, sufixo))
+
+
+def ditar_no_chat(dados: bytes, sufixo: str = ".webm") -> dict:
+    """Microfone do chat: {"texto", "aviso"}. Cabe 1 minuto de fala; se passar, o aviso diz até onde foi."""
+    from .pedido import limpar_com_aviso
+    texto, aviso = limpar_com_aviso(_ouvir(dados, sufixo))
+    return {"texto": texto, "aviso": aviso}
+
+
+def _ouvir(dados: bytes, sufixo: str) -> str:
     """Grava num temporário de dados/tmp, transcreve e apaga (sempre)."""
     if not dados:
         raise ErroDitado("Não chegou nenhum áudio. Tente gravar de novo.")
@@ -48,7 +61,7 @@ def transcrever_bytes(dados: bytes, sufixo: str = ".webm") -> str:
     try:
         arq.write_bytes(dados)
         try:
-            texto = transcrever_arquivo(arq)
+            return transcrever_arquivo(arq)
         except ErroDitado:
             raise
         except Exception as e:  # noqa: BLE001
@@ -58,5 +71,3 @@ def transcrever_bytes(dados: bytes, sufixo: str = ".webm") -> str:
             arq.unlink(missing_ok=True)
         except OSError:
             pass
-    from .pedido import limpar_pedido
-    return limpar_pedido(texto)

@@ -28,7 +28,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, efeitos, midia, pausas
-from .destaq import tempo
+from .destaq import efeitos_projeto, tempo
 
 TIPOS = ("velocidade", "replay", "congelar", "zoom", "tremor", "transicao", "pronto")
 TIPOS_TEMPO = ("velocidade", "replay")          # mudam a duração: feitos depois do vídeo montado
@@ -41,6 +41,7 @@ DUR_FAIXA = {"velocidade": (0.4, 30.0), "replay": (0.5, 6.0), "congelar": (0.3, 
              "tremor": (0.2, 3.0), "pronto": (0.3, 8.0)}
 DUR_ANIMACAO_MAX = 600.0   # animação do app pode durar o corte todo (moldura REC)
 MAX_EDICOES = 40
+PASSADAS_POR_BLOCO = 10     # projeto do Destaq Cut: velocidade, pausa acelerada e replay (ver _blocos)
 MAX_DESFOQUES = 12
 MAX_AREAS_TRECHO = 160       # pedaços borrados num trecho (o grafo do FFmpeg pesa com mais); ver juntar_areas
 JUNTAR_FOLGA = 0.1           # s: áreas da mesma placa com até isso de vão entre elas são "contíguas"
@@ -154,6 +155,20 @@ def normalizar_edicoes(lista) -> list:
     return out
 
 
+def _edicoes_do_render(corte: dict) -> list:
+    """As edições que este módulo aplica: no projeto do Destaq Cut, só os efeitos prontos (zoom, raiva, velocidade… são
+    de destaq/efeitos_projeto.py e destaq/tempo.py)."""
+    eds = corte.get("edicoes")
+    if corte.get("_proj") is None:
+        return normalizar_edicoes(eds)
+    prontos = [e for e in (eds if isinstance(eds, list) else []) if isinstance(e, dict) and e.get("tipo") == "pronto"]
+    out = []
+    for e in prontos:              # um por vez: sem o limite de 40, que cortaria calado
+        for x in normalizar_edicoes([e]):
+            out.append(dict(x, trecho=e["trecho"]) if isinstance(e.get("trecho"), str) else x)
+    return out
+
+
 def normalizar_desfoques(lista) -> list:
     out = []
     for d in (lista if isinstance(lista, list) else [])[:MAX_DESFOQUES]:
@@ -199,7 +214,11 @@ def tempo_final(info_trechos: list, video: str, s: float):
 
 
 def _janela(info_trechos: list, e: dict, total: float):
-    """(t0, t1) no vídeo montado de uma edição com início e fim, ou None se caiu fora do corte."""
+    """(t0, t1) no vídeo montado de uma edição com início e fim, ou None se caiu fora do corte. No projeto do Destaq Cut,
+    respeita o `trecho` do item e dá None se o pedaço todo foi cortado (tempo na grade de quadros)."""
+    proj = info_trechos[0].get("proj") if info_trechos else None
+    if proj:
+        return efeitos_projeto.janela(proj, e)
     t0 = tempo_final(info_trechos, e["video"], float(e["inicio"]))
     if t0 is None:
         return None
@@ -1047,7 +1066,13 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
     """Congelar, zoom de impacto, tremor, transição escolhida e efeito pronto (imagem), no vídeo montado e antes da
     legenda. Devolve (rótulo novo, n_ent). Guarda em corte["_edicoes_aplicadas"] o que entrou."""
     aplicadas = corte["_edicoes_aplicadas"] = []
-    eds = normalizar_edicoes(corte.get("edicoes"))
+    if corte.get("_proj") is not None:                 # projeto do Destaq Cut: zoom, tremor, raiva, continua...
+        try:
+            atual, n_ent, feitos = efeitos_projeto.aplicar(corte, atual, entradas, filtros, n_ent, ow, oh, pasta)
+            aplicadas += feitos
+        except Exception as ex:  # noqa: BLE001
+            _avisar(f"Os efeitos do projeto não entraram neste vídeo ({ex}).")
+    eds = _edicoes_do_render(corte)
     if not eds:
         return atual, n_ent
     pasta = Path(pasta)
@@ -1062,26 +1087,8 @@ def filtros_antes_legenda(corte: dict, info_trechos: list, atual: str, entradas:
                 if T is None or T <= 0.1 or T >= total - 0.1:
                     continue
                 est = e["estilo"]
-                if est == "flash":
-                    a_, b_ = max(T - 0.08, 0), min(T + 0.2, total)
-                    filtros.append(f"{atual}eq=brightness='0.85*max(0,1-abs(t-{T:.3f})/0.14)':eval=frame:"
-                                   f"enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
-                    atual = f"[ed{k}]"
-                elif est == "preto":
-                    a_, b_ = max(T - 0.2, 0), min(T + 0.2, total)
-                    filtros.append(f"{atual}eq=brightness='-0.9*max(0,1-abs(t-{T:.3f})/0.2)':"
-                                   f"saturation='1-max(0,1-abs(t-{T:.3f})/0.2)':eval=frame:"
-                                   f"enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
-                    atual = f"[ed{k}]"
-                elif est == "desfoque":
-                    a_, b_ = max(T - 0.12, 0), min(T + 0.12, total)
-                    filtros.append(f"{atual}gblur=sigma={14 * esc:.1f}:enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
-                    atual = f"[ed{k}]"
-                elif est == "glitch":
-                    a_, b_ = max(T - 0.1, 0), min(T + 0.14, total)
-                    d_ = max(int(14 * esc), 2)
-                    filtros.append(f"{atual}rgbashift=rh=-{d_}:bh={d_}:enable='between(t,{a_:.3f},{b_:.3f})',"
-                                   f"noise=alls=28:allf=t:enable='between(t,{a_:.3f},{b_:.3f})'[ed{k}]")
+                if est != "zoom":
+                    filtros.append(f"{atual}{efeitos_projeto.filtro_transicao(est, T, total, esc)}[ed{k}]")
                     atual = f"[ed{k}]"
                 else:   # zoom rápido entrando na cena nova
                     a_, b_ = max(T - 0.05, 0), min(T + 0.45, total)
@@ -1214,11 +1221,13 @@ def pecas_do_projeto(corte: dict, fps: int):
     return None if ps is None else [(x / fps, y / fps, (y - x) / n, que == "replay") for x, y, _, n, que in ps]
 
 
-def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: bool) -> list:
-    """Filtros de uma passada do projeto: número exato de quadros na imagem e no som."""
+def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: bool, q_base: int = 0,
+                    s_base: float = 0.0) -> list:
+    """Filtros de uma passada do projeto: número exato de quadros na imagem e no som. q_base e s_base: o quadro e o
+    instante em que a entrada começa (vídeo montado em blocos, _montar_em_blocos)."""
     x, y, v, n, que = passada
     m, dd = y - x, n / fps
-    imagem = f"[vs{j}]trim=start_frame={x}:end_frame={y},setpts=PTS-STARTPTS"
+    imagem = f"[vs{j}]trim=start_frame={x - q_base}:end_frame={y - q_base},setpts=PTS-STARTPTS"
     if m != n or que == "replay":
         if que == "replay":
             imagem += (f",scale={int(W * 1.06) // 2 * 2}:{int(H * 1.06) // 2 * 2}:flags=bicubic,crop={W}:{H},"
@@ -1227,21 +1236,22 @@ def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: b
             imagem += f",tmix=frames={min(int(m / n), 8)}"        # rastro do movimento: não pisca
         imagem += (f",setpts=PTS*{n}/{m},fps={fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                    f"setpts=PTS-STARTPTS")
+    s0, s1 = x / fps - s_base, y / fps - s_base
     out = [f"{imagem},setsar=1,format=yuv420p[pv{j}]"]
     if not com_som:
         return out
     justo = f"atrim=end={dd:.6f},apad=whole_dur={dd:.6f},asetpts=N/SR/TB"
     fd = min(0.012, dd / 4)
     fades = f"afade=t=in:st=0:d={fd:.4f},afade=t=out:st={max(dd - fd, 0):.4f}:d={fd:.4f}"
-    corta = f"[as{j}]atrim=start={x / fps:.6f}:end={y / fps:.6f},asetpts=PTS-STARTPTS"
+    corta = f"[as{j}]atrim=start={s0:.6f}:end={s1:.6f},asetpts=PTS-STARTPTS"
     if m == n and que != "replay":
         out.append(f"{corta}[pa{j}]")            # velocidade normal: som intocado, sem mexer na emenda
     elif que == "pausa" and dd >= 0.1:
         # som ambiente da própria pausa em velocidade normal (o começo e o fim dela): atempo borbulha no ruído
         q = dd / 2 + 0.02
         out += [f"[as{j}]asplit=2[aa{j}][ab{j}]",
-                f"[aa{j}]atrim=start={x / fps:.6f}:end={x / fps + q:.6f},asetpts=PTS-STARTPTS[ac{j}]",
-                f"[ab{j}]atrim=start={y / fps - q:.6f}:end={y / fps:.6f},asetpts=PTS-STARTPTS[ad{j}]",
+                f"[aa{j}]atrim=start={s0:.6f}:end={s0 + q:.6f},asetpts=PTS-STARTPTS[ac{j}]",
+                f"[ab{j}]atrim=start={s1 - q:.6f}:end={s1:.6f},asetpts=PTS-STARTPTS[ad{j}]",
                 f"[ac{j}][ad{j}]acrossfade=d=0.04:c1=qsin:c2=qsin,{justo}[pa{j}]"]
     elif v > tempo.VEL_COM_SOM + 1e-6 or que == "pausa":
         out.append(f"{corta},volume=0,atrim=end={min(dd, m / fps):.6f},{justo}[pa{j}]")
@@ -1254,12 +1264,78 @@ def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: b
     return out
 
 
+def _blocos(passadas: list) -> list:
+    """[(i0, i1)] das passadas de cada bloco. Cada passada segura alguns quadros na memória até o fim do comando (~35 MB
+    em 1080p) e o replay guarda tudo o que ele repete: um projeto com 130 pausas aceleradas pediria uns 9 GB. Em blocos de
+    até PASSADAS_POR_BLOCO, sempre andando para a frente (o replay abre outro), a memória não cresce com a duração."""
+    out, i0 = [], 0
+    for i in range(1, len(passadas) + 1):
+        if i == len(passadas) or i - i0 >= PASSADAS_POR_BLOCO or passadas[i][0] < passadas[i - 1][1]:
+            out.append((i0, i))
+            i0 = i
+    return out
+
+
+def _montar_em_blocos(arquivo: Path, som: Path | None, passadas: list, fps: int, W: int, H: int, cod_v: list, taxa: str,
+                      pasta: Path, temp: Path) -> None:
+    """As passadas do projeto, um FFmpeg por bloco, e a junção sem recodificar a imagem. `som` = arquivo do som, ou None."""
+    feitos, listas = [], {"v": [], "a": []}
+    fontes = [arquivo] if som in (None, arquivo) else [arquivo, som]
+    try:
+        for b, (i0, i1) in enumerate(_blocos(passadas)):
+            grupo = passadas[i0:i1]
+            x0, y1 = grupo[0][0], max(p[1] for p in grupo)
+            q_base = max(x0 - fps // 2, 0)              # meio segundo de folga: o AAC precisa de um embalo
+            # 10 ms antes do quadro: o primeiro quadro que sai da entrada é sempre o q_base
+            s_base = round(q_base / fps - 0.01, 6) if q_base else 0.0
+            ent = []
+            for f in fontes:
+                ent += (["-ss", f"{s_base:.6f}"] if q_base else []) + ["-t", f"{y1 / fps - s_base + 0.5:.3f}", "-i",
+                                                                       str(f.resolve())]
+            n, filtros, cat = len(grupo), [], ""
+            filtros.append(f"[0:v]split={n}" + "".join(f"[vs{j}]" for j in range(n)) if n > 1 else "[0:v]null[vs0]")
+            if som:
+                a = f"[{len(fontes) - 1}:a]"
+                filtros.append(f"{a}asplit={n}" + "".join(f"[as{j}]" for j in range(n)) if n > 1 else f"{a}anull[as0]")
+            for j, p in enumerate(grupo):
+                filtros += _filtro_passada(j, p, fps, W, H, bool(som), q_base, s_base)
+                cat += f"[pv{j}][pa{j}]" if som else f"[pv{j}]"
+            filtros.append(f"{cat}concat=n={n}:v=1:a={int(bool(som))}[cv]" + ("[ca]" if som else ""))
+            filtros.append(f"[cv]fps={fps},format=yuv420p[vout]")
+            nome = f"editor_b{b:03d}"
+            (pasta / f"{nome}.txt").write_text(";\n".join(filtros), encoding="utf-8")
+            saidas = ["-map", "[vout]"] + cod_v + ["-an", f"{nome}.mp4"]
+            feitos += [pasta / f"{nome}.txt", pasta / f"{nome}.mp4", pasta / f"{nome}.wav"]
+            listas["v"].append(f"file '{nome}.mp4'")
+            if som:
+                saidas += ["-map", "[ca]", "-c:a", "pcm_s16le", "-ar", "48000", f"{nome}.wav"]
+                listas["a"].append(f"file '{nome}.wav'")
+            dur = sum(p[3] for p in grupo) / fps
+            midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent
+                        + midia.args_filtro_arquivo(f"{nome}.txt") + saidas,
+                        cwd=str(pasta), timeout=max(600.0, dur * 20), parado=120.0, duracao=dur)
+        junta = []
+        for q, lista in listas.items():
+            if lista:
+                (pasta / f"editor_lista_{q}.txt").write_text("\n".join(lista) + "\n", encoding="utf-8")
+                feitos.append(pasta / f"editor_lista_{q}.txt")
+                junta += ["-f", "concat", "-safe", "0", "-i", f"editor_lista_{q}.txt"]
+        total = sum(p[3] for p in passadas) / fps
+        midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + junta + ["-map", "0:v", "-c:v", "copy"]
+                    + (["-map", "1:a", "-c:a", "aac", "-b:a", taxa, "-ar", "48000"] if som else [])
+                    + ["-movflags", "+faststart", str(temp.resolve())],
+                    cwd=str(pasta), timeout=max(600.0, total * 5), parado=120.0, duracao=total)
+    finally:
+        for f in feitos:
+            f.unlink(missing_ok=True)
+
+
 def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, pasta: Path, previa: bool,
                   enc: str, fps: int):
     """Sons prontos e velocidade/replay no vídeo já montado (com a legenda). Troca o arquivo no lugar e devolve a
     duração nova; None quando não há nada a fazer (ou se falhar: o vídeo sem esses efeitos fica valendo)."""
     corte.pop("_pecas_tempo", None)
-    eds = normalizar_edicoes(corte.get("edicoes"))
+    eds = _edicoes_do_render(corte)
     do_projeto = pecas_do_projeto(corte, fps) if tem_efeito_de_tempo(corte) else None
     if not eds and not do_projeto:
         return None
@@ -1312,6 +1388,7 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
         filtros.append(f"[0:a]{''.join(mix)}amix=inputs={len(mix) + 1}:normalize=0:duration=first,"
                        f"alimiter=limit=0.94:level=disabled[amx]")
         rot_a = "[amx]"
+    filtros_som = list(filtros)
     pecas = do_projeto or (_pecas(total, vels, replays) if (vels or replays) else [(0.0, total, 1.0, False)])
     n = len(pecas)
     if muda_tempo:
@@ -1356,11 +1433,26 @@ def pos_processar(arquivo: Path, corte: dict, info_trechos: list, total: float, 
     pasta.mkdir(parents=True, exist_ok=True)
     arq_f.write_text(";\n".join(filtros), encoding="utf-8")
     temp = arquivo.with_name(arquivo.stem + "_ed" + arquivo.suffix)
+    em_blocos = bool(do_projeto) and len(_blocos(corte["_passadas"])) > 1     # filtro_editor.txt fica só para conferência
+    taxa = "128k" if previa else "192k"
     base_args = [midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent
 
     def rodar(cv):
+        if em_blocos:
+            som = arquivo if inf.tem_audio else None
+            if sons:                  # os sons prontos entram antes, no tempo do vídeo montado
+                som = pasta / "editor_som.wav"
+                (pasta / "filtro_editor_som.txt").write_text(";\n".join(filtros_som), encoding="utf-8")
+                midia.rodar(base_args + midia.args_filtro_arquivo("filtro_editor_som.txt")
+                            + ["-map", rot_a, "-c:a", "pcm_s16le", "-ar", "48000", "-rf64", "auto", str(som.resolve())],
+                            cwd=str(pasta), timeout=max(600.0, total * 5), parado=120.0, duracao=total)
+            try:
+                return _montar_em_blocos(arquivo, som, corte["_passadas"], fps, inf.largura, inf.altura, cv, taxa, pasta, temp)
+            finally:
+                if sons:
+                    som.unlink(missing_ok=True)
         midia.rodar(base_args + midia.args_filtro_arquivo(arq_f.name) + mapa + cv
-                    + ["-c:a", "aac", "-b:a", "128k" if previa else "192k", "-ar", "48000", "-movflags", "+faststart",
+                    + ["-c:a", "aac", "-b:a", taxa, "-ar", "48000", "-movflags", "+faststart",
                        str(temp.resolve())], cwd=str(pasta), timeout=max(600.0, novo * 20), parado=120.0, duracao=novo)
     try:
         try:

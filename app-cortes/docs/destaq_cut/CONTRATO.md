@@ -1,4 +1,4 @@
-# Destaq Cut — contrato de construção (versão 0, 21/12/2026)
+# Destaq Cut — contrato de construção (versão 0.5, 22/12/2026)
 
 Este arquivo é a combinação entre as equipes que constroem o Destaq Cut ao mesmo tempo. **Os nomes, campos e formatos
 daqui já estão em uso por mais de uma equipe: não troque sem avisar o coordenador.** O que ainda não está aqui, cada
@@ -178,7 +178,84 @@ def validar(op: dict, proj: dict) -> tuple[dict | None, str | None]      # (norm
 def aplicar(proj: dict, ops: list, por: str) -> tuple[dict, list, list]  # (projeto novo, inversas, recusadas [{"i","motivo"}])
 def confirma(ops: list, proj: dict) -> str | None                        # frase de confirmação, ou None
 ```
-Casos compartilhados entre Python e TypeScript: `tests/dados/destaq/ops.json`, `[{"nome","antes","ops","depois"}]` (dono: núcleo).
+Casos compartilhados entre Python e TypeScript: `tests/dados/destaq/ops.json`,
+`[{"nome","antes","ops","recusadas":[índices],"depois":{só as chaves do projeto que mudam}}]` (dono: núcleo; refeito por
+`gerar_ops.py`, ao lado). `depois` se compara chave por chave, na ordem das listas.
+
+### 6.1 O que a tabela pronta fixou (versão 0.2)
+
+Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado, menos onde diz **mudou**.
+
+- **Tabela para a IA:** cada entrada de `OPS` é `{"rotulo","campos":{nome:{"tipo","min","max","valores","nulo","lista"}},"exige":[],"ia":bool}`.
+  Tipos: `video, seg, num, int, bool, cor, texto, opcao, pos, ancora, id, tmp, chave, ref, params, regra, valor_regra`.
+  Número fora do limite vai para a ponta; valor sem sentido é recusado com frase em português.
+- **Também existem:** `executar(proj, ops, por)` → `{projeto, inversas, recusadas, avisos:[{"i","texto"}], feitas, alvos}`;
+  `registrar(proj, ops, por, frase_pedida, resumo, uid, quando, grupo, estado)`, `desfazer(proj, n=None)` e
+  `refazer(proj, n=None)` → `{projeto, pedido, recusadas, avisos}`; `frase(op, proj, quando)` e `resumir(ops, proj, quando)` para
+  "O que eu pedi" (`quando(video, s)` = segundos do vídeo final); `publico(proj)`; `novo_projeto(...)`;
+  `trecho_do_item(proj, item)`; `confirma(ops, proj, por="chat", pausas_s=None)`: na mão só placa e formato perguntam.
+  `avisos` também vem na resposta de `/ops`: efeito esticado além do limite para no limite e avisa.
+- **Pedaço mínimo: 0,1 s.** Sobra menor que isso sai junto com o corte.
+- **Dividir e devolver:** o pedaço da direita de uma divisão feita pela pessoa leva `"dividido": true` e não se junta sozinho.
+  Os dois lados de um corte voltam a ser um pedaço só (fica o id da esquerda).
+- **Pedaço repetido** (`trecho.copiar`): leva `"copia": 1, 2…` e respeita os cortes que já existiam (pode virar mais de um
+  pedaço). O item posto nele também leva `copia`, e o servidor preenche `item.trecho` sempre que o vídeo tem pedaço
+  repetido; `"-"` = o pedaço dele foi cortado. Sem repetição, `trecho` não existe (só na transição). Para pôr ou mover um
+  item na cópia, mande `trecho`. `trecho.cortar` sem `trecho` corta o original; com `trecho`, só aquele pedaço.
+- **O pedido novo vale por cima:** `volume.definir`, `legenda.esconder`, `pausa.mudar`, `fala.devolver` e velocidade ou replay
+  por cima de outro **aparam ou dividem** o antigo (não apagam inteiro). Volume 0 dB = volta ao normal. Mudar a regra geral
+  das pausas não apaga as exceções. `legenda.esconder` e `pausas.excecoes` também têm `id` (`s…`, `e…`).
+- **Transição:** item com `trecho` = o pedaço que começa nela. Sem `trecho`, vai para a emenda a até 1,5 s; longe de emenda,
+  divide ali. Uma por emenda. Não se move: apaga e põe outra.
+- **Durações padrão:** texto 2,5; zoom 1,7; tremor 0,6; imagem parada 1; velocidade 3; replay 2; transição 0,5; raiva 1,5;
+  continua 3; meme, som e imagem 2 s. Máximos em `EFEITOS`. **Zoom esticado além de 4 s passa a segurar** (`fica: true`).
+- **`inteiro: true`** em texto, mídia e música = do começo ao fim do vídeo pronto. No item, `video/inicio/fim` ficam só de
+  referência; na música não existem. `musica` que termina em outro vídeo traz `video_fim`. Música sem `video` nasce inteira.
+- **Narração** é mídia `som` com `papel:"narracao"` e `linha` (segundos no **montado**, com `dur`): não segue nenhuma cena.
+  `abaixar_original_db` abaixa o som do vídeo por baixo dela. `item.mover` nela usa `linha`.
+- **`item.ligar`** vale para item, música e palavra riscada.
+- **Desfoque e placa:** `x, y, w, h` são **fração de 0 a 1** do quadro de origem (igual ao motor), não %.
+- **`legenda.trocar`:** `de` guarda sempre o que a fala transcreveu, mesmo na correção da correção.
+- **`regra.definir` de `legenda.dinheiro`** soma ao que já havia ("deixa azul" não desliga o "R$"). `nos_cortes` pode vir junto.
+- **`id` provisório:** mande `tmp:"tmp-…"` na operação que cria; depois disso o servidor aceita o `tmp-…` no lugar do id.
+- **Desfazer um corte antigo** deixa o vídeo como se ele nunca tivesse existido: o que os outros pedidos mandaram tirar
+  continua fora, mesmo que dois cortes se cruzem. Se não muda nada (um corte maior passa por cima), a resposta traz um aviso.
+- **`motivo`** (até 120 letras) nos itens inseridos e no pedido: por que o app sugeriu. `por` dentro da operação é ignorado:
+  vale o `por` de quem mandou o pedido.
+- O projeto que a tela recebe vem sem `ops`, `inversas`, `cob` nem `com` dentro de `pedidos` (só o que a lista mostra) e sem
+  `prox`, `tmps`, `uids`, `base`, `cob_velha` e `podado`: são anotações do servidor. Cada pedido ganha **`ponto`**
+  (`{"video","s"}` ou null: para onde ir ao tocar nele; num corte, onde ele começa) e **`oculto`** (true = só ligou ou desligou
+  algo na mão; não vale uma linha na lista, mas o Ctrl+Z desfaz).
+
+**Mudou na 0.3** (achados da equipe da tela ao portar; os casos novos estão no fim do `ops.json`):
+
+- `trecho.aparar` estica só até o pedaço vizinho da mesma gravação e avisa; a mesma cena só toca duas vezes se for cópia.
+- `musica.mudar` com `video_fim` igual ao `video` faz a música terminar nele; `inteiro:false` sem lugar é recusado.
+- Item `inteiro` recusa `item.mover`, `item.copiar` e tempo em `*.mudar` (a não ser que venha `inteiro:false` junto; sem tempo,
+  fica no começo com 2,5 s, ou 2 s se for mídia).
+- `*.mudar` para um momento cortado é recusado, igual ao `item.mover`. `trecho` manda mais que `copia` quando vêm os dois.
+- `itens[].estado` da mídia ganhou `erro` (não deu para baixar: o vídeo sai sem ele, com aviso).
+
+**Mudou na 0.4** (só acrescenta; casos novos no fim do `ops.json`):
+
+- `efeito.inserir`/`efeito.mudar` de **replay** aceitam `vezes` (1 a 4; sem o campo, 1 vez).
+- `legenda.estilo` só aceita os estilos que existem (`ESTILOS_LEGENDA`, os mesmos de `config.py`).
+- `ref` recusa pasta `..`, `.` ou vazia, mas "a..b.wav" é um nome válido.
+- **Ctrl+Z** (`desfazer` sem número) desfaz o que **entrou por último** no vídeo, mesmo que tenha sido pedido antes de outros.
+- **Pedido que espera** (pergunta aberta ou fala que não terminou): o pedido e a pendência nascem juntos e, quando ele entra no
+  vídeo, **continua com o mesmo `n`**. Funções em `ops.py`, todas devolvem projeto novo com `rev` + 1:
+  `pendurar(proj, resposta, por, frase_pedida, resumo, uid, quando)` → `{projeto, pedido, pendencia}`;
+  `trocar_pendencia(proj, pid, resposta)` (a fala chegou e virou pergunta: mesmo cartão);
+  `atender(proj, pid, ops, resumo, quando)` → como `registrar`; `dispensar(proj, pid)`;
+  `acertar_midias(proj, estado_de)` (o meme baixou, ou não veio: só o `estado` do item muda).
+
+**Mudou na 0.5** (só acrescenta; a tela não precisa portar nada disto, porque quem desfaz é o servidor):
+
+- **Envio repetido:** `desfazer`, `refazer`, `atender`, `trocar_pendencia` e `dispensar` também aceitam `uid`. O mesmo `uid` outra
+  vez **não faz de novo**: devolve o projeto de agora e o pedido daquela vez. `repetido(proj, uid)` diz o número do pedido que o
+  envio já fez (ou None). O projeto lembra os últimos 1.000 envios.
+- **O lugar de um item volta inteiro ou não volta:** desfazer um "mudou de lugar" antigo devolve vídeo, começo e fim juntos, mesmo que
+  outro pedido tenha aparado o item depois; se outro pedido já o levou para outro lugar, ele fica onde está.
 
 ## 7. Resposta do chat
 
@@ -203,7 +280,7 @@ função ou null, "ia": {"pode":bool}}`.
 | `completar` | falta um pedaço ("Quando você falar o quê?") | `pergunta, guardado` |
 | `esperando` | depende da fala, que ainda não terminou | `guardado, resumo` |
 | `baixar` | o meme ou som não está neste PC | `opcoes, ops` (o item nasce `esperando`) |
-| `nao_achei` | a fala não existe | `resumo` |
+| `nao_achei` | a fala (ou o meme) não existe | `resumo, botoes, guardado` (a fala não existe: dá para dizer onde pôr) |
 | `nao_sei` | não entendeu | `resumo, botoes` (exemplos, pedir à IA) |
 | `nao_da` | entendeu, mas o app não faz; diz o mais perto | `resumo, botoes` |
 | `protegido` | placa, bipe, dado pessoal, voz de terceiro | `resumo, botoes` |
@@ -213,6 +290,19 @@ função ou null, "ia": {"pode":bool}}`.
 
 `regra`: `{"chave":"legenda.dinheiro","pergunta_cortes":true}` quando a frase diz "sempre" (o app pergunta UMA vez se vale
 também nos cortes automáticos). `botoes`: `{"id","rotulo"}`. Texto do chat é puro, curto, sem link e sem termo técnico.
+
+**Pergunta e resposta.** `escolher`, `confirmar`, `completar`, `baixar` e `esperando` viram uma pendência (`projeto.pendencias`:
+`{"id":"p3","n":11,"resposta":{…}}`), e também `nao_achei` quando traz `guardado`; os outros tipos, não. `guardado` é sempre
+`{"frase","agulha","selecionado","ultimo"}`. Resposta por texto a um `completar`: `interprete.completar(guardado, texto, ctx)`.
+Fala que chegou: `interpretar(guardado["frase"], {**ctx, "agulha": guardado["agulha"], "selecionado": guardado["selecionado"]})`.
+`varios`: cada parte que pergunta tem a própria pendência (`partes[i].pendencia`) e cada parte aplicada o próprio pedido
+(`partes[i].pedido`). Quando a pendência continua viva com outra `resposta`, a tela mostra a resposta **nova**, no mesmo cartão.
+A tela mostra **todas** as `linhas` e `avisos` de uma resposta da IA antes de "Aplicar".
+
+**A palavra não foi dita** (0.5). `nao_achei` com `guardado` e o botão `{"id":"aqui"}`: o pedido fica no cartão até a pessoa dizer
+onde. Vale tocar no botão (a tela manda a opção `aqui:<vídeo>:<segundo>`) ou responder "aqui", "nesse ponto", "põe em 1:20": nos dois
+casos é `interprete.completar(guardado, texto, ctx)` com a agulha daquele ponto, e o **mesmo pedido** entra ali. Um pedido que esperava a fala
+e não achou a palavra vira `nao_achei` no mesmo cartão, em vez de esperar para sempre.
 
 Duas regras valem para tudo: **"isso", "essa parte"** = item escolhido, senão a frase da agulha, senão 3 s a partir dela;
 **"mais", "maior", "outra cor"** = último item mexido.
@@ -257,6 +347,21 @@ def tira_de_miniaturas(caminho, destino, passo_s=2.0, altura=54) -> dict        
 def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=None) -> Path  # t0/t1 no FINAL; lê a base quando existe
 ```
 
+### 8.1 Narração gravada (0.5)
+
+A pessoa pode trazer a gravação dela (`papel:"narracao"`, com `linha`, `comeco` e `dur`): é a fala do vídeo tanto quanto a da câmera.
+
+- **Fala:** o núcleo ouve a gravação. Em `falas` (e em `/fala`) ela entra com o `id` do item: `{"i7":{"estado","ate_s","palavras",…}}`, palavras no
+  tempo da própria gravação. No **montado**, a palavra `t` cai em `linha + t - comeco`.
+- **Bipe (proteção, vale em todos os caminhos):** `bipe_narracao.faixas(palavras, cfg)` e `bipar(...)`. O `ref` do projeto não muda; o núcleo troca
+  pela cópia protegida ao montar o `corte` e ao servir o arquivo. Vídeo final e janela **esperam** a gravação ser ouvida quando o bipe do
+  canal está ligado; não conseguiu ouvir = erro claro, nunca sai sem proteção.
+- **Legenda:** onde a narração fala, a legenda é a dela, com as mesmas regras (dinheiro, hora, número, troca, esconder). Num buraco de mais de
+  1 s entre as frases dela, volta a legenda da cena. Sem narração, nada muda.
+- **Chat:** "quando eu falar X" procura também na narração; o item vai para a cena que está passando naquele instante.
+- Fora da 1ª versão: riscar palavra da narração e casar cena com narração.
+- **Ordem:** a proteção é obrigatória na 1ª versão. Legenda e chat da narração são a última onda e não seguram a entrega.
+
 ## 9. Rotas (núcleo; a tela imita com o mock até elas existirem)
 
 | Rota | Corpo → resposta |
@@ -265,11 +370,11 @@ def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=
 | `POST /api/destaq` | `{"arquivos":[],"links":[],"nome":"","formato":"vertical","canal":""}` → `{"id"}` |
 | `GET /api/destaq/{id}` | → `{"projeto":{…},"preparo":{…},"protecoes":[{"id":"placa","ligada":true}],"ia":{"pode":true,"modelo":"…"}}` |
 | `GET /api/destaq/{id}/estado?rev=41` | → `{"rev","projeto"|null,"preparo","render","janela"}` (de 1 em 1 s só enquanto algo trabalha) |
-| `POST /api/destaq/{id}/ops` | `{"uid","rev_base","por":"mao","grupo":null,"ops":[]}` → `{"rev","projeto","pedido","recusadas":[]}` |
-| `POST /api/destaq/{id}/desfazer` · `/refazer` | `{"n":null}` → igual a `/ops` |
+| `POST /api/destaq/{id}/ops` | `{"uid","rev_base","por":"mao","grupo":null,"ops":[]}` → `{"rev","projeto","pedido","recusadas":[],"avisos":[]}` |
+| `POST /api/destaq/{id}/desfazer` · `/refazer` | `{"uid","n":null}` → igual a `/ops` |
 | `POST /api/destaq/{id}/chat` | `{"uid","frase","agulha":{"video","s"},"selecionado":null}` → `{"rev","projeto","resposta","pendencia":"p3"|null}` |
-| `POST /api/destaq/{id}/chat/{p}` | `{"opcao":"o1"|"todas"|"aplicar"|"nao","texto":""}` → igual a `/chat` |
-| `POST /api/destaq/{id}/sugerir` | → igual a `/ops` |
+| `POST /api/destaq/{id}/chat/{p}` | `{"uid","opcao":"o1"|"todas"|"aplicar"|"nao"|"texto"|"aqui:V1:12.5","texto":""}` → igual a `/chat` |
+| `POST /api/destaq/{id}/sugerir` | `{"uid"}` → igual a `/ops` |
 | `GET /api/destaq/{id}/legenda.ass?rev=` | → texto do `.ass` (montado) |
 | `GET /api/destaq/{id}/fala` | → `{"V1":{"estado","ate_s","frases":[{"ini","fim","palavras":[…]}],"pausas":[{"inicio","fim"}]}}` |
 | `GET /api/destaq/{id}/midia/{video}/{base|original|som|tira}` | arquivo com faixa (206) |
@@ -280,8 +385,42 @@ def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=
 | `POST /api/destaq/{id}/ia/estimar` · `POST /api/destaq/{id}/ia` · `GET|DELETE /api/destaq/ia/{pedido}` | `mapas/ia.md` §2 |
 | `POST /api/destaq/{id}/religar` | `{"video","caminho"}` ("o vídeo mudou de lugar") |
 | `DELETE /api/destaq/{id}` · `POST /api/destaq/{id}/restaurar` | vai para a lixeira por 30 dias |
+| `GET /api/destaq/{id}/gerar` | antes de apertar → `{"previsao_s":240|null,"aprendido":false,"avisos":["1 meme ainda está baixando: sai sem ele."]}` |
+| `DELETE /api/destaq/{id}/gerar` | cancela a geração ou tira da fila → `{"ok":true}` |
+| `POST /api/destaq/{id}/videos` | `{"uid","arquivos":[],"links":[],"antes_de":null}` → igual a `/ops` (acrescenta vídeo num projeto aberto) |
+| `POST /api/destaq/{id}/arquivo` | `{"caminho"}` → `{"origem":"arquivo","ref","nome","midia","dur","url"}` (foto, som, narração da pessoa) |
+| `GET /api/destaq/{id}/arquivo/{ref}` | o arquivo, com faixa (206); narração com palavrão já vem com o bipe |
+| `POST /api/destaq/{id}/preparar` | `{"video":"V1"}`: refaz o preparo que deu erro |
+| `POST /api/escolher_videos` | `{"um":false,"tipo":"video"|"midia"}` → `{"arquivos":[{"caminho","nome","tamanho"}]}` (cancelou = lista vazia; sem janela do Windows = 404) |
+| `POST /api/destaq/ditado` | o som gravado no campo do chat → `{"texto","aviso"}` |
+| `POST /api/destaq/celular` | abre o recebimento pelo QR → `{"id","url","qr":"data:image/…","expira_em":900}` |
+| `GET /api/destaq/celular/{id}` | → `{"estado":"esperando|recebendo|parado","arquivos":[{"nome","tamanho","recebido","caminho":null|"…","erro":null|"…"}]}` |
+| `DELETE /api/destaq/celular/{id}` | fecha; o que já chegou inteiro continua valendo |
+
+Os formatos exatos são os de `web/src/api/tiposDestaq.ts` (a tela já roda com eles). O que a 0.4 fixou:
+
+- `/ia/estimar` recebe `{"frase","agulha","selecionado"}` e `/ia`, os mesmos mais `uid` → `{"pedido"}`. Pedir sem ter visto o custo
+  daquela frase há pouco devolve **428** com a estimativa: a tela mostra o cartão do custo.
+- Estado do projeto na lista: `preparando | editando | fila | gerando | pronto | erro`, com `progresso` (0 a 1) quando anda.
+- `/gerar` com vídeo da linha do tempo sumido → **409** com a frase; vídeo que não aparece no vídeo final não atrapalha.
+- `/religar` com arquivo de outro tamanho e outra duração → **409**; dando certo, sobe o `rev`.
+- `placa.ignorar` pela rota pode vir como `{"video","s","ponto_no_quadro":{"x","y"}}` (0 a 1 do quadro do **projeto**): o app acha a
+  placa que está ali e troca pela área certa; não achou = recusada.
+- `janela`: `de` e `ate` no relógio **final**; arquivo com faixa (206).
+- Mudança do próprio app (a fala trouxe um item que esperava, um meme baixou) também sobe o `rev` e chega pelo `/estado`.
+
+O que a 0.5 fixou:
+
+- **Todo `POST` que muda o projeto leva `uid`** (`/ops`, `/chat`, `/chat/{p}`, `/desfazer`, `/refazer`, `/sugerir`, `/videos`). A fila da tela
+  mora no navegador e pode voltar dias depois, ou de duas janelas: envio repetido devolve o mesmo resultado, com o projeto de agora.
+- **Volume no projeto que a tela recebe:** `itens[].ganho_db` é o ajuste de fábrica do arquivo, **sem** o volume da pessoa: toque com
+  `ganho_db + volume_db` (`volume_db` −60 = mudo; `ganho_db` null = ainda não medido, use −6). `musicas[].ganho_previa` já tem o volume e o
+  ajuste, no nível das **pausas** da fala: tire 8 dB enquanto alguém fala. Som mono não ganha nem perde nada.
 
 `preparo`: `{"V1":{"arquivo":"ok","onda":"ok","fala":{"estado":"fazendo","ate_s":620},"placas":{…},"base":{"estado":"fazendo","partes":[{"de":0,"ate":60,"url":"…"}],"url":null},"original":{"url":"…"}}}`.
+**A base vem só em partes** de ~60 s (`url` fica sempre null; `estado:"ok"` quando `partes` cobre o vídeo inteiro) e o som num
+arquivo só. Refazer uma parte ("Não é placa") cria um arquivo com **outro nome**: a `url` da parte muda e a antiga continua
+abrindo por alguns minutos.
 Enquanto a base não chega, o player toca o **original**, com o aviso "Aqui a placa ainda aparece; no vídeo pronto sai
 borrada" (chave `previa_original`, ligada). Se o navegador não tocar o original (HEVC), toca os pedaços da base que houver.
 
@@ -297,7 +436,8 @@ def buscar(texto: str, midia: str | None = None, usados=(), limite: int = 3) -> 
 # cortes_app/destaq/midia_item.py   (o editor_render e o Mistura chamam; a imagem entra por UM gancho no editor_render)
 def info_midia(item, pasta, ow, oh, dur, fps) -> dict | None     # {"caminho","tipo","modo","fundo","tem_audio"}
 def lugar(item, ow, oh, rostos, ocupado) -> dict                 # {"x_pct","y_pct","larg_pct"}: resolve o "auto" e grava no item
-def ganho_item(item) -> float                                    # dB; a prévia da tela usa o MESMO número
+def ganho_item(item, projeto=None) -> float                      # dB, já com o volume_db da pessoa; serve para som mono (não some
+                                                                 # nem tire nada); -120 = mudo. O que vai para a tela: §9, "O que a 0.5 fixou"
 # efeitos.Mistura ganha: itens=[(arquivo, t, dur, ganho_db, comeco)] e musicas=[(arquivo, ganho_db, ini, fim, comeco)]
 # cortes_app/destaq/sugerir.py
 def sugerir(ctx: dict, cfg: dict) -> list[dict]                  # operações prontas, "por":"sugestao", com "motivo"

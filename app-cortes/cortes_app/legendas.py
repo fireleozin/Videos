@@ -3471,6 +3471,33 @@ def trocas_em_todas(trocas) -> list:
     return sorted(out, key=lambda x: -len(x[0]))
 
 
+def _trocas_de_numero(palavras: list, normas: list, todas: list) -> dict:
+    """A pessoa pede pelo que lê na legenda ("300", "R$ 300", "300 reais") e na fala está "trezentos": {índice: (palavras
+    faladas, para)} dos números com o mesmo valor."""
+    pedidos = []
+    for de, para in todas:
+        rs = de[0] in ("r", "rs", "r$")
+        de = de[1:] if rs else de
+        m = re.fullmatch(r"(?:r\$?)?(\d+)", de[0]) if de else None
+        if m:
+            pedidos.append((int(m.group(1)), de[1:], para, rs or de[0].startswith("r")))
+    if not pedidos:
+        return {}
+    from . import numeros
+    out = {}
+    for n in numeros.numeros_no_texto(numeros._toks(palavras), dinheiro=False):
+        for valor, resto, para, rs in pedidos:
+            j = n.i1 + 1
+            if n.valor != valor or normas[j:j + len(resto)] != resto:
+                continue
+            j += len(resto)
+            if rs and not resto and j < len(normas) and normas[j] in numeros.MOEDA_PREFIXO:
+                j += 1                                     # "R$ 300" na tela era "trezentos reais" na fala
+            if not any(_FIM_FRASE.search(str(w[2])) for w in palavras[n.i0:j - 1]):
+                out.setdefault(n.i0, (normas[n.i0:j], para))
+    return out
+
+
 def _trocar_todas(palavras: list, todas: list, cfg: dict | None) -> list:
     """Troca cada vez que a pessoa fala aquilo (sem olhar acento, maiúscula nem pontuação). A pontuação do fim e a
     maiúscula do começo ficam. O que está escondido (•••) ou com bipe continua assim: é decidido pelo tempo da fala."""
@@ -3478,10 +3505,11 @@ def _trocar_todas(palavras: list, todas: list, cfg: dict | None) -> list:
     por_primeira: dict = {}
     for de, para in todas:
         por_primeira.setdefault(de[0], []).append((de, para))
+    faladas = _trocas_de_numero(palavras, normas, todas)
     out, i = [], 0
     while i < len(palavras):
         achou = next(((de, para) for de, para in por_primeira.get(normas[i], ()) if normas[i:i + len(de)] == de
-                      and not any(_FIM_FRASE.search(str(w[2])) for w in palavras[i:i + len(de) - 1])), None)
+                      and not any(_FIM_FRASE.search(str(w[2])) for w in palavras[i:i + len(de) - 1])), None) or faladas.get(i)
         if not achou:
             out.append(palavras[i])
             i += 1

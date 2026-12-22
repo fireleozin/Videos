@@ -1,4 +1,5 @@
 dados/
+!tests/dados/
 __pycache__/
 .venv/
 *.pyc
