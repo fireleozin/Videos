@@ -33,6 +33,7 @@ APAGAR_MUITOS = 3         # apagar mais itens que isso de uma vez pergunta antes
 MAX_ITENS = 400           # textos, efeitos, memes e sons de um projeto (passou, avisa; nunca corta calado)
 MAX_LISTA = 400           # riscos, volumes, trocas...
 MAX_PEDIDOS = 500         # pedidos guardados para desfazer (os mais velhos feitos à mão saem primeiro)
+MAX_UIDS = 1000           # envios já feitos que o projeto lembra: a fila da tela pode voltar dias depois
 _PERTO = 0.002            # s: beiradas a menos disso são a mesma
 
 TRANSICOES = ["flash", "preto", "zoom", "desfoque", "glitch"]
@@ -1486,18 +1487,39 @@ def _raiz(n: dict, nome: str) -> dict:
     return {"@raiz": n, "@pausas": n["pausas"], "@enquadramento": n["enquadramento"]}[nome]
 
 
+_LUGAR = ("video", "copia", "inicio", "fim", "video_fim")      # onde uma coisa está: volta tudo junto ou não volta
+
+
 def _in_campos(n, x, c):
     o = _raiz(n, x["lista"]) if x["lista"].startswith("@") else _acha(_lista(n, x["lista"]), x["id"])
     if o is None:
         return
+    igual = {m["c"]: ("de" in m) == (m["c"] in o) and ("de" not in m or o[m["c"]] == m["de"]) for m in x["campos"]}
+    lugar = [k for k in igual if k in _LUGAR]
+    if "inicio" in lugar and "fim" in lugar and not all(igual[k] for k in lugar):
+        # o pedido tinha mudado de lugar e outro mexeu depois: se só aparou, volta para onde estava; se levou embora, fica
+        volta = all(igual[k] for k in lugar if k not in ("inicio", "fim")) and (igual["inicio"] or igual["fim"])
+        igual.update((k, volta) for k in lugar)
+    antes = {k: o[k] for k in _LUGAR if k in o}
     for m in x["campos"]:
-        k = m["c"]
-        if ("de" in m) != (k in o) or ("de" in m and o[k] != m["de"]):
+        if not igual[m["c"]]:
             continue                        # outro pedido mexeu nesse campo depois: fica o dele
         if "para" in m:
-            o[k] = copy.deepcopy(m["para"])
+            o[m["c"]] = copy.deepcopy(m["para"])
         else:
+            o.pop(m["c"], None)
+    if lugar and not _cabe_ali(n, o):       # uma ponta de cada pedido não dá um lugar que exista: fica o do último
+        for k in _LUGAR:
             o.pop(k, None)
+        o.update(antes)
+
+
+def _cabe_ali(n: dict, o: dict) -> bool:
+    if o.get("inicio") is None or o.get("fim") is None:
+        return True
+    fim_em = o.get("video_fim") or o.get("video")
+    return o["inicio"] >= 0 and o["inicio"] < _dur(n, o.get("video")) and o["fim"] <= _dur(n, fim_em) + _PERTO \
+        and (fim_em != o.get("video") or o["fim"] - o["inicio"] >= 0.03 - _PERTO)
 
 
 def _in_tirar_faixa(n, x, c):
@@ -2008,9 +2030,8 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
     `grupo`: gestos seguidos do mesmo controle (arrastar, digitar) viram um pedido só. `motivo`: por que o app sugeriu.
     -> {"projeto", "pedido": o pedido ou None (nada entrou), "recusadas", "avisos"}"""
     base = completar(copiar(proj))
-    if uid and uid in base["uids"]:
-        n = base["uids"][uid]
-        return {"projeto": base, "pedido": next((p for p in base["pedidos"] if p["n"] == n), None), "recusadas": [], "avisos": []}
+    if repetido(base, uid) is not None:
+        return _de_novo(base, uid)
     ult = base["pedidos"][-1] if base["pedidos"] else None
     junta = bool(grupo and ult and ult.get("grupo") == grupo and ult["por"] == por and ult["estado"] == "aplicado" and not base["refazer"])
     n = ult["n"] if junta else int(base["prox"].get("n") or max([p["n"] for p in base["pedidos"]] + [0]) + 1)
@@ -2037,13 +2058,29 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
                 ped[k] = v
         novo["pedidos"].append(ped)
         novo["refazer"] = []
-    if uid:
-        novo["uids"][uid] = n
-        for k in list(novo["uids"])[:-300]:
-            novo["uids"].pop(k)
+    _lembrar(novo, uid, n)
     _podar(novo)
     novo["rev"] = int(novo.get("rev") or 0) + 1
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
+
+
+def _de_novo(proj: dict, uid: str) -> dict:
+    """O mesmo envio chegou outra vez: nada muda, e a resposta é o projeto de agora com o pedido daquela vez."""
+    n = proj["uids"][uid]
+    return {"projeto": proj, "pedido": next((p for p in proj["pedidos"] if p["n"] == n), None), "recusadas": [], "avisos": []}
+
+
+def _lembrar(n: dict, uid: str, num: int) -> None:
+    if uid:
+        n["uids"].pop(uid, None)
+        n["uids"][uid] = num
+        for k in list(n["uids"])[:-MAX_UIDS]:
+            n["uids"].pop(k)
+
+
+def repetido(proj: dict, uid: str) -> int | None:
+    """Número do pedido que esse envio (`uid`) já fez, desfez ou respondeu, ou None se é a primeira vez que ele chega."""
+    return (proj.get("uids") or {}).get(uid) if uid else None
 
 
 _ESPERANDO = ("pendente", "esperando")
@@ -2085,8 +2122,7 @@ def pendurar(proj: dict, resposta: dict, por: str = "chat", frase_pedida: str = 
            "estado": _espera(resposta), "ligado": False, "alvos": [], "ops": [], "inversas": []}
     novo["pedidos"].append(ped)
     novo["pendencias"].append({"id": pid, "n": n, "resposta": copy.deepcopy(resposta)})
-    if uid:
-        novo["uids"][uid] = n
+    _lembrar(novo, uid, n)
     _podar(novo)
     novo["rev"] = int(novo.get("rev") or 0) + 1
     return {"projeto": novo, "pedido": ped, "pendencia": pid}
@@ -2108,10 +2144,13 @@ def _pendencia(proj: dict, pid: str) -> dict:
     return x
 
 
-def trocar_pendencia(proj: dict, pid: str, resposta: dict) -> dict:
+def trocar_pendencia(proj: dict, pid: str, resposta: dict, uid: str = "") -> dict:
     """A pergunta mudou (a fala chegou e agora é preciso escolher): mesmo pedido, mesmo cartão. -> projeto"""
     novo = completar(copiar(proj))
+    if repetido(novo, uid) is not None:
+        return novo
     x = _pendencia(novo, pid)
+    _lembrar(novo, uid, x["n"])
     x["resposta"] = copy.deepcopy(resposta)
     k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == x["n"]), None)
     if k is not None:
@@ -2121,12 +2160,15 @@ def trocar_pendencia(proj: dict, pid: str, resposta: dict) -> dict:
     return novo
 
 
-def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "") -> dict:
+def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "", uid: str = "") -> dict:
     """O pedido que esperava entra no vídeo, com o mesmo número. Vale por cima do que entrou enquanto ele esperava.
     -> {"projeto", "pedido": None se nada coube (e aí ele sai da lista), "recusadas", "avisos"}"""
     base = completar(copiar(proj))
+    if repetido(base, uid) is not None:
+        return _de_novo(base, uid)
     x = _pendencia(base, pid)
     n = x["n"]
+    _lembrar(base, uid, n)
     velho = next((p for p in base["pedidos"] if p["n"] == n), None) or {"n": n, "uid": "", "por": "chat", "frase": "", "quando": ""}
     base["pendencias"] = [y for y in base["pendencias"] if y["id"] != pid]
     if "base" not in base and not any(p.get("ligado") for p in base["pedidos"]):
@@ -2155,10 +2197,13 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "")
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
 
 
-def dispensar(proj: dict, pid: str) -> dict:
+def dispensar(proj: dict, pid: str, uid: str = "") -> dict:
     """"Deixa pra lá": o pedido que esperava sai da lista sem mudar nada no vídeo. -> projeto"""
     novo = completar(copiar(proj))
+    if repetido(novo, uid) is not None:
+        return novo
     x = _pendencia(novo, pid)
+    _lembrar(novo, uid, x["n"])
     novo["pendencias"] = [y for y in novo["pendencias"] if y["id"] != pid]
     novo["pedidos"] = [p for p in novo["pedidos"] if p["n"] != x["n"] or p.get("estado") not in _ESPERANDO]
     novo["rev"] = int(novo.get("rev") or 0) + 1
@@ -2185,7 +2230,7 @@ def acertar_midias(proj: dict, estado_de) -> dict | None:
     return novo
 
 
-def _virar(proj: dict, n: int, ligar: bool) -> dict:
+def _virar(proj: dict, n: int, ligar: bool, uid: str = "") -> dict:
     ped = next((p for p in proj.get("pedidos") or [] if p["n"] == n), None)
     if not ped or ped["estado"] not in ("aplicado", "desfeito") or ped["ligado"] == ligar:
         raise Recusa("Não há nada para " + ("refazer." if ligar else "desfazer."))
@@ -2196,6 +2241,7 @@ def _virar(proj: dict, n: int, ligar: bool) -> dict:
     ped = novo["pedidos"][k] = {**ped, "inversas": r["inversas"], "ligado": ligar, "estado": "aplicado" if ligar else "desfeito",
                                 "com": outros}
     novo["refazer"] = [k for k in novo["refazer"] if k != n] + ([] if ligar else [n])
+    _lembrar(novo, uid, n)
     novo["rev"] = int(novo.get("rev") or 0) + 1
     avisos = []
     if any(c[2] < 0 for c in ped.get("cob") or []) and novo["trechos"] == proj["trechos"]:
@@ -2204,23 +2250,28 @@ def _virar(proj: dict, n: int, ligar: bool) -> dict:
     return {"projeto": novo, "pedido": ped, "recusadas": [], "avisos": avisos}
 
 
-def desfazer(proj: dict, n: int | None = None) -> dict:
-    """Desfaz um pedido (ou o último que está valendo). Recusa se não há o que desfazer."""
+def desfazer(proj: dict, n: int | None = None, uid: str = "") -> dict:
+    """Desfaz um pedido (ou o último que está valendo). Recusa se não há o que desfazer. O mesmo `uid` outra vez não
+    desfaz mais um: a tela reenvia quando a resposta não chegou."""
+    if repetido(proj, uid) is not None:
+        return _de_novo(completar(copiar(proj)), uid)
     if n is None:                           # o último que entrou no vídeo, mesmo que tenha sido pedido antes de outros
         ult = max((p for p in proj.get("pedidos") or [] if p.get("ligado") and p.get("estado") == "aplicado"), key=_vez, default=None)
         n = ult["n"] if ult else None
     if n is None:
         raise Recusa("Não há nada para desfazer.")
-    return _virar(proj, int(n), False)
+    return _virar(proj, int(n), False, uid)
 
 
-def refazer(proj: dict, n: int | None = None) -> dict:
-    """Refaz um pedido desfeito (ou o último desfeito)."""
+def refazer(proj: dict, n: int | None = None, uid: str = "") -> dict:
+    """Refaz um pedido desfeito (ou o último desfeito). `uid`: como em desfazer()."""
+    if repetido(proj, uid) is not None:
+        return _de_novo(completar(copiar(proj)), uid)
     if n is None:
         n = (proj.get("refazer") or [None])[-1]
     if n is None:
         raise Recusa("Não há nada para refazer.")
-    return _virar(proj, int(n), True)
+    return _virar(proj, int(n), True, uid)
 
 
 def ponto(ped: dict, proj: dict) -> dict | None:
