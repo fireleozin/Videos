@@ -503,7 +503,7 @@ def _filtro_audio(medida: dict | None, dur: float) -> str:
         partes.append("loudnorm=I=-16:TP=-2:LRA=11:linear=true:"
                       f"measured_I={medida['input_i']}:measured_TP={medida['input_tp']}:"
                       f"measured_LRA={medida['input_lra']}:measured_thresh={medida['input_thresh']}:"
-                      f"offset={medida.get('target_offset', 0)}")
+                      f"offset={medida.get('target_offset', 0)},asetpts=N/SR/TB")
     partes += ["aresample=48000", "afade=t=in:st=0:d=0.03",
                f"afade=t=out:st={max(0.0, dur - 0.15):.3f}:d=0.15"]
     return ",".join(partes)

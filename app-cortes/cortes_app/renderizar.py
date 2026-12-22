@@ -3134,7 +3134,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in sorted(mudos)) if not manter \
             else destaq_base._rampas(destaq_base._unir_exato(sorted(mudos)))       # centenas de bipes sem pesar
         silencio = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same,"
-    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000{',asetpts=N/SR/TB' if manter else ''},afade=t=in:st=0:d=0.03[anorm]")
+    # asetpts: o loudnorm deixa um salto no relógio e o som dos últimos 3 s saía até 0,1 s atrasado (tests/salto_loudnorm.py)
+    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,asetpts=N/SR/TB,afade=t=in:st=0:d=0.03[anorm]")
 
     # ---------- tela final ----------
     final_total = total

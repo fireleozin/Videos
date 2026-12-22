@@ -238,6 +238,16 @@ def todos_narracao(pasta: Path) -> dict:
             for nome, (tipo, item, cfg, render) in planos_narracao().items()}
 
 
+def sem_declaradas(x):
+    """O ensaio de agora sem as mudanças combinadas depois do 82f0b42, para comparar com o retrato dele:
+    - asetpts=N/SR/TB depois do loudnorm: o som dos últimos 3 s deixa de atrasar até 0,1 s (tests/salto_loudnorm.py)."""
+    if isinstance(x, dict):
+        return {k: sem_declaradas(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [sem_declaradas(v) for v in x]
+    return re.sub(r"(loudnorm=I=[^,]*,aresample=48000),asetpts=N/SR/TB", r"\1", x) if isinstance(x, str) else x
+
+
 def main():
     ref, saida = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
     sys.path = [str(ref)] + [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parents[1]]

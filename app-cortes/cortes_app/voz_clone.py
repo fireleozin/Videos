@@ -888,7 +888,7 @@ def _gerar_uma(t: dict) -> None:
         filtros = []
         if t["provedor"] == "local" and abs(t["velocidade"] - 1.0) > 0.01:
             filtros.append(f"atempo={t['velocidade']:.3f}")
-        filtros.append("loudnorm=I=-16:TP=-1.5:LRA=11")
+        filtros.append("loudnorm=I=-16:TP=-1.5:LRA=11,asetpts=N/SR/TB")
         cod = ["-c:a", "aac", "-b:a", "192k"] if t["formato"] == "m4a" else ["-c:a", "pcm_s16le"]
         midia.rodar([midia.FFMPEG, "-v", "error", "-nostdin", "-y", "-i", str(bruto), "-af", ",".join(filtros), "-ar", "48000",
                      "-ac", "1", *cod, str(final)], timeout=600)

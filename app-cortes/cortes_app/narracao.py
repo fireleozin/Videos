@@ -1673,10 +1673,10 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         graf.append(f"aevalsrc=exprs='0.12*sin(2*PI*1000*t)*({env})':s=48000:d={total:.3f},"
                     "aformat=sample_rates=48000:channel_layouts=stereo[bpf]")
         graf.append("[nar][amb][bpf]amix=inputs=3:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
-                    f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
+                    f"aresample=48000,asetpts=N/SR/TB,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
     else:
         graf.append("[nar][amb]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=11,"
-                    f"aresample=48000,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
+                    f"aresample=48000,asetpts=N/SR/TB,afade=t=out:st={max(total - 0.2, 0):.3f}:d=0.2[aout]")
     # 1.6.1 (M1): música de fundo (a mesma escolha do lote), uma vez só sobre o áudio final inteiro: em loop até o fim,
     # abaixando sob a voz (narração e fala da câmera), com fade no fim. Nunca por pedaço (o loop recomeçaria a cada corte).
     mist, musica_nome = None, ""
@@ -1691,7 +1691,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
         # o volume final não subir: -14 LUFS e pico real -1,5 dBTP, como sem música
         graf[-1] = graf[-1].replace("[aout]", "[voz]")
         graf.append(mist.filtro("[voz]", 2, "mix"))
-        graf.append("[mix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000[aout]")
+        graf.append("[mix]loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,asetpts=N/SR/TB[aout]")
     (trabalho / "final.txt").write_text(";\n".join(graf), encoding="utf-8")
     temp = trabalho / ("final" + saida.suffix)
     _exe([midia.FFMPEG, "-v", "error", "-y", "-i", "base.mkv", "-i", "narr.wav"]

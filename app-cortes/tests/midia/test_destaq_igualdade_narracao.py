@@ -42,7 +42,7 @@ def test_os_casos_sao_os_do_retrato():
 
 @pytest.mark.parametrize("nome", seco.planos_narracao())
 def test_narracao_sai_igual_ao_ponto_de_partida(nome, ensaiar):
-    dif = diferencas(RETRATO[nome], ensaiar(nome), nome)
+    dif = diferencas(RETRATO[nome], seco.sem_declaradas(ensaiar(nome)), nome)
     assert not dif, f"{len(dif)} diferença(s) na narração:\n" + "\n".join(dif[:8])
 
 

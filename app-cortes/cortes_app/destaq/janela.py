@@ -177,7 +177,7 @@ class _Fontes:
         poe = f",aeval=exprs='val(0)+{bipe}|val(1)+{bipe}':c=same" if fx else ""
         # sem -ss no zero: com a imagem começando depois, ele pularia o som de antes dela
         return ((["-ss", f"{a:.6f}"] if a > 0 else []) + ["-t", f"{d + 0.1:.3f}", "-vn", "-i", str(self.videos[video])],
-                f"{base.SOM_NO_RELOGIO if any(base.atrasos(self.videos[video])) else ''}{fmt},{cala}{limpa}{base.LUFS},aresample=48000,asetpts=PTS-STARTPTS{poe},{fim}")
+                f"{base.SOM_NO_RELOGIO if any(base.atrasos(self.videos[video])) else ''}{fmt},{cala}{limpa}{base.LUFS},aresample=48000,asetpts=N/SR/TB{poe},{fim}")
 
 
 def _cortar_wav(arq: str, t0: float, t1: float) -> str:

@@ -42,7 +42,7 @@ def e(tipo, a, b, v="V1", **k):
 # ---------------------------------------------------------------- igualdade
 def test_sem_campos_novos_sai_identico_ao_ponto_de_partida(app_isolado, tmp_path):
     ref = json.loads(gzip.decompress(RETRATO.read_bytes()))
-    agora = seco.todos(MOD, tmp_path)
+    agora = seco.sem_declaradas(seco.todos(MOD, tmp_path))
     assert agora.keys() == ref.keys()
     for nome in ref:
         for campo in ref[nome]:
