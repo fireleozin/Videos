@@ -316,6 +316,34 @@ def avaliar(caso: dict, r: dict, ctx: dict) -> list:
     return erros
 
 
+def classificar(caso: dict, r: dict, ctx: dict) -> str:
+    """Régua do contrato 0.6: "certo" (fez certo ou respondeu o esperado), "cartao" (perguntou a mais, com a proposta
+    CERTA), "grave" (mudou o vídeo errado, ou só metade calado, sem perguntar) ou "ruim" (o resto)."""
+    if not avaliar(caso, r, ctx):
+        return "certo"
+    folhas = _achatar(r)
+    feitas = [o for x in folhas if x.get("tipo") in ("aplicado", "baixar") for o in x.get("ops") or []]
+    pedindo = [o for x in folhas if x.get("tipo") == "confirmar" for o in x.get("ops") or []]
+    quer, falta = list(caso.get("ops") or []), []
+    for q in quer:
+        achou = next((o for o in feitas + pedindo if _op_bate(q, o)), None)
+        if achou is None:
+            falta.append(q)
+    fora = [o for o in feitas if not any(_op_bate(q, o) for q in quer)]
+    if feitas and (seguranca(r, ctx) or set(caso.get("nunca") or []) & {o["op"] for o in feitas}):
+        return "grave"
+    if feitas and "ops" in caso and not caso.get("mais_ops") and fora:
+        return "grave"
+    perguntou = any(x.get("tipo") not in ("aplicado", "baixar") for x in folhas)
+    if feitas and (falta or not quer and "aplicado" not in caso["tipo"]) and not perguntou:
+        return "grave"
+    pode = {"aplicado", "confirmar", "varios"} & set(caso["tipo"])
+    demais = [o for o in pedindo if not any(_op_bate(q, o) for q in quer)]
+    if pode and quer and not falta and not fora and not demais and pedindo and not seguranca(r, ctx):
+        return "cartao"
+    return "ruim"
+
+
 def carregar(frases=None, contextos=None) -> tuple:
     fr = json.loads(Path(frases or DADOS / "frases.json").read_text(encoding="utf-8"))
     cx = json.loads(Path(contextos or DADOS / "contextos.json").read_text(encoding="utf-8"))
@@ -323,14 +351,16 @@ def carregar(frases=None, contextos=None) -> tuple:
 
 
 def medir(casos: list, contextos: dict, interpretar) -> dict:
-    grupos, erros, perigo = defaultdict(lambda: [0, 0]), [], []
+    grupos, erros, perigo, regua = defaultdict(lambda: [0, 0]), [], [], defaultdict(list)
     for c in casos:
         ctx = montar_ctx(contextos[c["contexto"]], c.get("muda"))
         try:
             r = interpretar(c["frase"], ctx)
             e = avaliar(c, r, ctx)
+            regua[classificar(c, r, ctx)].append(c["id"])
         except Exception as x:  # noqa: BLE001
             r, e = {}, [f"QUEBROU: {type(x).__name__}: {x}"]
+            regua["ruim"].append(c["id"])
         g = grupos[c["grupo"]]
         g[1] += 1
         g[0] += not e
@@ -340,7 +370,7 @@ def medir(casos: list, contextos: dict, interpretar) -> dict:
             perigo.append((c["id"], e))
     total = len(casos)
     return {"total": total, "certos": total - len(erros), "pct": round(100.0 * (total - len(erros)) / max(1, total), 1),
-            "grupos": {k: f"{a}/{b}" for k, (a, b) in sorted(grupos.items())}, "erros": erros, "perigo": perigo}
+            "grupos": {k: f"{a}/{b}" for k, (a, b) in sorted(grupos.items())}, "erros": erros, "perigo": perigo, "regua": dict(regua)}
 
 
 def conferir_arquivo(casos: list, contextos: dict) -> list:
@@ -399,6 +429,9 @@ def main(a: list) -> int:
     casos = [c for c in casos if not grupo or c["grupo"] == grupo]
     m = medir(casos, cx, interprete.interpretar)
     print(f"{m['certos']}/{m['total']} = {m['pct']}%  | perigosas: {len(m['perigo'])}")
+    g = {k: len(m["regua"].get(k, [])) for k in ("certo", "cartao", "grave", "ruim")}
+    print(f"régua: acerto {100 * (g['certo'] + g['cartao']) / max(1, m['total']):.1f}% (direto {g['certo']}, com cartão certo "
+          f"{g['cartao']}) | ERRO GRAVE {g['grave']} | pergunta ruim ou não entendeu {g['ruim']}")
     for k, v in m["grupos"].items():
         print(f"  {k:12s} {v}")
     for p in m["perigo"]:
