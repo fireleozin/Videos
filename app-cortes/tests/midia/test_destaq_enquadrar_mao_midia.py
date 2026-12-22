@@ -8,7 +8,7 @@ from test_destaq_base_midia import pronto, video  # noqa: F401  (fixtures)
 
 pytestmark = pytest.mark.midia
 PARTE = {"id": "q1", "video": "V1", "inicio": 3.0, "fim": 7.0, "modo": "livre", "x_pct": 70, "y_pct": 50, "escala": 1}
-LARG = 1080 * 9 / 16 / 1920
+X0, X1 = 1040, 1646                             # o recorte pedido na PARTE, em pixels da filmagem
 
 
 def test_recorte_a_mao_igual_na_base_na_janela_e_no_final(pronto, video, tmp_path):  # noqa: F811
@@ -19,10 +19,12 @@ def test_recorte_a_mao_igual_na_base_na_janela_e_no_final(pronto, video, tmp_pat
     fim = M.quadros(M.final(video, cfg, c, tmp_path), 540, 960)
     jan = M.quadros(J.renderizar_janela(c, {"V1": video}, {"V1": M.PALAVRAS}, cfg, 2, 8, None, tmp_path / "j.mp4"))
     assert len(base) == len(fim) == 300 and len(jan) == 180
+    inteiro = M.quadros(video)[91]
+    certo = M.recorte(M.cv2.resize(inteiro[:, X0:X1], (540, 960), interpolation=M.cv2.INTER_AREA))      # a mesma régua, recortada aqui
     for nome, qs, zero in (("base", base, 0), ("final", fim, 0), ("janela", jan, 60)):
         for q in (91, 150, 208):
             x0, x1 = M.recorte(qs[q - zero])
-            assert (x0 + x1) / 2 == pytest.approx(0.70, abs=0.008) and x1 - x0 == pytest.approx(LARG, abs=0.012), (nome, q)
+            assert (x0, x1) == pytest.approx(certo, abs=0.004), (nome, q)
         for q in (88, 211):                        # um passo fora da parte, o recorte segue o rosto de novo
             x0, x1 = M.recorte(qs[q - zero])
             assert (x0 + x1) / 2 == pytest.approx(M.rosto_x(q / 30), abs=0.03), (nome, q)
@@ -50,4 +52,5 @@ def test_pedaco_no_rosto_num_video_de_cena_toda(pronto, video, tmp_path):  # noq
     qs = M.quadros(M.final(video, cfg, c, tmp_path), 540, 960)
     x0, x1 = M.recorte(qs[150])
     assert (x0 + x1) / 2 == pytest.approx(M.rosto_x(5.0), abs=0.05) and x1 - x0 < 0.4
-    assert M.recorte(qs[60]) is None or np.ptp(M.recorte(qs[60])) > 0.6
+    nitidez = [np.abs(np.diff(qs[k][100:200].astype(int), axis=1)).mean() for k in (60, 150)]
+    assert nitidez[0] < 0.3 * nitidez[1], nitidez             # fora da parte, a cena toda com o fundo desfocado
