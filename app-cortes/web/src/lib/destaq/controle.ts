@@ -24,23 +24,39 @@ export interface Retrato {
   carregando: boolean; erro: string | null; erroCodigo: number | null
   projeto: Projeto | null; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previaOriginal: boolean
   render: EstadoRender | null; janela: EstadoJanela | null; fala: Fala | null
-  salvar: EstadoSalvar; pendentes: number; conversa: Mensagem[]
+  /** a fala não abriu: a tela oferece tentar de novo (`buscarFala`); ele também tenta sozinho */
+  falaErro: boolean
+  salvar: EstadoSalvar
+  /** quantas coisas (mudanças e pedidos) ainda não chegaram ao app */
+  pendentes: number; conversa: Mensagem[]
   podeDesfazer: boolean; podeRefazer: boolean
 }
 export interface ApiProjeto {
   abrir(id: string): Promise<AbrirProjeto>
   estado(id: string, rev: number): Promise<{ rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }>
   ops(id: string, c: CorpoOps): Promise<RespostaOps>
-  desfazer(id: string, n: number | null): Promise<RespostaOps>
-  refazer(id: string, n: number | null): Promise<RespostaOps>
+  desfazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
+  refazer(id: string, n: number | null, uid: string): Promise<RespostaOps>
   chat(id: string, c: CorpoChat): Promise<RespostaPedido>
-  responder(id: string, pendencia: string, opcao: string, texto?: string): Promise<RespostaPedido>
-  sugerir(id: string): Promise<RespostaOps>
+  responder(id: string, pendencia: string, opcao: string, texto: string, uid: string): Promise<RespostaPedido>
+  sugerir(id: string, uid: string): Promise<RespostaOps>
+  acrescentarVideos(id: string, c: MaisVideos & { uid: string }): Promise<RespostaOps>
   fala(id: string): Promise<Fala>
 }
-type Tarefa =
-  | { tipo: 'ops'; uid: string; ops: Op[]; por: QuemFez; grupo: string | null }
-  | { tipo: 'pedido'; chamar: () => Promise<RespostaOps | RespostaPedido>; pronto: (r: RespostaOps & RespostaPedido) => void; falhou: (e: unknown) => void }
+/** vídeos que entram num projeto aberto; `antes_de` null = no fim */
+export interface MaisVideos { arquivos: string[]; links: string[]; antes_de: string | null }
+type Acao =
+  | { acao: 'chat'; frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; eu: string }
+  | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string }
+  | { acao: 'desfazer' | 'refazer'; n: number | null }
+  | { acao: 'sugerir' }
+  | ({ acao: 'acrescentar' } & MaisVideos)
+/** Tudo aqui é dado simples: a fila inteira cabe no navegador e continua depois de recarregar. O `uid` vai junto em todo
+ *  pedido: se a resposta se perdeu no caminho, o app reconhece a repetição e não faz de novo. */
+type TarefaOps = { tipo: 'ops'; uid: string; ops: Op[]; por: QuemFez; grupo: string | null; /** já saiu uma vez: não junta mais nada nela */ enviada?: boolean }
+type TarefaPedido = { tipo: 'pedido'; uid: string } & Acao
+type Tarefa = TarefaOps | TarefaPedido
+type Resposta = RespostaOps & RespostaPedido
 
 export const novoUid = (): string => {
   try { return `m-${crypto.randomUUID().slice(0, 13)}` } catch { return `m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}` }
@@ -48,6 +64,26 @@ export const novoUid = (): string => {
 const ESPERAS = [500, 1000, 2000, 5000]
 const MAX_CONVERSA = 200
 const semRede = (e: unknown) => e instanceof ErroApi && e.status === 0
+
+const LISTAS = ['videos', 'trechos', 'itens', 'riscos', 'volumes', 'musicas', 'desfoques', 'placas_ignoradas', 'regras', 'pedidos', 'pendencias'] as const
+/** Projeto antigo ou incompleto: o que falta entra vazio, num lugar só, e nenhuma parte da tela precisa desconfiar. */
+export function completo(p: Projeto): Projeto {
+  const x = { ...p, enquadramento: p.enquadramento ?? {} } as Record<string, unknown>
+  for (const k of LISTAS) x[k] ??= []
+  x.pausas = { jeito: 'manter', velocidade: 3, minimo_s: 0.7, ...(p.pausas as Partial<Projeto['pausas']> | undefined), excecoes: p.pausas?.excecoes ?? [] }
+  x.legenda = { ...p.legenda, trocas: p.legenda?.trocas ?? [], esconder: p.legenda?.esconder ?? [] }
+  return x as unknown as Projeto
+}
+
+/** Duas janelas dividiram o mesmo pedaço: a segunda divisão vale no pedaço que tem aquele ponto agora. */
+function reapontar(p: Projeto, ops: Op[]): Op[] {
+  return ops.map((op) => {
+    if (op.op !== 'trecho.dividir') return op
+    const em = Number(op.em), tem = (x: Projeto['trechos'][number]) => em > x.inicio && em < x.fim, era = p.trechos.find((x) => x.id === op.trecho)
+    const agora = era && !tem(era) ? p.trechos.find((x) => x.video === era.video && (x.copia ?? 0) === (era.copia ?? 0) && tem(x)) : undefined
+    return agora ? { ...op, trecho: agora.id } : op
+  })
+}
 
 /** Algo ainda trabalha (preparo, geração ou "Ver este momento")? Só aí vale perguntar de 1 em 1 s. */
 export function trabalhando(preparo: Preparo, render: EstadoRender | null, janela: EstadoJanela | null, pendente = false): boolean {
@@ -69,10 +105,14 @@ export class ControleProjeto {
   private volta: ReturnType<typeof setTimeout> | undefined
   private canal: BroadcastChannel | null = null
   private falaAte = ''
+  private falaVez = 0
+  private relogioFala: ReturnType<typeof setTimeout> | undefined
+  /** quem espera a resposta de um pedido feito nesta tela */
+  private esperando = new Map<string, { ok: (r: Resposta) => void; falhou: (e: unknown) => void }>()
   private geracao = 0
   retrato: Retrato = {
     carregando: true, erro: null, erroCodigo: null, projeto: null, preparo: {}, protecoes: [], ia: { pode: false }, previaOriginal: true, render: null, janela: null,
-    fala: null, salvar: 'salvo', pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
+    fala: null, falaErro: false, salvar: 'salvo', pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
   }
 
   constructor(readonly id: string, private readonly api: ApiProjeto) {}
@@ -96,7 +136,7 @@ export class ControleProjeto {
       this.vivo = false
       this.geracao++
       this.andando = false
-      clearTimeout(this.relogio); clearTimeout(this.volta)
+      clearTimeout(this.relogio); clearTimeout(this.volta); clearTimeout(this.relogioFala)
       this.canal?.close()
       this.canal = null
       document.removeEventListener('visibilitychange', foco)
@@ -116,9 +156,9 @@ export class ControleProjeto {
     try {
       const r = await this.api.abrir(this.id)
       if (g !== this.geracao) return
-      this.confirmado = r.projeto
+      this.confirmado = completo(r.projeto)
+      this.mudar({ carregando: false, preparo: r.preparo ?? {}, protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
       this.recuperar()
-      this.mudar({ carregando: false, preparo: r.preparo, protecoes: r.protecoes, ia: r.ia, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(r.projeto) })
       this.refazerTela()
       void this.buscarFala()
       void this.andar()
@@ -139,8 +179,8 @@ export class ControleProjeto {
     const teste = aplicar(this.retrato.projeto, ops, o.por ?? 'mao', { provisorio: true, semente: uid })
     if (teste.recusadas.length === ops.length) { this.avisar(teste.recusadas[0].motivo, 'erro'); return }
     const ult = this.fila[this.fila.length - 1]
-    // setas seguidas: junta com a que ainda não saiu (só mover e mudar o mesmo item)
-    if (o.grupo && ult?.tipo === 'ops' && ult.grupo === o.grupo && !(this.andando && this.fila.length === 1) && ops.length === 1 && ult.ops.length === 1
+    // setas seguidas: junta com a que nunca saiu (só mover e mudar o mesmo item)
+    if (o.grupo && ult?.tipo === 'ops' && ult.grupo === o.grupo && !ult.enviada && ops.length === 1 && ult.ops.length === 1
       && ops[0].op === ult.ops[0].op && ops[0].id !== undefined && ops[0].id === ult.ops[0].id) {
       ult.ops = [{ ...ult.ops[0], ...ops[0] }]
     } else this.fila.push({ tipo: 'ops', uid, ops, por: o.por ?? 'mao', grupo: o.grupo ?? null })
@@ -148,67 +188,105 @@ export class ControleProjeto {
     this.guardar()
     void this.andar()
   }
-  desfazer(n: number | null = null) { this.pedirLista(() => this.api.desfazer(this.id, n), n === null ? 'Desfeito' : null) }
-  refazer(n: number | null = null) { this.pedirLista(() => this.api.refazer(this.id, n), n === null ? 'Refeito' : null) }
-  sugerir(): Promise<RespostaOps> {
-    return new Promise((ok, falha) => {
-      this.enfileirar(() => this.api.sugerir(this.id), (r) => {
-        const n = r.pedido?.alvos.length ?? 0
-        this.falar({
-          tipo: 'aplicado', pedido: r.pedido?.n ?? null,
-          resumo: r.pedido?.resumo || (n ? `Coloquei ${n} ${n === 1 ? 'ideia' : 'ideias'} na lista, cada uma com Desfazer. As de cortar esperam você confirmar.` : 'Não achei nada para sugerir neste vídeo agora.'),
-        }, null)
-        ok(r)
-      }, falha)
-    })
-  }
-  private pedirLista(f: () => Promise<RespostaOps>, titulo: string | null) {
-    this.enfileirar(f, (r) => { if (titulo) this.avisar(r.pedido?.resumo ? `${titulo}: ${r.pedido.resumo}` : `Nada para ${titulo === 'Desfeito' ? 'desfazer' : 'refazer'}.`, 'info') }, (e) => this.avisar(texto(e), 'erro'))
-  }
+  desfazer(n: number | null = null) { this.enfileirar({ acao: 'desfazer', n }) }
+  refazer(n: number | null = null) { this.enfileirar({ acao: 'refazer', n }) }
+  sugerir(): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'sugerir' }, { ok, falhou })) }
+  /** Mais vídeos no projeto. Entra na mesma fila das mudanças; quem pediu mostra o erro. */
+  acrescentarVideos(v: MaisVideos): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'acrescentar', ...v }, { ok, falhou })) }
 
   // ---------------------------------------------------------------- chat
   pedir(frase: string, agulha: CorpoChat['agulha'], selecionado: string | null): Promise<RespostaPedido | null> {
-    const eu: Mensagem = { id: novoUid(), de: 'eu', texto: frase, estado: 'mandando', agulha, selecionado }
-    this.mudar({ conversa: [...this.retrato.conversa, eu].slice(-MAX_CONVERSA) })
-    const uid = novoUid()
-    return new Promise((ok) => {
-      this.enfileirar(() => this.api.chat(this.id, { uid, frase, agulha, selecionado }), (r) => {
-        this.marcar(eu.id, { estado: undefined })
-        this.falar(r.resposta, r.pendencia)
-        ok(r)
-      }, (e) => { this.marcar(eu.id, { estado: 'erro' }); this.avisar(texto(e), 'erro'); ok(null) })
-    })
+    const eu = this.eu(frase, { agulha, selecionado })
+    return new Promise((ok) => this.enfileirar({ acao: 'chat', frase, agulha, selecionado, eu }, { ok, falhou: () => ok(null) }))
+  }
+  /** a frase da pessoa entra na conversa; devolve o id da mensagem */
+  private eu(texto: string, m: Partial<Mensagem> = {}): string {
+    const id = m.id ?? novoUid()
+    this.mudar({ conversa: [...this.retrato.conversa, { de: 'eu' as const, texto, estado: 'mandando' as const, ...m, id }].slice(-MAX_CONVERSA) })
+    return id
   }
   /** clique num cartão: `opcao` = id da opção, "todas", "aplicar" ou "nao" */
   responder(mensagem: string, pendencia: string, opcao: string, txt = '', parte?: number): Promise<RespostaPedido | null> {
     const m = this.retrato.conversa.find((x) => x.id === mensagem)
     if (parte === undefined ? m?.respondida : m?.partesRespondidas?.[parte]) return Promise.resolve(null)
-    const marcar = (v: string | null) => {
-      if (parte === undefined) return this.marcar(mensagem, { respondida: v })
-      const { [parte]: _antes, ...resto } = this.retrato.conversa.find((x) => x.id === mensagem)?.partesRespondidas ?? {}
-      this.marcar(mensagem, { partesRespondidas: v ? { ...resto, [parte]: v } : resto })
-    }
-    marcar(opcao)
-    const eu: Mensagem | null = txt ? { id: novoUid(), de: 'eu', texto: txt, estado: 'mandando' } : null
-    if (eu) this.mudar({ conversa: [...this.retrato.conversa, eu].slice(-MAX_CONVERSA) })
-    return new Promise((ok) => {
-      this.enfileirar(() => this.api.responder(this.id, pendencia, opcao, txt), (r) => { if (eu) this.marcar(eu.id, { estado: undefined }); this.falar(r.resposta, r.pendencia); ok(r) },
-        (e) => { marcar(null); if (eu) this.marcar(eu.id, { estado: 'erro' }); this.avisar(texto(e), 'erro'); ok(null) })
-    })
+    this.marcarCartao(mensagem, opcao, parte)
+    const eu = txt ? this.eu(txt) : undefined
+    return new Promise((ok) => this.enfileirar({ acao: 'responder', mensagem, pendencia, opcao, texto: txt, parte, eu }, { ok, falhou: () => ok(null) }))
+  }
+  private marcarCartao(mensagem: string, v: string | null, parte?: number) {
+    if (parte === undefined) return this.marcar(mensagem, { respondida: v })
+    const { [parte]: _antes, ...resto } = this.retrato.conversa.find((x) => x.id === mensagem)?.partesRespondidas ?? {}
+    this.marcar(mensagem, { partesRespondidas: v ? { ...resto, [parte]: v } : resto })
   }
   /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela) */
   falar(resposta: RespostaChat, pendencia: string | null = null) {
     const m: Mensagem = { id: novoUid(), de: 'app', texto: resposta.resumo, resposta, pendencia }
     this.mudar({ conversa: [...this.retrato.conversa, m].slice(-MAX_CONVERSA) })
   }
+  /** A pergunta continua viva com outra resposta: ela aparece no mesmo cartão. Quem respondeu escrevendo vê o cartão descer
+   *  para baixo do que escreveu. false = o cartão não está na conversa. */
+  private mesmoCartao(t: { mensagem: string; parte?: number; eu?: string }, resposta: RespostaChat): boolean {
+    const m = this.retrato.conversa.find((x) => x.id === t.mensagem)
+    if (!m) return false
+    if (t.parte !== undefined) {
+      this.marcar(m.id, { resposta: { ...m.resposta!, partes: (m.resposta?.partes ?? []).map((p, k) => (k === t.parte ? { ...resposta, pendencia: p.pendencia } : p)) } })
+      this.marcarCartao(m.id, null, t.parte)
+      return true
+    }
+    const novo = { ...m, texto: resposta.resumo, resposta, respondida: null }
+    this.mudar({ conversa: t.eu ? [...this.retrato.conversa.filter((x) => x.id !== m.id), novo] : this.retrato.conversa.map((x) => (x.id === m.id ? novo : x)) })
+    return true
+  }
   marcar(id: string, m: Partial<Mensagem>) { this.mudar({ conversa: this.retrato.conversa.map((x) => (x.id === id ? { ...x, ...m } : x)) }) }
 
   // ---------------------------------------------------------------- fila
   /** Um pedido que não dá para adiantar na tela (chat, desfazer, sugerir), na mesma ordem das mudanças. */
-  private enfileirar(chamar: () => Promise<RespostaOps | RespostaPedido>, pronto: (r: RespostaOps & RespostaPedido) => void, falhou: (e: unknown) => void) {
-    this.fila.push({ tipo: 'pedido', chamar, pronto, falhou })
+  private enfileirar(a: Acao, quem?: { ok: (r: Resposta) => void; falhou: (e: unknown) => void }) {
+    const uid = novoUid()
+    if (quem) this.esperando.set(uid, quem)
+    this.fila.push({ tipo: 'pedido', uid, ...a })
     this.refazerTela()
+    this.guardar()
     void this.andar()
+  }
+  private chamar(t: Tarefa, rev: number): Promise<RespostaOps | RespostaPedido> {
+    if (t.tipo === 'ops') { t.enviada = true; return this.api.ops(this.id, { uid: t.uid, rev_base: rev, por: t.por, grupo: t.grupo, ops: t.ops }) }
+    switch (t.acao) {
+      case 'chat': return this.api.chat(this.id, { uid: t.uid, frase: t.frase, agulha: t.agulha, selecionado: t.selecionado })
+      case 'responder': return this.api.responder(this.id, t.pendencia, t.opcao, t.texto, t.uid)
+      case 'sugerir': return this.api.sugerir(this.id, t.uid)
+      case 'acrescentar': return this.api.acrescentarVideos(this.id, { uid: t.uid, arquivos: t.arquivos, links: t.links, antes_de: t.antes_de })
+      default: return this.api[t.acao](this.id, t.n, t.uid)
+    }
+  }
+  private pronto(t: TarefaPedido, r: Resposta) {
+    if (t.acao === 'chat' || t.acao === 'responder') {
+      if (t.eu) this.marcar(t.eu, { estado: undefined })
+      if (t.acao !== 'responder' || !r.pendencia || r.pendencia !== t.pendencia || !this.mesmoCartao(t, r.resposta)) this.falar(r.resposta, r.pendencia)
+    } else if (t.acao === 'sugerir') {
+      const n = r.pedido?.alvos.length ?? 0
+      this.falar({
+        tipo: 'aplicado', pedido: r.pedido?.n ?? null,
+        resumo: r.pedido?.resumo || (n ? `Coloquei ${n} ${n === 1 ? 'ideia' : 'ideias'} na lista, cada uma com Desfazer. As de cortar esperam você confirmar.` : 'Não achei nada para sugerir neste vídeo agora.'),
+      }, null)
+    } else if (t.acao === 'acrescentar') {
+      // o vídeo novo ainda vai ser preparado: volta a perguntar como está
+      setTimeout(() => void this.consultar(), 0)
+    } else if (t.n === null) {
+      const [feito, fazer] = t.acao === 'desfazer' ? ['Desfeito', 'desfazer'] : ['Refeito', 'refazer']
+      this.avisar(r.pedido?.resumo ? `${feito}: ${r.pedido.resumo}` : `Nada para ${fazer}.`, 'info')
+    }
+    this.esperando.get(t.uid)?.ok(r)
+    this.esperando.delete(t.uid)
+  }
+  private falhou(t: TarefaPedido, e: unknown) {
+    if (t.acao === 'responder') this.marcarCartao(t.mensagem, null, t.parte)
+    if ((t.acao === 'chat' || t.acao === 'responder') && t.eu) this.marcar(t.eu, { estado: 'erro' })
+    const quem = this.esperando.get(t.uid)
+    // quem pediu "Sugerir" ou pôs mais vídeos mostra o próprio erro
+    if ((t.acao !== 'sugerir' && t.acao !== 'acrescentar') || !quem) this.avisar(texto(e), 'erro')
+    quem?.falhou(e)
+    this.esperando.delete(t.uid)
   }
   private async andar() {
     if (this.andando || !this.confirmado || !this.vivo) return
@@ -220,20 +298,17 @@ export class ControleProjeto {
         const t = this.fila[0]
         this.mudar({ salvar: this.tentativa ? 'esperando_app' : 'salvando' })
         try {
-          const r = t.tipo === 'ops'
-            ? await this.api.ops(this.id, { uid: t.uid, rev_base: this.confirmado.rev, por: t.por, grupo: t.grupo, ops: t.ops })
-            : await t.chamar()
+          const r = await this.chamar(t, this.confirmado.rev)
           if (g !== this.geracao) return
           this.tentativa = 0
           this.fila.shift()
           const antes = this.confirmado
+          r.projeto = completo(r.projeto)
           if (t.tipo === 'ops') this.casar(antes, t, r as RespostaOps)
           this.confirmar(r.projeto)
-          if (t.tipo === 'ops') {
-            const { recusadas, avisos } = r as RespostaOps
-            this.contarRecusadas(recusadas, antes.rev)
-            for (const x of new Set((avisos ?? []).map((a) => a.texto))) this.avisar(x, 'info')
-          } else t.pronto(r as RespostaOps & RespostaPedido)
+          if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas, antes.rev)
+          else this.pronto(t, r as Resposta)
+          for (const x of new Set(((r as RespostaOps).avisos ?? []).map((a) => a.texto))) this.avisar(x, 'info')
           this.guardar()
           try { this.canal?.postMessage(this.confirmado.rev) } catch { /* canal fechado */ }
         } catch (e) {
@@ -248,7 +323,7 @@ export class ControleProjeto {
           this.tentativa = 0
           this.fila.shift()
           if (t.tipo === 'ops') this.avisar(texto(e), 'erro')
-          else t.falhou(e)
+          else this.falhou(t, e)
           this.refazerTela()
           this.guardar()
         }
@@ -260,7 +335,7 @@ export class ControleProjeto {
   }
   /** Os itens que nasceram na tela ganham o id do servidor, também nas mudanças que ainda estão na fila (é o que mantém a
    *  seleção). Se não der para casar, a fila segue valendo: o servidor conhece o `tmp` de cada um. */
-  private casar(antes: Projeto, t: Extract<Tarefa, { tipo: 'ops' }>, r: RespostaOps) {
+  private casar(antes: Projeto, t: TarefaOps, r: RespostaOps) {
     const mapa = casarIds(antes, this.naTela(antes, t), r.projeto, r.pedido?.alvos)
     if (!Object.keys(mapa).length) return
     for (const x of this.fila) if (x.tipo === 'ops') x.ops = trocarIds(x.ops, mapa)
@@ -280,7 +355,7 @@ export class ControleProjeto {
 
   // enquanto espera na fila, a mudança é refeita sobre cada base nova; o uid como semente mantém os mesmos ids provisórios
   private feitas = new Map<string, { base: Projeto; ops: Op[]; saida: Projeto }>()
-  private naTela(base: Projeto, t: Extract<Tarefa, { tipo: 'ops' }>): Projeto {
+  private naTela(base: Projeto, t: TarefaOps): Projeto {
     const ja = this.feitas.get(t.uid)
     if (ja && ja.base === base && ja.ops === t.ops) return ja.saida
     const saida = aplicar(base, t.ops, t.por, { provisorio: true, semente: t.uid }).projeto
@@ -295,7 +370,7 @@ export class ControleProjeto {
     for (const k of [...this.feitas.keys()]) if (!vivos.has(k)) this.feitas.delete(k)
     const ps = this.confirmado.pedidos
     this.mudar({
-      projeto: p, pendentes: this.fila.filter((t) => t.tipo === 'ops').length,
+      projeto: p, pendentes: this.fila.length,
       podeDesfazer: ps.some((x) => x.estado === 'aplicado') || this.fila.some((t) => t.tipo === 'ops'),
       podeRefazer: ps.some((x) => x.estado === 'desfeito'),
     })
@@ -305,7 +380,7 @@ export class ControleProjeto {
   private agendar() {
     clearTimeout(this.relogio)
     const r = this.retrato
-    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela, this.confirmado.itens.some((i) => i.estado === 'esperando'))) this.relogio = setTimeout(() => void this.consultar(), 1000)
+    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela, this.confirmado.itens.some((i) => i.estado === 'esperando') || this.confirmado.pendencias.some((p) => p.resposta?.tipo === 'esperando'))) this.relogio = setTimeout(() => void this.consultar(), 1000)
   }
   /** Busca o que mudou agora (também depois de "Gerar" e "Ver este momento"). */
   async consultar() {
@@ -316,7 +391,7 @@ export class ControleProjeto {
       const r = await this.api.estado(this.id, this.confirmado.rev)
       if (g !== this.geracao) return
       this.mudar({ preparo: r.preparo, render: r.render, janela: r.janela })
-      if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(r.projeto)
+      if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto))
       const ate = JSON.stringify(Object.entries(r.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
       if (ate !== this.falaAte) void this.buscarFala(ate)
       this.agendar()
@@ -324,28 +399,66 @@ export class ControleProjeto {
       if (g === this.geracao) this.relogio = setTimeout(() => void this.consultar(), 3000)      // a faixa "app fechado" já avisa
     }
   }
-  private async buscarFala(ate?: string) {
+  /** Também é o "Tentar de novo" da aba Fala. */
+  async buscarFala(ate?: string) {
     const g = this.geracao
+    clearTimeout(this.relogioFala)
     this.falaAte = ate ?? JSON.stringify(Object.entries(this.retrato.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
-    try { const fala = await this.api.fala(this.id); if (g === this.geracao) this.mudar({ fala }) } catch { this.falaAte = '' }
+    try {
+      const fala = await this.api.fala(this.id)
+      if (g !== this.geracao) return
+      this.falaVez = 0
+      this.mudar({ fala, falaErro: false })
+    } catch {
+      if (g !== this.geracao) return
+      this.falaAte = ''
+      this.mudar({ falaErro: true })
+      this.relogioFala = setTimeout(() => void this.buscarFala(), Math.min(30000, 1500 * 2 ** this.falaVez++))
+    }
   }
 
   // ---------------------------------------------------------------- guardar o que não foi (app fechado, janela fechada)
-  private get chave() { return `destaq-fila:${this.id}` }
+  // Cada tela aberta guarda a sua fila numa chave própria: uma janela nunca apaga o que a outra deixou.
+  private get prefixo() { return `destaq-fila:${this.id}:` }
+  private readonly aba = `${Date.now().toString(36)}-${novoUid()}`      // na ordem em que as janelas abriram
   private guardar() {
     try {
-      const ops = this.fila.filter((t) => t.tipo === 'ops')
-      if (ops.length) localStorage.setItem(this.chave, JSON.stringify(ops))
-      else localStorage.removeItem(this.chave)
+      const k = this.prefixo + this.aba
+      if (this.fila.length) localStorage.setItem(k, JSON.stringify(this.fila))
+      else localStorage.removeItem(k)
     } catch { /* sem armazenamento: vale enquanto a janela estiver aberta */ }
   }
+  /** Só depois que o projeto abriu: junta o que ficou guardado de todas as janelas. O mesmo uid vai de novo; se já tinha
+   *  chegado lá (ou se a outra janela também mandar), o app não aplica duas vezes. */
   private recuperar() {
-    if (this.fila.length) return
     try {
-      const l = JSON.parse(localStorage.getItem(this.chave) ?? '[]') as Tarefa[]
-      // o mesmo uid vai de novo: se já tinha chegado lá, o app não aplica duas vezes
-      this.fila = l.filter((t) => t.tipo === 'ops' && Array.isArray(t.ops))
-    } catch { /* guardado estragado: ignora */ }
+      const tem = new Set(this.fila.map((t) => t.uid))
+      let p = this.confirmado!
+      for (const t of this.fila) if (t.tipo === 'ops') p = this.naTela(p, t)
+      const chaves = Object.keys(localStorage).filter((k) => k.startsWith(this.prefixo) && k !== this.prefixo + this.aba).sort()
+      for (const k of chaves) {
+        let l: Tarefa[] = []
+        try { l = JSON.parse(localStorage.getItem(k) ?? '[]') as Tarefa[] } catch { /* guardado estragado: ignora */ }
+        for (const t of Array.isArray(l) ? l : []) {
+          if (!t?.uid || tem.has(t.uid) || (t.tipo === 'ops' ? !Array.isArray(t.ops) : t.tipo !== 'pedido')) continue
+          tem.add(t.uid)
+          if (t.tipo === 'ops') { t.ops = reapontar(p, t.ops); p = this.naTela(p, t) }
+          this.fila.push(t)
+          if (t.tipo === 'pedido') this.reporNaConversa(t)
+        }
+      }
+      this.guardar()
+      for (const k of chaves) localStorage.removeItem(k)
+    } catch { /* sem armazenamento */ }
+  }
+  /** O pedido que ficou guardado volta a aparecer na conversa, esperando. */
+  private reporNaConversa(t: TarefaPedido) {
+    if (t.acao === 'responder') {
+      // a conversa foi remontada do projeto: o cartão é o que tem a mesma pergunta
+      const m = this.retrato.conversa.find((x) => x.id === t.mensagem) ?? this.retrato.conversa.find((x) => x.pendencia === t.pendencia)
+      if (m) { t.mensagem = m.id; this.marcarCartao(m.id, t.opcao, t.parte) }
+      if (t.eu) this.eu(t.texto, { id: t.eu })
+    } else if (t.acao === 'chat') this.eu(t.frase, { id: t.eu, agulha: t.agulha, selecionado: t.selecionado })
   }
   private avisar(t: string, tipo: 'info' | 'erro') { this.avisos.forEach((f) => f(t, tipo)) }
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }

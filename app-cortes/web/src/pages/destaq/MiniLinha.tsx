@@ -1,6 +1,6 @@
 // No celular: o vídeo inteiro numa tira curta. Arrastar leva a agulha; tocar abre a linha do tempo de verdade.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronUp } from 'lucide-react'
+import { ChevronUp } from 'lucide-react'
 import { BotaoIcone } from '../../components/ui'
 import { cortados, pedacosFinais } from '../../lib/destaq/edl.ts'
 import { cx } from '../../lib/formato'
@@ -12,7 +12,7 @@ import { blocos as blocosDe, janela, prender } from './linha/tempo'
 
 const ALT = 40, MARCAS = 8
 
-export function MiniLinha({ aberta, alternar }: { aberta: boolean; alternar: () => void }) {
+export function MiniLinha({ alternar }: { alternar: () => void }) {
   const { edl, relogio, preparo, projeto } = useEditor()
   const cor = useCores(), tiras = useTiras(preparo)
   const caixa = useRef<HTMLDivElement>(null), canvas = useRef<HTMLCanvasElement>(null), agulha = useRef<HTMLDivElement>(null)
@@ -59,7 +59,7 @@ export function MiniLinha({ aberta, alternar }: { aberta: boolean; alternar: () 
         <canvas ref={canvas} aria-hidden className="block rounded-md" />
         <div ref={agulha} aria-hidden className="pointer-events-none absolute inset-y-2 left-0"><span className={cx('absolute inset-y-0 -left-[1.5px] w-[3px] rounded-full bg-texto shadow-[0_0_0_1px_rgb(var(--tl-fundo)/.7)]')} /></div>
       </div>
-      <BotaoIcone icone={aberta ? ChevronDown : ChevronUp} rotulo={aberta ? 'Fechar a linha do tempo' : 'Abrir a linha do tempo'} aria-expanded={aberta} className="!h-11 !w-11 border border-linha" onClick={alternar} />
+      <BotaoIcone icone={ChevronUp} rotulo="Abrir a linha do tempo" aria-expanded={false} className="!h-11 !w-11 border border-linha" onClick={alternar} />
     </div>
   )
 }

@@ -6,7 +6,7 @@ import type { PedacoBase } from '../../../lib/playerBase.ts'
 
 /** sem = nada para tocar ainda (miniatura); original = a filmagem crua, com a placa aparecendo */
 export type Fonte = 'base' | 'original' | 'sem'
-export interface Fonte1 { fonte: Fonte; url: string; desloc: number; som: string; de: number; ate: number }
+export interface Fonte1 { fonte: Fonte; url: string; desloc: number; som: string; de: number; ate: number; /** nome da parte da base */ parte?: string }
 
 export interface OpcoesFonte {
   /** pode tocar o original enquanto a base não chega */
@@ -18,22 +18,25 @@ export interface OpcoesFonte {
 /** As fontes de um vídeo, em faixas seguidas que cobrem de 0 ao fim. */
 export function fontesDoVideo(p: Preparo[string] | undefined, o: OpcoesFonte): Fonte1[] {
   const boa = (u?: string | null): u is string => !!u && !o.ruins.has(u)
-  const som = boa(p?.som?.url) ? p.som.url : ''
-  if (boa(p?.base.url)) return [{ fonte: 'base', url: p.base.url, desloc: 0, som, de: 0, ate: Infinity }]
   const orig = p?.original?.url
+  // a base não tem som. Enquanto o da voz limpa não chega, vale o do original (que pode ser o único que o navegador abre: HEVC)
+  const som = boa(p?.som?.url) ? p.som.url : o.original && orig && o.ruins.get(orig) !== false ? orig : ''
+  if (boa(p?.base.url)) return [{ fonte: 'base', url: p.base.url, desloc: 0, som, de: 0, ate: Infinity }]
   const resto: Omit<Fonte1, 'de' | 'ate'> = o.original && boa(orig)
     ? { fonte: 'original', url: orig, desloc: 0, som: '' }
-    // o original que só tem som neste navegador ainda serve para ouvir
-    : { fonte: 'sem', url: '', desloc: 0, som: som || (o.original && orig && o.ruins.get(orig) ? orig : '') }
+    : { fonte: 'sem', url: '', desloc: 0, som }
   const out: Fonte1[] = []
   let x = 0
-  for (const q of [...(p?.base.partes ?? [])].filter((y) => boa(y.url)).sort((a, b) => a.de - b.de)) {
+  const partes = [...(p?.base.partes ?? [])].sort((a, b) => a.de - b.de), ultima = partes[partes.length - 1]
+  for (const q of partes.filter((y) => boa(y.url))) {
     if (q.ate - Math.max(q.de, x) < 0.1) continue
     if (q.de - x > 0.02) out.push({ ...resto, de: x, ate: q.de })
-    out.push({ fonte: 'base', url: q.url, desloc: q.de, som, de: Math.max(q.de, x), ate: q.ate })
+    out.push({ fonte: 'base', url: q.url, desloc: q.de, som, de: Math.max(q.de, x), ate: q.ate, parte: String(q.de) })
     x = q.ate
   }
-  out.push({ ...resto, de: x, ate: Infinity })
+  // a última parte acaba onde o arquivo acaba: a sobra de um quadro não volta para o original, com a placa aparecendo
+  if (p?.base.estado === 'ok' && out.length && boa(ultima.url) && x > ultima.ate - 0.1) out[out.length - 1].ate = Infinity
+  else out.push({ ...resto, de: x, ate: Infinity })
   return out
 }
 
@@ -51,7 +54,7 @@ export function pedacosDaPrevia(finais: PedacoFinal[], fontes: Record<string, Fo
       }
       const a = Math.max(p.ini, f.de), b = Math.min(p.fim, f.ate)
       if (b - a <= 0.001) continue
-      out.push({ ...comum, url: f.url, desloc: f.desloc, som: f.som, inicio: a, fim: b, montado: p.montado + a - p.ini, final: p.em + (a - p.ini) / p.vel })
+      out.push({ ...comum, url: f.url, desloc: f.desloc, som: f.som, parte: f.parte, inicio: a, fim: b, montado: p.montado + a - p.ini, final: p.em + (a - p.ini) / p.vel })
     }
   }
   return out

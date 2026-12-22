@@ -46,26 +46,28 @@ export interface Item {
   /** do começo ao fim do vídeo pronto: `video`, `inicio` e `fim` ficam só de referência */
   inteiro?: boolean
   /** nasceu da divisão deste outro item */
-  parte_de?: string
+  parte_de?: string; avos?: string[]
   /** a sugestão explica por que foi posta */
   motivo?: string
   // texto
   texto?: string; estilo?: EstiloTexto | string; pos?: Pos; tamanho?: number; cor?: string | null; animacao?: AnimacaoTexto
   // efeitos
-  intensidade?: Intensidade; fica?: boolean; velocidade?: number; rampa?: boolean; acrescenta?: boolean; zoom_lento?: boolean
+  intensidade?: Intensidade; fica?: boolean; velocidade?: number; /** replay: quantas vezes repete (1 a 4; sem o campo, 1) */ vezes?: number; rampa?: boolean; acrescenta?: boolean; zoom_lento?: boolean
   // mídia
   origem?: OrigemMidia; ref?: string; nome?: string; midia?: TipoMidia; comeco?: number; volume_db?: number; mudo?: boolean
-  borda?: boolean; params?: Record<string, unknown>; estado?: 'pronto' | 'esperando'
+  borda?: boolean; params?: Record<string, unknown>; estado?: 'pronto' | 'esperando' | 'erro'
+  /** ajuste de fábrica do arquivo, em dB, sem o `volume_db` da pessoa (que soma). null = ainda não medido */
+  ganho_db?: number | null
   /** narração gravada à parte: presa à posição `linha` (segundos no MONTADO), por `dur` segundos, e não a uma cena */
   papel?: 'narracao'; linha?: number | null; dur?: number; abaixar_original_db?: number
 }
 
-export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean; parte_de?: string }
+export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean; parte_de?: string; avos?: string[] }
 export interface RegraPausas {
   jeito: JeitoPausa; velocidade: number; minimo_s: number
-  excecoes: { id?: string; video: string; inicio: number; fim: number; jeito: JeitoPausa; parte_de?: string }[]
+  excecoes: { id?: string; video: string; inicio: number; fim: number; jeito: JeitoPausa; parte_de?: string; avos?: string[] }[]
 }
-export interface Volume { id: string; video: string; inicio: number; fim: number; ganho_db: number; parte_de?: string }
+export interface Volume { id: string; video: string; inicio: number; fim: number; ganho_db: number; parte_de?: string; avos?: string[] }
 export interface MusicaProj {
   id: string; faixa: string; nome: string; comeco: number
   volume: 'baixo' | 'medio' | 'alto'; ajuste: number; ligado: boolean
@@ -74,9 +76,11 @@ export interface MusicaProj {
   video?: string; inicio?: number; fim?: number
   /** termina em outro vídeo: `fim` é o segundo dele */
   video_fim?: string
+  /** quanto a prévia toca nas pausas da fala, em dB, já com volume e ajuste (vem do servidor); com alguém falando, 8 dB a menos */
+  ganho_previa?: number
 }
 export interface TrocaLegenda { id: string; video?: string; inicio?: number; fim?: number; de: string; para: string; todas: boolean }
-export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number; parte_de?: string }
+export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number; parte_de?: string; avos?: string[] }
 /** x, y, w, h: fração de 0 a 1 do quadro de origem */
 export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string }
 export type PlacaIgnorada = Omit<Desfoque, 'motivo'>
@@ -88,8 +92,14 @@ export interface Regra { id: string; chave: ChaveRegra | string; valor: unknown;
 export interface Pedido {
   n: number; uid?: string; quando: string; por: QuemFez; frase: string; resumo: string
   estado: 'aplicado' | 'esperando' | 'pendente' | 'desfeito'; ligado: boolean; alvos: string[]
+  /** para onde ir ao tocar no pedido (num corte, onde ele começa) */
+  ponto?: { video: string; s: number } | null
+  /** só ligou ou desligou algo à mão: não vale uma linha na lista (o Ctrl+Z desfaz) */
+  oculto?: boolean
   /** o servidor não manda estes dois para a tela */
   ops?: Op[]; inversas?: Op[]
+  /** (também só por dentro) em que ordem entrou no vídeo, quando esperou uma resposta */
+  vez?: number
   motivo?: string; grupo?: string | null
 }
 
@@ -125,38 +135,51 @@ export type TipoResposta =
 export interface OpcaoChat {
   id: string; rotulo?: string; ops?: Op[]; video?: string; inicio?: number; fim?: number; final?: number
   antes?: string; achado?: string; depois?: string; url?: string; midia?: TipoMidia
+  /** opção de cor: "#RRGGBB", para mostrar a amostra */
+  cor?: string
 }
 export interface BotaoChat { id: string; rotulo?: string }
 export interface RespostaChat {
   tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
-  opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: unknown; botoes?: BotaoChat[]
+  opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: PedidoGuardado | null; botoes?: BotaoChat[]
+  /** resposta da IA: uma frase por mudança e o que a pessoa precisa saber. A tela mostra TODAS antes de "Aplicar" */
+  linhas?: string[]; avisos?: string[]
   regra?: { chave: string; pergunta_cortes?: boolean } | null; partes?: RespostaChat[]
   /** `n` do pedido que esta resposta criou (para o [Desfazer] do cartão) */
   pedido?: number | null
+  /** numa parte de `varios`: a pendência desta parte (a da resposta inteira vem fora dela) */
+  pendencia?: string | null
 }
+/** O que a pessoa pediu e onde ela estava: serve para retomar o pedido quando a fala chega ou quando ela completa a frase. */
+export interface PedidoGuardado { frase: string; agulha: { video: string; s: number } | null; selecionado: string | null; ultimo?: string | null }
 
 // ------------------------------------------------------------------ rotas (seção 9)
 export interface ResumoProjeto {
   id: string; nome: string; quando: string; dur: number; miniatura: string | null
-  estado: 'editando' | 'preparando' | 'gerando' | 'pronto' | 'erro' | string; pronto: boolean
+  estado: 'editando' | 'preparando' | 'fila' | 'gerando' | 'pronto' | 'erro' | string; pronto: boolean
   /** 0 a 1, enquanto prepara ou gera (opcional) */
   progresso?: number
 }
+/** Pedaço de ~60 s da base. Refeito ("Não é placa"), ganha outra `url`; a antiga abre por mais alguns minutos. */
 export interface ParteBase { de: number; ate: number; url: string }
 export interface PreparoVideo {
   arquivo: 'ok' | 'sumiu' | 'fazendo' | 'erro'
   onda?: 'ok' | 'fazendo' | 'erro'
   fala: { estado: 'ok' | 'fazendo' | 'sem_fala' | 'erro' | 'fila'; ate_s?: number }
   placas?: { estado: 'ok' | 'fazendo' | 'erro' | 'fila' | 'desligada'; ate_s?: number }
+  /** a base vem SÓ em `partes`; `url` fica null. "ok" = as partes cobrem o vídeo inteiro */
   base: { estado: 'ok' | 'fazendo' | 'erro' | 'fila'; partes?: ParteBase[]; url: string | null; ate_s?: number; erro?: string }
   original?: { url: string | null }
   som?: { url: string | null }
   tira?: TiraMiniaturas | null
 }
 export type Preparo = Record<string, PreparoVideo>
-export interface TiraMiniaturas { url: string; passo_s: number; w: number; h: number; n: number }
+/** `n` miniaturas de w × h em linhas de `colunas` (sem o campo = todas numa linha só) */
+export interface TiraMiniaturas { url: string; passo_s: number; w: number; h: number; n: number; colunas?: number }
 export interface Protecao { id: 'placa' | 'bipe' | 'dados' | string; ligada: boolean }
 export interface EstadoRender { estado: 'parado' | 'fila' | 'gerando' | 'pronto' | 'erro'; progresso?: number; eta_s?: number | null; mensagem?: string; rev?: number | null }
+/** antes de apertar Gerar: null = ainda não dá para saber quanto leva */
+export interface PrevisaoGerar { previsao_s: number | null; aprendido: boolean; avisos: string[] }
 export interface EstadoJanela { geracao: number; estado: 'fazendo' | 'pronta' | 'erro'; progresso?: number; url?: string | null; de?: number; ate?: number; mensagem?: string }
 export interface AbrirProjeto { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
 export interface EstadoProjeto { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
@@ -171,10 +194,14 @@ export interface FraseFala { ini: number; fim: number; palavras: Palavra[] }
 export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[] }
 export type Fala = Record<string, FalaVideo>
 
-export interface OpcaoAcervo { origem: OrigemMidia; ref: string; nome: string; midia: TipoMidia; dur?: number; url?: string; ganho_db?: number; miniatura?: string }
+export interface OpcaoAcervo { origem: OrigemMidia; ref: string; nome: string; midia: TipoMidia; dur?: number; url?: string; ganho_db?: number | null; miniatura?: string }
 export interface BuscaAcervo { q: string; etiqueta?: string; opcoes: OpcaoAcervo[]; para_baixar: OpcaoAcervo[]; reserva: OpcaoAcervo[]; enviar?: boolean }
 export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; modelo?: string; envio?: string }
 export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 'cancelado'; resposta?: RespostaChat; pendencia?: string | null; mensagem?: string }
+/** Recebimento pelo celular: a pessoa lê o QR e manda os vídeos. */
+export interface CelularAberto { id: string; url: string; /** imagem pronta (data:image/…) */ qr: string; /** segundos */ expira_em: number }
+export interface ArquivoCelular { nome: string; tamanho: number; recebido: number; /** null até chegar inteiro */ caminho: string | null; erro: string | null }
+export interface EstadoCelular { estado: 'esperando' | 'recebendo' | 'parado'; arquivos: ArquivoCelular[] }
 /** POST /api/escolher_videos: o que a pessoa marcou na janela do Windows (nada é copiado). Os três últimos são opcionais. */
 export interface ArquivoEscolhido { caminho: string; nome: string; tamanho: number; gravado_em?: string | null; dur?: number | null; vertical?: boolean; miniatura_url?: string | null }
 export interface NovoProjeto { arquivos: string[]; links: string[]; nome: string; formato: Formato; canal: string }

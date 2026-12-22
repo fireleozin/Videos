@@ -1,7 +1,7 @@
 // A linha do tempo: arrastar, aparar, cortar e devolver, teclado, dedo, zoom, tela pequena e desempenho com CPU 4x mais lenta.
 import { emParalelo, iniciar, vazando } from './comum.mjs'
 import { montarEdl, pedacosFinais, janelaFinal } from '../../src/lib/destaq/edl.ts'
-import { apararPara, baseArrasto, empilhar, limitesAparar, moverPara, palavrasNaLinha, pontaDoPedaco, blocos as blocosDe } from '../../src/pages/destaq/linha/tempo.ts'
+import { apararNarracao, apararPara, baseArrasto, empilhar, limitesAparar, moverPara, palavrasNaLinha, pontaDoPedaco, blocos as blocosDe } from '../../src/pages/destaq/linha/tempo.ts'
 const so = process.env.SO?.split(',')
 const t = await iniciar('linha')
 { // as contas, sem navegador
@@ -26,6 +26,17 @@ const t = await iniciar('linha')
   p = proj({ trechos: [{ id: 't1', video: 'V1', inicio: 2, fim: 10 }, { id: 't3', video: 'V1', inicio: 12, fim: 20 }] })
   const ed = montarEdl(p), bs = blocosDe(pedacosFinais(ed))
   t.conferir('ponta não passa do pedaço vizinho', pontaDoPedaco(p, ed, bs[0], 'fim', bs[0].b + 9).valor === 12 && pontaDoPedaco(p, ed, bs[0], 'ini', -9).valor === 0 && perto(pontaDoPedaco(p, ed, bs[1], 'ini', bs[1].a + 1).valor, 13))
+  { // narração: aparar no tempo final
+    const na = (o) => it({ faixa: 'midia', tipo: 'midia', midia: 'som', papel: 'narracao', linha: 6, comeco: 1, dur: 10, inicio: 0, fim: 10, ...o }), igual = (x, y) => Object.keys(y).every((k) => perto(x[k], y[k], 0.002)) && Object.keys(x).length === Object.keys(y).length
+    const e1 = montarEdl(proj({})); let r = apararNarracao(e1, na(), 'ini', 8.5)
+    t.conferir('narração: aparar o começo muda a entrada, o ponto da gravação e a duração', igual(r, { linha: 8.5, comeco: 3.5, dur: 7.5 }), d(r))
+    r = apararNarracao(e1, na(), 'ini', 2); t.conferir('narração: o começo só volta até o começo da gravação', igual(r, { linha: 5, comeco: 0, dur: 11 }), d(r))
+    r = apararNarracao(e1, na(), 'fim', 12); t.conferir('narração: aparar o fim muda só a duração', igual(r, { dur: 6 }), d(r))
+    r = [apararNarracao(e1, na(), 'fim', 28), apararNarracao(e1, na(), 'fim', 28, 14), apararNarracao(e1, na({ linha: 25 }), 'fim', 99, 60)]; t.conferir('narração: o fim estica até o fim do arquivo ou do vídeo', igual(r[0], { dur: 10 }) && igual(r[1], { dur: 13 }) && igual(r[2], { dur: 5 }), d(r))
+    r = apararNarracao(e1, na(), 'fim', 0); t.conferir('narração: não fica menor que 0,2 s', igual(r, { dur: 0.2 }), d(r))
+    const e2 = montarEdl(proj({ itens: [it({ faixa: 'efeito', tipo: 'velocidade', inicio: 0, fim: 10, velocidade: 2 })] })), n2 = na({ comeco: 0 }); r = apararNarracao(e2, n2, 'ini', 4)       // entra em 3 s do final; 1 s final = 2 s do montado
+    t.conferir('narração sobre cena 2x: apara em tempo normal', igual(r, { linha: 8, comeco: 1, dur: 9 }), d(r))
+  }
   const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 5, palavras: [[1, 1.4, 'tres', 1], [1.5, 2, 'sentos', 1], [4, 4.4, 'bora', 1]] }] } }
   p = proj({ riscos: [{ id: 'r1', video: 'V1', inicio: 4, fim: 4.4, texto: 'bora', ligado: true }], legenda: { trocas: [{ id: 'c1', video: 'V1', inicio: 1, fim: 2, de: 'tres sentos', para: 'trezentos', todas: false }], esconder: [] } })
   const w = palavrasNaLinha(pedacosFinais(montarEdl(p)), fala, p.legenda); t.conferir('riscada some e a correção aparece', w.txt.join('|') === 'trezentos|', w.txt.join('|'))
@@ -199,6 +210,36 @@ const blocos = {
       await mais.click(); await p.waitForTimeout(300); t.conferir('+2 mostra os escondidos', await p.locator('[data-chave^="item:"][aria-pressed="true"]').count() === 1, await p.locator('[data-chave^="item:"][aria-pressed="true"]').first().getAttribute('aria-label')); await t.foto(p, 'empilhado')
       await p.context().close()
     }
+    for (const [largura, altura] of [[1366, 688], [1093, 534], [360, 640]]) {        // tela baixa: as cinco faixas cabem, e a do vídeo fica presa ao rolar
+      const p = await t.editor({ largura, altura, dedo: largura < 500 }); if (largura < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) }
+      const lugar = () => p.evaluate(() => { const e = document.querySelector('[data-linha]'), r = e.getBoundingClientRect(); return { alt: e.clientHeight, f: [...e.querySelectorAll('[role="group"]')].map((x) => { const q = x.getBoundingClientRect(); return [Math.round(q.top - r.top), Math.round(q.bottom - r.top)] }), mais: !!document.querySelector('[data-mais]') } })
+      let m = await lugar(); t.conferir(`${largura}x${altura}: as 5 faixas aparecem inteiras`, m.f.length === 5 && m.f[4][1] <= m.alt && !m.mais, JSON.stringify(m)); await t.foto(p, `baixa-${largura}`)
+      const v = await vazando(p), fora = await p.evaluate(() => { const b = document.querySelector('.dc-linha [role="toolbar"]'); return b.scrollWidth - b.clientWidth }); t.conferir(`${largura}: a barra da linha cabe`, !v.length && fora <= 0, `${fora} ${v.join()}`)
+      if (largura > 500) {
+        const c = await caixa(p, 'item:i2'); await p.mouse.click(c.x + c.width / 2, c.y + 8); await p.waitForTimeout(150); const r = await p.locator('[data-regua]').boundingBox(); await p.mouse.click(r.x + 300, r.y + 8)
+        for (let k = 0; k < 4; k++) { await p.getByRole('toolbar', { name: 'Linha do tempo' }).getByRole('button', { name: 'Copiar' }).click(); await p.waitForTimeout(200) }
+        const v0 = (await lugar()).f[0]; await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 0 }); await p.waitForTimeout(150); const antes = await lugar(); await t.foto(p, `mais-${largura}`)
+        await p.evaluate(() => { document.querySelector('[data-linha]').scrollTop = 999 }); await p.waitForTimeout(150); m = await lugar(); await t.foto(p, `presa-${largura}`)
+        t.conferir(`${largura}: faixa escondida esmaece e o vídeo não sai da vista`, antes.mais && !m.mais && m.f[0][0] === antes.f[0][0] && m.f[1][0] < antes.f[1][0], JSON.stringify([v0, antes, m]))
+      }
+      await p.context().close()
+    }
+    for (const [largura, altura] of [[1366, 688], [1093, 534], [360, 640]]) {        // "+" depois do último vídeo
+      const p = await t.editor({ largura, altura, dedo: largura < 500 }); if (largura < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) }
+      await p.getByRole('button', { name: 'Ver tudo' }).click(); await p.waitForTimeout(300); const b = await p.getByRole('button', { name: 'Mais vídeos no fim' }).boundingBox(), v3 = await caixa(p, 'trecho:t3')
+      t.conferir(`${largura}: "+" à vista, logo depois do último vídeo`, b.x >= v3.x + v3.width && b.x - v3.x - v3.width < 12 && b.x + b.width <= largura && (largura > 500 || (b.width >= 44 && b.height >= 44)), JSON.stringify([b, v3])); await t.foto(p, `mais-${largura}-fim`)
+      await p.getByRole('button', { name: 'Mais vídeos no fim' }).click(); await p.getByRole('dialog').getByText('Mais vídeos no projeto').waitFor(); await p.context().close()
+    }
+    { // a música passa de um vídeo para o outro
+      const p = await t.editor(); await p.getByRole('button', { name: 'Ver tudo' }).click()
+      await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Música/ }).click(); await p.getByRole('button', { name: /^Pôr / }).first().click(); await p.waitForTimeout(500)
+      const m = p.locator('[data-chave^="musica:"]'), diz = () => m.getAttribute('aria-label')
+      t.conferir('música do vídeo todo ocupa a linha inteira', /de 0:00,0 a 2:52,0$/.test(await diz()), await diz())
+      let c = await m.boundingBox(); await puxar(p, c.x + c.width - 4, c.y + 10, -c.width * 0.3); const a = await diz(); t.conferir('puxar a ponta para dentro de outro vídeo', /de 0:00,0 a (1:59|2:0\d)/.test(a), a)
+      c = await m.boundingBox(); await puxar(p, c.x + c.width / 2, c.y + 10, 60); const b = await diz(); t.conferir('arrastar leva a música inteira', a !== b && Math.abs((await m.boundingBox()).width - c.width) < 2, b)
+      c = await m.boundingBox(); await puxar(p, c.x + 4, c.y + 10, 40); t.conferir('puxar o começo não mexe no fim', (await diz()).split(' a ')[1] === b.split(' a ')[1] && await diz() !== b, await diz())
+      await t.foto(p, 'musica-entre-videos'); await p.context().close()
+    }
     for (const [largura, altura, tema] of [[1366, 688, 'brasa'], [1920, 1000, 'faixa'], [1093, 534, 'painel'], [1366, 688, 'grafite']]) {
       const p = await t.editor({ largura, altura, tema })
       const c = await caixa(p, 'item:i1'); await p.mouse.click(c.x + c.width / 2, c.y + 8); await p.waitForTimeout(250)
@@ -206,6 +247,42 @@ const blocos = {
       await p.context().close()
     }
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-preparando' }); await p.waitForTimeout(3500); await t.foto(p, 'preparando'); await p.context().close()
+  },
+  async narracao() {
+    for (const [largura, altura, tema] of [[1366, 688, 'brasa'], [390, 844, 'faixa']]) {
+      const dedo = largura < 500, p = await t.editor({ largura, altura, tema, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+      const ler = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.itens.at(-1))
+      const por = (nomeArq, linha) => p.evaluate(async ([n, l]) => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), x = await a.arquivo('exemplo', { caminho: `D:\\Sons\\${n}` })
+        await a.ops('exemplo', { uid: `n${Math.random()}`, rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.inserir', video: 'V1', inicio: 0, fim: x.dur, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: l }] }); window.dispatchEvent(new Event('focus')) }, [nomeArq, linha])
+      await p.evaluate(() => { window.__abriu = []; const O = window.OfflineAudioContext; window.OfflineAudioContext = class extends O { constructor(...x) { super(...x); window.__abriu.push(x.join()) } } })
+      await por('minha narração.m4a', 6)
+      if (dedo) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await p.waitForTimeout(400) }
+      const peca = p.getByRole('group', { name: 'Narração, 1 narração' }).locator('[data-chave]'); await peca.waitFor(); const onda = peca.locator('[data-onda]')
+      await onda.waitFor({ timeout: 8000 }).catch(() => {})
+      const pintado = () => onda.evaluate((c) => { const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n / (d.length / 4) }).catch(() => 0)
+      const cheio = await pintado(); t.conferir(`${largura}: a narração mostra a onda`, cheio > 0.05 && cheio < 0.9, cheio.toFixed(2)); await t.foto(p, `narracao-onda-${largura}`)
+      if (dedo) { await p.waitForTimeout(300); await peca.tap(); await p.waitForTimeout(400); const h = await peca.locator('[data-alca]').evaluateAll((l) => l.map((x) => x.getBoundingClientRect().height)); t.conferir('dedo: alças da narração escolhida', h.length === 2 && (await peca.boundingBox()).height >= 44, h.join()); await t.foto(p, 'narracao-dedo'); await p.context().close(); continue }
+      for (let k = 0; k < 3; k++) await p.keyboard.press('+'); await p.waitForTimeout(400)
+      const a = await ler(); let c = await peca.boundingBox(); const z = c.width / a.dur, um = (x, y) => Math.abs(x - y) < 0.06
+      await puxar(p, c.x + 4, c.y + 10, 60, { soltar: false }); const parada = await onda.evaluate((e) => e.getBoundingClientRect().left); await t.foto(p, 'narracao-aparando'); await p.mouse.up(); await p.waitForTimeout(400); let b = await ler()
+      t.conferir('aparando o começo, a onda não anda', Math.abs(parada - c.x - 1) < 2, `${parada} ${c.x}`)
+      t.conferir('aparar o começo: entra depois, pula o começo e dura menos', b.linha > a.linha + 1 && um(b.linha - a.linha, b.comeco) && um(a.dur - b.dur, b.comeco), JSON.stringify([a.linha, b.linha, b.comeco, b.dur]))
+      const fim = c.x + c.width; c = await peca.boundingBox(); t.conferir('o fim ficou no lugar', Math.abs(c.x + c.width - fim) < 1.5)
+      await puxar(p, c.x + c.width - 4, c.y + 10, -40); let e = await ler(); t.conferir('aparar o fim: só dura menos', e.linha === b.linha && e.comeco === b.comeco && um(b.dur - e.dur, 40 / z), JSON.stringify([e.linha, e.comeco, e.dur]))
+      c = await peca.boundingBox(); await puxar(p, c.x + c.width - 4, c.y + 10, 400); e = await ler(); t.conferir('esticar o fim para no fim da gravação', um(e.comeco + e.dur, 12), e.comeco + e.dur)
+      c = await peca.boundingBox(); await puxar(p, c.x + 4, c.y + 10, -300); e = await ler(); t.conferir('puxar o começo de volta para no começo da gravação', e.comeco === 0 && um(e.linha, 6) && um(e.dur, 12), JSON.stringify([e.linha, e.comeco, e.dur]))
+      const r = await p.locator('[data-regua]').boundingBox(); await p.mouse.click(r.x + 8 * z, r.y + 8); await p.keyboard.press('['); await p.waitForTimeout(400); e = await ler(); t.conferir('tecla [ começa a narração onde o vídeo está', um(e.linha, 8) && um(e.comeco, 2), JSON.stringify([e.linha, e.comeco]))
+      await p.keyboard.press('Control+z'); await p.waitForTimeout(400); e = await ler(); t.conferir('Ctrl+Z devolve a ponta', e.comeco === 0 && um(e.dur, 12))
+      for (let k = 0; k < 3; k++) await p.keyboard.press('+'); await p.waitForTimeout(400); t.conferir('faz a onda uma vez só, em 8 kHz', await p.evaluate(() => window.__abriu.join('|')) === '1,1,8000', await p.evaluate(() => window.__abriu.join('|'))); await t.foto(p, 'narracao-perto')
+      await p.context().close()
+    }
+    { const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+      await p.evaluate(async () => { const g = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'duration'); Object.defineProperty(HTMLMediaElement.prototype, 'duration', { ...g, get() { return 1000 } })
+        window.__abriu = 0; const O = window.OfflineAudioContext; window.OfflineAudioContext = class extends O { constructor(...x) { super(...x); window.__abriu++ } }
+        const { apiDestaq: a } = await import('/src/api/destaq.ts'), x = await a.arquivo('exemplo', { caminho: 'D:\\minha voz.wav' })
+        await a.ops('exemplo', { uid: 'n1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.inserir', video: 'V1', inicio: 0, fim: 12, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: 6 }] }); window.dispatchEvent(new Event('focus')) })
+      const peca = p.getByRole('group', { name: 'Narração, 1 narração' }).locator('[data-chave]'); await peca.waitFor(); await p.waitForTimeout(1500)
+      t.conferir('gravação de mais de 15 min: barra lisa, sem abrir o som', !(await peca.locator('[data-onda]').count()) && await p.evaluate(() => window.__abriu) === 0, await p.evaluate(() => window.__abriu)); await p.context().close() }
   },
   async desempenho() {
     const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' })

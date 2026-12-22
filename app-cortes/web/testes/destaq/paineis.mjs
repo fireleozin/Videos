@@ -12,6 +12,59 @@ const solta = (p) => p.evaluate(() => document.activeElement?.blur())
 const palavra = (p, texto, n = 0) => p.locator('.dc-palavra', { hasText: new RegExp(`^${texto}$`) }).nth(n)
 
 const blocos = {
+  async musica() {
+    const p = await t.editor(), painel = p.locator('.dc-painel')
+    const abrir = async (n) => { await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await espera(p, 200); if (n) { await p.getByRole('menuitem', { name: new RegExp(`^${n}`) }).click(); await espera(p, 300) } }
+    await abrir()
+    t.conferir('menu Colocar diz o ponto e não corta o primeiro item', await p.getByRole('dialog').getByText('Colocar em 0:00').isVisible() && await p.evaluate(() => { const m = document.querySelector('[role="menu"]'); return m.querySelector('button').getBoundingClientRect().top - m.getBoundingClientRect().top >= 3 }))
+    await p.keyboard.press('Escape'); await abrir('Música'); await p.getByRole('button', { name: /^Pôr / }).first().waitFor(); await espera(p, 200)
+    const cabe = await p.evaluate(() => { const d = document.querySelector('[role="dialog"]').getBoundingClientRect(); return [...document.querySelectorAll('[role="dialog"] li, [role="dialog"] a')].every((x) => { const r = x.getBoundingClientRect(); return r.bottom <= Math.min(d.bottom, innerHeight) && r.top >= d.top }) })
+    t.conferir('a lista de músicas abre para onde cabe', cabe)
+    await p.getByRole('button', { name: /^Pôr / }).first().click(); await espera(p, 500)
+    let e = await estado(p); t.conferir('música posta no começo toca no vídeo todo', e.musicas[0].inteiro === true, JSON.stringify(e.musicas[0]))
+    const chaveTudo = painel.getByRole('switch', { name: /No vídeo todo/ })
+    await chaveTudo.click(); await espera(p, 500); e = await estado(p)
+    t.conferir('desligar o vídeo todo dá começo e duração, até outro vídeo', !e.musicas[0].inteiro && e.musicas[0].video === 'V1' && e.musicas[0].video_fim === 'V3', JSON.stringify(e.musicas[0]))
+    const dura = painel.getByLabel('Dura, em segundos')
+    await dura.fill('100'); await p.keyboard.press('Enter'); await espera(p, 500); e = await estado(p)
+    t.conferir('duração passa de um vídeo para o outro, no tempo do vídeo pronto', e.musicas[0].video_fim === 'V2' && await dura.inputValue() === '100,0 s' && await painel.getByText('0:00,0 a 1:40,0').isVisible(), `${await dura.inputValue()} ${JSON.stringify(e.musicas[0])}`)
+    await painel.getByRole('button', { name: 'Dura: mais' }).click(); await espera(p, 400); t.conferir('+ aumenta a música', await dura.inputValue() === '100,1 s', await dura.inputValue())
+    await painel.getByLabel('Começa, em minutos e segundos').fill('1:20'); await p.keyboard.press('Enter'); await espera(p, 500); e = await estado(p)
+    t.conferir('começo em outro vídeo', e.musicas[0].video === 'V2' && await painel.getByText('Vai até o fim do vídeo pronto.').isVisible(), JSON.stringify(e.musicas[0])); await t.foto(p, 'musica-tempos')
+    await painel.getByRole('button', { name: 'Apagar', exact: true }).click(); await espera(p); await p.locator('[data-regua]').click({ position: { x: 160, y: 8 } }); await espera(p, 200)
+    await abrir('Música'); await p.getByRole('button', { name: /^Pôr / }).first().click(); await espera(p, 500); e = await estado(p)
+    t.conferir('posta no meio vai dali até o fim do vídeo pronto', e.musicas[0].inicio > 10 && e.musicas[0].video === 'V1' && e.musicas[0].video_fim === 'V3', JSON.stringify(e.musicas[0]))
+    // texto no vídeo todo, duração que passa de um corte e as cores
+    await p.locator('[data-chave="item:i1"]').click(); await espera(p)
+    const nomes = await painel.getByRole('radiogroup', { name: 'Cor' }).getByRole('radio').evaluateAll((l) => l.map((x) => x.getAttribute('aria-label')))
+    t.conferir('um amarelo só, e diz que é o do canal', nomes.filter((x) => /marelo|canal/.test(x)).length === 1 && nomes.some((x) => /cor do canal/i.test(x)), nomes.join(' | '))
+    await painel.getByRole('switch', { name: /No vídeo todo/ }).click(); await espera(p, 500); e = await estado(p)
+    t.conferir('texto no vídeo todo', e.itens.find((x) => x.id === 'i1').inteiro === true && await painel.getByText('0:00,0 a 2:52,0').isVisible()); await t.foto(p, 'texto-inteiro')
+    await painel.getByRole('switch', { name: /No vídeo todo/ }).click(); await espera(p, 500); e = await estado(p); const i1 = e.itens.find((x) => x.id === 'i1')
+    t.conferir('desligar volta para um pedaço', !i1.inteiro && Math.abs(i1.fim - i1.inicio - 2.5) < 0.01, JSON.stringify(i1))
+    await painel.getByLabel('Começa, em minutos e segundos').fill('0:55'); await p.keyboard.press('Enter'); await espera(p); await dura.fill('10'); await p.keyboard.press('Enter'); await espera(p, 500)
+    const pr = await painel.getByText(/^\d:\d\d,\d a /).first().textContent(); t.conferir('texto por cima de um corte: a duração é a que se vê', pr === '0:55,0 a 1:05,0' && await dura.inputValue() === '10,0 s', `${pr} | ${await dura.inputValue()}`)
+    await dura.fill('90'); await p.keyboard.press('Enter'); await espera(p, 500); t.conferir('no limite, diz qual é', await painel.getByText('Vai até o fim deste vídeo, que é o limite.').isVisible())
+    await p.context().close()
+  },
+  async falhas() {
+    const p = await t.editor(); await aba(p, 'fala'); await palavra(p, 'meta').scrollIntoViewIfNeeded()
+    // trocar de aba no meio do arrasto: nenhum erro (conferido no fim do teste) e a escolha não continua andando
+    const a = await palavra(p, 'meta').boundingBox(), n0 = t.erros.length
+    await p.mouse.move(a.x + 5, a.y + 8); await p.mouse.down(); await p.mouse.move(a.x + 90, a.y + 8, { steps: 4 }); await p.evaluate(() => document.querySelector('#dc-aba-pedidos').click()); await espera(p, 400)
+    t.conferir('sair da Fala no meio do arrasto não dá erro', t.erros.length === n0, t.erros.slice(n0, n0 + 1).join()); await p.mouse.up(); await p.context().close()
+    // a fala não abre: diz e deixa tentar
+    const q = await t.pagina({ rota: '/destaq-cut' })
+    await q.evaluate(() => import('/src/api/destaq.ts').then((m) => { const f = m.apiDestaq.fala; window.__consertar = () => { m.apiDestaq.fala = f }; m.apiDestaq.fala = () => Promise.reject(new Error('falhou')) }))
+    await q.evaluate(() => { history.pushState({}, '', '/destaq-cut/exemplo'); dispatchEvent(new PopStateEvent('popstate')) }); await q.waitForSelector('.dc-grade'); await aba(q, 'fala')
+    await q.getByText('Não consegui abrir a fala').waitFor({ timeout: 4000 }).catch(() => {}); t.conferir('fala que não abriu diz e oferece tentar', await q.getByText('Não consegui abrir a fala').isVisible()); await t.foto(q, 'fala-erro')
+    await q.evaluate(() => window.__consertar()); await q.getByRole('button', { name: /Tentar de novo/ }).click(); await espera(q, 500); t.conferir('tentar de novo abre a fala', await q.locator('.dc-palavra').count() > 20); await q.context().close()
+    // celular: texto posto pela linha do tempo abre já com o campo
+    const c = await t.editor({ largura: 390, altura: 844, dedo: true }); await c.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await espera(c)
+    await c.getByRole('button', { name: 'Colocar', exact: true }).tap(); await espera(c, 200); await c.getByRole('menuitem', { name: /^Texto/ }).tap(); await espera(c, 600)
+    t.conferir('celular: pôr texto mostra onde escrever', !(await c.locator('[data-linha]').count()) && await c.evaluate(() => { const a = document.activeElement, r = a.getBoundingClientRect(); return a.tagName === 'TEXTAREA' && a.value === 'Seu texto' && getSelection().toString() === 'Seu texto' && r.height > 20 && document.elementFromPoint(r.left + 20, r.top + 10) === a })); await t.foto(c, 'celular-texto')
+    await c.context().close()
+  },
   async fala() {
     const p = await t.editor(); await aba(p, 'fala')
     await palavra(p, 'mano').click(); await espera(p)
@@ -176,6 +229,97 @@ const blocos = {
     } else t.conferir(`${w}: botão Colocar à vista`, false, 'a linha do tempo ainda não o mostra')
     await p.context().close()
   }])),
+}
+blocos.naoBaixou = async () => {
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+  const mudar = (ops) => p.evaluate(async (x) => { const { apiDestaq } = await import('/src/api/destaq.ts'); await apiDestaq.ops('exemplo', { uid: 't' + Math.random(), rev_base: 0, por: 'mao', grupo: null, ops: x }); window.dispatchEvent(new Event('focus')) }, ops)
+  await p.evaluate(async () => { await import('/src/api/destaqMock.ts'); window.__destaq.falharBaixar = true })
+  await mudar([{ op: 'midia.inserir', video: 'V1', inicio: 3, fim: 6, origem: 'pronto', ref: 'moeda', midia: 'som', nome: 'Moeda', estado: 'esperando' }])
+  const peca = p.locator('[data-chave^="item:"]').first()
+  await p.locator('[data-chave^="item:"][aria-label*="não baixou"]').waitFor({ timeout: 9000 }); t.conferir('a linha diz que não baixou', true, await peca.getAttribute('aria-label'))
+  await peca.click(); await p.getByText('O arquivo não chegou').waitFor(); await t.foto(p, 'nao-baixou')
+  await p.evaluate(() => { window.__consultas = 0; const m = window.__destaq; let a = m.atraso; Object.defineProperty(m, 'atraso', { get: () => { window.__consultas++; return a }, set: (v) => { a = v } }) })
+  await espera(p, 2500); t.conferir('não fica perguntando por ele', await p.evaluate(() => window.__consultas) === 0, await p.evaluate(() => window.__consultas))
+  await p.evaluate(() => { window.__destaq.falharBaixar = false }); await p.getByRole('button', { name: 'Tentar de novo' }).click(); await p.getByText('Baixando').first().waitFor()
+  await p.locator('[data-chave^="item:"]:not([aria-label*="esperando"]):not([aria-label*="não baixou"])').waitFor({ timeout: 9000 }); t.conferir('tentar de novo baixa', (await estado(p)).itens[0].estado === 'pronto')
+  await mudar([{ op: 'placa.ignorar', video: 'V1', s: 3, ponto_no_quadro: { x: 0.4, y: 0.6 } }]); const e = await estado(p), u = e.pedidos.at(-1)
+  t.conferir('placa apontada: o pedido entra e diz para onde ir', u.ponto?.s === 3 && u.oculto === false && u.ops === undefined, JSON.stringify(u))
+  await p.context().close()
+}
+blocos.arquivoDoPc = async () => {      // meme, som e narração do PC; vídeo todo; repetição; estilos
+  const p = await t.editor(), painel = p.locator('.dc-painel')
+  const abrir = async (n) => { await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await espera(p, 200); await p.getByRole('menuitem', { name: new RegExp(`^${n}`) }).click(); await espera(p, 300) }
+  const doPc = (x) => p.evaluate(async (y) => { const { apiDestaq } = await import('/src/api/destaq.ts'); window.__tipos = []
+    apiDestaq.escolherVideos = async (um, tipo) => { window.__tipos.push([um, tipo]); return { arquivos: y ? [{ caminho: `D:\\Sons\\${y.nome}`, nome: y.nome, tamanho: 1000 }] : [] } }
+    apiDestaq.arquivo = async (id, c) => ({ origem: 'arquivo', ref: c.caminho.split('\\').pop(), nome: y.nome.replace(/\.\w+$/, ''), midia: y.midia, dur: y.dur }) }, x)
+  await p.locator('[data-regua]').click({ position: { x: 160, y: 8 } }); await espera(p, 200)
+  await doPc({ nome: 'foto.png', midia: 'imagem', dur: 2 }); await abrir('Meme'); await t.foto(p, 'colocar-meme-pc'); await p.getByRole('button', { name: 'Do meu PC' }).click(); await espera(p, 500)
+  let e = await estado(p), x = e.itens.at(-1)
+  t.conferir('imagem do PC entra onde o vídeo está', x.origem === 'arquivo' && x.ref === 'foto.png' && x.midia === 'imagem' && x.inicio > 1 && !x.papel, JSON.stringify(x))
+  t.conferir('pede um arquivo só, de qualquer mídia', JSON.stringify(await p.evaluate(() => window.__tipos)) === '[[true,"midia"]]')
+  await painel.getByRole('switch', { name: /No vídeo todo/ }).click(); await espera(p, 500); e = await estado(p); t.conferir('imagem no vídeo todo', e.itens.at(-1).inteiro === true); await t.foto(p, 'midia-inteira')
+  await abrir('Som'); await p.getByRole('switch', { name: /É a minha narração/ }).click(); await espera(p, 150); await t.foto(p, 'colocar-narracao')
+  await p.getByRole('button', { name: /Escolher a narração/ }).click(); await p.getByText('A narração precisa ser um arquivo de som').waitFor(); t.conferir('narração que não é som é recusada com explicação', (await estado(p)).itens.length === e.itens.length); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  const n0 = (await estado(p)).itens.length; await doPc(null); await abrir('Som'); await p.getByRole('button', { name: /no meu PC|Som do meu PC/ }).click(); await espera(p, 300); t.conferir('fechar a janela sem escolher não põe nada', (await estado(p)).itens.length === n0); await p.keyboard.press('Escape'); await p.keyboard.press('Escape')
+  await doPc({ nome: 'minha voz.m4a', midia: 'som', dur: 12 }); await abrir('Som'); const ch = p.getByRole('switch', { name: /É a minha narração/ }); if (await ch.getAttribute('aria-checked') !== 'true') await ch.click()
+  await p.getByRole('button', { name: /Escolher a narração/ }).click(); await espera(p, 500); e = await estado(p); x = e.itens.at(-1)
+  t.conferir('narração presa ao tempo, abaixando o vídeo', x.papel === 'narracao' && x.linha > 1 && Math.abs(x.dur - 12) < 0.01 && x.abaixar_original_db === -14, JSON.stringify(x))
+  const faixa = p.getByRole('group', { name: 'Narração, 1 narração' }), peca = faixa.locator('[data-chave]'); t.conferir('narração tem faixa própria', await faixa.count() === 1 && /^Narração minha voz/.test(await peca.getAttribute('aria-label')), await peca.getAttribute('aria-label')); await t.foto(p, 'narracao')
+  const c = await peca.boundingBox(); await p.mouse.move(c.x + c.width / 2, c.y + 8); await p.mouse.down(); await p.mouse.move(c.x + c.width / 2 + 120, c.y + 8, { steps: 6 }); await p.mouse.up(); await espera(p, 500)
+  let y = (await estado(p)).itens.at(-1); t.conferir('arrastar muda o tempo da narração e nada mais', y.linha > x.linha + 2 && y.dur === x.dur && y.papel === 'narracao', `${x.linha} -> ${y.linha}`)
+  await peca.focus(); await p.keyboard.press('.'); await espera(p, 400); const z = (await estado(p)).itens.at(-1); t.conferir('tecla . empurra a narração', Math.abs(z.linha - y.linha - 0.1) < 0.03, `${y.linha} -> ${z.linha}`)
+  await painel.getByLabel('Som do vídeo enquanto ela toca').fill('-40'); await espera(p, 500); await painel.getByLabel('Volume', { exact: true }).fill('6'); await espera(p, 500); y = (await estado(p)).itens.at(-1)
+  t.conferir('Ajustar: volume e quanto abaixa o vídeo', y.abaixar_original_db === -60 && y.volume_db === 6 && await painel.getByText('sem som').isVisible(), JSON.stringify(y))
+  await painel.getByLabel('Começa, em minutos e segundos').fill('2:45'); await p.keyboard.press('Enter'); await espera(p, 500); t.conferir('avisa que a narração passa do fim', await painel.getByText(/O vídeo acaba antes: os últimos/).isVisible()); await t.foto(p, 'ajustar-narracao')
+  t.conferir('narração não oferece copiar nem vídeo todo', await painel.getByRole('button', { name: 'Copiar' }).count() === 0 && await painel.getByRole('switch', { name: /vídeo todo/ }).count() === 0)
+  await abrir('Efeito'); await p.getByRole('menuitem', { name: /^Replay/ }).click(); await espera(p, 400); const vezes = painel.getByRole('group', { name: 'Quantas vezes' })
+  t.conferir('replay começa em 1 vez', await vezes.getByRole('radio', { name: '1' }).getAttribute('aria-checked') === 'true'); await vezes.getByRole('radio', { name: '3' }).click(); await espera(p, 500); e = await estado(p); t.conferir('replay 3 vezes', e.itens.at(-1).vezes === 3 && await vezes.getByRole('radio', { name: '3' }).getAttribute('aria-checked') === 'true', JSON.stringify(e.itens.at(-1))); await t.foto(p, 'ajustar-vezes')
+  await p.keyboard.press('Escape'); await aba(p, 'ajustar'); await painel.locator('[role="group"][aria-label="Estilo"] button').first().click(); await espera(p)
+  const estilos = painel.getByRole('radiogroup', { name: 'Estilo da legenda' }).getByRole('radio'); t.conferir('os 15 estilos de legenda, cada um com amostra', await estilos.count() === 15, await estilos.count()); await t.foto(p, 'estilos')
+  await painel.getByRole('radio', { name: /Só letra branca/ }).click(); await espera(p, 400); t.conferir('estilo entra na regra', (await estado(p)).regras.find((r) => r.chave === 'legenda.estilo')?.valor === 'branca')
+  await p.context().close()
+}
+for (const [w, h, tema] of [[1366, 688, 'brasa'], [390, 844, 'faixa']]) blocos[`narracao${w}`] = async () => {      // a narração gravada na Fala: ler, ir até a palavra, seguir ao tocar
+  const dedo = w < 500, p = await t.editor({ largura: w, altura: h, tema, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), painel = p.locator('.dc-fala')
+  await aba(p, 'fala'); const pausasAntes = dedo ? '' : await p.getByRole('group', { name: 'Pausas do vídeo todo' }).textContent(), n0 = await p.evaluate(() => document.querySelector('.dc-palavra').dataset.k)
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), x = await a.arquivo('exemplo', { caminho: 'D:\\minha voz.wav' })
+    await a.ops('exemplo', { uid: 'n1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.inserir', video: 'V1', inicio: 0, fim: 12, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: 20 }] }); window.dispatchEvent(new Event('focus')) })
+  const bloco = painel.locator('[data-narracao]'); await bloco.waitFor(); t.conferir(`${w}: narração aparece na Fala, ainda ouvindo`, /Narração.*minha voz.*Ouvindo a gravação/.test(await bloco.textContent()), await bloco.textContent())
+  await bloco.getByText('Só para ler').waitFor({ timeout: 9000 }); await espera(p); await t.foto(p, `fala-narracao-${w}`)
+  const id = await bloco.getAttribute('data-narracao'), f = await p.evaluate(async (x) => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), r = await a.fala('exemplo'); return { chaves: Object.keys(r), ps: r[x].frases.flatMap((y) => y.palavras) } }, id)
+  t.conferir('a narração vem em /fala com o id do item', f.chaves.includes(id) && f.ps.length > 8, `${f.chaves} ${f.ps.length} palavras`)
+  const agulha = () => p.evaluate(() => document.querySelector('[data-agulha]') ? new DOMMatrix(getComputedStyle(document.querySelector('[data-agulha]')).transform).m41 / (document.querySelector('[data-chave="trecho:t1"]').getBoundingClientRect().width / 82) : Number(document.querySelector('[role="slider"][aria-label="Ponto do vídeo"]').getAttribute('aria-valuenow')))
+  const palavraK = (k) => painel.locator(`[data-k="${k}"]`), certo = async (k, linha = 20, comeco = 0) => Math.abs(await agulha() - (linha + f.ps[k][0] - comeco)) < (dedo ? 1 : 0.15)
+  await (dedo ? palavraK(5).tap() : palavraK(5).click()); await espera(p)
+  t.conferir(`${w}: tocar na palavra leva ao ponto do vídeo pronto`, await certo(5), `${(await agulha()).toFixed(2)} esperado ${20 + f.ps[5][0]}`)
+  t.conferir(`${w}: palavra da vez marcada, sem barrinha de riscar`, await palavraK(5).getAttribute('data-agora') === '' && !(await p.getByRole('toolbar', { name: /escolhida/ }).count()) && !(await p.locator('.dc-palavra[aria-pressed="true"]').count()))
+  if (!dedo) {
+    await p.keyboard.press('Delete'); await espera(p); let e = await estado(p); t.conferir('Delete não risca a narração', e.riscos.length === 0 && e.itens.length === 1)
+    await palavraK(5).focus(); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('Delete'); await espera(p); e = await estado(p); t.conferir('nem pelo teclado', e.riscos.length === 0 && !(await p.getByRole('toolbar', { name: /escolhida/ }).count()))
+    t.conferir('a conta de pausas é só da câmera', pausasAntes.length > 5 && await p.getByRole('group', { name: 'Pausas do vídeo todo' }).textContent() === pausasAntes, pausasAntes)
+    // busca acha nas duas e não oferece riscar na narração
+    const q = f.ps[4][2]; await p.getByLabel('Achar na fala').fill(q); await espera(p, 200); const n = await p.locator('.dc-fala').locator('xpath=..').locator('..').getByText(/^1 de \d+$/).textContent(); await p.keyboard.press('Enter'); await espera(p)
+    t.conferir('busca acha na narração e leva até lá', /^1 de/.test(n) && f.ps.findIndex((x) => x[2].startsWith(q)) >= 0 && await certo(f.ps.findIndex((x) => x[2].startsWith(q))) && !(await p.getByRole('toolbar', { name: /escolhida/ }).count()), `${q}: ${n}`)
+    await p.getByLabel('Achar na fala').fill('')
+    // aparada: o que não toca some do texto, e o clique continua certo
+    await p.evaluate(async (x) => { const { apiDestaq: a } = await import('/src/api/destaq.ts'); await a.ops('exemplo', { uid: 'n2', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.mudar', id: x, linha: 23, comeco: 3, dur: 5 }] }); window.dispatchEvent(new Event('focus')) }, id); await espera(p, 700)
+    const vivas = f.ps.filter((x) => x[0] >= 3 && x[0] < 8), k0 = f.ps.indexOf(vivas[0]); t.conferir('aparada: só as palavras que tocam', await painel.locator('.dc-palavra').first().textContent() === vivas[0][2], vivas.map((x) => x[2]).join(' '))
+    await palavraK(1).click(); await espera(p); t.conferir('aparada: o clique segue certo', await certo(k0 + 1, 23, 3), `${(await agulha()).toFixed(2)}`)
+    // tocando: anda pela narração
+    await solta(p); await palavraK(0).click(); await solta(p); await p.keyboard.press('k'); await p.waitForTimeout(500); const v1 = Number(await p.locator('[data-agora]').getAttribute('data-k')); await p.waitForTimeout(1100); const v2 = Number(await p.locator('[data-agora]').getAttribute('data-k')); await p.keyboard.press('k')
+    t.conferir('tocando: a palavra da vez anda na narração', v2 > v1 && v2 < vivas.length && await p.locator('[data-agora]').count() === 1, `${v1} -> ${v2}`)
+    // fora dela, a vez é da câmera, que continua podendo riscar
+    await p.keyboard.press('Home'); for (let k = 0; k < 4; k++) await p.keyboard.press('Shift+ArrowRight'); await espera(p); t.conferir('fora da narração a vez é da câmera', Number(await p.locator('[data-agora]').getAttribute('data-k')) >= vivas.length)
+    await palavraK(vivas.length + 1).click(); await espera(p, 200); await p.getByRole('toolbar', { name: /escolhida/ }).getByRole('button', { name: 'Riscar' }).click(); await espera(p); e = await estado(p); t.conferir('a fala da câmera risca como antes', e.riscos.length === 1 && e.riscos[0].video === 'V1', JSON.stringify(e.riscos))
+  } else { const v = await vazando(p); t.conferir('celular: nada vaza com a narração', !v.length, v.join()) }
+  await p.context().close(); void n0
+}
+for (const [w, h] of [[1093, 534], [390, 844], [360, 640]]) blocos[`som${w}`] = async () => {
+  const p = await t.editor({ largura: w, altura: h, dedo: w < 500 }); if (w < 500) { await p.getByRole('button', { name: 'Abrir a linha do tempo' }).tap(); await espera(p) }
+  await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await espera(p); const cabe = () => p.evaluate(() => { const d = document.querySelector('[role="dialog"]').getBoundingClientRect(); return [...document.querySelectorAll('[role="dialog"] button')].filter((b) => b.offsetHeight).every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth }) && d.top >= 0 && d.bottom <= innerHeight + 1 })
+  t.conferir(`${w}: Colocar cabe`, await cabe()); await t.foto(p, `som-menu-${w}`); await p.getByRole('menuitem', { name: /^Som/ }).click(); await espera(p); t.conferir(`${w}: Som cabe`, await cabe()); await t.foto(p, `som-${w}`); await p.getByRole('switch', { name: /É a minha narração/ }).click(); await espera(p); await t.foto(p, `som-narracao-${w}`)
+  if (w < 500) { const b = await p.getByRole('button', { name: /Escolher a narração/ }).boundingBox(); t.conferir(`${w}: botão do PC com 44 px`, b.height >= 44, b.height) }
+  await p.context().close()
 }
 const { longo, ...resto } = blocos
 if (!so || so.includes('longo')) await longo()

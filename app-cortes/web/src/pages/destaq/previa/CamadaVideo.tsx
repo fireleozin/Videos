@@ -59,8 +59,9 @@ export const CamadaVideo = memo(function CamadaVideo({ p, continuaNoAss }: { p: 
             d.style.width = `${Math.max(100, (100 * ar) / tela)}%`
             d.style.height = `${Math.max(100, (100 * tela) / ar)}%`
             d.style.backgroundImage = `url("${t.url}")`
-            d.style.backgroundSize = `${t.n * 100}% 100%`
-            d.style.backgroundPosition = `${t.n > 1 ? (i / (t.n - 1)) * 100 : 0}% 0`
+            const col = Math.min(t.colunas || t.n, t.n), lin = Math.ceil(t.n / col), em = (k: number, de: number) => (de > 1 ? (k / (de - 1)) * 100 : 0)
+            d.style.backgroundSize = `${col * 100}% ${lin * 100}%`
+            d.style.backgroundPosition = `${em(i % col, col)}% ${em(Math.floor(i / col), lin)}%`
           }
         }
       }

@@ -230,7 +230,8 @@ function rotuloTrabalho(t: Trabalho) {
   return NOME_TRABALHO[t.tipo]
 }
 
-export function ChipAtividade() {
+/** `curto`: só o ícone e quantos são (no editor, a porcentagem que importa é a do próprio projeto). */
+export function ChipAtividade({ curto = false }: { curto?: boolean }) {
   const { atividade } = useApp()
   const [aberto, setAberto] = useState(false)
   const ref = useFora<HTMLDivElement>(aberto, () => setAberto(false))
@@ -243,12 +244,15 @@ export function ChipAtividade() {
     <div ref={ref} className="relative">
       <button onClick={() => setAberto(!aberto)} aria-expanded={aberto}
         title={lista.length > 1 ? `${lista.length} trabalhos rodando. Clique para ver todos.` : 'Clique para ver detalhes'}
-        className="flex h-8 items-center gap-2.5 rounded-full border border-linha bg-painel2 pl-3 pr-3.5 text-[13px] hover:border-linha2">
+        aria-label={curto ? `O app está trabalhando em ${lista.length === 1 ? '1 coisa' : `${lista.length} coisas`}. Ver` : undefined}
+        className={cx('flex h-8 items-center rounded-full border border-linha bg-painel2 text-[13px] hover:border-linha2', curto ? 'gap-1.5 px-2.5' : 'gap-2.5 pl-3 pr-3.5')}>
         <Loader2 className="h-3.5 w-3.5 animate-spin text-primario-claro" />
+        {curto ? <span className="num text-texto2">{lista.length}</span> : <>
         <span className="font-medium text-texto">{rotuloTrabalho(principal)}</span>
         <Barra valor={principal.progresso} className="w-20 max-[1279px]:hidden" />
         <span className="num w-8 text-right text-texto2">{pct}%</span>
         {lista.length > 1 && <span className="num whitespace-nowrap rounded-full bg-painel3 px-2 text-[12px] leading-5 text-texto2">+{lista.length - 1}<span className="max-[1279px]:hidden"> {lista.length - 1 === 1 ? 'outro' : 'outros'}</span></span>}
+        </>}
       </button>
       {aberto && (
         <div className="absolute right-0 top-10 z-40 w-[360px] animate-entra rounded-xl border border-linha2 bg-painel p-2 shadow-flutua">

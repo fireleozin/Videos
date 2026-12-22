@@ -3,15 +3,19 @@
 //   ?cenario=destaq-vazio | destaq-preparando | destaq-longo | destaq-erro | destaq-recusada | destaq-sem-ia | destaq-sumiu
 //           | destaq-limpo | destaq-horizontal | destaq-muitos
 //   ?guardar=1      o projeto fica no navegador (recarregar e abrir duas janelas veem o mesmo)
-//   ?midia=/pasta/  vídeos de verdade: /pasta/V1.mp4, /pasta/V2.mp4… (testes de navegador)
+//   ?midia=/pasta/  vídeos de verdade: /pasta/V1.mp4, /pasta/V2.mp4… (testes de navegador). A base vem como no app, só em
+//                   partes de 60 s, sem som: /pasta/V1-base-0.mp4 (0 a 60 s), V1-base-1.mp4…; a voz é /pasta/V1.m4a
+//   ?base=inteira   a base num arquivo só, sem som: /pasta/V1-base.mp4 (e a voz em V1.m4a)      ?base=video   a base é o próprio V1.mp4
 // Nos testes: window.__destaq.offline = true finge o app fechado; .atraso = ms por pedido.
 import { ErroApi, MSG_SEM_CONEXAO } from './client'
 import { miniatura } from './mock'
 import { aplicar } from '../lib/destaq/ops.ts'
 import { montarEdl, paraFinal, paraOrigem, pausasDaFala } from '../lib/destaq/edl.ts'
+import { FaltaVerCusto } from './destaq'
+import type { VideoPronto } from './destaq'
 import { assDeExemplo } from './destaqMockAss'
 import type {
-  AbrirProjeto, EstadoJanela, EstadoProjeto, EstadoRender, Fala, FraseFala, Item, NovoProjeto, Op, OpcaoAcervo, OpcaoChat, Palavra, Pedido, PedidoIA, Preparo,
+  AbrirProjeto, ArquivoCelular, CelularAberto, EstadoCelular, EstadoJanela, EstimativaIA, EstadoProjeto, EstadoRender, Fala, FraseFala, Item, NovoProjeto, Op, OpcaoAcervo, OpcaoChat, Palavra, Pedido, PedidoGuardado, PedidoIA, Preparo, PreparoVideo, PrevisaoGerar,
   Projeto, QuemFez, RespostaChat, RespostaOps, RespostaPedido, ResumoProjeto, TiraMiniaturas, VideoProj,
 } from './tiposDestaq'
 
@@ -27,10 +31,20 @@ function lembrado(chave: string): string {
 const CENARIO = lembrado('cenario').startsWith('destaq-') ? lembrado('cenario').slice(7) : ''
 const GUARDAR = lembrado('guardar') === '1'
 const MIDIA = lembrado('midia')
-// ?base=1: a base é outro arquivo, sem som (/pasta/V1-base.mp4), com a voz à parte (/pasta/V1.m4a), como no app
-const BASE = lembrado('base') === '1'
-const urlBase = (v: string) => (MIDIA ? `${MIDIA}${v}${BASE ? '-base' : ''}.mp4` : null)
-const teste: { offline: boolean; atraso: number | null; semJanela?: boolean; falharGerar?: boolean } = { offline: false, atraso: null }
+const BASE = ({ '1': 'inteira', inteira: 'inteira', video: 'video' } as const)[lembrado('base')] ?? 'partes'
+const PARTE = 60
+/** A base pronta até `ate` segundos (`fim` = o vídeo inteiro). `versoes`: parte refeita troca de endereço. */
+function baseAte(v: VideoProj, ate: number, versoes: Record<string, number> = {}): Pick<PreparoVideo['base'], 'partes' | 'url'> {
+  if (!MIDIA || BASE !== 'partes') return { partes: [], url: MIDIA && ate >= v.dur ? `${MIDIA}${v.id}${BASE === 'inteira' ? '-base' : ''}.mp4` : null }
+  const partes = Array.from({ length: Math.ceil(v.dur / PARTE) }, (_, k) => {
+    const n = versoes[`${v.id}:${k}`]
+    return { de: k * PARTE, ate: Math.min(v.dur, (k + 1) * PARTE), url: `${MIDIA}${v.id}-base-${k}.mp4${n ? `?v=${n}` : ''}` }
+  })
+  return { partes: partes.filter((x) => x.ate <= ate + 1e-6), url: null }
+}
+const teste: { offline: boolean; atraso: number | null; semJanela?: boolean; falharGerar?: boolean; falharBaixar?: boolean; previsao?: PrevisaoGerar
+  /** só para os testes: a próxima resposta do chat e o que o microfone ouviu */
+  resposta?: RespostaChat; ditado?: { texto: string; aviso: string | null } } = { offline: false, atraso: null }
 if (typeof window !== 'undefined') (window as unknown as { __destaq: typeof teste }).__destaq = teste
 
 // ------------------------------------------------------------------ dados inventados
@@ -58,7 +72,7 @@ function falaDe(dur: number, semente: number, pausa = 1.1): FraseFala[] {
 }
 const video = (id: string, nome: string, dur: number, w: number, h: number, gravado_em: string, sumiu = false): VideoProj => ({ id, nome, dur, fps: 30, w, h, tem_audio: true, gravado_em, sumiu })
 
-interface Guardado { projeto: Projeto; fala: Fala; criado: number; render: EstadoRender | null; janela: EstadoJanela | null; refazer: { n: number; depois: Projeto }[]; fotos: Record<number, Projeto>; uids: Record<string, number>; excluido?: boolean; consertado?: boolean }
+interface Guardado { projeto: Projeto; fala: Fala; criado: number; render: EstadoRender | null; janela: EstadoJanela | null; refazer: { n: number; depois: Projeto }[]; fotos: Record<number, Projeto>; uids: Record<string, number>; feitos?: Record<string, { pedido?: number | null; resposta?: RespostaChat; pendencia?: string | null }>; excluido?: boolean; consertado?: boolean; /** o que se ouviu das narrações, e desde quando */ gravacoes?: Record<string, { desde: number; frases: FraseFala[]; dur: number }>; chegou?: Record<string, number>; versoes?: Record<string, number> }
 
 function novoProjeto(id: string, nome: string, videos: VideoProj[], formato: Projeto['formato'] = 'vertical'): Projeto {
   return {
@@ -133,8 +147,30 @@ function gravar(m: Map<string, Guardado>) { lotes = m; if (GUARDAR) try { localS
 // ------------------------------------------------------------------ mudar, desfazer, refazer
 function semHistorico(p: Projeto): Projeto { return { ...structuredClone(p), pedidos: [], pendencias: [] } }
 /** O projeto como a tela recebe: sem o miolo dos pedidos e sem as anotações internas (igual a ops.publico, do servidor). */
-const pedidoPublico = ({ ops: _o, inversas: _i, ...x }: Pedido): Pedido => x
-const publico = ({ prox: _p, tmps: _t, ...p }: Projeto): Projeto => ({ ...p, pedidos: p.pedidos.map(pedidoPublico) })
+const pedidoPublico = ({ ops: _o, inversas: _i, vez: _v, ...x }: Pedido): Pedido => x
+function pontoDe(x: Pedido, p: Projeto): Pedido['ponto'] {
+  const acha = (id: unknown) => p.itens.find((i) => i.id === id) ?? p.trechos.find((t) => t.id === id)
+  for (const o of x.ops ?? []) {
+    const it = acha(o.id), t = acha(o.trecho), video = o.video ?? it?.video ?? t?.video, s = o.inicio ?? o.s ?? o.em ?? it?.inicio ?? t?.inicio
+    if (typeof video === 'string' && typeof s === 'number') return { video, s }
+  }
+  const nasceu = x.alvos.map(acha).find(Boolean)
+  return nasceu ? { video: nasceu.video, s: nasceu.inicio } : null
+}
+const publico = ({ prox: _p, tmps: _t, ...p }: Projeto): Projeto => ({
+  ...p, pedidos: p.pedidos.map((x) => ({ ...pedidoPublico(x), ponto: pontoDe(x, p), oculto: x.por === 'mao' && !!x.ops?.length && x.ops.every((o) => o.op === 'item.ligar') })),
+})
+/** Um corte que não muda nada ao ser desfeito ou refeito: outro passa por cima. */
+const avisoDoCorte = (x: Pedido, antes: Projeto, novo: Projeto, texto: string) =>
+  (x.ops?.some((o) => o.op === 'trecho.cortar') && JSON.stringify(antes.trechos) === JSON.stringify(novo.trechos) ? [{ i: 0, texto }] : [])
+/** Os arquivos que faltam chegam em 3 s (ou não chegam: __destaq.falharBaixar). */
+function baixar(g: Guardado) {
+  if (!g.projeto.itens.some((i) => i.estado === 'esperando')) return
+  setTimeout(() => {
+    const estado = teste.falharBaixar ? 'erro' as const : 'pronto' as const
+    g.projeto = { ...g.projeto, rev: g.projeto.rev + 1, itens: g.projeto.itens.map((i) => (i.estado === 'esperando' ? { ...i, estado } : i)) }
+  }, 3000)
+}
 /** Por dentro fica o projeto completo; para a tela só vai o que o servidor mandaria. */
 function paraTela(r: unknown): unknown {
   const x = r as Partial<RespostaOps> | null
@@ -163,11 +199,13 @@ function mudar(g: Guardado, ops: Op[], por: QuemFez, frase: string, resumo: stri
   g.projeto = p
   return { rev: p.rev, projeto: p, pedido, recusadas, avisos }
 }
+/** O que entrou por último no vídeo, mesmo que tenha sido pedido antes de outros. */
+const ultimoAplicado = (p: Projeto) => p.pedidos.filter((x) => x.estado === 'aplicado').sort((a, b) => (b.vez ?? b.n) - (a.vez ?? a.n))[0] as Pedido | undefined
 function desfazer(g: Guardado, n: number | null): RespostaOps {
   const p = g.projeto
-  const alvo = n === null ? [...p.pedidos].reverse().find((x) => x.estado === 'aplicado') : p.pedidos.find((x) => x.n === n && x.estado === 'aplicado')
+  const alvo = n === null ? ultimoAplicado(p) : p.pedidos.find((x) => x.n === n && x.estado === 'aplicado')
   if (!alvo) return { rev: p.rev, projeto: p, pedido: null, recusadas: [] }
-  const ultimo = [...p.pedidos].reverse().find((x) => x.estado === 'aplicado') === alvo
+  const ultimo = ultimoAplicado(p) === alvo
   let novo: Projeto
   g.refazer.push({ n: alvo.n, depois: semHistorico(p) })
   if (ultimo && g.fotos[alvo.n]) novo = { ...structuredClone(g.fotos[alvo.n]), prox: p.prox, tmps: p.tmps }
@@ -177,13 +215,22 @@ function desfazer(g: Guardado, n: number | null): RespostaOps {
     novo.riscos = novo.riscos.filter((i) => !alvo.alvos.includes(i.id))
     novo.musicas = novo.musicas.filter((i) => !alvo.alvos.includes(i.id))
     novo.regras = novo.regras.filter((i) => !alvo.alvos.includes(i.id))
+    novo.desfoques = novo.desfoques.filter((i) => !alvo.alvos.includes(i.id))
+    // "mais vídeos": saem os vídeos e tudo o que estava neles
+    const fora = new Set(alvo.alvos.filter((id) => novo.videos.some((v) => v.id === id)))
+    if (fora.size) {
+      g.fotos = {}        // as fotos de depois têm os vídeos que estão saindo
+      const fica = (x: { video?: string }) => !fora.has(x.video ?? '')
+      novo = { ...novo, videos: novo.videos.filter((v) => !fora.has(v.id)), trechos: novo.trechos.filter(fica), itens: novo.itens.filter(fica), riscos: novo.riscos.filter(fica), volumes: novo.volumes.filter(fica), desfoques: novo.desfoques.filter(fica),
+        musicas: novo.musicas.filter((x) => fica(x) && !fora.has(x.video_fim ?? '')) }
+    }
     for (const op of alvo.ops ?? []) if (op.op === 'trecho.cortar') novo = aplicar(novo, [{ ...op, op: 'trecho.devolver' }], 'mao').projeto
   }
   novo.pedidos = p.pedidos.map((x) => (x.n === alvo.n ? { ...x, estado: 'desfeito', ligado: false } : x))
   novo.pendencias = p.pendencias
   novo.rev = p.rev + 1
   g.projeto = novo
-  return { rev: novo.rev, projeto: novo, pedido: novo.pedidos.find((x) => x.n === alvo.n)!, recusadas: [] }
+  return { rev: novo.rev, projeto: novo, pedido: novo.pedidos.find((x) => x.n === alvo.n)!, recusadas: [], avisos: avisoDoCorte(alvo, p, novo, 'Essa parte continua fora: outro corte passa por cima dela.') }
 }
 function refazer(g: Guardado, n: number | null): RespostaOps {
   const p = g.projeto
@@ -193,11 +240,13 @@ function refazer(g: Guardado, n: number | null): RespostaOps {
   const alvo = p.pedidos.find((x) => x.n === r.n)!
   // no fim da pilha volta tudo; no meio, refaz só as mudanças dele
   const novo: Projeto = k === g.refazer.length && n === null ? { ...structuredClone(r.depois), prox: p.prox, tmps: p.tmps } : aplicar(p, alvo.ops ?? [], alvo.por, { pedido: alvo.n }).projeto
+  const voltam = r.depois.videos.filter((v) => alvo.alvos.includes(v.id) && !novo.videos.some((x) => x.id === v.id))
+  if (voltam.length) { novo.videos = [...novo.videos, ...voltam]; novo.trechos = [...novo.trechos, ...r.depois.trechos.filter((t) => voltam.some((v) => v.id === t.video))] }
   novo.pedidos = p.pedidos.map((x) => (x.n === alvo.n ? { ...x, estado: 'aplicado', ligado: true } : x))
   novo.pendencias = p.pendencias
   novo.rev = p.rev + 1
   g.projeto = novo
-  return { rev: novo.rev, projeto: novo, pedido: novo.pedidos.find((x) => x.n === alvo.n)!, recusadas: [] }
+  return { rev: novo.rev, projeto: novo, pedido: novo.pedidos.find((x) => x.n === alvo.n)!, recusadas: [], avisos: avisoDoCorte(alvo, p, novo, 'Essa parte já estava fora por causa de outro corte.') }
 }
 const NOME: Record<string, string> = {
   zoom: 'Zoom', tremor: 'Tremor', congelar: 'Congelar', velocidade: 'Velocidade', replay: 'Replay', transicao: 'Transição', raiva: 'Raiva', continua: 'To be continued',
@@ -227,6 +276,8 @@ function resumoDe(g: Guardado, ops: Op[]): string {
     case 'legenda.trocar': return `"${op.de}" virou "${op.para}" na legenda`
     case 'regra.definir': return 'Mudei o jeito da legenda'
     case 'projeto.renomear': return 'Nome do projeto trocado'
+    case 'desfoque.inserir': return `Borrei uma parte${onde(op.video, op.inicio)}`
+    case 'placa.ignorar': return 'Marquei que não é placa'
     default: return i ? `${nome(i)} mudou` : 'Projeto mudou'
   }
 }
@@ -236,10 +287,10 @@ const seg = (s: number) => `${Math.round(s)} s`
 // ------------------------------------------------------------------ chat de exemplo
 const norm = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}:$ ]/gu, ' ').replace(/\s+/g, ' ').trim()
 function ocorrencias(g: Guardado, alvo: string) {
-  const ws = norm(alvo).split(' ')
+  const ws = norm(alvo).split(' '), ouvida = falaAteAgora(g)
   const out: { video: string; inicio: number; fim: number; antes: string; achado: string; depois: string }[] = []
   for (const v of g.projeto.videos) {
-    const ps = (g.fala[v.id]?.frases ?? []).flatMap((f) => f.palavras)
+    const ps = (ouvida[v.id]?.frases ?? []).flatMap((f) => f.palavras)
     for (let k = 0; k + ws.length <= ps.length; k++) {
       if (!ws.every((w, j) => norm(ps[k + j][2]) === w)) continue
       const f = k + ws.length - 1
@@ -253,21 +304,49 @@ const tempoDito = (t: string) => { const m = /(\d+):(\d\d)/.exec(t); return m ? 
 type Agulha = { video: string; s: number } | null
 const EXEMPLOS = [{ id: 'exemplo:escreve META BATIDA aqui', rotulo: 'escreve META BATIDA aqui' }, { id: 'exemplo:dá um zoom aqui', rotulo: 'dá um zoom aqui' }, { id: 'exemplo:bota uma risada aqui', rotulo: 'bota uma risada aqui' }]
 
+const ROTULOS: Record<string, string> = {
+  musica: 'Escolher uma música', enviar: 'Escolher do computador', texto: 'Escrever aqui', zoom: 'Zoom aqui', pausas: 'Ver as pausas', palavra: 'Tocar na palavra', riscar: 'Riscar na fala',
+  voz_alta: 'Aumentar a voz', adicionar_video: 'Adicionar vídeo', duplicar: 'Duplicar', limpar_pedidos: 'Desfazer todos os pedidos', apagar_projeto: 'Apagar o projeto', nao_e_dado: 'Não é dado pessoal',
+}
+/** Frases que o app resolve abrindo o lugar certo da tela. */
+const BOTOES: [quando: RegExp, tipo: RespostaChat['tipo'], resumo: string, ids: string[]][] = [
+  [/^(bota|poe|coloca) (uma |a )?musica/, 'nao_da', 'Escolha a música na sua lista.', ['musica']],
+  [/(minha|uma) (foto|logo|imagem)|do meu pc/, 'nao_da', 'Escolha o arquivo no computador.', ['enviar']],
+  [/(aumenta|sobe) (a )?(minha )?voz/, 'controle', 'Posso aumentar o som da fala no vídeo todo.', ['voz_alta']],
+  [/tira a palavra|risca/, 'nao_da', 'Toque na palavra para tirar do vídeo.', ['riscar', 'palavra']],
+  [/(outro|mais um) video/, 'controle', 'Escolha o vídeo que vai entrar.', ['adicionar_video']],
+  [/^duplica/, 'controle', 'Duplico o que está escolhido na linha do tempo.', ['duplicar']],
+  [/^(limpa|desfaz) tudo/, 'controle', 'Isso desfaz todos os pedidos.', ['limpar_pedidos']],
+  [/apaga (o|este|esse) projeto/, 'controle', 'O projeto vai para a lixeira por 30 dias.', ['apagar_projeto']],
+  [/cpf|telefone|dado pessoal/, 'protegido', 'Dado pessoal fica escondido.', ['nao_e_dado']],
+  [/deixa (mais )?(legal|animado|daora)/, 'nao_da', 'Diga o que pôr. Por exemplo:', ['texto', 'zoom', 'pausas']],
+]
 function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string | null): RespostaChat {
+  if (teste.resposta) { const r = teste.resposta; teste.resposta = undefined; return r }
   const f = norm(frase), p = g.projeto
   const a = ag ?? { video: p.trechos[0].video, s: p.trechos[0].inicio }
   const e = montarEdl(p, { fala: g.fala })
   const final = (v: string, s: number) => paraFinal(e, v, s) ?? 0
+  const guardado: PedidoGuardado = { frase, agulha: ag, selecionado, ultimo: p.itens[p.itens.length - 1]?.id ?? null }
   const feito = (ops: Op[], resumo: string, extra: Partial<RespostaChat> = {}): RespostaChat => ({ tipo: 'aplicado', resumo, ops, ir_para: ag, ...extra })
   let m: RegExpExecArray | null
-  if (/^(desfaz|n era isso|nao era isso|volta)/.test(f)) return { tipo: 'controle', resumo: 'Desfazer o último pedido?', botoes: [{ id: 'desfazer', rotulo: 'Desfazer' }] }
+  if (!/^desfaz tudo/.test(f) && /^(desfaz|n era isso|nao era isso|volta)/.test(f)) return { tipo: 'controle', resumo: 'Desfazer o último pedido?', botoes: [{ id: 'desfazer', rotulo: 'Desfazer' }] }
+  if (/^(refaz|faz de novo)/.test(f)) return { tipo: 'controle', resumo: 'Refazer o que foi desfeito?', botoes: [{ id: 'refazer', rotulo: 'Refazer' }] }
+  if (/^(publica|posta)/.test(f)) return { tipo: 'controle', resumo: g.render?.estado === 'pronto' ? 'O vídeo está pronto para publicar.' : 'Primeiro gere o vídeo; depois dá para publicar.', botoes: g.render?.estado === 'pronto' ? [{ id: 'publicar', rotulo: 'Publicar' }] : [{ id: 'gerar', rotulo: 'Gerar vídeo' }] }
   if (/^(gera|exporta|faz o video)/.test(f)) return { tipo: 'controle', resumo: 'Tudo pronto para gerar o vídeo.', botoes: [{ id: 'gerar', rotulo: 'Gerar vídeo' }] }
   if (/tudo que nao presta|suger/.test(f)) return { tipo: 'controle', resumo: 'Posso pôr ideias na lista. Cada uma tem Desfazer.', botoes: [{ id: 'sugerir', rotulo: 'Sugerir pra mim' }] }
   if (/o ?que (vc|voce) faz|ajuda/.test(f)) return { tipo: 'info', resumo: 'Eu ponho texto, zoom, meme, som e música, corto pedaços e mudo a legenda. É só dizer quando: "aqui", "em 1:20" ou "quando eu falar bora".' }
   if (/o ?que eu (ja )?pedi/.test(f)) return { tipo: 'info', resumo: `Você já fez ${p.pedidos.length} pedidos. A lista está em Pedidos.` }
+  const botao = BOTOES.find(([quando]) => quando.test(f))
+  if (botao) return { tipo: botao[1], resumo: botao[2], botoes: botao[3].map((id) => ({ id, rotulo: ROTULOS[id] })) }
   if (/placa|palavrao|endereco|voz do/.test(f) && /(tira|sem|mostra|poe a voz)/.test(f)) return { tipo: 'protegido', resumo: 'A placa fica borrada. Se isso não é placa, toque nela.', botoes: [{ id: 'nao_e_placa', rotulo: 'Não é placa' }] }
+  if (/^(borra|desfoca|embaca)\b/.test(f)) {
+    // o exemplo não vê a imagem: borra o meio do quadro, por 3 s a partir de onde o vídeo está
+    const motivo = /rosto|cara|passageir|pessoa/.test(f) ? 'rosto' : /placa/.test(f) ? 'placa' : /tela|celular/.test(f) ? 'tela' : 'outro', dur = p.videos.find((v) => v.id === a.video)?.dur ?? a.s + 3
+    return feito([{ op: 'desfoque.inserir', video: a.video, inicio: Math.max(0, Math.min(a.s, dur - 0.5)), fim: Math.min(a.s + 3, dur), x: 0.35, y: 0.3, w: 0.3, h: 0.25, motivo }], `Borrei esta parte por 3 s em ${mm(final(a.video, a.s))}.`)
+  }
   if (/(tira|troca) o fundo|em ingles|divide em \d+ partes/.test(f)) return { tipo: 'nao_da', resumo: 'Isso ainda não dá. O que dá: texto, zoom, meme, música e cortar.', botoes: EXEMPLOS.slice(0, 2) }
-  if (/^(quando|qnd) (eu|voce) falar$/.test(f)) return { tipo: 'completar', resumo: '', pergunta: 'Quando você falar o quê?', guardado: frase }
+  if (/^(quando|qnd) (eu|voce) falar$/.test(f)) return { tipo: 'completar', resumo: '', pergunta: 'Quando você falar o quê?', guardado }
   if ((m = /(?:corta|tira) (?:de |do )?(\d+:\d\d) (?:a|ate|ao) (\d+:\d\d)/.exec(f))) {
     const [t0, t1] = [tempoDito(m[1]), tempoDito(m[2])]
     const x = paraOrigem(e, t0), y = paraOrigem(e, t1)
@@ -289,6 +368,7 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
     const tam = Number(p.regras.find((r) => r.chave === 'legenda.tamanho')?.valor ?? 100)
     if (/maior/.test(f)) return feito([{ op: 'regra.definir', chave: 'legenda.tamanho', valor: Math.min(200, tam + 20), frase }], 'Legenda maior.')
     if (/menor/.test(f)) return feito([{ op: 'regra.definir', chave: 'legenda.tamanho', valor: Math.max(40, tam - 20), frase }], 'Legenda menor.')
+    if (/\bcor\b/.test(f)) return { tipo: 'escolher', resumo: '', pergunta: 'De que cor?', opcoes: ([['Amarelo', '#FFD84D'], ['Verde', '#3EE58A'], ['Azul', '#5EADF7'], ['Branco', '#FFFFFF']] as const).map(([rotulo, cor], k) => ({ id: `o${k + 1}`, rotulo, cor, ops: [{ op: 'regra.definir', chave: 'legenda.cor', valor: cor, frase }] })) }
     if (/amarel/.test(f)) return feito([{ op: 'regra.definir', chave: 'legenda.cor', valor: '#FFD84D', frase }], 'Legenda amarela. O dinheiro continua verde.')
     if (/cima/.test(f)) return feito([{ op: 'regra.definir', chave: 'legenda.altura', valor: 58, frase }], 'Legenda mais para cima.')
     if (/tira|esconde/.test(f)) return { tipo: 'confirmar', resumo: 'Tirar a legenda só desta frase?', ops: [{ op: 'legenda.esconder', video: a.video, inicio: a.s, fim: a.s + 3, ligado: true }] }
@@ -300,7 +380,7 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
   const oque = (v: string, s: number, txt: string): { op: Op; nome: string } | null => {
     const t = norm(txt)
     const efeito = /raiva/.test(t) ? 'raiva' : /continued/.test(t) ? 'continua' : /zoom/.test(t) ? 'zoom' : /trem/.test(t) ? 'tremor' : /congela/.test(t) ? 'congelar' : /replay|repete/.test(t) ? 'replay' : /lenta|acelera/.test(t) ? 'velocidade' : null
-    if (efeito) return { op: { op: 'efeito.inserir', tipo: efeito, video: v, inicio: s, ...(efeito === 'velocidade' ? { velocidade: /lenta/.test(t) ? 0.5 : 4 } : {}) }, nome: NOME[efeito] }
+    if (efeito) return { op: { op: 'efeito.inserir', tipo: efeito, video: v, inicio: s, ...(efeito === 'velocidade' ? { velocidade: /lenta/.test(t) ? 0.5 : 4 } : {}), ...(efeito === 'replay' && /([2-4]) ?(x|vezes)/.test(t) ? { vezes: Number(/([2-4]) ?(x|vezes)/.exec(t)![1]) } : {}) }, nome: NOME[efeito] }
     const e1 = /(?:escreve|coloca|bota|poe|titulo)\s+(.+?)(?:\s+(?:aqui|agora|no comeco))?$/i.exec(txt.normalize('NFC'))
     const texto = e1?.[1]?.trim()
     return texto && !/risada|meme|som |musica/.test(t) ? { op: { op: 'texto.inserir', video: v, inicio: s, texto, ...(/r\$|\d/.test(t) ? { estilo: 'dinheiro' } : {}) }, nome: `"${texto}"` } : null
@@ -310,8 +390,7 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
     const resto = frase.slice(Math.max(0, frase.toLowerCase().search(/\b(coloca|bota|põe|poe|escreve|dá um|da um|treme|congela)\b/)))
     const os = ocorrencias(g, dito)
     if (!os.length) {
-      const ouvindo = Object.values(preparoDe(g)).some((v) => v.fala.estado === 'fazendo')
-      return ouvindo ? { tipo: 'esperando', resumo: 'Anotei. Ainda estou ouvindo o vídeo; coloco assim que achar.', guardado: frase } : { tipo: 'nao_achei', resumo: `Não achei "${dito}" na fala. Pare no ponto certo e diga "aqui".` }
+      return ouvindoAinda(g) ? { tipo: 'esperando', resumo: 'Anotei. Ainda estou ouvindo o vídeo; coloco assim que achar.', guardado } : { tipo: 'nao_achei', resumo: `Não achei "${dito}" na fala. Pare no ponto certo e diga "aqui".` }
     }
     const monta = (o: (typeof os)[number]) => oque(o.video, o.inicio, resto)
     const primeiro = monta(os[0])
@@ -340,6 +419,7 @@ function interpretar(g: Guardado, frase: string, ag: Agulha, selecionado: string
   if (aqui) return feito([aqui.op], `Coloquei ${aqui.nome} em ${mm(final(a.video, a.s))}.`)
   return { tipo: 'nao_sei', resumo: CENARIO === 'sem-ia' ? 'Não entendi. Tente dizer o que pôr e quando.' : 'Não entendi sozinho. Quer que a IA leia?', botoes: [...(CENARIO === 'sem-ia' ? [] : [{ id: 'ia', rotulo: 'Pedir à IA' }]), ...EXEMPLOS] }
 }
+const PERGUNTAS = new Set(['confirmar', 'escolher', 'completar', 'esperando', 'baixar'])
 function aplicarResposta(g: Guardado, r: RespostaChat, frase: string, por: QuemFez = 'chat'): { resposta: RespostaChat; pendencia: string | null } {
   if (r.tipo === 'varios') {
     const partes = (r.partes ?? []).map((x) => {
@@ -352,36 +432,83 @@ function aplicarResposta(g: Guardado, r: RespostaChat, frase: string, por: QuemF
     const s = mudar(g, r.ops, por, frase, r.resumo)
     return { resposta: s.pedido ? { ...r, pedido: s.pedido.n } : { tipo: 'nao_da', resumo: s.recusadas[0].motivo }, pendencia: null }
   }
-  if (['confirmar', 'escolher', 'completar', 'esperando', 'baixar'].includes(r.tipo)) {
+  if (PERGUNTAS.has(r.tipo)) {
     const p = structuredClone(g.projeto)
     const n = p.prox?.n ?? 1, k = p.prox?.p ?? 1
     p.prox = { ...p.prox, n: n + 1, p: k + 1 }; p.rev++
-    p.pedidos.push({ n, quando: new Date().toISOString().slice(0, 19), por, frase, resumo: r.resumo || r.pergunta || '', estado: r.tipo === 'esperando' ? 'esperando' : 'pendente', ligado: true, alvos: [] })
+    p.pedidos.push({ n, quando: new Date().toISOString().slice(0, 19), por, frase, resumo: r.resumo || r.pergunta || '', estado: r.tipo === 'esperando' ? 'esperando' : 'pendente', ligado: false, alvos: [] })
     p.pendencias.push({ id: `p${k}`, n, resposta: r })
     g.projeto = p
     return { resposta: r, pendencia: `p${k}` }
   }
   return { resposta: r, pendencia: null }
 }
+const ouvindoAinda = (g: Guardado) => Object.values(preparoDe(g)).some((v) => v.fala.estado === 'fazendo' || v.fala.estado === 'fila')
+type Pendencia = Projeto['pendencias'][number]
+/** A pergunta mudou: mesmo pedido, mesmo cartão. */
+function trocarPendencia(g: Guardado, x: Pendencia, resposta: RespostaChat) {
+  const estado = resposta.tipo === 'esperando' ? 'esperando' as const : 'pendente' as const
+  g.projeto = {
+    ...g.projeto, rev: g.projeto.rev + 1, pendencias: g.projeto.pendencias.map((y) => (y.id === x.id ? { ...y, resposta } : y)),
+    pedidos: g.projeto.pedidos.map((y) => (y.n === x.n ? { ...y, estado, resumo: resposta.resumo || resposta.pergunta || y.resumo } : y)),
+  }
+}
+/** O pedido que esperava entra no vídeo com o mesmo número. */
+function atender(g: Guardado, x: Pendencia, r: RespostaChat): { resposta: RespostaChat; pendencia: string | null } {
+  const antes = g.projeto, velho = antes.pedidos.find((y) => y.n === x.n)!
+  const s = aplicar(antes, r.ops ?? [], velho.por, { pedido: x.n }), p = s.projeto
+  if (s.recusadas.length === (r.ops ?? []).length) {
+    tirarPendencia(g, x)
+    return { resposta: { tipo: 'nao_da', resumo: s.recusadas[0]?.motivo ?? 'Não consegui fazer isso.' }, pendencia: null }
+  }
+  g.refazer = []
+  g.fotos[x.n] = semHistorico(antes)
+  const n = p.prox?.n ?? 1, depois = p.pedidos.some((y) => y.n > x.n)
+  if (depois) p.prox = { ...p.prox, n: n + 1 }
+  const pedido: Pedido = { ...velho, resumo: r.resumo, estado: 'aplicado', ligado: true, alvos: s.alvos, ops: r.ops, inversas: [], ...(depois ? { vez: n } : {}) }
+  g.projeto = { ...p, rev: antes.rev + 1, pendencias: p.pendencias.filter((y) => y.id !== x.id), pedidos: p.pedidos.map((y) => (y.n === x.n ? pedido : y)) }
+  if (r.ops?.some((o) => o.estado === 'esperando')) baixar(g)
+  return { resposta: { ...r, pedido: x.n }, pendencia: null }
+}
+/** O que fazer com a resposta que uma pendência ganhou: entrar no vídeo, virar outra pergunta no mesmo cartão ou acabar. */
+function resolver(g: Guardado, x: Pendencia, r: RespostaChat, frase: string): { resposta: RespostaChat; pendencia: string | null } {
+  if (r.tipo === 'aplicado' && r.ops?.length) return atender(g, x, r)
+  if (PERGUNTAS.has(r.tipo)) { trocarPendencia(g, x, r); return { resposta: r, pendencia: x.id } }
+  tirarPendencia(g, x)
+  return aplicarResposta(g, r, frase)
+}
+/** Terminou de ouvir: o pedido que esperava a fala entra, vira pergunta ou diz que não achou. */
+function resolverEspera(g: Guardado) {
+  const esperam = g.projeto.pendencias.filter((x) => x.resposta.tipo === 'esperando')
+  if (!esperam.length || ouvindoAinda(g)) return
+  for (const x of esperam) {
+    const q = x.resposta.guardado, frase = q?.frase ?? '', r = interpretar(g, frase, q?.agulha ?? null, q?.selecionado ?? null)
+    if (r.tipo !== 'nao_achei') { resolver(g, x, r, frase); continue }
+    const dito = /"([^"]+)"/.exec(r.resumo)?.[1] ?? ''
+    trocarPendencia(g, x, { tipo: 'nao_achei', resumo: `Ouvi tudo e não achei "${dito}".`, guardado: q, botoes: [{ id: 'aqui', rotulo: 'Pôr no ponto atual' }] })
+  }
+}
+function tirarPendencia(g: Guardado, { id, n }: { id: string; n: number }) {
+  g.projeto = { ...structuredClone(g.projeto), pendencias: g.projeto.pendencias.filter((x) => x.id !== id), pedidos: g.projeto.pedidos.filter((x) => x.n !== n), rev: g.projeto.rev + 1 }
+}
 function responderCartao(g: Guardado, id: string, opcao: string, texto: string): RespostaPedido {
   const pend = g.projeto.pendencias.find((x) => x.id === id)
   if (!pend) throw new ErroApi(404, 'Esse pedido já foi respondido.')
   const { resposta: r, n } = pend
   const frase = g.projeto.pedidos.find((x) => x.n === n)?.frase ?? ''
-  g.projeto = { ...structuredClone(g.projeto), pendencias: g.projeto.pendencias.filter((x) => x.id !== id), pedidos: g.projeto.pedidos.filter((x) => x.n !== n), rev: g.projeto.rev + 1 }
   const fim = (x: { resposta: RespostaChat; pendencia: string | null }): RespostaPedido => ({ rev: g.projeto.rev, projeto: g.projeto, ...x })
+  if (opcao === 'nao') tirarPendencia(g, pend)
   if (opcao === 'nao') return fim({ resposta: { tipo: 'info', resumo: 'Certo, não mexi em nada. Diga de outro jeito.' }, pendencia: null })
-  if (r.tipo === 'completar') return fim(aplicarResposta(g, interpretar(g, `${frase} ${texto || opcao}`, null, null), `${frase} ${texto || opcao}`))
+  const aqui = /^aqui:([^:]+):([\d.]+)$/.exec(opcao)
+  if (aqui) {
+    const f = `${frase.replace(/^.*?(?=\b(?:coloca|bota|p[õo]e|escreve|d[áa] um|treme|congela)\b)/i, '')} aqui`
+    return fim(resolver(g, pend, interpretar(g, f, { video: aqui[1], s: Number(aqui[2]) }, null), f))
+  }
+  if (r.tipo === 'completar') return fim(resolver(g, pend, interpretar(g, `${frase} ${texto || opcao}`, r.guardado?.agulha ?? null, r.guardado?.selecionado ?? null), `${frase} ${texto || opcao}`))
   const ops = opcao === 'todas' ? (r.opcoes ?? []).flatMap((o) => o.ops ?? []) : r.opcoes?.find((o) => o.id === opcao)?.ops ?? r.ops ?? []
   const o1 = r.opcoes?.find((o) => o.id === opcao)
   const resumo = opcao === 'todas' ? `Coloquei em ${ops.length} lugares.` : r.tipo === 'baixar' ? 'Baixando. Entra no vídeo assim que chegar.' : r.tipo === 'confirmar' ? r.resumo.replace('Entendi assim: cortar', 'Cortei') : `Pronto${o1?.final !== undefined ? `, em ${mm(o1.final)}` : o1?.rotulo ? `: ${o1.rotulo}` : ''}.`
-  const s = aplicarResposta(g, { tipo: 'aplicado', resumo, ops, ir_para: o1?.video ? { video: o1.video, s: o1.inicio ?? 0 } : null }, frase)
-  if (r.tipo === 'baixar') setTimeout(() => {
-    const p = structuredClone(g.projeto)
-    p.itens.forEach((i) => { if (i.estado === 'esperando') i.estado = 'pronto' })
-    p.rev++; g.projeto = p
-  }, 3000)
-  return fim(s)
+  return fim(atender(g, pend, { tipo: 'aplicado', resumo, ops, ir_para: o1?.video ? { video: o1.video, s: o1.inicio ?? 0 } : null }))
 }
 
 // ------------------------------------------------------------------ acervo de mentira
@@ -413,8 +540,9 @@ const PARA_BAIXAR: OpcaoAcervo[] = [{ origem: 'pronto', ref: 'moeda', nome: 'Moe
 function tiraDe(v: VideoProj, k: number): TiraMiniaturas {
   const passo_s = 2, h = 54, w = Math.round((h * v.w) / v.h / 2) * 2, n = Math.max(1, Math.ceil(v.dur / passo_s))
   const tons = ['#24435c', '#5c4424', '#2d5a49'], r = rng(k * 9 + 2)
-  const quadros = Array.from({ length: n }, (_, i) => `<g transform="translate(${i * w})"><rect width="${w}" height="${h}" fill="${tons[k % 3]}"/><rect y="${(26 + r() * 6).toFixed(0)}" width="${w}" height="30" fill="#1b1d21"/><circle cx="${(r() * w).toFixed(0)}" cy="${(8 + r() * 12).toFixed(0)}" r="4" fill="#e8c37a"/><rect x="${w - 1}" width="1" height="${h}" fill="#0008"/></g>`).join('')
-  return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${n * w}" height="${h}">${quadros}</svg>`)}`, passo_s, w, h, n }
+  const colunas = n > 64 ? 40 : n, linhas = Math.ceil(n / colunas)        // vídeo comprido: várias linhas, como no app
+  const quadros = Array.from({ length: n }, (_, i) => `<g transform="translate(${(i % colunas) * w} ${Math.floor(i / colunas) * h})"><rect width="${w}" height="${h}" fill="${tons[k % 3]}"/><rect y="${(26 + r() * 6).toFixed(0)}" width="${w}" height="30" fill="#1b1d21"/><circle cx="${(r() * w).toFixed(0)}" cy="${(8 + r() * 12).toFixed(0)}" r="4" fill="#e8c37a"/><rect x="${w - 1}" width="1" height="${h}" fill="#0008"/></g>`).join('')
+  return { url: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${colunas * w}" height="${linhas * h}">${quadros}</svg>`)}`, passo_s, w, h, n, ...(linhas > 1 ? { colunas } : {}) }
 }
 const tiras = new Map<string, TiraMiniaturas>()
 function preparoDe(g: Guardado): Preparo {
@@ -422,22 +550,35 @@ function preparoDe(g: Guardado): Preparo {
   return Object.fromEntries(g.projeto.videos.map((v, k) => {
     const chave = `${g.projeto.id}:${v.id}`
     if (!tiras.has(chave)) tiras.set(chave, tiraDe(v, k))
-    const base = { arquivo: v.sumiu ? 'sumiu' as const : 'ok' as const, onda: 'ok' as const, original: { url: MIDIA ? `${MIDIA}${v.id}.mp4` : null }, ...(BASE && MIDIA ? { som: { url: `${MIDIA}${v.id}.m4a` } } : {}), tira: tiras.get(chave) }
+    const base = { arquivo: v.sumiu ? 'sumiu' as const : 'ok' as const, onda: 'ok' as const, original: { url: MIDIA ? `${MIDIA}${v.id}.mp4` : null }, ...(BASE !== 'video' && MIDIA ? { som: { url: `${MIDIA}${v.id}.m4a` } } : {}), tira: tiras.get(chave) }
     if (CENARIO === 'erro' && k === 0 && !g.consertado) return [v.id, { ...base, fala: { estado: 'ok' as const }, placas: { estado: 'ok' as const }, base: { estado: 'erro' as const, url: null, erro: 'Não consegui preparar a prévia deste vídeo.' } }]
-    if (CENARIO === 'preparando' || g.projeto.id !== 'exemplo') {
-      const f = Math.min(1, Math.max(0, passou - k * 10) / 14)      // um vídeo depois do outro
+    const chegou = g.chegou?.[v.id]        // vídeo posto depois: prepara a partir dali
+    if (CENARIO === 'preparando' || g.projeto.id !== 'exemplo' || chegou) {
+      const f = Math.min(1, chegou ? (Date.now() - chegou) / 8000 : Math.max(0, passou - k * 10) / 14)      // um vídeo depois do outro
       const fala = Math.min(1, f * 1.6)
       const estado = (x: number) => (x >= 1 ? 'ok' as const : x <= 0 ? 'fila' as const : 'fazendo' as const)
-      return [v.id, { ...base, fala: { estado: g.fala[v.id]?.estado === 'sem_fala' && fala >= 1 ? 'sem_fala' as const : estado(fala), ate_s: v.dur * fala }, placas: { estado: estado(f), ate_s: v.dur * f }, base: { estado: estado(f), url: f >= 1 ? urlBase(v.id) : null, ate_s: v.dur * f } }]
+      return [v.id, { ...base, fala: { estado: g.fala[v.id]?.estado === 'sem_fala' && fala >= 1 ? 'sem_fala' as const : estado(fala), ate_s: v.dur * fala }, placas: { estado: estado(f), ate_s: v.dur * f }, base: { estado: estado(f), ...baseAte(v, v.dur * f, g.versoes), ate_s: v.dur * f } }]
     }
     const semFala = g.fala[v.id]?.estado === 'sem_fala'
-    return [v.id, { ...base, fala: { estado: semFala ? 'sem_fala' as const : 'ok' as const }, placas: { estado: 'ok' as const }, base: { estado: 'ok' as const, url: urlBase(v.id) } }]
+    return [v.id, { ...base, fala: { estado: semFala ? 'sem_fala' as const : 'ok' as const }, placas: { estado: 'ok' as const }, base: { estado: 'ok' as const, ...baseAte(v, v.dur, g.versoes) } }]
   }))
+}
+/** A narração gravada também é ouvida (1 s aqui): entra com o id do item, em segundos da própria gravação. */
+function falaDasNarracoes(g: Guardado): Fala {
+  const out: Fala = {}
+  for (const i of g.projeto.itens) {
+    if (i.papel !== 'narracao') continue
+    const dur = (i.comeco ?? 0) + (i.dur ?? i.fim - i.inicio)
+    const x = ((g.gravacoes ??= {})[i.id] ??= { desde: Date.now(), frases: falaDe(dur, 3), dur })
+    out[i.id] = Date.now() - x.desde < 1000 ? { estado: 'ouvindo', ate_s: 0, frases: [], pausas: [] }
+      : { estado: x.frases.length ? 'ok' : 'sem_fala', ate_s: x.dur, frases: x.frases, pausas: pausasDaFala(x.frases.flatMap((f) => f.palavras), 0.7) }
+  }
+  return out
 }
 /** Enquanto "ouve", só existe a fala até onde já ouviu. */
 function falaAteAgora(g: Guardado): Fala {
   const pr = preparoDe(g)
-  return Object.fromEntries(Object.entries(g.fala).map(([v, f]) => {
+  return Object.fromEntries(Object.entries({ ...g.fala, ...falaDasNarracoes(g) }).map(([v, f]) => {
     const e = pr[v]?.fala
     if (!e || e.estado === 'ok' || e.estado === 'sem_fala') return [v, f]
     const ate = e.ate_s ?? 0
@@ -458,14 +599,39 @@ function andarTrabalhos(g: Guardado) {
 }
 
 // ------------------------------------------------------------------ rotas
-const pedidosIA = new Map<string, { g: string; frase: string; agulha: Agulha; desde: number; cancelado?: boolean; feito?: RespostaPedido }>()
+const pedidosIA = new Map<string, { g: string; frase: string; agulha: Agulha; desde: number; uid?: string; cancelado?: boolean; feito?: RespostaPedido }>()
+const CUSTO: EstimativaIA = { usd: 0.0006, usd_max: 0.0012, texto: 'menos de 1 centavo', modelo: 'IA paga', envio: 'O seu pedido e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.' }
+const custosVistos = new Map<string, number>()
+
+// recebimento pelo celular: dois vídeos que chegam em uns 6 s
+const celulares = new Map<string, { desde: number; fechado: boolean }>()
+const DO_CELULAR: [nome: string, tamanho: number, comeca: number, acaba: number][] = [['20261222_0815.mp4', 3.1e8, 1.5, 4], ['20261222_0947.mp4', 5.4e8, 2.5, 6]]
+function estadoCelular(x: { desde: number; fechado: boolean }): EstadoCelular {
+  const s = (Date.now() - x.desde) / 1000
+  const arquivos = DO_CELULAR.filter((a) => s >= a[2]).map(([nome, tamanho, a, b]): ArquivoCelular => {
+    const f = Math.min(1, (s - a) / (b - a))
+    return { nome, tamanho, recebido: Math.round(tamanho * f), caminho: f >= 1 ? `D:\\DestaqApp\\recebidos\\${nome}` : null, erro: null }
+  })
+  if (x.fechado || s > 900) return { estado: 'parado', arquivos: arquivos.filter((a) => a.caminho) }
+  return { estado: arquivos.some((a) => !a.caminho) ? 'recebendo' : 'esperando', arquivos }
+}
+/** Parece um QR, mas não abre nada. */
+function qrDeMentira(id: string): string {
+  const n = 25, r = rng(id.length * 77 + 5), canto = (x: number, y: number) => `<path fill="none" stroke="#000" d="M${x + 0.5} ${y + 0.5}h6v6h-6z"/><rect x="${x + 2}" y="${y + 2}" width="3" height="3"/>`
+  const pontos = Array.from({ length: n * n }, (_, k) => [k % n, Math.floor(k / n)]).filter(([x, y]) => r() > 0.52 && !((x < 8 || x > 16) && y < 8) && !(x < 8 && y > 16)).map(([x, y]) => `M${x} ${y}h1v1h-1z`).join('')
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${pontos}"/>${canto(0, 0)}${canto(18, 0)}${canto(0, 18)}</svg>`)}`
+}
 export async function responderDestaq(metodo: string, caminho: string, corpo?: unknown): Promise<unknown> {
   await new Promise((r) => setTimeout(r, teste.atraso ?? 60 + Math.random() * 90))
   if (teste.offline) throw new ErroApi(0, MSG_SEM_CONEXAO)
-  const mapa = todos()
-  const r = await tratar(mapa, metodo, caminho, corpo as Record<string, never>)
-  gravar(mapa)
-  return structuredClone(paraTela(r))
+  const fazer = async () => {
+    const mapa = todos()
+    const r = await tratar(mapa, metodo, caminho, corpo as Record<string, never>)
+    gravar(mapa)
+    return structuredClone(paraTela(r))
+  }
+  // duas janelas com ?guardar=1: ler, mudar e gravar é uma vez de cada, senão uma apaga o que a outra acabou de pôr
+  return GUARDAR && navigator.locks ? navigator.locks.request(CHAVE, fazer) : fazer()
 }
 async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: string, corpo: Record<string, never>): Promise<unknown> {
   const [rota, qs] = caminho.split('?')
@@ -473,7 +639,7 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
   if (rota === '/api/destaq' && metodo === 'GET') {
     const projetos: ResumoProjeto[] = [...mapa.values()].filter((g) => !g.excluido).map((g, k) => ({
       id: g.projeto.id, nome: g.projeto.nome, quando: g.projeto.pedidos[g.projeto.pedidos.length - 1]?.quando ?? new Date(g.criado).toISOString(), dur: montarEdl(g.projeto, { fala: g.fala }).total_final,
-      miniatura: miniatura(k + 2, g.projeto.formato === 'vertical'), progresso: g.render?.progresso, estado: g.render?.estado === 'gerando' ? 'gerando' : g.render?.estado === 'pronto' ? 'pronto' : g.render?.estado === 'erro' ? 'erro' : Object.values(preparoDe(g)).some((v) => v.base.estado === 'fazendo') ? 'preparando' : 'editando', pronto: g.render?.estado === 'pronto',
+      miniatura: miniatura(k + 2, g.projeto.formato === 'vertical'), progresso: g.render?.progresso, estado: g.render?.estado === 'gerando' || g.render?.estado === 'fila' ? g.render.estado : g.render?.estado === 'pronto' ? 'pronto' : g.render?.estado === 'erro' ? 'erro' : Object.values(preparoDe(g)).some((v) => v.base.estado === 'fazendo') ? 'preparando' : 'editando', pronto: g.render?.estado === 'pronto',
     }))
     return { projetos: projetos.reverse() }
   }
@@ -490,15 +656,30 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
   }
   if (rota === '/api/escolher_videos') {
     if (teste.semJanela) throw new ErroApi(404, 'Não encontrado.')
+    const { um, tipo } = (corpo ?? {}) as { um?: boolean; tipo?: string }
+    if (tipo === 'midia') return { arquivos: [['logo do canal.png', 2.1e5], ['buzina.mp3', 3.4e5], ['reacao.mp4', 8.2e6]].slice(0, um ? 1 : 3).map(([nome, tamanho]) => ({ caminho: `D:\\Memes\\${nome}`, nome, tamanho })) }
     const nomes: [string, number, string][] = [['20261220_1830.mp4', 38, '2026-12-20T18:30:02'], ['20261220_0803.mp4', 82, '2026-12-20T08:03:11'], ['GH010584.MP4', 64, '2026-12-20T10:12:40']]
-    return { arquivos: nomes.slice(0, (corpo as { um?: boolean })?.um ? 1 : 3).map(([nome, dur, gravado_em], k) => ({ caminho: `D:\\Videos\\celular\\${nome}`, nome, tamanho: 9e8 - k * 2.1e8, gravado_em, dur, vertical: k < 2, miniatura_url: miniatura(k + 4, k < 2) })) }
+    return { arquivos: nomes.slice(0, um ? 1 : 3).map(([nome, dur, gravado_em], k) => ({ caminho: `D:\\Videos\\celular\\${nome}`, nome, tamanho: 9e8 - k * 2.1e8, gravado_em, dur, vertical: k < 2, miniatura_url: miniatura(k + 4, k < 2) })) }
   }
   if (rota === '/api/destaq/acervo') {
     const t = norm(q.get('q') ?? ''), midia = q.get('midia')
     const serve = (x: OpcaoAcervo) => (!midia || (midia === 'som' ? x.midia === 'som' : x.midia !== 'som')) && (!t || norm(x.nome).includes(t) || x.ref.includes(t))
     return { q: q.get('q') ?? '', opcoes: ACERVO.filter(serve), para_baixar: PARA_BAIXAR.filter(serve), reserva: t ? ACERVO.filter((x) => x.origem === 'emoji').slice(0, 2) : [], enviar: true }
   }
-  let r = /^\/api\/destaq\/ia\/([^/]+)$/.exec(rota)
+  if (rota === '/api/destaq/ditado') return teste.ditado ?? { texto: 'bota uma risada aqui', aviso: null }
+  if (rota === '/api/destaq/celular') {
+    const id = `c${celulares.size + 1}`
+    celulares.set(id, { desde: Date.now(), fechado: false })
+    return { id, url: `http://192.168.0.12:8123/receber/${id}`, qr: qrDeMentira(id), expira_em: 900 } satisfies CelularAberto
+  }
+  let r = /^\/api\/destaq\/celular\/([^/]+)$/.exec(rota)
+  if (r) {
+    const x = celulares.get(r[1])
+    if (!x) throw new ErroApi(404, 'Este recebimento já foi fechado.')
+    if (metodo === 'DELETE') { x.fechado = true; return { ok: true } }
+    return estadoCelular(x)
+  }
+  r = /^\/api\/destaq\/ia\/([^/]+)$/.exec(rota)
   if (r) {
     const x = pedidosIA.get(r[1])
     if (!x) throw new ErroApi(404, 'Esse pedido à IA não existe mais.')
@@ -506,7 +687,7 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
     if (x.cancelado) return { id: r[1], estado: 'cancelado' } satisfies PedidoIA
     if (Date.now() - x.desde < 2500) return { id: r[1], estado: 'fazendo' } satisfies PedidoIA
     const g = mapa.get(x.g)!, a = x.agulha ?? { video: g.projeto.trechos[0].video, s: 1 }
-    x.feito ??= { rev: 0, projeto: g.projeto, ...aplicarResposta(g, { tipo: 'confirmar', resumo: 'Entendi assim: um zoom e o texto "OLHA ISSO" neste ponto.', ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: a.video, inicio: a.s }, { op: 'texto.inserir', video: a.video, inicio: a.s, texto: 'OLHA ISSO' }] }, x.frase, 'ia') }
+    x.feito ??= { rev: 0, projeto: g.projeto, ...aplicarResposta(g, { tipo: 'confirmar', resumo: 'Entendi assim: um zoom e o texto "OLHA ISSO" neste ponto.', linhas: ['Zoom neste ponto', 'Texto "OLHA ISSO" neste ponto'], avisos: ['Não achei a música que você pediu na sua biblioteca.'], ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: a.video, inicio: a.s }, { op: 'texto.inserir', video: a.video, inicio: a.s, texto: 'OLHA ISSO' }] }, x.frase, 'ia') }
     return { id: r[1], estado: 'pronto', resposta: x.feito.resposta, pendencia: x.feito.pendencia } satisfies PedidoIA
   }
   r = /^\/api\/destaq\/([^/]+)(?:\/(.*))?$/.exec(rota)
@@ -521,7 +702,16 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
   if (sub === 'restaurar') { g.excluido = false; return { ok: true } }
   if (sub === 'estado') {
     andarTrabalhos(g)
+    resolverEspera(g)
     return { rev: g.projeto.rev, projeto: Number(q.get('rev')) === g.projeto.rev ? null : g.projeto, preparo: preparoDe(g), render: g.render, janela: g.janela } satisfies EstadoProjeto
+  }
+  // pedido repetido (a resposta se perdeu no caminho): devolve o que já foi feito
+  const uid = metodo === 'POST' && sub !== 'ops' ? (corpo as { uid?: string })?.uid : undefined
+  const feito = uid ? g.feitos?.[uid] : undefined
+  if (feito) return { rev: g.projeto.rev, projeto: g.projeto, recusadas: [], ...feito, ...(feito.pedido ? { pedido: g.projeto.pedidos.find((x) => x.n === feito.pedido) ?? null } : {}) }
+  const lembrar = <T extends Partial<RespostaOps & RespostaPedido>>(x: T): T => {
+    if (uid) (g.feitos ??= {})[uid] = x.resposta ? { resposta: x.resposta, pendencia: x.pendencia } : { pedido: x.pedido?.n ?? null }
+    return x
   }
   if (sub === 'ops') {
     const c = corpo as unknown as { uid: string; rev_base: number; por: QuemFez; grupo: string | null; ops: Op[] }
@@ -530,20 +720,23 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
     if (recusar) return { rev: g.projeto.rev, projeto: g.projeto, pedido: null, recusadas: [{ i: 0, motivo: 'O texto já tinha sido apagado.' }] }
     const s = mudar(g, c.ops, c.por, '', resumoDe(g, c.ops), c.grupo)
     if (s.pedido) g.uids[c.uid] = s.pedido.n
+    if (c.ops.some((o) => o.estado === 'esperando')) baixar(g)
+    // "Não é placa": a parte da base é refeita e muda de endereço
+    for (const o of c.ops) if (o.op === 'placa.ignorar' && s.pedido) { const k = `${o.video}:${Math.floor(Number(o.s ?? o.inicio ?? 0) / PARTE)}`; g.versoes = { ...g.versoes, [k]: (g.versoes?.[k] ?? 1) + 1 } }
     return ok(s)
   }
-  if (sub === 'desfazer') return ok(desfazer(g, (corpo as { n?: number | null })?.n ?? null))
-  if (sub === 'refazer') return ok(refazer(g, (corpo as { n?: number | null })?.n ?? null))
+  if (sub === 'desfazer') return lembrar(desfazer(g, (corpo as { n?: number | null })?.n ?? null))
+  if (sub === 'refazer') return lembrar(refazer(g, (corpo as { n?: number | null })?.n ?? null))
   if (sub === 'chat') {
     const c = corpo as unknown as { frase: string; agulha: Agulha; selecionado: string | null }
     const pend = [...g.projeto.pendencias].reverse().find((x) => x.resposta.tipo === 'completar')
-    if (pend) return responderCartao(g, pend.id, 'texto', c.frase)
+    if (pend) return lembrar(responderCartao(g, pend.id, 'texto', c.frase))
     const x = aplicarResposta(g, interpretar(g, c.frase, c.agulha, c.selecionado), c.frase)
-    return { rev: g.projeto.rev, projeto: g.projeto, ...x } satisfies RespostaPedido
+    return lembrar({ rev: g.projeto.rev, projeto: g.projeto, ...x } satisfies RespostaPedido)
   }
   if (sub.startsWith('chat/')) {
     const c = corpo as unknown as { opcao: string; texto: string }
-    return responderCartao(g, decodeURIComponent(sub.slice(5)), c.opcao, c.texto)
+    return lembrar(responderCartao(g, decodeURIComponent(sub.slice(5)), c.opcao, c.texto))
   }
   if (sub === 'sugerir') {
     const os = [...ocorrencias(g, 'caraca'), ...ocorrencias(g, 'trezentos')].slice(0, 5)
@@ -555,7 +748,35 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
       const motivo = k % 2 ? 'falou de um jeito forte' : 'falou mais alto'
       g.projeto = { ...g.projeto, itens: g.projeto.itens.map((i) => (ult.pedido?.alvos.includes(i.id) ? { ...i, motivo } : i)) }
     })
-    return { ...ult, projeto: g.projeto, pedido: ult.pedido ? { ...ult.pedido, alvos, resumo: `Coloquei ${alvos.length} ideias na lista, cada uma com Desfazer. As de cortar esperam você confirmar.` } : null } satisfies RespostaOps
+    return lembrar({ ...ult, projeto: g.projeto, pedido: ult.pedido ? { ...ult.pedido, alvos, resumo: `Coloquei ${alvos.length} ideias na lista, cada uma com Desfazer. As de cortar esperam você confirmar.` } : null } satisfies RespostaOps)
+  }
+  if (sub === 'videos') {
+    const c = corpo as unknown as { arquivos?: string[]; links?: string[]; antes_de?: string | null }
+    const nomes = [...(c.arquivos ?? []), ...(c.links ?? [])]
+    if (!nomes.length) throw new ErroApi(400, 'Escolha pelo menos um vídeo.')
+    const p = structuredClone(g.projeto), [w, a] = p.formato === 'vertical' ? [1080, 1920] : [1920, 1080]
+    const novos = nomes.map((x, k) => video(`V${p.videos.length + k + 1}`, x.split(/[\\/]/).pop() || 'Vídeo', 45 + k * 15, w, a, '2026-12-21T09:00:00'))
+    let t = p.prox?.t ?? p.trechos.length + 1
+    const trechos = novos.map((v) => ({ id: `t${t++}`, video: v.id, inicio: 0, fim: v.dur })), k = p.trechos.findIndex((x) => x.id === c.antes_de)
+    p.trechos.splice(k < 0 ? p.trechos.length : k, 0, ...trechos)
+    const antes = semHistorico(g.projeto), n = p.prox?.n ?? 1
+    const pedido: Pedido = { n, uid: '', quando: new Date().toISOString().slice(0, 19), por: 'mao', frase: '', resumo: novos.length === 1 ? `Mais um vídeo: ${novos[0].nome}` : `Mais ${novos.length} vídeos no projeto`, estado: 'aplicado', ligado: true, alvos: [...novos, ...trechos].map((x) => x.id), ops: [], inversas: [], grupo: null }
+    g.projeto = { ...p, prox: { ...p.prox, t, n: n + 1 }, rev: p.rev + 1, videos: [...p.videos, ...novos], pedidos: [...p.pedidos, pedido] }
+    g.refazer = []
+    g.fala = { ...g.fala, ...falaPronta(novos) }
+    g.chegou = { ...g.chegou, ...Object.fromEntries(novos.map((v) => [v.id, Date.now()])) }
+    g.fotos = { [n]: antes }        // as fotos de antes não têm estes vídeos: desfazer passa a tirar só o que cada pedido pôs
+    return lembrar({ rev: g.projeto.rev, projeto: g.projeto, pedido, recusadas: [], avisos: [] } satisfies RespostaOps)
+  }
+  if (sub === 'arquivo') {
+    const nome = String((corpo as { caminho?: string })?.caminho ?? '').split(/[\\/]/).pop() ?? ''
+    const midia = /\.(png|jpe?g|webp|gif)$/i.test(nome) ? 'imagem' as const : /\.(mp3|wav|m4a|ogg)$/i.test(nome) ? 'som' as const : /\.(mp4|mov|webm|mkv)$/i.test(nome) ? 'video' as const : null
+    if (!midia) throw new ErroApi(400, 'Esse tipo de arquivo não dá para pôr no vídeo. Use imagem, som ou vídeo.')
+    const longo = /narra|voz/i.test(nome) ? 12 : 1.8
+    const x: OpcaoAcervo = { origem: 'arquivo', ref: `destaq/arquivos/${nome}`, nome: nome.replace(/\.[^.]+$/, ''), midia, dur: midia === 'imagem' ? 2 : longo, url: midia === 'som' ? bipe(300, longo) : cara('#c9a2ff', 'M30 60 Q50 78 70 60'), ganho_db: 0 }
+    if (midia === 'video') x.midia = 'imagem'        // sem um vídeo de verdade no exemplo, mostra uma figura
+    if (!ACERVO.some((y) => y.origem === x.origem && y.ref === x.ref)) ACERVO.push(x)
+    return x
   }
   if (sub === 'legenda.ass') return assDeExemplo(g.projeto, falaAteAgora(g))
   if (sub === 'fala') return falaAteAgora(g)
@@ -565,14 +786,24 @@ async function tratar(mapa: Map<string, Guardado>, metodo: string, caminho: stri
     g.janela = { geracao: (g.janela?.geracao ?? 0) + 1, estado: 'fazendo', progresso: 0, de: Math.max(0, c.em - 2), ate: Math.max(0, c.em - 2) + c.dur }
     return { geracao: g.janela.geracao }
   }
+  if (sub === 'pronto') return g.render?.estado === 'pronto' || g.projeto.rev_gerada !== null ? { item_id: 'E1', url: MIDIA ? `${MIDIA}V1.mp4` : '', miniatura_url: miniatura(2, g.projeto.formato === 'vertical') } satisfies VideoPronto : null
   if (sub === 'preparar') { g.consertado = true; return { ok: true } }
+  if (sub === 'gerar' && metodo === 'GET') {
+    if (teste.previsao) return teste.previsao
+    const n = g.projeto.itens.filter((i) => i.ligado && i.estado === 'esperando').length
+    return { previsao_s: Math.round(montarEdl(g.projeto, { fala: g.fala }).total_final * 1.6), aprendido: false, avisos: n ? [n === 1 ? '1 meme ainda está baixando: sai sem ele.' : `${n} memes ainda estão baixando: sai sem eles.`] : [] } satisfies PrevisaoGerar
+  }
+  if (sub === 'gerar' && metodo === 'DELETE') { g.render = null; return { ok: true } }
   if (sub === 'gerar' && (corpo as { a_noite?: boolean })?.a_noite) { g.render = { estado: 'fila', progresso: 0, rev: g.projeto.rev, mensagem: 'Vai gerar hoje à 01:00.' }; return { ok: true } }
   if (sub === 'gerar') { g.render = { estado: 'gerando', progresso: 0, eta_s: 90, rev: g.projeto.rev }; return { ok: true } }
-  if (sub === 'ia/estimar') return { usd: 0.0006, usd_max: 0.0012, texto: 'menos de 1 centavo', modelo: 'IA paga', envio: 'O seu pedido e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.' }
+  if (sub === 'ia/estimar') { custosVistos.set(`${g.projeto.id}|${(corpo as { frase?: string }).frase}`, Date.now()); return CUSTO }
   if (sub === 'ia') {
     const c = corpo as unknown as { frase: string; agulha: Agulha }
+    const repetido = uid && [...pedidosIA].find(([, x]) => x.uid === uid)
+    if (repetido) return { pedido: repetido[0] }
+    if (Date.now() - (custosVistos.get(`${g.projeto.id}|${c.frase}`) ?? 0) > 600000) throw new FaltaVerCusto('Veja o custo antes de pedir à IA.', CUSTO)
     const id = `ia${pedidosIA.size + 1}`
-    pedidosIA.set(id, { g: g.projeto.id, frase: c.frase, agulha: c.agulha, desde: Date.now() })
+    pedidosIA.set(id, { g: g.projeto.id, frase: c.frase, agulha: c.agulha, desde: Date.now(), uid })
     return { pedido: id }
   }
   if (sub === 'religar') {

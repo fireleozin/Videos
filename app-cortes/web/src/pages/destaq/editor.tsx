@@ -37,6 +37,9 @@ export interface Editor extends Retrato {
   largura: Largura
   foco: boolean
   setFoco: (v: boolean) => void
+  /** celular: a linha do tempo está no lugar da conversa e dos painéis */
+  linhaAberta: boolean
+  abrirLinha: (v: boolean) => void
   /** onde a agulha está, no vídeo de origem */
   agulha: () => { video: string; s: number; trecho: string } | null
   /** leva a agulha a um ponto do vídeo de origem (se foi cortado, ao ponto mais perto) */
@@ -84,6 +87,8 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
   const [aba, setAbaCrua] = useState<AbaEditor>(largura === 'pc' ? 'pedidos' : 'chat')
   const abaAntes = useRef<AbaEditor>(aba)
   const [foco, setFoco] = useState(false)
+  const [linhaAberta, abrirLinha] = useState(false)
+  useEffect(() => { if (largura !== 'celular') abrirLinha(false) }, [largura])
   const [momento, setMomento] = useState(false)
   const [textoDoChat, setTexto] = useState({ texto: '', vez: 0 })
   const relogio = useMemo(() => criarRelogio(), [])
@@ -129,7 +134,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     relogio.ir(Math.max(0, finalMaisPerto(agora.current.edl, video, s) - (o.antes ?? 0)))
     if (o.tocar) relogio.tocar()
   }, [relogio])
-  const escreverNoChat = useCallback((texto: string) => { setTexto((x) => ({ texto, vez: x.vez + 1 })); if (largura !== 'pc') setAba('chat') }, [largura, setAba])
+  const escreverNoChat = useCallback((texto: string) => { setTexto((x) => ({ texto, vez: x.vez + 1 })); if (largura !== 'pc') setAba('chat'); abrirLinha(false) }, [largura, setAba])
   const verMomento = useCallback(() => {
     relogio.pausar()
     setMomento(true)
@@ -146,7 +151,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     itemEscolhido: selecao?.tipo === 'item' ? projeto.itens.find((i) => i.id === selecao.id) ?? null : null,
     trechoEscolhido: selecao?.tipo === 'trecho' ? projeto.trechos.find((i) => i.id === selecao.id) ?? null : null,
     musicaEscolhida: selecao?.tipo === 'musica' ? projeto.musicas.find((i) => i.id === selecao.id) ?? null : null,
-    aba, setAba, largura, foco, setFoco, agulha, irPara, escreverNoChat, textoDoChat, momento, verMomento, fecharMomento,
+    aba, setAba, largura, foco, setFoco, linhaAberta, abrirLinha, agulha, irPara, escreverNoChat, textoDoChat, momento, verMomento, fecharMomento,
   }
   return <Ctx.Provider value={valor}>{children}</Ctx.Provider>
 }

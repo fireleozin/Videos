@@ -26,7 +26,8 @@ export function useAcoesFala(escolha: Escolha, modelo: ModeloFala) {
     if (s.a < 0) return null
     const [a, b] = [Math.min(s.a, s.b), Math.max(s.a, s.b)]
     const ws = ps.slice(a, b + 1).filter((w) => !w.cortada)
-    if (!ws.length) return null
+    // narração gravada: o texto é só para ler
+    if (!ws.length || ref.current.modelo.narracoes.some((i) => i.id === ws[0].video)) return null
     const fr = ref.current.modelo.linhas.flatMap((l) => (l.tipo === 'frase' && l.de <= b && l.ate >= a ? [l] : []))
     return { a, b, ws, video: ws[0].video, inicio: ws[0].ini, fim: ws[ws.length - 1].fim, texto: ws.map((w) => w.dito).join(' '), frases: fr, frase: { inicio: fr[0]?.inicio ?? ws[0].ini, fim: fr[fr.length - 1]?.fim ?? ws[ws.length - 1].fim } }
   }, [escolha])
@@ -57,7 +58,7 @@ export function useAcoesFala(escolha: Escolha, modelo: ModeloFala) {
     vezes: () => {
       const x = pegar()
       if (!x) return 0
-      const q = x.ws.map((w) => limpar(w.dito)), ps = ref.current.modelo.palavras
+      const q = x.ws.map((w) => limpar(w.dito)), m = ref.current.modelo, ps = m.palavras.filter((w) => !m.narracoes.some((i) => i.id === w.video))
       return ps.reduce((n, _w, i) => n + (q.every((t, j) => ps[i + j] && limpar(ps[i + j].dito) === t) ? 1 : 0), 0)
     },
   }

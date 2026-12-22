@@ -3,7 +3,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { finalParaMontado, janelaDaMusica, janelaDaNarracao, janelaDoItem, meioPar, montarEdl, naGrade, paraFinal, paraMontado, paraOrigem, pedacosFinais, cortados } from '../../src/lib/destaq/edl.ts'
+import { finalParaMontado, janelaDaMusica, janelaDaNarracao, janelaDoItem, meioPar, palavraDaNarracao, montarEdl, naGrade, paraFinal, paraMontado, paraOrigem, pedacosFinais, cortados } from '../../src/lib/destaq/edl.ts'
 import { aplicar, aplicarNaTela, casarIds, comTmp, trocarIds } from '../../src/lib/destaq/ops.ts'
 
 let falhas = 0
@@ -25,6 +25,7 @@ conferir('limpo', e.total_final === 30 && e.montagem.length === 2 && paraFinal(e
 e = montarEdl(projeto({ riscos: [{ id: 'r1', video: 'V1', inicio: 3, fim: 3.8, texto: 'x', ligado: true }] }))
 conferir('riscar tira 0,8 s', perto(e.total_final, 29.2) && paraMontado(e, 'V1', 3.4) === null && perto(paraFinal(e, 'V1', 5), 4.2), e.total_final)
 conferir('risco desligado não conta', montarEdl(projeto({ riscos: [{ id: 'r1', video: 'V1', inicio: 3, fim: 3.8, texto: 'x', ligado: false }] })).total_final === 30)
+{ const r = (vezes) => montarEdl(projeto({ itens: [{ id: 'i1', faixa: 'efeito', tipo: 'replay', video: 'V1', inicio: 4, fim: 6, velocidade: 1, vezes, ligado: true, por: 'mao' }] })).total_final; conferir('replay 3 vezes soma 3 voltas', perto(r(undefined), 32) && perto(r(3), 36), `${r(undefined)} ${r(3)}`) }
 const vel = (o) => ({ id: 'i1', faixa: 'efeito', tipo: 'velocidade', video: 'V1', inicio: 4, fim: 8, velocidade: 2, ligado: true, por: 'mao', ...o })
 e = montarEdl(projeto({ itens: [vel()] }))
 conferir('2x em 4 s tira 2 s', e.total_final === 28 && perto(paraFinal(e, 'V1', 6), 5) && perto(paraFinal(e, 'V1', 10), 8) && perto(paraOrigem(e, 5).s, 6))
@@ -74,6 +75,8 @@ r = aplicar(projeto(), [{ op: 'efeito.inserir', tipo: 'tremor', video: 'V1', ini
 conferir('passou do máximo: fica nele e avisa', r.projeto.itens[0].fim === 5 && igual(r.avisos, [{ i: 0, texto: 'Tremor vai até 3 segundos.' }]))
 { const p = projeto(), q = aplicarNaTela(p, [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'A' }]).projeto; conferir('o que não mudou continua o mesmo objeto', q.trechos === p.trechos && q.musicas === p.musicas && q.legenda === p.legenda && q.pausas === p.pausas && !p.itens.length) }
 
+{ const p = projeto(), q = aplicarNaTela(p, [{ op: 'placa.ignorar', video: 'V1', s: 3, ponto_no_quadro: { x: 0.4, y: 0.6 } }]); conferir('placa apontada na imagem: a tela não muda nem recusa', !q.recusadas.length && !q.alvos.length && q.projeto.placas_ignoradas === p.placas_ignoradas) }
+
 // onde cada coisa aparece
 e = montarEdl(projeto({ trechos: [{ id: 't1', video: 'V1', inicio: 0, fim: 20 }, { id: 't2', video: 'V2', inicio: 2, fim: 10 }, { id: 't3', video: 'V1', inicio: 0, fim: 5, copia: 1 }] }))
 const jan = (a, b) => (a === null || b === null ? a === b : perto(a[0], b[0], 0.01) && perto(a[1], b[1], 0.01))
@@ -83,7 +86,19 @@ conferir('pedaço do item cortado não aparece', janelaDoItem(e, vel({ tipo: 'te
 conferir('item na cópia', jan(janelaDoItem(e, vel({ tipo: 'texto', inicio: 1, fim: 3, trecho: 't3' })), [29, 31]))
 conferir('música que passa para outro vídeo', jan(janelaDaMusica(e, { ...musica, video: 'V1', inicio: 15, video_fim: 'V2', fim: 6 }), [15, 24]))
 conferir('música sem lugar não quebra', janelaDaMusica(e, musica) === null)
-conferir('narração fica na posição do montado', jan(janelaDaNarracao(e, { linha: 18, dur: 4 }), [18, 22]) && jan(janelaDoItem(e, vel({ tipo: 'midia', linha: 31, dur: 9 })), [31, 33]))
+conferir('narração sem nada acelerado', jan(janelaDaNarracao(e, { linha: 18, dur: 4 }), [18, 22]) && jan(janelaDoItem(e, vel({ tipo: 'midia', linha: 31, dur: 9 })), [31, 33]))
+
+{ // a narração toca sempre em velocidade normal
+  const nar = (o) => vel({ id: 'n1', faixa: 'midia', tipo: 'midia', midia: 'som', papel: 'narracao', inicio: 0, fim: 6, dur: 6, comeco: 0, ...o })
+  const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 12, palavras: [[1, 1.4, 'oi', 1], [11, 11.4, 'bora', 1]] }] } }
+  let x = montarEdl(projeto({ pausas: { jeito: 'acelerar', velocidade: 3, minimo_s: 0.7, excecoes: [] } }), { fala })
+  // a pausa vai de ~1,55 a 10,8 no montado, a 3x
+  const ini = 46 / 30 + (4 - 46 / 30) / 3        // 1,55 s cai no quadro 46
+  conferir('narração sobre pausa acelerada: começa no ponto e dura a gravação', jan(janelaDoItem(x, nar({ linha: 4 })), [ini, ini + 6]) && jan(janelaDaNarracao(x, nar({ linha: 4 })), [ini, ini + 6]), JSON.stringify(janelaDoItem(x, nar({ linha: 4 }))))
+  conferir('palavra da narração, com o começo pulado', perto(palavraDaNarracao(x, nar({ linha: 4, comeco: 1 }), 3), ini + 2, 0.02) && palavraDaNarracao(x, nar({ linha: 4, comeco: 1 }), 0.5) === null && palavraDaNarracao(x, nar({ linha: 4 }), 6.5) === null)
+  x = montarEdl(projeto({ itens: [vel({ tipo: 'replay', velocidade: 0.5 })] }))      // 4 a 8 passa de novo, a 0,5x: 8 s a mais
+  conferir('narração sobre replay: não repete nem estica', jan(janelaDoItem(x, nar({ linha: 6 })), [6, 12]) && jan(janelaDoItem(x, nar({ linha: 9 })), [17, 23]) && jan(janelaDoItem(x, nar({ linha: 29 })), [37, 38]), JSON.stringify([6, 9, 29].map((linha) => janelaDoItem(x, nar({ linha })))))
+}
 
 // os mesmos casos do Python
 const dados = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/dados/destaq')

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Preparo, TiraMiniaturas } from '../../../api/tiposDestaq'
 import type { PedacoFinal } from '../../../lib/destaq/edl.ts'
 import { duracao, mmssCurto, mmssd } from '../nomes'
+import { POR_SEGUNDO } from './onda'
 import { busca } from './tempo'
 import type { Bloco, Emenda, PalavrasNaLinha, PausaNaLinha } from './tempo'
 
@@ -115,6 +116,21 @@ export function desenharTira(g: CanvasRenderingContext2D, o: { blocos: Bloco[]; 
       const w = Math.min(tw, F - x)
       g.drawImage(t.img, (q % t.colunas) * t.t.w, Math.floor(q / t.colunas) * t.t.h, Math.max(1, (t.t.w * w) / tw), t.t.h, x, 0, w, alt)
     }
+  }
+}
+
+/** Um risco a cada 3 px, do tamanho do som mais alto daquele instante. `de` = segundo da gravação na beira esquerda. */
+export function desenharOnda(g: CanvasRenderingContext2D, o: { picos: Uint8Array; de: number; larg: number; alt: number; pxs: number; cor: CorDoTema }) {
+  const { picos, de, larg, alt, pxs, cor } = o, passo = 3, k0 = Math.floor((de * pxs) / passo)
+  g.fillStyle = cor('texto2', 0.55)
+  for (let k = k0; ; k++) {          // preso ao segundo da gravação: a onda não "ferve" quando a linha rola
+    const x = k * passo - de * pxs
+    if (x >= larg) break
+    const a = Math.max(0, Math.floor(((k * passo) / pxs) * POR_SEGUNDO)), b = Math.max(a + 1, Math.floor((((k + 1) * passo) / pxs) * POR_SEGUNDO))
+    let m = 0
+    for (let i = a; i < b && i < picos.length; i++) if (picos[i] > m) m = picos[i]
+    const h = Math.max(1, (m / 255) * (alt - 4))
+    g.fillRect(x, (alt - h) / 2, 2, h)
   }
 }
 

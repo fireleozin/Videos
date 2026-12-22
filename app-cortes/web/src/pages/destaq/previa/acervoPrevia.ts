@@ -6,8 +6,12 @@ import { bibliotecaCompartilhada } from '../../../api/musica'
 import type { Item, MusicaProj, OpcaoAcervo } from '../../../api/tiposDestaq'
 
 export interface ArquivoItem { url: string; ganho_db: number }
+/** dB de um arquivo que o app ainda não mediu */
+const SEM_MEDIR = -6
 const achados = new Map<string, Partial<OpcaoAcervo>>()
 const pedidos = new Set<string>()
+/** ainda baixando, ou não deu para baixar */
+const semArquivo = (i: Item) => i.estado === 'esperando' || i.estado === 'erro'
 const chave = (i: Item) => `${i.origem}/${i.ref}`
 
 async function buscar(q: string) {
@@ -17,13 +21,13 @@ async function buscar(q: string) {
 }
 
 /** Mapa id do item -> arquivo. Some quando ainda não dá para tocar (baixando, ou o exemplo sem arquivo). */
-export function useArquivosDosItens(itens: Item[]): Map<string, ArquivoItem> {
+export function useArquivosDosItens(projeto: string, itens: Item[]): Map<string, ArquivoItem> {
   const midias = useMemo(() => itens.filter((i) => i.tipo === 'midia' && i.origem && i.ref), [itens])
-  const lista = [...new Set(midias.filter((i) => i.estado !== 'esperando').map(chave))].sort().join('|')
+  const lista = [...new Set(midias.filter((i) => !semArquivo(i)).map(chave))].sort().join('|')
   const [vez, setVez] = useState(0)
   useEffect(() => {
     let vivo = true
-    const faltam = midias.filter((i) => i.estado !== 'esperando' && !achados.has(chave(i)))
+    const faltam = midias.filter((i) => !semArquivo(i) && !achados.has(chave(i)))
     if (!faltam.length) return
     void (async () => {
       await buscar('')
@@ -37,15 +41,15 @@ export function useArquivosDosItens(itens: Item[]): Map<string, ArquivoItem> {
   return useMemo(() => {
     const m = new Map<string, ArquivoItem>()
     for (const i of midias) {
-      if (i.estado === 'esperando') continue
+      if (semArquivo(i)) continue
       const a = achados.get(chave(i))
-      const url = MOCK ? a?.url : apiDestaq.urlAcervo(i.origem!, i.ref!)
-      const doItem = (i as { ganho_db?: number }).ganho_db
-      if (url) m.set(i.id, { url, ganho_db: doItem ?? a?.ganho_db ?? 0 })
+      // arquivo da pessoa mora no projeto; a gravação da voz já vem de lá com o bipe
+      const url = MOCK ? a?.url : i.origem === 'arquivo' ? `/api/destaq/${encodeURIComponent(projeto)}/arquivo/${encodeURIComponent(i.ref!)}` : apiDestaq.urlAcervo(i.origem!, i.ref!)
+      if (url) m.set(i.id, { url, ganho_db: (i.ganho_db !== undefined ? i.ganho_db : a?.ganho_db) ?? SEM_MEDIR })
     }
     return m
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [midias, vez])
+  }, [projeto, midias, vez])
 }
 
 export function useArquivosDasMusicas(musicas: MusicaProj[], canal: string): Map<string, string> {

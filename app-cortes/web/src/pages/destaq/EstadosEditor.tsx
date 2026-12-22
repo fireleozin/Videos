@@ -74,7 +74,7 @@ export function BotaoReligar({ video, className }: { video: VideoProj; className
       toast.ok('Achei o vídeo. O projeto continua de onde parou.')
     } catch (e) { toast.erro(e) } finally { setLevando(null) }
   }
-  return <><Botao tam="sm" icone={FolderSearch} carregando={abrindo || levando !== null} className={cx(largura === 'celular' && 'h-11', className)} onClick={achar}>
+  return <><Botao tam="sm" icone={FolderSearch} carregando={abrindo || levando !== null} className={cx(largura === 'celular' && '!h-11', className)} onClick={achar}>
     {levando !== null && levando < 1 ? `Copiando ${Math.round(levando * 100)}%` : 'Mostrar onde está'}</Botao>{elemento}</>
 }
 
@@ -82,7 +82,7 @@ function TentarPrevia({ videos }: { videos: string[] }) {
   const { id, controle, largura } = useEditor()
   const toast = useToast()
   const [indo, setIndo] = useState(false)
-  return <Botao tam="sm" icone={RotateCcw} carregando={indo} className={largura === 'celular' ? 'h-11' : undefined} onClick={async () => {
+  return <Botao tam="sm" icone={RotateCcw} carregando={indo} className={largura === 'celular' ? '!h-11' : undefined} onClick={async () => {
     setIndo(true)
     try { for (const v of videos) await apiDestaq.prepararDeNovo(id, v); await controle.consultar() } catch (e) { toast.erro(e) } finally { setIndo(false) }
   }}>Tentar de novo</Botao>
@@ -130,7 +130,7 @@ export function FaixaEstado() {
     const [frase, barra] = r.trazendo >= 0 ? [`Buscando ${de(r.trazendo)}.`, undefined]
       : r.base < 1 ? [`Preparando a prévia: ${pct(r.base)}%.`, r.base] : [`${ouvindo}: ${pct(r.fala)}%.`, r.fala]
     x = { chave: 'preparando', icone: Loader2, gira: true, cor: 'text-texto2', fundo: FUNDO.calma, ler: r.trazendo >= 0 ? frase : 'Preparando a prévia. Já dá para pedir no chat.',
-      texto: <><span className="num font-medium text-texto">{frase}</span> Já dá para pedir no chat.</>, barra,
+      texto: <><span className="num font-medium text-texto">{frase}</span>{largura === 'celular' ? '' : ' Já dá para pedir no chat.'}</>, barra,
       ao_lado: [r.base < 1 && r.trazendo < 0 ? ouvindo : '', falta].filter(Boolean).join(' · '), sai: true }
   } else if (ficouPronta) {
     x = { chave: 'pronta', icone: CheckCircle2, cor: 'text-sucesso', fundo: FUNDO.ok, texto: 'Prévia pronta.', ler: 'Prévia pronta.', sai: true }
@@ -172,12 +172,13 @@ export function SeloProtecoes() {
   const l = protecoes.filter((p) => p.ligada).map((p) => PROTECAO[p.id] ?? { curto: p.id, nome: p.id, oque: '', icone: ShieldCheck })
   if (!l.length) return null
   const curto = juntar(l.map((p) => p.curto))
-  const alto = largura === 'celular' ? 'h-11' : undefined
+  const alto = largura === 'celular' ? '!h-11' : undefined
   return (
     <span ref={ancora} className="inline-flex shrink-0" data-protecoes>
-      <Botao variante="fantasma" tam="sm" icone={ShieldCheck} className={alto} aria-expanded={aberto} aria-label={`Proteções ligadas: ${juntar(l.map((p) => p.nome.toLowerCase()))}`}
+      <Botao variante="fantasma" tam="sm" icone={ShieldCheck} className={cx(alto, largura === 'celular' && 'w-11')} aria-expanded={aberto} aria-label={`Proteções ligadas: ${juntar(l.map((p) => p.nome.toLowerCase()))}`}
         title="Proteções ligadas neste vídeo" onMouseDown={(e) => e.preventDefault()} onClick={() => setAberto(!aberto)}>
-        {l.length === 1 ? l[0].nome : curto[0].toUpperCase() + curto.slice(1)}
+        {/* no celular só cabe o escudo; o nome está no toque e para quem ouve a tela */}
+        {largura === 'celular' ? null : l.length === 1 ? l[0].nome : curto[0].toUpperCase() + curto.slice(1)}
       </Botao>
       {aberto && (
         <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo="Proteções ligadas" largura={330}>

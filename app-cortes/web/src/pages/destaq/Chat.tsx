@@ -15,13 +15,22 @@ export function Chat() {
   const caixa = useRef<HTMLDivElement>(null)
   const miolo = useRef<HTMLDivElement>(null)
   const noFim = useRef(true)
-  const altura = useRef(0)
+  const altura = useRef(0), falta = useRef(0)      // falta: quanto há abaixo do que se vê
   const [novas, setNovas] = useState(false)
   // "Tentar de novo" repete a frase: a que falhou sai da conversa
   const [trocadas, setTrocadas] = useState<string[]>([])
   const visiveis = conversa.filter((m) => !trocadas.includes(m.id))
 
-  const descer = useCallback(() => { const c = caixa.current; if (c) { c.scrollTop = c.scrollHeight; noFim.current = true; setNovas(false) } }, [])
+  const descer = useCallback(() => {
+    const c = caixa.current, u = miolo.current?.lastElementChild
+    if (!c) return
+    c.scrollTop = c.scrollHeight
+    // resposta mais alta que a conversa (celular): mostra do começo dela, senão a pergunta fica escondida
+    if (u?.id && u.getBoundingClientRect().height > c.clientHeight - 24) c.scrollTop += u.getBoundingClientRect().top - c.getBoundingClientRect().top - 8
+    falta.current = c.scrollHeight - c.scrollTop - c.clientHeight
+    noFim.current = true
+    setNovas(false)
+  }, [])
   const ult = visiveis[visiveis.length - 1]
   const antes = useRef(ult?.id)
   useLayoutEffect(() => {
@@ -36,22 +45,27 @@ export function Chat() {
     const o = new ResizeObserver(() => {
       if (!c.clientHeight) return
       if (!antes.current) c.scrollTop = 0        // convite: começa pelo título
-      else if (noFim.current) c.scrollTop = c.scrollHeight
+      else if (noFim.current) { if (falta.current > 4) descer(); else c.scrollTop = c.scrollHeight }
       else if (c.scrollTop === 0 && altura.current > 0) c.scrollTop = altura.current
     })
     o.observe(c); o.observe(m)
     return () => o.disconnect()
-  }, [])
+  }, [descer])
 
   const responder = useCallback((m: string, pend: string, opcao: string, texto = '', parte?: number) => { noFim.current = true; void controle.responder(m, pend, opcao, texto, parte) }, [controle])
 
   // a pergunta pela metade que ainda espera resposta: a próxima frase completa
   const completar = useMemo(() => {
-    const viva = (r?: RespostaChat, p?: string | null, ja?: string | null) => r?.tipo === 'completar' && !!p && !ja && projeto.pendencias.some((x) => x.id === p)
+    // vale a resposta que está no projeto: a pergunta pode ter mudado depois que o cartão nasceu
+    const viva = (r?: RespostaChat, p?: string | null, ja?: string | null) => {
+      const x = p && !ja ? projeto.pendencias.find((y) => y.id === p) : undefined
+      const agora = x ? (x.resposta?.tipo ? x.resposta : r) : undefined
+      return agora?.tipo === 'completar' ? { pend: p!, pergunta: agora.pergunta || agora.resumo } : null
+    }
     for (const m of [...visiveis].reverse()) {
-      if (viva(m.resposta, m.pendencia, m.respondida)) return { m: m.id, pend: m.pendencia!, parte: undefined, pergunta: m.resposta!.pergunta || m.texto }
-      const k = (m.resposta?.partes ?? []).findIndex((x, i) => viva(x, pendDaParte(x), m.partesRespondidas?.[i]))
-      if (k >= 0) { const x = m.resposta!.partes![k]; return { m: m.id, pend: pendDaParte(x)!, parte: k, pergunta: x.pergunta || x.resumo } }
+      const inteira = viva(m.resposta, m.pendencia, m.respondida)
+      if (inteira) return { m: m.id, parte: undefined, ...inteira }
+      for (const [k, x] of (m.resposta?.partes ?? []).entries()) { const v = viva(x, x.pendencia, m.partesRespondidas?.[k]); if (v) return { m: m.id, parte: k, ...v } }
     }
     return null
   }, [visiveis, projeto.pendencias])
@@ -64,7 +78,8 @@ export function Chat() {
             const c = e.currentTarget
             if (!c.clientHeight) return
             altura.current = c.scrollTop
-            noFim.current = c.scrollHeight - c.scrollTop - c.clientHeight < 48
+            falta.current = c.scrollHeight - c.scrollTop - c.clientHeight
+            noFim.current = falta.current < 48
             if (noFim.current && novas) setNovas(false)
           }}
           className="h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-offset-[-2px]">
@@ -84,8 +99,6 @@ export function Chat() {
     </div>
   )
 }
-
-const pendDaParte = (r: RespostaChat) => (r as RespostaChat & { pendencia?: string | null }).pendencia ?? null
 
 /** Leva a conversa até um cartão (botão "Responder no chat" da aba Pedidos). */
 export function mostrarCartao(id: string) {
@@ -129,7 +142,7 @@ function DoApp({ m, pergunta, responder }: { m: Mensagem; pergunta?: Mensagem; r
     <div {...alvo} className={`flex flex-col gap-1.5 ${alvo.className}`} role="group" aria-label={`${partes.length} pedidos`}>
       {r.resumo && <p className="text-[14px] leading-5 text-texto2">{r.resumo}</p>}
       {partes.map((p, k) => {
-        const pend = pendDaParte(p)
+        const pend = p.pendencia ?? null
         return <Cartao key={k} {...base} resposta={p} pendencia={pend} respondida={m.partesRespondidas?.[k]} marcar={(o) => marcarParte(k, o)} responder={(o) => { if (pend) responder(m.id, pend, o, '', k) }} />
       })}
     </div>
@@ -140,7 +153,7 @@ function Convite() {
   const { fala, projeto, escreverNoChat, largura } = useEditor()
   const celular = largura === 'celular'
   const exemplos = useMemo(() => exemplosDaFala(fala), [fala])
-  const ouvindo = Object.values(fala ?? {}).some((f) => f.estado === 'ouvindo')
+  const ouvindo = projeto.videos.some((v) => fala?.[v.id]?.estado === 'ouvindo')
   return (
     <div className={cx('flex flex-col', celular ? 'gap-2' : 'my-auto gap-3 py-2')}>
       <h2 className="font-titulo text-[18px] font-bold tracking-[-0.02em] text-texto">Diga o que quer</h2>

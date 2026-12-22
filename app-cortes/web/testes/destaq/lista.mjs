@@ -74,7 +74,7 @@ const blocos = [
     await p.getByRole('button', { name: 'Colar um link' }).click(); await p.getByLabel('Link do vídeo').fill('youtube.com/x'); await p.keyboard.press('Enter')
     t.conferir('link ruim avisa', await p.getByText('O link precisa começar com https://').isVisible())
     await p.getByLabel('Link do vídeo').fill('https://youtu.be/abc123'); await p.keyboard.press('Enter'); t.conferir('link entra no fim', (await nomes())[3] === 'youtu.be/abc123'); await t.foto(p, 'novo-link')
-    await p.getByRole('button', { name: 'Estão no celular' }).click(); await t.foto(p, 'novo-celular')
+    await p.getByRole('button', { name: 'Trazer do celular' }).click(); await t.foto(p, 'novo-celular')
     // solta dois arquivos na tela: um não é vídeo
     await p.evaluate(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'foto.jpg', { type: 'image/jpeg' })); d.items.add(new File(['x'], 'solto.mp4', { type: 'video/mp4', lastModified: Date.parse('2026-12-20T09:00:00') }))
       window.dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })) })
@@ -117,6 +117,36 @@ const blocos = [
     p = await t.pagina({ rota: '/destaq-cut/nao-existe' }); await p.getByText('Este projeto não existe mais').waitFor(); await fecharJanelas(p); await t.foto(p, 'naoexiste')
     await p.getByRole('button', { name: 'Ver meus projetos' }).click(); await p.waitForURL(/destaq-cut(\?|$)/); t.conferir('volta para a lista', true); await p.context().close()
   },
+  async () => {      // antes de gerar diz quanto leva; o aviso do fim conta o que ficou de fora; assistir não tira do editor
+    const p = await t.editor()
+    await gerar(p).click(); const tempo = painel(p).getByRole('list', { name: 'Quanto tempo leva' }); await tempo.getByText(/leva .*min neste PC/).waitFor()
+    t.conferir('diz a fila e o que é "à noite"', /vídeos? na frente: começa/.test(await tempo.textContent()) && /À noite: começa hoje à 01:00/.test(await tempo.textContent()), await tempo.textContent())
+    await painel(p).getByRole('button', { name: 'Gerar agora' }).click(); await painel(p).getByText('Pode continuar mexendo').waitFor(); await p.keyboard.press('Escape')
+    await p.getByRole('textbox', { name: 'Diga o que quer' }).fill('legenda amarela'); await p.keyboard.press('Enter')
+    const fim = p.getByText('Vídeo pronto, sem o que você mudou depois.'); await fim.waitFor({ timeout: 25000 }); t.conferir('mudou enquanto gerava: o aviso conta', true); await t.foto(p, 'aviso-mudou')
+    await gerar(p).click(); await painel(p).waitFor(); await p.waitForTimeout(150); t.conferir('abrir o painel fecha o aviso', !(await fim.count()))
+    await painel(p).getByRole('button', { name: 'Ver', exact: true }).click(); const jan = p.getByRole('dialog', { name: undefined }).filter({ has: p.getByRole('button', { name: 'Mandar para o celular' }) }); await jan.waitFor(); await t.foto(p, 'assistir')
+    t.conferir('assiste sem sair do editor', /destaq-cut\/exemplo/.test(p.url()) && await jan.getByRole('button', { name: 'Publicar' }).isVisible()); await p.keyboard.press('Escape'); await jan.waitFor({ state: 'detached' }); await p.context().close()
+  },
+  async () => {      // quanto leva e os avisos vêm do app; "borra" vira pedido
+    const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), tempo = painel(p).getByRole('list', { name: 'Quanto tempo leva' })
+    await p.evaluate(async () => { const m = await import('/src/api/destaqMock.ts'); void m; window.__pedidos = []; const { apiDestaq: a } = await import('/src/api/destaq.ts'), f = a.previsaoDeGerar; a.previsaoDeGerar = (id) => { window.__pedidos.push(id); return f(id) } })
+    await api(p, { previsao: { previsao_s: null, aprendido: false, avisos: [] } }); await gerar(p).click(); await tempo.waitFor(); await p.waitForTimeout(500)
+    t.conferir('sem previsão: nenhum número', !/leva|min neste PC/.test(await tempo.textContent()) && !(await painel(p).getByText('Antes de gerar').count()), await tempo.textContent()); await t.foto(p, 'gerar-sem-previsao'); await p.keyboard.press('Escape')
+    await api(p, { previsao: { previsao_s: 240, aprendido: true, avisos: ['1 meme ainda está baixando: sai sem ele.', 'A narração ainda está sendo ouvida.'] } }); await gerar(p).click(); await painel(p).getByText('1 meme ainda está baixando: sai sem ele.').waitFor()
+    t.conferir('previsão e avisos do app, sem ficar perguntando (o modo de teste do React pergunta em dobro)', /Agora: leva uns 4 min neste PC\./.test(await tempo.textContent()) && await painel(p).locator('[data-aviso]').count() === 2 && await p.evaluate(() => window.__pedidos.length) <= 4, `${await tempo.textContent()} ${await p.evaluate(() => window.__pedidos.join())}`); await t.foto(p, 'gerar-avisos'); await p.keyboard.press('Escape')
+    await api(p, { previsao: undefined }); const ver = () => p.evaluate(() => import('/src/api/destaq.ts').then((m) => m.apiDestaq.abrir('exemplo')).then((r) => r.projeto))
+    await p.getByRole('textbox', { name: 'Diga o que quer' }).fill('borra o rosto do passageiro'); await p.keyboard.press('Enter'); await p.getByText(/Borrei esta parte/).first().waitFor(); let e = await ver()
+    t.conferir('"borra" vira um pedido', e.desfoques.length === 1 && e.desfoques[0].motivo === 'rosto' && e.pedidos.at(-1).estado === 'aplicado', JSON.stringify(e.desfoques))
+    await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('Control+z'); await p.waitForTimeout(400); e = await ver(); t.conferir('e dá para desfazer', e.desfoques.length === 0 && e.pedidos.at(-1).estado === 'desfeito'); await p.context().close()
+  },
+  async () => {      // dedo: todo botão do topo, da prévia, dos avisos e do Gerar tem 44 px
+    const baixos = (p) => p.evaluate(() => [...document.querySelectorAll('.dc-topo button, .dc-video button, [role="dialog"] button')].filter((b) => { return b.offsetHeight && (b.offsetHeight < 44 || b.offsetWidth < 36) }).map((b) => `${b.getAttribute('aria-label') || b.textContent} ${b.offsetWidth}x${b.offsetHeight}`))
+    for (const c of ['limpo', 'erro', 'sumiu']) {
+      const p = await t.editor({ rota: `/destaq-cut/exemplo?cenario=destaq-${c}`, largura: 390, altura: 844, dedo: true }); await gerar(p).tap(); await painel(p).waitFor()
+      const l = await baixos(p); t.conferir(`${c}: alvo de 44 px`, !l.length, l.join(' · ')); await p.context().close()
+    }
+  },
   async () => {      // gerar: painel, mudar enquanto gera, pronto, de novo, erro; proteções; atalhos
     const p = await t.editor({ tema: 'faixa' })
     await p.evaluate(() => window.dispatchEvent(new Event('destaq:gerar'))); await painel(p).waitFor(); t.conferir('o chat abre o painel de gerar', true)
@@ -133,9 +163,66 @@ const blocos = [
     await p.locator('[data-protecoes] button').first().click(); await p.getByText('Para mudar: Configurações, Canal, Privacidade.').waitFor(); await t.foto(p, 'protecoes')
     t.conferir('proteções dizem o que está ligado', await p.getByText('Placa borrada').isVisible() && !(await p.getByText('Dados pessoais escondidos').count())); await p.keyboard.press('Escape')
     await gerar(p).click(); await painel(p).getByRole('button', { name: 'Gerar à noite' }).click(); await painel(p).getByText('Na fila para gerar').waitFor(); await t.foto(p, 'noite')
+    await painel(p).getByRole('button', { name: 'Tirar da fila' }).click(); await p.getByRole('button', { name: 'Tirar da fila' }).last().click(); await p.locator('[data-gerar="nada"]').waitFor(); t.conferir('tira da fila', true)
+    if (!(await painel(p).count())) await gerar(p).click()
+    await painel(p).getByRole('button', { name: 'Gerar agora' }).click(); await painel(p).getByRole('button', { name: 'Parar' }).click(); await p.getByText('Parar de gerar?').waitFor(); await t.foto(p, 'parar'); await p.getByRole('button', { name: 'Parar', exact: true }).last().click()
+    await p.locator('[data-gerar="nada"]').waitFor(); t.conferir('Parar pergunta e para', true); if (!(await painel(p).count())) await gerar(p).click()
     await painel(p).getByRole('button', { name: 'Gerar agora' }).click(); await p.locator('[data-gerar="erro"]').waitFor({ timeout: 15000 }); await t.foto(p, 'gerar-erro'); t.conferir('erro ao gerar explica', await painel(p).getByText('O disco encheu no meio').isVisible()); await p.keyboard.press('Escape')
     await p.locator('.dc-quadro').click(); await p.keyboard.press('?'); await p.getByRole('dialog').getByText('Atalhos do teclado').waitFor(); await t.foto(p, 'atalhos'); await p.keyboard.press('Escape'); t.conferir('? abre e Esc fecha os atalhos', !(await p.getByRole('dialog').count())); await p.context().close()
   },
+  async () => {      // trazer do celular: código, andamento, entrada na lista, erro por arquivo, vencer, gerar outro, fechar
+    const p = await lista({ rota: '/destaq-cut?novo=1' })
+    await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); const w = window.__cel = { abertos: 0, fechados: [], vistos: 0, estado: { estado: 'esperando', arquivos: [] }, expira: 900 }
+      apiDestaq.celular = { abrir: async () => ({ id: `c${++w.abertos}`, url: `http://192.168.0.12:8765/c/k7m${w.abertos}`, qr: `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><path d="M1 1h3v3H1zM5 1h3v3H5zM1 5h3v3H1zM6 6h1v1H6z"/></svg>')}`, expira_em: w.expira }), ver: async () => { w.vistos++; return structuredClone(w.estado) }, fechar: async (id) => { w.fechados.push(id) } } })
+    const cel = (x) => p.evaluate((y) => Object.assign(window.__cel, y), x), ler = () => p.evaluate(() => window.__cel)
+    const abre = () => p.getByRole('button', { name: 'Trazer do celular' }).click(), area = p.locator('[data-celular]')
+    await abre(); await area.getByText('192.168.0.12:8765/c/k7m1').waitFor(); { const q = await area.getByRole('img', { name: /Código/ }).boundingBox(); t.conferir('o código abre à vista', q.y > 0 && q.y + q.height < 688, Math.round(q.y + q.height)) } await t.foto(p, 'celular-codigo')
+    t.conferir('código com endereço, Firewall, mesma rede e validade', await area.getByRole('img', { name: /Código para apontar/ }).isVisible() && await area.getByText('Redes privadas').isVisible() && await area.getByText(/mesma rede Wi-Fi/).isVisible() && /vale por mais 15 min/.test(await area.textContent()))
+    const V = (nome, recebido, caminho = null, erro = null) => ({ nome, tamanho: 1000, recebido, caminho, erro })
+    await cel({ estado: { estado: 'recebendo', arquivos: [V('a.mp4', 1000, 'D:\\r\\a.mp4'), V('b.mp4', 420), V('c.mp4', 10, null, 'a conexão caiu no meio.')] } })
+    const itens = p.locator('ul[aria-label="Ordem dos vídeos"] > li'); await itens.first().waitFor({ timeout: 6000 }); await t.foto(p, 'celular-chegando')
+    t.conferir('o que chegou entra na lista e o recebimento continua', await itens.count() === 1 && await area.isVisible() && (await ler()).fechados.length === 0 && (await ler()).abertos === 1)
+    t.conferir('andamento e erro por arquivo', await area.getByText('42%').isVisible() && await area.getByText('Não chegou: a conexão caiu no meio.').isVisible() && await area.getByText('Chegou', { exact: true }).isVisible())
+    t.conferir('não começa com vídeo no meio do caminho', await p.getByRole('button', { name: 'Recebendo do celular: 42%' }).first().isDisabled())
+    await abre(); await p.getByRole('dialog').getByText('Parar de receber do celular?').waitFor(); await t.foto(p, 'celular-parar'); await p.getByRole('button', { name: 'Continuar recebendo' }).click(); t.conferir('fechar no meio pergunta', await area.isVisible() && !(await ler()).fechados.length)
+    await cel({ estado: { estado: 'recebendo', arquivos: [V('a.mp4', 1000, 'D:\\r\\a.mp4'), V('b.mp4', 1000, 'D:\\r\\b.mp4')] } }); await itens.nth(1).waitFor({ timeout: 6000 }); await p.waitForTimeout(2200); t.conferir('cada vídeo entra uma vez só', await itens.count() === 2)
+    await cel({ estado: { estado: 'parado', arquivos: [] } }); await area.getByText('Este código venceu').waitFor({ timeout: 6000 }); await t.foto(p, 'celular-venceu'); const v0 = (await ler()).vistos; await p.waitForTimeout(2500); t.conferir('vencido para de perguntar', (await ler()).vistos === v0)
+    await cel({ estado: { estado: 'esperando', arquivos: [] } }); await area.getByRole('button', { name: 'Gerar outro código' }).click(); await area.getByText('192.168.0.12:8765/c/k7m2').waitFor(); t.conferir('gerar outro fecha o antigo', (await ler()).fechados.join() === 'c1')
+    await abre(); await p.waitForTimeout(200); const v1 = (await ler()).vistos; await p.waitForTimeout(2500); t.conferir('fechar encerra e para de perguntar', (await ler()).fechados.join() === 'c1,c2' && (await ler()).vistos === v1 && await itens.count() === 2, JSON.stringify((await ler()).fechados))
+    await abre(); await area.getByText('k7m3').waitFor(); await p.getByRole('button', { name: 'Cancelar' }).click(); await p.waitForTimeout(300); t.conferir('sair da tela encerra', (await ler()).fechados.at(-1) === 'c3')
+    await p.context().close()
+  },
+  ...[[1366, 688], [1093, 534], [390, 844], [360, 640]].map(([largura, altura]) => async () => {      // celular e "mais vídeos" em todas as telas, com o exemplo do app
+    const dedo = largura < 500, pequenos = (p, onde) => p.evaluate((s) => [...document.querySelectorAll(s)].filter((b) => b.offsetHeight && b.offsetHeight < 43.5).map((b) => `${b.ariaLabel || b.textContent} ${b.offsetHeight}`), onde)
+    let p = await lista({ largura, altura, dedo, rota: '/destaq-cut?novo=1' }); await p.getByRole('button', { name: 'Trazer do celular' }).click(); await p.locator('[data-celular] img').waitFor(); await p.locator('[data-celular]').scrollIntoViewIfNeeded()
+    await semVazar(p, `celular ${largura}`); await t.foto(p, `celular-${largura}`); if (dedo) { const l = await pequenos(p, 'main button'); t.conferir(`celular ${largura}: 44 px`, !l.length, l.join(' · ')) }
+    await p.locator('ul[aria-label="Ordem dos vídeos"] > li').first().waitFor({ timeout: 40000 }); await t.foto(p, `celular-chegou-${largura}`); t.conferir(`vídeo do celular entra na lista ${largura}`, true); await p.context().close()
+    p = await t.editor({ largura, altura, dedo }); await p.evaluate(() => window.dispatchEvent(new Event('destaq:adicionar-video'))); const j = p.getByRole('dialog'); await j.getByText('Mais vídeos no projeto').waitFor(); await t.foto(p, `mais-vazio-${largura}`)
+    const cabe = () => p.evaluate(() => { const d = document.querySelector('[role="dialog"]'), r = d.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && [...d.querySelectorAll('button, input')].filter((b) => b.offsetHeight).every((b) => { const q = b.getBoundingClientRect(); return q.left >= r.left - 1 && q.right <= r.right + 1 }) })
+    t.conferir(`mais vídeos ${largura}: cabe`, await cabe()); await j.getByRole('button', { name: 'Trazer do celular' }).click(); await j.locator('[data-celular] img').waitFor(); t.conferir(`mais vídeos ${largura}: celular cabe`, await cabe()); await t.foto(p, `mais-celular-${largura}`)
+    await j.getByRole('button', { name: 'Trazer do celular' }).click(); await j.getByRole('button', { name: 'Escolher vídeos' }).click(); await j.getByRole('button', { name: /^Pôr 3 vídeos/ }).waitFor(); t.conferir(`mais vídeos ${largura}: lista cabe`, await cabe()); await t.foto(p, `mais-lista-${largura}`)
+    if (dedo) { const l = await pequenos(p, '[role="dialog"] button'); t.conferir(`mais vídeos ${largura}: 44 px`, !l.length, l.join(' · ')) }
+    await p.context().close()
+  }),
+  async () => {      // mais vídeos num projeto aberto
+    const p = await t.editor(), j = p.getByRole('dialog'), ver = () => p.evaluate(() => import('/src/api/destaq.ts').then((m) => m.apiDestaq.abrir('exemplo')).then((r) => r.projeto)), a = await ver()
+    await p.getByRole('button', { name: 'Ver tudo' }).click(); await p.getByRole('button', { name: 'Mais vídeos no fim' }).click(); await j.getByText('Mais vídeos no projeto').waitFor()
+    await j.getByRole('button', { name: 'Escolher vídeos' }).click(); await j.getByRole('button', { name: 'Colar um link' }).click(); await j.getByLabel('Link do vídeo').fill('https://youtu.be/abc123'); await p.keyboard.press('Enter')
+    await j.getByRole('button', { name: 'Pôr 4 vídeos no projeto' }).click(); await j.waitFor({ state: 'detached' }); await p.waitForTimeout(400); const b = await ver()
+    t.conferir('entram no fim, na ordem', b.videos.length === a.videos.length + 4 && b.trechos.slice(0, a.trechos.length).every((x, k) => x.id === a.trechos[k].id) && b.trechos.length === a.trechos.length + 4, b.videos.map((v) => v.nome).join())
+    t.conferir('a linha do tempo mostra e a agulha vai até eles', (await p.locator('.dc-linha [role="group"][aria-label^="Vídeo"]').getAttribute('aria-label')) === `Vídeo, ${b.trechos.length} pedaços`); await t.foto(p, 'mais-entrou')
+    t.conferir('acrescentar vira um pedido na lista', b.pedidos.at(-1).resumo === 'Mais 4 vídeos no projeto' && b.pedidos.length === a.pedidos.length + 1, JSON.stringify(b.pedidos.at(-1)))
+    await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); let c = await ver(); t.conferir('desfazer tira os vídeos', c.videos.length === a.videos.length && JSON.stringify(c.trechos) === JSON.stringify(a.trechos))
+    await p.keyboard.press('Control+y'); await p.waitForTimeout(500); c = await ver(); t.conferir('refazer põe de volta', c.videos.length === b.videos.length && c.trechos.length === b.trechos.length)
+    { // desfeito pela lista, com um texto posto depois
+      const r = await p.evaluate(async (n) => { const { apiDestaq: x } = await import('/src/api/destaq.ts'); await x.ops('exemplo', { uid: 'z1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'FICA' }, { op: 'texto.inserir', video: 'V5', inicio: 2, texto: 'SAI' }] })
+        const d = (await x.desfazer('exemplo', n, 'z2')).projeto, v = (await x.refazer('exemplo', n, 'z3')).projeto; return [d.videos.length, d.itens.map((i) => i.texto).filter(Boolean), v.videos.length] }, b.pedidos.at(-1).n)
+      t.conferir('desfazer fora de ordem: sai só o que é dos vídeos', r[0] === a.videos.length && r[1].includes('FICA') && !r[1].includes('SAI') && r[2] === b.videos.length, JSON.stringify(r)) }
+    // recusa do app: fica na janela, com a escolha
+    await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Mais vídeos/ }).click(); await p.evaluate(() => import('/src/api/destaq.ts').then((m) => { m.apiDestaq.acrescentarVideos = () => Promise.reject(new Error('Este arquivo não é um vídeo.')) }))
+    await j.getByRole('button', { name: 'Escolher vídeos' }).click(); await j.getByRole('button', { name: /^Pôr 3/ }).click(); await j.getByText('Este arquivo não é um vídeo.').waitFor(); t.conferir('erro aparece na janela e a escolha fica', await j.getByRole('button', { name: /^Pôr 3/ }).isEnabled()); await t.foto(p, 'mais-erro')
+    await p.keyboard.press('Escape'); await j.waitFor({ state: 'detached' }); await p.context().close()
+  },
 ]
-await emParalelo(blocos.map((f) => () => f().catch((e) => t.conferir('bloco até o fim', false, String(e.message).slice(0, 300)))), 4)
+await emParalelo(blocos.map((f) => () => f().catch((e) => t.conferir('bloco até o fim', false, String(e.message).slice(0, 900)))), 4)
 await t.fim()

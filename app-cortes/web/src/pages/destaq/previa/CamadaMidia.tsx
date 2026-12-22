@@ -56,7 +56,7 @@ export const CamadaMidia = memo(function CamadaMidia({ p, arquivos }: { p: Playe
           <div key={m.i.id} data-midia={m.i.id} className="dc-midia" ref={(el) => { if (el) dentro.current.set(m.i.id, el); else dentro.current.delete(m.i.id) }}
             style={{ left: `${l.x}%`, top: `${l.y}%`, width: `${l.larg}%`, visibility: 'hidden' }}>
             {!m.url
-              ? <div className="flex aspect-square w-full flex-col items-center justify-center gap-[2cqw] rounded-lg border border-dashed border-white/70 bg-black/55 text-center text-[max(10px,3.4cqw)] leading-tight text-white"><Download className="h-[18%] w-[18%]" aria-hidden />{m.i.estado === 'esperando' ? 'Baixando' : m.i.nome || 'Meme'}</div>
+              ? <div className="flex aspect-square w-full flex-col items-center justify-center gap-[2cqw] rounded-lg border border-dashed border-white/70 bg-black/55 text-center text-[max(10px,3.4cqw)] leading-tight text-white"><Download className="h-[18%] w-[18%]" aria-hidden />{m.i.estado === 'esperando' ? 'Baixando' : m.i.estado === 'erro' ? 'Não baixou' : m.i.nome || 'Meme'}</div>
               : m.i.midia === 'video' ? <video src={m.url} muted playsInline preload="auto" tabIndex={-1} aria-hidden /> : <img src={m.url} alt="" draggable={false} />}
           </div>
         )

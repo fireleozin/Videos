@@ -4,10 +4,12 @@ import type { Item, TipoItem } from '../../api/tiposDestaq'
 export const NOME_TIPO: Record<TipoItem, string> = {
   texto: 'Texto', midia: 'Meme', zoom: 'Zoom', tremor: 'Tremor', congelar: 'Congelar', velocidade: 'Velocidade', replay: 'Replay', transicao: 'Transição', raiva: 'Raiva', continua: 'To be continued',
 }
+/** gravada à parte e presa ao tempo do vídeo, não a uma cena */
+export const ehNarracao = (i: Pick<Item, 'papel' | 'linha'>) => i.papel === 'narracao' || (i.linha ?? null) !== null
 const vel = (v?: number) => `${String(v ?? 0.5).replace('.', ',')}x`
 export function nomeItem(i: Item): string {
   if (i.tipo === 'texto') return i.texto || 'Texto'
-  if (i.tipo === 'midia') return i.nome || (i.midia === 'som' ? 'Som' : 'Meme')
+  if (i.tipo === 'midia') return i.nome || (ehNarracao(i) ? 'Narração' : i.midia === 'som' ? 'Som' : 'Meme')
   if (i.tipo === 'velocidade') return (i.velocidade ?? 0.5) < 1 ? `Câmera lenta ${vel(i.velocidade)}` : `Acelerado ${vel(i.velocidade)}`
   return NOME_TIPO[i.tipo] ?? 'Item'
 }

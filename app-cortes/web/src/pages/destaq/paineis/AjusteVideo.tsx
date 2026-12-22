@@ -4,14 +4,15 @@ import { ArrowLeft, ArrowRight, FastForward, Film, Music2, Scissors, SplitSquare
 import type { JeitoPausa, ModoEnquadramento, MusicaProj, Risco, Trecho } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
 import { Botao, Interruptor, Modal, Segmentado, useConfirmar } from '../../../components/ui'
-import { temLugar } from '../../../lib/destaq/edl.ts'
+import { janelaFinal } from '../../../lib/destaq/edl.ts'
 import { useEditor } from '../editor'
 import type { Selecao } from '../editor'
 import { duracao, mmssd } from '../nomes'
 import { ListaMusicas } from './Acervo'
 import { DeslizanteOp, Linha, Secao, porEEscolher, semFoco, useGrupo } from './comum'
 import { JEITOS } from './FalaLista'
-import { Moldura, Tempos } from './Moldura'
+import { Moldura, TemposMusica } from './Moldura'
+import { musicaDe } from '../linha/tempo'
 
 const volume = (db: number) => (db <= -59 ? 'sem som' : `${Math.round(10 ** (db / 20) * 100)}%`)
 type SelecaoDeTempo = Extract<Selecao, { tipo: 'pausa' | 'cortado' }>
@@ -30,7 +31,7 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
   const dividir = () => {
     const a = agulha()
     relogio.pausar()
-    if (!a || a.trecho !== t.id || a.s - t.inicio < 0.05 || t.fim - a.s < 0.05) { toast.info('Leve a agulha para dentro deste pedaço e tente de novo.'); return }
+    if (!a || a.trecho !== t.id || a.s - t.inicio < 0.05 || t.fim - a.s < 0.05) { toast.info('Leve a linha branca para dentro deste pedaço e tente de novo.'); return }
     mandar([{ op: 'trecho.dividir', trecho: t.id, em: Math.round(a.s * 1000) / 1000 }])
   }
   const cortar = async () => {
@@ -69,13 +70,18 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
 // ------------------------------------------------------------------ música
 export function AjusteMusica({ m }: { m: MusicaProj }) {
   const ed = useEditor()
-  const { projeto, mandar, escolher, largura } = ed
+  const { projeto, mandar, escolher, largura, edl } = ed
   const grupo = useGrupo(`musica-${m.id}`)
+  const j = janelaFinal(edl, m)
   const [trocar, setTrocar] = useState(false)
   const mudar = (campos: Partial<MusicaProj>) => mandar([{ op: 'musica.mudar', id: m.id, ...campos }], { grupo: `${grupo()}-${Object.keys(campos).join()}` })
   return (
     <Moldura icone={Music2} cor="text-tl-musica" nome={m.nome || 'Música'} onde={m} fora ligado={m.ligado} ligar={(v) => mandar([{ op: 'item.ligar', id: m.id, ligado: v }])}
-      copiar={!temLugar(m) ? undefined : () => { const { id: _id, ligado: _l, ...x } = m; const d = m.fim - m.inicio, v = projeto.videos.find((y) => y.id === m.video)!; const ini = m.fim < v.dur - 1 ? m.fim : m.inicio; porEEscolher(ed, { op: 'musica.inserir', ...x, inicio: ini, fim: Math.min(v.dur, ini + d) }) }}
+      copiar={m.inteiro || !j ? undefined : () => {
+        // logo depois; sem lugar até o fim, no mesmo ponto
+        const a = j[1] < edl.total_final - 1 ? j[1] : j[0], onde = musicaDe(edl, a, Math.min(edl.total_final, a + j[1] - j[0]))
+        if (onde) porEEscolher(ed, { op: 'musica.inserir', faixa: m.faixa, nome: m.nome, comeco: m.comeco, volume: m.volume, ajuste: m.ajuste, ...onde })
+      }}
       apagar={() => { mandar([{ op: 'musica.apagar', id: m.id }]); escolher(null) }}>
       <Secao>
         <Linha rotulo="Volume" ajuda="Ela abaixa sozinha enquanto alguém fala."><Segmentado tam="sm" className="w-full" valor={m.volume} mudar={(x) => mudar({ volume: x })} opcoes={[{ valor: 'baixo', rotulo: 'Baixo' }, { valor: 'medio', rotulo: 'Médio' }, { valor: 'alto', rotulo: 'Alto' }]} /></Linha>
@@ -83,7 +89,10 @@ export function AjusteMusica({ m }: { m: MusicaProj }) {
         <DeslizanteOp rotulo="Começo da música" valor={m.comeco ?? 0} min={0} max={180} passo={0.5} mostrar={(v) => (v ? `pula ${v < 60 ? duracao(v) : mmssd(v)}` : 'do início')} mudar={(comeco) => mudar({ comeco })} />
         <Botao tam="sm" className="w-full" onClick={() => setTrocar(true)}>Trocar a música</Botao>
       </Secao>
-      <Secao>{temLugar(m) ? <Tempos x={m} minimo={1} mover={(n) => mudar(n)} /> : <p className="text-[13px] leading-5 text-texto2">{m.inteiro ? 'Toca do começo ao fim do vídeo.' : 'Começa num vídeo e termina em outro.'}</p>}</Secao>
+      <Secao>
+        <Interruptor compacto ligado={!!m.inteiro} mudar={(v) => { const n = v ? { inteiro: true } : { ...musicaDe(edl, 0, edl.total_final), inteiro: false }; mudar(n) }} rotulo="No vídeo todo" descricao={m.inteiro ? 'Do começo ao fim, mesmo que você corte ou ponha mais vídeos.' : undefined} />
+        {!m.inteiro && <TemposMusica onde={m} mudar={mudar} />}
+      </Secao>
       <Modal aberto={trocar} fechar={() => setTrocar(false)} titulo="Trocar a música" semPadding>
         <div className="flex h-[min(60dvh,440px)] flex-col pt-2"><ListaMusicas canal={projeto.canal} verbo="Usar" dedo={largura === 'celular'} escolher={(f) => { setTrocar(false); mudar({ faixa: f.id, nome: f.titulo, comeco: 0 }) }} /></div>
       </Modal>

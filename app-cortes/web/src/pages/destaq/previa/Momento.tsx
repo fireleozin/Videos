@@ -56,7 +56,7 @@ export function useMomento(): EstadoMomento | null {
 
 export function QuadroMomento({ m, volume }: { m: EstadoMomento; volume: number }) {
   const { largura } = useEditor()
-  const alto = largura === 'celular' ? 'h-11' : undefined
+  const alto = largura === 'celular' ? '!h-11' : undefined
   useEffect(() => { if (m.video.current) m.video.current.volume = volume / 100 }, [m.situacao, m.video, volume])
   return (
     <div className="absolute inset-0 z-30" data-momento={m.situacao} onClick={(e) => e.stopPropagation()}>
@@ -103,11 +103,11 @@ export function BarraMomento({ m }: { m: EstadoMomento }) {
     return () => { v.removeEventListener('timeupdate', f); v.removeEventListener('loadedmetadata', f) }
   }, [m.situacao, m.url, m.video, m.dur])
   return (
-    <div className={cx('flex shrink-0 items-center border-t border-linha bg-painel', celular ? 'h-[52px] gap-1.5 px-2' : 'h-10 gap-1 px-2')} data-barra-previa>
-      {m.situacao === 'pronta' && <BotaoIcone icone={m.tocando ? Pause : Play} rotulo={m.tocando ? 'Pausar' : 'Tocar de novo'} className={cx('border border-linha/70 text-texto', celular && 'h-11 w-11')} onMouseDown={semRoubarFoco} onClick={m.alternar} />}
-      <span ref={tempo} className="num mx-1 text-[13px] text-texto2">{m.situacao === 'pronta' ? '' : 'Ver este momento'}</span>
+    <div className={cx('flex shrink-0 items-center border-t border-linha bg-painel', celular ? 'h-[52px] gap-1.5 px-2' : 'h-11 gap-1 px-2')} data-barra-previa>
+      {m.situacao === 'pronta' && <BotaoIcone icone={m.tocando ? Pause : Play} rotulo={m.tocando ? 'Pausar' : 'Tocar de novo'} className={cx('border border-linha/70 text-texto', celular && '!h-11 !w-11')} onMouseDown={semRoubarFoco} onClick={m.alternar} />}
+      <span ref={tempo} className="num mx-1 text-[13px] text-texto2">{m.situacao === 'pronta' ? '' : celular ? 'Conferir' : 'Ver este momento'}</span>
       <span className="flex-1" />
-      <Botao tam="sm" icone={m.situacao === 'fazendo' ? X : ArrowLeft} className={celular ? 'h-11' : undefined} onMouseDown={semRoubarFoco} onClick={fecharMomento}>{m.situacao === 'fazendo' ? 'Cancelar' : 'Voltar'}</Botao>
+      <Botao tam="sm" icone={m.situacao === 'fazendo' ? X : ArrowLeft} className={celular ? '!h-11' : undefined} onMouseDown={semRoubarFoco} onClick={fecharMomento}>{m.situacao === 'fazendo' ? 'Cancelar' : 'Voltar'}</Botao>
     </div>
   )
 }

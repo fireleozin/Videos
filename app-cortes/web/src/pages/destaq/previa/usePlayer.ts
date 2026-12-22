@@ -33,7 +33,7 @@ export function usePlayer(): PlayerEditor {
   const original = previaOriginal || !placa
 
   // o preparo chega de 1 em 1 s: só refaz quando algum endereço muda
-  const chaveFontes = JSON.stringify([original, Object.entries(preparo).map(([v, p]) => [v, p.base.url, p.base.partes, p.original?.url, p.som?.url])])
+  const chaveFontes = JSON.stringify([original, Object.entries(preparo).map(([v, p]) => [v, p.base.url, p.base.estado === 'ok', p.base.partes, p.original?.url, p.som?.url])])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const fontes = useMemo(() => Object.fromEntries(Object.entries(preparo).map(([v, p]) => [v, fontesDoVideo(p, { original, ruins })])), [chaveFontes, ruins])
   const lista = useMemo(() => pedacosDaPrevia(pedacosFinais(edl), fontes, projeto.volumes), [edl, fontes, projeto.volumes])

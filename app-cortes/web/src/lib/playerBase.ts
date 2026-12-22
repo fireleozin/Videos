@@ -35,6 +35,8 @@ export interface PedacoBase {
   origem?: string
   /** segundo da origem em que o arquivo começa (a base chega em partes; padrão 0) */
   desloc?: number
+  /** nome da parte da base. Mudou só o endereço dela (foi refeita): quem está tocando a antiga vai até o fim com ela */
+  parte?: string
   /** segura a imagem de `inicio` por tantos segundos do montado (congelar) */
   parado?: number
   /** o som vem deste arquivo, no tempo da origem ('' = o do próprio vídeo) */
@@ -62,7 +64,7 @@ export function montarPedacos(lista: PedacoBase[]): PedacoNoFinal[] {
     if (!(conta > 0.01)) continue
     const montado = x.montado ?? m0
     const novo: PedacoNoFinal = {
-      url: x.url, inicio: x.inicio, fim: parado ? x.inicio : x.fim, velocidade, mudo: !!x.mudo, montado, origem: x.origem ?? x.url, desloc: x.desloc ?? 0,
+      url: x.url, inicio: x.inicio, fim: parado ? x.inicio : x.fim, velocidade, mudo: !!x.mudo, montado, origem: x.origem ?? x.url, desloc: x.desloc ?? 0, parte: x.parte ?? '',
       parado, som: x.som ?? '', ganhos: x.ganhos ?? [], t0: x.final ?? t0, dur: conta / velocidade,
     }
     const ant = saida[saida.length - 1]
@@ -101,6 +103,10 @@ const dentro = (p: PedacoNoFinal, s: number) => Math.min(Math.max(s - p.inicio, 
 export const noFinal = (p: PedacoNoFinal, s: number) => p.t0 + Math.min(dentro(p, s) / p.velocidade, p.dur)
 /** Segundo na base, dentro do pedaço -> segundo do vídeo montado (o do .ass). */
 export const noMontado = (p: PedacoNoFinal, s: number) => p.montado + dentro(p, s)
+
+/** O pedaço seguinte continua o mesmo som, sem pular nada (de uma parte da base para a outra): o som nem percebe a emenda. */
+const somSegue = (a: PedacoNoFinal, b: PedacoNoFinal) => !!a.som && a.som === b.som && !a.parado && !b.parado && a.velocidade === b.velocidade
+  && b.velocidade <= VEL_COM_SOM && Math.abs(b.inicio - a.fim) < 0.025
 
 export interface EstadoPlayer {
   tocando: boolean
@@ -186,6 +192,10 @@ export class PlayerBase {
   private segurando = 0
   /** saltou para outro arquivo: o de trás está abrindo e o da frente segura a imagem de antes */
   private saltando = false
+  /** a parte que está tocando foi refeita: o pedaço certo entra no lugar assim que ela não estiver mais tocando */
+  private refeito: { velho: PedacoNoFinal; novo: PedacoNoFinal } | null = null
+  /** a voz do vídeo mais baixa: [de, até, ganho] no tempo do vídeo final */
+  private baixas: [number, number, number][] = []
   private temImagem = false
   private raf = 0
   /** hora do último passo e de quanto em quanto tempo eles vêm (s): 60 Hz, 144 Hz ou PC engasgando */
@@ -196,6 +206,10 @@ export class PlayerBase {
   private depois: ReturnType<typeof setTimeout> | undefined
   /** quanto o som demora para sair depois do play() (s): medido a cada emenda, muda de PC para PC */
   private demora = 0.05
+  /** quanto a imagem está à frente do som (s), na média */
+  private desvio = 0
+  /** hora de dar o play() no vídeo que acabou de entrar (0 = já foi) */
+  private larga = 0
   private readonly canais: [Canal, Canal]
   private readonly falharam = new Set<string>()
   private ouvintes = new Set<Ouvinte>()
@@ -245,6 +259,9 @@ export class PlayerBase {
   get imagem() { return this.temImagem }
   get videoAtivo() { return this.videos[this.a] }
 
+  /** Faixas do vídeo final em que a voz dele baixa (narração por cima). */
+  abaixarVoz(faixas: [number, number, number][]) { this.baixas = faixas; if (this.ps.length && !this.saltando && !this.segurando) this.nivelar() }
+
   /** Recebe os relógios a cada quadro que aparece (e a cada salto com o player parado). */
   aoQuadro(f: Ouvinte): () => void {
     this.ouvintes.add(f)
@@ -257,6 +274,7 @@ export class PlayerBase {
   definir(lista: PedacoBase[], calado = false) {
     const p = this.ps[this.k], t = this.t
     const s = p ? naOrigem(p, t) : 0
+    this.refeito = null
     const novos = montarPedacos(lista)
     let j = -1
     // o mesmo ponto pode aparecer mais de uma vez (cópia, replay): fica no mais perto de onde estava
@@ -266,9 +284,13 @@ export class PlayerBase {
     })
     this.calado = calado
     const q = novos[j]
-    const andando = p && q && q.velocidade === p.velocidade && !p.parado && !q.parado && p.url && q.url && !this.videos[this.a].seeking && !this.segurando && !this.saltando && this.canais[this.a].alvo?.url === p.url
+    const andando = p && q && q.velocidade === p.velocidade && !p.parado && !q.parado && p.url && q.url && !this.videos[this.a].seeking && !this.segurando && !this.saltando && this.canais[this.a].alvo?.url === p.url && !this.videos[this.a].error
     const mesmo = andando && q.url === p.url && q.desloc === p.desloc && q.som === p.som
-    if (andando && !mesmo && this.quer) {
+    if (andando && !mesmo && this.quer && p.parte && q.parte === p.parte && q.desloc === p.desloc) {
+      // parte refeita: a antiga ainda abre, então este pedaço termina nela e o resto da lista já usa a nova
+      novos[j] = { ...q, url: p.url, som: p.som }
+      this.refeito = { velho: novos[j], novo: q }
+    } else if (andando && !mesmo && this.quer) {
       // trocou de arquivo com o player andando: termina este pedacinho no arquivo velho e o novo entra numa emenda comum
       const corte = Math.min(s + FOLGA_TROCA * q.velocidade, p.fim, q.fim)
       const velho = { ...q, url: p.url, desloc: p.desloc, som: p.som, fim: corte, dur: (corte - q.inicio) / q.velocidade }
@@ -291,7 +313,16 @@ export class PlayerBase {
     this.calado = false
   }
 
+  /** A parte refeita entra no lugar da antiga. */
+  private trocarRefeita() {
+    const x = this.refeito, i = x ? this.ps.indexOf(x.velho) : -1
+    this.refeito = null
+    if (i >= 0) this.ps[i] = x!.novo
+    return i >= 0
+  }
+
   ir(tempo: number) {
+    this.trocarRefeita()
     const t = Math.min(Math.max(tempo, 0), Math.max(this.duracao - 0.001, 0))
     const alvo = naBase(this.ps, t)
     this.t = t
@@ -300,6 +331,8 @@ export class PlayerBase {
     this.k = alvo.k
     this.segurando = 0
     this.saltando = false
+    this.desvio = 0
+    this.larga = 0
     const p = this.ps[alvo.k], c = this.canais[this.a]
     if (!p.url) {
       this.temImagem = false
@@ -324,7 +357,9 @@ export class PlayerBase {
       }
     }
     this.avisar()
-    if (this.quer) this.andar(this.a)
+    if (!this.quer) return
+    if (t >= this.duracao - 0.05) this.pausar()      // pediu o fim: fica nele, parado
+    else if (!this.saltando) this.andar(this.a)
   }
 
   /** Chamar a partir de um clique ou tecla: é o gesto que libera o som no navegador. */
@@ -353,6 +388,7 @@ export class PlayerBase {
       if (c.som && !c.som.paused) { this.soar(c, 0); setTimeout(() => { if (!this.quer) c.som?.pause() }, 60) }
     })
     this.mudar({ tocando: false, esperando: false })
+    if (this.vivo && this.trocarRefeita()) this.ir(this.t)
   }
 
   volume(v: number) {
@@ -362,6 +398,7 @@ export class PlayerBase {
   }
 
   destruir() {
+    this.refeito = null
     this.pausar()
     this.vivo = false
     clearTimeout(this.depois)
@@ -425,6 +462,8 @@ export class PlayerBase {
     if (p.mudo || p.parado || p.velocidade > VEL_COM_SOM) return 0
     let n = 1
     for (const g of p.ganhos) if (s >= g[0] && s < g[1]) n *= g[2]
+    const t = this.baixas.length ? noFinal(p, s) : 0
+    for (const g of this.baixas) if (t >= g[0] && t < g[1]) n *= g[2]
     return n
   }
   /** o volume pedido para este ponto; só mexe quando muda */
@@ -454,8 +493,8 @@ export class PlayerBase {
     if (Math.abs(a.currentTime - s) > 0.02) a.currentTime = Math.max(0, s)
   }
 
-  /** O som anda junto da imagem. Até 70 ms ninguém nota e fica como está (mudar a velocidade dá um clique baixinho); passou
-   *  disso, corre 6% até emparelhar; se está longe, salta. */
+  /** Som e imagem juntos. Quem corre atrás é a imagem, 3% mais depressa ou devagar, que ninguém vê (mudar a velocidade do som
+   *  dá um clique); se estão longe, o som salta. */
   private juntarSom(c: Canal, p: PedacoNoFinal, s: number) {
     const a = c.som
     if (!a || !p.som || p.parado || p.velocidade > VEL_COM_SOM || a.readyState < 1) return
@@ -463,14 +502,17 @@ export class PlayerBase {
     if (a.seeking) return
     const d = (s - a.currentTime) / p.velocidade
     if (Math.abs(d) > 0.35) { a.currentTime = Math.max(0, s + 0.03 * p.velocidade); return }
-    const certo = a.playbackRate === p.velocidade
-    const querTaxa = Math.abs(d) > 0.07 ? p.velocidade * (d > 0 ? 1.06 : 0.94) : Math.abs(d) < 0.015 ? p.velocidade : certo ? p.velocidade : a.playbackRate
-    if (querTaxa !== a.playbackRate) a.playbackRate = querTaxa
+    if (!p.url) return
+    // o relógio do som anda aos soquinhos: vale a média de uns 20 passos
+    this.desvio += 0.08 * (d - this.desvio)
+    const v = c.v, m = Math.abs(this.desvio)
+    const querTaxa = m > 0.025 ? p.velocidade * (this.desvio > 0 ? 0.97 : 1.03) : m < 0.008 ? p.velocidade : v.playbackRate
+    if (querTaxa !== v.playbackRate) v.playbackRate = querTaxa
   }
 
   // ---------------------------------------------------------------- imagem
   /** Leva um <video> ao segundo `s` da origem (abre o arquivo se for outro). */
-  private levar(i: Lado, p: PedacoNoFinal, s: number) {
+  private levar(i: Lado, p: PedacoNoFinal, s: number, comSom = true) {
     const c = this.canais[i], v = c.v
     // 1 ms para dentro do quadro: no limite exato, alguns arquivos mostram o quadro de antes
     const alvo = Math.max(0, s - p.desloc) + 0.001
@@ -479,7 +521,7 @@ export class PlayerBase {
     v.defaultPlaybackRate = p.velocidade
     v.playbackRate = p.velocidade
     if (p.parado) v.pause()
-    this.levarSom(c, p, i === this.a ? s : Math.max(0, s - ADIANTA * p.velocidade))
+    if (comSom) this.levarSom(c, p, i === this.a ? s : Math.max(0, s - ADIANTA * p.velocidade))
     if (Math.abs(v.currentTime - alvo) > 0.004 || v.seeking) v.currentTime = alvo
     else this.chegou(i)
   }
@@ -492,8 +534,10 @@ export class PlayerBase {
     c.som?.pause()
     this.soar(c, 0)
     if (!prox) return
-    if (prox.url) this.levar(this.outro, prox, prox.inicio)
-    else { this.levarSom(c, prox, Math.max(0, prox.inicio - ADIANTA * prox.velocidade)); this.pronto = this.k + 1 }
+    const segue = somSegue(this.ps[this.k], prox)
+    if (segue) c.p = prox
+    if (prox.url) this.levar(this.outro, prox, prox.inicio, !segue)
+    else { if (!segue) this.levarSom(c, prox, Math.max(0, prox.inicio - ADIANTA * prox.velocidade)); this.pronto = this.k + 1 }
   }
 
   /** O <video> está no ponto pedido e já tem a imagem (o aviso de um salto antigo não vale). */
@@ -524,6 +568,7 @@ export class PlayerBase {
   private andar(i: Lado) {
     const c = this.canais[i], p = this.ps[this.k]
     if (!p || p.parado || !p.url) { c.v.pause(); return }
+    if (c.v.currentTime >= c.v.duration - 0.01) return      // no fim do arquivo, play() recomeçaria do zero
     c.v.play().catch((e: unknown) => {
       if (this.vivo && this.quer && e instanceof DOMException && e.name === 'NotAllowedError') this.pausar()
     })
@@ -551,6 +596,7 @@ export class PlayerBase {
     this.antes = agora
     const c = this.canais[this.a], v = c.v, p = this.ps[this.k]
     if (!p || this.saltando) return
+    if (this.larga && agora >= this.larga) { this.larga = 0; this.andar(this.a) }
     let falta: number
     if (!p.url || p.parado) {
       if (!this.segurando) { this.t = Math.min(this.t + Math.min(dt, 0.25), p.t0 + p.dur); this.avisar() }
@@ -565,9 +611,12 @@ export class PlayerBase {
       if (!this.segurando) { this.juntarSom(c, p, s); this.nivelar(s) }
     }
     const prox = this.ps[this.k + 1], co = this.canais[this.outro]
-    if (falta < ADIANTA + this.demora && this.pronto === this.k + 1 && prox.som && co.som?.paused && !prox.parado && prox.velocidade <= VEL_COM_SOM && co.som.readyState > 1) co.som.play().catch(() => undefined)
+    if (falta < ADIANTA + this.demora && this.pronto === this.k + 1 && prox.som && !somSegue(p, prox) && co.som?.paused && !prox.parado && prox.velocidade <= VEL_COM_SOM && co.som.readyState > 1) co.som.play().catch(() => undefined)
+    // de uma parte da base para a outra não há nada cortado entre as duas: o tempo é o de mostrar o último quadro de uma e o
+    // primeiro da outra
+    const emendada = !!prox && !!p.url && !!prox.url && this.pronto === this.k + 1 && somSegue(p, prox)
     // a troca só aparece na tela uma a duas atualizações depois: pede um pouco antes, para não mostrar o que foi cortado
-    if (falta > this.ritmo * 1.5) return
+    if (falta > this.ritmo * (emendada ? 1.9 : 1.5)) return
     if (!prox) {
       this.pausar()
       this.t = this.duracao
@@ -587,15 +636,24 @@ export class PlayerBase {
     this.emendas.push(this.segurando ? Math.round(performance.now() - this.segurando) : 0)
     if (this.emendas.length > 500) this.emendas.shift()
     this.segurando = 0
+    const antes = this.ps[this.k]
     this.a = this.outro
     this.k += 1
-    const p = this.ps[this.k]
+    const p = this.ps[this.k], novo = this.canais[this.a], segue = somSegue(antes, p)
+    if (segue) {      // o <audio> passa para o lado que entra e continua tocando, sem rampa
+      [novo.som, velho.som] = [velho.som, novo.som]
+      novo.p = p
+      novo.nivel = velho.nivel
+    } else this.desvio = 0
+    this.trocarRefeita()
     this.t = p.t0
-    const a = this.canais[this.a].som
-    if (a && !a.paused && p.som && !p.parado && a.currentTime > p.inicio - ADIANTA * p.velocidade + 0.001) {
+    const a = novo.som
+    if (a && !segue && !a.paused && p.som && !p.parado && a.currentTime > p.inicio - ADIANTA * p.velocidade + 0.001) {
       this.demora = Math.min(Math.max(this.demora + 0.5 * (p.inicio - a.currentTime) / p.velocidade, 0), 0.2)
     }
-    this.andar(this.a)
+    // o play() mostra o segundo quadro quase na hora: entre partes, o primeiro ganha o tempo dele na tela antes
+    if (segue && antes.url && p.url) this.larga = performance.now() + 12
+    else { this.larga = 0; this.andar(this.a) }
     this.temImagem = !!p.url
     if (p.url) this.mostrar()
     this.soar(velho, 0)

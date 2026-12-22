@@ -1,21 +1,24 @@
 // As peças que se clicam na linha do tempo. Sem função por propriedade: quem ouve o clique é a linha inteira (data-chave e
 // data-alca), então uma peça só é redesenhada quando ela mesma muda.
-import { memo } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import {
-  Clapperboard, EyeOff, FastForward, Flame, Gauge, Hourglass, Image, Laugh, Music, Repeat, Scissors, Shuffle, Snowflake, Type, Vibrate, Volume2, ZoomIn,
+  Clapperboard, CloudOff, EyeOff, FastForward, Flame, Gauge, Hourglass, Image, Laugh, Mic, Music, Repeat, Scissors, Shuffle, Snowflake, Type, Vibrate, Volume2, ZoomIn,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Item } from '../../../api/tiposDestaq'
 import { cx } from '../../../lib/formato'
-import { duracao, plural } from '../nomes'
+import { duracao, ehNarracao, plural } from '../nomes'
+import { desenharOnda, pincel } from './desenho'
+import type { CorDoTema } from './desenho'
 
-export type FaixaPeca = 'texto' | 'efeito' | 'midia' | 'musica'
+export type FaixaPeca = 'narracao' | 'texto' | 'efeito' | 'midia' | 'musica'
 export const ICONE_ITEM: Record<string, LucideIcon> = {
   texto: Type, zoom: ZoomIn, tremor: Vibrate, congelar: Snowflake, velocidade: Gauge, acelerado: FastForward, replay: Repeat, transicao: Shuffle, raiva: Flame,
-  continua: Clapperboard, video: Laugh, imagem: Image, som: Volume2, musica: Music,
+  continua: Clapperboard, video: Laugh, imagem: Image, som: Volume2, musica: Music, narracao: Mic,
 }
-export const iconeDe = (i: Item) => (i.tipo === 'midia' ? i.midia ?? 'video' : i.tipo === 'velocidade' && (i.velocidade ?? 0.5) > 1 ? 'acelerado' : i.tipo)
+export const iconeDe = (i: Item) => (ehNarracao(i) ? 'narracao' : i.tipo === 'midia' ? i.midia ?? 'video' : i.tipo === 'velocidade' && (i.velocidade ?? 0.5) > 1 ? 'acelerado' : i.tipo)
 const COR: Record<FaixaPeca, string> = {
+  narracao: 'border-tl-fala bg-tl-fala/45 [&_svg]:text-texto2',
   texto: 'border-tl-texto/60 bg-tl-texto/25 [&_svg]:text-tl-texto', efeito: 'border-tl-efeito/60 bg-tl-efeito/25 [&_svg]:text-tl-efeito',
   midia: 'border-tl-meme/60 bg-tl-meme/25 [&_svg]:text-tl-meme', musica: 'border-tl-musica/60 bg-tl-musica/25 [&_svg]:text-tl-musica',
 }
@@ -33,24 +36,38 @@ function Alca({ lado, fora, dedo, forte }: { lado: 'ini' | 'fim'; fora: boolean;
   )
 }
 
-export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, dedo, lado, rot }: {
+/** A onda da narração, só no pedaço dela que está perto da vista. */
+function OndaDaPeca({ picos, comeco, x, w, h, de, ate, pxs, cor }: { picos: Uint8Array; comeco: number; x: number; w: number; h: number; de: number; ate: number; pxs: number; cor: CorDoTema }) {
+  const c = useRef<HTMLCanvasElement>(null), a = Math.max(0, de - x), larg = Math.min(w, ate - x) - a
+  useLayoutEffect(() => {
+    const g = larg > 0 ? pincel(c.current, larg, h) : null
+    if (g) desenharOnda(g, { picos, de: comeco + a / pxs, larg, alt: h, pxs, cor })
+  }, [picos, comeco, a, larg, h, pxs, cor])
+  // aparando o começo, a peça anda e a onda fica no lugar
+  return larg > 0 ? <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[5px]" aria-hidden><canvas ref={c} data-onda className="absolute top-0" style={{ left: a, transform: 'translateX(var(--anda, 0px))' }} /></span> : null
+}
+
+export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, falhou, dedo, lado, rot, onda }: {
+  /** narração: a onda e a janela da linha que está desenhada */
+  onda?: { picos: Uint8Array; comeco: number; de: number; ate: number; pxs: number; cor: CorDoTema }
   /** largura da coluna de nomes: o nome da peça comprida para ao lado dela enquanto rola */
   rot: number
   /** px livres até a próxima peça da mesma fila */
   lado: number
   chave: string; faixa: FaixaPeca; icone: string; nome: string; aria: string; x: number; w: number; y: number; h: number
-  escolhido: boolean; tab: boolean; desligado: boolean; esperando: boolean; dedo: boolean
+  escolhido: boolean; tab: boolean; desligado: boolean; esperando: boolean; /** o arquivo não baixou */ falhou: boolean; dedo: boolean
 }) {
   const Icone = desligado ? EyeOff : ICONE_ITEM[icone] ?? Type
   const fora = w < (dedo ? 76 : 32)
   return (
-    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : nome}
+    <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : esperando ? `${nome} (esperando o arquivo)` : falhou ? `${nome} (não baixou)` : nome}
       className={cx('group absolute flex cursor-grab select-none items-center rounded-md border text-[12px] font-medium leading-none text-texto', COR[faixa],
         escolhido ? 'z-[6] !border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'hover:brightness-110',
-        desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao')}
+        desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao', falhou && 'border-dashed !border-erro')}
       style={{ left: x, width: w, top: y, height: h, touchAction: escolhido ? 'none' : undefined }}>
-      <span className={cx('pointer-events-none flex min-w-0 items-center gap-1 overflow-hidden', w > 240 ? 'sticky max-w-[220px]' : 'flex-1')} style={{ left: w > 240 ? rot : undefined, paddingLeft: escolhido && !fora ? (dedo ? 17 : 13) : w < 26 ? 2 : 6, paddingRight: escolhido && !fora ? (dedo ? 15 : 11) : 2 }}>
-        {w >= 18 && (esperando ? <Hourglass className="h-3.5 w-3.5 shrink-0 !text-atencao" aria-hidden /> : <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />)}
+      {onda && <OndaDaPeca {...onda} x={x} w={w} h={h - 2} />}
+      <span className={cx('pointer-events-none relative flex min-w-0 items-center gap-1 overflow-hidden', onda && '!gap-0 [&>*]:bg-tl-fundo/80 [&>span]:px-1 [&>span]:py-px [&>svg]:rounded-l [&>svg]:py-px', w > 240 ? 'sticky max-w-[220px]' : 'flex-1')} style={{ left: w > 240 ? rot : undefined, paddingLeft: escolhido && !fora ? (dedo ? 17 : 13) : w < 26 ? 2 : 6, paddingRight: escolhido && !fora ? (dedo ? 15 : 11) : 2 }}>
+        {w >= 18 && (esperando ? <Hourglass className="h-3.5 w-3.5 shrink-0 !text-atencao" aria-hidden /> : falhou ? <CloudOff className="h-3.5 w-3.5 shrink-0 !text-erro" aria-hidden /> : <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />)}
         {(w >= 64 || (w >= 40 && lado <= 44)) && <span className="truncate leading-4">{nome}</span>}
       </span>
       {w < 64 && lado > 44 && <span aria-hidden className="pointer-events-none absolute left-full truncate leading-4 text-texto2" style={{ marginLeft: escolhido && fora ? (dedo ? 18 : 14) : 5, maxWidth: lado - (escolhido && fora ? (dedo ? 24 : 20) : 10) }}>{nome}</span>}

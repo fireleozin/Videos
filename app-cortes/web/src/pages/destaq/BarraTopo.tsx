@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom'
 import { ChipAtividade } from '../../components/Layout'
 import { Notificacoes } from '../../components/Notificacoes'
 import { Botao, BotaoIcone } from '../../components/ui'
+import { cx } from '../../lib/formato'
 import { useEditor } from './editor'
 import { BotaoGerar } from './Gerar'
 import { SeloProtecoes } from './EstadosEditor'
@@ -15,18 +16,19 @@ export function BarraTopo() {
   const { controle, podeDesfazer, podeRefazer, largura, verMomento, momento, edl } = useEditor()
   const nav = useNavigate()
   const celular = largura === 'celular'
-  const alto = celular ? 'h-11 w-11 border border-linha/70' : 'border border-linha/70'
+  const quad = cx('border border-linha/70', celular && '!h-11 !w-11')
   return (
-    <div className="flex h-full items-center gap-2 px-2 min-[1000px]:px-3">
-      <Botao variante="fantasma" tam="sm" icone={ChevronLeft} className={celular ? 'h-11' : undefined} onClick={() => nav('/destaq-cut')}>Projetos</Botao>
-      {!celular && <><NomeProjeto /><Salvo /></>}
-      <div className="flex gap-1">
-        <BotaoIcone icone={Undo2} rotulo="Desfazer (Ctrl+Z)" className={alto} disabled={!podeDesfazer} onMouseDown={semRoubarFoco} onClick={() => controle.desfazer()} />
-        <BotaoIcone icone={Redo2} rotulo="Refazer (Ctrl+Y)" className={alto} disabled={!podeRefazer} onMouseDown={semRoubarFoco} onClick={() => controle.refazer()} />
+    <div className={cx('flex h-full items-center px-2 min-[1000px]:px-3', celular ? 'gap-1.5' : 'gap-2')}>
+      {celular ? <BotaoIcone icone={ChevronLeft} rotulo="Projetos" className="!h-11 !w-9" onClick={() => nav('/destaq-cut')} />
+        : <><Botao variante="fantasma" tam="sm" icone={ChevronLeft} onClick={() => nav('/destaq-cut')}>Projetos</Botao><NomeProjeto /></>}
+      <div className="flex shrink-0 gap-1">
+        <BotaoIcone icone={Undo2} rotulo="Desfazer (Ctrl+Z)" className={quad} disabled={!podeDesfazer} onMouseDown={semRoubarFoco} onClick={() => controle.desfazer()} />
+        <BotaoIcone icone={Redo2} rotulo="Refazer (Ctrl+Y)" className={quad} disabled={!podeRefazer} onMouseDown={semRoubarFoco} onClick={() => controle.refazer()} />
       </div>
-      <span className="flex-1" />
+      {/* depois dos botões: o texto muda de largura a cada mudança e não pode empurrar o Desfazer */}
+      {celular ? <div className="flex min-w-0 flex-1 items-center gap-1"><NomeProjeto /><Salvo /></div> : <><Salvo /><span className="flex-1" /></>}
       {largura === 'pc' && <SeloProtecoes />}
-      {!celular && <><ChipAtividade /><Notificacoes /></>}
+      {!celular && <><ChipAtividade curto /><Notificacoes /></>}
       {!celular && <Botao tam="sm" icone={Eye} disabled={momento || edl.total_final <= 0} onMouseDown={semRoubarFoco} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final">Ver este momento</Botao>}
       <BotaoGerar />
     </div>
@@ -44,16 +46,16 @@ function NomeProjeto() {
     setTexto(null)
   }
   if (texto === null) {
-    return <button type="button" onClick={() => setTexto(projeto.nome)} title={`${projeto.nome} (clique para trocar o nome)`} className="h-8 min-w-0 max-w-[260px] shrink truncate rounded-lg px-2 text-left text-[14px] font-semibold text-texto hover:bg-painel2">{projeto.nome}</button>
+    return <button type="button" onClick={() => setTexto(projeto.nome)} title={`${projeto.nome} (clique para trocar o nome)`} className="h-8 min-w-0 max-[999px]:h-11 max-[999px]:px-1 max-w-[260px] shrink truncate rounded-lg px-2 text-left text-[14px] font-semibold text-texto hover:bg-painel2">{projeto.nome}</button>
   }
   return <input autoFocus value={texto} maxLength={80} aria-label="Nome do projeto" onFocus={(e) => e.target.select()} onChange={(e) => setTexto(e.target.value)} onBlur={guardar}
-    onKeyDown={(e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') { e.stopPropagation(); setTexto(null) } }} className="campo h-8 w-[240px] py-0" />
+    onKeyDown={(e) => { if (e.key === 'Enter') guardar(); if (e.key === 'Escape') { e.stopPropagation(); setTexto(null) } }} className="campo h-8 w-[240px] py-0 max-[999px]:w-full" />
 }
 
 function Salvo() {
-  const { salvar, pendentes } = useEditor()
-  const classe = 'flex shrink-0 items-center gap-1.5 text-[12px]'
-  if (salvar === 'esperando_app') return <span className={`${classe} text-atencao`} title="Entram quando o app abrir"><CloudOff className="h-3.5 w-3.5" />{pendentes === 1 ? '1 guardada' : `${pendentes} guardadas`}</span>
+  const { salvar, pendentes, largura } = useEditor()
+  const classe = 'flex shrink-0 items-center gap-1.5 text-[12px]', curto = largura === 'celular' ? 'sr-only' : undefined
+  if (salvar === 'esperando_app') return <span className={`${classe} text-atencao`} title="Sem conexão com o app. Entram quando ele abrir"><CloudOff className="h-3.5 w-3.5" /><span className={curto}>{!pendentes ? 'Sem conexão' : pendentes === 1 ? '1 guardada' : `${pendentes} guardadas`}</span></span>
   if (salvar === 'salvando') return <span className={`${classe} text-texto3`}><Loader2 className="h-3.5 w-3.5 animate-spin" /><span className="max-[1279px]:sr-only">Salvando</span></span>
   return <span className={`${classe} text-texto3`}><Check className="h-3.5 w-3.5 text-sucesso" /><span className="max-[1279px]:sr-only">Salvo</span></span>
 }

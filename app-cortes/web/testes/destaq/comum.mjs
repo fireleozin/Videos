@@ -43,6 +43,7 @@ export async function iniciar(nome, { midia } = {}) {
     const ctx = contexto ?? await navegador.newContext({ viewport: { width: largura, height: altura }, hasTouch: dedo, isMobile: dedo, deviceScaleFactor: escala })
     await ctx.addInitScript((x) => {
       try {
+        localStorage.setItem('atualizacao-dispensada', `1.7.2|${new Date().toISOString().slice(0, 10)}`)      // nem a de versão nova
         localStorage.setItem('estudio:novidades-vistas', '"99.9.9"')      // a janela de novidades não abre por cima do teste
         if (!localStorage.getItem('tema_interface')) localStorage.setItem('tema_interface', x)
       } catch { /* sem armazenamento */ }

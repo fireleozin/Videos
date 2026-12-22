@@ -21,6 +21,12 @@ for (const v of ['V1', 'V2', 'V3']) {
 video('janela.mp4', 10, 'gold', true)
 // como o HEVC num navegador que não o conhece: abre, tem som e não tem imagem
 fs.copyFileSync(path.join(pasta, 'V1.m4a'), path.join(pasta, 'mudo-V1.mp4'))
+// a base de V1 em partes de 4 s, cada uma num arquivo que começa em 0; a segunda também refeita (faixa azul)
+const PARTE = 4
+for (let k = 0; k < 5; k++) for (const novo of k === 1 ? [false, true] : [false]) {
+  const arq = path.join(pasta, `V1-parte-${k}${novo ? '-novo' : ''}.mp4`)
+  if (!fs.existsSync(arq)) ff('-ss', String(k * PARTE), '-t', String(PARTE), '-i', path.join(pasta, 'V1-base.mp4'), ...(novo ? ['-vf', `drawbox=x=0:y=440:w=${L}:h=40:color=navy:t=fill`] : []), '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '16', '-g', '15', '-pix_fmt', 'yuv420p', '-an', '-movflags', '+faststart', arq)
+}
 const t = await iniciar('previa', { midia: pasta })
 const ROTA = '/destaq-cut/exemplo?midia=/teste-midia/'
 
@@ -54,7 +60,7 @@ const rotulo = (p) => p.locator('[data-barra-previa] .num span').first().textCon
 const fechar = (p) => p.context().close()
 
 const cortes = async () => {      // cortes, sincronia e emendas
-  const p = await t.editor({ rota: ROTA + '&cenario=destaq-limpo' })
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' })
   await comImagem(p)
   await mudar(p, [[2, 5], [6, 8.5], [9, 12], [13, 20]].map(([inicio, fim]) => ({ op: 'trecho.cortar', video: 'V1', inicio, fim })))
   await mudar(p, [{ op: 'trecho.cortar', video: 'V1', inicio: 21, fim: 82 }])
@@ -86,47 +92,51 @@ const cortes = async () => {      // cortes, sincronia e emendas
   await fechar(p)
 }
 
+/** grava tudo o que sai da prévia */
+const gravar = (p) => p.evaluate(async () => {
+  const { ctx, mestre } = (await import('/src/lib/playerBase.ts')).saidaDeSom()
+  const modulo = 'registerProcessor("grava", class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentTime, e[0] ? e[0].slice() : null]); return true } })'
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([modulo], { type: 'text/javascript' })))
+  const g = new AudioWorkletNode(ctx, 'grava'), partes = []
+  window.__som = { partes, taxa: ctx.sampleRate, marcas: [], junto: [] }
+  g.port.onmessage = (e) => partes.push(e.data)
+  mestre.connect(g); g.connect(ctx.destination)
+  window.__tick = setInterval(() => {
+    const v = window.__previa.videoAtivo, c = window.__previa.canais.find((x) => x.v === v), a = c?.som
+    if (a && !a.paused && !v.paused && !a.seeking && !v.seeking) window.__som.junto.push([window.__previa.tempo, (a.currentTime - v.currentTime) * 1000])
+    if (!v.paused) window.__som.marcas.push([ctx.currentTime, window.__previa.tempo])
+  }, 40)
+})
+const analisar = (p) => p.evaluate(() => {
+  clearInterval(window.__tick)
+  const { partes, taxa, junto, marcas } = window.__som, x = new Float32Array(partes.length * 128)
+  partes.forEach(([, q], i) => { if (q) x.set(q, i * 128) })
+  const noVideo = (s) => { const c = partes[0][0] + s, m = marcas.reduce((a, b) => (Math.abs(b[0] - c) < Math.abs(a[0] - c) ? b : a)); return m[1] + c - m[0] }
+  // nível a cada 5 ms, do primeiro som ao último
+  const n = Math.round(taxa * 0.005), nivel = []
+  for (let k = 0; k + n < x.length; k += n) { let s = 0; for (let j = k; j < k + n; j++) s += x[j] * x[j]; nivel.push(Math.sqrt(s / n)) }
+  const alto = [...nivel].sort((a, b) => b - a)[nivel.length >> 2] || 0, a = nivel.findIndex((v) => v > alto * 0.5)
+  let buraco = 0, maior = 0, onde = 0, buracos = 0
+  for (let k = a; k < nivel.length; k++) { if (nivel[k] < alto * 0.3) { buraco++; if (buraco > maior) { maior = buraco; onde = k - maior } } else { if (buraco) buracos++; buraco = 0 } }
+  // degrau: diferença entre amostras vizinhas acima do que o 440 Hz faz
+  let pico = 0; for (const v of x) pico = Math.max(pico, Math.abs(v))
+  const limite = pico * 2 * Math.sin(Math.PI * 440 / taxa) * 1.25
+  const onde_estalo = []; let estalos = 0; for (let k = 1; k < x.length; k++) if (Math.abs(x[k] - x[k - 1]) > limite) { estalos++; onde_estalo.push(noVideo(k / taxa).toFixed(3) + ':' + (Math.abs(x[k] - x[k - 1]) / limite).toFixed(1)) }
+  const d = junto.map((q) => Math.abs(q[1])).sort((p, q) => p - q)
+  return { segundos: (nivel.length - a) * 0.005, maior: maior * 5, onde: noVideo(onde * 0.005), buracos, estalos, onde_estalo: onde_estalo.slice(0, 12), mediana: d[d.length >> 1], p95: d[Math.floor(d.length * 0.95)], n: d.length, alto }
+})
+
 const som = async () => {      // base sem som + voz à parte: emendas sem buraco nem estalo, e o som junto da imagem
-  const p = await t.editor({ rota: ROTA + '&base=1&cenario=destaq-limpo' })
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-limpo' })
   await comImagem(p)
   // cortes de períodos inteiros do 440 Hz (0,025 s = 11 voltas): a onda continua exata, qualquer degrau é da emenda
   await mudar(p, [[2, 5], [6, 8.5], [9, 12]].map(([inicio, fim]) => ({ op: 'trecho.cortar', video: 'V1', inicio, fim })))
   await mudar(p, [{ op: 'volume.definir', video: 'V1', inicio: 13, fim: 14, ganho_db: -60 }])
-  await p.evaluate(async () => {
-    const { ctx, mestre } = (await import('/src/lib/playerBase.ts')).saidaDeSom()
-    const modulo = 'registerProcessor("grava", class extends AudioWorkletProcessor { process([e]) { this.port.postMessage([currentTime, e[0] ? e[0].slice() : null]); return true } })'
-    await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([modulo], { type: 'text/javascript' })))
-    const g = new AudioWorkletNode(ctx, 'grava'), partes = []
-    window.__som = { partes, taxa: ctx.sampleRate, marcas: [], junto: [] }
-    g.port.onmessage = (e) => partes.push(e.data)
-    mestre.connect(g); g.connect(ctx.destination)
-    window.__tick = setInterval(() => {
-      const v = window.__previa.videoAtivo, c = window.__previa.canais.find((x) => x.v === v), a = c?.som
-      if (a && !a.paused && !v.paused && !a.seeking && !v.seeking) window.__som.junto.push([window.__previa.tempo, (a.currentTime - v.currentTime) * 1000])
-      if (!v.paused) window.__som.marcas.push([ctx.currentTime, window.__previa.tempo])
-    }, 40)
-  })
+  await gravar(p)
   await p.getByRole('button', { name: /^Tocar/ }).click()
   await p.waitForFunction(() => window.__previa.tempo > 5.45, null, { timeout: 15000 })
   await p.keyboard.press('k')
-  const r = await p.evaluate(() => {
-    clearInterval(window.__tick)
-    const { partes, taxa, junto, marcas } = window.__som, x = new Float32Array(partes.length * 128)
-    partes.forEach(([, q], i) => { if (q) x.set(q, i * 128) })
-    const noVideo = (s) => { const c = partes[0][0] + s, m = marcas.reduce((a, b) => (Math.abs(b[0] - c) < Math.abs(a[0] - c) ? b : a)); return m[1] + c - m[0] }
-    // nível a cada 5 ms, do primeiro som ao último
-    const n = Math.round(taxa * 0.005), nivel = []
-    for (let k = 0; k + n < x.length; k += n) { let s = 0; for (let j = k; j < k + n; j++) s += x[j] * x[j]; nivel.push(Math.sqrt(s / n)) }
-    const alto = [...nivel].sort((a, b) => b - a)[nivel.length >> 2] || 0, a = nivel.findIndex((v) => v > alto * 0.5)
-    let buraco = 0, maior = 0, onde = 0, buracos = 0
-    for (let k = a; k < nivel.length; k++) { if (nivel[k] < alto * 0.3) { buraco++; if (buraco > maior) { maior = buraco; onde = k - maior } } else { if (buraco) buracos++; buraco = 0 } }
-    // degrau: diferença entre amostras vizinhas acima do que o 440 Hz faz
-    let pico = 0; for (const v of x) pico = Math.max(pico, Math.abs(v))
-    const limite = pico * 2 * Math.sin(Math.PI * 440 / taxa) * 1.25
-    const onde_estalo = []; let estalos = 0; for (let k = 1; k < x.length; k++) if (Math.abs(x[k] - x[k - 1]) > limite) { estalos++; onde_estalo.push(noVideo(k / taxa).toFixed(3) + ':' + (Math.abs(x[k] - x[k - 1]) / limite).toFixed(1)) }
-    const d = junto.map((q) => Math.abs(q[1])).sort((p, q) => p - q)
-    return { segundos: (nivel.length - a) * 0.005, maior: maior * 5, onde: noVideo(onde * 0.005), buracos, estalos, onde_estalo: onde_estalo.slice(0, 12), mediana: d[d.length >> 1], p95: d[Math.floor(d.length * 0.95)], n: d.length, alto }
-  })
+  const r = await analisar(p)
   const e = await eu(p)
   t.conferir('som: tocou a voz da base', r.alto > 0.02, `esperas nas emendas: ${JSON.stringify(e.emendas)} ms`)
   // o "sem som" pedido de 13 a 14 s ocupa 1 s; os outros buracos seriam das emendas
@@ -136,8 +146,136 @@ const som = async () => {      // base sem som + voz à parte: emendas sem burac
   await fechar(p)
 }
 
+/** o app responde com estas partes prontas da base de V1 (trocar `window.__partes` = o preparo andou) */
+const porPartes = async (p, quais, estado = 'fazendo') => {
+  await p.evaluate(async ([quais, estado, PARTE]) => {
+    const { apiDestaq } = await import('/src/api/destaq.ts')
+    window.__partes = { estado, partes: quais.map((x) => { const k = parseInt(x); return { de: k * PARTE, ate: (k + 1) * PARTE, url: `/teste-midia/V1-parte-${x}.mp4` } }) }
+    if (!window.__estado) {
+      const certo = window.__estado = apiDestaq.estado
+      apiDestaq.estado = async (...a) => { const r = await certo(...a); r.preparo.V1 = { ...r.preparo.V1, base: { url: null, ...window.__partes }, som: { url: '/teste-midia/V1.m4a' } }; return r }
+    }
+    window.dispatchEvent(new Event('focus'))
+  }, [quais, estado, PARTE])
+  await p.waitForTimeout(450)
+}
+/** a cada desenho da tela: hora, número do quadro que está no <video> da frente, cor da faixa, relógio e se o som anda */
+const filmar = (p) => p.evaluate(([BITS, L]) => {
+  const c = new OffscreenCanvas(L, 2).getContext('2d', { willReadFrequently: true }), r = window.__filme = []
+  const f = () => {
+    const x = window.__previa, v = x.videoAtivo, a = x.canais.find((q) => q.v === v).som
+    if (v.videoWidth) {
+      c.drawImage(v, 0, 13, L, 1, 0, 0, L, 1); c.drawImage(v, 0, 460, L, 1, 0, 1, L, 1)
+      const d = c.getImageData(0, 0, L, 2).data; let n = 0
+      for (let b = 0; b < BITS; b++) if (d[(14 + b * 22) * 4 + 1] > 125) n |= 1 << b
+      const q = (L + 6) * 4
+      r.push({ h: performance.now(), n, cor: d[q] > 90 ? 'original' : d[q + 1] > 70 ? 'base' : d[q + 2] > 70 ? 'novo' : '?', t: x.tempo, s: a && !a.paused ? (a.currentTime - n / 30) * 1000 : null, tocando: x.tocando })
+    }
+    window.__filmando = requestAnimationFrame(f)
+  }
+  f()
+}, [BITS, L])
+/** o que se viu perto da emenda no segundo `s` da origem: quanto cada quadro ficou na tela, quantos faltaram, se voltou */
+const naEmenda = (filme, s) => {
+  const alvo = s * FPS, vistos = []
+  for (const q of filme) { const u = vistos.at(-1); if (u?.n === q.n) u.fim = q.h; else { if (u) u.fim = q.h; vistos.push({ n: q.n, ini: q.h, fim: q.h }) } }
+  const perto = vistos.filter((q) => Math.abs(q.n - alvo) <= 6)
+  let pulou = 0, voltou = 0
+  for (let k = 1; k < perto.length; k++) { pulou = Math.max(pulou, perto[k].n - perto[k - 1].n - 1); if (perto[k].n <= perto[k - 1].n) voltou++ }
+  return { parou: Math.round(Math.max(...perto.map((q) => q.fim - q.ini))), pulou, voltou, vistos: perto.length }
+}
+
+const partes = async () => {      // a base só em partes: a emenda entre elas não se vê nem se ouve
+  const p = await t.editor({ rota: ROTA + '&cenario=destaq-limpo' })
+  await porPartes(p, ['0', '1', '2', '3', '4'], 'fazendo')
+  await comImagem(p); await ir(p, 2.5); await gravar(p); await filmar(p)
+  await p.getByRole('button', { name: /^Tocar/ }).click()
+  await p.waitForFunction(() => window.__previa.tempo > 17.6, null, { timeout: 25000 }); await p.keyboard.press('k')
+  const r = await analisar(p), filme = (await p.evaluate(() => { cancelAnimationFrame(window.__filmando); return window.__filme })).filter((x) => x.tocando), e = await eu(p)
+  const es = [4, 8, 12, 16].map((s) => naEmenda(filme, s)), meio = [6, 10, 14].map((s) => naEmenda(filme, s)), junto = filme.filter((x) => x.s !== null).map((x) => Math.abs(x.s)).sort((a, b) => a - b)
+  t.conferir('partes: quatro emendas, nenhuma esperou o arquivo', e.emendas.length === 4 && e.emendas.every((x) => x === 0), JSON.stringify(e.emendas))
+  t.conferir('partes: a imagem não para, não volta e não pula', es.every((x) => x.parou <= 85 && !x.voltou && x.pulou <= 1 && x.vistos >= 11), `nas emendas ${JSON.stringify(es)}; no meio das partes ${JSON.stringify(meio)}`)
+  t.conferir('partes: tudo veio da base', filme.every((x) => x.cor === 'base'))
+  t.conferir('partes: som sem buraco nem estalo', r.maior === 0 && r.estalos === 0 && r.alto > 0.02, `${r.maior} ms sem som, ${r.estalos} estalo(s) em ${r.segundos.toFixed(1)} s ${r.onde_estalo.join(' ')}`)
+  t.conferir('partes: som junto da imagem', junto[Math.floor(junto.length * 0.95)] <= 110, `mediana ${junto[junto.length >> 1]?.toFixed(0)} ms, 95% até ${junto[Math.floor(junto.length * 0.95)]?.toFixed(0)} ms`)
+  await fechar(p)
+}
+
+const partesChegando = async () => {      // chegam com o vídeo tocando; uma refeita só entra quando não está tocando
+  const p = await t.editor({ rota: ROTA + '&cenario=destaq-limpo' })
+  await porPartes(p, ['0']); await comImagem(p); await ir(p, 2); await gravar(p); await filmar(p)
+  await p.getByRole('button', { name: /^Tocar/ }).click()
+  await p.waitForFunction(() => window.__previa.tempo > 3); await porPartes(p, ['0', '1'])
+  await p.waitForFunction(() => window.__previa.tempo > 5); const antes = await p.evaluate(() => window.__previa.emendas.length); await porPartes(p, ['0', '1-novo', '2'])
+  await p.waitForFunction(() => window.__previa.tempo > 7); const durante = await p.evaluate(() => [window.__previa.emendas.length, window.__previa.atual.url])
+  await p.waitForFunction(() => window.__previa.tempo > 13, null, { timeout: 15000 }); await p.keyboard.press('k')
+  const r = await analisar(p), filme = (await p.evaluate(() => { cancelAnimationFrame(window.__filmando); return window.__filme })).filter((x) => x.tocando)
+  const cor = (a, b) => [...new Set(filme.filter((x) => x.n >= a * FPS && x.n < b * FPS).map((x) => x.cor))].join('+'), es = [4, 8, 12].map((s) => naEmenda(filme, s))
+  t.conferir('parte que chega tocando entra na emenda; o que falta usa o original', cor(2, 4) === 'base' && cor(4, 8) === 'base' && cor(8, 12) === 'base' && cor(12, 13) === 'original', [cor(2, 4), cor(4, 8), cor(8, 12), cor(12, 13)].join(' '))
+  t.conferir('parte refeita não entra enquanto a antiga toca', durante[0] === antes && /parte-1\.mp4/.test(durante[1]), durante.join(' '))
+  t.conferir('partes chegando: a imagem não para nem volta', es.every((x) => x.parou <= 85 && !x.voltou && x.pulou <= 1), JSON.stringify(es))
+  t.conferir('partes chegando: som sem buraco', r.maior <= 10, `${r.maior} ms sem som em ${r.onde.toFixed(2)} s, ${r.estalos} degrau(s) ${r.onde_estalo.join(' ')}`)
+  await ir(p, 5); t.conferir('voltou à parte refeita: já é a nova', await p.evaluate(() => /parte-1-novo/.test(window.__previa.atual.url) && /parte-1-novo/.test(window.__previa.videoAtivo.src) && window.__previa.imagem))
+  // tocando a parte antiga e a pessoa para: a nova entra na mesma imagem
+  await p.keyboard.press('k'); await p.waitForTimeout(500); await porPartes(p, ['0', '1', '2']); const tocava = await p.evaluate(() => window.__previa.atual.url); await p.keyboard.press('k'); await p.waitForTimeout(500)
+  const x = await eu(p), n = await numero(p)
+  t.conferir('parou: a parte refeita entra no mesmo ponto', /novo/.test(tocava) && n.fonte === 'base' && Math.abs(n.n / FPS - x.o) < 0.07, `quadro ${n.n}, relógio ${(x.o * FPS).toFixed(1)}`)
+  await fechar(p)
+}
+
+const volumes = async () => {      // o volume de cada som é o que o app manda: memes, música e a narração por cima da voz
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-limpo' })
+  await comImagem(p)
+  const r = await p.evaluate(async () => {
+    const { apiDestaq } = await import('/src/api/destaq.ts'), { saidaDeSom } = await import('/src/lib/playerBase.ts'), certo = apiDestaq.estado, x = saidaDeSom(), criar = x.ctx.createBufferSource.bind(x.ctx)
+    window.__nos = []      // cada som que sai: ganho, velocidade, quando, de onde e por quanto tempo
+    x.ctx.createBufferSource = () => { const no = criar(), ligar = no.connect.bind(no), start = no.start.bind(no); let g
+      no.connect = (d) => { g = d; const por = d.gain.setValueAtTime.bind(d.gain); d.gain.setValueAtTime = (v, q) => { if (v > 0 || !('v' in g)) g.v = v; return por(v, q) }; return ligar(d) }
+      no.start = (q, de, dur) => { window.__nos.push({ ganho: g.v, vel: no.playbackRate.value, t: window.__previa.tempo + q - x.ctx.currentTime, de, dur, canais: no.buffer.numberOfChannels }); return start(q, de, dur) }
+      return no }
+    const som = (id, inicio, m) => ({ id, faixa: 'midia', tipo: 'midia', midia: 'som', origem: 'meme', ref: 'risada1', nome: 'Risada', video: 'V1', inicio, fim: inicio + 0.6, comeco: 0, ligado: true, por: 'mao', estado: 'pronto', ...m })
+    apiDestaq.estado = async (id) => { const e = await certo(id, 0); e.rev = e.projeto.rev = 900; e.projeto.itens = [
+      som('a', 0.5, { ganho_db: -4, volume_db: -3 }), som('b', 1.5, { ganho_db: null, volume_db: 0 }), som('c', 2.5, { volume_db: 2 }), som('d', 3.5, { ganho_db: 12, volume_db: -60 }),
+      { id: 'v', faixa: 'efeito', tipo: 'velocidade', video: 'V1', inicio: 5, fim: 9, velocidade: 2, ligado: true, por: 'mao' },
+      som('n', 0, { papel: 'narracao', linha: 6, dur: 1.2, comeco: 0.2, ganho_db: -2, volume_db: 0, abaixar_original_db: -14 }) ]; return e }
+    window.dispatchEvent(new Event('focus'))
+    await new Promise((ok) => setTimeout(ok, 600)); window.__previa.ir(0); window.__previa.tocar(); const voz = []
+    await new Promise((ok) => { const f = () => { const q = window.__previa, c = q.canais.find((y) => y.v === q.videoAtivo); voz.push([q.tempo, c.nivel]); if (q.tempo < 7.6) setTimeout(f, 20); else ok() }; f() })
+    window.__previa.pausar(); apiDestaq.estado = certo
+    return { nos: window.__nos, voz }
+  })
+  const db = (g) => Math.round(200 * Math.log10(g)) / 10, [a, b, c] = r.nos, n = r.nos.at(-1), perto = (x, y, f = 0.12) => Math.abs(x - y) <= f
+  t.conferir('volume: ganho do arquivo + o da pessoa, sem mexer no som de um canal', r.nos.length === 5 && a.canais === 1 && db(a.ganho) === -7 && db(b.ganho) === -6 && db(c.ganho) === -1 && r.nos[3].ganho === 0, r.nos.map((x) => (x.ganho ? db(x.ganho) : 'mudo')).join(' '))
+  // linha 6 no montado = 5,5 s no final (de 5 em diante a cena vai a 2x), e a gravação não acelera junto
+  t.conferir('narração: velocidade normal por cima da cena acelerada', n.vel === 1 && perto(n.t, 5.5, 0.05) && perto(n.de, 0.2) && perto(n.dur, 1.2), JSON.stringify(n))
+  const nivel = (x, y) => [...new Set(r.voz.filter((q) => q[0] > x && q[0] < y).map((q) => q[1].toFixed(2)))].join('/')
+  t.conferir('narração: a voz do vídeo baixa só enquanto ela toca', nivel(4, 5.4) === '1.00' && nivel(5.6, 6.6) === '0.20' && nivel(6.8, 7.5) === '1.00', [nivel(4, 5.4), nivel(5.6, 6.6), nivel(6.8, 7.5)].join(' '))
+  const m = await p.evaluate(async () => { const { ganhosDaMusica: g } = await import('/src/pages/destaq/previa/mistura.ts'); return [g({ volume: 'alto', ajuste: 0, ganho_previa: -10 }), g({ volume: 'medio', ajuste: 0 })] })
+  t.conferir('música: o número do app vale nas pausas, 8 dB a menos com fala', JSON.stringify(m.map((x) => [db(x.ganho), db(x.ganhoFala)])) === '[[-10,-18],[-10,-18]]', JSON.stringify(m))
+  await fechar(p)
+}
+
+const sozinho = async () => {      // o app muda o projeto sozinho: o meme que baixava entra sem recarregar; replay repete
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-limpo' })
+  await comImagem(p); await ir(p, 2)
+  await mudar(p, [{ op: 'midia.inserir', video: 'V1', inicio: 1, fim: 4, origem: 'meme', ref: 'risada3', midia: 'imagem', nome: 'Rindo alto', estado: 'esperando' }])
+  t.conferir('meme que falta: aparece "Baixando"', await p.locator('.dc-midia').getByText('Baixando').isVisible())
+  await p.evaluate(() => { window.__marca = 1 }); await p.locator('.dc-midia img').waitFor({ timeout: 8000 })
+  t.conferir('baixou: entra na prévia sem recarregar', await p.evaluate(() => window.__marca === 1) && !(await p.locator('.dc-midia').getByText('Baixando').count()))
+  await mudar(p, [{ op: 'efeito.inserir', tipo: 'replay', video: 'V1', inicio: 6, fim: 7, velocidade: 1, vezes: 3 }])
+  await ir(p, 5.5); await filmar(p); await p.keyboard.press('k'); await p.waitForFunction(() => window.__previa.tempo > 10.6, null, { timeout: 15000 }); await p.keyboard.press('k')
+  const f = await p.evaluate(() => { cancelAnimationFrame(window.__filmando); return window.__filme.filter((x) => x.tocando).map((x) => x.n) })
+  let voltas = 0; for (let k = 1; k < f.length; k++) if (f[k] < f[k - 1] - 15) voltas++
+  t.conferir('replay de 3 vezes repete 3 vezes e segue', voltas === 3 && Math.max(...f) > 7.4 * FPS, `${voltas} voltas, até o quadro ${Math.max(...f)}`)
+  await fechar(p)
+  // vídeo comprido: as miniaturas vêm em várias fileiras (40 por fileira, uma a cada 2 s)
+  const q = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-longo' }); await q.waitForFunction(() => window.__previa?.atual); await ir(q, 150)
+  const m = await q.evaluate(() => { const x = window.__previa, d = document.querySelector('.dc-tira > div').style, r = d.backgroundPosition.split(' ').map(parseFloat); return { i: Math.floor(x.origem / 2), v: x.atual.origem, tam: d.backgroundSize, i2: Math.round(r[0] * 0.39) + 40 * Math.round((r[1] / 100) * 3) } })
+  t.conferir('miniatura certa na tira de várias fileiras', m.tam === '4000% 400%' && m.i === m.i2 && m.i > 40, JSON.stringify(m)); await fechar(q)
+}
+
 const velocidade = async () => {      // 8x sem som, congelar que põe tempo a mais
-  const p = await t.editor({ rota: ROTA + '&base=1&cenario=destaq-limpo' })
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-limpo' })
   await comImagem(p)
   await mudar(p, [{ op: 'efeito.inserir', tipo: 'velocidade', video: 'V1', inicio: 1, fim: 13, velocidade: 12 }, { op: 'efeito.inserir', tipo: 'congelar', video: 'V1', inicio: 14, fim: 15, acrescenta: true }])
   await ir(p, 0)
@@ -155,7 +293,7 @@ const velocidade = async () => {      // 8x sem som, congelar que põe tempo a m
 }
 
 const troca = async () => {      // preparando: original com aviso, e a base entra com o player andando
-  const p = await t.editor({ rota: ROTA + '&base=1&cenario=destaq-preparando' })
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-preparando' })
   await comImagem(p)
   t.conferir('original com o aviso da placa', (await numero(p)).fonte === 'original' && await p.getByText('Aqui a placa ainda aparece').isVisible())
   await t.foto(p, 'previa-original')
@@ -220,6 +358,50 @@ const arrastar = async () => {      // clicar escolhe, arrastar move, a alça au
   await fechar(p)
 }
 
+const cancelar = async () => {      // Esc no meio do arrasto volta tudo ao lugar, no texto e no meme
+  const p = await t.editor({ rota: '/destaq-cut/exemplo' })
+  await p.waitForSelector('.dc-palco canvas', { state: 'attached', timeout: 20000 })
+  const ler = () => p.evaluate(async () => { const r = (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto; return { i: r.itens, n: r.pedidos.length } })
+  const texto = (await ler()).i.find((i) => i.tipo === 'texto')
+  await mudar(p, [{ op: 'midia.inserir', video: 'V1', inicio: texto.inicio, fim: texto.inicio + 3, origem: 'meme', ref: 'risada3', midia: 'imagem', nome: 'Rindo alto' }])
+  await ir(p, texto.inicio + 1)
+  const antes = await ler()
+  for (const [nome, alvo] of [['texto', p.locator(`[data-alvo="${texto.id}"]`)], ['meme', p.locator('.dc-alvo[aria-label^="Meme"]')]]) {
+    await alvo.waitFor(); await p.waitForTimeout(300)
+    const c = await alvo.boundingBox(), x = c.x + c.width / 2, y = c.y + c.height / 2
+    await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x + 10, y + 70, { steps: 6 }); await p.keyboard.press('Escape'); await p.mouse.move(x + 10, y + 90, { steps: 2 }); await p.mouse.up(); await p.waitForTimeout(500)
+    const d = await alvo.boundingBox(), r = await ler()
+    t.conferir(`Esc cancela o arrasto do ${nome}`, Math.abs(d.y - c.y) < 1.5 && Math.abs(d.x - c.x) < 1.5 && r.n === antes.n && JSON.stringify(r.i) === JSON.stringify(antes.i), `${Math.round(d.y - c.y)} px, ${r.n - antes.n} pedido(s)`)
+  }
+  await fechar(p)
+}
+
+const ateOFim = async () => {      // End com o vídeo tocando vai para o fim e para, com três arquivos
+  const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-limpo' })
+  await comImagem(p)
+  await mudar(p, [{ op: 'trecho.cortar', video: 'V1', inicio: 5, fim: 82 }, { op: 'trecho.cortar', video: 'V2', inicio: 5, fim: 64 }, { op: 'trecho.cortar', video: 'V3', inicio: 4, fim: 38 }])
+  await ir(p, 0); await p.keyboard.press('k'); await p.waitForTimeout(700)
+  const antes = await eu(p); await p.keyboard.press('End'); await p.waitForTimeout(900)
+  const e = await eu(p), n = await numero(p)
+  t.conferir('End tocando: vai para o fim e para', antes.tocando && !e.tocando && e.t > e.dur - 0.06 && n.n >= 4 * FPS - 3, `${e.t.toFixed(2)} de ${e.dur.toFixed(2)} s, quadro ${n.n}`)
+  await p.keyboard.press('k'); await p.waitForTimeout(500); t.conferir('tocar no fim recomeça', (await eu(p)).tocando && (await eu(p)).t < 2)
+  // e o salto para o meio de outro arquivo continua tocando de lá
+  await p.evaluate(() => window.__previa.ir(7)); await p.waitForTimeout(800); const m = await eu(p); t.conferir('saltar para outro arquivo tocando continua dali', m.tocando && m.t > 7.1 && m.t < 8.5, m.t.toFixed(2))
+  await fechar(p)
+}
+
+const apontar = async () => {      // "Não é placa": diz para ir até o borrão; onde a prévia não mostra borrão, não aceita o clique
+  const avisar = (p) => p.evaluate(() => window.dispatchEvent(new Event('destaq:apontar-placa')))
+  const p = await t.editor({ rota: '/destaq-cut/exemplo' }); await avisar(p)
+  await p.getByText('ainda não mostra borrão').waitFor({ timeout: 5000 }); await p.locator('.dc-quadro').click({ position: { x: 60, y: 200 } }); await p.waitForTimeout(300)
+  t.conferir('sem borrão na prévia: não pergunta nada', !(await p.getByText('Isso não é placa?').count())); await t.foto(p, 'previa-apontar-sem'); await fechar(p)
+  const q = await t.editor({ rota: ROTA + '&base=inteira', largura: 390, altura: 844, dedo: true }); await comImagem(q); await avisar(q)
+  await q.getByText('Vá até o momento em que o borrão aparece').waitFor({ timeout: 5000 }); await t.foto(q, 'previa-apontar'); await q.locator('.dc-quadro').click({ position: { x: 60, y: 150 } })
+  t.conferir('com a prévia pronta: pergunta antes de tirar', await q.getByText('Isso não é placa?').isVisible()); await fechar(q)
+  const r = await t.editor({ largura: 390, altura: 844, dedo: true, rota: ROTA + '&base=inteira&cenario=destaq-preparando' })
+  const b = r.locator('[data-recado="fonte"] button'); await b.waitFor(); await b.tap(); t.conferir('celular: a etiqueta curta abre a explicação', await r.getByText('no vídeo pronto sai borrada').isVisible() && (await b.boundingBox()).height >= 44); await t.foto(r, 'previa-etiqueta'); await fechar(r)
+}
+
 const dedo = async () => {      // o mesmo com o dedo, no celular
   const p = await t.editor({ largura: 390, altura: 844, dedo: true })
   await p.waitForSelector('.dc-palco canvas', { state: 'attached', timeout: 20000 })
@@ -237,7 +419,7 @@ const dedo = async () => {      // o mesmo com o dedo, no celular
 }
 
 const momento = async () => {
-  const p = await t.editor({ rota: ROTA })
+  const p = await t.editor({ rota: ROTA + '&base=video' })
   await comImagem(p)
   await p.getByRole('button', { name: 'Ver este momento' }).click()
   await p.getByText(/Preparando 10 segundos de verdade/).waitFor({ timeout: 5000 }); await t.foto(p, 'previa-momento-fazendo')
@@ -253,7 +435,7 @@ const momento = async () => {
 }
 
 const ruim = async () => {      // o navegador não abre o arquivo: miniatura, e o relógio anda
-  const p = await t.editor({ rota: '/destaq-cut/exemplo?midia=/teste-midia/nao-existe-&cenario=destaq-preparando' })
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?midia=/teste-midia/nao-existe-&base=video&cenario=destaq-preparando' })
   await p.getByText('Este navegador não abre a filmagem').waitFor({ timeout: 15000 })
   await p.keyboard.press(' '); await p.waitForTimeout(700)
   t.conferir('sem abrir o arquivo, o tempo anda sobre a amostra', (await eu(p)).t > 0.3 && !(await eu(p)).imagem)
@@ -262,7 +444,7 @@ const ruim = async () => {      // o navegador não abre o arquivo: miniatura, e
 }
 
 const efeitos = async () => {      // zoom, raiva, "To be continued", meme com som e música, no exemplo sem vídeo
-  const p = await t.editor({ rota: ROTA + '&cenario=destaq-limpo' })
+  const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' })
   await comImagem(p)
   const faixa = await p.evaluate(async () => (await (await import('/src/api/musica.ts')).apiMusica.biblioteca()).faixas.find((f) => f.arquivo_url)?.id)
   const ef = (tipo, inicio, fim, m = {}) => ({ op: 'efeito.inserir', tipo, video: 'V1', inicio, fim, ...m })
@@ -288,7 +470,7 @@ const efeitos = async () => {      // zoom, raiva, "To be continued", meme com s
 }
 
 const fontes = async () => {      // de onde vem cada pedaço: partes prontas da base, original no resto; e o vídeo que só tem som
-  const p = await t.editor({ rota: '/destaq-cut/exemplo?midia=/teste-midia/mudo-&cenario=destaq-preparando' })
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?midia=/teste-midia/mudo-&base=video&cenario=destaq-preparando' })
   const r = await p.evaluate(async () => {
     const { fontesDoVideo, pedacosDaPrevia } = await import('/src/pages/destaq/previa/pedacos.ts')
     const pr = { base: { estado: 'fazendo', url: null, partes: [{ de: 10, ate: 20, url: 'b' }] }, original: { url: 'o' }, som: { url: 's' } }
@@ -316,7 +498,7 @@ const telas = [[1366, 688, 'brasa'], [1920, 1000, 'painel'], [1093, 534, 'grafit
 })
 
 const gasto = async () => {
-  for (const [nome, rota] of [['com vídeo', ROTA + '&base=1'], ['projeto longo, sem vídeo', '/destaq-cut/exemplo?cenario=destaq-longo']]) {
+  for (const [nome, rota] of [['com vídeo', ROTA + '&base=inteira'], ['projeto longo, sem vídeo', '/destaq-cut/exemplo?cenario=destaq-longo']]) {
     const p = await t.editor({ rota })
     await p.waitForSelector('.dc-palco canvas', { state: 'attached', timeout: 20000 }); await p.waitForTimeout(1500)
     const cdp = await p.context().newCDPSession(p)
@@ -331,13 +513,13 @@ const gasto = async () => {
 }
 
 const so = (process.env.SO || '').split(',').filter(Boolean)
-const blocos = { cortes, som, velocidade, troca, arrastar, dedo, momento, ruim, efeitos, fontes }
+const blocos = { cortes, som, partes, partesChegando, velocidade, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, fontes }
 // o que mede tempo roda sozinho; o resto, dois a dois
 if (process.env.FOTOS) await emParalelo(telas, 2)
 else if (so.length) for (const x of so) await (x === 'gasto' ? gasto : blocos[x])()
 else {
-  await cortes(); await som(); await velocidade()
-  await emParalelo([troca, arrastar, dedo, momento, ruim, efeitos, fontes, ...telas], 3)
+  await cortes(); await som(); await partes(); await partesChegando(); await velocidade(); await volumes()
+  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, fontes, ...telas], 3)
   if (process.env.MEDIR) await gasto()
 }
 if (!process.env.MIDIA_TESTE) fs.rmSync(pasta, { recursive: true, force: true })

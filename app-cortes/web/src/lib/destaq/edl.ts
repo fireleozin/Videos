@@ -95,13 +95,13 @@ export function montarEdl(p: Projeto, o: OpcoesEdl = {}): Edl {
   const so = { fps, montagem, passadas: [], total_montado: total, total_final: total } as Tempo
 
   // o que muda a velocidade: primeiro o que a pessoa pôs; a pausa acelerada só entra onde não há nada
-  const vels: [number, number, number][] = [], replays: [number, number, number][] = []
+  const vels: [number, number, number][] = [], replays: [number, number, number, number][] = []
   for (const i of p.itens) {
     if (!i.ligado || (i.tipo !== 'velocidade' && i.tipo !== 'replay')) continue
     const j = janelaMontada(so, i)
     if (!j) continue
     if (i.tipo === 'velocidade') vels.push([q(j[0]), q(j[1]), Math.min(Math.max(i.velocidade ?? 0.5, 0.25), 16)])
-    else if (j[1] - j[0] >= 0.3) replays.push([q(j[0]), q(j[1]), Math.min(Math.max(i.velocidade ?? 0.7, 0.25), 1)])
+    else if (j[1] - j[0] >= 0.3) replays.push([q(j[0]), q(j[1]), Math.min(Math.max(i.velocidade ?? 0.7, 0.25), 1), Math.min(Math.max(i.vezes ?? 1, 1), 4)])
   }
   for (const x of pausas) {
     if (x.jeito !== 'acelerar') continue
@@ -130,7 +130,7 @@ export function montarEdl(p: Projeto, o: OpcoesEdl = {}): Edl {
     const x = pontos[k], y = pontos[k + 1]
     if (y - x < 0.02) continue
     por(x, y, faixas.find((f) => f[0] <= x + 1e-6 && y <= f[1] + 1e-6)?.[2] ?? 1)
-    for (const [r0, r1, rs] of replays) if (Math.abs(r1 - y) < 0.011) por(r0, r1, rs)
+    for (const [r0, r1, rs, n] of replays) if (Math.abs(r1 - y) < 0.011) for (let j = 0; j < n; j++) por(r0, r1, rs)
   }
   return { ...so, passadas, total_final: fim, pausas }
 }
@@ -207,7 +207,10 @@ export const temLugar = <T extends Lugar>(x: T): x is T & { video: string; inici
 /** Começo e fim de alguma coisa no montado. null = nada dela aparece (o pedaço foi cortado). */
 export function janelaMontada(e: Tempo, x: Lugar): Faixa | null {
   if (x.inteiro) return e.total_montado > 0 ? [0, e.total_montado] : null
-  if (x.linha !== undefined && x.linha !== null) return janelaDaNarracao(e, x)
+  if (x.linha !== undefined && x.linha !== null) {
+    const j = janelaDaNarracao(e, x)
+    return j && [x.linha, finalParaMontado(e, j[1])]
+  }
   const { video, inicio, fim } = x
   if (video === undefined || inicio === undefined || fim === undefined) return null
   if (x.video_fim && x.video_fim !== video) return ateOutroVideo(e, video, inicio, x.video_fim, fim)
@@ -238,14 +241,21 @@ function ateOutroVideo(e: Tempo, video: string, inicio: number, videoFim: string
   }
   return a === null || b === null || b - a < 0.02 ? null : [a, b]
 }
-/** Narração: `linha` já é um ponto do montado; não segue nenhuma cena. */
+/** Narração no vídeo FINAL. Ela começa no ponto `linha` do montado e toca sempre em velocidade normal, mesmo por cima de cena
+ *  ou pausa acelerada: dura o que a gravação dura, sem passar do fim do vídeo. */
 export function janelaDaNarracao(e: Tempo, i: Lugar): Faixa | null {
-  const a = i.linha ?? 0, b = Math.min(a + (i.dur ?? (i.fim ?? 0) - (i.inicio ?? 0)), e.total_montado)
+  const a = montadoParaFinal(e, i.linha ?? 0), b = Math.min(a + (i.dur ?? (i.fim ?? 0) - (i.inicio ?? 0)), e.total_final)
   return b - a < 0.02 ? null : [a, b]
+}
+/** Onde uma palavra da narração (segundo `t` da gravação) cai no vídeo final. null = ficou fora (pulada no começo ou depois do fim). */
+export function palavraDaNarracao(e: Tempo, i: Lugar & { comeco?: number }, t: number): number | null {
+  const j = janelaDaNarracao(e, i), x = j && j[0] + t - (i.comeco ?? 0)
+  return j && x !== null && x >= j[0] - TOL && x < j[1] - TOL ? Math.max(x, j[0]) : null
 }
 /** Começo e fim de alguma coisa no vídeo final. */
 export function janelaFinal(e: Tempo, x: Lugar): Faixa | null {
   if (x.inteiro) return e.total_final > 0 ? [0, e.total_final] : null
+  if (x.linha !== undefined && x.linha !== null) return janelaDaNarracao(e, x)
   const j = janelaMontada(e, x)
   if (!j) return null
   const a = montadoParaFinal(e, j[0])

@@ -2,17 +2,22 @@
 // continuar mexendo; pronto, leva a Prontos e a Publicar.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, RotateCcw, Send, Smartphone, Tv, Wand2 } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
 import { useOferecerAbrirComWindows } from '../../components/FilaNoite'
+import { BotaoCelular } from '../../components/EnviarCelular'
+import { Video } from '../../components/Midia'
 import { useToast } from '../../components/Toast'
-import { Aviso, Barra, Botao } from '../../components/ui'
-import { useCanais } from '../../lib/contexto'
+import { useToastDesfazer } from '../../components/ToastDesfazer'
+import { Aviso, Barra, Botao, ErroCarregar, Esqueleto, Modal, useConfirmar } from '../../components/ui'
+import { apiFila } from '../../api/fila'
+import { useApp, useCanais } from '../../lib/contexto'
+import { useDados } from '../../lib/hooks'
 import { cx, faltam } from '../../lib/formato'
 import type { ControleProjeto } from '../../lib/destaq/controle'
-import type { EstadoRender } from '../../api/tiposDestaq'
+import type { EstadoRender, PrevisaoGerar } from '../../api/tiposDestaq'
 import { Balao } from './Balao'
 import { useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
@@ -38,8 +43,11 @@ function tudoSalvo(c: ControleProjeto): Promise<boolean> {
 export function BotaoGerar() {
   const { projeto, render, controle, largura } = useEditor()
   const toast = useToast()
+  const { mostrar: avisarPronto, fechar: fecharAviso, elemento: aviso } = useToastDesfazer(9000)
+  const { mandar } = useMandarGerar()
   const ancora = useRef<HTMLSpanElement>(null)
   const [aberto, setAberto] = useState(false)
+  const [assistindo, setAssistindo] = useState(false)
   const celular = largura === 'celular'
   const s = situacao(render, projeto.rev, projeto.rev_gerada)
   const pct = Math.min(99, Math.floor((render?.progresso ?? 0) * 100))
@@ -54,12 +62,16 @@ export function BotaoGerar() {
   const antes = useRef(render?.estado)
   const comPainel = useRef(aberto)          // com o painel aberto, ele mesmo conta: sem aviso por cima
   comPainel.current = aberto
+  useEffect(() => { if (aberto) fecharAviso() }, [aberto, fecharAviso])
   useEffect(() => {
     const acabou = antes.current === 'gerando' && !comPainel.current
-    if (acabou && render?.estado === 'pronto') toast.ok('Vídeo pronto. Está em Prontos e em Publicar.')
+    if (acabou && render?.estado === 'pronto') {
+      if ((render.rev ?? projeto.rev) < projeto.rev) avisarPronto('Vídeo pronto, sem o que você mudou depois.', () => void mandar(false), { rotulo: 'Gerar de novo', icone: RotateCcw })
+      else avisarPronto('Vídeo pronto. Está em Prontos e em Publicar.', () => setAssistindo(true), { rotulo: 'Assistir', icone: Play })
+    }
     if (acabou && render?.estado === 'erro') toast.erro('O vídeo não saiu. Clique em "Não gerou" para ver o motivo.')
     antes.current = render?.estado
-  }, [render?.estado, toast])
+  }, [render?.estado, toast]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const cara: Record<Situacao, { rotulo: string; icone?: LucideIcon; cor?: string; principal?: boolean }> = {
     nada: { rotulo: celular ? 'Gerar' : 'Gerar vídeo', principal: true },
@@ -73,22 +85,49 @@ export function BotaoGerar() {
   return (
     <span ref={ancora} className="inline-flex shrink-0" data-gerar={s}>
       <Botao variante={c.principal ? 'primario' : 'secundario'} tam="sm" icone={c.icone} aria-expanded={aberto} aria-haspopup="dialog" onMouseDown={(e) => e.preventDefault()} onClick={() => setAberto(!aberto)}
-        className={cx('num relative overflow-hidden', celular && 'h-11', c.cor)}>
+        className={cx('num relative overflow-hidden', celular && '!h-11', c.cor)}>
         {c.rotulo}
         {s === 'gerando' && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width] duration-700" style={{ width: `${pct}%` }} /></span>}
       </Botao>
       <span className="sr-only" role="status">{s === 'gerando' ? `Gerando o vídeo${pct >= 50 ? ', mais da metade' : ''}` : s === 'pronto' ? 'Vídeo pronto' : ''}</span>
-      {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo="Gerar vídeo" largura={380}><PainelGerar s={s} pct={pct} fechar={() => setAberto(false)} /></Balao>}
+      {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo="Gerar vídeo" largura={380}><PainelGerar s={s} pct={pct} fechar={() => setAberto(false)} assistir={() => { setAberto(false); setAssistindo(true) }} /></Balao>}
+      {assistindo && <JanelaPronto fechar={() => setAssistindo(false)} antigo={s === 'antigo'} />}
+      {aviso}
     </span>
   )
 }
 
-function PainelGerar({ s, pct, fechar }: { s: Situacao; pct: number; fechar: () => void }) {
+const linkPublicar = (id: string) => `/publicar?lote=${encodeURIComponent(id)}&item=E1`
+
+/** O vídeo pronto, tocando sem sair do editor. */
+function JanelaPronto({ fechar, antigo }: { fechar: () => void; antigo: boolean }) {
+  const { projeto, id, largura, relogio } = useEditor()
+  const nav = useNavigate()
+  const { dados, carregando, erro, recarregar } = useDados(() => apiDestaq.pronto(id), [id])
+  const alto = largura === 'celular' ? '!h-11' : undefined
+  const vertical = projeto.formato === 'vertical'
+  useEffect(() => relogio.pausar(), [relogio])
+  const quadro = vertical ? 'mx-auto aspect-[9/16] h-[min(58dvh,720px)] w-auto' : 'aspect-video w-full'
+  return (
+    <Modal aberto fechar={fechar} titulo={projeto.nome} largura={vertical ? 'max-w-[440px]' : 'max-w-4xl'}>
+      {dados ? <div className="overflow-hidden rounded-xl bg-black"><Video src={dados.url} poster={dados.miniatura_url} controls autoPlay playsInline className={quadro} textoSem="Vídeo pronto" /></div>
+        : carregando ? <Esqueleto className={quadro} />
+          : <ErroCarregar compacto titulo="Não consegui abrir o vídeo" erro={erro ?? 'O arquivo do vídeo pronto não está mais no lugar. Gere de novo.'} tentar={recarregar} />}
+      {antigo && <p className="mt-3 text-[13px] leading-5 text-texto2">Este vídeo é de antes das suas últimas mudanças.</p>}
+      <div className="mt-4 flex flex-wrap justify-end gap-2">
+        {dados && <BotaoCelular lote={id} item={dados.item_id} titulo={projeto.nome} tam="md" className={alto} />}
+        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
+      </div>
+    </Modal>
+  )
+}
+
+function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; fechar: () => void; assistir: () => void }) {
   const { projeto, render, id, largura } = useEditor()
   const nav = useNavigate()
   const { mandar, indo } = useMandarGerar()
-  const alto = largura === 'celular' ? 'h-11' : undefined
-  const prontos = `/lotes/${encodeURIComponent(id)}`, publicar = `/publicar?lote=${encodeURIComponent(id)}&item=E1`
+  const { parar, parando } = useParar()
+  const alto = largura === 'celular' ? '!h-11' : undefined
 
   if (s === 'gerando' || s === 'fila') {
     const mudou = render?.rev != null && render.rev < projeto.rev
@@ -103,7 +142,10 @@ function PainelGerar({ s, pct, fechar }: { s: Situacao; pct: number; fechar: () 
         ) : <p className="mt-1.5 text-[13px] leading-5 text-texto2">{render?.mensagem || 'Começa assim que chegar a vez dele.'}</p>}
         <p className="mt-3 text-[13px] leading-5 text-texto2">{s === 'fila' ? 'Pode continuar mexendo. Deixe o app aberto e o PC na tomada.' : 'Pode continuar mexendo ou fechar esta tela: o app avisa quando terminar.'}</p>
         {mudou && <Aviso className="mt-3" titulo="Você mudou coisas depois de mandar gerar">Este vídeo sai como estava antes. Quando ele terminar, é só gerar de novo.</Aviso>}
-        {s === 'fila' && <div className="mt-4 flex justify-end"><Botao className={alto} icone={Wand2} carregando={indo === 'agora'} onClick={() => void mandar(false)}>Gerar agora</Botao></div>}
+        <div className="mt-4 flex flex-wrap justify-end gap-2">
+          <Botao className={alto} icone={Square} carregando={parando} disabled={indo !== null} onClick={() => void parar(s === 'fila')}>{s === 'fila' ? 'Tirar da fila' : 'Parar'}</Botao>
+          {s === 'fila' && <Botao className={alto} icone={Wand2} carregando={indo === 'agora'} disabled={parando} onClick={() => void mandar(false)}>Gerar agora</Botao>}
+        </div>
       </>
     )
   }
@@ -112,8 +154,8 @@ function PainelGerar({ s, pct, fechar }: { s: Situacao; pct: number; fechar: () 
       <Titulo icone={CheckCircle2}>Vídeo pronto</Titulo>
       <p className="mt-1.5 text-[13px] leading-5 text-texto2">Está em Prontos e em Publicar. Se mudar alguma coisa aqui, dá para gerar de novo.</p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <Botao icone={Eye} className={alto} onClick={() => nav(prontos)}>Ver o vídeo</Botao>
-        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(publicar)}>Publicar</Botao>
+        <Botao icone={Eye} className={alto} onClick={assistir}>Ver o vídeo</Botao>
+        <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
       </div>
     </>
   )
@@ -123,15 +165,26 @@ function PainelGerar({ s, pct, fechar }: { s: Situacao; pct: number; fechar: () 
       {s === 'antigo' && (
         <div className="mb-4 flex items-center gap-3 rounded-xl border border-linha bg-painel2/60 px-3.5 py-2.5">
           <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto2">Já existe um vídeo pronto, de antes das últimas mudanças.</p>
-          <Botao tam="sm" icone={Eye} className={alto} onClick={() => nav(prontos)}>Ver</Botao>
+          <Botao tam="sm" icone={Eye} className={alto} onClick={assistir}>Ver</Botao>
         </div>
       )}
-      <Resumo fechar={fechar} />
-      <Botoes s={s} mandar={mandar} indo={indo} />
+      <AntesDeGerar s={s} mandar={mandar} indo={indo} fechar={fechar} />
     </>
   )
 }
 const Titulo = ({ children, icone: Icone }: { children: ReactNode; icone?: LucideIcon }) => <h3 className="flex items-center gap-2 text-[15px] font-semibold text-texto">{Icone && <Icone className="h-[18px] w-[18px] text-sucesso" aria-hidden />}{children}</h3>
+
+/** O app diz quanto leva e o que não vai entrar. Sem resposta (app fechado), fica o que a tela já sabe. */
+function AntesDeGerar({ fechar, ...b }: { s: Situacao; fechar: () => void } & ReturnType<typeof useMandarGerar>) {
+  const { id, projeto } = useEditor()
+  const { dados } = useDados(() => apiDestaq.previsaoDeGerar(id), [id, projeto.rev])
+  return (
+    <>
+      <Resumo fechar={fechar} avisos={dados?.avisos ?? []} />
+      <Botoes {...b} previsao={dados} />
+    </>
+  )
+}
 
 function useMandarGerar() {
   const { id, controle } = useEditor()
@@ -153,32 +206,74 @@ function useMandarGerar() {
   return { mandar, indo }
 }
 
-function Botoes({ s, mandar, indo }: { s: Situacao; mandar: (noite: boolean) => Promise<void>; indo: 'agora' | 'noite' | null }) {
+function useParar() {
+  const { id, controle } = useEditor()
+  const toast = useToast()
+  const confirmar = useConfirmar()
+  const [parando, setParando] = useState(false)
+  async function parar(naFila: boolean) {
+    if (!(await confirmar(naFila
+      ? { titulo: 'Tirar este vídeo da fila?', texto: 'Ele não vai ser gerado. O projeto continua como está.', confirmar: 'Tirar da fila' }
+      : { titulo: 'Parar de gerar?', texto: 'O que já foi feito deste vídeo se perde, e gerar de novo começa do zero. O projeto continua como está.', confirmar: 'Parar', perigo: true }))) return
+    setParando(true)
+    try {
+      await apiDestaq.pararDeGerar(id)
+      await controle.consultar()
+      toast.info(naFila ? 'Saiu da fila.' : 'Parei de gerar.')
+    } catch (e) { toast.erro(e) } finally { setParando(false) }
+  }
+  return { parar, parando }
+}
+
+const uns = (s: number) => { const m = Math.round(s / 60); return m < 1 ? 'menos de 1 min' : m === 1 ? '1 min' : m < 60 ? `uns ${m} min` : `umas ${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}` }
+
+/** Quanto leva, se tem vídeo na frente e quando é "à noite". */
+function Tempo({ previsao }: { previsao?: PrevisaoGerar }) {
+  const { id } = useEditor()
+  const { atividade } = useApp()
+  const { dados: noite } = useDados(() => apiFila.ver(), [])
+  const naFrente = (atividade?.trabalhos ?? []).filter((t) => t.tipo === 'renderizacao' && t.lote !== id)
+  const espera = naFrente.reduce((s, t) => s + (t.eta_s ?? NaN), 0)
+  const agora = [
+    previsao?.previsao_s ? `Agora: leva ${uns(previsao.previsao_s)} neste PC${previsao.aprendido ? '' : ' (aproximado)'}.` : 'Agora: o tempo aparece assim que começar.',
+    naFrente.length > 0 && (naFrente.length === 1 ? 'Tem outro vídeo na frente: ' : `Tem ${naFrente.length} vídeos na frente: `) + (espera >= 0 ? `começa em ${uns(espera)}.` : 'começa quando terminar.'),
+  ].filter(Boolean).join(' ')
+  return (
+    <ul className="num mt-4 space-y-1.5 text-[13px] leading-[18px] text-texto2" aria-label="Quanto tempo leva">
+      <li className="flex gap-2"><Clock className="mt-px h-4 w-4 shrink-0" aria-hidden />{agora}</li>
+      <li className="flex gap-2"><Moon className="mt-px h-4 w-4 shrink-0" aria-hidden />À noite: começa {noite?.comeca ?? 'de madrugada'}, com o PC ligado e o app aberto.</li>
+    </ul>
+  )
+}
+
+function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: PrevisaoGerar; mandar: (noite: boolean) => Promise<void>; indo: 'agora' | 'noite' | null }) {
   const { edl, salvar, largura } = useEditor()
   const celular = largura === 'celular'
   const semVideo = edl.total_final <= 0, fechado = salvar === 'esperando_app'
   return (
     <>
+      {!semVideo && !fechado && <Tempo previsao={previsao} />}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        <Botao icone={Moon} className={cx(celular && 'h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>
-        <Botao variante="primario" icone={s === 'erro' ? RotateCcw : Wand2} className={cx(celular && 'h-11 flex-1')} disabled={semVideo || fechado || indo === 'noite'} carregando={indo === 'agora'} onClick={() => void mandar(false)}>
+        <Botao icone={Moon} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>
+        <Botao variante="primario" icone={s === 'erro' ? RotateCcw : Wand2} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'noite'} carregando={indo === 'agora'} onClick={() => void mandar(false)}>
           {s === 'erro' ? 'Tentar de novo' : s === 'antigo' ? 'Gerar de novo' : 'Gerar agora'}
         </Botao>
       </div>
-      <p className="mt-2.5 text-right text-[12px] leading-4 text-texto3">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? 'O app está fechado. Abra pelo atalho Destaq para gerar.' : 'Dá para continuar mexendo enquanto gera.'}</p>
+      <p className="mt-2.5 text-right text-[12px] leading-4 text-texto3">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? 'O app está fechado. Abra pelo atalho Destaq para gerar.' : 'Dá para continuar mexendo ou fechar esta tela enquanto gera.'}</p>
     </>
   )
 }
 
 /** Como o vídeo vai sair e o que fica de fora. */
-function Resumo({ fechar }: { fechar: () => void }) {
-  const { projeto, preparo, edl, setAba, largura } = useEditor()
+function Resumo({ fechar, avisos }: { fechar: () => void; avisos: string[] }) {
+  const { projeto, preparo, edl, setAba, largura, mandar } = useEditor()
   const { canalDe } = useCanais()
-  const alto = largura === 'celular' ? 'h-11' : undefined
+  const alto = largura === 'celular' ? '!h-11' : undefined
   const vertical = projeto.formato === 'vertical'
   const ouvindo = new Set(projeto.pedidos.filter((p) => p.estado === 'esperando').map((p) => p.n))
   const semResposta = new Set([...projeto.pedidos.filter((p) => p.estado === 'pendente').map((p) => p.n), ...projeto.pendencias.map((p) => p.n)].filter((n) => !ouvindo.has(n))).size
   const baixando = projeto.itens.filter((i) => i.ligado && i.estado === 'esperando')
+  const falharam = projeto.itens.filter((i) => i.ligado && i.estado === 'erro')
   const usados = new Set(projeto.trechos.map((t) => t.video))
   const sumidos = projeto.videos.filter((v) => usados.has(v.id) && (v.sumiu || preparo[v.id]?.arquivo === 'sumiu'))
   const nomes = baixando.slice(0, 2).map((i) => `"${nomeItem(i)}"`).join(' e ') + (baixando.length > 2 ? ` e mais ${baixando.length - 2}` : '')
@@ -187,7 +282,9 @@ function Resumo({ fechar }: { fechar: () => void }) {
     ...(semResposta ? [{ chave: 'pend', texto: semResposta === 1 ? '1 pedido espera a sua resposta no chat.' : `${semResposta} pedidos esperam a sua resposta no chat.`,
       acao: <Botao tam="sm" className={alto} onClick={() => { if (largura !== 'pc') setAba('chat'); fechar() }}>Ver no chat</Botao> }] : []),
     ...(ouvindo.size ? [{ chave: 'ouv', texto: ouvindo.size === 1 ? '1 pedido espera o app terminar de ouvir o vídeo.' : `${ouvindo.size} pedidos esperam o app terminar de ouvir o vídeo.` }] : []),
-    ...(baixando.length ? [{ chave: 'baix', texto: `${nomes} ${baixando.length === 1 ? 'ainda está baixando' : 'ainda estão baixando'}.` }] : []),
+    ...falharam.map((i) => ({ chave: i.id, texto: `"${nomeItem(i)}" não baixou.`, acao: <Botao tam="sm" className={alto} onClick={() => mandar([{ op: 'midia.mudar', id: i.id, ref: i.ref, estado: 'esperando' }])}>Tentar de novo</Botao> })),
+    // o app já conta o que está baixando
+    ...(baixando.length && !avisos.some((x) => /baixando/i.test(x)) ? [{ chave: 'baix', texto: `${nomes} ${baixando.length === 1 ? 'ainda está baixando' : 'ainda estão baixando'}.` }] : []),
   ]
   // só o canal que pediu vídeos longos (para o TikTok pagar) ouve falar disso
   const curto = vertical && edl.total_final > 0 && edl.total_final < 65 && (canalDe(projeto.canal)?.lote?.longos ?? 0) > 0
@@ -199,10 +296,11 @@ function Resumo({ fechar }: { fechar: () => void }) {
         <Dado nome="Formato">{vertical ? <Smartphone className="h-4 w-4 text-texto2" aria-hidden /> : <Tv className="h-4 w-4 text-texto2" aria-hidden />}{vertical ? 'Em pé' : 'Deitado'}<span className="num text-[13px] font-normal text-texto2">{vertical ? '9:16' : '16:9'}</span></Dado>
       </dl>
       {curto && <Aviso tipo="alerta" className="mt-3" titulo="Curto para o TikTok pagar">Neste canal o vídeo precisa passar de 65 segundos, e este tem {duracao(edl.total_final)}.</Aviso>}
-      {fora.length > 0 && (
+      {fora.length + avisos.length > 0 && (
         <section className="mt-4">
-          <h4 className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><AlertTriangle className="h-4 w-4 text-atencao" aria-hidden />O que não vai entrar</h4>
+          <h4 className="flex items-center gap-1.5 text-[13px] font-medium text-texto"><AlertTriangle className="h-4 w-4 text-atencao" aria-hidden />{fora.length ? 'O que não vai entrar' : 'Antes de gerar'}</h4>
           <ul className="mt-1.5 divide-y divide-linha">
+            {avisos.map((x) => <li key={x} data-aviso className="flex min-h-10 items-center py-1.5 text-[13px] leading-[18px] text-texto2 [overflow-wrap:anywhere]">{x}</li>)}
             {fora.map((x) => <li key={x.chave} className="flex min-h-10 items-center gap-3 py-1.5"><span className="min-w-0 flex-1 text-[13px] leading-[18px] text-texto2 [overflow-wrap:anywhere]">{x.texto}</span>{x.acao}</li>)}
           </ul>
         </section>

@@ -2,21 +2,21 @@
 import { createContext, memo, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { MutableRefObject, RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { FastForward, Pause, Scissors, Undo2 } from 'lucide-react'
+import { FastForward, Mic, Pause, Scissors, Undo2 } from 'lucide-react'
 import type { JeitoPausa, Preparo } from '../../../api/tiposDestaq'
 import { Barra, Botao, Segmentado } from '../../../components/ui'
-import { finalMaisPerto } from '../../../lib/destaq/edl.ts'
 import type { Edl } from '../../../lib/destaq/edl.ts'
 import { cx } from '../../../lib/formato'
 import type { Editor } from '../editor'
 import { duracao, mmssCurto } from '../nomes'
 import { semFoco } from './comum'
+import { pontoFinal } from './fala'
 import type { Escolha, LinhaFala, ModeloFala, PalavraTela } from './fala'
 import { Flutuante } from './Flutuante'
 
 interface ValorFala {
   escolha: Escolha; modelo: ModeloFala; edl: Edl; celular: boolean; preparo: Preparo; muitos: boolean
-  forcar: MutableRefObject<Map<number, () => void>>; mandar: Editor['mandar']; irPara: Editor['irPara']; marcar: () => void
+  forcar: MutableRefObject<Map<number, () => void>>; mandar: Editor['mandar']; /** leva o vídeo a um instante da câmera ou da narração */ irPara: (quem: string, s: number) => void; marcar: () => void
 }
 export const CtxFala = createContext<ValorFala>(null!)
 export const JEITOS: { valor: JeitoPausa; rotulo: string }[] = [{ valor: 'manter', rotulo: 'Deixar' }, { valor: 'acelerar', rotulo: 'Acelerar' }, { valor: 'cortar', rotulo: 'Cortar' }]
@@ -42,22 +42,35 @@ export function Bloco({ n, linhas, raiz }: { n: number; linhas: LinhaFala[]; rai
   return (
     <div ref={el} style={perto ? undefined : { height: altura.current || chute }}>
       {perto && linhas.map((l) => l.tipo === 'frase'
-        ? <Frase key={l.id} l={l} hora={mmssCurto(finalMaisPerto(edl, l.video, l.inicio))} palavras={modelo.palavras.slice(l.de, l.ate + 1)} />
-        : l.tipo === 'video' ? <TituloVideo key={l.id} l={l} /> : <Cortado key={l.id} l={l} />)}
+        ? <Frase key={l.id} l={l} hora={mmssCurto(pontoFinal(modelo, edl, l.video, l.inicio))} palavras={modelo.palavras.slice(l.de, l.ate + 1)} />
+        : l.tipo === 'video' ? <TituloVideo key={l.id} l={l} /> : l.tipo === 'narracao' ? <TituloNarracao key={l.id} l={l} /> : <Cortado key={l.id} l={l} />)}
+    </div>
+  )
+}
+
+function TituloNarracao({ l }: { l: Extract<LinhaFala, { tipo: 'narracao' }> }) {
+  const recado = l.estado === 'vazio' || l.estado === 'ouvindo' ? 'Ouvindo a gravação. O texto aparece sozinho.'
+    : l.estado === 'sem_fala' ? 'Não achei fala nesta gravação.'
+      : l.toca ? 'Só para ler: clique numa palavra para ir até ela.' : 'Nada do que ela diz toca no vídeo. Mude o começo dela ou estique a ponta na linha do tempo.'
+  return (
+    <div data-narracao={l.item} className="mb-1 mt-3 px-1 first:mt-1">
+      <h3 className="flex items-center gap-2 text-[13px] font-semibold tracking-normal text-texto"><Mic className="h-3.5 w-3.5 shrink-0 text-texto2" aria-hidden /><span className="shrink-0">Narração</span>{l.nome && <span className="truncate font-sans text-[12px] font-normal text-texto3" title={l.nome}>{l.nome}</span>}</h3>
+      <p className="mt-1 text-[13px] leading-5 text-texto2">{recado}</p>
     </div>
   )
 }
 
 function TituloVideo({ l }: { l: Extract<LinhaFala, { tipo: 'video' }> }) {
-  const { preparo, muitos } = useContext(CtxFala)
+  const { preparo, muitos, modelo } = useContext(CtxFala)
   const f = preparo[l.video]?.fala
   const recado = l.estado === 'sem_fala' ? 'Ninguém fala neste vídeo. Para mexer nele, pare no ponto certo e peça no chat com “aqui”.'
     : f?.estado === 'erro' ? 'Não consegui ouvir este vídeo. Dá para editar do mesmo jeito, parando no ponto certo.'
       : f?.estado === 'fila' || l.estado === 'vazio' ? 'Ainda vou ouvir este vídeo.' : f?.estado === 'fazendo' ? `Ouvi até ${mmssCurto(f.ate_s ?? 0)}. O resto aparece sozinho.` : ''
-  if (!muitos && !recado) return null
+  const nomear = muitos || modelo.narracoes.length > 0
+  if (!nomear && !recado) return null
   return (
     <div className="mb-1 mt-3 px-1 first:mt-1">
-      {muitos && <h3 className="flex items-baseline gap-2 text-[13px] font-semibold tracking-normal text-texto"><span className="shrink-0">Vídeo {l.n}</span><span className="truncate font-sans text-[12px] font-normal text-texto3" title={l.nome}>{l.nome}</span></h3>}
+      {nomear && <h3 className="flex items-baseline gap-2 text-[13px] font-semibold tracking-normal text-texto"><span className="shrink-0">{muitos ? `Vídeo ${l.n}` : 'Vídeo'}</span><span className="truncate font-sans text-[12px] font-normal text-texto3" title={l.nome}>{l.nome}</span></h3>}
       {recado && <p className="mt-1 text-[13px] leading-5 text-texto2">{recado}</p>}
     </div>
   )

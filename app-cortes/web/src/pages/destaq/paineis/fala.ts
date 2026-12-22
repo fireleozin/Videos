@@ -1,9 +1,10 @@
 // A fala como texto: junta o que foi ouvido com o que a pessoa já mexeu (riscou, corrigiu, escondeu, cortou). Sem React.
-import type { Fala, FalaVideo, Projeto } from '../../../api/tiposDestaq'
-import { cortados } from '../../../lib/destaq/edl.ts'
+import type { Fala, FalaVideo, Item, Projeto } from '../../../api/tiposDestaq'
+import { cortados, finalMaisPerto, janelaDaNarracao, palavraDaNarracao } from '../../../lib/destaq/edl.ts'
 import type { Edl, PausaEdl } from '../../../lib/destaq/edl.ts'
+import { ehNarracao } from '../nomes.ts'
 
-/** `k` é a posição da palavra na fala do projeto inteiro. */
+/** `k` é a posição da palavra na fala do projeto inteiro. Na narração gravada, `video` é o id do item e os tempos são os da gravação. */
 export interface PalavraTela {
   k: number; video: string; ini: number; fim: number; dito: string; texto: string
   risco: string | null; escondida: boolean; muda: boolean; trocada: boolean; cortada: boolean
@@ -15,8 +16,11 @@ export interface PalavraTela {
 export type LinhaFala =
   | { tipo: 'video'; id: string; video: string; nome: string; n: number; estado: FalaVideo['estado'] | 'vazio' }
   | { tipo: 'frase'; id: string; video: string; inicio: number; fim: number; de: number; ate: number; sinal: string }
+  | { tipo: 'narracao'; id: string; item: string; nome: string; estado: FalaVideo['estado'] | 'vazio'; /** alguma palavra dela toca no vídeo */ toca: boolean }
   | { tipo: 'cortado'; id: string; video: string; inicio: number; fim: number; texto: string }
-export interface ModeloFala { palavras: PalavraTela[]; linhas: LinhaFala[]; /** [primeira, última + 1] de cada vídeo */ faixas: Record<string, [number, number]> }
+export interface ModeloFala { palavras: PalavraTela[]; linhas: LinhaFala[]; /** [primeira, última + 1] de cada vídeo */ faixas: Record<string, [number, number]>
+  /** narrações, na ordem em que entram: o texto delas é só para ler */
+  narracoes: Item[] }
 
 export const limpar = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]/gu, '')
 const dentro = (a: number, b: number, x: { inicio: number; fim: number }) => Math.min(b, x.fim) - Math.max(a, x.inicio) > (b - a) / 2
@@ -26,10 +30,37 @@ export function ordemDosVideos(p: Projeto) {
   return [...usados, ...p.videos.map((v) => v.id).filter((v) => !usados.includes(v))].flatMap((id) => p.videos.find((v) => v.id === id) ?? [])
 }
 
+/** As gravações ligadas, na ordem em que entram no vídeo. */
+export const narracoesDe = (p: Projeto) => p.itens.filter((i) => ehNarracao(i) && i.ligado).sort((a, b) => (a.linha ?? 0) - (b.linha ?? 0))
+/** Onde uma palavra cai no vídeo pronto, seja da câmera ou da narração. */
+export function pontoFinal(m: ModeloFala, edl: Edl, quem: string, s: number): number {
+  const i = m.narracoes.find((x) => x.id === quem)
+  return i ? palavraDaNarracao(edl, i, s) ?? janelaDaNarracao(edl, i)?.[0] ?? 0 : finalMaisPerto(edl, quem, s)
+}
+
 export function montarFala(p: Projeto, fala: Fala, edl: Edl): ModeloFala {
   const palavras: PalavraTela[] = [], linhas: LinhaFala[] = [], faixas: ModeloFala['faixas'] = {}
   const cortes = cortados(p, edl)
   const todas = p.legenda.trocas.filter((t) => t.todas).map((t) => ({ de: t.de.split(/\s+/).map(limpar).filter(Boolean), para: t.para })).filter((t) => t.de.length)
+  const narracoes = narracoesDe(p)
+  for (const i of narracoes) {
+    const f = fala[i.id], base = palavras.length
+    const titulo: Extract<LinhaFala, { tipo: 'narracao' }> = { tipo: 'narracao', id: `n:${i.id}`, item: i.id, nome: i.nome || '', estado: f?.estado ?? 'vazio', toca: false }
+    linhas.push(titulo)
+    for (const fr of f?.frases ?? []) {
+      // o que foi aparado ou passou do fim do vídeo não toca: não aparece
+      const de = palavras.length
+      for (const [ini, fim, dito] of fr.palavras) {
+        if (palavraDaNarracao(edl, i, ini) === null) continue
+        palavras.push({ k: palavras.length, video: i.id, ini, fim, dito, texto: dito, trocada: false, engolida: false, pausa: null, risco: null, escondida: false, muda: false, cortada: false })
+      }
+      if (palavras.length === de) continue
+      const ws = palavras.slice(de)
+      linhas.push({ tipo: 'frase', id: `f:${i.id}:${ws[0].ini}`, video: i.id, inicio: ws[0].ini, fim: ws[ws.length - 1].fim, de, ate: palavras.length - 1, sinal: ws.map((w) => w.texto).join('|') })
+      titulo.toca = true
+    }
+    faixas[i.id] = [base, palavras.length]
+  }
   ordemDosVideos(p).forEach((v, n) => {
     const f = fala[v.id]
     linhas.push({ tipo: 'video', id: `v:${v.id}`, video: v.id, nome: v.nome, n: n + 1, estado: f?.estado ?? 'vazio' })
@@ -92,7 +123,20 @@ export function montarFala(p: Projeto, fala: Fala, edl: Edl): ModeloFala {
     }
     ate(Infinity)
   })
-  return { palavras, linhas, faixas }
+  return { palavras, linhas, faixas, narracoes }
+}
+
+/** Depois deste tempo calada, a vez volta para a fala da cena (a legenda do vídeo pronto faz igual). */
+const CALADA = 1
+/** A palavra da vez no instante `t` do vídeo pronto: a da narração enquanto ela fala, senão a da cena. */
+export function palavraDaVez(m: ModeloFala, edl: Edl, t: number, cena: { video: string; s: number } | null): number {
+  for (const i of m.narracoes) {
+    const j = janelaDaNarracao(edl, i)
+    if (!j || t < j[0] - 0.02 || t >= j[1]) continue
+    const s = t - j[0] + (i.comeco ?? 0), k = palavraEm(m, i.id, s)
+    if (k >= 0 && s < m.palavras[k].fim + CALADA) return k
+  }
+  return cena ? palavraEm(m, cena.video, cena.s) : -1
 }
 
 /** Palavra que está sendo dita em `s` (ou a última que já foi), na fala do vídeo. −1 = antes da primeira. */

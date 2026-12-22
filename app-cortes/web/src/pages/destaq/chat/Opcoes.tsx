@@ -28,9 +28,10 @@ export function Opcoes({ opcoes, escolher, acao }: { opcoes: OpcaoChat[]; escolh
         return (
           <li key={o.id} className="flex items-stretch gap-1.5">
             {daParaOuvir && <BotaoIcone icone={eu ? Square : daFala ? Play : Volume2} rotulo={eu ? 'Parar' : daFala ? `Ver no vídeo, em ${horas[k]}` : `Ouvir ${nome}`}
-              className={cx('h-auto min-h-[40px] w-10 border', celular && 'w-11', eu ? 'border-primario-borda text-texto' : 'border-linha')} onMouseDown={(e) => e.preventDefault()} onClick={() => alternar(o)} />}
+              className={cx('h-auto min-h-[40px] w-10 border', celular && '!w-11', eu ? 'border-primario-borda text-texto' : 'border-linha')} onMouseDown={(e) => e.preventDefault()} onClick={() => alternar(o)} />}
             <button type="button" onClick={() => { parar(); escolher(o.id) }} title={`${acao}: ${nome}`} aria-label={`${acao}: ${horas[k] ? `${horas[k]}, ` : ''}${nome}`}
               className="flex min-h-[40px] min-w-0 flex-1 items-center gap-2 rounded-[10px] border border-linha bg-painel px-2.5 py-1.5 text-left text-[14px] leading-5 text-texto2 transition-colors hover:border-primario-borda hover:bg-painel3">
+              {o.cor && <span className="h-5 w-5 shrink-0 rounded-full border border-contorno" style={{ backgroundColor: o.cor }} aria-hidden data-cor={o.cor} />}
               {o.url && o.midia === 'imagem' && <img src={o.url} alt="" className="h-8 w-8 shrink-0 rounded object-contain" />}
               {o.midia === 'video' && o.url && <video key={eu ? 'toca' : 'parado'} src={o.url} autoPlay={eu} muted={!eu} playsInline preload="metadata" onEnded={parar} className={cx('shrink-0 rounded bg-fundo object-cover', eu ? 'h-20 w-28' : 'h-9 w-12')} />}
               {horas[k] && <span className="num shrink-0 text-[13px] font-medium text-texto">{horas[k]}</span>}

@@ -27,7 +27,7 @@ interface Props {
   aoAvisar: (t: string) => void
 }
 export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAqui, altura, aoAvisar }: Props) {
-  const { edl, projeto, selecao, escolher, relogio, mandar, largura } = useEditor()
+  const { edl, projeto, selecao, escolher, relogio, mandar, largura, abrirLinha } = useEditor()
   const vertical = projeto.formato === 'vertical'
   const linhas = useMemo(() => linhasDoAss(ass), [ass])
   const [W, H] = useMemo(() => playRes(ass), [ass])
@@ -129,7 +129,8 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
         puxando.current = a.i.id
         relogio.pausar()
         el.toggleAttribute('data-puxando', true)
-        if (escolhido !== a.i.id) escolher({ tipo: 'item', id: a.i.id })
+        // no celular, abrir os ajustes muda o tamanho da prévia: só depois de soltar
+        if (escolhido !== a.i.id && largura !== 'celular') escolher({ tipo: 'item', id: a.i.id })
       }
       if (alca) {
         fator = Math.hypot(ev.clientX - cx, ev.clientY - cy) / longe0
@@ -144,19 +145,25 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
       }
       if (!raf) raf = requestAnimationFrame(desenhar)
     }
-    const fim = (ev: PointerEvent) => {
+    const esc = (ev: KeyboardEvent) => { if (ev.key === 'Escape') { ev.preventDefault(); ev.stopImmediatePropagation(); fim(ev) } }
+    const fim = (ev: Event) => {
       alvo.removeEventListener('pointermove', mover); alvo.removeEventListener('pointerup', fim); alvo.removeEventListener('pointercancel', fim)
+      window.removeEventListener('keydown', esc, true); window.removeEventListener('blur', fim)
       cancelAnimationFrame(raf)
       guiar(false, false)
       puxando.current = null
       el.removeAttribute('data-puxando')
-      if (!comecou) { if (ev.type === 'pointerup') escolher({ tipo: 'item', id: a.i.id }); return }
-      if (ev.type === 'pointerup') aplicar(a, x, y, fator)
+      if (!comecou) { if (ev.type === 'pointerup') escolherNoVideo(a); return }
+      if (ev.type === 'pointerup') { aplicar(a, x, y, fator); if (largura === 'celular') escolherNoVideo(a) }
       else { x = a.x; y = a.y; fator = 1; desenhar() }
       legenda.current?.provisorio(null)
     }
     alvo.addEventListener('pointermove', mover); alvo.addEventListener('pointerup', fim); alvo.addEventListener('pointercancel', fim)
+    window.addEventListener('keydown', esc, true); window.addEventListener('blur', fim)
   }
+
+  // no celular, os ajustes ficam no lugar da linha do tempo: tocar no vídeo leva a eles
+  const escolherNoVideo = (a: Alvo) => { escolher({ tipo: 'item', id: a.i.id }); abrirLinha(false) }
 
   const teclas = (e: React.KeyboardEvent, a: Alvo) => {
     const d = e.shiftKey ? 5 : 1
@@ -164,8 +171,8 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (s) aplicar(a, prender(a.x + s[0], 2, 98), prender(a.y + s[1], 2, 98), 1, `lugar-${a.i.id}`)
     else if (e.key === '+' || e.key === '=' || e.key === '-') aplicar(a, a.x, a.y, e.key === '-' ? 1 / 1.1 : 1.1, `tamanho-${a.i.id}`)
-    else if (e.key === 'Enter') escolher({ tipo: 'item', id: a.i.id })
-    else if (e.key === ' ') relogio.alternar()
+    else if (e.key === 'Enter') escolherNoVideo(a)
+    else if (e.key === ' ') { if (!e.repeat) relogio.alternar() }
     else return
     e.preventDefault()
   }

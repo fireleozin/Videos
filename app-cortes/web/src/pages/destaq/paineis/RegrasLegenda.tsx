@@ -1,17 +1,18 @@
 // Nada escolhido: o jeito da legenda do vídeo todo, com uma amostra que muda na hora, e o formato do vídeo.
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, RectangleHorizontal, RectangleVertical, RotateCcw } from 'lucide-react'
-import { api } from '../../../api/client'
 import type { AparenciaLegenda } from '../../../api/types'
 import type { ChaveRegra, Formato, Projeto } from '../../../api/tiposDestaq'
 import { AmostraLegenda } from '../../../components/LegendaPrevia'
 import { Botao, Interruptor, Segmentado, useConfirmar } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
-import { LEGENDAS_PADRAO, nomeLegenda } from '../../../lib/estilos'
+import { nomeLegenda } from '../../../lib/estilos'
 import { setasRadio } from '../../../lib/teclado'
 import { useEditor } from '../editor'
 import { Cores, DeslizanteOp, Linha, Secao, semFoco, useGrupo, useLegendaDoCanal } from './comum'
 
+/** Os que o app sabe fazer; qualquer outro é recusado (ESTILOS_LEGENDA, em cortes_app/destaq/ops.py). */
+const ESTILOS = ['padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'explosao', 'uma_palavra', 'minimalista', 'revelar', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa', 'branca']
 interface Dinheiro { cor: string; prefixo: boolean }
 const VERDE = '#3EE58A'
 function lerRegras(p: Projeto, l: AparenciaLegenda) {
@@ -100,13 +101,8 @@ function EscolhaEstilo({ r, base, mudar }: { r: Regras; base: AparenciaLegenda; 
   const { projeto } = useEditor()
   const [aberto, setAberto] = useState(false)
   const caixa = useRef<HTMLDivElement>(null)
-  const [lista, setLista] = useState(LEGENDAS_PADRAO)
   useEffect(() => {
-    if (!aberto) return
-    caixa.current?.scrollIntoView({ block: 'start' })
-    let vivo = true
-    api.opcoesAparencia().then((o) => { if (vivo && o.estilos_legenda?.length) setLista(o.estilos_legenda) }).catch(() => { /* fica a lista curta */ })
-    return () => { vivo = false }
+    if (aberto) caixa.current?.scrollIntoView({ block: 'start' })
   }, [aberto])
   const l = { ...base, cor: r.cor, cor_destaque: r.destaque }
   if (projeto.formato === 'horizontal') return null
@@ -115,8 +111,8 @@ function EscolhaEstilo({ r, base, mudar }: { r: Regras; base: AparenciaLegenda; 
       <Botao className="w-full !justify-between" aria-expanded={aberto} onClick={() => setAberto(!aberto)}><span>{nomeLegenda(r.estilo).nome}</span><ChevronDown className={cx('h-4 w-4 text-texto2 transition-transform', aberto && 'rotate-180')} aria-hidden /></Botao>
       {aberto && (
         <div role="radiogroup" aria-label="Estilo da legenda" className="mt-2 grid grid-cols-2 gap-1.5">
-          {lista.map((id) => (
-            <button key={id} type="button" role="radio" aria-checked={id === r.estilo} tabIndex={id === r.estilo ? 0 : -1} title={nomeLegenda(id).texto} onClick={() => mudar(id)} onKeyDown={(e) => setasRadio(e, lista, id, mudar)}
+          {ESTILOS.map((id) => (
+            <button key={id} type="button" role="radio" aria-checked={id === r.estilo} tabIndex={id === r.estilo ? 0 : -1} title={nomeLegenda(id).texto} onClick={() => mudar(id)} onKeyDown={(e) => setasRadio(e, ESTILOS, id, mudar)}
               className={cx('rounded-[10px] border p-1 text-left transition-colors', id === r.estilo ? 'border-primario-borda bg-primario-fundo shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha bg-painel2 hover:border-linha2')}>
               <AmostraLegenda estilo={id} l={l} altura={44} />
               <span className="block truncate px-1 pt-1 text-[12px] leading-4 text-texto">{nomeLegenda(id).nome}</span>

@@ -10,6 +10,7 @@ import { Botao } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useGuardado } from '../../lib/guardado'
 import { janelaDaMusica, janelaFinal, paraFinal } from '../../lib/destaq/edl.ts'
+import { Balao } from './Balao'
 import { useEditor } from './editor'
 import { useArquivosDasMusicas, useArquivosDosItens } from './previa/acervoPrevia'
 import { ApontarPlaca } from './previa/ApontarPlaca'
@@ -18,7 +19,8 @@ import { CamadaMidia } from './previa/CamadaMidia'
 import { CamadaToque } from './previa/CamadaToque'
 import { CamadaVideo } from './previa/CamadaVideo'
 import { fontesDoAss } from './previa/fontes.ts'
-import { Mistura, ganhoDe, juntarFalas } from './previa/mistura'
+import { LONGA, Mistura, baixasDaVoz, ganhoDe, ganhosDaMusica, juntarFalas } from './previa/mistura'
+import type { Item } from '../../api/tiposDestaq'
 import type { MusicaMarcada, SomMarcado } from './previa/mistura'
 import { BarraMomento, QuadroMomento, useMomento } from './previa/Momento'
 import { useLegenda } from './previa/useLegenda'
@@ -31,7 +33,7 @@ export function Previa() {
   const { projeto, relogio, largura, momento } = ed
   const vertical = projeto.formato === 'vertical'
   const p = usePlayer()
-  const arquivos = useArquivosDosItens(projeto.itens)
+  const arquivos = useArquivosDosItens(projeto.id, projeto.itens)
   const { ass, trocarAqui } = useLegenda(ed.id, projeto.rev, ed.fala, ed.pendentes)
   const fontes = useMemo(() => fontesDoAss(ass), [ass])
   const legenda = useRef<ControleAss>(null)
@@ -63,7 +65,7 @@ export function Previa() {
           {ass && tam.l > 0 && <AssAoVivo ref={legenda} ass={ass} tempo={p.player.current?.montado ?? 0} largura={tam.l} altura={tam.a} fontes={fontes} aoQuadro={p.aoQuadro} />}
           {zonas && vertical && <SobreposicaoZonas plataforma="tiktok" />}
           {tam.a > 0 && !momento && <CamadaToque p={p} ass={ass} legenda={legenda} trocarAqui={trocarAqui} altura={tam.a} aoAvisar={setConflito} />}
-          <ApontarPlaca />
+          <ApontarPlaca p={p} />
           {p.esperando && !momento && <span className="dc-camada z-20 flex items-center justify-center" role="status" aria-label="Abrindo o vídeo"><Loader2 className="h-8 w-8 animate-spin text-white drop-shadow" aria-hidden /></span>}
           {m && <QuadroMomento m={m} volume={volume} />}
         </div>
@@ -80,8 +82,8 @@ function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: 
   const { video, fonte, ruim } = p.agora
   const v = preparo[video], placa = protecoes.some((x) => x.id === 'placa' && x.ligada)
   const sumiu = !!projeto.videos.find((x) => x.id === video)?.sumiu
-  let texto = ''
-  if (fonte === 'original' && placa && previaOriginal) texto = 'Aqui a placa ainda aparece; no vídeo pronto sai borrada.'
+  let texto = '', curto = 'Imagem de amostra'
+  if (fonte === 'original' && placa && previaOriginal) { curto = 'Placa sem borrão na prévia'; texto = 'Aqui a placa ainda aparece; no vídeo pronto sai borrada.' }
   else if (fonte === 'sem' && v && !sumiu && v.base.estado !== 'erro') {
     if (v.base.estado !== 'ok') texto = ruim ? 'Este navegador não abre a filmagem. A imagem é uma amostra até a prévia ficar pronta.' : 'A imagem é uma amostra até a prévia ficar pronta.'
     else if (!MOCK) texto = 'Não consegui abrir a prévia deste vídeo. A imagem é uma amostra.'
@@ -89,14 +91,26 @@ function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: 
   const cartao = 'rounded-lg border border-linha2 bg-painel/95 px-2.5 py-1.5 text-[12px] leading-4 text-texto2'
   return (
     <div className="dc-recados" aria-live="polite">
-      {texto && <p className={cartao} data-recado="fonte">{texto}</p>}
+      {texto && (largura === 'celular' ? <RecadoCurto curto={curto} texto={texto} classe={cartao} /> : <p className={cartao} data-recado="fonte">{texto}</p>)}
       {conflito && (
         <div className={cartao} data-recado="zona">
           <p>{conflito}</p>
-          {!zonas && <Botao tam="sm" className={cx('mt-1.5', largura === 'celular' && 'h-11')} onMouseDown={(e) => e.preventDefault()} onClick={verZonas}>Ver onde</Botao>}
+          {!zonas && <Botao tam="sm" className={cx('mt-1.5', largura === 'celular' && '!h-11')} onMouseDown={(e) => e.preventDefault()} onClick={verZonas}>Ver onde</Botao>}
         </div>
       )}
     </div>
+  )
+}
+
+/** No celular sobra pouco espaço ao lado do vídeo: uma etiqueta curta, que abre a explicação ao tocar. */
+function RecadoCurto({ curto, texto, classe }: { curto: string; texto: string; classe: string }) {
+  const [aberto, setAberto] = useState(false)
+  const ancora = useRef<HTMLSpanElement>(null)
+  return (
+    <span ref={ancora} data-recado="fonte" className="max-w-full">
+      <button type="button" aria-expanded={aberto} aria-label={`${curto}. Saber mais`} onClick={() => setAberto(!aberto)} className={cx(classe, 'flex items-center text-left')}>{curto}</button>
+      {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo={curto} largura={280}><p className="text-[13px] leading-5 text-texto2">{texto}</p></Balao>}
+    </span>
   )
 }
 
@@ -106,25 +120,29 @@ function useSons(p: PlayerEditor, arquivos: Map<string, { url: string; ganho_db:
   const musicas = useArquivosDasMusicas(projeto.musicas, projeto.canal)
   const mistura = useRef<Mistura | null>(null)
   mistura.current ??= new Mistura()
-  const sons = useMemo(() => projeto.itens.flatMap((i): SomMarcado[] => {
+  const tudo = useMemo(() => projeto.itens.flatMap((i): (SomMarcado & { i: Item })[] => {
     if (i.tipo !== 'midia' || !i.ligado || i.mudo || i.midia === 'imagem') return []
     const a = arquivos.get(i.id), j = a && janelaFinal(edl, i)
-    return j ? [{ id: i.id, url: a.url, de: j[0], ate: j[1], comeco: i.comeco ?? 0, ganho: ganhoDe(a.ganho_db + (i.volume_db ?? 0)) }] : []
+    return j ? [{ i, id: i.id, url: a.url, de: j[0], ate: j[1], comeco: i.comeco ?? 0, ganho: (i.volume_db ?? 0) <= -60 ? 0 : ganhoDe(a.ganho_db + (i.volume_db ?? 0)) }] : []
   }).sort((a, b) => a.de - b.de), [projeto.itens, arquivos, edl])
+  // a narração comprida toca pelo arquivo, como a música: aberta inteira, 10 minutos ocupariam mais de 200 MB
+  const [sons, vozes] = useMemo(() => {
+    const longa = (x: (typeof tudo)[number]) => x.i.papel === 'narracao' && x.ate - x.de > LONGA
+    return [tudo.filter((x) => !longa(x)).map(({ i: _i, ...x }): SomMarcado => x), tudo.filter(longa).map(({ i: _i, ...x }): MusicaMarcada => ({ ...x, ganhoFala: x.ganho, voz: true }))]
+  }, [tudo])
   const marcadas = useMemo(() => projeto.musicas.flatMap((x): MusicaMarcada[] => {
     const url = musicas.get(x.faixa), j = x.ligado && url ? janelaDaMusica(edl, x) : null
     if (!j) return []
-    // dB abaixo da voz enquanto ele fala, e 8 a mais nas pausas longas (musica_yt.VOLUMES e efeitos.preparar_musica)
-    const db = -{ baixo: 22, medio: 18, alto: 14 }[x.volume] + (x.ajuste ? 20 * Math.log10(1 + Math.min(Math.max(x.ajuste, -50), 100) / 100) : 0)
-    return [{ id: x.id, url: url!, de: j[0], ate: j[1], comeco: x.comeco, ganhoFala: ganhoDe(db), ganho: ganhoDe(db + 8) }]
+    return [{ id: x.id, url: url!, de: j[0], ate: j[1], comeco: x.comeco, ...ganhosDaMusica(x) }]
   }), [projeto.musicas, musicas, edl])
   const temMusica = marcadas.length > 0
   const falas = useMemo(() => (!temMusica ? [] : juntarFalas(Object.entries(fala ?? {}).flatMap(([v, f]) => f.frases.flatMap((x): [number, number][] => {
     const a = paraFinal(edl, v, x.ini), b = paraFinal(edl, v, x.fim)
     return a !== null && b !== null && b > a ? [[a, b]] : []
   })))), [fala, edl, temMusica])
-  useEffect(() => { mistura.current!.definir(sons, marcadas, falas) }, [sons, marcadas, falas])
+  useEffect(() => { mistura.current!.definir(sons, [...marcadas, ...vozes], falas) }, [sons, marcadas, vozes, falas])
   const { aoQuadro, player } = p
+  useEffect(() => { player.current?.abaixarVoz(baixasDaVoz(tudo)) }, [tudo, player])
   useEffect(() => {
     const x = mistura.current!
     const soltar = [aoQuadro((t) => x.quadro(t, !!player.current?.tocando)), relogio.assinarEstado((v) => { if (!v) x.parar() })]

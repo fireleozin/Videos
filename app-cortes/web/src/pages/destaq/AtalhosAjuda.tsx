@@ -8,10 +8,10 @@ const GRUPOS: { nome: string; itens: [string[], string][] }[] = [
     [['Shift + ←', 'Shift + →'], 'Um segundo'], [['Home', 'End'], 'Começo e fim do vídeo'], [['F'], 'Esconder e mostrar os painéis'],
   ] },
   { nome: 'Editar', itens: [
-    [['S'], 'Dividir o vídeo na agulha'], [['Delete'], 'Apagar o que está escolhido'], [['Ctrl + Z'], 'Desfazer'], [['Ctrl + Y'], 'Refazer (Ctrl + Shift + Z também)'],
+    [['S'], 'Dividir o vídeo no ponto em que ele está'], [['Delete'], 'Apagar o que está escolhido'], [['Ctrl + Z'], 'Desfazer'], [['Ctrl + Y'], 'Refazer (Ctrl + Shift + Z também)'],
   ] },
   { nome: 'Item escolhido', itens: [
-    [[',', '.'], 'Empurrar 0,1 segundo (com Shift, 1 segundo)'], [['[', ']'], 'Começar ou terminar na agulha'], [['Esc'], 'Soltar o item'],
+    [[',', '.'], 'Empurrar 0,1 segundo (com Shift, 1 segundo)'], [['[', ']'], 'Começar ou terminar no ponto em que o vídeo está'], [['Esc'], 'Soltar o item'],
   ] },
   { nome: 'Linha do tempo', itens: [[['+', '−'], 'Aproximar ou afastar'], [['?'], 'Abrir esta lista']] },
 ]

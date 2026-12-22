@@ -1,6 +1,20 @@
-// A casca do editor nas quatro larguras e nos quatro temas: nada vaza, o menu vira ícones, a lista abre no celular.
+// A casca do editor (e a fila de mudanças: app fechado, recarregar, resposta perdida) nas quatro larguras e nos quatro temas: nada vaza, o menu vira ícones, a lista abre no celular.
 import { emParalelo, iniciar, vazando, fecharJanelas } from './comum.mjs'
 const t = await iniciar('casca')
+const EX = '/destaq-cut/exemplo', G = EX + '?guardar=1'
+const projeto = (p) => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto)
+const pedir = async (p, frase) => { const c = p.getByRole('textbox', { name: 'Diga o que quer' }); await c.fill(frase); await c.press('Enter') }
+const fechado = (p, v) => p.evaluate((v) => { window.__destaq.offline = v }, v)
+const fila = (p) => p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('destaq-fila:')).flatMap((k) => JSON.parse(localStorage[k])).length)
+/** a fila guardada no navegador esvaziou: o app confirmou tudo. (Num PC ocupado isso passa de 1,5 s, e olhar antes parece mudança perdida.) */
+const chegou = (p) => p.waitForFunction(() => !Object.keys(localStorage).some((k) => k.startsWith('destaq-fila:')), null, { timeout: 20000 }).then(() => true, () => false)
+/** o app faz, mas a resposta se perde (só na primeira vez) */
+const perder = (p, nome) => p.evaluate(async (nome) => {
+  const { apiDestaq } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'), certo = apiDestaq[nome]
+  apiDestaq[nome] = async (...a) => { const r = await certo(...a); apiDestaq[nome] = certo; void r; throw new ErroApi(0, 'caiu') }
+}, nome)
+const sairEVoltar = async (p, meio) => { await p.getByRole('button', { name: 'Projetos' }).click(); await p.waitForTimeout(400); await meio?.(); await p.goBack(); await p.waitForTimeout(700) }
+
 await emParalelo([
 ...[[1366, 688], [1920, 1000], [1093, 534], [390, 844], [360, 640]].map(([largura, altura]) => async () => {
   const p = await t.editor({ largura, altura, dedo: largura < 500 })
@@ -15,7 +29,7 @@ await emParalelo([
 async () => { const p = await t.editor({ largura: 1366, altura: 688, rota: '/destaq-cut/exemplo?cenario=destaq-horizontal' })
   const q = await p.evaluate(() => { const r = document.querySelector('.dc-quadro').getBoundingClientRect(); return r.width / r.height })
   t.conferir('prévia 16:9', Math.abs(q - 1.7778) < 0.01, q); await p.context().close() },
-async () => { const p = await t.pagina({ largura: 390, altura: 844, rota: '/destaq-cut', dedo: true }); await fecharJanelas(p)
+async () => { const p = await t.pagina({ largura: 390, altura: 844, rota: '/destaq-cut', dedo: true }); await p.getByText('Corre de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
   t.conferir('lista em 390 px: nada vaza', !(await vazando(p)).length, (await vazando(p)).slice(0, 3).join(' · '))
   await p.getByRole('button', { name: 'Abrir o menu' }).click()
   t.conferir('gaveta do menu abre', await p.getByRole('dialog', { name: 'Menu' }).isVisible())
@@ -33,5 +47,134 @@ async () => { // desfazer, refazer, atalhos e app fechado
   t.conferir('app fechado: guarda', await p.getByText('1 guardada').isVisible())
   await p.evaluate(() => { window.__destaq.offline = false }); await p.waitForTimeout(3500)
   t.conferir('app voltou: entra sozinha', !(await p.getByText('1 guardada').count())); await p.context().close() },
+...[[360, 640], [390, 664], [390, 844]].map(([largura, altura]) => async () => {        // celular: a conversa cabe, e tudo tem 44 px
+  const p = await t.editor({ largura, altura, dedo: true }), nome = `${largura}x${altura}`
+  await pedir(p, 'quando eu falar bora coloca BORA'); await p.waitForTimeout(700)
+  const h = await p.evaluate(() => Math.round(document.querySelector('[role=log]').getBoundingClientRect().height))
+  t.conferir(`${nome}: a conversa tem lugar`, h >= 150, `${h} px`)
+  await t.foto(p, `conversa-${nome}`)
+  const baixos = () => p.evaluate(() => [...document.querySelectorAll('.dc-topo button, .dc-video button')].filter((b) => { const r = b.getBoundingClientRect(); return r.height && r.height < 43.5 }).map((b) => `${b.getAttribute('aria-label') || b.textContent} ${Math.round(b.getBoundingClientRect().height)}`))
+  t.conferir(`${nome}: topo e barra do vídeo com 44 px`, !(await baixos()).length, (await baixos()).join(' · '))
+  t.conferir(`${nome}: nome do projeto e salvo no topo`, await p.locator('.dc-topo').getByText('Corre de sexta').isVisible() && await p.locator('.dc-topo').getByText('Salvo').count() === 1)
+  await p.getByRole('button', { name: 'Abrir a linha do tempo' }).click(); await p.waitForTimeout(300)
+  const l = await p.evaluate(() => ({ alt: Math.round(document.querySelector('.dc-linha').getBoundingClientRect().height), abas: document.querySelectorAll('.dc-abas [aria-selected="true"]').length, mini: !!document.querySelector('.dc-video [role=slider][aria-label="Ponto do vídeo"]') }))
+  t.conferir(`${nome}: linha do tempo aberta com lugar, sem a tira e sem aba acesa`, l.alt >= 270 && !l.abas && !l.mini, JSON.stringify(l))
+  t.conferir(`${nome}: nada vaza com a linha aberta`, !(await vazando(p)).length, (await vazando(p)).join(' · '))
+  await t.foto(p, `linha-${nome}`)
+  await p.getByRole('button', { name: 'Fechar a linha do tempo' }).click(); t.conferir(`${nome}: fecha a linha`, !(await p.locator('.dc-linha').count()))
+  await p.getByRole('button', { name: 'Abrir a linha do tempo' }).click()
+  await p.getByRole('button', { name: 'Colocar' }).click(); await p.getByRole('menuitem', { name: /^Texto/ }).click(); await p.waitForTimeout(500)
+  t.conferir(`${nome}: pôr texto abre onde escrever`, await p.evaluate(() => { const a = document.activeElement; return a.tagName === 'TEXTAREA' && a.value === 'Seu texto' && a.offsetHeight > 0 }))
+  await t.foto(p, `texto-${nome}`)
+  await p.getByRole('button', { name: 'Abrir a linha do tempo' }).click(); await p.waitForTimeout(400); await p.locator('.dc-alvo').first().tap(); await p.waitForTimeout(400)
+  t.conferir(`${nome}: tocar no texto do vídeo abre os ajustes`, !(await p.locator('.dc-linha').count()) && await p.getByLabel('O que aparece na tela').isVisible())
+  await p.context().close()
+  const q = await t.editor({ largura, altura, dedo: true, rota: EX + '?cenario=destaq-preparando' })
+  const hq = await q.evaluate(() => Math.round(document.querySelector('[role=log]').getBoundingClientRect().height))
+  t.conferir(`${nome} preparando: a conversa tem lugar`, hq >= 105, `${hq} px`)
+  await t.foto(q, `preparando-${nome}`); await q.context().close()
+}),
+async () => {        // topo: o Desfazer fica debaixo do mouse; teclas presas; "0 guardadas"
+  const p = await t.editor()
+  for (const x of ['UM', 'DOIS', 'TRES', 'QUATRO', 'CINCO']) { await pedir(p, `escreve ${x} aqui`); await p.waitForTimeout(350) }
+  const textos = async () => (await projeto(p)).itens.filter((i) => ['UM', 'DOIS', 'TRES', 'QUATRO', 'CINCO'].includes(i.texto)).length
+  const b = await p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' }).boundingBox(), antes = await textos()
+  for (let k = 0; k < 5; k++) { await p.mouse.click(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(60) }
+  await p.waitForTimeout(1500)
+  t.conferir('5 cliques rápidos no mesmo lugar desfazem 5', antes === 5 && await textos() === 0, `${antes} -> ${await textos()}`)
+  await p.evaluate(async () => { document.activeElement.blur(); window.__trocas = 0; new MutationObserver(() => window.__trocas++).observe(document.querySelector('[data-barra-previa]'), { subtree: true, attributes: true, attributeFilter: ['aria-label'] }) })
+  for (let k = 0; k < 8; k++) await p.keyboard.down(' ')
+  await p.keyboard.up(' '); await p.waitForTimeout(150)
+  t.conferir('segurar Espaço toca uma vez só', await p.evaluate(() => window.__trocas) === 1, await p.evaluate(() => window.__trocas))
+  await p.keyboard.press('k'); for (let k = 0; k < 6; k++) await p.keyboard.down('f')
+  await p.keyboard.up('f'); await p.waitForTimeout(150); t.conferir('segurar F entra no foco uma vez só', await p.locator('.dc-grade[data-foco]').count() === 1); await p.keyboard.press('f')
+  await fechado(p, true); await pedir(p, 'dá um zoom aqui'); await p.waitForTimeout(500)
+  t.conferir('app fechado: o pedido do chat conta', await p.locator('.dc-topo').getByText('1 guardada').isVisible() && !(await p.getByText('0 guardadas').count()))
+  await p.context().close()
+},
+async () => {        // narração escolhida: as teclas de mover não fazem nada (e não reclamam)
+  const p = await t.editor()
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); const r = await apiDestaq.ops('exemplo', { uid: 'n1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'midia.inserir', origem: 'arquivo', ref: 'x', midia: 'som', nome: 'Narração', papel: 'narracao', linha: 3, dur: 4 }] }); if (r.recusadas.length) throw new Error(r.recusadas[0].motivo); window.dispatchEvent(new Event('focus')) })
+  await p.waitForTimeout(500); await p.locator('.dc-linha').getByRole('button', { name: /Narração/ }).first().click(); await p.evaluate(() => document.activeElement.blur())
+  await p.keyboard.press('.'); await p.keyboard.press(']'); await p.waitForTimeout(400)
+  t.conferir('narração: . e ] não reclamam', !(await p.getByText('Faltou dizer para onde').count())); await p.context().close()
+},
+async () => {        // o que ficou guardado sobrevive a sair, à tela de erro e a recarregar
+  const p = await t.editor({ rota: G })
+  const n = async () => (await projeto(p)).trechos.length, antes = await n()
+  await fechado(p, true); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s'); await pedir(p, 'escreve GUARDEI aqui'); await p.waitForTimeout(400)
+  t.conferir('app fechado: a mudança e o pedido ficam no navegador', await fila(p) === 2, await fila(p))
+  await sairEVoltar(p); t.conferir('app ainda fechado: não abre', await p.getByText('Não consegui abrir este projeto').isVisible())
+  await p.getByRole('link', { name: 'Destaq Cut' }).first().click().catch(() => {}); await p.waitForTimeout(400)
+  t.conferir('sair da tela de erro não apaga a fila', await fila(p) === 2, await fila(p))
+  await fechado(p, false); await p.evaluate(() => { window.__destaq.atraso = 1500 }); await p.goto(t.base + G); await p.waitForTimeout(900)
+  await p.reload(); await p.waitForSelector('.dc-grade'); await p.waitForTimeout(1500)
+  const x = await projeto(p)
+  t.conferir('o app voltou: entrou tudo, uma vez só', x.trechos.length === antes + 1 && x.itens.filter((i) => i.texto === 'GUARDEI').length === 1 && await fila(p) === 0, `${antes} -> ${x.trechos.length} pedaços, ${x.itens.filter((i) => i.texto === 'GUARDEI').length} texto`)
+  t.conferir('a frase guardada volta à conversa', await p.getByRole('log', { name: 'Conversa' }).getByText('escreve GUARDEI aqui').count() >= 1)
+  await p.context().close()
+},
+...[[3, 6], [6, 3]].map(([a, b]) => async () => {        // duas janelas com o app fechado, dividindo o mesmo pedaço nas duas ordens
+  const p = await t.editor({ rota: G }), q = await t.editor({ rota: G, contexto: p.context() }), antes = (await projeto(p)).trechos.length
+  for (const [w, s] of [[p, a], [q, b]]) {
+    await fechado(w, true); await w.bringToFront(); await w.evaluate(() => document.activeElement.blur()); await w.keyboard.press('Home')
+    for (let k = 0; k < s; k++) await w.keyboard.press('Shift+ArrowRight')
+    await w.keyboard.press('s'); await w.waitForTimeout(400)
+  }
+  t.conferir(`duas janelas (${a} e ${b} s): uma não apaga a fila da outra`, await fila(q) === 2, await fila(q))
+  await p.close(); await q.goto(t.base + G); await q.waitForSelector('.dc-grade'); const foi = await chegou(q)
+  const depois = (await projeto(q)).trechos
+  t.conferir(`duas janelas (${a} e ${b} s): as duas mudanças entram`, foi && depois.length === antes + 2 && [3, 6].every((s) => depois.some((x) => Math.abs(x.inicio - s) < 0.05)), depois.map((x) => x.inicio).join(' '))
+  await q.context().close()
+}),
+async () => {        // duas janelas ligadas, mudando ao mesmo tempo: entra tudo, e as duas mostram o mesmo
+  const p = await t.editor({ rota: G }), q = await t.editor({ rota: G, contexto: p.context() })
+  const mudar = (w, nome) => w.evaluate(async (nome) => { const { apiDestaq } = await import('/src/api/destaq.ts'); for (let k = 0; k < 8; k++) await apiDestaq.ops('exemplo', { uid: nome + k, rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 1 + k, texto: nome + k }] }) }, nome)
+  await Promise.all([mudar(p, 'JANELA P'), mudar(q, 'JANELA Q'), pedir(p, 'escreve FRASE P aqui'), pedir(q, 'escreve FRASE Q aqui')])
+  await p.waitForTimeout(300); for (const w of [p, q]) await w.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await p.waitForTimeout(900)
+  const n = (await projeto(p)).itens.filter((i) => /^(JANELA|FRASE) [PQ]/.test(i.texto ?? '')).length, na = (w) => w.locator('.dc-linha').getByRole('button', { name: /(JANELA|FRASE) [PQ]/ }).count(), v = [await na(p), await na(q)]
+  t.conferir('duas janelas mudando ao mesmo tempo: nada se perde', n === 18, `${n} de 18`)
+  t.conferir('as duas janelas mostram o mesmo', v[0] === v[1] && v[0] > 0, v.join(' e '))
+  await p.context().close()
+},
+async () => {        // a resposta se perde no caminho: nada acontece duas vezes
+  const p = await t.editor()
+  const itens = async (f) => (await projeto(p)).itens.filter(f).length, meu = (i) => ['UM', 'DOIS', 'TRES'].includes(i.texto)
+  for (const x of ['UM', 'DOIS', 'TRES']) { await pedir(p, `escreve ${x} aqui`); await p.waitForTimeout(400) }
+  await perder(p, 'desfazer'); await p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' }).click(); await p.waitForTimeout(1500)
+  t.conferir('resposta perdida: Desfazer tira um só', await itens(meu) === 2, await itens(meu))
+  await perder(p, 'refazer'); await p.getByRole('button', { name: 'Refazer (Ctrl+Y)' }).click(); await p.waitForTimeout(1500); t.conferir('resposta perdida: Refazer volta um só', await itens(meu) === 3)
+  const s0 = await itens((i) => i.por === 'sugestao'); await perder(p, 'sugerir'); await p.getByRole('button', { name: 'Sugerir pra mim' }).first().click(); await p.waitForTimeout(1800)
+  const s1 = await itens((i) => i.por === 'sugestao'); t.conferir('resposta perdida: Sugerir põe uma leva só', s1 > s0 && s1 - s0 <= 5, `${s0} -> ${s1}`)
+  await pedir(p, 'corta de 0:10 a 0:40'); await p.waitForTimeout(500); await perder(p, 'responder'); await p.getByRole('log', { name: 'Conversa' }).getByRole('button', { name: 'Aplicar', exact: true }).click(); await p.waitForTimeout(1600)
+  t.conferir('resposta perdida: o cartão não volta a perguntar', !(await p.getByText('já foi respondido').count()) && await p.getByRole('log', { name: 'Conversa' }).getByText('Cortei de 0:10 a 0:40').count() === 1)
+  await p.context().close()
+},
+async () => {        // tecla de mover depois de uma resposta perdida
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await pedir(p, 'escreve ANDA aqui'); await p.waitForTimeout(500); await p.locator('.dc-linha').getByRole('button', { name: /^Texto.*ANDA/ }).first().click(); await p.evaluate(() => document.activeElement.blur())
+  const ini = async () => (await projeto(p)).itens.find((i) => i.texto === 'ANDA').inicio, a = await ini()
+  await perder(p, 'ops'); await p.keyboard.press('.'); await p.waitForTimeout(350); await p.keyboard.press('Shift+>'); await p.waitForTimeout(1800)
+  t.conferir('resposta perdida: a tecla seguinte não se perde', Math.abs(await ini() - a - 1.1) < 0.011, `${a} -> ${await ini()}`); await p.context().close()
+},
+async () => {        // a fala que não abre, o projeto incompleto e a tela que quebra
+  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Corre de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
+  const abrir = async (f) => { await p.evaluate(f); await p.getByText('Corre de sexta').first().click(); await p.waitForTimeout(1000) }
+  await abrir(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); window.__fala = apiDestaq.fala; apiDestaq.fala = async () => { throw new Error('500') } })
+  await p.locator('#dc-aba-fala').click(); await p.waitForTimeout(200); t.conferir('fala que falhou: diz e oferece tentar', await p.getByText(/Não consegui abrir a fala/).isVisible()); await t.foto(p, 'fala-erro')
+  await p.evaluate(async () => { (await import('/src/api/destaq.ts')).apiDestaq.fala = window.__fala }); await p.waitForTimeout(6500)
+  t.conferir('fala que falhou: volta sozinha', !(await p.getByText(/Não consegui abrir a fala/).count()) && !(await p.getByText('Abrindo a fala').count()))
+  await p.goto(t.base + '/destaq-cut'); await p.waitForTimeout(900)
+  await abrir(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), certo = window.__abrir = apiDestaq.abrir; apiDestaq.abrir = async (id) => { const r = await certo(id); r.projeto.pausas = { jeito: 'manter' }; for (const k of ['volumes', 'musicas', 'pendencias', 'regras', 'riscos', 'legenda']) delete r.projeto[k]; return r } })
+  t.conferir('projeto incompleto abre assim mesmo', await p.locator('.dc-grade').count() === 1)
+  await p.goto(t.base + '/destaq-cut'); await p.waitForTimeout(900)
+  const n = t.erros.length
+  await abrir(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), certo = apiDestaq.abrir; apiDestaq.abrir = async (id) => { const r = await certo(id); r.projeto.trechos = [null]; return r } })
+  t.conferir('tela que quebra: aviso em português, com saída', await p.getByText('Esta tela teve um problema').isVisible() && await p.getByRole('button', { name: 'Voltar aos projetos' }).isVisible()); await t.foto(p, 'quebrou')
+  await p.getByRole('button', { name: 'Voltar aos projetos' }).click(); await p.waitForTimeout(400); t.conferir('a saída funciona', await p.getByText('Corre de sexta').first().isVisible())
+  t.erros.splice(n)      // o erro foi de propósito
+  await p.context().close()
+},
 ], 3)
 await t.fim()

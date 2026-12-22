@@ -1,11 +1,14 @@
 // Memes com som, efeitos sonoros e música por cima da fala, tocados na hora certa do vídeo FINAL. Nada é marcado com muita
 // antecedência: se a imagem engasgar numa emenda, o som que vem depois espera junto.
+import type { Item, MusicaProj } from '../../../api/tiposDestaq'
 import { ligarNoSom, rampa, saidaDeSom } from '../../../lib/playerBase'
 
 export interface SomMarcado { id: string; url: string; de: number; ate: number; comeco: number; ganho: number }
-export interface MusicaMarcada extends SomMarcado { /** ganho enquanto alguém fala */ ganhoFala: number }
+export interface MusicaMarcada extends SomMarcado { /** ganho enquanto alguém fala */ ganhoFala: number; /** gravação comprida da voz: não repete, e vai junto da imagem */ voz?: boolean }
 
 const FRENTE = 0.25
+/** s: gravação da voz mais comprida que isto toca pelo arquivo */
+export const LONGA = 20
 const MAX_GUARDADOS = 24
 const emDb = (db: number) => 10 ** (db / 20)
 export const ganhoDe = (db: number) => (db <= -60 ? 0 : emDb(Math.min(db, 12)))
@@ -69,12 +72,12 @@ export class Mistura {
       const atras = Math.max(0, t - s.de), quando = agora + Math.max(0, s.de - t)
       const resta = Math.min(b.duration - s.comeco - atras, s.ate - s.de - atras)
       if (resta < 0.02) continue
-      const no = saida.ctx.createBufferSource(), g = saida.ctx.createGain()
+      const no = saida.ctx.createBufferSource(), g = saida.ctx.createGain(), ganho = s.ganho
       no.buffer = b
       no.connect(g).connect(saida.mestre)
-      g.gain.setValueAtTime(atras > 0 ? 0 : s.ganho, quando)
-      if (atras > 0) g.gain.linearRampToValueAtTime(s.ganho, quando + 0.01)
-      g.gain.setValueAtTime(s.ganho, quando + Math.max(0.01, resta - 0.03))
+      g.gain.setValueAtTime(atras > 0 ? 0 : ganho, quando)
+      if (atras > 0) g.gain.linearRampToValueAtTime(ganho, quando + 0.01)
+      g.gain.setValueAtTime(ganho, quando + Math.max(0.01, resta - 0.03))
       g.gain.linearRampToValueAtTime(0, quando + resta)
       no.start(quando, s.comeco + atras, resta)
       this.vivos.set(s.id, { no, g })
@@ -121,16 +124,28 @@ export class Mistura {
     }
     const g = ligarNoSom(a)
     if (!g || a.readyState < 1) return
-    const s = m.comeco + (t - m.de), volta = Number.isFinite(a.duration) && a.duration > 1 ? ((s % a.duration) + a.duration) % a.duration : s
+    const s = m.comeco + (t - m.de), volta = m.voz ? s : Number.isFinite(a.duration) && a.duration > 1 ? ((s % a.duration) + a.duration) % a.duration : s
     if (t < m.de) { if (Math.abs(a.currentTime - m.comeco) > 0.05 && !a.seeking) a.currentTime = m.comeco; return }
+    if (m.voz && s >= a.duration - 0.05) { if (!a.paused) a.pause(); return }
     if (a.paused) { a.currentTime = volta; g.gain.cancelScheduledValues(0); g.gain.setValueAtTime(0, ctx.currentTime); this.niveis.delete(m.id); a.play().catch(() => undefined) }
-    else if (Math.abs(a.currentTime - volta) > 0.3 && !a.seeking && a.duration - volta > 0.5) a.currentTime = volta
-    const pontas = Math.min(1, (t - m.de) / 0.3 + 0.05, (m.ate - t) / 0.5)
+    else if (Math.abs(a.currentTime - volta) > (m.voz ? 0.12 : 0.3) && !a.seeking && a.duration - volta > 0.5) a.currentTime = volta
+    const pontas = m.voz ? 1 : Math.min(1, (t - m.de) / 0.3 + 0.05, (m.ate - t) / 0.5)
     const nivel = (this.falando(t + 0.12) ? m.ganhoFala : m.ganho) * Math.max(0, pontas)
     if (Math.abs(nivel - (this.niveis.get(m.id) ?? -1)) < 0.002) return
     this.niveis.set(m.id, nivel)
-    g.gain.setTargetAtTime(nivel, ctx.currentTime, 0.09)
+    g.gain.setTargetAtTime(nivel, ctx.currentTime, m.voz ? 0.005 : 0.09)
   }
+}
+
+/** Nível da música nas pausas da fala: o servidor diz (`ganho_previa`); sem ele, dB abaixo da voz e 8 a mais nas pausas
+ *  (musica_yt.VOLUMES e efeitos.preparar_musica). Com alguém falando, 8 dB a menos. */
+export function ganhosDaMusica(x: Pick<MusicaProj, 'volume' | 'ajuste' | 'ganho_previa'>): { ganho: number; ganhoFala: number } {
+  const db = x.ganho_previa ?? 8 - { baixo: 22, medio: 18, alto: 14 }[x.volume] + (x.ajuste ? 20 * Math.log10(1 + Math.min(Math.max(x.ajuste, -50), 100) / 100) : 0)
+  return { ganho: ganhoDe(db), ganhoFala: ganhoDe(db - 8) }
+}
+/** Quanto a voz do vídeo baixa enquanto a narração toca: a faixa dela no vídeo final e o ganho. */
+export function baixasDaVoz(sons: { i: Item; de: number; ate: number }[]): [number, number, number][] {
+  return sons.filter((x) => x.i.papel === 'narracao' && (x.i.abaixar_original_db ?? 0) < 0).map((x) => [x.de, x.ate, ganhoDe(x.i.abaixar_original_db!)])
 }
 
 /** Frases em segundos do vídeo final, com as pausas curtas juntas (a música não "respira" entre as palavras). */

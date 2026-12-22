@@ -18,6 +18,7 @@ import Musica from './pages/Musica'
 import EfeitosProntos from './pages/EfeitosProntos'
 import AparenciaPagina from './pages/Aparencia'
 import Configuracoes from './pages/Configuracoes'
+import ErroDaTela from './pages/ErroDaTela'
 import NaoEncontrada from './pages/NaoEncontrada'
 
 // Destaq Cut: só baixa quando a pessoa abre (o editor é grande e as outras telas não precisam dele)
@@ -41,6 +42,8 @@ function Provedores() {
 const roteador = createBrowserRouter(createRoutesFromElements(
   <Route element={<Provedores />}>
     <Route element={<Layout />}>
+     {/* erro numa tela: o menu continua, e a pessoa sabe o que fazer */}
+     <Route errorElement={<ErroDaTela />}>
       <Route index element={<Hoje />} />
       <Route path="hoje" element={<Navigate to="/" replace />} />
       <Route path="estudio" element={<Estudio />} />
@@ -59,6 +62,7 @@ const roteador = createBrowserRouter(createRoutesFromElements(
       <Route path="aparencia" element={<AparenciaPagina />} />
       <Route path="configuracoes" element={<Configuracoes />} />
       <Route path="*" element={<NaoEncontrada />} />
+     </Route>
     </Route>
   </Route>,
 ), {

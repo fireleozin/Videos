@@ -30,7 +30,7 @@ const EFEITOS: Record<string, DefEfeito> = {
   tremor: { nome: 'Tremor', dur: 0.6, min: 0.2, max: 3, campos: ['intensidade'] },
   congelar: { nome: 'Imagem parada', dur: 1, min: 0.3, max: 5, campos: ['zoom_lento', 'acrescenta'] },
   velocidade: { nome: 'Velocidade', dur: 3, min: 0.4, max: 7200, campos: ['velocidade', 'rampa'] },
-  replay: { nome: 'Replay', dur: 2, min: 0.5, max: 6, campos: ['velocidade'] },
+  replay: { nome: 'Replay', dur: 2, min: 0.5, max: 6, campos: ['velocidade', 'vezes'] },
   transicao: { nome: 'Transição', dur: 0.5, min: 0.1, max: 0.5, campos: ['estilo', 'trecho'] },
   raiva: { nome: 'Raiva', dur: 1.5, min: 0.4, max: 4, campos: ['intensidade'] },
   continua: { nome: 'Continua...', dur: 3, min: 1.5, max: 8, campos: ['texto'] },
@@ -47,19 +47,19 @@ const idDe = (lista: string, nulo = false): Spec => ({ t: 'id', lista, nulo })
 const BOOL: Spec = { t: 'bool' }, SEG: Spec = { t: 'seg' }, VIDEO: Spec = { t: 'video' }, POS: Spec = { t: 'pos' }, REF: Spec = { t: 'ref' }, TMP: Spec = { t: 'tmp' }
 const JEITO = opcao('manter', 'acelerar', 'cortar'), COPIA: Spec = { t: 'int', min: 0, max: 9999 }, NO_TRECHO = idDe('trechos'), ANTES_DE = idDe('trechos', true)
 const TEMPO = { video: VIDEO, inicio: SEG, fim: SEG }
-const LIGACAO = { ancora: { t: 'ancora' }, trecho: NO_TRECHO, copia: COPIA, grupo: { t: 'chave' }, tmp: TMP }
+const LIGACAO = { ancora: { t: 'ancora' }, trecho: NO_TRECHO, copia: COPIA, grupo: { t: 'chave' }, motivo: txt(120), tmp: TMP }
 const TEXTO = {
   texto: txt(160, 4), estilo: opcao('contorno', 'dinheiro', 'tarja'), pos: POS, tamanho: numero(40, 250), cor: { t: 'cor', nulo: true },
   animacao: opcao('pop', 'aparecer', 'nenhuma'), inteiro: BOOL,
 }
 const EFEITO: Record<string, Spec> = {
-  intensidade: opcao('suave', 'leve', 'media', 'forte'), fica: BOOL, zoom_lento: BOOL, acrescenta: BOOL, velocidade: numero(0.25, 16), rampa: BOOL,
+  intensidade: opcao('suave', 'leve', 'media', 'forte'), fica: BOOL, zoom_lento: BOOL, acrescenta: BOOL, velocidade: numero(0.25, 16), vezes: { t: 'int', min: 1, max: 4 }, rampa: BOOL,
   estilo: opcao('flash', 'preto', 'zoom', 'desfoque', 'glitch'), texto: txt(40, 2),
 }
 const MIDIA = {
   origem: opcao('meme', 'som', 'pronto', 'animacao', 'emoji', 'arquivo'), ref: REF, midia: opcao('video', 'imagem', 'som'), nome: txt(80), pos: POS,
-  volume_db: numero(-60, 12), mudo: BOOL, comeco: SEG, borda: BOOL, inteiro: BOOL, params: { t: 'params' }, estado: opcao('pronto', 'esperando'),
-  papel: opcao('narracao'), linha: { t: 'seg', nulo: true }, abaixar_original_db: numero(-60, 0),
+  volume_db: numero(-60, 12), mudo: BOOL, comeco: SEG, borda: BOOL, inteiro: BOOL, params: { t: 'params' }, estado: opcao('pronto', 'esperando', 'erro'),
+  papel: opcao('narracao'), linha: { t: 'seg', nulo: true }, dur: SEG, abaixar_original_db: numero(-60, 0),
 }
 const MUSICA = {
   faixa: REF, nome: txt(120), ...TEMPO, video_fim: VIDEO, comeco: SEG, volume: opcao('baixo', 'medio', 'alto'), ajuste: numero(-50, 100), inteiro: BOOL, ligado: BOOL,
@@ -104,7 +104,7 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
 }
 const REGRAS: Record<string, Spec> = {
   'legenda.ligada': BOOL, 'legenda.tamanho': numero(40, 200), 'legenda.altura': numero(5, 95), 'legenda.cor': { t: 'cor' }, 'legenda.cor_destaque': { t: 'cor' },
-  'legenda.estilo': { t: 'chave' }, 'legenda.caixa_alta': BOOL, 'legenda.fundo': BOOL, 'legenda.palavras_por_vez': { t: 'int', min: 1, max: 6 },
+  'legenda.estilo': opcao('padrao', 'caixa', 'karaoke', 'pulo', 'enfase', 'explosao', 'uma_palavra', 'minimalista', 'revelar', 'marca_texto', 'empilhado', 'neon', 'editorial', 'conversa', 'branca'), 'legenda.caixa_alta': BOOL, 'legenda.fundo': BOOL, 'legenda.palavras_por_vez': { t: 'int', min: 1, max: 6 },
   'legenda.dinheiro': { t: 'dinheiro' }, 'legenda.hora': opcao('algarismo', 'extenso'), 'legenda.numeros': opcao('algarismo', 'extenso'),
 }
 const FALTOU: Record<string, string> = {
@@ -208,7 +208,7 @@ function campo(s: Spec, v: unknown, n: Obra, nome = ''): unknown {
     case 'tmp': return typeof v === 'string' && /^tmp-[\p{L}\p{N}_-]{1,40}$/u.test(v) ? v : recusar('Pedido estragado.')
     case 'chave': return typeof v === 'string' && /^[\p{L}\p{N}_.-]{1,60}$/u.test(v) ? v : recusar('Não conheço essa opção.')
     case 'ref':
-      return typeof v === 'string' && v && [...v].length <= 200 && v === v.trim() && !v.startsWith('/') && !v.includes('..') && !/[\\:*?"<>|\x00-\x1f]/.test(v)
+      return typeof v === 'string' && v && [...v].length <= 200 && v === v.trim() && !v.startsWith('/') && !v.split('/').some((x) => x === '' || x === '.' || x === '..') && !/[\\:*?"<>|\x00-\x1f]/.test(v)
         ? v : recusar('Não achei esse arquivo.')
     case 'params': {
       if (!objeto(v)) return recusar('Pedido estragado.')
@@ -310,14 +310,15 @@ function somaUniao(faixas: [number, number][]): number {
 }
 
 // ------------------------------------------------------------------ conferência
+/** A cópia do pedaço indicado (manda mais), o número que veio, ou o original (0). */
 function alvoCopia(x: X, n: Obra): number {
+  const c: number = x.copia || 0
+  delete x.copia
   if (x.trecho && x.tipo !== 'transicao') {
     const t = acha(n.p.trechos, x.trecho)
     delete x.trecho
     if (t) return nCopia(t)
   }
-  const c = x.copia || 0
-  delete x.copia
   return c
 }
 /** Início e fim: duração padrão quando falta o fim, limites do efeito e do vídeo. Passou do máximo: fica nele e avisa. */
@@ -363,13 +364,23 @@ function limitesDoItem(it: X): [number, number, string] {
 function zoomLongo(x: X, it: X) {
   if (it.tipo === 'zoom' && !('fica' in x ? x.fica : it.fica) && x.fim - x.inicio > EFEITOS.zoom.max + 0.01) x.fica = true
 }
+function naoInteiro(it: X, x: X) {
+  if (it.inteiro && x.inteiro !== false) recusar('Isso aparece no vídeo inteiro. Desligue “vídeo inteiro” para escolher o momento.')
+}
 function mudarTempo(x: X, n: Obra, it: X) {
+  if (it.inteiro && x.inteiro === false) {             // deixou de ser do vídeo inteiro
+    padroes(x, { inicio: it.inicio })
+    padroes(x, { fim: x.inicio + (it.faixa === 'texto' ? 2.5 : 2) })
+  }
   if (!DOIS.some((k) => k in x)) return
+  naoInteiro(it, x)
   const y: X = { video: x.video ?? it.video, inicio: x.inicio ?? it.inicio, fim: x.fim ?? it.fim }
   if ('inicio' in x && !('fim' in x)) y.fim = y.inicio + (it.fim - it.inicio)
   if (y.fim <= y.inicio) recusar('O fim ficou antes do começo.')
   const [lo, hi, nome] = limitesDoItem(it)
   faixa(y, n, lo, hi, it.fim - it.inicio, nome)
+  const c = noVideo(y, n, nCopia(it))
+  if (c !== nCopia(it)) y.copia = c
   Object.assign(x, y)
   zoomLongo(x, it)
 }
@@ -407,6 +418,15 @@ const intervaloEm = (nome: string) => (x: X, n: Obra) => { cabe(n, nome); confer
 const mudarItem = (f: string, nome: string) => (x: X, n: Obra) => {
   const it = itemDoTipo(x, n, f, nome)
   if (f === 'texto' && 'texto' in x && !x.texto) recusar('Faltou o texto.')
+  if (!nada(it.linha)) {                    // narração: `linha`, `comeco` e `dur` (aparar); não tem lugar numa cena
+    for (const k of [...DOIS, 'inteiro']) delete x[k]
+    if (nada(x.linha)) delete x.linha
+    if ('dur' in x) { x.dur = r3(Math.max(0.2, x.dur)); x.fim = r3(it.inicio + x.dur) }
+    if (Object.keys(x).length <= 2) recusar('Faltou dizer o que mudar.')
+    return
+  }
+  delete x.linha
+  delete x.dur
   if (x.inteiro) ehInteiro(x, n)
   else mudarTempo(x, n, it)
 }
@@ -419,11 +439,16 @@ function conferirMusica(x: X, n: Obra) {
   }
   const LUGAR = [...DOIS, 'video_fim']
   if (x.inteiro) { for (const k of LUGAR) delete x[k]; return }
+  const velho = acha(n.p.musicas, x.id)
+  if (x.inteiro === false && !('video' in x) && !('inicio' in x)) {
+    if (!velho || velho.inteiro) recusar('Faltou dizer onde a música começa.')
+    delete x.inteiro
+    if (Object.keys(x).length <= 2) recusar('Essa música já não toca no vídeo inteiro.')
+  }
   if (!LUGAR.some((k) => k in x)) return
-  const velho = acha(n.p.musicas, x.id) ?? {}
-  const y: X = Object.fromEntries(LUGAR.map((k) => [k, x[k] ?? velho[k] ?? null]))
+  const y: X = Object.fromEntries(LUGAR.map((k) => [k, x[k] ?? velho?.[k] ?? null]))
   // mudou de lugar: a duração fica
-  if ('inicio' in x && !('fim' in x) && !('video_fim' in x) && !nada(velho.fim) && !velho.video_fim) y.fim = x.inicio + velho.fim - velho.inicio
+  if ('inicio' in x && !('fim' in x) && !('video_fim' in x) && velho && !nada(velho.fim) && !velho.video_fim) y.fim = x.inicio + velho.fim - velho.inicio
   if (y.video === null || y.inicio === null) recusar('Faltou dizer onde a música começa.')
   y.video_fim = y.video_fim || y.video
   const d0 = durDe(n, y.video), d1 = durDe(n, y.video_fim)
@@ -433,6 +458,7 @@ function conferirMusica(x: X, n: Obra) {
     if (y.fim - y.inicio < 0.5) recusar('O fim da música ficou antes do começo.')
     delete y.video_fim
     delete x.video_fim
+    if (velho?.video_fim) y.video_fim = null           // terminava em outro vídeo: agora termina neste
   }
   Object.assign(x, y, { inteiro: false })
 }
@@ -508,6 +534,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
       delete x.copia
     } else {
       delete x.linha
+      delete x.dur
       tempoDeItem(x, n, 0.1, 7200, 2)
     }
     padroes(x, { nome: '', comeco: 0, volume_db: 0, mudo: false, estado: 'pronto' })
@@ -523,6 +550,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
       return
     }
     delete x.linha
+    naoInteiro(it, x)
     const c = 'copia' in x || 'trecho' in x ? alvoCopia(x, n) : nCopia(it)
     if (nada(x.inicio) && nada(x.fim)) recusar('Faltou dizer para onde.')
     padroes(x, { video: it.video, inicio: it.inicio })
@@ -537,6 +565,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
     cabeItem(n)
     const it = acha(n.p.itens, x.id)!
     if (it.tipo === 'transicao' || !nada(it.linha)) recusar('Esse item não dá para copiar assim.')
+    naoInteiro(it, x)
     const c = alvoCopia(x, n), [lo, hi] = limitesDoItem(it)
     x.fim = x.inicio + (it.fim - it.inicio)
     faixa(x, n, lo, hi, it.fim - it.inicio)
@@ -561,7 +590,14 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'trecho.aparar'(x, n) {
     const t = acha(n.p.trechos, x.trecho)!
     if (!('inicio' in x) && !('fim' in x)) recusar('Faltou dizer até onde.')
-    const a = x.inicio ?? t.inicio, b = Math.min(x.fim ?? t.fim, durDe(n, t.video) || Infinity)
+    // estica só até o pedaço vizinho da mesma gravação: a mesma cena não toca duas vezes sem a pessoa copiar
+    const fam = familia(n.p.trechos, t.video, nCopia(t)).filter((u) => u !== t)
+    const lo = Math.max(0, ...fam.filter((u) => u.fim <= t.inicio + PERTO).map((u) => u.fim))
+    const hi = Math.min(Infinity, ...fam.filter((u) => u.inicio >= t.fim - PERTO).map((u) => u.inicio))
+    let a: number = x.inicio ?? t.inicio, b = Math.min(x.fim ?? t.fim, durDe(n, t.video) || Infinity)
+    if (a < lo - PERTO || b > hi + PERTO) x._aviso = 'O pedaço vai só até onde começa o vizinho, para a mesma cena não tocar duas vezes.'
+    a = Math.max(a, lo)
+    b = Math.min(b, hi)
     if (b - a < MIN_PEDACO) recusar('O pedaço ficaria curto demais.')
     if (Math.abs(a - t.inicio) < PERTO && Math.abs(b - t.fim) < PERTO) recusar('O pedaço já está assim.')
     x.inicio = r3(a)
@@ -731,7 +767,7 @@ function abrir(n: Obra, nome: string, letra: string, x: X, menor = 0.05, filtro:
   for (const o of [...l]) {
     if (o.video !== x.video || !filtro(o) || o.fim <= a + PERTO || o.inicio >= b - PERTO) continue
     const esq = a - o.inicio >= menor, dir = o.fim - b >= menor
-    if (esq && dir) criar(n, l, { ...o, id: n.novoId(letra), inicio: r3(b), parte_de: o.id }, l.indexOf(o) + 1)
+    if (esq && dir) criar(n, l, { ...o, id: n.novoId(letra), inicio: r3(b), parte_de: o.id, ...(o.parte_de ? { avos: [...(o.avos ?? []), o.parte_de] } : {}) }, l.indexOf(o) + 1)
     if (esq) mexer(n, l, o).fim = r3(a)
     else if (dir) mexer(n, l, o).inicio = r3(b)
     else tira(l, o)
@@ -758,7 +794,7 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
   'item.apagar': apagarDe('itens'),
   'item.copiar'(x, n) {
     criar(n, n.p.itens, {
-      ...semCampos(acha(n.p.itens, x.id)!, 'ancora', 'copia', 'parte_de', 'trecho'), id: n.novoId('i', x.tmp), ...pega(x, ...DOIS),
+      ...semCampos(acha(n.p.itens, x.id)!, 'ancora', 'copia', 'parte_de', 'avos', 'trecho', 'motivo', 'grupo'), id: n.novoId('i', x.tmp), ...pega(x, ...DOIS),
       ligado: true, por: n.por, pedido: n.pedido, ...(x.copia ? { copia: x.copia } : {}),
     })
   },
@@ -772,7 +808,8 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
     T.splice(x.antes_de ? T.findIndex((y) => y.id === x.antes_de) : T.length, 0, t)
   },
   'trecho.copiar'(x, n) {
-    const T: X[] = n.p.trechos, copia = 1 + Math.max(...T.map(nCopia))
+    const T: X[] = n.p.trechos, copia = Math.max(n.p.prox?.copia || 1, 1 + Math.max(...T.map(nCopia)))
+    if (n.p.prox) n.p.prox = { ...n.p.prox, copia: copia + 1 }      // nunca se repete
     const novos = alvosDoCorte(x, T).map((t): X => ({ ...semCampos(t, 'dividido'), inicio: Math.max(x.inicio, t.inicio), fim: Math.min(x.fim, t.fim), copia })).filter((t) => t.fim - t.inicio >= MIN_PEDACO)
     let k = x.antes_de ? T.findIndex((t) => t.id === x.antes_de) : T.length
     // o id provisório fica com o último, como no servidor
@@ -802,7 +839,7 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
     const m = mexer(n, n.p.musicas, acha(n.p.musicas, x.id)!)
     mudarCampos(m, x)
     if (x.inteiro) for (const k of [...DOIS, 'video_fim']) delete m[k]
-    else if (m.video_fim === m.video) delete m.video_fim
+    else if (nada(m.video_fim) || m.video_fim === m.video) delete m.video_fim
   },
   'musica.apagar': apagarDe('musicas'),
   'legenda.trocar'(x, n) {
@@ -902,6 +939,8 @@ export function aplicar(antes: Projeto, ops: Op[], por: QuemFez, o: OpcoesAplica
   const n = comecar(antes, por, o)
   const recusadas: ResultadoAplicar['recusadas'] = [], avisos: ResultadoAplicar['avisos'] = []
   ops.forEach((op, i) => {
+    // apontada na imagem: só o servidor sabe onde isso fica no vídeo original. Aqui não muda nada nem recusa
+    if (op.op === 'placa.ignorar' && objeto(op.ponto_no_quadro)) return
     let x: X
     try { x = validar(op, n) } catch (e) {
       if (!(e instanceof Recusa)) throw e

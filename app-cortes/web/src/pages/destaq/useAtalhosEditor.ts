@@ -1,7 +1,9 @@
 // Atalhos do teclado do editor. Não brigam com quem está escrevendo, com janela aberta nem com botão em foco.
 import { useEffect, useRef } from 'react'
 import { opsDeApagar, useEditor } from './editor'
-import { paraOrigem } from '../../lib/destaq/edl.ts'
+import { apararNarracao } from './linha/tempo'
+import { ehNarracao } from './nomes'
+import { finalParaMontado, janelaFinal, paraOrigem, temLugar } from '../../lib/destaq/edl.ts'
 
 const escrevendo = (e: KeyboardEvent) => {
   const a = e.target as HTMLElement | null
@@ -20,6 +22,8 @@ export function useAtalhosEditor() {
       if (e.defaultPrevented || comJanela || escrevendo(e)) return
       const x = ref.current, { relogio, edl } = x, k = e.key.toLowerCase()
       const feito = () => e.preventDefault()
+      // liga e desliga: segurar a tecla vale uma vez só
+      if (e.repeat && !e.ctrlKey && !e.metaKey && [' ', 'k', 'f', 's', '?'].includes(k)) { if (k !== ' ' || !(e.target as HTMLElement).closest?.('button, a, [role="button"]')) feito(); return }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         if (k === 'z') { feito(); if (e.shiftKey) x.controle.refazer(); else x.controle.desfazer() } else if (k === 'y') { feito(); x.controle.refazer() }
         return
@@ -27,7 +31,8 @@ export function useAtalhosEditor() {
       if (e.altKey) return
       const alvo = e.target as HTMLElement
       const emBotao = !!alvo.closest?.('button, a, [role="button"], [role="slider"], [role="separator"], input')
-      const item = x.itemEscolhido
+      const item = x.itemEscolhido && temLugar(x.itemEscolhido) ? x.itemEscolhido : null      // "vídeo todo" não anda
+      const narra = x.itemEscolhido && ehNarracao(x.itemEscolhido) ? x.itemEscolhido : null
       const passo = e.shiftKey ? 1 : 0.1
       switch (k) {
         case ' ': if (!emBotao) { feito(); relogio.alternar() } return
@@ -41,8 +46,15 @@ export function useAtalhosEditor() {
         case 'delete': case 'backspace': { const ops = opsDeApagar(x.selecao, x.projeto); if (ops.length) { feito(); x.mandar(ops); x.escolher(null) } return }
         case ',': case '.': case '<': case '>':
           if (item) { feito(); const d = k === ',' || k === '<' ? -passo : passo; x.mandar([{ op: 'item.mover', id: item.id, video: item.video, inicio: Math.max(0, item.inicio + d), fim: item.fim + d }], { grupo: `setas-${item.id}` }) }
+          else if (narra) { const j = janelaFinal(edl, narra), t = Math.max(0, (j?.[0] ?? 0) + (k === ',' || k === '<' ? -passo : passo)); feito(); if (t < edl.total_final - 0.1) x.mandar([{ op: 'item.mover', id: narra.id, linha: Math.round(finalParaMontado(edl, t) * 1000) / 1000 }], { grupo: `setas-${narra.id}` }) }
           return
         case '[': case ']': {
+          if (narra) {          // a narração não tem lugar numa cena: apara no tempo do vídeo pronto
+            const j = janelaFinal(edl, narra), c = j && relogio.t > j[0] + 0.01 && relogio.t < j[1] - 0.01 ? apararNarracao(edl, narra, k === '[' ? 'ini' : 'fim', relogio.t) : null
+            feito()
+            if (c) x.mandar([{ op: 'midia.mudar', id: narra.id, ...c }])
+            return
+          }
           const o = x.agulha()
           if (!item || !o || o.video !== item.video) return
           feito()

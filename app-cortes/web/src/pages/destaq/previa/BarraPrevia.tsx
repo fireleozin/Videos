@@ -1,7 +1,7 @@
 // A barra embaixo do vídeo: tocar, tempo, volume, áreas do TikTok, foco e tela cheia.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Eye, Focus, Info, Maximize, Minimize, MoreHorizontal, Pause, Play, ScanLine, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { ChevronDown, Eye, Maximize, Minimize, MoreHorizontal, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Botao, BotaoIcone, Deslizante, Interruptor } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
@@ -11,7 +11,7 @@ import { SeloProtecoes } from '../EstadosEditor'
 import { mmssd } from '../nomes'
 
 export const semRoubarFoco = (e: React.MouseEvent) => e.preventDefault()
-const VERDADE = 'Cortes e legenda são de verdade; zoom, tremor e câmera lenta são aproximados. Para conferir, use "Ver este momento".'
+const verdade = (botao: string) => `Cortes e legenda são de verdade; zoom, tremor e câmera lenta são aproximados. Para ver igual ao vídeo pronto, use "${botao}".`
 
 function BotaoBalao({ icone, rotulo, classe, largura, children }: { icone: LucideIcon; rotulo: string; classe: string; largura: number; children: ReactNode }) {
   const [aberto, setAberto] = useState(false)
@@ -33,10 +33,10 @@ export function useTocando(): boolean {
 
 interface Props { volume: number; setVolume: (v: number) => void; zonas: boolean; setZonas: (v: boolean) => void; cheia: boolean; setCheia: (v: boolean) => void }
 export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setCheia }: Props) {
-  const { relogio, edl, largura, projeto, foco, setFoco, verMomento } = useEditor()
+  const { relogio, edl, largura, projeto, foco, setFoco, verMomento, linhaAberta, abrirLinha } = useEditor()
   const tocando = useTocando()
   const celular = largura === 'celular', vertical = projeto.formato === 'vertical', vazio = edl.total_final <= 0
-  const quad = cx('border border-linha/70', celular && 'h-11 w-11')
+  const quad = cx('border border-linha/70', celular && '!h-11 !w-11')
   const tempo = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     let antes = ''
@@ -44,31 +44,46 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
   }, [relogio])
   const barraVolume = <Deslizante rotulo="Volume da prévia" valor={volume} min={0} max={100} passo={5} mudar={setVolume} />
   const Som = volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2
-  return (
-    <div className={cx('flex shrink-0 items-center border-t border-linha bg-painel', celular ? 'h-[52px] gap-1.5 px-2' : 'h-10 gap-1 px-2')} data-barra-previa>
-      <BotaoIcone icone={tocando ? Pause : Play} rotulo={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} className={cx(quad, 'text-texto')} disabled={vazio} onMouseDown={semRoubarFoco} onClick={() => relogio.alternar()} />
-      <span className="num mx-1 whitespace-nowrap text-[13px] text-texto2"><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{!celular && <> / {mmssd(edl.total_final)}</>}</span>
+  const Tocar = (
+    <button type="button" aria-label={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} title={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} disabled={vazio} onMouseDown={semRoubarFoco} onClick={() => relogio.alternar()}
+      className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-texto text-fundo transition-[opacity,transform] hover:opacity-90 active:scale-[.97] disabled:opacity-40', celular ? 'h-11 w-11' : 'h-9 w-9')}>
+      {tocando ? <Pause className="h-[18px] w-[18px] fill-current" aria-hidden /> : <Play className="ml-0.5 h-[18px] w-[18px] fill-current" aria-hidden />}
+    </button>
+  )
+  const Tempo = <span className="num mx-1 whitespace-nowrap text-[13px] text-texto2"><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{!celular && <> / {mmssd(edl.total_final)}</>}</span>
+  const tiktok = vertical && <Interruptor rotulo="Mostrar o que os botões do TikTok cobrem" ligado={zonas} mudar={setZonas} />
+  if (celular) return (
+    <div className="flex h-[52px] shrink-0 items-center gap-1.5 border-t border-linha bg-painel px-2" data-barra-previa>
+      {Tocar}{Tempo}
       <span className="flex-1" />
-      {largura !== 'pc' && <SeloProtecoes />}
-      {celular && <Botao tam="sm" icone={Eye} className="h-11" disabled={vazio} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final" aria-label="Ver este momento"><span className="max-[379px]:hidden">Ver</span></Botao>}
-      {celular ? (
+      {!linhaAberta && <SeloProtecoes />}
+      <Botao tam="sm" icone={Eye} className="!h-11" disabled={vazio} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final" aria-label="Conferir este momento">Conferir</Botao>
+      <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
+        <div className="space-y-4">
+          {barraVolume}
+          {tiktok}
+          <Botao tam="lg" icone={cheia ? Minimize : Maximize} className="w-full" onClick={() => setCheia(!cheia)}>{cheia ? 'Sair da tela cheia' : 'Ver em tela cheia'}</Botao>
+          <p className="border-t border-linha pt-3 text-[13px] leading-5 text-texto2">{verdade('Conferir')}</p>
+        </div>
+      </BotaoBalao>
+      {linhaAberta && <BotaoIcone icone={ChevronDown} rotulo="Fechar a linha do tempo" aria-expanded className={quad} onClick={() => abrirLinha(false)} />}
+    </div>
+  )
+  return (
+    <div className="grid h-11 shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-2 border-t border-linha bg-painel px-2" data-barra-previa>
+      <div className="flex min-w-0 items-center gap-1">{Tempo}{largura !== 'pc' && <SeloProtecoes />}</div>
+      {Tocar}
+      <div className="flex items-center justify-end gap-1">
+        <BotaoBalao icone={Som} rotulo={volume === 0 ? 'Volume da prévia: sem som' : 'Volume da prévia'} classe={quad} largura={240}>{barraVolume}</BotaoBalao>
         <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
           <div className="space-y-4">
-            {barraVolume}
-            {vertical && <Interruptor rotulo="Mostrar os botões do TikTok" ligado={zonas} mudar={setZonas} />}
-            <Botao tam="lg" icone={cheia ? Minimize : Maximize} className="w-full" onClick={() => setCheia(!cheia)}>{cheia ? 'Sair da tela cheia' : 'Ver em tela cheia'}</Botao>
-            <p className="border-t border-linha pt-3 text-[13px] leading-5 text-texto2">{VERDADE}</p>
+            {tiktok}
+            {!cheia && <Interruptor rotulo="Modo foco: só o vídeo e a linha do tempo (F)" ligado={foco} mudar={setFoco} />}
+            <p className="border-t border-linha pt-3 text-[13px] leading-5 text-texto2">{verdade('Ver este momento')}</p>
           </div>
         </BotaoBalao>
-      ) : (
-        <>
-          <BotaoBalao icone={Info} rotulo="O que é de verdade nesta prévia" classe={quad} largura={300}><p className="text-[13px] leading-5 text-texto2">{VERDADE}</p></BotaoBalao>
-          <BotaoBalao icone={Som} rotulo={volume === 0 ? 'Volume da prévia: sem som' : 'Volume da prévia'} classe={quad} largura={240}>{barraVolume}</BotaoBalao>
-          {vertical && <BotaoIcone icone={ScanLine} rotulo={zonas ? 'Esconder os botões do TikTok' : 'Mostrar o que os botões do TikTok cobrem'} aria-pressed={zonas} ativo={zonas} className={quad} onMouseDown={semRoubarFoco} onClick={() => setZonas(!zonas)} />}
-          {!cheia && <BotaoIcone icone={Focus} rotulo={foco ? 'Sair do modo foco (F)' : 'Modo foco: só o vídeo e a linha do tempo (F)'} aria-pressed={foco} ativo={foco} className={quad} onMouseDown={semRoubarFoco} onClick={() => setFoco(!foco)} />}
-          <BotaoIcone icone={cheia ? Minimize : Maximize} rotulo={cheia ? 'Sair da tela cheia (Esc)' : 'Tela cheia'} className={quad} onMouseDown={semRoubarFoco} onClick={() => setCheia(!cheia)} />
-        </>
-      )}
+        <BotaoIcone icone={cheia ? Minimize : Maximize} rotulo={cheia ? 'Sair da tela cheia (Esc)' : 'Tela cheia'} className={quad} onMouseDown={semRoubarFoco} onClick={() => setCheia(!cheia)} />
+      </div>
     </div>
   )
 }

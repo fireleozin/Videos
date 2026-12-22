@@ -1,7 +1,7 @@
 // Destaq Cut: a lista de projetos e a tela de projeto novo (?novo=1). O editor é pages/destaq/Projeto.tsx.
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AlertTriangle, Clock, Eye, Loader2, Plus, Search, Send, Trash2, X } from 'lucide-react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDestaq } from '../api/destaq'
 import type { ResumoProjeto } from '../api/tiposDestaq'
 import { useTrilha } from '../components/Layout'
@@ -52,6 +52,14 @@ function Lista({ comecar }: { comecar: () => void }) {
       mostrar(`"${p.nome}" foi para a lixeira.`, () => void apiDestaq.restaurar(p.id).then(() => recarregar()).catch(toast.erro))
     } catch (e) { toast.erro(e) }
   }
+  // apagado de dentro do editor (chat): o Desfazer aparece aqui, uma vez só
+  const local = useLocation(), nav = useNavigate()
+  const apagado = (local.state as { apagado?: { id: string; nome: string } } | null)?.apagado
+  useEffect(() => {
+    if (!apagado) return
+    mostrar(`"${apagado.nome}" foi para a lixeira.`, () => void apiDestaq.restaurar(apagado.id).then(() => recarregar()).catch(toast.erro))
+    nav(`${local.pathname}${local.search}`, { replace: true, state: null })
+  }, [apagado]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const vazia = !!dados && !todos.length
   return (

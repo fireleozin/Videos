@@ -136,12 +136,16 @@ export function CampoTempo({ rotulo, valor, passo = 0.1, mudar, dar, relogio, mi
 export const AMOSTRAS: { cor: string; nome: string }[] = [
   { cor: '#FFFFFF', nome: 'Branco' }, { cor: '#FFD84D', nome: 'Amarelo' }, { cor: '#3EE58A', nome: 'Verde' }, { cor: '#FF5C5C', nome: 'Vermelho' }, { cor: '#5EADF7', nome: 'Azul' },
 ]
+const rgb = (c: string) => [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16))
+const distancia = (a: string, b: string) => { const x = rgb(a), y = rgb(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) }
 /** Amostras de cor, a do canal e "outra cor". `padrao`: nome da opção "sem cor própria" (valor null). */
 export function Cores({ rotulo, valor, mudar, doCanal, padrao }: { rotulo: string; valor: string | null; mudar: (c: string | null) => void; doCanal?: string; padrao?: string }) {
   const igual = (a: string | null, b: string | null) => (a ?? '').toUpperCase() === (b ?? '').toUpperCase()
+  // quase igual a uma das fixas (o amarelo): fica só a do canal, no lugar dela
+  const parecida = doCanal ? AMOSTRAS.find((x) => distancia(x.cor, doCanal) < 70) : undefined
   const lista: { cor: string | null; nome: string }[] = [
-    ...(padrao ? [{ cor: null, nome: padrao }] : []), ...AMOSTRAS,
-    ...(doCanal && !AMOSTRAS.some((x) => igual(x.cor, doCanal)) ? [{ cor: doCanal.toUpperCase(), nome: 'Cor do canal' }] : []),
+    ...(padrao ? [{ cor: null, nome: padrao }] : []), ...AMOSTRAS.map((x) => (x === parecida ? { cor: doCanal!.toUpperCase(), nome: `${x.nome}, cor do canal` } : x)),
+    ...(doCanal && !parecida ? [{ cor: doCanal.toUpperCase(), nome: 'Cor do canal' }] : []),
   ]
   const livre = valor !== null && !lista.some((x) => igual(x.cor, valor))
   const mandar = useLento(mudar, 200)
@@ -209,7 +213,7 @@ export function porEEscolher(ed: Editor, op: Op) {
   ed.mandar([op])
   const novo = lista().find((x) => !antes.has(x.id))
   if (!novo) return null
-  if (op.op === 'texto.inserir') paraEscrever.id = novo.id
+  if (op.op === 'texto.inserir') { paraEscrever.id = novo.id; ed.abrirLinha(false) }      // no celular, o campo fica no lugar da linha do tempo
   ed.escolher({ tipo, id: novo.id })
   return novo.id
 }

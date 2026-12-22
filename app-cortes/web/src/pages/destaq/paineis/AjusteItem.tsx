@@ -1,16 +1,17 @@
 // Ajustes de texto, efeito e meme.
 import { useEffect, useRef, useState } from 'react'
-import { Gauge, Move, Music, Repeat, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
+import { Gauge, Mic, Move, Music, Repeat, RotateCcw, Smile, Snowflake, Sparkles, Type, Vibrate, ZoomIn } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import type { Item, Pos } from '../../../api/tiposDestaq'
+import type { Item, OpcaoAcervo, Pos } from '../../../api/tiposDestaq'
 import { Aviso, Botao, Deslizante, Ficha, Interruptor, Modal, Segmentado } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
 import { setasRadio } from '../../../lib/teclado'
 import { useEditor } from '../editor'
-import { NOME_TIPO, duracao, nomeItem } from '../nomes'
+import { NOME_TIPO, duracao, ehNarracao, nomeItem } from '../nomes'
 import { ListaAcervo } from './Acervo'
+import { DoMeuPc } from './DoMeuPc'
 import { Cores, DeslizanteOp, Linha, Secao, paraEscrever, porEEscolher, useGrupo, useLegendaDoCanal, useLento } from './comum'
-import { Moldura, Tempos } from './Moldura'
+import { Moldura, TempoNarracao, Tempos, r3 } from './Moldura'
 import { temLugar } from '../../../lib/destaq/edl.ts'
 
 const ICONE: Partial<Record<Item['tipo'], LucideIcon>> = { texto: Type, midia: Smile, zoom: ZoomIn, tremor: Vibrate, congelar: Snowflake, velocidade: Gauge, replay: Repeat }
@@ -25,16 +26,27 @@ export function AjusteItem({ item }: { item: Item }) {
   const mudar = (campos: Partial<Item>) => mandar([{ op: item.tipo === 'texto' ? 'texto.mudar' : item.tipo === 'midia' ? 'midia.mudar' : 'efeito.mudar', id: id.current, ...campos }], { grupo: `${grupo()}-${Object.keys(campos).join()}` })
   const mover = (n: { video: string; inicio: number; fim: number }) => mandar([{ op: 'item.mover', id: id.current, ...n }], { grupo: `${grupo()}-tempo` })
   const p = { item, mudar }
+  const narracao = ehNarracao(item), podeInteiro = item.tipo === 'texto' || (item.tipo === 'midia' && !narracao)
+  const verbo = item.midia === 'som' ? 'toca' : 'aparece'
+  const inteiro = (v: boolean) => {
+    const a = v ? null : ed.agulha()
+    mudar(a ? { inteiro: false, video: a.video, inicio: r3(a.s), fim: r3(a.s + 2.5) } : { inteiro: v })
+  }
   return (
-    <Moldura icone={item.midia === 'som' ? Music : ICONE[item.tipo] ?? Sparkles} cor={COR[item.faixa]} nome={item.tipo === 'texto' ? 'Texto' : nomeItem(item)} onde={item} fora
+    <Moldura icone={narracao ? Mic : item.midia === 'som' ? Music : ICONE[item.tipo] ?? Sparkles} cor={narracao ? 'text-texto2' : COR[item.faixa]} nome={item.tipo === 'texto' ? 'Texto' : nomeItem(item)} onde={item} fora
       ligado={item.ligado} ligar={(v) => mandar([{ op: 'item.ligar', id: item.id, ligado: v }])}
-      copiar={() => porEEscolher(ed, { op: 'item.copiar', id: item.id, video: item.video, inicio: item.fim })}
+      copiar={item.inteiro || narracao ? undefined : () => porEEscolher(ed, { op: 'item.copiar', id: item.id, video: item.video, inicio: item.fim })}
       apagar={() => { mandar([{ op: 'item.apagar', id: item.id }]); escolher(null) }}>
       <div className={cx(!item.ligado && 'opacity-60')}>
         {item.tipo === 'texto' && <AjusteTexto {...p} />}
         {item.tipo === 'midia' && <AjusteMidia {...p} />}
         {item.faixa === 'efeito' && <AjusteEfeito {...p} />}
-        {temLugar(item) && <Secao><Tempos x={item} mover={mover} semDura={item.tipo === 'transicao'} rotuloDura={item.tipo === 'velocidade' || item.tipo === 'replay' ? 'Pega' : 'Dura'} />{item.tipo === 'velocidade' && <Rende item={item} />}</Secao>}
+        {narracao && <Secao><TempoNarracao item={item} mover={(linha) => mandar([{ op: 'item.mover', id: id.current, linha }], { grupo: `${grupo()}-tempo` })} /></Secao>}
+        {(podeInteiro || temLugar(item)) && <Secao>
+          {podeInteiro && <Interruptor compacto ligado={!!item.inteiro} mudar={inteiro} rotulo="No vídeo todo" descricao={item.inteiro ? `Do começo ao fim. Desligado, ${verbo} por um tempo a partir de onde o vídeo está parado.` : undefined} />}
+          {temLugar(item) && <Tempos x={item} mover={mover} semDura={item.tipo === 'transicao'} daGravacao={item.tipo === 'velocidade' || item.tipo === 'replay' || !!item.acrescenta} rotuloDura={item.tipo === 'velocidade' || item.tipo === 'replay' ? 'Pega' : 'Dura'} />}
+          {item.tipo === 'velocidade' && <Rende item={item} />}
+        </Secao>}
         {item.motivo && <p className="px-3 pb-3 text-[12px] text-texto3">Sugestão do app: {item.motivo}.</p>}
       </div>
     </Moldura>
@@ -70,7 +82,7 @@ function CampoTexto({ item, mudar }: P) {
   useEffect(() => { const g = guardar.current; return () => g() }, [])
   useEffect(() => {
     if (paraEscrever.id === null) return
-    const t = setTimeout(() => { paraEscrever.id = null; ref.current?.focus({ preventScroll: true }); ref.current?.select() }, 0)
+    const t = setTimeout(() => { paraEscrever.id = null; ref.current?.focus({ preventScroll: true }); ref.current?.select(); ref.current?.scrollIntoView({ block: 'nearest' }) }, 0)
     return () => clearTimeout(t)
   }, [])
   const linhas = Math.min(5, Math.max(2, texto.split('\n').length))
@@ -188,6 +200,7 @@ function AjusteEfeito({ item, mudar }: P) {
     case 'replay': return (
       <Secao>
         <p className="text-[13px] leading-5 text-texto2">Repete este momento logo depois.</p>
+        <Linha rotulo="Quantas vezes"><Segmentado tam="sm" className="w-full" valor={String(item.vezes ?? 1)} mudar={(v) => mudar({ vezes: Number(v) })} opcoes={[1, 2, 3, 4].map((n) => ({ valor: String(n), rotulo: n }))} /></Linha>
         <Linha rotulo="Na repetição"><Segmentado tam="sm" className="w-full" valor={String(item.velocidade ?? 0.7)} mudar={(v) => mudar({ velocidade: Number(v) })} opcoes={[{ valor: '0.5', rotulo: 'Bem lenta' }, { valor: '0.7', rotulo: 'Lenta' }, { valor: '1', rotulo: 'Normal' }]} /></Linha>
       </Secao>
     )
@@ -207,22 +220,31 @@ const volume = (db: number) => `${Math.round(10 ** (db / 20) * 100)}%`
 function AjusteMidia({ item, mudar }: P) {
   const [trocar, setTrocar] = useState(false)
   const { largura } = useEditor()
-  const visual = item.midia !== 'som', som = item.midia !== 'imagem'
+  const narracao = ehNarracao(item), visual = item.midia !== 'som', som = item.midia !== 'imagem'
   const comeco = item.comeco ?? 0
+  const usar = (x: OpcaoAcervo, baixar: boolean) => { setTrocar(false); mudar({ origem: x.origem, ref: x.ref, nome: x.nome, midia: x.midia, comeco: 0, estado: baixar ? 'esperando' : 'pronto', ...(x.dur && temLugar(item) ? { fim: item.inicio + Math.max(0.2, x.dur) } : {}) }) }
   return (
     <>
       <Secao>
         {item.estado === 'esperando' && <Aviso titulo="Baixando">Entra no vídeo assim que chegar. Se você gerar antes, o vídeo sai sem ele.</Aviso>}
+        {item.estado === 'erro' && (
+          <Aviso tipo="erro" titulo="Não baixou">
+            O arquivo não chegou. Se você gerar assim, o vídeo sai sem ele.
+            <Botao tam="sm" className="mt-2 w-full" icone={RotateCcw} onClick={() => mudar({ ref: item.ref, estado: 'esperando' })}>Tentar de novo</Botao>
+          </Aviso>
+        )}
         {visual && <Posicao item={item} mudar={mudar} auto />}
         {visual && <DeslizanteOp rotulo="Tamanho" valor={item.pos?.larg_pct ?? 30} min={10} max={100} passo={2} sufixo="% da tela" mudar={(larg_pct) => mudar({ pos: { ...(item.pos ?? { modo: 'auto' }), larg_pct } })} />}
-        {som && <Interruptor compacto ligado={!item.mudo} mudar={(v) => mudar({ mudo: !v })} rotulo="Com som" />}
+        {som && !narracao && <Interruptor compacto ligado={!item.mudo} mudar={(v) => mudar({ mudo: !v })} rotulo="Com som" />}
         {som && !item.mudo && <DeslizanteOp rotulo="Volume" valor={item.volume_db ?? 0} min={-24} max={12} mostrar={volume} mudar={(volume_db) => mudar({ volume_db })} />}
-        {som && <DeslizanteOp rotulo="Pula o começo" valor={comeco} min={0} max={10} passo={0.1} mostrar={(v) => (v ? duracao(v) : 'não')} mudar={(v) => mudar({ comeco: v })} />}
-        <Botao tam="sm" className="w-full" onClick={() => setTrocar(true)}>Trocar por outro</Botao>
+        {narracao && <DeslizanteOp rotulo="Som do vídeo enquanto ela toca" valor={item.abaixar_original_db ?? 0} min={-40} max={0} mostrar={(v) => (v <= -40 ? 'sem som' : v === 0 ? 'normal' : volume(v))} mudar={(v) => mudar({ abaixar_original_db: v <= -40 ? -60 : v })} />}
+        {som && <DeslizanteOp rotulo="Pula o começo" valor={comeco} min={0} max={Math.max(10, Math.ceil(comeco))} passo={0.1} mostrar={(v) => (v ? duracao(v) : 'não')} mudar={(v) => mudar({ comeco: v })} />}
+        {!narracao && <Botao tam="sm" className="w-full" onClick={() => setTrocar(true)}>Trocar por outro</Botao>}
       </Secao>
       <Modal aberto={trocar} fechar={() => setTrocar(false)} titulo={visual ? 'Trocar por outro meme' : 'Trocar por outro som'} semPadding>
         <div className="flex h-[min(60dvh,480px)] flex-col pt-3">
-          <ListaAcervo qual={visual ? 'meme' : 'som'} verbo="Usar" dedo={largura === 'celular'} escolher={(x, baixar) => { setTrocar(false); mudar({ origem: x.origem, ref: x.ref, nome: x.nome, midia: x.midia, comeco: 0, estado: baixar ? 'esperando' : 'pronto', ...(x.dur ? { fim: item.inicio + Math.max(0.2, x.dur) } : {}) }) }} />
+          <div className="shrink-0 px-3 pb-2.5"><DoMeuPc dedo={largura === 'celular'} trazer={(x) => usar(x, false)} /></div>
+          <ListaAcervo qual={visual ? 'meme' : 'som'} verbo="Usar" dedo={largura === 'celular'} escolher={usar} />
         </div>
       </Modal>
     </>

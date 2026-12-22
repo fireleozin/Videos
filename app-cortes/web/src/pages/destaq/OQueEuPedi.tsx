@@ -7,7 +7,7 @@ import { cx } from '../../lib/formato'
 import { useEditor } from './editor'
 import { mmssCurto, plural } from './nomes'
 import { mostrarCartao } from './Chat'
-import { Cartao } from './chat/Cartao'
+import { Cartao, useFalaAcabou } from './chat/Cartao'
 import { GRUPO_LIGAR, alvosDo, itensDo, linhasDePedidos, pontoDo, tituloDo } from './chat/pedidos'
 import type { Linha } from './chat/pedidos'
 
@@ -66,7 +66,7 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
     ops.forEach((o) => mandar([o], { grupo: `ajuste-${String(o.id)}` }))
     irPara(moveis[0].video, Math.max(0, moveis[0].inicio + d))
   }
-  const bt = cx('border border-linha/70', celular ? 'h-11 w-11' : 'h-7 w-7')
+  const bt = cx('border border-linha/70', celular ? '!h-11 !w-11' : 'h-7 w-7')
   return (
     <li className={cx('px-3 py-2', !desfeito && 'hover:bg-painel2/50')}>
       <div className={cx('flex gap-2', celular ? 'items-center' : 'items-start')}>
@@ -80,6 +80,7 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
         {!desfeito && alvos.length > 0 && alvos.every((a) => (a as { inteiro?: boolean }).inteiro) && <span className="shrink-0 text-[13px] font-medium text-texto">vídeo todo</span>}
         <span className="min-w-0 truncate">{desfeito ? 'Desfeito' : QUEM[p.por]}{!desfeito && vezes > 1 && ` · ${vezes} vezes`}</span>
         {itens.some((i) => i.estado === 'esperando') && !desfeito && <Selo icone={Download}>Baixando</Selo>}
+        {itens.some((i) => i.estado === 'erro') && !desfeito && <span className="shrink-0 font-medium text-erro">Não baixou</span>}
         <span className="ml-auto flex shrink-0 gap-1">
           {moveis.length > 0 && !desfeito && <>
             {[-0.5, 0.5].map((d) => <Botao key={d} tam="sm" variante="fantasma" aria-label={d < 0 ? 'Meio segundo antes' : 'Meio segundo depois'} title={d < 0 ? 'Meio segundo antes' : 'Meio segundo depois'}
@@ -96,11 +97,12 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
 /** Perguntas sem resposta e pedidos que esperam a fala: no alto, para nada ficar esquecido. */
 function Pendentes() {
   const { projeto, controle, conversa, largura } = useEditor()
+  const acabou = useFalaAcabou()
   const [mandadas, setMandadas] = useState<Record<string, string>>({})
   const todas = projeto.pendencias.map((x) => ({ ...x, pedido: projeto.pedidos.find((p) => p.n === x.n) as Pedido | undefined })).reverse()
   if (!todas.length) return null
-  const espera = todas.filter((x) => x.resposta.tipo === 'esperando').length, falta = todas.length - espera
-  const parte = (m: (typeof conversa)[number], id: string) => (m.resposta?.partes ?? []).findIndex((r) => (r as { pendencia?: string }).pendencia === id)
+  const espera = todas.filter((x) => x.resposta.tipo === 'esperando' && !acabou).length, falta = todas.length - espera
+  const parte = (m: (typeof conversa)[number], id: string) => (m.resposta?.partes ?? []).findIndex((r) => r.pendencia === id)
   const naConversa = (id: string) => conversa.find((x) => x.pendencia === id || parte(x, id) >= 0)
   const responder = (id: string, opcao: string) => {
     if (mandadas[id]) return
@@ -108,7 +110,10 @@ function Pendentes() {
     // o mesmo cartão na conversa fica marcado junto
     const m = naConversa(id)
     const k = m && m.pendencia !== id ? parte(m, id) : undefined
-    void controle.responder(m?.id ?? '', id, opcao, '', k).then((r) => { if (!r) setMandadas(({ [id]: _tirar, ...resto }) => resto) })
+    void controle.responder(m?.id ?? '', id, opcao, '', k).then((r) => {
+      // não foi, ou o app fez outra pergunta sobre o mesmo pedido: o cartão volta a aceitar resposta
+      if (!r || r.projeto.pendencias.some((y) => y.id === id)) setMandadas(({ [id]: _tirar, ...resto }) => resto)
+    })
   }
   return (
     <section aria-label="Esperando" className="border-b border-linha bg-painel2/60 px-3 pb-3 pt-2.5">
@@ -122,7 +127,7 @@ function Pendentes() {
             {m ? <>
               <p className="text-[14px] leading-5 text-texto">{x.resposta.pergunta || x.resposta.resumo}</p>
               <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>Escolher no chat</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => responder(x.id, 'nao')}>Deixa pra lá</Botao></div>
-            </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase ?? ''} responder={(o) => responder(x.id, o)} marcar={() => {}} />}
+            </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase || x.resposta.guardado?.frase || ''} responder={(o) => responder(x.id, o)} marcar={() => {}} />}
           </li>
         })}
       </ul>
@@ -168,7 +173,7 @@ function Regras() {
           <li key={x.id} className="flex min-h-[34px] items-center gap-2 text-[14px] leading-5 text-texto">
             {x.cor && <span className="h-4 w-4 shrink-0 rounded border border-contorno" style={{ backgroundColor: x.cor }} aria-hidden />}
             <span className="min-w-0 flex-1 break-words">{x.texto}{x.nota && <span className="block text-[12px] leading-4 text-texto2">{x.nota}</span>}</span>
-            <BotaoIcone icone={Trash2} rotulo={`Tirar: ${x.texto}`} className={cx('border border-linha/70', largura === 'celular' ? 'h-11 w-11' : 'h-7 w-7')} onMouseDown={semFoco} onClick={() => mandar([x.tirar])} />
+            <BotaoIcone icone={Trash2} rotulo={`Tirar: ${x.texto}`} className={cx('border border-linha/70', largura === 'celular' ? '!h-11 !w-11' : 'h-7 w-7')} onMouseDown={semFoco} onClick={() => mandar([x.tirar])} />
           </li>
         ))}
       </ul>

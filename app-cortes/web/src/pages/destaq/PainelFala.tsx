@@ -2,11 +2,12 @@
 // PC fraco) e a palavra da vez é marcada pelo relógio, sem passar pelo React.
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { LocateFixed, MicOff } from 'lucide-react'
-import { Botao, Esqueleto, Vazio } from '../../components/ui'
+import { Botao, ErroCarregar, Esqueleto, Vazio } from '../../components/ui'
+import { apiDestaq } from '../../api/destaq'
 import { useEditor } from './editor'
 import { paraOrigem } from '../../lib/destaq/edl.ts'
 import { semFoco } from './paineis/comum'
-import { criarEscolha, montarFala, ordemDosVideos, palavraEm } from './paineis/fala'
+import { criarEscolha, montarFala, narracoesDe, ordemDosVideos, palavraDaVez, pontoFinal } from './paineis/fala'
 import type { LinhaFala } from './paineis/fala'
 import { BarraFala, useAcoesFala } from './paineis/FalaBarra'
 import { Bloco, CtxFala } from './paineis/FalaLista'
@@ -17,12 +18,12 @@ const DESCANSO = 3500
 
 export function PainelFala() {
   const ed = useEditor()
-  const { projeto, fala, edl, relogio, preparo, irPara, mandar, largura, setAba, escreverNoChat } = ed
+  const { projeto, fala, edl, relogio, preparo, mandar, largura, setAba, escreverNoChat } = ed
   const celular = largura === 'celular'
   const caixa = useRef<HTMLDivElement>(null)
   const escolha = useMemo(criarEscolha, [])
   // só o que mexe na fala refaz o texto
-  const chave = JSON.stringify([projeto.trechos, projeto.riscos, projeto.legenda, projeto.volumes])
+  const chave = JSON.stringify([projeto.trechos, projeto.riscos, projeto.legenda, projeto.volumes, narracoesDe(projeto).map((i) => [i.id, i.nome, i.linha, i.comeco, i.dur])])
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const modelo = useMemo(() => montarFala(projeto, fala ?? {}, edl), [chave, fala, edl])
   const blocos = useMemo(() => {
@@ -32,6 +33,8 @@ export function PainelFala() {
   }, [modelo])
   const agora = useRef({ modelo, edl, blocos })
   agora.current = { modelo, edl, blocos }
+  const irPara = useRef((quem: string, s: number) => { const x = agora.current; relogio.ir(pontoFinal(x.modelo, x.edl, quem, s)) }).current
+  useNarracaoOuvida()
   // a fala cresceu (ainda ouvindo): as posições mudam, a escolha não vale mais
   useEffect(() => escolha.por({ a: -1, b: -1, foco: -1, arrastando: false }), [fala, escolha])
 
@@ -66,7 +69,7 @@ export function PainelFala() {
   useEffect(() => relogio.assinar((t) => {
     const { modelo: m, edl: e } = agora.current
     const o = paraOrigem(e, t)
-    const k = o ? palavraEm(m, o.video, o.s) : -1
+    const k = palavraDaVez(m, e, t, o)
     if (k === vez.current) return
     vez.current = k
     const quieto = Date.now() - mexeu.current > DESCANSO
@@ -92,14 +95,19 @@ export function PainelFala() {
   const acoes = useAcoesFala(escolha, modelo)
   const kDe = (alvo: EventTarget | null) => { const x = (alvo as Element | null)?.closest?.('[data-k]'); return x ? Number(x.getAttribute('data-k')) : -1 }
   const ir = (k: number) => { const w = agora.current.modelo.palavras[k]; if (w) irPara(w.video, w.ini + 0.01) }
+  const soLer = (k: number) => modelo.narracoes.some((i) => i.id === modelo.palavras[k]?.video)
   const prender = (de: number, k: number) => { const [a, b] = modelo.faixas[modelo.palavras[de].video]; return Math.min(Math.max(k, a), b - 1) }
   const dedo = useRef(false)
+  // trocar de aba (ou de janela) no meio do arrasto encerra o arrasto
+  const largar = useRef<(() => void) | null>(null)
+  useEffect(() => () => largar.current?.(), [])
   const aoApertar = (e: React.PointerEvent) => {
     dedo.current = e.pointerType === 'touch'
     if (dedo.current || e.button) return
     mexeu.current = Date.now()        // quem clicou já está vendo: a lista não anda
     const k = kDe(e.target)
     if (k < 0) { if (!(e.target as Element).closest('button')) escolha.por({ a: -1, b: -1 }); return }
+    if (soLer(k)) { escolha.por({ a: -1, b: -1, foco: k }); ir(k); return }
     const antes = escolha.ler()
     if (e.shiftKey && antes.a >= 0) { e.preventDefault(); escolha.por({ b: prender(antes.a, k), foco: k }); return }
     escolha.por({ a: k, b: k, foco: k, arrastando: true })
@@ -108,23 +116,30 @@ export function PainelFala() {
     const mover = (v: PointerEvent) => { x = v.clientX; y = v.clientY; pegar() }
     // na beirada, a lista anda sozinha
     const anda = setInterval(() => {
-      const c = caixa.current!.getBoundingClientRect(), d = y > c.bottom - 24 ? 14 : y < c.top + 24 ? -14 : 0
-      if (d) { mexeu.current = Date.now(); caixa.current!.scrollTop += d; pegar() }
+      if (!caixa.current) return
+      const c = caixa.current.getBoundingClientRect(), d = y > c.bottom - 24 ? 14 : y < c.top + 24 ? -14 : 0
+      if (d) { mexeu.current = Date.now(); caixa.current.scrollTop += d; pegar() }
     }, 40)
-    const fim = () => {
+    const parar = () => {
       clearInterval(anda)
-      window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', fim); window.removeEventListener('pointercancel', fim)
+      largar.current = null
+      window.removeEventListener('pointermove', mover); window.removeEventListener('pointerup', fim); window.removeEventListener('pointercancel', fim); window.removeEventListener('blur', fim)
+    }
+    const fim = () => {
+      parar()
       const s = escolha.ler(), w = agora.current.modelo.palavras[k]
       if (s.a === s.b && w?.risco) { mandar([{ op: 'fala.devolver', id: w.risco }]); escolha.por({ a: -1, b: -1, arrastando: false }) } else escolha.por({ arrastando: false })
       ir(Math.min(s.a, s.b))
     }
-    window.addEventListener('pointermove', mover); window.addEventListener('pointerup', fim); window.addEventListener('pointercancel', fim)
+    window.addEventListener('pointermove', mover); window.addEventListener('pointerup', fim); window.addEventListener('pointercancel', fim); window.addEventListener('blur', fim)
+    largar.current = parar
   }
   const aoClicar = (e: React.MouseEvent) => {
     if (!dedo.current) return
     mexeu.current = Date.now()
     const k = kDe(e.target), s = escolha.ler()
     if (k < 0) { if (!(e.target as Element).closest('button')) escolha.por({ a: -1, b: -1 }); return }
+    if (soLer(k)) { escolha.por({ a: -1, b: -1, foco: k }); ir(k); return }
     const w = modelo.palavras[k]
     if (w.risco && s.a < 0) { mandar([{ op: 'fala.devolver', id: w.risco }]); ir(k); return }
     const [a, b] = [Math.min(s.a, s.b), Math.max(s.a, s.b)]
@@ -145,11 +160,11 @@ export function PainelFala() {
     else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const fs = frases(), i = fs.findIndex((f) => f.de <= daqui && daqui <= f.ate), f = fs[i + (e.key === 'ArrowDown' ? 1 : -1)]
       k = f ? f.de : -1
-    } else if ((e.key === 'Enter' || e.key === ' ') && kDe(e.target) >= 0) { e.preventDefault(); if (ps[daqui].risco) mandar([{ op: 'fala.devolver', id: ps[daqui].risco! }]); else { escolha.por({ a: daqui, b: daqui, foco: daqui }); ir(daqui) } return } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.a >= 0) { e.preventDefault(); void acoes.riscar(); return } else if (e.key === 'Escape' && s.a >= 0) { e.preventDefault(); e.stopPropagation(); escolha.por({ a: -1, b: -1 }); return } else return
+    } else if ((e.key === 'Enter' || e.key === ' ') && kDe(e.target) >= 0) { e.preventDefault(); if (soLer(daqui)) ir(daqui); else if (ps[daqui].risco) mandar([{ op: 'fala.devolver', id: ps[daqui].risco! }]); else { escolha.por({ a: daqui, b: daqui, foco: daqui }); ir(daqui) } return } else if ((e.key === 'Delete' || e.key === 'Backspace') && s.a >= 0) { e.preventDefault(); void acoes.riscar(); return } else if (e.key === 'Escape' && s.a >= 0) { e.preventDefault(); e.stopPropagation(); escolha.por({ a: -1, b: -1 }); return } else return
     e.preventDefault()
     if (k < 0) return
     mexeu.current = Date.now()
-    if (e.shiftKey) { const a = s.a >= 0 ? s.a : daqui; k = prender(a, k); escolha.por({ a, b: k, foco: k }) } else escolha.por({ a: -1, b: -1, foco: k })
+    if (e.shiftKey && !soLer(daqui)) { const a = s.a >= 0 ? s.a : daqui; k = prender(a, k); escolha.por({ a, b: k, foco: k }) } else escolha.por({ a: -1, b: -1, foco: k })
     mostrarPalavra.current(k, false, true)
   }
 
@@ -157,8 +172,9 @@ export function PainelFala() {
   const videos = ordemDosVideos(projeto)
   const ouvindo = videos.findIndex((v) => preparo[v.id]?.fala.estado === 'fazendo')
   const muitos = videos.length > 1
+  if (!fala && ed.falaErro) return <ErroCarregar compacto titulo="Não consegui abrir a fala" erro="O vídeo e o que você já fez estão guardados." tentar={() => ed.controle.buscarFala()} className="m-3" />
   if (!fala) return <div className="space-y-3 p-3" role="status" aria-label="Abrindo a fala"><Esqueleto className="h-9 w-full" /><Esqueleto className="h-24 w-full" /><Esqueleto className="h-24 w-full" /></div>
-  const calados = videos.length > 0 && videos.every((v) => fala[v.id]?.estado === 'sem_fala')
+  const calados = !modelo.narracoes.length && videos.length > 0 && videos.every((v) => fala[v.id]?.estado === 'sem_fala')
   if (calados) {
     return (
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
@@ -178,10 +194,32 @@ export function PainelFala() {
             onPointerDown={aoApertar} onClick={aoClicar} onKeyDown={aoTeclar}>
             {blocos.map((b, i) => <Bloco key={i} n={i} linhas={b} raiz={caixa} />)}
           </div>
-          {solto && <Botao tam="sm" icone={LocateFixed} className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-flutua" {...semFoco} onClick={voltarParaAgulha}>Ir para a agulha</Botao>}
+          {solto && <Botao tam="sm" icone={LocateFixed} className="absolute bottom-3 left-1/2 -translate-x-1/2 shadow-flutua" {...semFoco} onClick={voltarParaAgulha}>Ir para onde o vídeo está</Botao>}
         </div>
         <BarraFala escolha={escolha} modelo={modelo} caixa={caixa} acoes={acoes} celular={celular} />
       </div>
     </CtxFala.Provider>
   )
+}
+
+/** O app avisa quando a fala de um vídeo cresce, mas não a de uma gravação: com a Fala aberta, pergunta de tempos em tempos,
+ *  cada vez mais devagar, e só refaz o texto quando alguma terminou. */
+function useNarracaoOuvida() {
+  const { projeto, fala, controle } = useEditor()
+  const falta = (f: typeof fala, id: string) => !f?.[id] || f[id].estado === 'ouvindo'
+  const lista = fala ? narracoesDe(projeto).filter((i) => !i.id.startsWith('tmp-') && falta(fala, i.id)).map((i) => i.id).join() : ''
+  useEffect(() => {
+    if (!lista) return
+    let t: ReturnType<typeof setTimeout>, espera = 1500, vivo = true
+    const ver = async () => {
+      const f = await apiDestaq.fala(projeto.id).catch(() => null)
+      if (!vivo) return
+      if (f && lista.split(',').some((id) => !falta(f, id))) { void controle.buscarFala(); return }
+      espera = Math.min(15000, espera * 1.5)
+      t = setTimeout(() => void ver(), espera)
+    }
+    t = setTimeout(() => void ver(), espera)
+    return () => { vivo = false; clearTimeout(t) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lista, projeto.id, controle])
 }

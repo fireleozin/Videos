@@ -15,12 +15,18 @@ export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc,
 
   useLayoutEffect(() => {
     if (folha) { setLugar({}); return }
+    let subiu = false
     const medir = () => {
       const a = ancora.current?.getBoundingClientRect(), el = ref.current
       if (!a || !el) return
       const w = Math.min(largura, window.innerWidth - 16), acima = a.top - 14, abaixo = window.innerHeight - a.bottom - 14
-      const h = el.firstElementChild?.scrollHeight ?? el.scrollHeight
-      const sobe = abaixo < h && acima > abaixo
+      // a altura sem o limite: com ele, a lista que rola por dentro sempre parece caber
+      const limite = el.style.maxHeight
+      el.style.maxHeight = 'none'
+      const h = el.offsetHeight
+      el.style.maxHeight = limite
+      // o conteúdo chega depois (músicas, busca): pode subir, mas não fica trocando de lado enquanto a pessoa digita
+      const sobe = subiu = subiu || (abaixo < h && acima > abaixo)
       setLugar({ width: w, left: Math.min(Math.max(8, a.left), window.innerWidth - w - 8), maxHeight: Math.max(sobe ? acima : abaixo, 160), ...(sobe ? { bottom: window.innerHeight - a.top + 6 } : { top: a.bottom + 6 }) })
     }
     medir()

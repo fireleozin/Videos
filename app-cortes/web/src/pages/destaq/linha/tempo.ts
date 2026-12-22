@@ -1,6 +1,6 @@
 // As contas da linha do tempo, sem React e sem DOM. Tudo aqui está no tempo FINAL (segundos), menos o que diz "origem".
 import type { Fala, Item, JeitoPausa, Palavra, Projeto, TrocaLegenda } from '../../../api/tiposDestaq'
-import { cortados, finalMaisPerto, janelaFinal, montarEdl, paraFinal, paraOrigem, pedacosFinais } from '../../../lib/destaq/edl.ts'
+import { cortados, finalMaisPerto, finalParaMontado, janelaDaNarracao, janelaFinal, montadoParaFinal, montarEdl, paraFinal, paraOrigem, pedacosFinais } from '../../../lib/destaq/edl.ts'
 import type { Edl, Lugar, PausaEdl, PedacoFinal } from '../../../lib/destaq/edl.ts'
 
 export const PXS_MIN = 0.2
@@ -8,6 +8,8 @@ export const PXS_MAX = 240
 /** abaixo disto a linha vira risquinhos: vídeo comprido abre rolando de lado em vez de espremido */
 const PXS_INICIAL = 8
 export const GRUDA_PX = 8
+/** espaço depois do fim do vídeo, onde fica o "+" de pôr mais vídeos */
+export const SOBRA = 56
 export const MENOR_ITEM = 0.1
 const MENOR_PEDACO = 0.3
 /** corte maior que isto separa: um item não fica com um pé de cada lado */
@@ -15,7 +17,7 @@ const VAO = 1
 
 export const prender = (x: number, a: number, b: number) => Math.min(Math.max(x, a), Math.max(a, b))
 const r3 = (v: number) => Math.round(v * 1000) / 1000
-export const pxsDeTudo = (larg: number, dur: number) => prender((larg - 24) / Math.max(dur, 1), PXS_MIN, PXS_MAX)
+export const pxsDeTudo = (larg: number, dur: number) => prender((larg - SOBRA) / Math.max(dur, 1), PXS_MIN, PXS_MAX)
 export const pxsInicial = (larg: number, dur: number) => { const t = pxsDeTudo(larg, dur); return Math.min(t >= PXS_INICIAL * 0.6 ? t : PXS_INICIAL, 60) }
 
 /** índice do primeiro valor >= x */
@@ -166,7 +168,7 @@ export function empilhar(lista: { chave: string; a: number; b: number }[]): { it
 }
 
 // ------------------------------------------------------------------ arrastar: do final para a origem
-export interface Alvo { a: number; b: number; video: string; inicio: number; fim: number; trecho?: string }
+export interface Alvo { a: number; b: number; video: string; inicio: number; fim: number; trecho?: string; /** só na música: ela passa de um vídeo para o outro */ video_fim?: string }
 export interface BaseArrasto {
   edl: Edl; corridas: Corrida[]; a: number; b: number
   /** quanto o tempo desta base anda para cada segundo mostrado (câmera lenta: o próprio item estica a linha) */
@@ -174,7 +176,15 @@ export interface BaseArrasto {
   durOrigem: number
   /** o fim é uma duração, não um ponto do vídeo (congelar que põe tempo a mais) */
   parado: boolean
+  musica?: boolean
 }
+/** A música não se prende a uma cena: vai de um ponto a outro do vídeo pronto, mesmo que sejam de vídeos diferentes. */
+export function musicaDe(edl: Edl, a: number, b: number): { video: string; inicio: number; video_fim: string; fim: number } | null {
+  const o = paraOrigem(edl, a + 1e-4), f = paraOrigem(edl, Math.max(a, b - 5e-4))
+  return o && f && { video: o.video, inicio: r3(o.s), video_fim: f.video, fim: r3(f.s + 5e-4) }
+}
+export const baseMusica = (edl: Edl, a: number, b: number): BaseArrasto =>
+  ({ edl, corridas: [{ a: 0, b: edl.total_final, video: '' }], a, b, k: 1, durOrigem: b - a, parado: false, musica: true })
 export function baseArrasto(p: Projeto, fala: Fala | null, edl: Edl, ps: PedacoFinal[], x: Pick<Item, 'id' | 'video' | 'inicio' | 'fim'> & { tipo?: string; acrescenta?: boolean; trecho?: string | null }, a: number, b: number): BaseArrasto {
   const parado = x.tipo === 'congelar' && !!x.acrescenta
   const durOrigem = x.fim - x.inicio
@@ -188,6 +198,7 @@ export function baseArrasto(p: Projeto, fala: Fala | null, edl: Edl, ps: PedacoF
   return { edl, corridas: corridas(ps), a, b, k: 1, durOrigem, parado }
 }
 function naOrigem(z: BaseArrasto, a: number, b: number, cabe: boolean): Alvo | null {
+  if (z.musica) { const m = musicaDe(z.edl, a, b); return m && { a, b, ...m } }
   const o = paraOrigem(z.edl, a + 1e-4)
   if (!o) return null
   const f = z.parado ? null : paraOrigem(z.edl, Math.max(a, b - 5e-4))
@@ -217,6 +228,27 @@ export function limitesAparar(z: BaseArrasto): [number, number] {
   return c ? [Math.min(c.a, z.a), z.parado ? Infinity : Math.max(c.b, z.b)] : [z.a, z.b]
 }
 export const apararPara = (z: BaseArrasto, a: number, b: number) => naOrigem(z, a, b, true)
+
+// ------------------------------------------------------------------ narração
+export const MENOR_NARRACAO = 0.2
+type Narracao = Lugar & { comeco?: number }
+/** Até onde as pontas vão: a gravação não começa antes do começo dela nem passa do fim do arquivo (sem saber o tamanho dele, não estica). */
+export function limitesNarracao(edl: Edl, i: Narracao, durArquivo?: number): [number, number] | null {
+  const j = janelaDaNarracao(edl, i)
+  if (!j) return null
+  const c = i.comeco ?? 0
+  return [Math.max(0, j[0] - c), Math.min(edl.total_final, j[0] + Math.max(i.dur ?? 0, (durArquivo ?? 0) - c))]
+}
+/** Aparar a gravação, no tempo final. O começo muda onde ela entra, de que segundo dela toca e quanto dura; o fim, só quanto dura. */
+export function apararNarracao(edl: Edl, i: Narracao, ponta: 'ini' | 'fim', x: number, durArquivo?: number): { linha?: number; comeco?: number; dur: number } | null {
+  const j = janelaDaNarracao(edl, i), lim = limitesNarracao(edl, i, durArquivo)
+  if (!j || !lim) return null
+  if (ponta === 'fim') return { dur: r3(prender(x, j[0] + MENOR_NARRACAO, lim[1]) - j[0]) }
+  const linha = r3(finalParaMontado(edl, prender(x, lim[0], j[1] - MENOR_NARRACAO)))
+  // onde ela entra de verdade (dentro de um replay, só a primeira vez vale): a fala continua no mesmo instante do vídeo
+  const comeco = Math.max(0, (i.comeco ?? 0) + montadoParaFinal(edl, linha) - j[0]), andou = comeco - (i.comeco ?? 0)
+  return { linha, comeco: r3(comeco), dur: r3(Math.max(MENOR_NARRACAO, (i.dur ?? j[1] - j[0]) - andou)) }
+}
 
 /** Ponta do pedaço de vídeo: tirar segue o que está na tela; devolver vai até onde o arquivo (ou o pedaço vizinho) deixa. */
 export function pontaDoPedaco(p: Projeto, edl: Edl, bl: Bloco, ponta: 'ini' | 'fim', x: number): { valor: number; delta: number } | null {

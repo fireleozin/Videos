@@ -1,7 +1,7 @@
 // "Pedir à IA": primeiro o preço, depois a confirmação, depois a espera com Cancelar. A resposta entra na conversa.
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Sparkles } from 'lucide-react'
-import { apiDestaq } from '../../../api/destaq'
+import { FaltaVerCusto, apiDestaq } from '../../../api/destaq'
 import type { CorpoChat } from '../../../api/destaq'
 import { ErroApi } from '../../../api/client'
 import type { EstimativaIA } from '../../../api/tiposDestaq'
@@ -9,7 +9,7 @@ import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 
-type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
+type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
 
 function preco(e: EstimativaIA): string {
   if (e.texto) return /^(menos|cerca|até|uns|us\$|r\$)/i.test(e.texto) ? `Custa ${e.texto.replace(/\.$/, '')}.` : `${e.texto.charAt(0).toUpperCase()}${e.texto.slice(1).replace(/\.$/, '')}.`
@@ -29,7 +29,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
 
   async function estimar() {
     setFase({ f: 'vendo' })
-    try { const e = await apiDestaq.iaEstimar(id, frase); if (vivo.current) setFase({ f: 'preco', e }) } catch (e) { if (vivo.current) setFase({ f: 'erro', texto: msg(e) }) }
+    try { const e = await apiDestaq.iaEstimar(id, { frase, agulha, selecionado }); if (vivo.current) setFase({ f: 'preco', e }) } catch (e) { if (vivo.current) setFase({ f: 'erro', texto: msg(e) }) }
   }
   async function pedir() {
     const eu = ++corrida.current
@@ -41,7 +41,13 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
       if (!vivo.current) return
       setFase({ f: 'lendo', pedido })
       olhar(pedido, eu)
-    } catch (e) { if (vivo.current && eu === corrida.current) setFase({ f: 'erro', texto: msg(e) }) }
+    } catch (e) {
+      if (!vivo.current || eu !== corrida.current) return
+      // o custo que a pessoa viu já não vale (passou muito tempo, a frase mudou): mostra o de agora e espera outro clique
+      if (e instanceof FaltaVerCusto) setFase({ f: 'preco', e: e.estimativa, deNovo: true })
+      else if (e instanceof ErroApi && e.status === 428) void estimar()
+      else setFase({ f: 'erro', texto: msg(e) })
+    }
   }
   function olhar(pedido: string, eu: number) {
     espera.current = setTimeout(async () => {
@@ -80,6 +86,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
       )}
       {fase.f === 'preco' && (
         <>
+          {fase.deNovo && <p role="status" className="mb-1 text-[13px] leading-5 text-texto2">Confira o custo de agora antes de pedir.</p>}
           <p className="text-[14px] leading-5 text-texto">{preco(fase.e)} <span className="text-texto2">Nada entra no vídeo sem você confirmar.</span></p>
           {aberto && <p className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-linha bg-painel2 px-2.5 py-2 text-[13px] leading-5 text-texto2" data-rolagem tabIndex={0}>{envio || `Só o seu pedido ("${frase}") e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.`}</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">

@@ -34,13 +34,17 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
 
 type Estado = { fase: 'parado' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, aoComecar, aoTerminar }:
-  { aoTexto: (t: string) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, soIcone, aoComecar, aoTerminar, transcrever }:
+  { aoTexto: (t: string, aviso: string | null) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
+    /** quem passa o som para texto (chat do Destaq Cut); sem isto, o de sempre */
+    transcrever?: (som: Blob) => Promise<{ texto: string; aviso: string | null }>
     /** o que o modo de exemplo "ouve" */
     exemploMock?: string
     rotulo?: string
     /** botão largo, de 44 px, com o nome escrito (chat do Destaq Cut) */
     grande?: boolean
+    /** com `grande`: parado, mostra só o desenho (celular); gravando, ocupa a linha */
+    soIcone?: boolean
     aoComecar?: () => void
     /** acabou: true = o texto chegou; false = desistiu ou deu erro */
     aoTerminar?: (ouviu: boolean) => void }) {
@@ -70,8 +74,12 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
   async function enviar(blob: Blob) {
     setEstado({ fase: 'ouvindo' })
     try {
-      let texto: string
-      if (MOCK) {
+      let texto: string, aviso: string | null = null
+      if (transcrever) {
+        const r = await transcrever(blob)
+        texto = r.texto
+        aviso = r.aviso || null
+      } else if (MOCK) {
         await new Promise((r) => setTimeout(r, 900))
         texto = exemploMock ?? 'quero um corte só da história do brinco, mais engraçado'
       } else {
@@ -79,7 +87,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         const r = await enviarArquivo('/api/transcrever_pedido', new File([blob], `pedido.${tipo}`, { type: blob.type || 'audio/webm' })).promessa as { texto: string }
         texto = r.texto
       }
-      aoTexto(texto)
+      aoTexto(texto, aviso)
       setEstado({ fase: 'parado' })
       aoTerminar?.(true)
     } catch (e) {
@@ -142,11 +150,11 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         </div>
       )
     }
-    const ouvindo = estado.fase === 'ouvindo'
+    const ouvindo = estado.fase === 'ouvindo', curto = soIcone && !ouvindo
     return (
-      <button type="button" onClick={gravar} disabled={desativado || ouvindo} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
-        className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-primario-borda bg-painel3 px-3 text-[15px] font-semibold text-texto transition-[background-color,transform] duration-150 hover:bg-primario-fundo active:scale-[.98] disabled:cursor-not-allowed disabled:border-linha2 disabled:text-texto2">
-        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className="h-[18px] w-[18px]" aria-hidden />}{ouvindo ? 'Escrevendo…' : rotulo ?? 'Falar'}
+      <button type="button" onClick={gravar} disabled={desativado || ouvindo} aria-label={curto ? rotulo ?? 'Falar' : undefined} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
+        className={cx('inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-[10px] border border-primario-borda bg-painel3 text-[15px] font-semibold text-texto transition-[background-color,transform] duration-150 hover:bg-primario-fundo active:scale-[.98] disabled:cursor-not-allowed disabled:border-linha2 disabled:text-texto2', curto ? 'w-11 shrink-0' : 'min-w-0 flex-1 px-3')}>
+        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className="h-[18px] w-[18px]" aria-hidden />}{ouvindo ? 'Escrevendo…' : curto ? null : rotulo ?? 'Falar'}
       </button>
     )
   }

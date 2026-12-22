@@ -1,7 +1,7 @@
 // O editor do Destaq Cut: monta a grade e põe cada parte no lugar. Quem faz cada parte são os arquivos ao lado.
-import { useEffect, useRef, useState } from 'react'
+import { useRef } from 'react'
 import { useParams } from 'react-router-dom'
-import { ListChecks, MessageCircle, Mic, SlidersHorizontal } from 'lucide-react'
+import { Captions, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTrilha } from '../../components/Layout'
 import { ErroCarregar, Esqueleto } from '../../components/ui'
@@ -10,6 +10,7 @@ import { useGuardado } from '../../lib/guardado'
 import { setasRadio } from '../../lib/teclado'
 import { ProvedorEditor, useControle, useEditor } from './editor'
 import type { AbaEditor } from './editor'
+import { AcrescentarVideos } from './AcrescentarVideos'
 import { BarraTopo } from './BarraTopo'
 import { Chat } from './Chat'
 import { contarPedidos } from './chat/pedidos'
@@ -45,20 +46,20 @@ function Aberto({ id }: { id: string }) {
 
 const ABAS: { id: AbaEditor; nome: string; icone: LucideIcon }[] = [
   { id: 'chat', nome: 'Chat', icone: MessageCircle }, { id: 'pedidos', nome: 'Pedidos', icone: ListChecks },
-  { id: 'fala', nome: 'Fala', icone: Mic }, { id: 'ajustar', nome: 'Ajustar', icone: SlidersHorizontal },
+  { id: 'fala', nome: 'Fala', icone: Captions }, { id: 'ajustar', nome: 'Ajustar', icone: SlidersHorizontal },
 ]
 
-function AbasEditor({ comChat, embaixo, aoTrocar }: { comChat: boolean; embaixo?: boolean; aoTrocar?: () => void }) {
-  const { aba, setAba, projeto } = useEditor()
+function AbasEditor({ comChat, embaixo }: { comChat: boolean; embaixo?: boolean }) {
+  const { aba, setAba, projeto, linhaAberta, abrirLinha } = useEditor()
   const lista = comChat ? ABAS : ABAS.slice(1)
   const n = contarPedidos(projeto)
-  const trocar = (a: AbaEditor) => { setAba(a); aoTrocar?.() }
+  const trocar = (a: AbaEditor) => { setAba(a); abrirLinha(false) }
   return (
     <div role="tablist" aria-label="Partes do editor" className={embaixo ? 'grid h-14 grid-cols-4' : 'flex h-10 shrink-0 items-center gap-1 border-b border-linha px-2'}>
       {lista.map((x) => {
-        const ativa = x.id === aba
+        const ativa = x.id === aba && !linhaAberta      // com a linha do tempo no lugar delas, nenhuma está aberta
         return (
-          <button key={x.id} type="button" role="tab" id={`dc-aba-${x.id}`} aria-selected={ativa} aria-controls={`dc-painel-${x.id}`} tabIndex={ativa ? 0 : -1}
+          <button key={x.id} type="button" role="tab" id={`dc-aba-${x.id}`} aria-selected={ativa} aria-controls={`dc-painel-${x.id}`} tabIndex={x.id === aba ? 0 : -1}
             onClick={() => trocar(x.id)}
             onKeyDown={(e) => {
               setasRadio(e, lista.map((y) => y.id), aba, trocar)
@@ -84,24 +85,22 @@ function Painel({ aba }: { aba: AbaEditor }) {
 }
 
 function Grade() {
-  const { largura, foco, aba, projeto, selecao } = useEditor()
+  const { largura, foco, aba, projeto, selecao, linhaAberta, abrirLinha } = useEditor()
   useAtalhosEditor()
   const [altura, setAltura] = useGuardado<number | null>('destaq-altura-linha', null)
-  const [linhaAberta, setLinhaAberta] = useState(false)
   const grade = useRef<HTMLDivElement>(null)
   const celular = largura === 'celular', pc = largura === 'pc'
-  useEffect(() => { if (!celular) setLinhaAberta(false) }, [celular])
   const vertical = projeto.formato === 'vertical'
   const emFoco = foco && !celular
   return (
-    <div ref={grade} className="dc-grade" data-largura={largura} data-formato={projeto.formato} data-foco={emFoco || undefined} data-linha-aberta={(celular && linhaAberta) || undefined}
+    <div ref={grade} className="dc-grade" data-largura={largura} data-aba={aba} data-formato={projeto.formato} data-foco={emFoco || undefined} data-linha-aberta={(celular && linhaAberta) || undefined}
       style={{ ['--dc-ar' as string]: vertical ? '9 / 16' : '16 / 9', ['--dc-arn' as string]: vertical ? 0.5625 : 1.77778, ...(altura && !celular ? { ['--dc-linha' as string]: `${altura}px` } : {}) }}>
-      <header className="dc-topo border-b border-linha bg-painel"><BarraTopo /></header>
+      <header className={cx('dc-topo border-b border-linha bg-painel', celular && 'dc-toque')}><BarraTopo /></header>
       {pc && !emFoco && <section aria-label="Pedidos, fala e ajustes" className="dc-painel flex flex-col border-r border-linha bg-painel"><AbasEditor comChat={false} /><Painel aba={aba} /></section>}
-      <section aria-label="Prévia do vídeo" className="dc-video flex flex-col bg-fundo">
+      <section aria-label="Prévia do vídeo" className={cx('dc-video flex flex-col bg-fundo', celular && 'dc-toque')}>
         <FaixaEstado />
         <Previa />
-        {celular && <MiniLinha aberta={linhaAberta} alternar={() => setLinhaAberta(!linhaAberta)} />}
+        {celular && !linhaAberta && <MiniLinha alternar={() => abrirLinha(true)} />}
       </section>
       {/* o chat fica sempre montado: o que foi digitado não se perde ao trocar de aba, entrar no foco ou girar o celular */}
       <section aria-label="Chat e painéis" className={cx('dc-chat flex flex-col bg-painel', !celular && 'border-l border-linha')} hidden={emFoco} style={emFoco ? { display: 'none' } : undefined}>
@@ -115,7 +114,8 @@ function Grade() {
           <LinhaFaixas />
         </section>
       )}
-      {celular && <nav className="dc-abas border-t border-linha bg-painel pb-[env(safe-area-inset-bottom)]" aria-label="Partes do editor"><AbasEditor comChat embaixo aoTrocar={() => setLinhaAberta(false)} /></nav>}
+      {celular && <nav className="dc-abas border-t border-linha bg-painel pb-[env(safe-area-inset-bottom)]" aria-label="Partes do editor"><AbasEditor comChat embaixo /></nav>}
+      <AcrescentarVideos />
       <span className="sr-only" role="status">{selecao ? 'Item escolhido. Os ajustes dele estão na aba Ajustar.' : ''}</span>
     </div>
   )
