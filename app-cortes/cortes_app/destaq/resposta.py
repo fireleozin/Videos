@@ -347,6 +347,11 @@ _TA_BOM = re.compile(
 
 def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> dict | None:
     """A resposta a um cartão aberto. Recusa que não escolheu nada nem pediu outra coisa sempre fecha."""
+    if isinstance(resposta, dict) and isinstance(texto, str) and re.fullmatch(
+            r"(desfaz|desfazer|desfaca|cancela|cancelar)( (isso|ai|esse|essa|por favor|mano|entao))*",
+            " ".join(V.norma_frase(texto))):               # com cartão aberto, "desfaz" fecha o cartão
+        volta = any(isinstance(b, dict) and b.get("id") == "desfazer" for b in resposta.get("botoes") or [])
+        return {"opcao": "aplicar" if volta and V.norma(texto).startswith("desf") else "nao"}
     r = _responder(resposta, texto)
     if r is None and isinstance(resposta, dict) and isinstance(texto, str) and len(texto) <= 200 and not pede_texto(
             resposta) and (tem_recusa(texto) or _TA_BOM.match(" ".join(V.norma_frase(texto)))) and not ordem_depois(

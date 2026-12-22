@@ -4458,7 +4458,9 @@ def test_sempre_perguntar_duvida_na_primeira_linha(com_conferencia):
 def test_sempre_perguntar_excecoes(com_conferencia):
     ctx = {**CTX["reforma"], "confirma_sempre": True}
     corta = I.interpretar("corta", ctx)
-    assert I.completar(corta["guardado"], "de 1:00 a 1:10", ctx)["tipo"] == "aplicado"      # preencheu o que faltava
+    assert I.completar(corta["guardado"], "de 1:00 a 1:10", ctx)["tipo"] == "confirmar"     # digitou fora do campo
+    campo = I.completar(corta["guardado"], "de 1:00 a 1:10", {**ctx, "do_cartao": True})
+    assert campo["tipo"] == "aplicado", campo                                             # no campo do próprio cartão
     r = I.completar(corta["guardado"], "tira a música", ctx)                              # pedido novo
     assert r["tipo"] == "confirmar" and r["ops"][0]["op"] == "musica.apagar", r
     zoom = I.interpretar("bota um zoom em 1:00", ctx)
@@ -4489,3 +4491,145 @@ def test_nao_quero_isso_so_aquilo(com_conferencia):
 def test_menos_o_comeco_nao_e_o_primeiro_video(com_conferencia):
     r = _q("acelera o vídeo todo menos o começo", "motorista")
     assert r["tipo"] == "completar" and not r["ops"], r
+
+
+# ------------------------------------------------------------------ pergunta aberta x pedido novo
+_ABERTAS = ["escreve", "corta", "bota um som em 1:00", "bota um zoom quando eu falar abacaxi", "deixa a legenda",
+            "muda a música", "tira do começo até"]
+
+
+def _guardados(**mais):
+    out = [(p, _q(p)) for p in _ABERTAS]
+    assert all(r["guardado"] for _p, r in out)
+    return [(p, r["guardado"], K.pede_texto(r)) for p, r in out]
+
+
+@pytest.mark.parametrize("resposta,texto", [("escreve PARTIU", "PARTIU"), ("ESCREVE PARTIU", "PARTIU"),
+                                            ("escreve partiu praia", "partiu praia"), ("bota escrito PARTIU", "PARTIU")])
+@pytest.mark.parametrize("muda", [{}, {"do_cartao": True}, {"confirma_sempre": True}])
+def test_escreve_x_respondendo_o_que_eu_escrevo(resposta, texto, muda, com_conferencia):
+    g = _q("escreve")["guardado"]
+    r = I.completar(g, resposta, {**CTX["reforma"], **muda})
+    assert [o["texto"] for o in _todas_ops(r)] == [texto], r
+    if muda:
+        assert r["tipo"] == "confirmar" and r["resumo"].startswith(f"Vai aparecer: “{texto}”"), r
+        assert r["resumo"].endswith("Escrevo?") and [b["id"] for b in r["botoes"]][:2] == ["aplicar", "nao"]
+
+
+@pytest.mark.parametrize("frase", ["não quero mais esse texto", "NÃO QUERO MAIS ESSE TEXTO", "não quero texto"])
+def test_nao_quero_texto_fecha_a_pergunta(frase, com_conferencia):
+    r = _q("escreve")
+    dita = K.responder_pendencia(r, frase)
+    assert dita == {"opcao": "nao"} or not _todas_ops(I.completar(r["guardado"], frase, CTX["reforma"]))
+    assert not _todas_ops(I.completar(r["guardado"], frase, CTX["reforma"]))
+
+
+@pytest.mark.parametrize("frase", ["tira a música", "aumenta minha voz", "bota um zoom em 1:20", "tira o texto ANTES",
+                                   "no texto ANTES coloca AGORA", "acelera o vídeo 2", "aumenta a legenda"])
+def test_pedido_novo_com_pergunta_aberta_e_lido_do_zero(frase, com_conferencia):
+    so = _todas_ops(_q(frase))
+    assert so
+    for p, g, _t in _guardados():
+        assert _todas_ops(I.completar(g, frase, CTX["reforma"])) == so, p
+        for campo in ({}, {"do_cartao": True}):
+            r = I.completar(g, frase, {**CTX["reforma"], "confirma_sempre": True, **campo})
+            assert not _direto(r) and _todas_ops(r) == so, (p, r)
+
+
+def test_texto_que_nao_existe_com_pergunta_aberta_nao_apaga_outro(com_conferencia):
+    for p, g, _t in _guardados():
+        assert not _todas_ops(I.completar(g, "no texto R$ 99 coloca R$ 40", CTX["reforma"])), p
+
+
+def test_varredura_pergunta_aberta_x_frase(com_conferencia):
+    frases = list(dict.fromkeys(f for f, _c in _todos_os_casos()))[::23]
+    for f in frases:
+        so = _q(f)
+        manda = V.norma_frase(f)[:1] and V.norma_frase(f)[0] in V.ACAO and K.pedido_inteiro(f) and _todas_ops(so)
+        for p, g, _t in _guardados():
+            assert not _direto(I.completar(g, f, {**CTX["reforma"], "confirma_sempre": True})), (p, f)
+            r = I.completar(g, f, CTX["reforma"])
+            if manda and not re.match("escrev|digit", V.norma(f)):
+                assert not any(o["op"] == "texto.inserir" and V.norma_sp(o["texto"]) == V.norma_sp(f)
+                               for x in r["partes"] or [r] if x["tipo"] == "aplicado" for o in x["ops"]), (p, f)
+
+
+# ------------------------------------------------------------------ nome, ditado, cartão
+def test_nome_de_som_igual_a_palavra_do_vocabulario(com_conferencia):
+    proj = CTX["reforma"]["projeto"]
+    palmas = next(x for x in proj["itens"] if x["tipo"] == "midia")
+    som = {**palmas, "id": "i77", "nome": "Batida grave", "video": "V1", "inicio": 50.0, "fim": 53.0}
+    com = {**proj, "itens": [*proj["itens"], som]}
+    r = _q("tira a batida", projeto=com)
+    assert r["tipo"] == "escolher" and {o["op"] for x in r["opcoes"] for o in x["ops"]} == {"item.apagar", "musica.apagar"}
+    assert _todas_ops(_q("tira a batida grave", projeto=com)) == [{"op": "item.apagar", "id": "i77"}]
+    assert _todas_ops(_q("tira a batida", projeto={**com, "musicas": []})) == [{"op": "item.apagar", "id": "i77"}]
+    assert _todas_ops(_q("tira a música", projeto=com))[0]["op"] == "musica.apagar"
+
+
+def _ditos(r):
+    return [(o["texto"], round(o["inicio"])) for o in _todas_ops(r) if o["op"] == "texto.inserir"]
+
+
+def test_ditado_nunca_perde_nem_repete_palavra(com_conferencia):
+    from cortes_app.destaq import conferencia as C
+    for w in sorted(w for w in V.ENCHE | C._ENFEITE if len(w) > 1 and w.isalpha())[::4] + ["bora", "fica", "depois"]:
+        t = w.upper()
+        for frase, quer in ((f"escreve {t} em 1:00", [(t, 60)]), (f"escreve OI em 0:03 e {t} em 0:08", [("OI", 3), (t, 8)]),
+                            (f"escreve {t} em 0:03, OI em 0:08", [(t, 3), ("OI", 8)]),
+                            (f"escreve OI e {t} em 1:00", [(f"OI e {t}", 60)])):
+            assert _ditos(_q(frase)) == quer, frase
+
+
+def test_menos_o_primeiro_texto_e_menos_do_2(com_conferencia):
+    assert [o["id"] for o in _todas_ops(_q("tira todos os textos menos o primeiro"))] == ["i2"]
+    assert [o["id"] for o in _todas_ops(_q("tira todos os textos menos o último"))] == ["i1"]
+    for frase, quer in (("tira a legenda dos vídeos menos do 2", {"V1", "V3"}), ("palmas em todo vídeo menos no 1",
+                                                                                {"V2", "V3"}),
+                        ("legenda em todos os vídeos menos no segundo", {"V2"})):
+        assert {o["video"] for o in _todas_ops(_q(frase, "motorista"))} == quer, frase
+    assert not _todas_ops(_q("acelera menos o final"))
+
+
+def test_dois_momentos_falados_e_legenda_toda(com_conferencia):
+    r = _q("zoom no pedreiro e no mofado")
+    assert sorted(o["inicio"] for o in _todas_ops(r)) == [26.75, 60.35], r
+    r = _q("tira a legenda, depois bota um zoom aqui")
+    assert [o["op"] for o in _todas_ops(r)] == ["regra.definir", "efeito.inserir"], r
+    assert _q("em vez de ANTES escreve COMO ERA")["ops"] == [{"op": "texto.mudar", "id": "i1", "texto": "COMO ERA"}]
+
+
+@pytest.mark.parametrize("frase,diz", [
+    ("bota o vídeo 3 primeiro", "mudar a ordem para: vídeo 3, vídeo 1, vídeo 2"),
+    ("aumenta o som do vídeo 2", "deixar o som mais alto no vídeo 2 inteiro"),
+    ("corta o vídeo 2", "cortar o vídeo 2 inteiro"), ("tira a música", "tirar a música inteira “Batida leve”"),
+    ("tira a legenda aqui", "esconder a legenda só de 4:45 a 4:47, no vídeo 1"),
+    ("apaga o texto DIA 12", "apagar só o texto “DIA 12” (0:01) no vídeo 1"),
+    ("apaga os textos", "2 mudanças: apagar o texto “DIA 12” (0:01) no vídeo 1; apagar o texto “META BATIDA”"),
+    ("escreve BOA NOITE em 0:03 e em 0:08", "escrever “BOA NOITE” em 0:03 e em 0:08, no vídeo 1, por 2 segundos")])
+def test_cartao_deixa_o_erro_visivel(frase, diz, com_conferencia):
+    assert diz in _q(frase, "motorista", confirma_sempre=True)["resumo"]
+
+
+def test_desfaz_com_cartao_aberto_fecha_o_cartao(com_conferencia):
+    cartao = _q("bota um zoom em 1:00", confirma_sempre=True)
+    for dito in ("desfaz", "desfaz isso", "cancela"):
+        assert K.responder_pendencia(cartao, dito) == {"opcao": "nao"}
+    assert K.responder_pendencia({**cartao, "ops": [], "botoes": [{"id": "desfazer"}]}, "desfaz") == {"opcao": "aplicar"}
+
+
+def test_pergunta_sobre_o_estado_nao_vira_acao(com_conferencia):
+    for frase in ("tá sem som o segundo vídeo?", "o segundo vídeo tá sem som?", "ficou cortado o final?"):
+        assert not _todas_ops(_q(frase)), frase
+
+
+def test_sim_e_outro_pedido_avisa(com_conferencia):
+    for muda in ({}, {"confirma_sempre": True}):
+        r = _q("sim e tira a música", **muda)
+        assert r["tipo"] == "confirmar" and r["resumo"].startswith("Deixei o anterior sem fazer."), r
+
+
+def test_extras_da_leva(com_conferencia):
+    assert _q("junta os dois vídeos com um efeito")["tipo"] == "escolher"
+    assert [o["inicio"] for o in _todas_ops(_q("corta o final a partir da palavra azulejo"))] == [85.35]
+    assert len(_todas_ops(_q("câmera lenta nas duas pontas"))) == 2

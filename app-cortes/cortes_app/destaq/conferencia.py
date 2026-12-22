@@ -1605,6 +1605,8 @@ def descrever(op: dict, ctx: dict) -> str:
             "deixar as pausas como foram gravadas")
     if nome == "formato.definir":
         return "deixar o vídeo " + ("em pé" if op.get("formato") == "vertical" else "deitado")
+    if nome == "trecho.mover":
+        return ordem_nova([op], ctx)
     s = O.OPS.get(nome, {}).get("rotulo", "fazer a mudança")
     return s + em
 
@@ -2576,10 +2578,6 @@ def _jeito_todo(op: dict, f: Feito) -> list:
     if op.get("op") == "efeito.inserir" and op.get("intensidade"):
         k = _n(op["intensidade"])
         out.append("forte" if k > 1.05 else "fraco" if k < 0.95 else "")
-    if op.get("op", "").startswith("volume.") and -50 < _n(op.get("ganho_db")) != 0:
-        out.append(f"({_n(op['ganho_db']):+g} dB)")
-    if op.get("volume_db") is not None:
-        out.append(f"({_n(op['volume_db']):+g} dB)")
     if op.get("fica"):
         out.append("que fica até o fim desse pedaço")
     return [x for x in out if x]
@@ -2603,9 +2601,14 @@ def dizer_tudo(ops: list, ctx: dict) -> str:
         elif nome in ("trecho.cortar", "trecho.devolver", "volume.definir", "legenda.esconder", "pausa.mudar",
                       "trecho.copiar"):
             oque = re.sub(r" (de \d+:\d\d a \d+:\d\d|em \d+:\d\d)$", "", descrever(op, ctx))
-            oque += f" {_jeito_todo(op, f)[-1]}" if nome == "volume.definir" and _jeito_todo(op,
-                        f) and "dB" in jeito else ""
+            g = _n(op.get("ganho_db"))
+            if nome == "volume.definir" and g and g > -50:
+                oque = "deixar o som mais " + ("alto" if g > 0 else "baixo")
             onde = _onde_no_video(op, f, ctx, True)
+            if "inteiro" in onde and nome == "trecho.cortar":
+                onde = onde.replace("no vídeo", "o vídeo")
+            elif "inteiro" not in onde and nome in ("legenda.esconder", "volume.definir"):
+                onde = "só " + onde                        # pega um pedaço, e a pessoa pode ter querido tudo
         elif nome == "texto.mudar" and op.get("texto"):
             jeito = [x for x in _jeito_todo(op, f)]
             oque = f"trocar o texto “{(f.item or {}).get('texto')}” por “{op['texto']}”" + (
@@ -2613,11 +2616,14 @@ def dizer_tudo(ops: list, ctx: dict) -> str:
             onde = _onde_no_video({}, f, ctx, False).split(", por ")[0]
         elif nome.endswith(".mudar") and op.get("id") and not nome.startswith("musica."):
             base = descrever(op, ctx).split(": ")[0]
+            base = base.replace("mudar ", "mudar só ", 1) if _sobra_irmao(ops, f, ctx) else base
             jeito = _jeito_todo(op, f)
             oque = base + (f": {', '.join(jeito)}" if jeito else "")
             onde = _de_que_video(f, ctx)
         elif nome in ("item.apagar", "item.mover", "item.copiar", "item.ligar"):
             oque = descrever(op, ctx)
+            if nome == "item.apagar" and _sobra_irmao(ops, f, ctx):
+                oque = oque.replace("apagar ", "apagar só ", 1)
             onde = _de_que_video(f, ctx) if nome == "item.apagar" or "por" in oque.split() else _onde_no_video(
                 op, f, ctx, False).split(", por ")[0].partition(", ")[2]
             oque += "," if onde and nome != "item.apagar" else ""
@@ -2631,16 +2637,24 @@ def dizer_tudo(ops: list, ctx: dict) -> str:
             b = _final(ctx, v2, _n(op.get("fim", m.get("fim"))))
             oque = f"{'pôr' if nome == 'musica.inserir' else 'deixar'} a música “{O._curto(op.get('nome') or m.get(
                         'nome') or '')}”"
-            oque = oque.replace(" “”", "") + (" tocando" if nome == "musica.mudar" else "")
+            oque = oque.replace(" “”", "") + (" tocando" if nome == "musica.mudar" else "") + {
+                "baixo": ", bem baixinha,", "alto": ", alta,"}.get(str(op.get("volume")), "")
             onde = " ".join(x for x in (f"de {_hora(a)}" if a is not None else "", f"a {_hora(b)}" if b is not None
-                                        else "", _de_que_video(f, ctx).replace("no vídeo", "a partir do vídeo")) if x)
+                                        else "") if x)
+            num, v1 = A.ordem_dos_videos(ctx["projeto"]), op.get("video") or m.get("video")
+            if len(num) > 1 and v1 in num:                 # a música pode atravessar vídeos: diz onde começa e acaba
+                onde += f", no vídeo {num.index(v1) + 1}" if v2 in (v1, None) or v2 not in num else (
+                    f", do vídeo {num.index(v1) + 1} ao vídeo {num.index(v2) + 1}")
         elif nome in ("musica.mudar", "musica.apagar"):
             m = next((y for y in ctx["projeto"].get("musicas") or [] if y.get("id") == op.get("id")), {})
-            oque = descrever(op, ctx) + (f" “{O._curto(m['nome'])}”" if m.get("nome") and nome.endswith(
-                        "apagar") else "")
+            nome_m = f" “{O._curto(m['nome'])}”" if m.get("nome") else ""
+            varias = len(ctx["projeto"].get("musicas") or []) > 1
+            oque = f"tirar {'só ' if varias else ''}a música{'' if varias else ' inteira'}{nome_m}," if nome.endswith(
+                "apagar") else descrever(op, ctx).replace("a música", f"a música{nome_m}", 1) + ","
             a, b = (_final(ctx, v, _n(m.get(x))) if m.get(x) is not None else None for v, x in (
                 (m.get("video"), "inicio"), (m.get("video_fim") or m.get("video"), "fim")))
-            onde = "do vídeo todo" if m.get("inteiro") or b is None else f"de {_hora(a or 0)} a {_hora(b)}"
+            onde = "que toca o vídeo todo" if m.get("inteiro") or b is None else (
+                f"que toca de {_hora(a or 0)} a {_hora(b)}")
         elif nome == "pausas.definir":
             oque, onde = descrever(op, ctx) + (f" em {_n(op['velocidade']):g}x" if op.get("velocidade") else ""), ""
         elif nome == "enquadramento.definir":
@@ -2659,10 +2673,50 @@ def dizer_tudo(ops: list, ctx: dict) -> str:
         grupos.setdefault(oque.strip(), [])
         if onde and onde not in grupos[oque.strip()]:
             grupos[oque.strip()].append(onde)
-    frases = [oque + (" " + "; e ".join(ls) if ls else "") for oque, ls in grupos.items()]
-    if len(frases) > 6:                                    # muitos itens: quantos e quais lugares, sem "e mais 2"
-        return f"{len(frases)} mudanças: " + "; ".join(frases)
-    return "; ".join(frases)
+    movidos = [o for o in ops if o.get("op") == "trecho.mover"]
+    if movidos:
+        grupos = {k: v for k, v in grupos.items() if not k.startswith("mudar a ordem")}
+        grupos[ordem_nova(movidos, ctx)] = []
+    frases = [f"{oque} {_juntar_lugares(ls)}".strip() for oque, ls in grupos.items()]
+    n = sum(max(1, len(ls)) for ls in grupos.values())
+    return (f"{n} mudanças: " if n > 1 and len(frases) > 1 else "") + "; ".join(frases)
+
+
+def _juntar_lugares(ls: list) -> str:
+    """["em 0:03, no vídeo 1, por 2 segundos", "em 0:08, no vídeo 1, por 2 segundos"] -> "em 0:03 e em 0:08, no vídeo 1,
+    por 2 segundos"."""
+    grupos: dict = {}
+    for x in ls:
+        hora, _v, resto = x.partition(", ")
+        grupos.setdefault(resto, []).append(hora)
+    out = []
+    for resto, hs in grupos.items():
+        t = hs[0] if len(hs) == 1 else ", ".join(hs[:-1]) + " e " + hs[-1]
+        out.append(t + (f", {resto}" if resto else ""))
+    vezes = f" ({len(ls)} lugares)" if len(ls) > 2 else ""
+    return "; e ".join(out) + vezes
+
+
+def ordem_nova(ops: list, ctx: dict) -> str:
+    """"mudar a ordem para: vídeo 3, vídeo 1, vídeo 2" (pelos números de agora)."""
+    ts, num = list(ctx["projeto"].get("trechos") or []), A.ordem_dos_videos(ctx["projeto"])
+    for o in ops:
+        t = next((x for x in ts if x.get("id") == o.get("trecho")), None)
+        if not t:
+            return "mudar a ordem"
+        ts.remove(t)
+        k = next((k for k, x in enumerate(ts) if x.get("id") == o.get("antes_de")), len(ts))
+        ts.insert(k, t)
+    vs = [num.index(t["video"]) + 1 for t in ts if t.get("video") in num]
+    vs = [v for k, v in enumerate(vs) if not k or vs[k - 1] != v]
+    return "mudar a ordem para: " + ", ".join(f"vídeo {v}" for v in vs) if len(vs) > 1 else "mudar a ordem"
+
+
+def _sobra_irmao(ops: list, f: Feito, ctx: dict) -> bool:
+    """Há outro item do mesmo tipo que fica como está? Então o cartão diz "só"."""
+    ids = {o.get("id") for o in ops}
+    return bool(f.item) and any(x.get("tipo") == f.item.get("tipo") and x.get("id") not in ids
+                                for x in ctx["projeto"].get("itens") or [])
 
 
 def _de_que_video(f: Feito, ctx: dict) -> str:
