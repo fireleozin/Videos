@@ -264,6 +264,18 @@ def frase_em(ctx: dict, video: str, s: float) -> dict | None:
     return {"video": video, "inicio": f["ini"], "fim": f["fim"], "texto": _junta(f["palavras"])} if f else None
 
 
+def frases_do_video(ctx: dict, video: str) -> list:
+    """As falas de um vídeo que ainda estão na montagem, em ordem: [{"video","inicio","fim","texto","final"}]."""
+    ind = next((i for v, _f, i in _falas(ctx) if v == video), None)
+    if ind is None:
+        return []
+    if ind.frases is None:
+        ind.frases = frases(ind.ws)
+    out = [{"video": video, "inicio": f["ini"], "fim": f["fim"], "texto": _junta(f["palavras"]),
+            "final": para_final(ctx, video, f["ini"])} for f in ind.frases]
+    return [f for f in out if f["final"] is not None]
+
+
 # ------------------------------------------------------------------ achar o tempo
 def agulha(ctx: dict) -> dict | None:
     """Onde o player está. Se o instante foi cortado, o ponto que está na tela (pelo relógio final)."""

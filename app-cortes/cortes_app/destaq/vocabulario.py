@@ -247,6 +247,7 @@ ABREV = {w: c for c, l in _ABREV.items() for w in l.split()}
 
 # palavras comuns que NÃO são erro de digitação de um comando (senão "conta" viraria "corta")
 COMUNS = set("""
+lenda lendas
 borda bordas beira beirada cida cidinha exagerado exagerada exagero tapa tapas afasta afastar afaste colada colado
 comentario comentarios comentou repente gostar gostaria gostava gostou miuda miudo miudas
 miudos miudinha miudinho prefiro prefere preferia preferir

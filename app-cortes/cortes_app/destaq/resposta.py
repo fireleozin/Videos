@@ -63,11 +63,16 @@ def _qual_opcao(ws: list, texto: str, resposta: dict) -> str | None:
     igual = [o["id"] for o in ops if palavras(o.get("rotulo")) == palavras(texto)]
     if len(igual) == 1:
         return igual[0]
-    todas = re.fullmatch(r"(em |nas |as |os |nos )*(todas?|todos|tudo|ambas|ambos)( "
-                         r"elas| eles)?", frase) or n in (2, 3) and \
-        re.fullmatch(r"(em |nas |as |os |nos )*(duas|dois|tres)", frase) and NUMEROS[ws[-1]] == n
-    if todas:
+    # "apaga os dois", "tira todos", "pode ser os três": o verbo na frente não escolhe nada
+    sem_verbo = list(ws)
+    while len(sem_verbo) > 1 and (sem_verbo[0] in V.ACAO or sem_verbo[0] in ("pode", "quero", "sim", "isso", "e")):
+        sem_verbo.pop(0)
+    curta = re.sub(r" (mesmo|entao|ai|por favor|textos?|sons|zooms?|videos?|itens)$", "", " ".join(sem_verbo))
+    if re.fullmatch(r"(em |nas |as |os |nos )*(todas?|todos|tudo|ambas|ambos)( os| as)?( elas| eles)?", curta):
         return "todas" if resposta.get("todas") else None
+    conta = re.fullmatch(r"(em |nas |nos |tod[oa]s )*(as|os|nas|nos|ambos|ambas) (duas|dois|tres|quatro|cinco)", curta)
+    if conta:                                              # "os dois" de três: qual fica de fora? Pergunta de novo
+        return "todas" if NUMEROS[conta.group(3)] == n and resposta.get("todas") else None
     t = _tempo(texto)
     if t is not None:
         perto = [o["id"] for o in ops if isinstance(o.get("final"), (int, float)) and abs(o["final"] - t) < 1.01]
@@ -260,7 +265,8 @@ _CLARA = re.compile(
     r"(ainda |eu )*(vou|deixa eu|preciso|quero|to|estou|tenho que) (pensa\w*|ver|decidi\w*|resolver)( "
             "(melhor|depois|nisso|isso|um pouco|"
     r"ainda|com calma|antes))*|(nao|nem) (decidi|resolvi|pensei|escolhi)( (ainda|nisso|direito))*|"
-    r"para|volta|chega|sei la|(nao|nem) sei( (ainda|direito|nao|bem))+|(ta|esta|ficou) (bom|otimo|certo|legal)( (assim|"
+    r"para|volta|chega|sei la|nao sei( (ainda|direito|nao|bem))+|nem sei( .*)?|(eu )?(me )?esqueci( "
+            ".*)?|(ta|esta|ficou) (bom|otimo|certo|legal)( (assim|"
     r"mesmo|do jeito que (ta|esta)|como (ta|esta)))+|(depois|mais tarde) (eu )?(penso|vejo|decido)( nisso| isso)?|"
     r"fica pra (depois|proxima|outra hora)|deixa (pra depois|sem)( \w+)?|"
     r"nao "
@@ -274,9 +280,11 @@ def recusa_clara(texto: str) -> bool:
         return False
     clara, nao = False, bool(re.match(r"(?i)\s*n[aã]o\b", texto))
     for p in _partes(re.sub(
-                r"(?i)^\s*(n[aã]o|ah|hum|pensando bem|na verdade|ali[aá]s|opa|pera|calma|bom|olha)\s*[,.]\s*", "",
+                r"(?i)^\s*(n[aã]o|ah|hum|xi|ih|vish|vixe|eita|puts|poxa|pensando bem|na "
+                        r"verdade|ali[aá]s|opa|pera|calma|bom|olha)\s*[,.]\s*", "",
                         texto)):
-        p = re.sub(r"^((ah|hum|olha|mano|cara|pensando bem|na verdade|eh|nao nao) )+", "", p)
+        p = re.sub(r"^((ah|hum|xi|ih|vish|vixe|eita|puts|poxa|olha|mano|cara|pensando bem|na verdade|eh|nao nao) )+",
+                "", p)
         if any(w in V.ORDINAIS or w in V.CORES for w in p.split()) or _tem_ordem(p):
             return False
         if _CLARA.fullmatch(p) or _e_recusa(p):
@@ -349,6 +357,8 @@ def _responder(resposta: dict, texto: str) -> dict | None:
     resposta["opcoes"] = [{**o, "ops": [x for x in o.get("ops") or [] if isinstance(x, dict)] if isinstance(
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
+    if not pede_texto(resposta) and not re.search(r"[a-zà-ÿ\"“]", texto):
+        texto = texto.lower()                              # tudo em maiúsculas é a mesma resposta
     ws, tipo = palavras(texto), resposta.get("tipo")
     if pede_texto(resposta) and not _e_fala(texto):        # "O que eu escrevo?" "\"não quero\"": é o texto
         return None
@@ -503,7 +513,7 @@ def sobre_o_app(frase: str) -> str:
 
 RISO, DE_NADA, OI, NADA_ABERTO = (
     "Haha! O que mais você quer mudar?", "De nada! Se quiser mudar mais alguma coisa, é só pedir.",
-    "Oi! O que você quer mudar no vídeo?", "Certo. Não tem nenhuma pergunta esperando resposta. O que você quer mudar?")
+    "Oi! O que você quer mudar no vídeo?", "Certo. Diga o que você quer mudar.")
 
 
 _OBRIGADO = {"obrigado", "obrigada", "obg", "valeu", "vlw", "brigado", "brigada", "agradecido", "agradecida"}

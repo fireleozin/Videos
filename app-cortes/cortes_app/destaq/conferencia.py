@@ -1115,6 +1115,13 @@ def _objetos(le: Leitura) -> list:
             continue
         elif V.ORDINAIS.keys() & ditas and irmaos:
             n = next(V.ORDINAIS[w] for w in V.ORDINAIS if w in ditas)
+            dos = [v for v in _ditos_de_video(" " + " ".join(V.norma_frase(le.frase)) + " ", A.ordem_dos_videos(
+                # "o primeiro texto do segundo vídeo": a conta é naquele vídeo
+                le.ctx["projeto"])) if v]
+            if dos:
+                n = next((V.ORDINAIS[le.c(q)] for q in range(le.n) if le.c(q) in V.ORDINAIS and le.c(q + 1) not in (
+                    "video", "videos")), n)
+            irmaos = [x for x in irmaos if not dos or x.get("video") in dos]
             fila = sorted(irmaos, key=lambda x: _final(le.ctx, x.get("video"), _n(x.get("inicio"))) or 0)
             if abs(n) <= len(fila) and fila[n - 1 if n > 0 else n].get("id") != f.op.get("id"):
                 out.append(("objeto", "Não é esse o da ordem que você falou", f, ""))
@@ -1343,6 +1350,8 @@ def _sem_prova(le: Leitura) -> list:
 
     def falta(texto, f=None):
         out.append(("prova", texto, f, "prova"))
+    if not ordens and re.search(r" (tava|tavam|estava|estavam|ficava|ficavam|era|eram) ", n):
+        falta("Você falou de como era antes")
     for f in le.feitos:
         # a) verbo de fazer, ou o jeito curto ("legenda amarela", "zoom aqui"); reclamação e comentário perguntam
         if not ordens and (_COPULA.search(n) or " que " in n and f.novo and f.tipo == "midia" or not (coisas
@@ -1829,7 +1838,368 @@ def freio(frase: str, r: dict, ctx: dict) -> dict:
     if falta:
         r = {**r, "partes": [_so_cartao(x, ctx, falta) for x in r["partes"]]} if r["partes"] else _so_cartao(r, ctx,
                 falta)
-    return _descrito(frase, n, _no_que_existe(frase, n, r, ctx), ctx)
+    return _manda_no_cartao(frase, _descrito(frase, n, _no_que_existe(frase, n, r, ctx), ctx), ctx)
+
+
+# ------------------------------------------------------------------ palavras que mandam
+# Lista fechada: cada uma tem de ter virado campo da operação (qual vídeo, qual item, quantos, onde, o que fica de fora)
+_ORD = r"(?:primeir[oa]|segund[oa]|terceir[oa]|quart[oa]|quint[oa]|sext[oa]|penultim[oa]|ultim[oa]|proxim[oa]|anterior)"
+_QTD = {"dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8, "nove": 9, "dez": 10}
+_PONTA = {"comeco": 0, "comecinho": 0, "inicio": 0, "comecos": 0, "inicios": 0, "fim": 2, "final": 2, "finalzinho": 2,
+          "finais": 2, "meio": 1, "meios": 1, "metade": 1}
+_DA_TELA = r"(da |do )?(tela|imagem|quadro|canto|texto|legenda)"
+
+
+class _Onde:
+    """Onde as operações caem: vídeos, itens e tempos, para conferir com o que a frase manda."""
+
+    def __init__(self, ops: list, ctx: dict):
+        self.ctx, self.ops, proj = ctx, ops, ctx["projeto"]
+        self.ordem = A.ordem_dos_videos(proj)
+        trechos = {t.get("id"): t for t in proj.get("trechos") or []}
+        musicas = {m.get("id"): m for m in proj.get("musicas") or []}
+        self.vids, self.tempos, self.ids, self.geral, self.falas = [], [], [], False, []
+        for o in ops:
+            it = O.item(proj, o.get("id")) or musicas.get(o.get("id")) or {}
+            v = o.get("video") or it.get("video") or (trechos.get(o.get("trecho")) or {}).get("video")
+            if o.get("id"):
+                self.ids.append(o["id"])
+            if o.get("inteiro") or not v or o["op"].startswith(("regra.", "pausas.", "projeto.")):
+                self.geral = True
+                continue
+            self.vids.append(v)
+            a, b = o.get("inicio", it.get("inicio")), o.get("fim", it.get("fim"))
+            if a is not None:
+                fa, fb = A.para_final(ctx, v, _n(a)), A.para_final(ctx, v, max(_n(a), _n(b, _n(a)) - 0.06))
+                self.tempos.append((v, _n(a), _n(b, _n(a)), fa, fb))
+
+    def pontas(self, v: str) -> tuple:
+        ts = [t for t in self.ctx["projeto"].get("trechos") or [] if t.get("video") == v]
+        return (min(_n(t.get("inicio")) for t in ts), max(_n(t.get("fim")) for t in ts)) if ts else (0.0, 0.0)
+
+    def na_ponta(self, qual: int, v: str = "") -> bool:
+        """Alguma operação cai no começo (0), no meio (1) ou no fim (2) do vídeo `v` ou da montagem toda?"""
+        for w, a, b, fa, fb in self.tempos:
+            if v and w != v:
+                continue
+            ini, fim = self.pontas(v) if v else (0.0, A.total(self.ctx))
+            x, y = (a, b) if v else (fa, fb)
+            if x is None or y is None:
+                x, y = (x if x is not None else y), (y if y is not None else x)
+            if x is None:
+                continue
+            if qual == 0 and x - ini < 6 or qual == 2 and fim - y < 8 or qual == 1 and abs((x + y) / 2 - (
+                    ini + fim) / 2) < max(6.0, 0.17 * (fim - ini)):
+                return True
+        return False
+
+
+def _ditos_de_video(n: str, ordem: list) -> list:
+    """Os vídeos que a frase cita por número ou posição (id, ou None se não existe)."""
+    out = []
+    for k in _numeros_de_video(n):
+        out.append(ordem[k] if -len(ordem) <= k < len(ordem) else None)
+    return out
+
+
+def _numeros_de_video(n: str) -> list:
+    ks = [int(x) - 1 for x in re.findall(r" videos? (\d+)(?= )", n)]
+    ws = n.split()
+    for k, w in enumerate(ws):
+        if w not in ("video", "videos"):
+            continue
+        j, liga = k - 1, {"e", "o", "a", "do", "da", "no", "na", "os", "dos", "nos", "em", "ou"}
+        while j >= 0 and (ws[j] in _POS or ws[j] in liga):
+            ks += [_POS[ws[j]]] if ws[j] in _POS else []
+            j -= 1
+        j = k + 1
+        while j < len(ws) and ws[k + 1] in ("e", "ou") and (ws[j] in _POS or ws[j] in liga):
+            ks += [_POS[ws[j]]] if ws[j] in _POS else []
+            j += 1
+    return ks
+
+
+def _limpa_o_dito(frase: str, ops: list, ctx: dict) -> str:
+    """A frase sem o texto a escrever, a fala citada e os nomes: nada disso manda."""
+    if re.search(r"[a-zà-ú]", frase):
+        frase = re.sub(r"\b[A-ZÀ-Ú]{2,}(?:[ ,]+[A-ZÀ-Ú\d]+)*\b", " ¤ ", frase)
+    frase = re.sub(r"[\"“].*?[\"”]", " ¤ ", frase)
+    n = " " + " ".join(V.norma_frase(frase)) + " "
+    fora = [o.get(c) for o in ops for c in ("texto", "de", "para", "nome") if isinstance(o.get(c), str)]
+    fora += [str(x[2]) for x in _coisas(ctx) if len(x[2]) > 3 and x[2].isupper() is False and " " in x[2]]
+    fora += [s["q"]["ancora"].get("texto") for s in A.ler(V.pedacos(frase, A.palavras_ditas(ctx)), ctx)
+             if s["q"]["tipo"] == "ponto" and s["q"]["ancora"].get("em") in ("fala", "cena") and not s["q"].get("fraca")
+             and A.ditas(ctx, s["q"]["ancora"].get("texto") or "")]
+    for x in fora:
+        w = " ".join(V.norma_frase(x or ""))
+        if w and not re.fullmatch(
+                _ORD + r"( (fala|frase|video|parte|vez))?|comeco|meio|fim|final|antes|depois|cada|tod[oa]s?|so", w):
+            n = n.replace(f" {w} ", " ¤ ")
+    return n
+
+
+def _ordem_sem_dono(n: str, w: _Onde, citados: list) -> str:
+    itens = [x for x in w.ctx["projeto"].get("itens") or [] if x.get("inicio") is not None]
+    for m in re.finditer(r" (\w+ )?(" + _ORD + r")( \w+)?(?= )", n):
+        antes, dito, seg = (m.group(1) or "").strip(), m.group(2), (m.group(3) or "").strip()
+        if re.fullmatch(r"\d+|um|uma|meio|cada|por|de", antes) and dito in ("segundo", "primeira") or (
+                seg in ("feira", "meia", "hora", "segundos", "minutos", "minuto") or seg.isdigit()):
+            continue                                       # "um segundo antes", "de primeira", "segunda-feira"
+        if seg == "¤" and any(-len(fs) <= _POS.get(dito, 99) < len(fs) and any(abs((t[3] or 0) - fs[_POS[
+                dito]]) < 2.1 for t in (
+                w.tempos)) for fs in w.falas):
+            continue                                       # "no último olha isso": é a última vez que ele fala isso
+        if seg in ("vez", "vezes") or m.start() == 0 and V.ACAO.get(seg):
+            continue                                       # "a primeira vez que eu falo": quem confere é o momento
+        k = _POS.get(dito, {"segunda": 1, "terceira": 2, "quarta": 3, "quarto": 3, "sexto": 5, "sexta": 5, "quinta": 4,
+                            "penultima": -2}.get(dito))
+        if seg in ("fala", "frase", "falas", "frases"):
+            v = next((x for x in citados if x), None)
+            fs = [f for x in ([v] if v else w.ordem) for f in A.frases_do_video(w.ctx, x)]
+            f = fs[k] if k is not None and -len(fs) <= k < len(fs) else None
+            if f and w.tempos and all(t[0] == f["video"] and abs(t[1] - f["inicio"]) < 1.0 and t[2] < f["fim"] + 6
+                                      for t in w.tempos):
+                continue
+            return f"{dito} {seg}"
+        if seg in ("video", "videos") or not seg or not (V.OBJETO.get(seg) or V.REACAO.get(seg)) and k is not None and (
+                " video" in n and seg in ("e", "do", "no", "com", "por", "mais", "bem", "todo", "inteiro", "ate",
+                        "em")):
+            if any(str(o["op"]) in ("trecho.mover", "trecho.copiar") for o in w.ops) and k is not None:
+                continue
+            alvo = w.ordem[k] if k is not None and -len(w.ordem) <= k < len(w.ordem) else None
+            if alvo and alvo in w.vids:
+                continue
+            return f"{dito} {seg}".strip()
+        tipos = _tipos([seg]) or ({"midia"} if V.REACAO.get(seg) else set())
+        fila = sorted((x for x in itens if x.get("tipo") in tipos and (not citados or x.get("video") in citados)
+                       and (seg not in V.REACAO or V.REACAO.get(seg) == V.REACAO.get(V.norma(str(x.get(
+                           "nome") or "").split(" ")[0]), V.REACAO.get(seg)))),
+                      key=lambda x: A.para_final(w.ctx, x.get("video"), _n(x["inicio"])) or 0.0)
+        if tipos and k is not None and -len(fila) <= k < len(fila) and fila[k]["id"] in w.ids:
+            continue
+        if re.search(rf" {dito} (\d+|{'|'.join(_QTD)}) (segundos?|minutos?) ", n) or seg in ("segundos", "minutos",
+                "minuto"):
+            continue
+        return f"{dito} {seg}"
+    return ""
+
+
+def _quantos_sem_dono(n: str, w: _Onde) -> str:
+    if any(o.get("tipo") == "transicao" for o in w.ops) and " entre " in n:
+        return ""                                          # "entre todos os vídeos": uma por emenda
+    total = len(w.ordem)
+    m = re.search(r" (?:os |as |nos |nas |dos |das |em |ambos )?((?:os )?(\w+) videos) ", n)
+    q = _QTD.get(m.group(2)) if m else None
+    cobre = len(set(w.vids))
+    if q and (q != total or not w.geral and cobre != q):
+        return m.group(1)
+    if re.search(r" (amb[oa]s( os)?|cada( um d?os)?|todos os|todo|todos) videos? ",
+                n) and not w.geral and cobre < total:
+        return re.search(r" ((amb[oa]s( os)?|cada( um d?os)?|todos os|todo|todos) videos?) ", n).group(1)
+    if " entre os videos " not in n and re.search(
+                r" (?:n|d)?os (videos(?! \d)|comecos|inicios|finais|meios) | todos os (comecos|inicios|finais) ",
+                        n) and (
+            not w.geral and cobre < total):
+        return re.search(r" (?:n|d)?((?:todos )?os (?:videos|comecos|inicios|finais|meios)) ", n).group(1)
+    if re.search(r" video (todo|inteiro) | todo o video ", n) and not w.geral and w.tempos:
+        if not all(abs(a - w.pontas(v)[0]) < 1 and abs(b - w.pontas(v)[1]) < 1.5 for v, a, b, _x, _y in w.tempos):
+            return "vídeo todo"
+    m = re.search(r" ((?:(\w+) )?(primeir|ultim|penultim)[oa]s(?: (\w+))?) ", n)
+    if m and m.group(4) not in _QTD and not (m.group(4) or "").isdigit() and m.group(4) not in ("segundos",
+                "minutos", "segundo"):
+        q = _QTD.get(m.group(2) or "", int(m.group(2)) if (m.group(2) or "").isdigit() else 0)
+        certos = w.ordem[:q] if m.group(3) == "primeir" else w.ordem[-q:]
+        if m.group(4) not in ("video", "videos") or not q or w.geral or set(w.vids) != set(certos):
+            return " ".join(x for x in (m.group(2) if q else "", m.group(3) + m.group(1).split(m.group(3))[1]) if x)
+    m = re.search(r" (?:os|as|nos|nas|dos|das) (dois|duas|tres|quatro|cinco)(?= (\w+) | $)", n)
+    if m and not re.match(r"(segundos?|minutos?|videos?|vezes|primeir|ultim)", m.group(2) or ""):
+        if len(set(w.ids)) != _QTD[m.group(1)] and cobre != _QTD[m.group(1)]:
+            return f"{m.group(1)} {m.group(2) or ''}".strip()
+    m = re.search(r" (tod[oa]s) (?:[oa]s )?(\w+) ", n)
+    if m and (tp := _tipos([m.group(2)]) or ({"midia"} if V.REACAO.get(m.group(2)) else set())) and w.ids:
+        if len(set(w.ids)) < sum(x.get("tipo") in tp for x in w.ctx["projeto"].get("itens") or []) and not re.search(
+                r" (menos|exceto|so|do|da|video|em|no|na) ", n):
+            return m.group(1)
+    m = re.search(r" nenh?um[a]? (\w+) ", n)
+    if m and not any(map(_de_tirar, w.ops)):
+        return "nenhum"
+    m = re.search(r" (?:deixa|fica|mantem|quero) (?:so|somente|apenas) [oa]s? (\w+)|^ (?:so|somente|apenas) [oa]s? "
+            r"(\w+) ", n)
+    if m and not any(map(_de_tirar, w.ops)) and not w.vids[1:]:
+        return "só"
+    m = re.search(r" (?:so|somente|apenas) (?:n[oa]s?|ness[ea]|em|aqui|quando|ate|de) ", n)
+    return "só" if m and w.geral and not any(o.get("inicio") is not None for o in w.ops) else ""
+
+
+def _lugar_sem_dono(n: str, w: _Onde, citados: list, le) -> str:
+    vs = [v for v in citados if v]
+    todos = bool(re.search(r" (cada|ambos|todos os|os \w+|dos|nos) (videos?|comecos|finais) ", n))
+    for m in re.finditer(r" (\w+ )?(comec\w+|inicios?|fi[mn]\w*|meios?|metade)(?= (\w+ )?(\w+)?)", n):
+        dito = m.group(2)
+        if dito not in _PONTA or re.match(r"(de semana|das contas|do (dia|mes|ano|expediente)|feliz)", n[m.end() + 1:]):
+            continue
+        resto = n[m.end() + 1:]
+        if (m.group(1) or "").strip() in ("e", "por") and dito in ("fim", "final") and V.ACAO.get(resto.split(" ")[0]):
+            continue
+        if any(o.get("chave") == "legenda.altura" for o in w.ops):
+            continue                                       # "legenda no meio": é o lugar na imagem
+        qual = _PONTA[dito]
+        if qual == 1 and not re.match(r"(d[oe]s? |de cada |de todos os |de ambos (os )?)video|del[ea]|dess[ea]",
+                resto) and (
+                re.match(_DA_TELA, resto) or any("pos" in o or o["op"].endswith(".mudar") for o in w.ops) or re.search(
+                r" (texto|legenda|titulo|emoji) (\w+ )?(bem )?no meio ", n)):
+            continue                                       # "no meio da tela": lugar na imagem
+        dono = re.match(r"d[aoe]s? (\w+)", resto)
+        if dono and dono.group(1) not in ("video", "videos", "cada", "todos", "ambos", *_QTD, *_POS, "ultima",
+                "segunda") and not (
+                dono.group(1).isdigit()) and (V.OBJETO.get(dono.group(1), "video") != "video" or dono.group(1) in (
+                        "fala", "frase")):
+            if not any(o["op"].startswith("musica.") for o in w.ops) or dono.group(1) != "musica":
+                return f"{dito} d{resto[1]} {dono.group(1)}"
+            continue
+        if w.geral and not w.tempos:
+            if any(o["op"] in ("trecho.mover", "trecho.dividir", "trecho.copiar") for o in w.ops):
+                continue
+            return dito
+        if any(o["op"].startswith(("trecho.mover", "trecho.copiar", "musica.")) for o in w.ops):
+            continue
+        if qual == 1 and w.tempos:                         # "do meio até o fim": começa no meio; "no meio": só ali
+            v0, a0, b0, fa, fb = w.tempos[0]
+            ini, fim = w.pontas(v0) if vs or len(w.ordem) == 1 else (0.0, A.total(w.ctx))
+            a1, b1 = (a0, b0) if vs or len(w.ordem) == 1 else (_n(fa), _n(fb))
+            perto = max(6.0, 0.17 * (fim - ini))
+            antes = (m.group(1) or "").strip()
+            v2, _a, b2, _f, fb2 = w.tempos[-1]
+            i2, f2 = w.pontas(v2) if vs or len(w.ordem) == 1 else (ini, fim)
+            if " ate " in f" {resto}" and abs(a1 - (ini + fim) / 2) < 3 or re.search(r" ate [oa]$", n[:m.start(
+                        2) - 1]) and abs(
+                    (b2 if vs or len(w.ordem) == 1 else _n(fb2)) - (i2 + f2) / 2) < 3:
+                return "…"                                 # o meio está certo: só confere no cartão
+            if " ate " in f" {resto}" and antes in ("do", "da", "no") and abs(a1 - (
+                        ini + fim) / 2) > perto or re.search(
+                    r" ate [oa]$", n[:m.start(2) - 1]) and abs(b1 - (ini + fim) / 2) > perto or b1 - a1 > 0.6 * (
+                                fim - ini) > 6:
+                return dito
+        if w.tempos and not (all(w.na_ponta(qual, v) for v in (vs or (w.ordem if todos else []))) if vs or todos
+                else w.na_ponta(
+                qual) or any(w.na_ponta(qual, v) for v in set(w.vids) if len(w.ordem) > 1 and re.search(
+                        r" del[ea] | dess[ea] ", n))):
+            return dito
+    m = re.search(r" ((?:antes|depois) d[oa]s? (?:comeco|inicio|fim|final|meio)) ", n)
+    if m and w.tempos and not re.search(r" (\d+|um|dois|tres|cinco|dez) (segundos?|minutos?) (antes|depois) ", n):
+        return m.group(1)
+    for x in w.ctx["projeto"].get("itens") or []:          # "depois do ANTES", "antes do QUE PEIXE"
+        nome = str(x.get("texto") or "")
+        m = re.search(r"(?i)\b(antes|depois) d[oa] (?:texto |t[ií]tulo )?[\"“]?(?-i:" + re.escape(nome) + r")(?!\w)",
+                le.frase) if len(
+            nome) > 1 else None
+        t = A.para_final(w.ctx, x.get("video"), _n(x.get("inicio"))) if m else None
+        if m and w.tempos and x.get("id") not in w.ids and (t is None or not any((y[3] or 0) >= t - 0.5 if m.group(
+                1).lower() == "depois" else (y[3] or 0) <= t + 0.5 for y in w.tempos) or not any(
+                    abs((y[3] or 0) - t) < 15 for y in w.tempos)):
+            return m.group(1).lower() + " do"
+    m = re.search(r" (antes|depois) d[aeo]s? (\w+)", n)
+    if m and not re.match(r"\d|¤|um|dois|tres|cinco", m.group(2)) and w.tempos and m.group(2) not in ("video",
+                "tudo", "isso"):
+        nome = [x for x in _coisas(w.ctx) if m.group(2) in V.norma_frase(x[2]) or V.REACAO.get(m.group(2))
+                and V.REACAO.get(
+            m.group(2)) in {V.REACAO.get(y) for y in V.norma_frase(x[2])} or _tipos([m.group(2)]) & {x[1]}]
+        t = [f for x in nome for it in [O.item(w.ctx["projeto"], x[0])] if it for f in [A.para_final(
+            w.ctx, it.get("video"), _n(it.get("inicio")))] if f is not None and x[0] not in w.ids]
+        ditas = [o["final"] for o in A.ditas(w.ctx, m.group(2)) if o.get("final") is not None]
+        depois = m.group(1) == "depois"
+        certo = any((x[3] or 0) >= y - 0.5 if depois else (x[3] or 0) <= y + 0.5 for x in w.tempos for y in t + ditas)
+        if not certo:
+            return f"{m.group(1)} d{n[m.end(1) + 2]} {m.group(2)}"
+    if re.search(r" ate ", n) and w.tempos and not any(q["tipo"] == "faixa" for _i, _j,
+                q in le.quandos) and not re.search(
+            r" ate (que|la|mais|agora|entao) ", n):
+        if not re.search(r" ate (o )?(fim|final) ", n) or not w.na_ponta(2) and not any(w.na_ponta(2, v) for v in set(
+                w.vids)):
+            return "até"
+    if re.search(r" entre ", n) and not any(o.get("tipo") == "transicao" for o in w.ops) and not any(
+            q["tipo"] == "faixa" for _i, _j, q in le.quandos):
+        return "entre"
+    if w.geral and not w.tempos and re.search(r" (aqui|ali)(?! (no|na|em)) ", n) and any(
+            o["op"].startswith(("regra.", "musica.")) for o in w.ops):
+        return "aqui" if " aqui " in n else "ali"
+    return ""
+
+
+def _excecao_sem_dono(n: str, w: _Onde) -> str:
+    m = re.search(r" (menos|exceto|a nao ser|fora) ((?:[oa]s?|n[oa]s?|em|quando|ess[ea]|aquel[ea]) .+)$", n)
+    if m and not (m.group(1) == "fora" and not re.search(r" (tudo|tod[oa]s) ", n)):
+        fora = [v for v in _ditos_de_video(f" {m.group(2)} ", w.ordem) if v]
+        if fora:
+            if w.geral or set(fora) & set(w.vids) or set(w.ordem) - set(fora) - set(w.vids):
+                return m.group(1)
+        elif not any(map(_de_tirar, w.ops)) and not re.search(r" (voz|musica) ", m.group(2)):
+            return m.group(1)
+    m = re.search(r" sem (?:o |a |os |as |nenhum |nenhuma )?(\w+) ", n)
+    obj = V.OBJETO.get(m.group(1)) if m else None
+    if obj and obj != "cor" and not any(_de_tirar(o) or o.get("valor") is False or o["op"].startswith("pausas.")
+                or isinstance(
+            o.get("valor"), dict) for o in w.ops):
+        return f"sem {m.group(1)}"
+    return ""
+
+
+def palavra_sem_dono(frase: str, ops: list, ctx: dict) -> str:
+    """A palavra que manda e que nenhuma operação usou. "" = tudo o que a frase manda virou campo."""
+    if not ops:
+        return ""
+    for o in ops:                                          # "…e tremida no primeiro" virou texto: era outro pedido
+        t = V.norma_sp(o.get("texto") or "") if o["op"] == "texto.inserir" and str(o.get("texto")).islower() else ""
+        m = re.search(r"\b(?:n[oa]s?|em) (" + _ORD + r"|comeco|inicio|meio|fim|final|cada|todos)\b", t)
+        if m and not re.search(r"[\"“]", frase) and any(V.OBJETO.get(x) or V.REACAO.get(x)
+                or x in V.ACAO for x in t.split()):
+            return m.group(1)
+    n, w = _limpa_o_dito(frase, ops, ctx), _Onde(ops, ctx)
+    n = re.sub(r" mais ou menos | (e|um|uma) mei[oa](?= )|(?<=\d) e mei[oa] | mei[oa] (segundo|minuto|hora) ", " ", n)
+    w.falas = [[_n(o.get("final")) for o in A.ditas(ctx, s["q"]["ancora"].get("texto") or "")] for s in A.ler(V.pedacos(
+        frase, A.palavras_ditas(ctx)), ctx) if s["q"]["tipo"] == "ponto" and s["q"]["ancora"].get("em") == "fala"]
+    citados = _ditos_de_video(n, w.ordem)
+    return _ordem_sem_dono(n, w, citados) or _quantos_sem_dono(n, w) or _excecao_sem_dono(n, w) or _lugar_sem_dono(
+        n, w, citados, Leitura(frase, [Feito(o, ctx) for o in ops], ctx))
+
+
+def _como_disse(frase: str, solta: str) -> str:
+    """"ultima fala" do jeito que a pessoa escreveu: "última fala"."""
+    ws, alvo = re.findall(r"[^\W_]+", frase), solta.split()
+    for k in range(len(ws) - len(alvo) + 1):
+        if [V.norma(w) for w in ws[k:k + len(alvo)]] == alvo:
+            return " ".join(ws[k:k + len(alvo)])
+    return solta
+
+
+def _manda_no_cartao(frase: str, r: dict, ctx: dict) -> dict:
+    """Sobrou palavra que manda: o que ia direto vira cartão, e o cartão diz qual palavra não foi usada."""
+    partes = r["partes"] or [r]
+    ops = [o for x in partes for o in (x["ops"] or (x["opcoes"][0]["ops"] if x["opcoes"] else []))]
+    if r["tipo"] in ("nao_sei", "nao_da", "protegido", "info", "controle", "nao_achei") or not ops:
+        return r
+    try:
+        solta = palavra_sem_dono(frase, ops, ctx)
+    except Exception:  # noqa: BLE001  (na dúvida, cartão)
+        solta = "…"
+    if not solta:
+        return r
+    nota = f" Não usei “{_como_disse(frase, solta)}”." if solta != "…" else ""
+
+    def muda(x):
+        if x["tipo"] == "aplicado" and x["ops"]:
+            return _cartao(f"Entendi: {_lista(x['ops'], ctx)}.{nota} Faço assim?", x["ops"])
+        if x["tipo"] == "confirmar" and x["ops"] and nota and "Não usei" not in x["resumo"] and solta.split()[
+                -1] not in (
+                V.norma_frase(x["resumo"])):
+            m = re.search(r" (Faço|Tiro|Escrevo|Desfaço)[^.?]*\?$", x["resumo"])
+            corpo = x["resumo"][:m.start()] if m else x["resumo"].rstrip("?.") + "."
+            return {**x, "resumo": f"{corpo}{nota}{m.group(0) if m else ' Faço assim?'}"}
+        if x["tipo"] in ("escolher", "baixar") and nota.strip() not in (x["pergunta"] + x["resumo"]):
+            c = "pergunta" if x["pergunta"] else "resumo"
+            return {**x, c: x[c] + nota}
+        return x
+    return {**r, "partes": [muda(x) for x in r["partes"]]} if r["partes"] else muda(r)
 
 
 _CRIA_MAIS = re.compile(
@@ -1847,6 +2217,8 @@ def apontados(frase: str, ctx: dict) -> list:
     achou, itens = [], [x for x in ctx["projeto"].get("itens") or [] if x.get("inicio") is not None]
     for x in itens:
         nome = str((x.get("texto") if x.get("tipo") == "texto" else x.get("nome")) or "")
+        if V.norma(nome) in ("antes", "depois", "final", "fim", "hoje", "agora") and nome not in frase:
+            continue                                       # "começar antes" não fala do texto ANTES
         ws = [re.escape(w) for w in nome.split()]
         m = re.search(r"(?i)(?<!\w)(?:(?:o|a|os|as|ess[ea]|aquel[ea]) )?(?:(?:texto|t[ií]tulo|som|meme|emoji) "
                 r")?[\"“]?" + r"\s+".join(
@@ -1967,7 +2339,8 @@ def _de_fora(frase: str, n: str, ops: list, ctx: dict) -> str:
                 ctx) - 6):
         return "o começo" if min(marcas) > 3.5 else "o final"
     ids = {o.get("id") for o in ops}
-    ditos = [x for x in _coisas(ctx) if len(x[2]) > 1 and f" {' '.join(V.norma_frase(x[2]))} " in n]
+    ditos = [x for x in _coisas(ctx) if len(x[2]) > 1 and f" {' '.join(V.norma_frase(x[2]))} " in n and (
+        V.norma(x[2]) not in ("antes", "depois", "final", "fim", "hoje", "agora") or x[2] in frase)]
     if len(ditos) > 1 and ids & {x[0] for x in ditos}:
         return _dizer([x for x in ditos if x[0] not in ids and V.norma(x[2]) not in V.norma(escreve)], ctx)
     return ""
