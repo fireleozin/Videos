@@ -1,0 +1,348 @@
+"""Ver este momento: alguns segundos do vídeo PRONTO, montados de verdade, em 540p.
+
+Não é "o mesmo projeto, mais curto": as decisões (tempo, lugar da legenda, efeitos, lugar de cada meme) são as do projeto
+inteiro; só o pedaço é montado. Por isso usa a mesma conta (tempo.py), o mesmo .ass e os mesmos filtros do vídeo final.
+
+A imagem e o som vêm da base leve quando ela está em corte["base"][video], ao lado de "enquadramento" e "placas":
+  "partes": [{"de": s, "ate": s, "arquivo": caminho}]   o que base.fazer_pedaco gravou
+  "som": caminho                                        o que base.fazer_som gravou
+Falta parte (ou há desfoque à mão ali, que não está na base): aquele pedaço é feito na hora, do original, com placa borrada e
+bipe. Diferenças conhecidas para o vídeo final: volume sem a conferência do fim, música de fundo que se repete ("o vídeo
+todo") sempre do começo dela, e bipe também abaixado quando a pessoa abaixa o volume bem em cima dele.
+"""
+from __future__ import annotations
+
+import math
+import shutil
+import tempfile
+import wave
+from pathlib import Path
+
+from . import base, efeitos_projeto, legenda_projeto, midia_imagem, midia_item, tempo
+
+DUR_MAX_S = 30.0
+PASSADA_INTEIRA_S = 20.0        # passada mais curta que isso entra inteira (e o excesso é cortado no fim)
+RECUO_EFEITO_S = 12.0           # efeito que começou antes da janela: monta desde o começo dele, até isso
+FADE_EMENDA = 0.002
+
+
+def _fps(cfg: dict, corte: dict, infos: dict) -> int:
+    """Os quadros por segundo do vídeo final (a mesma regra do render): a grade do projeto depende disso."""
+    f = str(cfg.get("fps_saida", "auto"))
+    return int(f) if f.isdigit() else 60 if infos[corte["trechos"][0]["video"]].fps >= 50 else 30
+
+
+def _passadas(calc: dict, f0: int, f1: int) -> tuple:
+    """(passadas que cobrem [f0, f1] do final, quantos quadros sobram antes de f0). Passada comprida entra em parte, num
+    ponto em que a conta de quadros fecha exata."""
+    out, em, sobra = [], 0, 0
+    for x, y, v, n, que in calc["passadas"]:
+        if em < f1 and em + n > f0:
+            u0, u1, m = 0, n, y - x
+            if n > PASSADA_INTEIRA_S * calc["fps"]:
+                g = math.gcd(m, n)
+                sm, sn = m // g, n // g
+                u0 = max(f0 - em, 0) // sn * sn
+                u1 = min(-(-min(f1 - em, n) // sn) * sn, n)
+                x, y = x + u0 // sn * sm, x + u1 // sn * sm
+            if not out:
+                sobra = f0 - em - u0
+            out.append((x, y, v, u1 - u0, que))
+        em += n
+    return out, sobra
+
+
+def _faixa(passadas: list, efeitos: list, total: int, fps: int) -> tuple:
+    """[M0, M1) do montado que precisa ser feito: o das passadas e o começo dos efeitos que já estavam andando."""
+    m0, m1 = min(p[0] for p in passadas), max(p[1] for p in passadas)
+    mudou = True
+    while mudou:
+        mudou = False
+        for e in efeitos:
+            if e["q0"] < m0 < e["q1"] and e["q1"] - e["q0"] <= RECUO_EFEITO_S * fps:
+                m0, mudou = e["q0"], True
+            if e["tipo"] in ("congelar", "continua") and e["q0"] < m1 < e["q1"]:
+                m1, mudou = min(e["q1"], total), e["q1"] <= total
+    return m0, m1
+
+
+def _pedacos(calc: dict, m0: int, m1: int) -> list:
+    """[(video, s na origem, quadros, parado)] da linha do tempo entre m0 e m1."""
+    fps, out, minimo, antes = calc["fps"], [], tempo.quadros_minimos(calc["fps"]), None
+    for t, que, x, y, em in calc["linha"]:
+        n = y if que == "parado" else y - x
+        i0, i1 = max(em, m0), min(em + n, m1)
+        if i1 > i0:
+            # parado: a imagem é a última antes do ponto (a mesma do vídeo final)
+            q = (x - 1 if antes is t else x + minimo - 1) if que == "parado" else x + i0 - em
+            out.append((t["video"], t["a"] + max(q, 0) / fps, i1 - i0, que == "parado"))
+        antes = t
+    return out
+
+
+def _tem_desfoque(corte: dict, video: str, a: float, b: float) -> bool:
+    from .. import editor_render
+    return any(d["video"] in (None, video) and (d["inicio"] is None or d["inicio"] < b) and (d["fim"] is None or d["fim"] > a)
+               for d in editor_render.normalizar_desfoques(corte.get("desfoques")))
+
+
+class _Fontes:
+    """De onde sai a imagem e o som de cada pedaço: a base, ou um arquivo feito agora."""
+
+    def __init__(self, corte, videos, falas, cfg, infos, pasta, cancelar):
+        self.corte, self.videos, self.falas, self.cfg = corte, videos, falas, cfg
+        self.infos, self.pasta, self.cancelar, self.novas = infos, pasta, cancelar, {}
+
+    def _partes(self, video: str) -> list:
+        b = (self.corte.get("base") or {}).get(video) or {}
+        out = [(float(p["de"]), float(p["ate"]), str(p["arquivo"])) for p in b.get("partes") or []
+               if isinstance(p, dict) and p.get("arquivo") and Path(str(p["arquivo"])).is_file()]
+        return sorted(out)
+
+    def preparar(self, pedacos: list) -> None:
+        """Faz agora o que a base não tem, juntando os pedaços vizinhos numa leitura só."""
+        falta: dict = {}
+        for v, s, n, parado, fps in pedacos:
+            a, b = s, s + (1 if parado else n) / fps
+            if self._da_base(v, a, b) is None:
+                falta.setdefault(v, []).append((a, b))
+        for v, lista in falta.items():
+            juntos: list = []
+            for a, b in sorted(lista):
+                if juntos and a - juntos[-1][1] < 5.0:
+                    juntos[-1][1] = max(juntos[-1][1], b)
+                else:
+                    juntos.append([a, b])
+            for k, (a, b) in enumerate(juntos):
+                de, ate = math.floor(a), min(b + 0.5, float(self.infos[v].duracao))
+                arq = self.pasta / f"imagem_{len(self.novas)}_{k}.mp4"
+                r = base.fazer_pedaco(self.videos[v], v, de, ate, self.corte, self.cfg, arq, self.cancelar, janela=True)
+                self.novas.setdefault(v, []).append((float(r["de"]), float(r["ate"]), str(arq)))
+
+    def _da_base(self, video: str, a: float, b: float) -> list | None:
+        """[(arquivo, começo no arquivo, s)] que cobrem [a, b], ou None."""
+        for partes in ([] if _tem_desfoque(self.corte, video, a, b) else [self._partes(video)]) + [self.novas.get(video) or []]:
+            out, t = [], a
+            fim = min(b, float(self.infos[video].duracao)) - 1.5 / base.FPS       # o último quadro pode ser repetido
+            for de, ate, arq in partes:
+                if de <= t + 1e-3 and ate > t + 1e-3:
+                    out.append((arq, de, t, min(ate, b)))
+                    t = ate
+                    if t >= fim:
+                        return out
+        return None
+
+    def imagem(self, video: str, a: float, b: float) -> list:
+        r = self._da_base(video, a, b)
+        if r is None:
+            raise RuntimeError("Não deu para preparar a imagem deste momento.")
+        return r
+
+    def som(self, video: str, a: float, n: int, fps: int) -> tuple:
+        """(argumentos da entrada, filtro) do som de [a, a + n/fps], com o bipe."""
+        inf, d = self.infos[video], n / fps
+        pronto = ((self.corte.get("base") or {}).get(video) or {}).get("som")
+        fim = f"atrim=end={d:.6f},apad=whole_dur={d:.6f},asetpts=N/SR/TB"
+        fmt = "aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
+        if not inf.tem_audio:
+            return ["-f", "lavfi", "-t", f"{d + 0.1:.3f}", "-i", "anullsrc=r=48000:cl=stereo"], f"{fmt},{fim}"
+        if pronto and Path(str(pronto)).is_file():
+            return ["-ss", f"{a:.6f}", "-t", f"{d + 0.1:.3f}", "-i", str(pronto)], f"{fmt},{fim}"
+        palavras = self.falas.get(video)
+        if palavras is None and self.cfg.get("bipe_palavrao"):
+            raise RuntimeError("Ainda estou ouvindo este vídeo: o momento sai assim que o bipe dos palavrões puder entrar.")
+        fx = [(x - a, y - a) for x, y in base._unir_exato(base.faixas_do_som(self.corte, video, palavras or [], self.cfg,
+                                                                             float(inf.duracao))) if x < a + d and y > a]
+        env, bipe = base._rampas(fx), "0"
+        if fx and str(self.cfg.get("ocultar_som", "bipe")).lower() != "silencio":
+            bipe = f"0.1*sin(2*PI*1000*t)*min(1,{env})"
+        limpa = "highpass=f=70,afftdn=nr=14:nf=-30," if self.cfg.get("limpar_audio", True) else ""
+        # o bipe entra depois do volume, para sair sempre no mesmo nível
+        cala = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same," if fx else ""
+        poe = f",aeval=exprs='val(0)+{bipe}|val(1)+{bipe}':c=same" if fx else ""
+        return (["-ss", f"{a:.6f}", "-t", f"{d + 0.1:.3f}", "-vn", "-i", str(self.videos[video])],
+                f"{fmt},{cala}{limpa}{base.LUFS},aresample=48000,asetpts=PTS-STARTPTS{poe},{fim}")
+
+
+def _cortar_wav(arq: str, t0: float, t1: float) -> str:
+    """O mesmo WAV, só com [t0, t1]."""
+    with wave.open(str(arq), "rb") as w:
+        p, sr = w.getparams(), w.getframerate()
+        w.setpos(min(int(t0 * sr), w.getnframes()))
+        dados = w.readframes(int((t1 - t0) * sr) + sr)
+    with wave.open(str(arq), "wb") as w:
+        w.setparams(p)
+        w.writeframes(dados)
+    return str(arq)
+
+
+def _info_trechos(calc: dict, trechos: list) -> list:
+    """Os trechos como midia_item e midia_imagem esperam (os do render, só com o tempo)."""
+    fps, em, out = calc["fps"], 0, []
+    for p in tempo.trechos_do_render(calc):
+        t = trechos[p["k"]]
+        out.append({"video": t["video"], "orig_a": p["a"], "orig_b": p["b"], "ints": [(x / fps, y / fps) for x, y in p["rel"]],
+                    "offset": em / fps, "oi": t.get("_oi"), "id": t.get("id"), "copia": t.get("copia") or 0})
+        em += sum(y - x for x, y in p["rel"]) + p["congela"]
+    return out
+
+
+def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, d: float, pecas: list):
+    """O Mistura com os sons, as músicas e a narração que tocam na janela, no relógio dela; None = nada."""
+    from .. import editor_render, efeitos
+    if not midia_item.tem_som(corte):
+        return None
+    ws = legenda_projeto.montar_palavras(corte, legenda_projeto._pecas(calc, trechos), falas, cfg, {})
+    ws = legenda_projeto.por_narracao(corte, calc, falas, cfg, *ws)[0]
+    falado = editor_render.mapear_faixas(pecas, [(w[0], w[1]) for w in ws])
+    total = sum(p[3] for p in calc["passadas"]) / calc["fps"]
+    tudo, m = efeitos.Mistura(total, pasta), efeitos.Mistura(d, pasta)
+    if not midia_item.por_som(tudo, corte, infos_t, falado, cfg, pasta, pecas, editor_render._AVISOS, projeto=cfg.get("_projeto")):
+        return None
+    for arq, t, dur, g, comeco in tudo.itens:
+        if t < f0 + d and t + dur > f0:
+            pulo = max(f0 - t, 0.0)
+            m.itens.append((arq, max(t - f0, 0.0), dur - pulo, g, comeco + pulo))
+    for arq, g, a, b, comeco in tudo.musicas:
+        if a < f0 + d and b > f0:
+            pulo = max(f0 - a, 0.0)
+            m.musicas.append((arq, g, max(a - f0, 0.0), min(b - f0, d), comeco + pulo))
+    m.fundos = [(arq, g, max(a - f0, 0.0), min(b - f0, d)) for arq, g, a, b in tudo.fundos if a < f0 + d and b > f0]
+    relogio = [(editor_render.mapear_tempo(pecas, tempo._f(e["linha"], 0.0)), tempo._f(e.get("dur"), 0.0),
+                tempo._f(e.get("abaixar_original_db"), 0.0)) for e in legenda_projeto.narracoes(corte)]
+    if m.musicas:
+        fala = [(a - f0, b - f0) for a, b in falado + [(t, t + dn) for t, dn, _ in relogio] if a < f0 + d + 1 and b > f0 - 2]
+        m.envelope = efeitos.envelope_ducking([(max(a, 0.0), b) for a, b in fala if b > 0], d, str(m.arquivo_novo("envelope", ".wav")),
+                                              duck_db=-efeitos.DUCK_MUSICA_DB)
+    baixa = [(t - f0, t + dn - f0, db) for t, dn, db in relogio if db < 0 and t < f0 + d + 1 and t + dn > f0 - 1]
+    if baixa:
+        m.baixar_voz = efeitos.envelope_original(baixa, d, str(m.arquivo_novo("envelope", ".wav")))
+    return None if m.vazia() else m
+
+
+def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: float, t1: float, ass, destino, cancelar=None) -> Path:
+    """[t0, t1] do vídeo FINAL (segundos, depois da velocidade) num .mp4 de 540p. `ass` = o de legenda_projeto.ass_do_projeto,
+    do projeto inteiro (None = faz aqui). falas = {"V1": [[ini, fim, palavra, prob]]}; vídeo sem a chave = ainda não ouvido.
+    Obedece a `cancelar` (base.Cancelado) e só põe o destino no lugar quando está pronto."""
+    from .. import config, editor_render, renderizar as R
+    corte = dict(corte, **R.MANTER_CORTE, manter_tudo=True, _plano_versao=2)
+    cfg = dict(cfg, **R.MANTER_CFG)
+    corte["trechos"] = [dict(t, _oi=k, id=t.get("id") or f"t{k + 1}") for k, t in enumerate(corte.get("trechos") or [])
+                        if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
+    trechos = corte["trechos"]
+    if not trechos:
+        raise RuntimeError("Não há nada na linha do tempo.")
+    usados = list(dict.fromkeys(t["video"] for t in trechos))
+    destino = Path(destino).resolve()
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with base._tarefa(videos[usados[0]], cancelar) as tar, \
+            tempfile.TemporaryDirectory(dir=destino.parent, prefix=".janela_", ignore_cleanup_errors=True) as tmp:
+        pasta = Path(tmp).resolve()
+        infos = {v: base._info(videos[v]) for v in usados}
+        fps = _fps(cfg, corte, infos)
+        ouvidas = {v: falas.get(v) or [] for v in falas}
+        editor_render.garantir_palavroes(corte, {v: {"palavras": ouvidas.get(v) or []} for v in usados}, cfg)
+        durs = {v: i.duracao for v, i in infos.items()}
+        calc = legenda_projeto.contar(corte, trechos, {v: ouvidas.get(v) or [] for v in usados}, durs, fps)
+        final = sum(p[3] for p in calc["passadas"])
+        f0, f1 = max(tempo.quadro(float(t0), fps), 0), min(tempo.quadro(min(float(t1), float(t0) + DUR_MAX_S), fps), final)
+        if f1 <= f0:
+            raise ValueError("Esse momento está fora do vídeo.")
+        efeitos_projeto.preparar(corte, calc, corte, ouvidas, {v: {"dur": d} for v, d in durs.items()})
+        proj = corte["_proj"]
+        passadas, sobra = _passadas(calc, f0, f1)
+        m0, m1 = _faixa(passadas, proj["efeitos"], calc["total"], fps)
+        ow, oh = base.TAMANHO[corte.get("formato", "vertical")]
+        if ass is None:
+            ass = legenda_projeto.ass_do_projeto(corte, falas, {v: {"dur": i.duracao, "w": i.largura, "h": i.altura}
+                                                                for v, i in infos.items()}, cfg, pasta / "projeto.ass", fps)["ass"]
+        tar.conferir()
+
+        # 1) a linha do tempo, da base
+        fontes = _Fontes(corte, videos, falas, cfg, infos, pasta, tar.parou)
+        pedacos = _pedacos(calc, m0, m1)
+        fontes.preparar([(*p, fps) for p in pedacos])
+        ent, filtros, cat, n_ent = [], [], "", 0
+        for j, (v, s, n, parado) in enumerate(pedacos):
+            b, feitos, rot = s + (1 if parado else n) / fps, 0, ""
+            lista = fontes.imagem(v, s, b)
+            for k, (arq, de, a, ate) in enumerate(lista):
+                quantos = (n if k == len(lista) - 1 else tempo.quadro(ate - s, fps)) - feitos
+                k0 = math.floor(a * base.FPS + 1e-3)                      # o quadro da base que está na tela em `a`
+                ss = max(k0 / base.FPS - de - 0.01, 0.0)
+                ent += ["-ss", f"{ss:.6f}", "-t", f"{(1 if parado else quantos) / fps + 0.3:.3f}", "-i", arq]
+                um = "trim=end_frame=1," if parado else ""
+                filtros.append(f"[{n_ent}:v]fps={fps},setpts=PTS-STARTPTS,{um}tpad=stop_mode=clone:stop_duration={n / fps + 1:.3f},"
+                               f"trim=end_frame={quantos},setpts=PTS-STARTPTS,setsar=1,format=yuv420p[ji{j}_{k}]")
+                rot += f"[ji{j}_{k}]"
+                n_ent, feitos = n_ent + 1, feitos + quantos
+            filtros.append(f"{rot}concat=n={len(lista)}:v=1:a=0[jv{j}]" if len(lista) > 1 else f"{rot}null[jv{j}]")
+            if parado:
+                args, f = ["-f", "lavfi", "-t", f"{n / fps + 0.1:.3f}", "-i", "anoisesrc=color=brown:amplitude=0.006:r=48000"], \
+                    f"aformat=channel_layouts=stereo,atrim=end={n / fps:.6f},asetpts=N/SR/TB"
+            else:
+                args, f = fontes.som(v, s, n, fps)
+            ent += args
+            filtros.append(f"[{n_ent}:a]{f},afade=t=in:st=0:d={FADE_EMENDA},"
+                           f"afade=t=out:st={max(n / fps - FADE_EMENDA, 0):.6f}:d={FADE_EMENDA}[ja{j}]")
+            n_ent += 1
+            cat += f"[jv{j}][ja{j}]"
+        filtros.append(f"{cat}concat=n={len(pedacos)}:v=1:a=1[jv][ja]")
+
+        # 2) efeitos, memes e legenda, com as decisões do projeto inteiro
+        aqui = dict(corte, _proj=dict(proj, total=m1 - m0, efeitos=[
+            dict(e, q0=e["q0"] - m0, q1=e["q1"] - m0) for e in proj["efeitos"] if e["q0"] < m1 and max(e["q1"], e["q0"] + 1) > m0 - fps]))
+        atual, n_ent, _ = efeitos_projeto.aplicar(aqui, "[jv]", ent, filtros, n_ent, ow, oh, pasta)
+        infos_t = _info_trechos(calc, trechos)
+        em_pe = {v: i.vertical for v, i in infos.items()}
+        rostos = legenda_projeto.planos_e_rostos(corte, legenda_projeto._pecas(calc, trechos), em_pe)[1]
+        W, H = R.TAMANHOS[corte.get("formato", "vertical")]
+        atual, n_ent, _ = midia_imagem.aplicar(
+            corte, atual, ent, filtros, n_ent, ow, oh, fps, calc["total"] / fps, pasta, infos_t,
+            lambda a, b: [tuple(x * ow / W for x in c) for c in R._caixas_ass(Path(ass), a, b, W, H)],
+            lambda a, b: [r for t, rs in rostos if a - 0.2 <= t <= b + 0.2 for r in rs],
+            editor_render._AVISOS, cfg.get("_projeto"), recorte=(m0 / fps, m1 / fps))
+        shutil.copyfile(ass, pasta / "legendas.ass")
+        shutil.copytree(config.FONTES, pasta / "fontes")
+        filtros.append(f"{atual}setpts=PTS+{m0}/{fps}/TB,ass=legendas.ass:fontsdir=fontes,setpts=PTS-STARTPTS[jl]")
+
+        # 3) volumes e sons dos efeitos (no montado)
+        som = "[ja]"
+        env = efeitos_projeto.envelope_volumes(corte, pasta / "volumes.wav")
+        mist = efeitos_projeto.MisturaProjeto((m1 - m0) / fps, env and _cortar_wav(env, m0 / fps, m1 / fps),
+                                              [x for x in efeitos_projeto.sons(aqui, pasta) if x[1] >= 0])
+        if not mist.vazia():
+            novas = mist.entradas()
+            filtros.append(mist.filtro(som, n_ent, "jm"))
+            ent, n_ent, som = ent + novas, n_ent + novas.count("-i"), "[jm]"
+
+        # 4) velocidade, pausas e replay
+        n = len(passadas)
+        filtros.append(f"[jl]split={n}" + "".join(f"[vs{j}]" for j in range(n)) if n > 1 else "[jl]null[vs0]")
+        filtros.append(f"{som}asplit={n}" + "".join(f"[as{j}]" for j in range(n)) if n > 1 else f"{som}anull[as0]")
+        for j, (x, y, v, q, que) in enumerate(passadas):
+            filtros += editor_render._filtro_passada(j, (x - m0, y - m0, v, q, que), fps, ow, oh, True)
+        d = (f1 - f0) / fps
+        filtros.append("".join(f"[pv{j}][pa{j}]" for j in range(n)) + f"concat=n={n}:v=1:a=1[jcv][jca]")
+        filtros.append(f"[jcv]fps={fps},tpad=stop_mode=clone:stop_duration=0.2,trim=start_frame={sobra}:end_frame={sobra + f1 - f0},setpts=PTS-STARTPTS,format=yuv420p[vfim]")
+        some = f",afade=t=out:st={max(d - R.FADE_FINAL, 0):.3f}:d={R.FADE_FINAL}" if f1 >= final - 1 else ""
+
+        # 5) sons, músicas e narração (no final)
+        filtros.append(f"[jca]atrim=start={sobra / fps:.6f}:end={sobra / fps + d:.6f},asetpts=PTS-STARTPTS[jcf]")
+        som, corte["_passadas"] = "[jcf]", calc["passadas"]
+        m = _sons_do_final(corte, calc, trechos, infos_t, ouvidas, cfg, pasta, f0 / fps, d, editor_render.pecas_do_projeto(corte, fps))
+        if m is not None:
+            novas = m.entradas()
+            filtros.append(m.filtro(som, n_ent, "jfm"))
+            ent, som = ent + novas, "[jfm]"
+        filtros.append(f"{som}apad=whole_dur={d:.6f},atrim=end={d:.6f}{some}[afim]")
+
+        from .. import midia
+        (pasta / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
+        with base._gravando(destino, tar) as parcial:
+            tar.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent + midia.args_filtro_arquivo("filtro.txt")
+                      + ["-map", "[vfim]", "-map", "[afim]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-g", str(fps),
+                         "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709",
+                         "-color_range", "tv", "-r", str(fps), "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-movflags", "+faststart",
+                         "-f", "mp4", str(parcial)], timeout=600.0, parado=120.0, duracao=d, cwd=str(pasta))
+    return destino

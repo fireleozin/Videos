@@ -397,6 +397,9 @@ def _ignorada(p: dict, ignoradas) -> bool:
         try:
             if g.get("video") not in (None, p.get("video")):
                 continue
+            if g.get("inicio") is not None and g.get("fim") is not None and (       # destaq: "não é placa" tem hora
+                    p["fim"] < float(g["inicio"]) - 0.1 or p["inicio"] > float(g["fim"]) + 0.1):
+                continue
             a = (p["x"], p["y"], p["w"], p["h"])
             b = (float(g["x"]), float(g["y"]), float(g["w"]), float(g["h"]))
             if _iou(a, b) >= 0.3 and (g.get("t") is None or (p["inicio"] - 2 <= float(g["t"]) <= p["fim"] + 2)):
@@ -566,6 +569,9 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
             ar["rosto"] = True     # 1.7.4: borrão de rosto, mais suave (ver REDUZ_ALVO_ROSTO_PX)
         out.append(ar)
     if placas_ligadas(corte, cfg):
+        gravadas = _placas_da_base(corte, vid, src, a, b)
+        if gravadas is not None:         # destaq: as mesmas caixas da base leve; None = a base não cobre, procura agora
+            return out + gravadas
         try:
             from . import placas   # noqa: PLC0415
             # 1.6.1 (crítico): procura numa janela MAIOR que o trecho. Trecho dividido (outro plano do mesmo trecho,
@@ -589,6 +595,18 @@ def areas_borrar(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: f
         except Exception as ex:  # noqa: BLE001  (detector é extra: sem ele, o vídeo sai sem o desfoque automático)
             _avisar(f"As placas não foram procuradas num trecho ({ex}); confira a prévia.")
     return out
+
+
+def _placas_da_base(corte: dict, vid: str, src: str, a: float, b: float):
+    """Destaq Cut: áreas das placas gravadas em corte["base"] (ver destaq/base.py), ou None para procurar agora."""
+    if not corte.get("base"):
+        return None
+    try:
+        from .destaq import base   # noqa: PLC0415
+        return base.areas_gravadas(corte, vid, src, a, b)
+    except Exception as ex:  # noqa: BLE001  (na dúvida, procura: placa nunca fica sem borrar por causa da base)
+        _aviso(f"Placas gravadas não usadas num trecho ({ex}); procurando de novo.")
+        return None
 
 
 MARGEM_ALFA = 2      # px da imagem média: a ampliação bicúbica lê 2 vizinhos de cada lado
@@ -972,9 +990,10 @@ def vista_para(cfg: dict, src: str, inf, a: float, b: float):
 
 
 def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: float, modo_pedido: str,
-                  formato: str, usa_cinema: bool = True, pasta=None) -> dict:
+                  formato: str, usa_cinema: bool = True, pasta=None, plano=None) -> dict:
     """Campos a mais do trecho no info_trechos do render: "borrar" (áreas) e "vista" (recorte da GoPro). usa_cinema:
-    o trecho tem algum pedaço sem rosto (só aí a vista importa; senão nem lê o quadro)."""
+    o trecho tem algum pedaço sem rosto (só aí a vista importa; senão nem lê o quadro). plano: (de, ate) do plano gravado
+    na base (Destaq Cut): a vista é escolhida por ele, e não pelo pedaço que sobrou do corte."""
     out = {}
     try:
         areas = areas_borrar(corte, cfg, vid, src, inf, a, b)
@@ -982,7 +1001,10 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
             # 1.7.2 (V1): áreas seguidas da mesma placa viram pedaços (ver juntar_areas); nenhuma fica de fora
             # 1.7.3 (crítico, F2): com pasta de trabalho, passou do limite = máscara (sem limite de pedaços): os
             # pedaços ficam do tamanho da placa (antes aumentavam até caber em 160 por janela e depois iam à máscara)
-            juntas, forcou = juntar_areas(areas, limite=SEM_LIMITE if pasta is not None else MAX_AREAS_TRECHO)
+            prontas = [x for x in areas if x.get("gravada")]      # destaq: já juntadas no tempo do vídeo inteiro
+            juntas, forcou = juntar_areas([x for x in areas if not x.get("gravada")] if prontas else areas,
+                                          limite=SEM_LIMITE if pasta is not None else MAX_AREAS_TRECHO)
+            juntas = juntas + prontas
             out["borrar"] = juntas
             if pasta is not None and len(juntas) > MAX_AREAS_TRECHO:
                 out["pasta_borrar"] = str(pasta)     # 1.7.3: muitos pedaços = máscara gravada na pasta de trabalho
@@ -999,7 +1021,7 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
         _avisar(f"Um desfoque à mão ficou de fora num trecho ({ex}).")
     if usa_cinema and formato == "vertical" and not inf.vertical and modo_pedido != "cinema":
         try:
-            v = vista_para(cfg, src, inf, a, b)
+            v = vista_para(cfg, src, inf, *(plano or (a, b)))
             if v:
                 out["vista"] = v
         except Exception as ex:  # noqa: BLE001
@@ -1476,10 +1498,15 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
     def ja_tem(lista, vid, ini):
         for x in lista:
             try:
+                if corte.get("manter_tudo"):      # Destaq Cut: cada palavrão conta sozinho ("caralho porra" são dois bipes)
+                    if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" \
+                            and float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1:
+                        return True
+                    continue
                 if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" \
                         and abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6:
                     return True
-            except (TypeError, ValueError):
+            except (KeyError, TypeError, ValueError):
                 continue
         return False
     novos = []

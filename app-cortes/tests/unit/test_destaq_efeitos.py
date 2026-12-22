@@ -156,3 +156,14 @@ def test_blocos_andam_para_a_frente_e_cobrem_tudo():
     com_replay = ps[:3] + [(20, 30, 0.7, 14, "replay")] + ps[3:5]
     assert er._blocos(com_replay) == [(0, 3), (3, 6)]
     assert er._blocos(ps[:4]) == [(0, 4)]
+
+
+# ---------------------------------------------------------------- proteção
+def test_dois_palavroes_seguidos_dois_bipes():
+    fala = {"V1": {"palavras": [[1.0, 1.3, "caralho", 1], [1.3, 1.6, "porra", 1], [5.0, 5.4, "mano", 1]]}}
+    corte = {"manter_tudo": True, "trechos": [{"video": "V1", "inicio": 0, "fim": 9}]}
+    assert er.garantir_palavroes(corte, fala, {"bipe_palavrao": True}) == 2
+    assert er.garantir_palavroes(corte, fala, {"bipe_palavrao": True}) == 0          # de novo não repete
+    livre = {"manter_tudo": True, "trechos": corte["trechos"], "ocultar_liberado": [
+        {"video": "V1", "inicio": 0.96, "fim": 1.34, "acao": "bipar"}]}
+    assert er.garantir_palavroes(livre, fala, {"bipe_palavrao": True}) == 1          # liberar um não libera o vizinho

@@ -228,7 +228,7 @@ def _termo_zoom(x: dict, fps: int, amp: float, sobe: float, desce: float) -> str
 
 def _aproximar(efs: list, ow: int, oh: int, fps: int) -> str:
     """Zoom, tremor e a aproximação do congelar num scale + crop só. Fora deles o quadro passa inteiro."""
-    lado, zooms, dx, dy = min(ow, oh), [], [], []
+    lado, zooms, dx, dy, treme = min(ow, oh), [], [], [], []
     for x in efs:
         d = (x["q1"] - x["q0"]) / fps
         if x["tipo"] == "zoom":
@@ -240,14 +240,17 @@ def _aproximar(efs: list, ow: int, oh: int, fps: int) -> str:
             A = TREMOR["media" if x["tipo"] == "raiva" else x["intensidade"]] * lado / 1080
             on, tau = _entre(x["q0"], x["q1"], fps), f"(t-{x['q0'] / fps:.4f})"
             zooms.append(f"{2.7 * A / lado:.4f}*{on}")
+            treme.append(on)
             morre = f"(1-0.6*{tau}/{d:.4f})"
             dx.append(f"{A:.2f}*{on}*sin(2*PI*{tau}*13)*{morre}")
             dy.append(f"{A:.2f}*{on}*cos(2*PI*{tau}*17)*{morre}")
     z = f"(1+{'+'.join(zooms)})"
     w, h = f"trunc({ow}*{z}/2)*2", f"trunc({oh}*{z}/2)*2"
+    # o zoom cresce em volta dos 40% da altura (os olhos); só enquanto treme, em volta do meio (a folga é igual dos dois lados)
+    ancora = f"(0.4+0.1*min(1,{'+'.join(treme)}))" if treme else "0.4"
     # a conta do tamanho vai por extenso no crop: o `iw` dele fica no tamanho do primeiro quadro (o zoom ia para o canto)
     return (f"scale=w='{w}':h='{h}':eval=frame:flags=bicubic,crop=w={ow}:h={oh}:"
-            f"x='({w}-{ow})/2{''.join('+' + v for v in dx)}':y='({h}-{oh})*{0.5 if dy else 0.4}{''.join('+' + v for v in dy)}'")
+            f"x='({w}-{ow})/2{''.join('+' + v for v in dx)}':y='({h}-{oh})*{ancora}{''.join('+' + v for v in dy)}'")
 
 
 def _lotes(lista: list, n: int = TERMOS) -> list:

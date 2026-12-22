@@ -1,6 +1,7 @@
 """Detecção de rostos para enquadramento automático e desfoque de passageiros."""
 import re
 import subprocess
+import threading
 from pathlib import Path
 
 import cv2
@@ -55,12 +56,20 @@ LARG_TROCA = 320
 _RE_TROCA = re.compile(r"lavfi\.scd\.time:\s*(-?[\d.]+)")
 
 
+# destaq: tarefa de fundo desta linha de execução (destaq/base.py): cancela a leitura, limita os núcleos, faz a cópia leve
+# antes e confere se a leitura chegou ao fim. None = como sempre.
+_LOCAL = threading.local()
+
+
 def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, altura: int, pre: str = "",
              trocas: list | None = None):
     """Gera (t, quadro BGR) do trecho, já girado como aparece na tela. pre: filtros antes de tudo (HDR -> SDR).
     trocas: lista que recebe, na MESMA leitura (sem decodificar duas vezes), os instantes (relativos) de troca de
     plano medidos em todos os quadros do trecho (não só nos amostrados)."""
     from . import copia_leve       # 1.6.1 (L2): lê a cópia leve (720p, já SDR) quando houver; as frações não mudam
+    tarefa = getattr(_LOCAL, "tarefa", None)
+    if tarefa:
+        tarefa.antes_de_ler(caminho, inicio, dur)
     caminho, inicio, pre_ok = copia_leve.para_ler(caminho, inicio, dur, largura, altura)
     if not pre_ok:
         pre = ""
@@ -72,14 +81,13 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
                 f"scdet=threshold={LIMIAR_TROCA},nullsink;[sy]fps={fps},scale={largura}:{altura},format=bgr24[so]",
                 "-map", "[so]"]
         nivel, err = "info", subprocess.PIPE
+    cmd = ([midia.FFMPEG, "-v", nivel, "-nostats", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL
+           + ["-i", caminho] + args + ["-an", "-f", "rawvideo", "-"])
     proc = subprocess.Popen(
-        [midia.FFMPEG, "-v", nivel, "-nostats", "-ss", f"{inicio:.3f}", "-t", f"{dur:.3f}"] + midia.HWACCEL
-        + ["-i", caminho] + args + ["-an", "-f", "rawvideo", "-"],
+        tarefa.args(cmd) if tarefa else cmd,
         stdout=subprocess.PIPE, stderr=err, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     leitor = None
     if trocas is not None:           # o stderr precisa ser esvaziado em paralelo (senão o ffmpeg trava no buffer)
-        import threading
-
         def _ler_err():
             try:
                 for ln in iter(proc.stderr.readline, b""):
@@ -94,9 +102,15 @@ def _quadros(caminho: str, inicio: float, dur: float, fps: float, largura: int, 
     tam = largura * altura * 3
     i = 0
     try:
+        if tarefa:
+            tarefa.abriu(proc, caminho, dur)
         while True:
+            if tarefa:
+                tarefa.conferir()
             buf = proc.stdout.read(tam)
             if len(buf) < tam:
+                if tarefa:
+                    tarefa.leu(i / fps, dur, fps)
                 break
             vigia.batida()
             yield i / fps, np.frombuffer(buf, np.uint8).reshape(altura, largura, 3)

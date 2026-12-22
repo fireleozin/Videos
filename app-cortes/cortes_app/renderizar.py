@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, editor_render, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
-from .destaq import efeitos_projeto, legenda_projeto, midia_imagem, midia_item, tempo
+from .destaq import base as destaq_base, efeitos_projeto, legenda_projeto, midia_imagem, midia_item, tempo
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -221,6 +221,8 @@ def _fim_com_respiro(palavras: list, a: float, b: float, db, dur_arq: float, vad
 
 def _alt_rosto(amostras: list) -> float:
     """Altura do recorte "rosto": 85% da fonte quando os olhos ficam baixos no quadro (mediana > 45%)."""
+    if getattr(amostras, "gravado", None):                  # destaq: decisão gravada na base (destaq/base.py)
+        return amostras.gravado["plano"].get("alt") or ALT_ROSTO
     cy = rostos.altura_olhos(amostras) if amostras else None
     return ALT_ROSTO_BAIXO if cy is not None and cy > 0.45 else ALT_ROSTO
 
@@ -256,6 +258,8 @@ def _trilha(amostras, lado: str | None, fixo: bool, meia: float | None = None) -
     """Centro do recorte em cada amostra: a trilha suavizada (segue o rosto) ou, num plano curto, um lugar só
     (a mediana do rosto no plano): o recorte é decidido uma vez por plano. meia: meia largura do recorte (fração da
     fonte), para os saltos não deixarem o rosto cortado na borda."""
+    if getattr(amostras, "gravado", None):
+        return destaq_base.centros(amostras.gravado, lado, [t for t, _ in amostras])
     tr = rostos.trilha(amostras, lado)
     if fixo and tr:
         c = float(np.median(tr))
@@ -271,15 +275,22 @@ def _comandos_enquadramento(pasta: Path, i: int, modo: str, inf, amostras, d, al
     cw, ch = _dims(modo, inf, alt)
     folga = inf.altura - inf.altura % 2 - ch
     olhos = OLHOS_Y_BAIXO if alt and alt < ALT_ROSTO else OLHOS_Y
+    gravado = getattr(amostras, "gravado", None)
 
     def y_para(lado):
-        cy = rostos.altura_olhos(amostras, lado)
+        cy = destaq_base.olhos(gravado, lado) if gravado else rostos.altura_olhos(amostras, lado)
         if cy is None or folga <= 0:
             return folga // 2 // 2 * 2
         return int(min(max(cy * inf.altura - olhos * ch, 0), folga)) // 2 * 2
 
     y_a = y_b = 0
-    if modo == "rosto":
+    if gravado and modo in ("rosto", "duplo"):      # destaq: o mesmo lugar da base, quadro a quadro
+        for lado, nome, arq in ((None, f"crop@ca{i}", cmd_a),) if modo == "rosto" else (
+                ("esq", f"crop@ca{i}", cmd_a), ("dir", f"crop@cb{i}", cmd_b)):
+            (pasta / arq).write_text(destaq_base.comandos_crop(gravado, lado, nome, inf.largura, cw, d), encoding="utf-8")
+        if modo == "rosto":
+            y_a = y_para(None)
+    elif modo == "rosto":
         y_a = y_para(None)
         (pasta / cmd_a).write_text(
             rostos.comandos_crop(amostras, _trilha(amostras, None, fixo, cw / inf.largura / 2), f"crop@ca{i}",
@@ -570,6 +581,8 @@ def _sem_hwaccel(args: list) -> list:
 def _pedacos(rel: list, amostras: list, tam_min: float | None = None, dur_min: float = 1.5) -> list:
     """Divide os intervalos mantidos onde a câmera fica sem rosto por 1,5 s ou mais (Danilo mostrando o celular,
     o painel, a estrada): nesses pedaços o enquadramento abre e mostra a imagem toda em vez de recortar no vazio."""
+    if getattr(amostras, "gravado", None):
+        return destaq_base.pedacos(amostras.gravado, rel)
     tam_min = TAM_ROSTO if tam_min is None else tam_min
     sem_rosto = []
     if amostras:
@@ -2425,6 +2438,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     t_etapa = time.monotonic()
 
     offset = 0.0
+    base_recusada = {}               # destaq: vídeos em que o enquadramento gravado não serviu
     for i, t in enumerate(trechos):
         prog(0.03 + 0.35 * i / len(trechos), f"Enquadrando a cena {i + 1} de {len(trechos)}")
         vid = t["video"]
@@ -2466,7 +2480,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                     respiro_extra = respiro_extra if respiro_extra >= 0.05 else 0.0
 
         # 1) enquadramento
-        modo_pedido = corte.get("modo") or "auto"
+        modo_pedido = destaq_base.modo_do_video(corte, vid)
         modo = modo_pedido
         if formato == "horizontal":
             modo = "cinema"
@@ -2484,9 +2498,12 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             seg = trechos[i + 1]
             seg["_amostras"], seg["_modo"] = _fatiar_amostras(todas, d, b_todo - a), modo
         else:
-            amostras = _amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") else []
-            planos_tr = None
-            if modo in ("auto", "rosto", "duplo") and amostras:
+            # destaq: o enquadramento gravado na base (None = não há, ou não cobre este pedaço: analisa agora)
+            planos_tr = destaq_base.planos_gravados(corte, vid, src, a, b, modo) if corte.get("base") else None
+            amostras = _amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") and not planos_tr else []
+            if planos_tr:
+                modo, amostras = planos_tr[0][2:]
+            elif modo in ("auto", "rosto", "duplo") and amostras:
                 try:
                     planos_tr = _planos_do_trecho(inf, amostras, d, modo)
                 except Exception:  # noqa: BLE001  (sem a divisão, o trecho todo é um plano, como antes)
@@ -2505,8 +2522,13 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                 fim_respiro = None              # o fim deste plano é uma troca de câmera, não o fim do corte
                 respiro_extra = 0.0
                 amostras, modo = t["_amostras"], t["_modo"]
-            elif modo == "auto" or (modo in ("rosto", "duplo") and not amostras):
+            elif modo == "auto" or (modo in ("rosto", "duplo") and not amostras and not planos_tr):
                 modo, amostras = _modo_do_plano(inf, amostras, modo)
+        if getattr(amostras, "gravado", None):
+            amostras = destaq_base.no_trecho(amostras.gravado, a, b)     # relógio e rostos deste pedaço
+        if corte.get("base") and destaq_base.recusou(corte, vid, modo_pedido, bool(getattr(amostras, "gravado", None))
+                                                     or formato == "horizontal" or inf.vertical):
+            base_recusada[vid] = modo_pedido
         modos_usados.append(modo)
         # layout cinema escolhido pela pessoa: mostra quase a cena toda; escolhido pelo app (cena sem rosto ou
         # pedaços sem rosto dentro do recorte): imagem maior, para não sobrar fundo desfocado demais
@@ -2675,7 +2697,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              # editor 1.6: áreas borradas (na origem) e recorte da vista da GoPro
                              **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato,
                                                            modo == "cinema" or any(p[2] for p in pedacos),
-                                                           pasta=pasta_trabalho)})
+                                                           pasta=pasta_trabalho,
+                                                           **destaq_base.do_plano(amostras))})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
@@ -3021,7 +3044,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     emojis_leg = []                  # emojis da palavra-chave (legenda com "emoji" ligado), em px de W x H
     if manter:                       # Destaq Cut: a mesma função que faz a legenda ao vivo da tela
         leg_proj = legenda_projeto.escrever(
-            corte, trechos_projeto, corte["_calc"],
+            destaq_base.sem_recusados(corte, base_recusada), trechos_projeto, corte["_calc"],
             {v: (transcricoes.get(v) or {}).get("palavras") or []
              for v in [*infos, *(str(e.get("id")) for e in legenda_projeto.narracoes(corte))]}, cfg,
             ap_leg, {v: x.vertical for v, x in infos.items()}, pasta_trabalho / "legendas.ass",
