@@ -42,6 +42,8 @@ export function Previa() {
   const [conflito, setConflito] = useState('')
   const [cheia, setCheia] = useTelaCheia()
   const m = useMomento()
+  // no celular o vídeo em pé tem uns 90 px de largura: a espera e os avisos usam a largura toda
+  const noPalco = largura === 'celular' && m?.situacao !== 'pronta'
   useSons(p, arquivos)
   useEffect(() => { p.player.current?.volume(volume / 100) }, [volume, p.player])
   // com o momento aberto, Espaço e K tocam o vídeo dele, e não o que está por baixo
@@ -67,8 +69,9 @@ export function Previa() {
           {tam.a > 0 && !momento && <CamadaToque p={p} ass={ass} legenda={legenda} trocarAqui={trocarAqui} altura={tam.a} aoAvisar={setConflito} />}
           <ApontarPlaca p={p} />
           {p.esperando && !momento && <span className="dc-camada z-20 flex items-center justify-center" role="status" aria-label="Abrindo o vídeo"><Loader2 className="h-8 w-8 animate-spin text-white drop-shadow" aria-hidden /></span>}
-          {m && <QuadroMomento m={m} volume={volume} />}
+          {m && !noPalco && <QuadroMomento m={m} volume={volume} />}
         </div>
+        {m && noPalco && <QuadroMomento m={m} volume={volume} />}
         {!momento && <Recados p={p} conflito={conflito} zonas={zonas} verZonas={() => setZonas(true)} />}
       </div>
       {m ? <BarraMomento m={m} /> : <BarraPrevia volume={volume} setVolume={setVolume} zonas={zonas} setZonas={setZonas} cheia={cheia} setCheia={setCheia} />}
@@ -80,10 +83,14 @@ export function Previa() {
 function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: string; zonas: boolean; verZonas: () => void }) {
   const { preparo, projeto, protecoes, previaOriginal, largura } = useEditor()
   const { video, fonte, ruim } = p.agora
-  const v = preparo[video], placa = protecoes.some((x) => x.id === 'placa' && x.ligada)
+  const v = preparo[video], placa = protecoes.some((x) => x.id === 'placa' && x.ligada), bipe = protecoes.some((x) => x.id === 'bipe' && x.ligada)
   const sumiu = !!projeto.videos.find((x) => x.id === video)?.sumiu
   let texto = '', curto = 'Imagem de amostra'
-  if (fonte === 'original' && placa && previaOriginal) { curto = 'Placa sem borrão na prévia'; texto = 'Aqui a placa ainda aparece; no vídeo pronto sai borrada.' }
+  if (fonte === 'original' && previaOriginal && (placa || bipe)) {
+    curto = 'Prévia provisória'
+    texto = placa && bipe ? 'Prévia provisória: a placa e o palavrão ainda aparecem aqui; no vídeo pronto saem protegidos.'
+      : placa ? 'Prévia provisória: a placa ainda aparece aqui; no vídeo pronto sai borrada.' : 'Prévia provisória: o palavrão ainda aparece aqui; no vídeo pronto sai com bipe.'
+  }
   else if (fonte === 'sem' && v && !sumiu && v.base.estado !== 'erro') {
     if (v.base.estado !== 'ok') texto = ruim ? 'Este navegador não abre a filmagem. A imagem é uma amostra até a prévia ficar pronta.' : 'A imagem é uma amostra até a prévia ficar pronta.'
     else if (!MOCK) texto = 'Não consegui abrir a prévia deste vídeo. A imagem é uma amostra.'
@@ -92,10 +99,11 @@ function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: 
   return (
     <div className="dc-recados" aria-live="polite">
       {texto && (largura === 'celular' ? <RecadoCurto curto={curto} texto={texto} classe={cartao} /> : <p className={cartao} data-recado="fonte">{texto}</p>)}
-      {conflito && (
+      {conflito && largura === 'celular' && <RecadoCurto curto="O TikTok cobre aqui" texto={conflito} classe={cartao} recado="zona" acao={zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas }} />}
+      {conflito && largura !== 'celular' && (
         <div className={cartao} data-recado="zona">
           <p>{conflito}</p>
-          {!zonas && <Botao tam="sm" className={cx('mt-1.5', largura === 'celular' && '!h-11')} onMouseDown={(e) => e.preventDefault()} onClick={verZonas}>Ver onde</Botao>}
+          {!zonas && <Botao tam="sm" className="mt-1.5" onMouseDown={(e) => e.preventDefault()} onClick={verZonas}>Ver onde</Botao>}
         </div>
       )}
     </div>
@@ -103,13 +111,16 @@ function Recados({ p, conflito, zonas, verZonas }: { p: PlayerEditor; conflito: 
 }
 
 /** No celular sobra pouco espaço ao lado do vídeo: uma etiqueta curta, que abre a explicação ao tocar. */
-function RecadoCurto({ curto, texto, classe }: { curto: string; texto: string; classe: string }) {
+function RecadoCurto({ curto, texto, classe, recado = 'fonte', acao }: { curto: string; texto: string; classe: string; recado?: string; acao?: { rotulo: string; fazer: () => void } }) {
   const [aberto, setAberto] = useState(false)
   const ancora = useRef<HTMLSpanElement>(null)
   return (
-    <span ref={ancora} data-recado="fonte" className="max-w-full">
+    <span ref={ancora} data-recado={recado} className="max-w-full">
       <button type="button" aria-expanded={aberto} aria-label={`${curto}. Saber mais`} onClick={() => setAberto(!aberto)} className={cx(classe, 'flex items-center text-left')}>{curto}</button>
-      {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo={curto} largura={280}><p className="text-[13px] leading-5 text-texto2">{texto}</p></Balao>}
+      {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo={curto} largura={280}>
+        <p className="text-[13px] leading-5 text-texto2">{texto}</p>
+        {acao && <Botao className="mt-3 !h-11 w-full" onClick={() => { setAberto(false); acao.fazer() }}>{acao.rotulo}</Botao>}
+      </Balao>}
     </span>
   )
 }

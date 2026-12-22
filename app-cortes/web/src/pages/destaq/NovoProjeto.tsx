@@ -86,7 +86,7 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
                 <div className="flex flex-col items-center py-3 text-center">
                   <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-linha bg-painel2 text-texto"><UploadCloud className="h-7 w-7" strokeWidth={1.7} aria-hidden /></div>
                   <h2 className="text-[19px] font-bold text-texto">{arrastando ? 'Pode soltar' : 'Quais vídeos entram?'}</h2>
-                  <p className="mt-1.5 max-w-[44ch] text-[14px] leading-[22px] text-texto2">Escolha um ou vários de uma vez, ou arraste para cá.{!escolherCopia() && ' Pelo botão, nada é copiado: eles ficam onde estão.'}</p>
+                  <p className="mt-1.5 max-w-[44ch] text-[14px] leading-[22px] text-texto2">Escolha um ou vários de uma vez<span className="[@media(pointer:coarse)]:hidden">, ou arraste para cá</span>.{!escolherCopia() && ' Pelo botão, nada é copiado: eles ficam onde estão.'}</p>
                   <Botao variante="primario" tam="lg" icone={FolderOpen} carregando={abrindo} className="mt-5" onClick={() => void v.abrirJanela()}>Escolher vídeos</Botao>
                 </div>
                 <div className="mt-4 border-t border-linha pt-4 [&>div:first-child]:justify-center">{extras}</div>

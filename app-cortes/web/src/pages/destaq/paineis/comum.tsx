@@ -9,7 +9,8 @@ import { BotaoIcone, Deslizante } from '../../../components/ui'
 import { cx, lerTempo } from '../../../lib/formato'
 import { setasRadio } from '../../../lib/teclado'
 import type { Editor } from '../editor'
-import { mmssd } from '../nomes'
+import { recuar } from '../linha/tempo'
+import { ehNarracao, mmssd } from '../nomes'
 import './paineis.css'
 
 /** O botão não tira o foco de onde ele está (atalhos do editor continuam valendo). */
@@ -205,14 +206,30 @@ export function naAgulha(ed: Editor) {
 }
 /** O id do texto que acabou de entrar: o campo dele abre já com o foco. */
 export const paraEscrever: { id: string | null } = { id: null }
+/** Um som comprido não recua tudo: basta sobrar um pedaço que se perceba. */
+export const BASTA = 5
+/** No fim do vídeo (é onde ele para) ou de um pedaço, o que entra recua para aparecer inteiro. */
+export function comEspaco(ed: Pick<Editor, 'edl' | 'projeto'>, op: Op): { op: Op; em: number | null } {
+  const x = op as { video?: string; inicio?: number; fim?: number; trecho?: string; id?: string; tipo?: string }
+  const copiado = op.op === 'item.copiar' ? ed.projeto.itens.find((i) => i.id === x.id) : null
+  const solto = copiado ? !copiado.inteiro && !ehNarracao(copiado) : /^(texto|midia|efeito)\.inserir$/.test(op.op) && x.tipo !== 'transicao' && !op.inteiro && !op.papel
+  const dur = copiado ? copiado.fim - copiado.inicio : (x.fim ?? 0) - (x.inicio ?? 0)
+  if (!solto || x.video === undefined || x.inicio === undefined || dur <= 0) return { op, em: null }
+  const a = recuar(ed.edl, { video: x.video, inicio: x.inicio, trecho: x.trecho }, Math.min(dur, BASTA))
+  if (!a) return { op, em: null }
+  const lugar = { video: a.video, inicio: a.inicio, ...(a.trecho ? { trecho: a.trecho } : {}) }
+  return { op: { ...op, ...lugar, ...(copiado ? {} : { fim: dur > BASTA ? a.inicio + dur : a.fim }) } as Op, em: a.a }
+}
 /** Manda a mudança que cria alguma coisa e já deixa essa coisa escolhida. */
-export function porEEscolher(ed: Editor, op: Op) {
+export function porEEscolher(ed: Editor, pedida: Op) {
+  const { op, em } = comEspaco(ed, pedida)
   const tipo = op.op.startsWith('musica') ? 'musica' as const : op.op.startsWith('trecho') ? 'trecho' as const : 'item' as const
   const lista = () => { const p = ed.controle.ler().projeto!; return (tipo === 'musica' ? p.musicas : tipo === 'trecho' ? p.trechos : p.itens) as { id: string }[] }
   const antes = new Set(lista().map((x) => x.id))
   ed.mandar([op])
   const novo = lista().find((x) => !antes.has(x.id))
   if (!novo) return null
+  if (em !== null && !ed.relogio.tocando) ed.relogio.ir(em + 0.3)
   if (op.op === 'texto.inserir') { paraEscrever.id = novo.id; ed.abrirLinha(false) }      // no celular, o campo fica no lugar da linha do tempo
   ed.escolher({ tipo, id: novo.id })
   return novo.id

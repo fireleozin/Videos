@@ -176,5 +176,69 @@ async () => {        // a fala que não abre, o projeto incompleto e a tela que 
   t.erros.splice(n)      // o erro foi de propósito
   await p.context().close()
 },
+async () => {        // desfazer com o app fechado
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' }), pedacos = () => p.locator('.dc-linha [data-chave^="trecho:"]').count(), topo = p.locator('.dc-topo')
+  for (const x of ['UM', 'DOIS']) { await pedir(p, `escreve ${x} aqui`); await p.waitForTimeout(450) }
+  const antes = await pedacos(), textos = async () => (await projeto(p)).itens.map((i) => i.texto).join()
+  await fechado(p, true); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s'); await p.waitForTimeout(400)
+  const com = await pedacos(); await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
+  t.conferir('app fechado: Ctrl+Z tira na hora a mudança que ainda não foi', com === antes + 1 && await pedacos() === antes && !(await topo.getByText(/guardada/).count()), `${antes} ${com} ${await pedacos()}`)
+  await p.keyboard.press('Control+y'); await p.waitForTimeout(200); t.conferir('app fechado: Ctrl+Y devolve na hora', await pedacos() === antes + 1 && await topo.getByText('1 guardada').count() === 1)
+  await p.keyboard.press('Control+z'); await p.waitForTimeout(150); await p.keyboard.press('Control+z'); await p.waitForTimeout(200)
+  t.conferir('app fechado: desfazer o que já estava lá avisa que espera', await p.getByText('Desfazer guardado. Vale quando o app abrir.').count() === 1)
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await fechado(p, false); await chegou(p)
+  t.conferir('o app voltou: saiu um só, e o corte desfeito não ficou', await textos() === 'UM' && (await projeto(p)).trechos.length === 3, `${await textos()} | ${(await projeto(p)).trechos.length}`)
+  await p.context().close()
+},
+async () => {        // o Refazer só acende quando há o que refazer
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' }), b = p.getByRole('button', { name: 'Refazer (Ctrl+Y)' })
+  await pedir(p, 'escreve UM aqui'); await p.waitForTimeout(450); await p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' }).click(); await p.waitForTimeout(450)
+  const antes = await b.isEnabled(); await pedir(p, 'escreve DOIS aqui'); await p.waitForTimeout(450)
+  t.conferir('Refazer apaga depois de outra mudança', antes && await b.isDisabled())
+  await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('Control+y'); await p.waitForTimeout(300)
+  t.conferir('Ctrl+Y sem nada a refazer não mexe', (await projeto(p)).itens.map((i) => i.texto).join() === 'DOIS'); await p.context().close()
+},
+async () => {        // um registro incompleto não impede de abrir
+  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Vídeo de sexta').first().waitFor(); await p.waitForTimeout(500); await fecharJanelas(p)
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), certo = apiDestaq.abrir; apiDestaq.abrir = async (id) => { const r = await certo(id); r.projeto.pendencias.push({ id: 'p7', n: 77 }, { id: 'p8', n: 78, resposta: {} }); r.projeto.pedidos.push({ n: 78, por: 'chat', estado: 'aplicado' }, { n: 79, por: 'chat', estado: 'pendente' }); r.preparo = { V1: {} }; return r } })
+  await p.getByText('Vídeo de sexta').first().click(); await p.waitForTimeout(900)
+  t.conferir('pendência, pedido e preparo incompletos: o projeto abre', await p.locator('.dc-grade').count() === 1 && !(await p.getByText('Esta tela teve um problema').count())); await p.context().close()
+},
+async () => {        // apagado em outra janela: a tela diz, e dá para restaurar sem perder a mudança
+  const p = await t.editor({ rota: G }), n = (await projeto(p)).trechos.length
+  await p.evaluate(async () => (await import('/src/api/destaq.ts')).apiDestaq.apagar('exemplo'))
+  await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s'); await p.waitForTimeout(700)
+  t.conferir('apagado em outra janela: a tela diz', await p.getByText('Este projeto não existe mais').isVisible() && !(await p.locator('.dc-grade').count())); await t.foto(p, 'sumiu')
+  await p.getByRole('button', { name: 'Restaurar o projeto' }).click(); await p.waitForSelector('.dc-grade'); await chegou(p); await p.waitForTimeout(300)
+  t.conferir('restaurou: abre e a mudança entra', (await projeto(p)).trechos.length === n + 1, `${n} -> ${(await projeto(p)).trechos.length}`); await p.context().close()
+},
+async () => {        // app fechado ao abrir: conta o que está guardado e volta sozinho
+  const p = await t.editor({ rota: G }); await fechado(p, true); await p.evaluate(() => document.activeElement.blur()); await p.keyboard.press('Shift+ArrowRight'); await p.keyboard.press('s'); await p.waitForTimeout(300)
+  await sairEVoltar(p); t.conferir('app fechado: diz que a mudança está guardada e dá saída', await p.getByText('A mudança que você fez está guardada e entra sozinha.').isVisible() && await p.getByRole('button', { name: 'Ver meus projetos' }).isVisible()); await t.foto(p, 'fechado')
+  await fechado(p, false); t.conferir('app fechado: abre sozinho quando ele volta', await p.waitForSelector('.dc-grade', { timeout: 8000 }).then(() => true, () => false)); await p.context().close()
+},
+async () => {        // cancelar "Ver este momento" antes de o app responder
+  const p = await t.editor()
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), j = apiDestaq.janela, c = apiDestaq.cancelarJanela; window.__j = []; apiDestaq.janela = async (...a) => { await new Promise((ok) => setTimeout(ok, 500)); window.__j.push('janela'); return j(...a) }; apiDestaq.cancelarJanela = (...a) => { window.__j.push('cancelar'); return c(...a) } })
+  await p.getByRole('button', { name: 'Ver este momento' }).click(); await p.waitForTimeout(120); await p.locator('[data-barra-previa]').getByRole('button', { name: 'Cancelar' }).click(); await p.waitForTimeout(1200)
+  t.conferir('cancelar logo depois de pedir para mesmo', (await p.evaluate(() => window.__j.join())) === 'janela,cancelar', await p.evaluate(() => window.__j.join())); await p.context().close()
+},
+...[[844, 390], [667, 375]].map(([largura, altura]) => async () => {        // celular deitado: vídeo de um lado, conversa do outro
+  const p = await t.editor({ largura, altura, dedo: true }), nome = `deitado ${largura}x${altura}`
+  const c = () => p.evaluate(() => { const r = (x) => { const e = document.querySelector(x), q = e?.getBoundingClientRect(); return q && q.height ? { x: q.left, y: q.top, d: q.right, b: q.bottom, a: q.height, l: q.width } : null }; return { v: r('.dc-quadro'), chat: r('[role=log]'), campo: r('.dc-chat textarea'), abas: r('.dc-abas'), rola: document.querySelector('main').scrollTop, barra: [...document.querySelectorAll('[data-barra-previa] button')].every((b) => !b.offsetWidth || b.getBoundingClientRect().right <= document.querySelector('.dc-video').getBoundingClientRect().right) } })
+  const m = await c()
+  t.conferir(`${nome}: conversa à vista, campo acima das abas`, !!m.chat && m.chat.a >= 120 && m.campo.b <= m.abas.y && m.chat.x >= m.v.d, JSON.stringify(m))
+  t.conferir(`${nome}: a prévia é grande e a barra cabe`, m.v.a >= 230 && m.barra && !(await vazando(p)).length)
+  await t.foto(p, `deitado-${largura}`)
+  await p.locator('#dc-aba-ajustar').click(); await p.locator('[data-barra-previa]').getByRole('button', { name: 'Abrir a linha do tempo' }).click(); await p.waitForTimeout(300)
+  t.conferir(`${nome}: a linha do tempo abre à direita`, await p.evaluate(() => { const r = document.querySelector('.dc-linha').getBoundingClientRect(); return r.left > 200 && r.height > 200 }) && (await c()).rola === 0); await t.foto(p, `deitado-linha-${largura}`)
+  await p.context().close()
+}),
+async () => {        // no Destaq Cut o botão do menu começa um projeto; nas outras telas, um lote
+  const p = await t.pagina({ rota: '/destaq-cut' }); await p.getByText('Vídeo de sexta').first().waitFor(); await fecharJanelas(p)
+  t.conferir('menu: sem "Novo lote" no Destaq Cut', !(await p.getByText('Novo lote').count()))
+  await p.locator('aside').getByRole('button', { name: /Projeto novo/ }).click(); await p.waitForTimeout(300)
+  t.conferir('menu: Projeto novo abre a tela dele', /destaq-cut\?.*novo=1/.test(p.url()), p.url()); await p.context().close()
+},
 ], 3)
 await t.fim()

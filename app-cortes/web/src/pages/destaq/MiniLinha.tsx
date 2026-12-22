@@ -1,12 +1,13 @@
 // No celular: o vídeo inteiro numa tira curta. Arrastar leva a agulha; tocar abre a linha do tempo de verdade.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ChevronUp } from 'lucide-react'
-import { BotaoIcone } from '../../components/ui'
 import { cortados, pedacosFinais } from '../../lib/destaq/edl.ts'
 import { cx } from '../../lib/formato'
+import { Colocar } from './Colocar'
 import { useEditor } from './editor'
 import { mmssd } from './nomes'
 import { arrastar } from './linha/arrasto'
+import { BotaoNome } from './linha/BotaoNome'
 import { desenharTira, pincel, useCores, useTiras } from './linha/desenho'
 import { blocos as blocosDe, janela, prender } from './linha/tempo'
 
@@ -59,7 +60,8 @@ export function MiniLinha({ alternar }: { alternar: () => void }) {
         <canvas ref={canvas} aria-hidden className="block rounded-md" />
         <div ref={agulha} aria-hidden className="pointer-events-none absolute inset-y-2 left-0"><span className={cx('absolute inset-y-0 -left-[1.5px] w-[3px] rounded-full bg-texto shadow-[0_0_0_1px_rgb(var(--tl-fundo)/.7)]')} /></div>
       </div>
-      <BotaoIcone icone={ChevronUp} rotulo="Abrir a linha do tempo" aria-expanded={false} className="!h-11 !w-11 border border-linha" onClick={alternar} />
+      <Colocar />
+      <BotaoNome icone={ChevronUp} nome="Editar" aria-label="Editar: abrir a linha do tempo" aria-expanded={false} onClick={alternar} />
     </div>
   )
 }

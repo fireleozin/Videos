@@ -137,7 +137,7 @@ export function desenharOnda(g: CanvasRenderingContext2D, o: { picos: Uint8Array
 export interface AvisoFala { a: number; b: number; texto: string }
 export function desenharFala(g: CanvasRenderingContext2D, o: {
   palavras: PalavrasNaLinha; pausas: PausaNaLinha[]; emendas: Emenda[]; avisos: AvisoFala[]; escolhida: (p: PausaNaLinha) => boolean; riscoEscolhido: string | null
-  velPausa: number; frases: boolean; x0: number; larg: number; alt: number; pxs: number; cor: CorDoTema
+  velPausa: number; /** px até escrever o aviso outra vez: a largura da vista, para nunca haver dois à mostra */ repete: number; frases: boolean; x0: number; larg: number; alt: number; pxs: number; cor: CorDoTema
 }) {
   const { palavras: w, x0, larg, alt, pxs, cor } = o
   const t0 = x0 / pxs, t1 = (x0 + larg) / pxs, m = 3, h = alt - 2 * m, meio = alt / 2 + 0.5
@@ -146,7 +146,8 @@ export function desenharFala(g: CanvasRenderingContext2D, o: {
     const X = a.a * pxs - x0, L = (a.b - a.a) * pxs
     g.save(); g.beginPath(); g.rect(X, 0, L, alt); g.clip()
     g.font = FONTE(12); g.fillStyle = cor('texto3')
-    for (let x = X + 8; x < Math.min(X + L, larg); x += 480) if (x > -200) g.fillText(a.texto, x, meio)     // repete: rolando, sempre há um à vista
+    const vao = Math.min(10, Math.max(3, L - g.measureText(a.texto).width - 3))      // com respiro, se houver lugar
+    for (let x = X + vao; x < Math.min(X + L, larg); x += o.repete) if (x > -200) g.fillText(a.texto, x, meio)     // repete: rolando, sempre há um à vista
     g.restore()
   }
   g.font = FONTE(12)

@@ -55,7 +55,8 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   return (
     <Ctx.Provider value={api}>
       {children}
-      <div className="pointer-events-none fixed right-6 top-[68px] z-[60] flex w-[380px] flex-col gap-2" aria-live="polite">
+      {/* tela estreita: na largura dela, embaixo e um aviso por vez (em cima eles tampavam o vídeo do editor) */}
+      <div data-avisos className="pointer-events-none fixed right-6 top-[68px] z-[60] flex w-[380px] flex-col gap-2 max-[699px]:bottom-[76px] max-[699px]:left-3 max-[699px]:right-3 max-[699px]:top-auto max-[699px]:w-auto max-[699px]:[&>*:not(:last-child)]:hidden max-[699px]:[body:has(.dc-grade)_&]:bottom-[172px]" aria-live="polite">
         {itens.map((i) => {
           const Icone = i.tipo === 'ok' ? CheckCircle2 : i.tipo === 'erro' ? AlertCircle : Info
           return (

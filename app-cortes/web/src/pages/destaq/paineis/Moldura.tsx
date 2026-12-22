@@ -24,8 +24,10 @@ export function Moldura({ icone: Icone, cor = 'text-texto2', nome, onde, ligado,
       <div className="dc-toque shrink-0 border-b border-linha px-3 pb-2.5 pt-2">
         <div className="flex items-center gap-2">
           <Icone className={`h-4 w-4 shrink-0 ${cor}`} aria-hidden />
-          <h3 className="min-w-0 flex-1 truncate text-[14px] font-semibold tracking-normal text-texto" title={nome}>{nome}</h3>
-          {j && <span className="num shrink-0 text-[12px] text-texto2">{mmssd(j[0])} a {mmssd(j[1])}</span>}
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-[14px] font-semibold leading-5 tracking-normal text-texto" title={nome}>{nome}</h3>
+            {j && <p className="num text-[12px] leading-4 text-texto2">{mmssd(j[0])} a {mmssd(j[1])}</p>}
+          </div>
           <BotaoIcone icone={X} rotulo="Soltar (Esc)" className="dc-quadrado -mr-1 border border-linha/70" {...semFoco} onClick={() => escolher(null)} />
         </div>
         <div className="mt-2 flex items-center gap-1.5">

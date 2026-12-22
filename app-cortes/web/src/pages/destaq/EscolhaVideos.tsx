@@ -203,6 +203,7 @@ export function ListaVideos({ videos, naMao, trocar, tirar }: { videos: Video[];
     }
     window.addEventListener('pointermove', anda); window.addEventListener('pointerup', fim); window.addEventListener('pointercancel', fim)
   }
+  const dias = new Set(videos.filter((v) => v.gravado).map((v) => v.gravado!.slice(0, 10))), mesmoDia = dias.size < 2
   const linhaGuia = (i: number) => {
     if (!arrasto || arrasto.para === arrasto.de) return false
     return arrasto.para < arrasto.de ? (i === arrasto.para ? 'cima' : false) : i === arrasto.para ? 'baixo' : false
@@ -220,8 +221,9 @@ export function ListaVideos({ videos, naMao, trocar, tirar }: { videos: Video[];
               <span className="num w-5 shrink-0 text-center text-[13px] font-medium text-texto2">{i + 1}</span>
               <Capa v={v} />
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[14px] font-medium text-texto" title={v.caminho ?? v.url ?? v.nome}>{v.nome}</div>
-                <Detalhe v={v} />
+                {/* tela estreita: o nome inteiro, em duas linhas (o que muda de um vídeo para o outro costuma estar no fim) */}
+                <div className="truncate text-[14px] font-medium text-texto max-[699px]:whitespace-normal max-[699px]:text-[13px] max-[699px]:leading-[17px] max-[699px]:[overflow-wrap:anywhere]" title={v.caminho ?? v.url ?? v.nome}>{v.nome}</div>
+                <Detalhe v={v} mesmoDia={mesmoDia} />
               </div>
               <span className="flex shrink-0 gap-1">
                 {b - a > 1 && <span className="flex gap-1 max-[699px]:flex-col max-[699px]:gap-0.5">
@@ -246,13 +248,13 @@ function Capa({ v }: { v: Video }) {
     </span>
   )
 }
-function Detalhe({ v }: { v: Video }) {
+function Detalhe({ v, mesmoDia }: { v: Video; mesmoDia: boolean }) {
   const c = 'num mt-0.5 text-[12px] leading-4'
   if (v.estado === 'erro') return <p className={cx(c, 'text-erro')}>Não copiou: {v.erro}</p>
   if (v.estado === 'enviando') return <div className="mt-1.5 flex items-center gap-2"><Barra valor={v.progresso ?? 0} className="w-full max-w-[180px]" /><span className="num text-[12px] text-texto2">{Math.floor((v.progresso ?? 0) * 100)}%</span></div>
   if (v.tipo === 'link') return <p className={cx(c, 'truncate text-texto2')}>{PLATAFORMA[detectarPlataforma(v.url!) ?? 'outro'].nome} · o app baixa ao começar</p>
   const q = quando(v.gravado)
-  return <p className={cx(c, 'truncate text-texto2')}>{v.dur != null && mmss(v.dur)}{v.dur != null && q && ' · '}{q && <><span className="max-[699px]:hidden">gravado </span>{q}</>}{!!v.tamanho && <span className="max-[699px]:hidden">{(v.dur != null || q) && ' · '}{bytes(v.tamanho)}</span>}</p>
+  return <p className={cx(c, 'truncate text-texto2 max-[699px]:whitespace-normal')}>{v.dur != null && mmss(v.dur)}{v.dur != null && q && ' · '}{q && <><span className="max-[699px]:hidden">gravado </span><span className={cx(mesmoDia && 'max-[699px]:hidden')}>{q.slice(0, -5)}</span>{q.slice(-5)}</>}{!!v.tamanho && <span className="max-[699px]:hidden">{(v.dur != null || q) && ' · '}{bytes(v.tamanho)}</span>}</p>
 }
 
 // ------------------------------------------------------------------ link e celular

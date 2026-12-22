@@ -56,6 +56,9 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
   const desfeito = p.estado === 'desfeito'
   const itens = itensDo(p, projeto), alvos = desfeito ? [] : alvosDo(p, projeto)
   const ponto = desfeito ? null : pontoDo(p, projeto, edl)
+  // texto e meme entram com animação: para um pouquinho depois do começo, já dentro dele, para a pessoa ver o que pediu
+  const posto = projeto.itens.find((i) => p.alvos.includes(i.id))
+  const entrou = posto ? Math.min(0.3, (posto.fim - posto.inicio) / 2) : 0
   const ligado = !alvos.length || alvos.some((a) => a.ligado)
   const titulo = tituloDo(p, projeto)
   const moveis = itens.filter((i) => !i.inteiro && !i.papel)
@@ -75,7 +78,7 @@ function LinhaPedido({ l: { p, vezes } }: { l: Linha }) {
       </div>
       <div className={cx('flex items-center gap-1.5 text-[12px] text-texto2', celular ? 'mt-0' : 'mt-0.5 min-h-[28px]')}>
         {ponto && (ponto.fora ? <span className="text-atencao">{'pedaço cortado'}</span>
-          : <button type="button" onMouseDown={semFoco} onClick={() => irPara(ponto.video, ponto.s)} title="Ir para este ponto do vídeo" aria-label={`Ir para ${mmssCurto(ponto.final)}`}
+          : <button type="button" onMouseDown={semFoco} onClick={() => irPara(ponto.video, ponto.s, { antes: -entrou })} title="Ir para este ponto do vídeo" aria-label={`Ir para ${mmssCurto(ponto.final)}`}
             className={cx('num -ml-1 rounded px-1 text-[13px] font-medium text-texto underline decoration-linha2 underline-offset-[3px] hover:decoration-texto', celular ? 'min-w-[44px]' : 'h-6')}>{mmssCurto(ponto.final)}</button>)}
         {!desfeito && alvos.length > 0 && alvos.every((a) => (a as { inteiro?: boolean }).inteiro) && <span className="shrink-0 text-[13px] font-medium text-texto">vídeo todo</span>}
         <span className="min-w-0 truncate">{desfeito ? 'Desfeito' : QUEM[p.por]}{!desfeito && vezes > 1 && ` · ${vezes} vezes`}</span>
@@ -120,13 +123,14 @@ function Pendentes() {
       <h3 className="mb-2 text-[13px] font-semibold text-texto">{[falta && `${plural(falta, 'pedido espera', 'pedidos esperam')} você`, espera && `${plural(espera, 'espera', 'esperam')} a fala`].filter(Boolean).join(' · ')}</h3>
       <ul className="flex flex-col gap-2">
         {todas.map((x) => {
-          // com o chat ao lado, a lista de opções não aparece duas vezes na tela
-          const m = largura === 'pc' && (x.resposta.opcoes?.length ?? 0) > 1 ? naConversa(x.id) : undefined
+          // com o chat ao lado, o cartão inteiro está lá: aqui fica só o resumo, sem outro botão de destaque
+          const m = largura === 'pc' && x.resposta.tipo !== 'esperando' ? naConversa(x.id) : undefined
+          const coisas = x.resposta.linhas?.filter(Boolean).length ?? 0
           return <li key={x.id} className="rounded-card border border-linha2 bg-painel px-3 py-2.5">
             {x.pedido?.frase && <p className="mb-1 line-clamp-2 break-words text-[13px] leading-[18px] text-texto2">"{x.pedido.frase}"</p>}
             {m ? <>
-              <p className="text-[14px] leading-5 text-texto">{x.resposta.pergunta || x.resposta.resumo}</p>
-              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>Escolher no chat</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => responder(x.id, 'nao')}>Deixa pra lá</Botao></div>
+              <p className="line-clamp-3 break-words text-[14px] leading-5 text-texto">{coisas > 1 ? `Entendi ${coisas} coisas.` : x.resposta.resumo || x.resposta.pergunta}</p>
+              <div className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" onClick={() => mostrarCartao(m.id)}>{(x.resposta.opcoes?.length ?? 0) > 1 ? 'Escolher no chat' : 'Ver no chat'}</Botao><Botao tam="sm" variante="fantasma" disabled={!!mandadas[x.id]} onClick={() => responder(x.id, 'nao')}>Deixa pra lá</Botao></div>
             </> : <Cartao solto resposta={x.resposta} pendencia={x.id} respondida={mandadas[x.id]} frase={x.pedido?.frase || x.resposta.guardado?.frase || ''} responder={(o) => responder(x.id, o)} marcar={() => {}} />}
           </li>
         })}

@@ -1,5 +1,5 @@
 // "Gerar vídeo": o botão da barra e o painel curto que ele abre. Enquanto gera, o botão mostra o andamento e dá para
-// continuar mexendo; pronto, leva a Prontos e a Publicar.
+// continuar mexendo; pronto, dá para assistir aqui e leva a Publicar.
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
@@ -68,7 +68,7 @@ export function BotaoGerar() {
     const acabou = antes.current === 'gerando' && !comPainel.current
     if (acabou && render?.estado === 'pronto') {
       if ((render.rev ?? projeto.rev) < projeto.rev) avisarPronto('Vídeo pronto, sem o que você mudou depois.', () => void mandar(false), { rotulo: 'Gerar de novo', icone: RotateCcw })
-      else avisarPronto('Vídeo pronto. Está em Prontos e em Publicar.', () => setAssistindo(true), { rotulo: 'Assistir', icone: Play })
+      else avisarPronto('Vídeo pronto. Está em Publicar e aqui no projeto.', () => setAssistindo(true), { rotulo: 'Assistir', icone: Play })
     }
     if (acabou && render?.estado === 'erro') toast.erro('O vídeo não saiu. Clique em "Não gerou" para ver o motivo.')
     antes.current = render?.estado
@@ -83,13 +83,17 @@ export function BotaoGerar() {
     erro: { rotulo: 'Não gerou', icone: AlertTriangle, cor: '[&>svg]:text-erro' },
   }
   const c = cara[s]
+  const abre = { 'aria-expanded': aberto, 'aria-haspopup': 'dialog' as const, onMouseDown: (e: React.MouseEvent) => e.preventDefault(), onClick: () => setAberto(!aberto) }
+  const barra = s === 'gerando' && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width] duration-700" style={{ width: `${pct}%` }} /></span>
   return (
     <span ref={ancora} className="inline-flex shrink-0" data-gerar={s}>
-      <Botao variante={c.principal ? 'primario' : 'secundario'} tam="sm" icone={c.icone} aria-expanded={aberto} aria-haspopup="dialog" onMouseDown={(e) => e.preventDefault()} onClick={() => setAberto(!aberto)}
-        className={cx('num relative overflow-hidden', celular && '!h-11', c.cor)}>
-        {c.rotulo}
-        {s === 'gerando' && <span className="absolute inset-x-0 bottom-0 h-[3px] bg-painel3" aria-hidden><span className="block h-full bg-primario transition-[width] duration-700" style={{ width: `${pct}%` }} /></span>}
-      </Botao>
+      {/* no celular o toque tem 44 px e o desenho, 36: a barra tem só 48 */}
+      {celular ? <Botao variante="fantasma" tam="sm" {...abre} className="num !h-11 !border-0 !bg-transparent !p-0">
+        <span className={cx('relative inline-flex h-9 items-center gap-1.5 overflow-hidden rounded-[10px] px-2.5', c.principal ? 'bg-primario text-primario-texto' : 'border border-linha2 bg-painel2 text-texto', c.cor)}>{c.icone && <c.icone className="h-4 w-4 shrink-0" aria-hidden />}{c.rotulo}{barra}</span>
+      </Botao> : <Botao variante={c.principal ? 'primario' : 'secundario'} tam="sm" icone={c.icone} {...abre}
+        className={cx('num relative overflow-hidden', c.cor)}>
+        {c.rotulo}{barra}
+      </Botao>}
       <span className="sr-only" role="status">{s === 'gerando' ? `Gerando o vídeo${pct >= 50 ? ', mais da metade' : ''}` : s === 'pronto' ? 'Vídeo pronto' : ''}</span>
       {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo="Gerar vídeo" largura={380}><PainelGerar s={s} pct={pct} fechar={() => setAberto(false)} assistir={() => { setAberto(false); setAssistindo(true) }} /></Balao>}
       {assistindo && <JanelaPronto fechar={() => setAssistindo(false)} antigo={s === 'antigo'} />}
@@ -102,21 +106,24 @@ const linkPublicar = (id: string) => `/publicar?lote=${encodeURIComponent(id)}&i
 
 /** O vídeo pronto, tocando sem sair do editor. */
 function JanelaPronto({ fechar, antigo }: { fechar: () => void; antigo: boolean }) {
-  const { projeto, id, largura, relogio } = useEditor()
+  const { projeto, id, relogio } = useEditor()
+  useEffect(() => relogio.pausar(), [relogio])
+  return <VerPronto id={id} nome={projeto.nome} vertical={projeto.formato === 'vertical'} antigo={antigo} fechar={fechar} />
+}
+/** Também na lista de projetos, no cartão marcado "Pronto" (lá ainda não se sabe se está em pé). */
+export function VerPronto({ id, nome, vertical, antigo, fechar }: { id: string; nome: string; vertical?: boolean; antigo?: boolean; fechar: () => void }) {
   const nav = useNavigate()
   const { dados, carregando, erro, recarregar } = useDados(() => apiDestaq.pronto(id), [id])
-  const alto = largura === 'celular' ? '!h-11' : undefined
-  const vertical = projeto.formato === 'vertical'
-  useEffect(() => relogio.pausar(), [relogio])
-  const quadro = vertical ? 'mx-auto aspect-[9/16] h-[min(58dvh,720px)] w-auto' : 'aspect-video w-full'
+  const alto = 'max-[999px]:!h-11'
+  const quadro = vertical === undefined ? 'mx-auto h-[min(58dvh,720px)] w-full' : vertical ? 'mx-auto aspect-[9/16] h-[min(58dvh,720px)] w-auto' : 'aspect-video w-full'
   return (
-    <Modal aberto fechar={fechar} titulo={projeto.nome} largura={vertical ? 'max-w-[440px]' : 'max-w-4xl'}>
+    <Modal aberto fechar={fechar} titulo={nome} largura={vertical ? 'max-w-[440px]' : 'max-w-4xl'}>
       {dados ? <div className="overflow-hidden rounded-xl bg-black"><Video src={dados.url} poster={dados.miniatura_url} controls autoPlay playsInline className={quadro} textoSem="Vídeo pronto" /></div>
         : carregando ? <Esqueleto className={quadro} />
           : <ErroCarregar compacto titulo="Não consegui abrir o vídeo" erro={erro ?? 'O arquivo do vídeo pronto não está mais no lugar. Gere de novo.'} tentar={recarregar} />}
       {antigo && <p className="mt-3 text-[13px] leading-5 text-texto2">Este vídeo é de antes das suas últimas mudanças.</p>}
       <div className="mt-4 flex flex-wrap justify-end gap-2">
-        {dados && <BotaoCelular lote={id} item={dados.item_id} titulo={projeto.nome} tam="md" className={alto} />}
+        {dados && <BotaoCelular lote={id} item={dados.item_id} titulo={nome} tam="md" className={alto} />}
         <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>
       </div>
     </Modal>
@@ -153,7 +160,7 @@ function PainelGerar({ s, pct, fechar, assistir }: { s: Situacao; pct: number; f
   if (s === 'pronto') return (
     <>
       <Titulo icone={CheckCircle2}>Vídeo pronto</Titulo>
-      <p className="mt-1.5 text-[13px] leading-5 text-texto2">Está em Prontos e em Publicar. Se mudar alguma coisa aqui, dá para gerar de novo.</p>
+      <p className="mt-1.5 text-[13px] leading-5 text-texto2">Está em Publicar e aqui no projeto. Se mudar alguma coisa aqui, dá para gerar de novo.</p>
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <Botao icone={Eye} className={alto} onClick={assistir}>Ver o vídeo</Botao>
         <Botao variante="primario" icone={Send} className={alto} onClick={() => nav(linkPublicar(id))}>Publicar</Botao>

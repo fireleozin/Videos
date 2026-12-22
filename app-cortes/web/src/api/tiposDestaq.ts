@@ -25,6 +25,7 @@ export interface Trecho {
   dividido?: boolean
 }
 /** centro do item em % do quadro (0 a 100) quando `modo` é "livre"; `larg_pct` só em mídia */
+/** no "auto", x_pct, y_pct e larg_pct são o lugar que o app achou: a prévia usa esses números */
 export interface Pos { modo: 'alta' | 'media' | 'baixa' | 'livre' | 'auto'; x_pct?: number; y_pct?: number; larg_pct?: number }
 
 export type Ancora =
@@ -59,10 +60,16 @@ export interface Item {
   /** ajuste de fábrica do arquivo, em dB, sem o `volume_db` da pessoa (que soma). null = ainda não medido */
   ganho_db?: number | null
   /** narração gravada à parte: presa à posição `linha` (segundos no MONTADO), por `dur` segundos, e não a uma cena */
+  /** (vem do servidor) como a imagem se mistura com o vídeo e se ela ocupa o quadro inteiro (fogo, fumaça…) */
+  modo?: ModoMidia | null; tela_cheia?: boolean
   papel?: 'narracao'; linha?: number | null; dur?: number; abaixar_original_db?: number
 }
 
-export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean; parte_de?: string; avos?: string[] }
+/** `lumakey` se mostra como `screen`; `colorkey`, só em "Ver este momento" */
+export type ModoMidia = 'cartao' | 'alfa' | 'screen' | 'multiply' | 'lumakey' | 'colorkey' | (string & {})
+export interface Risco { id: string; video: string; inicio: number; fim: number; texto: string; ligado: boolean
+  /** onde o corte acontece de verdade: no ponto mais quieto perto da palavra (o app grava logo depois) */
+  emenda?: [number, number] | null; parte_de?: string; avos?: string[] }
 export interface RegraPausas {
   jeito: JeitoPausa; velocidade: number; minimo_s: number
   excecoes: { id?: string; video: string; inicio: number; fim: number; jeito: JeitoPausa; parte_de?: string; avos?: string[] }[]
@@ -82,12 +89,18 @@ export interface MusicaProj {
 export interface TrocaLegenda { id: string; video?: string; inicio?: number; fim?: number; de: string; para: string; todas: boolean }
 export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number; parte_de?: string; avos?: string[] }
 /** x, y, w, h: fração de 0 a 1 do quadro de origem */
-export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string }
-export type PlacaIgnorada = Omit<Desfoque, 'motivo'>
+export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string
+  /** a mesma área em fração do quadro do PROJETO: é a que a prévia desenha */
+  quadro?: { x: number; y: number; w: number; h: number } }
+export type PlacaIgnorada = Omit<Desfoque, 'motivo' | 'quadro'>
+/** "não é dado pessoal": esta fala sai sem bipe */
+export interface DadoIgnorado { id: string; video: string; inicio: number; fim: number }
 export type ChaveRegra =
   | 'legenda.ligada' | 'legenda.tamanho' | 'legenda.altura' | 'legenda.cor' | 'legenda.cor_destaque' | 'legenda.estilo'
   | 'legenda.caixa_alta' | 'legenda.fundo' | 'legenda.palavras_por_vez' | 'legenda.dinheiro' | 'legenda.hora' | 'legenda.numeros'
-export interface Regra { id: string; chave: ChaveRegra | string; valor: unknown; frase?: string; nos_cortes?: boolean | null }
+export interface Regra { id: string; chave: ChaveRegra | string; valor: unknown; frase?: string; nos_cortes?: boolean | null
+  /** vale também nos projetos novos deste canal */
+  sempre?: boolean }
 
 export interface Pedido {
   n: number; uid?: string; quando: string; por: QuemFez; frase: string; resumo: string
@@ -105,26 +118,31 @@ export interface Pedido {
 
 export type ModoEnquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
 export interface Projeto {
-  versao: number; rev: number; id: string; nome: string; canal: string; formato: Formato
+  versao: number; rev: number
+  /** quadros por segundo do vídeo pronto (30 ou 60; vem do servidor) */
+  fps?: number
+  id: string; nome: string; canal: string; formato: Formato
   /** próximo id de cada letra: só o servidor (e o exemplo) tem */
   prox?: Record<string, number>
   /** id provisório da tela → id de verdade (também só por dentro) */
   tmps?: Record<string, string>
   videos: VideoProj[]; trechos: Trecho[]; itens: Item[]; riscos: Risco[]; pausas: RegraPausas; volumes: Volume[]
   musicas: MusicaProj[]; legenda: { trocas: TrocaLegenda[]; esconder: EsconderLegenda[] }
-  desfoques: Desfoque[]; placas_ignoradas: PlacaIgnorada[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
+  desfoques: Desfoque[]; placas_ignoradas: PlacaIgnorada[]; dados_ignorados?: DadoIgnorado[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
   regras: Regra[]; pedidos: Pedido[]; pendencias: { id: string; n: number; resposta: RespostaChat }[]
   rev_gerada: number | null
+  /** pedidos que o Refazer do topo ainda devolve, do mais antigo ao último (uma mudança nova esvazia) */
+  refazer?: number[]
 }
 
 /** Uma mudança do projeto (seção 6 do contrato). A tabela de campos é do servidor; aqui só o nome é fixo. */
 export type NomeOp =
   | 'texto.inserir' | 'texto.mudar' | 'efeito.inserir' | 'efeito.mudar' | 'midia.inserir' | 'midia.mudar'
   | 'item.mover' | 'item.ligar' | 'item.apagar' | 'item.copiar'
-  | 'trecho.cortar' | 'trecho.devolver' | 'trecho.dividir' | 'trecho.aparar' | 'trecho.mover' | 'trecho.copiar'
+  | 'video.inserir' | 'trecho.cortar' | 'trecho.devolver' | 'trecho.dividir' | 'trecho.aparar' | 'trecho.mover' | 'trecho.copiar'
   | 'fala.riscar' | 'fala.devolver' | 'pausas.definir' | 'pausa.mudar' | 'volume.definir'
   | 'musica.inserir' | 'musica.mudar' | 'musica.apagar' | 'legenda.trocar' | 'legenda.esconder'
-  | 'regra.definir' | 'regra.apagar' | 'desfoque.inserir' | 'desfoque.apagar' | 'placa.ignorar'
+  | 'regra.definir' | 'regra.apagar' | 'desfoque.inserir' | 'desfoque.apagar' | 'placa.ignorar' | 'dado.ignorar'
   | 'enquadramento.definir' | 'formato.definir' | 'projeto.renomear'
 export interface Op { op: NomeOp; [campo: string]: unknown }
 
@@ -138,7 +156,8 @@ export interface OpcaoChat {
   /** opção de cor: "#RRGGBB", para mostrar a amostra */
   cor?: string
 }
-export interface BotaoChat { id: string; rotulo?: string }
+/** desfazer e refazer: `n` = aquele pedido; `quantos` = os últimos tantos */
+export interface BotaoChat { id: string; rotulo?: string; n?: number; quantos?: number }
 export interface RespostaChat {
   tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
   opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: PedidoGuardado | null; botoes?: BotaoChat[]
@@ -181,22 +200,28 @@ export interface EstadoRender { estado: 'parado' | 'fila' | 'gerando' | 'pronto'
 /** antes de apertar Gerar: null = ainda não dá para saber quanto leva */
 export interface PrevisaoGerar { previsao_s: number | null; aprendido: boolean; avisos: string[] }
 export interface EstadoJanela { geracao: number; estado: 'fazendo' | 'pronta' | 'erro'; progresso?: number; url?: string | null; de?: number; ate?: number; mensagem?: string }
-export interface AbrirProjeto { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
-export interface EstadoProjeto { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
+/** A conta do tempo feita pelo servidor para este `projeto` (null ou ausente: vale a da tela). Usar: montarEdl(projeto, { fala, tempo }) */
+export interface ComTempo { tempo?: Tempo | null }
+export interface AbrirProjeto extends ComTempo { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
+export interface EstadoProjeto extends ComTempo { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
 export interface OpRecusada { i: number; motivo: string }
 export interface OpAviso { i: number; texto: string }
-export interface RespostaOps { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[]; avisos?: OpAviso[] }
-export interface RespostaPedido { rev: number; projeto: Projeto; resposta: RespostaChat; pendencia: string | null }
+/** `voltar_em_s`: o app ainda vai terminar algo sozinho (emenda, volume, lugar do meme). Perguntar /estado UMA vez depois disso */
+export interface ComVolta extends ComTempo { voltar_em_s?: number | null }
+export interface RespostaOps extends ComVolta { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[]; avisos?: OpAviso[] }
+export interface RespostaPedido extends ComVolta { rev: number; projeto: Projeto; resposta: RespostaChat; pendencia: string | null }
 
 /** [início, fim, "palavra", certeza] em segundos do vídeo de origem */
 export type Palavra = [number, number, string, number]
 export interface FraseFala { ini: number; fim: number; palavras: Palavra[] }
-export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[] }
+export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[]
+  /** o que sai com bipe por ser dado pessoal ou palavrão */
+  protegidas?: { inicio: number; fim: number; motivo: string }[] }
 export type Fala = Record<string, FalaVideo>
 
 export interface OpcaoAcervo { origem: OrigemMidia; ref: string; nome: string; midia: TipoMidia; dur?: number; url?: string; ganho_db?: number | null; miniatura?: string }
 export interface BuscaAcervo { q: string; etiqueta?: string; opcoes: OpcaoAcervo[]; para_baixar: OpcaoAcervo[]; reserva: OpcaoAcervo[]; enviar?: boolean }
-export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; modelo?: string; envio?: string }
+export interface EstimativaIA { usd: number; usd_max?: number; texto?: string; modelo?: string; envio?: string; aviso?: string | null }
 export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 'cancelado'; resposta?: RespostaChat; pendencia?: string | null; mensagem?: string }
 /** Recebimento pelo celular: a pessoa lê o QR e manda os vídeos. */
 export interface CelularAberto { id: string; url: string; /** imagem pronta (data:image/…) */ qr: string; /** segundos */ expira_em: number }

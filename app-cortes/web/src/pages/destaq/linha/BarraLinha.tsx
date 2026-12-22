@@ -2,13 +2,16 @@
 import { CopyPlus, Maximize2, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Op } from '../../../api/tiposDestaq'
+import { useToast } from '../../../components/Toast'
 import { Botao, BotaoIcone } from '../../../components/ui'
-import { paraOrigem } from '../../../lib/destaq/edl.ts'
+import { finalMaisPerto, paraOrigem } from '../../../lib/destaq/edl.ts'
 import type { Edl } from '../../../lib/destaq/edl.ts'
 import { opsDeApagar, useEditor } from '../editor'
 import type { Editor } from '../editor'
 import { Colocar } from '../Colocar'
-import { duracao, ehNarracao } from '../nomes'
+import { duracao, ehNarracao, mmssd } from '../nomes'
+import { BASTA, comEspaco } from '../paineis/comum'
+import { BotaoNome } from './BotaoNome'
 import { musicaDe } from './tempo'
 
 /** Copia o que está escolhido: no ponto da agulha se ela já saiu de cima dele, senão logo depois. */
@@ -20,43 +23,56 @@ export function opsDeCopiar(ed: Pick<Editor, 'projeto' | 'selecao' | 'relogio'>,
     return k < 0 ? [] : [{ op: 'trecho.copiar', trecho: s.id, antes_de: p.trechos[k + 1]?.id ?? null }]
   }
   if (s.tipo !== 'item' && s.tipo !== 'musica') return []
-  const j = janelaDe(`${s.tipo}:${s.id}`)
+  const j = janelaDe(`${s.tipo}:${s.id}`), total = edl.total_final
   const t = !j ? relogio.t : relogio.t >= j[0] - 0.05 && relogio.t <= j[1] + 0.05 ? j[1] + 0.05 : relogio.t
-  const o = paraOrigem(edl, Math.min(t, Math.max(0, edl.total_final - 0.5)))
-  if (!o) return []
-  if (s.tipo === 'item') return [{ op: 'item.copiar', id: s.id, video: o.video, inicio: Math.round(o.s * 1000) / 1000 }]
-  const m = p.musicas.find((x) => x.id === s.id), a = Math.min(t, Math.max(0, edl.total_final - 1)), onde = musicaDe(edl, a, j ? Math.min(edl.total_final, a + j[1] - j[0]) : edl.total_final)
-  return m && onde ? [{ op: 'musica.inserir', faixa: m.faixa, nome: m.nome, ...onde, comeco: m.comeco, volume: m.volume, ajuste: m.ajuste }] : []
+  if (s.tipo === 'item') {
+    const o = paraOrigem(edl, Math.min(t, total))
+    return o ? [comEspaco({ edl, projeto: p }, { op: 'item.copiar', id: s.id, video: o.video, inicio: Math.round(o.s * 1000) / 1000 }).op] : []
+  }
+  // a cópia não toca junto com a original: vai no espaço antes ou depois dela. Sem espaço, não copia
+  const m = p.musicas.find((x) => x.id === s.id)
+  if (!m || !j || m.inteiro) return []
+  const dur = j[1] - j[0], antes = t < j[0]
+  const a = antes || total - t >= Math.min(dur, BASTA) ? t : Math.max(j[1], total - dur), b = Math.min(a + dur, antes ? j[0] : total), onde = b - a >= 1 ? musicaDe(edl, a, b) : null
+  return onde ? [{ op: 'musica.inserir', faixa: m.faixa, nome: m.nome, ...onde, comeco: m.comeco, volume: m.volume, ajuste: m.ajuste }] : []
 }
 
 export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim }: {
   janelaDe: (chave: string) => [number, number] | null; zoom: (fator: number) => void; verTudo: () => void; pertoDoFim: { menos: boolean; mais: boolean }
 }) {
   const ed = useEditor()
+  const toast = useToast()
   const { selecao: s, largura, mandar, escolher, projeto, edl, relogio } = ed
   const celular = largura === 'celular'
   const semFoco = (e: React.MouseEvent) => e.preventDefault()
   const devolver = s?.tipo === 'cortado' || s?.tipo === 'risco'
   const dividir = () => { const o = paraOrigem(edl, relogio.t); if (o) mandar([{ op: 'trecho.dividir', trecho: o.trecho, em: o.s }]) }
   const apagar = () => { const ops = opsDeApagar(s, projeto); if (ops.length) { mandar(ops); escolher(null) } }
-  const copiar = () => mandar(opsDeCopiar(ed, edl, janelaDe))
-  const narracao = s?.tipo === 'item' && projeto.itens.some((i) => i.id === s.id && ehNarracao(i))
-  const podeCopiar = (s?.tipo === 'item' && !narracao) || s?.tipo === 'musica' || s?.tipo === 'trecho'
+  const copiar = () => {
+    const [op] = opsDeCopiar(ed, edl, janelaDe)
+    if (!op) { if (s?.tipo === 'musica') toast.info('Não há espaço para a cópia sem tocar junto com a outra. Pare o vídeo onde a música não toca e copie de novo.'); return }
+    mandar([op])
+    // a cópia pode ter caído longe da vista: diz onde
+    if (s?.tipo !== 'trecho') toast.info(`A cópia entrou em ${mmssd(finalMaisPerto(edl, op.video as string, op.inicio as number))}.`)
+  }
+  const item = s?.tipo === 'item' ? projeto.itens.find((i) => i.id === s.id) : null, musica = s?.tipo === 'musica' ? projeto.musicas.find((m) => m.id === s.id) : null
+  const inteiro = !!(item ?? musica)?.inteiro
+  const podeCopiar = !inteiro && ((!!item && !ehNarracao(item)) || !!musica || s?.tipo === 'trecho')
   const podeApagar = !!s && s.tipo !== 'pausa'
   const nomeCopiar = s?.tipo === 'trecho' ? 'Copiar pedaço' : 'Copiar item'
   const acao = (icone: LucideIcon, nome: string, dica: string, f: () => void, desligado = false) => (celular
-    ? <BotaoIcone icone={icone} rotulo={nome} className="!h-11 !w-11 border border-linha" disabled={desligado} onMouseDown={semFoco} onClick={f} />
+    ? <BotaoNome icone={icone} nome={nome} title={dica} disabled={desligado} onMouseDown={semFoco} onClick={f} />
     : <Botao tam="sm" variante="fantasma" icone={icone} title={dica} disabled={desligado} onMouseDown={semFoco} onClick={f}>{nome}</Botao>)
   const lupa = celular ? '!h-11 !w-11 border border-linha' : 'border border-linha'
   return (
     <div role="toolbar" aria-label="Linha do tempo" data-rolagem className={`flex shrink-0 items-center border-b border-linha bg-painel ${celular ? 'dc-toque gap-[3px] overflow-x-auto px-1 py-1' : 'h-10 gap-1.5 px-2'}`}>
-      <Colocar />
+      <Colocar barra />
       {acao(SquareSplitHorizontal, 'Dividir', 'Divide o vídeo onde ele está parado (S)', dividir)}
       {/* no celular não cabe tudo em 360 px: com algo escolhido, apagar e copiar; sem nada, o zoom */}
       {celular && !s ? null : devolver
         ? <Botao tam="sm" className={celular ? '!h-11' : undefined} icone={Undo2} onMouseDown={semFoco} onClick={apagar}>{s.tipo === 'cortado' ? `Devolver ${duracao(s.fim - s.inicio)}` : 'Devolver a palavra'}</Botao>
-        : acao(Trash2, 'Apagar', podeApagar ? 'Apaga o que está escolhido (Delete)' : 'Escolha algo na linha do tempo para apagar', apagar, !podeApagar)}
-      {!devolver && !(celular && !s) && acao(CopyPlus, celular ? nomeCopiar : 'Copiar', podeCopiar ? `${nomeCopiar} escolhido` : 'Escolha algo na linha do tempo para copiar', copiar, !podeCopiar)}
+        : acao(Trash2, s?.tipo !== 'trecho' ? 'Apagar' : celular ? 'Tirar' : 'Tirar pedaço', s?.tipo === 'trecho' ? 'Este pedaço sai do vídeo (Delete)' : podeApagar ? 'Apaga o que está escolhido (Delete)' : 'Escolha algo na linha do tempo para apagar', apagar, !podeApagar)}
+      {!devolver && !(celular && !s) && acao(CopyPlus, 'Copiar', podeCopiar ? `${nomeCopiar} escolhido` : inteiro ? `Já ${musica || item?.midia === 'som' ? 'toca' : 'aparece'} no vídeo todo` : 'Escolha algo na linha do tempo para copiar', copiar, !podeCopiar)}
       <div className="min-w-0 flex-1" />
       {(!celular || !s) && <div className={`flex items-center ${celular ? 'gap-[3px]' : 'ml-1.5 gap-1'}`}>
         <BotaoIcone icone={ZoomOut} rotulo="Afastar (tecla −)" className={lupa} disabled={pertoDoFim.menos} onMouseDown={semFoco} onClick={() => zoom(1 / 1.6)} />

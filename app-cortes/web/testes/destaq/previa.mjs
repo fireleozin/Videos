@@ -295,7 +295,7 @@ const velocidade = async () => {      // 8x sem som, congelar que põe tempo a m
 const troca = async () => {      // preparando: original com aviso, e a base entra com o player andando
   const p = await t.editor({ rota: ROTA + '&base=inteira&cenario=destaq-preparando' })
   await comImagem(p)
-  t.conferir('original com o aviso da placa', (await numero(p)).fonte === 'original' && await p.getByText('Aqui a placa ainda aparece').isVisible())
+  t.conferir('original com o aviso da placa', (await numero(p)).fonte === 'original' && await p.getByText('a placa e o palavrão ainda aparecem aqui').isVisible())
   await t.foto(p, 'previa-original')
   await p.waitForFunction(() => document.querySelector('[data-recado]') && window.__previa.imagem)
   await p.keyboard.press(' ')
@@ -311,7 +311,7 @@ const troca = async () => {      // preparando: original com aviso, e a base ent
   }))
   await p.waitForTimeout(100)
   t.conferir('a base entra sem parar o vídeo', r.trocou && r.pior < 250 && r.volta < 0.06 && /base/.test(r.url), `maior parada ${r.pior.toFixed(0)} ms; voltou ${(r.volta * 1000).toFixed(0)} ms`)
-  t.conferir('o aviso da placa some', !(await p.getByText('Aqui a placa ainda aparece').count()) && (await numero(p)).fonte === 'base')
+  t.conferir('o aviso da placa some', !(await p.getByText('a placa e o palavrão ainda aparecem aqui').count()) && (await numero(p)).fonte === 'base')
   await fechar(p)
 }
 
@@ -415,17 +415,30 @@ const dedo = async () => {      // o mesmo com o dedo, no celular
   const d = await ler()
   t.conferir('arrastar com o dedo', d.pos.modo === 'livre' && d.pos.y_pct > 45, JSON.stringify(d.pos))
   await t.foto(p, 'previa-dedo')
+  t.conferir('o celular mostra quanto o vídeo tem', /\/ 2:52$/.test(await p.locator('[data-barra-previa] .num').first().textContent()), await p.locator('[data-barra-previa] .num').first().textContent())
+  // texto embaixo, à direita: o toque escolhe (a prévia cresce) sem dar play, e o aviso é uma etiqueta que abre
+  await mudar(p, [{ op: 'texto.mudar', id: i.id, pos: { modo: 'livre', x_pct: 70, y_pct: 85 } }])
+  await p.locator('#dc-aba-chat').click(); await p.waitForTimeout(300); await ir(p, i.inicio + 1)
+  const b = await p.locator('.dc-alvo').first().boundingBox(); await p.touchscreen.tap(b.x + b.width / 2, b.y + b.height / 2); await p.waitForTimeout(500)
+  t.conferir('tocar no texto não dá play', !(await eu(p)).tocando)
+  const z = await p.locator('[data-recado="zona"]').boundingBox(); t.conferir('aviso do TikTok curto no celular', z.height <= 60, JSON.stringify(z)); await t.foto(p, 'previa-zona-celular')
+  await p.locator('[data-recado="zona"] button').click(); await p.getByRole('dialog').getByRole('button', { name: 'Ver onde' }).click(); await p.waitForTimeout(200)
+  t.conferir('a etiqueta explica e mostra onde', await p.getByLabel('Áreas cobertas pelo TikTok').isVisible())
+  await p.getByRole('button', { name: 'Conferir este momento' }).click(); await p.waitForTimeout(300)
+  const w = await p.locator('[data-momento]').boundingBox(); t.conferir('a espera do momento usa a largura toda no celular', w.width >= 380, w.width); await t.foto(p, 'previa-momento-celular')
   await fechar(p)
 }
 
 const momento = async () => {
   const p = await t.editor({ rota: ROTA + '&base=video' })
   await comImagem(p)
+  const meio = async (nome) => { const c = await p.locator('[data-barra-previa]').getByRole('button', { name: nome }).boundingBox(); return [c.x, c.y, c.width].map(Math.round).join() }, antes = await meio(/^Tocar/)
   await p.getByRole('button', { name: 'Ver este momento' }).click()
   await p.getByText(/Preparando 10 segundos de verdade/).waitFor({ timeout: 5000 }); await t.foto(p, 'previa-momento-fazendo')
   await p.locator('[data-momento="pronta"]').waitFor({ timeout: 12000 }); await p.waitForTimeout(500)
   t.conferir('ver este momento toca o de verdade', await p.getByText('De verdade').isVisible() && await p.evaluate(() => !document.querySelector('[data-momento] video').paused))
   await t.foto(p, 'previa-momento')
+  t.conferir('o botão de tocar não sai do lugar', await meio(/^(Pausar|Tocar de novo)/) === antes, `${antes} e ${await meio(/^(Pausar|Tocar de novo)/)}`)
   await p.getByRole('button', { name: 'Voltar' }).click()
   t.conferir('voltar fecha o momento', !(await p.locator('[data-momento]').count()))
   await p.getByRole('button', { name: 'Tela cheia' }).click(); await p.waitForTimeout(400); await t.foto(p, 'previa-cheia')
@@ -466,6 +479,20 @@ const efeitos = async () => {      // zoom, raiva, "To be continued", meme com s
     await mudar(p, [{ op: 'musica.inserir', faixa, nome: 'x', video: 'V1', inicio: 20, fim: 40, comeco: 0, volume: 'alto', ajuste: 0 }]); await ir(p, 21); await p.keyboard.press('k'); await p.waitForTimeout(1500)
     const n = await p.evaluate(() => window.__nivel()); await p.keyboard.press('k'); t.conferir('a música toca', n > 0.002, n.toFixed(4))
   }
+  await fechar(p)
+}
+
+const falhou = async () => {      // o som que não abriu uma vez toca na próxima
+  const p = await t.editor()
+  await p.waitForFunction(() => window.__previa)
+  await p.evaluate(() => {
+    const certo = window.fetch, start = AudioBufferSourceNode.prototype.start; let faltam = 1; window.__sons = 0
+    window.fetch = (u, ...a) => (String(u).startsWith('data:audio') && faltam-- > 0 ? Promise.reject(new TypeError('caiu')) : certo(u, ...a))
+    AudioBufferSourceNode.prototype.start = function (...a) { window.__sons++; return start.apply(this, a) }
+  })
+  const ouvir = async () => { await p.evaluate(() => { window.__sons = 0; window.__previa.ir(14); window.__previa.tocar() }); await p.waitForTimeout(2600); await p.evaluate(() => window.__previa.pausar()); return p.evaluate(() => window.__sons) }
+  const a = await ouvir(); await p.waitForTimeout(500); const b = await ouvir()
+  t.conferir('som que falhou uma vez volta a tocar', b === 1, `${a} e ${b}`)
   await fechar(p)
 }
 
@@ -513,13 +540,13 @@ const gasto = async () => {
 }
 
 const so = (process.env.SO || '').split(',').filter(Boolean)
-const blocos = { cortes, som, partes, partesChegando, velocidade, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, fontes }
+const blocos = { cortes, som, partes, partesChegando, velocidade, volumes, sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, falhou, fontes }
 // o que mede tempo roda sozinho; o resto, dois a dois
 if (process.env.FOTOS) await emParalelo(telas, 2)
 else if (so.length) for (const x of so) await (x === 'gasto' ? gasto : blocos[x])()
 else {
   await cortes(); await som(); await partes(); await partesChegando(); await velocidade(); await volumes()
-  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, fontes, ...telas], 3)
+  await emParalelo([sozinho, troca, arrastar, cancelar, ateOFim, apontar, dedo, momento, ruim, efeitos, falhou, fontes, ...telas], 3)
   if (process.env.MEDIR) await gasto()
 }
 if (!process.env.MIDIA_TESTE) fs.rmSync(pasta, { recursive: true, force: true })

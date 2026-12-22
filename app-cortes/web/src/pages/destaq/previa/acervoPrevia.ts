@@ -4,6 +4,7 @@ import { MOCK } from '../../../api/client'
 import { apiDestaq } from '../../../api/destaq'
 import { bibliotecaCompartilhada } from '../../../api/musica'
 import type { Item, MusicaProj, OpcaoAcervo } from '../../../api/tiposDestaq'
+import { DE_NOVO } from './mistura'
 
 export interface ArquivoItem { url: string; ganho_db: number }
 /** dB de um arquivo que o app ainda não mediu */
@@ -14,10 +15,11 @@ const pedidos = new Set<string>()
 const semArquivo = (i: Item) => i.estado === 'esperando' || i.estado === 'erro'
 const chave = (i: Item) => `${i.origem}/${i.ref}`
 
-async function buscar(q: string) {
-  if (pedidos.has(q)) return
+/** false = não deu agora (vale tentar de novo) */
+async function buscar(q: string): Promise<boolean> {
+  if (pedidos.has(q)) return true
   pedidos.add(q)
-  try { for (const o of (await apiDestaq.acervo(q)).opcoes) achados.set(`${o.origem}/${o.ref}`, o) } catch { pedidos.delete(q) }
+  try { for (const o of (await apiDestaq.acervo(q)).opcoes) achados.set(`${o.origem}/${o.ref}`, o); return true } catch { pedidos.delete(q); return false }
 }
 
 /** Mapa id do item -> arquivo. Some quando ainda não dá para tocar (baixando, ou o exemplo sem arquivo). */
@@ -26,16 +28,19 @@ export function useArquivosDosItens(projeto: string, itens: Item[]): Map<string,
   const lista = [...new Set(midias.filter((i) => !semArquivo(i)).map(chave))].sort().join('|')
   const [vez, setVez] = useState(0)
   useEffect(() => {
-    let vivo = true
+    let vivo = true, t: ReturnType<typeof setTimeout>
     const faltam = midias.filter((i) => !semArquivo(i) && !achados.has(chave(i)))
     if (!faltam.length) return
-    void (async () => {
-      await buscar('')
+    const olhar = async () => {
+      let certo = await buscar('')
       // a busca vazia traz só os primeiros: o resto se acha pelo nome (serve para saber o volume de fábrica)
-      for (const i of faltam) if (vivo && !achados.has(chave(i)) && i.nome) await buscar(i.nome)
-      if (vivo) setVez((v) => v + 1)
-    })()
-    return () => { vivo = false }
+      for (const i of faltam) if (vivo && !achados.has(chave(i)) && i.nome) certo = await buscar(i.nome) && certo
+      if (!vivo) return
+      setVez((v) => v + 1)
+      if (!certo) t = setTimeout(() => void olhar(), DE_NOVO)
+    }
+    void olhar()
+    return () => { vivo = false; clearTimeout(t) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lista])
   return useMemo(() => {
@@ -57,11 +62,12 @@ export function useArquivosDasMusicas(musicas: MusicaProj[], canal: string): Map
   const lista = [...new Set(musicas.map((x) => x.faixa))].sort().join('|')
   useEffect(() => {
     if (!lista) return
-    let vivo = true
-    bibliotecaCompartilhada(canal || undefined).then((b) => {
+    let vivo = true, t: ReturnType<typeof setTimeout>
+    const buscar = () => void bibliotecaCompartilhada(canal || undefined).then((b) => {
       if (vivo) setM(new Map(b.faixas.filter((f) => f.arquivo_url).map((f) => [f.id, f.arquivo_url!])))
-    }).catch(() => { /* sem a lista, a música só não toca na prévia */ })
-    return () => { vivo = false }
+    }).catch(() => { if (vivo) t = setTimeout(buscar, DE_NOVO) })
+    buscar()
+    return () => { vivo = false; clearTimeout(t) }
   }, [lista, canal])
   return m
 }

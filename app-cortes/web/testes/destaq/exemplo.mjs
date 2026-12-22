@@ -41,9 +41,9 @@ async () => {
   let r = await p.evaluate(async () => {
     const antes = (await A.abrir('exemplo')).projeto, x = await A.acrescentarVideos('exemplo', { arquivos: ['D:\\a\\novo.mp4'], links: [], antes_de: 't2' }), e = await A.estado('exemplo', 0)
     const y = await op([{ op: 'texto.inserir', video: 'V4', inicio: 1, texto: 'NOVO' }])
-    return { rev: x.rev - antes.rev, trechos: x.projeto.trechos.map((t) => [t.id, t.video]), prep: e.preparo.V4.base.estado, rec: y.recusadas.length, arq: await A.arquivo('exemplo', { caminho: 'D:\\Memes\\buzina.mp3' }), midia: (await A.escolherVideos(false, 'midia')).arquivos.map((q) => q.nome), dit: await A.ditado(new Blob(['x'])) }
+    return { rev: x.rev - antes.rev, trechos: x.projeto.trechos.map((t) => [t.id, t.video]), prep: e.preparo.V4.base.estado, rec: y.recusadas.length, ped: x.pedido?.resumo, sem: (await A.desfazer('exemplo', x.pedido.n, uid())).projeto.trechos.some((t) => t.video === 'V4'), arq: await A.arquivo('exemplo', { caminho: 'D:\\Memes\\buzina.mp3' }), midia: (await A.escolherVideos(false, 'midia')).arquivos.map((q) => q.nome), dit: await A.ditado(new Blob(['x'])) }
   })
-  t.conferir('mais um vídeo entra antes do pedaço e começa a preparar', r.rev === 1 && J(r.trechos) === J([['t1', 'V1'], ['t4', 'V4'], ['t2', 'V2'], ['t3', 'V3']]) && r.prep !== 'ok' && r.rec === 0, J(r.trechos) + r.prep)
+  t.conferir('mais um vídeo entra antes do pedaço e começa a preparar', r.rev === 1 && J(r.trechos) === J([['t1', 'V1'], ['t4', 'V4'], ['t2', 'V2'], ['t3', 'V3']]) && r.prep !== 'ok' && r.rec === 0 && /Trouxe/.test(r.ped) && !r.sem, J(r.trechos) + r.prep)
   t.conferir('arquivo da pessoa, janela de mídia e ditado', r.arq.origem === 'arquivo' && r.arq.midia === 'som' && r.midia.includes('buzina.mp3') && !!r.dit.texto && r.dit.aviso === null, J(r.arq).slice(0, 120))
   r = await p.evaluate(async () => {
     const c = await A.celular.abrir(), v = []
@@ -52,6 +52,37 @@ async () => {
     return { c, v, fim: await A.celular.ver(c.id) }
   })
   t.conferir('celular: QR, espera, recebe, chegou, fecha', r.c.qr.startsWith('data:image/') && r.c.expira_em === 900 && r.v[0].estado === 'esperando' && !r.v[0].arquivos.length && r.v[1].estado === 'recebendo' && r.v[1].arquivos.some((x) => x.caminho === null) && r.v[2].arquivos.length === 2 && r.v[2].arquivos.every((x) => x.caminho && x.recebido === x.tamanho) && r.fim.estado === 'parado', J(r.v.map((x) => [x.estado, x.arquivos.map((y) => !!y.caminho)])))
+  await p.context().close()
+},
+async () => {        // o que a 1.0 acrescentou às respostas
+  const p = await pagina('cenario=destaq-limpo')
+  let r = await p.evaluate(async () => {
+    const { montarEdl } = await import('/src/lib/destaq/edl.ts'), fala = await A.fala('exemplo'), a = await A.abrir('exemplo')
+    const x = await op([{ op: 'fala.riscar', video: 'V1', inicio: 10, fim: 10.6, texto: 'x' }, { op: 'midia.inserir', video: 'V1', inicio: 20, origem: 'pronto', ref: 'fumaca', midia: 'imagem', nome: 'Fumaça' }])
+    await new Promise((ok) => setTimeout(ok, x.voltar_em_s * 1000))
+    const y = await A.estado('exemplo', x.projeto.rev), c = await chat('muda a cor da legenda'), z = await A.estado('exemplo', y.rev + 99), { pausas, ...daTela } = montarEdl(y.projeto, { fala })
+    return { fps: a.projeto.fps, tempo: [a, x, y, c, z].map((q) => q.tempo?.total_final), igual: JSON.stringify(daTela) === JSON.stringify(y.tempo), vazio: (await A.estado('exemplo', z.rev)).tempo, volta: x.voltar_em_s, antes: x.projeto.riscos[0].emenda ?? null, depois: y.projeto.riscos[0].emenda, item: y.projeto.itens[0] }
+  })
+  t.conferir('tempo ao lado do projeto, igual à conta da tela', r.fps === 30 && r.tempo.every((x) => x > 0) && r.igual && r.vazio === undefined, J([r.tempo, r.igual]))
+  t.conferir('voltar_em_s: a emenda e o lugar do meme chegam depois', r.volta > 0 && r.antes === null && r.depois.length === 2 && r.item.pos.modo === 'auto' && r.item.pos.x_pct > 0 && r.item.pos.larg_pct > 0, J([r.volta, r.depois, r.item.pos]))
+  t.conferir('modo e tela cheia do efeito pronto', r.item.modo === 'screen' && r.item.tela_cheia === true)
+  r = await p.evaluate(async () => {
+    const q = { x: 0.1, y: 0.2, w: 0.3, h: 0.1 }, a = await op([{ op: 'desfoque.inserir', video: 'V1', inicio: 1, fim: 3, motivo: 'tela', area_no_quadro: q }, { op: 'dado.ignorar', video: 'V1', inicio: 5, fim: 6 }])
+    const antes = a.projeto.pedidos.filter((x) => x.estado === 'aplicado').length, d = await chat('desfaz os 2'), e = d.resposta.botoes[0]
+    window.__destaq.ocupado = 2
+    const cod = []
+    for (let k = 0; k < 3; k++) cod.push(await A.abrir('exemplo').then(() => 200, (x) => [x.status, x.message]))
+    return { d: a.projeto.desfoques[0], b: a.projeto.dados_ignorados, antes, e, cod }
+  })
+  t.conferir('borrão desenhado na prévia e "não é dado"', J(r.d.quadro) === J({ x: 0.1, y: 0.2, w: 0.3, h: 0.1 }) && r.d.w > 0 && r.b.length === 1, J([r.d, r.b]))
+  t.conferir('Desfazer os 2 traz `quantos`', r.e.id === 'desfazer' && r.e.quantos === 2, J(r.e))
+  t.conferir('ocupado: 503 com frase, n vezes', r.cod[0][0] === 503 && /ocupado/.test(r.cod[0][1]) && r.cod[1][0] === 503 && r.cod[2] === 200, J(r.cod))
+  r = await p.evaluate(async () => {
+    for (let k = 0; k < 4; k++) await op([{ op: 'texto.inserir', video: 'V1', inicio: 30 + k * 3, texto: 'T' + k }])
+    const c = await chat('desfaz os 4'), a = await A.responder('exemplo', c.pendencia, 'aplicar', '', uid())
+    return { t: c.resposta.tipo, ops: c.resposta.ops, textos: a.projeto.itens.filter((i) => i.tipo === 'texto').length }
+  })
+  t.conferir('mais de 3: pergunta, e "aplicar" desfaz', r.t === 'confirmar' && r.ops === undefined && r.textos === 0, J(r))
   await p.context().close()
 },
 async () => {        // a fala chega: mesmo cartão, mesmo número

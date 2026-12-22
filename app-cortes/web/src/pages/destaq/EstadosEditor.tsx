@@ -5,8 +5,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, CloudOff, EyeOff, FileSearch, FolderSearch, Loader2, RotateCcw, Settings, ShieldCheck, VolumeX, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
-import { useNavigate } from 'react-router-dom'
-import { api } from '../../api/client'
+import { useNavigate, useParams } from 'react-router-dom'
+import { ErroApi, api } from '../../api/client'
 import { apiDestaq } from '../../api/destaq'
 import type { Preparo, PreparoVideo, VideoProj } from '../../api/tiposDestaq'
 import { useToast } from '../../components/Toast'
@@ -202,13 +202,49 @@ export function SeloProtecoes() {
   )
 }
 
-export function TelaSumiu() {
-  const nav = useNavigate()
+/** Apagado (em outra janela, por exemplo): dá para tirar da lixeira daqui mesmo. */
+export function TelaSumiu({ reabrir }: { reabrir: () => void }) {
+  const nav = useNavigate(), toast = useToast(), { id = '' } = useParams()
+  const [indo, setIndo] = useState(false)
+  const [naLixeira, setNaLixeira] = useState(true)
+  async function restaurar() {
+    setIndo(true)
+    try { await apiDestaq.restaurar(id); reabrir() } catch (e) {
+      if (e instanceof ErroApi && e.status === 404) setNaLixeira(false); else toast.erro(e)
+    } finally { setIndo(false) }
+  }
   return (
-    <div className="flex h-full items-center justify-center p-4">
-      <Vazio icone={FileSearch} titulo="Este projeto não existe mais" className="w-full max-w-[520px]"
-        texto="Ele pode ter sido apagado em outra janela. Os vídeos originais continuam no lugar deles."
-        acao={<Botao variante="primario" tam="lg" onClick={() => nav('/destaq-cut')}>Ver meus projetos</Botao>} />
-    </div>
+    <TelaCheia icone={FileSearch} titulo="Este projeto não existe mais" acao={<>
+      {naLixeira && <Botao variante="primario" tam="lg" icone={RotateCcw} carregando={indo} onClick={() => void restaurar()}>Restaurar o projeto</Botao>}
+      <Botao variante={naLixeira ? 'secundario' : 'primario'} tam="lg" onClick={() => nav('/destaq-cut')}>Ver meus projetos</Botao>
+    </>}>{naLixeira ? 'Ele pode ter sido apagado em outra janela. Projeto apagado fica 30 dias na lixeira. Os vídeos originais continuam no lugar deles.'
+      : 'Ele também não está mais na lixeira. Os vídeos originais continuam no lugar deles.'}</TelaCheia>
   )
 }
+
+/** O projeto não abriu. App fechado: diz o que fazer, conta o que está guardado e abre sozinho quando ele voltar. */
+export function TelaNaoAbriu({ erro, fechado, guardadas: n, tentar }: { erro: string; fechado: boolean; guardadas: number; tentar: () => void }) {
+  const nav = useNavigate()
+  const vez = useRef(tentar)
+  vez.current = tentar
+  useEffect(() => {
+    if (!fechado) return
+    let vivo = true, t: ReturnType<typeof setTimeout>
+    const olhar = () => { t = setTimeout(() => void apiDestaq.listar().then(() => { if (vivo) vez.current() }, () => { if (vivo) olhar() }), 3000) }
+    olhar()
+    return () => { vivo = false; clearTimeout(t) }
+  }, [fechado])
+  return (
+    <TelaCheia icone={fechado ? CloudOff : AlertTriangle} titulo="Não consegui abrir este projeto" acao={<>
+      <Botao variante="primario" tam="lg" icone={RotateCcw} onClick={tentar}>Tentar de novo</Botao>
+      <Botao tam="lg" onClick={() => nav('/destaq-cut')}>Ver meus projetos</Botao>
+    </>}>{fechado ? 'O app está fechado. Abra pelo atalho Destaq e o projeto volta sozinho.' : erro}
+      {n > 0 && <span className="mt-2 block font-medium text-texto">{n === 1 ? 'A mudança que você fez está guardada e entra sozinha.' : `As ${n} mudanças que você fez estão guardadas e entram sozinhas.`}</span>}
+    </TelaCheia>
+  )
+}
+const TelaCheia = ({ icone, titulo, children, acao }: { icone: LucideIcon; titulo: string; children: ReactNode; acao: ReactNode }) => (
+  <div role="alert" className="flex h-full items-center justify-center p-4">
+    <Vazio icone={icone} titulo={titulo} className="w-full max-w-[520px]" texto={children} acao={<div className="flex flex-wrap justify-center gap-2">{acao}</div>} />
+  </div>
+)

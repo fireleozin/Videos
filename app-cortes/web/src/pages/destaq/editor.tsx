@@ -135,12 +135,17 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     if (o.tocar) relogio.tocar()
   }, [relogio])
   const escreverNoChat = useCallback((texto: string) => { setTexto((x) => ({ texto, vez: x.vez + 1 })); if (largura !== 'pc') setAba('chat'); abrirLinha(false) }, [largura, setAba])
+  // `false` = a pessoa cancelou antes de o app responder: assim que ele responder, manda parar
+  const momentoAberto = useRef(false)
   const verMomento = useCallback(() => {
     relogio.pausar()
+    momentoAberto.current = true
     setMomento(true)
-    apiDestaq.janela(agora.current.id, relogio.t).then(() => controle.consultar()).catch((e) => { setMomento(false); toast.erro(e) })
+    apiDestaq.janela(agora.current.id, relogio.t).then(() => (momentoAberto.current ? undefined : apiDestaq.cancelarJanela(agora.current.id).catch(() => {}))).then(() => controle.consultar())
+      .catch((e) => { if (!momentoAberto.current) return; momentoAberto.current = false; setMomento(false); toast.erro(e) })
   }, [relogio, controle, toast])
   const fecharMomento = useCallback(() => {
+    momentoAberto.current = false
     setMomento(false)
     if (controle.ler().janela?.estado === 'fazendo') void apiDestaq.cancelarJanela(agora.current.id).catch(() => {}).then(() => controle.consultar())
   }, [controle])

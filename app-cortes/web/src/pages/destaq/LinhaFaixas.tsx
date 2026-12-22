@@ -1,6 +1,7 @@
 // A linha do tempo: vídeo, fala, textos, efeitos, memes e música no tempo do vídeo pronto. As mudanças saem em tempo de
 // origem. Só o que está perto da janela existe na página; agulha e arrasto mexem direto no estilo, sem redesenhar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import { Captions, Laugh, Mic, Music, Plus, Sparkles, Type, Undo2, Video } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Item, MusicaProj, Op } from '../../api/tiposDestaq'
@@ -65,15 +66,25 @@ export function LinhaFaixas() {
     return m
   }, [faixas, blocos])
   const avisosFala = useMemo(() => {
-    const out: AvisoFala[] = []
+    const out: AvisoFala[] = [], de = new Map<string, number>()
     for (const b of blocos) {
       const f = preparo[b.video]?.fala
       if (!f || f.estado === 'ok') continue
-      const ate = f.estado === 'fazendo' ? Math.max(b.a, ...pedacos.filter((p) => p.trecho === b.trecho && p.ini < (f.ate_s ?? 0)).map((p) => p.em + Math.min(p.dur, ((f.ate_s ?? 0) - p.ini) / p.vel))) : b.a
-      if (b.b - ate > 0.5) out.push({ a: ate, b: b.b, texto: f.estado === 'sem_fala' ? 'Sem fala' : f.estado === 'erro' ? 'Não consegui ouvir este vídeo' : f.estado === 'fila' ? 'Na fila para ouvir' : 'Ouvindo…' })
+      let ate = f.estado === 'fazendo' ? Math.max(b.a, ...pedacos.filter((p) => p.trecho === b.trecho && p.ini < (f.ate_s ?? 0)).map((p) => p.em + Math.min(p.dur, ((f.ate_s ?? 0) - p.ini) / p.vel))) : b.a
+      // a última palavra ou pausa pode passar do ponto ouvido: o aviso vem sempre depois dela
+      const k = busca(palavras.ini, b.b) - 1
+      if (k >= 0 && palavras.ini[k] >= b.a) ate = Math.max(ate, palavras.fim[k])
+      for (const p of pausas) if (p.a >= b.a && p.b < b.b - 0.5) ate = Math.max(ate, p.b)
+      if (b.b - ate <= 0.5) continue
+      // um aviso por vídeo: dividido em pedaços, fica no maior trecho que falta
+      const antes = de.get(b.video)
+      if (antes !== undefined && b.b - ate <= out[antes].b - out[antes].a) continue
+      const novo: AvisoFala = { a: ate, b: b.b, texto: f.estado === 'sem_fala' ? 'Sem fala' : f.estado === 'erro' ? 'Não consegui ouvir este vídeo' : f.estado === 'fila' ? 'Na fila para ouvir' : 'Ouvindo…' }
+      if (antes === undefined) de.set(b.video, out.push(novo) - 1)
+      else out[antes] = novo
     }
     return out
-  }, [blocos, pedacos, preparo])
+  }, [blocos, pedacos, preparo, palavras, pausas])
   const total = edl.total_final
   // a onda da narração, quando o navegador consegue abrir a gravação
   const narracoes = useMemo(() => projeto.itens.filter((i) => ehNarracao(i)), [projeto.itens])
@@ -156,8 +167,10 @@ export function LinhaFaixas() {
     return () => clearTimeout(t)
   }, [justa, vista])
   const H_CORTE = dedo ? 26 : 20
+  // faixa baixa: o selo não cabe embaixo do nome, então vira só a tesoura (o tempo fica na dica e em Devolver)
+  const soTesoura = H_VIDEO < H_CORTE + 23
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  const cortes = useMemo(() => marcasDeCorte(projeto, edl, pxs, dedo ? 122 : 108, dedo ? 34 : 24), [edl, pxs, dedo])
+  const cortes = useMemo(() => marcasDeCorte(projeto, edl, pxs, soTesoura ? Infinity : dedo ? 122 : 108, dedo ? 34 : 24), [edl, pxs, dedo, soTesoura])
 
   // ---------------------------------------------------------------- desenho
   const cRegua = useRef<HTMLCanvasElement>(null), cVideo = useRef<HTMLCanvasElement>(null), cFala = useRef<HTMLCanvasElement>(null)
@@ -176,7 +189,7 @@ export function LinhaFaixas() {
   useLayoutEffect(() => {
     if (!vista || larg <= 0) return
     const g = pincel(cFala.current, largCanvas, H_FALA)
-    if (g) desenharFala(g, { palavras: deLonge ? frases : palavras, frases: deLonge, pausas, emendas, avisos: avisosFala, escolhida: (p) => !!pausaEscolhida && mesmaPausa(pausaEscolhida, p), riscoEscolhido, velPausa: projeto.pausas.velocidade, x0, larg: largCanvas, alt: H_FALA, pxs, cor })
+    if (g) desenharFala(g, { palavras: deLonge ? frases : palavras, frases: deLonge, pausas, emendas, avisos: avisosFala, escolhida: (p) => !!pausaEscolhida && mesmaPausa(pausaEscolhida, p), riscoEscolhido, velPausa: projeto.pausas.velocidade, repete: Math.max(480, larg), x0, larg: largCanvas, alt: H_FALA, pxs, cor })
   }, [vista, larg, largCanvas, H_FALA, x0, pxs, palavras, frases, deLonge, pausas, emendas, avisosFala, pausaEscolhida, riscoEscolhido, projeto.pausas.velocidade, cor])
 
   // ---------------------------------------------------------------- agulha
@@ -624,11 +637,20 @@ export function LinhaFaixas() {
   // ---------------------------------------------------------------- página
   const aVista = (i: { chave: string; a: number; b: number }) => (i.b >= t0 && i.a <= t1) || i.chave === chaveSel || i.chave === tab
   const nomeVideo = (id: string) => projeto.videos.find((v) => v.id === id)
-  const rotulo = (Icone: LucideIcon, nome: string) => (
-    <div data-rotulo title={nome} className={cx('sticky left-0 z-20 flex shrink-0 items-center border-r border-linha bg-painel text-[12px] font-medium text-texto2', dedo ? 'justify-center' : 'gap-1.5 px-2')} style={{ width: ROT }}>
-      <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className={dedo ? 'sr-only' : 'truncate'}>{nome}</span>
+  const rotulo = (Icone: LucideIcon, nome: string, extra?: ReactNode) => (
+    <div data-rotulo title={nome} className={cx('sticky left-0 z-20 flex shrink-0 flex-col items-start justify-center gap-1 border-r border-linha bg-painel text-[12px] font-medium text-texto2', dedo ? 'items-center' : 'px-2')} style={{ width: ROT }}>
+      <span className="flex max-w-full items-center gap-1.5"><Icone className="h-3.5 w-3.5 shrink-0" aria-hidden /><span className={dedo ? 'sr-only' : 'truncate'}>{nome}</span></span>
+      {extra}
     </div>
   )
+  // o que não coube nas 3 filas: na coluna dos nomes, para não tapar o nome de ninguém
+  const escondidas = (f: (typeof faixas)[number]) => {
+    const l = f.sobras.flatMap((s) => s.chaves), k = chaveSel ? l.indexOf(chaveSel) : -1
+    return l.length > 0 && (
+      <Botao tam="sm" tabIndex={-1} title={`Mais ${plural(l.length, f.um, f.varios)} sem lugar aqui. Cada clique mostra um`} aria-label={`Mais ${plural(l.length, f.um, f.varios)}: mostrar um`}
+        className="!h-6 !rounded-full !border-contorno !px-2 !text-[12px] max-[999px]:!h-11 max-[999px]:!min-w-9 max-[999px]:!px-0" onMouseDown={(e) => e.preventDefault()} onClick={() => escolherPeca(l[(k + 1) % l.length])}>+{l.length}{!dedo && (l.length > 1 ? ' escondidos' : ' escondido')}</Botao>
+    )
+  }
   const cortadoEscolhido = selecao?.tipo === 'cortado' ? cortes.find((c) => c.cortes.some((x) => idCortado(x) === selecao.id)) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -654,9 +676,10 @@ export function LinhaFaixas() {
             <div className="relative my-[3px]" style={{ width: largTotal }}>
               <canvas ref={cVideo} aria-hidden className="pointer-events-none absolute top-0" style={{ left: x0 }} />
               {blocos.filter((b) => aVista({ ...b, chave: `trecho:${b.trecho}` })).map((b) => {
-                const v = nomeVideo(b.video), chave = `trecho:${b.trecho}`
+                const v = nomeVideo(b.video), chave = `trecho:${b.trecho}`, a = b.a * pxs, z = b.b * pxs
+                const tapa = (x: number) => (soTesoura ? cortes.find((c) => c.x <= x + 1 && c.x + c.w >= x - 1) : undefined), ci = tapa(a), cf = tapa(z)
                 return <PecaVideo key={chave} chave={chave} nome={v?.nome ?? 'Vídeo'} aria={`Vídeo ${v?.nome ?? ''}, de ${mmssd(b.a)} a ${mmssd(b.b)}`} x={b.a * pxs} w={(b.b - b.a) * pxs} h={H_VIDEO}
-                  escolhido={chave === chaveSel} tab={chave === tab} sumiu={!!v?.sumiu} dedo={dedo} rot={ROT} />
+                  escolhido={chave === chaveSel} tab={chave === tab} sumiu={!!v?.sumiu} dedo={dedo} rot={ROT} tapaIni={ci ? Math.round(ci.x + ci.w - a + 2) : 0} tapaFim={cf ? Math.round(z - cf.x + 2) : 0} />
               })}
               <BotaoIcone icone={Plus} rotulo="Mais vídeos no fim" className="!absolute top-0 border border-dashed border-contorno !rounded-md bg-painel text-texto" style={{ left: total * pxs + 6, width: dedo ? 44 : 36, height: H_VIDEO }}
                 onMouseDown={(e) => e.preventDefault()} onClick={pedirMaisVideos} />
@@ -688,7 +711,7 @@ export function LinhaFaixas() {
 
           {faixas.map((f) => (
             <div key={f.id} role="group" aria-label={`${f.nome}, ${plural(f.itens.length, f.um, f.varios)}`} className="flex shrink-0 border-b border-linha/60" style={{ height: f.filas * (H_ITEM + VAO) + VAO + 1 }}>
-              {rotulo(f.icone, f.nome)}
+              {rotulo(f.icone, f.nome, escondidas(f))}
               <div className="relative" style={{ width: largTotal }}>
                 {f.itens.map((i) => {
                   if (!aVista(i) || (i.fila < 0 && i.chave !== chaveSel && i.chave !== tab)) return null
@@ -702,12 +725,6 @@ export function LinhaFaixas() {
                     aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${d.ligado ? '' : ', desligado'}${esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
                     escolhido={i.chave === chaveSel} tab={i.chave === tab} desligado={!d.ligado} esperando={esp} falhou={falhou} dedo={dedo} rot={ROT}
                     onda={picos ? { picos, comeco: it.comeco ?? 0, de: x0, ate: x0 + largCanvas, pxs, cor } : undefined} />
-                })}
-                {f.sobras.filter((s) => s.b >= t0 && s.a <= t1).map((s) => {
-                  const k = chaveSel ? s.chaves.indexOf(chaveSel) : -1
-                  return <Botao key={s.chaves[0]} tam="sm" tabIndex={-1} title={`Mais ${plural(s.chaves.length, f.um, f.varios)} neste ponto. Cada clique mostra um`} aria-label={`Mais ${plural(s.chaves.length, f.um, f.varios)} neste ponto`}
-                    className="!absolute z-[7] !h-6 !min-w-6 !rounded-full !border-contorno !bg-painel !px-1.5 !text-[12px] max-[999px]:!h-9 max-[999px]:!min-w-9" style={{ left: s.a * pxs > (dedo ? 40 : 30) ? s.a * pxs - (dedo ? 40 : 30) : s.b * pxs + 14, top: VAO + (MAX_FILAS - 1) * (H_ITEM + VAO) }}
-                    onMouseDown={(e) => e.preventDefault()} onClick={() => escolherPeca(s.chaves[(k + 1) % s.chaves.length])}>+{s.chaves.length}</Botao>
                 })}
               </div>
             </div>

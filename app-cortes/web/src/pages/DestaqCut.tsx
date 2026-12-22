@@ -1,7 +1,7 @@
 // Destaq Cut: a lista de projetos e a tela de projeto novo (?novo=1). O editor é pages/destaq/Projeto.tsx.
 import { porcento } from '../lib/destaq/porcento'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Clock, Eye, Loader2, Plus, Search, Send, Trash2, X } from 'lucide-react'
+import { AlertTriangle, Clock, Loader2, Play, Plus, Search, Send, Trash2, X } from 'lucide-react'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { apiDestaq } from '../api/destaq'
 import type { ResumoProjeto } from '../api/tiposDestaq'
@@ -13,6 +13,7 @@ import { useToastDesfazer } from '../components/ToastDesfazer'
 import { Barra, Botao, BotaoIcone, ErroCarregar, Esqueleto, Pagina, Selo, Vazio, useConfirmar } from '../components/ui'
 import { cx, mmss, plural, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
+import { VerPronto } from './destaq/Gerar'
 import { levarSoltos, NovoProjeto } from './destaq/NovoProjeto'
 
 const SOZINHOS = ['preparando', 'gerando', 'fila']
@@ -93,6 +94,7 @@ const GRADE = 'grid grid-cols-1 gap-3 min-[700px]:grid-cols-[repeat(auto-fill,mi
 
 function Projeto({ p, apagar }: { p: ResumoProjeto; apagar: () => void }) {
   const nav = useNavigate()
+  const [vendo, setVendo] = useState(false)
   const url = `/destaq-cut/${encodeURIComponent(p.id)}`
   const t = Date.parse(p.quando) / 1000
   const pct = porcento(p.progresso)
@@ -108,6 +110,12 @@ function Projeto({ p, apagar }: { p: ResumoProjeto; apagar: () => void }) {
         {p.miniatura && <img src={p.miniatura} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-45 blur-xl" />}
         <Miniatura src={p.miniatura} className={cx('relative h-full w-full', p.miniatura && '!object-contain')} />
         {p.dur > 0 && <span className="num absolute bottom-1.5 right-1.5 rounded-md bg-black/75 px-1.5 text-[12px] font-medium leading-5 text-white min-[700px]:bottom-2 min-[700px]:right-2">{mmss(p.dur)}</span>}
+        {p.pronto && (
+          <button type="button" aria-label={`Assistir ${p.nome}`} title="Assistir o vídeo pronto" onClick={() => setVendo(true)}
+            className="absolute left-1/2 top-1/2 z-10 flex h-11 w-11 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-white/40 bg-black/65 text-white transition-colors hover:bg-black/85">
+            <Play className="ml-0.5 h-5 w-5 fill-current" aria-hidden />
+          </button>
+        )}
       </div>
       <div className="flex min-w-0 flex-1 flex-col py-2.5 pl-1 pr-2 min-[700px]:px-4 min-[700px]:py-3">
         <h2 className="truncate font-sans text-[15px] font-semibold tracking-normal text-texto" title={p.nome}>
@@ -118,12 +126,13 @@ function Projeto({ p, apagar }: { p: ResumoProjeto; apagar: () => void }) {
           {selo}
           <span className="flex-1" />
           <MenuMais rotulo={`Mais opções de ${p.nome}`} className="shrink-0 max-[999px]:-my-2 [&>button>svg:last-child]:hidden [&>button]:w-8 [&>button]:justify-center [&>button]:gap-0 [&>button]:overflow-hidden [&>button]:border [&>button]:border-linha/70 [&>button]:px-0 [&>button]:text-[0px] max-[999px]:[&>button]:h-11 max-[999px]:[&>button]:w-11" itens={[
-            ...(p.pronto ? [{ icone: Eye, rotulo: 'Ver o vídeo pronto', fazer: () => nav(`/lotes/${encodeURIComponent(p.id)}`) }, { icone: Send, rotulo: 'Publicar', fazer: () => nav(`/publicar?lote=${encodeURIComponent(p.id)}&item=E1`) }] : []),
+            ...(p.pronto ? [{ icone: Play, rotulo: 'Assistir', dica: 'E mandar para o celular', fazer: () => setVendo(true) }, { icone: Send, rotulo: 'Publicar', fazer: () => nav(`/publicar?lote=${encodeURIComponent(p.id)}&item=E1`) }] : []),
             { icone: Trash2, rotulo: 'Apagar projeto', dica: 'Os vídeos originais ficam onde estão', fazer: apagar },
           ]} />
         </div>
       </div>
       {p.estado === 'gerando' && p.progresso != null && <Barra valor={p.progresso} className="absolute inset-x-3 -bottom-px !h-[3px]" />}
+      {vendo && <VerPronto id={p.id} nome={p.nome} fechar={() => setVendo(false)} />}
     </li>
   )
 }

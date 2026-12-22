@@ -8,6 +8,7 @@ import type { EstimativaIA } from '../../../api/tiposDestaq'
 import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
+import { cancelarEspera, esperar, useFimIA } from './esperaIA'
 
 type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
 
@@ -19,13 +20,21 @@ function preco(e: EstimativaIA): string {
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; fechar: () => void; acabou: () => void }) {
-  const { id, controle, escreverNoChat } = useEditor()
+  const { id, escreverNoChat } = useEditor()
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
   const [aberto, setAberto] = useState(false)
   const vivo = useRef(true)
   const vez = useRef(0)
-  const espera = useRef<ReturnType<typeof setTimeout>>()
-  useEffect(() => { vivo.current = true; void estimar(); return () => { vivo.current = false; clearTimeout(espera.current) } }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { vivo.current = true; void estimar(); return () => { vivo.current = false } }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // a espera e a resposta ficam com o Chat: continuam mesmo se este cartão sair da tela
+  const pedido = fase.f === 'lendo' ? fase.pedido : null
+  const fim = useFimIA(pedido)
+  useEffect(() => {
+    if (!fim) return
+    setFase(fim)
+    if (fim.f === 'fim' && fim.leu) acabou()
+  }, [fim]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function estimar() {
     setFase({ f: 'vendo' })
@@ -38,9 +47,8 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
       const { pedido } = await apiDestaq.iaPedir(id, { uid: novoUid(), frase, agulha, selecionado })
       // cancelou antes de o app responder
       if (eu !== vez.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
-      if (!vivo.current) return
-      setFase({ f: 'lendo', pedido })
-      olhar(pedido, eu)
+      esperar(id, { pedido, frase, agulha, selecionado }, vivo.current)
+      if (vivo.current) setFase({ f: 'lendo', pedido })
     } catch (e) {
       if (!vivo.current || eu !== vez.current) return
       // o custo que a pessoa viu já não vale (passou muito tempo, a frase mudou): mostra o de agora e espera outro clique
@@ -49,29 +57,9 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
       else setFase({ f: 'erro', texto: msg(e) })
     }
   }
-  function olhar(pedido: string, eu: number) {
-    espera.current = setTimeout(async () => {
-      try {
-        const r = await apiDestaq.iaVer(pedido)
-        if (!vivo.current || eu !== vez.current) return
-        if (r.estado === 'fazendo') { olhar(pedido, eu); return }
-        if (r.estado === 'pronto' && r.resposta) {
-          setFase({ f: 'fim', texto: 'A IA leu. A resposta está logo abaixo.' })
-          await controle.consultar()
-          controle.falar(r.resposta, r.pendencia ?? null)
-          acabou()
-        } else setFase(r.estado === 'cancelado' ? { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' } : { f: 'erro', texto: r.mensagem || 'A IA não conseguiu responder.' })
-      } catch (e) {
-        if (!vivo.current || eu !== vez.current) return
-        if (e instanceof ErroApi && e.status === 0) olhar(pedido, eu)      // app fechado: continua olhando
-        else setFase({ f: 'erro', texto: msg(e) })
-      }
-    }, 1000)
-  }
   function cancelar() {
     vez.current++
-    clearTimeout(espera.current)
-    if (fase.f === 'lendo' && fase.pedido) void apiDestaq.iaCancelar(fase.pedido).catch(() => {})
+    if (pedido) cancelarEspera(id, pedido)
     setFase({ f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })
   }
 
@@ -79,10 +67,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   return (
     <div className="mt-2 rounded-xl border border-linha2 bg-painel p-2.5" role="group" aria-label="Pedir à IA">
       {(fase.f === 'vendo' || fase.f === 'lendo') && (
-        <div className="flex items-center gap-2 text-[14px] text-texto">
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-texto2" aria-hidden /><span className="min-w-0 flex-1">{fase.f === 'vendo' ? 'Vendo quanto custa…' : 'A IA está lendo o seu pedido.'}</span>
-          {fase.f === 'lendo' && <Botao tam="sm" onClick={cancelar}>Cancelar</Botao>}
-        </div>
+        <Lendo texto={fase.f === 'vendo' ? 'Vendo quanto custa…' : undefined} cancelar={fase.f === 'lendo' ? cancelar : undefined} />
       )}
       {fase.f === 'preco' && (
         <>
@@ -101,6 +86,15 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
         <div className="flex flex-wrap items-center gap-2"><p role="alert" className="min-w-0 flex-1 basis-[160px] text-[14px] leading-5 text-texto">{fase.texto}</p>
           <Botao tam="sm" onClick={() => void estimar()}>Tentar de novo</Botao><Botao tam="sm" variante="fantasma" onClick={fechar}>Deixa pra lá</Botao></div>
       )}
+    </div>
+  )
+}
+
+export function Lendo({ texto = 'A IA está lendo o seu pedido.', cancelar }: { texto?: string; cancelar?: () => void }) {
+  return (
+    <div className="flex items-center gap-2 text-[14px] text-texto">
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-texto2" aria-hidden /><span className="min-w-0 flex-1">{texto}</span>
+      {cancelar && <Botao tam="sm" onClick={cancelar}>Cancelar</Botao>}
     </div>
   )
 }

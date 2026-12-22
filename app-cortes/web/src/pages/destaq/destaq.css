@@ -15,7 +15,7 @@
 .dc-grade[data-foco] { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'topo' 'video' 'linha'; }
 .dc-grade[data-largura='celular'] {
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 48px auto minmax(0, 1fr) calc(56px + env(safe-area-inset-bottom));
+  grid-template-rows: 52px auto minmax(0, 1fr) auto;
   grid-template-areas: 'topo' 'video' 'chat' 'abas';
 }
 .dc-grade[data-largura='celular'] .dc-linha { grid-area: chat; }
@@ -31,6 +31,31 @@
 .dc-grade[data-largura='celular'][data-formato='vertical'][data-aba='chat'] .dc-tela { height: 24dvh; }
 /* com a linha do tempo aberta, a prévia encolhe: as faixas são o motivo de abrir */
 .dc-grade[data-largura='celular'][data-linha-aberta][data-formato] .dc-tela { height: min(56.25vw, 26dvh); }
+.dc-so-deitado { display: none; }
+/* celular deitado: vídeo à esquerda; conversa, painéis e abas à direita. A largura mínima separa do celular em pé com o
+   teclado aberto, que também fica baixo. A linha do tempo abre pelo botão da barra do vídeo */
+@media (max-height: 500px) and (min-width: 560px) {
+  .dc-grade[data-largura='celular'] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr) auto;
+    grid-template-areas: 'topo topo' 'video chat' 'video abas';
+  }
+  .dc-grade[data-largura='celular'] .dc-chat, .dc-grade[data-largura='celular'] .dc-linha, .dc-grade[data-largura='celular'] .dc-abas { border-left: 1px solid rgb(var(--linha)); }
+  .dc-grade[data-largura='celular'] .dc-previa { flex: 1 1 0; }
+  .dc-grade[data-largura='celular'][data-formato] .dc-tela { height: auto; flex: 1 1 0; }
+  .dc-grade[data-largura='celular'] .dc-video > .dc-mini { display: none; }
+  .dc-so-deitado { display: contents; }
+  .dc-so-em-pe { display: none; }
+}
+/* deitado e estreito: na barra do vídeo ficam só os desenhos */
+@media (max-height: 500px) and (min-width: 560px) and (max-width: 843px) {
+  .dc-grade[data-largura='celular'] [data-barra-previa] .dc-nome { display: none; }
+}
+/* deitado e com o teclado aberto: sobra só o que se escreve */
+@media (max-height: 260px) and (min-width: 560px) {
+  .dc-grade[data-largura='celular'] { grid-template-rows: 0 minmax(0, 1fr) 0; }
+  .dc-grade[data-largura='celular'] :is(.dc-topo, .dc-abas) { display: none; }
+}
 .dc-quadro { aspect-ratio: var(--dc-ar); width: min(100cqw, calc(100cqh * var(--dc-arn))); max-height: 100cqh; }
 @media (pointer: coarse) {
   .dc-toque button, .dc-toque [role='button'] { min-height: 44px; }

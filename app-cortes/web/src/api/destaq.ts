@@ -62,6 +62,8 @@ export const apiDestaq = {
   gerar: (id: string, a_noite = false, qualidade: string | null = null) => chamar<{ ok: boolean }>('POST', `${p(id)}/gerar`, { qualidade, a_noite }),
   /** quanto leva e o que vai ficar de fora, antes de gerar */
   previsaoDeGerar: (id: string) => chamar<PrevisaoGerar>('GET', `${p(id)}/gerar`),
+  /** "sempre": a regra deixa de valer nos projetos novos deste canal (neste projeto, use regra.apagar) */
+  tirarSempre: (chave: string, canal: string) => chamar<unknown>('DELETE', `/api/destaq/regras/${e(chave)}?canal=${e(canal)}`),
   /** para a geração em andamento ou tira da fila */
   pararDeGerar: (id: string) => chamar<{ ok: boolean }>('DELETE', `${p(id)}/gerar`),
   /** o vídeo que já foi gerado, para assistir sem sair do editor */

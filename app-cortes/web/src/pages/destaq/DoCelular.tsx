@@ -97,7 +97,9 @@ export function DoCelular({ c }: { c: Celular }) {
           {vencido && <span className="absolute inset-0 flex items-center justify-center bg-painel/85 px-3 text-center text-[13px] font-medium leading-5 text-texto">Este código venceu</span>}
         </div>
         <div className="min-w-0 max-w-full flex-1 max-[559px]:w-full">
-          <h3 className="text-[14px] font-semibold text-texto">Aponte a câmera do celular para o código</h3>
+          {/* quem já está no celular não tem como apontar a câmera dele para a própria tela */}
+          <p className="mb-2.5 hidden rounded-lg border border-linha2 bg-painel2 px-3 py-2 text-[13px] leading-5 text-texto [@media(pointer:coarse)]:block min-[1000px]:!hidden">Os vídeos deste aparelho entram por <b className="font-semibold">Escolher vídeos</b>. O código é para trazer de outro celular.</p>
+          <h3 className="text-[14px] font-semibold text-texto">Aponte a câmera do <span className="hidden [@media(pointer:coarse)]:inline min-[1000px]:!hidden">outro </span>celular para o código</h3>
           <p className="mt-1 text-[13px] leading-5 text-texto2">Abra o que aparecer e escolha os vídeos. Eles entram na lista sozinhos.</p>
           <ul className="mt-2.5 space-y-1.5 text-[13px] leading-5 text-texto2">
             <li className="flex gap-2"><Wifi className="mt-0.5 h-4 w-4 shrink-0" aria-hidden /><span>O celular e o PC precisam estar na mesma rede <span className="whitespace-nowrap">Wi-Fi</span>.</span></li>

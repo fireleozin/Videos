@@ -10,6 +10,8 @@ const FRENTE = 0.25
 /** s: gravação da voz mais comprida que isto toca pelo arquivo */
 export const LONGA = 20
 const MAX_GUARDADOS = 24
+/** ms até tentar outra vez um som que não abriu (o app piscou, ou o arquivo ainda não estava pronto) */
+export const DE_NOVO = 2500
 const emDb = (db: number) => 10 ** (db / 20)
 export const ganhoDe = (db: number) => (db <= -60 ? 0 : emDb(Math.min(db, 12)))
 
@@ -21,6 +23,7 @@ function abrir(url: string): Promise<AudioBuffer | null> {
   const s = saidaDeSom()
   const p = s ? fetch(url).then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(String(r.status))))).then((b) => s.ctx.decodeAudioData(b)).catch(() => null) : Promise.resolve(null)
   guardados.set(url, p)
+  void p.then((b) => { if (!b) guardados.delete(url) })      // falhou: a próxima vez busca de novo
   if (guardados.size > MAX_GUARDADOS) guardados.delete(guardados.keys().next().value as string)
   return p
 }
@@ -100,7 +103,7 @@ export class Mistura {
   private carregar(url: string) {
     if (this.abertos.has(url)) return
     this.abertos.set(url, null)
-    void abrir(url).then((b) => { if (b) this.abertos.set(url, b) })
+    void abrir(url).then((b) => { if (b) this.abertos.set(url, b); else setTimeout(() => this.abertos.delete(url), DE_NOVO) })
   }
   private calar({ no, g }: { no: AudioBufferSourceNode; g: GainNode }) {
     const fim = rampa(saidaDeSom()!.ctx, g.gain, 0)

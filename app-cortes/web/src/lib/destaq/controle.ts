@@ -1,7 +1,7 @@
 // O projeto aberto, fora do React: guarda o que o servidor confirmou, a fila do que ainda não chegou lá e mostra a soma dos
 // dois. Um pedido por vez. App fechado: a fila fica guardada (também no navegador) e entra quando ele abrir.
 import type {
-  AbrirProjeto, EstadoJanela, EstadoRender, Fala, Op, Preparo, Projeto, Protecao, QuemFez, RespostaChat, RespostaOps, RespostaPedido,
+  AbrirProjeto, EstadoJanela, EstadoRender, Fala, Op, Preparo, PreparoVideo, Projeto, Protecao, QuemFez, RespostaChat, RespostaOps, RespostaPedido,
 } from '../../api/tiposDestaq'
 import type { CorpoChat, CorpoOps } from '../../api/destaq'
 import { ErroApi } from '../../api/client'
@@ -48,7 +48,8 @@ export interface MaisVideos { arquivos: string[]; links: string[]; antes_de: str
 type Acao =
   | { acao: 'chat'; frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; eu: string }
   | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string }
-  | { acao: 'desfazer' | 'refazer'; n: number | null }
+  /** `da`: a mudança que ainda está na fila e que este desfazer tira (ou este refazer devolve); a tela mostra na hora */
+  | { acao: 'desfazer' | 'refazer'; n: number | null; da?: string }
   | { acao: 'sugerir' }
   | ({ acao: 'acrescentar' } & MaisVideos)
 /** Tudo aqui é dado simples: a fila inteira cabe no navegador e continua depois de recarregar. O `uid` vai junto em todo
@@ -65,15 +66,20 @@ const ESPERAS = [500, 1000, 2000, 5000]
 const MAX_CONVERSA = 200
 const semRede = (e: unknown) => e instanceof ErroApi && e.status === 0
 
-const LISTAS = ['videos', 'trechos', 'itens', 'riscos', 'volumes', 'musicas', 'desfoques', 'placas_ignoradas', 'regras', 'pedidos', 'pendencias'] as const
+const LISTAS = ['videos', 'trechos', 'itens', 'riscos', 'volumes', 'musicas', 'desfoques', 'placas_ignoradas', 'regras', 'pedidos', 'pendencias', 'refazer'] as const
 /** Projeto antigo ou incompleto: o que falta entra vazio, num lugar só, e nenhuma parte da tela precisa desconfiar. */
 export function completo(p: Projeto): Projeto {
   const x = { ...p, enquadramento: p.enquadramento ?? {} } as Record<string, unknown>
   for (const k of LISTAS) x[k] ??= []
   x.pausas = { jeito: 'manter', velocidade: 3, minimo_s: 0.7, ...(p.pausas as Partial<Projeto['pausas']> | undefined), excecoes: p.pausas?.excecoes ?? [] }
   x.legenda = { ...p.legenda, trocas: p.legenda?.trocas ?? [], esconder: p.legenda?.esconder ?? [] }
+  // um registro estragado não pode impedir o projeto inteiro de abrir
+  x.pedidos = (x.pedidos as Projeto['pedidos']).filter(Boolean).map((q) => ({ ...q, frase: q.frase ?? '', resumo: q.resumo ?? '', alvos: q.alvos ?? [] }))
+  x.pendencias = (x.pendencias as Projeto['pendencias']).filter((q) => q?.resposta?.tipo).map((q) => ({ ...q, resposta: { ...q.resposta, resumo: q.resposta.resumo ?? '' } }))
   return x as unknown as Projeto
 }
+const preparoCompleto = (p?: Preparo): Preparo => Object.fromEntries(Object.entries(p ?? {}).map(([id, v]): [string, PreparoVideo] =>
+  [id, { ...v, arquivo: v?.arquivo ?? 'ok', fala: v?.fala ?? { estado: 'ok' }, base: v?.base ?? { estado: 'ok', url: null } }]))
 
 /** Duas janelas dividiram o mesmo pedaço: a segunda divisão vale no pedaço que tem aquele ponto agora. */
 function reapontar(p: Projeto, ops: Op[]): Op[] {
@@ -90,6 +96,18 @@ export function trabalhando(preparo: Preparo, render: EstadoRender | null, janel
   const anda = (x?: { estado: string } | null) => x?.estado === 'fazendo' || x?.estado === 'fila'
   return pendente || render?.estado === 'gerando' || render?.estado === 'fila' || janela?.estado === 'fazendo'
     || Object.values(preparo).some((v) => v.arquivo === 'fazendo' || v.onda === 'fazendo' || anda(v.fala) || anda(v.placas) || anda(v.base))
+}
+
+/** as mudanças da fila que um Desfazer (também na fila) já tirou */
+function escondidas(fila: Tarefa[]): Set<string> {
+  const s = new Set<string>()
+  for (const t of fila) if (t.tipo === 'pedido' && (t.acao === 'desfazer' || t.acao === 'refazer') && t.da) { if (t.acao === 'desfazer') s.add(t.da); else s.delete(t.da) }
+  return s
+}
+/** quantas coisas ainda vão mudar o vídeo: a que já foi desfeita na fila não conta, nem o Desfazer dela */
+function contar(fila: Tarefa[]): number {
+  const fora = escondidas(fila)
+  return fila.filter((t) => (t.tipo === 'ops' ? !fora.has(t.uid) : !('da' in t && t.da))).length
 }
 
 export class ControleProjeto {
@@ -157,7 +175,7 @@ export class ControleProjeto {
       const r = await this.api.abrir(this.id)
       if (g !== this.geracao) return
       this.confirmado = completo(r.projeto)
-      this.mudar({ carregando: false, preparo: r.preparo ?? {}, protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
+      this.mudar({ carregando: false, preparo: preparoCompleto(r.preparo), protecoes: r.protecoes ?? [], ia: r.ia ?? { pode: false }, previaOriginal: r.previa_original !== false, conversa: this.retrato.conversa.length ? this.retrato.conversa : conversaDe(this.confirmado) })
       this.recuperar()
       this.refazerTela()
       void this.buscarFala()
@@ -188,8 +206,31 @@ export class ControleProjeto {
     this.guardar()
     void this.andar()
   }
-  desfazer(n: number | null = null) { this.enfileirar({ acao: 'desfazer', n }) }
-  refazer(n: number | null = null) { this.enfileirar({ acao: 'refazer', n }) }
+  desfazer(n: number | null = null) { this.voltar('desfazer', n) }
+  refazer(n: number | null = null) { this.voltar('refazer', n) }
+  /** Se a última mudança ainda está na fila, some (ou volta) já na tela, e o app faz as duas quando puder. O que já estava no
+   *  app só ele sabe desfazer: com ele fechado, espera um de cada vez, para não sumir mais do que a pessoa quis. */
+  private voltar(acao: 'desfazer' | 'refazer', n: number | null) {
+    const pilha = this.naFila()[acao === 'desfazer' ? 'valem' : 'tiradas'], da = n === null ? pilha[pilha.length - 1] : undefined
+    if (n === null && !this.fila.length && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info'); return }
+    if (!da && this.tentativa) {
+      this.avisar(guardado(acao), 'info')
+      if (this.fila.some((t) => t.tipo === 'pedido' && t.acao === acao && !t.da && t.n === n)) return
+    }
+    this.enfileirar({ acao, n, ...(da ? { da } : {}) })
+  }
+  /** as mudanças da fila que valem e as que um Desfazer (também na fila) já tirou, na ordem; um pedido do chat corta a conta */
+  private naFila(): { valem: string[]; tiradas: string[] } {
+    let valem: string[] = [], tiradas: string[] = []
+    for (const t of this.fila) {
+      if (t.tipo === 'ops') { valem.push(t.uid); tiradas = [] }
+      else if ((t.acao === 'desfazer' || t.acao === 'refazer') && t.da) {
+        const da = t.da
+        if (t.acao === 'desfazer') { valem = valem.filter((x) => x !== da); tiradas.push(da) } else { tiradas = tiradas.filter((x) => x !== da); valem.push(da) }
+      } else { valem = []; tiradas = [] }
+    }
+    return { valem, tiradas }
+  }
   sugerir(): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'sugerir' }, { ok, falhou })) }
   /** Mais vídeos no projeto. Entra na mesma fila das mudanças; quem pediu mostra o erro. */
   acrescentarVideos(v: MaisVideos): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'acrescentar', ...v }, { ok, falhou })) }
@@ -218,8 +259,10 @@ export class ControleProjeto {
     const { [parte]: _antes, ...resto } = this.retrato.conversa.find((x) => x.id === mensagem)?.partesRespondidas ?? {}
     this.marcar(mensagem, { partesRespondidas: v ? { ...resto, [parte]: v } : resto })
   }
-  /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela) */
-  falar(resposta: RespostaChat, pendencia: string | null = null) {
+  /** o app fala no chat (resposta de um pedido, da IA ou aviso da própria tela). `pergunta`: a frase ainda não está na conversa */
+  falar(resposta: RespostaChat, pendencia: string | null = null, pergunta?: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null }) {
+    if (pergunta && pendencia && this.retrato.conversa.some((x) => x.pendencia === pendencia)) return      // já veio com o projeto
+    if (pergunta) this.eu(pergunta.frase, { agulha: pergunta.agulha, selecionado: pergunta.selecionado, estado: undefined })
     const m: Mensagem = { id: novoUid(), de: 'app', texto: resposta.resumo, resposta, pendencia }
     this.mudar({ conversa: [...this.retrato.conversa, m].slice(-MAX_CONVERSA) })
   }
@@ -272,7 +315,7 @@ export class ControleProjeto {
     } else if (t.acao === 'acrescentar') {
       // o vídeo novo ainda vai ser preparado: volta a perguntar como está
       setTimeout(() => void this.consultar(), 0)
-    } else if (t.n === null) {
+    } else if (t.n === null || t.da) {
       const [feito, fazer] = t.acao === 'desfazer' ? ['Desfeito', 'desfazer'] : ['Refeito', 'refazer']
       this.avisar(r.pedido?.resumo ? `${feito}: ${r.pedido.resumo}` : `Nada para ${fazer}.`, 'info')
     }
@@ -304,7 +347,7 @@ export class ControleProjeto {
           this.fila.shift()
           const antes = this.confirmado
           r.projeto = completo(r.projeto)
-          if (t.tipo === 'ops') this.casar(antes, t, r as RespostaOps)
+          if (t.tipo === 'ops') { this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, (r as RespostaOps).pedido?.n) }
           this.confirmar(r.projeto)
           if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas, antes.rev)
           else this.pronto(t, r as Resposta)
@@ -313,7 +356,10 @@ export class ControleProjeto {
           try { this.canal?.postMessage(this.confirmado.rev) } catch { /* canal fechado */ }
         } catch (e) {
           if (g !== this.geracao) return
+          // apagado em outra janela: a mudança fica na fila, para o caso de a pessoa restaurar
+          if (e instanceof ErroApi && e.status === 404 && await this.sumiu(g)) return
           if (semRede(e)) {
+            if (!this.tentativa) for (const x of this.fila) if (x.tipo === 'pedido' && (x.acao === 'desfazer' || x.acao === 'refazer') && !x.da) this.avisar(guardado(x.acao), 'info')
             const espera = ESPERAS[Math.min(this.tentativa++, ESPERAS.length - 1)]
             this.volta = setTimeout(() => void this.andar(), espera)
             this.mudar({ salvar: 'esperando_app' })
@@ -342,6 +388,20 @@ export class ControleProjeto {
     this.feitas.delete(t.uid)
     this.ouvintesIds.forEach((f) => f(mapa))
   }
+  /** A mudança chegou: o Desfazer dela, que ainda espera, passa a valer para o pedido certo. Se ela não coube, sai da fila. */
+  private ligarAoPedido(uid: string, n: number | undefined) {
+    this.fila = this.fila.filter((x) => x.tipo !== 'pedido' || (x.acao !== 'desfazer' && x.acao !== 'refazer') || x.da !== uid || (n !== undefined && ((x.n = n), true)))
+  }
+  /** O app disse 404: foi o projeto que sumiu? Aí a tela troca para "não existe mais" (e pode restaurar). */
+  private async sumiu(g: number): Promise<boolean> {
+    try { await this.api.estado(this.id, this.confirmado?.rev ?? 0); return false } catch (e) { if (!(e instanceof ErroApi && e.status === 404)) return false }
+    if (g !== this.geracao) return true
+    clearTimeout(this.relogio)
+    this.guardar()
+    this.confirmado = null
+    this.mudar({ projeto: null, erro: 'Este projeto não existe mais.', erroCodigo: 404 })
+    return true
+  }
   private confirmar(p: Projeto) {
     if (!this.confirmado || p.rev >= this.confirmado.rev) this.confirmado = p
     this.refazerTela()
@@ -365,14 +425,15 @@ export class ControleProjeto {
   private refazerTela() {
     if (!this.confirmado) return
     let p = this.confirmado
-    const vivos = new Set<string>()
-    for (const t of this.fila) if (t.tipo === 'ops') { p = this.naTela(p, t); vivos.add(t.uid) }
+    const vivos = new Set<string>(), fora = escondidas(this.fila), { valem, tiradas } = this.naFila()
+    for (const t of this.fila) if (t.tipo === 'ops' && !fora.has(t.uid)) { p = this.naTela(p, t); vivos.add(t.uid) }
     for (const k of [...this.feitas.keys()]) if (!vivos.has(k)) this.feitas.delete(k)
     const ps = this.confirmado.pedidos
     this.mudar({
-      projeto: p, pendentes: this.fila.length,
-      podeDesfazer: ps.some((x) => x.estado === 'aplicado') || this.fila.some((t) => t.tipo === 'ops'),
-      podeRefazer: ps.some((x) => x.estado === 'desfeito'),
+      projeto: p, pendentes: contar(this.fila),
+      podeDesfazer: ps.some((x) => x.estado === 'aplicado') || valem.length > 0,
+      // mudou alguma coisa depois de desfazer: não há mais o que refazer
+      podeRefazer: tiradas.length > 0 || (!valem.length && !!this.confirmado.refazer?.length),
     })
   }
 
@@ -390,12 +451,13 @@ export class ControleProjeto {
     try {
       const r = await this.api.estado(this.id, this.confirmado.rev)
       if (g !== this.geracao) return
-      this.mudar({ preparo: r.preparo, render: r.render, janela: r.janela })
+      this.mudar({ preparo: preparoCompleto(r.preparo), render: r.render, janela: r.janela })
       if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto))
-      const ate = JSON.stringify(Object.entries(r.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
+      const ate = JSON.stringify(Object.entries(this.retrato.preparo).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
       if (ate !== this.falaAte) void this.buscarFala(ate)
       this.agendar()
-    } catch {
+    } catch (e) {
+      if (e instanceof ErroApi && e.status === 404 && g === this.geracao && this.confirmado && await this.sumiu(g)) return
       if (g === this.geracao) this.relogio = setTimeout(() => void this.consultar(), 3000)      // a faixa "app fechado" já avisa
     }
   }
@@ -419,6 +481,12 @@ export class ControleProjeto {
 
   // ---------------------------------------------------------------- guardar o que não foi (app fechado, janela fechada)
   // Cada tela aberta guarda a sua fila numa chave própria: uma janela nunca apaga o que a outra deixou.
+  /** quantas mudanças esperam no navegador (de todas as janelas), para a tela que não conseguiu abrir o projeto */
+  guardadas(): number {
+    try {
+      return Object.keys(localStorage).filter((k) => k.startsWith(this.prefixo)).reduce((n, k) => n + contar(JSON.parse(localStorage.getItem(k) ?? '[]') as Tarefa[]), 0)
+    } catch { return this.fila.length }
+  }
   private get prefixo() { return `destaq-fila:${this.id}:` }
   private readonly aba = `${Date.now().toString(36)}-${novoUid()}`      // na ordem em que as janelas abriram
   private guardar() {
@@ -464,6 +532,7 @@ export class ControleProjeto {
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }
 }
 
+const guardado = (acao: 'desfazer' | 'refazer') => `${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app abrir.`
 const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 /** Ao abrir, a conversa mostra os últimos pedidos feitos no chat. */

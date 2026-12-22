@@ -77,19 +77,21 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
 })
 
 /** Moldura do pedaço de vídeo: as miniaturas ficam no canvas de baixo. */
-export const PecaVideo = memo(function PecaVideo({ chave, nome, aria, x, w, h, escolhido, tab, sumiu, dedo, rot }: {
+export const PecaVideo = memo(function PecaVideo({ chave, nome, aria, x, w, h, escolhido, tab, sumiu, dedo, rot, tapaIni, tapaFim }: {
   rot: number
+  /** px de cada ponta cobertos pela tesoura do corte, na faixa baixa: o nome fica entre elas */
+  tapaIni: number; tapaFim: number
   chave: string; nome: string; aria: string; x: number; w: number; h: number; escolhido: boolean; tab: boolean; sumiu: boolean; dedo: boolean
 }) {
-  const fora = w < (dedo ? 76 : 32)
+  const fora = w < (dedo ? 76 : 32), alca = escolhido && !fora ? (dedo ? 15 : 12) : 3, ini = Math.max(alca, tapaIni), fim = Math.max(alca, tapaFim)
   return (
     <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : nome}
       className={cx('group absolute top-0 flex cursor-pointer items-start select-none overflow-visible rounded-md border data-[arrastando]:z-[8] data-[arrastando]:bg-painel3 data-[arrastando]:opacity-90',
         escolhido ? 'z-[6] border-primario-borda shadow-[0_0_0_1px_rgb(var(--primario-borda))]' : 'border-linha2 hover:border-contorno')}
       style={{ left: x, width: Math.max(w, 3), height: h, touchAction: escolhido ? 'none' : undefined }}>
-      {w > 34 && (
+      {w - tapaIni - tapaFim > 34 && (
         <span className={cx('pointer-events-none sticky mt-[3px] flex items-center rounded bg-fundo/80 px-1 text-[12px] font-medium leading-4', sumiu ? 'text-atencao' : 'text-texto')}
-          style={{ left: rot + 3, marginLeft: escolhido && !fora ? (dedo ? 15 : 12) : 3, maxWidth: `calc(100% - ${escolhido && !fora ? (dedo ? 30 : 24) : 6}px)` }}>
+          style={{ left: rot + 3, marginLeft: ini, maxWidth: w - ini - fim }}>
           <span className="truncate">{sumiu ? `${nome} (não achei o arquivo)` : nome}</span>
         </span>
       )}

@@ -246,5 +246,31 @@ async () => {        // o que a IA entendeu aparece inteiro antes de Aplicar; cu
   const v = await vazando(p), b = await pequenos(p); t.conferir(`${largura}: botões novos sem vazar`, !v.length, v.join(' · ')); t.conferir(`${largura}: botões novos com 44 px`, !b.length, b.join(' · '))
   await conversa(p).getByRole('button', { name: 'Escolher uma música da biblioteca' }).tap(); await ver(`${largura}: música abre no celular`, p.getByRole('dialog', { name: 'Colocar no vídeo' }).getByRole('heading', { name: 'Música' })); await t.foto(p, `musica-${largura}`); await p.context().close()
 }),
+async () => {        // sair do projeto enquanto a IA lê não perde a resposta paga
+  const p = await t.editor({ rota: LIMPO }), espera = conversa(p).getByRole('group', { name: 'Pedido à IA' })
+  const sairEVoltar = async () => { await p.getByRole('button', { name: 'Projetos' }).click(); await p.waitForTimeout(300); await p.goBack(); await p.waitForSelector('.dc-grade') }
+  const pedirIA = async (f) => { await pedir(p, f); await botao(p, 'Pedir à IA').last().click(); await botao(p, 'Pedir').click(); await conversa(p).getByText('A IA está lendo o seu pedido.').waitFor(); await p.waitForTimeout(400) }
+  await pedirIA('xablau do nada'); t.conferir('IA lendo: uma espera só', await conversa(p).getByText('A IA está lendo o seu pedido.').count() === 1)
+  await sairEVoltar(); await ver('IA: voltou e a espera continua', espera.getByText('xablau do nada'))
+  await botao(p, 'Aplicar').waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('IA: a resposta entra na conversa, com a frase', await botao(p, 'Aplicar').count() === 1 && await conversa(p).getByText('xablau do nada', { exact: true }).count() === 1 && !(await espera.count()))
+  t.conferir('IA: nada fica guardado no navegador', !(await p.evaluate(() => Object.keys(localStorage).some((k) => k.includes('destaq-ia:')))))
+  await botao(p, 'Não é isso').click(); await pedirIA('outro xablau'); await sairEVoltar(); await espera.getByRole('button', { name: 'Cancelar' }).click(); await p.waitForTimeout(3500)
+  t.conferir('IA: dá para cancelar depois de voltar', !(await espera.count()) && !(await botao(p, 'Aplicar').count())); await p.context().close()
+},
+async () => {        // refazer (como no núcleo), o "aqui" no fim, um pedido uma vez só na tela, a foto da pessoa
+  const p = await t.editor({ rota: LIMPO })
+  const r = await p.evaluate(async () => {
+    const { apiDestaq: a } = await import('/src/api/destaq.ts'), id = 'exemplo', chat = (frase, agulha = null) => a.chat(id, { uid: frase, frase, agulha, selecionado: null })
+    await chat('escreve UM aqui'); const d = await a.desfazer(id); await chat('escreve DOIS aqui'); const depois = await a.abrir(id), r = await a.refazer(id, 1), u = await a.desfazer(id, 2)
+    const fim = depois.projeto.trechos.at(-1), no = { video: fim.video, s: fim.fim }, dur = (x) => { const i = x.projeto.itens.at(-1); return +(i.fim - i.inicio).toFixed(1) }
+    const texto = dur(await chat('escreve FIM aqui', no)), zoom = dur(await chat('dá um zoom aqui', no)), q = await chat('bota uma risada aqui', no)
+    return { pode: d.projeto.refazer, naoPode: depois.projeto.refazer, linha: r.projeto.itens.map((i) => i.texto).sort(), sobra: u.projeto.itens.map((i) => i.texto), texto, zoom, risada: +(q.resposta.opcoes[0].ops[0].fim - q.resposta.opcoes[0].ops[0].inicio).toFixed(1), dentro: q.resposta.opcoes[0].ops[0].fim <= fim.fim + 0.01 }
+  })
+  t.conferir('refazer: só enquanto há o que refazer', r.pode.join() === '1' && !r.naoPode.length, JSON.stringify(r)); t.conferir('refazer pela linha do pedido ainda vale, e desfazer o outro não leva este', r.linha.join() === 'DOIS,UM' && r.sobra.join() === 'UM')
+  t.conferir('"aqui" no fim do vídeo: entra inteiro', r.texto === 2.5 && r.zoom === 1.7 && r.risada === 1.6 && r.dentro); await p.context().close()
+  const q = await t.editor({ rota: LIMPO }); await responde(q, LINHAS); await ver('Pedidos: resumo do que está no chat', q.locator('#dc-painel-pedidos').getByText('Entendi 6 coisas.'))
+  t.conferir('um Aplicar só na tela', await q.getByRole('button', { name: 'Aplicar', exact: true }).count() === 1); await q.getByRole('button', { name: 'Ver no chat' }).click(); t.conferir('Ver no chat leva ao cartão', await q.evaluate(() => document.activeElement.id.startsWith('dc-msg-')))
+  await pedir(q, 'coloca uma foto minha'); await botao(q, 'Escolher do computador').click(); await ver('foto minha: abre o arquivo e já põe', q.getByRole('region', { name: 'Linha do tempo' }).getByRole('button', { name: /logo do canal/ })); t.conferir('sem passar pela lista de memes', !(await q.getByRole('dialog').count())); await q.context().close()
+},
 ], 6)
 await t.fim()

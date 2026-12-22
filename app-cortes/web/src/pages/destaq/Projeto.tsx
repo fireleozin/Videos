@@ -4,7 +4,7 @@ import { useParams } from 'react-router-dom'
 import { Captions, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useTrilha } from '../../components/Layout'
-import { ErroCarregar, Esqueleto } from '../../components/ui'
+import { Esqueleto } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useGuardado } from '../../lib/guardado'
 import { setasRadio } from '../../lib/teclado'
@@ -14,7 +14,7 @@ import { AcrescentarVideos } from './AcrescentarVideos'
 import { BarraTopo } from './BarraTopo'
 import { Chat } from './Chat'
 import { contarPedidos } from './chat/pedidos'
-import { FaixaEstado, TelaSumiu } from './EstadosEditor'
+import { FaixaEstado, TelaNaoAbriu, TelaSumiu } from './EstadosEditor'
 import { LinhaFaixas } from './LinhaFaixas'
 import { MiniLinha } from './MiniLinha'
 import { OQueEuPedi } from './OQueEuPedi'
@@ -33,8 +33,8 @@ function Aberto({ id }: { id: string }) {
   const [controle, retrato] = useControle(id)
   useTrilha([{ rotulo: 'Destaq Cut', para: '/destaq-cut' }, { rotulo: retrato.projeto?.nome ?? 'Projeto' }])
   if (retrato.projeto) return <ProvedorEditor controle={controle} retrato={{ ...retrato, projeto: retrato.projeto }}><Grade /></ProvedorEditor>
-  if (retrato.erroCodigo === 404) return <TelaSumiu />
-  if (retrato.erro) return <div className="mx-auto max-w-[640px] p-6"><ErroCarregar titulo="Não consegui abrir este projeto" erro={retrato.erro} tentar={() => controle.abrir()} /></div>
+  if (retrato.erroCodigo === 404) return <TelaSumiu reabrir={() => void controle.abrir()} />
+  if (retrato.erro) return <TelaNaoAbriu erro={retrato.erro} fechado={retrato.erroCodigo === 0} guardadas={controle.guardadas()} tentar={() => void controle.abrir()} />
   return (
     <div className="flex h-full flex-col gap-3 p-3" role="status" aria-label="Abrindo o projeto">
       <Esqueleto className="h-9 w-full" />
@@ -100,7 +100,7 @@ function Grade() {
       <section aria-label="Prévia do vídeo" className={cx('dc-video flex flex-col bg-fundo', celular && 'dc-toque')}>
         <FaixaEstado />
         <Previa />
-        {celular && !linhaAberta && <MiniLinha alternar={() => abrirLinha(true)} />}
+        {celular && !linhaAberta && <div className="dc-mini shrink-0"><MiniLinha alternar={() => abrirLinha(true)} /></div>}
       </section>
       {/* o chat fica sempre montado: o que foi digitado não se perde ao trocar de aba, entrar no foco ou girar o celular */}
       <section aria-label="Chat e painéis" className={cx('dc-chat flex flex-col bg-painel', !celular && 'border-l border-linha')} hidden={emFoco} style={emFoco ? { display: 'none' } : undefined}>

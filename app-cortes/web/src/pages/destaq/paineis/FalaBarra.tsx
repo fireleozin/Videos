@@ -8,6 +8,7 @@ import { Botao, BotaoIcone, Segmentado, useConfirmar } from '../../../components
 import { cx } from '../../../lib/formato'
 import { DUR_PADRAO } from '../../../lib/destaq/ops.ts'
 import { useEditor } from '../editor'
+import { BotaoNome } from '../linha/BotaoNome'
 import { duracao } from '../nomes'
 import { porEEscolher, semFoco } from './comum'
 import { limpar } from './fala'
@@ -32,20 +33,20 @@ export function useAcoesFala(escolha: Escolha, modelo: ModeloFala) {
     return { a, b, ws, video: ws[0].video, inicio: ws[0].ini, fim: ws[ws.length - 1].fim, texto: ws.map((w) => w.dito).join(' '), frases: fr, frase: { inicio: fr[0]?.inicio ?? ws[0].ini, fim: fr[fr.length - 1]?.fim ?? ws[ws.length - 1].fim } }
   }, [escolha])
   const soltar = useCallback(() => escolha.por({ a: -1, b: -1, arrastando: false }), [escolha])
-  const perguntar = (oque: string, s: number) => (s > GRANDE ? confirmar({ titulo: `${oque} ${duracao(s)}?`, texto: 'É um pedaço grande. Dá para desfazer.', confirmar: oque }) : Promise.resolve(true))
+  const perguntar = (oque: string, s: number) => (s > GRANDE ? confirmar({ titulo: `Tirar ${duracao(s)} do vídeo?`, texto: 'O som, a imagem e a legenda daqui saem do vídeo. Dá para desfazer.', confirmar: oque }) : Promise.resolve(true))
   return {
     pegar, soltar,
     riscar: async () => {
       const x = pegar()
       if (!x) return
       if (x.ws.every((w) => w.risco)) { ref.current.ed.mandar([...new Set(x.ws.map((w) => w.risco!))].map((id) => ({ op: 'fala.devolver' as const, id }))); soltar(); return }
-      if (!(await perguntar('Riscar', x.fim - x.inicio))) return
+      if (!(await perguntar('Tirar palavras', x.fim - x.inicio))) return
       ref.current.ed.mandar([{ op: 'fala.riscar', video: x.video, inicio: x.inicio, fim: x.fim, texto: x.texto }])
       soltar()
     },
     cortar: async () => {
       const x = pegar()
-      if (!x || !(await perguntar('Cortar', x.frase.fim - x.frase.inicio))) return
+      if (!x || !(await perguntar('Tirar frase', x.frase.fim - x.frase.inicio))) return
       ref.current.ed.mandar([{ op: 'trecho.cortar', video: x.video, ...x.frase }])
       soltar()
     },
@@ -107,16 +108,20 @@ function Barra({ x, caixa, acoes, celular, modelo }: { x: NonNullable<ReturnType
     x.ws.every((w) => w.muda) ? { icone: Volume2, nome: 'Devolver o som', fazer: acoes.som } : { icone: VolumeX, nome: 'Tirar o som', fazer: acoes.som },
     { icone: TextSelect, nome: 'Escolher a frase toda', fazer: acoes.frase },
   ]
+  const acao = (icone: LucideIcon, nome: string, dica: string, f: () => void) => (celular
+    ? <BotaoNome icone={icone} nome={nome} title={dica} className="flex-1 whitespace-nowrap" {...semFoco} onClick={f} />
+    : <Botao tam="sm" icone={icone} title={dica} {...semFoco} onClick={f}>{nome}</Botao>)
   const quadro = (
     <div ref={ref} role="toolbar" aria-label={`${x.ws.length === 1 ? 'Palavra escolhida' : `${x.ws.length} palavras escolhidas`}: ${x.texto.slice(0, 60)}`} style={lugar}
       onKeyDown={(e) => { if (e.key === 'Escape' && !corrigindo) { e.stopPropagation(); acoes.soltar() } }}
       className={cx('dc-toque border-linha2 bg-painel2', celular ? 'shrink-0 border-t px-2 py-1.5' : 'fixed z-30 rounded-xl border p-1 shadow-flutua', corrigindo && !celular && 'w-[300px] p-2.5')}>
       {corrigindo && !celular ? <Corrigir x={x} acoes={acoes} fechar={() => setCorrigindo(false)} /> : (
-        <div className="flex flex-wrap items-center gap-1">
-          <Botao tam="sm" icone={riscadas ? Undo2 : Eraser} title={riscadas ? 'Volta para o vídeo' : 'Sai do vídeo: do som, da imagem e da legenda (Delete)'} {...semFoco} onClick={() => void acoes.riscar()}>{riscadas ? 'Voltar' : 'Riscar'}</Botao>
-          <Botao tam="sm" icone={Pencil} title="Muda só a legenda" {...semFoco} onClick={() => setCorrigindo(true)}>Corrigir</Botao>
-          <Botao tam="sm" icone={Scissors} {...semFoco} onClick={() => void acoes.cortar()}>{x.frases.length > 1 ? 'Cortar frases' : 'Cortar a frase'}</Botao>
-          <span ref={botaoMais}><BotaoIcone icone={MoreHorizontal} rotulo="Mais" className="dc-quadrado border border-linha" aria-haspopup="menu" aria-expanded={mais} {...semFoco} onClick={() => setMais(!mais)} /></span>
+        <div className="flex items-center gap-1">
+          {acao(riscadas ? Undo2 : Eraser, riscadas ? 'Voltar' : x.ws.length > 1 ? 'Tirar palavras' : 'Tirar palavra', riscadas ? 'Volta para o vídeo' : 'Risca: sai do som, da imagem e da legenda (Delete)', () => void acoes.riscar())}
+          {acao(Pencil, 'Corrigir', 'Muda só a legenda', () => setCorrigindo(true))}
+          {acao(Scissors, x.frases.length > 1 ? 'Tirar frases' : 'Tirar frase', 'A frase inteira sai do vídeo', () => void acoes.cortar())}
+          <span ref={botaoMais} className="flex">{celular ? <BotaoNome icone={MoreHorizontal} nome="Mais" aria-haspopup="menu" aria-expanded={mais} {...semFoco} onClick={() => setMais(!mais)} />
+            : <BotaoIcone icone={MoreHorizontal} rotulo="Mais" className="dc-quadrado border border-linha" aria-haspopup="menu" aria-expanded={mais} {...semFoco} onClick={() => setMais(!mais)} />}</span>
         </div>
       )}
       {corrigindo && celular && <Flutuante ancora={ref} fechar={() => setCorrigindo(false)} rotulo="Corrigir a legenda" folha><div className="p-3"><Corrigir x={x} acoes={acoes} fechar={() => setCorrigindo(false)} /></div></Flutuante>}

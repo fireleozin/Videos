@@ -223,6 +223,16 @@ export function moverPara(z: BaseArrasto, x: number): Alvo | null {
   }
   return naOrigem(z, x, x + D, cabe)
 }
+/** Pôr algo novo perto do fim do pedaço: se não couber inteiro dali para a frente, recua o começo. null = cabe onde está. */
+export function recuar(edl: Edl, o: { video: string; inicio: number; trecho?: string | null }, dur: number): Alvo | null {
+  const cs = seguidos(pedacosFinais(edl)), t = paraFinal(edl, o.video, o.inicio, o.trecho) ?? finalMaisPerto(edl, o.video, o.inicio)
+  let k = noSeguido(cs, t)
+  if (k > 0 && cs[k].video !== o.video) k--          // bem na emenda: o ponto é do pedaço que acaba ali
+  const c = cs[k]
+  if (!c || t + dur <= c.b + 0.002) return null
+  const a = Math.max(c.a, c.b - dur)
+  return t - a < 0.02 ? null : naOrigem({ edl, seguidos: cs, a, b: c.b, k: 1, durOrigem: dur, parado: false }, a, c.b, true)
+}
 export function limitesAparar(z: BaseArrasto): [number, number] {
   const c = z.seguidos[noSeguido(z.seguidos, z.a)]
   return c ? [Math.min(c.a, z.a), z.parado ? Infinity : Math.max(c.b, z.b)] : [z.a, z.b]

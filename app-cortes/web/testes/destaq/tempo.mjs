@@ -38,11 +38,12 @@ e = montarEdl(projeto({ itens: [vel({ tipo: 'congelar', inicio: 5, fim: 6.5, acr
 conferir('congelar que acrescenta', e.total_final === 31.5 && e.montagem.length === 4 && e.montagem[1].parado === 1.5 && perto(paraFinal(e, 'V1', 7), 8.5), JSON.stringify(e.montagem))
 const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 8, palavras: [[1, 1.4, 'oi', 1], [4, 4.4, 'bora', 1], [4.6, 5, 'mano', 1]] }] } }
 e = montarEdl(projeto({ pausas: { jeito: 'cortar', velocidade: 3, minimo_s: 0.7, excecoes: [] } }), { fala })
-conferir('cortar pausa deixa as folgas', perto(e.total_final, 30 - (3.8 - 1.55), 0.07) && paraMontado(e, 'V1', 2.5) === null, e.total_final)
+// saem 0 a 0,8 (antes da fala), 1,55 a 3,8 e 5,15 a 20 (depois dela): o silêncio das pontas também conta
+conferir('cortar pausa deixa as folgas', perto(e.total_final, 30 - 0.8 - (3.8 - 1.55) - (20 - 5.15), 0.07) && paraMontado(e, 'V1', 2.5) === null && paraMontado(e, 'V1', 15) === null, e.total_final)
 e = montarEdl(projeto({ pausas: { jeito: 'acelerar', velocidade: 3, minimo_s: 0.7, excecoes: [] } }), { fala })
 conferir('acelerar pausa', e.passadas.some((p) => p.vel === 3) && e.total_final < 29, e.total_final)
 e = montarEdl(projeto({ pausas: { jeito: 'cortar', velocidade: 3, minimo_s: 0.7, excecoes: [{ video: 'V1', inicio: 1.5, fim: 3.8, jeito: 'manter' }] } }), { fala })
-conferir('pausa com exceção fica', e.total_final === 30)
+conferir('pausa com exceção fica', paraMontado(e, 'V1', 2.5) !== null && paraMontado(e, 'V1', 15) === null, e.total_final)
 conferir('pedaços do player somam o total', perto(pedacosFinais(montarEdl(projeto({ itens: [vel(), vel({ id: 'i2', tipo: 'replay', inicio: 12, fim: 14 })] }))).reduce((s, x) => s + x.dur, 0), montarEdl(projeto({ itens: [vel(), vel({ id: 'i2', tipo: 'replay', inicio: 12, fim: 14 })] })).total_final, 0.04))
 
 // mudanças
@@ -90,10 +91,10 @@ conferir('narração sem nada acelerado', jan(janelaDaNarracao(e, { linha: 18, d
 
 { // a narração toca sempre em velocidade normal
   const nar = (o) => vel({ id: 'n1', faixa: 'midia', tipo: 'midia', midia: 'som', papel: 'narracao', inicio: 0, fim: 6, dur: 6, comeco: 0, ...o })
-  const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 12, palavras: [[1, 1.4, 'oi', 1], [11, 11.4, 'bora', 1]] }] } }
+  const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 12, palavras: [[1, 1.4, 'oi', 1], [11, 11.4, 'bora', 1], [11.5, 12, 'lá', 1]] }] } }
   let x = montarEdl(projeto({ pausas: { jeito: 'acelerar', velocidade: 3, minimo_s: 0.7, excecoes: [] } }), { fala })
   // a pausa vai de ~1,55 a 10,8 no montado, a 3x
-  const ini = 46 / 30 + (4 - 46 / 30) / 3        // 1,55 s cai no quadro 46
+  const ini = 0.8 / 3 + (46 / 30 - 0.8) + (4 - 46 / 30) / 3        // 1,55 s cai no quadro 46; o silêncio do começo (0 a 0,8) também acelera
   conferir('narração sobre pausa acelerada: começa no ponto e dura a gravação', jan(janelaDoItem(x, nar({ linha: 4 })), [ini, ini + 6]) && jan(janelaDaNarracao(x, nar({ linha: 4 })), [ini, ini + 6]), JSON.stringify(janelaDoItem(x, nar({ linha: 4 }))))
   conferir('palavra da narração, com o começo pulado', perto(palavraDaNarracao(x, nar({ linha: 4, comeco: 1 }), 3), ini + 2, 0.02) && palavraDaNarracao(x, nar({ linha: 4, comeco: 1 }), 0.5) === null && palavraDaNarracao(x, nar({ linha: 4 }), 6.5) === null)
   x = montarEdl(projeto({ itens: [vel({ tipo: 'replay', velocidade: 0.5 })] }))      // 4 a 8 passa de novo, a 0,5x: 8 s a mais
@@ -101,7 +102,8 @@ conferir('narração sem nada acelerado', jan(janelaDaNarracao(e, { linha: 18, d
 }
 
 // os mesmos casos do Python
-const dados = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/dados/destaq')
+// DADOS=/pasta confere com os casos de outra branch
+const dados = process.env.DADOS || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/dados/destaq')
 const ler = (n) => (fs.existsSync(path.join(dados, n)) ? JSON.parse(fs.readFileSync(path.join(dados, n), 'utf8')) : null)
 const casos = ler('tempo.json')
 if (!casos) console.log('--    tempo.json ainda não chegou (equipe motor)')
@@ -109,11 +111,11 @@ for (const c of casos ?? []) {
   const k = c.corte
   const p = projeto({ videos: Object.entries(c.infos).map(([id, i]) => ({ id, nome: id, tem_audio: true, ...i })), trechos: k.trechos.map((t, i) => ({ id: `t${i + 1}`, ...t })), itens: (k.edicoes ?? []).map((x, i) => ({ id: `i${i}`, ligado: true, ...x })), riscos: (k.riscos ?? []).map((x) => ({ ligado: true, ...x })), pausas: { jeito: 'manter', velocidade: 3, minimo_s: 0.7, excecoes: [], ...(k.pausas_regra ?? {}) } })
   const f = Object.fromEntries(Object.entries(c.falas ?? {}).map(([id, ps]) => [id, { estado: 'ok', ate_s: 1e9, pausas: [], frases: ps.length ? [{ ini: ps[0][0], fim: ps[ps.length - 1][1], palavras: ps }] : [] }]))
-  const m = montarEdl(p, { fala: f, fps: c.fps })
+  const m = montarEdl({ ...p, fps: c.fps }, { fala: f })
   const w = c.esperado
-  const lista = (a, b, cs) => a.length === b.length && a.every((x, i) => cs.every((q) => (typeof b[i][q] === 'number' ? perto(x[q], b[i][q], 0.002) : (x[q] ?? null) === (b[i][q] ?? null))))
-  conferir(`tempo: ${c.nome}`, lista(m.montagem, w.montagem, ['trecho', 'video', 'ini', 'fim', 'em', 'parado']) && lista(m.passadas, w.passadas, ['de', 'ate', 'vel', 'em']) && perto(m.total_montado, w.total_montado, 0.002) && perto(m.total_final, w.total_final, 0.002)
-    && (c.pontos ?? []).every((x) => perto(paraMontado(m, x.video, x.s), x.montado, 0.002) && (x.montado === null || perto(paraFinal(m, x.video, x.s), x.final, 0.002))), process.env.DETALHE ? JSON.stringify({ tem: { montagem: m.montagem, passadas: m.passadas, f: m.total_final }, quer: w }) : '')
+  const lista = (a, b, cs) => a.length === b.length && a.every((x, i) => cs.every((q) => (typeof b[i][q] === 'number' ? perto(x[q], b[i][q], 1e-6) : (x[q] ?? null) === (b[i][q] ?? null))))
+  conferir(`tempo: ${c.nome}`, lista(m.montagem, w.montagem, ['trecho', 'video', 'ini', 'fim', 'em', 'parado']) && lista(m.passadas, w.passadas, ['de', 'ate', 'vel', 'em']) && perto(m.total_montado, w.total_montado, 1e-6) && perto(m.total_final, w.total_final, 1e-6)
+    && (c.pontos ?? []).every((x) => perto(paraMontado(m, x.video, x.s, x.trecho), x.montado, 1e-6) && (x.montado === null || perto(paraFinal(m, x.video, x.s, x.trecho), x.final, 1e-6))), process.env.DETALHE ? JSON.stringify({ tem: { montagem: m.montagem, passadas: m.passadas, f: m.total_final }, quer: w }) : '')
 }
 const deOps = ler('ops.json')
 if (!deOps) console.log('--    ops.json ainda não chegou (núcleo)')

@@ -1,7 +1,7 @@
 // O campo do chat: texto que cresce, microfone, o ponto do vídeo ("aqui") e o escolhido ("isto") à vista, Sugerir pra mim.
 // No celular tudo cabe em duas linhas, para sobrar conversa.
 import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUp, Info, MapPin, MousePointer2, X } from 'lucide-react'
+import { ArrowUp, Info, Loader2, MapPin, MousePointer2, X } from 'lucide-react'
 import { apiDestaq } from '../../../api/destaq'
 import type { CorpoChat } from '../../../api/destaq'
 import { BotaoMicrofone } from '../../../components/CampoPedido'
@@ -111,7 +111,12 @@ export const CampoChat = forwardRef<CampoChatRef, {
         else escrever(t, false)
       }} />
   )
-  const sugestao = <Botao carregando={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title="Põe ideias na lista, uma por linha, cada uma com Desfazer" className="!h-11 !px-2.5 !text-[13px]">Sugerir pra mim</Botao>
+  const dicaSugerir = 'Põe ideias na lista, uma por linha, cada uma com Desfazer'
+  // no celular o toque tem 44 px e o desenho, 32: sem encostar na linha de cima nem no campo
+  const sugestao = celular
+    ? <Botao variante="fantasma" disabled={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dicaSugerir} className="!h-11 !border-0 !bg-transparent !p-0 !text-[13px]">
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-[9px] border border-linha2 bg-painel2 px-2.5 text-texto">{sugerindo && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}Sugerir pra mim</span></Botao>
+    : <Botao carregando={sugerindo} onMouseDown={semFoco} onClick={() => void sugerir()} title={dicaSugerir} className="!h-11 !px-2.5 !text-[13px]">Sugerir pra mim</Botao>
 
   return (
     <div data-campo-chat className={cx('dc-toque shrink-0 border-t border-linha bg-painel px-3', celular ? 'pb-1.5' : 'pb-3 pt-2')}>
@@ -121,7 +126,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
           <BotaoIcone icone={X} rotulo="Deixar esta pergunta de lado" className={celular ? '!w-11' : 'h-7 w-7'} onMouseDown={semFoco} onClick={completar.desistir} />
         </div>
       )}
-      <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-1', celular ? 'min-h-[44px]' : 'mb-1.5')}>
+      <div className={cx('flex flex-wrap items-center gap-x-1.5 gap-y-1', celular ? '-mb-0.5 min-h-[44px]' : 'mb-1.5')}>
         {guardada
           ? <Etiqueta icone={MapPin} rotulo="Ponto" titulo="O ponto do vídeo de quando você abriu o microfone" soltar={ouvindo || (celular && falado) ? undefined : () => prender(null)} rotuloSoltar="Usar o ponto em que o vídeo está agora" celular={celular}><Hora guardada={guardada} /></Etiqueta>
           : <Etiqueta icone={MapPin} rotulo="Ponto" titulo={'Quando você diz "aqui", é este ponto do vídeo'} celular={celular}><Aqui relogio={relogio} /></Etiqueta>}
@@ -160,7 +165,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
 
 function Etiqueta({ icone: Icone, rotulo, titulo, children, soltar, rotuloSoltar, celular }: { icone: typeof MapPin; rotulo: string; titulo: string; children: React.ReactNode; soltar?: () => void; rotuloSoltar?: string; celular: boolean }) {
   return (
-    <span title={titulo} className={cx('inline-flex min-w-0 items-center gap-1 rounded-md border border-linha bg-painel2 pl-1.5 text-[12px] text-texto2', celular ? 'min-h-[28px]' : 'h-7', !soltar && 'pr-2')}>
+    <span title={titulo} className={cx('inline-flex min-w-0 items-center gap-1 rounded-md border border-linha bg-painel2 pl-1.5 text-[12px] text-texto2', celular ? 'min-h-8' : 'h-7', !soltar && 'pr-2')}>
       <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />{rotulo}: <span className="flex min-w-0 font-medium text-texto">{children}</span>
       {soltar && <BotaoIcone icone={X} rotulo={rotuloSoltar!} className={cx('h-6 w-6 rounded-md', celular && '!w-11')} onMouseDown={semFoco} onClick={soltar} />}
     </span>

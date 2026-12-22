@@ -1,11 +1,11 @@
 // "Ver este momento": 10 segundos feitos de verdade, no mesmo quadro da prévia.
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, ArrowLeft, BadgeCheck, Eye, Pause, Play, RotateCcw, X } from 'lucide-react'
-import { Barra, Botao, BotaoIcone, Selo } from '../../../components/ui'
+import { AlertTriangle, ArrowLeft, BadgeCheck, Eye, RotateCcw, X } from 'lucide-react'
+import { Barra, Botao, Selo } from '../../../components/ui'
 import { cx } from '../../../lib/formato'
 import { useEditor } from '../editor'
 import { mmssd } from '../nomes'
-import { semRoubarFoco } from './BarraPrevia'
+import { BotaoTocar, semRoubarFoco } from './BarraPrevia'
 
 export interface EstadoMomento {
   situacao: 'fazendo' | 'pronta' | 'sem_video' | 'erro'
@@ -102,12 +102,12 @@ export function BarraMomento({ m }: { m: EstadoMomento }) {
     v.addEventListener('timeupdate', f); v.addEventListener('loadedmetadata', f)
     return () => { v.removeEventListener('timeupdate', f); v.removeEventListener('loadedmetadata', f) }
   }, [m.situacao, m.url, m.video, m.dur])
+  // as mesmas três partes da barra de sempre: o botão de tocar não sai do lugar
   return (
-    <div className={cx('flex shrink-0 items-center border-t border-linha bg-painel', celular ? 'h-[52px] gap-1.5 px-2' : 'h-11 gap-1 px-2')} data-barra-previa>
-      {m.situacao === 'pronta' && <BotaoIcone icone={m.tocando ? Pause : Play} rotulo={m.tocando ? 'Pausar' : 'Tocar de novo'} className={cx('border border-linha/70 text-texto', celular && '!h-11 !w-11')} onMouseDown={semRoubarFoco} onClick={m.alternar} />}
-      <span ref={tempo} className="num mx-1 text-[13px] text-texto2">{m.situacao === 'pronta' ? '' : celular ? 'Conferir' : 'Ver este momento'}</span>
-      <span className="flex-1" />
-      <Botao tam="sm" icone={m.situacao === 'fazendo' ? X : ArrowLeft} className={celular ? '!h-11' : undefined} onMouseDown={semRoubarFoco} onClick={fecharMomento}>{m.situacao === 'fazendo' ? 'Cancelar' : 'Voltar'}</Botao>
+    <div className={cx('shrink-0 items-center border-t border-linha bg-painel px-2', celular ? 'flex h-[52px] gap-1.5' : 'grid h-11 grid-cols-[1fr_auto_1fr] gap-2')} data-barra-previa>
+      <span ref={tempo} className={cx('num mx-1 text-[13px] text-texto2', celular && 'order-2 flex-1')}>{m.situacao === 'pronta' ? '' : celular ? 'Conferir' : 'Ver este momento'}</span>
+      <BotaoTocar tocando={m.tocando} rotulo={m.situacao === 'pronta' && !m.tocando ? 'Tocar de novo' : m.tocando ? 'Pausar' : 'Tocar'} desligado={m.situacao !== 'pronta'} aoTocar={m.alternar} />
+      <Botao tam="sm" icone={m.situacao === 'fazendo' ? X : ArrowLeft} className={celular ? 'order-3 !h-11' : 'justify-self-end'} onMouseDown={semRoubarFoco} onClick={fecharMomento}>{m.situacao === 'fazendo' ? 'Cancelar' : 'Voltar'}</Botao>
     </div>
   )
 }

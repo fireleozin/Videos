@@ -14,6 +14,7 @@ import { useEditor } from '../editor'
 import { plural } from '../nomes'
 import { naAgulha, porEEscolher } from '../paineis/comum'
 import { EFEITOS, opDoEfeito } from '../paineis/Efeitos'
+import { pedirArquivo } from '../TrazerArquivo'
 
 export interface Acao {
   rotulo: string; icone: LucideIcon
@@ -56,8 +57,8 @@ export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) =>
   const temVideo = edl.total_final > 0
 
   const abrirFala = () => { relogio.pausar(); ed.abrirLinha(false); ed.setAba('fala') }
-  // no celular o "Colocar" mora na linha do tempo: abre ela primeiro
-  const colocar = (tela: 'musica' | 'meme') => {
+  // no celular abre a linha do tempo junto: é nela que se vê onde a música entrou
+  const colocar = (tela: 'musica') => {
     if (ed.foco) ed.setFoco(false)
     if (largura === 'celular') ed.abrirLinha(true)
     setTimeout(() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: tela })), 60)
@@ -91,7 +92,7 @@ export function useAcoes({ responderAqui }: { responderAqui?: (opcao: string) =>
       // só vale num pedido que está esperando resposta
       case 'aqui': return responderAqui && temVideo ? { rotulo: 'Pôr no ponto atual', icone: MapPin, fazer: () => { const a = ed.agulha(); if (a) responderAqui(`aqui:${a.video}:${a.s.toFixed(3)}`) } } : null
       case 'musica': return temVideo ? { rotulo: 'Escolher uma música', icone: Music2, fazer: () => colocar('musica') } : null
-      case 'enviar': return temVideo ? { rotulo: 'Escolher do computador', icone: FolderOpen, fazer: () => colocar('meme') } : null
+      case 'enviar': return temVideo ? { rotulo: 'Escolher do computador', icone: FolderOpen, fazer: pedirArquivo } : null
       case 'texto': return temVideo ? { rotulo: 'Escrever aqui', icone: Type, fazer: () => naHora((a) => ({ op: 'texto.inserir', ...a, fim: a.inicio + DUR_PADRAO.texto, texto: 'Seu texto' })) } : null
       case 'zoom': return temVideo ? { rotulo: 'Zoom aqui', icone: ZoomIn, fazer: () => naHora((a) => opDoEfeito(EFEITOS.find((x) => x.id === 'zoom')!, a)) } : null
       case 'pausas': return temFala(fala, projeto) ? { rotulo: 'Ver as pausas', icone: Pause, fazer: abrirFala } : null

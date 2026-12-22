@@ -1,9 +1,9 @@
 // "+ Colocar": texto, efeito, meme, som e música. Tudo entra onde a agulha está e já fica escolhido.
 import { useEffect, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Music2, Plus, Smile, Sparkles, Type, Video, Volume2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Mic, Music2, Plus, Smile, Sparkles, Type, Video, Volume2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { OpcaoAcervo } from '../../api/tiposDestaq'
-import { Botao, BotaoIcone, Interruptor } from '../../components/ui'
+import { Botao, BotaoIcone } from '../../components/ui'
 import { useToast } from '../../components/Toast'
 import { finalParaMontado } from '../../lib/destaq/edl.ts'
 import { DUR_PADRAO } from '../../lib/destaq/ops.ts'
@@ -14,26 +14,28 @@ import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
 import { Cena, EFEITOS, emendaPerto, opDoEfeito } from './paineis/Efeitos'
 import { DoMeuPc } from './paineis/DoMeuPc'
 import { Flutuante } from './paineis/Flutuante'
+import { BotaoNome } from './linha/BotaoNome'
 import { musicaDe } from './linha/tempo'
 import { mmssCurto } from './nomes'
 
-type Tela = 'menu' | 'efeito' | 'meme' | 'som' | 'musica'
+type Tela = 'menu' | 'efeito' | 'meme' | 'som' | 'narracao' | 'musica'
 const OPCOES: { id: Tela | 'texto' | 'video'; nome: string; dica: string; icone: LucideIcon; cor: string }[] = [
   { id: 'texto', nome: 'Texto', dica: 'Escreva na tela', icone: Type, cor: 'text-tl-texto' },
   { id: 'efeito', nome: 'Efeito', dica: 'Zoom, tremor, câmera lenta', icone: Sparkles, cor: 'text-tl-efeito' },
   { id: 'meme', nome: 'Meme', dica: 'Risada, susto, figuras', icone: Smile, cor: 'text-tl-meme' },
-  { id: 'som', nome: 'Som', dica: 'Moeda, sino ou a sua narração', icone: Volume2, cor: 'text-tl-meme' },
+  { id: 'som', nome: 'Som', dica: 'Moeda, sino, risada', icone: Volume2, cor: 'text-tl-meme' },
+  { id: 'narracao', nome: 'Narração', dica: 'A sua voz por cima do vídeo', icone: Mic, cor: 'text-texto2' },
   { id: 'musica', nome: 'Música', dica: 'Da sua biblioteca', icone: Music2, cor: 'text-tl-musica' },
   { id: 'video', nome: 'Mais vídeos', dica: 'Entram no fim do projeto', icone: Video, cor: 'text-texto2' },
 ]
-const TITULO: Record<Exclude<Tela, 'menu'>, string> = { efeito: 'Efeito', meme: 'Meme', som: 'Som', musica: 'Música' }
+const TITULO: Record<Exclude<Tela, 'menu'>, string> = { efeito: 'Efeito', meme: 'Meme', som: 'Som', narracao: 'Narração', musica: 'Música' }
 
-export function Colocar() {
+/** `barra`: na linha do tempo, com o nome ao lado do desenho. Sem ela, o botão pequeno do celular, com o nome embaixo. */
+export function Colocar({ barra }: { barra?: boolean }) {
   const ed = useEditor()
   const { largura, edl, relogio, projeto } = ed
   const toast = useToast()
   const [tela, setTela] = useState<Tela | null>(null)
-  const [narracao, setNarracao] = useState(false)
   const ref = useRef<HTMLSpanElement>(null)
   const celular = largura === 'celular'
   // o chat abre direto na lista certa ("bota uma música" → Escolher)
@@ -55,19 +57,21 @@ export function Colocar() {
     op: 'midia.inserir', ...a, fim: a.inicio + Math.max(0.2, x.dur ?? 1.5), origem: x.origem, ref: x.ref, nome: x.nome, midia: x.midia, ...(baixar ? { estado: 'esperando' } : {}),
   }))
   const doPc = (x: OpcaoAcervo) => {
-    if (tela !== 'som' || !narracao) { midia(x, false); return }
-    if (x.midia !== 'som') { toast.erro('A narração precisa ser um arquivo de som. Desligue "É a minha narração" para pôr uma imagem ou um vídeo.'); return }
+    if (tela !== 'narracao') { midia(x, false); return }
+    if (x.midia !== 'som') { toast.erro('A narração precisa ser um arquivo de som. Para uma imagem ou um vídeo, use Meme.'); return }
     por((a) => {
-      // presa ao tempo do vídeo, e não a uma cena; o som do vídeo abaixa enquanto ela toca
-      const dur = Math.max(0.2, x.dur ?? 2), linha = Math.max(0, Math.min(finalParaMontado(edl, relogio.t), edl.total_montado - 1))
+      // presa ao tempo do vídeo, e não a uma cena; o som do vídeo abaixa enquanto ela toca. Perto do fim, recua para caber inteira
+      const dur = Math.max(0.2, x.dur ?? 2), t = Math.max(0, Math.min(relogio.t, edl.total_final - dur)), linha = finalParaMontado(edl, t)
       porEEscolher(ed, { op: 'midia.inserir', ...a, fim: a.inicio + dur, origem: x.origem, ref: x.ref, nome: x.nome, midia: 'som', papel: 'narracao', linha: Math.round(linha * 1000) / 1000, dur, abaixar_original_db: -14 })
-      setNarracao(false)
+      if (t < relogio.t) relogio.ir(t)
     })
   }
+  const abrir = () => { if (tela) fechar(); else { relogio.pausar(); setTela('menu') } }
   const emenda = tela === 'efeito' ? emendaPerto(edl, relogio.t) : null
   return (
     <span ref={ref} className="inline-flex shrink-0">
-      <Botao tam="sm" icone={Plus} className={celular ? 'h-11' : undefined} disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={() => { if (tela) fechar(); else { relogio.pausar(); setTela('menu') } }}>Colocar</Botao>
+      {barra ? <Botao tam="sm" icone={Plus} className={celular ? 'h-11' : undefined} disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir}>Colocar</Botao>
+        : <BotaoNome icone={Plus} nome="Colocar" className="border-primario-borda" disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir} />}
       {tela && (
         <Flutuante ancora={ref} fechar={fechar} rotulo="Colocar no vídeo" folha={celular} largura={tela === 'menu' ? 290 : tela === 'efeito' ? 430 : 380} chave={tela}
           aoEsc={() => { if (tela === 'menu') return false; setTela('menu'); return true }}>
@@ -103,16 +107,17 @@ export function Colocar() {
               })}
             </div>
           )}
-          {(tela === 'meme' || tela === 'som') && (
+          {(tela === 'meme' || tela === 'som' || tela === 'narracao') && (
             <div className="shrink-0 space-y-2 px-3 pb-2.5">
-              {tela === 'som' && <Interruptor compacto ligado={narracao} mudar={setNarracao} rotulo="É a minha narração" descricao={narracao ? 'Toca por cima das cenas, e o som do vídeo abaixa.' : undefined} />}
-              <DoMeuPc dedo={celular} rotulo={tela === 'som' ? (narracao ? 'Escolher a narração no meu PC' : 'Som do meu PC') : 'Do meu PC'} trazer={doPc} />
+              {tela === 'narracao' && <p className="text-[13px] leading-5 text-texto2">Toca por cima das cenas, e o som do vídeo abaixa. Grave com o gravador do celular ou do Windows, traga o arquivo para o PC e escolha aqui.</p>}
+              <DoMeuPc dedo={celular} rotulo={tela === 'narracao' ? 'Escolher a narração no meu PC' : tela === 'som' ? 'Som do meu PC' : 'Do meu PC'} trazer={doPc} />
             </div>
           )}
-          {(tela === 'meme' || (tela === 'som' && !narracao)) && <ListaAcervo key={tela} qual={tela} dedo={celular} escolher={midia} />}
+          {(tela === 'meme' || tela === 'som') && <ListaAcervo key={tela} qual={tela} dedo={celular} escolher={midia} />}
           {tela === 'musica' && <ListaMusicas canal={projeto.canal} dedo={celular} escolher={(f) => por((a) => {
-            // toca até o fim do vídeo pronto; posta no começo, vale para o vídeo todo (e continua valendo se ele crescer)
-            const onde = relogio.t < 0.5 ? { inteiro: true } : musicaDe(edl, Math.min(relogio.t, edl.total_final - 1), edl.total_final) ?? a
+            // toca até o fim do vídeo pronto; posta no começo, vale para o vídeo todo (e continua valendo se ele crescer).
+            // Com o vídeo parado no fim, não sobraria música para ouvir: vale para o vídeo todo também
+            const onde = relogio.t < 0.5 || relogio.t > edl.total_final - 1 ? { inteiro: true } : musicaDe(edl, relogio.t, edl.total_final) ?? a
             porEEscolher(ed, { op: 'musica.inserir', faixa: f.id, nome: f.titulo, ...onde, comeco: 0, volume: 'medio', ajuste: 0 })
           })} />}
         </Flutuante>

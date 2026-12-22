@@ -6,7 +6,7 @@
 // O projeto que entra nunca é alterado e nada é clonado inteiro: o que não mudou continua sendo o MESMO objeto e a MESMA
 // lista (os useMemo da tela contam com isso). Por isso, antes de escrever num objeto que já existia, sempre `mexer()`.
 import type { Op, Projeto, QuemFez, RegraPausas } from '../../api/tiposDestaq.ts'
-import { meioPar } from './edl.ts'
+import { meioPar, rn } from './edl.ts'
 
 export interface OpcoesAplicar {
   /** ids provisórios ("tmp-…") até a resposta chegar; sem isto, ids de verdade a partir de `prox` */
@@ -23,7 +23,7 @@ type X = Record<string, any>
 class Recusa extends Error {}
 const recusar = (m: string): never => { throw new Recusa(m) }
 
-const MIN_PEDACO = 0.1, MAX_ITENS = 400, MAX_LISTA = 400, PERTO = 0.002
+const MIN_PEDACO = 0.1, MAX_ITENS = 400, MAX_LISTA = 400, PERTO = 0.002, MENOR_NARRACAO = 0.2, MAX_DADO = 15
 interface DefEfeito { nome: string; dur: number; min: number; max: number; campos: string[] }
 const EFEITOS: Record<string, DefEfeito> = {
   zoom: { nome: 'Zoom', dur: 1.7, min: 0.3, max: 4, campos: ['intensidade', 'fica'] },
@@ -72,11 +72,12 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
   'efeito.inserir': [{ tipo: opcao(...Object.keys(EFEITOS)), ...TEMPO, ...EFEITO, ...LIGACAO }, ['tipo']],
   'efeito.mudar': [{ id: idDe('itens'), ...TEMPO, ...EFEITO }, ['id']],
   'midia.inserir': [{ ...TEMPO, ...MIDIA, ...LIGACAO }, ['origem', 'ref', 'midia']],
-  'midia.mudar': [{ id: idDe('itens'), ...TEMPO, ...MIDIA }, ['id']],
+  'midia.mudar': [{ id: idDe('itens'), ...TEMPO, ...MIDIA, dur: numero(0, 7200) }, ['id']],        // dur: só na narração
   'item.mover': [{ id: idDe('itens'), ...TEMPO, copia: COPIA, trecho: NO_TRECHO, linha: SEG }, ['id']],
   'item.ligar': [{ id: idDe('itens|musicas|riscos'), ligado: BOOL }, ['id', 'ligado']],
   'item.apagar': [{ id: idDe('itens') }, ['id']],
   'item.copiar': [{ id: idDe('itens'), video: VIDEO, inicio: SEG, copia: COPIA, trecho: NO_TRECHO, tmp: TMP }, ['id', 'video', 'inicio']],
+  'video.inserir': [{ video: VIDEO, antes_de: ANTES_DE }, ['video']],        // só o servidor (e o exemplo) manda
   'trecho.cortar': [{ ...TEMPO, trecho: NO_TRECHO, copia: COPIA }, DOIS],
   'trecho.devolver': [{ ...TEMPO, copia: COPIA }, DOIS],
   'trecho.dividir': [{ trecho: NO_TRECHO, em: SEG, tmp: TMP }, ['trecho', 'em']],
@@ -95,9 +96,10 @@ const OPS: Record<string, [campos: Record<string, Spec>, exige: string[]]> = {
   'legenda.esconder': [{ ...TEMPO, ligado: BOOL }, DOIS],
   'regra.definir': [{ chave: { t: 'regra' }, valor: { t: 'valor_regra', nulo: true }, frase: txt(200), nos_cortes: BOOL }, ['chave', 'valor']],
   'regra.apagar': [{ chave: { t: 'regra' } }, ['chave']],
-  'desfoque.inserir': [{ ...TEMPO, ...AREA, tmp: TMP, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['video', 'x', 'y', 'w', 'h']],
+  'desfoque.inserir': [{ ...TEMPO, ...AREA, tmp: TMP, quadro: { t: 'params' }, motivo: opcao('rosto', 'placa', 'tela', 'documento', 'outro') }, ['video', 'x', 'y', 'w', 'h']],
   'desfoque.apagar': [{ id: idDe('desfoques') }, ['id']],
   'placa.ignorar': [{ ...TEMPO, ...AREA }, [...DOIS, 'x', 'y', 'w', 'h']],
+  'dado.ignorar': [{ ...TEMPO }, DOIS],
   'enquadramento.definir': [{ video: VIDEO, modo: opcao('auto', 'rosto', 'duplo', 'cinema') }, ['video', 'modo']],
   'formato.definir': [{ formato: opcao('vertical', 'horizontal') }, ['formato']],
   'projeto.renomear': [{ nome: txt(80) }, ['nome']],
@@ -121,12 +123,6 @@ export function comTmp(ops: Op[], semente: string): Op[] {
 }
 
 // ------------------------------------------------------------------ campos
-/** O round() do Python: exato no número guardado e, no empate, para o par. */
-function rn(v: number, casas: number): number {
-  const m = v * 2 ** (casas + 1)
-  if (Number.isInteger(m) && m % 2 !== 0) return meioPar(v * 10 ** casas) / 10 ** casas
-  return Number(v.toFixed(casas))
-}
 const r3 = (v: number) => rn(v, 3)
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const tem = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k)
@@ -239,7 +235,7 @@ interface Obra {
   por: QuemFez; pedido: number | null
 }
 const LISTAS: [nome: string, letra: string][] = [
-  ['itens', 'i'], ['riscos', 'r'], ['volumes', 'v'], ['musicas', 'm'], ['desfoques', 'd'], ['placas_ignoradas', 'p'], ['regras', 'g'],
+  ['itens', 'i'], ['riscos', 'r'], ['volumes', 'v'], ['musicas', 'm'], ['desfoques', 'd'], ['placas_ignoradas', 'p'], ['dados_ignorados', 'b'], ['regras', 'g'],
   ['legenda.trocas', 'c'], ['legenda.esconder', 's'], ['pausas.excecoes', 'e'],
 ]
 const COM_TRECHOS: [string, string][] = [['trechos', 't'], ...LISTAS]
@@ -470,7 +466,11 @@ function conferirArea(x: X, n: Obra) {
   if (nada(x.inicio)) x.inicio = 0
   if (nada(x.fim)) x.fim = r3(durDe(n, x.video))
   conferirFaixa(x, n)
-  if (x.op === 'desfoque.inserir') padroes(x, { motivo: 'outro' })
+  if (x.op !== 'desfoque.inserir') return
+  padroes(x, { motivo: 'outro' })
+  const q = x.quadro, LADOS = ['x', 'y', 'w', 'h']
+  delete x.quadro
+  if (q && LADOS.every((k) => typeof q[k] === 'number' && q[k] >= 0 && q[k] <= 1)) x.quadro = pega(q, ...LADOS)
 }
 
 const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
@@ -527,7 +527,7 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
     cabeItem(n)
     if (!nada(x.linha)) {                   // narração: presa à posição no vídeo montado
       if (x.midia !== 'som') recusar('Só som pode ficar solto da cena.')
-      x.dur = r3(Math.max(0.2, (x.fim || 0) - (x.inicio || 0)))
+      x.dur = r3(Math.max(MENOR_NARRACAO, (x.fim || 0) - (x.inicio || 0)))
       const t = n.p.trechos[0] ?? recusar('O projeto está sem vídeo.')
       Object.assign(x, { video: t.video, inicio: t.inicio, fim: r3(t.inicio + x.dur) })
       delete x.trecho
@@ -582,6 +582,11 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'trecho.devolver'(x, n) {
     conferirFaixa(x, n)
     if (!faltas(n.p.trechos, x.video, x.copia || 0, x.inicio, x.fim).length) recusar('Essa parte já está no vídeo.')
+  },
+  'video.inserir'(x, n) {
+    if (durDe(n, x.video) < MIN_PEDACO) recusar('Esse vídeo ainda não está pronto para entrar.')
+    if (familia(n.p.trechos, x.video, 0).length) recusar('Esse vídeo já está na linha do tempo.')
+    padroes(x, { antes_de: null })
   },
   'trecho.dividir'(x, n) {
     const t = acha(n.p.trechos, x.trecho)!
@@ -650,6 +655,10 @@ const CONFERIR: Record<string, (x: X, n: Obra) => void> = {
   'regra.apagar'(x, n) { if (!(n.p.regras as X[]).some((r) => r.chave === x.chave)) recusar('Essa regra não está ligada.') },
   'desfoque.inserir': conferirArea,
   'placa.ignorar': conferirArea,
+  'dado.ignorar'(x, n) {
+    intervaloEm('dados_ignorados')(x, n)
+    if (x.fim - x.inicio > MAX_DADO) recusar('Escolha só o pedaço da fala que não é dado pessoal.')
+  },
   'formato.definir'(x, n) { if (n.p.formato === x.formato) recusar(`O vídeo já está ${x.formato === 'vertical' ? 'em pé.' : 'deitado.'}`) },
 }
 /** Operação arrumada, ou Recusa. Não altera nada. */
@@ -798,6 +807,10 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
       ligado: true, por: n.por, pedido: n.pedido, ...(x.copia ? { copia: x.copia } : {}),
     })
   },
+  'video.inserir'(x, n) {
+    const T: X[] = n.p.trechos, k = x.antes_de ? T.findIndex((t) => t.id === x.antes_de) : T.length
+    criar(n, T, { id: n.novoId('t'), video: x.video, inicio: 0, fim: r3(durDe(n, x.video)) }, k)
+  },
   'trecho.cortar'(x, n) { for (const t of alvosDoCorte(x, n.p.trechos)) tirarFaixa(n, t, x.inicio, x.fim) },
   'trecho.devolver': (x, n) => porFaixa(n, x.video, x.copia || 0, x.inicio, x.fim),
   'trecho.dividir'(x, n) { dividir(n, acha(n.p.trechos, x.trecho)!, x.em, x.tmp) },
@@ -867,9 +880,10 @@ const APLICAR: Record<string, (x: X, n: Obra) => void> = {
     for (const k of ['frase', 'nos_cortes']) if (k in x) r[k] = x[k]
   },
   'regra.apagar'(x, n) { n.p.regras = (n.p.regras as X[]).filter((r) => r.chave !== x.chave) },
-  'desfoque.inserir'(x, n) { criar(n, n.p.desfoques, { id: n.novoId('d', x.tmp), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h', 'motivo') }) },
+  'desfoque.inserir'(x, n) { criar(n, n.p.desfoques, { id: n.novoId('d', x.tmp), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h', 'motivo'), ...(x.quadro ? { quadro: x.quadro } : {}) }) },
   'desfoque.apagar': apagarDe('desfoques'),
   'placa.ignorar'(x, n) { criar(n, n.p.placas_ignoradas, { id: n.novoId('p'), ...pega(x, ...DOIS, 'x', 'y', 'w', 'h') }) },
+  'dado.ignorar'(x, n) { criar(n, n.p.dados_ignorados, { id: n.novoId('b'), ...pega(x, ...DOIS) }) },
   'enquadramento.definir'(x, n) { n.p.enquadramento[x.video] = { ...n.p.enquadramento[x.video], modo: x.modo } },
   'formato.definir'(x, n) { n.p.formato = x.formato },
   'projeto.renomear'(x, n) { n.p.nome = x.nome },
@@ -940,7 +954,7 @@ export function aplicar(antes: Projeto, ops: Op[], por: QuemFez, o: OpcoesAplica
   const recusadas: ResultadoAplicar['recusadas'] = [], avisos: ResultadoAplicar['avisos'] = []
   ops.forEach((op, i) => {
     // apontada na imagem: só o servidor sabe onde isso fica no vídeo original. Aqui não muda nada nem recusa
-    if (op.op === 'placa.ignorar' && objeto(op.ponto_no_quadro)) return
+    if ((op.op === 'placa.ignorar' && objeto(op.ponto_no_quadro)) || (op.op === 'desfoque.inserir' && objeto(op.area_no_quadro))) return
     let x: X
     try { x = validar(op, n) } catch (e) {
       if (!(e instanceof Recusa)) throw e

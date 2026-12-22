@@ -35,8 +35,8 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
     mandar([{ op: 'trecho.dividir', trecho: t.id, em: Math.round(a.s * 1000) / 1000 }])
   }
   const cortar = async () => {
-    if (projeto.trechos.length < 2) { toast.info('Este é o único pedaço: não dá para cortar o vídeo inteiro. Divida antes.'); return }
-    if (dur > 20 && !(await confirmar({ titulo: `Cortar ${duracao(dur)}?`, texto: 'É um pedaço grande. Dá para desfazer.', confirmar: 'Cortar' }))) return
+    if (projeto.trechos.length < 2) { toast.info('Este é o único pedaço: não dá para tirar o vídeo inteiro. Divida antes.'); return }
+    if (dur > 20 && !(await confirmar({ titulo: `Tirar ${duracao(dur)} do vídeo?`, texto: 'Este pedaço sai do vídeo. Dá para desfazer.', confirmar: 'Tirar pedaço' }))) return
     mandar([{ op: 'trecho.cortar', video: t.video, inicio: t.inicio, fim: t.fim }]); escolher(null)
   }
   return (
@@ -46,7 +46,7 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
         <p className="num truncate text-[12px] text-texto3" title={v?.nome}>{v?.nome}, de {mmssd(t.inicio)} a {mmssd(t.fim)} ({duracao(dur)})</p>
         <div className="grid grid-cols-2 gap-1.5">
           <Botao tam="sm" icone={SplitSquareHorizontal} {...semFoco} onClick={dividir}>Dividir aqui</Botao>
-          <Botao tam="sm" icone={Scissors} {...semFoco} onClick={() => void cortar()}>Cortar</Botao>
+          <Botao tam="sm" icone={Scissors} {...semFoco} title="Este pedaço sai do vídeo" onClick={() => void cortar()}>Tirar pedaço</Botao>
           {projeto.trechos.length > 1 && <>
             <Botao tam="sm" icone={ArrowLeft} disabled={k <= 0} {...semFoco} onClick={() => mandar([{ op: 'trecho.mover', trecho: t.id, antes_de: projeto.trechos[k - 1].id }])}>Mais cedo</Botao>
             <Botao tam="sm" icone={ArrowRight} disabled={k >= projeto.trechos.length - 1} {...semFoco} onClick={() => mandar([{ op: 'trecho.mover', trecho: t.id, antes_de: projeto.trechos[k + 2]?.id ?? null }])}>Mais tarde</Botao>
@@ -71,6 +71,7 @@ export function AjusteTrecho({ t }: { t: Trecho }) {
 export function AjusteMusica({ m }: { m: MusicaProj }) {
   const ed = useEditor()
   const { projeto, mandar, escolher, largura, edl } = ed
+  const toast = useToast()
   const grupo = useGrupo(`musica-${m.id}`)
   const j = janelaFinal(edl, m)
   const [trocar, setTrocar] = useState(false)
@@ -78,9 +79,10 @@ export function AjusteMusica({ m }: { m: MusicaProj }) {
   return (
     <Moldura icone={Music2} cor="text-tl-musica" nome={m.nome || 'Música'} onde={m} fora ligado={m.ligado} ligar={(v) => mandar([{ op: 'item.ligar', id: m.id, ligado: v }])}
       copiar={m.inteiro || !j ? undefined : () => {
-        // logo depois; sem lugar até o fim, no mesmo ponto
-        const a = j[1] < edl.total_final - 1 ? j[1] : j[0], onde = musicaDe(edl, a, Math.min(edl.total_final, a + j[1] - j[0]))
-        if (onde) porEEscolher(ed, { op: 'musica.inserir', faixa: m.faixa, nome: m.nome, comeco: m.comeco, volume: m.volume, ajuste: m.ajuste, ...onde })
+        // logo depois dela: por cima, o vídeo sairia com duas músicas juntas
+        const onde = j[1] < edl.total_final - 1 ? musicaDe(edl, j[1], Math.min(edl.total_final, j[1] + j[1] - j[0])) : null
+        if (!onde) toast.info('Ela já vai até o fim do vídeo: não há espaço para a cópia.')
+        else porEEscolher(ed, { op: 'musica.inserir', faixa: m.faixa, nome: m.nome, comeco: m.comeco, volume: m.volume, ajuste: m.ajuste, ...onde })
       }}
       apagar={() => { mandar([{ op: 'musica.apagar', id: m.id }]); escolher(null) }}>
       <Secao>

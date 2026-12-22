@@ -1,10 +1,10 @@
 // A barra embaixo do vídeo: tocar, tempo, volume, áreas do TikTok, foco e tela cheia.
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ChevronDown, Eye, Maximize, Minimize, MoreHorizontal, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
+import { ChevronDown, Eye, GanttChart, Maximize, Minimize, MoreHorizontal, Pause, Play, Volume1, Volume2, VolumeX } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { Botao, BotaoIcone, Deslizante, Interruptor } from '../../../components/ui'
-import { cx } from '../../../lib/formato'
+import { cx, mmss } from '../../../lib/formato'
 import { Balao } from '../Balao'
 import { useEditor } from '../editor'
 import { SeloProtecoes } from '../EstadosEditor'
@@ -31,33 +31,40 @@ export function useTocando(): boolean {
   return v
 }
 
+/** O botão redondo do meio da barra: o mesmo no vídeo e no "Ver este momento". */
+export function BotaoTocar({ tocando, rotulo, desligado, aoTocar }: { tocando: boolean; rotulo: string; desligado?: boolean; aoTocar: () => void }) {
+  const { largura } = useEditor()
+  return (
+    <button type="button" aria-label={rotulo} title={rotulo} disabled={desligado} onMouseDown={semRoubarFoco} onClick={aoTocar}
+      className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-texto text-fundo transition-[opacity,transform] hover:opacity-90 active:scale-[.97] disabled:opacity-40', largura === 'celular' ? 'h-11 w-11' : 'h-9 w-9')}>
+      {tocando ? <Pause className="h-[18px] w-[18px] fill-current" aria-hidden /> : <Play className="ml-0.5 h-[18px] w-[18px] fill-current" aria-hidden />}
+    </button>
+  )
+}
+
 interface Props { volume: number; setVolume: (v: number) => void; zonas: boolean; setZonas: (v: boolean) => void; cheia: boolean; setCheia: (v: boolean) => void }
 export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setCheia }: Props) {
   const { relogio, edl, largura, projeto, foco, setFoco, verMomento, linhaAberta, abrirLinha } = useEditor()
   const tocando = useTocando()
   const celular = largura === 'celular', vertical = projeto.formato === 'vertical', vazio = edl.total_final <= 0
   const quad = cx('border border-linha/70', celular && '!h-11 !w-11')
+  const curto = celular && edl.total_final >= 600      // vídeo comprido no celular: sem os décimos, para caber
   const tempo = useRef<HTMLSpanElement>(null)
   useEffect(() => {
     let antes = ''
-    return relogio.assinar((t) => { const x = mmssd(t); if (x !== antes && tempo.current) { antes = x; tempo.current.textContent = x } })
-  }, [relogio])
+    return relogio.assinar((t) => { const x = curto ? mmss(Math.floor(t)) : mmssd(t); if (x !== antes && tempo.current) { antes = x; tempo.current.textContent = x } })
+  }, [relogio, curto])
   const barraVolume = <Deslizante rotulo="Volume da prévia" valor={volume} min={0} max={100} passo={5} mudar={setVolume} />
   const Som = volume === 0 ? VolumeX : volume < 50 ? Volume1 : Volume2
-  const Tocar = (
-    <button type="button" aria-label={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} title={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} disabled={vazio} onMouseDown={semRoubarFoco} onClick={() => relogio.alternar()}
-      className={cx('inline-flex shrink-0 items-center justify-center rounded-full bg-texto text-fundo transition-[opacity,transform] hover:opacity-90 active:scale-[.97] disabled:opacity-40', celular ? 'h-11 w-11' : 'h-9 w-9')}>
-      {tocando ? <Pause className="h-[18px] w-[18px] fill-current" aria-hidden /> : <Play className="ml-0.5 h-[18px] w-[18px] fill-current" aria-hidden />}
-    </button>
-  )
-  const Tempo = <span className="num mx-1 whitespace-nowrap text-[13px] text-texto2"><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{!celular && <> / {mmssd(edl.total_final)}</>}</span>
+  const Tocar = <BotaoTocar tocando={tocando} rotulo={tocando ? 'Pausar (Espaço)' : 'Tocar (Espaço)'} desligado={vazio} aoTocar={() => relogio.alternar()} />
+  const Tempo = <span className="num mx-1 whitespace-nowrap text-[13px] text-texto2"><span ref={tempo} className="inline-block min-w-[44px] font-medium text-texto" />{celular ? <span data-total> / {mmss(edl.total_final)}</span> : <> / {mmssd(edl.total_final)}</>}</span>
   const tiktok = vertical && <Interruptor rotulo="Mostrar o que os botões do TikTok cobrem" ligado={zonas} mudar={setZonas} />
   if (celular) return (
     <div className="flex h-[52px] shrink-0 items-center gap-1.5 border-t border-linha bg-painel px-2" data-barra-previa>
       {Tocar}{Tempo}
       <span className="flex-1" />
-      {!linhaAberta && <SeloProtecoes />}
-      <Botao tam="sm" icone={Eye} className="!h-11" disabled={vazio} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final" aria-label="Conferir este momento">Conferir</Botao>
+      {!linhaAberta && <span className="dc-so-em-pe"><SeloProtecoes /></span>}
+      <Botao tam="sm" icone={Eye} className="!h-11" disabled={vazio} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final" aria-label="Conferir este momento"><span className="dc-nome">Conferir</span></Botao>
       <BotaoBalao icone={MoreHorizontal} rotulo="Mais opções da prévia" classe={quad} largura={320}>
         <div className="space-y-4">
           {barraVolume}
@@ -66,7 +73,8 @@ export function BarraPrevia({ volume, setVolume, zonas, setZonas, cheia, setChei
           <p className="border-t border-linha pt-3 text-[13px] leading-5 text-texto2">{verdade('Conferir')}</p>
         </div>
       </BotaoBalao>
-      {linhaAberta && <BotaoIcone icone={ChevronDown} rotulo="Fechar a linha do tempo" aria-expanded className={quad} onClick={() => abrirLinha(false)} />}
+      {linhaAberta ? <BotaoIcone icone={ChevronDown} rotulo="Fechar a linha do tempo" aria-expanded className={quad} onClick={() => abrirLinha(false)} />
+        : <span className="dc-so-deitado"><Botao tam="sm" icone={GanttChart} className="!h-11" aria-label="Abrir a linha do tempo" aria-expanded={false} onClick={() => abrirLinha(true)}><span className="dc-nome">Editar</span></Botao></span>}
     </div>
   )
   return (

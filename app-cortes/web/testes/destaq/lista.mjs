@@ -161,7 +161,7 @@ const blocos = [
   async () => {
     const p = await t.editor({ largura: 1366, altura: 688, tema: 'painel' }); await api(p, { falharGerar: true })
     await p.locator('[data-protecoes] button').first().click(); await p.getByText('Para mudar: Configurações, Canal, Privacidade.').waitFor(); await t.foto(p, 'protecoes')
-    t.conferir('proteções dizem o que está ligado', await p.getByText('Placa borrada').isVisible() && !(await p.getByText('Dados pessoais escondidos').count())); await p.keyboard.press('Escape')
+    t.conferir('proteções dizem o que está ligado', await p.getByText('Placa borrada').isVisible() && await p.getByText('Dados pessoais escondidos').isVisible()); await p.keyboard.press('Escape')
     await gerar(p).click(); await painel(p).getByRole('button', { name: 'Gerar à noite' }).click(); await painel(p).getByText('Na fila para gerar').waitFor(); await t.foto(p, 'noite')
     await painel(p).getByRole('button', { name: 'Tirar da fila' }).click(); await p.getByRole('button', { name: 'Tirar da fila' }).last().click(); await p.locator('[data-gerar="nada"]').waitFor(); t.conferir('tira da fila', true)
     if (!(await painel(p).count())) await gerar(p).click()
@@ -211,18 +211,51 @@ const blocos = [
     await j.getByRole('button', { name: 'Pôr 4 vídeos no projeto' }).click(); await j.waitFor({ state: 'detached' }); await p.waitForTimeout(400); const b = await ver()
     t.conferir('entram no fim, na ordem', b.videos.length === a.videos.length + 4 && b.trechos.slice(0, a.trechos.length).every((x, k) => x.id === a.trechos[k].id) && b.trechos.length === a.trechos.length + 4, b.videos.map((v) => v.nome).join())
     t.conferir('a linha do tempo mostra e a agulha vai até eles', (await p.locator('.dc-linha [role="group"][aria-label^="Vídeo"]').getAttribute('aria-label')) === `Vídeo, ${b.trechos.length} pedaços`); await t.foto(p, 'mais-entrou')
-    t.conferir('acrescentar vira um pedido na lista', b.pedidos.at(-1).resumo === 'Mais 4 vídeos no projeto' && b.pedidos.length === a.pedidos.length + 1, JSON.stringify(b.pedidos.at(-1)))
-    await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); let c = await ver(); t.conferir('desfazer tira os vídeos', c.videos.length === a.videos.length && JSON.stringify(c.trechos) === JSON.stringify(a.trechos))
+    t.conferir('acrescentar vira um pedido na lista', b.pedidos.at(-1).resumo === 'Trouxe 4 vídeos' && b.pedidos.length === a.pedidos.length + 1, JSON.stringify(b.pedidos.at(-1)))
+    await p.evaluate(() => document.activeElement?.blur()); await p.keyboard.press('Control+z'); await p.waitForTimeout(500); let c = await ver(); t.conferir('desfazer tira os vídeos da linha do tempo', JSON.stringify(c.trechos) === JSON.stringify(a.trechos))
     await p.keyboard.press('Control+y'); await p.waitForTimeout(500); c = await ver(); t.conferir('refazer põe de volta', c.videos.length === b.videos.length && c.trechos.length === b.trechos.length)
     { // desfeito pela lista, com um texto posto depois
       const r = await p.evaluate(async (n) => { const { apiDestaq: x } = await import('/src/api/destaq.ts'); await x.ops('exemplo', { uid: 'z1', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'FICA' }, { op: 'texto.inserir', video: 'V5', inicio: 2, texto: 'SAI' }] })
-        const d = (await x.desfazer('exemplo', n, 'z2')).projeto, v = (await x.refazer('exemplo', n, 'z3')).projeto; return [d.videos.length, d.itens.map((i) => i.texto).filter(Boolean), v.videos.length] }, b.pedidos.at(-1).n)
-      t.conferir('desfazer fora de ordem: sai só o que é dos vídeos', r[0] === a.videos.length && r[1].includes('FICA') && !r[1].includes('SAI') && r[2] === b.videos.length, JSON.stringify(r)) }
+        const d = (await x.desfazer('exemplo', n, 'z2')).projeto, v = (await x.refazer('exemplo', n, 'z3')).projeto; const seus = (q) => q.trechos.filter((t) => Number(t.video.slice(1)) > 3).length; return [seus(d), d.itens.map((i) => i.texto).filter(Boolean), seus(v)] }, b.pedidos.at(-1).n)
+      // como no núcleo: o vídeo e o que foi posto nele continuam guardados, só não aparecem
+      t.conferir('desfazer fora de ordem: só os pedaços dos vídeos saem', r[0] === 0 && r[1].includes('FICA') && r[2] === 4, JSON.stringify(r)) }
     // recusa do app: fica na janela, com a escolha
     await p.getByRole('button', { name: 'Colocar', exact: true }).click(); await p.getByRole('menuitem', { name: /^Mais vídeos/ }).click(); await p.evaluate(() => import('/src/api/destaq.ts').then((m) => { m.apiDestaq.acrescentarVideos = () => Promise.reject(new Error('Este arquivo não é um vídeo.')) }))
     await j.getByRole('button', { name: 'Escolher vídeos' }).click(); await j.getByRole('button', { name: /^Pôr 3/ }).click(); await j.getByText('Este arquivo não é um vídeo.').waitFor(); t.conferir('erro aparece na janela e a escolha fica', await j.getByRole('button', { name: /^Pôr 3/ }).isEnabled()); await t.foto(p, 'mais-erro')
     await p.keyboard.press('Escape'); await j.waitFor({ state: 'detached' }); await p.context().close()
   },
+  async () => {      // vídeo pronto na lista: assistir e mandar para o celular ali mesmo
+    const p = await lista({ rota: '/destaq-cut?cenario=destaq-muitos' }); await p.waitForSelector('ul[aria-label="Projetos"]')
+    t.conferir('Assistir só no que está pronto', await p.getByRole('button', { name: /^Assistir/ }).count() === 1); await p.getByRole('button', { name: /^Assistir/ }).click()
+    const j = p.getByRole('dialog'); await j.getByRole('button', { name: 'Mandar para o celular' }).waitFor(); t.conferir('assistir: abre o vídeo sem sair da lista', /\/destaq-cut$/.test(new URL(p.url()).pathname) && await j.getByRole('button', { name: 'Publicar' }).isVisible()); await t.foto(p, 'lista-assistir'); await p.context().close()
+  },
+  async () => {      // app fechado ao abrir: diz o que está guardado e volta sozinho; projeto apagado: restaura dali mesmo
+    const p = await t.editor({ rota: '/destaq-cut/exemplo?guardar=1' })
+    await p.addInitScript(() => { let v; Object.defineProperty(window, '__destaq', { get: () => v, set: (x) => { v = x; if (sessionStorage.getItem('fechado')) x.offline = true } }) })
+    await p.evaluate(() => { sessionStorage.setItem('fechado', '1'); window.__destaq.offline = true }); const c = p.getByRole('textbox', { name: 'Diga o que quer' }); await c.fill('escreve GUARDADO aqui'); await c.press('Enter'); await p.waitForTimeout(400); await p.reload()
+    await p.getByText('Não consegui abrir este projeto').waitFor(); t.conferir('app fechado: conta a mudança guardada e deixa sair', await p.getByText('A mudança que você fez está guardada e entra sozinha.').isVisible() && await p.getByRole('button', { name: 'Ver meus projetos' }).isVisible()); await t.foto(p, 'nao-abriu')
+    await p.evaluate(() => { sessionStorage.clear(); sessionStorage.setItem('destaq-guardar', '1'); window.__destaq.offline = false }); await p.waitForSelector('.dc-grade', { timeout: 15000 }); await p.getByText('Coloquei "GUARDADO"').waitFor({ timeout: 9000 }); t.conferir('app voltou: abre sozinho com a mudança', true)
+    await p.evaluate(async () => (await import('/src/api/destaq.ts')).apiDestaq.apagar('exemplo')); await p.reload(); await p.getByText('Este projeto não existe mais').waitFor(); await t.foto(p, 'sumiu')
+    await p.getByRole('button', { name: 'Restaurar o projeto' }).click(); await p.waitForSelector('.dc-grade'); t.conferir('restaura o projeto apagado', true); await p.context().close()
+    const q = await t.pagina({ rota: '/destaq-cut/nunca-existiu' }); await q.getByRole('button', { name: 'Restaurar o projeto' }).click(); await q.getByText('Ele também não está mais na lixeira.').waitFor(); t.conferir('fora da lixeira: diz', !(await q.getByRole('button', { name: 'Restaurar o projeto' }).count())); await q.context().close()
+  },
+  async () => {      // soltar da pasta em cima do editor
+    const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })
+    const solta = (em, ...fs) => p.evaluate(({ em, fs }) => { const d = new DataTransfer(); fs.forEach(([n, type]) => d.items.add(new File(['x'], n, { type }))); return ['dragenter', 'dragover', 'drop'].map((n) => { const e = new DragEvent(n, { dataTransfer: d, bubbles: true, cancelable: true }); document.querySelector(em).dispatchEvent(e); return e.defaultPrevented }).slice(1).every(Boolean) }, { em, fs })
+    t.conferir('texto solto: segura o arquivo e avisa', await solta('[data-campo-chat] textarea', ['nota.txt', 'text/plain'])); await p.getByText('só entra vídeo, imagem ou som').waitFor()
+    t.conferir('foto solta: segura', await solta('.dc-video', ['foto.png', 'image/png'])); await p.getByRole('region', { name: 'Linha do tempo' }).locator('[data-chave^="item:"]').first().waitFor({ timeout: 9000 }); t.conferir('foto solta entra no vídeo', true)
+    t.conferir('vídeo solto: segura', await solta('.dc-linha', ['solto.mp4', 'video/mp4'])); const j = p.getByRole('dialog'); await j.getByRole('list', { name: 'Ordem dos vídeos' }).getByText('solto.mp4').waitFor(); t.conferir('vídeo solto abre Mais vídeos com ele', await j.getByRole('list', { name: 'Ordem dos vídeos' }).locator('li').count() === 1); await t.foto(p, 'soltou')
+    await solta('[role=dialog]', ['outro.mp4', 'video/mp4']); await j.getByText('outro.mp4').waitFor(); t.conferir('com a janela aberta, só ela recebe', await j.getByRole('list', { name: 'Ordem dos vídeos' }).locator('li').count() === 2); await p.context().close()
+  },
+  ...[[390, 844], [360, 640]].map(([largura, altura]) => async () => {      // celular: aviso dentro da tela e fora do vídeo; nomes inteiros; o código é para outro celular
+    const p = await t.editor({ largura, altura, dedo: true })
+    for (let k = 0; k < 3; k++) { await p.getByRole('button', { name: /^Desfazer \(/ }).tap(); await p.waitForTimeout(260) }
+    const m = await p.evaluate(() => { const l = [...document.querySelectorAll('[data-avisos] > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.height), v = document.querySelector('.dc-video').getBoundingClientRect(); return { n: l.length, de: Math.round(l[0].left), ate: Math.round(l[0].right), fora: l[0].top >= v.bottom } })
+    t.conferir(`${largura}: um aviso por vez, dentro da tela e fora do vídeo`, m.n === 1 && m.de >= 0 && m.ate <= largura && m.fora, JSON.stringify(m))
+    await p.evaluate(() => window.dispatchEvent(new Event('destaq:adicionar-video'))); const j = p.getByRole('dialog'); await j.getByRole('button', { name: 'Escolher vídeos' }).tap(); await j.getByRole('list', { name: 'Ordem dos vídeos' }).waitFor()
+    const cortado = await j.locator('li .truncate').evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)); t.conferir(`${largura}: nome e hora dos vídeos inteiros`, !cortado.length, cortado.join(' · '))
+    await j.getByRole('button', { name: 'Trazer do celular' }).tap(); await j.getByText('O código é para trazer de outro celular.').waitFor(); t.conferir(`${largura}: diz que o código é para outro celular`, true); await p.context().close()
+  }),
 ]
 await emParalelo(blocos.map((f) => () => f().catch((e) => t.conferir('bloco até o fim', false, String(e.message).slice(0, 900)))), 4)
 await t.fim()

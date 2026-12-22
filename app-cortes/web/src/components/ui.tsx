@@ -228,12 +228,12 @@ export function Interruptor({ ligado, mudar, rotulo, descricao, desativado, comp
   }
   if (!rotulo) return botao
   return (
-    <label className={cx('flex cursor-pointer items-start justify-between gap-4', compacto ? 'py-1' : 'py-2')}>
+    <label className={cx('flex cursor-pointer justify-between gap-4', descricao ? 'items-start' : 'items-center', compacto ? 'py-1' : 'py-2')}>
       <span className="min-w-0">
         <span id={idRotulo} className="block text-[14px] text-texto">{rotulo}</span>
         {descricao && <span id={idDesc} className="mt-0.5 block text-[12px] leading-[18px] text-texto3">{descricao}</span>}
       </span>
-      <span className="pt-0.5">{botao}</span>
+      <span className={cx('flex', !!descricao && 'pt-0.5')}>{botao}</span>
     </label>
   )
 }

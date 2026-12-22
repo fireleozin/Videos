@@ -137,7 +137,10 @@ function BotaoAbrirDados() {
 function BarraLateral() {
   const { atividade, sistema } = useApp()
   const nav = useNavigate()
-  useAtalho('n', () => nav('/estudio'))
+  // no Destaq Cut, começar é um projeto dele, não um lote do Estúdio. A tela já tem o botão forte: aqui ele é discreto
+  const noDestaq = !!useMatch('/destaq-cut/*')
+  const comecar = () => nav(noDestaq ? '/destaq-cut?novo=1' : '/estudio')
+  useAtalho('n', comecar)
   return (
     <aside className="flex h-full w-[236px] shrink-0 flex-col border-r border-linha bg-painel/70 px-3 pb-3 pt-4 min-[1400px]:w-[248px] baixa:pt-3 curta:pb-2">
       {/* px-2.5: o "D" começa na mesma linha dos ícones do menu (o nav tem -mx-1 px-1, que se anulam) */}
@@ -147,11 +150,12 @@ function BarraLateral() {
       </Link>
 
       <button
-        onClick={() => nav('/estudio')}
-        className="mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl bg-primario px-3.5 text-[15px] font-semibold text-primario-texto shadow-[inset_0_1px_0_#ffffff33] transition-[background-color,transform] duration-150 hover:bg-primario-hover active:scale-[.97] active:bg-primario-pressionado baixa:mt-3 baixa:h-10 curta:mt-2.5 curta:h-9"
+        onClick={comecar}
+        className={cx('mt-5 flex h-11 shrink-0 items-center gap-2 rounded-xl px-3.5 text-[15px] font-semibold transition-[background-color,transform] duration-150 active:scale-[.97] baixa:mt-3 baixa:h-10 curta:mt-2.5 curta:h-9',
+          noDestaq ? 'border border-linha2 bg-painel2 text-texto hover:bg-painel3' : 'bg-primario text-primario-texto shadow-[inset_0_1px_0_#ffffff33] hover:bg-primario-hover active:bg-primario-pressionado')}
       >
         <Plus className="h-[18px] w-[18px]" strokeWidth={2.4} />
-        <span className="flex-1 text-left">Novo lote</span>
+        <span className="flex-1 text-left">{noDestaq ? 'Projeto novo' : 'Novo lote'}</span>
         <kbd className="rounded-md bg-white/15 px-1.5 text-[12px] font-medium leading-5">N</kbd>
       </button>
 
@@ -376,12 +380,12 @@ export function Layout() {
   useSinalDaJanela()
   // 1.7.2: trocou de tela: a página nova começa do topo (o <main> rola, não a janela). Com âncora (#secao), quem rola
   // é a própria tela, até a seção.
-  const { pathname, hash } = useLocation()
+  const { pathname, search, hash } = useLocation()
   // Destaq Cut: funciona também em janela estreita e no celular (as outras telas pedem 1000 px)
   const noDestaq = !!useMatch('/destaq-cut/*')
   const noEditor = !!useMatch('/destaq-cut/:id')
   const [gaveta, setGaveta] = useState(false)
-  useEffect(() => { setGaveta(false) }, [pathname])
+  useEffect(() => { setGaveta(false) }, [pathname, search])
   useEffect(() => {
     if (!gaveta) return
     const esc = (e: KeyboardEvent) => e.key === 'Escape' && setGaveta(false)

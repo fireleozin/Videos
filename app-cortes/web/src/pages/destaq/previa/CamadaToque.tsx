@@ -163,7 +163,16 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
   }
 
   // no celular, os ajustes ficam no lugar da linha do tempo: tocar no vídeo leva a eles
-  const escolherNoVideo = (a: Alvo) => { escolher({ tipo: 'item', id: a.i.id }); abrirLinha(false) }
+  const escolherNoVideo = (a: Alvo) => {
+    // a prévia muda de tamanho com o dedo ainda em cima: o clique que vem depois cairia no vídeo e daria play
+    if (largura === 'celular') {
+      const engolir = (e: Event) => e.stopPropagation()
+      window.addEventListener('click', engolir, { capture: true, once: true })
+      setTimeout(() => window.removeEventListener('click', engolir, true), 300)
+    }
+    escolher({ tipo: 'item', id: a.i.id })
+    abrirLinha(false)
+  }
 
   const teclas = (e: React.KeyboardEvent, a: Alvo) => {
     const d = e.shiftKey ? 5 : 1

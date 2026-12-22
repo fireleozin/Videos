@@ -79,7 +79,8 @@ function CampoTexto({ item, mudar }: P) {
   })
   // mudou por fora (desfazer, chat, outra janela)
   useEffect(() => { if (item.texto !== undefined && item.texto !== mandado.current) { mandado.current = item.texto; setTexto(item.texto) } }, [item.texto])
-  useEffect(() => { const g = guardar.current; return () => g() }, [])
+  // fechar ou recarregar a página também guarda. Na captura: antes de o controle guardar a fila, no mesmo aviso
+  useEffect(() => { const g = guardar.current; window.addEventListener('pagehide', g, true); return () => { window.removeEventListener('pagehide', g, true); g() } }, [])
   useEffect(() => {
     if (paraEscrever.id === null) return
     const t = setTimeout(() => { paraEscrever.id = null; ref.current?.focus({ preventScroll: true }); ref.current?.select(); ref.current?.scrollIntoView({ block: 'nearest' }) }, 0)

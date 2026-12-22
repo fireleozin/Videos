@@ -7,28 +7,30 @@ import { Aviso, Botao, BotaoIcone, Modal, useConfirmar } from '../../components/
 import { cx, plural } from '../../lib/formato'
 import { AvisoRecusados, ListaVideos, OutrosJeitos, PERGUNTA_CELULAR, useVideosEscolhidos } from './EscolhaVideos'
 import { useEditor } from './editor'
+import { TrazerArquivo } from './TrazerArquivo'
 
 export const pedirMaisVideos = () => window.dispatchEvent(new Event('destaq:adicionar-video'))
 
 export function AcrescentarVideos() {
   const { relogio } = useEditor()
-  const [aberto, setAberto] = useState(false)
+  const [aberto, setAberto] = useState<File[] | null>(null)
   useEffect(() => {
-    const abrir = () => { relogio.pausar(); setAberto(true) }
+    const abrir = () => { relogio.pausar(); setAberto([]) }
     window.addEventListener('destaq:adicionar-video', abrir)
     return () => window.removeEventListener('destaq:adicionar-video', abrir)
   }, [relogio])
-  return aberto ? <Janela fechar={() => setAberto(false)} /> : null
+  return <><TrazerArquivo maisVideos={(f) => { relogio.pausar(); setAberto(f) }} />{aberto && <Janela soltos={aberto} fechar={() => setAberto(null)} />}</>
 }
 
-function Janela({ fechar }: { fechar: () => void }) {
+function Janela({ soltos, fechar }: { /** arquivos que a pessoa já soltou no editor */ soltos: File[]; fechar: () => void }) {
   const { controle, projeto, irPara, salvar } = useEditor()
   const toast = useToast()
   const confirmar = useConfirmar()
   const [erro, setErro] = useState('')
   const [indo, setIndo] = useState(false)
   const v = useVideosEscolhidos({ aoMexer: () => setErro('') })
-  const { videos, prontos, chegando, arrastando, recebendo } = v
+  const { videos, prontos, chegando, arrastando, recebendo, enviar } = v
+  useEffect(() => { if (soltos.length) enviar(soltos) }, [soltos, enviar])
   const vivo = useRef(true)
   useEffect(() => { vivo.current = true; return () => { vivo.current = false } }, [])
 
@@ -67,7 +69,7 @@ function Janela({ fechar }: { fechar: () => void }) {
   }
   const nada = !videos.length
   return (
-    <Modal aberto fechar={() => void sair()} semPadding largura="max-w-[600px]">
+    <Modal aberto fechar={() => void sair()} semPadding largura="max-w-[600px] max-[479px]:-mx-3 max-[479px]:w-[calc(100%+24px)] max-[479px]:shrink-0">
       <div className="dc-toque" aria-label="Mais vídeos no projeto" role="group">
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 rounded-t-2xl border-b border-linha bg-painel px-4 py-2.5 min-[700px]:px-5">
           <h3 className="text-[15px] font-semibold text-texto">Mais vídeos no projeto</h3>

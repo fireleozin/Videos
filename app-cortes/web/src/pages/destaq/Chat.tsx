@@ -9,9 +9,12 @@ import { useEditor } from './editor'
 import { CampoChat } from './chat/CampoChat'
 import { Cartao, Exemplo } from './chat/Cartao'
 import { exemplosDaFala } from './chat/exemplos'
+import { cancelarEspera, useEsperasIA } from './chat/esperaIA'
+import { Lendo } from './chat/PedidoIA'
 
 export function Chat() {
-  const { conversa, controle, projeto } = useEditor()
+  const { id, conversa, controle, projeto } = useEditor()
+  const lendo = useEsperasIA(id, controle)
   const caixa = useRef<HTMLDivElement>(null)
   const miolo = useRef<HTMLDivElement>(null)
   const noFim = useRef(true)
@@ -86,7 +89,14 @@ export function Chat() {
           <div ref={miolo} className="flex min-h-full flex-col justify-end gap-2.5 py-3">
             {visiveis.length ? visiveis.map((m, k) => (m.de === 'eu'
               ? <Minha key={m.id} m={m} deNovo={() => { setTrocadas((x) => [...x, m.id]); void controle.pedir(m.texto, m.agulha ?? null, m.selecionado ?? null) }} />
-              : <DoApp key={m.id} m={m} pergunta={[...visiveis.slice(0, k)].reverse().find((x) => x.de === 'eu')} responder={responder} />)) : <Convite />}
+              : <DoApp key={m.id} m={m} pergunta={[...visiveis.slice(0, k)].reverse().find((x) => x.de === 'eu')} responder={responder} />)) : !lendo.length && <Convite />}
+            {/* pedidos à IA de antes de sair do projeto ou recarregar */}
+            {lendo.map((x) => (
+              <div key={x.pedido} role="group" aria-label="Pedido à IA" className="dc-toque flex flex-col gap-2.5">
+                <Minha m={{ id: x.pedido, de: 'eu', texto: x.frase }} deNovo={() => {}} />
+                <div className="rounded-card border border-linha bg-painel2/60 px-3 py-2.5"><Lendo cancelar={() => cancelarEspera(id, x.pedido)} /></div>
+              </div>
+            ))}
           </div>
         </div>
         {novas && <Botao tam="sm" icone={ArrowDown} onClick={descer} className="!absolute bottom-2 left-1/2 -translate-x-1/2 border-linha2 !bg-painel3 shadow-flutua">Novas respostas</Botao>}
