@@ -7,6 +7,7 @@ ideias saem só do texto. Os gatilhos seguem os de `efeitos.py`, com três difer
 Como escolhe: junta candidatos com peso, sorteia nada (mesma entrada = mesma saída) e vai pondo o mais forte de cada
 pedaço de 5 min, respeitando distância, teto e o que a pessoa já pôs ou recusou. Nunca corta.
 """
+import bisect
 import hashlib
 import math
 import re
@@ -54,22 +55,161 @@ REACOES = {
 SOZINHAS = {"consegui", "conseguimos", "deu certo", "ganhei", "ganhamos", "errei", "olha isso"}
 SO_ZOOM = {"olha isso"}
 VOCATIVO = {"mano", "cara", "gente", "galera", "familia", "velho", "moleque"}
+# estas são leves por natureza. As outras ("meu Deus", "que ódio", "deu ruim") servem para graça e para desgraça: sem
+# um sinal de graça por perto (ou canal de jogos), ganham no máximo o zoom. Lista de assunto sério nunca é completa.
+LEVES = {"que mico", "paguei mico", "passei vergonha", "errei", "errei tudo", "vacilei", "fiz besteira", "bati a meta",
+         "batemos a meta", "consegui", "conseguimos", "deu certo", "ganhei", "ganhamos", "travou tudo"}
+GRACA = re.compile(r"^(ri|rir|rindo|rimos|riu|risadas?|risos?|engracad\w*|k{2,}|(ha){2,}h?|(he){2,}|mico|zoando|zoeira|"
+                   r"brincando|brincadeira|pegadinha|piada|palhac\w+|bobeira|besteira|sorvete|festa|churrasco|gol)$")
+GRACA_S = 12.0
 NEGA = {"nao", "nunca", "se", "quase", "sem", "nem", "quando"}
 MOTIVO = {"choque": "reagiu com surpresa", "fail": "contou que deu errado", "vergonha": "passou vergonha",
           "raiva": "ficou com raiva", "vitoria": "comemorou"}
 MOLDES = {
     "choque": ["Sério isso?", "Como assim?"], "fail": ["Quem nunca?", "Acontece..."],
     "vergonha": ["Quem nunca?", "Faz parte"], "raiva": ["Paciência..."], "vitoria": ["Mereceu!", "Isso aí!"],
-    "corrida": ["Compensou?", "E aí, compensa?"],
 }
-# assunto sério por perto: nada de brincadeira (meme, comentário) nem de zoom na reação
-SERIO = re.compile(r"^(falec\w+|velorio|enterro|enterrei|luto|cancer|tumor|suicid\w+|depressao|estupr\w+|"
-                   r"abus(o|ou|ada|ado)|uti|quimio\w*|hospital|internad[oa]|aborto|"
-                   r"acidente|assalt\w+|sequestr\w+|violencia|agredid\w+)$")
-PARENTE = {"pai", "mae", "avo", "irmao", "irma", "filho", "filha", "tio", "tia", "primo", "prima", "amigo", "amiga",
-           "marido", "esposa", "mulher", "cachorro", "cachorra", "sogro", "sogra", "vo", "emprego", "bebe"}
-PERDA = {"perdi", "perdeu", "perdemos", "morreu", "morrer", "morte"}
-SERIO_S = 30.0
+# Assunto sério por perto: nada de brincadeira, de valor ou número pulando na tela, nem de zoom na reação. Procura no
+# texto sem acento, com "|" entre as frases. Primeiro saem as expressões inocentes; na dúvida, conta como sério.
+_GENTE = (r"(?:pai|mae|avo|vo|irmao|irma|filh[oa]s?|ti[oa]|prim[oa]|amig[oa]|marido|esposa|mulher|"
+          r"namorad[oa]|cachorr[oa]|gat[oa]|sogr[oa]|espos[oa]|bebe|vizinh[oa]|colega|sobrinh[oa]|net[oa]|"
+          r"familia|crianca|menin[oa])")
+INOCENTE = re.compile(r"\b(?:" + "|".join([
+    r"(?:quase )?(?:morr\w+|mort[oa]s?) d[eo] (?:rir|fome|sono|calor|frio|vergonha|medo|saudades?|vontade|cansaco|"
+    r"sede|amor(?:es)?|tedio|inveja|raiva|cansad[oa]|coracao|tanto rir|preguica|ciumes|curiosidade)",
+    r"(?:bateria|motor|celular|internet|assunto|carro|moto|notebook|planta|wifi) (?:ja )?(?:morreu|morto|morta)",
+    r"morreu (?:a|o) (?:bateria|motor|celular|internet|assunto|carro|moto|conversa|wifi)",
+    r"morr(?:eu|e) (?:aqui|ali) o assunto", r"(?:ta|tao|esta|estava|tava)(?: me)? matando(?: a pau)?",
+    r"mat(?:a|ar|ei|ou|ando) (?:a |essa |minha )?(?:fome|saudades?|aula|curiosidade|charada|prova|sede|vontade|"
+    r"serie|questao|tempo|barata|mosquito|pernilongo)", r"mat(?:ar|ei|ou) (?:o tempo|a pau|uma barata|um mosquito)",
+    r"roub(?:ou|a|ando|ei) (?:a cena|o show|a atencao|meu coracao|a ideia|um beijo|a brisa|a batata|a comida|"
+    r"meu lanche|meu lugar)", r"(?:preco|valor|gasolina|conta|taxa|absurdo)[^|]{0,25} (?:assalto|roubo|facada)",
+    r"(?:assalto|roubo|facada) (?:esse|essa|o|a) (?:preco|valor|gasolina|conta|taxa)", r"facada no bolso",
+    r"assalt\w+ a geladeira", r"tiro (?:certo|certeiro|e queda|no pe|de meta)",
+    r"pres[oa]s? (?:no|na|nesse|nessa|em) (?:transito|engarrafamento|congestionamento|elevador|farol|marginal|"
+    r"banheiro|fila|casa|dentes?)", r"cabelo preso",
+    r"me bateu (?:uma|um|aquel[ae]|fome|sono|saudades?|vontade|preguica|a|o)",
+    r"bat\w+ (?:a |minha |essa )?(?:meta|palmas?|recorde|papo|perna|foto|cartao|ponto|massa|claras?|bolo)",
+    r"bat\w+ (?:um|uma|o|a|na|no) (?:papo|prato|foto|recorde|bola|porta|fome|massa|bolo|liquidificador|meta|"
+    r"record|ponto)", r"cris[ei]s? de (?:riso|risada)", r"ataque de (?:riso|risada|fofura)",
+    r"filme\w* de (?:terror|guerra|panico)", r"signo de cancer", r"(?:sou|e) de cancer", r"canceriano",
+    r"arma secreta", r"corpo (?:mole|inteiro|a corpo)", r"guerra de \w+", r"acidente de percurso",
+    r"atropel\w+ (?:as|nas) palavras", r"afogad[oa]s? (?:em|de) (?:trabalho|conta|servico|ovo|leite)",
+    r"enterr\w+ o pe", r"doente por", r"(?:e|sao|bolo|coisa) de morrer", r"cinto (?:ficou |ta |esta )?preso",
+    r"viciad[oa]s? (?:em|nesse|nessa|nisso) (?:cafe|serie|doce|chocolate|jogo|musica|academia)",
+    r"chor\w+ de (?:rir|tanto rir|alegria|emocao|felicidade)", r"chor\w+ rindo",
+    r"devendo (?:uma|um|esse|essa|video|nada|voces|explicacao)",
+    r"ansiedade (?:pra|para|de) (?:ver|chegar|comecar|abrir)", r"doi de (?:tao|rir)",
+    r"(?:perdi|perdeu) (?:o|a|meu) (?:chinelo|onibus|chave|hora|jogo|partida|aposta|voo)",
+    r"apanh\w+ (?:do jogo|pra|para|dessa|desse|da) \w+", r"(?:live|festa|jogo|chat|pista|churrasco) pegou fogo",
+]) + r")\b")
+# em canal de jogos isto é só a partida; o resto da lista (parente, doença, luto...) vale igual
+SERIO_ACAO = [
+    r"tiros", r"tiroteio\w*", r"(?:um|deu|leve[iu]|levou|tom(?:ei|ou)|teve|de|a) tiro", r"bala(?: perdida|zio|co)",
+    r"balead\w+", r"(?:uma|a|com|de|na) armas?", r"armad[oa]s?", r"revolver\w*", r"pistola", r"fuzil", r"esfaque\w+",
+    r"facadas?", r"(?:com|puxou|sacou|apont\w+|mostrou) (?:uma |a )?faca", r"cano na", r"na minha cabeca",
+    r"faca (?:na mao|no pescoco|na barriga)", r"mata(?:r|ram)", r"matou", r"morr(?:eu|er|eram|endo|ia|ido|e|em)",
+    r"mort(?:e|es|o|os|a|as)", r"execut(?:ado|aram|ou)", r"assassin\w+", r"homicid\w+",
+    r"corpos? (?:na|no|em|estendid\w|cai\w+|mort\w|jogad\w|ali|la)", r"cadaver\w*", r"defunt\w+", r"sangue",
+    r"sangrando", r"atropel\w+", r"capot\w+", r"roubad[oa]s?", r"roubaram", r"me roub\w+", r"roubo",
+    r"roubou (?:o|a|meu|minha|tudo)", r"furt\w+", r"ladr(?:ao|oes)", r"bandid\w+", r"assalt\w+", r"refe(?:m|ns)",
+    r"bomba (?:explod\w+|caseira)", r"explosao", r"granada",
+    r"(?:foi|ta|esta|ficou|fui|foram|levad[oa]|estava|tava) pres[oa]s?", r"prenderam", r"cadeia", r"prisao",
+    r"presidio", r"algem\w+", r"levaram (?:o |a |todo )?(?:meu|minha|nosso|nossa|tudo|dinheiro)", r"me render\w+",
+    r"rendid[oa]s?", r"arromb\w+", r"incendio", r"pegou fogo", r"ferid[oa]s?", r"feriu", r"guerra",
+]
+SERIO_SEMPRE = [
+    # violência, abuso e crime
+    r"me bat(?:eu|ia|eram|endo)", r"bat(?:eu|ia|endo|er) (?:em mim|n[oae] (?:\w+ )?" + _GENTE + r")",
+    r"apanh(?:ei|ou|ava|ando)", r"espanc\w+", r"agress\w+", r"agredi\w*", r"(?:um|deu|levei|levou) (?:soco|murro)s?",
+    r"tapa na cara", r"bater(?:am|em) n[oae]s? (?:minha |meu |dela |dele )?" + _GENTE,
+    r"pass(?:ou|ava|aram) a mao em", r"tent(?:ou|aram) me", r"intimacao", r"estupr\w+", r"abus\w+",
+    r"coisas? horrive\w+", r"quebra(?:va)? tudo (?:em|dentro de) casa", r"padrasto", r"assedi\w+", r"pedofil\w+",
+    r"molest\w+", r"violen\w+", r"tortur\w+", r"ameac\w+", r"sequestr\w+", r"latrocini\w+", r"feminici\w+",
+    r"perseguid\w+", r"stalker", r"extor\w+", r"golpista", r"cai (?:no|num|em) golpe", r"trafic\w+", r"faccao",
+    r"milicia\w*", r"penitenciaria", r"(?:peg(?:ou|ar)|deu|levou|tomou) \w+ anos (?:de|para|pra)", r"juiz deu",
+    r"delegacia", r"medida protetiva",
+    # doença e saúde
+    r"infart\w+", r"enfart\w+", r"avc", r"derrame cerebral", r"(?:um|teve|sofreu) derrame", r"cancer\w*", r"tumor\w*",
+    r"leucemia", r"metasta\w+", r"quimio\w*", r"radioterapia", r"hemodialise", r"alzheimer", r"parkinson",
+    r"convuls\w+", r"epilep\w+", r"aneurisma", r"(?:em|de|no|do) coma", r"covid", r"pneumonia", r"hiv", r"biopsia",
+    r"cirurgi\w+", r"hospita\w+", r"ambulancia", r"samu", r"uti", r"upa", r"respirador", r"entubad\w+", r"intubad\w+",
+    r"intern(?:ad[oa]s?|acao|aram|ou)", r"tetraplegic\w+", r"paraplegic\w+", r"amput\w+", r"overdose", r"doencas?",
+    r"doentes?", r"transplante", r"pass(?:ou|ei|ando|ar) mal", r"desmai\w+", r"fratur\w+",
+    r"quebr(?:ou|ei|aram) (?:a perna|o braco|a costela|a bacia|a coluna|o pescoco)", r"pronto socorro", r"cadeirante",
+    r"(?:coracao|rins?|pulmao|figado) \w* ?par(?:ou|aram)", r"no coracao", r"nodulos?", r"malign[oa]s?", r"esperanca",
+    r"sem respirar", r"aparelhos", r"nao (?:anda|andou|enxerga|reconhece|fala|mexe) mais", r"sequela\w*",
+    r"risco de vida", r"(?:de|alto|em) risco", r"engoliu", r"parou de respirar", r"parada cardiaca", r"desengan\w+",
+    r"(?:doenca|estado|fase|paciente) terminal", r"ficou (?:ceg|paralitic)\w+", r"envenen\w+",
+    # acidente com gente e desastre
+    r"acidentes?", r"acidentad\w+", r"machuc\w+", r"vitimas?", r"afog\w+", r"enchente", r"desab\w+", r"soterr\w+",
+    r"desmoron\w+", r"desaparecid[oa]s?", r"queimaduras?", r"batida feia", r"tomb(?:ou|aram)", r"passou por cima",
+    r"caiu d[oa] (?:ponte|predio|laje|telhado|moto|andar)", r"arrastad[oa]s?", r"fatal", r"inunda\w+", r"levou tudo",
+    r"bateu de frente",
+    # morte e luto
+    r"falec\w+", r"velorio\w*", r"enterr(?:o|ei|ar|amos|aram|ou)", r"sepult\w+", r"cemiterio", r"funeral",
+    r"funeraria", r"caixao", r"(?:de|em|no|o|do|meu) luto", r"orfa\w*", r"viuv\w+", r"descans(?:e|ou) em paz",
+    r"missa de setimo", r"foi pro ceu", r"ela? se foi", r"tumulo\w*", r"nunca mais \w+",
+    _GENTE + r" (?:partiu|sumiu|desapareceu)", r"faz falta", r"in memoriam", r"ossada",
+    r"nao (?:resistiu|sobreviveu)", r"partiu (?:cedo|dessa)", r"nao ta mais (?:aqui|entre)",
+    r"sacrific(?:ar|aram|amos|ad\w)",
+    r"(?:perdi|perdeu|perdemos|perderam|perder|perda d[oae]) (?:\w+ ){0,2}(?:" + _GENTE + r"|emprego|casa)",
+    _GENTE + r"[^|]{0,25} (?:morr\w+|mort[oae])", r"(?:morr\w+|mort[oae])[^|]{0,20} " + _GENTE,
+    # saúde mental e vício
+    r"suicid\w+", r"se mat(?:ou|ar)", r"me matar", r"tir(?:ou|ar) a (?:propria )?vida", r"depress\w+",
+    r"(?:sair|levantar) da cama", r"ansiedade", r"panico", r"burnout", r"surt(?:ou|ei|o|ando)", r"psiquiatr\w+",
+    r"automutil\w+", r"crise de choro", r"(?:nao|sem) (?:quer\w*|vontade de) (?:mais )?viver",
+    r"vontade de (?:sumir|morrer)", r"anorexia", r"bulimia", r"bipolar", r"esquizofren\w+", r"trauma\w*",
+    r"(?:acabar|acabo) com (?:tudo|a minha vida)", r"desist\w+ d[ae] vida", r"remedio controlado", r"terapia",
+    r"(?:usa|usar|usava|usando|de) drogas?", r"drogas", r"crack", r"cocaina", r"viciad[oa]s?", r"alcoolatra",
+    r"alcoolismo", r"recaida", r"clinica de recuperacao",
+    # família, gravidez e trabalho
+    r"divorci\w+", r"separacao", r"(?:me|nos|se) separ\w+", r"separei d[aeo]", r"me traiu",
+    r"tra(?:id[oa]|icao|indo|ia)", r"casamento acabou", r"acabou o casamento", r"me (?:deixou|largou|abandonou)",
+    r"nao vejo (?:mais )?(?:meu|minha|meus|minhas)", r"foi embora com", r"divorcio",
+    r"termin(?:ei|ou|amos|aram) (?:comigo|o namoro|o casamento|o noivado|meu namoro|meu casamento)",
+    r"pensao alimenticia", r"guarda d(?:o|a|os|as) \w+", r"abandon\w+", r"abort\w+", r"prematur\w+",
+    r"gravidez de risco", r"incubadora", r"eclampsia", r"sangramento", r"natimort\w+", r"demiti\w+", r"demiss\w+",
+    r"(?:me )?mand(?:ado|ada|aram|ou) (?:\w+ )?embora", r"desempreg\w+", r"(?:pass\w+|com|a) fome com",
+    r"passa\w* fome", r"passei fome", r"me dispens\w+", r"sem (?:nada|teto|emprego|casa)", r"firma fechou",
+    r"empresa (?:fechou|quebrou)", r"morador\w* de rua",
+    # dívida
+    r"agiota\w*", r"endividad\w+", r"dividas?", r"devendo", r"nome sujo", r"banco (?:vai|quer) tomar",
+    r"perder a casa", r"(?:aluguel|parcela|conta)s? atrasad\w+", r"cortaram (?:a|minha) (?:luz|agua)",
+    r"despej(?:o|ad\w+)", r"falencia", r"fali(?:u|mos)?", r"penhor\w*", r"oficial de justica", r"serasa",
+    r"cheque especial",
+    # ofensa e preconceito
+    r"racis\w+", r"preconceit\w+", r"homofob\w+", r"transfob\w+", r"xenofob\w+", r"intolerancia", r"nazis\w+",
+    r"injuria", r"humilh\w+", r"macac[oa]", r"gente do (?:meu|seu|teu) tipo", r"minha (?:religiao|cor|raca|fe)",
+    r"por causa d[ao] minha", r"xingaram", r"bullying", r"(?:me|nos) xing\w+", r"ofend\w+", r"macumba\w*",
+    r"blasfem\w+",
+]
+# incerto: segura a brincadeira e o valor só ali perto; o zoom pode
+DELICADO = [
+    r"morri", r"matei", r"policia\w*",
+    r"bat(?:i|eu|eram|emos) (?:o|no|na|a|meu) (?:\w+ )?(?:carro|moto|traseira|poste|muro)", r"bateram no meu",
+    r"brig(?:a|as|ou|uei|aram)", r"chor(?:ei|ando|ou|ar|ava|avam)", r"trist\w+", r"sofr\w+", r"desesper\w+",
+    r"medico", r"remedios?", r"exames?", r"dor(?:es)?", r"doendo", r"oracao", r"ora(?:r|ndo|mos) por",
+    r"rez(?:a|ar|ando) por", r"missa", r"culto", r"deficien\w+", r"autis\w+", r"sindrome", r"desgraca\w*",
+    r"tragedi\w+", r"tragic\w+", r"perigos\w+", r"processo", r"advogad\w+", r"prejuizo", r"golpe",
+]
+
+
+def _uniao(partes: list) -> re.Pattern:
+    return re.compile(r"\b(?:" + "|".join(partes) + r")\b")
+
+
+_RX_SERIO = _uniao(SERIO_SEMPRE + SERIO_ACAO)
+_RX_SERIO_JOGO = _uniao(SERIO_SEMPRE)
+_RX_DELICADO = _uniao(DELICADO)
+_RX_DELICADO_JOGO = _uniao(DELICADO[2:])               # "morri" e "matei" são a partida
+# dado da própria pessoa: o valor dito junto da conta, do saldo ou da senha não vai para a tela
+_RX_CONTA = _uniao([r"(?:minha|numero da|da|na) conta (?:e|numero) \w+", r"agencia", r"senha", r"saldo", r"cpf", r"rg"])
+SERIO_ANTES, SERIO_DEPOIS, DELICADO_S = 20.0, 45.0, 12.0     # o assunto continua depois da palavra
+# de que valor a pessoa está falando: estes são a notícia do vídeo e valem mesmo pequenos
+ASSUNTO = re.compile(r"^(metas?|recordes?|total|fatur\w+|fechei|fechamos|fechou|sobrou|lucr\w+|rendeu|gorjetas?|"
+                     r"guard(ei|ar)|juntei|juntar|investi\w*)$")
+PEQUENO = 20.0
 # "!" de cumprimento ou de chamada não é ênfase
 SOCIAL = {"dia", "tarde", "noite", "valeu", "obrigado", "obrigada", "tchau", "falou", "inscreve", "like", "link",
           "beijo", "galera", "pessoal", "oi", "ola", "bemvindos", "comenta", "salve", "familia"}
@@ -169,7 +309,7 @@ class _Mapa:
 class _Fala:
     """Palavras de um vídeo, prontas para procurar."""
 
-    def __init__(self, palavras: list, ate: float, mapa: _Mapa, vid: str):
+    def __init__(self, palavras: list, ate: float, mapa: _Mapa, vid: str, jogo: bool = False):
         ws = []
         for w in palavras or []:
             try:
@@ -205,8 +345,21 @@ class _Fala:
             if j - i >= 6:
                 self.sensivel.append((ws[i][0] - 0.05, ws[j - 1][1] + 0.05, PESSOAL))
             i = max(j, i + 1)
-        self.serio = [ws[i][0] for i in range(n) if SERIO.match(self.toks[i])
-                      or (self.toks[i] in PERDA and PARENTE & set(self.toks[max(0, i - 3):i + 4]))]
+        # texto corrido da fala, para achar assunto sério por expressão e não só por palavra
+        partes, self.lugar, p = [], [], 0
+        for tk, fecha in zip(self.toks, self.fecha):
+            peca = (tk or "#") + (" | " if fecha else " ")
+            self.lugar.append(p)
+            partes.append(peca)
+            p += len(peca)
+        texto = INOCENTE.sub(lambda m: "#" * len(m[0]), "".join(partes))
+        self.serio = self._quando(_RX_SERIO_JOGO if jogo else _RX_SERIO, texto)
+        self.delicado = self._quando(_RX_DELICADO_JOGO if jogo else _RX_DELICADO, texto)
+        self.graca = [w[0] for w, x in zip(ws, self.toks) if GRACA.match(x)]
+        self.conta = self._quando(_RX_CONTA, texto)
+
+    def _quando(self, rx: re.Pattern, texto: str) -> list:
+        return [self.ws[bisect.bisect_right(self.lugar, m.start()) - 1][0] for m in rx.finditer(texto)]
 
     def fim(self, i: int) -> float:
         """Fim plausível da palavra (o Whisper às vezes a estica por cima do silêncio)."""
@@ -217,7 +370,22 @@ class _Fala:
         return any(x < b and a < y for x, y, _ in self.sensivel)
 
     def eh_serio(self, t: float) -> bool:
-        return any(abs(t - x) < SERIO_S for x in self.serio)
+        return any(x - SERIO_ANTES < t < x + SERIO_DEPOIS for x in self.serio)
+
+    def eh_delicado(self, t: float) -> bool:
+        return self.eh_serio(t) or any(abs(t - x) < DELICADO_S for x in self.delicado)
+
+    def tem_graca(self, t: float) -> bool:
+        return any(abs(t - x) < GRACA_S for x in self.graca)
+
+    def assunto(self, i: int) -> bool:
+        """O valor da palavra i é o assunto da frase (meta, total do dia, gorjeta, recorde)?"""
+        a = b = i
+        while a > 0 and self.frase[a - 1] == self.frase[i]:
+            a -= 1
+        while b + 1 < len(self.ws) and self.frase[b + 1] == self.frase[i]:
+            b += 1
+        return any(ASSUNTO.match(x) for x in self.toks[max(a, i - 8):min(b, i + 8) + 1])
 
     def perto(self, i: int, antes: int, depois: int) -> set:
         return set(self.toks[max(0, i - antes):i + depois + 1])
@@ -370,6 +538,13 @@ def _exclamacoes(f: _Fala) -> list:
     return out
 
 
+def _mostrou(f: _Fala) -> list:
+    """"olha essa vista", "olha aqui o painel": a pessoa está mostrando alguma coisa."""
+    return [i for i in range(len(f.toks) - 1)
+            if f.toks[i] == "olha" and f.frase[i] == f.frase[i + 1] and (i == 0 or f.toks[i - 1] not in NEGA)
+            and f.toks[i + 1] in ("isso", "isto", "esse", "essa", "esses", "essas", "aqui", "ali", "este", "esta")]
+
+
 def _picos(f: _Fala, db) -> list:
     """[(i, peso)] das palavras ditas bem mais alto que as vizinhas (5 s para cada lado); mesma regra de
     efeitos.picos_de_voz, sem numpy e sem comparar todas com todas."""
@@ -421,7 +596,7 @@ def _pausas(falas: dict, minimo: float, vel: float) -> str | None:
 
 
 # ------------------------------------------------------------------ candidatos
-def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool) -> list:
+def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool, jogo: bool = False) -> list:
     """[{k, peso, video, ini, fim, motivo, ...}]. k: zoom | texto | meme | comentario."""
     out = []
 
@@ -430,12 +605,16 @@ def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool) -> list:
 
     corrida = "corrida" in perfil
     for i, txt, v in _valores(f, corrida):
-        t, peso = f.ws[i][0], 3.0 if v >= 50 else 2.7 if v >= 10 else 2.3
-        por("texto", peso, t, "falou de dinheiro", texto=txt, estilo="dinheiro")
-        if corrida and any(x in ("corrida", "viagem", "tocou", "aceitei") and abs(w[0] - t) < 5
-                           for w, x in zip(f.ws[max(0, i - 12):i + 10], f.toks[max(0, i - 12):i + 10])):
-            por("comentario", 1.9, t + 1.2, "falou quanto pagou a corrida", molde="corrida")
+        t, importa = f.ws[i][0], f.assunto(i)
+        if f.eh_delicado(t) or any(abs(t - x) < DELICADO_S for x in f.conta):
+            continue
+        if v < PEQUENO and not importa and not txt.startswith("MENOS"):
+            continue
+        por("texto", 3.2 + (v >= 50) * 0.1 if importa else 2.5 if v >= 50 else 2.1, t, "falou de dinheiro", texto=txt,
+            estilo="dinheiro", importa=importa)
     for i, txt, motivo in _medidas(f, corrida):
+        if f.eh_serio(f.ws[i][0]):
+            continue
         por("texto", 2.4, f.ws[i][0], motivo, texto=txt, estilo="contorno")
     for i, j, tipo, fr in _reacoes(f):
         t, fim = f.ws[i][0], f.fim(j)
@@ -444,13 +623,16 @@ def _candidatos(vid: str, f: _Fala, db, perfil: set, longo: bool) -> list:
         por("zoom", 2.2, t - 0.1, MOTIVO[tipo])
         # brincadeira só quando a reação fecha a frase ("não acredito."); "caraca, tô cansado" pede no máximo o zoom
         solta = f.fecha[j] or (j + 1 < len(f.ws) and f.toks[j + 1] in VOCATIVO and f.fecha[j + 1])
-        if fr in SO_ZOOM or not solta:
+        if fr in SO_ZOOM or not solta or f.eh_delicado(t) or not (jogo or fr in LEVES or f.tem_graca(t)):
             continue
         if "meme" in perfil:
             vao = f.ws[j + 1][0] - fim if j + 1 < len(f.ws) else 0.0
             por("meme", 2.6 if vao >= 0.6 else 2.3, fim + 0.05, MOTIVO[tipo], etiqueta=tipo, vao=vao)
         if "comentario" in perfil:
             por("comentario", 2.25, fim + 0.25, MOTIVO[tipo], molde=tipo)
+    for i in _mostrou(f):
+        if not f.eh_serio(f.ws[i][0]):
+            por("zoom", 2.0, f.ws[i][0] - 0.1, "mandou olhar")
     for i, peso in _picos(f, db):
         por("zoom", peso, f.ws[i][0] - 0.1, "falou mais alto")
     if not longo:                       # em vídeo comprido, só ideia forte
@@ -482,6 +664,7 @@ class _Ocupado:
         self.mapa, self.limite = mapa, limite
         self.fixos, self.recusados, self.mudos, self.sem_legenda = [], [], [], []
         self.postos, self.textos, self.refs = [], set(), set()       # postos: [(k, [posições])]
+        self.dinheiro = 0
         self.contagem = {"zoom": 0, "texto": 0, "meme": 0, "comentario": 0}
         self.blocos: dict = {}
         blocos = max(1, math.ceil(mapa.total / BLOCO_S))
@@ -496,6 +679,7 @@ class _Ocupado:
                 self.postos.append((k, pos))
             if i.get("por") == "sugestao":
                 self._contar(k, pos)
+                self.dinheiro += k == "texto" and i.get("estilo") == "dinheiro"
         for p in proj.get("pedidos") or []:
             for o in p.get("ops") or []:
                 if isinstance(o, dict) and "sugestao" in (p.get("por"), o.get("por")) and o.get("inicio") is not None:
@@ -523,11 +707,20 @@ class _Ocupado:
     def cheio(self) -> bool:
         return sum(self.contagem.values()) >= self.limite
 
-    def cabe(self, c: dict, pos: list) -> bool:
+    def cota_dinheiro(self, fim: bool) -> int:
+        """Quantos "R$" cabem. Primeiro só os 3 mais importantes; os outros no fim, sem passar do número das demais
+        ideias mais um, para o vídeo não virar uma sequência de valores."""
+        teto_r = max(1, math.ceil(self.limite * 0.3))
+        outras = sum(self.contagem.values()) - self.dinheiro
+        return min(teto_r, max(2, outras + 1)) if fim else min(teto_r, 3)
+
+    def cabe(self, c: dict, pos: list, fim: bool = False) -> bool:
         k, vid, a, b = c["k"], c["video"], c["ini"], c["fim"]
         maximo = {"zoom": math.ceil(self.limite * 0.5), "texto": math.ceil(self.limite * 0.5),
                   "meme": min(6, max(1, self.limite // 4)), "comentario": min(4, max(1, self.limite // 5))}[k]
         if self.cheio() or self.contagem[k] >= maximo or self.blocos.get(int(pos[0] // BLOCO_S), 0) >= self.cota:
+            return False
+        if c.get("estilo") == "dinheiro" and self.dinheiro >= self.cota_dinheiro(fim):
             return False
         if min(pos) < INICIO_S[k] or max(pos) + (b - a) > self.mapa.total - FIM_S:
             return False
@@ -557,6 +750,7 @@ class _Ocupado:
     def por(self, c: dict, pos: list):
         self.postos.append((c["k"], pos))
         self._contar(c["k"], pos)
+        self.dinheiro += c.get("estilo") == "dinheiro"
         self._lembrar(c)
 
 
@@ -628,13 +822,13 @@ def _operacao(c: dict, grupo: str) -> dict:
 
 
 # ------------------------------------------------------------------ o que o app chama
-def _ler_falas(ctx: dict, mapa: _Mapa) -> dict:
+def _ler_falas(ctx: dict, mapa: _Mapa, jogo: bool = False) -> dict:
     out = {}
     for vid, d in (ctx.get("falas") or {}).items():
         if vid not in mapa.pedacos or not isinstance(d, dict) or not d.get("palavras"):
             continue
         ate = _f(d.get("ate_s"), 0.0) - 3.0 if d.get("estado") == "ouvindo" else math.inf  # a ponta ainda muda
-        f = _Fala(d["palavras"], ate, mapa, vid)
+        f = _Fala(d["palavras"], ate, mapa, vid, jogo)
         # vizinhas sem corte no meio (para não contar como pausa o que já foi tirado)
         f.junto = [mapa.sobra(vid, f.ws[i][0]) > f.ws[i + 1][0] - f.ws[i][0] for i in range(len(f.ws) - 1)]
         out[vid] = f
@@ -649,8 +843,8 @@ def sugerir(ctx: dict, cfg: dict | None = None) -> list:
     limite = teto(mapa.total)
     if not limite or _parou(ctx):
         return []
-    falas = _ler_falas(ctx, mapa)
-    perfil = PERFIS[tipo_do_canal(proj, cfg or {}, ctx.get("opcoes_canal"))]
+    tipo = tipo_do_canal(proj, cfg or {}, ctx.get("opcoes_canal"))
+    falas, perfil = _ler_falas(ctx, mapa, tipo == "games"), PERFIS[tipo]
     grupo = f"sg{int(_f((proj.get('prox') or {}).get('n'), 1))}"
 
     pausas, regra = proj.get("pausas") or {}, None
@@ -669,7 +863,8 @@ def sugerir(ctx: dict, cfg: dict | None = None) -> list:
     for vid in sorted(falas):
         if _parou(ctx):
             return []
-        cands += _candidatos(vid, falas[vid], (ctx.get("energia") or {}).get(vid), perfil, mapa.total > 900)
+        cands += _candidatos(vid, falas[vid], (ctx.get("energia") or {}).get(vid), perfil, mapa.total > 900,
+                             tipo == "games")
     # o mais forte de cada 5 min primeiro, depois o segundo de cada um...: as ideias não se juntam no começo
     blocos: dict = {}
     for c in cands:
@@ -686,16 +881,22 @@ def sugerir(ctx: dict, cfg: dict | None = None) -> list:
 
     oc, acervo = _Ocupado(proj, mapa, limite), _Acervo(ctx.get("buscar_acervo"))
     vao_vale, escolhidas = jeito == "manter" and regra is None, []
-    for n, (_, _, _, _, c) in enumerate(fila):
+    # duas voltas: primeiro os valores que são notícia e todo o resto; depois os valores comuns, se couberem
+    comum = [x[4].get("importa") is False for x in fila]
+    for n, (volta, (_, _, _, _, c)) in enumerate([(0, x) for x, y in zip(fila, comum) if not y] + [(1,
+                                                                                                    x) for x in fila]):
         if oc.cheio() or (n % 200 == 0 and _parou(ctx)):
             break
+        if c.get("posta") or (volta and "importa" not in c):
+            continue
         if not mapa.onde(c["video"], round(c["ini"], 2)):
             c["ini"] += 0.1                                    # a folga de antes da palavra caiu num corte
         if not _completar(c, oc, acervo, mapa, str(proj.get("id") or ""), vao_vale):
             continue
         pos = mapa.onde(c["video"], c["ini"])
-        if pos and oc.cabe(c, pos):
+        if pos and oc.cabe(c, pos, bool(volta)):
             oc.por(c, pos)
+            c["posta"] = True
             escolhidas.append((pos[0], c))
     if _parou(ctx):
         return []

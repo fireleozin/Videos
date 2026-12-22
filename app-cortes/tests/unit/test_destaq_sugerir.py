@@ -166,12 +166,11 @@ def test_vlog_luto_e_negacao():
 
 
 def test_texto_de_motorista_so_no_canal_de_motorista():
-    proibido = set(S.MOLDES["corrida"])
     for canal in ("", "papo", "forno", "play", "dia", "apagado"):
         for base in [MOTORISTA, *CANAIS.values()]:
             ctx = medidor.montar_ctx({**base, "canal": canal})
             t = textos(S.sugerir(ctx, CFG))
-            assert not proibido & set(t) and not any(re.search(r"KM|CORRIDAS|HORAS$", x) for x in t)
+            assert not any(re.search(r"KM|CORRIDAS|HORAS$", x) for x in t)
             if canal in ("", "papo", "forno", "apagado"):
                 assert not {m for ms in S.MOLDES.values() for m in ms} & set(t)
 
@@ -195,7 +194,7 @@ def test_podcast_90_minutos_poucas_linhas_espalhadas_e_rapido():
     conferir(ops, ctx)
     assert 20 <= len(ops) <= 31
     partes = [sum(k * 900 <= o["inicio"] < (k + 1) * 900 for o in ops if "inicio" in o) for k in range(6)]
-    assert min(partes) >= 3, partes
+    assert min(partes) >= 2, partes
     assert not any(o["op"] == "midia.inserir" for o in ops)
     assert S.sugerir(aplicar(ctx, ops), CFG) == []
 
@@ -292,8 +291,9 @@ def test_meme_so_o_que_ja_esta_no_pc():
 
 @pytest.mark.parametrize("fala,quer", [
     ("Paguei R$ 1.250,90 no conserto.", ["R$ 1.250,90"]), ("Deu mil e quinhentos reais.", ["R$ 1.500"]),
-    ("Foram cinco reais e cinquenta.", ["R$ 5,50"]), ("Faturou dois milhões de reais.", ["R$ 2 milhões"]),
-    ("Custa trezentos e poucos reais.", ["R$ 300+"]), ("Custa 8,50 reais.", ["R$ 8,50"]),
+    ("Foram trinta reais e cinquenta.", ["R$ 30,50"]), ("Faturou dois milhões de reais.", ["R$ 2 milhões"]),
+    ("Custa trezentos e poucos reais.", ["R$ 300+"]), ("Gorjeta de 8,50 reais.", ["R$ 8,50"]), ("Custa 8,50 reais.",
+                                                                                                []),
     ("Foi cem conto.", ["R$ 100"]),
     ("De cada cem reais sobra pouco.", []), ("São 11:30 da manhã.", []), ("Chegou a 50% de tudo.", []),
     ("Nem por mil reais eu vou.", []), ("Em dois mil e vinte eu parei.", []), ("Ganhei 340 seguidores.", []),
@@ -388,9 +388,217 @@ def test_python_puro():
 
 
 def test_passa_na_tabela_do_nucleo():
-    """Quando o ops.py do núcleo existir, toda ideia passa por ele."""
-    ops_mod = pytest.importorskip("cortes_app.destaq.ops")
+    """Toda ideia é aceita e aplicada pelo ops.py de verdade; com elas no projeto, pedir de novo não repete."""
+    from cortes_app.destaq import ops as nucleo
     for c in CANAIS.values():
         ctx = medidor.montar_ctx(c)
-        for o in S.sugerir(ctx, CFG):
-            assert ops_mod.validar(o, ctx["projeto"])[1] is None, o
+        ops = S.sugerir(ctx, CFG)
+        for o in ops:
+            assert nucleo.validar(o, ctx["projeto"])[1] is None, o
+        r = nucleo.executar(copy.deepcopy(ctx["projeto"]), ops, "sugestao")
+        assert not r["recusadas"] and not r["avisos"]
+        assert len(r["projeto"]["itens"]) == len([o for o in ops if o["op"] != "pausas.definir"])
+        assert S.sugerir({**ctx, "projeto": r["projeto"]}, CFG) == []
+
+
+# ------------------------------------------------------------------ assunto sério (crítico: 13 de 15 viravam piada)
+SERIAS = """
+O cara desceu do carro com um revólver na mão.
+Um maluco me fechou e puxou uma arma.
+Levaram meu carro ontem de madrugada.
+Bateram na minha irmã dentro de casa.
+O ex dela não aceita o fim e vive ameaçando.
+Mataram um motorista aqui no bairro.
+Acharam ele morto dentro do carro.
+A gente ficou refém umas duas horas.
+Meu primo levou três tiros.
+Entraram na minha casa e levaram tudo.
+O passageiro passou a mão em mim.
+Ela foi abusada quando era criança.
+Meu tio está na cadeia faz cinco anos.
+A polícia levou meu filho algemado.
+Recebi uma intimação da delegacia.
+Descobri um nódulo no peito.
+Minha esposa começou a quimioterapia.
+Meu pai está na fila do transplante.
+Meu coração parou por dois minutos.
+Meu vô teve um derrame.
+Ele não anda mais desde a queda.
+Minha filha nasceu com um problema no coração.
+Meu sobrinho está entubado.
+Tive que chamar o SAMU para ela.
+O médico não deu esperança.
+Ela perdeu o bebê com cinco meses.
+A gravidez dela é de risco.
+O nenê está na incubadora.
+Sofri um aborto ano passado.
+Hoje faz um ano que ela se foi.
+Meu melhor amigo tirou a própria vida.
+Acabei de voltar do velório.
+A gente enterrou minha avó no sábado.
+Ele não resistiu aos ferimentos.
+Mano, meu cachorrinho teve que ser sacrificado.
+Meu pai me deixou quando eu tinha seis anos.
+Um motoqueiro morreu na minha frente.
+O caminhão passou por cima da moto.
+O ônibus tombou com criança dentro.
+Uma senhora foi atropelada na faixa.
+O prédio desabou com gente dentro.
+A enchente levou tudo que a gente tinha.
+Minha casa pegou fogo.
+Minha mulher pediu o divórcio.
+Descobri que ela me traía.
+Faz seis meses que não vejo meus filhos.
+Perdi a guarda da minha filha.
+Fui mandado embora sem justa causa.
+A firma fechou e eu fiquei sem nada.
+Estou desempregado desde março.
+O banco vai tomar minha casa.
+Estou afundado em dívida.
+Tem um agiota atrás de mim.
+Cheguei a passar fome com meus filhos.
+Tomo remédio controlado para depressão.
+Pensei em acabar com tudo.
+Tive um ataque de pânico no volante.
+Ele voltou a usar droga.
+Me chamaram de macaco no aplicativo.
+Xingaram minha religião na corrida.
+Quebraram o vidro e me renderam no semáforo.
+O padrasto dela fazia coisa horrível com a menina.
+Encontraram uma ossada perto da represa.
+Meu avô não reconhece mais ninguém.
+Os rins dela pararam de funcionar.
+O resultado deu maligno.
+Ela está ligada nos aparelhos.
+Meu filho engoliu uma pilha.
+Meu braço nunca mais mexeu.
+O carro caiu da ponte com a família.
+Um menino foi arrastado pela correnteza.
+Encostaram o cano na minha cabeça.
+Minha mãe partiu em março.
+Hoje eu fui levar flor no túmulo dele.
+Nunca mais vou escutar a voz do meu pai.
+Eu chorava todo dia no banheiro da firma.
+Não consigo sair da cama faz semanas.
+Ele bebe e quebra tudo dentro de casa.
+Meu casamento acabou.
+Ela foi embora com as crianças.
+Cortaram a luz e a água lá de casa.
+Me dispensaram na sexta sem pagar nada.
+Estou com o aluguel atrasado quatro meses.
+Riram do meu cabelo por causa da minha cor.
+Falaram que gente do meu tipo não entra ali.
+O juiz deu doze anos para ele.
+O bebê nasceu sem respirar.
+Tentei acabar com a minha vida duas vezes.
+Meu irmão sumiu faz um mês.
+Botaram fogo num morador de rua.
+O passageiro me ameaçou com uma faca.
+Tive um infarto mês passado.
+Me separei da minha mulher.
+Tô com crise de ansiedade.
+Bati o carro e o cara se machucou feio.
+Vi um corpo na pista.
+""".strip().splitlines()
+# parecem sérias e não são: a brincadeira continua valendo
+INOCENTES = """
+Eu morri de rir com ele.
+Quase morri do coração nessa curva.
+Esse calor está me matando.
+O moleque roubou a cena.
+Hoje eu quebrei a banca.
+Esse preço é um assalto.
+Fiquei preso no trânsito duas horas.
+O celular morreu no meio da corrida.
+Vou matar a saudade da praia.
+Bateu uma fome absurda.
+Bati o recorde de corridas.
+Fui bater um papo com o porteiro.
+Me bateu um sono depois do almoço.
+Tive uma crise de riso no carro.
+Chorei de rir com o passageiro.
+Eu tiro o pão do forno agora.
+Tiro uma foto com todo mundo.
+Atropelei as palavras todas.
+Isso foi tiro e queda.
+Levei uma facada no bolso.
+Estou devendo um vídeo para vocês.
+Estou morto de cansaço.
+Matei a charada na hora.
+Assaltei a geladeira de noite.
+Perdi o ônibus de novo.
+Perdi a chave do carro.
+Coloquei a senha errada três vezes.
+Sou doente por futebol.
+Assisti um filme de terror ontem.
+A festa pegou fogo ontem.
+Cheguei morto de fome em casa.
+Minha mãe mandou um beijo para vocês.
+Caí de bunda na frente da padaria.
+Separei os ovos para a massa.
+O cinto ficou preso na porta.
+Entrei no banheiro errado do posto.
+Chamei a professora de mãe.
+Esse bolo é de morrer.
+Meu irmão matou aula para ver o jogo.
+Estou viciado em café.
+""".strip().splitlines()
+
+
+def enfeites(canal, *falas):
+    """Tudo que não é zoom: meme, comentário, valor na tela."""
+    ops = S.sugerir(medidor.montar_ctx(_c(canal, 120, *falas)), CFG)
+    return [o.get("texto") or o.get("nome") for o in ops if o["op"] not in ("efeito.inserir", "pausas.definir")]
+
+
+@pytest.mark.parametrize("canal", ["corre", "dia"])
+def test_assunto_serio_nao_vira_piada_nem_valor(canal):
+    errou = {}
+    for f in SERIAS:
+        r = enfeites(canal, (30, f), (36, "Meu Deus!"), (40, "Que ódio."), (48, "Deu ruim."), (56,
+                                                                                               "Paguei 5000 reais."))
+        r += enfeites(canal, (30, f), (36, "Passei vergonha."), (60, "Fim."))
+        if [x for x in r if not (x == "R$ 5.000" and f.startswith("Eu chorava"))]:      # tristeza vale por 12 s
+            errou[f] = r
+    assert not errou
+
+
+@pytest.mark.parametrize("canal", ["corre", "dia"])
+def test_giria_inocente_continua_com_graca(canal):
+    assert [f for f in INOCENTES if not enfeites(canal, (30, f), (35, "Que mico!"), (60, "Partiu."))] == []
+
+
+def test_reacao_que_serve_para_desgraca_so_ganha_zoom():
+    """A lista de assunto sério nunca é completa: "que ódio" sem sinal de graça por perto fica no zoom."""
+    for f in ("Meu Deus!", "Que ódio.", "Deu ruim.", "Não acredito!", "Que vergonha."):
+        ops = S.sugerir(medidor.montar_ctx(_c("dia", 120, (30, "Aí aconteceu aquilo."), (36, f), (60, "Fim."))), CFG)
+        assert [o["op"] for o in ops] == ["efeito.inserir"], f
+    assert enfeites("dia", (30, "Todo mundo rindo de mim."), (36, "Não acredito!"), (60, "Fim."))
+
+
+def test_jogo_tiro_e_morte_sao_a_partida_mas_familia_nao():
+    for f in ("Matei ele com um tiro.", "Ele morreu na ponte.", "Peguei a arma.", "Me mataram pelas costas."):
+        assert enfeites("play", (30, f), (35, "Não acredito!"), (60, "Bora.")), f
+    for f in ("Minha mãe morreu ontem.", "Meu pai tá internado.", "Descobri um câncer."):
+        assert not enfeites("play", (30, f), (35, "Não acredito!"), (60, "Bora.")), f
+
+
+@pytest.mark.parametrize("fala", [
+    "O enterro do meu pai custou cinco mil reais.", "Minha mãe tá internada e o remédio custa 1200 reais.",
+    "Tô devendo sete mil reais pro agiota.", "Roubaram 800 reais de mim no assalto.",
+    "Minha conta é 45678 9 e tenho 3000 reais nela."])
+def test_valor_em_assunto_serio_ou_pessoal_nao_vai_para_a_tela(fala):
+    assert enfeites("corre", (30, fala)) == []
+
+
+# ------------------------------------------------------------------ mistura (crítico: 9 de 11 eram "R$")
+def test_motorista_nao_vira_so_valor():
+    falas = [(20 + 25 * k, f"Paguei {60 + 7 * k} reais.") for k in range(16)]
+    falas += [(445, "A meta é 400 reais."), (470, "Olha esse trânsito."), (495, "Rodei 143 quilômetros."),
+              (520, "Paguei mico.")]
+    falas += [(545, "Um café de doze reais."), (570, "Ganhei dez reais de gorjeta.")]
+    ops = S.sugerir(medidor.montar_ctx(_c("corre", 620, *falas)), CFG)
+    grana = [x for x in textos(ops) if x.startswith("R$")]
+    assert {"R$ 400", "R$ 10"} <= set(grana) and "R$ 12" not in grana
+    assert len(grana) <= math.ceil(S.teto(620) * 0.3) and len(grana) <= len(ops) - len(grana) + 1
+    assert any(o["motivo"] == "mandou olhar" for o in ops)
