@@ -36,12 +36,14 @@ MAX_PEDIDOS = 500         # pedidos guardados para desfazer (os mais velhos feit
 _PERTO = 0.002            # s: beiradas a menos disso são a mesma
 
 TRANSICOES = ["flash", "preto", "zoom", "desfoque", "glitch"]
+ESTILOS_LEGENDA = ["padrao", "caixa", "karaoke", "pulo", "enfase", "explosao", "uma_palavra", "minimalista", "revelar",
+                   "marca_texto", "empilhado", "neon", "editorial", "conversa", "branca"]     # os de config.py (há teste)
 EFEITOS = {               # duração em segundos: padrão, mínima e máxima
     "zoom": {"nome": "Zoom", "dur": 1.7, "min": 0.3, "max": 4.0, "campos": ("intensidade", "fica")},
     "tremor": {"nome": "Tremor", "dur": 0.6, "min": 0.2, "max": 3.0, "campos": ("intensidade",)},
     "congelar": {"nome": "Imagem parada", "dur": 1.0, "min": 0.3, "max": 5.0, "campos": ("zoom_lento", "acrescenta")},
     "velocidade": {"nome": "Velocidade", "dur": 3.0, "min": 0.4, "max": 7200.0, "campos": ("velocidade", "rampa")},
-    "replay": {"nome": "Replay", "dur": 2.0, "min": 0.5, "max": 6.0, "campos": ("velocidade",)},
+    "replay": {"nome": "Replay", "dur": 2.0, "min": 0.5, "max": 6.0, "campos": ("velocidade", "vezes")},
     "transicao": {"nome": "Transição", "dur": 0.5, "min": 0.1, "max": 0.5, "campos": ("estilo", "trecho")},
     "raiva": {"nome": "Raiva", "dur": 1.5, "min": 0.4, "max": 4.0, "campos": ("intensidade",)},
     "continua": {"nome": "Continua...", "dur": 3.0, "min": 1.5, "max": 8.0, "campos": ("texto",)},
@@ -68,7 +70,8 @@ _TEXTO = {"texto": _c("texto", max=160, linhas=4), "estilo": _c("opcao", valores
           "animacao": _c("opcao", valores=["pop", "aparecer", "nenhuma"]), "inteiro": _c("bool")}
 _EFEITO = {"intensidade": _c("opcao", valores=["suave", "leve", "media", "forte"]), "fica": _c("bool"),
            "zoom_lento": _c("bool"), "acrescenta": _c("bool"), "velocidade": _c("num", min=0.25, max=16.0),
-           "rampa": _c("bool"), "estilo": _c("opcao", valores=TRANSICOES), "texto": _c("texto", max=40, linhas=2)}
+           "rampa": _c("bool"), "estilo": _c("opcao", valores=TRANSICOES), "texto": _c("texto", max=40, linhas=2),
+           "vezes": _c("int", min=1, max=4)}        # replay: quantas vezes repete
 _MIDIA = {"origem": _c("opcao", valores=["meme", "som", "pronto", "animacao", "emoji", "arquivo"]), "ref": _c("ref"),
           "midia": _c("opcao", valores=["video", "imagem", "som"]), "nome": _c("texto", max=80, linhas=1),
           "pos": _c("pos"), "volume_db": _c("num", min=-60, max=12), "mudo": _c("bool"), "comeco": _c("seg"),
@@ -149,7 +152,7 @@ OPS = {
 
 REGRAS = {
     "legenda.ligada": _c("bool"), "legenda.tamanho": _c("num", min=40, max=200), "legenda.altura": _c("num", min=5, max=95),
-    "legenda.cor": _c("cor"), "legenda.cor_destaque": _c("cor"), "legenda.estilo": _c("chave"),
+    "legenda.cor": _c("cor"), "legenda.cor_destaque": _c("cor"), "legenda.estilo": _c("opcao", valores=ESTILOS_LEGENDA),
     "legenda.caixa_alta": _c("bool"), "legenda.fundo": _c("bool"), "legenda.palavras_por_vez": _c("int", min=1, max=6),
     "legenda.dinheiro": _c("dinheiro"), "legenda.hora": _c("opcao", valores=["algarismo", "extenso"]),
     "legenda.numeros": _c("opcao", valores=["algarismo", "extenso"]),
@@ -297,7 +300,8 @@ def _campo(spec: dict, v, proj: dict, nome: str = ""):
             raise Recusa("Não conheço essa opção.")
         return v
     if t == "ref":         # nome no acervo, ou arquivo DENTRO da pasta do projeto: nunca um caminho do PC
-        if (not isinstance(v, str) or not 0 < len(v) <= 200 or v != v.strip() or v.startswith("/") or ".." in v
+        if (not isinstance(v, str) or not 0 < len(v) <= 200 or v != v.strip() or v.startswith("/")
+                or {"", ".", ".."} & set(v.split("/"))
                 or re.search(r'[\\:*?"<>|\x00-\x1f]', v)):
             raise Recusa("Não achei esse arquivo.")
         return v
@@ -1663,8 +1667,13 @@ def _cob_valendo(n: dict, num, ligar: bool) -> list | None:
     if not isinstance(n.get("base"), list):
         return None
     linhas = [(k, c) for k, c in n.get("cob_velha") or []]
-    linhas += [(p["n"], p["cob"]) for p in n["pedidos"] if p.get("cob") and (ligar if p["n"] == num else p.get("ligado"))]
+    linhas += [(_vez(p), p["cob"]) for p in n["pedidos"] if p.get("cob") and (ligar if p["n"] == num else p.get("ligado"))]
     return sorted(linhas, key=lambda x: x[0])
+
+
+def _vez(ped: dict) -> int:
+    """Em que ordem o pedido entrou no vídeo. É o número dele, menos quando ele esperou a fala ou uma resposta."""
+    return ped.get("vez") or ped["n"]
 
 
 def _marca(num) -> int:
@@ -2037,19 +2046,143 @@ def registrar(proj: dict, ops: list, por: str = "mao", frase_pedida: str = "", r
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
 
 
+_ESPERANDO = ("pendente", "esperando")
+
+
 def _podar(n: dict) -> None:
     """Guarda só os últimos pedidos (os velhos feitos à mão saem primeiro). O que eles cortaram continua valendo."""
     sobra = len(n["pedidos"]) - MAX_PEDIDOS
     if sobra <= 0:
         return
-    fora = [p for p in n["pedidos"][:-50] if p["por"] == "mao"][:sobra]
-    fora += [p for p in n["pedidos"] if p not in fora][:sobra - len(fora)]
+    velhos = [p for p in n["pedidos"] if p.get("estado") not in _ESPERANDO]      # o que ainda espera resposta não sai
+    fora = [p for p in velhos[:-50] if p["por"] == "mao"][:sobra]
+    fora += [p for p in velhos if p not in fora][:sobra - len(fora)]
     for p in fora:
         n["pedidos"].remove(p)
         if p.get("ligado"):
             n["podado"] = int(n.get("podado") or 0) ^ _marca(p["n"])
             if p.get("cob"):
-                n.setdefault("cob_velha", []).append([p["n"], p["cob"]])
+                n.setdefault("cob_velha", []).append([_vez(p), p["cob"]])
+
+
+# ---------------------------------------------------------------------------------------------------- pedidos que esperam
+def pendurar(proj: dict, resposta: dict, por: str = "chat", frase_pedida: str = "", resumo: str = "", uid: str = "",
+             quando: str = "") -> dict:
+    """Guarda um pedido que ainda não entrou no vídeo: uma pergunta para a pessoa (`pendente`) ou um pedido que depende da
+    fala que ainda não terminou (`esperando`). O mesmo `uid` de novo devolve o que já existe.
+    -> {"projeto", "pedido", "pendencia": "p3"}"""
+    novo = completar(copiar(proj))
+    if uid and uid in novo["uids"]:
+        n = novo["uids"][uid]
+        return {"projeto": novo, "pedido": next((p for p in novo["pedidos"] if p["n"] == n), None),
+                "pendencia": next((x["id"] for x in novo["pendencias"] if x["n"] == n), None)}
+    if "base" not in novo and not novo["pedidos"]:
+        novo["base"] = copy.deepcopy(novo["trechos"])
+    n = int(novo["prox"].get("n") or max([p["n"] for p in novo["pedidos"]] + [0]) + 1)
+    novo["prox"]["n"] = n + 1
+    pid = _id(novo, "p")
+    ped = {"n": n, "uid": uid, "quando": quando, "por": por, "frase": frase_pedida, "resumo": resumo or _resumo_da(resposta),
+           "estado": _espera(resposta), "ligado": False, "alvos": [], "ops": [], "inversas": []}
+    novo["pedidos"].append(ped)
+    novo["pendencias"].append({"id": pid, "n": n, "resposta": copy.deepcopy(resposta)})
+    if uid:
+        novo["uids"][uid] = n
+    _podar(novo)
+    novo["rev"] = int(novo.get("rev") or 0) + 1
+    return {"projeto": novo, "pedido": ped, "pendencia": pid}
+
+
+def _espera(resposta: dict) -> str:
+    return "esperando" if (resposta or {}).get("tipo") == "esperando" else "pendente"
+
+
+def _resumo_da(resposta: dict) -> str:
+    r = resposta or {}
+    return limpar_texto(r.get("resumo") or r.get("pergunta") or "", 2)[:300]
+
+
+def _pendencia(proj: dict, pid: str) -> dict:
+    x = _acha(proj.get("pendencias"), pid)
+    if not x:
+        raise Recusa("Esse pedido já foi respondido.")
+    return x
+
+
+def trocar_pendencia(proj: dict, pid: str, resposta: dict) -> dict:
+    """A pergunta mudou (a fala chegou e agora é preciso escolher): mesmo pedido, mesmo cartão. -> projeto"""
+    novo = completar(copiar(proj))
+    x = _pendencia(novo, pid)
+    x["resposta"] = copy.deepcopy(resposta)
+    k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == x["n"]), None)
+    if k is not None:
+        novo["pedidos"][k] = {**novo["pedidos"][k], "estado": _espera(resposta),
+                              "resumo": _resumo_da(resposta) or novo["pedidos"][k].get("resumo", "")}
+    novo["rev"] = int(novo.get("rev") or 0) + 1
+    return novo
+
+
+def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "") -> dict:
+    """O pedido que esperava entra no vídeo, com o mesmo número. Vale por cima do que entrou enquanto ele esperava.
+    -> {"projeto", "pedido": None se nada coube (e aí ele sai da lista), "recusadas", "avisos"}"""
+    base = completar(copiar(proj))
+    x = _pendencia(base, pid)
+    n = x["n"]
+    velho = next((p for p in base["pedidos"] if p["n"] == n), None) or {"n": n, "uid": "", "por": "chat", "frase": "", "quando": ""}
+    base["pendencias"] = [y for y in base["pendencias"] if y["id"] != pid]
+    if "base" not in base and not any(p.get("ligado") for p in base["pedidos"]):
+        base["base"] = copy.deepcopy(base["trechos"])
+    r = executar(base, ops, velho["por"], n)
+    novo = r["projeto"]
+    novo["rev"] = int(novo.get("rev") or 0) + 1
+    k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == n), None)
+    if not r["feitas"]:
+        if k is not None:
+            novo["pedidos"].pop(k)
+        return {"projeto": novo, "pedido": None, "recusadas": r["recusadas"], "avisos": []}
+    ped = {**velho, "quando": quando or velho.get("quando") or "", "resumo": resumo or resumir(r["feitas"], base),
+           "estado": "aplicado", "ligado": True, "alvos": r["alvos"], "ops": r["feitas"], "inversas": r["inversas"],
+           "com": _valendo(base, n)}
+    if r["cob"]:
+        ped["cob"] = r["cob"]
+    if any(p["n"] > n for p in novo["pedidos"]):         # entrou depois dos que vieram na frente
+        ped["vez"] = int(novo["prox"]["n"])
+        novo["prox"]["n"] = ped["vez"] + 1
+    if k is None:
+        novo["pedidos"].append(ped)
+    else:
+        novo["pedidos"][k] = ped
+    _podar(novo)
+    return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
+
+
+def dispensar(proj: dict, pid: str) -> dict:
+    """"Deixa pra lá": o pedido que esperava sai da lista sem mudar nada no vídeo. -> projeto"""
+    novo = completar(copiar(proj))
+    x = _pendencia(novo, pid)
+    novo["pendencias"] = [y for y in novo["pendencias"] if y["id"] != pid]
+    novo["pedidos"] = [p for p in novo["pedidos"] if p["n"] != x["n"] or p.get("estado") not in _ESPERANDO]
+    novo["rev"] = int(novo.get("rev") or 0) + 1
+    return novo
+
+
+def acertar_midias(proj: dict, estado_de) -> dict | None:
+    """Meme ou som que estava baixando chegou (ou não veio): só o `estado` do item muda, sem virar pedido. Chame também ao
+    abrir e depois de refazer: o item volta com o estado que tinha quando foi posto.
+    estado_de(origem, ref) -> "pronto" | "esperando" | "erro" | None (não sei). -> projeto novo, ou None se nada mudou."""
+    muda = {}
+    for x in proj.get("itens") or []:
+        if x.get("tipo") == "midia" and x.get("estado") in ("esperando", "erro"):
+            e = estado_de(x.get("origem"), x.get("ref"))
+            if e in ("pronto", "esperando", "erro") and e != x["estado"]:
+                muda[x["id"]] = e
+    if not muda:
+        return None
+    novo = completar(copiar(proj))
+    for x in novo["itens"]:
+        if x["id"] in muda:
+            x["estado"] = muda[x["id"]]
+    novo["rev"] = int(novo.get("rev") or 0) + 1
+    return novo
 
 
 def _virar(proj: dict, n: int, ligar: bool) -> dict:
@@ -2073,8 +2206,9 @@ def _virar(proj: dict, n: int, ligar: bool) -> dict:
 
 def desfazer(proj: dict, n: int | None = None) -> dict:
     """Desfaz um pedido (ou o último que está valendo). Recusa se não há o que desfazer."""
-    if n is None:
-        n = next((p["n"] for p in reversed(proj.get("pedidos") or []) if p.get("ligado") and p.get("estado") == "aplicado"), None)
+    if n is None:                           # o último que entrou no vídeo, mesmo que tenha sido pedido antes de outros
+        ult = max((p for p in proj.get("pedidos") or [] if p.get("ligado") and p.get("estado") == "aplicado"), key=_vez, default=None)
+        n = ult["n"] if ult else None
     if n is None:
         raise Recusa("Não há nada para desfazer.")
     return _virar(proj, int(n), False)
@@ -2110,7 +2244,7 @@ def publico(proj: dict) -> dict:
     """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas. Cada pedido ganha
     `ponto` (para onde ir) e `oculto` (só ligou ou desligou algo na mão: não vale uma linha na lista)."""
     p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox", "base", "cob_velha", "podado")}
-    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com")}, "ponto": ponto(x, proj),
+    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com", "vez")}, "ponto": ponto(x, proj),
                      "oculto": x.get("por") == "mao" and bool(x.get("ops")) and all(o["op"] == "item.ligar" for o in x["ops"])}
                     for x in proj.get("pedidos") or []]
     return p

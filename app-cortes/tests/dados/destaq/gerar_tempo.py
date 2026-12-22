@@ -74,6 +74,7 @@ CASOS = [
       edicoes=[e("velocidade", 5, 9, velocidade=4, rampa=True)]),
     c("rampa que não cabe", TUDO, [("V1", 6)], edicoes=[e("velocidade", 5, 5.6, velocidade=2, rampa=True)]),
     c("replay", TUDO, [("V1", 9), ("V1", 11), ("V1", 12)], edicoes=[e("replay", 9, 11, velocidade=0.7)]),
+    c("replay três vezes", TUDO, [("V1", 9), ("V1", 11), ("V1", 12)], edicoes=[e("replay", 9, 11, velocidade=0.5, vezes=3)]),
     c("replay dentro de uma velocidade", TUDO, [("V1", 9), ("V1", 10), ("V1", 12)],
       edicoes=[e("velocidade", 8, 12, velocidade=2), e("replay", 9, 10, velocidade=0.5)]),
     c("congelar que acrescenta tempo", TUDO, [("V1", 5.4), ("V1", 5.5), ("V1", 6)], edicoes=[e("congelar", 5.5, 7, acrescenta=True)]),

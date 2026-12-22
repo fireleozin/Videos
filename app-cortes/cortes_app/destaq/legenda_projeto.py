@@ -244,7 +244,19 @@ def escrever(corte: dict, trechos: list, calc: dict, falas: dict, cfg: dict, ap:
         avisos.append(f"Os textos na tela ficaram de fora por um erro ({type(e).__name__}).")
         ts = []
         gerar(ts)
-    return {"palavras": palavras, "textos": ts, "avisos": avisos, "exato": exato}
+    return {"palavras": palavras, "textos": ts, "avisos": avisos, "exato": exato, "esconder": esconder}
+
+
+def palavras_do_srt(leg: dict, pecas: list | None) -> list:
+    """As palavras do .srt do projeto: sem o que a pessoa escondeu e no tempo do vídeo pronto (depois da velocidade)."""
+    from .. import editor_render
+    out = []
+    for w in leg["palavras"]:
+        meio = (w[0] + w[1]) / 2
+        if not any(a <= meio < b for a, b in leg["esconder"]):
+            a, b = (editor_render.mapear_tempo(pecas, x) for x in w[:2])
+            out.append((a, max(b, a + 0.05), *w[2:]))
+    return out
 
 
 def _so_palavroes(falas: dict, cfg: dict) -> dict:

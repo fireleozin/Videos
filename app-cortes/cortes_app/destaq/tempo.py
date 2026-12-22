@@ -27,6 +27,7 @@ VEL_REPLAY = (0.5, 1.0)
 VEL_COM_SOM = 4.0            # acima disso, sem som
 PARADO_FAIXA = (0.3, 10.0)   # s de quadro parado que acrescenta tempo
 REPLAY_FAIXA = (0.3, 6.0)
+REPLAY_VEZES = 4             # no máximo
 VEL_DUR_MIN = 0.1            # s de vídeo montado para uma velocidade valer
 RAMPA_PASSO_S = 0.2          # rampa: 3 degraus de até 0,2 s na entrada e 3 na saída
 RAMPA_MIN_S = 0.1
@@ -276,7 +277,8 @@ def _passadas(corte: dict, linha: list, pausas: dict, total: int, fps: int) -> l
             if fx and fx[0][1] - fx[0][0] >= quadro(REPLAY_FAIXA[0], fps):
                 x, y = fx[0]
                 x = max(x, y - quadro(REPLAY_FAIXA[1], fps))
-                replays.append((x, y, min(max(_f(e.get("velocidade"), 0.7), VEL_REPLAY[0]), VEL_REPLAY[1])))
+                vezes = min(max(int(_f(e.get("vezes"), 1)), 1), REPLAY_VEZES)
+                replays += [(x, y, min(max(_f(e.get("velocidade"), 0.7), VEL_REPLAY[0]), VEL_REPLAY[1]))] * vezes
             continue
         v = min(max(_f(e.get("velocidade"), 0.5), VEL_FAIXA[0]), VEL_FAIXA[1])
         if abs(v - 1.0) >= 0.02:

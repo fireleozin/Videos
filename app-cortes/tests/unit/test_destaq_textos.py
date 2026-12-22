@@ -68,9 +68,9 @@ def test_texto_no_video_inteiro_e_pedaco_que_saiu():
 
 
 def test_nada_some_calado():
-    muitos = [tx(f"i{k}", k * 0.05, k * 0.05 + 1) for k in range(T.MAX_TEXTOS + 5)]
+    muitos = [tx(f"i{k}", k * 0.04, k * 0.04 + 1) for k in range(T.MAX_TEXTOS + 5)]
     ts, av = preparar(proj(*muitos))
-    assert len(ts) == T.MAX_TEXTOS and "205 textos" in av[0]
+    assert len(ts) == T.MAX_TEXTOS and "405 textos" in av[0]
     ts, av = preparar(proj(tx(texto="😂"), tx(texto="boa 😂"), tx(texto=""), tx(texto="a " * 400), tx(ligado=False)))
     assert len(ts) == 2 and len(av) == 4
 
@@ -254,3 +254,21 @@ def test_planos_e_rostos_gravados():
     assert [(round(t, 3), len(r)) for t, r in rostos] == [(0.5, 1), (3.5, 0), (6.5, 0)]
     base["V1"]["enquadramento"]["formato"] = "horizontal"                       # gravado para outro quadro: não serve
     assert LP.planos_e_rostos(corte, pecas, {"V1": False})[2] is False
+
+
+def test_trocar_300_acha_trezentos_falado():
+    ws = [[k * 0.5, k * 0.5 + 0.4, p, 0.9] for k, p in enumerate("ganhei trezentos reais e trezentos e dois. Depois trezentos".split())]
+
+    def troca(de, para):
+        return " ".join(str(w[2]) for w in L.aplicar_trocas(ws, [{"de": de, "para": para, "todas": True}], "V1"))
+    assert troca("300", "400") == "ganhei 400 reais e trezentos e dois. Depois 400"
+    assert troca("R$ 300", "R$ 400") == "ganhei R$ 400 e trezentos e dois. Depois R$ 400"
+    assert troca("300 reais", "muita grana") == "ganhei muita grana e trezentos e dois. Depois trezentos"
+
+
+def test_srt_do_projeto_esconde_e_segue_a_velocidade():
+    from cortes_app.destaq import legenda_projeto as LP
+    leg = {"palavras": [(0.0, 0.4, "oi", 0), (2.0, 2.4, "segredo", 0), (4.0, 4.4, "tchau", 0)], "esconder": [(1.5, 3.0)]}
+    assert LP.palavras_do_srt(leg, None) == [(0.0, 0.4, "oi", 0), (4.0, 4.4, "tchau", 0)]
+    pecas = [(0.0, 1.0, 1.0, False), (1.0, 5.0, 2.0, False)]
+    assert [round(w[0], 3) for w in LP.palavras_do_srt(leg, pecas)] == [0.0, 2.5]

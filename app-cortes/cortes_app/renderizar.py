@@ -3231,7 +3231,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     saida = _trocar_arquivo(temp_saida, saida)
 
     if formato == "horizontal" and not previa and legenda_projeto.mostrar(corte, ap):
-        legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
+        palavras_srt = legenda_projeto.palavras_do_srt(leg_proj, corte.get("_pecas_tempo")) if manter else palavras
+        legendas.gerar_srt(palavras_srt, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
                            hora_algarismo=bool(cfg.get("hora_algarismo")), regras=legendas._regras_numeros(ap["legenda"]))
     if meme and meme_t is not None:
         _gravar_auto(pasta_trabalho, corte.get("id", ""), "memes", meme.get("id"))
