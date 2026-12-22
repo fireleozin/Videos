@@ -357,6 +357,32 @@ def test_cancelado_depois_de_reservar_nao_envia(servidor, monkeypatch):
     assert e.value.codigo == "cancelado" and not servidor.pedidos and json.loads(uso._reservas().read_text()) == []
 
 
+def test_registro_com_a_trava_presa_nao_segura_nem_se_perde(app_isolado, monkeypatch):
+    preso = uso._Trava().__enter__()
+    try:
+        t = time.monotonic()
+        uso.registrar_uso("claude-opus-5-5", 0, 0, 1.5, "api")
+        assert 1.5 < time.monotonic() - t < 3 and uso.uso_do_mes()["usd_api"] == 0
+    finally:
+        preso.__exit__()
+    fundo = [x for x in threading.enumerate() if x.name == "ia-registro"]
+    assert fundo and not fundo[0].daemon
+    fundo[0].join(5)
+    assert uso.uso_do_mes()["usd_api"] == 1.5 and uso.uso_do_mes()["chamadas"] == 1
+
+
+@pytest.mark.parametrize("fala, nome", [
+    ("buscar a Vitória Souza", "Souza"), ("buscar a Vitória da Silva", "Silva"), ("buscar a Rosa da portaria", "Rosa"),
+    ("desembarque de Matias", "Matias"), ("buscar o Zé", "Zé"), ("meu zap é 2023 2024", "2023")])
+def test_tirar_alarme_falso_nao_solta_nome_de_pessoa(fala, nome):
+    assert nome not in filtro.Filtro().esconder(fala)
+
+
+def test_limite_em_duvida_diz_como_escrever():
+    with pytest.raises(ia.ErroIA, match="Escreva 1000 ou 1,00"):
+        uso.ler_limite("1.000")
+
+
 def test_reserva_de_processo_morto_e_devolvida(app_isolado):
     cod = ("import sys, os, time; from pathlib import Path; from cortes_app import config; from cortes_app.ia import uso\n"
            "config.DADOS = Path(sys.argv[1]); uso.reservar({'limite_mensal_usd': 1}, 0.8); print('ok', flush=True)\n"
@@ -889,21 +915,22 @@ SAI = [  # telefone escrito
     "nasci dia 12 de março de 1990", "xoxb-" + "1234567890-abcdefghij", "AKIA" + "ABCDEFGHIJKLMNOP",
     "onze nove oito duplo sete cinco quatro três dois um", "tel119" + "87654321x",
     # placa
-    "abc 1d23", "RIO2A18", "placa kwz nove a um dois", "placa bê erre a, dois e dezenove", "placa Q de queijo W E 4567",
+    "abc 1d23", "RIO2A18", "O P Q. três B quarenta e cinco", "placa kwz nove a um dois", "placa bê erre a, dois e dezenove", "placa Q de queijo W E 4567",
     "ABC1D23", "ABC-1234", "abc1d23", "abc-1234", "ABC 1D 23", "ABC\u20221D23", "A, B, C, 1, D, 2, 3",
     "á bê cê um dê dois três", "alfa bravo charlie um delta dois três",
     # endereço
     "Rua das Flores, 120", "rua das flores 120", "Rua das Flores número 120", "Rua das Flores, nº 120",
     "Rua das Flores cento e vinte", "R. das Flores, 120", "Rua 7 de Setembro, 120",
-    "Rua dos Três Irmãos, 120", "rua Vinte e Cinco de Março, 700", "R Augusta, 900", "Tv. do Sol, 45", "Beco do Batman, 30",
+    "Rua dos Três Irmãos, 120", "rua Vinte e Cinco de Março, 700", "R Augusta, 900", "Trav. Bela Vista, 14", "número 120 da rua augusta",
+    "Tv. do Sol, 45", "Beco do Batman, 30",
     "travessa dois número oito", "quadra 12 lote 5 casa 3", "SQN 210 bloco C apto 304", "número 120 da rua das flores",
     # nome dito pelo aplicativo é testado à parte; e-mail, @, link
     "fulano.x@exemplo.com.br", "fulano @ gmail . com", "fulano ponto silva arroba gmail ponto com", "@fulano_x",
     "arroba fulano underline silva", "https://exemplo.com/a?b=1", "golpe.com", "golpe.shop", "golpe ponto com ponto br",
-    "wa.me/55119", "192.168" + ".0.10", "linktr.ee/x", "youtu.be/x", "joao[arroba]x[ponto]com", "ftp://x.zz",
+    "wa.me/55119", "192.168" + ".0.10", "linktr.ee/x", "t.me/fulano", "youtu.be/x", "joao[arroba]x[ponto]com", "ftp://x.zz",
     # caminho, arquivo, chave
     "D:\\Meus vídeos\\Corrida da Ana.mp4", "C:\\Users\\João Silva\\Meus Vídeos\\corre.mp4", "Aniversario da Bia.mp4", "Ana.heic",
-    "D:\\Ana Souza", "E:\\Corre da Ana 2025", "~/Videos/ana", "%USERPROFILE%\\Ana", "file:///C:/Users/Ana%20Souza/x", CHAVE, "eyJhbGciOi" + "JIUzI1NiJ9.eyJzdWIiOiIx.abc"]
+    "D:\\Ana Souza", "D:\\Fotos da família\\pasta nova", "E:\\Corre da Ana 2025", "~/Videos/ana", "%USERPROFILE%\\Ana", "file:///C:/Users/Ana%20Souza/x", CHAVE, "eyJhbGciOi" + "JIUzI1NiJ9.eyJzdWIiOiIx.abc"]
 FICA = """fiz R$ 1.500,00 hoje|fiz 90000 1500 reais|faturei 95000 2025 foi bom|R$ 912345678|meta de 30.000 reais|das 9h às 18h30
     BMW 2015 linda|GTA 2025|EUA 2026|TOP 10 CARROS 2024|FIZ 3000 HOJE|DEU 1200 REAIS|TEM 4500 AQUI|SAO 1500 KM|BATI A META 30000
     rodei 98765 4321 km|de 2:10 a 2:40|entre 1998 e 2004|2025-2026|2500-3000 por mês|R$ 98.765-4321|12345678901 visualizações
@@ -920,7 +947,8 @@ FICA = """fiz R$ 1.500,00 hoje|fiz 90000 1500 reais|faturei 95000 2025 foi bom|R
     foi mal. mas tá bom|valeu galera.me segue|foi legal.co|bati o ponto com atraso|desceu no ponto com a filha
     a arroba do boi tá 300 reais|vinte arrobas de boi|dá um like @todos|km/h|e/ou|RTX 4090|GTX 1660 super|CDB 1010|SSD 1000|avenida Brasil, 6 da manhã
     Avenida Paulista, 3 semáforos fechados|na rua Augusta, 2 caras|na avenida das nações, 1 passageiro só|show.top|foi.pro centro
-    peguei a avenida 9 de julho às 18|embarque de Congonhas cheio|desembarque de Guarulhos|buscar a rosa que comprei|versão 1.7.4.2
+    peguei a avenida 9 de julho às 18|embarque de Congonhas cheio|buscar o Zé Delivery|buscar a Vitória da conta|desembarque de Mochilas
+    número 3 da avenida mais movimentada|em 2023 2024|liguei em 2023 2024|desembarque de Guarulhos|buscar a rosa que comprei|versão 1.7.4.2
     loteria: 21 97 45 12 33 60|dezenas 11 98 76 54 32 10|score 987654321|peguei 15 98 22 13 9 45 de corrida|a b c d 1 2 3 4
     numero do pedido 4567 8901|anota aí: 2 3 4 5 6 7 8 9|liga a luz 1 2 3 4 5 6 7 8|bota ponto net aqui|das 1h30 às 2h15|opção A:/B|texto 50\\50|e\\ou""".replace("\n    ", "|").split("|")
 

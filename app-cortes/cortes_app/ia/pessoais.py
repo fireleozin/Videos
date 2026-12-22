@@ -58,9 +58,13 @@ _CHAVE = re.compile(r"(?<![\w-])(?:sk-[\w-]{8,300}|sk_\w{12,300}|gsk_\w{8,300}|A
 _RAIZ_PC = (r"(?:(?<![A-Za-z])[A-Za-z]:[\\/]{1,2}(?=\w[^\\/\s]?\w)|\\\\(?=[\w.-]{2,}\\)|file:/{2,3}|"
             r"(?<![\w~])~/(?=\w)|%[A-Z]{4,20}%[\\/]|(?<!\w)(?i:Users|Usu[áa]rios|AppData|Documents|Downloads|"
             r"Desktop)\\|(?<![\w/.])/(?i:home|Users|mnt|media|storage|sdcard)/)")
+_JA_E_FRASE = ("e|é|que|pra|para|no|na|em|com|por|mas|a[ií]|ali|l[áa]|agora|depois|t[áa]|ok|foi|est[áa]|se|quando|"
+               "antes|hoje|por favor|n[ãa]o|pode|eu|ele|ela|bota|coloca|corta|tira|abre")
 _CAMINHO = re.compile(rf"{_RAIZ_PC}(?:{_SEG}{{1,80}}[\\/]){{0,20}}(?:{_SEG}{{1,80}}?\.(?i:{_EXT})(?!\w)|"
                       # pasta com espaço no fim ("D:\\Corre da Ana 2025"): segue enquanto vier maiúscula ou número
-                      rf"[^\\/\s:*?\"<>|]{{0,120}}(?:\s(?:d[aeo]s?\s)?[A-ZÀ-Ý0-9][^\\/\s:*?\"<>|]{{0,60}}){{0,6}})")
+                      rf"[^\\/\s:*?\"<>|]{{0,120}}(?:\s(?:d[aeo]s?\s)?[A-ZÀ-Ý0-9][^\\/\s:*?\"<>|]{{0,60}}){{0,6}}"
+                      # ou até 3 palavras minúsculas ("…\\pasta nova"), parando no que já é frase
+                      rf"(?:\s(?!(?:{_JA_E_FRASE})\b)[a-zà-ÿ][\w-]{{0,30}}(?=[\s.,;!?]|$)){{0,3}})")
 _ARQUIVO = re.compile(rf"(?<![\w.])(?:[A-ZÀ-Ý][\w-]{{0,30}}[ _](?:d[aeo]s?[ _])?){{0,5}}"
                       rf"[\w-]{{1,80}}\.(?i:{_EXT})(?!\w)")
 _TLD = r"(?:com|net|org|gov|edu|br|info|biz|shop|store|site|online|xyz|bet|dev|website|icu|gg|ly|fun|art|ee)"
@@ -70,7 +74,7 @@ _TLD_AMBIGUA = (r"(?:me|co|tv|io|app|ai|to|is|so|la|fm|cc|ws|in|it|es|de|ar|top|
 _LINK = re.compile(rf"(?<!\w)(?:h(?:tt|xx)ps?|ftp|file):\S{{1,500}}|(?<!\w)(?:javascript|vbscript):\S{{1,200}}|"
                    rf"(?<!\w)data:\w{{1,20}}/\S{{1,300}}|(?<!\w)www\.\S{{1,300}}|"
                    rf"(?<![\w.@-])(?:[\w-]{{1,63}}\.){{1,6}}{_TLD}(?:\.br)?(?![\w-])(?:/\S{{0,300}})?|"
-                   rf"(?<![\w.@-])(?:[\w-]{{2,63}}\.){{1,6}}(?!(?:{_EXT[3:-1]})\b)[a-z]{{2,12}}/[\w@]\S{{0,300}}|"
+                   rf"(?<![\w.@-])(?:[\w-]{{1,63}}\.){{1,6}}(?!(?:{_EXT[3:-1]})\b)[a-z]{{2,12}}/[\w@]\S{{0,300}}|"
                    rf"(?<!\w)[\w-]{{2,63}}\s\.\s(?:com|net|org|br|shop)(?=\s\.\sbr|\s*[.,;!?]|\s*$)(?:\s\.\sbr)?", re.I)
 _ACESSE = re.compile(rf"\b(?:acess[ea]\w*|entr[ae]m?|clica|clique|site|link|segue|visit\w+)\b.{{0,20}}?\b"
                      rf"((?:[\w-]{{1,63}}\.){{1,6}}{_TLD_AMBIGUA})(?!\w)", re.I)
@@ -293,6 +297,8 @@ def _classe(ps: list, antes: str, depois: str, pista: bool, jogo: bool) -> str:
     if tel and tam in ([2, 5, 4], [3, 5, 4], [2, 9], [3, 9], [2, 1, 4, 4], [2, 1, 8], [7, 4], [2, 2, 5, 4],
                        [2, 4, 4], [3, 4, 4],
                        [2, 8], [5, 4], [1, 4, 4], [1, 8], [4, 4], [2, 5, 2, 2]):
+        if tam == [4, 4] and all(map(_ano, grupos)) and _ANTES_DE_ANO.search(antes):
+            return ""                                     # "liguei em 2023 2024"; "meu zap é 2023 2024" é telefone
         return "telefone" if _telefone_escrito(tel, grupos, traco, pista, medida, quantia) else ""
     if set(tam) == {1}:
         parece = (pista or tel in ("cel11", "cel9") or _cpf_ok(d) or len(d) > 14 and _luhn(d)) and not _contagem(d)
@@ -315,6 +321,9 @@ def _classe_junto(d: str, tel: str, pista: bool, quantia: bool, antes: str) -> s
     if len(d) in (15, 16):
         return "cartão"
     return "telefone" if tel in ("cel9", "cel11") or tel and pista else ""
+
+
+_ANTES_DE_ANO = re.compile(r"\b(?:em|entre|desde|anos?(?: de)?)\s*$")
 
 
 def _telefone_escrito(tel: str, g: list, traco: bool, pista: bool, medida: bool, quantia: bool) -> bool:
@@ -450,15 +459,19 @@ def _placas(n: str, b: str) -> list:
 
 _NOME_DA_LETRA = {"cedilha": "c", "dablio": "w", "xis": "x", "ipsilon": "y", "erre": "r", "esse": "s", "efe": "f",
                   "ele": "l", "eme": "m", "ene": "n", "aga": "h", "jota": "j", "que": "q", "agah": "h"}
+_TRES_LETRAS = re.compile(r"(?<!\w)[A-Z][\s,.-]{1,3}[A-Z][\s,.-]{1,3}[A-Z](?!\w)")
 _FORMA_DE_PLACA = re.compile(r"[a-z]{3}\d[a-j0-9]\d\d")
 
 
-def _placas_ditas(b: str) -> list:
+def _placas_ditas(n: str, b: str) -> list:
     """Depois da palavra "placa", qualquer mistura de letra, nome de letra, número por extenso e algarismo: "placa kwz
     nove a um dois", "placa bê erre a, dois e dezenove", "placa Q de queijo W E 4567"."""
     out = []
-    for m in re.finditer(r"\bplacas?\b", b):
-        ini, pecas, i = m.end(), [], 0
+    # três letras maiúsculas soltas ("O P Q. três B quarenta e cinco") valem sem a palavra "placa"
+    comecos = [(m.end(), False) for m in re.finditer(r"\bplacas?\b", b)]
+    comecos += [(m.start(), True) for m in _TRES_LETRAS.finditer(n)]
+    for ini, colado in comecos:
+        pecas, i = [], 0
         toks = [(t.group(), t.start() + ini, t.end() + ini) for t in _FICHA_NUM.finditer(b[ini:ini + 110])]
         while i < len(toks):
             w, a, _f = toks[i]
@@ -475,7 +488,7 @@ def _placas_ditas(b: str) -> list:
             elif w.isalpha():
                 pecas.append((w if len(w) == 3 else "?", a, toks[i][2]))
             i += 1
-        for x in range(len(pecas)):
+        for x in range(1 if colado else len(pecas)):
             junto = ""
             for txt, _a, fim in pecas[x:x + 7]:
                 junto += txt
@@ -488,7 +501,7 @@ def _placas_ditas(b: str) -> list:
 
 
 # ------------------------------------------------------------------ endereço
-_VIA = r"(?:rua|avenida|av\.?|travessa|tv\.|alameda|al\.|estrada|rodovia|rod\.|praca|beco|largo|viela)"
+_VIA = r"(?:rua|avenida|av\.?|travessa|trav\.|tv\.|alameda|al\.|estrada|rodovia|rod\.|praca|beco|largo|viela)"
 _RUA = re.compile(rf"(?<!\w)({_VIA}|"
                   rf"r\.?)\s+((?:\d{{1,2}}\s+de\s+)?[a-z][a-z'-]{{0,20}}(?:\s+[a-z][a-z'-]{{0,20}}){{0,5}}?)"
                   rf"(\s*[,.]?\s+(?:n(?:umero|[o°º.]{{1,2}})?\s*)?|\s*,\s*)"
@@ -506,8 +519,10 @@ _MORA = re.compile(r"\b(?:mor[oa]|morava|endereco|minha casa|casa (?:dele|dela|e
 _LOTE = re.compile(rf"\bq(?:uadra|d)\.?\s*\w{{1,4}}[,\s]+(?:conjunto\s*\w{{1,3}}[,\s]+)?(?:lote|lt|casa|"
                    rf"bloco)\.?\s*\w{{1,4}}"
                    rf"(?:[,\s]+(?:casa|bloco|apto?|apartamento)\.?\s*\w{{1,4}})?(?!\w)|"
-                   rf"\bs[qhc][ns][a-z]?\s?\d{{2,3}}\b(?:[,\s]+(?:bloco|conjunto|casa|apto?)\s*\w{{1,4}}){{0,3}}|"
-                   rf"\bnumero\s+\d{{1,5}},?\s+[nd]a\s+{_VIA}\s+[a-z][\w'-]{{1,20}}(?:\s+[a-z][\w'-]{{2,20}}){{0,2}}")
+                   rf"\bs[qhc][ns][a-z]?\s?\d{{2,3}}\b(?:[,\s]+(?:bloco|conjunto|casa|apto?)\s*\w{{1,4}}){{0,3}}")
+_NUMERO_DA_VIA = re.compile(rf"\bnumero\s+\d{{1,5}},?\s+[nd]a\s+{_VIA}\s+"
+                            rf"(?!(?:mais|menos|que|principal|mesma|inteira)\b)"
+                            rf"[a-z][\w'-]{{1,20}}(?:\s+[a-z][\w'-]{{2,20}}){{0,2}}")
 _CAPS = re.compile(rf"(?<!\w)(?i:{_VIA}|"
                    rf"pra[çc]a)\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ý][\w'-]{{1,20}}"
                    rf"(?:\s+(?:d[aeo]s?\s+)?[A-ZÀ-Ý][\w'-]{{1,20}}){{0,4}}")
@@ -553,6 +568,7 @@ def _enderecos(n: str, b: str) -> list:
         c = _COMPLEMENTO.match(b, fim)
         out.append((m.start(), c.end() if c else fim, "endereço"))
     out += [(*m.span(), "endereço") for m in _LOTE.finditer(b)]
+    out += [(*m.span(), "endereço") for m in _NUMERO_DA_VIA.finditer(b)]    # "número 120 da rua das flores"
     for m in _CAPS.finditer(n):                           # rua sem número só é endereço quando alguém mora nela
         if _MORA.search(b[max(0, m.start() - 30):m.start()]):
             out.append((m.start(), m.end(), "endereço"))
@@ -596,6 +612,12 @@ _NAO_NOME = {"de", "da", "do", "agora", "aqui", "ali", "em", "no", "na", "e", "a
              "natal", "fortaleza", "goiania"}
 
 
+_COMERCIO = {"delivery", "lanches", "burger", "bar", "pizzaria", "mercado", "restaurante", "pneus", "motos", "veiculos"}
+_NAO_E_PESSOA = re.compile(r"(?:vitoria|gloria) d[aeo] (?:conta|vida|partida|jogo|semana|dia|noite|corrida|meta|final|"
+                           r"campeonato)\b|(?:mochila|mala|bagage[mn]|carga|mercadoria|encomenda|caixa|sacola|compra)"
+                           r"(?:s|ns)?\b")
+
+
 def _nomes(n: str, b: str) -> list:
     out = []
     for m in _CHEGADA.finditer(b):
@@ -606,6 +628,10 @@ def _nomes(n: str, b: str) -> list:
         maiuscula = n[a].isupper()
         conhecido = w.split("-")[0] in NOMES
         if m.group(2) in ("o", "a") and not maiuscula:    # "buscar a rosa que comprei"
+            continue
+        if _NAO_E_PESSOA.match(b, a):                     # "buscar a Vitória da conta", "desembarque de Mochilas"
+            continue
+        if len(pals) > 1 and n[pals[1][0]].isupper() and b[slice(*pals[1])] in _COMERCIO:    # "buscar o Zé Delivery"
             continue
         # "Buscar Fulano em 3 minutos", "corrida para Fulano iniciada": é o aplicativo falando
         voz = voz or maiuscula and bool(re.match(r"[^.!?]{0,40}?\s(?:em \w+ minutos?|iniciada|"
@@ -640,7 +666,7 @@ def achar(texto: str) -> list:
     out += [(*m.span(1), "link") for m in _ACESSE.finditer(n)] + [(*m.span(1), "link") for m in _PERFIL.finditer(b)]
     # "versão 1.7.4.2" não é endereço de rede: só com "ip" antes, ou com número grande
     out += [(*m.span(2), "link") for m in _IP.finditer(n) if m.group(1) or max(map(int, m.group(2).split("."))) >= 100]
-    out += _numeros(b) + _placas(n, b) + _placas_ditas(b) + _enderecos(n, b) + _nomes(n, b)
+    out += _numeros(b) + _placas(n, b) + _placas_ditas(n, b) + _enderecos(n, b) + _nomes(n, b)
     juntos = []
     for a, f, tipo in sorted(out, key=lambda x: (x[0], -x[1])):
         while f > a and n[f - 1] in " \n.,;":             # o ponto final da frase fica

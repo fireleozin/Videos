@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import threading
 import time
 import uuid
 from pathlib import Path
@@ -151,6 +152,10 @@ def ler_limite(v) -> float:
         if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?|\d+,\d+", t):       # 1.000,50 · 10,00
             t = t.replace(".", "").replace(",", ".")
         n = float(t) if re.fullmatch(r"[0-9]+(\.[0-9]+)?", t) and not duvida else None
+    if isinstance(v, str) and n is None and duvida:
+        inteiro = duvida.group().replace(".", "")
+        raise ErroIA("teto", f"Não sei se o limite de gasto com a IA é mil ou um. Escreva {inteiro} ou "
+                             f"{duvida.group().split('.')[0]},00 em Configurações.")
     if isinstance(n, bool) or not isinstance(n, (int, float)) or not 0 <= n < float("inf"):
         raise ErroIA("teto", "Não entendi o limite de gasto do mês com a IA. Arrume em Configurações (só o número, em "
                              "dólar) e tente de novo.")
@@ -249,13 +254,32 @@ def reservar(cfg: dict, usd: float, chat: bool = True, cancelar=None) -> str:
 
 def soltar(recibo: str) -> None:
     """Desfaz a reserva de uma chamada que terminou."""
-    if not recibo:
-        return
-    try:
-        with _Trava():
-            _tirar_reserva(recibo)
-    except Exception:  # noqa: BLE001  (vence sozinha)
-        pass
+    if recibo:
+        _com_trava(lambda: _tirar_reserva(recibo))
+
+
+def _com_trava(func) -> None:
+    """Mexe na conta do mês sem prender quem chamou: espera a vez por 2 s e, se não der, termina em segundo plano. Nunca
+    levanta. (A linha de fundo não é "daemon": o processo do lote só fecha depois de o gasto estar gravado.)"""
+    def tentar(espera: float, sem_vez: bool = False) -> bool:
+        try:
+            with _Trava(espera) as t:
+                if t.minha or sem_vez:
+                    func()
+                    return True
+        except Exception:  # noqa: BLE001  (o registro nunca derruba a resposta que já chegou)
+            pass
+        return False
+
+    def insistir() -> None:
+        # um minuto preso: grava sem esperar a vez, porque o gasto já aconteceu
+        if not any(tentar(10.0) for _ in range(6)):
+            tentar(0.0, sem_vez=True)
+    if not tentar(ESPERA_REGISTRO_S):
+        threading.Thread(target=insistir, name="ia-registro").start()
+
+
+ESPERA_REGISTRO_S = 2.0
 
 
 def _tirar_reserva(recibo: str) -> None:
@@ -268,21 +292,22 @@ def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via:
     `estimado`: a chamada foi interrompida e o gasto é a conta do app, não a do servidor."""
     if usd is None or usd != usd:
         usd = custo(modelo, entrada, saida)
-    try:
-        with _Trava():                                    # sem a trava em 15 s, grava assim mesmo: o gasto já aconteceu
-            dados, _perdeu = _ler_ou_recuperar()
-            novo = {"quando": time.time(), "mes": time.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
-                    "saida": int(saida), "usd": round(_num(usd) or 0.0, 7), "via": via, "origem": origem}
-            dados.append(dict(novo, estimado=True) if estimado else novo)
-            # o mês atual fica inteiro (o teto depende dele); do resto, só o recente
-            velhos = [d for d in dados if d.get("mes") != novo["mes"]][-2000:]
-            texto = json.dumps(velhos + [d for d in dados if d.get("mes") == novo["mes"]], ensure_ascii=False)
-            config.gravar_atomico(_arquivo_uso(), texto)
-            config.gravar_atomico(_copia(), texto)
-            if recibo:
-                _tirar_reserva(recibo)
-    except Exception:  # noqa: BLE001  (o registro nunca derruba a resposta que já chegou)
-        pass
+    novo = {"quando": time.time(), "mes": time.strftime("%Y-%m"), "modelo": modelo, "entrada": int(_num(entrada) or 0),
+            "saida": int(_num(saida) or 0), "usd": round(_num(usd) or 0.0, 7), "via": via, "origem": origem}
+    if estimado:
+        novo["estimado"] = True
+
+    def gravar() -> None:
+        dados, _perdeu = _ler_ou_recuperar()
+        dados.append(novo)
+        # o mês atual fica inteiro (o teto depende dele); do resto, só o recente
+        velhos = [d for d in dados if d.get("mes") != novo["mes"]][-2000:]
+        texto = json.dumps(velhos + [d for d in dados if d.get("mes") == novo["mes"]], ensure_ascii=False)
+        config.gravar_atomico(_arquivo_uso(), texto)
+        config.gravar_atomico(_copia(), texto)
+        if recibo:
+            _tirar_reserva(recibo)
+    _com_trava(gravar)
 
 
 def uso_do_mes(mes: str | None = None) -> dict:
