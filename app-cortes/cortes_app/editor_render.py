@@ -191,6 +191,15 @@ def normalizar_desfoques(lista) -> list:
     return out
 
 
+def avisar_desfoque_estragado(corte: dict) -> None:
+    """Destaq Cut: borrão ligado que não dá para entender (sem lugar, número em texto) não pode sumir calado."""
+    lista = [d for d in corte.get("desfoques") or [] if not isinstance(d, dict) or d.get("ligado") is not False]
+    ruins = len(lista) - len(normalizar_desfoques(lista))
+    if ruins:
+        avisar(f"{ruins} borrão que você marcou está estragado e não entrou. Marque de novo." if ruins == 1 else
+               f"{ruins} borrões que você marcou estão estragados e não entraram. Marque de novo.")
+
+
 def _trilha_do_desfoque(lista) -> list:
     """Os pontos que prestam, em ordem de tempo e aparados no quadro. Nenhum = caixa parada."""
     out = []
@@ -1251,11 +1260,13 @@ def pecas_do_projeto(corte: dict, fps: int):
 
 
 def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: bool, q_base: int = 0,
-                    s_base: float = 0.0) -> list:
-    """Filtros de uma passada do projeto: número exato de quadros na imagem e no som. q_base e s_base: o quadro e o
+                    s_base: float = 0.0, fase: tuple | None = None) -> list:
+    """Filtros de uma passada do projeto: número exato de quadros na imagem e no som. fase = (f, m, n): é um pedaço de uma passada
+    de m quadros em n, e começa f de quadro depois de x (destaq/janela.py). q_base e s_base: o quadro e o
     instante em que a entrada começa (vídeo montado em blocos, _montar_em_blocos)."""
     x, y, v, n, que = passada
     m, dd = y - x, n / fps
+    f, m, de = (fase[0], fase[1] * n / fase[2], fase[1:]) if fase else (0.0, m, (m, n))
     imagem = f"[vs{j}]trim=start_frame={x - q_base}:end_frame={y - q_base},setpts=PTS-STARTPTS"
     if m != n or que == "replay":
         if que == "replay":
@@ -1263,9 +1274,9 @@ def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: b
                        f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
         if m >= 3 * n and que == "pausa":
             imagem += f",tmix=frames={min(int(m / n), 8)}"        # rastro do movimento: não pisca
-        imagem += (f",setpts=PTS*{n}/{m},fps={fps},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
+        imagem += (f",setpts={f'(PTS-{f / fps:.7f}/TB)' if f else 'PTS'}*{de[1]}/{de[0]},fps={fps}{':start_time=0' if f else ''},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                    f"setpts=PTS-STARTPTS")
-    s0, s1 = x / fps - s_base, y / fps - s_base
+    s0, s1 = (x + f) / fps - s_base, y / fps - s_base
     out = [f"{imagem},setsar=1,format=yuv420p[pv{j}]"]
     if not com_som:
         return out
@@ -1525,6 +1536,11 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
     lib = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
 
     novos = []
+    try:                                     # só cobre o item que o render vai mesmo bipar (o de 30 s ou mais, por exemplo, não)
+        from .renderizar import _itens_ocultar   # noqa: PLC0415
+        valem = [{"video": v, "inicio": x, "fim": y} for x, y, _m, v, acao in _itens_ocultar(corte) if acao == "bipar"]
+    except Exception:  # noqa: BLE001
+        valem = oc
 
     def ja_tem(lista, vid, serve):
         for x in lista:
@@ -1536,7 +1552,7 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
         return False
 
     def coberto(vid, ini):                  # cada palavrão conta sozinho: "caralho porra" são dois bipes
-        return ja_tem(oc + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
+        return ja_tem(valem + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
 
     def liberado(vid, ini):                 # a mesma folga do renderizar._liberado
         return ja_tem(lib, vid, lambda x: abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6)

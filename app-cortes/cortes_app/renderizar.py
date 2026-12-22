@@ -409,7 +409,7 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
     for i, t in enumerate(trechos):
         inf = t["inf"]
         # +0,1 s de folga: os pedaços estão na grade de quadros e o último pode passar meio quadro do fim
-        desloca = t.get("desloca")           # destaq: som ou imagem que começam depois ficam no relógio do arquivo
+        desloca = t.get("desloca")           # som ou imagem que começam depois ficam no relógio do arquivo
         entradas += (["-ss", f"{t['a']:.3f}"] if not desloca or t["a"] > 0 else []) + ["-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
         # pedaços: (ini, fim, plano_aberto, emenda_seca, papel). plano_aberto = sem rosto na câmera (mostra tudo);
         # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
@@ -939,6 +939,9 @@ FADE_EMENDA_MANTER = 0.002
 def _trechos_manter(corte: dict, trechos: list, videos: dict, transcricoes: dict, infos: dict, fps: int) -> list:
     """Trechos do projeto com a conta de tempo do Destaq Cut (destaq/tempo.py): cada um leva `_rel` (o que fica, em
     segundos na grade de quadros). As passadas (velocidade, pausa acelerada, replay) ficam em corte["_passadas"]."""
+    for v in dict.fromkeys(t["video"] for t in trechos):       # palavrão e dado pessoal só se acham na fala
+        if infos[v].tem_audio and (transcricoes.get(v) or {}).get("palavras") is None:
+            raise RuntimeError("Ainda estou ouvindo os vídeos do projeto: gere de novo quando a fala estiver pronta.")
     pausas.gravar_emendas(corte, videos, transcricoes)
     base = dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos])
     falas = {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos}
@@ -2267,9 +2270,11 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     por_bloco = TRECHOS_POR_BLOCO_SEGURO if seguro else TRECHOS_POR_BLOCO
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
-    if corte.get("manter_tudo"):     # destaq: a fala no relógio do arquivo (só muda em arquivo cujo som começa depois)
-        transcricoes = {v: destaq_base.falas_no_relogio(videos[v], x) if v in videos and Path(videos[v]).is_file() else x
-                        for v, x in transcricoes.items()}
+    # a fala no relógio do arquivo (só muda em arquivo cujo som começa depois): senão o bipe cai antes do palavrão
+    transcricoes = {v: destaq_base.falas_no_relogio(videos[v], x) if v in videos and Path(videos[v]).is_file() else x
+                    for v, x in transcricoes.items()}
+    if corte.get("manter_tudo"):
+        editor_render.avisar_desfoque_estragado(corte)
     if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
@@ -2706,8 +2711,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
                              "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER, "proj": corte["_proj"],
-                                                         "id": t.get("id"), "copia": t.get("copia") or 0,
-                                                         "desloca": src_uso == src and any(destaq_base.atrasos(src))} if manter else {}),
+                                                         "id": t.get("id"), "copia": t.get("copia") or 0} if manter else {}),
+                             "desloca": src_uso == src and any(destaq_base.atrasos(src)),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
                              "tom_ambiente": _tom_ambiente(
@@ -3129,7 +3134,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         env = "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in sorted(mudos)) if not manter \
             else destaq_base._rampas(destaq_base._unir_exato(sorted(mudos)))       # centenas de bipes sem pesar
         silencio = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same,"
-    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000,afade=t=in:st=0:d=0.03[anorm]")
+    filtros.append(f"[ca]{silencio}{limpeza}loudnorm=I=-14:TP=-2.0:LRA=11,aresample=48000{',asetpts=N/SR/TB' if manter else ''},afade=t=in:st=0:d=0.03[anorm]")
 
     # ---------- tela final ----------
     final_total = total
@@ -3196,7 +3201,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             mist.musica = None   # música com problema não impede o vídeo
     if not tempo_editor and midia_item.tem_som(corte):       # Destaq Cut: sons e músicas que a pessoa pôs
         try:
-            midia_item.por_som(mist, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), info_trechos,
+            midia_item.por_som(mist, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS, transcricoes), info_trechos,
                                [(w[0], w[1]) for w in palavras], cfg, pasta_trabalho,
                                avisos=editor_render._AVISOS, projeto=cfg.get("_projeto"))
         except Exception:  # noqa: BLE001
@@ -3276,7 +3281,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         musica_depois = midia_item.som_depois(
             temp_saida, cfg, semente_musica,
             editor_render.mapear_faixas(corte.get("_pecas_tempo"), [(w[0], w[1]) for w in palavras]), final_total,
-            pasta_trabalho, fade_final, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), info_trechos,
+            pasta_trabalho, fade_final, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS, transcricoes), info_trechos,
             com_musica=usar_musica, avisos=editor_render._AVISOS,
             projeto=cfg.get("_projeto"))
     elif usar_musica and tempo_editor:     # a música entra agora, no tempo novo (nem lenta nem repetida)

@@ -19,6 +19,7 @@ render do lote e pela limpeza (mais de 2 dias sem uso). Vídeo de até 720p: nã
 import hashlib
 import os
 import time
+import uuid
 from pathlib import Path
 
 from . import config, midia
@@ -136,12 +137,16 @@ def criar(caminho: str, inicio: float, fim: float, inf=None, lado: int = LADO, r
     if not ident:
         return None
     destino = pasta() / f"{ident}_{int(a0 * 1000)}_{int(b0 * 1000)}_{w}x{h}.mp4"
-    parcial = destino.with_name(destino.stem + f".{os.getpid()}.parcial.mp4")
+    parcial = destino.with_name(destino.stem + f".{os.getpid()}-{uuid.uuid4().hex[:8]}.parcial.mp4")
     sincronia = ["-fps_mode", "passthrough"] if midia.versao_ffmpeg() >= 5 else ["-vsync", "0"]
     gop = max(1, int(round(float(inf.fps or 30.0))))           # um quadro-chave por segundo: o -ss na cópia é rápido
+    # imagem que começa depois do som: a cópia só tem imagem, e sem isto ela perderia o atraso (a placa seria borrada antes da hora)
+    from .destaq.base import atrasos   # noqa: PLC0415
+    falta = atrasos(caminho)[0] - a0
+    comeco = f"setpts=PTS-STARTPTS,tpad=start_duration={falta:.4f}:start_mode=clone," if falta > 0 else ""
     args = ([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{a0:.3f}", "-t", f"{b0 - a0:.3f}"] + midia.HWACCEL
             + ["-i", str(caminho), "-map", "0:v:0", "-an", "-sn", "-dn",
-               "-vf", f"{midia.filtro_sdr(inf)}scale={w}:{h}:flags=bicubic,setsar=1,format=yuv420p"]
+               "-vf", f"{comeco}{midia.filtro_sdr(inf)}scale={w}:{h}:flags=bicubic,setsar=1,format=yuv420p"]
             + sincronia + (["-enc_time_base", "1:90000"] if rodar else []) + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", str(gop),
                            "-map_metadata", "-1", "-movflags", "+faststart", "-f", "mp4", str(parcial)])
     try:

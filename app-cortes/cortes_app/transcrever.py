@@ -678,6 +678,9 @@ def _transcrever_agora(caminho: str, cfg: dict, nome: str, progresso=None, hw: s
     res = {"duracao": inf.duracao, "segmentos": segmentos, "palavras": palavras}
     if hw:
         res["hotwords"] = hw
+    from .destaq.base import atrasos   # noqa: PLC0415
+    if any(atrasos(caminho)):
+        res["relogio"] = "arquivo"          # já conta do começo do arquivo (destaq/base.falas_no_relogio não converte de novo)
     return res
 
 

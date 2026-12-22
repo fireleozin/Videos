@@ -42,6 +42,7 @@ import shutil
 import subprocess
 import threading
 import time
+import uuid
 from bisect import bisect_left
 from pathlib import Path
 from types import SimpleNamespace
@@ -68,7 +69,7 @@ FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vist
 LARG_TIRA_MAX = 4800         # px: vídeo longo quebra em linhas (imagem muito larga não abre em todo navegador)
 ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
 _TRAVA, _ATIVAS = threading.Lock(), []
-LUFS = "loudnorm=I=-14:TP=-2.0:LRA=11"
+LUFS = "apad=whole_dur=4,loudnorm=I=-14:TP=-2.0:LRA=11"      # com menos de 3 s, ele divide pelo silêncio e o som não sai
 
 
 class Cancelado(RuntimeError):
@@ -329,8 +330,10 @@ def _parcial(destino: Path) -> Path:
     """Nome provisório ao lado do destino. Sobra de um processo que morreu é apagada aqui."""
     destino.parent.mkdir(parents=True, exist_ok=True)
     for velho in destino.parent.glob(f"{_escapar(destino.stem)}.*.parcial*"):
-        _apagar(velho)
-    return destino.with_name(f"{destino.stem}.{os.getpid()}.parcial{destino.suffix}")
+        with contextlib.suppress(OSError):
+            if f".{os.getpid()}-" not in velho.name or time.time() - velho.stat().st_mtime > 3600:      # o de um pedido igual, agora, fica
+                _apagar(velho)
+    return destino.with_name(f"{destino.stem}.{os.getpid()}-{uuid.uuid4().hex[:8]}.parcial{destino.suffix}")
 
 
 def _escapar(nome: str) -> str:
@@ -1864,7 +1867,7 @@ def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=Non
             mudo = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same," if faixas else ""
             limpeza = "highpass=f=70,afftdn=nr=14:nf=-30," if limpar else ""
             f = (f"[0:a:0]{SOM_NO_RELOGIO if any(atrasos(caminho)) else ''}aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,{mudo}{limpeza}{LUFS},"
-                 f"aresample=48000[voz]")
+                 f"aresample=48000,asetpts=N/SR/TB[voz]")
             if faixas and bipe:
                 f += (f";aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={dur:.3f},"
                       "aformat=sample_fmts=fltp:channel_layouts=stereo[bipe];[voz][bipe]amix=inputs=2:normalize=0:"

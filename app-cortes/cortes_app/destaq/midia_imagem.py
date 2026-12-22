@@ -46,17 +46,19 @@ def _da_pessoa(e: dict) -> bool:
     return e.get("origem") == "arquivo"
 
 
-def som_protegido(corte: dict, cfg: dict, avisos: list) -> dict:
-    """O corte sem o som dos vídeos que a pessoa trouxe e ninguém ouviu. A imagem deles continua."""
+def som_protegido(corte: dict, cfg: dict, avisos: list, falas: dict | None = None) -> dict:
+    """O corte sem o som do que a pessoa trouxe ou gravou e ninguém ouviu (vídeo, áudio, narração): a imagem continua, e a pessoa
+    é avisada. falas = as do projeto, com a da narração pelo id do item: narração ouvida pelo núcleo já vem na cópia com bipe."""
     from . import acervo, midia_item
-    calados = []
+    calados = []                          # o som que a pessoa pôs, por id do objeto
     for e in midia_item._com_som(corte):
-        if e.get("midia") != "video" or not _da_pessoa(e) or e.get("som_protegido") is True:
+        narra = e.get("papel") == "narracao"
+        if not (narra or _da_pessoa(e)) or e.get("som_protegido") is True or narra and str(e.get("id")) in (falas or {}):
             continue
-        cam = acervo.caminho("arquivo", str(e.get("ref") or ""), cfg.get("_projeto"))
+        cam = acervo.caminho(str(e.get("origem") or ""), str(e.get("ref") or ""), cfg.get("_projeto"))
         if cam is not None and midia_item._tem_audio(cam):
-            avisos.append(f"“{str(e.get('nome') or '').strip() or 'Um vídeo'}” entrou sem som: o app não ouviu a fala dele e "
-                          "poderia deixar passar um palavrão ou um dado pessoal.")
+            avisos.append(f"“{str(e.get('nome') or '').strip() or 'Um item'}” entrou sem som: o app ainda não ouviu a "
+                          "fala dele e poderia deixar passar um palavrão ou um dado pessoal.")
         calados.append(id(e))
     return dict(corte, edicoes=[e for e in corte["edicoes"] if id(e) not in calados]) if calados else corte
 

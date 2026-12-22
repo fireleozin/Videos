@@ -23,6 +23,9 @@ from . import base, efeitos_projeto, legenda_projeto, midia_imagem, midia_item, 
 
 DUR_MAX_S = 30.0
 PASSADA_INTEIRA_S = 20.0        # passada mais curta que isso entra inteira (e o excesso é cortado no fim)
+FOLGA_PASSADA = 10              # quadros a mais de cada lado da passada cortada
+PEDACOS_POR_VEZ = 12            # mais que isso (muitas pausas cortadas, 16x): a linha do tempo é montada em partes
+QUADROS_POR_VEZ = 600           # o FFmpeg guarda na memória os pedaços que esperam a vez (0,8 MB por quadro)
 RECUO_EFEITO_S = 12.0           # efeito que começou antes da janela: monta desde o começo dele, até isso
 FADE_EMENDA = 0.002
 
@@ -39,16 +42,15 @@ def _passadas(calc: dict, f0: int, f1: int) -> tuple:
     out, em, sobra = [], 0, 0
     for x, y, v, n, que in calc["passadas"]:
         if em < f1 and em + n > f0:
-            u0, u1, m = 0, n, y - x
-            if n > PASSADA_INTEIRA_S * calc["fps"]:
-                g = math.gcd(m, n)
-                sm, sn = m // g, n // g
-                u0 = max(f0 - em, 0) // sn * sn
-                u1 = min(-(-min(f1 - em, n) // sn) * sn, n)
-                x, y = x + u0 // sn * sm, x + u1 // sn * sm
+            u0, u1, m, fase = 0, n, y - x, None
+            if n > PASSADA_INTEIRA_S * calc["fps"] and que in ("normal", "velocidade"):
+                u0, u1 = max(f0 - em - FOLGA_PASSADA, 0), min(f1 - em + FOLGA_PASSADA, n)
+                x0 = u0 * m // n                         # o corte pode cair no meio de um quadro da filmagem: `fase` diz quanto
+                fase = (u0 * m / n - x0, m, n)
+                x, y = x + x0, x + u1 if m == n else min(x + math.ceil(u1 * m / n) + 2, y)
             if not out:
                 sobra = f0 - em - u0
-            out.append((x, y, v, u1 - u0, que))
+            out.append((x, y, v, u1 - u0, que, fase))
         em += n
     return out, sobra
 
@@ -69,14 +71,18 @@ def _faixa(passadas: list, efeitos: list, total: int, fps: int) -> tuple:
 
 def _pedacos(calc: dict, m0: int, m1: int) -> list:
     """[(video, s na origem, quadros, parado)] da linha do tempo entre m0 e m1."""
-    fps, out, minimo, antes = calc["fps"], [], tempo.quadros_minimos(calc["fps"]), None
+    fps, out, minimo, antes, ultimo = calc["fps"], [], tempo.quadros_minimos(calc["fps"]), None, 0
     for t, que, x, y, em in calc["linha"]:
         n = y if que == "parado" else y - x
         i0, i1 = max(em, m0), min(em + n, m1)
         if i1 > i0:
             # parado: a imagem é a última antes do ponto (a mesma do vídeo final)
-            q = (x - 1 if antes is t else x + minimo - 1) if que == "parado" else x + i0 - em
+            q = (ultimo if antes is t else x + minimo - 1) if que == "parado" else x + i0 - em
             out.append((t["video"], t["a"] + max(q, 0) / fps, i1 - i0, que == "parado"))
+        if que != "parado":
+            ultimo = y - 1                # o último quadro que ficou no vídeo (pode haver um corte logo antes do parado)
+        elif antes is not t:
+            ultimo = x + minimo - 1
         antes = t
     return out
 
@@ -207,7 +213,7 @@ def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, 
     falado = editor_render.mapear_faixas(pecas, [(w[0], w[1]) for w in ws])
     total = sum(p[3] for p in calc["passadas"]) / calc["fps"]
     tudo, m = efeitos.Mistura(total, pasta), efeitos.Mistura(d, pasta)
-    if not midia_item.por_som(tudo, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS), infos_t, falado,
+    if not midia_item.por_som(tudo, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS, falas), infos_t, falado,
                               cfg, pasta, pecas, editor_render._AVISOS, projeto=cfg.get("_projeto")):
         return None
     for arq, t, dur, g, comeco in tudo.itens:
@@ -247,6 +253,18 @@ def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: flo
         del editor_render._AVISOS[antes:]
         if avisos is not None:
             avisos += novos
+
+
+def _montar_parte(tar, pasta: Path, k: int, ent: list, filtros: list, cat: str, quadros: int, fps: int) -> tuple:
+    """(arquivo, quadros) de um punhado de pedaços da linha do tempo: o comando e a memória não crescem com o tanto de cortes (no
+    Windows, um comando com mais de 32 mil letras nem abre)."""
+    from .. import midia
+    nome, arq = f"parte_{k}.txt", pasta / f"parte_{k}.mkv"
+    (pasta / nome).write_text(";\n".join([*filtros, f"{cat}concat=n={cat.count('[jv')}:v=1:a=1[v][a]"]), encoding="utf-8")
+    tar.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent + midia.args_filtro_arquivo(nome)
+              + ["-map", "[v]", "-map", "[a]", "-r", str(fps), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-c:a", "pcm_s16le",
+                 str(arq)], timeout=600.0, parado=120.0, cwd=str(pasta))
+    return str(arq), quadros
 
 
 def _varrer_sobras(pasta: Path) -> None:
@@ -298,7 +316,8 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
         fontes = _Fontes(corte, videos, falas, cfg, infos, pasta, tar.parou)
         pedacos = _pedacos(calc, m0, m1)
         fontes.preparar([(*p, fps) for p in pedacos])
-        ent, filtros, cat, n_ent = [], [], "", 0
+        ent, filtros, cat, n_ent, partes = [], [], "", 0, []
+        em_partes = len(pedacos) > PEDACOS_POR_VEZ
         for j, (v, s, n, parado) in enumerate(pedacos):
             b, feitos, rot = s + (1 if parado else n) / fps, 0, ""
             lista = fontes.imagem(v, s, b)
@@ -323,7 +342,19 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
                            f"afade=t=out:st={max(n / fps - FADE_EMENDA, 0):.6f}:d={FADE_EMENDA}[ja{j}]")
             n_ent += 1
             cat += f"[jv{j}][ja{j}]"
-        filtros.append(f"{cat}concat=n={len(pedacos)}:v=1:a=1[jv][ja]")
+            juntos = cat.count("[jv")
+            quadros = sum(p[2] for p in pedacos[j + 1 - juntos:j + 1])
+            if em_partes and (juntos >= PEDACOS_POR_VEZ or quadros >= QUADROS_POR_VEZ or j == len(pedacos) - 1):
+                partes.append(_montar_parte(tar, pasta, len(partes), ent, filtros, cat, quadros, fps))
+                ent, filtros, cat, n_ent = [], [], "", 0
+        if em_partes:
+            for k, (arq, quantos) in enumerate(partes):
+                ent += ["-i", arq]
+                filtros += [f"[{k}:v]setpts=N/({fps}*TB),settb=1/{fps},trim=end_frame={quantos}[jv{k}]",
+                            f"[{k}:a]asetpts=N/SR/TB,atrim=end={quantos / fps:.6f},apad=whole_dur={quantos / fps:.6f}[ja{k}]"]
+                cat += f"[jv{k}][ja{k}]"
+            n_ent = len(partes)
+        filtros.append(f"{cat}concat=n={cat.count('[jv')}:v=1:a=1[jv][ja]")
 
         # 2) efeitos, memes e legenda, com as decisões do projeto inteiro
         aqui = dict(corte, _proj=dict(proj, total=m1 - m0, efeitos=[
@@ -356,8 +387,8 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
         n = len(passadas)
         filtros.append(f"[jl]split={n}" + "".join(f"[vs{j}]" for j in range(n)) if n > 1 else "[jl]null[vs0]")
         filtros.append(f"{som}asplit={n}" + "".join(f"[as{j}]" for j in range(n)) if n > 1 else f"{som}anull[as0]")
-        for j, (x, y, v, q, que) in enumerate(passadas):
-            filtros += editor_render._filtro_passada(j, (x - m0, y - m0, v, q, que), fps, ow, oh, True)
+        for j, (x, y, v, q, que, fase) in enumerate(passadas):
+            filtros += editor_render._filtro_passada(j, (x - m0, y - m0, v, q, que), fps, ow, oh, True, fase=fase)
         d = (f1 - f0) / fps
         filtros.append("".join(f"[pv{j}][pa{j}]" for j in range(n)) + f"concat=n={n}:v=1:a=1[jcv][jca]")
         filtros.append(f"[jcv]fps={fps},tpad=stop_mode=clone:stop_duration=0.2,trim=start_frame={sobra}:end_frame={sobra + f1 - f0},setpts=PTS-STARTPTS,format=yuv420p[vfim]")

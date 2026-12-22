@@ -16,10 +16,17 @@ from . import config, midia
 PASSO = 0.05   # resolução do envelope de volume (s)
 
 
+def _relogio(caminho: str) -> str:
+    """Parte da chave do cache: só o arquivo com som ou imagem atrasados é medido de novo (midia.audio_16k passou a contar do
+    começo do arquivo)."""
+    from .destaq.base import atrasos   # noqa: PLC0415
+    return "|arq" if any(atrasos(caminho)) else ""
+
+
 def energia(caminho: str) -> np.ndarray:
     """Volume em dB a cada 50 ms (com cache)."""
     st = os.stat(caminho)
-    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|en".encode()).hexdigest()[:16]
+    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|en{_relogio(caminho)}".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_energia.json"
     if arq.exists():
         try:      # cache quebrado (PC desligou no meio da gravação): recalcula
@@ -44,7 +51,7 @@ def fala_vad(caminho: str, so_cache: bool = False) -> list:
     """Trechos com voz humana [(ini, fim)] no arquivo todo, pelo Silero VAD (separa fala de motor/rua). Com cache.
     Vazio se o VAD não estiver disponível."""
     st = os.stat(caminho)
-    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad2".encode()).hexdigest()[:16]
+    chave = hashlib.sha1(f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}|vad2{_relogio(caminho)}".encode()).hexdigest()[:16]
     arq = config.CACHE / f"{chave}_vad.json"
     if arq.exists():
         try:

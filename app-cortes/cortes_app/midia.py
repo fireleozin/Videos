@@ -500,10 +500,12 @@ def liberar_sono() -> None:
 
 def audio_16k(caminho: str, inicio: float = 0.0, duracao: float | None = None) -> np.ndarray:
     """Áudio mono 16 kHz em float32 (formato que o Whisper usa)."""
-    args = [FFMPEG, "-v", "error", "-ss", f"{inicio:.3f}"]
+    from .destaq.base import atrasos   # noqa: PLC0415
+    desloca = any(atrasos(caminho))       # som (ou imagem) que começa depois: silêncio até ele, para contar do começo do arquivo
+    args = [FFMPEG, "-v", "error"] + ([] if desloca and inicio <= 0 else ["-ss", f"{inicio:.3f}"])
     if duracao:
         args += ["-t", f"{duracao:.3f}"]
-    args += ["-i", caminho, "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
+    args += ["-i", caminho, "-vn"] + (["-af", "aresample=16000:async=1:first_pts=0"] if desloca else []) + ["-ac", "1", "-ar", "16000", "-f", "f32le", "-"]
     # vigia de travamento: o áudio sai pelo stdout, então o tempo é vigiado só pelo teto (arquivo de rede/USB lento)
     teto = 120.0 + 2.0 * (duracao if duracao else info_duracao(caminho))
     return np.frombuffer(rodar(args, timeout=teto).stdout, dtype=np.float32)
