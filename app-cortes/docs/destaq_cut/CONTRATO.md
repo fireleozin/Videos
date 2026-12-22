@@ -943,6 +943,7 @@ interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
 interface RespostaOps { tempo: Tempo; voltar_em_s?: number }           interface RespostaPedido { tempo: Tempo; voltar_em_s?: number }
 interface Tempo { marca?: string }
 interface AbrirProjeto { tempo: Tempo }                                interface EstadoProjeto { tempo: Tempo | null; voltar_em_s?: number }
+interface OpcaoChat { resumo?: string }                                // o que o "Pronto" diz se ela for a escolhida ("Legenda azul no vídeo todo.")
 interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala' | 'erro'; protegidas?: { inicio: number; fim: number; motivo: string }[] }
 interface PreparoVideo { nome?: string; progresso?: number | null; falta_s?: number | null }
 interface EstimativaIA { aviso?: string }                              interface NovoProjeto { como?: string }
