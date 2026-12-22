@@ -452,14 +452,14 @@ def falas_no_relogio(caminho, falas):
     """A fala como o app a ouviu ([[ini, fim, palavra, ...]], ou a transcrição inteira) conta do começo do SOM: aqui ela vai para o
     relógio do arquivo, que é o do projeto. Sem atraso, volta a mesma lista. Transcrição já convertida ("relogio": "arquivo")
     não é convertida de novo."""
-    if not falas or not any(atrasos(caminho)):
+    if not falas or isinstance(falas, dict) and falas.get("relogio") == "arquivo":      # antes de medir: abre o FFmpeg
+        return falas
+    if not any(atrasos(caminho)):
         return falas
     a = _pulo_da_escuta(_id_arquivo(caminho), str(caminho))
     if not a:
         return falas
     if isinstance(falas, dict):
-        if falas.get("relogio") == "arquivo":
-            return falas
         segs = [dict(s, **{k: s[k] + a for k in ("inicio", "fim", "ini", "start", "end") if isinstance(s.get(k), (int, float))})
                 if isinstance(s, dict) else s for s in falas.get("segmentos") or []]
         return dict(falas, palavras=falas_no_relogio(caminho, falas.get("palavras") or []), segmentos=segs, relogio="arquivo")

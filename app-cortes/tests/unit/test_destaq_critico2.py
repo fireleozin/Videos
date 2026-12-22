@@ -93,3 +93,10 @@ def test_provisorio_de_outro_pedido_igual_nao_e_apagado(tmp_path):
     morto.write_bytes(b"x")
     B._parcial(tmp_path / "a.mp4")
     assert not morto.exists()
+
+
+def test_fala_ja_convertida_nao_abre_o_ffmpeg(monkeypatch):
+    from cortes_app.destaq import base
+    monkeypatch.setattr(base, "atrasos", lambda c: pytest.fail("mediu o arquivo"))
+    falas = {"relogio": "arquivo", "palavras": [[1.0, 1.4, "oi", 0.9]]}
+    assert base.falas_no_relogio("x.mp4", falas) is falas and base.falas_no_relogio("x.mp4", []) == []
