@@ -3,14 +3,17 @@ argumentos), em texto que não muda de um PC para outro.
 
 Serve para provar que corte automático, Edição completa e versão curta saem IDÊNTICOS sem os campos do Destaq Cut: o
 retrato (tests/dados/destaq/igualdade.json.gz) foi tirado do commit 82f0b42, antes de mexer no motor. Para tirar outro,
-de propósito:  python3 tests/ensaio_seco.py <pasta app-cortes de referência> <saida.json.gz>"""
+de propósito:  python3 tests/ensaio_seco.py <pasta app-cortes de referência> <saida.json.gz>
+Com "narracao" no fim do comando, tira o retrato da narração (narracao.renderizar), que fica em igualdade_narracao.json.gz."""
 import copy
 import gzip
+import importlib
 import json
 import re
 import shutil
 import subprocess
 import sys
+import wave
 from pathlib import Path
 
 FALAS = [(0.5, "hoje"), (1.0, "eu"), (1.3, "ganhei"), (1.8, "trezentos"), (2.4, "reais"), (3.0, "caraca"), (3.8, "mano"),
@@ -126,6 +129,115 @@ def todos(modulos, pasta: Path) -> dict:
     return out
 
 
+# ---------------------------------------------------------------- narração
+def ditas(ini: float, texto: str, passo: float = 0.42) -> list:
+    return [[round(ini + k * passo, 2), round(ini + k * passo + 0.36, 2), w, 0.9] for k, w in enumerate(texto.split())]
+
+
+# dinheiro, hora, número por extenso, palavrões colados e pausas de mais de 3 s (a narração encurta para ~1 s).
+# Fica de fora, de propósito, o número já em algarismo dito por mais de 0,6 s: a legenda dele mudou, e
+# test_destaq_igualdade_narracao.py mostra o antes e o depois
+NARRADAS = (ditas(0.8, "acordei às onze e meia e rodei duzentos quilômetros.")
+            + ditas(10.0, "ganhei mil e oitenta reais em três corridas, caralho porra, cem por cento.")
+            + ditas(19.5, "fui dormir às dez da noite com 50 reais"))
+NA_CAMERA = {"V1": ditas(1.0, "caraca mano faturei trezentos e cinquenta reais hoje") + ditas(12.0, "são 86 km e vinte e dois, beleza"),
+             "V2": ditas(3.0, "porra caralho já são onze e meia e fiz três corridas")}
+PLACA = {"inicio": 2.0, "fim": 6.0, "x": 0.4, "y": 0.6, "w": 0.12, "h": 0.06, "nota": 0.9, "trilha": 1, "fonte": "ia"}
+
+
+def planos_narracao() -> dict:
+    """nome: (tipo do vídeo, campos do item, configuração, argumentos do render)"""
+    troca = [{"video": "V1", "inicio": 1.0, "fim": 1.78, "texto": "caramba galera"}]
+    curta = {"removidos": [{"ini": 6.0, "fim": 9.0}, {"ini": 14.0, "fim": 15.5, "devolvido": True}]}
+    return {
+        "narracao": ("montado", {"formato": "horizontal"}, {}, {}),
+        "narracao_algarismo": ("montado", {"formato": "vertical"}, {"hora_algarismo": True}, {}),
+        "narracao_fala_camera": ("hibrido", {"formato": "vertical", "legenda_trocas": troca}, {}, {}),
+        "narracao_curta": ("hibrido", {"formato": "horizontal", "versao_curta": curta}, {"hora_algarismo": True}, {"curta": True}),
+        "narracao_segura": ("bruto", {"formato": "vertical"}, {"render_seguro": True, "musica_edicao": True}, {}),
+    }
+
+
+def ensaio_narracao(tipo: str, item: dict, videos: dict, pasta: Path, cfg_extra: dict | None = None, narradas=None,
+                    na_camera=None, **render) -> dict:
+    """Do preparo do lote ao fim do narracao.renderizar, com a transcrição, as cenas, as placas, a música e as medições de
+    mentira (iguais dos dois lados). Só a montagem do FFmpeg não roda: guarda os comandos, os grafos e as legendas."""
+    config, midia, narracao, renderizar, cenas, placas, efeitos, ritmo, transcrever = (
+        importlib.import_module(f"cortes_app.{m}") for m in
+        ("config", "midia", "narracao", "renderizar", "cenas", "placas", "efeitos", "ritmo", "transcrever"))
+    trab, feito = pasta / "trab", {"comandos": [], "bipes": []}
+    voz = pasta / "narracao.wav"
+    with wave.open(str(voz), "wb") as w:
+        w.setparams((1, 2, 8000, 0, "NONE", ""))
+        w.writeframes(bytes(2 * 8000 * 26))
+    por_nome = {str(p): v for v, p in videos.items()}
+    rodar_, bipes_ = midia.rodar, narracao.bipes_na_saida
+
+    def rodar(args, *a, **k):
+        if str(k.get("cwd") or "") != str(trab):
+            return rodar_(args, *a, **k)
+        (trab / args[-1]).write_bytes(b"x")
+        feito["comandos"].append({"args": [str(x) for x in args[1:]], **{c: k.get(c) for c in ("timeout", "parado", "duracao")}})
+
+    def bipes(*a):
+        feito["bipes"] = bipes_(*a)
+        return feito["bipes"]
+    trocas = [
+        (config, "LOTES", pasta / "lotes"), (midia, "rodar", rodar), (narracao, "bipes_na_saida", bipes),
+        (midia, "escolher_encoder", lambda *a, **k: "h264_nvenc"),
+        (transcrever, "em_cache", lambda cam, cfg: {"palavras": (na_camera or NA_CAMERA)[por_nome[str(cam)]], "segmentos": []}),
+        (narracao, "narracao_em_cache", lambda *a: {"palavras": narradas or NARRADAS, "segmentos": [], "duracao": 26.0}),
+        (narracao, "_rostos_em_cache", lambda cam: [(8.0, 1)]),
+        (cenas, "amostras", lambda cam: {}), (cenas, "bons_intervalos", lambda am, a, b: [(a, 6.0), (8.0, b)]),
+        (placas, "placas_do_trecho", lambda cam, *a, **k: [PLACA] if por_nome[str(cam)] == "V1" else []),
+        (efeitos, "escolher_musica", lambda *a: str(voz)), (efeitos, "loudness", lambda *a: -20.0),
+        (ritmo, "analisar", lambda *a: {"bpm": None, "batidas": []}),
+        (renderizar, "_medir_loudness", lambda *a, **k: (-14.0, -1.5, None))]
+    antes = [(m, n, getattr(m, n)) for m, n, _ in trocas]
+    for m, n, v in trocas:
+        setattr(m, n, v)
+    try:
+        cfg = dict(config.carregar(), canal="x", canal_atual="x", bipe_palavrao=True, desfocar_placas=True, **(cfg_extra or {}))
+        lista = [{"id": v, "nome": v, "caminho": str(p), "duracao": 20.0} for v, p in videos.items()]
+        dados = {"videos": lista, "opcoes": {"tipo_video": tipo, "narracao": str(voz)}}
+        shutil.rmtree(pasta / "lotes" / "L1", ignore_errors=True)
+        config.gravar_atomico(pasta / "lotes" / "L1" / "lote.json", json.dumps(dados))
+        item = {"id": "E1", "titulo": "a", "legendas": True, "qualidade": "720p", "modo": "auto",
+                "trechos": [_t(0, 20)], **copy.deepcopy(item)}
+        item = narracao.preparar_edicao("L1", dados, lista, cfg, item)
+        feito["dur"] = narracao.renderizar("L1", item, cfg, trab, pasta / "saida.mp4", **render)
+        feito["estado"] = narracao.ler_estado("L1")
+    finally:
+        for m, n, v in antes:
+            setattr(m, n, v)
+    item["relatorio_render"].pop("etapas")            # o tempo que levou
+    feito["item"] = item
+    # a opção que lê o filtro de um arquivo muda com a versão do FFmpeg
+    for c in feito["comandos"]:
+        c["args"] = [x for x in c["args"] if x not in ("-/filter_complex", "-filter_complex_script")]
+    for arq in sorted([*trab.glob("*.txt"), *trab.glob("*.ass")]):
+        feito[arq.name] = arq.read_text(encoding="utf-8")
+    if (trab / "musica_envelope.wav").exists():
+        with wave.open(str(trab / "musica_envelope.wav")) as w:     # a curva a cada 0,25 s (o último bit muda com o PC)
+            quadro, som = w.getnchannels() * w.getsampwidth(), w.readframes(w.getnframes())
+            feito["musica_envelope"] = [round(int.from_bytes(som[i:i + 2], "little", signed=True) / 32768, 2)
+                                        for i in range(0, len(som), quadro * (w.getframerate() // 4))]
+            assert w.getsampwidth() == 2, "a curva da música mudou de formato"
+    pastas = [pasta, config.BASE, *(Path(p).parent for p in videos.values())]
+
+    def limpo(x):
+        if isinstance(x, dict):
+            return {k: limpo(v) for k, v in x.items()}
+        return [limpo(v) for v in x] if isinstance(x, (list, tuple)) else _limpar(x, pastas) if isinstance(x, str) else x
+    return json.loads(json.dumps(limpo(feito)))
+
+
+def todos_narracao(pasta: Path) -> dict:
+    videos = {"V1": clipe(pasta / "deitado.mp4"), "V2": clipe(pasta / "empe.mp4", em_pe=True)}
+    return {nome: ensaio_narracao(tipo, item, videos, pasta, cfg, **render)
+            for nome, (tipo, item, cfg, render) in planos_narracao().items()}
+
+
 def main():
     ref, saida = Path(sys.argv[1]).resolve(), Path(sys.argv[2])
     sys.path = [str(ref)] + [p for p in sys.path if Path(p or ".").resolve() != Path(__file__).resolve().parents[1]]
@@ -137,7 +249,8 @@ def main():
     config.CACHE, config.CONFIG_FILE = config.DADOS / "cache", config.DADOS / "config.json"
     config.CACHE.mkdir(parents=True)
     from cortes_app import editor_render, midia, renderizar
-    dados = todos((config, midia, renderizar, editor_render), pasta)
+    dados = (todos_narracao(pasta) if sys.argv[3:] == ["narracao"] else
+             todos((config, midia, renderizar, editor_render), pasta))
     saida.write_bytes(gzip.compress(json.dumps(dados, ensure_ascii=False, sort_keys=True).encode(), mtime=0))
     print(len(dados), "planos;", saida.stat().st_size, "bytes")
     shutil.rmtree(pasta, ignore_errors=True)
