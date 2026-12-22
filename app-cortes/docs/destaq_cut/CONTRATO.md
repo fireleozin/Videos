@@ -600,6 +600,12 @@ Configurações do canal, ou marcar esta placa.", com o botão `borrar`. O mesmo
 
 Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo está parado] (`aqui`), escrever o momento no próprio cartão, e [Deixa pra lá] (`nao`). "Digite o momento" é o campo que o `completar` já tem.
 
+**Três proteções na tela (1.1, depois da prova curta do chat).** Donos: chat e T2.
+
+- **Depois de um "Pronto", o vídeo vai para `ir_para`** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
+- **Antes de gerar, "O que vai no vídeo":** os textos que vão aparecer (com o momento), legenda ligada ou não, músicas, quantos pedaços saíram e o que ficou sem resposta. Sai do `projeto`, sem rota nova. Tocar numa linha leva ao lugar.
+- **"Não entendi" nunca é beco sem saída:** `nao_sei` e `nao_achei` trazem até 3 caminhos prontos, os mais perto do que foi dito (opções com `ops`, ou o botão do painel certo), mais [Escrever de outro jeito] e, com a IA paga ligada, [Perguntar à IA] com o preço.
+
 ### 7.3 "Sempre" (1.0; reescrita na 1.1)
 
 Decisão da dona: "sempre" vale em **todo projeto novo** do canal, e o app pergunta **uma vez** por regra se vale também nos cortes automáticos.
