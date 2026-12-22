@@ -98,6 +98,19 @@ CASOS = [
     ("enquadramento, formato e nome", [], [{"op": "enquadramento.definir", "video": "V2", "modo": "rosto"}, {"op": "formato.definir", "formato": "horizontal"}, {"op": "formato.definir", "formato": "horizontal"}, {"op": "projeto.renomear", "nome": "  Corre   de sexta "}]),
     ("o que não existe é recusado", [], [{"op": "placa.desligar"}, {"op": "_tirar", "lista": "itens", "id": "i1"}]),
     ("id provisório da tela", [], [texto(10, tmp="tmp-a1"), {"op": "item.mover", "id": "tmp-a1", "inicio": 20}]),
+    # acrescentados na 0.3 (o que a equipe da tela achou ao portar)
+    ("aparar para onde começa o vizinho", [cortar(30, 40)], [{"op": "trecho.aparar", "trecho": "t1", "fim": 60}, {"op": "trecho.aparar", "trecho": "t1", "fim": 60}]),
+    ("aparar pulando o vizinho é recusado", [cortar(30, 40)], [{"op": "trecho.aparar", "trecho": "t1", "inicio": 50, "fim": 70}, {"op": "trecho.aparar", "trecho": "t4", "inicio": 10}]),
+    ("aparar a cópia não para no original", [cortar(60, 120), COPIA], [{"op": "trecho.aparar", "trecho": "t4", "fim": 90}]),
+    ("música que terminava em outro vídeo", [V("musica.inserir", 10, 20, faixa="a", video_fim="V2")], [{"op": "musica.mudar", "id": "m1", "video_fim": "V1", "fim": 60}]),
+    ("música do vídeo inteiro precisa de lugar para deixar de ser", [{"op": "musica.inserir", "faixa": "x"}], [{"op": "musica.mudar", "id": "m1", "inteiro": False}, V("musica.mudar", 5, 25, id="m1", inteiro=False), {"op": "musica.mudar", "id": "m1", "inteiro": False}]),
+    ("texto do vídeo inteiro não se move", [{"op": "texto.inserir", "texto": "@canal", "inteiro": True}], [{"op": "item.mover", "id": "i1", "inicio": 5}, {"op": "texto.mudar", "id": "i1", "inicio": 5}, V("item.copiar", 5, id="i1"), {"op": "texto.mudar", "id": "i1", "cor": "#FF0000"}]),
+    ("texto deixa de ser do vídeo inteiro", [{"op": "texto.inserir", "texto": "@canal", "inteiro": True}], [{"op": "texto.mudar", "id": "i1", "inteiro": False}]),
+    ("texto deixa de ser do vídeo inteiro e vai para um momento", [{"op": "texto.inserir", "texto": "@canal", "inteiro": True}], [V("texto.mudar", 7, 9, "V2", id="i1", inteiro=False)]),
+    ("mudar para um momento cortado é recusado", [cortar(30, 40), texto(10)], [{"op": "texto.mudar", "id": "i1", "inicio": 34}, {"op": "texto.mudar", "id": "i1", "inicio": 41}]),
+    ("o pedaço indicado manda mais que o número da cópia", [COPIA], [texto(10, trecho="t1", copia=1), texto(20, trecho="t4", copia=0)]),
+    ("sugestão guarda o motivo e o grupo", [], [texto(10, motivo="Falou quanto  ganhou", grupo="sg1", por="sugestao")]),
+    ("meme que não baixou", [V("midia.inserir", 50, 53, origem="meme", ref="p_x", midia="video", estado="esperando")], [{"op": "midia.mudar", "id": "i1", "estado": "erro"}]),
 ]
 
 

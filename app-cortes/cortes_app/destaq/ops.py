@@ -73,7 +73,7 @@ _MIDIA = {"origem": _c("opcao", valores=["meme", "som", "pronto", "animacao", "e
           "midia": _c("opcao", valores=["video", "imagem", "som"]), "nome": _c("texto", max=80, linhas=1),
           "pos": _c("pos"), "volume_db": _c("num", min=-60, max=12), "mudo": _c("bool"), "comeco": _c("seg"),
           "borda": _c("bool"), "inteiro": _c("bool"), "params": _c("params"),
-          "estado": _c("opcao", valores=["pronto", "esperando"]),
+          "estado": _c("opcao", valores=["pronto", "esperando", "erro"]),
           # narração gravada à parte: presa à posição no vídeo montado (`linha`), não a uma cena
           "papel": _c("opcao", valores=["narracao"]), "linha": _c("seg", nulo=True),
           "abaixar_original_db": _c("num", min=-60, max=0)}
@@ -486,12 +486,13 @@ def visivel(proj: dict) -> float:
 
 # ---------------------------------------------------------------------------------------------------- conferência
 def _alvo_copia(x: dict, proj: dict) -> int:
-    """Número da cópia de um item ou corte: pelo pedaço indicado, pelo número, ou o original (0)."""
+    """Número da cópia de um item: a do pedaço indicado (manda mais), o número que veio, ou o original (0)."""
+    copia = int(x.pop("copia", 0) or 0)
     if x.get("trecho") and x.get("tipo") != "transicao":
         t = _acha(proj["trechos"], x.pop("trecho"))
         if t:
             return _copia(t)
-    return int(x.pop("copia", 0) or 0)
+    return copia
 
 
 def _faixa(x: dict, proj: dict, lo: float, hi: float, padrao: float, nome: str = "") -> None:
@@ -572,7 +573,11 @@ def _zoom_longo(x: dict, it: dict) -> None:
 
 
 def _mudar_tempo(x, proj, it):
+    if it.get("inteiro") and x.get("inteiro") is False:                 # deixou de ser do vídeo inteiro
+        x.setdefault("inicio", it["inicio"])
+        x.setdefault("fim", x["inicio"] + (2.5 if it["faixa"] == "texto" else 2.0))
     if any(k in x for k in ("video", "inicio", "fim")):
+        _nao_inteiro(it, x)
         y = {"video": x.get("video", it["video"]), "inicio": x.get("inicio", it["inicio"]), "fim": x.get("fim", it["fim"])}
         if "inicio" in x and "fim" not in x:
             y["fim"] = y["inicio"] + (it["fim"] - it["inicio"])
@@ -580,8 +585,16 @@ def _mudar_tempo(x, proj, it):
             raise Recusa("O fim ficou antes do começo.")
         lo, hi, nome = _limites_do_item(it)
         _faixa(y, proj, lo, hi, it["fim"] - it["inicio"], nome)
+        c = _no_video(y, proj, _copia(it))
+        if c != _copia(it):
+            y["copia"] = c
         x.update(y)
         _zoom_longo(x, it)
+
+
+def _nao_inteiro(it: dict, x: dict) -> None:
+    if it.get("inteiro") and x.get("inteiro") is not False:
+        raise Recusa("Isso aparece no vídeo inteiro. Desligue “vídeo inteiro” para escolher o momento.")
 
 
 def _item_do_tipo(x, proj, faixa, nome):
@@ -719,6 +732,7 @@ def _conf_item_mover(x, proj):
             x.pop(k, None)
         return
     x.pop("linha", None)
+    _nao_inteiro(it, x)
     c = _alvo_copia(x, proj) if ("copia" in x or "trecho" in x) else _copia(it)
     if x.get("inicio") is None and x.get("fim") is None:
         raise Recusa("Faltou dizer para onde.")
@@ -739,6 +753,7 @@ def _conf_item_copiar(x, proj):
     it = _acha(proj["itens"], x["id"])
     if it["tipo"] == "transicao" or it.get("linha") is not None:
         raise Recusa("Esse item não dá para copiar assim.")
+    _nao_inteiro(it, x)
     c = _alvo_copia(x, proj)
     x["fim"] = x["inicio"] + (it["fim"] - it["inicio"])
     lo, hi, _ = _limites_do_item(it)
@@ -799,8 +814,14 @@ def _conf_aparar(x, proj):
     t = _acha(proj["trechos"], x["trecho"])
     if "inicio" not in x and "fim" not in x:
         raise Recusa("Faltou dizer até onde.")
-    d = _dur(proj, t["video"])
-    a, b = x.get("inicio", t["inicio"]), min(x.get("fim", t["fim"]), d or math.inf)
+    # estica só até o pedaço vizinho da mesma gravação: a mesma cena não toca duas vezes sem a pessoa copiar
+    fam = [u for u in familia(proj, t["video"], _copia(t)) if u is not t]
+    lo = max([u["fim"] for u in fam if u["fim"] <= t["inicio"] + _PERTO] + [0.0])
+    hi = min([u["inicio"] for u in fam if u["inicio"] >= t["fim"] - _PERTO] + [math.inf])
+    a, b = x.get("inicio", t["inicio"]), min(x.get("fim", t["fim"]), _dur(proj, t["video"]) or math.inf)
+    if a < lo - _PERTO or b > hi + _PERTO:
+        x["_aviso"] = "O pedaço vai só até onde começa o vizinho, para a mesma cena não tocar duas vezes."
+    a, b = max(a, lo), min(b, hi)
     if b - a < MIN_PEDACO:
         raise Recusa("O pedaço ficaria curto demais.")
     if abs(a - t["inicio"]) < _PERTO and abs(b - t["fim"]) < _PERTO:
@@ -871,6 +892,12 @@ def _conf_musica(x, proj):
             x.pop(k, None)
         return
     velho = _acha(proj["musicas"], x.get("id")) or {}
+    if x.get("inteiro") is False and not any(k in x for k in ("video", "inicio")):
+        if velho.get("inteiro") or not velho:
+            raise Recusa("Faltou dizer onde a música começa.")
+        x.pop("inteiro")
+        if len(x) <= 2:
+            raise Recusa("Essa música já não toca no vídeo inteiro.")
     if any(k in x for k in ("video", "inicio", "fim", "video_fim")):
         y = {k: x.get(k, velho.get(k)) for k in ("video", "inicio", "fim", "video_fim")}
         if "inicio" in x and "fim" not in x and "video_fim" not in x and velho.get("fim") is not None and not velho.get("video_fim"):
@@ -887,6 +914,8 @@ def _conf_musica(x, proj):
         if y["video_fim"] == y["video"]:
             y.pop("video_fim")
             x.pop("video_fim", None)
+            if velho.get("video_fim"):
+                y["video_fim"] = None       # terminava em outro vídeo: agora termina neste
         x.update(y, inteiro=False)
 
 
@@ -1274,13 +1303,17 @@ def _ap_dividir(n, x, c):
 
 def _ap_aparar(n, x, c):
     t = _acha(n["trechos"], x["trecho"])
-    c["inv"].append({"op": "_trecho.limites", "trecho": t["id"], "de": {"inicio": x["inicio"], "fim": x["fim"]},
-                     "para": {"inicio": t["inicio"], "fim": t["fim"]}})
-    antes = _cobre(n, t["video"], _copia(t))
-    t["inicio"], t["fim"] = x["inicio"], x["fim"]
-    depois = _cobre(n, t["video"], _copia(t))
-    c["cob"] += [[t["video"], _copia(t), -1, a, b] for a, b in _menos(antes, depois)]
-    c["cob"] += [[t["video"], _copia(t), 1, a, b] for a, b in _menos(depois, antes)]
+    vid, copia, a0, b0, a1, b1 = t["video"], _copia(t), t["inicio"], t["fim"], x["inicio"], x["fim"]
+    t["inicio"], t["fim"] = a1, b1
+    # as inversas são aplicadas de trás para a frente: primeiro volta o que saiu, depois sai o que entrou
+    for a, b in ((a1, min(a0, b1)), (max(b0, a1), b1)):
+        if b - a > _PERTO:
+            c["cob"].append([vid, copia, 1, a, b])
+            c["inv"].append({"op": "_trecho.tirar_faixa", "video": vid, "copia": copia, "inicio": a, "fim": b, "trecho": t["id"]})
+    for a, b, lado in ((a0, min(a1, b0), "dir"), (max(b1, a0), b0, "esq")):
+        if b - a > _PERTO:
+            c["cob"].append([vid, copia, -1, a, b])
+            c["inv"].append({"op": "_trecho.por_faixa", "video": vid, "copia": copia, "inicio": a, "fim": b, "dica": {lado: t["id"]}})
 
 
 def _ap_mover(n, x, c):
@@ -1356,7 +1389,7 @@ def _ap_musica_mudar(n, x, c):
     if x.get("inteiro"):
         for k in ("video", "inicio", "fim", "video_fim"):
             m.pop(k, None)
-    elif m.get("video_fim") == m.get("video"):
+    elif m.get("video_fim") in (None, m.get("video")):
         m.pop("video_fim", None)
 
 
@@ -1477,17 +1510,6 @@ def _in_tirar_faixa(n, x, c):
 
 def _in_por_faixa(n, x, c):
     c["inv"] += _por_faixa(n, x["video"], x["copia"], x["inicio"], x["fim"], x.get("dica") or {})
-
-
-def _in_limites(n, x, c):
-    t = _acha(n["trechos"], x["trecho"])
-    if not t:
-        return
-    novo = {k: x["para"][k] if abs(t[k] - x["de"][k]) <= _PERTO else t[k] for k in ("inicio", "fim")}
-    if novo["fim"] - novo["inicio"] < MIN_PEDACO:
-        return
-    c["inv"].append({"op": "_trecho.limites", "trecho": t["id"], "de": dict(novo), "para": {"inicio": t["inicio"], "fim": t["fim"]}})
-    t.update(novo)
 
 
 def _in_mover(n, x, c):
@@ -1707,7 +1729,7 @@ _APLICAR = {
 }
 _INTERNAS = {
     "_tirar": _in_tirar, "_por": _in_por, "_campos": _in_campos, "_trecho.tirar_faixa": _in_tirar_faixa,
-    "_trecho.por_faixa": _in_por_faixa, "_trecho.limites": _in_limites, "_trecho.mover": _in_mover,
+    "_trecho.por_faixa": _in_por_faixa, "_trecho.mover": _in_mover,
     "_trecho.tirar_copia": _in_tirar_copia, "_trecho.por": _in_por_trecho, "_trecho.juntar": _in_juntar,
     "_trecho.dividir": _in_dividir, "_trecho.exato": _in_exato,
 }
@@ -2067,8 +2089,28 @@ def refazer(proj: dict, n: int | None = None) -> dict:
     return _virar(proj, int(n), True)
 
 
+def ponto(ped: dict, proj: dict) -> dict | None:
+    """Para onde ir ao tocar num pedido da lista: {"video", "s"} (num corte, onde ele começa), ou None."""
+    itens, trechos = proj.get("itens") or [], proj.get("trechos") or []
+    for o in ped.get("ops") or []:
+        t = _acha(trechos, o.get("trecho")) or {}
+        it = _acha(itens, o.get("id")) or {}
+        vid = o.get("video") or it.get("video") or t.get("video")
+        s = next((x for x in (o.get("inicio"), o.get("em"), it.get("inicio"), t.get("inicio")) if x is not None), None)
+        if vid and s is not None:
+            return {"video": vid, "s": s}
+    for i in ped.get("alvos") or []:        # o que nasceu do pedido
+        x = _acha(itens, i) or _acha(trechos, i)
+        if x and x.get("video"):
+            return {"video": x["video"], "s": x["inicio"]}
+    return None
+
+
 def publico(proj: dict) -> dict:
-    """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas."""
+    """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas. Cada pedido ganha
+    `ponto` (para onde ir) e `oculto` (só ligou ou desligou algo na mão: não vale uma linha na lista)."""
     p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox", "base", "cob_velha", "podado")}
-    p["pedidos"] = [{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com")} for x in proj.get("pedidos") or []]
+    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com")}, "ponto": ponto(x, proj),
+                     "oculto": x.get("por") == "mao" and bool(x.get("ops")) and all(o["op"] == "item.ligar" for o in x["ops"])}
+                    for x in proj.get("pedidos") or []]
     return p

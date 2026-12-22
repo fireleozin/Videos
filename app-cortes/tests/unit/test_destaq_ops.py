@@ -484,6 +484,18 @@ def test_publico_nao_leva_as_anotacoes():
     assert not {"inversas", "ops", "cob", "com"} & set(p["pedidos"][0])
 
 
+def test_ponto_e_oculto_para_a_lista_de_pedidos():
+    p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]
+    p = ops.registrar(p, [texto(a=50)], por="chat")["projeto"]
+    p = ops.registrar(p, [{"op": "item.ligar", "id": "i1", "ligado": False}])["projeto"]
+    p = ops.registrar(p, [{"op": "texto.mudar", "id": "i1", "cor": "#FF0000"}])["projeto"]
+    p = ops.registrar(p, [{"op": "trecho.dividir", "trecho": "t1", "em": 12}])["projeto"]
+    p = ops.registrar(p, [{"op": "regra.definir", "chave": "legenda.caixa_alta", "valor": True}])["projeto"]
+    q = ops.publico(p)["pedidos"]
+    assert [x["ponto"] for x in q] == [{"video": "V1", "s": 30.0}, *[{"video": "V1", "s": 50.0}] * 3, {"video": "V1", "s": 12.0}, None]
+    assert [x["oculto"] for x in q] == [False, False, True, False, False, False]
+
+
 def test_sugestao_guarda_o_motivo_e_o_grupo():
     ideia = {**texto(), "por": "sugestao", "motivo": "Falou quanto ganhou", "grupo": "sg1"}
     r = ops.registrar(proj(), [ideia], por="sugestao", motivo=ideia["motivo"])
@@ -530,6 +542,9 @@ def _confere(p):
     for t in p["trechos"]:
         assert t["fim"] - t["inicio"] >= ops.MIN_PEDACO - 0.0015 and t["inicio"] >= 0 and t["fim"] <= ops._dur(p, t["video"]) + 1e-6, t
         assert t["inicio"] == round(t["inicio"], 3) and t["fim"] == round(t["fim"], 3)
+    for vid, cop in {(t["video"], ops._copia(t)) for t in p["trechos"]}:       # a mesma cena só toca duas vezes se for cópia
+        fam = sorted((t["inicio"], t["fim"]) for t in ops.familia(p, vid, cop))
+        assert all(x[1] <= y[0] + ops._PERTO for x, y in zip(fam, fam[1:])), (vid, cop, fam)
     for nome in ops.LISTAS:
         ids = [o["id"] for o in ops._lista(p, nome)]
         assert len(ids) == len(set(ids)), nome

@@ -1,4 +1,4 @@
-# Destaq Cut — contrato de construção (versão 0.2, 21/12/2026)
+# Destaq Cut — contrato de construção (versão 0.3, 22/12/2026)
 
 Este arquivo é a combinação entre as equipes que constroem o Destaq Cut ao mesmo tempo. **Os nomes, campos e formatos
 daqui já estão em uso por mais de uma equipe: não troque sem avisar o coordenador.** O que ainda não está aqui, cada
@@ -223,7 +223,18 @@ Está em `cortes_app/destaq/ops.py`. Só acrescenta ao que já estava combinado,
 - **`motivo`** (até 120 letras) nos itens inseridos e no pedido: por que o app sugeriu. `por` dentro da operação é ignorado:
   vale o `por` de quem mandou o pedido.
 - O projeto que a tela recebe vem sem `ops`, `inversas`, `cob` nem `com` dentro de `pedidos` (só o que a lista mostra) e sem
-  `prox`, `tmps`, `uids`, `base`, `cob_velha` e `podado`: são anotações do servidor.
+  `prox`, `tmps`, `uids`, `base`, `cob_velha` e `podado`: são anotações do servidor. Cada pedido ganha **`ponto`**
+  (`{"video","s"}` ou null: para onde ir ao tocar nele; num corte, onde ele começa) e **`oculto`** (true = só ligou ou desligou
+  algo na mão; não vale uma linha na lista, mas o Ctrl+Z desfaz).
+
+**Mudou na 0.3** (achados da equipe da tela ao portar; os casos novos estão no fim do `ops.json`):
+
+- `trecho.aparar` estica só até o pedaço vizinho da mesma gravação e avisa; a mesma cena só toca duas vezes se for cópia.
+- `musica.mudar` com `video_fim` igual ao `video` faz a música terminar nele; `inteiro:false` sem lugar é recusado.
+- Item `inteiro` recusa `item.mover`, `item.copiar` e tempo em `*.mudar` (a não ser que venha `inteiro:false` junto; sem tempo,
+  fica no começo com 2,5 s, ou 2 s se for mídia).
+- `*.mudar` para um momento cortado é recusado, igual ao `item.mover`. `trecho` manda mais que `copia` quando vêm os dois.
+- `itens[].estado` da mídia ganhou `erro` (não deu para baixar: o vídeo sai sem ele, com aviso).
 
 ## 7. Resposta do chat
 
