@@ -3,7 +3,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from . import config
+from . import canais, config
 
 W, H = 1080, 1920
 
@@ -65,6 +65,26 @@ def _botoes(img, d, y_base: int, destaque=(255, 60, 120)):
             d.rectangle([ix - 7, iy - 30, ix + 7, iy + 30], fill=destaque)
 
 
+def _nome_no_circulo(d, nome: str, cx: int, cy: int, r: int) -> None:
+    """1.7.4: o nome do canal agora vem preenchido, e um nome comprido saía cortado ("RECEITAS DA") e encostado na borda.
+    Aqui ele quebra em até 4 linhas, na maior letra em que todas cabem dentro do círculo."""
+    for tam in range(64, 13, -2):
+        f, linhas = _fonte(tam, True), []
+        for w in nome.split():
+            junto = f"{linhas[-1]} {w}" if linhas else w
+            if linhas and d.textlength(junto, font=f) <= 1.7 * r:
+                linhas[-1] = junto
+            else:
+                linhas.append(w)
+        passo, topo = tam * 1.12, cy - len(linhas) * tam * 0.56
+        longe = [max(abs(topo + i * passo - cy), abs(topo + (i + 1) * passo - cy)) for i in range(len(linhas))]
+        if len(linhas) <= 4 and all(y < r - 20 and d.textlength(t, font=f) / 2 <= ((r - 20) ** 2 - y * y) ** 0.5
+                                    for t, y in zip(linhas, longe)):
+            break
+    for i, t in enumerate(linhas):
+        d.text((cx, topo + (i + 0.5) * passo), t, font=f, fill=(255, 255, 255), anchor="mm")
+
+
 def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
     """Elementos da tela final em PNG transparente: avatar, chamada, botões e @."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -75,10 +95,14 @@ def gerar_sobreposicao(cfg: dict, saida: Path) -> Path:
         img.alpha_composite(av, (cx - r, cy - r))
     else:
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(25, 10, 50, 255))
-        nome = (cfg.get("nome_canal") or "").upper()[:12]
-        f = _fonte(100 if len(nome) <= 6 else 58, True)
-        larg = d.textlength(nome, font=f)
-        d.text((cx - larg / 2, cy - (60 if len(nome) <= 6 else 36)), nome, font=f, fill=(255, 255, 255))
+        nome = (cfg.get("nome_canal") or "").upper()
+        if len(nome) > 12 and not canais.eh_motorista(cfg, cfg.get("canal")):
+            _nome_no_circulo(d, nome, cx, cy, r)
+        else:
+            nome = nome[:12]
+            f = _fonte(100 if len(nome) <= 6 else 58, True)
+            larg = d.textlength(nome, font=f)
+            d.text((cx - larg / 2, cy - (60 if len(nome) <= 6 else 36)), nome, font=f, fill=(255, 255, 255))
     d.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(255, 255, 255), width=9)
     _texto_centro(d, 840, "GOSTOU DO CORTE?", _fonte(88, True), (255, 255, 255), 8)
     _botoes(img, d, 990)

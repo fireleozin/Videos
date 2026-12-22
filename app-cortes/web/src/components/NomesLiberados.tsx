@@ -1,21 +1,38 @@
 import { useState } from 'react'
-import { X } from 'lucide-react'
+import { Plus, X } from 'lucide-react'
 import { api } from '../api/client'
 import { useOpcoesCanal } from '../lib/contexto'
 import { useDados } from '../lib/hooks'
 import { useToast } from './Toast'
-import { ErroCarregar, Esqueleto } from './ui'
+import { Botao, ErroCarregar, Esqueleto } from './ui'
 
-/** Configurações › Canal: nomes que este canal nunca bipa ("Liberar sempre" da revisão). O "x" volta a bipar. */
+/** Configurações › Canal: nomes que este canal nunca bipa (escritos aqui ou com "Liberar sempre" na revisão). O "x" volta
+ *  a bipar. 1.7.4: dá para escrever o nome antes de o bipe aparecer num vídeo. */
 export function NomesLiberados({ canal }: { canal: string }) {
   const toast = useToast()
   const { dados, setDados, erro, carregando, recarregar } = useDados(() => api.nomesLiberados(canal), [canal])
   const [tirando, setTirando] = useState<string | null>(null)
+  const [novo, setNovo] = useState('')
+  const [pondo, setPondo] = useState(false)
   const op = useOpcoesCanal(canal)
   const semBipe = op?.ocultar_nomes === false
   if (!dados) {
     if (erro && !carregando) return <ErroCarregar compacto titulo="Não consegui ler os nomes liberados" erro={erro} tentar={recarregar} />
     return <Esqueleto className="h-9" />
+  }
+  async function adicionar() {
+    const nome = novo.trim().replace(/\s+/g, ' ')
+    if (nome.length < 2 || pondo) return
+    setPondo(true)
+    try {
+      setDados(await api.liberarNome(canal, nome))
+      setNovo('')
+      toast.ok(`“${nome}” não leva mais bipe nos próximos lotes deste canal.`)
+    } catch (e) {
+      toast.erro(e)
+    } finally {
+      setPondo(false)
+    }
   }
   async function tirar(nome: string) {
     setTirando(nome)
@@ -42,9 +59,16 @@ export function NomesLiberados({ canal }: { canal: string }) {
           </span>
         ))}
       </div>
+      {!semBipe && (
+        <form className="mt-2.5 flex max-w-sm gap-2" onSubmit={(e) => { e.preventDefault(); void adicionar() }}>
+          <input className="campo h-9 min-w-0 flex-1" value={novo} maxLength={40} placeholder="Ex.: Ana" aria-label="Nome para nunca levar bipe" autoComplete="off"
+            onChange={(e) => setNovo(e.target.value)} />
+          <Botao type="submit" icone={Plus} variante="secundario" className="h-9 shrink-0" carregando={pondo} disabled={novo.trim().length < 2}>Adicionar nome</Botao>
+        </form>
+      )}
       {!(semBipe && dados.nomes.length === 0) && <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{semBipe && dados.nomes.length > 0
         ? 'Os nomes não levam bipe neste canal (Privacidade › Esconder nomes está desligado). A lista volta a valer se você ligar de novo.'
-        : 'Liberados na revisão com “Liberar sempre no canal”. Tire com o “x” para o nome voltar a levar bipe.'}</p>}
+        : 'O seu nome e o de quem sempre aparece com você. Na revisão, “Liberar sempre no canal” também põe aqui. O “x” faz o nome voltar a levar bipe.'}</p>}
     </div>
   )
 }

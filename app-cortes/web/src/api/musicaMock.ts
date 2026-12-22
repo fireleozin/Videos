@@ -71,7 +71,7 @@ function publico(canal: string): BibliotecaMusica {
     fontes_livres: [
       { id: 'yt_audio_library', nome: 'Biblioteca de Áudio do YouTube', url: 'https://www.youtube.com/audiolibrary',
         descricao: 'Grátis para usar em vídeos do YouTube, sem strike. Algumas pedem crédito na descrição (aparece o ícone de atribuição ao lado da faixa).',
-        passos: ['Abra o YouTube Studio (logada na conta do canal) › Biblioteca de áudio.', 'Filtre por gênero, humor ou duração e clique em Baixar.',
+        passos: ['Abra o YouTube Studio, com a conta do canal aberta › Biblioteca de áudio.', 'Filtre por gênero, humor ou duração e clique em Baixar.',
           'Mova o arquivo baixado para a pasta Músicas livres do app (botão Abrir pasta).', 'Se a faixa pedir atribuição, copie o texto de crédito para a descrição do vídeo.'] },
       { id: 'pixabay_music', nome: 'Pixabay Music', url: 'https://pixabay.com/music/',
         descricao: 'Músicas livres de royalties para uso comercial, sem precisar dar crédito. Vale para TikTok, Reels, Shorts e YouTube.',

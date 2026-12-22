@@ -41,7 +41,7 @@ FONTES_LIVRES = [
      "url": "https://www.youtube.com/audiolibrary",
      "descricao": "Grátis para usar em vídeos do YouTube, sem strike. Algumas pedem crédito na descrição "
                   "(aparece o ícone de atribuição ao lado da faixa).",
-     "passos": ["Abra o YouTube Studio (logada na conta do canal) › Biblioteca de áudio.",
+     "passos": ["Abra o YouTube Studio, com a conta do canal aberta › Biblioteca de áudio.",
                 "Filtre por gênero, humor ou duração e clique em Baixar.",
                 "Mova o arquivo baixado para a pasta Músicas livres do app (botão Abrir pasta).",
                 "Se a faixa pedir atribuição, copie o texto de crédito para a descrição do vídeo."]},
@@ -301,7 +301,7 @@ def buscar(q: str) -> list:
             raise ConnectionError("A busca demorou demais. Confira a internet e tente de novo.")
         if any(k in texto.lower() for k in memes._PEDE_LOGIN):
             raise ConnectionError("O YouTube pediu verificação. Em Configurações › Downloads, escolha o navegador "
-                                  "em que você está logada e tente de novo.")
+                                  "em que a sua conta está aberta e tente de novo.")
         raise ConnectionError("Não consegui buscar no YouTube agora. Confira a internet e tente de novo.")
     ini = texto.find("{")
     try:
@@ -346,7 +346,7 @@ def _tentar_yt(args_base: list, url: str, timeout: int, destino: Path, padrao: s
         raise ConnectionError("Esse vídeo saiu do YouTube (removido ou privado).")
     if any(k in baixo for k in memes._PEDE_LOGIN):
         raise ConnectionError("O YouTube pediu login ou verificação. Em Configurações › Downloads, escolha o "
-                              "navegador em que você está logada e tente de novo.")
+                              "navegador em que a sua conta está aberta e tente de novo.")
     if "tempo esgotado" in baixo:
         raise ConnectionError("Demorou demais. Confira a internet e tente de novo.")
     raise ConnectionError("Não consegui baixar agora. Confira a internet e tente de novo.")
@@ -489,7 +489,7 @@ def _baixar_trabalho(fid: str, video_id: str) -> None:
                 raise ConnectionError("Esse vídeo saiu do YouTube (removido ou privado).")
             if any(k in baixo for k in memes._PEDE_LOGIN):
                 raise ConnectionError("O YouTube pediu login ou verificação. Em Configurações › Downloads, escolha "
-                                      "o navegador em que você está logada e tente de novo.")
+                                      "o navegador em que a sua conta está aberta e tente de novo.")
             raise ConnectionError("Não consegui baixar agora. Confira a internet e tente de novo.")
         info = conferir_audio(arq)                 # tipo de verdade pelo ffprobe (não pela extensão)
         ext = {"mov,mp4,m4a,3gp,3g2,mj2": ".m4a", "matroska,webm": ".webm", "mp3": ".mp3", "ogg": ".ogg"}.get(

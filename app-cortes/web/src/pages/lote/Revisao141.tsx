@@ -111,25 +111,26 @@ function ModalValores({ aberto, fechar, lista, mudar }:
           )
         })}
       </ul>
-      <p className="mt-2.5 text-[12px] leading-4 text-texto3">Vale no vídeo final ao gerar (e na prévia, ao atualizar). A legenda continua com o que ele falou.</p>
+      <p className="mt-2.5 text-[12px] leading-4 text-texto3">Vale no vídeo final ao gerar (e na prévia, ao atualizar). A legenda continua com o que foi dito.</p>
       <div className="mt-5 flex justify-end"><Botao variante="primario" onClick={fechar}>Pronto</Botao></div>
     </Modal>
   )
 }
 
 // ------------------------------------------------------------------ P6: pergunta do resultado
-export function SeloPergunta({ c }: { c: Corte }) {
+export function SeloPergunta({ c, motorista = false }: { c: Corte; motorista?: boolean }) {
   if (!c.pergunta_resultado) return null
-  return <Selo cor="violeta" icone={HelpCircle} titulo="Este corte faz a pergunta do resultado (“chuta quanto eu fiz”): vai ao ar antes da revelação, e o comentário fixado sugerido puxa os chutes.">Pergunta do resultado</Selo>
+  return <Selo cor="violeta" icone={HelpCircle} titulo={`Este corte faz a pergunta do resultado (${motorista ? '“chuta quanto eu fiz”' : '“quanto você acha que custou?”'}): vai ao ar antes da revelação, e o comentário fixado sugerido puxa os chutes.`}>Pergunta do resultado</Selo>
 }
 
-/** Em "Mais ajustes": marcar/desmarcar a pergunta do resultado. */
-export function AjustesExtras({ c, mudar }: { c: Corte; mudar: (fn: (c: Corte) => void) => void }) {
+/** Em "Mais ajustes": marcar/desmarcar a pergunta do resultado. 1.7.4: o exemplo do faturamento só no canal de motorista. */
+export function AjustesExtras({ c, mudar, motorista = false }: { c: Corte; mudar: (fn: (c: Corte) => void) => void; motorista?: boolean }) {
   return (
     <div className="mt-3 rounded-xl border border-linha bg-painel2/30 px-3.5 py-1" onClick={(e) => e.stopPropagation()}>
       <Interruptor compacto ligado={!!c.pergunta_resultado} mudar={(v) => mudar((x) => { x.pergunta_resultado = v })}
         rotulo="É a pergunta do resultado"
-        descricao="“Chuta aí quanto eu fiz?” Vai ao ar antes do corte que revela o valor, e o comentário para fixar puxa os chutes." />
+        descricao={motorista ? '“Chuta aí quanto eu fiz?” Vai ao ar antes do corte que revela o valor, e o comentário para fixar puxa os chutes.'
+          : '“Quanto você acha que custou?” Vai ao ar antes do corte que mostra a resposta, e o comentário para fixar puxa os chutes.'} />
     </div>
   )
 }

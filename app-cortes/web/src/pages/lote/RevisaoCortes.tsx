@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowLeft, Camera, ChevronDown, Play, CircleCheck, Clapp
 import { api, urlMiniatura } from '../../api/client'
 import type { Config, Corte, Lote, PlanoCortes, Trecho } from '../../api/types'
 import { Aviso, Botao, Cartao, NotaPalavra, Placar, Segmentado, useConfirmar } from '../../components/ui'
-import { useCanais, useHorarios } from '../../lib/contexto'
+import { useCanais, useHorarios, useOpcoesCanal } from '../../lib/contexto'
 import { Miniatura, Video } from '../../components/Midia'
 import { CartaoCorteCompacto } from '../../components/CartaoCorteCompacto'
 import { Dica } from '../../components/Dica'
@@ -14,6 +14,7 @@ import { resumoAutomacao } from './automacao'
 import type { PadroesAuto } from './automacao'
 import { useToast } from '../../components/Toast'
 import { useDados } from '../../lib/hooks'
+import { padraoPlacas } from '../../lib/placas'
 import { cx, duracaoLonga, plural } from '../../lib/formato'
 import { CampoDinheiro, dinheiro } from '../../components/CampoDinheiro'
 import { comUnidade, dataCurta } from '../../lib/desafio'
@@ -62,13 +63,9 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   const [vistas, setVistas] = useState(false)
   // só a GoPro tem vistas (estrada e interior); celular deitado não
   const temGoPro = lote.videos.some((v) => cameraDe(v) === 'gopro')
-  // placas: padrão do canal do lote (desde o 1º quadro, quando o canal liga)
-  const [placasCanal, setPlacasCanal] = useState<boolean | undefined>(undefined)
-  useEffect(() => {
-    let vivo = true
-    api.opcoesCanal(lote.canal || '').then((r) => vivo && setPlacasCanal(!!r.opcoes.desfocar_placas)).catch(() => {})
-    return () => { vivo = false }
-  }, [lote.canal])
+  // placas: a escolha feita no Estúdio para este lote vence a do canal (a mesma conta do motor)
+  const placasCanal = useOpcoesCanal(lote.canal)?.desfocar_placas
+  const placas = useMemo(() => padraoPlacas(lote.opcoes, placasCanal), [lote.opcoes, placasCanal])
   const desfazer = useToastDesfazer()
   // padrões do lote para meme/comentário automáticos (Estilo dos vídeos); sem resposta, desligados
   const ap = useDados(api.aparencia, [])
@@ -131,7 +128,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
     try {
       await api.apagarSeloLote(lote.id)
       recarregar()
-      toast.ok('O selo da série vai ser calculado de novo ao gerar os vídeos.')
+      toast.ok('O selo do desafio vai ser calculado de novo ao gerar os vídeos.')
     } catch (e) {
       toast.erro(e)
     } finally {
@@ -192,7 +189,8 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
   /** Escolheu gerar só os fortes: menos que a meta do dia, mas nenhum forte ficou de fora. */
   const soFortes = falta > 0 && aprovados.length > 0 && !fracosMarcados.length && fortes.length === aprovados.length
   // 1.6.3: "1 corte, com mais de 1 min" / "3 cortes, nenhum com mais de 1 min" (nada de "só os 1 corte", "0 com…")
-  const comLongos = (n: number, l: number) => n === 1 ? (l ? ', com mais de 1 min' : ', com menos de 1 min')
+  // 1.7.4: canal que não pede cortes longos não ouve falar de 1 minuto
+  const comLongos = (n: number, l: number) => exigidos <= 0 ? '' : n === 1 ? (l ? ', com mais de 1 min' : ', com menos de 1 min')
     : l === 0 ? ', nenhum com mais de 1 min' : l === n ? ', todos com mais de 1 min' : `, ${l} com mais de 1 min`
   // vídeo curto (menos de 10 min no total): rende poucos cortes; o aviso diz isso em vez de prometer reservas
   const duracaoVideos = lote.videos.reduce((t, v) => t + (v.duracao || 0), 0)
@@ -658,7 +656,7 @@ export function RevisaoCortes({ lote, plano, edit, config, aoRenderizar, aoGerar
                 aoAssistir={() => { setSelecionado(c.id); if (c.previa_url) { setAssistindo(c.id); verPlayer() } }}
                 conflitoHorario={horarioRepetido(c)} mudouDesdePrevia={mudados.has(c.id)}
                 padroes={padroes} versao2={versao2} aoOuvir={tocar} avisarDesfazer={desfazer.mostrar} aoCorrigir={corrigirPalavra}
-                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} placasCanal={placasCanal} motorista={!!canalLote?.recursos?.motorista} />
+                aoLiberarNome={liberarNome} aoDesfazerNome={desfazerNome} semMemesAprovados={semMemesAprovados} avisosParte={avisosParte(c)} placas={placas} motorista={!!canalLote?.recursos?.motorista} />
               {/* a dica explica a linha da varinha do cartão logo acima */}
               {i === 0 && algumaAutomacao && (
                 <Dica id="revisao-o-que-o-app-fez">

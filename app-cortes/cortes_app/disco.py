@@ -136,7 +136,7 @@ def apagar_copias(lotes: list) -> dict:
                 total += tam - (_tamanho(alvo) if alvo.exists() else 0)
         try:
             dados = pipeline.ler(lote, "lote.json", {}) or {}
-            dados["originais_apagados"] = True
+            dados["originais_apagados"] = pipeline.originais_sumiram(dados)    # só a prévia: dá para gerar de novo
             pipeline.gravar_lote(lote, dados)          # (já usa a trava do lote.json)
         except OSError:
             pass

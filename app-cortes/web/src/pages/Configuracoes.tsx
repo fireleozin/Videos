@@ -52,10 +52,13 @@ const abaDaSecao = (id: string) => ABAS.find((a) => a.secoes.includes(id))?.id
 const ehAba = (v: string | null): v is IdAba => ABAS.some((a) => a.id === v)
 
 /** Trocas de palavras nas legendas por canal, para ficarem como a pessoa fala (a transcrição "corrige" gírias). */
-function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: (v: Record<string, string>) => void }) {
-  const canais = useCanais()
-  const [canal, setCanal] = useState<string | null>(null)
-  const atual = canal ?? canais.dados?.padrao ?? ''
+function JeitoDeFalar({ canal, seletor, valor, mudar }: {
+  /** o canal escolhido na página (o mesmo das regras e da privacidade): cada canal tem as suas trocas */
+  canal: string
+  seletor: ReactNode
+  valor: Record<string, string>
+  mudar: (v: Record<string, string>) => void
+}) {
   return (
     <div className="mt-4 border-t border-linha pt-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -63,15 +66,11 @@ function JeitoDeFalar({ valor, mudar }: { valor: Record<string, string>; mudar: 
           <label className="rotulo" htmlFor="jeito">Jeito de falar nas legendas</label>
           <p className="-mt-1 max-w-[60ch] text-[12px] leading-[18px] text-texto3">A transcrição tende a escrever no português padrão ("mesmo" em vez de "memo"). Escreva uma troca por linha, no formato <span className="num text-texto2">mesmo = memo</span>. Vale para todas as legendas do canal.</p>
         </div>
-        {(canais.dados?.canais.length ?? 0) > 1 && (
-          <Selecao value={atual} onChange={(e) => setCanal(e.target.value)} className="w-[240px]" aria-label="Canal">
-            {canais.dados!.canais.map((x) => <option key={x.id} value={x.id}>{x.nome}</option>)}
-          </Selecao>
-        )}
+        {seletor}
       </div>
       <textarea id="jeito" className="campo num mt-2 h-[96px] resize-y" spellCheck={false}
-        value={valor[atual] ?? ''} placeholder={'mesmo = memo\nvocê = cê\npara = pra'}
-        onChange={(e) => mudar({ ...valor, [atual]: e.target.value })} />
+        value={valor[canal] ?? ''} placeholder={'mesmo = memo\nvocê = cê\npara = pra'}
+        onChange={(e) => mudar({ ...valor, [canal]: e.target.value })} />
     </div>
   )
 }
@@ -472,10 +471,12 @@ export default function Configuracoes() {
   const mudouCanal = serieMudou || hashtagsMudou || identidadeMudou || loteMudou
   const mudou = mudouConfig || mudouCanal
   // 1.7.4: canal recém-criado: todos os seletores desta página passam para ele (perguntando antes se há algo sem salvar)
-  const [criado, setCriado] = useState<{ id: string; nome: string } | null>(null)
-  const trocarCanal = (id: string) => { setCanalEscolhido(id); setCriado((x) => (x && x.id !== id ? null : x)) }
+  const [criadoId, setCriadoId] = useState<string | null>(null)
+  // o aviso segue a lista: canal apagado some com ele, canal renomeado aparece com o nome de agora
+  const criado = canaisLista.dados?.canais.find((x) => x.id === criadoId) ?? null
+  const trocarCanal = (id: string) => { setCanalEscolhido(id); setCriadoId((x) => (x !== id ? null : x)) }
   async function canalCriado(x: { id: string; nome: string }) {
-    setCriado({ id: x.id, nome: x.nome })
+    setCriadoId(x.id)
     if (mudouCanal && !(await confirmar({ titulo: `Passar para “${x.nome}” agora?`, texto: `Há mudanças não salvas em “${nomeConteudo}”. Elas se perdem se você trocar de canal agora.`, confirmar: 'Trocar sem salvar', perigo: true }))) return
     setCanalEscolhido(x.id)
   }
@@ -794,7 +795,7 @@ export default function Configuracoes() {
             </Secao>
 
             <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
-              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
+              descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos as regras, as opções e o nome no vídeo (e o desafio, se estiver ligado, com o mesmo número nos dois PCs).</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
           </>
@@ -835,7 +836,8 @@ export default function Configuracoes() {
                   descricao={'"Chama!" falado arrastado vira "CHAAAAMA!".'} />
               </div>
               <PadroesAutomaticos />
-              <JeitoDeFalar valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
+              <JeitoDeFalar canal={canalConteudo} seletor={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
+                valor={c.jeito_de_falar ?? {}} mudar={(v) => set('jeito_de_falar', v)} />
             </Secao>
 
             <Secao id="efeitos" titulo="Efeitos e música" descricao="Acabamento automático da edição. Tudo discreto; dá para desligar.">

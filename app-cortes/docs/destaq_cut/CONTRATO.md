@@ -828,6 +828,8 @@ Placa que o app não achou e rosto de passageiro andam: caixa parada deixa o alv
 - **Perdeu o alvo:** `estado:"perdeu"`; a tela leva a agulha ao ponto e pede "Perdi o alvo aqui. Marque de novo." A marca nova continua a proteção dali.
 - **Coberto ou avisado (1.1).** `desfoques[].paradas` = `[{"s","motivo"}]`: todo lugar em que o borrão acaba e o vídeo pedido continua (`perdeu`, `saiu`, `troca` de câmera, `limite` dos 30 s). N‑B grava, `projeto.publico`
   manda, a tela marca na linha do tempo e em "O que vai no vídeo", e `GET P/gerar` põe em `avisos`. Textos: `perdeu`, `limite` e `troca`: "Perdi o alvo aqui. Marque de novo."; `saiu`: "Saiu da imagem aqui. Se voltar, marque de novo."
+  **[Marcar de novo]** em `troca`, `limite`, `saiu`, ou quando há mais de uma parada, cria um borrão **novo** dali e deixa o antigo (mudar o `s` do antigo poderia descobrir o que já estava coberto); só `perdeu` com uma parada usa
+  `desfoque.mudar`. [Está certo] some com o aviso só naquele navegador: a parada continua em `avisos` de `GET P/gerar`.
   Quem sai é procurado por uns 3 s; voltou, continua coberto. N‑B pede com `de=0` e `ate`=duração, e apara no `inicio` e no `fim` que a pessoa escolheu.
 - **Vídeo final e janela** esperam as trilhas (`preparo.seguidos(lote, esperar=True)`), como esperam a narração. `editor_render.areas_borrar` usa `trilha` quando há.
 - **Tela:** desenha `desfoques[].quadros`, que vêm prontos do servidor com o recorte do momento: a caixa da prévia é a do vídeo pronto.

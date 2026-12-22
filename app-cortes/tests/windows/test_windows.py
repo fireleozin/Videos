@@ -101,10 +101,37 @@ def test_timeout_do_ytdlp_mata_a_arvore_com_taskkill(app_isolado, yt_falso, tmp_
              "p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
              f"open({str(marca)!r}, 'w').write(str(p.pid))\n"
              "time.sleep(60)\n")
-    cod, txt = memes._rodar_yt(["x"], timeout=4)
+    # com o "--" (a trava dos links recusa a chamada sem ele antes de abrir qualquer programa)
+    cod, txt = memes._rodar_yt(["--", "https://exemplo.com/x"], timeout=10)
     time.sleep(1.0)
     pid = int(marca.read_text()) if marca.exists() else 0
     assert txt == "tempo esgotado" and pid and not psutil.pid_exists(pid)
+
+
+def test_limpeza_com_arquivo_aberto_apaga_o_resto_e_nao_quebra(app_isolado):
+    """Lote vencido com um dos originais aberto no player: some o que dá, a conta é só do que saiu e, com o arquivo
+    solto, a próxima limpeza termina."""
+    import json as _json
+
+    from cortes_app import limpeza, pipeline
+    pasta = config.LOTES / "lote_preso"
+    juntos = pasta / "entrada" / "GoPro ação"
+    juntos.mkdir(parents=True)
+    livre, preso = juntos / "a livre.mp4", juntos / "b preso.mp4"
+    livre.write_bytes(b"x" * 7000)
+    preso.write_bytes(b"x" * 9000)
+    (juntos / "c livre.mp4").write_bytes(b"x" * 500)
+    (pasta / "lote.json").write_text(_json.dumps({"id": "lote_preso", "nome": "Preso", "arquivos": [], "videos": [
+        {"id": "V1", "nome": preso.name, "caminho": str(preso)}]}), encoding="utf-8")
+    (pasta / "status.json").write_text(_json.dumps({"etapa": "pronto", "progresso": 1,
+                                                    "atualizado": time.time() - 90 * 86400}), encoding="utf-8")
+    cfg = dict(config.PADRAO, limpeza_dias=7)
+    with open(preso, "rb"):
+        r = limpeza.executar(cfg=cfg)
+        assert preso.exists() and [x.name for x in juntos.iterdir()] == [preso.name] and r["bytes"] == 7500
+        assert not pipeline.ler("lote_preso", "lote.json").get("originais_apagados")      # o vídeo do lote está lá
+    assert limpeza.executar(cfg=cfg)["bytes"] == 9000 and not juntos.exists()
+    assert pipeline.ler("lote_preso", "lote.json").get("originais_apagados") is True
 
 
 def test_segredos_dpapi_de_verdade(app_isolado):
