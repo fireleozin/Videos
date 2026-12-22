@@ -174,7 +174,8 @@ function Convite({ comecar }: { comecar: () => void }) {
         <h2 className="text-balance text-[30px] font-extrabold leading-[1.1] tracking-[-0.035em] text-texto min-[1280px]:text-[38px]">Fale o que quer e o vídeo muda</h2>
         <p className="mt-3 max-w-[46ch] text-[15px] leading-6 text-texto2">Escolha os vídeos e vá pedindo a edição no chat, do seu jeito. O app não corta nada sozinho, e tudo dá para desfazer.</p>
         <Botao variante="primario" tam="lg" icone={Plus} className="mt-6" onClick={comecar}>Começar um projeto</Botao>
-        <p className="mt-3 max-w-[46ch] text-[13px] leading-5 text-texto2">Edite aqui no PC. Do celular, por enquanto, você manda os vídeos.</p>
+        {/* aberto no próprio celular, "aqui no PC" não é verdade */}
+        <p className="mt-3 max-w-[46ch] text-[13px] leading-5 text-texto2 [@media(pointer:coarse)]:hidden">Edite aqui no PC. Do celular, por enquanto, você manda os vídeos.</p>
       </div>
       <div aria-hidden className="flex items-center justify-center gap-4 rounded-2xl border border-linha bg-fundo p-5 min-[700px]:gap-6">
         <div className="flex min-w-0 max-w-[230px] flex-1 flex-col gap-2.5 text-[13px] leading-[18px]">

@@ -168,7 +168,7 @@ function todos(): Map<string, Guardado> {
     if (k === 13) g.render = { estado: 'erro', mensagem: 'O disco encheu.' }
     lotes.set(`p${k}`, g)
   }
-  if (CENARIO === 'apagados' && lotes.size === 1) for (const [k, nome, dias] of [[1, 'Corrida de madrugada', 2], [2, 'Teste da GoPro', 29]] as const) {
+  if (CENARIO === 'apagados' && lotes.size === 1) for (const [k, nome, dias] of [[1, 'Passeio de madrugada', 2], [2, 'Teste da GoPro', 29]] as const) {
     const v = [video('V1', `GH01070${k}.MP4`, 70, 1080, 1920, '2026-12-01T10:00:00')]
     lotes.set(`a${k}`, { ...registro(novoProjeto(`a${k}`, nome, v), falaPronta(v)), excluido: true, excluidoEm: Date.now() - dias * 86400000 })
   }
@@ -371,7 +371,7 @@ function resumoDe(g: Guardado, ops: Op[]): string {
     case 'trecho.dividir': return 'Vídeo dividido'
     case 'trecho.aparar': return 'Ponta do vídeo ajustada'
     case 'trecho.mover': return 'Pedaço do vídeo mudou de lugar'
-    case 'fala.riscar': return `Risquei "${op.texto}"`
+    case 'fala.riscar': return `Tirei "${op.texto}"`
     case 'fala.devolver': return 'A palavra voltou'
     case 'pausas.definir': return op.jeito === 'cortar' ? 'Pausas cortadas' : op.jeito === 'acelerar' ? `Pausas aceleradas (${op.velocidade ?? p.pausas.velocidade}x)` : 'Pausas como foram gravadas'
     case 'musica.inserir': return `Música "${op.nome}"`

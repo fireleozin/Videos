@@ -5,12 +5,17 @@ import type { Desfoque, ParadaBorrao, Projeto } from '../../../api/tiposDestaq'
 import { finalMaisPerto, paraFinal } from '../../../lib/destaq/edl.ts'
 import type { Edl } from '../../../lib/destaq/edl.ts'
 import { gravarGuardado, lerGuardado } from '../../../lib/guardado'
+import { mmssCurto } from '../nomes'
 
 /** `s`: segundo da origem a partir do qual não há borrão; `t`: o mesmo ponto no vídeo pronto; `chave` serve ao React e à lembrança */
 export interface Parada extends ParadaBorrao { d: Desfoque; t: number; chave: string }
 const paradasDe = (d: Desfoque): ParadaBorrao[] => (d.estado === 'seguindo' ? [] : d.paradas?.length ? d.paradas : d.estado === 'perdeu' ? [{ s: d.fim, motivo: 'perdeu' }] : [])
 export const temSaida = (p: Projeto) => p.desfoques.some((d) => paradasDe(d).some((x) => x.motivo === 'saiu'))
 export const fraseDa = (x: Pick<ParadaBorrao, 'motivo'>) => (x.motivo === 'saiu' ? 'Saiu da imagem aqui. Se voltar, marque de novo.' : 'Perdi o alvo aqui. Marque de novo.')
+/** o que a pessoa marcou, com o artigo: "A placa" */
+export const coisaDe = (motivo: string) => ({ placa: 'A placa', rosto: 'O rosto', tela: 'A tela', documento: 'O documento' } as Record<string, string>)[motivo] ?? 'O que você marcou'
+/** De onde em diante ela aparece: a mesma frase na prévia e em Gerar. Antes da hora e a hora, que se toca */
+export const semBorrao = (x: Parada): [string, string] => [`${coisaDe(x.d.motivo)} ${x.motivo === 'saiu' ? 'pode aparecer SEM borrão depois de' : 'fica SEM borrão a partir de'} `, mmssCurto(x.t)]
 
 // ---- "Está certo": o alvo saiu e não volta. É uma resposta da pessoa, lembrada neste navegador
 const guarda = (projeto: string) => `destaq-saiu-certo:${projeto}`

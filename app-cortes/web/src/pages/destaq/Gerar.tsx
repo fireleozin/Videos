@@ -27,9 +27,9 @@ import { Balao } from './Balao'
 import { mostrarCartao } from './Chat'
 import { dentroDe, useEditor } from './editor'
 import { BotaoReligar } from './EstadosEditor'
-import { duracao, ehNarracao, fraseNaoBaixou, mmssCurto, nomeItem, plural } from './nomes'
+import { duracao, ehNarracao, fraseNaoBaixou, mmssCurto, nomeDesfoque, nomeItem, plural } from './nomes'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
-import { estaCerto, fraseDa, temSaida, useParadas } from './previa/alvo'
+import { estaCerto, fraseDa, semBorrao, temSaida, useParadas } from './previa/alvo'
 import type { Parada } from './previa/alvo'
 import { marcarDeNovo } from './previa/marcarDeNovo'
 
@@ -327,12 +327,11 @@ function Resumo({ fechar, avisos: doApp }: { fechar: () => void; avisos: string[
     fechar()
     if (m) setTimeout(() => mostrarCartao(m.id), 60)
   }
-  const cortadas = oQueVai(projeto, edl).cortadas
   const baixando = projeto.itens.filter((i) => i.ligado && i.estado === 'esperando')
   const falharam = projeto.itens.filter((i) => i.ligado && i.estado === 'erro')
   // o que não baixou já está na lista, com os botões: o aviso do app sobre isso seria o mesmo recado duas vezes
   // o borrão sem o alvo também já está na lista, com o lugar e os botões
-  const paradas = useParadas(projeto, edl), comSaida = temSaida(projeto), comPerda = paradas.some((x) => x.motivo !== 'saiu')
+  const paradas = useParadas(projeto, edl), cortadas = oQueVai(projeto, edl, paradas).cortadas, comSaida = temSaida(projeto), comPerda = paradas.some((x) => x.motivo !== 'saiu')
   const avisos = doApp.filter((x) => !(falharam.length && /n[ãa]o (baix|veio|chegou)/i.test(x)) && !(comPerda && /perd(i|eu|eram) o alvo/i.test(x)) && !(comSaida && /sa(iu|[íi]ram) da imagem/i.test(x)))
   const usados = new Set(projeto.trechos.map((t) => t.video))
   const sumidos = projeto.videos.filter((v) => usados.has(v.id) && (v.sumiu || preparo[v.id]?.arquivo === 'sumiu'))
@@ -376,14 +375,19 @@ interface Vai { chave: string; nome: string; texto: string; em?: number; /** ond
 /** Quantas linhas aparecem antes de "Ver mais": o resumo é para bater o olho. */
 const CABEM = 6
 /** O que entra no vídeo e em que momento, e o que a pessoa pôs num pedaço que depois saiu. */
-function oQueVai(p: Projeto, edl: Edl): { textos: Vai[]; memes: Vai[]; musicas: Vai[]; saiu: Vai[]; legenda: Vai; cortadas: Vai[] } {
-  const textos: Vai[] = [], memes: Vai[] = [], musicas: Vai[] = [], cortadas: Vai[] = []
+function oQueVai(p: Projeto, edl: Edl, paradas: Parada[]): { textos: Vai[]; memes: Vai[]; efeitos: Vai[]; musicas: Vai[]; saiu: Vai[]; legenda: Vai; cortadas: Vai[] } {
+  const textos: Vai[] = [], memes: Vai[] = [], efeitos: Vai[] = [], musicas: Vai[] = [], cortadas: Vai[] = []
   for (const i of p.itens) {
     // baixando ou não baixou: está em "O que não vai entrar"
-    if (!i.ligado || (i.tipo !== 'texto' && i.tipo !== 'midia') || i.estado === 'esperando' || i.estado === 'erro') continue
+    if (!i.ligado || i.estado === 'esperando' || i.estado === 'erro') continue
     const texto = i.tipo === 'texto' ? `“${(i.texto ?? '').replace(/\s+/g, ' ')}”` : nomeItem(i), j = janelaFinal(edl, i)
-    const x = { chave: i.id, nome: i.tipo === 'texto' ? 'Texto' : ehNarracao(i) ? 'Narração' : i.midia === 'som' ? 'Som' : 'Meme', texto }
-    if (j) (i.tipo === 'texto' ? textos : memes).push({ ...x, em: j[0], ir: j[0] + dentroDe(j) }); else cortadas.push({ ...x, em: finalMaisPerto(edl, i.video, i.inicio) })
+    const x = { chave: i.id, nome: i.tipo === 'texto' ? 'Texto' : i.tipo !== 'midia' ? 'Efeito' : ehNarracao(i) ? 'Narração' : i.midia === 'som' ? 'Som' : 'Meme', texto }
+    if (j) (i.tipo === 'texto' ? textos : i.tipo === 'midia' ? memes : efeitos).push({ ...x, em: j[0], ir: j[0] + dentroDe(j) }); else cortadas.push({ ...x, em: finalMaisPerto(edl, i.video, i.inicio) })
+  }
+  // borrão posto à mão; o que ficou sem o alvo já está no aviso, com o lugar e os botões
+  for (const d of p.desfoques) {
+    const j = paradas.some((x) => x.d.id === d.id) ? null : janelaFinal(edl, d)
+    if (j) efeitos.push({ chave: d.id, nome: 'Efeito', texto: nomeDesfoque(d), em: j[0], ir: j[0] + dentroDe(j) })
   }
   for (const m of p.musicas) {
     if (!m.ligado) continue
@@ -398,21 +402,26 @@ function oQueVai(p: Projeto, edl: Edl): { textos: Vai[]; memes: Vai[]; musicas: 
   }
   const ordem = (l: Vai[]) => l.sort((a, b) => a.em! - b.em!)
   return {
-    textos: ordem(textos), memes: ordem(memes), musicas: ordem(musicas), cortadas,
+    textos: ordem(textos), memes: ordem(memes), efeitos: juntarIguais(ordem(efeitos)), musicas: ordem(musicas), cortadas,
     saiu: fora.length ? [{ chave: 'cortes', nome: 'Saiu', texto: `${plural(fora.length, 'pedaço', 'pedaços')}, ${duracao(fora.reduce((s, c) => s + c.fim - c.inicio, 0))}`, em: Math.min(...fora.map((c) => finalMaisPerto(edl, c.video, c.inicio))) }] : [],
     legenda: { chave: 'legenda', nome: 'Legenda', texto: p.regras.find((r) => r.chave === 'legenda.ligada')?.valor !== false ? 'ligada' : 'desligada' },
   }
+}
+/** Três zooms ou mais: uma linha só, que leva ao primeiro. */
+function juntarIguais(l: Vai[]): Vai[] {
+  const vezes = (x: Vai) => l.filter((y) => y.texto === x.texto).length
+  return l.filter((x, k) => vezes(x) < 3 || l.findIndex((y) => y.texto === x.texto) === k).map((x) => (vezes(x) < 3 ? x : { ...x, texto: `${x.texto}, ${vezes(x)} vezes` }))
 }
 /** Tocar numa linha fecha a janela e leva ao lugar. */
 function OQueVai({ fechar, paradas }: { fechar: () => void; paradas: Parada[] }) {
   const { projeto, edl, relogio, largura } = useEditor()
   const [tudo, setTudo] = useState(false)
-  const v = useMemo(() => oQueVai(projeto, edl), [projeto, edl])
-  const grupos = [v.textos, v.memes, v.musicas], total = grupos.reduce((n, g) => n + g.length, 0)
+  const v = useMemo(() => oQueVai(projeto, edl, paradas), [projeto, edl, paradas])
+  const grupos = [v.textos, v.memes, v.efeitos, v.musicas], total = grupos.reduce((n, g) => n + g.length, 0)
   // fechado: um de cada por vez, para cinquenta textos não esconderem a música
   let vagas = tudo ? total : CABEM - 1 - v.saiu.length
-  const quantos = [0, 0, 0]
-  while (vagas > 0 && quantos.some((q, k) => q < grupos[k].length)) for (let k = 0; k < 3 && vagas > 0; k++) if (quantos[k] < grupos[k].length) { quantos[k]++; vagas-- }
+  const quantos = grupos.map(() => 0)
+  while (vagas > 0 && quantos.some((q, k) => q < grupos[k].length)) for (let k = 0; k < grupos.length && vagas > 0; k++) if (quantos[k] < grupos[k].length) { quantos[k]++; vagas-- }
   const linhas = [v.legenda, ...v.saiu, ...grupos.flatMap((g, k) => g.slice(0, quantos[k]))], restam = total - quantos.reduce((a, b) => a + b)
   const alto = largura === 'celular' ? 'min-h-11' : 'min-h-8'
   return (
@@ -430,17 +439,16 @@ function OQueVai({ fechar, paradas }: { fechar: () => void; paradas: Parada[] })
     </section>
   )
 }
-const COISA: Record<string, string> = { placa: 'A placa', rosto: 'O rosto', tela: 'A tela', documento: 'O documento' }
 /** Proteção que acaba no meio do vídeo: diz de onde em diante a placa ou o rosto aparece. Tocar na frase leva até lá. */
 function SemBorrao({ x, fechar }: { x: Parada; fechar: () => void }) {
   const ed = useEditor(), dedo = ed.largura === 'celular' ? '!h-11' : undefined, saiu = x.motivo === 'saiu'
-  const nome = COISA[x.d.motivo] ?? 'O que você marcou'
+  const [frase, hora] = semBorrao(x)
   const ver = () => { ed.relogio.pausar(); fechar(); ed.abrirLinha(false); ed.escolher({ tipo: 'desfoque', id: x.d.id }); ed.irPara(x.d.video, x.s) }
   return (
     <li data-sem-borrao={x.motivo} className="rounded-xl border border-atencao/40 bg-atencao/10 px-3 py-2">
       <button type="button" title="Ir para este ponto" onClick={ver} className={cx('flex w-full items-center gap-2 rounded text-left text-[13px] leading-[18px] text-texto', dedo && 'min-h-11')}>
         <ShieldAlert className="h-4 w-4 shrink-0 self-start text-atencao [margin-top:1px]" aria-hidden />
-        <span className="min-w-0"><b className="font-semibold">{nome} {saiu ? 'pode aparecer' : 'fica'} SEM borrão {saiu ? 'depois de' : 'a partir de'} <span className="num">{mmssCurto(x.t)}</span>.</b> {fraseDa(x).replace(' aqui', '')}</span></button>
+        <span className="min-w-0"><b className="font-semibold">{frase}<span className="num">{hora}</span>.</b> {fraseDa(x).replace(' aqui', '')}</span></button>
       <div className="mt-1.5 flex flex-wrap gap-1.5">
         <Botao tam="sm" className={dedo} onClick={() => { fechar(); marcarDeNovo(ed, x.d, x) }}>Marcar de novo</Botao>
         {saiu && <Botao tam="sm" variante="fantasma" className={dedo} onClick={() => estaCerto(ed.id, x)}>Está certo</Botao>}

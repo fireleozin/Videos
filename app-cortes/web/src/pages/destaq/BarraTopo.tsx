@@ -1,5 +1,5 @@
 // A barra de 44 px do editor: voltar, nome, salvo, desfazer, proteções, ver o momento, gerar.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, Check, ChevronLeft, CloudOff, Eye, Loader2, Redo2, Undo2 } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { ChipAtividade } from '../../components/Layout'
@@ -45,6 +45,10 @@ function NomeProjeto() {
     if (texto !== null && n && n !== projeto.nome) mandar([{ op: 'projeto.renomear', nome: n }])
     setTexto(null)
   }
+  // recarregar ou fechar com o campo aberto: na captura, antes de a fila ir para o navegador
+  const agora = useRef(guardar)
+  agora.current = guardar
+  useEffect(() => { const f = () => agora.current(); window.addEventListener('pagehide', f, true); return () => window.removeEventListener('pagehide', f, true) }, [])
   if (texto === null) {
     return <button type="button" onClick={() => setTexto(projeto.nome)} title={`${projeto.nome} (clique para trocar o nome)`} className="h-8 min-w-0 max-[999px]:h-11 max-[999px]:px-1 max-w-[260px] shrink truncate rounded-lg px-2 text-left text-[14px] font-semibold text-texto hover:bg-painel2">{projeto.nome}</button>
   }

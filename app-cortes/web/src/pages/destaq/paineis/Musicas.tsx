@@ -1,7 +1,7 @@
 // Escolher uma música: as que já estão neste PC e a busca no YouTube, sem sair do editor. Serve ao "+ Colocar" e ao "Trocar a
 // música". O aviso de risco é o mesmo da tela Música, uma vez por canal.
 import { useEffect, useRef, useState } from 'react'
-import { Download, RotateCcw, Search } from 'lucide-react'
+import { Check, Download, RotateCcw, Search, ShieldCheck } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { apiMusica, esquecerBiblioteca, mmssMusica } from '../../../api/musica'
 import type { BibliotecaMusica, Faixa, ResultadoBusca } from '../../../api/musica'
@@ -29,6 +29,7 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
   const [b, setB] = useState<BibliotecaMusica | null>(null)
   const [erro, setErro] = useState<string | null>(null)
   const [vez, setVez] = useState(0)
+  const [soLivres, setSoLivres] = useState(false)
   const [q, setQ] = useState('')
   const [achadas, setAchadas] = useState<{ q: string; l: ResultadoBusca[] } | null>(null)
   const [erroBusca, setErroBusca] = useState('')
@@ -48,7 +49,7 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
     if (t.length < 2 || buscando) return
     const n = ++vezBusca.current
     pararAudio()
-    setBuscando(true); setErroBusca('')
+    setBuscando(true); setErroBusca(''); setSoLivres(false)
     try { const r = (await apiMusica.buscar(t)).resultados; if (n === vezBusca.current) setAchadas({ q: t, l: r }) } catch (e) { if (n === vezBusca.current) { setErroBusca(e instanceof Error ? e.message : String(e)); setAchadas(null) } } finally { if (n === vezBusca.current) setBuscando(false) }
   }
   async function aceitar() {
@@ -71,10 +72,12 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
   if (erro && !b) return <ErroCarregar compacto titulo="Não consegui abrir as músicas" erro={erro} tentar={() => setVez(vez + 1)} className="m-3" />
   if (!b) return <div className="space-y-2 p-3"><Esqueleto className="h-9 w-full" /><Esqueleto className="h-10 w-full" /><Esqueleto className="h-10 w-full" /></div>
   const daqui = b.faixas.filter((f) => f.estado === 'pronto' || f.estado === 'analisando')
-  const t = semAcento(q.trim()), filtradas = t ? daqui.filter((f) => semAcento(`${f.titulo} ${f.autor}`).includes(t)) : daqui
+  // com as duas coisas na lista, dá para ver só as que não têm risco sem sair do projeto
+  const temLivre = daqui.some((f) => !f.risco) && daqui.some((f) => f.risco), livres = soLivres && temLivre
+  const t = semAcento(q.trim()), filtradas = (t ? daqui.filter((f) => semAcento(`${f.titulo} ${f.autor}`).includes(t)) : daqui).filter((f) => !livres || !f.risco)
   const offline = !!erroBusca && semInternet(erroBusca)
   // sem internet: mostra o que há, mesmo que o nome não bata
-  const lista = offline && !filtradas.length ? daqui : filtradas
+  const lista = offline && !filtradas.length ? daqui.filter((f) => !livres || !f.risco) : filtradas
   const alto = dedo ? '!h-11' : undefined
   return (
     <>
@@ -89,19 +92,25 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
         {vindo.length > 0 && <ul aria-label="Músicas baixando" className="mb-1 space-y-1">{vindo.map((x) => <LinhaVindo key={x.id} x={x} dedo={dedo} deNovo={() => void baixar(x.musica, x.op)} />)}</ul>}
         {offline && <Aviso tipo="alerta" className="mx-1.5 mb-1" acao={<Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => void buscar()}>Tentar de novo</Botao>}><span role="alert">Sem internet. Aqui estão os que já estão neste PC.</span></Aviso>}
         {erroBusca && !offline && <Aviso tipo="erro" className="mx-1.5 mb-1" titulo="A busca não deu certo"><span role="alert">{erroBusca}</span></Aviso>}
+        {temLivre && (
+          <div className="flex items-center justify-between gap-2 pb-0.5 pr-1.5">
+            <Titulo>Neste PC</Titulo>
+            <Botao tam="sm" variante="fantasma" aria-pressed={livres} icone={livres ? Check : ShieldCheck} className={cx(alto, livres && '!border-primario-borda !bg-primario-fundo !text-texto')} onClick={() => setSoLivres(!livres)}>Só sem risco</Botao>
+          </div>
+        )}
         {lista.length > 0 && <>
-          {(!!achadas || !!t || vindo.length > 0) && <Titulo>Neste PC</Titulo>}
+          {!temLivre && (!!achadas || !!t || vindo.length > 0) && <Titulo>Neste PC</Titulo>}
           <ul aria-label="Músicas neste PC">{lista.map((f) => <LinhaMusica key={f.id} f={f} verbo={verbo} dedo={dedo} usar={() => usar(f)} />)}</ul>
         </>}
         {!daqui.length && !achadas && !buscando && !vindo.length && !erroBusca && <p className="px-1.5 py-2 text-[13px] leading-5 text-texto2">Você ainda não tem música aqui. Escreva o nome de uma e clique em Buscar.</p>}
-        {!!t && !lista.length && !achadas && !buscando && !erroBusca && daqui.length > 0 && <p className="px-1.5 py-2 text-[13px] leading-5 text-texto2">Nenhuma das suas tem esse nome. Clique em Buscar para procurar no YouTube.</p>}
+        {!!t && !lista.length && (!achadas || livres) && !buscando && !erroBusca && daqui.length > 0 && <p className="px-1.5 py-2 text-[13px] leading-5 text-texto2">Nenhuma das suas tem esse nome. Clique em Buscar para procurar no YouTube.</p>}
         {buscando && !achadas && <div className="space-y-2 p-1.5" role="status" aria-label="Buscando no YouTube"><Esqueleto className="h-10 w-full" /><Esqueleto className="h-10 w-full" /></div>}
-        {achadas && !b.aviso_aceito && (
+        {achadas && !livres && !b.aviso_aceito && (
           <div className={cx('px-1.5 pt-2 [&_.bg-primario]:!h-auto [&_.bg-primario]:!whitespace-normal [&_.bg-primario]:!py-1.5', dedo ? '[&_.bg-primario]:!min-h-11' : '[&_.bg-primario]:!min-h-9')} data-risco>
             <AvisoRiscoMusica nomeCanal={canais.nomeDe(canal || b.canal) || canal || b.canal} aoAceitar={() => void aceitar()} aceitando={aceitando} />
           </div>
         )}
-        {achadas && <>
+        {achadas && !livres && <>
           <Titulo>No YouTube</Titulo>
           {!achadas.l.length && <p className="px-1.5 py-1 text-[13px] leading-5 text-texto2">Nada encontrado para “{achadas.q}”. Tente outro nome.</p>}
           <ul aria-label="Músicas no YouTube">{achadas.l.map((r) => (
@@ -109,7 +118,9 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
               daqui={daqui.find((f) => f.id === `yt_${r.video_id}`)} usar={usar} baixar={() => void baixar(r)} />
           ))}</ul>
         </>}
-        <p className="px-1.5 pt-2 text-[12px] leading-[18px] text-texto3">Prefere sem risco? <Link to="/musica?aba=livres" className="text-primario-claro underline underline-offset-2">Ver músicas livres</Link></p>
+        <Link to="/musica?aba=livres" className={cx('mt-1 flex items-center gap-2 rounded-[10px] px-1.5 py-1 text-[13px] leading-[18px] text-texto2 hover:bg-painel2', dedo ? 'min-h-11' : 'min-h-9')}>
+          <ShieldCheck className="h-4 w-4 shrink-0 text-sucesso" aria-hidden /><span className="min-w-0 flex-1"><span className="text-texto underline underline-offset-2">Onde baixar músicas livres</span>. Abre a tela Música; o projeto fica salvo.</span>
+        </Link>
       </div>
     </>
   )

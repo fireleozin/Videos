@@ -1,12 +1,13 @@
 // O que a prévia tem a dizer agora: o preparo, a prévia provisória e o borrão que segue ou ficou sem o alvo. O texto é um só; o
 // lugar muda: ao lado do vídeo em pé, ou na barra, quando o vídeo ocupa a largura toda (um aviso nunca fica em cima dele).
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { MOCK } from '../../../api/client'
 import type { Preparo, Protecao, VideoProj } from '../../../api/tiposDestaq'
 import { porcento } from '../../../lib/destaq/porcento'
 import { useEditor } from '../editor'
 import { resumoPreparo } from '../EstadosEditor'
-import { estaCerto, fraseDa, useParadas } from './alvo'
+import { coisaDe, estaCerto, semBorrao, useParadas } from './alvo'
+import type { Parada } from './alvo'
 import { marcarDeNovo } from './marcarDeNovo'
 import type { PlayerEditor } from './usePlayer'
 
@@ -19,11 +20,14 @@ export interface Aviso {
   naBarra?: string
   /** só na explicação */
   mais?: string
+  /** a hora escrita no `texto`: tocar nela leva até lá */
+  hora?: { em: string; ir: () => void }
   acao?: { rotulo: string; fazer: () => void }
   acao2?: { rotulo: string; fazer: () => void }
   /** 0 a 1 */
   barra?: number
 }
+const CURTO: Record<string, string> = { placa: 'Placa', rosto: 'Rosto', tela: 'Tela', documento: 'Documento' }
 const juntar = (l: string[]) => (l.length > 1 ? `${l.slice(0, -1).join(', ')} e ${l[l.length - 1]}` : l[0])
 
 /** Só cita o que o canal protege, mais o dado pessoal, que o app protege sempre. */
@@ -42,6 +46,8 @@ export function faltaPrevia(videos: VideoProj[], preparo: Preparo): number | nul
   return maior + (l.length > sabe.length ? (maior / Math.max(dur, 1)) * l.filter((v) => !sabe.includes(v)).reduce((t, v) => t + v.dur, 0) : 0)
 }
 
+/** o vídeo está nesta parada? (até um pouco depois dela, com a placa já à mostra) */
+const nela = (t: number, x: Parada) => t > x.t - 0.3 && t < x.t + 1.5
 /** `lado`: ao lado do vídeo. `barra`: na barra de tocar (um só, o mais importante). */
 export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null } {
   const ed = useEditor(), { projeto, preparo, protecoes, edl } = ed
@@ -70,9 +76,19 @@ export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null
         : 'A imagem é uma amostra até a prévia ficar pronta.'
     if (texto) daFonte = { chave: 'fonte', curto: 'Imagem de amostra', texto }
   }
-  const paradas = useParadas(projeto, edl), perdida = paradas.find((x) => x.motivo !== 'saiu'), saida = paradas.find((x) => x.motivo === 'saiu')
-  const perdeu: Aviso | null = !perdida ? null : { chave: 'perdeu', curto: 'Perdi o alvo', texto: fraseDa(perdida), acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, perdida.d, perdida) } }
-  const saiu: Aviso | null = !saida ? null : { chave: 'saiu', curto: 'Saiu da imagem', texto: fraseDa(saida), acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, saida.d, saida) }, acao2: { rotulo: 'Está certo', fazer: () => estaCerto(projeto.id, saida) } }
+  // vale a parada em que o vídeo está; longe de todas, a primeira, com a hora dela
+  const paradas = useParadas(projeto, edl), aqui = useSyncExternalStore(ed.relogio.assinar, () => paradas.find((x) => nela(ed.relogio.t, x))?.chave)
+  const daVez = (saiu: boolean) => { const l = paradas.filter((x) => (x.motivo === 'saiu') === saiu); return l.find((x) => x.chave === aqui) ?? l[0] }
+  const daParada = (x: Parada | undefined): Aviso | null => {
+    if (!x) return null
+    const coisa = coisaDe(x.d.motivo), nome = x.d.motivo in CURTO ? CURTO[x.d.motivo] : 'Marcado', saiu = x.motivo === 'saiu', [frase, em] = semBorrao(x)
+    return {
+      chave: saiu ? 'saiu' : 'perdeu', curto: saiu ? `${nome} pode aparecer` : `${nome} sem borrão`,
+      ...(x.chave === aqui ? { texto: saiu ? `${coisa} saiu da imagem aqui. Se voltar, marque de novo.` : `Perdi ${coisa.charAt(0).toLowerCase()}${coisa.slice(1)} aqui. Marque de novo.` } : { texto: `${frase}${em}.`, hora: { em, ir: () => { ed.relogio.pausar(); ed.irPara(x.d.video, x.s) } } }),
+      acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, x.d, x) }, ...(saiu ? { acao2: { rotulo: 'Está certo', fazer: () => estaCerto(projeto.id, x) } } : {}),
+    }
+  }
+  const perdeu = daParada(daVez(false)), saiu = daParada(daVez(true))
   const seguindo: Aviso | null = projeto.desfoques.some((d) => d.estado === 'seguindo') ? { chave: 'seguindo', curto: 'Seguindo o alvo…', texto: 'Seguindo o alvo…' } : null
 
   let doPreparo: Aviso | null = null

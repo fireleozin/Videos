@@ -100,6 +100,8 @@ export const CampoChat = forwardRef<CampoChatRef, {
 
   const sobra = texto.trim().length - MAX
   const podeMandar = !!texto.trim() && sobra <= 0
+  /** no celular, com o campo vazio, o lugar da direita é do Falar */
+  const temMandar = !celular || !!texto.trim()
   const enviar = (t: string) => {
     const a = guardadaRef.current ?? pontoDoChat()
     mandar(t.trim(), a ? { video: a.video, s: a.s } : null, isto ? selecao!.id : null)
@@ -109,7 +111,7 @@ export const CampoChat = forwardRef<CampoChatRef, {
   }
 
   const microfone = (
-    <BotaoMicrofone grande destaque={heroi} soIcone={celular && !heroi} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso} aoDemorar={setDemora}
+    <BotaoMicrofone grande destaque={heroi} curto={!celular || heroi ? undefined : texto ? 'icone' : 'nome'} className={celular && !heroi && !texto ? 'order-last' : undefined} rotulo="Falar" transcrever={apiDestaq.ditado} aoAviso={setAviso} aoDemorar={setDemora}
       aoComecar={() => { aquecer(); relogio.pausar(); setRecado(null); setOuvindo(true); prender(pontoDoChat()) }}
       aoTerminar={() => setOuvindo(false)}
       aoTexto={(t, recadoDoApp) => {
@@ -155,9 +157,9 @@ export const CampoChat = forwardRef<CampoChatRef, {
               e.preventDefault()
               if (podeMandar) enviar(texto)
             }}
-            className="campo block resize-none overflow-y-auto py-[10px] pr-14 leading-[22px]" />
-          <Botao variante="primario" icone={ArrowUp} aria-label="Mandar" title="Mandar (Enter). Shift+Enter pula linha" disabled={!podeMandar} onMouseDown={semFoco} onClick={() => enviar(texto)}
-            className={cx('!absolute !px-0', celular ? 'bottom-px right-px' : 'bottom-1 right-1', celular ? '!h-11 !w-11' : 'h-9 w-9')} />
+            className={cx('campo block resize-none overflow-y-auto py-[10px] leading-[22px]', temMandar && 'pr-14')} />
+          {temMandar && <Botao variante="primario" icone={ArrowUp} aria-label="Mandar" title="Mandar (Enter). Shift+Enter pula linha" disabled={!podeMandar} onMouseDown={semFoco} onClick={() => enviar(texto)}
+            className={cx('!absolute !px-0', celular ? 'bottom-px right-px' : 'bottom-1 right-1', celular ? '!h-11 !w-11' : 'h-9 w-9')} />}
         </div>
       </div>
       {demora && (

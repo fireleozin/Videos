@@ -602,7 +602,7 @@ export function ProvedorConfirmacao({ children }: { children: ReactNode }) {
           <div>
             <h3 className="text-[16px] font-semibold">{pedido.titulo}</h3>
             {pedido.texto && <div className="mt-2 text-[14px] leading-6 text-texto2">{pedido.texto}</div>}
-            <div className="mt-6 flex justify-end gap-2">
+            <div data-confirmar className="mt-6 flex justify-end gap-2">
               <Botao variante="fantasma" onClick={() => fim(false)} autoFocus={!!pedido.perigo || !!pedido.focoCancelar}>{pedido.cancelar || 'Cancelar'}</Botao>
               <Botao variante={pedido.perigo ? 'perigo' : 'primario'} onClick={() => fim(true)} autoFocus={!pedido.perigo && !pedido.focoCancelar}>
                 {pedido.confirmar || 'Confirmar'}

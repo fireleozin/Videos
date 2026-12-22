@@ -47,7 +47,7 @@ export function CampoPedido({ id, valor, mudar, desativado, motivoDesativado, li
 
 type Estado = { fase: 'parado' } | { fase: 'abrindo' } | { fase: 'gravando'; inicio: number } | { fase: 'ouvindo' } | { fase: 'erro'; msg: string }
 
-export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, destaque, soIcone, aoComecar, aoTerminar, transcrever, aoDemorar }:
+export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotulo, grande, destaque, curto: jeito, className, aoComecar, aoTerminar, transcrever, aoDemorar }:
   { aoTexto: (t: string, aviso: string | null) => void; desativado?: boolean; aoAviso?: (a: { tipo: 'erro' | 'info'; texto: string } | null) => void
     /** quem passa o som para texto (chat do Destaq Cut); sem isto, o de sempre */
     transcrever?: (som: Blob) => Promise<{ texto: string; aviso: string | null }>
@@ -58,8 +58,9 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
     grande?: boolean
     /** com `grande`: a primeira vez, é a coisa mais chamativa da tela (cor cheia, linha inteira) */
     destaque?: boolean
-    /** com `grande`: parado, mostra só o desenho (celular); gravando, ocupa a linha */
-    soIcone?: boolean
+    /** com `grande`, ao lado do campo (celular): parado, é estreito, com o nome ou só o desenho; gravando, ocupa a linha */
+    curto?: 'nome' | 'icone'
+    className?: string
     aoComecar?: () => void
     /** está demorando para escrever o que ouviu (null = acabou, ou a pessoa preferiu esperar) */
     aoDemorar?: (d: Demora | null) => void
@@ -187,13 +188,13 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         </div>
       )
     }
-    const abrindo = estado.fase === 'abrindo', ouvindo = estado.fase === 'ouvindo' || abrindo, curto = soIcone && !ouvindo
+    const abrindo = estado.fase === 'abrindo', ouvindo = estado.fase === 'ouvindo' || abrindo, curto = ouvindo ? undefined : jeito
     return (
-      <button type="button" onClick={gravar} disabled={desativado || ouvindo} aria-label={curto ? rotulo ?? 'Falar' : undefined} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
+      <button type="button" onClick={gravar} disabled={desativado || ouvindo} aria-label={curto === 'icone' ? rotulo ?? 'Falar' : undefined} title={ouvindo ? undefined : `Clique, fale e clique de novo (até ${MAX_S} s)`}
         className={cx('inline-flex items-center justify-center whitespace-nowrap rounded-[10px] font-semibold transition-[background-color,transform] duration-150 active:scale-[.98] disabled:cursor-not-allowed',
           destaque ? 'h-14 min-[1280px]:h-16 basis-full gap-2.5 bg-primario text-[18px] text-primario-texto hover:bg-primario-hover active:bg-primario-pressionado disabled:bg-painel3 disabled:text-texto2'
-            : 'h-11 gap-2 border border-primario-borda bg-painel3 text-[15px] text-texto hover:bg-primario-fundo disabled:border-linha2 disabled:text-texto2', curto ? 'w-11 shrink-0' : 'min-w-0 flex-1 px-3')}>
-        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className={destaque ? 'h-6 w-6' : 'h-[18px] w-[18px]'} aria-hidden />}{ouvindo ? <span role="status" className="truncate">{abrindo || preparando ? 'Preparando o microfone…' : 'Escrevendo…'}</span> : curto ? null : rotulo ?? 'Falar'}
+            : 'h-11 gap-2 border border-primario-borda bg-painel3 text-[15px] text-texto hover:bg-primario-fundo disabled:border-linha2 disabled:text-texto2', curto === 'icone' ? 'w-11 shrink-0' : curto ? 'min-w-[92px] shrink-0 px-3' : 'min-w-0 flex-1 px-3', className)}>
+        {ouvindo ? <Loader2 className="h-[18px] w-[18px] animate-spin" aria-hidden /> : <Mic className={destaque ? 'h-6 w-6' : 'h-[18px] w-[18px]'} aria-hidden />}{ouvindo ? <span role="status" className="truncate">{abrindo || preparando ? 'Preparando o microfone…' : 'Escrevendo…'}</span> : curto === 'icone' ? null : rotulo ?? 'Falar'}
       </button>
     )
   }

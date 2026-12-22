@@ -519,6 +519,45 @@ async () => {        // caminhos prontos: "nao entendi" e "nao achei" nunca sao 
   }
   await p.context().close()
 }),
+async () => {        // achado: o app ocupado (503) ou com erro (500) não encerra a espera da IA, que já foi paga
+  const p = await t.editor({ rota: LIMPO }); await pedir(p, 'faz uma coisa mirabolante com o universo')
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'), certo = a.iaVer, pede = a.iaPedir; window.__pediu = 0; let k = 0; const E = [503, 500, 500, 500, 502]
+    a.iaPedir = (...x) => { window.__pediu++; return pede(...x) }; a.iaVer = async (x) => { if (k < E.length) throw new ErroApi(E[k++], 'Erro interno'); return certo(x) } })
+  await botao(p, 'Pedir à IA').click(); await botao(p, 'Pedir').click(); await conversa(p).getByText('Continuo buscando a resposta da IA').waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('IA com 503 e 500: diz que insiste, sem "Tentar de novo"', await conversa(p).getByText('Continuo buscando a resposta da IA').count() === 1 && !(await botao(p, 'Tentar de novo').count())); await t.foto(p, 'ia-insiste-1366')
+  await botao(p, 'Aplicar').waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('IA com 503 e 500: a proposta chega, cobrada uma vez só', await botao(p, 'Aplicar').count() === 1 && await p.evaluate(() => window.__pediu) === 1); await p.context().close()
+},
+async () => {        // achado: a resposta do "Pedir" se perdeu no caminho; pedir de novo é o mesmo pedido, sem cobrar duas vezes
+  const p = await t.editor({ rota: LIMPO }); await pedir(p, 'faz uma coisa mirabolante com o universo')
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), { ErroApi } = await import('/src/api/client.ts'), pede = a.iaPedir; window.__uids = []; a.iaPedir = async (id, c) => { window.__uids.push(c.uid); const r = await pede(id, c); if (window.__uids.length === 1) throw new ErroApi(0, 'caiu'); return r } })
+  await botao(p, 'Pedir à IA').click(); await botao(p, 'Pedir').click(); await botao(p, 'Tentar de novo').click(); await botao(p, 'Pedir').click(); await botao(p, 'Aplicar').waitFor({ timeout: 9000 }).catch(() => {})
+  const u = await p.evaluate(() => window.__uids); t.conferir('IA: a resposta se perdeu, e o segundo Pedir é o mesmo pedido', u.length === 2 && u[0] === u[1] && await botao(p, 'Aplicar').count() === 1, u.join()); await p.context().close()
+},
+async () => {        // achado: "Desfazer os 3" com o app fechado desfaz os 3, e só diz que desfez depois
+  const p = await t.editor(), ver3 = () => p.evaluate(async () => (await (await import('/src/api/destaq.ts')).apiDestaq.abrir('exemplo')).projeto.pedidos.filter((x) => x.estado === 'desfeito').length)
+  await pedir(p, 'desfaz as últimas 3 coisas'); await p.evaluate(() => { window.__destaq.offline = true }); await p.keyboard.press('Escape'); await botao(p, 'Desfazer os 3').click(); await p.waitForTimeout(600)
+  t.conferir('fechado: "Guardado", e não "Desfiz"', await conversa(p).getByText('Guardado. Vou desfazer os 3').count() === 1 && !(await conversa(p).getByText('Desfiz os 3.').count())); await t.foto(p, 'desfazer3-guardado-1366')
+  await p.evaluate(() => { window.__destaq.offline = false }); await conversa(p).getByText('Desfiz os 3.').waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('abriu: desfez os 3, e aí diz', await conversa(p).getByText('Desfiz os 3.').count() === 1 && await ver3() === 3, await ver3()); await p.context().close()
+},
+...[[1366, 688], [360, 640], [844, 390]].map(([largura, altura]) => async () => {        // achado: proposta que não cabe diz quantas linhas faltam, e o que ficou de fora vem antes
+  const dedo = largura < 1000, nome = `${largura}x${altura}`, p = await t.editor({ rota: LIMPO, largura, altura, dedo }), q = dedo ? 7 : 24
+  await responde(p, { tipo: 'confirmar', resumo: `Entendi ${q} coisas.`, linhas: Array.from({ length: q }, (_, k) => `Corto o pedaço ${k + 1}`), avisos: ['Não achei "bolo" na fala.'], ops: [{ op: 'trecho.cortar', video: 'V1', inicio: 10, fim: 18 }] }); await p.waitForTimeout(400)
+  const mais = conversa(p).getByRole('button', { name: /^Ver mais \d+$/ }), falta = () => p.evaluate(() => { const y = document.querySelector('[data-decidir]').getBoundingClientRect().top; return [...document.querySelectorAll('[role=log] [data-coisa]')].filter((x) => x.getBoundingClientRect().bottom > y + 3).length })
+  t.conferir(`${nome}: os três botões cabem na barra`, await p.evaluate(() => { const d = document.querySelector('[data-decidir]'), r = d.getBoundingClientRect(); return [...d.querySelectorAll('button')].every((b) => b.getBoundingClientRect().right <= r.right) }))
+  const n0 = await falta(), dito = Number((await mais.textContent().catch(() => '')).match(/\d+/)?.[0]); t.conferir(`${nome}: diz quantas linhas faltam`, n0 > 0 && dito === n0, `${dito} de ${n0}`)
+  if (dedo) t.conferir(`${nome}: o que não achei está à vista`, await p.evaluate(() => { const a = [...document.querySelectorAll('[role=log] p')].find((x) => x.textContent.includes('bolo')).getBoundingClientRect(), y = document.querySelector('[data-decidir]').getBoundingClientRect().top; return a.bottom <= y && a.top >= document.querySelector('[role=log]').getBoundingClientRect().top }))
+  if (dedo) { const b = await pequenos(p); t.conferir(`${nome}: proposta com 44 px`, !b.length, b.join(' · ')) } await t.foto(p, `proposta-longa-${largura}`)
+  for (let k = 0; k < 6 && await mais.count(); k++) { await mais.click(); await p.waitForTimeout(600) } t.conferir(`${nome}: rola até a última, e o botão sai`, !(await mais.count()) && await falta() === 0 && await botao(p, 'Aplicar').isVisible(), await falta()); await p.context().close()
+}),
+async () => {        // achado: no celular o Falar continua com nome e à direita; o Mandar só vem com texto
+  const p = await t.editor({ largura: 390, altura: 844, dedo: true }), falar = p.getByRole('button', { name: 'Falar', exact: true }), mandar = p.getByRole('button', { name: 'Mandar', exact: true }), b = await falar.boundingBox()
+  t.conferir('390: Falar com nome, à direita', await falar.textContent() === 'Falar' && b.width >= 88 && b.height >= 44 && b.x + b.width > 370 && !(await mandar.count()), JSON.stringify(b)); await t.foto(p, 'falar-390')
+  await campo(p).fill('dá um zoom'); const m = await mandar.boundingBox(); t.conferir('390: com texto, o Mandar toma o lugar', m.x + m.width > 370 && (await falar.boundingBox()).x < 60, JSON.stringify(m)); await p.context().close()
+},
+async () => {        // achado: item sem `tipo` no projeto não derruba a conversa
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?guardar=1' }); await pedir(p, 'escreve UM aqui'); await p.waitForTimeout(500)
+  await p.evaluate(() => { localStorage['destaq-mock'] = localStorage['destaq-mock'].replace(/"tipo":"(zoom|texto|midia)",?/g, '') }); await p.reload(); await p.waitForTimeout(1500)
+  t.conferir('item sem tipo: o projeto abre', await p.locator('.dc-grade').count() === 1 && !(await p.getByText('Esta tela teve um problema').count())); await p.context().close()
+},
 ]
 await emParalelo(BLOCOS.filter((f, k) => (!so || so.some((x) => f.toString().includes(x))) && k % de === parte - 1), 6)
 await t.fim()

@@ -9,7 +9,7 @@ import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import { useSemInternet } from './internet'
-import { cancelarEspera, esperar, useFimIA } from './esperaIA'
+import { cancelarEspera, esperar, useFimIA, useTropecando } from './esperaIA'
 
 type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
 
@@ -27,6 +27,8 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   const [aberto, setAberto] = useState(false)
   const vivo = useRef(true)
   const vez = useRef(0)
+  /** o mesmo até o app responder: se a resposta se perdeu no caminho, pedir de novo não cobra duas vezes */
+  const uid = useRef(novoUid())
   useEffect(() => { vivo.current = true; void estimar(); return () => { vivo.current = false } }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // a espera e a resposta ficam com o Chat: continuam mesmo se este cartão sair da tela
@@ -46,7 +48,8 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
     const eu = ++vez.current, gestos = controle.gestos?.()
     setFase({ f: 'lendo', pedido: null })
     try {
-      const { pedido } = await apiDestaq.iaPedir(id, { uid: novoUid(), frase, agulha, selecionado })
+      const { pedido } = await apiDestaq.iaPedir(id, { uid: uid.current, frase, agulha, selecionado })
+      uid.current = novoUid()
       // cancelou antes de o app responder
       if (eu !== vez.current) { void apiDestaq.iaCancelar(pedido).catch(() => {}); return }
       esperar(id, { pedido, frase, agulha, selecionado }, vivo.current, { controle, gestos })
@@ -69,7 +72,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   return (
     <div className="mt-2 rounded-xl border border-linha2 bg-painel p-2.5" role="group" aria-label="Pedir à IA">
       {(fase.f === 'vendo' || fase.f === 'lendo') && (
-        <Lendo texto={fase.f === 'vendo' ? 'Vendo quanto custa…' : undefined} cancelar={fase.f === 'lendo' ? cancelar : undefined} />
+        <Lendo texto={fase.f === 'vendo' ? 'Vendo quanto custa…' : undefined} pedido={pedido} cancelar={fase.f === 'lendo' ? cancelar : undefined} />
       )}
       {fase.f === 'preco' && (
         <>
@@ -94,10 +97,11 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   )
 }
 
-export function Lendo({ texto = 'A IA está lendo o seu pedido.', cancelar }: { texto?: string; cancelar?: () => void }) {
+export function Lendo({ texto, pedido = null, cancelar }: { texto?: string; pedido?: string | null; cancelar?: () => void }) {
+  const insistindo = useTropecando(pedido)
   return (
     <div className="flex items-center gap-2 text-[14px] text-texto">
-      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-texto2" aria-hidden /><span className="min-w-0 flex-1">{texto}</span>
+      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-texto2" aria-hidden /><span role="status" className="min-w-0 flex-1">{texto ?? (insistindo ? 'O app está demorando para responder. Continuo buscando a resposta da IA, sem cobrar de novo.' : 'A IA está lendo o seu pedido.')}</span>
       {cancelar && <Botao tam="sm" onClick={cancelar}>Cancelar</Botao>}
     </div>
   )

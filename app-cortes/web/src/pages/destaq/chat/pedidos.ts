@@ -54,7 +54,8 @@ export function oQueEntrou(p: Pedido, projeto: Projeto, edl: Edl, dito: string, 
   const f = dito.toLowerCase(), disse = (nome: string) => f.includes(nome.toLowerCase())
   const grupos = new Map<string, { nome: string; horas: string[]; tudo: boolean }>()
   for (const x of alvosDo(p, projeto)) {
-    const [curto, nome] = 'tipo' in x ? [nomeItem(x), nomeCompleto(x)] : 'faixa' in x ? [x.nome, `Música "${x.nome}"`] : [x.texto, `Tirei "${x.texto}"`]
+    // coisa sem tipo, sem nome ou sem texto (projeto antigo ou estragado) não pode derrubar a conversa
+    const [curto, nome] = 'tipo' in x ? [nomeItem(x), nomeCompleto(x)] : 'faixa' in x ? [x.nome || 'Música', x.nome ? `Música "${x.nome}"` : 'Música'] : 'texto' in x && x.texto ? [x.texto, `Tirei "${x.texto}"`] : ['Item', 'Item']
     const g = grupos.get(nome) ?? { nome: curto, horas: [], tudo: false }
     const j = (x as Item).inteiro || !x.video ? null : janelaFinal(edl, x)
     if (j) g.horas.push(mmssCurto(j[0])); else if ((x as Item).inteiro) g.tudo = true

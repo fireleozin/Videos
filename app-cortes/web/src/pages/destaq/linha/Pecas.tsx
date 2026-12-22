@@ -72,7 +72,8 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
         {w >= 18 && (esperando ? <Hourglass className="h-3.5 w-3.5 shrink-0 !text-atencao" aria-hidden /> : falhou ? <CloudOff className="h-3.5 w-3.5 shrink-0 !text-erro" aria-hidden /> : <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />)}
         {(w >= 64 || (w >= 40 && lado <= 44)) && <span className="truncate leading-4">{nome}</span>}
       </span>
-      {w < 64 && lado > 44 && <span aria-hidden className="pointer-events-none absolute left-full truncate leading-4 text-texto2" style={{ marginLeft: escolhido && fora ? (dedo ? 18 : 14) : 5, maxWidth: lado - (escolhido && fora ? (dedo ? 24 : 20) : 10) }}>{nome}</span>}
+      {/* o nome ao lado é parte da peça: escolhe e arrasta. No dedo, a peça fina ganha lugar de toque até 44 px */}
+      {w < 64 && (lado > 44 || (dedo && w < 44 && lado > 5)) && <span aria-hidden data-nome-ao-lado className="absolute left-full h-full truncate text-texto2" style={{ lineHeight: `${h - 2}px`, paddingLeft: escolhido && fora ? (dedo ? 18 : 14) : 5, minWidth: dedo ? Math.min(46 - w, lado - 5) : undefined, maxWidth: lado - 5 }}>{lado > 44 && nome}</span>}
       {(escolhido || (!dedo && !fora)) && <><Alca lado="ini" fora={fora} dedo={dedo} forte={escolhido} /><Alca lado="fim" fora={fora} dedo={dedo} forte={escolhido} /></>}
     </div>
   )

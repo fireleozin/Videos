@@ -30,7 +30,11 @@ function gravar(id: string, l: EsperaIA[]) { listas.set(id, l); gravarGuardado(c
 /** quantas vezes a pessoa tinha mexido no vídeo quando pediu; só vale no editor em que ela pediu */
 const mexidas = new Map<string, { controle: ControleProjeto; gestos: number }>()
 export function esperar(id: string, x: EsperaIA, naTela: boolean, m?: { controle: ControleProjeto; gestos?: number }) { if (m?.gestos !== undefined) mexidas.set(x.pedido, { controle: m.controle, gestos: m.gestos }); if (naTela) comCartao.add(x.pedido); gravar(id, [...ler(id), x]) }
-function acabar(id: string, pedido: string, fim: FimIA) { fins.set(pedido, fim); gravar(id, ler(id).filter((x) => x.pedido !== pedido)) }
+/** quantas vezes seguidas o app tropeçou ao dizer como vai o pedido: ele continua valendo (já foi pago), e a tela só conta que
+ *  está insistindo */
+const tropecos = new Map<string, number>()
+export const useTropecando = (pedido: string | null) => useSyncExternalStore(assinar, () => (pedido ? tropecos.get(pedido) ?? 0 : 0) >= 3)
+function acabar(id: string, pedido: string, fim: FimIA) { tropecos.delete(pedido); fins.set(pedido, fim); gravar(id, ler(id).filter((x) => x.pedido !== pedido)) }
 export function cancelarEspera(id: string, pedido: string) {
   acabar(id, pedido, { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })
   void apiDestaq.iaCancelar(pedido).catch(() => {})
@@ -55,8 +59,14 @@ export function useEsperasIA(id: string, controle: ControleProjeto): EsperaIA[] 
     const olhar = async (x: EsperaIA) => {
       let fim: FimIA | null = null
       try {
-        const r = await apiDestaq.iaVer(x.pedido)
-        if (!vivo || r.estado === 'fazendo') return
+        // só o 404 diz que o pedido não existe mais. App fechado, ocupado ou com erro: a resposta paga continua lá, e a tela insiste
+        const r = await apiDestaq.iaVer(x.pedido).catch((e: unknown) => {
+          if (e instanceof ErroApi && e.status === 404) throw e
+          if (!(e instanceof ErroApi && e.status === 0)) { tropecos.set(x.pedido, (tropecos.get(x.pedido) ?? 0) + 1); avisar() }
+          return null
+        })
+        if (r && tropecos.delete(x.pedido)) avisar()
+        if (!vivo || !r || r.estado === 'fazendo') return
         if (r.estado === 'pronto' && r.resposta) {
           await controle.consultar()
           if (!vivo) return
@@ -66,7 +76,7 @@ export function useEsperasIA(id: string, controle: ControleProjeto): EsperaIA[] 
           fim = { f: 'fim', texto: 'A IA leu. A resposta está logo abaixo.', leu: true }
         } else fim = r.estado === 'cancelado' ? { f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' } : { f: 'erro', texto: r.mensagem || 'A IA não conseguiu responder.' }
       } catch (e) {
-        if (!vivo || (e instanceof ErroApi && e.status === 0)) return      // app fechado: continua perguntando
+        if (!vivo) return
         fim = { f: 'erro', texto: e instanceof ErroApi && e.status === 404 ? 'O app fechou antes de a IA responder. Peça de novo.' : e instanceof Error ? e.message : String(e) }
       }
       if (fim.f === 'erro' && !comCartao.has(x.pedido)) controle.falar({ tipo: 'nao_da', resumo: fim.texto, botoes: [{ id: 'ia', rotulo: 'Pedir à IA' }] }, null, x)

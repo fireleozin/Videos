@@ -29,7 +29,7 @@ const FONTE: Record<string, string> = { explosao: 'Bangers', uma_palavra: 'Anton
 /** A legenda de mentira passa de bloco em bloco, como no vídeo. */
 function Amostra({ r }: { r: Regras }) {
   const palavras: { t: string; grana?: boolean }[] = [
-    { t: 'hoje' }, { t: 'fiz' }, { t: r.dinheiro.prefixo ? 'R$ 300' : '300 reais', grana: true }, { t: 'até' }, { t: 'às' }, { t: r.hora === 'extenso' ? 'onze e meia' : '11:30' }, { t: 'em' }, { t: r.numeros === 'extenso' ? 'sete' : '7' }, { t: 'viagens' },
+    { t: 'hoje' }, { t: 'fiz' }, { t: r.dinheiro.prefixo ? 'R$ 300' : '300 reais', grana: true }, { t: 'até' }, { t: 'às' }, { t: r.hora === 'extenso' ? 'onze e meia' : '11:30' }, { t: 'em' }, { t: r.numeros === 'extenso' ? 'sete' : '7' }, { t: 'vendas' },
   ]
   const porVez = r.estilo === 'uma_palavra' ? 1 : r.vez
   const blocos: (typeof palavras)[] = []

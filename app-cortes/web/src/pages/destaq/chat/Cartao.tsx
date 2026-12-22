@@ -1,8 +1,8 @@
 // Um cartão de resposta do app. Serve à conversa e aos pedidos à espera da aba Pedidos.
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import {
-  Check, CheckCheck, CircleHelp, Download, Ear, Hand, Info, Lightbulb, ListChecks, MessageCircleQuestion, PenLine, Play, Redo2, SearchX, Scissors, ShieldCheck, Sparkles, Undo2, WandSparkles,
+  Check, CheckCheck, ChevronDown, CircleHelp, Download, Ear, Hand, Info, Lightbulb, ListChecks, MessageCircleQuestion, PenLine, Play, Redo2, SearchX, Scissors, ShieldCheck, Sparkles, Undo2, WandSparkles,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { CorpoChat } from '../../../api/destaq'
@@ -161,17 +161,22 @@ function Miolo(x: PropsCartao) {
 
 /** Tudo o que o app entendeu, antes de qualquer botão: uma linha por mudança, os avisos e a pergunta. Nada fica escondido. */
 function Entendido({ resposta: r, confirma }: { resposta: RespostaChat; confirma?: boolean }) {
+  const { largura } = useEditor()
   const linhas = (r.linhas ?? []).filter(Boolean), avisos = (r.avisos ?? []).filter(Boolean)
   // uma linha só, igual ao resumo: não repete
   const lista = linhas.length === 1 && linhas[0].replace(/\.$/, '') === r.resumo.replace(/\.$/, '') ? [] : linhas
   // toda proposta termina perguntando, e diz que é o que o app entendeu
   const pergunta = r.pergunta && r.pergunta !== r.resumo ? r.pergunta : confirma && !/\?\s*$/.test(r.resumo) ? 'Faço assim?' : ''
   const resumo = confirma && r.resumo && !/^entendi/i.test(r.resumo) && !/\?\s*$/.test(r.resumo) ? `Entendi: ${/^\p{Lu}\p{Ll}/u.test(r.resumo) ? r.resumo.charAt(0).toLowerCase() + r.resumo.slice(1) : r.resumo}` : r.resumo
+  const ressalvas = avisos.map((a, k) => <p key={k} data-coisa className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-atencao"><Info className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{a}</span></p>)
+  // onde a lista pode não caber, o que ficou de fora do pedido vem antes dela
+  const antes = confirma && largura !== 'pc'
   return (
     <>
       {resumo && <Texto>{resumo}</Texto>}
-      {lista.length > 0 && <ul aria-label="O que vai mudar" className="mt-1.5 list-disc space-y-1 pl-[18px] marker:text-texto3">{lista.map((l, k) => <li key={k} className="break-words">{l}</li>)}</ul>}
-      {avisos.map((a, k) => <p key={k} className="mt-1.5 flex items-start gap-1.5 text-[13px] leading-5 text-atencao"><Info className="mt-[3px] h-3.5 w-3.5 shrink-0" aria-hidden /><span className="min-w-0 break-words">{a}</span></p>)}
+      {antes && ressalvas}
+      {lista.length > 0 && <ul aria-label="O que vai mudar" className="mt-1.5 list-disc space-y-1 pl-[18px] marker:text-texto3">{lista.map((l, k) => <li key={k} data-coisa className="break-words">{l}</li>)}</ul>}
+      {!antes && ressalvas}
       {pergunta && <p className={cx('break-words', r.resumo && 'mt-1.5')}>{pergunta}</p>}
     </>
   )
@@ -195,17 +200,42 @@ function Decidir(x: PropsCartao) {
     escreverNoChat('')
     devolverFrase({ frase, agulha: x.agulha ?? r.guardado?.agulha ?? null })
   }
-  const alto = barra ? '!h-12 !px-2 !text-[15px]' : '!h-9 !text-[14px]'
+  const alto = barra ? '!h-12 !px-2 !text-[15px]' : '!h-9 !px-2.5 !text-[14px]'
+  const pe = useRef<HTMLDivElement>(null), [escondidas, descer] = useEscondidas(pe)
   return (
-    <div data-decidir className={cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : cx('-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2', barra ? 'px-2.5' : 'pl-[38px] pr-3'))}>
-      <div className={barra ? 'grid grid-cols-2 gap-2' : 'flex flex-wrap gap-1.5'}>
+    <div ref={pe} data-decidir className={cx('sticky bottom-0 z-[1] mt-2.5 border-t border-linha py-2', x.solto ? '-mx-3 -mb-2.5 rounded-b-card bg-painel px-3' : cx('-mb-2.5 -ml-[38px] -mr-3 rounded-b-card bg-painel2', barra ? 'px-2.5' : 'pl-[38px] pr-3'))}>
+      <div className={barra ? 'flex gap-1 [&>button:not([data-mais])]:flex-1' : 'flex gap-1.5'}>
         <Botao variante="primario" icone={desfaz ? Undo2 : Check} className={alto} onMouseDown={semFoco} onClick={() => responder('aplicar')}>{desfaz ? desfaz.rotulo || 'Desfazer' : 'Aplicar'}</Botao>
         <Botao className={alto} onMouseDown={semFoco} onClick={() => void naoEra()}>Não era isso</Botao>
+        {escondidas > 0 && <button type="button" data-mais aria-label={`Ver mais ${escondidas}`} title="Ver o resto" onMouseDown={semFoco} onClick={descer}
+          className={cx('flex shrink-0 flex-col items-center justify-center whitespace-nowrap rounded-[10px] border border-atencao/50 bg-painel3 text-[12px] font-medium text-texto', barra ? 'h-12 w-11 leading-4' : 'h-9 w-[52px] leading-3')}><ChevronDown className="h-4 w-4 text-atencao" aria-hidden />Mais {escondidas}</button>}
       </div>
     </div>
   )
 }
 
+/** Quantas linhas da proposta estão atrás da barra de Aplicar (ela gruda no pé quando o cartão não cabe), e como chegar nelas. */
+function useEscondidas(pe: RefObject<HTMLDivElement>): [number, () => void] {
+  const [n, setN] = useState(0)
+  useEffect(() => {
+    const b = pe.current, cartao = b?.parentElement, rola = b?.closest<HTMLElement>('[data-rolagem]')
+    if (!b || !cartao || !rola) return
+    const olhar = () => {
+      const topo = b.getBoundingClientRect().top, fim = [...cartao.children].filter((x) => x !== b).pop()?.getBoundingClientRect().bottom ?? 0
+      // encostada no fim do cartão: não há nada atrás dela
+      setN(fim <= topo + 1 ? 0 : [...cartao.querySelectorAll('[data-coisa]')].filter((x) => x.getBoundingClientRect().bottom > topo + 3).length)
+    }
+    olhar()
+    rola.addEventListener('scroll', olhar, { passive: true })
+    const o = new ResizeObserver(olhar)
+    o.observe(cartao); o.observe(rola)
+    return () => { rola.removeEventListener('scroll', olhar); o.disconnect() }
+  }, [pe])
+  return [n, () => {
+    const b = pe.current, rola = b?.closest<HTMLElement>('[data-rolagem]')
+    if (b && rola) rola.scrollBy({ top: Math.max(60, b.getBoundingClientRect().top - rola.getBoundingClientRect().top - 24), behavior: 'smooth' })
+  }]
+}
 const Texto = ({ children }: { children: React.ReactNode }) => <p className="whitespace-pre-line break-words">{children}</p>
 const Botoes = ({ children }: { children: React.ReactNode }) => <div className="mt-2 flex flex-wrap gap-1.5">{children}</div>
 
@@ -356,7 +386,7 @@ function Completar(x: PropsCartao) {
 
 /** Os botões que o app mandou junto com a resposta, na ordem dele. O que a tela não sabe fazer agora não aparece. */
 export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim?: ReactNode; exemplosAte?: number }) {
-  const { ia, escreverNoChat, relogio, largura, projeto, fala, id, controle } = useEditor()
+  const { ia, escreverNoChat, relogio, largura, projeto, fala, id, controle, salvar } = useEditor()
   const { resposta: r, pendencia, respondida, responder, marcar } = x
   const acaoDe = useAcoes({ responderAqui: pendencia ? (o) => void responder(o) : undefined, pedido: r.pedido })
   const [pedindo, setPedindo] = useState(false)
@@ -387,8 +417,8 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
   const pedeIa = ia.pode ? tem('ia') : undefined, placa = tem('nao_e_placa'), dado = bipes.length || naoEDado.procurando ? tem('nao_e_dado') : undefined
   // o app respondeu sobre dado pessoal, mas nada neste vídeo saiu com bipe por isso
   const semBipe = !!tem('nao_e_dado') && !dado && !!fala && projeto.videos.every((v) => fala[v.id]?.protegidas && fala[v.id].estado !== 'ouvindo')
-  const bFeito = respondida && !pendencia ? botoes.find((b) => b.id === respondida) : undefined
-  const feito = bFeito ? feitoDo(bFeito) : respondida && !pendencia ? FEITO[respondida] : undefined
+  const [marca = '', quais = ''] = respondida && !pendencia ? respondida.split(':') : []
+  const bFeito = botoes.find((b) => b.id === marca), feito = bFeito ? feitoDo(bFeito, quais, projeto, salvar) : FEITO[marca]
   const soltos = comuns.length > 0 || (placa && !explicou) || dado || (pedeIa && !pedindo) || (maisExemplos && !verExemplos)
   const ultimo = x.fim && !pedindo && !respondida ? x.fim : null, embaixo = exemplos.length > 0 && !pedindo && !respondida
   // superado: só continua o que a pessoa já tinha começado neste cartão
@@ -402,8 +432,8 @@ export function Extras(x: PropsCartao & { /** sempre o último do cartão */ fim
             if (b.id === 'ouvir_de_novo') setPedindoFala(true)
             if (b.id === 'voz_alta') por(FEITO.voz_alta)
             if (b.id === 'borrar' && pendencia) setBorroes(projeto.desfoques.length)
-            if (FEITO[b.id] && !a.repete && !pendencia) marcar(b.id)
-            a.fazer()
+            const quais = a.fazer()
+            if (FEITO[b.id] && !a.repete && !pendencia) marcar(quais ? `${b.id}:${quais}` : b.id)
           }}>{b.rotulo || a.rotulo}</Botao>)}
           {placa && !explicou && <Botao tam="sm" onMouseDown={semFoco} onClick={() => { relogio.pausar(); setExplicou(true); window.dispatchEvent(new Event('destaq:apontar-placa')) }}>{placa.rotulo || 'Não é placa'}</Botao>}
           {dado && <Botao tam="sm" onMouseDown={semFoco} onClick={() => void naoEDado.pedir()}>{dado.rotulo || 'Não é dado pessoal'}</Botao>}

@@ -18,7 +18,8 @@ import { pedirArquivo } from '../TrazerArquivo'
 
 export interface Acao {
   rotulo: string; icone: LucideIcon
-  fazer: () => void
+  /** o que devolve vai junto da marca do cartão (os `n` que "Desfazer os 3" mandou) */
+  fazer: () => void | string
   /** continua valendo depois do clique, mesmo sendo de um tipo que se responde uma vez só */
   repete?: boolean
   /** false = aparece apagado (Desfazer sem nada para desfazer) */
@@ -57,7 +58,14 @@ export function useOuvirDeNovo(): () => void {
     void Promise.all(semOuvir(projeto, preparo).map((v) => apiDestaq.prepararDeNovo(projeto.id, v.id))).then(() => controle.consultar()).catch((e) => toast.erro(e))
   }
 }
-export const feitoDo = (b: BotaoChat) => { const q = quantosDe(b); return q > 1 && (b.id === 'desfazer' || b.id === 'refazer') ? `${b.id === 'desfazer' ? 'Desfiz' : 'Refiz'} os ${q}.` : FEITO[b.id] }
+/** `quais`: os `n` que o clique mandou desfazer (ou refazer). Só diz que fez depois que o app fez. */
+export function feitoDo(b: BotaoChat, quais: string, p: Projeto, salvar: string): string {
+  const vai = b.id === 'desfazer', ns = quais.split(',').filter(Boolean).map(Number)
+  if (!ns.length || (!vai && b.id !== 'refazer')) return FEITO[b.id]
+  const falta = salvar !== 'salvo' && p.pedidos.some((x) => ns.includes(x.n) && x.estado === (vai ? 'aplicado' : 'desfeito'))
+  if (falta) return salvar === 'esperando_app' ? `Guardado. Vou ${b.id} os ${ns.length} assim que o app responder.` : `${vai ? 'Desfazendo' : 'Refazendo'} os ${ns.length}…`
+  return `${vai ? 'Desfiz' : 'Refiz'} os ${ns.length}.`
+}
 /** de um a cinquenta: um número estranho não pode esvaziar o projeto num clique */
 const quantosDe = (b: BotaoChat) => Math.min(50, Math.max(1, Math.floor(Number(b.quantos) || 1)))
 
@@ -115,8 +123,10 @@ export function useAcoes({ responderAqui, pedido }: { responderAqui?: (opcao: st
         const vai = b.id === 'desfazer', nome = vai ? 'Desfazer' : 'Refazer', icone = vai ? Undo2 : Redo2
         // `n`: aquele pedido
         if (b.n != null) return { rotulo: nome, icone, pode: projeto.pedidos.some((p) => p.n === b.n && p.estado === (vai ? 'aplicado' : 'desfeito')), fazer: () => controle[vai ? 'desfazer' : 'refazer'](b.n) }
-        const tem = vai ? aplicados.length : projeto.refazer?.length ?? 0, q = Math.min(quantosDe(b), Math.max(1, tem))
-        return { rotulo: q > 1 ? `${nome} os ${q}` : nome, icone, pode: vai ? podeDesfazer : podeRefazer, fazer: () => { for (let k = 0; k < q; k++) controle[vai ? 'desfazer' : 'refazer']() } }
+        // vários: cada um com o seu número. "O último" pedido tantas vezes, com o app fechado, valeria uma vez só
+        const pilha = vai ? [...aplicados].sort((x, y) => (x.vez ?? x.n) - (y.vez ?? y.n)).map((p) => p.n) : projeto.refazer ?? []
+        const q = Math.min(quantosDe(b), Math.max(1, pilha.length)), estes = pilha.slice(-q).reverse()
+        return { rotulo: q > 1 ? `${nome} os ${q}` : nome, icone, pode: vai ? podeDesfazer : podeRefazer, fazer: () => { if (q < 2) controle[b.id as 'desfazer' | 'refazer'](); else { estes.forEach((k) => controle[b.id as 'desfazer' | 'refazer'](k)); return estes.join() } } }
       }
       case 'gerar': return { rotulo: 'Gerar vídeo', icone: Film, fazer: () => window.dispatchEvent(new Event('destaq:gerar')) }
       case 'ver':

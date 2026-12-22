@@ -75,7 +75,7 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
         ? <Botao tam="sm" className={celular ? '!h-11' : undefined} icone={Undo2} onMouseDown={semFoco} onClick={apagar}>{s.tipo === 'cortado' ? `Devolver ${duracao(s.fim - s.inicio)}` : 'Devolver a palavra'}</Botao>
         : acao(Trash2, s?.tipo !== 'trecho' ? 'Apagar' : celular ? 'Tirar' : 'Tirar pedaço', s?.tipo === 'trecho' ? 'Este pedaço sai do vídeo (Delete)' : podeApagar ? 'Apaga o que está escolhido (Delete)' : 'Escolha algo na linha do tempo para apagar', apagar, !podeApagar)}
       {!devolver && !(celular && !s) && acao(CopyPlus, 'Copiar', podeCopiar ? `${nomeCopiar} escolhido` : inteiro ? `Já ${musica || item?.midia === 'som' ? 'toca' : 'aparece'} no vídeo todo` : 'Escolha algo na linha do tempo para copiar', copiar, !podeCopiar)}
-      <div className="min-w-0 flex-1">{dica && <p className="truncate px-2 text-[12px] text-texto3" title={dica}>{dica}</p>}</div>
+      <div className="min-w-0 flex-1">{dica && <p className="line-clamp-2 pl-2 text-[12px] leading-[14px] text-texto3 [text-wrap:balance]">{dica}</p>}</div>
       {(!celular || !s) && <div className={`flex items-center ${celular ? 'gap-[3px]' : 'ml-1.5 gap-1'}`}>
         <BotaoIcone icone={ZoomOut} rotulo="Afastar (tecla −)" className={lupa} disabled={pertoDoFim.menos} onMouseDown={semFoco} onClick={() => zoom(1 / 1.6)} />
         <BotaoIcone icone={ZoomIn} rotulo="Aproximar (tecla +)" className={lupa} disabled={pertoDoFim.mais} onMouseDown={semFoco} onClick={() => zoom(1.6)} />

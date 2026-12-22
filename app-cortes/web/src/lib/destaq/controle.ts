@@ -14,7 +14,8 @@ export interface Mensagem {
   id: string; de: 'eu' | 'app'; texto: string; resposta?: RespostaChat; pendencia?: string | null
   /** cartão já respondido: não aceita outro clique */
   respondida?: string | null
-  estado?: 'mandando' | 'erro'
+  /** `desfeita`: a pessoa desfez antes de o pedido chegar ao app */
+  estado?: 'mandando' | 'erro' | 'desfeita'
   /** o vídeo não foi sozinho até o que entrou (estava tocando, ou a pessoa mexeu nele): o cartão mostra o momento para tocar */
   naoFoi?: boolean
   /** `n` dos pedidos que esta resposta criou */
@@ -57,9 +58,10 @@ export interface ApiProjeto {
 export interface MaisVideos { arquivos: string[]; links: string[]; antes_de: string | null }
 type Acao =
   | { acao: 'chat'; frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; eu: string }
-  | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string }
-  /** `da`: a mudança que ainda está na fila e que este desfazer tira (ou este refazer devolve); a tela mostra na hora */
-  | { acao: 'desfazer' | 'refazer'; n: number | null; da?: string }
+  | { acao: 'responder'; mensagem: string; pendencia: string; opcao: string; texto: string; parte?: number; eu?: string; /** a pergunta era de um pedido já desfeito: a resposta não aparece. Quantas outras perguntas dele ainda se fecham */ calado?: number }
+  /** `da`: o que ainda estava na fila e este desfazer tira (ou este refazer devolve); a tela mostra na hora. São várias quando
+   *  o app junta as mudanças num pedido só (`grupo`) */
+  | { acao: 'desfazer' | 'refazer'; n: number | null; da?: string[] }
   | { acao: 'sugerir' }
   | ({ acao: 'acrescentar' } & MaisVideos)
 /** Tudo aqui é dado simples: a fila inteira cabe no navegador e continua depois de recarregar. O `uid` vai junto em todo
@@ -102,7 +104,8 @@ export function completo(p: Projeto): Projeto {
   for (const k of LISTAS) x[k] ??= []
   x.pausas = { jeito: 'manter', velocidade: 3, minimo_s: 0.7, ...(p.pausas as Partial<Projeto['pausas']> | undefined), excecoes: p.pausas?.excecoes ?? [] }
   x.legenda = { ...p.legenda, trocas: p.legenda?.trocas ?? [], esconder: p.legenda?.esconder ?? [] }
-  // um registro estragado não pode impedir o projeto inteiro de abrir
+  // um registro estragado não pode impedir o projeto inteiro de abrir (só sai da tela: no projeto ele continua)
+  x.itens = (x.itens as Projeto['itens']).filter((i) => i?.tipo)
   x.pedidos = (x.pedidos as Projeto['pedidos']).filter(Boolean).map((q) => ({ ...q, frase: q.frase ?? '', resumo: q.resumo ?? '', alvos: q.alvos ?? [] }))
   x.pendencias = (x.pendencias as Projeto['pendencias']).filter((q) => q?.resposta?.tipo).map((q) => ({ ...q, resposta: { ...q.resposta, resumo: q.resposta.resumo ?? '' } }))
   return x as unknown as Projeto
@@ -127,20 +130,28 @@ export function trabalhando(preparo: Preparo, render: EstadoRender | null, janel
     || Object.values(preparo).some((v) => v.arquivo === 'fazendo' || v.onda === 'fazendo' || anda(v.fala) || anda(v.placas) || anda(v.base))
 }
 
-/** as mudanças da fila que um Desfazer (também na fila) já tirou */
+type Volta = Extract<TarefaPedido, { acao: 'desfazer' | 'refazer' }>
+const ehVolta = (t: Tarefa): t is Volta => t.tipo === 'pedido' && (t.acao === 'desfazer' || t.acao === 'refazer')
+/** o que um Desfazer (também na fila) já tirou: mudanças e pedidos do chat */
 function escondidas(fila: Tarefa[]): Set<string> {
   const s = new Set<string>()
-  for (const t of fila) if (t.tipo === 'pedido' && (t.acao === 'desfazer' || t.acao === 'refazer') && t.da) { if (t.acao === 'desfazer') s.add(t.da); else s.delete(t.da) }
+  for (const t of fila) if (ehVolta(t)) for (const x of t.da ?? []) { if (t.acao === 'desfazer') s.add(x); else s.delete(x) }
   return s
 }
+/** os pedidos que uma resposta do chat criou (o "desfaz" escrito não cria: já fez) */
+const criados = (r: RespostaChat): number[] => [r, ...(r.partes ?? [])].flatMap((x) => (x.pedido != null && !x.botoes?.some((b) => b.agora) ? [x.pedido] : []))
 /** quantas coisas ainda vão mudar o vídeo: a que já foi desfeita na fila não conta, nem o Desfazer dela */
 function contar(fila: Tarefa[]): number {
   const fora = escondidas(fila)
-  return fila.filter((t) => (t.tipo === 'ops' ? !fora.has(t.uid) : !('da' in t && t.da))).length
+  return fila.filter((t) => !fora.has(t.uid) && !(ehVolta(t) && t.da)).length
 }
 
+/** `chave`: os de desfazer e refazer são um aviso só, que troca de texto */
+type Ouvinte = (texto: string, tipo: 'info' | 'erro', chave?: 'desfazer') => void
 export class ControleProjeto {
   private confirmado: Projeto | null = null
+  /** sobre o que a tela põe a fila: o confirmado, menos enquanto ele tem algo que a pessoa já desfez (ver `noMeio`) */
+  private base: Projeto | null = null
   private fila: Tarefa[] = []
   private andando = false
   private tentativa = 0
@@ -158,10 +169,11 @@ export class ControleProjeto {
   private relogioVolta: ReturnType<typeof setTimeout> | undefined
   private voltaEm = 0
   private vezAbrir = 0
+  private vezEstado = 0
   private vivo = true
   private ouvintes = new Set<() => void>()
   private ouvintesIds = new Set<(mapa: Record<string, string>) => void>()
-  private avisos = new Set<(texto: string, tipo: 'info' | 'erro') => void>()
+  private avisos = new Set<Ouvinte>()
   private relogio: ReturnType<typeof setTimeout> | undefined
   private volta: ReturnType<typeof setTimeout> | undefined
   private canal: BroadcastChannel | null = null
@@ -212,7 +224,7 @@ export class ControleProjeto {
   aoTrocarIds(f: (mapa: Record<string, string>) => void) { this.ouvintesIds.add(f); return () => { this.ouvintesIds.delete(f) } }
   /** chegou a resposta de algo pedido agora no chat; `gestos` = a conta de quando a pessoa pediu */
   aoChegarResposta(f: (r: RespostaChat, mensagem: string | null, gestos: number) => void) { this.ouvintesResposta.add(f); return () => { this.ouvintesResposta.delete(f) } }
-  aoAvisar(f: (texto: string, tipo: 'info' | 'erro') => void) { this.avisos.add(f); return () => { this.avisos.delete(f) } }
+  aoAvisar(f: Ouvinte) { this.avisos.add(f); return () => { this.avisos.delete(f) } }
 
   /** `sozinho`: é o app ocupado sendo chamado outra vez, sem a pessoa pedir (a tela não pisca) */
   async abrir(sozinho = false) {
@@ -275,24 +287,36 @@ export class ControleProjeto {
    *  app só ele sabe desfazer: com ele fechado, espera um de cada vez, para não sumir mais do que a pessoa quis. */
   private voltar(acao: 'desfazer' | 'refazer', n: number | null) {
     const pilha = this.naFila()[acao === 'desfazer' ? 'valem' : 'tiradas'], da = n === null ? pilha[pilha.length - 1] : undefined
-    if (n === null && !this.fila.length && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info'); return }
+    if (n === null && !this.fila.length && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info', 'desfazer'); return }
     if (!da && this.tentativa) {
-      this.avisar(guardado(acao, !!this.retrato.ocupado), 'info')
-      if (this.fila.some((t) => t.tipo === 'pedido' && t.acao === acao && !t.da && t.n === n)) return
+      const ja = this.fila.some((t) => ehVolta(t) && t.acao === acao && !t.da && t.n === n)
+      this.avisar(guardado(acao, !!this.retrato.ocupado, ja), 'info', 'desfazer')
+      if (ja) return
     }
     this.enfileirar({ acao, n, ...(da ? { da } : {}) })
+    if (da) this.marcarDesfeitas()
   }
-  /** as mudanças da fila que valem e as que um Desfazer (também na fila) já tirou, na ordem; um pedido do chat corta a conta */
-  private naFila(): { valem: string[]; tiradas: string[] } {
-    let valem: string[] = [], tiradas: string[] = []
+  /** O que está na fila e ainda vale, e o que um Desfazer (também na fila) já tirou, na ordem. Mudanças vizinhas do mesmo
+   *  grupo são uma coisa só, como no app. "Sugerir", um cartão ou um Desfazer do que já estava lá corta a conta. */
+  private naFila(): { valem: string[][]; tiradas: string[][] } {
+    let valem: string[][] = [], tiradas: string[][] = [], antes: Tarefa | undefined
     for (const t of this.fila) {
-      if (t.tipo === 'ops') { valem.push(t.uid); tiradas = [] }
-      else if ((t.acao === 'desfazer' || t.acao === 'refazer') && t.da) {
-        const da = t.da
-        if (t.acao === 'desfazer') { valem = valem.filter((x) => x !== da); tiradas.push(da) } else { tiradas = tiradas.filter((x) => x !== da); valem.push(da) }
+      if (t.tipo === 'ops' || t.acao === 'chat') {
+        if (t.tipo === 'ops' && antes?.tipo === 'ops' && t.grupo && t.grupo === antes.grupo && t.por === antes.por) valem[valem.length - 1].push(t.uid)
+        else valem.push([t.uid])
+        tiradas = []
+      } else if (ehVolta(t) && t.da) {
+        const da = t.da, outras = (l: string[][]) => l.filter((x) => !x.some((y) => da.includes(y)))
+        if (t.acao === 'desfazer') { valem = outras(valem); tiradas.push(da) } else { tiradas = outras(tiradas); valem.push(da) }
       } else { valem = []; tiradas = [] }
+      antes = t
     }
     return { valem, tiradas }
+  }
+  /** o pedido do chat que saiu (ou voltou) antes de chegar ao app diz isso na conversa */
+  private marcarDesfeitas() {
+    const fora = escondidas(this.fila)
+    for (const t of this.fila) if (t.tipo === 'pedido' && t.acao === 'chat') this.marcar(t.eu, { estado: fora.has(t.uid) ? 'desfeita' : 'mandando' })
   }
   sugerir(): Promise<RespostaOps> { return new Promise((ok, falhou) => this.enfileirar({ acao: 'sugerir' }, { ok, falhou })) }
   /** Mais vídeos no projeto. Entra na mesma fila das mudanças; quem pediu mostra o erro. */
@@ -368,13 +392,20 @@ export class ControleProjeto {
       default: return this.api[t.acao](this.id, t.n, t.uid)
     }
   }
-  private pronto(t: TarefaPedido, r: Resposta) {
-    if (t.acao === 'chat' || t.acao === 'responder') {
+  /** `tirado`: a pessoa já desfez este pedido */
+  private pronto(t: TarefaPedido, r: Resposta, tirado: boolean) {
+    const calado = t.acao === 'responder' ? t.calado : undefined
+    if (calado !== undefined || (tirado && !criados(r.resposta).length && !r.resposta.botoes?.some((b) => b.agora))) {
+      // não entrou nada: a pergunta que ele faria também não aparece (e o "não" pode trazer outra leitura da frase)
+      this.gestosNoPedido.delete(t.uid)
+      const resta = calado ?? 3, perguntas = !resta ? [] : [r.pendencia, ...(r.resposta.partes ?? []).map((x) => x.pendencia)].filter((x): x is string => !!x)
+      this.fila.unshift(...perguntas.map((pendencia): Tarefa => ({ tipo: 'pedido', uid: novoUid(), acao: 'responder', mensagem: '', pendencia, opcao: 'nao', texto: '', calado: resta - 1 })))
+    } else if (t.acao === 'chat' || t.acao === 'responder') {
       if (t.eu) this.marcar(t.eu, { estado: undefined })
       if (t.acao !== 'responder' || !r.pendencia || r.pendencia !== t.pendencia || !this.mesmoCartao(t, r.resposta)) this.falar(r.resposta, r.pendencia)
       const gestos = this.gestosNoPedido.get(t.uid), dela = this.retrato.conversa.find((x) => x.resposta === r.resposta)
       this.gestosNoPedido.delete(t.uid)
-      if (gestos !== undefined) this.ouvintesResposta.forEach((f) => f(r.resposta, dela?.id ?? null, gestos))
+      if (gestos !== undefined && !tirado) this.ouvintesResposta.forEach((f) => f(r.resposta, dela?.id ?? null, gestos))
     } else if (t.acao === 'sugerir') {
       const n = r.pedido?.alvos.length ?? 0
       this.falar({
@@ -385,15 +416,14 @@ export class ControleProjeto {
       // o vídeo novo ainda vai ser preparado: volta a perguntar como está
       setTimeout(() => void this.consultar(), 0)
     } else if (t.n === null || t.da) {
-      const [feito, fazer] = t.acao === 'desfazer' ? ['Desfeito', 'desfazer'] : ['Refeito', 'refazer']
-      this.avisar(r.pedido?.resumo ? `${feito}: ${r.pedido.resumo}` : `Nada para ${fazer}.`, 'info')
+      this.avisar(r.pedido?.resumo ? fraseDaVolta(t.acao, r.pedido.resumo) : `Nada para ${t.acao}.`, 'info', 'desfazer')
     }
     this.esperando.get(t.uid)?.ok(r)
     this.esperando.delete(t.uid)
   }
   private falhou(t: TarefaPedido, e: unknown) {
     this.gestosNoPedido.delete(t.uid)
-    if (t.acao === 'responder') this.marcarCartao(t.mensagem, null, t.parte)
+    if (t.acao === 'responder') { if (t.calado !== undefined) return; this.marcarCartao(t.mensagem, null, t.parte) }
     if ((t.acao === 'chat' || t.acao === 'responder') && t.eu) this.marcar(t.eu, { estado: 'erro' })
     const quem = this.esperando.get(t.uid)
     // quem pediu "Sugerir" ou pôs mais vídeos mostra o próprio erro
@@ -416,12 +446,13 @@ export class ControleProjeto {
           r.projeto = completo(r.projeto)
           this.tentativa = 0
           this.fila.shift()
-          const antes = this.confirmado
-          if (t.tipo === 'ops') { this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, (r as RespostaOps).pedido?.n) }
+          const antes = this.confirmado, tirado = escondidas(this.fila).has(t.uid)
+          if (t.tipo === 'ops') { const n = (r as RespostaOps).pedido?.n; this.casar(antes, t, r as RespostaOps); this.ligarAoPedido(t.uid, n === undefined ? [] : [n]) }
+          else if (t.acao === 'chat') this.ligarAoPedido(t.uid, criados((r as RespostaPedido).resposta))
           this.confirmar(r.projeto, r.tempo)
           this.voltarEm(r.voltar_em_s)
           if (t.tipo === 'ops') this.contarRecusadas((r as RespostaOps).recusadas ?? [], antes.rev)
-          else this.pronto(t, r as Resposta)
+          else this.pronto(t, r as Resposta, tirado)
           for (const x of new Set(((r as RespostaOps).avisos ?? []).map((a) => a.texto))) this.avisar(x, 'info')
           this.guardar()
           try { this.canal?.postMessage(this.confirmado.rev) } catch { /* canal fechado */ }
@@ -442,7 +473,8 @@ export class ControleProjeto {
             return
           }
           this.fila.shift()
-          if (t.tipo === 'ops') { this.ligarAoPedido(t.uid, undefined); this.avisar(texto(e), 'erro') }
+          this.ligarAoPedido(t.uid, [])
+          if (t.tipo === 'ops') this.avisar(texto(e), 'erro')
           else this.falhou(t, e)
           this.refazerTela()
           this.guardar()
@@ -456,7 +488,7 @@ export class ControleProjeto {
   /** Não entrou agora, e não é culpa da mudança: ela fica na fila (guardada) e vai de novo, cada vez com mais calma. */
   private esperar(e: unknown, rede: boolean) {
     const ocupado = rede ? null : fraseOcupado(e), l = rede ? ESPERAS : ESPERAS_OCUPADO
-    if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of this.fila) if (x.tipo === 'pedido' && (x.acao === 'desfazer' || x.acao === 'refazer') && !x.da) this.avisar(guardado(x.acao), 'info')
+    if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of new Set(this.fila.flatMap((x) => (ehVolta(x) && !x.da ? [x.acao] : [])))) this.avisar(guardado(x), 'info', 'desfazer')
     const cheio = semEspaco(e)
     this.volta = setTimeout(() => void this.andar(), cheio ? ESPERA_DISCO : l[Math.min(this.tentativa, l.length - 1)])
     this.tentativa++
@@ -471,7 +503,7 @@ export class ControleProjeto {
     const t = this.fila[0]
     if (this.andando || t?.tipo !== 'ops') return
     this.fila.shift()
-    this.ligarAoPedido(t.uid, undefined)
+    this.ligarAoPedido(t.uid, [])
     this.refazerTela()
     this.guardar()
     this.mudar({ salvar: 'salvo' })
@@ -495,9 +527,14 @@ export class ControleProjeto {
     this.feitas.delete(t.uid)
     this.ouvintesIds.forEach((f) => f(mapa))
   }
-  /** A mudança chegou: o Desfazer dela, que ainda espera, passa a valer para o pedido certo. Se ela não coube, sai da fila. */
-  private ligarAoPedido(uid: string, n: number | undefined) {
-    this.fila = this.fila.filter((x) => x.tipo !== 'pedido' || (x.acao !== 'desfazer' && x.acao !== 'refazer') || x.da !== uid || (n !== undefined && ((x.n = n), true)))
+  /** Chegou ao app: o Desfazer dela, que ainda espera, passa a valer para o pedido certo (ou os pedidos: uma frase pode criar
+   *  dois). Se não entrou nada, ele sai da fila. */
+  private ligarAoPedido(uid: string, ns: number[]) {
+    this.fila = this.fila.flatMap((x): Tarefa[] => {
+      if (!ehVolta(x) || !x.da?.includes(uid)) return [x]
+      if (!ns.length) { const da = x.da.filter((y) => y !== uid); return da.length ? [{ ...x, da }] : [] }
+      return (x.acao === 'desfazer' ? [...ns].reverse() : ns).map((n, k) => ({ ...x, n, uid: k ? `${x.uid}-${k}` : x.uid }))
+    })
   }
   /** O app disse 404: foi o projeto que sumiu? Aí a tela troca para "não existe mais" (e pode restaurar). */
   private async sumiu(g: number): Promise<boolean> {
@@ -505,7 +542,7 @@ export class ControleProjeto {
     if (g !== this.geracao) return true
     clearTimeout(this.relogio)
     this.guardar()
-    this.confirmado = null
+    this.confirmado = this.base = null
     this.mudar({ projeto: null, erro: 'Este projeto não existe mais.', erroCodigo: 404 })
     return true
   }
@@ -530,18 +567,25 @@ export class ControleProjeto {
     this.feitas.set(t.uid, { base, ops: t.ops, saida })
     return saida
   }
+  /** O app já fez uma mudança e o Desfazer dela (ou o Refazer) ainda vai: mostrar o confirmado traria de volta, por um
+   *  instante, o que a pessoa já tirou. Entre a mudança e o Desfazer dela só há mudanças também desfeitas. */
+  private noMeio(): boolean {
+    const vai = new Map<number, string>()
+    for (const t of this.fila) if (ehVolta(t) && t.da && t.n !== null) vai.set(t.n, t.acao === 'desfazer' ? 'desfeito' : 'aplicado')
+    return vai.size > 0 && this.confirmado!.pedidos.some((x) => vai.has(x.n) && x.estado !== vai.get(x.n))
+  }
   private refazerTela() {
     if (!this.confirmado) return
-    let p = this.confirmado
+    if (!this.base || !this.noMeio()) this.base = this.confirmado
+    let p = this.base
     const vivos = new Set<string>(), fora = escondidas(this.fila), { valem, tiradas } = this.naFila()
     for (const t of this.fila) if (t.tipo === 'ops' && !fora.has(t.uid)) { p = this.naTela(p, t); vivos.add(t.uid) }
     for (const k of [...this.feitas.keys()]) if (!vivos.has(k)) this.feitas.delete(k)
-    const ps = this.confirmado.pedidos
     this.mudar({
       projeto: p, pendentes: contar(this.fila),
       // com mudança ainda na fila, só a conta da tela sabe dela
-      tempo: vivos.size ? null : this.tempo,
-      podeDesfazer: ps.some((x) => x.estado === 'aplicado') || valem.length > 0,
+      tempo: vivos.size || this.base !== this.confirmado ? null : this.tempo,
+      podeDesfazer: this.base.pedidos.some((x) => x.estado === 'aplicado') || valem.length > 0,
       // mudou alguma coisa depois de desfazer: não há mais o que refazer
       podeRefazer: tiradas.length > 0 || (!valem.length && !!this.confirmado.refazer?.length),
     })
@@ -557,10 +601,11 @@ export class ControleProjeto {
   async consultar() {
     if (!this.confirmado || !this.vivo) return
     clearTimeout(this.relogio)
-    const g = this.geracao
+    // só vale a resposta da pergunta mais nova: uma atrasada apagaria o "Gerando"
+    const g = this.geracao, vez = ++this.vezEstado
     try {
       const r = await this.api.estado(this.id, this.confirmado.rev, this.onde?.() ?? null, this.marca)
-      if (g !== this.geracao) return
+      if (g !== this.geracao || vez !== this.vezEstado) return
       this.mudar({ preparo: preparoCompleto(r.preparo), render: r.render, janela: r.janela })
       this.voltarEm(r.voltar_em_s)
       if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto), r.tempo)
@@ -571,6 +616,7 @@ export class ControleProjeto {
       if ((soTempo && this.marca) || ate !== this.falaAte) void this.buscarFala(ate)
       this.agendar()
     } catch (e) {
+      if (vez !== this.vezEstado) return
       if (e instanceof ErroApi && e.status === 404 && g === this.geracao && this.confirmado && await this.sumiu(g)) return
       if (g === this.geracao) this.relogio = setTimeout(() => void this.consultar(), 3000)      // a faixa "app fechado" já avisa
     }
@@ -629,11 +675,13 @@ export class ControleProjeto {
           if (!t?.uid || tem.has(t.uid) || (t.tipo === 'ops' ? !Array.isArray(t.ops) : t.tipo !== 'pedido')) continue
           tem.add(t.uid)
           delete t.falhas
+          if (ehVolta(t) && typeof t.da === 'string') t.da = [t.da]      // guardado por uma versão anterior
           if (t.tipo === 'ops') { t.ops = reapontar(p, t.ops); p = this.naTela(p, t) }
           this.fila.push(t)
           if (t.tipo === 'pedido') this.reporNaConversa(t)
         }
       }
+      this.marcarDesfeitas()
       this.guardar()
       for (const k of chaves) localStorage.removeItem(k)
     } catch { /* sem armazenamento */ }
@@ -647,11 +695,17 @@ export class ControleProjeto {
       if (t.eu) this.eu(t.texto, { id: t.eu })
     } else if (t.acao === 'chat') this.eu(t.frase, { id: t.eu, agulha: t.agulha, selecionado: t.selecionado })
   }
-  private avisar(t: string, tipo: 'info' | 'erro') { this.avisos.forEach((f) => f(t, tipo)) }
+  private avisar(t: string, tipo: 'info' | 'erro', chave?: 'desfazer') { this.avisos.forEach((f) => f(t, tipo, chave)) }
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }
 }
 
-const guardado = (acao: 'desfazer' | 'refazer', ocupado = false) => `${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app ${ocupado ? 'desocupar' : 'abrir'}.`
+/** `ja`: só um de cada vez espera, para não sumir mais do que a pessoa quis; apertar de novo não soma */
+const guardado = (acao: 'desfazer' | 'refazer', ocupado = false, ja = false) => `${ja ? 'Já há um ' : ''}${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app ${ocupado ? 'desocupar' : 'abrir'}.`
+/** a palavra tirada da fala "volta": "Desfeito: Tirei" soa como se tivesse tirado outra vez */
+function fraseDaVolta(acao: 'desfazer' | 'refazer', resumo: string): string {
+  const palavra = /^(?:Risquei|Tirei) (".+")\.?$/.exec(resumo)?.[1]
+  return palavra ? `${acao === 'desfazer' ? 'Voltou' : 'Tirei de novo'}: ${palavra}` : `${acao === 'desfazer' ? 'Desfeito' : 'Refeito'}: ${resumo}`
+}
 /** até onde a fala de cada vídeo já foi ouvida */
 const ateOnde = (p: Preparo) => JSON.stringify(Object.entries(p).map(([k, v]) => [k, v.fala.estado, v.fala.ate_s]))
 const texto = (e: unknown) => (e instanceof Error ? e.message : String(e))

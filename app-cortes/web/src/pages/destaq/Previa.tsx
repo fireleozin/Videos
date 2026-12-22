@@ -1,7 +1,7 @@
 // A prévia: o vídeo já cortado, com a legenda de verdade por cima, efeitos aproximados, memes, sons e música. Tudo que anda
 // a cada quadro mexe direto na página; o React só entra quando o projeto muda.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Loader2 } from 'lucide-react'
+import { AlertTriangle, Loader2 } from 'lucide-react'
 import { AssAoVivo } from '../../components/AssAoVivo'
 import type { ControleAss } from '../../components/AssAoVivo'
 import { SobreposicaoZonas } from '../../components/SobreposicaoZonas'
@@ -15,6 +15,7 @@ import { useArquivosDasMusicas, useArquivosDosItens } from './previa/acervoPrevi
 import { ApontarPlaca } from './previa/ApontarPlaca'
 import { useAvisos } from './previa/avisos'
 import type { Aviso } from './previa/avisos'
+import { TextoAviso, deAlerta } from './previa/AvisoBarra'
 import { BarraPrevia } from './previa/BarraPrevia'
 import { CamadaMidia } from './previa/CamadaMidia'
 import { CamadaToque } from './previa/CamadaToque'
@@ -96,16 +97,16 @@ export function Previa() {
 function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; conflito: string; zonas: boolean; verZonas: () => void }) {
   const { largura } = useEditor()
   const celular = largura === 'celular'
-  const cartao = 'rounded-lg border border-linha2 bg-painel/95 px-2.5 py-1.5 text-[12px] leading-4 text-texto2'
+  const cartao = 'rounded-lg border border-linha2 bg-painel/95 px-2.5 py-1.5 text-[12px] leading-4 text-texto2', alerta = 'rounded-lg border border-atencao/60 bg-painel px-2.5 py-1.5 text-[12px] leading-4 text-texto'
   return (
     <div className="dc-recados" aria-live="polite">
-      {avisos.map((a) => (celular ? <RecadoCurto key={a.chave} curto={a.curto} texto={a.texto} classe={cartao} recado={a.chave} acao={a.acao} acao2={a.acao2} /> : (
-        <div key={a.chave} className={cartao} data-recado={a.chave}>
-          <p className={a.acao && 'font-medium text-texto'}>{a.texto}</p>
+      {avisos.map((a) => (celular ? <RecadoCurto key={a.chave} a={a} classe={deAlerta(a) ? alerta : cartao} /> : (
+        <div key={a.chave} className={deAlerta(a) ? alerta : cartao} data-recado={a.chave}>
+          <p className={cx(a.acao && 'font-medium text-texto', deAlerta(a) && 'flex gap-1.5')}>{deAlerta(a) && <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-atencao" aria-hidden />}<span><TextoAviso a={a} /></span></p>
           {a.acao && <div className="mt-1.5 flex flex-wrap gap-1.5">{[a.acao, a.acao2].map((x, k) => x && <Botao key={x.rotulo} tam="sm" variante={k ? 'fantasma' : 'secundario'} onMouseDown={(e) => e.preventDefault()} onClick={x.fazer}>{x.rotulo}</Botao>)}</div>}
         </div>
       )))}
-      {conflito && celular && <RecadoCurto curto="O TikTok cobre aqui" texto={conflito} classe={cartao} recado="zona" acao={zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas }} />}
+      {conflito && celular && <RecadoCurto a={{ chave: 'zona', curto: 'O TikTok cobre aqui', texto: conflito, acao: zonas ? undefined : { rotulo: 'Ver onde', fazer: verZonas } }} classe={cartao} />}
       {conflito && !celular && (
         <div className={cartao} data-recado="zona">
           <p>{conflito}</p>
@@ -117,14 +118,15 @@ function Recados({ avisos, conflito, zonas, verZonas }: { avisos: Aviso[]; confl
 }
 
 /** No celular sobra pouco espaço ao lado do vídeo: uma etiqueta curta, que abre a explicação ao tocar. */
-function RecadoCurto({ curto, texto, classe, recado = 'fonte', acao, acao2 }: { curto: string; texto: string; classe: string; recado?: string; acao?: { rotulo: string; fazer: () => void }; acao2?: { rotulo: string; fazer: () => void } }) {
+function RecadoCurto({ a, classe }: { a: Omit<Aviso, 'chave'> & { chave: Aviso['chave'] | 'zona' }; classe: string }) {
+  const { curto, acao, acao2 } = a, alerta = a.chave !== 'zona' && deAlerta({ chave: a.chave })
   const [aberto, setAberto] = useState(false)
   const ancora = useRef<HTMLSpanElement>(null)
   return (
-    <span ref={ancora} data-recado={recado} className="max-w-full">
-      <button type="button" aria-expanded={aberto} aria-label={`${curto}. Saber mais`} onClick={() => setAberto(!aberto)} className={cx(classe, 'flex items-center text-left')}>{curto}</button>
+    <span ref={ancora} data-recado={a.chave} className="max-w-full">
+      <button type="button" aria-expanded={aberto} aria-label={`${curto}. Saber mais`} onClick={() => setAberto(!aberto)} className={cx(classe, 'flex items-center gap-1.5 text-left', alerta && 'font-semibold')}>{alerta && <AlertTriangle className="h-4 w-4 shrink-0 text-atencao" aria-hidden />}{curto}</button>
       {aberto && <Balao ancora={ancora} fechar={() => setAberto(false)} rotulo={curto} largura={280}>
-        <p className="text-[13px] leading-5 text-texto2">{texto}</p>
+        <p className="text-[13px] leading-5 text-texto2"><TextoAviso a={a} foi={() => setAberto(false)} /></p>
         {acao && <Botao className="mt-3 !h-11 w-full" onClick={() => { setAberto(false); acao.fazer() }}>{acao.rotulo}</Botao>}
         {acao2 && <Botao className="mt-2 !h-11 w-full" onClick={() => { setAberto(false); acao2.fazer() }}>{acao2.rotulo}</Botao>}
       </Balao>}

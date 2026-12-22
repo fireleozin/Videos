@@ -76,6 +76,18 @@
   .dc-grade[data-largura='celular'] :is(.dc-topo, .dc-abas) { display: none; }
 }
 .dc-quadro { aspect-ratio: var(--dc-ar); width: min(100cqw, calc(100cqh * var(--dc-arn))); max-height: 100cqh; }
+/* celular: "Desfeito: …" numa linha só, no lugar do campo de escrever, para não cobrir o que acabou de mudar. O toque passa por ela */
+body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] {
+  position: fixed; left: 12px; right: 12px; bottom: calc(60px + env(safe-area-inset-bottom)); height: 46px; align-items: center; padding: 0 12px; pointer-events: none;
+}
+body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > button { display: none; }
+body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > svg { margin-top: 0; }
+@media (max-height: 500px) and (min-width: 560px) { body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] { left: calc(50% + 12px); } }
+/* celular: "Cortar as pausas?" encosta embaixo, ao alcance do polegar, com botões do tamanho dos do cartão do chat */
+body:has(.dc-grade[data-largura='celular']) .fixed:has(> [role='dialog'] [data-confirmar]) { align-items: flex-end; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
+body:has(.dc-grade[data-largura='celular']) [data-confirmar] { flex-wrap: wrap; margin-top: 16px; }
+body:has(.dc-grade[data-largura='celular']) [data-confirmar] > button { flex: 1 1 auto; height: 48px; border-color: rgb(var(--linha2)); font-size: 15px; }
 @media (pointer: coarse) {
   .dc-toque button, .dc-toque [role='button'] { min-height: 44px; }
 }

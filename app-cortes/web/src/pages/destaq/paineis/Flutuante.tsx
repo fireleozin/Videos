@@ -70,7 +70,7 @@ export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc,
     const i = itens.indexOf(document.activeElement as HTMLElement)
     if (i >= 0 && ['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) {
       e.preventDefault()
-      const col = Number(el.querySelector('[data-colunas]')?.getAttribute('data-colunas')) || 1
+      const grade = el.querySelector('[data-colunas]'), col = grade ? getComputedStyle(grade).gridTemplateColumns.split(' ').length : 1
       const d = { ArrowDown: col, ArrowUp: -col, ArrowRight: 1, ArrowLeft: -1 }[e.key]
       itens[e.key === 'Home' ? 0 : e.key === 'End' ? itens.length - 1 : Math.min(Math.max(i + d!, 0), itens.length - 1)]?.focus()
     }
@@ -80,7 +80,7 @@ export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc,
   const quadro = (
     <div ref={ref} role="dialog" aria-modal={folha || undefined} aria-label={rotulo} tabIndex={-1} onKeyDown={teclas} style={lugar}
       className={cx('dc-toque fixed z-40 flex flex-col overflow-hidden border border-linha2 bg-painel shadow-flutua outline-none',
-        folha ? 'inset-x-0 bottom-0 max-h-[78dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'animate-entra rounded-xl', className)}>
+        folha ? 'inset-x-0 bottom-0 max-h-[78dvh] [@media(max-height:500px)]:max-h-[92dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'animate-entra rounded-xl', className)}>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>
     </div>
   )

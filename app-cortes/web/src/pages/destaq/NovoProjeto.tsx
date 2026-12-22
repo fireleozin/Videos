@@ -93,9 +93,9 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
           <section aria-label="Vídeos" className="min-w-0">
             <AvisoCopia v={v} className="mb-4" />
             {videos.length === 0 ? (
-              <div className={cx('rounded-card border border-dashed p-5 transition-colors min-[700px]:p-7', arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel')}>
-                <div className="flex flex-col items-center py-3 text-center">
-                  <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-linha bg-painel2 text-texto"><UploadCloud className="h-7 w-7" strokeWidth={1.7} aria-hidden /></div>
+              <div className={cx('rounded-card border border-dashed p-5 transition-colors min-[700px]:p-7 [@media(max-height:500px)]:!p-4', arrastando ? 'border-primario-borda bg-primario-fundo' : 'border-linha2 bg-painel')}>
+                <div className="flex flex-col items-center py-3 text-center [@media(max-height:500px)]:py-0">
+                  <div className="mb-4 flex h-14 w-14 [@media(max-height:500px)]:hidden items-center justify-center rounded-2xl border border-linha bg-painel2 text-texto"><UploadCloud className="h-7 w-7" strokeWidth={1.7} aria-hidden /></div>
                   <h2 className="text-[19px] font-bold text-texto">{arrastando ? 'Pode soltar' : 'Quais vídeos entram?'}</h2>
                   <p className="mt-1.5 max-w-[44ch] text-[14px] leading-[22px] text-texto2">Escolha um ou vários de uma vez<span className="[@media(pointer:coarse)]:hidden">, ou arraste para cá</span>.{!escolherCopia() && ' Pelo botão, nada é copiado: eles ficam onde estão.'}</p>
                   <Botao variante="primario" tam="lg" icone={FolderOpen} carregando={abrindo} className="mt-5" onClick={() => void v.abrirJanela()}>Escolher vídeos</Botao>
@@ -156,12 +156,12 @@ export function NovoProjeto({ voltar }: { voltar: () => void }) {
           </section>
         </div>
       </Pagina>
-      {/* tela estreita: o botão fica sempre à mão, embaixo */}
-      <div className="sticky bottom-0 z-20 border-t border-linha bg-fundo px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3 min-[1000px]:hidden">
+      {/* tela estreita: com um vídeo escolhido, o botão fica sempre à mão, embaixo. Antes disso, o botão da vez é Escolher vídeos */}
+      {(videos.length > 0 || !!erro) && <div className="sticky bottom-0 z-20 border-t border-linha bg-fundo px-4 pb-[calc(12px+env(safe-area-inset-bottom))] pt-3 min-[1000px]:hidden">
         {erro && <Aviso tipo="erro" className="mb-3"><span role="alert">{erro}</span></Aviso>}
         {botaoComecar}
         {!prontos.length && !chegando && !erro && <p className="mt-2 text-center text-[12px] leading-4 text-texto2">{dica}</p>}
-      </div>
+      </div>}
     </div>
   )
 }

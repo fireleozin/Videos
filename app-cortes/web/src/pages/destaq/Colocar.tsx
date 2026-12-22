@@ -91,7 +91,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
             <BotaoIcone icone={X} rotulo="Fechar" className="dc-quadrado border border-linha/70" onClick={fechar} />
           </div>
           {tela === 'menu' && (
-            <div role="menu" aria-label="O que colocar" className="flex flex-col gap-1 overflow-y-auto px-2 pb-2 pt-1">
+            <div role="menu" aria-label="O que colocar" data-colunas className="grid min-h-0 gap-1 overflow-y-auto px-2 pb-2 pt-1 [@media(max-height:500px)_and_(min-width:560px)]:grid-cols-2">
               {OPCOES.map((o) => (
                 <Botao key={o.id} role="menuitem" data-seta data-foco={o.id === 'texto' ? '' : undefined} variante="fantasma" className="h-12 w-full !justify-start gap-3 !border-transparent !px-2.5 text-left hover:!border-linha2"
                   onClick={() => { if (o.id === 'texto') texto(); else if (o.id === 'video') { setTela(null); pedirMaisVideos('aqui') } else setTela(o.id) }}>
@@ -103,7 +103,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
             </div>
           )}
           {tela === 'efeito' && (
-            <div role="menu" aria-label="Efeitos" data-colunas="2" className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto px-3 pb-3 pt-1">
+            <div role="menu" aria-label="Efeitos" data-colunas className="grid min-h-0 grid-cols-2 gap-1.5 overflow-y-auto px-3 pb-3 pt-1">
               {EFEITOS.map((x, k) => {
                 const sem = x.tipo === 'transicao' && !emenda
                 return (

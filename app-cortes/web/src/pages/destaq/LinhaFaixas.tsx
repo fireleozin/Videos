@@ -2,7 +2,7 @@
 // origem. Só o que está perto da janela existe na página; agulha e arrasto mexem direto no estilo, sem redesenhar.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Captions, CloudOff, Laugh, Mic, Music, Plus, Sparkles, TriangleAlert, Type, Undo2, Video } from 'lucide-react'
+import { Captions, ChevronDown, ChevronUp, CloudOff, Laugh, Mic, Music, Plus, Sparkles, TriangleAlert, Type, Undo2, Video } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Desfoque, Item, MusicaProj, Op } from '../../api/tiposDestaq'
 import { Botao, BotaoIcone } from '../../components/ui'
@@ -36,6 +36,7 @@ const FAIXAS: { id: FaixaPeca; nome: string; um: string; varios: string; icone: 
   { id: 'texto', nome: 'Textos', um: 'texto', varios: 'textos', icone: Type }, { id: 'efeito', nome: 'Efeitos', um: 'efeito', varios: 'efeitos', icone: Sparkles },
   { id: 'midia', nome: 'Memes e sons', um: 'meme ou som', varios: 'memes e sons', icone: Laugh }, { id: 'musica', nome: 'Música', um: 'música', varios: 'músicas', icone: Music },
 ]
+const DICA_BARRA = 'O que você colocar aparece aqui.'
 const DICA_VAZIA = 'Textos, efeitos, memes e música aparecem aqui. Use Colocar ou peça no chat.'
 const chaveDe = (s: Selecao | null) => (s ? `${s.tipo}:${s.id}` : null)
 interface Vista { pxs: number; bloco: number; /** no meio do zoom: só o que está à vista; a sobra dos lados vem quando ele para */ justa?: boolean }
@@ -170,10 +171,16 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
   const dicaEmbaixo = !faixas.length && (dedo || sobraVideo >= 40 + 40)
   const H_VIDEO = dedo ? (baixa ? 44 : 60) : Math.round(prender(sobraVideo - (dicaEmbaixo ? 40 : 0), fina ? 28 : baixa ? 32 : 40, 74))
   const alturaTudo = H_REGUA + H_VIDEO + 6 + H_FALA + alturaFaixas
-  // faixa escondida embaixo: a borda esmaece
+  // faixa escondida embaixo: a borda esmaece, e o canto da régua diz quantas são. -1: só há faixa escondida em cima
   const [mais, setMais] = useState(false)
+  const [fora, setFora] = useState(0)
   // pela conta, sem perguntar à página: perguntar a cada passo do zoom faz ela refazer as contas dela
-  const verMais = () => { const el = rol.current; if (el) setMais(alturaTudo + (dicaEmbaixo ? 40 : 0) - tela.alt - el.scrollTop > 6) }
+  const verMais = () => { const el = rol.current; if (!el) return
+    setMais(alturaTudo + (dicaEmbaixo ? 40 : 0) - tela.alt - el.scrollTop > 6)
+    let y = alturaTudo - alturaFaixas - tela.alt - el.scrollTop, n = 0
+    for (const f of faixas) { y += f.filas * (H_ITEM + VAO) + VAO + 1; if (y > 6) n++ }
+    setFora(n || (el.scrollTop > 6 && faixas.length ? -1 : 0))
+  }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(verMais, [tela, alturaTudo, faixas.length])
   const justa = !!vista?.justa, sobra = justa ? 0 : 1
@@ -265,6 +272,21 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
     if (!chaveSel!.startsWith('trecho:') && (r.right < a.left + ROT || r.left > a.left + area.clientWidth)) rolarPara(pos.current.x + r.left - a.left - ROT - larg * 0.4)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chaveSel, naoVeio?.id])
+  // entrou algo que não foi escolhido (o chat pôs, um Desfazer devolveu) numa faixa escondida: a linha desce até ela
+  const tinha = useRef<Set<string> | null>(null)
+  useEffect(() => {
+    const u = tinha.current, l = faixas.flatMap((f) => f.itens.map((i) => i.chave))
+    tinha.current = new Set(l)
+    const nova = u && l.length > u.size ? l.filter((c) => !u.has(c)) : []
+    const area = rol.current, k = nova.length && !nova.includes(chaveSel ?? '') ? faixas.findIndex((f) => f.itens.some((i) => nova.includes(i.chave))) : -1
+    if (!area || k < 0) return
+    let y = alturaTudo - alturaFaixas
+    for (const f of faixas.slice(0, k)) y += f.filas * (H_ITEM + VAO) + VAO + 1
+    const base = y + faixas[k].filas * (H_ITEM + VAO) + VAO + 1
+    if (base > area.scrollTop + tela.alt) area.scrollTop = base - tela.alt
+    else if (y < area.scrollTop + H_REGUA + H_VIDEO + 6) area.scrollTop = y - H_REGUA - H_VIDEO - 6
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [faixas])
   const [aoVivo, setAoVivo] = useState('')
   // mexeu no escolhido (arrastando, pelas teclas ou no painel): diz onde ele parou
   const antesSel = useRef<{ chave: string; a: number; b: number } | null>(null)
@@ -681,7 +703,7 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
   const cortadoEscolhido = selecao?.tipo === 'cortado' ? cortes.find((c) => c.cortes.some((x) => idCortado(x) === selecao.id)) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <BarraLinha dica={!dedo && !faixas.length && !dicaEmbaixo ? DICA_VAZIA : ''} janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
+      <BarraLinha dica={!dedo && !faixas.length && !dicaEmbaixo && larg > 545 /* mais estreita, só caberia cortada */ ? DICA_BARRA : ''} janelaDe={janelaDe} zoom={(f) => zoomPara(pxs * f)} verTudo={verTudo} pertoDoFim={{ menos: pxs <= pxsDeTudo(larg, total) + 1e-6, mais: pxs >= PXS_MAX - 0.01 }} />
       {naoVeio && (
         <div role="alert" data-nao-baixou onClickCapture={(e) => { if (performance.now() - avisoEm.current < 400) { e.stopPropagation(); e.preventDefault() } }} className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-erro/30 bg-erro/[0.08] px-3 py-1.5">
           <CloudOff className="h-4 w-4 shrink-0 text-erro" aria-hidden />
@@ -695,7 +717,14 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
         className="relative min-h-0 flex-1 select-none overflow-auto overscroll-contain bg-tl-fundo" style={{ touchAction: 'pan-x pan-y', scrollPaddingTop: H_REGUA + H_VIDEO + 6 }}>
         <div className="relative flex min-h-full flex-col" style={{ width: ROT + largTotal }}>
           <div className="sticky top-0 z-30 flex shrink-0 border-b border-linha bg-painel" style={{ height: H_REGUA }}>
-            <div data-rotulo className="sticky left-0 z-10 shrink-0 border-r border-linha bg-painel" style={{ width: ROT }} />
+            <div data-rotulo className="sticky left-0 z-10 shrink-0 border-r border-linha bg-painel" style={{ width: ROT }}>
+              {!dedo && fora !== 0 && (
+                <button type="button" data-fora tabIndex={-1} title={fora > 0 ? 'Mostra as faixas que não couberam embaixo' : 'Volta para as faixas de cima'} className="flex h-full w-full items-center justify-between bg-primario-fundo px-2 text-[12px] font-medium leading-none text-texto hover:bg-painel3"
+                  onMouseDown={(e) => e.preventDefault()} onClick={() => { const el = rol.current!; el.scrollTop = fora > 0 ? el.scrollHeight : 0 }}>
+                  {fora > 0 ? `Mais ${plural(fora, 'faixa', 'faixas')}` : 'Faixas de cima'}{fora > 0 ? <ChevronDown className="h-3.5 w-3.5" aria-hidden /> : <ChevronUp className="h-3.5 w-3.5" aria-hidden />}
+                </button>
+              )}
+            </div>
             <div data-regua className="relative cursor-ew-resize touch-none" style={{ width: largTotal }}>
               <canvas ref={cRegua} aria-hidden className="absolute top-0" style={{ left: x0 }} />
               <div ref={cabeca} aria-hidden className="absolute bottom-0 left-0 w-0">

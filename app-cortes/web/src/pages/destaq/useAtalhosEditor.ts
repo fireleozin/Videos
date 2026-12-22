@@ -39,8 +39,9 @@ export function useAtalhosEditor() {
       if (e.repeat && !e.ctrlKey && !e.metaKey && [' ', 'k', 'f', 's', '?'].includes(k)) { if (k !== ' ' || !(e.target as HTMLElement).closest?.('button, a, [role="button"]')) feito(); return }
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         if (e.shiftKey ? k === 'z' : 'zycvd'.includes(k)) {
-          // com um texto marcado na página, Ctrl+C copia o texto
-          if (k === 'c' && getSelection()?.toString()) return
+          // com um texto marcado na página, Ctrl+C copia o texto. A marca que sobrou num campo já fechado não conta
+          const marca = getSelection()
+          if (k === 'c' && marca && !marca.isCollapsed && marca.toString()) return
           if (e.repeat && 'cvd'.includes(k)) { feito(); return }
           if (k === 'c' || k === 'v' || k === 'd') { feito(); const r = (k === 'c' ? copiar : k === 'v' ? colar : duplicar)(x); if (r.texto) aviso.current.info(r.texto); return }
         }

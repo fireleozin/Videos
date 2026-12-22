@@ -105,7 +105,7 @@ export function Chat() {
             {lendo.map((x) => (
               <div key={x.pedido} role="group" aria-label="Pedido à IA" className="dc-toque flex flex-col gap-2.5">
                 <Minha m={{ id: x.pedido, de: 'eu', texto: x.frase }} deNovo={() => {}} />
-                <div className="rounded-card border border-linha bg-painel2/60 px-3 py-2.5"><Lendo cancelar={() => cancelarEspera(id, x.pedido)} /></div>
+                <div className="rounded-card border border-linha bg-painel2/60 px-3 py-2.5"><Lendo pedido={x.pedido} cancelar={() => cancelarEspera(id, x.pedido)} /></div>
               </div>
             ))}
           </div>
@@ -136,6 +136,7 @@ function Minha({ m, deNovo }: { m: Mensagem; deNovo: () => void }) {
     <div className="flex flex-col items-end gap-1">
       <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-card rounded-br-[4px] border border-linha2 bg-painel3 px-3 py-2 text-[14px] leading-5 text-texto">{m.texto}</p>
       {esperando ? <span role="status" className="flex items-center gap-1.5 text-[12px] text-atencao"><CloudOff className="h-3.5 w-3.5" aria-hidden />{discoCheio !== null ? 'Ainda não foi: o disco encheu. Seu pedido entra quando houver espaço.' : ocupado ? 'Guardado. O app está ocupado agora.' : 'Guardado. Entra quando o app abrir.'}</span>
+        : m.estado === 'desfeita' ? <span role="status" className="text-[12px] text-texto2">Desfeito. Não vai entrar.</span>
         : m.estado === 'mandando' ? <Demora />
           : m.estado === 'erro' && <span className="flex items-center gap-2 text-[13px] text-texto2">Não foi.<Botao tam="sm" icone={RotateCcw} onClick={deNovo}>Tentar de novo</Botao></span>}
     </div>

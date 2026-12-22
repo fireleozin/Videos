@@ -102,7 +102,9 @@ export function FaixaEstado() {
     const letra = discoCheio || sistema?.disco_app || '', disco = `O disco${letra ? ` ${letra}` : ''} encheu.`
     const quais = pendentes > 1 ? `Suas últimas ${pendentes} mudanças` : 'Sua última mudança', foram = pendentes > 1 ? 'foram salvas.' : 'foi salva.'
     const alto = largura === 'celular' ? '!h-11' : undefined
-    x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, embaixo: largura === 'celular', texto: <><span className="font-medium text-texto">{disco}</span> {quais} ainda <b className="font-semibold text-texto">não</b> {foram}</>, ler: `${disco} ${quais} ainda não ${foram}`,
+    // desfez a única que esperava: não há mais nada para salvar, mas o disco continua cheio
+    const nada = 'Libere espaço para continuar mudando o vídeo.'
+    x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, embaixo: largura === 'celular', texto: <><span className="font-medium text-texto">{disco}</span> {pendentes ? <>{quais} ainda <b className="font-semibold text-texto">não</b> {foram}</> : nada}</>, ler: `${disco} ${pendentes ? `${quais} ainda não ${foram}` : nada}`,
       acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" variante="primario" icone={HardDrive} carregando={limpando} className={alto} onClick={() => void liberar()}>Liberar espaço</Botao>
         <Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao></span> }
   } else if (salvar === 'esperando_app' && ocupado) {

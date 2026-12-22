@@ -159,7 +159,7 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     // se o provisório já tinha dado lugar a outro (duas mudanças seguidas), o de verdade aponta para esse outro
     for (const [tmp, id] of Object.entries(m)) { if (trocados.current[tmp]) trocados.current[id] = trocados.current[tmp]; else trocados.current[tmp] = id }
   }), [controle])
-  useEffect(() => controle.aoAvisar((t, tipo) => (tipo === 'erro' ? toast.erro(t) : toast.info(t))), [controle, toast])
+  useEffect(() => controle.aoAvisar((t, tipo, chave) => (tipo === 'erro' ? toast.erro(t) : toast.info(t, chave))), [controle, toast])
 
   const setAba = useCallback((a: AbaEditor) => { if (a !== 'ajustar') abaAntes.current = a; setAbaCrua(a) }, [])
   // escolher abre Ajustar; soltar volta para onde a pessoa estava

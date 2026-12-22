@@ -409,8 +409,84 @@ async () => {        // no Destaq Cut o botão do menu começa um projeto; nas o
   t.conferir('menu: Projeto novo abre a tela dele', /destaq-cut\?.*novo=1/.test(p.url()), p.url()); await p.context().close()
 },
 ]
-// SO=ocupado | layout | resto (ou resto:1/3, resto:2/3…: só aquela parte)
+// ---- a fila, o Desfazer e as perguntas ao app
+const textosDaLinha = (p) => p.locator('.dc-linha [data-chave^="item:"]')
+const porTexto = async (p) => { await p.locator('.dc-linha').getByRole('button', { name: 'Colocar' }).click(); await p.getByRole('menuitem', { name: /^Texto/ }).click(); await p.locator('.dc-painel textarea').waitFor() }
+const solto = (p) => p.evaluate(() => document.activeElement.blur())
+const nomesNaTela = async (p) => (await projeto(p)).itens.map((i) => i.texto).join()
+const daFila = [
+async () => {        // copiar logo depois de escrever: a marca que ficou no campo sem foco não é "copiar letras"
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await porTexto(p); await p.waitForTimeout(700); await textosDaLinha(p).first().click(); await p.waitForTimeout(50)
+  await p.keyboard.press('Control+c'); await p.keyboard.press('Escape'); await p.keyboard.press('l'); await p.keyboard.press('Control+v'); await p.waitForTimeout(700)
+  t.conferir('pôr texto, clicar no bloco, Ctrl+C, Ctrl+V: cola o texto', await nomesNaTela(p) === 'Seu texto,Seu texto' && !(await p.getByText('Nada copiado ainda').count()), await nomesNaTela(p)); await p.context().close()
+},
+async () => {        // pôr e desfazer rápido: o que foi desfeito não volta a aparecer enquanto o app responde
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await p.evaluate(() => {
+    window.__destaq.atraso = 400; window.__visto = []
+    const olhar = () => { const n = document.querySelectorAll('.dc-linha [data-chave^="item:"]').length; if (window.__visto.at(-1) !== n) window.__visto.push(n); requestAnimationFrame(olhar) }; olhar()
+  })
+  await porTexto(p); await solto(p); await p.keyboard.press('Control+z'); await p.waitForTimeout(2500)
+  t.conferir('desfazer rápido: some uma vez só', (await p.evaluate(() => window.__visto.join())) === '0,1,0' && await nomesNaTela(p) === '', await p.evaluate(() => window.__visto.join()))
+  await p.evaluate(() => { window.__visto = [0] }); await porTexto(p); await solto(p); await p.keyboard.press('Control+z'); await p.keyboard.press('Control+y'); await p.waitForTimeout(3000)
+  t.conferir('desfazer e refazer rápido: não pisca', /^0,1(,0,1)?$/.test(await p.evaluate(() => window.__visto.join())) && await nomesNaTela(p) === 'Seu texto', await p.evaluate(() => window.__visto.join())); await p.context().close()
+},
+async () => {        // setas seguidas são um pedido só: dois Ctrl+Z rápidos tiram as setas e o texto, como com calma
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await porTexto(p); await p.waitForTimeout(700); await textosDaLinha(p).first().click(); await solto(p); await p.evaluate(() => { window.__destaq.atraso = 400 })
+  for (let k = 0; k < 12; k++) { await p.keyboard.press('.'); await p.waitForTimeout(45) }
+  await p.keyboard.press('Control+z'); await p.keyboard.press('Control+z'); await p.waitForTimeout(4500)
+  t.conferir('setas e dois Ctrl+Z rápidos: o segundo desfaz o de antes', await nomesNaTela(p) === '' && await textosDaLinha(p).count() === 0, await nomesNaTela(p)); await p.context().close()
+},
+async () => {        // resposta velha do /estado não apaga o "Gerando"
+  const p = await t.editor()
+  await p.evaluate(async () => { const { apiDestaq: a } = await import('/src/api/destaq.ts'), certo = a.estado; let n = 0; a.estado = async (...x) => { const r = await certo(...x); if (!n++) await new Promise((ok) => setTimeout(ok, 2500)); return r }; window.dispatchEvent(new Event('focus')) })
+  await p.waitForTimeout(300); await p.getByRole('button', { name: /^Gerar vídeo/ }).click(); await p.getByRole('button', { name: /^Gerar (agora|assim mesmo)/ }).click(); await p.waitForTimeout(4200)
+  t.conferir('resposta atrasada do andamento é ignorada', /Gerando/.test(await p.locator('.dc-topo').textContent()), await p.locator('.dc-topo').textContent()); await p.context().close()
+},
+async () => {        // desfazer o pedido do chat que ainda não foi: ele mesmo diz, e não conta como guardado
+  const p = await t.editor({ rota: G + '&cenario=destaq-limpo' }), conversa = p.getByRole('log', { name: 'Conversa' }), topo = p.locator('.dc-topo'), z = p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' })
+  await pedir(p, 'escreve UM aqui'); await p.waitForTimeout(500); await fechado(p, true); await pedir(p, 'escreve DOIS aqui'); await conversa.getByText('Guardado. Entra quando o app abrir.').waitFor(); await z.click(); await p.waitForTimeout(300)
+  t.conferir('app fechado: o pedido desfeito diz que não vai entrar', await conversa.getByText('Desfeito. Não vai entrar.').count() === 1 && !(await conversa.getByText('Guardado. Entra').count()) && !(await topo.getByText(/guardada/).count())); await t.foto(p, 'pedido-desfeito-fechado')
+  await p.getByRole('button', { name: 'Refazer (Ctrl+Y)' }).click(); await p.waitForTimeout(200); t.conferir('e o Refazer traz de volta', await conversa.getByText('Guardado. Entra quando o app abrir.').count() === 1 && await topo.getByText('1 guardada').count() === 1)
+  await z.click(); await p.waitForTimeout(200); await p.reload(); await p.waitForSelector('.dc-grade'); await p.waitForTimeout(600); await chegou(p); await p.waitForTimeout(500)
+  t.conferir('o app voltou: ficou só o que valia', await nomesNaTela(p) === 'UM' && (await projeto(p)).pendencias.length === 0, await nomesNaTela(p))
+  await fechado(p, true); await pedir(p, 'corta de 0:10 a 0:40'); await p.waitForTimeout(300); await z.click(); await fechado(p, false); await chegou(p); await p.waitForTimeout(600)
+  t.conferir('pergunta de um pedido desfeito não aparece', (await projeto(p)).pendencias.length === 0 && !(await conversa.getByRole('button', { name: 'Aplicar', exact: true }).count()) && await nomesNaTela(p) === 'UM', await nomesNaTela(p)); await p.context().close()
+},
+async () => {        // o nome do projeto digitado e a página recarregada
+  const p = await t.editor({ rota: G + '&cenario=destaq-limpo' })
+  await p.locator('.dc-topo').getByText('Vídeo de sexta').click(); await p.keyboard.type('Nome dois'); await p.reload(); await p.waitForSelector('.dc-grade'); await chegou(p); await p.waitForTimeout(300)
+  t.conferir('nome do projeto: recarregar sem Enter não perde', (await projeto(p)).nome === 'Nome dois', (await projeto(p)).nome); await p.context().close()
+},
+async () => {        // item estragado não impede de abrir
+  const p = await t.editor({ rota: G }); await p.evaluate(() => { const g = localStorage['destaq-mock']; localStorage['destaq-mock'] = g.replace(/"tipo":"(texto|zoom|midia)",/g, '') }); await p.reload(); await p.waitForTimeout(1800)
+  t.conferir('item sem tipo: o projeto abre', await p.locator('.dc-grade').count() === 1 && !(await p.getByText('Esta tela teve um problema').count())); await p.context().close()
+},
+...[[1366, 688], [390, 844], [844, 390]].map(([largura, altura]) => async () => {        // desfazer várias vezes: um aviso só, que não cobre o que mudou
+  const dedo = largura < 900, nome = `${largura}x${altura}`, p = await t.editor({ largura, altura, dedo }), z = p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' })
+  for (let k = 0; k < 4; k++) { await (dedo ? z.tap() : z.click()); await p.waitForTimeout(300) }
+  const a = await p.evaluate(() => { const l = [...document.querySelectorAll('[data-avisos] > *')], r = l[0]?.getBoundingClientRect(), c = document.querySelector('[role=log]').getBoundingClientRect(); return { n: l.length, texto: l[0]?.textContent, alto: r?.height, cobre: Math.max(0, Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)) } })
+  t.conferir(`${nome}: 4 Desfazer, um aviso só${dedo ? ', numa linha, sem cobrir a conversa' : ''}`, a.n === 1 && /^Desfeito: /.test(a.texto) && (!dedo || (a.alto <= 48 && a.cobre === 0)), JSON.stringify(a)); await t.foto(p, `um-aviso-${largura}`); await p.context().close()
+}),
+...[[390, 844], [360, 640], [844, 390]].map(([largura, altura]) => async () => {        // confirmar no celular: embaixo, com botões grandes
+  const p = await t.editor({ largura, altura, dedo: true }), nome = `${largura}x${altura}`; await p.getByRole('tab', { name: 'Fala' }).tap()
+  await p.getByRole('button', { name: /^Pausas:/ }).tap(); await p.getByRole('dialog').getByText('Cortar', { exact: true }).tap(); const j = p.getByRole('dialog').filter({ hasText: 'mais curto' }).last(); await j.waitFor(); await p.waitForTimeout(350)
+  const b = await j.getByRole('button').evaluateAll((l) => l.map((x) => { const r = x.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height), Math.round(innerHeight - r.bottom)] }))
+  t.conferir(`${nome}: confirmar encosta embaixo, com botões de 48 px`, b.length === 2 && b.every(([l, a, pe]) => l >= 110 && a >= 48 && pe < 60), JSON.stringify(b)); await t.foto(p, `confirmar-${largura}`); await p.context().close()
+}),
+async () => {        // a palavra tirada da fala "volta"
+  const p = await t.editor({ rota: EX + '?cenario=destaq-limpo' })
+  await p.evaluate(async () => { const f = (await (await import('/src/api/destaq.ts')).apiDestaq.fala('exemplo')).V1.frases[1].palavras[0]; await (await import('/src/api/destaq.ts')).apiDestaq.ops('exemplo', { uid: 'risca', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'fala.riscar', video: 'V1', inicio: f[0], fim: f[1], texto: f[2] }] }); window.dispatchEvent(new Event('focus')) })
+  const z = p.getByRole('button', { name: 'Desfazer (Ctrl+Z)' }); await p.waitForTimeout(500); await z.click(); await p.locator('[data-avisos] > *').first().waitFor(); const txt = await p.locator('[data-avisos] > *').first().textContent()
+  t.conferir('desfazer uma palavra tirada diz que ela voltou', /^Voltou: ".+"$/.test(txt), txt); await p.context().close()
+},
+]
+const comCerca = daFila.map((f) => () => f().catch((e) => t.conferir('bloco até o fim', false, String(e.message).slice(0, 600))))
+if (process.env.SO === 'fila') { await emParalelo(comCerca, 3); await t.fim() }
+// SO=ocupado | layout | fila | resto (ou resto:1/3, resto:2/3…: só aquela parte)
 const [, parte, de] = /^resto(?::(\d+)\/(\d+))?$/.exec(process.env.SO ?? '') ?? []
 if (process.env.SO) await emParalelo(parte ? resto.filter((_, k) => k % Number(de) === Number(parte) - 1) : resto, 3)
-else await emParalelo([...layout, ...ocupados, ...resto], 3)
+else await emParalelo([...layout, ...ocupados, ...comCerca, ...resto], 3)
 await t.fim()

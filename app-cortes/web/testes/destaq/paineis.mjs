@@ -411,7 +411,8 @@ for (const [w, h] of [[844, 390], [667, 375], [600, 340]]) blocos[`deitado${w}`]
   const bs = await barra.getByRole('button').filter({ visible: true }).evaluateAll((l) => { const c = l[0].closest('[data-barra-previa]').getBoundingClientRect(); return l.map((x) => { const r = x.getBoundingClientRect(); return [x.ariaLabel || x.textContent, r.width >= 44 && r.height >= 44 && r.left >= c.left && r.right <= c.right + 0.5] }) }), v = await vazando(p); t.conferir(`${w} deitado: a barra cabe, com 44 px`, bs.every((x) => x[1]) && !v.length, JSON.stringify(bs)); await t.foto(p, `deitado-${w}`)
   await barra.getByRole('button', { name: 'Mais opções da prévia' }).tap(); await espera(p, 200); t.conferir(`${w} deitado: Conferir em um lugar só`, await p.getByRole('button', { name: 'Conferir este momento' }).filter({ visible: true }).count() === 1); await p.keyboard.press('Escape'); await espera(p, 150)
   await p.evaluate(() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: 'musica' }))); await espera(p, 300); t.conferir(`${w} deitado: o chat abre uma lista só`, await p.getByRole('dialog', { name: 'Colocar no vídeo' }).count() === 1); await p.keyboard.press('Escape'); await p.keyboard.press('Escape'); await espera(p, 200)
-  await botao.tap(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Efeito/ }).tap(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Tremor/ }).tap(); await espera(p, 400)
+  await botao.tap(); await espera(p, 200); { const l = await p.getByRole('menuitem').evaluateAll((x) => x.map((e) => { const r = e.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom)] })); t.conferir(`${w} deitado: as 7 opções de Colocar cabem`, l.length === 7 && l.every(([a, b]) => a >= 0 && b <= h), JSON.stringify(l)) }
+  await p.getByRole('menuitem', { name: /^Efeito/ }).tap(); await espera(p, 200); await p.getByRole('menuitem', { name: /^Tremor/ }).tap(); await espera(p, 400)
   t.conferir(`${w} deitado: põe sem abrir a linha do tempo e mostra os ajustes`, (await estado(p)).itens.at(-1).tipo === 'tremor' && !(await p.locator('[data-linha]').count()) && await p.locator('#dc-painel-ajustar').getByText('Força').isVisible()); await t.foto(p, `deitado-pos-${w}`); await p.context().close()
 }
 blocos.narracaoPergunta = async () => {      // §9.3: a fala da narração não é perguntada de tempos em tempos
@@ -449,6 +450,25 @@ blocos.musicaBusca = async () => {      // buscar sem sair do editor: aviso de r
   // a que já foi baixada entra na hora; trocar a música também busca
   await p.locator('.dc-painel').getByRole('button', { name: 'Trocar a música' }).click(); const j = p.getByRole('dialog'); await j.getByLabel('Nome da música ou do artista').fill('beat'); await p.keyboard.press('Enter')
   await j.getByRole('list', { name: 'Músicas no YouTube' }).getByRole('button', { name: /^Usar Beat de funk/ }).click(); await espera(p, 400); e = await estado(p); t.conferir('já baixada: troca na hora, sem baixar de novo', e.musicas.length === 1 && e.musicas[0].faixa === 'yt_aS9dF8gH7jK' && Math.abs(e.musicas[0].inicio - 5) < 0.06); await p.context().close()
+}
+blocos.musicaRecarrega = async () => {      // recarregar no meio do download não perde o pedido
+  const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo&guardar=1' }), c = p.locator('[data-musica-chegou]')
+  const pedir = async () => { await agulhaEm(p, 7); const d = await abrirMusica(p); await d.getByLabel('Nome da música ou do artista').fill('trap'); await p.keyboard.press('Enter'); await d.getByRole('list', { name: 'Músicas no YouTube' }).waitFor(); await d.getByRole('button', { name: /^Entendi/ }).click(); await d.getByRole('button', { name: /^Baixar e pôr Trap/ }).click(); await d.locator('[data-vindo]').waitFor(); await p.reload(); await p.waitForSelector('.dc-grade') }
+  await pedir()
+  await p.evaluate(async () => { const { apiMusica: a } = await import('/src/api/musica.ts'), f = a.biblioteca; a.biblioteca = async (x) => { const b = await f(x); return { ...b, faixas: [{ ...b.faixas[0], id: 'yt_lK2jH3gF4dS', titulo: 'Trap instrumental pesado', estado: 'pronto' }, ...b.faixas] } } })
+  await c.waitFor({ timeout: 9000 }).catch(() => {}); t.conferir('recarregou no meio: avisa que a música chegou', await c.count() === 1); await c.getByRole('button', { name: 'Pôr no vídeo' }).click(); await espera(p, 600)
+  let e = await estado(p); t.conferir('e entra no ponto de quando escolheu', e.musicas.length === 1 && Math.abs(e.musicas[0].inicio - 7) < 0.06, JSON.stringify(e.musicas))
+  // o app não tem mais o download: diz, em vez de esquecer calado
+  await p.keyboard.press('Control+z'); await espera(p, 400); await p.reload(); await p.waitForSelector('.dc-grade'); await pedir()
+  const erro = p.getByText(/Não consegui baixar “Trap instrumental pesado”/).first(); await erro.waitFor({ timeout: 14000 }).catch(() => {}); t.conferir('download que se perdeu: avisa', await erro.count() === 1)
+  await p.reload(); await p.waitForSelector('.dc-grade'); await espera(p, 1500); t.conferir('e não avisa de novo a cada vez que abre', !(await erro.count()) && !(await c.count())); await p.context().close()
+}
+blocos.musicaLivres = async () => {
+  const p = await t.editor({ largura: 390, altura: 844, dedo: true, rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), d = await abrirMusica(p, true), lista = d.getByRole('list', { name: 'Músicas neste PC' }).getByRole('listitem')
+  await lista.first().waitFor(); const n = await lista.count(), b = d.getByRole('button', { name: 'Só sem risco' }); await b.tap(); await espera(p, 200)
+  t.conferir('Só sem risco filtra ali mesmo', await lista.count() === n - 1 && !(await lista.getByText('Risco').count()) && await d.getByLabel('Nome da música ou do artista').isVisible(), `${n} -> ${await lista.count()}`)
+  await b.tap(); await espera(p, 200); t.conferir('e volta a mostrar todas', await lista.count() === n)
+  const l = await d.getByRole('link', { name: /músicas livres/ }).boundingBox(); t.conferir('os dois com 44 px', l.height >= 44 && (await b.boundingBox()).height >= 44, l.height); await p.context().close()
 }
 blocos.musicaSemInternet = async () => {
   const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' })

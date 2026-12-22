@@ -5,12 +5,13 @@ import { cx } from '../lib/formato'
 import { ErroApi } from '../api/client'
 
 type Tipo = 'ok' | 'erro' | 'info'
-interface Item { id: number; tipo: Tipo; texto: string; vezes: number }
+interface Item { id: number; tipo: Tipo; texto: string; vezes: number; chave?: string }
 
 interface Api {
   ok: (t: string) => void
   erro: (t: unknown) => void
-  info: (t: string) => void
+  /** `chave`: um aviso só deste assunto; o novo troca o texto do que está aberto */
+  info: (t: string, chave?: string) => void
 }
 const Ctx = createContext<Api>({ ok: () => {}, erro: () => {}, info: () => {} })
 export const useToast = () => useContext(Ctx)
@@ -29,7 +30,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
     relogios.current.set(id, setTimeout(() => tirar(id), tipo === 'erro' ? 7000 : 3200))
   }, [tirar])
   const por = useCallback(
-    (tipo: Tipo, texto: string) => {
+    (tipo: Tipo, texto: string, chave?: string) => {
       setItens((l) => {
         // mesmo texto já aberto: não empilha, só conta "×2" e reinicia o tempo
         const igual = l.find((i) => i.texto === texto && i.tipo === tipo)
@@ -37,9 +38,14 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
           agendar(igual.id, tipo)
           return l.map((i) => (i === igual ? { ...i, vezes: i.vezes + 1 } : i))
         }
+        const mesmo = chave ? l.find((i) => i.chave === chave) : undefined
+        if (mesmo) {
+          agendar(mesmo.id, tipo)
+          return l.map((i) => (i === mesmo ? { ...i, tipo, texto, vezes: 1 } : i))
+        }
         const id = ++seq
         agendar(id, tipo)
-        return [...l.slice(-3), { id, tipo, texto, vezes: 1 }]
+        return [...l.slice(-3), { id, tipo, texto, vezes: 1, chave }]
       })
     },
     [agendar],
@@ -47,7 +53,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   const api = useMemo<Api>(
     () => ({
       ok: (t) => por('ok', t),
-      info: (t) => por('info', t),
+      info: (t, chave) => por('info', t, chave),
       erro: (e) => por('erro', e instanceof ErroApi || e instanceof Error ? e.message : String(e)),
     }),
     [por],
@@ -60,7 +66,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
         {itens.map((i) => {
           const Icone = i.tipo === 'ok' ? CheckCircle2 : i.tipo === 'erro' ? AlertCircle : Info
           return (
-            <div key={i.id} className="pointer-events-auto flex animate-entra items-start gap-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3 shadow-flutua">
+            <div key={i.id} data-aviso-de={i.chave} className="pointer-events-auto flex animate-entra items-start gap-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3 shadow-flutua">
               <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-sucesso' : i.tipo === 'erro' ? 'text-erro' : 'text-primario-claro')} />
               <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto">{i.texto}{i.vezes > 1 && <span className="num ml-1.5 text-texto3">×{i.vezes}</span>}</p>
               <button aria-label="Fechar aviso" onClick={() => tirar(i.id)} className="text-texto3 hover:text-texto"><X className="h-4 w-4" /></button>
