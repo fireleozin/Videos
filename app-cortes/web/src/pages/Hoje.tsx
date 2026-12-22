@@ -26,6 +26,7 @@ import { andamento, cx, diaDeEpoch, faltam, gb, mmss, nomeLote, plural, linhaMen
 import { useDados } from '../lib/hooks'
 import { chaveVideo, linkPublicar, rotuloVersao } from '../lib/publicar'
 import { SeloEtapa } from './lote/LotePagina'
+import { AVISO_NOMES } from '../components/BoasVindas'
 import { CartaoMeta } from '../components/CartaoMeta'
 import { ChecklistPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 import { ComoGravar, LinkComoGravar } from '../components/AjudaTelas'
@@ -146,6 +147,7 @@ export default function Hoje() {
   const vc = useDados(() => (MOCK ? Promise.resolve(undefined) : apiVoz.vcredist().catch(() => undefined)), [], 120000)
   const [viuComoGravar, setViuComoGravar] = useGuardado('primeiros-passos-como-gravar', false)
   const [comoGravar, setComoGravar] = useState(false)
+  const [viuPrivacidade, setViuPrivacidade] = useGuardado('primeiros-passos-privacidade', false)
   const confirmarVc = useConfirmar()
   const toastVc = useToast()
   const pp = pcInfo.dados?.primeiros_passos
@@ -163,11 +165,14 @@ export default function Hoje() {
     ...(!experiente ? [
       { id: 'pacote', titulo: 'Importar o pacote do canal', dica: 'Se recebeu um arquivo do canal (regras, estilo, referências).', feito: !!pp?.pacote_importado,
         para: '/configuracoes?aba=canal#pacote', acao: 'Importar', pulavel: true },
+      // 1.7.4: o canal novo começa com tudo desligado, menos o bipe nos nomes: quem precisa de placa/bipe liga já aqui
+      { id: 'privacidade', titulo: 'Escolher o que esconder (placas, bipe, nomes)', dica: recursosPadrao.motorista ? undefined : AVISO_NOMES, feito: viuPrivacidade, acao: 'Escolher', pulavel: true,
+        aoClicar: () => { setViuPrivacidade(true); nav('/configuracoes?aba=canal#privacidade') } },
       { id: 'ia', titulo: 'Escolher como usar a IA', dica: 'Sem IA funciona bem; a chave da API é opcional.', feito: !!sistema?.credencial_ok && config.acesso_claude !== 'assinatura',
         para: '/configuracoes?aba=ia#claude', acao: 'Escolher', pulavel: true },
     ] : []),
     ...(vc.dados?.windows && vc.dados.falta ? [
-      { id: 'vcredist', titulo: 'Instalar o componente do Windows', dica: 'A transcrição e o detector de placas precisam dele.', feito: false, acao: 'Instalar',
+      { id: 'vcredist', titulo: 'Instalar o componente do Windows', dica: 'A transcrição (ouvir os vídeos) precisa dele.', feito: false, acao: 'Instalar',
         aoClicar: () => { void garantirVcRedist(confirmarVc, toastVc, 'geral').catch((e) => toastVc.erro(e)).finally(vc.recarregar) } },
     ] : []),
     ...(!experiente && recursosPadrao.gravacao ? [

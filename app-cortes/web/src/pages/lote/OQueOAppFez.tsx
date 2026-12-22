@@ -275,7 +275,7 @@ export function PainelOQueFez({ c, padroes, mudar, aoOuvir, avisarDesfazer, aoCo
             </p>
             {bipe.motivo === 'nome' && aoLiberarNome && (
               <p className="mt-2 text-[13px] leading-5 text-texto3">
-                É o nome de alguém que sempre aparece (um amigo das novelinhas)? “Liberar sempre no canal” faz o app parar de bipar esse nome nos próximos lotes. Dá para voltar atrás em Configurações › Canal.
+                É o nome de alguém que sempre aparece (um amigo que grava com você)? “Liberar sempre no canal” faz o app parar de bipar esse nome nos próximos lotes. Dá para voltar atrás em Configurações › Canal.
               </p>
             )}
             <div className="mt-6 flex flex-wrap justify-end gap-2">

@@ -39,7 +39,7 @@ export function ComoGravar({ gravacao }: { gravacao?: RecursosCanal['gravacao'] 
       <ul className="list-disc space-y-1 pl-4">
         <li>Comece forte: vá direto ao assunto, sem “fala, galera”.</li>
         <li>Diga a hora de vez em quando (“agora são 8h40”): o app confere o relógio da câmera.</li>
-        <li>Marque os momentos bons: o botão HiLight da GoPro (o do lado) ou falando “marca essa”.</li>
+        <li>Marque os momentos bons: fale “marca essa” ou aperte o botão HiLight (se usar GoPro).</li>
         <li>Feche cada história com a reação ou o resultado (“no fim deu certo”).</li>
         {hdr}
       </ul>

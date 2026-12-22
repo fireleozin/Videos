@@ -1155,3 +1155,14 @@ def test_ditado_do_chat(app_isolado, monkeypatch):
     r = ditado.ditar_no_chat(b"x")
     assert len(r["texto"]) == 1439 and r["aviso"] == ""
     assert not list((config.DADOS / "tmp").glob("pedido_*"))
+
+
+def test_teto_do_mes_nao_para_o_lote(servidor, monkeypatch):
+    """Sem folga no teto, o lote segue no modo Sem IA e avisa: a IA é um extra, nunca uma dependência."""
+    from cortes_app import pipeline
+    monkeypatch.setattr(pipeline, "gravar_lote", lambda *a, **k: None)
+    monkeypatch.setattr(pipeline, "log", lambda *a, **k: None)
+    dados, cfg = {}, cfg_api(limite_mensal_usd="0,0001")
+    r = pipeline._escolher_com_reserva("lote", dados, lambda: chama(cfg, origem="lote"), lambda: ["sem ia"])
+    assert r == ["sem ia"] and dados["avaliador"] == "heuristica" and not servidor.pedidos
+    assert "limite de gasto do mês" in dados["aviso"] and "modo sem IA" in dados["aviso"]

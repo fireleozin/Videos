@@ -422,7 +422,7 @@ def desfocar_passageiros(caminho: str, inicio: float, fim: float, inf: midia.Inf
             pass
         escritor.wait()
     if vigia.motivo:
-        raise RuntimeError(f"O desfoque dos passageiros travou ({vigia.motivo}) e foi interrompido.")
+        raise RuntimeError(f"O desfoque dos rostos travou ({vigia.motivo}) e foi interrompido.")
     if escritor.returncode != 0:
         raise RuntimeError("Falha ao gerar o trecho com desfoque.")
 

@@ -352,7 +352,8 @@ def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=
 A pessoa pode trazer a gravação dela (`papel:"narracao"`, com `linha`, `comeco` e `dur`): é a fala do vídeo tanto quanto a da câmera.
 
 - **Fala:** o núcleo ouve a gravação. Em `falas` (e em `/fala`) ela entra com o `id` do item: `{"i7":{"estado","ate_s","palavras",…}}`, palavras no
-  tempo da própria gravação. No **montado**, a palavra `t` cai em `linha + t - comeco`.
+  tempo da própria gravação. **A gravação toca sempre em velocidade normal**, mesmo com a cena acelerada: a palavra `t` cai no vídeo
+  **final** em `para_final(linha) + t - comeco` (sem velocidade nem replay, é o mesmo que `linha + t - comeco` no montado).
 - **Bipe (proteção, vale em todos os caminhos):** `bipe_narracao.faixas(palavras, cfg)` e `bipar(...)`. O `ref` do projeto não muda; o núcleo troca
   pela cópia protegida ao montar o `corte` e ao servir o arquivo. Vídeo final e janela **esperam** a gravação ser ouvida quando o bipe do
   canal está ligado; não conseguiu ouvir = erro claro, nunca sai sem proteção.

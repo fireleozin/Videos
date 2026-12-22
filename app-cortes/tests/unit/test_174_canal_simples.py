@@ -210,16 +210,20 @@ def test_cache_de_placas_antigo_apagado_com_seguranca(app_isolado):
     outra = pasta / f"{h}.v8.json"
     sem_v_novo = pasta / f"{'a' * 20}.json"
     sem_v_velho = pasta / f"{'b' * 20}.json"
+    sem_v_recente = pasta / f"{'d' * 20}.json"
     estranho = pasta / "minhas_notas.json"
     pasta_dentro = pasta / f"{'c' * 20}.json"
-    for p in (atual, outra, sem_v_novo, sem_v_velho, estranho):
+    for p in (atual, outra, sem_v_novo, sem_v_velho, sem_v_recente, estranho):
         p.write_text("[]", encoding="utf-8")
     pasta_dentro.mkdir()
-    velho = time.time() - 30 * 86400
+    # sem versão no nome: 30 dias sem uso (no Windows a data do último acesso costuma ficar parada)
+    velho, recente = time.time() - 31 * 86400, time.time() - 29 * 86400
     os.utime(sem_v_velho, (velho, velho))
+    os.utime(sem_v_recente, (recente, recente))
     n = placas.limpar_caches_antigos()
     assert n == 2
     assert atual.exists() and sem_v_novo.exists() and estranho.exists() and pasta_dentro.is_dir()
+    assert sem_v_recente.exists()
     assert not outra.exists() and not sem_v_velho.exists()
     assert placas.limpar_caches_antigos() == 0
 

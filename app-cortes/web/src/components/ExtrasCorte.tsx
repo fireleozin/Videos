@@ -245,7 +245,7 @@ export function EscolherEfeito({ fechar, abaInicial, editar, duracao, itens, ani
                 <div>
                   <label className="rotulo" htmlFor="ef-valor">Valor (R$)</label>
                   <input id="ef-valor" inputMode="decimal" className={cx('campo num', valorRuim && 'border-erro')} value={valor}
-                    onChange={(ev) => setValor(ev.target.value)} placeholder="Vazio = o valor que ele fala" />
+                    onChange={(ev) => setValor(ev.target.value)} placeholder="Vazio = o valor dito na fala" />
                   {valorRuim && <p className="mt-1 text-[12px] text-erro">Use só números (ex.: 412 ou 1.008,69).</p>}
                 </div>
               )}

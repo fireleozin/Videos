@@ -202,7 +202,7 @@ export function PainelNarracao({ loteId, aoMudarPlano, aoEstado }: { loteId: str
             <div className="mt-5">
               <div className="mb-2 flex items-baseline justify-between gap-3">
                 <span className="flex items-center gap-1.5 text-[14px] font-medium"><Eye className="h-4 w-4 text-primario-claro" />Falas que citam algo na tela</span>
-                <span className="text-[12px] text-texto3">Ex.: “e agora na 99” deve cair quando a tela da 99 aparece. Um clique no quadro certo e pronto.</span>
+                <span className="text-[12px] text-texto3">Ex.: você diz “olha esse valor” e a fala deve cair quando o valor aparece. Um clique no quadro certo e pronto.</span>
               </div>
               <div className="divide-y divide-linha/70 rounded-xl border border-linha bg-painel2/30">
                 {est.candidatos_visuais.map((c) => <LinhaVisual key={c.id} c={c} loteId={loteId} ocupado={ocupado} mexer={(m) => void mexer(m)} />)}

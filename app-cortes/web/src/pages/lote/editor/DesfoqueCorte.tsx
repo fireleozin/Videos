@@ -197,7 +197,7 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
           {novo && <div className="pointer-events-none absolute border-2 border-primario bg-primario/15"
             style={{ left: `${novo.caixa.x * 100}%`, top: `${novo.caixa.y * 100}%`, width: `${novo.caixa.w * 100}%`, height: `${novo.caixa.h * 100}%` }} />}
         </div>
-        <p className="mt-1 text-[12px] leading-[18px] text-texto3">Use o player ao lado para achar o momento. A caixa fica presa na cena: bom para a tela do celular no painel e a placa parada. A prévia mostra o borrão.</p>
+        <p className="mt-1 text-[12px] leading-[18px] text-texto3">Use o player ao lado para achar o momento. A caixa fica presa na cena: bom para {motorista ? 'a tela do celular no painel' : 'uma tela, um documento'} e a placa parada. A prévia mostra o borrão.</p>
       </div>
 
       {/* áreas */}
@@ -255,7 +255,8 @@ export function DesfoqueCorte({ c, loteId, videos, tempo, ir, mudar, placasCanal
         <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">
           {ia?.ligado
             ? `Usando o detector melhor${ia.segundos_por_minuto ? `: uns ${Math.max(1, Math.round(ia.segundos_por_minuto * minutos))} s neste corte na primeira vez (depois fica guardado)` : ''}.`
-            : 'Placa pequena ou de longe passando? Baixe o detector melhor (opcional) em Configurações › Canal.'}
+            : motorista ? 'Placa pequena ou de longe passando? Baixe o detector melhor (opcional) em Configurações › Canal.'
+              : 'Uma placa passou sem borrão? Arraste no quadro, em cima dela, para desfocar à mão.'}
         </p>
         {!!placas?.length && (
           <ul className="mt-2 space-y-1.5">

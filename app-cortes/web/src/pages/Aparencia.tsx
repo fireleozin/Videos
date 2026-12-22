@@ -24,8 +24,11 @@ type Aba = 'titulo' | 'legenda' | 'identidade' | 'extras'
 const BARRA_PADRAO = { mostrar: false, posicao: 'baixo' as const, cor: '#F5C518', so_longos: true }
 const PALETA_FUNDO = ['#E5243B', '#FFE14D', '#7C5CFF', '#111111', '#FFFFFF', '#00B37E', '#FF7A00', '#1E88E5']
 
+// amostras desenhadas pelo motor. O canal que não é de motorista tem a sua nas que mudam: sem "GANHO DA CORRIDA" e sem
+// "+" de ganho (scripts/gerar_amostras_popup.py)
+const AMOSTRA_NEUTRA = new Set(['card', 'etiqueta'])
 const ESTILOS_POPUP: [string, string][] = [
-  ['classico', 'Clássico'], ['etiqueta', 'Etiqueta'], ['card', 'Card do app'], ['neon', 'Neon'],
+  ['classico', 'Clássico'], ['etiqueta', 'Etiqueta'], ['card', 'Cartão'], ['neon', 'Neon'],
   ['adesivo', 'Adesivo'], ['balao', 'Balão'], ['contorno', 'Contorno'], ['vidro', 'Vidro'],
 ]
 
@@ -421,7 +424,7 @@ export default function AparenciaPagina() {
                       return (
                         <button key={id} type="button" role="radio" aria-checked={ativo} onClick={() => set((x) => { x.memes.estilo_popup = id })}
                           className={cx('overflow-hidden rounded-lg border text-left transition-colors', ativo ? 'border-primario ring-2 ring-primario/40' : 'border-linha hover:border-linha2')}>
-                          <img src={`/popups/${id}.jpg`} alt="" className="aspect-[13/6] w-full object-cover" />
+                          <img src={`/popups/${!motorista && AMOSTRA_NEUTRA.has(id) ? 'neutro/' : ''}${id}.jpg`} alt="" className="aspect-[13/6] w-full object-cover" />
                           <span className={cx('block px-2 py-1.5 text-[12px] font-medium', ativo ? 'text-primario-claro' : 'text-texto2')}>{nome}</span>
                         </button>
                       )

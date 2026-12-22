@@ -27,6 +27,11 @@ _FINANCAS = [
     "Onde você guarda a sua reserva? Tesouro, CDB ou caixinha? 👇",
     "Você já investe todo mês? Conta como começou 👇",
 ]
+# 1.7.4: canal que não é de motorista ("valeu a pena o dia?" e "a sua reserva?" saíam numa receita de bolo)
+_DINHEIRO_NEUTRO = [
+    "E aí, valeu a pena ou não? 💸👇",
+    "Você faria o mesmo por esse valor? 👇",
+]
 _RISADA = ["Marca aquele amigo que faria isso 😂👇", "Nota de 0 a 10 pra essa? 😂👇"]
 _HISTORIA = ["Como você acha que essa história termina? 👇", "Fiquei sem reação. E você, o que falaria? 👇"]
 
@@ -48,23 +53,28 @@ def sugerir(c: dict, tema: str | None = None, semente: str = "") -> str:
     sem = semente or str(c.get("id", ""))
     txt = _texto(c)
     parte = c.get("parte") if isinstance(c.get("parte"), dict) else None
+    motorista = tema == "motorista"
     if c.get("pergunta_resultado"):
-        return "Chuta aí: quanto eu fiz hoje? O resultado sai no próximo vídeo 👇"
+        return ("Chuta aí: quanto eu fiz hoje? O resultado sai no próximo vídeo 👇" if motorista else
+                "Chuta aí: quanto você acha que foi? 👇")
     if parte and parte.get("n") == 1:
         return "A parte 2 já está no perfil (ou sai hoje). Quem acha que acaba bem? 👇"
     if parte and parte.get("n") == 2:
         return "Viu a parte 1? Está no perfil. O que você achou do final? 👇"
-    if re.search(r"invest|cdb|tesouro|caixinha|reserva|rend(eu|imento)", txt):
+    # fora do canal de motorista, "reserva", "rendeu", "caixinha", "meta" e "resultado" são palavras comuns (receita,
+    # treino, conversa): só investimento e dinheiro ditos com todas as letras
+    if re.search(r"invest|cdb|tesouro|caixinha|reserva|rend(eu|imento)" if motorista else
+                 r"\binvest(i|ir|indo|imento)|\bcdb\b|tesouro direto|renda fixa|\bpoupan[çc]a\b", txt):
         return _escolha(_FINANCAS, sem)
-    if re.search(r"r\$|reais|fatur|meta|dinheiro|valores|resultado", txt):
-        return _escolha(_DINHEIRO, sem)
+    if re.search(r"r\$|reais|fatur|meta|dinheiro|valores|resultado" if motorista else r"r\$|\breais\b|\bdinheiro\b", txt):
+        return _escolha(_DINHEIRO if motorista else _DINHEIRO_NEUTRO, sem)
     if re.search(r"risad|kkk|humor|engra", txt):
         return _escolha(_RISADA, sem)
-    if re.search(r"hist[óo]ria|passageir|corrida", txt):
-        if tema == "motorista" and re.search(r"passageir|corrida", txt):
+    if re.search(r"hist[óo]ria|passageir|corrida" if motorista else r"hist[óo]ria", txt):
+        if motorista and re.search(r"passageir|corrida", txt):
             return _escolha(_MOTORISTA, sem)
         return _escolha(_HISTORIA, sem)
-    if tema == "motorista":
+    if motorista:
         return _escolha(_MOTORISTA + _GERAIS, sem)
     return _escolha(_GERAIS, sem)
 
