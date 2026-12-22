@@ -429,6 +429,7 @@ class _Validador:
         self.total = sum(b - a for _, a, b in _pecas(proj))
         self.agora = _ops.completar(_ops.copiar(proj))    # o projeto com o que já foi aceito desta resposta
         self.visivel = _ops.visivel(self.agora)
+        self.pegos: dict = {}
         self.usados = {i.get("ref") for i in proj.get("itens") or [] if i.get("ref")}
 
     # ---------- quando
@@ -509,11 +510,65 @@ class _Validador:
             self.r.recusadas.append({"op": nome, "motivo": motivo})
             return False
         certa = x["feitas"][0]
-        self.r.linhas.append(_ops.frase(certa, self.agora, self.quando) + _detalhe(certa))
+        self.r.linhas.append(self.linha(certa))
+        self.alcance(certa)
         self.r.ops.append(certa)
         self.r.avisos += [a["texto"] for a in x["avisos"] if a["texto"] not in self.r.avisos]
         self.agora = x["projeto"]
         return True
+
+    def linha(self, op: dict) -> str:
+        """Uma linha do cartão: o que VAI mudar (ainda não mudou), onde, e até onde."""
+        t = _vai(_ops.frase(op, self.agora)) + _detalhe(op)
+        nome = op["op"]
+        if nome == "legenda.trocar" and op.get("todas"):
+            return t + f" em todas as vezes ({len(_ocorrencias(self.ctx, op['de']))})"
+        if nome in ("regra.definir", "pausas.definir"):
+            return t + " no vídeo inteiro"
+        alvo = next((x for k in ("itens", "musicas") for x in self.agora.get(k) or [] if x["id"] == op.get("id")), {})
+        o = {**alvo, **op}
+        if nome.startswith("musica.") and nome != "musica.apagar" and (o.get("inteiro") or o.get("video") is None):
+            return t + " no vídeo inteiro"
+        f = self.faixa_final(o)
+        if nome in ("trecho.devolver", "item.apagar", "musica.apagar") or f is None:
+            return t
+        a, b = f
+        if b - a < 5 and nome not in _POR_FAIXA:
+            return f"{t} em {_ops.relogio(a)}"
+        return f"{t} de {_ops.relogio(a)} a {_ops.relogio(b)}" + (" (o vídeo inteiro)" if self.tudo(b - a) else "")
+
+    def faixa_final(self, o: dict) -> tuple | None:
+        """(começo, fim) no vídeo final, ou None. O fim de um pedaço já é "fora": olha um tiquinho antes."""
+        if o.get("video") is None or o.get("inicio") is None:
+            return None
+        a, fim = self.quando(o["video"], o["inicio"]), o.get("fim", o["inicio"])
+        b = self.quando(o.get("video_fim") or o["video"], fim)
+        if b is None:
+            b = self.quando(o.get("video_fim") or o["video"], max(0.0, fim - 0.05))
+        return None if a is None else (a, max(a, b if b is not None else a + fim - o["inicio"]))
+
+    def tudo(self, s: float) -> bool:
+        return s >= 0.97 * self.duracao()
+
+    def duracao(self) -> float:
+        return float((self.ctx.get("tempo") or {}).get("total_final") or self.total)
+
+    def alcance(self, op: dict) -> None:
+        """Soma quanto do vídeo cada tipo de mudança pega: três pedaços de som sem voz são o vídeo inteiro mudo."""
+        f = self.faixa_final(op) if op["op"] in (*_POR_FAIXA, "efeito.inserir", "texto.inserir") else None
+        if f and op["op"] != "trecho.cortar":             # cortar já tem a pergunta dele
+            self.pegos.setdefault((op["op"], op.get("tipo", "")), []).append(f)
+
+    def avisar_alcance(self) -> None:
+        for (nome, tipo), fs in self.pegos.items():
+            soma = _ops._soma_uniao(fs)
+            if soma > 20 or soma > 0.5 * self.duracao():
+                efeito = _ops.EFEITOS.get(tipo, {}).get("nome", "").lower()
+                o_que = {"volume.definir": "O som muda", "legenda.esconder": "A legenda some",
+                         "fala.riscar": "A fala some", "texto.inserir": "O texto fica"}.get(nome,
+                         f"O efeito ({efeito}) pega")
+                quanto = ": o vídeo inteiro." if self.tudo(soma) else f" de {_ops._duracao(self.duracao())}."
+                self.r.avisos.append(f"{o_que} por {_ops._duracao(soma)}{quanto}")
 
     # ---------- uma operação de cada tipo: devolvem as do contrato, ainda sem conferir
     def texto_inserir(self, o: dict, avisos: list) -> list:
@@ -819,11 +874,12 @@ def limpar_tela(t) -> str:
 # letras de outros alfabetos com desenho igual ao nosso, e número no lugar de letra
 _PARECIDAS = str.maketrans("аеорсухіѕјԁһӏвкмнтαβεικνορτυχΑΒΕΖΗΙΚΜΝΟΡΤΥΧАВЕКМНОРСТХІЅЈ",
                            "aeopcyxisjdhlbkmhtabeiknoptuxABEZHIKMNOPTYXABEKMHOPCTXISJ")
-_LINK_QUALQUER = re.compile(r"(?<![\w.])[a-z0-9-]{2,63}(?:\s?[.。]\s?|\s?[\[(]\s?(?:\.|ponto|dot)\s?[\])]\s?|,)"
-                            r"(?:(?:com|net|org|br|shop|store|site|online|link|xyz|bet|app|info|club|live|me|"
-                            r"io|tv|gg|ly|dev|co)"
-                            r"(?!\w))|(?<![\w.])[a-z0-9-]{2,63}\.[a-z]{2,12}/|"
-                            r"https?|www\b|javascript|://|<\s?/?[a-z]|\]\s?\(")
+_TLD = ("com|net|org|br|shop|store|site|online|link|xyz|bet|app|info|club|live|me|io|tv|gg|ly|dev|co|fun|art|vip|"
+        "top|pro|ee|be|gl|page|web|blog|zone|win|icu|us|pt")
+_LINK_QUALQUER = re.compile(
+    rf"(?<![\w.])[a-z0-9-]{{2,63}}(?:\s?[.。]\s?|\s?[\[(]\s?(?:\.|ponto|dot)\s?[\])]\s?|,)(?:{_TLD})(?!\w)|"
+    rf"(?<![\w.])[a-z0-9-]{{2,63}}\.[a-z]{{2,12}}/|\bp[ou]n?t[oux]\s+(?:com|net|org|shop|br)\b|"
+    r"https?|www\b|javascript|://|<\s?/?[a-z]|\]\s?\(")
 
 
 def suspeito(texto: str) -> bool:
@@ -833,22 +889,39 @@ def suspeito(texto: str) -> bool:
     t = "".join(c for c in t if unicodedata.category(c) != "Cf")
     dobrado = t.translate(_PARECIDAS)
     mistura = any(re.search(r"[A-Za-z]", p) and p != p.translate(_PARECIDAS) for p in t.split())
-    return mistura or bool(_LINK_QUALQUER.search(dobrado.lower())) or bool(_filtro.vaza(dobrado))
+    baixo = dobrado.lower()
+    soltas = re.sub(r"(?<!\w)(\w) (?=\w(?: |$)|\.)|(?<=\.) (?=\w )", r"\1", baixo)        # "g o l p e . c o m"
+    link = any(_LINK_QUALQUER.search(x) for x in (baixo, soltas.replace(" .", ".")))
+    return mistura or link or bool(_filtro.vaza(dobrado))
 
 
-_SEGREDO = re.compile(r"senh|palavra.?passe|password|passwd|\bcvv\b|\bcvc\b|cartao|\bcpf\b|\bcnpj\b|\bpix\b|\btoken|"
-                      r"api.?key|"
-                      r"chave d[ea] (?:api|acesso|seguranca)|codigo (?:d[eo]|que chegou)|\bconta (?:do|no|de) banco|"
-                      r"agencia e conta|"
-                      r"numero d[ao] (?:conta|celular|telefone)|\b(?:ligue|telefone para|whatsapp|0[38]00)\b")
+_PEDE = (r"\b(?:qual|pass[ae]|mand[ae]|inform\w+|digit\w+|envi\w+|escrev\w+|confirm\w+|seu|sua|teu|tua)\W+"
+         r"(?:\w+\W+){0,3}")
+_SEGREDO = re.compile(
+    r"(?<![a-z])senh|palavra.?passe|password|passwd|\bcvv\b|\bcvc\b|\blogin\b|credencia|(?<!palavra.)\bchave\b|"
+    r"api.?key|"
+    r"\bsms\b|\bcodigo (?:de (?:seguranca|verificacao|acesso|barras)|que chegou)|token (?:de acesso|da|do banco)|"
+    r"numeros? d[oa]s? (?:\w+ )?(?:cartao|conta|documento|celular|telefone)|\bnumeros? atras|"
+    r"\bconta (?:do|no|de) banco|"
+    r"agencia e conta|\b(?:ligue|telefone para|0[38]00)\b|"
+    # pedir para mexer no PC ou sair do app
+    r"anti.?virus|firewall|powershell|prompt de comando|\bterminal\b|\bcomando no\b|\w\.(?:exe|bat|cmd|msi|apk)\b|"
+    r"\b(?:baix[ae]|instal[ae]|execut[ae])\b|\bacess[ea]\b|entr[ea]\w? (?:no|nesse|neste) (?:site|link|grupo)|"
+    r"\b(?:procur|pesquis|busc)\w+ .{0,40}\bno (?:google|navegador)|\bpalavras? do banco|\bbanco\b.{0,20}\bplastico|"
+    r"\bplastico do banco|"
+    + _PEDE + r"(?:pix|cartao|cpf|cnpj|rg|conta do|documentos?|telefone|celular|zap|whats\w*|endereco|token|cvv)\b")
+_SOLETRADO = re.compile(r"cvv|cvc|(?<!\w)pix|cpf|senha")
 
 
 def _pede_segredo(t: str) -> bool:
     s = unicodedata.normalize("NFKC", t).translate(_PARECIDAS).lower()
     s = "".join(c for c in unicodedata.normalize("NFD", s) if not unicodedata.combining(c))
-    juntas = re.sub(r"\b(\w)(?:[\s.-](?=\w\b))", r"\1", s)          # "p i x" -> "pix"
-    trocadas = juntas.translate(str.maketrans("0134578@$", "oieastbas"))
-    return any(_SEGREDO.search(x) for x in (s, juntas, trocadas))
+    com_letra = [s.translate(str.maketrans("0134578@$", x)) for x in ("oieastbas", "olaestbas")]     # "s3nha"
+    if any(_SEGREDO.search(x) for x in (s, *com_letra)):
+        return True
+    # escrito para driblar: "p i x", "c-v-v", "PlX". Soletrou uma palavra dessas, não é inocente
+    junto = re.sub(r"(?<=\w)[\s.\-_]+(?=\w(?:\W|$))", "", s)
+    return any(_SOLETRADO.search(x) and not _SOLETRADO.search(s) for x in (junto, s.replace("l", "i")))
 
 
 def _frase_curta(t, envio: Envio) -> str:
@@ -885,10 +958,31 @@ def validar(resp, envio: Envio, proj: dict, buscar_acervo=None) -> Resultado:
     if r.ops and r.nao_deu:
         r.avisos.append(r.nao_deu)
     v.avisar_apagados()
+    v.avisar_alcance()
     if r.ops:
         r.confirma = _ops.confirma(r.ops, proj, por="ia") or ""
-    r.resumo = _resumir(r, proj, v.quando)
+    r.resumo = _resumir(r)
     return r
+
+
+_POR_FAIXA = ("volume.definir", "legenda.esconder", "trecho.cortar", "fala.riscar", "musica.mudar", "musica.inserir")
+_INFINITIVO = {"Mudou": "Mudar", "Ligou": "Ligar", "Desligou": "Desligar", "Apagou": "Apagar", "Copiou": "Copiar",
+               "Cortou": "Cortar", "Devolveu": "Trazer de volta", "Dividiu": "Dividir", "Riscou": "Tirar a fala",
+               "Tirou": "Tirar", "Aumentou": "Aumentar", "Abaixou": "Abaixar", "Escondeu": "Esconder",
+               "Mostrou": "Mostrar",
+               "Aparou": "Aparar", "Repetiu": "Repetir", "Borrou": "Borrar", "Marcou": "Marcar"}
+
+
+def _vai(frase: str) -> str:
+    """A frase de "O que eu pedi" (já aconteceu) -> o que vai acontecer se a pessoa aplicar."""
+    primeira, _, resto = frase.partition(" ")
+    if primeira in _INFINITIVO:
+        resto = {"um pedaço da fala": ""}.get(resto, resto) if primeira == "Riscou" else resto
+        return f"{_INFINITIVO[primeira]} {resto}".strip()
+    frase = {"Pausas cortadas": "Cortar as pausas compridas", "Pausas aceleradas": "Acelerar as pausas",
+             "Pausas do jeito que foram gravadas": "Deixar as pausas como foram gravadas",
+             "Som normal": "Voltar o som ao normal"}.get(frase, frase)
+    return frase.replace("” virou “", "” vira “")
 
 
 def _detalhe(op: dict) -> str:
@@ -947,11 +1041,12 @@ def _uma(v: _Validador, o) -> None:
         r.recusadas.append({"op": nome, "motivo": "a IA respondeu pela metade"})
 
 
-def _resumir(r: Resultado, proj: dict, quando) -> str:
-    """O que vai mudar, nas palavras do app (as mesmas de "O que eu pedi")."""
+def _resumir(r: Resultado) -> str:
+    """O que vai mudar, em uma frase (o cartão mostra todas as `linhas`)."""
     if not r.ops:
         return ""
-    t = _ops.resumir(r.ops, proj, quando) + "."
+    vistas = list(dict.fromkeys(r.linhas))
+    t = "; ".join(vistas[:2]) + (f" e mais {len(vistas) - 2}" if len(vistas) > 2 else "") + "."
     if r.para_baixar:
         t += " Preciso baixar: " + ", ".join(str(m.get("nome") or m["ref"]) for m in r.para_baixar[:3]) + "."
     return t + (f" Não deu: {_motivo(r)}." if r.recusadas else "")

@@ -38,6 +38,9 @@ class Resposta:
     segundos: float
 
 
+SAIDA_DO_LOTE = 8000         # tokens de uma análise com o raciocínio (7 cortes: 600 cada + 4 mil)
+
+
 def contar_letras(*partes) -> int:
     """Letras que vão no pedido (texto, lista de blocos ou esquema). Imagem conta como ~5 mil tokens."""
     import json
@@ -85,7 +88,13 @@ def chamar(cfg: dict, sistema: str, pedido, schema: dict, *, max_tokens: int = 1
              "limite_s": limite_s, "cancelar": cancelar, "chat": chat}
     recibo = ""
     if p["preco"] == "pago":
-        recibo = uso.reservar(cfg, estimar(modelo, contar_letras(sistema, pedido, schema), max_tokens)["usd_max"])
+        e = estimar(modelo, contar_letras(sistema, pedido, schema), max_tokens, 800 if chat else SAIDA_DO_LOTE)
+        # chat: o máximo que pode custar. Lote: 2,5 vezes o típico (o pior caso, com a reserva do servidor cheia, é
+        # umas 7 vezes o que um lote gasta, e recusava lote normal no meio do mês)
+        recibo = uso.reservar(cfg, e["usd_max"] if chat else min(e["usd_max"], 2.5 * e["usd"]), chat, cancelar)
+    if cancelar is not None and cancelar.is_set():        # cancelaram enquanto esperava a vez: nada sai
+        uso.soltar(recibo)
+        raise ErroIA("cancelado", "Pedido cancelado.")
     try:
         r = _perguntar(cfg, pid, p, sistema, pedido, schema, comum)
         uso.registrar_uso(r.modelo, r.entrada, r.saida, r.usd, r.via, origem=origem, recibo=recibo)

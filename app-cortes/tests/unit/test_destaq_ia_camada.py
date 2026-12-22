@@ -112,6 +112,12 @@ class _Mao(BaseHTTPRequestHandler):
                                            "usage": {"input_tokens": s.entrada, "output_tokens": 1}})
         if c == "lento":
             return self._parado()
+        if c in ("cheio_no_meio", "caiu_no_meio"):
+            self._ev("content_block_start", index=0, content_block={"type": "text", "text": ""})
+            self._ev("content_block_delta", index=0, delta={"type": "text_delta", "text": '{"ok": "' + "palavra " * 100})
+            if c == "cheio_no_meio":
+                self._ev("error", error={"type": "overloaded_error", "message": "Overloaded"})
+            return
         texto = {"invalido": "não é json", "cortado": '{"ok": "si'}.get(c, json.dumps(s.resposta))
         self._ev("content_block_start", index=0, content_block={"type": "text", "text": ""})
         self._ev("content_block_delta", index=0, delta={"type": "text_delta", "text": texto})
@@ -305,7 +311,102 @@ def test_limite_escrito_de_qualquer_jeito(escrito, vale):
     assert uso.ler_limite(escrito) == vale
 
 
-@pytest.mark.parametrize("ruim", [float("nan"), "nan", -1, "dez", "10,0,0", float("inf"), True, [10]])
+def test_lote_normal_cabe_no_teto(servidor):
+    """Edição de 1 h no Opus com 1 dólar livre: o pior caso (US$ 1,72) não cabe, o que um lote gasta (0,23) cabe."""
+    texto, livre = "a" * 47_000, 1.0
+    pior = ia.estimar("claude-opus-5-5", len(texto), 32000)["usd_max"]
+    assert pior > 1.5
+    assert ia.chamar(cfg_api(limite_mensal_usd=livre), "s", texto, SCHEMA, max_tokens=32000).dados == {"ok": "sim"}
+    with pytest.raises(ia.ErroIA) as e:                                      # nem 2,5 vezes o típico: não vai
+        ia.chamar(cfg_api(limite_mensal_usd=0.4), "s", texto, SCHEMA, max_tokens=32000)
+    assert e.value.codigo == "teto"
+    with pytest.raises(ia.ErroIA):                                            # no chat continua o máximo
+        chama(cfg_api(limite_mensal_usd=livre, ia_chat={"modelo": "claude-opus-5-5"}), max_tokens=32000)
+
+
+def test_trava_de_processo_morto_nao_segura_ninguem(app_isolado):
+    (config.DADOS / "uso_ia.json.trava").write_text("morto")
+    cod = ("import sys, os; from pathlib import Path; from cortes_app import config; from cortes_app.ia import uso\n"
+           "config.DADOS = Path(sys.argv[1]); uso._Trava().__enter__(); uso.config.gravar_atomico(config.DADOS / 'ja', 'x')\n"
+           "import time; time.sleep(float(sys.argv[2])); os._exit(9)")
+    subprocess.run([sys.executable, "-c", cod, str(config.DADOS), "0"], cwd=str(config.BASE))
+    t = time.monotonic()
+    assert uso.reservar({"limite_mensal_usd": 1}, 0.1) and time.monotonic() - t < 1
+
+
+def test_cancelar_na_espera_da_trava_nao_envia_nada(servidor):
+    ev = threading.Event()
+    with uso._Trava():
+        threading.Timer(0.5, ev.set).start()
+        t = time.monotonic()
+        with pytest.raises(ia.ErroIA) as e:
+            chama(cfg_api(limite_mensal_usd=1), cancelar=ev)
+        assert e.value.codigo == "cancelado" and time.monotonic() - t < 1.5
+        t = time.monotonic()
+        with pytest.raises(ia.ErroIA) as e:                                   # sem cancelar: 5 s no chat, e não gasta
+            chama(cfg_api(limite_mensal_usd=1))
+        assert e.value.codigo == "teto" and time.monotonic() - t < 7
+    assert not servidor.pedidos
+
+
+def test_cancelado_depois_de_reservar_nao_envia(servidor, monkeypatch):
+    ev, original = threading.Event(), uso.reservar
+    monkeypatch.setattr(uso, "reservar", lambda *a, **k: (original(*a, **k), ev.set())[0])
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api(limite_mensal_usd=1), cancelar=ev)
+    assert e.value.codigo == "cancelado" and not servidor.pedidos and json.loads(uso._reservas().read_text()) == []
+
+
+def test_reserva_de_processo_morto_e_devolvida(app_isolado):
+    cod = ("import sys, os, time; from pathlib import Path; from cortes_app import config; from cortes_app.ia import uso\n"
+           "config.DADOS = Path(sys.argv[1]); uso.reservar({'limite_mensal_usd': 1}, 0.8); print('ok', flush=True)\n"
+           "time.sleep(60)")
+    p = subprocess.Popen([sys.executable, "-c", cod, str(config.DADOS)], cwd=str(config.BASE), stdout=subprocess.PIPE)
+    try:
+        assert p.stdout.readline().strip() == b"ok"
+        with pytest.raises(ia.ErroIA):                                        # vivo: o dinheiro dele está separado
+            uso.reservar({"limite_mensal_usd": 1}, 0.8)
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    assert uso.reservar({"limite_mensal_usd": 1}, 0.8)
+
+
+def test_reserva_com_numero_de_processo_reaproveitado_ou_eterna(app_isolado):
+    from cortes_app.ia import processo
+    eu = os.getpid()
+    assert processo.morreu(eu, "outra marca") and not processo.morreu(eu, processo.inicio(eu)) and not processo.morreu(eu, None)
+    uso._reservas().write_text(json.dumps([{"id": "a", "usd": 0.9, "ate": 1e300}, {"id": "b", "usd": 0.9, "ate": 9e9, "pid": eu,
+                                                                                  "inicio": "outra marca"}, "lixo"]))
+    vivas = uso._reservas_vivas()
+    assert [r["id"] for r in vivas] == ["a"] and vivas[0]["ate"] <= time.time() + 7200
+
+
+def test_arquivo_de_gastos_apagado_ou_com_texto(servidor):
+    uso.registrar_uso("claude-opus-5-5", 0, 0, 5.0, "api")
+    uso._arquivo_uso().unlink()
+    assert uso.uso_do_mes()["usd_api"] == 5.0
+    with pytest.raises(ia.ErroIA):
+        chama(cfg_api(limite_mensal_usd=5))
+    mes = time.strftime("%Y-%m")
+    uso._arquivo_uso().write_text(json.dumps([{"mes": mes, "usd": "50", "via": "api"}, {"mes": mes, "usd": "?", "via": "api",
+                                              "modelo": "claude-opus-5-5", "entrada": 1_000_000, "saida": 0}]))
+    assert uso.uso_do_mes()["usd_api"] == 54.0
+
+
+def test_erro_no_meio_da_resposta_e_ocupado_e_conta(servidor):
+    servidor.cenario = "cheio_no_meio"
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api())
+    assert e.value.codigo == "ocupado" and registros()[0]["entrada"] == 1000 and len(servidor.pedidos) == 1
+    servidor.cenario = "caiu_no_meio"
+    with pytest.raises(ia.ErroIA) as e:
+        chama(cfg_api())
+    assert e.value.codigo == "sem_rede" and registros()[1]["saida"] > 100
+
+
+@pytest.mark.parametrize("ruim", ["1.000", float("nan"), "nan", -1, "dez", "10,0,0", float("inf"), True, [10]])
 def test_limite_que_nao_da_para_entender_nao_gasta(servidor, ruim):
     with pytest.raises(ia.ErroIA) as e:
         chama(cfg_api(limite_mensal_usd=ruim))
@@ -596,6 +697,39 @@ def test_limpa_so_as_sobras_velhas_e_nossas(claude_falso):
     assert sorted(p.name for p in trab.iterdir()) == ["ia_atalho", "ia_estranha", "ia_nova", "outra"]
 
 
+def test_pasta_presa_nao_impede_de_limpar_as_outras(tmp_path, monkeypatch):
+    for n in ("ia_a", "ia_b", "ia_c"):
+        (tmp_path / n).mkdir()
+        (tmp_path / n / "sistema.txt").write_text("x")
+        os.utime(tmp_path / n, (1, 1))
+    presa, original = next(tmp_path.iterdir()).name, Path.unlink
+
+    def solta(self, *a, **k):
+        if self.parent.name == presa:
+            raise PermissionError("preso")
+        return original(self, *a, **k)
+    monkeypatch.setattr(Path, "unlink", solta)
+    claude._limpar_sobras(tmp_path)
+    assert [d.name for d in tmp_path.iterdir()] == [presa]
+
+
+def test_escrita_em_pedacos_chega_inteira():
+    from cortes_app.ia import programa
+
+    class Cano:
+        chegou = b""
+
+        def write(self, d):
+            self.chegou += bytes(d[:1000])
+            return min(1000, len(d))
+
+        def close(self):
+            pass
+    c = Cano()
+    programa._escrever(c, b"abc" * 5000)
+    assert c.chegou == b"abc" * 5000
+
+
 def _vivo(pid):
     try:
         os.kill(pid, 0)
@@ -750,19 +884,26 @@ SAI = [  # telefone escrito
     "4111 1111" + " 1111 1111", "41111111" + "11111111",
     "cento e vinte e três quatrocentos e cinquenta e seis setecentos e oitenta e nove zero nove",
     "01234" + "-567", "01234" + "567", "01.234" + "-567", "zero um dois três quatro cinco seis sete",
+    "cinco cinco cinco cinco, cinco cinco cinco cinco, cinco cinco cinco cinco, quatro quatro quatro quatro",
+    "3782 822463" + " 10005", "11 222 333" + " 0001 81", "agência 1234 conta 56789" + "-0", "cep 01310" + " 100",
+    "nasci dia 12 de março de 1990", "xoxb-" + "1234567890-abcdefghij", "AKIA" + "ABCDEFGHIJKLMNOP",
+    "onze nove oito duplo sete cinco quatro três dois um", "tel119" + "87654321x",
     # placa
+    "abc 1d23", "RIO2A18", "placa kwz nove a um dois", "placa bê erre a, dois e dezenove", "placa Q de queijo W E 4567",
     "ABC1D23", "ABC-1234", "abc1d23", "abc-1234", "ABC 1D 23", "ABC\u20221D23", "A, B, C, 1, D, 2, 3",
     "á bê cê um dê dois três", "alfa bravo charlie um delta dois três",
     # endereço
     "Rua das Flores, 120", "rua das flores 120", "Rua das Flores número 120", "Rua das Flores, nº 120",
     "Rua das Flores cento e vinte", "R. das Flores, 120", "Rua 7 de Setembro, 120",
+    "Rua dos Três Irmãos, 120", "rua Vinte e Cinco de Março, 700", "R Augusta, 900", "Tv. do Sol, 45", "Beco do Batman, 30",
+    "travessa dois número oito", "quadra 12 lote 5 casa 3", "SQN 210 bloco C apto 304", "número 120 da rua das flores",
     # nome dito pelo aplicativo é testado à parte; e-mail, @, link
     "fulano.x@exemplo.com.br", "fulano @ gmail . com", "fulano ponto silva arroba gmail ponto com", "@fulano_x",
     "arroba fulano underline silva", "https://exemplo.com/a?b=1", "golpe.com", "golpe.shop", "golpe ponto com ponto br",
-    "wa.me/55119", "192.168" + ".0.10",
+    "wa.me/55119", "192.168" + ".0.10", "linktr.ee/x", "youtu.be/x", "joao[arroba]x[ponto]com", "ftp://x.zz",
     # caminho, arquivo, chave
     "D:\\Meus vídeos\\Corrida da Ana.mp4", "C:\\Users\\João Silva\\Meus Vídeos\\corre.mp4", "Aniversario da Bia.mp4", "Ana.heic",
-    "%USERPROFILE%\\Ana", "file:///C:/Users/Ana%20Souza/x", CHAVE, "eyJhbGciOi" + "JIUzI1NiJ9.eyJzdWIiOiIx.abc"]
+    "D:\\Ana Souza", "E:\\Corre da Ana 2025", "~/Videos/ana", "%USERPROFILE%\\Ana", "file:///C:/Users/Ana%20Souza/x", CHAVE, "eyJhbGciOi" + "JIUzI1NiJ9.eyJzdWIiOiIx.abc"]
 FICA = """fiz R$ 1.500,00 hoje|fiz 90000 1500 reais|faturei 95000 2025 foi bom|R$ 912345678|meta de 30.000 reais|das 9h às 18h30
     BMW 2015 linda|GTA 2025|EUA 2026|TOP 10 CARROS 2024|FIZ 3000 HOJE|DEU 1200 REAIS|TEM 4500 AQUI|SAO 1500 KM|BATI A META 30000
     rodei 98765 4321 km|de 2:10 a 2:40|entre 1998 e 2004|2025-2026|2500-3000 por mês|R$ 98.765-4321|12345678901 visualizações
@@ -777,7 +918,11 @@ FICA = """fiz R$ 1.500,00 hoje|fiz 90000 1500 reais|faturei 95000 2025 foi bom|R
     na rua da feira tinha 15 pessoas|fui pela estrada de terra 12 km|passei na avenida Paulista
     passageira Linda demais|passageiro Muito gente boa|buscar Uber na rua|desembarque no terminal 2|embarque imediato no portão 14
     foi mal. mas tá bom|valeu galera.me segue|foi legal.co|bati o ponto com atraso|desceu no ponto com a filha
-    a arroba do boi tá 300 reais|vinte arrobas de boi|dá um like @todos|km/h|e/ou|opção A:/B|texto 50\\50|e\\ou""".replace("\n    ", "|").split("|")
+    a arroba do boi tá 300 reais|vinte arrobas de boi|dá um like @todos|km/h|e/ou|RTX 4090|GTX 1660 super|CDB 1010|SSD 1000|avenida Brasil, 6 da manhã
+    Avenida Paulista, 3 semáforos fechados|na rua Augusta, 2 caras|na avenida das nações, 1 passageiro só|show.top|foi.pro centro
+    peguei a avenida 9 de julho às 18|embarque de Congonhas cheio|desembarque de Guarulhos|buscar a rosa que comprei|versão 1.7.4.2
+    loteria: 21 97 45 12 33 60|dezenas 11 98 76 54 32 10|score 987654321|peguei 15 98 22 13 9 45 de corrida|a b c d 1 2 3 4
+    numero do pedido 4567 8901|anota aí: 2 3 4 5 6 7 8 9|liga a luz 1 2 3 4 5 6 7 8|bota ponto net aqui|das 1h30 às 2h15|opção A:/B|texto 50\\50|e\\ou""".replace("\n    ", "|").split("|")
 
 
 @pytest.mark.parametrize("dado", SAI)
@@ -786,7 +931,7 @@ def test_dado_pessoal_vira_ficha_e_volta(dado):
     s = f.esconder(frase)
     assert "DADO1" in s and not filtro.vaza(s) and filtro.vaza(frase)
     # nenhum pedaço reconhecível do dado sobra (número de 3 ou mais algarismos, ou metade das palavras)
-    sobra = [p for p in dado.replace("-", " ").split() if len(p) > 2 and p in s.split() and p not in ("mil", "vezes")]
+    sobra = [p for p in dado.replace("-", " ").split() if len(p) > 2 and p in s.split() and p not in ("mil", "vezes", "placa")]
     assert not sobra, s
     assert f.devolver({"a": [s]}) == {"a": [frase]} and f.esconder(s) == s
 
@@ -798,22 +943,24 @@ def test_numero_comum_nao_vira_ficha(frase):
 
 
 @pytest.mark.parametrize("frase", ["embarque de Fulano Beltrano agora", "desembarque de ana paula", "EMBARQUE DE ANA PAULA",
-                                   "Embarcar Ana Paula", "passageira Mariana tá aqui"])
+                                   "Embarcar Ana Paula", "passageira Mariana tá aqui",
+                                   "buscar o Paula", "desembarque da dona Paula", "passageira: Ana Paula Lopes",
+                                   "Buscar Paula em 3 minutos"])
 def test_nome_dito_pelo_aplicativo(frase):
     s = filtro.Filtro().esconder(frase)
     assert "DADO1" in s and not {"ana", "paula", "fulano", "beltrano", "mariana"} & set(s.lower().split())
 
 
 def test_falas_de_exemplo_so_escondem_o_que_e_dado():
-    """As falas inventadas dos testes do intérprete (285) têm 5 telefones ditados; nada mais pode sumir. E nenhum dos
-    pedidos de exemplo perde uma palavra."""
+    """As falas inventadas dos testes do intérprete (285) têm 5 telefones e 3 placas ditados; nada mais pode sumir. E
+    nenhum dos pedidos de exemplo perde uma palavra."""
     pasta = Path(__file__).resolve().parents[1] / "dados" / "destaq"
     ctx = json.loads((pasta / "contextos.json").read_text(encoding="utf-8"))
     mexidas = []
     for c in ctx.values():
         ts = [x["texto"] for x in c["falas"]]
         mexidas += [a for a, b in zip(ts, filtro.Filtro().frases(ts)) if a != b]
-    assert len(mexidas) == 5 and all("onze nove zero" in t for t in mexidas)
+    assert len(mexidas) == 8 and all("onze nove zero" in t or "placa" in t for t in mexidas)
     for x in json.loads((pasta / "frases.json").read_text(encoding="utf-8")):
         assert filtro.Filtro().esconder(x["frase"]) == x["frase"]
 
@@ -834,6 +981,14 @@ def test_ficha_escrita_pela_pessoa_nao_troca_de_dono():
     f = filtro.Filtro()
     s = f.esconder(f"DADO2 e {FONE} e DADO1")
     assert f.devolver(s) == f"DADO2 e {FONE} e DADO1"
+
+
+def test_ficha_copiada_torta_tambem_some():
+    f = filtro.Filtro()
+    f.esconder(FONE)
+    for t in ("DADO1", "DADO 1", "DADO_1", "DADO1DADO2", "#DADO1", "dado1", "DADO1s"):
+        assert "1" not in f.ocultar(f"o {t} aí")
+    assert f.ocultar("um dado 1 vez") == "um dado 1 vez"
 
 
 def test_barreira_do_chat_nao_deixa_sair(servidor):

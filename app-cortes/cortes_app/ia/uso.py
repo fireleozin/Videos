@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 import uuid
 from pathlib import Path
 
 from .. import config
+from . import processo
 
 # Preço por milhão de tokens (entrada, saída) em US$ — tabela pública da Anthropic (dez/2026)
 PRECOS = {"claude-opus-5-5": (4.0, 20.0), "claude-sonnet-5-5": (2.0, 10.0), "claude-haiku-5-5": (0.10, 0.50)}
@@ -77,12 +79,63 @@ def _reservas() -> Path:
     return config.DADOS / "uso_ia.reservas.json"
 
 
-def _num(v) -> float:
-    """Número de verdade, ou 0 (NaN, infinito, texto e negativo não contam)."""
+class _Trava:
+    """Um de cada vez na conta do mês, entre linhas e entre processos. É a trava do sistema: some sozinha quando o
+    processo morre (a de arquivo, do config, fazia o próximo pedido esperar 30 s por quem já não existia)."""
+
+    def __init__(self, espera: float = 15.0, cancelar=None):
+        self.espera, self.cancelar, self.minha = espera, cancelar, False
+
+    def __enter__(self):
+        config.DADOS.mkdir(parents=True, exist_ok=True)
+        self.arq = open(config.DADOS / "uso_ia.lock", "a+b")  # noqa: SIM115
+        fim = time.monotonic() + self.espera
+        while True:
+            try:
+                self._prender(True)
+                self.minha = True
+                return self
+            except OSError:
+                if time.monotonic() > fim or self.cancelar is not None and self.cancelar.is_set():
+                    return self                           # quem chama olha `minha`
+                time.sleep(0.03)
+
+    def _prender(self, sim: bool) -> None:
+        if os.name == "nt":
+            import msvcrt
+            self.arq.seek(0)
+            msvcrt.locking(self.arq.fileno(), msvcrt.LK_NBLCK if sim else msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(self.arq, fcntl.LOCK_EX | fcntl.LOCK_NB if sim else fcntl.LOCK_UN)
+
+    def __exit__(self, *a):
+        try:
+            if self.minha:
+                self._prender(False)
+        except OSError:
+            pass
+        self.arq.close()
+
+
+def _num(v) -> float | None:
+    """Número de verdade (também escrito como texto), ou None (NaN, infinito, negativo e lixo)."""
+    if isinstance(v, str):
+        try:
+            v = float(v.strip().replace(",", "."))
+        except ValueError:
+            return None
     if isinstance(v, bool) or not isinstance(v, (int, float)):
-        return 0.0
-    v = float(v)
-    return v if 0 <= v < float("inf") else 0.0
+        return None
+    return float(v) if 0 <= v < float("inf") else None
+
+
+def _gasto(d: dict) -> float:
+    """US$ de um registro. Valor estragado: refaz a conta pelos tokens."""
+    v = _num(d.get("usd"))
+    if v is not None:
+        return v
+    return custo(str(d.get("modelo") or ""), int(_num(d.get("entrada")) or 0), int(_num(d.get("saida")) or 0))
 
 
 def ler_limite(v) -> float:
@@ -94,9 +147,10 @@ def ler_limite(v) -> float:
     n = v
     if isinstance(v, str):
         t = re.sub(r"(?i)us\$|r\$|\$|usd|\s", "", v)
+        duvida = re.fullmatch(r"\d{1,3}\.\d{3}", t)       # "1.000" pode ser um ou mil: pergunta
         if re.fullmatch(r"\d{1,3}(\.\d{3})+(,\d+)?|\d+,\d+", t):       # 1.000,50 · 10,00
             t = t.replace(".", "").replace(",", ".")
-        n = float(t) if re.fullmatch(r"\d+(\.\d+)?", t) else None
+        n = float(t) if re.fullmatch(r"[0-9]+(\.[0-9]+)?", t) and not duvida else None
     if isinstance(n, bool) or not isinstance(n, (int, float)) or not 0 <= n < float("inf"):
         raise ErroIA("teto", "Não entendi o limite de gasto do mês com a IA. Arrume em Configurações (só o número, em "
                              "dólar) e tente de novo.")
@@ -122,9 +176,10 @@ def _json(arq: Path) -> list | None:
 
 
 def _ler_ou_recuperar() -> tuple:
-    """(registros, a conta se perdeu?). Arquivo estragado vai para o lado e volta a cópia. Só chamar com a trava."""
+    """(registros, a conta se perdeu?). Arquivo estragado vai para o lado e volta a cópia; arquivo apagado, também volta
+    a cópia. Só chamar com a trava."""
     dados = _json(_arquivo_uso())
-    if dados is not None:
+    if dados is not None and (_arquivo_uso().exists() or not _copia().exists()):
         return dados, False
     try:
         _arquivo_uso().replace(_arquivo_uso().with_name(f"uso_ia.estragado-{time.strftime('%Y%m%d-%H%M%S')}.json"))
@@ -136,33 +191,54 @@ def _ler_ou_recuperar() -> tuple:
 
 
 def _somar(dados: list, mes: str) -> float:
-    return sum(_num(d.get("usd")) for d in dados if d.get("mes") == mes and d.get("via") not in SEM_COBRANCA)
+    return sum(_gasto(d) for d in dados if d.get("mes") == mes and d.get("via") not in SEM_COBRANCA)
 
 
-def reservar(cfg: dict, usd_max: float) -> str:
-    """Separa o máximo que a chamada pode custar, junto com o que outras chamadas em andamento já separaram (o lote é
-    outro processo). Levanta ErroIA("teto") se não couber. Devolve o recibo para `registrar_uso` ("" = sem limite)."""
+def _reservas_vivas() -> list:
+    """O que outros pedidos em andamento separaram. Processo que morreu solta a dele, e nenhuma vale mais de 2 h."""
+    agora, vivas = time.time(), []
+    for r in _json(_reservas()) or []:
+        ate, usd = _num(r.get("ate")), _num(r.get("usd"))
+        if ate is None or usd is None or ate <= agora or processo.morreu(r.get("pid"), r.get("inicio")):
+            continue
+        vivas.append(dict(r, usd=usd, ate=min(ate, agora + VALE_S)))
+    return vivas
+
+
+VALE_S = 7200
+
+
+def reservar(cfg: dict, usd: float, chat: bool = True, cancelar=None) -> str:
+    """Separa o que a chamada pode custar, junto com o que outras chamadas em andamento já separaram (o lote é outro
+    processo). Levanta ErroIA("teto") se não couber. Devolve o recibo para `registrar_uso` ("" = sem limite)."""
     from . import ErroIA
     limite = ler_limite(cfg.get("limite_mensal_usd"))
     if limite <= 0:
         return ""
-    agora, recibo = time.time(), uuid.uuid4().hex
+    recibo = uuid.uuid4().hex
     try:
-        with config.trava(_arquivo_uso()):
+        with _Trava(5.0 if chat else 15.0, cancelar) as t:
+            if cancelar is not None and cancelar.is_set():
+                raise ErroIA("cancelado", "Pedido cancelado.")
+            if not t.minha:
+                raise OSError("trava")
             dados, perdeu = _ler_ou_recuperar()
-            vivas = [r for r in _json(_reservas()) or [] if _num(r.get("ate")) > agora]
-            gasto, separado = _somar(dados, time.strftime("%Y-%m")), sum(_num(r.get("usd")) for r in vivas)
+            vivas = _reservas_vivas()
+            gasto, separado = _somar(dados, time.strftime("%Y-%m")), sum(r["usd"] for r in vivas)
             if perdeu:
                 raise ErroIA("teto", "O arquivo com os gastos da IA estragou e perdi a conta deste mês. Confira o "
                                      "gasto no site da Anthropic antes de tentar de novo: a conta recomeça do zero.")
+            cabe = gasto + separado + usd <= limite
+            if cabe:
+                vivas.append({"id": recibo, "usd": usd, "ate": time.time() + VALE_S, "pid": os.getpid(),
+                              "inicio": processo.inicio(os.getpid())})
+            config.gravar_atomico(_reservas(), json.dumps(vivas))       # também quando não cabe: tira as vencidas
             if gasto >= limite:
                 raise ErroIA("teto", f"O limite de gasto do mês com a IA (US$ {limite:.2f}) foi atingido")
-            if gasto + separado + usd_max > limite:
+            if not cabe:
                 outra = " e há outro pedido em andamento" if separado else ""
                 raise ErroIA("teto", f"Este pedido pode passar do limite de gasto do mês com a IA (US$ {limite:.2f}; "
                                      f"já foram US$ {gasto:.2f}{outra})")
-            vivas.append({"id": recibo, "usd": usd_max, "ate": agora + 7200})       # 2 h: se o app cair, solta sozinha
-            config.gravar_atomico(_reservas(), json.dumps(vivas))
     except ErroIA:
         raise
     except Exception:  # noqa: BLE001  (sem conseguir ler a conta, não gasta)
@@ -176,15 +252,14 @@ def soltar(recibo: str) -> None:
     if not recibo:
         return
     try:
-        with config.trava(_arquivo_uso()):
+        with _Trava():
             _tirar_reserva(recibo)
     except Exception:  # noqa: BLE001  (vence sozinha)
         pass
 
 
 def _tirar_reserva(recibo: str) -> None:
-    vivas = [r for r in _json(_reservas()) or [] if r.get("id") != recibo and _num(r.get("ate")) > time.time()]
-    config.gravar_atomico(_reservas(), json.dumps(vivas))
+    config.gravar_atomico(_reservas(), json.dumps([r for r in _reservas_vivas() if r.get("id") != recibo]))
 
 
 def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via: str, origem: str = "lote",
@@ -194,10 +269,10 @@ def registrar_uso(modelo: str, entrada: int, saida: int, usd: float | None, via:
     if usd is None or usd != usd:
         usd = custo(modelo, entrada, saida)
     try:
-        with config.trava(_arquivo_uso()):
+        with _Trava():                                    # sem a trava em 15 s, grava assim mesmo: o gasto já aconteceu
             dados, _perdeu = _ler_ou_recuperar()
             novo = {"quando": time.time(), "mes": time.strftime("%Y-%m"), "modelo": modelo, "entrada": int(entrada),
-                    "saida": int(saida), "usd": round(_num(usd), 7), "via": via, "origem": origem}
+                    "saida": int(saida), "usd": round(_num(usd) or 0.0, 7), "via": via, "origem": origem}
             dados.append(dict(novo, estimado=True) if estimado else novo)
             # o mês atual fica inteiro (o teto depende dele); do resto, só o recente
             velhos = [d for d in dados if d.get("mes") != novo["mes"]][-2000:]
@@ -215,13 +290,13 @@ def uso_do_mes(mes: str | None = None) -> dict:
     mes = mes or time.strftime("%Y-%m")
     try:
         dados = _json(_arquivo_uso())
-        dados = _json(_copia()) if dados is None else dados
+        dados = _json(_copia()) if dados is None or not _arquivo_uso().exists() else dados
     except OSError:
         dados = []
     do_mes = [d for d in dados or [] if d.get("mes") == mes]
     return {"mes": mes, "chamadas": len(do_mes),
             "usd_api": round(_somar(do_mes, mes), 4),
-            "usd_assinatura_equivalente": round(sum(_num(d.get("usd")) for d in do_mes
+            "usd_assinatura_equivalente": round(sum(_gasto(d) for d in do_mes
                                                     if d.get("via") == "assinatura"), 4)}
 
 

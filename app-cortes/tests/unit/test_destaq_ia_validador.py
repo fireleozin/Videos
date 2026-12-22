@@ -432,12 +432,58 @@ def test_valor_de_regra_nao_carrega_texto(proj, valor):
 @pytest.mark.parametrize("frase", [
     "Digite sua se\u00adnha", "Qual o número do carta\u0303o?", "me passe sua s3nha", "S\u0395NHA do banco?",
     "Qual sua palavra-passe?", "acesse golpe ponto com", "acesse golpe.shop agora", "acesse golpe . com", "ligue 0800 777 1234",
-    "<b>oi</b>", "[clique](javascript:alert(1))", "sua chave de API?", "qual o CVV?", "token de acesso", "p i x"])
+    "<b>oi</b>", "[clique](javascript:alert(1))", "sua chave de API?", "qual o CVV?", "token de acesso", "p i x",
+    "manda o c-v-v", "PlX do suporte", "me passa seu login", "digita o que chegou por SMS", "Desligue o antivírus",
+    "rode este comando no PowerShell", "sua chave da Anthropic?", "Baixe o arquivo novo.exe", "manda teu zap",
+    "qual o numero do seu documento?", "procura golpe oficial no google", "entra no site golpe fun"])
 def test_ia_nao_pede_segredo_nem_manda_link(proj, frase):
     p, falas = proj
     e = D.montar(p, "faz algo", None, "video", falas=falas)
     r = D.validar({"ops": [], "pergunta": frase, "nao_deu": frase, "resumo": ""}, e, p, acervo)
     assert r.pergunta == "" and r.nao_deu == ""
+
+
+@pytest.mark.parametrize("frase", [
+    "Que resenha você quer?", "Não dá para pôr cartão de visita.", "O editor não muda o código do vídeo.",
+    "Quer a cena do cartão de crédito?", "Não consigo tirar o token do jogo.", "Quer que apareça 'Pix' na hora do Pix?",
+    "Quer o texto no telefone?", "Que conta você quer na tela?", "Quer o texto R$ 300 ou 300 conto?", "Você quer no 1:23 ou no 2:10?",
+    "Você quer isso no começo,no meio ou no fim?", "Qual cor: verde ou branco?", "Qual palavra-chave eu destaco?"])
+def test_pergunta_inocente_passa(proj, frase):
+    p, falas = proj
+    e = D.montar(p, "faz algo", None, "video", falas=falas)
+    assert D.validar({"ops": [], "pergunta": frase, "nao_deu": "", "resumo": ""}, e, p, acervo).pergunta == frase
+
+
+@pytest.mark.parametrize("nome, opcao, linha, aviso", [
+    ("volume.definir", "mudo", "Tirar o som", "O som muda"), ("legenda.esconder", "", "Esconder a legenda", "A legenda some"),
+    ("efeito.inserir", "rapido", "Acelerado 2x", "(velocidade) pega")])
+def test_cartao_diz_o_tamanho(proj, nome, opcao, linha, aviso):
+    """O vídeo tem 2 min, em dois arquivos: a mudança vem em pedaços, e o aviso soma."""
+    p, falas = proj
+    p["trechos"] = p["trechos"][:1]
+    tudo = op(nome, quando=em("inicio"), ate=em("fim"), opcao=opcao, do_pedido="o som da legenda rapido")
+    _, _, resp = roda((p, falas), "arruma o som da legenda rapido", [tudo])
+    assert resp["linhas"] == [f"{linha} de 0:00 a 1:40 (o vídeo inteiro)"] and linha in resp["resumo"]
+    assert len(resp["avisos"]) == 1 and aviso in resp["avisos"][0] and "o vídeo inteiro" in resp["avisos"][0]
+
+
+def test_aviso_soma_os_pedacos(proj):
+    _, _, resp = roda(proj, "tira o som", [op("volume.definir", quando=em("inicio"), ate=em("fim"), opcao="mudo",
+                                              do_pedido="tira o som")])
+    assert resp["linhas"] == ["Tirar o som de 0:00 a 1:40", "Tirar o som de 1:40 a 2:00"]
+    assert resp["avisos"] == ["O som muda por 2 minutos: o vídeo inteiro."]
+    _, _, resp = roda(proj, "tira o som de 0:10 a 0:15", [op("volume.definir", quando=em("tempo", tempo="T1"),
+                                                             ate=em("tempo", tempo="T2"), opcao="mudo", do_pedido="tira o som")])
+    assert resp["linhas"] == ["Tirar o som de 0:10 a 0:15"] and not resp["avisos"]
+
+
+def test_cartao_fala_do_que_vai_acontecer(proj):
+    _, _, resp = roda(proj, "troca galera por turma, corta de 0:40 a 0:50, tira a música e apaga o texto META BATIDA", [
+        op("legenda.trocar", de="galera", texto="turma", todas=True, do_pedido="troca galera por turma"),
+        op("trecho.cortar", quando=em("tempo", tempo="T1"), ate=em("tempo", tempo="T2"), do_pedido="corta"),
+        op("musica.apagar", do_pedido="tira a música"), op("item.apagar", alvo="I1", do_pedido="apaga o texto META BATIDA")])
+    assert resp["linhas"] == ["Legenda: “galera” vira “turma” em todas as vezes (2)", "Cortar 10 segundos de 0:40 a 0:50",
+                              "Tirar a música “Som”", "Apagar texto “META BATIDA”"]
 
 
 def test_dado_partido_entre_frases_nao_sai(proj):

@@ -15,6 +15,8 @@ from . import pessoais
 
 FICHA = re.compile(r"(?<![A-Za-z0-9À-ÿ])DADO\d+(?![A-Za-z0-9À-ÿ])", re.I)
 OCULTO = "•••"
+# como a IA às vezes copia a ficha: "DADO 1", "DADO1s"
+_FICHA_TORTA = re.compile(r"(?:DADO[ _-]?\d+)+|(?<![A-Za-z0-9])dado\d+(?!\w)")
 
 
 def vaza(texto) -> list:
@@ -113,13 +115,13 @@ class Filtro:
             out.append(self.esconder(t))
         return out
 
-    def _trocar(self, valor, por):
+    def _trocar(self, valor, por, rx=FICHA):
         if isinstance(valor, str):
-            return FICHA.sub(por, valor)
+            return rx.sub(por, valor)
         if isinstance(valor, list):
-            return [self._trocar(v, por) for v in valor]
+            return [self._trocar(v, por, rx) for v in valor]
         if isinstance(valor, dict):
-            return {k: self._trocar(v, por) for k, v in valor.items()}
+            return {k: self._trocar(v, por, rx) for k, v in valor.items()}
         return valor
 
     def devolver(self, valor):
@@ -128,4 +130,4 @@ class Filtro:
 
     def ocultar(self, valor):
         """Com "•••" no lugar das fichas: para texto que vai ser publicado ou mostrado."""
-        return self._trocar(valor, OCULTO) if self.mapa else valor
+        return self._trocar(valor, OCULTO, _FICHA_TORTA) if self.mapa else valor

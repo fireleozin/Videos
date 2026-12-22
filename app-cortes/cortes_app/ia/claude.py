@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import importlib
 import json
 import os
 import re
@@ -84,7 +85,11 @@ def _limpar_sobras(trabalho: Path, horas: float = 6.0) -> None:
     """Pastas que ficaram de um pedido que caiu. Só apaga pasta velha que tenha SÓ arquivos nossos; atalho e arquivo
     estranho não são tocados."""
     try:
-        for d in trabalho.iterdir():
+        pastas = list(trabalho.iterdir())
+    except OSError:
+        return
+    for d in pastas:
+        try:                                              # uma pasta presa não impede de limpar as outras
             if not d.name.startswith(("ia_", "tmp")) or d.is_symlink() or not d.is_dir():
                 continue
             if time.time() - d.stat().st_mtime < horas * 3600:
@@ -94,8 +99,8 @@ def _limpar_sobras(trabalho: Path, horas: float = 6.0) -> None:
                 for a in arqs:
                     a.unlink()
                 d.rmdir()
-    except OSError:
-        pass
+        except OSError:
+            continue
 
 
 def _texto_e_imagens(pedido, pasta: Path) -> tuple:
@@ -252,6 +257,8 @@ def _cliente(anthropic, cfg: dict, chat: bool, caixa: dict):
             caixa["enviou"] = True
 
     def antes(req) -> None:
+        if caixa["parou"].is_set() or caixa["cancelar"] is not None and caixa["cancelar"].is_set():
+            raise ErroIA("cancelado", relogio.MSG["cancelado"])
         req.extensions["trace"] = anotar
 
     # chat: 45 s de leitura (o servidor pode ficar 30 s calado enquanto monta o JSON). Lote sem internet: desiste de
@@ -265,12 +272,12 @@ def _cliente(anthropic, cfg: dict, chat: bool, caixa: dict):
 def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco: str, max_tokens: int, limite_s: float,
           cancelar, chat: bool) -> Resposta:
     """API da Anthropic com a chave da pessoa."""
-    try:
-        import anthropic
+    try:                                                  # a primeira vez leva 2 a 3 s num PC lento: dá para cancelar
+        anthropic = relogio.esperar(lambda: importlib.import_module("anthropic"), limite_s, cancelar, lambda: None)
     except ImportError:
         raise ErroIA("falhou", "Falta a peça que conversa com o Claude neste aparelho. Rode o instalador de "
                                "novo.") from None
-    t, caixa = time.monotonic(), {"parou": threading.Event(), "enviou": False}
+    t, caixa = time.monotonic(), {"parou": threading.Event(), "enviou": False, "cancelar": cancelar}
     # se o modelo recusar, o próprio servidor tenta outro. O Haiku não tem reserva (a recusa continua recusa)
     reserva = {"betas": ["server-side-fallback-2026-07-01"], "fallbacks": "default"} if uso.tem_reserva(modelo) else {}
     instrucoes = {"type": "text", "text": sistema}
@@ -333,6 +340,8 @@ def chave(cfg: dict, sistema: str, pedido, schema: dict, *, modelo: str, esforco
         # o servidor respondeu que não: nada foi cobrado
         erro.uso = None if isinstance(e, anthropic.APIStatusError) and caixa.get("fluxo") is None else ja_gasto()
         raise erro from None
+    if resp.stop_reason is None:                          # a conexão caiu no meio e o SDK devolveu o pedaço que chegou
+        raise ErroIA("sem_rede", "A conexão caiu no meio da resposta. Tente de novo.", uso=ja_gasto())
     gasto = _uso_api(resp, modelo)
     if resp.stop_reason == "refusal":
         raise ErroIA("recusa", "O Claude se recusou a analisar este material.", uso=gasto)
@@ -383,6 +392,10 @@ def _erro_api(anthropic, e: Exception) -> ErroIA:
     if isinstance(e, anthropic.APIConnectionError):
         return ErroIA("sem_rede", "Sem conexão com a API da Anthropic. Verifique a internet.")
     if isinstance(e, anthropic.APIStatusError):
+        if _tipo_do_erro(e) in ("overloaded_error", "rate_limit_error", "api_error", "timeout_error"):
+            # também chega no meio da resposta, com o código 200
+            return ErroIA("ocupado", "O Claude está com muita gente agora. Tente de novo em alguns minutos.",
+                          _espera(e) or 60)
         if e.status_code == 402:
             return ErroIA("limite", "Acabou o crédito da sua conta na Anthropic. Confira em Configurações.")
         if e.status_code >= 500:
@@ -411,6 +424,13 @@ def _espera(e) -> int:
         return max(0, min(int(float(e.response.headers.get("retry-after") or 0)), 86400))
     except (AttributeError, TypeError, ValueError):
         return 0
+
+
+def _tipo_do_erro(e) -> str:
+    try:
+        return str(e.body["error"]["type"])
+    except (AttributeError, KeyError, TypeError):
+        return ""
 
 
 def _codigo_detalhe(e) -> str:

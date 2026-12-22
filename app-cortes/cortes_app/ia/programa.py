@@ -112,7 +112,9 @@ def _ler(cano, destino: bytearray, maximo: int) -> None:
 
 def _escrever(cano, dados: bytes) -> None:
     try:
-        cano.write(dados)
+        resto = memoryview(dados)
+        while resto:                                      # cano cheio: a escrita pode levar só um pedaço
+            resto = resto[cano.write(resto) or 0:]
     except (OSError, ValueError):                         # o programa saiu sem ler tudo
         pass
     try:
