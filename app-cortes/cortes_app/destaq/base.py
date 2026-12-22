@@ -1,0 +1,1107 @@
+"""Base leve do Destaq Cut: o vídeo pequeno que a tela toca, e as decisões que a base, a janela e o vídeo final repetem.
+
+Ordem (quem agenda é o preparo.py; tudo é por pedaço de dividir(dur), cancelável e retomável):
+1. enquadrar + achar_placas em cada pedaço; juntar_enquadramento e juntar_placas; gravar em corte["base"][video];
+2. fazer_pedaco em cada pedaço (já com a base completa no corte) e fazer_som uma vez.
+O 4K é decodificado UMA vez: a primeira leitura de cada pedaço faz a cópia leve (copia_leve.py, 720p; 960 px de largura no
+celular em pé) e a análise e a imagem da base saem dela. Além disso só a tira de miniaturas, que lê os quadros-chave.
+Sem corte["base"], fazer_pedaco analisa o vídeo inteiro (com cache por pedaço), para não haver emenda visível.
+
+corte["base"][video] = {"enquadramento": {...}, "placas": [...]}, em JSON puro. Tempos em segundos do vídeo de origem;
+a unidade das posições está em cada parte: o enquadramento usa FRAÇÃO (0 a 1); as placas usam % (0 a 100). `desfoques` e
+`placas_ignoradas` do corte são fração (0 a 1). A conversão das placas mora em _em_pct e _em_fracao, e em mais lugar nenhum.
+
+enquadramento (posições em fração, 0 a 1):
+  versao, video, tam (bytes do arquivo), dur, w, h, formato, modo (o pedido: auto|rosto|duplo|cinema)
+  cobre     [[de, ate]]: o que já foi analisado
+  amostras  [[t, [[cx, cy, largura], ...]], ...]: rostos no tempo, 5 por segundo (vazio quando o layout não depende deles)
+  trocas    [t, ...]: trocas de câmera
+  planos    [{de, ate, layout: vertical|cinema|rosto|duplo, fixo, alt (altura do recorte), rosto_min,
+              olhos: {meio|esq|dir: cy}, centros: {meio|esq|dir: [[t, cx], ...]} (centro do recorte, em linha reta entre os
+              pontos), abertos: [[t0, t1]] (sem rosto na câmera: mostra a cena toda)}]
+placas (posições em %, 0 a 100): lista de
+  {"tipo": "cobertura", video, inicio, fim, tam, busca, detector, unidade: "%", x: 0, y: 0, w: 0, h: 0}: "aqui já procurei" (é o que
+  separa "não tem placa" de "ninguém olhou"; sem ela o vídeo final procura de novo);
+  {video, inicio, fim, x, y, w, h, nota, n, t, trilha}: a caixa da placa; `trilha` = a mesma placa.
+
+O vídeo final (renderizar.py, editor_render.py) usa a base só se ela for deste arquivo (tamanho), desta versão e cobrir o
+pedaço inteiro. Na dúvida, analisa. `desfoques` e `placas_ignoradas` do corte valem por cima.
+O pedido de layout de um vídeo é corte["enquadramento"][video]["modo"], ou corte["modo"], ou o que a base gravou.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import json
+import math
+import os
+import shutil
+import subprocess
+import threading
+import time
+from pathlib import Path
+from types import SimpleNamespace
+
+from . import tempo
+
+VERSAO = 1                   # do enquadramento gravado
+VERSAO_IMAGEM = 1            # da imagem da base: subir refaz os pedaços
+FPS = 30
+TAMANHO = {"vertical": (540, 960), "horizontal": (960, 540)}
+PEDACO_S = 60.0
+RESTO_MIN = 10.0             # s: o último pedaço engole um resto menor que isso
+FOLGA_PLACA = 3.5            # s: cada pedaço procura placa um pouco além das duas pontas (= copia_leve.MARGEM)
+SEGUIR_ALEM = 30.0           # s: a placa achada num pedaço é seguida pela aparência até isso dentro dos vizinhos
+FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
+EPS_PTS = 0.0015             # s: vídeo de 60 fps cai no meio exato do quadro de 30; sem isso a cópia arredonda diferente
+LARG_TIRA_MAX = 32000        # px: imagem mais larga que isso não abre em todo navegador
+ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
+LUFS = "loudnorm=I=-14:TP=-2.0:LRA=11"
+
+
+class Cancelado(RuntimeError):
+    """A pessoa (ou outra tarefa) mandou parar. Nada ficou pela metade no disco."""
+
+
+class _Parar(BaseException):
+    """Cancelamento por dentro: passa pelos "except Exception" da análise (que trocariam de detector, por exemplo)."""
+
+
+# ------------------------------------------------------------------ tarefa: cancelar, limitar e conferir
+def nucleos() -> int:
+    """Núcleos que o preparo pode usar: metade no PC de até 4 (ou no modo PC leve); nos outros sobram dois. À noite, todos."""
+    from .. import leve   # noqa: PLC0415
+    n = os.cpu_count() or 2
+    if os.environ.get(leve.ENV_NOITE) == "1":
+        return n
+    return max(1, n // 2) if n <= 4 or leve.limitar_nucleos() else n - 2
+
+
+def _args_limitados(args: list, n: int) -> list:
+    args = [str(x) for x in args]
+    if "-i" not in args or "-threads" in args:
+        return args
+    n, i = str(n), args.index("-i")
+    a = args[:i] + ["-threads", n] + args[i:]
+    extra = ["-filter_threads", n]
+    if any(x in a for x in ("-filter_complex", "-filter_complex_script", "-/filter_complex")):
+        extra += ["-filter_complex_threads", n]
+    return a[:1] + extra + a[1:-1] + ["-threads", n, a[-1]]
+
+
+def _sem_placa_de_video(args: list) -> list:
+    if "-hwaccel" not in args:
+        return list(args)
+    i = args.index("-hwaccel")
+    return args[:i] + args[i + 2:]
+
+
+class _Tarefa:
+    """O que rostos._quadros e copia_leve.criar precisam saber desta tarefa de fundo."""
+
+    def __init__(self, caminho, cancelar=None):
+        self.parou = (cancelar.is_set if hasattr(cancelar, "is_set") else cancelar) or (lambda: False)
+        self.caminho, self.n, self.sem_gpu = str(caminho), nucleos(), False
+        self.lido = 0.0              # s decodificados do arquivo original
+        self.sem_imagem = None       # s no fim do arquivo que só têm som
+        self.curtas: list = []       # leituras que pararam antes da hora (quantos s faltaram)
+        self.instantes = 0           # quadros que o showinfo contou no último FFmpeg
+        self._falhou: set = set()
+        self._leitor = None          # o FFmpeg da leitura em curso (rostos._quadros)
+        self._fim = threading.Event()
+
+    def vigiar(self) -> None:
+        """Mandou parar com a leitura esperando um quadro: encerra o FFmpeg, para a resposta não depender do vídeo."""
+        while not self._fim.wait(0.2):
+            if self.parou():
+                p = self._leitor
+                with contextlib.suppress(Exception):
+                    if p is not None and p.poll() is None:
+                        p.kill()
+
+    def terminar(self) -> None:
+        self._fim.set()
+
+    def conferir(self) -> None:
+        if self.parou():
+            raise _Parar()
+
+    def abrir(self):
+        """Dados do vídeo. Em HDR, a medida do brilho (até 4 quadros do 4K, uma vez por arquivo) não segura o cancelar."""
+        from .. import midia   # noqa: PLC0415
+        inf = _info(self.caminho)
+        if inf.hdr:
+            t = threading.Thread(target=midia.filtro_sdr, args=(inf,), daemon=True)
+            t.start()
+            while t.is_alive():
+                t.join(0.2)
+                self.conferir()
+        return inf
+
+    def args(self, args: list) -> list:
+        return _args_limitados(_sem_placa_de_video(args) if self.sem_gpu else args, self.n)
+
+    def abriu(self, proc, caminho=None, dur: float = 0.0) -> None:
+        try:                          # prioridade baixa: a tela e o player vêm antes
+            import psutil   # noqa: PLC0415
+            p = psutil.Process(proc.pid)
+            p.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS if os.name == "nt" else max(p.nice(), 10))
+        except Exception:  # noqa: BLE001
+            pass
+        if caminho is not None:
+            self._leitor = proc
+            if str(caminho) == self.caminho:
+                self.lido += dur
+
+    def leu(self, feito: float, dur: float, fps: float) -> None:
+        self.conferir()
+        if dur - feito <= 1.0 + 2.0 / max(fps, 0.1):
+            return
+        if self.sem_imagem is None:       # o som pode passar do fim da imagem: ali não falta nada
+            self.sem_imagem = max(float(_info(self.caminho).duracao or 0.0) - _tempos_da_imagem(self.caminho)[1], 0.0)
+        if dur - feito > self.sem_imagem + 1.0 + 2.0 / max(fps, 0.1):
+            self.curtas.append(dur - feito)
+
+    def rodar(self, args: list, timeout=None, parado=300.0, duracao=None, cwd=None, original_s: float = 0.0, **_):
+        """Um FFmpeg que obedece ao cancelar. Falhou com a placa de vídeo: repete no processador."""
+        from .. import midia   # noqa: PLC0415
+        tentativas = [self.args(args)]
+        if "-hwaccel" in tentativas[0]:
+            tentativas.append(_sem_placa_de_video(tentativas[0]))
+        for k, cmd in enumerate(tentativas):
+            self.lido += original_s
+            try:
+                return self._rodar(cmd, timeout, max(parado or 0.0, 300.0), duracao, cwd, midia)
+            except RuntimeError:
+                if k == len(tentativas) - 1:
+                    raise
+
+    def _rodar(self, cmd, timeout, parado, duracao, cwd, midia):
+        self.conferir()
+        cmd = [cmd[0], "-progress", "pipe:1", "-nostats"] + cmd[1:]
+        proc = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        self.abriu(proc)
+        self.instantes = 0
+        vigia = midia.Vigia([proc], parado=parado, teto=timeout, nome="ffmpeg")
+        erro: list = []
+
+        def progresso():
+            ultimo = b""
+            for ln in proc.stdout:
+                if ln.startswith(b"out_time_us=") and ln != ultimo:
+                    ultimo = ln
+                    vigia.batida()
+                    with contextlib.suppress(ValueError):
+                        if duracao and int(ln.split(b"=", 1)[1]) / 1e6 >= duracao - 1.5:
+                            vigia.parado = float("inf")          # fechando o arquivo
+
+        def erros():
+            for ln in proc.stderr:
+                self.instantes += b"pts_time:" in ln
+                erro.append(ln)
+                del erro[:-100]
+        fios = [threading.Thread(target=f, daemon=True) for f in (progresso, erros)]
+        for f in fios:
+            f.start()
+        try:
+            while True:
+                try:
+                    proc.wait(timeout=0.2)
+                    break
+                except subprocess.TimeoutExpired:
+                    self.conferir()
+        finally:
+            vigia.parar()
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            for f in fios:
+                f.join(5)
+            proc.stdout.close()
+            proc.stderr.close()
+        if vigia.motivo or proc.returncode != 0:
+            texto = b"".join(erro).decode("utf-8", "replace")
+            raise RuntimeError(f"Falha ao preparar o vídeo: {vigia.motivo or texto[-1500:]}")
+
+    # -------------------------------------------------------------- cópia leve
+    def antes_de_ler(self, caminho, inicio: float, dur: float) -> None:
+        """Garante a cópia leve do pedaço antes de a análise abrir o original."""
+        self.conferir()
+        if str(caminho) == self.caminho and dur > 0.05:
+            self.copia(float(inicio), float(inicio) + float(dur))
+
+    def copia(self, a: float, b: float) -> tuple | None:
+        """(cópia, a0) que cobre [a, b] do original, feita agora se faltar; None = não compensa, ou não deu."""
+        from .. import copia_leve   # noqa: PLC0415
+        inf = _info(self.caminho)
+        lado = _lado_copia(inf)
+        if not copia_leve.ligado() or not copia_leve.precisa(inf, lado):
+            return None
+        dur, m = float(inf.duracao or b), copia_leve.MARGEM
+        a, b = max(0.0, a), min(b, dur)
+        ja = copia_leve.achar(self.caminho, a, b, *copia_leve.dimensoes(inf, lado))
+        if ja:
+            return ja
+        blocos = [(x, y) for x, y in dividir(dur) if max(0.0, x - m) <= a + 1e-3 and b <= min(dur, y + m) + 1e-3]
+        # o bloco em que o pedaço está mais no meio; pedaço fora da divisão: uma cópia só dele
+        x, y = min(blocos, key=lambda p: abs(p[0] + p[1] - a - b)) if blocos else (a, b)
+        if (x, y) in self._falhou or y - x + 2 * m < copia_leve.MIN_TRECHO:
+            return None
+        lidos = min(dur, y + m) - max(0.0, x - m)
+        feito = copia_leve.criar(self.caminho, x, y, inf, lado=lado,
+                                 rodar=lambda *p, **k: self.rodar(*p, **dict(k, original_s=lidos)))
+        if feito is None:
+            self._falhou.add((x, y))
+        return feito
+
+
+def _lado_copia(inf) -> int:
+    """O celular em pé precisa de 960 px de largura: é o tamanho em que as placas são procuradas."""
+    return 960 if inf.altura > inf.largura else 720
+
+
+@contextlib.contextmanager
+def _tarefa(caminho, cancelar=None):
+    from .. import rostos   # noqa: PLC0415
+    if not Path(caminho).is_file():
+        raise RuntimeError(f"Não achei o vídeo {Path(caminho).name}. Ele mudou de lugar?")
+    antes = getattr(rostos._LOCAL, "tarefa", None)
+    t = _Tarefa(caminho, cancelar)
+    fios = rostos.cv2.getNumThreads()
+    rostos._LOCAL.tarefa = t
+    rostos.cv2.setNumThreads(t.n)
+    if cancelar is not None:
+        threading.Thread(target=t.vigiar, daemon=True).start()
+    try:
+        t.conferir()
+        yield t
+    except _Parar:
+        raise Cancelado("O preparo foi interrompido.") from None
+    finally:
+        t.terminar()
+        if antes is not None and antes.caminho == t.caminho:
+            antes.lido += t.lido
+        rostos._LOCAL.tarefa = antes
+        rostos.cv2.setNumThreads(fios)
+
+
+# ------------------------------------------------------------------ arquivos
+def _info(caminho):
+    from .. import copia_leve, midia   # noqa: PLC0415
+    return copia_leve._info(str(caminho)) or midia.info(str(caminho))
+
+
+def _tam(caminho) -> int:
+    return os.stat(caminho).st_size
+
+
+def _id_arquivo(caminho) -> str:
+    st = os.stat(caminho)
+    return f"{Path(caminho).name}|{st.st_size}|{int(st.st_mtime)}"
+
+
+def _parcial(destino: Path) -> Path:
+    """Nome provisório ao lado do destino. Sobra de um processo que morreu é apagada aqui."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    for velho in destino.parent.glob(f"{_escapar(destino.stem)}.*.parcial*"):
+        _apagar(velho)
+    return destino.with_name(f"{destino.stem}.{os.getpid()}.parcial{destino.suffix}")
+
+
+def _escapar(nome: str) -> str:
+    import glob   # noqa: PLC0415
+    return glob.escape(nome)
+
+
+def _apagar(p: Path) -> None:
+    try:
+        shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _por_no_lugar(parcial: Path, destino: Path, tarefa: _Tarefa) -> None:
+    """Troca de uma vez só. No Windows, arquivo aberto por outro programa não deixa: tenta por alguns segundos."""
+    fim = time.monotonic() + ESPERA_ARQUIVO_S
+    while True:
+        try:
+            os.replace(parcial, destino)
+            return
+        except PermissionError:
+            if time.monotonic() >= fim:
+                raise RuntimeError(f"Não consegui gravar {destino.name}: outro programa está com o arquivo aberto. "
+                                   "Feche o vídeo e tente de novo.") from None
+            tarefa.conferir()
+            time.sleep(0.25)
+
+
+@contextlib.contextmanager
+def _gravando(destino: Path, tarefa: _Tarefa):
+    """Dá o arquivo provisório; só vira o destino se tudo terminou."""
+    parcial = _parcial(destino)
+    try:
+        yield parcial
+        if not parcial.is_file() or parcial.stat().st_size < 100:
+            raise RuntimeError(f"O arquivo {destino.name} saiu vazio.")
+        tarefa.conferir()
+        _por_no_lugar(parcial, destino, tarefa)
+    finally:
+        _apagar(parcial)
+
+
+def _chave(*partes) -> str:
+    return hashlib.sha1(json.dumps(partes, sort_keys=True, default=str).encode("utf-8")).hexdigest()[:20]
+
+
+def _sondar(caminho, *campos) -> dict:
+    from .. import midia   # noqa: PLC0415
+    r = midia.rodar([midia.FFPROBE, "-v", "error", "-of", "json", *campos, str(caminho)], timeout=120)
+    return json.loads(r.stdout or b"{}")
+
+
+def _ja_pronto(destino: Path, chave: str) -> bool:
+    """O destino já é exatamente este pedido? (a chave fica gravada dentro do arquivo)"""
+    if not destino.is_file():
+        return False
+    try:
+        return (_sondar(destino, "-show_entries", "format_tags=comment").get("format") or {}).get("tags", {}).get(
+            "comment") == chave
+    except Exception:  # noqa: BLE001  (arquivo estragado: refaz)
+        return False
+
+
+def _tempos_da_imagem(caminho) -> tuple:
+    """(quando a imagem começa, quando acaba), em s do arquivo."""
+    d = _sondar(caminho, "-select_streams", "v:0", "-show_entries", "stream=start_time,duration:format=start_time,duration")
+    s, f = (d.get("streams") or [{}])[0], d.get("format") or {}
+
+    def n(v, padrao=0.0):
+        return tempo._f(v, padrao)
+    ini = max(n(s.get("start_time")) - n(f.get("start_time")), 0.0)
+    return ini, ini + n(s.get("duration"), n(f.get("duration")))
+
+
+# ------------------------------------------------------------------ pedaços
+def dividir(dur: float, passo: float | None = None) -> list:
+    """[(de, ate)] do vídeo: pedaços de ~60 s em segundo cheio; o último engole um resto de menos de 10 s."""
+    dur, passo = float(dur or 0.0), passo or PEDACO_S
+    if dur <= 0:
+        return []
+    n = max(1, math.floor(dur / passo) + (1 if dur % passo >= RESTO_MIN else 0))
+    pontos = [k * passo for k in range(n)] + [dur]
+    return list(zip(pontos, pontos[1:]))
+
+
+def quadros_do_pedaco(de: float, ate: float, dur: float) -> tuple:
+    """(primeiro quadro, um depois do último) na grade do projeto: emendados, os pedaços têm quadro(dur) quadros."""
+    total = tempo.quadro(dur, FPS)
+    q1 = total if ate >= dur - 0.5 / FPS else tempo.quadro(ate, FPS)
+    return min(max(tempo.quadro(de, FPS), 0), total), min(q1, total)
+
+
+def _cobre(faixas, a: float, b: float, folga: float = 0.05) -> bool:
+    ate = a
+    for x, y in sorted((float(p[0]), float(p[1])) for p in faixas):
+        if x > ate + folga:
+            break
+        ate = max(ate, y)
+    return ate >= b - folga
+
+
+def _unir(faixas) -> list:
+    out = []
+    for x, y in sorted((float(p[0]), float(p[1])) for p in faixas):
+        if out and x <= out[-1][1] + 0.05:
+            out[-1][1] = max(out[-1][1], y)
+        else:
+            out.append([x, y])
+    return out
+
+
+# ------------------------------------------------------------------ enquadramento: analisar
+def modo_do_video(corte: dict, video: str) -> str:
+    """O layout pedido para o vídeo (auto | rosto | duplo | cinema)."""
+    e = (corte.get("enquadramento") or {}).get(video) if isinstance(corte.get("enquadramento"), dict) else None
+    m = (e or {}).get("modo") if isinstance(e, dict) else None
+    m = m or corte.get("modo")
+    if not m and corte.get("base"):
+        try:
+            m = corte["base"][video]["enquadramento"]["modo"]
+        except (KeyError, TypeError):
+            m = None
+    return m or "auto"
+
+
+def _sem_rosto(formato: str, modo: str, w: int, h: int) -> str | None:
+    """Layout que não depende dos rostos (não lê o vídeo), ou None."""
+    if formato == "horizontal":
+        return "cinema"
+    if h > w:
+        return "vertical"
+    return "cinema" if modo == "cinema" else None
+
+
+def enquadrar(caminho, video: str, de: float, ate: float, formato: str, modo: str, cfg: dict | None = None,
+              cancelar=None) -> dict:
+    """Rostos, trocas de câmera e a decisão de enquadramento de [de, ate]. Junte os pedaços com juntar_enquadramento: a
+    decisão final olha o vídeo inteiro."""
+    modo = modo if modo in ("auto", "rosto", "duplo", "cinema") else "auto"
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur = float(inf.duracao or ate)
+        de, ate = max(0.0, float(de)), min(float(ate), dur)
+        out = {"versao": VERSAO, "video": video, "tam": _tam(caminho), "dur": round(dur, 3), "w": inf.largura,
+               "h": inf.altura, "formato": formato, "modo": modo, "cobre": [[round(de, 3), round(ate, 3)]],
+               "amostras": [], "trocas": []}
+        if _sem_rosto(formato, modo, inf.largura, inf.altura) is None:
+            out["amostras"], out["trocas"] = _rostos_do_pedaco(caminho, inf, de, ate, tar)
+        return _decidir(out)
+
+
+def _rostos_do_pedaco(caminho, inf, de: float, ate: float, tar: _Tarefa) -> tuple:
+    from .. import config, rostos   # noqa: PLC0415
+    arq = config.CACHE / "destaq" / f"rostos_{_chave(_id_arquivo(caminho), round(de, 3), round(ate, 3), VERSAO)}.json"
+    try:
+        d = json.loads(arq.read_text(encoding="utf-8"))
+        return d["amostras"], d["trocas"]
+    except (OSError, ValueError, KeyError):
+        pass
+    a0 = max(0.0, de - FOLGA_ROSTO)
+    for tentativa in (0, 1):
+        tar.curtas.clear()
+        am = rostos.amostrar(str(caminho), a0, ate, inf)
+        if am and not tar.curtas:
+            break
+        tar.sem_gpu = True                # leitura que não chegou ao fim: de novo, só no processador
+    amostras = [[round(a0 + t, 3), [[round(float(v), 4) for v in f] for f in fs]] for t, fs in am
+                if de - 1e-6 <= a0 + t < ate - 1e-6]
+    trocas = [round(a0 + t, 3) for t in am.trocas or [] if de - 1e-6 <= a0 + t < ate - 1e-6 and a0 + t > 1e-3]
+    if not tar.curtas:
+        _guardar(arq, {"amostras": amostras, "trocas": trocas})
+    return amostras, trocas
+
+
+def _guardar(arq: Path, dados) -> None:
+    from .. import config   # noqa: PLC0415
+    try:
+        arq.parent.mkdir(parents=True, exist_ok=True)
+        config.gravar_atomico(arq, json.dumps(dados))
+    except OSError:
+        pass
+
+
+def juntar_enquadramento(partes: list) -> dict:
+    """Junta os pedaços de enquadrar (do mesmo vídeo, formato e modo) e decide de novo, olhando o vídeo inteiro."""
+    partes = [p for p in partes if p]
+    if not partes:
+        return {}
+    k = ("versao", "tam", "formato", "modo", "w", "h")
+    if any([p.get(x) for x in k] != [partes[0].get(x) for x in k] for p in partes):
+        raise ValueError("Os pedaços do enquadramento são de vídeos ou pedidos diferentes.")
+    out = {x: v for x, v in partes[0].items() if x != "planos"}
+    out["cobre"] = _unir(f for p in partes for f in p["cobre"])
+    out["amostras"] = [v for _, v in sorted({a[0]: a for p in partes for a in p["amostras"]}.items())]
+    out["trocas"] = sorted({t for p in partes for t in p["trocas"]})
+    return _decidir(out)
+
+
+def _amostras(lista, a: float = 0.0, rosto_min: float = 0.0):
+    from .. import rostos   # noqa: PLC0415
+    return rostos.Amostras((t - a, [tuple(f) for f in fs if f[2] >= rosto_min]) for t, fs in lista)
+
+
+def _decidir(enq: dict) -> dict:
+    """Preenche `planos` com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
+    from .. import renderizar as R   # noqa: PLC0415
+    inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], vertical=enq["h"] > enq["w"])
+    fixo = _sem_rosto(enq["formato"], enq["modo"], enq["w"], enq["h"])
+    planos = []
+    for c0, c1 in enq["cobre"]:
+        am = _amostras([a for a in enq["amostras"] if c0 - 1e-6 <= a[0] < c1], c0)
+        if fixo or not am:
+            planos.append(_plano(c0, c1, fixo or "cinema", None, inf))
+            continue
+        am.trocas = [t - c0 for t in enq["trocas"] if c0 < t < c1]
+        lista = R._planos_do_trecho(inf, am, c1 - c0, enq["modo"])
+        if len(lista) == 1:
+            lista = [(0.0, c1 - c0, *R._modo_do_plano(inf, am, enq["modo"]))]
+        for r0, r1, layout, am_p in lista:
+            filtrado = layout == "rosto" and sum(len(f) for _, f in am_p) < sum(
+                len(f) for t, f in am if r0 - 1e-6 <= t < r1 - 1e-6)
+            planos.append(_plano(c0 + r0, c0 + r1, layout, am_p, inf, R.TAM_ROSTO if filtrado else 0.0))
+    enq["planos"] = planos
+    return enq
+
+
+def _plano(de: float, ate: float, layout: str, am, inf, rosto_min: float = 0.0) -> dict:
+    from .. import renderizar as R, rostos   # noqa: PLC0415
+    p = {"de": round(de, 3), "ate": round(ate, 3), "layout": layout}
+    if layout not in ("rosto", "duplo") or not am:
+        return p
+    d = ate - de
+    abertos = [(x, y) for x, y, aberto, _ in R._pedacos([(0.0, d)], am) if aberto]
+    if abertos and sum(y - x for x, y in abertos) >= d - 0.05:       # ninguém no plano todo
+        return dict(p, layout="cinema")
+    alt = R._alt_rosto(am) if layout == "rosto" else None
+    fixo = d <= R.PLANO_CURTO_FIXO
+    cw, _ = R._dims(layout, inf, alt)
+    lados = {"meio": None} if layout == "rosto" else {"esq": "esq", "dir": "dir"}
+    p.update(fixo=fixo, alt=alt, rosto_min=rosto_min, abertos=[[round(de + x, 3), round(de + y, 3)] for x, y in abertos],
+             olhos={k: _arred(rostos.altura_olhos(am, v)) for k, v in lados.items()},
+             centros={k: _enxugar([[round(de + t, 3), round(c, 4)] for (t, _), c in zip(
+                 am, R._trilha(am, v, fixo, cw / inf.largura / 2))]) for k, v in lados.items()})
+    return p
+
+
+def _arred(v):
+    return None if v is None else round(float(v), 4)
+
+
+def _enxugar(pontos: list) -> list:
+    """Tira os pontos do meio de um lugar parado."""
+    return [p for k, p in enumerate(pontos) if k in (0, len(pontos) - 1) or not pontos[k - 1][1] == p[1] == pontos[k + 1][1]]
+
+
+# ------------------------------------------------------------------ enquadramento: usar (render, prévia, janela e base)
+def planos_gravados(corte: dict, video: str, src, a: float, b: float, modo: str) -> list | None:
+    """[(r0, r1, layout, amostras)] de [a, b], relativos a `a`, como renderizar._planos_do_trecho. `amostras.gravado` leva a
+    decisão da base. None = sem base, base de outro pedido ou que não cobre tudo: o render analisa. src None = não confere o arquivo (legenda)."""
+    try:
+        enq = corte["base"][video]["enquadramento"]
+        if modo not in ("auto", "rosto", "duplo") or enq["versao"] != VERSAO or enq["formato"] != "vertical" \
+                or enq["modo"] != modo or (src is not None and enq["tam"] != _tam(src)) or not _cobre(enq["cobre"], a, b):
+            return None
+        meus = [p for p in enq["planos"] if p["ate"] > a + 1e-3 and p["de"] < b - 1e-3]
+        if len(meus) > 1:             # lasca de um plano na ponta do corte: fica com o vizinho
+            meus = [p for p in meus if min(p["ate"], b) - max(p["de"], a) > 0.06] or meus[:1]
+        if not meus or any(p["layout"] not in ("rosto", "duplo", "cinema") for p in meus):
+            return None
+        pontos = [a] + [p["de"] for p in meus[1:]] + [b]
+        out = []
+        for p, x, y in zip(meus, pontos, pontos[1:]):
+            _conferir_plano(p)
+            out.append((x - a, y - a, p["layout"], no_trecho({"plano": p, "amostras": enq["amostras"]}, x, y)))
+        return out
+    except (KeyError, TypeError, ValueError, IndexError, OSError):
+        return None
+
+
+def _conferir_plano(p: dict) -> None:
+    if p["layout"] in ("rosto", "duplo"):
+        for k in ("meio",) if p["layout"] == "rosto" else ("esq", "dir"):
+            if not p["centros"][k] or any(len(x) != 2 for x in p["centros"][k]):
+                raise ValueError("plano sem o lugar do recorte")
+
+
+def no_trecho(gravado: dict, a: float, b: float):
+    """As amostras do pedaço [a, b], no relógio dele, com a decisão da base junto."""
+    p = gravado["plano"]
+    am = _amostras([x for x in gravado["amostras"] if a - 1e-6 <= x[0] < b - 1e-6], a, float(p.get("rosto_min") or 0.0))
+    am.luma, am.trocas, am.gravado = None, None, {"plano": p, "amostras": gravado["amostras"], "a": a}
+    return am
+
+
+def do_plano(amostras) -> dict:
+    """Para editor_render.extras_trecho: a vista da GoPro é escolhida pelo plano inteiro."""
+    g = getattr(amostras, "gravado", None)
+    return {"plano": (g["plano"]["de"], g["plano"]["ate"])} if g else {}
+
+
+def centros(gravado: dict, lado: str | None, ts: list) -> list:
+    """Centro do recorte (fração da largura) nos instantes `ts`, relativos ao trecho."""
+    import numpy as np   # noqa: PLC0415
+    pts = gravado["plano"]["centros"][lado or "meio"]
+    return [float(v) for v in np.interp([gravado["a"] + t for t in ts], [p[0] for p in pts], [p[1] for p in pts])]
+
+
+def olhos(gravado: dict, lado: str | None):
+    return (gravado["plano"].get("olhos") or {}).get(lado or "meio")
+
+
+def comandos_crop(gravado: dict, lado: str | None, nome: str, larg: int, larg_crop: int, dur: float) -> str:
+    """Texto do sendcmd com o x do recorte em cada quadro (vale para 30 e 60 fps); só as mudanças."""
+    linhas, ultimo = [], None
+    ts = [k / 60 for k in range(int(max(dur, 0.0) * 60) + 2)]
+    for t, c in zip(ts, centros(gravado, lado, ts)):
+        x = int(min(max(c * larg - larg_crop / 2, 0), larg - larg_crop))
+        x -= x % 2
+        if x != ultimo:
+            linhas.append(f"{max(t - 0.004, 0.0):.3f} {nome} x {x};")
+            ultimo = x
+    return "\n".join(linhas) + "\n"
+
+
+def pedacos(gravado: dict, rel: list) -> list:
+    """renderizar._pedacos com as aberturas da base: [(ini, fim, aberto, emenda seca)]."""
+    a, abertos = gravado["a"], gravado["plano"].get("abertos") or []
+    out = []
+    for x, y in rel:
+        pontos = sorted({x, y} | {c - a for f in abertos for c in f if x + 0.05 < c - a < y - 0.05})
+        for k, (p0, p1) in enumerate(zip(pontos, pontos[1:])):
+            out.append((p0, p1, any(f[0] <= a + (p0 + p1) / 2 < f[1] for f in abertos), k == 0))
+    return out
+
+
+def tempos_da_legenda(corte: dict, montado: dict) -> dict:
+    """O que a legenda precisa da imagem, no relógio MONTADO, só com corte["base"] e a montagem (tempo.montar_tempo):
+    {"rostos_tempo": [(t, [(cx, cy, meia altura)])], "planos": [(t, layout)]}, os mesmos valores que o render passa para
+    legendas.gerar_ass. Vídeo sem base: rostos vazios e um plano "cinema" por trecho."""
+    from .. import renderizar as R   # noqa: PLC0415
+    fps, formato = montado["fps"], corte.get("formato", "vertical")
+    ow, oh = R.TAMANHOS[formato]
+    trechos = {str(t.get("id") or f"t{k + 1}"): t for k, t in enumerate(corte.get("trechos") or []) if isinstance(t, dict)}
+    infos, k, m = [], 0, montado["montagem"]
+    while k < len(m):
+        j = k                             # um grupo = o trecho até o próximo quadro parado, como no render
+        while j < len(m) and m[j]["trecho"] == m[k]["trecho"] and not m[j].get("parado"):
+            j += 1
+        grupo = m[k:j]
+        herda = k > 0 and m[k - 1]["trecho"] == m[k]["trecho"]
+        if grupo:
+            t = trechos.get(grupo[0]["trecho"]) or {}
+            a = max(float(t.get("inicio") or 0.0), 0.0) if not herda else grupo[0]["ini"]
+            infos += _infos_da_legenda(R, corte, grupo, a, herda, fps, formato)
+        k = max(j, k + 1)
+    return {"rostos_tempo": R._rostos_no_tempo(infos, ow, oh), "planos": R._inicios_planos(infos)}
+
+
+def _infos_da_legenda(R, corte, grupo, a, herda, fps, formato) -> list:
+    v = grupo[0]["video"]
+    modo = modo_do_video(corte, v)
+    enq = ((corte.get("base") or {}).get(v) or {}).get("enquadramento") or {}
+    rel = [((p["ini"] - a), (p["fim"] - a)) for p in grupo]
+    b, w, h = a + rel[-1][1], enq.get("w") or 1920, enq.get("h") or 1080
+    fixo = _sem_rosto(formato, modo, w, h) if enq else "cinema"
+    planos = None if fixo else planos_gravados(corte, v, None, a, b, modo)
+    if not planos:
+        return [{"offset": grupo[0]["em"], "ints": rel, "pedacos": [(x, y, False) for x, y in rel], "modo": fixo or "cinema",
+                 "amostras": [], "herda": herda}]
+    inf = SimpleNamespace(largura=w, altura=h, vertical=h > w)
+    t = {"inicio": a, "fim": b, "_rel": rel, "_n": 1}
+    subs = R._planos_manter(t, planos, a, fps) if len(planos) > 1 else [dict(t, _amostras=planos[0][3], _modo=planos[0][2])]
+    out, em = [], grupo[0]["em"]
+    for s in subs:
+        am = no_trecho(s["_amostras"].gravado, s["inicio"], s["fim"])
+        lay, peds = s["_modo"], pedacos(am.gravado, s["_rel"])
+        if lay in ("rosto", "duplo") and all(p[2] for p in peds):
+            lay, peds = "cinema", [(x, y, False, seca) for x, y, _, seca in peds]
+        alt = R._alt_rosto(am) if lay == "rosto" else None
+        out.append({"offset": em, "ints": s["_rel"], "pedacos": peds, "modo": lay, "amostras": am, "herda": herda,
+                    "inf": inf, "alt_rosto": alt, "fixo": False, "y_a": _y_recorte(R, am.gravado, None, inf, alt),
+                    "amp_cinema": R.AMP_CINEMA_AUTO})
+        em += sum(y - x for x, y in s["_rel"])
+    return out
+
+
+def _y_recorte(R, gravado: dict, lado: str | None, inf, alt) -> int:
+    """O y do recorte em pixels: a mesma conta de renderizar._comandos_enquadramento."""
+    p = gravado["plano"]
+    if p["layout"] != "rosto":
+        return 0                      # no duplo cada metade usa a altura toda
+    _, ch = R._dims("rosto", inf, alt)
+    folga = inf.altura - inf.altura % 2 - ch
+    cy = olhos(gravado, lado)
+    if cy is None or folga <= 0:
+        return folga // 2 // 2 * 2
+    alvo = R.OLHOS_Y_BAIXO if alt and alt < R.ALT_ROSTO else R.OLHOS_Y
+    return int(min(max(cy * inf.altura - alvo * ch, 0), folga)) // 2 * 2
+
+
+# ------------------------------------------------------------------ placas
+def achar_placas(caminho, video: str, de: float, ate: float, cfg: dict | None = None, cancelar=None) -> list:
+    """Placas de [de, ate] (procuradas com folga nas pontas e seguidas para dentro dos vizinhos: a placa que atravessa a
+    divisa fica coberta dos dois lados). O 1º item diz até onde a procura foi. Junte os pedaços com juntar_placas."""
+    from .. import placas   # noqa: PLC0415
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur = float(inf.duracao or ate)
+        de, ate = max(0.0, float(de)), min(float(ate), dur)
+        a, b = max(0.0, de - FOLGA_PLACA), min(dur, ate + FOLGA_PLACA)
+        tentar = {"seguir_em": (round(max(0.0, a - SEGUIR_ALEM), 2), round(min(dur, b + SEGUIR_ALEM), 2)), "com_trocas": True}
+        for tentativa in (0, 1):
+            tar.curtas.clear()
+            achadas = placas.placas_do_trecho(str(caminho), round(a, 2), round(b, 2), inf=inf,
+                                              cortes=(0.0,) if de <= 0 else (), **tentar)
+            if not tar.curtas or tentativa:
+                break
+            # a leitura parou no meio (placa de vídeo, disco): de novo no processador, sem o resultado guardado
+            tar.sem_gpu = True
+            tentar["seguir_em"] = (tentar["seguir_em"][0], round(tentar["seguir_em"][1] - 0.01, 2))
+        if tar.curtas:
+            raise RuntimeError(f"Não consegui ler um pedaço de {Path(caminho).name} para procurar placas.")
+        id0 = int(round(de * 10)) * 1000
+        out = [{"tipo": "cobertura", "video": video, "inicio": round(de, 3), "fim": round(ate, 3), "tam": _tam(caminho),
+                "busca": placas.VERSAO_CACHE, "detector": placas.detector_em_uso(), "unidade": "%",
+                "x": 0, "y": 0, "w": 0, "h": 0}]
+        for p in achadas:
+            if p["fim"] > p["inicio"]:
+                out.append({"video": video, **{k: p[k] for k in ("inicio", "fim", "nota", "n", "t")}, **_em_pct(p),
+                            "trilha": id0 + int(p.get("trilha") or 0)})
+        return out
+
+
+def juntar_placas(partes: list) -> list:
+    """Junta as listas de achar_placas: a mesma placa vista por dois pedaços vira uma trilha só."""
+    marcas: dict = {}
+    itens, donos = [], []
+    for k, parte in enumerate(partes):
+        for p in parte or []:
+            if p.get("tipo") == "cobertura":
+                marcas.setdefault((p["video"], p["tam"], p["busca"], p["detector"]), []).append((p["inicio"], p["fim"]))
+            else:
+                itens.append(p)
+                donos.append(k)
+    pai: dict = {}
+
+    def raiz(x):
+        while pai.get(x, x) != x:
+            x = pai[x]
+        return x
+    ordem = sorted(range(len(itens)), key=lambda i: itens[i]["inicio"])
+    vivos: list = []
+    for i in ordem:
+        p = itens[i]
+        vivos = [j for j in vivos if itens[j]["fim"] >= p["inicio"]]
+        for j in vivos:
+            q = itens[j]
+            if donos[j] != donos[i] and raiz(p["trilha"]) != raiz(q["trilha"]) and _iou(p, q) >= 0.3:
+                x, y = sorted((raiz(p["trilha"]), raiz(q["trilha"])))
+                pai[y] = x
+        vivos.append(i)
+    base = {"unidade": "%", "x": 0, "y": 0, "w": 0, "h": 0}
+    out = [{"tipo": "cobertura", "video": v, "inicio": x, "fim": y, "tam": tam, "busca": bu, "detector": d, **base}
+           for (v, tam, bu, d), fx in marcas.items() for x, y in _unir(fx)]
+    return out + [dict(itens[i], trilha=raiz(itens[i]["trilha"])) for i in ordem]
+
+
+def _em_pct(p: dict) -> dict:
+    return {k: round(float(p[k]) * 100, 3) for k in ("x", "y", "w", "h")}
+
+
+def _em_fracao(p: dict) -> dict:
+    return {k: float(p[k]) / 100 for k in ("x", "y", "w", "h")}
+
+
+def _iou(p: dict, q: dict) -> float:
+    iw = min(p["x"] + p["w"], q["x"] + q["w"]) - max(p["x"], q["x"])
+    ih = min(p["y"] + p["h"], q["y"] + q["h"]) - max(p["y"], q["y"])
+    inter = max(iw, 0.0) * max(ih, 0.0)
+    return inter / max(p["w"] * p["h"] + q["w"] * q["h"] - inter, 1e-9)
+
+
+def areas_gravadas(corte: dict, video: str, src, a: float, b: float) -> list | None:
+    """Áreas de placa de [a, b] para editor_render.areas_borrar (tempos relativos a `a`), ou None = a base não garante este
+    pedaço e a procura tem de ser feita agora. Os pedaços são juntados no relógio do vídeo inteiro, e só depois cortados:
+    a caixa em cada instante é a mesma na base, na janela e no vídeo final."""
+    from .. import editor_render as E, placas   # noqa: PLC0415
+    b_ = corte["base"].get(video) if isinstance(corte.get("base"), dict) else None
+    lista = b_.get("placas") if isinstance(b_, dict) else None
+    if not isinstance(lista, list):
+        return None
+    tam = _tam(src)
+    marcas = [(p["inicio"], p["fim"]) for p in lista if p.get("tipo") == "cobertura" and p.get("tam") == tam
+              and p.get("busca") == placas.VERSAO_CACHE and p.get("video") == video and p.get("unidade") == "%"]
+    if not _cobre(marcas, a, b):
+        return None
+    areas, primeira = [], {}
+    for p in lista:
+        if p.get("tipo") == "cobertura":
+            continue
+        p = dict(p, **_em_fracao(p))
+        vals = [tempo._f(p[k]) for k in ("inicio", "fim", "x", "y", "w", "h")]
+        if None in vals or vals[4] <= 0 or vals[5] <= 0:
+            return None                                   # item estragado: na dúvida, procura de novo
+        if E._ignorada(dict(p, video=video), corte.get("placas_ignoradas")):
+            continue
+        ar = {"x": vals[2], "y": vals[3], "w": vals[4], "h": vals[5], "t0": vals[0], "t1": vals[1], "placa": True,
+              "trilhas": [p["trilha"]]}
+        areas.append(ar)
+        k = p["trilha"]
+        if k not in primeira or ar["t0"] < primeira[k][0]["t0"]:
+            primeira[k] = (ar, float(p.get("t") or ar["t0"]))
+    juntas = E._juntar(areas, E.JUNTAR_PEDACO, E.JUNTAR_FOLGA, "trilha")
+    # corte feito pela pessoa: como no render de sempre, a placa confirmada até 4 s depois dele é borrada desde ele
+    if a > 0 and not corte.get("_pedaco_base") and not _troca_de_plano(b_, a):
+        juntas += [dict(ar, t0=a, t1=ar["t0"]) for ar, t in primeira.values() if a < ar["t0"] and t <= a + placas.INICIO_PERTO]
+    return [dict(p, t0=max(p["t0"] - a, 0.0), t1=min(p["t1"] - a, b - a), gravada=True)
+            for p in juntas if p["t1"] > a and p["t0"] < b]
+
+
+def _troca_de_plano(base: dict, a: float) -> bool:
+    e = base.get("enquadramento")
+    return any(abs(float(p.get("de", -1)) - a) < 0.05 for p in (e.get("planos") if isinstance(e, dict) else None) or [])
+
+
+# ------------------------------------------------------------------ o vídeo inteiro
+def base_completa(corte: dict, caminho, video: str, cfg: dict, dur: float) -> bool:
+    """corte["base"] já tem tudo o que a imagem deste vídeo precisa?"""
+    from .. import editor_render as E   # noqa: PLC0415
+    inf, formato, modo = _info(caminho), corte.get("formato", "vertical"), modo_do_video(corte, video)
+    try:
+        tem_placas = not E.placas_ligadas(corte, cfg) or areas_gravadas(corte, video, caminho, 0.0, dur) is not None
+    except (KeyError, TypeError, ValueError, AttributeError):
+        tem_placas = False
+    return tem_placas and (_sem_rosto(formato, modo, inf.largura, inf.altura) is not None
+                           or bool(corte.get("base")) and planos_gravados(corte, video, caminho, 0.0, dur, modo) is not None)
+
+
+def analisar_video(caminho, video: str, corte: dict, cfg: dict, cancelar=None, progresso=None) -> dict:
+    """{"enquadramento", "placas"} do vídeo inteiro, pedaço a pedaço (o que já foi analisado sai do cache)."""
+    from .. import editor_render as E   # noqa: PLC0415
+    dur, formato, modo = float(_info(caminho).duracao), corte.get("formato", "vertical"), modo_do_video(corte, video)
+    pcs, enq, pl = dividir(dur), [], []
+    for k, (de, ate) in enumerate(pcs):
+        enq.append(enquadrar(caminho, video, de, ate, formato, modo, cfg, cancelar))
+        if E.placas_ligadas(corte, cfg):
+            pl.append(achar_placas(caminho, video, de, ate, cfg, cancelar))
+        if progresso:
+            progresso((k + 1) / len(pcs))
+    return {"enquadramento": juntar_enquadramento(enq), "placas": juntar_placas(pl)}
+
+
+# ------------------------------------------------------------------ imagem
+def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: dict, destino, cancelar=None) -> dict:
+    """Imagem de [de, ate] em 540p, 30 quadros por segundo, sem som e sem legenda, um quadro-chave por segundo.
+    {"arquivo", "quadros", "primeiro_quadro", "fps", "w", "h", "de", "ate", "chave", "reaproveitado", "original_lido_s",
+    "base": a análise feita aqui, ou None}. Chamar de novo com o mesmo pedido e o arquivo no lugar não refaz nada."""
+    from .. import editor_render as E, midia   # noqa: PLC0415
+    destino = Path(destino).resolve()
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur, formato = float(inf.duracao), corte.get("formato", "vertical")
+        nova = None
+        if not base_completa(corte, caminho, video, cfg, dur):
+            nova = analisar_video(caminho, video, corte, cfg, tar.parou)
+            corte = dict(corte, base={**(corte.get("base") or {}), video: nova})
+        ow, oh = TAMANHO[formato]
+        q0, q1 = quadros_do_pedaco(float(de), float(ate), dur)
+        if q1 <= q0:
+            raise ValueError("Pedaço vazio.")
+        a, b = q0 / FPS, min(q1 / FPS, dur)
+        copia = tar.copia(max(0.0, a - 0.2), b) if min(inf.largura, inf.altura) > 1088 or inf.hdr else None
+        fonte = _info(copia[0]) if copia else inf
+        areas = E.extras_trecho(dict(corte, _pedaco_base=True), cfg, video, str(caminho), inf, a, b, "auto", formato, False,
+                                pasta=destino.parent)
+        segs = _segmentos(corte, cfg, caminho, video, inf, q0, q1, formato)
+        chave = _chave(VERSAO_IMAGEM, _id_arquivo(caminho), q0, q1, ow, oh, bool(copia), segs, areas.get("borrar"))
+        out = {"arquivo": str(destino), "quadros": q1 - q0, "primeiro_quadro": q0, "fps": FPS, "w": ow, "h": oh,
+               "de": round(q0 / FPS, 6), "ate": round(q1 / FPS, 6), "chave": chave, "reaproveitado": True, "base": nova}
+        if not _ja_pronto(destino, chave):
+            out["reaproveitado"] = False
+            with _gravando(destino, tar) as parcial:
+                trab = parcial.with_name(parcial.name + ".trab")        # comandos do recorte e máscaras das placas
+                trab.mkdir(parents=True, exist_ok=True)
+                try:
+                    _montar_pedaco(tar, midia, caminho, copia, fonte, areas, segs, q0, q1, ow, oh, chave, trab, parcial)
+                finally:
+                    _apagar(trab)
+        out["original_lido_s"] = round(tar.lido, 1)
+        return out
+
+
+def _segmentos(corte, cfg, caminho, video, inf, q0: int, q1: int, formato: str) -> list:
+    """[{q0, q1, layout, plano, vista}] do pedaço, em quadros do vídeo inteiro."""
+    from .. import editor_render as E   # noqa: PLC0415
+    modo, dur = modo_do_video(corte, video), float(inf.duracao)
+    layout = _sem_rosto(formato, modo, inf.largura, inf.altura)
+    if layout:
+        return [{"q0": q0, "q1": q1, "layout": layout, "plano": None, "vista": None, "manual": modo == "cinema"}]
+    enq, out = corte["base"][video]["enquadramento"], []
+    planos = [p for p in enq["planos"] if p["ate"] > p["de"]]
+    pontos = [0] + [tempo.quadro(p["de"], FPS) for p in planos[1:]] + [tempo.quadro(dur, FPS)]
+    for p, x, y in zip(planos, pontos, pontos[1:]):
+        abertos = p.get("abertos") or []
+        cortes = sorted({x, y} | {q for f in abertos for q in (tempo.quadro(v, FPS) for v in f) if x < q < y})
+        for c0, c1 in zip(cortes, cortes[1:]):
+            s0, s1 = max(c0, q0), min(c1, q1)
+            if s1 <= s0:
+                continue
+            aberto = p["layout"] == "cinema" or any(f[0] <= (c0 + c1) / 2 / FPS < f[1] for f in abertos)
+            vista = E.vista_para(cfg, str(caminho), inf, p["de"], p["ate"]) if aberto and modo != "cinema" else None
+            out.append({"q0": s0, "q1": s1, "layout": "cinema" if aberto else p["layout"], "plano": None if aberto else p,
+                        "vista": vista})
+    return out
+
+
+def _montar_pedaco(tar, midia, caminho, copia, fonte, areas, segs, q0, q1, ow, oh, chave, trab, parcial) -> None:
+    from .. import editor_render as E, renderizar as R   # noqa: PLC0415
+    n = q1 - q0
+    arq, a0 = (str(copia[0]), copia[1]) if copia else (str(caminho), 0.0)
+    ss = round(max(0.0, q0 / FPS - 1.0 - a0), 3)
+    # o quadro 0 do vídeo montado é a primeira imagem do arquivo, mesmo que ela comece um pouco depois do som
+    k0 = tempo.quadro(_tempos_da_imagem(caminho)[0], FPS)
+    borrar = E.filtro_borrar(dict(areas, inf=fonte, pasta_borrar=str(trab) if areas.get("pasta_borrar") else None,
+                                  fps_saida=FPS), "0")
+    filtros = [f"[0:v]{'' if copia else midia.filtro_sdr(fonte)}setpts=PTS+{a0 + ss + EPS_PTS:.4f}/TB,"
+               f"fps={FPS}:start_time={(q0 + k0) / FPS:.6f},tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
+               f"setpts=N/({FPS}*TB){borrar}[limpo]",
+               "[limpo]" + (f"split={len(segs)}" if len(segs) > 1 else "null") + "".join(f"[e{j}]" for j in range(len(segs)))]
+    for j, s in enumerate(segs):
+        filtros.append(f"[e{j}]trim=start_frame={s['q0'] - q0}:end_frame={s['q1'] - q0},setpts=PTS-STARTPTS[s{j}]")
+        cmds, ys, alt = ["", ""], [0, 0], None
+        if s["plano"]:
+            p, lay = s["plano"], s["layout"]
+            alt = p.get("alt") if lay == "rosto" else None
+            g = {"plano": p, "amostras": [], "a": s["q0"] / FPS}
+            cw, _ = R._dims(lay, fonte, alt)
+            for k, lado in enumerate((None,) if lay == "rosto" else ("esq", "dir")):
+                cmds[k] = f"cmd_{'ab'[k]}{j}.txt"
+                (trab / cmds[k]).write_text(comandos_crop(g, lado, f"crop@c{'ab'[k]}{j}", fonte.largura, cw,
+                                                          (s["q1"] - s["q0"]) / FPS), encoding="utf-8")
+                ys[k] = _y_recorte(R, g, lado, fonte, alt)
+        amp = R.AMP_CINEMA_MANUAL if s.get("manual") else R.AMP_CINEMA_AUTO
+        filtros.append(R._filtro_layout(j, s["layout"], fonte, ow, oh, cmds[0], cmds[1], ys[0], ys[1], amp, alt, s["vista"]))
+        filtros.append(f"[lay{j}]setsar=1,format=yuv420p[p{j}]")
+    filtros.append("".join(f"[p{j}]" for j in range(len(segs))) + f"concat=n={len(segs)}:v=1:a=0[v]")
+    (trab / "filtro.txt").write_text(";\n".join(filtros), encoding="utf-8")
+    lidos = 0.0 if copia else n / FPS + 2.0
+    tar.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{ss:.3f}", "-t", f"{n / FPS + 3.0:.3f}"]
+              + ([] if copia else midia.HWACCEL) + ["-i", str(Path(arq).resolve())] + midia.args_filtro_arquivo("filtro.txt")
+              + ["-map", "[v]", "-an", "-c:v", "libx264", "-preset", "veryfast", "-crf", "24", "-bf", "0", "-g", str(FPS),
+                 "-keyint_min", str(FPS), "-sc_threshold", "0", "-pix_fmt", "yuv420p", *midia.TAGS_BT709, "-r", str(FPS),
+                 "-video_track_timescale", "15360", "-map_metadata", "-1", "-metadata", f"comment={chave}",
+                 "-movflags", "+faststart", "-f", "mp4", str(parcial)],
+              timeout=300.0 + 60.0 * n / FPS, duracao=n / FPS, cwd=str(trab), original_s=lidos)
+
+
+# ------------------------------------------------------------------ som
+def faixas_do_som(corte: dict, video: str, palavras: list, cfg: dict, dur: float) -> list:
+    """[(ini, fim)] sem a voz no vídeo inteiro: as mesmas faixas que o render cala e bipa (palavrão do canal, dado pessoal
+    marcado), inclusive nos pedaços cortados, que a pessoa pode devolver."""
+    from .. import editor_render as E, pausas, renderizar as R   # noqa: PLC0415
+    c = dict(corte, _plano_versao=2, trechos=[{"video": video, "inicio": 0.0, "fim": dur}])
+    E.garantir_palavroes(c, {video: {"palavras": palavras}}, cfg)
+    out = []
+    for oa, ob, motivo, v, acao in R._itens_ocultar(c):
+        if v not in (None, video) or acao != "bipar":
+            continue
+        if motivo == "palavrao":
+            dentro = [w for w in palavras if oa <= (float(w[0]) + pausas._fim_real(w)) / 2 <= ob]
+            fx = (min(float(w[0]) for w in dentro), max(pausas._fim_real(w) for w in dentro)) if dentro else (oa, ob)
+        else:
+            dentro = [w for w in palavras if w[0] < ob and pausas._fim_real(w) > oa]
+            fx = (min([oa] + [float(w[0]) - 0.04 for w in dentro]), max([ob] + [pausas._fim_real(w) + 0.04 for w in dentro]))
+        x, y = max(fx[0], 0.0), min(fx[1], dur)
+        if y > x:
+            out.append((x, y))
+    return sorted(out)
+
+
+def _rampas(faixas: list) -> str:
+    """Expressão do FFmpeg: 1 dentro das faixas, rampa de 10 ms nas pontas (a mesma do render). Em árvore: com centenas de
+    bipes, cada amostra do som só calcula as faixas vizinhas."""
+    if len(faixas) <= 3:
+        return "+".join(f"clip((t-{a:.3f})/0.01,0,1)*clip(({b:.3f}-t)/0.01,0,1)" for a, b in faixas) or "0"
+    m = len(faixas) // 2
+    return f"if(lt(t,{(faixas[m - 1][1] + faixas[m][0]) / 2:.4f}),{_rampas(faixas[:m])},{_rampas(faixas[m:])})"
+
+
+def _palavras(corte: dict, video: str, falas) -> list | None:
+    f = falas if falas is not None else corte.get("falas")
+    f = f.get(video) if isinstance(f, dict) else None
+    return f.get("palavras") if isinstance(f, dict) else f
+
+
+def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=None, falas: dict | None = None) -> dict:
+    """Som do vídeo inteiro em .m4a: voz limpa, volume de publicação e bipe. `falas` = {video: [[ini, fim, palavra, prob]]}
+    (ou corte["falas"]). Sem a fala não dá para achar palavrão: sai só com o que já estiver em corte["ocultar"], e
+    "falta_fala" avisa que o som precisa ser refeito quando a transcrição chegar.
+    {"arquivo", "segundos", "faixas", "bipe", "tem_som", "falta_fala", "chave", "reaproveitado"}"""
+    from .. import midia   # noqa: PLC0415
+    destino = Path(destino).resolve()
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur = tempo.quadro(float(inf.duracao), FPS) / FPS
+        palavras = _palavras(corte, video, falas)
+        faixas = _unir_exato(faixas_do_som(corte, video, palavras or [], cfg, dur))
+        bipe = str(cfg.get("ocultar_som", "bipe")).lower() != "silencio"
+        limpar = bool(cfg.get("limpar_audio", True))
+        chave = _chave("som", 1, _id_arquivo(caminho), faixas, bipe, limpar)
+        out = {"arquivo": str(destino), "segundos": round(dur, 3), "faixas": [[round(x, 3), round(y, 3)] for x, y in faixas],
+               "bipe": bipe, "tem_som": bool(inf.tem_audio), "chave": chave, "reaproveitado": True,
+               "falta_fala": palavras is None and bool(inf.tem_audio) and bool(cfg.get("bipe_palavrao"))}
+        if _ja_pronto(destino, chave):
+            return out
+        out["reaproveitado"] = False
+        env = _rampas(faixas)
+        if inf.tem_audio:
+            mudo = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same," if faixas else ""
+            limpeza = "highpass=f=70,afftdn=nr=14:nf=-30," if limpar else ""
+            f = (f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,{mudo}{limpeza}{LUFS},"
+                 f"aresample=48000[voz]")
+            if faixas and bipe:
+                f += (f";aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={dur:.3f},"
+                      "aformat=sample_fmts=fltp:channel_layouts=stereo[bipe];[voz][bipe]amix=inputs=2:normalize=0:"
+                      "duration=first,alimiter=limit=0.75:level=disabled:latency=1,aresample=48000[mix]")
+            f += f";{'[mix]' if faixas and bipe else '[voz]'}apad=whole_dur={dur:.6f},atrim=end={dur:.6f}[a]"
+            entrada = ["-vn", "-i", str(Path(caminho).resolve())]
+        else:
+            f, entrada = "[0:a]anull[a]", ["-f", "lavfi", "-t", f"{dur:.6f}", "-i", "anullsrc=r=48000:cl=stereo"]
+        with _gravando(destino, tar) as parcial:
+            filtro = parcial.with_name(parcial.name + ".txt")
+            filtro.write_text(f, encoding="utf-8")
+            try:
+                tar.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + entrada
+                          + midia.args_filtro_arquivo(filtro.name) + ["-map", "[a]", "-c:a", "aac", "-b:a", "128k", "-ar", "48000",
+                          "-map_metadata", "-1", "-metadata", f"comment={chave}", "-movflags", "+faststart", "-f", "ipod", str(parcial)],
+                          timeout=600.0 + 5.0 * dur, duracao=dur, cwd=str(filtro.parent))
+            finally:
+                _apagar(filtro)
+        return out
+
+
+def _unir_exato(faixas: list) -> list:
+    out: list = []
+    for x, y in faixas:
+        if out and x <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], y))
+        else:
+            out.append((x, y))
+    return out
+
+
+# ------------------------------------------------------------------ miniaturas
+def tira_de_miniaturas(caminho, destino, passo_s: float = 2.0, altura: int = 54, cancelar=None) -> dict:
+    """Uma imagem só, com uma linha de miniaturas: a de número k mostra o vídeo em k * passo_s. Lê só os quadros-chave.
+    {"url" (nome do arquivo), "passo_s", "w", "h", "n"}. Vídeo longo demais para uma linha: o passo aumenta (use o que veio)."""
+    from .. import midia   # noqa: PLC0415
+    destino = Path(destino).resolve()
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur, h = float(inf.duracao), int(altura) // 2 * 2
+        w = max(int(round(h * inf.largura / max(inf.altura, 1) / 2)) * 2, 2)
+        cabe = LARG_TIRA_MAX // w
+        passo = max(float(passo_s), 0.1)
+        if math.ceil(dur / passo - 1e-6) > cabe:
+            passo = math.ceil(dur / cabe * 10) / 10
+        n = max(1, math.ceil(dur / passo - 1e-6))
+        chave = _chave("tira", 1, _id_arquivo(caminho), passo, w, h, n)
+        out = {"url": destino.name, "passo_s": passo, "w": w, "h": h, "n": n}
+        if _marca_da_tira(destino) == chave:
+            return out
+        with _gravando(destino, tar) as parcial:
+            for so_chave in (True, False):
+                tar.rodar(
+                    [midia.FFMPEG, "-hide_banner", "-loglevel", "info", "-y"] + (["-skip_frame", "nokey"] if so_chave else [])
+                    + midia.HWACCEL + ["-i", str(caminho), "-map", "0:v:0", "-an", "-sn", "-vf",
+                                       f"scale={w}:{h}:flags=area,{midia.filtro_sdr(inf)}showinfo=checksum=0,"
+                                       f"fps=1000/{round(passo * 1000)}:start_time=0,tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
+                                       f"tile={n}x1,format=yuvj420p", "-frames:v", "1", "-q:v", "4", "-f", "mjpeg", str(parcial)],
+                    timeout=300.0 + 5.0 * dur, original_s=0.0 if so_chave else dur)
+                # quadro-chave raro (menos de um por miniatura): as miniaturas sairiam repetidas; lê o vídeo todo
+                if tar.instantes >= 0.6 * n or not so_chave:
+                    break
+            with open(parcial, "ab") as f:                 # depois do fim do JPEG: os leitores ignoram
+                f.write(f"destaq:{chave}".encode())
+        return out
+
+
+def _marca_da_tira(destino: Path) -> str:
+    try:
+        with open(destino, "rb") as f:
+            f.seek(-27, os.SEEK_END)
+            fim = f.read().decode("ascii", "ignore")
+        return fim[7:] if fim.startswith("destaq:") else ""
+    except (OSError, ValueError):
+        return ""

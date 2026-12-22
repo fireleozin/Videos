@@ -59,17 +59,17 @@ def _info(caminho: str):
     return _infos[chave]
 
 
-def precisa(inf) -> bool:
+def precisa(inf, lado: int = LADO) -> bool:
     """Só vale a pena acima de 720p."""
-    return inf is not None and min(int(inf.largura or 0), int(inf.altura or 0)) > LADO
+    return inf is not None and min(int(inf.largura or 0), int(inf.altura or 0)) > lado
 
 
-def dimensoes(inf) -> tuple:
+def dimensoes(inf, lado: int = LADO) -> tuple:
     """(largura, altura) da cópia: lado menor 720, mesma proporção da tela (pares, para o H.264)."""
     w, h = int(inf.largura), int(inf.altura)
     if w >= h:
-        return max(2, int(round(LADO * w / h / 2)) * 2), LADO
-    return LADO, max(2, int(round(LADO * h / w / 2)) * 2)
+        return max(2, int(round(lado * w / h / 2)) * 2), lado
+    return lado, max(2, int(round(lado * h / w / 2)) * 2)
 
 
 def _id(caminho: str) -> str | None:
@@ -114,20 +114,22 @@ def achar(caminho: str, inicio: float, fim: float, largura: int = 0, altura: int
     return melhor[0], melhor[1]
 
 
-def criar(caminho: str, inicio: float, fim: float, inf=None) -> tuple | None:
-    """Faz (ou reaproveita) a cópia leve de [inicio, fim] (+ margem). (cópia, a0) ou None se não compensa/falhou."""
+def criar(caminho: str, inicio: float, fim: float, inf=None, lado: int = LADO, rodar=None) -> tuple | None:
+    """Faz (ou reaproveita) a cópia leve de [inicio, fim] (+ margem). (cópia, a0) ou None se não compensa/falhou.
+    Destaq Cut (destaq/base.py): `rodar` = quem roda o FFmpeg (dá para cancelar); nesse caso a cópia sempre tem a margem
+    e guarda o instante exato de cada quadro (celular com fps variável), porque a base é montada a partir dela."""
     if not ligado():
         return None
     inf = inf if inf is not None else _info(caminho)
-    if not precisa(inf):
+    if not precisa(inf, lado):
         return None
     dur_total = float(inf.duracao or 0) or float(fim)
     a0 = max(0.0, float(inicio) - MARGEM)
     b0 = min(dur_total, float(fim) + MARGEM)
     if b0 - a0 < MIN_TRECHO or b0 - a0 > MAX_TRECHO:
         return None
-    w, h = dimensoes(inf)
-    ja = achar(caminho, inicio, fim, w, h)
+    w, h = dimensoes(inf, lado)
+    ja = achar(caminho, a0 if rodar else inicio, b0 if rodar else fim, w, h)
     if ja:
         return ja
     ident = _id(caminho)
@@ -140,11 +142,11 @@ def criar(caminho: str, inicio: float, fim: float, inf=None) -> tuple | None:
     args = ([midia.FFMPEG, "-v", "error", "-y", "-ss", f"{a0:.3f}", "-t", f"{b0 - a0:.3f}"] + midia.HWACCEL
             + ["-i", str(caminho), "-map", "0:v:0", "-an", "-sn", "-dn",
                "-vf", f"{midia.filtro_sdr(inf)}scale={w}:{h}:flags=bicubic,setsar=1,format=yuv420p"]
-            + sincronia + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", str(gop),
+            + sincronia + (["-enc_time_base", "1:90000"] if rodar else []) + ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-g", str(gop),
                            "-map_metadata", "-1", "-movflags", "+faststart", "-f", "mp4", str(parcial)])
     try:
         pasta().mkdir(parents=True, exist_ok=True)
-        midia.rodar(args, timeout=120.0 + 4.0 * (b0 - a0), parado=90.0, duracao=b0 - a0)
+        (rodar or midia.rodar)(args, timeout=120.0 + 4.0 * (b0 - a0), parado=90.0, duracao=b0 - a0)
         if not parcial.exists() or parcial.stat().st_size < 1000:
             raise RuntimeError("cópia vazia")
         os.replace(parcial, destino)
@@ -155,6 +157,12 @@ def criar(caminho: str, inicio: float, fim: float, inf=None) -> tuple | None:
         except OSError:
             pass
         return None
+    except BaseException:       # cancelado no meio (destaq/base.py): não deixa sobra
+        try:
+            parcial.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
     return destino, a0
 
 

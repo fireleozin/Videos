@@ -12,6 +12,7 @@ Detecções seguidas no mesmo lugar viram uma trilha [inicio, fim] com a caixa q
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import os
 import threading
@@ -199,15 +200,22 @@ def _avisar_leitura(t: float, dur: float) -> None:
             pass
 
 
-def _ler(caminho: str, inicio: float, dur: float, fps_leitura: float, inf, achar, reduzir=None) -> list:
+def _ler(caminho: str, inicio: float, dur: float, fps_leitura: float, inf, achar, reduzir=None,
+         trocas: list | None = None) -> list:
     """Lê os quadros de [inicio, inicio+dur] e roda `achar(img) -> [(x, y, w, h, nota)]` em pixels do quadro lido.
     Devolve [{t, x, y, w, h, nota, rosto}] em frações; `rosto` = a caixa cai em cima de um rosto (marcado, não
-    tirado: quem decide é a trilha, ver montar_trilhas)."""
+    tirado: quem decide é a trilha, ver montar_trilhas). `trocas`: recebe os instantes (no vídeo) de troca de câmera."""
     from . import rostos   # noqa: PLC0415  (leitor de quadros já girado como aparece na tela)
     lw, lh = reduzir or (LARGURA, int(LARGURA * inf.altura / max(inf.largura, 1)) // 2 * 2)
     out = []
     guardar = reduzir is None and getattr(_GUARDA, "q", None) is not None
-    for t, img in rostos._quadros(caminho, float(inicio), dur, fps_leitura, lw, lh, midia.filtro_sdr(inf)):
+    ler, rel = (caminho, float(inicio), dur, fps_leitura, lw, lh, midia.filtro_sdr(inf)), []
+    leitura = None
+    if trocas is not None:
+        leitura = rostos._quadros(*ler, rel)
+        prim = next(leitura, None)
+        leitura = itertools.chain([prim], leitura) if prim is not None else None     # None = FFmpeg sem o scdet
+    for t, img in leitura or rostos._quadros(*ler):
         _avisar_leitura(t, dur)
         if guardar:
             _guardar(caminho, float(inicio) + float(t), img)
@@ -220,6 +228,8 @@ def _ler(caminho: str, inicio: float, dur: float, fps_leitura: float, inf, achar
             out.append({"t": round(float(inicio) + float(t), 3), "x": round(float(x) / lw, 4),
                         "y": round(float(y) / lh, 4), "w": round(float(w) / lw, 4), "h": round(float(h) / lh, 4),
                         "nota": round(float(nota), 3), "rosto": bool(perto)})
+    if trocas is not None:
+        trocas[:] = sorted(round(float(inicio) + x, 3) for x in rel if 0 < x < dur)
     return out
 
 
@@ -245,7 +255,8 @@ def _juntar_janelas(js: list) -> list:
     return out
 
 
-def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None, densos=()) -> list:
+def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=None, densos=(),
+             trocas: list | None = None) -> list:
     """Detecções [{t, x, y, w, h, nota, rosto}] (t no vídeo de origem; caixa em fração do quadro).
     1ª leitura a cada `passo` s; onde aparece qualquer candidata, lê de novo ±1,5 s a cada 4 quadros (acompanha a
     placa enquanto a câmera mexe e preenche os buracos entre as leituras). 1.7.3: os primeiros DENSO_INICIO s da
@@ -255,7 +266,9 @@ def detectar(caminho: str, inicio: float, fim: float, passo: float = 1.0, inf=No
     b = min(float(fim), inf.duracao or float(fim))
     if b - a <= 0.05:
         return []
-    out = _ler(caminho, a, b - a, 1.0 / max(passo, 0.2), inf, detectar_quadro)
+    out = _ler(caminho, a, b - a, 1.0 / max(passo, 0.2), inf, detectar_quadro,
+               **({} if trocas is None else {"trocas": trocas}))
+    densos = [*(densos or ()), *(trocas or ())]
     fps_denso = (inf.fps or 30.0) / PASSO_DENSO_Q
     if fps_denso > 1.0 / max(passo, 0.2):
         vistos = {round(d["t"], 2) for d in out}
@@ -722,7 +735,7 @@ def estender_pontas(trs: list, extra: float = ANTES_DEPOIS) -> list:
     return out
 
 
-def detectar_ia(caminho: str, inicio: float, fim: float, inf=None) -> tuple:
+def detectar_ia(caminho: str, inicio: float, fim: float, inf=None, trocas: list | None = None) -> tuple:
     """Detector melhor (placas_ia, se baixado): a cada 5 quadros, no tamanho que o modelo usa. (dets, fps)."""
     from . import placas_ia   # noqa: PLC0415
     inf = inf or midia.info(caminho)
@@ -735,7 +748,7 @@ def detectar_ia(caminho: str, inicio: float, fim: float, inf=None) -> tuple:
     r = min(lw / inf.largura, lh / inf.altura, 1.0)
     w, h = max(int(inf.largura * r) // 2 * 2, 2), max(int(inf.altura * r) // 2 * 2, 2)
     dets = _ler(caminho, float(inicio), dur, fps / placas_ia.PASSO_QUADROS, inf,
-                lambda img: placas_ia.detectar_quadro(img, sess), (w, h))
+                lambda img: placas_ia.detectar_quadro(img, sess), (w, h), trocas=trocas)
     return dets, fps
 
 
@@ -799,12 +812,14 @@ def limpar_caches_antigos(agora: float | None = None, maximo: int = 5000) -> int
 
 
 def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | None = None, inf=None,
-                     cortes=()) -> list:
+                     cortes=(), seguir_em: tuple | None = None, com_trocas: bool = False) -> list:
     """trilhas(detectar(...)) com cache em disco (o mesmo trecho não é lido duas vezes: prévia e render final).
     Com o detector melhor baixado e ligado (placas_ia), usa ele; se ele falhar, cai no simples.
     1.7.3: `cortes` = instantes onde começa um trecho de verdade dentro de [inicio, fim] (lidos com mais cuidado; a
     placa confirmada perto deles é borrada desde eles). Toda placa confirmada é seguida pela aparência para trás e
-    para frente (seguir_trilha)."""
+    para frente (seguir_trilha).
+    Destaq Cut (vídeo analisado em pedaços): `seguir_em` = (de, ate) até onde a placa é seguida, além de [inicio, fim];
+    `com_trocas` = troca de câmera dentro do vídeo conta como começo de trecho."""
     detector = detector_em_uso()
     if passo is None:
         passo = PASSO_CV if detector == "cv" else 1.0
@@ -812,7 +827,8 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     try:
         st = os.stat(caminho)
         chave = hashlib.sha1(f"{caminho}|{st.st_size}|{int(st.st_mtime)}|{float(inicio):.2f}|{float(fim):.2f}|"
-                             f"{passo}|{detector}|{cortes}|v{VERSAO_CACHE}".encode()).hexdigest()[:20]
+                             f"{passo}|{detector}|{cortes}|v{VERSAO_CACHE}{f'|{seguir_em}|{com_trocas}' if seguir_em or com_trocas else ''}"
+                             .encode()).hexdigest()[:20]
     except OSError:
         return []
     pasta = config.CACHE / "placas"
@@ -833,12 +849,15 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     except (OSError, ValueError):
         pass
     lido = {"inf": inf}
+    trocas = [] if com_trocas else None
 
     def seguir_lote(trs):
         if lido["inf"] is None:
             lido["inf"] = midia.info(caminho)
         i_ = lido["inf"]
-        return seguir_trilhas(caminho, i_, trs, float(inicio), min(float(fim), i_.duracao or float(fim)), cortes)
+        de, ate = seguir_em or (inicio, fim)
+        return seguir_trilhas(caminho, i_, trs, float(de), min(float(ate), i_.duracao or float(ate)),
+                              (*cortes, *(trocas or ())))
 
     def seguir(tr):
         return seguir_lote([tr])[0]
@@ -846,7 +865,7 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
 
     _GUARDA.q = {"caminho": caminho, "t": {}}
     try:
-        res, caiu = _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir)
+        res, caiu = _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir, trocas)
     finally:
         _GUARDA.q = None
     if caiu:
@@ -859,19 +878,21 @@ def placas_do_trecho(caminho: str, inicio: float, fim: float, passo: float | Non
     return res
 
 
-def _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir):
+def _placas_sem_cache(caminho, inicio, fim, passo, inf, cortes, detector, seguir, trocas=None):
     res = None
     if detector != "cv":
         try:
             from . import placas_ia   # noqa: PLC0415
-            dets, fps = detectar_ia(caminho, inicio, fim, inf)
-            res = placas_ia.trilhas(dets, fps, seguir=seguir, cortes=cortes)
+            dets, fps = detectar_ia(caminho, inicio, fim, inf, **({} if trocas is None else {"trocas": trocas}))
+            res = placas_ia.trilhas(dets, fps, seguir=seguir, cortes=(*cortes, *(trocas or ())))
         except Exception as e:  # noqa: BLE001  (modelo com problema: o simples resolve, e o próximo uso tenta de novo)
             from . import vcredist   # noqa: PLC0415  (1.6.1: DLL do Visual C++ faltando)
             dica = vcredist.mensagem_dll(e, "o detector de placas melhor")
             print(f"[placas] detector melhor falhou ({dica or e}); usando o simples", flush=True)
             res = None
     if res is None:
-        res = trilhas(detectar(caminho, inicio, fim, passo, inf, densos=cortes), passo, seguir=seguir, cortes=cortes)
+        dets = detectar(caminho, inicio, fim, passo, inf, densos=cortes,
+                        **({} if trocas is None else {"trocas": trocas}))
+        res = trilhas(dets, passo, seguir=seguir, cortes=(*cortes, *(trocas or ())))
         return res, detector != "cv"
     return res, False
