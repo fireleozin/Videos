@@ -296,12 +296,18 @@ def apagar_placas_ia():
 def _gancho_sem_ia(texto: str, cfg: dict) -> str:
     from . import canais, heuristica, textos   # noqa: PLC0415
     frases = [f.strip() for f in re.split(r"(?<=[.!?])\s+", texto) if len(f.strip()) >= 12]
-    neutro = not canais.eh_motorista(cfg, cfg.get("canal"))
-    if neutro:                                  # 1.7.4: endereço, telefone e nome de outra pessoa não viram título
-        frases = [f for f in frases if heuristica.frase_publica(f, cfg, palavrao=True)]
+    if not canais.eh_motorista(cfg, cfg.get("canal")):
+        # 1.7.4: endereço, telefone, nome de outra pessoa e voz do GPS não viram título, nem a frase cortada no ar. Quem
+        # pode ser nome de alguém ("O Neymar…", nível 1) só entra se não houver outra frase
+        niveis = [(f, heuristica.nivel_publico(f, cfg, palavrao=True)) for f in frases if not heuristica.GPS_NEUTRO.match(f)]
+        for nivel in (2, 1):
+            for g, corte in (textos._recortar(f) for f, n in niveis if n == nivel):
+                if corte != "quebrada" and len(g) >= 12 and not textos.CUMPRIMENTO.search(g):
+                    return g
+        return "Meu corte"
     for f in frases[:4]:
         try:
-            g = textos.limpar(f, neutro=neutro)
+            g = textos.limpar(f)
         except Exception:  # noqa: BLE001
             g = f[:44]
         if len(g) >= 12:

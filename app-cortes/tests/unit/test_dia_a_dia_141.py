@@ -140,7 +140,7 @@ def test_pedido_entra_no_prompt_e_aviso_vai_para_o_cfg(monkeypatch):
     cfg = {"pedido": "um corte só da história do brinco"}
     selecionar.escolher(_videos_falsos(), cfg, "regras")
     assert "história do brinco" in visto["sistema"] and "aviso_pedido" in visto["schema"]["properties"]
-    assert visto["sistema"].index("regras") < visto["sistema"].index("PEDIDO DA DONA")
+    assert visto["sistema"].index("regras") < visto["sistema"].index("PEDIDO DE QUEM CUIDA DO CANAL")
     assert cfg["_aviso_pedido"].startswith("Não deu para")
     # sem pedido: o prompt e o schema de sempre
     cfg2 = {}

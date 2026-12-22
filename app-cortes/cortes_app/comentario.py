@@ -61,6 +61,8 @@ def sugerir(c: dict, tema: str | None = None, semente: str = "") -> str:
         return "A parte 2 já está no perfil (ou sai hoje). Quem acha que acaba bem? 👇"
     if parte and parte.get("n") == 2:
         return "Viu a parte 1? Está no perfil. O que você achou do final? 👇"
+    if c.get("exige_consentimento") and not motorista:    # vida de outra pessoa (doença, dívida): nada de "como termina?"
+        return "Já passou por algo parecido? Conta aqui embaixo 👇"
     # fora do canal de motorista, "reserva", "rendeu", "caixinha", "meta" e "resultado" são palavras comuns (receita,
     # treino, conversa): só investimento e dinheiro ditos com todas as letras
     if re.search(r"invest|cdb|tesouro|caixinha|reserva|rend(eu|imento)" if motorista else

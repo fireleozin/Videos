@@ -135,7 +135,7 @@ export function EscolhaAudioEdicao({ caminhos, valor, mudar }: { caminhos: strin
       ]} />
       <p className="mt-2 text-[13px] leading-5 text-texto3">
         {valor.fonte === 'video'
-          ? 'O som é o que foi gravado junto com o vídeo (como sempre).'
+          ? 'O som é o que foi gravado junto com o vídeo.'
           : 'Você gravou a narração à parte (ex.: no celular, assistindo o vídeo). A narração fica na frente; o som do vídeo continua baixinho por baixo, nunca some.'}
       </p>
 

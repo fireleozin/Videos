@@ -720,13 +720,16 @@ def _fim(palavra) -> bool:
 
 
 def _palavras_gps(v: dict) -> set:
-    """Índices das palavras ditas pela voz do GPS/app (o segmento inteiro é voz de navegação)."""
+    """Índices das palavras ditas pela voz do GPS/app (o segmento inteiro é voz de navegação; fora do canal de motorista,
+    só a frase inteira: heuristica.palavras_de_gps)."""
     if "_gps_idx" in v:
         return v["_gps_idx"]
-    from .heuristica import GPS, GPS_NEUTRO
-    voz_gps = GPS_NEUTRO if v.get("_neutro") else GPS
+    from .heuristica import GPS, palavras_de_gps
+    if v.get("_neutro"):
+        v["_gps_idx"] = palavras_de_gps(v["transcricao"])
+        return v["_gps_idx"]
     segs = [(float(s["ini"]), float(s["fim"])) for s in v["transcricao"].get("segmentos", [])
-            if voz_gps.search(s["texto"])]
+            if GPS.search(s["texto"])]
     idx = {k for k, w in enumerate(v["transcricao"].get("palavras") or [])
            if any(x - 0.05 <= float(w[0]) < y for x, y in segs)}
     v["_gps_idx"] = idx
