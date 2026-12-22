@@ -44,7 +44,7 @@ FORA_DA_IA = {"musica.inserir": "a pessoa escolhe a música: a IA só mostra o b
 # o que é botão do app: a IA aponta qual, a pessoa toca. id -> (rótulo, frase)
 ATALHOS = {
     "nao_mexer": ("", "Não mexi em nada."),
-    "desfazer": ("Desfazer", "Desfaço o último pedido"),
+    "desfazer": ("Desfazer", ""),
     "refazer": ("Refazer", "Refaço o que foi desfeito."),
     "ver": ("Ver este momento", "Olha como está ficando."),
     "gerar": ("Gerar o vídeo", "Gero o vídeo com tudo o que está aqui."),
@@ -56,6 +56,8 @@ ATALHOS = {
     "borrar": ("Marcar no vídeo", "Marque no vídeo o que é para borrar: o borrão acompanha."),
     "mover_imagem": ("Mover a imagem", "Arrume a imagem por aqui."),
     "narracao": ("Gravar narração", "Grave a sua voz por aqui.")}
+# o que a tabela não deixa a IA fazer, mas o chat sem IA faz: vira um botão com a frase pronta, e a pessoa manda
+POR_FRASE = {"trecho.repetir": "trecho.copiar"}
 OPS_IA = tuple(k for k, v in ACOES.items() if _ops.OPS[v]["ia"])
 
 
@@ -66,12 +68,15 @@ def _obj(props: dict) -> dict:
 _TXT = {"type": "string"}
 _QUANDO = _obj({"em": {"type": "string", "enum": ["fala", "tempo", "agulha", "inicio", "fim", "item", "video", "emenda",
                                                           "nenhum"]},
-                "frase": _TXT, "palavras": _TXT, "tempo": _TXT})
+                "frase": _TXT, "palavras": _TXT, "tempo": _TXT,
+                "lado": {"type": "string", "enum": ["", "antes", "depois"]}})
 ESQUEMA = _obj({"ops": {"type": "array", "items": _obj({
-    "op": {"type": "string", "enum": list(OPS_IA)}, "quando": _QUANDO, "ate": _QUANDO, "todas": {"type": "boolean"},
+    "op": {"type": "string", "enum": [*OPS_IA, *POR_FRASE]}, "quando": _QUANDO, "ate": _QUANDO,
+    "todas": {"type": "boolean"},
     "alvo": _TXT, "texto": _TXT, "de": _TXT, "opcao": _TXT, "etiqueta": _TXT, "cor": _TXT, "tamanho": _TXT,
     "posicao": _TXT, "duracao": _TXT, "valor": _TXT, "do_pedido": _TXT})},
-    "atalho": {"type": "string", "enum": ["", *ATALHOS]}, "ordem": _TXT, "pergunta": _TXT, "nao_deu": _TXT,
+    "atalho": {"type": "string", "enum": ["", *ATALHOS]}, "quais": _TXT, "ordem": _TXT, "pergunta": _TXT,
+    "nao_deu": _TXT,
     "resumo": _TXT})
 
 SISTEMA = f"""Você transforma o PEDIDO de quem edita um vídeo em operações do editor. Responda só com o JSON do formato.
@@ -86,6 +91,9 @@ Conversa: "antes" são os últimos pedidos (P1, P2…; o último da lista é o m
   a mudança do último pedido, para o mesmo lado; se ele mexeu na legenda, é a legenda).
 - "aqui não, em…", "na verdade, coloque em…" = o último pedido, em outro lugar: mudar o item com "quando" novo; se o
   pedido de antes não foi feito, faça ele agora no lugar certo.
+- Pedido curto que não se explica sozinho completa ou corrige o último: é ELE com o detalhe novo. Depois de "acelera
+  aqui", "em câmera lenta" muda aquele efeito (efeito.mudar, opcao="lento"); depois de "escreve OI", "o vídeo todo" é o
+  mesmo texto do começo ao fim. Nunca responda que faltou informação se ela está em "antes".
 - Só fale da legenda se o pedido diz legenda, ou se o último pedido foi nela. "letra" e "texto" = o texto da tela.
 
 Como dizer QUANDO:
@@ -94,6 +102,9 @@ Como dizer QUANDO:
 - em="item": em "frase", o código de um item (I1) ou de um pedido de antes (P1): o mesmo lugar dele.
 - em="video": em "frase", o código do vídeo (V2): aquele vídeo inteiro. "videos" está na ordem em que eles passam.
 - em="emenda": entre um vídeo e outro. "frase" vazia = todas as emendas; V2 = só a que começa o V2.
+- "lado": "depois de eu falar X" = "depois" (conta do fim das palavras); "antes de eu falar X" = "antes" (até o começo
+  delas); "quando eu falo X" = "". "corta tudo antes de X": quando em="inicio", ate em="fala" com lado="antes".
+- O vídeo todo: quando em="inicio" e ate em="fim".
 - em="agulha": onde o player está ("aqui"). em="inicio" ou "fim": começo ou fim. em="nenhum": não se aplica.
 - "ate" é onde termina: em cortar, devolver, texto, efeito, volume e legenda.esconder. Sem fim no pedido, em="nenhum".
 - "todas": true só se o pedido quer em TODAS as vezes que a fala aparece ("sempre que eu falar", "toda vez").
@@ -101,7 +112,8 @@ Como dizer QUANDO:
 Campos de aparência e tempo (servem para pôr e para mudar; vazio = não mexe):
 - cor: nome da cor (rosa, vermelho, azul…) · tamanho: maior, menor, muito maior, muito menor ou uma % (150%)
 - posicao: cima, baixo, bem em cima, bem embaixo, meio, esquerda ou direita
-- duracao: mais, menos ou um código de tempo (T1) · valor: veja cada operação
+- duracao: quanto tempo o item fica: "4 s", "1 min", mais, menos ou um código (T1). "por quatro segundos" = "4 s", mesmo
+  sem código em "tempos" · valor: veja cada operação
 
 Operações e o campo "opcao":
 - texto.inserir (texto; opcao: tarja = com fundo atrás, verde = dinheiro, ou vazio) · texto.mudar (alvo; texto, opcao)
@@ -113,12 +125,16 @@ Operações e o campo "opcao":
 - emoji.inserir (etiqueta: {', '.join(_acervo.EMOJIS)})
 - midia.mudar (alvo: meme, som ou emoji; opcao: mais, menos ou mudo é o volume;
   etiqueta: troca por outro). Emoji e imagem não têm som: "maior", "mais" e "menor" neles vão em tamanho
+- parar um efeito antes ("volta ao normal quando eu falar X"): efeito.mudar no efeito que está ali, valor="para", com
+  "quando" onde ele para. Nunca ponha velocidade 1x
 - item.apagar (alvo). Para mudar um item de lugar: o "mudar" dele com "quando" novo, ou valor "mais cedo"/"mais tarde".
   Não preencha "quando" num "mudar" se ele fica onde está.
 - trecho.cortar (tira do vídeo, de quando até ate) · trecho.devolver (traz de volta) · fala.riscar (tira só as palavras)
+- trecho.repetir (a parte ou o vídeo aparece de novo, de quando até ate; opcao: comeco ou fim, onde a cópia entra).
+  Rever a cena ali mesmo é o efeito replay
 - pausas.definir (os silêncios do vídeo inteiro; opcao: manter, acelerar ou cortar)
 - volume.definir (som do vídeo numa parte, de quando até ate; opcao: mudo, menos, mais ou normal)
-- musica.definir (opcao: ligar, desligar, mais ou menos) · musica.apagar
+- musica.definir (opcao: ligar, desligar, mais, menos ou inteira = o vídeo todo) · musica.apagar
 - legenda.trocar (de = palavra errada, texto = a certa) · legenda.esconder (de quando até ate)
 - regra.definir (opcao: chave=valor, como na lista "regras") para a legenda do vídeo inteiro
 Em "alvo" use o código de "itens" (I1); "selecionado" é o item que a pessoa escolheu.
@@ -129,6 +145,7 @@ ela pediu para inventar; no máximo 6 palavras. Códigos como DADO1 são dados e
 O que é um botão do app vai em "atalho", sem operação: desfazer, refazer, ver (ver ou ouvir como ficou), gerar,
 publicar, sugerir, musica (pôr ou trocar a música), enviar (foto, som ou logo do PC), adicionar_video, borrar (rosto,
 placa ou algo da imagem), mover_imagem (enquadrar), narracao. Mudar a ordem dos vídeos vai em "ordem": "V2 antes de V1".
+Desfazer pedidos de antes: atalho="desfazer" e em "quais" os códigos ("P1, P3"); "quais" vazio = só o último.
 "não faz nada", "deixa quieto", opinião ("ficaria bom?") ou comentário: atalho="nao_mexer", sem operação.
 Se faltar informação, deixe ops vazio e faça UMA pergunta curta em "pergunta". O que o editor não faz vai em "nao_deu".
 "resumo": uma frase simples do que vai mudar. Campo que não se aplica: "" ou false."""
@@ -304,6 +321,7 @@ class Envio:
     aviso: str = ""
     antes: dict = field(default_factory=dict)      # P1 -> {"video", "inicio", "fim", "ancora"} (origem) ou None
     ultimo: str = ""                               # código do último item mexido
+    numeros: dict = field(default_factory=dict)    # P1 -> número do pedido na lista
     conversa: str = ""                             # o que foi pedido antes, para conferir "mais" e "também"
 
 
@@ -319,7 +337,9 @@ class Resultado:
     nao_deu: str = ""
     resumo: str = ""
     atalho: str = ""
+    quais: str = ""                                    # "P1, P3": os pedidos que "desfazer" aponta
     ordem: str = ""                                    # a frase que muda a ordem dos vídeos no chat sem IA
+    repetir: str = ""                                  # a que repete uma parte
 
 
 def _palavras(ctx: dict, video: str) -> list:
@@ -427,7 +447,8 @@ _ESTADO = {"desfeito": "desfeito", "pendente": "esperando resposta", "esperando"
 
 def _pedidos_de_antes(proj: dict, conversa, pedido: str) -> list:
     """Os últimos `MAX_ANTES`: os da lista "O que eu pedi" e as frases que não viraram pedido (`conversa`)."""
-    peds = [{"pedido": str(x.get("frase") or ""), "fez": str(x.get("resumo") or ""), "alvos": x.get("alvos") or [],
+    peds = [{"n": x["n"], "pedido": str(x.get("frase") or ""), "fez": str(x.get("resumo") or ""),
+             "alvos": x.get("alvos") or [],
              "onde": _onde_caiu(x, proj),
              "legenda": any(str(o.get("chave")).startswith("legenda.") for o in x.get("ops") or []),
              "estado": _ESTADO.get(x.get("estado")) or ("feito" if x.get("ligado", True) else "desfeito")}
@@ -503,6 +524,7 @@ def montar(proj: dict, pedido: str, agulha: dict | None = None, alcance: str = "
     return Envio(json.dumps(dados, ensure_ascii=False, separators=(",", ":")), limpo, ped, f, tempos,
                  {x["id"]: {k: x[k] for k in ("video", "ini", "fim")} for x in vao}, itens, ctx, tuple(etiquetas),
                  len(vao), aviso.strip(), {f"P{n}": x["onde"] for n, x in enumerate(peds, 1)}, ult,
+                 {f"P{n}": x["n"] for n, x in enumerate(peds, 1) if x.get("n") is not None},
                  _norm(" ".join(x["pedido"] + " " + x["fez"] for x in peds)))
 
 
@@ -516,15 +538,23 @@ def _lista_de_videos(proj: dict, frases: list) -> list:
 
 
 def _nomes_dos_videos(proj: dict, pedido: str) -> str:
-    """"corta o Corrida da Ana.mp4" -> "corta o V1". Sem a extensão, só nome com número ou espaço: "corrida" sozinho é
-    palavra comum."""
-    for v in proj.get("videos") or []:
-        nome = str(v.get("nome") or "")
+    """"corta o Corrida da Ana.mp4" -> "corta o V1": o nome do arquivo fica no PC. Sem a extensão, só nome com número
+    ou espaço ("corrida" sozinho é palavra comum), ou qualquer um depois de "vídeo" ou "arquivo"; e o fim do número da
+    câmera ("o vídeo 0002")."""
+    vs = [(v["id"], str(v.get("nome") or "")) for v in proj.get("videos") or []]
+    depois_de = r"(\b(?:v[íi]deo|arquivo|clipe|grava[çc][ãa]o)\s+(?:(?:d[aeo]|chamad[oa]|final)\s+)?[\"“']?)"
+    for vid, nome in sorted(vs, key=lambda x: -len(x[1])):
         raiz = nome.rsplit(".", 1)[0]
         proprio = len(raiz) >= 6 and re.search(r"[\d _-]|[a-zà-ÿ][A-ZÀ-Ý]", raiz)
         for n in (nome, raiz if proprio else ""):
             if n:
-                pedido = _filtro.nome_solto(n).sub(v["id"], pedido)
+                pedido = _filtro.nome_solto(n).sub(vid, pedido)
+        if len(raiz) >= 3 and not proprio:
+            pedido = re.sub(depois_de + _filtro.nome_solto(raiz).pattern, rf"\g<1>{vid}", pedido, flags=re.I)
+    for m in reversed(list(re.finditer(depois_de + r"(\d{3,})\b(?!\s*(?:s|seg|min|x|%|reais))", pedido, re.I))):
+        donos = [vid for vid, nome in vs if re.sub(r"\D", "", nome.rsplit(".", 1)[0]).endswith(m.group(2))]
+        if len(donos) == 1:
+            pedido = pedido[:m.start(2)] + donos[0] + pedido[m.end(2):]
     return pedido
 
 
@@ -653,16 +683,28 @@ class _Validador:
         self.agora = _ops.completar(_ops.copiar(proj))    # o projeto com o que já foi aceito desta resposta
         self.visivel = _ops.visivel(self.agora)
         self.pegos: dict = {}
+        self.dita = None                                  # a duração que a pessoa pediu, para o cartão dizer
         self.usados = {i.get("ref") for i in proj.get("itens") or [] if i.get("ref")}
 
     # ---------- quando
     def pontos(self, q: dict, todas: bool = False, cortado_vale: bool = False) -> list:
-        """[{"video", "inicio", "fim", "ancora"}] ou _Recusa. `fim` é o fim da fala (ou o próprio instante)."""
+        """[{"video", "inicio", "fim", "ancora"}] ou _Recusa. `fim` é o fim da fala (ou o próprio instante). "depois de"
+        conta do fim das palavras e "antes de", do começo; aí a âncora sai, que ela prende no começo da fala."""
+        ps, lado = self._pontos(q, todas, cortado_vale), q.get("lado")
+        if lado not in ("antes", "depois") or q.get("em") not in ("fala", "item", "video"):
+            return ps
+        if q["em"] == "video":                            # "depois do primeiro vídeo": a beirada, não cada pedaço
+            ps = ps[:1] if lado == "antes" else ps[-1:]
+        s = "fim" if lado == "depois" else "inicio"
+        return [{**p, "inicio": p[s], "fim": p[s], "ancora": None, "lado": lado} for p in ps]
+
+    def _pontos(self, q: dict, todas: bool, cortado_vale: bool) -> list:
         em, proj = q.get("em"), self.proj
         if em == "fala":
             return self._na_fala(q, todas, cortado_vale)
         if em in ("item", "video", "emenda"):
-            return getattr(self, "_no_" + em)(str(q.get("frase") or "").strip().upper())
+            cod = str(q.get("frase") or "").strip().upper()
+            return self._no_item(cod, cortado_vale) if em == "item" else getattr(self, "_no_" + em)(cod)
         if em == "tempo":
             t = self.e.tempos.get(str(q.get("tempo") or "").upper())
             if not t:
@@ -681,13 +723,13 @@ class _Validador:
             raise _Recusa("a IA não disse em que momento")
         return [{"video": video, "inicio": s, "fim": s, "ancora": anc}]
 
-    def _no_item(self, cod: str) -> list:
+    def _no_item(self, cod: str, cortado_vale: bool = False) -> list:
         """O lugar de um item (I1) ou de um pedido de antes (P2). Sem código: o último."""
         cod = cod or next((k for k in reversed(self.e.antes) if self.e.antes[k]), "") or self.e.ultimo
         x = _ops.item(self.agora, self.e.itens.get(cod) or "") or self.e.antes.get(cod)
         if not x or not x.get("video"):
             raise _Recusa("não achei esse lugar nos pedidos de antes")
-        if not no_video(self.proj, x["video"], float(x["inicio"])):
+        if not cortado_vale and not no_video(self.proj, x["video"], float(x["inicio"])):
             raise _Recusa("esse momento foi tirado do vídeo")
         return [{"video": x["video"], "inicio": float(x["inicio"]), "fim": float(x["fim"]), "ancora": x.get("ancora")}]
 
@@ -759,6 +801,8 @@ class _Validador:
         motivo = x["recusadas"][0]["motivo"] if x["recusadas"] else ""
         if not motivo and _ops.visivel(x["projeto"]) < 0.5 * self.visivel:
             motivo = "isso apagaria mais da metade do vídeo"
+        if not motivo and _conteudo(x["projeto"]) == _conteudo(self.agora):
+            motivo = JA_ESTA
         if motivo:
             self.r.recusadas.append({"op": nome, "motivo": motivo})
             return False
@@ -788,9 +832,23 @@ class _Validador:
         a, b = f
         if t.endswith(" para"):
             return f"{t} {_ops.relogio(a)}"
+        if o.get("inteiro"):
+            return t.partition(" (")[0] + " no vídeo inteiro" + "".join(t.partition(" (")[1:])
+        if nome == "trecho.cortar":
+            t = f"{t} de {_ops.relogio(a)} a {_ops.relogio(b)}" + (" (o vídeo inteiro)" if self.tudo(b - a) else "")
+            return t + self.pontas(op)
         if b - a < 5 and nome not in _POR_FAIXA:
-            return f"{t} em {_ops.relogio(a)}"
+            dita = self.dita if nome.endswith(".inserir") else None
+            return f"{t} em {_ops.relogio(a)}" + (f", por {round(dita, 1):g} s".replace(".", ",") if dita else "")
         return f"{t} de {_ops.relogio(a)} a {_ops.relogio(b)}" + (" (o vídeo inteiro)" if self.tudo(b - a) else "")
+
+    def pontas(self, op: dict) -> str:
+        """As palavras das duas pontas do corte: a pessoa confere sem precisar tocar o vídeo."""
+        ws = [str(w[2]).strip() for w in _palavras(self.ctx, op["video"])
+              if op["inicio"] <= (float(w[0]) + float(w[1])) / 2 <= op["fim"]]
+        if not ws:
+            return ""
+        return f": “{' '.join(ws)}”" if len(ws) <= 8 else f": de “{' '.join(ws[:4])}…” até “…{' '.join(ws[-4:])}”"
 
     def troca(self, op: dict, it: dict) -> str:
         """"Trocar “Grilo” por “Risada”", "Levar texto “OI” de 0:22 para": o cartão diz o que sai e o que entra. O tempo
@@ -804,7 +862,8 @@ class _Validador:
         if texto or midia:
             novo = _ops._curto(texto or op.get("nome") or ("outro som" if op.get("midia") == "som" else "outra imagem"))
             return f"Trocar {velho} por “{novo}”{_detalhe(muda, it)}"
-        saiu = "inicio" in op and (op.get("video") != it.get("video") or abs(op["inicio"] - it["inicio"]) > 0.05)
+        saiu = "inicio" in op and not op.get("inteiro") and (op.get("video") != it.get("video")
+                                                             or abs(op["inicio"] - it["inicio"]) > 0.05)
         de = self.quando(it["video"], it["inicio"]) if saiu else None
         return f"Levar {velho}{_detalhe(op, it)} de {_ops.relogio(de)} para" if de is not None else ""
 
@@ -886,6 +945,8 @@ class _Validador:
                         "rapido": ("velocidade", {"velocidade": 2.0})}.get(opc, (opc, {}))
         if tipo not in _ops.EFEITOS:
             raise _Recusa("esse efeito não existe")
+        if tipo == "velocidade" and self._e_para_parar(o):
+            return self._parar_efeito(o, self._efeito_dali(dict(o, alvo="")))
         campos = {**campos, **_jeito_do_efeito(tipo, o.get("valor"))}
         if tipo == "transicao" and (o["quando"].get("em") or "nenhum") == "nenhum":
             o = dict(o, quando={"em": "emenda"})
@@ -893,7 +954,9 @@ class _Validador:
                              _ops.EFEITOS[tipo]["max"], cobre=tipo == "velocidade")
 
     def efeito_mudar(self, o: dict, avisos: list) -> list:
-        it, opc = self.item(o, "efeito"), _norm(o.get("opcao"))
+        it, opc = self._efeito_dali(o), _norm(o.get("opcao"))
+        if self._e_para_parar(o):
+            return self._parar_efeito(o, it)
         campos = {**_jeito_do_efeito(it["tipo"], opc, it), **_jeito_do_efeito(it["tipo"], o.get("valor"), it)}
         if not campos and it["tipo"] in ("zoom", "tremor", "raiva"):
             campos = _jeito_do_efeito(it["tipo"], o.get("tamanho"), it)
@@ -903,9 +966,45 @@ class _Validador:
             op["intensidade"] = opc
         return [op]
 
+    @staticmethod
+    def _e_para_parar(o: dict) -> bool:
+        return bool(re.fullmatch(r"(volta(r)? (ao )?)?normal|parar?|termina(r)?|acaba(r)?|1 ?(x|vez)|1 0 ?x",
+                                 _norm(o.get("valor")) or _norm(o.get("opcao"))))
+
+    def _efeito_dali(self, o: dict) -> dict:
+        """O efeito de `alvo`; sem alvo, a velocidade que cobre aquele momento, ou o último mexido."""
+        com_lugar = o["quando"].get("em") not in (None, "", "nenhum")
+        if com_lugar and not str(o.get("alvo") or "").strip() and self._e_para_parar(o):
+            p = self.pontos(o["quando"])[0]
+            for i in self.agora.get("itens") or []:
+                if i.get("tipo") == "velocidade" and i["video"] == p["video"] and i["inicio"] < p["inicio"] < i["fim"]:
+                    return i
+            raise _Recusa("não tem efeito de velocidade nesse momento")
+        return self.item(o, "efeito")
+
+    def _parar_efeito(self, o: dict, it: dict) -> list:
+        """"volta ao normal quando eu falar X": o efeito acaba ali. Com fim ("só nessa parte"), ele segue depois."""
+        if o["quando"].get("em") in (None, "", "nenhum"):
+            return [{"op": "item.apagar", "id": it["id"]}]
+        p, ate = self.pontos(o["quando"])[0], o.get("ate") or {}
+        if p["video"] != it["video"] or not it["inicio"] < p["inicio"] < it["fim"]:
+            raise _Recusa("esse momento não está dentro do efeito")
+        out = [{"op": "efeito.mudar", "id": it["id"], "fim": round(p["inicio"], 3)}]
+        fim = self.fim_de(ate, p, 0.1) if ate.get("em") not in (None, "", "nenhum") else it["fim"]
+        if it["fim"] - fim > 0.4 and it["tipo"] == "velocidade":
+            out.append({"op": "efeito.inserir", "tipo": "velocidade", "velocidade": it["velocidade"],
+                        "video": it["video"], "inicio": round(fim, 3), "fim": it["fim"]})
+        return out
+
+    def _o_video_todo(self, o: dict) -> bool:
+        ate = o.get("ate") or {}
+        return o["quando"].get("em") == "inicio" and ate.get("em") == "fim" and not o.get("duracao")
+
     def _outro_tempo(self, o: dict, it: dict, mudou: bool) -> dict:
         """Outro lugar ou outra duração para um item que existe. `mudou`: já há outra mudança; aí "quando" apontando
         para onde o item já está é só a IA dizendo de que item fala."""
+        if self._o_video_todo(o) and it.get("faixa") in ("texto", "midia"):
+            return {} if it.get("inteiro") else {"inteiro": True}
         q, a, b = o["quando"], float(it.get("inicio") or 0), float(it.get("fim") or 0)
         video, ini, dur, novo = it.get("video"), a, b - a, False
         if q.get("em") not in (None, "", "nenhum"):
@@ -933,6 +1032,9 @@ class _Validador:
         t = self.e.tempos.get(v.upper())
         if t:
             return max(0.1, t["s"])
+        m = re.fullmatch(r"(\d{1,4}(?:[.,]\d{1,2})?)\s*(s|seg|segundos?|min|minutos?)", v.lower())
+        if m:
+            return max(0.1, float(m.group(1).replace(",", ".")) * (60 if m.group(2).startswith("min") else 1))
         if re.search(r"\bmais|maior|\blong", _norm(v)):
             return agora * 1.5
         if re.search(r"\bmenos|menor|\bcurt", _norm(v)):
@@ -1077,12 +1179,39 @@ class _Validador:
     def trecho_cortar(self, o: dict, avisos: list) -> list:
         return [{"op": "trecho.cortar", "video": v, "inicio": a, "fim": b} for v, a, b in self._faixa(o, False)]
 
+    def trecho_repetir(self, o: dict, avisos: list) -> list:
+        """A tabela não deixa a IA repetir pedaços: monta a frase que o chat sem IA faz, com os tempos já achados."""
+        fs = [f for v, a, b in self._faixa(o, False) if (f := self.faixa_final({"video": v, "inicio": a, "fim": b}))]
+        a, b = (_ops.relogio(x) for x in (min(f[0] for f in fs), max(f[1] for f in fs)))
+        if a == b:
+            raise _Recusa("essa parte é curta demais para repetir")
+        onde = "começo" if re.search(r"comec|inicio", _norm(o.get("opcao"))) else "final"
+        self.r.repetir = f"repete de {a} até {b} no {onde}"
+        return []
+
     def trecho_devolver(self, o: dict, avisos: list) -> list:
+        ate = o.get("ate") or {}
+        if ate.get("em") in (None, "", "nenhum") and o["quando"].get("em") in ("tempo", "agulha", "inicio", "fim"):
+            return [{"op": "trecho.devolver", **self._buraco(self.pontos(o["quando"])[0])}]
         return [{"op": "trecho.devolver", "video": v, "inicio": a, "fim": b} for v, a, b in self._faixa(o, True)]
+
+    def _buraco(self, p: dict) -> dict:
+        """Sem dizer até onde: a parte tirada que encosta neste momento."""
+        dur = next((float(v.get("dur") or 0) for v in self.proj.get("videos") or [] if v["id"] == p["video"]), 0.0)
+        ps = sorted((a, b) for v, a, b in _pecas(self.proj) if v == p["video"])
+        beiras = [0.0, *(x for par in ps for x in par), dur]
+        vaos = [(a, b) for a, b in zip(beiras[::2], beiras[1::2]) if b - a > 0.05]
+        perto = [(max(a - p["inicio"], p["inicio"] - b, 0.0), a, b) for a, b in vaos]
+        if not perto or min(perto)[0] > 1.5:
+            raise _Recusa("não tem nada tirado perto desse momento")
+        _, a, b = min(perto)
+        return {"video": p["video"], "inicio": round(a, 3), "fim": round(b, 3)}
 
     def fala_riscar(self, o: dict, avisos: list) -> list:
         if (o.get("quando") or {}).get("em") != "fala":
             raise _Recusa("a IA não disse que palavras tirar")
+        if o["quando"].get("lado"):                       # "a palavra depois de X" não é X
+            raise _Recusa("não sei quais são as palavras: escreva as que é para tirar")
         return [{"op": "fala.riscar", "video": p["video"], "inicio": p["inicio"], "fim": p["fim"],
                  "texto": p["ancora"]["texto"]} for p in self.pontos(o["quando"], bool(o.get("todas")))]
 
@@ -1146,6 +1275,8 @@ class _Validador:
         ms = [m for m in ms if m["id"] == alvo] or ms
         if not ms:
             raise _Recusa("este vídeo ainda não tem música; escolha uma primeiro")
+        if op_n in ("inteira", "inteiro", "video todo", "o video todo"):
+            return [{"op": "musica.mudar", "id": m["id"], "inteiro": True} for m in ms[:1]]
         if op_n in ("ligar", "desligar"):
             return [{"op": "musica.mudar", "id": m["id"], "ligado": op_n == "ligar"} for m in ms]
         if op_n not in ("mais", "menos"):
@@ -1201,11 +1332,20 @@ class _Validador:
         """`novo()` em cada momento de `quando`, com vídeo, início, fim e âncora. `cobre`: pega o lugar todo de um item
         ou vídeo (câmera rápida); senão entra no começo dele. `justo`: dura só `dur`, mesmo que a fala seja maior."""
         out, em, pedida = [], o["quando"].get("em"), self.duracao_pedida(o, dur)
+        self.dita = pedida
+        if self._o_video_todo(o) and (cobre or maximo >= 7200):
+            ps = [{"video": v, "inicio": a, "fim": b} for v, a, b in _pecas(self.proj)]
+            return [{**novo(), **p} for p in ps] if cobre else [{**novo(), **ps[0], "inteiro": True}]
         pontos = self.pontos(o["quando"], bool(o.get("todas")))
         for p in pontos if cobre or em != "video" else pontos[:1]:
             if p["ancora"] == {"em": "fim"}:              # "no final": os últimos segundos, não depois do fim
                 ini = next(a for v, a, b in reversed(_pecas(self.proj)))
                 p = dict(p, inicio=max(ini, p["inicio"] - (pedida or dur or 2.0)))
+            if p.get("lado") == "antes":                  # termina no começo das palavras
+                antes = [a for v, a, b in _pecas(self.proj) if v == p["video"] and a <= p["inicio"] <= b]
+                p = dict(p, inicio=max([p["inicio"] - (pedida or dur or 2.0), *antes[:1]]))
+                out.append(dict(novo(), video=p["video"], inicio=round(p["inicio"], 3), fim=round(p["fim"], 3)))
+                continue
             if pedida or justo or em in ("item", "video") and not cobre:
                 p["fim"] = p["inicio"]
             p["fim"] = min(p["fim"], p["inicio"] + maximo)     # fala mais comprida que o efeito: vai até o limite dele
@@ -1278,6 +1418,7 @@ _VERBOS = {"trecho.cortar": _TIRAR, "fala.riscar": _TIRAR, "musica.apagar": _TIR
            "pausas.definir": r"paus|silenci|parad|enrola|vazi|acelera|cort",
            "volume.definir": r"\bsom\b|volume|audio|barulh|mud[oa]|\balt|\bbaix|abaix|aument|silenci|voz",
            "legenda.esconder": r"legend|letra|escond",
+           "trecho.repetir": r"repet|de novo|copi|duplic|outra vez|dobr",
            "item.apagar": r"\btir|apag|remov|\bsem\b|exclu|delet|\bfora\b|some|sumi|cancel",
            "musica.definir": r"music|\bsom\b|trilha|volume|batida|barulh",
            "regra.definir": r"sempre|toda vez|todas as vezes|todo video|em todos|legend|letra|fonte|"
@@ -1390,6 +1531,7 @@ def validar(resp, envio: Envio, proj: dict, buscar_acervo=None) -> Resultado:
     r.pergunta = _frase_curta(resp.get("pergunta"), envio) or r.pergunta
     r.nao_deu = _frase_curta(resp.get("nao_deu"), envio)
     r.atalho = resp.get("atalho") if resp.get("atalho") in list(ATALHOS) else ""
+    r.quais = str(resp.get("quais") or "")[:80]
     r.ordem = _frase_da_ordem(resp.get("ordem"), proj)
     if r.ops:
         r.avisos += [x for x in (r.nao_deu, f"A IA também perguntou: {r.pergunta}" if r.pergunta else "") if x]
@@ -1480,16 +1622,30 @@ def _detalhe(op: dict, it: dict | None = None) -> str:
             x.append(f"{op['velocidade']:g}x".replace(".", ","))
         x += ["fica aproximado"] if op.get("fica") else []
         x += [f"{op['vezes']} vezes"] if op.get("vezes", 1) > 1 else []
-        if not novo and "fim" in op and it.get("fim") is not None:
+        if not novo and "fim" in op and not op.get("inteiro") and it.get("fim") is not None:
             d0, d1 = float(it["fim"]) - float(it["inicio"]), float(op["fim"]) - float(op.get("inicio", it["inicio"]))
             x += [f"dura {round(d1, 1):g} s".replace(".", ",")] if abs(d1 - d0) > 0.05 else []
     return f" ({', '.join(y for y in x if y)})" if any(x) else ""
 
 
+JA_ESTA = "isso já está assim no vídeo"
+_ANOTACOES = {"prox", "tmps", "uids", "rev", "pedidos", "refazer", "cob", "cob_velha", "podado", "base", "pendencias",
+              "id", "frase", "pedido", "por", "n", "ancora", "motivo", "grupo"}
+
+
+def _conteudo(x):
+    """O projeto sem as anotações: só o que muda o vídeo. Serve para ver se uma operação não faria nada."""
+    if isinstance(x, dict):
+        fora = _ANOTACOES | ({"video", "inicio", "fim", "video_fim"} if x.get("inteiro") is True else set())
+        return {k: _conteudo(v) for k, v in x.items() if k not in fora and not (k == "ligado" and v is True)}
+    return [_conteudo(v) for v in x] if isinstance(x, list) else x
+
+
 def _uma(v: _Validador, o) -> None:
     """Uma operação da IA -> uma ou mais do contrato, ou o motivo da recusa."""
     r, nome = v.r, o.get("op") if isinstance(o, dict) else None
-    if nome not in OPS_IA:
+    v.dita = None
+    if nome not in OPS_IA and nome not in list(POR_FRASE):
         r.recusadas.append({"op": str(nome or "")[:40], "motivo": "a IA pediu algo que não existe"})
         return
     try:
@@ -1515,7 +1671,8 @@ def _uma(v: _Validador, o) -> None:
                 del r.ops[antes[1]:], r.linhas[antes[1]:]
                 return
             entrou = foi or entrou
-        if entrou:
+        if entrou:                                        # o que já estava assim não vira queixa se o resto entrou
+            r.recusadas = [x for x in r.recusadas if x["motivo"] != JA_ESTA]
             r.avisos += [a for a in avisos if a not in r.avisos]
     except _Recusa as e:
         r.recusadas.append({"op": nome, "motivo": str(e)})
@@ -1563,6 +1720,8 @@ def responder(r: Resultado, envio: Envio) -> dict:
     if dica:
         return dict(resp, tipo="controle" if bts else "info", botoes=bts,
                     resumo=" ".join(x for x in (dica, r.nao_deu) if x))
+    if r.recusadas and all(x["motivo"] == JA_ESTA for x in r.recusadas) and not r.nao_deu:
+        return dict(resp, tipo="info", resumo="Isso já está assim no vídeo, então não mudei nada.")
     motivo = r.nao_deu or (f"Não deu: {_motivo(r)}." if r.recusadas else "")
     return dict(resp, resumo=motivo or "A IA também não entendeu. Tente dizer de outro jeito.",
                 botoes=[{"id": "exemplos", "rotulo": "Ver exemplos"}])
@@ -1572,16 +1731,33 @@ def _botao(r: Resultado, envio: Envio) -> tuple:
     """(frase, botões) do que a IA apontou como botão do app; ("", []) sem isso."""
     if r.ordem:
         return "Para mudar a ordem dos vídeos, mande esta frase.", [{"id": "exemplo", "rotulo": f'"{r.ordem}"'}]
+    if r.repetir:
+        return "Para repetir essa parte, mande esta frase.", [{"id": "exemplo", "rotulo": f'"{r.repetir}"'}]
     if not r.atalho:
         return "", []
     rotulo, frase = ATALHOS[r.atalho]
     if r.atalho == "nao_mexer":
         return frase + (" Se quiser que eu mude, é só pedir." if "?" in envio.pedido else ""), []
     bt = {"id": r.atalho, "rotulo": rotulo}
-    if r.atalho == "desfazer":
-        peds = _resposta.valendo(envio.ctx["projeto"])
-        if not peds:
-            return "Não há nada para desfazer.", []
-        resumo = limpar_tela(peds[-1].get("resumo") or peds[-1].get("frase") or "").rstrip(".")[:80]
-        return frase + (f": {resumo}." if resumo else "."), [dict(bt, n=peds[-1]["n"])]
-    return frase, [bt]
+    return _desfazer(r, envio) if r.atalho == "desfazer" else (frase, [bt])
+
+
+def _desfazer(r: Resultado, envio: Envio) -> tuple:
+    """O botão do último pedido, ou os dos que a IA apontou em `quais`: juntos quando são os últimos da lista."""
+    peds = _resposta.valendo(envio.ctx["projeto"])
+    if not peds:
+        return "Não há nada para desfazer.", []
+    quer = {envio.numeros.get(c) for c in re.findall(r"P\d+", r.quais.upper())}
+    alvo = [p for p in peds if p["n"] in quer] if r.quais.strip() else peds[-1:]
+    if not alvo:
+        return "Esse pedido já está desfeito.", []
+
+    def nome(p) -> str:
+        return limpar_tela(p.get("resumo") or p.get("frase") or "o pedido").rstrip(".")[:80]
+    if len(alvo) == 1:
+        return f"Desfaço este pedido: {nome(alvo[0])}.", [{"id": "desfazer", "rotulo": "Desfazer", "n": alvo[0]["n"]}]
+    texto = f"Desfaço {len(alvo)} pedidos: {'; '.join(nome(p) for p in alvo)}."
+    if alvo == peds[-len(alvo):]:
+        return texto, [{"id": "desfazer", "rotulo": f"Desfazer os {len(alvo)}", "quantos": len(alvo)}]
+    return texto + " Toque em cada um.", [
+        {"id": "desfazer", "rotulo": f"Desfazer: {_ops._curto(nome(p))}", "n": p["n"]} for p in reversed(alvo)]
