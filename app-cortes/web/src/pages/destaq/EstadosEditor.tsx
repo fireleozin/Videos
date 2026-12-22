@@ -90,7 +90,7 @@ function TentarPrevia({ videos }: { videos: string[] }) {
 }
 
 export function FaixaEstado() {
-  const { projeto, preparo, salvar, ocupado, pendentes, largura, controle } = useEditor()
+  const { projeto, preparo, salvar, ocupado, discoCheio, pendentes, largura, controle } = useEditor()
   const [fechados, setFechados] = useState<string[]>([])
   const [ficouPronta, setPronta] = useState(false)
   const r = resumoPreparo(projeto.videos, preparo)
@@ -123,6 +123,11 @@ export function FaixaEstado() {
     x = { chave: 'naoentrou', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? 'Uma mudança não entrou.' : t, ler: t,
       acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao>
         <Botao tam="sm" variante="fantasma" className={alto} title="Tira só a mudança que não entrou" onClick={() => controle.desistirDaPrimeira()}>{largura === 'celular' ? 'Desistir' : 'Desistir dela'}</Botao></span> }
+  } else if (salvar === 'esperando_app' && discoCheio !== null) {
+    const disco = `O disco${discoCheio ? ` ${discoCheio}` : ''} encheu.`
+    const t = `${disco} ${pendentes > 1 ? `Suas últimas ${pendentes} mudanças ainda não foram salvas.` : 'Sua última mudança ainda não foi salva.'} Libere espaço e tente de novo.`
+    x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? `${disco} Libere espaço.` : t, ler: t,
+      acao: <Botao tam="sm" icone={RotateCcw} className={largura === 'celular' ? '!h-11' : undefined} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao> }
   } else if (salvar === 'esperando_app' && ocupado) {
     x = { chave: 'ocupado', icone: Loader2, gira: true, cor: 'text-atencao', fundo: FUNDO.alerta, texto: ocupado, ler: ocupado }
   } else if (salvar === 'esperando_app') {

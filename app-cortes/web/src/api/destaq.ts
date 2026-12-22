@@ -2,7 +2,7 @@
 // na memória.
 import { ErroApi, MOCK, api, MSG_SEM_CONEXAO, enviarArquivo, pedirAoApp } from './client'
 import type {
-  AbrirProjeto, ArquivoEscolhido, BuscaAcervo, CelularAberto, EstadoCelular, EstadoProjeto, EstimativaIA, Fala, NovoProjeto, OpcaoAcervo, Op, OrigemMidia, PedidoIA, PrevisaoGerar, QuemFez, ResumoProjeto, RespostaOps, RespostaPedido, TipoMidia,
+  AbrirProjeto, ArquivoEscolhido, BuscaAcervo, CelularAberto, CorpoGerar, EstadoCelular, EstadoProjeto, EstimativaIA, Fala, NovoProjeto, OpcaoAcervo, Op, OrigemMidia, PedidoIA, PrevisaoGerar, ProjetoApagado, QuemFez, ResumoProjeto, RespostaOps, RespostaPedido, TipoMidia,
 } from './tiposDestaq'
 
 import type { Pronto } from './types'
@@ -35,10 +35,14 @@ async function pedirIA(id: string, corpo: CorpoChat): Promise<{ pedido: string }
 }
 
 export const apiDestaq = {
-  listar: () => chamar<{ projetos: ResumoProjeto[] }>('GET', '/api/destaq'),
+  /** `apagados` = quantos estão na lixeira */
+  listar: () => chamar<{ projetos: ResumoProjeto[]; apagados?: number }>('GET', '/api/destaq'),
+  apagados: () => chamar<{ projetos: ProjetoApagado[] }>('GET', '/api/destaq?lixeira=1'),
   criar: (n: NovoProjeto) => chamar<{ id: string }>('POST', '/api/destaq', n),
   abrir: (id: string) => chamar<AbrirProjeto>('GET', p(id)),
-  estado: (id: string, rev: number) => chamar<EstadoProjeto>('GET', `${p(id)}/estado?rev=${rev}`),
+  /** `em` = onde a pessoa está: o preparo começa por ali */
+  estado: (id: string, rev: number, em?: { video: string; s: number } | null) =>
+    chamar<EstadoProjeto>('GET', `${p(id)}/estado?rev=${rev}${em ? `&em=${e(em.video)}:${Math.round(em.s * 10) / 10}` : ''}`),
   ops: (id: string, corpo: CorpoOps) => chamar<RespostaOps>('POST', `${p(id)}/ops`, corpo),
   // o `uid` marca o pedido: se a resposta se perdeu e ele vai de novo, o app devolve o que já fez, sem fazer outra vez
   desfazer: (id: string, n: number | null = null, uid?: string) => chamar<RespostaOps>('POST', `${p(id)}/desfazer`, { n, uid }),
@@ -59,11 +63,13 @@ export const apiDestaq = {
   },
   janela: (id: string, em: number, dur = 10) => chamar<{ geracao: number }>('POST', `${p(id)}/janela`, { em, dur }),
   cancelarJanela: (id: string) => chamar<unknown>('DELETE', `${p(id)}/janela`),
-  gerar: (id: string, a_noite = false, qualidade: string | null = null) => chamar<{ ok: boolean }>('POST', `${p(id)}/gerar`, { qualidade, a_noite }),
+  gerar: (id: string, a_noite = false, qualidade: string | null = null, seguro = false) =>
+    chamar<{ ok: boolean }>('POST', `${p(id)}/gerar`, { qualidade, a_noite, seguro } satisfies CorpoGerar),
   /** quanto leva e o que vai ficar de fora, antes de gerar */
   previsaoDeGerar: (id: string) => chamar<PrevisaoGerar>('GET', `${p(id)}/gerar`),
-  /** "sempre": a regra deixa de valer nos projetos novos deste canal (neste projeto, use regra.apagar) */
-  tirarSempre: (chave: string, canal: string) => chamar<unknown>('DELETE', `/api/destaq/regras/${e(chave)}?canal=${e(canal)}`),
+  /** "sempre": a regra deixa de valer nos projetos novos deste canal (neste projeto, use regra.apagar).
+   *  `soCortes`: sai só dos cortes automáticos */
+  tirarSempre: (chave: string, canal: string, soCortes = false) => chamar<unknown>('DELETE', `/api/destaq/regras/${e(chave)}?canal=${e(canal)}${soCortes ? '&so_cortes=1' : ''}`),
   /** para a geração em andamento ou tira da fila */
   pararDeGerar: (id: string) => chamar<{ ok: boolean }>('DELETE', `${p(id)}/gerar`),
   /** o vídeo que já foi gerado, para assistir sem sair do editor */
@@ -87,6 +93,8 @@ export const apiDestaq = {
   acrescentarVideos: (id: string, corpo: { arquivos: string[]; links: string[]; antes_de?: string | null }) => chamar<RespostaOps>('POST', `${p(id)}/videos`, { antes_de: null, ...corpo }),
   /** imagem, som ou vídeo da pessoa: o app copia para o projeto e devolve pronto para `midia.inserir` (origem "arquivo") */
   arquivo: (id: string, corpo: { caminho: string }) => chamar<OpcaoAcervo>('POST', `${p(id)}/arquivo`, corpo),
+  /** ao apertar o microfone: carrega o modelo de fala enquanto a pessoa ainda fala */
+  aquecerDitado: () => chamar<{ ok: boolean }>('POST', '/api/destaq/ditado/aquecer'),
   /** o que a pessoa falou no microfone do chat, em texto */
   ditado: (som: Blob): Promise<{ texto: string; aviso: string | null }> => {
     if (MOCK) return chamar('POST', '/api/destaq/ditado')

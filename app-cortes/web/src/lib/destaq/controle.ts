@@ -31,6 +31,8 @@ export interface Retrato {
   salvar: EstadoSalvar
   /** o app respondeu que está ocupado ou sem espaço: a frase para a tela (null = não é isso) */
   ocupado: string | null
+  /** o disco encheu (507): só tenta sozinho de minuto em minuto; a tela pede para liberar espaço. A letra do disco, se veio */
+  discoCheio: string | null
   /** a conta do tempo feita pelo app para este `projeto`; null enquanto há mudança na fila (vale a da tela) */
   tempo: Tempo | null
   /** quantas coisas (mudanças e pedidos) ainda não chegaram ao app */
@@ -71,12 +73,15 @@ export const novoUid = (): string => {
 }
 const ESPERAS = [500, 1000, 2000, 5000]
 const ESPERAS_OCUPADO = [500, 1000, 2000, 4000, 8000, 15000]
+/** disco cheio não passa sozinho: insistir só atrapalha quem está liberando espaço */
+const ESPERA_DISCO = 60000
 /** erro inesperado do app (500): quantas vezes tenta antes de avisar */
 const TENTATIVAS = 4
 const MAX_CONVERSA = 200
 const semRede = (e: unknown) => e instanceof ErroApi && e.status === 0
 /** ocupado, disco cheio ou reiniciando: a mudança continua boa, só não é a hora dela */
-const semVez = (e: unknown) => e instanceof ErroApi && [408, 429, 502, 503, 504].includes(e.status)
+const semVez = (e: unknown) => e instanceof ErroApi && [408, 429, 502, 503, 504, 507].includes(e.status)
+const semEspaco = (e: unknown) => e instanceof ErroApi && e.status === 507
 /** o app tropeçou (ou a resposta veio quebrada): não é culpa do pedido. Só o 4xx de verdade diz que ele não serve */
 const tropecou = (e: unknown) => !(e instanceof ErroApi) || e.status >= 500
 export const OCUPADO = 'O app está ocupado. Suas mudanças estão guardadas.'
@@ -157,7 +162,7 @@ export class ControleProjeto {
   private geracao = 0
   retrato: Retrato = {
     carregando: true, erro: null, erroCodigo: null, projeto: null, preparo: {}, protecoes: [], ia: { pode: false }, previaOriginal: true, render: null, janela: null,
-    fala: null, falaErro: false, salvar: 'salvo', ocupado: null, tempo: null, pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
+    fala: null, falaErro: false, salvar: 'salvo', ocupado: null, discoCheio: null, tempo: null, pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
   }
 
   constructor(readonly id: string, private readonly api: ApiProjeto) {}
@@ -378,7 +383,7 @@ export class ControleProjeto {
     try {
       while (this.fila.length && g === this.geracao) {
         const t = this.fila[0]
-        if (!this.tentativa) this.mudar({ salvar: 'salvando', ocupado: null })
+        if (!this.tentativa) this.mudar({ salvar: 'salvando', ocupado: null, discoCheio: null })
         try {
           const r = await this.chamar(t, this.confirmado.rev)
           if (g !== this.geracao) return
@@ -406,7 +411,7 @@ export class ControleProjeto {
           if (rede || semVez(e) || (erro && t.falhas! % TENTATIVAS)) { this.esperar(e, rede); return }
           this.tentativa = 0
           if (erro && t.tipo === 'ops') {      // não some: a pessoa tenta de novo ou desiste dela
-            this.mudar({ salvar: 'erro', ocupado: null })
+            this.mudar({ salvar: 'erro', ocupado: null, discoCheio: null })
             this.guardar()
             return
           }
@@ -417,7 +422,7 @@ export class ControleProjeto {
           this.guardar()
         }
       }
-      if (g === this.geracao) this.mudar({ salvar: 'salvo', ocupado: null })
+      if (g === this.geracao) this.mudar({ salvar: 'salvo', ocupado: null, discoCheio: null })
     } finally {
       if (g === this.geracao) { this.andando = false; this.agendar() }
     }
@@ -426,13 +431,15 @@ export class ControleProjeto {
   private esperar(e: unknown, rede: boolean) {
     const ocupado = rede ? null : fraseOcupado(e), l = rede ? ESPERAS : ESPERAS_OCUPADO
     if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of this.fila) if (x.tipo === 'pedido' && (x.acao === 'desfazer' || x.acao === 'refazer') && !x.da) this.avisar(guardado(x.acao), 'info')
-    this.volta = setTimeout(() => void this.andar(), l[Math.min(this.tentativa++, l.length - 1)])
+    const cheio = semEspaco(e)
+    this.volta = setTimeout(() => void this.andar(), cheio ? ESPERA_DISCO : l[Math.min(this.tentativa, l.length - 1)])
+    this.tentativa++
     // ocupado uma vez só, por meio segundo: não vale um aviso que pisca
-    if (rede || this.tentativa > 1) this.mudar({ salvar: 'esperando_app', ocupado })
+    if (rede || cheio || this.tentativa > 1) this.mudar({ salvar: 'esperando_app', ocupado, discoCheio: cheio ? /\b([A-Z]:)/.exec((e as ErroApi).message)?.[1] ?? '' : null })
     this.guardar()
   }
   /** "Tentar de novo" depois de um erro do app. */
-  tentarDeNovo() { this.tentativa = 0; void this.andar() }
+  tentarDeNovo() { this.tentativa = 0; this.mudar({ discoCheio: null }); void this.andar() }
   /** Desiste da mudança que o app não conseguiu fazer; as outras seguem. */
   desistirDaPrimeira() {
     const t = this.fila[0]
@@ -444,7 +451,8 @@ export class ControleProjeto {
     this.mudar({ salvar: 'salvo' })
     void this.andar()
   }
-  /** O app ainda vai terminar algo sozinho (emenda, volume, lugar do meme): pergunta uma vez depois disso. */
+  /** O app ainda vai terminar algo sozinho (emenda, volume, lugar do meme): pergunta depois disso, e de novo enquanto ele
+   *  disser que ainda falta. */
   private voltarEm(s?: number | null) {
     const quando = Date.now() + Number(s) * 1000
     if (!s || !(quando > this.voltaEm)) return
@@ -516,7 +524,7 @@ export class ControleProjeto {
   private agendar() {
     clearTimeout(this.relogio)
     const r = this.retrato
-    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela, this.confirmado.itens.some((i) => i.estado === 'esperando') || this.confirmado.pendencias.some((p) => p.resposta?.tipo === 'esperando'))) this.relogio = setTimeout(() => void this.consultar(), 1000)
+    if (this.vivo && this.confirmado && trabalhando(r.preparo, r.render, r.janela, this.confirmado.itens.some((i) => i.estado === 'esperando') || this.confirmado.desfoques.some((d) => d.estado === 'seguindo') || this.confirmado.pendencias.some((p) => p.resposta?.tipo === 'esperando'))) this.relogio = setTimeout(() => void this.consultar(), 1000)
   }
   /** Busca o que mudou agora (também depois de "Gerar" e "Ver este momento"). */
   async consultar() {
@@ -527,6 +535,7 @@ export class ControleProjeto {
       const r = await this.api.estado(this.id, this.confirmado.rev)
       if (g !== this.geracao) return
       this.mudar({ preparo: preparoCompleto(r.preparo), render: r.render, janela: r.janela })
+      this.voltarEm(r.voltar_em_s)
       if (r.projeto && r.projeto.rev > this.confirmado.rev && !this.andando) this.confirmar(completo(r.projeto), r.tempo)
       else if (!r.projeto && r.tempo && r.rev === this.confirmado.rev) { this.tempo = r.tempo; this.refazerTela() }
       const ate = ateOnde(this.retrato.preparo)

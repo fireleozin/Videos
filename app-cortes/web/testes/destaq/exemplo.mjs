@@ -74,7 +74,7 @@ async () => {        // o que a 1.0 acrescentou às respostas
     for (let k = 0; k < 3; k++) cod.push(await A.abrir('exemplo').then(() => 200, (x) => [x.status, x.message]))
     return { d: a.projeto.desfoques[0], b: a.projeto.dados_ignorados, antes, e, cod }
   })
-  t.conferir('borrão desenhado na prévia e "não é dado"', J(r.d.quadro) === J({ x: 0.1, y: 0.2, w: 0.3, h: 0.1 }) && r.d.w > 0 && r.b.length === 1, J([r.d, r.b]))
+  t.conferir('borrão desenhado na prévia e "não é dado"', J(r.d.quadros) === J([[1, 0.1, 0.2, 0.3, 0.1], [3, 0.1, 0.2, 0.3, 0.1]]) && !r.d.estado && r.d.w > 0 && r.b.length === 1, J([r.d, r.b]))
   t.conferir('Desfazer os 2 traz `quantos`', r.e.id === 'desfazer' && r.e.quantos === 2, J(r.e))
   t.conferir('ocupado: 503 com frase, n vezes', r.cod[0][0] === 503 && /ocupado/.test(r.cod[0][1]) && r.cod[1][0] === 503 && r.cod[2] === 200, J(r.cod))
   r = await p.evaluate(async () => {
@@ -84,6 +84,62 @@ async () => {        // o que a 1.0 acrescentou às respostas
   })
   t.conferir('mais de 3: pergunta, e "aplicar" desfaz', r.t === 'confirmar' && r.ops === undefined && r.textos === 0, J(r))
   await p.context().close()
+},
+async () => {        // o que a 1.1 acrescentou
+  let p = await pagina('cenario=destaq-limpo')
+  let r = await p.evaluate(async () => {
+    const marcar = () => op([{ op: 'desfoque.inserir', video: 'V1', s: 20, motivo: 'placa', segue: true, area_no_quadro: { x: 0.1, y: 0.2, w: 0.2, h: 0.1 } }]), voltas = []
+    const ate = async (x) => { let s = x.voltar_em_s, y; while (s) { voltas.push(s); await new Promise((ok) => setTimeout(ok, s * 1000)); y = await A.estado('exemplo', 0); s = y.voltar_em_s } return y.projeto.desfoques.at(-1) }
+    const a = await op([{ op: 'fala.riscar', video: 'V1', inicio: 10, fim: 10.6, texto: 'x' }]).then(marcar), nasceu = a.projeto.desfoques[0], achou = await ate(a)
+    window.__destaq.perderAlvo = true
+    const perdeu = await ate(await marcar()), g = await A.previsaoDeGerar('exemplo')
+    return { nasceu, achou, perdeu, voltas, avisos: g.avisos }
+  })
+  t.conferir('borrão que anda: nasce seguindo, com a caixa parada por 3 s', r.nasceu.estado === 'seguindo' && r.nasceu.inicio === 20 && r.nasceu.fim === 23 && r.nasceu.quadros.length === 2, J(r.nasceu))
+  t.conferir('e depois estica, com o caminho', r.achou.estado === 'pronto' && r.achou.inicio < 20 && r.achou.fim > 23 && r.achou.quadros.length > 10 && r.achou.quadros.every((q) => q.length === 5), J(r.achou).slice(0, 200))
+  t.conferir('ou perde o alvo, e o Gerar avisa', r.perdeu.estado === 'perdeu' && r.avisos.some((x) => /perdeu o alvo/.test(x)), J([r.perdeu.estado, r.avisos]))
+  t.conferir('voltar_em_s vem no /estado até acabar', r.voltas.length >= 3 && r.voltas.every((x) => x > 0), J(r.voltas))
+  r = await p.evaluate(async () => {
+    const cod = (x) => x.then(() => 200, (e) => [e.status, e.message]), texto = { uid: 'cheio', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'texto.inserir', video: 'V1', inicio: 3, texto: 'UMA VEZ' }] }
+    window.__destaq.discoCheio = true
+    const a = await cod(A.ops('exemplo', texto)), b = await cod(chat('dá um zoom aqui')), ler = await cod(A.estado('exemplo', 0))
+    window.__destaq.discoCheio = false
+    await A.ops('exemplo', texto); const x = await A.ops('exemplo', texto)
+    return { a, b, ler, n: x.projeto.itens.filter((i) => i.texto === 'UMA VEZ').length }
+  })
+  t.conferir('disco cheio: 507 nas mudanças, ler continua; depois entra uma vez só', r.a[0] === 507 && /disco está cheio/.test(r.a[1]) && r.b[0] === 507 && r.ler === 200 && r.n === 1, J(r))
+  r = await p.evaluate(async () => {
+    const a = await chat('cancela isso'), b = await chat('dá um zoom no painel')
+    const c = await op([{ op: 'enquadramento.definir', video: 'V1', modo: 'livre', x_pct: 30, y_pct: 50, escala: 2, inicio: 2, fim: 8 }]), antes = c.projeto.enquadramento
+    await op([{ op: 'texto.inserir', video: 'V1', inicio: 9, texto: 'Z' }]); const d = await A.desfazer('exemplo', c.pedido.n, uid())
+    return { a: a.resposta, b: b.resposta.botoes, antes, resumo: c.pedido.resumo, depois: d.projeto.enquadramento, textos: d.projeto.itens.filter((i) => i.texto === 'Z').length }
+  })
+  t.conferir('"cancela isso": o app já desfez, com Refazer', r.a.tipo === 'aplicado' && /^Desfiz: /.test(r.a.resumo) && r.a.botoes[0].agora === true && r.a.botoes[1].id === 'refazer' && r.a.botoes[1].n > 0, J(r.a))
+  t.conferir('zoom num lugar da imagem traz `mirar`', r.b?.[0].id === 'mirar', J(r.b))
+  t.conferir('mover a imagem num pedaço, e desfazer fora de ordem', r.antes.V1.partes.length === 1 && /^Moveu a imagem/.test(r.resumo) && !r.depois.V1 && r.textos === 1, J([r.antes, r.depois, r.resumo]))
+  r = await p.evaluate(async () => {
+    await op([{ op: 'regra.definir', chave: 'legenda.cor', valor: '#FFD84D' }, { op: 'pausas.definir', jeito: 'acelerar', velocidade: 4 }, { op: 'pausa.mudar', video: 'V1', inicio: 1, fim: 2, jeito: 'manter' }, { op: 'musica.inserir', faixa: 'a.mp3', inteiro: true }, { op: 'musica.inserir', faixa: 'b.mp3', video: 'V1', inicio: 1, fim: 5 }, ...['V1', 'V2', 'V3'].map((video) => ({ op: 'enquadramento.definir', video, modo: 'rosto' }))])
+    const { id } = await A.criar({ arquivos: ['D:\\a.mp4', 'D:\\b.mp4'], links: [], nome: 'Igual', formato: 'vertical', canal: '', como: 'exemplo' }), n = (await A.abrir(id)).projeto
+    await A.apagar(id); const l = await A.listar(), x = await A.apagados(); await A.restaurar(id); const l2 = await A.listar()
+    window.__destaq.falharGerar = true
+    const gerar = async (seguro) => { await A.gerar('exemplo', false, null, seguro); for (;;) { const y = (await A.estado('exemplo', 0)).render; if (y.estado !== 'gerando') return y.estado } }
+    return { n, l: [l.apagados, l.projetos.some((y) => y.id === id)], x: x.projetos, l2: [l2.apagados, l2.projetos.some((y) => y.id === id)], g: [await gerar(false), await gerar(true)], aq: await A.aquecerDitado() }
+  })
+  t.conferir('começar igual ao último', r.n.rev === 0 && r.n.regras[0]?.valor === '#FFD84D' && r.n.pausas.jeito === 'acelerar' && !r.n.pausas.excecoes.length && J(r.n.musicas.map((m) => m.faixa)) === J(['a.mp3']) && r.n.enquadramento.V2.modo === 'rosto' && !r.n.pedidos.length, J([r.n.rev, r.n.regras, r.n.pausas, r.n.musicas, r.n.enquadramento]))
+  t.conferir('apagados: conta, lista com 30 dias e volta', J([r.l, r.l2]) === J([[1, false], [0, true]]) && r.x[0].dias === 30 && r.x[0].nome === 'Igual' && !!r.x[0].apagado_em, J([r.l, r.x, r.l2]))
+  t.conferir('modo seguro termina o que travava; aquecer o ditado', J(r.g) === J(['erro', 'pronto']) && r.aq.ok, J(r.g)); await p.context().close()
+  p = await pagina('cenario=destaq-fala-erro')
+  r = await p.evaluate(async () => {
+    const a = await chat('quando eu falar xablau dá um zoom'), f = (await A.fala('exemplo')).V1, pr = (await A.estado('exemplo', 0)).preparo.V1.fala
+    await A.prepararDeNovo('exemplo', 'V1'); const ouvindo = (await A.fala('exemplo')).V1.estado
+    await new Promise((ok) => setTimeout(ok, 3200)); const d = (await A.fala('exemplo')).V1, b = await A.responder('exemplo', a.pendencia, 'aqui:V1:5', '', uid())
+    return { a: a.resposta, pend: a.pendencia, f, pr, ouvindo, d: [d.estado, d.frases.length > 0], b: b.resposta.tipo }
+  })
+  t.conferir('fala com erro: diz qual vídeo, e os dois botões funcionam', r.a.tipo === 'nao_achei' && /Não consegui ouvir o GH/.test(r.a.resumo) && J(r.a.botoes.map((x) => x.id)) === J(['aqui', 'ouvir_de_novo']) && !!r.pend && r.f.estado === 'erro' && r.pr.estado === 'erro' && r.ouvindo === 'ouvindo' && J(r.d) === J(['ok', true]) && r.b === 'aplicado', J(r).slice(0, 500)); await p.context().close()
+  p = await pagina('cenario=destaq-preparando')
+  r = await p.evaluate(async () => { const a = (await A.estado('exemplo', 0, { video: 'V3', s: 3.21 })).preparo; await new Promise((ok) => setTimeout(ok, 3500)); const b = (await A.estado('exemplo', 0)).preparo; return { em: window.__destaq.em, a: [a.V1.falta_s, a.V2.falta_s], b: ['V1', 'V2', 'V3'].map((v) => b[v].falta_s) } })
+  t.conferir('preparo: falta_s, e quem está na frente da pessoa passa antes', (r.a[0] === null || r.a[0] > 0) && r.b[0] > 0 && r.b[2] < r.b[1], J(r)); await p.context().close()
+  p = await pagina('cenario=destaq-apagados'); r = await p.evaluate(() => A.apagados()); t.conferir('cenário com apagados', J(r.projetos.map((x) => x.dias)) === J([28, 1]), J(r.projetos)); await p.context().close()
 },
 async () => {        // a fala chega: mesmo cartão, mesmo número
   const p = await pagina('cenario=destaq-preparando')

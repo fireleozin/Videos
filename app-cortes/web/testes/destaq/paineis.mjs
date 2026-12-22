@@ -390,7 +390,7 @@ blocos.borrao = async () => {      // o borrão posto à mão: começo, duraçã
   const comeca = painel.getByLabel('Começa, em minutos e segundos'), dura = painel.getByLabel('Dura, em segundos'), n0 = (await estado(p)).pedidos.length
   t.conferir('mostra começo e duração', await comeca.inputValue() === '0:06,0' && await dura.inputValue() === '6,0 s', `${await comeca.inputValue()} ${await dura.inputValue()}`)
   await comeca.fill('0:20'); await p.keyboard.press('Enter'); await espera(p, 600); let e = await estado(p), d = e.desfoques[0]
-  t.conferir('começo digitado leva o borrão, com a mesma área e a mesma duração', e.desfoques.length === 1 && Math.abs(d.inicio - 20) < 0.01 && Math.abs(d.fim - 26) < 0.01 && d.x === 0.3 && d.h === 0.2 && d.motivo === 'rosto' && !!d.quadro, JSON.stringify(e.desfoques))
+  t.conferir('começo digitado leva o borrão, com a mesma área e a mesma duração', e.desfoques.length === 1 && Math.abs(d.inicio - 20) < 0.01 && Math.abs(d.fim - 26) < 0.01 && d.x === 0.3 && d.h === 0.2 && d.motivo === 'rosto', JSON.stringify(e.desfoques))
   t.conferir('continua escolhido, num pedido só', await painel.getByText('Borrão no rosto').isVisible() && e.pedidos.length === n0 + 1, e.pedidos.length - n0)
   { const b = await painel.getByRole('button', { name: 'Dura: mais' }).boundingBox(); await p.mouse.move(b.x + 10, b.y + 10); await p.mouse.down(); await p.waitForTimeout(1300); await p.mouse.up(); await espera(p, 900) }
   e = await estado(p); d = e.desfoques[0]; t.conferir('segurar o + anda e junta num pedido só', e.desfoques.length === 1 && d.fim - d.inicio > 6.4 && Math.abs(parseFloat((await dura.inputValue()).replace(',', '.')) - (d.fim - d.inicio)) < 0.06 && e.pedidos.length <= n0 + 2, `${await dura.inputValue()} ${JSON.stringify(d)} ${e.pedidos.length - n0} pedidos`)
@@ -401,7 +401,7 @@ blocos.liberados = async () => {      // "não é placa" e "não é dado": quant
   const p = await t.editor({ rota: '/destaq-cut/exemplo?cenario=destaq-limpo' }), P = (i) => ({ op: 'placa.ignorar', video: 'V1', inicio: i, fim: i + 1, x: 0.1, y: 0.1, w: 0.1, h: 0.1 })
   await aba(p, 'ajustar'); t.conferir('sem nada liberado, nenhuma linha', !(await p.locator('[data-liberados]').count()))
   await mexer(p, [P(3)]); await mexer(p, [P(8)]); await mexer(p, [{ op: 'dado.ignorar', video: 'V1', inicio: 5, fim: 6 }]); await mexer(p, [{ op: 'texto.inserir', video: 'V1', inicio: 20, fim: 22, texto: 'FICA' }])
-  const l = p.locator('[data-liberados]'); await l.getByText('Você liberou 2 borrões').waitFor(); t.conferir('conta borrões e bipes', await l.getByText('Você liberou 1 bipe').isVisible()); await t.foto(p, 'liberados')
+  const l = p.locator('[data-liberados]'); await l.getByText('Você liberou 2 borrões').waitFor(); await l.getByText('Você liberou 1 bipe').waitFor(); t.conferir('conta borrões e bipes', true); await t.foto(p, 'liberados')
   await l.getByRole('button', { name: 'Voltar a borrar' }).click(); await espera(p, 700); let e = await estado(p); t.conferir('Voltar a borrar desfaz só esses pedidos', !e.placas_ignoradas.length && e.dados_ignorados.length === 1 && e.itens.length === 1 && !(await l.getByText(/borr/).count()), JSON.stringify([e.placas_ignoradas, e.itens.length]))
   await l.getByRole('button', { name: 'Voltar o bipe' }).click(); await espera(p, 600); e = await estado(p); t.conferir('Voltar o bipe também, e a linha some', !e.dados_ignorados.length && !(await l.count())); await p.context().close()
 }

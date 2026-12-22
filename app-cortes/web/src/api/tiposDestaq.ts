@@ -53,6 +53,8 @@ export interface Item {
   // texto
   texto?: string; estilo?: EstiloTexto | string; pos?: Pos; tamanho?: number; cor?: string | null; animacao?: AnimacaoTexto
   // efeitos
+  /** zoom mirado: ponto para onde ele cresce, em % do quadro do projeto (sem os campos, 50 e 40) */
+  x_pct?: number; y_pct?: number
   intensidade?: Intensidade; fica?: boolean; velocidade?: number; /** replay: quantas vezes repete (1 a 4; sem o campo, 1) */ vezes?: number; rampa?: boolean; acrescenta?: boolean; zoom_lento?: boolean
   // mídia
   origem?: OrigemMidia; ref?: string; nome?: string; midia?: TipoMidia; comeco?: number; volume_db?: number; mudo?: boolean
@@ -90,9 +92,14 @@ export interface TrocaLegenda { id: string; video?: string; inicio?: number; fim
 export interface EsconderLegenda { id?: string; video: string; inicio: number; fim: number; parte_de?: string; avos?: string[] }
 /** x, y, w, h: fração de 0 a 1 do quadro de origem */
 export interface Desfoque { id: string; video: string; inicio: number; fim: number; x: number; y: number; w: number; h: number; motivo: string
-  /** a mesma área em fração do quadro do PROJETO: é a que a prévia desenha */
-  quadro?: { x: number; y: number; w: number; h: number } }
-export type PlacaIgnorada = Omit<Desfoque, 'motivo' | 'quadro'>
+  /** anda com o alvo marcado no instante `s` (segundo da origem) */
+  s?: number; segue?: boolean
+  /** seguindo: o app ainda procura o caminho, a caixa está parada; perdeu: em `fim` o alvo sumiu, a pessoa marca de novo dali */
+  estado?: 'seguindo' | 'pronto' | 'perdeu'
+  /** (vem do servidor) [s da origem, x, y, w, h], em fração do quadro do PROJETO: é o que a prévia desenha */
+  quadros?: QuadroDesfoque[] }
+export type QuadroDesfoque = [s: number, x: number, y: number, w: number, h: number]
+export type PlacaIgnorada = Pick<Desfoque, 'id' | 'video' | 'inicio' | 'fim' | 'x' | 'y' | 'w' | 'h'>
 /** "não é dado pessoal": esta fala sai sem bipe */
 export interface DadoIgnorado { id: string; video: string; inicio: number; fim: number }
 export type ChaveRegra =
@@ -116,7 +123,12 @@ export interface Pedido {
   motivo?: string; grupo?: string | null
 }
 
-export type ModoEnquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema'
+export type ModoEnquadramento = 'auto' | 'rosto' | 'duplo' | 'cinema' | 'livre'
+/** Enquadramento só de `inicio` a `fim` (origem). No "livre", x_pct e y_pct são o centro do recorte em % da FILMAGEM e `escala`
+ *  vai de 1 (o maior recorte que cabe) a 4. As partes de um vídeo nunca se sobrepõem */
+export interface ParteEnquadro { id: string; video: string; inicio: number; fim: number; modo: ModoEnquadramento; x_pct?: number; y_pct?: number; escala?: number; parte_de?: string; avos?: string[] }
+/** `modo` vale onde não há parte; sem ele = "auto" */
+export interface EnquadroVideo { modo?: ModoEnquadramento; partes?: ParteEnquadro[] }
 export interface Projeto {
   versao: number; rev: number
   /** quadros por segundo do vídeo pronto (30 ou 60; vem do servidor) */
@@ -128,7 +140,7 @@ export interface Projeto {
   tmps?: Record<string, string>
   videos: VideoProj[]; trechos: Trecho[]; itens: Item[]; riscos: Risco[]; pausas: RegraPausas; volumes: Volume[]
   musicas: MusicaProj[]; legenda: { trocas: TrocaLegenda[]; esconder: EsconderLegenda[] }
-  desfoques: Desfoque[]; placas_ignoradas: PlacaIgnorada[]; dados_ignorados?: DadoIgnorado[]; enquadramento: Record<string, { modo: ModoEnquadramento }>
+  desfoques: Desfoque[]; placas_ignoradas: PlacaIgnorada[]; dados_ignorados?: DadoIgnorado[]; enquadramento: Record<string, EnquadroVideo>
   regras: Regra[]; pedidos: Pedido[]; pendencias: { id: string; n: number; resposta: RespostaChat }[]
   rev_gerada: number | null
   /** pedidos que o Refazer do topo ainda devolve, do mais antigo ao último (uma mudança nova esvazia) */
@@ -156,8 +168,8 @@ export interface OpcaoChat {
   /** opção de cor: "#RRGGBB", para mostrar a amostra */
   cor?: string
 }
-/** desfazer e refazer: `n` = aquele pedido; `quantos` = os últimos tantos */
-export interface BotaoChat { id: string; rotulo?: string; n?: number; quantos?: number }
+/** desfazer e refazer: `n` = aquele pedido; `quantos` = os últimos tantos; `agora` = o app já fez, a tela não mostra o botão */
+export interface BotaoChat { id: string; rotulo?: string; n?: number; quantos?: number; agora?: boolean }
 export interface RespostaChat {
   tipo: TipoResposta; resumo: string; ops?: Op[]; ir_para?: { video: string; s: number } | null
   opcoes?: OpcaoChat[]; todas?: boolean; pergunta?: string; guardado?: PedidoGuardado | null; botoes?: BotaoChat[]
@@ -179,9 +191,15 @@ export interface ResumoProjeto {
   /** 0 a 1, enquanto prepara ou gera (opcional) */
   progresso?: number
 }
+/** Projeto na lixeira. `dias` = quantos faltam para sumir de vez */
+export interface ProjetoApagado { id: string; nome: string; apagado_em: string; dias: number }
 /** Pedaço de ~60 s da base. Refeito ("Não é placa"), ganha outra `url`; a antiga abre por mais alguns minutos. */
 export interface ParteBase { de: number; ate: number; url: string }
 export interface PreparoVideo {
+  /** vídeo que ainda está chegando (id "N…") */
+  nome?: string; progresso?: number | null
+  /** segundos até a prévia ficar pronta; null = ainda não dá para saber */
+  falta_s?: number | null
   arquivo: 'ok' | 'sumiu' | 'fazendo' | 'erro'
   onda?: 'ok' | 'fazendo' | 'erro'
   fala: { estado: 'ok' | 'fazendo' | 'sem_fala' | 'erro' | 'fila'; ate_s?: number }
@@ -203,10 +221,11 @@ export interface EstadoJanela { geracao: number; estado: 'fazendo' | 'pronta' | 
 /** A conta do tempo feita pelo servidor para este `projeto` (null ou ausente: vale a da tela). Usar: montarEdl(projeto, { fala, tempo }) */
 export interface ComTempo { tempo?: Tempo | null }
 export interface AbrirProjeto extends ComTempo { projeto: Projeto; preparo: Preparo; protecoes: Protecao[]; ia: { pode: boolean; modelo?: string }; previa_original?: boolean }
-export interface EstadoProjeto extends ComTempo { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
+export interface EstadoProjeto extends ComVolta { rev: number; projeto: Projeto | null; preparo: Preparo; render: EstadoRender | null; janela: EstadoJanela | null }
 export interface OpRecusada { i: number; motivo: string }
 export interface OpAviso { i: number; texto: string }
-/** `voltar_em_s`: o app ainda vai terminar algo sozinho (emenda, volume, lugar do meme). Perguntar /estado UMA vez depois disso */
+/** `voltar_em_s`: o app ainda vai terminar algo sozinho (emenda, volume, lugar do meme, borrão seguindo). Perguntar /estado
+ *  depois disso, e de novo enquanto ele vier: sumiu = acabou */
 export interface ComVolta extends ComTempo { voltar_em_s?: number | null }
 export interface RespostaOps extends ComVolta { rev: number; projeto: Projeto; pedido: Pedido | null; recusadas: OpRecusada[]; avisos?: OpAviso[] }
 export interface RespostaPedido extends ComVolta { rev: number; projeto: Projeto; resposta: RespostaChat; pendencia: string | null }
@@ -214,7 +233,7 @@ export interface RespostaPedido extends ComVolta { rev: number; projeto: Projeto
 /** [início, fim, "palavra", certeza] em segundos do vídeo de origem */
 export type Palavra = [number, number, string, number]
 export interface FraseFala { ini: number; fim: number; palavras: Palavra[] }
-export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[]
+export interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala' | 'erro'; ate_s: number; frases: FraseFala[]; pausas: { inicio: number; fim: number }[]
   /** o que sai com bipe por ser dado pessoal ou palavrão */
   protegidas?: { inicio: number; fim: number; motivo: string }[] }
 export type Fala = Record<string, FalaVideo>
@@ -226,10 +245,14 @@ export interface PedidoIA { id: string; estado: 'fazendo' | 'pronto' | 'erro' | 
 /** Recebimento pelo celular: a pessoa lê o QR e manda os vídeos. */
 export interface CelularAberto { id: string; url: string; /** imagem pronta (data:image/…) */ qr: string; /** segundos */ expira_em: number }
 export interface ArquivoCelular { nome: string; tamanho: number; recebido: number; /** null até chegar inteiro */ caminho: string | null; erro: string | null }
-export interface EstadoCelular { estado: 'esperando' | 'recebendo' | 'parado'; arquivos: ArquivoCelular[] }
+export interface EstadoCelular { estado: 'esperando' | 'recebendo' | 'parado'; arquivos: ArquivoCelular[]; aberto?: boolean; conectado?: boolean; expira_em?: number }
 /** POST /api/escolher_videos: o que a pessoa marcou na janela do Windows (nada é copiado). Os três últimos são opcionais. */
 export interface ArquivoEscolhido { caminho: string; nome: string; tamanho: number; gravado_em?: string | null; dur?: number | null; vertical?: boolean; miniatura_url?: string | null }
-export interface NovoProjeto { arquivos: string[]; links: string[]; nome: string; formato: Formato; canal: string }
+export interface NovoProjeto { arquivos: string[]; links: string[]; nome: string; formato: Formato; canal: string
+  /** "começar igual ao último": id do projeto que serve de modelo */
+  como?: string }
+/** `seguro`: só o processador, em blocos menores (quando a geração trava) */
+export interface CorpoGerar { qualidade: string | null; a_noite: boolean; seguro?: boolean }
 
 // ------------------------------------------------------------------ tempo (seção 3)
 export interface PecaMontagem { trecho: string; video: string; ini: number; fim: number; em: number; parado?: number }

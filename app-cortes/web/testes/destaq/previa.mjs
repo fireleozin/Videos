@@ -427,7 +427,7 @@ const apontar = async () => {      // "Não é placa": diz para ir até o borrã
   await q.getByText('Vá até o momento em que o borrão aparece').waitFor({ timeout: 5000 }); await t.foto(q, 'previa-apontar'); await q.locator('.dc-quadro').click({ position: { x: 60, y: 150 } })
   t.conferir('com a prévia pronta: pergunta antes de tirar', await q.getByText('Isso não é placa?').isVisible()); await fechar(q)
   const r = await t.editor({ largura: 390, altura: 844, dedo: true, rota: ROTA + '&base=inteira&cenario=destaq-preparando' })
-  const b = r.locator('[data-recado="fonte"] button'); await b.waitFor(); await b.tap(); t.conferir('celular: a etiqueta curta abre a explicação', await r.getByText('no vídeo pronto sai borrada').isVisible() && (await b.boundingBox()).height >= 44); await t.foto(r, 'previa-etiqueta'); await fechar(r)
+  const b = r.locator('[data-recado="fonte"] button'); await b.waitFor(); await b.tap(); t.conferir('celular: a etiqueta curta abre a explicação', await r.getByText(/no vídeo pronto (sai borrada|saem protegidos)/).isVisible() && (await b.boundingBox()).height >= 44); await t.foto(r, 'previa-etiqueta'); await fechar(r)
 }
 
 const dedo = async () => {      // o mesmo com o dedo, no celular
@@ -580,7 +580,7 @@ const borrao = async () => {      // sem ninguém esperando a área: o borrão e
   const p = await t.editor({ rota: ROTA + '&base=video&cenario=destaq-limpo' }); await comImagem(p); await ir(p, 2)
   await pedirArea(p, false); await p.locator('.dc-marca').waitFor(); await p.keyboard.press('ArrowDown'); const m = await marca(p); await p.getByRole('button', { name: 'Borrar aqui' }).click()
   const b = p.locator('.dc-borrao'); await b.waitFor({ timeout: 5000 }); await p.waitForTimeout(300); const [d] = await desfoques(p)
-  t.conferir('borrão: entra por 3 s a partir da agulha', d && Math.abs(d.inicio - 2) < 0.04 && Math.abs(d.fim - 5) < 0.04 && perto(d.quadro, m), JSON.stringify(d)); t.conferir('borrão: já aparece escolhido', await b.getAttribute('data-escolhido') !== null); await t.foto(p, 'borrao')
+  t.conferir('borrão: entra por 3 s a partir da agulha', d && Math.abs(d.inicio - 2) < 0.04 && Math.abs(d.fim - 5) < 0.04 && perto(((q) => ({ x: q[1], y: q[2], w: q[3], h: q[4] }))(d.quadros[0]), m), JSON.stringify(d)); t.conferir('borrão: já aparece escolhido', await b.getAttribute('data-escolhido') !== null); await t.foto(p, 'borrao')
   const liso = async () => { const r = await b.boundingBox(), png = (await p.screenshot({ clip: { x: r.x + r.width * 0.25, y: r.y + r.height * 0.25, width: r.width / 2, height: r.height / 2 } })).toString('base64'); return p.evaluate(async (png) => { const im = await createImageBitmap(await (await fetch('data:image/png;base64,' + png)).blob()), c = new OffscreenCanvas(im.width, im.height).getContext('2d'); c.drawImage(im, 0, 0); const q = c.getImageData(0, 0, im.width, im.height).data; let s = 0; for (let y = 0; y < im.height; y++) for (let x = 1; x < im.width; x++) { const k = (y * im.width + x) * 4; s = Math.max(s, Math.abs(q[k + 1] - q[k - 3])) } return s }, png) }
   const com = await liso(); await p.evaluate(() => { document.querySelector('.dc-borrao').style.backdropFilter = 'none' }); const sem = await liso(); await p.evaluate(() => { document.querySelector('.dc-borrao').style.backdropFilter = '' }); t.conferir('borrão: a imagem embaixo fica borrada', sem > 100 && com < 40, `maior degrau entre dois pontos: ${sem} -> ${com}`)
   const visto = async (s) => { await ir(p, s); return b.isVisible() }; t.conferir('borrão: só no tempo dele', !(await visto(1.8)) && await visto(2.5) && await visto(4.9) && !(await visto(5.1)))
@@ -588,6 +588,11 @@ const borrao = async () => {      // sem ninguém esperando a área: o borrão e
   await ir(p, 3); const antes = await b.boundingBox(); await mudar(p, [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 2, fim: 4.5, intensidade: 'forte' }]); await ir(p, 3); const depois = await b.boundingBox(); t.conferir('borrão: cresce junto com o zoom', Math.abs(depois.width / antes.width - 1.35) < 0.02, (depois.width / antes.width).toFixed(2))
   await p.keyboard.press('Escape'); await p.waitForTimeout(150); t.conferir('borrão: Esc solta', await b.getAttribute('data-escolhido') === null); await b.click({ position: { x: 20, y: 20 } }); t.conferir('borrão: clicar escolhe, sem tocar', await b.getAttribute('data-escolhido') !== null && !(await eu(p)).tocando)
   await b.focus(); await p.keyboard.press('Delete'); await p.waitForTimeout(500); t.conferir('borrão: Delete apaga', !(await b.count()) && !(await desfoques(p)).length); await p.keyboard.press('Control+z'); await p.waitForTimeout(600); t.conferir('borrão: Ctrl+Z devolve', await b.count() === 1)
+  // o que anda com o alvo: a caixa segue os pontos que o app mandou
+  await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'), certo = apiDestaq.estado; apiDestaq.estado = async (...a) => { const r = await certo(...a); if (r.projeto) r.projeto.desfoques = r.projeto.desfoques.map((d) => ({ ...d, quadros: [[2, 0, 0, 0.2, 0.2], [4, 0.4, 0.2, 0.4, 0.2]] })); return r } })
+  await p.evaluate(() => window.__previa.ir(3)); await mudar(p, [{ op: 'texto.inserir', video: 'V1', inicio: 20, fim: 22, texto: 'longe' }]); await p.waitForTimeout(500)
+  const onde = async (s) => { await ir(p, s); return p.evaluate(() => { const s = document.querySelector('.dc-borrao').style; return [s.left, s.top, s.width].map((v) => Math.round(parseFloat(v))).join() }) }
+  const lugares = [await onde(2.05), await onde(3), await onde(4.8)]; t.conferir('borrão que anda: segue os pontos do app', lugares[1] === '20,10,30' && lugares[2] === '40,20,40' && Number(lugares[0].split(',')[0]) <= 2, lugares.join(' | '))
   await fechar(p)
 }
 

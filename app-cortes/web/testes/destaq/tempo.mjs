@@ -36,6 +36,7 @@ conferir('replay volta e repete', e.total_final === 38 && e.passadas.length === 
 conferir('depois do replay', perto(paraFinal(e, 'V1', 9), 17) && perto(finalParaMontado(e, 17), 9))
 e = montarEdl(projeto({ itens: [vel({ tipo: 'congelar', inicio: 5, fim: 6.5, acrescenta: true })] }))
 conferir('congelar que acrescenta', e.total_final === 31.5 && e.montagem.length === 4 && e.montagem[1].parado === 1.5 && perto(paraFinal(e, 'V1', 7), 8.5), JSON.stringify(e.montagem))
+conferir('final → origem: quadro parado, fim e fora do vídeo', perto(paraOrigem(e, 5.7).s, 5) && paraOrigem(e, 31.5).video === 'V2' && perto(paraOrigem(e, 31.5).s, 10) && paraOrigem(e, 31.6) === null && paraOrigem(e, -0.1) === null && paraOrigem(montarEdl(projeto({ trechos: [] })), 0) === null)
 const fala = { V1: { estado: 'ok', ate_s: 20, pausas: [], frases: [{ ini: 1, fim: 8, palavras: [[1, 1.4, 'oi', 1], [4, 4.4, 'bora', 1], [4.6, 5, 'mano', 1]] }] } }
 e = montarEdl(projeto({ pausas: { jeito: 'cortar', velocidade: 3, minimo_s: 0.7, excecoes: [] } }), { fala })
 // saem 0 a 0,8 (antes da fala), 1,55 a 3,8 e 5,15 a 20 (depois dela): o silêncio das pontas também conta
@@ -77,6 +78,14 @@ conferir('passou do máximo: fica nele e avisa', r.projeto.itens[0].fim === 5 &&
 { const p = projeto(), q = aplicarNaTela(p, [{ op: 'texto.inserir', video: 'V1', inicio: 2, texto: 'A' }]).projeto; conferir('o que não mudou continua o mesmo objeto', q.trechos === p.trechos && q.musicas === p.musicas && q.legenda === p.legenda && q.pausas === p.pausas && !p.itens.length) }
 
 { const p = projeto(), q = aplicarNaTela(p, [{ op: 'placa.ignorar', video: 'V1', s: 3, ponto_no_quadro: { x: 0.4, y: 0.6 } }]); conferir('placa apontada na imagem: a tela não muda nem recusa', !q.recusadas.length && !q.alvos.length && q.projeto.placas_ignoradas === p.placas_ignoradas) }
+{ const p = projeto(), q = aplicarNaTela(p, [{ op: 'desfoque.inserir', video: 'V1', s: 3, segue: true, motivo: 'placa', area_no_quadro: { x: 0.4, y: 0.6, w: 0.1, h: 0.1 } }]); conferir('borrão marcado na imagem: a tela não muda nem recusa', !q.recusadas.length && !q.alvos.length && q.projeto.desfoques === p.desfoques) }
+{ // pedaços de enquadramento: o projeto de entrada fica como era, e só o vídeo mexido muda de objeto
+  const mover = (inicio, fim) => ({ op: 'enquadramento.definir', video: 'V1', modo: 'livre', x_pct: 30, y_pct: 50, escala: 2, inicio, fim })
+  const p = projeto({ enquadramento: { V2: { modo: 'rosto' } } }), a = aplicarNaTela(p, [mover(2, 9)]).projeto, antes = JSON.stringify(a), b = aplicarNaTela(a, [mover(4, 6)]).projeto
+  conferir('mover a imagem: o novo apara o de antes, sem mexer na entrada', igual(b.enquadramento.V1.partes.map((x) => [x.inicio, x.fim]), [[2, 4], [6, 9], [4, 6]]) && JSON.stringify(a) === antes && !p.enquadramento.V1 && b.enquadramento.V2 === p.enquadramento.V2, JSON.stringify(b.enquadramento.V1.partes))
+  const doServidor = aplicar(p, [mover(2, 9)], 'mao').projeto
+  conferir('mover a imagem: casa o id', igual(casarIds(p, a, doServidor), { [a.enquadramento.V1.partes[0].id]: 'q1' }))
+}
 
 // onde cada coisa aparece
 e = montarEdl(projeto({ trechos: [{ id: 't1', video: 'V1', inicio: 0, fim: 20 }, { id: 't2', video: 'V2', inicio: 2, fim: 10 }, { id: 't3', video: 'V1', inicio: 0, fim: 5, copia: 1 }] }))
@@ -107,6 +116,7 @@ conferir('narração sem nada acelerado', jan(janelaDaNarracao(e, { linha: 18, d
 const dados = process.env.DADOS || path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../tests/dados/destaq')
 const ler = (n) => (fs.existsSync(path.join(dados, n)) ? JSON.parse(fs.readFileSync(path.join(dados, n), 'utf8')) : null)
 const casos = ler('tempo.json')
+if (casos && !casos.some((c) => c.volta)) console.log('--    tempo.json ainda sem `volta`: a volta fica conferida só nos casos daqui')
 if (!casos) console.log('--    tempo.json ainda não chegou (equipe motor)')
 for (const c of casos ?? []) {
   const k = c.corte
@@ -116,7 +126,8 @@ for (const c of casos ?? []) {
   const w = c.esperado
   const lista = (a, b, cs) => a.length === b.length && a.every((x, i) => cs.every((q) => (typeof b[i][q] === 'number' ? perto(x[q], b[i][q], 1e-6) : (x[q] ?? null) === (b[i][q] ?? null))))
   conferir(`tempo: ${c.nome}`, lista(m.montagem, w.montagem, ['trecho', 'video', 'ini', 'fim', 'em', 'parado']) && lista(m.passadas, w.passadas, ['de', 'ate', 'vel', 'em']) && perto(m.total_montado, w.total_montado, 1e-6) && perto(m.total_final, w.total_final, 1e-6)
-    && (c.pontos ?? []).every((x) => perto(paraMontado(m, x.video, x.s, x.trecho), x.montado, 1e-6) && (x.montado === null || perto(paraFinal(m, x.video, x.s, x.trecho), x.final, 1e-6))), process.env.DETALHE ? JSON.stringify({ tem: { montagem: m.montagem, passadas: m.passadas, f: m.total_final }, quer: w }) : '')
+    && (c.pontos ?? []).every((x) => perto(paraMontado(m, x.video, x.s, x.trecho), x.montado, 1e-6) && (x.montado === null || perto(paraFinal(m, x.video, x.s, x.trecho), x.final, 1e-6)))
+    && (c.volta ?? []).every((x) => { const o = paraOrigem(m, x.final); return x.video ? !!o && o.video === x.video && perto(o.s, x.s, 1e-3) && (!x.trecho || o.trecho === x.trecho) : o === null }), process.env.DETALHE ? JSON.stringify({ tem: { montagem: m.montagem, passadas: m.passadas, f: m.total_final }, quer: w }) : '')
 }
 const deOps = ler('ops.json')
 if (!deOps) console.log('--    ops.json ainda não chegou (núcleo)')

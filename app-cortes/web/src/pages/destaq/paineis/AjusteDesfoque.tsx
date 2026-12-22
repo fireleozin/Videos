@@ -14,8 +14,9 @@ type Tempo = { video: string; inicio: number; fim: number }
 /** Não há operação de mudar um borrão: sai o antigo e entra outro igual no lugar novo, num pedido só. Se estava escolhido, continua. */
 export function mudarDesfoque(ed: Pick<Editor, 'mandar' | 'seguirId'>, d: Desfoque, { video, inicio, fim }: Tempo, grupo: string | null = null) {
   if (video === d.video && Math.abs(inicio - d.inicio) < 5e-4 && Math.abs(fim - d.fim) < 5e-4) return
-  const { x, y, w, h, motivo, quadro } = d, tmp = `tmp-d1-${novoUid()}`
-  const op: Op = { op: 'desfoque.inserir', tmp, video, inicio, fim, x, y, w, h, motivo, ...(quadro ? { quadro } : {}) }
+  // (1.1) `s`: o instante em que ela marcou, sempre dentro do tempo do borrão; `segue`: anda com o alvo
+  const { x, y, w, h, motivo, s, segue } = d as Desfoque & { s?: number; segue?: boolean }, tmp = `tmp-d1-${novoUid()}`
+  const op: Op = { op: 'desfoque.inserir', tmp, video, inicio, fim, x, y, w, h, motivo, ...(s === undefined ? {} : { s: Math.min(Math.max(s, inicio), fim) }), ...(segue === undefined ? {} : { segue }) }
   ed.seguirId(d.id, tmp)
   ed.mandar([{ op: 'desfoque.apagar', id: d.id }, op], { grupo })
 }
