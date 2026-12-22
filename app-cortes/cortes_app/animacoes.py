@@ -156,6 +156,7 @@ def _contador(t0, dur, W, H, k, p) -> list:
     if valor <= 0:
         return []
     final = _valor_rs(valor)
+    verde = p.get("cor") if isinstance(p.get("cor"), str) and len(p["cor"]) == 7 else VERDE    # cor do dinheiro do projeto
     fs = int(96 * k)
     f = legendas._fonte_pil(fs, "Inter-Black.otf")
     bw = legendas._largura(f, final) + 1.1 * fs
@@ -165,7 +166,7 @@ def _contador(t0, dur, W, H, k, p) -> list:
     t1 = t0 + dur
     entrada = 0.16
     ev = [_ev(t0, t1, 20, f"\\an5\\move({cx:.0f},{cy + 24 * k:.0f},{cx:.0f},{cy:.0f},0,{int(entrada * 1000)})"
-                          f"\\c{_cor('#141615')}\\alpha&H33&\\bord{2 * k:.1f}\\3c{_cor(VERDE)}\\3a&H66&\\shad0"
+                          f"\\c{_cor('#141615')}\\alpha&H33&\\bord{2 * k:.1f}\\3c{_cor(verde)}\\3a&H66&\\shad0"
                           f"\\fad(120,180)\\p1", legendas._ret_arredondado(0, 0, bw, bh, 0.36 * fs))]
     contar = min(1.0, dur * 0.45)
     passo = 1 / 20
@@ -180,7 +181,7 @@ def _contador(t0, dur, W, H, k, p) -> list:
         dy = 24 * k * (1 - _suave((a - t0) / entrada)) if a - t0 < entrada else 0
         fad = "\\fad(120,0)" if i == 0 else ("\\fad(0,180)" if i == n else "")
         pulo = "\\t(0,90,\\fscx108\\fscy108)\\t(90,220,\\fscx100\\fscy100)" if i == n else ""
-        ev.append(_ev(a, b, 21, f"\\an5\\pos({cx:.0f},{cy + dy:.0f})\\fs{fs}\\c{_cor(VERDE)}\\bord0\\shad0{fad}{pulo}",
+        ev.append(_ev(a, b, 21, f"\\an5\\pos({cx:.0f},{cy + dy:.0f})\\fs{fs}\\c{_cor(verde)}\\bord0\\shad0{fad}{pulo}",
                       legendas._esc(txt)))
     return ev
 

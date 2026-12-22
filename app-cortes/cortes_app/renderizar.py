@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 
 from . import config, editor_render, efeitos, legendas, midia, pausas, privacidade, ritmo, rostos, telafinal
-from .destaq import tempo
+from .destaq import legenda_projeto, tempo
 
 FADE_PEDACO = 0.008       # microfade de áudio em cada emenda (evita o "clique")
 DUR_TELA_FINAL = 2.0
@@ -926,9 +926,9 @@ def _trechos_manter(corte: dict, trechos: list, videos: dict, transcricoes: dict
     """Trechos do projeto com a conta de tempo do Destaq Cut (destaq/tempo.py): cada um leva `_rel` (o que fica, em
     segundos na grade de quadros). As passadas (velocidade, pausa acelerada, replay) ficam em corte["_passadas"]."""
     pausas.gravar_emendas(corte, videos, transcricoes)
-    calc = tempo.calcular(dict(corte, trechos=[dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in trechos]),
-                          {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos},
-                          {v: {"dur": i.duracao} for v, i in infos.items()}, fps)
+    calc = legenda_projeto.contar(corte, trechos, {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos},
+                                  {v: i.duracao for v, i in infos.items()}, fps)
+    corte["_calc"] = calc
     corte["_passadas"] = calc["passadas"]
     out = []
     for p in tempo.trechos_do_render(calc):
@@ -2246,6 +2246,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         shutil.copytree(config.FONTES, fontes_local)
 
     ap = config.aparencia(cfg)
+    ap = legenda_projeto.aparencia(ap, corte)
     if manter:
         ap = config.mesclar(ap, MANTER_APARENCIA)
     formato = corte.get("formato", "vertical")
@@ -2275,6 +2276,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     fps = int(fps_cfg) if fps_cfg.isdigit() else (60 if infos[trechos[0]["video"]].fps >= 50 else 30)
     if previa:
         fps = min(fps, 30)
+    trechos_projeto = trechos            # Destaq Cut: antes de dividir nas trocas de câmera (a legenda usa estes)
     if manter:
         trechos = _trechos_manter(corte, trechos, videos, transcricoes, infos, fps)
         if not trechos:
@@ -2667,6 +2669,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
+        if manter and vid not in outras_por_video and legenda_projeto.vozes_gravadas(corte, vid) is not None:
+            outras_por_video[vid] = legenda_projeto.vozes_gravadas(corte, vid)
         if memes.get("cor_por_voz", False) and vid not in outras_por_video:
             try:
                 from . import vozes
@@ -2685,45 +2689,15 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         # palavrão (1.4.1): bipe no áudio, mas a legenda mostra a palavra mascarada (C*RALHO), não "•••"
         oc_palavrao = [(oa, ob) for oa, ob, mot, ov, acao in itens_ocultar
                        if ov in (None, vid) and mot == "palavrao" and acao == "bipar"]
-        folga_ini = 0.0 if t.get("_cont") else 0.05      # plano seguinte do mesmo trecho: a palavra é do anterior
-        ult_oculta = None
-        riscos_vid = tempo.riscos_do_video(corte, vid) if manter else []
-        # 1.6.2 (E1): frases que a pessoa reescreveu na aba "Legenda" (só a legenda; o áudio e os bipes ficam)
-        for w in legendas.aplicar_trocas(palavras_vid, corte.get("legenda_trocas"), vid,
-                                         curta=bool(corte.get("_render_curto")), cfg=cfg):
-            faixa_w = tempo.palavra_no_trecho(w, abs_ints, riscos_vid) if manter else None
-            if faixa_w if manter else abs_ints[0][0] - folga_ini <= w[0] < abs_ints[-1][1]:
-                if manter:
-                    ini, fim = faixa_w
-                else:
-                    ini = pausas.mapear(max(w[0], abs_ints[0][0]), abs_ints)
-                    if ini is None:
-                        continue
-                    fim = pausas.mapear(min(w[1], abs_ints[-1][1]) - 0.001, abs_ints)
-                    fim = ini + 0.1 if fim is None or fim <= ini else fim
-                palavrao = any(w[0] < ob and pausas._fim_real(w) > oa for oa, ob in oc_palavrao)
-                acoes = {ac for oa, ob, ac in oc_vid if w[0] < ob and pausas._fim_real(w) > oa
-                         and not (palavrao and (oa, ob) in oc_palavrao)}
-                if len(w) > 4 and w[4] == "troca":    # 1.6.2: a pessoa escreveu: nada de ••• nem "fora da legenda"
-                    acoes -= {"mascarar", "sem_legenda"}
-                oculta = privacidade.dentro(w[0], sensiveis.get(vid, [])) or bool(acoes & {"bipar", "mascarar"})
-                if oculta and ult_oculta is not None and palavras and palavras[-1][2] == "•••" \
-                        and palavras[-1][3] == i and offset + ini - palavras[-1][1] < 0.6:
-                    # endereço de várias palavras: um "•••" só, do começo ao fim
-                    palavras[-1] = (palavras[-1][0], offset + max(fim, ini + 0.1), "•••", i)
-                    continue
-                # palavra duvidosa do Whisper ("ruchada"): no plano 2 quem decide é a seleção (item "sem_legenda" do
-                # "ocultar", que a revisão mostra e pode liberar); só o plano antigo decide aqui, e respeita o liberado
-                if not oculta and not plano_v2 and legendas.palavra_duvidosa(w, cfg) and not _liberado(
-                        {"video": vid, "inicio": float(w[0]), "acao": "sem_legenda"}, liberados_corte):
-                    continue
-                texto = "•••" if oculta else (_mascarar_palavrao(w[2], cfg) if palavrao else w[2])
-                palavras.append((offset + ini, offset + max(fim, ini + 0.1), texto, i))
-                ult_oculta = True if oculta else None
-                if "sem_legenda" in acoes and not oculta:    # áudio normal; a palavra fica fora da legenda
-                    duvidosas.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
-                if any(va <= w[0] < vb for va, vb in outras_por_video.get(vid, [])):
-                    outras_final.append((offset + ini - 0.01, offset + max(fim, ini + 0.1)))
+        if not manter:                   # o projeto monta as palavras de uma vez só, depois do laço (legenda_projeto)
+            # 1.6.2 (E1): frases que a pessoa reescreveu na aba "Legenda" (só a legenda; o áudio e os bipes ficam)
+            legenda_projeto.palavras_do_trecho(
+                palavras, duvidosas, outras_final,
+                legendas.aplicar_trocas(palavras_vid, corte.get("legenda_trocas"), vid,
+                                        curta=bool(corte.get("_render_curto")), cfg=cfg),
+                video=vid, i=i, offset=offset, ints=abs_ints, itens_ocultar=itens_ocultar, cfg=cfg,
+                continua=bool(t.get("_cont")), sensiveis=sensiveis.get(vid, []), plano_v2=plano_v2,
+                liberados=liberados_corte, outras_vozes=outras_por_video.get(vid, []))
         faixas_som = [(sa, sb) for sa, sb, _ in sensiveis.get(vid, [])]
         for oa, ob, ac in oc_vid:
             if ac == "bipar" and (oa, ob) in oc_palavrao:
@@ -3036,20 +3010,30 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     usar_tela = cfg.get("usar_tela_final", True) and formato == "vertical" and not previa
     ap_leg = config.mesclar(ap, {"marca_dagua": {"mostrar": False}}) if mostrar_ident else ap
     emojis_leg = []                  # emojis da palavra-chave (legenda com "emoji" ligado), em px de W x H
-    popups_usados = legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg,
-                                       modos_usados[0] if modos_usados else "", cfg.get("censura", {}),
-                                       str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
-                                       mostrar_legendas=corte.get("legendas", True),
-                                       fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
-                                       outras_vozes=outras_final, rostos_tempo=_rostos_no_tempo(info_trechos, ow, oh),
-                                       planos=_inicios_planos(info_trechos), comentarios=comentarios,
-                                       selos=_selos_do_corte(corte, info_trechos, desloc_cold),
-                                       selo_serie=_serie_do_lote(cfg, corte) if formato == "vertical" else "",
-                                       selo_parte=_texto_parte(corte) if formato == "vertical" else "",
-                                       duvidosas=duvidosas,
-                                       evitar=[meme_t] if meme_t is not None else [],
-                                       emojis_legenda=emojis_leg,
-                                       hora_algarismo=bool(cfg.get("hora_algarismo"))) or []   # opção do canal
+    if manter:                       # Destaq Cut: a mesma função que faz a legenda ao vivo da tela
+        leg_proj = legenda_projeto.escrever(
+            corte, trechos_projeto, corte["_calc"], {v: (transcricoes.get(v) or {}).get("palavras") or [] for v in infos}, cfg,
+            ap_leg, {v: x.vertical for v, x in infos.items()}, pasta_trabalho / "legendas.ass",
+            outras_por_video if memes.get("cor_por_voz", False) else None,
+            lambda: (_inicios_planos(info_trechos), _rostos_no_tempo(info_trechos, ow, oh)))
+        palavras, popups_usados = leg_proj["palavras"], []
+        for msg in leg_proj["avisos"]:
+            editor_render.avisar(msg)
+    else:
+        popups_usados = legendas.gerar_ass(palavras, total, corte.get("titulo_gancho", ""), ap_leg,
+                                           modos_usados[0] if modos_usados else "", cfg.get("censura", {}),
+                                           str(pasta_trabalho / "legendas.ass"), largura=W, altura=H,
+                                           mostrar_legendas=legenda_projeto.mostrar(corte, ap_leg),
+                                           fim_legendas=total - 0.3 if usar_tela else total, popups=popups,
+                                           outras_vozes=outras_final, rostos_tempo=_rostos_no_tempo(info_trechos, ow, oh),
+                                           planos=_inicios_planos(info_trechos), comentarios=comentarios,
+                                           selos=_selos_do_corte(corte, info_trechos, desloc_cold),
+                                           selo_serie=_serie_do_lote(cfg, corte) if formato == "vertical" else "",
+                                           selo_parte=_texto_parte(corte) if formato == "vertical" else "",
+                                           duvidosas=duvidosas,
+                                           evitar=[meme_t] if meme_t is not None else [],
+                                           emojis_legenda=emojis_leg,
+                                           hora_algarismo=bool(cfg.get("hora_algarismo"))) or []   # opção do canal
     if _extras is not None and _extras.anims:   # animação nunca em cima da legenda (que desvia do rosto e sobe)
         try:
             extras_corte.conferir_legenda(_extras, pasta_trabalho / "legendas.ass", total)
@@ -3219,9 +3203,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     etapas["audio_loudnorm"] = round(time.monotonic() - t_etapa, 1)
     saida = _trocar_arquivo(temp_saida, saida)
 
-    if formato == "horizontal" and not previa and corte.get("legendas", True):
+    if formato == "horizontal" and not previa and legenda_projeto.mostrar(corte, ap):
         legendas.gerar_srt(palavras, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
-                           hora_algarismo=bool(cfg.get("hora_algarismo")))
+                           hora_algarismo=bool(cfg.get("hora_algarismo")), regras=legendas._regras_numeros(ap["legenda"]))
     if meme and meme_t is not None:
         _gravar_auto(pasta_trabalho, corte.get("id", ""), "memes", meme.get("id"))
     if coment_auto and any(c[1] == coment_auto["texto"] for c in comentarios):
