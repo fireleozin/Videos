@@ -61,14 +61,12 @@ def test_o_retrato_exercita_o_que_promete():
         assert "silêncio(s) longo(s)" in caso["item"]["relatorio_render"]["avisos"][0]
 
 
-# ---------------------------------------------------------------- a única mudança, de propósito
-def test_mudanca_registrada_numero_em_algarismo_demorado(ensaiar):
-    """Commit 6b20f92: a folga de tempo do número juntado olha só a própria palavra. Na fala da câmera "ganhei trezentos e
-    cinquenta reais e rodei 86km", com o "86km" esticado pelo Whisper por 2,2 s, o "86KM" ficava 2,55 s na tela
-    (5,44 a 7,99) só porque OUTRO número da fala, o "350", tinha sido juntado; agora fica 0,95 s (5,44 a 6,39), como já era
-    numa fala sem número juntado. A legenda da própria narração (narr.ass) não passa por essa conta."""
+# ---------------------------------------------------------------- o caso que chegou a mudar e voltou
+def test_numero_em_algarismo_demorado_continua_como_era(ensaiar):
+    """O commit 6b20f92 encurtou o "86KM" (esticado pelo Whisper por 2,2 s) quando OUTRO número da fala era juntado. Fora de
+    projeto a conta voltou a ser a do 82f0b42: 5,44 a 7,99 s."""
     fala = seco.ditas(2.5, "ganhei trezentos e cinquenta reais e rodei 86km")
     fala[-1][1] = round(fala[-1][0] + 2.2, 2)
     res = ensaiar("narracao_fala_camera", na_camera={"V1": fala, "V2": []})
     linha = [x for x in res["fala.ass"].splitlines() if "86KM" in x][-1]
-    assert linha.startswith("Dialogue: 1,0:00:05.44,0:00:06.39,Leg,")        # no 82f0b42: 0:00:05.44,0:00:07.99
+    assert linha.startswith("Dialogue: 1,0:00:05.44,0:00:07.99,Leg,")

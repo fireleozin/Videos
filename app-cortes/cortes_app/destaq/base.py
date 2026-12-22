@@ -440,13 +440,156 @@ def modo_do_video(corte: dict, video: str) -> str:
     """O layout pedido para o vídeo (auto | rosto | duplo | cinema)."""
     e = (corte.get("enquadramento") or {}).get(video) if isinstance(corte.get("enquadramento"), dict) else None
     m = (e or {}).get("modo") if isinstance(e, dict) else None
-    m = m or corte.get("modo")
+    m = (None if m == "livre" else m) or corte.get("modo")
     if not m and corte.get("base"):
         try:
             m = corte["base"][video]["enquadramento"]["modo"]
         except (KeyError, TypeError):
             m = None
     return m or "auto"
+
+
+# ------------------------------------------------------------------ enquadramento à mão (contrato, 8.5)
+COLA_S = 0.07                 # divisa de uma parte a menos disso de uma troca de câmera: as duas viram uma (não fica lasca)
+
+
+def partes_a_mao(corte: dict, video: str) -> list:
+    """[{de, ate, modo, vista}] que a pessoa escolheu para pedaços do vídeo, em segundos da origem. vista = (x, y, escala):
+    centro do recorte em fração da filmagem. Parte estragada fica de fora."""
+    e = (corte.get("enquadramento") or {}).get(video) if isinstance(corte.get("enquadramento"), dict) else None
+    out = []
+    for p in (e.get("partes") if isinstance(e, dict) and isinstance(e.get("partes"), list) else None) or []:
+        if not isinstance(p, dict) or p.get("modo") not in ("auto", "rosto", "duplo", "cinema", "livre"):
+            continue
+        de, ate = tempo._f(p.get("inicio"), 0.0), tempo._f(p.get("fim"), math.inf)
+        if ate - de < 2 / FPS:
+            continue
+        vista = None
+        if p["modo"] == "livre":
+            vista = (min(max(tempo._f(p.get("x_pct"), 50.0) / 100, 0.0), 1.0), min(max(tempo._f(p.get("y_pct"), 50.0) / 100, 0.0), 1.0),
+                     min(max(tempo._f(p.get("escala"), 1.0), 1.0), 4.0))
+        out.append({"de": max(de, 0.0), "ate": ate, "modo": p["modo"], "vista": vista})
+    return out
+
+
+def modo_para_olhar(corte: dict, video: str) -> str:
+    """O modo a pedir em enquadrar(): o do vídeo, ou "auto" quando só uma parte dele depende dos rostos."""
+    m = modo_do_video(corte, video)
+    return "auto" if m == "cinema" and any(p["modo"] in ("auto", "rosto", "duplo") for p in partes_a_mao(corte, video)) else m
+
+
+def _fixo(corte: dict, video: str, w: int, h: int) -> str | None:
+    """Layout do vídeo inteiro quando ele não depende dos rostos nem tem parte à mão."""
+    return None if partes_a_mao(corte, video) else _sem_rosto(corte.get("formato", "vertical"), modo_do_video(corte, video), w, h)
+
+
+def _enq(corte: dict, video: str, src=None, legenda: bool = False) -> dict | None:
+    """O enquadramento gravado com as partes à mão por cima ("a_mao": True). Não olha o vídeo: None = falta analisar. `src` só
+    é preciso quando não há nada gravado. Sem partes, devolve o gravado como está."""
+    b = (corte.get("base") if isinstance(corte.get("base"), dict) else {}).get(video)
+    e = b.get("enquadramento") if isinstance(b, dict) else None
+    partes = partes_a_mao(corte, video)
+    if not partes or isinstance(e, dict) and e.get("a_mao"):
+        return e
+    formato, modo = corte.get("formato", "vertical"), modo_do_video(corte, video)
+    tem = isinstance(e, dict) and e.get("versao") == VERSAO and e.get("formato") == formato and "decisoes" in e
+    if not tem:
+        if src is None:
+            return None
+        i = _info(src)
+        e = {"versao": VERSAO, "video": video, "tam": _tam(src), "dur": float(i.duracao), "w": i.largura, "h": i.altura, "formato": formato,
+             "modo": "cinema", "cobre": [], "amostras": [], "trocas": []}
+    w, h, dur = e["w"], e["h"], float(e["dur"])
+    inf = SimpleNamespace(largura=w, altura=h, vertical=h > w)
+    fundo = _sem_rosto(formato, modo, w, h)
+    olhar = [p for p in partes if p["modo"] != "livre" and _sem_rosto(formato, p["modo"], w, h) is None]
+    if fundo is None and (not tem or e["modo"] != modo) or olhar and e["modo"] == "cinema":
+        return None
+    if fundo:
+        ds = [dict(_plano(0.0, dur, fundo, None, inf), manual=modo == "cinema")]
+        planos, rostos = [[0.0, fundo]], []
+    else:
+        ds, planos, rostos = e["decisoes"], e.get("planos") or [], e.get("rostos") or []
+    out = dict(e, modo=modo, a_mao=True, cobre=e["cobre"] if fundo is None or olhar else [[0.0, dur]])
+    for p in partes:
+        i, f = p["de"], min(p["ate"], dur)
+        juntas = [x for d in ds for x in (d["de"], d["ate"])]
+        i, f = (min(juntas, key=lambda x: abs(x - v)) if min(abs(x - v) for x in juntas) < COLA_S else v for v in (i, f))
+        if f - i < 1 / FPS:
+            continue
+        if p["modo"] == "livre" or p not in olhar:
+            nova = _plano(i, f, "cinema" if p["modo"] == "livre" else _sem_rosto(formato, p["modo"], w, h), None, inf)
+            meus = [dict(nova, manual=p["modo"] == "cinema", **({"vista": _vista_livre(p["vista"], w, h, formato)} if p["vista"] else {}))]
+        else:
+            cobre = [[max(x, i), min(y, f)] for x, y in e["cobre"] if min(y, f) - max(x, i) > 1 / FPS]
+            meus = _decisoes(dict(e, modo=p["modo"], cobre=cobre))
+        ds = sorted([x for d in ds for x in _sem_faixa(d, i, f)] + meus, key=lambda d: d["de"])
+        if legenda:
+            volta = [lay for t, lay in planos if t <= f + 1e-6][-1:]
+            ps, rs = _legenda_de(dict(e, decisoes=meus))
+            planos = sorted([x for x in planos if not i - 1e-3 <= x[0] < f + 1e-3] + ps + ([[f, volta[0]]] if volta and f < dur - 0.05 else []),
+                            key=lambda x: x[0])
+            rostos = sorted([x for x in rostos if not i <= x[0] < f] + rs, key=lambda x: x[0])
+    return dict(out, decisoes=ds, planos=planos, rostos=rostos)
+
+
+def _sem_faixa(d: dict, i: float, f: float) -> list:
+    """A decisão sem [i, f]: 0, 1 ou 2 pedaços. "inteiro" guarda o plano de antes (a vista da GoPro é escolhida por ele)."""
+    if d["ate"] <= i + 1e-6 or d["de"] >= f - 1e-6:
+        return [d]
+    d = dict(d, inteiro=d.get("inteiro") or [d["de"], d["ate"]])
+    return ([dict(d, ate=round(i, 3))] if i - d["de"] > 1e-3 else []) + ([dict(d, de=round(f, 3))] if d["ate"] - f > 1e-3 else [])
+
+
+def _vista_livre(v: tuple, w: int, h: int, formato: str) -> dict:
+    """O recorte à mão em fração da filmagem: escala 1 = o maior que cabe no formato."""
+    from .. import renderizar as R   # noqa: PLC0415
+    ow, oh = R.TAMANHOS[formato]
+    lh = min(1.0, w * oh / ow / h) / v[2]
+    lw = lh * h * ow / oh / w
+    return {"livre": True, "x": round(min(max(v[0] - lw / 2, 0.0), 1.0 - lw), 5), "y": round(min(max(v[1] - lh / 2, 0.0), 1.0 - lh), 5),
+            "w": round(lw, 5), "h": round(lh, 5)}
+
+
+def com_a_mao(corte: dict, video: str, caminho=None) -> dict:
+    """base[video] com as partes à mão já por cima: é a que placa_no_ponto e area_na_origem precisam receber."""
+    b = (corte.get("base") or {}).get(video) or {}
+    return dict(b, enquadramento=_enq(corte, video, caminho) or b.get("enquadramento") or {})
+
+
+def garantir_partes(corte: dict, videos: dict, trechos: list, cfg: dict) -> None:
+    """Para o render: vídeo com parte à mão que depende dos rostos e sem análise na base é analisado agora, só onde aparece."""
+    from .. import editor_render as E   # noqa: PLC0415
+    for v in dict.fromkeys(t["video"] for t in trechos):
+        if not partes_a_mao(corte, v):
+            continue
+        usos = [(float(t["inicio"]), float(t["fim"])) for t in trechos if t["video"] == v]
+        try:
+            dur = float(_info(videos[v]).duracao)
+            modo = modo_do_video(corte, v)
+            if all(planos_gravados(corte, v, videos[v], a, min(b, dur), modo) is not None for a, b in usos):
+                continue
+            es = [enquadrar(videos[v], v, a, b, corte.get("formato", "vertical"), modo_para_olhar(corte, v), cfg)
+                  for a, b in dividir(dur) if any(x < b and y > a for x, y in usos)]
+            antes = corte.get("base") if isinstance(corte.get("base"), dict) else {}
+            corte["base"] = {**antes, v: dict(antes.get(v) or {}, enquadramento=juntar_enquadramento(es))}
+        except Cancelado:
+            raise
+        except Exception as ex:  # noqa: BLE001  (o vídeo sai com o enquadramento automático, e a pessoa fica sabendo)
+            corte["enquadramento"] = {**corte["enquadramento"], v: {"modo": modo_do_video(corte, v)}}
+            E.avisar(f"O enquadramento que você escolheu em alguns pedaços não entrou ({type(ex).__name__}).")
+
+
+def cinema_da_pessoa(amostras, padrao: bool) -> bool:
+    g = getattr(amostras, "gravado", None)
+    return bool(g["plano"].get("manual", padrao)) if g else padrao
+
+
+def vista_do_plano(amostras) -> dict:
+    """Para o info_trechos do render: a vista do pedaço que a pessoa enquadrou (nenhuma, se ela pediu a cena toda)."""
+    g = getattr(amostras, "gravado", None)
+    p = g["plano"] if g else {}
+    return {"vista": p["vista"]} if p.get("vista") else {"vista": None} if p.get("manual") else {}
 
 
 def _sem_rosto(formato: str, modo: str, w: int, h: int) -> str | None:
@@ -533,7 +676,14 @@ def _fatia(lista: list, a: float, b: float) -> list:
 
 
 def _decidir(enq: dict) -> dict:
-    """Preenche `decisoes` (e `planos` e `rostos`, da legenda) com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
+    """Preenche `decisoes`, e `planos` e `rostos`, da legenda."""
+    enq["decisoes"] = _decisoes(enq)
+    enq["planos"], enq["rostos"] = _legenda_de(enq)
+    return enq
+
+
+def _decisoes(enq: dict) -> list:
+    """O layout e o recorte de cada plano, com as mesmas regras do render (renderizar._planos_do_trecho), sobre tudo o que está coberto."""
     from .. import renderizar as R   # noqa: PLC0415
     inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], vertical=enq["h"] > enq["w"])
     fixo = _sem_rosto(enq["formato"], enq["modo"], enq["w"], enq["h"])
@@ -551,9 +701,7 @@ def _decidir(enq: dict) -> dict:
             filtrado = layout == "rosto" and sum(len(f) for _, f in am_p) < sum(
                 len(f) for _, f in _fatia(am, r0 - 1e-6, r1 - 1e-6))
             planos.append(_plano(c0 + r0, c0 + r1, layout, am_p, inf, R.TAM_ROSTO if filtrado else 0.0))
-    enq["decisoes"] = planos
-    _para_a_legenda(enq)
-    return enq
+    return planos
 
 
 def _plano(de: float, ate: float, layout: str, am, inf, rosto_min: float = 0.0) -> dict:
@@ -590,14 +738,15 @@ def planos_gravados(corte: dict, video: str, src, a: float, b: float, modo: str)
     """[(r0, r1, layout, amostras)] de [a, b], relativos a `a`, como renderizar._planos_do_trecho. `amostras.gravado` leva a
     decisão da base. None = sem base, base de outro pedido ou que não cobre tudo: o render analisa. src None = não confere o arquivo (legenda)."""
     try:
-        enq = corte["base"][video]["enquadramento"]
-        if modo not in ("auto", "rosto", "duplo") or enq["versao"] != VERSAO or enq["formato"] != "vertical" \
-                or enq["modo"] != modo or (src is not None and enq["tam"] != _tam(src)) or not _cobre(enq["cobre"], a, b):
+        enq = _enq(corte, video, src)
+        mao = bool(enq.get("a_mao"))
+        if not mao and (modo not in ("auto", "rosto", "duplo") or enq["formato"] != "vertical" or enq["modo"] != modo) \
+                or enq["versao"] != VERSAO or (src is not None and enq["tam"] != _tam(src)) or not _cobre(enq["cobre"], a, b):
             return None
         meus = [p for p in enq["decisoes"] if p["ate"] > a + 1e-3 and p["de"] < b - 1e-3]
         if len(meus) > 1:             # lasca de um plano na ponta do corte: fica com o vizinho
             meus = [p for p in meus if min(p["ate"], b) - max(p["de"], a) > 0.06] or meus[:1]
-        if not meus or any(p["layout"] not in ("rosto", "duplo", "cinema") for p in meus):
+        if not meus or any(p["layout"] not in ("rosto", "duplo", "cinema") + (("vertical",) if mao else ()) for p in meus):
             return None
         pontos = [a] + [p["de"] for p in meus[1:]] + [b]
         out = []
@@ -605,7 +754,7 @@ def planos_gravados(corte: dict, video: str, src, a: float, b: float, modo: str)
             _conferir_plano(p)
             out.append((x - a, y - a, p["layout"], no_trecho({"plano": p, "amostras": enq["amostras"]}, x, y)))
         return out
-    except (KeyError, TypeError, ValueError, IndexError, OSError):
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError, OSError):
         return None
 
 
@@ -627,7 +776,7 @@ def no_trecho(gravado: dict, a: float, b: float):
 def do_plano(amostras) -> dict:
     """Para editor_render.extras_trecho: a vista da GoPro é escolhida pelo plano inteiro."""
     g = getattr(amostras, "gravado", None)
-    return {"plano": (g["plano"]["de"], g["plano"]["ate"])} if g else {}
+    return {"plano": tuple(g["plano"].get("inteiro") or (g["plano"]["de"], g["plano"]["ate"]))} if g else {}
 
 
 def centros(gravado: dict, lado: str | None, ts: list) -> list:
@@ -665,8 +814,8 @@ def pedacos(gravado: dict, rel: list) -> list:
     return out
 
 
-def _para_a_legenda(enq: dict) -> None:
-    """Grava "planos" e "rostos" no formato que o destaq/legenda_projeto.py lê (e converte para o montado): as saídas de
+def _legenda_de(enq: dict) -> tuple:
+    """("planos", "rostos") no formato que o destaq/legenda_projeto.py lê (e converte para o montado): as saídas de
     renderizar._inicios_planos e _rostos_no_tempo com o vídeo inteiro num trecho só."""
     from .. import renderizar as R   # noqa: PLC0415
     inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], vertical=enq["h"] > enq["w"])
@@ -678,10 +827,12 @@ def _para_a_legenda(enq: dict) -> None:
             am = no_trecho({"plano": p, "amostras": enq["amostras"]}, p["de"], p["ate"])
             info.update(amostras=am, pedacos=pedacos(am.gravado, [(0.0, d)]), alt_rosto=p["alt"], fixo=p["fixo"],
                         y_a=_y_recorte(R, am.gravado, None, inf, p["alt"]))
+        elif p.get("vista"):
+            info.update(amostras=no_trecho({"plano": p, "amostras": enq["amostras"]}, p["de"], p["ate"]), vista=p["vista"])
         infos.append(info)
-    enq["planos"] = [[t, lay] for t, lay in R._inicios_planos(infos)]
-    enq["rostos"] = [[round(t, 3), [[round(float(v), 4) for v in r] for r in lst]]
-                     for t, lst in R._rostos_no_tempo(infos, *R.TAMANHOS[enq["formato"]])]
+    return ([[t, lay] for t, lay in R._inicios_planos(infos)],
+            [[round(t, 3), [[round(float(v), 4) for v in r] for r in lst]]
+             for t, lst in R._rostos_no_tempo(infos, *R.TAMANHOS[enq["formato"]])])
 
 
 def recusou(corte: dict, video: str, modo: str, usou: bool) -> bool:
@@ -888,7 +1039,7 @@ def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict
     enq = base_do_video.get("enquadramento") or {}
     inf = SimpleNamespace(largura=int(info["w"]), altura=int(info["h"]), vertical=info["h"] > info["w"])
     ow, oh = R.TAMANHOS[formato]
-    lay = _sem_rosto(formato, str(enq.get("modo") or "auto"), inf.largura, inf.altura)
+    lay = None if enq.get("a_mao") else _sem_rosto(formato, str(enq.get("modo") or "auto"), inf.largura, inf.altura)
     p = None
     if lay is None:
         if enq.get("formato", formato) != formato:
@@ -898,7 +1049,11 @@ def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict
         if p is None:
             return None
         lay = "cinema" if any(a <= s < b for a, b in p.get("abertos") or []) else p["layout"]
-    if lay in ("rosto", "duplo"):
+    if p and p.get("vista"):              # à mão
+        from .. import editor_render as E   # noqa: PLC0415
+        w, h, x0, y0 = E.retangulo_vista(p["vista"], inf, ow, oh)
+        px, py = x0 + x * w, y0 + y * h
+    elif lay in ("rosto", "duplo"):
         g = {"plano": p, "amostras": [], "a": s}
         alt = p.get("alt") if lay == "rosto" else None
         cw, ch = R._dims(lay, inf, alt)
@@ -906,7 +1061,7 @@ def _para_a_origem(base_do_video: dict, s: float, x: float, y: float, info: dict
         x0 = min(max(centros(g, lado, [0.0])[0] * inf.largura - cw / 2, 0), inf.largura - cw)
         px, py = x0 + x * cw, _y_recorte(R, g, lado, inf, alt) + (y - topo) / alto * ch
     elif lay == "cinema" and oh > ow and not inf.vertical:
-        fw, fh, yb = R._geo_cinema(ow, oh, inf, R.AMP_CINEMA_MANUAL if enq.get("modo") == "cinema" else R.AMP_CINEMA_AUTO)
+        fw, fh, yb = R._geo_cinema(ow, oh, inf, R.AMP_CINEMA_MANUAL if (p or {}).get("manual", enq.get("modo") == "cinema") else R.AMP_CINEMA_AUTO)
         px, py = (x * ow + (fw - ow) / 2) / fw * inf.largura, (y * oh - yb) / fh * inf.altura
     elif abs(inf.largura / inf.altura - ow / oh) < 0.02:
         px, py = x * inf.largura, y * inf.altura
@@ -970,9 +1125,9 @@ def assinatura(video: str, de: float, ate: float, corte: dict, cfg: dict) -> str
     formato, modo, enq, partes, pl = corte.get("formato", "vertical"), modo_do_video(corte, video), {}, None, None
     q0, q1 = tempo.quadro(float(de), FPS), tempo.quadro(float(ate), FPS)
     try:
-        enq = corte["base"][video]["enquadramento"]
+        enq = _enq(corte, video)
         inf = SimpleNamespace(largura=enq["w"], altura=enq["h"], duracao=max(enq["dur"], float(ate)))
-        serve = _sem_rosto(formato, modo, enq["w"], enq["h"]) or planos_gravados(corte, video, None, float(de), float(ate), modo)
+        serve = _fixo(corte, video, enq["w"], enq["h"]) or planos_gravados(corte, video, None, float(de), float(ate), modo)
         partes = [_seg_resumido(x) for x in _segmentos(corte, cfg, None, video, inf, q0, q1, formato)] if serve else None
     except (KeyError, TypeError, ValueError, IndexError, AttributeError):
         partes = None
@@ -994,6 +1149,8 @@ def _seg_resumido(s: dict) -> list:
         g = {"plano": p, "amostras": [], "a": s["q0"] / FPS}
         lados = (None,) if s["layout"] == "rosto" else ("esq", "dir")
         out += [p.get("alt"), [[olhos(g, k), comandos_crop(g, k, "x", 10000, 0, (s["q1"] - s["q0"]) / FPS)] for k in lados]]
+    elif (s["vista"] or {}).get("livre"):
+        out.append(s["vista"])
     return out
 
 
@@ -1096,18 +1253,18 @@ def som_valido(caminho, video: str, corte: dict, cfg: dict, arquivo, falas: dict
 
 def base_completa(corte: dict, caminho, video: str, cfg: dict, dur: float, de: float = 0.0) -> bool:
     """corte["base"] já tem tudo o que a imagem deste vídeo precisa, de `de` até `dur`?"""
-    inf, formato, modo = _info(caminho), corte.get("formato", "vertical"), modo_do_video(corte, video)
+    inf, modo = _info(caminho), modo_do_video(corte, video)
     try:
         tem_placas = not _borra_placas(corte, cfg) or areas_gravadas(corte, video, caminho, de, dur) is not None
     except (KeyError, TypeError, ValueError, AttributeError):
         tem_placas = False
-    return tem_placas and (_sem_rosto(formato, modo, inf.largura, inf.altura) is not None
-                           or bool(corte.get("base")) and planos_gravados(corte, video, caminho, de, dur, modo) is not None)
+    return tem_placas and (_fixo(corte, video, inf.largura, inf.altura) is not None
+                           or bool(corte.get("base") or partes_a_mao(corte, video)) and planos_gravados(corte, video, caminho, de, dur, modo) is not None)
 
 
 def analisar_video(caminho, video: str, corte: dict, cfg: dict, cancelar=None, progresso=None) -> dict:
     """{"enquadramento", "placas"} do vídeo inteiro, pedaço a pedaço (o que já foi analisado sai do cache)."""
-    dur, formato, modo = float(_info(caminho).duracao), corte.get("formato", "vertical"), modo_do_video(corte, video)
+    dur, formato, modo = float(_info(caminho).duracao), corte.get("formato", "vertical"), modo_para_olhar(corte, video)
     pcs, enq, pl = dividir(dur), [], []
     for k, (de, ate) in enumerate(pcs):
         enq.append(enquadrar(caminho, video, de, ate, formato, modo, cfg, cancelar))
@@ -1132,7 +1289,7 @@ def fazer_pedaco(caminho, video: str, de: float, ate: float, corte: dict, cfg: d
         nova = None
         if janela and not base_completa(corte, caminho, video, cfg, min(float(ate), dur), float(de)):
             x, y = max(0.0, float(de) - 0.5), min(float(ate) + 0.5, dur)
-            nova = {"enquadramento": juntar_enquadramento([enquadrar(caminho, video, x, y, formato, modo_do_video(corte, video), cfg,
+            nova = {"enquadramento": juntar_enquadramento([enquadrar(caminho, video, x, y, formato, modo_para_olhar(corte, video), cfg,
                                                                      tar.parou)]),
                     "placas": juntar_placas([achar_placas(caminho, video, x, y, cfg, tar.parou)])}
         elif not janela and not base_completa(corte, caminho, video, cfg, dur):
@@ -1171,10 +1328,10 @@ def _segmentos(corte, cfg, caminho, video, inf, q0: int, q1: int, formato: str) 
     """[{q0, q1, layout, plano, vista}] do pedaço, em quadros do vídeo inteiro."""
     from .. import editor_render as E   # noqa: PLC0415
     modo, dur = modo_do_video(corte, video), float(inf.duracao)
-    layout = _sem_rosto(formato, modo, inf.largura, inf.altura)
+    layout = _fixo(dict(corte, formato=formato), video, inf.largura, inf.altura)
     if layout:
         return [{"q0": q0, "q1": q1, "layout": layout, "plano": None, "vista": None, "manual": modo == "cinema"}]
-    enq, out = corte["base"][video]["enquadramento"], []
+    enq, out = _enq(corte, video, caminho), []
     planos = [p for p in enq["decisoes"] if p["ate"] > p["de"]]
     pontos = [0] + [tempo.quadro(p["de"], FPS) for p in planos[1:]] + [tempo.quadro(dur, FPS)]
     for p, x, y in zip(planos, pontos, pontos[1:]):
@@ -1184,8 +1341,11 @@ def _segmentos(corte, cfg, caminho, video, inf, q0: int, q1: int, formato: str) 
             s0, s1 = max(c0, q0), min(c1, q1)
             if s1 <= s0:
                 continue
+            if p.get("vista") or p.get("manual") or p["layout"] == "vertical":       # à mão, ou o vídeo em pé em volta
+                out.append({"q0": s0, "q1": s1, "layout": p["layout"], "plano": None, "vista": p.get("vista"), "manual": bool(p.get("manual"))})
+                continue
             aberto = p["layout"] == "cinema" or any(f[0] <= (c0 + c1) / 2 / FPS < f[1] for f in abertos)
-            vista = E.vista_para(cfg, str(caminho), inf, p["de"], p["ate"]) if aberto and modo != "cinema" else None
+            vista = E.vista_para(cfg, str(caminho), inf, *(p.get("inteiro") or (p["de"], p["ate"]))) if aberto and formato == "vertical" and modo != "cinema" else None
             out.append({"q0": s0, "q1": s1, "layout": "cinema" if aberto else p["layout"], "plano": None if aberto else p,
                         "vista": vista})
     return out

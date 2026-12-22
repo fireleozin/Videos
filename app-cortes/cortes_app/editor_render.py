@@ -1029,8 +1029,8 @@ def extras_trecho(corte: dict, cfg: dict, vid: str, src: str, inf, a: float, b: 
     return out
 
 
-def filtro_vista(i, vista: dict, inf, ow: int, oh: int) -> str:
-    """[s{i}] -> recorte 9:16 da vista, ampliado para ow x oh ([lay{i}])."""
+def retangulo_vista(vista: dict, inf, ow: int, oh: int) -> tuple:
+    """(w, h, x, y) em pixels do recorte da vista, na proporção do vídeo pronto."""
     W, H = inf.largura - inf.largura % 2, inf.altura - inf.altura % 2
     h = max(min(int(vista["h"] * H), H) // 2 * 2, 16)
     w = int(h * ow / oh) // 2 * 2
@@ -1041,6 +1041,12 @@ def filtro_vista(i, vista: dict, inf, ow: int, oh: int) -> str:
     cy = (vista["y"] + vista["h"] / 2) * H
     x = int(min(max(cx - w / 2, 0), W - w)) // 2 * 2
     y = int(min(max(cy - h / 2, 0), H - h)) // 2 * 2
+    return w, h, x, y
+
+
+def filtro_vista(i, vista: dict, inf, ow: int, oh: int) -> str:
+    """[s{i}] -> recorte 9:16 da vista, ampliado para ow x oh ([lay{i}])."""
+    w, h, x, y = retangulo_vista(vista, inf, ow, oh)
     nit = ",unsharp=5:5:0.5" if ow / max(w, 1) >= 1.3 else ""
     return f"[s{i}]crop={w}:{h}:{x}:{y},scale={ow}:{oh}:flags=lanczos{nit}[lay{i}]"
 

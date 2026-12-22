@@ -244,7 +244,8 @@ def _da_base(corte: dict, video: str) -> dict:
 
 
 def _gravado(corte: dict, video: str) -> dict:
-    enq = _da_base(corte, video).get("enquadramento")
+    from . import base
+    enq = base._enq(corte, video, legenda=True)       # com o que a pessoa enquadrou à mão por cima
     formato = corte.get("formato", "vertical")
     return enq if isinstance(enq, dict) and enq.get("formato", formato) == formato else {}
 
@@ -280,6 +281,7 @@ def trechos_validos(corte: dict, videos) -> list:
 def planos_e_rostos(corte: dict, pecas: list, em_pe: dict) -> tuple:
     """(planos [(t, layout)], rostos [(t, [(cx, cy, meia_altura)])], exato) no tempo montado, só com o que está gravado.
     em_pe = {video: True se a imagem é em pé}. exato False: falta gravar um vídeo cujo enquadramento depende da imagem."""
+    from . import base
     planos, rostos, exato, ultimo, feitos = [], [], True, None, {}
     vertical = corte.get("formato", "vertical") == "vertical"
     for p in pecas:
@@ -291,7 +293,8 @@ def planos_e_rostos(corte: dict, pecas: list, em_pe: dict) -> tuple:
             ps = ps if vertical else []
             if not ps:
                 modo = enq.get("modo") or corte.get("modo") or "auto"
-                if vertical and not em_pe.get(v) and modo in ("auto", "rosto", "duplo"):
+                olha = [modo, *(x["modo"] for x in base.partes_a_mao(corte, v))]
+                if vertical and not em_pe.get(v) and set(olha) & {"auto", "rosto", "duplo"}:
                     exato = False
                 ps = [(0.0, "vertical" if vertical and em_pe.get(v) else "cinema")]
             feitos[v] = (sorted(ps, key=lambda x: x[0]), rs, [r[0] for r in rs])

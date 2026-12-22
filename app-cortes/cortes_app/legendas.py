@@ -939,7 +939,7 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
                       hora_algarismo: bool = False, regras: dict | None = None) -> list:
     pal, disfarce, grana = [], {}, set()
     juntas = _juntar_hifens(palavras)
-    antes = {(x[0], x[1]) for x in juntas}
+    antes, n_antes = {(x[0], x[1]) for x in juntas}, len(juntas)
     if regras:
         juntas, grana = _numeros_do_projeto(juntas, hora_algarismo, regras)
     else:
@@ -954,7 +954,8 @@ def _palavras_prontas(palavras: list, censura: dict, esticar_enfase: bool = Fals
         p = disfarce[p]
         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
             p = esticar(p, b - a)
-        if (a, b) not in antes and re.search(r"\d", p) and b - a > 0.6:
+        # sem as regras do projeto, a conta de sempre: a legenda dos cortes de hoje não muda
+        if ((a, b) not in antes if regras else len(juntas) != n_antes) and re.search(r"\d", p) and b - a > 0.6:
             unidas.add(len(pal))
         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
         if (a, b) in grana:

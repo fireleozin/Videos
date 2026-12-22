@@ -118,7 +118,7 @@ def _filtro_layout(i, modo: str, inf: midia.InfoVideo, ow: int, oh: int, cmd_a: 
                    vista: dict | None = None) -> str:
     """Filtros que transformam [s{i}] em ow x oh, saída [lay{i}]. amp: largura da imagem no layout cinema.
     vista: recorte da GoPro (editor_render.vista_para) no lugar do cinema, quando a cena não tem rosto."""
-    if vista and modo == "cinema" and oh > ow and not inf.vertical:
+    if vista and modo == "cinema" and (vista.get("livre") or oh > ow and not inf.vertical):     # livre: Destaq Cut, à mão
         return editor_render.filtro_vista(i, vista, inf, ow, oh)
     if modo == "cinema" and oh > ow and not inf.vertical:
         # horizontal num vídeo vertical: imagem ampliada (amp x a largura) no centro, fundo desfocado
@@ -1041,6 +1041,11 @@ def _rostos_finais(info: dict, amostras: list, tr: float, ow: int, oh: int) -> l
     inf, modo = info["inf"], info["modo"]
     cw, ch = _dims(modo, inf, info.get("alt_rosto"))
     x_crop = (inf.largura - cw) / 2
+    if (info.get("vista") or {}).get("livre"):         # destaq: o recorte que a pessoa pôs à mão
+        w, h, x, y = editor_render.retangulo_vista(info["vista"], inf, ow, oh)
+        pts = [((cx * inf.largura - x) / w, (cy * inf.altura - y) / h, 0.625 * tam * inf.largura / h) for _, fs in amostras
+               for cx, cy, tam in fs]
+        return [p for p in pts if -0.1 <= p[0] <= 1.1 and -0.1 <= p[1] <= 1.1]
     if modo == "rosto" and info.get("amostras"):   # onde o recorte (que segue o rosto) está nesse momento
         try:
             todas = info["amostras"]
@@ -1113,7 +1118,7 @@ def _rostos_no_tempo(info_trechos: list, ow: int, oh: int, passo: float = 0.2) -
     out = []
     for info in info_trechos:
         am = info.get("amostras") or []
-        if not am or info.get("modo") not in ("rosto", "duplo"):
+        if not am or info.get("modo") not in ("rosto", "duplo") and not (info.get("vista") or {}).get("livre"):
             continue
         if info["modo"] == "rosto":       # a trilha é a mesma em todas as amostras: feita uma vez (1 h de câmera fixa)
             try:
@@ -2296,6 +2301,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         if cold:
             trechos.insert(0, cold)
     infos = {vid: midia.info(videos[vid]) for vid in {t["video"] for t in trechos}}
+    if manter:
+        destaq_base.garantir_partes(corte, videos, trechos, cfg)
     for vid, inf_v in infos.items():
         if inf_v.hdr and not midia.tem_zscale():
             _aviso(f"Vídeo em HDR ({inf_v.hdr}) e o FFmpeg sem zscale: convertendo com o colorspace (aproximado).")
@@ -2509,7 +2516,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
             seg["_amostras"], seg["_modo"] = _fatiar_amostras(todas, d, b_todo - a), modo
         else:
             # destaq: o enquadramento gravado na base (None = não há, ou não cobre este pedaço: analisa agora)
-            planos_tr = destaq_base.planos_gravados(corte, vid, src, a, b, modo) if corte.get("base") else None
+            planos_tr = destaq_base.planos_gravados(corte, vid, src, a, b, modo) if corte.get("base") or manter else None
             amostras = _amostrar(src, a, b, inf) if modo in ("auto", "rosto", "duplo") and not planos_tr else []
             if planos_tr:
                 modo, amostras = planos_tr[0][2:]
@@ -2542,7 +2549,7 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
         modos_usados.append(modo)
         # layout cinema escolhido pela pessoa: mostra quase a cena toda; escolhido pelo app (cena sem rosto ou
         # pedaços sem rosto dentro do recorte): imagem maior, para não sobrar fundo desfocado demais
-        amp_cinema = AMP_CINEMA_MANUAL if modo_pedido == "cinema" else AMP_CINEMA_AUTO
+        amp_cinema = AMP_CINEMA_MANUAL if destaq_base.cinema_da_pessoa(amostras, modo_pedido == "cinema") else AMP_CINEMA_AUTO
 
         # 2) pausas a remover (intervalos mantidos, relativos ao início do trecho)
         ints = [(a, b)]
@@ -2708,7 +2715,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              **editor_render.extras_trecho(corte, cfg, vid, src, inf, a, b, modo_pedido, formato,
                                                            modo == "cinema" or any(p[2] for p in pedacos),
                                                            pasta=pasta_trabalho,
-                                                           **destaq_base.do_plano(amostras))})
+                                                           **destaq_base.do_plano(amostras)),
+                             **destaq_base.vista_do_plano(amostras)})
         inicios.append(round(offset, 2))
 
         # 5) palavras da legenda no tempo do vídeo final
