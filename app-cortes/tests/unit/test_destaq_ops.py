@@ -174,6 +174,23 @@ def test_copia_de_pedido_que_saiu_da_lista_continua_no_video(monkeypatch):
     assert [(t["inicio"], t["fim"]) for t in p["trechos"] if t.get("copia")] == [(10.0, 30.0)]
 
 
+def test_dois_pedidos_que_esperavam_valem_na_ordem_em_que_entraram():
+    """O 1 esperou e tirou 10-30; o 3 também esperou e, depois dele, devolveu 15-25. Mexer em outro pedido não troca a ordem."""
+    p = ops.pendurar(proj(), ESPERA)["projeto"]                     # 1
+    p = ops.registrar(p, [cortar("V2", 5, 8)])["projeto"]           # 2
+    p = ops.pendurar(p, ESPERA)["projeto"]                          # 3
+    a, b = [x["id"] for x in p["pendencias"]]
+    p = ops.atender(p, a, [cortar("V1", 10, 30)])["projeto"]
+    p = ops.atender(p, b, [{"op": "trecho.devolver", "video": "V1", "inicio": 15, "fim": 25}])["projeto"]
+    certo = [x for x in pedacos(p) if x[0] == "V1"]
+    assert certo == [("V1", 0.0, 10.0), ("V1", 15.0, 25.0), ("V1", 30.0, 120.0)]
+    for _ in range(2):
+        p = ops.desfazer(p, 2)["projeto"]
+        assert [x for x in pedacos(p) if x[0] == "V1"] == certo
+        p = ops.refazer(p, 2)["projeto"]
+        assert [x for x in pedacos(p) if x[0] == "V1"] == certo
+
+
 def test_pedido_antigo_que_saiu_da_lista_continua_valendo(monkeypatch):
     monkeypatch.setattr(ops, "MAX_PEDIDOS", 60)
     p = ops.registrar(proj(), [cortar("V1", 30, 40)])["projeto"]

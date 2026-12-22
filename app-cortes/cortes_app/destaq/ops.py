@@ -2193,7 +2193,7 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
            "com": _valendo(base, n)}
     if r["cob"]:
         ped["cob"] = r["cob"]
-    if any(p["n"] > n for p in novo["pedidos"]):         # entrou depois dos que vieram na frente
+    if any(_vez(p) > n for p in novo["pedidos"] if p["n"] != n):     # entrou depois dos que vieram na frente
         ped["vez"] = int(novo["prox"]["n"])
         novo["prox"]["n"] = ped["vez"] + 1
     if k is None:
