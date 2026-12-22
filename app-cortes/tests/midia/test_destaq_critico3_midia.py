@@ -64,7 +64,7 @@ def sorteado(semente, dur):
     return E.projeto(trechos=[{"id": "t1", "video": "V1", "inicio": 0, "fim": dur}], edicoes=eds, pausas_regra=regra), falas
 
 
-@pytest.mark.parametrize("semente", range(5))
+@pytest.mark.parametrize("semente", [0, 1, 2, 3, 4, 10])           # 10: a janela começa num pedaço de 1 quadro só
 def test_janela_com_velocidade_nunca_trava(cfg, tmp_path, monkeypatch, semente):
     """Imagem e som no mesmo comando esperavam um pelo outro quando havia velocidade: o FFmpeg parava para sempre."""
     v = E.relogio(tmp_path / "v.mp4", 33)

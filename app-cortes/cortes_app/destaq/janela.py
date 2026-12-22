@@ -300,7 +300,7 @@ def _montar_parte(rodar, pasta: Path, k: int, ent: list, filtros: list, cat: str
     um comando com mais de 32 mil letras nem abre)."""
     from .. import midia
     nome, arq = f"parte_{k}.txt", pasta / f"parte_{k}.mkv"
-    (pasta / nome).write_text(";\n".join([*filtros, f"{cat}concat=n={cat.count('[jv')}:v=1:a=0[v]"]), encoding="utf-8")
+    (pasta / nome).write_text(";\n".join([*filtros, f"{cat}concat=n={cat.count('[jv')}:v=1:a=0,settb=1/{fps},setpts=N[v]"]), encoding="utf-8")
     rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y"] + ent + midia.args_filtro_arquivo(nome)
           + ["-map", "[v]", "-r", str(fps), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", str(arq)])
     return str(arq), quadros
@@ -419,7 +419,7 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
                 filtros.append(f"[{k}:v]setpts=N/({fps}*TB),settb=1/{fps},trim=end_frame={quantos}[jv{k}]")
                 cat += f"[jv{k}]"
             n_ent = len(partes)
-        filtros.append(f"{cat}concat=n={cat.count('[jv')}:v=1:a=0[jv]")
+        filtros.append(f"{cat}concat=n={cat.count('[jv')}:v=1:a=0,settb=1/{fps},setpts=N[jv]")     # pedaço de 1 quadro: sem isto o seguinte cai em cima dele
         # imagem e som em comandos separados: juntos, com velocidade, um ficava esperando o outro e o FFmpeg travava
         ent_a, fil_a, n_a = ["-i", str(_som_da_linha(rodar, pasta, sons, fps))], ["[0:a]asetpts=N/SR/TB[ja]"], 1
 
@@ -459,7 +459,7 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
             filtros.append(imagem)
             fil_a += audio
         d = (f1 - f0) / fps
-        filtros.append("".join(f"[pv{j}]" for j in range(n)) + f"concat=n={n}:v=1:a=0[jcv]")
+        filtros.append("".join(f"[pv{j}]" for j in range(n)) + f"concat=n={n}:v=1:a=0,settb=1/{fps},setpts=N[jcv]")
         fil_a.append("".join(f"[pa{j}]" for j in range(n)) + f"concat=n={n}:v=0:a=1[jca]")
         filtros.append(f"[jcv]fps={fps},tpad=stop_mode=clone:stop_duration=0.2,trim=start_frame={sobra}:end_frame={sobra + f1 - f0},setpts=PTS-STARTPTS,format=yuv420p[vfim]")
         some = f",afade=t=out:st={max(d - R.FADE_FINAL, 0):.3f}:d={R.FADE_FINAL}" if f1 >= final - 1 else ""
