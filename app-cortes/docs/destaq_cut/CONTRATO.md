@@ -541,8 +541,8 @@ os botões `aqui` e `ouvir_de_novo`. Nunca "ouvi tudo e não achei". O pedido qu
 - **(1.1)** o pedido cita um lugar da imagem ("no painel", "na minha cara"): faz no meio, avisa e traz o botão `mirar`.
 
 Quem confere isso é `conferencia.py` (chat), um **segundo leitor** que parte das operações e risca da frase o que elas explicam. `interpretar` já o chama no fim (`conferencia.conferir(frase, resposta, ctx)`): o que era
-`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `conferencia.alternativas(frase, resposta, ctx)` e, se vier
-algo, mostra até 3 opções prontas no **mesmo** cartão (vira `escolher`); vazio = fecha e convida a dizer de outro jeito. Nada
+`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `interprete.nao_era_isso(frase, resposta, ctx)` (1.1; usa `conferencia.alternativas` por dentro) e mostra o que vier no
+**mesmo** cartão: um `nao_sei` com até 3 opções, o botão da IA e a frase original em `guardado`. Não muda nada sozinho. Todo `confirmar` traz [Aplicar] e [Não era isso]. Nada
 que mude o vídeo sai de negação, pergunta, hipótese ou citação. Pedido educado ("pode pôr um zoom aqui?") é ordem; para tirar, **uma** coisa por cima do vídeo sai direto, e pedaço do
 vídeo ou mais de uma coisa vira `confirmar`. Resposta digitada a uma pergunta aberta: `interprete.responder_pendencia(resposta, texto, ctx)` → `{"opcao"}` ou None.
 
@@ -604,7 +604,7 @@ Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo es
 
 **Três proteções na tela (1.1, depois da prova curta do chat).** Donos: chat e T2.
 
-- **Depois de um "Pronto", o vídeo vai para `ir_para`** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
+- **Depois de um "Pronto", e também ao abrir um cartão que pergunta (`confirmar` traz `ir_para`), o vídeo vai para lá** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
 - **Antes de gerar, "O que vai no vídeo":** os textos que vão aparecer (com o momento), legenda ligada ou não, músicas, quantos pedaços saíram e o que ficou sem resposta. Sai do `projeto`, sem rota nova. Tocar numa linha leva ao lugar.
 - **"Não entendi" nunca é beco sem saída:** `nao_sei` e `nao_achei` trazem até 3 caminhos prontos, os mais perto do que foi dito (opções com `ops`, ou o botão do painel certo), mais [Escrever de outro jeito] e, com a IA paga ligada, [Perguntar à IA] com o preço.
 
@@ -1307,7 +1307,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **Núcleo, N‑C**
 - (1.1) **`sempre._por_nos_cortes` no canal padrão grava em `cfg["aparencia"]`**; o estilo próprio que nasceu ali sai quando a regra sai; `so_cortes`; `destaq_regras` em `canais_api.py`, `canais.py` e `pacote_canal.py` (§7.3).
 - (1.1) `area_no_quadro` guarda `s` e `segue` e deixa de gravar `quadro`; caixa que já vem em `x, y, w, h` (§8.6).
-- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `conferencia.alternativas`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
+- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `interprete.nao_era_isso`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
 - (1.1) Rotas: `lixeira`, `como`, `em`, `seguro`, `ditado/aquecer` (§9); os passos novos do roteiro (§12.1).
 
 **Núcleo, N‑D**
