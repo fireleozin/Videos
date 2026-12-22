@@ -101,6 +101,28 @@ def test_texto_grande_de_tela_nao_vira_placa():
             assert not grandes, (textos, fundo, grandes)
 
 
+def test_letreiro_grande_quase_nunca_vira_placa():
+    """O Windows arredonda diferente e um único letreiro no limite passava: aqui são 40, de tamanhos e lugares variados. A busca da placa
+    grande não pode apontar mais do que a busca normal já aponta."""
+    import random
+    sorte, novos = random.Random(174), 0
+    frases = (("PROMOÇÃO DO DIA", "LEVE 3 PAGUE 2"), ("GANHOS DE HOJE", "R$ 214,80", "12 viagens"), ("CORRIDA 99", "R$ 32,50"),
+              ("Bom dia, tudo bem?", "Chego em 5 minutos"), ("SAÍDA 27B", "CENTRO"))
+    for _ in range(40):
+        textos, tam, (fundo, tinta) = sorte.choice(frases), sorte.randint(70, 150), sorte.choice(((245, 20), (255, 0), (230, 40), (25, 235)))
+        im = Image.new("RGB", (1080, 1920), (90, 90, 90))
+        d = ImageDraw.Draw(im)
+        x0, y0 = sorte.randint(40, 80), sorte.randint(250, 340)
+        d.rounded_rectangle((x0, y0, 1080 - x0, y0 + 1200), sorte.choice((0, 30, 60)), fill=(fundo,) * 3)
+        f = ImageFont.truetype(str(config.FONTES / sorte.choice(FONTES)), tam)
+        for k, t in enumerate(textos):
+            d.text((x0 + 50, y0 + 100 + k * int(tam * 1.9)), t, font=f, fill=(tinta,) * 3)
+        q = cv2.resize(cv2.cvtColor(np.array(im), cv2.COLOR_RGB2BGR), (960, 1706), interpolation=cv2.INTER_AREA)
+        normal = placas._procurar(cv2.cvtColor(q, cv2.COLOR_BGR2GRAY), placas.LARG_FRAC[1], placas.ALT_FRAC)[:4]
+        novos += len(placas.detectar_quadro(q)) > len(normal)
+    assert novos <= 2, f"{novos} de 40 letreiros viraram placa grande"
+
+
 def test_placa_grande_vista_uma_vez_so_nao_borra_nada():
     """Um reflexo ou um pedaço de volante pode parecer placa num quadro; a placa grande de verdade aparece em vários."""
     img, _ = _cena(1920, 1080, 640, FONTES[1])
