@@ -20,3 +20,12 @@ Não muda: sem dado pessoal, o texto enviado à IA é o mesmo de antes (`test_lo
 novos, a mistura de som sai igual à de antes.
 
 Não testado: Windows, API de verdade, programa `claude` de verdade, gravação real.
+
+## Teste curto da IA no PC de verdade (5 minutos)
+
+1. Em Configurações, escolha o acesso ao Claude que você usa e, se for pela chave, ponha um teto por mês de US$ 1.
+2. No Destaq Cut, faça um pedido que o chat não entenda e toque em "Pedir para a IA". Confira se o custo aparece ANTES de confirmar.
+3. Confirme e deixe terminar: tem de aparecer um cartão com tudo o que vai mudar, e nada pode mudar antes de você tocar em Aplicar.
+4. Peça de novo e toque em Cancelar logo depois: a tela tem de voltar na hora. Pela assinatura, espere 10 segundos, abra o Gerenciador de
+   Tarefas e veja se não sobrou nenhum "claude" que o app abriu.
+5. Peça de novo e feche o app no meio. Abra e peça outra vez: tem de funcionar, sem dizer que já há um pedido em andamento.
