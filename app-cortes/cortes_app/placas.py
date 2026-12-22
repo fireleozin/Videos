@@ -521,6 +521,299 @@ def seguir_trilha(caminho: str, inf, tr: list, a: float, b: float, cortes=()) ->
     return seguir_trilhas(caminho, inf, [tr], a, b, cortes)[0]
 
 
+# ------------------------------------------------------------------ seguir uma caixa marcada à mão (destaq/base.seguir_area)
+ALVO_LADO = (32, 96)          # px: lado maior do retrato do alvo
+ALVO_NOTA = 0.70              # semelhança mínima com os retratos para "é ele"
+ALVO_CELULAS = 0.60           # parte do alvo que tem de bater: menos que isso, algo está na frente
+ALVO_QUEDA = 0.10             # queda de um quadro para o outro que já é suspeita (outra coisa entrou no lugar)
+ALVO_VOLTA = (0.85, 0.06)     # depois de tapado: nota mínima, e quanto pode ficar abaixo do que era (outra placa: até 0,82)
+ALVO_VOLTA_ROSTO = (0.90, 0.02)     # rosto parecido chega a 0,96 do que era: só volta se for quase igual
+ALVO_COR = 5.0                # diferença de cor (a e b do Lab) aceita na volta
+ALVO_CONFIRMA = 4             # quadros seguidos para acreditar que voltou
+
+
+class Alvo:
+    """Uma caixa marcada à mão (placa, rosto ou outra coisa) seguida quadro a quadro. O lugar vem do fluxo óptico e é acertado
+    contra um retrato do alvo (não contra o quadro anterior: não escorrega aos poucos); a mesma comparação diz se ainda é ele.
+    `A` leva o retrato (pw x ph) ao quadro."""
+
+    def __init__(self, img, caixa: tuple):
+        cv2 = _cv()
+        self.H, self.W = img.shape[:2]
+        x, y, w, h = caixa
+        e = float(np.clip(max(w, h), *ALVO_LADO)) / max(w, h)
+        self.pw, self.ph = max(int(round(w * e)), 10), max(int(round(h * e)), 10)
+        self.A = np.float32([[w / self.pw, 0, x], [0, h / self.ph, y]])
+        g = self.pw / self.ph
+        self.nx, self.ny = (6, 2) if g > 2 else (4, 3) if g > 1.2 else (3, 4)
+        self.ant = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        self.retratos = [self._retrato(self.ant, self.A)[0]]
+        self.cor = self._cor(img, self.A)
+        self.liso = float(self.retratos[0].std()) < 8.0        # sem desenho nenhum: casaria com qualquer coisa
+        self.vel, self.nivel, self.usado, self.novos = np.zeros(2), None, 0, 0
+        self.nota = self.celulas = self.fluxo = 0.0
+        self.visivel = self._visivel(self.A)
+        self.det, self.rel, self.visto_rosto, self.extra = None, None, 0, None
+        self._procurar_rosto(img, caixa)
+
+    # ---------------------------------------------------------- contas
+    @staticmethod
+    def _compor(a, b):
+        return np.hstack([a[:, :2] @ b[:, :2], (a[:, :2] @ b[:, 2] + a[:, 2])[:, None]]).astype(np.float32)
+
+    def _cantos(self, A):
+        return np.float32([[0, 0], [self.pw, 0], [self.pw, self.ph], [0, self.ph]]) @ A[:, :2].T + A[:, 2]
+
+    def _visivel(self, A) -> float:
+        """Fração do alvo que está dentro do quadro."""
+        g = np.stack(np.meshgrid((np.arange(12) + 0.5) / 12 * self.pw, (np.arange(12) + 0.5) / 12 * self.ph), -1).reshape(-1, 2)
+        p = g @ A[:, :2].T + A[:, 2]
+        return float(((p[:, 0] >= 0) & (p[:, 0] < self.W) & (p[:, 1] >= 0) & (p[:, 1] < self.H)).mean())
+
+    def caixa(self) -> tuple:
+        """(x0, y0, x1, y1) em px, com o que o detector de rosto viu um pouco fora dela."""
+        c, e = self._caixa_de(self.A), self.extra
+        return c if not e else (min(c[0], e[0]), min(c[1], e[1]), max(c[2], e[2]), max(c[3], e[3]))
+
+    def _caixa_de(self, A) -> tuple:
+        c = self._cantos(A)
+        return tuple(float(v) for v in (*c.min(0), *c.max(0)))
+
+    def _retrato(self, cinza, A, m: int = 0) -> tuple:
+        """(retrato do que está em `A`, com `m` px de beirada; o que dele cai dentro do quadro)."""
+        cv2 = _cv()
+        P, tam = self._compor(A, np.float32([[1, 0, -m], [0, 1, -m]])), (self.pw + 2 * m, self.ph + 2 * m)
+        esc = float(np.sqrt(abs(np.linalg.det(A[:, :2]))))
+        if esc > 1.6:                      # reduz com média: sem serrilhado
+            c, r = self._cantos(A).mean(0), int(max(tam) * esc * 0.75) + 8
+            x0, y0, x1, y1 = int(max(c[0] - r, 0)), int(max(c[1] - r, 0)), int(min(c[0] + r, self.W)), int(min(c[1] + r, self.H))
+            if x1 - x0 > 8 and y1 - y0 > 8:
+                cinza = cv2.resize(cinza[y0:y1, x0:x1], None, fx=1 / esc, fy=1 / esc, interpolation=cv2.INTER_AREA)
+                kx, ky = cinza.shape[1] / (x1 - x0), cinza.shape[0] / (y1 - y0)
+                P = self._compor(np.float32([[kx, 0, -x0 * kx], [0, ky, -y0 * ky]]), P)
+        z = cv2.warpAffine(cinza, P, tam, flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP, borderMode=cv2.BORDER_REPLICATE)
+        gx, gy = np.meshgrid(np.arange(tam[0]) - m, np.arange(tam[1]) - m)
+        X, Y = A[0, 0] * gx + A[0, 1] * gy + A[0, 2], A[1, 0] * gx + A[1, 1] * gy + A[1, 2]
+        return cv2.GaussianBlur(z, (3, 3), 0.8), (X >= 0) & (X <= self.W - 1) & (Y >= 0) & (Y <= self.H - 1)
+
+    def _cor(self, img, A):
+        cv2 = _cv()
+        z = cv2.warpAffine(img, A, (self.pw, self.ph), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
+        return cv2.cvtColor(cv2.GaussianBlur(z, (0, 0), 3), cv2.COLOR_BGR2LAB)[..., 1:].astype(np.float32)
+
+    @staticmethod
+    def _parecido(a, b, m=None) -> float:
+        a, b = (z.astype(np.float32) if m is None else z[m].astype(np.float32) for z in (a, b))
+        if a.size < 20:
+            return 0.0
+        a, b = a - a.mean(), b - b.mean()
+        return float((a * b).sum() / (np.sqrt((a * a).sum() * (b * b).sum()) + 1e-3))
+
+    def _comparar(self, p, dentro, ref) -> tuple:
+        """(semelhança, parte das células com desenho que batem uma a uma)."""
+        n, bons, tot = self._parecido(p, ref, None if dentro.all() else dentro), 0, 0
+        xs, ys = np.linspace(0, self.pw, self.nx + 1).astype(int), np.linspace(0, self.ph, self.ny + 1).astype(int)
+        minimo = max(0.35 * float(ref.std()), 4.0)
+        for i in range(self.nx):
+            for j in range(self.ny):
+                c = np.s_[ys[j]:ys[j + 1], xs[i]:xs[i + 1]]
+                if dentro[c].mean() >= 0.9 and ref[c].std() >= minimo:
+                    tot += 1
+                    bons += self._parecido(p[c], ref[c]) > 0.5
+        return n, bons / tot if tot else n
+
+    # ---------------------------------------------------------- lugar
+    def _fluxo(self, cinza):
+        """O movimento do alvo do quadro anterior para este (translação, tamanho e giro), pela maioria dos pontos dele."""
+        cv2 = _cv()
+        self.fluxo = 0.0
+        c = self._cantos(self.A)
+        (x0, y0), (x1, y1) = c.min(0), c.max(0)
+        w, h = x1 - x0, y1 - y0
+        mx, my = max(0.5 * w, 40), max(0.5 * h, 40)
+        X0, Y0, X1, Y1 = int(max(x0 - mx, 0)), int(max(y0 - my, 0)), int(min(x1 + mx, self.W)), int(min(y1 + my, self.H))
+        if X1 - X0 < 16 or Y1 - Y0 < 16:
+            return None
+        k = min(1.0, 150 / max(w, h))
+        pares = []
+        for z in (self.ant, cinza):         # cada um com o próprio brilho médio: a luz pode mudar de repente
+            z = z[Y0:Y1, X0:X1]
+            z = (cv2.resize(z, None, fx=k, fy=k, interpolation=cv2.INTER_AREA) if k < 1 else z).astype(np.float32)
+            pares.append(np.clip((z - z.mean()) / (z.std() + 2) * 45 + 128, 0, 255).astype(np.uint8))
+        a, b = pares
+        masc, esc = np.zeros(a.shape, np.uint8), (a.shape[1] / (X1 - X0), a.shape[0] / (Y1 - Y0))
+        cv2.fillConvexPoly(masc, np.round((c - [X0, Y0]) * esc).astype(np.int32), 255)
+        pts = cv2.goodFeaturesToTrack(a, 60, 0.01, 3, mask=masc, blockSize=3)
+        if pts is None or len(pts) < 5:
+            return None
+        op = {"winSize": (15, 15), "maxLevel": 3, "criteria": (3, 15, 0.03)}
+        vai, s1, _ = cv2.calcOpticalFlowPyrLK(a, b, pts, None, **op)
+        volta, s2, _ = cv2.calcOpticalFlowPyrLK(b, a, vai, None, **op)
+        ok = (s1.ravel() > 0) & (s2.ravel() > 0) & (np.abs(volta - pts).max(-1).ravel() < 1.0)
+        if ok.sum() < 5:
+            return None
+        M, dentro = cv2.estimateAffinePartial2D(pts[ok], vai[ok], method=cv2.RANSAC, ransacReprojThreshold=1.5, maxIters=300)
+        if M is None or not 0.8 < np.sqrt(abs(np.linalg.det(M[:, :2]))) < 1.25:
+            return None
+        self.fluxo = float(dentro.sum() / len(pts))
+        G = self._compor(np.float32([[1 / esc[0], 0, X0], [0, 1 / esc[1], Y0]]), M)
+        return self._compor(G, np.float32([[esc[0], 0, -X0 * esc[0]], [0, esc[1], -Y0 * esc[1]]]))
+
+    def _acertar(self, cinza, P, ref):
+        """`P` acertado contra o retrato, ou None."""
+        cv2 = _cv()
+        m = int(round(0.2 * min(self.pw, self.ph) + 4))
+        c, dentro = self._retrato(cinza, P, m)
+        try:
+            _, E = cv2.findTransformECC(ref, c, np.float32([[1, 0, m], [0, 1, m]]), cv2.MOTION_AFFINE, (3, 20, 2e-3),
+                                        dentro.astype(np.uint8) * 255, 3)
+        except cv2.error:                 # não converge: não é ele, ou está muito diferente
+            return None
+        E = E.astype(np.float32)
+        E[:, 2] -= m
+        maior, menor = np.linalg.svd(E[:, :2])[1]
+        N = self._compor(P, E)
+        esc = np.sqrt(abs(np.linalg.det(P[:, :2])))
+        if maior > 1.3 or menor < 0.77 or np.abs(self._cantos(N) - self._cantos(P)).max() > 0.4 * max(self.pw, self.ph) * esc:
+            return None
+        return N
+
+    def _avaliar(self, cinza, P):
+        """(nota, células, lugar, qual retrato, retrato de agora) do melhor acerto em volta de `P`, ou None."""
+        melhor = None
+        for k in dict.fromkeys((self.usado, len(self.retratos) - 1, 0)):
+            for A in (self._acertar(cinza, P, self.retratos[k]), P):
+                if A is None:
+                    continue
+                p, dentro = self._retrato(cinza, A)
+                if dentro.mean() < 0.3:
+                    continue
+                n, c = self._comparar(p, dentro, self.retratos[k])
+                if melhor is None or n > melhor[0]:
+                    melhor = (n, c, A, k, p)
+                if n > 0.93:
+                    break
+            if melhor and melhor[0] > 0.93:
+                break
+        return melhor
+
+    # ---------------------------------------------------------- rosto
+    def _procurar_rosto(self, img, caixa) -> None:
+        """A caixa marcada é de um rosto? Aí o detector do app confere o lugar de tempos em tempos."""
+        from . import rostos   # noqa: PLC0415
+        det = rostos.detector_perto()
+        x, y, w, h = caixa
+        for f in rostos.perto(det, img, caixa) if det is not None else []:
+            iou = _iou(f, caixa)
+            if iou >= 0.3 and (self.rel is None or iou > self.rel[0]):
+                self.rel = (iou, (f[0] - x) / w, (f[1] - y) / h, f[2] / w, f[3] / h)
+        if self.rel:
+            self.det = det
+
+    def _conferir_rosto(self, img) -> None:
+        """Puxa a caixa para o rosto que o detector vê no lugar dela (cabeça que vira escorrega devagar do retrato)."""
+        from . import rostos   # noqa: PLC0415
+        self.extra = None
+        c = self._cantos(self.A)
+        (x0, y0), (x1, y1) = c.min(0), c.max(0)
+        w, h = x1 - x0, y1 - y0
+        _, rx, ry, rw, rh = self.rel
+        eu = (x0 + rx * w, y0 + ry * h, rw * w, rh * h)
+        achou = max(rostos.perto(self.det, img, (x0, y0, w, h)), key=lambda f: _iou(f, eu), default=None)
+        if achou is None or _iou(achou, eu) < 0.35:
+            self.visto_rosto += 1
+            return
+        self.visto_rosto = 0
+        ew, eh = achou[2] / rw, achou[3] / rh
+        ex, ey = achou[0] - rx * ew, achou[1] - ry * eh
+        self.extra = (ex, ey, ex + ew, ey + eh)
+        dx, dy, k = ex + ew / 2 - (x0 + x1) / 2, ey + eh / 2 - (y0 + y1) / 2, float(np.sqrt(ew * eh / (w * h)))
+        if max(abs(dx) / w, abs(dy) / h) > 0.08 or not 0.88 < k < 1.14:
+            k, m = k ** 0.4, c.mean(0)
+            S = np.float32([[k, 0, m[0] * (1 - k) + 0.4 * dx], [0, k, m[1] * (1 - k) + 0.4 * dy]])
+            self.A = self._compor(S, self.A)
+
+    # ---------------------------------------------------------- um quadro
+    def passo(self, img, conferir: bool = True) -> bool:
+        """Anda um quadro. False = não dá para garantir que é ele (tapado, fora do quadro, ou outra coisa)."""
+        cv2 = _cv()
+        cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        G = self._fluxo(cinza)
+        P = self._compor(G, self.A) if G is not None else np.hstack([self.A[:, :2], (self.A[:, 2] + self.vel)[:, None]]).astype(np.float32)
+        self.ant, self.nota, self.celulas = cinza, 0.0, 0.0
+        self.visivel = self._visivel(P)
+        if self.visivel < 0.12:
+            return False
+        r = self._avaliar(cinza, P)
+        if r is None:
+            return False
+        self.nota, self.celulas, A, k, retrato = r
+        if self.nivel is None:
+            self.nivel = self.nota
+        saindo = self.visivel < 0.6 and self.fluxo > 0.5 and self.nota > 0.5
+        if not (self.nota >= ALVO_NOTA and self.celulas >= ALVO_CELULAS or saindo):
+            return False
+        if self.visivel > 0.98 and self.nivel - self.nota > ALVO_QUEDA and self.fluxo < 0.7:
+            return False
+        self.nivel += 0.1 * (self.nota - self.nivel)
+        antes = self._cantos(self.A).mean(0)
+        self.A, self.usado = A, k
+        self.vel = 0.6 * self.vel + 0.4 * (self._cantos(A).mean(0) - antes)
+        if self.det is not None and conferir:
+            self._conferir_rosto(img)
+        if conferir and self.celulas >= 0.85 and self.nota >= self.nivel - 0.03:
+            self.cor = self._cor(img, A)       # a luz muda: a cor que vale na volta é a de pouco antes de sumir
+        # o alvo muda devagar (vira, chega perto): retrato novo, só com ele inteiro e o movimento certo
+        self.novos = self.novos + 1 if self.nota < 0.92 and self.celulas >= 0.8 and self.visivel > 0.98 and self.fluxo > 0.5 else 0
+        if self.novos >= 3:
+            self.novos = 0
+            if self.det is not None or self._parecido(retrato, self.retratos[0]) >= 0.5:
+                if len(self.retratos) >= 10:
+                    self.retratos.pop(5)
+                self.retratos.append(retrato)
+                self.usado = len(self.retratos) - 1
+        return True
+
+    def guardar(self) -> tuple:
+        return self.A.copy(), self.vel.copy(), self.extra
+
+    def repor(self, g: tuple) -> None:
+        self.A, self.vel, self.extra = g[0].copy(), g[1].copy(), g[2]
+
+    def procurar(self, img, quadros: int, borda: bool) -> bool:
+        """Tapado há `quadros`: está de volta perto de onde deveria estar? Só aceita se não houver dúvida de que é o mesmo."""
+        cv2 = _cv()
+        cinza = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        P = self.A.copy()
+        if not borda:
+            P[:, 2] += self.vel * min(quadros, 12)
+        m = int(0.55 * max(self.pw, self.ph) + 4)
+        c, _ = self._retrato(cinza, P, m)
+        melhor = (0.55, None)
+        for k in dict.fromkeys((len(self.retratos) - 1, self.usado, 0)):
+            for e in (0.9, 1.0, 1.1):
+                r = cv2.matchTemplate(c, cv2.resize(self.retratos[k], None, fx=e, fy=e), cv2.TM_CCOEFF_NORMED)
+                _, v, _, (px, py) = cv2.minMaxLoc(r)
+                if v > melhor[0]:
+                    melhor = (v, np.float32([[e, 0, px - m], [0, e, py - m]]))
+        if melhor[1] is None:
+            return False
+        r = self._avaliar(cinza, self._compor(P, melhor[1]))
+        if r is None or not self._mesmo(r[0], r[1]) or self._visivel(r[2]) < 0.9 or \
+                float(np.abs(self._cor(img, r[2]) - self.cor).mean()) > ALVO_COR:
+            return False
+        self.nota, self.celulas, self.A, self.usado = r[:4]
+        self.ant, self.extra = cinza, None
+        return True
+
+    def _mesmo(self, nota: float, celulas: float) -> bool:
+        minimo, queda = ALVO_VOLTA_ROSTO if self.det is not None else ALVO_VOLTA
+        return celulas >= 0.85 and nota >= max(minimo, (self.nivel or 1.0) - queda)
+
+    def confirmar(self, img) -> bool:
+        return self.passo(img, False) and self._mesmo(self.nota + 0.01, self.celulas)
+
+
 def _centro(d) -> tuple:
     return d["x"] + d["w"] / 2, d["y"] + d["h"] / 2
 

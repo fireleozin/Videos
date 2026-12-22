@@ -55,6 +55,12 @@ PEDACO_S = 60.0
 RESTO_MIN = 10.0             # s: o último pedaço engole um resto menor que isso
 FOLGA_PLACA = 3.5            # s: cada pedaço procura placa um pouco além das duas pontas (= copia_leve.MARGEM)
 SEGUIR_ALEM = 30.0           # s: a placa achada num pedaço é seguida pela aparência até isso dentro dos vizinhos
+SEGUIR_LADO = (960, 1280)    # px: lado maior do quadro lido por seguir_area (o segundo, para alvo pequeno)
+SEGUIR_PEQUENO = 48          # px (no quadro de 1280): alvo menor que isso é lido no tamanho maior
+SEGUIR_FOLGA = 0.08          # de cada lado: a caixa da trilha é um pouco maior que o alvo
+SEGUIR_ESPERA = 1.2          # s: alvo tapado por mais que isso está perdido
+SEGUIR_SEM_ROSTO = 1.5       # s: rosto que o detector não vê há isso está perdido
+SEGUIR_INCHA = 1.25          # a caixa entre dois pontos da trilha não passa disso vezes a do alvo
 FOLGA_ROSTO = 1.0            # s antes: a troca de câmera bem na divisa é vista
 LARG_TIRA_MAX = 4800         # px: vídeo longo quebra em linhas (imagem muito larga não abre em todo navegador)
 ESPERA_ARQUIVO_S = 8.0       # arquivo aberto por outro programa (Windows)
@@ -943,6 +949,316 @@ def placa_no_ponto(base_do_video: dict, video: str, s: float, x: float, y: float
         return None
     t = _trilhas([p for p in lista if p["trilha"] == melhor[1]])[melhor[1]]
     return {"video": video, "inicio": round(t["inicio"], 3), "fim": round(t["fim"], 3), **{k: round(t[k], 5) for k in "xywh"}}
+
+
+# ------------------------------------------------------------------ borrão à mão que anda com o alvo
+def seguir_area(caminho, video: str, s: float, area: dict, de: float, ate: float, cfg: dict | None = None, cancelar=None) -> dict:
+    """Segue o que está na caixa `area` (fração da FILMAGEM) no instante `s`, para trás e para a frente, dentro de [de, ate].
+    {"trilha": [[s, x, y, w, h]], "inicio", "fim", "perdeu", "perdeu_em": [s]}. Entre dois pontos vale a caixa que cobre os dois.
+    Para sem `perdeu` quando o alvo sai do quadro, a câmera troca, o pedido acaba ou a SEGUIR_ALEM s de cada lado. `perdeu` = não
+    dá mais para garantir que é ele (e onde, em `perdeu_em`): para antes de borrar outra coisa. Trilha vazia = não dá para seguir
+    (área lisa ou pequena demais): caixa parada por uns 3 s."""
+    from .. import placas   # noqa: PLC0415
+    with _tarefa(caminho, cancelar) as tar:
+        inf = tar.abrir()
+        dur = float(inf.duracao or ate)
+        s = min(max(float(s), 0.0), dur)
+        a, b = max(0.0, min(float(de), s), s - SEGUIR_ALEM), min(dur, max(float(ate), s), s + SEGUIR_ALEM)
+        x, y = (min(max(float(area[k]), 0.0), 1.0) for k in "xy")
+        w, h = min(float(area["w"]), 1.0 - x), min(float(area["h"]), 1.0 - y)
+        parada = {"trilha": [], "inicio": round(s, 3), "fim": round(min(max(s + 0.1, min(s + 3.0, b)), max(dur, s + 0.1)), 3),
+                  "perdeu": True, "perdeu_em": [round(s, 3)]}
+        ler = _LeituraDoAlvo(tar, caminho, inf, w, h)
+        quadros, _ = ler(max(s - 1.0 / ler.fps, 0.0), min(s + 1.5, max(b, s + 2.0 / ler.fps)))
+        if not quadros or w <= 0 or h <= 0:
+            return parada
+        t0, img = min(quadros, key=lambda q: abs(q[0] - s))
+        caixa = (x * ler.w, y * ler.h, w * ler.w, h * ler.h)
+        if min(caixa[2:]) < 5 or max(caixa[2:]) < 12 or placas.Alvo(img, caixa).liso:
+            return parada
+        ini, p_tras, perdeu_tras = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, a, -1)
+        fim, p_frente, perdeu_frente = _seguir_lado(tar, ler, placas.Alvo(img, caixa), t0, b, 1)
+        meio = _com_folga((caixa[0], caixa[1], caixa[0] + caixa[2], caixa[1] + caixa[3]), ler.w, ler.h)
+        pontos = _enxugar_trilha([*p_tras[::-1], (t0, *meio), *p_frente])
+        ini, fim = max(min(ini, s), 0.0), min(max(fim, s), dur)
+        if fim - ini < 0.1:
+            fim = min(ini + 0.1, max(dur, ini + 0.1))
+        return {"trilha": [[round(p[0], 3), *(round(v, 5) for v in (p[1], p[2], p[3] - p[1], p[4] - p[2]))] for p in pontos],
+                "inicio": round(ini, 3), "fim": round(fim, 3), "perdeu": perdeu_tras or perdeu_frente,
+                "perdeu_em": [round(t, 3) for t, p in ((ini, perdeu_tras), (fim, perdeu_frente)) if p]}
+
+
+class _LeituraDoAlvo:
+    """Os quadros de um pedaço curto, com a hora de cada um no vídeo, e as trocas de câmera dele."""
+
+    def __init__(self, tar, caminho, inf, w: float, h: float):
+        self.tar, self.caminho, self.inf = tar, str(caminho), inf
+        self.fps = min(float(inf.fps or 30.0), 30.0)
+        maior = max(inf.largura, inf.altura)
+        alvo = math.sqrt(w * inf.largura * h * inf.altura) * SEGUIR_LADO[1] / maior
+        k = min(1.0, SEGUIR_LADO[alvo < SEGUIR_PEQUENO] / maior)
+        self.w, self.h = (max(int(v * k) // 2 * 2, 16) for v in (inf.largura, inf.altura))
+        self.bloco = 2.0 if self.w * self.h > 600_000 else 3.0          # s por leitura (até 170 MB de quadros)
+
+    def __call__(self, x0: float, x1: float) -> tuple:
+        from .. import midia, rostos   # noqa: PLC0415
+        pre = midia.filtro_sdr(self.inf)
+        for tentativa in (0, 1):
+            self.tar.curtas.clear()
+            trocas: list | None = []
+            qs = [(x0 + t, q) for t, q in rostos._quadros(self.caminho, x0, x1 - x0, self.fps, self.w, self.h, pre, trocas)]
+            if not qs:                    # FFmpeg sem o medidor de troca de câmera
+                trocas = []
+                qs = [(x0 + t, q) for t, q in rostos._quadros(self.caminho, x0, x1 - x0, self.fps, self.w, self.h, pre)]
+            if qs and not self.tar.curtas:
+                break
+            self.tar.sem_gpu = True
+        return qs, sorted(x0 + t for t in trocas if t > 0.25 / self.fps)
+
+
+def _com_folga(c: tuple, W: int, H: int, folga: float = 0.0) -> tuple:
+    """(x0, y0, x1, y1) em px -> a caixa a borrar, em fração, aparada no quadro."""
+    folga += SEGUIR_FOLGA
+    mx, my = max(folga * (c[2] - c[0]), 2.0), max(folga * (c[3] - c[1]), 2.0)
+    return (min(max((c[0] - mx) / W, 0.0), 1.0), min(max((c[1] - my) / H, 0.0), 1.0),
+            min(max((c[2] + mx) / W, 0.0), 1.0), min(max((c[3] + my) / H, 0.0), 1.0))
+
+
+def _seguir_lado(tar, ler, alvo, t0: float, limite: float, lado: int) -> tuple:
+    """(até onde foi, [(t, x0, y0, x1, y1)] em ordem de distância de t0, perdeu) para trás (-1) ou para a frente (1)."""
+    from .. import placas   # noqa: PLC0415
+    um = 1.0 / ler.fps
+    pontos, t, espera, junto = [], t0, 0, []
+    guarda, na_borda, n, visto = alvo.guardar(), False, 0, t0
+    fim = None                                       # por que parou: "limite" | "troca" | "saiu" | "perdeu"
+
+    def ponto(q):
+        return q, *_com_folga(alvo.caixa(), ler.w, ler.h)
+    while fim is None:
+        bloco = ler.bloco if n else 1.5
+        x0, x1 = (t, min(t + bloco, limite)) if lado > 0 else (max(t - bloco, limite), t + 0.5 * um)
+        if (x1 - x0 if lado > 0 else t - x0) < 0.9 * um:
+            fim = "limite"
+            break
+        qs, trocas = ler(x0, x1 + (0.5 * um if lado > 0 else 0.0))
+        qs = [q for q in qs[::lado] if (q[0] - t) * lado > 0.5 * um]
+        if not qs:                                    # o arquivo acaba antes do que diz
+            fim = "limite" if abs(limite - t) < 0.5 else "perdeu"
+            break
+        for q, img in qs:
+            tar.conferir()
+            de, t, n = t, q, n + 1
+            corte = next((c for c in trocas if min(de, q) + 0.25 * um < c <= max(de, q) + 0.25 * um), None)
+            if not espera:
+                antes = alvo.guardar()
+                ok = alvo.passo(img, n % 3 == 0)
+                if corte is not None and not (ok and alvo._mesmo(alvo.nota, alvo.celulas)):
+                    fim, t = "troca", max(corte, t0) if lado > 0 else min(corte, t0)
+                    break
+                if ok:
+                    pontos.append(ponto(q))
+                    if alvo.det is None or not alvo.visto_rosto:
+                        visto = q
+                    elif abs(q - visto) > SEGUIR_SEM_ROSTO:
+                        fim = "perdeu"                # o rosto virou de costas, ou já não é ele
+                        pontos = [p for p in pontos if abs(p[0] - visto) <= 0.3 or (visto - p[0]) * lado > 0]
+                        break
+                    continue
+                guarda, espera, junto = antes, 0, []
+                c = alvo._cantos(antes[0]) + antes[1] * 4
+                na_borda = alvo.visivel < 0.97 or c.min() < 2 or c[:, 0].max() > ler.w - 3 or c[:, 1].max() > ler.h - 3
+                alvo.repor(guarda)
+            elif corte is not None:
+                fim = "troca" if na_borda else "perdeu"
+                break
+            espera += 1
+            if junto:                                 # parece ter voltado: confirma por alguns quadros
+                if alvo.confirmar(img):
+                    junto.append(ponto(q))
+                    if len(junto) >= placas.ALVO_CONFIRMA:
+                        x, y = pontos[-1] if pontos else (t0, *_com_folga(alvo._caixa_de(guarda[0]), ler.w, ler.h)), junto[0]
+                        mx, my = 0.1 * (y[3] - y[1]), 0.1 * (y[4] - y[2])      # tapado, pode ter saído da linha reta
+                        pontos.append(((x[0] + y[0]) / 2, max(min(x[1], y[1]) - mx, 0.0), max(min(x[2], y[2]) - my, 0.0),
+                                       min(max(x[3], y[3]) + mx, 1.0), min(max(x[4], y[4]) + my, 1.0)))
+                        pontos += junto
+                        espera, junto, visto = 0, [], q
+                else:
+                    junto = []
+                    alvo.repor(guarda)
+            elif alvo.procurar(img, espera, na_borda):
+                junto = [ponto(q)]
+            if espera > SEGUIR_ESPERA * ler.fps:
+                fim = "saiu" if na_borda else "perdeu"
+                break
+    if espera and fim in ("limite", "troca"):
+        fim = "saiu" if na_borda else "perdeu"
+    if fim == "saiu":                                 # termina de sair, no passo em que ia
+        A, v = guarda[0], guarda[1]
+        q = pontos[-1][0] if pontos else t0
+        while abs(q - t0) < abs(limite - t0) and max(abs(v)) > 0.3 and len(junto) < ler.fps / 2:
+            A[:, 2] += v
+            q += lado * um
+            if alvo._visivel(A) < 0.03:
+                break
+            junto.append((q, *_com_folga(alvo._caixa_de(A), ler.w, ler.h)))
+        pontos += junto
+    if fim in ("saiu", "perdeu"):
+        t = pontos[-1][0] if pontos else t0
+    return min(max(t, min(t0, limite)), max(t0, limite)), pontos, fim == "perdeu"
+
+
+def _enxugar_trilha(pontos: list) -> list:
+    """Menos pontos, sem perder cobertura: a caixa que cobre dois pontos seguidos cobre todos os que saíram do meio, e não
+    fica muito maior que o alvo."""
+    def uniao(p, q):
+        return min(p[1], q[1]), min(p[2], q[2]), max(p[3], q[3]), max(p[4], q[4])
+
+    def area(c):
+        return (c[2] - c[0]) * (c[3] - c[1])
+    out, i = pontos[:1], 0
+    while i < len(pontos) - 1:
+        j, maior = i + 1, area(pontos[i][1:])
+        for k in range(i + 2, len(pontos)):
+            maior = max(maior, area(pontos[k - 1][1:]))
+            u = uniao(pontos[i], pontos[k])
+            if pontos[k][0] - pontos[i][0] > 0.5 or area(u) > SEGUIR_INCHA * max(maior, area(pontos[k][1:])):
+                break
+            if all(p[1] >= u[0] - 1e-6 and p[2] >= u[1] - 1e-6 and p[3] <= u[2] + 1e-6 and p[4] <= u[3] + 1e-6 for p in pontos[i + 1:k]):
+                j = k
+        out.append(pontos[j])
+        i = j
+    return out
+
+
+def caixas_do_desfoque(d: dict, a: float, b: float) -> list:
+    """[(de, até, (x, y, w, h))] do desfoque já normalizado (editor_render.normalizar_desfoques) dentro de [a, b], em fração e
+    tempo da filmagem, emendados. Entre dois pontos da trilha, a caixa que cobre os dois; antes do primeiro e depois do
+    último, a da ponta. É a conta única do vídeo final, da janela e do desenho da prévia."""
+    a = max(a, d["inicio"]) if d["inicio"] is not None else a
+    b = min(b, d["fim"]) if d["fim"] is not None else b
+    if b <= a:
+        return []
+    tr = d.get("trilha") or [(a, d["x"], d["y"], d["w"], d["h"])]
+    pcs = [(a, tr[0][0], tr[0][1:])]
+    for p, q in zip(tr, tr[1:]):
+        x0, y0 = min(p[1], q[1]), min(p[2], q[2])
+        pcs.append((p[0], q[0], (x0, y0, max(p[1] + p[3], q[1] + q[3]) - x0, max(p[2] + p[4], q[2] + q[4]) - y0)))
+    pcs.append((tr[-1][0], b, tr[-1][1:]))
+    return [(max(x, a), min(y, b), c) for x, y, c in pcs if min(y, b) > max(x, a)]
+
+
+def _do_quadro_de_origem(base_do_video: dict, a: float, b: float, info: dict, formato: str) -> list:
+    """A ida (origem -> quadro do projeto), inverso de _para_a_origem: [(de, até, [janela])] de [a, b]. A janela
+    {"faixa": (y0, y1) do quadro, "x": f(instantes), "y", "w", "h"} mostra naquela faixa o pedaço x, y, w, h da filmagem (em
+    fração; `x` anda com o rosto). Duas janelas = "duplo". Sem janela = enquadramento não gravado ali.
+    As medidas saem do próprio _para_a_origem: um layout novo só precisa entrar lá e dizer aqui, em `pontos`, onde ele começa e
+    acaba (e ficar fora do `if` do recorte que anda)."""
+    import numpy as np   # noqa: PLC0415
+    enq = base_do_video.get("enquadramento") or {}
+    decisoes = [] if _sem_rosto(formato, str(enq.get("modo") or "auto"), int(info["w"]), int(info["h"])) else enq.get("decisoes") or []
+    pontos = {a, b} | {t for d in decisoes for t in (d["de"], d["ate"], *(v for f in d.get("abertos") or [] for v in f)) if a < t < b}
+    out = []
+    for x, y in zip(sorted(pontos), sorted(pontos)[1:]):
+        meio, janelas = (x + y) / 2, []
+        d = next((p for p in decisoes if p["de"] <= meio < p["ate"]), None)
+        so_este = dict(base_do_video, enquadramento=dict(enq, decisoes=[d])) if d else base_do_video
+        for metade in (0.25, 0.75):
+            p, q = (_para_a_origem(so_este, meio, v, v, info, formato, True, metade) for v in (0.0, 1.0))
+            if p is None or q is None:
+                break
+            janelas.append({"faixa": (0.0, 1.0), "x0": p[0], "y": p[1], "w": q[0] - p[0], "h": q[1] - p[1]})
+        if janelas and janelas[0] == janelas[-1]:
+            janelas = janelas[:1]
+        else:
+            for j, fx in zip(janelas, ((0.0, 0.5), (0.5, 1.0))):
+                j["faixa"] = fx
+        anda = d and d["layout"] in ("rosto", "duplo") and not any(f[0] <= meio < f[1] for f in d.get("abertos") or [])
+        for j, lado in zip(janelas, ("esq", "dir") if len(janelas) == 2 else ("meio",)):
+            if anda:
+                pts, w = d["centros"][lado], j["w"]
+                j["x"] = lambda ts, pts=pts, w=w: np.clip(np.interp(ts, [k[0] for k in pts], [k[1] for k in pts]) - w / 2, 0.0, 1.0 - w)
+                j["muda"] = [k[0] for k, z in zip(pts, pts[1:]) if k[1] != z[1]], [z[0] for k, z in zip(pts, pts[1:]) if k[1] != z[1]]
+            else:
+                j["x"] = lambda ts, x0=j["x0"]: np.full(len(ts), x0)
+        out.append((x, y, janelas))
+    return out
+
+
+def quadros_do_desfoque(base_do_video: dict, desfoque: dict, info: dict, formato: str) -> list:
+    """[[s, x, y, w, h]] do borrão no quadro do PROJETO (fração, aparado), para a tela desenhar em linha reta entre os pontos (erro
+    de até 1%): a caixa que o vídeo pronto borra. w = h = 0: não aparece naquele instante. No "duplo", se está nas duas metades, a
+    maior. s = instante da filmagem. [] = desfoque desligado ou inválido, ou enquadramento ainda não gravado."""
+    import numpy as np   # noqa: PLC0415
+    from .. import editor_render as E   # noqa: PLC0415
+    ds = E.normalizar_desfoques([desfoque])
+    if not ds:
+        return []
+    out, achou = [], False
+    caixas = caixas_do_desfoque(ds[0], 0.0, float(info["dur"]))
+    if not caixas:
+        return []
+    for de, ate, janelas in _do_quadro_de_origem(base_do_video or {}, caixas[0][0], caixas[-1][1], info, formato):
+        achou = achou or bool(janelas)
+        for x, y, (cx, cy, cw, ch) in caixas:
+            x, y = max(x, de), min(y, ate)
+            if y - x < 1e-6:
+                continue
+            fim = max(y - 0.001, (x + y) / 2)          # o degrau de um pedaço para o outro cabe em 1 ms
+            ts = {x, fim}
+            for j in janelas:
+                for m0, m1 in zip(*j.get("muda", ((), ()))):         # o recorte anda: um ponto por quadro, e depois enxuga
+                    m0, m1 = max(m0, x), min(m1, fim)
+                    if m1 > m0:
+                        ts.update(np.linspace(m0, m1, max(int((m1 - m0) * FPS) + 1, 2)).tolist())
+            ts = np.array(sorted(ts))
+            q = _maior_janela(janelas, ts, cx, cy, cw, ch)
+            borda = np.flatnonzero((q[1:, 2] > 0) != (q[:-1, 2] > 0))
+            if len(borda):                 # em que instante, entre dois quadros, ele aparece ou some
+                ts = np.unique(np.concatenate([ts, *(np.linspace(ts[k], ts[k + 1], 9) for k in borda)]))
+                q = _maior_janela(janelas, ts, cx, cy, cw, ch)
+            pts: list = []
+            for t, v in zip(ts.tolist(), q.tolist()):
+                if pts and (v[2] > 0) != (pts[-1][3] > 0) and t - pts[-1][0] > 0.003:      # aparece ou some de uma vez, sem crescer do canto
+                    pts.append([t - 0.001 if v[2] > 0 else pts[-1][0] + 0.001, 0.0, 0.0, 0.0, 0.0])
+                pts.append([t, *v])
+            out += _enxugar_quadros(pts)
+    return [[round(p[0], 3), *(round(v, 4) for v in p[1:])] for p in _sem_repetir(out)] if achou else []
+
+
+def _maior_janela(janelas: list, ts, cx: float, cy: float, cw: float, ch: float):
+    """[x, y, w, h] da caixa da filmagem no quadro do projeto em cada instante: zeros onde não aparece."""
+    import numpy as np   # noqa: PLC0415
+    melhor = np.zeros((len(ts), 4))
+    for j in janelas:
+        (f0, f1), x0 = j["faixa"], j["x"](ts)
+        q = np.stack([np.clip((cx - x0) / j["w"], 0, 1), np.full(len(ts), min(max((cy - j["y"]) / j["h"], f0), f1)),
+                      np.clip((cx + cw - x0) / j["w"], 0, 1), np.full(len(ts), min(max((cy + ch - j["y"]) / j["h"], f0), f1))], 1)
+        q[:, 2:] -= q[:, :2]
+        q[(q[:, 2] < 1e-4) | (q[:, 3] < 1e-4)] = 0.0
+        maior = q[:, 2] * q[:, 3] > 1.02 * melhor[:, 2] * melhor[:, 3]         # empate: a de cima, sem piscar
+        melhor[maior] = q[maior]
+    return melhor
+
+
+def _enxugar_quadros(pts: list, erro: float = 0.004) -> list:
+    """Tira os pontos que a linha reta entre os vizinhos já dá (até `erro`); aparecer e sumir ficam."""
+    out, i = pts[:1], 0
+    while i < len(pts) - 1:
+        j = i + 1
+        for k in range(i + 2, len(pts)):
+            p, q = pts[i], pts[k]
+            if k - i > 60 or (p[3] > 0) != (q[3] > 0) or any(
+                    (m[3] > 0) != (p[3] > 0) or any(abs(p[c] + (q[c] - p[c]) * (m[0] - p[0]) / (q[0] - p[0]) - m[c]) > erro for c in range(1, 5))
+                    for m in pts[i + 1:k]):
+                break
+            j = k
+        out.append(pts[j])
+        i = j
+    return out
+
+
+def _sem_repetir(pts: list) -> list:
+    return [p for k, p in enumerate(pts) if k in (0, len(pts) - 1) or not pts[k - 1][1:] == p[1:] == pts[k + 1][1:]]
 
 
 def _troca_de_plano(base: dict, a: float) -> bool:
