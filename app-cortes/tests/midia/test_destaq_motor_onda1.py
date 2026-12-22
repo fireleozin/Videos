@@ -172,9 +172,12 @@ def test_emenda_no_ponto_quieto(app_isolado, tmp_path):
     assert pausas.gravar_emendas(ruim, {"V1": str(tmp_path / "sumiu.mp4")}, tr) == 0 and "emenda" not in ruim["riscos"][0]
 
 
-def test_regra_do_numero_e_local():
-    """legendas.py: um número longe daqui não muda como esta frase sai (antes olhava a lista inteira)."""
+def test_regra_do_numero_e_local_so_no_projeto():
+    """legendas.py: com as regras de número do projeto, um número longe daqui não muda como esta frase sai. Sem elas, vale a
+    conta do 82f0b42 (olha a fala inteira): a legenda dos cortes de hoje não muda."""
     longa = [(5.0, 6.5, "2025", 0), (6.6, 6.9, "foi", 0)]
-    sozinho = legendas._palavras_prontas(longa, {})
-    com_outro = legendas._palavras_prontas([(0.0, 0.3, "vinte", 0), (0.3, 0.4, "e", 0), (0.4, 0.8, "cinco", 0)] + longa, {})
-    assert com_outro[-2]["fim"] == sozinho[0]["fim"]
+    outro = [(0.0, 0.3, "vinte", 0), (0.3, 0.4, "e", 0), (0.4, 0.8, "cinco", 0)]
+    for regras, igual in (({"numeros": "algarismo"}, True), (None, False)):
+        sozinho = legendas._palavras_prontas(longa, {}, regras=regras)
+        com_outro = legendas._palavras_prontas(outro + longa, {}, regras=regras)
+        assert (com_outro[-2]["fim"] == sozinho[0]["fim"]) is igual
