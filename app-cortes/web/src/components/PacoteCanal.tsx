@@ -65,7 +65,7 @@ export function PacoteCanal({ canal, nomeCanal, aoImportar }: { canal: string; n
       </div>
       <p className="mt-2.5 flex items-start gap-1.5 text-[12px] leading-4 text-texto2">
         <ShieldCheck className="mt-px h-3.5 w-3.5 shrink-0 text-sucesso" aria-hidden />
-        Vai junto: regras, referências, nomes, hashtags, estilo dos vídeos{serie ? ', foto e a série com a meta' : ' e foto'}. Nunca vão senhas, chaves da API, lotes nem vídeos.
+        Vai junto: regras, referências, nomes, hashtags, estilo dos vídeos{serie ? ', foto e o desafio com a meta' : ' e foto'}. Nunca vão senhas, chaves da API, lotes nem vídeos.
       </p>
 
       <Modal aberto={!!resumo} fechar={() => setResumo(null)} titulo="Importar o pacote do canal" largura="max-w-md">

@@ -40,7 +40,11 @@ def e(tipo, a, b, v="V1", **k):
 
 
 # ---------------------------------------------------------------- igualdade
-def test_sem_campos_novos_sai_identico_ao_ponto_de_partida(app_isolado, tmp_path):
+def test_sem_campos_novos_sai_identico_ao_ponto_de_partida(app_isolado, tmp_path, monkeypatch):
+    # 1.7.4: em canal que não é de motorista (o deste ensaio), a frase comprida da legenda 16:9 é dividida perto do meio. É a única
+    # mudança de legenda desde o 82f0b42; sem ela, o resto tem de sair idêntico
+    frases = legendas._frases
+    monkeypatch.setattr(legendas, "_frases", lambda *a, equilibrar=False, **k: frases(*a, **k))
     ref = json.loads(gzip.decompress(RETRATO.read_bytes()))
     agora = seco.sem_declaradas(seco.todos(MOD, tmp_path))
     assert agora.keys() == ref.keys()

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from conftest import FFMPEG
-from cortes_app import capa, narracao, pipeline
+from cortes_app import capa, midia, narracao, pipeline
 
 from test_narracao_midia import NARR, VIDEO_FALA, _rms, lote_narracao  # noqa: F401  (fixture reaproveitada)
 from test_render_sintetico import cena, conferir, renderizar  # noqa: F401
@@ -58,7 +58,7 @@ def test_capa_escolhe_quadro_claro_e_nitido_sem_legenda(tmp_path):
     assert esc and esc["t"] > 6.0, esc
     jpg = tmp_path / "capa.jpg"
     assert capa.gravar(str(v), esc["t"], jpg, vertical=True, cx=esc.get("cx"))
-    r = subprocess.run([FFMPEG.replace("ffmpeg", "ffprobe"), "-v", "error", "-show_entries", "stream=width,height",
+    r = subprocess.run([midia.FFPROBE, "-v", "error", "-show_entries", "stream=width,height",
                         "-of", "csv=p=0", str(jpg)], capture_output=True, text=True, timeout=30)
     w, h = (int(x) for x in r.stdout.strip().split(","))
     assert w == 540 and abs(h / w - 16 / 9) < 0.02                 # 9:16, recortado do deitado

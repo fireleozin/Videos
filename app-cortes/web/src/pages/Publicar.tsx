@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { AlertTriangle, Check, CheckCircle2, EyeOff, Undo2, Clock, ExternalLink, Hash, History, Loader2, Plus, Send, X, BadgeCheck } from 'lucide-react'
 import { api } from '../api/client'
 import { apiCurta } from '../api/curta'
@@ -27,6 +27,7 @@ export default function Publicar() {
   const toast = useToast()
   const { config } = useApp()
   const [q, setQ] = useSearchParams()
+  const nav = useNavigate()
   const { dados, carregando, erro, recarregar, setDados } = useDados(() => api.cortes({ ordem: 'recentes' }))
   const [titulo, setTitulo] = useState('')
   const [descricao, setDescricao] = useState('')
@@ -175,7 +176,12 @@ export default function Publicar() {
       acoes={(dados ?? []).some((c) => diaDe(c) === diaISO() && !c.descartado) ? <BotaoCelularDia data={diaISO()} /> : undefined}>
       {erro && !dados && !carregando && <ErroCarregar titulo="Não consegui carregar a fila de postagem" erro={erro} tentar={recarregar} />}
       {carregando && !dados && <div className="grid grid-cols-[280px_1fr] gap-6"><Esqueleto className="h-[520px]" /><Esqueleto className="h-[520px]" /></div>}
-      {dados && !atual && (
+      {/* 1.7.4: quem ainda não gerou nada lia que "todos já foram postados" */}
+      {dados && !dados.length && (
+        <Vazio icone={Send} titulo="Nenhum vídeo pronto ainda" texto="Os vídeos que você gerar aparecem aqui para postar."
+          acao={<Botao variante="primario" icone={Plus} onClick={() => nav('/estudio')}>Novo lote</Botao>} />
+      )}
+      {dados && !!dados.length && !atual && (
         <Vazio icone={Send} titulo="Nada esperando para postar" texto="Todos os vídeos prontos já foram postados em todas as redes. Gere os vídeos de um lote novo para ter mais." />
       )}
       {atual && (

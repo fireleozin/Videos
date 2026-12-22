@@ -242,9 +242,30 @@ def identidade(cfg: dict, cid) -> dict:
     ident = c.get("identidade")
     if isinstance(ident, dict):
         return dict(IDENTIDADE_PADRAO, **{k: ident[k] for k in IDENTIDADE_PADRAO if k in ident})
-    # canal ainda sem identidade própria (não deveria acontecer depois da migração): a global de antes
-    return {"nome": str(cfg.get("nome_canal") or ""), "arroba": str(cfg.get("arroba") or ""),
-            "marca_dagua": str(cfg.get("marca_dagua") or ""), "tela_final": bool(cfg.get("usar_tela_final"))}
+    # canal ainda sem identidade própria (o "Meu canal" de fábrica): a global de antes, sem o provisório do app
+    return sem_provisorio({"nome": str(cfg.get("nome_canal") or ""), "arroba": str(cfg.get("arroba") or ""),
+                           "marca_dagua": str(cfg.get("marca_dagua") or ""), "tela_final": bool(cfg.get("usar_tela_final"))})
+
+
+def sem_provisorio(ident: dict) -> dict:
+    """1.7.4: a identidade com vazio no lugar de "SEU CANAL" e "@seucanal" (o provisório que o app punha sozinho). É
+    como ela vai para a tela; o que está gravado num canal antigo não muda."""
+    return dict(ident, nome="" if config.nome_provisorio(ident["nome"]) else ident["nome"],
+                arroba="" if config.arroba_provisoria(ident["arroba"]) else ident["arroba"],
+                marca_dagua="" if config.nome_provisorio(ident["marca_dagua"]) else ident["marca_dagua"])
+
+
+def marca_propria(cfg: dict, cid) -> str:
+    """Texto da marca d'água escrito para ESTE canal ("" = nenhum, ou o provisório)."""
+    return sem_provisorio(identidade(cfg, cid))["marca_dagua"]
+
+
+def identidade_do_nome(nome: str, atual: dict | None = None) -> dict:
+    """1.7.4: o nome que a pessoa deu ao canal vira o nome no vídeo e o texto da marca d'água, se ela ainda não escolheu
+    outros. O @ fica vazio: o app não sabe qual é. (Os dois só aparecem no vídeo se forem ligados.)"""
+    ident = sem_provisorio(dict(IDENTIDADE_PADRAO, **(atual or {})))
+    curto = nome if len(nome) <= 40 else (nome[:41].rsplit(" ", 1)[0] or nome)[:40]
+    return dict(ident, nome=ident["nome"] or curto, marca_dagua=ident["marca_dagua"] or curto)
 
 
 def estilo_padrao(cfg: dict, cid) -> tuple:
@@ -443,5 +464,5 @@ def para_ui(cfg: dict, cid: str) -> dict:
     t = tipo(cfg, cid)
     leg, gan = estilo_padrao(cfg, cid)
     return {"id": cid, "nome": str(c.get("nome") or cid), "tipo": t, "tipo_nome": TIPOS[t]["nome"],
-            "recursos": recursos(cfg, cid), "lote": lote(cfg, cid), "identidade": identidade(cfg, cid),
+            "recursos": recursos(cfg, cid), "lote": lote(cfg, cid), "identidade": sem_provisorio(identidade(cfg, cid)),
             "estilo_legenda": leg, "estilo_gancho": gan, "padrao": cid == canal_padrao(cfg)}

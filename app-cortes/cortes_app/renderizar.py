@@ -2973,6 +2973,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
 
     # ---------- sobreposições: emojis e selo do canal ----------
     atual = "[cv]"
+    if manter:          # projeto: na grade de quadros antes de qualquer efeito, texto ou imagem (o concat sai com tempos quebrados)
+        filtros.append(f"[cv]fps={fps}[cvg]")
+        atual = "[cvg]"
     emojis_usados = []
     if ap["memes"].get("emojis") and not corte.get("sem_emojis"):
         # emoji e pop-up de dinheiro ao mesmo tempo poluem a tela: o pop-up (informação) ganha
@@ -3306,7 +3309,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     if formato == "horizontal" and not previa and legenda_projeto.mostrar(corte, ap):
         palavras_srt = legenda_projeto.palavras_do_srt(leg_proj, corte.get("_pecas_tempo")) if manter else palavras
         legendas.gerar_srt(palavras_srt, cfg.get("censura", {}), str(saida.with_suffix(".srt")),
-                           hora_algarismo=bool(cfg.get("hora_algarismo")), regras=legendas._regras_numeros(ap["legenda"]))
+                           hora_algarismo=bool(cfg.get("hora_algarismo")), regras=legendas._regras_numeros(ap["legenda"]),
+                           motorista=_canal_de_motorista(cfg, corte))
     if meme and meme_t is not None:
         _gravar_auto(pasta_trabalho, corte.get("id", ""), "memes", meme.get("id"))
     if coment_auto and any(c[1] == coment_auto["texto"] for c in comentarios):

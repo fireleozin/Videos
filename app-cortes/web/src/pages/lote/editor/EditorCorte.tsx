@@ -11,6 +11,7 @@ import { Interruptor } from '../../../components/ui'
 import { PlayerCorte } from './PlayerCorte'
 import type { ControlePlayer } from './PlayerCorte'
 import { blocos, resumoEditor, totalDe } from './tempoCorte'
+import type { PadraoPlacas } from '../../../lib/placas'
 
 export type AbaEditor = 'tempo' | 'legenda' | 'efeitos' | 'desfoque'
 const ABAS: { id: AbaEditor; nome: string; icone: typeof Scissors }[] = [
@@ -22,7 +23,7 @@ const ABAS: { id: AbaEditor; nome: string; icone: typeof Scissors }[] = [
 
 /** Editor de um corte (1.6.0): arrastar início/fim (E1), camadas de efeito com linha do tempo (E2) e desfoque à mão
  *  com as placas (H5/P14). Tudo é salvo sozinho no plano, como o resto da revisão, e nada mexe no vídeo original. */
-export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, aoPrevia, aba: abaInicial = 'tempo', semOriginais, placasCanal, motorista = false }: {
+export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, aoPrevia, aba: abaInicial = 'tempo', semOriginais, placas, motorista = false }: {
   aberto: boolean
   fechar: () => void
   c: Corte
@@ -33,7 +34,8 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
   aoPrevia: () => void
   aba?: AbaEditor
   semOriginais?: boolean
-  placasCanal?: boolean
+  /** o que vale para as placas neste lote (a escolha do Estúdio vence a do canal) */
+  placas?: PadraoPlacas
   motorista?: boolean
 }) {
   const [aba, setAba] = useState<AbaEditor>(abaInicial)
@@ -43,7 +45,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
   const total = totalDe(blocos(c.trechos))
   useEffect(() => { if (tempo > total) setTempo(total) }, [total, tempo])
   const ir = useCallback((tc: number) => { player.current?.pausar(); player.current?.ir(tc) }, [])
-  const resumo = resumoEditor(c)
+  const resumo = resumoEditor(c, placas)
 
   return (
     <Modal aberto={aberto} fechar={fechar} largura="max-w-[1240px]" semPadding
@@ -81,7 +83,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
                     <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas"
                       descricao={`Desfoca os rostos de quem não é você no vídeo final. Desligue ${motorista ? 'nas cenas encenadas e ' : ''}com convidados.`} />
                   </div>
-                  <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} placasCanal={placasCanal} motorista={motorista} />
+                  <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} placasLote={placas} motorista={motorista} />
                 </>
               )}
             </div>

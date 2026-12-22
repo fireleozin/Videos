@@ -27,6 +27,9 @@ from . import config, midia
 LADO = 720                 # lado menor da cópia
 MIN_TRECHO = 8.0           # s: trecho curto lê o original direto (fazer a cópia não compensa)
 MARGEM = 3.5               # s antes e depois: a busca das placas lê ±3,25 s (placas.ANTES_DEPOIS + 1,5); com 2,0 ela fazia outra cópia do 4K
+# Diferença ESPERADA contra a 1.7.3 (medida quadro a quadro no canal do Danilo): com a margem nova a busca das placas lê outra
+# cópia reduzida e as caixas do borrão andam um pouco (até ~2% da tela no pior quadro); nenhuma placa fica descoberta. Com 2,0
+# a busca volta a dar exatamente o resultado da 1.7.3: numa comparação de imagem, use 2,0 dos dois lados.
 MAX_TRECHO = 1800.0        # s: acima disso, cópia por pedaços seria melhor; lê o original
 IDADE_MAX_H = 48.0
 _infos: dict = {}
@@ -154,7 +157,7 @@ def criar(caminho: str, inicio: float, fim: float, inf=None, lado: int = LADO, r
         (rodar or midia.rodar)(args, timeout=120.0 + 4.0 * (b0 - a0), parado=90.0, duracao=b0 - a0)
         if not parcial.exists() or parcial.stat().st_size < 1000:
             raise RuntimeError("cópia vazia")
-        os.replace(parcial, destino)
+        config.trocar_cache(parcial, destino)
     except Exception as e:  # noqa: BLE001  (sem a cópia, a análise lê o original como sempre)
         print(f"[copia_leve] não deu para fazer a cópia leve de {Path(caminho).name}: {e}", flush=True)
         try:

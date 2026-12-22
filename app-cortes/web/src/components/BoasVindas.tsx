@@ -43,7 +43,7 @@ export function BoasVindas() {
   }
 
   return (
-    <Modal aberto={aberto} fechar={pular} titulo="Vamos começar" largura="max-w-xl"
+    <Modal aberto={aberto} fechar={pular} soNoBotao titulo="Vamos começar" largura="max-w-xl"
       rodape={<>
         <Botao variante="fantasma" onClick={pular}>Pular por agora</Botao>
         <Botao variante="primario" icone={ArrowRight} carregando={salvando} disabled={!nome.trim()} onClick={salvar}>Começar</Botao>

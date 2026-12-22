@@ -689,9 +689,9 @@ def baixar_trecho(url: str, inicio: float, fim: float, tipo: str, destino: Path)
         raise ErroDownload("morto", "Esse vídeo saiu do YouTube (removido ou privado).", ultima)
     if any(k in baixo for k in _PEDE_LOGIN):
         cfg = config.carregar()
-        dica = ("Em Configurações › Downloads, escolha o navegador em que você está logada no YouTube e tente de novo."
+        dica = ("Em Configurações › Downloads, escolha o navegador em que a sua conta do YouTube está aberta e tente de novo."
                 if not cfg.get("cookies_navegador") else
-                "Abra o YouTube no navegador uma vez (logada), espere uns minutos e tente de novo.")
+                "Abra o YouTube no navegador uma vez, com a sua conta aberta, espere uns minutos e tente de novo.")
         raise ErroDownload("login", f"O YouTube pediu login ou verificação. {dica}", ultima)
     if "tempo esgotado" in baixo:
         raise ErroDownload("outro", "O download demorou demais. Confira a internet e tente de novo.", ultima)

@@ -213,7 +213,8 @@ def test_assinar_versao_com_repositorio_de_teste(tmp_path):
     assert conf["ok"] and conf["chave"] == "principal"
     # o manifesto assinado é o mesmo que o atualizador calcula do pacote do commit (git archive = zip do GitHub)
     zipf = tmp_path / "pacote.zip"
-    _git(repo, "archive", "--format=zip", f"--prefix=dono-repo-{commit[:7]}/", "-o", str(zipf), commit)
+    # sem autocrlf: o zip do GitHub sai com os bytes do commit; o git do Windows trocaria os fins de linha
+    _git(repo, "-c", "core.autocrlf=false", "archive", "--format=zip", f"--prefix=dono-repo-{commit[:7]}/", "-o", str(zipf), commit)
     extr = tmp_path / "extr"
     with zipfile.ZipFile(zipf) as z:
         z.extractall(extr)

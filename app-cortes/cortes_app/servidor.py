@@ -266,6 +266,11 @@ def ler_config():
     # 1.7.2: a chave nunca sai inteira: só "configurada" e os 4 últimos caracteres; chave_erro = o Windows não abriu
     # o arquivo protegido (a tela pede para colar de novo)
     st = segredos.estado()
+    # 1.7.4: "SEU CANAL" e "@seucanal" (o provisório de antes) vão vazios para a tela
+    ident = canais_mod.sem_provisorio({"nome": cfg["nome_canal"], "arroba": cfg["arroba"], "marca_dagua": cfg["marca_dagua"]})
+    cfg.update(nome_canal=ident["nome"], arroba=ident["arroba"], marca_dagua=ident["marca_dagua"])
+    cfg["canais"] = [dict(c, identidade=canais_mod.sem_provisorio(canais_mod.identidade(cfg, c["id"])))
+                     if isinstance(c.get("identidade"), dict) else c for c in canais_mod.lista(cfg)]
     return dict(cfg, tem_chave=bool(chave), chave_final=segredos.final(chave),
                 chave_erro=None if chave else st["erro"], chaves_protegidas=st["protegido"])
 
@@ -375,7 +380,13 @@ def _cfg_do_canal_aparencia(canal: str) -> tuple:
 def ler_aparencia(canal: str = ""):
     cfg, canal = _cfg_do_canal_aparencia(canal)
     proprio = isinstance((cfg.get("aparencia_canais") or {}).get(canal), dict)
-    return dict(_ap_com_avatar(config.aparencia(cfg)), segue_canal=_segue_canal(cfg), canal=canal,
+    ap = config.aparencia(cfg)
+    ident, marca = ap["identidade"], ap["marca_dagua"]
+    ident["nome"] = "" if config.nome_provisorio(ident["nome"]) else ident["nome"]
+    ident["arroba"] = "" if config.arroba_provisoria(ident["arroba"]) else ident["arroba"]
+    if not marca["mostrar"] and config.nome_provisorio(marca["texto"]):
+        marca["texto"] = ""        # ligada com "SEU CANAL" (canal antigo), vai como está: a tela avisa para trocar
+    return dict(_ap_com_avatar(ap), segue_canal=_segue_canal(cfg), canal=canal,
                 estilo_proprio=proprio, estilo_geral=canal == canais_mod.canal_padrao(cfg))
 
 
@@ -725,8 +736,7 @@ def ver_lote(lote: str):
                 serie_faturamento_pendente=_pendente_atual(dados),
                 selo_desafio=_selo_desafio(dados),
                 selo_serie=dados.get("selo_serie") if isinstance(dados.get("selo_serie"), dict) else None,
-                originais_apagados=bool(dados.get("originais_apagados")) or
-                any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])))
+                originais_apagados=pipeline.originais_sumiram(dados))
 
 
 def _pendente_atual(dados: dict):
@@ -1013,7 +1023,7 @@ def escolher_pasta(para: str = ""):
 async def renderizar(lote: str, request: Request):
     _lote_existe(lote)
     dados = pipeline.ler(lote, "lote.json", {}) or {}
-    if any(not Path(v["caminho"]).exists() for v in dados.get("videos", [])):
+    if pipeline.originais_sumiram(dados):
         erro(409, "Os vídeos originais deste lote já foram apagados pela limpeza automática "
                   "(ou mudaram de pasta). Para refazer, crie um lote novo com os vídeos.")
     if pipeline.status_real(lote).get("etapa") in pipeline.ETAPAS_ATIVAS:

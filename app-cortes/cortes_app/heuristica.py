@@ -43,16 +43,38 @@ GPS = re.compile(
 PROIBIDAS_LEGENDA = re.compile(r"^(vire|virem|siga|dirija|dirija-se|cinto|satan[aá]s|satanas)$", re.I)
 # 1.7.4: as duas regras acima são de quem grava com o GPS falando o dia todo (canal de motorista). Numa receita, num
 # passeio ou numa conversa, "vire a massa", "siga a receita" e "cinto" são fala de verdade e sumiam do corte, da edição
-# e da legenda: ali só a frase INTEIRA de navegação é voz de GPS. O vídeo leva a marca v["_neutro"] (marcar_neutros).
-_VIA = r"(?:rua|avenida|av|rodovia|estrada|via|marginal|br)"
-GPS_NEUTRO = re.compile(
-    r"(\bvirem? (?:à|a) (?:direita|esquerda)\b(?! e )|\bsiga (?:em frente|(?:na|pela|por) " + _VIA + r")\b|"
-    r"\bem \d+ ?(?:metros|m|quil[ôo]metros|km),? (?:vire|pegue|siga|mantenha|entre|fa[çc]a|continue|na rotat[óo]ria)\b|"
-    r"rota recalculada|recalculando (?:a )?rota|seu destino (?:est[áa]|fica)\b|pegue a sa[íi]da|"
-    r"mantenha-se (?:à|a) (?:direita|esquerda)|na rotat[óo]ria,? (?:pegue|vire|siga|fa[çc]a)|chegou ao (?:seu )?destino|"
-    r"\bfa[çc]a (?:um |o )?retorno\b(?! d[aeo]s?\b)|lembre-se de (?:usar|colocar|p[ôo]r) o cinto|"
-    r"continue (?:na|pela|em) " + _VIA + r"\b|"
-    r"radar (?:reportado|à frente)|entre (?:à|a) (?:direita|esquerda)\b(?! e )|corrida para o local)", re.I)
+# e da legenda. Ali só é voz de GPS a frase que é INTEIRA uma ordem de navegação ("Em 300 metros, vire à direita."):
+# "Siga em frente, não desista" e "a gente chegou ao destino, eu não acredito!" ficam, e um segmento do Whisper com as
+# duas coisas perde só a parte do GPS (palavras_de_gps). O vídeo leva a marca v["_neutro"] (marcar_neutros).
+_VIA = r"(?:rua|avenida|av\.?|rodovia|estrada|via|marginal|alameda|br|sp|rj|mg)\b"
+_LADO = r"(?:à|a)\s+(?:sua\s+)?(?:direita|esquerda)"
+_DISTANCIA = r"[\w,.]+\s*(?:metros|m|quil[ôo]metros?|km)\b"
+_ORDEM_GPS = rf"""(?:
+   (?:vire|virem|saia|entre|mantenha(?:-se)?|curva)\s+(?:levemente\s+|suave\s+|acentuada\s+)?{_LADO}
+      (?:\s+(?:na|no|em|para|pela|pelo)\s+[\w.\- ]{{1,50}})?
+ | (?:na\s+(?:pr[óo]xima\s+)?rotat[óo]ria,?\s*)?pegue\s+(?:a|o)\s+(?:\w+\s+)?(?:sa[íi]da(?:\s+(?:\d+|para|à|em\s+dire[çc][ãa]o)[^.!?]{{0,60}})?
+      |rampa\s+de\s+acesso[^.!?]{{0,60}})
+ | use\s+(?:a|as)\s+(?:\w+\s+)?faixas?\s+da\s+(?:direita|esquerda)[^.!?]{{0,70}}
+ | siga\s+(?:em\s+frente(?:\s+por\s+{_DISTANCIA}|\s+na\s+rotat[óo]ria)?
+      |(?:para\s+o|na\s+dire[çc][ãa]o|em\s+dire[çc][ãa]o\s+ao)\s+(?:norte|sul|leste|oeste|nordeste|noroeste|sudeste|sudoeste)
+         (?:\s+(?:na|pela|em)\s+[\w.\- ]{{1,50}})?
+      |(?:na|pela|por)\s+{_VIA}(?!\s+da\s+vida)[\w.\- ]{{0,60}})
+ | continue\s+(?:em\s+frente(?:\s+por\s+{_DISTANCIA})?|por\s+{_DISTANCIA}[\w.\- ]{{0,40}}|(?:na|pela|em)\s+{_VIA}[\w.\- ]{{0,50}})
+ | fa[çc]a\s+(?:um\s+|o\s+)?retorno(?:\s+(?:assim|logo)\s+que\s+poss[íi]vel|\s+quando\s+poss[íi]vel)?
+ | (?:voc[êe]\s+)?chegou\s+ao\s+(?:seu\s+)?destino
+ | (?:o\s+)?(?:seu\s+)?destino\s+(?:est[áa]|estar[áa]|fica)\s+{_LADO}
+ | (?:radar|pol[íi]cia|perigo|acidente|objeto|buraco|ve[íi]culo)\b[\w ]{{0,30}}\s+(?:à\s+frente|reportad[oa][\w ]{{0,20}})
+ | mantenha-se\s+na\s+faixa\s+da\s+(?:direita|esquerda)
+ | retorne\s+(?:assim\s+que|quando)\s+poss[íi]vel
+ | rota\s+recalculada | recalculando(?:\s+(?:a\s+)?rota)?
+ | voc[êe]\s+est[áa]\s+na\s+rota\s+mais\s+r[áa]pida(?:,?\s+(?:apesar|e\s+deve|com)\b[^.!?]{{0,60}})?
+ | h[áa]\s+(?:um\s+|uma\s+)?(?:congestionamento|lentid[ãa]o)\s+de\s+[^.!?]{{1,20}}\s+à\s+frente
+ | mantenha\s+a\s+(?:direita|esquerda)(?:\s+(?:na|no|para)\s+[\w.\- ]{{1,40}})?
+ | lembre-se\s+de\s+(?:usar|colocar|p[ôo]r)\s+o\s+cinto(?:\s+de\s+seguran[çc]a)?
+ )"""
+GPS_NEUTRO = re.compile(rf"""^\s*(?:(?:em|daqui\s+a)\s+{_DISTANCIA},?\s*)?(?:(?:depois|ent[ãa]o|em\s+seguida|aten[çc][ãa]o|cuidado),?\s*)?
+ {_ORDEM_GPS}(?:,?\s+(?:e,?\s+)?(?:depois|em\s+seguida|logo\s+depois),?\s+{_ORDEM_GPS})?\s*\.?\s*$""", re.I | re.X)
+_ABREVIA = re.compile(r"^(?:av|al|r|rod|est|p[çc]a?|dra?|sra?|km|n)\.$", re.I)      # "na Av. Brasil": não acaba a frase
 PROIBIDAS_NEUTRO = re.compile(r"^(satan[aá]s|satanas)$", re.I)
 
 
@@ -270,14 +292,29 @@ def _inicios_segmento(tr: dict) -> set:
     return marcas
 
 
+def palavras_de_gps(tr: dict, gap: float = 1.0) -> set:
+    """Índices das palavras ditas pela voz de navegação num canal que não é de motorista: cada frase (até o ponto, uma
+    pausa grande ou o fim do segmento do Whisper) é GPS ou não é, inteira (GPS_NEUTRO)."""
+    pal = tr.get("palavras") or []
+    inicios, out, cur = _inicios_segmento(tr), set(), []
+    for k in range(len(pal) + 1):
+        if cur and (k == len(pal) or k in inicios or pal[k][0] - pausas._fim_real(pal[cur[-1]]) >= gap
+                    or (fim_de_frase(pal[cur[-1]][2]) and not _ABREVIA.match(str(pal[cur[-1]][2]).strip()))):
+            if GPS_NEUTRO.match(" ".join(str(pal[x][2]).strip() for x in cur)):
+                out.update(cur)
+            cur = []
+        cur.append(k)
+    return out
+
+
 def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None = "motorista",
            neutro: bool = False) -> list:
     """Frases a partir das palavras: quebra em pausa >= gap, em pontuação final seguida de pausa (reticências não
     contam) ou no começo de um segmento do Whisper. Marca o lixo: voz do GPS/app ("gps"), oração, cortesia isolada.
-    Cada frase: {ini, fim, texto, gps, lixo, n, conf, w0, w1 (índices das palavras)}. neutro: GPS_NEUTRO."""
+    Cada frase: {ini, fim, texto, gps, lixo, n, conf, w0, w1 (índices das palavras)}. neutro: palavras_de_gps."""
     pal = tr.get("palavras") or []
-    voz_gps = GPS_NEUTRO if neutro else GPS
-    segs_gps = [(s["ini"], s["fim"]) for s in tr.get("segmentos", []) if voz_gps.search(s["texto"])]
+    segs_gps = [] if neutro else [(s["ini"], s["fim"]) for s in tr.get("segmentos", []) if GPS.search(s["texto"])]
+    de_gps = palavras_de_gps(tr, gap) if neutro else set()
     inicios = _inicios_segmento(tr)
     out, cur = [], []
 
@@ -286,7 +323,7 @@ def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None =
             ini, fim = pal[cur[0]][0], pausas._fim_real(pal[cur[-1]])
             txt = " ".join(str(pal[k][2]) for k in cur).strip()
             meio = (ini + fim) / 2
-            gps = any(x < meio < y for x, y in segs_gps) or bool(voz_gps.search(txt))
+            gps = cur[0] in de_gps if neutro else any(x < meio < y for x, y in segs_gps) or bool(GPS.search(txt))
             probs = [pal[k][3] for k in cur if len(pal[k]) > 3]
             out.append({"ini": ini, "fim": fim, "texto": txt, "gps": gps, "n": len(cur), "w0": cur[0], "w1": cur[-1],
                         "conf": float(np.mean(probs)) if probs else 1.0})
@@ -296,7 +333,7 @@ def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None =
         if cur:
             ult = pal[cur[-1]]
             pausa = w[0] - pausas._fim_real(ult)
-            if (pausa >= gap or (fim_de_frase(ult[2]) and pausa >= 0.25) or (k in inicios and (pausa >= 0.12 or str(w[2])[:1].isupper()))
+            if (pausa >= gap or (k in de_gps) != (cur[-1] in de_gps) or (fim_de_frase(ult[2]) and pausa >= 0.25) or (k in inicios and (pausa >= 0.12 or str(w[2])[:1].isupper()))
                     or (w[0] - pal[cur[0]][0] > max_dur and pausa >= 0.15)):
                 fecha()
         cur.append(k)
@@ -1388,7 +1425,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     pmax = float(cfg.get("pausa_max_cortes", 0.6))
     tema = tema_do_lote(videos, cfg)
     # 1.7.4: que frase pode virar gancho/descrição (o palavrão dos cortes segue como sempre: só os dados e nomes saem)
-    serve = None if tema == "motorista" else _pode_ser_publico(cfg, palavrao=True)
+    publico = None if tema == "motorista" else _nivel_no_lote(videos, cfg, palavrao=True)
     tab = tabela_lex(tema)
     # lugares do canal (para títulos e hashtags): as hotwords do canal que começam com maiúscula e não são marca/app
     hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
@@ -1399,7 +1436,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     for v in videos:
         fs = frases(v["transcricao"], tema=tema, neutro=bool(v.get("_neutro")))
         v["_fs"] = fs
-        if serve:
+        if publico:
             for f in fs:
                 f["video"] = v["id"]
         if not any(not _fora(f) for f in fs):
@@ -1572,10 +1609,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     def para_corte(c):
         forca = int(np.clip(55 + 40 * (c["pontos"] - base) / max(topo - base, 1e-6), 30, 99))
         pub = c            # o que pode aparecer escrito (sem endereço, telefone, nome de outra pessoa…)
-        if serve:
-            pub = dict(c, frases=[f for f in c["frases"] if serve(por_id[f["video"]], f["ini"], f["fim"], f["texto"])])
-            if len(pub["frases"]) < len(c["frases"]):
-                pub["gancho_reserva"] = textos.GANCHO_RESERVA
+        if publico:
+            pub = dict(c, frases=_publicaveis(c["frases"], lambda f: por_id[f["video"]], publico))
         tx = textos.gerar(dict(pub, texto=c.get("texto_titulo") or c["texto"]), tags, tema)
         opcoes = [tx["gancho"]] + tx["alternativos"] + tx.get("extras", [])
         if c.get("arco"):          # arco do dia: o gancho é a meta, sem entregar o resultado
@@ -1584,17 +1619,23 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             proprios = ([f"A meta era {textos._brl(mv)}. {pergunta}", f"Meta do dia: {textos._brl(mv)}. Olha no que deu"]
                         if mv else []) + ["Do começo ao fim do dia: bati a meta?", "Meu dia inteiro em 1 minuto"]
             tx["descricao"] = "DO COMEÇO AO FIM DO DIA: A META, O CAMINHO E O RESULTADO. VALEU A PENA?"
-            if tema != "motorista" and not re.search(r"\bmeta\b", c["texto"], re.I):
-                # 1.7.4: receita, passeio, conversa: teve plano e resultado, mas ninguém falou em meta
-                proprios = ["Do começo ao fim em 1 minuto"]
-                c["etiquetas"] = [e.replace("meta → resultado", "plano → resultado") for e in c["etiquetas"]]
-                tx["descricao"] = "DO COMEÇO AO FIM: O PLANO, O CAMINHO E O RESULTADO. VALEU A PENA?"
+            if tema != "motorista":
+                tx["descricao"] = "Do começo ao fim do dia: a meta, o caminho e o resultado. Valeu a pena?"
+                if not textos.do_dia(textos._frase_do_tipo("meta", c["texto"])):
+                    # 1.7.4: receita, passeio, conversa: teve plano e resultado, mas ninguém falou em meta DO DIA
+                    # ("a minha meta é juntar 10 mil até dezembro" também não é)
+                    proprios = ["Do começo ao fim em 1 minuto"]
+                    c["etiquetas"] = [e.replace("meta → resultado", "plano → resultado") for e in c["etiquetas"]]
+                    tx["descricao"] = "Do começo ao fim: o plano, o caminho e o resultado. Valeu a pena?"
             opcoes = [o for o in proprios if len(o) <= textos.LIMITE] + opcoes
         if c.get("_privado"):      # vida de outra pessoa: título neutro até ter a autorização (sem salário etc.)
-            neutro = ("O passageiro me contou a história dele" if tema == "motorista" else "Ele me contou a história dele")
-            opcoes = [neutro, "Uma conversa que eu não esperava"]
+            opcoes = ["O passageiro me contou a história dele", "Uma conversa que eu não esperava"]
             tx["descricao"] = "UMA CONVERSA QUE EU NÃO ESPERAVA"
-        livres = [o for o in opcoes if o.lower() not in usados] or opcoes     # dois cortes nunca com o mesmo gancho
+            if tema != "motorista":            # 1.7.4: a filha que conta a doença da mãe não é "ele me contou"
+                opcoes = [textos.reserva_livre(usados, textos.HISTORIAS_RESERVA)]
+                tx["descricao"] = "Manda pra quem precisa ouvir essa história"
+        livres = [o for o in opcoes if o.lower() not in usados]               # dois cortes nunca com o mesmo gancho
+        livres = livres or (opcoes if tema == "motorista" else [textos.reserva_livre(usados)])
         tx["gancho"], tx["alternativos"] = livres[0], [o for o in livres[1:3]]
         usados.add(tx["gancho"].lower())
         # descrição nunca igual ao título nem à de outro corte
@@ -1604,10 +1645,13 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
             inteiras = [d for d in textos.DESC_RESERVA.get(c.get("_frame") or "", []) if tema == "motorista"
                         and norm(d) not in descricoes and norm(d) not in titulos]
-            for f in sorted([f for f in pub.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
+            for f in sorted([f for f in pub.get("frases", []) if not _fora(f) and not f.get("duvida")],
+                            key=lambda f: -(f["pos"] - f["neg"])):
                 if not (fim_de_frase(f["texto"]) and f["n"] >= 6 and f["pos"] >= 2):   # frase completa e forte
                     continue
-                d = textos.limpar(f["texto"], 999, neutro=tema != "motorista").upper()
+                d = textos.limpar(f["texto"], 999).upper() if tema == "motorista" else textos.frase_dita(f["texto"])
+                if tema != "motorista" and textos.repetida(d):          # "Olha isso, olha isso, olha isso!"
+                    continue
                 if 15 <= len(d) <= 110 and norm(d) not in descricoes and norm(d) not in titulos \
                         and norm(d) != norm(tx["gancho"]) and not textos.GANCHO_RUIM.search(d):
                     inteiras.append(d)
@@ -1615,7 +1659,9 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
                          if norm(d) not in descricoes and norm(d) not in titulos]
             desc = inteiras[0] if inteiras else desc
             if norm(desc) == norm(tx["gancho"]) or norm(desc) in descricoes:
-                desc = (tx["gancho"] + ": você já passou por isso?").upper() if not c.get("arco") else desc
+                gancho_desc = tx["gancho"] + ": você já passou por isso?"
+                gancho_desc = gancho_desc.upper() if tema == "motorista" else gancho_desc
+                desc = gancho_desc if not c.get("arco") else desc
         descricoes.add(norm(desc))
         titulos.add(norm(tx["gancho"]))
         tx["descricao"] = desc
@@ -1634,6 +1680,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             "sugerido_por": "heuristica", "tipo_historia": c.get("_frame") or "",
             "_pontos": round(c["pontos"], 1), "_liquida": c["liquida"],
         }
+        if publico and not c.get("arco") and not c.get("_privado"):      # sai em _textos_do_que_ficou (nunca vai ao disco)
+            corte["_de_onde"] = {"frases": pub["frases"], "lex": c["lex"], "risada": c.get("risada", 0), "tema": tema}
         if c.get("_marcado"):
             corte["marcado_pelo_criador"] = dict(c["_marcado"])
             corte["etiquetas"] = (["Você marcou este momento"] + [e for e in corte["etiquetas"]
@@ -2662,9 +2710,59 @@ def _refazer_selos(c: dict) -> None:
     c["selos"] = novos
 
 
-def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) -> list:
+def _textos_do_que_ficou(c: dict, por_id: dict, outros: list) -> None:
+    """1.7.4 (crítico visual): o gancho, os alternativos e a descrição sem IA são escritos ANTES do acabamento. Quando ele
+    adianta o começo (ou fecha antes o fim), a frase de onde o texto saiu pode ir embora: "PAGUEI 1250 REAIS NA BATEDEIRA"
+    num vídeo que não fala mais de batedeira. O que o corte ainda diz fica; o resto é refeito com as frases que ficaram.
+    Só nos canais que não são de motorista (o de motorista segue igual)."""
+    base = c.pop("_de_onde", None)
+    if not base:
+        return
+    partes = list(c.get("trechos") or []) + ([c["abrir_com"]] if isinstance(c.get("abrir_com"), dict) else [])
+
+    def ficou(f):
+        dura = sum(max(0.0, min(f["fim"], float(t["fim"])) - max(f["ini"], float(t["inicio"]))) for t in partes
+                   if t.get("video") == f["video"])
+        return dura >= 0.8 * (f["fim"] - f["ini"])          # uma gagueira tirada do meio não conta
+    frases_ = [f for f in base["frases"] if ficou(f)]
+    if len(frases_) == len(base["frases"]):
+        return
+    fala = " ".join(str(w[2]) for t in partes for w in por_id[t["video"]]["transcricao"]["palavras"]
+                    if float(t["inicio"]) - 0.05 <= w[0] < float(t["fim"]))
+    ditas = set(norm(fala).split())
+    novo = textos.gerar(dict(base, frases=frases_, texto=fala), tema=base["tema"])
+    novas = [novo["gancho"], *novo["alternativos"], *novo.get("extras", [])]
+    prontas = {norm(x) for x in textos.GANCHOS_RESERVA + textos.descricoes_reserva("", base["tema"]) + novas + [novo["descricao"]]}
+
+    def vale(texto):
+        ps = [p for p in norm(texto).split() if p not in PALAVRAS_VAZIAS]
+        return norm(texto) in prontas or bool(ps) and all(p in ditas for p in ps)
+    ganchos = {norm(o.get("titulo_gancho")) for o in outros if o is not c}
+    descs = {norm(o.get("descricao")) for o in outros if o is not c}
+    if not vale(c["titulo_gancho"]):
+        c["titulo_gancho"] = next((g for g in novas if norm(g) not in ganchos), None) \
+            or textos.reserva_livre({str(o.get("titulo_gancho") or "").lower() for o in outros if o is not c})
+    gancho = norm(c["titulo_gancho"])
+    alts = [g for g in c.get("ganchos_alternativos") or [] if vale(g)]
+    c["ganchos_alternativos"] = [g for k, g in enumerate(alts + novas) if norm(g) != gancho and norm(g) not in ganchos
+                                 and norm(g) not in {norm(x) for x in (alts + novas)[:k]}][:2]
+    if not vale(c["descricao"]) or norm(c["descricao"]) == gancho:
+        # a do molde, depois as frases completas do corte, da mais forte para a mais fraca, e só então a pergunta pronta
+        opcoes, prontas_, resto = [novo["descricao"]], textos.descricoes_reserva("", base["tema"]), frases_
+        for _ in frases_:
+            d = textos._descricao_inteira(dict(base, frases=resto), "", base["tema"], False)
+            if d in prontas_:
+                break
+            opcoes.append(d)
+            resto = [f for f in resto if norm(f["texto"]) != norm(d)]
+        opcoes = [d for d in opcoes if d not in prontas_] + prontas_
+        c["descricao"] = next((d for d in opcoes if norm(d) != gancho and norm(d) not in descs), opcoes[-1])
+
+
+def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True, outros: list | None = None) -> list:
     """Depois de ajustar_as_palavras: começo do corte (gancho/rosto), poda de retakes e muletas, `ocultar` e
-    `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue)."""
+    `abrir_com`. Vale para os cortes da heurística e do Claude. Nunca derruba o lote (erro num corte: segue).
+    `outros`: os demais cortes do lote, para nenhum texto refeito sair igual ao de outro corte."""
     por_id = {v["id"]: v for v in videos}
     for c in cortes:
         try:
@@ -2679,6 +2777,7 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
             _ocultar(c, por_id, cfg)
             _abrir_com(c, por_id)
             _refazer_selos(c)
+            _textos_do_que_ficou(c, por_id, cortes + list(outros or []))
             c.pop("_recuou", None)
             motivo_rebaixar = c.pop("_rebaixar", None)
             if motivo_rebaixar:             # vai para a reserva de verdade (separar_reservas); o próximo sobe
@@ -2686,6 +2785,7 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
                 c["forca"] = max(30, int(c.get("forca", 60)) - 20)
                 c.setdefault("avisos", []).append("Rebaixado para a reserva: " + motivo_rebaixar + ".")
         except Exception as e:  # noqa: BLE001
+            c.pop("_de_onde", None)
             c.setdefault("avisos", []).append(f"Ajuste automático falhou: {e}")
     return cortes
 
@@ -2693,14 +2793,76 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
 # 1.7.4: título, descrição e capítulo são públicos e ficam para sempre. Na dúvida (rua com o número dito por extenso, "o
 # meu telefone é…"), a frase não serve, mesmo quando a privacidade não teve certeza do dado
 _RUA = r"rua|avenida|av|travessa|alameda|pra[çc]a|apartamento|apto|bloco|condom[íi]nio"
+_ALGARISMO = r"(?:zero|um|dois|tr[êe]s|quatro|cinco|seis|meia|sete|oito|nove|onze)"
 _PESSOAL_NO_TITULO = re.compile(
     rf"\b(?:{_RUA})\b.{{0,60}}?(?:\d|\bn[úu]mero\b)|\b(?:rodovia|estrada)\b.{{0,60}}?\bkm \d|"
     rf"\bmor(?:o|a|am|amos)\b.{{0,40}}?\b(?:{_RUA}|rodovia|estrada)\b|"
-    r"\bendere[çc]o\b|\bcep\b|\b(?:meu|minha) (?:telefone|celular|whats\w*|zap|n[úu]mero|cpf|rg|pix|senha|placa)\b", re.I)
-# "a Fulaneide", "dona Cida", "meu primo Wanderlei": nome que não está entre os comuns (sigla não conta: "a FIFA")
-_GENTE_NO_TITULO = re.compile(
-    r"\b(?:[AaOo]|[Dd]ona|[Ss]eu|[Dd]outora?|[Mm]arido|[Ee]sposa|[Ii]rm(?:ã|ão)|(?:[Aa]mig|[Pp]rim|[Tt]i|[Vv]izinh|"
-    r"[Nn]amorad|[Cc]unhad|[Ss]ogr|[Ff]ilh)[oa]) ([A-ZÀ-Ý][a-zà-ÿ][A-Za-zÀ-ÿ]+)")
+    r"\bendere[çc]o\b|\bcep\b|\b(?:meu|minha) (?:telefone|celular|whats\w*|zap|n[úu]mero|cpf|rg|pix|senha|placa)\b|"
+    r"\b(?:telefone|whats\w*|zap|n[úu]mero)(?: d\w+)?\s+é\s+(?:o\s+)?(?:\(?\d\d\)?(?!\d|\s?%|\s+(?:reais|mil|anos))|(?:zero|dois|tr[êe]s|"
+    r"quatro|cinco|seis|sete|oito|nove|onze|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa)\b)|"
+    rf"\b(?!(?:19|20)\d\d )\d{{4}}[-. ]\d{{4}}\b|[\w.]{{2,64}}@\w|\bsenha (?:é|era|foi)\b|^\W*n[úu]mero \d+\s*,|"
+    rf"\b{_ALGARISMO}\b(?:[\s,.-]{{1,3}}{_ALGARISMO}\b){{4}}|"
+    rf"\bfica (?:na|no) (?:{_RUA}) (?-i:[A-ZÀ-Ý])|"
+    r"\b(?:filh[oa]|net[oa]|sobrinh[oa])s?\b.{0,30}?\b(?:escola|col[ée]gio|creche)\s+(?-i:[A-ZÀ-Ý])", re.I)
+
+# ---- nome de gente. Três respostas para cada palavra com maiúscula: é nome (a frase nunca aparece escrita), pode ser
+# (a frase só aparece se não houver outra) e não é. Ver nivel_publico.
+_NOME = r"([A-ZÀ-Ý][a-zà-ÿ][A-Za-zÀ-ÿ]+)"
+_SOBRENOMES = (r"(?:Silva|Santos|Sou[sz]a|Oliveira|Pereira|Lima|Ferreira|Alves|Rodrigues|Gomes|Ribeiro|Martins|Carvalho|"
+               r"Almeida|Lopes|Soares|Fernandes|Vieira|Barbosa|Rocha|Dias|Nunes|Marques|Machado|Mendes|Freitas|Cardoso|Ramos|"
+               r"Gonçalves|Teixeira|Moreira|Correi?a|Ara[úu]jo|Nascimento|Mat+os|Moura|Cavalcant[ei]|Borges|Andrade)")
+# "dona Cida", "meu primo Wanderlei", "a mãe da Jucimara", "Josicleide Ferreira": certo que é nome
+_GENTE_CERTA = [re.compile(p) for p in (
+    r"\b(?:[Dd]ona|[Dd]outora?|[Mm]arido|[Ee]sposa|[Nn]ora|[Gg]enro|[Pp]adrinho|[Mm]adrinha|[Cc]olega|[Cc]hefe|"
+    r"[Pp]atr(?:ão|oa)|[Pp]adre|[Pp]astora?|[Pp]rofessora?|[Pp]rofe|[Ii]rm(?:ã|ão)|(?:[Aa]mig|[Pp]rim|[Tt]i|[Vv]izinh|[Nn]amorad|[Nn]oiv|[Cc]unhad|[Ss]ogr|[Ss]obrinh|"
+    r"[Aa]filhad|[Ff]ilh)[oa]) " + _NOME,
+    r"(?:^|[.!?,;:] |\b(?:[Aa]í|[Ee]|[Qq]ue|[Mm]as|[Qq]uando|[Oo]ntem|[Hh]oje) )[Ss]eu " + _NOME,      # "Seu Ariovaldo"
+    r"\b(?:[Mm]ãe|[Pp]ai|[Ff]ilh[oa]s?|[Mm]arido|[Mm]ulher|[Nn]amorad[oa]|[Ii]rm(?:ã|ão)) d[aoe] " + _NOME,
+    r"\b" + _NOME + r"(?: (?:d[aeo]s? )?[A-ZÀ-Ý][a-zà-ÿ]+)?(?= (?:d[aeo]s? )?" + _SOBRENOMES + r"\b)")]
+# jeito de nome brasileiro ("Fulaneide", "Kauany", "Edinelson", "Jucimara", "Ariovaldo"): vale sem contexto nenhum
+_FORMA_DE_NOME = re.compile(
+    r"^(?:\w{2,}(?:[lnr]eide|cleia|cleusa|neusa|ilene|islene|arlene|uciene|islaine|[lrsc]iane|yane|ciele|iely|[aeio]ny|"
+    r"[nrv]ald[ao]|[nc]ild[ao]|gildo|[aeiy]l[st]on|erson|erton|(?:[cdglnrs]i|lu|l)mara|[cmsz]iel|quiel|[fmn]ael|ndira|miro|"
+    r"ssandr[ao])|\w*(?:il|ed|os|is|ci|si|de|ld)mar|[wv]anderle[iy]|s[hi]+rle[iy]|claud(?:in|ion)e[iy]|claudionor|sidne[iy]|"
+    r"r[ua]dine[iy]|volne[iy]|edne[iy]|valdine[iy]|kevin|dandara|bryan|brayan|r[iy]an|gael|ravi|ma[ti]t[êe]|cida|dirce|"
+    r"iracema|jurema|zuleica|ademir|moacir|jair|oswaldo|osvaldo|valmir|waldir|djalma|lourdes|f[áa]tima|genival|lindalva|"
+    r"dalva|neusa|ivete|elza|vilson|kau[ãa]|cau[ãa])$", re.I)
+# comuns que faltam em NOMES_COMUNS (aquela lista também decide o bipe, inclusive no canal de motorista: não mexer lá)
+_MAIS_NOMES = set(norm(
+    "Luiza Luisa Isabella Isabelle Bárbara Sarah Francisca Sheila Elisângela Rosimeire Rosemary Raissa Rayssa Nathalia Nathália "
+    "Giulia Giulianna Rayane Stefany Stephanie Jennifer Cíntia Cynthia Maisa Mirela Marina Marilene Marlene Edilene Ivana Ivanilda "
+    "Jaque Duda Tati Carol Lurdes Maicon Cleiton Clayton Jefferson Fabrício Rubens Sandro Saulo Túlio Ivan Abner Marlon Denis "
+    "Denilson Vagner Wallace Welington Nando Beto Zeca Guto Toninho Marcão Paulão Carlão Zezinho Betinho").split())
+_SEM_FORMA = {"natalia", "sony", "germany", "company", "harmony", "israel"}
+# "Claudionei nunca pagou": com cara de verbo ("Paguei"), mas verbo não vem antes de outro verbo
+_NOME_EM_EI = re.compile(r"^\W*([A-ZÀ-Ý][a-zà-ÿ]{2,}ei) (?:(?:nunca|não|já|só|também|ainda|quase|sempre) )?\w{2,}(?:ou|eu|iu)\b")
+# "O Neymar", "A Dandara": pode ser gente, pode ser o assunto do vídeo (jogador, carro, personagem, aplicativo)
+_VERBO_DE_ALGUEM = (r"(?:(?:nunca|não|já|só|também|ainda|quase|sempre|nem) )?(?:(?:me|te|se|nos|lhe) )?"
+                    r"(?:\w{2,}(?:ou|eu|iu)|foi|é|era|tá|tava|está|estava|vai|veio|tem|tinha|fez|faz|disse|quis|quer|trouxe|sabe|"
+                    r"pode|\w{3,}ava)\b")
+_GENTE_TALVEZ = [re.compile(p) for p in (
+    r"\b(?:[AaOo]|[Ss]eu) " + _NOME,
+    r"^\W*" + _NOME + r"(?= e [A-ZÀ-Ý][a-zà-ÿ]{2})",          # "Tainara e Uélinton pediram desculpa"
+    r"\b(?:[Oo]ntem|[Hh]oje|[Aa]manhã|[Aa]í|[Ee]ntão|[Dd]epois|[Qq]uando|[Qq]ue|[Ee]|[Mm]as|[Pp]orque|[Ss]e|[Aa]gora|"
+    r"[Ee]nquanto) " + _NOME + r"(?= " + _VERBO_DE_ALGUEM + ")",
+    r"\b(?:[Aa]nivers[áa]rio|[Cc]asa|[Cc]asamento|[Ff]esta|[Vv]ida|[Nn]ome|[Hh]ist[óo]ria) d[aoe] " + _NOME)]
+# a 1ª palavra da frase sempre vem com maiúscula: só conta se alguém estiver sendo chamado ("Thor, foi você?") ou for quem
+# faz a ação ("Kevin chegou"), e não for palavra comum
+_GENTE_NO_COMECO = re.compile(r"^\W*" + _NOME + r"(?=,.{0,60}?\b(?:[Vv]ocê|[Cc]ê|[Tt]e|[Tt]u|[Cc]onta|[Vv]em|[Ff]ala|[Cc]alma|"
+                              r"[Dd]esculpa|[Cc]omo é que)\b| " + _VERBO_DE_ALGUEM + ")")
+_COMECOS_COMUNS = set(norm(
+    "Ontem Hoje Amanhã Agora Aí Então Depois Antes Quando Quem Que Qual Quais Quanto Quanta Como Onde Porque Mas Ou "
+    "Até Aqui Ali Lá Assim Logo Cada Todo Toda Todos Todas Muito Muita Muitos Muitas Pouco Pouca Tanto Tanta Mais "
+    "Menos Um Uma Uns Umas Dois Duas Três Quatro Cinco Seis Sete Oito Nove Dez Cem Mil Primeiro Primeira Segundo "
+    "Terceiro Último Última Ninguém Alguém Tudo Nada Isso Isto Aquilo Esse Essa Esses Essas Este Esta Aquele Aquela "
+    "Ele Ela Eles Elas Você Vocês Nós Gente Pessoal Galera Povo Também Já Nunca Sempre Só Não Sim Nem Talvez Quase "
+    "Meu Minha Meus Minhas Seu Sua Seus Suas Nosso Nossa Deus Jesus Senhor Mãe Pai Vó Vô Filho Filha Tio Tia Amor "
+    "Bebê Cara Mano Velho Moço Moça Amigo Amiga Caraca Caramba Olha Beleza Pronto Pronta Certo Sério Verdade Claro "
+    "Calma Total Bom Boa Bem Enfim Gol Dinheiro Comida Café Casa Carro Tempo Vida Trabalho Treino Cachorro Gato "
+    "Homem Mulher Criança Menino Menina Metade Dia Noite Semana Mês Ano Coisa Parte Resultado Rapaz Salve Fala Vem "
+    "Vai Espera Imagina Escuta Repara Acredita Desculpa Obrigado Obrigada Diferente Impressionante Interessante "
+    "Sorte Azar Medo Saudade Chuva Sol Calor Frio").split())
+_CARA_DE_VERBO = re.compile(r"(?:mos|ndo|ei|ou|eu|iu|ui|ar|er|ir|mente|ção|ções|dade)$", re.I)
 # com artigo e maiúscula, mas não é gente: lugar, passeio, data, marca, time e jogo ("A Torre Eiffel", "O YouTube")
 _NAO_E_GENTE = set(norm(
     "Bahia Paraná Pará Ceará Piauí Acre Amapá Amazonas Amazônia Maranhão Tocantins Paraíba Rio Nordeste Norte Sul Sudeste "
@@ -2713,40 +2875,139 @@ _NAO_E_GENTE = set(norm(
     "Disney Netflix Amazon Shopee YouTube Instagram TikTok WhatsApp Facebook Twitter Google Apple Samsung Galaxy Globo "
     "Nubank Pix Spotify Uno ChatGPT Claude Windows Android PlayStation Xbox Nintendo Minecraft Fortnite Roblox Free "
     "Corinthians Palmeiras Flamengo Fluminense Botafogo Vasco Grêmio Cruzeiro Atlético Athletico Internacional Seleção "
-    "Bíblia Internet Polícia Governo Senhora Mamãe Papai Vovó Vovô").split()) \
+    "Bíblia Internet Polícia Governo Senhora Mamãe Papai Vovó Vovô Israel").split()) \
     | {w for lugar in textos.LUGARES for w in norm(lugar).split()}
 
 
-def frase_publica(texto: str, cfg: dict, nomes=frozenset(), palavrao: bool = False) -> bool:
-    """A frase pode virar título, gancho, descrição ou capítulo no modo sem IA (canal que não é de motorista)? Não pode:
-    dado pessoal, a vida de outra pessoa, palavrão (a não ser com `palavrao`) e, com "Esconder nomes" ligado, nome de
-    gente. É mais desconfiada que o bipe (_nomes_terceiros), que só conhece os nomes comuns e os ditos com contexto."""
-    from . import privacidade
-    if (not palavrao and PALAVRAO.search(texto)) or _PESSOAL_NO_TITULO.search(texto) or vida_de_terceiro([texto]) \
-            or privacidade.trechos_sensiveis([[k, k, w] for k, w in enumerate(texto.split())]):
-        return False
-    if cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False:
+
+
+def _e_nome(w: str) -> bool:
+    """A palavra (com maiúscula) é nome de gente sem precisar de contexto: comum, diminutivo de um comum ("Paulinha") ou
+    com jeito de nome (_FORMA_DE_NOME)."""
+    n = norm(w)
+    if n in NOMES_COMUNS or n in _MAIS_NOMES or (_FORMA_DE_NOME.match(w) and n not in _SEM_FORMA):
         return True
-    citados = {norm(w) for w in re.findall(r"[^\W\d_]+", texto) if w[:1].isupper() and norm(w) in NOMES_COMUNS}
-    citados |= {norm(m.group(1)) for m in _GENTE_NO_TITULO.finditer(texto)}
-    liberados = _excluidos_nome(cfg) | _NAO_E_GENTE | {t for fr in _frases_liberadas(cfg) for t in fr}
-    return not citados - liberados and not nomes & set(norm(texto).split())
+    raiz = re.sub(r"z?inh[oa]s?$", "", n)
+    return raiz != n and any(raiz + fim in NOMES_COMUNS for fim in ("", "o", "a", "e"))
 
 
-def _pode_ser_publico(cfg: dict, palavrao: bool = False):
-    """Função (vídeo, início, fim, texto) -> bool: frase_publica mais o que a privacidade achou naquele momento do vídeo
-    (o endereço pode estar partido em duas frases)."""
+def _liberados_no_titulo(cfg: dict) -> set:
+    return _excluidos_nome(cfg) | _NAO_E_GENTE | {t for fr in _frases_liberadas(cfg) for t in fr}
+
+
+def contexto_do_lote(transcricoes: list, cfg: dict) -> dict:
+    """O que o lote inteiro diz sobre as palavras com maiúscula: `nomes` (gente, com certeza, em qualquer vídeo dele),
+    `assuntos` (aparece em 3 frases ou mais e ninguém tratou como gente: é o assunto do vídeo, como o Neymar num canal de
+    futebol) e `comuns` (palavras que também apareceram em minúscula, então não são nome)."""
+    livre = cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False
+    nomes, ditos, vezes, comuns = set(), set(), {}, set()
+    for tr in transcricoes:
+        falas = [t for f in frases(tr, tema=None, neutro=True) for t in re.split(r"(?<=[.!?…])\s+", f["texto"])]
+        if not livre:
+            nomes |= _nomes_terceiros({"transcricao": tr}, cfg)
+        for t in falas:
+            if not livre:
+                ditos |= {norm(m.group(1)) for rx in _GENTE_CERTA for m in rx.finditer(t)}
+            comuns |= {norm(w) for w in re.findall(r"\b[a-zà-ÿ]{3,}\b", t)}
+            for w in {norm(m.group(1)) for m in re.finditer(r"(?<=\s)" + _NOME, t)}:
+                vezes[w] = vezes.get(w, 0) + 1
+    nomes |= ditos - comuns - _liberados_no_titulo(cfg)          # "Pai do Céu" não proíbe a palavra "céu" no lote inteiro
+    return {"nomes": nomes, "comuns": comuns, "assuntos": {w for w, n in vezes.items() if n >= 3} - nomes}
+
+
+def nivel_publico(texto: str, cfg: dict, lote: dict | None = None, palavrao: bool = False) -> int:
+    """A frase pode virar título, gancho, descrição ou capítulo no modo sem IA (canal que não é de motorista)?
+    0 = nunca: dado pessoal, a vida de outra pessoa, palavrão (a não ser com `palavrao`) e, com "Esconder nomes" ligado,
+        nome de gente (os comuns, os ditos com contexto, "dona Cida", e os que têm cara de nome, "Fulaneide").
+    1 = na dúvida: tem uma palavra que pode ser nome ("O Endrick", "Kevin chegou"). Só serve se não houver outra.
+    2 = pode. `lote`: contexto_do_lote (quem já é nome certo no lote e o que é só o assunto dele).
+    É mais desconfiada que o bipe (_nomes_terceiros), que só conhece os nomes comuns e os ditos com contexto."""
     from . import privacidade
-    medido = {}
+    lote = lote or {}
+    if (not palavrao and PALAVRAO.search(texto)) or _PESSOAL_NO_TITULO.search(texto) or vida_de_terceiro([texto]) \
+            or privacidade.tem_contato(texto) \
+            or privacidade.trechos_sensiveis([[k, k, w] for k, w in enumerate(texto.split())]):
+        return 0
+    if cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False:
+        return 2
+    liberados = _liberados_no_titulo(cfg)
+    altas = [w for w in re.findall(r"[^\W\d_]+", texto) if w[:1].isupper()]
+    certos = {norm(w) for w in altas if _e_nome(w)}
+    certos |= {norm(m.group(1)) for rx in _GENTE_CERTA for m in rx.finditer(texto)}
+    comeco = _GENTE_NO_COMECO.match(texto)
+    primeira = norm(comeco.group(1)) if comeco else ""
+    if m := _NOME_EM_EI.match(texto):
+        certos.add(norm(m.group(1)))
+    if certos - liberados or (lote.get("nomes") or set()) & set(norm(texto).split()):
+        return 0
+    livres = liberados | (lote.get("assuntos") or set())
+    talvez = {norm(m.group(1)) for rx in _GENTE_TALVEZ for m in rx.finditer(texto)}
+    if primeira and primeira not in _COMECOS_COMUNS | (lote.get("comuns") or set()) and not _CARA_DE_VERBO.search(primeira) \
+            and not PALAVRAO.search(primeira):
+        talvez.add(primeira)
+    if len(texto.split()) >= 4 and texto.islower():       # o Whisper devolveu sem maiúscula nenhuma: "claudionei nunca pagou"
+        talvez |= {norm(w) for w in re.findall(r"[^\W\d_]{4,}", texto) if _e_nome(w)} - {"marco"}          # (o mês)
+    if len(altas) >= 2 and all(w[:1].isupper() or w in {"da", "de", "do", "das", "dos"} for w in
+                               re.findall(r"[^\W\d_]+", texto)) and not texto.isupper():
+        talvez |= {norm(w) for w in altas}       # "Wanderlei Aparecido da Silva": só o nome, sozinho
+    return 1 if talvez - livres else 2
 
-    def serve(v: dict, ini: float, fim: float, texto: str) -> bool:
-        if v["id"] not in medido:
-            livre = cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False
-            medido[v["id"]] = (set() if livre else _nomes_terceiros(v, cfg),
-                               privacidade.trechos_sensiveis(v["transcricao"].get("palavras") or []))
-        nomes, sensiveis = medido[v["id"]]
-        return frase_publica(texto, cfg, nomes, palavrao) and not any(a < fim and ini < b for a, b, _ in sensiveis)
-    return serve
+
+def frase_publica(texto: str, cfg: dict, palavrao: bool = False) -> bool:
+    """A frase pode aparecer escrita sem nenhuma dúvida (nivel_publico)."""
+    return nivel_publico(texto, cfg, palavrao=palavrao) == 2
+
+
+def _nivel_no_lote(videos: list, cfg: dict, palavrao: bool = False):
+    """Função (vídeo, início, fim, texto) -> nivel_publico com o contexto do lote e o que a privacidade achou naquele
+    momento do vídeo (o endereço pode estar partido em duas frases)."""
+    from . import privacidade
+    lote, sensiveis = contexto_do_lote([v["transcricao"] for v in videos], cfg), {}
+
+    def nivel(v: dict, ini: float, fim: float, texto: str) -> int:
+        if v["id"] not in sensiveis:
+            sensiveis[v["id"]] = privacidade.trechos_sensiveis(v["transcricao"].get("palavras") or [])
+        if any(a < fim and ini < b for a, b, _ in sensiveis[v["id"]]):
+            return 0
+        return nivel_publico(texto, cfg, lote, palavrao)
+    return nivel
+
+
+def _sentencas(f: dict, pal: list) -> list:
+    """A frase comprida que o Whisper colou ("O bolo cresceu demais. Eu passei duas horas limpando. Que raiva!") nas frases
+    de verdade, cada uma com a nota dela. Colada, o título atravessava o ponto e um nome numa derrubava todas."""
+    if len(f["texto"]) <= textos.LIMITE_TITULO_EDICAO or f.get("w1", len(pal)) >= len(pal):
+        return [f]
+    pontos = [k for k in range(f["w0"], f["w1"]) if fim_de_frase(pal[k][2]) and not _ABREVIA.match(str(pal[k][2]).strip())]
+    if not pontos:
+        return [f]
+    out, a, tab = [], f["w0"], tabela_lex(None)
+    for b in pontos + [f["w1"]]:
+        t = " ".join(str(pal[k][2]) for k in range(a, b + 1)).strip()
+        out.append(dict(f, texto=t, ini=pal[a][0], fim=pausas._fim_real(pal[b]), w0=a, w1=b, n=b - a + 1,
+                        pos=_pontos_lex(_lex(t, tab), tab, 2), neg=_pontos_lex(_lex(t, RUIM), RUIM, 2)))
+        a = b + 1
+    return out
+
+
+def _publicaveis(frases_: list, v_de, nivel) -> list:
+    """As frases que podem aparecer escritas (uma por uma, _sentencas); as que podem ter o nome de alguém vão marcadas
+    ("duvida") e só entram quando não houver outra (textos). `v_de(frase)`: o vídeo dela; `nivel`: _nivel_no_lote."""
+    out = []
+    for f0 in frases_:
+        v = v_de(f0)
+        for f in _sentencas(f0, v["transcricao"].get("palavras") or []):
+            n = nivel(v, f["ini"], f["fim"], f["texto"])
+            if n:
+                out.append(f if n == 2 else dict(f, duvida=True))
+    return out
+
+
+def capitulo_da_fala(falas: list, nivel) -> str:
+    """nome_de_capitulo com o que pode ser público; a frase em dúvida (nível 1) só se nenhuma outra der nome. `falas`:
+    segmentos ({"texto"…}) e `nivel(segmento)`."""
+    niveis = [(t, nivel(dict(s, texto=t))) for s in falas for t in re.split(r"(?<=[.!?…])\s+", s["texto"].strip())]
+    return nome_de_capitulo([t for t, n in niveis if n == 2]) or nome_de_capitulo([t for t, n in niveis if n == 1])
 
 
 def nome_de_capitulo(falas: list, limite: int = 40) -> str:
@@ -2754,20 +3015,26 @@ def nome_de_capitulo(falas: list, limite: int = 40) -> str:
     bolo de cenoura", "Hoje a gente vai arrumar o quarto"), senão o pedaço INTEIRO mais forte, com 3+ palavras ("A cor da
     massa já fica linda demais"), senão o começo da primeira que não é cumprimento."""
     def curto(t):
-        return textos.limpar(t, limite, minusculas=False, neutro=True).rstrip("!.,;: ")
+        """O nome, ou "" quando só daria para cortar deixando a ideia no ar."""
+        g, corte = textos._recortar(t, limite)
+        return "" if corte == "quebrada" else g.rstrip("!.,;: ")
 
     tab = tabela_lex(None)
     melhor, nota, plano, comeco = "", 0.0, "", ""
     for fala in falas[:8]:
-        assunto = textos._titulo_do_assunto(fala)
+        assunto = curto(textos._titulo_do_assunto(fala).split(": a conversa")[0])
         if assunto:
-            return curto(assunto.split(": a conversa")[0])
+            return assunto
         for k, pedaco in enumerate(re.split(r"(?<=[.?!,;…])\s+", fala.strip())):
-            g = textos.limpar(pedaco, 999, minusculas=False, neutro=True)
-            if len(g.split()) < 3 or textos.CUMPRIMENTO.search(g) or textos.GANCHO_RUIM.search(g) \
-                    or textos._FORA_EDICAO.search(g) or textos._SOLTA.match(g):
+            g = textos.limpar(pedaco, 999, neutro=True)
+            if k and re.match(r"(?:de|d[aoe]s?|com|sem|por|em|n[oa]s?|pra|para|até|e|ou|nem|que)\b", pedaco, re.I):
+                continue                         # pedaço depois da vírgula que não anda sozinho ("de 600 reais")
+            if len(g.split()) < 3 or textos.repetida(g) or pedaco.rstrip().endswith(("...", "…")) or textos.CUMPRIMENTO.search(g) \
+                    or textos.GANCHO_RUIM.search(g) or textos._FORA_EDICAO.search(g) or textos._SOLTA.match(g):
                 continue
             c = curto(g)
+            if not c:
+                continue
             comeco = comeco or c
             if not plano and textos._PLANO.search(g) and not re.search(r"(?:ar|er|ir)$", c):   # não "Hoje eu vou fazer"
                 plano = c
@@ -2778,9 +3045,9 @@ def nome_de_capitulo(falas: list, limite: int = 40) -> str:
     return plano or melhor or comeco
 
 
-def _textos_da_edicao(cenas: list, videos: list, cfg: dict, serve) -> dict:
+def _textos_da_edicao(cenas: list, videos: list, nivel) -> dict:
     """1.7.4: título e descrição da edição completa sem IA num canal que não é de motorista, tirados da fala que ficou
-    no vídeo (sem GPS, oração, cortesia e o que `serve` não deixa ser público)."""
+    no vídeo (sem GPS, oração, cortesia e o que `nivel` não deixa ser público)."""
     por_id = {v["id"]: v for v in videos}
     cache, boas = {}, []
     for c in cenas:
@@ -2789,8 +3056,8 @@ def _textos_da_edicao(cenas: list, videos: list, cfg: dict, serve) -> dict:
             continue
         if v["id"] not in cache:
             cache[v["id"]] = frases(v["transcricao"], tema=None, neutro=bool(v.get("_neutro")))
-        boas += [f for f in cache[v["id"]] if float(c["inicio"]) - 0.5 <= f["ini"] < float(c["fim"]) and not _fora(f)
-                 and f["conf"] >= 0.6 and serve(v, f["ini"], f["fim"], f["texto"])]
+        boas += _publicaveis([f for f in cache[v["id"]] if float(c["inicio"]) - 0.5 <= f["ini"] < float(c["fim"])
+                              and not _fora(f) and f["conf"] >= 0.6], lambda f, v=v: v, nivel)
     return textos.edicao_da_fala(boas)
 
 
@@ -2798,14 +3065,14 @@ def escolher_edicao(videos: list, cfg: dict) -> dict:
     """Roteiro da edição completa sem IA: o da v1, com títulos, descrição e nomes de capítulo do gerador de textos."""
     from .heuristica_v1 import escolher_edicao as _v1
     tema = tema_do_lote(videos, cfg)
-    serve = None if tema == "motorista" else _pode_ser_publico(cfg)
-    ed = _v1(videos, cfg, serve and (lambda v, segs: nome_de_capitulo(
-        [s["texto"] for s in segs if serve(v, s["ini"], s["fim"], s["texto"])])))
+    nivel = None if tema == "motorista" else _nivel_no_lote(videos, cfg)
+    ed = _v1(videos, cfg, nivel and (lambda v, segs: capitulo_da_fala(
+        segs, lambda s: nivel(v, s["ini"], s["fim"], s["texto"]))))
     if tema == "motorista":
         ed.update(titulos=list(textos.EDICAO_MOTORISTA["titulos"]), descricao=textos.EDICAO_MOTORISTA["descricao"])
     else:
         try:
-            ed.update(_textos_da_edicao(ed["cenas"], videos, cfg, serve))
+            ed.update(_textos_da_edicao(ed["cenas"], videos, nivel))
         except Exception:  # noqa: BLE001  (título é sugestão: na dúvida fica a reserva neutra)
             pass
     por_video = {v["id"]: v for v in videos}

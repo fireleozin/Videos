@@ -16,7 +16,6 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-import os
 import shutil
 import uuid
 from functools import lru_cache
@@ -429,7 +428,7 @@ def previa(anim_id: str, params: dict | None = None) -> Path:
         midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", fundo,
                      "-vf", "ass=a.ass:fontsdir=fontes,format=yuv420p", "-c:v", "libx264", "-preset", "veryfast",
                      "-crf", "26", "-movflags", "+faststart", "-an", str(tmp.resolve())], cwd=str(trab), timeout=120)
-        os.replace(tmp, saida)
+        config.trocar_cache(tmp, saida)
     finally:
         shutil.rmtree(trab, ignore_errors=True)
         tmp.unlink(missing_ok=True)

@@ -363,7 +363,7 @@ def _placa_continua(efs, atual, entradas, filtros, n_ent, ow, oh, fps, pasta) ->
         png = letreiro(pasta / f"continua_{k}.png", lw, x.get("texto") or LETREIRO)
         ent = min(0.35, d / 3)
         entradas += ["-loop", "1", "-framerate", str(fps), "-t", f"{d:.3f}", "-i", str(png)]
-        filtros.append(f"[{n_ent}:v]format=rgba,setpts=PTS-STARTPTS+{t0:.4f}/TB[pjc{k}]")
+        filtros.append(f"[{n_ent}:v]format=rgba,settb=1/{fps},setpts=N+{x["q0"]}[pjc{k}]")
         filtros.append(f"{atual}[pjc{k}]overlay=x='{x0}+({ow}-{x0})*pow(1-clip((t-{t0:.4f})/{ent:.3f},0,1),3)':"
                        f"y={int(oh * cy)}-h/2:eof_action=pass:enable={_enable([x], fps)}[pjd{k}]")
         atual, n_ent = f"[pjd{k}]", n_ent + 1

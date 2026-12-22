@@ -240,12 +240,19 @@ def todos_narracao(pasta: Path) -> dict:
 
 def sem_declaradas(x):
     """O ensaio de agora sem as mudanças combinadas depois do 82f0b42, para comparar com o retrato dele:
-    - asetpts=N/SR/TB depois do loudnorm: o som dos últimos 3 s deixa de atrasar até 0,1 s (tests/salto_loudnorm.py)."""
+    - asetpts=N/SR/TB depois do loudnorm: o som dos últimos 3 s deixa de atrasar até 0,1 s (tests/salto_loudnorm.py);
+    - 1.7.4: o vídeo entra na grade de quadros ([edg]) antes dos efeitos do editor, que piscavam um quadro preto;
+    - 1.7.4: o borrão da placa vale até o último quadro (eof_action=repeat)."""
     if isinstance(x, dict):
         return {k: sem_declaradas(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):
         return [sem_declaradas(v) for v in x]
-    return re.sub(r"(loudnorm=I=[^,]*,aresample=48000),asetpts=N/SR/TB", r"\1", x) if isinstance(x, str) else x
+    if not isinstance(x, str):
+        return x
+    x = re.sub(r"(loudnorm=I=[^,]*,aresample=48000),asetpts=N/SR/TB", r"\1", x)
+    x = re.sub(r"(overlay=\d+:\d+):eof_action=repeat(:enable=)", r"\1:eof_action=pass\2", x)
+    grade = re.search(r"(\[\w+\])fps=\d+\[edg\];\n?", x)
+    return x.replace(grade.group(0), "", 1).replace("[edg]", grade.group(1)) if grade else x
 
 
 def main():

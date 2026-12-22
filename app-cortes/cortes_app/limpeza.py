@@ -30,7 +30,8 @@ def _tamanho(p: Path) -> int:
 
 
 def _apagar(p: Path, simular: bool) -> int:
-    """Apaga (ou só mede, se simular) e devolve os bytes. Arquivo aberto no Windows: pula sem erro."""
+    """Apaga (ou só mede, se simular) e devolve os bytes que saíram. Arquivo aberto no Windows: pula sem erro (numa
+    pasta, 1.7.4: só ele fica; antes, a limpeza parava nele, deixava o resto e contava zero)."""
     if not p.exists():
         return 0
     tam = _tamanho(p)
@@ -38,7 +39,8 @@ def _apagar(p: Path, simular: bool) -> int:
         return tam
     try:
         if p.is_dir():
-            shutil.rmtree(p)
+            shutil.rmtree(p, ignore_errors=True)
+            return tam - (_tamanho(p) if p.exists() else 0)
         else:
             p.unlink()
         return tam
@@ -116,7 +118,7 @@ def executar(simular: bool = False, cfg: dict | None = None, incluir_cartao: boo
                          f"({liberado / 1e9:.1f} GB)")
             total += liberado
             if originais and not simular:
-                dados["originais_apagados"] = True
+                dados["originais_apagados"] = pipeline.originais_sumiram(dict(dados, originais_apagados=True))
                 pipeline.gravar_lote(lote, dados)
 
     # downloads da aba "Baixar mídia" sem uso, velhos

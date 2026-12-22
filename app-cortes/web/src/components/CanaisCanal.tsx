@@ -141,10 +141,10 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
       rodape={<><Botao variante="fantasma" onClick={fechar} autoFocus>Cancelar</Botao><Botao variante="perigo" icone={Trash2} carregando={apagando} disabled={!destino || !nomeOk} onClick={apagar}>Apagar canal</Botao></>}>
       <div className="space-y-3 text-[14px] leading-[21px] text-texto2">
         {erro && <Aviso tipo="erro" titulo="Ainda não dá para apagar">{erro}</Aviso>}
-        <p>Somem da lista: as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e a série com a meta' : ''}. Nenhum vídeo é apagado.</p>
+        <p>Somem da lista: as hashtags, o nome no vídeo e as opções deste canal{serie ? ', e o desafio com a meta' : ''}. Nenhum vídeo é apagado.</p>
         {canal && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5">
-            <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências{serie ? ', estilo e a série' : ' e estilo'}.</span>
+            <span className="min-w-0 flex-1 text-[13px] leading-[19px]">Quer guardar uma cópia? O pacote leva regras, referências{serie ? ', estilo e o desafio' : ' e estilo'}.</span>
             <a href={MOCK ? undefined : apiDia.urlPacote(canal.id)} download onClick={MOCK ? () => toast.info('Exemplo: o pacote seria baixado agora.') : undefined}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] border border-linha/70 px-2.5 text-[13px] font-medium text-texto2 hover:border-linha2 hover:bg-painel2 hover:text-texto">
               <Download className="h-4 w-4" aria-hidden />Exportar antes de apagar
@@ -169,7 +169,7 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
         {pedeNome && canal && (
           <div>
             <label className="rotulo" htmlFor="apagar-confirma">
-              {canal.padrao ? 'É o canal padrão' : 'Ele tem a série ligada'}. Para confirmar, digite o nome: <span className="font-semibold text-texto">{canal.nome}</span>
+              {canal.padrao ? 'É o canal padrão' : 'Ele tem o desafio ligado'}. Para confirmar, digite o nome: <span className="font-semibold text-texto">{canal.nome}</span>
             </label>
             <input id="apagar-confirma" className="campo" value={confirmacao} autoComplete="off" onChange={(e) => setConfirmacao(e.target.value)} />
           </div>
@@ -177,6 +177,13 @@ function ApagarCanal({ canal, lista, fechar, aoApagar }: { canal: Canal | null; 
       </div>
     </Modal>
   )
+}
+
+/** 1.7.4: o canal que acabou de ser salvo entra na lista na hora. Antes o campo voltava para o valor velho até a lista
+ *  recarregar, a página dizia "não salvo" e salvar de novo desfazia o que a pessoa escreveu. */
+function canalSalvo(canais: ReturnType<typeof useCanais>, novo: Canal) {
+  canais.setDados((d) => d && { ...d, canais: d.canais.map((x) => (x.id === novo.id ? novo : x)) })
+  avisarCanaisMudaram()
 }
 
 /** Configurações › Canal: nome e @ no vídeo, tela final e marca d'água DO CANAL. Salva com a página. */
@@ -196,9 +203,8 @@ export const IdentidadeDoCanal = forwardRef<ControleSalvar, { canal: string; nom
       salvar: async () => {
         if (!v || !mudou) return true
         try {
-          await api.editarCanal(canal, { identidade: v })
+          canalSalvo(canais, await api.editarCanal(canal, { identidade: v }))
           toast.ok(`“${nomeCanal}” salvo.`)
-          canais.recarregar()
           aoSalvar?.()
           setV(null)
           return true
@@ -272,7 +278,7 @@ export const LoteDoCanal = forwardRef<ControleSalvar, { canal: string; nomeCanal
     useImperativeHandle(ref, () => ({
       salvar: async () => {
         if (!v || !mudou) return true
-        try { await api.editarCanal(canal, { lote: v }); toast.ok(`Regras do lote de ${nomeCanal} salvas. Valem a partir do próximo lote.`); canais.recarregar(); setV(null); return true } catch (e) { toast.erro(e); return false }
+        try { canalSalvo(canais, await api.editarCanal(canal, { lote: v })); toast.ok(`Regras do lote de ${nomeCanal} salvas. Valem a partir do próximo lote.`); setV(null); return true } catch (e) { toast.erro(e); return false }
       },
       desfazer: () => setV(original ? structuredClone(original) : null),
     }))

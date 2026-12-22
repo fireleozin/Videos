@@ -215,7 +215,7 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
                 if recorte and k not in desenhar:
                     continue
                 atual, n_ent = editor_render._pronto_imagem(atual, f"mi{k}", max(t0 - d0, 0.0), t1 - d0, info, entradas, filtros,
-                                                            n_ent, ow, oh, fps)
+                                                            n_ent, ow, oh, fps, na_grade=True)
                 if pulo and info["tipo"] != "imagem":
                     entradas[-2:-2] = ["-ss", f"{pulo:.3f}"]
                 feitos.append(ficha)
@@ -265,7 +265,7 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
             entra, sai = min(ENTRADA_S, d / 3), min(SAIDA_S, d / 3)
             filtros.append(f"[{n_ent}:v]fps={fps},scale={max(lw - 2 * borda, 2)}:-2:flags=lanczos,setsar=1{moldura},format=rgba,"
                            + ("" if emendado else f"fade=t=in:st=0:d={entra:.3f}:alpha=1,") + f"fade=t=out:st={max(d - sai, 0):.3f}:d={sai:.3f}:alpha=1,"
-                           f"setpts=PTS-STARTPTS+{t0:.4f}/TB[mi{k}]")
+                           f"settb=1/{fps},setpts=N+{round(t0 * fps)}[mi{k}]")
             filtros.append(f"{atual}[mi{k}]overlay={cx:.0f}-w/2:{cy:.0f}-h/2:eof_action=pass[mo{k}]")
             atual, n_ent = f"[mo{k}]", n_ent + 1
             feitos.append(dict(ficha, **pos))

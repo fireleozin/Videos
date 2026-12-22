@@ -306,6 +306,16 @@ def _render_interrompido(lote: str, st: dict) -> dict:
     return dict(st, etapa="erro", erro=msg)
 
 
+def originais_sumiram(dados: dict) -> bool:
+    """Algum vídeo original do lote não existe mais? Quem decide é o disco (1.7.4): até a 1.7.3 a limpeza e o "apagar as
+    cópias" marcavam `originais_apagados` também quando só a prévia tinha sido apagada. A marca só vale no lote que
+    não chegou a listar os vídeos."""
+    caminhos = [v.get("caminho") for v in dados.get("videos") or [] if isinstance(v, dict) and v.get("caminho")]
+    if caminhos:
+        return any(not Path(c).exists() for c in caminhos)
+    return bool(dados.get("originais_apagados"))
+
+
 def log(lote: str, msg: str) -> None:
     try:
         with open(pasta(lote) / "log.txt", "a", encoding="utf-8") as f:
@@ -335,8 +345,8 @@ def cfg_do_lote(dados: dict) -> dict:
     canal_opcoes.aplicar(cfg, cfg["canal"])
     if op.get("quantidade"):
         cfg["cortes_por_lote"] = int(op["quantidade"])
-    from .pedido import limpar_pedido      # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
-    cfg["pedido"] = limpar_pedido(op.get("pedido"))
+    from . import pedido                   # 1.4.1: "O que você quer neste vídeo?" (só vale com o Claude)
+    cfg["pedido"] = pedido.do_lote(op.get("pedido"), canais.eh_motorista(cfg, cfg["canal"]))
     for k in ("desfocar_placas", "bipe_palavrao"):     # a escolha feita no lote (Estúdio) vale mais que a do canal
         if isinstance(op.get(k), bool):
             cfg[k] = op[k]
@@ -699,10 +709,10 @@ def _baixar_ytdlp(link: str, destino: Path, qualidade: str, progresso=None) -> N
             break                      # erro que login não resolve (link errado, vídeo removido…)
     texto = " ".join(ultimas).lower()
     if any(k in texto for k in _PEDE_LOGIN):
-        dica = ("O site pediu login/verificação. Em Configurações → Downloads, escolha o navegador em que você está "
-                "logada (Edge, Chrome ou Firefox) e tente de novo." if not cfg.get("cookies_navegador") else
-                "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez (logada) e tente "
-                "de novo; se continuar, use outro navegador nas Configurações → Downloads.")
+        dica = ("O site pediu login/verificação. Em Configurações → Downloads, escolha o navegador em que a sua conta "
+                "está aberta (Edge, Chrome ou Firefox) e tente de novo." if not cfg.get("cookies_navegador") else
+                "Mesmo com o login do navegador o site recusou. Abra o vídeo no navegador uma vez, com a sua conta "
+                "aberta, e tente de novo; se continuar, use outro navegador nas Configurações → Downloads.")
         raise RuntimeError(f"Não consegui baixar {link}. {dica}")
     if "unsupported url" in texto:
         raise RuntimeError(f"Este link não é de um site suportado: {link}")
@@ -1173,7 +1183,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             ajustado = selecionar.ajustar_cortes([c], videos)
             if not ajustado:
                 continue
-            c = heuristica.finalizar(ajustado, videos, cfg)[0]
+            c = heuristica.finalizar(ajustado, videos, cfg, outros=cortes)[0]
             c.update(padrao, id=f"C{len(cortes) + 1}", aprovado=True)
             c["motivo"] = "Reposição: o revisor rejeitou um corte longo. " + c.get("motivo", "")
             _completar(c, videos_cam, trs, cfg)
@@ -1193,7 +1203,7 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
             break
         if any(e["trechos"] == c["trechos"] for e in extras):
             continue
-        heuristica.finalizar([c], videos, cfg)
+        heuristica.finalizar([c], videos, cfg, outros=cortes + extras)
         c.update(padrao, id=f"S{len(extras) + 1}", aprovado=False, reserva=False, sugestao=True, horario="")
         c.setdefault("sugerido_por", "heuristica")
         _completar(c, videos_cam, trs, cfg, rapido=True)
@@ -1211,7 +1221,9 @@ def _analisar_cortes(lote: str, dados: dict, videos: list, cfg: dict, regras: st
         status(lote, "previas", 0.88 + 0.12 * n / max(len(cortes), 1), f"Gerando prévia {n + 1}/{len(cortes)}")
         _previa_e_marcar(lote, c["id"], cfg)
     longos = sum(1 for c in cortes if c.get("longo") and not c.get("alerta_longo"))
-    status(lote, "revisao", 1.0, f"{len(cortes)} cortes sugeridos ({longos} com mais de 1 min). Revise e aprove.")
+    # 1.7.4: "com mais de 1 min" só interessa no canal que pede cortes longos
+    com_longos = f" ({longos} com mais de 1 min)" if int(cfg.get("cortes_longos", 2)) > 0 else ""
+    status(lote, "revisao", 1.0, f"{len(cortes)} cortes sugeridos{com_longos}. Revise e aprove.")
 
 
 def _item(plano: dict, item_id: str) -> dict | None:

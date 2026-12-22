@@ -25,10 +25,11 @@ def _texto(segmentos) -> str:
 
 
 def transcrever_arquivo(caminho: Path, cfg: dict | None = None) -> str:
-    from . import transcrever
+    from . import midia, transcrever
     cfg = cfg or config.carregar()
     modelo = transcrever._carregar_modelo(cfg.get("whisper_modelo", "large-v3-turbo"), int(cfg.get("whisper_threads") or 0))
-    segs, info = modelo.transcribe(str(caminho), language="pt", vad_filter=True, beam_size=1,
+    # 1.7.4: o som é lido pelo FFmpeg do app; dando o arquivo, o faster-whisper usa o PyAV, e o PyAV 19 quebra essa leitura
+    segs, info = modelo.transcribe(midia.audio_16k(str(caminho)), language="pt", vad_filter=True, beam_size=1,
                                    condition_on_previous_text=False)
     if getattr(info, "duration", 0) and float(info.duration) > MAX_SEGUNDOS:
         raise ErroDitado("A gravação passou de 1 minuto. Grave um pedido mais curto.")

@@ -150,9 +150,14 @@ OPS = {
     "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"), "s": _c("seg"), "segue": _c("bool"),
                                                  "motivo": _c("opcao", valores=["rosto", "placa", "tela", "documento", "outro"])},
                             ("video", "x", "y", "w", "h")),
+    "desfoque.mudar": _op("mudar o borrão", {"id": _c("id", lista="desfoques"), "inicio": _c("seg"), "fim": _c("seg"), **_AREA,
+                                             "s": _c("seg"), "segue": _c("bool"),
+                                             "motivo": _c("opcao", valores=["placa", "rosto", "tela", "documento", "outro"])}, ("id",)),
     "desfoque.apagar": _op("tirar o borrão que você pôs", {"id": _c("id", lista="desfoques")}, ("id",)),
     "placa.ignorar": _op("avisar que não é placa", {**_TEMPO, **_AREA}, ("video", "inicio", "fim", "x", "y", "w", "h")),
+    "placa.voltar": _op("voltar a borrar", {"id": _c("id", lista="placas_ignoradas")}, ("id",)),
     "dado.ignorar": _op("avisar que não é dado pessoal", {**_TEMPO}, ("video", "inicio", "fim")),
+    "dado.voltar": _op("voltar a esconder", {"id": _c("id", lista="dados_ignorados")}, ("id",)),
     # livre: a pessoa moveu e aumentou a imagem; x_pct e y_pct = centro do recorte, em % da filmagem
     "enquadramento.definir": _op("mudar o enquadramento", {**_TEMPO, "modo": _c("opcao", valores=["auto", "rosto", "duplo", "cinema", "livre"]),
                                                            "x_pct": _c("num", min=0, max=100), "y_pct": _c("num", min=0, max=100),
@@ -1070,6 +1075,29 @@ def _conf_segue(x, proj):
         x["fim"] = round(min(x["s"] + 3.0, d or x["s"] + 3.0), 3)
 
 
+def _conf_desfoque_mudar(x, proj):
+    if len(x) <= 2:
+        raise Recusa("Faltou dizer o que mudar.")
+    d = _acha(proj["desfoques"], x["id"])
+    y = {**d, **x}
+    if "s" in x and x.get("segue") is not False:                # marcou o alvo de novo
+        y["segue"] = x["segue"] = True
+    if {"x", "y", "w", "h"} & set(x):
+        y["w"], y["h"] = round(min(y["w"], 1 - y["x"]), 4), round(min(y["h"], 1 - y["y"]), 4)
+        if y["w"] <= 0.004 or y["h"] <= 0.004:
+            raise Recusa("A área ficou pequena demais.")
+        x.update({k: y[k] for k in ("x", "y", "w", "h")})
+    if "inicio" in x or "fim" in x:
+        _conf_faixa(y, proj)
+        x["inicio"], x["fim"] = y["inicio"], y["fim"]
+    if y.get("segue"):
+        total = _dur(proj, d["video"])
+        if y.get("s") is None:
+            x["s"] = y["s"] = y["inicio"]
+        if total and y["s"] >= total:
+            raise Recusa(f"Esse vídeo só vai até {relogio(total)}.")
+
+
 def _conf_dado(x, proj):
     _cabe(proj, "dados_ignorados")
     _conf_faixa(x, proj)
@@ -1109,7 +1137,7 @@ _CONFERIR = {
     "fala.devolver": _conf_devolver_fala, "pausa.mudar": _conf_intervalo, "volume.definir": _conf_intervalo,
     "musica.inserir": _conf_musica, "musica.mudar": _conf_musica, "legenda.trocar": _conf_trocar,
     "legenda.esconder": _conf_esconder, "regra.definir": _conf_regra, "regra.apagar": _conf_regra_apagar,
-    "desfoque.inserir": _conf_area, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
+    "desfoque.inserir": _conf_area, "desfoque.mudar": _conf_desfoque_mudar, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
     "enquadramento.definir": _conf_enquadrar,
 }
 
@@ -1572,12 +1600,35 @@ def _ap_desfoque(n, x, c):
     _tmp(n, x, d["id"])
 
 
+def _ap_desfoque_mudar(n, x, c):
+    d = _acha(n["desfoques"], x["id"])
+    novo = {**d, **{k: v for k, v in x.items() if k not in ("op", "id")}}
+    if not novo.get("segue"):               # voltou a ser uma caixa parada
+        for k in ("segue", "s", "trilha", "estado"):
+            novo.pop(k, None)
+    elif any(novo.get(k) != d.get(k) for k in ("x", "y", "w", "h", "s", "segue")):
+        novo.pop("trilha", None)            # outro alvo: o caminho de antes não serve
+        novo["estado"] = "seguindo"
+    elif novo["inicio"] < d["inicio"] - _PERTO or novo["fim"] > d["fim"] + _PERTO:
+        novo["estado"] = "seguindo"         # esticou: falta achar o caminho do pedaço novo
+    d.clear()
+    d.update(novo)
+
+
 def _ap_desfoque_apagar(n, x, c):
     n["desfoques"].remove(_acha(n["desfoques"], x["id"]))
 
 
 def _ap_placa(n, x, c):
     n["placas_ignoradas"].append({"id": _id(n, "p"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h")}})
+
+
+def _ap_placa_voltar(n, x, c):
+    n["placas_ignoradas"].remove(_acha(n["placas_ignoradas"], x["id"]))
+
+
+def _ap_dado_voltar(n, x, c):
+    n["dados_ignorados"].remove(_acha(n["dados_ignorados"], x["id"]))
 
 
 def _ap_dado(n, x, c):
@@ -1920,6 +1971,7 @@ _APLICAR = {
     "musica.apagar": _ap_musica_apagar, "legenda.trocar": _ap_trocar, "legenda.esconder": _ap_esconder,
     "regra.definir": _ap_regra, "regra.apagar": _ap_regra_apagar, "desfoque.inserir": _ap_desfoque,
     "desfoque.apagar": _ap_desfoque_apagar, "placa.ignorar": _ap_placa, "dado.ignorar": _ap_dado,
+    "desfoque.mudar": _ap_desfoque_mudar, "placa.voltar": _ap_placa_voltar, "dado.voltar": _ap_dado_voltar,
     "enquadramento.definir": _ap_enquadrar,
     "formato.definir": _ap_formato, "projeto.renomear": _ap_nome,
 }
@@ -2083,6 +2135,22 @@ def _curto(s, n: int = 28) -> str:
     return s if len(s) <= n else s[:n - 1].rstrip() + "…"
 
 
+_CORES = {"branca": (255, 255, 255), "preta": (0, 0, 0), "cinza": (128, 128, 128), "cinza-clara": (186, 190, 196), "vermelha": (230, 40, 40), "laranja": (255, 140, 30),
+          "amarela": (255, 212, 0), "verde": (62, 229, 138), "verde-escura": (20, 110, 50), "azul-clara": (120, 210, 255), "azul": (40, 110, 240),
+          "rosa": (255, 110, 190), "roxa": (155, 93, 229), "lilás": (200, 162, 240), "marrom": (120, 70, 35), "bege": (235, 215, 180)}
+
+
+def nome_da_cor(cor) -> str:
+    """"#FFD400" -> "amarela": a mais parecida das cores que têm nome."""
+    h = str(cor or "").lstrip("#")
+    h = "".join(c * 2 for c in h) if len(h) == 3 else h
+    try:
+        rgb = [int(h[k:k + 2], 16) for k in (0, 2, 4)]
+    except ValueError:
+        return str(cor or "")
+    return min(_CORES, key=lambda n: sum(p * (a - b) ** 2 for p, a, b in zip((3, 4, 2), rgb, _CORES[n])))
+
+
 def frase(op: dict, proj: dict, quando=None) -> str:
     """Uma linha para "O que eu pedi". `proj`: o projeto ANTES da operação. `quando(video, s)` devolve o tempo no vídeo
     final, em segundos (None = cortado); sem ela, a frase sai sem o tempo."""
@@ -2161,10 +2229,21 @@ def frase(op: dict, proj: dict, quando=None) -> str:
                 if v.get("cor") or v.get("prefixo") else "Dinheiro sem R$ na legenda"
         if op["chave"] in ("legenda.hora", "legenda.numeros"):
             return f"{r} {'em número' if v == 'algarismo' else 'por extenso'}"
+        if op["chave"] in ("legenda.cor", "legenda.cor_destaque") and v:
+            return f"{r}: {nome_da_cor(v)}"
+        if op["chave"] in ("legenda.altura", "legenda.tamanho"):        # o número sozinho não diz nada (90 é lá embaixo)
+            de = next((g.get("valor") for g in proj["regras"] if g.get("chave") == op["chave"]), None)
+            if op["chave"] == "legenda.tamanho":
+                de = 100.0 if de is None else de
+                return f"Legenda {'maior' if v > de else 'menor' if v < de else 'do mesmo tamanho'} ({v:g}%)"
+            de = 70.0 if de is None else de
+            onde = "no alto da tela" if v <= 35 else "no meio da tela" if v <= 58 else "embaixo"
+            return f"Legenda mais para {'cima' if v < de else 'baixo'}, {onde}" if abs(v - de) >= 1 else f"Legenda {onde}"
         return f"{r}: {v:g}" if isinstance(v, (int, float)) else r
     return {"regra.apagar": "Apagou uma regra da legenda", "desfoque.inserir": "Borrou uma parte da imagem",
             "desfoque.apagar": "Tirou um borrão posto à mão", "placa.ignorar": "Marcou que não é placa",
-            "dado.ignorar": "Marcou que não é dado pessoal",
+            "dado.ignorar": "Marcou que não é dado pessoal", "placa.voltar": "Voltou a borrar uma placa",
+            "dado.voltar": "Voltou a esconder um dado pessoal", "desfoque.mudar": "Mudou um borrão posto à mão",
             "enquadramento.definir": "Moveu a imagem" + em() if op.get("modo") == "livre" else "Mudou o enquadramento" + (em() if "inicio" in op else ""), "projeto.renomear": f"Nome do projeto: {_curto(op.get('nome'))}",
             "formato.definir": "Vídeo em pé" if op.get("formato") == "vertical" else "Vídeo deitado"}[nome]
 
@@ -2329,6 +2408,7 @@ def trocar_pendencia(proj: dict, pid: str, resposta: dict, uid: str = "") -> dic
     x = _pendencia(novo, pid)
     _lembrar(novo, uid, x["n"])
     x["resposta"] = copy.deepcopy(resposta)
+    x.pop("so_botao", None)                 # pergunta nova: a primeira fala depois dela vale como resposta
     k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == x["n"]), None)
     if k is not None:
         novo["pedidos"][k] = {**novo["pedidos"][k], "estado": _espera(resposta),
@@ -2372,6 +2452,17 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
         novo["pedidos"][k] = ped
     _podar(novo)
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
+
+
+def so_botao(proj: dict) -> dict | None:
+    """A pessoa disse outra coisa depois das perguntas abertas: daqui em diante elas só se respondem pelos botões do cartão. Um "ok"
+    dito mais tarde não confirma uma dúvida que ela já tinha deixado para trás. -> projeto, ou None se não havia pergunta."""
+    abertas = [x["id"] for x in proj.get("pendencias") or [] if (x.get("resposta") or {}).get("tipo") != "esperando" and not x.get("so_botao")]
+    if not abertas:
+        return None
+    novo = copiar(proj)
+    novo["pendencias"] = [{**x, "so_botao": True} if x["id"] in abertas else x for x in novo["pendencias"]]
+    return novo
 
 
 def dispensar(proj: dict, pid: str, uid: str = "") -> dict:
@@ -2451,28 +2542,35 @@ def refazer(proj: dict, n: int | None = None, uid: str = "") -> dict:
     return _virar(proj, int(n), True, uid)
 
 
-def ponto(ped: dict, proj: dict) -> dict | None:
-    """Para onde ir ao tocar num pedido da lista: {"video", "s"} (num corte, onde ele começa), ou None."""
-    itens, trechos = proj.get("itens") or [], proj.get("trechos") or []
+def ponto(ped: dict, proj: dict, por_id: dict | None = None) -> dict | None:
+    """Para onde ir ao tocar num pedido da lista: {"video", "s"} (num corte, onde ele começa), ou None. por_id = _por_id(proj), para quem
+    pergunta de muitos pedidos."""
+    por_id = _por_id(proj) if por_id is None else por_id
+    itens, trechos = por_id["itens"], por_id["trechos"]
     for o in ped.get("ops") or []:
-        t = _acha(trechos, o.get("trecho")) or {}
-        it = _acha(itens, o.get("id")) or {}
+        t, it = trechos.get(o.get("trecho")) or {}, itens.get(o.get("id")) or {}
         vid = o.get("video") or it.get("video") or t.get("video")
         s = next((x for x in (o.get("inicio"), o.get("em"), it.get("inicio"), t.get("inicio")) if x is not None), None)
         if vid and s is not None:
             return {"video": vid, "s": s}
     for i in ped.get("alvos") or []:        # o que nasceu do pedido
-        x = _acha(itens, i) or _acha(trechos, i)
+        x = itens.get(i) or trechos.get(i)
         if x and x.get("video"):
             return {"video": x["video"], "s": x["inicio"]}
     return None
+
+
+def _por_id(proj: dict) -> dict:
+    return {n: {o["id"]: o for o in proj.get(n) or []} for n in ("itens", "trechos")}
 
 
 def publico(proj: dict) -> dict:
     """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas. Cada pedido ganha
     `ponto` (para onde ir) e `oculto` (só ligou ou desligou algo na mão: não vale uma linha na lista)."""
     p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox", "base", "cob_velha", "podado")}
-    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com", "vez")}, "ponto": ponto(x, proj),
+    por_id = _por_id(proj)
+    p["pendencias"] = [{k: v for k, v in x.items() if k != "so_botao"} for x in proj.get("pendencias") or []]
+    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com", "vez")}, "ponto": ponto(x, proj, por_id),
                      "oculto": x.get("por") == "mao" and bool(x.get("ops")) and all(o["op"] == "item.ligar" for o in x["ops"])}
                     for x in proj.get("pedidos") or []]
     return p

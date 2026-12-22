@@ -89,14 +89,17 @@ def _resposta(cfg: dict) -> dict:
 
 @router.post("/canais")
 def criar(d: dict = Body(...)):
-    """{nome, tipo?} -> canal novo NEUTRO: regras próprias (modelo), sem referências, opções pelo tipo."""
+    """{nome, tipo?} -> canal novo NEUTRO: regras próprias (modelo), sem referências, opções pelo tipo. 1.7.4: o nome vai
+    para o nome no vídeo e a marca d'água, e os nomes liberados do canal padrão (o da própria pessoa) já vêm junto."""
     nome = _nome(d.get("nome"))
     t = _tipo(d.get("tipo"))
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         cfg["canais"] = copy.deepcopy(canais.lista(cfg))
         cid = canais.novo_id(cfg, nome)
-        cfg["canais"].append({"id": cid, "nome": nome, "tipo": t, "identidade": dict(canais.IDENTIDADE_PADRAO)})
+        do_padrao = (canais.canal(cfg, canais.canal_padrao(cfg)) or {}).get("nomes_liberados") or []
+        cfg["canais"].append({"id": cid, "nome": nome, "tipo": t, "identidade": canais.identidade_do_nome(nome),
+                              "nomes_liberados": [n for n in do_padrao if isinstance(n, str)]})
         if d.get("padrao") is True:
             _trocar_padrao(cfg, cid)
         config.salvar(cfg)
@@ -114,6 +117,15 @@ def _espelhar_padrao(cfg: dict) -> None:
                duracao_longa_min=float(lt["duracao_longa_min"]), horarios=list(lt["horarios"]))
 
 
+def _geral_do_canal(cfg: dict, cid: str) -> dict:
+    """Cópia do estilo geral com a marca d'água do canal (config.aparencia já mostrava a dele por cima do geral)."""
+    geral = copy.deepcopy(cfg["aparencia"])
+    marca = canais.marca_propria(cfg, cid)
+    if marca:
+        geral["marca_dagua"] = dict(geral["marca_dagua"] if isinstance(geral.get("marca_dagua"), dict) else {}, texto=marca)
+    return geral
+
+
 def _trocar_padrao(cfg: dict, novo: str) -> None:
     """O estilo "geral" é do canal padrão: antes de trocar, cada outro canal que seguia o geral ganha uma cópia
     dele (o vídeo de nenhum canal muda só por trocar o padrão)."""
@@ -125,11 +137,10 @@ def _trocar_padrao(cfg: dict, novo: str) -> None:
         por = cfg.get("aparencia_canais") if isinstance(cfg.get("aparencia_canais"), dict) else {}
         for c in canais.lista(cfg):
             if c["id"] != novo and not (isinstance(por.get(c["id"]), dict) and por.get(c["id"])):
-                por[c["id"]] = copy.deepcopy(geral)
+                por[c["id"]] = copy.deepcopy(geral) if c["id"] == antigo else _geral_do_canal(cfg, c["id"])
         cfg["aparencia_canais"] = por
         proprio = por.pop(novo, None)          # o novo padrão passa a usar o geral: leva o estilo próprio para lá
-        if isinstance(proprio, dict) and proprio:
-            cfg["aparencia"] = proprio
+        cfg["aparencia"] = proprio if isinstance(proprio, dict) and proprio else _geral_do_canal(cfg, novo)
     if not cfg.get("canal_legado"):
         cfg["canal_legado"] = antigo           # lotes antigos sem canal continuam do canal de antes
     cfg["canal_padrao"] = novo
@@ -265,6 +276,8 @@ def apagar(cid: str, destino: str = ""):
             if isinstance(cfg.get(k), dict) and cid in cfg[k]:
                 cfg[k] = {a: b for a, b in cfg[k].items() if a != cid}
         if padrao == cid:
+            if isinstance(cfg.get("aparencia"), dict) and cfg["aparencia"]:
+                cfg["aparencia"] = _geral_do_canal(cfg, destino)     # a marca d'água do canal apagado não fica
             cfg["canal_padrao"] = destino
             _espelhar_padrao(cfg)
         if legado == cid:
@@ -297,8 +310,9 @@ def boas_vindas():
 
 @router.post("/boas-vindas")
 def responder_boas_vindas(d: dict = Body(...)):
-    """{nome_canal, tipo, seu_nome?} -> dá nome e tipo ao canal de fábrica e libera o nome da pessoa no bipe de
-    nomes (senão o próprio nome sai com bipe). {pular: true} -> não pergunta mais."""
+    """{nome_canal, tipo, seu_nome?} -> dá nome e tipo ao canal de fábrica (o nome vai também para o nome no vídeo e a
+    marca d'água) e libera o nome da pessoa no bipe de nomes (senão o próprio nome sai com bipe). {pular: true} -> não
+    pergunta mais."""
     with config.trava(config.CONFIG_FILE):
         cfg = config.carregar()
         if d.get("pular") is True:
@@ -314,6 +328,7 @@ def responder_boas_vindas(d: dict = Body(...)):
         if c is None:
             _erro(409, "Não achei o canal para configurar. Use Configurações › Canal.")
         c["nome"] = nome
+        c["identidade"] = canais.identidade_do_nome(nome, canais.identidade(cfg, cid))
         if t != c.get("tipo"):
             c["tipo"] = t
             temas = dict(cfg.get("temas") or {})

@@ -1376,9 +1376,12 @@ def placa_plausivel(q: dict, inf) -> bool:
     if q.get("fonte") == "ia":          # o detector melhor já filtrou na caixa crua (esta já vem com a folga)
         return True
     try:
+        from .placas import NOTA_GRANDE   # noqa: PLC0415
         larg_px, alt_px = q["w"] * inf.largura, q["h"] * inf.altura
-        return 1.7 <= larg_px / max(alt_px, 1e-6) <= 6.5 and q["w"] <= 0.45 and q["h"] <= 0.12
-    except (KeyError, TypeError, AttributeError):
+        # 1.7.4: placa grande, perto da câmera (só entra com nota alta, ver placas.ESCALAS_GRANDE): o tamanho não a tira
+        cabe = (q["w"] <= 0.45 and q["h"] <= 0.12) or float(q.get("nota") or 0) >= NOTA_GRANDE
+        return cabe and 1.7 <= larg_px / max(alt_px, 1e-6) <= 6.5
+    except (KeyError, TypeError, ValueError, AttributeError):
         return False
 
 
@@ -1494,7 +1497,7 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
     avisos_render = []
     if item.get("legendas", True) and p.get("fala_camera"):
         try:
-            from . import legendas
+            from . import canais, legendas
             pal_video = ctx["pal_video"]
             if item.get("legenda_trocas"):      # 1.6.2 (E1): frases reescritas na aba "Legenda"
                 trs_l = {vid: {"palavras": legendas.aplicar_trocas((ctx["trs"].get(vid) or {}).get("palavras") or [],
@@ -1505,7 +1508,8 @@ def renderizar(lote: str, item: dict, cfg: dict, trabalho: Path, saida: Path, pr
             if pf:
                 legendas.gerar_ass(pf, total, "", config.aparencia(cfg), item.get("modo") or "auto", _mapa_censura(censura),
                                    str(trabalho / "fala.ass"), largura=W, altura=H,
-                                   hora_algarismo=bool(cfg.get("hora_algarismo")))
+                                   hora_algarismo=bool(cfg.get("hora_algarismo")),
+                                   motorista=canais.eh_motorista(cfg, cfg.get("canal") or item.get("canal")))
                 legs.append("fala.ass")
         except Exception as e:  # noqa: BLE001  (a legenda da fala é extra: o vídeo sai sem ela)
             avisos_render.append(f"Legenda da fala da câmera não entrou ({str(e)[:120]}).")

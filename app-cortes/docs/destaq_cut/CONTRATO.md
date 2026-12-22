@@ -338,6 +338,8 @@ Toda mudança do projeto é uma lista de operações, venha do chat, da IA, da m
 | `legenda.esconder` | `video, inicio, fim, ligado` | não |
 | `regra.definir` / `regra.apagar` | `chave, valor, frase?` / `chave` | não |
 | `desfoque.inserir` / `desfoque.apagar` | `video, inicio, fim, x, y, w, h, motivo, s?, segue?` (1.1, §8.6) / `id` | não |
+| `desfoque.mudar` (1.1) | `id, inicio?, fim?, x?, y?, w?, h?, s?, segue?, motivo?` | não. Encurtar guarda o caminho; esticar põe `estado:"seguindo"` e guarda o que já foi achado; mudar a área, o `s` ou ligar `segue` apaga a `trilha` e segue de novo |
+| `placa.voltar` / `dado.voltar` (1.1) | `id` do item em `placas_ignoradas` / `dados_ignorados` | não (proteger de novo não pergunta) |
 | `placa.ignorar` | `video, inicio, fim, x, y, w, h` ("não é placa") | sempre |
 | `dado.ignorar` (1.0) | `video, inicio, fim` ("não é dado pessoal": aquele bipe sai) | sempre |
 | `enquadramento.definir` | `video, modo: auto\|rosto\|duplo\|cinema\|livre`; (1.1, §8.5) `inicio?, fim?` (só aquele pedaço) e, no `livre`, `x_pct, y_pct, escala` | não |
@@ -539,8 +541,8 @@ os botões `aqui` e `ouvir_de_novo`. Nunca "ouvi tudo e não achei". O pedido qu
 - **(1.1)** o pedido cita um lugar da imagem ("no painel", "na minha cara"): faz no meio, avisa e traz o botão `mirar`.
 
 Quem confere isso é `conferencia.py` (chat), um **segundo leitor** que parte das operações e risca da frase o que elas explicam. `interpretar` já o chama no fim (`conferencia.conferir(frase, resposta, ctx)`): o que era
-`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `conferencia.alternativas(frase, resposta, ctx)` e, se vier
-algo, mostra até 3 opções prontas no **mesmo** cartão (vira `escolher`); vazio = fecha e convida a dizer de outro jeito. Nada
+`aplicado` pode voltar como `confirmar`, `info` ("Já está assim, então não mudei nada") ou `nao_sei`; nunca o contrário. **"Não era isso"** num `confirmar`: o núcleo chama `interprete.nao_era_isso(frase, resposta, ctx)` (1.1; usa `conferencia.alternativas` por dentro) e mostra o que vier no
+**mesmo** cartão: um `nao_sei` com até 3 opções, o botão da IA e a frase original em `guardado`. Não muda nada sozinho. Todo `confirmar` traz [Aplicar] e [Não era isso]. Nada
 que mude o vídeo sai de negação, pergunta, hipótese ou citação. Pedido educado ("pode pôr um zoom aqui?") é ordem; para tirar, **uma** coisa por cima do vídeo sai direto, e pedaço do
 vídeo ou mais de uma coisa vira `confirmar`. Resposta digitada a uma pergunta aberta: `interprete.responder_pendencia(resposta, texto, ctx)` → `{"opcao"}` ou None.
 
@@ -593,12 +595,24 @@ Configurações do canal, ou marcar esta placa.", com o botão `borrar`. O mesmo
 | `musica`, `enviar`, `adicionar_video` | Colocar › Música; Do meu PC; mais vídeos |
 | `borrar` | arrasta uma caixa na prévia → `desfoque.inserir` com `segue:true` (§8.6) |
 | `exemplos` | mostra as frases de exemplo do chat vazio |
+| `responder` (1.1) | "Responder de novo": reabre a mesma pergunta, com o `guardado` do pedido original. Vem num `info` "Deixei como estava.", quando a pessoa recusou ou fugiu da pergunta |
 | `mirar` (1.1) | a pessoa toca no ponto da imagem → `efeito.mudar` com `x_pct` e `y_pct` no zoom que acabou de entrar |
 | `mover_imagem` (1.1) | abre "Mover a imagem" no pedaço da agulha (§8.5) |
 | `narracao` (1.1) | Colocar › Som, na parte da narração |
 | `ouvir_de_novo` (1.1) | `/preparar` com o vídeo em que a fala deu erro |
 
+**[Deixa pra lá] em toda pergunta aberta (1.1)**, sempre à vista no cartão, manda `nao` sem passar pelo intérprete. Com pergunta aberta, o texto só faz duas coisas: responde essa pergunta com clareza, ou é um pedido novo
+inteiro. Recusa ("deixa", "não precisa", "já tem") nunca aplica, escreve, corta nem apaga.
+**Só a primeira fala depois da pergunta pode respondê-la (1.1).** Se ela disser outra coisa, a pergunta ganha `so_botao:true` e daí em diante só vale pelos botões do cartão: um "ok" mais tarde não confirma nada. Recusa falada fecha a
+pergunta na hora, com "Deixei como estava." e [Responder de novo] (manda a frase original outra vez). Texto para a tela dito em resposta a "O que eu escrevo?" passa por "Vai aparecer: “…”. Escrevo?", a não ser entre aspas, em maiúsculas ou digitado no próprio cartão.
+
 Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo está parado] (`aqui`), escrever o momento no próprio cartão, e [Deixa pra lá] (`nao`). "Digite o momento" é o campo que o `completar` já tem.
+
+**Três proteções na tela (1.1, depois da prova curta do chat).** Donos: chat e T2.
+
+- **Depois de um "Pronto", e também ao abrir um cartão que pergunta (`confirmar` traz `ir_para`), o vídeo vai para lá** se estiver parado; se estiver tocando, não anda, e o cartão traz o momento para tocar. Assim "aqui", "ali também" e "nessa parte" falam do lugar em que a pessoa acabou de mexer.
+- **Antes de gerar, "O que vai no vídeo":** os textos que vão aparecer (com o momento), legenda ligada ou não, músicas, quantos pedaços saíram e o que ficou sem resposta. Sai do `projeto`, sem rota nova. Tocar numa linha leva ao lugar.
+- **"Não entendi" nunca é beco sem saída:** `nao_sei` e `nao_achei` trazem até 3 caminhos prontos, os mais perto do que foi dito (opções com `ops`, ou o botão do painel certo), mais [Escrever de outro jeito] e, com a IA paga ligada, [Perguntar à IA] com o preço.
 
 ### 7.3 "Sempre" (1.0; reescrita na 1.1)
 
@@ -707,7 +721,7 @@ def tira_de_miniaturas(caminho, destino, passo_s=2.0, altura=54, cancelar=None) 
 def placa_no_ponto(base_do_video, video, s, x, y, info, formato, copia=0) -> dict | None      # x, y do quadro do projeto; volta em fração da filmagem
 def area_na_origem(base_do_video, s, area, info, formato) -> dict | None                # {"x","y","w","h"}; None = fora da imagem, ou enquadramento por olhar
 def quadros_do_desfoque(base_do_video, desfoque, info, formato) -> list                 # (1.1) [[s,x,y,w,h]] em fração do quadro do projeto
-def seguir_area(caminho, video, s, area, de, ate, cfg, cancelar=None) -> dict           # (1.1) {"trilha":[[s,x,y,w,h]],"inicio","fim","perdeu":bool}
+def seguir_area(caminho, video, s, area, de, ate, cfg, cancelar=None) -> dict           # (1.1) {"trilha":[[s,x,y,w,h]],"inicio","fim","perdeu":bool,"perdeu_em":[s],"saiu_em":[s],"paradas":[{"s","motivo"}]}
 class Cancelado(RuntimeError)
 # cortes_app/destaq/janela.py (motor)
 def renderizar_janela(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar=None) -> Path  # videos = {"V1": caminho}; t0/t1 no FINAL; lê a base quando existe
@@ -818,6 +832,11 @@ Placa que o app não achou e rosto de passageiro andam: caixa parada deixa o alv
 - **Seguir (N‑B agenda, M1 faz):** o item entra na hora com `estado:"seguindo"` e a caixa parada; sem `inicio` e `fim`, ele nasce de `s` a `s` + 3 s; `base.seguir_area` anda para trás e para a frente até perder o alvo, a câmera trocar ou 30 s de cada lado, e N‑B grava `trilha`, `inicio`, `fim` e `estado` por `projeto.mudar`. Passa na frente dos
   pedaços da prévia. O motor já segue placa **achada por ele** pela aparência (`placas.seguir_trilhas`); seguir uma caixa marcada à mão, e um rosto, **não foi provado**: M1 prova primeiro, em vídeo sintético e filmagem local. Se rosto não der, a caixa fica parada e a tela diz.
 - **Perdeu o alvo:** `estado:"perdeu"`; a tela leva a agulha ao ponto e pede "Perdi o alvo aqui. Marque de novo." A marca nova continua a proteção dali.
+- **Coberto ou avisado (1.1).** `desfoques[].paradas` = `[{"s","motivo"}]`: todo lugar em que o borrão acaba e o vídeo pedido continua (`perdeu`, `saiu`, `troca` de câmera, `limite` dos 30 s). N‑B grava, `projeto.publico`
+  manda, a tela marca na linha do tempo e em "O que vai no vídeo", e `GET P/gerar` põe em `avisos`. Textos: `perdeu`, `limite` e `troca`: "Perdi o alvo aqui. Marque de novo."; `saiu`: "Saiu da imagem aqui. Se voltar, marque de novo."
+  **[Marcar de novo]** em `troca`, `limite`, `saiu`, ou quando há mais de uma parada, cria um borrão **novo** dali e deixa o antigo (mudar o `s` do antigo poderia descobrir o que já estava coberto); só `perdeu` com uma parada usa
+  `desfoque.mudar`. [Está certo] some com o aviso só naquele navegador: a parada continua em `avisos` de `GET P/gerar`.
+  Quem sai é procurado por uns 3 s; voltou, continua coberto. N‑B pede com `de=0` e `ate`=duração, e apara no `inicio` e no `fim` que a pessoa escolheu.
 - **Vídeo final e janela** esperam as trilhas (`preparo.seguidos(lote, esperar=True)`), como esperam a narração. `editor_render.areas_borrar` usa `trilha` quando há.
 - **Tela:** desenha `desfoques[].quadros`, que vêm prontos do servidor com o recorte do momento: a caixa da prévia é a do vídeo pronto.
 - **Não entra na base**, de propósito: mexer no borrão não refaz a prévia.
@@ -916,13 +935,15 @@ interface ParteEnquadro { id: string; inicio: number; fim: number; modo: ModoEnq
 interface Item { modo?: 'cartao' | 'alfa' | 'screen' | 'multiply' | 'lumakey' | 'colorkey' | null; tela_cheia?: boolean; x_pct?: number; y_pct?: number }
 interface Risco { emenda?: [number, number] }
 interface MusicaProj { ganho_previa?: number | null }
-interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][] }
+interface Desfoque { s?: number; segue?: boolean; estado?: 'seguindo' | 'pronto' | 'perdeu'; quadros?: [number, number, number, number, number][]
+  paradas?: { s: number; motivo: 'perdeu' | 'saiu' | 'troca' | 'limite' }[] }
 interface Regra { sempre?: boolean }
-type NomeOp = … | 'dado.ignorar' | 'video.inserir'
+type NomeOp = … | 'dado.ignorar' | 'video.inserir' | 'desfoque.mudar' | 'placa.voltar' | 'dado.voltar'
 interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
 interface RespostaOps { tempo: Tempo; voltar_em_s?: number }           interface RespostaPedido { tempo: Tempo; voltar_em_s?: number }
 interface Tempo { marca?: string }
 interface AbrirProjeto { tempo: Tempo }                                interface EstadoProjeto { tempo: Tempo | null; voltar_em_s?: number }
+interface OpcaoChat { resumo?: string }                                // o que o "Pronto" diz se ela for a escolhida ("Legenda azul no vídeo todo.")
 interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala' | 'erro'; protegidas?: { inicio: number; fim: number; motivo: string }[] }
 interface PreparoVideo { nome?: string; progresso?: number | null; falta_s?: number | null }
 interface EstimativaIA { aviso?: string }                              interface NovoProjeto { como?: string }
@@ -950,6 +971,7 @@ Sempre `{"detail":"frase"}`; corpo errado é 400 com frase, nunca o 422 em lista
 | 428 | IA sem ver o preço | com a estimativa | cartão do custo |
 | 500 | inesperado | "Algo deu errado aqui. Nada foi perdido: tente de novo." (em `/api/destaq`, nunca "Erro interno: …") | repete 1 vez com o mesmo `uid` |
 | 503 | ocupado | "O projeto está ocupado agora. Tente de novo em alguns segundos." | **mantém na fila** e repete, como "sem resposta" |
+| 503 no `GET /ia/{pedido}` (1.1) | ocupado | — | **continua perguntando**: o pedido já custou e a resposta existe; só `erro` ou `cancelado` encerram |
 | **507** (1.1) | disco cheio, ou que parou de gravar | "Não consegui salvar: o disco está cheio. Libere espaço e tente de novo; o que já estava salvo continua aqui." | mantém na fila, **para de repetir sozinha** e mostra a faixa vermelha da §14; tenta de novo no botão, ou a cada 60 s |
 
 Só "sem resposta", 500, 503 e 507 deixam a mudança na fila. Hoje `controle.ts` descarta tudo que não é "sem resposta": a mudança some.
@@ -1095,7 +1117,7 @@ Entra só quando o intérprete não entende **e** a pessoa vê o preço e toca e
 
 ```python
 # cortes_app/destaq/ia.py  (chat)
-montar(proj, pedido, agulha=None, alcance="", *, falas, tempo, selecionado, etiquetas, nomes) -> Envio    # "perto" (24 falas) ou "video"
+montar(proj, pedido, agulha=None, alcance="", *, falas, tempo, selecionado, etiquetas, nomes, ultimo, conversa) -> Envio    # ultimo, conversa: 1.1; "perto" (24 falas) ou "video"
 estimar(cfg, envio) -> dict                          # sem rede: {usd, usd_max, modelo, vai_sair, falas, aviso, custo, pode}; na rota, §9
 pedir(cfg, envio, cancelar=None) -> ia.Resposta      # levanta ErroIA ou SemIA
 validar(resp, envio, proj, buscar_acervo=None) -> Resultado        responder(resultado, envio) -> resposta do chat (§7)
@@ -1104,6 +1126,9 @@ validar(resp, envio, proj, buscar_acervo=None) -> Resultado        responder(res
 
 - **O que sai:** `{"pedido","tempos","agulha":"F14","regras","etiquetas","itens","falas":{"F13":"o cara do posto…"}}`. Telefone, endereço, placa e nome conhecido viram
   `DADO1`. Nunca saem caminho, nome de arquivo, canal, imagem nem som. "Ver o que vai" mostra `envio`, o texto exato.
+- **A conversa vai junto (1.1).** `ultimo` = `ctx["ultimo"]`; `conversa` = `[{"frase","resumo"}]` do que foi dito **depois** do último pedido e não virou pedido, inclusive a frase que o chat não entendeu. Com os 3 últimos
+  pedidos (frase, resumo e lugar), é o que dá sentido a "mais", "ali também" e "tira o som também". Passa pelo mesmo filtro de dado pessoal. N‑C guarda e manda nos dois lugares: `/ia/estimar` e `/ia`.
+- **Ordem dos vídeos (1.1, decidido):** a IA não muda a ordem. Devolve `controle` ou `info` com um botão que traz a frase pronta ("põe o vídeo 2 antes do vídeo 1"), e quem faz é o chat.
 - **O que volta** (`ESQUEMA`, fixo): `{"ops":[{"op","quando":{"em","frase","palavras","tempo"},"ate":{…},"todas","alvo","texto","de","opcao","etiqueta",
   "do_pedido"}],"pergunta","nao_deu","resumo"}`. A IA cita a frase (`F13`) e as palavras; **nunca escreve segundos**: quem acha o tempo é o app. São as 18 ações de
   `ACOES`; ordem dos pedaços, formato, desfazer, gerar e proteções ficam de fora.
@@ -1280,7 +1305,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **(1.1)** = novo; o resto já era pedido da 1.0 e ainda falta. Olhado às 02:25 UTC de 22/12; o que já saiu desta lista está feito. Dentro de cada equipe, o de cima vem primeiro.
 
 **Coordenador**
-- (1.1) **Feito:** `ops.py` e `ops.json` (87 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
+- (1.1) **Feito:** `ops.py` e `ops.json` (89 casos) com zoom mirado, `enquadramento.definir` por pedaço e `livre`, `desfoque.inserir` com `s` e `segue`, `minimo_s` a partir de 0,4.
 - (1.1) As perguntas da §16 à dona; chamar quem escreve as 100 frases (§7.4) e quem nunca viu a tela (§12.3); mandar as 149 frases à equipe do chat; `LEIAME.md` e novidades dizendo o que o celular ainda não faz.
 
 **Núcleo, N‑A**
@@ -1296,7 +1321,7 @@ por gravar entre 02:04 e 02:25 UTC); preços vindos de `ia/uso.py`.
 **Núcleo, N‑C**
 - (1.1) **`sempre._por_nos_cortes` no canal padrão grava em `cfg["aparencia"]`**; o estilo próprio que nasceu ali sai quando a regra sai; `so_cortes`; `destaq_regras` em `canais_api.py`, `canais.py` e `pacote_canal.py` (§7.3).
 - (1.1) `area_no_quadro` guarda `s` e `segue` e deixa de gravar `quadro`; caixa que já vem em `x, y, w, h` (§8.6).
-- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `conferencia.alternativas`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
+- (1.1) "Desfaz" na hora com `agora`; "Não era isso" com `interprete.nao_era_isso`; `ctx["protecoes"]`; `erro` da fala não vira mais `sem_fala` (§7, §9.4).
 - (1.1) Rotas: `lixeira`, `como`, `em`, `seguro`, `ditado/aquecer` (§9); os passos novos do roteiro (§12.1).
 
 **Núcleo, N‑D**

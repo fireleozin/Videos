@@ -122,6 +122,8 @@ CASOS = [
     ("não é dado pessoal", [], [V("dado.ignorar", 12, 14.5), V("dado.ignorar", 0, 60), {"op": "dado.ignorar", "video": "V1", "inicio": 5}]),
     # acrescentados na 1.1
     ("borrão que segue o alvo", [], [V("desfoque.inserir", None, None, x=0.1, y=0.2, w=0.3, h=0.1, s=40.5, segue=True, motivo="placa"), V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1, s=6), V("desfoque.inserir", None, None, x=0.1, y=0.2, w=0.3, h=0.1, s=500, segue=True)]),
+    ("mudar o borrão", [V("desfoque.inserir", 5, 9, x=0.1, y=0.2, w=0.3, h=0.1), V("desfoque.inserir", None, None, x=0.1, y=0.2, w=0.3, h=0.1, s=40, segue=True)], [{"op": "desfoque.mudar", "id": "d1", "fim": 12}, {"op": "desfoque.mudar", "id": "d2", "x": 0.8, "s": 41}, {"op": "desfoque.mudar", "id": "d1", "inicio": 20}, {"op": "desfoque.mudar", "id": "d1"}]),
+    ("voltar a proteger", [V("placa.ignorar", 5, 8, x=0.1, y=0.1, w=0.2, h=0.1), V("dado.ignorar", 5, 8)], [{"op": "placa.voltar", "id": "p1"}, {"op": "dado.voltar", "id": "b1"}, {"op": "dado.voltar", "id": "b1"}]),
     ("zoom mirado", [], [V("efeito.inserir", 5, 7, tipo="zoom", x_pct=80), V("efeito.inserir", 20, 22, tipo="tremor", x_pct=80, y_pct=10), {"op": "efeito.mudar", "id": "i1", "x_pct": 25, "y_pct": 130}]),
     ("mover a imagem num pedaço", [V("enquadramento.definir", 10, 30, modo="livre", x_pct=30, escala=1.5)], [V("enquadramento.definir", 18, 20, modo="rosto", x_pct=9), V("enquadramento.definir", 5, 5.2, modo="livre"), {"op": "enquadramento.definir", "video": "V2", "modo": "livre", "escala": 9}]),
     ("enquadramento do vídeo todo apaga os pedaços", [V("enquadramento.definir", 10, 30, modo="livre", x_pct=30)], [{"op": "enquadramento.definir", "video": "V1", "modo": "cinema"}]),
