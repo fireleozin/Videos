@@ -281,7 +281,7 @@ export function RevisaoEdicao({ lote, plano, edit, aoRenderizar, aoGerarSeguro, 
                 <span className="h-6 w-1.5 rounded-full" style={{ background: CORES[ci % CORES.length] }} />
                 <input aria-label={`Nome do capítulo ${ci + 1}`} value={cap.nome} placeholder="Sem nome"
                   onChange={(ev) => { const v = ev.target.value; mudar((x) => cap.itens.forEach(({ i }) => { x.trechos[i].capitulo = v })) }}
-                  className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[14px] font-medium outline-none hover:border-linha focus:border-primario-borda focus:bg-painel2" />
+                  className="h-8 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-2 text-[14px] font-medium outline-none hover:border-linha focus:border-primario-borda focus:bg-campo" />
                 <span className="num whitespace-nowrap text-[12px] text-texto2" title="Começo do capítulo no vídeo final, já sem as pausas (aproximado). É o tempo que vai na descrição do YouTube.">
                   começa em <span className="font-medium text-texto">{mmss(inicios[ci])}</span> no vídeo final · {duracaoLonga(cap.itens.reduce((s, { t }) => s + t.fim - t.inicio, 0) * fator)}
                 </span>

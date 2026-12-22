@@ -6,6 +6,7 @@
 //   node web/medidor/medir.mjs --endereco http://127.0.0.1:5173      usa o "npm run dev:mock" que já está aberto
 //   ... --so hoje,editor-*                                   só algumas cenas      --fundo claro   --cor faixa,brasa
 //   ... --prints <pasta>                                     guarda também a imagem de cada uma    --larg 1920   --paralelo 4
+//   ... --mouse                                              como fica com o mouse em cima (de tudo ao mesmo tempo)
 //
 // Precisa do Playwright com o Chromium, que não vem no app: instale fora do projeto (npm i playwright && npx playwright install
 // chromium) e diga onde em PLAYWRIGHT_PASTA=<pasta que tem o node_modules>. Só o modo de exemplo é aberto e nada sai para a internet.
@@ -20,7 +21,7 @@ import { medirNaPagina } from './contraste.mjs'
 const AQUI = path.dirname(fileURLToPath(import.meta.url)), APP = path.resolve(AQUI, '../..')
 const op = (nome, padrao = '') => { const i = process.argv.indexOf('--' + nome); return i > 0 ? process.argv[i + 1] : padrao }
 const CORES = op('cor', 'faixa,painel,grafite,brasa').split(','), FUNDOS = op('fundo', 'escuro,claro').split(',')
-const LARG = Number(op('larg', 1366)), PRINTS = op('prints')
+const LARG = Number(op('larg', 1366)), PRINTS = op('prints'), MOUSE = process.argv.includes('--mouse')
 const escolhidas = op('so') ? op('so').split(',') : null
 const lista = cenas.filter((c) => !escolhidas || escolhidas.some((x) => (x.endsWith('*') ? c.n.startsWith(x.slice(0, -1)) : c.n === x)))
 
@@ -77,6 +78,15 @@ async function abrir(navegador, endereco, cena, cor, fundo) {
 // sem transição (no meio da troca de cor apareceriam falsos erros) e com tudo respondendo ao "o que está neste ponto?"
 const PARADO = '*,*::before,*::after{transition:none!important;animation:none!important} *{pointer-events:auto!important}'
 
+/** O mouse "em cima" de tudo de uma vez: pega a letra que some só quando se passa o mouse no botão. */
+async function mouseEmTudo(p) {
+  const c = await p.context().newCDPSession(p)
+  await c.send('DOM.enable'); await c.send('CSS.enable')
+  const { root } = await c.send('DOM.getDocument', { depth: 0 })
+  const { nodeIds } = await c.send('DOM.querySelectorAll', { nodeId: root.nodeId, selector: 'body *' })
+  await Promise.all(nodeIds.map((nodeId) => c.send('CSS.forcePseudoState', { nodeId, forcedPseudoClasses: ['hover'] }).catch(() => { /* saiu da tela */ })))
+}
+
 const { chromium } = acharPlaywright()
 const local = op('endereco') ? { endereco: op('endereco').replace(/\/$/, ''), fechar() {} } : await servir(path.resolve(op('dist', path.join(AQUI, '../dist'))))
 const navegador = await chromium.launch({ args: ['--disable-background-networking', '--no-first-run'] })
@@ -93,6 +103,7 @@ async function trabalhar() {
       if (erros.length) quebradas.push(`${cena.n}: ${erros.join(' | ')}`)
       if (PRINTS) await p.screenshot({ path: path.join(PRINTS, `${grupo[0].join('-')}-${cena.n}.png`), animations: 'disabled', caret: 'hide' })
       await p.addStyleTag({ content: PARADO })
+      if (MOUSE) await mouseEmTudo(p)
       for (const [cor, fundo] of grupo) {
         await p.evaluate(([c, f]) => { document.documentElement.dataset.tema = c; document.documentElement.dataset.fundo = f }, [cor, fundo])
         const r = await p.evaluate(medirNaPagina)

@@ -17,6 +17,12 @@ async function comVideos(p, andar) {
   for (const i of [0, 1]) await janela.getByRole('checkbox').nth(i).click()
   await janela.getByRole('button', { name: /^Adicionar/ }).last().click(); await andar(8)
 }
+/** Abre tudo o que nasce fechado na página (Detalhes, Extras opcionais, Outras origens...), menos menus e janelas. */
+async function abrirTudo(p, andar) {
+  const fechados = p.locator('main details:not([open]) > summary, main [aria-expanded="false"]:not([aria-haspopup]):not([role=combobox]):not([disabled])')
+  for (let i = 0; i < 40 && await fechados.count(); i++) { await fechados.first().click(); await andar(2) }
+  await andar(6)
+}
 const editor = (aba, ...passos) => seguido(botao('Editar'), clicar('tab', aba), async (_p, andar) => andar(6), ...passos)
 const noEditor = (seletor, i = 0) => async (p, andar) => { await p.locator('[role=dialog]').last().locator(seletor).nth(i).click(); await andar(6) }
 const botaoNoEditor = (nome) => async (p, andar) => { await p.locator('[role=dialog]').last().getByRole('button', { name: nome }).first().click(); await andar(6) }
@@ -56,6 +62,17 @@ export const cenas = [
   { n: 'config-sistema', r: '/configuracoes', q: 'aba=sistema' },
   { n: 'config-cidade', r: '/configuracoes', q: 'aba=sistema', a: botao('Trocar') },
   { n: 'nao-encontrada', r: '/pagina-que-nao-existe' },
+  // as mesmas telas com tudo aberto
+  { n: 'aberto-estudio', r: '/estudio', a: abrirTudo },
+  { n: 'aberto-musica', r: '/musica', a: abrirTudo },
+  { n: 'aberto-efeitos', r: '/efeitos', a: abrirTudo },
+  { n: 'aberto-referencias', r: '/referencias', a: abrirTudo },
+  { n: 'aberto-config-canal', r: '/configuracoes', q: 'aba=canal', a: abrirTudo },
+  { n: 'aberto-config-sistema', r: '/configuracoes', q: 'aba=sistema', a: abrirTudo },
+  { n: 'aberto-revisao', r: REVISAO, a: abrirTudo },
+  { n: 'aberto-edicao', r: EDICAO, a: abrirTudo },
+  { n: 'aberto-prontos', r: PRONTOS, a: abrirTudo },
+  { n: 'aberto-lote-com-erro', r: '/lotes', a: seguido(lote(/Pasta do Drive/), abrirTudo) },
   // lotes em cada estado
   { n: 'revisao', r: REVISAO },
   { n: 'edicao', r: EDICAO },
@@ -83,8 +100,11 @@ export const cenas = [
   { n: 'tempo-com-erro', r: '/', q: 'clima=erro' },
   { n: 'tempo-velho', r: '/', q: 'clima=velho' },
   { n: 'disco-cheio', r: '/', q: 'disco=cheio' },
+  { n: 'versao-nao-conferida', r: '/configuracoes', q: 'aba=sistema&cenario=sem-assinatura' },
   { n: 'pc-fraco', r: '/configuracoes', q: 'aba=sistema&pc=fraco' },
   { n: 'desafio-terminou', r: '/', q: 'desafio=fim' },
+  { n: 'desafio-novo-ciclo', r: '/configuracoes', q: 'aba=canal&novo_ciclo=1&desafio=fim' },
+  { n: 'canal-criado', r: '/configuracoes', q: 'aba=canal', a: async (p, andar) => { await botao('Novo canal')(p, andar); await p.locator('#novo-canal-nome').fill('Receitas da casa'); await p.locator('#novo-canal-nome').press('Enter'); await andar(12) } },
   // menus e avisos que flutuam
   { n: 'menu-trabalhos', r: '/', alt: 768, a: botao(/Gerando vídeo 3 de 4/) },
   { n: 'menu-versao', r: '/', alt: 768, a: botao(/Nova versão/) },

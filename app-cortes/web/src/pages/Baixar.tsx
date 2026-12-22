@@ -12,6 +12,7 @@ import { BotaoAbrirPasta } from '../components/AbrirPasta'
 import { cx, mmss, relativo } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 import { PLATAFORMA, detectarPlataforma } from '../lib/plataforma'
+import { usePalco } from '../lib/tema'
 
 function gb(b: number) {
   return b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(1).replace('.', ',')} GB` : `${Math.round(b / 1024 ** 2)} MB`
@@ -31,6 +32,7 @@ export default function Baixar() {
   useTrilha([{ rotulo: 'Criar' }, { rotulo: 'Baixar mídia' }])
   const nav = useNavigate()
   const toast = useToast()
+  const palco = usePalco()
   const { atualizarAtividade } = useApp()
   const [url, setUrl] = useState('')
   const [qualidade, setQualidade] = useState<NovoDownload['qualidade']>('1080p')
@@ -235,7 +237,7 @@ export default function Baixar() {
                     {!erro && nArq > 1 ? (
                       <span className="num absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white"><Layers className="h-3 w-3" />{nArq} vídeos</span>
                     ) : d.duracao != null && <span className="num absolute bottom-2 right-2 rounded bg-black/75 px-1.5 text-[12px] leading-[18px] text-white">{mmss(d.duracao)}</span>}
-                    <BotaoIcone icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100" />
+                    <BotaoIcone {...palco} icone={Trash2} rotulo="Tirar da lista" onClick={() => tirar(d)} className="absolute right-2 top-2 bg-black/60 text-white opacity-0 hover:bg-black/80 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100" />
                   </div>
                   <div className="p-3.5">
                     <div className="flex items-center gap-1.5 text-[12px] text-texto3"><Pl.icone className="h-3.5 w-3.5" style={{ color: Pl.cor }} />{Pl.nome} · {relativo(d.criado)}</div>

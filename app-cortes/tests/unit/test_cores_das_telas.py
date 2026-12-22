@@ -30,7 +30,7 @@ DESENHO = {
 }
 # Cor fixa conferida, uma a uma: arquivo -> (o que pode aparecer, por quê). Repetiu, conta de novo.
 CONFERIDO = {
-    "components/DesafioCanal.tsx": ("ring-white/10 border-white/10 #46525e #2b333c #1b2026 #FFE14D #111", "desenho do selo como sai no vídeo"),
+    "components/DesafioCanal.tsx": ("border-white/10 #46525e #2b333c #1b2026 #FFE14D #111", "desenho do selo como sai no vídeo"),
     "components/LogoCanal.tsx": ("#2a2d36 #1d2027", "quadriculado atrás de figura sem fundo"),
     "components/ExtrasCorte.tsx": ("#2a2d36 #1d2027", "quadriculado atrás de figura sem fundo"),
     "pages/EfeitosProntos.tsx": ("#2a2d36 #1d2027", "quadriculado atrás de figura sem fundo"),
@@ -39,7 +39,6 @@ CONFERIDO = {
     "pages/Aparencia.tsx": ("#F5C518 #E5243B #FFE14D #7C5CFF #111111 #FFFFFF #00B37E #FF7A00 #1E88E5 #27314f #0b0c12 #0b0c12"
                             " text-white #000 bg-primario", "cores que a pessoa escolhe para o vídeo e amostras dele"),
     "pages/MeusCortes.tsx": ("border-white/90 bg-black/40 border-primario", "caixinha de marcar em cima da miniatura"),
-    "pages/lote/RevisaoCortes.tsx": ("ring-white/10", "nota em cima do vídeo"),
     "pages/lote/editor/DesfoqueCorte.tsx": ("border-primario border-white/80 rgba(2 border-white bg-primario border-primario",
                                             "caixas desenhadas em cima do quadro do vídeo"),
     "pages/lote/editor/LegendaCorte.tsx": ("text-white #000 rgba(0", "prévia da frase com a cor que vai no vídeo"),
@@ -52,6 +51,11 @@ CONFERIDO = {
     "lib/barra.ts": ("#FFE14D #F5C518", "cores da barra que vão no vídeo"),
     "components/GaleriaLegendas.tsx": ("#3c4d57 bg-black/55 text-white", "amostra da legenda em cima de uma cena"),
     "components/pedaco/Tocador.tsx": ("text-white/70 text-white/70", "aviso em cima do quadro preto do vídeo"),
+    "components/capa/PalcoCapa.tsx": ("outline-white outline-white/85 outline-white", "contorno do texto em cima da capa"),
+    "components/capa/PerfilCapa.tsx": ("text-white", "as visualizações em cima da foto, como no celular"),
+    "components/capa/EditorCapa.tsx": ("#111 #fff", "letra preta ou branca em cima da cor que a pessoa escolheu"),
+    "components/JuntarCortes.tsx": ("text-white", "botão de assistir em cima da miniatura"),
+    "components/AssAoVivo.tsx": ("#FFFFFF rgba(0 rgba(0", "a legenda como sai no vídeo"),
 }
 
 _UTIL = r"(?:bg|text|border(?:-[trblxyse])?|ring|ring-offset|fill|stroke|from|via|to|shadow|outline|divide|decoration|accent|caret|placeholder)"
@@ -82,20 +86,25 @@ def _forca(classe: str) -> float:
 
 
 def _resolvido(linha: str, cor: str) -> bool:
-    """O que se basta sozinho, sem precisar da lista: letra branca na própria chapa escura, preto atrás do vídeo, véu em cima
-    da miniatura e botão cheio com contorno."""
+    """O que se basta sozinho, sem precisar da lista: letra ou fio branco na própria chapa escura, marca branca com contorno
+    preto (aparece em cima de qualquer foto), preto atrás do vídeo, véu em cima da miniatura e botão cheio com contorno."""
     fixas = REGRAS[0][1].findall(linha)
 
     def tem(comeco, minimo):
         return any(c.startswith(comeco) and _forca(c) >= minimo for c in fixas)
 
     chapa_escura = tem("bg-black", 55) or tem("from-black", 70) or bool(re.search(r"bg-video-fundo/(?:5[5-9]|[6-9]\d)", linha))
+    contorno_preto = tem("border-black", 50) or "_rgba(0,0,0" in linha
     if cor.startswith("text-white"):
         return chapa_escura and _forca(cor) >= 75
+    if re.match(r"border-white|ring-white", cor):
+        return chapa_escura or (contorno_preto and _forca(cor) >= 75)
+    if cor.startswith("border-black"):
+        return tem("bg-white", 85)
     if cor.startswith("text-black"):
         return tem("bg-white", 85)
     if cor.startswith("bg-white"):
-        return _forca(cor) >= 85 and tem("text-black", 90)
+        return _forca(cor) >= 85 and (tem("text-black", 90) or contorno_preto)
     if cor.startswith("bg-black"):
         return (_forca(cor) == 100 or "absolute inset-0" in linha
                 or (_forca(cor) >= 55 and (tem("text-white", 75) or "text-video-" in linha)))
@@ -148,6 +157,7 @@ def test_nenhuma_cor_fixa_nova():
     ('<p className="border border-white/10 bg-painel">', "border-white/10"),
     ('<div className="fixed inset-0 z-50 bg-black/60">', "bg-black/60"),                    # véu de janela: bg-veu
     ('<b className="bg-black/40 text-white">', "text-white"),                                # chapa fraca: some na foto clara
+    ('<i className="rounded-md border border-black/20 bg-white" />', "bg-white"),              # contorno fraco: some no claro
     ('<i className="shadow-[0_0_0_1px_#ffffff22]">', "#ffffff22"),
     ('<i className="bg-[linear-gradient(175deg,#465566_0%,#171C22_100%)]">', "#465566"),
     ("const c = 'rgba(255, 199, 44, .4)'", "rgba(2"),
@@ -169,6 +179,9 @@ def test_o_guarda_pega(linha, pega):
     '<p className="text-texto bg-painel2 border-linha2">',
     '<b className="absolute bottom-1 rounded bg-black/75 px-1 text-white">0:41</b>',
     '<b className="bg-video-fundo/75 text-video-ok">Postado</b>',
+    '<button className="absolute rounded-lg border border-white/25 bg-black/75 text-white">Capa</button>',
+    '<i className="absolute w-[5px] rounded-full border border-black/70 bg-white" />',
+    '<i className="absolute border border-dashed border-white/80 shadow-[0_0_0_1px_rgba(0,0,0,.45)]" />',
     '<video className="h-full w-full bg-black" />',
     '<span className="absolute inset-0 bg-black/0 group-hover:bg-black/30" />',
     '<div className="bg-gradient-to-t from-black/80 to-transparent text-white">',
