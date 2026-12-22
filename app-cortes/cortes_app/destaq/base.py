@@ -33,6 +33,7 @@ O pedido de layout de um vídeo é corte["enquadramento"][video]["modo"], ou cor
 from __future__ import annotations
 
 import contextlib
+import functools
 import hashlib
 import json
 import math
@@ -396,6 +397,47 @@ def _tempos_da_imagem(caminho) -> tuple:
         return tempo._f(v, padrao)
     ini = max(n(s.get("start_time")) - n(f.get("start_time")), 0.0)
     return ini, ini + n(s.get("duration"), n(f.get("duration")))
+
+
+SOM_NO_RELOGIO = "aresample=48000:async=1:first_pts=0,"        # completa com silêncio até o som começar
+
+
+@functools.lru_cache(maxsize=256)
+def _atrasos_do(ident: str, caminho: str) -> tuple:
+    try:
+        d = _sondar(caminho, "-show_entries", "stream=codec_type,start_time:stream_disposition=attached_pic:format=start_time")
+    except (OSError, RuntimeError, ValueError):
+        return 0.0, 0.0
+    zero = tempo._f((d.get("format") or {}).get("start_time"), 0.0)
+
+    def de(tipo):
+        s = next((s for s in d.get("streams") or [] if s.get("codec_type") == tipo
+                  and not (s.get("disposition") or {}).get("attached_pic")), {})
+        return max(tempo._f(s.get("start_time"), zero) - zero, 0.0)
+    v, a = de("video"), de("audio")
+    return (v if v > 0.5 / FPS else 0.0), (a if a > 0.01 else 0.0)
+
+
+def atrasos(caminho) -> tuple:
+    """(s até a imagem começar, s até o som começar) no relógio do arquivo; 0 no arquivo comum. Um clipe baixado pode ter um
+    dos dois começando depois, e quem só zera o começo de cada um tira o som da boca e o bipe do palavrão."""
+    return _atrasos_do(_id_arquivo(caminho), str(caminho))
+
+
+def falas_no_relogio(caminho, falas):
+    """A fala como o app a ouviu ([[ini, fim, palavra, ...]], ou a transcrição inteira) conta do começo do SOM: aqui ela vai para o
+    relógio do arquivo, que é o do projeto. Sem atraso, volta a mesma lista. Transcrição já convertida ("relogio": "arquivo")
+    não é convertida de novo."""
+    a = atrasos(caminho)[1]
+    if not a or not falas:
+        return falas
+    if isinstance(falas, dict):
+        if falas.get("relogio") == "arquivo":
+            return falas
+        segs = [dict(s, **{k: s[k] + a for k in ("inicio", "fim", "ini", "start", "end") if isinstance(s.get(k), (int, float))})
+                if isinstance(s, dict) else s for s in falas.get("segmentos") or []]
+        return dict(falas, palavras=falas_no_relogio(caminho, falas.get("palavras") or []), segmentos=segs, relogio="arquivo")
+    return [[round(w[0] + a, 3), round(w[1] + a, 3), *w[2:]] for w in falas]
 
 
 # ------------------------------------------------------------------ pedaços
@@ -1358,12 +1400,10 @@ def _montar_pedaco(tar, midia, caminho, copia, fonte, areas, segs, q0, q1, ow, o
     # começa a ler num segundo cheio: em vídeo de 60 fps metade dos quadros cai no meio exato do quadro de 30, e qualquer
     # arredondamento do instante trocaria a imagem por outra 1/60 s depois
     ss = float(max(math.floor(q0 / FPS - 1.0 - a0), 0))
-    # o quadro 0 do vídeo montado é a primeira imagem do arquivo, mesmo que ela comece um pouco depois do som
-    k0 = tempo.quadro(_tempos_da_imagem(caminho)[0], FPS)
     borrar = E.filtro_borrar(dict(areas, inf=fonte, pasta_borrar=str(trab) if areas.get("pasta_borrar") else None,
                                   fps_saida=FPS), "0")
     filtros = [f"[0:v]{'' if copia else midia.filtro_sdr(fonte)}setpts=PTS+{a0 + ss:.3f}/TB,"
-               f"fps={FPS}:start_time={(q0 + k0) / FPS:.6f},tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
+               f"fps={FPS}:start_time={q0 / FPS:.6f},tpad=stop=-1:stop_mode=clone,trim=end_frame={n},"
                f"setpts=N/({FPS}*TB){borrar}[limpo]",
                "[limpo]" + (f"split={len(segs)}" if len(segs) > 1 else "null") + "".join(f"[e{j}]" for j in range(len(segs)))]
     for j, s in enumerate(segs):
@@ -1455,7 +1495,7 @@ def fazer_som(caminho, video: str, corte: dict, cfg: dict, destino, cancelar=Non
         if inf.tem_audio:
             mudo = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same," if faixas else ""
             limpeza = "highpass=f=70,afftdn=nr=14:nf=-30," if limpar else ""
-            f = (f"[0:a:0]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,{mudo}{limpeza}{LUFS},"
+            f = (f"[0:a:0]{SOM_NO_RELOGIO if any(atrasos(caminho)) else ''}aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS,{mudo}{limpeza}{LUFS},"
                  f"aresample=48000[voz]")
             if faixas and bipe:
                 f += (f";aevalsrc=exprs='0.1*sin(2*PI*1000*t)*({env})':s=48000:d={dur:.3f},"

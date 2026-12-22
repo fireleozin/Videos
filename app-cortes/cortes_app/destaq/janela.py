@@ -169,8 +169,9 @@ class _Fontes:
         # o bipe entra depois do volume, para sair sempre no mesmo nível
         cala = f"aeval=exprs='val(0)*(1-min(1,{env}))|val(1)*(1-min(1,{env}))':c=same," if fx else ""
         poe = f",aeval=exprs='val(0)+{bipe}|val(1)+{bipe}':c=same" if fx else ""
-        return (["-ss", f"{a:.6f}", "-t", f"{d + 0.1:.3f}", "-vn", "-i", str(self.videos[video])],
-                f"{fmt},{cala}{limpa}{base.LUFS},aresample=48000,asetpts=PTS-STARTPTS{poe},{fim}")
+        # sem -ss no zero: com a imagem começando depois, ele pularia o som de antes dela
+        return ((["-ss", f"{a:.6f}"] if a > 0 else []) + ["-t", f"{d + 0.1:.3f}", "-vn", "-i", str(self.videos[video])],
+                f"{base.SOM_NO_RELOGIO if any(base.atrasos(self.videos[video])) else ''}{fmt},{cala}{limpa}{base.LUFS},aresample=48000,asetpts=PTS-STARTPTS{poe},{fim}")
 
 
 def _cortar_wav(arq: str, t0: float, t1: float) -> str:

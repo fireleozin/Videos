@@ -409,7 +409,8 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
     for i, t in enumerate(trechos):
         inf = t["inf"]
         # +0,1 s de folga: os pedaços estão na grade de quadros e o último pode passar meio quadro do fim
-        entradas += ["-ss", f"{t['a']:.3f}", "-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
+        desloca = t.get("desloca")           # destaq: som ou imagem que começam depois ficam no relógio do arquivo
+        entradas += (["-ss", f"{t['a']:.3f}"] if not desloca or t["a"] > 0 else []) + ["-t", f"{t['d'] + 0.1:.3f}"] + HWACCEL + ["-i", t["src"]]
         # pedaços: (ini, fim, plano_aberto, emenda_seca, papel). plano_aberto = sem rosto na câmera (mostra tudo);
         # emenda_seca = começa depois de um corte de pausa (leva microfade e alterna o zoom)
         trans = t.get("trans") if i > 0 else None
@@ -420,9 +421,9 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
         sdr = midia.filtro_sdr(inf)          # HDR/10 bits -> SDR 8 bits antes de tudo (vazio na GoPro)
         borrar = editor_render.filtro_borrar(dict(t, fps_saida=fps), i)   # 1.7.3 (F7): máscara no fps do grafo
         if abertos and fechados:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{borrar},split=2[s{i}][s{i}c]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps}{':start_time=0' if desloca else ''},setpts=PTS-STARTPTS{borrar},split=2[s{i}][s{i}c]")
         else:
-            filtros.append(f"[{i}:v]{sdr}fps={fps},setpts=PTS-STARTPTS{borrar}[s{i}]")
+            filtros.append(f"[{i}:v]{sdr}fps={fps}{':start_time=0' if desloca else ''},setpts=PTS-STARTPTS{borrar}[s{i}]")
         rot_layout = {}
         amp_cin = t.get("amp_cinema", AMP_CINEMA_MANUAL)
         # sempre um layout: trecho só com pedaços "abertos" (sem rosto) vai inteiro para o cinema
@@ -447,7 +448,7 @@ def _grafo(trechos: list, ow: int, oh: int, fps: int, zoom: bool, n_pedaco: int,
             tom = t.get("tom_ambiente") if t.get("congela_fim") else None
             tom_usado = False
             n_sp = k + (1 if tom else 0)
-            filtros.append(f"[{i}:a]aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
+            filtros.append(f"[{i}:a]{destaq_base.SOM_NO_RELOGIO if desloca else ''}aresample=48000,aformat=channel_layouts=stereo,asetpts=PTS-STARTPTS"
                            + (f",asplit={n_sp}" if n_sp > 1 else "") + "".join(f"[la{i}_{j}]" for j in range(k))
                            + (f"[la{i}_rt]" if tom else ""))
         frases = t.get("frases")
@@ -2266,6 +2267,9 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
     por_bloco = TRECHOS_POR_BLOCO_SEGURO if seguro else TRECHOS_POR_BLOCO
     t_comeco = time.monotonic()
     editor_render.novo_render()      # avisos do editor desta tentativa (vão para o relatório do vídeo)
+    if corte.get("manter_tudo"):     # destaq: a fala no relógio do arquivo (só muda em arquivo cujo som começa depois)
+        transcricoes = {v: destaq_base.falas_no_relogio(videos[v], x) if v in videos and Path(videos[v]).is_file() else x
+                        for v, x in transcricoes.items()}
     if _plano_v2(corte):             # corte à mão / trechos mexidos: o bipe de palavrão do canal vale igual
         editor_render.garantir_palavroes(corte, transcricoes, cfg)
     etapas = {}                      # tempo de cada etapa (s): vai para o relatório do render
@@ -2702,7 +2706,8 @@ def _renderizar_corte(corte: dict, videos: dict, transcricoes: dict, cfg: dict,
                              "x_inicial": _x_inicial(pasta_trabalho / cmd_a) if modo == "rosto" else None,
                              "fixo": fixo, "cold": bool(t.get("_cold")), "cont": bool(t.get("_cont")),
                              "oi": t.get("_oi"), **({"fade_emenda": FADE_EMENDA_MANTER, "proj": corte["_proj"],
-                                                         "id": t.get("id"), "copia": t.get("copia") or 0} if manter else {}),
+                                                         "id": t.get("id"), "copia": t.get("copia") or 0,
+                                                         "desloca": src_uso == src and any(destaq_base.atrasos(src))} if manter else {}),
                              "frases": _inicios_de_frase(pedacos, palavras_vid, a) if palavras_vid else None,
                              "congela_fim": t.get("_congela") or (respiro_extra or None),
                              "tom_ambiente": _tom_ambiente(
