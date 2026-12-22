@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 
 from . import ancoras as A
-from . import conversa as K
+from . import resposta as K
 from . import modo as M
 from . import ops as N
 from . import vocabulario as V
