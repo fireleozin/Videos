@@ -1320,16 +1320,22 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
     oc = list(corte.get("ocultar")) if isinstance(corte.get("ocultar"), list) else []
     lib = corte.get("ocultar_liberado") if isinstance(corte.get("ocultar_liberado"), list) else []
 
-    def ja_tem(lista, vid, ini):
+    novos = []
+
+    def ja_tem(lista, vid, serve):
         for x in lista:
             try:
-                if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" \
-                        and abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6:
+                if isinstance(x, dict) and x.get("video") in (None, vid) and x.get("acao", "bipar") == "bipar" and serve(x):
                     return True
-            except (TypeError, ValueError):
+            except (KeyError, TypeError, ValueError):
                 continue
         return False
-    novos = []
+
+    def coberto(vid, ini):                  # cada palavrão conta sozinho: "caralho porra" são dois bipes
+        return ja_tem(oc + novos, vid, lambda x: float(x.get("inicio", x.get("ini"))) <= ini + 0.06 and float(x["fim"]) >= ini + 0.1)
+
+    def liberado(vid, ini):                 # a mesma folga do renderizar._liberado
+        return ja_tem(lib, vid, lambda x: abs(float(x.get("inicio", x.get("ini"))) - ini) < 0.6)
     for t in corte.get("trechos") or []:
         vid = t.get("video")
         try:
@@ -1344,7 +1350,7 @@ def garantir_palavroes(corte: dict, transcricoes: dict, cfg: dict) -> int:
             if not (a - 0.05 <= w0 < b) or not e_palavrao(str(w[2]), cfg):
                 continue
             ini = round(max(0.0, w0 - 0.04), 2)
-            if ja_tem(oc + novos, vid, ini) or ja_tem(lib, vid, ini):
+            if coberto(vid, ini) or liberado(vid, ini):
                 continue
             novos.append({"video": vid, "inicio": ini, "fim": round(w1 + 0.04, 2), "motivo": "palavrao",
                           "acao": "bipar", "texto": str(w[2])})

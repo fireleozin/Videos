@@ -258,6 +258,18 @@ def test_palavrao_com_bipe_no_corte_feito_a_mao():
     assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0        # não duplica
 
 
+def test_dois_palavroes_colados_sao_dois_bipes():
+    """"caralho porra" falado rápido: o bipe do 1º não cobre o 2º (saía sem bipe nos cortes feitos à mão)."""
+    trs = {"V1": {"palavras": [[1.0, 1.28, "caralho", 0.9], [1.3, 1.6, "porra", 0.9], [1.7, 1.9, "mano", 0.9]]}}
+    c = {"manual": True, "trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}]}
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 2
+    assert [(x["inicio"], x["fim"], x["texto"]) for x in c["ocultar"]] == [(0.96, 1.32, "caralho"), (1.26, 1.64, "porra")]
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0
+    # a seleção já tinha marcado os dois num item só: nada a acrescentar
+    c = {"trechos": [{"video": "V1", "inicio": 0.0, "fim": 5.0}], "ocultar": [{"video": "V1", "inicio": 0.9, "fim": 1.7, "acao": "bipar"}]}
+    assert er.garantir_palavroes(c, trs, {"bipe_palavrao": True}) == 0
+
+
 def test_animacao_pode_durar_o_corte_todo():
     eds = er.normalizar_edicoes([{"id": "rec", "tipo": "pronto", "video": "V1", "inicio": 0.5, "fim": 20.5,
                                   "efeito": "moldura_rec", "origem": "animacao", "inteiro": True},
