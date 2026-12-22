@@ -5,6 +5,7 @@ python-multipart>=0.0.9
 psutil>=5.9
 anthropic>=1.0
 faster-whisper>=1.1
+av<19
 opencv-python-headless>=4.9,<5
 numpy
 pillow
