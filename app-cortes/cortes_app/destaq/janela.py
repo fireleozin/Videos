@@ -438,7 +438,7 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
             editor_render._AVISOS, cfg.get("_projeto"), cfg=cfg, recorte=(m0 / fps, m1 / fps))
         shutil.copyfile(ass, pasta / "legendas.ass")
         shutil.copytree(config.FONTES, pasta / "fontes")
-        filtros.append(f"{atual}setpts=PTS+{m0}/{fps}/TB,ass=legendas.ass:original_size={W}x{H}:fontsdir=fontes,setpts=PTS-STARTPTS[jl]")
+        filtros.append(f"{atual}settb=1/{fps},setpts=N+{m0},ass=legendas.ass:original_size={W}x{H}:fontsdir=fontes,setpts=N[jl]")
 
         # 3) volumes e sons dos efeitos (no montado)
         som = "[ja]"

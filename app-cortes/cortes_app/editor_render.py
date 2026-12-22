@@ -1287,8 +1287,10 @@ def _filtro_passada(j: int, passada: tuple, fps: int, W: int, H: int, com_som: b
                        f"eq=brightness='0.55*max(0,1-t/0.12)':eval=frame")
         if m >= 3 * n and que == "pausa":
             imagem += f",tmix=frames={min(int(m / n), 8)}"        # rastro do movimento: não pisca
+        # em inteiros: a 1,5x metade dos quadros cai bem no meio de dois, e qualquer arredondamento escolheria o outro
+        conta = f"(PTS*{de[1]}-{round(f * de[1]) * (90000 // fps)})/{de[0]}" if f else f"PTS*{de[1]}/{de[0]}"
         # a mesma régua de tempo no vídeo final e na janela: numa régua grossa (1/30 s) a conta escolhia outro quadro
-        imagem += (f",settb=1/90000,setpts={f'(PTS-{f / fps:.7f}/TB)' if f else 'PTS'}*{de[1]}/{de[0]},fps={fps}{':start_time=0' if f else ''},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
+        imagem += (f",settb=1/90000,setpts={conta},fps={fps}{':start_time=0' if f else ''},tpad=stop_mode=clone:stop_duration=1,trim=end_frame={n},"
                    f"setpts=PTS-STARTPTS")
     s0, s1 = (x + f) / fps - s_base, y / fps - s_base
     out = [f"{imagem},setsar=1,format=yuv420p[pv{j}]"]
