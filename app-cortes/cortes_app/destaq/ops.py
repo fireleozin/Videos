@@ -2213,6 +2213,14 @@ def frase(op: dict, proj: dict, quando=None) -> str:
                 if v.get("cor") or v.get("prefixo") else "Dinheiro sem R$ na legenda"
         if op["chave"] in ("legenda.hora", "legenda.numeros"):
             return f"{r} {'em número' if v == 'algarismo' else 'por extenso'}"
+        if op["chave"] in ("legenda.altura", "legenda.tamanho"):        # o número sozinho não diz nada (90 é lá embaixo)
+            de = next((g.get("valor") for g in proj["regras"] if g.get("chave") == op["chave"]), None)
+            if op["chave"] == "legenda.tamanho":
+                de = 100.0 if de is None else de
+                return f"Legenda {'maior' if v > de else 'menor' if v < de else 'do mesmo tamanho'} ({v:g}%)"
+            de = 70.0 if de is None else de
+            onde = "no alto da tela" if v <= 35 else "no meio da tela" if v <= 58 else "embaixo"
+            return f"Legenda mais para {'cima' if v < de else 'baixo'}, {onde}" if abs(v - de) >= 1 else f"Legenda {onde}"
         return f"{r}: {v:g}" if isinstance(v, (int, float)) else r
     return {"regra.apagar": "Apagou uma regra da legenda", "desfoque.inserir": "Borrou uma parte da imagem",
             "desfoque.apagar": "Tirou um borrão posto à mão", "placa.ignorar": "Marcou que não é placa",
