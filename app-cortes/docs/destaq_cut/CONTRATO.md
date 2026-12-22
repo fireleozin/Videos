@@ -595,10 +595,16 @@ Configurações do canal, ou marcar esta placa.", com o botão `borrar`. O mesmo
 | `musica`, `enviar`, `adicionar_video` | Colocar › Música; Do meu PC; mais vídeos |
 | `borrar` | arrasta uma caixa na prévia → `desfoque.inserir` com `segue:true` (§8.6) |
 | `exemplos` | mostra as frases de exemplo do chat vazio |
+| `responder` (1.1) | "Responder de novo": reabre a mesma pergunta, com o `guardado` do pedido original. Vem num `info` "Deixei como estava.", quando a pessoa recusou ou fugiu da pergunta |
 | `mirar` (1.1) | a pessoa toca no ponto da imagem → `efeito.mudar` com `x_pct` e `y_pct` no zoom que acabou de entrar |
 | `mover_imagem` (1.1) | abre "Mover a imagem" no pedaço da agulha (§8.5) |
 | `narracao` (1.1) | Colocar › Som, na parte da narração |
 | `ouvir_de_novo` (1.1) | `/preparar` com o vídeo em que a fala deu erro |
+
+**[Deixa pra lá] em toda pergunta aberta (1.1)**, sempre à vista no cartão, manda `nao` sem passar pelo intérprete. Com pergunta aberta, o texto só faz duas coisas: responde essa pergunta com clareza, ou é um pedido novo
+inteiro. Recusa ("deixa", "não precisa", "já tem") nunca aplica, escreve, corta nem apaga.
+**Só a primeira fala depois da pergunta pode respondê-la (1.1).** Se ela disser outra coisa, a pergunta ganha `so_botao:true` e daí em diante só vale pelos botões do cartão: um "ok" mais tarde não confirma nada. Recusa falada fecha a
+pergunta na hora, com "Deixei como estava." e [Responder de novo] (manda a frase original outra vez). Texto para a tela dito em resposta a "O que eu escrevo?" passa por "Vai aparecer: “…”. Escrevo?", a não ser entre aspas, em maiúsculas ou digitado no próprio cartão.
 
 Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo está parado] (`aqui`), escrever o momento no próprio cartão, e [Deixa pra lá] (`nao`). "Digite o momento" é o campo que o `completar` já tem.
 
@@ -937,6 +943,7 @@ interface BotaoChat { n?: number; quantos?: number; agora?: boolean }
 interface RespostaOps { tempo: Tempo; voltar_em_s?: number }           interface RespostaPedido { tempo: Tempo; voltar_em_s?: number }
 interface Tempo { marca?: string }
 interface AbrirProjeto { tempo: Tempo }                                interface EstadoProjeto { tempo: Tempo | null; voltar_em_s?: number }
+interface OpcaoChat { resumo?: string }                                // o que o "Pronto" diz se ela for a escolhida ("Legenda azul no vídeo todo.")
 interface FalaVideo { estado: 'ok' | 'ouvindo' | 'sem_fala' | 'erro'; protegidas?: { inicio: number; fim: number; motivo: string }[] }
 interface PreparoVideo { nome?: string; progresso?: number | null; falta_s?: number | null }
 interface EstimativaIA { aviso?: string }                              interface NovoProjeto { como?: string }
@@ -964,6 +971,7 @@ Sempre `{"detail":"frase"}`; corpo errado é 400 com frase, nunca o 422 em lista
 | 428 | IA sem ver o preço | com a estimativa | cartão do custo |
 | 500 | inesperado | "Algo deu errado aqui. Nada foi perdido: tente de novo." (em `/api/destaq`, nunca "Erro interno: …") | repete 1 vez com o mesmo `uid` |
 | 503 | ocupado | "O projeto está ocupado agora. Tente de novo em alguns segundos." | **mantém na fila** e repete, como "sem resposta" |
+| 503 no `GET /ia/{pedido}` (1.1) | ocupado | — | **continua perguntando**: o pedido já custou e a resposta existe; só `erro` ou `cancelado` encerram |
 | **507** (1.1) | disco cheio, ou que parou de gravar | "Não consegui salvar: o disco está cheio. Libere espaço e tente de novo; o que já estava salvo continua aqui." | mantém na fila, **para de repetir sozinha** e mostra a faixa vermelha da §14; tenta de novo no botão, ou a cada 60 s |
 
 Só "sem resposta", 500, 503 e 507 deixam a mudança na fila. Hoje `controle.ts` descarta tudo que não é "sem resposta": a mudança some.

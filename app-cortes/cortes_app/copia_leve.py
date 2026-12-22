@@ -147,7 +147,7 @@ def criar(caminho: str, inicio: float, fim: float, inf=None) -> tuple | None:
         midia.rodar(args, timeout=120.0 + 4.0 * (b0 - a0), parado=90.0, duracao=b0 - a0)
         if not parcial.exists() or parcial.stat().st_size < 1000:
             raise RuntimeError("cópia vazia")
-        os.replace(parcial, destino)
+        config.trocar_cache(parcial, destino)
     except Exception as e:  # noqa: BLE001  (sem a cópia, a análise lê o original como sempre)
         print(f"[copia_leve] não deu para fazer a cópia leve de {Path(caminho).name}: {e}", flush=True)
         try:
