@@ -32,6 +32,7 @@ MENOR_NARRACAO = 0.2        # s: aparar a narração para aqui
 CORTE_GRANDE = 20.0       # s: tirar mais que isso de uma vez pergunta antes
 APAGAR_MUITOS = 3         # apagar mais itens que isso de uma vez pergunta antes
 MAX_ITENS = 400           # textos, efeitos, memes e sons de um projeto (passou, avisa; nunca corta calado)
+MAX_DADO = 15.0           # s: soltar um dado pessoal que não era vale para uma fala curta
 MAX_LISTA = 400           # riscos, volumes, trocas...
 MAX_PEDIDOS = 500         # pedidos guardados para desfazer (os mais velhos feitos à mão saem primeiro)
 MAX_UIDS = 1000           # envios já feitos que o projeto lembra: a fila da tela pode voltar dias depois
@@ -51,7 +52,7 @@ EFEITOS = {               # duração em segundos: padrão, mínima e máxima
     "continua": {"nome": "Continua...", "dur": 3.0, "min": 1.5, "max": 8.0, "campos": ("texto",)},
 }
 LISTAS = {"itens": "i", "riscos": "r", "volumes": "v", "musicas": "m", "desfoques": "d", "placas_ignoradas": "p",
-          "regras": "g", "legenda.trocas": "c", "legenda.esconder": "s", "pausas.excecoes": "e"}
+          "dados_ignorados": "b", "regras": "g", "legenda.trocas": "c", "legenda.esconder": "s", "pausas.excecoes": "e"}
 PAUSAS_PADRAO = {"jeito": "manter", "velocidade": 3.0, "minimo_s": 0.7}
 
 
@@ -143,11 +144,13 @@ OPS = {
                                              "frase": _c("texto", max=200, linhas=1), "nos_cortes": _c("bool")},
                          ("chave", "valor"), True),
     "regra.apagar": _op("apagar a regra", {"chave": _c("regra")}, ("chave",)),
-    "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"),
+    # quadro: a mesma área em fração do quadro do projeto, para a tela desenhar por cima da prévia
+    "desfoque.inserir": _op("borrar uma parte", {**_TEMPO, **_AREA, "tmp": _c("tmp"), "quadro": _c("params"),
                                                  "motivo": _c("opcao", valores=["rosto", "placa", "tela", "documento", "outro"])},
                             ("video", "x", "y", "w", "h")),
     "desfoque.apagar": _op("tirar o borrão que você pôs", {"id": _c("id", lista="desfoques")}, ("id",)),
     "placa.ignorar": _op("avisar que não é placa", {**_TEMPO, **_AREA}, ("video", "inicio", "fim", "x", "y", "w", "h")),
+    "dado.ignorar": _op("avisar que não é dado pessoal", {**_TEMPO}, ("video", "inicio", "fim")),
     "enquadramento.definir": _op("mudar o enquadramento", {"video": _c("video"),
                                                            "modo": _c("opcao", valores=["auto", "rosto", "duplo", "cinema"])},
                                  ("video", "modo")),
@@ -362,7 +365,8 @@ def completar(proj: dict) -> dict:
     for k in ("prox", "enquadramento", "tmps", "uids"):
         if not isinstance(p.get(k), dict):
             p[k] = {}
-    for k in ("videos", "trechos", "itens", "riscos", "volumes", "musicas", "desfoques", "placas_ignoradas", "regras",
+    for k in ("videos", "trechos", "itens", "riscos", "volumes", "musicas", "desfoques", "placas_ignoradas",
+              "dados_ignorados", "regras",
               "pedidos", "pendencias", "refazer"):
         if not isinstance(p.get(k), list):
             p[k] = []
@@ -1031,6 +1035,16 @@ def _conf_area(x, proj):
     _conf_faixa(x, proj)
     if x["op"] == "desfoque.inserir":
         x.setdefault("motivo", "outro")
+        q = x.pop("quadro", None)
+        if q and all(isinstance(q.get(k), float) and 0 <= q[k] <= 1 for k in ("x", "y", "w", "h")):
+            x["quadro"] = {k: q[k] for k in ("x", "y", "w", "h")}
+
+
+def _conf_dado(x, proj):
+    _cabe(proj, "dados_ignorados")
+    _conf_faixa(x, proj)
+    if x["fim"] - x["inicio"] > MAX_DADO:       # um engano de cada vez: isto não pode virar um jeito de desligar a proteção
+        raise Recusa("Escolha só o pedaço da fala que não é dado pessoal.")
 
 
 def _conf_formato(x, proj):
@@ -1047,7 +1061,7 @@ _CONFERIR = {
     "fala.devolver": _conf_devolver_fala, "pausa.mudar": _conf_intervalo, "volume.definir": _conf_intervalo,
     "musica.inserir": _conf_musica, "musica.mudar": _conf_musica, "legenda.trocar": _conf_trocar,
     "legenda.esconder": _conf_esconder, "regra.definir": _conf_regra, "regra.apagar": _conf_regra_apagar,
-    "desfoque.inserir": _conf_area, "placa.ignorar": _conf_area, "formato.definir": _conf_formato,
+    "desfoque.inserir": _conf_area, "placa.ignorar": _conf_area, "dado.ignorar": _conf_dado, "formato.definir": _conf_formato,
 }
 
 
@@ -1502,7 +1516,7 @@ def _ap_regra_apagar(n, x, c):
 
 
 def _ap_desfoque(n, x, c):
-    d = {"id": _id(n, "d"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h", "motivo")}}
+    d = {"id": _id(n, "d"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h", "motivo", "quadro") if k in x}}
     n["desfoques"].append(d)
     _tmp(n, x, d["id"])
 
@@ -1513,6 +1527,10 @@ def _ap_desfoque_apagar(n, x, c):
 
 def _ap_placa(n, x, c):
     n["placas_ignoradas"].append({"id": _id(n, "p"), **{k: x[k] for k in ("video", "inicio", "fim", "x", "y", "w", "h")}})
+
+
+def _ap_dado(n, x, c):
+    n["dados_ignorados"].append({"id": _id(n, "b"), **{k: x[k] for k in ("video", "inicio", "fim")}})
 
 
 def _ap_enquadrar(n, x, c):
@@ -1828,7 +1846,8 @@ _APLICAR = {
     "volume.definir": _ap_volume, "musica.inserir": _ap_musica, "musica.mudar": _ap_musica_mudar,
     "musica.apagar": _ap_musica_apagar, "legenda.trocar": _ap_trocar, "legenda.esconder": _ap_esconder,
     "regra.definir": _ap_regra, "regra.apagar": _ap_regra_apagar, "desfoque.inserir": _ap_desfoque,
-    "desfoque.apagar": _ap_desfoque_apagar, "placa.ignorar": _ap_placa, "enquadramento.definir": _ap_enquadrar,
+    "desfoque.apagar": _ap_desfoque_apagar, "placa.ignorar": _ap_placa, "dado.ignorar": _ap_dado,
+    "enquadramento.definir": _ap_enquadrar,
     "formato.definir": _ap_formato, "projeto.renomear": _ap_nome,
 }
 _INTERNAS = {
@@ -1941,11 +1960,13 @@ def _duracao(s: float) -> str:
 
 
 def confirma(ops: list, proj: dict, por: str = "chat", pausas_s: float | None = None) -> str | None:
-    """Pergunta a fazer antes de aplicar, ou None. Na mão, o gesto já é a confirmação (só placa e formato perguntam);
+    """Pergunta a fazer antes de aplicar, ou None. Na mão, o gesto já é a confirmação (só placa, dado pessoal e formato perguntam);
     o que vem da IA sempre pergunta. `pausas_s`: quanto as pausas somam, quando quem chama sabe."""
     nomes = [o.get("op") for o in ops if isinstance(o, dict)]
     if "placa.ignorar" in nomes:
         return "Essa parte vai aparecer sem borrão no vídeo pronto. Tem certeza de que não é placa de carro?"
+    if "dado.ignorar" in nomes:
+        return "Essa fala vai sair sem bipe e aparecer na legenda. Tem certeza de que não é dado pessoal de ninguém?"
     f = next((o.get("formato") for o in ops if isinstance(o, dict) and o.get("op") == "formato.definir"), None)
     if f:
         return f"Mudar o vídeo para {'em pé (9:16)' if f == 'vertical' else 'deitado (16:9)'}? A prévia vai ser refeita."
@@ -2063,6 +2084,7 @@ def frase(op: dict, proj: dict, quando=None) -> str:
         return f"{r}: {v:g}" if isinstance(v, (int, float)) else r
     return {"regra.apagar": "Apagou uma regra da legenda", "desfoque.inserir": "Borrou uma parte da imagem",
             "desfoque.apagar": "Tirou um borrão posto à mão", "placa.ignorar": "Marcou que não é placa",
+            "dado.ignorar": "Marcou que não é dado pessoal",
             "enquadramento.definir": "Mudou o enquadramento", "projeto.renomear": f"Nome do projeto: {_curto(op.get('nome'))}",
             "formato.definir": "Vídeo em pé" if op.get("formato") == "vertical" else "Vídeo deitado"}[nome]
 

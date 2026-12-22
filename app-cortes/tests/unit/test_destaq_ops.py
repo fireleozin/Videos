@@ -227,6 +227,21 @@ def test_video_que_ainda_esta_baixando_entra_quando_chega():
     assert "não está pronto" in recusa(p, {"op": "video.inserir", "video": "V4"})
 
 
+def test_nao_e_dado_pessoal_solta_uma_fala_so():
+    """"Peguei a Rua do Porto 25 reais": a pessoa diz que não é endereço. Nunca vale para o vídeo inteiro nem vem da IA."""
+    p = ops.registrar(proj(), [{"op": "dado.ignorar", "video": "V1", "inicio": 12, "fim": 14.5}])["projeto"]
+    assert p["dados_ignorados"] == [{"id": "b1", "video": "V1", "inicio": 12.0, "fim": 14.5}]
+    assert "Escolha só" in recusa(p, {"op": "dado.ignorar", "video": "V1", "inicio": 0, "fim": 120})
+    assert not ops.OPS["dado.ignorar"]["ia"] and not ops.OPS["placa.ignorar"]["ia"]
+    assert ops.desfazer(p)["projeto"]["dados_ignorados"] == []
+
+
+def test_borrao_a_mao_guarda_o_quadro_para_a_tela():
+    area = {"op": "desfoque.inserir", "video": "V1", "x": .1, "y": .2, "w": .3, "h": .1}
+    p = faz(proj(), {**area, "quadro": {"x": .25, "y": .3, "w": .5, "h": .2, "z": 1}}, {**area, "quadro": {"x": 2, "y": 0, "w": 1, "h": 1}})
+    assert p["desfoques"][0]["quadro"] == {"x": .25, "y": .3, "w": .5, "h": .2} and "quadro" not in p["desfoques"][1]
+
+
 def test_primeiro_pedido_do_projeto_e_trazer_um_video():
     """Sem nenhum pedido antes, o vídeo novo não pode virar "o começo": Ctrl+Z tira."""
     p = ops.trazer_videos(proj(), [V4])["projeto"]
@@ -484,6 +499,7 @@ def test_nao_existe_operacao_que_desligue_protecao():
     r = ops.executar(faz(proj(), texto()), [{"op": "_tirar", "lista": "itens", "id": "i1"}])
     assert r["recusadas"] and r["projeto"]["itens"]
     assert "placa" in ops.confirma([{"op": "placa.ignorar"}], proj(), por="mao")
+    assert "dado pessoal" in ops.confirma([{"op": "dado.ignorar"}], proj(), por="mao")
 
 
 # ------------------------------------------------------------------------------------------------ confirmar, resumo
@@ -524,7 +540,7 @@ def test_resumo_de_toda_operacao_sem_termo_tecnico():
         "musica.mudar": {"id": "m1", "volume": "alto"}, "musica.apagar": {"id": "m1"}, "legenda.trocar": {**tempo, "de": "a", "para": "b"},
         "legenda.esconder": tempo, "regra.definir": {"chave": "legenda.dinheiro", "valor": {"cor": "#fff", "prefixo": True}},
         "regra.apagar": {"chave": "legenda.ligada"}, "desfoque.inserir": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "desfoque.apagar": {"id": "d1"},
-        "placa.ignorar": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "enquadramento.definir": {"video": "V1", "modo": "rosto"},
+        "dado.ignorar": tempo, "placa.ignorar": {**tempo, "x": 0, "y": 0, "w": .5, "h": .5}, "enquadramento.definir": {"video": "V1", "modo": "rosto"},
         "formato.definir": {"formato": "horizontal"}, "projeto.renomear": {"nome": "Corre"},
     }
     assert set(casos) == set(ops.OPS)
