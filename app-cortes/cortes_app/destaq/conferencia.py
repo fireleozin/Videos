@@ -935,6 +935,9 @@ def _textos(le: Leitura) -> list:
                 for k in range(le.n)) if x}
             fora = [w for w in V.norma_frase(texto) if w not in sabe and w not in ("r$",)
                 and w.strip("r$%.,") not in sabe]
+            meu = V.norma((le.ctx.get("opcoes_canal") or {}).get("arroba")).lstrip("@")
+            if meu and V.norma(texto).lstrip("@") == meu and any("arroba" in (t.k, t.c, t.n) for t in le.t):
+                continue                                   # "coloca meu arroba": é o @ do canal
             if fora:
                 out.append(("texto", f"Não ouvi “{O._curto(texto, 40)}” na sua frase", f, ""))
             continue
@@ -1907,6 +1910,13 @@ def _so_cartao(x: dict, ctx: dict, falta: str = "") -> dict:
         return x
     fora = f" Ficou de fora: {falta}." if falta else ""
     return _cartao(f"Entendi: {_lista(x['ops'], ctx)}.{fora} Faço assim?", x["ops"])
+
+
+def so_cartao(x: dict, ctx: dict, so_de_tirar: bool = False) -> dict:
+    """O que ia direto vira cartão (com `so_de_tirar`, só quando apaga alguma coisa)."""
+    if x["tipo"] != "aplicado" or not x["ops"] or so_de_tirar and not any(map(_de_tirar, x["ops"])):
+        return x
+    return _cartao(f"Entendi: {_lista(x['ops'], ctx)}. Faço assim?", x["ops"])
 
 
 def _de_fora(frase: str, n: str, ops: list, ctx: dict) -> str:

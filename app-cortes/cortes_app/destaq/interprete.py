@@ -1106,8 +1106,12 @@ def _ao_normal(p: Pedido) -> dict | None:
 
 
 def _ultimo_foi_legenda(ctx: dict) -> bool:
-    peds = K.valendo(ctx["projeto"])
-    ops = (peds[-1].get("ops") or []) if peds else []
+    # o último pedido, mesmo desfeito: "desfaz a legenda amarela", "deixa maior então"
+    peds = sorted((x for x in ctx["projeto"].get("pedidos") or [] if x.get("ops")), key=lambda x: x["n"])
+    ops = peds[-1]["ops"] if peds else []
+    if not all(str(o.get("chave") or "").startswith("legenda.") for o in ops):
+        peds = K.valendo(ctx["projeto"])
+        ops = (peds[-1].get("ops") or []) if peds else []
     return bool(ops) and all(str(o.get("chave") or "").startswith("legenda.") for o in ops)
 
 
@@ -2199,8 +2203,10 @@ def _arroba(p: Pedido) -> dict | None:
     if p.tira or p.acao("publicar"):
         return None
     txt = txt or str((p.ctx.get("opcoes_canal") or {}).get("arroba") or "")
-    if len(V.norma(txt)) < 2 or V.norma(txt) in ("@seucanal", "seucanal"):
-        return R("completar", pergunta="Qual é o seu @?", guardado="escreve … " + ("no canto " if p.re(r" cant")
+    from ..config import arroba_provisoria                 # quem já usava o app pode ter o provisório gravado
+    if len(V.norma(txt)) < 2 or arroba_provisoria(txt):
+        return R("completar", pergunta="Este canal ainda não tem @. Preencha nas Configurações do canal, ou me diga "
+                                       "agora: qual é o seu @?", guardado="escreve … " + ("no canto " if p.re(r" cant")
                                                                       else "") + p.so_quando())
     campos = {"texto": "@" + txt.lstrip("@"), "estilo": "contorno", **({"pos": _pos(p)} if _pos(p) else {}),
               **({"cor": p.cor()} if p.cor() else {})}
@@ -2972,7 +2978,14 @@ def _transicao(p: Pedido) -> dict:
         est, occ = ("ok", [{"final": onde[0][1]}]) if onde and onde[0][1] is not None else _momentos(q, ctx)
         if not occ:
             return _sem_momento(est, p, q["ancora"])
-        f = occ[0]["final"] or 0.0
+        f = occ[0]["final"]
+        if f is None and occ[0].get("video"):              # "no fim do vídeo 1": o último instante dele
+            f = A.para_final(ctx, occ[0]["video"], max(0.0, float(occ[0].get("s") or occ[0].get("inicio") or 0) - 0.05))
+        f = f or 0.0
+        if p.tem_quando and f > A.total(ctx) - 0.6:
+            return R("completar",
+                        pergunta="Aí o vídeo já acabou: a transição vai entre dois pedaços. Em que outro ponto "
+                                           "eu ponho?", guardado="põe uma transição …")
         perto = min(juntas, key=lambda x: abs(x - f)) if juntas else None
         alvos = [perto if perto is not None and (abs(perto - f) < 3.0 or not p.tem_quando) else f]
     if not alvos:
@@ -4548,6 +4561,10 @@ def _ultimo_alvo(ctx: dict) -> tuple | None:
     if not peds:
         return None
     ult = peds[-1]
+    if ult not in K.valendo(ctx["projeto"]) and all(str(o.get("chave") or o.get("op")).startswith(
+                "legenda.") for o in ult[
+            "ops"]):
+        return "legenda", None                             # "desfaz a legenda amarela", "deixa maior então"
     if ult not in K.valendo(ctx["projeto"]):               # foi desfeito: vale se isso trouxe a coisa de volta
         if any(str(o.get("op")) in ("musica.apagar", "musica.mudar") for o in ult["ops"]):
             return "musica", None
@@ -4998,6 +5015,17 @@ def _qual_video(frase: str, ctx: dict) -> tuple:
     return f"{frase[:m.start()]}vídeo {ordem.index(next(iter(achou))) + 1}{frase[m.end():]}", ""
 
 
+def _fala_citada(frase: str) -> str:
+    """"bota uma risada quando eu falar tira a música": "tira a música" é o que ela disse, não um pedido."""
+    m = re.match(r"(?i)(.+? (?:quando|na hora que|na parte que|assim que|onde) (?:eu |ele |ela |a gente |voc[eê] )?"
+                 r"(?:fal\w+|dig\w+|diss\w+|diz|dizer) (?:que )?)([^\"“”,]+)$", frase)
+    if not m or " até " in m.group(2) or not any(w in V.ACAO for w in V.norma_frase(m.group(1))):
+        return frase
+    ws = V.norma_frase(m.group(2))
+    return f'{m.group(1)}"{m.group(2).strip(" .!")}"' if len(ws) > 1 and (
+        ws[0] in V.ACAO or ws[0] in ("parte", "melhor", "pior")) else frase
+
+
 def _do_ultimo(frase: str, ctx: dict) -> str:
     """Logo depois de pôr um item, "deixa 5 segundos", "troca por OLÁ", "passa pra 1:00" são dele: diz por extenso."""
     alvo = _ultimo_alvo(ctx)
@@ -5037,6 +5065,104 @@ def _do_ultimo(frase: str, ctx: dict) -> str:
     return f"troca o {x['nome']} por {m.group(1)}" if m and x["tipo"] == "midia" and x.get("nome") else frase
 
 
+_PONTA = r"(come[cç](?:o|inho)|in[ií]cio|meio|metade|fim|final|finalzinho)"
+_SOLTO = r"(?=$|[,.!]| (?:e|tamb[eé]m|aqui|com|por|bota|escreve|coloca|p[oõ]e)\b)"
+_DELE = re.compile(r"(?:\b(no|na|do|da|pro|pra|ao|o|a) )?\b" + _PONTA + r" (?:d|n)"
+                   r"(?:el[ea]|(ess[ea]|est[ea]|iss?o)(?: (v[ií]deo)|" + _SOLTO + r"))\b")
+_NELE = re.compile(r"\b([nd])(?:el[ea]|(?:ess[ea]|est[ea])" + _SOLTO + r")\b")
+_ORDINAL = re.compile(
+        r"(?i)\b((?:primeiro|segundo|terceiro|quarto|quinto|pen[uú]ltimo|[uú]ltimo) v[ií]deo|v[ií]deo \d+)\b")
+
+
+def _do_que_fala(ctx: dict) -> tuple | None:
+    """De que é o "dele": ("video", id) ou ("item", item) do último pedido. None = não dá para ter certeza."""
+    peds = sorted((x for x in ctx["projeto"].get("pedidos") or [] if x.get("ops")), key=lambda x: x["n"])
+    if not peds or peds[-1] not in K.valendo(ctx["projeto"]):
+        return None
+    ops, trechos = peds[-1]["ops"], ctx["projeto"].get("trechos") or []
+    alvo = _ultimo_alvo(ctx)
+    x = A.item(ctx, alvo[1]) if alvo and alvo[0] == "item" else None
+    vids = {o.get("video") for o in ops} - {None}
+    if len(vids) == 1 and not any(str(o.get("op")).startswith("musica.") for o in ops):
+        v = next(iter(vids))
+        a, b = (f([t[c] for t in trechos if t["video"] == v] or [0.0]) for f, c in ((min, "inicio"), (max, "fim")))
+        ini, fim = min(float(o.get("inicio") or 0) for o in ops), max(float(o.get("fim") or 0) for o in ops)
+        if fim - ini > 0.9 * (b - a) > 0 or not x and _ORDINAL.search(str(peds[-1].get("frase") or "")):
+            return "video", v
+    return ("item", x) if x and len(ops) == 1 and x.get("inicio") is not None else None
+
+
+def _dele(frase: str, ctx: dict) -> str:
+    """"no começo dele", "no fim desse vídeo", "nele": diz por extenso o vídeo ou o tempo do que o último pedido mexeu.
+    O que não dá para saber fica como está, e `_ninguem_sabe` faz virar cartão."""
+    m = _DELE.search(frase)
+    ele = m or _NELE.search(frase)
+    if not ele or frase[:ele.start()].count('"') % 2 or re.search(r"(?i)\b(fal[aeo]\w*|diss\w+|dig[ao])\b", frase[
+            :ele.start()]):
+        return frase
+    ordem = list(dict.fromkeys(t["video"] for t in ctx["projeto"].get("trechos") or []))
+    dito, agulha = _ORDINAL.search(frase[:ele.start()]), A.agulha(ctx)
+    qual = ("dito", dito.group(1)) if dito else None if re.search(r" e \w+", frase[:ele.start()]) and not re.match(
+        r"(?i)e ", frase) else _do_que_fala(ctx)
+    if m and m.group(4) and not dito:                      # "desse vídeo": o do pedido; sem pedido, o da tela
+        v = qual[1] if qual and qual[0] == "video" else qual[1]["video"] if qual else agulha and agulha["video"]
+        qual = ("video", v) if v else None
+    elif m and m.group(3) and ctx.get("selecionado") and A.item(ctx, ctx["selecionado"]):
+        qual = "item", A.item(ctx, ctx["selecionado"])
+    if not qual or qual[0] == "video" and qual[1] not in ordem:
+        return frase
+    if qual[0] == "item":
+        x = qual[1]
+        if not m or x.get("inicio") is None or V.norma(m.group(1) or "") in ("do", "da", "o", "a", ""):
+            return frase                                   # "corta o final dele": mexe no próprio item
+        fim = float(x.get("fim") or x["inicio"])
+        s = {"c": float(x["inicio"]), "i": float(x["inicio"]), "f": max(float(x["inicio"]), fim - 0.3)}.get(
+            m.group(2)[0].lower(), (float(x["inicio"]) + fim) / 2)
+        t = A.para_final(ctx, x["video"], s)
+        return frase if t is None else f"{frase[:m.start()]}em {mmss(t)}{frase[m.end():]}"
+    if len(ordem) < 2:
+        nome = "vídeo"
+    else:
+        nome = qual[1] if qual[0] == "dito" else f"vídeo {ordem.index(qual[1]) + 1}"
+    if m:
+        ponta = "começo" if m.group(2)[0].lower() in "ci" else "fim" if m.group(2)[0].lower() == "f" else "meio"
+        antes = f"{m.group(1)} " if m.group(1) else ""
+        return f"{frase[:m.start()]}{antes}{ponta} do {nome}{frase[m.end():]}"
+    return f"{frase[:ele.start()]}{ele.group(1)}o {nome}{frase[ele.end():]}"
+
+
+def _ninguem_sabe(dita: str, lida: str, r: dict, ctx: dict) -> dict:
+    """Sobrou um "no começo dele" que não se sabe de quem é, ou "desse vídeo" não é o da tela: vira cartão."""
+    m, agulha = _DELE.search(dita), A.agulha(ctx)
+    qual = _do_que_fala(ctx) if m and m.group(4) and not _ORDINAL.search(dita) else None
+    outro = qual and agulha and (qual[1] if qual[0] == "video" else qual[1]["video"]) != agulha["video"]
+    if not outro and not _DELE.search(lida):
+        return r
+    from . import conferencia
+    m = _DELE.search(lida)
+    if m and r["tipo"] == "escolher":                      # não adianta escolher a risada sem saber onde ela entra
+        return _guardar(R("completar", pergunta=f"Não sei de qual vídeo você fala em {_q(m.group(0).strip())}. Diga o "
+                                                "vídeo ou o tempo.", guardado=f"{lida[:m.start()]}…"), lida, ctx)
+    partes = [conferencia.so_cartao(x, ctx) for x in r["partes"]]
+    return {**r, "partes": partes} if partes else conferencia.so_cartao(r, ctx)
+
+
+def _mais_tempo(frase: str, ctx: dict) -> dict | None:
+    """"deixa por mais tempo na tela": o item que acabou de entrar dura mais."""
+    m = re.match(r"(?i)(?:e |agora )?(?:deixa |fica |quero |mant[eé]m |aparece |segura )?(?:por |com |durar )?"
+                 r"(?:um pouco |bem )?(mais|menos) tempo(?: na tela| no v[ií]deo| a[ií])?(?: ent[aã]o)?$",
+                             frase.strip(" .!"))
+    if not m:
+        return None
+    alvo = _ultimo_alvo(ctx)
+    x = A.item(ctx, alvo[1]) if alvo and alvo[0] == "item" else None
+    if not x and (A.item(ctx, ctx.get("selecionado")) or A.item(ctx, ctx.get("ultimo"))):
+        return None
+    if not x or x.get("tipo") == "velocidade":
+        return R("completar", pergunta="O que fica mais tempo na tela? Por exemplo: o texto, o zoom ou o meme.")
+    return _interpretar(f"deixa ele {m.group(1).lower()} tempo na tela", {**ctx, "ultimo": x["id"]})
+
+
 def _ate_onde(frase: str, ctx: dict) -> dict | None:
     """"deixa até o final", "some em 1:30", "até 1:30": onde acaba o item que acabou de entrar."""
     alvo = _ultimo_alvo(ctx)
@@ -5056,7 +5182,10 @@ def _ate_onde(frase: str, ctx: dict) -> dict | None:
 
 
 def _de_outro_jeito(frase: str, ctx: dict) -> str:
-    frase = _do_ultimo(frase, ctx)
+    frase = _dele(_do_ultimo(_fala_citada(frase), ctx), ctx)
+    # "bota palmas junto": no mesmo lugar do pedido de antes
+    frase = re.sub(r"(?i)^((?:bot|coloc|p[oõ]e|toc|solt)\w* .+?)(?: ali| a[ií])? junt[oa](?: tamb[eé]m)?$",
+                r"\1 ali", frase)
     m = re.match(r"(?i)(tira|tire|apaga|apague|remove|remova|corta) ((?:o|a|os|as) [^,]+(?:, ?(?:o|a|os|as) "
             "[^,]+)+)$", frase)
     # "apaga o texto, o zoom e a torcida"
@@ -5069,6 +5198,14 @@ def _de_outro_jeito(frase: str, ctx: dict) -> str:
         qual = f"o vídeo {ordem.index(a['video']) + 1}" if len(ordem) > 1 and a["video"] in ordem else "o vídeo todo"
         frase = f"{frase[:m.start()]}{m.group(1)}{m.group(2)} {qual}{frase[m.end():]}"
     frase = _qual_video(frase, ctx)[0]
+    ordem = list(dict.fromkeys(t["video"] for t in ctx["projeto"].get("trechos") or []))
+    m = re.search(r"(?i)\b(?:bem )?n[oa] (?:meio|metade) do v[ií]deo (\d+)\b", frase)
+    if m and 0 < int(m.group(1)) <= len(ordem) and not frase[:m.start()].count('"') % 2:
+        ts = [x for t in ctx["projeto"]["trechos"] if t["video"] == ordem[int(m.group(1)) - 1] for x in (
+            A.para_final(ctx, t["video"], t["inicio"]), A.para_final(ctx, t["video"], t["fim"] - 0.05))
+                        if x is not None]
+        if ts:                                             # "no meio do vídeo 2": um momento, não o vídeo inteiro
+            frase = f"{frase[:m.start()]}em {mmss((min(ts) + max(ts)) / 2)}{frase[m.end():]}"
     m = re.search(r"(?i) n[oa] (" + _COR + r")(?= e |$)", frase)
     if m and A.ditas(ctx, m.group(1)):                     # "no dourado", e dourado é dito: é o momento, não a cor
         frase = f"{frase[:m.start()]} quando eu falar {m.group(1)}{frase[m.end():]}"
@@ -5371,7 +5508,7 @@ def _sob_medida(frase: str, ctx: dict) -> dict | None:
     if m and alvo and alvo[0] == "item" and (A.item(ctx, alvo[1]) or {}).get("tipo") == "texto":
         return R("aplicado", f"Texto trocado para {_q(m.group(1).strip())}.", ops=[
             {"op": "texto.mudar", "id": alvo[1], "texto": m.group(1).strip()}])
-    r = _ate_onde(frase, ctx)
+    r = _ate_onde(frase, ctx) or _mais_tempo(frase, ctx)
     if r:
         return r
     m = re.match(r"(?i)(?:passa|muda|leva|joga|move|p[oõ]e|bota) (?:el[ea] )?(?:para|pra|pro|no) (?:o )?v[ií]deo "
@@ -5777,7 +5914,8 @@ def _continuar(guardado: dict, resposta: str, ctx: dict) -> dict:
     incompleto, frase = {"nao_sei", "completar", "nao_achei", "nao_da", "info"}, _limpar(guardado.get("frase"))
     limpa = resposta.strip(" .!,?")
     nega = re.match(r"(?i)(?:n[aã]o|nem) (?:quero|precisa)(?: mais)?(?: de)? (.+)$", limpa)   # "não quero música"
-    if not limpa.isupper() and (_DESISTE.fullmatch(limpa.lower()) or K.larga(limpa) or K.recusa(limpa) or nega
+    if not limpa.isupper() and (_DESISTE.fullmatch(limpa.lower()) or K.larga(limpa) or K.recusa(limpa)
+                or K.nega_a_pergunta(limpa) or nega
                 and set(V.norma_frase(
             nega.group(1))) <= set(V.norma_frase(frase)) | V.ARTIGO | V.ENCHE):
         return R("info", "Tudo bem, deixei como estava.")
@@ -5888,6 +6026,11 @@ def interpretar(frase: str, ctx: dict) -> dict:
         dita = r.pop("lida", frase)
         lida = _de_outro_jeito(dita, ctx)
         r = _freio(dita, _apagar_junto(frase, _conferir(lida, r, ctx), ctx), ctx)
+        r = _ninguem_sabe(dita, lida, r, ctx)
+        if isinstance(guardado, dict) and K.tem_recusa(frase):   # freio na saída: recusa não apaga nada direto
+            from . import conferencia
+            r = {**r, "partes": [conferencia.so_cartao(x, ctx, True) for x in r["partes"]]} if r[
+                "partes"] else conferencia.so_cartao(r, ctx, True)
         return _botoes(frase, _agora(frase, _com_caminhos(lida, r, ctx, "sem_lugar")), ctx)
     except Exception:  # noqa: BLE001  (o chat nunca cai; os testes chamam `_interpretar` direto e veem o erro)
         return _nao_sei(ctx, frase)

@@ -111,14 +111,59 @@ _RECUSA = re.compile(r"(ah |entao |melhor |prefiro |acho que |nao |hum )*((nao|n
                      r"(deixa |fica |melhor |prefiro |quero |pode ser |pode deixar )*sem( .*)?|"
                      r"deixa (pra la|quieto|assim|isso|como).*|esquece.*|nao (deixa|mantem|pode deixar|fica com) "
                              ".*|melhor nao.*|precisa nao.*|quero nao.*)")
+# o que enche a recusa sem pedir nada: "deixa, …", "ah não, …", "…, valeu", "…, tá bom assim"
+_SO_ENCHE = re.compile(
+        r"((ah|ai|entao|nao|n|nem|deixa|ta|bom|valeu|obrigad[oa]|brigad[oa]|mano|cara|olha|sabe|hum|eh|e|pensando|bem|"
+                       r"melhor|assim|mesmo|por|enquanto|agora|quer|dizer|ok|beleza|blz|tudo|certo|otimo|mais|ja|"
+                       r"desisto|desisti|cancela|pode|deixar|isso|de|boa|gostei|sim|vlw|legal|la|pra|depois|vejo) ?)+")
+_RECUSA_MAIS = re.compile(
+        r"(ah |ai |entao |acho |eu |que |mano |cara |olha |pensando bem |na verdade |bem |agora |hoje |"
+                          r"por enquanto |ja |deixa |mas |nao |tambem )*"
+                          r"((nao|n|nem) (quero|queria|precisa\w*|preciso|carece|vou querer|vai precisar|faz "
+                                  r"falta)\b.*|"
+                          r"(deixa |fica |melhor |prefiro |quero |vai |pode ser |pode deixar |e )*sem( .*)?|"
+                          r"(deixa|larga) (pra la|quieto|mao|de mao|pra depois|em "
+                                  r"paz)\b.*|(esquece|desisto|desisti|cancela)\b.*|"
+                          r"(melhor|precisa|quero|preciso) (que )?nao\b.*|dispenso\b.*|"
+                          r"(nenhum|nenhuma|nada)( \w+)?|nada de .*|nao faz (questao|nada)\b.*|"
+                          r"(deixa|larga|esquece) (\w+ ){1,4}(pra la|de lado|quiet[oa]|em paz)|"
+                          r"nao "
+                                  r"(tir\w+|bot\w+|coloc\w+|poe|ponha|mex\w+|cort\w+|escrev\w+|mud\w+|troc\w+|apag\w+|adicion\w+)\b"
+                          r"(?!.*\d) .*|(?!(ok|sim|pode|ta|isso|bom|beleza|claro) nao$)"
+                          r"(?!.*\b(aqui|ali|ai|ess[ae]|est[ae]|\d+|primeir[oa]|segund[oa]|terceir[oa]|ultim[oa])\b)"
+                          r"(\w+ ){1,5}nao)|(?!.*\b(?<!acho )que\b)(\w+ ){1,4}(nao|nem) "
+                                  r"(quero|precisa|preciso|carece|faz falta)\b.*")
+_CORTA_FRASE = re.compile(r"[,.;!…]+|\s+(?:mas|s[oó] que|por[eé]m)\s+", re.I)
+
+
+def nega_a_pergunta(texto: str) -> bool:
+    """"não bota", "ok não" com uma PERGUNTA aberta: fecha. Num cartão, "não corta" pode ser "não, corta"."""
+    return "?" not in texto and not re.search(r"[\"“]", texto) and not texto.strip(" .!").isupper() and bool(
+                re.fullmatch(
+        r"(ok )?nao( (tira|bota|coloca|poe|mexe|corta|escreve|muda|troca|apaga))?", " ".join(_partes(texto))))
+
+
+def _tem_ordem(parte: str) -> bool:
+    """O pedaço manda fazer outra coisa? "e tira a música" manda; "não precisa botar música" não."""
+    return any(w in V.ACAO and w not in ("deixa", "deixar") for w in re.findall(r" e (?=(\w+))", parte))
+
+
+def _partes(texto: str) -> list:
+    texto = re.sub(r"(?i)^\s*(n[aã]o),\s*(?=(deixa|mant[eé]m|fica com)\b)", r"\1 ", texto)      # "não, deixa os textos"
+    return [p for p in (" ".join(V.norma_frase(x)) for x in _CORTA_FRASE.split(texto)) if p]
+
+
+def tem_recusa(texto: str) -> bool:
+    """Alguma parte da frase recusa? ("deixa, …", "não precisa", "sem música", "esquece isso e …")"""
+    if "?" in texto or re.search(r"[\"“]", texto) or texto.strip(" .!").isupper():
+        return False
+    return any(p == "deixa" or _RECUSA.fullmatch(p) or _RECUSA_MAIS.fullmatch(p) for p in _partes(texto))
 
 
 def recusa(texto: str) -> bool:
-    """Resposta a uma pergunta que começa recusando: "não quero…", "não precisa de…", "melhor sem", "deixa sem"."""
-    depois = re.search(r"[,.;]\s*(?:quero|bota|coloca|p[oõ]e|troca|usa|escreve|o |a |em |mas |prefiro|\d)", texto, re.I)
-    return not depois and "?" not in texto and not re.search(r"[\"“]", texto) and not texto.strip(" .!").isupper(
-                ) and bool(
-        _RECUSA.fullmatch(" ".join(V.norma_frase(texto))))
+    """A resposta só recusa, sem outro pedido claro: "deixa, não precisa de música", "não quero…", "melhor sem"."""
+    return tem_recusa(texto) and all((_SO_ENCHE.fullmatch(p) or _RECUSA.fullmatch(p) or _RECUSA_MAIS.fullmatch(
+        p)) and not _tem_ordem(p) for p in _partes(texto))
 
 
 def larga(texto: str) -> bool:
@@ -144,7 +189,8 @@ def responder_pendencia(resposta: dict, texto: str, ctx: dict | None = None) -> 
         o.get("ops") or [], list) else []} for o in resposta["opcoes"]]
     texto = _GESTO.sub(lambda m: " sim " if m.group()[0] in "👍👌✅" else " nao ", texto)
     ws, tipo = palavras(texto), resposta.get("tipo")
-    if larga(texto) or recusa(texto) or " ".join(V.norma_frase(texto)) == "pode deixar":
+    if larga(texto) or recusa(texto) or tipo == "completar" and nega_a_pergunta(texto) or " ".join(V.norma_frase(
+                texto)) == "pode deixar":
         return {"opcao": "nao"}
     if re.fullmatch(r"(nao (era|eh|e|foi|quero) (bem )?(isso|esse|essa|assim)( nao)?|errado|ta errado|nada a ver|"
                     r"nao era isso que eu (queria|pedi))", " ".join(ws)) and tipo in (
