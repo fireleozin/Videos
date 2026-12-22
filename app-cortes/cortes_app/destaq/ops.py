@@ -2390,6 +2390,7 @@ def trocar_pendencia(proj: dict, pid: str, resposta: dict, uid: str = "") -> dic
     x = _pendencia(novo, pid)
     _lembrar(novo, uid, x["n"])
     x["resposta"] = copy.deepcopy(resposta)
+    x.pop("so_botao", None)                 # pergunta nova: a primeira fala depois dela vale como resposta
     k = next((k for k, p in enumerate(novo["pedidos"]) if p["n"] == x["n"]), None)
     if k is not None:
         novo["pedidos"][k] = {**novo["pedidos"][k], "estado": _espera(resposta),
@@ -2433,6 +2434,17 @@ def atender(proj: dict, pid: str, ops: list, resumo: str = "", quando: str = "",
         novo["pedidos"][k] = ped
     _podar(novo)
     return {"projeto": novo, "pedido": ped, "recusadas": r["recusadas"], "avisos": r["avisos"]}
+
+
+def so_botao(proj: dict) -> dict | None:
+    """A pessoa disse outra coisa depois das perguntas abertas: daqui em diante elas só se respondem pelos botões do cartão. Um "ok"
+    dito mais tarde não confirma uma dúvida que ela já tinha deixado para trás. -> projeto, ou None se não havia pergunta."""
+    abertas = [x["id"] for x in proj.get("pendencias") or [] if (x.get("resposta") or {}).get("tipo") != "esperando" and not x.get("so_botao")]
+    if not abertas:
+        return None
+    novo = copiar(proj)
+    novo["pendencias"] = [{**x, "so_botao": True} if x["id"] in abertas else x for x in novo["pendencias"]]
+    return novo
 
 
 def dispensar(proj: dict, pid: str, uid: str = "") -> dict:
@@ -2512,28 +2524,35 @@ def refazer(proj: dict, n: int | None = None, uid: str = "") -> dict:
     return _virar(proj, int(n), True, uid)
 
 
-def ponto(ped: dict, proj: dict) -> dict | None:
-    """Para onde ir ao tocar num pedido da lista: {"video", "s"} (num corte, onde ele começa), ou None."""
-    itens, trechos = proj.get("itens") or [], proj.get("trechos") or []
+def ponto(ped: dict, proj: dict, por_id: dict | None = None) -> dict | None:
+    """Para onde ir ao tocar num pedido da lista: {"video", "s"} (num corte, onde ele começa), ou None. por_id = _por_id(proj), para quem
+    pergunta de muitos pedidos."""
+    por_id = _por_id(proj) if por_id is None else por_id
+    itens, trechos = por_id["itens"], por_id["trechos"]
     for o in ped.get("ops") or []:
-        t = _acha(trechos, o.get("trecho")) or {}
-        it = _acha(itens, o.get("id")) or {}
+        t, it = trechos.get(o.get("trecho")) or {}, itens.get(o.get("id")) or {}
         vid = o.get("video") or it.get("video") or t.get("video")
         s = next((x for x in (o.get("inicio"), o.get("em"), it.get("inicio"), t.get("inicio")) if x is not None), None)
         if vid and s is not None:
             return {"video": vid, "s": s}
     for i in ped.get("alvos") or []:        # o que nasceu do pedido
-        x = _acha(itens, i) or _acha(trechos, i)
+        x = itens.get(i) or trechos.get(i)
         if x and x.get("video"):
             return {"video": x["video"], "s": x["inicio"]}
     return None
+
+
+def _por_id(proj: dict) -> dict:
+    return {n: {o["id"]: o for o in proj.get(n) or []} for n in ("itens", "trechos")}
 
 
 def publico(proj: dict) -> dict:
     """O projeto como a tela recebe: sem o miolo dos pedidos (ops, inversas) e sem as anotações internas. Cada pedido ganha
     `ponto` (para onde ir) e `oculto` (só ligou ou desligou algo na mão: não vale uma linha na lista)."""
     p = {k: v for k, v in proj.items() if k not in ("uids", "tmps", "prox", "base", "cob_velha", "podado")}
-    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com", "vez")}, "ponto": ponto(x, proj),
+    por_id = _por_id(proj)
+    p["pendencias"] = [{k: v for k, v in x.items() if k != "so_botao"} for x in proj.get("pendencias") or []]
+    p["pedidos"] = [{**{k: v for k, v in x.items() if k not in ("ops", "inversas", "cob", "com", "vez")}, "ponto": ponto(x, proj, por_id),
                      "oculto": x.get("por") == "mao" and bool(x.get("ops")) and all(o["op"] == "item.ligar" for o in x["ops"])}
                     for x in proj.get("pedidos") or []]
     return p

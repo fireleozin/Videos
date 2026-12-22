@@ -278,6 +278,16 @@ def test_resumo_da_altura_e_do_tamanho_da_legenda_em_palavras():
     assert (diz(p, "tamanho", 130), diz(p, "tamanho", 80)) == ("Legenda maior (130%)", "Legenda menor (80%)")
 
 
+def test_pergunta_que_ja_recebeu_outra_fala_so_responde_pelo_botao():
+    p = ops.pendurar(proj(), {"tipo": "confirmar", "resumo": "", "pergunta": "Tiro 30 s?", "ops": [cortar("V1", 10, 40)]}, frase_pedida="tira a água")["projeto"]
+    q = ops.so_botao(p)
+    assert q["pendencias"][0]["so_botao"] is True and "so_botao" not in p["pendencias"][0] and ops.so_botao(q) is None
+    r = ops.trocar_pendencia(q, q["pendencias"][0]["id"], {"tipo": "escolher", "pergunta": "Qual destas?", "opcoes": []})
+    assert "so_botao" not in r["pendencias"][0]                     # pergunta nova no mesmo cartão: vale a próxima fala
+    espera = ops.pendurar(proj(), {"tipo": "esperando", "resumo": "Faço quando ouvir."})["projeto"]
+    assert ops.so_botao(espera) is None                             # quem espera a fala não é pergunta
+
+
 def test_voltar_a_proteger_mesmo_sem_o_pedido_antigo():
     c = {"video": "V1", "inicio": 5, "fim": 8}
     p = faz(proj(), {"op": "placa.ignorar", **c, "x": .1, "y": .1, "w": .2, "h": .1}, {"op": "dado.ignorar", **c})

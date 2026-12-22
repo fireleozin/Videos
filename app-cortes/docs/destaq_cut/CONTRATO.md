@@ -603,6 +603,8 @@ Configurações do canal, ou marcar esta placa.", com o botão `borrar`. O mesmo
 
 **[Deixa pra lá] em toda pergunta aberta (1.1)**, sempre à vista no cartão, manda `nao` sem passar pelo intérprete. Com pergunta aberta, o texto só faz duas coisas: responde essa pergunta com clareza, ou é um pedido novo
 inteiro. Recusa ("deixa", "não precisa", "já tem") nunca aplica, escreve, corta nem apaga.
+**Só a primeira fala depois da pergunta pode respondê-la (1.1).** Se ela disser outra coisa, a pergunta ganha `so_botao:true` e daí em diante só vale pelos botões do cartão: um "ok" mais tarde não confirma nada. Recusa falada fecha a
+pergunta na hora, com "Deixei como estava." e [Responder de novo] (manda a frase original outra vez). Texto para a tela dito em resposta a "O que eu escrevo?" passa por "Vai aparecer: “…”. Escrevo?", a não ser entre aspas, em maiúsculas ou digitado no próprio cartão.
 
 Cartão que pergunta "onde?" mostra sempre três saídas: [Usar onde o vídeo está parado] (`aqui`), escrever o momento no próprio cartão, e [Deixa pra lá] (`nao`). "Digite o momento" é o campo que o `completar` já tem.
 
