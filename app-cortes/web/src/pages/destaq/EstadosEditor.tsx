@@ -79,7 +79,7 @@ function TentarPrevia({ videos }: { videos: string[] }) {
 }
 
 export function FaixaEstado() {
-  const { projeto, preparo, salvar, ocupado, discoCheio, pendentes, largura, controle } = useEditor()
+  const { projeto, preparo, salvar, ocupado, discoCheio, pendentes, semGuarda, largura, controle } = useEditor()
   const { sistema } = useApp()
   const { liberar, limpando } = useLiberarEspaco(() => controle.tentarDeNovo())
   const [fechados, setFechados] = useState<string[]>([])
@@ -93,9 +93,9 @@ export function FaixaEstado() {
     x = { chave: `sumiu:${v.id}`, icone: FileSearch, cor: 'text-atencao', fundo: FUNDO.alerta, texto: <>O vídeo {nome(v)} mudou de lugar.{sumidos.length > 1 && ` (e mais ${sumidos.length - 1})`}</>,
       ler: `O vídeo ${v.nome} mudou de lugar.`, acao: <BotaoReligar key={v.id} video={v} /> }
   } else if (salvar === 'erro') {
-    const t = `Uma mudança não entrou: o app teve um problema. ${pendentes > 1 ? `As suas ${pendentes} mudanças estão guardadas aqui.` : 'Ela está guardada aqui.'}`
+    const t = `Uma mudança não entrou: o app teve um problema. ${semGuarda ? 'Não feche esta tela, ou ela se perde.' : pendentes > 1 ? `As suas ${pendentes} mudanças estão guardadas aqui.` : 'Ela está guardada aqui.'}`
     const alto = largura === 'celular' ? '!h-11' : undefined
-    x = { chave: 'naoentrou', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? 'Uma mudança não entrou.' : t, ler: t,
+    x = { chave: 'naoentrou', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: largura === 'celular' ? `Uma mudança não entrou.${semGuarda ? ' Não feche esta tela.' : ''}` : t, ler: t,
       acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao>
         <Botao tam="sm" variante="fantasma" className={alto} title="Tira só a mudança que não entrou" onClick={() => controle.desistirDaPrimeira()}>{largura === 'celular' ? 'Desistir' : 'Desistir dela'}</Botao></span> }
   } else if (salvar === 'esperando_app' && discoCheio !== null) {
@@ -107,10 +107,13 @@ export function FaixaEstado() {
     x = { chave: 'disco', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, embaixo: largura === 'celular', texto: <><span className="font-medium text-texto">{disco}</span> {pendentes ? <>{quais} ainda <b className="font-semibold text-texto">não</b> {foram}</> : nada}</>, ler: `${disco} ${pendentes ? `${quais} ainda não ${foram}` : nada}`,
       acao: <span className="flex shrink-0 gap-1.5"><Botao tam="sm" variante="primario" icone={HardDrive} carregando={limpando} className={alto} onClick={() => void liberar()}>Liberar espaço</Botao>
         <Botao tam="sm" icone={RotateCcw} className={alto} onClick={() => controle.tentarDeNovo()}>Tentar de novo</Botao></span> }
+  } else if (salvar === 'esperando_app' && semGuarda && pendentes) {
+    const t = `Não feche esta tela: ${pendentes > 1 ? 'suas mudanças ainda não foram guardadas' : 'sua mudança ainda não foi guardada'}. ${ocupado ? 'O app está ocupado' : 'O app está fechado'}.`
+    x = { chave: 'semguarda', icone: AlertTriangle, cor: 'text-erro', fundo: FUNDO.erro, texto: t, ler: t }
   } else if (salvar === 'esperando_app' && ocupado) {
     x = { chave: 'ocupado', icone: Loader2, gira: true, cor: 'text-atencao', fundo: FUNDO.alerta, texto: ocupado, ler: ocupado }
   } else if (salvar === 'esperando_app') {
-    const t = pendentes ? `${plural(pendentes, 'mudança guardada. Entra', 'mudanças guardadas. Entram')} quando o app abrir.` : 'Sem conexão com o app. O que você fizer fica guardado aqui.'
+    const t = pendentes ? `${plural(pendentes, 'mudança guardada. Entra', 'mudanças guardadas. Entram')} quando o app abrir.` : semGuarda ? 'Sem conexão com o app. Espere ele abrir para continuar mudando o vídeo.' : 'Sem conexão com o app. O que você fizer fica guardado aqui.'
     x = { chave: 'fechado', icone: CloudOff, cor: 'text-atencao', fundo: FUNDO.alerta, texto: t, ler: t }
   } else if (comErro.length && !fechados.includes('erro')) {
     const t = `Não consegui preparar a prévia${projeto.videos.length > 1 ? ` de ${comErro.length > 1 ? `${comErro.length} vídeos` : comErro[0].nome}` : ''}.`

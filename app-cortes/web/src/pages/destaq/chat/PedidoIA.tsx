@@ -9,6 +9,7 @@ import { Botao } from '../../../components/ui'
 import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import { useSemInternet } from './internet'
+import { NoPe, useAparecer, usePe } from './pe'
 import { cancelarEspera, mandarPedido, naoSeSabe, semNumero, useFimIA, useTropecando } from './esperaIA'
 
 type Fase = { f: 'vendo' } | { f: 'preco'; e: EstimativaIA; deNovo?: boolean } | { f: 'lendo'; pedido: string | null } | { f: 'fim'; texto: string } | { f: 'erro'; texto: string }
@@ -20,7 +21,7 @@ function preco(e: EstimativaIA): string {
 }
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
-export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; fechar: () => void; acabou: () => void }) {
+export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase: string; agulha: CorpoChat['agulha']; selecionado: string | null; /** `cancelou`: o cartão volta ao começo, com o recado */ fechar: (cancelou?: boolean) => void; acabou: () => void }) {
   const { id, escreverNoChat, controle } = useEditor()
   const [fase, setFase] = useState<Fase>({ f: 'vendo' })
   const semInternet = useSemInternet()
@@ -38,9 +39,24 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
   const fim = useFimIA(pedido ?? preso)
   useEffect(() => {
     if (!fim) return
+    if (fim.f === 'fim' && !fim.leu) { fechar(true); return }
     setFase(fim)
-    if (fim.f === 'fim' && fim.leu) acabou()
+    if (fim.f === 'fim') acabou()
   }, [fim]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // no cartão, largar a pergunta ou responder de outro jeito larga também este pedido; e, enquanto a IA lê, só há o Cancelar
+  const pe = usePe(), espera = fim ? null : pedido ?? preso, lendo = fase.f === 'lendo'
+  useEffect(() => {
+    if (!pe) return
+    pe.soltarIA.current = espera ? () => cancelarEspera(id, espera) : null
+    return () => { pe.soltarIA.current = null }
+  }, [espera, id]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { pe?.setLendo(lendo); return () => pe?.setLendo(false) }, [lendo]) // eslint-disable-line react-hooks/exhaustive-deps
+  const caixa = useRef<HTMLDivElement>(null)
+  useAparecer(caixa, `${fase.f}${aberto}`)
+  // o Pedir nasce onde estava o "Pedir à IA": no toque duplo, o segundo cairia nele antes de dar para ler o preço
+  const [daParaLer, setDaParaLer] = useState(false), estimativa = fase.f === 'preco' ? fase.e : null
+  useEffect(() => { setDaParaLer(false); if (!estimativa) return; const t = setTimeout(() => setDaParaLer(true), 600); return () => clearTimeout(t) }, [estimativa])
 
   async function estimar() {
     setFase({ f: 'vendo' })
@@ -69,7 +85,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
     vez.current++
     const qual = pedido ?? preso
     if (qual) cancelarEspera(id, qual)
-    setFase({ f: 'fim', texto: 'Cancelado. Nada mudou no vídeo.' })
+    fechar(true)
   }
 
   /** a pessoa largou este pedido: não vai de novo sozinho */
@@ -77,7 +93,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
 
   const envio = fase.f === 'preco' ? fase.e.envio : undefined
   return (
-    <div className="mt-2 rounded-xl border border-linha2 bg-painel p-2.5" role="group" aria-label="Pedir à IA">
+    <div ref={caixa} className="mt-2 rounded-xl border border-linha2 bg-painel p-2.5" role="group" aria-label="Pedir à IA">
       {(fase.f === 'vendo' || fase.f === 'lendo') && (
         <Lendo texto={fase.f === 'vendo' ? 'Vendo quanto custa…' : undefined} pedido={pedido} cancelar={fase.f === 'lendo' ? cancelar : undefined} />
       )}
@@ -89,7 +105,7 @@ export function PedidoIA({ frase, agulha, selecionado, fechar, acabou }: { frase
           {aberto && <p className="mt-2 max-h-[140px] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-linha bg-painel2 px-2.5 py-2 text-[13px] leading-5 text-texto2" data-rolagem tabIndex={0}>{envio || `Só o seu pedido ("${frase}") e as frases perto deste ponto do vídeo. Nenhuma imagem e nenhum som.`}</p>}
           {semInternet && <p role="status" className="mt-1.5 text-[13px] leading-5 text-atencao">Sem internet: a IA só responde quando ela voltar. O resto do chat continua funcionando.</p>}
           <div className="mt-2 flex flex-wrap gap-1.5">
-            <Botao tam="sm" variante="primario" icone={Sparkles} disabled={semInternet} onClick={() => void pedir()}>Pedir</Botao>
+            <NoPe><Botao tam="sm" variante="primario" icone={Sparkles} disabled={semInternet || !daParaLer} onClick={() => void pedir()}>Pedir</Botao></NoPe>
             <Botao tam="sm" aria-expanded={aberto} onClick={() => setAberto(!aberto)}>{aberto ? 'Esconder' : 'Ver o que vai'}</Botao>
             <Botao tam="sm" variante="fantasma" onClick={() => { largar(); escreverNoChat(frase) }}>Escrever de outro jeito</Botao>
           </div>

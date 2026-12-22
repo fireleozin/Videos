@@ -1,5 +1,5 @@
 // O editor do Destaq Cut: monta a grade e põe cada parte no lugar. Quem faz cada parte são os arquivos ao lado.
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { Captions, ListChecks, MessageCircle, SlidersHorizontal } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
@@ -7,6 +7,7 @@ import { useTrilha } from '../../components/Layout'
 import { Esqueleto } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useGuardado } from '../../lib/guardado'
+import { useAvisoSairSemSalvar } from '../../lib/sairSemSalvar'
 import { setasRadio } from '../../lib/teclado'
 import { ProvedorEditor, useControle, useEditor } from './editor'
 import type { AbaEditor } from './editor'
@@ -87,9 +88,29 @@ function Painel({ aba }: { aba: AbaEditor }) {
 /** px da linha do tempo só com Vídeo e Fala: a barra dela, a régua, as duas faixas e a rolagem */
 const ALTURA_VAZIA = 146, LINHA_MIN = 120
 
+/** Celular: o teclado abriu? A janela encolheu (na mesma largura) com alguém escrevendo; volta quando ela cresce de novo. A barra
+ *  de endereço que entra e sai é bem menor que isso. */
+function useTeclado(): boolean {
+  const [aberto, setAberto] = useState(false)
+  useEffect(() => {
+    let larg = window.innerWidth, alto = window.innerHeight
+    const f = () => {
+      if (window.innerWidth !== larg) { larg = window.innerWidth; alto = 0 }
+      alto = Math.max(alto, window.innerHeight)
+      const encolheu = window.innerHeight < alto - 120
+      setAberto((x) => encolheu && (x || !!document.activeElement?.matches('input, textarea')))
+    }
+    window.addEventListener('resize', f)
+    return () => window.removeEventListener('resize', f)
+  }, [])
+  return aberto
+}
+
 function Grade() {
-  const { largura, foco, aba, projeto, selecao, linhaAberta, abrirLinha } = useEditor()
+  const { largura, foco, aba, projeto, selecao, linhaAberta, abrirLinha, semGuarda, pendentes, salvar } = useEditor()
   useAtalhosEditor()
+  useAvisoSairSemSalvar(semGuarda && pendentes > 0 && (salvar === 'esperando_app' || salvar === 'erro'))
+  const teclado = useTeclado()
   const [altura, setAltura] = useGuardado<number | null>('destaq-altura-linha', null)
   const grade = useRef<HTMLDivElement>(null)
   // a linha do tempo nasce com Vídeo e Fala e cresce com o que entra. O CSS para em 40% da janela, ou antes, quando o vídeo chegaria
@@ -107,7 +128,7 @@ function Grade() {
   const vertical = projeto.formato === 'vertical'
   const emFoco = foco && !celular
   return (
-    <div ref={grade} className="dc-grade" data-largura={largura} data-aba={aba} data-formato={projeto.formato} data-foco={emFoco || undefined} data-linha-aberta={(celular && linhaAberta) || undefined}
+    <div ref={grade} className="dc-grade" data-largura={largura} data-aba={aba} data-formato={projeto.formato} data-foco={emFoco || undefined} data-teclado={(celular && teclado) || undefined} data-linha-aberta={(celular && linhaAberta) || undefined}
       style={{ ['--dc-ar' as string]: vertical ? '9 / 16' : '16 / 9', ['--dc-arn' as string]: vertical ? 0.5625 : 1.77778, ['--dc-quer' as string]: `${quer}px`, ...(altura && !celular ? { ['--dc-linha' as string]: `clamp(${LINHA_MIN}px, ${altura}px, 60vh)` } : {}) }}>
       <header className={cx('dc-topo border-b border-linha bg-painel', celular && 'dc-toque')}><BarraTopo /></header>
       {pc && !emFoco && <section aria-label="Pedidos, fala e ajustes" className="dc-painel flex flex-col border-r border-linha bg-painel"><AbasEditor comChat={false} /><Painel aba={aba} /></section>}

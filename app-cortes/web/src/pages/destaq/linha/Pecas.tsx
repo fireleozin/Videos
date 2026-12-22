@@ -47,7 +47,11 @@ function OndaDaPeca({ picos, comeco, x, w, h, de, ate, pxs, cor }: { picos: Uint
   return larg > 0 ? <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[5px]" aria-hidden><canvas ref={c} data-onda className="absolute top-0" style={{ left: a, transform: 'translateX(var(--anda, 0px))' }} /></span> : null
 }
 
-export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, falhou, dica, dedo, lado, rot, onda }: {
+export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, y, h, escolhido, tab, desligado, esperando, falhou, dica, dedo, lado, rot, onda, tapa, curto }: {
+  /** peça estreita: só a palavra que diz qual é ("placa"); o desenho já diz que é borrão */
+  curto?: string
+  /** px do fim da peça que a marca do borrão ocupa: o nome para antes dela */
+  tapa: number
   /** no lugar da explicação de sempre (borrão que segue o alvo) */
   dica?: string
   /** narração: a onda e a janela da linha que está desenhada */
@@ -60,7 +64,7 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
   escolhido: boolean; tab: boolean; desligado: boolean; esperando: boolean; /** o arquivo não baixou */ falhou: boolean; dedo: boolean
 }) {
   const Icone = desligado ? EyeOff : ICONE_ITEM[icone] ?? Type
-  const fora = w < (dedo ? 76 : 32)
+  const fora = w < (dedo ? 76 : 32), livre = w - tapa
   return (
     <div role="button" data-chave={chave} tabIndex={tab ? 0 : -1} aria-pressed={escolhido} aria-label={aria} title={dedo ? undefined : dica ? dica : esperando ? `${nome} (esperando o arquivo)` : falhou ? fraseNaoBaixou(nome) : nome}
       className={cx('group absolute flex cursor-grab select-none items-center rounded-md border text-[12px] font-medium leading-none text-texto', COR[faixa],
@@ -68,9 +72,9 @@ export const Peca = memo(function Peca({ chave, faixa, icone, nome, aria, x, w, 
         desligado && 'border-dashed opacity-60', esperando && 'border-dashed !border-atencao', falhou && 'border-dashed !border-erro')}
       style={{ left: x, width: w, top: y, height: h, touchAction: escolhido ? 'none' : undefined }}>
       {onda && <OndaDaPeca {...onda} x={x} w={w} h={h - 2} />}
-      <span className={cx('pointer-events-none relative flex min-w-0 items-center gap-1 overflow-hidden', onda && '!gap-0 [&>*]:bg-tl-fundo/80 [&>span]:px-1 [&>span]:py-px [&>svg]:rounded-l [&>svg]:py-px', w > 240 ? 'sticky max-w-[220px]' : 'flex-1')} style={{ left: w > 240 ? rot : undefined, paddingLeft: escolhido && !fora ? (dedo ? 17 : 13) : w < 26 ? 2 : 6, paddingRight: escolhido && !fora ? (dedo ? 15 : 11) : 2 }}>
+      <span className={cx('pointer-events-none relative flex min-w-0 items-center gap-1 overflow-hidden', onda && '!gap-0 [&>*]:bg-tl-fundo/80 [&>span]:px-1 [&>span]:py-px [&>svg]:rounded-l [&>svg]:py-px', w > 240 ? 'sticky max-w-[220px]' : 'flex-1')} style={{ left: w > 240 ? rot : undefined, marginRight: tapa || undefined, paddingLeft: escolhido && !fora ? (dedo ? 17 : 13) : w < 26 ? 2 : 6, paddingRight: escolhido && !fora ? (dedo ? 15 : 11) : 2 }}>
         {w >= 18 && (esperando ? <Hourglass className="h-3.5 w-3.5 shrink-0 !text-atencao" aria-hidden /> : falhou ? <CloudOff className="h-3.5 w-3.5 shrink-0 !text-erro" aria-hidden /> : <Icone className="h-3.5 w-3.5 shrink-0" aria-hidden />)}
-        {(w >= 64 || (w >= 40 && lado <= 44)) && <span className="truncate leading-4">{nome}</span>}
+        {(livre >= 64 || (livre >= 40 && lado <= 44)) && <span className="truncate leading-4 first-letter:uppercase">{curto && livre < 130 ? curto : nome}</span>}
       </span>
       {/* o nome ao lado é parte da peça: escolhe e arrasta. No dedo, a peça fina ganha lugar de toque até 44 px */}
       {w < 64 && (lado > 44 || (dedo && w < 44 && lado > 5)) && <span aria-hidden data-nome-ao-lado className="absolute left-full h-full truncate text-texto2" style={{ lineHeight: `${h - 2}px`, paddingLeft: escolhido && fora ? (dedo ? 18 : 14) : 5, minWidth: dedo ? Math.min(46 - w, lado - 5) : undefined, maxWidth: lado - 5 }}>{lado > 44 && nome}</span>}

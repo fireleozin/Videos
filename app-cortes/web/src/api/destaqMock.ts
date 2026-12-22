@@ -340,6 +340,10 @@ function refazer(g: Guardado, n: number | null): RespostaOps {
   if (!alvo || (k < 0 && !alvo.ops?.length)) return { rev: p.rev, projeto: p, pedido: null, recusadas: [] }
   // no fim da pilha volta tudo; no meio, refaz só as mudanças dele
   const s = k >= 0 && k === g.refazer.length && n === null ? null : aplicar(p, alvo.ops ?? [], alvo.por, { pedido: alvo.n })
+  // o que ele tinha posto volta com o mesmo id (como no núcleo): as mudanças que a tela ainda guarda apontam para ele
+  const velhos = alvo.alvos.filter((id) => !s?.alvos.includes(id)), novos = s?.alvos.filter((id) => !alvo.alvos.includes(id)) ?? []
+  const volta = velhos.length === novos.length ? new Map(novos.map((id, x) => [id, velhos[x]])) : null
+  if (s && volta?.size) { s.alvos = s.alvos.map((id) => volta.get(id) ?? id); s.projeto = JSON.parse(JSON.stringify(s.projeto), (_, v) => (typeof v === 'string' ? volta.get(v) ?? v : v)) }
   const novo: Projeto = s?.projeto ?? { ...structuredClone(r.depois), prox: p.prox, tmps: p.tmps }
   if (k < 0) g.fotos = {}        // as fotos de depois não têm este pedido: desfazer passa a tirar só o que cada um pôs
   const voltam = r.depois.videos.filter((v) => alvo.alvos.includes(v.id) && !novo.videos.some((x) => x.id === v.id))

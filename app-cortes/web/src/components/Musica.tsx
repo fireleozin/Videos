@@ -1,6 +1,7 @@
 // Peças da Música (1.5.0) usadas na tela Música e na revisão: tocador único, aviso de risco por canal,
 // selo de risco e a escolha da música do lote e de cada corte.
 import { useEffect, useState, useSyncExternalStore } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { AlertTriangle, ChevronRight, FileAudio, Music2, Pause, Play } from 'lucide-react'
 import type { EscolhaMusicaCorte, EscolhaMusicaLote } from '../api/types'
@@ -74,7 +75,8 @@ export function SeloRisco({ curto }: { curto?: boolean }) {
   return <Selo cor="amarelo" titulo={TEXTO_RISCO}>{curto ? 'Risco' : 'Risco de strike'}</Selo>
 }
 
-export function AvisoRiscoMusica({ nomeCanal, aoAceitar, aceitando }: { nomeCanal: string; aoAceitar: () => void; aceitando?: boolean }) {
+/** `semRisco`: o caminho sem risco de quem mostra o aviso; sem ele, a aba da tela Música. */
+export function AvisoRiscoMusica({ nomeCanal, aoAceitar, aceitando, semRisco }: { nomeCanal: string; aoAceitar: () => void; aceitando?: boolean; semRisco?: ReactNode }) {
   return (
     <div role="alert" className="rounded-xl border border-atencao/35 bg-atencao/[0.08] p-4">
       <div className="flex items-start gap-3">
@@ -89,7 +91,7 @@ export function AvisoRiscoMusica({ nomeCanal, aoAceitar, aceitando }: { nomeCana
           </ul>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Botao variante="primario" carregando={aceitando} onClick={aoAceitar}>Entendi, quero usar mesmo assim</Botao>
-            <span className="text-[12px] text-texto3">Prefere sem risco? Veja a aba “Músicas livres”.</span>
+            {semRisco ?? <span className="text-[12px] text-texto3">Prefere sem risco? Veja a aba “Músicas livres”.</span>}
           </div>
         </div>
       </div>

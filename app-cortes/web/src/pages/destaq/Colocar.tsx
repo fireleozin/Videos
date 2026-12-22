@@ -9,7 +9,7 @@ import { DUR_PADRAO } from '../../lib/destaq/ops.ts'
 import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
 import { ListaAcervo } from './paineis/Acervo'
-import { MUSICA_ENTROU } from './paineis/chegando'
+import { MUSICA_ENTROU, useBaixando } from './paineis/chegando'
 import { ListaMusicas } from './paineis/Musicas'
 import { naAgulha, porEEscolher, semFoco } from './paineis/comum'
 import { BORRAR, Cena, EFEITOS, emendaPerto, opDoEfeito, pedirArea } from './paineis/Efeitos'
@@ -39,7 +39,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
   const toast = useToast()
   const [tela, setTela] = useState<Tela | null>(null)
   const ref = useRef<HTMLSpanElement>(null)
-  const celular = largura === 'celular'
+  const celular = largura === 'celular', vindo = useBaixando(ed.id)
   // o chat abre direto na lista certa ("bota uma música" → Escolher)
   useEffect(() => {
     // o que está escondido (celular deitado tem mais de um botão destes na página) não abre
@@ -76,12 +76,14 @@ export function Colocar({ barra }: { barra?: boolean }) {
     // Com o vídeo parado no fim, não sobraria música para ouvir: vale para o vídeo todo também
     return a && { op: 'musica.inserir', faixa: f.id, nome: f.titulo, ...(relogio.t < 0.5 || relogio.t > edl.total_final - 1 ? { inteiro: true } : musicaDe(edl, relogio.t, edl.total_final) ?? a), comeco: 0, volume: 'medio', ajuste: 0 }
   }
-  const abrir = () => { if (tela) fechar(); else { relogio.pausar(); setTela('menu') } }
+  // clique duplo no botão abre e deixa aberto
+  const abrir = (e: React.MouseEvent) => { if (tela) { if (e.detail < 2) fechar() } else { relogio.pausar(); setTela('menu') } }
   const emenda = tela === 'efeito' ? emendaPerto(edl, relogio.t) : null
   return (
-    <span ref={ref} className="inline-flex shrink-0">
+    <span ref={ref} className="relative inline-flex shrink-0">
+      {!barra && vindo && <span aria-hidden data-baixando className="num pointer-events-none absolute -top-3.5 left-1/2 z-[1] flex -translate-x-1/2 items-center gap-0.5 rounded-full border border-tl-musica bg-painel px-1.5 text-[12px] font-medium leading-[16px] text-texto"><Music2 className="h-3 w-3 text-tl-musica" />{vindo.porcento}%</span>}
       {barra ? <Botao tam="sm" icone={Plus} className={celular ? 'h-11' : undefined} disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir}>Colocar</Botao>
-        : <BotaoNome icone={Plus} nome="Colocar" className="border-primario-borda" disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir} />}
+        : <BotaoNome icone={Plus} nome="Colocar" aria-label={vindo ? `Colocar. ${vindo.frase}` : undefined} className="border-primario-borda" disabled={edl.total_final <= 0} aria-haspopup="dialog" aria-expanded={!!tela} {...semFoco} onClick={abrir} />}
       {tela && (
         <Flutuante ancora={ref} fechar={fechar} rotulo="Colocar no vídeo" folha={celular} largura={tela === 'menu' ? 290 : tela === 'efeito' ? 430 : 380} chave={tela}
           aoEsc={() => { if (tela === 'menu') return false; setTela('menu'); return true }}>
@@ -96,7 +98,7 @@ export function Colocar({ barra }: { barra?: boolean }) {
                 <Botao key={o.id} role="menuitem" data-seta data-foco={o.id === 'texto' ? '' : undefined} variante="fantasma" className="h-12 w-full !justify-start gap-3 !border-transparent !px-2.5 text-left hover:!border-linha2"
                   onClick={() => { if (o.id === 'texto') texto(); else if (o.id === 'video') { setTela(null); pedirMaisVideos('aqui') } else setTela(o.id) }}>
                   <o.icone className={`h-[18px] w-[18px] shrink-0 ${o.cor}`} aria-hidden />
-                  <span className="min-w-0 flex-1"><span className="block text-[14px] leading-5 text-texto">{o.nome}</span><span className="block truncate text-[12px] font-normal leading-4 text-texto2">{o.dica}</span></span>
+                  <span className="min-w-0 flex-1"><span className="block text-[14px] leading-5 text-texto">{o.nome}</span><span className="block truncate text-[12px] font-normal leading-4 text-texto2">{o.id === 'musica' && vindo ? vindo.frase : o.dica}</span></span>
                   {o.id !== 'texto' && o.id !== 'video' && <ChevronRight className="h-4 w-4 shrink-0 text-texto3" aria-hidden />}
                 </Botao>
               ))}

@@ -8,7 +8,7 @@ type Tipo = 'ok' | 'erro' | 'info'
 interface Item { id: number; tipo: Tipo; texto: string; vezes: number; chave?: string }
 
 interface Api {
-  ok: (t: string) => void
+  ok: (t: string, chave?: string) => void
   erro: (t: unknown) => void
   /** `chave`: um aviso só deste assunto; o novo troca o texto do que está aberto */
   info: (t: string, chave?: string) => void
@@ -52,7 +52,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
   )
   const api = useMemo<Api>(
     () => ({
-      ok: (t) => por('ok', t),
+      ok: (t, chave) => por('ok', t, chave),
       info: (t, chave) => por('info', t, chave),
       erro: (e) => por('erro', e instanceof ErroApi || e instanceof Error ? e.message : String(e)),
     }),
@@ -67,7 +67,7 @@ export function ProvedorToast({ children }: { children: ReactNode }) {
           const Icone = i.tipo === 'ok' ? CheckCircle2 : i.tipo === 'erro' ? AlertCircle : Info
           return (
             <div key={i.id} data-aviso-de={i.chave} className="pointer-events-auto flex animate-entra items-start gap-3 rounded-xl border border-linha2 bg-painel2 px-3.5 py-3 shadow-flutua">
-              <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-sucesso' : i.tipo === 'erro' ? 'text-erro' : 'text-primario-claro')} />
+              <Icone className={cx('mt-0.5 h-4 w-4 shrink-0', i.tipo === 'ok' ? 'text-sucesso' : i.tipo === 'erro' ? 'text-erro' : 'text-texto2')} />
               <p className="min-w-0 flex-1 text-[13px] leading-5 text-texto">{i.texto}{i.vezes > 1 && <span className="num ml-1.5 text-texto3">×{i.vezes}</span>}</p>
               <button aria-label="Fechar aviso" onClick={() => tirar(i.id)} className="text-texto3 hover:text-texto"><X className="h-4 w-4" /></button>
             </div>

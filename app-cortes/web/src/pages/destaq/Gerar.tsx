@@ -2,8 +2,8 @@
 // continuar mexendo; pronto, dá para assistir aqui e leva a Publicar.
 import { porcento } from '../../lib/destaq/porcento'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
-import { AlertTriangle, Check, CheckCircle2, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
+import type { ReactNode, RefObject } from 'react'
+import { AlertTriangle, Check, CheckCircle2, ChevronDown, Clock, Eye, Moon, Play, RotateCcw, Send, ShieldAlert, ShieldCheck, Smartphone, Square, Tv, Wand2 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { apiDestaq } from '../../api/destaq'
@@ -71,7 +71,6 @@ export function BotaoGerar() {
   const { projeto, render, controle, largura } = useEditor()
   const toast = useToast()
   const { mostrar: avisarPronto, fechar: fecharAviso, elemento: aviso } = useToastDesfazer(9000)
-  const { mandar } = useMandarGerar()
   const ancora = useRef<HTMLSpanElement>(null)
   const [aberto, setAberto] = useState(false)
   const [assistindo, setAssistindo] = useState(false)
@@ -93,7 +92,7 @@ export function BotaoGerar() {
   useEffect(() => {
     const acabou = antes.current === 'gerando' && !comPainel.current
     if (acabou && render?.estado === 'pronto') {
-      if ((render.rev ?? projeto.rev) < projeto.rev) avisarPronto('Vídeo pronto, sem o que você mudou depois.', () => void mandar(false), { rotulo: 'Gerar de novo', icone: RotateCcw })
+      if ((render.rev ?? projeto.rev) < projeto.rev) avisarPronto('Vídeo pronto, sem o que você mudou depois.', () => setAberto(true), { rotulo: 'Ver', icone: Eye })
       else if (versaoNova(projeto.id, qualGerada(render, projeto.rev, projeto.rev_gerada))) avisarPronto('Versão nova pronta. A de antes já foi postada.', () => setAberto(true), { rotulo: 'Ver', icone: Eye })
       else avisarPronto('Vídeo pronto. Está em Publicar e aqui no projeto.', () => setAssistindo(true), { rotulo: 'Assistir', icone: Play })
     }
@@ -291,13 +290,20 @@ function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: Previsa
   const { edl, salvar, ocupado, largura } = useEditor()
   const celular = largura === 'celular'
   const semVideo = edl.total_final <= 0, fechado = salvar === 'esperando_app'
+  const pe = useRef<HTMLDivElement>(null), [temMais, descer] = useTemMais(pe)
   return (
     <>
       {!semVideo && !fechado && <Tempo previsao={previsao} semNoite={s === 'erro'} />}
       {s === 'erro' && !semVideo && !fechado && <p className="mt-2.5 text-[13px] leading-[18px] text-texto2"><span className="font-medium text-texto">Modo seguro:</span> usa só o processador e demora mais. Tudo o que você pôs continua no vídeo.</p>}
       <p className="mt-2.5 text-[12px] leading-4 text-texto2">{semVideo ? 'Não sobrou vídeo para gerar: devolva algum pedaço.' : fechado ? (ocupado ? 'O app está ocupado. Dá para gerar assim que as suas mudanças entrarem.' : 'O app está fechado. Abra pelo atalho Destaq para gerar.') : ENTRA_TUDO}</p>
       {/* o resumo rola por trás: gerar está sempre à vista, até no celular deitado */}
-      <div data-rodape className={cx('sticky bottom-0 -mx-4 -mb-4 mt-3 flex flex-wrap justify-end border-t border-linha bg-painel px-4 py-3', s === 'erro' ? 'gap-1.5 [&>button]:px-3' : 'gap-2')}>
+      <div ref={pe} data-rodape className={cx('sticky bottom-0 -mx-4 -mb-4 mt-3 flex flex-wrap justify-end border-t border-linha bg-painel px-4 py-3', s === 'erro' ? 'gap-1.5 [&>button]:px-3' : 'gap-2')}>
+        {temMais && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-full flex h-14 items-end justify-center bg-gradient-to-t from-painel via-painel/85 to-transparent">
+            <button type="button" data-mais onClick={descer} className={cx('pointer-events-auto flex items-end px-4 pb-1.5 text-[12px] font-medium text-texto', celular ? 'h-11' : 'h-8')}>
+              <span className="inline-flex h-6 items-center gap-1 rounded-full border border-linha2 bg-painel3 px-2.5"><ChevronDown className="h-3.5 w-3.5 text-atencao" aria-hidden />Tem mais</span></button>
+          </div>
+        )}
         {/* deu erro: o outro jeito de tentar entra no lugar do "à noite", que erraria igual */}
         {s === 'erro' ? <Botao icone={ShieldCheck} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'seguro'} onClick={() => void mandar(false, true)}>Gerar no modo seguro</Botao>
           : <Botao icone={Moon} className={cx(celular && '!h-11 flex-1')} disabled={semVideo || fechado || indo === 'agora'} carregando={indo === 'noite'} onClick={() => void mandar(true)}>Gerar à noite</Botao>}
@@ -307,6 +313,22 @@ function Botoes({ s, mandar, indo, previsao }: { s: Situacao; previsao?: Previsa
       </div>
     </>
   )
+}
+
+/** Ainda há resumo atrás do rodapé? E como chegar nele. */
+function useTemMais(pe: RefObject<HTMLElement>): [boolean, () => void] {
+  const [tem, setTem] = useState(false)
+  useEffect(() => {
+    const caixa = pe.current?.closest<HTMLElement>('[role="dialog"]')
+    if (!caixa?.firstElementChild) return
+    const olhar = () => setTem(caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight > 8)
+    olhar()
+    caixa.addEventListener('scroll', olhar, { passive: true })
+    const o = new ResizeObserver(olhar)
+    o.observe(caixa); o.observe(caixa.firstElementChild)
+    return () => { caixa.removeEventListener('scroll', olhar); o.disconnect() }
+  }, [pe])
+  return [tem, () => { const c = pe.current?.closest('[role="dialog"]'); c?.scrollBy({ top: Math.max(80, c.clientHeight - (pe.current?.offsetHeight ?? 0) - 72), behavior: 'smooth' }) }]
 }
 
 /** Como o vídeo vai sair e o que fica de fora. */

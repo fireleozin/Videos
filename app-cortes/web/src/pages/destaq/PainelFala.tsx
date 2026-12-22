@@ -193,7 +193,8 @@ export function PainelFala() {
   return (
     <CtxFala.Provider value={{ escolha, modelo, edl, celular, preparo, muitos, forcar, mandar, irPara, marcar: () => marcar.current(vez.current) }}>
       <div className="dc-toque flex min-h-0 flex-1 flex-col">
-        <FalaTopo modelo={modelo} escolha={escolha} ouvindo={ouvindo >= 0 ? { n: ouvindo + 1, de: videos.length, feito: Math.min(1, (preparo[videos[ouvindo].id]?.fala.ate_s ?? 0) / videos[ouvindo].dur) } : null} mostrar={(k) => { mexeu.current = 0; mostrarPalavra.current(k, true); ir(k) }} />
+        <FalaTopo modelo={modelo} escolha={escolha} ouvindo={ouvindo >= 0 ? { n: ouvindo + 1, de: videos.length, feito: Math.min(1, (preparo[videos[ouvindo].id]?.fala.ate_s ?? 0) / videos[ouvindo].dur) } : null} mostrar={(k) => { mexeu.current = 0; mostrarPalavra.current(k, true); ir(k) }}
+          espiar={(k) => { mexeu.current = Date.now(); setSolto(relogio.tocando); mostrarPalavra.current(k, false) }} />
         <div className="relative min-h-0 flex-1">
           <div ref={caixa} tabIndex={0} role="group" aria-label="Fala do vídeo. Setas andam pelas palavras, Shift escolhe várias, Delete risca"
             className="dc-fala absolute inset-0 overflow-y-auto px-2 pb-4 pt-1 outline-none focus-visible:shadow-[inset_0_0_0_2px_rgb(var(--foco))]"

@@ -11,15 +11,35 @@ import type { Escolha, ModeloFala } from './fala'
 import { JEITOS, Ouvindo } from './FalaLista'
 import { Flutuante } from './Flutuante'
 
-export function FalaTopo({ modelo, escolha, ouvindo, mostrar }: { modelo: ModeloFala; escolha: Escolha; ouvindo: { n: number; de: number; feito: number } | null; mostrar: (k: number) => void }) {
+const ACHAR = 'destaq:achar-na-fala'
+/** Quem abre a aba Fala já com uma palavra na busca (o chat). O atraso é o tempo de a aba aparecer. */
+export const acharNaFala = (texto: string) => { setTimeout(() => window.dispatchEvent(new CustomEvent(ACHAR, { detail: texto })), 60) }
+
+export function FalaTopo({ modelo, escolha, ouvindo, mostrar, espiar }: { modelo: ModeloFala; escolha: Escolha; ouvindo: { n: number; de: number; feito: number } | null; mostrar: (k: number) => void; /** só rola a lista: o vídeo fica onde está */ espiar: (k: number) => void }) {
   const celular = useEditor().largura === 'celular'
   const [busca, setBusca] = useState('')
   const achados = useMemo(() => buscarNaFala(modelo, busca), [modelo, busca])
   const [n, setN] = useState(0)
   useEffect(() => { escolha.porAchados(achados); setN(0) }, [achados, escolha])
   useEffect(() => () => escolha.porAchados([]), [escolha])
+  // parou de escrever: a primeira achada aparece. Só quando a busca muda (riscar com a busca aberta não puxa a lista)
+  const primeira = useRef(-1), espera = useRef(0)
+  primeira.current = achados[0]?.[0] ?? -1
+  const vai = useRef(espiar)
+  vai.current = espiar
+  useEffect(() => {
+    if (!busca.trim()) return
+    espera.current = window.setTimeout(() => vai.current(primeira.current), 300)
+    return () => clearTimeout(espera.current)
+  }, [busca])
+  useEffect(() => {
+    const achar = (e: Event) => setBusca(String((e as CustomEvent).detail ?? ''))
+    window.addEventListener(ACHAR, achar)
+    return () => window.removeEventListener(ACHAR, achar)
+  }, [])
   const ir = (d: number) => {
     if (!achados.length) return
+    clearTimeout(espera.current)
     // o primeiro Enter fica no primeiro; os outros andam
     const atual = escolha.ler(), noAtual = achados[n] && Math.min(atual.a, atual.b) === achados[n][0]
     const k = noAtual ? (n + d + achados.length) % achados.length : n

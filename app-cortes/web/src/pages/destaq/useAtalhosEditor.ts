@@ -13,6 +13,10 @@ const escrevendo = (e: KeyboardEvent) => {
   return !!a && (a.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(a.tagName) && !(a instanceof HTMLInputElement && ['checkbox', 'radio'].includes(a.type)))
 }
 
+/** Ctrl+Z, Ctrl+Y ou Ctrl+Shift+Z com o campo do chat vazio (é onde o foco fica depois de mandar): não há texto para desfazer, vale o projeto */
+const voltaDoCampoVazio = (e: KeyboardEvent) => (e.ctrlKey || e.metaKey) && !e.altKey && (e.key.toLowerCase() === 'z' || (!e.shiftKey && e.key.toLowerCase() === 'y'))
+  && e.target instanceof HTMLTextAreaElement && !e.target.value && !!e.target.closest('[data-campo-chat]')
+
 export function useAtalhosEditor() {
   const ed = useEditor()
   const ref = useRef(ed)
@@ -28,11 +32,12 @@ export function useAtalhosEditor() {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return
       e.preventDefault()
       if (e.repeat) return
-      const { salvar: s, pendentes } = ref.current.controle.ler()
-      aviso.current.info(s === 'esperando_app' || s === 'erro' ? 'Guardado aqui. Entra no projeto assim que der.' : pendentes || s === 'salvando' ? 'Salvando…' : 'Tudo salvo')
+      const { salvar: s, pendentes, semGuarda } = ref.current.controle.ler()
+      if (s !== 'salvando' && !pendentes) aviso.current.ok('Tudo salvo')
+      else aviso.current.info(s === 'salvo' || s === 'salvando' ? 'Salvando…' : semGuarda ? 'Ainda não foi salvo. Não feche esta tela.' : 'Guardado aqui. Entra no projeto assim que der.')
     }
     const f = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || comJanela || escrevendo(e)) return
+      if (e.defaultPrevented || comJanela || (escrevendo(e) && !voltaDoCampoVazio(e))) return
       const x = ref.current, { relogio, edl } = x, k = e.key.toLowerCase()
       const feito = () => e.preventDefault()
       // liga e desliga: segurar a tecla vale uma vez só
@@ -43,7 +48,7 @@ export function useAtalhosEditor() {
           const marca = getSelection()
           if (k === 'c' && marca && !marca.isCollapsed && marca.toString()) return
           if (e.repeat && 'cvd'.includes(k)) { feito(); return }
-          if (k === 'c' || k === 'v' || k === 'd') { feito(); const r = (k === 'c' ? copiar : k === 'v' ? colar : duplicar)(x); if (r.texto) aviso.current.info(r.texto); return }
+          if (k === 'c' || k === 'v' || k === 'd') { feito(); const r = (k === 'c' ? copiar : k === 'v' ? colar : duplicar)(x); if (r.texto) aviso.current[r.ok ? 'ok' : 'info'](r.texto); return }
         }
         if (k === 'z') { feito(); if (e.shiftKey) x.controle.refazer(); else x.controle.desfazer() } else if (k === 'y') { feito(); x.controle.refazer() }
         return

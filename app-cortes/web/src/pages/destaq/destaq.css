@@ -43,9 +43,16 @@
 /* celular baixo, antes do primeiro pedido: o convite, os três exemplos e o microfone cabem juntos */
 @media (max-height: 700px) and (max-width: 559px) {
   .dc-grade[data-largura='celular'][data-formato][data-aba='chat']:has([data-primeira]) .dc-tela { height: 17dvh; }
+  /* e com uma pergunta esperando resposta no último cartão: os botões ficam no pé, e o que vai mudar aparece acima deles */
+  .dc-grade[data-largura='celular'][data-formato][data-aba='chat']:not([data-teclado], [data-linha-aberta]):has([role='log'] > div > :last-child :is([data-decidir], [data-largar], [data-regra])) .dc-tela { height: 17dvh; }
 }
 /* com a linha do tempo aberta, a prévia encolhe: as faixas são o motivo de abrir */
 .dc-grade[data-largura='celular'][data-linha-aberta][data-formato] .dc-tela { height: min(56.25vw, 26dvh); }
+/* em pé e com o teclado aberto: ficam o topo, um pouco do vídeo (se couber) e o que se escreve e lê. O resto volta com ele fechado */
+@media (max-width: 559px) {
+  .dc-grade[data-teclado] :is(.dc-abas, .dc-mini, [data-barra-previa]) { display: none; }
+  .dc-grade[data-largura='celular'][data-teclado][data-formato] .dc-tela { height: clamp(0px, 100dvh - 380px, 20dvh); }
+}
 .dc-so-deitado, .dc-so-apertado { display: none; }
 /* celular deitado: vídeo à esquerda; conversa, painéis e abas à direita. A largura mínima separa do celular em pé com o
    teclado aberto, que também fica baixo. A linha do tempo abre pelo botão da barra do vídeo */
@@ -74,16 +81,10 @@
 @media (max-height: 260px) and (min-width: 560px) {
   .dc-grade[data-largura='celular'] { grid-template-rows: 0 minmax(0, 1fr) 0; }
   .dc-grade[data-largura='celular'] :is(.dc-topo, .dc-abas) { display: none; }
+  /* e se escreve dentro de um cartão (o minuto e o segundo): o campo da conversa sai, para a pergunta caber */
+  .dc-grade .dc-chat:has([data-cartao] :is(input, textarea):focus) [data-campo-chat] { display: none; }
 }
 .dc-quadro { aspect-ratio: var(--dc-ar); width: min(100cqw, calc(100cqh * var(--dc-arn))); max-height: 100cqh; }
-/* celular: "Desfeito: …" numa linha só, no lugar do campo de escrever, para não cobrir o que acabou de mudar. O toque passa por ela */
-body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] {
-  position: fixed; left: 12px; right: 12px; bottom: calc(60px + env(safe-area-inset-bottom)); height: 46px; align-items: center; padding: 0 12px; pointer-events: none;
-}
-body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > button { display: none; }
-body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] > svg { margin-top: 0; }
-@media (max-height: 500px) and (min-width: 560px) { body:has(.dc-grade[data-largura='celular']) [data-avisos] > [data-aviso-de='desfazer'] { left: calc(50% + 12px); } }
 /* celular: "Cortar as pausas?" encosta embaixo, ao alcance do polegar, com botões do tamanho dos do cartão do chat */
 body:has(.dc-grade[data-largura='celular']) .fixed:has(> [role='dialog'] [data-confirmar]) { align-items: flex-end; padding: 12px 12px calc(12px + env(safe-area-inset-bottom)); }
 body:has(.dc-grade[data-largura='celular']) [data-confirmar] { flex-wrap: wrap; margin-top: 16px; }

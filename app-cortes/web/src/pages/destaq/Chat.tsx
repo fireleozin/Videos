@@ -130,12 +130,12 @@ export function mostrarCartao(id: string) {
 }
 
 function Minha({ m, deNovo }: { m: Mensagem; deNovo: () => void }) {
-  const { salvar, ocupado, discoCheio } = useEditor()
+  const { salvar, ocupado, discoCheio, semGuarda } = useEditor()
   const esperando = m.estado === 'mandando' && salvar === 'esperando_app'
   return (
     <div className="flex flex-col items-end gap-1">
       <p className="max-w-[88%] whitespace-pre-wrap break-words rounded-card rounded-br-[4px] border border-linha2 bg-painel3 px-3 py-2 text-[14px] leading-5 text-texto">{m.texto}</p>
-      {esperando ? <span role="status" className="flex items-center gap-1.5 text-[12px] text-atencao"><CloudOff className="h-3.5 w-3.5" aria-hidden />{discoCheio !== null ? 'Ainda não foi: o disco encheu. Seu pedido entra quando houver espaço.' : ocupado ? 'Guardado. O app está ocupado agora.' : 'Guardado. Entra quando o app abrir.'}</span>
+      {esperando ? <span role="status" className="flex items-start gap-1.5 text-[12px] leading-4 text-atencao"><CloudOff className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />{discoCheio !== null ? 'Ainda não foi: o disco encheu. Seu pedido entra quando houver espaço.' : semGuarda ? 'Ainda não foi guardado. Não feche esta tela.' : ocupado ? 'Guardado. O app está ocupado agora.' : 'Guardado. Entra quando o app abrir.'}</span>
         : m.estado === 'desfeita' ? <span role="status" className="text-[12px] text-texto2">Desfeito. Não vai entrar.</span>
         : m.estado === 'mandando' ? <Demora />
           : m.estado === 'erro' && <span className="flex items-center gap-2 text-[13px] text-texto2">Não foi.<Botao tam="sm" icone={RotateCcw} onClick={deNovo}>Tentar de novo</Botao></span>}

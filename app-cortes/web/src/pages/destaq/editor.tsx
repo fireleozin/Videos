@@ -159,11 +159,14 @@ export function ProvedorEditor({ controle, retrato, children }: { controle: Cont
     // se o provisório já tinha dado lugar a outro (duas mudanças seguidas), o de verdade aponta para esse outro
     for (const [tmp, id] of Object.entries(m)) { if (trocados.current[tmp]) trocados.current[id] = trocados.current[tmp]; else trocados.current[tmp] = id }
   }), [controle])
-  useEffect(() => controle.aoAvisar((t, tipo, chave) => (tipo === 'erro' ? toast.erro(t) : toast.info(t, chave))), [controle, toast])
+  // no celular, o do Desfazer mora na barra de cima, ao lado do botão (BarraTopo): embaixo ele taparia o campo e o Falar
+  useEffect(() => controle.aoAvisar((t, tipo, chave) => { if (tipo === 'erro') toast.erro(t); else if (!chave || largura !== 'celular') toast[tipo](t, chave) }), [controle, toast, largura])
 
   const setAba = useCallback((a: AbaEditor) => { if (a !== 'ajustar') abaAntes.current = a; setAbaCrua(a) }, [])
   // escolher abre Ajustar; soltar volta para onde a pessoa estava
   const escolher = useCallback((s: Selecao | null) => {
+    // frase marcada na conversa antes de escolher: o Ctrl+C passa a ser do que foi escolhido (num campo, a marca é de quem escreve)
+    if (s && !document.activeElement?.matches('input, textarea')) getSelection()?.removeAllRanges()
     setSelecao((x) => (x?.id === s?.id && x?.tipo === s?.tipo ? x : s))
     setAbaCrua((a) => (s ? 'ajustar' : a === 'ajustar' ? abaAntes.current : a))
   }, [])

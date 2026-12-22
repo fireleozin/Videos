@@ -10,12 +10,14 @@ const DEMORA_MS = 15000
 const PRIMEIRA_MS = 2500
 let jaOuviu = false
 export interface Demora { esperar: () => void; escrever: () => void }
+/** a pessoa está com o dedo na tela: não é "clique", nem "este PC" */
+export const toque = () => window.matchMedia('(pointer: coarse)').matches
 /** O que deu errado ao abrir o microfone, em português de gente. */
 function porQueNaoAbriu(e: unknown): string {
   const nome = (e as DOMException)?.name
-  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return 'Não achei um microfone neste PC.'
-  if (nome === 'NotReadableError' || nome === 'AbortError') return 'Outro programa está usando o microfone. Feche ele e tente de novo.'
-  return 'O microfone está bloqueado. Clique no cadeado ao lado do endereço e permita.'
+  if (nome === 'NotFoundError' || nome === 'OverconstrainedError') return toque() ? 'Não achei o microfone deste celular. Dá para escrever o pedido aqui.' : 'Não achei um microfone neste PC.'
+  if (nome === 'NotReadableError' || nome === 'AbortError') return `Outro ${toque() ? 'app' : 'programa'} está usando o microfone. Feche ele e tente de novo.`
+  return toque() ? 'O microfone está bloqueado. Libere nas permissões do navegador.' : 'O microfone está bloqueado. Clique no cadeado ao lado do endereço e permita.'
 }
 export const EXEMPLOS_PEDIDO = 'Ex.: foque na parte da tarde · quero um corte só da história do brinco · mais engraçado, menos números · edição completa com ritmo rápido'
 /** exemplo da revisão da Edição completa (um vídeo só, montado) */
@@ -156,7 +158,7 @@ export function BotaoMicrofone({ aoTexto, desativado, aoAviso, exemploMock, rotu
         soltarMicrofone()
         const blob = new Blob(partes.current, { type: r.mimeType || 'audio/webm' })
         if (descartar.current) { setEstado({ fase: 'parado' }); aoTerminar?.(false) }
-        else if (blob.size < 800) { setEstado({ fase: 'erro', msg: 'A gravação ficou curta demais. Clique para gravar, fale e clique de novo para parar.' }); aoTerminar?.(false) }
+        else if (blob.size < 800) { setEstado({ fase: 'erro', msg: toque() ? 'A gravação ficou curta demais. Toque para gravar, fale e toque de novo para parar.' : 'A gravação ficou curta demais. Clique para gravar, fale e clique de novo para parar.' }); aoTerminar?.(false) }
         else void enviar(blob)
       }
       rec.current = r

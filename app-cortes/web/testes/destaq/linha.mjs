@@ -182,6 +182,33 @@ const blocos = {
     await p.keyboard.press('Control+c'); await p.keyboard.press('l'); await p.keyboard.press('l'); await p.keyboard.press('Control+v'); await p.waitForTimeout(500)
     t.conferir('pôr texto, clicar na peça, Ctrl+C e Ctrl+V: entra outro igual', await itens.count() === 2 && /Seu texto/i.test(await itens.nth(1).getAttribute('aria-label')), await itens.count()); await p.context().close()
   },
+  async copiarComFrase() {      // frase marcada na conversa e depois uma peça escolhida: Ctrl+C é da peça
+    const p = await t.editor(); await p.waitForTimeout(400)
+    await p.evaluate(() => { const x = document.querySelector('.dc-chat p, .dc-chat li, .dc-chat span'); getSelection().selectAllChildren(x) }); t.conferir('há uma frase marcada', !!(await p.evaluate(() => getSelection().toString().trim())))
+    const n = await p.locator('.dc-linha [data-chave^="item:"]').count(); await p.locator('.dc-linha [data-chave^="item:"]').first().click(); await p.waitForTimeout(150)
+    await p.keyboard.press('Control+c'); await p.keyboard.press('Home'); await p.keyboard.press('Control+v'); await p.waitForTimeout(500)
+    t.conferir('frase marcada no chat não rouba o Ctrl+C da peça', await p.locator('.dc-linha [data-chave^="item:"]').count() === n + 1); await p.context().close()
+  },
+  ...Object.fromEntries([[1366, 688], [390, 844]].map(([w, h]) => [`marcas${w}`, async () => {      // o aviso do borrão não tapa o nome dele nem a peça ao lado
+    const dedo = w < 500, p = await t.editor({ largura: w, altura: h, dedo, rota: '/destaq-cut/exemplo?cenario=destaq-borrao-paradas' })
+    if (dedo) await p.getByRole('button', { name: /abrir a linha/ }).tap()
+    await p.waitForTimeout(800)
+    const olhar = () => p.evaluate(() => {
+      const c = (e) => e.getBoundingClientRect(), cruza = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 1 && b.top < a.bottom - 1, ruins = [], pecas = [...document.querySelectorAll('[data-chave^="desfoque:"], .dc-linha [data-chave^="item:"]')]
+      const marcas = [...document.querySelectorAll('[data-parada]')]
+      for (const m of marcas) { const v = c(m.querySelector('svg') ? m : m.firstElementChild), nome = m.getAttribute('aria-label')
+        for (const x of pecas) { const s = [...x.querySelectorAll('span.truncate')].find((q) => q.textContent); if (!s) continue; const r = document.createRange(); r.selectNodeContents(s); const l = c(r), k = c(s); if (cruza(v, { left: l.left, right: Math.min(l.right, k.right), top: l.top + 3, bottom: l.bottom - 3 })) ruins.push(`${nome} sobre ${s.textContent}`) }
+        for (const o of marcas) if (o !== m && cruza(v, c(o.querySelector('svg') ? o : o.firstElementChild))) ruins.push(`${nome} sobre outra marca`) }
+      return { n: marcas.length, ruins, nomes: pecas.map((x) => x.textContent) }
+    })
+    let r = await olhar(); t.conferir(`${w}: aviso do borrão não cai em cima de nome nem de outro aviso`, r.n >= (dedo ? 2 : 4) && !r.ruins.length, JSON.stringify(r)); await t.foto(p, `marcas-${w}`)
+    await p.evaluate(async () => { const { apiDestaq } = await import('/src/api/destaq.ts'); await apiDestaq.ops('exemplo', { uid: 'marcas', rev_base: 0, por: 'mao', grupo: null, ops: [{ op: 'efeito.inserir', tipo: 'zoom', video: 'V1', inicio: 14.2, fim: 17.5, intensidade: 'media' }] }); window.dispatchEvent(new Event('focus')) })
+    await p.locator('.dc-linha [data-chave^="item:"]').first().waitFor({ timeout: 5000 }); await p.waitForTimeout(300); r = await olhar(); const lado = await p.evaluate(() => { const z = document.querySelector('.dc-linha [data-chave^="item:"]').getBoundingClientRect(), m = document.querySelector('[data-parada="troca"]').getBoundingClientRect(); return z.top === m.top ? z.left - m.right : 1 })
+    t.conferir(`${w}: com um efeito colado depois, o aviso fica dentro do borrão dele`, lado >= -0.5 && !r.ruins.length, `${lado} ${JSON.stringify(r)}`); await t.foto(p, `marcas-colado-${w}`)
+    await p.locator('[data-chave^="desfoque:"]').first().click({ position: { x: 14, y: 8 } }); await p.waitForTimeout(400); if (dedo && await p.getByRole('button', { name: /abrir a linha/ }).count()) { await p.getByRole('button', { name: /abrir a linha/ }).tap(); await p.waitForTimeout(500) } r = await olhar(); t.conferir(`${w}: nem com o borrão escolhido`, !r.ruins.length, JSON.stringify(r)); await t.foto(p, `marcas-escolhido-${w}`)
+    for (let k = 0; k < 3; k++) { await p.getByRole('button', { name: 'Aproximar (tecla +)' }).click({ timeout: 2000 }).catch(() => p.keyboard.press('+')); await p.waitForTimeout(400); r = await olhar(); if (r.ruins.length) break }
+    t.conferir(`${w}: nem de perto`, !r.ruins.length, JSON.stringify(r)); await t.foto(p, `marcas-perto-${w}`); await p.context().close()
+  }])),
   async teclado() {
     const p = await t.editor()
     const n = await p.locator('.dc-linha [data-chave][tabindex="0"]').count(); t.conferir('um só ponto de entrada do Tab', n === 1, n)

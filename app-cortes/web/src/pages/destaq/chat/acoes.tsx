@@ -13,6 +13,7 @@ import { DUR_PADRAO } from '../../../lib/destaq/ops.ts'
 import { useEditor } from '../editor'
 import { plural } from '../nomes'
 import { naAgulha, porEEscolher } from '../paineis/comum'
+import { acharNaFala } from '../paineis/FalaTopo'
 import { EFEITOS, opDoEfeito, pedirArea } from '../paineis/Efeitos'
 import { pedirArquivo } from '../TrazerArquivo'
 
@@ -71,7 +72,8 @@ const quantosDe = (b: BotaoChat) => Math.min(50, Math.max(1, Math.floor(Number(b
 
 /** `pedido`: o que este cartão pôs no vídeo (o zoom que "Escolher o ponto" mira) */
 /** `reabrir`: a pergunta que a pessoa deixou de lado volta a esperar resposta */
-export function useAcoes({ responderAqui, pedido, reabrir }: { responderAqui?: (opcao: string) => void; pedido?: number | null; reabrir?: () => void }): (b: BotaoChat) => Acao | null {
+/** `frase`: o que a pessoa pediu (a palavra que ela disse já vai procurada na Fala) */
+export function useAcoes({ responderAqui, pedido, reabrir, frase }: { frase?: string; responderAqui?: (opcao: string) => void; pedido?: number | null; reabrir?: () => void }): (b: BotaoChat) => Acao | null {
   const ed = useEditor()
   const { projeto, controle, podeDesfazer, podeRefazer, verMomento, relogio, edl, largura, itemEscolhido, fala, render, preparo } = ed
   const nav = useNavigate()
@@ -81,6 +83,11 @@ export function useAcoes({ responderAqui, pedido, reabrir }: { responderAqui?: (
   const ouvirDeNovo = useOuvirDeNovo()
 
   const abrirFala = () => { relogio.pausar(); ed.abrirLinha(false); ed.setAba('fala') }
+  const abrirNaPalavra = () => {
+    abrirFala()
+    const q = palavraDita(frase ?? '', fala)
+    if (q) acharNaFala(q)
+  }
   // no celular abre a linha do tempo junto: é nela que se vê onde a música entrou
   const colocar = (tela: 'musica' | 'narracao') => {
     if (ed.foco) ed.setFoco(false)
@@ -145,8 +152,8 @@ export function useAcoes({ responderAqui, pedido, reabrir }: { responderAqui?: (
       case 'texto': return temVideo ? { rotulo: 'Escrever aqui', icone: Type, fazer: () => naHora((a) => ({ op: 'texto.inserir', ...a, fim: a.inicio + DUR_PADRAO.texto, texto: 'Seu texto' })) } : null
       case 'zoom': return temVideo ? { rotulo: 'Zoom aqui', icone: ZoomIn, fazer: () => naHora((a) => opDoEfeito(EFEITOS.find((x) => x.id === 'zoom')!, a)) } : null
       case 'pausas': return temFala(fala, projeto) ? { rotulo: 'Ver as pausas', icone: Pause, fazer: abrirFala } : null
-      case 'palavra': return temFala(fala, projeto) ? { rotulo: 'Tocar na palavra', icone: TextSelect, fazer: abrirFala } : null
-      case 'riscar': return temFala(fala, projeto) ? { rotulo: 'Riscar na fala', icone: Strikethrough, fazer: abrirFala } : null
+      case 'palavra': return temFala(fala, projeto) ? { rotulo: 'Tocar na palavra', icone: TextSelect, fazer: abrirNaPalavra } : null
+      case 'riscar': return temFala(fala, projeto) ? { rotulo: 'Riscar na fala', icone: Strikethrough, fazer: abrirNaPalavra } : null
       case 'voz_alta': { const ops = opsVozAlta(projeto); return ops.length ? { rotulo: 'Aumentar a voz', icone: Volume2, fazer: () => ed.mandar(ops) } : null }
       case 'adicionar_video': return { rotulo: 'Adicionar vídeo', icone: FileVideo, fazer: () => window.dispatchEvent(new Event('destaq:adicionar-video')) }
       // duplicar o projeto inteiro ainda não existe: só o que está escolhido na linha do tempo
@@ -169,6 +176,14 @@ export function useAcoes({ responderAqui, pedido, reabrir }: { responderAqui?: (
       default: return null
     }
   }
+}
+/** "tira a palavra café do vídeo" → "café": o começo do que vem depois de "palavra" (ou de "risca") que existe na fala. */
+function palavraDita(frase: string, fala: ReturnType<typeof useEditor>['fala']): string {
+  const limpa = (t: string) => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, '').trim()
+  const ditas = Object.values(fala ?? {}).map((v) => ` ${v.frases.flatMap((f) => f.palavras).map((p) => limpa(p[2])).join(' ')} `)
+  const ws = (/(?:\bpalavras?|\brisca[r]?(?: a| o)?)\s+(.+)$/i.exec(frase)?.[1] ?? '').split(/\s+/).filter((w) => limpa(w))
+  for (let k = ws.length; k > 0; k--) if (ditas.some((d) => d.includes(` ${ws.slice(0, k).map(limpa).join(' ')} `))) return ws.slice(0, k).join(' ').replace(/^["'“]+|["'”.,!?]+$/g, '')
+  return ''
 }
 /** fala da câmera: a da narração gravada é só para ler, sem riscar nem pausas */
 const temFala = (f: ReturnType<typeof useEditor>['fala'], p: Projeto) => p.videos.some((v) => (f?.[v.id]?.frases.length ?? 0) > 0)

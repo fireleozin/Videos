@@ -8,7 +8,7 @@ import { novoUid } from '../../../lib/destaq/controle'
 import { useEditor } from '../editor'
 import type { Editor } from '../editor'
 import { mmssCurto, nomeDesfoque, plural } from '../nomes'
-import { estaCerto, fraseDa, useParadas } from '../previa/alvo'
+import { aCoisa, estaCerto, fraseDa, useParadas } from '../previa/alvo'
 import { marcarDeNovo } from '../previa/marcarDeNovo'
 import { Secao, semFoco, useGrupo, useLento } from './comum'
 import { Moldura, Tempos } from './Moldura'
@@ -44,7 +44,7 @@ export function AjusteDesfoque({ d }: { d: Desfoque }) {
   const agora = { ...d, ...local }, dedo = ed.largura === 'celular'
   return (
     <Moldura icone={Droplets} cor="text-tl-efeito" nome={nomeDesfoque(d)} onde={agora} fora apagar={() => { mandar([{ op: 'desfoque.apagar', id: d.id }]); escolher(null) }}>
-      {d.estado === 'seguindo' && <p role="status" data-borrao="seguindo" className="flex items-center gap-2 px-3 pb-2.5 pt-3 text-[13px] leading-5 text-texto2"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Seguindo o alvo…</p>}
+      {d.estado === 'seguindo' && <p role="status" data-borrao="seguindo" className="flex items-center gap-2 px-3 pb-2.5 pt-3 text-[13px] leading-5 text-texto2"><Loader2 className="h-4 w-4 shrink-0 motion-safe:animate-spin" aria-hidden />Seguindo {aCoisa(d.motivo)}…</p>}
       {paradas.map((x) => <div key={x.chave} data-borrao={x.motivo} role="alert" className="px-3 pt-3"><Aviso tipo="alerta">
         <button type="button" {...semFoco} onClick={() => ed.irPara(d.video, x.s)} title="Ir para este ponto do vídeo" aria-label={`Ir para ${mmssCurto(x.t)}`} className={cx('num mr-1.5 rounded font-medium underline decoration-linha2 underline-offset-[3px] hover:decoration-texto', dedo && 'h-11 min-w-[44px]')}>{mmssCurto(x.t)}</button><span>{fraseDa(x)}</span>
         <span className="mt-2 flex flex-wrap gap-1.5"><Botao tam="sm" icone={SquareDashedMousePointer} className={dedo ? '!h-11' : undefined} {...semFoco} onClick={() => marcarDeNovo(ed, d, x)}>Marcar de novo</Botao>

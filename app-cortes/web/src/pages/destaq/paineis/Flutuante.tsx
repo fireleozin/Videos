@@ -4,6 +4,16 @@ import type { ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from '../../../lib/formato'
 
+// Clique ou toque duplo: o primeiro troca o que está no quadro, e o segundo cairia no que acabou de aparecer debaixo do dedo.
+// Vale para o mesmo lugar da tela, logo em seguida; o teclado (detail 0) não entra na conta.
+let ultimo = { x: 0, y: 0, em: -1e4 }, trocouEm = 0
+if (typeof window !== 'undefined') window.addEventListener('click', (e) => {
+  if (!e.detail) return
+  const u = ultimo
+  if (trocouEm >= u.em && e.timeStamp - u.em < 500 && Math.hypot(e.clientX - u.x, e.clientY - u.y) < 24 && (e.target as Element).closest?.('[data-flutuante]')) { e.preventDefault(); e.stopPropagation() }
+  else ultimo = { x: e.clientX, y: e.clientY, em: e.timeStamp }
+}, true)
+
 export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc, children, className, chave }:
   { ancora: RefObject<HTMLElement>; fechar: () => void; rotulo: string; /** celular: folha embaixo */ folha?: boolean; largura?: number
     /** devolve true quando o Esc só voltou um passo */
@@ -13,6 +23,7 @@ export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc,
   const f = useRef({ fechar, aoEsc })
   f.current = { fechar, aoEsc }
 
+  useLayoutEffect(() => { trocouEm = performance.now() }, [chave])
   useLayoutEffect(() => {
     if (folha) { setLugar({}); return }
     let subiu = false
@@ -78,7 +89,7 @@ export function Flutuante({ ancora, fechar, rotulo, folha, largura = 280, aoEsc,
     if (!e.ctrlKey && !e.metaKey) e.stopPropagation()
   }
   const quadro = (
-    <div ref={ref} role="dialog" aria-modal={folha || undefined} aria-label={rotulo} tabIndex={-1} onKeyDown={teclas} style={lugar}
+    <div ref={ref} data-flutuante role="dialog" aria-modal={folha || undefined} aria-label={rotulo} tabIndex={-1} onKeyDown={teclas} style={lugar}
       className={cx('dc-toque fixed z-40 flex flex-col overflow-hidden border border-linha2 bg-painel shadow-flutua outline-none',
         folha ? 'inset-x-0 bottom-0 max-h-[78dvh] [@media(max-height:500px)]:max-h-[92dvh] rounded-t-2xl pb-[env(safe-area-inset-bottom)]' : 'animate-entra rounded-xl', className)}>
       <div className="flex min-h-0 flex-1 flex-col">{children}</div>

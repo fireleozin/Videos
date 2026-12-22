@@ -7,6 +7,7 @@ import { Notificacoes } from '../../components/Notificacoes'
 import { Botao, BotaoIcone } from '../../components/ui'
 import { cx } from '../../lib/formato'
 import { useEditor } from './editor'
+import type { Editor } from './editor'
 import { BotaoGerar } from './Gerar'
 import { SeloProtecoes } from './EstadosEditor'
 
@@ -16,7 +17,7 @@ export function BarraTopo() {
   const { controle, podeDesfazer, podeRefazer, largura, verMomento, momento, edl } = useEditor()
   const nav = useNavigate()
   const celular = largura === 'celular'
-  const quad = cx('border border-linha/70', celular && '!h-11 !w-11')
+  const quad = cx('border border-linha/70', celular && '!h-11 !w-11'), recado = useRecadoDaVolta(controle, celular)
   return (
     <div className={cx('flex h-full items-center px-2 min-[1000px]:px-3', celular ? 'gap-1.5' : 'gap-2')}>
       {celular ? <BotaoIcone icone={ChevronLeft} rotulo="Projetos" className="!h-11 !w-9" onClick={() => nav('/destaq-cut')} />
@@ -26,13 +27,28 @@ export function BarraTopo() {
         <BotaoIcone icone={Redo2} rotulo="Refazer (Ctrl+Y)" className={quad} disabled={!podeRefazer} onMouseDown={semRoubarFoco} onClick={() => controle.refazer()} />
       </div>
       {/* depois dos botões: o texto muda de largura a cada mudança e não pode empurrar o Desfazer */}
-      {celular ? <div className="flex min-w-0 flex-1 items-center gap-1"><NomeProjeto /><Salvo /></div> : <><Salvo /><span className="flex-1" /></>}
+      {celular ? <>
+        <div className={cx('flex min-w-0 flex-1 items-center gap-1', recado && 'hidden')}><NomeProjeto /><Salvo /></div>
+        <p role="status" data-aviso-de="desfazer" className={cx('line-clamp-3 min-w-0 flex-1 px-1 text-[12px] leading-[14px] text-texto [overflow-wrap:anywhere]', !recado && 'sr-only')}>{recado}</p>
+      </> : <><Salvo /><span className="flex-1" /></>}
       {largura === 'pc' && <SeloProtecoes />}
       {!celular && <><ChipAtividade curto /><Notificacoes /></>}
       {!celular && <Botao tam="sm" icone={Eye} disabled={momento || edl.total_final <= 0} onMouseDown={semRoubarFoco} onClick={verMomento} title="Mostra 10 segundos com tudo pronto, igual ao vídeo final">Ver este momento</Botao>}
       <BotaoGerar />
     </div>
   )
+}
+
+/** Celular: "Desfeito: …" aparece aqui, ao lado do botão, no lugar do nome do projeto. */
+function useRecadoDaVolta(controle: Editor['controle'], celular: boolean): string {
+  const [texto, setTexto] = useState('')
+  useEffect(() => {
+    if (!celular) return
+    let r: ReturnType<typeof setTimeout>
+    const soltar = controle.aoAvisar((t, tipo, chave) => { if (chave !== 'desfazer' || tipo === 'erro') return; clearTimeout(r); setTexto(t); r = setTimeout(() => setTexto(''), 3200) })
+    return () => { soltar(); clearTimeout(r); setTexto('') }
+  }, [controle, celular])
+  return texto
 }
 
 /** Clique no nome para trocar. Enter ou sair do campo guarda; Esc desiste. */
@@ -57,8 +73,9 @@ function NomeProjeto() {
 }
 
 function Salvo() {
-  const { salvar, ocupado, pendentes, largura } = useEditor()
+  const { salvar, ocupado, pendentes, semGuarda, largura } = useEditor()
   const classe = 'flex shrink-0 items-center gap-1.5 text-[12px]', curto = largura === 'celular' ? 'sr-only' : undefined
+  if (semGuarda && pendentes > 0 && salvar !== 'salvo' && salvar !== 'salvando') return <span className={`${classe} text-erro`} title="Não feche esta tela: suas mudanças ainda não foram guardadas"><AlertTriangle className="h-3.5 w-3.5" /><span className={curto}>Não salvou</span></span>
   if (salvar === 'esperando_app') return <span className={`${classe} text-atencao`} title={ocupado ?? 'Sem conexão com o app. Entram quando ele abrir'}><CloudOff className="h-3.5 w-3.5" /><span className={curto}>{!pendentes ? (ocupado ? 'App ocupado' : 'Sem conexão') : pendentes === 1 ? '1 guardada' : `${pendentes} guardadas`}</span></span>
   if (salvar === 'erro') return <span className={`${classe} text-erro`} title="Uma mudança não entrou no app. Ela está guardada aqui"><AlertTriangle className="h-3.5 w-3.5" /><span className={curto}>Não salvou</span></span>
   if (salvar === 'salvando') return <span className={`${classe} text-texto3`}><Loader2 className="h-3.5 w-3.5 animate-spin" /><span className="max-[1279px]:sr-only">Salvando</span></span>

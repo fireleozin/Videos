@@ -1,6 +1,6 @@
 // A barra em cima da linha do tempo: colocar, dividir, apagar, copiar e o zoom.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CopyPlus, Maximize2, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
+import { CopyPlus, Maximize2, Music2, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import type { Op } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
@@ -12,6 +12,7 @@ import { opsDeApagar, useEditor } from '../editor'
 import type { Editor } from '../editor'
 import { Colocar } from '../Colocar'
 import { duracao, ehNarracao, mmssd } from '../nomes'
+import { useBaixando } from '../paineis/chegando'
 import { BASTA, comEspaco } from '../paineis/comum'
 import { BotaoNome } from './BotaoNome'
 import { musicaDe } from './tempo'
@@ -47,7 +48,7 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
   const ed = useEditor()
   const toast = useToast()
   const { selecao: s, largura, mandar, escolher, projeto, edl, relogio } = ed
-  const celular = largura === 'celular'
+  const celular = largura === 'celular', vindo = useBaixando(ed.id)
   const semFoco = (e: React.MouseEvent) => e.preventDefault()
   const devolver = s?.tipo === 'cortado' || s?.tipo === 'risco'
   const dividir = () => { const o = paraOrigem(edl, relogio.t); if (o) mandar([{ op: 'trecho.dividir', trecho: o.trecho, em: o.s }]) }
@@ -57,7 +58,7 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
     if (!op) { if (s?.tipo === 'musica') toast.info('Não há espaço para a cópia sem tocar junto com a outra. Pare o vídeo onde a música não toca e copie de novo.'); return }
     mandar([op])
     // a cópia pode ter caído longe da vista: diz onde
-    if (s?.tipo !== 'trecho') toast.info(`A cópia entrou em ${mmssd(finalMaisPerto(edl, op.video as string, op.inicio as number))}.`)
+    if (s?.tipo !== 'trecho') toast.ok(`A cópia entrou em ${mmssd(finalMaisPerto(edl, op.video as string, op.inicio as number))}.`)
   }
   const item = s?.tipo === 'item' ? projeto.itens.find((i) => i.id === s.id) : null, musica = s?.tipo === 'musica' ? projeto.musicas.find((m) => m.id === s.id) : null
   const inteiro = !!(item ?? musica)?.inteiro
@@ -77,7 +78,12 @@ export function BarraLinha({ janelaDe, zoom, verTudo, pertoDoFim, dica }: {
         ? <Botao tam="sm" className={celular ? '!h-11' : undefined} icone={Undo2} onMouseDown={semFoco} onClick={apagar}>{s.tipo === 'cortado' ? `Devolver ${duracao(s.fim - s.inicio)}` : 'Devolver a palavra'}</Botao>
         : acao(Trash2, s?.tipo !== 'trecho' ? 'Apagar' : celular ? 'Tirar' : 'Tirar pedaço', s?.tipo === 'trecho' ? 'Este pedaço sai do vídeo (Delete)' : podeApagar ? 'Apaga o que está escolhido (Delete)' : 'Escolha algo na linha do tempo para apagar', apagar, !podeApagar)}
       {!devolver && !(celular && !s) && acao(CopyPlus, 'Copiar', podeCopiar ? `${nomeCopiar} escolhido` : inteiro ? `Já ${musica || item?.midia === 'som' ? 'toca' : 'aparece'} no vídeo todo` : 'Escolha algo na linha do tempo para copiar', copiar, !podeCopiar)}
-      <div className="min-w-0 flex-1">{dica && <Dica texto={dica} />}</div>
+      <div className={cx('flex-1', !(celular && vindo) && 'min-w-0')}>{vindo ? (
+        <button type="button" data-baixando title={vindo.frase} aria-label={`${vindo.frase}. Ver em Música`} onMouseDown={semFoco} onClick={() => window.dispatchEvent(new CustomEvent('destaq:colocar', { detail: 'musica' }))}
+          className={cx('flex max-w-full items-center gap-1 rounded-lg px-2 text-[12px] leading-4 text-texto2 hover:bg-painel2 hover:text-texto', celular ? 'h-11' : 'h-7')}>
+          <Music2 className="h-3.5 w-3.5 shrink-0 text-tl-musica" aria-hidden />{!celular && <span className="truncate">Baixando {vindo.nome}</span>}<span className="num shrink-0">{vindo.porcento}%</span>
+        </button>
+      ) : dica && <Dica texto={dica} />}</div>
       {(!celular || !s) && <div className={`flex items-center ${celular ? 'gap-[3px]' : 'ml-1.5 gap-1'}`}>
         <BotaoIcone icone={ZoomOut} rotulo="Afastar (tecla −)" className={lupa} disabled={pertoDoFim.menos} onMouseDown={semFoco} onClick={() => zoom(1 / 1.6)} />
         <BotaoIcone icone={ZoomIn} rotulo="Aproximar (tecla +)" className={lupa} disabled={pertoDoFim.mais} onMouseDown={semFoco} onClick={() => zoom(1.6)} />

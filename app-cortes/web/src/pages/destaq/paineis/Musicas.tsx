@@ -107,7 +107,8 @@ export function ListaMusicas({ canal, op, escolher, verbo = 'Pôr', dedo }:
         {buscando && !achadas && <div className="space-y-2 p-1.5" role="status" aria-label="Buscando no YouTube"><Esqueleto className="h-10 w-full" /><Esqueleto className="h-10 w-full" /></div>}
         {achadas && !livres && !b.aviso_aceito && (
           <div className={cx('px-1.5 pt-2 [&_.bg-primario]:!h-auto [&_.bg-primario]:!whitespace-normal [&_.bg-primario]:!py-1.5', dedo ? '[&_.bg-primario]:!min-h-11' : '[&_.bg-primario]:!min-h-9')} data-risco>
-            <AvisoRiscoMusica nomeCanal={canais.nomeDe(canal || b.canal) || canal || b.canal} aoAceitar={() => void aceitar()} aceitando={aceitando} />
+            <AvisoRiscoMusica nomeCanal={canais.nomeDe(canal || b.canal) || canal || b.canal} aoAceitar={() => void aceitar()} aceitando={aceitando}
+              semRisco={temLivre ? <Botao icone={ShieldCheck} className={alto} onClick={() => { setQ(''); setSoLivres(true) }}>Ver só as sem risco</Botao> : <span className="text-[12px] text-texto3">Prefere sem risco? Veja “Onde baixar músicas livres”, no fim desta lista.</span>} />
           </div>
         )}
         {achadas && !livres && <>
@@ -166,14 +167,14 @@ function LinhaAchada({ r, daqui, pode, vindo, pedindo, verbo, dedo, usar, baixar
     setAbrindo(true)
     try { const p = await apiMusica.previa(r); setUrl(p.url); alternarAudio(p.url, p.segundos) } catch (e) { toast.erro(e) } finally { setAbrindo(false) }
   }
-  const nao = r.longa ? 'Passa de 20 min: escolha a música sozinha.' : r.ao_vivo ? 'É ao vivo: não dá para baixar.' : ''
+  const nao = r.longa ? 'Passa de 20 min. Procure uma música só, não uma coletânea.' : r.ao_vivo ? 'É ao vivo: não dá para baixar.' : ''
   const alto = dedo ? '!h-11' : undefined
   return (
     <li className="flex items-center gap-2 rounded-[10px] px-1.5 py-1 hover:bg-painel2">
       <BotaoTocar url={url} rotulo={`20 segundos de ${r.titulo}`} carregando={abrindo} onClick={() => void ouvir()} className={dedo ? 'h-11 w-11' : undefined} />
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-[13px] leading-[18px] text-texto [overflow-wrap:anywhere]" title={r.titulo}>{r.titulo}</span>
-        <span className="num block truncate text-[12px] leading-4 text-texto3">{abrindo ? 'preparando 20 segundos…' : nao || [r.autor, mmssMusica(r.duracao)].filter(Boolean).join(' · ')}</span>
+        <span className={cx('num block text-[12px] leading-4 text-texto3', !nao && 'truncate')}>{abrindo ? 'preparando 20 segundos…' : nao || [r.autor, mmssMusica(r.duracao)].filter(Boolean).join(' · ')}</span>
       </span>
       {daqui ? <Botao tam="sm" className={alto} aria-label={`${verbo} ${r.titulo}`} onClick={() => usar(daqui)}>{verbo}</Botao>
         : vindo ? <span className="shrink-0 pr-1 text-[12px] text-texto2">Baixando</span>

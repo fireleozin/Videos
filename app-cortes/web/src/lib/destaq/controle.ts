@@ -44,6 +44,8 @@ export interface Retrato {
   /** quantas coisas (mudanças e pedidos) ainda não chegaram ao app */
   pendentes: number; conversa: Mensagem[]
   podeDesfazer: boolean; podeRefazer: boolean
+  /** o navegador não deixou guardar a fila (cheio ou bloqueado): fechar a tela perde o que ainda não foi para o app */
+  semGuarda: boolean
 }
 export interface ApiProjeto {
   abrir(id: string): Promise<AbrirProjeto>
@@ -102,18 +104,35 @@ function fraseOcupado(e: unknown): string {
   return /guardad/i.test(dita) ? dita : `${dita.replace(/[.!\s]+$/, '')}. Suas mudanças estão guardadas.`
 }
 
-const LISTAS = ['videos', 'trechos', 'itens', 'riscos', 'volumes', 'musicas', 'desfoques', 'placas_ignoradas', 'regras', 'pedidos', 'pendencias', 'refazer'] as const
+type Registro = Record<string, unknown>
+const NO_TEMPO = ['video', 'inicio', 'fim']
+/** Por lista: o que um registro precisa ter para a tela o usar, e o que vale quando o resto falta. */
+const LISTAS: Record<string, { precisa: string[]; falta?: Registro }> = {
+  videos: { precisa: ['id', 'dur'], falta: { nome: 'Vídeo', w: 1080, h: 1920 } }, trechos: { precisa: ['id', ...NO_TEMPO] }, itens: { precisa: ['id', 'tipo', ...NO_TEMPO] },
+  riscos: { precisa: ['id', ...NO_TEMPO], falta: { texto: '' } }, volumes: { precisa: NO_TEMPO, falta: { ganho_db: 0 } }, musicas: { precisa: ['id', 'faixa'], falta: { nome: '', comeco: 0, volume: 'medio', ajuste: 0 } },
+  desfoques: { precisa: ['id', ...NO_TEMPO, 'x', 'y', 'w', 'h'], falta: { motivo: '' } }, placas_ignoradas: { precisa: NO_TEMPO }, dados_ignorados: { precisa: NO_TEMPO }, regras: { precisa: ['id', 'chave'] },
+  pedidos: { precisa: ['n'], falta: { frase: '', resumo: '', alvos: [] } }, pendencias: { precisa: ['id', 'n', 'resposta'] },
+}
+/** Um registro estragado não pode impedir o projeto inteiro de abrir: sai da tela (no projeto ele continua). O que falta e tem
+ *  valor de fábrica entra com ele. */
+function sadios(l: unknown, { precisa, falta }: { precisa: string[]; falta?: Registro }): Registro[] {
+  const tem = (v: unknown) => (typeof v === 'number' ? Number.isFinite(v) : !!v)
+  return (Array.isArray(l) ? (l as (Registro | null)[]) : []).filter((x): x is Registro => !!x && precisa.every((k) => tem(x[k])))
+    .map((x) => { const vazios = Object.keys(falta ?? {}).filter((k) => (x[k] ?? null) === null); return vazios.length ? { ...x, ...Object.fromEntries(vazios.map((k) => [k, falta![k]])) } : x })
+}
 /** Projeto antigo ou incompleto: o que falta entra vazio, num lugar só, e nenhuma parte da tela precisa desconfiar. */
 export function completo(p: Projeto): Projeto {
-  const x = { ...p, enquadramento: p.enquadramento ?? {} } as Record<string, unknown>
-  for (const k of LISTAS) x[k] ??= []
-  x.pausas = { jeito: 'manter', velocidade: 3, minimo_s: 0.7, ...(p.pausas as Partial<Projeto['pausas']> | undefined), excecoes: p.pausas?.excecoes ?? [] }
-  x.legenda = { ...p.legenda, trocas: p.legenda?.trocas ?? [], esconder: p.legenda?.esconder ?? [] }
-  // um registro estragado não pode impedir o projeto inteiro de abrir (só sai da tela: no projeto ele continua)
-  x.itens = (x.itens as Projeto['itens']).filter((i) => i?.tipo)
-  x.pedidos = (x.pedidos as Projeto['pedidos']).filter(Boolean).map((q) => ({ ...q, frase: q.frase ?? '', resumo: q.resumo ?? '', alvos: q.alvos ?? [] }))
-  x.pendencias = (x.pendencias as Projeto['pendencias']).filter((q) => q?.resposta?.tipo).map((q) => ({ ...q, resposta: { ...q.resposta, resumo: q.resposta.resumo ?? '' } }))
-  return x as unknown as Projeto
+  const x = { ...p, refazer: p.refazer ?? [] } as unknown as Registro
+  for (const [k, regra] of Object.entries(LISTAS)) x[k] = sadios(x[k], regra)
+  const y = x as unknown as Projeto, videos = new Set(y.videos.map((v) => v.id)), comVideo = <T extends { video?: string }>(l: T[]) => l.filter((i) => videos.has(i.video!))
+  y.trechos = comVideo(y.trechos); y.itens = comVideo(y.itens).map((i) => (i.tipo === 'texto' && (i.texto ?? null) === null ? { ...i, texto: '' } : i)); y.riscos = comVideo(y.riscos); y.volumes = comVideo(y.volumes); y.desfoques = comVideo(y.desfoques)
+  y.musicas = y.musicas.filter((m) => m.inteiro || (videos.has(m.video!) && Number.isFinite(m.inicio) && Number.isFinite(m.fim)))
+  const noTempo = { precisa: NO_TEMPO }
+  y.pausas = { jeito: 'manter', velocidade: 3, minimo_s: 0.7, ...(p.pausas as Partial<Projeto['pausas']> | undefined), excecoes: sadios(p.pausas?.excecoes, noTempo) as unknown as Projeto['pausas']['excecoes'] }
+  y.legenda = { ...p.legenda, trocas: sadios(p.legenda?.trocas, { precisa: ['id'], falta: { de: '', para: '' } }) as unknown as Projeto['legenda']['trocas'], esconder: sadios(p.legenda?.esconder, noTempo) as unknown as Projeto['legenda']['esconder'] }
+  y.enquadramento = Object.fromEntries(Object.entries(p.enquadramento ?? {}).map(([v, e]) => [v, e?.partes ? { ...e, partes: sadios(e.partes, { precisa: ['id', 'inicio', 'fim'] }) as unknown as typeof e.partes } : e ?? {}]))
+  y.pendencias = y.pendencias.filter((q) => q.resposta.tipo).map((q) => ({ ...q, resposta: { ...q.resposta, resumo: q.resposta.resumo ?? '' } }))
+  return y
 }
 const preparoCompleto = (p?: Preparo): Preparo => Object.fromEntries(Object.entries(p ?? {}).map(([id, v]): [string, PreparoVideo] =>
   [id, { ...v, arquivo: v?.arquivo ?? 'ok', fala: v?.fala ?? { estado: 'ok' }, base: v?.base ?? { estado: 'ok', url: null } }]))
@@ -152,7 +171,7 @@ function contar(fila: Tarefa[]): number {
 }
 
 /** `chave`: os de desfazer e refazer são um aviso só, que troca de texto */
-type Ouvinte = (texto: string, tipo: 'info' | 'erro', chave?: 'desfazer') => void
+type Ouvinte = (texto: string, tipo: 'ok' | 'info' | 'erro', chave?: 'desfazer') => void
 export class ControleProjeto {
   private confirmado: Projeto | null = null
   /** sobre o que a tela põe a fila: o confirmado, menos enquanto ele tem algo que a pessoa já desfez (ver `noMeio`) */
@@ -190,7 +209,7 @@ export class ControleProjeto {
   private geracao = 0
   retrato: Retrato = {
     carregando: true, erro: null, erroCodigo: null, projeto: null, preparo: {}, protecoes: [], ia: { pode: false }, previaOriginal: true, render: null, janela: null,
-    fala: null, falaErro: false, salvar: 'salvo', ocupado: null, discoCheio: null, tempo: null, pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false,
+    fala: null, falaErro: false, salvar: 'salvo', ocupado: null, discoCheio: null, tempo: null, pendentes: 0, conversa: [], podeDesfazer: false, podeRefazer: false, semGuarda: false,
   }
 
   constructor(readonly id: string, private readonly api: ApiProjeto) {}
@@ -292,10 +311,12 @@ export class ControleProjeto {
    *  app só ele sabe desfazer: com ele fechado, espera um de cada vez, para não sumir mais do que a pessoa quis. */
   private voltar(acao: 'desfazer' | 'refazer', n: number | null) {
     const pilha = this.naFila()[acao === 'desfazer' ? 'valem' : 'tiradas'], da = n === null ? pilha[pilha.length - 1] : undefined
-    if (n === null && !this.fila.length && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info', 'desfazer'); return }
+    // na fila pode haver algo que só o app sabe se dá para desfazer (um "Aplicar", "Sugerir") ou refazer (o Desfazer do que já estava lá)
+    const soOAppSabe = this.fila.some((t) => t.tipo === 'pedido' && (acao === 'desfazer' ? t.acao === 'sugerir' || t.acao === 'acrescentar' || (t.acao === 'responder' && t.opcao !== 'nao') || (t.acao === 'refazer' && !t.da) : t.acao === 'desfazer' && !t.da))
+    if (n === null && !da && !soOAppSabe && !this.retrato[acao === 'desfazer' ? 'podeDesfazer' : 'podeRefazer']) { this.avisar(`Nada para ${acao}.`, 'info', 'desfazer'); return }
     if (!da && this.tentativa) {
       const ja = this.fila.some((t) => ehVolta(t) && t.acao === acao && !t.da && t.n === n)
-      this.avisar(guardado(acao, !!this.retrato.ocupado, ja), 'info', 'desfazer')
+      this.avisar(guardado(acao, this.retrato, ja), 'info', 'desfazer')
       if (ja) return
     }
     this.enfileirar({ acao, n, ...(da ? { da } : {}) })
@@ -456,7 +477,8 @@ export class ControleProjeto {
       // o vídeo novo ainda vai ser preparado: volta a perguntar como está
       setTimeout(() => void this.consultar(), 0)
     } else if (t.n === null || t.da) {
-      this.avisar(r.pedido?.resumo ? fraseDaVolta(t.acao, r.pedido.resumo) : `Nada para ${t.acao}.`, 'info', 'desfazer')
+      if (r.pedido?.resumo) this.avisar(fraseDaVolta(t.acao, r.pedido.resumo), 'ok', 'desfazer')
+      else this.avisar(`Nada para ${t.acao}.`, 'info', 'desfazer')
     }
     this.esperando.get(t.uid)?.ok(r)
     this.esperando.delete(t.uid)
@@ -529,7 +551,7 @@ export class ControleProjeto {
   /** Não entrou agora, e não é culpa da mudança: ela fica na fila (guardada) e vai de novo, cada vez com mais calma. */
   private esperar(e: unknown, rede: boolean) {
     const ocupado = rede ? null : fraseOcupado(e), l = rede ? ESPERAS : ESPERAS_OCUPADO
-    if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of new Set(this.fila.flatMap((x) => (ehVolta(x) && !x.da ? [x.acao] : [])))) this.avisar(guardado(x), 'info', 'desfazer')
+    if (rede && (!this.tentativa || this.retrato.ocupado)) for (const x of new Set(this.fila.flatMap((x) => (ehVolta(x) && !x.da ? [x.acao] : [])))) this.avisar(guardado(x, { ocupado: null, discoCheio: null }), 'info', 'desfazer')
     const cheio = semEspaco(e)
     this.volta = setTimeout(() => void this.andar(), cheio ? ESPERA_DISCO : l[Math.min(this.tentativa, l.length - 1)])
     this.tentativa++
@@ -695,11 +717,13 @@ export class ControleProjeto {
   private get prefixo() { return `destaq-fila:${this.id}:` }
   private readonly aba = `${Date.now().toString(36)}-${novoUid()}`      // na ordem em que as janelas abriram
   private guardar() {
+    let semGuarda = false
     try {
       const k = this.prefixo + this.aba
       if (this.fila.length) localStorage.setItem(k, JSON.stringify(this.fila))
       else localStorage.removeItem(k)
-    } catch { /* sem armazenamento: vale enquanto a janela estiver aberta */ }
+    } catch { semGuarda = this.fila.length > 0 }      // vale enquanto a janela estiver aberta, e a tela avisa (o alarme é só com `pendentes`)
+    if (semGuarda !== this.retrato.semGuarda) this.mudar({ semGuarda })
   }
   /** Só depois que o projeto abriu: junta o que ficou guardado de todas as janelas. O mesmo uid vai de novo; se já tinha
    *  chegado lá (ou se a outra janela também mandar), o app não aplica duas vezes. */
@@ -725,6 +749,7 @@ export class ControleProjeto {
       this.marcarDesfeitas()
       this.guardar()
       for (const k of chaves) localStorage.removeItem(k)
+      if (this.retrato.semGuarda) this.guardar()      // cheio: as outras chaves saíram, agora cabe
     } catch { /* sem armazenamento */ }
   }
   /** O pedido que ficou guardado volta a aparecer na conversa, esperando. */
@@ -736,12 +761,12 @@ export class ControleProjeto {
       if (t.eu) this.eu(t.texto, { id: t.eu })
     } else if (t.acao === 'chat') t.eu = this.eu(t.frase, { id: t.eu, agulha: t.agulha, selecionado: t.selecionado })
   }
-  private avisar(t: string, tipo: 'info' | 'erro', chave?: 'desfazer') { this.avisos.forEach((f) => f(t, tipo, chave)) }
+  private avisar(t: string, tipo: 'ok' | 'info' | 'erro', chave?: 'desfazer') { this.avisos.forEach((f) => f(t, tipo, chave)) }
   private mudar(m: Partial<Retrato>) { this.retrato = { ...this.retrato, ...m }; this.ouvintes.forEach((f) => f()) }
 }
 
 /** `ja`: só um de cada vez espera, para não sumir mais do que a pessoa quis; apertar de novo não soma */
-const guardado = (acao: 'desfazer' | 'refazer', ocupado = false, ja = false) => `${ja ? 'Já há um ' : ''}${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando o app ${ocupado ? 'desocupar' : 'abrir'}.`
+const guardado = (acao: 'desfazer' | 'refazer', r: Pick<Retrato, 'ocupado' | 'discoCheio'>, ja = false) => `${ja ? 'Já há um ' : ''}${acao === 'desfazer' ? 'Desfazer' : 'Refazer'} guardado. Vale quando ${r.discoCheio !== null ? 'houver espaço no disco' : r.ocupado ? 'o app desocupar' : 'o app abrir'}.`
 /** a palavra tirada da fala "volta": "Desfeito: Tirei" soa como se tivesse tirado outra vez */
 function fraseDaVolta(acao: 'desfazer' | 'refazer', resumo: string): string {
   const palavra = /^(?:Risquei|Tirei) (".+")\.?$/.exec(resumo)?.[1]

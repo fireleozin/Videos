@@ -39,17 +39,17 @@ const estado = {
   aviso: new Set<string>(),
   faixas: [
     faixa({ id: 'yt_Q8n3kd9Pq1A', origem: 'youtube', titulo: 'Funk animado (instrumental)', autor: 'Batidas BR', bpm: 130, duracao: 196, criado: AGORA - 600 }),
-    faixa({ id: 'lv_9f2c1d0a7b3e', origem: 'livre', titulo: 'Pixabay - Lofi Estrada', autor: '', bpm: 84, duracao: 142, criado: AGORA - 86400 }),
-    faixa({ id: 'lv_1a2b3c4d5e6f', origem: 'livre', titulo: 'Biblioteca YouTube - Morning Drive', bpm: 118, duracao: 165, criado: AGORA - 2 * 86400 }),
+    faixa({ id: 'lv_9f2c1d0a7b3e', origem: 'livre', titulo: 'Pixabay - Lofi Calmo', autor: '', bpm: 84, duracao: 142, criado: AGORA - 86400 }),
+    faixa({ id: 'lv_1a2b3c4d5e6f', origem: 'livre', titulo: 'Biblioteca YouTube - Morning Light', bpm: 118, duracao: 165, criado: AGORA - 2 * 86400 }),
     faixa({ id: 'lv_77aa88bb99cc', origem: 'livre', titulo: 'Piano calmo (ambiente)', bpm: 71, confianca: 0.12, duracao: 210, criado: AGORA - 3 * 86400 }),
   ] as (Faixa & { _ate?: number })[],
 }
 
 const RESULTADOS: ResultadoBusca[] = [
   ['dQw1x2c3v4b', 'Phonk Brasileiro 2026 (sem copyright?) — versão estendida', 'DriftKing', 213],
-  ['aS9dF8gH7jK', 'Beat de funk para vlog de carro', 'Produtor Zé', 158],
-  ['zX1cV2bN3mQ', 'Lofi para dirigir à noite — 1 hora', 'Lofi Rodovia', 3612],
-  ['pO9iU8yT7rE', 'Música animada para vídeos de Uber', 'Trilhas Livres', 124],
+  ['aS9dF8gH7jK', 'Beat de funk para vídeo curto', 'Produtor Zé', 158],
+  ['zX1cV2bN3mQ', 'Lofi para a noite — 1 hora', 'Lofi Madrugada', 3612],
+  ['pO9iU8yT7rE', 'Música animada para vlog', 'Trilhas Livres', 124],
   ['lK2jH3gF4dS', 'Trap instrumental pesado', 'Beatmaker 22', 187],
 ].map(([id, titulo, autor, dur]) => ({
   video_id: String(id), titulo: String(titulo), autor: String(autor), duracao: Number(dur), url: `https://www.youtube.com/watch?v=${id}`,

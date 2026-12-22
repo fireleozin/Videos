@@ -11,7 +11,8 @@ import { cx } from '../../lib/formato'
 import { pedirMaisVideos } from './AcrescentarVideos'
 import { useEditor } from './editor'
 import type { Selecao } from './editor'
-import { fraseDa, useParadas } from './previa/alvo'
+import { aCoisa, fraseDa, useParadas } from './previa/alvo'
+import type { Parada } from './previa/alvo'
 import { NOME_TIPO, duracao, ehNarracao, fraseNaoBaixou, mmssd, nomeDesfoque, nomeItem, plural } from './nomes'
 import { mudarDesfoque } from './paineis/AjusteDesfoque'
 import { BotoesNaoBaixou } from './paineis/NaoBaixou'
@@ -27,7 +28,7 @@ import {
   GRUDA_PX, MAX_FILAS, MENOR_ITEM, MENOR_NARRACAO, NOME_JEITO, PXS_MAX, PXS_MIN, SOBRA, apararNarracao, apararPara, baseArrasto, baseMusica, blocos as blocosDe, busca, emendas as emendasDe, empilhar, frasesNaLinha, grudar, idCortado, idPausa, janela, limitesAparar, limitesNarracao,
   marcasDeCorte, mesmaPausa, moverPara, palavrasNaLinha, pausasNaLinha, pontaDoPedaco, prender, pxsDeTudo, pxsInicial,
 } from './linha/tempo'
-import type { Alvo } from './linha/tempo'
+import type { Alvo, NaLinha } from './linha/tempo'
 
 const BLOCO = 512
 const LINHA_BRANCA = <span className="absolute inset-y-0 -left-px w-[2px] bg-texto shadow-[0_0_0_1px_rgb(var(--tl-fundo)/.6)]" />
@@ -700,6 +701,22 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
         className="!h-6 !rounded-full !border-contorno !px-2 !text-[12px] max-[999px]:!h-11 max-[999px]:!min-w-9 max-[999px]:!px-0" onMouseDown={(e) => e.preventDefault()} onClick={() => escolherPeca(l[(k + 1) % l.length])}>+{l.length}{!dedo && (l.length > 1 ? ' escondidos' : ' escondido')}</Botao>
     )
   }
+  // o aviso de cada parada do borrão, sem tapar o nome dele nem a peça ao lado: na ponta, depois dela se houver lugar, senão no
+  // fim dela por dentro; no meio, só um risco se cair em cima do nome. `tapa`: px do fim da peça em que o nome não entra
+  const L_MARCA = dedo ? 26 : H_ITEM
+  const marcasDe = (i: NaLinha) => {
+    const l: { x: Parada; x0: number; risca: boolean; fila: number }[] = [], dele = paradas.filter((x) => `desfoque:${x.d.id}` === i.chave).sort((x, y) => x.t - y.t)
+    const a = i.a * pxs, b = i.b * pxs, sel = i.chave === chaveSel, estreita = b - a < (dedo ? 76 : 32), alca = dedo ? 24 : 9
+    const depois = b + 2 + (sel && estreita ? alca : 0), dentro = Math.max(a, b - L_MARCA - 2 - (estreita || (dedo && !sel) ? 0 : alca)), fim = i.prox * pxs - depois > L_MARCA + 2 ? depois : dentro
+    let tapa = 0
+    for (const x of dele) {
+      const p = x.t * pxs + 2, naPonta = b - x.t * pxs < 4 || dele.length === 1 && x.t * pxs - a < 170, risca = !naPonta && (p - a < 170 || p + L_MARCA > dentro - 2)
+      const x0 = naPonta ? fim : risca ? Math.min(p - 2, fim - 4) - L_MARCA / 2 : p
+      if (!risca && x0 < b && !tapa) tapa = Math.round(b - x0)
+      l.push({ x, x0, risca, fila: i.fila })
+    }
+    return { l, tapa }
+  }
   const cortadoEscolhido = selecao?.tipo === 'cortado' ? cortes.find((c) => c.cortes.some((x) => idCortado(x) === selecao.id)) : null
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -783,24 +800,22 @@ export function LinhaFaixas({ aoContar }: { /** quantas faixas e filas há além
                   const nome = mus ? (d as MusicaProj).nome : borrao ? nomeDesfoque(d as unknown as Desfoque) : nomeItem(it), alvo = !borrao ? undefined : (d as unknown as Desfoque).estado === 'seguindo' ? 'seguindo' : dele.some((x) => x.motivo !== 'saiu') ? 'perdeu' : dele.length ? 'saiu' : undefined, esp = alvo === 'seguindo' || (!mus && it.estado === 'esperando'), falhou = !mus && !borrao && it.estado === 'erro'
                   // de longe a peça é fina: o nome vai ao lado, se houver lugar
                   const lado = dele.length ? 0 : (i.prox - i.b) * pxs      // ao lado do borrão que parou mora a marca
-                  const tipo = mus ? 'Música' : borrao ? 'Borrão' : ehNarracao(it) ? 'Narração' : it.tipo === 'midia' ? (it.midia === 'som' ? 'Som' : 'Meme') : NOME_TIPO[it.tipo]
-                  return <Peca key={i.chave} chave={i.chave} faixa={f.id} icone={mus ? 'musica' : borrao ? 'desfoque' : iconeDe(it)} nome={nome} x={i.a * pxs} w={Math.max((i.b - i.a) * pxs, dedo ? 14 : 8)} y={VAO + (i.fila < 0 ? MAX_FILAS - 1 : i.fila) * (H_ITEM + VAO)} h={H_ITEM}
+                  const tipo = mus ? 'Música' : borrao ? 'Borrão' : ehNarracao(it) ? 'Narração' : it.tipo === 'midia' ? (it.midia === 'som' ? 'Som' : 'Meme') : NOME_TIPO[it.tipo], coisa = alvo && aCoisa((d as unknown as Desfoque).motivo)
+                  return <Peca key={i.chave} chave={i.chave} faixa={f.id} icone={mus ? 'musica' : borrao ? 'desfoque' : iconeDe(it)} nome={nome} curto={borrao ? nome.split(' ').pop() : undefined} x={i.a * pxs} w={Math.max((i.b - i.a) * pxs, dedo ? 14 : 8)} y={VAO + (i.fila < 0 ? MAX_FILAS - 1 : i.fila) * (H_ITEM + VAO)} h={H_ITEM}
+                    tapa={borrao ? marcasDe(i).tapa : 0}
                     lado={Math.round(prender(lado, 0, 160) / 10) * 10}
-                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${borrao || d.ligado ? '' : ', desligado'}${alvo === 'seguindo' ? ', seguindo o alvo' : alvo === 'perdeu' ? ', perdeu o alvo' : alvo === 'saiu' ? ', saiu da imagem' : esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
-                    dica={alvo === 'seguindo' ? `${nome}: seguindo o alvo` : alvo === 'perdeu' ? `${nome}: perdi o alvo. Marque de novo` : alvo === 'saiu' ? `${nome}: saiu da imagem. Se voltar, marque de novo` : undefined}
+                    aria={`${nome.startsWith(tipo) ? nome : `${tipo} ${nome}`}, de ${mmssd(i.a)} a ${mmssd(i.b)}${borrao || d.ligado ? '' : ', desligado'}${alvo === 'seguindo' ? `, seguindo ${coisa}` : alvo === 'perdeu' ? `, perdeu ${coisa}` : alvo === 'saiu' ? ', saiu da imagem' : esp ? ', esperando o arquivo' : falhou ? ', não baixou' : ''}`}
+                    dica={alvo === 'seguindo' ? `${nome}: seguindo ${coisa}` : alvo === 'perdeu' ? `${nome}: perdi ${coisa}. Marque de novo` : alvo === 'saiu' ? `${nome}: saiu da imagem. Se voltar, marque de novo` : undefined}
                     escolhido={i.chave === chaveSel} tab={i.chave === tab} desligado={!borrao && !d.ligado} esperando={esp} falhou={falhou} dedo={dedo} rot={ROT}
                     onda={picos ? { picos, comeco: it.comeco ?? 0, de: x0, ate: x0 + largCanvas, pxs, cor } : undefined} />
                 })}
-                {f.id === 'efeito' && paradas.map((x) => {
-                  const chave = `desfoque:${x.d.id}`, i = f.itens.find((y) => y.chave === chave)
-                  if (!i || i.fila < 0 || x.t < t0 || x.t > t1) return null
-                  // na ponta de um borrão escolhido, a marca dá lugar à alça de aparar
-                  const alca = chave === chaveSel && Math.abs(i.b - x.t) * pxs < 4 && (i.b - i.a) * pxs < (dedo ? 76 : 32) ? (dedo ? 24 : 9) : 0
-                  return <button key={x.chave} type="button" data-parada={x.motivo} title={fraseDa(x)} aria-label={`${nomeDesfoque(x.d)}, em ${mmssd(x.t)}. ${fraseDa(x)}`}
+                {f.id === 'efeito' && f.itens.flatMap((i) => (i.fila < 0 ? [] : marcasDe(i).l)).map(({ x, x0: onde, risca, fila }) => (x.t < t0 || x.t > t1 ? null
+                  : <button key={x.chave} type="button" data-parada={x.motivo} title={fraseDa(x)} aria-label={`${nomeDesfoque(x.d)}, em ${mmssd(x.t)}. ${fraseDa(x)}`}
                     onMouseDown={(e) => e.preventDefault()} onClick={() => { relogio.pausar(); escolher({ tipo: 'desfoque', id: x.d.id }); ed.irPara(x.d.video, x.s); if (dedo) ed.abrirLinha(false) }}
-                    className="absolute z-[7] flex items-center justify-center rounded-md border border-atencao bg-painel text-atencao before:absolute before:-inset-x-1 before:-inset-y-px before:content-[''] hover:bg-painel3"
-                    style={{ left: x.t * pxs + 2 + alca, width: dedo ? 26 : H_ITEM, top: VAO + i.fila * (H_ITEM + VAO), height: H_ITEM }}><TriangleAlert className="h-3.5 w-3.5" aria-hidden /></button>
-                })}
+                    className={cx('absolute z-[7] flex justify-center', risca ? 'group/risca items-end' : "items-center rounded-md border border-atencao bg-painel text-atencao before:absolute before:-inset-x-1 before:-inset-y-px before:content-[''] hover:bg-painel3")}
+                    style={{ left: onde, width: L_MARCA, top: VAO + fila * (H_ITEM + VAO), height: H_ITEM }}>
+                    {risca ? <span aria-hidden className={cx('w-[5px] rounded-t-sm bg-atencao group-hover/risca:h-full', dedo ? 'h-2.5' : 'h-[5px]')} /> : <TriangleAlert className="h-3.5 w-3.5" aria-hidden />}</button>
+                ))}
               </div>
             </div>
           ))}

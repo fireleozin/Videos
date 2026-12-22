@@ -6,6 +6,7 @@ import { Check, X } from 'lucide-react'
 import { useToast } from '../../../components/Toast'
 import { Botao, Segmentado } from '../../../components/ui'
 import { useEditor } from '../editor'
+import { aCoisa } from './alvo'
 import { BarraMarcar } from './BarraMarcar'
 import { fonteEm } from './pedacos.ts'
 import { TECLAS, prender, useTeclasPresas } from './presa'
@@ -34,15 +35,16 @@ export function useMarcar(p: PlayerEditor) {
   const { relogio, agulha, projeto, mandar, escolher, pendentes, momento, fecharMomento } = useEditor()
   const toast = useToast()
   const [pedido, setPedido] = useState<(PedidoDeArea & { rotulo: string }) | null>(null)
-  const agora = useRef({ momento, fecharMomento })
-  agora.current = { momento, fecharMomento }
+  const agora = useRef({ momento, fecharMomento, projeto })
+  agora.current = { momento, fecharMomento, projeto }
   useEffect(() => {
     const f = (e: Event) => {
       relogio.pausar()
       if (agora.current.momento) agora.current.fecharMomento()
       if (!agulha()) { toast.erro('Não há vídeo neste ponto. Vá até onde aparece o que você quer borrar.'); return }
       const d = (e as CustomEvent<PedidoDeArea | null>).detail
-      setPedido({ rotulo: d?.outro ? 'Cubra o alvo com a caixa. O borrão continua daqui.' : d?.id ? 'Cubra o alvo com a caixa. O mesmo borrão volta a andar com ele.' : d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
+      const cubra = `Cubra ${aCoisa(agora.current.projeto.desfoques.find((b) => b.id === d?.id)?.motivo ?? '')} com a caixa.`
+      setPedido({ rotulo: d?.outro ? `${cubra} O borrão continua daqui.` : d?.id ? `${cubra} O mesmo borrão volta a andar junto.` : d?.pronto ? 'Cubra com a caixa o que quer borrar.' : 'Cubra com a caixa e diga o que é.', ...(d ?? {}) })
     }
     window.addEventListener('destaq:marcar-area', f)
     return () => window.removeEventListener('destaq:marcar-area', f)

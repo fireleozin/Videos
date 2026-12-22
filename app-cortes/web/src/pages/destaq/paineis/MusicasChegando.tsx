@@ -15,7 +15,7 @@ import { porEEscolher } from './comum'
 
 /** Faz a mudança que a pessoa escolheu quando mandou baixar. false = a música que ia ser trocada já saiu do vídeo. */
 export function entrarNoVideo(ed: Editor, x: Chegando): boolean {
-  chegando.tirar(x)
+  if (!chegando.tirar(x)) return true        // a outra janela deste projeto já pôs
   if (x.op.op === 'musica.mudar') {
     if (!ed.projeto.musicas.some((m) => m.id === x.op.id)) return false
     ed.mandar([x.op])

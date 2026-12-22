@@ -11,9 +11,11 @@ import { mmssCurto } from '../nomes'
 export interface Parada extends ParadaBorrao { d: Desfoque; t: number; chave: string }
 const paradasDe = (d: Desfoque): ParadaBorrao[] => (d.estado === 'seguindo' ? [] : d.paradas?.length ? d.paradas : d.estado === 'perdeu' ? [{ s: d.fim, motivo: 'perdeu' }] : [])
 export const temSaida = (p: Projeto) => p.desfoques.some((d) => paradasDe(d).some((x) => x.motivo === 'saiu'))
-export const fraseDa = (x: Pick<ParadaBorrao, 'motivo'>) => (x.motivo === 'saiu' ? 'Saiu da imagem aqui. Se voltar, marque de novo.' : 'Perdi o alvo aqui. Marque de novo.')
 /** o que a pessoa marcou, com o artigo: "A placa" */
 export const coisaDe = (motivo: string) => ({ placa: 'A placa', rosto: 'O rosto', tela: 'A tela', documento: 'O documento' } as Record<string, string>)[motivo] ?? 'O que você marcou'
+/** no meio da frase: "a placa" */
+export const aCoisa = (motivo: string) => { const c = coisaDe(motivo); return c.charAt(0).toLowerCase() + c.slice(1) }
+export const fraseDa = (x: Pick<Parada, 'motivo' | 'd'>) => (x.motivo === 'saiu' ? 'Saiu da imagem aqui. Se voltar, marque de novo.' : `Perdi ${aCoisa(x.d.motivo)} aqui. Marque de novo.`)
 /** De onde em diante ela aparece: a mesma frase na prévia e em Gerar. Antes da hora e a hora, que se toca */
 export const semBorrao = (x: Parada): [string, string] => [`${coisaDe(x.d.motivo)} ${x.motivo === 'saiu' ? 'pode aparecer SEM borrão depois de' : 'fica SEM borrão a partir de'} `, mmssCurto(x.t)]
 

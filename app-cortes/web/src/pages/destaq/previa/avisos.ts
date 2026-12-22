@@ -6,7 +6,7 @@ import type { Preparo, Protecao, VideoProj } from '../../../api/tiposDestaq'
 import { porcento } from '../../../lib/destaq/porcento'
 import { useEditor } from '../editor'
 import { resumoPreparo } from '../EstadosEditor'
-import { coisaDe, estaCerto, semBorrao, useParadas } from './alvo'
+import { aCoisa, coisaDe, estaCerto, fraseDa, semBorrao, useParadas } from './alvo'
 import type { Parada } from './alvo'
 import { marcarDeNovo } from './marcarDeNovo'
 import type { PlayerEditor } from './usePlayer'
@@ -84,12 +84,13 @@ export function useAvisos(p: PlayerEditor): { lado: Aviso[]; barra: Aviso | null
     const coisa = coisaDe(x.d.motivo), nome = x.d.motivo in CURTO ? CURTO[x.d.motivo] : 'Marcado', saiu = x.motivo === 'saiu', [frase, em] = semBorrao(x)
     return {
       chave: saiu ? 'saiu' : 'perdeu', curto: saiu ? `${nome} pode aparecer` : `${nome} sem borrão`,
-      ...(x.chave === aqui ? { texto: saiu ? `${coisa} saiu da imagem aqui. Se voltar, marque de novo.` : `Perdi ${coisa.charAt(0).toLowerCase()}${coisa.slice(1)} aqui. Marque de novo.` } : { texto: `${frase}${em}.`, hora: { em, ir: () => { ed.relogio.pausar(); ed.irPara(x.d.video, x.s) } } }),
+      ...(x.chave === aqui ? { texto: saiu ? `${coisa} saiu da imagem aqui. Se voltar, marque de novo.` : fraseDa(x) } : { texto: `${frase}${em}.`, hora: { em, ir: () => { ed.relogio.pausar(); ed.irPara(x.d.video, x.s) } } }),
       acao: { rotulo: 'Marcar de novo', fazer: () => marcarDeNovo(ed, x.d, x) }, ...(saiu ? { acao2: { rotulo: 'Está certo', fazer: () => estaCerto(projeto.id, x) } } : {}),
     }
   }
   const perdeu = daParada(daVez(false)), saiu = daParada(daVez(true))
-  const seguindo: Aviso | null = projeto.desfoques.some((d) => d.estado === 'seguindo') ? { chave: 'seguindo', curto: 'Seguindo o alvo…', texto: 'Seguindo o alvo…' } : null
+  const andam = [...new Set(projeto.desfoques.filter((d) => d.estado === 'seguindo').map((d) => aCoisa(d.motivo)))], segue = `Seguindo ${juntar(andam)}…`
+  const seguindo: Aviso | null = andam.length ? { chave: 'seguindo', curto: segue, texto: segue } : null
 
   let doPreparo: Aviso | null = null
   if (anda) {

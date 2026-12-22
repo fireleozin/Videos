@@ -1,5 +1,5 @@
 // Os meios de responder uma pergunta: aqui (onde o vídeo está), digitar o momento, escolher a cor ou escrever. Deixar pra lá fica no pé do cartão.
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Clock, MapPin, MessageCircle } from 'lucide-react'
 import type { RespostaChat } from '../../../api/tiposDestaq'
 import { useToast } from '../../../components/Toast'
@@ -8,6 +8,7 @@ import { paraOrigem } from '../../../lib/destaq/edl.ts'
 import { useEditor } from '../editor'
 import { mmssCurto } from '../nomes'
 import { AMOSTRAS } from '../paineis/comum'
+import { NoPe, useAparecer } from './pe'
 import { oQueEspera, responderEscrevendo } from './perguntas'
 
 const semFoco = (e: React.MouseEvent) => e.preventDefault()
@@ -31,16 +32,16 @@ export function Meios({ resposta: r, pendencia, responder }: { resposta: Respost
       {espera === 'cor' && !r.opcoes?.length && (
         <div className="mb-1.5 flex flex-wrap gap-1.5">
           {AMOSTRAS.map((c) => (
-            <Botao key={c.cor} tam="sm" onMouseDown={semFoco} onClick={() => responder('texto', c.nome.toLowerCase())}>
+            <Botao key={c.cor} data-coisa tam="sm" onMouseDown={semFoco} onClick={() => responder('texto', c.nome.toLowerCase())}>
               <span className="h-4 w-4 shrink-0 rounded-full border border-contorno" style={{ backgroundColor: c.cor }} aria-hidden />{c.nome}</Botao>
           ))}
         </div>
       )}
       {digitando ? <Momento faixa={espera === 'faixa'} total={edl.total_final} pronto={digitado} cancelar={() => setDigitando(false)} /> : (
         <div className="flex flex-wrap gap-1.5">
-          {pedeAqui && <Botao tam="sm" icone={MapPin} onMouseDown={semFoco} onClick={aqui}>{mandouAqui?.rotulo || AQUI}</Botao>}
-          {(pedeAqui || espera === 'faixa') && <Botao tam="sm" icone={Clock} onMouseDown={semFoco} onClick={() => setDigitando(true)}>{espera === 'faixa' ? 'Digitar os tempos' : 'Digitar o momento'}</Botao>}
-          {(espera === 'texto' || espera === 'cor') && <Botao tam="sm" icone={MessageCircle} onMouseDown={semFoco} onClick={() => { responderEscrevendo(pendencia); escreverNoChat('') }}>Escrever a resposta</Botao>}
+          {pedeAqui && <Botao data-coisa tam="sm" icone={MapPin} onMouseDown={semFoco} onClick={aqui}>{mandouAqui?.rotulo || AQUI}</Botao>}
+          {(pedeAqui || espera === 'faixa') && <Botao data-coisa tam="sm" icone={Clock} onMouseDown={semFoco} onClick={() => setDigitando(true)}>{espera === 'faixa' ? 'Digitar os tempos' : 'Digitar o momento'}</Botao>}
+          {(espera === 'texto' || espera === 'cor') && <Botao data-coisa tam="sm" icone={MessageCircle} onMouseDown={semFoco} onClick={() => { responderEscrevendo(pendencia); escreverNoChat('') }}>Escrever a resposta</Botao>}
         </div>
       )}
     </div>
@@ -64,18 +65,18 @@ function Momento({ faixa, total, pronto, cancelar }: { faixa: boolean; total: nu
         className="campo num h-11 w-[52px] px-1 py-0 text-center text-[15px]" />{un}
     </label>
   )
+  const voltar = <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={cancelar}>Voltar</Botao>
+  const ref = useRef<HTMLDivElement>(null)
+  useAparecer(ref)
   return (
-    <div className="flex flex-col gap-2">
+    <div ref={ref} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {faixa && <span className="w-7 text-[13px] text-texto2">De</span>}{caixa(0, faixa ? 'Começo: minutos' : 'Minutos', 'min')}{caixa(1, faixa ? 'Começo: segundos' : 'Segundos', 's')}
+        {faixa && <span className="w-7 text-[13px] text-texto2">De</span>}{caixa(0, faixa ? 'Começo: minutos' : 'Minutos', 'min')}{caixa(1, faixa ? 'Começo: segundos' : 'Segundos', 's')}{!faixa && voltar}
       </div>
-      {faixa && <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5"><span className="w-7 text-[13px] text-texto2">Até</span>{caixa(2, 'Fim: minutos', 'min')}{caixa(3, 'Fim: segundos', 's')}</div>}
+      {faixa && <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5"><span className="w-7 text-[13px] text-texto2">Até</span>{caixa(2, 'Fim: minutos', 'min')}{caixa(3, 'Fim: segundos', 's')}{voltar}</div>}
       {fora && <p role="status" className="text-[13px] leading-5 text-atencao">O vídeo tem só {mmssCurto(total)}.</p>}
       {!fora && trocados && <p role="status" className="text-[13px] leading-5 text-atencao">O fim precisa vir depois do começo.</p>}
-      <div className="flex flex-wrap gap-1.5">
-        <Botao tam="sm" disabled={!pode} onMouseDown={semFoco} onClick={mandar}>{pode ? (faixa ? `De ${mmssCurto(de!)} até ${mmssCurto(ate!)}` : `Usar ${mmssCurto(de!)}`) : 'Usar este tempo'}</Botao>
-        <Botao tam="sm" variante="fantasma" onMouseDown={semFoco} onClick={cancelar}>Voltar</Botao>
-      </div>
+      <NoPe><Botao tam="sm" disabled={!pode} onMouseDown={semFoco} onClick={mandar}>{pode ? (faixa ? `De ${mmssCurto(de!)} até ${mmssCurto(ate!)}` : `Usar ${mmssCurto(de!)}`) : 'Usar este tempo'}</Botao></NoPe>
     </div>
   )
 }

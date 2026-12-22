@@ -4,7 +4,7 @@ import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, us
 import { ArrowUp, Info, Loader2, MapPin, MousePointer2, X } from 'lucide-react'
 import { apiDestaq } from '../../../api/destaq'
 import type { CorpoChat } from '../../../api/destaq'
-import { BotaoMicrofone } from '../../../components/CampoPedido'
+import { BotaoMicrofone, toque } from '../../../components/CampoPedido'
 import type { Demora } from '../../../components/CampoPedido'
 import { useToast } from '../../../components/Toast'
 import { Botao, BotaoIcone, Interruptor } from '../../../components/ui'
@@ -108,6 +108,8 @@ export const CampoChat = forwardRef<CampoChatRef, {
     setTexto('')
     prender(null)
     setAviso(null)
+    // o teclado do celular desce: a resposta aparece no lugar dele
+    if (toque()) campo.current?.blur()
   }
 
   const microfone = (

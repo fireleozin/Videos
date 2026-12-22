@@ -34,7 +34,7 @@
 .dc-alvo:focus-visible { outline: 2px solid rgb(var(--foco)); }
 .dc-alvo[data-escolhido] { outline: 2px solid rgb(var(--primario-borda)); box-shadow: 0 0 0 3px rgb(0 0 0 / .45); }
 .dc-alvo[data-puxando] { cursor: grabbing; }
-.dc-alvo > span { display: block; color: transparent; white-space: pre; text-align: center; line-height: 1.389; }
+.dc-alvo > span { display: block; width: fit-content; margin: 0 auto; color: transparent; white-space: pre; text-align: center; line-height: 1.389; }
 .dc-alca { position: absolute; right: -8px; bottom: -8px; width: 16px; height: 16px; border-radius: 999px; cursor: nwse-resize; touch-action: none; background: rgb(var(--primario-borda)); border: 2px solid rgb(0 0 0 / .7); }
 .dc-alca::after { content: ''; position: absolute; inset: -8px; }
 @media (pointer: coarse) { .dc-alca { right: -11px; bottom: -11px; width: 22px; height: 22px; } .dc-alca::after { inset: -11px; } }

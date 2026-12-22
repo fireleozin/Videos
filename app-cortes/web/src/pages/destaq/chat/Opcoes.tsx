@@ -1,4 +1,5 @@
-// Lista de "Qual delas?": hora, o que vem antes e depois e botão de ouvir em cada uma. Muitas opções rolam aqui dentro.
+// Lista de "Qual delas?": hora, o que vem antes e depois e botão de ouvir em cada uma. No PC, muitas opções rolam aqui dentro;
+// fora dele quem rola é a conversa, e o pé do cartão diz quantas faltam.
 import { useMemo } from 'react'
 import { ImageOff, Play, Square, Volume2 } from 'lucide-react'
 import type { OpcaoChat } from '../../../api/tiposDestaq'
@@ -19,14 +20,14 @@ export function Opcoes({ opcoes, escolher, acao }: { opcoes: OpcaoChat[]; escolh
     return t.map((x) => (x === null ? null : t.filter((y) => y !== null && mmssCurto(y) === mmssCurto(x)).length > 1 ? mmssd(x) : mmssCurto(x)))
   }, [opcoes, edl])
   return (
-    <ul data-rolagem className="-mx-1 mt-2 flex max-h-[232px] flex-col gap-1 overflow-y-auto overscroll-contain px-1 py-0.5" aria-label={opcoes.length > 4 ? `${opcoes.length} opções; role para ver todas` : undefined}>
+    <ul data-rolagem={largura === 'pc' || undefined} className={cx('-mx-1 mt-2 flex flex-col gap-1 px-1 py-0.5', largura === 'pc' && 'max-h-[232px] overflow-y-auto overscroll-contain')} aria-label={opcoes.length > 4 ? `${opcoes.length} opções; role para ver todas` : undefined}>
       {opcoes.map((o, k) => {
         const daFala = !!o.achado
         const daParaOuvir = daFala || (!!o.url && o.midia !== 'imagem')
         const nome = o.rotulo || (daFala ? `${o.antes ?? ''} ${o.achado} ${o.depois ?? ''}`.trim() : `Opção ${k + 1}`)
         const eu = tocando === o.id
         return (
-          <li key={o.id} className="flex items-stretch gap-1.5">
+          <li key={o.id} data-coisa className="flex items-stretch gap-1.5">
             {daParaOuvir && <BotaoIcone icone={eu ? Square : daFala ? Play : Volume2} rotulo={eu ? 'Parar' : daFala ? `Ver no vídeo, em ${horas[k]}` : `Ouvir ${nome}`}
               className={cx('h-auto min-h-[40px] w-10 border', celular && '!w-11', eu ? 'border-primario-borda text-texto' : 'border-linha')} onMouseDown={(e) => e.preventDefault()} onClick={() => alternar(o)} />}
             <button type="button" onClick={() => { parar(); escolher(o.id) }} title={`${acao}: ${nome}`} aria-label={`${acao}: ${horas[k] ? `${horas[k]}, ` : ''}${nome}`}

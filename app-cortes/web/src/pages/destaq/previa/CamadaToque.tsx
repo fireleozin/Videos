@@ -68,17 +68,17 @@ export const CamadaToque = memo(function CamadaToque({ p, ass, legenda, trocarAq
   const naTela = alvos.filter((a) => ids.includes(a.i.id))
   const escolhido = selecao?.tipo === 'item' ? selecao.id : null
 
-  // os botões do TikTok cobrem o que foi escolhido?
+  // os botões do TikTok cobrem o que foi escolhido? Conta o tamanho dele no vídeo, e não o da caixa: o mínimo de 44 px dela, no
+  // vídeo pequeno (teclado aberto), passaria por cima das áreas
   const caixa = useRef<HTMLDivElement>(null)
   const chaveAviso = naTela.filter((a) => a.i.id === escolhido).map((a) => `${a.i.id}:${r1(a.x)}:${r1(a.y)}:${a.larg}:${a.letra?.tam}`).join()
   useEffect(() => {
     const el = escolhido ? caixa.current?.querySelector<HTMLElement>(`[data-alvo="${CSS.escape(escolhido)}"]`) : null
     if (!vertical || !el || !caixa.current) { aoAvisar(''); return }
-    const q = caixa.current.getBoundingClientRect(), r = el.getBoundingClientRect()
-    if (!q.width) return
-    const px = (v: number) => (v / q.width) * 1080
-    const nome = naTela.find((a) => a.i.id === escolhido)?.i.tipo === 'texto' ? 'o texto' : 'o meme'
-    aoAvisar(conflitosZonas('tiktok', [{ nome, x0: px(r.left - q.left), x1: px(r.right - q.left), y0: px(r.top - q.top), y1: px(r.bottom - q.top) }])[0] ?? '')
+    const a = naTela.find((x) => x.i.id === escolhido)!, q = caixa.current.getBoundingClientRect(), r = el.firstElementChild!.getBoundingClientRect()
+    if (!q.width || !r.width) return
+    const l = a.larg === null ? (r.width / q.width) * 1080 : a.larg * 10.8, h = (l * r.height) / r.width, x = a.x * 10.8, y = a.y * 19.2
+    aoAvisar(conflitosZonas('tiktok', [{ nome: a.i.tipo === 'texto' ? 'o texto' : 'o meme', x0: x - l / 2, x1: x + l / 2, y0: y - h / 2, y1: y + h / 2 }])[0] ?? '')
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chaveAviso, escolhido, vertical, altura, aoAvisar])
   useEffect(() => () => aoAvisar(''), [aoAvisar])

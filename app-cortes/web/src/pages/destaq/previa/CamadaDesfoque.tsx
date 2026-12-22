@@ -4,6 +4,7 @@ import { memo, useEffect, useMemo, useRef } from 'react'
 import type { Desfoque, Projeto } from '../../../api/tiposDestaq'
 import { useEditor } from '../editor'
 import { nomeDesfoque } from '../nomes'
+import { aCoisa } from './alvo'
 import { fonteEm } from './pedacos.ts'
 import { noQuadro, recorteEm } from './recorte.ts'
 import type { PlayerEditor } from './usePlayer'
@@ -56,7 +57,7 @@ export const CamadaDesfoque = memo(function CamadaDesfoque({ p }: { p: PlayerEdi
     <>
       {desfoques.map((d) => (
         <div key={d.id} ref={(el) => { if (el) els.current.set(d.id, el); else els.current.delete(d.id) }} data-borrao={d.id} className="dc-borrao"
-          role="button" tabIndex={0} aria-pressed={escolhido === d.id} aria-label={`${nomeDesfoque(d)}${d.estado === 'seguindo' ? ', seguindo o alvo' : ''}. Enter escolhe, Delete apaga`} data-escolhido={escolhido === d.id || undefined}
+          role="button" tabIndex={0} aria-pressed={escolhido === d.id} aria-label={`${nomeDesfoque(d)}${d.estado === 'seguindo' ? `, seguindo ${aCoisa(d.motivo)}` : ''}. Enter escolhe, Delete apaga`} data-escolhido={escolhido === d.id || undefined}
           data-estado={d.estado} style={{ display: 'none' }}
           onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); abrir(d.id) }}
           onKeyDown={(e) => {
