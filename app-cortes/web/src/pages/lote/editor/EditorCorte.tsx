@@ -79,7 +79,7 @@ export function EditorCorte({ aberto, fechar, c, rotulo, loteId, videos, mudar, 
                 <>
                   <div className="mb-3 rounded-xl border border-linha px-3.5 py-1">
                     <Interruptor compacto ligado={c.desfocar} mudar={(v) => mudar((x) => { x.desfocar = v })} rotulo="Desfocar outras pessoas"
-                      descricao="Desfoca os rostos de quem não é você no vídeo final. Desligue nas cenas encenadas e com convidados." />
+                      descricao={`Desfoca os rostos de quem não é você no vídeo final. Desligue ${motorista ? 'nas cenas encenadas e ' : ''}com convidados.`} />
                   </div>
                   <DesfoqueCorte c={c} loteId={loteId} videos={videos} tempo={tempo} ir={ir} mudar={mudar} placasCanal={placasCanal} motorista={motorista} />
                 </>

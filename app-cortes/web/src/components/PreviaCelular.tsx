@@ -107,10 +107,11 @@ function Cena({ modo, carro }: { modo: Enquadramento; carro: boolean }) {
   return (
     <svg viewBox="0 0 360 640" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full">
       {fundo}
-      {/* rosto no terço de cima/meio, como no vídeo real: a legenda (≈68% da altura) fica no peito, não no rosto */}
-      <rect x="96" y="150" width="168" height="240" rx="60" fill="#1a1b24" />
-      <g transform="translate(0 420)"><Pessoa x={180} escala={modo === 'rosto' ? 2.6 : 2.2} /></g>
-      <path d="M0 560 Q180 520 360 560 L360 640 L0 640 Z" fill="#06070b" opacity=".85" />
+      {/* rosto no terço de cima/meio, como no vídeo real: a legenda (≈68% da altura) fica no peito, não no rosto.
+          O encosto do banco e o painel (a curva escura embaixo) são só da cena do carro (1.7.4) */}
+      {carro && <rect x="96" y="150" width="168" height="240" rx="60" fill="#1a1b24" />}
+      <g transform="translate(0 420)"><Pessoa x={180} escala={modo === 'rosto' ? 2.6 : 2.2} cor={carro ? undefined : '#3a3d50'} /></g>
+      {carro && <path d="M0 560 Q180 520 360 560 L360 640 L0 640 Z" fill="#06070b" opacity=".85" />}
     </svg>
   )
 }
@@ -403,10 +404,9 @@ function PopupPrevia({ estilo, k, top, motorista = false }: { estilo: string; k:
   const base: React.CSSProperties = { position: 'absolute', left: '50%', top, translate: '-50% -50%', fontWeight: 900, lineHeight: 1.05, whiteSpace: 'nowrap' }
   const f = 64 * k
   const sombra = `0 ${6 * k}px ${18 * k}px rgba(0,0,0,.45)`
-  // 1.7.2: fora do tipo Motorista, só o valor (sem “+” nem “!” de ganho)
-  const valor = 'R$ 300'
-  const ganho = motorista ? '+ R$ 300' : valor
-  const viva = motorista ? 'R$ 300!' : valor
+  // fora do canal de motorista o valor pode ser gasto: sem “+” de ganho (o “!” do Clássico e do Adesivo é do motor)
+  const ganho = motorista ? '+ R$ 300' : 'R$ 300'
+  const viva = 'R$ 300!'
   switch (estilo) {
     case 'etiqueta':
       return <div style={{ ...base, transform: 'rotate(3deg)', fontSize: f * 0.95, color: '#05301A', background: '#2BE07A',

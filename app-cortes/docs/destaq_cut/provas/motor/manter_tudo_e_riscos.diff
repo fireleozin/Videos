@@ -1,0 +1,77 @@
+--- a/app-cortes/cortes_app/renderizar.py	2026-12-21 20:37:01.714689487 +0000
++++ b/app-cortes/cortes_app/renderizar.py	2026-12-21 20:48:27.141590847 +0000
+@@ -907,6 +907,12 @@
+     return out
+ 
+ 
++def _riscos_do_trecho(corte: dict, vid: str, a: float, b: float) -> list:
++    """Palavras riscadas (corte["riscos"]) dentro do trecho, relativas ao começo dele."""
++    return [(max(float(r["inicio"]) - a, 0.0), min(float(r["fim"]) - a, b - a)) for r in corte.get("riscos") or []
++            if r.get("ligado") is not False and r.get("video") == vid and float(r["fim"]) > a and float(r["inicio"]) < b]
++
++
+ def _eh_edicao(corte: dict) -> bool:
+     """Edição completa (vídeo longo) ou corte curto. O plano da edição tem "titulos" e id "E…"."""
+     return bool(corte.get("edicao")) or "titulos" in corte or str(corte.get("id", "")).startswith("E")
+@@ -2166,7 +2172,8 @@
+     # _oi: índice do trecho no plano (os selos da seleção se posicionam por ele)
+     trechos = [dict(t, _oi=k) for k, t in enumerate(corte.get("trechos", []))
+                if t.get("video") in videos and float(t["fim"]) > float(t["inicio"])]
+-    trechos = _sem_sobreposicao(trechos)
++    manter = bool(corte.get("manter_tudo"))
++    trechos = trechos if manter else _sem_sobreposicao(trechos)
+     if not trechos:
+         raise RuntimeError("Este corte não tem trechos válidos.")
+     pasta_trabalho.mkdir(parents=True, exist_ok=True)
+@@ -2353,7 +2360,7 @@
+         # relativa ao ruído do carro), sem cortar a risada no meio, sem pegar a próxima fala nem passar do arquivo.
+         # Vale nos dois sentidos: alonga ou encurta o fim planejado
+         fim_respiro = None
+-        if i == len(trechos) - 1 and palavras_vid:
++        if i == len(trechos) - 1 and palavras_vid and not manter:
+             try:
+                 if inf.tem_audio and vid not in energias:
+                     energias[vid] = pausas.energia(src)
+@@ -2369,7 +2376,7 @@
+         # a última imagem fica parada mais um pouco, em silêncio, até ~0,5 s depois da palavra (a próxima fala
+         # nunca entra: o som do trecho acaba antes dela)
+         respiro_extra = 0.0
+-        if i == len(trechos) - 1 and palavras_vid:
++        if i == len(trechos) - 1 and palavras_vid and not manter:
+             ws_fim = [w for w in palavras_vid if a <= float(w[0]) < b]
+             if ws_fim:
+                 folga_fim = b - pausas._fim_real(ws_fim[-1])
+@@ -2457,10 +2464,12 @@
+         q = lambda v: round(v * fps) / fps   # noqa: E731
+         rel = [(q(max(x - a, 0.0)), q(min(y - a, d))) for x, y in ints]
+         rel = [(x, y) for x, y in rel if y - x > 0.04] or [(0.0, q(d))]
++        for x0, x1 in _riscos_do_trecho(corte, vid, a, b):
++            rel = _subtrair(rel, q(x0), q(x1))
+ 
+         # 2b) imagem preta (câmera ligando, tapada, virada): sem fala, sai como uma pausa; com fala, o som fica
+         # e a imagem para no quadro bom mais próximo (nunca tela preta no meio do vídeo)
+-        lumas = getattr(amostras, "luma", None)
++        lumas = getattr(amostras, "luma", None) if not manter else []
+         if lumas is None:
+             try:
+                 lumas = rostos.luma(src, a, b)
+--- a/app-cortes/cortes_app/legendas.py	2026-12-21 20:37:01.715224937 +0000
++++ b/app-cortes/cortes_app/legendas.py	2026-12-21 20:53:37.342149175 +0000
+@@ -869,7 +869,7 @@
+                       hora_algarismo: bool = False) -> list:
+     pal = []
+     juntas = _juntar_hifens(palavras)
+-    n_antes = len(juntas)
++    antes = {(x[0], x[1]) for x in juntas}
+     juntas = _numeros_por_extenso(juntas, hora_algarismo=hora_algarismo)
+     unidas = set()                    # índices (em pal) dos números que juntaram várias palavras faladas
+     for a, b, p, seg in juntas:
+@@ -879,7 +879,7 @@
+         p = mascarar_palavrao(censurar(p, censura), {"censura": censura})   # tudo o que bipa sai disfarçado
+         if esticar_enfase:          # só nas legendas de palavras na tela (nunca no .srt nem na legenda de frase)
+             p = esticar(p, b - a)
+-        if len(juntas) != n_antes and re.search(r"\d", p) and b - a > 0.6:
++        if (a, b) not in antes and re.search(r"\d", p) and b - a > 0.6:
+             unidas.add(len(pal))
+         pal.append({"t": a, "fim": b, "raw": p, "w": _limpar(p), "seg": seg})
+     for i, wd in enumerate(pal):

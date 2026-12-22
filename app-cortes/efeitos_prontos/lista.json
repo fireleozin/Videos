@@ -2050,7 +2050,7 @@
    "credito": "\"Cash Register Purchase\" por Zott820 (freesound.org/s/209578) — CC0",
    "aplicar": {
     "modo": "som",
-    "texto": "Mostrar ganho/faturamento do dia."
+    "texto": "Mostrar um ganho ou o total do dia."
    },
    "verificacao": {
     "data": "2026-12-14",
@@ -2107,7 +2107,7 @@
    "credito": "\"Cash Register Fake.wav\" por CapsLok (freesound.org/s/184438) — CC0",
    "aplicar": {
     "modo": "som",
-    "texto": "Mostrar ganho/faturamento do dia."
+    "texto": "Mostrar um ganho ou o total do dia."
    },
    "verificacao": {
     "data": "2026-12-14",
@@ -3622,7 +3622,7 @@
    "credito": "\"car horn.wav\" por keweldog (freesound.org/s/182474) — CC0",
    "aplicar": {
     "modo": "som",
-    "texto": "Trânsito, fechada, piada de motorista."
+    "texto": "Trânsito, susto no caminho, piada de buzina."
    },
    "verificacao": {
     "data": "2026-12-14",

@@ -11,6 +11,7 @@ import { useTrilha } from '../components/Layout'
 import { garantirVcRedist } from '../components/VcRedist'
 import { useToast } from '../components/Toast'
 import { Aviso, Barra, Botao, BotaoIcone, Campo, Cartao, Deslizante, ErroCarregar, Esqueleto, Interruptor, Pagina, Segmentado, Selecao, Selo, TituloSecao, Vazio, useConfirmar } from '../components/ui'
+import { recursosDo, useCanais } from '../lib/contexto'
 import { copiar, cx, dataHora, plural } from '../lib/formato'
 import { useDados } from '../lib/hooks'
 
@@ -656,6 +657,8 @@ export default function Voz() {
   useTrilha([{ rotulo: 'Acervo' }, { rotulo: 'Clonar voz' }])
   const toast = useToast()
   const confirmar = useConfirmar()
+  const canais = useCanais()
+  const motorista = recursosDo(canais.canalDe()).motorista
   const { dados, setDados, erro, carregando, recarregar } = useDados(apiVoz.tela, [],
     (d) => (d?.motor.instalacao.rodando || d?.voicestudio_app?.instalacao.rodando || d?.voicestudio_app?.iniciando || d?.motor.motores.some((m) => m.exemplo_estado === 'gerando') || d?.tarefas.some((t) => t.estado === 'na_fila' || t.estado === 'gerando') || d?.perfis.some((p) => p.transcrevendo) ? 1500 : 0))
   const { dados: lotes } = useDados(() => api.lotes().catch(() => [] as LoteResumo[]), [])
@@ -811,7 +814,7 @@ export default function Voz() {
             )}
             <Campo className="mt-4" rotulo={<span className="flex justify-between"><span>Texto</span><span className={cx('num font-normal', texto.length > dados.limites.texto ? 'text-erro' : 'text-texto3')}>{texto.length.toLocaleString('pt-BR')} / {dados.limites.texto.toLocaleString('pt-BR')}</span></span>} htmlFor="voz-texto">
               <textarea id="voz-texto" className="campo min-h-[140px] py-2.5 leading-6" maxLength={dados.limites.texto + 500}
-                placeholder="Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais…"
+                placeholder={motorista ? 'Fala rapaziada! Hoje rodei oitenta e seis quilômetros em cinco horas e fiz trezentos e quarenta reais…' : 'Oi, gente! Hoje eu vou mostrar como ficou o resultado depois de três semanas de trabalho…'}
                 value={texto} onChange={(e) => setTexto(e.target.value)} />
             </Campo>
             <div className="mt-4 grid gap-4 md:grid-cols-2">

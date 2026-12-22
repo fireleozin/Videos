@@ -16,6 +16,7 @@ export const TEMAS: { id: Tema; nome: string; texto: string }[] = [
   { id: 'painel', nome: 'Menta', texto: 'Verde-água nos botões' },
   { id: 'grafite', nome: 'Grafite', texto: 'Sem cor; azul no que está marcado' },
 ]
+/** O tema de uma instalação nova (config.PADRAO do motor); o "padrão" em Cores do app sai daqui. */
 export const TEMA_PADRAO: Tema = 'brasa'
 export const FUNDO_PADRAO: Fundo = 'escuro'
 

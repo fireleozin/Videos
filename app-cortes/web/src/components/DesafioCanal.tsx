@@ -374,7 +374,7 @@ export const DesafioCanal = forwardRef<ControleSalvar, { canal: string; nomeCana
                   <div className="rotulo">Como anota</div>
                   <Segmentado tam="sm" valor={f.registro} mudar={(v) => setAjustando({ registro: v })} opcoes={[
                     { valor: 'somar', rotulo: 'Somo o que fiz no dia' }, { valor: 'valor_atual', rotulo: 'Anoto o valor atual' }]} />
-                  <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{f.registro === 'somar' ? 'Ex.: faturamento, km rodados, livros lidos. Cada dia soma.' : 'Ex.: peso, seguidores. Vale o último número anotado.'}</p>
+                  <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">{f.registro === 'somar' ? (motorista ? 'Ex.: faturamento, km rodados, livros lidos. Cada dia soma.' : 'Ex.: livros lidos, treinos, vendas. Cada dia soma.') : 'Ex.: peso, seguidores. Vale o último número anotado.'}</p>
                 </div>
                 {f.registro === 'valor_atual' && (
                   <div className="grid gap-4 sm:grid-cols-2">

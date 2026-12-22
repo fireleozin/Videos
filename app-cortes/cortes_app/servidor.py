@@ -519,10 +519,13 @@ def previa_aparencia(formato: str = "vertical", canal: str = ""):
         shutil.rmtree(trab, ignore_errors=True)
     trab.mkdir(parents=True)
     shutil.copytree(config.FONTES, trab / "fontes")
-    cfg, _ = _cfg_do_canal_aparencia(canal)
+    cfg, canal = _cfg_do_canal_aparencia(canal)
     ap = config.aparencia(cfg)
-    palavras = [(0.0, 0.4, "ELA", 0), (0.4, 0.8, "JUROU", 0), (0.8, 1.6, "QUE", 0)]
-    legendas.gerar_ass(palavras, 2.0, "Ela jurou que eu era o ex dela", ap, "rosto", {}, str(trab / "l.ass"), W, H)
+    texto = ("Ela jurou que eu era o ex dela" if canais_mod.eh_motorista(cfg, canal)      # 1.7.4: nos outros, neutro
+             else "Ninguém esperava esse resultado")
+    a, b, c = texto.upper().split()[:3]
+    palavras = [(0.0, 0.4, a, 0), (0.4, 0.8, b, 0), (0.8, 1.6, c, 0)]
+    legendas.gerar_ass(palavras, 2.0, texto, ap, "rosto", {}, str(trab / "l.ass"), W, H)
     saida = trab / "previa.png"
     midia.rodar([midia.FFMPEG, "-v", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x2a2f3a:s={W}x{H}:d=1",
                  "-vf", "ass=l.ass:fontsdir=fontes", "-ss", "0.5", "-frames:v", "1", str(saida)], cwd=str(trab))

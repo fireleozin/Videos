@@ -79,12 +79,13 @@ const DESTAQUES: Novidade[] = [
 const VERSAO_NOME_NOVO: VersaoNovidade = '1.7.0'
 
 export const NOVIDADES: Novidade[] = [
-  // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); rostos com borrão próprio
+  // 1.7.4 — canal novo começa simples (decisão da dona, 21/12); vídeo longo sem IA com título da própria fala
   { versao: '1.7.4', icone: ShieldCheck, titulo: 'Canal novo começa simples', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'Canal novo começa simples: escolha o que ligar em Privacidade (placa, bipe, rostos).',
+    texto: 'Só o nome de outras pessoas já sai com bipe. Placas, bipe no palavrão e rostos: ligue o que quiser em Privacidade.',
     textoDanilo: 'No canal do Danilo nada muda.' },
-  { versao: '1.7.4', icone: EyeOff, titulo: 'Rostos com borrão mais natural', onde: '/configuracoes?aba=canal#privacidade',
-    texto: 'Rostos de outras pessoas com um borrão mais natural.' },
+  { versao: '1.7.4', icone: Clapperboard, titulo: 'Vídeo longo sem IA com título da sua fala', onde: '/estudio',
+    texto: 'Na Edição completa sem IA, os 3 títulos e a descrição agora saem do que foi dito no vídeo (ex.: “Como fazer um bolo de cenoura”). Dá para trocar na revisão.',
+    textoDanilo: 'No canal do Danilo continuam os de sempre.' },
   // 1.7.3 — placa borrada desde o primeiro quadro, Desafio do canal (antes "Meta do ano") e o Podcast sem roxo
   { versao: '1.7.3', icone: ShieldCheck, titulo: 'Placa borrada desde o primeiro quadro', onde: '/configuracoes?aba=canal#privacidade',
     texto: 'O app volta no vídeo para achar o primeiro quadro em que a placa aparece e borra dali em diante, nos cortes, na edição completa e na narração. Placa grande, perto da câmera, também fica ilegível.',

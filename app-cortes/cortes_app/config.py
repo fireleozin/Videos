@@ -1,6 +1,7 @@
 """Configurações do app de cortes (salvas em dados/config.json)."""
 import copy
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -588,17 +589,29 @@ def gravar_atomico(caminho: Path, texto: str) -> None:
         raise
 
 
+_TRAVAS = threading.local()       # .donas: {arquivo .trava: quantas vezes ESTA linha de execução já entrou nela}
+
+
 class trava:
     """Trava simples entre processos (arquivo .trava criado de forma exclusiva). Use para ler-alterar-gravar
-    o plano.json sem que o servidor e os processos de fundo apaguem as mudanças um do outro."""
+    o plano.json sem que o servidor e os processos de fundo apaguem as mudanças um do outro.
+    1.7.4: quem já está com a trava pode pedir a mesma de novo (gravar_lote dentro de um "with trava" do lote): antes a
+    de dentro esperava os 15 s pela de fora e seguia sem trava."""
 
     def __init__(self, caminho: Path, espera: float = 15.0, velha: float = 30.0):
         self.arq = Path(str(caminho) + ".trava")
         self.espera, self.velha = espera, velha
+        self.aninhada = False
 
     def __enter__(self):
         import os
         import time
+        donas = _TRAVAS.__dict__.setdefault("donas", {})
+        self._chave = os.path.normcase(os.path.abspath(str(self.arq)))
+        if donas.get(self._chave):
+            donas[self._chave] += 1
+            self.aninhada = self.minha = True
+            return self
         self.arq.parent.mkdir(parents=True, exist_ok=True)
         limite = time.time() + self.espera
         while True:
@@ -609,6 +622,7 @@ class trava:
                 os.write(fd, self.token.encode())
                 os.close(fd)
                 self.minha = True
+                donas[self._chave] = 1
                 return self
             except (FileExistsError, PermissionError):   # PermissionError: Windows apagando o arquivo agora
                 try:
@@ -625,6 +639,11 @@ class trava:
     def __exit__(self, *a):
         if not getattr(self, "minha", False):
             return                        # não apaga a trava de outro processo
+        donas = _TRAVAS.__dict__.setdefault("donas", {})
+        if self.aninhada:
+            donas[self._chave] = max(donas.get(self._chave, 1) - 1, 0)
+            return                        # quem solta é a de fora
+        donas.pop(self._chave, None)
         try:
             if self.arq.read_text() == self.token:
                 self.arq.unlink(missing_ok=True)

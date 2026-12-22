@@ -18,13 +18,15 @@ const MAX_TRECHOS = 20
 const CURTO_MIN = 14
 
 /** G1 "Meus trechos": marcar à mão (sem IA) os pedaços de um ou mais vídeos (até 5) e criar um corte com eles.
- *  O corte novo passa pelo mesmo acabamento dos outros (legenda, bipes, horário, prévia). Ótimo para novelinhas. */
-export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes, inicial }: {
+ *  O corte novo passa pelo mesmo acabamento dos outros (legenda, bipes, horário, prévia). */
+export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes, inicial, motorista = false }: {
   aberto: boolean
   /** 1.6.2 (R3): "Criar corte daqui" da busca na fala: já abre com este pedaço marcado */
   inicial?: Trecho | null
   fechar: () => void
   lote: Lote
+  /** canal do lote é de motorista (textos das novelinhas) */
+  motorista?: boolean
   /** grava a revisão antes (o corte novo entra no plano do servidor) */
   salvarAntes?: () => Promise<boolean>
   /** o corte foi criado (id novo): a revisão recarrega e mostra ele */
@@ -188,7 +190,7 @@ export function MeusTrechos({ aberto, fechar, lote, aoCriar, salvarAntes, inicia
               placeholder="Deixe vazio e o app sugere um pela fala" className="campo h-9 text-[14px]" />
           </div>
           <Interruptor compacto ligado={tirarPausas} mudar={setTirarPausas} rotulo="Tirar pausas"
-            descricao="Nas novelinhas, desligue se as pausas fazem parte da cena." />
+            descricao={`${motorista ? 'Nas novelinhas, desligue' : 'Desligue'} se as pausas fazem parte da cena.`} />
           <div className={cx('rounded-xl border px-3 py-2 text-[13px]', trechos.length && estimado < CURTO_MIN ? 'border-atencao/30 bg-atencao/[0.06]' : 'border-linha bg-painel2/40')}>
             <span className="num font-medium text-texto">Total {mmss(total)}</span>
             {tirarPausas && total > 0 && <span className="text-texto3"> · uns {mmss(estimado)} sem as pausas</span>}

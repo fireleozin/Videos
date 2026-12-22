@@ -554,6 +554,16 @@ def _vezes(cpu: float, gpu: float) -> float:
     return round(cpu / max(gpu, 1e-6), 1)
 
 
+def _tem_canal_de_motorista() -> bool:
+    """Algum canal deste PC é do tipo motorista (o do Danilo)? É onde o detector de placas à parte é oferecido."""
+    from . import canais, config
+    try:
+        cfg = config.carregar()
+        return any(canais.eh_motorista(cfg, c["id"]) for c in canais.lista(cfg))
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def resumo(r: dict) -> dict:
     """{frase, recomendado (ligar a placa no detector), detalhe_detector, detalhe_exportacao, pc_lento, driver}.
     Frases curtas, sem erro em vermelho nem termos técnicos (os detalhes ficam só no relatório)."""
@@ -576,6 +586,8 @@ def resumo(r: dict) -> dict:
         else:
             frase_det = ("Desfoque das placas de carro com a placa de vídeo: o resultado saiu um pouco diferente. "
                          "Melhor deixar desligado.")
+    elif det.get("pulado") == "sem_detector" and not _tem_canal_de_motorista():
+        frase_det = ""        # 1.7.4: sem canal de motorista, o app não oferece o detector de placas à parte
     elif det.get("pulado") == "sem_detector":
         frase_det = ("Para testar o desfoque das placas de carro, baixe antes o detector de placas de carro melhor "
                      "(Configurações › Canal › Privacidade).")
@@ -607,8 +619,9 @@ def resumo(r: dict) -> dict:
         frase_exp = ""
     lento = bool(exp.get("cpu_fps") and exp["cpu_fps"] < FPS_LENTO) or bool(
         det.get("cpu_ms") and det["cpu_ms"] > 400)
-    frase = frase_det
-    return {"frase": frase, "recomendado": recomendado, "detalhe_detector": frase_det, "detalhe_exportacao": frase_exp,
+    frase = frase_det or frase_exp or "Teste terminado."
+    return {"frase": frase, "recomendado": recomendado, "detalhe_detector": frase_det,
+            "detalhe_exportacao": frase_exp if frase_det else "",          # a mesma frase não aparece duas vezes
             "pc_lento": lento, "driver_velho": velho,
             "driver": (f"O driver da placa de vídeo é antigo: atualize pelo site {site}." if velho else "")}
 

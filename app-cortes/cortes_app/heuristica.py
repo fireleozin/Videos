@@ -41,6 +41,28 @@ GPS = re.compile(
     r"radar (reportado|à frente)|local de partida|entre (à|a) (direita|esquerda)|saída \d)", re.I)
 # palavras que nunca podem aparecer na legenda final (voz de GPS/app por baixo da fala, oração)
 PROIBIDAS_LEGENDA = re.compile(r"^(vire|virem|siga|dirija|dirija-se|cinto|satan[aá]s|satanas)$", re.I)
+# 1.7.4: as duas regras acima são de quem grava com o GPS falando o dia todo (canal de motorista). Numa receita, num
+# passeio ou numa conversa, "vire a massa", "siga a receita" e "cinto" são fala de verdade e sumiam do corte, da edição
+# e da legenda: ali só a frase INTEIRA de navegação é voz de GPS. O vídeo leva a marca v["_neutro"] (marcar_neutros).
+_VIA = r"(?:rua|avenida|av|rodovia|estrada|via|marginal|br)"
+GPS_NEUTRO = re.compile(
+    r"(\bvirem? (?:à|a) (?:direita|esquerda)\b(?! e )|\bsiga (?:em frente|(?:na|pela|por) " + _VIA + r")\b|"
+    r"\bem \d+ ?(?:metros|m|quil[ôo]metros|km),? (?:vire|pegue|siga|mantenha|entre|fa[çc]a|continue|na rotat[óo]ria)\b|"
+    r"rota recalculada|recalculando (?:a )?rota|seu destino (?:est[áa]|fica)\b|pegue a sa[íi]da|"
+    r"mantenha-se (?:à|a) (?:direita|esquerda)|na rotat[óo]ria,? (?:pegue|vire|siga|fa[çc]a)|chegou ao (?:seu )?destino|"
+    r"\bfa[çc]a (?:um |o )?retorno\b(?! d[aeo]s?\b)|lembre-se de (?:usar|colocar|p[ôo]r) o cinto|"
+    r"continue (?:na|pela|em) " + _VIA + r"\b|"
+    r"radar (?:reportado|à frente)|entre (?:à|a) (?:direita|esquerda)\b(?! e )|corrida para o local)", re.I)
+PROIBIDAS_NEUTRO = re.compile(r"^(satan[aá]s|satanas)$", re.I)
+
+
+def marcar_neutros(videos: list, cfg: dict) -> list:
+    """Põe v["_neutro"] nos vídeos de um lote que não é de canal de motorista (sem a marca: regras de sempre)."""
+    from . import canais
+    neutro = not canais.eh_motorista(cfg or {}, (cfg or {}).get("canal"))
+    for v in videos:
+        v["_neutro"] = neutro
+    return videos
 
 # ---------------------------------------------------------------- lixo: cortesia isolada e oração
 CORTESIA_NUCLEO = re.compile(r"\b(obrigad[oa]|tchau|valeu|bom dia|boa tarde|boa noite|tudo bom|tudo bem|tenha um|"
@@ -155,8 +177,17 @@ def _pontos_lex(c: dict, tabela: dict, teto: int = 4) -> float:
     return sum(tabela[k][0] * min(n, teto) for k, n in c.items() if k in tabela)
 
 
+# 1.7.4: "essa massa rende 12 porções", "deixa de reserva", "caixinha de creme de leite" e "apliquei a massa" não são
+# investimento. Fora do tema motorista (onde "a meta financeira" é o assunto), finanças só com a expressão inteira.
+FINANCAS_NEUTRO = (1.6, L(r"\binvest(i|imos|ir|indo|imento|imentos)\b", r"\bcdb\b", r"\btesouro (direto|selic)\b",
+                          r"\brenda (fixa|extra|passiva)\b", r"\breserva de emerg[êe]ncia\b", r"\bpoupan[çc]a\b",
+                          r"\bjuntei \S+ (reais|mil)\b|\bjuntei (dinheiro|grana)\b"))
+
+
 def tabela_lex(tema: str | None) -> dict:
     """Léxico genérico + o do tema ativo (se houver)."""
+    if tema != "motorista":
+        return {**LEX, "financas": FINANCAS_NEUTRO, **TEMAS.get(tema or "", {})}
     return {**LEX, **TEMAS.get(tema or "", {})}
 
 
@@ -239,12 +270,14 @@ def _inicios_segmento(tr: dict) -> set:
     return marcas
 
 
-def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None = "motorista") -> list:
+def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None = "motorista",
+           neutro: bool = False) -> list:
     """Frases a partir das palavras: quebra em pausa >= gap, em pontuação final seguida de pausa (reticências não
     contam) ou no começo de um segmento do Whisper. Marca o lixo: voz do GPS/app ("gps"), oração, cortesia isolada.
-    Cada frase: {ini, fim, texto, gps, lixo, n, conf, w0, w1 (índices das palavras)}."""
+    Cada frase: {ini, fim, texto, gps, lixo, n, conf, w0, w1 (índices das palavras)}. neutro: GPS_NEUTRO."""
     pal = tr.get("palavras") or []
-    segs_gps = [(s["ini"], s["fim"]) for s in tr.get("segmentos", []) if GPS.search(s["texto"])]
+    voz_gps = GPS_NEUTRO if neutro else GPS
+    segs_gps = [(s["ini"], s["fim"]) for s in tr.get("segmentos", []) if voz_gps.search(s["texto"])]
     inicios = _inicios_segmento(tr)
     out, cur = [], []
 
@@ -253,7 +286,7 @@ def frases(tr: dict, gap: float = 1.0, max_dur: float = 14.0, tema: str | None =
             ini, fim = pal[cur[0]][0], pausas._fim_real(pal[cur[-1]])
             txt = " ".join(str(pal[k][2]) for k in cur).strip()
             meio = (ini + fim) / 2
-            gps = any(x < meio < y for x, y in segs_gps) or bool(GPS.search(txt))
+            gps = any(x < meio < y for x, y in segs_gps) or bool(voz_gps.search(txt))
             probs = [pal[k][3] for k in cur if len(pal[k]) > 3]
             out.append({"ini": ini, "fim": fim, "texto": txt, "gps": gps, "n": len(cur), "w0": cur[0], "w1": cur[-1],
                         "conf": float(np.mean(probs)) if probs else 1.0})
@@ -1354,6 +1387,8 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
     minimo_longo = float(cfg.get("duracao_longa_min", 66))
     pmax = float(cfg.get("pausa_max_cortes", 0.6))
     tema = tema_do_lote(videos, cfg)
+    # 1.7.4: que frase pode virar gancho/descrição (o palavrão dos cortes segue como sempre: só os dados e nomes saem)
+    serve = None if tema == "motorista" else _pode_ser_publico(cfg, palavrao=True)
     tab = tabela_lex(tema)
     # lugares do canal (para títulos e hashtags): as hotwords do canal que começam com maiúscula e não são marca/app
     hw = ((cfg.get("hotwords") or {}) if isinstance(cfg.get("hotwords"), dict) else {}).get(cfg.get("canal") or "", "")
@@ -1362,8 +1397,11 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
                                and norm(x) not in {"comfort", "black", "uber", "mercedes"}]
     cands = []
     for v in videos:
-        fs = frases(v["transcricao"], tema=tema)
+        fs = frases(v["transcricao"], tema=tema, neutro=bool(v.get("_neutro")))
         v["_fs"] = fs
+        if serve:
+            for f in fs:
+                f["video"] = v["id"]
         if not any(not _fora(f) for f in fs):
             continue
         if v.get("_db") is None:
@@ -1533,15 +1571,25 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
 
     def para_corte(c):
         forca = int(np.clip(55 + 40 * (c["pontos"] - base) / max(topo - base, 1e-6), 30, 99))
-        tx = textos.gerar(dict(c, texto=c.get("texto_titulo") or c["texto"]), tags, tema)
+        pub = c            # o que pode aparecer escrito (sem endereço, telefone, nome de outra pessoa…)
+        if serve:
+            pub = dict(c, frases=[f for f in c["frases"] if serve(por_id[f["video"]], f["ini"], f["fim"], f["texto"])])
+            if len(pub["frases"]) < len(c["frases"]):
+                pub["gancho_reserva"] = textos.GANCHO_RESERVA
+        tx = textos.gerar(dict(pub, texto=c.get("texto_titulo") or c["texto"]), tags, tema)
         opcoes = [tx["gancho"]] + tx["alternativos"] + tx.get("extras", [])
         if c.get("arco"):          # arco do dia: o gancho é a meta, sem entregar o resultado
             mv, rv = c.get("meta_valor"), c.get("resultado_valor")
             pergunta = ("Dobrei?" if mv and rv and rv >= 2 * mv else "Bati?" if mv and rv and rv >= mv else "Deu?")
             proprios = ([f"A meta era {textos._brl(mv)}. {pergunta}", f"Meta do dia: {textos._brl(mv)}. Olha no que deu"]
                         if mv else []) + ["Do começo ao fim do dia: bati a meta?", "Meu dia inteiro em 1 minuto"]
-            opcoes = [o for o in proprios if len(o) <= textos.LIMITE] + opcoes
             tx["descricao"] = "DO COMEÇO AO FIM DO DIA: A META, O CAMINHO E O RESULTADO. VALEU A PENA?"
+            if tema != "motorista" and not re.search(r"\bmeta\b", c["texto"], re.I):
+                # 1.7.4: receita, passeio, conversa: teve plano e resultado, mas ninguém falou em meta
+                proprios = ["Do começo ao fim em 1 minuto"]
+                c["etiquetas"] = [e.replace("meta → resultado", "plano → resultado") for e in c["etiquetas"]]
+                tx["descricao"] = "DO COMEÇO AO FIM: O PLANO, O CAMINHO E O RESULTADO. VALEU A PENA?"
+            opcoes = [o for o in proprios if len(o) <= textos.LIMITE] + opcoes
         if c.get("_privado"):      # vida de outra pessoa: título neutro até ter a autorização (sem salário etc.)
             neutro = ("O passageiro me contou a história dele" if tema == "motorista" else "Ele me contou a história dele")
             opcoes = [neutro, "Uma conversa que eu não esperava"]
@@ -1556,10 +1604,10 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             # de uma FRASE COMPLETA do corte (nunca de um gancho cortado em 42 letras)
             inteiras = [d for d in textos.DESC_RESERVA.get(c.get("_frame") or "", []) if tema == "motorista"
                         and norm(d) not in descricoes and norm(d) not in titulos]
-            for f in sorted([f for f in c.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
+            for f in sorted([f for f in pub.get("frases", []) if not _fora(f)], key=lambda f: -(f["pos"] - f["neg"])):
                 if not (fim_de_frase(f["texto"]) and f["n"] >= 6 and f["pos"] >= 2):   # frase completa e forte
                     continue
-                d = textos.limpar(f["texto"], 999).upper()
+                d = textos.limpar(f["texto"], 999, neutro=tema != "motorista").upper()
                 if 15 <= len(d) <= 110 and norm(d) not in descricoes and norm(d) not in titulos \
                         and norm(d) != norm(tx["gancho"]) and not textos.GANCHO_RUIM.search(d):
                     inteiras.append(d)
@@ -1582,7 +1630,7 @@ def escolher(videos: list, cfg: dict, sugestoes: list | None = None) -> list:
             "descricao": tx["descricao"], "hashtags": tx["hashtags"], "motivo": motivo,
             "nota_gancho": c["notas"][0], "nota_arco": c["notas"][1], "nota_emocao": c["notas"][2],
             "nota_autonomia": c["notas"][3], "longo": c["longo"], "etiquetas": c["etiquetas"],
-            "emojis": textos.emojis(c) if not c.get("arco") else [], "trechos": c["trechos"], "forca": forca,
+            "emojis": textos.emojis(c, tema=tema) if not c.get("arco") else [], "trechos": c["trechos"], "forca": forca,
             "sugerido_por": "heuristica", "tipo_historia": c.get("_frame") or "",
             "_pontos": round(c["pontos"], 1), "_liquida": c["liquida"],
         }
@@ -1663,7 +1711,7 @@ def _garantir_marcas(videos: list, cands: list, escolhidos: list, extras: list) 
 # ---------------------------------------------------------------- pós-escolha (vale também para os cortes do Claude)
 def _fs_video(v: dict, tema=None) -> list:
     if v.get("_fs") is None:
-        v["_fs"] = frases(v["transcricao"], tema=tema)
+        v["_fs"] = frases(v["transcricao"], tema=tema, neutro=bool(v.get("_neutro")))
     return v["_fs"]
 
 
@@ -1745,7 +1793,8 @@ def _puxar_inicio(c: dict, por_id: dict) -> None:
             c.setdefault("ajustes_inicio", []).append("sem o vocativo solto")
     if v.get("rostos") and _rosto_em(v, a + 0.2) == 0 and not any(
             n for x, n in v["rostos"] if a <= x <= a + 3):
-        c.setdefault("avisos", []).append("Começa sem ninguém na câmera (só o painel/estrada nos primeiros segundos).")
+        c.setdefault("avisos", []).append("Começa sem ninguém na câmera (só " + (
+            "paisagem ou objetos" if v.get("_neutro") else "o painel/estrada") + " nos primeiros segundos).")
     # (2b) cumprimento de abertura ("Fala rapaziada,", "É isso aí galera,"): começa no que vem depois
     w0 = next((x for x in range(fs[k]["w0"], fs[k]["w1"] + 1) if P[x][0] >= a - 0.05), fs[k]["w0"])
     resto = " ".join(str(P[x][2]) for x in range(w0, fs[k]["w1"] + 1))
@@ -2262,7 +2311,7 @@ def _ocultar(c: dict, por_id: dict, cfg: dict) -> None:
                 continue
             meio = (w[0] + w[1]) / 2
             fr = next((f for f in fs if f["ini"] - 0.05 <= meio <= f["fim"] + 0.05), None)
-            if (fr is not None and _fora(fr)) or PROIBIDAS_LEGENDA.match(nw):
+            if (fr is not None and _fora(fr)) or (PROIBIDAS_NEUTRO if v.get("_neutro") else PROIBIDAS_LEGENDA).match(nw):
                 itens.append({"video": t["video"], "inicio": round(w[0], 2), "fim": round(w[1], 2),
                               "motivo": (fr["lixo"] if fr is not None and fr.get("lixo") else "gps"), "acao": "sem_legenda",
                               "texto": str(w[2])})
@@ -2641,11 +2690,124 @@ def finalizar(cortes: list, videos: list, cfg: dict, puxar_inicio: bool = True) 
     return cortes
 
 
+# 1.7.4: título, descrição e capítulo são públicos e ficam para sempre. Na dúvida (rua com o número dito por extenso, "o
+# meu telefone é…"), a frase não serve, mesmo quando a privacidade não teve certeza do dado
+_RUA = r"rua|avenida|av|travessa|alameda|pra[çc]a|apartamento|apto|bloco|condom[íi]nio"
+_PESSOAL_NO_TITULO = re.compile(
+    rf"\b(?:{_RUA})\b.{{0,60}}?(?:\d|\bn[úu]mero\b)|\b(?:rodovia|estrada)\b.{{0,60}}?\bkm \d|"
+    rf"\bmor(?:o|a|am|amos)\b.{{0,40}}?\b(?:{_RUA}|rodovia|estrada)\b|"
+    r"\bendere[çc]o\b|\bcep\b|\b(?:meu|minha) (?:telefone|celular|whats\w*|zap|n[úu]mero|cpf|rg|pix|senha|placa)\b", re.I)
+# "a Fulaneide", "dona Cida", "meu primo Wanderlei": nome que não está entre os comuns (sigla não conta: "a FIFA")
+_GENTE_NO_TITULO = re.compile(
+    r"\b(?:[AaOo]|[Dd]ona|[Ss]eu|[Dd]outora?|[Mm]arido|[Ee]sposa|[Ii]rm(?:ã|ão)|(?:[Aa]mig|[Pp]rim|[Tt]i|[Vv]izinh|"
+    r"[Nn]amorad|[Cc]unhad|[Ss]ogr|[Ff]ilh)[oa]) ([A-ZÀ-Ý][a-zà-ÿ][A-Za-zÀ-ÿ]+)")
+# com artigo e maiúscula, mas não é gente: lugar, passeio, data, marca, time e jogo ("A Torre Eiffel", "O YouTube")
+_NAO_E_GENTE = set(norm(
+    "Bahia Paraná Pará Ceará Piauí Acre Amapá Amazonas Amazônia Maranhão Tocantins Paraíba Rio Nordeste Norte Sul Sudeste "
+    "Centro Argentina Colômbia Bolívia Venezuela Chile Peru Uruguai Paraguai México Canadá Itália França Alemanha Espanha "
+    "Inglaterra Grécia Suíça Europa Ásia África América Japão China Índia Terra Lua Sol "
+    "Chapada Serra Praia Lagoa Lago Ilha Pantanal Torre Cristo Ponte Museu Parque Vila Cachoeira Igreja Catedral Basílica "
+    "Estádio Mercado Feira Festa Festival Shopping Hotel Pousada Restaurante Padaria Teatro Morro Pico Monte Vale Baía Cabo "
+    "Porto Costa Rota Trilha Palácio Castelo Muralha Estátua Cidade Zona Santa Santo Nossa Universidade Faculdade Escola "
+    "Natal Páscoa Carnaval Réveillon Copa Olimpíada Olimpíadas Mundial Brasileirão Libertadores Black Dia Ano "
+    "Disney Netflix Amazon Shopee YouTube Instagram TikTok WhatsApp Facebook Twitter Google Apple Samsung Galaxy Globo "
+    "Nubank Pix Spotify Uno ChatGPT Claude Windows Android PlayStation Xbox Nintendo Minecraft Fortnite Roblox Free "
+    "Corinthians Palmeiras Flamengo Fluminense Botafogo Vasco Grêmio Cruzeiro Atlético Athletico Internacional Seleção "
+    "Bíblia Internet Polícia Governo Senhora Mamãe Papai Vovó Vovô").split()) \
+    | {w for lugar in textos.LUGARES for w in norm(lugar).split()}
+
+
+def frase_publica(texto: str, cfg: dict, nomes=frozenset(), palavrao: bool = False) -> bool:
+    """A frase pode virar título, gancho, descrição ou capítulo no modo sem IA (canal que não é de motorista)? Não pode:
+    dado pessoal, a vida de outra pessoa, palavrão (a não ser com `palavrao`) e, com "Esconder nomes" ligado, nome de
+    gente. É mais desconfiada que o bipe (_nomes_terceiros), que só conhece os nomes comuns e os ditos com contexto."""
+    from . import privacidade
+    if (not palavrao and PALAVRAO.search(texto)) or _PESSOAL_NO_TITULO.search(texto) or vida_de_terceiro([texto]) \
+            or privacidade.trechos_sensiveis([[k, k, w] for k, w in enumerate(texto.split())]):
+        return False
+    if cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False:
+        return True
+    citados = {norm(w) for w in re.findall(r"[^\W\d_]+", texto) if w[:1].isupper() and norm(w) in NOMES_COMUNS}
+    citados |= {norm(m.group(1)) for m in _GENTE_NO_TITULO.finditer(texto)}
+    liberados = _excluidos_nome(cfg) | _NAO_E_GENTE | {t for fr in _frases_liberadas(cfg) for t in fr}
+    return not citados - liberados and not nomes & set(norm(texto).split())
+
+
+def _pode_ser_publico(cfg: dict, palavrao: bool = False):
+    """Função (vídeo, início, fim, texto) -> bool: frase_publica mais o que a privacidade achou naquele momento do vídeo
+    (o endereço pode estar partido em duas frases)."""
+    from . import privacidade
+    medido = {}
+
+    def serve(v: dict, ini: float, fim: float, texto: str) -> bool:
+        if v["id"] not in medido:
+            livre = cfg.get("cenas_encenadas") or cfg.get("ocultar_nomes") is False
+            medido[v["id"]] = (set() if livre else _nomes_terceiros(v, cfg),
+                               privacidade.trechos_sensiveis(v["transcricao"].get("palavras") or []))
+        nomes, sensiveis = medido[v["id"]]
+        return frase_publica(texto, cfg, nomes, palavrao) and not any(a < fim and ini < b for a, b, _ in sensiveis)
+    return serve
+
+
+def nome_de_capitulo(falas: list, limite: int = 40) -> str:
+    """Nome de capítulo tirado das primeiras frases (canal que não é de motorista): o assunto anunciado ("Como fazer um
+    bolo de cenoura", "Hoje a gente vai arrumar o quarto"), senão o pedaço INTEIRO mais forte, com 3+ palavras ("A cor da
+    massa já fica linda demais"), senão o começo da primeira que não é cumprimento."""
+    def curto(t):
+        return textos.limpar(t, limite, minusculas=False, neutro=True).rstrip("!.,;: ")
+
+    tab = tabela_lex(None)
+    melhor, nota, plano, comeco = "", 0.0, "", ""
+    for fala in falas[:8]:
+        assunto = textos._titulo_do_assunto(fala)
+        if assunto:
+            return curto(assunto.split(": a conversa")[0])
+        for k, pedaco in enumerate(re.split(r"(?<=[.?!,;…])\s+", fala.strip())):
+            g = textos.limpar(pedaco, 999, minusculas=False, neutro=True)
+            if len(g.split()) < 3 or textos.CUMPRIMENTO.search(g) or textos.GANCHO_RUIM.search(g) \
+                    or textos._FORA_EDICAO.search(g) or textos._SOLTA.match(g):
+                continue
+            c = curto(g)
+            comeco = comeco or c
+            if not plano and textos._PLANO.search(g) and not re.search(r"(?:ar|er|ir)$", c):   # não "Hoje eu vou fazer"
+                plano = c
+            pontos = (1.0 + _pontos_lex(_lex(g, tab), tab, 2) - _pontos_lex(_lex(g, RUIM), RUIM, 2) + 1.0 * (k == 0)
+                      + 0.5 * bool(re.search(r"[?!]|\d", pedaco)) + 0.5 * (len(g) >= 15))
+            if len(g) <= limite and pontos > nota:
+                melhor, nota = c, pontos
+    return plano or melhor or comeco
+
+
+def _textos_da_edicao(cenas: list, videos: list, cfg: dict, serve) -> dict:
+    """1.7.4: título e descrição da edição completa sem IA num canal que não é de motorista, tirados da fala que ficou
+    no vídeo (sem GPS, oração, cortesia e o que `serve` não deixa ser público)."""
+    por_id = {v["id"]: v for v in videos}
+    cache, boas = {}, []
+    for c in cenas:
+        v = por_id.get(c["video"])
+        if v is None:
+            continue
+        if v["id"] not in cache:
+            cache[v["id"]] = frases(v["transcricao"], tema=None, neutro=bool(v.get("_neutro")))
+        boas += [f for f in cache[v["id"]] if float(c["inicio"]) - 0.5 <= f["ini"] < float(c["fim"]) and not _fora(f)
+                 and f["conf"] >= 0.6 and serve(v, f["ini"], f["fim"], f["texto"])]
+    return textos.edicao_da_fala(boas)
+
+
 def escolher_edicao(videos: list, cfg: dict) -> dict:
-    """Roteiro da edição completa sem IA: o da v1, com nomes de capítulo do gerador de textos."""
+    """Roteiro da edição completa sem IA: o da v1, com títulos, descrição e nomes de capítulo do gerador de textos."""
     from .heuristica_v1 import escolher_edicao as _v1
-    ed = _v1(videos, cfg)
     tema = tema_do_lote(videos, cfg)
+    serve = None if tema == "motorista" else _pode_ser_publico(cfg)
+    ed = _v1(videos, cfg, serve and (lambda v, segs: nome_de_capitulo(
+        [s["texto"] for s in segs if serve(v, s["ini"], s["fim"], s["texto"])])))
+    if tema == "motorista":
+        ed.update(titulos=list(textos.EDICAO_MOTORISTA["titulos"]), descricao=textos.EDICAO_MOTORISTA["descricao"])
+    else:
+        try:
+            ed.update(_textos_da_edicao(ed["cenas"], videos, cfg, serve))
+        except Exception:  # noqa: BLE001  (título é sugestão: na dúvida fica a reserva neutra)
+            pass
     por_video = {v["id"]: v for v in videos}
     nomes, ultimo, n = {}, None, 0
     for c in ed["cenas"]:

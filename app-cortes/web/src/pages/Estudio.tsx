@@ -879,7 +879,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                   <Botao variante="secundario" tam="lg" icone={IconeDownload} onClick={() => setJanelaDownloads(true)}
                     title="Escolha entre os vídeos que você baixou em Baixar mídia">Adicionar downloads recentes</Botao>
                 </div>
-                <p className="mt-2 text-[12px] leading-[18px] text-texto3">GoPro ou celular ligado no PC. As partes de uma gravação (GH01, GH02…) se juntam sozinhas.</p>
+                <p className="mt-2 text-[12px] leading-[18px] text-texto3">Celular, câmera ou cartão ligado no PC. As partes de uma mesma gravação da GoPro (GH01, GH02…) se juntam sozinhas.</p>
 
                 {/* "Outras origens": cabeçalho e conteúdo no mesmo cartão */}
                 <div className={cx('mt-5 overflow-hidden rounded-xl border transition-colors',
@@ -908,7 +908,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-painel3 text-primario-claro"><IconeUpload className="h-5 w-5" /></div>
                         <div className="min-w-0 flex-1">
                           <div className="text-[14px] font-medium">Arraste os vídeos para cá</div>
-                          <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da GoPro</div>
+                          <div className="text-[13px] text-texto3">MP4, MOV, MKV ou WEBM, do celular ou da câmera</div>
                         </div>
                         <Botao icone={FileVideo} onClick={() => inputArquivo.current?.click()}>Escolher arquivos</Botao>
                         <input ref={inputArquivo} type="file" accept="video/*,.mkv" multiple hidden onChange={(e) => { if (e.target.files) enviar(e.target.files); e.target.value = '' }} />
@@ -1156,15 +1156,17 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 <Interruptor ligado={desfocar} mudar={setDesfocar} rotulo={recursos.motorista ? 'Desfocar passageiros' : 'Desfocar rostos de outras pessoas'}
                   descricao={recursos.motorista ? 'Desfoca todos os rostos menos o de quem está dirigindo. Dá para ligar ou desligar em cada corte depois.'
                     : 'Desfoca todos os rostos menos o de quem fala mais. Dá para ligar ou desligar em cada corte depois.'} />
-                {(recursos.motorista || placas) && <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
+                {/* 1.7.4: sempre visível, em qualquer canal (sumia ao desligar e não dava para religar); o padrão é o do canal */}
+                <Interruptor ligado={placas} mudar={(v) => setPlacasEscolha(v === placasCanal ? null : v)}
                   rotulo={<>Desfocar placas de carro{placasCanal && placasEscolha == null && <span className="ml-2 text-[12px] font-normal text-texto3">padrão do canal</span>}</>}
-                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />}
+                  descricao="O app procura as placas e desfoca desde o primeiro quadro, em cortes e na edição completa. Confira na prévia." />
                 {nomesSemBipeCanal && !recursos.motorista ? (
                   <p className="py-3 text-[13px] leading-5 text-texto2"><span className="font-medium text-texto">Nomes sem bipe (padrão do canal).</span> Em {canais.nomeDe(canal)}, “Esconder nomes” está desligado em Configurações › Canal › Privacidade. Endereço, telefone e CPF continuam sempre com bipe.</p>
                 ) : (
                   <Interruptor ligado={encenada} mudar={setEncenada} rotulo={recursos.motorista ? (nomesSemBipeCanal ? 'Cena encenada (novelinha com conhecidos)' : 'Cena encenada / gente conhecida: não bipar nomes') : 'Gente conhecida: não bipar nomes'}
-                    descricao={nomesSemBipeCanal ? 'Os nomes já saem sem bipe neste canal (padrão do canal). Marque nas novelinhas com amigos: o app não cobra autorização de passageiro. Endereço, telefone e CPF continuam sempre com bipe.'
-                      : recursos.motorista ? 'Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'
+                    descricao={recursos.motorista
+                      ? (nomesSemBipeCanal ? 'Os nomes já saem sem bipe neste canal (padrão do canal). Marque nas novelinhas com amigos: o app não cobra autorização de passageiro. Endereço, telefone e CPF continuam sempre com bipe.'
+                        : 'Para as novelinhas com amigos: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.')
                       : 'Para vídeos com amigos ou convidados: os nomes ditos ficam sem bipe. Endereço, telefone e CPF continuam sempre com bipe.'} />
                 )}
                 <ul className="mt-2 space-y-1.5 rounded-xl border border-linha bg-painel2/40 px-3.5 py-2.5 text-[13px] leading-5 text-texto2">
@@ -1252,7 +1254,7 @@ function EstudioTela({ recomecar }: { recomecar: () => void }) {
                 ['Avaliação', claudeIndisponivel && situacao ? situacao.texto : acesso === 'offline' ? 'Sem IA (offline)' : `Claude (${acesso === 'api' ? 'chave' : 'assinatura'})${config?.critico_editorial === false ? '' : ' + revisor'}`],
                 ['Vídeos', resumoVideos],
                 ['Privacidade', desfocar && placas ? `${recursos.motorista ? 'Passageiros' : 'Rostos'} e placas desfocados` : desfocar ? (recursos.motorista ? 'Passageiros desfocados' : 'Rostos desfocados') : placas ? 'Placas desfocadas' : 'Nada desfocado'],
-                ...(nomesSemBipeCanal ? [['Nomes', 'Sem bipe (padrão do canal)']] : encenada ? [['Nomes', 'Sem bipe (cena encenada)']] : []),
+                ...(nomesSemBipeCanal ? [['Nomes', 'Sem bipe (padrão do canal)']] : encenada ? [['Nomes', recursos.motorista ? 'Sem bipe (cena encenada)' : 'Sem bipe (gente conhecida)']] : []),
                 ['Tempo estimado', tempoEstimado],
                 ...(aNoite ? [['Quando', `Vai ${aNoiteGerar ? 'analisar e gerar' : 'rodar'} à noite (${config?.fila_noite_hora || '01:00'})`]] : []),
               ].map(([k, v]) => (

@@ -1,4 +1,7 @@
 dados/
+!tests/dados/
+# o ouro do canal do Danilo (só dados fictícios): sem ele o test_172_canais_neutros falha num clone novo
+!tests/unit/dados/
 __pycache__/
 .venv/
 *.pyc

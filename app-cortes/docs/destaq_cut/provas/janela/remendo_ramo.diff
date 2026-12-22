@@ -1,0 +1,36 @@
+diff -u -r a/cortes_app/copia_leve.py b/cortes_app/copia_leve.py
+--- a/cortes_app/copia_leve.py	2026-12-21 21:46:15.262680123 +0000
++++ b/cortes_app/copia_leve.py	2026-12-21 21:46:15.281734548 +0000
+@@ -25,7 +25,7 @@
+ 
+ LADO = 720                 # lado menor da cópia
+ MIN_TRECHO = 8.0           # s: trecho curto lê o original direto (fazer a cópia não compensa)
+-MARGEM = 2.0               # s antes e depois (a leitura densa das placas sai ±1,5 s do trecho)
++MARGEM = 3.5               # s antes e depois: a busca das placas lê ±3,25 s (placas.ANTES_DEPOIS + 1,5); com 2,0 ela fazia outra cópia do 4K
+ MAX_TRECHO = 1800.0        # s: acima disso, cópia por pedaços seria melhor; lê o original
+ IDADE_MAX_H = 48.0
+ _infos: dict = {}
+diff -u -r a/cortes_app/editor_render.py b/cortes_app/editor_render.py
+--- a/cortes_app/editor_render.py	2026-12-21 21:46:15.255566718 +0000
++++ b/cortes_app/editor_render.py	2026-12-21 21:46:15.281614988 +0000
+@@ -1005,7 +1005,10 @@
+ def _ramo(atual: str, k: int, t0: float, t1: float, cadeia: str, filtros: list) -> str:
+     """Aplica `cadeia` só em [t0, t1]: o pedaço é recortado, transformado e volta por cima do vídeo."""
+     filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
+-    filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS+{t0:.4f}/TB[edr{k}]")
++    # tpad (como nas placas, 1.6.3): sem os quadros vazios antes do efeito, o overlay segurava na memória o vídeo inteiro
++    # até t0 (~92 MB por segundo em 1080p) e o ffmpeg ficava "parado" para o vigia
++    filtros.append(f"[edf{k}]{cadeia},format=yuv420p,setpts=PTS-STARTPTS,"
++                   f"tpad=start_duration={t0:.4f}:color=black[edr{k}]")
+     filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
+     return f"[ed{k}]"
+ 
+@@ -1130,7 +1133,7 @@
+         filtros.append(f"{atual}split=2[edb{k}][edf{k}]")
+         filtros.append(f"[edf{k}]{_corte(t0, t1)},format=gbrp[pm{k}]")
+         filtros.append(f"[pm{k}][pz{k}]blend=all_mode={mistura}:shortest=1,format=yuv420p,"
+-                       f"setpts=PTS+{t0:.4f}/TB[edr{k}]")
++                       f"setpts=PTS-STARTPTS,tpad=start_duration={t0:.4f}:color=black[edr{k}]")     # tpad: ver _ramo
+         filtros.append(f"[edb{k}][edr{k}]overlay=0:0:eof_action=pass:enable='between(t,{t0:.4f},{t1:.4f})'[ed{k}]")
+     else:
+         branco = info.get("fundo") == "branco"

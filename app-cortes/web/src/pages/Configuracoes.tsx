@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
+import { ArrowDown, Bot, Check, ChevronDown, Download, ExternalLink, HardDrive, KeyRound, ListChecks, Loader2, LogIn, MapPin, MonitorCog, RotateCcw, Save, Search, ShieldAlert, ShieldCheck, Terminal, Trash2, Tv, Undo2, X } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { api, apiClima } from '../api/client'
 import type { AcessoClaude, Atualizacao, CidadeClima, Config } from '../api/types'
@@ -29,6 +29,7 @@ import { HashtagsCanal } from '../components/HashtagsCanal'
 import type { ControleSalvar } from '../components/HashtagsCanal'
 import { PacoteCanal } from '../components/PacoteCanal'
 import { AbrirComWindows, BotaoCopiarDiagnostico, PlacaVideo } from '../components/PlacaVideo'
+import { AVISO_NOMES } from '../components/BoasVindas'
 import { reabrirPrimeirosPassos } from '../components/ChecklistPrimeirosPassos'
 
 function nomeEncoder(e: string): string {
@@ -433,6 +434,7 @@ export default function Configuracoes() {
   // 1.7.2: o que é de motorista (placas, passageiros, pico de corrida) só aparece no tipo Motorista de app
   const motoristaConteudo = recursosDo(canaisLista.canalDe(canalConteudo)).motorista
   const motoristaPadrao = recursosDo(canaisLista.canalDe()).motorista
+  const algumMotorista = !!canaisLista.dados?.canais.some((x) => recursosDo(x).motorista)
   const toast = useToast()
   const confirmar = useConfirmar()
   const { sistema, atualizarSistema, atualizarConfig } = useApp()
@@ -470,6 +472,20 @@ export default function Configuracoes() {
   const [loteMudou, setLoteMudou] = useState(false)
   const mudouCanal = serieMudou || hashtagsMudou || identidadeMudou || loteMudou
   const mudou = mudouConfig || mudouCanal
+  // 1.7.4: canal recém-criado: todos os seletores desta página passam para ele (perguntando antes se há algo sem salvar)
+  const [criado, setCriado] = useState<{ id: string; nome: string } | null>(null)
+  const trocarCanal = (id: string) => { setCanalEscolhido(id); setCriado((x) => (x && x.id !== id ? null : x)) }
+  async function canalCriado(x: { id: string; nome: string }) {
+    setCriado({ id: x.id, nome: x.nome })
+    if (mudouCanal && !(await confirmar({ titulo: `Passar para “${x.nome}” agora?`, texto: `Há mudanças não salvas em “${nomeConteudo}”. Elas se perdem se você trocar de canal agora.`, confirmar: 'Trocar sem salvar', perigo: true }))) return
+    setCanalEscolhido(x.id)
+  }
+  async function irParaPrivacidade(id: string) {
+    if (canalConteudo !== id && mudouCanal && !(await confirmar({ titulo: 'Trocar de canal sem salvar?', texto: `Há mudanças não salvas em “${nomeConteudo}”. Elas se perdem se você trocar agora.`, confirmar: 'Trocar sem salvar', perigo: true }))) return
+    setCanalEscolhido(id)
+    // espera a seção do canal novo carregar antes de rolar
+    setTimeout(() => document.getElementById('privacidade')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120)
+  }
   useAvisoSairSemSalvar(mudou)
   const { dados: limpeza, recarregar: recarregarLimpeza } = useDados(() => api.limpeza())
   const { dados: limpezaCartao, recarregar: recarregarCartao } = useDados(() => api.limpeza(true))
@@ -480,7 +496,7 @@ export default function Configuracoes() {
       titulo: `Apagar também as cópias do cartão (${gb(extraCartao)})?`,
       texto: (
         <>
-          Estas cópias podem ser o único lugar onde os vídeos da GoPro ainda existem.
+          Estas cópias podem ser o único lugar onde os vídeos da câmera ainda existem.
           <span className="mt-2 block font-medium text-erro">Só faça isso se os vídeos originais ainda estiverem no cartão ou em outro lugar. Depois disso, esses lotes não podem ser gerados de novo.</span>
         </>
       ),
@@ -725,16 +741,24 @@ export default function Configuracoes() {
         {aba === 'canal' && (
           <>
             <Secao id="canais" titulo="Seus canais" descricao="Um canal para cada criador ou assunto. O canal padrão é o que abre no Estúdio e nas telas por canal.">
-              <ListaDeCanais />
+              <ListaDeCanais aoCriar={(x) => void canalCriado(x)} />
+              {/* 1.7.4: a página inteira já passa para o canal novo (antes os seletores ficavam no antigo e a pessoa ligava
+                  o bipe no canal errado) */}
+              {criado && (
+                <Aviso tipo="ok" icone={Check} className="mt-4" titulo={`“${criado.nome}” criado. Ajuste a Privacidade`}
+                  acao={<Botao tam="sm" variante="primario" icone={ArrowDown} onClick={() => irParaPrivacidade(criado.id)}>Ir para Privacidade</Botao>}>
+                  {canalConteudo === criado.id ? 'Esta página já está mostrando o canal novo.' : `Esta página continua em ${nomeConteudo}: o botão passa para o canal novo.`} {AVISO_NOMES}
+                </Aviso>
+              )}
             </Secao>
 
-            <Secao id="canal" titulo="Nome no vídeo" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="canal" titulo="Nome no vídeo" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>O nome e o @ de {nomeConteudo} que aparecem no vídeo, e os extras opcionais (tela final e marca d’água).</>}>
               <IdentidadeDoCanal ref={refIdentidade} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setIdentidadeMudou} />
             </Secao>
 
             {/* placas e bipe são POR CANAL (padrão neutro: desligados; cada canal liga o seu) */}
-            <Secao id="privacidade" titulo="Privacidade" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="privacidade" titulo="Privacidade" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>{motoristaConteudo ? 'Passageiros, placas e palavrão.' : 'Rostos de outras pessoas, placas de carro, nomes e palavrão. Ligue só o que o canal precisa.'} O que é de {nomeConteudo} grava na hora; os outros canais têm o seu.</>}>
               <div className="divide-y divide-linha">
                 <Interruptor ligado={c.desfocar_padrao} mudar={(v) => set('desfocar_padrao', v)} rotulo="Desfocar o rosto de outras pessoas por padrão (todos os canais)"
@@ -744,17 +768,17 @@ export default function Configuracoes() {
             </Secao>
 
             {/* 1.6.3: como hora e números aparecem na legenda (por canal) */}
-            <Secao id="legenda-canal" titulo="Legenda do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="legenda-canal" titulo="Legenda do canal" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>Como a hora e os números aparecem na legenda de {nomeConteudo}: nos cortes, na edição completa e na narração. Grava na hora.</>}>
               <LegendaCanal key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} />
             </Secao>
 
-            <Secao id="serie" titulo="Desafio do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="serie" titulo="Desafio do canal" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>É de {nomeConteudo}: os outros canais têm o seu. Grava junto com “Salvar”.</>}>
               <DesafioCanal ref={refSerie} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setSerieMudou} tipoCanal={canaisLista.canalDe(canalConteudo)?.tipo} />
             </Secao>
 
-            <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="nomes" titulo="Nomes e hashtags do canal" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>Ajudam o app a escrever certo e a escolher bem os momentos de {nomeConteudo}.</>}>
               <div className="space-y-5">
                 <div>
@@ -772,7 +796,7 @@ export default function Configuracoes() {
               </div>
             </Secao>
 
-            <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="pacote" titulo="Levar o canal para outro PC" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>Para usar {nomeConteudo} em outro PC (ou trazer de volta) sem configurar tudo de novo. Vão juntos as regras, as opções e o nome no vídeo (e a série, se estiver ligada, com o mesmo número nos dois PCs).</>}>
               <PacoteCanal canal={canalConteudo} nomeCanal={nomeConteudo} aoImportar={() => { atualizarConfig(); window.location.reload() }} />
             </Secao>
@@ -780,7 +804,7 @@ export default function Configuracoes() {
         )}
         {aba === 'lote' && (
           <>
-            <Secao id="lote" titulo="Regras do lote e do canal" acao={<SeletorCanal valor={canalConteudo} mudar={setCanalEscolhido} pendente={mudouCanal} />}
+            <Secao id="lote" titulo="Regras do lote e do canal" acao={<SeletorCanal valor={canalConteudo} mudar={trocarCanal} pendente={mudouCanal} />}
               descricao={<>O que o app procura em cada lote de cortes de {nomeConteudo} e as regras que o Claude segue. Cada canal tem as suas.</>}>
               <LoteDoCanal ref={refLote} key={canalConteudo} canal={canalConteudo} nomeCanal={nomeConteudo} aoMudar={setLoteMudou} />
               <SubSecao id="regras" titulo="Regras do canal" descricao="O Claude segue isto ao escolher, editar e criticar. Escreva como se explicasse para um editor novo.">
@@ -850,7 +874,7 @@ export default function Configuracoes() {
                     <p className="mt-1.5 text-[12px] text-texto3">Uma música por vídeo, escolhida da pasta.</p>
                   </div>
                   <div>
-                    <span className="rotulo" id="mus-volume">Volume da música quando ele fala</span>
+                    <span className="rotulo" id="mus-volume">Volume da música quando alguém fala</span>
                     {/* o motor guarda em "quanto abaixo da voz"; aqui vira 3 escolhas sem número técnico */}
                     <div role="group" aria-labelledby="mus-volume"><Segmentado tam="sm" valor={String((c.musica_lu_abaixo_voz ?? 18) >= 22 ? 24 : (c.musica_lu_abaixo_voz ?? 18) <= 14 ? 12 : 18)}
                       mudar={(v) => set('musica_lu_abaixo_voz', Number(v))}
@@ -876,7 +900,7 @@ export default function Configuracoes() {
 
             <Secao id="desempenho" titulo="PC leve e fila da noite" descricao="Para continuar usando o computador enquanto o app trabalha, ou deixar o trabalho pesado para a madrugada.">
               <Interruptor ligado={!!c.pc_leve} mudar={(v) => set('pc_leve', v)} rotulo="Modo PC leve"
-                descricao="O app fica mais devagar, mas o PC não trava: trabalha com prioridade baixa, usa só metade do processador e faz uma tarefa pesada por vez (as outras esperam na fila). O detector de placas recomendado passa a ser o “Rápido”. Vale para o que começar depois de salvar." />
+                descricao={`O app fica mais devagar, mas o PC não trava: trabalha com prioridade baixa, usa só metade do processador e faz uma tarefa pesada por vez (as outras esperam na fila).${algumMotorista ? ' O detector de placas recomendado passa a ser o “Rápido”.' : ''} Vale para o que começar depois de salvar.`} />
               <Interruptor ligado={c.copia_leve ?? true} mudar={(v) => set('copia_leve', v)} rotulo="Analisar numa cópia leve (720p)"
                 descricao="Para achar rostos e placas, o app lê uma cópia pequena do trecho em vez do vídeo 4K (bem mais rápido). O vídeo final sempre sai do original, com a qualidade toda." />
               <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-linha pt-4 text-[14px] text-texto2">
@@ -914,7 +938,7 @@ export default function Configuracoes() {
                 <Botao variante="fantasma" tam="sm" icone={HardDrive} carregando={limpandoCartao} disabled={extraCartao < 0.01} onClick={liberarCartao} className="hover:text-erro">
                   {extraCartao >= 0.01 ? `Liberar também as cópias do cartão de memória (${gb(extraCartao)})` : 'Nenhuma cópia de cartão para liberar'}
                 </Botao>
-                <span className="text-[12px] text-texto3">Normalmente ficam guardadas: podem ser a única cópia dos vídeos da GoPro.</span>
+                <span className="text-[12px] text-texto3">Normalmente ficam guardadas: podem ser a única cópia dos vídeos da câmera.</span>
               </div>
             </Secao>
 

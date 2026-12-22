@@ -6,11 +6,13 @@ import { apiDia } from '../api/diaADia'
 import type { Canal, IdentidadeCanal, LoteCanal } from '../api/types'
 import { avisarCanaisMudaram, useCanais } from '../lib/contexto'
 import { useToast } from './Toast'
+import { AVISO_NOMES } from './BoasVindas'
 import type { ControleSalvar } from './HashtagsCanal'
 import { Aviso, Botao, Contador, Esqueleto, Interruptor, Modal, Selecao } from './ui'
 
-/** Configurações › Canal › Seus canais: criar, renomear, escolher o padrão e apagar. */
-export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
+/** Configurações › Canal › Seus canais: criar, renomear, escolher o padrão e apagar. `aoCriar`: a página passa para o
+ *  canal recém-criado (1.7.4). */
+export function ListaDeCanais({ aoMudar, aoCriar }: { aoMudar?: () => void; aoCriar?: (c: Canal) => void }) {
   const toast = useToast()
   const canais = useCanais()
   const [criando, setCriando] = useState(false)
@@ -67,13 +69,13 @@ export function ListaDeCanais({ aoMudar }: { aoMudar?: () => void }) {
       </ul>
       <div className="mt-3"><Botao icone={Plus} variante="secundario" onClick={() => setCriando(true)}>Novo canal</Botao></div>
       <p className="mt-1.5 text-[12px] leading-[18px] text-texto3">Cada canal tem as próprias regras, referências, hashtags, estilo e nome no vídeo. O de um canal nunca entra nos cortes de outro.</p>
-      <NovoCanal aberto={criando} fechar={() => setCriando(false)} aoCriar={recarregar} />
+      <NovoCanal aberto={criando} fechar={() => setCriando(false)} aoCriar={(c) => { recarregar(); aoCriar?.(c) }} />
       <ApagarCanal canal={apagando} lista={lista} fechar={() => setApagando(null)} aoApagar={recarregar} />
     </div>
   )
 }
 
-function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () => void; aoCriar: () => void }) {
+function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () => void; aoCriar: (c: Canal) => void }) {
   const toast = useToast()
   const [nome, setNome] = useState('')
   const [padrao, setPadrao] = useState(false)
@@ -84,9 +86,9 @@ function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () =>
     setSalvando(true)
     try {
       const c = await api.criarCanal(nome.trim(), padrao)
-      toast.ok(`Canal “${c.nome}” criado, com regras próprias e sem referências.`)
-      aoCriar()
+      toast.ok(`Canal “${c.nome}” criado. Ajuste a Privacidade.`)
       fechar()
+      aoCriar(c)
     } catch (e) { toast.erro(e) } finally { setSalvando(false) }
   }
   return (
@@ -95,7 +97,7 @@ function NovoCanal({ aberto, fechar, aoCriar }: { aberto: boolean; fechar: () =>
       <label className="rotulo" htmlFor="novo-canal-nome">Nome do canal</label>
       <input id="novo-canal-nome" className="campo" value={nome} maxLength={60} autoFocus placeholder="Ex.: Meu canal de viagens"
         onChange={(e) => setNome(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void criar() }} />
-      <p className="mt-2 text-[12px] leading-[18px] text-texto3">Começa simples: sem bipe no palavrão e sem desfoque de placas. Ligue o que quiser depois, em Privacidade.</p>
+      <p className="mt-2 text-[13px] leading-[19px] text-texto2">{AVISO_NOMES} Bipe no palavrão, placas e rostos começam desligados: ligue o que quiser em Privacidade.</p>
       <div className="mt-3 border-t border-linha pt-1">
         <Interruptor ligado={padrao} mudar={setPadrao} rotulo="Usar como canal padrão" descricao="É o que abre no Estúdio e nas telas por canal." />
       </div>

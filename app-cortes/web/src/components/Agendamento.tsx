@@ -237,7 +237,7 @@ export function EspacoEmDias() {
     if (!d) return
     const ok = await confirmar({
       titulo: `Apagar ${gb(d.copias_gb)} de cópias?`,
-      texto: <>Vão embora as cópias do cartão e as prévias de {plural(d.copias.length, 'lote já postado', 'lotes já postados')} ({d.copias.map((c) => c.nome).join(', ')}). Os <b>vídeos prontos ficam</b>. Se o cartão da GoPro já foi formatado, essas cópias eram o único bruto: não dá para gerar de novo esses lotes.</>,
+      texto: <>Vão embora as cópias do cartão e as prévias de {plural(d.copias.length, 'lote já postado', 'lotes já postados')} ({d.copias.map((c) => c.nome).join(', ')}). Os <b>vídeos prontos ficam</b>. Se o cartão da câmera já foi formatado, essas cópias eram o único bruto: não dá para gerar de novo esses lotes.</>,
       confirmar: 'Apagar as cópias', perigo: true,
     })
     if (!ok) return

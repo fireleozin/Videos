@@ -182,7 +182,7 @@ export default function Musica() {
 
   return (
     <Pagina titulo="Música"
-      descricao="Trilhas para os cortes e a edição completa. A voz fica sempre por cima: a música abaixa sozinha enquanto ele fala."
+      descricao="Trilhas para os cortes e a edição completa. A voz fica sempre por cima: a música abaixa sozinha enquanto alguém fala."
       acoes={canais.dados && canais.dados.canais.length > 1 && (
         <label className="flex items-center gap-2 text-[13px] text-texto2">Canal
           <Selecao value={canal} onChange={(e) => setQ({ canal: e.target.value, aba }, { replace: true })} className="w-[260px]" aria-label="Canal">
@@ -224,7 +224,7 @@ export default function Musica() {
               )}
               <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); void buscar() }}>
                 <label htmlFor="musica-busca" className="sr-only">Nome da música</label>
-                <input id="musica-busca" className="campo min-w-0 flex-1" placeholder="Nome da música ou do artista (ex.: phonk brasileiro, lofi para dirigir)"
+                <input id="musica-busca" className="campo min-w-0 flex-1" placeholder="Nome da música ou do artista (ex.: phonk brasileiro, lofi para estudar)"
                   value={busca} onChange={(e) => setBusca(e.target.value)} maxLength={100} autoComplete="off" />
                 <Botao type="submit" variante="primario" icone={Search} carregando={buscando} disabled={busca.trim().length < 2}>Buscar</Botao>
               </form>
@@ -282,7 +282,7 @@ export default function Musica() {
               <li>Tenha a música em “Minhas músicas” (livre ou do YouTube).</li>
               <li>Na revisão do lote, escolha a <b className="font-medium text-texto">Música do lote</b>. Cada corte pode trocar em “Mais ajustes”.</li>
               <li>Opcional: ligue <b className="font-medium text-texto">Cortar no ritmo</b>. As trocas de cena, os pop-ups e o zoom caem na batida.</li>
-              <li>Gere os vídeos: a música abaixa sozinha quando ele fala.</li>
+              <li>Gere os vídeos: a música abaixa sozinha quando alguém fala.</li>
             </ol>
           </Cartao>
           <Cartao className="p-4">

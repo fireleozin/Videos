@@ -898,6 +898,11 @@ def analisar(lote: str) -> None:
     dados = ler(lote, "lote.json")
     cfg = cfg_do_lote(dados)
     videos = _preparar_videos(lote, dados, cfg)
+    try:                      # 1.7.4: "vire a massa" não é voz de GPS fora do canal de motorista
+        from . import heuristica
+        heuristica.marcar_neutros(videos, cfg)
+    except Exception as e:  # noqa: BLE001
+        log(lote, f"Tipo do canal: não deu para conferir ({e})")
     try:                      # 1.4.1: vistas da GoPro da última vez (mesmo canal e câmera), se o lote não tem as suas
         from . import vistas_canal
         if vistas_canal.aplicar_no_lote(dados):
@@ -914,7 +919,7 @@ def analisar(lote: str) -> None:
     try:     # a revisão já pergunta o faturamento do dia gravado, se a série estiver ligada e ele faltar
         serie_do_lote(lote, congelar=False)
     except Exception as e:  # noqa: BLE001
-        log(lote, f"Série do canal: não deu para conferir o faturamento do dia ({e})")
+        log(lote, f"Série do canal: não deu para conferir o valor do dia ({e})")
 
 
 def data_gravacao(lote: str, dados: dict) -> str:
@@ -1437,6 +1442,8 @@ def recalcular(lote: str, plano: dict) -> dict:
     itens = [plano["edicao"]] if plano.get("modo") == "edicao" else plano.get("cortes", [])
     por_id = {v["id"]: {"id": v["id"], "caminho": v["caminho"], "transcricao": trs[v["id"]]}
               for v in dados["videos"] if v["id"] in trs}
+    from . import heuristica
+    heuristica.marcar_neutros(list(por_id.values()), cfg)
     for c in itens:
         c["trechos"] = [t for t in c.get("trechos", []) if t.get("video") in videos_cam
                         and float(t.get("fim", 0)) > float(t.get("inicio", 0))]

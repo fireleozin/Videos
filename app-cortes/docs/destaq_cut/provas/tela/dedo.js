@@ -1,0 +1,45 @@
+const { chromium } = require('/opt/node22/lib/node_modules/playwright')
+const base = 'file:///home/user/wt/rascunho/tela/linha/saida/index.html?modo=nossa'
+;(async () => {
+  const b = await chromium.launch({ args: ['--disable-background-networking', '--disable-component-update'] })
+  // ---- mouse
+  let p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage()
+  await p.goto(base); await p.waitForFunction(() => window.__montou)
+  const item = (pg, id) => pg.evaluate((id) => { const i = window.itens.find((x) => x.id === id); return [+i.ini.toFixed(3), +i.fim.toFixed(3)] }, id)
+  const caixa = async (pg, id) => pg.locator(`[data-id="${id}"]`).boundingBox()
+  const antes = await item(p, 't0'); let c = await caixa(p, 't0')
+  await p.mouse.move(c.x + 40, c.y + 10); await p.mouse.down(); await p.mouse.move(c.x + 90, c.y + 10, { steps: 6 }); await p.mouse.move(c.x + 163, c.y + 10, { steps: 6 }); await p.mouse.up()
+  await p.waitForTimeout(80)
+  const dep = await item(p, 't0')
+  console.log('mouse: mover', antes, '->', dep, 'pedido +', (123 / 40).toFixed(3), 's; andou', (dep[0] - antes[0]).toFixed(3), '(grudou na palavra mais perto)')
+  c = await caixa(p, 't0')
+  await p.mouse.move(c.x + c.width - 3, c.y + 10); await p.mouse.down(); await p.mouse.move(c.x + c.width + 57, c.y + 10, { steps: 6 }); await p.mouse.up(); await p.waitForTimeout(80)
+  console.log('mouse: aparar o fim', dep, '->', await item(p, 't0'))
+  await p.locator('[data-id="t0"]').focus(); await p.keyboard.press('Alt+ArrowRight'); await p.waitForTimeout(50)
+  console.log('teclado: Alt+seta', await item(p, 't0'), 'url', p.url().slice(-14))
+  await p.context().close()
+  // ---- dedo
+  p = await (await b.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, deviceScaleFactor: 3 })).newPage()
+  const cdp = await p.context().newCDPSession(p)
+  await p.goto(base); await p.waitForFunction(() => window.__montou)
+  const toque = async (x1, x2, y, passos = 12) => {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x1, y }] })
+    for (let i = 1; i <= passos; i++) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x1 + ((x2 - x1) * i) / passos, y }] }); await p.waitForTimeout(16) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await p.waitForTimeout(350)
+  }
+  const rol = () => p.evaluate(() => Math.round(document.querySelector('[data-rolagem]').scrollLeft))
+  c = await caixa(p, 't0'); console.log('dedo: caixa do t0', c && [Math.round(c.x), Math.round(c.width)], 'rolagem', await rol())
+  const y = c.y + c.height / 2
+  const a0 = await item(p, 't0')
+  await toque(c.x + 60, c.x - 60, y)
+  console.log('dedo 1 (item nao escolhido): rolou para', await rol(), '| item', a0, '->', await item(p, 't0'))
+  await p.evaluate(() => { document.querySelector('[data-rolagem]').scrollLeft = 0 }); await p.waitForTimeout(150)
+  c = await caixa(p, 't0')
+  await toque(c.x + 50, c.x + 50, y, 1)
+  console.log('dedo 2 (toque): escolhido =', await p.evaluate(() => document.querySelector('.peca.sel')?.dataset.id), '| alca', await p.evaluate(() => getComputedStyle(document.querySelector('.peca.sel .alca')).width))
+  const r1 = await rol()
+  await toque(c.x + 60, c.x + 130, y)
+  console.log('dedo 3 (arrastar o escolhido):', a0, '->', await item(p, 't0'), 'rolagem', r1, '->', await rol())
+  await p.screenshot({ path: '/home/user/wt/rascunho/tela/linha/saida/dedo.png' })
+  await b.close()
+})()
