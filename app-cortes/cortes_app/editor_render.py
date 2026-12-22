@@ -18,11 +18,13 @@ legenda já queimada acompanha a fala acelerada ou repetida).
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import math
 import os
 import subprocess
+import threading
 from pathlib import Path
 
 import numpy as np
@@ -76,11 +78,23 @@ def _f(v, padrao=None):
 
 
 _AVISOS: list = []     # avisos do editor neste render (vão para relatorio_render.avisos, que a revisão mostra)
+_DAQUI = threading.local()      # .lista: ver avisos_a_parte
 
 
 def novo_render() -> None:
     """Começo de um render (ou de uma nova tentativa dele): zera os avisos do editor."""
     _AVISOS.clear()
+
+
+@contextlib.contextmanager
+def avisos_a_parte():
+    """Os avisos desta linha de execução vão para uma lista própria até o fim do `with`: duas prévias (ou uma prévia e um vídeo) ao
+    mesmo tempo não trocam de aviso."""
+    antes, _DAQUI.lista = getattr(_DAQUI, "lista", None), []
+    try:
+        yield _DAQUI.lista
+    finally:
+        _DAQUI.lista = antes
 
 
 def avisos() -> list:
@@ -89,7 +103,8 @@ def avisos() -> list:
 
 def _avisar(msg: str) -> None:
     """Aviso que a pessoa precisa ver (vai para o relatório do vídeo) e também para o log."""
-    _AVISOS.append(msg)
+    lista = getattr(_DAQUI, "lista", None)
+    (_AVISOS if lista is None else lista).append(msg)
     _aviso(msg)
 
 
@@ -201,6 +216,11 @@ def avisar_desfoque_estragado(corte: dict) -> None:
     if ruins:
         avisar(f"{ruins} borrão que você marcou está estragado e não entrou. Marque de novo." if ruins == 1 else
                f"{ruins} borrões que você marcou estão estragados e não entraram. Marque de novo.")
+    parados = sum(bool(isinstance(d, dict) and d.get("trilha") and normalizar_desfoques([d]) and not _trilha_do_desfoque(d["trilha"]))
+                  for d in lista)
+    if parados:
+        avisar(f"{parados} borrão que seguia o alvo perdeu o caminho e ficou parado. Mande seguir de novo." if parados == 1 else
+               f"{parados} borrões que seguiam o alvo perderam o caminho e ficaram parados. Mande seguir de novo.")
 
 
 def avisar_bipe_estragado(corte: dict) -> None:

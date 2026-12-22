@@ -45,6 +45,7 @@ def bipar(origem, onde: list, destino) -> Path:
         raise ValueError("Nenhuma faixa para bipar.")
     dur = float(midia.info_duracao(str(origem)))
     from . import base
+    relogio = base.SOM_NO_RELOGIO if any(base.atrasos(origem)) else ""      # o som que começa depois continua no lugar dele
     # em árvore (cada amostra só olha as faixas vizinhas): 10 min com 125 bipes não podem estourar o tempo
     env = base._rampas(base._unir_exato(sorted((a - RAMPA_S, b + RAMPA_S) for a, b in onde)))
     destino.parent.mkdir(parents=True, exist_ok=True)
@@ -53,7 +54,7 @@ def bipar(origem, onde: list, destino) -> Path:
     cod = ["-c:a", "pcm_s16le"] if destino.suffix.lower() == ".wav" else ["-c:a", "aac", "-b:a", "192k"]
     try:
         filtro.write_text(
-            f"[0:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"[0:a]{relogio}aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
             f"aeval=exprs='val(0)*(1-min(1,{env}))+{NIVEL}*sin(2*PI*{FREQ}*t)*min(1,{env})|"
             f"val(1)*(1-min(1,{env}))+{NIVEL}*sin(2*PI*{FREQ}*t)*min(1,{env})':c=same[a]", encoding="utf-8")
         midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-i", str(origem.resolve())]

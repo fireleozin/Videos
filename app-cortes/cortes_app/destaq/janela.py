@@ -160,11 +160,13 @@ class _Fontes:
         pedacinho sozinho punha o ruído de uma pausa na altura da voz."""
         falta: dict = {}
         for v, s, n, parado, fps in pedacos:
-            if parado or not self.infos[v].tem_audio or self._som_da_base(v):
+            if parado or not self.infos[v].tem_audio:
                 continue
             if not isinstance(self.falas.get(v), list) or not base._ouvido_ate(self.corte, v, s + n / fps):
                 # palavrão e dado pessoal (telefone, endereço) só se acham na fala
                 raise RuntimeError("Ainda estou ouvindo este vídeo: o momento sai assim que os bipes puderem entrar.")
+            if self._som_da_base(v):            # só depois da conferência: o som feito antes de ouvir a fala está sem bipe
+                continue
             falta.setdefault(v, []).append((s, s + n / fps))
         for v, lista in falta.items():
             regioes: list = []
@@ -243,7 +245,7 @@ def _info_trechos(calc: dict, trechos: list) -> list:
     return out
 
 
-def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, d: float, pecas: list):
+def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, d: float, pecas: list, ditos: list):
     """O Mistura com os sons, as músicas e a narração que tocam na janela, no relógio dela; None = nada."""
     from .. import editor_render, efeitos
     if not midia_item.tem_som(corte):
@@ -253,8 +255,8 @@ def _sons_do_final(corte, calc, trechos, infos_t, falas, cfg, pasta, f0: float, 
     falado = editor_render.mapear_faixas(pecas, [(w[0], w[1]) for w in ws])
     total = sum(p[3] for p in calc["passadas"]) / calc["fps"]
     tudo, m = efeitos.Mistura(total, pasta), efeitos.Mistura(d, pasta)
-    if not midia_item.por_som(tudo, midia_imagem.som_protegido(corte, cfg, editor_render._AVISOS, falas), infos_t, falado,
-                              cfg, pasta, pecas, editor_render._AVISOS, projeto=cfg.get("_projeto")):
+    if not midia_item.por_som(tudo, midia_imagem.som_protegido(corte, cfg, ditos, falas), infos_t, falado,
+                              cfg, pasta, pecas, ditos, projeto=cfg.get("_projeto")):
         return None
     for arq, t, dur, g, comeco in tudo.itens:
         if t < f0 + d and t + dur > f0:
@@ -285,14 +287,12 @@ def renderizar_janela(corte: dict, videos: dict, falas: dict, cfg: dict, t0: flo
     Obedece a `cancelar` (base.Cancelado) e só põe o destino no lugar quando está pronto. avisos: lista que
     recebe as frases para a pessoa (um meme que ficou de fora)."""
     from .. import config, editor_render, renderizar as R
-    antes = len(editor_render._AVISOS)
-    try:
-        return _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R)
-    finally:                              # os avisos são deste pedido, e não do vídeo que o app gerar depois
-        novos = list(dict.fromkeys(editor_render._AVISOS[antes:]))
-        del editor_render._AVISOS[antes:]
-        if avisos is not None:
-            avisos += novos
+    with editor_render.avisos_a_parte() as ditos:        # os avisos são deste pedido, e não de outro que corre junto
+        try:
+            return _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R, ditos)
+        finally:
+            if avisos is not None:
+                avisos += dict.fromkeys(ditos)
 
 
 def _montar_parte(rodar, pasta: Path, k: int, ent: list, filtros: list, cat: str, quadros: int, fps: int) -> tuple:
@@ -343,7 +343,7 @@ def _varrer_sobras(pasta: Path) -> None:
             continue
 
 
-def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R) -> Path:
+def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, config, editor_render, R, ditos: list) -> Path:
     corte = dict(corte, **R.MANTER_CORTE, manter_tudo=True, _plano_versao=2)
     cfg = dict(cfg, **R.MANTER_CFG)
     corte["trechos"] = [dict(t, id=t.get("id") or f"t{t['_oi'] + 1}") for t in legenda_projeto.trechos_validos(corte, videos)]
@@ -352,6 +352,8 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
         raise RuntimeError("Não há nada na linha do tempo.")
     usados = list(dict.fromkeys(t["video"] for t in trechos))
     destino = Path(destino).resolve()
+    editor_render.avisar_desfoque_estragado(corte)
+    editor_render.avisar_bipe_estragado(corte)
     destino.parent.mkdir(parents=True, exist_ok=True)
     _varrer_sobras(destino.parent)
     with base._tarefa(videos[usados[0]], cancelar) as tar, \
@@ -435,7 +437,7 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
             corte, atual, ent, filtros, n_ent, ow, oh, fps, calc["total"] / fps, pasta, infos_t,
             lambda a, b: [tuple(x * ow / W for x in c) for c in R._caixas_ass(Path(ass), a, b, W, H)],
             lambda a, b: [r for t, rs in rostos if a - 0.2 <= t <= b + 0.2 for r in rs],
-            editor_render._AVISOS, cfg.get("_projeto"), cfg=cfg, recorte=(m0 / fps, m1 / fps))
+            ditos, cfg.get("_projeto"), cfg=cfg, recorte=(m0 / fps, m1 / fps))
         shutil.copyfile(ass, pasta / "legendas.ass")
         shutil.copytree(config.FONTES, pasta / "fontes")
         filtros.append(f"{atual}settb=1/{fps},setpts=N+{m0},ass=legendas.ass:original_size={W}x{H}:fontsdir=fontes,setpts=N[jl]")
@@ -467,7 +469,7 @@ def _renderizar(corte, videos, falas, cfg, t0, t1, ass, destino, cancelar, confi
         # 5) sons, músicas e narração (no final)
         fil_a.append(f"[jca]atrim=start={sobra / fps:.6f}:end={sobra / fps + d:.6f},asetpts=PTS-STARTPTS[jcf]")
         som, corte["_passadas"] = "[jcf]", calc["passadas"]
-        m = _sons_do_final(corte, calc, trechos, infos_t, ouvidas, cfg, pasta, f0 / fps, d, editor_render.pecas_do_projeto(corte, fps))
+        m = _sons_do_final(corte, calc, trechos, infos_t, ouvidas, cfg, pasta, f0 / fps, d, editor_render.pecas_do_projeto(corte, fps), ditos)
         if m is not None:
             novas = m.entradas()
             fil_a.append(m.filtro(som, n_a, "jfm"))

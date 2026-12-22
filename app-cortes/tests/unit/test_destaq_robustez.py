@@ -108,7 +108,7 @@ def test_sobra_de_janela_que_morreu_some(tmp_path):
 def test_avisos_da_janela_sao_so_dela(monkeypatch):
     from cortes_app import editor_render
     monkeypatch.setattr(editor_render, "_AVISOS", ["do render"])
-    monkeypatch.setattr(J, "_renderizar", lambda *a: editor_render._AVISOS.extend(["meme fora", "meme fora"]))
+    monkeypatch.setattr(J, "_renderizar", lambda *a: [editor_render.avisar("meme fora"), a[-1].append("meme fora")])
     av = []
     J.renderizar_janela({}, {}, {}, {}, 0, 1, None, "x", avisos=av)
     assert av == ["meme fora"] and editor_render._AVISOS == ["do render"]

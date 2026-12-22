@@ -242,7 +242,9 @@ def sem_declaradas(x):
     """O ensaio de agora sem as mudanças combinadas depois do 82f0b42, para comparar com o retrato dele:
     - asetpts=N/SR/TB depois do loudnorm: o som dos últimos 3 s deixa de atrasar até 0,1 s (tests/salto_loudnorm.py);
     - 1.7.4: o vídeo entra na grade de quadros ([edg]) antes dos efeitos do editor, que piscavam um quadro preto;
-    - 1.7.4: o borrão da placa vale até o último quadro (eof_action=repeat)."""
+    - 1.7.4: o borrão da placa vale até o último quadro (eof_action=repeat).
+    Fora daqui, também combinado: o segundo palavrão colado no primeiro ganha bipe próprio, e a frase comprida da legenda 16:9 se
+    divide no meio (test_destaq_motor_onda1.py)."""
     if isinstance(x, dict):
         return {k: sem_declaradas(v) for k, v in x.items()}
     if isinstance(x, (list, tuple)):

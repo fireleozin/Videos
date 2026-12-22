@@ -68,6 +68,13 @@ def som_protegido(corte: dict, cfg: dict, avisos: list, falas: dict | None = Non
     return dict(corte, edicoes=[e for e in corte["edicoes"] if id(e) not in calados]) if calados else corte
 
 
+def _rodar(args: list, **k) -> None:
+    """FFmpeg da tarefa em curso ("Ver este momento": obedece ao cancelar, com menos núcleos e prioridade baixa) ou o do app."""
+    from .. import midia, rostos
+    dona = getattr(rostos._LOCAL, "tarefa", None)
+    (dona.rodar if dona else midia.rodar)(args, **k)
+
+
 def _placas_em(caminho, corte: dict, cfg: dict | None, de: float, ate: float) -> list:
     """Áreas de placa de [de, ate] (tempos a partir de `de`), pela mesma procura da filmagem."""
     from .. import rostos
@@ -80,7 +87,7 @@ def _placas_em(caminho, corte: dict, cfg: dict | None, de: float, ate: float) ->
     return areas
 
 
-def _video_sem_placa(caminho: str, corte: dict, cfg, de: float, ate: float, destino: Path) -> bool:
+def _video_sem_placa(caminho: str, corte: dict, cfg, de: float, ate: float, destino: Path, larg: int = 1920) -> bool:
     """Cópia de [de, ate] com as placas borradas. False = não há placa ali (serve o original)."""
     from .. import editor_render, midia
     from . import base
@@ -97,12 +104,12 @@ def _video_sem_placa(caminho: str, corte: dict, cfg, de: float, ate: float, dest
     areas = [dict(a, t1=a["t1"] + 1.0) if a.get("t1") is not None and a["t1"] >= ate - de - 0.2 else a for a in areas]
     borrar = editor_render.filtro_borrar({"borrar": areas, "inf": inf, "pasta_borrar": str(trab) if muitas else None,
                                           "fps_saida": fps}, "0")
-    (trab / "filtro.txt").write_text(f"[0:v]{midia.filtro_sdr(inf)}fps={fps}:start_time=0,setpts=PTS-STARTPTS{borrar},scale='min(1920,iw)':-2,format=yuv420p[v]",
-                                     encoding="utf-8")
-    midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{de:.3f}", "-t", f"{ate - de:.3f}", "-i",
-                 str(Path(caminho).resolve()), *midia.args_filtro_arquivo("filtro.txt"), "-map", "[v]", "-an", "-c:v", "libx264",
-                 "-preset", "veryfast", "-crf", "17", *midia.TAGS_BT709, str(destino.resolve())],
-                parado=180.0, timeout=600.0 + 60.0 * (ate - de), duracao=ate - de, cwd=str(trab))
+    (trab / "filtro.txt").write_text(f"[0:v]{midia.filtro_sdr(inf)}fps={fps}:start_time=0,setpts=PTS-STARTPTS{borrar},"
+                                     f"scale='min({larg},iw)':-2,format=yuv420p[v]", encoding="utf-8")
+    _rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-ss", f"{de:.3f}", "-t", f"{ate - de:.3f}", "-i",
+            str(Path(caminho).resolve()), *midia.args_filtro_arquivo("filtro.txt"), "-map", "[v]", "-an", "-c:v", "libx264",
+            "-preset", "veryfast", "-crf", "17", *midia.TAGS_BT709, str(destino.resolve())],
+           parado=180.0, timeout=600.0 + 60.0 * (ate - de), duracao=ate - de, cwd=str(trab))
     return True
 
 
@@ -130,9 +137,9 @@ def _placas_da_foto(im, caminho: str, corte: dict, cfg, pasta: Path, nome: str) 
         fundo = fundo.convert("RGB").crop((0, 0, _par(fundo.width), _par(fundo.height)))
         png, clipe = pasta / f"{nome}_procura.png", pasta / f"{nome}_procura.mp4"
         fundo.save(png)
-        midia.rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "10", "-t",
-                     f"{FOTO_CLIPE_S}", "-i", str(png), "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
-                     str(clipe)], timeout=120.0)
+        _rodar([midia.FFMPEG, "-hide_banner", "-loglevel", "error", "-y", "-loop", "1", "-framerate", "10", "-t",
+                f"{FOTO_CLIPE_S}", "-i", str(png), "-c:v", "libx264", "-preset", "veryfast", "-crf", "12", "-pix_fmt", "yuv420p",
+                str(clipe)], timeout=120.0)
         _FOTOS[chave] = [(a["x"], a["y"], a["w"], a["h"]) for a in _placas_em(str(clipe), corte, cfg, 0.0, FOTO_CLIPE_S)]
         png.unlink(missing_ok=True)
         clipe.unlink(missing_ok=True)
@@ -176,7 +183,7 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
              and e.get("ligado") is not False and e.get("midia") != "som"]
     if not itens:
         return atual, n_ent, []
-    from .. import config, editor_render, memes
+    from .. import config, editor_render, memes, midia
     from . import base, midia_item
     placas = base._borra_placas(corte, cfg)
     pasta = Path(pasta).resolve()
@@ -247,9 +254,11 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
                     fim = comeco + pulo + min(d, d1 - d0 - t0)
                     de, ate = (comeco + pulo, fim) if fim <= dur else (de, ate)
                 copia = pasta / f"protegido_{k}.mp4"
-                if ate > de and _video_sem_placa(info["caminho"], corte, cfg, de, ate, copia):
+                if ate > de and _video_sem_placa(info["caminho"], corte, cfg, de, ate, copia, 960 if recorte else 1920):
                     info["caminho"], s = str(copia), {"duracao": ate - de}
                     pulo, comeco = (0.0 if de > comeco else pulo), 0.0
+            # gravação de celular em HDR: a mesma cor com ou sem a cópia protegida (que já sai convertida)
+            sdr = midia.filtro_sdr(base._info(info["caminho"])) if _da_pessoa(e) and info["tipo"] == "video" else ""
             if info["caminho"] in fora:
                 continue
             corte["_midia_arquivos"].append(info["caminho"])
@@ -263,7 +272,7 @@ def aplicar(corte: dict, atual: str, entradas: list, filtros: list, n_ent: int, 
                 entradas += ["-t", f"{d:.3f}", "-i", info["caminho"]]
             moldura = f",pad=iw+{2 * borda}:ih+{2 * borda}:{borda}:{borda}:color=white" if borda else ""
             entra, sai = min(ENTRADA_S, d / 3), min(SAIDA_S, d / 3)
-            filtros.append(f"[{n_ent}:v]fps={fps},scale={max(lw - 2 * borda, 2)}:-2:flags=lanczos,setsar=1{moldura},format=rgba,"
+            filtros.append(f"[{n_ent}:v]{sdr}fps={fps},scale={max(lw - 2 * borda, 2)}:-2:flags=lanczos,setsar=1{moldura},format=rgba,"
                            + ("" if emendado else f"fade=t=in:st=0:d={entra:.3f}:alpha=1,") + f"fade=t=out:st={max(d - sai, 0):.3f}:d={sai:.3f}:alpha=1,"
                            f"settb=1/{fps},setpts=N+{round(t0 * fps)}[mi{k}]")
             filtros.append(f"{atual}[mi{k}]overlay={cx:.0f}-w/2:{cy:.0f}-h/2:eof_action=pass[mo{k}]")
