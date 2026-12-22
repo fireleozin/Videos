@@ -58,9 +58,9 @@ def test_tudo_no_relogio_do_arquivo(pronto, cena, tmp_path, que):  # noqa: F811
         c = M.corte(formato="horizontal", modo="cinema", trechos=[{"id": "t1", "video": "V1", "inicio": ini, "fim": 6.5}])
         return c if projeto else dict({k: x for k, x in c.items() if k != "manter_tudo"}, _plano_versao=2)
 
-    def conferir(imagem, som, ini):
+    def conferir(imagem, som, ini, ks=(0, 5, 20, 60, 100)):
         qs = M.quadros(imagem, 960, 540)
-        for k in (0, 5, 20, 60, 100):
+        for k in ks:
             assert M.numero(qs[k]) == max(round((ini + k / 30 - v0) * 30), 0), (ini, k)
         assert not [x for x in map(M.letras, qs[::3]) if x]
         assert onde(som, 2000)[0] + ini == pytest.approx(3 + a0, abs=0.035)
@@ -73,6 +73,6 @@ def test_tudo_no_relogio_do_arquivo(pronto, cena, tmp_path, que):  # noqa: F811
         saida = tmp_path / f"f{ini}{projeto}.mp4"
         M.renderizar.renderizar_corte(corte(ini, projeto), {"V1": f}, {"V1": {"palavras": copy.deepcopy(FALA), "segmentos": []}}, dict(cfg),
                                       tmp_path / f"t{ini}{projeto}", saida, previa=True)
-        conferir(saida, saida, ini)
+        conferir(saida, saida, ini, *([] if projeto else [(0, 5, 20, 60)]))        # depois disso a edição dá zoom sozinha
     j = J.renderizar_janela(corte(0), {"V1": f}, {"V1": fala}, cfg, 0, 5.5, None, tmp_path / "j.mp4")
     conferir(j, j, 0)
